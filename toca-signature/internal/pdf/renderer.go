@@ -1,5 +1,6 @@
 // Package pdf turns Contract.Content (which can be a URL, inline base64, raw
-// PDF bytes, or HTML) into PDF bytes ready to upload to Clicksign.
+// PDF bytes, DOCX data URL, or HTML) into PDF bytes ready to upload to
+// Clicksign.
 //
 // The Renderer interface is what EnvelopeService consumes. NewRenderer wires
 // the right strategy based on env: if GOTENBERG_URL is configured, an HTML
@@ -23,8 +24,8 @@ type Renderer interface {
 }
 
 // DefaultRenderer handles the no-network paths and HTTPS download. It does not
-// know how to render HTML — wrap it with a ChainedRenderer that delegates HTML
-// to a real engine (Gotenberg in production).
+// know how to render HTML/DOCX — wrap it with a ChainedRenderer that delegates
+// those inputs to a real engine (Gotenberg in production).
 type DefaultRenderer struct {
 	httpClient *http.Client
 }
@@ -65,12 +66,13 @@ func (r *DefaultRenderer) Render(ctx context.Context, contractID, content string
 }
 
 // ErrHTMLNotSupported is returned by DefaultRenderer when content looks like
-// HTML (or anything that's not URL/base64/raw PDF). ChainedRenderer detects
-// this sentinel and falls back to its HTML engine.
-var ErrHTMLNotSupported = errors.New("pdf rendering not configured: content is not a PDF URL, base64, or raw PDF")
+// HTML/DOCX (or anything that's not URL/base64/raw PDF). ChainedRenderer detects
+// this sentinel and falls back to its conversion engine.
+var ErrHTMLNotSupported = errors.New("pdf rendering not configured: content is not a PDF URL, base64, raw PDF, or convertible DOCX/HTML")
 
 // ChainedRenderer tries Default first; on ErrHTMLNotSupported it falls back to
-// the HTML renderer. Use this when GOTENBERG_URL is configured in production.
+// the conversion renderer. Use this when GOTENBERG_URL is configured in
+// production.
 type ChainedRenderer struct {
 	primary  Renderer
 	fallback Renderer
@@ -90,4 +92,3 @@ func (r *ChainedRenderer) Render(ctx context.Context, contractID, content string
 	}
 	return nil, err
 }
-

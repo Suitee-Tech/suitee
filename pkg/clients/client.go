@@ -119,8 +119,7 @@ func (c *BaseClient) Do(ctx context.Context, method, path string, body interface
 		if resp == nil {
 			return nil, fmt.Errorf("request failed with unknown error")
 		}
-		resp.Body.Close()
-		return nil, fmt.Errorf("upstream returned status: %d", resp.StatusCode)
+		return nil, formatUpstreamStatusError(resp)
 	})
 	if err != nil {
 		return nil, err
