@@ -2,6 +2,7 @@ package routes
 
 import (
 	"net/http"
+	"os"
 
 	"github.com/gin-gonic/gin"
 	"github.com/oginoino/toca/pkg/auth"
@@ -59,7 +60,13 @@ func SetupRouter(cfg config.BaseConfig, pgDB *database.PostgresDB, eventBus even
 	dealHandler := handlers.NewDealHandler(dealService)
 
 	contractRepo := repository.NewContractPostgresRepository(pgDB)
-	contractService := service.NewContractService(contractRepo, dealRepo, eventBus, pgDB, clients.NewSignatureClient())
+	signatureClients := []service.SignatureEnvelopeCreator{}
+	if os.Getenv("SIGNATURE_SERVICE_URL") != "" {
+		signatureClients = append(signatureClients, clients.NewSignatureClient())
+	} else {
+		logger.Warn("SIGNATURE_SERVICE_URL not configured; contract signature dispatch will rely on the event bus")
+	}
+	contractService := service.NewContractService(contractRepo, dealRepo, eventBus, pgDB, signatureClients...)
 	contractHandler := handlers.NewContractHandler(contractService)
 
 	docRepo := repository.NewDocumentPostgresRepository(pgDB)
