@@ -20,11 +20,15 @@ import (
 type recordingBus struct {
 	mu        sync.Mutex
 	published []events.Event
+	err       error
 }
 
 func (b *recordingBus) Publish(_ context.Context, e events.Event) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	if b.err != nil {
+		return b.err
+	}
 	b.published = append(b.published, e)
 	return nil
 }
@@ -179,6 +183,29 @@ func TestSendForSignature_SynchronousCreateFailureUnlocksContract(t *testing.T) 
 	}
 	if out.SignatureLockedAt != nil {
 		t.Errorf("signature lock should be cleared after sync failure")
+	}
+}
+
+func TestSendForSignature_PublishFailureDoesNotBlockSynchronousCreate(t *testing.T) {
+	bus := &recordingBus{err: errors.New("rabbitmq down")}
+	sig := &fakeSignatureClient{}
+	c := sampleSignedContract()
+	d, _ := deal.New(deal.TypeRent, "prop-1", "owner-1", "cust-1", "broker-1", 2500, "tenant-1")
+	repo := &mockContractRepo{c: c}
+	svc := service.NewContractService(repo, &mockDealRepo{d: d}, bus, nil, sig)
+
+	out, err := svc.SendForSignature(context.Background(), "tenant-1", "contract-1", service.SendForSignatureRequest{})
+	if err != nil {
+		t.Fatalf("publish failure should not fail after sync create, got %v", err)
+	}
+	if sig.calls != 1 {
+		t.Fatalf("signature CreateForContract calls = %d, want 1", sig.calls)
+	}
+	if out.Status != contract.StatusPending {
+		t.Errorf("status = %s, want PENDING_SIGNATURE", out.Status)
+	}
+	if out.SignatureLockedAt == nil {
+		t.Errorf("signature lock should remain set after sync create")
 	}
 }
 
