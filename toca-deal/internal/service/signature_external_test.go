@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/oginoino/toca/pkg/clients"
 	"github.com/oginoino/toca/pkg/events"
 	pkgevents "github.com/oginoino/toca/pkg/events/contracts"
 	"github.com/oginoino/toca/toca-deal/internal/domain/contract"
@@ -48,6 +49,21 @@ func (e stubEvent) EventID() string {
 }
 func (e stubEvent) Name() string         { return e.name }
 func (e stubEvent) Payload() interface{} { return e.payload }
+
+type fakeSignatureClient struct {
+	calls int
+	err   error
+	req   clients.CreateSignatureEnvelopeRequest
+}
+
+func (f *fakeSignatureClient) CreateForContract(_ context.Context, _, _ string, req clients.CreateSignatureEnvelopeRequest) (*clients.SignatureEnvelopeDTO, error) {
+	f.calls++
+	f.req = req
+	if f.err != nil {
+		return nil, f.err
+	}
+	return &clients.SignatureEnvelopeDTO{ID: "env-1", Status: "RUNNING"}, nil
+}
 
 func sampleSignedContract() *contract.Contract {
 	return &contract.Contract{
@@ -115,6 +131,55 @@ func TestSendForSignature_PublishesAndLocks(t *testing.T) {
 		t.Errorf("expected fallback to ['email'] for sig-2, got %+v", evt.Data.Signers[1].Auth)
 	}
 	_ = repo
+}
+
+func TestSendForSignature_CreatesEnvelopeSynchronouslyWhenConfigured(t *testing.T) {
+	bus := &recordingBus{}
+	sig := &fakeSignatureClient{}
+	c := sampleSignedContract()
+	d, _ := deal.New(deal.TypeRent, "prop-1", "owner-1", "cust-1", "broker-1", 2500, "tenant-1")
+	repo := &mockContractRepo{c: c}
+	svc := service.NewContractService(repo, &mockDealRepo{d: d}, bus, nil, sig)
+
+	out, err := svc.SendForSignature(context.Background(), "tenant-1", "contract-1", service.SendForSignatureRequest{
+		SignerAuth: map[string][]string{"sig-1": {"email"}},
+		Locale:     "pt-BR",
+	})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if out.Status != contract.StatusPending {
+		t.Errorf("status = %s, want PENDING_SIGNATURE", out.Status)
+	}
+	if sig.calls != 1 {
+		t.Fatalf("signature CreateForContract calls = %d, want 1", sig.calls)
+	}
+	if sig.req.Locale != "pt-BR" || len(sig.req.SignerAuth["sig-1"]) != 1 {
+		t.Errorf("signature request not propagated: %+v", sig.req)
+	}
+	if len(bus.published) != 1 {
+		t.Errorf("event should still be published for async idempotent retry, got %d", len(bus.published))
+	}
+}
+
+func TestSendForSignature_SynchronousCreateFailureUnlocksContract(t *testing.T) {
+	bus := &recordingBus{}
+	sig := &fakeSignatureClient{err: errors.New("clicksign unavailable")}
+	c := sampleSignedContract()
+	d, _ := deal.New(deal.TypeRent, "prop-1", "owner-1", "cust-1", "broker-1", 2500, "tenant-1")
+	repo := &mockContractRepo{c: c}
+	svc := service.NewContractService(repo, &mockDealRepo{d: d}, bus, nil, sig)
+
+	out, err := svc.SendForSignature(context.Background(), "tenant-1", "contract-1", service.SendForSignatureRequest{})
+	if err == nil {
+		t.Fatalf("expected synchronous signature create error")
+	}
+	if out.Status != contract.StatusDraft {
+		t.Errorf("status = %s, want DRAFT after sync failure", out.Status)
+	}
+	if out.SignatureLockedAt != nil {
+		t.Errorf("signature lock should be cleared after sync failure")
+	}
 }
 
 func TestSendForSignature_LockedContractRejected(t *testing.T) {

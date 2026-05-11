@@ -28,6 +28,12 @@ type SignatureEnvelopeDTO struct {
 	FinishedAt         string                       `json:"finished_at,omitempty"`
 }
 
+type CreateSignatureEnvelopeRequest struct {
+	SignerAuth map[string][]string `json:"signer_auth,omitempty"`
+	Locale     string              `json:"locale,omitempty"`
+	Deadline   string              `json:"deadline,omitempty"`
+}
+
 type SignatureClient struct {
 	BaseClient *BaseClient
 }
@@ -53,6 +59,31 @@ func (c *SignatureClient) GetByContract(ctx context.Context, tenantID, contractI
 		return nil, nil
 	}
 	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("signature service returned status: %d", resp.StatusCode)
+	}
+
+	var response struct {
+		Data SignatureEnvelopeDTO `json:"data"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&response); err != nil {
+		return nil, err
+	}
+	return &response.Data, nil
+}
+
+// CreateForContract synchronously creates (or returns the already-active)
+// Clicksign envelope for a contract. The endpoint is idempotent in
+// toca-signature, so callers may use it as an immediate path while still
+// publishing signature.requested for asynchronous retry/observability.
+func (c *SignatureClient) CreateForContract(ctx context.Context, tenantID, contractID string, req CreateSignatureEnvelopeRequest) (*SignatureEnvelopeDTO, error) {
+	path := fmt.Sprintf("/api/v1/signature/internal/envelopes/by-contract/%s?tenant_id=%s", contractID, tenantID)
+	resp, err := c.BaseClient.Do(ctx, http.MethodPost, path, req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusCreated {
 		return nil, fmt.Errorf("signature service returned status: %d", resp.StatusCode)
 	}
 

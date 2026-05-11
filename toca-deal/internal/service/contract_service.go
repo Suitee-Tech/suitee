@@ -5,6 +5,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/oginoino/toca/pkg/clients"
 	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/pkg/events"
 	pkgevents "github.com/oginoino/toca/pkg/events/contracts"
@@ -22,14 +23,24 @@ type ContractService struct {
 	dealRepo     deal.Repository
 	eventBus     events.EventBus
 	db           *database.PostgresDB
+	signature    SignatureEnvelopeCreator
 }
 
-func NewContractService(contractRepo contract.Repository, dealRepo deal.Repository, eventBus events.EventBus, db *database.PostgresDB) *ContractService {
+type SignatureEnvelopeCreator interface {
+	CreateForContract(ctx context.Context, tenantID, contractID string, req clients.CreateSignatureEnvelopeRequest) (*clients.SignatureEnvelopeDTO, error)
+}
+
+func NewContractService(contractRepo contract.Repository, dealRepo deal.Repository, eventBus events.EventBus, db *database.PostgresDB, signature ...SignatureEnvelopeCreator) *ContractService {
+	var signatureClient SignatureEnvelopeCreator
+	if len(signature) > 0 {
+		signatureClient = signature[0]
+	}
 	return &ContractService{
 		contractRepo: contractRepo,
 		dealRepo:     dealRepo,
 		eventBus:     eventBus,
 		db:           db,
+		signature:    signatureClient,
 	}
 }
 
@@ -318,6 +329,19 @@ func (s *ContractService) SendForSignature(ctx context.Context, tenantID, contra
 			return c, err
 		}
 	}
+	if s.signature != nil {
+		if _, err := s.signature.CreateForContract(ctx, tenantID, c.ID, clients.CreateSignatureEnvelopeRequest{
+			SignerAuth: req.SignerAuth,
+			Locale:     req.Locale,
+			Deadline:   formatOptionalTime(req.Deadline),
+		}); err != nil {
+			c.Status = contract.StatusDraft
+			c.SignatureLockedAt = nil
+			c.UpdatedAt = time.Now()
+			_ = s.contractRepo.Update(ctx, c)
+			return c, err
+		}
+	}
 
 	return c, nil
 }
@@ -463,6 +487,13 @@ func buildSignatureRequestedEvent(c *contract.Contract, req SendForSignatureRequ
 			Timestamp:   now.UTC().Format(time.RFC3339),
 		},
 	}
+}
+
+func formatOptionalTime(t *time.Time) string {
+	if t == nil {
+		return ""
+	}
+	return t.UTC().Format(time.RFC3339)
 }
 
 // buildContractSignedEvent mirrors the existing SignContract() logic so the

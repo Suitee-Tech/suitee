@@ -59,7 +59,7 @@ func SetupRouter(cfg config.BaseConfig, pgDB *database.PostgresDB, eventBus even
 	dealHandler := handlers.NewDealHandler(dealService)
 
 	contractRepo := repository.NewContractPostgresRepository(pgDB)
-	contractService := service.NewContractService(contractRepo, dealRepo, eventBus, pgDB)
+	contractService := service.NewContractService(contractRepo, dealRepo, eventBus, pgDB, clients.NewSignatureClient())
 	contractHandler := handlers.NewContractHandler(contractService)
 
 	docRepo := repository.NewDocumentPostgresRepository(pgDB)
