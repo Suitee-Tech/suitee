@@ -27,6 +27,7 @@ jobs:
           - toca-portal
           - toca-mcp
           - toca-ai
+          - toca-signature
     steps:
       - uses: actions/checkout@v4
 
