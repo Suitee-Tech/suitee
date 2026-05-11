@@ -1,0 +1,230 @@
+package service
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/oginoino/toca/pkg/events"
+	pkgevents "github.com/oginoino/toca/pkg/events/contracts"
+	"github.com/oginoino/toca/toca-signature/internal/clicksign"
+	"github.com/oginoino/toca/toca-signature/internal/domain/envelope"
+)
+
+// WebhookService applies a Clicksign webhook to the local envelope and
+// publishes the matching domain events on the bus.
+//
+// Idempotency is split across two layers:
+//  1. Upstream (don't re-apply the same webhook to the envelope): we use the
+//     delivery_id (or sha256 of the raw body) as the publisher event_id, so
+//     the consumer side is naturally idempotent through events.processed_events.
+//  2. Within this method: applying MarkSignerSigned twice is harmless —
+//     SignedAt is overwritten with the same timestamp, allSigned recomputes
+//     identically.
+type WebhookService struct {
+	repo     envelope.Repository
+	eventBus events.EventBus
+	now      func() time.Time
+}
+
+func NewWebhookService(repo envelope.Repository, bus events.EventBus) *WebhookService {
+	return &WebhookService{repo: repo, eventBus: bus, now: time.Now}
+}
+
+// Process is called by the HTTP handler with the parsed payload and the raw
+// body (kept for audit + idempotency keying). It returns a non-nil error
+// only on technical failures (DB unavailable, bus down). Unknown event types
+// are logged-and-acked.
+func (s *WebhookService) Process(ctx context.Context, payload clicksign.WebhookPayload, rawBody []byte, deliveryID, sourceIP, sigHeader string) error {
+	if payload.Envelope == nil || payload.Envelope.ID == "" {
+		return errors.New("webhook missing envelope.id")
+	}
+	if deliveryID == "" {
+		deliveryID = payload.Event.DeliveryID
+	}
+	if deliveryID == "" {
+		// Fall back to a content-derived id so dedup still works.
+		deliveryID = bodyHash(rawBody)
+	}
+
+	webhookID, err := s.repo.AppendWebhookEvent(ctx, payload.Envelope.ID, payload.Event.Name, deliveryID, rawBody, sigHeader, sourceIP)
+	if err != nil {
+		return fmt.Errorf("persist webhook event: %w", err)
+	}
+
+	env, err := s.repo.GetByExternalID(ctx, payload.Envelope.ID)
+	if err != nil {
+		_ = s.repo.MarkWebhookProcessed(ctx, webhookID, err.Error())
+		return err
+	}
+	if env == nil {
+		// Could be an envelope created outside our system (manual via Clicksign
+		// dashboard) or a webhook that arrived before the local INSERT
+		// finished. Either way: ack with a marker and let it be — Clicksign
+		// won't retry on 200, and a future retransmit will find it.
+		return s.repo.MarkWebhookProcessed(ctx, webhookID, "envelope not found locally")
+	}
+
+	occurredAt := payload.Event.OccurredAt
+	if occurredAt.IsZero() {
+		occurredAt = s.now()
+	}
+
+	switch payload.Event.Name {
+	case "sign":
+		if payload.Signer == nil {
+			return s.repo.MarkWebhookProcessed(ctx, webhookID, "sign event without signer")
+		}
+		signer, allSigned := env.MarkSignerSigned(payload.Signer.Key, occurredAt)
+		if signer == nil {
+			// Signer key didn't match any local signer. Persist the
+			// audit row but don't fail loudly — could be a witness we
+			// don't track or a stale webhook.
+			return s.repo.MarkWebhookProcessed(ctx, webhookID, "signer key not found")
+		}
+		if err := s.repo.Update(ctx, env); err != nil {
+			_ = s.repo.MarkWebhookProcessed(ctx, webhookID, err.Error())
+			return err
+		}
+		if err := s.publishSignerSigned(ctx, env, signer, occurredAt, deliveryID, payload.Signer.EvidenceURL); err != nil {
+			return err
+		}
+		if allSigned {
+			if err := s.publishEnvelopeFinished(ctx, env, occurredAt, deliveryID, signedDocURL(payload.Document)); err != nil {
+				return err
+			}
+		}
+
+	case "auto_close":
+		// auto_close fires after every signer has signed. If we somehow
+		// missed individual `sign` events, force the envelope to FINISHED
+		// and emit envelope_finished anyway.
+		if env.Status != envelope.StatusFinished {
+			env.Status = envelope.StatusFinished
+			finished := occurredAt
+			env.FinishedAt = &finished
+			env.UpdatedAt = s.now()
+			if err := s.repo.Update(ctx, env); err != nil {
+				_ = s.repo.MarkWebhookProcessed(ctx, webhookID, err.Error())
+				return err
+			}
+		}
+		if err := s.publishEnvelopeFinished(ctx, env, occurredAt, deliveryID, signedDocURL(payload.Document)); err != nil {
+			return err
+		}
+
+	case "refusal":
+		signerKey := ""
+		reason := ""
+		if payload.Signer != nil {
+			signerKey = payload.Signer.Key
+			reason = payload.Signer.RefusedReason
+		}
+		signer := env.MarkRefused(signerKey, reason)
+		if err := s.repo.Update(ctx, env); err != nil {
+			_ = s.repo.MarkWebhookProcessed(ctx, webhookID, err.Error())
+			return err
+		}
+		signerID := ""
+		if signer != nil {
+			signerID = signer.SignerID
+		}
+		if err := s.publishRefused(ctx, env, signerID, reason, occurredAt, deliveryID); err != nil {
+			return err
+		}
+
+	case "cancel":
+		env.MarkCanceled()
+		if err := s.repo.Update(ctx, env); err != nil {
+			_ = s.repo.MarkWebhookProcessed(ctx, webhookID, err.Error())
+			return err
+		}
+		// Treat cancel as refused-with-no-signer so toca-deal can release
+		// the lock with the same handler.
+		if err := s.publishRefused(ctx, env, "", "envelope canceled", occurredAt, deliveryID); err != nil {
+			return err
+		}
+
+	default:
+		// Other events (upload, add_signer, signature_started, deadline,
+		// etc.) are logged for audit but don't translate to domain events
+		// today.
+	}
+
+	return s.repo.MarkWebhookProcessed(ctx, webhookID, "")
+}
+
+func (s *WebhookService) publishSignerSigned(ctx context.Context, env *envelope.SignatureEnvelope, signer *envelope.Signer, at time.Time, deliveryID, evidenceURL string) error {
+	if s.eventBus == nil {
+		return nil
+	}
+	return s.eventBus.Publish(ctx, pkgevents.SignatureSignerSignedEvent{
+		EventIDVal: deliveryID + ":signer:" + signer.SignerID,
+		Data: pkgevents.SignatureSignerSignedEventPayload{
+			TenantID:           env.TenantID,
+			ContractID:         env.ContractID,
+			EnvelopeID:         env.ID,
+			ExternalEnvelopeID: env.ExternalEnvelopeID,
+			SignerID:           signer.SignerID,
+			SignerEmail:        signer.Email,
+			SignedAt:           at.UTC().Format(time.RFC3339),
+			EvidenceURL:        evidenceURL,
+			Timestamp:          s.now().UTC().Format(time.RFC3339),
+		},
+	})
+}
+
+func (s *WebhookService) publishEnvelopeFinished(ctx context.Context, env *envelope.SignatureEnvelope, at time.Time, deliveryID, signedDoc string) error {
+	if s.eventBus == nil {
+		return nil
+	}
+	return s.eventBus.Publish(ctx, pkgevents.SignatureEnvelopeFinishedEvent{
+		EventIDVal: deliveryID + ":finished",
+		Data: pkgevents.SignatureEnvelopeFinishedEventPayload{
+			TenantID:           env.TenantID,
+			ContractID:         env.ContractID,
+			EnvelopeID:         env.ID,
+			ExternalEnvelopeID: env.ExternalEnvelopeID,
+			FinishedAt:         at.UTC().Format(time.RFC3339),
+			SignedDocumentURL:  signedDoc,
+			Timestamp:          s.now().UTC().Format(time.RFC3339),
+		},
+	})
+}
+
+func (s *WebhookService) publishRefused(ctx context.Context, env *envelope.SignatureEnvelope, signerID, reason string, at time.Time, deliveryID string) error {
+	if s.eventBus == nil {
+		return nil
+	}
+	return s.eventBus.Publish(ctx, pkgevents.SignatureRefusedEvent{
+		EventIDVal: deliveryID + ":refused",
+		Data: pkgevents.SignatureRefusedEventPayload{
+			TenantID:           env.TenantID,
+			ContractID:         env.ContractID,
+			EnvelopeID:         env.ID,
+			ExternalEnvelopeID: env.ExternalEnvelopeID,
+			SignerID:           signerID,
+			Reason:             reason,
+			RefusedAt:          at.UTC().Format(time.RFC3339),
+			Timestamp:          s.now().UTC().Format(time.RFC3339),
+		},
+	})
+}
+
+func bodyHash(b []byte) string {
+	sum := sha256.Sum256(b)
+	return hex.EncodeToString(sum[:])
+}
+
+func signedDocURL(d *clicksign.WebhookDocument) string {
+	if d == nil {
+		return ""
+	}
+	if d.SignedFileURL != "" {
+		return d.SignedFileURL
+	}
+	return d.DownloadURL
+}

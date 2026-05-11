@@ -2,6 +2,10 @@ import { useEffect, useState, useCallback, useMemo, useRef } from "react";
 import { useParams, useNavigate } from "react-router";
 import { portalService, PortalAppointment, PortalPropertySummary } from "../services/portal.service";
 import { DealDTO, DealStatus, DealHistory, ChecklistItemDTO } from "../services/deal.service";
+import { contractService } from "../services/contract.service";
+import { signatureService } from "../services/signature.service";
+import { ClicksignWidget } from "../components/signature/ClicksignWidget";
+import type { Contract, SignatureEnvelope } from "../types";
 import { ArrowLeft, CheckCircle2, ChevronDown, Upload, FileText, XCircle, Clock, Check } from "lucide-react";
 import { clsx } from "clsx";
 import { toast } from "sonner";
@@ -734,35 +738,11 @@ function StageDetails({
         </p>
 
         {mySignerInfo && (
-          <div className="bg-card border border-border rounded-xl p-4 shadow-sm">
-            <h4 className="text-sm font-bold text-foreground mb-1">Sua Assinatura</h4>
-            <div className="flex items-center justify-between mb-3">
-              <span className="text-xs text-muted-foreground capitalize">Papel: {mySignerInfo.role}</span>
-              <span className={clsx(
-                "text-caption font-bold px-2 py-0.5 rounded",
-                mySignerInfo.status === "SIGNED" ? "bg-status-ok-soft text-status-ok" :
-                mySignerInfo.status === "REJECTED" ? "bg-status-critical-soft text-status-critical" : "bg-status-warning-soft text-status-warning"
-              )}>
-                {mySignerInfo.status === "SIGNED" ? "Assinado" : 
-                 mySignerInfo.status === "REJECTED" ? "Rejeitado" : "Pendente"}
-              </span>
-            </div>
-            
-            {mySignerInfo.status === "PENDING" && (
-              <button 
-                onClick={() => {
-                  if (mySignerInfo.signature_url) {
-                    window.open(mySignerInfo.signature_url, "_blank", "noopener,noreferrer");
-                  } else {
-                    toast.info("Link de assinatura ainda não disponível.");
-                  }
-                }}
-                className="w-full py-2.5 text-label font-bold text-white bg-foreground rounded-lg hover:bg-foreground transition-colors"
-              >
-                Assinar Documento
-              </button>
-            )}
-          </div>
+          <ClientSignaturePanel
+            dealId={deal.id}
+            userEmail={userEmail}
+            mySignerInfo={mySignerInfo}
+          />
         )}
 
         <DealSignersList signers={deal.signers} myEmail={userEmail} />
@@ -850,6 +830,124 @@ function ChecklistRow({
           disabled={false}
           onUpload={async (file) => onUpload(item.id, file)}
         />
+      )}
+    </div>
+  );
+}
+
+// ── Client signature panel (Clicksign widget) ──
+//
+// Renders the Clicksign embedded widget for the current portal user when there
+// is an active envelope for the contract attached to this deal. Falls back to
+// the legacy "Aguardando link" message if no envelope/widget key is available
+// (operator hasn't sent it yet, or backend is still creating the envelope).
+
+function ClientSignaturePanel({
+  dealId,
+  userEmail,
+  mySignerInfo,
+}: {
+  dealId: string;
+  userEmail?: string;
+  mySignerInfo: { role?: string; status?: string };
+}) {
+  const [contract, setContract] = useState<Contract | null>(null);
+  const [envelope, setEnvelope] = useState<SignatureEnvelope | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [refreshNonce, setRefreshNonce] = useState(0);
+
+  useEffect(() => {
+    let cancelled = false;
+    const load = async () => {
+      setLoading(true);
+      try {
+        // The deal-scoped contracts endpoint is admin-only; in the portal we
+        // only have access to the few that are already linked to the user.
+        // We grab the most recent and try to fetch its envelope.
+        const contracts = await contractService.listByDeal(dealId).catch(() => [] as Contract[]);
+        const latest = contracts && contracts.length > 0 ? contracts[0] : null;
+        if (cancelled) return;
+        setContract(latest);
+        if (!latest) {
+          setEnvelope(null);
+          return;
+        }
+        const env = await signatureService.getByContract(latest.id);
+        if (!cancelled) setEnvelope(env);
+      } catch (err) {
+        console.warn("client signature panel load failed", err);
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    };
+    load();
+    return () => {
+      cancelled = true;
+    };
+  }, [dealId, refreshNonce]);
+
+  const role = mySignerInfo.role ?? "";
+  const status = mySignerInfo.status ?? "PENDING";
+  const mySigner = useMemo(
+    () => envelope?.signers.find((s) => s.email === userEmail) ?? null,
+    [envelope, userEmail],
+  );
+  const signerKey = mySigner?.request_signature_key;
+  const alreadySigned = mySigner?.status === "SIGNED" || status === "SIGNED";
+
+  return (
+    <div className="bg-card border border-border rounded-xl p-4 shadow-sm">
+      <h4 className="text-sm font-bold text-foreground mb-1">Sua Assinatura</h4>
+      <div className="flex items-center justify-between mb-3">
+        <span className="text-xs text-muted-foreground capitalize">Papel: {role}</span>
+        <span
+          className={clsx(
+            "text-caption font-bold px-2 py-0.5 rounded",
+            alreadySigned
+              ? "bg-status-ok-soft text-status-ok"
+              : status === "REJECTED" || mySigner?.status === "REFUSED"
+              ? "bg-status-critical-soft text-status-critical"
+              : "bg-status-warning-soft text-status-warning",
+          )}
+        >
+          {alreadySigned
+            ? "Assinado"
+            : status === "REJECTED" || mySigner?.status === "REFUSED"
+            ? "Rejeitado"
+            : "Pendente"}
+        </span>
+      </div>
+
+      {loading ? (
+        <p className="text-xs text-muted-foreground">Carregando informações da assinatura…</p>
+      ) : alreadySigned ? (
+        <p className="text-xs text-muted-foreground">Sua assinatura foi registrada. Aguardando os demais signatários.</p>
+      ) : !contract || !envelope ? (
+        <p className="text-xs text-muted-foreground">
+          O contrato ainda não foi enviado para assinatura. Você será notificado assim que estiver disponível.
+        </p>
+      ) : !signerKey ? (
+        <p className="text-xs text-muted-foreground">
+          Estamos finalizando a preparação do envelope. Atualize esta página em alguns segundos.
+          <button
+            onClick={() => setRefreshNonce((n) => n + 1)}
+            className="ml-2 text-foreground underline"
+          >
+            Atualizar agora
+          </button>
+        </p>
+      ) : (
+        <div>
+          <ClicksignWidget
+            signerKey={signerKey}
+            environment={envelope.environment}
+            onSigned={() => {
+              toast.success("Assinatura registrada! Aguardando os demais signatários.");
+              setRefreshNonce((n) => n + 1);
+            }}
+            onClose={() => setRefreshNonce((n) => n + 1)}
+          />
+        </div>
       )}
     </div>
   );

@@ -203,6 +203,11 @@ func main() {
 		aiServiceURL = "http://toca-ai:8092"
 	}
 
+	signatureServiceURL := os.Getenv("SIGNATURE_SERVICE_URL")
+	if signatureServiceURL == "" {
+		signatureServiceURL = "http://toca-signature:8093"
+	}
+
 	// Initialize OpenTelemetry
 	shutdown, err := tracing.InitProvider("gateway")
 	if err == nil {
@@ -394,6 +399,13 @@ func main() {
 	r.Any("/api/v1/ai/health", reverseProxy(aiServiceURL))
 	r.Any("/api/v1/ai/tools", reverseProxy(aiServiceURL))
 
+	// Signature service (Clicksign integration)
+	r.Any("/api/v1/signature", reverseProxy(signatureServiceURL))
+	r.Any("/api/v1/signature/*path", reverseProxy(signatureServiceURL))
+	// Public webhook from Clicksign — no JWT, validated via HMAC + IP allowlist
+	// inside toca-signature.
+	r.Any("/webhooks/clicksign", reverseProxy(signatureServiceURL))
+
 	// Core Service (Fallback for other APIs, excluding previously matched)
 	// Gin doesn't support simple wildcard fallback like /api/*path if it conflicts with /api/v1/...
 	// So we need to explicitly route Core Service paths or use NoRoute/NoMethod for fallback
@@ -448,6 +460,7 @@ func main() {
 	log.Printf("Calendar Service: %s", calendarServiceURL)
 	log.Printf("Portal Service: %s", portalServiceURL)
 	log.Printf("AI Service: %s", aiServiceURL)
+	log.Printf("Signature Service: %s", signatureServiceURL)
 
 	if err := r.Run(":" + port); err != nil {
 		panic(err)

@@ -1,0 +1,232 @@
+package service_test
+
+import (
+	"context"
+	"errors"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/oginoino/toca/pkg/events"
+	pkgevents "github.com/oginoino/toca/pkg/events/contracts"
+	"github.com/oginoino/toca/toca-deal/internal/domain/contract"
+	"github.com/oginoino/toca/toca-deal/internal/domain/deal"
+	"github.com/oginoino/toca/toca-deal/internal/service"
+)
+
+// recordingBus captures published events so tests can assert on the wire shape.
+// Reuses no other mocks because mockEventBus in the existing file is shared.
+type recordingBus struct {
+	mu        sync.Mutex
+	published []events.Event
+}
+
+func (b *recordingBus) Publish(_ context.Context, e events.Event) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.published = append(b.published, e)
+	return nil
+}
+func (b *recordingBus) Subscribe(_ string, _ events.EventHandler) error { return nil }
+func (b *recordingBus) SubscribeWithQueue(_ string, _ string, _ events.EventHandler) error {
+	return nil
+}
+
+func sampleSignedContract() *contract.Contract {
+	return &contract.Contract{
+		ID:        "contract-1",
+		DealID:    "deal-1",
+		TenantID:  "tenant-1",
+		Status:    contract.StatusDraft,
+		Type:      contract.TypeLocacao,
+		StartDate: time.Now(),
+		Signatories: []contract.Signatory{
+			{ID: "sig-1", Name: "Inquilino", Email: "inq@x.com", Role: contract.RoleInquilino},
+			{ID: "sig-2", Name: "Proprietario", Email: "prop@x.com", Role: contract.RoleProprietario},
+		},
+	}
+}
+
+func newSvc(t *testing.T, c *contract.Contract, bus events.EventBus) (*service.ContractService, *mockContractRepo) {
+	t.Helper()
+	d, _ := deal.New(deal.TypeRent, "prop-1", "owner-1", "cust-1", "broker-1", 2500, "tenant-1")
+	dealRepo := &mockDealRepo{d: d}
+	repo := &mockContractRepo{c: c}
+	return service.NewContractService(repo, dealRepo, bus, nil), repo
+}
+
+func TestSendForSignature_PublishesAndLocks(t *testing.T) {
+	bus := &recordingBus{}
+	svc, repo := newSvc(t, sampleSignedContract(), bus)
+
+	out, err := svc.SendForSignature(context.Background(), "tenant-1", "contract-1", service.SendForSignatureRequest{
+		SignerAuth: map[string][]string{
+			"sig-1": {"email", "whatsapp"},
+		},
+	})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if out.Status != contract.StatusPending {
+		t.Errorf("status = %s, want PENDING_SIGNATURE", out.Status)
+	}
+	if out.SignatureLockedAt == nil {
+		t.Errorf("expected SignatureLockedAt to be set")
+	}
+	if out.SignatureProvider != "clicksign" {
+		t.Errorf("provider = %s, want clicksign", out.SignatureProvider)
+	}
+	if out.Signatories[0].AuthMethods == nil || out.Signatories[0].AuthMethods[0] != "email" {
+		t.Errorf("auth methods not persisted on signer: %+v", out.Signatories[0])
+	}
+	if len(bus.published) != 1 {
+		t.Fatalf("expected 1 event, got %d", len(bus.published))
+	}
+	evt, ok := bus.published[0].(pkgevents.SignatureRequestedEvent)
+	if !ok {
+		t.Fatalf("expected SignatureRequestedEvent, got %T", bus.published[0])
+	}
+	if evt.Data.ContractID != "contract-1" {
+		t.Errorf("contract id mismatch: %+v", evt.Data)
+	}
+	if len(evt.Data.Signers) != 2 {
+		t.Errorf("expected 2 signers in payload, got %d", len(evt.Data.Signers))
+	}
+	// Verify per-signer auth was applied; the second signer should fall back
+	// to email since SignerAuth didn't include them.
+	if len(evt.Data.Signers[1].Auth) != 1 || evt.Data.Signers[1].Auth[0] != "email" {
+		t.Errorf("expected fallback to ['email'] for sig-2, got %+v", evt.Data.Signers[1].Auth)
+	}
+	_ = repo
+}
+
+func TestSendForSignature_LockedContractRejected(t *testing.T) {
+	c := sampleSignedContract()
+	c.Status = contract.StatusPending
+	now := time.Now()
+	c.SignatureLockedAt = &now
+	bus := &recordingBus{}
+	svc, _ := newSvc(t, c, bus)
+
+	_, err := svc.SendForSignature(context.Background(), "tenant-1", "contract-1", service.SendForSignatureRequest{})
+	if !errors.Is(err, service.ErrContractLockedForSignature) {
+		t.Fatalf("expected ErrContractLockedForSignature, got %v", err)
+	}
+	if len(bus.published) != 0 {
+		t.Errorf("no event should be published when locked")
+	}
+}
+
+func TestUpdateContract_LockedRejected(t *testing.T) {
+	c := sampleSignedContract()
+	c.Status = contract.StatusPending
+	now := time.Now()
+	c.SignatureLockedAt = &now
+	bus := &recordingBus{}
+	svc, _ := newSvc(t, c, bus)
+
+	_, err := svc.UpdateContract(context.Background(), "tenant-1", "contract-1", &contract.CreateContractRequest{
+		Status: contract.StatusActive,
+	})
+	if !errors.Is(err, service.ErrContractLockedForSignature) {
+		t.Fatalf("expected lock error, got %v", err)
+	}
+}
+
+func TestMarkSignerSignedExternally_StampsSigner(t *testing.T) {
+	c := sampleSignedContract()
+	c.Status = contract.StatusPending
+	bus := &recordingBus{}
+	svc, repo := newSvc(t, c, bus)
+
+	signed := time.Date(2026, 5, 10, 18, 30, 0, 0, time.UTC)
+	if err := svc.MarkSignerSignedExternally(context.Background(), "tenant-1", "contract-1", "sig-1", signed, "https://evidence/abc"); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	got := repo.c.Signatories[0]
+	if got.SignedAt == nil || !got.SignedAt.Equal(signed) {
+		t.Errorf("signer signed_at = %v, want %v", got.SignedAt, signed)
+	}
+	if got.EvidenceURL != "https://evidence/abc" {
+		t.Errorf("evidence URL not propagated: %s", got.EvidenceURL)
+	}
+	if got.Signature == "" {
+		t.Errorf("signature should be set")
+	}
+}
+
+func TestMarkSignedExternally_FlipsAndPublishesContractSigned(t *testing.T) {
+	c := sampleSignedContract()
+	c.Status = contract.StatusPending
+	bus := &recordingBus{}
+	svc, repo := newSvc(t, c, bus)
+
+	finished := time.Date(2026, 5, 10, 19, 0, 0, 0, time.UTC)
+	out, err := svc.MarkSignedExternally(context.Background(), "tenant-1", "contract-1", "ext-env-123", finished, "https://docs/signed.pdf")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if out.Status != contract.StatusSigned {
+		t.Errorf("status = %s, want SIGNED", out.Status)
+	}
+	if out.ExternalEnvelopeID != "ext-env-123" {
+		t.Errorf("external_envelope_id = %s, want ext-env-123", out.ExternalEnvelopeID)
+	}
+	if out.SignedDocumentURL != "https://docs/signed.pdf" {
+		t.Errorf("signed doc url not propagated: %s", out.SignedDocumentURL)
+	}
+	for i, sig := range out.Signatories {
+		if sig.SignedAt == nil {
+			t.Errorf("signatory %d not stamped", i)
+		}
+	}
+	if len(bus.published) != 1 {
+		t.Fatalf("expected 1 ContractSignedEvent, got %d", len(bus.published))
+	}
+	evt, ok := bus.published[0].(contract.ContractSignedEvent)
+	if !ok {
+		t.Fatalf("expected ContractSignedEvent, got %T", bus.published[0])
+	}
+	if evt.Data.ContractID != "contract-1" || evt.Data.DealID != "deal-1" {
+		t.Errorf("event payload mismatch: %+v", evt.Data)
+	}
+	_ = repo
+}
+
+func TestMarkSignedExternally_Idempotent(t *testing.T) {
+	c := sampleSignedContract()
+	c.Status = contract.StatusSigned
+	c.ExternalEnvelopeID = "ext-env-123"
+	bus := &recordingBus{}
+	svc, _ := newSvc(t, c, bus)
+
+	out, err := svc.MarkSignedExternally(context.Background(), "tenant-1", "contract-1", "ext-env-123", time.Now(), "")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if out.Status != contract.StatusSigned {
+		t.Errorf("status changed unexpectedly: %s", out.Status)
+	}
+	if len(bus.published) != 0 {
+		t.Errorf("idempotent path should not republish events")
+	}
+}
+
+func TestHandleSignatureRefused_UnlocksContract(t *testing.T) {
+	c := sampleSignedContract()
+	c.Status = contract.StatusPending
+	now := time.Now()
+	c.SignatureLockedAt = &now
+	bus := &recordingBus{}
+	svc, repo := newSvc(t, c, bus)
+
+	if err := svc.HandleSignatureRefused(context.Background(), "tenant-1", "contract-1", "sig-1", "wrong document"); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if repo.c.Status != contract.StatusDraft {
+		t.Errorf("status = %s, want DRAFT", repo.c.Status)
+	}
+	if repo.c.SignatureLockedAt != nil {
+		t.Errorf("lock should be cleared after refusal")
+	}
+}

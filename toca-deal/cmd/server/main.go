@@ -17,6 +17,7 @@ import (
 	"github.com/oginoino/toca/pkg/health"
 	"github.com/oginoino/toca/pkg/storage"
 	"github.com/oginoino/toca/toca-deal/internal/api/v1/routes"
+	"github.com/oginoino/toca/toca-deal/internal/service"
 )
 
 // @title           Toca Deal API
@@ -82,8 +83,38 @@ func main() {
 	}
 
 	// Setup Router
-	r := routes.SetupRouter(cfg, pgDB, eventBus, storageService)
+	r, services := routes.SetupRouter(cfg, pgDB, eventBus, storageService)
 	r.Use(tracing.Middleware("toca-deal"))
+
+	// Subscribe to signature events from toca-signature so the contract is
+	// updated as signers complete (or refuse) the Clicksign flow. The
+	// envelope_finished handler is what re-emits the existing
+	// ContractSignedEvent that toca-financial consumes to create the Rental
+	// aggregate — keeping the downstream pipeline ignorant of who signed.
+	if rb != nil {
+		signerSignedHandler := service.NewSignerSignedHandler(services.Contract)
+		if err := rb.SubscribeWithQueue("toca-deal.signature.signer_signed", "signature.signer_signed", signerSignedHandler); err != nil {
+			log.Printf("Failed to subscribe to signature.signer_signed: %v", err)
+		} else {
+			log.Println("Subscribed to signature.signer_signed")
+		}
+
+		envelopeFinishedHandler := service.NewEnvelopeFinishedHandler(services.Contract)
+		if err := rb.SubscribeWithQueue("toca-deal.signature.envelope_finished", "signature.envelope_finished", envelopeFinishedHandler); err != nil {
+			log.Printf("Failed to subscribe to signature.envelope_finished: %v", err)
+		} else {
+			log.Println("Subscribed to signature.envelope_finished")
+		}
+
+		refusedHandler := service.NewSignatureRefusedHandler(services.Contract)
+		if err := rb.SubscribeWithQueue("toca-deal.signature.refused", "signature.refused", refusedHandler); err != nil {
+			log.Printf("Failed to subscribe to signature.refused: %v", err)
+		} else {
+			log.Println("Subscribed to signature.refused")
+		}
+
+		rb.StartDLQConsumers()
+	}
 
 	readiness := health.NewReadinessChecker(health.NewPostgresChecker(pgDB.DB.DB))
 	if rb != nil {

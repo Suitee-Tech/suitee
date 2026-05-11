@@ -1,6 +1,8 @@
 package handlers
 
 import (
+	"errors"
+
 	"github.com/gin-gonic/gin"
 	"github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/response"
@@ -168,11 +170,14 @@ func (h *ContractHandler) Update(c *gin.Context) {
 
 	updated, err := h.service.UpdateContract(c.Request.Context(), tenantID, id, &req)
 	if err != nil {
-		if err.Error() == "contract not found" {
+		switch {
+		case err.Error() == "contract not found":
 			response.NotFound(c, err.Error())
-		} else if err.Error() == "unauthorized" {
+		case err.Error() == "unauthorized":
 			response.Unauthorized(c, err.Error())
-		} else {
+		case errors.Is(err, service.ErrContractLockedForSignature):
+			response.Conflict(c, err.Error())
+		default:
 			response.InternalServerError(c, err.Error())
 		}
 		return
@@ -236,6 +241,60 @@ func (h *ContractHandler) List(c *gin.Context) {
 type SignContractRequest struct {
 	SignatoryID string `json:"signatory_id" binding:"required"`
 	Signature   string `json:"signature" binding:"required"`
+}
+
+// SendForSignatureRequest is the HTTP shape for POST /contracts/:id/send-for-signature.
+// SignerAuth maps Contract.Signatory.ID → list of auth methods (email, whatsapp,
+// sms, selfie, icp_brasil, etc.). Empty entries fall back to ["email"].
+type SendForSignatureRequest struct {
+	SignerAuth map[string][]string `json:"signer_auth"`
+	Locale     string              `json:"locale,omitempty"`
+}
+
+// SendForSignature godoc
+// @Summary      Send contract for external signature (Clicksign)
+// @Description  Locks the contract for edits, transitions to PENDING_SIGNATURE,
+// @Description  and publishes signature.requested for the signature service to process.
+// @Tags         contracts
+// @Accept       json
+// @Produce      json
+// @Security     BearerAuth
+// @Param        id      path  string                  true "Contract ID"
+// @Param        request body  SendForSignatureRequest true "Auth methods per signer"
+// @Success      200  {object}  response.Response{data=contract.Contract}
+// @Failure      400  {object}  response.Response
+// @Failure      404  {object}  response.Response
+// @Failure      409  {object}  response.Response  "contract is locked for signature"
+// @Router       /contracts/{id}/send-for-signature [post]
+func (h *ContractHandler) SendForSignature(c *gin.Context) {
+	id := c.Param("id")
+	var req SendForSignatureRequest
+	if !validation.BindJSON(c, &req) {
+		return
+	}
+
+	tenantID, err := context.GetTenantID(c.Request.Context())
+	if err != nil {
+		response.Forbidden(c, "tenant context required")
+		return
+	}
+
+	updated, err := h.service.SendForSignature(c.Request.Context(), tenantID, id, service.SendForSignatureRequest{
+		SignerAuth: req.SignerAuth,
+		Locale:     req.Locale,
+	})
+	if err != nil {
+		switch {
+		case err.Error() == "contract not found":
+			response.NotFound(c, err.Error())
+		case errors.Is(err, service.ErrContractLockedForSignature):
+			response.Conflict(c, err.Error())
+		default:
+			response.InternalServerError(c, err.Error())
+		}
+		return
+	}
+	response.Success(c, "Contract sent for signature", updated)
 }
 
 // Sign godoc
