@@ -28,7 +28,7 @@ jobs:
       - name: Go tests
         run: |
           set -euo pipefail
-          modules=(pkg gateway toca-auth toca-core toca-financial toca-crm toca-deal toca-comm toca-ops toca-calendar toca-portal toca-mcp toca-ai toca-signature)
+          modules=(pkg gateway toca-auth toca-core toca-financial toca-crm toca-deal toca-comm toca-ops toca-calendar toca-portal toca-mcp toca-ai)
           for m in "${modules[@]}"; do
             echo "== go test ./${m}"
             (cd "$m" && go test ./...)
@@ -40,7 +40,7 @@ jobs:
       - name: Go lint
         run: |
           set -euo pipefail
-          modules=(pkg gateway toca-auth toca-core toca-financial toca-crm toca-deal toca-comm toca-ops toca-calendar toca-portal toca-mcp toca-ai toca-signature)
+          modules=(pkg gateway toca-auth toca-core toca-financial toca-crm toca-deal toca-comm toca-ops toca-calendar toca-portal toca-mcp toca-ai)
           for m in "${modules[@]}"; do
             echo "== golangci-lint ./${m}"
             (cd "$m" && golangci-lint run ./... --timeout=5m)
@@ -93,7 +93,6 @@ jobs:
           - toca-portal
           - toca-mcp
           - toca-ai
-          - toca-signature
           - frontend
     steps:
       - uses: actions/checkout@v4
@@ -179,7 +178,7 @@ jobs:
             chown root:root ~/toca/.env
             
             # Valida que chaves obrigatórias existem (sem imprimir valores)
-            for key in JWT_SECRET INTERNAL_API_KEY CORS_ALLOWED_ORIGINS RABBITMQ_DEFAULT_PASS SUPABASE_URL SUPABASE_ANON_KEY SUPABASE_SERVICE_ROLE_KEY SUPABASE_DB_URL DATABASE_URI_SERVICE GRAFANA_ADMIN_PASSWORD GRAFANA_BASIC_AUTH_USERS GRAFANA_ALLOWED_IPS GATEWAY_METRICS_BASIC_AUTH_USERS GATEWAY_METRICS_ALLOWED_IPS ACME_EMAIL CLICKSIGN_ACCESS_TOKEN CLICKSIGN_WEBHOOK_SECRET; do
+            for key in JWT_SECRET INTERNAL_API_KEY CORS_ALLOWED_ORIGINS RABBITMQ_DEFAULT_PASS SUPABASE_URL SUPABASE_ANON_KEY SUPABASE_SERVICE_ROLE_KEY SUPABASE_DB_URL DATABASE_URI_SERVICE GRAFANA_ADMIN_PASSWORD GRAFANA_BASIC_AUTH_USERS GRAFANA_ALLOWED_IPS GATEWAY_METRICS_BASIC_AUTH_USERS GATEWAY_METRICS_ALLOWED_IPS ACME_EMAIL; do
               if ! grep -q "^$key=" ~/toca/.env; then
                 echo "ERRO: chave obrigatória '$key' ausente em ~/toca/.env"
                 exit 1
