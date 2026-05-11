@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"log"
 	"strings"
 	"time"
 
@@ -127,22 +128,30 @@ func (s *EnvelopeService) CreateForContract(ctx context.Context, tenantID, contr
 		return env, err
 	}
 
+	logf := func(format string, args ...interface{}) {
+		log.Printf("[envelope %s contract=%s] "+format, append([]interface{}{env.ID, contractID}, args...)...)
+	}
+	logf("starting Clicksign pipeline (signers=%d, environment=%s)", len(env.Signers), creds.Environment)
+
 	// 6. Create envelope on Clicksign. On success persist the local row
 	// before any subsequent step so a webhook arriving mid-pipeline can
 	// still find us via external_envelope_id.
 	envName := envelopeName(contract)
 	csEnv, err := s.clicksign.CreateEnvelope(ctx, tenantID, envName)
 	if err != nil {
+		logf("CreateEnvelope FAILED: %v", err)
 		env.MarkError(fmt.Sprintf("create envelope: %v", err))
 		_ = s.repo.Create(ctx, env)
 		return env, err
 	}
 	env.ExternalEnvelopeID = csEnv.ID
 	env.Status = envelope.StatusDraft
+	logf("CreateEnvelope OK: external_id=%s", csEnv.ID)
 	if err := s.repo.Create(ctx, env); err != nil {
 		// We have a leaked envelope on Clicksign, but no local row to
 		// retry from. Best we can do is propagate the error; an operator
 		// will see the leak through the Clicksign dashboard.
+		logf("persist envelope FAILED (Clicksign envelope %s leaked): %v", csEnv.ID, err)
 		return nil, fmt.Errorf("persist envelope: %w", err)
 	}
 
@@ -150,10 +159,12 @@ func (s *EnvelopeService) CreateForContract(ctx context.Context, tenantID, contr
 	docReq := DocumentRequest(contract.ID, pdfBytes)
 	doc, err := s.clicksign.UploadDocument(ctx, tenantID, csEnv.ID, docReq)
 	if err != nil {
+		logf("UploadDocument FAILED: %v", err)
 		env.MarkError(fmt.Sprintf("upload document: %v", err))
 		_ = s.repo.Update(ctx, env)
 		return env, err
 	}
+	logf("UploadDocument OK: document_key=%s size=%d bytes", doc.ID, len(pdfBytes))
 	env.Document = &envelope.Document{
 		ClicksignDocumentKey: doc.ID,
 		SHA256:               sha256Hex(pdfBytes),
@@ -166,12 +177,14 @@ func (s *EnvelopeService) CreateForContract(ctx context.Context, tenantID, contr
 		signerReq := signerRequest(env.Signers[i])
 		csSigner, err := s.clicksign.AddSigner(ctx, tenantID, csEnv.ID, signerReq)
 		if err != nil {
+			logf("AddSigner FAILED for %s: %v", env.Signers[i].Email, err)
 			env.MarkError(fmt.Sprintf("add signer %s: %v", env.Signers[i].Email, err))
 			_ = s.repo.Update(ctx, env)
 			return env, err
 		}
 		env.Signers[i].ClicksignSignerKey = csSigner.ID
 		env.Signers[i].RequestSignatureKey = csSigner.Attributes.RequestSignatureKey
+		logf("AddSigner OK: %s -> signer_key=%s request_key=%s", env.Signers[i].Email, csSigner.ID, csSigner.Attributes.RequestSignatureKey)
 
 		// Qualification (role).
 		if _, err := s.clicksign.AddRequirement(ctx, tenantID, csEnv.ID,
@@ -184,17 +197,23 @@ func (s *EnvelopeService) CreateForContract(ctx context.Context, tenantID, contr
 				Signer:   signerRel(csSigner.ID),
 			},
 		); err != nil {
+			logf("AddRequirement(qualification role=%s) FAILED for %s: %v", env.Signers[i].Role, env.Signers[i].Email, err)
 			env.MarkError(fmt.Sprintf("add qualification req for %s: %v", env.Signers[i].Email, err))
 			_ = s.repo.Update(ctx, env)
 			return env, err
 		}
 
-		// Authentication (one requirement per method).
-		for _, auth := range env.Signers[i].Auth {
-			authVal := authMethodToClicksign(auth)
-			if authVal == "" {
-				continue
-			}
+		// Authentication: emit one Clicksign requirement per atom. Most
+		// AuthMethods map 1:1, but composites like "selfie+document" expand
+		// into two requirements (`selfie` + `official_document`).
+		authAtoms := expandAuthMethods(env.Signers[i].Auth)
+		if len(authAtoms) == 0 {
+			// Fail loud — a signer without any auth requirement won't get
+			// notified by Clicksign at all (this is the "documento não
+			// chega" failure mode).
+			logf("WARNING: signer %s has no auth methods — Clicksign will NOT notify", env.Signers[i].Email)
+		}
+		for _, authVal := range authAtoms {
 			if _, err := s.clicksign.AddRequirement(ctx, tenantID, csEnv.ID,
 				clicksign.RequirementRequest{
 					Action: clicksign.RequirementActionProvideEvidence,
@@ -205,15 +224,20 @@ func (s *EnvelopeService) CreateForContract(ctx context.Context, tenantID, contr
 					Signer:   signerRel(csSigner.ID),
 				},
 			); err != nil {
+				logf("AddRequirement(auth=%s) FAILED for %s: %v", authVal, env.Signers[i].Email, err)
 				env.MarkError(fmt.Sprintf("add %s auth req for %s: %v", authVal, env.Signers[i].Email, err))
 				_ = s.repo.Update(ctx, env)
 				return env, err
 			}
+			logf("AddRequirement(auth=%s) OK for %s", authVal, env.Signers[i].Email)
 		}
 	}
 
-	// 9. Activate envelope.
+	// 9. Activate envelope. This is the step that triggers Clicksign to
+	// dispatch notifications to every signer (email/whatsapp/sms tokens).
+	logf("Activating envelope (status=running) — Clicksign will notify signers now")
 	if _, err := s.clicksign.ActivateEnvelope(ctx, tenantID, csEnv.ID); err != nil {
+		logf("ActivateEnvelope FAILED: %v", err)
 		env.MarkError(fmt.Sprintf("activate envelope: %v", err))
 		_ = s.repo.Update(ctx, env)
 		return env, err
@@ -223,6 +247,7 @@ func (s *EnvelopeService) CreateForContract(ctx context.Context, tenantID, contr
 	if err := s.repo.Update(ctx, env); err != nil {
 		return env, fmt.Errorf("persist running envelope: %w", err)
 	}
+	logf("Envelope RUNNING — pipeline complete (%d signers notified)", len(env.Signers))
 
 	return env, nil
 }
@@ -331,27 +356,42 @@ func sha256Hex(b []byte) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// authMethodToClicksign maps our internal enum to the value Clicksign expects.
-// Returns "" for combinations that are encoded as multiple requirements (handled
-// by the caller).
-func authMethodToClicksign(m envelope.AuthMethod) string {
-	switch m {
-	case envelope.AuthEmailToken:
-		return "email"
-	case envelope.AuthWhatsApp:
-		return "whatsapp"
-	case envelope.AuthSMS:
-		return "sms"
-	case envelope.AuthSelfie:
-		return "selfie"
-	case envelope.AuthICPBrasil:
-		return "icp_brasil"
-	case envelope.AuthSelfiePlusDoc:
-		// Encoded as two consecutive requirements by the caller — the
-		// service emits selfie + official_document together.
-		return "selfie"
-	default:
-		return ""
+// expandAuthMethods turns our internal AuthMethod list into the flat list of
+// Clicksign `auth` strings that need separate provide_evidence requirements.
+//
+// Most methods are 1:1; "selfie+document" is the special case — Clicksign has
+// no combined token for it, so we emit BOTH `selfie` AND `official_document`
+// as separate requirements (the signer must satisfy both).
+//
+// Duplicates are dropped so the operator selecting overlapping methods (e.g.
+// `selfie` + `selfie+document`) doesn't create redundant requirements.
+func expandAuthMethods(methods []envelope.AuthMethod) []string {
+	out := make([]string, 0, len(methods))
+	seen := map[string]bool{}
+	add := func(v string) {
+		if v == "" || seen[v] {
+			return
+		}
+		seen[v] = true
+		out = append(out, v)
 	}
+	for _, m := range methods {
+		switch m {
+		case envelope.AuthEmailToken:
+			add("email")
+		case envelope.AuthWhatsApp:
+			add("whatsapp")
+		case envelope.AuthSMS:
+			add("sms")
+		case envelope.AuthSelfie:
+			add("selfie")
+		case envelope.AuthICPBrasil:
+			add("icp_brasil")
+		case envelope.AuthSelfiePlusDoc:
+			add("selfie")
+			add("official_document")
+		}
+	}
+	return out
 }
 
