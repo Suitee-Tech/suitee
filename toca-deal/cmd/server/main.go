@@ -120,6 +120,20 @@ func main() {
 			log.Println("Subscribed to signature.expired")
 		}
 
+		envelopeStartedHandler := service.NewEnvelopeStartedHandler(services.Contract)
+		if err := rb.SubscribeWithQueue("toca-deal.signature.envelope_started", "signature.envelope_started", envelopeStartedHandler); err != nil {
+			log.Printf("Failed to subscribe to signature.envelope_started: %v", err)
+		} else {
+			log.Println("Subscribed to signature.envelope_started")
+		}
+
+		signerViewedHandler := service.NewSignerViewedHandler(services.Contract)
+		if err := rb.SubscribeWithQueue("toca-deal.signature.signer_viewed", "signature.signer_viewed", signerViewedHandler); err != nil {
+			log.Printf("Failed to subscribe to signature.signer_viewed: %v", err)
+		} else {
+			log.Println("Subscribed to signature.signer_viewed")
+		}
+
 		rb.StartDLQConsumers()
 	}
 
