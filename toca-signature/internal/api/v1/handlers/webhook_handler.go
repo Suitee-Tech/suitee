@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"io"
 	"log"
+	"net"
 	"net/http"
 	"strings"
 
@@ -24,13 +25,28 @@ import (
 // 5xx would push Clicksign to retry, and we already persist the raw body for
 // later replay.
 type WebhookHandler struct {
-	svc        *service.WebhookService
-	creds      credential.CredentialProvider
-	allowedIPs []string
+	svc            *service.WebhookService
+	creds          credential.CredentialProvider
+	allowedEntries []allowedEntry
+	rawAllowed     []string
+}
+
+// allowedEntry holds a parsed allowlist item — either an exact IP or a CIDR
+// network. Parsed once at construction so the per-request check is cheap.
+type allowedEntry struct {
+	ip      net.IP
+	network *net.IPNet
+	raw     string
 }
 
 func NewWebhookHandler(svc *service.WebhookService, creds credential.CredentialProvider, allowedIPs []string) *WebhookHandler {
-	return &WebhookHandler{svc: svc, creds: creds, allowedIPs: trimAll(allowedIPs)}
+	trimmed := trimAll(allowedIPs)
+	return &WebhookHandler{
+		svc:            svc,
+		creds:          creds,
+		allowedEntries: parseAllowedEntries(trimmed),
+		rawAllowed:     trimmed,
+	}
 }
 
 func (h *WebhookHandler) Receive(c *gin.Context) {
@@ -48,8 +64,12 @@ func (h *WebhookHandler) Receive(c *gin.Context) {
 		c.GetHeader("X-Delivery-Id"), c.GetHeader("X-Forwarded-For"))
 
 	if !h.ipAllowed(c.ClientIP()) {
-		log.Printf("clicksign webhook rejected: ip %s not in allowlist (allowed=%v)",
-			c.ClientIP(), h.allowedIPs)
+		// Log RemoteAddr separately from ClientIP — when they differ, the
+		// real culprit is usually a proxy hop in front of the gateway that
+		// rewrote X-Forwarded-For. ClientIP comes from Gin's XFF parsing;
+		// RemoteAddr is the immediate TCP peer (typically the gateway).
+		log.Printf("clicksign webhook rejected: ip %s not in allowlist (allowed=%v remote_addr=%s xff=%q)",
+			c.ClientIP(), h.rawAllowed, c.Request.RemoteAddr, c.GetHeader("X-Forwarded-For"))
 		response.Forbidden(c, "source ip not allowed")
 		return
 	}
@@ -86,15 +106,46 @@ func (h *WebhookHandler) Receive(c *gin.Context) {
 }
 
 func (h *WebhookHandler) ipAllowed(ip string) bool {
-	if len(h.allowedIPs) == 0 {
+	if len(h.allowedEntries) == 0 {
 		return true
 	}
-	for _, allowed := range h.allowedIPs {
-		if allowed == ip {
+	parsed := net.ParseIP(ip)
+	for _, entry := range h.allowedEntries {
+		if entry.network != nil {
+			if parsed != nil && entry.network.Contains(parsed) {
+				return true
+			}
+			continue
+		}
+		if entry.ip != nil && parsed != nil && entry.ip.Equal(parsed) {
+			return true
+		}
+		// Fallback string match for cases where the IP didn't parse (rare —
+		// keeps behavior compatible with the previous exact-string check).
+		if entry.raw == ip {
 			return true
 		}
 	}
 	return false
+}
+
+// parseAllowedEntries pre-parses the raw allowlist into either CIDR networks
+// or exact IPs. Invalid entries are kept as raw-string fallbacks so a typo in
+// config never silently disables a previously-working entry.
+func parseAllowedEntries(items []string) []allowedEntry {
+	out := make([]allowedEntry, 0, len(items))
+	for _, raw := range items {
+		entry := allowedEntry{raw: raw}
+		if strings.Contains(raw, "/") {
+			if _, ipNet, err := net.ParseCIDR(raw); err == nil {
+				entry.network = ipNet
+			}
+		} else {
+			entry.ip = net.ParseIP(raw)
+		}
+		out = append(out, entry)
+	}
+	return out
 }
 
 func payloadEnvelopeID(p clicksign.WebhookPayload) string {
