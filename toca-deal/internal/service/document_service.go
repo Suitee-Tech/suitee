@@ -181,6 +181,39 @@ func (s *DocumentService) SyncFromContractStatus(ctx context.Context, tenantID, 
 	return updated, nil
 }
 
+// EnsureForContract creates a placeholder Document tied to a contract when
+// none exists yet. Idempotent: re-running is a no-op once the placeholder
+// (or any operator-uploaded document) is already linked. Used by
+// ContractService.CreateContract so the Central de Documentos always shows
+// contracts even before the operator uploads a file.
+func (s *DocumentService) EnsureForContract(ctx context.Context, tenantID, contractID, dealID, name string) error {
+	if contractID == "" || tenantID == "" {
+		return nil
+	}
+	existing, err := s.repo.ListByContract(ctx, contractID, tenantID)
+	if err != nil {
+		return err
+	}
+	if len(existing) > 0 {
+		return nil
+	}
+	_ = dealID // reserved for future use — Document has no first-class deal id field today
+	d := &document.Document{
+		ID:         uuid.NewString(),
+		TenantID:   tenantID,
+		Name:       name,
+		Category:   document.CategoryContrato,
+		Status:     document.StatusRascunho,
+		Source:     document.SourceDeal,
+		ContractID: contractID,
+		EntityID:   contractID,
+		EntityType: document.EntityContract,
+		CreatedAt:  time.Now(),
+		UpdatedAt:  time.Now(),
+	}
+	return s.repo.Create(ctx, d)
+}
+
 // documentStatusForContract maps contract.Status (from toca-deal) into the
 // equivalent document.DocumentStatus value. The two enums live in different
 // domains and use different vocabularies (English uppercase vs Portuguese
