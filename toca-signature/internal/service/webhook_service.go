@@ -4,8 +4,8 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/oginoino/toca/pkg/events"
@@ -39,9 +39,6 @@ func NewWebhookService(repo envelope.Repository, bus events.EventBus) *WebhookSe
 // only on technical failures (DB unavailable, bus down). Unknown event types
 // are logged-and-acked.
 func (s *WebhookService) Process(ctx context.Context, payload clicksign.WebhookPayload, rawBody []byte, deliveryID, sourceIP, sigHeader string) error {
-	if payload.Envelope == nil || payload.Envelope.ID == "" {
-		return errors.New("webhook missing envelope.id")
-	}
 	if deliveryID == "" {
 		deliveryID = payload.Event.DeliveryID
 	}
@@ -50,12 +47,35 @@ func (s *WebhookService) Process(ctx context.Context, payload clicksign.WebhookP
 		deliveryID = bodyHash(rawBody)
 	}
 
-	webhookID, err := s.repo.AppendWebhookEvent(ctx, payload.Envelope.ID, payload.Event.Name, deliveryID, rawBody, sigHeader, sourceIP)
+	// Pull the envelope id from any of the top-level locations Clicksign has
+	// used historically. v3 reuses the document.key as envelope identifier
+	// in webhook payloads, while older v1 wrappers nested it under envelope.
+	// Falling back to a placeholder lets us record the event for audit even
+	// when we can't correlate to a local envelope (e.g. shape drift on the
+	// Clicksign side) — the raw body is the source of truth on disk.
+	externalEnvelopeID := extractExternalEnvelopeID(payload)
+	auditEnvelopeID := externalEnvelopeID
+	if auditEnvelopeID == "" {
+		auditEnvelopeID = "unknown:" + deliveryID
+	}
+	eventName := normalizeEventName(payload.Event.Name)
+
+	// Persist the audit row FIRST — before any domain validation — so a
+	// payload with unfamiliar shape still leaves a forensic breadcrumb.
+	// Before this change a missing envelope.id silently aborted the handler
+	// and produced 200/empty-table, which is indistinguishable from "webhook
+	// never arrived" when debugging.
+	webhookID, err := s.repo.AppendWebhookEvent(ctx, auditEnvelopeID, eventName, deliveryID, rawBody, sigHeader, sourceIP)
 	if err != nil {
 		return fmt.Errorf("persist webhook event: %w", err)
 	}
 
-	env, err := s.repo.GetByExternalID(ctx, payload.Envelope.ID)
+	if externalEnvelopeID == "" {
+		return s.repo.MarkWebhookProcessed(ctx, webhookID,
+			fmt.Sprintf("could not extract envelope id from payload (event=%s)", eventName))
+	}
+
+	env, err := s.repo.GetByExternalID(ctx, externalEnvelopeID)
 	if err != nil {
 		_ = s.repo.MarkWebhookProcessed(ctx, webhookID, err.Error())
 		return err
@@ -73,7 +93,7 @@ func (s *WebhookService) Process(ctx context.Context, payload clicksign.WebhookP
 		occurredAt = s.now()
 	}
 
-	switch payload.Event.Name {
+	switch eventName {
 	case "sign":
 		if payload.Signer == nil {
 			return s.repo.MarkWebhookProcessed(ctx, webhookID, "sign event without signer")
@@ -256,6 +276,50 @@ func (s *WebhookService) publishRefused(ctx context.Context, env *envelope.Signa
 func bodyHash(b []byte) string {
 	sum := sha256.Sum256(b)
 	return hex.EncodeToString(sum[:])
+}
+
+// extractExternalEnvelopeID locates the envelope identifier across the shapes
+// Clicksign has shipped. v3 webhook payloads (current) put the envelope UUID
+// under `document.key`; v1 wrappers used `envelope.id`. Falling through means
+// the payload arrived in a shape we don't recognize — the caller persists an
+// audit row anyway and the operator inspects raw_body.
+func extractExternalEnvelopeID(p clicksign.WebhookPayload) string {
+	if p.Envelope != nil && p.Envelope.ID != "" {
+		return p.Envelope.ID
+	}
+	if p.Document != nil && p.Document.Key != "" {
+		return p.Document.Key
+	}
+	return ""
+}
+
+// normalizeEventName accepts both the Ruby-style names shown in the Clicksign
+// dashboard ("Event::Sign", "Event::AutoClose") and the snake_case form the
+// HTTP payload usually carries ("sign", "auto_close"). The dashboard label is
+// what operators see when triaging, but the JSON payload has historically
+// used the lowercase form; normalizing here means the downstream switch
+// matches regardless of which form arrives.
+func normalizeEventName(name string) string {
+	if name == "" {
+		return ""
+	}
+	trimmed := strings.TrimPrefix(name, "Event::")
+	if trimmed == name {
+		return name // already in plain form (e.g. "sign", "auto_close")
+	}
+	// CamelCase ("AutoClose", "DocumentClosed") → snake_case ("auto_close").
+	var out strings.Builder
+	out.Grow(len(trimmed) + 4)
+	for i, r := range trimmed {
+		if i > 0 && r >= 'A' && r <= 'Z' {
+			out.WriteByte('_')
+		}
+		if r >= 'A' && r <= 'Z' {
+			r = r - 'A' + 'a'
+		}
+		out.WriteRune(r)
+	}
+	return out.String()
 }
 
 func signedDocURL(d *clicksign.WebhookDocument) string {

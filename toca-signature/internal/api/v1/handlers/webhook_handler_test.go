@@ -182,6 +182,31 @@ func TestWebhook_SignEvent_PublishesSignerSigned(t *testing.T) {
 	}
 }
 
+// TestWebhook_SignEvent_V3PayloadShape covers the real Clicksign v3 wire
+// format: the envelope identifier arrives as document.key and the event name
+// uses the "Event::Sign" Ruby-style notation. Before the audit-first refactor
+// in webhook_service this combination produced a silent 200 with no row in
+// webhook_events — which is what we saw in production (envelope
+// f7931cc8-... never updated despite Clicksign dashboard showing all 200s).
+func TestWebhook_SignEvent_V3PayloadShape(t *testing.T) {
+	repo := &fakeRepo{envByExternal: map[string]*envelope.SignatureEnvelope{
+		"cs-env-1": envelopeWithSigners("cs-env-1", "cs-sig-1"),
+	}}
+	bus := &stubBus{}
+	r := newRouter(t, repo, bus, nil)
+
+	w := doWebhookRequest(t, r, loadFixture(t, "sign_v3.json"))
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200; body=%s", w.Code, w.Body.String())
+	}
+	names := bus.names()
+	// One signer, signing → signer_signed + envelope_finished (all signed).
+	if len(names) != 2 || names[0] != "signature.signer_signed" || names[1] != "signature.envelope_finished" {
+		t.Errorf("expected signer_signed + envelope_finished, got %v", names)
+	}
+}
+
 func TestWebhook_AutoCloseEvent_PublishesEnvelopeFinished(t *testing.T) {
 	env := envelopeWithSigners("cs-env-1", "cs-sig-1", "cs-sig-2")
 	now := time.Now()
