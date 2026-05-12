@@ -87,7 +87,7 @@ func main() {
 
 	// Pick the PDF rendering strategy from env. With GOTENBERG_URL set, HTML
 	// contracts are rendered to PDF before being uploaded to Clicksign.
-	envelopeService := service.NewEnvelopeService(envelopeRepo, clicksignClient, credsProvider, dealClient, pdf.NewFromEnv())
+	envelopeService := service.NewEnvelopeService(envelopeRepo, clicksignClient, credsProvider, dealClient, pdf.NewFromEnv(), eventBus)
 	webhookService := service.NewWebhookService(envelopeRepo, eventBus)
 
 	// Subscribe to signature.requested. Only do this if RabbitMQ is up —

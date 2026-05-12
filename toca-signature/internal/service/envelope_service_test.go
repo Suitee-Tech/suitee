@@ -242,7 +242,7 @@ func TestCreateForContract_HappyPath(t *testing.T) {
 	cs := &fakeClicksign{signerKeys: []string{"cs-sig-1", "cs-sig-2"}}
 	deal := &fakeDeal{contract: sampleContract()}
 
-	svc := service.NewEnvelopeService(repo, cs, &stubCreds{}, deal, &stubPDF{})
+	svc := service.NewEnvelopeService(repo, cs, &stubCreds{}, deal, &stubPDF{}, nil)
 
 	env, err := svc.CreateForContract(context.Background(), "tenant-1", "contract-1", service.CreateOptions{
 		SignerAuth: map[string][]envelope.AuthMethod{
@@ -290,7 +290,7 @@ func TestCreateForContract_Idempotent(t *testing.T) {
 	repo.byContract["contract-1"] = existing
 
 	cs := &fakeClicksign{}
-	svc := service.NewEnvelopeService(repo, cs, &stubCreds{}, &fakeDeal{contract: sampleContract()}, &stubPDF{})
+	svc := service.NewEnvelopeService(repo, cs, &stubCreds{}, &fakeDeal{contract: sampleContract()}, &stubPDF{}, nil)
 
 	got, err := svc.CreateForContract(context.Background(), "tenant-1", "contract-1", service.CreateOptions{})
 	if err != nil {
@@ -311,7 +311,7 @@ func TestCreateForContract_AllowsRetryAfterError(t *testing.T) {
 	repo.byContract["contract-1"] = previous
 
 	cs := &fakeClicksign{signerKeys: []string{"cs-sig-1", "cs-sig-2"}}
-	svc := service.NewEnvelopeService(repo, cs, &stubCreds{}, &fakeDeal{contract: sampleContract()}, &stubPDF{})
+	svc := service.NewEnvelopeService(repo, cs, &stubCreds{}, &fakeDeal{contract: sampleContract()}, &stubPDF{}, nil)
 
 	got, err := svc.CreateForContract(context.Background(), "tenant-1", "contract-1", service.CreateOptions{})
 	if err != nil {
@@ -328,7 +328,7 @@ func TestCreateForContract_AllowsRetryAfterError(t *testing.T) {
 func TestCreateForContract_PDFFailureMarksError(t *testing.T) {
 	repo := newFakeRepo()
 	cs := &fakeClicksign{}
-	svc := service.NewEnvelopeService(repo, cs, &stubCreds{}, &fakeDeal{contract: sampleContract()}, errPDF{})
+	svc := service.NewEnvelopeService(repo, cs, &stubCreds{}, &fakeDeal{contract: sampleContract()}, errPDF{}, nil)
 
 	env, err := svc.CreateForContract(context.Background(), "tenant-1", "contract-1", service.CreateOptions{})
 	if err == nil {
@@ -348,7 +348,7 @@ func TestCreateForContract_PDFFailureMarksError(t *testing.T) {
 func TestCreateForContract_ClicksignFailureLeavesError(t *testing.T) {
 	repo := newFakeRepo()
 	cs := &fakeClicksign{uploadErr: errors.New("boom")}
-	svc := service.NewEnvelopeService(repo, cs, &stubCreds{}, &fakeDeal{contract: sampleContract()}, &stubPDF{})
+	svc := service.NewEnvelopeService(repo, cs, &stubCreds{}, &fakeDeal{contract: sampleContract()}, &stubPDF{}, nil)
 
 	env, err := svc.CreateForContract(context.Background(), "tenant-1", "contract-1", service.CreateOptions{})
 	if err == nil {
@@ -368,7 +368,7 @@ func TestCreateForContract_ClicksignFailureLeavesError(t *testing.T) {
 func TestCreateForContract_NotificationFailureLeavesError(t *testing.T) {
 	repo := newFakeRepo()
 	cs := &fakeClicksign{resendErr: errors.New("notification endpoint down")}
-	svc := service.NewEnvelopeService(repo, cs, &stubCreds{}, &fakeDeal{contract: sampleContract()}, &stubPDF{})
+	svc := service.NewEnvelopeService(repo, cs, &stubCreds{}, &fakeDeal{contract: sampleContract()}, &stubPDF{}, nil)
 
 	env, err := svc.CreateForContract(context.Background(), "tenant-1", "contract-1", service.CreateOptions{})
 	if err == nil {
@@ -389,7 +389,7 @@ func TestCreateForContract_NoSignatoriesRejected(t *testing.T) {
 	repo := newFakeRepo()
 	cs := &fakeClicksign{}
 	deal := &fakeDeal{contract: &clients.ContractDTO{ID: "x", Signatories: nil}}
-	svc := service.NewEnvelopeService(repo, cs, &stubCreds{}, deal, &stubPDF{})
+	svc := service.NewEnvelopeService(repo, cs, &stubCreds{}, deal, &stubPDF{}, nil)
 
 	_, err := svc.CreateForContract(context.Background(), "tenant-1", "contract-1", service.CreateOptions{})
 	if err == nil {
@@ -407,7 +407,7 @@ func TestResendNotification_EnvelopeWide(t *testing.T) {
 	repo.byID[env.ID] = env
 
 	cs := &fakeClicksign{}
-	svc := service.NewEnvelopeService(repo, cs, &stubCreds{}, &fakeDeal{contract: sampleContract()}, &stubPDF{})
+	svc := service.NewEnvelopeService(repo, cs, &stubCreds{}, &fakeDeal{contract: sampleContract()}, &stubPDF{}, nil)
 
 	if _, err := svc.ResendNotification(context.Background(), "tenant-1", env.ID, ""); err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -434,7 +434,7 @@ func TestResendNotification_PerSigner(t *testing.T) {
 	repo.byID[env.ID] = env
 
 	cs := &fakeClicksign{}
-	svc := service.NewEnvelopeService(repo, cs, &stubCreds{}, &fakeDeal{contract: sampleContract()}, &stubPDF{})
+	svc := service.NewEnvelopeService(repo, cs, &stubCreds{}, &fakeDeal{contract: sampleContract()}, &stubPDF{}, nil)
 
 	if _, err := svc.ResendNotification(context.Background(), "tenant-1", env.ID, "sig-2"); err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -447,7 +447,7 @@ func TestResendNotification_PerSigner(t *testing.T) {
 func TestResendNotification_EnvelopeNotFound(t *testing.T) {
 	repo := newFakeRepo()
 	cs := &fakeClicksign{}
-	svc := service.NewEnvelopeService(repo, cs, &stubCreds{}, &fakeDeal{contract: sampleContract()}, &stubPDF{})
+	svc := service.NewEnvelopeService(repo, cs, &stubCreds{}, &fakeDeal{contract: sampleContract()}, &stubPDF{}, nil)
 
 	_, err := svc.ResendNotification(context.Background(), "tenant-1", "missing", "")
 	if !errors.Is(err, service.ErrEnvelopeNotFound) {
@@ -468,7 +468,7 @@ func TestResendNotification_SignerNotFound(t *testing.T) {
 	repo.byID[env.ID] = env
 
 	cs := &fakeClicksign{}
-	svc := service.NewEnvelopeService(repo, cs, &stubCreds{}, &fakeDeal{contract: sampleContract()}, &stubPDF{})
+	svc := service.NewEnvelopeService(repo, cs, &stubCreds{}, &fakeDeal{contract: sampleContract()}, &stubPDF{}, nil)
 
 	_, err := svc.ResendNotification(context.Background(), "tenant-1", env.ID, "ghost-signer")
 	if !errors.Is(err, service.ErrSignerNotFound) {
@@ -495,7 +495,7 @@ func TestResendNotification_RejectsTerminalStatus(t *testing.T) {
 			repo.byID[env.ID] = env
 
 			cs := &fakeClicksign{}
-			svc := service.NewEnvelopeService(repo, cs, &stubCreds{}, &fakeDeal{contract: sampleContract()}, &stubPDF{})
+			svc := service.NewEnvelopeService(repo, cs, &stubCreds{}, &fakeDeal{contract: sampleContract()}, &stubPDF{}, nil)
 
 			_, err := svc.ResendNotification(context.Background(), "tenant-1", env.ID, "")
 			if err == nil {
@@ -518,7 +518,7 @@ func TestCancel_TerminatesEnvelope(t *testing.T) {
 	repo.byID[env.ID] = env
 
 	cs := &fakeClicksign{}
-	svc := service.NewEnvelopeService(repo, cs, &stubCreds{}, &fakeDeal{contract: sampleContract()}, &stubPDF{})
+	svc := service.NewEnvelopeService(repo, cs, &stubCreds{}, &fakeDeal{contract: sampleContract()}, &stubPDF{}, nil)
 
 	got, err := svc.Cancel(context.Background(), "tenant-1", env.ID)
 	if err != nil {

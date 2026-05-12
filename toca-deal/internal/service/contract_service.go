@@ -349,9 +349,10 @@ func (s *ContractService) SendForSignature(ctx context.Context, tenantID, contra
 }
 
 // MarkSignerSignedExternally is invoked by the signature.signer_signed
-// subscriber when one signer completes their signature. It updates only that
-// signer's SignedAt + Signature + EvidenceURL — the contract's overall status
-// transitions are handled by MarkSignedExternally on auto_close.
+// subscriber when one signer completes their signature. It updates that
+// signer's Status/SignedAt/Signature/EvidenceURL and promotes the contract
+// to PARTIALLY_SIGNED if there are still pending signers. MarkSignedExternally
+// handles the final FINISHED transition on auto_close.
 func (s *ContractService) MarkSignerSignedExternally(ctx context.Context, tenantID, contractID, signerID string, signedAt time.Time, evidenceURL string) error {
 	c, err := s.contractRepo.GetByID(ctx, tenantID, contractID)
 	if err != nil {
@@ -365,6 +366,7 @@ func (s *ContractService) MarkSignerSignedExternally(ctx context.Context, tenant
 		if c.Signatories[i].ID == signerID {
 			ts := signedAt
 			c.Signatories[i].SignedAt = &ts
+			c.Signatories[i].Status = contract.SignatoryStatusSigned
 			c.Signatories[i].Signature = "external:" + signerID
 			if evidenceURL != "" {
 				c.Signatories[i].EvidenceURL = evidenceURL
@@ -379,8 +381,76 @@ func (s *ContractService) MarkSignerSignedExternally(ctx context.Context, tenant
 		// (would re-queue) — just log via UpdatedAt bump.
 		return nil
 	}
+	// Promote to PARTIALLY_SIGNED if not all signers have signed yet. Don't
+	// regress from SIGNED/ACTIVE if a stale signer event arrives after the
+	// envelope_finished has already landed.
+	if c.Status == contract.StatusDraft || c.Status == contract.StatusPending {
+		allSigned := true
+		for _, sig := range c.Signatories {
+			if sig.SignedAt == nil {
+				allSigned = false
+				break
+			}
+		}
+		if !allSigned {
+			c.Status = contract.StatusPartiallySigned
+		}
+	}
 	c.UpdatedAt = time.Now()
 	return s.contractRepo.Update(ctx, c)
+}
+
+// MarkEnvelopeStartedExternally is invoked by the signature.envelope_started
+// subscriber when the envelope transitions to RUNNING on Clicksign (signers
+// are receiving the first notifications). Moves the contract out of DRAFT so
+// the UI/portal can reflect "Aguardando assinatura" without waiting for the
+// first signer to actually sign.
+func (s *ContractService) MarkEnvelopeStartedExternally(ctx context.Context, tenantID, contractID, externalEnvelopeID string) error {
+	c, err := s.contractRepo.GetByID(ctx, tenantID, contractID)
+	if err != nil {
+		return err
+	}
+	if c == nil {
+		return errors.New("contract not found")
+	}
+	// Idempotent: don't overwrite later states like PARTIALLY_SIGNED/SIGNED.
+	if c.Status != contract.StatusDraft {
+		return nil
+	}
+	c.Status = contract.StatusPending
+	if externalEnvelopeID != "" {
+		c.ExternalEnvelopeID = externalEnvelopeID
+	}
+	c.UpdatedAt = time.Now()
+	return s.contractRepo.Update(ctx, c)
+}
+
+// MarkSignerViewedExternally is invoked by the signature.signer_viewed
+// subscriber. Sets the signer's Status to VIEWED and stamps ViewedAt — only
+// if the signer hasn't signed yet (don't regress).
+func (s *ContractService) MarkSignerViewedExternally(ctx context.Context, tenantID, contractID, signerID string, viewedAt time.Time) error {
+	c, err := s.contractRepo.GetByID(ctx, tenantID, contractID)
+	if err != nil {
+		return err
+	}
+	if c == nil {
+		return errors.New("contract not found")
+	}
+	for i := range c.Signatories {
+		if c.Signatories[i].ID != signerID {
+			continue
+		}
+		if c.Signatories[i].Status == contract.SignatoryStatusSigned ||
+			c.Signatories[i].Status == contract.SignatoryStatusRefused {
+			return nil // don't regress
+		}
+		ts := viewedAt
+		c.Signatories[i].Status = contract.SignatoryStatusViewed
+		c.Signatories[i].ViewedAt = &ts
+		c.UpdatedAt = time.Now()
+		return s.contractRepo.Update(ctx, c)
+	}
+	return nil
 }
 
 // MarkSignedExternally is invoked by the signature.envelope_finished subscriber
