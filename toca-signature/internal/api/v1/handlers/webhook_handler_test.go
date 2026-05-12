@@ -89,6 +89,14 @@ func (f *fakeRepo) GetByContractID(_ context.Context, _, _ string) (*envelope.Si
 func (f *fakeRepo) GetByExternalID(_ context.Context, externalID string) (*envelope.SignatureEnvelope, error) {
 	return f.envByExternal[externalID], nil
 }
+func (f *fakeRepo) GetByDocumentKey(_ context.Context, key string) (*envelope.SignatureEnvelope, error) {
+	for _, e := range f.envByExternal {
+		if e.Document != nil && e.Document.ClicksignDocumentKey == key {
+			return e, nil
+		}
+	}
+	return nil, nil
+}
 func (f *fakeRepo) ListByTenant(_ context.Context, _ string, _ *envelope.Status) ([]*envelope.SignatureEnvelope, error) {
 	return nil, nil
 }
@@ -204,6 +212,38 @@ func TestWebhook_SignEvent_V3PayloadShape(t *testing.T) {
 	// One signer, signing → signer_signed + envelope_finished (all signed).
 	if len(names) != 2 || names[0] != "signature.signer_signed" || names[1] != "signature.envelope_finished" {
 		t.Errorf("expected signer_signed + envelope_finished, got %v", names)
+	}
+}
+
+// TestWebhook_SignEvent_DocumentKeyMismatchFallback covers the production
+// failure mode we hit in May 2026: the Clicksign v3 webhook sends
+// document.key (which is the document UUID), but the envelope was stored
+// with a DIFFERENT UUID in external_envelope_id (the envelope UUID returned
+// from POST /api/v3/envelopes). With only GetByExternalID, the lookup
+// failed and every event landed on "envelope not found locally". With the
+// GetByDocumentKey fallback, it resolves correctly.
+func TestWebhook_SignEvent_DocumentKeyMismatchFallback(t *testing.T) {
+	// Envelope stored locally with external_envelope_id="real-envelope-uuid"
+	// but its uploaded document has key="cs-env-1" (matches the fixture's
+	// document.key). The webhook will only find it via the document fallback.
+	env := envelopeWithSigners("real-envelope-uuid", "cs-sig-1")
+	env.Document = &envelope.Document{
+		ClicksignDocumentKey: "cs-env-1",
+	}
+	repo := &fakeRepo{envByExternal: map[string]*envelope.SignatureEnvelope{
+		"real-envelope-uuid": env,
+	}}
+	bus := &stubBus{}
+	r := newRouter(t, repo, bus, nil)
+
+	w := doWebhookRequest(t, r, loadFixture(t, "sign_v3.json"))
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200; body=%s", w.Code, w.Body.String())
+	}
+	names := bus.names()
+	if len(names) != 2 || names[0] != "signature.signer_signed" || names[1] != "signature.envelope_finished" {
+		t.Errorf("expected fallback lookup to publish signer_signed + envelope_finished, got %v", names)
 	}
 }
 
