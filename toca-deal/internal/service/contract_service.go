@@ -26,6 +26,12 @@ var ErrContractLockedForSignature = errors.New("contract is locked for signature
 // order, and a nil syncer simply skips the broadcast).
 type DocumentStatusSyncer interface {
 	SyncFromContractStatus(ctx context.Context, tenantID, contractID, contractStatus string) (int, error)
+	// EnsureForContract creates a placeholder Document row linked to the
+	// contract if none exists yet. Lets the Central de Documentos surface
+	// contracts the operator hasn't manually uploaded a file for — the
+	// page shows them in "Rascunho" until signature events promote them
+	// through the lifecycle. Idempotent.
+	EnsureForContract(ctx context.Context, tenantID, contractID, dealID, name string) error
 }
 
 type ContractService struct {
@@ -57,6 +63,77 @@ func (s *ContractService) syncDocuments(ctx context.Context, c *contract.Contrac
 	if _, err := s.documents.SyncFromContractStatus(ctx, c.TenantID, c.ID, string(c.Status)); err != nil {
 		log.Printf("document status sync failed for contract %s: %v", c.ID, err)
 	}
+}
+
+// syncDealSignerStatus mirrors a contract signatory status change onto the
+// owning Deal's Signers[] and Parties[] arrays. These are denormalized
+// projections used by the admin "Esteira" UI (ContractTab signer rows,
+// DealPartiesSection PartyStatusPill) — without this mirror, contract
+// updates fire but the admin sidebar still shows "Pendente".
+//
+// signerID is the internal Signatory.ID (shared between Contract.Signatory
+// and Deal.Signer/Deal.Party — they're generated as the same UUID when the
+// contract is created from the deal).
+//
+// Best-effort: a failure to load the deal or update its row is logged but
+// not propagated, because the contract-side state is authoritative.
+func (s *ContractService) syncDealSignerStatus(ctx context.Context, tenantID, dealID, signerID string, status deal.SignerStatus) {
+	if dealID == "" || signerID == "" {
+		return
+	}
+	d, err := s.dealRepo.GetByID(ctx, tenantID, dealID)
+	if err != nil || d == nil {
+		if err != nil {
+			log.Printf("deal sync failed for contract signer %s/%s: %v", dealID, signerID, err)
+		}
+		return
+	}
+	d.UpdateSignerStatus(signerID, status, "")
+	if err := s.dealRepo.Update(ctx, d); err != nil {
+		log.Printf("deal sync update failed for %s: %v", dealID, err)
+	}
+}
+
+// syncAllDealSignersFromContract mirrors every signatory's status from the
+// Contract.Signatories array onto the deal's Signers/Parties. Used by
+// envelope_finished (where every signer is now SIGNED) and by refused
+// (where the offending signer needs to flip on the deal side too).
+func (s *ContractService) syncAllDealSignersFromContract(ctx context.Context, c *contract.Contract) {
+	if c == nil || c.DealID == "" {
+		return
+	}
+	d, err := s.dealRepo.GetByID(ctx, c.TenantID, c.DealID)
+	if err != nil || d == nil {
+		if err != nil {
+			log.Printf("deal sync (bulk) failed for %s: %v", c.DealID, err)
+		}
+		return
+	}
+	for _, sig := range c.Signatories {
+		mapped := mapContractStatusToDeal(sig.Status)
+		if mapped == "" {
+			continue
+		}
+		d.UpdateSignerStatus(sig.ID, mapped, "")
+	}
+	if err := s.dealRepo.Update(ctx, d); err != nil {
+		log.Printf("deal sync (bulk) update failed for %s: %v", c.DealID, err)
+	}
+}
+
+// mapContractStatusToDeal bridges the two enums (kept distinct because
+// contract.SignatoryStatus tracks the granular VIEWED state the deal
+// doesn't model). Returns "" when there's nothing to mirror.
+func mapContractStatusToDeal(s contract.SignatoryStatus) deal.SignerStatus {
+	switch s {
+	case contract.SignatoryStatusSigned:
+		return deal.SignerStatusSigned
+	case contract.SignatoryStatusRefused:
+		return deal.SignerStatusRejected
+	case contract.SignatoryStatusPending, contract.SignatoryStatusViewed:
+		return deal.SignerStatusPending
+	}
+	return ""
 }
 
 type SignatureEnvelopeCreator interface {
@@ -111,7 +188,34 @@ func (s *ContractService) CreateContract(ctx context.Context, tenantID string, r
 		return nil, err
 	}
 
+	// Surface the new contract in the Central de Documentos right away
+	// (status=rascunho). Without this the page only sees Documents that
+	// were manually uploaded — and contracts generated automatically from
+	// templates never appear until someone attaches a file.
+	if s.documents != nil {
+		if err := s.documents.EnsureForContract(ctx, tenantID, c.ID, c.DealID, contractDocumentName(c, d)); err != nil {
+			log.Printf("document placeholder creation failed for contract %s: %v", c.ID, err)
+		}
+	}
+
 	return c, nil
+}
+
+// contractDocumentName builds a human-readable label for the placeholder
+// Document row. Prefers the deal's display id (operator-visible) and falls
+// back to the contract type or id so the Central de Documentos always
+// shows something recognizable.
+func contractDocumentName(c *contract.Contract, d *deal.Deal) string {
+	if c == nil {
+		return "Contrato"
+	}
+	if d != nil && d.DisplayID != "" {
+		return "Contrato " + d.DisplayID
+	}
+	if c.Type != "" {
+		return "Contrato " + string(c.Type)
+	}
+	return "Contrato " + c.ID
 }
 
 func (s *ContractService) GetContract(ctx context.Context, tenantID, id string) (*contract.Contract, error) {
@@ -434,6 +538,7 @@ func (s *ContractService) MarkSignerSignedExternally(ctx context.Context, tenant
 		return err
 	}
 	s.syncDocuments(ctx, c)
+	s.syncDealSignerStatus(ctx, tenantID, c.DealID, signerID, deal.SignerStatusSigned)
 	return nil
 }
 
@@ -609,7 +714,14 @@ func (s *ContractService) MarkSignerViewedExternally(ctx context.Context, tenant
 		c.Signatories[i].Status = contract.SignatoryStatusViewed
 		c.Signatories[i].ViewedAt = &ts
 		c.UpdatedAt = time.Now()
-		return s.contractRepo.Update(ctx, c)
+		if err := s.contractRepo.Update(ctx, c); err != nil {
+			return err
+		}
+		// Deal-side has no granular VIEWED state — keep it on PENDING but
+		// invoke the sync anyway so other side effects (UpdatedAt bump,
+		// participant lookup cache) stay consistent.
+		s.syncDealSignerStatus(ctx, tenantID, c.DealID, signerID, deal.SignerStatusPending)
+		return nil
 	}
 	return nil
 }
@@ -664,6 +776,7 @@ func (s *ContractService) MarkSignedExternally(ctx context.Context, tenantID, co
 		return nil, err
 	}
 	s.syncDocuments(ctx, c)
+	s.syncAllDealSignersFromContract(ctx, c)
 
 	// Re-emit the existing ContractSignedEvent so toca-financial creates the
 	// Rental aggregate exactly the way it always has — keeps the downstream
@@ -687,6 +800,16 @@ func (s *ContractService) HandleSignatureRefused(ctx context.Context, tenantID, 
 	if c == nil {
 		return errors.New("contract not found")
 	}
+	// Mirror the refusal onto the specific signatory so the admin sidebar
+	// shows "Recusou" instead of staying pending.
+	if signerID != "" {
+		for i := range c.Signatories {
+			if c.Signatories[i].ID == signerID {
+				c.Signatories[i].Status = contract.SignatoryStatusRefused
+				break
+			}
+		}
+	}
 	c.Status = contract.StatusDraft
 	c.SignatureLockedAt = nil
 	c.UpdatedAt = time.Now()
@@ -694,6 +817,13 @@ func (s *ContractService) HandleSignatureRefused(ctx context.Context, tenantID, 
 		return err
 	}
 	s.syncDocuments(ctx, c)
+	if signerID != "" {
+		s.syncDealSignerStatus(ctx, tenantID, c.DealID, signerID, deal.SignerStatusRejected)
+	} else {
+		// Envelope-level cancel/refuse without a specific signer — bulk
+		// sync everyone so the admin sidebar reflects the wipe.
+		s.syncAllDealSignersFromContract(ctx, c)
+	}
 	return nil
 }
 
