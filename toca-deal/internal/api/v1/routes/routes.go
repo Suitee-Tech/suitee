@@ -74,6 +74,9 @@ func SetupRouter(cfg config.BaseConfig, pgDB *database.PostgresDB, eventBus even
 
 	docRepo := repository.NewDocumentPostgresRepository(pgDB)
 	docService := service.NewDocumentService(docRepo, storageService)
+	// Mirror contract.Status onto the Document records linked to it so the
+	// Central de Documentos screen reflects signature lifecycle changes.
+	contractService.WithDocumentSyncer(docService)
 	// Wire DealService as the access checker so DocumentHandler can enforce
 	// party-aware RBAC on deal-scoped document queries (Phase 1, item 2).
 	docHandler := handlers.NewDocumentHandler(docService, dealService)
