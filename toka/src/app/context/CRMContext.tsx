@@ -121,6 +121,10 @@ export interface ContractDocument {
  signers: DocumentSigner[];
  expiresAt?: string;
  notes?: string;
+ // Populated once a file is actually attached (operator upload OR signed
+ // PDF persisted from Clicksign). The Central de Documentos uses its
+ // presence to decide whether to enable the download CTA.
+ fileUrl?: string;
 }
 
 import { usePermissionsContext } from "../../lib/permissions/PermissionsContext";
@@ -1639,6 +1643,7 @@ export function CRMProvider({ children }: { children: ReactNode }) {
  signers: (d.signers || []).map(s => ({ ...s, signedAt: s.signed_at })),
  expiresAt: d.expires_at,
  notes: d.notes,
+ fileUrl: d.file_url,
  });
 
  const fetchDocumentsByContract = async (contractId: string): Promise<ContractDocument[]> => {

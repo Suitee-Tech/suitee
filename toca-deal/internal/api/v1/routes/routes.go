@@ -26,6 +26,7 @@ import (
 // EventBus subscribers without duplicating the construction graph.
 type Services struct {
 	Contract *service.ContractService
+	Document *service.DocumentService
 }
 
 func SetupRouter(cfg config.BaseConfig, pgDB *database.PostgresDB, eventBus events.EventBus, storageService storage.Service) (*gin.Engine, Services) {
@@ -238,5 +239,5 @@ func SetupRouter(cfg config.BaseConfig, pgDB *database.PostgresDB, eventBus even
 		documents.GET("/entity/:entityType/:entityId", auth.RequirePermission(permissionProvider, "documents:read"), docHandler.ListByEntity)
 	}
 
-	return r, Services{Contract: contractService}
+	return r, Services{Contract: contractService, Document: docService}
 }

@@ -167,6 +167,39 @@ func NewSignatureExpiredHandler(svc *ContractService) events.EventHandler {
 	}
 }
 
+// NewSignedPDFPersistHandler handles signature.envelope_finished on a second
+// queue dedicated to persisting the signed PDF in MinIO. Separated from
+// NewEnvelopeFinishedHandler so the slower HTTP-download + storage upload
+// has its own retry budget — a transient storage outage shouldn't keep
+// retrying the contract status flip too.
+func NewSignedPDFPersistHandler(docs *DocumentService) events.EventHandler {
+	return func(ctx context.Context, evt events.Event) error {
+		payload, ok := evt.Payload().(map[string]interface{})
+		if !ok {
+			log.Printf("signature.envelope_finished[persist]: unexpected payload type %T", evt.Payload())
+			return nil
+		}
+		tenantID := stringField(payload, "tenant_id")
+		contractID := stringField(payload, "contract_id")
+		signedDoc := stringField(payload, "signed_document_url")
+		if tenantID == "" || contractID == "" {
+			log.Printf("signature.envelope_finished[persist]: missing required fields, payload=%v", payload)
+			return nil
+		}
+		if signedDoc == "" {
+			// Clicksign sometimes emits envelope_finished without the
+			// signed file URL ready (race with their download CDN). No-op
+			// here; a follow-up event or manual re-sync will fill it.
+			return nil
+		}
+		ctx = pkgctx.WithTenantID(ctx, tenantID)
+		if err := docs.PersistSignedContractPDF(ctx, tenantID, contractID, signedDoc); err != nil {
+			return fmt.Errorf("persist signed PDF for contract %s: %w", contractID, err)
+		}
+		return nil
+	}
+}
+
 func stringField(m map[string]interface{}, key string) string {
 	v, ok := m[key].(string)
 	if !ok {
