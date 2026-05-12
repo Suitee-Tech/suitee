@@ -922,26 +922,36 @@ function ClientSignaturePanel({
           O contrato ainda não foi enviado para assinatura. Você será notificado assim que estiver disponível.
         </p>
       ) : alreadySigned ? (
-        <div className="space-y-2">
-          <p className="text-xs text-muted-foreground">
-            Sua assinatura foi registrada. {otherSigners.length > 0
-              ? `Aguardando ${otherSigners.filter((s) => s.status !== "SIGNED").length} de ${view.total_count} assinatura(s):`
-              : "Aguardando os demais signatários."}
-          </p>
-          {otherSigners.length > 0 && (
-            <ul className="space-y-1">
-              {otherSigners.map((s) => (
-                <li key={s.signer_id} className="flex items-center justify-between text-xs">
-                  <span className="truncate">
-                    <span className="font-medium text-foreground">{s.name}</span>
-                    {s.role && <span className="text-muted-foreground"> · {s.role}</span>}
-                  </span>
-                  <SignatureStatusBadge kind="signer" size="sm" status={s.status} />
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
+        (() => {
+          // Three sub-cases when the caller has already signed: solo signer
+          // (contract done), all other signers also done, or some still
+          // pending. Pre-computing here keeps the JSX below readable.
+          const pendingOthers = otherSigners.filter((s) => s.status !== "SIGNED");
+          const allDone = pendingOthers.length === 0;
+          const summary = otherSigners.length === 0
+            ? "Sua assinatura foi registrada. O contrato foi finalizado."
+            : allDone
+              ? `Sua assinatura foi registrada. Contrato finalizado (${view.signed_count}/${view.total_count}).`
+              : `Sua assinatura foi registrada. Aguardando ${pendingOthers.length} de ${view.total_count} assinatura(s):`;
+          return (
+            <div className="space-y-2">
+              <p className="text-xs text-muted-foreground">{summary}</p>
+              {otherSigners.length > 0 && (
+                <ul className="space-y-1">
+                  {otherSigners.map((s) => (
+                    <li key={s.signer_id} className="flex items-center justify-between text-xs">
+                      <span className="truncate">
+                        <span className="font-medium text-foreground">{s.name}</span>
+                        {s.role && <span className="text-muted-foreground"> · {s.role}</span>}
+                      </span>
+                      <SignatureStatusBadge kind="signer" size="sm" status={s.status} />
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          );
+        })()
       ) : !signerKey ? (
         <p className="text-xs text-muted-foreground">
           Estamos finalizando a preparação do envelope. Atualize esta página em alguns segundos.
