@@ -9,9 +9,17 @@ import portalApi from "../services/portal-api";
 import { toast } from "sonner";
 import { formatCep, formatPhoneBR, parseCep, parsePhoneBR } from "../utils/masks";
 
+// Same rules the backend (toca-auth UpdateProfile) and Clicksign v3 API
+// enforce: min 2 chars, no digits. Catch it client-side so the user sees
+// the error in the field, not as a toast after a round-trip.
+const personNameRule = z
+  .string()
+  .min(2, "Mínimo 2 caracteres")
+  .refine((v) => !/\d/.test(v), { message: "Não pode conter números" });
+
 const profileSchema = z.object({
-  firstname: z.string().min(2, "Nome é obrigatório"),
-  lastname: z.string().min(2, "Sobrenome é obrigatório"),
+  firstname: personNameRule,
+  lastname: personNameRule,
   phone: z.string().optional(),
   address: z.object({
     street: z.string().optional(),
