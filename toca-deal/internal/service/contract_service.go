@@ -20,12 +20,43 @@ import (
 // via the signature service before edits are allowed again.
 var ErrContractLockedForSignature = errors.New("contract is locked for signature")
 
+// DocumentStatusSyncer is the minimum surface contract_service needs from
+// DocumentService to keep the Central de Documentos in sync. Defined as an
+// interface so the wiring is optional (services can be initialized in any
+// order, and a nil syncer simply skips the broadcast).
+type DocumentStatusSyncer interface {
+	SyncFromContractStatus(ctx context.Context, tenantID, contractID, contractStatus string) (int, error)
+}
+
 type ContractService struct {
 	contractRepo contract.Repository
 	dealRepo     deal.Repository
 	eventBus     events.EventBus
 	db           *database.PostgresDB
 	signature    SignatureEnvelopeCreator
+	documents    DocumentStatusSyncer
+}
+
+// WithDocumentSyncer wires a DocumentStatusSyncer (typically the
+// DocumentService) so the Central de Documentos stays in sync with the
+// contract's signature lifecycle. Optional — without it, document statuses
+// remain whatever was set at upload time.
+func (s *ContractService) WithDocumentSyncer(syncer DocumentStatusSyncer) *ContractService {
+	s.documents = syncer
+	return s
+}
+
+// syncDocuments fires the Document-side mirror after a contract status
+// transition. Best-effort: a failure here is logged but never blocks the
+// signature event handler — the contract change is the canonical state,
+// document status is a derived projection.
+func (s *ContractService) syncDocuments(ctx context.Context, c *contract.Contract) {
+	if s.documents == nil || c == nil {
+		return
+	}
+	if _, err := s.documents.SyncFromContractStatus(ctx, c.TenantID, c.ID, string(c.Status)); err != nil {
+		log.Printf("document status sync failed for contract %s: %v", c.ID, err)
+	}
 }
 
 type SignatureEnvelopeCreator interface {
@@ -399,7 +430,11 @@ func (s *ContractService) MarkSignerSignedExternally(ctx context.Context, tenant
 		}
 	}
 	c.UpdatedAt = time.Now()
-	return s.contractRepo.Update(ctx, c)
+	if err := s.contractRepo.Update(ctx, c); err != nil {
+		return err
+	}
+	s.syncDocuments(ctx, c)
+	return nil
 }
 
 // PortalSignatureView is the projection the client portal renders for
@@ -544,7 +579,11 @@ func (s *ContractService) MarkEnvelopeStartedExternally(ctx context.Context, ten
 		c.ExternalEnvelopeID = externalEnvelopeID
 	}
 	c.UpdatedAt = time.Now()
-	return s.contractRepo.Update(ctx, c)
+	if err := s.contractRepo.Update(ctx, c); err != nil {
+		return err
+	}
+	s.syncDocuments(ctx, c)
+	return nil
 }
 
 // MarkSignerViewedExternally is invoked by the signature.signer_viewed
@@ -594,12 +633,24 @@ func (s *ContractService) MarkSignedExternally(ctx context.Context, tenantID, co
 
 	now := time.Now()
 	for i := range c.Signatories {
+		// envelope_finished is the terminal event — every signer either
+		// already had their individual signer_signed processed OR was
+		// signed implicitly via auto_close (Clicksign batches it when
+		// the last signer triggers auto-close). Either way, the contract
+		// is fully signed at this point, so reflect that on each row:
+		// granular SIGNED status + SignedAt timestamp. Before this change
+		// the snapshot stayed PENDING in the contract while the contract
+		// status flipped to SIGNED — admin showed "Assinado" header with
+		// signers still pending below.
 		if c.Signatories[i].SignedAt == nil {
 			ts := finishedAt
 			c.Signatories[i].SignedAt = &ts
 			if c.Signatories[i].Signature == "" {
 				c.Signatories[i].Signature = "external:autoclose"
 			}
+		}
+		if c.Signatories[i].Status != contract.SignatoryStatusRefused {
+			c.Signatories[i].Status = contract.SignatoryStatusSigned
 		}
 	}
 	c.Status = contract.StatusSigned
@@ -612,6 +663,7 @@ func (s *ContractService) MarkSignedExternally(ctx context.Context, tenantID, co
 	if err := s.contractRepo.Update(ctx, c); err != nil {
 		return nil, err
 	}
+	s.syncDocuments(ctx, c)
 
 	// Re-emit the existing ContractSignedEvent so toca-financial creates the
 	// Rental aggregate exactly the way it always has — keeps the downstream
@@ -638,7 +690,11 @@ func (s *ContractService) HandleSignatureRefused(ctx context.Context, tenantID, 
 	c.Status = contract.StatusDraft
 	c.SignatureLockedAt = nil
 	c.UpdatedAt = time.Now()
-	return s.contractRepo.Update(ctx, c)
+	if err := s.contractRepo.Update(ctx, c); err != nil {
+		return err
+	}
+	s.syncDocuments(ctx, c)
+	return nil
 }
 
 // buildSignatureRequestedEvent maps a Contract + send options into the event

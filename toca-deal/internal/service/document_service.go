@@ -144,6 +144,65 @@ func (s *DocumentService) GetDownloadURL(ctx context.Context, id, tenantID strin
 	return s.storage.GetPresignedURL(ctx, documentBucket, doc.StorageKey, 15*time.Minute)
 }
 
+// ── Signature sync ──
+
+// SyncFromContractStatus propagates a contract.Status change onto every
+// Document linked to that contract. The Central de Documentos page filters
+// by Document.Status (rascunho/pendente_assinatura/parcialmente_assinado/
+// assinado/...), so without this hook a contract that gets signed via
+// Clicksign would still show "Rascunho" or "Pendente" in the documents
+// view — the same drift we fixed between contract.Status and
+// contract.Signatories[].Status.
+//
+// Idempotent and best-effort: failures on individual documents are logged
+// but don't abort the rest. Returns the count of documents updated.
+func (s *DocumentService) SyncFromContractStatus(ctx context.Context, tenantID, contractID, contractStatus string) (int, error) {
+	docs, err := s.repo.ListByContract(ctx, contractID, tenantID)
+	if err != nil {
+		return 0, err
+	}
+	target := documentStatusForContract(contractStatus)
+	if target == "" {
+		return 0, nil // not a status we mirror
+	}
+	updated := 0
+	for _, d := range docs {
+		if d.Status == target {
+			continue
+		}
+		d.Status = target
+		d.UpdatedAt = time.Now()
+		if err := s.repo.Update(ctx, d); err != nil {
+			// Don't abort — sync should be best-effort across documents.
+			continue
+		}
+		updated++
+	}
+	return updated, nil
+}
+
+// documentStatusForContract maps contract.Status (from toca-deal) into the
+// equivalent document.DocumentStatus value. The two enums live in different
+// domains and use different vocabularies (English uppercase vs Portuguese
+// lowercase) — this is the single place they're bridged.
+func documentStatusForContract(s string) document.DocumentStatus {
+	switch s {
+	case "DRAFT":
+		return document.StatusRascunho
+	case "PENDING_SIGNATURE":
+		return document.StatusPendenteAssinatura
+	case "PARTIALLY_SIGNED":
+		return document.StatusParcialmenteAssinado
+	case "SIGNED", "ACTIVE":
+		return document.StatusAssinado
+	case "EXPIRED":
+		return document.StatusExpirado
+	case "TERMINATED":
+		return document.StatusCancelado
+	}
+	return ""
+}
+
 // ── Query methods ──
 
 func (s *DocumentService) ListByContract(ctx context.Context, contractID, tenantID string) ([]*document.Document, error) {

@@ -134,16 +134,30 @@ func (s *WebhookService) Process(ctx context.Context, payload clicksign.WebhookP
 	case "auto_close":
 		// auto_close fires after every signer has signed. If we somehow
 		// missed individual `sign` events, force the envelope to FINISHED
-		// and emit envelope_finished anyway.
+		// AND retroactively mark each pending signer as SIGNED — otherwise
+		// the admin UI shows the envelope as Assinado while individual
+		// signer rows still display Pendente (mismatch between header and
+		// children badges).
 		if env.Status != envelope.StatusFinished {
 			env.Status = envelope.StatusFinished
 			finished := occurredAt
 			env.FinishedAt = &finished
 			env.UpdatedAt = s.now()
-			if err := s.repo.Update(ctx, env); err != nil {
-				_ = s.repo.MarkWebhookProcessed(ctx, webhookID, err.Error())
-				return err
+		}
+		for i := range env.Signers {
+			if env.Signers[i].Status == envelope.SignerStatusSigned ||
+				env.Signers[i].Status == envelope.SignerStatusRefused {
+				continue
 			}
+			env.Signers[i].Status = envelope.SignerStatusSigned
+			if env.Signers[i].SignedAt == nil {
+				signed := occurredAt
+				env.Signers[i].SignedAt = &signed
+			}
+		}
+		if err := s.repo.Update(ctx, env); err != nil {
+			_ = s.repo.MarkWebhookProcessed(ctx, webhookID, err.Error())
+			return err
 		}
 		if err := s.publishEnvelopeFinished(ctx, env, occurredAt, deliveryID, signedDocURL(payload.Document)); err != nil {
 			return err
