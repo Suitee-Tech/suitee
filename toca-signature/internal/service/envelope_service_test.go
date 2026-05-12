@@ -69,6 +69,10 @@ func (f *fakeRepo) GetByExternalID(_ context.Context, _ string) (*envelope.Signa
 	return nil, nil
 }
 
+func (f *fakeRepo) GetByDocumentKey(_ context.Context, _ string) (*envelope.SignatureEnvelope, error) {
+	return nil, nil
+}
+
 func (f *fakeRepo) ListByTenant(_ context.Context, _ string, _ *envelope.Status) ([]*envelope.SignatureEnvelope, error) {
 	return nil, nil
 }

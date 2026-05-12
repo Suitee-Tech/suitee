@@ -132,6 +132,27 @@ func (r *envelopePostgresRepository) GetByExternalID(ctx context.Context, extern
 	return decodeEnvelope(metadata)
 }
 
+// GetByDocumentKey procura pelo document.clicksign_document_key dentro do
+// JSONB metadata. Usado como fallback no webhook handler porque o payload v3
+// da Clicksign envia document.key (que é doc.ID, não envelope.id) — e o
+// envelope.id pode até não vir no webhook. Service-role pelo mesmo motivo
+// que GetByExternalID.
+func (r *envelopePostgresRepository) GetByDocumentKey(ctx context.Context, documentKey string) (*envelope.SignatureEnvelope, error) {
+	row := r.db.QueryServiceRow(ctx, `
+		SELECT metadata
+		  FROM signature.envelopes
+		 WHERE metadata->'document'->>'clicksign_document_key' = $1
+		   AND deleted_at IS NULL
+		 ORDER BY created_at DESC
+		 LIMIT 1
+	`, documentKey)
+	var metadata []byte
+	if err := row.Scan(&metadata); err != nil {
+		return nil, nil
+	}
+	return decodeEnvelope(metadata)
+}
+
 func (r *envelopePostgresRepository) ListByTenant(ctx context.Context, tenantID string, status *envelope.Status) ([]*envelope.SignatureEnvelope, error) {
 	args := []any{tenantID}
 	query := `
