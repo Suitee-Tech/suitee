@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"net/http"
 	"path/filepath"
 	"strings"
 	"time"
@@ -212,6 +213,117 @@ func (s *DocumentService) EnsureForContract(ctx context.Context, tenantID, contr
 		UpdatedAt:  time.Now(),
 	}
 	return s.repo.Create(ctx, d)
+}
+
+// PersistSignedContractPDF downloads the signed PDF from the URL Clicksign
+// returned on `envelope_finished` and stores it in MinIO via the existing
+// Upload pipeline, then writes FileURL/StorageKey back onto the contract's
+// Document row so it surfaces in the Central de Documentos with a working
+// download. Idempotent: a second invocation with the same source URL is a
+// no-op once StorageKey has been populated (RabbitMQ at-least-once delivery
+// means retries are expected).
+func (s *DocumentService) PersistSignedContractPDF(ctx context.Context, tenantID, contractID, sourceURL string) error {
+	if sourceURL == "" || tenantID == "" || contractID == "" {
+		return nil
+	}
+	if s.storage == nil {
+		return fmt.Errorf("storage service not configured")
+	}
+
+	docs, err := s.repo.ListByContract(ctx, contractID, tenantID)
+	if err != nil {
+		return fmt.Errorf("list documents for contract %s: %w", contractID, err)
+	}
+	var d *document.Document
+	for _, x := range docs {
+		if x.Category == document.CategoryContrato {
+			d = x
+			break
+		}
+	}
+	if d == nil {
+		// Placeholder was never created (createContract path didn't reach
+		// EnsureForContract). Create one now so we always have a Document
+		// row to attach the file to.
+		name := fmt.Sprintf("Contrato %s", contractID)
+		if err := s.EnsureForContract(ctx, tenantID, contractID, "", name); err != nil {
+			return fmt.Errorf("ensure document for contract %s: %w", contractID, err)
+		}
+		docs, err = s.repo.ListByContract(ctx, contractID, tenantID)
+		if err != nil {
+			return fmt.Errorf("re-list documents for contract %s: %w", contractID, err)
+		}
+		for _, x := range docs {
+			if x.Category == document.CategoryContrato {
+				d = x
+				break
+			}
+		}
+		if d == nil {
+			return fmt.Errorf("contract document still missing after EnsureForContract for %s", contractID)
+		}
+	}
+
+	if d.StorageKey != "" {
+		// Already persisted — webhook retry. Promote status if it lagged
+		// behind, but skip the download.
+		if d.Status != document.StatusAssinado {
+			d.Status = document.StatusAssinado
+			d.UpdatedAt = time.Now()
+			return s.repo.Update(ctx, d)
+		}
+		return nil
+	}
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, sourceURL, nil)
+	if err != nil {
+		return fmt.Errorf("build request for signed PDF: %w", err)
+	}
+	client := &http.Client{Timeout: 60 * time.Second}
+	resp, err := client.Do(req)
+	if err != nil {
+		return fmt.Errorf("download signed PDF: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return fmt.Errorf("download signed PDF returned status %d", resp.StatusCode)
+	}
+	contentType := resp.Header.Get("Content-Type")
+	if contentType == "" {
+		contentType = "application/pdf"
+	}
+	filename := fmt.Sprintf("contrato-assinado-%s.pdf", contractID)
+
+	if err := s.Upload(ctx, d, filename, contentType, resp.ContentLength, resp.Body); err != nil {
+		return fmt.Errorf("upload signed PDF: %w", err)
+	}
+	d.Status = document.StatusAssinado
+	if !strings.Contains(strings.ToLower(d.Name), "assinado") {
+		d.Name = fmt.Sprintf("Contrato assinado — %s", strings.TrimPrefix(d.Name, "Contrato "))
+	}
+	return s.repo.Update(ctx, d)
+}
+
+// GetSignedFileURL returns a presigned MinIO URL for the contract's signed
+// document when it has been cached locally (StorageKey populated). Returns
+// empty string when no local copy exists yet — callers should fall back to
+// Contract.SignedDocumentURL (Clicksign's external URL) during the brief
+// window between envelope_finished and PersistSignedContractPDF completing.
+func (s *DocumentService) GetSignedFileURL(ctx context.Context, tenantID, contractID string) (string, error) {
+	if s.storage == nil || tenantID == "" || contractID == "" {
+		return "", nil
+	}
+	docs, err := s.repo.ListByContract(ctx, contractID, tenantID)
+	if err != nil {
+		return "", err
+	}
+	for _, d := range docs {
+		if d.Category != document.CategoryContrato || d.StorageKey == "" {
+			continue
+		}
+		return s.storage.GetPresignedURL(ctx, documentBucket, d.StorageKey, 15*time.Minute)
+	}
+	return "", nil
 }
 
 // documentStatusForContract maps contract.Status (from toca-deal) into the

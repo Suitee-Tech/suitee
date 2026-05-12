@@ -39,6 +39,7 @@ import {
 import { AuditTrailPanel } from "../components/AuditTrailPanel";
 import { ExpandableSidePanel } from "../components/ExpandableSidePanel";
 import { useFocusMode } from "../context/FocusModeContext";
+import { documentService } from "../services/document.service";
 
 // --- Constants ---
 const CATEGORY_LABELS: Record<DocumentCategory, string> = {
@@ -227,7 +228,18 @@ export function Documents() {
  >
  <History className="w-4 h-4" /> Histórico
  </button>
- <button className="px-4 py-2.5 bg-card border border-border text-foreground text-sm font-bold rounded-xl hover:bg-muted transition-colors flex items-center gap-2">
+ <button
+ onClick={async () => {
+ try {
+ await documentService.download(showDocDetail.id);
+ } catch (err) {
+ console.warn("Failed to download document", err);
+ toast.error("Não foi possível baixar este documento.");
+ }
+ }}
+ disabled={!showDocDetail.fileUrl}
+ className="px-4 py-2.5 bg-card border border-border text-foreground text-sm font-bold rounded-xl hover:bg-muted transition-colors flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
+ >
  <Download className="w-4 h-4" /> Download
  </button>
  <button
@@ -383,6 +395,22 @@ export function Documents() {
  >
  <Eye className="w-4 h-4" />
  </button>
+ {doc.fileUrl && (
+ <button
+ onClick={async () => {
+ try {
+ await documentService.download(doc.id);
+ } catch (err) {
+ console.warn("Failed to download document", err);
+ toast.error("Não foi possível baixar este documento.");
+ }
+ }}
+ className="p-1.5 text-muted-foreground hover:text-primary-600 bg-muted hover:bg-primary-50 rounded-lg transition-colors"
+ title="Baixar"
+ >
+ <Download className="w-4 h-4" />
+ </button>
+ )}
  <button
  onClick={() => deleteDocument(doc.id)}
  className="p-1.5 text-muted-foreground hover:text-status-critical bg-muted hover:bg-status-critical-soft rounded-lg transition-colors"
