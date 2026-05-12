@@ -4,7 +4,7 @@ import { portalService, PortalAppointment, PortalPropertySummary, PortalSignatur
 import { DealDTO, DealStatus, DealHistory, ChecklistItemDTO } from "../services/deal.service";
 import { ClicksignWidget } from "../components/signature/ClicksignWidget";
 import { SignatureStatusBadge } from "../components/signature/SignatureStatusBadge";
-import { ArrowLeft, CheckCircle2, ChevronDown, Upload, FileText, XCircle, Clock, Check } from "lucide-react";
+import { ArrowLeft, CheckCircle2, ChevronDown, Upload, FileText, XCircle, Clock, Check, Download } from "lucide-react";
 import { clsx } from "clsx";
 import { toast } from "sonner";
 import { format as formatDateFns } from "date-fns";
@@ -948,6 +948,16 @@ function ClientSignaturePanel({
                     </li>
                   ))}
                 </ul>
+              )}
+              {view.signed_document_url && (
+                <a
+                  href={view.signed_document_url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-2 mt-2 px-3 py-2 bg-card border border-border rounded-lg text-xs font-bold text-foreground hover:bg-muted transition-colors"
+                >
+                  <Download className="w-4 h-4" /> Baixar contrato assinado
+                </a>
               )}
             </div>
           );

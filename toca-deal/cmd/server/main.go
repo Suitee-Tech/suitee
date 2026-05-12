@@ -106,6 +106,19 @@ func main() {
 			log.Println("Subscribed to signature.envelope_finished")
 		}
 
+		// Second consumer on signature.envelope_finished — dedicated to
+		// downloading the signed PDF from Clicksign and persisting it in
+		// MinIO via DocumentService. Lives on its own queue so a transient
+		// storage outage retries independently from the contract status flip.
+		if services.Document != nil {
+			persistSignedPDF := service.NewSignedPDFPersistHandler(services.Document)
+			if err := rb.SubscribeWithQueue("toca-deal.signature.envelope_finished.persist_signed_pdf", "signature.envelope_finished", persistSignedPDF); err != nil {
+				log.Printf("Failed to subscribe to signature.envelope_finished[persist_signed_pdf]: %v", err)
+			} else {
+				log.Println("Subscribed to signature.envelope_finished[persist_signed_pdf]")
+			}
+		}
+
 		refusedHandler := service.NewSignatureRefusedHandler(services.Contract)
 		if err := rb.SubscribeWithQueue("toca-deal.signature.refused", "signature.refused", refusedHandler); err != nil {
 			log.Printf("Failed to subscribe to signature.refused: %v", err)
