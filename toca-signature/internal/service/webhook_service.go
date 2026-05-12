@@ -75,10 +75,23 @@ func (s *WebhookService) Process(ctx context.Context, payload clicksign.WebhookP
 			fmt.Sprintf("could not extract envelope id from payload (event=%s)", eventName))
 	}
 
+	// Two-step lookup: external_envelope_id first (works when Clicksign sends
+	// envelope.id in the payload), document key as fallback (the v3 reality —
+	// payload.document.key is the doc UUID we persisted as
+	// envelope.Document.ClicksignDocumentKey, NOT the same UUID as
+	// envelope.id). Without this fallback every v3 webhook landed on
+	// "envelope not found locally" even though the envelope was right there.
 	env, err := s.repo.GetByExternalID(ctx, externalEnvelopeID)
 	if err != nil {
 		_ = s.repo.MarkWebhookProcessed(ctx, webhookID, err.Error())
 		return err
+	}
+	if env == nil && payload.Document != nil && payload.Document.Key != "" {
+		env, err = s.repo.GetByDocumentKey(ctx, payload.Document.Key)
+		if err != nil {
+			_ = s.repo.MarkWebhookProcessed(ctx, webhookID, err.Error())
+			return err
+		}
 	}
 	if env == nil {
 		// Could be an envelope created outside our system (manual via Clicksign
