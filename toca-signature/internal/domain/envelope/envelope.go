@@ -122,6 +122,23 @@ func New(tenantID, contractID, dealID, environment string, signers []Signer) (*S
 	}, nil
 }
 
+// MarkSignerViewed localiza o signer pela ClicksignSignerKey e marca como
+// VIEWED — mas só se ainda estiver PENDING. Não regride status (um signer já
+// SIGNED não volta para VIEWED se a Clicksign reentregar o evento de view
+// fora de ordem). Retorna o signer atualizado ou nil se a chave não casa.
+func (e *SignatureEnvelope) MarkSignerViewed(clicksignKey string, viewedAt time.Time) *Signer {
+	for i := range e.Signers {
+		if e.Signers[i].ClicksignSignerKey == clicksignKey {
+			if e.Signers[i].Status == SignerStatusPending {
+				e.Signers[i].Status = SignerStatusViewed
+				e.UpdatedAt = time.Now()
+			}
+			return &e.Signers[i]
+		}
+	}
+	return nil
+}
+
 // MarkSignerSigned localiza o signer pela ClicksignSignerKey e o marca como
 // SIGNED. Retorna o signer atualizado e se TODOS já assinaram.
 func (e *SignatureEnvelope) MarkSignerSigned(clicksignKey string, signedAt time.Time) (*Signer, bool) {

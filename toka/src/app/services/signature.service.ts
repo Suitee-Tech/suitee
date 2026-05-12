@@ -31,4 +31,35 @@ export const signatureService = {
  const response = await api.get<any>('/signature/envelopes');
  return unwrapApiData<SignatureEnvelope[]>(response) || [];
  },
+
+ /**
+  * Cancels an envelope on Clicksign and locally. Allowed while the envelope
+  * is DRAFT/RUNNING/PARTIALLY_SIGNED — terminal states (FINISHED/REFUSED/
+  * CANCELED/EXPIRED) return an error.
+  */
+ cancel: async (envelopeId: string): Promise<SignatureEnvelope> => {
+ const response = await api.post<any>(`/signature/envelopes/${envelopeId}/cancel`);
+ return unwrapApiData<SignatureEnvelope>(response)!;
+ },
+
+ /**
+  * Resends signing notification. Pass signerId to target a single signer;
+  * omit to remind every pending signer in the envelope.
+  */
+ resend: async (envelopeId: string, signerId?: string): Promise<SignatureEnvelope> => {
+ const query = signerId ? `?signer_id=${encodeURIComponent(signerId)}` : '';
+ const response = await api.post<any>(`/signature/envelopes/${envelopeId}/resend${query}`);
+ return unwrapApiData<SignatureEnvelope>(response)!;
+ },
+
+ /**
+  * Force-refreshes local state from Clicksign and republishes the matching
+  * domain events. Manual fallback when webhooks didn't land correctly
+  * (e.g. envelope stuck in RUNNING despite the Clicksign dashboard showing
+  * all signers signed).
+  */
+ reconcile: async (envelopeId: string): Promise<SignatureEnvelope> => {
+ const response = await api.post<any>(`/signature/envelopes/${envelopeId}/reconcile`);
+ return unwrapApiData<SignatureEnvelope>(response)!;
+ },
 };
