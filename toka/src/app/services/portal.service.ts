@@ -223,6 +223,32 @@ export interface PropertySearchParams {
 // Phase 5.1 — Portal Rental DTO (mirrors handler PortalRentalDTO).
 // `my_role` tells the UI whether to render this rental in the "Minhas
 // Locações" (tenant) or "Minhas Propriedades alugadas" (owner) bucket.
+// Shape returned by GET /client-portal/deals/:id/signature. Mirrors
+// ClientPortalSignatureDTO in toca-deal — single source of truth lives there;
+// keep these field names in sync.
+export interface PortalSignerView {
+  signer_id: string;
+  name: string;
+  role: string;
+  status: string;
+  signed_at?: string;
+  request_signature_key?: string;
+}
+
+export interface PortalSignatureView {
+  has_envelope: boolean;
+  contract_id?: string;
+  envelope_id?: string;
+  envelope_status?: string;
+  environment?: string;
+  deadline?: string;
+  signed_document_url?: string;
+  my_signer?: PortalSignerView;
+  other_signers: PortalSignerView[];
+  signed_count: number;
+  total_count: number;
+}
+
 export type PortalMyRentalRole = 'tenant' | 'owner' | 'both' | '';
 
 export interface PortalRental {
@@ -290,6 +316,23 @@ export const portalService = {
   getDealProperty: async (id: string): Promise<PortalPropertySummary> => {
     const response = await portalApi.get(`/client-portal/deals/${id}/property`);
     return unwrapPortalData<PortalPropertySummary>(response);
+  },
+
+  /**
+   * Returns the signature view for the calling portal user — envelope
+   * status, my signer record (with Clicksign widget key) and a PII-filtered
+   * list of the other signers. Replaces the previous combo of
+   * contractService.listByDeal + signatureService.getByContract (which were
+   * admin-only and leaked envelope details).
+   */
+  getDealSignature: async (id: string): Promise<PortalSignatureView | null> => {
+    try {
+      const response = await portalApi.get(`/client-portal/deals/${id}/signature`);
+      return unwrapPortalData<PortalSignatureView>(response);
+    } catch (err: any) {
+      if (err?.response?.status === 404) return null;
+      throw err;
+    }
   },
 
   getDealRecommendations: async (id: string): Promise<PortalPropertySummary[]> => {

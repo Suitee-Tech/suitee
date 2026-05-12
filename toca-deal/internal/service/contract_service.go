@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log"
+	"strings"
 	"time"
 
 	"github.com/oginoino/toca/pkg/clients"
@@ -29,6 +30,7 @@ type ContractService struct {
 
 type SignatureEnvelopeCreator interface {
 	CreateForContract(ctx context.Context, tenantID, contractID string, req clients.CreateSignatureEnvelopeRequest) (*clients.SignatureEnvelopeDTO, error)
+	GetByContract(ctx context.Context, tenantID, contractID string) (*clients.SignatureEnvelopeDTO, error)
 }
 
 func NewContractService(contractRepo contract.Repository, dealRepo deal.Repository, eventBus events.EventBus, db *database.PostgresDB, signature ...SignatureEnvelopeCreator) *ContractService {
@@ -398,6 +400,126 @@ func (s *ContractService) MarkSignerSignedExternally(ctx context.Context, tenant
 	}
 	c.UpdatedAt = time.Now()
 	return s.contractRepo.Update(ctx, c)
+}
+
+// PortalSignatureView is the projection the client portal renders for
+// "Sua Assinatura" — minimal PII about other signers (name + role + status,
+// no email/phone) plus the URL the current user needs to sign. Built here
+// rather than on the wire because toca-signature is admin-only and the
+// portal handler needs to filter for the calling user's email.
+type PortalSignatureView struct {
+	HasEnvelope    bool
+	ContractID     string
+	EnvelopeID     string
+	EnvelopeStatus string
+	Environment    string // "sandbox" or "production" — Clicksign widget needs it
+	Deadline       string
+	SignedDocURL   string
+	MySigner       *PortalSignerView
+	OtherSigners   []PortalSignerView
+	SignedCount    int
+	TotalCount     int
+}
+
+type PortalSignerView struct {
+	SignerID            string
+	Name                string
+	Role                string
+	Status              string
+	SignedAt            string
+	// RequestSignatureKey is the Clicksign per-signer URL token the widget
+	// uses. Only populated for the calling user (MySigner) — never leaks
+	// for other signers (would let one signer hijack another's flow).
+	RequestSignatureKey string
+}
+
+// GetPortalSignatureView builds the per-user signature payload for the
+// client portal. callerEmail is matched case-insensitively against the
+// contract signatories so the user always finds themselves regardless of
+// how their email is stored upstream.
+func (s *ContractService) GetPortalSignatureView(ctx context.Context, tenantID, dealID, callerEmail string) (*PortalSignatureView, error) {
+	cs, err := s.contractRepo.GetByDealID(ctx, tenantID, dealID)
+	if err != nil {
+		return nil, err
+	}
+	if len(cs) == 0 {
+		return &PortalSignatureView{HasEnvelope: false}, nil
+	}
+	// Newest contract first — the repository orders by created_at desc.
+	c := cs[0]
+	view := &PortalSignatureView{
+		ContractID:  c.ID,
+		TotalCount:  len(c.Signatories),
+		Deadline:    "",
+		SignedDocURL: c.SignedDocumentURL,
+	}
+
+	// Hydrate from the live envelope when we can — it has the granular
+	// statuses (VIEWED, PARTIALLY_SIGNED). When toca-signature is offline
+	// or no envelope exists yet, fall back to the contract's denormalized
+	// signatory snapshot.
+	var envSigners map[string]clients.SignatureEnvelopeSignerDTO
+	if s.signature != nil {
+		env, sigErr := s.signature.GetByContract(ctx, tenantID, c.ID)
+		if sigErr == nil && env != nil {
+			view.HasEnvelope = true
+			view.EnvelopeID = env.ID
+			view.EnvelopeStatus = env.Status
+			view.Environment = env.Environment
+			envSigners = make(map[string]clients.SignatureEnvelopeSignerDTO, len(env.Signers))
+			for _, s := range env.Signers {
+				envSigners[s.SignerID] = s
+			}
+		}
+		// On error we deliberately ignore — the portal still gets a
+		// useful response from the contract row.
+	}
+
+	lowerEmail := strings.ToLower(strings.TrimSpace(callerEmail))
+	for _, sig := range c.Signatories {
+		status := string(sig.Status)
+		if status == "" {
+			status = "PENDING"
+		}
+		signedAt := ""
+		if sig.SignedAt != nil {
+			signedAt = sig.SignedAt.Format(time.RFC3339)
+		}
+		if env, ok := envSigners[sig.ID]; ok {
+			if env.Status != "" {
+				status = env.Status
+			}
+			if env.SignedAt != "" {
+				signedAt = env.SignedAt
+			}
+		}
+		signer := PortalSignerView{
+			SignerID: sig.ID,
+			Name:     sig.Name,
+			Role:     string(sig.Role),
+			Status:   status,
+			SignedAt: signedAt,
+		}
+		if status == string(contract.SignatoryStatusSigned) {
+			view.SignedCount++
+		}
+		if strings.EqualFold(sig.Email, lowerEmail) {
+			// Per-signer Clicksign widget key is only exposed for the
+			// calling user — never for other signers.
+			if env, ok := envSigners[sig.ID]; ok {
+				signer.RequestSignatureKey = env.RequestSignatureKey
+			}
+			view.MySigner = &signer
+		} else {
+			view.OtherSigners = append(view.OtherSigners, signer)
+		}
+	}
+	// Fallback envelope status when toca-signature is unreachable: derive
+	// from contract.Status so the portal still shows something coherent.
+	if view.EnvelopeStatus == "" {
+		view.EnvelopeStatus = string(c.Status)
+	}
+	return view, nil
 }
 
 // MarkEnvelopeStartedExternally is invoked by the signature.envelope_started

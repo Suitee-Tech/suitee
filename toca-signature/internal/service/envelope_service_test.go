@@ -135,6 +135,17 @@ func (f *fakeClicksign) UploadDocument(_ context.Context, _, _ string, _ clicksi
 	return &clicksign.DocumentResource{ID: "cs-doc-1", Type: "documents"}, nil
 }
 
+func (f *fakeClicksign) UpdateSigner(_ context.Context, _, _, _ string, req clicksign.SignerRequest) (*clicksign.SignerResource, error) {
+	return &clicksign.SignerResource{
+		ID:   "cs-signer-default",
+		Type: "signers",
+		Attributes: clicksign.SignerAttributes{
+			Name:  req.Name,
+			Email: req.Email,
+		},
+	}, nil
+}
+
 func (f *fakeClicksign) AddSigner(_ context.Context, _, _ string, req clicksign.SignerRequest) (*clicksign.SignerResource, error) {
 	f.signerCalls++
 	if f.signerErr != nil {

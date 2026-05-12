@@ -1,11 +1,9 @@
 import { useEffect, useState, useCallback, useMemo, useRef } from "react";
 import { useParams, useNavigate } from "react-router";
-import { portalService, PortalAppointment, PortalPropertySummary } from "../services/portal.service";
+import { portalService, PortalAppointment, PortalPropertySummary, PortalSignatureView } from "../services/portal.service";
 import { DealDTO, DealStatus, DealHistory, ChecklistItemDTO } from "../services/deal.service";
-import { contractService } from "../services/contract.service";
-import { signatureService } from "../services/signature.service";
 import { ClicksignWidget } from "../components/signature/ClicksignWidget";
-import type { Contract, SignatureEnvelope } from "../types";
+import { SignatureStatusBadge } from "../components/signature/SignatureStatusBadge";
 import { ArrowLeft, CheckCircle2, ChevronDown, Upload, FileText, XCircle, Clock, Check } from "lucide-react";
 import { clsx } from "clsx";
 import { toast } from "sonner";
@@ -87,12 +85,25 @@ export function PortalDealDetail() {
   const { getDeal, fetchDeal, invalidateDeal, updateDeal } = usePortalDeals();
   const deal = useMemo(() => (id ? getDeal(id) : null), [getDeal, id]);
   const { onMessage } = usePortalWebSocket();
+  // Bumped whenever a signature.* event arrives for this deal — the
+  // ClientSignaturePanel re-fetches its own data when this changes, so
+  // status updates land without manual refresh.
+  const [signatureRealtimeNonce, setSignatureRealtimeNonce] = useState(0);
 
   useEffect(() => {
     if (!id) return;
     const unsubscribe = onMessage((type, payload) => {
       if (type === "proposal_update" && payload?.deal_id === id) {
         invalidateDeal(id);
+        return;
+      }
+      if (type === "signature_update") {
+        // signature_update is broadcast tenant-wide. Filter by deal_id when
+        // the payload carries it; otherwise re-fetch defensively (the
+        // ClientSignaturePanel filters again on its side).
+        if (!payload?.deal_id || payload.deal_id === id) {
+          setSignatureRealtimeNonce((n) => n + 1);
+        }
       }
     });
     return unsubscribe;
@@ -440,6 +451,7 @@ export function PortalDealDetail() {
                       onRejectProposal={handleRejectClick}
                       userEmail={user?.email}
                       isSubmittingProposal={isSubmittingProposal}
+                      signatureRealtimeNonce={signatureRealtimeNonce}
                     />
                   )}
                 </div>
@@ -516,6 +528,7 @@ function StageDetails({
   onRejectProposal,
   userEmail,
   isSubmittingProposal,
+  signatureRealtimeNonce,
 }: {
   stageKey: DealStatus;
   deal: DealDTO;
@@ -527,6 +540,10 @@ function StageDetails({
   onRejectProposal: (id: string) => void;
   userEmail?: string;
   isSubmittingProposal: boolean;
+  // Forwarded from PortalDealDetail — bumped by the parent's WS handler
+  // whenever a signature.* event lands. ClientSignaturePanel picks it up
+  // through this prop so the contract stage re-fetches in realtime.
+  signatureRealtimeNonce?: number;
 }) {
   if (stageKey === "NEGOTIATION") {
     return (
@@ -742,8 +759,11 @@ function StageDetails({
             dealId={deal.id}
             userEmail={userEmail}
             mySignerInfo={mySignerInfo}
+            realtimeNonce={signatureRealtimeNonce}
           />
         )}
+        {/* signatureRealtimeNonce comes in as a prop here, threaded from
+           PortalDealDetail. See the StageDetails signature above. */}
 
         <DealSignersList signers={deal.signers} myEmail={userEmail} />
       </div>
@@ -844,15 +864,18 @@ function ChecklistRow({
 
 function ClientSignaturePanel({
   dealId,
-  userEmail,
   mySignerInfo,
+  realtimeNonce,
 }: {
   dealId: string;
   userEmail?: string;
   mySignerInfo: { role?: string; status?: string };
+  // Incremented by the parent when a signature.* WS event arrives. Combined
+  // with the local refreshNonce so manual "Atualizar agora" and realtime
+  // pushes share the same refetch path.
+  realtimeNonce?: number;
 }) {
-  const [contract, setContract] = useState<Contract | null>(null);
-  const [envelope, setEnvelope] = useState<SignatureEnvelope | null>(null);
+  const [view, setView] = useState<PortalSignatureView | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshNonce, setRefreshNonce] = useState(0);
 
@@ -861,19 +884,11 @@ function ClientSignaturePanel({
     const load = async () => {
       setLoading(true);
       try {
-        // The deal-scoped contracts endpoint is admin-only; in the portal we
-        // only have access to the few that are already linked to the user.
-        // We grab the most recent and try to fetch its envelope.
-        const contracts = await contractService.listByDeal(dealId).catch(() => [] as Contract[]);
-        const latest = contracts && contracts.length > 0 ? contracts[0] : null;
-        if (cancelled) return;
-        setContract(latest);
-        if (!latest) {
-          setEnvelope(null);
-          return;
-        }
-        const env = await signatureService.getByContract(latest.id);
-        if (!cancelled) setEnvelope(env);
+        // Single portal-scoped call replaces admin contractService.listByDeal
+        // + signatureService.getByContract. Backend filters PII for non-self
+        // signers and only exposes the Clicksign widget key for my_signer.
+        const v = await portalService.getDealSignature(dealId);
+        if (!cancelled) setView(v);
       } catch (err) {
         console.warn("client signature panel load failed", err);
       } finally {
@@ -884,48 +899,49 @@ function ClientSignaturePanel({
     return () => {
       cancelled = true;
     };
-  }, [dealId, refreshNonce]);
+  }, [dealId, refreshNonce, realtimeNonce]);
 
-  const role = mySignerInfo.role ?? "";
-  const status = mySignerInfo.status ?? "PENDING";
-  const mySigner = useMemo(
-    () => envelope?.signers.find((s) => s.email === userEmail) ?? null,
-    [envelope, userEmail],
-  );
-  const signerKey = mySigner?.request_signature_key;
-  const alreadySigned = mySigner?.status === "SIGNED" || status === "SIGNED";
+  const role = view?.my_signer?.role ?? mySignerInfo.role ?? "";
+  const myStatus = view?.my_signer?.status ?? mySignerInfo.status ?? "PENDING";
+  const signerKey = view?.my_signer?.request_signature_key;
+  const alreadySigned = myStatus === "SIGNED";
+  const otherSigners = view?.other_signers ?? [];
 
   return (
     <div className="bg-card border border-border rounded-xl p-4 shadow-sm">
       <h4 className="text-sm font-bold text-foreground mb-1">Sua Assinatura</h4>
       <div className="flex items-center justify-between mb-3">
         <span className="text-xs text-muted-foreground capitalize">Papel: {role}</span>
-        <span
-          className={clsx(
-            "text-caption font-bold px-2 py-0.5 rounded",
-            alreadySigned
-              ? "bg-status-ok-soft text-status-ok"
-              : status === "REJECTED" || mySigner?.status === "REFUSED"
-              ? "bg-status-critical-soft text-status-critical"
-              : "bg-status-warning-soft text-status-warning",
-          )}
-        >
-          {alreadySigned
-            ? "Assinado"
-            : status === "REJECTED" || mySigner?.status === "REFUSED"
-            ? "Rejeitado"
-            : "Pendente"}
-        </span>
+        <SignatureStatusBadge kind="signer" size="sm" status={myStatus} />
       </div>
 
       {loading ? (
         <p className="text-xs text-muted-foreground">Carregando informações da assinatura…</p>
-      ) : alreadySigned ? (
-        <p className="text-xs text-muted-foreground">Sua assinatura foi registrada. Aguardando os demais signatários.</p>
-      ) : !contract || !envelope ? (
+      ) : !view?.has_envelope ? (
         <p className="text-xs text-muted-foreground">
           O contrato ainda não foi enviado para assinatura. Você será notificado assim que estiver disponível.
         </p>
+      ) : alreadySigned ? (
+        <div className="space-y-2">
+          <p className="text-xs text-muted-foreground">
+            Sua assinatura foi registrada. {otherSigners.length > 0
+              ? `Aguardando ${otherSigners.filter((s) => s.status !== "SIGNED").length} de ${view.total_count} assinatura(s):`
+              : "Aguardando os demais signatários."}
+          </p>
+          {otherSigners.length > 0 && (
+            <ul className="space-y-1">
+              {otherSigners.map((s) => (
+                <li key={s.signer_id} className="flex items-center justify-between text-xs">
+                  <span className="truncate">
+                    <span className="font-medium text-foreground">{s.name}</span>
+                    {s.role && <span className="text-muted-foreground"> · {s.role}</span>}
+                  </span>
+                  <SignatureStatusBadge kind="signer" size="sm" status={s.status} />
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
       ) : !signerKey ? (
         <p className="text-xs text-muted-foreground">
           Estamos finalizando a preparação do envelope. Atualize esta página em alguns segundos.
@@ -938,9 +954,14 @@ function ClientSignaturePanel({
         </p>
       ) : (
         <div>
+          {otherSigners.length > 0 && (
+            <p className="mb-2 text-xs text-muted-foreground">
+              Progresso: {view.signed_count} de {view.total_count} assinatura(s).
+            </p>
+          )}
           <ClicksignWidget
             signerKey={signerKey}
-            environment={envelope.environment}
+            environment={view.environment === "production" ? "production" : "sandbox"}
             onSigned={() => {
               toast.success("Assinatura registrada! Aguardando os demais signatários.");
               setRefreshNonce((n) => n + 1);
