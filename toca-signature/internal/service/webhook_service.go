@@ -195,7 +195,43 @@ func (s *WebhookService) Process(ctx context.Context, payload clicksign.WebhookP
 			return err
 		}
 
-	case "upload", "add_signer", "signature_started", "request_signature", "update_envelope", "update_signer", "document_closed":
+	case "signature_started":
+		// Envelope went from DRAFT to RUNNING — first signers are being
+		// notified. Promote the local envelope status and emit the new
+		// envelope_started event so toca-deal can move the contract from
+		// DRAFT to PENDING_SIGNATURE without waiting for the first signer.
+		if env.Status == envelope.StatusDraft || env.Status == envelope.StatusPending {
+			env.Status = envelope.StatusRunning
+			env.UpdatedAt = s.now()
+			if err := s.repo.Update(ctx, env); err != nil {
+				_ = s.repo.MarkWebhookProcessed(ctx, webhookID, err.Error())
+				return err
+			}
+		}
+		if err := s.publishEnvelopeStarted(ctx, env, occurredAt, deliveryID); err != nil {
+			return err
+		}
+
+	case "view":
+		// Signer opened the signing link. Useful UX signal (admin sees
+		// "Visualizado", portal cliente can drop reminders). Only updates
+		// the signer; envelope status stays untouched.
+		if payload.Signer == nil {
+			return s.repo.MarkWebhookProcessed(ctx, webhookID, "view event without signer")
+		}
+		signer := env.MarkSignerViewed(payload.Signer.Key, occurredAt)
+		if signer == nil {
+			return s.repo.MarkWebhookProcessed(ctx, webhookID, "signer key not found for view")
+		}
+		if err := s.repo.Update(ctx, env); err != nil {
+			_ = s.repo.MarkWebhookProcessed(ctx, webhookID, err.Error())
+			return err
+		}
+		if err := s.publishSignerViewed(ctx, env, signer, occurredAt, deliveryID); err != nil {
+			return err
+		}
+
+	case "upload", "add_signer", "request_signature", "update_envelope", "update_signer", "document_closed":
 		// Informational events. They are persisted to webhook_events for
 		// audit and acked here with an explicit note so the process_error
 		// column doubles as "no-op reason" (queryable later).
@@ -245,6 +281,42 @@ func (s *WebhookService) publishEnvelopeFinished(ctx context.Context, env *envel
 			ExternalEnvelopeID: env.ExternalEnvelopeID,
 			FinishedAt:         at.UTC().Format(time.RFC3339),
 			SignedDocumentURL:  signedDoc,
+			Timestamp:          s.now().UTC().Format(time.RFC3339),
+		},
+	})
+}
+
+func (s *WebhookService) publishEnvelopeStarted(ctx context.Context, env *envelope.SignatureEnvelope, at time.Time, deliveryID string) error {
+	if s.eventBus == nil {
+		return nil
+	}
+	return s.eventBus.Publish(ctx, pkgevents.SignatureEnvelopeStartedEvent{
+		EventIDVal: deliveryID + ":started",
+		Data: pkgevents.SignatureEnvelopeStartedEventPayload{
+			TenantID:           env.TenantID,
+			ContractID:         env.ContractID,
+			EnvelopeID:         env.ID,
+			ExternalEnvelopeID: env.ExternalEnvelopeID,
+			StartedAt:          at.UTC().Format(time.RFC3339),
+			Timestamp:          s.now().UTC().Format(time.RFC3339),
+		},
+	})
+}
+
+func (s *WebhookService) publishSignerViewed(ctx context.Context, env *envelope.SignatureEnvelope, signer *envelope.Signer, at time.Time, deliveryID string) error {
+	if s.eventBus == nil {
+		return nil
+	}
+	return s.eventBus.Publish(ctx, pkgevents.SignatureSignerViewedEvent{
+		EventIDVal: deliveryID + ":signer_viewed:" + signer.SignerID,
+		Data: pkgevents.SignatureSignerViewedEventPayload{
+			TenantID:           env.TenantID,
+			ContractID:         env.ContractID,
+			EnvelopeID:         env.ID,
+			ExternalEnvelopeID: env.ExternalEnvelopeID,
+			SignerID:           signer.SignerID,
+			SignerEmail:        signer.Email,
+			ViewedAt:           at.UTC().Format(time.RFC3339),
 			Timestamp:          s.now().UTC().Format(time.RFC3339),
 		},
 	})

@@ -10,6 +10,8 @@ import { useCRM } from "../../context/CRMContext";
 import { dealService, DealDTO, Proposal } from "../../services/deal.service";
 import { leadService, ApiLead } from "../../services/lead.service";
 import { contractService } from "../../services/contract.service";
+import { signatureService } from "../../services/signature.service";
+import type { SignatureEnvelope } from "../../types";
 import { rentalChargeConfigService } from "../../services/rentalChargeConfig.service";
 import { propertyService, PropertyDTO } from "../../services/property.service";
 import { brokerService, BrokerDTO } from "../../services/broker.service";
@@ -286,6 +288,39 @@ export function ContractTab({
       .catch(() => setContract(null))
       .finally(() => setLoadingContract(false));
   }, [dealDetails?.id]);
+
+  // Envelope state — used to expose admin operations like Reconcile.
+  // Only fetched once we know the contract is in a signature flow; avoids
+  // burning a request for contracts still in DRAFT/SIGNED-final.
+  const [envelope, setEnvelope] = useState<SignatureEnvelope | null>(null);
+  const [reconcileBusy, setReconcileBusy] = useState(false);
+  const envelopeFlowStatuses = ["PENDING_SIGNATURE", "PARTIALLY_SIGNED"];
+  useEffect(() => {
+    if (!contract?.id || !envelopeFlowStatuses.includes(contract.status as string)) {
+      setEnvelope(null);
+      return;
+    }
+    signatureService
+      .getByContract(contract.id)
+      .then((env) => setEnvelope(env))
+      .catch(() => setEnvelope(null));
+  }, [contract?.id, contract?.status]);
+
+  const handleReconcile = async () => {
+    if (!envelope?.id || reconcileBusy) return;
+    setReconcileBusy(true);
+    try {
+      const updated = await signatureService.reconcile(envelope.id);
+      setEnvelope(updated);
+      toast.success("Status sincronizado com a Clicksign.");
+      if (onRefresh) onRefresh();
+    } catch (e) {
+      logger.error("reconcile failed", e);
+      toast.error("Não foi possível sincronizar agora. Tente novamente em instantes.");
+    } finally {
+      setReconcileBusy(false);
+    }
+  };
 
   useEffect(() => {
     if (!dealDetails?.property_id) return;
@@ -1267,14 +1302,30 @@ export function ContractTab({
       )}
 
       <div className="bg-card border border-border rounded-2xl overflow-hidden shadow-sm">
-        <div className="bg-muted border-b border-border p-4 flex justify-between items-center">
+        <div className="bg-muted border-b border-border p-4 flex justify-between items-center gap-2 flex-wrap">
           <h3 className="font-bold text-foreground flex items-center gap-2">
             <FileSignature className="w-5 h-5 text-primary" />
             Assinatura Eletrônica
           </h3>
-          <button onClick={() => setIsAdding(!isAdding)} className="text-xs font-bold bg-card border border-border px-2 py-1 rounded hover:bg-muted flex items-center gap-1">
-            <Plus className="w-3 h-3" /> Adicionar Assinante
-          </button>
+          <div className="flex items-center gap-2">
+            {envelope?.id && (
+              <button
+                onClick={handleReconcile}
+                disabled={reconcileBusy}
+                title="Resincronizar com a Clicksign — útil se o estado parou de atualizar."
+                className={clsx(
+                  "text-xs font-bold border border-border px-2 py-1 rounded flex items-center gap-1",
+                  reconcileBusy ? "bg-muted text-muted-foreground cursor-wait" : "bg-card hover:bg-muted",
+                )}
+              >
+                {reconcileBusy ? <Loader2 className="w-3 h-3 animate-spin" /> : <Download className="w-3 h-3" />}
+                {reconcileBusy ? "Sincronizando…" : "Reconciliar"}
+              </button>
+            )}
+            <button onClick={() => setIsAdding(!isAdding)} className="text-xs font-bold bg-card border border-border px-2 py-1 rounded hover:bg-muted flex items-center gap-1">
+              <Plus className="w-3 h-3" /> Adicionar Assinante
+            </button>
+          </div>
         </div>
 
         {isAdding && (

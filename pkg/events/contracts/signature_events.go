@@ -157,3 +157,63 @@ func (e SignatureExpiredEvent) EventID() string {
 
 func (e SignatureExpiredEvent) Name() string         { return "signature.expired" }
 func (e SignatureExpiredEvent) Payload() interface{} { return e.Data }
+
+// SignatureEnvelopeStartedEventPayload sinaliza que o envelope na Clicksign
+// passou de DRAFT para RUNNING (signers começaram a receber notificações).
+// Publicado quando o webhook `signature_started` é recebido pela primeira
+// vez. Antes desse evento, toca-deal só sabia quando alguém assinava — agora
+// pode marcar o contrato como PENDING_SIGNATURE de fato (sem esperar o
+// primeiro signer).
+type SignatureEnvelopeStartedEventPayload struct {
+	TenantID           string `json:"tenant_id"`
+	ContractID         string `json:"contract_id"`
+	EnvelopeID         string `json:"envelope_id"`
+	ExternalEnvelopeID string `json:"external_envelope_id"`
+	StartedAt          string `json:"started_at"`
+	Timestamp          string `json:"timestamp"`
+}
+
+type SignatureEnvelopeStartedEvent struct {
+	EventIDVal string                               `json:"event_id"`
+	Data       SignatureEnvelopeStartedEventPayload `json:"payload"`
+}
+
+func (e SignatureEnvelopeStartedEvent) EventID() string {
+	if e.EventIDVal == "" {
+		return uuid.New().String()
+	}
+	return e.EventIDVal
+}
+
+func (e SignatureEnvelopeStartedEvent) Name() string         { return "signature.envelope_started" }
+func (e SignatureEnvelopeStartedEvent) Payload() interface{} { return e.Data }
+
+// SignatureSignerViewedEventPayload sinaliza que um signatário abriu o link
+// de assinatura (Clicksign rastreia isso via webhook `view`). Útil para o
+// admin saber que o signer está engajado mesmo que ainda não tenha assinado,
+// e para o portal cliente mostrar status "Visualizado".
+type SignatureSignerViewedEventPayload struct {
+	TenantID           string `json:"tenant_id"`
+	ContractID         string `json:"contract_id"`
+	EnvelopeID         string `json:"envelope_id"`
+	ExternalEnvelopeID string `json:"external_envelope_id"`
+	SignerID           string `json:"signer_id"`
+	SignerEmail        string `json:"signer_email,omitempty"`
+	ViewedAt           string `json:"viewed_at"`
+	Timestamp          string `json:"timestamp"`
+}
+
+type SignatureSignerViewedEvent struct {
+	EventIDVal string                            `json:"event_id"`
+	Data       SignatureSignerViewedEventPayload `json:"payload"`
+}
+
+func (e SignatureSignerViewedEvent) EventID() string {
+	if e.EventIDVal == "" {
+		return uuid.New().String()
+	}
+	return e.EventIDVal
+}
+
+func (e SignatureSignerViewedEvent) Name() string         { return "signature.signer_viewed" }
+func (e SignatureSignerViewedEvent) Payload() interface{} { return e.Data }

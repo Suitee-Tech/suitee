@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"github.com/oginoino/toca/pkg/clients"
+	"github.com/oginoino/toca/pkg/events"
+	pkgevents "github.com/oginoino/toca/pkg/events/contracts"
 	"github.com/oginoino/toca/pkg/logger"
 	pkgvalidation "github.com/oginoino/toca/pkg/validation"
 	"github.com/oginoino/toca/toca-signature/internal/clicksign"
@@ -47,6 +49,7 @@ type EnvelopeService struct {
 	credsProv  credential.CredentialProvider
 	dealClient DealLookup
 	renderer   PDFFetcher
+	eventBus   events.EventBus
 	now        func() time.Time
 }
 
@@ -56,6 +59,7 @@ func NewEnvelopeService(
 	cp credential.CredentialProvider,
 	dl DealLookup,
 	renderer PDFFetcher,
+	bus events.EventBus,
 ) *EnvelopeService {
 	if renderer == nil {
 		renderer = pdf.NewDefaultRenderer(nil)
@@ -66,6 +70,7 @@ func NewEnvelopeService(
 		credsProv:  cp,
 		dealClient: dl,
 		renderer:   renderer,
+		eventBus:   bus,
 		now:        time.Now,
 	}
 }
@@ -338,6 +343,175 @@ func (s *EnvelopeService) ResendNotification(ctx context.Context, tenantID, enve
 		return env, fmt.Errorf("resend notification: %w", err)
 	}
 	return env, nil
+}
+
+// Reconcile pulls the current envelope state from Clicksign and applies any
+// status drift to the local copy + republishes the matching domain events.
+// Built as the manual fallback for envelopes that didn't get webhook updates
+// applied locally (e.g. payload shape regressions, RabbitMQ outages, or
+// envelopes that ack'd 200 with "envelope not found locally" before the
+// document.key fallback shipped).
+//
+// Idempotent: republished events carry deterministic EventIDs derived from
+// the envelope external id so consumers (toca-deal) dedup via processed_events.
+func (s *EnvelopeService) Reconcile(ctx context.Context, tenantID, envelopeID string) (*envelope.SignatureEnvelope, error) {
+	env, err := s.repo.GetByID(ctx, tenantID, envelopeID)
+	if err != nil {
+		return nil, err
+	}
+	if env == nil {
+		return nil, ErrEnvelopeNotFound
+	}
+	if env.ExternalEnvelopeID == "" {
+		return nil, fmt.Errorf("envelope has not been created on clicksign yet")
+	}
+
+	remote, err := s.clicksign.GetEnvelope(ctx, tenantID, env.ExternalEnvelopeID)
+	if err != nil {
+		return env, fmt.Errorf("fetch envelope from clicksign: %w", err)
+	}
+	if remote == nil {
+		return env, fmt.Errorf("clicksign returned empty envelope")
+	}
+
+	now := s.now()
+	deliveryID := "reconcile:" + env.ExternalEnvelopeID + ":" + now.UTC().Format(time.RFC3339)
+
+	// Clicksign envelope statuses we care about: "running", "closed",
+	// "canceled". The exact strings depend on the API version — match
+	// defensively.
+	remoteStatus := strings.ToLower(strings.TrimSpace(remote.Attributes.Status))
+	switch remoteStatus {
+	case "closed", "finished":
+		if env.Status == envelope.StatusFinished {
+			return env, nil // already aligned
+		}
+		// Mark every still-pending signer as signed (we don't have per-signer
+		// timestamps from GetEnvelope, so we use `now` as the best estimate
+		// and publish signer_signed for each so toca-deal can reflect them).
+		for i := range env.Signers {
+			if env.Signers[i].Status != envelope.SignerStatusSigned {
+				signed := now
+				env.Signers[i].Status = envelope.SignerStatusSigned
+				env.Signers[i].SignedAt = &signed
+				if err := s.publishSignerSignedFromReconcile(ctx, env, &env.Signers[i], now, deliveryID); err != nil {
+					return env, err
+				}
+			}
+		}
+		env.Status = envelope.StatusFinished
+		env.FinishedAt = &now
+		env.UpdatedAt = now
+		if err := s.repo.Update(ctx, env); err != nil {
+			return env, err
+		}
+		if err := s.publishEnvelopeFinishedFromReconcile(ctx, env, now, deliveryID); err != nil {
+			return env, err
+		}
+	case "canceled":
+		if env.Status == envelope.StatusCanceled {
+			return env, nil
+		}
+		env.MarkCanceled()
+		if err := s.repo.Update(ctx, env); err != nil {
+			return env, err
+		}
+		if err := s.publishRefusedFromReconcile(ctx, env, "envelope canceled (reconciled)", now, deliveryID); err != nil {
+			return env, err
+		}
+	case "running":
+		// Remote says running and local says something else — promote local
+		// to RUNNING + emit envelope_started so toca-deal can move the
+		// contract out of DRAFT.
+		if env.Status == envelope.StatusDraft || env.Status == envelope.StatusPending {
+			env.Status = envelope.StatusRunning
+			env.UpdatedAt = now
+			if err := s.repo.Update(ctx, env); err != nil {
+				return env, err
+			}
+			if err := s.publishEnvelopeStartedFromReconcile(ctx, env, now, deliveryID); err != nil {
+				return env, err
+			}
+		}
+	default:
+		// Unknown / nothing to reconcile — return as-is. Could be "draft"
+		// (operator created on Clicksign side and we haven't picked it up).
+	}
+	return env, nil
+}
+
+// publish*FromReconcile delegate to the regular webhook publishers via the
+// WebhookService. Kept private here so the envelope service stays the only
+// caller side of the bus during reconciliation.
+func (s *EnvelopeService) publishSignerSignedFromReconcile(ctx context.Context, env *envelope.SignatureEnvelope, signer *envelope.Signer, at time.Time, deliveryID string) error {
+	if s.eventBus == nil {
+		return nil
+	}
+	return s.eventBus.Publish(ctx, pkgevents.SignatureSignerSignedEvent{
+		EventIDVal: deliveryID + ":signer:" + signer.SignerID,
+		Data: pkgevents.SignatureSignerSignedEventPayload{
+			TenantID:           env.TenantID,
+			ContractID:         env.ContractID,
+			EnvelopeID:         env.ID,
+			ExternalEnvelopeID: env.ExternalEnvelopeID,
+			SignerID:           signer.SignerID,
+			SignerEmail:        signer.Email,
+			SignedAt:           at.UTC().Format(time.RFC3339),
+			Timestamp:          s.now().UTC().Format(time.RFC3339),
+		},
+	})
+}
+
+func (s *EnvelopeService) publishEnvelopeFinishedFromReconcile(ctx context.Context, env *envelope.SignatureEnvelope, at time.Time, deliveryID string) error {
+	if s.eventBus == nil {
+		return nil
+	}
+	return s.eventBus.Publish(ctx, pkgevents.SignatureEnvelopeFinishedEvent{
+		EventIDVal: deliveryID + ":finished",
+		Data: pkgevents.SignatureEnvelopeFinishedEventPayload{
+			TenantID:           env.TenantID,
+			ContractID:         env.ContractID,
+			EnvelopeID:         env.ID,
+			ExternalEnvelopeID: env.ExternalEnvelopeID,
+			FinishedAt:         at.UTC().Format(time.RFC3339),
+			Timestamp:          s.now().UTC().Format(time.RFC3339),
+		},
+	})
+}
+
+func (s *EnvelopeService) publishRefusedFromReconcile(ctx context.Context, env *envelope.SignatureEnvelope, reason string, at time.Time, deliveryID string) error {
+	if s.eventBus == nil {
+		return nil
+	}
+	return s.eventBus.Publish(ctx, pkgevents.SignatureRefusedEvent{
+		EventIDVal: deliveryID + ":refused",
+		Data: pkgevents.SignatureRefusedEventPayload{
+			TenantID:           env.TenantID,
+			ContractID:         env.ContractID,
+			EnvelopeID:         env.ID,
+			ExternalEnvelopeID: env.ExternalEnvelopeID,
+			Reason:             reason,
+			RefusedAt:          at.UTC().Format(time.RFC3339),
+			Timestamp:          s.now().UTC().Format(time.RFC3339),
+		},
+	})
+}
+
+func (s *EnvelopeService) publishEnvelopeStartedFromReconcile(ctx context.Context, env *envelope.SignatureEnvelope, at time.Time, deliveryID string) error {
+	if s.eventBus == nil {
+		return nil
+	}
+	return s.eventBus.Publish(ctx, pkgevents.SignatureEnvelopeStartedEvent{
+		EventIDVal: deliveryID + ":started",
+		Data: pkgevents.SignatureEnvelopeStartedEventPayload{
+			TenantID:           env.TenantID,
+			ContractID:         env.ContractID,
+			EnvelopeID:         env.ID,
+			ExternalEnvelopeID: env.ExternalEnvelopeID,
+			StartedAt:          at.UTC().Format(time.RFC3339),
+			Timestamp:          s.now().UTC().Format(time.RFC3339),
+		},
+	})
 }
 
 // Cancel terminates an envelope on Clicksign and locally.

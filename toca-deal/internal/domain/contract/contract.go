@@ -11,12 +11,25 @@ import (
 type Status string
 
 const (
-	StatusDraft      Status = "DRAFT"
-	StatusPending    Status = "PENDING_SIGNATURE"
-	StatusSigned     Status = "SIGNED"
-	StatusActive     Status = "ACTIVE"
-	StatusExpired    Status = "EXPIRED"
-	StatusTerminated Status = "TERMINATED"
+	StatusDraft            Status = "DRAFT"
+	StatusPending          Status = "PENDING_SIGNATURE"
+	StatusPartiallySigned  Status = "PARTIALLY_SIGNED"
+	StatusSigned           Status = "SIGNED"
+	StatusActive           Status = "ACTIVE"
+	StatusExpired          Status = "EXPIRED"
+	StatusTerminated       Status = "TERMINATED"
+)
+
+// SignatoryStatus mirrors toca-signature/internal/domain/envelope.SignerStatus.
+// Kept as a string-only enum here so toca-deal stays a pure consumer of the
+// signature service's source of truth — no transitions implemented locally.
+type SignatoryStatus string
+
+const (
+	SignatoryStatusPending SignatoryStatus = "PENDING"
+	SignatoryStatusViewed  SignatoryStatus = "VIEWED"
+	SignatoryStatusSigned  SignatoryStatus = "SIGNED"
+	SignatoryStatusRefused SignatoryStatus = "REFUSED"
 )
 
 type ContractType string
@@ -105,12 +118,14 @@ type CreateContractRequest struct {
 }
 
 type Signatory struct {
-	ID        string        `json:"id" bson:"_id"`
-	Name      string        `json:"name" bson:"name"`
-	Email     string        `json:"email" bson:"email"`
-	Role      SignatoryRole `json:"role" bson:"role"` // Buyer, Seller, Witness
-	SignedAt  *time.Time    `json:"signed_at,omitempty" bson:"signed_at,omitempty"`
-	Signature string        `json:"signature,omitempty" bson:"signature,omitempty"` // Digital signature hash
+	ID        string          `json:"id" bson:"_id"`
+	Name      string          `json:"name" bson:"name"`
+	Email     string          `json:"email" bson:"email"`
+	Role      SignatoryRole   `json:"role" bson:"role"`                                       // Buyer, Seller, Witness
+	Status    SignatoryStatus `json:"status,omitempty" bson:"status,omitempty"`               // Mirrors envelope SignerStatus — written by signature_subscribers
+	ViewedAt  *time.Time      `json:"viewed_at,omitempty" bson:"viewed_at,omitempty"`         // First time the signer opened the signing link
+	SignedAt  *time.Time      `json:"signed_at,omitempty" bson:"signed_at,omitempty"`
+	Signature string          `json:"signature,omitempty" bson:"signature,omitempty"` // Digital signature hash
 
 	// Optional contact + identification used by the signature provider
 	// (Clicksign requires CPF for some auth methods like icp_brasil/biometric).

@@ -131,6 +131,36 @@ func (h *EnvelopeHandler) Cancel(c *gin.Context) {
 	response.Success(c, "Envelope canceled", env)
 }
 
+// Reconcile godoc
+// @Summary  Reconcile local envelope state with Clicksign
+// @Description Force-refresh local state from Clicksign. Useful when webhooks
+// @Description were missed (e.g. payload shape regressions, queue outages).
+// @Description Republishes the matching domain events so toca-deal catches up.
+// @Tags     signature
+// @Security BearerAuth
+// @Produce  json
+// @Param    id path string true "Envelope ID"
+// @Success  200 {object} response.Response
+// @Failure  404 {object} response.Response
+// @Router   /signature/envelopes/{id}/reconcile [post]
+func (h *EnvelopeHandler) Reconcile(c *gin.Context) {
+	tenantID, err := pkgctx.GetTenantID(c.Request.Context())
+	if err != nil {
+		response.Forbidden(c, "tenant context required")
+		return
+	}
+	env, err := h.svc.Reconcile(c.Request.Context(), tenantID, c.Param("id"))
+	if err != nil {
+		if errors.Is(err, service.ErrEnvelopeNotFound) {
+			response.NotFound(c, err.Error())
+			return
+		}
+		response.InternalServerError(c, err.Error())
+		return
+	}
+	response.Success(c, "Envelope reconciled", env)
+}
+
 // Resend godoc
 // @Summary  Resend signing notification to all or a single signer
 // @Tags     signature

@@ -10,6 +10,58 @@ import (
 	"github.com/oginoino/toca/pkg/events"
 )
 
+// NewEnvelopeStartedHandler handles signature.envelope_started. Moves the
+// contract from DRAFT to PENDING_SIGNATURE so the UI reflects "Aguardando
+// assinatura" the moment Clicksign starts notifying signers (before any
+// single signer.signed event fires).
+func NewEnvelopeStartedHandler(svc *ContractService) events.EventHandler {
+	return func(ctx context.Context, evt events.Event) error {
+		payload, ok := evt.Payload().(map[string]interface{})
+		if !ok {
+			log.Printf("signature.envelope_started: unexpected payload type %T", evt.Payload())
+			return nil
+		}
+		tenantID := stringField(payload, "tenant_id")
+		contractID := stringField(payload, "contract_id")
+		externalID := stringField(payload, "external_envelope_id")
+		if tenantID == "" || contractID == "" {
+			log.Printf("signature.envelope_started: missing required fields, payload=%v", payload)
+			return nil
+		}
+		ctx = pkgctx.WithTenantID(ctx, tenantID)
+		if err := svc.MarkEnvelopeStartedExternally(ctx, tenantID, contractID, externalID); err != nil {
+			return fmt.Errorf("mark envelope started %s: %w", contractID, err)
+		}
+		return nil
+	}
+}
+
+// NewSignerViewedHandler handles signature.signer_viewed. Updates the
+// signatory's Status to VIEWED so admin/portal can show "Visualizado" when
+// the signer opened the link but hasn't acted yet.
+func NewSignerViewedHandler(svc *ContractService) events.EventHandler {
+	return func(ctx context.Context, evt events.Event) error {
+		payload, ok := evt.Payload().(map[string]interface{})
+		if !ok {
+			log.Printf("signature.signer_viewed: unexpected payload type %T", evt.Payload())
+			return nil
+		}
+		tenantID := stringField(payload, "tenant_id")
+		contractID := stringField(payload, "contract_id")
+		signerID := stringField(payload, "signer_id")
+		if tenantID == "" || contractID == "" || signerID == "" {
+			log.Printf("signature.signer_viewed: missing required fields, payload=%v", payload)
+			return nil
+		}
+		ctx = pkgctx.WithTenantID(ctx, tenantID)
+		viewedAt := parseRFC3339(stringField(payload, "viewed_at"))
+		if err := svc.MarkSignerViewedExternally(ctx, tenantID, contractID, signerID, viewedAt); err != nil {
+			return fmt.Errorf("mark signer viewed %s/%s: %w", contractID, signerID, err)
+		}
+		return nil
+	}
+}
+
 // NewSignerSignedHandler returns the EventBus handler for signature.signer_signed.
 // The wire payload (see pkg/events/contracts/signature_events.go
 // SignatureSignerSignedEventPayload) arrives as map[string]interface{} —
