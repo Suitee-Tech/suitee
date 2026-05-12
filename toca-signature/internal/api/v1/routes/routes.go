@@ -106,6 +106,12 @@ func SetupRouter(cfg config.BaseConfig, pgDB *database.PostgresDB, deps Deps) *g
 		signature.POST("/envelopes/:id/reconcile",
 			auth.RequirePermission(permissionProvider, "contracts:write"),
 			envelopeHandler.Reconcile)
+		signature.POST("/envelopes/:id/signers",
+			auth.RequirePermission(permissionProvider, "contracts:write"),
+			envelopeHandler.AddSigner)
+		signature.PATCH("/envelopes/:id/signers/:signerId",
+			auth.RequirePermission(permissionProvider, "contracts:write"),
+			envelopeHandler.EditSigner)
 	}
 
 	return r
