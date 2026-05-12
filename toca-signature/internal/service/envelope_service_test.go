@@ -225,8 +225,8 @@ func sampleContract() *clients.ContractDTO {
 		Type:      "locacao",
 		Content:   "%PDF-fake",
 		Signatories: []clients.ContractSignatoryDTO{
-			{ID: "sig-1", Name: "Inquilino", Email: "inq@example.com", Role: "inquilino"},
-			{ID: "sig-2", Name: "Proprietario", Email: "prop@example.com", Role: "proprietario"},
+			{ID: "sig-1", Name: "Inquilino Teste", Email: "inq@example.com", Role: "inquilino"},
+			{ID: "sig-2", Name: "Proprietario Teste", Email: "prop@example.com", Role: "proprietario"},
 		},
 	}
 }
