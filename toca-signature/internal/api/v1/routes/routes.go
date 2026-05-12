@@ -39,6 +39,16 @@ func SetupRouter(cfg config.BaseConfig, pgDB *database.PostgresDB, deps Deps) *g
 	_ = validation.InitGin()
 
 	r := gin.New()
+	// Be explicit about which proxies we trust so c.ClientIP() picks the
+	// originating client IP from X-Forwarded-For correctly. Default = trust
+	// everything (Gin's historical behavior), which keeps the existing
+	// gateway → toca-signature hop working. Set TRUSTED_PROXIES to a
+	// comma-separated list of CIDRs (e.g. "10.0.0.0/8") to harden in prod.
+	if proxies := parseTrustedProxies(); proxies != nil {
+		if err := r.SetTrustedProxies(proxies); err != nil {
+			logger.Error("Failed to set trusted proxies", map[string]interface{}{"error": err.Error()})
+		}
+	}
 	r.Use(gin.Recovery())
 	r.Use(gin.Logger())
 	r.Use(metrics.GinMiddleware("toca-signature"))
@@ -104,4 +114,26 @@ func parseAllowedIPs() []string {
 		return nil
 	}
 	return strings.Split(raw, ",")
+}
+
+// parseTrustedProxies returns the CIDR list to pass to gin.SetTrustedProxies,
+// or nil to keep Gin's default (trust all proxies). Set this in prod when the
+// container sits behind a known set of proxies/load balancers and you want
+// c.ClientIP() to ignore X-Forwarded-For entries injected by anyone else.
+func parseTrustedProxies() []string {
+	raw := os.Getenv("TRUSTED_PROXIES")
+	if strings.TrimSpace(raw) == "" {
+		return nil
+	}
+	parts := strings.Split(raw, ",")
+	out := make([]string, 0, len(parts))
+	for _, p := range parts {
+		if t := strings.TrimSpace(p); t != "" {
+			out = append(out, t)
+		}
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
 }
