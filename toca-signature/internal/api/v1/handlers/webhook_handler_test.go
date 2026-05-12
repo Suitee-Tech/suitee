@@ -318,6 +318,31 @@ func TestWebhook_IPNotAllowed_Returns403(t *testing.T) {
 	}
 }
 
+func TestWebhook_CIDRAllowlist_AllowsMatchingRange(t *testing.T) {
+	// httptest sends requests with RemoteAddr=192.0.2.1 by default. A CIDR
+	// that covers that range should let the request through (and fail later
+	// at the envelope lookup, returning 200 because there's no orphan env).
+	repo := &fakeRepo{envByExternal: map[string]*envelope.SignatureEnvelope{}}
+	bus := &stubBus{}
+	r := newRouter(t, repo, bus, []string{"192.0.2.0/24"})
+
+	w := doWebhookRequest(t, r, loadFixture(t, "sign.json"))
+	if w.Code != http.StatusOK {
+		t.Errorf("status = %d, want 200 (CIDR should have admitted the request)", w.Code)
+	}
+}
+
+func TestWebhook_CIDRAllowlist_RejectsOutsideRange(t *testing.T) {
+	repo := &fakeRepo{envByExternal: map[string]*envelope.SignatureEnvelope{}}
+	bus := &stubBus{}
+	r := newRouter(t, repo, bus, []string{"10.0.0.0/8"})
+
+	w := doWebhookRequest(t, r, loadFixture(t, "sign.json"))
+	if w.Code != http.StatusForbidden {
+		t.Errorf("status = %d, want 403 (192.0.2.1 is outside 10.0.0.0/8)", w.Code)
+	}
+}
+
 func TestWebhook_OrphanEnvelope_StillReturns200(t *testing.T) {
 	// envByExternal is empty — webhook arrives for an envelope we don't
 	// know about. Should still return 200 to prevent Clicksign retries.

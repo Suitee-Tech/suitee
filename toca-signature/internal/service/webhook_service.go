@@ -162,7 +162,7 @@ func (s *WebhookService) Process(ctx context.Context, payload clicksign.WebhookP
 			return err
 		}
 
-	case "upload", "add_signer", "signature_started", "request_signature", "update_envelope", "update_signer":
+	case "upload", "add_signer", "signature_started", "request_signature", "update_envelope", "update_signer", "document_closed":
 		// Informational events. They are persisted to webhook_events for
 		// audit and acked here with an explicit note so the process_error
 		// column doubles as "no-op reason" (queryable later).
