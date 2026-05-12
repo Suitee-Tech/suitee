@@ -33,6 +33,11 @@ type Repository interface {
 	// retorna o envelope com tenant_id para que o caller propague no contexto.
 	GetByExternalID(ctx context.Context, externalEnvelopeID string) (*SignatureEnvelope, error)
 
+	// GetByDocumentKey busca o envelope pelo document.key da Clicksign — usado
+	// como fallback no handler de webhook porque a API v3 envia document.key
+	// (não envelope.id) no payload. Service-scope (mesmo motivo do GetByExternalID).
+	GetByDocumentKey(ctx context.Context, documentKey string) (*SignatureEnvelope, error)
+
 	ListByTenant(ctx context.Context, tenantID string, status *Status) ([]*SignatureEnvelope, error)
 
 	// AppendWebhookEvent grava o webhook bruto para auditoria. Retorna o ID do
