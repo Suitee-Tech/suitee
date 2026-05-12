@@ -805,6 +805,47 @@ func (c *EventConsumer) Start(ctx context.Context) error {
 		}
 		return nil
 	})
+	if err != nil {
+		return err
+	}
+
+	// signature.* fan-out — every transition from toca-signature gets
+	// broadcast tenant-wide as a generic "signature_update". Both admin
+	// (ContractTab) and portal (ClientSignaturePanel) listen and invalidate
+	// their queries; the events themselves carry envelope_id/contract_id
+	// so the frontend can filter to "is this for me?".
+	for queue, topic := range map[string]string{
+		"comm_signature_envelope_started":  "signature.envelope_started",
+		"comm_signature_signer_signed":     "signature.signer_signed",
+		"comm_signature_envelope_finished": "signature.envelope_finished",
+		"comm_signature_signer_viewed":     "signature.signer_viewed",
+		"comm_signature_refused":           "signature.refused",
+		"comm_signature_expired":           "signature.expired",
+	} {
+		topic := topic // capture
+		err = c.eventBus.SubscribeWithQueue(queue, topic, func(ctx context.Context, evt events.Event) error {
+			var payload map[string]interface{}
+			b, _ := json.Marshal(evt.Payload())
+			if err := json.Unmarshal(b, &payload); err != nil {
+				return err
+			}
+			tenantID, _ := payload["tenant_id"].(string)
+			if tenantID == "" {
+				return nil
+			}
+			// Echo the source event name in the payload so the frontend
+			// can react differently (e.g. show a toast on signer_signed
+			// but only invalidate on viewed).
+			payload["event"] = topic
+			if c.msgService != nil && c.msgService.Hub() != nil {
+				c.msgService.Hub().BroadcastEventToTenant(tenantID, "signature_update", payload)
+			}
+			return nil
+		})
+		if err != nil {
+			return err
+		}
+	}
 
 	return err
 }

@@ -68,6 +68,9 @@ func SetupRouter(cfg config.BaseConfig, pgDB *database.PostgresDB, eventBus even
 	}
 	contractService := service.NewContractService(contractRepo, dealRepo, eventBus, pgDB, signatureClients...)
 	contractHandler := handlers.NewContractHandler(contractService)
+	// dealHandler also needs contractService for the portal signature view —
+	// it crosses domains (deal access check + contract + envelope projection).
+	dealHandler.WithContractService(contractService)
 
 	docRepo := repository.NewDocumentPostgresRepository(pgDB)
 	docService := service.NewDocumentService(docRepo, storageService)
@@ -118,6 +121,7 @@ func SetupRouter(cfg config.BaseConfig, pgDB *database.PostgresDB, eventBus even
 		clientPortal.GET("/leads", dealHandler.GetMyLeads)
 		clientPortal.GET("/deals/:id", dealHandler.GetMyDeal)
 		clientPortal.GET("/deals/:id/property", dealHandler.GetMyDealProperty)
+		clientPortal.GET("/deals/:id/signature", dealHandler.GetMyDealSignature)
 		clientPortal.GET("/deals/:id/recommendations", dealHandler.GetMyDealRecommendations)
 		clientPortal.GET("/deals/:id/properties", dealHandler.SearchMyDealProperties)
 		clientPortal.GET("/deals/:id/checklist", dealHandler.GetMyDealChecklist)

@@ -62,4 +62,48 @@ export const signatureService = {
  const response = await api.post<any>(`/signature/envelopes/${envelopeId}/reconcile`);
  return unwrapApiData<SignatureEnvelope>(response)!;
  },
+
+ /**
+  * Updates a signer who hasn't acted yet (PATCH on Clicksign + locally).
+  * Returns the refreshed envelope. Backend gates by signer.status and
+  * envelope.status, returning 400 with a friendly message when blocked.
+  */
+ editSigner: async (
+ envelopeId: string,
+ signerId: string,
+ payload: {
+ name: string;
+ email: string;
+ phone_number?: string;
+ documentation?: string;
+ birthday?: string;
+ },
+ ): Promise<SignatureEnvelope> => {
+ const response = await api.patch<any>(
+ `/signature/envelopes/${envelopeId}/signers/${signerId}`,
+ payload,
+ );
+ return unwrapApiData<SignatureEnvelope>(response)!;
+ },
+
+ /**
+  * Adds a new signer to an active envelope. Mirrors the pipeline of the
+  * initial CreateForContract for a single signer (signer + qualification
+  * + auth requirements + notification when envelope is already RUNNING).
+  */
+ addSigner: async (
+ envelopeId: string,
+ payload: {
+ name: string;
+ email: string;
+ phone_number?: string;
+ documentation?: string;
+ birthday?: string;
+ role?: string;
+ auth?: string[];
+ },
+ ): Promise<SignatureEnvelope> => {
+ const response = await api.post<any>(`/signature/envelopes/${envelopeId}/signers`, payload);
+ return unwrapApiData<SignatureEnvelope>(response)!;
+ },
 };

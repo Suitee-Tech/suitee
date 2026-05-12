@@ -11,7 +11,10 @@ import { dealService, DealDTO, Proposal } from "../../services/deal.service";
 import { leadService, ApiLead } from "../../services/lead.service";
 import { contractService } from "../../services/contract.service";
 import { signatureService } from "../../services/signature.service";
-import type { SignatureEnvelope } from "../../types";
+import type { SignatureEnvelope, SignatureEnvelopeSigner } from "../../types";
+import { SignatureStatusBadge } from "../signature/SignatureStatusBadge";
+import { SignerFormModal, type SignerFormValues } from "../signature/SignerFormModal";
+import { useWsSubscription } from "../../hooks/useWsSubscription";
 import { rentalChargeConfigService } from "../../services/rentalChargeConfig.service";
 import { propertyService, PropertyDTO } from "../../services/property.service";
 import { brokerService, BrokerDTO } from "../../services/broker.service";
@@ -92,12 +95,9 @@ const ROLE_LABEL: Record<string, string> = {
   curator: "Curador",
 };
 
-const STATUS_CONFIG: Record<string, { label: string; color: string }> = {
-  DRAFT: { label: "Rascunho", color: "bg-muted text-muted-foreground border-border" },
-  PENDING_SIGNATURE: { label: "Aguardando Assinatura", color: "bg-status-warning-soft text-status-warning border-status-warning/30" },
-  SIGNED: { label: "Assinado", color: "bg-status-ok-soft text-status-ok border-status-ok/30" },
-  ACTIVE: { label: "Ativo", color: "bg-status-info-soft text-status-info border-status-info/30" },
-};
+// Contract status badge config moved to SignatureStatusBadge (single source
+// of truth shared with portal + DealPartiesSection). See the canonical
+// mapping in toka/src/app/components/signature/SignatureStatusBadge.tsx.
 
 export function ContractTab({
   dealDetails,
@@ -321,6 +321,117 @@ export function ContractTab({
       setReconcileBusy(false);
     }
   };
+
+  // Cancel needs a confirmation step because Clicksign rejects cancel as a
+  // terminal action — there's no undo on the provider side. Resend operations
+  // are non-destructive so they fire immediately on click.
+  const [cancelBusy, setCancelBusy] = useState(false);
+  const [cancelConfirmOpen, setCancelConfirmOpen] = useState(false);
+  const [resendAllBusy, setResendAllBusy] = useState(false);
+  const [resendingSignerId, setResendingSignerId] = useState<string | null>(null);
+
+  const handleCancel = async () => {
+    if (!envelope?.id || cancelBusy) return;
+    setCancelBusy(true);
+    try {
+      const updated = await signatureService.cancel(envelope.id);
+      setEnvelope(updated);
+      toast.success("Assinatura cancelada.");
+      setCancelConfirmOpen(false);
+      if (onRefresh) onRefresh();
+    } catch (e) {
+      logger.error("cancel envelope failed", e);
+      toast.error("Não foi possível cancelar agora. Tente novamente em instantes.");
+    } finally {
+      setCancelBusy(false);
+    }
+  };
+
+  const handleResendAll = async () => {
+    if (!envelope?.id || resendAllBusy) return;
+    setResendAllBusy(true);
+    try {
+      await signatureService.resend(envelope.id);
+      toast.success("Notificações reenviadas para todos os pendentes.");
+    } catch (e) {
+      logger.error("resend envelope failed", e);
+      toast.error("Não foi possível reenviar agora. Tente novamente em instantes.");
+    } finally {
+      setResendAllBusy(false);
+    }
+  };
+
+  const handleResendSigner = async (signerId: string) => {
+    if (!envelope?.id || resendingSignerId) return;
+    setResendingSignerId(signerId);
+    try {
+      await signatureService.resend(envelope.id, signerId);
+      toast.success("Notificação reenviada.");
+    } catch (e) {
+      logger.error("resend signer failed", e);
+      toast.error("Não foi possível reenviar para este assinante.");
+    } finally {
+      setResendingSignerId(null);
+    }
+  };
+
+  const envelopeIsActive = envelope?.status === "RUNNING" || envelope?.status === "PARTIALLY_SIGNED";
+  const envelopeHasPendingSigner = envelope?.signers?.some((s) => (s.status ?? "").toUpperCase() !== "SIGNED") ?? false;
+  // Modal state for edit/add signer flows. signerEditing carries the signer
+  // the operator clicked Edit on; null means the add modal is open.
+  const [signerEditing, setSignerEditing] = useState<SignatureEnvelopeSigner | null>(null);
+  const [envelopeAddOpen, setEnvelopeAddOpen] = useState(false);
+
+  const handleEditSignerSubmit = async (values: SignerFormValues) => {
+    if (!envelope?.id || !signerEditing) return;
+    const updated = await signatureService.editSigner(envelope.id, signerEditing.signer_id, {
+      name: values.name,
+      email: values.email,
+      phone_number: values.phone_number,
+      documentation: values.documentation,
+      birthday: values.birthday,
+    });
+    setEnvelope(updated);
+    toast.success("Signatário atualizado.");
+    if (onRefresh) onRefresh();
+  };
+
+  const handleAddSignerToEnvelope = async (values: SignerFormValues) => {
+    if (!envelope?.id) return;
+    const updated = await signatureService.addSigner(envelope.id, {
+      name: values.name,
+      email: values.email,
+      phone_number: values.phone_number,
+      documentation: values.documentation,
+      birthday: values.birthday,
+      role: values.role,
+      auth: values.auth,
+    });
+    setEnvelope(updated);
+    toast.success("Signatário adicionado ao envelope.");
+    if (onRefresh) onRefresh();
+  };
+
+  const findEnvelopeSigner = (signerId: string): SignatureEnvelopeSigner | undefined =>
+    envelope?.signers?.find((s) => s.signer_id === signerId);
+
+  // Realtime: re-fetch envelope when toca-signature publishes signature.*
+  // events (broadcast via toca-comm → WS as "signature_update"). Filters by
+  // envelope_id when present so unrelated envelope updates don't trigger a
+  // wasteful refetch.
+  useWsSubscription("signature_update", (evt) => {
+    if (!envelope?.id || !contract?.id) return;
+    const matchesEnvelope = evt.payload?.envelope_id === envelope.id;
+    const matchesContract = evt.payload?.contract_id === contract.id;
+    if (!matchesEnvelope && !matchesContract) return;
+    signatureService
+      .getByContract(contract.id)
+      .then((env) => setEnvelope(env))
+      .catch(() => {
+        /* silent — UI keeps the last known state */
+      });
+    if (onRefresh) onRefresh();
+  });
 
   useEffect(() => {
     if (!dealDetails?.property_id) return;
@@ -1215,9 +1326,7 @@ export function ContractTab({
             <div className="flex-1 min-w-0">
               <div className="flex items-center gap-3 mb-1">
                 <h3 className="font-bold text-foreground text-lg">Minuta Gerada</h3>
-                <span className={clsx("text-xs font-bold px-2.5 py-1 rounded-lg border", STATUS_CONFIG[contract.status]?.color || STATUS_CONFIG.DRAFT.color)}>
-                  {STATUS_CONFIG[contract.status]?.label || contract.status}
-                </span>
+                <SignatureStatusBadge kind="contract" status={envelope?.status ?? contract.status} hideIcon />
               </div>
               <p className="text-sm text-muted-foreground">
                 Contrato gerado em {new Date(contract.created_at).toLocaleDateString("pt-BR")} usando template com dados validados na esteira.
@@ -1307,7 +1416,37 @@ export function ContractTab({
             <FileSignature className="w-5 h-5 text-primary" />
             Assinatura Eletrônica
           </h3>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 flex-wrap">
+            {envelope?.id && envelopeIsActive && envelopeHasPendingSigner && (
+              <button
+                onClick={handleResendAll}
+                disabled={resendAllBusy}
+                title="Reenvia o email/whatsapp/sms de assinatura para todos os pendentes."
+                className={clsx(
+                  "text-xs font-bold border border-border px-2 py-1 rounded flex items-center gap-1",
+                  resendAllBusy ? "bg-muted text-muted-foreground cursor-wait" : "bg-card hover:bg-muted",
+                )}
+              >
+                {resendAllBusy ? <Loader2 className="w-3 h-3 animate-spin" /> : <Send className="w-3 h-3" />}
+                {resendAllBusy ? "Reenviando…" : "Reenviar a todos"}
+              </button>
+            )}
+            {envelope?.id && envelopeIsActive && (
+              <button
+                onClick={() => setCancelConfirmOpen(true)}
+                disabled={cancelBusy}
+                title="Cancela a assinatura na Clicksign. Não pode ser desfeito."
+                className={clsx(
+                  "text-xs font-bold border px-2 py-1 rounded flex items-center gap-1",
+                  cancelBusy
+                    ? "bg-muted text-muted-foreground border-border cursor-wait"
+                    : "bg-status-critical-soft text-status-critical border-status-critical/30 hover:bg-status-critical/15",
+                )}
+              >
+                {cancelBusy ? <Loader2 className="w-3 h-3 animate-spin" /> : <X className="w-3 h-3" />}
+                {cancelBusy ? "Cancelando…" : "Cancelar assinatura"}
+              </button>
+            )}
             {envelope?.id && (
               <button
                 onClick={handleReconcile}
@@ -1322,11 +1461,49 @@ export function ContractTab({
                 {reconcileBusy ? "Sincronizando…" : "Reconciliar"}
               </button>
             )}
+            {envelope?.id && envelope.status !== "FINISHED" && envelope.status !== "REFUSED" && envelope.status !== "CANCELED" && envelope.status !== "EXPIRED" && (
+              <button
+                onClick={() => setEnvelopeAddOpen(true)}
+                title="Adicionar um novo signatário ao envelope já criado."
+                className="text-xs font-bold bg-card border border-border px-2 py-1 rounded hover:bg-muted flex items-center gap-1"
+              >
+                <Plus className="w-3 h-3" /> Adicionar ao envelope
+              </button>
+            )}
             <button onClick={() => setIsAdding(!isAdding)} className="text-xs font-bold bg-card border border-border px-2 py-1 rounded hover:bg-muted flex items-center gap-1">
               <Plus className="w-3 h-3" /> Adicionar Assinante
             </button>
           </div>
         </div>
+
+        {cancelConfirmOpen && (
+          <div className="px-4 py-3 bg-status-critical-soft border-b border-status-critical/30 flex items-start gap-3">
+            <AlertCircle className="w-5 h-5 text-status-critical shrink-0 mt-0.5" />
+            <div className="flex-1 min-w-0">
+              <p className="text-sm font-bold text-status-critical">Cancelar a assinatura deste contrato?</p>
+              <p className="text-xs text-status-critical/80 mt-0.5">
+                Esta ação encerra o envelope na Clicksign. Os assinantes não poderão mais assinar. Não pode ser desfeito.
+              </p>
+            </div>
+            <div className="flex gap-2 shrink-0">
+              <button
+                onClick={() => setCancelConfirmOpen(false)}
+                disabled={cancelBusy}
+                className="text-xs font-bold bg-card border border-border px-3 py-1.5 rounded hover:bg-muted"
+              >
+                Voltar
+              </button>
+              <button
+                onClick={handleCancel}
+                disabled={cancelBusy}
+                className="text-xs font-bold bg-status-critical text-white px-3 py-1.5 rounded hover:bg-status-critical/90 flex items-center gap-1 disabled:opacity-60 disabled:cursor-not-allowed"
+              >
+                {cancelBusy && <Loader2 className="w-3 h-3 animate-spin" />}
+                Confirmar cancelamento
+              </button>
+            </div>
+          </div>
+        )}
 
         {isAdding && (
           <div className="p-4 bg-muted border-b border-border animate-in fade-in slide-in-from-top-2">
@@ -1571,14 +1748,7 @@ export function ContractTab({
                             </div>
 
                             <div className="flex flex-col items-end gap-2 shrink-0">
-                              <span
-                                className={clsx(
-                                  "text-micro font-bold px-2 py-1 rounded-lg border",
-                                  isSigned ? "bg-status-ok-soft text-status-ok border-status-ok/30" : "bg-status-warning-soft text-status-warning border-status-warning/30",
-                                )}
-                              >
-                                {isSigned ? "Assinado" : "Pendente"}
-                              </span>
+                              <SignatureStatusBadge kind="signer" status={signer.status ?? "PENDING"} size="sm" />
                               <div className="flex gap-2">
                                 {signer.signature_url && (
                                   <button
@@ -1587,6 +1757,36 @@ export function ContractTab({
                                     className="text-xs font-bold text-foreground bg-muted px-3 py-1.5 rounded-lg hover:bg-muted transition-colors"
                                   >
                                     Abrir
+                                  </button>
+                                )}
+                                {envelope?.id && !isSigned && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      const envSigner = findEnvelopeSigner(signer.id);
+                                      if (envSigner) setSignerEditing(envSigner);
+                                    }}
+                                    title="Editar nome/email/telefone/CPF do signatário"
+                                    className="text-xs font-bold px-3 py-1.5 rounded-lg border transition-colors text-foreground bg-card border-border hover:bg-muted flex items-center gap-1"
+                                  >
+                                    <FileText className="w-3 h-3" /> Editar
+                                  </button>
+                                )}
+                                {envelope?.id && envelopeIsActive && !isSigned && (
+                                  <button
+                                    type="button"
+                                    disabled={resendingSignerId === signer.id}
+                                    onClick={() => handleResendSigner(signer.id)}
+                                    title="Reenviar email/whatsapp/sms de assinatura"
+                                    className={clsx(
+                                      "text-xs font-bold px-3 py-1.5 rounded-lg border transition-colors flex items-center gap-1",
+                                      resendingSignerId === signer.id
+                                        ? "text-muted-foreground bg-muted border-border cursor-wait"
+                                        : "text-status-warning bg-status-warning-soft border-status-warning/30 hover:bg-status-warning/15",
+                                    )}
+                                  >
+                                    {resendingSignerId === signer.id ? <Loader2 className="w-3 h-3 animate-spin" /> : <Send className="w-3 h-3" />}
+                                    Reenviar
                                   </button>
                                 )}
                                 <button
@@ -1636,6 +1836,30 @@ export function ContractTab({
           </div>
         </div>
       </div>
+
+      <SignerFormModal
+        mode="edit"
+        open={signerEditing !== null}
+        onClose={() => setSignerEditing(null)}
+        onSubmit={handleEditSignerSubmit}
+        initial={
+          signerEditing
+            ? {
+                name: signerEditing.name,
+                email: signerEditing.email,
+                phone_number: signerEditing.phone_number,
+                documentation: signerEditing.documentation,
+                birthday: signerEditing.birthday,
+              }
+            : undefined
+        }
+      />
+      <SignerFormModal
+        mode="add"
+        open={envelopeAddOpen}
+        onClose={() => setEnvelopeAddOpen(false)}
+        onSubmit={handleAddSignerToEnvelope}
+      />
     </div>
   );
 }

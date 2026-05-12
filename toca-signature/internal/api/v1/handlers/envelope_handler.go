@@ -7,6 +7,7 @@ import (
 	"github.com/gin-gonic/gin"
 	pkgctx "github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/response"
+	"github.com/oginoino/toca/pkg/validation"
 	"github.com/oginoino/toca/toca-signature/internal/domain/envelope"
 	"github.com/oginoino/toca/toca-signature/internal/service"
 )
@@ -129,6 +130,122 @@ func (h *EnvelopeHandler) Cancel(c *gin.Context) {
 		return
 	}
 	response.Success(c, "Envelope canceled", env)
+}
+
+// EditSignerRequest is the payload for PATCH /envelopes/:id/signers/:signerId.
+// Auth methods are intentionally not editable here — that requires also
+// rewriting Clicksign requirements and is out of scope for the MVP.
+type EditSignerRequest struct {
+	Name          string `json:"name" binding:"required"`
+	Email         string `json:"email" binding:"required,email"`
+	PhoneNumber   string `json:"phone_number,omitempty"`
+	Documentation string `json:"documentation,omitempty"`
+	Birthday      string `json:"birthday,omitempty"`
+}
+
+// EditSigner godoc
+// @Summary  Edit a signer that hasn't acted yet
+// @Description Updates name/email/phone/documentation on Clicksign + locally.
+// @Description Rejected if envelope is terminal or signer already
+// @Description signed/refused.
+// @Tags     signature
+// @Security BearerAuth
+// @Accept   json
+// @Produce  json
+// @Param    id path string true "Envelope ID"
+// @Param    signerId path string true "Internal Signer ID"
+// @Param    request body handlers.EditSignerRequest true "Signer fields"
+// @Success  200 {object} response.Response
+// @Failure  400 {object} response.Response
+// @Failure  404 {object} response.Response
+// @Router   /signature/envelopes/{id}/signers/{signerId} [patch]
+func (h *EnvelopeHandler) EditSigner(c *gin.Context) {
+	tenantID, err := pkgctx.GetTenantID(c.Request.Context())
+	if err != nil {
+		response.Forbidden(c, "tenant context required")
+		return
+	}
+	var req EditSignerRequest
+	if !validation.BindJSON(c, &req) {
+		return
+	}
+	env, err := h.svc.EditSigner(c.Request.Context(), tenantID, c.Param("id"), c.Param("signerId"), service.EditSignerInput{
+		Name:          req.Name,
+		Email:         req.Email,
+		PhoneNumber:   req.PhoneNumber,
+		Documentation: req.Documentation,
+		Birthday:      req.Birthday,
+	})
+	if err != nil {
+		if errors.Is(err, service.ErrEnvelopeNotFound) || errors.Is(err, service.ErrSignerNotFound) {
+			response.NotFound(c, err.Error())
+			return
+		}
+		response.ValidationError(c, err.Error())
+		return
+	}
+	response.Success(c, "Signer updated", env)
+}
+
+// AddSignerRequest is the payload for POST /envelopes/:id/signers. The auth
+// list maps to Clicksign requirements; defaults to ["email"] when omitted.
+type AddSignerRequest struct {
+	Name          string   `json:"name" binding:"required"`
+	Email         string   `json:"email" binding:"required,email"`
+	PhoneNumber   string   `json:"phone_number,omitempty"`
+	Documentation string   `json:"documentation,omitempty"`
+	Birthday      string   `json:"birthday,omitempty"`
+	Role          string   `json:"role,omitempty"`
+	Auth          []string `json:"auth,omitempty"`
+}
+
+// AddSigner godoc
+// @Summary  Add a signer to an active envelope
+// @Description Pushes a new signer + qualification + auth requirements to
+// @Description Clicksign and triggers the notification when the envelope is
+// @Description already RUNNING. Rejected for terminal envelopes.
+// @Tags     signature
+// @Security BearerAuth
+// @Accept   json
+// @Produce  json
+// @Param    id path string true "Envelope ID"
+// @Param    request body handlers.AddSignerRequest true "Signer fields"
+// @Success  200 {object} response.Response
+// @Failure  400 {object} response.Response
+// @Failure  404 {object} response.Response
+// @Router   /signature/envelopes/{id}/signers [post]
+func (h *EnvelopeHandler) AddSigner(c *gin.Context) {
+	tenantID, err := pkgctx.GetTenantID(c.Request.Context())
+	if err != nil {
+		response.Forbidden(c, "tenant context required")
+		return
+	}
+	var req AddSignerRequest
+	if !validation.BindJSON(c, &req) {
+		return
+	}
+	auth := make([]envelope.AuthMethod, 0, len(req.Auth))
+	for _, a := range req.Auth {
+		auth = append(auth, envelope.AuthMethod(a))
+	}
+	env, err := h.svc.AddSignerToEnvelope(c.Request.Context(), tenantID, c.Param("id"), service.AddSignerInput{
+		Name:          req.Name,
+		Email:         req.Email,
+		PhoneNumber:   req.PhoneNumber,
+		Documentation: req.Documentation,
+		Birthday:      req.Birthday,
+		Role:          envelope.SignerRole(req.Role),
+		Auth:          auth,
+	})
+	if err != nil {
+		if errors.Is(err, service.ErrEnvelopeNotFound) {
+			response.NotFound(c, err.Error())
+			return
+		}
+		response.ValidationError(c, err.Error())
+		return
+	}
+	response.Success(c, "Signer added", env)
 }
 
 // Reconcile godoc

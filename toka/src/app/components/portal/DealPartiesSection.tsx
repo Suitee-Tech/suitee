@@ -2,6 +2,7 @@ import { CheckCircle2, Clock, Mail, Phone, Shield, ShieldCheck, ShieldOff, User,
 import { clsx } from "clsx";
 import type { PartyDTO, PartyRole, Signer } from "../../services/deal.service";
 import { PortalSection } from "./PortalState";
+import { SignatureStatusBadge } from "../signature/SignatureStatusBadge";
 
 const ROLE_LABELS: Record<PartyRole, string> = {
   tenant: "Inquilino",
@@ -40,19 +41,7 @@ function isSignerRequired(signer: Signer): boolean {
 
 function PartyStatusPill({ status }: { status?: PartyDTO["sign_status"] }) {
   if (!status) return null;
-  const config = {
-    SIGNED: { label: "Assinou", className: "bg-status-ok-soft text-status-ok", Icon: CheckCircle2 },
-    PENDING: { label: "Pendente", className: "bg-status-pending-soft text-status-pending", Icon: Clock },
-    REJECTED: { label: "Recusou", className: "bg-status-critical-soft text-status-critical", Icon: XCircle },
-  }[status];
-  if (!config) return null;
-  const { label, className, Icon } = config;
-  return (
-    <span className={clsx("inline-flex items-center gap-1 text-caption font-bold px-2 py-0.5 rounded", className)}>
-      <Icon className="w-3 h-3" aria-hidden="true" />
-      {label}
-    </span>
-  );
+  return <SignatureStatusBadge kind="signer" status={status} size="sm" />;
 }
 
 function RequiredSignaturePill({ required }: { required: boolean }) {
