@@ -69,6 +69,13 @@ func (f *fakeSignatureClient) CreateForContract(_ context.Context, _, _ string, 
 	return &clients.SignatureEnvelopeDTO{ID: "env-1", Status: "RUNNING"}, nil
 }
 
+// GetByContract satisfies SignatureEnvelopeCreator. Tests that need a
+// specific envelope payload should populate fakeSignatureClient.envelope
+// (added on-demand when a test exercises GetPortalSignatureView).
+func (f *fakeSignatureClient) GetByContract(_ context.Context, _, _ string) (*clients.SignatureEnvelopeDTO, error) {
+	return nil, nil
+}
+
 func sampleSignedContract() *contract.Contract {
 	return &contract.Contract{
 		ID:        "contract-1",

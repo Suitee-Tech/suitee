@@ -12,12 +12,16 @@ import (
 )
 
 // SignatureEnvelopeSignerDTO mirrors the public shape of an envelope signer.
-// Kept thin on purpose — toca-deal only needs status, not full Clicksign keys.
+// Now includes the Clicksign per-signer widget key — toca-deal forwards it
+// to the portal client so the embedded Clicksign widget can mount without
+// the portal needing a separate admin call to the signature service.
 type SignatureEnvelopeSignerDTO struct {
-	SignerID string `json:"signer_id"`
-	Email    string `json:"email"`
-	Status   string `json:"status"`
-	SignedAt string `json:"signed_at,omitempty"`
+	SignerID            string `json:"signer_id"`
+	Email               string `json:"email"`
+	Name                string `json:"name,omitempty"`
+	Status              string `json:"status"`
+	SignedAt            string `json:"signed_at,omitempty"`
+	RequestSignatureKey string `json:"request_signature_key,omitempty"`
 }
 
 type SignatureEnvelopeDTO struct {

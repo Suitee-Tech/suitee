@@ -23,6 +23,11 @@ type API interface {
 	GetEnvelope(ctx context.Context, tenantID, envelopeID string) (*EnvelopeResource, error)
 	UploadDocument(ctx context.Context, tenantID, envelopeID string, req DocumentRequest) (*DocumentResource, error)
 	AddSigner(ctx context.Context, tenantID, envelopeID string, req SignerRequest) (*SignerResource, error)
+	// UpdateSigner sends a PATCH to /api/v3/envelopes/{id}/signers/{key}.
+	// Clicksign allows updating name/email/phone while the signer has not
+	// yet acted; once SIGNED/REFUSED the PATCH returns 422. Callers should
+	// gate by signer.Status before calling.
+	UpdateSigner(ctx context.Context, tenantID, envelopeID, signerKey string, req SignerRequest) (*SignerResource, error)
 	AddRequirement(ctx context.Context, tenantID, envelopeID string, req RequirementRequest, rels RequirementRelationships) (*RequirementResource, error)
 	ActivateEnvelope(ctx context.Context, tenantID, envelopeID string) (*EnvelopeResource, error)
 	CancelEnvelope(ctx context.Context, tenantID, envelopeID string) error
@@ -124,6 +129,17 @@ func (c *Client) AddSigner(ctx context.Context, tenantID, envelopeID string, req
 	body := wrap("signers", "", req)
 	return doJSON[SignerResource](ctx, tc.http, http.MethodPost,
 		fmt.Sprintf("/api/v3/envelopes/%s/signers", envelopeID), body)
+}
+
+func (c *Client) UpdateSigner(ctx context.Context, tenantID, envelopeID, signerKey string, req SignerRequest) (*SignerResource, error) {
+	tc, err := c.httpFor(ctx, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	// PATCH requires the resource id in the JSON:API envelope.
+	body := wrap("signers", signerKey, req)
+	return doJSON[SignerResource](ctx, tc.http, http.MethodPatch,
+		fmt.Sprintf("/api/v3/envelopes/%s/signers/%s", envelopeID, signerKey), body)
 }
 
 func (c *Client) AddRequirement(ctx context.Context, tenantID, envelopeID string, req RequirementRequest, rels RequirementRelationships) (*RequirementResource, error) {

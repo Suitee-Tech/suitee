@@ -26,11 +26,21 @@ import (
 var _ = deal.Deal{}
 
 type DealHandler struct {
-	service *service.DealService
+	service         *service.DealService
+	contractService *service.ContractService
 }
 
 func NewDealHandler(service *service.DealService) *DealHandler {
 	return &DealHandler{service: service}
+}
+
+// WithContractService is optional wiring used by the client portal signature
+// endpoint, which needs to cross domains (deal access check + contract +
+// envelope projection). Kept as a setter so other call sites don't have to
+// thread an extra dep.
+func (h *DealHandler) WithContractService(cs *service.ContractService) *DealHandler {
+	h.contractService = cs
+	return h
 }
 
 type ClientPortalDealDTO struct {
@@ -1793,6 +1803,118 @@ func (h *DealHandler) GetMyDealProperty(c *gin.Context) {
 		return
 	}
 	response.Success(c, "Property retrieved successfully", p)
+}
+
+// ClientPortalSignatureDTO is the per-deal view of the signature pipeline
+// shown to the portal client. Other signers are PII-filtered (name + role
+// + status only) — email/phone/document never leak through this endpoint.
+type ClientPortalSignerDTO struct {
+	SignerID            string `json:"signer_id"`
+	Name                string `json:"name"`
+	Role                string `json:"role"`
+	Status              string `json:"status"`
+	SignedAt            string `json:"signed_at,omitempty"`
+	// RequestSignatureKey is the per-signer Clicksign widget token. Only
+	// populated for the calling user's record (MySigner) — never leaks
+	// for OtherSigners.
+	RequestSignatureKey string `json:"request_signature_key,omitempty"`
+}
+
+type ClientPortalSignatureDTO struct {
+	HasEnvelope    bool                    `json:"has_envelope"`
+	ContractID     string                  `json:"contract_id,omitempty"`
+	EnvelopeID     string                  `json:"envelope_id,omitempty"`
+	EnvelopeStatus string                  `json:"envelope_status,omitempty"`
+	Environment    string                  `json:"environment,omitempty"`
+	Deadline       string                  `json:"deadline,omitempty"`
+	SignedDocURL   string                  `json:"signed_document_url,omitempty"`
+	MySigner       *ClientPortalSignerDTO  `json:"my_signer,omitempty"`
+	OtherSigners   []ClientPortalSignerDTO `json:"other_signers"`
+	SignedCount    int                     `json:"signed_count"`
+	TotalCount     int                     `json:"total_count"`
+}
+
+// GetMyDealSignature godoc
+// @Summary      Signature status for the calling portal user
+// @Description  Returns envelope status + the user's own signer record + a
+// @Description  PII-filtered list of the other signers (name, role, status).
+// @Tags         portal
+// @Produce      json
+// @Security     BearerAuth
+// @Param        id path string true "Deal ID"
+// @Success      200  {object}  response.Response{data=ClientPortalSignatureDTO}
+// @Router       /client-portal/deals/{id}/signature [get]
+func (h *DealHandler) GetMyDealSignature(c *gin.Context) {
+	id := c.Param("id")
+	accountID, _ := context.GetAccountID(c.Request.Context())
+	email, _ := context.GetEmail(c.Request.Context())
+	if accountID == "" && email == "" {
+		response.Unauthorized(c, "unauthorized")
+		return
+	}
+	if h.contractService == nil {
+		response.InternalServerError(c, "signature view not wired")
+		return
+	}
+
+	// Access check piggybacks on the existing portal pattern: the caller
+	// must appear as a signer on the deal. ListBySignerIdentity already
+	// filters by accountID/email.
+	deals, err := h.service.ListBySignerIdentity(c.Request.Context(), accountID, email)
+	if err != nil {
+		response.InternalServerError(c, err.Error())
+		return
+	}
+	var found *deal.Deal
+	for _, d := range deals {
+		if d.ID == id {
+			found = d
+			break
+		}
+	}
+	if found == nil {
+		response.Forbidden(c, "deal not found or access denied")
+		return
+	}
+
+	view, err := h.contractService.GetPortalSignatureView(c.Request.Context(), found.TenantID, id, email)
+	if err != nil {
+		response.InternalServerError(c, err.Error())
+		return
+	}
+
+	dto := ClientPortalSignatureDTO{
+		HasEnvelope:    view.HasEnvelope,
+		ContractID:     view.ContractID,
+		EnvelopeID:     view.EnvelopeID,
+		EnvelopeStatus: view.EnvelopeStatus,
+		Environment:    view.Environment,
+		Deadline:       view.Deadline,
+		SignedDocURL:   view.SignedDocURL,
+		SignedCount:    view.SignedCount,
+		TotalCount:     view.TotalCount,
+		OtherSigners:   make([]ClientPortalSignerDTO, 0, len(view.OtherSigners)),
+	}
+	if view.MySigner != nil {
+		dto.MySigner = &ClientPortalSignerDTO{
+			SignerID:            view.MySigner.SignerID,
+			Name:                view.MySigner.Name,
+			Role:                view.MySigner.Role,
+			Status:              view.MySigner.Status,
+			SignedAt:            view.MySigner.SignedAt,
+			RequestSignatureKey: view.MySigner.RequestSignatureKey,
+		}
+	}
+	for _, s := range view.OtherSigners {
+		dto.OtherSigners = append(dto.OtherSigners, ClientPortalSignerDTO{
+			SignerID: s.SignerID,
+			Name:     s.Name,
+			Role:     s.Role,
+			Status:   s.Status,
+			SignedAt: s.SignedAt,
+		})
+	}
+	response.Success(c, "Signature view retrieved successfully", dto)
 }
 
 func (h *DealHandler) GetMyDealRecommendations(c *gin.Context) {

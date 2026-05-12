@@ -345,6 +345,217 @@ func (s *EnvelopeService) ResendNotification(ctx context.Context, tenantID, enve
 	return env, nil
 }
 
+// EditSignerInput captures what an operator can change about a signer that's
+// still pending. Same shape as the request — no Auth here because changing
+// the auth method post-creation requires also editing the Clicksign
+// requirement record and is out of scope for the MVP.
+type EditSignerInput struct {
+	Name          string
+	Email         string
+	PhoneNumber   string
+	Documentation string
+	Birthday      string
+}
+
+// EditSigner updates a signer in-place on Clicksign and locally. Disallowed
+// for terminal envelopes (FINISHED/REFUSED/CANCELED/EXPIRED/ERROR) and for
+// signers that have already signed/refused — Clicksign rejects the PATCH
+// anyway, but blocking here avoids a wasted round-trip and gives a precise
+// error.
+func (s *EnvelopeService) EditSigner(ctx context.Context, tenantID, envelopeID, signerID string, in EditSignerInput) (*envelope.SignatureEnvelope, error) {
+	env, err := s.repo.GetByID(ctx, tenantID, envelopeID)
+	if err != nil {
+		return nil, err
+	}
+	if env == nil {
+		return nil, ErrEnvelopeNotFound
+	}
+	if !isActive(env.Status) && env.Status != envelope.StatusFinished {
+		return env, fmt.Errorf("envelope status %s does not allow signer edits", env.Status)
+	}
+	if env.Status == envelope.StatusFinished {
+		return env, fmt.Errorf("envelope already finished; signers can't be edited")
+	}
+
+	sig := env.SignerByID(signerID)
+	if sig == nil {
+		return env, ErrSignerNotFound
+	}
+	if sig.Status == envelope.SignerStatusSigned || sig.Status == envelope.SignerStatusRefused {
+		return env, fmt.Errorf("signer %s status %s does not allow edits", signerID, sig.Status)
+	}
+
+	cleanName := pkgvalidation.SanitizePersonName(in.Name)
+	if err := pkgvalidation.ValidateFullPersonName(cleanName, "Nome do signatário"); err != nil {
+		return env, err
+	}
+	email := strings.TrimSpace(in.Email)
+	if email == "" {
+		return env, fmt.Errorf("email is empty")
+	}
+	hasDoc := strings.TrimSpace(in.Documentation) != ""
+	req := clicksign.SignerRequest{
+		Name:             cleanName,
+		Email:            email,
+		PhoneNumber:      strings.TrimSpace(in.PhoneNumber),
+		HasDocumentation: hasDoc,
+		Documentation:    strings.TrimSpace(in.Documentation),
+		Birthday:         strings.TrimSpace(in.Birthday),
+		Refusable:        true,
+	}
+
+	// Only call Clicksign if the signer was already pushed there. For
+	// envelopes still in PENDING/DRAFT (pre-pipeline) the Clicksign signer
+	// doesn't exist yet — local update is enough.
+	if sig.ClicksignSignerKey != "" {
+		if _, err := s.clicksign.UpdateSigner(ctx, tenantID, env.ExternalEnvelopeID, sig.ClicksignSignerKey, req); err != nil {
+			return env, fmt.Errorf("update signer on clicksign: %w", err)
+		}
+	}
+
+	// Apply locally. Mutate the slice entry directly — SignerByID returned
+	// a pointer into env.Signers, but be explicit for readability.
+	for i := range env.Signers {
+		if env.Signers[i].SignerID != signerID {
+			continue
+		}
+		env.Signers[i].Name = cleanName
+		env.Signers[i].Email = email
+		env.Signers[i].PhoneNumber = req.PhoneNumber
+		env.Signers[i].Documentation = req.Documentation
+		env.Signers[i].Birthday = req.Birthday
+		break
+	}
+	env.UpdatedAt = s.now()
+	if err := s.repo.Update(ctx, env); err != nil {
+		return env, err
+	}
+	return env, nil
+}
+
+// AddSignerInput is what a new signer needs to be appended to an existing
+// envelope. Auth determines which Clicksign requirements get created — same
+// expansion rules as the initial pipeline (composite "selfie+document"
+// expands into two requirements).
+type AddSignerInput struct {
+	Name          string
+	Email         string
+	PhoneNumber   string
+	Documentation string
+	Birthday      string
+	Role          envelope.SignerRole
+	Auth          []envelope.AuthMethod
+}
+
+// AddSignerToEnvelope appends a new signer to an active envelope. Performs
+// the same Clicksign pipeline as the initial CreateForContract (signer +
+// qualification + auth requirements + notification) but for a single signer.
+// Returns the updated envelope.
+func (s *EnvelopeService) AddSignerToEnvelope(ctx context.Context, tenantID, envelopeID string, in AddSignerInput) (*envelope.SignatureEnvelope, error) {
+	env, err := s.repo.GetByID(ctx, tenantID, envelopeID)
+	if err != nil {
+		return nil, err
+	}
+	if env == nil {
+		return nil, ErrEnvelopeNotFound
+	}
+	if env.Status != envelope.StatusDraft && env.Status != envelope.StatusRunning && env.Status != envelope.StatusPartiallySigned {
+		return env, fmt.Errorf("envelope status %s does not allow adding signers", env.Status)
+	}
+	if env.ExternalEnvelopeID == "" {
+		return env, fmt.Errorf("envelope has not been created on clicksign yet")
+	}
+	if env.Document == nil || env.Document.ClicksignDocumentKey == "" {
+		return env, fmt.Errorf("envelope has no clicksign document — pipeline incomplete")
+	}
+
+	cleanName := pkgvalidation.SanitizePersonName(in.Name)
+	if err := pkgvalidation.ValidateFullPersonName(cleanName, "Nome do signatário"); err != nil {
+		return env, err
+	}
+	email := strings.TrimSpace(in.Email)
+	if email == "" {
+		return env, fmt.Errorf("email is empty")
+	}
+	role := in.Role
+	if role == "" {
+		role = envelope.SignerRoleSign
+	}
+	auth := in.Auth
+	if len(auth) == 0 {
+		auth = []envelope.AuthMethod{envelope.AuthEmailToken}
+	}
+
+	hasDoc := strings.TrimSpace(in.Documentation) != ""
+	req := clicksign.SignerRequest{
+		Name:             cleanName,
+		Email:            email,
+		PhoneNumber:      strings.TrimSpace(in.PhoneNumber),
+		HasDocumentation: hasDoc,
+		Documentation:    strings.TrimSpace(in.Documentation),
+		Birthday:         strings.TrimSpace(in.Birthday),
+		Refusable:        true,
+	}
+	csSigner, err := s.clicksign.AddSigner(ctx, tenantID, env.ExternalEnvelopeID, req)
+	if err != nil {
+		return env, fmt.Errorf("add signer on clicksign: %w", err)
+	}
+
+	// Qualification.
+	if _, err := s.clicksign.AddRequirement(ctx, tenantID, env.ExternalEnvelopeID,
+		clicksign.RequirementRequest{Action: clicksign.RequirementActionAgree, Role: string(role)},
+		clicksign.RequirementRelationships{
+			Document: docRel(env.Document.ClicksignDocumentKey),
+			Signer:   signerRel(csSigner.ID),
+		},
+	); err != nil {
+		return env, fmt.Errorf("add qualification requirement: %w", err)
+	}
+	// Authentication.
+	for _, atom := range expandAuthMethods(auth) {
+		if _, err := s.clicksign.AddRequirement(ctx, tenantID, env.ExternalEnvelopeID,
+			clicksign.RequirementRequest{Action: clicksign.RequirementActionProvideEvidence, Auth: atom},
+			clicksign.RequirementRelationships{
+				Document: docRel(env.Document.ClicksignDocumentKey),
+				Signer:   signerRel(csSigner.ID),
+			},
+		); err != nil {
+			return env, fmt.Errorf("add %s auth requirement: %w", atom, err)
+		}
+	}
+
+	// If the envelope is already RUNNING (signers are being notified), push
+	// the invite for the new signer too — otherwise they'd sit forever.
+	if env.Status == envelope.StatusRunning || env.Status == envelope.StatusPartiallySigned {
+		if err := s.clicksign.ResendNotification(ctx, tenantID, env.ExternalEnvelopeID, csSigner.ID); err != nil {
+			return env, fmt.Errorf("notify new signer: %w", err)
+		}
+	}
+
+	// Append locally. Use a new internal ID (UUID-like) — Clicksign signer
+	// keys are guaranteed unique, so we just reuse them for the local id
+	// as well (consistent with how legacy signers map their SignerID).
+	newSigner := envelope.Signer{
+		SignerID:            csSigner.ID,
+		ClicksignSignerKey:  csSigner.ID,
+		Name:                cleanName,
+		Email:               email,
+		PhoneNumber:         req.PhoneNumber,
+		Documentation:       req.Documentation,
+		Birthday:            req.Birthday,
+		Role:                role,
+		Auth:                auth,
+		Status:              envelope.SignerStatusPending,
+		RequestSignatureKey: csSigner.Attributes.RequestSignatureKey,
+	}
+	env.Signers = append(env.Signers, newSigner)
+	env.UpdatedAt = s.now()
+	if err := s.repo.Update(ctx, env); err != nil {
+		return env, err
+	}
+	return env, nil
+}
+
 // Reconcile pulls the current envelope state from Clicksign and applies any
 // status drift to the local copy + republishes the matching domain events.
 // Built as the manual fallback for envelopes that didn't get webhook updates
