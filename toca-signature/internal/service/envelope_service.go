@@ -12,6 +12,7 @@ import (
 
 	"github.com/oginoino/toca/pkg/clients"
 	"github.com/oginoino/toca/pkg/logger"
+	pkgvalidation "github.com/oginoino/toca/pkg/validation"
 	"github.com/oginoino/toca/toca-signature/internal/clicksign"
 	"github.com/oginoino/toca/toca-signature/internal/domain/credential"
 	"github.com/oginoino/toca/toca-signature/internal/domain/envelope"
@@ -190,9 +191,23 @@ func (s *EnvelopeService) CreateForContract(ctx context.Context, tenantID, contr
 	for i := range env.Signers {
 		signerReq := signerRequest(env.Signers[i])
 		signerID := env.Signers[i].SignerID
+		if err := validateSignerForClicksign(signerReq); err != nil {
+			log.Error("invalid signer payload — won't reach Clicksign",
+				"signer_id", signerID, "name", signerReq.Name, "email", signerReq.Email, "error", err)
+			env.MarkError(fmt.Sprintf("signer %s invalid: %v", signerID, err))
+			_ = s.repo.Update(ctx, env)
+			return env, fmt.Errorf("signer %s: %w", signerID, err)
+		}
 		csSigner, err := s.clicksign.AddSigner(ctx, tenantID, csEnv.ID, signerReq)
 		if err != nil {
-			log.Error("add signer failed", "signer_id", signerID, "error", err)
+			// Include the actual name/email sent so the operator can spot
+			// formatting issues (the Clicksign 400 "name não está em um
+			// formato válido" message doesn't echo back the offending value).
+			log.Error("add signer failed",
+				"signer_id", signerID,
+				"name", signerReq.Name,
+				"email", signerReq.Email,
+				"error", err)
 			env.MarkError(fmt.Sprintf("add signer %s: %v", signerID, err))
 			_ = s.repo.Update(ctx, env)
 			return env, err
@@ -406,14 +421,33 @@ func DocumentRequest(contractID string, pdf []byte) clicksign.DocumentRequest {
 
 func signerRequest(s envelope.Signer) clicksign.SignerRequest {
 	return clicksign.SignerRequest{
-		Name:             s.Name,
-		Email:            s.Email,
-		PhoneNumber:      s.PhoneNumber,
+		Name:             pkgvalidation.SanitizePersonName(s.Name),
+		Email:            strings.TrimSpace(s.Email),
+		PhoneNumber:      strings.TrimSpace(s.PhoneNumber),
 		HasDocumentation: s.Documentation != "",
-		Documentation:    s.Documentation,
-		Birthday:         s.Birthday,
+		Documentation:    strings.TrimSpace(s.Documentation),
+		Birthday:         strings.TrimSpace(s.Birthday),
 		Refusable:        true,
 	}
+}
+
+// validateSignerForClicksign is the last-mile check before we hit the
+// Clicksign API. The platform-wide rules live in pkg/validation — duplicate
+// them here only to add fields specific to the Clicksign POST shape (Email).
+//
+// All upstream entry points (toca-auth UpdateProfile, toca-deal AddSigner)
+// already run the same name rules, so reaching this with an invalid name
+// means a record predates the validation or came in through a path we
+// haven't blindado yet. Failing fast here keeps API quota intact and
+// surfaces a precise error in the log.
+func validateSignerForClicksign(req clicksign.SignerRequest) error {
+	if err := pkgvalidation.ValidateFullPersonName(req.Name, "name"); err != nil {
+		return err
+	}
+	if req.Email == "" {
+		return fmt.Errorf("email is empty")
+	}
+	return nil
 }
 
 func docRel(id string) *clicksign.RequirementRel {

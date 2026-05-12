@@ -18,6 +18,7 @@ import (
 	supabaseauth "github.com/oginoino/toca-auth/internal/infrastructure/supabase"
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/storage"
+	pkgvalidation "github.com/oginoino/toca/pkg/validation"
 )
 
 type TenantSettingsRepository interface {
@@ -341,8 +342,22 @@ func (s *AuthService) SwitchContext(ctx context.Context, userID, companyID, refr
 	}, nil
 }
 
-// UpdateProfile updates the individual user profile
+// UpdateProfile updates the individual user profile. FirstName/LastName are
+// sanitized and validated up-front because they feed Contract.Signatories.Name
+// later, which must match the Clicksign v3 signer-name rules (no digits, ≥2
+// chars). Catching it here means the customer sees a clear toast at edit
+// time instead of an opaque failure weeks later when the contract is sent
+// for signature.
 func (s *AuthService) UpdateProfile(ctx context.Context, accountID string, req *user.User) error {
+	first := pkgvalidation.SanitizePersonName(req.FirstName)
+	last := pkgvalidation.SanitizePersonName(req.LastName)
+	if err := pkgvalidation.ValidatePersonName(first, "Nome"); err != nil {
+		return err
+	}
+	if err := pkgvalidation.ValidatePersonName(last, "Sobrenome"); err != nil {
+		return err
+	}
+
 	acc, err := s.accountRepo.GetByID(ctx, accountID)
 	if err != nil {
 		return err
@@ -351,9 +366,9 @@ func (s *AuthService) UpdateProfile(ctx context.Context, accountID string, req *
 		return errors.New("account not found or not an individual")
 	}
 
-	acc.Individual.FirstName = req.FirstName
-	acc.Individual.LastName = req.LastName
-	acc.Individual.FullName = fmt.Sprintf("%s %s", req.FirstName, req.LastName)
+	acc.Individual.FirstName = first
+	acc.Individual.LastName = last
+	acc.Individual.FullName = first + " " + last
 	acc.Individual.Phone = req.Phone
 	acc.Individual.Bio = req.Bio
 	if req.AvatarURL != "" {

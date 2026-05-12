@@ -700,6 +700,15 @@ func (d *Deal) AddSigner(name, email string, role SignatoryRole) error {
 		return err
 	}
 
+	// Normalize + validate the full name so downstream (Contract.Signatories
+	// → Clicksign POST /signers) doesn't fail with the v3 API's opaque
+	// "name não está em um formato válido" 400. Operator sees the precise
+	// reason at the moment of input.
+	name = validation.SanitizePersonName(name)
+	if err := validation.ValidateFullPersonName(name, "Nome do signatário"); err != nil {
+		return err
+	}
+
 	now := time.Now()
 	partyID := ""
 	if idx := d.findPartyIndexByRoleAndEmail(pr, email); idx != -1 {
