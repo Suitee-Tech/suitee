@@ -78,6 +78,12 @@ func SetupRouter(cfg config.BaseConfig, pgDB *database.PostgresDB, eventBus even
 	// Mirror contract.Status onto the Document records linked to it so the
 	// Central de Documentos screen reflects signature lifecycle changes.
 	contractService.WithDocumentSyncer(docService)
+	// Symmetric link: let DocumentService fall back to the contract's
+	// Clicksign URL when GetDownloadURL is called before the persist
+	// subscriber has cached the signed PDF locally. Without this the
+	// preview shows an empty state during the (often seconds-long) race
+	// between envelope_finished and the storage upload finishing.
+	docService.SetContractLookup(contractService)
 	// Wire DealService as the access checker so DocumentHandler can enforce
 	// party-aware RBAC on deal-scoped document queries (Phase 1, item 2).
 	docHandler := handlers.NewDocumentHandler(docService, dealService)
