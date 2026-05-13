@@ -12,6 +12,8 @@ import {
   ZoomOut,
 } from "lucide-react";
 import { Document, Page, pdfjs } from "react-pdf";
+import { SuperDocEditor } from "@superdoc-dev/react";
+import "@superdoc-dev/react/style.css";
 import { Button } from "./ui/button";
 import { cn } from "./ui/utils";
 import { getGatewayOrigin } from "../services/api";
@@ -25,17 +27,25 @@ import {
 
 pdfjs.GlobalWorkerOptions.workerSrc = new URL("pdfjs-dist/build/pdf.worker.min.mjs", import.meta.url).toString();
 
-type FileKind = "pdf" | "image" | "unknown";
+type FileKind = "pdf" | "image" | "docx" | "unknown";
 
 function inferFileKind(url: string, contentType?: string | null): FileKind {
   const ct = (contentType || "").toLowerCase();
   if (ct.includes("pdf")) return "pdf";
   if (ct.startsWith("image/")) return "image";
+  if (
+    ct.includes("wordprocessingml") ||
+    ct === "application/msword" ||
+    ct.includes("officedocument")
+  ) {
+    return "docx";
+  }
 
   const clean = url.split("#")[0]?.split("?")[0] || url;
   const ext = clean.split(".").pop()?.toLowerCase();
 
   if (ext === "pdf") return "pdf";
+  if (ext === "docx" || ext === "doc") return "docx";
   if (ext && ["png", "jpg", "jpeg", "webp", "gif", "bmp", "tiff", "svg"].includes(ext)) return "image";
   return "unknown";
 }
@@ -48,6 +58,7 @@ function inferFromFilename(filename: string): FileKind {
   const clean = filename.split("#")[0]?.split("?")[0] || filename;
   const ext = clean.split(".").pop()?.toLowerCase();
   if (ext === "pdf") return "pdf";
+  if (ext === "docx" || ext === "doc") return "docx";
   if (ext && ["png", "jpg", "jpeg", "webp", "gif", "bmp", "tiff", "svg"].includes(ext)) return "image";
   return "unknown";
 }
@@ -401,27 +412,29 @@ export function DocumentViewerDialog({ open, onOpenChange, url, title, contentTy
               </ToolbarGroup>
             )}
 
-            <ToolbarGroup label="Visualização">
-              <Button variant="ghost" size="icon" onClick={zoomOut} aria-label="Diminuir zoom" title="Diminuir zoom (-)">
-                <ZoomOut />
-              </Button>
-              <span className="text-xs font-medium tabular-nums text-muted-foreground w-12 text-center select-none">
-                {Math.round(zoom * 100)}%
-              </span>
-              <Button variant="ghost" size="icon" onClick={zoomIn} aria-label="Aumentar zoom" title="Aumentar zoom (+)">
-                <ZoomIn />
-              </Button>
-              <span className="w-px h-5 bg-border mx-0.5" aria-hidden="true" />
-              <Button variant="ghost" size="icon" onClick={rotateLeft} aria-label="Girar à esquerda" title="Girar à esquerda">
-                <RotateCcw />
-              </Button>
-              <Button variant="ghost" size="icon" onClick={rotateRight} aria-label="Girar à direita" title="Girar à direita">
-                <RotateCw />
-              </Button>
-              <Button variant="ghost" size="icon" onClick={resetView} aria-label="Restaurar visualização" title="Restaurar visualização (0)">
-                <Maximize />
-              </Button>
-            </ToolbarGroup>
+            {kind !== "docx" && (
+              <ToolbarGroup label="Visualização">
+                <Button variant="ghost" size="icon" onClick={zoomOut} aria-label="Diminuir zoom" title="Diminuir zoom (-)">
+                  <ZoomOut />
+                </Button>
+                <span className="text-xs font-medium tabular-nums text-muted-foreground w-12 text-center select-none">
+                  {Math.round(zoom * 100)}%
+                </span>
+                <Button variant="ghost" size="icon" onClick={zoomIn} aria-label="Aumentar zoom" title="Aumentar zoom (+)">
+                  <ZoomIn />
+                </Button>
+                <span className="w-px h-5 bg-border mx-0.5" aria-hidden="true" />
+                <Button variant="ghost" size="icon" onClick={rotateLeft} aria-label="Girar à esquerda" title="Girar à esquerda">
+                  <RotateCcw />
+                </Button>
+                <Button variant="ghost" size="icon" onClick={rotateRight} aria-label="Girar à direita" title="Girar à direita">
+                  <RotateCw />
+                </Button>
+                <Button variant="ghost" size="icon" onClick={resetView} aria-label="Restaurar visualização" title="Restaurar visualização (0)">
+                  <Maximize />
+                </Button>
+              </ToolbarGroup>
+            )}
 
             <ToolbarGroup label="Arquivo">
               <Button variant="ghost" size="icon" asChild aria-label="Abrir em nova aba" title="Abrir em nova aba">
@@ -542,12 +555,86 @@ export function DocumentViewerDialog({ open, onOpenChange, url, title, contentTy
           </div>
         )}
 
+        {kind === "docx" && (
+          <DocxBody url={effectiveUrl} title={title} retryNonce={retryNonce} onRetry={retry} />
+        )}
+
         {kind === "unknown" && detecting && <ImageDocumentSkeleton />}
         {kind === "unknown" && !detecting && (
           <DocumentUnsupportedState url={effectiveUrl} detectedType={resolvedContentType} />
         )}
       </div>
     </ExpandableSidePanel>
+  );
+}
+
+function DocxBody({
+  url,
+  title,
+  retryNonce,
+  onRetry,
+}: {
+  url: string;
+  title?: string;
+  retryNonce: number;
+  onRetry: () => void;
+}) {
+  const [file, setFile] = useState<File | null>(null);
+  const [errored, setErrored] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    setFile(null);
+    setErrored(false);
+    (async () => {
+      try {
+        // credentials: "omit" — presigned Supabase URLs (and Clicksign
+        // signed-doc URLs) encode auth in the querystring; sending cookies
+        // forces a non-wildcard CORS header that those providers don't emit.
+        const res = await fetch(url, { credentials: "omit" });
+        if (!res.ok) throw new Error(`status ${res.status}`);
+        const blob = await res.blob();
+        const name = title || "documento.docx";
+        const f = new File([blob], name, {
+          type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        });
+        if (!cancelled) setFile(f);
+      } catch {
+        if (!cancelled) setErrored(true);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [url, title, retryNonce]);
+
+  if (errored) {
+    return (
+      <div className="h-full w-full flex items-center justify-center">
+        <DocumentErrorState
+          description="O documento Word não pôde ser carregado neste navegador."
+          url={url}
+          onRetry={onRetry}
+        />
+      </div>
+    );
+  }
+  if (!file) {
+    return (
+      <div className="h-full w-full">
+        <ImageDocumentSkeleton />
+      </div>
+    );
+  }
+  return (
+    <div className="h-full w-full overflow-hidden bg-card">
+      <SuperDocEditor
+        document={file}
+        user={{ name: "Admin", email: "admin@suitee.com" }}
+        isInternal={true}
+        hideToolbar={true}
+      />
+    </div>
   );
 }
 
