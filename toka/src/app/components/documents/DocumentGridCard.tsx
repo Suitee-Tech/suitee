@@ -22,7 +22,6 @@ const CATEGORY_LABELS: Record<DocumentCategory, string> = {
 
 const STATUS_LABELS: Record<DocumentStatus, { label: string; color: string; icon: JSX.Element }> = {
   rascunho: { label: "Rascunho", color: "bg-muted text-muted-foreground border-border", icon: <FileIcon className="w-3 h-3" /> },
-  pendente: { label: "Pendente", color: "bg-status-warning-soft text-status-warning border-status-warning/30", icon: <Clock className="w-3 h-3" /> },
   pendente_assinatura: { label: "Aguardando Assinatura", color: "bg-status-warning-soft text-status-warning border-status-warning/30", icon: <Clock className="w-3 h-3" /> },
   parcialmente_assinado: { label: "Parcialmente Assinado", color: "bg-status-info-soft text-status-info border-status-info/30", icon: <PenTool className="w-3 h-3" /> },
   assinado: { label: "Assinado", color: "bg-status-ok-soft text-status-ok border-status-ok/30", icon: <CheckCircle2 className="w-3 h-3" /> },
