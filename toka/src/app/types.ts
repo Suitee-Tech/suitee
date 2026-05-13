@@ -44,6 +44,12 @@ export interface Contract {
  index?: string;
  autoIndex?: boolean;
  nextAdjustment?: string;
+ // Backend-side snake_case aliases. The Go domain exposes these names
+ // directly (adjust_index, next_adjustment, auto_adjust), so callers
+ // reading raw API payloads should prefer them.
+ adjust_index?: string;
+ auto_adjust?: boolean;
+ next_adjustment?: string;
  created_at: string;
  updated_at: string;
  tenant_id: string;

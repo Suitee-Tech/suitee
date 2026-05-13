@@ -1,0 +1,26 @@
+import { contractService } from "../services/contract.service";
+import { chargeService, type Charge } from "../services/charge.service";
+import { transferService, type OwnerTransfer } from "../services/transfer.service";
+import { Contract } from "../types";
+
+export const contractsKeys = {
+  all: () => ["contracts"] as const,
+  list: () => ["contracts", "list"] as const,
+  detail: (id: string) => ["contracts", "detail", id] as const,
+  charges: (contractId: string) => ["contracts", contractId, "charges"] as const,
+  transfers: (contractId: string) => ["contracts", contractId, "transfers"] as const,
+};
+
+export const fetchContractsList = async (): Promise<Contract[]> => {
+  return contractService.getAll();
+};
+
+export const fetchContractCharges = async (contractId: string): Promise<Charge[]> => {
+  const res = await chargeService.getAll({ contract_id: contractId });
+  return res?.data ?? [];
+};
+
+export const fetchContractTransfers = async (contractId: string): Promise<OwnerTransfer[]> => {
+  const res = await transferService.getAll({ contract_id: contractId });
+  return res?.data ?? [];
+};
