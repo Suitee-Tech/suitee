@@ -26,16 +26,28 @@ type ContractSignatoryDTO struct {
 }
 
 type ContractDTO struct {
-	ID          string                 `json:"id"`
-	DisplayID   string                 `json:"display_id,omitempty"`
-	DealID      string                 `json:"deal_id,omitempty"`
-	Type        string                 `json:"type"`
-	Status      string                 `json:"status,omitempty"`
-	StartDate   time.Time              `json:"start_date"`
-	EndDate     *time.Time             `json:"end_date,omitempty"`
-	TenantID    string                 `json:"tenant_id"`
-	Content     string                 `json:"content,omitempty"`
-	Signatories []ContractSignatoryDTO `json:"signatories,omitempty"`
+	ID                 string                 `json:"id"`
+	DisplayID          string                 `json:"display_id,omitempty"`
+	DealID             string                 `json:"deal_id,omitempty"`
+	Type               string                 `json:"type"`
+	Status             string                 `json:"status,omitempty"`
+	StartDate          time.Time              `json:"start_date"`
+	EndDate            *time.Time             `json:"end_date,omitempty"`
+	TenantID           string                 `json:"tenant_id"`
+	Content            string                 `json:"content,omitempty"`
+	Signatories        []ContractSignatoryDTO `json:"signatories,omitempty"`
+	// Denormalized references that travel with the contract for
+	// presentation/PDF rendering without forcing a separate property lookup.
+	PropertyID    string `json:"property_id,omitempty"`
+	PropertyTitle string `json:"property_title,omitempty"`
+	Client        string `json:"client,omitempty"`
+	// Optional per-contract financial rules. Zero values mean "use system
+	// defaults" — both the delinquency engine and the transfer (repasse)
+	// pipeline read these and fall back when unset.
+	Value              float64 `json:"value,omitempty"`
+	CommissionPct      float64 `json:"commission_pct,omitempty"`
+	LateFeePct         float64 `json:"late_fee_pct,omitempty"`
+	MonthlyInterestPct float64 `json:"monthly_interest_pct,omitempty"`
 }
 
 type DealClient struct {

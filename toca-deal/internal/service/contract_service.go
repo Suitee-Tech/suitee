@@ -463,6 +463,16 @@ func (s *ContractService) UpdateContract(ctx context.Context, tenantID, id strin
 	if req.CommissionPct > 0 {
 		c.CommissionPct = req.CommissionPct
 	}
+	// Per-contract rates: same > 0 convention as CommissionPct above. To
+	// "disable" the rule and fall back to the global default, leave the field
+	// out of the payload (or set to 0 server-side via a separate clear flow
+	// once that's needed by the UI).
+	if req.LateFeePct > 0 {
+		c.LateFeePct = req.LateFeePct
+	}
+	if req.MonthlyInterestPct > 0 {
+		c.MonthlyInterestPct = req.MonthlyInterestPct
+	}
 	if req.AdjustIndex != "" {
 		c.AdjustIndex = req.AdjustIndex
 	}

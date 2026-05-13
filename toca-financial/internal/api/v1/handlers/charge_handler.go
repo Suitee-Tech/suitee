@@ -431,6 +431,53 @@ func (h *ChargeHandler) Pay(c *gin.Context) {
 	response.Success(c, "Charge paid successfully", ch)
 }
 
+// Notify godoc
+// @Summary      Send reminder for a charge
+// @Description  Dispatches an email + in-app reminder for the charge to the payer lead.
+// @Tags         charges
+// @Accept       json
+// @Produce      json
+// @Security     BearerAuth
+// @Param        id path string true "Charge ID"
+// @Success      200  {object}  response.Response{data=service.NotifyResult}
+// @Failure      400  {object}  response.Response
+// @Failure      404  {object}  response.Response
+// @Failure      500  {object}  response.Response
+// @Router       /charges/{id}/notify [post]
+func (h *ChargeHandler) Notify(c *gin.Context) {
+	ctx := c.Request.Context()
+	log := logger.FromContext(ctx).With("handler", "ChargeHandler.Notify", "id", c.Param("id"))
+
+	tenantID, err := context.GetTenantID(ctx)
+	if err != nil {
+		response.Forbidden(c, "tenant context required")
+		return
+	}
+	actor, _ := context.GetAccountID(ctx)
+	sentBy := ""
+	if actor != "" {
+		sentBy = "user:" + actor
+	}
+	sentByLabel, _ := context.GetUserName(ctx)
+	res, err := h.service.NotifyWithOptions(ctx, tenantID, c.Param("id"), service.NotifyOptions{
+		SentBy:      sentBy,
+		SentByLabel: sentByLabel,
+	})
+	if err != nil {
+		log.Info("notify failed", "error", err)
+		switch err.Error() {
+		case "charge not found":
+			response.NotFound(c, err.Error())
+		case "comm client not configured", "crm client not configured":
+			response.InternalServerError(c, err.Error())
+		default:
+			response.ValidationError(c, err.Error())
+		}
+		return
+	}
+	response.Success(c, "Reminder dispatched", res)
+}
+
 // ListOverdue godoc
 // @Summary      List overdue charges
 // @Description  List all overdue charges for a tenant

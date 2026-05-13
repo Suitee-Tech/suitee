@@ -50,6 +50,11 @@ export interface Contract {
  adjust_index?: string;
  auto_adjust?: boolean;
  next_adjustment?: string;
+ // Per-contract financial rules. When unset, the global delinquency engine
+ // defaults apply (typically 2% multa / 1% juros mês). commission_pct
+ // (already declared above) represents the admin/management fee.
+ late_fee_pct?: number;
+ monthly_interest_pct?: number;
  created_at: string;
  updated_at: string;
  tenant_id: string;
