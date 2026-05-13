@@ -20,10 +20,19 @@ export interface Charge {
  paid_amount?: number;
  payment_method?: string;
  status: string;
+ reminders_sent?: ChargeReminderEntry[];
  created_at: string;
  updated_at: string;
  payment_url?: string;
  payment_id?: string;
+}
+
+export interface ChargeReminderEntry {
+ sent_at: string;
+ channels: string[];
+ recipient?: string;
+ sent_by?: string;
+ sent_by_label?: string;
 }
 
 export interface CreateChargeDTO {
@@ -82,6 +91,18 @@ class ChargeService {
  const response = await api.get<{ data: Charge[] }>(`${this.baseUrl}/overdue`);
  return response.data;
  }
+
+ async notify(id: string) {
+ const response = await api.post<{ data: NotifyChargeResult }>(`${this.baseUrl}/${id}/notify`, {});
+ return response.data;
+ }
+}
+
+export interface NotifyChargeResult {
+ charge_id: string;
+ recipient?: string;
+ channels_sent: string[];
+ skipped?: string[];
 }
 
 export const chargeService = new ChargeService();

@@ -75,6 +75,10 @@ func SetupRouter(
 	rentalConfigHandler := handlers.NewRentalChargeConfigHandler(rentalConfigService)
 
 	chargeService := service.NewChargeService(chargeRepo, paymentService, rentalConfigRepo)
+	// Wire downstream clients for the Notify flow. Both are nil-safe inside
+	// the service, so missing envs degrade gracefully instead of crashing.
+	chargeService.SetCommClient(clients.NewCommClient())
+	chargeService.SetCrmClient(clients.NewCrmClient())
 	chargeHandler := handlers.NewChargeHandler(chargeService)
 
 	// Phase 5.1 — Rental aggregate + portal-scoped handler. Reuses the same
@@ -91,10 +95,27 @@ func SetupRouter(
 	transferRepo := repository.NewTransferPostgresRepository(pgDB)
 	transferService := service.NewTransferService(transferRepo)
 	transferHandler := handlers.NewTransferHandler(transferService)
+	// Reuses the same deal-client used by the delinquency engine to enrich
+	// the receipt PDF with contract metadata. CRM client adds the owner
+	// lead's name + documentation so the demonstrativo prints real names.
+	transferHandler.SetDealClient(clients.NewDealClient())
+	transferHandler.SetCrmClient(clients.NewCrmClient())
 
 	collectionRepo := repository.NewCollectionPostgresRepository(pgDB)
 	collectionService := service.NewCollectionService(collectionRepo)
 	collectionHandler := handlers.NewCollectionHandler(collectionService)
+
+	utilityAccountRepo := repository.NewUtilityAccountPostgresRepository(pgDB)
+	utilityAccountService := service.NewUtilityAccountService(utilityAccountRepo)
+	utilityAccountHandler := handlers.NewUtilityAccountHandler(utilityAccountService)
+
+	reminderRuleRepo := repository.NewReminderRulePostgresRepository(pgDB)
+	reminderRuleService := service.NewReminderRuleService(reminderRuleRepo, chargeRepo)
+	// Wire the charge service in so the engine can fire reminders. Using a
+	// setter avoids the init-time cycle that would happen if the
+	// constructors were chained.
+	reminderRuleService.SetChargeService(chargeService)
+	reminderRuleHandler := handlers.NewReminderRuleHandler(reminderRuleService)
 
 	delinquencyHandler := handlers.NewDelinquencyHandler(delinquencyService)
 
@@ -158,6 +179,7 @@ func SetupRouter(
 		charges.GET("/:id", auth.RequirePermission(permissionProvider, "charges:read"), chargeHandler.GetByID)
 		charges.PUT("/:id", auth.RequirePermission(permissionProvider, "charges:write"), chargeHandler.Update)
 		charges.POST("/:id/pay", auth.RequirePermission(permissionProvider, "charges:write"), chargeHandler.Pay)
+		charges.POST("/:id/notify", auth.RequirePermission(permissionProvider, "charges:write"), chargeHandler.Notify)
 	}
 
 	// Phase 4 admin rental endpoints. Reuses existing `rentals:read` /
@@ -168,9 +190,29 @@ func SetupRouter(
 		rentals.GET("/:id", auth.RequirePermission(permissionProvider, "rentals:read"), rentalHandler.GetByID)
 	}
 
+	utilityAccounts := secured.Group("/utility-accounts")
+	{
+		utilityAccounts.POST("", auth.RequirePermission(permissionProvider, "charges:write"), utilityAccountHandler.Create)
+		utilityAccounts.GET("", auth.RequirePermission(permissionProvider, "charges:read"), utilityAccountHandler.List)
+		utilityAccounts.GET("/:id", auth.RequirePermission(permissionProvider, "charges:read"), utilityAccountHandler.GetByID)
+		utilityAccounts.PUT("/:id", auth.RequirePermission(permissionProvider, "charges:write"), utilityAccountHandler.Update)
+		utilityAccounts.DELETE("/:id", auth.RequirePermission(permissionProvider, "charges:write"), utilityAccountHandler.Delete)
+	}
+
+	reminderRules := secured.Group("/reminder-rules")
+	{
+		reminderRules.POST("", auth.RequirePermission(permissionProvider, "charges:write"), reminderRuleHandler.Create)
+		reminderRules.GET("", auth.RequirePermission(permissionProvider, "charges:read"), reminderRuleHandler.List)
+		reminderRules.GET("/:id", auth.RequirePermission(permissionProvider, "charges:read"), reminderRuleHandler.GetByID)
+		reminderRules.PUT("/:id", auth.RequirePermission(permissionProvider, "charges:write"), reminderRuleHandler.Update)
+		reminderRules.DELETE("/:id", auth.RequirePermission(permissionProvider, "charges:write"), reminderRuleHandler.Delete)
+		reminderRules.POST("/run-now", auth.RequirePermission(permissionProvider, "charges:write"), reminderRuleHandler.RunNow)
+	}
+
 	rentalChargeConfigs := secured.Group("/rental-charge-configs")
 	{
 		rentalChargeConfigs.POST("", auth.RequirePermission(permissionProvider, "charges:write"), rentalConfigHandler.Create)
+		rentalChargeConfigs.GET("/by-contract/:contract_id", auth.RequirePermission(permissionProvider, "charges:read"), rentalConfigHandler.GetByContractID)
 		rentalChargeConfigs.GET("/:id", auth.RequirePermission(permissionProvider, "charges:read"), rentalConfigHandler.GetByID)
 		rentalChargeConfigs.PUT("/:id", auth.RequirePermission(permissionProvider, "charges:write"), rentalConfigHandler.Update)
 		rentalChargeConfigs.POST("/:id/generate-charges", auth.RequirePermission(permissionProvider, "charges:write"), rentalConfigHandler.GenerateCharges)
@@ -183,6 +225,7 @@ func SetupRouter(
 		transfers.GET("/:id", auth.RequirePermission(permissionProvider, "finance:read"), transferHandler.GetByID)
 		transfers.POST("/:id/approve", auth.RequirePermission(permissionProvider, "finance:approve_transfer"), transferHandler.Approve)
 		transfers.POST("/:id/process", auth.RequirePermission(permissionProvider, "finance:approve_transfer"), transferHandler.Process)
+		transfers.GET("/:id/receipt", auth.RequirePermission(permissionProvider, "finance:read"), transferHandler.Receipt)
 	}
 
 	collections := secured.Group("/collections")

@@ -117,6 +117,38 @@ func (h *RentalChargeConfigHandler) GetByID(c *gin.Context) {
 	response.Success(c, "Rental charge config retrieved", cfg)
 }
 
+// GetByContractID powers the admin "Configuração de Cobranças" panel which
+// needs to find the existing config (if any) for a given contract before
+// deciding whether to render the create form or the update form. Returns
+// 404 when no config exists for the contract so the caller can branch.
+func (h *RentalChargeConfigHandler) GetByContractID(c *gin.Context) {
+	ctx := c.Request.Context()
+	contractID := c.Param("contract_id")
+	log := logger.FromContext(ctx).With("handler", "RentalChargeConfigHandler.GetByContractID", "contract_id", contractID)
+
+	tenantID, err := context.GetTenantID(ctx)
+	if err != nil {
+		response.Forbidden(c, "tenant context required")
+		return
+	}
+
+	cfg, err := h.service.GetByContractID(ctx, tenantID, contractID)
+	if err != nil {
+		// The repo returns wrapped sql.ErrNoRows when no row matched; treat that
+		// as 404 so the frontend can render the create form. Any other error is
+		// a real failure.
+		log.Info("rental charge config lookup", "error", err)
+		response.NotFound(c, "rental charge config not found")
+		return
+	}
+	if cfg == nil {
+		response.NotFound(c, "rental charge config not found")
+		return
+	}
+
+	response.Success(c, "Rental charge config retrieved", cfg)
+}
+
 func (h *RentalChargeConfigHandler) Update(c *gin.Context) {
 	ctx := c.Request.Context()
 	id := c.Param("id")

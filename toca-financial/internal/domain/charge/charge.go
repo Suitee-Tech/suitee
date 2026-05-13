@@ -61,8 +61,31 @@ type Charge struct {
 	PaidAmount     *valueobjects.Money `json:"paid_amount,omitempty"`
 	PaymentMethod  string              `json:"payment_method,omitempty"`
 	Status         Status              `json:"status"`
-	CreatedAt      time.Time           `json:"created_at"`
-	UpdatedAt      time.Time           `json:"updated_at"`
+	// RemindersSent is an append-only log of notification dispatches for this
+	// charge. Populated by ChargeService.Notify after a successful send. UI
+	// uses the count + last timestamp to badge the row and warn operators
+	// before triggering duplicates within a short window.
+	RemindersSent []ReminderEntry `json:"reminders_sent,omitempty"`
+	CreatedAt     time.Time       `json:"created_at"`
+	UpdatedAt     time.Time       `json:"updated_at"`
+}
+
+// ReminderEntry records one notification dispatch attempt. Channels stores
+// the channels that actually delivered (e.g. ["email"], ["email","in_app"]).
+// Recipient is the primary destination (email address, account_id, etc.) —
+// kept loose so the audit works regardless of which channel won the race.
+//
+// SentBy is the typed token ("user:<account_id>", "rule:<rule_id>",
+// "system"). SentByLabel is a human-readable snapshot captured at dispatch
+// time so the audit stays interpretable even if the broker is removed or
+// the rule renamed later. Frontend prefers the label and falls back to the
+// live lookup when missing (older entries).
+type ReminderEntry struct {
+	SentAt      time.Time `json:"sent_at"`
+	Channels    []string  `json:"channels"`
+	Recipient   string    `json:"recipient,omitempty"`
+	SentBy      string    `json:"sent_by,omitempty"`
+	SentByLabel string    `json:"sent_by_label,omitempty"`
 }
 
 func New(contractID, tenantPartyID, ownerID, propertyID, tenantID string, chargeType ChargeType, description, referenceMonth string, amount float64, dueDate time.Time) (*Charge, error) {

@@ -714,6 +714,24 @@ func (h *LeadHandler) GetByID(c *gin.Context) {
 	response.Success(c, "Lead retrieved successfully", dto.MapLeadToDTO(l))
 }
 
+// GetByIDInternal is the service-to-service equivalent of GetByID. Takes
+// tenant_id explicitly via query so the call doesn't depend on a user JWT.
+// Sits behind X-Internal-Key auth in the routes layer.
+func (h *LeadHandler) GetByIDInternal(c *gin.Context) {
+	id := c.Param("id")
+	tenantID := c.Query("tenant_id")
+	if tenantID == "" {
+		response.ValidationError(c, "tenant_id is required")
+		return
+	}
+	l, err := h.service.GetByID(c.Request.Context(), id)
+	if err != nil {
+		response.NotFound(c, err.Error())
+		return
+	}
+	response.Success(c, "Lead retrieved successfully", dto.MapLeadToDTO(l))
+}
+
 // GetStats godoc
 // @Summary      Get lead stats
 // @Description  Get lead stats

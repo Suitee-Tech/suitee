@@ -70,6 +70,16 @@ func SetupRouter(cfg config.BaseConfig, pgDB *database.PostgresDB, eventBus even
 	// API V1
 	v1 := r.Group("/api/v1")
 
+	// Internal-only routes (X-Internal-Key auth). Used by toca-financial when
+	// rendering the transfer receipt PDF and any other service that needs to
+	// resolve a lead by ID without holding a user JWT. Mounted BEFORE the
+	// global auth middleware so it never sees the JWT path.
+	internal := r.Group("/api/v1/crm/internal")
+	internal.Use(auth.RequireInternalKey())
+	{
+		internal.GET("/leads/:id", leadHandler.GetByIDInternal)
+	}
+
 	// Swagger
 	v1.GET("/swagger/*any", ginSwagger.WrapHandler(swaggerFiles.Handler))
 

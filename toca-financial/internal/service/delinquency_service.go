@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/oginoino/toca/pkg/clients"
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/toca-financial/internal/domain/charge"
 	"github.com/oginoino/toca/toca-financial/internal/domain/collection"
@@ -40,10 +41,49 @@ type DelinquencyService struct {
 	collectionRepo collection.RepositoryInterface
 	eventBus       events.EventBus
 	config         DelinquencyConfig
+	dealClient     contractRateLookup
 
 	stopCh  chan struct{}
 	mu      sync.Mutex
 	running bool
+}
+
+// contractRateLookup is the narrow surface of the deal client we depend on.
+// Defining it as a local interface lets tests stub it without dragging the
+// full clients.DealClient into the test scope.
+type contractRateLookup interface {
+	GetContract(ctx context.Context, tenantID, contractID string) (*clients.ContractDTO, error)
+}
+
+// SetDealClient wires an optional deal client that lets the delinquency engine
+// pick up per-contract multa/juros rates. Nil-safe: callers that don't want
+// the lookup can simply skip this call and the global config keeps applying.
+func (s *DelinquencyService) SetDealClient(dc contractRateLookup) {
+	s.dealClient = dc
+}
+
+// rateForCharge returns the late-fee and monthly-interest percentages that
+// should be used for `c`. If the deal client is configured and the contract
+// has per-contract overrides set, they win; otherwise we fall back to the
+// service-level global defaults so behaviour for legacy contracts is
+// preserved.
+func (s *DelinquencyService) rateForCharge(ctx context.Context, c *charge.Charge) (float64, float64) {
+	lateFee := s.config.LateFeePercent
+	interest := s.config.MonthlyInterestPercent
+	if s.dealClient == nil || c == nil || c.ContractID == "" {
+		return lateFee, interest
+	}
+	contract, err := s.dealClient.GetContract(ctx, c.TenantID, c.ContractID)
+	if err != nil || contract == nil {
+		return lateFee, interest
+	}
+	if contract.LateFeePct > 0 {
+		lateFee = contract.LateFeePct
+	}
+	if contract.MonthlyInterestPct > 0 {
+		interest = contract.MonthlyInterestPct
+	}
+	return lateFee, interest
 }
 
 // DelinquencyDashboard contains all dashboard data for the frontend
@@ -197,8 +237,9 @@ func (s *DelinquencyService) ProcessOverdueCharges(ctx context.Context) (*Proces
 		_ = c.MarkOverdue()
 		result.ChargesMarkedOverdue++
 
-		// Calculate late fees
-		c.CalculateLateFees(s.config.LateFeePercent, s.config.MonthlyInterestPercent)
+		// Calculate late fees (per-contract override → global default fallback)
+		lateFee, interest := s.rateForCharge(ctx, c)
+		c.CalculateLateFees(lateFee, interest)
 		result.LateFessCalculated++
 
 		// Update charge with new status and fees
@@ -397,7 +438,8 @@ func (s *DelinquencyService) ProcessManualTrigger(ctx context.Context, tenantID 
 			result.ChargesMarkedOverdue++
 		}
 
-		c.CalculateLateFees(s.config.LateFeePercent, s.config.MonthlyInterestPercent)
+		lateFee, interest := s.rateForCharge(ctx, c)
+		c.CalculateLateFees(lateFee, interest)
 		result.LateFessCalculated++
 
 		if err := s.chargeRepo.Update(ctx, c); err != nil {
