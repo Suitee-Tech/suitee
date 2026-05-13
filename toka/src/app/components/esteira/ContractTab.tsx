@@ -415,21 +415,44 @@ export function ContractTab({
   const findEnvelopeSigner = (signerId: string): SignatureEnvelopeSigner | undefined =>
     envelope?.signers?.find((s) => s.signer_id === signerId);
 
-  // Realtime: re-fetch envelope when toca-signature publishes signature.*
-  // events (broadcast via toca-comm → WS as "signature_update"). Filters by
-  // envelope_id when present so unrelated envelope updates don't trigger a
-  // wasteful refetch.
+  // Realtime: refresh deal+contract+envelope when toca-signature publishes
+  // signature.* events (broadcast via toca-comm → WS as "signature_update").
+  //
+  // We filter by contract_id (always present in the payload — see
+  // pkg/events/contracts/signature_events.go) rather than envelope_id, because
+  // local `envelope` state is null whenever the contract is outside the active
+  // signing window. The SIGNED transition itself clears envelope first, and
+  // late-arriving signer_signed / envelope_finished events used to be dropped
+  // by the old `if (!envelope?.id) return` guard — leaving dealDetails.signers
+  // permanently stale with "Pendente" badges in the admin sidebar.
   useWsSubscription("signature_update", (evt) => {
-    if (!envelope?.id || !contract?.id) return;
-    const matchesEnvelope = evt.payload?.envelope_id === envelope.id;
-    const matchesContract = evt.payload?.contract_id === contract.id;
-    if (!matchesEnvelope && !matchesContract) return;
-    signatureService
-      .getByContract(contract.id)
-      .then((env) => setEnvelope(env))
-      .catch(() => {
-        /* silent — UI keeps the last known state */
-      });
+    if (!contract?.id) return;
+    if (evt.payload?.contract_id !== contract.id) return;
+
+    // Re-fetch the contract so contract.status reflects the SIGNED transition.
+    // Without this, the envelope useEffect above stays on PENDING_SIGNATURE and
+    // the "Minuta Gerada" header badge lags behind the truth.
+    if (dealDetails?.id) {
+      contractService
+        .listByDeal(dealDetails.id)
+        .then((contracts) => {
+          if (contracts?.length) setContract(contracts[0]);
+        })
+        .catch(() => {
+          /* keep last known contract */
+        });
+    }
+
+    // Only refetch envelope while one is mounted; once the contract is SIGNED
+    // the envelope state clears and getByContract isn't needed.
+    if (envelope?.id) {
+      signatureService
+        .getByContract(contract.id)
+        .then((env) => setEnvelope(env))
+        .catch(() => {
+          /* silent — UI keeps the last known state */
+        });
+    }
     if (onRefresh) onRefresh();
   });
 
