@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log"
 	"strings"
 	"time"
@@ -81,39 +82,46 @@ func (s *ContractService) syncDocuments(ctx context.Context, c *contract.Contrac
 // and Deal.Signer/Deal.Party — they're generated as the same UUID when the
 // contract is created from the deal).
 //
-// Best-effort: a failure to load the deal or update its row is logged but
-// not propagated, because the contract-side state is authoritative.
-func (s *ContractService) syncDealSignerStatus(ctx context.Context, tenantID, dealID, signerID string, status deal.SignerStatus) {
+// Returns the deal repo error (load or update). Callers tied to a SIGNED /
+// REFUSED transition should propagate it so the event bus redelivers; the
+// VIEWED path is informational and can swallow the error after logging.
+func (s *ContractService) syncDealSignerStatus(ctx context.Context, tenantID, dealID, signerID string, status deal.SignerStatus) error {
 	if dealID == "" || signerID == "" {
-		return
+		return nil
 	}
 	d, err := s.dealRepo.GetByID(ctx, tenantID, dealID)
-	if err != nil || d == nil {
-		if err != nil {
-			log.Printf("deal sync failed for contract signer %s/%s: %v", dealID, signerID, err)
-		}
-		return
+	if err != nil {
+		return fmt.Errorf("load deal %s for signer %s sync: %w", dealID, signerID, err)
+	}
+	if d == nil {
+		return nil
 	}
 	d.UpdateSignerStatus(signerID, status, "")
 	if err := s.dealRepo.Update(ctx, d); err != nil {
-		log.Printf("deal sync update failed for %s: %v", dealID, err)
+		return fmt.Errorf("update deal %s for signer %s sync: %w", dealID, signerID, err)
 	}
+	return nil
 }
 
 // syncAllDealSignersFromContract mirrors every signatory's status from the
 // Contract.Signatories array onto the deal's Signers/Parties. Used by
 // envelope_finished (where every signer is now SIGNED) and by refused
 // (where the offending signer needs to flip on the deal side too).
-func (s *ContractService) syncAllDealSignersFromContract(ctx context.Context, c *contract.Contract) {
+//
+// Returns the deal repo error; callers in terminal transitions must
+// propagate it so RabbitMQ redelivers, otherwise the contract goes SIGNED
+// but the deal stays with "Pendente" rows and only the manual Reconciliar
+// button can recover.
+func (s *ContractService) syncAllDealSignersFromContract(ctx context.Context, c *contract.Contract) error {
 	if c == nil || c.DealID == "" {
-		return
+		return nil
 	}
 	d, err := s.dealRepo.GetByID(ctx, c.TenantID, c.DealID)
-	if err != nil || d == nil {
-		if err != nil {
-			log.Printf("deal sync (bulk) failed for %s: %v", c.DealID, err)
-		}
-		return
+	if err != nil {
+		return fmt.Errorf("load deal %s for bulk signer sync: %w", c.DealID, err)
+	}
+	if d == nil {
+		return nil
 	}
 	for _, sig := range c.Signatories {
 		mapped := mapContractStatusToDeal(sig.Status)
@@ -123,8 +131,9 @@ func (s *ContractService) syncAllDealSignersFromContract(ctx context.Context, c 
 		d.UpdateSignerStatus(sig.ID, mapped, "")
 	}
 	if err := s.dealRepo.Update(ctx, d); err != nil {
-		log.Printf("deal sync (bulk) update failed for %s: %v", c.DealID, err)
+		return fmt.Errorf("update deal %s for bulk signer sync: %w", c.DealID, err)
 	}
+	return nil
 }
 
 // mapContractStatusToDeal bridges the two enums (kept distinct because
@@ -544,7 +553,12 @@ func (s *ContractService) MarkSignerSignedExternally(ctx context.Context, tenant
 		return err
 	}
 	s.syncDocuments(ctx, c)
-	s.syncDealSignerStatus(ctx, tenantID, c.DealID, signerID, deal.SignerStatusSigned)
+	if err := s.syncDealSignerStatus(ctx, tenantID, c.DealID, signerID, deal.SignerStatusSigned); err != nil {
+		// Returning the error lets the event bus redeliver so the deal
+		// projection eventually catches up — contract is already updated
+		// so the redelivery is a pure no-op on the contract side.
+		return err
+	}
 	return nil
 }
 
@@ -737,8 +751,12 @@ func (s *ContractService) MarkSignerViewedExternally(ctx context.Context, tenant
 		}
 		// Deal-side has no granular VIEWED state — keep it on PENDING but
 		// invoke the sync anyway so other side effects (UpdatedAt bump,
-		// participant lookup cache) stay consistent.
-		s.syncDealSignerStatus(ctx, tenantID, c.DealID, signerID, deal.SignerStatusPending)
+		// participant lookup cache) stay consistent. Best-effort: a sync
+		// failure here means the deal stays on PENDING, which is the
+		// correct target state anyway, so swallow the error after logging.
+		if err := s.syncDealSignerStatus(ctx, tenantID, c.DealID, signerID, deal.SignerStatusPending); err != nil {
+			log.Printf("deal sync on VIEWED failed for %s/%s: %v", c.DealID, signerID, err)
+		}
 		return nil
 	}
 	return nil
@@ -756,8 +774,15 @@ func (s *ContractService) MarkSignedExternally(ctx context.Context, tenantID, co
 	if c == nil {
 		return nil, errors.New("contract not found")
 	}
-	// Idempotent: if already signed for this envelope, return.
+	// Idempotent on the contract update + event republish: if already signed
+	// for this envelope, skip both. We still re-run the deal sync though —
+	// a prior delivery might have failed there and left dealDetails.signers
+	// stale ("Pendente" while the contract is SIGNED). This makes redelivery
+	// of envelope_finished a free recovery path for the projection.
 	if c.Status == contract.StatusSigned && c.ExternalEnvelopeID == externalEnvelopeID {
+		if err := s.syncAllDealSignersFromContract(ctx, c); err != nil {
+			return nil, err
+		}
 		return c, nil
 	}
 
@@ -794,7 +819,13 @@ func (s *ContractService) MarkSignedExternally(ctx context.Context, tenantID, co
 		return nil, err
 	}
 	s.syncDocuments(ctx, c)
-	s.syncAllDealSignersFromContract(ctx, c)
+	if err := s.syncAllDealSignersFromContract(ctx, c); err != nil {
+		// Terminal transition — without this propagation, the contract
+		// goes SIGNED but the deal's Signers[]/Parties[] stay PENDING
+		// and the admin "Esteira" sidebar gets permanently stale until
+		// someone clicks Reconciliar. Returning lets the bus redeliver.
+		return nil, err
+	}
 
 	// Re-emit the existing ContractSignedEvent so toca-financial creates the
 	// Rental aggregate exactly the way it always has — keeps the downstream
@@ -836,11 +867,15 @@ func (s *ContractService) HandleSignatureRefused(ctx context.Context, tenantID, 
 	}
 	s.syncDocuments(ctx, c)
 	if signerID != "" {
-		s.syncDealSignerStatus(ctx, tenantID, c.DealID, signerID, deal.SignerStatusRejected)
+		if err := s.syncDealSignerStatus(ctx, tenantID, c.DealID, signerID, deal.SignerStatusRejected); err != nil {
+			return err
+		}
 	} else {
 		// Envelope-level cancel/refuse without a specific signer — bulk
 		// sync everyone so the admin sidebar reflects the wipe.
-		s.syncAllDealSignersFromContract(ctx, c)
+		if err := s.syncAllDealSignersFromContract(ctx, c); err != nil {
+			return err
+		}
 	}
 	return nil
 }
