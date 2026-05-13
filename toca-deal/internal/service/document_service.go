@@ -19,9 +19,19 @@ import (
 
 const documentBucket = "toca-documents"
 
+// ContractSignedURLLookup is the minimal surface DocumentService needs from
+// ContractService to recover the external signed-PDF URL when a Document
+// row has no local storage copy yet (the persist subscriber hasn't run yet
+// or failed transiently). Wired via SetContractLookup to avoid a circular
+// import between the two services.
+type ContractSignedURLLookup interface {
+	GetSignedDocumentURL(ctx context.Context, tenantID, contractID string) (string, error)
+}
+
 type DocumentService struct {
-	repo    document.RepositoryInterface
-	storage storage.Service
+	repo           document.RepositoryInterface
+	storage        storage.Service
+	contractLookup ContractSignedURLLookup
 }
 
 func NewDocumentService(repo document.RepositoryInterface, storageService storage.Service) *DocumentService {
@@ -29,6 +39,14 @@ func NewDocumentService(repo document.RepositoryInterface, storageService storag
 		repo:    repo,
 		storage: storageService,
 	}
+}
+
+// SetContractLookup attaches the contract-side fallback so GetDownloadURL
+// can recover the Clicksign URL when the Supabase copy is still missing.
+// Optional — calling code that does not need the fallback (tests, slim
+// deployments) can skip the wiring entirely.
+func (s *DocumentService) SetContractLookup(lookup ContractSignedURLLookup) {
+	s.contractLookup = lookup
 }
 
 // ── CRUD ──
@@ -151,10 +169,30 @@ func (s *DocumentService) GetDownloadURL(ctx context.Context, id, tenantID strin
 	if doc.TenantID != tenantID {
 		return "", fmt.Errorf("access denied")
 	}
-	if doc.StorageKey == "" {
-		return "", fmt.Errorf("document has no file uploaded")
+	if doc.StorageKey != "" {
+		return s.storage.GetPresignedURL(ctx, documentBucket, doc.StorageKey, 15*time.Minute)
 	}
-	return s.storage.GetPresignedURL(ctx, documentBucket, doc.StorageKey, 15*time.Minute)
+
+	// No local copy yet. For contract-linked documents we can fall back to
+	// the Clicksign signed-PDF URL stored on the Contract — that URL is
+	// what triggered PersistSignedContractPDF in the first place, so it's
+	// guaranteed to point to a real file. We try the persist on demand so
+	// the next fetch hits Supabase instead of round-tripping Clicksign.
+	if doc.ContractID != "" && s.contractLookup != nil {
+		externalURL, _ := s.contractLookup.GetSignedDocumentURL(ctx, tenantID, doc.ContractID)
+		if externalURL != "" {
+			// Best-effort persist. If it succeeds the next call lands on
+			// the Supabase path above. If it fails we still have the
+			// Clicksign URL to hand back below.
+			if err := s.PersistSignedContractPDF(ctx, tenantID, doc.ContractID, externalURL); err == nil {
+				if fresh, ferr := s.repo.GetByID(ctx, id); ferr == nil && fresh != nil && fresh.StorageKey != "" {
+					return s.storage.GetPresignedURL(ctx, documentBucket, fresh.StorageKey, 15*time.Minute)
+				}
+			}
+			return externalURL, nil
+		}
+	}
+	return "", fmt.Errorf("document has no file uploaded")
 }
 
 // ── Signature sync ──
