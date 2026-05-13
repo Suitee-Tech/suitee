@@ -128,7 +128,12 @@ function DocxInline({ url, fileName }: { url: string; fileName?: string }) {
     setErrored(false);
     (async () => {
       try {
-        const res = await fetch(url, { credentials: "include" });
+        // credentials: "omit" — presigned Supabase URLs encode auth in the
+        // querystring; sending cookies forces the browser to require a
+        // non-wildcard CORS header that Supabase doesn't emit, so the
+        // request would fail even though the URL itself is valid. Same
+        // pattern as DocumentViewerDialog's PDF magic-bytes probe.
+        const res = await fetch(url, { credentials: "omit" });
         if (!res.ok) throw new Error(`status ${res.status}`);
         const blob = await res.blob();
         const name = fileName || "documento.docx";
