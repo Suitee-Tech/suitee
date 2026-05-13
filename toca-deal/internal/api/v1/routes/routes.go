@@ -222,6 +222,7 @@ func SetupRouter(cfg config.BaseConfig, pgDB *database.PostgresDB, eventBus even
 		documents.POST("", auth.RequirePermission(permissionProvider, "documents:write"), docHandler.Create)
 		documents.GET("", auth.RequirePermission(permissionProvider, "documents:read"), docHandler.List)
 		documents.GET("/search", auth.RequirePermission(permissionProvider, "documents:read"), docHandler.Search)
+		documents.GET("/tags", auth.RequirePermission(permissionProvider, "documents:read"), docHandler.KnownTags)
 		documents.GET("/:id", auth.RequirePermission(permissionProvider, "documents:read"), docHandler.GetByID)
 		documents.PUT("/:id", auth.RequirePermission(permissionProvider, "documents:write"), docHandler.Update)
 		documents.DELETE("/:id", auth.RequirePermission(permissionProvider, "documents:delete"), docHandler.Delete)

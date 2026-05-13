@@ -515,11 +515,26 @@ func (h *DocumentHandler) List(c *gin.Context) {
 		Category:   document.Category(c.Query("category")),
 		Status:     document.DocumentStatus(c.Query("status")),
 		Source:     document.Source(c.Query("source")),
+		Q:          strings.TrimSpace(c.Query("q")),
 		Limit:      limit,
 		Offset:     offset,
 	}
 	if entityType != "" {
 		filters.EntityType = document.EntityType(entityType)
+	}
+	// tags=foo,bar OR repeated tag=foo&tag=bar
+	rawTags := c.Query("tags")
+	if rawTags != "" {
+		for _, t := range strings.Split(rawTags, ",") {
+			if v := strings.TrimSpace(t); v != "" {
+				filters.Tags = append(filters.Tags, v)
+			}
+		}
+	}
+	for _, t := range c.QueryArray("tag") {
+		if v := strings.TrimSpace(t); v != "" {
+			filters.Tags = append(filters.Tags, v)
+		}
 	}
 
 	// Same gate applies when /documents is queried with a deal filter via
@@ -545,6 +560,25 @@ func (h *DocumentHandler) List(c *gin.Context) {
 
 	page := int((offset / limit) + 1)
 	response.Paginated(c, "Documents retrieved successfully", docs, page, int(limit), total)
+}
+
+// ── Known tags ──
+
+// KnownTags returns the alphabetical set of tag values currently in use by
+// the tenant. Drives the tag autocomplete in the Central de Documentos and
+// the "Pastas relevantes" sidebar's tag-folder section.
+func (h *DocumentHandler) KnownTags(c *gin.Context) {
+	tenantID, err := context.GetTenantID(c.Request.Context())
+	if err != nil {
+		response.Forbidden(c, "tenant context required")
+		return
+	}
+	tags, err := h.service.ListKnownTags(c.Request.Context(), tenantID)
+	if err != nil {
+		response.InternalServerError(c, err.Error())
+		return
+	}
+	response.Success(c, "Tags retrieved successfully", tags)
 }
 
 // ── Search ──
