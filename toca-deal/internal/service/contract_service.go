@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"log"
@@ -9,6 +10,7 @@ import (
 	"time"
 
 	"github.com/oginoino/toca/pkg/clients"
+	pkgctx "github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/pkg/events"
 	pkgevents "github.com/oginoino/toca/pkg/events/contracts"
@@ -32,7 +34,17 @@ type DocumentStatusSyncer interface {
 	// contracts the operator hasn't manually uploaded a file for — the
 	// page shows them in "Rascunho" until signature events promote them
 	// through the lifecycle. Idempotent.
-	EnsureForContract(ctx context.Context, tenantID, contractID, dealID, name string) error
+	//
+	// uploadedBy stamps the actor that triggered creation (operator name /
+	// account id when called from a handler; "system" or "Clicksign" when
+	// called from a webhook recovery path).
+	EnsureForContract(ctx context.Context, tenantID, contractID, dealID, name, uploadedBy string) error
+	// UploadDocxForContract persists the contract's DOCX content (decoded
+	// bytes, not base64) to storage and updates the linked Document so the
+	// Central de Documentos shows a real file size + download URL. Idempotent
+	// on content hash. Skipped automatically once the document has crossed
+	// into pendente_assinatura/assinado — the signed PDF takes over.
+	UploadDocxForContract(ctx context.Context, tenantID, contractID string, docxBytes []byte, uploadedBy string) error
 	// GetSignedFileURL returns a short-lived presigned URL for the
 	// contract's signed PDF when it has been cached in our storage.
 	// Returns empty string when no local copy exists yet (the async
@@ -208,12 +220,62 @@ func (s *ContractService) CreateContract(ctx context.Context, tenantID string, r
 	// were manually uploaded — and contracts generated automatically from
 	// templates never appear until someone attaches a file.
 	if s.documents != nil {
-		if err := s.documents.EnsureForContract(ctx, tenantID, c.ID, c.DealID, contractDocumentName(c, d)); err != nil {
+		actor := actorFromContext(ctx)
+		if err := s.documents.EnsureForContract(ctx, tenantID, c.ID, c.DealID, contractDocumentName(c, d), actor); err != nil {
 			log.Printf("document placeholder creation failed for contract %s: %v", c.ID, err)
+		}
+		// If the operator already supplied the rendered DOCX, persist it
+		// so the document row has a real file_size/file_url instead of a
+		// zero-byte placeholder. Best-effort: a storage hiccup logs but
+		// doesn't abort contract creation.
+		if bytes, err := decodeContractContent(c.Content); err == nil && len(bytes) > 0 {
+			if err := s.documents.UploadDocxForContract(ctx, tenantID, c.ID, bytes, actor); err != nil {
+				log.Printf("docx auto-upload failed for contract %s: %v", c.ID, err)
+			}
 		}
 	}
 
 	return c, nil
+}
+
+// decodeContractContent normalizes the wire format of contract.Content into
+// raw bytes. Operators send the rendered DOCX as base64 (sometimes prefixed
+// with a data: URI). Returns empty slice + nil when there's nothing to
+// decode, so callers can guard with len() == 0.
+func decodeContractContent(content string) ([]byte, error) {
+	if content == "" {
+		return nil, nil
+	}
+	// Strip data URI prefix if present (e.g. "data:application/...;base64,...").
+	if idx := strings.Index(content, "base64,"); idx >= 0 {
+		content = content[idx+len("base64,"):]
+	}
+	// Tolerate either standard or URL-safe base64; raw input passes through
+	// as a fallback when callers send the bytes already decoded as text.
+	if decoded, err := base64.StdEncoding.DecodeString(content); err == nil {
+		return decoded, nil
+	}
+	if decoded, err := base64.URLEncoding.DecodeString(content); err == nil {
+		return decoded, nil
+	}
+	return nil, fmt.Errorf("contract content is not valid base64")
+}
+
+// actorFromContext resolves a human-readable identifier for the caller, used
+// to stamp Document.UploadedBy. Prefers the display name, then email, then
+// account id; falls back to "system" when the context is bare (e.g. an
+// internal background job that didn't propagate user identity).
+func actorFromContext(ctx context.Context) string {
+	if name, err := pkgctx.GetUserName(ctx); err == nil && name != "" {
+		return name
+	}
+	if email, err := pkgctx.GetEmail(ctx); err == nil && email != "" {
+		return email
+	}
+	if id, err := pkgctx.GetAccountID(ctx); err == nil && id != "" {
+		return id
+	}
+	return "system"
 }
 
 // contractDocumentName builds a human-readable label for the placeholder
@@ -411,6 +473,18 @@ func (s *ContractService) UpdateContract(ctx context.Context, tenantID, id strin
 
 	if err := s.contractRepo.Update(ctx, c); err != nil {
 		return nil, err
+	}
+
+	// Mirror the latest DOCX into the linked Document whenever the operator
+	// sends new content. Skipped automatically downstream once the contract
+	// is locked for signature — UploadDocxForContract refuses to overwrite
+	// signed/pending-signature documents.
+	if s.documents != nil && req.Content != "" {
+		if bytes, err := decodeContractContent(c.Content); err == nil && len(bytes) > 0 {
+			if err := s.documents.UploadDocxForContract(ctx, tenantID, c.ID, bytes, actorFromContext(ctx)); err != nil {
+				log.Printf("docx auto-upload failed for contract %s: %v", c.ID, err)
+			}
+		}
 	}
 	return c, nil
 }

@@ -64,6 +64,9 @@ func (r *fakeDocumentRepo) List(_ context.Context, _ string, _ document.ListFilt
 func (r *fakeDocumentRepo) Search(_ context.Context, _, _ string, _, _ int64) ([]*document.Document, int64, error) {
 	return nil, 0, nil
 }
+func (r *fakeDocumentRepo) DistinctTags(_ context.Context, _ string) ([]string, error) {
+	return nil, nil
+}
 
 // fakeStorage captures Upload bytes and returns a deterministic URL so the
 // test can verify the wiring without touching a real backend.
