@@ -1,5 +1,6 @@
-import React, { useState, useMemo, useRef, useEffect } from "react";
-import { Link } from "react-router";
+import React, { useState, useMemo, useRef, useEffect, useDeferredValue } from "react";
+import { Link, useNavigate } from "react-router";
+import { toast } from "sonner";
 import {
  Search,
  Plus,
@@ -48,13 +49,21 @@ import { motion, AnimatePresence } from "motion/react";
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend } from "recharts";
 import { EmptyState } from "../components/ui/EmptyState";
 import { useCRM } from "../context/CRMContext";
-import { ContractStatus } from "../types";
+import { Contract, ContractStatus } from "../types";
 import { NovaCobrancaModal, NovoRepasseModal } from "../components/RentalCreateModals";
 import { DocumentsTab } from "../components/DocumentsTab";
 import { AuditTrailPanel } from "../components/AuditTrailPanel";
 import { ExpandableSidePanel } from "../components/ExpandableSidePanel";
 import { useFocusMode } from "../context/FocusModeContext";
 import { useIsMobile } from "../components/ui/use-mobile";
+import {
+  useContractsListQuery,
+  useContractChargesQuery,
+  useContractTransfersQuery,
+  useMarkChargePaidMutation,
+  useAdjustContractMutation,
+} from "../hooks/useContracts";
+import { formatCurrencyBRL, formatISODateBR, parseMoneyBR } from "../utils/format";
 
 // --- RC: ResizeObserver-based chart wrapper (replaces ResponsiveContainer) ---
 function RC({ height, children }: { height: number; children: React.ReactElement }) {
@@ -118,27 +127,86 @@ const DETAIL_TABS: { id: DetailTab; label: string; icon: React.ReactNode }[] = [
 ];
 
 export function Rentals() {
- const { contracts, deals, properties, transactions, updateTransaction, charges: contextCharges, markChargePaid } = useCRM();
+ const { leads, properties, transactions, updateTransaction } = useCRM();
  const { focusMode } = useFocusMode();
  const isMobile = useIsMobile();
+ const navigate = useNavigate();
 
- // State for filtering
+ // Contracts now come from React Query so cache invalidation and refetch are
+ // first-class. CRMContext is kept around only for cross-entity enrichment
+ // (leads/properties) and legacy transactions, not as the source of truth.
+ const { data: contractsRaw = [], isLoading: contractsLoading } = useContractsListQuery();
+
+ // Enrich each contract with client/property fallbacks derived from the
+ // already-loaded CRM data, so rows render properly even for legacy records
+ // that never had the denormalized fields populated server-side.
+ const contracts = useMemo<Contract[]>(() => {
+   return contractsRaw.map((c) => {
+     const lead = c.customer_id ? leads.find((l) => l.id === c.customer_id) : undefined;
+     const property = c.property_id ? properties.find((p) => p.id === c.property_id) : undefined;
+     const client = c.client && c.client.trim().length > 0 ? c.client : lead?.name ?? "";
+     const property_title =
+       c.property_title && c.property_title.trim().length > 0
+         ? c.property_title
+         : property?.title ?? "";
+     return { ...c, client, property_title } as Contract;
+   });
+ }, [contractsRaw, leads, properties]);
+
+ // State for filtering / sorting
  const [contractTypeFilter, setContractTypeFilter] = useState<'Todos' | 'locacao'>('Todos');
+ const [statusFilter, setStatusFilter] = useState<'Todos' | 'Ativos'>('Todos');
+ const [sortBy, setSortBy] = useState<'Inquilino' | 'Valor'>('Inquilino');
+ const [searchInput, setSearchInput] = useState('');
+ const deferredSearch = useDeferredValue(searchInput);
 
  const filteredContracts = useMemo(() => {
- // Pegar contratos normais, ignorando rascunhos (DRAFT) e filtrando apenas locação
- const normalContracts = contracts.filter(c => {
- // Filtrar rascunhos vazios
- if (c.status === ContractStatus.DRAFT) return false;
+   const term = deferredSearch.trim().toLowerCase();
+   const filtered = contracts.filter((c) => {
+     if (c.status === ContractStatus.DRAFT) return false;
+     if (c.type !== 'locacao' && c.type !== 'RENTAL') return false;
+     if (statusFilter === 'Ativos') {
+       const isActive = c.status === ContractStatus.SIGNED || c.status === ContractStatus.ACTIVE;
+       if (!isActive) return false;
+     }
+     if (term) {
+       const haystack = `${c.client ?? ''} ${c.property_title ?? ''} ${c.display_id ?? c.id}`.toLowerCase();
+       if (!haystack.includes(term)) return false;
+     }
+     return true;
+   });
+   const sorted = [...filtered];
+   if (sortBy === 'Inquilino') {
+     sorted.sort((a, b) => (a.client ?? '').localeCompare(b.client ?? '', 'pt-BR'));
+   } else {
+     sorted.sort((a, b) => (b.value ?? 0) - (a.value ?? 0));
+   }
+   return sorted;
+ }, [contracts, deferredSearch, statusFilter, sortBy]);
 
- // OBRIGATÓRIO: Apenas contratos de locação
- if (c.type !== 'locacao' && c.type !== 'RENTAL') return false;
+ const activeContracts = useMemo(
+   () => contracts.filter(
+     (c) =>
+       (c.type === 'locacao' || c.type === 'RENTAL') &&
+       (c.status === ContractStatus.SIGNED || c.status === ContractStatus.ACTIVE)
+   ),
+   [contracts]
+ );
 
- return true;
- });
+ const monthlyRevenue = useMemo(
+   () => activeContracts.reduce((acc, c) => acc + (c.value || 0), 0),
+   [activeContracts]
+ );
 
- return normalContracts;
- }, [contracts, contractTypeFilter]);
+ const upcomingAdjustments = useMemo(() => {
+   const threshold = Date.now() + 90 * 24 * 60 * 60 * 1000;
+   return activeContracts.filter((c) => {
+     const next = c.next_adjustment ?? c.nextAdjustment;
+     if (!next) return false;
+     const ts = new Date(next).getTime();
+     return Number.isFinite(ts) && ts < threshold;
+   }).length;
+ }, [activeContracts]);
 
  const [view, setView] = useState<ViewState>('list');
  const [activeModal, setActiveModal] = useState<ModalState>('none');
@@ -151,86 +219,139 @@ export function Rentals() {
  // Settings Panel Tabs
  const [settingsTab, setSettingsTab] = useState<'taxas' | 'pagamento' | 'regua'>('taxas');
 
- const formatCurrency = (val: number) => new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(val);
+ const formatCurrency = (val: number) => formatCurrencyBRL(val);
 
- // --- Derive charges from CRMContext transactions AND charges ---
- const charges = useMemo(() => {
- if (!selectedContract) return [];
+ // Charges for the selected contract: pulled live from /charges via React
+ // Query. The CRMContext path stayed too out-of-sync after pagamentos and
+ // novas cobranças (it needed a manual refetch), so we go to the API.
+ const { data: realCharges = [] } = useContractChargesQuery(selectedContract?.id);
 
- // 1. Map context charges (real financial records)
- const realCharges = contextCharges
- .filter(c => c.contract_id === selectedContract.id)
- .map(c => ({
- id: c.id,
- description: c.description || `Cobrança ${c.reference_month}`,
- type: c.type || 'Aluguel',
- value: c.total_amount,
- dueDate: c.due_date ? c.due_date.split('T')[0] : '',
- paymentDate: c.paid_at ? c.paid_at.split('T')[0] : null,
- status: c.status === 'paid' ? 'Pago' : (c.status === 'overdue' ? 'Em Atraso' : 'A Vencer'),
- method: c.payment_method || null,
- _source: 'charge'
- }));
-
- // 2. Map legacy transactions
- const txCharges = transactions
- .filter(t => t.contractId === selectedContract.id && t.type === 'receita' && t.dueDate)
- .map(t => ({
- id: t.id,
- description: t.description,
- type: t.category || 'Outros',
- value: t.value,
- dueDate: t.dueDate!,
- paymentDate: t.paymentDate || null,
- status: t.status === 'Pendente' ? 'A Vencer' : t.status,
- method: t.paymentMethod || null,
- _source: 'transaction'
- }));
-
- return [...realCharges, ...txCharges].sort((a, b) => b.dueDate.localeCompare(a.dueDate));
- }, [selectedContract, transactions, contextCharges]);
-
- // --- Derive repasses from CRMContext transactions ---
- const repasses = useMemo(() => {
- if (!selectedContract) return [];
- return transactions
- .filter(t => t.contractId === selectedContract.id && t.type === 'repasse')
- .map(t => ({
- id: t.id,
- month: t.month || '',
- grossRent: t.grossValue || 0,
- adminFee: t.adminFee || 0,
- maintenanceDeductions: t.maintenanceDeductions || 0,
- utilityDeductions: t.utilityDeductions || 0,
- netRepasse: t.value,
- status: t.status === 'Pago' ? 'Processado' : 'Pendente',
- paymentDate: t.paymentDate || null,
- }));
- }, [selectedContract, transactions]);
-
- // --- Derive financial history from context transactions ---
- const financialHistory = useMemo(() => {
- if (!selectedContract) return [];
- const contractTxs = transactions.filter(t => t.contractId === selectedContract.id);
- const monthLabels = ['Out', 'Nov', 'Dez', 'Jan', 'Fev', 'Mar'];
- const monthMap: Record<string, { receita: number; despesa: number; repasse: number }> = {};
- monthLabels.forEach(m => { monthMap[m] = { receita: 0, despesa: 0, repasse: 0 }; });
-
- const monthMapping: Record<string, string> = {
- '10': 'Out', '11': 'Nov', '12': 'Dez', '01': 'Jan', '02': 'Fev', '03': 'Mar'
+ const mapChargeStatus = (status: string): 'Pago' | 'Em Atraso' | 'A Vencer' => {
+   const normalized = status?.toUpperCase?.() ?? '';
+   if (normalized === 'PAID' || status === 'paid') return 'Pago';
+   if (normalized === 'OVERDUE' || status === 'overdue') return 'Em Atraso';
+   return 'A Vencer';
  };
 
- contractTxs.forEach(t => {
- const monthNum = t.date.split('-')[1];
- const label = monthMapping[monthNum];
- if (!label || !monthMap[label]) return;
- if (t.type === 'receita' && t.status === 'Pago') monthMap[label].receita += t.value;
- else if (t.type === 'despesa') monthMap[label].despesa += t.value;
- else if (t.type === 'repasse' && t.status === 'Pago') monthMap[label].repasse += t.value;
+ // --- Derive charges from React Query + legacy CRMContext transactions ---
+ const charges = useMemo(() => {
+   if (!selectedContract) return [];
+
+   const apiCharges = realCharges.map((c) => ({
+     id: c.id,
+     description: c.description || `Cobrança ${c.reference_month}`,
+     type: c.type || 'Aluguel',
+     value: c.total_amount,
+     dueDate: c.due_date ? c.due_date.split('T')[0] : '',
+     paymentDate: c.paid_at ? c.paid_at.split('T')[0] : null,
+     status: mapChargeStatus(c.status),
+     method: c.payment_method || null,
+     _source: 'charge' as const,
+   }));
+
+   const txCharges = transactions
+     .filter((t) => t.contractId === selectedContract.id && t.type === 'receita' && t.dueDate)
+     .map((t) => ({
+       id: t.id,
+       description: t.description,
+       type: t.category || 'Outros',
+       value: t.value,
+       dueDate: t.dueDate!,
+       paymentDate: t.paymentDate || null,
+       status: t.status === 'Pendente' ? 'A Vencer' : t.status,
+       method: t.paymentMethod || null,
+       _source: 'transaction' as const,
+     }));
+
+   return [...apiCharges, ...txCharges].sort((a, b) => b.dueDate.localeCompare(a.dueDate));
+ }, [selectedContract, transactions, realCharges]);
+
+ // --- Repasses for the selected contract: /transfers via React Query ---
+ const { data: realTransfers = [] } = useContractTransfersQuery(selectedContract?.id);
+
+ const repasses = useMemo(() => {
+   if (!selectedContract) return [];
+   const apiRepasses = realTransfers.map((t) => ({
+     id: t.id,
+     month: t.reference_month || '',
+     grossRent: t.gross_rent || 0,
+     adminFee: t.admin_fee_amount || 0,
+     maintenanceDeductions: t.maintenance_deductions || 0,
+     utilityDeductions: 0,
+     netRepasse: t.net_amount || 0,
+     status: t.status === 'PROCESSED' || t.status === 'processed' ? 'Processado' : 'Pendente',
+     paymentDate: t.processed_at ? t.processed_at.split('T')[0] : null,
+   }));
+   const txRepasses = transactions
+     .filter((t) => t.contractId === selectedContract.id && t.type === 'repasse')
+     .map((t) => ({
+       id: t.id,
+       month: t.month || '',
+       grossRent: t.grossValue || 0,
+       adminFee: t.adminFee || 0,
+       maintenanceDeductions: t.maintenanceDeductions || 0,
+       utilityDeductions: t.utilityDeductions || 0,
+       netRepasse: t.value,
+       status: t.status === 'Pago' ? 'Processado' : 'Pendente',
+       paymentDate: t.paymentDate || null,
+     }));
+   return [...apiRepasses, ...txRepasses];
+ }, [selectedContract, transactions, realTransfers]);
+
+ // --- Derive financial history from real charges + transfers (last 6 months) ---
+ const financialHistory = useMemo(() => {
+ if (!selectedContract) return [];
+ const monthLabelsPt = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'];
+
+ // Build the trailing 6-month window anchored on today, in chronological order.
+ const now = new Date();
+ const window: { key: string; label: string }[] = [];
+ for (let i = 5; i >= 0; i--) {
+ const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
+ const monthNum = String(d.getMonth() + 1).padStart(2, '0');
+ window.push({ key: `${d.getFullYear()}-${monthNum}`, label: monthLabelsPt[d.getMonth()] });
+ }
+
+ const monthMap: Record<string, { receita: number; despesa: number; repasse: number }> = {};
+ window.forEach((w) => { monthMap[w.key] = { receita: 0, despesa: 0, repasse: 0 }; });
+
+ // Receita = cobranças pagas no mês de referência
+ realCharges.forEach((c) => {
+ if (!c.reference_month) return;
+ // reference_month comes from the backend either as YYYY-MM or MM/YYYY
+ const ref = c.reference_month.includes('/')
+ ? c.reference_month.split('/').reverse().join('-')
+ : c.reference_month;
+ if (!monthMap[ref]) return;
+ if (c.status === 'PAID' || (c.status as any) === 'paid') {
+ monthMap[ref].receita += c.total_amount || 0;
+ }
  });
 
- return monthLabels.map(m => ({ month: m, ...monthMap[m] }));
- }, [selectedContract, transactions]);
+ // Repasse = transfers processados/agendados no mês
+ realTransfers.forEach((t) => {
+ const ref = t.reference_month;
+ if (!ref || !monthMap[ref]) return;
+ monthMap[ref].repasse += t.net_amount || 0;
+ monthMap[ref].despesa += (t.admin_fee_amount || 0) + (t.maintenance_deductions || 0) + (t.other_deductions || 0);
+ });
+
+ // Legacy CRMContext transactions are layered on top for tenants that
+ // haven't fully migrated yet.
+ transactions
+ .filter((tx) => tx.contractId === selectedContract.id)
+ .forEach((tx) => {
+ const monthNum = tx.date.split('-')[1];
+ const year = tx.date.split('-')[0];
+ const key = year && monthNum ? `${year}-${monthNum}` : null;
+ if (!key || !monthMap[key]) return;
+ if (tx.type === 'receita' && tx.status === 'Pago') monthMap[key].receita += tx.value;
+ else if (tx.type === 'despesa') monthMap[key].despesa += tx.value;
+ else if (tx.type === 'repasse' && tx.status === 'Pago') monthMap[key].repasse += tx.value;
+ });
+
+ return window.map((w) => ({ month: w.label, ...monthMap[w.key] }));
+ }, [selectedContract, transactions, realCharges, realTransfers]);
 
  const openModal = (type: ModalState, contract: any) => {
  setSelectedContract(contract);
@@ -243,20 +364,24 @@ export function Rentals() {
  setView('detail');
  };
 
- // --- Dar Baixa: update transaction in CRMContext ---
+ const markChargePaidMutation = useMarkChargePaidMutation(selectedContract?.id);
+ const adjustContractMutation = useAdjustContractMutation();
+
+ // --- Dar Baixa: prefer the real API (charge), fall back to local
+ // transactions for legacy data that lives only in CRMContext. ---
  const handleMarkAsPaid = async (chargeId: string) => {
  const charge = charges.find(c => c.id === chargeId);
+ if (!charge) return;
 
- if (charge?._source === 'charge') {
- try {
- await markChargePaid(chargeId, {
+ if (charge._source === 'charge') {
+ markChargePaidMutation.mutate({
+ chargeId,
+ data: {
  paid_amount: charge.value,
  payment_method: 'Manual',
- paid_at: new Date().toISOString().split('T')[0]
+ paid_at: new Date().toISOString().split('T')[0],
+ },
  });
- } catch (error) {
- console.error("Erro ao baixar cobrança:", error);
- }
  } else {
  updateTransaction(chargeId, {
  status: 'Pago',
@@ -264,6 +389,85 @@ export function Rentals() {
  paymentMethod: 'Manual',
  });
  }
+ };
+
+ // Header action helpers: the three buttons on the top right of the list view.
+ // They all need a contract to operate on, so when no contract is already
+ // selected we promote the first active locação to act on. A future
+ // improvement would be a "pick contract" inline picker.
+ const pickContractForHeaderAction = (): Contract | null => {
+   if (activeContracts.length === 0) {
+     toast.error("Nenhum contrato ativo de locação disponível.");
+     return null;
+   }
+   return activeContracts[0];
+ };
+
+ const handleHeaderRegistrarConta = () => {
+   const target = selectedContract ?? pickContractForHeaderAction();
+   if (!target) return;
+   setSelectedContract(target);
+   setActiveModal('novaCobranca');
+ };
+
+ const handleHeaderGerarRepasse = () => {
+   const target = selectedContract ?? pickContractForHeaderAction();
+   if (!target) return;
+   setSelectedContract(target);
+   setActiveModal('novoRepasse');
+ };
+
+ const handleHeaderNovoContrato = () => {
+   navigate('/negocios');
+ };
+
+ // Reajuste form state. Initialised when the reajuste panel opens for a
+ // contract; persisted across re-renders so users don't lose typing if they
+ // pan the side panel.
+ const [reajusteForm, setReajusteForm] = useState({ index: 'IGPM', percent: '', baseDate: '' });
+
+ useEffect(() => {
+   if (activeModal === 'reajuste' && selectedContract) {
+     setReajusteForm({
+       index: selectedContract.adjust_index ?? selectedContract.index ?? 'IGPM',
+       percent: '',
+       baseDate: new Date(Date.now() + 365 * 24 * 60 * 60 * 1000).toISOString().split('T')[0],
+     });
+   }
+ }, [activeModal, selectedContract]);
+
+ const reajustePreviewValue = useMemo(() => {
+   const pct = parseMoneyBR(reajusteForm.percent) ?? 0;
+   const base = Number(selectedContract?.value ?? 0);
+   return Number.isFinite(base) ? base + (base * pct) / 100 : 0;
+ }, [reajusteForm.percent, selectedContract?.value]);
+
+ const handleApplyReajuste = () => {
+   if (!selectedContract) return;
+   const pct = parseMoneyBR(reajusteForm.percent);
+   if (!pct || pct <= 0) {
+     toast.error("Informe o percentual do reajuste");
+     return;
+   }
+   if (!reajusteForm.baseDate) {
+     toast.error("Selecione a próxima data de reajuste");
+     return;
+   }
+   adjustContractMutation.mutate(
+     {
+       id: selectedContract.id,
+       data: {
+         value: reajustePreviewValue,
+         adjust_index: reajusteForm.index,
+         next_adjustment: reajusteForm.baseDate,
+       },
+     },
+     {
+       onSuccess: () => {
+         setActiveModal('none');
+       },
+     }
+   );
  };
 
  // --- Processar Repasse: update transaction in CRMContext ---
@@ -406,21 +610,61 @@ export function Rentals() {
  ) : (
  <div className="p-6 space-y-6">
  <div className="grid grid-cols-2 gap-6 bg-card p-5 rounded-xl border border-border shadow-sm">
- <div><p className="text-xs text-muted-foreground mb-1">Valor Atual:</p><p className="text-lg font-bold text-foreground">{formatCurrency(selectedContract.value)}</p></div>
- <div className="text-right"><p className="text-xs text-muted-foreground mb-1">Indice:</p><p className="text-lg font-bold text-foreground">{selectedContract.index}</p></div>
- <div className="col-span-2 pt-4 border-t border-border flex justify-between items-center"><span className="font-bold text-primary-600">Novo Valor:</span><span className="text-2xl font-bold text-primary-600">R$ 0,00</span></div>
+ <div><p className="text-xs text-muted-foreground mb-1">Valor Atual:</p><p className="text-lg font-bold text-foreground">{formatCurrency(selectedContract.value || 0)}</p></div>
+ <div className="text-right"><p className="text-xs text-muted-foreground mb-1">Indice:</p><p className="text-lg font-bold text-foreground">{selectedContract.adjust_index || selectedContract.index || 'IGPM'}</p></div>
+ <div className="col-span-2 pt-4 border-t border-border flex justify-between items-center"><span className="font-bold text-primary-600">Novo Valor:</span><span className="text-2xl font-bold text-primary-600">{formatCurrency(reajustePreviewValue)}</span></div>
  </div>
  <div className="space-y-4">
- <div><label className="block text-sm font-medium text-foreground mb-1">Indice de Reajuste *</label><div className="relative"><select className="w-full px-4 py-2.5 bg-card border border-border rounded-xl text-sm focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none appearance-none transition-all"><option>{selectedContract.index}</option><option>IPCA</option><option>INPC</option></select><ChevronDown className="w-4 h-4 text-muted-foreground absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" /></div></div>
- <div className="grid grid-cols-2 gap-4">
- <div><label className="block text-sm font-medium text-foreground mb-1">Percentual do Indice *</label><input type="text" placeholder="0,00" className="w-full px-4 py-2.5 bg-card border border-border rounded-xl text-sm focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none transition-all" /></div>
- <div><label className="block text-sm font-medium text-foreground mb-1">Data Base *</label><div className="relative"><input type="text" defaultValue="11/03/2026" className="w-full px-4 py-2.5 bg-card border border-border rounded-xl text-sm focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none transition-all" /><Calendar className="w-4 h-4 text-muted-foreground absolute right-3 top-1/2 -translate-y-1/2" /></div></div>
+ <div>
+ <label className="block text-sm font-medium text-foreground mb-1">Indice de Reajuste *</label>
+ <div className="relative">
+ <select
+ value={reajusteForm.index}
+ onChange={(e) => setReajusteForm((f) => ({ ...f, index: e.target.value }))}
+ className="w-full px-4 py-2.5 bg-card border border-border rounded-xl text-sm focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none appearance-none transition-all"
+ >
+ <option value="IGPM">IGPM</option>
+ <option value="IPCA">IPCA</option>
+ <option value="INPC">INPC</option>
+ <option value="MANUAL">Manual</option>
+ </select>
+ <ChevronDown className="w-4 h-4 text-muted-foreground absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
  </div>
- <div><label className="block text-sm font-medium text-foreground mb-1">Observacoes</label><textarea rows={4} placeholder="Informacoes adicionais sobre o reajuste..." className="w-full px-4 py-3 bg-card border border-border rounded-xl text-sm focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none resize-none transition-all"></textarea></div>
+ </div>
+ <div className="grid grid-cols-2 gap-4">
+ <div>
+ <label className="block text-sm font-medium text-foreground mb-1">Percentual do Indice *</label>
+ <input
+ type="text"
+ value={reajusteForm.percent}
+ onChange={(e) => setReajusteForm((f) => ({ ...f, percent: e.target.value }))}
+ placeholder="0,00"
+ className="w-full px-4 py-2.5 bg-card border border-border rounded-xl text-sm focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none transition-all"
+ />
+ </div>
+ <div>
+ <label className="block text-sm font-medium text-foreground mb-1">Próximo Reajuste *</label>
+ <div className="relative">
+ <input
+ type="date"
+ value={reajusteForm.baseDate}
+ onChange={(e) => setReajusteForm((f) => ({ ...f, baseDate: e.target.value }))}
+ className="w-full px-4 py-2.5 bg-card border border-border rounded-xl text-sm focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none transition-all"
+ />
+ <Calendar className="w-4 h-4 text-muted-foreground absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+ </div>
+ </div>
+ </div>
  </div>
  <div className="flex gap-4 pt-4">
  <button onClick={() => setActiveModal('none')} className="flex-1 py-3 bg-card border border-border text-foreground font-bold rounded-xl hover:bg-muted transition-colors">Cancelar</button>
- <button className="flex-1 py-3 bg-primary-600 text-white font-bold rounded-xl hover:bg-primary-700 transition-colors shadow-md">Aplicar Reajuste</button>
+ <button
+ onClick={handleApplyReajuste}
+ disabled={adjustContractMutation.isPending}
+ className="flex-1 py-3 bg-primary-600 text-white font-bold rounded-xl hover:bg-primary-700 transition-colors shadow-md disabled:opacity-60 disabled:cursor-not-allowed"
+ >
+ {adjustContractMutation.isPending ? 'Aplicando…' : 'Aplicar Reajuste'}
+ </button>
  </div>
  </div>
  )}
@@ -958,9 +1202,9 @@ export function Rentals() {
  <p className="text-sm text-muted-foreground mt-1">Gerencie todos os contratos de locacao e configuracoes</p>
  </div>
  <div className="flex flex-wrap items-center gap-2 sm:gap-3 w-full sm:w-auto">
- <button className="flex-1 sm:flex-none justify-center flex items-center gap-2 px-3 sm:px-4 py-2 bg-card border border-border text-foreground text-sm font-bold rounded-xl hover:bg-muted transition-colors shadow-sm"><Droplet className="w-4 h-4" /> <span className="hidden sm:inline">Registrar Conta</span></button>
- <button className="flex-1 sm:flex-none justify-center flex items-center gap-2 px-3 sm:px-4 py-2 bg-card border border-border text-foreground text-sm font-bold rounded-xl hover:bg-muted transition-colors shadow-sm"><FileText className="w-4 h-4" /> <span className="hidden sm:inline">Gerar Repasse</span></button>
- <button className="flex-1 sm:flex-none justify-center flex items-center gap-2 px-3 sm:px-5 py-2 bg-primary-600 text-white text-sm font-bold rounded-xl hover:bg-primary-700 transition-colors shadow-md"><Plus className="w-4 h-4" /> <span className="hidden sm:inline">Novo Contrato</span></button>
+ <button onClick={handleHeaderRegistrarConta} className="flex-1 sm:flex-none justify-center flex items-center gap-2 px-3 sm:px-4 py-2 bg-card border border-border text-foreground text-sm font-bold rounded-xl hover:bg-muted transition-colors shadow-sm"><Droplet className="w-4 h-4" /> <span className="hidden sm:inline">Registrar Conta</span></button>
+ <button onClick={handleHeaderGerarRepasse} className="flex-1 sm:flex-none justify-center flex items-center gap-2 px-3 sm:px-4 py-2 bg-card border border-border text-foreground text-sm font-bold rounded-xl hover:bg-muted transition-colors shadow-sm"><FileText className="w-4 h-4" /> <span className="hidden sm:inline">Gerar Repasse</span></button>
+ <button onClick={handleHeaderNovoContrato} className="flex-1 sm:flex-none justify-center flex items-center gap-2 px-3 sm:px-5 py-2 bg-primary-600 text-white text-sm font-bold rounded-xl hover:bg-primary-700 transition-colors shadow-md"><Plus className="w-4 h-4" /> <span className="hidden sm:inline">Novo Contrato</span></button>
  </div>
  </div>
  </div>
@@ -978,15 +1222,15 @@ export function Rentals() {
  <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
  <div className="bg-card p-6 rounded-2xl border border-border shadow-sm flex items-center gap-5 hover:border-primary-200 transition-colors">
  <div className="w-12 h-12 rounded-xl bg-muted flex items-center justify-center border border-border"><Calendar className="w-6 h-6 text-muted-foreground" /></div>
- <div><p className="text-sm font-medium text-muted-foreground mb-1">Contratos Ativos</p><h2 className="text-3xl font-bold text-foreground">{contracts.length}</h2></div>
+ <div><p className="text-sm font-medium text-muted-foreground mb-1">Contratos Ativos</p><h2 className="text-3xl font-bold text-foreground">{activeContracts.length}</h2></div>
  </div>
  <div className="bg-card p-6 rounded-2xl border border-border shadow-sm flex items-center gap-5 hover:border-primary-200 transition-colors">
  <div className="w-12 h-12 rounded-xl bg-muted flex items-center justify-center border border-border"><DollarSign className="w-6 h-6 text-muted-foreground" /></div>
- <div><p className="text-sm font-medium text-muted-foreground mb-1">Receita Mensal</p><div className="flex items-baseline gap-2"><h2 className="text-3xl font-bold text-foreground">{formatCurrency(contracts.reduce((acc, c) => acc + (c.value || 0), 0))}</h2></div></div>
+ <div><p className="text-sm font-medium text-muted-foreground mb-1">Receita Mensal</p><div className="flex items-baseline gap-2"><h2 className="text-3xl font-bold text-foreground">{formatCurrency(monthlyRevenue)}</h2></div></div>
  </div>
  <div className="bg-card p-6 rounded-2xl border border-border shadow-sm flex items-center gap-5 hover:border-primary-200 transition-colors">
  <div className="w-12 h-12 rounded-xl bg-muted flex items-center justify-center border border-border"><Clock className="w-6 h-6 text-muted-foreground" /></div>
- <div><p className="text-sm font-medium text-muted-foreground mb-1">Renovacoes Proximas</p><h2 className="text-3xl font-bold text-foreground">{contracts.filter(c => c.nextAdjustment && new Date(c.nextAdjustment) < new Date(Date.now() + 90 * 24 * 60 * 60 * 1000)).length}</h2></div>
+ <div><p className="text-sm font-medium text-muted-foreground mb-1">Renovacoes Proximas</p><h2 className="text-3xl font-bold text-foreground">{upcomingAdjustments}</h2></div>
  </div>
  </div>
  </motion.div>
@@ -1001,7 +1245,13 @@ export function Rentals() {
  <div className="p-4 border-b border-border flex flex-wrap gap-4 items-center justify-between bg-muted/50">
  <div className="relative flex-1 min-w-[280px] max-w-md">
  <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
- <input type="text" placeholder="Buscar por inquilino ou imovel..." className="w-full pl-9 pr-4 py-2 bg-muted border-transparent rounded-xl text-sm focus:bg-card focus:border-primary-600 focus:ring-2 focus:ring-primary-600/20 outline-none transition-all" />
+ <input
+   type="text"
+   value={searchInput}
+   onChange={(e) => setSearchInput(e.target.value)}
+   placeholder="Buscar por inquilino ou imovel..."
+   className="w-full pl-9 pr-4 py-2 bg-muted border-transparent rounded-xl text-sm focus:bg-card focus:border-primary-600 focus:ring-2 focus:ring-primary-600/20 outline-none transition-all"
+ />
  </div>
  <div className="flex items-center gap-3">
  <div className="flex items-center gap-2">
@@ -1017,11 +1267,25 @@ export function Rentals() {
  </div>
  <div className="flex items-center gap-2">
  <span className="text-xs font-medium text-muted-foreground">Status:</span>
- <select className="bg-card border border-border text-foreground text-sm font-medium rounded-lg px-3 py-2 outline-none"><option>Todos</option><option>Ativos</option></select>
+ <select
+   value={statusFilter}
+   onChange={(e) => setStatusFilter(e.target.value as any)}
+   className="bg-card border border-border text-foreground text-sm font-medium rounded-lg px-3 py-2 outline-none"
+ >
+   <option value="Todos">Todos</option>
+   <option value="Ativos">Ativos</option>
+ </select>
  </div>
  <div className="flex items-center gap-2">
  <span className="text-xs font-medium text-muted-foreground">Ordenar por:</span>
- <select className="bg-card border border-border text-foreground text-sm font-medium rounded-lg px-3 py-2 outline-none"><option>Inquilino</option><option>Valor</option></select>
+ <select
+   value={sortBy}
+   onChange={(e) => setSortBy(e.target.value as any)}
+   className="bg-card border border-border text-foreground text-sm font-medium rounded-lg px-3 py-2 outline-none"
+ >
+   <option value="Inquilino">Inquilino</option>
+   <option value="Valor">Valor</option>
+ </select>
  </div>
  </div>
  <div className="text-xs text-muted-foreground font-medium ml-auto hidden xl:block">{filteredContracts.length} contratos</div>
@@ -1029,7 +1293,30 @@ export function Rentals() {
 
  {/* Table */}
  <div className="overflow-x-auto">
- {isMobile ? (
+ {contractsLoading ? (
+   <div className="divide-y divide-border">
+     {[1, 2, 3, 4].map((i) => (
+       <div key={i} className="p-4 animate-pulse">
+         <div className="flex items-center gap-3">
+           <div className="w-9 h-9 rounded-xl bg-muted" />
+           <div className="flex-1 space-y-2">
+             <div className="h-3 w-1/3 bg-muted rounded" />
+             <div className="h-3 w-1/2 bg-muted rounded" />
+           </div>
+           <div className="h-6 w-20 bg-muted rounded-md" />
+         </div>
+       </div>
+     ))}
+   </div>
+ ) : filteredContracts.length === 0 ? (
+   <div className="p-10">
+     <EmptyState
+       icon={FileText}
+       title="Nenhum contrato encontrado"
+       message={searchInput ? "Tente ajustar a busca ou remover filtros." : "Crie o primeiro contrato a partir de um negócio."}
+     />
+   </div>
+ ) : isMobile ? (
  <div className="divide-y divide-border">
  {filteredContracts.map(contract => (
  <div key={contract.id} className="p-4">
@@ -1058,7 +1345,7 @@ export function Rentals() {
  <div className="mt-0.5 text-xs text-muted-foreground truncate" title={contract.property_title}>{contract.property_title}</div>
  <div className="mt-2 flex items-center justify-between gap-3">
  <span className="text-sm font-bold text-foreground">{formatCurrency(contract.value || 0)}</span>
- <span className="text-xs text-muted-foreground whitespace-nowrap">Reajuste: {contract.nextAdjustment || '-'}</span>
+ <span className="text-xs text-muted-foreground whitespace-nowrap">Reajuste: {formatISODateBR(contract.next_adjustment ?? contract.nextAdjustment) || '-'}</span>
  </div>
  </div>
  </div>
@@ -1122,11 +1409,11 @@ export function Rentals() {
  <td className="px-6 py-4"><span className="text-sm font-bold text-foreground">{formatCurrency(contract.value || 0)}</span></td>
  <td className="px-6 py-4">
  <div className="flex items-center gap-1.5">
- <span className="text-xs font-bold text-foreground">{contract.index || (contract.type === 'venda' ? 'À Vista' : 'IGPM')}</span>
- {contract.autoIndex && <span className="text-[10px] font-bold text-primary-700 bg-primary-50 px-1.5 py-0.5 rounded border border-primary-100">Auto</span>}
+ <span className="text-xs font-bold text-foreground">{contract.adjust_index || contract.index || (contract.type === 'venda' ? 'À Vista' : 'IGPM')}</span>
+ {(contract.auto_adjust || contract.autoIndex) && <span className="text-[10px] font-bold text-primary-700 bg-primary-50 px-1.5 py-0.5 rounded border border-primary-100">Auto</span>}
  </div>
  </td>
- <td className="px-6 py-4"><span className="text-sm text-muted-foreground">{contract.nextAdjustment || '-'}</span></td>
+ <td className="px-6 py-4"><span className="text-sm text-muted-foreground">{formatISODateBR(contract.next_adjustment ?? contract.nextAdjustment) || '-'}</span></td>
  <td className="px-6 py-4"><span className="px-2.5 py-1 bg-status-ok-soft text-status-ok text-[11px] font-bold uppercase tracking-wider rounded-md border border-status-ok/20">{contract.status}</span></td>
  <td className="px-6 py-4">
  <div className="flex items-center justify-end gap-2">
