@@ -33,7 +33,7 @@ import { useFocusMode } from "../context/FocusModeContext";
 import { documentService, DocumentDTO } from "../services/document.service";
 import { useViewPreferences } from "../context/ViewPreferencesContext";
 import { MultiSelectTagPicker } from "../components/MultiSelectTagPicker";
-import { DocumentPreviewBody } from "../components/documents/DocumentPreviewBody";
+import { DocumentViewerDialog } from "../components/DocumentViewerDialog";
 import { DocumentGridCard } from "../components/documents/DocumentGridCard";
 import {
  DocumentFolderTree,
@@ -599,18 +599,20 @@ function DocumentDetailDrawer({
  const [notes, setNotes] = useState(doc.notes ?? "");
  const [tags, setTags] = useState<string[]>(doc.tags ?? []);
  const [presignedUrl, setPresignedUrl] = useState<string | null>(null);
+ const [viewerOpen, setViewerOpen] = useState(false);
 
  useEffect(() => {
  setName(doc.name);
  setNotes(doc.notes ?? "");
  setTags(doc.tags ?? []);
+ setViewerOpen(false);
  }, [doc.id, doc.name, doc.notes, doc.tags]);
 
- // Resolve a short-lived presigned URL so the preview panel can render the
- // file directly without leaking storage credentials in the markup. Always
- // attempt the lookup even when `doc.fileUrl` is empty — the backend can
- // recover the Clicksign signed-PDF URL on contract-linked documents during
- // the race between envelope_finished and the persist subscriber finishing.
+ // Resolve a short-lived presigned URL so the standard DocumentViewerDialog
+ // can render the file. Always attempt the lookup even when `doc.fileUrl`
+ // is empty — the backend can recover the Clicksign signed-PDF URL on
+ // contract-linked documents during the race between envelope_finished and
+ // the persist subscriber finishing.
  useEffect(() => {
  let cancelled = false;
  setPresignedUrl(null);
@@ -629,6 +631,9 @@ function DocumentDetailDrawer({
  cancelled = true;
  };
  }, [doc.id, doc.fileUrl, doc.status]);
+
+ const previewUrl = presignedUrl ?? doc.fileUrl ?? "";
+ const canPreview = !!previewUrl;
 
  const baseline = useMemo(
  () => ({
@@ -712,15 +717,29 @@ function DocumentDetailDrawer({
  </div>
  </div>
 
- {/* Preview */}
- <div className="min-h-[320px] h-[40vh] border border-border rounded-xl overflow-hidden">
- <DocumentPreviewBody
- url={presignedUrl ?? doc.fileUrl ?? ""}
- fileType={doc.fileType}
- fileName={doc.name}
- className="h-full bg-muted"
- />
+ {/* Preview placeholder + CTA — opens the standard DocumentViewerDialog
+ used elsewhere (DocumentationTab, Messages, PortalDealDetail). Keeps the
+ file rendering logic centralized in one component instead of duplicating
+ a viewer per page. */}
+ <button
+ type="button"
+ onClick={() => canPreview && setViewerOpen(true)}
+ disabled={!canPreview}
+ className={clsx(
+ "w-full border border-border rounded-xl p-6 flex flex-col items-center justify-center gap-3 transition-colors",
+ canPreview ? "bg-muted hover:bg-card cursor-pointer" : "bg-muted opacity-60 cursor-not-allowed",
+ )}
+ >
+ <FileText className="w-10 h-10 text-muted-foreground" />
+ <div className="text-center">
+ <p className="text-sm font-bold text-foreground">
+ {canPreview ? "Visualizar arquivo" : "Arquivo ainda não disponível"}
+ </p>
+ <p className="text-xs text-muted-foreground mt-0.5">
+ {doc.fileType || "—"} · {formatFileSize(doc.fileSize, doc.status)}
+ </p>
  </div>
+ </button>
 
  {/* Metadata */}
  <div className="grid grid-cols-2 gap-4 bg-muted p-4 rounded-xl">
@@ -782,6 +801,16 @@ function DocumentDetailDrawer({
  <Trash2 className="w-4 h-4" />
  </button>
  </div>
+
+ {/* Canonical document viewer (PDF / image / DOCX) — same component used
+ by the Esteira Digital and the portal so behavior stays consistent. */}
+ <DocumentViewerDialog
+ open={viewerOpen}
+ onOpenChange={setViewerOpen}
+ url={previewUrl}
+ title={doc.name}
+ contentType={doc.fileType}
+ />
  </ExpandableSidePanel>
  );
 }
