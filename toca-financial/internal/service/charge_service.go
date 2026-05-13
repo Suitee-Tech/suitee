@@ -2,9 +2,12 @@ package service
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"strings"
 	"time"
 
+	"github.com/oginoino/toca/pkg/clients"
 	"github.com/oginoino/toca/pkg/domain/valueobjects"
 	"github.com/oginoino/toca/toca-financial/internal/domain"
 	"github.com/oginoino/toca/toca-financial/internal/domain/charge"
@@ -15,11 +18,34 @@ type ChargeService struct {
 	repo             charge.RepositoryInterface
 	paymentSvc       *PaymentService
 	rentalConfigRepo rental_charge_config.Repository
+	commClient       chargeNotifier
+	crmClient        chargePartyLookup
+}
+
+// chargeNotifier and chargePartyLookup are narrow surfaces of the comm and
+// CRM clients respectively. Defining them as local interfaces keeps the
+// service unit-testable with stubs without pulling the full client SDKs.
+type chargeNotifier interface {
+	SendNotification(ctx context.Context, req clients.SendNotificationRequest) error
+	PushInAppNotification(ctx context.Context, accountID string, req clients.PushNotificationRequest) error
+}
+
+type chargePartyLookup interface {
+	GetLead(ctx context.Context, tenantID, leadID string) (*clients.LeadDTO, error)
 }
 
 func NewChargeService(repo charge.RepositoryInterface, paymentSvc *PaymentService, rentalConfigRepo rental_charge_config.Repository) *ChargeService {
 	return &ChargeService{repo: repo, paymentSvc: paymentSvc, rentalConfigRepo: rentalConfigRepo}
 }
+
+// SetCommClient wires the messaging service used by Notify. Nil-safe: when
+// unset, Notify falls back to a no-op so admin UI flows that don't need
+// outbound messaging (tests, dev environments) still work.
+func (s *ChargeService) SetCommClient(c chargeNotifier) { s.commClient = c }
+
+// SetCrmClient wires the lead lookup used to resolve the payer's contact
+// info (name/email/phone/account_id) when sending reminders. Nil-safe.
+func (s *ChargeService) SetCrmClient(c chargePartyLookup) { s.crmClient = c }
 
 func (s *ChargeService) Create(ctx context.Context, contractID, tenantPartyID, ownerID, propertyID, tenantID string, chargeType charge.ChargeType, description, referenceMonth string, amount float64, dueDate time.Time) (*charge.Charge, error) {
 	return s.CreateWithRefs(ctx, contractID, "", "", tenantPartyID, ownerID, propertyID, tenantID, chargeType, description, referenceMonth, amount, dueDate)
@@ -180,4 +206,260 @@ func (s *ChargeService) ListOverdue(ctx context.Context, tenantID string) ([]*ch
 
 func (s *ChargeService) ListInternalCharges(ctx context.Context, dealID, accountID, role string) ([]*charge.Charge, error) {
 	return s.repo.ListByDealAndCustomer(ctx, dealID, accountID, role)
+}
+
+// NotifyResult summarises the dispatch attempt for a single charge so the
+// HTTP layer can surface which channels actually went through and which
+// were skipped (e.g. lead has no email on file).
+type NotifyResult struct {
+	ChargeID     string   `json:"charge_id"`
+	Recipient    string   `json:"recipient,omitempty"`
+	Channels     []string `json:"channels_sent"`
+	SkippedNotes []string `json:"skipped,omitempty"`
+}
+
+// NotifyOptions tweaks how Notify renders and credits the message. Both
+// fields are optional; zero values mean "use defaults" — the message body
+// falls back to the built-in template and the audit entry is credited to
+// the empty SentBy.
+type NotifyOptions struct {
+	// Template, when set, overrides the built-in body. Supports the
+	// placeholders documented on renderChargeTemplate (e.g. {tenant_name},
+	// {amount}, {due_date}, {total_amount}, {payment_url}, {days_overdue},
+	// {description}). Unknown placeholders are left as-is so operators see
+	// their typo verbatim.
+	Template string
+	// SentBy attributes the dispatch in RemindersSent. Convention:
+	//   "user:<account_id>"   manual click in the admin UI
+	//   "rule:<rule_id>"      auto-régua tick
+	//   ""                    legacy / unknown
+	SentBy string
+	// SentByLabel is the human-readable snapshot of the actor (operator
+	// name, rule name, etc.) at the moment of dispatch. Persisted on the
+	// audit so the UI stays meaningful even when the underlying broker /
+	// rule is later removed or renamed.
+	SentByLabel string
+	// Channels narrows the dispatch to a specific subset (e.g. ["email"]).
+	// Nil/empty means "use every channel available on the lead" which is
+	// the legacy behaviour the manual Notify button gives.
+	Channels []string
+}
+
+// Notify is the legacy entry point — kept for the manual "Notificar" button
+// and any existing caller that doesn't care about template customisation.
+// It delegates to NotifyWithOptions with zero options.
+func (s *ChargeService) Notify(ctx context.Context, tenantID, chargeID string) (*NotifyResult, error) {
+	return s.NotifyWithOptions(ctx, tenantID, chargeID, NotifyOptions{})
+}
+
+// NotifyWithOptions resolves the charge's payer lead via the CRM client and
+// pushes a reminder through the available channels: email + in-app when an
+// account_id exists. Best-effort: each channel failure is recorded in
+// SkippedNotes so the operator sees what happened without the whole call
+// failing.
+//
+// When opts.Template is set, the message body is rendered from it with
+// placeholders substituted (see renderChargeTemplate). When opts.SentBy is
+// set, it's persisted on the audit entry so we can tell apart manual
+// clicks from auto-régua ticks.
+func (s *ChargeService) NotifyWithOptions(ctx context.Context, tenantID, chargeID string, opts NotifyOptions) (*NotifyResult, error) {
+	c, err := s.repo.GetByID(ctx, tenantID, chargeID)
+	if err != nil {
+		return nil, err
+	}
+	if c == nil {
+		return nil, errors.New("charge not found")
+	}
+	if c.Status == charge.StatusPaid || c.Status == charge.StatusCancelled {
+		return nil, fmt.Errorf("cannot notify a %s charge", strings.ToLower(string(c.Status)))
+	}
+
+	result := &NotifyResult{ChargeID: c.ID}
+
+	if s.commClient == nil {
+		return result, errors.New("comm client not configured")
+	}
+
+	// Resolve the payer (lead). Without a CRM client we can still try to send
+	// to a fallback contact via a notes field, but that's brittle — for now
+	// we bail out with a helpful error so the operator knows why.
+	if s.crmClient == nil {
+		return result, errors.New("crm client not configured")
+	}
+	if c.TenantPartyID == "" {
+		return result, errors.New("charge has no tenant_party_id; cannot resolve payer")
+	}
+	lead, err := s.crmClient.GetLead(ctx, tenantID, c.TenantPartyID)
+	if err != nil || lead == nil {
+		return result, fmt.Errorf("failed to load payer lead: %w", err)
+	}
+
+	subject := buildChargeNotifySubject(c)
+	var body string
+	if strings.TrimSpace(opts.Template) != "" {
+		body = renderChargeTemplate(opts.Template, c, lead)
+	} else {
+		body = buildChargeNotifyBody(c, lead.Name)
+	}
+
+	allowChannel := func(name string) bool {
+		if len(opts.Channels) == 0 {
+			return true
+		}
+		for _, c := range opts.Channels {
+			if c == name {
+				return true
+			}
+		}
+		return false
+	}
+
+	// Email — only attempted when the lead has one. We accept that some
+	// leads are phone-only (WhatsApp-first) and skip silently with a note.
+	if allowChannel("email") {
+		if strings.TrimSpace(lead.Email) != "" {
+			err := s.commClient.SendNotification(ctx, clients.SendNotificationRequest{
+				Type:      "email",
+				Recipient: lead.Email,
+				Subject:   subject,
+				Content:   body,
+			})
+			if err != nil {
+				result.SkippedNotes = append(result.SkippedNotes, fmt.Sprintf("email: %s", err.Error()))
+			} else {
+				result.Channels = append(result.Channels, "email")
+				result.Recipient = lead.Email
+			}
+		} else {
+			result.SkippedNotes = append(result.SkippedNotes, "email: lead has no email on file")
+		}
+	}
+
+	// In-app push — only when the lead has been onboarded to the client
+	// portal (account_id present).
+	if allowChannel("in_app") {
+		if strings.TrimSpace(lead.AccountID) != "" {
+			err := s.commClient.PushInAppNotification(ctx, lead.AccountID, clients.PushNotificationRequest{
+				AccountID: lead.AccountID,
+				Title:     subject,
+				Message:   body,
+				Type:      "charge_reminder",
+				Data: map[string]string{
+					"charge_id":   c.ID,
+					"contract_id": c.ContractID,
+				},
+			})
+			if err != nil {
+				result.SkippedNotes = append(result.SkippedNotes, fmt.Sprintf("in_app: %s", err.Error()))
+			} else {
+				result.Channels = append(result.Channels, "in_app")
+			}
+		} else {
+			result.SkippedNotes = append(result.SkippedNotes, "in_app: lead has no account_id")
+		}
+	}
+
+	// WhatsApp — provider integration pending in the comm service. We
+	// record the intent in SkippedNotes so the audit makes it obvious the
+	// channel was requested but not actually delivered, instead of silently
+	// dropping the rule's configuration.
+	if allowChannel("whatsapp") && len(opts.Channels) > 0 {
+		result.SkippedNotes = append(result.SkippedNotes, "whatsapp: channel not implemented in comm service yet")
+	}
+
+	if len(result.Channels) == 0 {
+		return result, errors.New("no channels delivered the reminder")
+	}
+
+	// Audit: append the dispatch to the charge so the UI can show "3
+	// lembretes enviados, último em 12/05" and the operator gets a soft
+	// warning before triggering a duplicate within 24h.
+	c.RemindersSent = append(c.RemindersSent, charge.ReminderEntry{
+		SentAt:      time.Now(),
+		Channels:    append([]string(nil), result.Channels...),
+		Recipient:   result.Recipient,
+		SentBy:      opts.SentBy,
+		SentByLabel: opts.SentByLabel,
+	})
+	c.UpdatedAt = time.Now()
+	if err := s.repo.Update(ctx, c); err != nil {
+		// We've already sent the reminder; surface the persistence failure
+		// to the caller but don't pretend the send didn't happen.
+		return result, fmt.Errorf("reminder sent but audit persist failed: %w", err)
+	}
+	return result, nil
+}
+
+func buildChargeNotifySubject(c *charge.Charge) string {
+	switch c.Status {
+	case charge.StatusOverdue:
+		return fmt.Sprintf("Cobrança em atraso — vencimento %s", c.DueDate.Format("02/01/2006"))
+	default:
+		return fmt.Sprintf("Lembrete de cobrança — vence em %s", c.DueDate.Format("02/01/2006"))
+	}
+}
+
+// buildChargeNotifyBody is the fallback body used when NotifyOptions.Template
+// is empty. Kept around so the manual "Notificar" click still has a sane
+// default message even before any Régua rules exist.
+func buildChargeNotifyBody(c *charge.Charge, payerName string) string {
+	greeting := "Olá"
+	if strings.TrimSpace(payerName) != "" {
+		greeting = "Olá " + payerName
+	}
+	amount := fmt.Sprintf("R$ %.2f", c.TotalAmount.Float())
+	statusText := "vence em " + c.DueDate.Format("02/01/2006")
+	if c.Status == charge.StatusOverdue {
+		statusText = "venceu em " + c.DueDate.Format("02/01/2006")
+	}
+	body := fmt.Sprintf("%s, sua cobrança de %s %s.", greeting, amount, statusText)
+	if strings.TrimSpace(c.PaymentURL) != "" {
+		body += " Pague online: " + c.PaymentURL
+	}
+	if strings.TrimSpace(c.Description) != "" {
+		body += " Referência: " + c.Description + "."
+	}
+	return body
+}
+
+// renderChargeTemplate substitutes the placeholders supported by the Régua
+// UI into the operator-defined template. We intentionally use a tiny
+// {placeholder} grammar instead of text/template so the UI can be a plain
+// textarea — operators don't write Go template syntax.
+//
+// Supported placeholders (all optional; unknown tokens are left as-is so
+// a typo is surfaced verbatim instead of being silently dropped):
+//   - {tenant_name}    payer's name from CRM
+//   - {amount}         base amount in R$
+//   - {total_amount}   amount + late_fee + interest - discount in R$
+//   - {due_date}       due date formatted DD/MM/YYYY
+//   - {description}    description set on the charge
+//   - {payment_url}    AbacatePay/PIX link when present
+//   - {days_overdue}   integer days past due (negative or 0 if not yet due)
+func renderChargeTemplate(template string, c *charge.Charge, lead *clients.LeadDTO) string {
+	now := time.Now()
+	days := int(now.Sub(c.DueDate).Hours() / 24)
+	values := map[string]string{
+		"{tenant_name}":  firstNonEmptyStr(lead.Name, lead.DisplayID, ""),
+		"{amount}":       fmt.Sprintf("R$ %.2f", c.Amount.Float()),
+		"{total_amount}": fmt.Sprintf("R$ %.2f", c.TotalAmount.Float()),
+		"{due_date}":     c.DueDate.Format("02/01/2006"),
+		"{description}":  c.Description,
+		"{payment_url}":  c.PaymentURL,
+		"{days_overdue}": fmt.Sprintf("%d", days),
+	}
+	out := template
+	for k, v := range values {
+		out = strings.ReplaceAll(out, k, v)
+	}
+	return out
+}
+
+func firstNonEmptyStr(values ...string) string {
+	for _, v := range values {
+		if strings.TrimSpace(v) != "" {
+			return v
+		}
+	}
+	return ""
 }

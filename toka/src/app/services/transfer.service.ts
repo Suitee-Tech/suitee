@@ -23,10 +23,22 @@ export interface OwnerTransfer {
  net_amount: number;
  status: string;
  processed_at?: string;
+ approved_at?: string;
+ approved_by?: string;
+ processed_by?: string;
+ history?: TransferHistoryEntry[];
  bank_account?: string;
  notes?: string;
  created_at: string;
  updated_at: string;
+}
+
+export interface TransferHistoryEntry {
+ at: string;
+ action: 'created' | 'approved' | 'processed' | 'cancelled';
+ actor?: string;
+ actor_label?: string;
+ note?: string;
 }
 
 export interface CreateTransferDTO {
@@ -69,6 +81,14 @@ class TransferService {
  async process(id: string) {
  const response = await api.post<{ data: OwnerTransfer }>(`${this.baseUrl}/${id}/process`, {});
  return response.data;
+ }
+
+ // Returns the PDF as a Blob ready for download. Uses the api axios instance
+ // so the auth/tenant headers are attached. Caller is responsible for
+ // turning the blob into an object URL and triggering the browser download.
+ async downloadReceipt(id: string): Promise<Blob> {
+ const response = await api.get(`${this.baseUrl}/${id}/receipt`, { responseType: 'blob' });
+ return response.data as Blob;
  }
 }
 

@@ -1,11 +1,14 @@
 package handlers
 
 import (
+	"fmt"
+	"net/http"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/oginoino/toca/pkg/clients"
 	"github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/response"
 	"github.com/oginoino/toca/pkg/validation"
@@ -17,11 +20,26 @@ import (
 var _ = transfer.OwnerTransfer{}
 
 type TransferHandler struct {
-	service *service.TransferService
+	service    *service.TransferService
+	dealClient *clients.DealClient
+	crmClient  *clients.CrmClient
 }
 
-func NewTransferHandler(service *service.TransferService) *TransferHandler {
-	return &TransferHandler{service: service}
+func NewTransferHandler(svc *service.TransferService) *TransferHandler {
+	return &TransferHandler{service: svc}
+}
+
+// SetDealClient wires an optional deal client so the receipt PDF can include
+// real owner/tenant names and the contract's denormalised data. Nil-safe:
+// without it the PDF still renders, just with raw IDs.
+func (h *TransferHandler) SetDealClient(dc *clients.DealClient) {
+	h.dealClient = dc
+}
+
+// SetCrmClient wires an optional CRM client used by the receipt PDF to
+// resolve the property owner's name (and other contact details). Nil-safe.
+func (h *TransferHandler) SetCrmClient(cc *clients.CrmClient) {
+	h.crmClient = cc
 }
 
 type CreateTransferRequest struct {
@@ -240,7 +258,16 @@ func (h *TransferHandler) Approve(c *gin.Context) {
 		response.Forbidden(c, "tenant context required")
 		return
 	}
-	if err := h.service.Approve(c.Request.Context(), tenantID, id); err != nil {
+	// Capture the operator id + display name for the audit trail. Missing
+	// account_id (e.g. internal-key callers) falls back to "system" so the
+	// history stays interpretable. user_name comes from the JWT name claim
+	// when present.
+	actor, _ := context.GetAccountID(c.Request.Context())
+	if actor == "" {
+		actor = "system"
+	}
+	actorLabel, _ := context.GetUserName(c.Request.Context())
+	if err := h.service.Approve(c.Request.Context(), tenantID, id, actor, actorLabel); err != nil {
 		if err.Error() == "transfer not found" {
 			response.NotFound(c, err.Error())
 		} else if err.Error() == "transfer must be in PENDING status to approve" {
@@ -273,7 +300,12 @@ func (h *TransferHandler) Process(c *gin.Context) {
 		response.Forbidden(c, "tenant context required")
 		return
 	}
-	if err := h.service.Process(c.Request.Context(), tenantID, id); err != nil {
+	actor, _ := context.GetAccountID(c.Request.Context())
+	if actor == "" {
+		actor = "system"
+	}
+	actorLabel, _ := context.GetUserName(c.Request.Context())
+	if err := h.service.Process(c.Request.Context(), tenantID, id, actor, actorLabel); err != nil {
 		if err.Error() == "transfer not found" {
 			response.NotFound(c, err.Error())
 		} else if err.Error() == "transfer must be in APPROVED status to process" {
@@ -284,4 +316,64 @@ func (h *TransferHandler) Process(c *gin.Context) {
 		return
 	}
 	response.Success(c, "Transfer processed successfully", nil)
+}
+
+// Receipt godoc
+// @Summary      Download transfer receipt PDF
+// @Description  Returns the "Demonstrativo de Repasse" as a PDF for download.
+// @Tags         transfers
+// @Produce      application/pdf
+// @Security     BearerAuth
+// @Param        id path string true "Transfer ID"
+// @Success      200  {file}  binary
+// @Failure      404  {object}  response.Response
+// @Failure      500  {object}  response.Response
+// @Router       /transfers/{id}/receipt [get]
+func (h *TransferHandler) Receipt(c *gin.Context) {
+	id := c.Param("id")
+	tenantID, err := context.GetTenantID(c.Request.Context())
+	if err != nil {
+		response.Forbidden(c, "tenant context required")
+		return
+	}
+	t, err := h.service.GetByID(c.Request.Context(), tenantID, id)
+	if err != nil || t == nil {
+		response.NotFound(c, "transfer not found")
+		return
+	}
+
+	rctx := service.TransferReceiptContext{Transfer: t}
+	// Best-effort enrichment. We swallow lookup errors so the receipt still
+	// renders for legacy contracts/leads that the upstream services can't
+	// resolve — the PDF degrades to raw IDs, never to a 500.
+	if h.dealClient != nil && t.ContractID != "" {
+		if cdto, derr := h.dealClient.GetContract(c.Request.Context(), tenantID, t.ContractID); derr == nil && cdto != nil {
+			rctx.TenantName = cdto.Client
+			rctx.PropertyTitle = cdto.PropertyTitle
+		}
+	}
+	if h.crmClient != nil && t.OwnerID != "" {
+		if owner, oerr := h.crmClient.GetLead(c.Request.Context(), tenantID, t.OwnerID); oerr == nil && owner != nil {
+			rctx.OwnerName = owner.Name
+			rctx.OwnerDocument = owner.Documentation
+		}
+	}
+
+	pdf, err := service.RenderTransferReceiptPDF(rctx)
+	if err != nil {
+		response.InternalServerError(c, err.Error())
+		return
+	}
+
+	filename := fmt.Sprintf("repasse_%s_%s.pdf", strings.ReplaceAll(t.ReferenceMonth, "/", "-"), shortID(t.ID))
+	c.Header("Content-Type", "application/pdf")
+	c.Header("Content-Disposition", `attachment; filename="`+filename+`"`)
+	c.Data(http.StatusOK, "application/pdf", pdf)
+}
+
+func shortID(s string) string {
+	if len(s) < 8 {
+		return s
+	}
+	return s[:8]
 }

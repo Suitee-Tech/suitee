@@ -34,7 +34,12 @@ func (s *TransferService) GetByID(ctx context.Context, tenantID, id string) (*tr
 	return t, nil
 }
 
-func (s *TransferService) Approve(ctx context.Context, tenantID, id string) error {
+// Approve transitions the transfer state and persists the actor + history
+// entry alongside the status change. actorLabel is the human-readable
+// snapshot of the operator name at the moment of the click — captured by
+// the handler from the JWT user_name claim so the audit doesn't depend on
+// broker records still existing later.
+func (s *TransferService) Approve(ctx context.Context, tenantID, id, actor, actorLabel string) error {
 	t, err := s.repo.GetByID(ctx, tenantID, id)
 	if err != nil {
 		return err
@@ -42,13 +47,13 @@ func (s *TransferService) Approve(ctx context.Context, tenantID, id string) erro
 	if t == nil {
 		return fmt.Errorf("transfer not found")
 	}
-	if t.Status != transfer.StatusPending {
-		return fmt.Errorf("transfer must be in PENDING status to approve")
+	if err := t.Approve(actor, actorLabel); err != nil {
+		return err
 	}
-	return s.repo.UpdateStatus(ctx, tenantID, id, transfer.StatusApproved)
+	return s.repo.Update(ctx, t)
 }
 
-func (s *TransferService) Process(ctx context.Context, tenantID, id string) error {
+func (s *TransferService) Process(ctx context.Context, tenantID, id, actor, actorLabel string) error {
 	t, err := s.repo.GetByID(ctx, tenantID, id)
 	if err != nil {
 		return err
@@ -56,10 +61,10 @@ func (s *TransferService) Process(ctx context.Context, tenantID, id string) erro
 	if t == nil {
 		return fmt.Errorf("transfer not found")
 	}
-	if t.Status != transfer.StatusApproved {
-		return fmt.Errorf("transfer must be in APPROVED status to process")
+	if err := t.Process(actor, actorLabel); err != nil {
+		return err
 	}
-	return s.repo.UpdateStatus(ctx, tenantID, id, transfer.StatusProcessed)
+	return s.repo.Update(ctx, t)
 }
 
 func (s *TransferService) List(ctx context.Context, tenantID, contractID, ownerID, status, referenceMonth string, limit, offset int64) ([]*transfer.OwnerTransfer, int64, error) {
