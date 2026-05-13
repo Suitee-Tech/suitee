@@ -75,11 +75,6 @@ const STATUS_CONFIG: Record<
  color: "bg-muted text-muted-foreground border-border",
  icon: <File className="w-3 h-3" />,
  },
- pendente: {
- label: "Pendente",
- color: "bg-status-warning-soft text-status-warning border-status-warning/30",
- icon: <Clock className="w-3 h-3" />,
- },
  pendente_assinatura: {
  label: "Aguardando Assinatura",
  color: "bg-status-warning-soft text-status-warning border-status-warning/30",
@@ -612,11 +607,16 @@ function DocumentDetailDrawer({
  }, [doc.id, doc.name, doc.notes, doc.tags]);
 
  // Resolve a short-lived presigned URL so the preview panel can render the
- // file directly without leaking storage credentials in the markup.
+ // file directly without leaking storage credentials in the markup. Always
+ // attempt the lookup even when `doc.fileUrl` is empty — the backend can
+ // recover the Clicksign signed-PDF URL on contract-linked documents during
+ // the race between envelope_finished and the persist subscriber finishing.
  useEffect(() => {
  let cancelled = false;
  setPresignedUrl(null);
- if (!doc.fileUrl) return;
+ // Skip pure rascunhos that never had any file attached — the backend
+ // has nothing to return and the empty state is the right UX.
+ if (doc.status === "rascunho" && !doc.fileUrl) return;
  (async () => {
  try {
  const url = await documentService.getPresignedDownloadUrl(doc.id);
@@ -628,7 +628,7 @@ function DocumentDetailDrawer({
  return () => {
  cancelled = true;
  };
- }, [doc.id, doc.fileUrl]);
+ }, [doc.id, doc.fileUrl, doc.status]);
 
  const baseline = useMemo(
  () => ({

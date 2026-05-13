@@ -306,6 +306,25 @@ func (s *ContractService) GetContract(ctx context.Context, tenantID, id string) 
 	return c, nil
 }
 
+// GetSignedDocumentURL returns the external Clicksign URL stored on the
+// contract when MarkSignedExternally processed the envelope_finished event.
+// Used by DocumentService.GetDownloadURL as a recovery path when the local
+// Supabase copy is missing — empty string when no signed URL is available.
+// Satisfies the ContractSignedURLLookup interface in document_service.go.
+func (s *ContractService) GetSignedDocumentURL(ctx context.Context, tenantID, contractID string) (string, error) {
+	if tenantID == "" || contractID == "" {
+		return "", nil
+	}
+	c, err := s.contractRepo.GetByID(ctx, tenantID, contractID)
+	if err != nil {
+		return "", err
+	}
+	if c == nil {
+		return "", nil
+	}
+	return c.SignedDocumentURL, nil
+}
+
 func (s *ContractService) SignContract(ctx context.Context, tenantID, contractID, signatoryID, signature string) (*contract.Contract, error) {
 	c, err := s.contractRepo.GetByID(ctx, tenantID, contractID)
 	if err != nil {
