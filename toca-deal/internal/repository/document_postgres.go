@@ -157,6 +157,35 @@ func (r *documentPostgresRepository) List(ctx context.Context, tenantID string, 
 		args = append(args, string(filters.Source))
 		argN++
 	}
+	if q := strings.TrimSpace(filters.Q); q != "" {
+		// ILIKE against name AND notes — operators typed in the Central
+		// de Documentos search box should find documents by their human
+		// label or by a snippet from the notes field. % wraps below.
+		where = append(where, fmt.Sprintf(
+			"((metadata->>'name') ILIKE $%d OR (metadata->>'notes') ILIKE $%d)",
+			argN, argN,
+		))
+		args = append(args, "%"+q+"%")
+		argN++
+	}
+	if len(filters.Tags) > 0 {
+		// OR semantics: match documents whose tags[] contains any of the
+		// supplied values. Built as a list of `metadata->'tags' ? $N`
+		// checks because the `?` operator takes a single text and avoids
+		// the need to import lib/pq just to pass a string array.
+		ors := make([]string, 0, len(filters.Tags))
+		for _, tag := range filters.Tags {
+			if tag == "" {
+				continue
+			}
+			ors = append(ors, fmt.Sprintf("(metadata->'tags') ? $%d", argN))
+			args = append(args, tag)
+			argN++
+		}
+		if len(ors) > 0 {
+			where = append(where, "("+strings.Join(ors, " OR ")+")")
+		}
+	}
 
 	whereSQL := "WHERE " + strings.Join(where, " AND ")
 
@@ -243,4 +272,33 @@ func (r *documentPostgresRepository) Search(ctx context.Context, tenantID, query
 	}
 
 	return out, total, nil
+}
+
+// DistinctTags returns the alphabetical set of every tag value currently in
+// use within the tenant. Implemented with jsonb_array_elements_text so the
+// query stays scoped to the documents table — no separate tags table needed.
+func (r *documentPostgresRepository) DistinctTags(ctx context.Context, tenantID string) ([]string, error) {
+	rows, err := r.db.QueryContext(ctx, `
+		SELECT DISTINCT tag
+		FROM deal.documents,
+		     jsonb_array_elements_text(COALESCE(metadata->'tags', '[]'::jsonb)) AS tag
+		WHERE tenant_id = $1 AND deleted_at IS NULL
+		ORDER BY tag ASC
+	`, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]string, 0)
+	for rows.Next() {
+		var tag string
+		if err := rows.Scan(&tag); err != nil {
+			return nil, err
+		}
+		if strings.TrimSpace(tag) == "" {
+			continue
+		}
+		out = append(out, tag)
+	}
+	return out, rows.Err()
 }

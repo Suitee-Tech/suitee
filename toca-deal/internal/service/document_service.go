@@ -1,7 +1,10 @@
 package service
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"io"
 	"net/http"
@@ -72,6 +75,14 @@ func (s *DocumentService) Update(ctx context.Context, d *document.Document) erro
 	if d.FileType == "" {
 		d.FileType = existing.FileType
 	}
+	// Preserve UploadedBy / UploadDate on metadata-only edits (rename, tag,
+	// notes). Without this guard, a partial PUT zeroes the provenance stamp.
+	if d.UploadedBy == "" {
+		d.UploadedBy = existing.UploadedBy
+	}
+	if d.UploadDate.IsZero() {
+		d.UploadDate = existing.UploadDate
+	}
 	// Preserve contract linkage
 	if d.ContractID == "" {
 		d.ContractID = existing.ContractID
@@ -80,6 +91,7 @@ func (s *DocumentService) Update(ctx context.Context, d *document.Document) erro
 		d.EntityID = existing.EntityID
 		d.EntityType = existing.EntityType
 	}
+	d.UpdatedAt = time.Now()
 	return s.repo.Update(ctx, d)
 }
 
@@ -187,7 +199,18 @@ func (s *DocumentService) SyncFromContractStatus(ctx context.Context, tenantID, 
 // (or any operator-uploaded document) is already linked. Used by
 // ContractService.CreateContract so the Central de Documentos always shows
 // contracts even before the operator uploads a file.
-func (s *DocumentService) EnsureForContract(ctx context.Context, tenantID, contractID, dealID, name string) error {
+//
+// uploadedBy stamps the actor that triggered the placeholder creation —
+// typically the operator's user id from the request context, or "system"
+// when called from a webhook recovery path. Without this stamp the
+// Central de Documentos rendered "Enviado por: undefined" because the
+// frontend has nothing to fall back to.
+//
+// FileType is pre-set to the DOCX mime since the contract draft is always
+// generated from a .docx template; it will be overwritten by Upload() when
+// the actual bytes land (and again when PersistSignedContractPDF replaces
+// the draft with the signed PDF).
+func (s *DocumentService) EnsureForContract(ctx context.Context, tenantID, contractID, dealID, name, uploadedBy string) error {
 	if contractID == "" || tenantID == "" {
 		return nil
 	}
@@ -199,6 +222,10 @@ func (s *DocumentService) EnsureForContract(ctx context.Context, tenantID, contr
 		return nil
 	}
 	_ = dealID // reserved for future use — Document has no first-class deal id field today
+	if uploadedBy == "" {
+		uploadedBy = "system"
+	}
+	now := time.Now()
 	d := &document.Document{
 		ID:         uuid.NewString(),
 		TenantID:   tenantID,
@@ -209,10 +236,93 @@ func (s *DocumentService) EnsureForContract(ctx context.Context, tenantID, contr
 		ContractID: contractID,
 		EntityID:   contractID,
 		EntityType: document.EntityContract,
-		CreatedAt:  time.Now(),
-		UpdatedAt:  time.Now(),
+		FileType:   "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+		UploadedBy: uploadedBy,
+		UploadDate: now,
+		Signers:    []document.DocumentSigner{},
+		Tags:       []string{},
+		Version:    1,
+		CreatedAt:  now,
+		UpdatedAt:  now,
 	}
 	return s.repo.Create(ctx, d)
+}
+
+// UploadDocxForContract persists the contract's DOCX bytes to MinIO and
+// updates the linked Document row so the Central de Documentos surfaces a
+// downloadable draft (file_size, file_url, file_type) instead of the empty
+// placeholder. Called from ContractService.CreateContract / UpdateContract
+// whenever contract.Content is populated by the operator.
+//
+// Idempotent on content hash: a SHA-256 of the bytes is embedded in the
+// storage key, so retries with the same content skip the upload. Skipped
+// outright once the document has crossed into pendente_assinatura /
+// assinado — at that point the signed PDF (or the canonical envelope at
+// Clicksign) is the source of truth, not the draft.
+func (s *DocumentService) UploadDocxForContract(ctx context.Context, tenantID, contractID string, docxBytes []byte, uploadedBy string) error {
+	if len(docxBytes) == 0 || tenantID == "" || contractID == "" {
+		return nil
+	}
+	if s.storage == nil {
+		return fmt.Errorf("storage service not configured")
+	}
+
+	docs, err := s.repo.ListByContract(ctx, contractID, tenantID)
+	if err != nil {
+		return fmt.Errorf("list documents for contract %s: %w", contractID, err)
+	}
+	var d *document.Document
+	for _, x := range docs {
+		if x.Category == document.CategoryContrato {
+			d = x
+			break
+		}
+	}
+	if d == nil {
+		name := fmt.Sprintf("Contrato %s", contractID)
+		if err := s.EnsureForContract(ctx, tenantID, contractID, "", name, uploadedBy); err != nil {
+			return fmt.Errorf("ensure document for contract %s: %w", contractID, err)
+		}
+		docs, err = s.repo.ListByContract(ctx, contractID, tenantID)
+		if err != nil {
+			return fmt.Errorf("re-list documents for contract %s: %w", contractID, err)
+		}
+		for _, x := range docs {
+			if x.Category == document.CategoryContrato {
+				d = x
+				break
+			}
+		}
+		if d == nil {
+			return fmt.Errorf("contract document missing after EnsureForContract for %s", contractID)
+		}
+	}
+
+	// Once the envelope is in flight or signed, the DOCX is no longer the
+	// canonical artifact — bail rather than overwrite the signed PDF.
+	if d.Status == document.StatusAssinado ||
+		d.Status == document.StatusPendenteAssinatura ||
+		d.Status == document.StatusParcialmenteAssinado {
+		return nil
+	}
+
+	sum := sha256.Sum256(docxBytes)
+	hash := hex.EncodeToString(sum[:])
+	if d.StorageKey != "" && strings.Contains(d.StorageKey, hash[:16]) {
+		// Same content already persisted — webhook/handler retry.
+		return nil
+	}
+
+	if uploadedBy != "" {
+		d.UploadedBy = uploadedBy
+	}
+	filename := fmt.Sprintf("rascunho-%s-%s.docx", contractID, hash[:8])
+	contentType := "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+
+	if err := s.Upload(ctx, d, filename, contentType, int64(len(docxBytes)), bytes.NewReader(docxBytes)); err != nil {
+		return fmt.Errorf("upload contract docx: %w", err)
+	}
+	return s.repo.Update(ctx, d)
 }
 
 // PersistSignedContractPDF downloads the signed PDF from the URL Clicksign
@@ -244,9 +354,10 @@ func (s *DocumentService) PersistSignedContractPDF(ctx context.Context, tenantID
 	if d == nil {
 		// Placeholder was never created (createContract path didn't reach
 		// EnsureForContract). Create one now so we always have a Document
-		// row to attach the file to.
+		// row to attach the file to. "Clicksign" as uploadedBy because the
+		// only reason we'd be here is the signed-PDF webhook recovery.
 		name := fmt.Sprintf("Contrato %s", contractID)
-		if err := s.EnsureForContract(ctx, tenantID, contractID, "", name); err != nil {
+		if err := s.EnsureForContract(ctx, tenantID, contractID, "", name, "Clicksign"); err != nil {
 			return fmt.Errorf("ensure document for contract %s: %w", contractID, err)
 		}
 		docs, err = s.repo.ListByContract(ctx, contractID, tenantID)
@@ -294,6 +405,9 @@ func (s *DocumentService) PersistSignedContractPDF(ctx context.Context, tenantID
 	}
 	filename := fmt.Sprintf("contrato-assinado-%s.pdf", contractID)
 
+	// Stamp before Upload so the metadata bump uses the Clicksign identity
+	// even if Upload's UpdatedAt overwrites our local timestamp.
+	d.UploadedBy = "Clicksign"
 	if err := s.Upload(ctx, d, filename, contentType, resp.ContentLength, resp.Body); err != nil {
 		return fmt.Errorf("upload signed PDF: %w", err)
 	}
@@ -364,6 +478,13 @@ func (s *DocumentService) List(ctx context.Context, tenantID string, filters doc
 
 func (s *DocumentService) Search(ctx context.Context, tenantID, query string, limit, offset int64) ([]*document.Document, int64, error) {
 	return s.repo.Search(ctx, tenantID, query, limit, offset)
+}
+
+// ListKnownTags surfaces the distinct set of tag values used inside the
+// tenant. Backs the Central de Documentos tag autocomplete + the "Pastas
+// relevantes" sidebar.
+func (s *DocumentService) ListKnownTags(ctx context.Context, tenantID string) ([]string, error) {
+	return s.repo.DistinctTags(ctx, tenantID)
 }
 
 // ── Version management ──

@@ -121,10 +121,17 @@ export interface ContractDocument {
  signers: DocumentSigner[];
  expiresAt?: string;
  notes?: string;
+ // Free-form tag values surfaced from Document.tags. Drives the autocomplete
+ // chip filter in the Central de Documentos and the pinned/relevant
+ // folder list in the documents sidebar.
+ tags?: string[];
  // Populated once a file is actually attached (operator upload OR signed
  // PDF persisted from Clicksign). The Central de Documentos uses its
  // presence to decide whether to enable the download CTA.
  fileUrl?: string;
+ // Bookkeeping fields used by auto-save and audit views.
+ createdAt?: string;
+ updatedAt?: string;
 }
 
 import { usePermissionsContext } from "../../lib/permissions/PermissionsContext";
@@ -1643,7 +1650,10 @@ export function CRMProvider({ children }: { children: ReactNode }) {
  signers: (d.signers || []).map(s => ({ ...s, signedAt: s.signed_at })),
  expiresAt: d.expires_at,
  notes: d.notes,
+ tags: d.tags ?? [],
  fileUrl: d.file_url,
+ createdAt: d.created_at,
+ updatedAt: d.updated_at,
  });
 
  const fetchDocumentsByContract = async (contractId: string): Promise<ContractDocument[]> => {
