@@ -19,6 +19,13 @@ type RepositoryInterface interface {
 
 	// Search by name/tags
 	Search(ctx context.Context, tenantID, query string, limit, offset int64) ([]*Document, int64, error)
+
+	// DistinctTags returns every tag value currently in use by the tenant.
+	// Backs the Central de Documentos tag autocomplete / sidebar pinned
+	// folders. Order is alphabetical to keep UI rendering stable; counts
+	// are not exposed here because the page derives them client-side from
+	// the visible list slice.
+	DistinctTags(ctx context.Context, tenantID string) ([]string, error)
 }
 
 // ListFilters holds query parameters for listing documents
@@ -29,6 +36,12 @@ type ListFilters struct {
 	Category   Category
 	Status     DocumentStatus
 	Source     Source
-	Limit      int64
-	Offset     int64
+	// Q is a case-insensitive substring match against the document name
+	// (and notes, when populated). Empty string disables the filter.
+	Q string
+	// Tags is an OR set: a document matches when its tags[] array contains
+	// any of the values supplied. Empty slice disables the filter.
+	Tags   []string
+	Limit  int64
+	Offset int64
 }

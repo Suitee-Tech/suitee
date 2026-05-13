@@ -141,11 +141,25 @@ class DocumentService {
  category?: DocumentCategory;
  status?: DocumentStatus;
  source?: DocumentSource;
+ q?: string;
+ tags?: string[];
  limit?: number;
  offset?: number;
  }) {
- const response = await api.get<{ data: DocumentDTO[]; meta?: any }>(this.baseUrl, { params });
+ // tags are sent as a CSV — Gin's c.Query supports either `tags=a,b` or
+ // repeated `tag=a&tag=b`; the backend handler accepts both.
+ const { tags, ...rest } = params ?? {};
+ const merged: Record<string, unknown> = { ...rest };
+ if (tags && tags.length > 0) {
+ merged.tags = tags.join(',');
+ }
+ const response = await api.get<{ data: DocumentDTO[]; meta?: any }>(this.baseUrl, { params: merged });
  return response.data;
+ }
+
+ async listKnownTags(): Promise<string[]> {
+ const response = await api.get<{ data: string[] }>(`${this.baseUrl}/tags`);
+ return response.data?.data ?? [];
  }
 
  async getByContract(contractId: string) {
