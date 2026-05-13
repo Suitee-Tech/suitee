@@ -74,9 +74,15 @@ type Contract struct {
 	Client         string       `json:"client,omitempty" bson:"client,omitempty"`
 	Value          float64      `json:"value,omitempty" bson:"value,omitempty"`
 	CommissionPct  float64      `json:"commission_pct,omitempty" bson:"commission_pct,omitempty"`
-	AdjustIndex    string       `json:"adjust_index,omitempty" bson:"adjust_index,omitempty"`
-	AutoAdjust     bool         `json:"auto_adjust" bson:"auto_adjust"`
-	NextAdjustment string       `json:"next_adjustment,omitempty" bson:"next_adjustment,omitempty"`
+	// Per-contract financial rules. When set, override the global delinquency
+	// defaults (2% multa / 1% juros mês) so the admin UI can tune them per
+	// contract. Stored on the contract itself rather than on a separate config
+	// so they survive renewals/re-signatures of the same lease.
+	LateFeePct         float64 `json:"late_fee_pct,omitempty" bson:"late_fee_pct,omitempty"`
+	MonthlyInterestPct float64 `json:"monthly_interest_pct,omitempty" bson:"monthly_interest_pct,omitempty"`
+	AdjustIndex        string  `json:"adjust_index,omitempty" bson:"adjust_index,omitempty"`
+	AutoAdjust         bool    `json:"auto_adjust" bson:"auto_adjust"`
+	NextAdjustment     string  `json:"next_adjustment,omitempty" bson:"next_adjustment,omitempty"`
 
 	// External signature integration (Clicksign today; provider-agnostic).
 	// Populated when SendForSignature is called; cleared after a successful
@@ -111,10 +117,12 @@ type CreateContractRequest struct {
 	PropertyTitle  string       `json:"property_title"`
 	Client         string       `json:"client"`
 	Value          float64      `json:"value"`
-	CommissionPct  float64      `json:"commission_pct"`
-	AdjustIndex    string       `json:"adjust_index"`
-	AutoAdjust     bool         `json:"auto_adjust"`
-	NextAdjustment string       `json:"next_adjustment"`
+	CommissionPct      float64 `json:"commission_pct"`
+	LateFeePct         float64 `json:"late_fee_pct"`
+	MonthlyInterestPct float64 `json:"monthly_interest_pct"`
+	AdjustIndex        string  `json:"adjust_index"`
+	AutoAdjust         bool    `json:"auto_adjust"`
+	NextAdjustment     string  `json:"next_adjustment"`
 }
 
 type Signatory struct {

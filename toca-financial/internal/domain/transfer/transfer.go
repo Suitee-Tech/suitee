@@ -38,10 +38,31 @@ type OwnerTransfer struct {
 	NetAmount             float64     `json:"net_amount" bson:"net_amount"`
 	Status                Status      `json:"status" bson:"status"`
 	ProcessedAt           *time.Time  `json:"processed_at,omitempty" bson:"processed_at,omitempty"`
+	ApprovedAt            *time.Time  `json:"approved_at,omitempty" bson:"approved_at,omitempty"`
+	ApprovedBy            string      `json:"approved_by,omitempty" bson:"approved_by,omitempty"`
+	ProcessedBy           string      `json:"processed_by,omitempty" bson:"processed_by,omitempty"`
 	BankAccount           string      `json:"bank_account,omitempty" bson:"bank_account,omitempty"`
 	Notes                 string      `json:"notes,omitempty" bson:"notes,omitempty"`
-	CreatedAt             time.Time   `json:"created_at" bson:"created_at"`
-	UpdatedAt             time.Time   `json:"updated_at" bson:"updated_at"`
+	// History is the append-only audit trail of state transitions
+	// (created → approved → processed) plus any future cancel/reopen. UI
+	// surfaces this on the repasse detail so operators can see who did what
+	// and when.
+	History   []HistoryEntry `json:"history,omitempty" bson:"history,omitempty"`
+	CreatedAt time.Time      `json:"created_at" bson:"created_at"`
+	UpdatedAt time.Time      `json:"updated_at" bson:"updated_at"`
+}
+
+// HistoryEntry captures a single state transition on the transfer. Actor is
+// the account_id pulled from the JWT context at the moment of the action;
+// "system" indicates an automated/event-driven transition. ActorLabel is
+// the human-readable snapshot captured at write time so the audit doesn't
+// silently degrade when the operator's broker record is removed later.
+type HistoryEntry struct {
+	At         time.Time `json:"at" bson:"at"`
+	Action     string    `json:"action" bson:"action"` // "created" | "approved" | "processed" | "cancelled"
+	Actor      string    `json:"actor,omitempty" bson:"actor,omitempty"`
+	ActorLabel string    `json:"actor_label,omitempty" bson:"actor_label,omitempty"`
+	Note       string    `json:"note,omitempty" bson:"note,omitempty"`
 }
 
 func New(contractID, ownerID, propertyID, tenantID, referenceMonth string, grossRent, adminFeePercent, maintenanceDeductions, otherDeductions float64, deductionDetails []Deduction, notes string) *OwnerTransfer {
@@ -60,12 +81,54 @@ func New(contractID, ownerID, propertyID, tenantID, referenceMonth string, gross
 		DeductionDetails:      deductionDetails,
 		Status:                StatusPending,
 		Notes:                 notes,
+		History:               []HistoryEntry{{At: now, Action: "created"}},
 		CreatedAt:             now,
 		UpdatedAt:             now,
 	}
 	t.Calculate()
 	return t
 }
+
+// Approve transitions the transfer to APPROVED and records the actor.
+// actorLabel is the human-readable snapshot of the actor at the moment of
+// the action — empty is fine for legacy / internal-key callers that don't
+// have a JWT name claim.
+func (t *OwnerTransfer) Approve(actor, actorLabel string) error {
+	if t.Status != StatusPending {
+		return ErrCannotApprove
+	}
+	now := time.Now()
+	t.Status = StatusApproved
+	t.ApprovedAt = &now
+	t.ApprovedBy = actor
+	t.UpdatedAt = now
+	t.History = append(t.History, HistoryEntry{At: now, Action: "approved", Actor: actor, ActorLabel: actorLabel})
+	return nil
+}
+
+// Process marks the transfer as PROCESSED (banked) and records the actor.
+func (t *OwnerTransfer) Process(actor, actorLabel string) error {
+	if t.Status != StatusApproved {
+		return ErrCannotProcess
+	}
+	now := time.Now()
+	t.Status = StatusProcessed
+	t.ProcessedAt = &now
+	t.ProcessedBy = actor
+	t.UpdatedAt = now
+	t.History = append(t.History, HistoryEntry{At: now, Action: "processed", Actor: actor, ActorLabel: actorLabel})
+	return nil
+}
+
+// Sentinel errors so the service can branch on cause without string-matching.
+var (
+	ErrCannotApprove = ownerTransferStateErr("transfer must be in PENDING status to approve")
+	ErrCannotProcess = ownerTransferStateErr("transfer must be in APPROVED status to process")
+)
+
+type ownerTransferStateErr string
+
+func (e ownerTransferStateErr) Error() string { return string(e) }
 
 func (t *OwnerTransfer) Calculate() {
 	t.AdminFeeAmount = t.GrossRent * t.AdminFeePercent / 100

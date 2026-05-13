@@ -152,8 +152,26 @@ func main() {
 
 	collectionRepo := repository.NewCollectionPostgresRepository(pgDB)
 	delinquencyService := service.NewDelinquencyService(chargeRepo, collectionRepo, eventBus, service.DefaultDelinquencyConfig())
+	// Wire the deal client so the engine can read per-contract multa/juros
+	// overrides; falls back to the global config when nothing is set on the
+	// contract. Safe to call even when DEAL_SERVICE_URL isn't configured —
+	// the lookup just returns an error and the global default applies.
+	delinquencyService.SetDealClient(clients.NewDealClient())
 	delinquencyService.Start()
 	defer delinquencyService.Stop()
+
+	// Reminder engine ("Régua de Comunicação"). Built and started in main
+	// so the daily ticker survives even if the HTTP router is rebuilt.
+	// SetChargeService is what lets it dispatch — without it the engine is
+	// inert. ChargeService here needs the same comm/CRM clients the routes
+	// wire (already set on `chargeService` above).
+	chargeService.SetCommClient(clients.NewCommClient())
+	chargeService.SetCrmClient(clients.NewCrmClient())
+	reminderRuleRepo := repository.NewReminderRulePostgresRepository(pgDB)
+	reminderRuleService := service.NewReminderRuleService(reminderRuleRepo, chargeRepo)
+	reminderRuleService.SetChargeService(chargeService)
+	reminderRuleService.Start()
+	defer reminderRuleService.Stop()
 
 	// Setup Router
 	r := routes.SetupRouter(cfg, pgDB, eventBus, delinquencyService)
