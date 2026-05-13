@@ -19,10 +19,11 @@ import {
 } from "lucide-react";
 import { clsx } from "clsx";
 import { motion, AnimatePresence } from "motion/react";
-import { useCRM, Transaction } from "../context/CRMContext";
+import { useCRM } from "../context/CRMContext";
 import { Contract } from "../types";
 import { ExpandableSidePanel } from "./ExpandableSidePanel";
 import { formatMoneyBR, parseMoneyBR } from "../utils/format";
+import { useCreateChargeMutation, useCreateTransferMutation } from "../hooks/useContracts";
 
 // --- Types ---
 interface ChargeFormData {
@@ -79,9 +80,21 @@ interface NovaCobrancaModalProps {
 }
 
 export function NovaCobrancaModal({ contract, onClose }: NovaCobrancaModalProps) {
- const { addCharge } = useCRM();
+ const { properties } = useCRM();
+ const createChargeMutation = useCreateChargeMutation();
  const [step, setStep] = useState<1 | 2>(1);
  const [submitted, setSubmitted] = useState(false);
+
+ // Resolve the property's owner so the charge has a valid owner_id; we
+ // intentionally do not fall back to bogus "owner_123" strings — if we can't
+ // resolve the owner the backend will reject the charge and surface a clear
+ // error to the user.
+ const resolvedProperty = contract.property_id
+   ? properties.find((p) => p.id === contract.property_id)
+   : undefined;
+ const resolvedOwnerId = resolvedProperty?.ownerId
+   ?? resolvedProperty?.owners?.[0]?.id
+   ?? "";
  const [form, setForm] = useState<ChargeFormData>({
  description: "",
  category: "Aluguel",
@@ -138,12 +151,24 @@ export function NovaCobrancaModal({ contract, onClose }: NovaCobrancaModalProps)
  }
  };
 
- const handleSubmit = () => {
+ const handleSubmit = async () => {
  if (!validateStep2()) return;
+
+ if (!contract.property_id) {
+ setErrors((prev) => ({ ...prev, description: "Contrato sem imóvel vinculado" }));
+ return;
+ }
+ if (!resolvedOwnerId) {
+ setErrors((prev) => ({ ...prev, description: "Imóvel sem proprietário vinculado" }));
+ return;
+ }
+ if (!contract.customer_id) {
+ setErrors((prev) => ({ ...prev, description: "Contrato sem inquilino (customer_id) vinculado" }));
+ return;
+ }
 
  const value = parseCurrencyValue(form.value);
  const monthIndex = MONTHS.indexOf(form.dueMonth);
- const monthNum = String(monthIndex + 1).padStart(2, "0");
  const dueDay = form.dueDay.padStart(2, "0");
  const count = form.recurrence === "parcelada" ? parseInt(form.installments) : 1;
 
@@ -157,17 +182,17 @@ export function NovaCobrancaModal({ contract, onClose }: NovaCobrancaModalProps)
 
  const isoDate = `${currentYear}-${currentMonthNum}-${dueDay}T00:00:00Z`;
 
- addCharge({
+ await createChargeMutation.mutateAsync({
  contract_id: contract.id,
- tenant_party_id: contract.client || "unknown", // Ideal to use actual party ID
- owner_id: "owner_123", // Needs actual owner ID
- property_id: contract.property_title || "property_123",
+ tenant_party_id: contract.customer_id,
+ owner_id: resolvedOwnerId,
+ property_id: contract.property_id,
  type: mapCategoryToType(form.category),
  description: `${form.description || 'Cobrança'} - ${currentMonthLabel}/${currentYear}${installmentSuffix}`,
- reference_month: `${currentMonthNum}/${currentYear}`,
+ reference_month: `${currentYear}-${currentMonthNum}`,
  amount: form.recurrence === "parcelada" ? Math.round((value / count) * 100) / 100 : value,
  due_date: isoDate,
- discount: 0
+ discount: 0,
  });
  }
 
@@ -725,11 +750,12 @@ interface NovoRepasseModalProps {
 }
 
 export function NovoRepasseModal({ contract, onClose }: NovoRepasseModalProps) {
- const { addTransfer } = useCRM();
+ const { properties } = useCRM();
+ const createTransferMutation = useCreateTransferMutation();
  const [submitted, setSubmitted] = useState(false);
  const [form, setForm] = useState<RepasseFormData>({
  month: MONTHS[new Date().getMonth()],
- year: "2026",
+ year: String(new Date().getFullYear()),
  grossValue: String(contract.value),
  adminFeePct: "8",
  utilityDeductions: "0",
@@ -737,6 +763,13 @@ export function NovoRepasseModal({ contract, onClose }: NovoRepasseModalProps) {
  notes: "",
  });
  const [errors, setErrors] = useState<Partial<Record<keyof RepasseFormData, string>>>({});
+
+ const resolvedProperty = contract.property_id
+   ? properties.find((p) => p.id === contract.property_id)
+   : undefined;
+ const resolvedOwnerId = resolvedProperty?.ownerId
+   ?? resolvedProperty?.owners?.[0]?.id
+   ?? "";
 
  const formatCurrency = (val: number) => formatMoneyBR(val, { withSymbol: true, fractionDigits: 2 });
  const parsePct = (val: string): number => {
@@ -766,26 +799,39 @@ export function NovoRepasseModal({ contract, onClose }: NovoRepasseModalProps) {
  return Object.keys(newErrors).length === 0;
  };
 
- const handleSubmit = () => {
+ const handleSubmit = async () => {
  if (!validate()) return;
+
+ if (!contract.property_id) {
+ setErrors((prev) => ({ ...prev, grossValue: "Contrato sem imóvel vinculado" }));
+ return;
+ }
+ if (!resolvedOwnerId) {
+ setErrors((prev) => ({ ...prev, grossValue: "Imóvel sem proprietário vinculado" }));
+ return;
+ }
 
  const monthIndex = MONTHS.indexOf(form.month);
  const monthNum = String(monthIndex + 1).padStart(2, "0");
- const monthLabel = `${monthNum}/${form.year}`;
+ const monthLabel = `${form.year}-${monthNum}`;
 
- addTransfer({
+ try {
+ await createTransferMutation.mutateAsync({
  contract_id: contract.id,
- owner_id: "owner_123", // Should map to actual owner from contract
- property_id: contract.property_title || "property_123",
+ owner_id: resolvedOwnerId,
+ property_id: contract.property_id,
  reference_month: monthLabel,
  gross_rent: grossValue,
  admin_fee_percent: adminFeePct,
  maintenance_deductions: maintenanceDed,
  other_deductions: utilityDed,
+ notes: form.notes || undefined,
  });
-
  setSubmitted(true);
  setTimeout(() => onClose(), 1800);
+ } catch {
+ // Toast already shown by mutation onError
+ }
  };
 
  // --- Success Screen ---
