@@ -14,10 +14,15 @@ import (
 )
 
 var (
-	requestCounts       sync.Map
-	requestDuration     sync.Map
-	circuitBreakerState sync.Map
-	dlqMessagesTotal    sync.Map
+	requestCounts          sync.Map
+	requestDuration        sync.Map
+	circuitBreakerState    sync.Map
+	dlqMessagesTotal       sync.Map
+	outboxPublishErrors    sync.Map     // event_name -> *atomic.Uint64
+	outboxFailedTotal      sync.Map     // event_name -> *atomic.Uint64 (events that hit MaxOutboxAttempts)
+	outboxPendingGauge     atomic.Int64 // current pending rows in events.outbox_events
+	outboxFailedGauge      atomic.Int64 // current FAILED rows in events.outbox_events
+	dlqPendingGauge        atomic.Int64 // current rows in events.dlq_events without replayed_at
 )
 
 var buckets = []float64{0.005, 0.01, 0.025, 0.05, 0.1, 0.2, 0.5, 1, 2, 5}
@@ -154,6 +159,36 @@ func Handler() gin.HandlerFunc {
 			_, _ = c.Writer.WriteString(fmt.Sprintf("rabbitmq_dlq_messages_total{event=\"%s\"} %d\n", escapeLabelValue(event), n))
 			return true
 		})
+
+		_, _ = c.Writer.WriteString("# HELP events_outbox_publish_errors_total Total publish failures observed by the outbox drainer (each retry increments).\n")
+		_, _ = c.Writer.WriteString("# TYPE events_outbox_publish_errors_total counter\n")
+		outboxPublishErrors.Range(func(k, v interface{}) bool {
+			event := k.(string)
+			n := v.(*atomic.Uint64).Load()
+			_, _ = c.Writer.WriteString(fmt.Sprintf("events_outbox_publish_errors_total{event=\"%s\"} %d\n", escapeLabelValue(event), n))
+			return true
+		})
+
+		_, _ = c.Writer.WriteString("# HELP events_outbox_failed_total Total outbox events that exhausted their retry budget (status=FAILED).\n")
+		_, _ = c.Writer.WriteString("# TYPE events_outbox_failed_total counter\n")
+		outboxFailedTotal.Range(func(k, v interface{}) bool {
+			event := k.(string)
+			n := v.(*atomic.Uint64).Load()
+			_, _ = c.Writer.WriteString(fmt.Sprintf("events_outbox_failed_total{event=\"%s\"} %d\n", escapeLabelValue(event), n))
+			return true
+		})
+
+		_, _ = c.Writer.WriteString("# HELP events_outbox_pending Current number of events in events.outbox_events with status='PENDING' (refreshed each drainer cycle).\n")
+		_, _ = c.Writer.WriteString("# TYPE events_outbox_pending gauge\n")
+		_, _ = c.Writer.WriteString(fmt.Sprintf("events_outbox_pending %d\n", outboxPendingGauge.Load()))
+
+		_, _ = c.Writer.WriteString("# HELP events_outbox_failed_gauge Current number of events in events.outbox_events with status='FAILED' (refreshed each drainer cycle).\n")
+		_, _ = c.Writer.WriteString("# TYPE events_outbox_failed_gauge gauge\n")
+		_, _ = c.Writer.WriteString(fmt.Sprintf("events_outbox_failed_gauge %d\n", outboxFailedGauge.Load()))
+
+		_, _ = c.Writer.WriteString("# HELP events_dlq_pending Current number of unprocessed rows in events.dlq_events (replayed_at IS NULL).\n")
+		_, _ = c.Writer.WriteString("# TYPE events_dlq_pending gauge\n")
+		_, _ = c.Writer.WriteString(fmt.Sprintf("events_dlq_pending %d\n", dlqPendingGauge.Load()))
 	}
 }
 
@@ -188,6 +223,54 @@ func IncDLQMessagesTotal(event string) {
 	var n atomic.Uint64
 	n.Store(1)
 	actual, loaded := dlqMessagesTotal.LoadOrStore(event, &n)
+	if loaded {
+		actual.(*atomic.Uint64).Add(1)
+	}
+}
+
+// IncOutboxPublishError increments the per-event counter of publish attempts
+// that failed during outbox drain. Called by pkg/events on every failure
+// before the row is rescheduled with backoff.
+func IncOutboxPublishError(event string) {
+	incEventCounter(&outboxPublishErrors, event)
+}
+
+// IncOutboxFailed increments the per-event counter of outbox rows that
+// exhausted their retry budget (transitioned to status='FAILED'). A non-zero
+// rate here is an operator alarm — the underlying issue needs investigation
+// before manual replay.
+func IncOutboxFailed(event string) {
+	incEventCounter(&outboxFailedTotal, event)
+}
+
+// SetOutboxPending updates the gauge of currently pending outbox rows.
+// Called from the drainer each cycle so /metrics reflects backlog without
+// requiring Prometheus to query Postgres directly.
+func SetOutboxPending(value int64) {
+	outboxPendingGauge.Store(value)
+}
+
+// SetOutboxFailedGauge updates the gauge of FAILED outbox rows.
+func SetOutboxFailedGauge(value int64) {
+	outboxFailedGauge.Store(value)
+}
+
+// SetDLQPending updates the gauge of un-replayed rows in events.dlq_events.
+func SetDLQPending(value int64) {
+	dlqPendingGauge.Store(value)
+}
+
+func incEventCounter(store *sync.Map, event string) {
+	if event == "" {
+		return
+	}
+	if v, ok := store.Load(event); ok {
+		v.(*atomic.Uint64).Add(1)
+		return
+	}
+	var n atomic.Uint64
+	n.Store(1)
+	actual, loaded := store.LoadOrStore(event, &n)
 	if loaded {
 		actual.(*atomic.Uint64).Add(1)
 	}
