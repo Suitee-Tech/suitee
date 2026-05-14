@@ -249,19 +249,23 @@ Cada item: descrição → blast radius → detectabilidade hoje → recomendaç
 - **Detectabilidade**: feedback do usuário; sem métrica.
 - **Recomendação**: cada handler deve checar `events.processed_events` antes de agir (pattern já presente no consumer global, mas só ack — o handler pode executar 2x se há fila redelivery dentro do mesmo connection cycle). Mais robusto: ON CONFLICT por `(EventID, channel)` em `inapp_notifications`.
 
-### 8.5 — P1 — `signature.signer_viewed` pode regredir signer SIGNED→VIEWED
+### 8.5 — P1 — `signature.signer_viewed` pode regredir signer SIGNED→VIEWED ✅ **mitigado**
 
 - **Detalhe**: §5.B linha 2. Handler `MarkSignerViewedExternally` ([`signature_subscribers.go:42`](../../toca-deal/internal/service/signature_subscribers.go)) faz UPDATE sem checar status atual. Se webhook viewed chegar reordenado após signed, signer volta a VIEWED.
 - **Blast radius**: UI da Esteira mostra signer pendente; auto-heal corrige na próxima transição, mas usuários veem inconsistência temporária.
 - **Detectabilidade**: usuário reporta.
 - **Recomendação**: guarda explícita — `if currentStatus in (SIGNED, REFUSED) { return }`. Mesma proteção que `MarkSignerSignedExternally` já tem.
+- **Estado atual (auditoria revisada)**: O guard de regressão signer-level já existe em [`contract_service.go:898-901`](../../toca-deal/internal/service/contract_service.go) — a auditoria inicial não localizou esse trecho. Onda 2 adicionou uma proteção complementar contract-level (`if c.Status == StatusSigned { return }`) que cobre o caso de drift no array `Signatories[]` onde o guard signer-level seria contornado.
 
-### 8.6 — P1 — Projeções de Lead/Property em Rental nunca refrescam
+### 8.6 — P1 — Projeções de Lead/Property em snapshots downstream
 
-- **Detalhe**: §3 itens 3.4 e 3.5. `Rental.TenantLeadID/OwnerLeadID/PropertyID` são copiados de CRM/Core no momento da criação. Não há evento `lead.updated` ou `property.updated` consumido por `toca-financial`.
-- **Blast radius**: relatórios financeiros com nome/endereço desatualizados; risco em DIMOB e NFS-e (já gerados podem estar errados).
-- **Detectabilidade**: usuário reporta.
-- **Recomendação**: (a) emitir e consumir `lead.updated`, `property.updated`; (b) ao gerar relatório, fazer lookup síncrono via `pkg/clients/crm_client.go` e `core_client.go` em vez de confiar no snapshot.
+- **Detalhe**: §3 itens 3.4 e 3.5. Após inspeção mais cuidadosa, `Rental` em `toca-financial` armazena apenas IDs (`TenantLeadID`, `OwnerLeadID`, `PropertyID`) — sem snapshot de nome/endereço — então não está sujeito a drift nesse aspecto. Os snapshots reais que podem ficar stale são:
+  - `Contract.PropertyTitle` em `toca-deal` (snapshot de Property.Title no momento da criação do contrato).
+  - `fiscal.OwnerName` em `toca-financial` (snapshot intencional para NFS-e/DIMOB — preservado por design para refletir dados do momento da emissão).
+- **Blast radius (refinado)**: UI da Esteira / portal cliente mostra título de imóvel desatualizado se a propriedade for renomeada após o contrato; reports fiscais propositalmente capturam o momento.
+- **Detectabilidade**: usuário reporta visual; sem alarme.
+- **Estado atual (Onda 2 parcial)**: publishers `lead.updated` e `property.updated` foram adicionados em [`toca-crm/internal/service/lead_service.go`](../../toca-crm/internal/service/lead_service.go) e [`toca-core/internal/service/property_service.go`](../../toca-core/internal/service/property_service.go) — qualquer mudança em campos visíveis (nome/email/telefone/role do Lead; título/status/listing/endereço/preço do Property) gera evento via outbox. Subscribers que refresh-em `Contract.PropertyTitle` em `toca-deal` ficam como follow-up.
+- **Recomendação restante**: implementar subscriber em `toca-deal` que escuta `property.updated`, busca contratos com `Contract.PropertyID == evt.PropertyID` e atualiza `PropertyTitle`. Idem para `lead.updated` se outros snapshots de Lead forem identificados.
 
 ### 8.7 — P1 — Outbox drainer (quando ativado) e DLQ sem retry máximo
 
