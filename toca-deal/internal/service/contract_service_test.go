@@ -87,6 +87,12 @@ func (m *mockContractRepo) Delete(ctx context.Context, id, tenantID string) erro
 func (m *mockContractRepo) List(ctx context.Context, tenantID string, status *contract.Status) ([]*contract.Contract, error) {
 	return nil, nil
 }
+func (m *mockContractRepo) ListByPropertyID(ctx context.Context, propertyID string) ([]*contract.Contract, error) {
+	if m.c != nil && m.c.PropertyID == propertyID {
+		return []*contract.Contract{m.c}, nil
+	}
+	return nil, nil
+}
 
 type mockEventBus struct{}
 
