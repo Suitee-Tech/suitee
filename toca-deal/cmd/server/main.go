@@ -199,9 +199,15 @@ func main() {
 	reconcileCtx, cancelReconcile := context.WithCancel(context.Background())
 	defer cancelReconcile()
 	if services.Contract != nil {
+		reconciliationService := service.NewReconciliationService(pgDB, services.Contract)
+		// Admin endpoint: POST /admin/deals/:id/reconcile-signers forces an
+		// immediate sync regardless of the 24h age guard. Recovery hatch
+		// for support — frontend operators can hit this when a freshly
+		// drifted deal blocks the "Concluído" gate without waiting for
+		// the periodic sweep. Requires X-Internal-Key.
+		service.RegisterDealReconcileAdminRoutes(r, reconciliationService)
 		interval := reconciliationInterval()
 		if interval > 0 {
-			reconciliationService := service.NewReconciliationService(pgDB, services.Contract)
 			reconciliationService.RunReconciliationLoop(reconcileCtx, interval, 24, 30)
 			log.Printf("Reconciliation loop scheduled every %s", interval)
 		} else {

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { AlertCircle, Check, CheckCircle2, ChevronsUpDown, Clock, Download, Eye, FileCheck, FileSignature, FileText, Loader2, Lock, Maximize2, Minimize2, Plus, Send, User, UserPlus, X } from "lucide-react";
 import { clsx } from "clsx";
@@ -299,29 +299,68 @@ export function ContractTab({
   }, [dealDetails?.id]);
 
   // Envelope state — used to expose admin operations like Reconcile.
-  // Only fetched once we know the contract is in a signature flow; avoids
-  // burning a request for contracts still in DRAFT/SIGNED-final.
+  // Loaded when the contract is in a signature flow OR when the contract
+  // is already SIGNED but the deal-side Signers projection still shows
+  // pending entries. The second case is the recovery path for the drift
+  // bug — without it, operators can't reach the Reconciliar button on a
+  // deal whose contract finished but whose badge stayed 0/N. See audit
+  // §8.5/§8.10.
   const [envelope, setEnvelope] = useState<SignatureEnvelope | null>(null);
   const [reconcileBusy, setReconcileBusy] = useState(false);
   const envelopeFlowStatuses = ["PENDING_SIGNATURE", "PARTIALLY_SIGNED"];
+  const dealHasPendingSigners = useMemo(() => {
+    const signers = dealDetails?.signers ?? [];
+    if (signers.length === 0) return false;
+    return signers.some((s) => (s as any)?.status && (s as any).status !== "SIGNED" && (s as any).status !== "REJECTED");
+  }, [dealDetails?.signers]);
+  const shouldLoadEnvelope = useMemo(() => {
+    if (!contract?.id) return false;
+    if (envelopeFlowStatuses.includes(contract.status as string)) return true;
+    // Recovery path: contract reports SIGNED but the projection didn't
+    // follow — surface the Reconciliar button so operators can heal it.
+    if (contract.status === "SIGNED" && dealHasPendingSigners) return true;
+    return false;
+  }, [contract?.id, contract?.status, dealHasPendingSigners]);
   useEffect(() => {
-    if (!contract?.id || !envelopeFlowStatuses.includes(contract.status as string)) {
+    if (!shouldLoadEnvelope) {
       setEnvelope(null);
       return;
     }
     signatureService
-      .getByContract(contract.id)
+      .getByContract(contract!.id)
       .then((env) => setEnvelope(env))
       .catch(() => setEnvelope(null));
-  }, [contract?.id, contract?.status]);
+  }, [shouldLoadEnvelope, contract?.id]);
 
   const handleReconcile = async () => {
     if (!envelope?.id || reconcileBusy) return;
     setReconcileBusy(true);
     try {
+      // Step 1: pull canonical state from Clicksign and republish events.
+      // Updates the local envelope row and re-emits the matching domain
+      // events so any downstream subscriber that missed earlier deliveries
+      // gets another chance.
       const updated = await signatureService.reconcile(envelope.id);
       setEnvelope(updated);
-      toast.success("Status sincronizado com a Clicksign.");
+
+      // Step 2: explicitly force a deal-side projection sync. Step 1
+      // depends on event redelivery to update Deal.Signers — if that
+      // chain is broken (which is exactly the drift symptom the operator
+      // is hitting), the badge stays 0/2 even after the success toast.
+      // Calling reconcileSigners runs the same SyncDealSignersFromActiveContract
+      // the gate uses, so the next "Concluído" attempt sees fresh data.
+      if (dealDetails?.id) {
+        try {
+          await dealService.reconcileSigners(dealDetails.id);
+        } catch (dealErr) {
+          logger.error("deal-side reconcile failed", dealErr);
+          // Don't surface a second toast — the signature reconcile
+          // already succeeded; the deal-side error is recoverable via
+          // a second click or the admin endpoint.
+        }
+      }
+
+      toast.success("Status sincronizado.");
       if (onRefresh) onRefresh();
     } catch (e) {
       logger.error("reconcile failed", e);
