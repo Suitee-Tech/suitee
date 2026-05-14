@@ -100,8 +100,37 @@ func Middleware(cfg Config) gin.HandlerFunc {
 				tokenString = parts[1]
 			}
 		} else {
-			// Fallback to query parameter for WebSockets
-			tokenString = c.Query("token")
+			// Preferred WebSocket auth path: Sec-WebSocket-Protocol header
+			// carrying "Bearer.<token>" (dot is the canonical separator since
+			// the protocol value must be a single token per RFC 6455). Avoids
+			// the token landing in URL access logs of Nginx/Traefik.
+			if proto := c.GetHeader("Sec-WebSocket-Protocol"); proto != "" {
+				for _, candidate := range strings.Split(proto, ",") {
+					candidate = strings.TrimSpace(candidate)
+					if strings.HasPrefix(candidate, "Bearer.") {
+						tokenString = strings.TrimPrefix(candidate, "Bearer.")
+						// Echo the selected subprotocol so the upgrade
+						// handler can reply with it — gorilla/websocket
+						// will refuse the upgrade if the client offered a
+						// subprotocol but the server didn't acknowledge one.
+						c.Set("ws_subprotocol", candidate)
+						break
+					}
+				}
+			}
+
+			// Legacy fallback: token in the URL query. Kept for backwards
+			// compatibility with existing clients but logged so we can track
+			// migration progress and eventually remove it.
+			if tokenString == "" {
+				tokenString = c.Query("token")
+				if tokenString != "" {
+					logger.Warn("WebSocket auth via ?token= is deprecated, use Sec-WebSocket-Protocol: Bearer.<jwt>", map[string]interface{}{
+						"path":     path,
+						"client_ip": c.ClientIP(),
+					})
+				}
+			}
 		}
 
 		if tokenString == "" {
@@ -461,8 +490,13 @@ func RequirePermission(provider PermissionProvider, requiredPermission string) g
 			functionalRole = functionalRoleVal.(string)
 		}
 
-		// Hardcoded fallback for owner/admin if they have implicit all access
+		// Hardcoded fallback for owner/admin if they have implicit all access.
+		// Audited on every bypass so that compromised owner/admin tokens leave
+		// a paper trail until the permission catalog is extended to cover
+		// these roles natively (see docs/architecture/data-consistency-audit.md
+		// §8.11).
 		if userProfile == "owner" || userProfile == "admin" {
+			logPermissionBypass(c, tenantID, userProfile, requiredPermission)
 			c.Next()
 			return
 		}
@@ -530,6 +564,7 @@ func RequireAnyPermission(provider PermissionProvider, perms ...string) gin.Hand
 		}
 
 		if userProfile == "owner" || userProfile == "admin" {
+			logPermissionBypass(c, tenantID, userProfile, joinPerms(perms))
 			c.Next()
 			return
 		}
@@ -569,4 +604,41 @@ func RequireAnyPermission(provider PermissionProvider, perms ...string) gin.Hand
 		response.Forbidden(c, "permission denied: insufficient permissions")
 		c.Abort()
 	}
+}
+
+// logPermissionBypass records each time the hardcoded owner/admin fallback
+// skips the permission catalog. Routes the entry through the shared logger
+// so it shows up in centralized logs alongside other auth events; consumers
+// (alerts, SIEM) can filter on `event=auth.permission_bypass`.
+//
+// This is a transitional safety net documented in
+// docs/architecture/data-consistency-audit.md §8.11 — when the permission
+// catalog is extended to model owner/admin natively (Onda 3+), the bypass
+// and this audit hook should both be removed.
+func logPermissionBypass(c *gin.Context, tenantID, userProfile, permission string) {
+	userIDVal, _ := c.Get("user_id")
+	userID, _ := userIDVal.(string)
+	logger.Info("auth bypass: owner/admin profile granted access without checking permission catalog", map[string]interface{}{
+		"event":       "auth.permission_bypass",
+		"tenant_id":   tenantID,
+		"user_id":     userID,
+		"user_profile": userProfile,
+		"permission":  permission,
+		"path":        c.Request.URL.Path,
+		"method":      c.Request.Method,
+		"client_ip":   c.ClientIP(),
+	})
+}
+
+// joinPerms collapses a permission slice into a single comma-separated
+// string for the audit log entry. Empty / single-element slices are
+// passed through unchanged for readability.
+func joinPerms(perms []string) string {
+	if len(perms) == 0 {
+		return ""
+	}
+	if len(perms) == 1 {
+		return perms[0]
+	}
+	return strings.Join(perms, ",")
 }
