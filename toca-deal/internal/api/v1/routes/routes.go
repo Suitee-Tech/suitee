@@ -69,6 +69,10 @@ func SetupRouter(cfg config.BaseConfig, pgDB *database.PostgresDB, eventBus even
 	}
 	contractService := service.NewContractService(contractRepo, dealRepo, eventBus, pgDB, signatureClients...)
 	contractHandler := handlers.NewContractHandler(contractService)
+	// Wire contract-driven signer resync into deal service so MoveDealStatus
+	// auto-heals stale projections instead of blocking the "all required
+	// signers must sign" gate when the contract is already SIGNED.
+	dealService.WithSignerSyncer(contractService)
 	// dealHandler also needs contractService for the portal signature view —
 	// it crosses domains (deal access check + contract + envelope projection).
 	dealHandler.WithContractService(contractService)

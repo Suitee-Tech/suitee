@@ -45,6 +45,13 @@ type PartyLeadHydrator interface {
 	GetLead(ctx context.Context, tenantID, leadID string) (*clients.LeadDTO, error)
 }
 
+// DealSignerSyncer lets MoveDealStatus auto-heal when the deal.Signers
+// projection is stale relative to the contract. ContractService implements
+// this; wiring is optional so tests don't need to mock it.
+type DealSignerSyncer interface {
+	SyncDealSignersFromActiveContract(ctx context.Context, tenantID, dealID string) error
+}
+
 type DealService struct {
 	repo            deal.Repository
 	propertyRepo    PropertyRepository
@@ -56,6 +63,7 @@ type DealService struct {
 	calendarClient  *clients.CalendarClient
 	commClient      *clients.CommClient
 	leadHydrator    PartyLeadHydrator
+	signerSyncer    DealSignerSyncer
 }
 
 func NewDealService(repo deal.Repository, propertyRepo PropertyRepository, leadRepo LeadRepository, eventBus events.EventBus, storageService storage.Service) *DealService {
@@ -78,6 +86,35 @@ func NewDealService(repo deal.Repository, propertyRepo PropertyRepository, leadR
 func (s *DealService) WithLeadHydrator(h PartyLeadHydrator) *DealService {
 	s.leadHydrator = h
 	return s
+}
+
+// WithSignerSyncer wires the contract-driven re-sync used by MoveDealStatus
+// to auto-heal a stale Signers projection before failing the "all required
+// signers must sign" gate. Wired in routes.go from ContractService; tests
+// that don't need this can leave it nil.
+func (s *DealService) WithSignerSyncer(syncer DealSignerSyncer) *DealService {
+	s.signerSyncer = syncer
+	return s
+}
+
+// signersStaleAgainstContract decides whether MoveDealStatus(→CONVERTED)
+// should attempt a contract-driven resync before validating. We only resync
+// when at least one required signer is still PENDING — happy paths skip the
+// extra repo round-trip entirely.
+func (s *DealService) signersStaleAgainstContract(d *deal.Deal) bool {
+	if s == nil || s.signerSyncer == nil || d == nil {
+		return false
+	}
+	for i := range d.Signers {
+		sig := &d.Signers[i]
+		if !sig.IsSignerRequired() {
+			continue
+		}
+		if sig.Status != deal.SignerStatusSigned {
+			return true
+		}
+	}
+	return false
 }
 
 // hydratePartiesFromLeads fills Name/Email/Phone/Document/AccountID for parties
@@ -1747,12 +1784,24 @@ func (s *DealService) UpdateStatus(ctx context.Context, tenantID, id, brokerID s
 	}
 
 	if status == deal.StatusConverted {
+		if s.signersStaleAgainstContract(d) {
+			// Stale projection — re-sync from the contract and reload the
+			// deal before failing the gate. This recovers from the case where
+			// a Clicksign envelope_finished event landed before the signer
+			// sync code was hardened, leaving d.Signers permanently PENDING
+			// even though the contract is SIGNED.
+			if syncErr := s.signerSyncer.SyncDealSignersFromActiveContract(ctx, tenantID, d.ID); syncErr == nil {
+				if refreshed, refreshErr := s.repo.GetByID(ctx, tenantID, d.ID); refreshErr == nil && refreshed != nil {
+					d = refreshed
+				}
+			}
+		}
 		for i := range d.Signers {
-			s := &d.Signers[i]
-			if !s.IsSignerRequired() {
+			sig := &d.Signers[i]
+			if !sig.IsSignerRequired() {
 				continue
 			}
-			if s.Status != deal.SignerStatusSigned {
+			if sig.Status != deal.SignerStatusSigned {
 				return nil, errors.New("all required signers must sign before completing")
 			}
 		}
