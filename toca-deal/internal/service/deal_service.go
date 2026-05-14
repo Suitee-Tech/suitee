@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -1790,8 +1791,17 @@ func (s *DealService) UpdateStatus(ctx context.Context, tenantID, id, brokerID s
 			// a Clicksign envelope_finished event landed before the signer
 			// sync code was hardened, leaving d.Signers permanently PENDING
 			// even though the contract is SIGNED.
-			if syncErr := s.signerSyncer.SyncDealSignersFromActiveContract(ctx, tenantID, d.ID); syncErr == nil {
-				if refreshed, refreshErr := s.repo.GetByID(ctx, tenantID, d.ID); refreshErr == nil && refreshed != nil {
+			//
+			// Log every step so operators have a forensic trail when the
+			// "Concluído" gate fails despite the auto-heal — without this,
+			// a sync error silently dropped through the if-syncErr-==-nil
+			// guard left no clue why the projection didn't refresh.
+			if syncErr := s.signerSyncer.SyncDealSignersFromActiveContract(ctx, tenantID, d.ID); syncErr != nil {
+				log.Printf("MoveDealStatus auto-heal: SyncDealSignersFromActiveContract failed for deal=%s tenant=%s: %v", d.ID, tenantID, syncErr)
+			} else {
+				if refreshed, refreshErr := s.repo.GetByID(ctx, tenantID, d.ID); refreshErr != nil {
+					log.Printf("MoveDealStatus auto-heal: deal reload after sync failed for deal=%s tenant=%s: %v", d.ID, tenantID, refreshErr)
+				} else if refreshed != nil {
 					d = refreshed
 				}
 			}
@@ -1802,6 +1812,8 @@ func (s *DealService) UpdateStatus(ctx context.Context, tenantID, id, brokerID s
 				continue
 			}
 			if sig.Status != deal.SignerStatusSigned {
+				log.Printf("MoveDealStatus gate: required signer still not SIGNED after auto-heal — deal=%s tenant=%s signer_id=%s signer_email=%s status=%s (contract may also be stale; check contract.signatories vs signature.envelopes)",
+					d.ID, tenantID, sig.ID, sig.Email, sig.Status)
 				return nil, errors.New("all required signers must sign before completing")
 			}
 		}

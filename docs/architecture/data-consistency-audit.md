@@ -298,6 +298,19 @@ Cada item: descrição → blast radius → detectabilidade hoje → recomendaç
 - **Detectabilidade**: erro 404 em CRM lookup ou exceção JSON.
 - **Recomendação**: (a) prevenção: trigger Postgres em DELETE de Lead com Deal ativo; (b) reativo: job semanal que lista Deals com Owner/Customer fantasma.
 
+### Recovery operacional — deals stuck no gate "Concluído"
+
+Quando um operador reporta o sintoma "card mostra 2/2 assinados mas o botão Concluído dá toast 'todos signatários precisam assinar'", o caminho de recovery é:
+
+1. **Inspecionar logs** do toca-deal. A partir do follow-up bug-fix de 2026-05-14 ([deal_service.go](../../toca-deal/internal/service/deal_service.go)), o auto-heal em `MoveDealStatus` agora emite linhas estruturadas com `deal=… tenant=… signer_id=… signer_email=… status=…` quando o gate falha mesmo após sync. Isso aponta exatamente qual signer não foi reconciliado.
+2. **Disparar reconcile manual** via admin endpoint (requer `X-Internal-Key`):
+   ```
+   POST /admin/deals/{deal_id}/reconcile-signers?tenant_id={tenant_id}
+   ```
+   Forçar uma sync imediata via [`ReconciliationService.ReconcileSingleDeal`](../../toca-deal/internal/service/reconciliation_service.go), sem esperar o ciclo de 6h da cron.
+3. **Pedir ao usuário tentar Concluído novamente** — o gate agora deve passar.
+4. Se ainda falhar: o problema está no nível Contract.Signatories ⇄ Envelope.Signers (drift mais profundo). Triagem em `signature.envelopes` direto.
+
 ### 8.10 — P2 — Auto-heal é puramente reativo
 
 - **Detalhe**: §3.1. `syncAllDealSignersFromContract` só roda em `MoveDealStatus`. Deals que nunca transicionam ficam stale indefinidamente.
