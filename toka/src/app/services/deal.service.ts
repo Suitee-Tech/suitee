@@ -220,6 +220,13 @@ export interface CreateDealDTO {
   customer_email?: string;
   customer_account_id?: string;
   customer_role?: string;
+  /** Owner profile hints — let the backend populate Party.Name/Email/etc. without
+   *  relying on the CRM service-to-service lookup, which can fail silently. */
+  owner_name?: string;
+  owner_email?: string;
+  owner_phone?: string;
+  owner_document?: string;
+  owner_account_id?: string;
   parties?: CreatePartyDTO[];
 }
 
