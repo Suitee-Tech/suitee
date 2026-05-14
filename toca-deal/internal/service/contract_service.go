@@ -891,6 +891,16 @@ func (s *ContractService) MarkSignerViewedExternally(ctx context.Context, tenant
 	if c == nil {
 		return errors.New("contract not found")
 	}
+	// Contract-level guard for defense in depth. If the contract is already
+	// SIGNED, a late VIEWED webhook from Clicksign must not regress any
+	// individual signer — even when the signer-level guard below would
+	// already protect a properly synced signatory list. This catches the
+	// case where Signatories[] drifted from the envelope (e.g. the signer's
+	// signed-status update was lost) and an out-of-order VIEWED would
+	// otherwise be allowed through.
+	if c.Status == contract.StatusSigned {
+		return nil
+	}
 	for i := range c.Signatories {
 		if c.Signatories[i].ID != signerID {
 			continue
