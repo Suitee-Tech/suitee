@@ -166,6 +166,28 @@ func main() {
 			log.Println("Subscribed to signature.signer_viewed")
 		}
 
+		// Projection refresh subscribers — keep denormalized snapshots in
+		// toca-deal in sync with the canonical source services. See
+		// docs/architecture/data-consistency-audit.md §8.6 + §8.13. The
+		// publishers themselves live in toca-core and toca-crm (Onda 2-3).
+		if services.ContractRepo != nil {
+			propertyUpdated := service.NewPropertyUpdatedHandler(services.ContractRepo)
+			if err := rb.SubscribeWithQueue("toca-deal.property.updated.refresh_title", "property.updated", propertyUpdated); err != nil {
+				log.Printf("Failed to subscribe to property.updated: %v", err)
+			} else {
+				log.Println("Subscribed to property.updated (refresh contract title)")
+			}
+		}
+
+		if services.DealRepo != nil {
+			leadUpdated := service.NewLeadUpdatedHandler(services.DealRepo)
+			if err := rb.SubscribeWithQueue("toca-deal.lead.updated.refresh_parties", "lead.updated", leadUpdated); err != nil {
+				log.Printf("Failed to subscribe to lead.updated: %v", err)
+			} else {
+				log.Println("Subscribed to lead.updated (refresh party labels)")
+			}
+		}
+
 		rb.StartDLQConsumers()
 	}
 

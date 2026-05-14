@@ -82,6 +82,42 @@ func (r *contractPostgresRepository) Delete(ctx context.Context, id, tenantID st
 	return err
 }
 
+// ListByPropertyID returns every non-deleted contract whose metadata
+// references the given PropertyID. Uses the service pool so the sweep
+// covers all tenants in one query — the property.updated subscriber needs
+// to find contracts wherever they live since the event originates from
+// toca-core, which has no per-tenant scoping at this stage.
+func (r *contractPostgresRepository) ListByPropertyID(ctx context.Context, propertyID string) ([]*contract.Contract, error) {
+	rows, err := r.db.QueryServiceRows(ctx, `
+		SELECT metadata
+		FROM deal.contracts
+		WHERE deleted_at IS NULL
+		  AND (metadata->>'property_id') = $1
+		ORDER BY created_at DESC
+	`, propertyID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	out := make([]*contract.Contract, 0)
+	for rows.Next() {
+		var metadata []byte
+		if err := rows.Scan(&metadata); err != nil {
+			return nil, err
+		}
+		var c contract.Contract
+		if err := json.Unmarshal(metadata, &c); err != nil {
+			return nil, err
+		}
+		out = append(out, &c)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (r *contractPostgresRepository) List(ctx context.Context, tenantID string, status *contract.Status) ([]*contract.Contract, error) {
 	args := []any{tenantID}
 	query := `

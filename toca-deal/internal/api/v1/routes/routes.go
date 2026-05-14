@@ -16,6 +16,8 @@ import (
 	"github.com/oginoino/toca/pkg/validation"
 	_ "github.com/oginoino/toca/toca-deal/docs"
 	"github.com/oginoino/toca/toca-deal/internal/api/v1/handlers"
+	"github.com/oginoino/toca/toca-deal/internal/domain/contract"
+	"github.com/oginoino/toca/toca-deal/internal/domain/deal"
 	"github.com/oginoino/toca/toca-deal/internal/repository"
 	"github.com/oginoino/toca/toca-deal/internal/service"
 	swaggerFiles "github.com/swaggo/files"
@@ -27,6 +29,13 @@ import (
 type Services struct {
 	Contract *service.ContractService
 	Document *service.DocumentService
+
+	// Repos exported so projection-refresh subscribers in main.go can
+	// query/Update directly without going through the service layer (they
+	// only do bulk-update of snapshot fields, no business rule logic
+	// applies).
+	ContractRepo contract.Repository
+	DealRepo     deal.Repository
 }
 
 func SetupRouter(cfg config.BaseConfig, pgDB *database.PostgresDB, eventBus events.EventBus, storageService storage.Service) (*gin.Engine, Services) {
@@ -250,5 +259,10 @@ func SetupRouter(cfg config.BaseConfig, pgDB *database.PostgresDB, eventBus even
 		documents.GET("/entity/:entityType/:entityId", auth.RequirePermission(permissionProvider, "documents:read"), docHandler.ListByEntity)
 	}
 
-	return r, Services{Contract: contractService, Document: docService}
+	return r, Services{
+		Contract:     contractService,
+		Document:     docService,
+		ContractRepo: contractRepo,
+		DealRepo:     dealRepo,
+	}
 }
