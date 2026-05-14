@@ -243,8 +243,6 @@ export function ContractTab({
   const checklist = dealDetails?.id ? (dealChecklists[dealDetails.id] ?? []) : [];
   const pendingDocs = checklist.filter((i) => (i.status === "pending" || i.status === "rejected") && !i.solicited).length;
   const requiredSigners = signers.filter((s) => s.is_required ?? true);
-  const signedCount = signers.filter((s) => (s.status ?? "").toUpperCase() === "SIGNED").length;
-  const signedRequiredCount = requiredSigners.filter((s) => (s.status ?? "").toUpperCase() === "SIGNED").length;
   const signersCount = signers.length;
   const requiredSignersCount = requiredSigners.length;
   const missingPrimaries = isMultiParty && (!primaryCustomer || !primaryOwner);
@@ -388,6 +386,29 @@ export function ContractTab({
 
   const envelopeIsActive = envelope?.status === "RUNNING" || envelope?.status === "PARTIALLY_SIGNED";
   const envelopeHasPendingSigner = envelope?.signers?.some((s) => (s.status ?? "").toUpperCase() !== "SIGNED") ?? false;
+
+  // Source-of-truth lookups for signer status. The deal.signers projection
+  // can lag behind the Clicksign envelope (event delivery, ID drift, etc.),
+  // which paints the UI with stale "Pendente" badges even after the contract
+  // has been marked SIGNED. We always prefer the envelope's signer record
+  // (match by signer_id, then by email) when it reports a terminal status.
+  const envelopeSignerById = new Map<string, SignatureEnvelopeSigner>();
+  const envelopeSignerByEmail = new Map<string, SignatureEnvelopeSigner>();
+  for (const s of envelope?.signers ?? []) {
+    if (s.signer_id) envelopeSignerById.set(s.signer_id, s);
+    if (s.email) envelopeSignerByEmail.set(s.email.toLowerCase(), s);
+  }
+  const effectiveSignerStatus = (s: { id?: string; email?: string; status?: string }): string => {
+    const envSig =
+      (s.id ? envelopeSignerById.get(s.id) : undefined) ??
+      (s.email ? envelopeSignerByEmail.get(s.email.toLowerCase()) : undefined);
+    const envStatus = (envSig?.status ?? "").toUpperCase();
+    if (envStatus === "SIGNED" || envStatus === "REFUSED") return envStatus;
+    return (s.status ?? "PENDING").toUpperCase();
+  };
+
+  const signedCount = signers.filter((s) => effectiveSignerStatus(s) === "SIGNED").length;
+  const signedRequiredCount = requiredSigners.filter((s) => effectiveSignerStatus(s) === "SIGNED").length;
   // Modal state for edit/add signer flows. signerEditing carries the signer
   // the operator clicked Edit on; null means the add modal is open.
   const [signerEditing, setSignerEditing] = useState<SignatureEnvelopeSigner | null>(null);
@@ -1763,7 +1784,7 @@ export function ContractTab({
                     </div>
                     <div className="divide-y divide-border">
                       {items.map((signer) => {
-                        const status = (signer.status ?? "").toUpperCase();
+                        const status = effectiveSignerStatus(signer);
                         const isSigned = status === "SIGNED";
                         const canInvite = !isSigned && !!signer.email && !!dealDetails?.id && !!signer.id;
                         return (
@@ -1786,7 +1807,7 @@ export function ContractTab({
                             </div>
 
                             <div className="flex flex-col items-end gap-2 shrink-0">
-                              <SignatureStatusBadge kind="signer" status={signer.status ?? "PENDING"} size="sm" />
+                              <SignatureStatusBadge kind="signer" status={status} size="sm" />
                               <div className="flex gap-2">
                                 {signer.signature_url && (
                                   <button
