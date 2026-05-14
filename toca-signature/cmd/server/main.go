@@ -87,8 +87,13 @@ func main() {
 
 	// Pick the PDF rendering strategy from env. With GOTENBERG_URL set, HTML
 	// contracts are rendered to PDF before being uploaded to Clicksign.
-	envelopeService := service.NewEnvelopeService(envelopeRepo, clicksignClient, credsProvider, dealClient, pdf.NewFromEnv(), eventBus)
-	webhookService := service.NewWebhookService(envelopeRepo, eventBus)
+	// WithDB enables the atomic publish+commit path for both services:
+	// webhook handlers (WebhookService) and the operator Reconcile path
+	// (EnvelopeService) now write the envelope row and the matching
+	// outbox events in a single Postgres transaction. See audit P0.1
+	// follow-up + signature/internal/service/{webhook,envelope}_service.go.
+	envelopeService := service.NewEnvelopeService(envelopeRepo, clicksignClient, credsProvider, dealClient, pdf.NewFromEnv(), eventBus).WithDB(pgDB)
+	webhookService := service.NewWebhookService(envelopeRepo, eventBus).WithDB(pgDB)
 
 	// Subscribe to signature.requested. Only do this if RabbitMQ is up —
 	// the InMemory bus would never deliver these because the publisher
