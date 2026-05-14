@@ -1,11 +1,15 @@
 package handlers
 
 import (
+	"log"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	pkgcontext "github.com/oginoino/toca/pkg/context"
+	"github.com/oginoino/toca/pkg/events"
+	"github.com/oginoino/toca/pkg/events/contracts"
 	"github.com/oginoino/toca/pkg/response"
 	"github.com/oginoino/toca/pkg/validation"
 	"github.com/oginoino/toca/toca-crm/internal/api/v1/dto"
@@ -13,11 +17,19 @@ import (
 )
 
 type BrokerHandler struct {
-	repo broker.Repository
+	repo     broker.Repository
+	eventBus events.EventBus
 }
 
 func NewBrokerHandler(repo broker.Repository) *BrokerHandler {
 	return &BrokerHandler{repo: repo}
+}
+
+// SetEventBus opts the handler into emitting broker.updated for downstream
+// projections (Deal.BrokerParticipations labels, analytics). Nil bus is a
+// no-op so existing tests/callers don't need to wire a fake.
+func (h *BrokerHandler) SetEventBus(bus events.EventBus) {
+	h.eventBus = bus
 }
 
 type CreateBrokerRequest struct {
@@ -228,6 +240,15 @@ func (h *BrokerHandler) Update(c *gin.Context) {
 		return
 	}
 
+	// Snapshot before-state so we can emit broker.updated only when a
+	// user-visible field actually changed (avoids spamming the bus for
+	// pause/active toggles that downstream snapshot consumers don't care
+	// about).
+	prevName := existing.Name
+	prevRole := existing.Role
+	prevEmail := existing.Email
+	prevAvatar := existing.Avatar
+
 	changed := false
 
 	if req.Name != nil {
@@ -289,7 +310,41 @@ func (h *BrokerHandler) Update(c *gin.Context) {
 		return
 	}
 
+	// Emit broker.updated so downstream services that snapshot broker
+	// labels (Deal.BrokerParticipations in toca-deal, analytics) can
+	// refresh their projections. Only fire when a label-relevant field
+	// changed — operational toggles (paused/active) are part of the
+	// payload for completeness but don't drive label refresh.
+	if h.eventBus != nil && brokerLabelChanged(prevName, prevRole, prevEmail, prevAvatar, existing) {
+		evt := contracts.BrokerUpdatedEvent{
+			Data: contracts.BrokerUpdatedEventPayload{
+				BrokerID:  existing.ID,
+				TenantID:  existing.TenantID,
+				Name:      existing.Name,
+				Role:      existing.Role,
+				Email:     existing.Email,
+				Avatar:    existing.Avatar,
+				Active:    existing.Active,
+				Paused:    existing.Paused,
+				UpdatedAt: time.Now().UTC().Format(time.RFC3339),
+			},
+		}
+		if err := h.eventBus.PublishReliable(c.Request.Context(), evt); err != nil {
+			log.Printf("WARN: failed to enqueue broker.updated event for broker=%s: %v", existing.ID, err)
+		}
+	}
+
 	response.Success(c, "Broker updated successfully", dto.MapBrokerToDTO(existing))
+}
+
+// brokerLabelChanged reports whether any of the snapshot-relevant fields
+// were modified. The Update handler captured prev* before applying the
+// patch — compare against the now-saved struct.
+func brokerLabelChanged(prevName, prevRole, prevEmail, prevAvatar string, b *broker.Broker) bool {
+	if b == nil {
+		return false
+	}
+	return prevName != b.Name || prevRole != b.Role || prevEmail != b.Email || prevAvatar != b.Avatar
 }
 
 func (h *BrokerHandler) UpdateMyQualification(c *gin.Context) {

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 
+	"github.com/jmoiron/sqlx"
 	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/toca-financial/internal/domain/rental"
 )
@@ -25,6 +26,18 @@ func (r *rentalPostgresRepository) Create(ctx context.Context, ren *rental.Renta
 	metadata, _ := json.Marshal(ren)
 	query := `INSERT INTO financial.rentals (id, tenant_id, metadata) VALUES ($1, $2, $3) RETURNING created_at`
 	return r.db.QueryRowContext(ctx, query, ren.ID, ren.TenantID, string(metadata)).Scan(&ren.CreatedAt)
+}
+
+// CreateInTx writes the rental using the caller-supplied transaction so
+// the INSERT and a subsequent EnqueueOutboxInTx land or roll back
+// together. See RentalService.CreateFromDeal for the pattern.
+func (r *rentalPostgresRepository) CreateInTx(ctx context.Context, tx *sqlx.Tx, ren *rental.Rental) error {
+	if tx == nil {
+		return fmt.Errorf("transaction is nil; use Create for non-tx callers")
+	}
+	metadata, _ := json.Marshal(ren)
+	query := `INSERT INTO financial.rentals (id, tenant_id, metadata) VALUES ($1, $2, $3) RETURNING created_at`
+	return tx.QueryRowContext(ctx, query, ren.ID, ren.TenantID, string(metadata)).Scan(&ren.CreatedAt)
 }
 
 func (r *rentalPostgresRepository) GetByID(ctx context.Context, tenantID, id string) (*rental.Rental, error) {

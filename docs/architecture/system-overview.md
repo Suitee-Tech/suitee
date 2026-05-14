@@ -87,7 +87,15 @@ O projeto é hospedado em uma VPS baseada em Linux com os seguintes passos autom
 
 ---
 
-## 7. Diretrizes para Novos Desenvolvimentos
+## 7. Auditoria de Consistência e Confiabilidade
+
+Para uma análise atualizada das projeções cross-service, invariantes implícitas, idempotência dos handlers de eventos, cobertura de RLS por schema e riscos priorizados (P0/P1/P2) para hardening enterprise, consulte:
+
+👉 **[Auditoria de Consistência e Confiabilidade](./data-consistency-audit.md)**
+
+---
+
+## 8. Diretrizes para Novos Desenvolvimentos
 
 - **Frontend:** Ao criar novos componentes visuais, sempre use o `button.tsx` e padrões Shadcn. As cores primárias (`bg-primary`, `text-primary-600`) são processadas em runtime pelo `ThemeContext.tsx` para se adaptar ao Whitelabel do tenant atual. Não injete "cores fixas" (ex: `bg-green-600`) se o elemento for parte do Whitelabel.
 - **Backend (Novas Rotas):** 

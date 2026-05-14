@@ -155,7 +155,8 @@ func (c *EventConsumer) Start(ctx context.Context) error {
 
 		for _, accountID := range payload.CustomerAccountIDs {
 			data := map[string]interface{}{"tenant_id": payload.TenantID, "deal_id": payload.DealID}
-			_ = c.inAppService.Create(ctx, payload.TenantID, accountID, notification.InAppTypeSystem, notification.PriorityNormal, "Atualização do Negócio", fmt.Sprintf("Status: %s", dealStatusLabel(payload.NewStatus)), fmt.Sprintf("/portal/deals/%s", payload.DealID), data)
+			dedupID := events.DeriveNotificationID(evt.EventID(), accountID, "deal_status_changed", payload.NewStatus)
+			_, _ = c.inAppService.CreateIdempotent(ctx, dedupID, payload.TenantID, accountID, notification.InAppTypeSystem, notification.PriorityNormal, "Atualização do Negócio", fmt.Sprintf("Status: %s", dealStatusLabel(payload.NewStatus)), fmt.Sprintf("/portal/deals/%s", payload.DealID), data)
 		}
 		if c.msgService != nil && c.msgService.Hub() != nil {
 			c.msgService.Hub().BroadcastEvent(payload.TenantID, payload.CustomerAccountIDs, "deal_status_changed", payload)
@@ -181,7 +182,8 @@ func (c *EventConsumer) Start(ctx context.Context) error {
 		}
 		for _, accountID := range payload.CustomerAccountIDs {
 			data := map[string]interface{}{"tenant_id": payload.TenantID, "deal_id": payload.DealID, "proposal_id": payload.ProposalID}
-			_ = c.inAppService.Create(ctx, payload.TenantID, accountID, notification.InAppTypeSystem, notification.PriorityImportant, "Nova Proposta", fmt.Sprintf("Nova proposta enviada no valor de R$ %.2f", payload.Value), fmt.Sprintf("/portal/deals/%s", payload.DealID), data)
+			dedupID := events.DeriveNotificationID(evt.EventID(), accountID, "proposal_sent")
+			_, _ = c.inAppService.CreateIdempotent(ctx, dedupID, payload.TenantID, accountID, notification.InAppTypeSystem, notification.PriorityImportant, "Nova Proposta", fmt.Sprintf("Nova proposta enviada no valor de R$ %.2f", payload.Value), fmt.Sprintf("/portal/deals/%s", payload.DealID), data)
 		}
 		if c.msgService != nil && c.msgService.Hub() != nil && len(payload.CustomerAccountIDs) > 0 {
 			c.msgService.Hub().BroadcastEvent(payload.TenantID, payload.CustomerAccountIDs, "proposal_update", payload)
@@ -227,7 +229,8 @@ func (c *EventConsumer) Start(ctx context.Context) error {
 
 		for _, userID := range recipients {
 			data := map[string]interface{}{"tenant_id": payload.TenantID, "deal_id": payload.DealID, "proposal_id": payload.ProposalID}
-			_ = c.inAppService.Create(ctx, payload.TenantID, userID, notification.InAppTypeSystem, notification.PriorityImportant, "Resposta de Proposta", fmt.Sprintf("Cliente respondeu: %s", payload.Action), fmt.Sprintf("/esteira/deals/%s", payload.DealID), data)
+			dedupID := events.DeriveNotificationID(evt.EventID(), userID, "proposal_responded")
+			_, _ = c.inAppService.CreateIdempotent(ctx, dedupID, payload.TenantID, userID, notification.InAppTypeSystem, notification.PriorityImportant, "Resposta de Proposta", fmt.Sprintf("Cliente respondeu: %s", payload.Action), fmt.Sprintf("/esteira/deals/%s", payload.DealID), data)
 		}
 		if c.msgService != nil && c.msgService.Hub() != nil && len(recipients) > 0 {
 			c.msgService.Hub().BroadcastEvent(payload.TenantID, recipients, "proposal_update", payload)
@@ -256,7 +259,8 @@ func (c *EventConsumer) Start(ctx context.Context) error {
 				for _, p := range ch.Participants {
 					if p != payload.CustomerAccountID {
 						data := map[string]interface{}{"tenant_id": payload.TenantID, "deal_id": payload.DealID, "ticket_id": payload.TicketID}
-						_ = c.inAppService.Create(ctx, payload.TenantID, p, notification.InAppTypeSystem, notification.PriorityImportant, "Novo Chamado", fmt.Sprintf("%s · %s", ticketTypeLabel("maintenance"), payload.Category), "/chamados", data)
+						dedupID := events.DeriveNotificationID(evt.EventID(), p, "client_ticket_created")
+						_, _ = c.inAppService.CreateIdempotent(ctx, dedupID, payload.TenantID, p, notification.InAppTypeSystem, notification.PriorityImportant, "Novo Chamado", fmt.Sprintf("%s · %s", ticketTypeLabel("maintenance"), payload.Category), "/chamados", data)
 					}
 				}
 			}
@@ -294,7 +298,8 @@ func (c *EventConsumer) Start(ctx context.Context) error {
 					continue
 				}
 				data := map[string]interface{}{"tenant_id": payload.TenantID, "deal_id": payload.DealID, "ticket_id": payload.TicketID, "ticket_type": payload.Type, "ticket_category": payload.Category, "ticket_subject": payload.Subject}
-				_ = c.inAppService.Create(ctx, payload.TenantID, p, notification.InAppTypeSystem, notification.PriorityImportant, "Novo Chamado", fmt.Sprintf("%s · %s", ticketTypeLabel(payload.Type), payload.Subject), "/chamados", data)
+				dedupID := events.DeriveNotificationID(evt.EventID(), p, "ticket_created")
+				_, _ = c.inAppService.CreateIdempotent(ctx, dedupID, payload.TenantID, p, notification.InAppTypeSystem, notification.PriorityImportant, "Novo Chamado", fmt.Sprintf("%s · %s", ticketTypeLabel(payload.Type), payload.Subject), "/chamados", data)
 			}
 		}
 		return nil
@@ -330,7 +335,8 @@ func (c *EventConsumer) Start(ctx context.Context) error {
 		}
 		for _, userID := range recipients {
 			data := map[string]interface{}{"tenant_id": payload.TenantID, "ticket_id": payload.TicketID, "deal_id": payload.DealID, "ticket_status": payload.NewStatus}
-			_ = c.inAppService.Create(ctx, payload.TenantID, userID, notification.InAppTypeSystem, notification.PriorityNormal, "Atualização de Chamado", fmt.Sprintf("Status: %s", ticketStatusLabel(payload.NewStatus)), "/chamados", data)
+			dedupID := events.DeriveNotificationID(evt.EventID(), userID, "ticket_status_changed", payload.NewStatus)
+			_, _ = c.inAppService.CreateIdempotent(ctx, dedupID, payload.TenantID, userID, notification.InAppTypeSystem, notification.PriorityNormal, "Atualização de Chamado", fmt.Sprintf("Status: %s", ticketStatusLabel(payload.NewStatus)), "/chamados", data)
 		}
 		if c.msgService != nil && c.msgService.Hub() != nil && len(recipients) > 0 {
 			c.msgService.Hub().BroadcastEvent(payload.TenantID, recipients, "ticket_update", payload)
@@ -371,7 +377,8 @@ func (c *EventConsumer) Start(ctx context.Context) error {
 
 		for _, userID := range recipients {
 			data := map[string]interface{}{"tenant_id": payload.TenantID, "ticket_id": payload.TicketID, "deal_id": payload.DealID, "comment_id": payload.CommentID}
-			_ = c.inAppService.Create(ctx, payload.TenantID, userID, notification.InAppTypeSystem, notification.PriorityNormal, "Novo Comentário", "Novo comentário em um chamado", "/chamados", data)
+			dedupID := events.DeriveNotificationID(evt.EventID(), userID, "ticket_comment_added", payload.CommentID)
+			_, _ = c.inAppService.CreateIdempotent(ctx, dedupID, payload.TenantID, userID, notification.InAppTypeSystem, notification.PriorityNormal, "Novo Comentário", "Novo comentário em um chamado", "/chamados", data)
 		}
 		if c.msgService != nil && c.msgService.Hub() != nil && len(recipients) > 0 {
 			c.msgService.Hub().BroadcastEvent(payload.TenantID, recipients, "ticket_comment", payload)
@@ -400,7 +407,8 @@ func (c *EventConsumer) Start(ctx context.Context) error {
 				for _, p := range ch.Participants {
 					if p != payload.CustomerAccountID {
 						data := map[string]interface{}{"tenant_id": payload.TenantID, "deal_id": payload.DealID}
-						_ = c.inAppService.Create(ctx, payload.TenantID, p, notification.InAppTypeSystem, notification.PriorityNormal, "Visita Solicitada", fmt.Sprintf("Visita solicitada para %s", payload.Date), "/agenda", data)
+						dedupID := events.DeriveNotificationID(evt.EventID(), p, "appointment_requested", payload.AppointmentID)
+						_, _ = c.inAppService.CreateIdempotent(ctx, dedupID, payload.TenantID, p, notification.InAppTypeSystem, notification.PriorityNormal, "Visita Solicitada", fmt.Sprintf("Visita solicitada para %s", payload.Date), "/agenda", data)
 					}
 				}
 			}
@@ -430,7 +438,8 @@ func (c *EventConsumer) Start(ctx context.Context) error {
 			return nil
 		}
 		data := map[string]interface{}{"tenant_id": payload.TenantID, "deal_id": payload.DealID, "appointment_id": payload.AppointmentID}
-		_ = c.inAppService.Create(ctx, payload.TenantID, payload.CustomerAccountID, notification.InAppTypeSystem, notification.PriorityNormal, "Agendamento Atualizado", fmt.Sprintf("Status: %s", payload.Status), fmt.Sprintf("/portal/deals/%s", payload.DealID), data)
+		dedupID := events.DeriveNotificationID(evt.EventID(), payload.CustomerAccountID, "appointment_updated", payload.AppointmentID, payload.Status)
+		_, _ = c.inAppService.CreateIdempotent(ctx, dedupID, payload.TenantID, payload.CustomerAccountID, notification.InAppTypeSystem, notification.PriorityNormal, "Agendamento Atualizado", fmt.Sprintf("Status: %s", payload.Status), fmt.Sprintf("/portal/deals/%s", payload.DealID), data)
 		if c.msgService != nil && c.msgService.Hub() != nil {
 			c.msgService.Hub().BroadcastEvent(payload.TenantID, []string{payload.CustomerAccountID}, "appointment_update", payload)
 		}
@@ -457,7 +466,8 @@ func (c *EventConsumer) Start(ctx context.Context) error {
 			return nil
 		}
 		data := map[string]interface{}{"tenant_id": payload.TenantID, "deal_id": payload.DealID, "appointment_id": payload.AppointmentID}
-		_ = c.inAppService.Create(ctx, payload.TenantID, payload.CustomerAccountID, notification.InAppTypeSystem, notification.PriorityNormal, "Agendamento Cancelado", "Um agendamento foi cancelado", fmt.Sprintf("/portal/deals/%s", payload.DealID), data)
+		dedupID := events.DeriveNotificationID(evt.EventID(), payload.CustomerAccountID, "appointment_cancelled", payload.AppointmentID)
+		_, _ = c.inAppService.CreateIdempotent(ctx, dedupID, payload.TenantID, payload.CustomerAccountID, notification.InAppTypeSystem, notification.PriorityNormal, "Agendamento Cancelado", "Um agendamento foi cancelado", fmt.Sprintf("/portal/deals/%s", payload.DealID), data)
 		if c.msgService != nil && c.msgService.Hub() != nil {
 			c.msgService.Hub().BroadcastEvent(payload.TenantID, []string{payload.CustomerAccountID}, "appointment_update", payload)
 		}
@@ -486,7 +496,8 @@ func (c *EventConsumer) Start(ctx context.Context) error {
 			return nil
 		}
 		data := map[string]interface{}{"tenant_id": payload.TenantID, "lead_id": payload.LeadID}
-		_ = c.inAppService.Create(ctx, payload.TenantID, payload.CustomerAccountID, notification.InAppTypeSystem, notification.PriorityNormal, "Atualização do Interesse", fmt.Sprintf("Status atualizado para %s", payload.NewStatus), "/portal/leads", data)
+		dedupID := events.DeriveNotificationID(evt.EventID(), payload.CustomerAccountID, "lead_status_changed", payload.NewStatus)
+		_, _ = c.inAppService.CreateIdempotent(ctx, dedupID, payload.TenantID, payload.CustomerAccountID, notification.InAppTypeSystem, notification.PriorityNormal, "Atualização do Interesse", fmt.Sprintf("Status atualizado para %s", payload.NewStatus), "/portal/leads", data)
 		if c.msgService != nil && c.msgService.Hub() != nil {
 			c.msgService.Hub().BroadcastEvent(payload.TenantID, []string{payload.CustomerAccountID}, "lead_status_changed", payload)
 			c.msgService.Hub().BroadcastEventToTenantInternal(payload.TenantID, "lead_status_changed", payload)
@@ -544,7 +555,8 @@ func (c *EventConsumer) Start(ctx context.Context) error {
 				for _, p := range ch.Participants {
 					if p != payload.CustomerAccountID {
 						data := map[string]interface{}{"tenant_id": payload.TenantID, "deal_id": payload.DealID}
-						_ = c.inAppService.Create(ctx, payload.TenantID, p, notification.InAppTypeSystem, notification.PriorityNormal, "Documento Enviado", fmt.Sprintf("Documento enviado: %s", payload.FileName), fmt.Sprintf("/esteira/deals/%s", payload.DealID), data)
+						dedupID := events.DeriveNotificationID(evt.EventID(), p, "document_uploaded", payload.FileName)
+						_, _ = c.inAppService.CreateIdempotent(ctx, dedupID, payload.TenantID, p, notification.InAppTypeSystem, notification.PriorityNormal, "Documento Enviado", fmt.Sprintf("Documento enviado: %s", payload.FileName), fmt.Sprintf("/esteira/deals/%s", payload.DealID), data)
 					}
 				}
 			}
@@ -578,8 +590,23 @@ func (c *EventConsumer) Start(ctx context.Context) error {
 		}
 
 		data := map[string]interface{}{"tenant_id": payload.TenantID, "lead_id": payload.LeadID, "stage": payload.Stage, "method": payload.Method, "tags": payload.Tags}
+		// Idempotency: the in-app insert is the gate for downstream side
+		// effects (broadcast + external dispatches). If the dedup id already
+		// exists in comm.inapp_notifications, this assignment has already
+		// been processed for this broker — skip Hub broadcast and external
+		// channels to avoid duplicate WhatsApp/SMS/email messages on a
+		// redelivered event.
+		created := true
 		if c.inAppService != nil {
-			_ = c.inAppService.Create(ctx, payload.TenantID, payload.BrokerID, notification.InAppTypeSystem, notification.PriorityImportant, "Novo Lead Atribuído", fmt.Sprintf("Lead %s", payload.LeadID), fmt.Sprintf("/leads/%s", payload.LeadID), data)
+			dedupID := events.DeriveNotificationID(evt.EventID(), payload.BrokerID, "lead_assigned", payload.LeadID)
+			ok, err := c.inAppService.CreateIdempotent(ctx, dedupID, payload.TenantID, payload.BrokerID, notification.InAppTypeSystem, notification.PriorityImportant, "Novo Lead Atribuído", fmt.Sprintf("Lead %s", payload.LeadID), fmt.Sprintf("/leads/%s", payload.LeadID), data)
+			if err != nil {
+				return err
+			}
+			created = ok
+		}
+		if !created {
+			return nil
 		}
 		if c.msgService != nil && c.msgService.Hub() != nil {
 			// Broadcast tenant-wide so admins/managers viewing the live Monitor
@@ -623,7 +650,8 @@ func (c *EventConsumer) Start(ctx context.Context) error {
 		}
 		for _, accountID := range payload.CustomerAccountIDs {
 			data := map[string]interface{}{"tenant_id": payload.TenantID, "deal_id": payload.DealID, "contract_id": payload.ContractID}
-			_ = c.inAppService.Create(ctx, payload.TenantID, accountID, notification.InAppTypeSystem, notification.PriorityImportant, "Contrato Assinado", "Todas as assinaturas foram coletadas.", fmt.Sprintf("/portal/deals/%s", payload.DealID), data)
+			dedupID := events.DeriveNotificationID(evt.EventID(), accountID, "contract_signed", payload.ContractID)
+			_, _ = c.inAppService.CreateIdempotent(ctx, dedupID, payload.TenantID, accountID, notification.InAppTypeSystem, notification.PriorityImportant, "Contrato Assinado", "Todas as assinaturas foram coletadas.", fmt.Sprintf("/portal/deals/%s", payload.DealID), data)
 		}
 		return nil
 	})
@@ -652,7 +680,8 @@ func (c *EventConsumer) Start(ctx context.Context) error {
 			c.msgService.Hub().BroadcastEvent(payload.TenantID, []string{payload.CustomerAccountID}, "checklist_solicited", payload)
 		}
 		data := map[string]interface{}{"tenant_id": payload.TenantID, "deal_id": payload.DealID, "item_id": payload.ItemID}
-		_ = c.inAppService.Create(ctx, payload.TenantID, payload.CustomerAccountID, notification.InAppTypeSystem, notification.PriorityImportant, "Documento solicitado", fmt.Sprintf("Envie: %s", payload.ItemName), fmt.Sprintf("/portal/deals/%s", payload.DealID), data)
+		dedupID := events.DeriveNotificationID(evt.EventID(), payload.CustomerAccountID, "checklist_solicited", payload.ItemID)
+		_, _ = c.inAppService.CreateIdempotent(ctx, dedupID, payload.TenantID, payload.CustomerAccountID, notification.InAppTypeSystem, notification.PriorityImportant, "Documento solicitado", fmt.Sprintf("Envie: %s", payload.ItemName), fmt.Sprintf("/portal/deals/%s", payload.DealID), data)
 		return nil
 	})
 	if err != nil {
@@ -680,7 +709,8 @@ func (c *EventConsumer) Start(ctx context.Context) error {
 			recipients := c.resolveRecipients(ctx, payload.TenantID, "gestor")
 			for _, userID := range recipients {
 				data := map[string]interface{}{"tenant_id": payload.TenantID, "lead_id": payload.LeadID, "action": payload.Action, "level": payload.Level}
-				_ = c.inAppService.Create(ctx, payload.TenantID, userID, notification.InAppTypeSystem, notification.PriorityImportant, "SLA Violado — Escalação", payload.StepLabel, fmt.Sprintf("/leads/%s", payload.LeadID), data)
+				dedupID := events.DeriveNotificationID(evt.EventID(), userID, "lead_escalated", payload.LeadID, payload.Action)
+				_, _ = c.inAppService.CreateIdempotent(ctx, dedupID, payload.TenantID, userID, notification.InAppTypeSystem, notification.PriorityImportant, "SLA Violado — Escalação", payload.StepLabel, fmt.Sprintf("/leads/%s", payload.LeadID), data)
 			}
 			if c.msgService != nil && c.msgService.Hub() != nil && len(recipients) > 0 {
 				c.msgService.Hub().BroadcastEvent(payload.TenantID, recipients, "lead_escalated", payload)
@@ -721,10 +751,12 @@ func (c *EventConsumer) Start(ctx context.Context) error {
 		}
 		data := map[string]interface{}{"tenant_id": payload.TenantID, "rental_id": payload.RentalID, "deal_id": payload.DealID, "property_id": payload.PropertyID}
 		if payload.TenantLeadID != "" {
-			_ = c.inAppService.Create(ctx, payload.TenantID, payload.TenantLeadID, notification.InAppTypeSystem, notification.PriorityImportant, "Locação iniciada", "Sua locação foi registrada com sucesso.", fmt.Sprintf("/portal/locacao/%s", payload.RentalID), data)
+			dedupID := events.DeriveNotificationID(evt.EventID(), payload.TenantLeadID, "rental_created_tenant", payload.RentalID)
+			_, _ = c.inAppService.CreateIdempotent(ctx, dedupID, payload.TenantID, payload.TenantLeadID, notification.InAppTypeSystem, notification.PriorityImportant, "Locação iniciada", "Sua locação foi registrada com sucesso.", fmt.Sprintf("/portal/locacao/%s", payload.RentalID), data)
 		}
 		if payload.OwnerLeadID != "" {
-			_ = c.inAppService.Create(ctx, payload.TenantID, payload.OwnerLeadID, notification.InAppTypeSystem, notification.PriorityImportant, "Imóvel locado", "Seu imóvel foi locado e os repasses estão configurados.", fmt.Sprintf("/portal/imoveis/%s", payload.PropertyID), data)
+			dedupID := events.DeriveNotificationID(evt.EventID(), payload.OwnerLeadID, "rental_created_owner", payload.RentalID)
+			_, _ = c.inAppService.CreateIdempotent(ctx, dedupID, payload.TenantID, payload.OwnerLeadID, notification.InAppTypeSystem, notification.PriorityImportant, "Imóvel locado", "Seu imóvel foi locado e os repasses estão configurados.", fmt.Sprintf("/portal/imoveis/%s", payload.PropertyID), data)
 		}
 		if c.msgService != nil && c.msgService.Hub() != nil {
 			recipients := []string{}
@@ -766,7 +798,8 @@ func (c *EventConsumer) Start(ctx context.Context) error {
 			title = "Seu imóvel"
 		}
 		data := map[string]interface{}{"tenant_id": payload.TenantID, "property_id": payload.PropertyID, "status": payload.Status, "listing_type": payload.ListingType}
-		_ = c.inAppService.Create(ctx, payload.TenantID, payload.OwnerLeadID, notification.InAppTypeSystem, notification.PriorityNormal, "Captação iniciada", fmt.Sprintf("%s foi cadastrado no portfólio.", title), fmt.Sprintf("/portal/imoveis/%s", payload.PropertyID), data)
+		dedupID := events.DeriveNotificationID(evt.EventID(), payload.OwnerLeadID, "property_captured", payload.PropertyID)
+		_, _ = c.inAppService.CreateIdempotent(ctx, dedupID, payload.TenantID, payload.OwnerLeadID, notification.InAppTypeSystem, notification.PriorityNormal, "Captação iniciada", fmt.Sprintf("%s foi cadastrado no portfólio.", title), fmt.Sprintf("/portal/imoveis/%s", payload.PropertyID), data)
 		if c.msgService != nil && c.msgService.Hub() != nil {
 			c.msgService.Hub().BroadcastEvent(payload.TenantID, []string{payload.OwnerLeadID}, "property_captured", payload)
 		}
@@ -798,10 +831,12 @@ func (c *EventConsumer) Start(ctx context.Context) error {
 		}
 		data := map[string]interface{}{"tenant_id": payload.TenantID, "rental_id": payload.RentalID, "charge_id": payload.ChargeID, "amount": payload.Amount, "days_overdue": payload.DaysOverdue}
 		if payload.TenantLeadID != "" {
-			_ = c.inAppService.Create(ctx, payload.TenantID, payload.TenantLeadID, notification.InAppTypeSystem, notification.PriorityImportant, "Cobrança em atraso", fmt.Sprintf("R$ %.2f vencida há %d dia(s).", payload.Amount, payload.DaysOverdue), fmt.Sprintf("/portal/locacao/%s", payload.RentalID), data)
+			dedupID := events.DeriveNotificationID(evt.EventID(), payload.TenantLeadID, "rental_charge_overdue_tenant", payload.ChargeID)
+			_, _ = c.inAppService.CreateIdempotent(ctx, dedupID, payload.TenantID, payload.TenantLeadID, notification.InAppTypeSystem, notification.PriorityImportant, "Cobrança em atraso", fmt.Sprintf("R$ %.2f vencida há %d dia(s).", payload.Amount, payload.DaysOverdue), fmt.Sprintf("/portal/locacao/%s", payload.RentalID), data)
 		}
 		if payload.OwnerLeadID != "" {
-			_ = c.inAppService.Create(ctx, payload.TenantID, payload.OwnerLeadID, notification.InAppTypeSystem, notification.PriorityNormal, "Inquilino em atraso", fmt.Sprintf("Cobrança de R$ %.2f está atrasada há %d dia(s).", payload.Amount, payload.DaysOverdue), fmt.Sprintf("/portal/imoveis/%s", payload.RentalID), data)
+			dedupID := events.DeriveNotificationID(evt.EventID(), payload.OwnerLeadID, "rental_charge_overdue_owner", payload.ChargeID)
+			_, _ = c.inAppService.CreateIdempotent(ctx, dedupID, payload.TenantID, payload.OwnerLeadID, notification.InAppTypeSystem, notification.PriorityNormal, "Inquilino em atraso", fmt.Sprintf("Cobrança de R$ %.2f está atrasada há %d dia(s).", payload.Amount, payload.DaysOverdue), fmt.Sprintf("/portal/imoveis/%s", payload.RentalID), data)
 		}
 		return nil
 	})

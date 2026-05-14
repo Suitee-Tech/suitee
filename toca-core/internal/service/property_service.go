@@ -3,11 +3,14 @@ package service
 import (
 	"context"
 	"fmt"
+	"log"
 	"time"
 
 	"github.com/oginoino/toca-core/internal/domain/core/property"
 	"github.com/oginoino/toca-core/internal/repository"
 	appCtx "github.com/oginoino/toca/pkg/context"
+	"github.com/oginoino/toca/pkg/events"
+	"github.com/oginoino/toca/pkg/events/contracts"
 )
 
 type PropertyService interface {
@@ -24,11 +27,17 @@ type PropertyService interface {
 	AddCapturingBroker(ctx context.Context, propertyID string, broker property.CapturingBrokerRef) error
 	AddOwner(ctx context.Context, propertyID string, owner property.OwnerRef) error
 	SetActiveDeal(ctx context.Context, propertyID, dealID string) error
+
+	// SetEventBus opts the service into emitting property.updated events
+	// for downstream projections (toca-deal contract titles, toca-portal
+	// listings, etc.). Nil bus = no-op, preserving the previous behaviour.
+	SetEventBus(bus events.EventBus)
 }
 
 type propertyService struct {
 	repo      repository.PropertyRepository
 	crossRepo repository.CrossTenantRepository
+	eventBus  events.EventBus
 }
 
 func NewPropertyService(repo repository.PropertyRepository) PropertyService {
@@ -46,6 +55,14 @@ func NewPropertyServiceWithCrossRepo(repo repository.PropertyRepository, crossRe
 		repo:      repo,
 		crossRepo: crossRepo,
 	}
+}
+
+// SetEventBus wires the event bus used to emit property.updated after a
+// successful Update. Optional — when nil, the publish call is skipped and
+// updates work as before. Kept as a setter (rather than another constructor
+// variant) so existing call sites continue to compile.
+func (s *propertyService) SetEventBus(bus events.EventBus) {
+	s.eventBus = bus
 }
 
 // validateBrokerInTenant returns nil when `crossRepo` says the broker exists
@@ -138,7 +155,101 @@ func (s *propertyService) Update(ctx context.Context, p *property.Property) erro
 	// Also ensure p.TenantID matches context to prevent moving property to another tenant
 	p.TenantID = tenantID
 
-	return s.repo.Update(ctx, p)
+	if err := s.repo.Update(ctx, p); err != nil {
+		return err
+	}
+
+	// Emit property.updated so downstream services that snapshot property
+	// labels (toca-deal Contract.PropertyTitle, toca-portal listings,
+	// toca-financial fiscal records) can refresh their projections. Failure
+	// to enqueue is logged but does not block — the canonical state in
+	// toca-core is already persisted and consumers can also reconcile via
+	// scheduled jobs.
+	if s.eventBus != nil {
+		evt := contracts.PropertyUpdatedEvent{
+			Data: contracts.PropertyUpdatedEventPayload{
+				PropertyID:    p.ID,
+				TenantID:      p.TenantID,
+				PropertyTitle: propertyTitle(p),
+				Status:        string(p.Status),
+				ListingType:   propertyListingType(p),
+				Address:       propertyAddress(p),
+				ExpectedValue: propertyExpectedValue(p),
+				UpdatedAt:     time.Now().UTC().Format(time.RFC3339),
+			},
+		}
+		if err := s.eventBus.PublishReliable(ctx, evt); err != nil {
+			log.Printf("WARN: failed to enqueue property.updated event for property=%s: %v", p.ID, err)
+		}
+	}
+
+	return nil
+}
+
+// propertyTitle / propertyListingType / propertyAddress / propertyExpectedValue
+// are deliberate thin getters so the Update handler doesn't need to know the
+// internal property struct layout. They fall back to empty values when the
+// underlying field is missing — downstream consumers must treat each field as
+// optional.
+func propertyTitle(p *property.Property) string {
+	if p == nil {
+		return ""
+	}
+	return p.Title
+}
+
+func propertyListingType(p *property.Property) string {
+	if p == nil {
+		return ""
+	}
+	return string(p.ListingType)
+}
+
+func propertyAddress(p *property.Property) string {
+	if p == nil {
+		return ""
+	}
+	if p.Address.FormattedAddress != "" {
+		return p.Address.FormattedAddress
+	}
+	// Cheap fallback if the formatted_address column was never populated.
+	parts := make([]string, 0, 5)
+	if p.Address.Street != "" {
+		parts = append(parts, p.Address.Street)
+	}
+	if p.Address.Number != "" {
+		parts = append(parts, p.Address.Number)
+	}
+	if p.Address.Neighborhood != "" {
+		parts = append(parts, p.Address.Neighborhood)
+	}
+	if p.Address.City != "" {
+		parts = append(parts, p.Address.City)
+	}
+	if p.Address.StateCode != "" {
+		parts = append(parts, p.Address.StateCode)
+	}
+	out := ""
+	for i, part := range parts {
+		if i > 0 {
+			out += ", "
+		}
+		out += part
+	}
+	return out
+}
+
+func propertyExpectedValue(p *property.Property) float64 {
+	if p == nil {
+		return 0
+	}
+	if p.Pricing.SalePrice != nil {
+		return p.Pricing.SalePrice.CurrentAmount
+	}
+	if p.Pricing.RentPrice != nil {
+		return p.Pricing.RentPrice.CurrentAmount
+	}
+	return 0
 }
 
 func (s *propertyService) Delete(ctx context.Context, id string) error {

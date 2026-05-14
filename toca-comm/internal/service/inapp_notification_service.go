@@ -33,6 +33,34 @@ func (s *InAppNotificationService) Create(ctx context.Context, tenantID, userID 
 	return nil
 }
 
+// CreateIdempotent inserts an in-app notification using a caller-supplied
+// deterministic id (typically derived via events.DeriveNotificationID from
+// the source event). When the id already exists, the insert is a no-op and
+// the hub broadcast is skipped — so handler retries / re-emissions of the
+// same logical event produce a single notification and a single websocket
+// push instead of duplicates.
+//
+// Returns true when a new row was inserted, false when the id was already
+// present (the caller can use this signal to skip downstream side effects
+// like external messaging).
+func (s *InAppNotificationService) CreateIdempotent(ctx context.Context, id, tenantID, userID string, notifType notification.InAppType, priority notification.Priority, title, content, link string, data map[string]interface{}) (bool, error) {
+	n := notification.NewInApp(tenantID, userID, notifType, priority, title, content, link, data)
+	if id != "" {
+		n.ID = id
+	}
+	created, err := s.repo.CreateIfNotExists(ctx, n)
+	if err != nil {
+		return false, err
+	}
+	if !created {
+		return false, nil
+	}
+	if s.hub != nil {
+		s.hub.BroadcastEvent(tenantID, []string{userID}, "inapp_notification", n)
+	}
+	return true, nil
+}
+
 func (s *InAppNotificationService) List(ctx context.Context, tenantID, userID string, limit, offset int) ([]*notification.InAppNotification, int, error) {
 	return s.repo.List(ctx, tenantID, userID, limit, offset)
 }
