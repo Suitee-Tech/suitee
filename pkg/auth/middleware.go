@@ -258,11 +258,16 @@ func Middleware(cfg Config) gin.HandlerFunc {
 	}
 }
 
+// isPublicEndpoint returns true for paths that MUST always bypass the JWT
+// middleware (health probes, metrics scraping, ...).
+//
+// Admin routes (/admin/*) are NOT in this list anymore. They must apply
+// their own auth at the route-group level — typically RequireInternalKey()
+// for service-only endpoints (e.g. pkg/events/dlq_consumer.go) or
+// RequirePermission(...) for human-facing admin actions. Adding /admin/*
+// here would silently expose every future admin route to the public if a
+// global Middleware is later wired at the engine root.
 func isPublicEndpoint(path string) bool {
-	if strings.HasPrefix(path, "/admin/") || path == "/admin" {
-		return true
-	}
-
 	publicEndpoints := []string{
 		"/health",
 		"/metrics",

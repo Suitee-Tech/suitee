@@ -122,6 +122,11 @@ func (b *RabbitMQEventBus) publishRaw(ctx context.Context, routingKey string, bo
 	)
 }
 
+// RegisterDLQAdminRoutes mounts /admin/events/dlq/* operational endpoints.
+// The group requires the INTERNAL_API_KEY header (auth.RequireInternalKey()).
+// Public path bypass via isPublicEndpoint("/admin/*") was removed — any
+// service registering admin routes must apply its own auth at the group
+// level. See pkg/auth/middleware.go for context.
 func RegisterDLQAdminRoutes(r *gin.Engine, bus *RabbitMQEventBus) {
 	if r == nil || bus == nil {
 		return
