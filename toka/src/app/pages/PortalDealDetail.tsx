@@ -89,6 +89,11 @@ export function PortalDealDetail() {
   // ClientSignaturePanel re-fetches its own data when this changes, so
   // status updates land without manual refresh.
   const [signatureRealtimeNonce, setSignatureRealtimeNonce] = useState(0);
+  // Source-of-truth snapshot of the signature envelope. Fetched here (and
+  // refetched on signature_update WS events) so DealPartiesSection can show
+  // live signer statuses without waiting for the lagging deal.parties /
+  // deal.signers projection to catch up.
+  const [signatureView, setSignatureView] = useState<PortalSignatureView | null>(null);
 
   useEffect(() => {
     if (!id) return;
@@ -150,6 +155,26 @@ export function PortalDealDetail() {
       if (idx >= 0) setExpandedStage(idx);
     }
   }, [deal?.status]);
+
+  // Fetch the signature snapshot at this level (in parallel to the
+  // ClientSignaturePanel's own fetch) so the parties list at the top of the
+  // page can render live envelope-based statuses. realtimeNonce triggers
+  // refetch on Clicksign WS events.
+  useEffect(() => {
+    if (!id) return;
+    let cancelled = false;
+    portalService
+      .getDealSignature(id)
+      .then((v) => {
+        if (!cancelled) setSignatureView(v);
+      })
+      .catch(() => {
+        if (!cancelled) setSignatureView(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [id, signatureRealtimeNonce]);
 
   const handleUpload = useCallback(
     async (itemId: string, file: File) => {
@@ -376,6 +401,7 @@ export function PortalDealDetail() {
           signers={deal.signers}
           myPartyId={deal.my_party_id}
           myEmail={user?.email}
+          signatureSnapshot={signatureView ?? undefined}
         />
       </section>
 
@@ -452,6 +478,7 @@ export function PortalDealDetail() {
                       userEmail={user?.email}
                       isSubmittingProposal={isSubmittingProposal}
                       signatureRealtimeNonce={signatureRealtimeNonce}
+                      signatureView={signatureView}
                     />
                   )}
                 </div>
@@ -529,6 +556,7 @@ function StageDetails({
   userEmail,
   isSubmittingProposal,
   signatureRealtimeNonce,
+  signatureView,
 }: {
   stageKey: DealStatus;
   deal: DealDTO;
@@ -544,6 +572,9 @@ function StageDetails({
   // whenever a signature.* event lands. ClientSignaturePanel picks it up
   // through this prop so the contract stage re-fetches in realtime.
   signatureRealtimeNonce?: number;
+  /** Lifted envelope snapshot — see PortalDealDetail for the fetch. Passed
+   *  down so DealSignersList can show source-of-truth statuses. */
+  signatureView?: PortalSignatureView | null;
 }) {
   if (stageKey === "NEGOTIATION") {
     return (
@@ -765,7 +796,7 @@ function StageDetails({
         {/* signatureRealtimeNonce comes in as a prop here, threaded from
            PortalDealDetail. See the StageDetails signature above. */}
 
-        <DealSignersList signers={deal.signers} myEmail={userEmail} />
+        <DealSignersList signers={deal.signers} myEmail={userEmail} signatureSnapshot={signatureView ?? undefined} />
       </div>
     );
   }
