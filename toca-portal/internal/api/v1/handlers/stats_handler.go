@@ -22,7 +22,16 @@ func NewStatsHandler(integService *service.IntegrationService, leadRepo lead.Rep
 	}
 }
 
-// Dashboard returns overview stats for portal integrations
+// Dashboard godoc
+// @Summary      Portal dashboard
+// @Description  Overview stats for portal integrations (counts, last syncs, leads by portal)
+// @Tags         portal-stats
+// @Produce      json
+// @Security     BearerAuth
+// @Success      200  {object}  response.Response
+// @Failure      403  {object}  response.Response
+// @Failure      500  {object}  response.Response
+// @Router       /portal-stats/dashboard [get]
 func (h *StatsHandler) Dashboard(c *gin.Context) {
 	tenantID, err := context.GetTenantID(c.Request.Context())
 	if err != nil {
@@ -80,7 +89,18 @@ func (h *StatsHandler) Dashboard(c *gin.Context) {
 	})
 }
 
-// PortalLeads returns all portal leads for a tenant
+// PortalLeads godoc
+// @Summary      List portal leads
+// @Description  Paginated list of leads captured from all portal integrations for the tenant
+// @Tags         portal-stats
+// @Produce      json
+// @Security     BearerAuth
+// @Param        limit   query     int  false  "Limit (default 20)"
+// @Param        offset  query     int  false  "Offset"
+// @Success      200     {object}  response.Response
+// @Failure      403     {object}  response.Response
+// @Failure      500     {object}  response.Response
+// @Router       /portal-stats/leads [get]
 func (h *StatsHandler) PortalLeads(c *gin.Context) {
 	tenantID, err := context.GetTenantID(c.Request.Context())
 	if err != nil {
@@ -105,7 +125,19 @@ func (h *StatsHandler) PortalLeads(c *gin.Context) {
 	response.Paginated(c, "Portal leads retrieved successfully", leads, page, int(limit), total)
 }
 
-// LeadsByIntegration returns leads for a specific integration
+// LeadsByIntegration godoc
+// @Summary      List leads for an integration
+// @Description  Paginated list of leads captured from a specific integration
+// @Tags         integrations
+// @Produce      json
+// @Security     BearerAuth
+// @Param        id      path      string  true   "Integration ID"
+// @Param        limit   query     int     false  "Limit (default 20)"
+// @Param        offset  query     int     false  "Offset"
+// @Success      200     {object}  response.Response
+// @Failure      403     {object}  response.Response
+// @Failure      500     {object}  response.Response
+// @Router       /integrations/{id}/leads [get]
 func (h *StatsHandler) LeadsByIntegration(c *gin.Context) {
 	tenantID, err := context.GetTenantID(c.Request.Context())
 	if err != nil {

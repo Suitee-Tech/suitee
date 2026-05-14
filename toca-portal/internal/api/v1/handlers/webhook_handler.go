@@ -17,7 +17,18 @@ func NewWebhookHandler(webhookService *service.WebhookService) *WebhookHandler {
 	return &WebhookHandler{webhookService: webhookService}
 }
 
-// ReceiveLead handles incoming lead webhooks from portals (public route, HMAC auth)
+// ReceiveLead godoc
+// @Summary      Receive portal lead webhook
+// @Description  Public endpoint that receives lead webhooks from portals (ZAP, OLX, VivaReal). Validated via HMAC signature in X-Hub-Signature header.
+// @Tags         portals
+// @Accept       json
+// @Produce      json
+// @Param        integrationID    path      string  true  "Integration ID"
+// @Param        X-Hub-Signature  header    string  true  "HMAC signature of the request body"
+// @Success      201              {object}  response.Response
+// @Failure      400              {object}  response.Response
+// @Failure      500              {object}  response.Response
+// @Router       /portals/webhook/{integrationID} [post]
 func (h *WebhookHandler) ReceiveLead(c *gin.Context) {
 	integrationID := c.Param("integrationID")
 	if integrationID == "" {

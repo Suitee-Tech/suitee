@@ -9,7 +9,10 @@ import (
 	"github.com/oginoino/toca/pkg/logger"
 	"github.com/oginoino/toca/pkg/metrics"
 	"github.com/oginoino/toca/pkg/validation"
+	_ "github.com/oginoino/toca/toca-portal/docs"
 	"github.com/oginoino/toca/toca-portal/internal/api/v1/handlers"
+	swaggerFiles "github.com/swaggo/files"
+	ginSwagger "github.com/swaggo/gin-swagger"
 )
 
 func SetupRouter(
@@ -49,6 +52,9 @@ func SetupRouter(
 		// Webhook receiver for incoming portal leads
 		public.POST("/webhook/:integrationID", webhookHandler.ReceiveLead)
 	}
+
+	// Swagger (no auth — documentation only)
+	r.GET("/api/v1/swagger/*any", ginSwagger.WrapHandler(swaggerFiles.Handler))
 
 	// ===== AUTHENTICATED ROUTES (JWT required) =====
 	v1 := r.Group("/api/v1")
