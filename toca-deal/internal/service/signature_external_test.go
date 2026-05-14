@@ -32,6 +32,9 @@ func (b *recordingBus) Publish(_ context.Context, e events.Event) error {
 	b.published = append(b.published, e)
 	return nil
 }
+func (b *recordingBus) PublishReliable(ctx context.Context, e events.Event) error {
+	return b.Publish(ctx, e)
+}
 func (b *recordingBus) Subscribe(_ string, _ events.EventHandler) error { return nil }
 func (b *recordingBus) SubscribeWithQueue(_ string, _ string, _ events.EventHandler) error {
 	return nil

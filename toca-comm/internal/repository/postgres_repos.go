@@ -16,6 +16,12 @@ import (
 
 type InAppNotificationRepository interface {
 	Create(ctx context.Context, n *notification.InAppNotification) error
+	// CreateIfNotExists inserts the notification only if no row with the same
+	// id exists. Returns true if a new row was inserted, false if a row was
+	// already present (idempotent no-op). Used by event-driven handlers that
+	// derive deterministic ids from the source event so retries / re-emissions
+	// don't generate duplicate notifications.
+	CreateIfNotExists(ctx context.Context, n *notification.InAppNotification) (bool, error)
 	List(ctx context.Context, tenantID, userID string, limit, offset int) ([]*notification.InAppNotification, int, error)
 	GetUnreadCount(ctx context.Context, tenantID, userID string) (int, error)
 	MarkAsRead(ctx context.Context, id, tenantID, userID string) error
@@ -69,6 +75,23 @@ func (r *inAppNotificationPostgresRepository) Create(ctx context.Context, notif 
 	metadata, _ := json.Marshal(notif)
 	query := `INSERT INTO comm.inapp_notifications (id, tenant_id, metadata) VALUES ($1, $2, $3) RETURNING created_at`
 	return r.db.QueryRowContext(ctx, query, notif.ID, notif.TenantID, string(metadata)).Scan(&notif.CreatedAt)
+}
+
+// CreateIfNotExists honours the InAppNotificationRepository contract by
+// inserting the row with ON CONFLICT (id) DO NOTHING. Returns true when a
+// new row was created, false when the id was already present.
+func (r *inAppNotificationPostgresRepository) CreateIfNotExists(ctx context.Context, notif *notification.InAppNotification) (bool, error) {
+	notif.CreatedAt = time.Now()
+	metadata, _ := json.Marshal(notif)
+	res, err := r.db.ExecContext(ctx,
+		`INSERT INTO comm.inapp_notifications (id, tenant_id, metadata) VALUES ($1, $2, $3) ON CONFLICT (id) DO NOTHING`,
+		notif.ID, notif.TenantID, string(metadata),
+	)
+	if err != nil {
+		return false, err
+	}
+	affected, _ := res.RowsAffected()
+	return affected > 0, nil
 }
 
 func (r *inAppNotificationPostgresRepository) GetByID(ctx context.Context, tenantID, id string) (*notification.InAppNotification, error) {

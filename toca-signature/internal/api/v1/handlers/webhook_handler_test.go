@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/jmoiron/sqlx"
 	"github.com/oginoino/toca/pkg/events"
 	pkgevents "github.com/oginoino/toca/pkg/events/contracts"
 	"github.com/oginoino/toca/toca-signature/internal/api/v1/handlers"
@@ -52,6 +53,10 @@ func (b *stubBus) Publish(_ context.Context, e events.Event) error {
 	return nil
 }
 
+func (b *stubBus) PublishReliable(ctx context.Context, e events.Event) error {
+	return b.Publish(ctx, e)
+}
+
 func (b *stubBus) Subscribe(_ string, _ events.EventHandler) error { return nil }
 
 func (b *stubBus) SubscribeWithQueue(_ string, _ string, _ events.EventHandler) error {
@@ -79,6 +84,13 @@ func (f *fakeRepo) Update(_ context.Context, e *envelope.SignatureEnvelope) erro
 	f.updates = append(f.updates, e)
 	f.envByExternal[e.ExternalEnvelopeID] = e
 	return nil
+}
+
+// UpdateInTx delegates to Update for the fake. The test setup does not
+// spin up Postgres so the tx pointer is unused; production behaviour is
+// covered by the Postgres impl and integration tests.
+func (f *fakeRepo) UpdateInTx(ctx context.Context, _ *sqlx.Tx, e *envelope.SignatureEnvelope) error {
+	return f.Update(ctx, e)
 }
 func (f *fakeRepo) GetByID(_ context.Context, _, _ string) (*envelope.SignatureEnvelope, error) {
 	return nil, nil

@@ -100,8 +100,37 @@ func Middleware(cfg Config) gin.HandlerFunc {
 				tokenString = parts[1]
 			}
 		} else {
-			// Fallback to query parameter for WebSockets
-			tokenString = c.Query("token")
+			// Preferred WebSocket auth path: Sec-WebSocket-Protocol header
+			// carrying "Bearer.<token>" (dot is the canonical separator since
+			// the protocol value must be a single token per RFC 6455). Avoids
+			// the token landing in URL access logs of Nginx/Traefik.
+			if proto := c.GetHeader("Sec-WebSocket-Protocol"); proto != "" {
+				for _, candidate := range strings.Split(proto, ",") {
+					candidate = strings.TrimSpace(candidate)
+					if strings.HasPrefix(candidate, "Bearer.") {
+						tokenString = strings.TrimPrefix(candidate, "Bearer.")
+						// Echo the selected subprotocol so the upgrade
+						// handler can reply with it — gorilla/websocket
+						// will refuse the upgrade if the client offered a
+						// subprotocol but the server didn't acknowledge one.
+						c.Set("ws_subprotocol", candidate)
+						break
+					}
+				}
+			}
+
+			// Legacy fallback: token in the URL query. Kept for backwards
+			// compatibility with existing clients but logged so we can track
+			// migration progress and eventually remove it.
+			if tokenString == "" {
+				tokenString = c.Query("token")
+				if tokenString != "" {
+					logger.Warn("WebSocket auth via ?token= is deprecated, use Sec-WebSocket-Protocol: Bearer.<jwt>", map[string]interface{}{
+						"path":     path,
+						"client_ip": c.ClientIP(),
+					})
+				}
+			}
 		}
 
 		if tokenString == "" {
@@ -258,11 +287,16 @@ func Middleware(cfg Config) gin.HandlerFunc {
 	}
 }
 
+// isPublicEndpoint returns true for paths that MUST always bypass the JWT
+// middleware (health probes, metrics scraping, ...).
+//
+// Admin routes (/admin/*) are NOT in this list anymore. They must apply
+// their own auth at the route-group level — typically RequireInternalKey()
+// for service-only endpoints (e.g. pkg/events/dlq_consumer.go) or
+// RequirePermission(...) for human-facing admin actions. Adding /admin/*
+// here would silently expose every future admin route to the public if a
+// global Middleware is later wired at the engine root.
 func isPublicEndpoint(path string) bool {
-	if strings.HasPrefix(path, "/admin/") || path == "/admin" {
-		return true
-	}
-
 	publicEndpoints := []string{
 		"/health",
 		"/metrics",
@@ -456,8 +490,19 @@ func RequirePermission(provider PermissionProvider, requiredPermission string) g
 			functionalRole = functionalRoleVal.(string)
 		}
 
-		// Hardcoded fallback for owner/admin if they have implicit all access
-		if userProfile == "owner" || userProfile == "admin" {
+		// Root profile bypass. Owner/admin profiles are granted blanket
+		// access via IsRootProfile (pkg/auth/roles.go) — the same check
+		// is mirrored inside CorePermissionProvider.GetRolesMap so the
+		// decision is consistent whether middleware short-circuits or
+		// the provider is called directly. Kept in the middleware path
+		// too because root profiles may not carry a functional_role and
+		// the catalog lookup below requires one.
+		//
+		// auditRootBypass writes a structured log line tagged with
+		// event=auth.permission_bypass for SIEM / forensics. See audit
+		// doc §8.11.
+		if IsRootProfile(userProfile) {
+			auditRootBypass(c.Request.Context(), tenantID, userProfile, requiredPermission)
 			c.Next()
 			return
 		}
@@ -524,7 +569,8 @@ func RequireAnyPermission(provider PermissionProvider, perms ...string) gin.Hand
 			functionalRole = functionalRoleVal.(string)
 		}
 
-		if userProfile == "owner" || userProfile == "admin" {
+		if IsRootProfile(userProfile) {
+			auditRootBypass(c.Request.Context(), tenantID, userProfile, joinPerms(perms))
 			c.Next()
 			return
 		}
@@ -564,4 +610,17 @@ func RequireAnyPermission(provider PermissionProvider, perms ...string) gin.Hand
 		response.Forbidden(c, "permission denied: insufficient permissions")
 		c.Abort()
 	}
+}
+
+// joinPerms collapses a permission slice into a single comma-separated
+// string for the audit log entry. Empty / single-element slices are
+// passed through unchanged for readability.
+func joinPerms(perms []string) string {
+	if len(perms) == 0 {
+		return ""
+	}
+	if len(perms) == 1 {
+		return perms[0]
+	}
+	return strings.Join(perms, ",")
 }
