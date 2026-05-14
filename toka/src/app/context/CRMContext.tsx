@@ -1356,6 +1356,10 @@ export function CRMProvider({ children }: { children: ReactNode }) {
   toast.error("O valor do negócio precisa ser maior que zero.");
   return;
  }
+ // Hidrata o owner Party direto do lead já carregado — sem isso o backend
+ // depende de uma chamada service-to-service ao toca-crm que pode falhar
+ // silenciosamente e deixar "Cadastro pendente" no painel de partes.
+ const ownerLead = leads.find((l) => l.id === ownerId);
  const dto: CreateDealDTO = {
       type: deal.type === 'Venda' ? 'SALE' : 'RENT',
       property_id: property.id,
@@ -1366,7 +1370,11 @@ export function CRMProvider({ children }: { children: ReactNode }) {
       customer_name: client.name,
       customer_email: client.email,
       customer_account_id: client.accountId,
-      customer_role: client.role === 'buyer' ? 'comprador' : (client.role === 'tenant' ? 'locatario' : undefined)
+      customer_role: client.role === 'buyer' ? 'comprador' : (client.role === 'tenant' ? 'locatario' : undefined),
+      owner_name: ownerLead?.name || undefined,
+      owner_email: ownerLead?.email || undefined,
+      owner_phone: ownerLead?.phone || undefined,
+      owner_account_id: ownerLead?.accountId || undefined,
     };
 
     if (deal.parties && deal.parties.length > 0) {
