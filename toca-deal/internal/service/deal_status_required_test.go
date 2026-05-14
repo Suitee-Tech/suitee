@@ -96,6 +96,92 @@ func TestUpdateStatus_RequiredSignerBlocks(t *testing.T) {
 	}
 }
 
+// stubSyncer simulates a contract that's already SIGNED — calling
+// SyncDealSignersFromActiveContract flips each Signer to SIGNED on the
+// in-memory deal, just like the real ContractService would after a
+// Clicksign envelope_finished event.
+type stubSyncer struct {
+	d      *deal.Deal
+	called int
+}
+
+func (s *stubSyncer) SyncDealSignersFromActiveContract(_ context.Context, _, _ string) error {
+	s.called++
+	if s.d == nil {
+		return nil
+	}
+	for i := range s.d.Signers {
+		s.d.Signers[i].Status = deal.SignerStatusSigned
+	}
+	for i := range s.d.Parties {
+		s.d.Parties[i].SignStatus = deal.SignerStatusSigned
+	}
+	return nil
+}
+
+func TestUpdateStatus_AutoHealsStaleSignersFromContract(t *testing.T) {
+	d := dealWithRequiredFlow(t)
+	// Reset both signers to PENDING — happy path is contract.Status=SIGNED but
+	// the deal projection never caught up (the production bug).
+	d.Signers[0].Status = deal.SignerStatusPending
+	d.Signers[1].IsRequired = boolPtr(true)
+	d.Signers[1].Status = deal.SignerStatusPending
+
+	repo := &mockDealRepo{d: d}
+	syncer := &stubSyncer{d: d}
+	svc := service.NewDealService(repo, nil, nil, &mockEventBus{}, nil).WithSignerSyncer(syncer)
+
+	got, err := svc.UpdateStatus(context.Background(), d.TenantID, d.ID, "", deal.StatusConverted, "user-1", "")
+	if err != nil {
+		t.Fatalf("expected auto-heal to recover, got err: %v", err)
+	}
+	if got.Status != deal.StatusConverted {
+		t.Errorf("expected StatusConverted after auto-heal, got %v", got.Status)
+	}
+	if syncer.called != 1 {
+		t.Errorf("expected syncer to be called exactly once, got %d", syncer.called)
+	}
+}
+
+func TestUpdateStatus_SyncerStillBlocksWhenContractAlsoStale(t *testing.T) {
+	d := dealWithRequiredFlow(t)
+	d.Signers[0].Status = deal.SignerStatusPending
+	d.Signers[1].IsRequired = boolPtr(true)
+	d.Signers[1].Status = deal.SignerStatusPending
+
+	repo := &mockDealRepo{d: d}
+	// Syncer no-op — contract didn't have updates either.
+	syncer := &stubSyncer{d: nil}
+	svc := service.NewDealService(repo, nil, nil, &mockEventBus{}, nil).WithSignerSyncer(syncer)
+
+	_, err := svc.UpdateStatus(context.Background(), d.TenantID, d.ID, "", deal.StatusConverted, "user-1", "")
+	if err == nil {
+		t.Fatal("expected gate to still block when contract is also stale")
+	}
+	if got := err.Error(); got != "all required signers must sign before completing" {
+		t.Errorf("unexpected error: %q", got)
+	}
+	if syncer.called != 1 {
+		t.Errorf("syncer should be tried once before failing, got %d", syncer.called)
+	}
+}
+
+func TestUpdateStatus_SkipsSyncerWhenAllSignersAlreadySigned(t *testing.T) {
+	d := dealWithRequiredFlow(t)
+	// All required signers already signed — happy path, syncer must NOT run
+	// (avoids an extra contract fetch on every successful advance).
+	syncer := &stubSyncer{}
+	svc := service.NewDealService(&mockDealRepo{d: d}, nil, nil, &mockEventBus{}, nil).WithSignerSyncer(syncer)
+
+	_, err := svc.UpdateStatus(context.Background(), d.TenantID, d.ID, "", deal.StatusConverted, "user-1", "")
+	if err != nil {
+		t.Fatalf("expected happy path success, got err: %v", err)
+	}
+	if syncer.called != 0 {
+		t.Errorf("syncer should not run when projection is already in sync, got %d calls", syncer.called)
+	}
+}
+
 func TestParty_IsSignatureRequiredFallback(t *testing.T) {
 	cases := []struct {
 		name string

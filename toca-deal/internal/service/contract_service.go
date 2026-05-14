@@ -158,6 +158,31 @@ func (s *ContractService) syncAllDealSignersFromContract(ctx context.Context, c 
 	return nil
 }
 
+// SyncDealSignersFromActiveContract looks up the contract by dealID and, if
+// it exists, mirrors its signatory statuses onto the deal — same logic as
+// the envelope_finished event handler, but callable on demand. Used by
+// DealService.MoveDealStatus to auto-heal a stale Signers projection before
+// blocking the "all required signers must sign" gate. Also a convenient
+// recovery primitive: ContractService can be re-used to backfill old deals.
+func (s *ContractService) SyncDealSignersFromActiveContract(ctx context.Context, tenantID, dealID string) error {
+	if dealID == "" {
+		return nil
+	}
+	contracts, err := s.contractRepo.GetByDealID(ctx, tenantID, dealID)
+	if err != nil {
+		return fmt.Errorf("lookup contracts for deal %s: %w", dealID, err)
+	}
+	for _, c := range contracts {
+		if c == nil {
+			continue
+		}
+		if err := s.syncAllDealSignersFromContract(ctx, c); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // mapContractStatusToDeal bridges the two enums (kept distinct because
 // contract.SignatoryStatus tracks the granular VIEWED state the deal
 // doesn't model). Returns "" when there's nothing to mirror.
