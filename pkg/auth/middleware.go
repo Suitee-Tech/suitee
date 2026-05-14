@@ -490,13 +490,19 @@ func RequirePermission(provider PermissionProvider, requiredPermission string) g
 			functionalRole = functionalRoleVal.(string)
 		}
 
-		// Hardcoded fallback for owner/admin if they have implicit all access.
-		// Audited on every bypass so that compromised owner/admin tokens leave
-		// a paper trail until the permission catalog is extended to cover
-		// these roles natively (see docs/architecture/data-consistency-audit.md
-		// §8.11).
-		if userProfile == "owner" || userProfile == "admin" {
-			logPermissionBypass(c, tenantID, userProfile, requiredPermission)
+		// Root profile bypass. Owner/admin profiles are granted blanket
+		// access via IsRootProfile (pkg/auth/roles.go) — the same check
+		// is mirrored inside CorePermissionProvider.GetRolesMap so the
+		// decision is consistent whether middleware short-circuits or
+		// the provider is called directly. Kept in the middleware path
+		// too because root profiles may not carry a functional_role and
+		// the catalog lookup below requires one.
+		//
+		// auditRootBypass writes a structured log line tagged with
+		// event=auth.permission_bypass for SIEM / forensics. See audit
+		// doc §8.11.
+		if IsRootProfile(userProfile) {
+			auditRootBypass(c.Request.Context(), tenantID, userProfile, requiredPermission)
 			c.Next()
 			return
 		}
@@ -563,8 +569,8 @@ func RequireAnyPermission(provider PermissionProvider, perms ...string) gin.Hand
 			functionalRole = functionalRoleVal.(string)
 		}
 
-		if userProfile == "owner" || userProfile == "admin" {
-			logPermissionBypass(c, tenantID, userProfile, joinPerms(perms))
+		if IsRootProfile(userProfile) {
+			auditRootBypass(c.Request.Context(), tenantID, userProfile, joinPerms(perms))
 			c.Next()
 			return
 		}
@@ -604,30 +610,6 @@ func RequireAnyPermission(provider PermissionProvider, perms ...string) gin.Hand
 		response.Forbidden(c, "permission denied: insufficient permissions")
 		c.Abort()
 	}
-}
-
-// logPermissionBypass records each time the hardcoded owner/admin fallback
-// skips the permission catalog. Routes the entry through the shared logger
-// so it shows up in centralized logs alongside other auth events; consumers
-// (alerts, SIEM) can filter on `event=auth.permission_bypass`.
-//
-// This is a transitional safety net documented in
-// docs/architecture/data-consistency-audit.md §8.11 — when the permission
-// catalog is extended to model owner/admin natively (Onda 3+), the bypass
-// and this audit hook should both be removed.
-func logPermissionBypass(c *gin.Context, tenantID, userProfile, permission string) {
-	userIDVal, _ := c.Get("user_id")
-	userID, _ := userIDVal.(string)
-	logger.Info("auth bypass: owner/admin profile granted access without checking permission catalog", map[string]interface{}{
-		"event":       "auth.permission_bypass",
-		"tenant_id":   tenantID,
-		"user_id":     userID,
-		"user_profile": userProfile,
-		"permission":  permission,
-		"path":        c.Request.URL.Path,
-		"method":      c.Request.Method,
-		"client_ip":   c.ClientIP(),
-	})
 }
 
 // joinPerms collapses a permission slice into a single comma-separated

@@ -305,12 +305,17 @@ Cada item: descrição → blast radius → detectabilidade hoje → recomendaç
 - **Detectabilidade**: usuário reporta.
 - **Recomendação**: cron semanal `reconcile-signer-projections` que consulta `signature.envelopes` e força auto-heal para cada deal com signer PENDING e envelope FINISHED há mais de 24h.
 
-### 8.11 — P2 — Hardcode de bypass para `owner`/`admin` no middleware
+### 8.11 — P2 — Hardcode de bypass para `owner`/`admin` no middleware ✅ **mitigado**
 
 - **Detalhe**: §7.4. `userProfile in (owner, admin)` curto-circuita permissões.
 - **Blast radius**: qualquer comprometimento de uma conta owner expõe tudo do tenant.
 - **Detectabilidade**: logs de auth se houver auditoria.
 - **Recomendação**: longo prazo — promover essas roles ao próprio `permissionRepo` em vez de hardcode. Imediato: garantir auditoria em todas as rotas com `RequirePermission` chamadas por owner/admin.
+- **Estado atual**:
+  - **Onda 3**: audit log estruturado adicionado em todo bypass (`event=auth.permission_bypass`).
+  - **Follow-up (concluído)**: hardcode `userProfile == "owner" || "admin"` substituído por `auth.IsRootProfile(profile)` ([`pkg/auth/roles.go`](../../pkg/auth/roles.go)). A decisão de bypass foi **centralizada no `CorePermissionProvider.GetRolesMap`** ([`pkg/auth/core_permission_provider.go`](../../pkg/auth/core_permission_provider.go)) — qualquer caller que passar pelo provider recebe o bypass automaticamente, com a mesma audit trail. O middleware mantém um espelho do check para o caso `functional_role == ""` (owner/admin podem não ter functional_role atribuída e o catalog requer uma).
+  - Test `TestIsRootProfile` pin a lista de profiles root (`owner`, `admin` case-insensitive). Tightening/loosening dispara revisão de segurança.
+  - **Próxima evolução possível**: tenants poderiam definir profiles customizados além de owner/admin no catalog. Não há demanda hoje — mantido como ideia para o futuro.
 
 ### 8.12 — P2 — Bearer token em query param (WebSocket)
 
