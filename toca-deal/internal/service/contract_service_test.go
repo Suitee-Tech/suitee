@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jmoiron/sqlx"
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/toca-deal/internal/domain/contract"
 	"github.com/oginoino/toca/toca-deal/internal/domain/deal"
@@ -21,6 +22,9 @@ func (m *mockDealRepo) GetByID(ctx context.Context, tenantID, id string) (*deal.
 	return m.d, nil
 }
 func (m *mockDealRepo) Update(ctx context.Context, d *deal.Deal) error { return nil }
+func (m *mockDealRepo) UpdateInTx(ctx context.Context, _ *sqlx.Tx, d *deal.Deal) error {
+	return m.Update(ctx, d)
+}
 func (m *mockDealRepo) DeleteScoped(ctx context.Context, tenantID, id, accountID string) error {
 	return nil
 }
@@ -82,6 +86,9 @@ func (m *mockContractRepo) GetByDealID(ctx context.Context, tenantID, dealID str
 func (m *mockContractRepo) Update(ctx context.Context, c *contract.Contract) error {
 	m.c = c
 	return nil
+}
+func (m *mockContractRepo) UpdateInTx(ctx context.Context, _ *sqlx.Tx, c *contract.Contract) error {
+	return m.Update(ctx, c)
 }
 func (m *mockContractRepo) Delete(ctx context.Context, id, tenantID string) error { return nil }
 func (m *mockContractRepo) List(ctx context.Context, tenantID string, status *contract.Status) ([]*contract.Contract, error) {

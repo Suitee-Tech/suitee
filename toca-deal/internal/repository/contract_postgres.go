@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jmoiron/sqlx"
 	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/toca-deal/internal/domain/contract"
 )
@@ -74,6 +75,19 @@ func (r *contractPostgresRepository) Update(ctx context.Context, c *contract.Con
 	c.UpdatedAt = time.Now()
 	metadata, _ := json.Marshal(c)
 	_, err := r.db.ExecContext(ctx, "UPDATE deal.contracts SET metadata = $1 WHERE id = $2", string(metadata), c.ID)
+	return err
+}
+
+// UpdateInTx mirrors Update but executes against the caller-supplied
+// transaction, so the contract row update can be batched with an
+// EnqueueOutboxInTx call in the same RunInTx callback (audit P0.1).
+func (r *contractPostgresRepository) UpdateInTx(ctx context.Context, tx *sqlx.Tx, c *contract.Contract) error {
+	if tx == nil {
+		return fmt.Errorf("transaction is nil; use Update for non-tx callers")
+	}
+	c.UpdatedAt = time.Now()
+	metadata, _ := json.Marshal(c)
+	_, err := tx.ExecContext(ctx, "UPDATE deal.contracts SET metadata = $1 WHERE id = $2", string(metadata), c.ID)
 	return err
 }
 

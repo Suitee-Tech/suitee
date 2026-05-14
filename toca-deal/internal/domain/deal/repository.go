@@ -3,6 +3,8 @@ package deal
 import (
 	"context"
 	"time"
+
+	"github.com/jmoiron/sqlx"
 )
 
 type DealFilter struct {
@@ -38,6 +40,10 @@ type Repository interface {
 	GetByID(ctx context.Context, tenantID, id string) (*Deal, error)
 	GetByIDScoped(ctx context.Context, tenantID, id, accountID string) (*Deal, error)
 	Update(ctx context.Context, deal *Deal) error
+	// UpdateInTx mirrors Update but joins the caller's transaction so the
+	// deal Update can be batched with another write in the same tx
+	// (typically an EnqueueOutboxInTx call). Audit P0.1 follow-up.
+	UpdateInTx(ctx context.Context, tx *sqlx.Tx, deal *Deal) error
 	Delete(ctx context.Context, tenantID, id string) error
 	DeleteScoped(ctx context.Context, tenantID, id, accountID string) error
 	List(ctx context.Context, tenantID string, limit, offset int64) ([]*Deal, int64, error)

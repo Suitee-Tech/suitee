@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jmoiron/sqlx"
 	"github.com/oginoino/toca/pkg/clients"
 	pkgctx "github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/database"
@@ -135,6 +136,16 @@ func (s *ContractService) syncDealSignerStatusWithEmail(ctx context.Context, ten
 // but the deal stays with "Pendente" rows and only the manual Reconciliar
 // button can recover.
 func (s *ContractService) syncAllDealSignersFromContract(ctx context.Context, c *contract.Contract) error {
+	return s.syncAllDealSignersFromContractWithTx(ctx, nil, c)
+}
+
+// syncAllDealSignersFromContractWithTx is the tx-aware variant. When tx is
+// non-nil the deal Update runs through dealRepo.UpdateInTx so it commits
+// atomically with the surrounding work (typically a contract Update +
+// EnqueueOutboxInTx in the same callback). tx == nil falls back to the
+// default pool — preserves the existing non-atomic semantics for callers
+// that don't need atomicity.
+func (s *ContractService) syncAllDealSignersFromContractWithTx(ctx context.Context, tx *sqlx.Tx, c *contract.Contract) error {
 	if c == nil || c.DealID == "" {
 		return nil
 	}
@@ -152,8 +163,61 @@ func (s *ContractService) syncAllDealSignersFromContract(ctx context.Context, c 
 		}
 		d.UpdateSignerStatusByIDOrEmail(sig.ID, sig.Email, mapped, "")
 	}
+	if tx != nil {
+		if err := s.dealRepo.UpdateInTx(ctx, tx, d); err != nil {
+			return fmt.Errorf("update deal %s for bulk signer sync (tx): %w", c.DealID, err)
+		}
+		return nil
+	}
 	if err := s.dealRepo.Update(ctx, d); err != nil {
 		return fmt.Errorf("update deal %s for bulk signer sync: %w", c.DealID, err)
+	}
+	return nil
+}
+
+// saveContractWithEvents persists the contract, optionally syncs the
+// deal's signer projection, and emits the given outbox events — all in a
+// single Postgres transaction when db + RabbitMQ bus are wired. Falls
+// back to the legacy non-atomic path (separate Update + PublishReliable
+// calls, errors logged) when atomicity isn't available. The shared
+// helper keeps SignContract / MarkSignedExternally / HandleSignatureRefused
+// honest about the new pattern without duplicating the tx scaffolding.
+func (s *ContractService) saveContractWithEvents(ctx context.Context, c *contract.Contract, syncDealSigners bool, evts ...events.Event) error {
+	if s.db != nil {
+		if rb, ok := s.eventBus.(*events.RabbitMQEventBus); ok && rb != nil {
+			return s.db.RunInTx(ctx, func(tx *sqlx.Tx) error {
+				if err := s.contractRepo.UpdateInTx(ctx, tx, c); err != nil {
+					return err
+				}
+				if syncDealSigners {
+					if err := s.syncAllDealSignersFromContractWithTx(ctx, tx, c); err != nil {
+						return err
+					}
+				}
+				for _, evt := range evts {
+					if _, err := rb.EnqueueOutboxInTx(ctx, tx, evt); err != nil {
+						return err
+					}
+				}
+				return nil
+			})
+		}
+	}
+	if err := s.contractRepo.Update(ctx, c); err != nil {
+		return err
+	}
+	if syncDealSigners {
+		if err := s.syncAllDealSignersFromContract(ctx, c); err != nil {
+			return err
+		}
+	}
+	for _, evt := range evts {
+		if s.eventBus == nil {
+			continue
+		}
+		if err := s.eventBus.PublishReliable(ctx, evt); err != nil {
+			log.Printf("WARN: failed to enqueue %s event for contract=%s: %v", evt.Name(), c.ID, err)
+		}
 	}
 	return nil
 }
@@ -397,67 +461,16 @@ func (s *ContractService) SignContract(ctx context.Context, tenantID, contractID
 		c.Status = contract.StatusPending
 	}
 
-	// Dummy Postgres transaction fallback
-	if err := s.contractRepo.Update(ctx, c); err != nil {
-		return nil, err
-	}
-
-	// Mirror onto the deal so the Esteira sidebar (Signers/Parties projection)
-	// reflects the in-app signature in the same render. Without this the
-	// contract goes SIGNED but the signer row keeps showing "Pendente".
-	if err := s.syncAllDealSignersFromContract(ctx, c); err != nil {
-		return nil, err
-	}
-
+	// When allSigned, build the event up-front so the atomic helper can stage
+	// the contract Update + deal-signers mirror + outbox INSERT in one tx.
+	var evts []events.Event
 	if allSigned {
 		d, _ := s.dealRepo.GetByID(ctx, tenantID, c.DealID)
+		evts = append(evts, buildContractSignedEvent(c, d, now))
+	}
 
-		var event contract.ContractSignedEvent
-		event.Data.ContractID = c.ID
-		event.Data.DealID = c.DealID
-		event.Data.TenantID = c.TenantID
-		event.Data.SignedAt = now.Format(time.RFC3339)
-		event.Data.StartDate = c.StartDate.Format(time.RFC3339)
-		if c.EndDate != nil {
-			event.Data.EndDate = c.EndDate.Format(time.RFC3339)
-		}
-
-		if d != nil {
-			event.Data.Type = string(d.Type)
-			event.Data.Value = d.Value
-			event.Data.CommissionPct = d.Commission
-			event.Data.CustomerID = d.CustomerID
-			event.Data.OwnerID = d.OwnerID
-			event.Data.PropertyID = d.PropertyID
-
-			var bps []contract.BrokerParticipationPayload
-			for _, bp := range d.BrokerParticipations {
-				bps = append(bps, contract.BrokerParticipationPayload{
-					BrokerID:   bp.BrokerID,
-					Role:       string(bp.Role),
-					Percentage: bp.Percentage,
-				})
-			}
-			event.Data.BrokerParticipations = bps
-
-			var parties []contract.PartyPayload
-			for _, p := range d.Parties {
-				parties = append(parties, contract.PartyPayload{
-					PartyID:   p.ID,
-					LeadID:    p.LeadID,
-					AccountID: p.AccountID,
-					Email:     p.Email,
-					Role:      string(p.Role),
-					IsPrimary: p.IsPrimary,
-					SharePct:  p.SharePct,
-				})
-			}
-			event.Data.Parties = parties
-		}
-
-		if err := s.eventBus.PublishReliable(ctx, event); err != nil {
-			log.Printf("WARN: failed to enqueue contract.signed event for contract=%s: %v", c.ID, err)
-		}
+	if err := s.saveContractWithEvents(ctx, c, true, evts...); err != nil {
+		return nil, err
 	}
 
 	return c, nil
@@ -982,28 +995,24 @@ func (s *ContractService) MarkSignedExternally(ctx context.Context, tenantID, co
 	}
 	c.UpdatedAt = now
 
-	if err := s.contractRepo.Update(ctx, c); err != nil {
+	// Atomic path: contract Update + deal-signers mirror + outbox INSERT
+	// in one tx so toca-financial can never observe a SIGNED contract
+	// without the corresponding event (or vice versa). The deal lookup
+	// for the event payload is a pre-tx read — fine, it doesn't write.
+	d, _ := s.dealRepo.GetByID(ctx, tenantID, c.DealID)
+	evt := buildContractSignedEvent(c, d, now)
+	if err := s.saveContractWithEvents(ctx, c, true, evt); err != nil {
+		// Terminal transition — without successful propagation, the
+		// contract would go SIGNED but the deal's Signers[]/Parties[]
+		// stay PENDING and the admin "Esteira" sidebar gets permanently
+		// stale until someone clicks Reconciliar. Returning lets the
+		// bus redeliver.
 		return nil, err
 	}
+	// Best-effort document mirror — runs outside the tx because the
+	// Document side is a derived projection that can be rebuilt later
+	// from the canonical contract.
 	s.syncDocuments(ctx, c)
-	if err := s.syncAllDealSignersFromContract(ctx, c); err != nil {
-		// Terminal transition — without this propagation, the contract
-		// goes SIGNED but the deal's Signers[]/Parties[] stay PENDING
-		// and the admin "Esteira" sidebar gets permanently stale until
-		// someone clicks Reconciliar. Returning lets the bus redeliver.
-		return nil, err
-	}
-
-	// Re-emit the existing ContractSignedEvent so toca-financial creates the
-	// Rental aggregate exactly the way it always has — keeps the downstream
-	// pipeline ignorant of where the signature came from.
-	if s.eventBus != nil {
-		d, _ := s.dealRepo.GetByID(ctx, tenantID, c.DealID)
-		evt := buildContractSignedEvent(c, d, now)
-		if err := s.eventBus.PublishReliable(ctx, evt); err != nil {
-			log.Printf("WARN: failed to enqueue contract.signed event from external mark for contract=%s: %v", c.ID, err)
-		}
-	}
 	return c, nil
 }
 

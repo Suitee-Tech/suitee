@@ -1,6 +1,10 @@
 package contract
 
-import "context"
+import (
+	"context"
+
+	"github.com/jmoiron/sqlx"
+)
 
 type Repository interface {
 	Create(ctx context.Context, contract *Contract) error
@@ -13,6 +17,10 @@ type Repository interface {
 	// service pool (BYPASSRLS).
 	ListByPropertyID(ctx context.Context, propertyID string) ([]*Contract, error)
 	Update(ctx context.Context, contract *Contract) error
+	// UpdateInTx mirrors Update but joins the caller's transaction so
+	// the contract Update + outbox event INSERT land or roll back as a
+	// unit (audit P0.1 follow-up).
+	UpdateInTx(ctx context.Context, tx *sqlx.Tx, contract *Contract) error
 	Delete(ctx context.Context, id, tenantID string) error
 	List(ctx context.Context, tenantID string, status *Status) ([]*Contract, error)
 }
