@@ -61,3 +61,38 @@ func (e CapturingBrokerAddedEvent) EventID() string {
 
 func (e CapturingBrokerAddedEvent) Name() string         { return "property.capturing_broker_added" }
 func (e CapturingBrokerAddedEvent) Payload() interface{} { return e.Data }
+
+// PropertyUpdatedEvent fires whenever a Property's user-visible data
+// changes (title, address, listing type, pricing, status). Downstream
+// services that cache or snapshot property labels (toca-deal contract
+// titles, toca-portal listings, toca-financial fiscal records) can
+// subscribe to refresh their projections.
+//
+// Status transitions also have their dedicated property.captured /
+// property.capturing_broker_added events for the captação flow — this
+// catch-all covers everything else.
+type PropertyUpdatedEventPayload struct {
+	PropertyID    string  `json:"property_id"`
+	TenantID      string  `json:"tenant_id"`
+	PropertyTitle string  `json:"property_title,omitempty"`
+	Status        string  `json:"status,omitempty"`
+	ListingType   string  `json:"listing_type,omitempty"`
+	Address       string  `json:"address,omitempty"`
+	ExpectedValue float64 `json:"expected_value,omitempty"`
+	UpdatedAt     string  `json:"updated_at"`
+}
+
+type PropertyUpdatedEvent struct {
+	EventIDVal string                      `json:"event_id"`
+	Data       PropertyUpdatedEventPayload `json:"payload"`
+}
+
+func (e PropertyUpdatedEvent) EventID() string {
+	if e.EventIDVal == "" {
+		return uuid.New().String()
+	}
+	return e.EventIDVal
+}
+
+func (e PropertyUpdatedEvent) Name() string         { return "property.updated" }
+func (e PropertyUpdatedEvent) Payload() interface{} { return e.Data }
