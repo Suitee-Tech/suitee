@@ -1,6 +1,10 @@
 package rental
 
-import "context"
+import (
+	"context"
+
+	"github.com/jmoiron/sqlx"
+)
 
 // LeadRole is used by ListByLeadID to scope the query to rentals where the
 // lead is *either* the tenant *or* the owner. Returning both at once would
@@ -14,6 +18,11 @@ const (
 
 type Repository interface {
 	Create(ctx context.Context, r *Rental) error
+	// CreateInTx mirrors Create but joins the caller's transaction so the
+	// rental insert and a subsequent EnqueueOutboxInTx call land or roll
+	// back together (audit P0.1 follow-up). Callers that don't need that
+	// atomicity should keep using Create.
+	CreateInTx(ctx context.Context, tx *sqlx.Tx, r *Rental) error
 	GetByID(ctx context.Context, tenantID, id string) (*Rental, error)
 	GetByDealID(ctx context.Context, tenantID, dealID string) (*Rental, error)
 	GetByContractID(ctx context.Context, tenantID, contractID string) (*Rental, error)

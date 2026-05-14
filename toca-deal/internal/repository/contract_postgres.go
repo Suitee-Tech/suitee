@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jmoiron/sqlx"
 	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/toca-deal/internal/domain/contract"
 )
@@ -77,9 +78,58 @@ func (r *contractPostgresRepository) Update(ctx context.Context, c *contract.Con
 	return err
 }
 
+// UpdateInTx mirrors Update but executes against the caller-supplied
+// transaction, so the contract row update can be batched with an
+// EnqueueOutboxInTx call in the same RunInTx callback (audit P0.1).
+func (r *contractPostgresRepository) UpdateInTx(ctx context.Context, tx *sqlx.Tx, c *contract.Contract) error {
+	if tx == nil {
+		return fmt.Errorf("transaction is nil; use Update for non-tx callers")
+	}
+	c.UpdatedAt = time.Now()
+	metadata, _ := json.Marshal(c)
+	_, err := tx.ExecContext(ctx, "UPDATE deal.contracts SET metadata = $1 WHERE id = $2", string(metadata), c.ID)
+	return err
+}
+
 func (r *contractPostgresRepository) Delete(ctx context.Context, id, tenantID string) error {
 	_, err := r.db.ExecContext(ctx, "UPDATE deal.contracts SET deleted_at = NOW() WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL", id, tenantID)
 	return err
+}
+
+// ListByPropertyID returns every non-deleted contract whose metadata
+// references the given PropertyID. Uses the service pool so the sweep
+// covers all tenants in one query — the property.updated subscriber needs
+// to find contracts wherever they live since the event originates from
+// toca-core, which has no per-tenant scoping at this stage.
+func (r *contractPostgresRepository) ListByPropertyID(ctx context.Context, propertyID string) ([]*contract.Contract, error) {
+	rows, err := r.db.QueryServiceRows(ctx, `
+		SELECT metadata
+		FROM deal.contracts
+		WHERE deleted_at IS NULL
+		  AND (metadata->>'property_id') = $1
+		ORDER BY created_at DESC
+	`, propertyID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	out := make([]*contract.Contract, 0)
+	for rows.Next() {
+		var metadata []byte
+		if err := rows.Scan(&metadata); err != nil {
+			return nil, err
+		}
+		var c contract.Contract
+		if err := json.Unmarshal(metadata, &c); err != nil {
+			return nil, err
+		}
+		out = append(out, &c)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return out, nil
 }
 
 func (r *contractPostgresRepository) List(ctx context.Context, tenantID string, status *contract.Status) ([]*contract.Contract, error) {

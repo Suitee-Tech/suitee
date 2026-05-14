@@ -200,6 +200,10 @@ func (b *fakeEventBus) Publish(ctx context.Context, event events.Event) error {
 	return nil
 }
 
+func (b *fakeEventBus) PublishReliable(ctx context.Context, event events.Event) error {
+	return b.Publish(ctx, event)
+}
+
 func (b *fakeEventBus) Subscribe(eventName string, handler events.EventHandler) error { return nil }
 func (b *fakeEventBus) SubscribeWithQueue(queueName string, eventName string, handler events.EventHandler) error {
 	return nil

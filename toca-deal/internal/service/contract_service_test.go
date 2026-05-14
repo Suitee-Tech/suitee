@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jmoiron/sqlx"
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/toca-deal/internal/domain/contract"
 	"github.com/oginoino/toca/toca-deal/internal/domain/deal"
@@ -21,6 +22,9 @@ func (m *mockDealRepo) GetByID(ctx context.Context, tenantID, id string) (*deal.
 	return m.d, nil
 }
 func (m *mockDealRepo) Update(ctx context.Context, d *deal.Deal) error { return nil }
+func (m *mockDealRepo) UpdateInTx(ctx context.Context, _ *sqlx.Tx, d *deal.Deal) error {
+	return m.Update(ctx, d)
+}
 func (m *mockDealRepo) DeleteScoped(ctx context.Context, tenantID, id, accountID string) error {
 	return nil
 }
@@ -83,15 +87,25 @@ func (m *mockContractRepo) Update(ctx context.Context, c *contract.Contract) err
 	m.c = c
 	return nil
 }
+func (m *mockContractRepo) UpdateInTx(ctx context.Context, _ *sqlx.Tx, c *contract.Contract) error {
+	return m.Update(ctx, c)
+}
 func (m *mockContractRepo) Delete(ctx context.Context, id, tenantID string) error { return nil }
 func (m *mockContractRepo) List(ctx context.Context, tenantID string, status *contract.Status) ([]*contract.Contract, error) {
+	return nil, nil
+}
+func (m *mockContractRepo) ListByPropertyID(ctx context.Context, propertyID string) ([]*contract.Contract, error) {
+	if m.c != nil && m.c.PropertyID == propertyID {
+		return []*contract.Contract{m.c}, nil
+	}
 	return nil, nil
 }
 
 type mockEventBus struct{}
 
-func (m *mockEventBus) Publish(ctx context.Context, event events.Event) error     { return nil }
-func (m *mockEventBus) Subscribe(topic string, handler events.EventHandler) error { return nil }
+func (m *mockEventBus) Publish(ctx context.Context, event events.Event) error         { return nil }
+func (m *mockEventBus) PublishReliable(ctx context.Context, event events.Event) error { return nil }
+func (m *mockEventBus) Subscribe(topic string, handler events.EventHandler) error     { return nil }
 func (m *mockEventBus) SubscribeWithQueue(queueName, eventName string, handler events.EventHandler) error {
 	return nil
 }

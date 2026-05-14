@@ -120,8 +120,11 @@ func main() {
 			}
 
 			// Build the rental service now that we have an event bus to
-			// publish RentalCreatedEvent on.
-			rentalService := service.NewRentalService(rentalRepo, rb)
+			// publish RentalCreatedEvent on. WithDB enables the atomic
+			// publish+commit path: the rental row and the rental.created
+			// outbox row land or roll back together. See audit P0.1
+			// follow-up.
+			rentalService := service.NewRentalService(rentalRepo, rb).WithDB(pgDB)
 			contractSignedHandler := service.NewContractSignedEventHandler(nil, chargeService, transferService, txService, rentalConfigService, rentalService)
 			if err := rb.SubscribeWithQueue("toca-financial.contract.signed", "contract.signed", contractSignedHandler); err != nil {
 				logger.Error("Failed to subscribe to contract.signed events", "error", err)

@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strconv"
 	"syscall"
 	"time"
 
@@ -19,6 +20,24 @@ import (
 	"github.com/oginoino/toca/toca-deal/internal/api/v1/routes"
 	"github.com/oginoino/toca/toca-deal/internal/service"
 )
+
+// reconciliationInterval reads RECONCILIATION_INTERVAL_MINUTES from env and
+// falls back to 6h. Returns 0 when the env value is "0" so operators can
+// disable the loop entirely (useful in CI / tests).
+func reconciliationInterval() time.Duration {
+	raw := os.Getenv("RECONCILIATION_INTERVAL_MINUTES")
+	if raw == "" {
+		return 6 * time.Hour
+	}
+	n, err := strconv.Atoi(raw)
+	if err != nil || n < 0 {
+		return 6 * time.Hour
+	}
+	if n == 0 {
+		return 0
+	}
+	return time.Duration(n) * time.Minute
+}
 
 // @title           Toca Deal API
 // @version         1.0
@@ -147,7 +166,47 @@ func main() {
 			log.Println("Subscribed to signature.signer_viewed")
 		}
 
+		// Projection refresh subscribers — keep denormalized snapshots in
+		// toca-deal in sync with the canonical source services. See
+		// docs/architecture/data-consistency-audit.md §8.6 + §8.13. The
+		// publishers themselves live in toca-core and toca-crm (Onda 2-3).
+		if services.ContractRepo != nil {
+			propertyUpdated := service.NewPropertyUpdatedHandler(services.ContractRepo)
+			if err := rb.SubscribeWithQueue("toca-deal.property.updated.refresh_title", "property.updated", propertyUpdated); err != nil {
+				log.Printf("Failed to subscribe to property.updated: %v", err)
+			} else {
+				log.Println("Subscribed to property.updated (refresh contract title)")
+			}
+		}
+
+		if services.DealRepo != nil {
+			leadUpdated := service.NewLeadUpdatedHandler(services.DealRepo)
+			if err := rb.SubscribeWithQueue("toca-deal.lead.updated.refresh_parties", "lead.updated", leadUpdated); err != nil {
+				log.Printf("Failed to subscribe to lead.updated: %v", err)
+			} else {
+				log.Println("Subscribed to lead.updated (refresh party labels)")
+			}
+		}
+
 		rb.StartDLQConsumers()
+	}
+
+	// Proactive reconciliation loop — sweeps SIGNED contracts older than 24h
+	// (but < 30d) and re-applies the signer-projection auto-heal so that
+	// deals which never transition status don't sit stale forever. See
+	// docs/architecture/data-consistency-audit.md §8.10 and
+	// toca-deal/internal/service/reconciliation_service.go.
+	reconcileCtx, cancelReconcile := context.WithCancel(context.Background())
+	defer cancelReconcile()
+	if services.Contract != nil {
+		interval := reconciliationInterval()
+		if interval > 0 {
+			reconciliationService := service.NewReconciliationService(pgDB, services.Contract)
+			reconciliationService.RunReconciliationLoop(reconcileCtx, interval, 24, 30)
+			log.Printf("Reconciliation loop scheduled every %s", interval)
+		} else {
+			log.Printf("Reconciliation loop disabled (RECONCILIATION_INTERVAL_MINUTES=0)")
+		}
 	}
 
 	readiness := health.NewReadinessChecker(health.NewPostgresChecker(pgDB.DB.DB))

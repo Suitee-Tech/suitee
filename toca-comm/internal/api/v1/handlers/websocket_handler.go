@@ -51,7 +51,16 @@ func (h *WebSocketHandler) ServeWS(c *gin.Context) {
 		tenantID = userID
 	}
 
-	conn, err := upgrader.Upgrade(c.Writer, c.Request, nil)
+	// If the auth middleware accepted a Sec-WebSocket-Protocol token
+	// ("Bearer.<jwt>"), gorilla/websocket requires us to echo that
+	// subprotocol in the upgrade response — otherwise the client aborts.
+	var upgradeHeaders http.Header
+	if proto, ok := c.Get("ws_subprotocol"); ok {
+		if s, ok := proto.(string); ok && s != "" {
+			upgradeHeaders = http.Header{"Sec-WebSocket-Protocol": []string{s}}
+		}
+	}
+	conn, err := upgrader.Upgrade(c.Writer, c.Request, upgradeHeaders)
 	if err != nil {
 		log.Println("upgrade error:", err)
 		return

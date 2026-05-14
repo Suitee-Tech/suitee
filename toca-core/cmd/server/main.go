@@ -118,6 +118,10 @@ func main() {
 	var eventBusForRoutes events.EventBus
 	if rb != nil {
 		eventBusForRoutes = rb
+		// Wire the event bus into PropertyService so Update() emits
+		// property.updated for downstream services that snapshot property
+		// data (e.g. toca-deal Contract.PropertyTitle).
+		propertyService.SetEventBus(rb)
 	}
 	router := routes.SetupRouter(cfg, propertyService, partnershipService, settingsService, storageService, eventBusForRoutes)
 	router.Use(tracing.Middleware("toca-core"))
