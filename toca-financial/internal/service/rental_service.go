@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"time"
 
 	"github.com/oginoino/toca/pkg/events"
@@ -61,12 +62,15 @@ func (s *RentalService) CreateFromDeal(ctx context.Context, in CreateFromDealInp
 		return nil, fmt.Errorf("persist rental: %w", err)
 	}
 
-	// Best-effort event emission — a logged failure here doesn't block the
-	// orchestration; downstream consumers can also recover from polling.
-	// Uses the shared contract from `pkg/events/contracts` so toca-comm,
-	// analytics, etc. can subscribe without importing toca-financial.
+	// Reliable event emission via outbox — rental.created drives the entire
+	// downstream pipeline (charges, commission, notifications). Persisted to
+	// events.outbox_events so a Rabbit outage doesn't lose it. Failure to
+	// enqueue is logged but does not block the orchestration; consumers can
+	// also recover from polling. Uses the shared contract from
+	// `pkg/events/contracts` so toca-comm, analytics, etc. can subscribe
+	// without importing toca-financial.
 	if s.eventBus != nil {
-		_ = s.eventBus.Publish(ctx, contracts.RentalCreatedEvent{
+		evt := contracts.RentalCreatedEvent{
 			Data: contracts.RentalCreatedEventPayload{
 				RentalID:     r.ID,
 				TenantID:     r.TenantID,
@@ -78,7 +82,10 @@ func (s *RentalService) CreateFromDeal(ctx context.Context, in CreateFromDealInp
 				BrokerID:     r.BrokerID,
 				Timestamp:    contracts.NowRFC3339(),
 			},
-		})
+		}
+		if err := s.eventBus.PublishReliable(ctx, evt); err != nil {
+			log.Printf("WARN: failed to enqueue rental.created event for rental=%s: %v", r.ID, err)
+		}
 	}
 
 	return r, nil

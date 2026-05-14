@@ -52,6 +52,10 @@ func (b *stubBus) Publish(_ context.Context, e events.Event) error {
 	return nil
 }
 
+func (b *stubBus) PublishReliable(ctx context.Context, e events.Event) error {
+	return b.Publish(ctx, e)
+}
+
 func (b *stubBus) Subscribe(_ string, _ events.EventHandler) error { return nil }
 
 func (b *stubBus) SubscribeWithQueue(_ string, _ string, _ events.EventHandler) error {

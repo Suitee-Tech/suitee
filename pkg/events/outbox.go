@@ -21,6 +21,21 @@ type outboxEventDoc struct {
 	LastError   string     `json:"last_error,omitempty"`
 }
 
+// PublishReliable persists the event to events.outbox_events and lets the
+// background drainer (startOutboxPublisher) publish it asynchronously. If the
+// outbox is not configured (pgDB == nil), falls back to direct Publish so
+// callers in lightweight setups still get delivery.
+func (b *RabbitMQEventBus) PublishReliable(ctx context.Context, event Event) error {
+	if b == nil {
+		return fmt.Errorf("event bus is nil")
+	}
+	if b.pgDB == nil {
+		return b.Publish(ctx, event)
+	}
+	_, err := b.EnqueueOutbox(ctx, event)
+	return err
+}
+
 func (b *RabbitMQEventBus) EnqueueOutbox(ctx context.Context, event Event) (string, error) {
 	if b == nil || b.pgDB == nil {
 		return "", fmt.Errorf("outbox not configured or pgDB is nil")

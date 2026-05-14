@@ -266,7 +266,7 @@ func (s *WebhookService) publishSignerSigned(ctx context.Context, env *envelope.
 	if s.eventBus == nil {
 		return nil
 	}
-	return s.eventBus.Publish(ctx, pkgevents.SignatureSignerSignedEvent{
+	return s.eventBus.PublishReliable(ctx, pkgevents.SignatureSignerSignedEvent{
 		EventIDVal: deliveryID + ":signer:" + signer.SignerID,
 		Data: pkgevents.SignatureSignerSignedEventPayload{
 			TenantID:           env.TenantID,
@@ -286,7 +286,7 @@ func (s *WebhookService) publishEnvelopeFinished(ctx context.Context, env *envel
 	if s.eventBus == nil {
 		return nil
 	}
-	return s.eventBus.Publish(ctx, pkgevents.SignatureEnvelopeFinishedEvent{
+	return s.eventBus.PublishReliable(ctx, pkgevents.SignatureEnvelopeFinishedEvent{
 		EventIDVal: deliveryID + ":finished",
 		Data: pkgevents.SignatureEnvelopeFinishedEventPayload{
 			TenantID:           env.TenantID,
@@ -304,7 +304,7 @@ func (s *WebhookService) publishEnvelopeStarted(ctx context.Context, env *envelo
 	if s.eventBus == nil {
 		return nil
 	}
-	return s.eventBus.Publish(ctx, pkgevents.SignatureEnvelopeStartedEvent{
+	return s.eventBus.PublishReliable(ctx, pkgevents.SignatureEnvelopeStartedEvent{
 		EventIDVal: deliveryID + ":started",
 		Data: pkgevents.SignatureEnvelopeStartedEventPayload{
 			TenantID:           env.TenantID,
@@ -321,7 +321,7 @@ func (s *WebhookService) publishSignerViewed(ctx context.Context, env *envelope.
 	if s.eventBus == nil {
 		return nil
 	}
-	return s.eventBus.Publish(ctx, pkgevents.SignatureSignerViewedEvent{
+	return s.eventBus.PublishReliable(ctx, pkgevents.SignatureSignerViewedEvent{
 		EventIDVal: deliveryID + ":signer_viewed:" + signer.SignerID,
 		Data: pkgevents.SignatureSignerViewedEventPayload{
 			TenantID:           env.TenantID,
@@ -340,7 +340,7 @@ func (s *WebhookService) publishExpired(ctx context.Context, env *envelope.Signa
 	if s.eventBus == nil {
 		return nil
 	}
-	return s.eventBus.Publish(ctx, pkgevents.SignatureExpiredEvent{
+	return s.eventBus.PublishReliable(ctx, pkgevents.SignatureExpiredEvent{
 		EventIDVal: deliveryID + ":expired",
 		Data: pkgevents.SignatureExpiredEventPayload{
 			TenantID:           env.TenantID,
@@ -357,7 +357,7 @@ func (s *WebhookService) publishRefused(ctx context.Context, env *envelope.Signa
 	if s.eventBus == nil {
 		return nil
 	}
-	return s.eventBus.Publish(ctx, pkgevents.SignatureRefusedEvent{
+	return s.eventBus.PublishReliable(ctx, pkgevents.SignatureRefusedEvent{
 		EventIDVal: deliveryID + ":refused",
 		Data: pkgevents.SignatureRefusedEventPayload{
 			TenantID:           env.TenantID,
