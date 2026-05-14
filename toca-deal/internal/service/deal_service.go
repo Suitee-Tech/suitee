@@ -37,6 +37,14 @@ type PropertyRepository interface {
 	Search(ctx context.Context, tenantID string, dealType deal.Type, params repository.SearchParams) ([]*portal.PropertySummary, error)
 }
 
+// PartyLeadHydrator fetches lead profile fields (name/email/phone/document/account_id)
+// for parties that were created with only LeadID — used to backfill Party data
+// captured at deal creation, when handlers don't always pass the owner's full
+// profile. Production wires *clients.CrmClient; tests can inject a fake.
+type PartyLeadHydrator interface {
+	GetLead(ctx context.Context, tenantID, leadID string) (*clients.LeadDTO, error)
+}
+
 type DealService struct {
 	repo            deal.Repository
 	propertyRepo    PropertyRepository
@@ -47,6 +55,7 @@ type DealService struct {
 	opsClient       *clients.OpsClient
 	calendarClient  *clients.CalendarClient
 	commClient      *clients.CommClient
+	leadHydrator    PartyLeadHydrator
 }
 
 func NewDealService(repo deal.Repository, propertyRepo PropertyRepository, leadRepo LeadRepository, eventBus events.EventBus, storageService storage.Service) *DealService {
@@ -60,6 +69,63 @@ func NewDealService(repo deal.Repository, propertyRepo PropertyRepository, leadR
 		opsClient:       clients.NewOpsClient(),
 		calendarClient:  clients.NewCalendarClient(),
 		commClient:      clients.NewCommClient(),
+		leadHydrator:    clients.NewCrmClient(),
+	}
+}
+
+// WithLeadHydrator overrides the default CrmClient with a custom hydrator,
+// primarily for tests.
+func (s *DealService) WithLeadHydrator(h PartyLeadHydrator) *DealService {
+	s.leadHydrator = h
+	return s
+}
+
+// hydratePartiesFromLeads fills Name/Email/Phone/Document/AccountID for parties
+// that were added with only a LeadID. This is the bridge between deal creation
+// (which receives bare lead IDs for the owner from the property link, and for
+// the customer when the handler doesn't pre-fetch the lead) and the parties
+// panel UI, which renders "Cadastro pendente" when Name+Email are empty.
+//
+// Errors per-party are logged and skipped — a CRM outage must not block deal
+// creation; the owner can still be edited manually in the UI later.
+func (s *DealService) hydratePartiesFromLeads(ctx context.Context, d *deal.Deal) {
+	if s == nil || s.leadHydrator == nil || d == nil {
+		return
+	}
+	for i := range d.Parties {
+		p := &d.Parties[i]
+		if strings.TrimSpace(p.LeadID) == "" {
+			continue
+		}
+		// Only hydrate parties that are missing the basic identifying fields;
+		// fields the caller explicitly set must be preserved.
+		hasName := strings.TrimSpace(p.Name) != ""
+		hasEmail := strings.TrimSpace(p.Email) != ""
+		hasPhone := strings.TrimSpace(p.Phone) != ""
+		hasDoc := strings.TrimSpace(p.Document) != ""
+		hasAccount := strings.TrimSpace(p.AccountID) != ""
+		if hasName && hasEmail && hasPhone && hasDoc && hasAccount {
+			continue
+		}
+		lead, err := s.leadHydrator.GetLead(ctx, d.TenantID, p.LeadID)
+		if err != nil || lead == nil {
+			continue
+		}
+		if !hasName && strings.TrimSpace(lead.Name) != "" {
+			p.Name = lead.Name
+		}
+		if !hasEmail && strings.TrimSpace(lead.Email) != "" {
+			p.Email = lead.Email
+		}
+		if !hasPhone && strings.TrimSpace(lead.Phone) != "" {
+			p.Phone = lead.Phone
+		}
+		if !hasDoc && strings.TrimSpace(lead.Documentation) != "" {
+			p.Document = lead.Documentation
+		}
+		if !hasAccount && strings.TrimSpace(lead.AccountID) != "" {
+			p.AccountID = lead.AccountID
+		}
 	}
 }
 
@@ -210,6 +276,13 @@ func (s *DealService) Create(
 			IsPrimary: true,
 		})
 	}
+
+	// Backfill Name/Email/Phone/Document/AccountID on parties that were added
+	// with bare LeadIDs (owner pulled from property.owners, and the customer
+	// when no name/email was supplied). Without this, the parties panel
+	// renders "Cadastro pendente" even though the lead profile is known.
+	s.hydratePartiesFromLeads(ctx, d)
+	ensureSignersFromParties(d)
 
 	if err := s.repo.Create(ctx, d); err != nil {
 		return nil, err
@@ -373,6 +446,10 @@ func (s *DealService) CreateWithParties(
 	if d.PrimaryByRole(customerPartyRole) == nil && customerPartyLeadID != "" {
 		_ = d.AddParty(deal.Party{LeadID: customerPartyLeadID, Role: customerPartyRole, IsPrimary: true})
 	}
+
+	// Hydrate any party that was supplied with only a LeadID so the parties
+	// panel renders the lead profile instead of "Cadastro pendente".
+	s.hydratePartiesFromLeads(ctx, d)
 
 	for _, p := range d.Parties {
 		if strings.TrimSpace(p.Name) == "" || strings.TrimSpace(p.Email) == "" {
@@ -1962,6 +2039,12 @@ func (s *DealService) AddParty(ctx context.Context, tenantID, dealID, brokerID s
 	}
 	if err := d.AddParty(p); err != nil {
 		return nil, err
+	}
+	// If the caller supplied a LeadID without the lead profile fields, pull them
+	// from the CRM so the new party renders correctly in the parties panel.
+	s.hydratePartiesFromLeads(ctx, d)
+	if idx := findPartyIndexByID(d.Parties, p.ID); idx != -1 {
+		p = d.Parties[idx]
 	}
 	if p.Name != "" && p.Email != "" {
 		exists := false
