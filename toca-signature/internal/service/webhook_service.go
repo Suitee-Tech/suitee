@@ -8,6 +8,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jmoiron/sqlx"
+	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/pkg/events"
 	pkgevents "github.com/oginoino/toca/pkg/events/contracts"
 	"github.com/oginoino/toca/toca-signature/internal/clicksign"
@@ -28,10 +30,61 @@ type WebhookService struct {
 	repo     envelope.Repository
 	eventBus events.EventBus
 	now      func() time.Time
+
+	// db opt-in: when wired (cmd/server/main.go), every state flip that
+	// emits an event happens in a single Postgres transaction — repo
+	// Update + outbox row INSERT either both commit or both roll back.
+	// With db == nil the legacy non-atomic path is used (tests).
+	db *database.PostgresDB
 }
 
 func NewWebhookService(repo envelope.Repository, bus events.EventBus) *WebhookService {
 	return &WebhookService{repo: repo, eventBus: bus, now: time.Now}
+}
+
+// WithDB opts the webhook handler into the atomic publish+commit path.
+// Returns the receiver to enable chaining at the construction site.
+func (s *WebhookService) WithDB(db *database.PostgresDB) *WebhookService {
+	s.db = db
+	return s
+}
+
+// saveEnvelopeAndPublish persists the envelope state and emits the given
+// domain events in a single transaction when db + RabbitMQ bus are
+// wired. Multiple events can be passed when a single webhook triggers
+// more than one downstream emission (e.g. signer_signed + envelope_finished
+// when the last signer completes). Falls back to the legacy non-atomic
+// path when db is nil or the bus isn't RabbitMQ — preserves existing
+// behaviour for tests and InMemory setups.
+func (s *WebhookService) saveEnvelopeAndPublish(ctx context.Context, env *envelope.SignatureEnvelope, evts ...events.Event) error {
+	if s.db != nil {
+		if rb, ok := s.eventBus.(*events.RabbitMQEventBus); ok && rb != nil {
+			return s.db.RunInTx(ctx, func(tx *sqlx.Tx) error {
+				if err := s.repo.UpdateInTx(ctx, tx, env); err != nil {
+					return err
+				}
+				for _, evt := range evts {
+					if _, err := rb.EnqueueOutboxInTx(ctx, tx, evt); err != nil {
+						return err
+					}
+				}
+				return nil
+			})
+		}
+	}
+
+	if err := s.repo.Update(ctx, env); err != nil {
+		return err
+	}
+	for _, evt := range evts {
+		if s.eventBus == nil {
+			continue
+		}
+		if err := s.eventBus.PublishReliable(ctx, evt); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // Process is called by the HTTP handler with the parsed payload and the raw
@@ -118,17 +171,15 @@ func (s *WebhookService) Process(ctx context.Context, payload clicksign.WebhookP
 			// don't track or a stale webhook.
 			return s.repo.MarkWebhookProcessed(ctx, webhookID, "signer key not found")
 		}
-		if err := s.repo.Update(ctx, env); err != nil {
-			_ = s.repo.MarkWebhookProcessed(ctx, webhookID, err.Error())
-			return err
-		}
-		if err := s.publishSignerSigned(ctx, env, signer, occurredAt, deliveryID, payload.Signer.EvidenceURL); err != nil {
-			return err
+		evts := []events.Event{
+			s.buildSignerSignedEvent(env, signer, occurredAt, deliveryID, payload.Signer.EvidenceURL),
 		}
 		if allSigned {
-			if err := s.publishEnvelopeFinished(ctx, env, occurredAt, deliveryID, signedDocURL(payload.Document)); err != nil {
-				return err
-			}
+			evts = append(evts, s.buildEnvelopeFinishedEvent(env, occurredAt, deliveryID, signedDocURL(payload.Document)))
+		}
+		if err := s.saveEnvelopeAndPublish(ctx, env, evts...); err != nil {
+			_ = s.repo.MarkWebhookProcessed(ctx, webhookID, err.Error())
+			return err
 		}
 
 	case "auto_close":
@@ -155,11 +206,9 @@ func (s *WebhookService) Process(ctx context.Context, payload clicksign.WebhookP
 				env.Signers[i].SignedAt = &signed
 			}
 		}
-		if err := s.repo.Update(ctx, env); err != nil {
+		evt := s.buildEnvelopeFinishedEvent(env, occurredAt, deliveryID, signedDocURL(payload.Document))
+		if err := s.saveEnvelopeAndPublish(ctx, env, evt); err != nil {
 			_ = s.repo.MarkWebhookProcessed(ctx, webhookID, err.Error())
-			return err
-		}
-		if err := s.publishEnvelopeFinished(ctx, env, occurredAt, deliveryID, signedDocURL(payload.Document)); err != nil {
 			return err
 		}
 
@@ -171,27 +220,23 @@ func (s *WebhookService) Process(ctx context.Context, payload clicksign.WebhookP
 			reason = payload.Signer.RefusedReason
 		}
 		signer := env.MarkRefused(signerKey, reason)
-		if err := s.repo.Update(ctx, env); err != nil {
-			_ = s.repo.MarkWebhookProcessed(ctx, webhookID, err.Error())
-			return err
-		}
 		signerID := ""
 		if signer != nil {
 			signerID = signer.SignerID
 		}
-		if err := s.publishRefused(ctx, env, signerID, reason, occurredAt, deliveryID); err != nil {
+		evt := s.buildRefusedEvent(env, signerID, reason, occurredAt, deliveryID)
+		if err := s.saveEnvelopeAndPublish(ctx, env, evt); err != nil {
+			_ = s.repo.MarkWebhookProcessed(ctx, webhookID, err.Error())
 			return err
 		}
 
 	case "cancel":
 		env.MarkCanceled()
-		if err := s.repo.Update(ctx, env); err != nil {
-			_ = s.repo.MarkWebhookProcessed(ctx, webhookID, err.Error())
-			return err
-		}
 		// Treat cancel as refused-with-no-signer so toca-deal can release
 		// the lock with the same handler.
-		if err := s.publishRefused(ctx, env, "", "envelope canceled", occurredAt, deliveryID); err != nil {
+		evt := s.buildRefusedEvent(env, "", "envelope canceled", occurredAt, deliveryID)
+		if err := s.saveEnvelopeAndPublish(ctx, env, evt); err != nil {
+			_ = s.repo.MarkWebhookProcessed(ctx, webhookID, err.Error())
 			return err
 		}
 
@@ -201,11 +246,9 @@ func (s *WebhookService) Process(ctx context.Context, payload clicksign.WebhookP
 		// (metrics by termination reason) while toca-deal applies the same
 		// "back to DRAFT + release lock" recovery as for refusal.
 		env.MarkExpired(occurredAt)
-		if err := s.repo.Update(ctx, env); err != nil {
+		evt := s.buildExpiredEvent(env, occurredAt, deliveryID)
+		if err := s.saveEnvelopeAndPublish(ctx, env, evt); err != nil {
 			_ = s.repo.MarkWebhookProcessed(ctx, webhookID, err.Error())
-			return err
-		}
-		if err := s.publishExpired(ctx, env, occurredAt, deliveryID); err != nil {
 			return err
 		}
 
@@ -217,12 +260,10 @@ func (s *WebhookService) Process(ctx context.Context, payload clicksign.WebhookP
 		if env.Status == envelope.StatusDraft || env.Status == envelope.StatusPending {
 			env.Status = envelope.StatusRunning
 			env.UpdatedAt = s.now()
-			if err := s.repo.Update(ctx, env); err != nil {
-				_ = s.repo.MarkWebhookProcessed(ctx, webhookID, err.Error())
-				return err
-			}
 		}
-		if err := s.publishEnvelopeStarted(ctx, env, occurredAt, deliveryID); err != nil {
+		evt := s.buildEnvelopeStartedEvent(env, occurredAt, deliveryID)
+		if err := s.saveEnvelopeAndPublish(ctx, env, evt); err != nil {
+			_ = s.repo.MarkWebhookProcessed(ctx, webhookID, err.Error())
 			return err
 		}
 
@@ -237,11 +278,9 @@ func (s *WebhookService) Process(ctx context.Context, payload clicksign.WebhookP
 		if signer == nil {
 			return s.repo.MarkWebhookProcessed(ctx, webhookID, "signer key not found for view")
 		}
-		if err := s.repo.Update(ctx, env); err != nil {
+		evt := s.buildSignerViewedEvent(env, signer, occurredAt, deliveryID)
+		if err := s.saveEnvelopeAndPublish(ctx, env, evt); err != nil {
 			_ = s.repo.MarkWebhookProcessed(ctx, webhookID, err.Error())
-			return err
-		}
-		if err := s.publishSignerViewed(ctx, env, signer, occurredAt, deliveryID); err != nil {
 			return err
 		}
 
@@ -262,11 +301,12 @@ func (s *WebhookService) Process(ctx context.Context, payload clicksign.WebhookP
 	return s.repo.MarkWebhookProcessed(ctx, webhookID, "")
 }
 
-func (s *WebhookService) publishSignerSigned(ctx context.Context, env *envelope.SignatureEnvelope, signer *envelope.Signer, at time.Time, deliveryID, evidenceURL string) error {
-	if s.eventBus == nil {
-		return nil
-	}
-	return s.eventBus.PublishReliable(ctx, pkgevents.SignatureSignerSignedEvent{
+// buildSignerSignedEvent factors the event-construction out of
+// publishSignerSigned so the same payload can be used by the atomic
+// saveEnvelopeAndPublish helper. The legacy publish* methods stay as
+// thin wrappers for callers that still need the non-tx path.
+func (s *WebhookService) buildSignerSignedEvent(env *envelope.SignatureEnvelope, signer *envelope.Signer, at time.Time, deliveryID, evidenceURL string) pkgevents.SignatureSignerSignedEvent {
+	return pkgevents.SignatureSignerSignedEvent{
 		EventIDVal: deliveryID + ":signer:" + signer.SignerID,
 		Data: pkgevents.SignatureSignerSignedEventPayload{
 			TenantID:           env.TenantID,
@@ -279,14 +319,18 @@ func (s *WebhookService) publishSignerSigned(ctx context.Context, env *envelope.
 			EvidenceURL:        evidenceURL,
 			Timestamp:          s.now().UTC().Format(time.RFC3339),
 		},
-	})
+	}
 }
 
-func (s *WebhookService) publishEnvelopeFinished(ctx context.Context, env *envelope.SignatureEnvelope, at time.Time, deliveryID, signedDoc string) error {
+func (s *WebhookService) publishSignerSigned(ctx context.Context, env *envelope.SignatureEnvelope, signer *envelope.Signer, at time.Time, deliveryID, evidenceURL string) error {
 	if s.eventBus == nil {
 		return nil
 	}
-	return s.eventBus.PublishReliable(ctx, pkgevents.SignatureEnvelopeFinishedEvent{
+	return s.eventBus.PublishReliable(ctx, s.buildSignerSignedEvent(env, signer, at, deliveryID, evidenceURL))
+}
+
+func (s *WebhookService) buildEnvelopeFinishedEvent(env *envelope.SignatureEnvelope, at time.Time, deliveryID, signedDoc string) pkgevents.SignatureEnvelopeFinishedEvent {
+	return pkgevents.SignatureEnvelopeFinishedEvent{
 		EventIDVal: deliveryID + ":finished",
 		Data: pkgevents.SignatureEnvelopeFinishedEventPayload{
 			TenantID:           env.TenantID,
@@ -297,14 +341,18 @@ func (s *WebhookService) publishEnvelopeFinished(ctx context.Context, env *envel
 			SignedDocumentURL:  signedDoc,
 			Timestamp:          s.now().UTC().Format(time.RFC3339),
 		},
-	})
+	}
 }
 
-func (s *WebhookService) publishEnvelopeStarted(ctx context.Context, env *envelope.SignatureEnvelope, at time.Time, deliveryID string) error {
+func (s *WebhookService) publishEnvelopeFinished(ctx context.Context, env *envelope.SignatureEnvelope, at time.Time, deliveryID, signedDoc string) error {
 	if s.eventBus == nil {
 		return nil
 	}
-	return s.eventBus.PublishReliable(ctx, pkgevents.SignatureEnvelopeStartedEvent{
+	return s.eventBus.PublishReliable(ctx, s.buildEnvelopeFinishedEvent(env, at, deliveryID, signedDoc))
+}
+
+func (s *WebhookService) buildEnvelopeStartedEvent(env *envelope.SignatureEnvelope, at time.Time, deliveryID string) pkgevents.SignatureEnvelopeStartedEvent {
+	return pkgevents.SignatureEnvelopeStartedEvent{
 		EventIDVal: deliveryID + ":started",
 		Data: pkgevents.SignatureEnvelopeStartedEventPayload{
 			TenantID:           env.TenantID,
@@ -314,14 +362,18 @@ func (s *WebhookService) publishEnvelopeStarted(ctx context.Context, env *envelo
 			StartedAt:          at.UTC().Format(time.RFC3339),
 			Timestamp:          s.now().UTC().Format(time.RFC3339),
 		},
-	})
+	}
 }
 
-func (s *WebhookService) publishSignerViewed(ctx context.Context, env *envelope.SignatureEnvelope, signer *envelope.Signer, at time.Time, deliveryID string) error {
+func (s *WebhookService) publishEnvelopeStarted(ctx context.Context, env *envelope.SignatureEnvelope, at time.Time, deliveryID string) error {
 	if s.eventBus == nil {
 		return nil
 	}
-	return s.eventBus.PublishReliable(ctx, pkgevents.SignatureSignerViewedEvent{
+	return s.eventBus.PublishReliable(ctx, s.buildEnvelopeStartedEvent(env, at, deliveryID))
+}
+
+func (s *WebhookService) buildSignerViewedEvent(env *envelope.SignatureEnvelope, signer *envelope.Signer, at time.Time, deliveryID string) pkgevents.SignatureSignerViewedEvent {
+	return pkgevents.SignatureSignerViewedEvent{
 		EventIDVal: deliveryID + ":signer_viewed:" + signer.SignerID,
 		Data: pkgevents.SignatureSignerViewedEventPayload{
 			TenantID:           env.TenantID,
@@ -333,14 +385,18 @@ func (s *WebhookService) publishSignerViewed(ctx context.Context, env *envelope.
 			ViewedAt:           at.UTC().Format(time.RFC3339),
 			Timestamp:          s.now().UTC().Format(time.RFC3339),
 		},
-	})
+	}
 }
 
-func (s *WebhookService) publishExpired(ctx context.Context, env *envelope.SignatureEnvelope, at time.Time, deliveryID string) error {
+func (s *WebhookService) publishSignerViewed(ctx context.Context, env *envelope.SignatureEnvelope, signer *envelope.Signer, at time.Time, deliveryID string) error {
 	if s.eventBus == nil {
 		return nil
 	}
-	return s.eventBus.PublishReliable(ctx, pkgevents.SignatureExpiredEvent{
+	return s.eventBus.PublishReliable(ctx, s.buildSignerViewedEvent(env, signer, at, deliveryID))
+}
+
+func (s *WebhookService) buildExpiredEvent(env *envelope.SignatureEnvelope, at time.Time, deliveryID string) pkgevents.SignatureExpiredEvent {
+	return pkgevents.SignatureExpiredEvent{
 		EventIDVal: deliveryID + ":expired",
 		Data: pkgevents.SignatureExpiredEventPayload{
 			TenantID:           env.TenantID,
@@ -350,14 +406,18 @@ func (s *WebhookService) publishExpired(ctx context.Context, env *envelope.Signa
 			ExpiredAt:          at.UTC().Format(time.RFC3339),
 			Timestamp:          s.now().UTC().Format(time.RFC3339),
 		},
-	})
+	}
 }
 
-func (s *WebhookService) publishRefused(ctx context.Context, env *envelope.SignatureEnvelope, signerID, reason string, at time.Time, deliveryID string) error {
+func (s *WebhookService) publishExpired(ctx context.Context, env *envelope.SignatureEnvelope, at time.Time, deliveryID string) error {
 	if s.eventBus == nil {
 		return nil
 	}
-	return s.eventBus.PublishReliable(ctx, pkgevents.SignatureRefusedEvent{
+	return s.eventBus.PublishReliable(ctx, s.buildExpiredEvent(env, at, deliveryID))
+}
+
+func (s *WebhookService) buildRefusedEvent(env *envelope.SignatureEnvelope, signerID, reason string, at time.Time, deliveryID string) pkgevents.SignatureRefusedEvent {
+	return pkgevents.SignatureRefusedEvent{
 		EventIDVal: deliveryID + ":refused",
 		Data: pkgevents.SignatureRefusedEventPayload{
 			TenantID:           env.TenantID,
@@ -369,7 +429,14 @@ func (s *WebhookService) publishRefused(ctx context.Context, env *envelope.Signa
 			RefusedAt:          at.UTC().Format(time.RFC3339),
 			Timestamp:          s.now().UTC().Format(time.RFC3339),
 		},
-	})
+	}
+}
+
+func (s *WebhookService) publishRefused(ctx context.Context, env *envelope.SignatureEnvelope, signerID, reason string, at time.Time, deliveryID string) error {
+	if s.eventBus == nil {
+		return nil
+	}
+	return s.eventBus.PublishReliable(ctx, s.buildRefusedEvent(env, signerID, reason, at, deliveryID))
 }
 
 func bodyHash(b []byte) string {

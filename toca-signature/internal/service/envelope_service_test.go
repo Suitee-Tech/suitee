@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jmoiron/sqlx"
 	"github.com/oginoino/toca/pkg/clients"
 	"github.com/oginoino/toca/toca-signature/internal/clicksign"
 	"github.com/oginoino/toca/toca-signature/internal/domain/credential"
@@ -55,6 +56,14 @@ func (f *fakeRepo) Update(ctx context.Context, e *envelope.SignatureEnvelope) er
 	f.byContract[e.ContractID] = e
 	f.byID[e.ID] = e
 	return nil
+}
+
+// UpdateInTx delegates to Update for the fake — the test setup does not
+// stand up a real Postgres transaction, so the tx argument is unused
+// (just present to satisfy the interface). Production behaviour is
+// exercised by the Postgres impl + integration tests.
+func (f *fakeRepo) UpdateInTx(ctx context.Context, _ *sqlx.Tx, e *envelope.SignatureEnvelope) error {
+	return f.Update(ctx, e)
 }
 
 func (f *fakeRepo) GetByID(_ context.Context, _, id string) (*envelope.SignatureEnvelope, error) {
