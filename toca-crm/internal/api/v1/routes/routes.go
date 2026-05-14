@@ -65,6 +65,11 @@ func SetupRouter(cfg config.BaseConfig, pgDB *database.PostgresDB, eventBus even
 	go slaService.RunSLAWorker()
 
 	brokerHandler := handlers.NewBrokerHandler(brokerRepo)
+	// Wire the event bus so PUT /brokers/:id emits broker.updated for
+	// downstream snapshot consumers (Deal.BrokerParticipations etc.).
+	if eventBus != nil {
+		brokerHandler.SetEventBus(eventBus)
+	}
 	permissionProvider := auth.NewCorePermissionProvider(clients.NewCoreClient())
 
 	// API V1
