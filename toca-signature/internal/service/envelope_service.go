@@ -10,7 +10,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jmoiron/sqlx"
 	"github.com/oginoino/toca/pkg/clients"
+	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/pkg/events"
 	pkgevents "github.com/oginoino/toca/pkg/events/contracts"
 	"github.com/oginoino/toca/pkg/logger"
@@ -51,6 +53,52 @@ type EnvelopeService struct {
 	renderer   PDFFetcher
 	eventBus   events.EventBus
 	now        func() time.Time
+
+	// db opt-in: when wired (cmd/server/main.go), Reconcile uses a single
+	// Postgres transaction for envelope Update + outbox INSERT so a
+	// midstream RabbitMQ outage can't leave envelope state ahead of the
+	// downstream pipeline. See audit P0.1 follow-up.
+	db *database.PostgresDB
+}
+
+// WithDB opts the envelope service into the atomic publish+commit path.
+func (s *EnvelopeService) WithDB(db *database.PostgresDB) *EnvelopeService {
+	s.db = db
+	return s
+}
+
+// saveEnvelopeAndPublish persists the envelope and emits the given
+// events atomically when db + RabbitMQ are wired. Same shape as
+// WebhookService.saveEnvelopeAndPublish (kept per-service to avoid an
+// extra abstraction layer for a two-line helper).
+func (s *EnvelopeService) saveEnvelopeAndPublish(ctx context.Context, env *envelope.SignatureEnvelope, evts ...events.Event) error {
+	if s.db != nil {
+		if rb, ok := s.eventBus.(*events.RabbitMQEventBus); ok && rb != nil {
+			return s.db.RunInTx(ctx, func(tx *sqlx.Tx) error {
+				if err := s.repo.UpdateInTx(ctx, tx, env); err != nil {
+					return err
+				}
+				for _, evt := range evts {
+					if _, err := rb.EnqueueOutboxInTx(ctx, tx, evt); err != nil {
+						return err
+					}
+				}
+				return nil
+			})
+		}
+	}
+	if err := s.repo.Update(ctx, env); err != nil {
+		return err
+	}
+	for _, evt := range evts {
+		if s.eventBus == nil {
+			continue
+		}
+		if err := s.eventBus.PublishReliable(ctx, evt); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func NewEnvelopeService(
@@ -599,24 +647,23 @@ func (s *EnvelopeService) Reconcile(ctx context.Context, tenantID, envelopeID st
 		}
 		// Mark every still-pending signer as signed (we don't have per-signer
 		// timestamps from GetEnvelope, so we use `now` as the best estimate
-		// and publish signer_signed for each so toca-deal can reflect them).
+		// and stage a signer_signed event for each so toca-deal can reflect
+		// them). All events go into one slice so the atomic helper publishes
+		// them in a single transaction with the envelope Update.
+		var evts []events.Event
 		for i := range env.Signers {
 			if env.Signers[i].Status != envelope.SignerStatusSigned {
 				signed := now
 				env.Signers[i].Status = envelope.SignerStatusSigned
 				env.Signers[i].SignedAt = &signed
-				if err := s.publishSignerSignedFromReconcile(ctx, env, &env.Signers[i], now, deliveryID); err != nil {
-					return env, err
-				}
+				evts = append(evts, s.buildSignerSignedReconcile(env, &env.Signers[i], now, deliveryID))
 			}
 		}
 		env.Status = envelope.StatusFinished
 		env.FinishedAt = &now
 		env.UpdatedAt = now
-		if err := s.repo.Update(ctx, env); err != nil {
-			return env, err
-		}
-		if err := s.publishEnvelopeFinishedFromReconcile(ctx, env, now, deliveryID); err != nil {
+		evts = append(evts, s.buildEnvelopeFinishedReconcile(env, now, deliveryID))
+		if err := s.saveEnvelopeAndPublish(ctx, env, evts...); err != nil {
 			return env, err
 		}
 	case "canceled":
@@ -624,10 +671,8 @@ func (s *EnvelopeService) Reconcile(ctx context.Context, tenantID, envelopeID st
 			return env, nil
 		}
 		env.MarkCanceled()
-		if err := s.repo.Update(ctx, env); err != nil {
-			return env, err
-		}
-		if err := s.publishRefusedFromReconcile(ctx, env, "envelope canceled (reconciled)", now, deliveryID); err != nil {
+		evt := s.buildRefusedReconcile(env, "envelope canceled (reconciled)", now, deliveryID)
+		if err := s.saveEnvelopeAndPublish(ctx, env, evt); err != nil {
 			return env, err
 		}
 	case "running":
@@ -637,10 +682,8 @@ func (s *EnvelopeService) Reconcile(ctx context.Context, tenantID, envelopeID st
 		if env.Status == envelope.StatusDraft || env.Status == envelope.StatusPending {
 			env.Status = envelope.StatusRunning
 			env.UpdatedAt = now
-			if err := s.repo.Update(ctx, env); err != nil {
-				return env, err
-			}
-			if err := s.publishEnvelopeStartedFromReconcile(ctx, env, now, deliveryID); err != nil {
+			evt := s.buildEnvelopeStartedReconcile(env, now, deliveryID)
+			if err := s.saveEnvelopeAndPublish(ctx, env, evt); err != nil {
 				return env, err
 			}
 		}
@@ -651,14 +694,13 @@ func (s *EnvelopeService) Reconcile(ctx context.Context, tenantID, envelopeID st
 	return env, nil
 }
 
-// publish*FromReconcile delegate to the regular webhook publishers via the
-// WebhookService. Kept private here so the envelope service stays the only
-// caller side of the bus during reconciliation.
-func (s *EnvelopeService) publishSignerSignedFromReconcile(ctx context.Context, env *envelope.SignatureEnvelope, signer *envelope.Signer, at time.Time, deliveryID string) error {
-	if s.eventBus == nil {
-		return nil
-	}
-	return s.eventBus.Publish(ctx, pkgevents.SignatureSignerSignedEvent{
+// build*Reconcile factor the event-construction out of Reconcile so the
+// atomic saveEnvelopeAndPublish helper can stage multiple events for the
+// same envelope update. Deterministic EventIDs derived from the reconcile
+// deliveryID guarantee that re-running Reconcile is a downstream no-op
+// (consumers dedup via events.processed_events).
+func (s *EnvelopeService) buildSignerSignedReconcile(env *envelope.SignatureEnvelope, signer *envelope.Signer, at time.Time, deliveryID string) pkgevents.SignatureSignerSignedEvent {
+	return pkgevents.SignatureSignerSignedEvent{
 		EventIDVal: deliveryID + ":signer:" + signer.SignerID,
 		Data: pkgevents.SignatureSignerSignedEventPayload{
 			TenantID:           env.TenantID,
@@ -670,14 +712,11 @@ func (s *EnvelopeService) publishSignerSignedFromReconcile(ctx context.Context, 
 			SignedAt:           at.UTC().Format(time.RFC3339),
 			Timestamp:          s.now().UTC().Format(time.RFC3339),
 		},
-	})
+	}
 }
 
-func (s *EnvelopeService) publishEnvelopeFinishedFromReconcile(ctx context.Context, env *envelope.SignatureEnvelope, at time.Time, deliveryID string) error {
-	if s.eventBus == nil {
-		return nil
-	}
-	return s.eventBus.Publish(ctx, pkgevents.SignatureEnvelopeFinishedEvent{
+func (s *EnvelopeService) buildEnvelopeFinishedReconcile(env *envelope.SignatureEnvelope, at time.Time, deliveryID string) pkgevents.SignatureEnvelopeFinishedEvent {
+	return pkgevents.SignatureEnvelopeFinishedEvent{
 		EventIDVal: deliveryID + ":finished",
 		Data: pkgevents.SignatureEnvelopeFinishedEventPayload{
 			TenantID:           env.TenantID,
@@ -687,14 +726,11 @@ func (s *EnvelopeService) publishEnvelopeFinishedFromReconcile(ctx context.Conte
 			FinishedAt:         at.UTC().Format(time.RFC3339),
 			Timestamp:          s.now().UTC().Format(time.RFC3339),
 		},
-	})
+	}
 }
 
-func (s *EnvelopeService) publishRefusedFromReconcile(ctx context.Context, env *envelope.SignatureEnvelope, reason string, at time.Time, deliveryID string) error {
-	if s.eventBus == nil {
-		return nil
-	}
-	return s.eventBus.Publish(ctx, pkgevents.SignatureRefusedEvent{
+func (s *EnvelopeService) buildRefusedReconcile(env *envelope.SignatureEnvelope, reason string, at time.Time, deliveryID string) pkgevents.SignatureRefusedEvent {
+	return pkgevents.SignatureRefusedEvent{
 		EventIDVal: deliveryID + ":refused",
 		Data: pkgevents.SignatureRefusedEventPayload{
 			TenantID:           env.TenantID,
@@ -705,14 +741,11 @@ func (s *EnvelopeService) publishRefusedFromReconcile(ctx context.Context, env *
 			RefusedAt:          at.UTC().Format(time.RFC3339),
 			Timestamp:          s.now().UTC().Format(time.RFC3339),
 		},
-	})
+	}
 }
 
-func (s *EnvelopeService) publishEnvelopeStartedFromReconcile(ctx context.Context, env *envelope.SignatureEnvelope, at time.Time, deliveryID string) error {
-	if s.eventBus == nil {
-		return nil
-	}
-	return s.eventBus.Publish(ctx, pkgevents.SignatureEnvelopeStartedEvent{
+func (s *EnvelopeService) buildEnvelopeStartedReconcile(env *envelope.SignatureEnvelope, at time.Time, deliveryID string) pkgevents.SignatureEnvelopeStartedEvent {
+	return pkgevents.SignatureEnvelopeStartedEvent{
 		EventIDVal: deliveryID + ":started",
 		Data: pkgevents.SignatureEnvelopeStartedEventPayload{
 			TenantID:           env.TenantID,
@@ -722,7 +755,7 @@ func (s *EnvelopeService) publishEnvelopeStartedFromReconcile(ctx context.Contex
 			StartedAt:          at.UTC().Format(time.RFC3339),
 			Timestamp:          s.now().UTC().Format(time.RFC3339),
 		},
-	})
+	}
 }
 
 // Cancel terminates an envelope on Clicksign and locally.

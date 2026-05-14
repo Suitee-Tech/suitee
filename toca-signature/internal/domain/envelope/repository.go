@@ -3,6 +3,8 @@ package envelope
 import (
 	"context"
 	"time"
+
+	"github.com/jmoiron/sqlx"
 )
 
 // WebhookEventRow é a projeção pública de signature.webhook_events. raw_body
@@ -24,6 +26,11 @@ type WebhookEventRow struct {
 type Repository interface {
 	Create(ctx context.Context, e *SignatureEnvelope) error
 	Update(ctx context.Context, e *SignatureEnvelope) error
+	// UpdateInTx mirrors Update but joins the caller's transaction so the
+	// envelope row update and a subsequent EnqueueOutboxInTx call land
+	// or roll back together (audit P0.1 follow-up). Webhook handlers
+	// use this to make state-flip + event emission atomic.
+	UpdateInTx(ctx context.Context, tx *sqlx.Tx, e *SignatureEnvelope) error
 
 	GetByID(ctx context.Context, tenantID, id string) (*SignatureEnvelope, error)
 	GetByContractID(ctx context.Context, tenantID, contractID string) (*SignatureEnvelope, error)

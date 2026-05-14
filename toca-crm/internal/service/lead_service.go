@@ -385,7 +385,39 @@ func (s *LeadService) Update(ctx context.Context, l *lead.Lead) error {
 		s.publishAsync(ctx, evt)
 	}
 
+	// Catch-all lead.updated: fires whenever any user-visible field changes
+	// (name/email/phone/role). Lets downstream services that snapshot
+	// lead labels (toca-deal contract titles, toca-financial fiscal records,
+	// toca-portal client cache) refresh their projections so they don't drift
+	// from the canonical lead record kept here.
+	if s.eventBus != nil && leadVisibleFieldsChanged(existing, l) {
+		s.publishAsync(ctx, contracts.LeadUpdatedEvent{
+			Data: contracts.LeadUpdatedEventPayload{
+				LeadID:    l.ID,
+				TenantID:  l.TenantID,
+				Name:      l.Name,
+				Email:     l.Email,
+				Phone:     l.Phone,
+				Role:      string(l.Role),
+				UpdatedAt: time.Now().UTC().Format(time.RFC3339),
+			},
+		})
+	}
+
 	return nil
+}
+
+// leadVisibleFieldsChanged reports whether any of the fields that downstream
+// projections care about have changed between the persisted and incoming
+// lead. Status/assignment changes have their own events and are excluded.
+func leadVisibleFieldsChanged(existing, incoming *lead.Lead) bool {
+	if existing == nil || incoming == nil {
+		return false
+	}
+	return existing.Name != incoming.Name ||
+		existing.Email != incoming.Email ||
+		existing.Phone != incoming.Phone ||
+		existing.Role != incoming.Role
 }
 
 func (s *LeadService) Delete(ctx context.Context, id string) error {

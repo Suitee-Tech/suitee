@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jmoiron/sqlx"
 	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/toca-signature/internal/domain/envelope"
 )
@@ -49,10 +50,44 @@ func (r *envelopePostgresRepository) Create(ctx context.Context, e *envelope.Sig
 }
 
 func (r *envelopePostgresRepository) Update(ctx context.Context, e *envelope.SignatureEnvelope) error {
+	res, err := r.execUpdate(ctx, nil, e)
+	if err != nil {
+		return err
+	}
+	rows, _ := res.RowsAffected()
+	if rows == 0 {
+		return fmt.Errorf("envelope %s not found", e.ID)
+	}
+	return nil
+}
+
+// UpdateInTx mirrors Update but executes the SQL on the caller's
+// transaction so the row update lands or rolls back together with any
+// other writes the caller batched in the same tx (typically an
+// EnqueueOutboxInTx call).
+func (r *envelopePostgresRepository) UpdateInTx(ctx context.Context, tx *sqlx.Tx, e *envelope.SignatureEnvelope) error {
+	if tx == nil {
+		return fmt.Errorf("transaction is nil; use Update for non-tx callers")
+	}
+	res, err := r.execUpdate(ctx, tx, e)
+	if err != nil {
+		return err
+	}
+	rows, _ := res.RowsAffected()
+	if rows == 0 {
+		return fmt.Errorf("envelope %s not found", e.ID)
+	}
+	return nil
+}
+
+// execUpdate builds and runs the UPDATE statement on either the default
+// pool (tx == nil) or the caller-supplied transaction. Keeps the SQL in
+// a single place so the in-tx and non-tx variants can't drift.
+func (r *envelopePostgresRepository) execUpdate(ctx context.Context, tx *sqlx.Tx, e *envelope.SignatureEnvelope) (sql.Result, error) {
 	e.UpdatedAt = time.Now()
 	metadata, err := json.Marshal(e)
 	if err != nil {
-		return fmt.Errorf("marshal envelope: %w", err)
+		return nil, fmt.Errorf("marshal envelope: %w", err)
 	}
 	query := `
 		UPDATE signature.envelopes
@@ -64,18 +99,14 @@ func (r *envelopePostgresRepository) Update(ctx context.Context, e *envelope.Sig
 		       updated_at = $6
 		 WHERE id = $7 AND tenant_id = $8
 	`
-	res, err := r.db.ExecContext(ctx, query,
+	args := []interface{}{
 		e.ExternalEnvelopeID, string(e.Status), string(metadata), e.LastError,
 		e.FinishedAt, e.UpdatedAt, e.ID, e.TenantID,
-	)
-	if err != nil {
-		return err
 	}
-	rows, _ := res.RowsAffected()
-	if rows == 0 {
-		return fmt.Errorf("envelope %s not found", e.ID)
+	if tx != nil {
+		return tx.ExecContext(ctx, query, args...)
 	}
-	return nil
+	return r.db.ExecContext(ctx, query, args...)
 }
 
 func (r *envelopePostgresRepository) GetByID(ctx context.Context, tenantID, id string) (*envelope.SignatureEnvelope, error) {
@@ -189,10 +220,18 @@ func (r *envelopePostgresRepository) ListByTenant(ctx context.Context, tenantID 
 
 func (r *envelopePostgresRepository) AppendWebhookEvent(ctx context.Context, externalEnvelopeID, eventType, deliveryID string, body []byte, sigHeader, sourceIP string) (string, error) {
 	id := uuid.NewString()
+	// tenant_id is derived from the parent envelope (signature.envelopes) so the
+	// row is filterable by RLS. If no envelope matches (race or spoofed webhook),
+	// tenant_id stays NULL — the row is visible only via the service pool.
 	query := `
 		INSERT INTO signature.webhook_events
-		    (id, external_envelope_id, event_type, delivery_id, raw_body, signature_header, source_ip)
-		VALUES ($1, $2, $3, NULLIF($4, ''), $5, NULLIF($6, ''), NULLIF($7, ''))
+		    (id, external_envelope_id, event_type, delivery_id, raw_body, signature_header, source_ip, tenant_id)
+		VALUES (
+		    $1, $2, $3, NULLIF($4, ''), $5, NULLIF($6, ''), NULLIF($7, ''),
+		    (SELECT tenant_id FROM signature.envelopes
+		      WHERE external_envelope_id = $2
+		      ORDER BY created_at DESC LIMIT 1)
+		)
 	`
 	if err := r.db.ExecService(ctx, query, id, externalEnvelopeID, eventType, deliveryID, string(body), sigHeader, sourceIP); err != nil {
 		return "", err

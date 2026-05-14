@@ -30,6 +30,19 @@ func (m *mockInAppRepo) Create(ctx context.Context, n *notification.InAppNotific
 	return nil
 }
 
+func (m *mockInAppRepo) CreateIfNotExists(ctx context.Context, n *notification.InAppNotification) (bool, error) {
+	if m.createErr != nil {
+		return false, m.createErr
+	}
+	for _, existing := range m.notifications {
+		if existing.ID == n.ID {
+			return false, nil
+		}
+	}
+	m.notifications = append(m.notifications, n)
+	return true, nil
+}
+
 func (m *mockInAppRepo) List(ctx context.Context, tenantID, userID string, limit, offset int) ([]*notification.InAppNotification, int, error) {
 	if m.listErr != nil {
 		return nil, 0, m.listErr
