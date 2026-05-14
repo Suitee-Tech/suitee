@@ -749,18 +749,34 @@ func (d *Deal) AddSigner(name, email string, role SignatoryRole) error {
 }
 
 func (d *Deal) UpdateSignerStatus(signerID string, status SignerStatus, signatureURL string) {
+	d.UpdateSignerStatusByIDOrEmail(signerID, "", status, signatureURL)
+}
+
+// UpdateSignerStatusByIDOrEmail mirrors a signer status onto Signers[] and
+// Parties[]. Tries ID first, falls back to (role-aware) email match when the
+// caller can provide it. The email fallback is what makes this resilient to
+// the production drift we hit when a Contract.Signatory.ID and the matching
+// Deal.Signer.ID get out of sync (e.g. a contract created before a deal
+// signer was re-added, or a Reconcile that re-emitted events with the
+// envelope's SignerID instead of the contract signatory's). Without this
+// fallback the deal stays "Pendente" forever and only Reconciliar recovers.
+func (d *Deal) UpdateSignerStatusByIDOrEmail(signerID, signerEmail string, status SignerStatus, signatureURL string) {
 	var role SignatoryRole
-	var signerEmail string
+	resolvedEmail := signerEmail
+	signerMatched := false
 	for i, s := range d.Signers {
-		if s.ID == signerID {
+		if s.ID == signerID || (signerEmail != "" && strings.EqualFold(s.Email, signerEmail)) {
 			role = s.Role
-			signerEmail = s.Email
+			if resolvedEmail == "" {
+				resolvedEmail = s.Email
+			}
 			d.Signers[i].Status = status
 			if status == SignerStatusSigned {
 				now := time.Now()
 				d.Signers[i].SignedAt = &now
 				d.Signers[i].SignatureURL = signatureURL
 			}
+			signerMatched = true
 			break
 		}
 	}
@@ -776,8 +792,8 @@ func (d *Deal) UpdateSignerStatus(signerID string, status SignerStatus, signatur
 		return
 	}
 	pr, ok := partyRoleFromSignatoryRole(role)
-	if ok {
-		if idx := d.findPartyIndexByRoleAndEmail(pr, signerEmail); idx != -1 {
+	if ok && resolvedEmail != "" {
+		if idx := d.findPartyIndexByRoleAndEmail(pr, resolvedEmail); idx != -1 {
 			d.Parties[idx].SignStatus = status
 			d.Parties[idx].SignatureURL = signatureURL
 			if status == SignerStatusSigned {
@@ -786,8 +802,27 @@ func (d *Deal) UpdateSignerStatus(signerID string, status SignerStatus, signatur
 			}
 			d.Parties[idx].UpdatedAt = time.Now()
 			d.UpdatedAt = time.Now()
+			return
 		}
 	}
+	// Last-chance party match by email alone — handles the case where Signer
+	// wasn't on the deal at all (envelope was edited on Clicksign directly).
+	if resolvedEmail != "" {
+		for i := range d.Parties {
+			if strings.EqualFold(d.Parties[i].Email, resolvedEmail) {
+				d.Parties[i].SignStatus = status
+				d.Parties[i].SignatureURL = signatureURL
+				if status == SignerStatusSigned {
+					now := time.Now()
+					d.Parties[i].SignedAt = &now
+				}
+				d.Parties[i].UpdatedAt = time.Now()
+				d.UpdatedAt = time.Now()
+				return
+			}
+		}
+	}
+	_ = signerMatched
 }
 
 // ── Checklist (document checklist for esteira digital) ──
