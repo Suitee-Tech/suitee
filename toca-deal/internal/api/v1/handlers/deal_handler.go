@@ -585,6 +585,39 @@ func (h *DealHandler) UpdateStatus(c *gin.Context) {
 	response.Success(c, "Deal status updated successfully", d)
 }
 
+// ReconcileSigners godoc
+// @Summary      Force-resync the signer projection for a deal
+// @Description  Forces the deal.Signers projection to be re-applied from
+// @Description  the contract's signatories. Recovery hatch for the
+// @Description  Esteira "Reconciliar" button when the periodic event flow
+// @Description  has drifted. Idempotent.
+// @Tags         deals
+// @Accept       json
+// @Produce      json
+// @Security     BearerAuth
+// @Param        id  path  string  true  "Deal ID"
+// @Success      200  {object}  response.Envelope
+// @Failure      400  {object}  response.Envelope
+// @Failure      500  {object}  response.Envelope
+// @Router       /deals/{id}/reconcile-signers [post]
+func (h *DealHandler) ReconcileSigners(c *gin.Context) {
+	id := c.Param("id")
+	if id == "" {
+		response.ValidationError(c, "deal id is required")
+		return
+	}
+	tenantID, err := context.GetTenantID(c.Request.Context())
+	if err != nil {
+		response.Forbidden(c, "tenant context required")
+		return
+	}
+	if err := h.service.ReconcileSigners(c.Request.Context(), tenantID, id); err != nil {
+		response.InternalServerError(c, err.Error())
+		return
+	}
+	response.Success(c, "Signer projection reconciled", gin.H{"deal_id": id, "tenant_id": tenantID})
+}
+
 // Delete godoc
 // @Summary      Delete deal
 // @Description  Delete a deal by its ID
