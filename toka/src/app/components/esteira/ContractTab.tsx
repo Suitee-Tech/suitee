@@ -125,12 +125,6 @@ export function ContractTab({
   const [property, setProperty] = useState<PropertyDTO | null>(null);
   const [sendingForSignature, setSendingForSignature] = useState(false);
   const todayDate = new Date().toISOString().split("T")[0];
-  const [rentalStartDate, setRentalStartDate] = useState<string>(todayDate);
-  const [rentalEndDate, setRentalEndDate] = useState<string>("");
-  const [defaultDueDay, setDefaultDueDay] = useState<number>(7);
-  const [firstChargeType, setFirstChargeType] = useState<FirstChargeType>("same_month_pro_rata");
-  const [firstChargeDate, setFirstChargeDate] = useState<string>(todayDate);
-
   const addMonthsToDate = (dateStr: string, months: number): string => {
     const d = new Date(`${dateStr}T00:00:00Z`);
     if (Number.isNaN(d.getTime())) return "";
@@ -138,7 +132,23 @@ export function ContractTab({
     return d.toISOString().split("T")[0];
   };
 
+  const [rentalStartDate, setRentalStartDate] = useState<string>(todayDate);
+  const [rentalEndDate, setRentalEndDate] = useState<string>(() => addMonthsToDate(todayDate, 30));
+  // Track whether the user has manually edited the end date so we can keep
+  // the field synced to the 30-month default while the start date is the
+  // only thing changing, but stop auto-updating once they take ownership.
+  const rentalEndUserEdited = useRef(false);
+  const [defaultDueDay, setDefaultDueDay] = useState<number>(7);
+  const [firstChargeType, setFirstChargeType] = useState<FirstChargeType>("same_month_pro_rata");
+  const [firstChargeDate, setFirstChargeDate] = useState<string>(todayDate);
+
   const computedEndDate = addMonthsToDate(rentalStartDate, 30);
+
+  useEffect(() => {
+    if (rentalEndUserEdited.current) return;
+    if (!computedEndDate) return;
+    setRentalEndDate(computedEndDate);
+  }, [computedEndDate]);
 
   useEffect(() => {
     if (!dealDetails) return;
@@ -1264,10 +1274,17 @@ export function ContractTab({
                   <input
                     type="date"
                     value={rentalEndDate}
-                    onChange={(e) => setRentalEndDate(e.target.value)}
+                    onChange={(e) => {
+                      rentalEndUserEdited.current = true;
+                      setRentalEndDate(e.target.value);
+                    }}
                     className="w-full px-3 py-2.5 bg-card border border-border rounded-xl text-sm outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary transition-all"
                   />
-                  {!rentalEndDate && computedEndDate && <p className="text-micro text-muted-foreground mt-1">Padrão: 30 meses a partir do início ({computedEndDate})</p>}
+                  {computedEndDate && (
+                    <p className="text-micro text-muted-foreground mt-1">
+                      Padrão: 30 meses a partir do início ({formatISODateBR(computedEndDate)})
+                    </p>
+                  )}
                 </div>
                 <div>
                   <label className="block text-xs font-bold text-foreground mb-1.5">Tipo do 1º vencimento</label>
