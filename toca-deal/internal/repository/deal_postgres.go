@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jmoiron/sqlx"
 	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/toca-deal/internal/domain/deal"
 )
@@ -45,6 +46,20 @@ func (r *dealPostgresRepository) Update(ctx context.Context, d *deal.Deal) error
 	d.UpdatedAt = time.Now()
 	metadata, _ := json.Marshal(d)
 	_, err := r.db.ExecContext(ctx, "UPDATE deal.deals SET metadata = $1 WHERE id = $2", string(metadata), d.ID)
+	return err
+}
+
+// UpdateInTx mirrors Update but executes against the caller-supplied
+// transaction. Used by ContractService.SignContract so the contract
+// Update + deal Update (party/signer mirror) + outbox event all commit
+// or roll back together. Audit P0.1 follow-up.
+func (r *dealPostgresRepository) UpdateInTx(ctx context.Context, tx *sqlx.Tx, d *deal.Deal) error {
+	if tx == nil {
+		return fmt.Errorf("transaction is nil; use Update for non-tx callers")
+	}
+	d.UpdatedAt = time.Now()
+	metadata, _ := json.Marshal(d)
+	_, err := tx.ExecContext(ctx, "UPDATE deal.deals SET metadata = $1 WHERE id = $2", string(metadata), d.ID)
 	return err
 }
 

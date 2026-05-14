@@ -230,7 +230,13 @@ Cada item: descrição → blast radius → detectabilidade hoje → recomendaç
   - **Onda 1**: `EventBus.PublishReliable` wirado em 13 call sites críticos (signature.\*, deal.contract.signed, rental.created). Persiste em `events.outbox_events` e o drainer assume o publish assíncrono com retry.
   - **Onda 2**: `MaxOutboxAttempts=10`, backoff exponencial, status `FAILED` para eventos esgotados.
   - **Onda 2**: 5 séries Prometheus (`events_outbox_publish_errors_total`, `events_outbox_failed_total`, `events_outbox_pending`, `events_outbox_failed_gauge`, `events_dlq_pending`).
-  - **Follow-up**: `EnqueueOutboxInTx(ctx, tx, event)` em [`pkg/events/outbox.go`](../../pkg/events/outbox.go) — atomicidade completa publish+commit. Aplicado em `RentalService.CreateFromDeal` ([`toca-financial/internal/service/rental_service.go`](../../toca-financial/internal/service/rental_service.go)) via `pgDB.RunInTx`. **Pattern disponível para migrar outros call sites críticos**; cada migration requer adicionar `CreateInTx`/`UpdateInTx` no repo correspondente.
+  - **Follow-up (concluído)**: `EnqueueOutboxInTx(ctx, tx, event)` em [`pkg/events/outbox.go`](../../pkg/events/outbox.go) — atomicidade publish+commit aplicada em **todos os 13 call sites críticos**:
+    - `RentalService.CreateFromDeal` ([`toca-financial`](../../toca-financial/internal/service/rental_service.go)) — rental.created
+    - `WebhookService.Process` ([`toca-signature`](../../toca-signature/internal/service/webhook_service.go)) — 6 webhooks (signer_signed, envelope_finished, envelope_started, signer_viewed, refused, expired)
+    - `EnvelopeService.Reconcile` ([`toca-signature`](../../toca-signature/internal/service/envelope_service.go)) — 4 paths de reconciliação manual
+    - `ContractService.SignContract` + `MarkSignedExternally` ([`toca-deal`](../../toca-deal/internal/service/contract_service.go)) — contract.signed (in-app e webhook external mark)
+  - Cada repo afetado expõe `CreateInTx`/`UpdateInTx` que aceita `*sqlx.Tx` (envelope, contract, deal, rental). Services usam `pgDB.RunInTx(ctx, func(tx) { ... })` para encapsular o business write + outbox INSERT.
+  - Path legado preservado (sem db wirado) para testes que usam InMemory bus; mocks atualizados em toca-deal e toca-signature.
 
 ### 8.2 — P0 — `signature.webhook_events` sem RLS
 
