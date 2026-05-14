@@ -318,6 +318,17 @@ class DealService {
     return api.patch<{ data: DealDTO }>(`${this.baseUrl}/${id}/status`, data);
   }
 
+  /**
+   * Force-resync the Deal.Signers projection from the contract's
+   * signatories. Recovery hatch invoked by the Esteira "Reconciliar"
+   * button when the signer badges drift from the envelope reality —
+   * runs the same auto-heal MoveDealStatus would run, without waiting
+   * for an event redelivery. Idempotent.
+   */
+  async reconcileSigners(id: string) {
+    return api.post<{ data: { deal_id: string; tenant_id: string } }>(`${this.baseUrl}/${id}/reconcile-signers`);
+  }
+
   async delete(id: string) {
     return api.delete(`${this.baseUrl}/${id}`);
   }

@@ -189,6 +189,11 @@ func SetupRouter(cfg config.BaseConfig, pgDB *database.PostgresDB, eventBus even
 		deals.PUT("/:id/signers/:signerId", auth.RequirePermission(permissionProvider, "deals:write"), dealHandler.UpdateSigner)
 		deals.DELETE("/:id/signers/:signerId", auth.RequirePermission(permissionProvider, "deals:write"), dealHandler.RemoveSigner)
 		deals.POST("/:id/signers/:signerId/invite", auth.RequirePermission(permissionProvider, "deals:write"), dealHandler.InviteSigner)
+		// Operator recovery hatch for the Esteira "Reconciliar" button.
+		// Forces a re-sync of Deal.Signers from Contract.Signatories so a
+		// drifted projection (the bug pattern in audit §8.5/§8.10) is
+		// healed immediately, without depending on event redelivery.
+		deals.POST("/:id/reconcile-signers", auth.RequirePermission(permissionProvider, "deals:write"), dealHandler.ReconcileSigners)
 		// Broker participation (captador, visitador, fechamento) — single source of truth
 		deals.POST("/:id/broker-participations", auth.RequirePermission(permissionProvider, "deals:write"), dealHandler.AddBrokerParticipation)
 

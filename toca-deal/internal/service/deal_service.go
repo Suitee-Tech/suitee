@@ -98,6 +98,27 @@ func (s *DealService) WithSignerSyncer(syncer DealSignerSyncer) *DealService {
 	return s
 }
 
+// ReconcileSigners is the operator-triggered recovery for a single deal
+// whose Deal.Signers projection drifted from the contract. Exposed as
+// POST /api/v1/deals/:id/reconcile-signers so the Esteira "Reconciliar"
+// button can force the sync without depending on event redelivery from
+// toca-signature. Idempotent.
+func (s *DealService) ReconcileSigners(ctx context.Context, tenantID, dealID string) error {
+	if s == nil {
+		return errors.New("deal service not configured")
+	}
+	if s.signerSyncer == nil {
+		return errors.New("signer syncer not wired")
+	}
+	if strings.TrimSpace(tenantID) == "" || strings.TrimSpace(dealID) == "" {
+		return errors.New("tenant_id and deal_id are required")
+	}
+	if err := s.signerSyncer.SyncDealSignersFromActiveContract(ctx, tenantID, dealID); err != nil {
+		return fmt.Errorf("reconcile signers for deal %s: %w", dealID, err)
+	}
+	return nil
+}
+
 // signersStaleAgainstContract decides whether MoveDealStatus(→CONVERTED)
 // should attempt a contract-driven resync before validating. We only resync
 // when at least one required signer is still PENDING — happy paths skip the
