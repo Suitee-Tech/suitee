@@ -20,7 +20,17 @@ func NewFeedHandler(integService *service.IntegrationService, feedService *servi
 	}
 }
 
-// ServeFeed serves the cached VRSync XML feed for portal crawlers (public route)
+// ServeFeed godoc
+// @Summary      Serve portal XML feed
+// @Description  Public endpoint crawled by portal bots (ZAP, OLX, VivaReal). Returns cached VRSync XML.
+// @Tags         portals
+// @Produce      xml
+// @Param        token  path      string  true  "Feed token (per-integration)"
+// @Success      200    {string}  string  "XML feed"
+// @Failure      400    {string}  string  "Missing feed token"
+// @Failure      404    {string}  string  "Feed not found"
+// @Failure      503    {string}  string  "Feed not available yet"
+// @Router       /portals/feed/{token} [get]
 func (h *FeedHandler) ServeFeed(c *gin.Context) {
 	token := c.Param("token")
 	if token == "" {

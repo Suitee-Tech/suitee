@@ -49,6 +49,18 @@ func NewWebhookHandler(svc *service.WebhookService, creds credential.CredentialP
 	}
 }
 
+// Receive godoc
+// @Summary      Receive Clicksign webhook
+// @Description  Public webhook receiver for Clicksign envelope events. Authenticated via HMAC signature in Content-Hmac header and optional IP allowlist (CLICKSIGN_WEBHOOK_ALLOWED_IPS).
+// @Tags         webhooks
+// @Accept       json
+// @Produce      plain
+// @Param        Content-Hmac  header  string  true  "HMAC-SHA256 of the body, formatted as sha256=<hex>"
+// @Param        X-Delivery-Id header  string  false "Clicksign delivery id (for idempotency)"
+// @Success      200  {string}  string  "OK"
+// @Failure      400  {object}  response.Response
+// @Failure      401  {object}  response.Response
+// @Router       /webhooks/clicksign [post]
 func (h *WebhookHandler) Receive(c *gin.Context) {
 	body, err := io.ReadAll(c.Request.Body)
 	if err != nil {

@@ -22,6 +22,7 @@ import { templateService, ContractTemplate } from "../../services/template.servi
 import { Contract, CreateContractRequest, FirstChargeType, SignerAuthMethod } from "../../types";
 import { unwrapApiData } from "../../services/api";
 import { fillDocxTemplate, base64ToFile } from "../../utils/docx";
+import { buildRoleLegacy as buildRoleLegacyUtil, toPartyLoopItem as toPartyLoopItemUtil } from "../../utils/contractParties";
 import { capitalizeFirst, currencyToWordsBRL, formatCurrencyBRL, formatISODateBR } from "../../utils/format";
 import { formatPhoneBR } from "../../utils/masks";
 import { logger } from "../../../lib/logger";
@@ -483,6 +484,11 @@ export function ContractTab({
     const owners = parties.filter((p) => p.role === "owner");
     const guarantors = parties.filter((p) => p.role === "guarantor");
     const witnesses = parties.filter((p) => p.role === "witness");
+    const spouses = parties.filter((p) => p.role === "spouse");
+    const attorneys = parties.filter((p) => p.role === "attorney");
+    const legalReps = parties.filter((p) => p.role === "legal_representative");
+    const guardians = parties.filter((p) => p.role === "guardian");
+    const curators = parties.filter((p) => p.role === "curator");
 
     const primaryTenant = tenants.find((p) => p.is_primary) || tenants[0];
     const primaryBuyer = buyers.find((p) => p.is_primary) || buyers[0];
@@ -633,39 +639,20 @@ export function ContractTab({
       share_pct: p.share_pct,
     }));
 
-    const toPartyLoopItem = (p: any) => ({
-      id: p.id,
-      name: p.name || PLACEHOLDER,
-      email: p.email || PLACEHOLDER,
-      phone: p.phone || PLACEHOLDER,
-      document: p.document || PLACEHOLDER,
-      is_primary: !!p.is_primary,
-      share_pct: typeof p.share_pct === "number" ? p.share_pct : undefined,
-    });
-
-    const buildRoleLegacy = (singular: string, plural: string, arr: any[], primary: any) => {
-      const out: Record<string, any> = {};
-      out[`${plural}_count`] = String(arr.length);
-      out[`${plural}_primary_name`] = primary?.name || PLACEHOLDER;
-      out[`${plural}_names_list`] = arr.map((p) => p.name || PLACEHOLDER).join("; ") || PLACEHOLDER;
-      out[`${plural}_documents_list`] = arr.map((p) => p.document || PLACEHOLDER).join("; ") || PLACEHOLDER;
-
-      const fields: Array<"name" | "document" | "email" | "phone"> = ["name", "document", "email", "phone"];
-      for (let i = 0; i < 5; i++) {
-        const idx = i;
-        const p = arr[idx];
-        const suffix = i === 0 ? "" : `_${i + 1}`;
-        for (const f of fields) {
-          out[`${singular}${suffix}_${f}`] = p?.[f] || PLACEHOLDER;
-        }
-      }
-      return out;
-    };
+    const toPartyLoopItem = (p: any) => toPartyLoopItemUtil(p, PLACEHOLDER);
+    const buildRoleLegacy = (singular: string, plural: string, arr: any[], primary: any) =>
+      buildRoleLegacyUtil(singular, plural, arr, primary, PLACEHOLDER);
 
     const tenantsLegacy = buildRoleLegacy("tenant", "tenants", tenants, primaryTenant);
     const buyersLegacy = buildRoleLegacy("buyer", "buyers", buyers, primaryBuyer);
     const ownersLegacy = buildRoleLegacy("owner", "owners", owners, primaryOwner);
     const guarantorsLegacy = buildRoleLegacy("guarantor", "guarantors", guarantors, guarantors.find((p) => p.is_primary) || guarantors[0]);
+    const witnessesLegacy = buildRoleLegacy("witness", "witnesses", witnesses, witnesses.find((p) => p.is_primary) || witnesses[0]);
+    const spousesLegacy = buildRoleLegacy("spouse", "spouses", spouses, spouses.find((p) => p.is_primary) || spouses[0]);
+    const attorneysLegacy = buildRoleLegacy("attorney", "attorneys", attorneys, attorneys.find((p) => p.is_primary) || attorneys[0]);
+    const legalRepsLegacy = buildRoleLegacy("legal_representative", "legal_representatives", legalReps, legalReps.find((p) => p.is_primary) || legalReps[0]);
+    const guardiansLegacy = buildRoleLegacy("guardian", "guardians", guardians, guardians.find((p) => p.is_primary) || guardians[0]);
+    const curatorsLegacy = buildRoleLegacy("curator", "curators", curators, curators.find((p) => p.is_primary) || curators[0]);
 
     return {
       buyer_name: buyerName,
@@ -702,11 +689,22 @@ export function ContractTab({
       owners: owners.map(toPartyLoopItem),
       guarantors: guarantors.map(toPartyLoopItem),
       witnesses: witnesses.map(toPartyLoopItem),
+      spouses: spouses.map(toPartyLoopItem),
+      attorneys: attorneys.map(toPartyLoopItem),
+      legal_representatives: legalReps.map(toPartyLoopItem),
+      guardians: guardians.map(toPartyLoopItem),
+      curators: curators.map(toPartyLoopItem),
 
       ...tenantsLegacy,
       ...buyersLegacy,
       ...ownersLegacy,
       ...guarantorsLegacy,
+      ...witnessesLegacy,
+      ...spousesLegacy,
+      ...attorneysLegacy,
+      ...legalRepsLegacy,
+      ...guardiansLegacy,
+      ...curatorsLegacy,
 
       property_title: property?.title || "",
       property_display_id: property?.display_id || "",
