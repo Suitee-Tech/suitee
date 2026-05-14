@@ -5,8 +5,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
+	"net/http"
 	"time"
 
+	"github.com/gin-gonic/gin"
+	"github.com/oginoino/toca/pkg/auth"
 	pkgctx "github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/pkg/metrics"
@@ -42,6 +45,60 @@ type ReconciliationReport struct {
 
 func NewReconciliationService(db *database.PostgresDB, cs *ContractService) *ReconciliationService {
 	return &ReconciliationService{db: db, contractService: cs}
+}
+
+// RegisterDealReconcileAdminRoutes mounts POST /admin/deals/:id/reconcile-signers
+// for operator-driven recovery of a single deal whose signer projection
+// drifted faster than the scheduled sweep can catch. Requires
+// X-Internal-Key (same gate as the DLQ replay endpoint). Expects the
+// tenant id either as ?tenant_id=... query param or X-Tenant-Id header.
+func RegisterDealReconcileAdminRoutes(r *gin.Engine, svc *ReconciliationService) {
+	if r == nil || svc == nil {
+		return
+	}
+	admin := r.Group("/admin")
+	admin.Use(auth.RequireInternalKey())
+	admin.POST("/deals/:id/reconcile-signers", func(c *gin.Context) {
+		dealID := c.Param("id")
+		if dealID == "" {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "deal id is required"})
+			return
+		}
+		tenantID := c.Query("tenant_id")
+		if tenantID == "" {
+			tenantID = c.GetHeader("X-Tenant-Id")
+		}
+		if tenantID == "" {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "tenant_id query param or X-Tenant-Id header is required"})
+			return
+		}
+		if err := svc.ReconcileSingleDeal(c.Request.Context(), tenantID, dealID); err != nil {
+			c.JSON(http.StatusBadGateway, gin.H{"error": err.Error()})
+			return
+		}
+		c.JSON(http.StatusOK, gin.H{"status": "ok", "deal_id": dealID, "tenant_id": tenantID})
+	})
+}
+
+// ReconcileSingleDeal forces an immediate signer-projection sync for one
+// deal regardless of the age guards used by the scheduled sweep. Returned
+// for operator recovery via the admin endpoint when the periodic loop
+// would take too long to react — e.g. a freshly drifted deal that the
+// user is actively trying to close. Idempotent.
+func (s *ReconciliationService) ReconcileSingleDeal(ctx context.Context, tenantID, dealID string) error {
+	if s == nil || s.contractService == nil {
+		return fmt.Errorf("reconciliation service not fully wired")
+	}
+	if tenantID == "" || dealID == "" {
+		return fmt.Errorf("tenant_id and deal_id are required")
+	}
+	tenantCtx := pkgctx.WithTenantID(ctx, tenantID)
+	if err := s.contractService.SyncDealSignersFromActiveContract(tenantCtx, tenantID, dealID); err != nil {
+		return fmt.Errorf("sync deal %s: %w", dealID, err)
+	}
+	metrics.AddReconciliationFixed(1)
+	log.Printf("Reconciliation: manual sync completed for deal=%s tenant=%s", dealID, tenantID)
+	return nil
 }
 
 // ReconcileStaleSignerProjections scans every Contract that is in SIGNED
