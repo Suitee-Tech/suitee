@@ -16,7 +16,16 @@ func NewSyncHandler(syncService *service.SyncService) *SyncHandler {
 	return &SyncHandler{syncService: syncService}
 }
 
-// TriggerSync manually triggers a sync for an integration
+// TriggerSync godoc
+// @Summary      Trigger sync
+// @Description  Manually trigger a sync run for an integration (rebuilds the feed)
+// @Tags         integrations
+// @Produce      json
+// @Security     BearerAuth
+// @Param        id   path      string  true  "Integration ID"
+// @Success      200  {object}  response.Response
+// @Failure      500  {object}  response.Response
+// @Router       /integrations/{id}/sync [post]
 func (h *SyncHandler) TriggerSync(c *gin.Context) {
 	id := c.Param("id")
 
@@ -29,7 +38,18 @@ func (h *SyncHandler) TriggerSync(c *gin.Context) {
 	response.Success(c, "Sync triggered successfully", syncRecord)
 }
 
-// ListSyncs returns sync history for an integration
+// ListSyncs godoc
+// @Summary      List sync history
+// @Description  Return paginated sync history for an integration
+// @Tags         integrations
+// @Produce      json
+// @Security     BearerAuth
+// @Param        id      path      string  true   "Integration ID"
+// @Param        limit   query     int     false  "Limit (default 20)"
+// @Param        offset  query     int     false  "Offset"
+// @Success      200     {object}  response.Response
+// @Failure      500     {object}  response.Response
+// @Router       /integrations/{id}/syncs [get]
 func (h *SyncHandler) ListSyncs(c *gin.Context) {
 	id := c.Param("id")
 	limit, _ := strconv.ParseInt(c.DefaultQuery("limit", "20"), 10, 64)

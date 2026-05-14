@@ -100,7 +100,7 @@ export const ClientContextDrawer: React.FC<{
       { id: 'finance', label: 'Cobranças', icon: Wallet, permission: 'charges:read', visible: showFinance },
       { id: 'visits', label: 'Visitas', icon: Calendar, permission: 'leads:read', visible: showVisits },
       { id: 'tickets', label: 'Tickets', icon: Ticket, permission: 'tickets:read' },
-      { id: 'docs', label: 'Docs', icon: FileText, permission: 'documents:read' },
+      { id: 'docs', label: 'Docs', icon: FileText, permission: 'documents:read', visible: false },
       { id: 'messages', label: 'Mensagens', icon: MessageSquare, permission: 'module:crm', visible: false },
       { id: 'timeline', label: 'Timeline', icon: Clock, permission: 'module:crm', visible: false },
     ] as const;
@@ -466,15 +466,7 @@ export const ClientContextDrawer: React.FC<{
                       ))
                     )}
                   </div>
-                ) : (
-                  <div className="text-center text-muted-foreground py-10">
-                    <div className="mx-auto w-12 h-12 bg-primary-50 text-primary-600 rounded-full flex items-center justify-center mb-3">
-                      <Clock className="w-6 h-6" />
-                    </div>
-                    <h3 className="text-lg font-bold text-foreground">Em Desenvolvimento</h3>
-                    <p className="text-muted-foreground mt-1">Esta aba será integrada em breve.</p>
-                  </div>
-                )}
+                ) : null}
               </div>
             )}
           </div>

@@ -7,4 +7,4 @@ run:
 	go run cmd/server/main.go
 
 swagger:
-	$(shell go env GOPATH)/bin/swag init --parseDependency -g cmd/server/main.go
+	$(shell go env GOPATH)/bin/swag init --parseDependency --parseInternal -g cmd/server/main.go --dir ./,./internal
