@@ -658,7 +658,7 @@ func (s *EnvelopeService) publishSignerSignedFromReconcile(ctx context.Context, 
 	if s.eventBus == nil {
 		return nil
 	}
-	return s.eventBus.Publish(ctx, pkgevents.SignatureSignerSignedEvent{
+	return s.eventBus.PublishReliable(ctx, pkgevents.SignatureSignerSignedEvent{
 		EventIDVal: deliveryID + ":signer:" + signer.SignerID,
 		Data: pkgevents.SignatureSignerSignedEventPayload{
 			TenantID:           env.TenantID,
@@ -677,7 +677,7 @@ func (s *EnvelopeService) publishEnvelopeFinishedFromReconcile(ctx context.Conte
 	if s.eventBus == nil {
 		return nil
 	}
-	return s.eventBus.Publish(ctx, pkgevents.SignatureEnvelopeFinishedEvent{
+	return s.eventBus.PublishReliable(ctx, pkgevents.SignatureEnvelopeFinishedEvent{
 		EventIDVal: deliveryID + ":finished",
 		Data: pkgevents.SignatureEnvelopeFinishedEventPayload{
 			TenantID:           env.TenantID,
@@ -694,7 +694,7 @@ func (s *EnvelopeService) publishRefusedFromReconcile(ctx context.Context, env *
 	if s.eventBus == nil {
 		return nil
 	}
-	return s.eventBus.Publish(ctx, pkgevents.SignatureRefusedEvent{
+	return s.eventBus.PublishReliable(ctx, pkgevents.SignatureRefusedEvent{
 		EventIDVal: deliveryID + ":refused",
 		Data: pkgevents.SignatureRefusedEventPayload{
 			TenantID:           env.TenantID,
@@ -712,7 +712,7 @@ func (s *EnvelopeService) publishEnvelopeStartedFromReconcile(ctx context.Contex
 	if s.eventBus == nil {
 		return nil
 	}
-	return s.eventBus.Publish(ctx, pkgevents.SignatureEnvelopeStartedEvent{
+	return s.eventBus.PublishReliable(ctx, pkgevents.SignatureEnvelopeStartedEvent{
 		EventIDVal: deliveryID + ":started",
 		Data: pkgevents.SignatureEnvelopeStartedEventPayload{
 			TenantID:           env.TenantID,

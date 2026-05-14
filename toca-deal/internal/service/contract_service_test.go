@@ -90,8 +90,9 @@ func (m *mockContractRepo) List(ctx context.Context, tenantID string, status *co
 
 type mockEventBus struct{}
 
-func (m *mockEventBus) Publish(ctx context.Context, event events.Event) error     { return nil }
-func (m *mockEventBus) Subscribe(topic string, handler events.EventHandler) error { return nil }
+func (m *mockEventBus) Publish(ctx context.Context, event events.Event) error         { return nil }
+func (m *mockEventBus) PublishReliable(ctx context.Context, event events.Event) error { return nil }
+func (m *mockEventBus) Subscribe(topic string, handler events.EventHandler) error     { return nil }
 func (m *mockEventBus) SubscribeWithQueue(queueName, eventName string, handler events.EventHandler) error {
 	return nil
 }

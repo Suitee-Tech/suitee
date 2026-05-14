@@ -455,7 +455,9 @@ func (s *ContractService) SignContract(ctx context.Context, tenantID, contractID
 			event.Data.Parties = parties
 		}
 
-		_ = s.eventBus.Publish(ctx, event)
+		if err := s.eventBus.PublishReliable(ctx, event); err != nil {
+			log.Printf("WARN: failed to enqueue contract.signed event for contract=%s: %v", c.ID, err)
+		}
 	}
 
 	return c, nil
@@ -988,7 +990,9 @@ func (s *ContractService) MarkSignedExternally(ctx context.Context, tenantID, co
 	if s.eventBus != nil {
 		d, _ := s.dealRepo.GetByID(ctx, tenantID, c.DealID)
 		evt := buildContractSignedEvent(c, d, now)
-		_ = s.eventBus.Publish(ctx, evt)
+		if err := s.eventBus.PublishReliable(ctx, evt); err != nil {
+			log.Printf("WARN: failed to enqueue contract.signed event from external mark for contract=%s: %v", c.ID, err)
+		}
 	}
 	return c, nil
 }

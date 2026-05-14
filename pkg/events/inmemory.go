@@ -17,6 +17,13 @@ func NewInMemoryEventBus() *InMemoryEventBus {
 	}
 }
 
+// PublishReliable on the in-memory bus has no broker to fail against, so it
+// simply delegates to Publish. Tests that need to assert reliable-publish
+// semantics can rely on the same handler invocation as Publish.
+func (b *InMemoryEventBus) PublishReliable(ctx context.Context, event Event) error {
+	return b.Publish(ctx, event)
+}
+
 func (b *InMemoryEventBus) Publish(ctx context.Context, event Event) error {
 	b.mu.RLock()
 	handlers, ok := b.handlers[event.Name()]
