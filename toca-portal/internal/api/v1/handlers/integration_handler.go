@@ -37,6 +37,19 @@ type UpdateIntegrationRequest struct {
 	Status          *integration.IntegrationStatus  `json:"status"`
 }
 
+// Create godoc
+// @Summary      Create integration
+// @Description  Create a new portal integration (ZAP Imoveis, OLX/Grupo ZAP, VivaReal)
+// @Tags         integrations
+// @Accept       json
+// @Produce      json
+// @Security     BearerAuth
+// @Param        request body handlers.CreateIntegrationRequest true "Create Integration Request"
+// @Success      201  {object}  response.Response{data=integration.PortalIntegration}
+// @Failure      400  {object}  response.Response
+// @Failure      403  {object}  response.Response
+// @Failure      500  {object}  response.Response
+// @Router       /integrations [post]
 func (h *IntegrationHandler) Create(c *gin.Context) {
 	var req CreateIntegrationRequest
 	if !validation.BindJSON(c, &req) {
@@ -72,6 +85,16 @@ func (h *IntegrationHandler) Create(c *gin.Context) {
 	response.Created(c, "Integration created successfully", integ)
 }
 
+// List godoc
+// @Summary      List integrations
+// @Description  List all portal integrations for the current tenant
+// @Tags         integrations
+// @Produce      json
+// @Security     BearerAuth
+// @Success      200  {object}  response.Response{data=[]integration.PortalIntegration}
+// @Failure      403  {object}  response.Response
+// @Failure      500  {object}  response.Response
+// @Router       /integrations [get]
 func (h *IntegrationHandler) List(c *gin.Context) {
 	tenantID, err := context.GetTenantID(c.Request.Context())
 	if err != nil {
@@ -92,6 +115,16 @@ func (h *IntegrationHandler) List(c *gin.Context) {
 	response.Success(c, "Integrations retrieved successfully", integrations)
 }
 
+// GetByID godoc
+// @Summary      Get integration by ID
+// @Description  Retrieve a single integration by its ID
+// @Tags         integrations
+// @Produce      json
+// @Security     BearerAuth
+// @Param        id   path      string  true  "Integration ID"
+// @Success      200  {object}  response.Response{data=integration.PortalIntegration}
+// @Failure      404  {object}  response.Response
+// @Router       /integrations/{id} [get]
 func (h *IntegrationHandler) GetByID(c *gin.Context) {
 	id := c.Param("id")
 	integ, err := h.service.GetByID(c.Request.Context(), id)
@@ -102,6 +135,20 @@ func (h *IntegrationHandler) GetByID(c *gin.Context) {
 	response.Success(c, "Integration retrieved successfully", integ)
 }
 
+// Update godoc
+// @Summary      Update integration
+// @Description  Update an existing integration's contact info, filters, or status
+// @Tags         integrations
+// @Accept       json
+// @Produce      json
+// @Security     BearerAuth
+// @Param        id       path      string                                   true   "Integration ID"
+// @Param        request  body      handlers.UpdateIntegrationRequest        true   "Update Integration Request"
+// @Success      200      {object}  response.Response{data=integration.PortalIntegration}
+// @Failure      400      {object}  response.Response
+// @Failure      404      {object}  response.Response
+// @Failure      500      {object}  response.Response
+// @Router       /integrations/{id} [put]
 func (h *IntegrationHandler) Update(c *gin.Context) {
 	id := c.Param("id")
 	var req UpdateIntegrationRequest
@@ -149,6 +196,16 @@ func (h *IntegrationHandler) Update(c *gin.Context) {
 	response.Success(c, "Integration updated successfully", integ)
 }
 
+// Delete godoc
+// @Summary      Delete integration
+// @Description  Delete an integration permanently
+// @Tags         integrations
+// @Produce      json
+// @Security     BearerAuth
+// @Param        id   path      string  true  "Integration ID"
+// @Success      200  {object}  response.Response
+// @Failure      404  {object}  response.Response
+// @Router       /integrations/{id} [delete]
 func (h *IntegrationHandler) Delete(c *gin.Context) {
 	id := c.Param("id")
 	if err := h.service.Delete(c.Request.Context(), id); err != nil {

@@ -102,7 +102,7 @@ export function PortalMenu() {
     );
   }, [openMaintenanceCount, openTicketsCount]);
 
-  const sections: MenuSection[] = [
+  const rawSections: MenuSection[] = [
     {
       title: "MINHA CONTA",
       items: [
@@ -115,10 +115,10 @@ export function PortalMenu() {
     {
       title: "MEU IMÓVEL",
       items: [
-        { 
-          label: "Dados do contrato", 
-          icon: FileText, 
-          onClick: () => activeDeal ? navigate(`/portal/deals/${activeDeal.id}`) : navigate("/portal") 
+        {
+          label: "Dados do contrato",
+          icon: FileText,
+          onClick: () => activeDeal ? navigate(`/portal/deals/${activeDeal.id}`) : navigate("/portal")
         },
         { label: "Histórico de pagamentos", icon: CreditCard, onClick: () => navigate("/portal/finance") },
         { label: "Manutenção", icon: Wrench, onClick: () => navigate("/portal/chamados?tab=maintenance"), badge: maintenanceBadge },
@@ -143,6 +143,10 @@ export function PortalMenu() {
       ],
     },
   ];
+
+  const sections: MenuSection[] = rawSections
+    .map((section) => ({ ...section, items: section.items.filter((item) => !item.disabled) }))
+    .filter((section) => section.items.length > 0);
 
   return (
     <div className="max-w-lg mx-auto bg-[#fafafa] min-h-screen pb-20">

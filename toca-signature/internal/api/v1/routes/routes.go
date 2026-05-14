@@ -13,6 +13,7 @@ import (
 	"github.com/oginoino/toca/pkg/logger"
 	"github.com/oginoino/toca/pkg/metrics"
 	"github.com/oginoino/toca/pkg/validation"
+	_ "github.com/oginoino/toca/toca-signature/docs"
 	"github.com/oginoino/toca/toca-signature/internal/api/v1/handlers"
 	"github.com/oginoino/toca/toca-signature/internal/domain/credential"
 	"github.com/oginoino/toca/toca-signature/internal/domain/envelope"

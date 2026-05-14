@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router";
-import { ArrowLeft, Building2, DollarSign, Home, Loader2 } from "lucide-react";
+import { ArrowLeft, Building2, DollarSign, Loader2 } from "lucide-react";
 import { clsx } from "clsx";
 import { portalService, type PortalRentalDTO } from "../services/portal.service";
 import { PortalEmpty, PortalError } from "../components/portal/PortalState";
@@ -107,13 +107,6 @@ export function PortalImoveis() {
             </div>
           </Link>
         ))}
-
-        {!loading && !error && items.length > 0 && (
-          <p className="text-xs text-muted-foreground text-center pt-2">
-            <Home className="w-3 h-3 inline mr-1" />
-            Imóveis ainda em captação aparecerão aqui em breve.
-          </p>
-        )}
       </div>
     </div>
   );

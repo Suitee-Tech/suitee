@@ -2197,21 +2197,6 @@ export function Finance() {
  )}
  </AnimatePresence>
 
- <AnimatePresence>
- {!focusMode && (
- <motion.div
- initial={{ opacity: 0, height: 0 }}
- animate={{ opacity: 1, height: "auto" }}
- exit={{ opacity: 0, height: 0, overflow: 'hidden' }}
- transition={{ duration: 0.3, ease: "easeInOut" }}
- >
- <div className="flex bg-muted/50 p-1 rounded-xl w-fit border border-border mb-6">
- <button onClick={() => toast.info('Em breve: Visualização de contas pagas.')} className="px-6 py-2 text-sm font-bold rounded-lg text-muted-foreground hover:text-foreground transition-colors">Contas Pagas</button>
- <button className="px-6 py-2 text-sm font-bold rounded-lg bg-card text-foreground shadow-sm transition-colors">Contas Configuradas</button>
- </div>
- </motion.div>
- )}
- </AnimatePresence>
 
  <AnimatePresence>
  {!focusMode && (
@@ -2622,11 +2607,6 @@ export function Finance() {
  className="text-sm font-bold text-muted-foreground hover:text-primary-600 transition-colors flex items-center gap-1.5 ml-auto"
  >
  <CheckCircle2 className="w-4 h-4" /> Conciliar
- </button>
- )}
- {item.status === 'Divergência' && (
- <button onClick={() => toast.info('Resolução de divergências em breve.')} className="text-sm font-bold text-status-critical hover:text-status-critical transition-colors flex items-center gap-1.5 ml-auto">
- <AlertCircle className="w-4 h-4" /> Resolver
  </button>
  )}
  </td>
