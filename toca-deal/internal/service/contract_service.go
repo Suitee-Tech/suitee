@@ -228,6 +228,14 @@ func (s *ContractService) saveContractWithEvents(ctx context.Context, c *contrac
 // DealService.MoveDealStatus to auto-heal a stale Signers projection before
 // blocking the "all required signers must sign" gate. Also a convenient
 // recovery primitive: ContractService can be re-used to backfill old deals.
+//
+// When a signature client is wired (production path), the contract's
+// Signatories are first refreshed from the envelope state in toca-signature
+// — the canonical source. This handles the mid-flow drift where individual
+// signer events were lost between toca-signature and toca-deal, leaving
+// Contract.Signatories stale even though the envelope reflects every
+// signature. Without this step, syncing Deal.Signers from a stale Contract
+// just propagates the drift one layer down.
 func (s *ContractService) SyncDealSignersFromActiveContract(ctx context.Context, tenantID, dealID string) error {
 	if dealID == "" {
 		return nil
@@ -240,11 +248,112 @@ func (s *ContractService) SyncDealSignersFromActiveContract(ctx context.Context,
 		if c == nil {
 			continue
 		}
+		if err := s.refreshContractFromEnvelope(ctx, tenantID, c); err != nil {
+			log.Printf("SyncDealSignersFromActiveContract: refresh from envelope failed for contract=%s deal=%s tenant=%s: %v (continuing with cached contract)",
+				c.ID, dealID, tenantID, err)
+		}
 		if err := s.syncAllDealSignersFromContract(ctx, c); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// refreshContractFromEnvelope re-reads the envelope state from toca-signature
+// and applies any per-signer drift to Contract.Signatories before the
+// downstream deal-side sync runs. The envelope is the canonical source of
+// truth (it's where Clicksign webhooks land directly), so reading it here
+// closes the gap when per-signer events between toca-signature and toca-deal
+// were lost or never delivered.
+//
+// No-op when the signature client isn't wired (tests/in-memory setups).
+// Persists the contract via Update so subsequent syncs see the fresh state.
+// Errors are returned so the caller can log them, but they don't abort the
+// sync (the cached contract is still usable).
+func (s *ContractService) refreshContractFromEnvelope(ctx context.Context, tenantID string, c *contract.Contract) error {
+	if s == nil || c == nil || s.signature == nil {
+		return nil
+	}
+	env, err := s.signature.GetByContract(ctx, tenantID, c.ID)
+	if err != nil {
+		return fmt.Errorf("envelope lookup: %w", err)
+	}
+	if env == nil || len(env.Signers) == 0 {
+		return nil
+	}
+
+	changed := false
+	for _, envSig := range env.Signers {
+		mapped := mapEnvelopeStatusToContract(envSig.Status)
+		if mapped == "" {
+			continue
+		}
+		for i := range c.Signatories {
+			match := c.Signatories[i].ID == envSig.SignerID
+			if !match && envSig.Email != "" && strings.EqualFold(c.Signatories[i].Email, envSig.Email) {
+				match = true
+			}
+			if !match {
+				continue
+			}
+			if c.Signatories[i].Status == mapped {
+				continue
+			}
+			c.Signatories[i].Status = mapped
+			if mapped == contract.SignatoryStatusSigned && c.Signatories[i].SignedAt == nil {
+				if ts, perr := time.Parse(time.RFC3339, envSig.SignedAt); perr == nil {
+					c.Signatories[i].SignedAt = &ts
+				} else {
+					now := time.Now()
+					c.Signatories[i].SignedAt = &now
+				}
+			}
+			changed = true
+			break
+		}
+	}
+
+	// Promote contract status if envelope finished but local lags. Don't
+	// regress from SIGNED — terminal stays terminal.
+	if envelopeStatusFinished(env.Status) && c.Status != contract.StatusSigned {
+		c.Status = contract.StatusSigned
+		changed = true
+	}
+
+	if !changed {
+		return nil
+	}
+	c.UpdatedAt = time.Now()
+	if err := s.contractRepo.Update(ctx, c); err != nil {
+		return fmt.Errorf("persist contract refresh: %w", err)
+	}
+	return nil
+}
+
+// mapEnvelopeStatusToContract translates the toca-signature envelope
+// signer status (uppercase strings from the JSON DTO) to the
+// contract.SignatoryStatus enum. Returns "" for unknown values so the
+// caller can skip them safely.
+func mapEnvelopeStatusToContract(status string) contract.SignatoryStatus {
+	switch strings.ToUpper(strings.TrimSpace(status)) {
+	case "SIGNED":
+		return contract.SignatoryStatusSigned
+	case "REFUSED":
+		return contract.SignatoryStatusRefused
+	case "VIEWED":
+		return contract.SignatoryStatusViewed
+	case "PENDING":
+		return contract.SignatoryStatusPending
+	}
+	return ""
+}
+
+func envelopeStatusFinished(status string) bool {
+	switch strings.ToUpper(strings.TrimSpace(status)) {
+	case "FINISHED", "CLOSED":
+		return true
+	}
+	return false
 }
 
 // mapContractStatusToDeal bridges the two enums (kept distinct because
