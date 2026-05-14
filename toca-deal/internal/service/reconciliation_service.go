@@ -138,6 +138,88 @@ func (s *ReconciliationService) ReconcileStaleSignerProjections(ctx context.Cont
 	return report, nil
 }
 
+// DanglingLeadRef is a single deal whose owner_id or customer_id no longer
+// resolves to an active row in crm.leads.
+type DanglingLeadRef struct {
+	DealID     string
+	TenantID   string
+	OwnerID    string
+	CustomerID string
+	OwnerMissing    bool
+	CustomerMissing bool
+}
+
+// ReconcileDanglingLeadReferences runs a single sweep that finds every
+// non-deleted deal whose owner_id or customer_id no longer resolves to a
+// non-deleted row in crm.leads. The method does NOT auto-fix the deals —
+// the right action depends on context (resurrect the lead, point to a
+// different lead, or archive the deal) and that's an operator decision.
+// We log structured entries and increment a counter so the situation is
+// visible in dashboards.
+//
+// See audit §8.9. Postgres can use the leads pk index to short-circuit
+// the NOT EXISTS predicate even when crm.leads is large, so the sweep is
+// cheap enough to run alongside the signer reconciliation cycle.
+func (s *ReconciliationService) ReconcileDanglingLeadReferences(ctx context.Context) (int, []DanglingLeadRef, error) {
+	if s == nil || s.db == nil {
+		return 0, nil, fmt.Errorf("reconciliation service not fully wired")
+	}
+
+	const query = `
+		SELECT
+		    d.id,
+		    d.tenant_id::text,
+		    COALESCE(d.metadata->>'owner_id', '') AS owner_id,
+		    COALESCE(d.metadata->>'customer_id', '') AS customer_id,
+		    NOT EXISTS (
+		        SELECT 1 FROM crm.leads l
+		        WHERE l.id::text = d.metadata->>'owner_id' AND l.deleted_at IS NULL
+		    ) AS owner_missing,
+		    NOT EXISTS (
+		        SELECT 1 FROM crm.leads l
+		        WHERE l.id::text = d.metadata->>'customer_id' AND l.deleted_at IS NULL
+		    ) AS customer_missing
+		FROM deal.deals d
+		WHERE d.deleted_at IS NULL
+		  AND (
+		    (d.metadata->>'owner_id' IS NOT NULL AND d.metadata->>'owner_id' <> '' AND NOT EXISTS (
+		        SELECT 1 FROM crm.leads l
+		        WHERE l.id::text = d.metadata->>'owner_id' AND l.deleted_at IS NULL
+		    ))
+		    OR
+		    (d.metadata->>'customer_id' IS NOT NULL AND d.metadata->>'customer_id' <> '' AND NOT EXISTS (
+		        SELECT 1 FROM crm.leads l
+		        WHERE l.id::text = d.metadata->>'customer_id' AND l.deleted_at IS NULL
+		    ))
+		  )
+		LIMIT 500
+	`
+
+	rows, err := s.db.QueryServiceRows(ctx, query)
+	if err != nil {
+		return 0, nil, fmt.Errorf("scan deals: %w", err)
+	}
+	defer rows.Close()
+
+	out := make([]DanglingLeadRef, 0)
+	for rows.Next() {
+		var ref DanglingLeadRef
+		if err := rows.Scan(&ref.DealID, &ref.TenantID, &ref.OwnerID, &ref.CustomerID, &ref.OwnerMissing, &ref.CustomerMissing); err != nil {
+			log.Printf("Reconciliation/FK: scan row: %v", err)
+			continue
+		}
+		out = append(out, ref)
+		log.Printf("Reconciliation/FK: dangling lead reference detected — deal=%s tenant=%s owner_missing=%t customer_missing=%t owner_id=%s customer_id=%s",
+			ref.DealID, ref.TenantID, ref.OwnerMissing, ref.CustomerMissing, ref.OwnerID, ref.CustomerID)
+	}
+	if err := rows.Err(); err != nil {
+		return len(out), out, fmt.Errorf("rows iter: %w", err)
+	}
+
+	metrics.SetDanglingLeadRefs(int64(len(out)))
+	return len(out), out, nil
+}
+
 // RunReconciliationLoop schedules the reconciliation sweeps on a goroutine.
 // Returns a cancel function used by main on graceful shutdown.
 //
@@ -164,6 +246,11 @@ func (s *ReconciliationService) RunReconciliationLoop(ctx context.Context, inter
 
 		report, err := s.ReconcileStaleSignerProjections(ctx, minAgeHours, maxAgeDays)
 		s.logReport(report, err)
+		if n, _, err := s.ReconcileDanglingLeadReferences(ctx); err != nil {
+			log.Printf("Reconciliation/FK: sweep failed: %v", err)
+		} else if n > 0 {
+			log.Printf("Reconciliation/FK: %d dangling deal→lead references; check logs above for per-deal detail", n)
+		}
 
 		ticker := time.NewTicker(interval)
 		defer ticker.Stop()
@@ -174,6 +261,11 @@ func (s *ReconciliationService) RunReconciliationLoop(ctx context.Context, inter
 			case <-ticker.C:
 				report, err := s.ReconcileStaleSignerProjections(ctx, minAgeHours, maxAgeDays)
 				s.logReport(report, err)
+				if n, _, err := s.ReconcileDanglingLeadReferences(ctx); err != nil {
+					log.Printf("Reconciliation/FK: sweep failed: %v", err)
+				} else if n > 0 {
+					log.Printf("Reconciliation/FK: %d dangling deal→lead references; check logs above for per-deal detail", n)
+				}
 			}
 		}
 	}()
