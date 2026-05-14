@@ -7,6 +7,8 @@ import { clsx } from "clsx";
 import { EsteiraDeal, useCRM } from "../context/CRMContext";
 import { ExpandableSidePanel } from "./ExpandableSidePanel";
 import { dealService, DealDTO } from "../services/deal.service";
+import { contractService } from "../services/contract.service";
+import { Contract } from "../types";
 import { flags } from "../config/flags";
 import { PartiesPanel } from "./PartiesPanel";
 import { unwrapApiData } from "../services/api";
@@ -29,6 +31,7 @@ type TabType = 'proposta' | 'partes' | 'documentacao' | 'analise' | 'contrato';
 export function EsteiraDealDetails({ contract, onClose }: EsteiraDealDetailsProps) {
   const [activeTab, setActiveTab] = useState<TabType>('proposta');
   const [dealDetails, setDealDetails] = useState<DealDTO | null>(null);
+  const [latestContract, setLatestContract] = useState<Contract | null>(null);
   const [loading, setLoading] = useState(false);
   const [fetchError, setFetchError] = useState<Error | null>(null);
   const [showSettings, setShowSettings] = useState(false);
@@ -64,6 +67,32 @@ export function EsteiraDealDetails({ contract, onClose }: EsteiraDealDetailsProp
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [contract.id]);
 
+  // Fetch the contract alongside the deal so the "Assinatura" tab badge can
+  // reflect the source-of-truth signature state (contract.status === SIGNED)
+  // even when the deal.signers projection lags behind Clicksign webhooks.
+  useEffect(() => {
+    if (!contract.id) return;
+    let cancelled = false;
+    contractService
+      .listByDeal(contract.id)
+      .then((list) => {
+        if (cancelled) return;
+        // Pick the latest contract (last created) — matches what ContractTab uses.
+        const sorted = [...(list ?? [])].sort((a, b) => {
+          const aTs = a.created_at ? new Date(a.created_at).getTime() : 0;
+          const bTs = b.created_at ? new Date(b.created_at).getTime() : 0;
+          return bTs - aTs;
+        });
+        setLatestContract(sorted[0] ?? null);
+      })
+      .catch(() => {
+        if (!cancelled) setLatestContract(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [contract.id]);
+
   const refreshDetails = async () => {
     if (!contract.id) return;
     try {
@@ -82,8 +111,19 @@ export function EsteiraDealDetails({ contract, onClose }: EsteiraDealDetailsProp
   const pendingDocs = checklist.filter((i) => (i.status === "pending" || i.status === "rejected") && !i.solicited).length;
   const allSigners = dealDetails?.signers ?? [];
   const requiredSigners = allSigners.filter((s) => s.is_required ?? true);
-  const signedRequiredCount = requiredSigners.filter((s) => (s.status ?? "").toUpperCase() === "SIGNED").length;
-  const signedCount = allSigners.filter((s) => (s.status ?? "").toUpperCase() === "SIGNED").length;
+  // When the contract itself reports SIGNED we trust that over the deal.signers
+  // projection (which can lag behind Clicksign webhooks). This keeps the tab
+  // badge accurate the moment the contract finishes signing, regardless of
+  // whether the per-signer projection has caught up.
+  const contractFullySigned = (latestContract?.status ?? "").toUpperCase() === "SIGNED";
+  const isSignerSignedEffective = (s: { status?: string }) =>
+    contractFullySigned || (s.status ?? "").toUpperCase() === "SIGNED";
+  const signedRequiredCount = contractFullySigned
+    ? requiredSigners.length
+    : requiredSigners.filter(isSignerSignedEffective).length;
+  const signedCount = contractFullySigned
+    ? allSigners.length
+    : allSigners.filter(isSignerSignedEffective).length;
   const signersCount = allSigners.length;
   const requiredSignersCount = requiredSigners.length;
   const proposalsCount = (dealDetails?.proposals ?? []).length;

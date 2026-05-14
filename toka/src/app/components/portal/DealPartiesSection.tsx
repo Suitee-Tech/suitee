@@ -39,9 +39,19 @@ function isSignerRequired(signer: Signer): boolean {
   return signer.is_required ?? true;
 }
 
-function PartyStatusPill({ status }: { status?: PartyDTO["sign_status"] }) {
+function PartyStatusPill({ status }: { status?: PartyDTO["sign_status"] | string }) {
   if (!status) return null;
-  return <SignatureStatusBadge kind="signer" status={status} size="sm" />;
+  return <SignatureStatusBadge kind="signer" status={status as PartyDTO["sign_status"]} size="sm" />;
+}
+
+// SignatureSnapshot is a lightweight projection of toca-signature's envelope
+// view that DealPartiesSection / DealSignersList trust over party.sign_status.
+// Keeping it as a structural type avoids importing the full PortalSignatureView
+// here (and avoids the circular dep with portal.service for this UI module).
+export interface SignatureSnapshot {
+  envelope_status?: string;
+  my_signer?: { name?: string; status?: string; signed_at?: string };
+  other_signers?: Array<{ name?: string; status?: string; signed_at?: string }>;
 }
 
 function RequiredSignaturePill({ required }: { required: boolean }) {
@@ -66,9 +76,41 @@ interface DealPartiesSectionProps {
   signers?: Signer[];
   myPartyId?: string;
   myEmail?: string;
+  /** Live envelope snapshot from toca-signature. When provided, takes
+   *  precedence over party.sign_status — the projection on the deal can lag
+   *  behind Clicksign and would otherwise show "Pendente" even after the
+   *  signature was registered. */
+  signatureSnapshot?: SignatureSnapshot;
 }
 
-export function DealPartiesSection({ parties, signers, myPartyId, myEmail }: DealPartiesSectionProps) {
+function effectiveSignStatusForParty(
+  party: PartyDTO,
+  snapshot: SignatureSnapshot | undefined,
+  myEmail: string | undefined,
+): PartyDTO["sign_status"] | undefined {
+  // Whole-envelope shortcut: if the envelope itself is FINISHED, every party
+  // bound to a signer has effectively signed regardless of what the deal
+  // projection says.
+  const envStatus = (snapshot?.envelope_status ?? "").toUpperCase();
+  const partyEmail = party.email?.toLowerCase();
+  const matchesMe = !!partyEmail && !!myEmail && partyEmail === myEmail.toLowerCase();
+  if (snapshot) {
+    const fromSnapshot = matchesMe ? snapshot.my_signer : undefined;
+    const fromOthers = (!matchesMe || !fromSnapshot)
+      ? snapshot.other_signers?.find((s) => (s.name ?? "").trim().toLowerCase() === (party.name ?? "").trim().toLowerCase())
+      : undefined;
+    const candidate = (fromSnapshot ?? fromOthers)?.status?.toUpperCase();
+    if (candidate === "SIGNED" || candidate === "REJECTED" || candidate === "REFUSED") {
+      return (candidate === "REFUSED" ? "REJECTED" : candidate) as PartyDTO["sign_status"];
+    }
+  }
+  if (envStatus === "FINISHED") {
+    return "SIGNED";
+  }
+  return party.sign_status;
+}
+
+export function DealPartiesSection({ parties, signers, myPartyId, myEmail, signatureSnapshot }: DealPartiesSectionProps) {
   if (!parties || parties.length === 0) {
     if (import.meta.env.DEV && parties === undefined) {
       // Dev-only signal: backend should always send `parties[]` to the portal.
@@ -125,7 +167,7 @@ export function DealPartiesSection({ parties, signers, myPartyId, myEmail }: Dea
               </div>
               <div className="flex items-center gap-2 flex-wrap pl-12">
                 <RequiredSignaturePill required={required} />
-                <PartyStatusPill status={party.sign_status} />
+                <PartyStatusPill status={effectiveSignStatusForParty(party, signatureSnapshot, myEmail)} />
                 {associatedSigner && associatedSigner.is_required === false && (
                   <span className="inline-flex items-center gap-1 text-micro font-bold px-2 py-0.5 rounded-full bg-muted text-muted-foreground border border-border">
                     <Shield className="w-3 h-3" aria-hidden="true" />
@@ -144,18 +186,26 @@ export function DealPartiesSection({ parties, signers, myPartyId, myEmail }: Dea
 interface DealSignersListProps {
   signers?: Signer[];
   myEmail?: string;
+  signatureSnapshot?: SignatureSnapshot;
 }
 
-export function DealSignersList({ signers, myEmail }: DealSignersListProps) {
+export function DealSignersList({ signers, myEmail, signatureSnapshot }: DealSignersListProps) {
   if (!signers || signers.length === 0) return null;
   const others = signers.filter((s) => s.email !== myEmail);
   if (others.length === 0) return null;
+  const envFinished = (signatureSnapshot?.envelope_status ?? "").toUpperCase() === "FINISHED";
+  const snapshotByName = new Map<string, { status?: string }>();
+  for (const o of signatureSnapshot?.other_signers ?? []) {
+    if (o.name) snapshotByName.set(o.name.trim().toLowerCase(), o);
+  }
   return (
     <div>
       <h4 className="text-caption font-bold text-muted-foreground uppercase tracking-wider mb-2 ml-1">Outros Assinantes</h4>
       <div className="space-y-2">
         {others.map((s) => {
           const required = isSignerRequired(s);
+          const fromSnapshot = snapshotByName.get((s.name ?? "").trim().toLowerCase())?.status?.toUpperCase();
+          const effectiveStatus = envFinished ? "SIGNED" : (fromSnapshot ?? s.status);
           return (
             <div key={s.id} className="flex items-center justify-between bg-card border border-border rounded-lg p-3">
               <div className="min-w-0">
@@ -165,9 +215,9 @@ export function DealSignersList({ signers, myEmail }: DealSignersListProps) {
                 </div>
                 <p className="text-caption text-muted-foreground capitalize">{s.role}</p>
               </div>
-              {s.status === "SIGNED" && <CheckCircle2 className="w-4 h-4 text-status-ok flex-shrink-0" aria-label="Assinado" />}
-              {s.status === "PENDING" && <Clock className="w-4 h-4 text-status-pending flex-shrink-0" aria-label="Pendente" />}
-              {s.status === "REJECTED" && <XCircle className="w-4 h-4 text-status-critical flex-shrink-0" aria-label="Rejeitado" />}
+              {effectiveStatus === "SIGNED" && <CheckCircle2 className="w-4 h-4 text-status-ok flex-shrink-0" aria-label="Assinado" />}
+              {effectiveStatus === "PENDING" && <Clock className="w-4 h-4 text-status-pending flex-shrink-0" aria-label="Pendente" />}
+              {(effectiveStatus === "REJECTED" || effectiveStatus === "REFUSED") && <XCircle className="w-4 h-4 text-status-critical flex-shrink-0" aria-label="Rejeitado" />}
             </div>
           );
         })}
