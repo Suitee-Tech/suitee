@@ -98,7 +98,17 @@ func (s *ContractService) syncDocuments(ctx context.Context, c *contract.Contrac
 // REFUSED transition should propagate it so the event bus redelivers; the
 // VIEWED path is informational and can swallow the error after logging.
 func (s *ContractService) syncDealSignerStatus(ctx context.Context, tenantID, dealID, signerID string, status deal.SignerStatus) error {
-	if dealID == "" || signerID == "" {
+	return s.syncDealSignerStatusWithEmail(ctx, tenantID, dealID, signerID, "", status)
+}
+
+// syncDealSignerStatusWithEmail is the email-aware variant used by callers
+// that have the signer's email handy (every Contract.Signatory does). The
+// email is a tie-breaker when the Contract.Signatory.ID and Deal.Signer.ID
+// have drifted — see Deal.UpdateSignerStatusByIDOrEmail for the matching
+// rules. Without this projection the production "Pendente que não atualiza"
+// symptom appears: contract goes SIGNED but per-signer rows lag forever.
+func (s *ContractService) syncDealSignerStatusWithEmail(ctx context.Context, tenantID, dealID, signerID, signerEmail string, status deal.SignerStatus) error {
+	if dealID == "" || (signerID == "" && signerEmail == "") {
 		return nil
 	}
 	d, err := s.dealRepo.GetByID(ctx, tenantID, dealID)
@@ -108,7 +118,7 @@ func (s *ContractService) syncDealSignerStatus(ctx context.Context, tenantID, de
 	if d == nil {
 		return nil
 	}
-	d.UpdateSignerStatus(signerID, status, "")
+	d.UpdateSignerStatusByIDOrEmail(signerID, signerEmail, status, "")
 	if err := s.dealRepo.Update(ctx, d); err != nil {
 		return fmt.Errorf("update deal %s for signer %s sync: %w", dealID, signerID, err)
 	}
@@ -140,7 +150,7 @@ func (s *ContractService) syncAllDealSignersFromContract(ctx context.Context, c 
 		if mapped == "" {
 			continue
 		}
-		d.UpdateSignerStatus(sig.ID, mapped, "")
+		d.UpdateSignerStatusByIDOrEmail(sig.ID, sig.Email, mapped, "")
 	}
 	if err := s.dealRepo.Update(ctx, d); err != nil {
 		return fmt.Errorf("update deal %s for bulk signer sync: %w", c.DealID, err)
@@ -343,6 +353,7 @@ func (s *ContractService) SignContract(ctx context.Context, tenantID, contractID
 		if sig.ID == signatoryID {
 			c.Signatories[i].Signature = signature
 			c.Signatories[i].SignedAt = &now
+			c.Signatories[i].Status = contract.SignatoryStatusSigned
 			found = true
 		}
 		if c.Signatories[i].SignedAt == nil {
@@ -363,6 +374,13 @@ func (s *ContractService) SignContract(ctx context.Context, tenantID, contractID
 
 	// Dummy Postgres transaction fallback
 	if err := s.contractRepo.Update(ctx, c); err != nil {
+		return nil, err
+	}
+
+	// Mirror onto the deal so the Esteira sidebar (Signers/Parties projection)
+	// reflects the in-app signature in the same render. Without this the
+	// contract goes SIGNED but the signer row keeps showing "Pendente".
+	if err := s.syncAllDealSignersFromContract(ctx, c); err != nil {
 		return nil, err
 	}
 
@@ -656,7 +674,16 @@ func (s *ContractService) MarkSignerSignedExternally(ctx context.Context, tenant
 		return err
 	}
 	s.syncDocuments(ctx, c)
-	if err := s.syncDealSignerStatus(ctx, tenantID, c.DealID, signerID, deal.SignerStatusSigned); err != nil {
+	// Resolve the signer's email from the contract signatory so the deal-side
+	// fallback can match by email when the IDs drift.
+	signerEmail := ""
+	for _, sig := range c.Signatories {
+		if sig.ID == signerID {
+			signerEmail = sig.Email
+			break
+		}
+	}
+	if err := s.syncDealSignerStatusWithEmail(ctx, tenantID, c.DealID, signerID, signerEmail, deal.SignerStatusSigned); err != nil {
 		// Returning the error lets the event bus redeliver so the deal
 		// projection eventually catches up — contract is already updated
 		// so the redelivery is a pure no-op on the contract side.
