@@ -7,6 +7,8 @@ import (
 	"log"
 	"time"
 
+	"github.com/jmoiron/sqlx"
+	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/events/contracts"
 	"github.com/oginoino/toca/toca-financial/internal/domain/rental"
@@ -27,10 +29,24 @@ import (
 type RentalService struct {
 	repo     rental.Repository
 	eventBus events.EventBus
+
+	// db opt-in: when wired, CreateFromDeal uses a single transaction
+	// to atomically insert the rental and the rental.created outbox
+	// event row. With db == nil the legacy non-atomic path is used —
+	// preserved for tests that don't stand up Postgres.
+	db *database.PostgresDB
 }
 
 func NewRentalService(repo rental.Repository, eventBus events.EventBus) *RentalService {
 	return &RentalService{repo: repo, eventBus: eventBus}
+}
+
+// WithDB opts into the atomic publish+commit path. Production wiring in
+// cmd/server/main.go should call this so the rental.created event lives
+// or dies with the rental row.
+func (s *RentalService) WithDB(db *database.PostgresDB) *RentalService {
+	s.db = db
+	return s
 }
 
 // CreateFromDealInput collects every id the rental aggregate needs. Filled
@@ -58,31 +74,50 @@ func (s *RentalService) CreateFromDeal(ctx context.Context, in CreateFromDealInp
 	if err != nil {
 		return nil, fmt.Errorf("invalid rental: %w", err)
 	}
+
+	evt := contracts.RentalCreatedEvent{
+		Data: contracts.RentalCreatedEventPayload{
+			RentalID:     r.ID,
+			TenantID:     r.TenantID,
+			DealID:       r.DealID,
+			ContractID:   r.ContractID,
+			PropertyID:   r.PropertyID,
+			TenantLeadID: r.TenantLeadID,
+			OwnerLeadID:  r.OwnerLeadID,
+			BrokerID:     r.BrokerID,
+			Timestamp:    contracts.NowRFC3339(),
+		},
+	}
+
+	// Atomic path (wired in production via WithDB): rental insert + outbox
+	// row land in the same Postgres transaction. If RabbitMQ is later
+	// unavailable the drainer picks the row up asynchronously, but at no
+	// point can the system end up with a rental but no event (or vice
+	// versa). See docs/architecture/data-consistency-audit.md §8.1.
+	if s.db != nil {
+		if rb, ok := s.eventBus.(*events.RabbitMQEventBus); ok && rb != nil {
+			if err := s.db.RunInTx(ctx, func(tx *sqlx.Tx) error {
+				if err := s.repo.CreateInTx(ctx, tx, r); err != nil {
+					return fmt.Errorf("persist rental: %w", err)
+				}
+				if _, err := rb.EnqueueOutboxInTx(ctx, tx, evt); err != nil {
+					return fmt.Errorf("enqueue rental.created in tx: %w", err)
+				}
+				return nil
+			}); err != nil {
+				return nil, err
+			}
+			return r, nil
+		}
+	}
+
+	// Legacy non-atomic path (kept for InMemory bus and for tests that
+	// don't wire a DB). The publish error is logged but doesn't fail the
+	// orchestration — recoverable via reconciliation or polling.
 	if err := s.repo.Create(ctx, r); err != nil {
 		return nil, fmt.Errorf("persist rental: %w", err)
 	}
-
-	// Reliable event emission via outbox — rental.created drives the entire
-	// downstream pipeline (charges, commission, notifications). Persisted to
-	// events.outbox_events so a Rabbit outage doesn't lose it. Failure to
-	// enqueue is logged but does not block the orchestration; consumers can
-	// also recover from polling. Uses the shared contract from
-	// `pkg/events/contracts` so toca-comm, analytics, etc. can subscribe
-	// without importing toca-financial.
 	if s.eventBus != nil {
-		evt := contracts.RentalCreatedEvent{
-			Data: contracts.RentalCreatedEventPayload{
-				RentalID:     r.ID,
-				TenantID:     r.TenantID,
-				DealID:       r.DealID,
-				ContractID:   r.ContractID,
-				PropertyID:   r.PropertyID,
-				TenantLeadID: r.TenantLeadID,
-				OwnerLeadID:  r.OwnerLeadID,
-				BrokerID:     r.BrokerID,
-				Timestamp:    contracts.NowRFC3339(),
-			},
-		}
 		if err := s.eventBus.PublishReliable(ctx, evt); err != nil {
 			log.Printf("WARN: failed to enqueue rental.created event for rental=%s: %v", r.ID, err)
 		}

@@ -221,12 +221,16 @@ Todos os handlers de eventos em `toca-deal` extraem `tenant_id` do payload e res
 
 Cada item: descrição → blast radius → detectabilidade hoje → recomendação. **P0** = corrompe dados ou vaza entre tenants. **P1** = drift visível ao usuário, auto-recuperável ou recoverable manualmente. **P2** = degradação operacional ou risco que requer condições específicas.
 
-### 8.1 — P0 — Outbox não usado em produção; events.Publish é fire-and-forget
+### 8.1 — P0 — Outbox não usado em produção; events.Publish é fire-and-forget ✅ **mitigado**
 
 - **Detalhe**: §6.1. Publish direto ao broker sem persistência, erro silenciado com `_ =` em ~30 call sites. RabbitMQ down → eventos perdidos para sempre.
 - **Blast radius**: toda a cadeia Lead→Deal→Contract→Rental e notificações. Mais grave em `signature.signer_signed`, `deal.contract.signed`, `rental.created`.
 - **Detectabilidade**: ZERO. Não há métrica de publish failure, não há tabela espelho.
-- **Recomendação**: substituir todos os `eventBus.Publish()` por `eventBus.EnqueueOutbox()` dentro da mesma transação DB (assim publish+save são atômicos). Ativar o drainer já presente em [`pkg/events/outbox.go:68`](../../pkg/events/outbox.go). Adicionar `MAX_ATTEMPTS` e roteamento para DLQ. Métrica Prometheus em `outbox_pending` e `outbox_failed`.
+- **Estado atual**:
+  - **Onda 1**: `EventBus.PublishReliable` wirado em 13 call sites críticos (signature.\*, deal.contract.signed, rental.created). Persiste em `events.outbox_events` e o drainer assume o publish assíncrono com retry.
+  - **Onda 2**: `MaxOutboxAttempts=10`, backoff exponencial, status `FAILED` para eventos esgotados.
+  - **Onda 2**: 5 séries Prometheus (`events_outbox_publish_errors_total`, `events_outbox_failed_total`, `events_outbox_pending`, `events_outbox_failed_gauge`, `events_dlq_pending`).
+  - **Follow-up**: `EnqueueOutboxInTx(ctx, tx, event)` em [`pkg/events/outbox.go`](../../pkg/events/outbox.go) — atomicidade completa publish+commit. Aplicado em `RentalService.CreateFromDeal` ([`toca-financial/internal/service/rental_service.go`](../../toca-financial/internal/service/rental_service.go)) via `pgDB.RunInTx`. **Pattern disponível para migrar outros call sites críticos**; cada migration requer adicionar `CreateInTx`/`UpdateInTx` no repo correspondente.
 
 ### 8.2 — P0 — `signature.webhook_events` sem RLS
 
