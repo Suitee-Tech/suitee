@@ -7,6 +7,7 @@ import (
 	"log"
 	"time"
 
+	"github.com/jmoiron/sqlx"
 	pkgctx "github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/metrics"
 )
@@ -51,6 +52,12 @@ type outboxEventDoc struct {
 // background drainer (startOutboxPublisher) publish it asynchronously. If the
 // outbox is not configured (pgDB == nil), falls back to direct Publish so
 // callers in lightweight setups still get delivery.
+//
+// PublishReliable uses the default Postgres pool — it is NOT joined to any
+// transaction that the caller might have open. If the business write
+// commits but PublishReliable fails right after (or vice-versa), the
+// system briefly diverges. For atomicity, use EnqueueOutboxInTx inside a
+// pgDB.RunInTx callback.
 func (b *RabbitMQEventBus) PublishReliable(ctx context.Context, event Event) error {
 	if b == nil {
 		return fmt.Errorf("event bus is nil")
@@ -60,6 +67,75 @@ func (b *RabbitMQEventBus) PublishReliable(ctx context.Context, event Event) err
 	}
 	_, err := b.EnqueueOutbox(ctx, event)
 	return err
+}
+
+// EnqueueOutboxInTx inserts the outbox row using the caller-supplied
+// transaction so the publish becomes atomic with the business write that
+// shares the same tx. Returns the generated outbox row id.
+//
+// Use this from inside a pgDB.RunInTx callback:
+//
+//	err := pgDB.RunInTx(ctx, func(tx *sqlx.Tx) error {
+//	    if _, err := tx.ExecContext(ctx, "UPDATE ..."); err != nil { return err }
+//	    if _, err := bus.EnqueueOutboxInTx(ctx, tx, evt); err != nil { return err }
+//	    return nil
+//	})
+//
+// On commit, both the business row and the outbox row land together. If
+// either fails, the whole tx rolls back — no ghost events, no missed
+// events. The background drainer then picks up the outbox row and
+// publishes to RabbitMQ asynchronously.
+//
+// See docs/architecture/data-consistency-audit.md §8.1 for context.
+func (b *RabbitMQEventBus) EnqueueOutboxInTx(ctx context.Context, tx *sqlx.Tx, event Event) (string, error) {
+	if b == nil {
+		return "", fmt.Errorf("event bus is nil")
+	}
+	if tx == nil {
+		return "", fmt.Errorf("transaction is nil; use EnqueueOutbox for non-tx callers")
+	}
+	if event == nil {
+		return "", fmt.Errorf("event is nil")
+	}
+
+	payloadBytes, err := json.Marshal(event.Payload())
+	if err != nil {
+		return "", fmt.Errorf("failed to marshal event payload: %w", err)
+	}
+
+	tenantID := tenantIDForOutbox(ctx, event)
+
+	query := `
+		INSERT INTO events.outbox_events (tenant_id, event_name, payload, status)
+		VALUES ($1, $2, $3, 'PENDING')
+		RETURNING id
+	`
+
+	var msgID string
+	var tid interface{} = nil
+	if tenantID != "" {
+		tid = tenantID
+	}
+	if err := tx.QueryRowContext(ctx, query, tid, event.Name(), string(payloadBytes)).Scan(&msgID); err != nil {
+		return "", fmt.Errorf("failed to insert outbox event in tx: %w", err)
+	}
+	return msgID, nil
+}
+
+// tenantIDForOutbox extracts the tenant id used for the outbox row,
+// preferring the context value over the payload's tenant_id field. Kept
+// in a helper so EnqueueOutbox and EnqueueOutboxInTx share the same
+// resolution rules.
+func tenantIDForOutbox(ctx context.Context, event Event) string {
+	if tid, err := pkgctx.GetTenantID(ctx); err == nil && tid != "" {
+		return tid
+	}
+	if payloadMap, ok := event.Payload().(map[string]interface{}); ok {
+		if tid, ok := payloadMap["tenant_id"].(string); ok {
+			return tid
+		}
+	}
+	return ""
 }
 
 func (b *RabbitMQEventBus) EnqueueOutbox(ctx context.Context, event Event) (string, error) {
