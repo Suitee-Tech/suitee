@@ -189,10 +189,18 @@ func (r *envelopePostgresRepository) ListByTenant(ctx context.Context, tenantID 
 
 func (r *envelopePostgresRepository) AppendWebhookEvent(ctx context.Context, externalEnvelopeID, eventType, deliveryID string, body []byte, sigHeader, sourceIP string) (string, error) {
 	id := uuid.NewString()
+	// tenant_id is derived from the parent envelope (signature.envelopes) so the
+	// row is filterable by RLS. If no envelope matches (race or spoofed webhook),
+	// tenant_id stays NULL — the row is visible only via the service pool.
 	query := `
 		INSERT INTO signature.webhook_events
-		    (id, external_envelope_id, event_type, delivery_id, raw_body, signature_header, source_ip)
-		VALUES ($1, $2, $3, NULLIF($4, ''), $5, NULLIF($6, ''), NULLIF($7, ''))
+		    (id, external_envelope_id, event_type, delivery_id, raw_body, signature_header, source_ip, tenant_id)
+		VALUES (
+		    $1, $2, $3, NULLIF($4, ''), $5, NULLIF($6, ''), NULLIF($7, ''),
+		    (SELECT tenant_id FROM signature.envelopes
+		      WHERE external_envelope_id = $2
+		      ORDER BY created_at DESC LIMIT 1)
+		)
 	`
 	if err := r.db.ExecService(ctx, query, id, externalEnvelopeID, eventType, deliveryID, string(body), sigHeader, sourceIP); err != nil {
 		return "", err
