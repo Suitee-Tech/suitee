@@ -23,6 +23,9 @@ var (
 	outboxPendingGauge     atomic.Int64 // current pending rows in events.outbox_events
 	outboxFailedGauge      atomic.Int64 // current FAILED rows in events.outbox_events
 	dlqPendingGauge        atomic.Int64 // current rows in events.dlq_events without replayed_at
+	reconciliationRuns     atomic.Uint64 // total proactive reconciliation sweeps completed
+	reconciliationFixed    atomic.Uint64 // total projections re-applied across all runs
+	reconciliationErrors   atomic.Uint64 // total per-row errors across all runs
 )
 
 var buckets = []float64{0.005, 0.01, 0.025, 0.05, 0.1, 0.2, 0.5, 1, 2, 5}
@@ -189,6 +192,18 @@ func Handler() gin.HandlerFunc {
 		_, _ = c.Writer.WriteString("# HELP events_dlq_pending Current number of unprocessed rows in events.dlq_events (replayed_at IS NULL).\n")
 		_, _ = c.Writer.WriteString("# TYPE events_dlq_pending gauge\n")
 		_, _ = c.Writer.WriteString(fmt.Sprintf("events_dlq_pending %d\n", dlqPendingGauge.Load()))
+
+		_, _ = c.Writer.WriteString("# HELP reconciliation_runs_total Proactive reconciliation sweeps completed by the service.\n")
+		_, _ = c.Writer.WriteString("# TYPE reconciliation_runs_total counter\n")
+		_, _ = c.Writer.WriteString(fmt.Sprintf("reconciliation_runs_total %d\n", reconciliationRuns.Load()))
+
+		_, _ = c.Writer.WriteString("# HELP reconciliation_projections_fixed_total Projections re-applied across all reconciliation sweeps (drift detected and healed).\n")
+		_, _ = c.Writer.WriteString("# TYPE reconciliation_projections_fixed_total counter\n")
+		_, _ = c.Writer.WriteString(fmt.Sprintf("reconciliation_projections_fixed_total %d\n", reconciliationFixed.Load()))
+
+		_, _ = c.Writer.WriteString("# HELP reconciliation_errors_total Per-row errors observed during reconciliation sweeps.\n")
+		_, _ = c.Writer.WriteString("# TYPE reconciliation_errors_total counter\n")
+		_, _ = c.Writer.WriteString(fmt.Sprintf("reconciliation_errors_total %d\n", reconciliationErrors.Load()))
 	}
 }
 
@@ -258,6 +273,30 @@ func SetOutboxFailedGauge(value int64) {
 // SetDLQPending updates the gauge of un-replayed rows in events.dlq_events.
 func SetDLQPending(value int64) {
 	dlqPendingGauge.Store(value)
+}
+
+// IncReconciliationRun is called once per reconciliation sweep completion.
+func IncReconciliationRun() {
+	reconciliationRuns.Add(1)
+}
+
+// AddReconciliationFixed records how many projections were healed in a
+// single sweep. Pass 0 when a sweep finds nothing to fix.
+func AddReconciliationFixed(delta uint64) {
+	if delta == 0 {
+		return
+	}
+	reconciliationFixed.Add(delta)
+}
+
+// AddReconciliationErrors records per-row errors observed in a sweep.
+// Top-level errors that abort the sweep before iterating rows are logged
+// instead.
+func AddReconciliationErrors(delta uint64) {
+	if delta == 0 {
+		return
+	}
+	reconciliationErrors.Add(delta)
 }
 
 func incEventCounter(store *sync.Map, event string) {
