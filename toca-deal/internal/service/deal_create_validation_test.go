@@ -80,6 +80,7 @@ func TestCreate_RejectsForeignProperty(t *testing.T) {
 		"prop-A", "owner-B", "buyer-B", "broker-1", "",
 		100000, tenantB,
 		"", "", "", "",
+		service.PartyProfileHints{},
 	)
 	if err == nil {
 		t.Fatal("expected error rejecting foreign property_id, got nil")
@@ -111,6 +112,7 @@ func TestCreate_RejectsForeignLead(t *testing.T) {
 		"prop-B", "owner-A", "buyer-B", "broker-1", "",
 		100000, tenantB,
 		"", "", "", "",
+		service.PartyProfileHints{},
 	)
 	if err == nil {
 		t.Fatal("expected error rejecting foreign owner_id, got nil")
@@ -137,6 +139,7 @@ func TestCreate_AcceptsValidIDs(t *testing.T) {
 		"prop-A", "owner-A", "buyer-A", "broker-1", "",
 		100000, tenantA,
 		"", "", "", "",
+		service.PartyProfileHints{},
 	)
 	if err != nil {
 		t.Fatalf("unexpected error on valid ids: %v", err)
@@ -160,6 +163,7 @@ func TestCreate_NilReposSkipValidation(t *testing.T) {
 		"prop-X", "owner-X", "buyer-X", "broker-1", "",
 		100000, "tenant-X",
 		"", "", "", "",
+		service.PartyProfileHints{},
 	)
 	if err != nil {
 		t.Fatalf("expected nil-repo path to skip validation, got: %v", err)

@@ -169,6 +169,20 @@ func (s *DealService) GetMyLeads(ctx context.Context, accountID string) ([]Clien
 	return out, nil
 }
 
+// PartyProfileHints bundles caller-supplied profile data so the service can
+// populate Party.Name/Email/Phone/Document/AccountID up front instead of
+// relying on the CRM hydration fallback (which can silently no-op if
+// INTERNAL_API_KEY / CRM_SERVICE_URL aren't configured, or if the CRM call
+// times out). Empty fields are ignored — they don't overwrite values supplied
+// by other sources.
+type PartyProfileHints struct {
+	Name      string
+	Email     string
+	Phone     string
+	Document  string
+	AccountID string
+}
+
 func (s *DealService) Create(
 	ctx context.Context,
 	dealType deal.Type,
@@ -176,6 +190,7 @@ func (s *DealService) Create(
 	value float64,
 	tenantID string,
 	customerName, customerEmail, customerAccountID, customerRole string,
+	ownerHints PartyProfileHints,
 ) (*deal.Deal, error) {
 	// Cross-tenant validation gate. Without this, a tenant could create a deal
 	// referencing a property or lead that belongs to a different tenant by
@@ -236,6 +251,11 @@ func (s *DealService) Create(
 		LeadID:    ownerID,
 		Role:      deal.PartyRoleOwner,
 		IsPrimary: true,
+		Name:      ownerHints.Name,
+		Email:     ownerHints.Email,
+		Phone:     ownerHints.Phone,
+		Document:  ownerHints.Document,
+		AccountID: ownerHints.AccountID,
 	})
 
 	customerPartyRole := deal.PartyRoleTenant
@@ -415,6 +435,7 @@ func (s *DealService) CreateWithParties(
 	value float64,
 	tenantID string,
 	parties []deal.Party,
+	ownerHints PartyProfileHints,
 ) (*deal.Deal, error) {
 	d, err := deal.New(dealType, propertyID, ownerID, customerID, brokerID, value, tenantID)
 	if err != nil {
@@ -432,7 +453,16 @@ func (s *DealService) CreateWithParties(
 	}
 
 	if d.PrimaryByRole(deal.PartyRoleOwner) == nil && ownerID != "" {
-		_ = d.AddParty(deal.Party{LeadID: ownerID, Role: deal.PartyRoleOwner, IsPrimary: true})
+		_ = d.AddParty(deal.Party{
+			LeadID:    ownerID,
+			Role:      deal.PartyRoleOwner,
+			IsPrimary: true,
+			Name:      ownerHints.Name,
+			Email:     ownerHints.Email,
+			Phone:     ownerHints.Phone,
+			Document:  ownerHints.Document,
+			AccountID: ownerHints.AccountID,
+		})
 	}
 
 	customerPartyRole := deal.PartyRoleTenant

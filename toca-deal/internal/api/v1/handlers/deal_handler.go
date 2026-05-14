@@ -160,7 +160,17 @@ type CreateDealRequest struct {
 	CustomerEmail     string               `json:"customer_email,omitempty"`
 	CustomerAccountID string               `json:"customer_account_id,omitempty"`
 	CustomerRole      string               `json:"customer_role,omitempty"` // e.g., "comprador", "locatario", "inquilino"
-	Parties           []CreatePartyRequest `json:"parties,omitempty"`
+	// Owner identity hints — when the caller already has the property owner's
+	// lead profile loaded (e.g. the captação leads list in the CRM), passing
+	// these fields lets us populate the owner Party directly instead of relying
+	// on a service-to-service CRM lookup that may fail silently (missing
+	// INTERNAL_API_KEY, CRM_SERVICE_URL, network).
+	OwnerName      string `json:"owner_name,omitempty"`
+	OwnerEmail     string `json:"owner_email,omitempty"`
+	OwnerPhone     string `json:"owner_phone,omitempty"`
+	OwnerDocument  string `json:"owner_document,omitempty"`
+	OwnerAccountID string `json:"owner_account_id,omitempty"`
+	Parties        []CreatePartyRequest `json:"parties,omitempty"`
 }
 
 type CreatePartyRequest struct {
@@ -214,6 +224,14 @@ func (h *DealHandler) Create(c *gin.Context) {
 		leadID = req.CustomerID // default: lead ID = customer ID
 	}
 
+	ownerHints := service.PartyProfileHints{
+		Name:      req.OwnerName,
+		Email:     req.OwnerEmail,
+		Phone:     req.OwnerPhone,
+		Document:  req.OwnerDocument,
+		AccountID: req.OwnerAccountID,
+	}
+
 	var d *deal.Deal
 	if len(req.Parties) > 0 {
 		parties := make([]deal.Party, 0, len(req.Parties))
@@ -246,6 +264,7 @@ func (h *DealHandler) Create(c *gin.Context) {
 			req.Value,
 			tenantID,
 			parties,
+			ownerHints,
 		)
 	} else {
 		d, err = h.service.Create(
@@ -262,6 +281,7 @@ func (h *DealHandler) Create(c *gin.Context) {
 			req.CustomerEmail,
 			req.CustomerAccountID,
 			req.CustomerRole,
+			ownerHints,
 		)
 	}
 	if err != nil {
