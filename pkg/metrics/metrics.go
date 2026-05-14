@@ -26,6 +26,7 @@ var (
 	reconciliationRuns     atomic.Uint64 // total proactive reconciliation sweeps completed
 	reconciliationFixed    atomic.Uint64 // total projections re-applied across all runs
 	reconciliationErrors   atomic.Uint64 // total per-row errors across all runs
+	danglingLeadRefs       atomic.Int64  // deals whose owner_id/customer_id no longer resolves to crm.leads
 )
 
 var buckets = []float64{0.005, 0.01, 0.025, 0.05, 0.1, 0.2, 0.5, 1, 2, 5}
@@ -204,6 +205,10 @@ func Handler() gin.HandlerFunc {
 		_, _ = c.Writer.WriteString("# HELP reconciliation_errors_total Per-row errors observed during reconciliation sweeps.\n")
 		_, _ = c.Writer.WriteString("# TYPE reconciliation_errors_total counter\n")
 		_, _ = c.Writer.WriteString(fmt.Sprintf("reconciliation_errors_total %d\n", reconciliationErrors.Load()))
+
+		_, _ = c.Writer.WriteString("# HELP dangling_lead_refs Current count of non-deleted deals whose owner_id or customer_id does not resolve to an active crm.leads row.\n")
+		_, _ = c.Writer.WriteString("# TYPE dangling_lead_refs gauge\n")
+		_, _ = c.Writer.WriteString(fmt.Sprintf("dangling_lead_refs %d\n", danglingLeadRefs.Load()))
 	}
 }
 
@@ -297,6 +302,13 @@ func AddReconciliationErrors(delta uint64) {
 		return
 	}
 	reconciliationErrors.Add(delta)
+}
+
+// SetDanglingLeadRefs sets the gauge to the current sweep count.
+// Soft-FK detection in toca-deal: detected deals where owner_id or
+// customer_id no longer maps to an active crm.leads row.
+func SetDanglingLeadRefs(value int64) {
+	danglingLeadRefs.Store(value)
 }
 
 func incEventCounter(store *sync.Map, event string) {
