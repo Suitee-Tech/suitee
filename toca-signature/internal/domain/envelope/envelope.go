@@ -65,6 +65,11 @@ type Signer struct {
 	Status              SignerStatus `json:"status"`
 	SignedAt            *time.Time   `json:"signed_at,omitempty"`
 	RequestSignatureKey string       `json:"request_signature_key,omitempty"`
+	// Group is the 1-based signing group (Clicksign `group` attribute).
+	// Signers in the same group sign in parallel; lower groups must finish
+	// before higher groups are notified. 0/omitted = no ordering (legacy
+	// behavior: every signer notified at activation time).
+	Group int `json:"group,omitempty"`
 }
 
 type Document struct {
@@ -83,11 +88,29 @@ type SignatureEnvelope struct {
 	Environment        string     `json:"environment"`
 	Status             Status     `json:"status"`
 	Signers            []Signer   `json:"signers"`
-	Document           *Document  `json:"document,omitempty"`
-	LastError          string     `json:"last_error,omitempty"`
-	CreatedAt          time.Time  `json:"created_at"`
-	UpdatedAt          time.Time  `json:"updated_at"`
-	FinishedAt         *time.Time `json:"finished_at,omitempty"`
+	// Documents is the slice of all documents attached to the envelope. The
+	// main contract PDF lives at index 0; subsequent entries are operator
+	// attachments (procuracoes, RGs, etc.) added at envelope-create time.
+	Documents []Document `json:"documents"`
+	// Document is the legacy singular field kept for backward-compatibility
+	// reads of envelopes persisted before multi-doc support. Writers must
+	// populate Documents; the repository normalizes the legacy field into
+	// Documents on read. Do NOT consume this field in new code.
+	Document   *Document  `json:"document,omitempty"`
+	LastError  string     `json:"last_error,omitempty"`
+	CreatedAt  time.Time  `json:"created_at"`
+	UpdatedAt  time.Time  `json:"updated_at"`
+	FinishedAt *time.Time `json:"finished_at,omitempty"`
+}
+
+// MainDocument returns the first document in the envelope (the contract PDF),
+// or nil when the envelope has not yet uploaded its documents. Used by
+// services that still need a single "primary" document reference.
+func (e *SignatureEnvelope) MainDocument() *Document {
+	if len(e.Documents) == 0 {
+		return nil
+	}
+	return &e.Documents[0]
 }
 
 // New cria um envelope local com Status=PENDING. Os signers chegam apenas com

@@ -103,6 +103,11 @@ func (f *fakeRepo) GetByExternalID(_ context.Context, externalID string) (*envel
 }
 func (f *fakeRepo) GetByDocumentKey(_ context.Context, key string) (*envelope.SignatureEnvelope, error) {
 	for _, e := range f.envByExternal {
+		for i := range e.Documents {
+			if e.Documents[i].ClicksignDocumentKey == key {
+				return e, nil
+			}
+		}
 		if e.Document != nil && e.Document.ClicksignDocumentKey == key {
 			return e, nil
 		}
@@ -239,9 +244,9 @@ func TestWebhook_SignEvent_DocumentKeyMismatchFallback(t *testing.T) {
 	// but its uploaded document has key="cs-env-1" (matches the fixture's
 	// document.key). The webhook will only find it via the document fallback.
 	env := envelopeWithSigners("real-envelope-uuid", "cs-sig-1")
-	env.Document = &envelope.Document{
+	env.Documents = []envelope.Document{{
 		ClicksignDocumentKey: "cs-env-1",
-	}
+	}}
 	repo := &fakeRepo{envByExternal: map[string]*envelope.SignatureEnvelope{
 		"real-envelope-uuid": env,
 	}}

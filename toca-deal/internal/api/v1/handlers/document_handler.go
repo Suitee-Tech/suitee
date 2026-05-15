@@ -312,6 +312,53 @@ func (h *DocumentHandler) UploadToExisting(c *gin.Context) {
 	response.Success(c, "File uploaded to document successfully", existing)
 }
 
+// GetContentInternal serves the raw bytes of a Document over the X-Internal-Key
+// channel — used by toca-signature to attach a stored document to a Clicksign
+// envelope. Only application/pdf is accepted; everything else returns 415 so
+// the calling pipeline fails fast instead of uploading an unsignable file.
+//
+// Tenant scoping: requires `tenant_id` query param matching the document's
+// tenant. Internal routes already gate by X-Internal-Key, so we don't need a
+// JWT — but mismatched tenant_id is still a hard 403 to keep the cross-tenant
+// boundary watertight.
+func (h *DocumentHandler) GetContentInternal(c *gin.Context) {
+	id := c.Param("id")
+	tenantID := c.Query("tenant_id")
+	if tenantID == "" {
+		response.ValidationError(c, "tenant_id query param required")
+		return
+	}
+
+	doc, content, err := h.service.GetFileContent(c.Request.Context(), id)
+	if err != nil {
+		response.NotFound(c, err.Error())
+		return
+	}
+	if doc.TenantID != tenantID {
+		response.Forbidden(c, "tenant mismatch")
+		return
+	}
+	if doc.FileType != "" && doc.FileType != "application/pdf" {
+		c.JSON(http.StatusUnsupportedMediaType, gin.H{
+			"error":   "document is not a PDF",
+			"file_type": doc.FileType,
+		})
+		return
+	}
+
+	filename := doc.Name
+	if filename == "" {
+		filename = id + ".pdf"
+	}
+	if filepath.Ext(filename) == "" {
+		filename += ".pdf"
+	}
+
+	c.Header("Content-Type", "application/pdf")
+	c.Header("Content-Disposition", `attachment; filename="`+filename+`"`)
+	c.Data(http.StatusOK, "application/pdf", content)
+}
+
 // ── Download (redirect to file URL) ──
 
 func (h *DocumentHandler) Download(c *gin.Context) {

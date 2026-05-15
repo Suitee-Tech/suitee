@@ -23,6 +23,10 @@ export interface Signatory {
  clicksign_signer_key?: string;
  auth_methods?: SignerAuthMethod[];
  evidence_url?: string;
+ // Clicksign signing-order group. 1-based; signers in the same group
+ // sign in parallel, higher groups wait for lower ones to finish.
+ // 0/undefined means "no ordering" (legacy parallel behavior).
+ group?: number;
 }
 
 export interface Contract {
@@ -102,6 +106,14 @@ export interface SignatureEnvelopeSigner {
  status: SignatureSignerStatus;
  signed_at?: string;
  request_signature_key?: string;
+ group?: number;
+}
+
+export interface SignatureEnvelopeDocument {
+ clicksign_document_key?: string;
+ sha256?: string;
+ size_bytes?: number;
+ filename?: string;
 }
 
 export interface SignatureEnvelope {
@@ -113,20 +125,32 @@ export interface SignatureEnvelope {
  environment: 'sandbox' | 'production';
  status: SignatureEnvelopeStatus;
  signers: SignatureEnvelopeSigner[];
- document?: {
- clicksign_document_key?: string;
- sha256?: string;
- size_bytes?: number;
- filename?: string;
- };
+ // Multi-doc envelopes: primary contract PDF lives at index 0;
+ // subsequent entries are operator-attached anexos (procuracoes, RGs).
+ documents?: SignatureEnvelopeDocument[];
+ // Legacy singular field — backend now writes `documents` but old
+ // envelopes still serialize this on read.
+ document?: SignatureEnvelopeDocument;
  last_error?: string;
  created_at: string;
  updated_at: string;
  finished_at?: string;
 }
 
+export interface SignatureInlineAttachment {
+ filename: string;
+ content_base64: string;
+}
+
 export interface SendForSignatureRequest {
  signer_auth: Record<string, SignerAuthMethod[]>;
+ // Per-signer Clicksign group (1-based). Missing entries default to 0
+ // (no ordering — all signers notified at activation).
+ signer_groups?: Record<string, number>;
+ // IDs of toca-deal Documents to attach to the envelope.
+ attachment_document_ids?: string[];
+ // Operator-uploaded PDFs (base64-encoded, no data: prefix required).
+ inline_attachments?: SignatureInlineAttachment[];
  locale?: string;
 }
 

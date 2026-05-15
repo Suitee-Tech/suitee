@@ -40,6 +40,11 @@ type PDFFetcher = pdf.Renderer
 // testable without faking the entire pkg/clients surface.
 type DealLookup interface {
 	GetContract(ctx context.Context, tenantID, contractID string) (*clients.ContractDTO, error)
+	// FetchDocumentContent pulls the raw bytes of a Document persisted in
+	// toca-deal so they can be uploaded as an extra attachment of the
+	// Clicksign envelope. Returns the filename suggested by toca-deal
+	// (used as the Clicksign document filename) and the bytes.
+	FetchDocumentContent(ctx context.Context, tenantID, documentID string) (filename string, content []byte, err error)
 }
 
 // EnvelopeService is the orchestrator: it pulls a contract from toca-deal,
@@ -128,8 +133,29 @@ func NewEnvelopeService(
 // the list of auth methods to enforce.
 type CreateOptions struct {
 	SignerAuth map[string][]envelope.AuthMethod
-	Locale     string
-	Deadline   *time.Time
+	// SignerGroups maps the internal SignerID to a 1-based Clicksign group.
+	// Signers in the same group are notified together; the next group is
+	// only notified after every signer in the previous group has signed.
+	// Missing entries default to 0 (no ordering — legacy behavior).
+	SignerGroups map[string]int
+	// AttachmentDocIDs references Documents already persisted in toca-deal
+	// (e.g. uploaded procuration). Their bytes are pulled via
+	// DealLookup.FetchDocumentContent at envelope-create time.
+	AttachmentDocIDs []string
+	// InlineAttachments are PDFs uploaded by the operator in the envelope
+	// creation modal — transient (live only on the envelope, not persisted
+	// in toca-deal). Handlers validate filename/size before passing here.
+	InlineAttachments []InlineAttachment
+	Locale            string
+	Deadline          *time.Time
+}
+
+// InlineAttachment carries a one-off PDF the operator attached at envelope
+// creation time. Content is already pre-validated (PDF MIME, size cap) by
+// the handler layer.
+type InlineAttachment struct {
+	Filename string
+	Content  []byte
 }
 
 // CreateForContract is the entrypoint called from the SignatureRequestedEvent
@@ -173,7 +199,7 @@ func (s *EnvelopeService) CreateForContract(ctx context.Context, tenantID, contr
 
 	// 4. Build the local envelope shell so we can persist it as soon as we
 	// have a Clicksign envelope id.
-	signers := signersFromContract(contract.Signatories, opts.SignerAuth)
+	signers := signersFromContract(contract.Signatories, opts.SignerAuth, opts.SignerGroups)
 	env, err := envelope.New(tenantID, contractID, contract.DealID, creds.Environment, signers)
 	if err != nil {
 		return nil, err
@@ -197,8 +223,18 @@ func (s *EnvelopeService) CreateForContract(ctx context.Context, tenantID, contr
 	)
 	log.Info("clicksign pipeline starting",
 		"signers", len(env.Signers),
+		"attachments", len(opts.AttachmentDocIDs)+len(opts.InlineAttachments),
 		"environment", creds.Environment,
 	)
+
+	// 5b. Resolve attachment bytes (deal-stored docs + inline uploads) before
+	// hitting Clicksign so a missing/corrupt attachment fails fast.
+	attachments, err := s.collectAttachments(ctx, tenantID, opts)
+	if err != nil {
+		env.MarkError(fmt.Sprintf("collect attachments: %v", err))
+		_ = s.repo.Create(ctx, env)
+		return env, err
+	}
 
 	// 6. Create envelope on Clicksign. On success persist the local row
 	// before any subsequent step so a webhook arriving mid-pipeline can
@@ -223,24 +259,23 @@ func (s *EnvelopeService) CreateForContract(ctx context.Context, tenantID, contr
 		return nil, fmt.Errorf("persist envelope: %w", err)
 	}
 
-	// 7. Upload document.
-	docReq := DocumentRequest(contract.ID, pdfBytes)
-	doc, err := s.clicksign.UploadDocument(ctx, tenantID, csEnv.ID, docReq)
-	if err != nil {
-		log.Error("upload document failed", "error", err)
-		env.MarkError(fmt.Sprintf("upload document: %v", err))
-		_ = s.repo.Update(ctx, env)
+	// 7. Upload contract PDF (always at index 0) plus each attachment.
+	contractDoc := envelope.Document{Filename: contractFilename(contract.ID)}
+	if err := s.uploadOne(ctx, tenantID, csEnv.ID, contractDoc.Filename, pdfBytes, env, &contractDoc, log); err != nil {
 		return env, err
 	}
-	log.Info("upload document ok", "document_key", doc.ID, "size_bytes", len(pdfBytes))
-	env.Document = &envelope.Document{
-		ClicksignDocumentKey: doc.ID,
-		SHA256:               sha256Hex(pdfBytes),
-		SizeBytes:            int64(len(pdfBytes)),
-		Filename:             docReq.Filename,
+	env.Documents = append(env.Documents, contractDoc)
+
+	for _, att := range attachments {
+		extra := envelope.Document{Filename: att.Filename}
+		if err := s.uploadOne(ctx, tenantID, csEnv.ID, att.Filename, att.Content, env, &extra, log); err != nil {
+			return env, err
+		}
+		env.Documents = append(env.Documents, extra)
 	}
 
-	// 8. Add signers + qualification + authentication requirements.
+	// 8. Add signers + qualification + authentication requirements (one
+	// requirement per signer × document × auth-atom).
 	for i := range env.Signers {
 		signerReq := signerRequest(env.Signers[i])
 		signerID := env.Signers[i].SignerID
@@ -270,30 +305,10 @@ func (s *EnvelopeService) CreateForContract(ctx context.Context, tenantID, contr
 		log.Info("add signer ok",
 			"signer_id", signerID,
 			"signer_key", csSigner.ID,
+			"group", env.Signers[i].Group,
 			"has_request_key", csSigner.Attributes.RequestSignatureKey != "",
 		)
 
-		// Qualification (role).
-		if _, err := s.clicksign.AddRequirement(ctx, tenantID, csEnv.ID,
-			clicksign.RequirementRequest{
-				Action: clicksign.RequirementActionAgree,
-				Role:   string(env.Signers[i].Role),
-			},
-			clicksign.RequirementRelationships{
-				Document: docRel(doc.ID),
-				Signer:   signerRel(csSigner.ID),
-			},
-		); err != nil {
-			log.Error("add qualification requirement failed",
-				"signer_id", signerID, "role", env.Signers[i].Role, "error", err)
-			env.MarkError(fmt.Sprintf("add qualification req for %s: %v", signerID, err))
-			_ = s.repo.Update(ctx, env)
-			return env, err
-		}
-
-		// Authentication: emit one Clicksign requirement per atom. Most
-		// AuthMethods map 1:1, but composites like "selfie+document" expand
-		// into two requirements (`selfie` + `official_document`).
 		authAtoms := expandAuthMethods(env.Signers[i].Auth)
 		if len(authAtoms) == 0 {
 			// Fail loud — a signer without any auth requirement won't get
@@ -301,24 +316,50 @@ func (s *EnvelopeService) CreateForContract(ctx context.Context, tenantID, contr
 			// chega" failure mode).
 			log.Warn("signer has no auth methods (clicksign will not notify)", "signer_id", signerID)
 		}
-		for _, authVal := range authAtoms {
+
+		for docIdx := range env.Documents {
+			docKey := env.Documents[docIdx].ClicksignDocumentKey
+
+			// Qualification (role) per document.
 			if _, err := s.clicksign.AddRequirement(ctx, tenantID, csEnv.ID,
 				clicksign.RequirementRequest{
-					Action: clicksign.RequirementActionProvideEvidence,
-					Auth:   authVal,
+					Action: clicksign.RequirementActionAgree,
+					Role:   string(env.Signers[i].Role),
 				},
 				clicksign.RequirementRelationships{
-					Document: docRel(doc.ID),
+					Document: docRel(docKey),
 					Signer:   signerRel(csSigner.ID),
 				},
 			); err != nil {
-				log.Error("add auth requirement failed",
-					"signer_id", signerID, "auth", authVal, "error", err)
-				env.MarkError(fmt.Sprintf("add %s auth req for %s: %v", authVal, signerID, err))
+				log.Error("add qualification requirement failed",
+					"signer_id", signerID, "role", env.Signers[i].Role, "doc_key", docKey, "error", err)
+				env.MarkError(fmt.Sprintf("add qualification req for %s (doc %s): %v", signerID, docKey, err))
 				_ = s.repo.Update(ctx, env)
 				return env, err
 			}
-			log.Info("add auth requirement ok", "signer_id", signerID, "auth", authVal)
+
+			// Authentication: emit one Clicksign requirement per atom per
+			// document. Composites like "selfie+document" already expanded
+			// upstream into two atoms.
+			for _, authVal := range authAtoms {
+				if _, err := s.clicksign.AddRequirement(ctx, tenantID, csEnv.ID,
+					clicksign.RequirementRequest{
+						Action: clicksign.RequirementActionProvideEvidence,
+						Auth:   authVal,
+					},
+					clicksign.RequirementRelationships{
+						Document: docRel(docKey),
+						Signer:   signerRel(csSigner.ID),
+					},
+				); err != nil {
+					log.Error("add auth requirement failed",
+						"signer_id", signerID, "auth", authVal, "doc_key", docKey, "error", err)
+					env.MarkError(fmt.Sprintf("add %s auth req for %s (doc %s): %v", authVal, signerID, docKey, err))
+					_ = s.repo.Update(ctx, env)
+					return env, err
+				}
+				log.Info("add auth requirement ok", "signer_id", signerID, "auth", authVal, "doc_key", docKey)
+			}
 		}
 	}
 
@@ -493,6 +534,9 @@ type AddSignerInput struct {
 	Birthday      string
 	Role          envelope.SignerRole
 	Auth          []envelope.AuthMethod
+	// Group sets the Clicksign signing-order group for the new signer. 0
+	// keeps the legacy behavior (signer notified at activation time).
+	Group int
 }
 
 // AddSignerToEnvelope appends a new signer to an active envelope. Performs
@@ -513,8 +557,8 @@ func (s *EnvelopeService) AddSignerToEnvelope(ctx context.Context, tenantID, env
 	if env.ExternalEnvelopeID == "" {
 		return env, fmt.Errorf("envelope has not been created on clicksign yet")
 	}
-	if env.Document == nil || env.Document.ClicksignDocumentKey == "" {
-		return env, fmt.Errorf("envelope has no clicksign document — pipeline incomplete")
+	if len(env.Documents) == 0 {
+		return env, fmt.Errorf("envelope has no clicksign documents — pipeline incomplete")
 	}
 
 	cleanName := pkgvalidation.SanitizePersonName(in.Name)
@@ -543,32 +587,37 @@ func (s *EnvelopeService) AddSignerToEnvelope(ctx context.Context, tenantID, env
 		Documentation:    strings.TrimSpace(in.Documentation),
 		Birthday:         strings.TrimSpace(in.Birthday),
 		Refusable:        true,
+		Group:            in.Group,
 	}
 	csSigner, err := s.clicksign.AddSigner(ctx, tenantID, env.ExternalEnvelopeID, req)
 	if err != nil {
 		return env, fmt.Errorf("add signer on clicksign: %w", err)
 	}
 
-	// Qualification.
-	if _, err := s.clicksign.AddRequirement(ctx, tenantID, env.ExternalEnvelopeID,
-		clicksign.RequirementRequest{Action: clicksign.RequirementActionAgree, Role: string(role)},
-		clicksign.RequirementRelationships{
-			Document: docRel(env.Document.ClicksignDocumentKey),
-			Signer:   signerRel(csSigner.ID),
-		},
-	); err != nil {
-		return env, fmt.Errorf("add qualification requirement: %w", err)
-	}
-	// Authentication.
-	for _, atom := range expandAuthMethods(auth) {
+	// Requirements: one qualification + one auth-atom requirement per
+	// (signer × document). Mirrors the CreateForContract pipeline.
+	authAtoms := expandAuthMethods(auth)
+	for docIdx := range env.Documents {
+		docKey := env.Documents[docIdx].ClicksignDocumentKey
 		if _, err := s.clicksign.AddRequirement(ctx, tenantID, env.ExternalEnvelopeID,
-			clicksign.RequirementRequest{Action: clicksign.RequirementActionProvideEvidence, Auth: atom},
+			clicksign.RequirementRequest{Action: clicksign.RequirementActionAgree, Role: string(role)},
 			clicksign.RequirementRelationships{
-				Document: docRel(env.Document.ClicksignDocumentKey),
+				Document: docRel(docKey),
 				Signer:   signerRel(csSigner.ID),
 			},
 		); err != nil {
-			return env, fmt.Errorf("add %s auth requirement: %w", atom, err)
+			return env, fmt.Errorf("add qualification requirement (doc %s): %w", docKey, err)
+		}
+		for _, atom := range authAtoms {
+			if _, err := s.clicksign.AddRequirement(ctx, tenantID, env.ExternalEnvelopeID,
+				clicksign.RequirementRequest{Action: clicksign.RequirementActionProvideEvidence, Auth: atom},
+				clicksign.RequirementRelationships{
+					Document: docRel(docKey),
+					Signer:   signerRel(csSigner.ID),
+				},
+			); err != nil {
+				return env, fmt.Errorf("add %s auth requirement (doc %s): %w", atom, docKey, err)
+			}
 		}
 	}
 
@@ -595,6 +644,7 @@ func (s *EnvelopeService) AddSignerToEnvelope(ctx context.Context, tenantID, env
 		Auth:                auth,
 		Status:              envelope.SignerStatusPending,
 		RequestSignatureKey: csSigner.Attributes.RequestSignatureKey,
+		Group:               in.Group,
 	}
 	env.Signers = append(env.Signers, newSigner)
 	env.UpdatedAt = s.now()
@@ -879,7 +929,7 @@ func isActive(s envelope.Status) bool {
 	return true
 }
 
-func signersFromContract(sigs []clients.ContractSignatoryDTO, authByID map[string][]envelope.AuthMethod) []envelope.Signer {
+func signersFromContract(sigs []clients.ContractSignatoryDTO, authByID map[string][]envelope.AuthMethod, groupByID map[string]int) []envelope.Signer {
 	out := make([]envelope.Signer, 0, len(sigs))
 	for _, s := range sigs {
 		auth := authByID[s.ID]
@@ -896,6 +946,11 @@ func signersFromContract(sigs []clients.ContractSignatoryDTO, authByID map[strin
 		if strings.EqualFold(s.Role, "testemunha") || strings.EqualFold(s.Role, "witness") {
 			role = envelope.SignerRoleWitness
 		}
+		// Group precedence: per-envelope override > contract default > 0.
+		group := s.Group
+		if g, ok := groupByID[s.ID]; ok {
+			group = g
+		}
 		out = append(out, envelope.Signer{
 			SignerID:      s.ID,
 			Name:          s.Name,
@@ -906,6 +961,7 @@ func signersFromContract(sigs []clients.ContractSignatoryDTO, authByID map[strin
 			Role:          role,
 			Auth:          auth,
 			Status:        envelope.SignerStatusPending,
+			Group:         group,
 		})
 	}
 	return out
@@ -918,11 +974,25 @@ func envelopeName(c *clients.ContractDTO) string {
 	return "Contrato " + c.ID
 }
 
+// DocumentRequest builds the Clicksign /documents payload for the contract's
+// main PDF. Kept for backward-compatible callers and tests; new attachment
+// uploads should use DocumentRequestWithFilename directly.
 func DocumentRequest(contractID string, pdf []byte) clicksign.DocumentRequest {
+	return DocumentRequestWithFilename(contractFilename(contractID), pdf)
+}
+
+// DocumentRequestWithFilename wraps an already-typed PDF as a Clicksign
+// /documents upload. The caller owns the filename — used for attachments
+// whose name is set by the operator or pulled from toca-deal.
+func DocumentRequestWithFilename(filename string, pdf []byte) clicksign.DocumentRequest {
 	return clicksign.DocumentRequest{
-		Filename:      fmt.Sprintf("contrato-%s.pdf", contractID),
+		Filename:      filename,
 		ContentBase64: "data:application/pdf;base64," + base64.StdEncoding.EncodeToString(pdf),
 	}
+}
+
+func contractFilename(contractID string) string {
+	return fmt.Sprintf("contrato-%s.pdf", contractID)
 }
 
 func signerRequest(s envelope.Signer) clicksign.SignerRequest {
@@ -934,7 +1004,66 @@ func signerRequest(s envelope.Signer) clicksign.SignerRequest {
 		Documentation:    strings.TrimSpace(s.Documentation),
 		Birthday:         strings.TrimSpace(s.Birthday),
 		Refusable:        true,
+		Group:            s.Group,
 	}
+}
+
+// collectAttachments materializes every extra document the caller wants on
+// the envelope: bytes from toca-deal's Document entity plus operator inline
+// uploads. Order is preserved (deal-stored docs first, then inline). An empty
+// opts.AttachmentDocIDs + opts.InlineAttachments returns nil, nil — the most
+// common case for envelopes without attachments.
+func (s *EnvelopeService) collectAttachments(ctx context.Context, tenantID string, opts CreateOptions) ([]InlineAttachment, error) {
+	total := len(opts.AttachmentDocIDs) + len(opts.InlineAttachments)
+	if total == 0 {
+		return nil, nil
+	}
+	out := make([]InlineAttachment, 0, total)
+	for _, docID := range opts.AttachmentDocIDs {
+		filename, content, err := s.dealClient.FetchDocumentContent(ctx, tenantID, docID)
+		if err != nil {
+			return nil, fmt.Errorf("fetch attachment %s: %w", docID, err)
+		}
+		if len(content) == 0 {
+			return nil, fmt.Errorf("attachment %s has no content", docID)
+		}
+		if filename == "" {
+			filename = fmt.Sprintf("anexo-%s.pdf", docID)
+		}
+		out = append(out, InlineAttachment{Filename: filename, Content: content})
+	}
+	for _, in := range opts.InlineAttachments {
+		if len(in.Content) == 0 {
+			return nil, fmt.Errorf("inline attachment %q has no content", in.Filename)
+		}
+		filename := in.Filename
+		if filename == "" {
+			filename = "anexo.pdf"
+		}
+		out = append(out, InlineAttachment{Filename: filename, Content: in.Content})
+	}
+	return out, nil
+}
+
+// uploadOne posts a single document to Clicksign and fills the local
+// envelope.Document with the returned key, hash and size. On error it marks
+// the local envelope as ERROR and persists before returning, matching the
+// existing failure handling on the rest of the pipeline.
+func (s *EnvelopeService) uploadOne(ctx context.Context, tenantID, externalEnvelopeID, filename string, content []byte, env *envelope.SignatureEnvelope, doc *envelope.Document, log *logger.Logger) error {
+	req := DocumentRequestWithFilename(filename, content)
+	csDoc, err := s.clicksign.UploadDocument(ctx, tenantID, externalEnvelopeID, req)
+	if err != nil {
+		log.Error("upload document failed", "filename", filename, "error", err)
+		env.MarkError(fmt.Sprintf("upload document %q: %v", filename, err))
+		_ = s.repo.Update(ctx, env)
+		return err
+	}
+	doc.ClicksignDocumentKey = csDoc.ID
+	doc.SHA256 = sha256Hex(content)
+	doc.SizeBytes = int64(len(content))
+	doc.Filename = req.Filename
+	log.Info("upload document ok", "document_key", csDoc.ID, "filename", req.Filename, "size_bytes", len(content))
+	return nil
 }
 
 // validateSignerForClicksign is the last-mile check before we hit the

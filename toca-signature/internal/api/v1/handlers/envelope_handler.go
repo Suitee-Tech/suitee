@@ -1,7 +1,11 @@
 package handlers
 
 import (
+	"encoding/base64"
 	"errors"
+	"fmt"
+	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -20,10 +24,31 @@ type EnvelopeHandler struct {
 	svc  *service.EnvelopeService
 }
 
+// MaxAttachments caps how many extra documents (deal-stored + inline) can
+// ride on a single envelope. Clicksign accepts more, but 10 is enough for
+// every contract type today and keeps a single envelope from growing into
+// an unreviewable artifact.
+const MaxAttachments = 10
+
+// MaxInlineAttachmentBytes caps an inline PDF upload at 20 MB — Clicksign's
+// own per-document limit at the time of writing. Validated after base64 decode.
+const MaxInlineAttachmentBytes = 20 * 1024 * 1024
+
 type CreateEnvelopeForContractRequest struct {
-	SignerAuth map[string][]string `json:"signer_auth,omitempty"`
-	Locale     string              `json:"locale,omitempty"`
-	Deadline   string              `json:"deadline,omitempty"`
+	SignerAuth        map[string][]string   `json:"signer_auth,omitempty"`
+	SignerGroups      map[string]int        `json:"signer_groups,omitempty"`
+	AttachmentDocIDs  []string              `json:"attachment_document_ids,omitempty"`
+	InlineAttachments []InlineAttachmentDTO `json:"inline_attachments,omitempty"`
+	Locale            string                `json:"locale,omitempty"`
+	Deadline          string                `json:"deadline,omitempty"`
+}
+
+// InlineAttachmentDTO carries an ad-hoc PDF upload from the operator's UI.
+// The base64 payload comes WITHOUT the `data:application/pdf;base64,` prefix
+// — the handler decodes and validates the size against MaxInlineAttachmentBytes.
+type InlineAttachmentDTO struct {
+	Filename      string `json:"filename" binding:"required"`
+	ContentBase64 string `json:"content_base64" binding:"required"`
 }
 
 func NewEnvelopeHandler(repo envelope.Repository, svc *service.EnvelopeService) *EnvelopeHandler {
@@ -197,6 +222,7 @@ type AddSignerRequest struct {
 	Birthday      string   `json:"birthday,omitempty"`
 	Role          string   `json:"role,omitempty"`
 	Auth          []string `json:"auth,omitempty"`
+	Group         int      `json:"group,omitempty"`
 }
 
 // AddSigner godoc
@@ -236,6 +262,7 @@ func (h *EnvelopeHandler) AddSigner(c *gin.Context) {
 		Birthday:      req.Birthday,
 		Role:          envelope.SignerRole(req.Role),
 		Auth:          auth,
+		Group:         req.Group,
 	})
 	if err != nil {
 		if errors.Is(err, service.ErrEnvelopeNotFound) {
@@ -392,11 +419,31 @@ func (h *EnvelopeHandler) CreateForContractInternal(c *gin.Context) {
 	var req CreateEnvelopeForContractRequest
 	_ = c.ShouldBindJSON(&req)
 
-	opts := service.CreateOptions{
-		Locale:     req.Locale,
-		SignerAuth: make(map[string][]envelope.AuthMethod, len(req.SignerAuth)),
+	opts, err := req.toCreateOptions()
+	if err != nil {
+		response.ValidationError(c, err.Error())
+		return
 	}
-	for signerID, methods := range req.SignerAuth {
+
+	env, err := h.svc.CreateForContract(c.Request.Context(), tenantID, c.Param("contractId"), opts)
+	if err != nil {
+		response.InternalServerError(c, err.Error())
+		return
+	}
+	response.Created(c, "Envelope created successfully", env)
+}
+
+// toCreateOptions translates the wire DTO into the service-layer options and
+// validates request-shape errors (oversized attachments, malformed base64,
+// over-cap counts). Domain rules (signerID must exist, etc.) stay in the
+// service.
+func (r CreateEnvelopeForContractRequest) toCreateOptions() (service.CreateOptions, error) {
+	opts := service.CreateOptions{
+		Locale:       r.Locale,
+		SignerAuth:   make(map[string][]envelope.AuthMethod, len(r.SignerAuth)),
+		SignerGroups: r.SignerGroups,
+	}
+	for signerID, methods := range r.SignerAuth {
 		for _, method := range methods {
 			if method != "" {
 				opts.SignerAuth[signerID] = append(opts.SignerAuth[signerID], envelope.AuthMethod(method))
@@ -406,19 +453,62 @@ func (h *EnvelopeHandler) CreateForContractInternal(c *gin.Context) {
 	if len(opts.SignerAuth) == 0 {
 		opts.SignerAuth = nil
 	}
-	if req.Deadline != "" {
-		deadline, err := time.Parse(time.RFC3339, req.Deadline)
+	if r.Deadline != "" {
+		deadline, err := time.Parse(time.RFC3339, r.Deadline)
 		if err != nil {
-			response.ValidationError(c, "deadline must be RFC3339")
-			return
+			return opts, fmt.Errorf("deadline must be RFC3339")
 		}
 		opts.Deadline = &deadline
 	}
 
-	env, err := h.svc.CreateForContract(c.Request.Context(), tenantID, c.Param("contractId"), opts)
-	if err != nil {
-		response.InternalServerError(c, err.Error())
-		return
+	for signerID, group := range r.SignerGroups {
+		if group < 0 {
+			return opts, fmt.Errorf("signer %s group must be >= 0", signerID)
+		}
 	}
-	response.Created(c, "Envelope created successfully", env)
+
+	if len(r.AttachmentDocIDs)+len(r.InlineAttachments) > MaxAttachments {
+		return opts, fmt.Errorf("envelope supports at most %d attachments", MaxAttachments)
+	}
+	if len(r.AttachmentDocIDs) > 0 {
+		opts.AttachmentDocIDs = make([]string, 0, len(r.AttachmentDocIDs))
+		for _, id := range r.AttachmentDocIDs {
+			id = strings.TrimSpace(id)
+			if id == "" {
+				return opts, fmt.Errorf("attachment_document_ids contains empty id")
+			}
+			opts.AttachmentDocIDs = append(opts.AttachmentDocIDs, id)
+		}
+	}
+	if len(r.InlineAttachments) > 0 {
+		opts.InlineAttachments = make([]service.InlineAttachment, 0, len(r.InlineAttachments))
+		for i, in := range r.InlineAttachments {
+			filename := strings.TrimSpace(in.Filename)
+			if filename == "" {
+				return opts, fmt.Errorf("inline_attachments[%d].filename is required", i)
+			}
+			if ext := strings.ToLower(filepath.Ext(filename)); ext != ".pdf" {
+				return opts, fmt.Errorf("inline_attachments[%d] must be a .pdf file", i)
+			}
+			b64 := strings.TrimSpace(in.ContentBase64)
+			if b64 == "" {
+				return opts, fmt.Errorf("inline_attachments[%d].content_base64 is required", i)
+			}
+			if comma := strings.Index(b64, ","); comma >= 0 && strings.HasPrefix(b64, "data:") {
+				b64 = b64[comma+1:]
+			}
+			content, err := base64.StdEncoding.DecodeString(b64)
+			if err != nil {
+				return opts, fmt.Errorf("inline_attachments[%d] invalid base64: %v", i, err)
+			}
+			if len(content) > MaxInlineAttachmentBytes {
+				return opts, fmt.Errorf("inline_attachments[%d] exceeds %d bytes", i, MaxInlineAttachmentBytes)
+			}
+			opts.InlineAttachments = append(opts.InlineAttachments, service.InlineAttachment{
+				Filename: filename,
+				Content:  content,
+			})
+		}
+	}
+	return opts, nil
 }
