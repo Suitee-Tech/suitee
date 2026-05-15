@@ -102,7 +102,7 @@ func (c *BaseClient) Do(ctx context.Context, method, path string, body interface
 			}
 
 			if resp != nil {
-				resp.Body.Close()
+				drainAndClose(resp.Body)
 			}
 
 			backoff := 100 * time.Millisecond
