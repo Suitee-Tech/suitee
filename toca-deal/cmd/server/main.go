@@ -10,6 +10,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/gin-gonic/gin"
 	"github.com/oginoino/toca/pkg/tracing"
 
 	"github.com/oginoino/toca/pkg/config"
@@ -104,6 +105,15 @@ func main() {
 	// Setup Router
 	r, services := routes.SetupRouter(cfg, pgDB, eventBus, storageService)
 	r.Use(tracing.Middleware("toca-deal"))
+	// Hard ceiling on per-request processing time. Defends against the
+	// downstream "everything hangs at 20s" symptom — if a single handler
+	// (or a transitive DB query / external client) stalls past this
+	// deadline, the context cancels, the in-flight query is aborted and
+	// the request returns 504. Far better than the previous behavior
+	// where a stuck goroutine kept holding its conn while the operator
+	// stared at a spinner. Keep it ABOVE the axios client timeout (20s)
+	// so the client always sees the explicit error.
+	r.Use(requestTimeoutMiddleware(18 * time.Second))
 
 	// Subscribe to signature events from toca-signature so the contract is
 	// updated as signers complete (or refuse) the Clicksign flow. The
@@ -247,4 +257,45 @@ func main() {
 	}
 
 	log.Println("Server exiting")
+}
+
+// requestTimeoutMiddleware wraps every request context with a hard deadline.
+// When the deadline expires, the context cancels — downstream DB queries
+// abort (database/sql honors ctx.Done()), HTTP clients abort, and the
+// handler returns. The middleware then writes 504 if the handler didn't
+// finish in time.
+//
+// Why this exists: without it, a single hung downstream (slow Clicksign
+// PDF download, pg row lock, stuck RabbitMQ publish) keeps holding a pool
+// connection and a goroutine forever — subsequent requests pile up behind
+// it and the whole service appears to "freeze". A bounded deadline turns
+// "infinite hang" into "fast failure", which is recoverable.
+func requestTimeoutMiddleware(timeout time.Duration) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		ctx, cancel := context.WithTimeout(c.Request.Context(), timeout)
+		defer cancel()
+		c.Request = c.Request.WithContext(ctx)
+
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			c.Next()
+		}()
+
+		select {
+		case <-done:
+			// Handler finished within budget — nothing to do.
+		case <-ctx.Done():
+			// Deadline hit before the handler returned. Cancel propagates
+			// to the in-flight work; we surface 504 to the caller. If the
+			// handler later tries to write to the ResponseWriter it'll
+			// fail silently — gin's writer detects the abort.
+			if !c.Writer.Written() {
+				c.AbortWithStatusJSON(http.StatusGatewayTimeout, gin.H{
+					"error":   "request timeout",
+					"timeout": timeout.String(),
+				})
+			}
+		}
+	}
 }
