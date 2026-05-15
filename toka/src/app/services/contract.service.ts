@@ -1,6 +1,14 @@
 import api, { unwrapApiData } from './api';
 import { Contract, CreateContractRequest, SendForSignatureRequest, SignContractRequest } from '../types';
 
+export interface SignedFileResponse {
+ url: string;
+ // 'minio' = durable internal copy; 'clicksign' = short-lived external URL.
+ // Frontend can use this to decide caching / refresh strategy.
+ source: 'minio' | 'clicksign';
+ status?: string;
+}
+
 export const contractService = {
  create: async (data: CreateContractRequest): Promise<Contract> => {
  const response = await api.post<any>('/contracts', data);
@@ -44,5 +52,22 @@ export const contractService = {
  sendForSignature: async (id: string, data: SendForSignatureRequest): Promise<Contract> => {
  const response = await api.post<any>(`/contracts/${id}/send-for-signature`, data);
  return unwrapApiData<Contract>(response);
+ },
+
+ /**
+ * Returns the URL of the signed contract PDF after Clicksign concludes.
+ * Prefers the cached MinIO presigned URL (durable, internal); falls back to
+ * Clicksign's external URL during the brief window before
+ * PersistSignedContractPDF completes. Returns null when the contract isn't
+ * SIGNED yet — callers should treat this as "aguardando assinatura".
+ */
+ getSignedFileUrl: async (id: string): Promise<SignedFileResponse | null> => {
+ try {
+ const response = await api.get<any>(`/contracts/${id}/signed-file`);
+ return unwrapApiData<SignedFileResponse>(response);
+ } catch (err: any) {
+ if (err?.response?.status === 404) return null;
+ throw err;
+ }
  },
 };

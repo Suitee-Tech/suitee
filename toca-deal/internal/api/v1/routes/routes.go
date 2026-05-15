@@ -97,6 +97,9 @@ func SetupRouter(cfg config.BaseConfig, pgDB *database.PostgresDB, eventBus even
 	// preview shows an empty state during the (often seconds-long) race
 	// between envelope_finished and the storage upload finishing.
 	docService.SetContractLookup(contractService)
+	// Wire DocumentService into ContractHandler so GET
+	// /contracts/:id/signed-file can resolve the persisted PDF URL.
+	contractHandler.WithDocumentService(docService)
 	// Wire DealService as the access checker so DocumentHandler can enforce
 	// party-aware RBAC on deal-scoped document queries (Phase 1, item 2).
 	docHandler := handlers.NewDocumentHandler(docService, dealService)
@@ -229,6 +232,7 @@ func SetupRouter(cfg config.BaseConfig, pgDB *database.PostgresDB, eventBus even
 		contracts.DELETE("/:id", auth.RequirePermission(permissionProvider, "contracts:delete"), contractHandler.Delete)
 		contracts.POST("/:id/sign", auth.RequirePermission(permissionProvider, "contracts:write"), contractHandler.Sign)
 		contracts.POST("/:id/send-for-signature", auth.RequirePermission(permissionProvider, "contracts:write"), contractHandler.SendForSignature)
+		contracts.GET("/:id/signed-file", auth.RequirePermission(permissionProvider, "contracts:read"), contractHandler.GetSignedFile)
 	}
 
 	templates := v1.Group("/contract-templates")
