@@ -26,6 +26,7 @@ import {
   Upload,
   Users,
 } from "lucide-react";
+import { SigningGroupBadge } from "./SigningGroupBadge";
 import type {
   Contract,
   SendForSignatureRequest,
@@ -420,7 +421,7 @@ export function SendForSignatureModal({ open, onClose, contract, onSubmit }: Pro
                             </Badge>
                           </div>
                         </div>
-                        <GroupBadge group={group} />
+                        <SigningGroupBadge group={group} />
                       </header>
 
                       <div className="grid gap-4 p-4 sm:grid-cols-[1fr_1.4fr]">
@@ -436,7 +437,7 @@ export function SendForSignatureModal({ open, onClose, contract, onSubmit }: Pro
                             <SelectTrigger id={`group-${sig.id}`} className="w-full">
                               <SelectValue />
                             </SelectTrigger>
-                            <SelectContent>
+                            <SelectContent className="z-[80]">
                               {GROUP_OPTIONS.map((g) => (
                                 <SelectItem key={g} value={String(g)}>
                                   {g === 0 ? "Sem ordem (paralelo)" : `Grupo ${g}`}
@@ -588,7 +589,7 @@ export function SendForSignatureModal({ open, onClose, contract, onSubmit }: Pro
                       Nenhum PDF adicional cadastrado neste contrato.
                     </p>
                   ) : (
-                    <ul className="space-y-1.5 max-h-56 overflow-y-auto">
+                    <ul className="space-y-1.5">
                       {availableDocs.map((d) => {
                         const id = `attach-${d.id}`;
                         const checked = selectedDocIds.has(d.id);
@@ -709,35 +710,6 @@ export function SendForSignatureModal({ open, onClose, contract, onSubmit }: Pro
     </ExpandableSidePanel>
   );
 }
-
-// GroupBadge colors the signing-order chip so the operator can see, at a
-// glance, which signers share the same group across a long signer list.
-function GroupBadge({ group }: { group: number }) {
-  if (group === 0) {
-    return (
-      <Badge variant="outline" className="font-medium text-muted-foreground">
-        Sem ordem
-      </Badge>
-    );
-  }
-  const tone = GROUP_TONES[(group - 1) % GROUP_TONES.length];
-  return (
-    <span
-      className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-semibold ${tone}`}
-    >
-      <ListOrdered className="w-3 h-3" />
-      Grupo {group}
-    </span>
-  );
-}
-
-const GROUP_TONES: string[] = [
-  "border-primary-200 bg-primary-50 text-primary-700 dark:border-primary-700 dark:bg-primary-900/30 dark:text-primary-300",
-  "border-status-info/30 bg-status-info-soft text-status-info",
-  "border-status-warning/30 bg-status-warning-soft text-status-warning",
-  "border-status-ok/30 bg-status-ok-soft text-status-ok",
-  "border-status-critical/30 bg-status-critical-soft text-status-critical",
-];
 
 function formatFileSize(bytes: number): string {
   if (!bytes) return "—";
