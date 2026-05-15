@@ -294,7 +294,7 @@ export function EsteiraDealDetails({ contract, onClose }: EsteiraDealDetailsProp
             >
               {activeTab === 'proposta' && <ProposalTab contract={contract} dealDetails={dealDetails} onRefresh={refreshDetails} onGoToTab={setActiveTab} />}
               {activeTab === 'partes' && dealDetails && <PartiesPanel deal={dealDetails} onRefresh={refreshDetails} />}
-              {activeTab === 'documentacao' && <DocumentationTab dealDetails={dealDetails} />}
+              {activeTab === 'documentacao' && <DocumentationTab dealDetails={dealDetails} latestContract={latestContract} />}
               {activeTab === 'analise' && <AnalysisTab dealDetails={dealDetails} onRefresh={refreshDetails} />}
               {activeTab === 'contrato' && <ContractTab dealDetails={dealDetails} onRefresh={refreshDetails} onGoToTab={setActiveTab} />}
             </motion.div>
