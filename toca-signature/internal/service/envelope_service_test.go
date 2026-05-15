@@ -196,6 +196,14 @@ func (f *fakeClicksign) CancelEnvelope(_ context.Context, _, _ string) error {
 	return nil
 }
 
+// ListSigners returns an empty list in the fake — tests that need to
+// exercise the per-signer drift reconcile path can override via a
+// dedicated fake. Default behaviour is "no drift" so existing tests
+// continue passing without modifications.
+func (f *fakeClicksign) ListSigners(_ context.Context, _, _ string) ([]clicksign.SignerResource, error) {
+	return nil, nil
+}
+
 func (f *fakeClicksign) GetEnvelope(_ context.Context, _, envelopeID string) (*clicksign.EnvelopeResource, error) {
 	f.getCalls++
 	if f.getErr != nil {
