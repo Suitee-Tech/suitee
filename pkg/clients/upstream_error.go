@@ -10,9 +10,22 @@ import (
 
 const upstreamErrorBodyLimit = 16 * 1024
 
+// drainAndClose drains the response body (so the underlying TCP connection
+// can be returned to the keep-alive pool) and then closes it. Bare
+// `defer resp.Body.Close()` leaks idle sockets on error paths — under load
+// that exhausts file descriptors and stalls every subsequent HTTP call out
+// of the same process.
+func drainAndClose(body io.ReadCloser) {
+	if body == nil {
+		return
+	}
+	_, _ = io.Copy(io.Discard, body)
+	_ = body.Close()
+}
+
 func formatUpstreamStatusError(resp *http.Response) error {
 	status := resp.StatusCode
-	defer resp.Body.Close()
+	defer drainAndClose(resp.Body)
 
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, upstreamErrorBodyLimit))
 	if err != nil {

@@ -206,12 +206,12 @@ func (s *DocumentService) GetFileContent(ctx context.Context, id string) (*docum
 	if err != nil {
 		return doc, nil, fmt.Errorf("build request: %w", err)
 	}
-	httpClient := &http.Client{Timeout: 30 * time.Second}
+	httpClient := &http.Client{Timeout: 10 * time.Second}
 	resp, err := httpClient.Do(req)
 	if err != nil {
 		return doc, nil, fmt.Errorf("fetch document: %w", err)
 	}
-	defer resp.Body.Close()
+	defer drainAndClose(resp.Body)
 	if resp.StatusCode != http.StatusOK {
 		return doc, nil, fmt.Errorf("fetch document: status %d", resp.StatusCode)
 	}
@@ -220,6 +220,19 @@ func (s *DocumentService) GetFileContent(ctx context.Context, id string) (*docum
 		return doc, nil, fmt.Errorf("read body: %w", err)
 	}
 	return doc, body, nil
+}
+
+// drainAndClose drains the response body (so the underlying TCP connection
+// can be returned to the pool for keep-alive reuse) and closes it. Using
+// plain `defer resp.Body.Close()` without draining leaks idle TCP sockets
+// on error paths — under load that exhausts file descriptors and stalls
+// downstream HTTP calls from the same process.
+func drainAndClose(body io.ReadCloser) {
+	if body == nil {
+		return
+	}
+	_, _ = io.Copy(io.Discard, body)
+	_ = body.Close()
 }
 
 func (s *DocumentService) GetDownloadURL(ctx context.Context, id, tenantID string) (string, error) {
@@ -485,16 +498,22 @@ func (s *DocumentService) PersistSignedContractPDF(ctx context.Context, tenantID
 		return nil
 	}
 
+	// Short timeout (10s) so a slow/unreachable Clicksign CDN can't pin a
+	// RabbitMQ worker for a full minute. Failures fall through to the
+	// subscriber's Nack path and land in the DLQ for manual replay — that's
+	// cheaper than holding a worker hostage. Previous value was 60s and was
+	// observed pinning the deal-side pool when running against a sandbox
+	// that couldn't reach the Clicksign signed-PDF host.
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, sourceURL, nil)
 	if err != nil {
 		return fmt.Errorf("build request for signed PDF: %w", err)
 	}
-	client := &http.Client{Timeout: 60 * time.Second}
+	client := &http.Client{Timeout: 10 * time.Second}
 	resp, err := client.Do(req)
 	if err != nil {
 		return fmt.Errorf("download signed PDF: %w", err)
 	}
-	defer resp.Body.Close()
+	defer drainAndClose(resp.Body)
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return fmt.Errorf("download signed PDF returned status %d", resp.StatusCode)
 	}

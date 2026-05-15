@@ -278,6 +278,16 @@ func (s *ContractService) refreshContractFromEnvelope(ctx context.Context, tenan
 	if s == nil || c == nil {
 		return nil
 	}
+	// Terminal contract status: every signatory is already in their final
+	// state locally, so re-reading the envelope only adds a 15s synchronous
+	// hop to toca-signature (and a transitive Clicksign round-trip on its
+	// reconcile path) without any drift to apply. Skipping here is what
+	// keeps the deal "Concluído" transition snappy when the contract has
+	// already been signed end-to-end.
+	if c.Status == contract.StatusSigned {
+		log.Printf("refreshContractFromEnvelope: contract=%s tenant=%s already SIGNED — skipping envelope round-trip", c.ID, tenantID)
+		return nil
+	}
 	if s.signature == nil {
 		log.Printf("refreshContractFromEnvelope: signature client not wired (SIGNATURE_SERVICE_URL unset?) — contract=%s tenant=%s — skipping envelope refresh, sync will use cached Contract.Signatories",
 			c.ID, tenantID)
