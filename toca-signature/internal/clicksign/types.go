@@ -67,6 +67,14 @@ type SignerAttributes struct {
 	Birthday            string `json:"birthday,omitempty"`
 	HasDocumentation    bool   `json:"has_documentation"`
 	RequestSignatureKey string `json:"request_signature_key,omitempty"`
+	// Read-only fields returned by GET endpoints (list/show). Empty on
+	// create/update payloads. `status` is one of "pending", "signed",
+	// "refused" — depends on Clicksign API version semantics.
+	Status         string `json:"status,omitempty"`
+	SignedAt       string `json:"signed_at,omitempty"`
+	ViewedAt       string `json:"viewed_at,omitempty"`
+	RefusedAt      string `json:"refused_at,omitempty"`
+	RefusedReason  string `json:"refused_reason,omitempty"`
 }
 
 type SignerResource struct {

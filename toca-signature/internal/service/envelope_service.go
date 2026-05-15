@@ -679,11 +679,26 @@ func (s *EnvelopeService) Reconcile(ctx context.Context, tenantID, envelopeID st
 		// Remote says running and local says something else — promote local
 		// to RUNNING + emit envelope_started so toca-deal can move the
 		// contract out of DRAFT.
+		var evts []events.Event
 		if env.Status == envelope.StatusDraft || env.Status == envelope.StatusPending {
 			env.Status = envelope.StatusRunning
 			env.UpdatedAt = now
-			evt := s.buildEnvelopeStartedReconcile(env, now, deliveryID)
-			if err := s.saveEnvelopeAndPublish(ctx, env, evt); err != nil {
+			evts = append(evts, s.buildEnvelopeStartedReconcile(env, now, deliveryID))
+		}
+		// Per-signer drift detection. GetEnvelope above only surfaces
+		// envelope-level status, never the individual signer state.
+		// ListSigners fetches each signer's current status from Clicksign
+		// directly — recovers from cases where individual sign webhooks
+		// were lost between Clicksign and toca-signature. Apply any
+		// transitions locally and emit matching domain events so the
+		// downstream toca-deal projection catches up.
+		signerEvts, perSignerDirty := s.reconcileSignersFromRemote(ctx, tenantID, env, now, deliveryID)
+		evts = append(evts, signerEvts...)
+		if len(evts) > 0 {
+			if perSignerDirty {
+				env.UpdatedAt = now
+			}
+			if err := s.saveEnvelopeAndPublish(ctx, env, evts...); err != nil {
 				return env, err
 			}
 		}
@@ -692,6 +707,79 @@ func (s *EnvelopeService) Reconcile(ctx context.Context, tenantID, envelopeID st
 		// (operator created on Clicksign side and we haven't picked it up).
 	}
 	return env, nil
+}
+
+// reconcileSignersFromRemote calls Clicksign's ListSigners and applies any
+// per-signer transitions (PENDING → SIGNED / REFUSED) to the local envelope,
+// returning the matching domain events for atomic publish. Used by
+// Reconcile when the envelope is mid-flow ("running") to recover from
+// lost individual sign webhooks. Errors are logged and the function
+// continues — the envelope-status reconcile alone is still useful.
+func (s *EnvelopeService) reconcileSignersFromRemote(ctx context.Context, tenantID string, env *envelope.SignatureEnvelope, now time.Time, deliveryID string) ([]events.Event, bool) {
+	if env == nil || env.ExternalEnvelopeID == "" {
+		return nil, false
+	}
+	remoteSigners, err := s.clicksign.ListSigners(ctx, tenantID, env.ExternalEnvelopeID)
+	if err != nil {
+		logger.Warn("Reconcile: ListSigners failed; falling back to envelope-only reconcile", map[string]interface{}{
+			"envelope_id":          env.ID,
+			"external_envelope_id": env.ExternalEnvelopeID,
+			"error":                err.Error(),
+		})
+		return nil, false
+	}
+	if len(remoteSigners) == 0 {
+		return nil, false
+	}
+
+	var evts []events.Event
+	dirty := false
+	for _, remote := range remoteSigners {
+		remoteStatus := strings.ToLower(strings.TrimSpace(remote.Attributes.Status))
+		// We only act on terminal-style remote states. "pending"/"viewed"
+		// stay as-is locally because we don't model VIEWED at the envelope
+		// level (toca-deal Contract.Signatory has VIEWED but envelope.Signer
+		// only has PENDING/SIGNED/REFUSED).
+		var targetStatus envelope.SignerStatus
+		switch remoteStatus {
+		case "signed", "completed", "closed":
+			targetStatus = envelope.SignerStatusSigned
+		case "refused", "declined":
+			targetStatus = envelope.SignerStatusRefused
+		default:
+			continue
+		}
+		for i := range env.Signers {
+			local := &env.Signers[i]
+			matched := local.ClicksignSignerKey == remote.ID ||
+				(remote.Attributes.Email != "" && strings.EqualFold(local.Email, remote.Attributes.Email))
+			if !matched {
+				continue
+			}
+			if local.Status == targetStatus {
+				break
+			}
+			local.Status = targetStatus
+			if targetStatus == envelope.SignerStatusSigned && local.SignedAt == nil {
+				if ts, perr := time.Parse(time.RFC3339, remote.Attributes.SignedAt); perr == nil {
+					local.SignedAt = &ts
+				} else {
+					local.SignedAt = &now
+				}
+				evts = append(evts, s.buildSignerSignedReconcile(env, local, now, deliveryID))
+			}
+			if targetStatus == envelope.SignerStatusRefused {
+				reason := remote.Attributes.RefusedReason
+				if reason == "" {
+					reason = "refused on clicksign (reconciled)"
+				}
+				evts = append(evts, s.buildRefusedReconcile(env, reason, now, deliveryID))
+			}
+			dirty = true
+			break
+		}
+	}
+	return evts, dirty
 }
 
 // build*Reconcile factor the event-construction out of Reconcile so the

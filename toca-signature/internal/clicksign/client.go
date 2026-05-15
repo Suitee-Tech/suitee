@@ -21,6 +21,12 @@ const acceptHeader = "application/vnd.api+json"
 type API interface {
 	CreateEnvelope(ctx context.Context, tenantID, name string) (*EnvelopeResource, error)
 	GetEnvelope(ctx context.Context, tenantID, envelopeID string) (*EnvelopeResource, error)
+	// ListSigners returns every signer attached to the envelope with the
+	// read-only status fields populated (status, signed_at, viewed_at).
+	// Used by Reconcile to detect per-signer drift when individual sign
+	// webhooks were never delivered — GetEnvelope alone returns only the
+	// envelope-level status, never per-signer state.
+	ListSigners(ctx context.Context, tenantID, envelopeID string) ([]SignerResource, error)
 	UploadDocument(ctx context.Context, tenantID, envelopeID string, req DocumentRequest) (*DocumentResource, error)
 	AddSigner(ctx context.Context, tenantID, envelopeID string, req SignerRequest) (*SignerResource, error)
 	// UpdateSigner sends a PATCH to /api/v3/envelopes/{id}/signers/{key}.
@@ -189,6 +195,26 @@ func (c *Client) GetEnvelope(ctx context.Context, tenantID, envelopeID string) (
 	}
 	return doJSON[EnvelopeResource](ctx, tc.http, http.MethodGet,
 		fmt.Sprintf("/api/v3/envelopes/%s", envelopeID), nil)
+}
+
+// ListSigners fetches every signer attached to an envelope, including the
+// read-only fields (status, signed_at) Clicksign omits from GetEnvelope.
+// Reconcile uses this to detect per-signer drift when individual sign
+// webhooks were lost between Clicksign and toca-signature.
+func (c *Client) ListSigners(ctx context.Context, tenantID, envelopeID string) ([]SignerResource, error) {
+	tc, err := c.httpFor(ctx, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	out, err := doJSON[[]SignerResource](ctx, tc.http, http.MethodGet,
+		fmt.Sprintf("/api/v3/envelopes/%s/signers", envelopeID), nil)
+	if err != nil {
+		return nil, err
+	}
+	if out == nil {
+		return nil, nil
+	}
+	return *out, nil
 }
 
 // ResendNotification asks Clicksign to deliver the signing token again.
