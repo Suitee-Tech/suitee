@@ -14,12 +14,13 @@ import { signatureService } from "../../services/signature.service";
 import type { SignatureEnvelope, SignatureEnvelopeSigner } from "../../types";
 import { SignatureStatusBadge } from "../signature/SignatureStatusBadge";
 import { SignerFormModal, type SignerFormValues } from "../signature/SignerFormModal";
+import { SendForSignatureModal, type SignerPatch } from "../signature/SendForSignatureModal";
 import { useWsSubscription } from "../../hooks/useWsSubscription";
 import { rentalChargeConfigService } from "../../services/rentalChargeConfig.service";
 import { propertyService, PropertyDTO } from "../../services/property.service";
 import { brokerService, BrokerDTO } from "../../services/broker.service";
 import { templateService, ContractTemplate } from "../../services/template.service";
-import { Contract, CreateContractRequest, FirstChargeType, SignerAuthMethod } from "../../types";
+import { Contract, CreateContractRequest, FirstChargeType, SendForSignatureRequest, SignerAuthMethod } from "../../types";
 import { unwrapApiData } from "../../services/api";
 import { fillDocxTemplate, base64ToFile } from "../../utils/docx";
 import { buildRoleLegacy as buildRoleLegacyUtil, toPartyLoopItem as toPartyLoopItemUtil } from "../../utils/contractParties";
@@ -124,6 +125,7 @@ export function ContractTab({
   const [contract, setContract] = useState<Contract | null>(null);
   const [property, setProperty] = useState<PropertyDTO | null>(null);
   const [sendingForSignature, setSendingForSignature] = useState(false);
+  const [sendForSignatureOpen, setSendForSignatureOpen] = useState(false);
   const todayDate = new Date().toISOString().split("T")[0];
   const addMonthsToDate = (dateStr: string, months: number): string => {
     const d = new Date(`${dateStr}T00:00:00Z`);
@@ -1019,24 +1021,42 @@ export function ContractTab({
     }
   };
 
-  const handleSendForSignature = async () => {
+  const handleSendForSignature = async (
+    req: SendForSignatureRequest,
+    patches: Record<string, SignerPatch>,
+  ) => {
     if (!contract) return;
 
     setSendingForSignature(true);
     try {
-      const signerAuth: Record<string, SignerAuthMethod[]> = {};
-      for (const signatory of contract.signatories) {
-        signerAuth[signatory.id] = signatory.auth_methods?.length ? signatory.auth_methods : ["email"];
+      // Persist signer patches (CPF/birthday/phone) before kicking off the
+      // signature flow so Clicksign gets the complete signer payload on the
+      // first try and the contract reflects the new data going forward.
+      if (Object.keys(patches).length > 0) {
+        const nextSignatories = contract.signatories.map((s) => {
+          const p = patches[s.id];
+          if (!p) return s;
+          return {
+            ...s,
+            documentation: p.documentation ?? s.documentation,
+            birthday: p.birthday ?? s.birthday,
+            phone_number: p.phone_number ?? s.phone_number,
+          };
+        });
+        await contractService.update(contract.id, { signatories: nextSignatories });
       }
 
-      const updated = await contractService.sendForSignature(contract.id, {
-        signer_auth: signerAuth,
-      });
+      const updated = await contractService.sendForSignature(contract.id, req);
       setContract(updated);
       toast.success("Contrato enviado para Clicksign. Aguardando assinaturas.");
       onRefresh();
     } catch (error: any) {
-      toast.error(error?.response?.data?.message || error?.response?.data?.error || "Erro ao enviar para assinatura.");
+      const message =
+        error?.response?.data?.message || error?.response?.data?.error || "Erro ao enviar para assinatura.";
+      toast.error(message);
+      // Re-throw so the modal can show the error inline and stay open if
+      // there's still work for the operator to fix.
+      throw new Error(message);
     } finally {
       setSendingForSignature(false);
     }
@@ -1461,7 +1481,7 @@ export function ContractTab({
                 {contract.status === "DRAFT" && (
                   <button
                     disabled={sendingForSignature}
-                    onClick={handleSendForSignature}
+                    onClick={() => setSendForSignatureOpen(true)}
                     className={clsx(
                       "text-xs font-bold text-white bg-status-ok/90 px-3 py-1.5 rounded-lg hover:bg-status-ok/85 flex items-center gap-1.5",
                       sendingForSignature && "opacity-60 cursor-not-allowed hover:bg-status-ok/90",
@@ -1958,6 +1978,14 @@ export function ContractTab({
         onClose={() => setEnvelopeAddOpen(false)}
         onSubmit={handleAddSignerToEnvelope}
       />
+      {contract && (
+        <SendForSignatureModal
+          open={sendForSignatureOpen}
+          onClose={() => setSendForSignatureOpen(false)}
+          contract={contract}
+          onSubmit={handleSendForSignature}
+        />
+      )}
     </div>
   );
 }

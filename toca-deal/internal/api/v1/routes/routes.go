@@ -114,6 +114,7 @@ func SetupRouter(cfg config.BaseConfig, pgDB *database.PostgresDB, eventBus even
 	internal.Use(auth.RequireInternalKey())
 	{
 		internal.GET("/contracts/:id", contractHandler.GetByIDInternal)
+		internal.GET("/documents/:id/content", docHandler.GetContentInternal)
 	}
 
 	// Swagger

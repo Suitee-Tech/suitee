@@ -3,6 +3,7 @@ package service_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -226,10 +227,27 @@ func (f *fakeClicksign) ResendNotification(_ context.Context, _, envelopeID, sig
 type fakeDeal struct {
 	contract *clients.ContractDTO
 	err      error
+	// Attachment content keyed by document ID — tests opt into this only
+	// when exercising the multi-document path.
+	attachments map[string]fakeAttachment
+}
+
+type fakeAttachment struct {
+	filename string
+	content  []byte
+	err      error
 }
 
 func (f *fakeDeal) GetContract(_ context.Context, _, _ string) (*clients.ContractDTO, error) {
 	return f.contract, f.err
+}
+
+func (f *fakeDeal) FetchDocumentContent(_ context.Context, _, documentID string) (string, []byte, error) {
+	att, ok := f.attachments[documentID]
+	if !ok {
+		return "", nil, fmt.Errorf("fake deal: no attachment for %s", documentID)
+	}
+	return att.filename, att.content, att.err
 }
 
 type stubCreds struct{}
@@ -293,8 +311,8 @@ func TestCreateForContract_HappyPath(t *testing.T) {
 	if env.Signers[0].ClicksignSignerKey != "cs-sig-1" || env.Signers[1].ClicksignSignerKey != "cs-sig-2" {
 		t.Errorf("signer keys not propagated: %+v", env.Signers)
 	}
-	if env.Document == nil || env.Document.ClicksignDocumentKey != "cs-doc-1" {
-		t.Errorf("document not persisted: %+v", env.Document)
+	if len(env.Documents) != 1 || env.Documents[0].ClicksignDocumentKey != "cs-doc-1" {
+		t.Errorf("documents not persisted: %+v", env.Documents)
 	}
 	if cs.createCalls != 1 || cs.uploadCalls != 1 || cs.signerCalls != 2 || cs.activateCalls != 1 || cs.resendCalls != 1 {
 		t.Errorf("clicksign call counts unexpected: %+v", cs)
