@@ -75,7 +75,7 @@ func (c *SignatureClient) GetByContract(ctx context.Context, tenantID, contractI
 	if err != nil {
 		return nil, err
 	}
-	defer resp.Body.Close()
+	defer drainAndClose(resp.Body)
 
 	if resp.StatusCode == http.StatusNotFound {
 		return nil, nil
@@ -103,7 +103,7 @@ func (c *SignatureClient) CreateForContract(ctx context.Context, tenantID, contr
 	if err != nil {
 		return nil, err
 	}
-	defer resp.Body.Close()
+	defer drainAndClose(resp.Body)
 
 	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusCreated {
 		return nil, signatureServiceError(resp)

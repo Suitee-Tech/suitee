@@ -71,7 +71,7 @@ func (c *DealClient) GetContract(ctx context.Context, tenantID, contractID strin
 	if err != nil {
 		return nil, err
 	}
-	defer resp.Body.Close()
+	defer drainAndClose(resp.Body)
 
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("deal service returned status: %d", resp.StatusCode)
@@ -98,7 +98,7 @@ func (c *DealClient) FetchDocumentContent(ctx context.Context, tenantID, documen
 	if err != nil {
 		return "", nil, err
 	}
-	defer resp.Body.Close()
+	defer drainAndClose(resp.Body)
 
 	if resp.StatusCode != http.StatusOK {
 		return "", nil, fmt.Errorf("deal service returned status: %d", resp.StatusCode)
