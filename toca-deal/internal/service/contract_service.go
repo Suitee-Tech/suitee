@@ -149,7 +149,20 @@ func (s *ContractService) syncAllDealSignersFromContractWithTx(ctx context.Conte
 	if c == nil || c.DealID == "" {
 		return nil
 	}
-	d, err := s.dealRepo.GetByID(ctx, c.TenantID, c.DealID)
+	// When inside a tx, read via the same tx so we don't acquire a second
+	// pool connection while holding the first — under load that pattern
+	// self-deadlocks the pool (every concurrent tx holds one conn and
+	// waits for a second). Same-tx read also gets a consistent snapshot
+	// of the deal row alongside the contract update.
+	var (
+		d   *deal.Deal
+		err error
+	)
+	if tx != nil {
+		d, err = s.dealRepo.GetByIDInTx(ctx, tx, c.TenantID, c.DealID)
+	} else {
+		d, err = s.dealRepo.GetByID(ctx, c.TenantID, c.DealID)
+	}
 	if err != nil {
 		return fmt.Errorf("load deal %s for bulk signer sync: %w", c.DealID, err)
 	}
