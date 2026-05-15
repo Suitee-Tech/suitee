@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
 	"path/filepath"
 	"strings"
 	"time"
@@ -159,6 +160,66 @@ func (s *DocumentService) GetFileURL(ctx context.Context, id string) (string, er
 		return "", fmt.Errorf("document has no file uploaded")
 	}
 	return doc.FileURL, nil
+}
+
+// GetFileContent returns the raw bytes plus the document metadata, used by
+// the internal cross-service endpoint that lets toca-signature attach a
+// stored Document to a Clicksign envelope. Tenant verification is the
+// caller's responsibility — we only enforce that the file exists.
+//
+// The lookup prefers the local on-disk path (dev) and falls back to a
+// regular HTTP GET against the FileURL (S3/Supabase). Network failures here
+// surface to the caller; we don't try to recover by re-uploading from
+// Clicksign.
+func (s *DocumentService) GetFileContent(ctx context.Context, id string) (*document.Document, []byte, error) {
+	doc, err := s.GetByID(ctx, id)
+	if err != nil {
+		return nil, nil, err
+	}
+	if doc.FileURL == "" {
+		return doc, nil, fmt.Errorf("document has no file uploaded")
+	}
+
+	// Local-storage fast path: mirrors DocumentHandler.Download.
+	if strings.Contains(doc.FileURL, "/uploads/") {
+		parts := strings.Split(doc.FileURL, "/uploads/")
+		if len(parts) == 2 {
+			base := os.Getenv("STORAGE_DIR")
+			if base == "" {
+				base = "/uploads"
+			}
+			localPath := filepath.Join(base, parts[1])
+			if info, err := os.Stat(localPath); err == nil && !info.IsDir() {
+				content, err := os.ReadFile(localPath)
+				if err != nil {
+					return doc, nil, fmt.Errorf("read local file: %w", err)
+				}
+				return doc, content, nil
+			}
+		}
+	}
+
+	// Remote URL — issue a plain HTTP GET. Anything backing S3/Supabase
+	// must accept anonymous reads or expose a public-read URL; presigned
+	// links are handled by GetDownloadURL, not this code path.
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, doc.FileURL, nil)
+	if err != nil {
+		return doc, nil, fmt.Errorf("build request: %w", err)
+	}
+	httpClient := &http.Client{Timeout: 30 * time.Second}
+	resp, err := httpClient.Do(req)
+	if err != nil {
+		return doc, nil, fmt.Errorf("fetch document: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return doc, nil, fmt.Errorf("fetch document: status %d", resp.StatusCode)
+	}
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return doc, nil, fmt.Errorf("read body: %w", err)
+	}
+	return doc, body, nil
 }
 
 func (s *DocumentService) GetDownloadURL(ctx context.Context, id, tenantID string) (string, error) {

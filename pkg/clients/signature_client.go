@@ -36,9 +36,20 @@ type SignatureEnvelopeDTO struct {
 }
 
 type CreateSignatureEnvelopeRequest struct {
-	SignerAuth map[string][]string `json:"signer_auth,omitempty"`
-	Locale     string              `json:"locale,omitempty"`
-	Deadline   string              `json:"deadline,omitempty"`
+	SignerAuth        map[string][]string             `json:"signer_auth,omitempty"`
+	SignerGroups      map[string]int                  `json:"signer_groups,omitempty"`
+	AttachmentDocIDs  []string                        `json:"attachment_document_ids,omitempty"`
+	InlineAttachments []CreateSignatureInlineAttachment `json:"inline_attachments,omitempty"`
+	Locale            string                          `json:"locale,omitempty"`
+	Deadline          string                          `json:"deadline,omitempty"`
+}
+
+// CreateSignatureInlineAttachment carries a one-off PDF the operator
+// attached at envelope creation time. ContentBase64 is the standard
+// base64 payload (no `data:` prefix); toca-signature decodes it.
+type CreateSignatureInlineAttachment struct {
+	Filename      string `json:"filename"`
+	ContentBase64 string `json:"content_base64"`
 }
 
 type SignatureClient struct {

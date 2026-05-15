@@ -163,17 +163,26 @@ func (r *envelopePostgresRepository) GetByExternalID(ctx context.Context, extern
 	return decodeEnvelope(metadata)
 }
 
-// GetByDocumentKey procura pelo document.clicksign_document_key dentro do
-// JSONB metadata. Usado como fallback no webhook handler porque o payload v3
-// da Clicksign envia document.key (que é doc.ID, não envelope.id) — e o
-// envelope.id pode até não vir no webhook. Service-role pelo mesmo motivo
-// que GetByExternalID.
+// GetByDocumentKey procura pelo clicksign_document_key dentro do JSONB
+// metadata — em ambas as posições suportadas:
+//   - metadata->'documents' (array, formato pós multi-doc)
+//   - metadata->'document'   (objeto, formato legado pré multi-doc)
+//
+// Usado como fallback no webhook handler porque o payload v3 da Clicksign
+// envia document.key (que é doc.ID, não envelope.id) — e o envelope.id pode
+// até não vir no webhook. Service-role pelo mesmo motivo que GetByExternalID.
 func (r *envelopePostgresRepository) GetByDocumentKey(ctx context.Context, documentKey string) (*envelope.SignatureEnvelope, error) {
 	row := r.db.QueryServiceRow(ctx, `
 		SELECT metadata
 		  FROM signature.envelopes
-		 WHERE metadata->'document'->>'clicksign_document_key' = $1
-		   AND deleted_at IS NULL
+		 WHERE deleted_at IS NULL
+		   AND (
+		       metadata->'document'->>'clicksign_document_key' = $1
+		       OR EXISTS (
+		           SELECT 1 FROM jsonb_array_elements(COALESCE(metadata->'documents', '[]'::jsonb)) d
+		            WHERE d->>'clicksign_document_key' = $1
+		       )
+		   )
 		 ORDER BY created_at DESC
 		 LIMIT 1
 	`, documentKey)
@@ -286,5 +295,20 @@ func decodeEnvelope(metadata []byte) (*envelope.SignatureEnvelope, error) {
 	if err := json.Unmarshal(metadata, &e); err != nil {
 		return nil, fmt.Errorf("decode envelope metadata: %w", err)
 	}
+	normalizeDocuments(&e)
 	return &e, nil
+}
+
+// normalizeDocuments hoists the legacy singular `document` field (envelopes
+// persisted before multi-doc support) into the `documents` slice so callers
+// can always iterate over `e.Documents`. The legacy field is cleared after
+// migration to avoid double-counting on subsequent writes.
+func normalizeDocuments(e *envelope.SignatureEnvelope) {
+	if e == nil {
+		return
+	}
+	if len(e.Documents) == 0 && e.Document != nil {
+		e.Documents = []envelope.Document{*e.Document}
+	}
+	e.Document = nil
 }

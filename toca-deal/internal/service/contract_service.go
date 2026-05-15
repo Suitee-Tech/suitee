@@ -725,11 +725,24 @@ func (s *ContractService) DeleteContract(ctx context.Context, tenantID, id strin
 // SendForSignatureRequest is the operator-supplied configuration for kicking
 // off an external signature flow. SignerAuth maps Contract.Signatory.ID to
 // the list of auth methods to enforce on Clicksign (email, whatsapp, sms,
-// selfie, etc.).
+// selfie, etc.). SignerGroups maps the same IDs to a 1-based Clicksign group
+// for sequential signing. AttachmentDocIDs/InlineAttachments carry extra
+// documents to bundle into the same envelope.
 type SendForSignatureRequest struct {
-	SignerAuth map[string][]string `json:"signer_auth"`
-	Deadline   *time.Time          `json:"deadline,omitempty"`
-	Locale     string              `json:"locale,omitempty"`
+	SignerAuth        map[string][]string    `json:"signer_auth"`
+	SignerGroups      map[string]int         `json:"signer_groups,omitempty"`
+	AttachmentDocIDs  []string               `json:"attachment_document_ids,omitempty"`
+	InlineAttachments []SendInlineAttachment `json:"inline_attachments,omitempty"`
+	Deadline          *time.Time             `json:"deadline,omitempty"`
+	Locale            string                 `json:"locale,omitempty"`
+}
+
+// SendInlineAttachment is the service-layer shape for an inline PDF upload
+// — same as the HTTP DTO but lives in this package so handlers depend on
+// the service, not vice-versa.
+type SendInlineAttachment struct {
+	Filename      string
+	ContentBase64 string
 }
 
 // SendForSignature publishes a SignatureRequestedEvent on the bus — the
@@ -764,10 +777,15 @@ func (s *ContractService) SendForSignature(ctx context.Context, tenantID, contra
 	c.SignatureLockedAt = &now
 	c.UpdatedAt = now
 
-	// Persist auth methods on each signatory so they survive across retries.
+	// Persist auth methods + signing-order group on each signatory so they
+	// survive across retries. Group from req.SignerGroups overrides the
+	// contract-stored default; missing entries keep whatever's there.
 	for i := range c.Signatories {
 		if methods, ok := req.SignerAuth[c.Signatories[i].ID]; ok {
 			c.Signatories[i].AuthMethods = methods
+		}
+		if group, ok := req.SignerGroups[c.Signatories[i].ID]; ok {
+			c.Signatories[i].Group = group
 		}
 	}
 
@@ -776,10 +794,20 @@ func (s *ContractService) SendForSignature(ctx context.Context, tenantID, contra
 	}
 
 	if s.signature != nil {
+		inline := make([]clients.CreateSignatureInlineAttachment, 0, len(req.InlineAttachments))
+		for _, in := range req.InlineAttachments {
+			inline = append(inline, clients.CreateSignatureInlineAttachment{
+				Filename:      in.Filename,
+				ContentBase64: in.ContentBase64,
+			})
+		}
 		if _, err := s.signature.CreateForContract(ctx, tenantID, c.ID, clients.CreateSignatureEnvelopeRequest{
-			SignerAuth: req.SignerAuth,
-			Locale:     req.Locale,
-			Deadline:   formatOptionalTime(req.Deadline),
+			SignerAuth:        req.SignerAuth,
+			SignerGroups:      req.SignerGroups,
+			AttachmentDocIDs:  req.AttachmentDocIDs,
+			InlineAttachments: inline,
+			Locale:            req.Locale,
+			Deadline:          formatOptionalTime(req.Deadline),
 		}); err != nil {
 			c.Status = contract.StatusDraft
 			c.SignatureLockedAt = nil
