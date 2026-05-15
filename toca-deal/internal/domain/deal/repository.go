@@ -39,6 +39,12 @@ type Repository interface {
 	Create(ctx context.Context, deal *Deal) error
 	GetByID(ctx context.Context, tenantID, id string) (*Deal, error)
 	GetByIDScoped(ctx context.Context, tenantID, id, accountID string) (*Deal, error)
+	// GetByIDInTx mirrors GetByID but reads via the caller's transaction so
+	// callers already inside RunInTx don't acquire a second pool connection
+	// (which under load can self-deadlock the pool when N+ concurrent
+	// transactions each need a 2nd conn). Use when the read is part of a
+	// tx that's about to call UpdateInTx.
+	GetByIDInTx(ctx context.Context, tx *sqlx.Tx, tenantID, id string) (*Deal, error)
 	Update(ctx context.Context, deal *Deal) error
 	// UpdateInTx mirrors Update but joins the caller's transaction so the
 	// deal Update can be batched with another write in the same tx
