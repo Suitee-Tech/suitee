@@ -270,35 +270,55 @@ func (s *ContractService) SyncDealSignersFromActiveContract(ctx context.Context,
 // Persists the contract via Update so subsequent syncs see the fresh state.
 // Errors are returned so the caller can log them, but they don't abort the
 // sync (the cached contract is still usable).
+//
+// Logs every step (lookup, per-signer match, persist) so a Reconciliar
+// click that doesn't move the badge can be forensic-traced via the
+// toca-deal log without instrumentation.
 func (s *ContractService) refreshContractFromEnvelope(ctx context.Context, tenantID string, c *contract.Contract) error {
-	if s == nil || c == nil || s.signature == nil {
+	if s == nil || c == nil {
+		return nil
+	}
+	if s.signature == nil {
+		log.Printf("refreshContractFromEnvelope: signature client not wired (SIGNATURE_SERVICE_URL unset?) — contract=%s tenant=%s — skipping envelope refresh, sync will use cached Contract.Signatories",
+			c.ID, tenantID)
 		return nil
 	}
 	env, err := s.signature.GetByContract(ctx, tenantID, c.ID)
 	if err != nil {
-		return fmt.Errorf("envelope lookup: %w", err)
+		return fmt.Errorf("envelope lookup contract=%s tenant=%s: %w", c.ID, tenantID, err)
 	}
-	if env == nil || len(env.Signers) == 0 {
+	if env == nil {
+		log.Printf("refreshContractFromEnvelope: envelope not found for contract=%s tenant=%s — no recovery possible from envelope side", c.ID, tenantID)
 		return nil
 	}
+	if len(env.Signers) == 0 {
+		log.Printf("refreshContractFromEnvelope: envelope %s for contract=%s has zero signers — possible toca-signature bug or unfinished envelope setup", env.ID, c.ID)
+		return nil
+	}
+
+	log.Printf("refreshContractFromEnvelope: contract=%s envelope=%s status=%s signers=%d — comparing against %d local signatories",
+		c.ID, env.ID, env.Status, len(env.Signers), len(c.Signatories))
 
 	changed := false
 	for _, envSig := range env.Signers {
 		mapped := mapEnvelopeStatusToContract(envSig.Status)
 		if mapped == "" {
+			log.Printf("refreshContractFromEnvelope: envelope signer %s (%s) has unknown status=%q — skipping", envSig.SignerID, envSig.Email, envSig.Status)
 			continue
 		}
+		matched := false
 		for i := range c.Signatories {
-			match := c.Signatories[i].ID == envSig.SignerID
-			if !match && envSig.Email != "" && strings.EqualFold(c.Signatories[i].Email, envSig.Email) {
-				match = true
-			}
-			if !match {
+			byID := c.Signatories[i].ID == envSig.SignerID
+			byEmail := !byID && envSig.Email != "" && strings.EqualFold(c.Signatories[i].Email, envSig.Email)
+			if !byID && !byEmail {
 				continue
 			}
+			matched = true
 			if c.Signatories[i].Status == mapped {
-				continue
+				log.Printf("refreshContractFromEnvelope: signer %s already %s — no-op", envSig.SignerID, mapped)
+				break
 			}
+			previous := c.Signatories[i].Status
 			c.Signatories[i].Status = mapped
 			if mapped == contract.SignatoryStatusSigned && c.Signatories[i].SignedAt == nil {
 				if ts, perr := time.Parse(time.RFC3339, envSig.SignedAt); perr == nil {
@@ -309,24 +329,37 @@ func (s *ContractService) refreshContractFromEnvelope(ctx context.Context, tenan
 				}
 			}
 			changed = true
+			matchKind := "id"
+			if byEmail {
+				matchKind = "email"
+			}
+			log.Printf("refreshContractFromEnvelope: applied envelope signer %s (%s) → contract signatory match-by-%s, status %s→%s",
+				envSig.SignerID, envSig.Email, matchKind, previous, mapped)
 			break
+		}
+		if !matched {
+			log.Printf("refreshContractFromEnvelope: envelope signer %s (%s) did NOT match any contract.Signatories — ID drift suspected", envSig.SignerID, envSig.Email)
 		}
 	}
 
 	// Promote contract status if envelope finished but local lags. Don't
 	// regress from SIGNED — terminal stays terminal.
 	if envelopeStatusFinished(env.Status) && c.Status != contract.StatusSigned {
+		log.Printf("refreshContractFromEnvelope: envelope %s is %s, contract was %s — promoting contract to SIGNED",
+			env.ID, env.Status, c.Status)
 		c.Status = contract.StatusSigned
 		changed = true
 	}
 
 	if !changed {
+		log.Printf("refreshContractFromEnvelope: nothing to apply for contract=%s envelope=%s (already aligned)", c.ID, env.ID)
 		return nil
 	}
 	c.UpdatedAt = time.Now()
 	if err := s.contractRepo.Update(ctx, c); err != nil {
-		return fmt.Errorf("persist contract refresh: %w", err)
+		return fmt.Errorf("persist contract refresh contract=%s: %w", c.ID, err)
 	}
+	log.Printf("refreshContractFromEnvelope: persisted refreshed contract=%s", c.ID)
 	return nil
 }
 
