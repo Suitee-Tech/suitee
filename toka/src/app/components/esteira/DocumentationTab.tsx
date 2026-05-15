@@ -6,13 +6,15 @@ import { ExpandableSidePanel } from "../ExpandableSidePanel";
 import { PartyChecklistSection } from "../PartyChecklistSection";
 import { ConfirmDialog } from "../ConfirmDialog";
 import { DocumentViewerDialog } from "../DocumentViewerDialog";
+import { SignedDocumentsSection } from "../signature/SignedDocumentsSection";
 import { useCRM } from "../../context/CRMContext";
 import { DocumentChecklistItem, ChecklistTemplateId, ChecklistItemCategory, DEFAULT_CHECKLIST_TEMPLATES, CHECKLIST_CATEGORY_LABELS } from "../../data";
 import { flags } from "../../config/flags";
+import type { Contract } from "../../types";
 import type { DealDTO } from "../../services/deal.service";
 import { toGatewayUrl, getAccessToken, withGatewayToken } from "../../services/api";
 
-export function DocumentationTab({ dealDetails }: { dealDetails: DealDTO | null }) {
+export function DocumentationTab({ dealDetails, latestContract }: { dealDetails: DealDTO | null; latestContract?: Contract | null }) {
   const { dealChecklists, initDealChecklist, addChecklistItem, removeChecklistItem, updateChecklistItemStatus, solicitChecklistItem, solicitAllPending } = useCRM();
   const [isAddingItem, setIsAddingItem] = useState(false);
   const [newItemName, setNewItemName] = useState("");
@@ -256,6 +258,8 @@ export function DocumentationTab({ dealDetails }: { dealDetails: DealDTO | null 
 
   return (
     <div className="space-y-6">
+      <SignedDocumentsSection contract={latestContract ?? null} />
+
       {/* Checklist de Documentos */}
       <div className="bg-card p-5 rounded-2xl border border-border shadow-sm">
         {!isMultiParty && checklist.length === 0 ? (

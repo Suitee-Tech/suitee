@@ -12,11 +12,21 @@ import (
 )
 
 type ContractHandler struct {
-	service *service.ContractService
+	service  *service.ContractService
+	docs     *service.DocumentService
 }
 
 func NewContractHandler(service *service.ContractService) *ContractHandler {
 	return &ContractHandler{service: service}
+}
+
+// WithDocumentService wires the document side so handlers that need to
+// resolve a stored MinIO copy (signed PDF view, etc.) can do it without a
+// transitive contract-service dependency. Optional — routes that don't
+// touch documents (Create/Update/Sign) keep working without it.
+func (h *ContractHandler) WithDocumentService(docs *service.DocumentService) *ContractHandler {
+	h.docs = docs
+	return h
 }
 
 // Create godoc
@@ -366,3 +376,72 @@ func (h *ContractHandler) Sign(c *gin.Context) {
 
 	response.Success(c, "Contract signed successfully", contract)
 }
+
+// SignedFileResponse is the shape returned by GET /contracts/:id/signed-file.
+// `url` is the most durable URL the system can offer at the moment — a MinIO
+// presigned URL when the PersistSignedContractPDF subscriber has already
+// cached the file locally, or the Clicksign-hosted URL as a fallback during
+// the brief window after auto_close but before persistence completes.
+// `source` lets the caller distinguish (and future-cache invalidation).
+type SignedFileResponse struct {
+	URL    string `json:"url"`
+	Source string `json:"source"`
+	Status string `json:"status,omitempty"`
+}
+
+// GetSignedFile godoc
+// @Summary      Get the signed contract PDF URL
+// @Description  Returns the URL of the final signed PDF (post-Clicksign).
+// @Description  Prefers the persisted MinIO presigned URL (durable, internal)
+// @Description  and falls back to the Clicksign-hosted URL while persistence
+// @Description  is still in flight. Returns 404 if the contract isn't SIGNED
+// @Description  yet or if no URL is available.
+// @Tags         contracts
+// @Produce      json
+// @Security     BearerAuth
+// @Param        id path string true "Contract ID"
+// @Success      200 {object} response.Response{data=SignedFileResponse}
+// @Failure      404 {object} response.Response
+// @Router       /contracts/{id}/signed-file [get]
+func (h *ContractHandler) GetSignedFile(c *gin.Context) {
+	id := c.Param("id")
+	tenantID, err := context.GetTenantID(c.Request.Context())
+	if err != nil {
+		response.Forbidden(c, "tenant context required")
+		return
+	}
+
+	contractObj, err := h.service.GetContract(c.Request.Context(), tenantID, id)
+	if err != nil {
+		response.NotFound(c, err.Error())
+		return
+	}
+	if contractObj == nil {
+		response.NotFound(c, "contract not found")
+		return
+	}
+
+	// Prefer the locally-cached copy in MinIO (durable, doesn't depend on
+	// Clicksign URL freshness). Falls back to whatever the Clicksign side
+	// gave us during auto_close when persistence is still catching up.
+	if h.docs != nil {
+		if url, err := h.docs.GetSignedFileURL(c.Request.Context(), tenantID, id); err == nil && url != "" {
+			response.Success(c, "Signed file URL", SignedFileResponse{
+				URL:    url,
+				Source: "minio",
+				Status: string(contractObj.Status),
+			})
+			return
+		}
+	}
+	if contractObj.SignedDocumentURL != "" {
+		response.Success(c, "Signed file URL", SignedFileResponse{
+			URL:    contractObj.SignedDocumentURL,
+			Source: "clicksign",
+			Status: string(contractObj.Status),
+		})
+		return
+	}
+	response.NotFound(c, "signed file not available yet")
+}
+
