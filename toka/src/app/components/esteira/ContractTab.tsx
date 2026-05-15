@@ -15,6 +15,7 @@ import type { SignatureEnvelope, SignatureEnvelopeSigner } from "../../types";
 import { SignatureStatusBadge } from "../signature/SignatureStatusBadge";
 import { SignerFormModal, type SignerFormValues } from "../signature/SignerFormModal";
 import { SendForSignatureModal, type SignerPatch } from "../signature/SendForSignatureModal";
+import { SigningGroupBadge } from "../signature/SigningGroupBadge";
 import { useWsSubscription } from "../../hooks/useWsSubscription";
 import { rentalChargeConfigService } from "../../services/rentalChargeConfig.service";
 import { propertyService, PropertyDTO } from "../../services/property.service";
@@ -447,6 +448,34 @@ export function ContractTab({
     if (envStatus === "SIGNED" || envStatus === "REFUSED") return envStatus;
     return (s.status ?? "PENDING").toUpperCase();
   };
+
+  // Signing-order helpers. `group` is canonical on the envelope (we mirror it
+  // back via Reconcile/webhooks), so we read it from there and fall back to
+  // the contract.signatory record for envelopes that haven't been touched
+  // since the multi-doc rollout.
+  const groupForSigner = (s: { id?: string; email?: string }): number => {
+    const envSig =
+      (s.id ? envelopeSignerById.get(s.id) : undefined) ??
+      (s.email ? envelopeSignerByEmail.get(s.email.toLowerCase()) : undefined);
+    if (envSig?.group != null && envSig.group > 0) return envSig.group;
+    const contractSig = contract?.signatories.find(
+      (cs) => cs.id === s.id || (s.email && cs.email && cs.email.toLowerCase() === s.email.toLowerCase()),
+    );
+    return contractSig?.group ?? 0;
+  };
+
+  // activeGroup is the lowest signing-order group that still has a pending
+  // signer in the envelope. Used to highlight which group is "now" and to
+  // gray out the future groups. Returns 0 when ordering isn't configured
+  // (legacy parallel envelopes) or when every grouped signer has finished.
+  const activeGroup = (() => {
+    const pendingGroups = (envelope?.signers ?? [])
+      .filter((s) => (s.group ?? 0) > 0 && (s.status ?? "").toUpperCase() !== "SIGNED")
+      .map((s) => s.group ?? 0);
+    if (pendingGroups.length === 0) return 0;
+    return Math.min(...pendingGroups);
+  })();
+  const hasSigningOrder = (envelope?.signers ?? []).some((s) => (s.group ?? 0) > 0);
 
   const signedCount = signers.filter((s) => effectiveSignerStatus(s) === "SIGNED").length;
   const signedRequiredCount = requiredSigners.filter((s) => effectiveSignerStatus(s) === "SIGNED").length;
@@ -1822,8 +1851,18 @@ export function ContractTab({
         )}
 
         <div className="p-5 space-y-4">
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between gap-2 flex-wrap">
             <div className="text-xs text-muted-foreground">{signersCount > 0 ? `Progresso: ${signedCount}/${signersCount} assinados` : "Nenhum assinante ainda."}</div>
+            {hasSigningOrder && (
+              <div className="text-xs text-muted-foreground flex items-center gap-2">
+                <span>Assinatura sequencial:</span>
+                {activeGroup > 0 ? (
+                  <SigningGroupBadge group={activeGroup} active suffix="em andamento" />
+                ) : (
+                  <span className="font-bold text-status-ok">Todos os grupos concluídos</span>
+                )}
+              </div>
+            )}
           </div>
 
           {signersCount === 0 ? (
@@ -1846,6 +1885,9 @@ export function ContractTab({
                         const status = effectiveSignerStatus(signer);
                         const isSigned = status === "SIGNED";
                         const canInvite = !isSigned && !!signer.email && !!dealDetails?.id && !!signer.id;
+                        const signerGroup = groupForSigner(signer);
+                        const groupActive = signerGroup > 0 && signerGroup === activeGroup;
+                        const groupWaiting = signerGroup > 0 && activeGroup > 0 && signerGroup > activeGroup && !isSigned;
                         return (
                           <div key={signer.id} className="px-4 py-3 flex items-start justify-between gap-3">
                             <div className="min-w-0">
@@ -1866,7 +1908,16 @@ export function ContractTab({
                             </div>
 
                             <div className="flex flex-col items-end gap-2 shrink-0">
-                              <SignatureStatusBadge kind="signer" status={status} size="sm" />
+                              <div className="flex items-center gap-2 flex-wrap justify-end">
+                                {signerGroup > 0 && (
+                                  <SigningGroupBadge
+                                    group={signerGroup}
+                                    active={groupActive}
+                                    suffix={groupWaiting ? "aguardando" : undefined}
+                                  />
+                                )}
+                                <SignatureStatusBadge kind="signer" status={status} size="sm" />
+                              </div>
                               <div className="flex gap-2">
                                 {signer.signature_url && (
                                   <button
