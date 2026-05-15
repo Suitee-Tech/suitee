@@ -246,9 +246,25 @@ type SignContractRequest struct {
 // SendForSignatureRequest is the HTTP shape for POST /contracts/:id/send-for-signature.
 // SignerAuth maps Contract.Signatory.ID → list of auth methods (email, whatsapp,
 // sms, selfie, icp_brasil, etc.). Empty entries fall back to ["email"].
+//
+// SignerGroups + AttachmentDocIDs + InlineAttachments add multi-doc and signing
+// order support: see the matching fields on toca-signature's
+// CreateEnvelopeForContractRequest for semantics. All three are optional and
+// default to legacy single-doc/parallel behavior when omitted.
 type SendForSignatureRequest struct {
-	SignerAuth map[string][]string `json:"signer_auth"`
-	Locale     string              `json:"locale,omitempty"`
+	SignerAuth        map[string][]string         `json:"signer_auth"`
+	SignerGroups      map[string]int              `json:"signer_groups,omitempty"`
+	AttachmentDocIDs  []string                    `json:"attachment_document_ids,omitempty"`
+	InlineAttachments []SendInlineAttachmentInput `json:"inline_attachments,omitempty"`
+	Locale            string                      `json:"locale,omitempty"`
+}
+
+// SendInlineAttachmentInput is the wire shape for an operator-uploaded PDF.
+// ContentBase64 is the standard base64 string (no data: prefix required —
+// the signature service strips it either way).
+type SendInlineAttachmentInput struct {
+	Filename      string `json:"filename"`
+	ContentBase64 string `json:"content_base64"`
 }
 
 // SendForSignature godoc
@@ -279,9 +295,19 @@ func (h *ContractHandler) SendForSignature(c *gin.Context) {
 		return
 	}
 
+	inline := make([]service.SendInlineAttachment, 0, len(req.InlineAttachments))
+	for _, in := range req.InlineAttachments {
+		inline = append(inline, service.SendInlineAttachment{
+			Filename:      in.Filename,
+			ContentBase64: in.ContentBase64,
+		})
+	}
 	updated, err := h.service.SendForSignature(c.Request.Context(), tenantID, id, service.SendForSignatureRequest{
-		SignerAuth: req.SignerAuth,
-		Locale:     req.Locale,
+		SignerAuth:        req.SignerAuth,
+		SignerGroups:      req.SignerGroups,
+		AttachmentDocIDs:  req.AttachmentDocIDs,
+		InlineAttachments: inline,
+		Locale:            req.Locale,
 	})
 	if err != nil {
 		switch {

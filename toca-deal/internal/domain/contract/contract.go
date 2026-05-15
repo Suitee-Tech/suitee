@@ -146,6 +146,12 @@ type Signatory struct {
 	ClicksignSignerKey string   `json:"clicksign_signer_key,omitempty" bson:"clicksign_signer_key,omitempty"`
 	AuthMethods        []string `json:"auth_methods,omitempty" bson:"auth_methods,omitempty"` // selected by the operator
 	EvidenceURL        string   `json:"evidence_url,omitempty" bson:"evidence_url,omitempty"`
+
+	// Group is the default Clicksign signing-order group for this signer.
+	// 0 / unset keeps the legacy behavior (every signer notified together
+	// on envelope activation). Per-envelope overrides at create time take
+	// precedence — this is just the contract-level default.
+	Group int `json:"group,omitempty" bson:"group,omitempty"`
 }
 
 // ValidateSignatories checks if the provided signatories have valid roles for the given contract type.

@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
+	"mime"
 	"net/http"
 	"os"
 	"time"
@@ -23,6 +25,9 @@ type ContractSignatoryDTO struct {
 	ClicksignSignerKey *string  `json:"clicksign_signer_key,omitempty"`
 	AuthMethods        []string `json:"auth_methods,omitempty"`
 	SignedAt           *string  `json:"signed_at,omitempty"`
+	// Group is the default Clicksign signing-order group persisted on the
+	// contract. Per-envelope overrides at create time take precedence.
+	Group int `json:"group,omitempty"`
 }
 
 type ContractDTO struct {
@@ -80,4 +85,36 @@ func (c *DealClient) GetContract(ctx context.Context, tenantID, contractID strin
 	}
 
 	return &response.Data, nil
+}
+
+// FetchDocumentContent pulls the raw bytes of a Document already persisted in
+// toca-deal so toca-signature can upload it as a Clicksign envelope
+// attachment. Returns the filename suggested by Content-Disposition (used as
+// the Clicksign filename) and the body. Only application/pdf is accepted —
+// the deal handler rejects non-PDF documents with 415.
+func (c *DealClient) FetchDocumentContent(ctx context.Context, tenantID, documentID string) (string, []byte, error) {
+	path := fmt.Sprintf("/api/v1/deal/internal/documents/%s/content?tenant_id=%s", documentID, tenantID)
+	resp, err := c.BaseClient.Do(ctx, http.MethodGet, path, nil)
+	if err != nil {
+		return "", nil, err
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		return "", nil, fmt.Errorf("deal service returned status: %d", resp.StatusCode)
+	}
+
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return "", nil, fmt.Errorf("read body: %w", err)
+	}
+	filename := documentID + ".pdf"
+	if cd := resp.Header.Get("Content-Disposition"); cd != "" {
+		if _, params, err := mime.ParseMediaType(cd); err == nil {
+			if name := params["filename"]; name != "" {
+				filename = name
+			}
+		}
+	}
+	return filename, body, nil
 }
