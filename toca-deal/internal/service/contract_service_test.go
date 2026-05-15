@@ -21,6 +21,9 @@ func (m *mockDealRepo) Create(ctx context.Context, d *deal.Deal) error { return 
 func (m *mockDealRepo) GetByID(ctx context.Context, tenantID, id string) (*deal.Deal, error) {
 	return m.d, nil
 }
+func (m *mockDealRepo) GetByIDInTx(ctx context.Context, _ *sqlx.Tx, tenantID, id string) (*deal.Deal, error) {
+	return m.d, nil
+}
 func (m *mockDealRepo) Update(ctx context.Context, d *deal.Deal) error { return nil }
 func (m *mockDealRepo) UpdateInTx(ctx context.Context, _ *sqlx.Tx, d *deal.Deal) error {
 	return m.Update(ctx, d)

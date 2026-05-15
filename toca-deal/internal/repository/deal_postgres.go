@@ -42,6 +42,26 @@ func (r *dealPostgresRepository) GetByID(ctx context.Context, tenantID, id strin
 	return &d, nil
 }
 
+// GetByIDInTx reads the deal via the caller's transaction. Required when the
+// caller is already inside RunInTx and is about to UpdateInTx the same row —
+// using the default pool here would acquire a second connection, and under
+// load (many concurrent webhook subscribers each needing 2 conns) the pool
+// can self-deadlock with every transaction holding one and waiting for
+// another that will never come.
+func (r *dealPostgresRepository) GetByIDInTx(ctx context.Context, tx *sqlx.Tx, tenantID, id string) (*deal.Deal, error) {
+	if tx == nil {
+		return nil, fmt.Errorf("transaction is nil; use GetByID for non-tx callers")
+	}
+	var metadata []byte
+	err := tx.QueryRowxContext(ctx, "SELECT metadata FROM deal.deals WHERE id = $1 AND tenant_id = $2", id, tenantID).Scan(&metadata)
+	if err != nil {
+		return nil, fmt.Errorf("deal not found: %w", err)
+	}
+	var d deal.Deal
+	_ = json.Unmarshal(metadata, &d)
+	return &d, nil
+}
+
 func (r *dealPostgresRepository) Update(ctx context.Context, d *deal.Deal) error {
 	d.UpdatedAt = time.Now()
 	metadata, _ := json.Marshal(d)
