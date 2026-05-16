@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router";
 import { motion, AnimatePresence } from "motion/react";
 import { z } from "zod";
@@ -22,6 +22,8 @@ import { clsx } from "clsx";
 import { useTheme } from "../context/ThemeContext";
 import { useAuth } from "../context/AuthContext";
 import { formatPhoneBR, parsePhoneBR } from "../utils/masks";
+import { useDebouncedValue } from "../hooks/useDebouncedValue";
+import { checkEmailAvailability, checkPhoneAvailability } from "../services/auth.service";
 
 import suiteeLogo from "../../assets/logo.png";
 // removed suiteeIcon
@@ -205,6 +207,81 @@ export function Login() {
  password: "",
  confirmPassword: ""
  });
+
+ // Availability state for Step 1 inline checks ("já está sendo utilizado").
+ type AvailabilityStatus = 'idle' | 'checking' | 'available' | 'taken';
+ const [emailStatus, setEmailStatus] = useState<AvailabilityStatus>('idle');
+ const [phoneStatus, setPhoneStatus] = useState<AvailabilityStatus>('idle');
+
+ const debouncedEmail = useDebouncedValue(regData.email, 400);
+ const debouncedPhone = useDebouncedValue(regData.phone, 400);
+
+ useEffect(() => {
+   if (isLogin || step !== 1) return;
+   const email = debouncedEmail.trim();
+   if (!email) { setEmailStatus('idle'); return; }
+   if (!step1Schema.shape.email.safeParse(email).success) {
+     setEmailStatus('idle');
+     return;
+   }
+   let cancelled = false;
+   setEmailStatus('checking');
+   checkEmailAvailability(email)
+     .then((available) => {
+       if (cancelled) return;
+       setEmailStatus(available ? 'available' : 'taken');
+       setFieldErrors((prev) => {
+         const next = { ...prev };
+         if (!available) {
+           next.email = 'E-mail já está sendo utilizado';
+         } else if (next.email === 'E-mail já está sendo utilizado') {
+           delete next.email;
+         }
+         return next;
+       });
+     })
+     .catch(() => { if (!cancelled) setEmailStatus('idle'); });
+   return () => { cancelled = true; };
+ }, [debouncedEmail, isLogin, step]);
+
+ useEffect(() => {
+   if (isLogin || step !== 1) return;
+   const phone = debouncedPhone.trim();
+   if (!phone) { setPhoneStatus('idle'); return; }
+   if (!step1Schema.shape.phone.safeParse(phone).success) {
+     setPhoneStatus('idle');
+     return;
+   }
+   let cancelled = false;
+   setPhoneStatus('checking');
+   checkPhoneAvailability(phone)
+     .then((available) => {
+       if (cancelled) return;
+       setPhoneStatus(available ? 'available' : 'taken');
+       setFieldErrors((prev) => {
+         const next = { ...prev };
+         if (!available) {
+           next.phone = 'Telefone já está sendo utilizado';
+         } else if (next.phone === 'Telefone já está sendo utilizado') {
+           delete next.phone;
+         }
+         return next;
+       });
+     })
+     .catch(() => { if (!cancelled) setPhoneStatus('idle'); });
+   return () => { cancelled = true; };
+ }, [debouncedPhone, isLogin, step]);
+
+ // Whether the "Continuar" button should be disabled. Only gates on Step 1 of the signup wizard.
+ const continueDisabled = useMemo(() => {
+   if (isLoading) return true;
+   if (isLogin || step !== 1) return false;
+   const fmt = step1Schema.safeParse({ email: regData.email, phone: regData.phone }).success;
+   if (!fmt) return true;
+   if (emailStatus === 'checking' || emailStatus === 'taken') return true;
+   if (phoneStatus === 'checking' || phoneStatus === 'taken') return true;
+   return false;
+ }, [isLoading, isLogin, step, regData.email, regData.phone, emailStatus, phoneStatus]);
 
  const validateLogin = () => {
  try {
@@ -391,7 +468,7 @@ export function Login() {
  )}
  ></div>
  <button
- onClick={() => { setIsLogin(true); setStep(1); setFieldErrors({}); setError(""); }}
+ onClick={() => { setIsLogin(true); setStep(1); setFieldErrors({}); setError(""); setEmailStatus('idle'); setPhoneStatus('idle'); }}
  className={clsx(
  "flex-1 py-2.5 text-sm font-bold z-10 transition-colors",
  isLogin ? "text-primary-600" : "text-muted-foreground hover:text-foreground"
@@ -400,7 +477,7 @@ export function Login() {
  Entrar
  </button>
  <button
- onClick={() => { setIsLogin(false); setFieldErrors({}); setError(""); }}
+ onClick={() => { setIsLogin(false); setFieldErrors({}); setError(""); setEmailStatus('idle'); setPhoneStatus('idle'); }}
  className={clsx(
  "flex-1 py-2.5 text-sm font-bold z-10 transition-colors",
  !isLogin ? "text-primary-600" : "text-muted-foreground hover:text-foreground"
@@ -564,6 +641,12 @@ export function Login() {
  type="email"
  value={regData.email}
  onChange={(e) => updateRegData('email', e.target.value)}
+ onBlur={() => {
+   const result = step1Schema.shape.email.safeParse(regData.email);
+   if (!result.success) {
+     setFieldErrors((prev) => ({ ...prev, email: result.error.issues[0].message }));
+   }
+ }}
  placeholder="nome@suaimobiliaria.com.br"
  className={clsx(
  "w-full pl-10 pr-4 py-3 bg-card border rounded-xl text-sm focus:ring-2 focus:ring-primary-500 outline-none transition-all placeholder:text-muted-foreground",
@@ -581,6 +664,12 @@ export function Login() {
  type="tel"
  value={formatPhoneBR(regData.phone)}
  onChange={(e) => updateRegData('phone', parsePhoneBR(e.target.value))}
+ onBlur={() => {
+   const result = step1Schema.shape.phone.safeParse(regData.phone);
+   if (!result.success) {
+     setFieldErrors((prev) => ({ ...prev, phone: result.error.issues[0].message }));
+   }
+ }}
  placeholder="(00) 00000-0000"
  className={clsx(
  "w-full pl-10 pr-4 py-3 bg-card border rounded-xl text-sm focus:ring-2 focus:ring-primary-500 outline-none transition-all placeholder:text-muted-foreground",
@@ -741,7 +830,7 @@ export function Login() {
  }
  else handleRegister();
  }}
- disabled={isLoading}
+ disabled={continueDisabled}
  className="flex-1 py-3.5 bg-primary-600 text-white text-sm font-bold rounded-xl hover:bg-primary-700 transition-colors shadow-md hover:shadow-lg flex items-center justify-center gap-2 group disabled:opacity-70 disabled:cursor-not-allowed"
  >
  {isLoading ? (
