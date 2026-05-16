@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useEffect, useState, useCallback, useRef } from 'react';
 import { User, Company, RegisterRequest, getCurrentUser, getUserCompanies, login as apiLogin, logout as apiLogout, register as apiRegister, switchContext } from '../services/auth.service';
+import { clearAgentsCache } from '../lib/agentsCache';
 import api, { getAccessToken, setAccessToken } from '../services/api';
 import { settingsService } from '../services/settings.service';
 import { notifyApiError } from '../services/errorToast';
@@ -37,6 +38,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
  setCompanies([]);
  setIsAuthenticated(false);
  localStorage.removeItem('current_company_id');
+ // Limpa caches de sessão (corretores) para não contaminar a próxima sessão.
+ clearAgentsCache();
  logoutInProgress.current = false;
  window.location.href = '/login';
  }, []);

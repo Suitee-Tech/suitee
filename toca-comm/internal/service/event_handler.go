@@ -146,6 +146,56 @@ func (h *CommEventHandler) HandleLeadAssigned(ctx context.Context, event events.
 	return nil
 }
 
+// HandleBrokerChanged broadcasts a "broker_changed" event to all WebSocket clients of the
+// affected tenant so they can re-fetch the broker list without waiting for revalidate-on-focus
+// (closes the inconsistency window when admins edit/add/remove brokers from another tab).
+//
+// The event source is `broker.updated` (publicado pelo toca-crm em Create/Update/Delete) —
+// renomeamos para `broker_changed` no payload WS para que o frontend trate todos os casos
+// de mudança com um único subscriber.
+func (h *CommEventHandler) HandleBrokerChanged(_ context.Context, event events.Event) error {
+	payload, ok := event.Payload().(map[string]interface{})
+	if !ok {
+		return fmt.Errorf("invalid payload format for BrokerUpdated event")
+	}
+
+	tenantID, _ := payload["tenant_id"].(string)
+	if tenantID == "" {
+		return fmt.Errorf("missing tenant_id in BrokerUpdated event")
+	}
+
+	brokerID, _ := payload["broker_id"].(string)
+	name, _ := payload["name"].(string)
+	role, _ := payload["role"].(string)
+	avatar, _ := payload["avatar"].(string)
+	active, _ := payload["active"].(bool)
+	paused, _ := payload["paused"].(bool)
+
+	broadcastPayload := map[string]interface{}{
+		"broker_id": brokerID,
+		"tenant_id": tenantID,
+		"name":      name,
+		"role":      role,
+		"avatar":    avatar,
+		"active":    active,
+		"paused":    paused,
+	}
+
+	// Broadcast a todos os usuários conectados deste tenant — o frontend reage chamando
+	// refreshBrokers() para revalidar a lista local. Falha de broadcast é apenas logada
+	// (o cliente ainda tem o revalidate-on-focus como fallback).
+	if h.msgService != nil && h.msgService.Hub() != nil {
+		hub := h.msgService.Hub()
+		connectedUsers := hub.GetTenantUserIDs(tenantID)
+		if len(connectedUsers) > 0 {
+			hub.BroadcastEvent(tenantID, connectedUsers, "broker_changed", broadcastPayload)
+		}
+	}
+
+	log.Printf("Broadcasted broker_changed for tenant %s: broker %s (active=%v)", tenantID, brokerID, active)
+	return nil
+}
+
 // HandlePortalLeadReceived broadcasts a real-time notification when a lead is received from a portal
 func (h *CommEventHandler) HandlePortalLeadReceived(ctx context.Context, event events.Event) error {
 	payload, ok := event.Payload().(map[string]interface{})
