@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useNavigate } from "react-router";
 import { motion } from "motion/react";
 import { z } from "zod";
@@ -15,30 +15,34 @@ import { createCompany } from "../services/auth.service";
 import { useAuth } from "../context/AuthContext";
 import { formatCep, formatCnpj, formatPhoneBR, parseCnpj, parsePhoneBR } from "../utils/masks";
 import suiteeLogo from "../../assets/logo.png";
-// removed suiteeIcon
 
-const companySchema = z.object({
+const step1Schema = z.object({
  name: z.string().min(2, "Nome da empresa é obrigatório"),
  legal_name: z.string().min(2, "Razão social é obrigatória"),
  tax_id: z.string().min(18, "CNPJ deve estar completo"),
  phone: z.string().min(14, "Telefone deve estar completo"),
- address: z.object({
+});
+
+const addressSchema = z.object({
  street: z.string().min(1, "Rua é obrigatória"),
  number: z.string().min(1, "Número é obrigatório"),
  complement: z.string().optional(),
  district: z.string().min(1, "Bairro é obrigatório"),
  city: z.string().min(1, "Cidade é obrigatória"),
  state: z.string().min(2, "Estado é obrigatório"),
- zip_code: z.string().min(9, "CEP deve estar completo")
- })
+ zip_code: z.string().min(9, "CEP deve estar completo"),
 });
+
+const companySchema = step1Schema.extend({ address: addressSchema });
 
 export function Onboarding() {
  const navigate = useNavigate();
- const { user, refreshUserData } = useAuth();
+ const { user, logout, refreshUserData } = useAuth();
  const [step, setStep] = useState(1);
  const [isLoading, setIsLoading] = useState(false);
+ const [isLoggingOut, setIsLoggingOut] = useState(false);
  const [error, setError] = useState("");
+ const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
  const [formData, setFormData] = useState({
  name: "",
  legal_name: "",
@@ -56,6 +60,16 @@ export function Onboarding() {
  size: "1-10",
  type: "imobiliaria"
  });
+
+ const handleSair = async () => {
+   if (isLoggingOut) return;
+   setIsLoggingOut(true);
+   try {
+     await logout();
+   } finally {
+     navigate("/login", { replace: true });
+   }
+ };
 
  const handleCreateCompany = async () => {
  setIsLoading(true);
@@ -81,21 +95,26 @@ export function Onboarding() {
  type: formData.type
  });
 
- // Refresh user context to get the new company
  await refreshUserData();
-
  navigate("/");
  } catch (err: any) {
  console.error(err);
  if (err instanceof z.ZodError) {
  setError(err.issues[0].message);
- } else {
- const status = err?.response?.status;
- if (status === 409) {
- setError("Já existe uma empresa cadastrada com esse CNPJ. Se essa empresa é sua, solicite acesso ao administrador.");
- } else {
- setError(err.response?.data?.message || err.message || "Falha ao criar empresa. Tente novamente.");
+ return;
  }
+ const status: number | undefined = err?.response?.status;
+ const backendMessage: string | undefined = err?.response?.data?.message;
+ const isNetworkError = !err?.response || err?.code === 'ERR_NETWORK';
+
+ if (status === 409) {
+   setError("Já existe uma empresa cadastrada com esse CNPJ. Se essa empresa é sua, solicite acesso ao administrador.");
+ } else if (isNetworkError) {
+   setError("Sem conexão com o servidor. Verifique sua internet e tente novamente.");
+ } else if (status && status >= 500) {
+   setError("Não conseguimos criar sua imobiliária no momento. Tente novamente em alguns instantes.");
+ } else {
+   setError(backendMessage || err.message || "Falha ao criar empresa. Tente novamente.");
  }
  } finally {
  setIsLoading(false);
@@ -104,34 +123,61 @@ export function Onboarding() {
 
  const updateForm = (field: string, value: string) => {
  setFormData(prev => ({ ...prev, [field]: value }));
+ if (fieldErrors[field]) {
+   setFieldErrors(prev => { const next = { ...prev }; delete next[field]; return next; });
+ }
  };
 
  const updateAddress = (field: string, value: string) => {
- setFormData(prev => ({
- ...prev,
- address: { ...prev.address, [field]: value }
- }));
+ setFormData(prev => ({ ...prev, address: { ...prev.address, [field]: value } }));
+ const key = `address.${field}`;
+ if (fieldErrors[key]) {
+   setFieldErrors(prev => { const next = { ...prev }; delete next[key]; return next; });
+ }
  };
+
+ const blurValidate = <T extends z.ZodTypeAny>(schema: T, value: unknown, key: string) => {
+   const result = schema.safeParse(value);
+   if (!result.success) {
+     setFieldErrors(prev => ({ ...prev, [key]: result.error.issues[0].message }));
+   }
+ };
+
+ const nextDisabled = useMemo(() => {
+   if (isLoading) return true;
+   if (step === 1) {
+     return !step1Schema.safeParse({
+       name: formData.name,
+       legal_name: formData.legal_name,
+       tax_id: formData.tax_id,
+       phone: formData.phone,
+     }).success;
+   }
+   if (step === 2) {
+     return !addressSchema.safeParse(formData.address).success;
+   }
+   return false;
+ }, [isLoading, step, formData.name, formData.legal_name, formData.tax_id, formData.phone, formData.address]);
 
  return (
  <div className="min-h-screen bg-muted flex flex-col font-sans">
- {/* Top Bar */}
  <div className="flex items-center justify-between px-6 lg:px-10 py-5 bg-card border-b border-border">
  <div className="flex items-center gap-2 text-foreground">
  <img src={suiteeLogo} alt="suitee Logo" className="h-6 object-contain" />
  </div>
  <button
- onClick={() => navigate("/login")}
- className="text-sm font-bold text-muted-foreground hover:text-foreground transition-colors"
+ type="button"
+ onClick={handleSair}
+ disabled={isLoggingOut}
+ className="text-sm font-bold text-muted-foreground hover:text-foreground transition-colors disabled:opacity-50"
  >
- Sair
+ {isLoggingOut ? 'Saindo...' : 'Sair'}
  </button>
  </div>
 
  <div className="flex-1 flex flex-col items-center justify-center p-6 sm:p-10">
  <div className="w-full max-w-xl">
 
- {/* Progress */}
  <div className="mb-10 flex items-center justify-center">
  <div className="flex items-center gap-2">
  <div className={clsx("w-8 h-2 rounded-full transition-colors", step >= 1 ? "bg-primary-600" : "bg-muted")} />
@@ -164,45 +210,69 @@ export function Onboarding() {
  </div>
 
  <div>
- <label className="block text-xs font-bold text-foreground uppercase tracking-wider mb-2">Nome Fantasia</label>
+ <label htmlFor="onboarding-name" className="block text-xs font-bold text-foreground uppercase tracking-wider mb-2">Nome Fantasia</label>
  <input
+ id="onboarding-name"
  type="text"
  value={formData.name}
  onChange={(e) => updateForm('name', e.target.value)}
+ onBlur={() => blurValidate(step1Schema.shape.name, formData.name, 'name')}
  placeholder="Ex: Lumière Imóveis"
- className="w-full px-4 py-3 bg-muted border border-border rounded-xl text-lg font-medium text-foreground focus:bg-card focus:ring-2 focus:ring-primary-500 outline-none transition-all"
+ className={clsx(
+   "w-full px-4 py-3 bg-muted border rounded-xl text-lg font-medium text-foreground focus:bg-card focus:ring-2 focus:ring-primary-500 outline-none transition-all",
+   fieldErrors.name ? "border-status-critical/40 focus:ring-status-critical/30" : "border-border"
+ )}
  />
+ {fieldErrors.name && <p className="mt-1 text-xs text-status-critical font-medium">{fieldErrors.name}</p>}
  </div>
  <div>
- <label className="block text-xs font-bold text-foreground uppercase tracking-wider mb-2">Razão Social</label>
+ <label htmlFor="onboarding-legal-name" className="block text-xs font-bold text-foreground uppercase tracking-wider mb-2">Razão Social</label>
  <input
+ id="onboarding-legal-name"
  type="text"
  value={formData.legal_name}
  onChange={(e) => updateForm('legal_name', e.target.value)}
+ onBlur={() => blurValidate(step1Schema.shape.legal_name, formData.legal_name, 'legal_name')}
  placeholder="Ex: Lumière Negócios Imobiliários Ltda"
- className="w-full px-4 py-3 bg-muted border border-border rounded-xl text-sm focus:bg-card focus:ring-2 focus:ring-primary-500 outline-none transition-all"
+ className={clsx(
+   "w-full px-4 py-3 bg-muted border rounded-xl text-sm focus:bg-card focus:ring-2 focus:ring-primary-500 outline-none transition-all",
+   fieldErrors.legal_name ? "border-status-critical/40 focus:ring-status-critical/30" : "border-border"
+ )}
  />
+ {fieldErrors.legal_name && <p className="mt-1 text-xs text-status-critical font-medium">{fieldErrors.legal_name}</p>}
  </div>
  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
  <div>
- <label className="block text-xs font-bold text-foreground uppercase tracking-wider mb-2">CNPJ</label>
+ <label htmlFor="onboarding-tax-id" className="block text-xs font-bold text-foreground uppercase tracking-wider mb-2">CNPJ</label>
   <input
+  id="onboarding-tax-id"
   type="text"
   value={formData.tax_id}
   onChange={(e) => updateForm('tax_id', formatCnpj(e.target.value))}
+  onBlur={() => blurValidate(step1Schema.shape.tax_id, formData.tax_id, 'tax_id')}
   placeholder="00.000.000/0000-00"
-  className="w-full px-4 py-3 bg-muted border border-border rounded-xl text-sm focus:bg-card focus:ring-2 focus:ring-primary-500 outline-none transition-all"
+  className={clsx(
+    "w-full px-4 py-3 bg-muted border rounded-xl text-sm focus:bg-card focus:ring-2 focus:ring-primary-500 outline-none transition-all",
+    fieldErrors.tax_id ? "border-status-critical/40 focus:ring-status-critical/30" : "border-border"
+  )}
   />
+  {fieldErrors.tax_id && <p className="mt-1 text-xs text-status-critical font-medium">{fieldErrors.tax_id}</p>}
  </div>
  <div>
- <label className="block text-xs font-bold text-foreground uppercase tracking-wider mb-2">Telefone Comercial</label>
+ <label htmlFor="onboarding-phone" className="block text-xs font-bold text-foreground uppercase tracking-wider mb-2">Telefone Comercial</label>
   <input
+  id="onboarding-phone"
   type="text"
   value={formData.phone}
   onChange={(e) => updateForm('phone', formatPhoneBR(e.target.value))}
+  onBlur={() => blurValidate(step1Schema.shape.phone, formData.phone, 'phone')}
   placeholder="(00) 00000-0000"
-  className="w-full px-4 py-3 bg-muted border border-border rounded-xl text-sm focus:bg-card focus:ring-2 focus:ring-primary-500 outline-none transition-all"
+  className={clsx(
+    "w-full px-4 py-3 bg-muted border rounded-xl text-sm focus:bg-card focus:ring-2 focus:ring-primary-500 outline-none transition-all",
+    fieldErrors.phone ? "border-status-critical/40 focus:ring-status-critical/30" : "border-border"
+  )}
   />
+  {fieldErrors.phone && <p className="mt-1 text-xs text-status-critical font-medium">{fieldErrors.phone}</p>}
  </div>
  </div>
  </div>
@@ -220,39 +290,58 @@ export function Onboarding() {
 
  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
  <div className="col-span-1">
- <label className="block text-xs font-bold text-foreground uppercase tracking-wider mb-2">CEP</label>
+ <label htmlFor="onboarding-cep" className="block text-xs font-bold text-foreground uppercase tracking-wider mb-2">CEP</label>
   <input
+  id="onboarding-cep"
   type="text"
   value={formData.address.zip_code}
   onChange={(e) => updateAddress('zip_code', formatCep(e.target.value))}
+  onBlur={() => blurValidate(addressSchema.shape.zip_code, formData.address.zip_code, 'address.zip_code')}
   placeholder="00000-000"
-  className="w-full px-4 py-3 bg-muted border border-border rounded-xl text-sm focus:bg-card focus:ring-2 focus:ring-primary-500 outline-none transition-all"
+  className={clsx(
+    "w-full px-4 py-3 bg-muted border rounded-xl text-sm focus:bg-card focus:ring-2 focus:ring-primary-500 outline-none transition-all",
+    fieldErrors['address.zip_code'] ? "border-status-critical/40 focus:ring-status-critical/30" : "border-border"
+  )}
   />
+  {fieldErrors['address.zip_code'] && <p className="mt-1 text-xs text-status-critical font-medium">{fieldErrors['address.zip_code']}</p>}
  </div>
  <div className="col-span-2">
- <label className="block text-xs font-bold text-foreground uppercase tracking-wider mb-2">Rua / Logradouro</label>
+ <label htmlFor="onboarding-street" className="block text-xs font-bold text-foreground uppercase tracking-wider mb-2">Rua / Logradouro</label>
  <input
+ id="onboarding-street"
  type="text"
  value={formData.address.street}
  onChange={(e) => updateAddress('street', e.target.value)}
- className="w-full px-4 py-3 bg-muted border border-border rounded-xl text-sm focus:bg-card focus:ring-2 focus:ring-primary-500 outline-none transition-all"
+ onBlur={() => blurValidate(addressSchema.shape.street, formData.address.street, 'address.street')}
+ className={clsx(
+   "w-full px-4 py-3 bg-muted border rounded-xl text-sm focus:bg-card focus:ring-2 focus:ring-primary-500 outline-none transition-all",
+   fieldErrors['address.street'] ? "border-status-critical/40 focus:ring-status-critical/30" : "border-border"
+ )}
  />
+ {fieldErrors['address.street'] && <p className="mt-1 text-xs text-status-critical font-medium">{fieldErrors['address.street']}</p>}
  </div>
  </div>
 
  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
  <div className="col-span-1">
- <label className="block text-xs font-bold text-foreground uppercase tracking-wider mb-2">Número</label>
+ <label htmlFor="onboarding-number" className="block text-xs font-bold text-foreground uppercase tracking-wider mb-2">Número</label>
  <input
+ id="onboarding-number"
  type="text"
  value={formData.address.number}
  onChange={(e) => updateAddress('number', e.target.value)}
- className="w-full px-4 py-3 bg-muted border border-border rounded-xl text-sm focus:bg-card focus:ring-2 focus:ring-primary-500 outline-none transition-all"
+ onBlur={() => blurValidate(addressSchema.shape.number, formData.address.number, 'address.number')}
+ className={clsx(
+   "w-full px-4 py-3 bg-muted border rounded-xl text-sm focus:bg-card focus:ring-2 focus:ring-primary-500 outline-none transition-all",
+   fieldErrors['address.number'] ? "border-status-critical/40 focus:ring-status-critical/30" : "border-border"
+ )}
  />
+ {fieldErrors['address.number'] && <p className="mt-1 text-xs text-status-critical font-medium">{fieldErrors['address.number']}</p>}
  </div>
  <div className="col-span-2">
- <label className="block text-xs font-bold text-foreground uppercase tracking-wider mb-2">Complemento</label>
+ <label htmlFor="onboarding-complement" className="block text-xs font-bold text-foreground uppercase tracking-wider mb-2">Complemento</label>
  <input
+ id="onboarding-complement"
  type="text"
  value={formData.address.complement}
  onChange={(e) => updateAddress('complement', e.target.value)}
@@ -263,29 +352,46 @@ export function Onboarding() {
 
  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
  <div className="col-span-1">
- <label className="block text-xs font-bold text-foreground uppercase tracking-wider mb-2">Bairro</label>
+ <label htmlFor="onboarding-district" className="block text-xs font-bold text-foreground uppercase tracking-wider mb-2">Bairro</label>
  <input
+ id="onboarding-district"
  type="text"
  value={formData.address.district}
  onChange={(e) => updateAddress('district', e.target.value)}
- className="w-full px-4 py-3 bg-muted border border-border rounded-xl text-sm focus:bg-card focus:ring-2 focus:ring-primary-500 outline-none transition-all"
+ onBlur={() => blurValidate(addressSchema.shape.district, formData.address.district, 'address.district')}
+ className={clsx(
+   "w-full px-4 py-3 bg-muted border rounded-xl text-sm focus:bg-card focus:ring-2 focus:ring-primary-500 outline-none transition-all",
+   fieldErrors['address.district'] ? "border-status-critical/40 focus:ring-status-critical/30" : "border-border"
+ )}
  />
+ {fieldErrors['address.district'] && <p className="mt-1 text-xs text-status-critical font-medium">{fieldErrors['address.district']}</p>}
  </div>
  <div className="col-span-1">
- <label className="block text-xs font-bold text-foreground uppercase tracking-wider mb-2">Cidade</label>
+ <label htmlFor="onboarding-city" className="block text-xs font-bold text-foreground uppercase tracking-wider mb-2">Cidade</label>
  <input
+ id="onboarding-city"
  type="text"
  value={formData.address.city}
  onChange={(e) => updateAddress('city', e.target.value)}
- className="w-full px-4 py-3 bg-muted border border-border rounded-xl text-sm focus:bg-card focus:ring-2 focus:ring-primary-500 outline-none transition-all"
+ onBlur={() => blurValidate(addressSchema.shape.city, formData.address.city, 'address.city')}
+ className={clsx(
+   "w-full px-4 py-3 bg-muted border rounded-xl text-sm focus:bg-card focus:ring-2 focus:ring-primary-500 outline-none transition-all",
+   fieldErrors['address.city'] ? "border-status-critical/40 focus:ring-status-critical/30" : "border-border"
+ )}
  />
+ {fieldErrors['address.city'] && <p className="mt-1 text-xs text-status-critical font-medium">{fieldErrors['address.city']}</p>}
  </div>
  <div className="col-span-1">
- <label className="block text-xs font-bold text-foreground uppercase tracking-wider mb-2">Estado</label>
+ <label htmlFor="onboarding-state" className="block text-xs font-bold text-foreground uppercase tracking-wider mb-2">Estado</label>
  <select
+ id="onboarding-state"
  value={formData.address.state}
  onChange={(e) => updateAddress('state', e.target.value)}
- className="w-full px-4 py-3 bg-muted border border-border rounded-xl text-sm focus:bg-card focus:ring-2 focus:ring-primary-500 outline-none transition-all appearance-none"
+ onBlur={() => blurValidate(addressSchema.shape.state, formData.address.state, 'address.state')}
+ className={clsx(
+   "w-full px-4 py-3 bg-muted border rounded-xl text-sm focus:bg-card focus:ring-2 focus:ring-primary-500 outline-none transition-all appearance-none",
+   fieldErrors['address.state'] ? "border-status-critical/40 focus:ring-status-critical/30" : "border-border"
+ )}
  >
  <option value="">UF</option>
  <option value="SP">SP</option>
@@ -295,6 +401,7 @@ export function Onboarding() {
  <option value="PR">PR</option>
  <option value="SC">SC</option>
  </select>
+ {fieldErrors['address.state'] && <p className="mt-1 text-xs text-status-critical font-medium">{fieldErrors['address.state']}</p>}
  </div>
  </div>
  </div>
@@ -340,6 +447,8 @@ export function Onboarding() {
  <div className="flex gap-3 mt-10">
  {step > 1 && (
  <button
+ type="button"
+ aria-label="Voltar ao passo anterior"
  onClick={() => setStep(step - 1)}
  disabled={isLoading}
  className="px-5 py-4 bg-card border border-border text-foreground rounded-xl hover:bg-muted transition-colors font-bold flex items-center justify-center"
@@ -348,11 +457,13 @@ export function Onboarding() {
  </button>
  )}
  <button
+ type="button"
+ aria-label={step === 3 ? 'Finalizar e Acessar CRM' : 'Próximo Passo'}
  onClick={() => {
  if (step < 3) setStep(step + 1);
  else handleCreateCompany();
  }}
- disabled={isLoading || (step === 1 && !formData.name)}
+ disabled={nextDisabled}
  className="flex-1 py-4 bg-primary-600 text-white text-base font-bold rounded-xl hover:bg-primary-700 transition-colors shadow-md hover:shadow-lg flex items-center justify-center gap-2 group disabled:opacity-50 disabled:cursor-not-allowed"
  >
  {isLoading ? (
