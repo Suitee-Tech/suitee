@@ -279,23 +279,32 @@ func (h *AuthHandler) Register(c *gin.Context) {
 
 	tokens, err := h.regService.Register(c.Request.Context(), &req)
 	if err != nil {
-		if err.Error() == "email already exists" {
-			// Para evitar Enumeração de Usuários (User Enumeration), retornamos uma resposta genérica ou mascaramos
-			response.Error(c, http.StatusBadRequest, "Falha no cadastro. Verifique os dados informados ou tente fazer login.")
+		errMsg := err.Error()
+		errLower := strings.ToLower(errMsg)
+
+		// Duplicate detection: catch our pre-check sentinels and Supabase-leaked patterns.
+		if errMsg == "email already exists" ||
+			strings.Contains(errLower, "user_already_exists") ||
+			strings.Contains(errLower, "already registered") {
+			response.Error(c, http.StatusConflict, "Este e-mail já está cadastrado.")
 			return
 		}
-		if err.Error() == "password must be at least 8 characters" ||
-			err.Error() == "password must contain at least one uppercase letter" ||
-			err.Error() == "password must contain at least one lowercase letter" ||
-			err.Error() == "password must contain at least one digit" ||
-			err.Error() == "password must contain at least one special character" {
-			response.ValidationError(c, err.Error())
+		if errMsg == "phone already exists" {
+			response.Error(c, http.StatusConflict, "Este telefone já está cadastrado.")
+			return
+		}
+		if errMsg == "password must be at least 8 characters" ||
+			errMsg == "password must contain at least one uppercase letter" ||
+			errMsg == "password must contain at least one lowercase letter" ||
+			errMsg == "password must contain at least one digit" ||
+			errMsg == "password must contain at least one special character" {
+			response.ValidationError(c, errMsg)
 			return
 		}
 		logger.FromContext(c.Request.Context()).Error("register failed", "error", err)
 		msg := "Ocorreu um erro interno."
 		if h.config.AppEnv == "development" && c.GetHeader("X-Debug") == "true" {
-			msg = err.Error()
+			msg = errMsg
 		}
 		response.InternalServerError(c, msg)
 		return
