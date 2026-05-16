@@ -15,9 +15,11 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/oginoino/toca/pkg/audit"
 	"github.com/oginoino/toca/pkg/clients"
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/events/contracts"
+	"github.com/oginoino/toca/pkg/metrics"
 	"github.com/oginoino/toca/pkg/storage"
 	"github.com/oginoino/toca/toca-deal/internal/domain/deal"
 	"github.com/oginoino/toca/toca-deal/internal/domain/portal"
@@ -385,8 +387,22 @@ func (s *DealService) Create(
 			BrokerID:          d.BrokerID,
 			Timestamp:         time.Now(),
 		}
-		_ = s.eventBus.Publish(ctx, evt)
+		if err := s.eventBus.PublishReliable(ctx, evt); err != nil {
+			log.Printf("WARN: failed to enqueue deal.created event for deal=%s: %v", d.ID, err)
+		}
 	}
+	audit.Record(ctx, audit.Entry{
+		Action:     "create",
+		EntityType: "Deal",
+		EntityID:   d.ID,
+		After: map[string]any{
+			"status":      string(d.Status),
+			"type":        string(d.Type),
+			"property_id": d.PropertyID,
+			"broker_id":   d.BrokerID,
+			"value":       d.Value,
+		},
+	})
 
 	return d, nil
 }
@@ -590,8 +606,23 @@ func (s *DealService) CreateWithParties(
 			BrokerID:          d.BrokerID,
 			Timestamp:         time.Now(),
 		}
-		_ = s.eventBus.Publish(ctx, evt)
+		if err := s.eventBus.PublishReliable(ctx, evt); err != nil {
+			log.Printf("WARN: failed to enqueue deal.created event for deal=%s: %v", d.ID, err)
+		}
 	}
+	audit.Record(ctx, audit.Entry{
+		Action:     "create",
+		EntityType: "Deal",
+		EntityID:   d.ID,
+		After: map[string]any{
+			"status":      string(d.Status),
+			"type":        string(d.Type),
+			"property_id": d.PropertyID,
+			"broker_id":   d.BrokerID,
+			"value":       d.Value,
+		},
+		Metadata: map[string]any{"path": "CreateWithParties"},
+	})
 
 	return d, nil
 }
@@ -950,7 +981,9 @@ func (s *DealService) CreateMyDealMaintenanceTicket(ctx context.Context, account
 			Category:          ticket.Category,
 			Timestamp:         time.Now(),
 		}
-		_ = s.eventBus.Publish(ctx, evt)
+		if err := s.eventBus.PublishReliable(ctx, evt); err != nil {
+			log.Printf("WARN: failed to enqueue client.ticket.created event for ticket=%s: %v", ticket.ID, err)
+		}
 	}
 
 	attachments, err := s.presignAttachmentKeys(ctx, "toca-documents", ticket.Attachments)
@@ -1184,7 +1217,9 @@ func (s *DealService) CreateMyDealAppointment(ctx context.Context, accountID, em
 			CustomerAccountID: accountID,
 			Timestamp:         time.Now(),
 		}
-		_ = s.eventBus.Publish(ctx, evt)
+		if err := s.eventBus.PublishReliable(ctx, evt); err != nil {
+			log.Printf("WARN: failed to enqueue client.appointment.requested event for appointment=%s: %v", appt.ID, err)
+		}
 	}
 
 	return appt, nil
@@ -1272,7 +1307,9 @@ func (s *DealService) UploadMyChecklistItem(ctx context.Context, accountID, emai
 			CustomerAccountID: accountID,
 			Timestamp:         time.Now(),
 		}
-		_ = s.eventBus.Publish(ctx, evt)
+		if err := s.eventBus.PublishReliable(ctx, evt); err != nil {
+			log.Printf("WARN: failed to enqueue client.document.uploaded event for deal=%s item=%s: %v", d.ID, itemID, err)
+		}
 	}
 
 	return d, nil
@@ -1494,7 +1531,9 @@ func (s *DealService) CompleteMyChecklistItemUpload(ctx context.Context, account
 			CustomerAccountID: accountID,
 			Timestamp:         time.Now(),
 		}
-		_ = s.eventBus.Publish(ctx, evt)
+		if err := s.eventBus.PublishReliable(ctx, evt); err != nil {
+			log.Printf("WARN: failed to enqueue client.document.uploaded event (presigned) for deal=%s item=%s: %v", d.ID, itemID, err)
+		}
 	}
 
 	return d, nil
@@ -1531,8 +1570,20 @@ func (s *DealService) Delete(ctx context.Context, tenantID, id, brokerID string)
 			DealID:    d.ID,
 			Timestamp: time.Now(),
 		}
-		_ = s.eventBus.Publish(ctx, evt)
+		if err := s.eventBus.PublishReliable(ctx, evt); err != nil {
+			log.Printf("WARN: failed to enqueue deal.deleted event for deal=%s: %v", d.ID, err)
+		}
 	}
+	audit.Record(ctx, audit.Entry{
+		Action:     "delete",
+		EntityType: "Deal",
+		EntityID:   d.ID,
+		Before: map[string]any{
+			"status":      string(d.Status),
+			"type":        string(d.Type),
+			"property_id": d.PropertyID,
+		},
+	})
 
 	return nil
 }
@@ -1681,7 +1732,7 @@ func (s *DealService) AcceptMyDealProposal(ctx context.Context, accountID, email
 	}
 
 	if s.eventBus != nil {
-		_ = s.eventBus.Publish(ctx, contracts.ProposalRespondedEvent{
+		evt := contracts.ProposalRespondedEvent{
 			Data: contracts.ProposalRespondedEventPayload{
 				DealID:            d.ID,
 				TenantID:          d.TenantID,
@@ -1689,7 +1740,10 @@ func (s *DealService) AcceptMyDealProposal(ctx context.Context, accountID, email
 				Action:            "accepted",
 				CustomerAccountID: accountID,
 			},
-		})
+		}
+		if err := s.eventBus.PublishReliable(ctx, evt); err != nil {
+			log.Printf("WARN: failed to enqueue proposal.responded (accepted) for deal=%s proposal=%s: %v", d.ID, proposalID, err)
+		}
 	}
 
 	return d, nil
@@ -1736,7 +1790,7 @@ func (s *DealService) RejectMyDealProposal(ctx context.Context, accountID, email
 	}
 
 	if s.eventBus != nil {
-		_ = s.eventBus.Publish(ctx, contracts.ProposalRespondedEvent{
+		evt := contracts.ProposalRespondedEvent{
 			Data: contracts.ProposalRespondedEventPayload{
 				DealID:            d.ID,
 				TenantID:          d.TenantID,
@@ -1744,7 +1798,10 @@ func (s *DealService) RejectMyDealProposal(ctx context.Context, accountID, email
 				Action:            action,
 				CustomerAccountID: accountID,
 			},
-		})
+		}
+		if err := s.eventBus.PublishReliable(ctx, evt); err != nil {
+			log.Printf("WARN: failed to enqueue proposal.responded (%s) for deal=%s proposal=%s: %v", action, d.ID, proposalID, err)
+		}
 	}
 
 	return d, nil
@@ -1847,6 +1904,29 @@ func (s *DealService) UpdateStatus(ctx context.Context, tenantID, id, brokerID s
 		return nil, err
 	}
 
+	// Forensic trail — every deal status change is auditable for 5 years.
+	// before/after carry only the status fields so the audit row stays
+	// compact (no PII risk here since both are enum values, not user data).
+	audit.Record(ctx, audit.Entry{
+		Action:     "deal.status_changed",
+		EntityType: "Deal",
+		EntityID:   d.ID,
+		Before:     map[string]any{"status": string(oldStatus)},
+		After:      map[string]any{"status": string(status)},
+		Metadata:   map[string]any{"actor_notes": notes},
+	})
+
+	// Business metric: every deal status transition feeds the funnel
+	// dashboards. Time-to-* histograms emit at the moments the deal
+	// crosses the relevant stage so PMs can chart team speed.
+	metrics.IncDealConversion(string(oldStatus), string(status))
+	if status == deal.StatusContract && !d.CreatedAt.IsZero() {
+		metrics.ObserveTimeToContract(time.Since(d.CreatedAt))
+	}
+	if status == deal.StatusConverted && !d.CreatedAt.IsZero() {
+		metrics.ObserveTimeToConversion(time.Since(d.CreatedAt))
+	}
+
 	// Publish DealStatusChanged event
 	if s.eventBus != nil {
 		customerAccountIDs := []string{}
@@ -1871,7 +1951,9 @@ func (s *DealService) UpdateStatus(ctx context.Context, tenantID, id, brokerID s
 			CustomerAccountIDs: customerAccountIDs,
 			Timestamp:          time.Now(),
 		}
-		_ = s.eventBus.Publish(ctx, evt)
+		if err := s.eventBus.PublishReliable(ctx, evt); err != nil {
+			log.Printf("WARN: failed to enqueue deal.status_changed event for deal=%s: %v", d.ID, err)
+		}
 
 		// If deal is CONVERTED, publish DealConvertedEvent for Financial Service
 		if status == deal.StatusConverted {
@@ -1882,7 +1964,9 @@ func (s *DealService) UpdateStatus(ctx context.Context, tenantID, id, brokerID s
 				TenantID:  d.TenantID,
 				Timestamp: time.Now(),
 			}
-			_ = s.eventBus.Publish(ctx, convertedEvt)
+			if err := s.eventBus.PublishReliable(ctx, convertedEvt); err != nil {
+				log.Printf("WARN: failed to enqueue deal.converted event for deal=%s: %v", d.ID, err)
+			}
 		}
 	}
 
@@ -1939,7 +2023,7 @@ func (s *DealService) AddProposal(ctx context.Context, tenantID, dealID, brokerI
 		}
 
 		proposalID := d.Proposals[len(d.Proposals)-1].ID
-		_ = s.eventBus.Publish(ctx, contracts.ProposalSentEvent{
+		evt := contracts.ProposalSentEvent{
 			Data: contracts.ProposalSentEventPayload{
 				DealID:             d.ID,
 				TenantID:           d.TenantID,
@@ -1947,7 +2031,10 @@ func (s *DealService) AddProposal(ctx context.Context, tenantID, dealID, brokerI
 				Value:              value,
 				CustomerAccountIDs: customerAccountIDs,
 			},
-		})
+		}
+		if err := s.eventBus.PublishReliable(ctx, evt); err != nil {
+			log.Printf("WARN: failed to enqueue proposal.sent event for deal=%s proposal=%s: %v", d.ID, proposalID, err)
+		}
 	}
 
 	return d, nil
@@ -1984,7 +2071,7 @@ func (s *DealService) UpdateDueDiligence(ctx context.Context, tenantID, dealID, 
 		if p := d.PrimaryByRole(customerRole); p != nil {
 			accountID = p.AccountID
 		}
-		_ = s.eventBus.Publish(ctx, contracts.DealPartyDueDiligenceUpdatedEvent{
+		evt := contracts.DealPartyDueDiligenceUpdatedEvent{
 			Data: contracts.DealPartyDueDiligenceUpdatedEventPayload{
 				DealID:    d.ID,
 				PartyID:   primary.ID,
@@ -1994,7 +2081,10 @@ func (s *DealService) UpdateDueDiligence(ctx context.Context, tenantID, dealID, 
 				NewStatus: newStatus,
 				UpdatedAt: time.Now().Format(time.RFC3339),
 			},
-		})
+		}
+		if err := s.eventBus.PublishReliable(ctx, evt); err != nil {
+			log.Printf("WARN: failed to enqueue deal.party.due_diligence.updated (primary) for deal=%s party=%s: %v", d.ID, primary.ID, err)
+		}
 	}
 	return d, nil
 }
@@ -2021,7 +2111,7 @@ func (s *DealService) UpdatePartyDueDiligence(ctx context.Context, tenantID, dea
 		if idx := findPartyIndexByID(d.Parties, partyID); idx != -1 {
 			accountID = d.Parties[idx].AccountID
 		}
-		_ = s.eventBus.Publish(ctx, contracts.DealPartyDueDiligenceUpdatedEvent{
+		evt := contracts.DealPartyDueDiligenceUpdatedEvent{
 			Data: contracts.DealPartyDueDiligenceUpdatedEventPayload{
 				DealID:    d.ID,
 				PartyID:   partyID,
@@ -2031,7 +2121,10 @@ func (s *DealService) UpdatePartyDueDiligence(ctx context.Context, tenantID, dea
 				NewStatus: newStatus,
 				UpdatedAt: time.Now().Format(time.RFC3339),
 			},
-		})
+		}
+		if err := s.eventBus.PublishReliable(ctx, evt); err != nil {
+			log.Printf("WARN: failed to enqueue deal.party.due_diligence.updated for deal=%s party=%s: %v", d.ID, partyID, err)
+		}
 	}
 
 	return d, nil
@@ -2733,7 +2826,9 @@ func (s *DealService) InviteSigner(ctx context.Context, tenantID, dealID, broker
 			AccountID:  targetSigner.AccountID,
 			TenantID:   tenantID,
 		}
-		_ = s.eventBus.Publish(ctx, evt)
+		if err := s.eventBus.PublishReliable(ctx, evt); err != nil {
+			log.Printf("WARN: failed to enqueue client.invited event for account=%s: %v", targetSigner.AccountID, err)
+		}
 	}
 
 	return nil

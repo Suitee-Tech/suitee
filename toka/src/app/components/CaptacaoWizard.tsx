@@ -581,7 +581,7 @@ export function CaptacaoWizard({ open, onClose, initialOwnerLeadId }: CaptacaoWi
                   inputMode="numeric"
                   value={formatMoneyBR0(valueCents / 100)}
                   onChange={(e) => {
-                    const val = parseMoneyBR0(e.target.value);
+                    const val = parseMoneyBR0(e.target.value) ?? 0;
                     form.setValue("value_cents", Math.round(val * 100), { shouldValidate: true });
                   }}
                   placeholder="850.000"

@@ -9,7 +9,7 @@
   "scripts": {
     "build": "vite build",
     "dev": "vite",
-    "lint": "tsc -p tsconfig.json --noEmit",
+    "lint": "tsc --build --noEmit",
     "test": "vitest run"
   },
   "dependencies": {

@@ -10,13 +10,14 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/gin-gonic/gin"
 	"github.com/oginoino/toca/pkg/tracing"
 
+	"github.com/oginoino/toca/pkg/audit"
 	"github.com/oginoino/toca/pkg/config"
 	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/health"
+	pkgmw "github.com/oginoino/toca/pkg/middleware"
 	"github.com/oginoino/toca/pkg/storage"
 	"github.com/oginoino/toca/toca-deal/internal/api/v1/routes"
 	"github.com/oginoino/toca/toca-deal/internal/service"
@@ -78,6 +79,11 @@ func main() {
 	defer pgDB.Close()
 	log.Printf("Connected to Postgres database: %s", cfg.Database.Name)
 
+	// Wire the audit recorder once at boot — every audit.Record call in
+	// services lands in audit.events via the service pool. Nil-safe if
+	// pgDB has no service pool configured (dev fallback).
+	audit.SetDefault(audit.NewRecorder(pgDB))
+
 	// Setup EventBus
 	var eventBus events.EventBus
 	var rb *events.RabbitMQEventBus
@@ -104,16 +110,18 @@ func main() {
 
 	// Setup Router
 	r, services := routes.SetupRouter(cfg, pgDB, eventBus, storageService)
+	// RequestID FIRST so trace_id/span_id/request_id are stamped before
+	// tracing or any other middleware runs and so every downstream log
+	// line carries the same id even when the handler returns early.
+	r.Use(pkgmw.RequestID())
 	r.Use(tracing.Middleware("toca-deal"))
 	// Hard ceiling on per-request processing time. Defends against the
 	// downstream "everything hangs at 20s" symptom — if a single handler
 	// (or a transitive DB query / external client) stalls past this
 	// deadline, the context cancels, the in-flight query is aborted and
-	// the request returns 504. Far better than the previous behavior
-	// where a stuck goroutine kept holding its conn while the operator
-	// stared at a spinner. Keep it ABOVE the axios client timeout (20s)
-	// so the client always sees the explicit error.
-	r.Use(requestTimeoutMiddleware(18 * time.Second))
+	// the request returns 504. Keep BELOW the axios client timeout (20s)
+	// so the client sees an explicit 504 before its own timeout fires.
+	r.Use(pkgmw.RequestTimeout(18 * time.Second))
 
 	// Subscribe to signature events from toca-signature so the contract is
 	// updated as signers complete (or refuse) the Clicksign flow. The
@@ -230,6 +238,13 @@ func main() {
 		readiness.Add(health.NewRabbitMQChecker(rb.Channel()))
 	}
 	health.RegisterGin(r, "toca-deal", readiness)
+	// /health/deep performs actual write+read on Postgres so operators can
+	// distinguish "pool answers TCP ping" from "pool can serve queries".
+	deep := health.NewReadinessChecker(health.NewPostgresDeepChecker(pgDB.DB.DB))
+	if rb != nil {
+		deep.Add(health.NewRabbitMQChecker(rb.Channel()))
+	}
+	health.RegisterDeepGin(r, "toca-deal", deep)
 
 	// Start Server
 	srv := &http.Server{
@@ -259,43 +274,3 @@ func main() {
 	log.Println("Server exiting")
 }
 
-// requestTimeoutMiddleware wraps every request context with a hard deadline.
-// When the deadline expires, the context cancels — downstream DB queries
-// abort (database/sql honors ctx.Done()), HTTP clients abort, and the
-// handler returns. The middleware then writes 504 if the handler didn't
-// finish in time.
-//
-// Why this exists: without it, a single hung downstream (slow Clicksign
-// PDF download, pg row lock, stuck RabbitMQ publish) keeps holding a pool
-// connection and a goroutine forever — subsequent requests pile up behind
-// it and the whole service appears to "freeze". A bounded deadline turns
-// "infinite hang" into "fast failure", which is recoverable.
-func requestTimeoutMiddleware(timeout time.Duration) gin.HandlerFunc {
-	return func(c *gin.Context) {
-		ctx, cancel := context.WithTimeout(c.Request.Context(), timeout)
-		defer cancel()
-		c.Request = c.Request.WithContext(ctx)
-
-		done := make(chan struct{})
-		go func() {
-			defer close(done)
-			c.Next()
-		}()
-
-		select {
-		case <-done:
-			// Handler finished within budget — nothing to do.
-		case <-ctx.Done():
-			// Deadline hit before the handler returned. Cancel propagates
-			// to the in-flight work; we surface 504 to the caller. If the
-			// handler later tries to write to the ResponseWriter it'll
-			// fail silently — gin's writer detects the abort.
-			if !c.Writer.Written() {
-				c.AbortWithStatusJSON(http.StatusGatewayTimeout, gin.H{
-					"error":   "request timeout",
-					"timeout": timeout.String(),
-				})
-			}
-		}
-	}
-}

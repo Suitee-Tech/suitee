@@ -58,9 +58,9 @@ const (
 type Lead struct {
 	ID              string     `bson:"_id" validate:"required"`
 	DisplayID       string     `bson:"display_id,omitempty"`
-	Name            string     `bson:"name" validate:"required"`
-	Email           string     `bson:"email" validate:"required,email"`
-	Phone           string     `bson:"phone" validate:"required"`
+	Name            string     `bson:"name" validate:"required" pii:"name"`
+	Email           string     `bson:"email" validate:"required,email" pii:"email"`
+	Phone           string     `bson:"phone" validate:"required" pii:"phone"`
 	Avatar          string     `bson:"avatar,omitempty"`
 	Source          LeadSource `bson:"source" validate:"required"`
 	Status          LeadStatus `bson:"status" validate:"required"`

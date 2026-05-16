@@ -11,6 +11,7 @@ import (
 	"github.com/oginoino/toca/pkg/logger"
 	"github.com/oginoino/toca/toca-comm/internal/domain/message"
 	"github.com/oginoino/toca/toca-comm/internal/domain/notification"
+	"github.com/oginoino/toca/toca-comm/internal/repository"
 )
 
 type EventConsumer struct {
@@ -19,6 +20,11 @@ type EventConsumer struct {
 	inAppService       *InAppNotificationService
 	externalDispatcher ExternalChannelDispatcher
 	authClient         *clients.AuthClient
+	// sentExternals dedupes external dispatches (WhatsApp/SMS/Email) so
+	// RabbitMQ redeliveries don't fan out duplicate messages to recipients.
+	// Nil-safe: when not wired (tests), the helpers fall back to direct
+	// dispatch without the dedup check.
+	sentExternals repository.SentExternalsRepository
 }
 
 func dealStatusLabel(status string) string {
@@ -85,6 +91,54 @@ func NewEventConsumer(eventBus events.EventBus, msgService *MessageService, inAp
 		inAppService:       inAppService,
 		externalDispatcher: &NoopExternalDispatcher{},
 		authClient:         clients.NewAuthClient(),
+	}
+}
+
+// WithSentExternalsRepo wires the dedup repo for external dispatches.
+// Optional — if not set, external dispatch is performed unconditionally
+// (matches previous behavior, kept for tests that don't wire a DB).
+func (c *EventConsumer) WithSentExternalsRepo(repo repository.SentExternalsRepository) *EventConsumer {
+	c.sentExternals = repo
+	return c
+}
+
+// dispatchExternalIdempotent gates an external dispatch (WhatsApp/SMS/Email)
+// behind comm.sent_externals so RabbitMQ redeliveries of the same source
+// event don't fan out duplicate messages. Falls back to direct dispatch
+// when the dedup repo isn't wired (tests).
+//
+// eventID:   the source event's unique id (evt.EventID())
+// channel:   "whatsapp" | "sms" | "email"
+// recipient: identifier the dispatcher needs (account_id, broker_id, phone)
+//            — combined with channel + eventID as the dedup key
+// tenantID:  for RLS + multi-tenant analytics
+// dispatch:  the actual dispatcher call. Only invoked when this is the
+//            first delivery for (eventID, channel, recipient).
+func (c *EventConsumer) dispatchExternalIdempotent(ctx context.Context, eventID, channel, recipient, tenantID string, dispatch func() error) {
+	if dispatch == nil {
+		return
+	}
+	if c.sentExternals == nil || eventID == "" || recipient == "" {
+		// No dedup repo wired or no usable key — preserve legacy behavior.
+		if err := dispatch(); err != nil {
+			logger.Warn("external dispatch failed", "channel", channel, "recipient", recipient, "error", err.Error())
+		}
+		return
+	}
+	first, err := c.sentExternals.RegisterIfFirst(ctx, eventID, channel, recipient, tenantID)
+	if err != nil {
+		// Registration failed — log and SKIP dispatch. Better to under-deliver
+		// once (recoverable via reconcile job) than to over-deliver
+		// uncontrollably on a stuck DB.
+		logger.Warn("sent_externals register failed; skipping dispatch", "channel", channel, "recipient", recipient, "event_id", eventID, "error", err.Error())
+		return
+	}
+	if !first {
+		// Already dispatched for this event/channel/recipient — skip.
+		return
+	}
+	if err := dispatch(); err != nil {
+		logger.Warn("external dispatch failed", "channel", channel, "recipient", recipient, "event_id", eventID, "error", err.Error())
 	}
 }
 
@@ -618,11 +672,17 @@ func (c *EventConsumer) Start(ctx context.Context) error {
 			key := strings.ToLower(strings.TrimSpace(ch))
 			switch key {
 			case "whatsapp":
-				_ = c.externalDispatcher.DispatchWhatsApp(ctx, payload.TenantID, payload.BrokerID, "Novo Lead Atribuído", fmt.Sprintf("Lead %s", payload.LeadID))
+				c.dispatchExternalIdempotent(ctx, evt.EventID(), "whatsapp", payload.BrokerID, payload.TenantID, func() error {
+					return c.externalDispatcher.DispatchWhatsApp(ctx, payload.TenantID, payload.BrokerID, "Novo Lead Atribuído", fmt.Sprintf("Lead %s", payload.LeadID))
+				})
 			case "sms":
-				_ = c.externalDispatcher.DispatchSMS(ctx, payload.TenantID, payload.BrokerID, fmt.Sprintf("Novo lead: %s", payload.LeadID))
+				c.dispatchExternalIdempotent(ctx, evt.EventID(), "sms", payload.BrokerID, payload.TenantID, func() error {
+					return c.externalDispatcher.DispatchSMS(ctx, payload.TenantID, payload.BrokerID, fmt.Sprintf("Novo lead: %s", payload.LeadID))
+				})
 			case "e-mail", "email":
-				_ = c.externalDispatcher.DispatchEmail(ctx, payload.TenantID, payload.BrokerID, "Novo Lead Atribuído", fmt.Sprintf("<p>Novo lead: %s</p>", payload.LeadID))
+				c.dispatchExternalIdempotent(ctx, evt.EventID(), "email", payload.BrokerID, payload.TenantID, func() error {
+					return c.externalDispatcher.DispatchEmail(ctx, payload.TenantID, payload.BrokerID, "Novo Lead Atribuído", fmt.Sprintf("<p>Novo lead: %s</p>", payload.LeadID))
+				})
 			}
 		}
 
@@ -718,10 +778,18 @@ func (c *EventConsumer) Start(ctx context.Context) error {
 		case "redirect_team":
 			return nil
 		case "notify_whatsapp":
-			_ = c.externalDispatcher.DispatchWhatsApp(ctx, payload.TenantID, "", "SLA Violado", fmt.Sprintf("Lead %s", payload.LeadID))
+			// Synthetic recipient for tenant-wide SLA alerts (no specific
+			// broker assigned) — uses tenant_id so the dedup key is stable
+			// across redeliveries while still allowing per-tenant fan-out.
+			c.dispatchExternalIdempotent(ctx, evt.EventID(), "whatsapp", "tenant:"+payload.TenantID, payload.TenantID, func() error {
+				return c.externalDispatcher.DispatchWhatsApp(ctx, payload.TenantID, "", "SLA Violado", fmt.Sprintf("Lead %s", payload.LeadID))
+			})
 		case "auto_assign_supervisor":
 			if c.eventBus != nil {
-				_ = c.eventBus.Publish(ctx, LeadSupervisorRequiredEvent{LeadID: payload.LeadID, TenantID: payload.TenantID})
+				evt := LeadSupervisorRequiredEvent{LeadID: payload.LeadID, TenantID: payload.TenantID}
+				if err := c.eventBus.PublishReliable(ctx, evt); err != nil {
+					logger.FromContext(ctx).Warn("failed to enqueue lead.supervisor_required event", "lead_id", payload.LeadID, "error", err)
+				}
 			}
 		}
 

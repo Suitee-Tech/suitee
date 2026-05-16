@@ -14,6 +14,7 @@ import (
 	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/health"
+	pkgmw "github.com/oginoino/toca/pkg/middleware"
 	"github.com/oginoino/toca/pkg/tracing"
 	"github.com/oginoino/toca/toca-signature/internal/api/v1/routes"
 	"github.com/oginoino/toca/toca-signature/internal/clicksign"
@@ -112,13 +113,20 @@ func main() {
 		WebhookService:  webhookService,
 		EnvelopeService: envelopeService,
 	})
+	r.Use(pkgmw.RequestID())
 	r.Use(tracing.Middleware("toca-signature"))
+	r.Use(pkgmw.RequestTimeout(0))
 
 	readiness := health.NewReadinessChecker(health.NewPostgresChecker(pgDB.DB.DB))
 	if rb != nil {
 		readiness.Add(health.NewRabbitMQChecker(rb.Channel()))
 	}
 	health.RegisterGin(r, "toca-signature", readiness)
+	deep := health.NewReadinessChecker(health.NewPostgresDeepChecker(pgDB.DB.DB))
+	if rb != nil {
+		deep.Add(health.NewRabbitMQChecker(rb.Channel()))
+	}
+	health.RegisterDeepGin(r, "toca-signature", deep)
 
 	srv := &http.Server{
 		Addr:    ":" + cfg.Port,

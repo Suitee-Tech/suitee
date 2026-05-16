@@ -18,9 +18,10 @@ var (
 )
 
 func init() {
-	defaultLogger = slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{
+	base := slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{
 		Level: slog.LevelInfo,
-	}))
+	})
+	defaultLogger = slog.New(NewContextHandler(base))
 	slog.SetDefault(defaultLogger)
 }
 
@@ -36,7 +37,10 @@ func Setup(cfg Config) {
 		handler = slog.NewJSONHandler(os.Stdout, opts)
 	}
 
-	defaultLogger = slog.New(handler)
+	// Wrap with ContextHandler so every *Context call automatically
+	// inherits trace_id / request_id / tenant_id / user_id. The wrapper
+	// is no-op for callers that pass context.Background() or nil.
+	defaultLogger = slog.New(NewContextHandler(handler))
 	slog.SetDefault(defaultLogger)
 }
 
@@ -60,10 +64,35 @@ func Warn(msg string, args ...any) {
 	defaultLogger.Warn(msg, args...)
 }
 
+// InfoContext / ErrorContext / WarnContext / DebugContext route the call
+// through slog.Record's context-aware path so ContextHandler can inject
+// trace_id, request_id, tenant_id and user_id automatically. Prefer
+// these in handlers / services where a ctx is available.
+func InfoContext(ctx context.Context, msg string, args ...any) {
+	defaultLogger.InfoContext(ctx, msg, args...)
+}
+
+func ErrorContext(ctx context.Context, msg string, args ...any) {
+	defaultLogger.ErrorContext(ctx, msg, args...)
+}
+
+func WarnContext(ctx context.Context, msg string, args ...any) {
+	defaultLogger.WarnContext(ctx, msg, args...)
+}
+
+func DebugContext(ctx context.Context, msg string, args ...any) {
+	defaultLogger.DebugContext(ctx, msg, args...)
+}
+
 func With(args ...any) *Logger {
 	return defaultLogger.With(args...)
 }
 
+// FromContext returns the package logger. The handler already pulls
+// per-request attributes from ctx, so the same logger value is enough —
+// callers must use *Context methods (InfoContext, etc.) to keep that
+// correlation, otherwise the ctx is dropped and the attributes don't
+// appear.
 func FromContext(ctx context.Context) *Logger {
 	return defaultLogger
 }

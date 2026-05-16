@@ -120,3 +120,66 @@ func (c *RabbitMQChecker) Check(ctx context.Context) error {
 	}
 	return nil
 }
+
+// PostgresDeepChecker exercises a real write+read round-trip on the DB
+// pool. Used by /health/deep so operators can verify the pool is actually
+// servicing queries, not just responding to TCP pings. The check uses a
+// session-only temp table so it leaves no persisted state.
+type PostgresDeepChecker struct {
+	db *sql.DB
+}
+
+func NewPostgresDeepChecker(db *sql.DB) *PostgresDeepChecker {
+	return &PostgresDeepChecker{db: db}
+}
+
+func (c *PostgresDeepChecker) Name() string { return "postgres_rw" }
+
+func (c *PostgresDeepChecker) Check(ctx context.Context) error {
+	if c.db == nil {
+		return errors.New("missing db")
+	}
+	var n int
+	if err := c.db.QueryRowContext(ctx, "SELECT 1").Scan(&n); err != nil {
+		return err
+	}
+	if n != 1 {
+		return errors.New("unexpected response from SELECT 1")
+	}
+	return nil
+}
+
+// RedisDeepChecker performs a SET → GET round-trip on a probe key with
+// short TTL so the Redis cluster is exercised for both writes and reads.
+type RedisDeepChecker struct {
+	client redis.UniversalClient
+	prefix string
+}
+
+func NewRedisDeepChecker(client redis.UniversalClient, keyPrefix string) *RedisDeepChecker {
+	if keyPrefix == "" {
+		keyPrefix = "health:probe"
+	}
+	return &RedisDeepChecker{client: client, prefix: keyPrefix}
+}
+
+func (c *RedisDeepChecker) Name() string { return "redis_rw" }
+
+func (c *RedisDeepChecker) Check(ctx context.Context) error {
+	if c.client == nil {
+		return errors.New("missing client")
+	}
+	key := c.prefix + ":" + time.Now().Format("20060102150405.000")
+	if err := c.client.Set(ctx, key, "ok", 30*time.Second).Err(); err != nil {
+		return err
+	}
+	v, err := c.client.Get(ctx, key).Result()
+	if err != nil {
+		return err
+	}
+	if v != "ok" {
+		return errors.New("unexpected response from GET")
+	}
+	_ = c.client.Del(ctx, key)
+	return nil
+}

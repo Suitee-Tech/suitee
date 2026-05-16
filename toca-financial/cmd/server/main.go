@@ -11,12 +11,14 @@ import (
 
 	"github.com/oginoino/toca/pkg/tracing"
 
+	"github.com/oginoino/toca/pkg/audit"
 	"github.com/oginoino/toca/pkg/clients"
 	"github.com/oginoino/toca/pkg/config"
 	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/health"
 	"github.com/oginoino/toca/pkg/logger"
+	pkgmw "github.com/oginoino/toca/pkg/middleware"
 	"github.com/oginoino/toca/toca-financial/internal/api/v1/routes"
 	"github.com/oginoino/toca/toca-financial/internal/repository"
 	"github.com/oginoino/toca/toca-financial/internal/service"
@@ -71,6 +73,9 @@ func main() {
 	}
 	defer pgDB.Close()
 	logger.Info("Connected to Postgres database", "name", cfg.Database.Name)
+
+	// Audit recorder for Rental + Invoice mutations.
+	audit.SetDefault(audit.NewRecorder(pgDB))
 
 	// Setup Services (needed for event handler)
 	commRepo := repository.NewCommissionPostgresRepository(pgDB)
@@ -178,7 +183,9 @@ func main() {
 
 	// Setup Router
 	r := routes.SetupRouter(cfg, pgDB, eventBus, delinquencyService)
+	r.Use(pkgmw.RequestID())
 	r.Use(tracing.Middleware("toca-financial"))
+	r.Use(pkgmw.RequestTimeout(0))
 	if rb != nil {
 		events.RegisterDLQAdminRoutes(r, rb)
 	}
@@ -187,6 +194,11 @@ func main() {
 		readiness.Add(health.NewRabbitMQChecker(rb.Channel()))
 	}
 	health.RegisterGin(r, "toca-financial", readiness)
+	deep := health.NewReadinessChecker(health.NewPostgresDeepChecker(pgDB.DB.DB))
+	if rb != nil {
+		deep.Add(health.NewRabbitMQChecker(rb.Channel()))
+	}
+	health.RegisterDeepGin(r, "toca-financial", deep)
 
 	// Start Server
 	srv := &http.Server{

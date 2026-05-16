@@ -63,7 +63,7 @@ export function PartyRepresentationPanel({
  const canSave =
   !!party &&
   (type === "" ||
-   (type !== "" && representativeId && availableRepresentatives.some((p) => p.id === representativeId)));
+   (!!representativeId && availableRepresentatives.some((p) => p.id === representativeId)));
 
  return (
   <ExpandableSidePanel

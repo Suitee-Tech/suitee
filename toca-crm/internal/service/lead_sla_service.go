@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"log"
 	"time"
 
 	"github.com/google/uuid"
@@ -99,10 +100,13 @@ func (s *LeadSLAService) CheckSLAViolations(ctx context.Context) error {
 
 					// Trigger re-assignment via event
 					if s.eventBus != nil {
-						_ = s.eventBus.Publish(tenantCtx, LeadCreatedEvent{
+						evt := LeadCreatedEvent{
 							LeadID:   l.ID,
 							TenantID: l.TenantID,
-						})
+						}
+						if err := s.eventBus.PublishReliable(tenantCtx, evt); err != nil {
+							log.Printf("WARN: failed to enqueue lead.created (sla re-assignment) for lead=%s: %v", l.ID, err)
+						}
 					}
 				}
 			}
@@ -121,14 +125,17 @@ func (s *LeadSLAService) triggerEscalation(ctx context.Context, l *lead.Lead, cf
 	l.EscalationLevel++
 	_ = s.leadRepo.Update(ctx, l)
 
-	_ = s.eventBus.Publish(ctx, LeadEscalatedEvent{
+	evt := LeadEscalatedEvent{
 		LeadID:    l.ID,
 		TenantID:  l.TenantID,
 		Action:    step.Action,
 		Level:     level,
 		StepLabel: step.Label,
 		StepID:    step.ID,
-	})
+	}
+	if err := s.eventBus.PublishReliable(ctx, evt); err != nil {
+		log.Printf("WARN: failed to enqueue lead.escalated event for lead=%s: %v", l.ID, err)
+	}
 
 	if s.auditRepo != nil {
 		_ = s.auditRepo.Create(ctx, &lead.RouletteAuditEntry{

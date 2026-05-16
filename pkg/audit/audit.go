@@ -1,0 +1,216 @@
+// Package audit writes append-only forensic records of mutations across
+// services. Designed for compliance (LGPD Art. 37/38) and incident
+// forensics — every write to audit.events is preserved for 5 years by
+// the table's monthly partitioning + retention policy.
+//
+// Typical usage from a service method:
+//
+//	audit.Record(ctx, audit.Entry{
+//	    Action:     "update",
+//	    EntityType: "Deal",
+//	    EntityID:   d.ID,
+//	    Before:     audit.Snapshot(oldDeal, "status", "value"),
+//	    After:      audit.Snapshot(newDeal, "status", "value"),
+//	})
+//
+// The helper pulls tenant_id, actor_id, request_id and trace_id from the
+// context automatically. PII fields (email/phone/cpf) MUST be filtered
+// out of Before/After by the caller — usually via pkg/pii.MaskForLog
+// before passing to Snapshot — because audit.events is retained for 5y
+// and a leak there persists past LGPD anonymization requests.
+package audit
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"sync"
+
+	pkgctx "github.com/oginoino/toca/pkg/context"
+	"github.com/oginoino/toca/pkg/database"
+	"github.com/oginoino/toca/pkg/logger"
+	"go.opentelemetry.io/otel/trace"
+)
+
+// Entry is the audit record payload. tenant_id, actor_id, request_id and
+// trace_id are filled by Record from the context — callers only supply
+// the domain-specific fields.
+type Entry struct {
+	Action     string         // "create" | "update" | "delete" | "soft_delete" | domain-specific (e.g. "contract.sign")
+	EntityType string         // canonical domain noun, capitalised
+	EntityID   string         // primary key as string
+	Before     map[string]any // pre-mutation snapshot, optional
+	After      map[string]any // post-mutation snapshot, optional
+	Metadata   map[string]any // extra context (e.g. "source": "webhook")
+}
+
+var (
+	defaultRecorder *Recorder
+	defaultMu       sync.RWMutex
+)
+
+// Recorder writes audit entries against a Postgres pool. Single instance
+// per process — services set the global via SetDefault at boot.
+type Recorder struct {
+	db *database.PostgresDB
+}
+
+// NewRecorder returns a Recorder bound to the given pool. Pass nil to
+// disable persistence (the package falls back to structured logging
+// only, which keeps tests + dev environments hassle-free).
+func NewRecorder(db *database.PostgresDB) *Recorder {
+	return &Recorder{db: db}
+}
+
+// SetDefault wires the global Recorder used by package-level Record().
+// Idempotent and safe to call from each service's main.go.
+func SetDefault(r *Recorder) {
+	defaultMu.Lock()
+	defaultRecorder = r
+	defaultMu.Unlock()
+}
+
+// Record persists one audit entry using the global Recorder. Errors are
+// logged but never returned — auditing must not block the business path.
+// When no Recorder is wired (tests, dev), only the structured log is
+// produced.
+func Record(ctx context.Context, e Entry) {
+	defaultMu.RLock()
+	r := defaultRecorder
+	defaultMu.RUnlock()
+
+	tenantID, _ := pkgctx.GetTenantID(ctx)
+	actorID, _ := pkgctx.GetAccountID(ctx)
+	requestID := pkgctx.GetRequestID(ctx)
+	var traceID string
+	if sc := trace.SpanFromContext(ctx).SpanContext(); sc.IsValid() {
+		traceID = sc.TraceID().String()
+	}
+
+	if e.Metadata == nil {
+		e.Metadata = map[string]any{}
+	}
+	if requestID != "" {
+		e.Metadata["request_id"] = requestID
+	}
+	if traceID != "" {
+		e.Metadata["trace_id"] = traceID
+	}
+
+	// Always log — operators can grep the structured log even when the
+	// DB is unavailable. Tagged with event=audit.recorded so the audit
+	// trail is separable from generic info logs.
+	logger.InfoContext(ctx, "audit.recorded",
+		"event", "audit.recorded",
+		"audit_action", e.Action,
+		"entity_type", e.EntityType,
+		"entity_id", e.EntityID,
+	)
+
+	if r == nil || r.db == nil || r.db.ServicePool == nil {
+		return
+	}
+	beforeJSON, _ := json.Marshal(e.Before)
+	afterJSON, _ := json.Marshal(e.After)
+	metaJSON, _ := json.Marshal(e.Metadata)
+
+	actorType := "user"
+	if actorID == "" {
+		actorType = "service"
+	}
+
+	var tid any = nil
+	if tenantID != "" {
+		tid = tenantID
+	}
+	var aid any = nil
+	if actorID != "" {
+		aid = actorID
+	}
+
+	const query = `
+		INSERT INTO audit.events
+		    (tenant_id, actor_id, actor_type, action, entity_type, entity_id, before, after, metadata)
+		VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8::jsonb, $9::jsonb)
+	`
+	if _, err := r.db.ServicePool.Exec(ctx, query,
+		tid, aid, actorType, e.Action, e.EntityType, e.EntityID,
+		string(beforeJSON), string(afterJSON), string(metaJSON),
+	); err != nil {
+		// Audit failure is logged but never returned. A flaky audit
+		// pipeline shouldn't break user-facing writes; the structured
+		// log emitted above is the recovery hook (operators can replay
+		// from log into audit.events if needed).
+		logger.ErrorContext(ctx, "audit insert failed",
+			"event", "audit.write_failed",
+			"audit_action", e.Action,
+			"entity_type", e.EntityType,
+			"entity_id", e.EntityID,
+			"error", err.Error(),
+		)
+	}
+}
+
+// Snapshot picks the named fields from a struct (via JSON marshalling)
+// and returns them as a map suitable for Before/After. This keeps audit
+// blobs small and predictable instead of dumping the whole aggregate.
+//
+// Why JSON: avoids reflection over arbitrary struct tags + keeps the
+// shape stable across Go versions. Performance is fine for audit
+// purposes (we're talking dozens of writes per request, not thousands).
+func Snapshot(v any, fields ...string) map[string]any {
+	if v == nil {
+		return nil
+	}
+	raw, err := json.Marshal(v)
+	if err != nil {
+		return map[string]any{"_snapshot_error": err.Error()}
+	}
+	var full map[string]any
+	if err := json.Unmarshal(raw, &full); err != nil {
+		return map[string]any{"_snapshot_error": err.Error()}
+	}
+	if len(fields) == 0 {
+		return full
+	}
+	picked := make(map[string]any, len(fields))
+	for _, f := range fields {
+		if v, ok := full[f]; ok {
+			picked[f] = v
+		}
+	}
+	return picked
+}
+
+// Diff returns only fields whose value changed between two snapshots.
+// Convenient for update audit entries when callers only want the deltas.
+func Diff(before, after map[string]any) map[string]any {
+	if len(before) == 0 {
+		return after
+	}
+	if len(after) == 0 {
+		return before
+	}
+	diff := map[string]any{}
+	for k, v := range after {
+		if !equalAny(before[k], v) {
+			diff[k] = map[string]any{
+				"before": before[k],
+				"after":  v,
+			}
+		}
+	}
+	return diff
+}
+
+func equalAny(a, b any) bool {
+	ja, _ := json.Marshal(a)
+	jb, _ := json.Marshal(b)
+	return string(ja) == string(jb)
+}
+
+// String is a debug helper that pretty-prints an entry (useful in tests).
+func (e Entry) String() string {
+	b, _ := json.MarshalIndent(e, "", "  ")
+	return fmt.Sprintf("audit.Entry%s", string(b))
+}

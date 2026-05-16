@@ -1705,6 +1705,7 @@ export function LeadDetails() {
       {/* ── Deal Creation Modal ────────────────────────────────── */}
       {isCreatingDeal && (
         <EsteiraDealModal
+          open={isCreatingDeal}
           onClose={() => {
             setIsCreatingDeal(false);
           }}

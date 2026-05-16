@@ -38,7 +38,24 @@ jobs:
 
       - name: Test
         working-directory: ${{ matrix.module }}
-        run: go test ./...
+        run: go test -coverprofile=cover.out -covermode=atomic ./...
+
+      - name: Coverage report
+        working-directory: ${{ matrix.module }}
+        run: |
+          if [ -f cover.out ]; then
+            go tool cover -func=cover.out | tail -20
+            pct=$(go tool cover -func=cover.out | grep total: | awk '{print $3}' | tr -d '%')
+            echo "::notice title=Coverage::Module ${{ matrix.module }} = ${pct}%"
+            echo "MODULE_COVERAGE=${pct}" >> $GITHUB_ENV
+          fi
+
+      - name: Upload coverage
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-${{ matrix.module }}
+          path: ${{ matrix.module }}/cover.out
+          if-no-files-found: ignore
 
       - name: Lint
         uses: golangci/golangci-lint-action@v6

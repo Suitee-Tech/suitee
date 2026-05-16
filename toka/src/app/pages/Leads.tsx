@@ -664,8 +664,10 @@ function NewLeadPanel({
  }, [user, setValue, isRouletteEnabled]);
 
  const selectedBrokerId = watch("agentId");
- const selectedBroker = displayAgents.find(a => a.id === selectedBrokerId) || 
- (selectedBrokerId === user?.id ? { id: user.id, name: user.fullname || `${user.firstname || ''} ${user.lastname || ''}`.trim() || 'Você' } : undefined);
+ const selectedBroker = displayAgents.find(a => a.id === selectedBrokerId) ||
+ (user && selectedBrokerId === user.id
+ ? { id: user.id, name: user.fullname || `${user.firstname || ''} ${user.lastname || ''}`.trim() || 'Você', avatar: user.avatar_url }
+ : undefined);
  const selectedPropertyId = watch("property");
  const selectedProperty = properties.find(p => p.id === selectedPropertyId);
  const watchName = watch("name");

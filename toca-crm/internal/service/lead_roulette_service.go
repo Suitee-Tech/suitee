@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log"
 	"math/rand"
 	"reflect"
 	"strings"
@@ -31,9 +32,11 @@ func (s *LeadRouletteService) publishAsync(ctx context.Context, evt events.Event
 		return
 	}
 	go func() {
-		ctx2, cancel := context.WithTimeout(ctx, 2*time.Second)
+		ctx2, cancel := context.WithTimeout(ctx, 5*time.Second)
 		defer cancel()
-		_ = s.eventBus.Publish(ctx2, evt)
+		if err := s.eventBus.PublishReliable(ctx2, evt); err != nil {
+			log.Printf("WARN: failed to enqueue %s event: %v", evt.Name(), err)
+		}
 	}()
 }
 
