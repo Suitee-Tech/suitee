@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { generateValidCnpj } from './fixtures/api';
 
 const API_URL = process.env.E2E_API_URL || 'http://localhost:8080/api/v1';
 
@@ -54,7 +55,7 @@ test.describe.serial('Authentication Flow', () => {
       data: {
         name: 'E2E Test Imobiliaria',
         legal_name: 'E2E Test Imobiliaria LTDA',
-        tax_id: `${Date.now()}`.slice(-14).padStart(14, '0'),
+        tax_id: generateValidCnpj(),
         email: `company-${Date.now()}@test.com`,
         phone: '11999999999',
         type: 'company',
