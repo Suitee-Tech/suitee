@@ -19,7 +19,7 @@ const TEST_COMPANY = {
     id: 'mci-company-id',
     name: 'MCI Imóveis',
     legal_name: 'MCI Imóveis LTDA',
-    tax_id: '12345678000190',
+    tax_id: '11222333000181',
     email: 'contato@mci.com.br',
     phone: '11999998888',
     type: 'imobiliaria',

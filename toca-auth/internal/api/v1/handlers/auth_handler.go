@@ -718,7 +718,12 @@ func (h *AuthHandler) UpdateCompany(c *gin.Context) {
 	}
 
 	if err := h.companyService.UpdateCompanyAccount(c.Request.Context(), companyID, &comp); err != nil {
-		response.InternalServerError(c, err.Error())
+		if err.Error() == "company account not found" {
+			response.NotFound(c, "Empresa não encontrada.")
+			return
+		}
+		logger.FromContext(c.Request.Context()).Error("update company failed", "error", err, "company_id", companyID)
+		response.InternalServerError(c, "Não conseguimos atualizar a empresa agora.")
 		return
 	}
 

@@ -13,8 +13,9 @@ const TEST_USER = {
 const VALID = {
   name: 'Lumière Imóveis',
   legal_name: 'Lumière Negócios Imobiliários Ltda',
-  taxIdDigits: '12345678000190',
-  taxIdMasked: '12.345.678/0001-90',
+  // CNPJ válido com dígitos verificadores corretos (test fixture). 11.222.333/0001-81
+  taxIdDigits: '11222333000181',
+  taxIdMasked: '11.222.333/0001-81',
   phoneDigits: '11999998888',
   phoneMasked: '(11) 99999-8888',
   cepDigits: '01310100',
