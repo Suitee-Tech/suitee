@@ -116,6 +116,10 @@ func (h *BrokerHandler) Create(c *gin.Context) {
 		return
 	}
 
+	// Notifica downstream (toca-comm → WebSocket) que um corretor foi criado, para que
+	// clientes refaçam fetch sem esperar revalidate on focus.
+	h.publishBrokerChanged(c, b)
+
 	response.Created(c, "Broker created successfully", dto.MapBrokerToDTO(b))
 }
 
@@ -440,10 +444,49 @@ func (h *BrokerHandler) Delete(c *gin.Context) {
 		return
 	}
 
+	// Captura o estado anterior para que o evento de "remoção" preserve os labels
+	// (downstream consumers podem precisar do nome/avatar para limpar projeções).
+	existing, _ := h.repo.GetByID(c.Request.Context(), id)
+	if existing != nil && existing.TenantID != tenantID {
+		existing = nil // safety: não vazar dados entre tenants no evento
+	}
+
 	if err := h.repo.Delete(c.Request.Context(), id, tenantID); err != nil {
 		response.InternalServerError(c, err.Error())
 		return
 	}
 
+	// Sinaliza a remoção via BrokerUpdatedEvent com Active=false. Os clientes WebSocket
+	// vão simplesmente refazer fetch — não precisamos de um EventName separado.
+	if existing != nil {
+		existing.Active = false
+		h.publishBrokerChanged(c, existing)
+	}
+
 	response.Success(c, "Broker deleted successfully", nil)
+}
+
+// publishBrokerChanged emite o evento `broker.updated` para o RabbitMQ. Falha do publish
+// é apenas logada — a mutação principal já foi commitada e os clientes têm o revalidate
+// on focus como fallback se o broadcast não chegar.
+func (h *BrokerHandler) publishBrokerChanged(c *gin.Context, b *broker.Broker) {
+	if h.eventBus == nil || b == nil {
+		return
+	}
+	evt := contracts.BrokerUpdatedEvent{
+		Data: contracts.BrokerUpdatedEventPayload{
+			BrokerID:  b.ID,
+			TenantID:  b.TenantID,
+			Name:      b.Name,
+			Role:      b.Role,
+			Email:     b.Email,
+			Avatar:    b.Avatar,
+			Active:    b.Active,
+			Paused:    b.Paused,
+			UpdatedAt: time.Now().UTC().Format(time.RFC3339),
+		},
+	}
+	if err := h.eventBus.PublishReliable(c.Request.Context(), evt); err != nil {
+		log.Printf("WARN: failed to enqueue broker.updated event for broker=%s: %v", b.ID, err)
+	}
 }

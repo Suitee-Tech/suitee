@@ -1,5 +1,6 @@
 import api, { setAccessToken } from './api';
 import { supabase } from '../../lib/supabase';
+import { clearAgentsCache } from '../lib/agentsCache';
 
 export interface Company {
  id: string;
@@ -169,6 +170,9 @@ export const logout = async (): Promise<void> => {
   } catch {}
   setAccessToken(null);
   localStorage.removeItem('current_company_id');
+  // Limpa caches de sessão (corretores etc.) para não vazar entre logins diferentes
+  // ou entre tenants em ambientes compartilhados.
+  clearAgentsCache();
 };
 
 export const forgotPassword = async (email: string): Promise<void> => {

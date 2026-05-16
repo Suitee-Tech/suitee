@@ -793,6 +793,49 @@ export function CRMProvider({ children }: { children: ReactNode }) {
     };
   }, [isAuthenticated, user?.current_company_id, permissionsLoading]);
 
+  // Revalida a lista de corretores quando a aba volta a ficar visível (padrão SWR-lite).
+  // Cobre o caso em que o usuário edita membros em outra aba (ou em /configuracoes) e volta
+  // para /leads — sem precisar reload manual. Throttle de 30s evita refetch excessivo quando
+  // o usuário fica alternando rapidamente entre janelas.
+  useEffect(() => {
+    if (!isAuthenticated || !user?.current_company_id || permissionsLoading) return;
+    if (!can('brokers:read')) return;
+
+    let lastRefetchAt = Date.now();
+    const MIN_INTERVAL_MS = 30 * 1000;
+
+    const onVisibilityChange = () => {
+      if (typeof document === 'undefined' || document.visibilityState !== 'visible') return;
+      const now = Date.now();
+      if (now - lastRefetchAt < MIN_INTERVAL_MS) return;
+      lastRefetchAt = now;
+      fetchBrokers().catch(() => {
+        // fetchBrokers já trata seus próprios erros — só ignoramos aqui.
+      });
+    };
+
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    window.addEventListener('focus', onVisibilityChange);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      window.removeEventListener('focus', onVisibilityChange);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isAuthenticated, user?.current_company_id, permissionsLoading, can]);
+
+  // WebSocket: o backend publica `broker_changed` (mapeado de `broker.updated` em toca-comm)
+  // sempre que um corretor é criado/editado/removido. Reagimos chamando `fetchBrokers()`
+  // diretamente — o próprio fetchBrokers já é tolerante a re-entrância (cache + retry) e
+  // bursts curtos são absorvidos pelo navegador. Fecha a janela de inconsistência que
+  // restava entre o revalidate-on-focus (30s).
+  const handleBrokerChanged = useCallback(() => {
+    if (!isAuthenticated || !user?.current_company_id || permissionsLoading) return;
+    if (!can('brokers:read')) return;
+    fetchBrokers().catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isAuthenticated, user?.current_company_id, permissionsLoading, can]);
+  useWsSubscription('broker_changed', handleBrokerChanged);
+
   const appointmentTypes: AppointmentType[] = ["Visita", "Reuniao", "Reunião", "Ligacao", "Assinatura", "Vistoria", "Lembrete", "Outro"];
  const appointmentStatuses: AppointmentStatus[] = ["Pendente", "Confirmado", "Concluido", "Cancelado", "Reagendado", "Agendado"];
  const defaultPriority: AppointmentPriority = "Media";
