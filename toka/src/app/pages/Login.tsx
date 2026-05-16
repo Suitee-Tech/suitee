@@ -272,16 +272,26 @@ export function Login() {
    return () => { cancelled = true; };
  }, [debouncedPhone, isLogin, step]);
 
- // Whether the "Continuar" button should be disabled. Only gates on Step 1 of the signup wizard.
+ // Whether the "Continuar" button should be disabled. Gates Steps 1 and 2 of the signup wizard.
  const continueDisabled = useMemo(() => {
    if (isLoading) return true;
-   if (isLogin || step !== 1) return false;
-   const fmt = step1Schema.safeParse({ email: regData.email, phone: regData.phone }).success;
-   if (!fmt) return true;
-   if (emailStatus === 'checking' || emailStatus === 'taken') return true;
-   if (phoneStatus === 'checking' || phoneStatus === 'taken') return true;
+   if (isLogin) return false;
+   if (step === 1) {
+     const fmt = step1Schema.safeParse({ email: regData.email, phone: regData.phone }).success;
+     if (!fmt) return true;
+     if (emailStatus === 'checking' || emailStatus === 'taken') return true;
+     if (phoneStatus === 'checking' || phoneStatus === 'taken') return true;
+     return false;
+   }
+   if (step === 2) {
+     return !step2Schema.safeParse({
+       firstName: regData.firstName,
+       lastName: regData.lastName,
+       role: regData.role,
+     }).success;
+   }
    return false;
- }, [isLoading, isLogin, step, regData.email, regData.phone, emailStatus, phoneStatus]);
+ }, [isLoading, isLogin, step, regData.email, regData.phone, regData.firstName, regData.lastName, regData.role, emailStatus, phoneStatus]);
 
  const validateLogin = () => {
  try {
@@ -686,13 +696,20 @@ export function Login() {
  <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="space-y-5">
  <div className="grid grid-cols-2 gap-4">
  <div>
- <label className="block text-xs font-bold text-foreground uppercase tracking-wider mb-2">Nome</label>
+ <label htmlFor="signup-firstname" className="block text-xs font-bold text-foreground uppercase tracking-wider mb-2">Nome</label>
  <div className="relative">
  <User className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
  <input
+ id="signup-firstname"
  type="text"
  value={regData.firstName}
  onChange={(e) => updateRegData('firstName', e.target.value)}
+ onBlur={() => {
+   const result = step2Schema.shape.firstName.safeParse(regData.firstName);
+   if (!result.success) {
+     setFieldErrors((prev) => ({ ...prev, firstName: result.error.issues[0].message }));
+   }
+ }}
  className={clsx(
  "w-full pl-9 pr-3 py-3 bg-card border rounded-xl text-sm focus:ring-2 focus:ring-primary-500 outline-none transition-all",
  fieldErrors.firstName ? "border-status-critical/40 focus:ring-status-critical/30" : "border-border"
@@ -702,11 +719,18 @@ export function Login() {
  {fieldErrors.firstName && <p className="mt-1 text-xs text-status-critical font-medium">{fieldErrors.firstName}</p>}
  </div>
  <div>
- <label className="block text-xs font-bold text-foreground uppercase tracking-wider mb-2">Sobrenome</label>
+ <label htmlFor="signup-lastname" className="block text-xs font-bold text-foreground uppercase tracking-wider mb-2">Sobrenome</label>
  <input
+ id="signup-lastname"
  type="text"
  value={regData.lastName}
  onChange={(e) => updateRegData('lastName', e.target.value)}
+ onBlur={() => {
+   const result = step2Schema.shape.lastName.safeParse(regData.lastName);
+   if (!result.success) {
+     setFieldErrors((prev) => ({ ...prev, lastName: result.error.issues[0].message }));
+   }
+ }}
  className={clsx(
  "w-full px-4 py-3 bg-card border rounded-xl text-sm focus:ring-2 focus:ring-primary-500 outline-none transition-all",
  fieldErrors.lastName ? "border-status-critical/40 focus:ring-status-critical/30" : "border-border"
@@ -716,10 +740,11 @@ export function Login() {
  </div>
  </div>
  <div>
- <label className="block text-xs font-bold text-foreground uppercase tracking-wider mb-2">Cargo / Função</label>
+ <label htmlFor="signup-role" className="block text-xs font-bold text-foreground uppercase tracking-wider mb-2">Cargo / Função</label>
  <div className="relative">
  <Briefcase className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-muted-foreground" />
  <select
+ id="signup-role"
  value={regData.role}
  onChange={(e) => updateRegData('role', e.target.value)}
  className={clsx(
