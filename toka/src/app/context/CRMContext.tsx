@@ -30,6 +30,8 @@ import { fetchLead, leadQueryKey } from "../queries/leads";
 import { mapApiLeadToLead } from "../lib/leads/mappers";
 import { mapPropertyDtoToProperty } from "../lib/properties/mappers";
 import { getAvatarThumbUrl } from "../lib/media";
+import { retry } from "../lib/retry";
+import { readAgentsCache, writeAgentsCache } from "../lib/agentsCache";
 import { coerceMoneyBR } from "../utils/format";
 
 export interface Agent {
@@ -1080,123 +1082,166 @@ export function CRMProvider({ children }: { children: ReactNode }) {
  }
  };
 
+ /**
+  * Carrega a lista de corretores em 3 estágios, projetada para minimizar o tempo até
+  * o primeiro pixel útil (avatar do corretor no card) e degradar com graça em caso de
+  * falha parcial:
+  *
+  *   Stage 1 — warm start: hidrata `agents` a partir do sessionStorage (instantâneo).
+  *   Stage 2 — fetch principal: GET /brokers com retry exponencial; substitui o cache.
+  *   Stage 3 — sync com membros: roda em background; um erro aqui NÃO zera os agents.
+  *
+  * A roleta de leads (`assignLead`) e o `LeadAssigneePicker` continuam funcionando
+  * desde que pelo menos o Stage 1 ou Stage 2 tenha populado `agents`.
+  */
  const fetchBrokers = async () => {
-    try {
-      const response = await brokerService.getAll();
-      const brokersData: BrokerDTO[] = response.data?.data || [];
-      
-            let mappedAgents: Agent[] = brokersData
-              .map((b) => ({
-                id: b.id,
-                name: b.name,
-                role: b.role,
-                avatar: b.avatar ? getAvatarThumbUrl(b.avatar, 64) : undefined,
-              }));
-            
-          // If we had duplicate users with same email or something, deduplicate them
-          mappedAgents = mappedAgents.filter((agent, index, self) =>
-            index === self.findIndex((t) => (
-              t.id === agent.id || (t.name === agent.name && t.name)
-            ))
-          );
+   const companyId = user?.current_company_id || user?.companies?.[0]?.id || "";
 
-      if (user?.current_company_id || user?.companies?.[0]?.id) {
-        const companyId = user?.current_company_id || user?.companies?.[0]?.id;
-        if (!companyId) return;
-        try {
-          const members = await settingsService.listCompanyMembers(companyId);
-          let allowedRoles = ['corretor']; // default fallback
-          try {
-            const rolePerms = await settingsService.getPermissions();
-            const roulettePerm = rolePerms.permissions.find(p => p.id === 'leads:receive_roulette');
-            if (roulettePerm) {
-              allowedRoles = Object.entries(roulettePerm.roles)
-                .filter(([_, hasPerm]) => hasPerm)
-                .map(([role]) => {
-                  // Admin and owner are always implicitly mapped if not explicitly defined
-                  return role.toLowerCase();
-                });
-                
-              // Manually push owner to allowedRoles if admin is there, to cover edge cases
-              if (allowedRoles.includes('admin') && !allowedRoles.includes('owner')) {
-                allowedRoles.push('owner');
-              }
-            }
-          } catch (e) {
-            console.error("Failed to fetch permissions for roulette roles", e);
-          }
-          
-          let needsRefetch = false;
-          
-          // Sync profile changes and check for duplicates by email
-          for (const m of members) {
-            const existingBroker = brokersData.find(b => b.id === m.account_id || b.email === m.email);
-            
-            // Sync roles and names if they changed in Auth
-            if (existingBroker) {
-              const incomingRole = m.functional_role || m.profile;
-              const expectedActive = m.profile !== 'removed'; // Any active member is a valid agent
-              if (existingBroker.role !== incomingRole || existingBroker.name !== (m.name || m.email) || existingBroker.active !== expectedActive || existingBroker.avatar !== m.avatar_url) {
-                await brokerService.update(existingBroker.id, {
-                  name: m.name || m.email,
-                  role: incomingRole, // Always sync the exact role from Auth
-                  active: expectedActive,
-                  avatar: m.avatar_url
-                });
-                needsRefetch = true;
-              }
-            } else if (
-              m.profile !== 'removed'
-            ) {
-              await brokerService.create({
-                id: m.account_id,
-                name: m.name || m.email,
-                role: m.functional_role || m.profile || 'corretor',
-                email: m.email,
-                avatar: m.avatar_url,
-                active: true
-              });
-              needsRefetch = true;
-            }
-          }
+   // --- Stage 1: warm start a partir do cache (não bloqueia) ---
+   if (companyId) {
+     const cached = readAgentsCache(companyId);
+     if (cached && cached.length > 0) {
+       setAgents(cached);
+     }
+   }
 
-          // Check for removed members
-          for (const b of brokersData) {
-            const stillInCompany = members.find(m => m.account_id === b.id || m.email === b.email);
-            if (!stillInCompany && b.active !== false && b.role !== 'removed') {
-              try {
-                await brokerService.update(b.id, { role: 'removed', active: false });
-                needsRefetch = true;
-              } catch(e) {}
-            }
-          }
-          
-          if (needsRefetch) {
-            const newRes = await brokerService.getAll();
-            const newBrokersData = newRes.data?.data || [];
-            mappedAgents = newBrokersData
-                .filter((b) => b.active !== false)
-              .map((b) => ({
-                id: b.id,
-                name: b.name,
-                role: b.role,
-                avatar: b.avatar ? getAvatarThumbUrl(b.avatar, 64) : undefined,
-              }));
-          } else {
-            // Apply filtering if no refetch was needed
-            mappedAgents = mappedAgents.filter((b) => brokersData.find(br => br.id === b.id)?.active !== false);
-          }
-          
-        } catch (e) {
-          console.error("Failed to sync auth members to crm brokers", e);
-        }
-      }
+   // --- Stage 2: GET /brokers com retry; é o source-of-truth público ---
+   let brokersData: BrokerDTO[] = [];
+   try {
+     const response = await retry(
+       () => brokerService.getAll(),
+       {
+         attempts: 3,
+         baseDelayMs: 500,
+         onRetry: (attempt, err) => {
+           console.warn(`[brokers] tentativa ${attempt} falhou, retentando...`, err);
+         },
+       },
+     );
+     brokersData = response.data?.data || [];
 
-      setAgents(mappedAgents);
-    } catch (error) {
-      console.error("Erro ao buscar corretores:", error);
-    }
-  };
+     const mappedAgents = mapBrokersToAgents(brokersData);
+     setAgents(mappedAgents);
+     if (companyId) writeAgentsCache(companyId, mappedAgents);
+   } catch (error) {
+     // Falha definitiva no /brokers — mantém o cache hidratado (se houver) e segue.
+     console.error("Erro ao buscar corretores após retries:", error);
+     // Se nem cache nem fetch deu certo, agents permanece como estava (provavelmente []).
+     // O LeadAssigneePicker mostra "Sem responsável" mas o assign segue funcionando
+     // (a request PATCH /leads/:id sai independentemente do estado local).
+   }
+
+   // --- Stage 3: sincronização com membros da empresa (fire-and-forget) ---
+   if (!companyId) return;
+   void syncBrokersWithMembers(companyId, brokersData);
+ };
+
+ /** Mapeia BrokerDTO[] para Agent[] já com avatar thumb URL resolvida e dedup. */
+ const mapBrokersToAgents = (brokers: BrokerDTO[]): Agent[] => {
+   const filtered = brokers.filter((b) => b.active !== false);
+   const mapped: Agent[] = filtered.map((b) => ({
+     id: b.id,
+     name: b.name,
+     role: b.role,
+     avatar: b.avatar ? getAvatarThumbUrl(b.avatar, 64) : undefined,
+   }));
+   // Deduplica por id ou por nome (cobre o caso de email duplicado em registros antigos).
+   return mapped.filter(
+     (agent, index, self) =>
+       index === self.findIndex((t) => t.id === agent.id || (t.name === agent.name && !!t.name)),
+   );
+ };
+
+ /**
+  * Stage 3 — Reconcilia a tabela `brokers` do toca-crm com o que o toca-auth conhece como
+  * membros da empresa (criar novos, atualizar role/avatar, marcar removidos). Roda em
+  * background; qualquer erro aqui é logado mas NÃO afeta os `agents` já setados.
+  */
+ const syncBrokersWithMembers = async (companyId: string, initialBrokers: BrokerDTO[]) => {
+   try {
+     const members = await settingsService.listCompanyMembers(companyId);
+
+     // Permissões de roleta (best-effort). Usado para futura filtragem por role.
+     try {
+       await settingsService.getPermissions();
+     } catch (e) {
+       console.warn("[brokers] permissões não disponíveis para sync de roleta", e);
+     }
+
+     let needsRefetch = false;
+     // Cada operação rodada com try/catch individual: uma falha não interrompe o resto.
+     for (const m of members) {
+       const existingBroker = initialBrokers.find(
+         (b) => b.id === m.account_id || b.email === m.email,
+       );
+       try {
+         if (existingBroker) {
+           const incomingRole = m.functional_role || m.profile;
+           const expectedActive = m.profile !== 'removed';
+           if (
+             existingBroker.role !== incomingRole ||
+             existingBroker.name !== (m.name || m.email) ||
+             existingBroker.active !== expectedActive ||
+             existingBroker.avatar !== m.avatar_url
+           ) {
+             await brokerService.update(existingBroker.id, {
+               name: m.name || m.email,
+               role: incomingRole,
+               active: expectedActive,
+               avatar: m.avatar_url,
+             });
+             needsRefetch = true;
+           }
+         } else if (m.profile !== 'removed') {
+           await brokerService.create({
+             id: m.account_id,
+             name: m.name || m.email,
+             role: m.functional_role || m.profile || 'corretor',
+             email: m.email,
+             avatar: m.avatar_url,
+             active: true,
+           });
+           needsRefetch = true;
+         }
+       } catch (memberErr) {
+         console.warn(`[brokers] falha ao sincronizar membro ${m.account_id}`, memberErr);
+       }
+     }
+
+     // Marca brokers que não estão mais entre os membros como removidos.
+     for (const b of initialBrokers) {
+       const stillInCompany = members.find(
+         (m) => m.account_id === b.id || m.email === b.email,
+       );
+       if (!stillInCompany && b.active !== false && b.role !== 'removed') {
+         try {
+           await brokerService.update(b.id, { role: 'removed', active: false });
+           needsRefetch = true;
+         } catch {
+           // ignora — sync best-effort
+         }
+       }
+     }
+
+     // Se houve mudanças, refaz o GET /brokers para refletir o estado pós-sync.
+     if (needsRefetch) {
+       try {
+         const newRes = await retry(() => brokerService.getAll(), {
+           attempts: 2,
+           baseDelayMs: 500,
+         });
+         const newBrokersData: BrokerDTO[] = newRes.data?.data || [];
+         const mapped = mapBrokersToAgents(newBrokersData);
+         setAgents(mapped);
+         writeAgentsCache(companyId, mapped);
+       } catch (e) {
+         console.warn("[brokers] refetch pós-sync falhou; mantendo agents anteriores", e);
+       }
+     }
+   } catch (e) {
+     console.warn("[brokers] sync com membros da empresa falhou (silencioso)", e);
+   }
+ };
 
  const [transactions, setTransactions] = useState<Transaction[]>([]);
  const [documents, setDocuments] = useState<ContractDocument[]>([]);
