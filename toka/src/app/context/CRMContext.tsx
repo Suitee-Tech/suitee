@@ -14,7 +14,7 @@ import { useAuth } from "./AuthContext";
 import { useLeadsContext } from "./LeadsContext";
 import { usePropertiesContext } from "./PropertiesContext";
 import { useDealsContext } from "./DealsContext";
-import { type AddProposalDTO, type AddSignerDTO, type ChecklistItemDTO, type CreateDealDTO, type CreatePartyDTO, type DealDTO, type PartyRole, type UpdateDueDiligenceDTO, type UpdateSignerDTO } from "../services/deal.service";
+import { type AddProposalDTO, type AddSignerDTO, type ChecklistItemDTO, type CreateDealDTO, type CreatePartyDTO, type DealDTO, type DealStatus, type PartyRole, type UpdateDueDiligenceDTO, type UpdateSignerDTO } from "../services/deal.service";
 import { chargeService, Charge, CreateChargeDTO, MarkPaidDTO } from "../services/charge.service";
 import { transferService, OwnerTransfer, CreateTransferDTO } from "../services/transfer.service";
 import { collectionService, Collection, CreateCollectionDTO, UpdateCollectionDTO, AddActionDTO } from "../services/collection.service";
@@ -353,6 +353,7 @@ const defaultContextValue: CRMContextType = {
  solicitChecklistItem: noop,
  solicitAllPending: noop,
  updateChecklistFromDeal: noop,
+ addProposal: async () => {},
 };
 
 const CRMContext = createContext<CRMContextType>(defaultContextValue);
@@ -1101,6 +1102,7 @@ export function CRMProvider({ children }: { children: ReactNode }) {
 
       if (user?.current_company_id || user?.companies?.[0]?.id) {
         const companyId = user?.current_company_id || user?.companies?.[0]?.id;
+        if (!companyId) return;
         try {
           const members = await settingsService.listCompanyMembers(companyId);
           let allowedRoles = ['corretor']; // default fallback

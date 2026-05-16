@@ -15,6 +15,7 @@ import (
 	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/health"
+	pkgmw "github.com/oginoino/toca/pkg/middleware"
 	"github.com/oginoino/toca/toca-ops/internal/api/v1/routes"
 	"github.com/oginoino/toca/toca-ops/internal/repository"
 	"github.com/oginoino/toca/toca-ops/internal/service"
@@ -67,12 +68,19 @@ func main() {
 
 	// Setup Router
 	r := routes.SetupRouter(cfg, maintenanceService, keyService, inspectionService, ticketService)
+	r.Use(pkgmw.RequestID())
 	r.Use(tracing.Middleware("toca-ops"))
+	r.Use(pkgmw.RequestTimeout(0))
 	readiness := health.NewReadinessChecker(health.NewPostgresChecker(pgDB.DB.DB))
 	if rb != nil {
 		readiness.Add(health.NewRabbitMQChecker(rb.Channel()))
 	}
 	health.RegisterGin(r, "toca-ops", readiness)
+	deep := health.NewReadinessChecker(health.NewPostgresDeepChecker(pgDB.DB.DB))
+	if rb != nil {
+		deep.Add(health.NewRabbitMQChecker(rb.Channel()))
+	}
+	health.RegisterDeepGin(r, "toca-ops", deep)
 
 	// Start Server
 	srv := &http.Server{

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"os"
 	"time"
@@ -14,6 +15,7 @@ import (
 	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/events/contracts"
+	"github.com/oginoino/toca/pkg/metrics"
 	"github.com/oginoino/toca/toca-crm/internal/domain/broker"
 	"github.com/oginoino/toca/toca-crm/internal/domain/lead"
 )
@@ -69,9 +71,11 @@ func (s *LeadService) publishAsync(ctx context.Context, evt events.Event) {
 		return
 	}
 	go func() {
-		ctx2, cancel := context.WithTimeout(ctx, 2*time.Second)
+		ctx2, cancel := context.WithTimeout(ctx, 5*time.Second)
 		defer cancel()
-		_ = s.eventBus.Publish(ctx2, evt)
+		if err := s.eventBus.PublishReliable(ctx2, evt); err != nil {
+			log.Printf("WARN: failed to enqueue %s event: %v", evt.Name(), err)
+		}
 	}()
 }
 
@@ -326,6 +330,7 @@ func (s *LeadService) Patch(ctx context.Context, leadID, tenantID string, expect
 			}
 
 			if existing.Status != updated.Status {
+				metrics.IncLeadStatusChanged(string(existing.Status), string(updated.Status))
 				s.publishAsync(ctx, LeadStatusChangedEvent{
 					LeadID:            leadID,
 					TenantID:          tenantID,
@@ -374,6 +379,7 @@ func (s *LeadService) Update(ctx context.Context, l *lead.Lead) error {
 
 	// Publish lead.status_changed event if status changed
 	if s.eventBus != nil && existing.Status != l.Status {
+		metrics.IncLeadStatusChanged(string(existing.Status), string(l.Status))
 		evt := LeadStatusChangedEvent{
 			LeadID:            l.ID,
 			TenantID:          l.TenantID,

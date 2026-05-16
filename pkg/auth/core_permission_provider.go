@@ -7,6 +7,7 @@ import (
 	"github.com/oginoino/toca/pkg/clients"
 	appCtx "github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/logger"
+	"github.com/oginoino/toca/pkg/metrics"
 )
 
 type CorePermissionProvider struct {
@@ -80,4 +81,5 @@ func auditRootBypass(ctx context.Context, tenantID, profile, permission string) 
 		"user_profile": profile,
 		"permission":   permission,
 	})
+	metrics.IncAuthAdminBypass(profile)
 }

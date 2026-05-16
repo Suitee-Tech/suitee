@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"fmt"
+	"log"
 	"time"
 
 	"github.com/oginoino/toca/pkg/events"
@@ -34,10 +35,13 @@ func (s *MaintenanceService) Create(ctx context.Context, ticket *maintenance.Mai
 		return err
 	}
 	if s.eventBus != nil {
-		_ = s.eventBus.Publish(ctx, &simpleEvent{
+		evt := &simpleEvent{
 			eventName:    "maintenance.created",
 			eventPayload: ticket,
-		})
+		}
+		if err := s.eventBus.PublishReliable(ctx, evt); err != nil {
+			log.Printf("WARN: failed to enqueue maintenance.created event for ticket=%s: %v", ticket.ID, err)
+		}
 	}
 	return nil
 }
@@ -121,10 +125,13 @@ func (s *MaintenanceService) ChangeStatus(ctx context.Context, id, newStatus str
 	}
 
 	if s.eventBus != nil {
-		_ = s.eventBus.Publish(ctx, &simpleEvent{
+		evt := &simpleEvent{
 			eventName:    "maintenance.status_changed",
 			eventPayload: ticket,
-		})
+		}
+		if err := s.eventBus.PublishReliable(ctx, evt); err != nil {
+			log.Printf("WARN: failed to enqueue maintenance.status_changed event for ticket=%s: %v", ticket.ID, err)
+		}
 	}
 
 	return ticket, nil

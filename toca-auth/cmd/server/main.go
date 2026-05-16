@@ -18,6 +18,7 @@ import (
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/health"
 	"github.com/oginoino/toca/pkg/logger"
+	pkgmw "github.com/oginoino/toca/pkg/middleware"
 	"github.com/oginoino/toca/pkg/storage"
 )
 
@@ -86,7 +87,9 @@ func main() {
 	}
 
 	r := routes.SetupRouter(cfg, pgDB, storageService, bus)
+	r.Use(pkgmw.RequestID())
 	r.Use(tracing.Middleware("toca-auth"))
+	r.Use(pkgmw.RequestTimeout(0))
 	readiness := health.NewReadinessChecker(health.NewPostgresChecker(pgDB.DB.DB))
 	if rmqBus != nil {
 		readiness.Add(health.NewRabbitMQChecker(rmqBus.Channel()))
@@ -95,6 +98,14 @@ func main() {
 		readiness.Add(health.NewRedisChecker(healthRedis.Raw()))
 	}
 	health.RegisterGin(r, "toca-auth", readiness)
+	deep := health.NewReadinessChecker(health.NewPostgresDeepChecker(pgDB.DB.DB))
+	if rmqBus != nil {
+		deep.Add(health.NewRabbitMQChecker(rmqBus.Channel()))
+	}
+	if deepRedis, err := redisclient.New(cfg.Redis.URI); err == nil {
+		deep.Add(health.NewRedisDeepChecker(deepRedis.Raw(), "health:probe:auth"))
+	}
+	health.RegisterDeepGin(r, "toca-auth", deep)
 
 	// Create server
 	srv := &http.Server{

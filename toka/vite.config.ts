@@ -1,4 +1,8 @@
-import { defineConfig } from 'vite'
+/// <reference types="vitest" />
+// vitest/config re-exports vite's defineConfig but extends UserConfig with
+// a `test` field — using this entry point is the supported way to keep
+// type-checking happy when the same file configures Vite + Vitest.
+import { defineConfig } from 'vitest/config'
 import path from 'path'
 import tailwindcss from '@tailwindcss/vite'
 import react from '@vitejs/plugin-react'

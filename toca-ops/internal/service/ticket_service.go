@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"fmt"
+	"log"
 	"strings"
 	"time"
 
@@ -64,7 +65,7 @@ func (s *TicketService) Create(ctx context.Context, req CreateTicketRequest) (*t
 	}
 
 	if s.eventBus != nil {
-		_ = s.eventBus.Publish(ctx, contracts.TicketCreatedEvent{
+		evt := contracts.TicketCreatedEvent{
 			Data: contracts.TicketCreatedEventPayload{
 				TicketID:          t.ID,
 				DealID:            t.DealID,
@@ -74,7 +75,10 @@ func (s *TicketService) Create(ctx context.Context, req CreateTicketRequest) (*t
 				Category:          t.Category,
 				Subject:           t.Subject,
 			},
-		})
+		}
+		if err := s.eventBus.PublishReliable(ctx, evt); err != nil {
+			log.Printf("WARN: failed to enqueue ticket.created event for ticket=%s: %v", t.ID, err)
+		}
 	}
 
 	return t, nil
@@ -130,7 +134,7 @@ func (s *TicketService) UpdateStatus(ctx context.Context, tenantID, id string, n
 	}
 
 	if s.eventBus != nil {
-		_ = s.eventBus.Publish(ctx, contracts.TicketStatusChangedEvent{
+		evt := contracts.TicketStatusChangedEvent{
 			Data: contracts.TicketStatusChangedEventPayload{
 				TicketID:          t.ID,
 				DealID:            t.DealID,
@@ -140,7 +144,10 @@ func (s *TicketService) UpdateStatus(ctx context.Context, tenantID, id string, n
 				CustomerAccountID: t.RequesterAccountID,
 				AssignedToID:      t.AssignedToID,
 			},
-		})
+		}
+		if err := s.eventBus.PublishReliable(ctx, evt); err != nil {
+			log.Printf("WARN: failed to enqueue ticket.status_changed event for ticket=%s: %v", t.ID, err)
+		}
 	}
 
 	return t, nil
@@ -193,7 +200,7 @@ func (s *TicketService) AddComment(ctx context.Context, tenantID, id string, req
 	}
 
 	if s.eventBus != nil {
-		_ = s.eventBus.Publish(ctx, contracts.TicketCommentAddedEvent{
+		evt := contracts.TicketCommentAddedEvent{
 			Data: contracts.TicketCommentAddedEventPayload{
 				TicketID:          t.ID,
 				DealID:            t.DealID,
@@ -204,7 +211,10 @@ func (s *TicketService) AddComment(ctx context.Context, tenantID, id string, req
 				CustomerAccountID: t.RequesterAccountID,
 				AssignedToID:      t.AssignedToID,
 			},
-		})
+		}
+		if err := s.eventBus.PublishReliable(ctx, evt); err != nil {
+			log.Printf("WARN: failed to enqueue ticket.comment_added event for ticket=%s comment=%s: %v", t.ID, c.ID, err)
+		}
 	}
 
 	return &c, nil

@@ -15,6 +15,7 @@ import (
 	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/health"
+	pkgmw "github.com/oginoino/toca/pkg/middleware"
 	"github.com/oginoino/toca/pkg/storage"
 	"github.com/oginoino/toca/toca-comm/internal/api/v1/handlers"
 	"github.com/oginoino/toca/toca-comm/internal/api/v1/routes"
@@ -79,6 +80,7 @@ func main() {
 	inAppRepo := repository.NewInAppNotificationPostgresRepository(pgDB)
 	inAppService := service.NewInAppNotificationService(inAppRepo, hub)
 	inAppHandler := handlers.NewInAppNotificationHandler(inAppService)
+	sentExternalsRepo := repository.NewSentExternalsPostgresRepository(pgDB)
 
 	msgRepo := repository.NewMessagePostgresRepository(pgDB)
 	msgService := service.NewMessageService(msgRepo, hub, storageService, inAppService)
@@ -111,7 +113,8 @@ func main() {
 			_ = eventBus.SubscribeWithQueue("toca-comm.auth.otp.requested", "auth.otp.requested", authEventHandler.HandleOTPRequested)
 			_ = eventBus.SubscribeWithQueue("toca-comm.auth.client.invited", "auth.client.invited", authEventHandler.HandleClientInvited)
 
-			eventConsumer := service.NewEventConsumer(eventBus, msgService, inAppService)
+			eventConsumer := service.NewEventConsumer(eventBus, msgService, inAppService).
+				WithSentExternalsRepo(sentExternalsRepo)
 			if err := eventConsumer.Start(context.Background()); err != nil {
 				log.Printf("Failed to start event consumer: %v", err)
 			}
@@ -122,7 +125,9 @@ func main() {
 
 	// Setup Router
 	r := routes.SetupRouter(cfg, msgHandler, notifHandler, inAppHandler, wsHandler)
+	r.Use(pkgmw.RequestID())
 	r.Use(tracing.Middleware("toca-comm"))
+	r.Use(pkgmw.RequestTimeout(0))
 	if rb != nil {
 		events.RegisterDLQAdminRoutes(r, rb)
 	}
@@ -131,6 +136,11 @@ func main() {
 		readiness.Add(health.NewRabbitMQChecker(rb.Channel()))
 	}
 	health.RegisterGin(r, "toca-comm", readiness)
+	deep := health.NewReadinessChecker(health.NewPostgresDeepChecker(pgDB.DB.DB))
+	if rb != nil {
+		deep.Add(health.NewRabbitMQChecker(rb.Channel()))
+	}
+	health.RegisterDeepGin(r, "toca-comm", deep)
 
 	storageDir := os.Getenv("STORAGE_DIR")
 	if storageDir == "" {

@@ -2,9 +2,14 @@ package auth
 
 import (
 	"context"
+	"crypto/sha256"
+	"crypto/subtle"
+	"encoding/hex"
 	"fmt"
 	"os"
+	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/MicahParks/keyfunc/v2"
@@ -312,14 +317,133 @@ func isPublicEndpoint(path string) bool {
 	return false
 }
 
+// adminRateLimiter applies a token-bucket per client IP to /admin/* style
+// endpoints. Defaults to 60 req/min/IP, override via ADMIN_RATE_LIMIT_PER_MIN.
+// Kept in-process (no Redis dep) because the protection is defense-in-depth on
+// top of INTERNAL_API_KEY — accuracy across replicas isn't critical here.
+type adminRateLimiter struct {
+	mu       sync.Mutex
+	buckets  map[string]*adminBucket
+	capacity float64
+	refill   float64 // tokens per second
+}
+
+type adminBucket struct {
+	tokens     float64
+	lastRefill time.Time
+}
+
+var (
+	adminLimiter     *adminRateLimiter
+	adminLimiterOnce sync.Once
+)
+
+func getAdminLimiter() *adminRateLimiter {
+	adminLimiterOnce.Do(func() {
+		perMin := 60.0
+		if v := strings.TrimSpace(os.Getenv("ADMIN_RATE_LIMIT_PER_MIN")); v != "" {
+			if n, err := strconv.ParseFloat(v, 64); err == nil && n > 0 {
+				perMin = n
+			}
+		}
+		adminLimiter = &adminRateLimiter{
+			buckets:  map[string]*adminBucket{},
+			capacity: perMin,
+			refill:   perMin / 60.0,
+		}
+	})
+	return adminLimiter
+}
+
+// allow returns true if the IP has tokens available; false if rate-limited.
+func (r *adminRateLimiter) allow(ip string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	now := time.Now()
+	b, ok := r.buckets[ip]
+	if !ok {
+		b = &adminBucket{tokens: r.capacity, lastRefill: now}
+		r.buckets[ip] = b
+	}
+	elapsed := now.Sub(b.lastRefill).Seconds()
+	if elapsed > 0 {
+		b.tokens += elapsed * r.refill
+		if b.tokens > r.capacity {
+			b.tokens = r.capacity
+		}
+		b.lastRefill = now
+	}
+	if b.tokens >= 1 {
+		b.tokens--
+		return true
+	}
+	return false
+}
+
+// internalKeyFingerprint returns a short SHA-256 prefix of the supplied key
+// so admin audit logs can correlate calls without leaking the secret itself.
+// Empty input yields "" so log filters can detect missing-key attempts.
+func internalKeyFingerprint(key string) string {
+	if key == "" {
+		return ""
+	}
+	sum := sha256.Sum256([]byte(key))
+	return hex.EncodeToString(sum[:8]) // 16 hex chars — enough to correlate, useless on its own
+}
+
+// RequireInternalKey gates a route group behind INTERNAL_API_KEY with three
+// layers: (1) per-IP rate limit (default 60/min) to slow brute force, (2)
+// constant-time comparison to avoid timing side-channels, (3) structured
+// audit log on every call (success or denial) so /admin/* access is
+// observable. The key itself never reaches logs — only its fingerprint.
 func RequireInternalKey() gin.HandlerFunc {
 	return func(c *gin.Context) {
-		internalKey := os.Getenv("INTERNAL_API_KEY")
-		if internalKey == "" || c.GetHeader("X-Internal-Key") != internalKey {
+		ip := c.ClientIP()
+		path := c.Request.URL.Path
+		method := c.Request.Method
+
+		if !getAdminLimiter().allow(ip) {
+			logger.Warn("admin.access_rate_limited", map[string]interface{}{
+				"event":  "admin.access_rate_limited",
+				"ip":     ip,
+				"path":   path,
+				"method": method,
+			})
+			c.Header("Retry-After", "60")
+			response.Forbidden(c, "rate limit exceeded for admin endpoint")
+			c.Abort()
+			return
+		}
+
+		expected := os.Getenv("INTERNAL_API_KEY")
+		provided := c.GetHeader("X-Internal-Key")
+
+		// Constant-time comparison protects against timing attacks even
+		// though the surface is small. Empty expected key is always a deny.
+		valid := expected != "" &&
+			subtle.ConstantTimeCompare([]byte(expected), []byte(provided)) == 1
+
+		if !valid {
+			logger.Warn("admin.access_denied", map[string]interface{}{
+				"event":               "admin.access_denied",
+				"ip":                  ip,
+				"path":                path,
+				"method":              method,
+				"key_fingerprint":     internalKeyFingerprint(provided),
+				"expected_configured": expected != "",
+			})
 			response.Unauthorized(c, "unauthorized internal access")
 			c.Abort()
 			return
 		}
+
+		logger.Info("admin.access", map[string]interface{}{
+			"event":           "admin.access",
+			"ip":              ip,
+			"path":            path,
+			"method":          method,
+			"key_fingerprint": internalKeyFingerprint(provided),
+		})
 		c.Next()
 	}
 }

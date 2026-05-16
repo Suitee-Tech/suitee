@@ -69,14 +69,17 @@ func (s *SyncService) executeSync(ctx context.Context, integ *integration.Portal
 
 		// Publish sync failed event
 		if s.eventBus != nil {
-			_ = s.eventBus.Publish(ctx, PortalSyncFailedEvent{
+			evt := PortalSyncFailedEvent{
 				SyncID:        syncRecord.ID,
 				IntegrationID: integ.ID,
 				TenantID:      integ.TenantID,
 				Portal:        string(integ.Portal),
 				Error:         err.Error(),
 				Timestamp:     time.Now(),
-			})
+			}
+			if perr := s.eventBus.PublishReliable(ctx, evt); perr != nil {
+				log.Printf("WARN: failed to enqueue portal.sync_failed event for sync=%s: %v", syncRecord.ID, perr)
+			}
 		}
 
 		return syncRecord, err
@@ -96,14 +99,17 @@ func (s *SyncService) executeSync(ctx context.Context, integ *integration.Portal
 
 	// Publish sync completed event
 	if s.eventBus != nil {
-		_ = s.eventBus.Publish(ctx, PortalSyncCompletedEvent{
+		evt := PortalSyncCompletedEvent{
 			SyncID:           syncRecord.ID,
 			IntegrationID:    integ.ID,
 			TenantID:         integ.TenantID,
 			Portal:           string(integ.Portal),
 			PropertiesSynced: successCount,
 			Timestamp:        time.Now(),
-		})
+		}
+		if perr := s.eventBus.PublishReliable(ctx, evt); perr != nil {
+			log.Printf("WARN: failed to enqueue portal.sync_completed event for sync=%s: %v", syncRecord.ID, perr)
+		}
 	}
 
 	log.Printf("[SyncService] Sync completed for %s (tenant: %s): %d properties synced, %d failed, %d bytes",

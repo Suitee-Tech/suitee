@@ -11,7 +11,7 @@ import { RequirePermission } from "./components/RequirePermission";
 
 const routeError = <RouteErrorFallback />;
 
-const withSuspense = <P,>(Component: ComponentType<P>) => {
+const withSuspense = <P extends object>(Component: ComponentType<P>) => {
 	return function SuspenseWrapper(props: P) {
 		return (
 			<Suspense fallback={<RouteLoading />}>
