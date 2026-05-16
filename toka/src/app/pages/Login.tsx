@@ -45,13 +45,15 @@ const step2Schema = z.object({
  role: z.string().min(1, "Cargo é obrigatório"),
 });
 
-const step3Schema = z.object({
- password: z.string()
+const passwordSchema = z.string()
  .min(8, "A senha deve ter pelo menos 8 caracteres")
  .regex(/[A-Z]/, "A senha deve conter pelo menos uma letra maiúscula")
  .regex(/[a-z]/, "A senha deve conter pelo menos uma letra minúscula")
  .regex(/[0-9]/, "A senha deve conter pelo menos um número")
- .regex(/[^A-Za-z0-9]/, "A senha deve conter pelo menos um caractere especial"),
+ .regex(/[^A-Za-z0-9]/, "A senha deve conter pelo menos um caractere especial");
+
+const step3Schema = z.object({
+ password: passwordSchema,
  confirmPassword: z.string(),
 }).refine((data) => data.password === data.confirmPassword, {
  message: "As senhas não coincidem",
@@ -272,7 +274,7 @@ export function Login() {
    return () => { cancelled = true; };
  }, [debouncedPhone, isLogin, step]);
 
- // Whether the "Continuar" button should be disabled. Gates Steps 1 and 2 of the signup wizard.
+ // Whether the "Continuar" button should be disabled. Gates Steps 1, 2 and 3 of the signup wizard.
  const continueDisabled = useMemo(() => {
    if (isLoading) return true;
    if (isLogin) return false;
@@ -290,8 +292,14 @@ export function Login() {
        role: regData.role,
      }).success;
    }
+   if (step === 3) {
+     return !step3Schema.safeParse({
+       password: regData.password,
+       confirmPassword: regData.confirmPassword,
+     }).success;
+   }
    return false;
- }, [isLoading, isLogin, step, regData.email, regData.phone, regData.firstName, regData.lastName, regData.role, emailStatus, phoneStatus]);
+ }, [isLoading, isLogin, step, regData.email, regData.phone, regData.firstName, regData.lastName, regData.role, regData.password, regData.confirmPassword, emailStatus, phoneStatus]);
 
  const validateLogin = () => {
  try {
@@ -767,13 +775,20 @@ export function Login() {
  {step === 3 && (
  <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="space-y-5">
  <div>
- <label className="block text-xs font-bold text-foreground uppercase tracking-wider mb-2">Senha</label>
+ <label htmlFor="signup-password" className="block text-xs font-bold text-foreground uppercase tracking-wider mb-2">Senha</label>
  <div className="relative">
  <Lock className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-muted-foreground" />
  <input
+ id="signup-password"
  type={showPassword ? "text" : "password"}
  value={regData.password}
  onChange={(e) => updateRegData('password', e.target.value)}
+ onBlur={() => {
+   const result = passwordSchema.safeParse(regData.password);
+   if (!result.success) {
+     setFieldErrors((prev) => ({ ...prev, password: result.error.issues[0].message }));
+   }
+ }}
  className={clsx(
  "w-full pl-10 pr-10 py-3 bg-card border rounded-xl text-sm focus:ring-2 focus:ring-primary-500 outline-none transition-all",
  fieldErrors.password ? "border-status-critical/40 focus:ring-status-critical/30" : "border-border"
@@ -781,6 +796,7 @@ export function Login() {
  />
  <button
  type="button"
+ aria-label="Alternar visibilidade da senha"
  onClick={() => setShowPassword(!showPassword)}
  className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-muted-foreground"
  >
@@ -790,13 +806,19 @@ export function Login() {
  {fieldErrors.password && <p className="mt-1 text-xs text-status-critical font-medium">{fieldErrors.password}</p>}
  </div>
  <div>
- <label className="block text-xs font-bold text-foreground uppercase tracking-wider mb-2">Confirme a Senha</label>
+ <label htmlFor="signup-confirm-password" className="block text-xs font-bold text-foreground uppercase tracking-wider mb-2">Confirme a Senha</label>
  <div className="relative">
  <Lock className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-muted-foreground" />
  <input
+ id="signup-confirm-password"
  type="password"
  value={regData.confirmPassword}
  onChange={(e) => updateRegData('confirmPassword', e.target.value)}
+ onBlur={() => {
+   if (regData.confirmPassword && regData.password !== regData.confirmPassword) {
+     setFieldErrors((prev) => ({ ...prev, confirmPassword: 'As senhas não coincidem' }));
+   }
+ }}
  className={clsx(
  "w-full pl-10 pr-4 py-3 bg-card border rounded-xl text-sm focus:ring-2 focus:ring-primary-500 outline-none transition-all",
  fieldErrors.confirmPassword ? "border-status-critical/40 focus:ring-status-critical/30" : "border-border"
