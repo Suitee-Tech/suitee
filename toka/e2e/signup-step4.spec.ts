@@ -189,8 +189,29 @@ test.describe('Cadastro - Passo 4 (UI)', () => {
     await expect(submit.locator('.animate-spin')).toBeVisible();
   });
 
-  // @submit @erro @email_taken — backend devolve 400 com mensagem anti-enumeration
-  test('mensagem do backend é exibida em erro 400', async ({ page }) => {
+  // @submit @erro @email_taken — backend devolve 409 com mensagem específica de e-mail duplicado
+  test('email duplicado (409) volta ao Passo 1 com erro inline', async ({ page }) => {
+    await mockRegister(page, { kind: 'error', status: 409, message: 'Este e-mail já está cadastrado.' });
+    await page.getByRole('button', { name: 'Criar minha conta' }).click();
+    await expect(page.getByText('Passo 1 de 4')).toBeVisible();
+    // Erro inline no campo de email (sem ponto final).
+    await expect(
+      page.locator('p').filter({ hasText: 'Este e-mail já está cadastrado' })
+    ).toBeVisible();
+  });
+
+  // @submit @erro @phone_taken
+  test('telefone duplicado (409) volta ao Passo 1 com erro inline', async ({ page }) => {
+    await mockRegister(page, { kind: 'error', status: 409, message: 'Este telefone já está cadastrado.' });
+    await page.getByRole('button', { name: 'Criar minha conta' }).click();
+    await expect(page.getByText('Passo 1 de 4')).toBeVisible();
+    await expect(
+      page.locator('p').filter({ hasText: 'Este telefone já está cadastrado' })
+    ).toBeVisible();
+  });
+
+  // @submit @erro @generico_400 — qualquer outro 400 mostra a mensagem do backend
+  test('mensagem do backend é exibida em erro 400 genérico', async ({ page }) => {
     const backendMsg = 'Falha no cadastro. Verifique os dados informados ou tente fazer login.';
     await mockRegister(page, { kind: 'error', status: 400, message: backendMsg });
     await page.getByRole('button', { name: 'Criar minha conta' }).click();

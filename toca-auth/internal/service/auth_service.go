@@ -511,12 +511,20 @@ func (s *AuthService) VerifyOTP(ctx context.Context, contact, code string) (*aut
 	}, nil
 }
 
-// IsEmailAvailable returns true when no credential exists for the given email.
-// Used by the signup form to provide inline feedback before submission.
+// IsEmailAvailable returns true when no account or credential exists for the given email.
+// Used by the signup form to provide inline feedback before submission. Checks both
+// `accounts` (populated by regular signup) and `credentials` (populated by invitation/OTP flows).
 func (s *AuthService) IsEmailAvailable(ctx context.Context, email string) (bool, error) {
 	email = strings.TrimSpace(strings.ToLower(email))
 	if email == "" {
 		return false, errors.New("email is required")
+	}
+	acc, err := s.accountRepo.GetByIndividualEmail(ctx, email)
+	if err != nil {
+		return false, err
+	}
+	if acc != nil {
+		return false, nil
 	}
 	cred, err := s.credentialRepo.GetByEmail(ctx, email)
 	if err != nil {
