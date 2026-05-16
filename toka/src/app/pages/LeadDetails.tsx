@@ -187,8 +187,43 @@ export function LeadDetails() {
   useEffect(() => { fetchLeadDetails(); }, [fetchLeadDetails]);
 
   // ── Related entities (derived from context, not re-fetched) ──
+  // Lead pode ter múltiplos deals — como customer (comprador/inquilino) e/ou
+  // como owner (proprietário). Filtramos por ambos para cobrir os dois papéis.
   const relatedDeals = useMemo(() =>
-    deals.filter(d => d.clientId === id), [deals, id]);
+    deals.filter(d => d.clientId === id || d.ownerId === id), [deals, id]);
+
+  // Stages de deal considerados "ativos" — usados para classificação e detecção
+  // de duplicação. Os demais ('Concluído', 'Perdido') ficam em "Encerrados".
+  const ACTIVE_DEAL_STAGES = useMemo(
+    () => new Set(['Em Negociação', 'Proposta', 'Análise', 'Contrato']),
+    []
+  );
+
+  const { activeDeals, closedDeals } = useMemo(() => {
+    const active: EsteiraDeal[] = [];
+    const closed: EsteiraDeal[] = [];
+    relatedDeals.forEach(d => {
+      (ACTIVE_DEAL_STAGES.has(d.stage) ? active : closed).push(d);
+    });
+    return { activeDeals: active, closedDeals: closed };
+  }, [relatedDeals, ACTIVE_DEAL_STAGES]);
+
+  const dealRoleForLead = useCallback((deal: EsteiraDeal): 'owner' | 'customer' | 'both' => {
+    const isOwner = deal.ownerId === id;
+    const isCustomer = deal.clientId === id;
+    if (isOwner && isCustomer) return 'both';
+    return isOwner ? 'owner' : 'customer';
+  }, [id]);
+
+  // Detecta deals ativos para a mesma propriedade — usado para badge "Duplicado".
+  const duplicatePropertyIds = useMemo(() => {
+    const counts = new Map<string, number>();
+    activeDeals.forEach(d => {
+      if (!d.propertyId) return;
+      counts.set(d.propertyId, (counts.get(d.propertyId) ?? 0) + 1);
+    });
+    return new Set([...counts.entries()].filter(([, c]) => c > 1).map(([pid]) => pid));
+  }, [activeDeals]);
 
   const relatedProperties = useMemo(() => {
     const propIds = new Set<string>();
@@ -199,13 +234,19 @@ export function LeadDetails() {
     return properties.filter(p => propIds.has(p.id));
   }, [relatedDeals, properties, apiLead]);
 
+  // Une contratos derivados dos deals do lead com o `contract_id` legado
+  // (preenchido pela conversão antiga lead→cliente). Antes só retornávamos um
+  // contrato quando `contract_id` estava setado, escondendo os demais.
   const relatedContracts = useMemo(() => {
-    if (apiLead?.contract_id) {
-      return contracts.filter(c => c.id === apiLead.contract_id);
-    }
-    // Also find contracts via deals
     const dealIds = new Set(relatedDeals.map(d => d.id));
-    return contracts.filter(c => c.deal_id && dealIds.has(c.deal_id));
+    const fromDeals = contracts.filter(c => c.deal_id && dealIds.has(c.deal_id));
+    if (apiLead?.contract_id) {
+      const legacy = contracts.find(c => c.id === apiLead.contract_id);
+      if (legacy && !fromDeals.some(c => c.id === legacy.id)) {
+        return [legacy, ...fromDeals];
+      }
+    }
+    return fromDeals;
   }, [contracts, apiLead, relatedDeals]);
 
   const relatedAppointments = useMemo(() =>
@@ -443,46 +484,54 @@ export function LeadDetails() {
                   <button onClick={() => setIsEditing(true)} className="flex items-center gap-2 px-4 py-2 bg-card border border-border text-foreground text-sm font-bold rounded-lg hover:bg-muted transition-colors shadow-sm">
                     <Edit className="w-4 h-4" /> Editar
                   </button>
-                  {isClient ? (
-                    <div className="flex gap-2">
-                      {can('customers:read') && (
-                        <button
-                          onClick={() => setIsClientDrawerOpen(true)}
-                          className="flex items-center gap-2 px-4 py-2 bg-stage-contract/10 text-stage-contract border border-stage-contract/30 text-sm font-bold rounded-lg hover:bg-stage-contract/15 transition-colors shadow-sm"
-                        >
-                          <User className="w-4 h-4" /> Perfil 360°
-                        </button>
-                      )}
+                  {/* CTAs primários — "Novo Negócio" sempre visível para permitir múltiplos deals por lead. */}
+                  <div className="flex gap-2">
+                    {isClient && can('customers:read') && (
                       <button
-                        onClick={handleInviteClient}
-                        className="flex items-center gap-2 px-4 py-2 bg-status-info-soft text-status-info border border-status-info/30 text-sm font-bold rounded-lg hover:bg-status-info-soft transition-colors shadow-sm"
+                        onClick={() => setIsClientDrawerOpen(true)}
+                        className="flex items-center gap-2 px-4 py-2 bg-stage-contract/10 text-stage-contract border border-stage-contract/30 text-sm font-bold rounded-lg hover:bg-stage-contract/15 transition-colors shadow-sm"
                       >
-                        <Mail className="w-4 h-4" /> Convidar para Portal
+                        <User className="w-4 h-4" /> Perfil 360°
                       </button>
-                      <button
-                        onClick={() => setIsCreatingDeal(true)}
-                        className="flex items-center gap-2 px-4 py-2 bg-status-ok/90 text-white text-sm font-bold rounded-lg hover:bg-status-ok/85 transition-colors shadow-sm"
-                      >
-                        <Briefcase className="w-4 h-4" /> Novo Negocio
-                      </button>
-                    </div>
-                  ) : (
-                    <div className="flex gap-2">
-                      <button
-                        onClick={handleInviteClient}
-                        className="flex items-center gap-2 px-4 py-2 bg-status-info-soft text-status-info border border-status-info/30 text-sm font-bold rounded-lg hover:bg-status-info-soft transition-colors shadow-sm"
-                      >
-                        <Mail className="w-4 h-4" /> Convidar para Portal
-                      </button>
-                      <button
-                        onClick={handleConvertToClient}
-                        disabled={isConverting}
-                        className="flex items-center gap-2 px-4 py-2 bg-status-ok/90 text-white text-sm font-bold rounded-lg hover:bg-status-ok/85 transition-colors shadow-sm disabled:opacity-50"
-                      >
-                        <CheckCircle2 className="w-4 h-4" /> {isConverting ? 'Convertendo...' : 'Converter Lead'}
-                      </button>
-                    </div>
-                  )}
+                    )}
+                    <button
+                      onClick={handleInviteClient}
+                      className="flex items-center gap-2 px-4 py-2 bg-status-info-soft text-status-info border border-status-info/30 text-sm font-bold rounded-lg hover:bg-status-info-soft transition-colors shadow-sm"
+                    >
+                      <Mail className="w-4 h-4" /> Convidar para Portal
+                    </button>
+                    <button
+                      onClick={() => setIsCreatingDeal(true)}
+                      className="flex items-center gap-2 px-4 py-2 bg-status-ok/90 text-white text-sm font-bold rounded-lg hover:bg-status-ok/85 transition-colors shadow-sm"
+                    >
+                      <Briefcase className="w-4 h-4" /> Novo Negocio
+                    </button>
+                    {/* Menu de mais ações — "Converter Lead" vira ação secundária aqui.
+                        A conversão automática deixa de acontecer ao criar deal; o trigger
+                        principal de is_client=true passa a ser o contrato assinado. */}
+                    {!isClient && (
+                      <Popover>
+                        <PopoverTrigger asChild>
+                          <button
+                            aria-label="Mais ações"
+                            className="flex items-center justify-center w-10 h-10 bg-card border border-border text-foreground rounded-lg hover:bg-muted transition-colors shadow-sm"
+                          >
+                            <MoreVertical className="w-4 h-4" />
+                          </button>
+                        </PopoverTrigger>
+                        <PopoverContent align="end" className="w-64 p-1">
+                          <button
+                            onClick={handleConvertToClient}
+                            disabled={isConverting}
+                            className="w-full flex items-center gap-2 px-3 py-2 text-sm text-left rounded-md hover:bg-muted disabled:opacity-50"
+                          >
+                            <CheckCircle2 className="w-4 h-4 text-status-ok" />
+                            <span>{isConverting ? 'Convertendo...' : 'Marcar como cliente'}</span>
+                          </button>
+                        </PopoverContent>
+                      </Popover>
+                    )}
+                  </div>
                 </>
               )}
             </div>
@@ -1331,24 +1380,55 @@ export function LeadDetails() {
 
           {/* ── Tab: Negocios ──────────────────────────────────── */}
           {activeTab === 'negocios' && (
-            <div className="space-y-4">
+            <div className="space-y-6">
               <div className="flex items-center justify-between">
                 <h3 className="text-lg font-bold text-foreground">Negocios do Lead</h3>
-                {isClient && (
-                  <button onClick={() => setIsCreatingDeal(true)}
-                    className="flex items-center gap-2 px-4 py-2 bg-primary-600 text-white text-sm font-bold rounded-lg hover:bg-primary-700 transition-colors shadow-sm">
-                    <Briefcase className="w-4 h-4" /> Novo Negocio
-                  </button>
-                )}
+                <button onClick={() => setIsCreatingDeal(true)}
+                  className="flex items-center gap-2 px-4 py-2 bg-primary-600 text-white text-sm font-bold rounded-lg hover:bg-primary-700 transition-colors shadow-sm">
+                  <Briefcase className="w-4 h-4" /> Novo Negocio
+                </button>
               </div>
-              {relatedDeals.length === 0 ? (
+
+              {relatedDeals.length === 0 && (
                 <EmptyState icon={Briefcase} message="Nenhum negocio vinculado a este lead." />
-              ) : (
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  {relatedDeals.map(deal => (
-                    <DealCard key={deal.id} deal={deal} properties={properties} />
-                  ))}
+              )}
+
+              {activeDeals.length > 0 && (
+                <div>
+                  <h4 className="text-xs font-bold text-muted-foreground uppercase tracking-wider mb-3">
+                    Ativos ({activeDeals.length})
+                  </h4>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    {activeDeals.map(deal => (
+                      <DealCard
+                        key={deal.id}
+                        deal={deal}
+                        properties={properties}
+                        roleOfLead={dealRoleForLead(deal)}
+                        isDuplicate={!!deal.propertyId && duplicatePropertyIds.has(deal.propertyId)}
+                      />
+                    ))}
+                  </div>
                 </div>
+              )}
+
+              {closedDeals.length > 0 && (
+                <details className="group">
+                  <summary className="text-xs font-bold text-muted-foreground uppercase tracking-wider mb-3 cursor-pointer list-none flex items-center gap-2">
+                    <ChevronRight className="w-3 h-3 transition-transform group-open:rotate-90" />
+                    Encerrados ({closedDeals.length})
+                  </summary>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mt-3">
+                    {closedDeals.map(deal => (
+                      <DealCard
+                        key={deal.id}
+                        deal={deal}
+                        properties={properties}
+                        roleOfLead={dealRoleForLead(deal)}
+                      />
+                    ))}
+                  </div>
+                </details>
               )}
 
               {/* Related Contracts */}
@@ -1629,25 +1709,14 @@ export function LeadDetails() {
             setIsCreatingDeal(false);
           }}
           onSuccess={async () => {
-            if (!isClient) {
-              setIsConverting(true);
-              try {
-                const role = leadTypeToRole[lead.leadType || ''] || 'buyer';
-                await leadService.convertToClient(id!, { role });
-                await updateLeadStatus(id!, 'Convertido');
-                setLead(prev => prev ? { ...prev, isClient: true, role, status: 'Convertido' } : prev);
-                toast.success(`Lead convertido para ${LEAD_TYPE_CONFIG[lead.leadType || 'compra_venda']?.roleLabel || 'Cliente'}!`);
-                await fetchLeadDetails();
-                navigate('/esteira');
-              } catch (error) {
-                console.error("Erro ao converter lead:", error);
-                toast.error("Erro ao converter lead.");
-              } finally {
-                setIsConverting(false);
-              }
-            } else {
-              navigate('/esteira');
-            }
+            // Lead pode ter múltiplos deals. Criar deal não converte mais o lead
+            // automaticamente — a conversão (is_client=true) passa a ocorrer só
+            // via contrato assinado (event-driven em toca-crm), captação concluída
+            // (CaptacaoWizard) ou ação manual (menu "Marcar como cliente").
+            // Mantemos o usuário na página para criar mais deals em sequência.
+            setIsCreatingDeal(false);
+            await fetchLeadDetails();
+            toast.success("Negocio criado com sucesso!");
           }}
           initialLeadId={lead.id}
           initialPropertyTitle={lead.property}
@@ -1720,7 +1789,12 @@ function FeatureField({ icon, label, value, isEditing, onChange }: {
   );
 }
 
-function DealCard({ deal, properties }: { deal: EsteiraDeal; properties: { id: string; title: string; image: string }[] }) {
+function DealCard({ deal, properties, roleOfLead, isDuplicate }: {
+  deal: EsteiraDeal;
+  properties: { id: string; title: string; image: string }[];
+  roleOfLead?: 'owner' | 'customer' | 'both';
+  isDuplicate?: boolean;
+}) {
   const property = properties.find(p => p.id === deal.propertyId);
   const stageColors: Record<string, string> = {
     'Em Negociacao': 'bg-status-info-soft text-status-info',
@@ -1730,6 +1804,12 @@ function DealCard({ deal, properties }: { deal: EsteiraDeal; properties: { id: s
     'Concluido': 'bg-status-ok-soft text-status-ok',
     'Perdido': 'bg-status-critical-soft text-status-critical',
   };
+  const roleLabel = (() => {
+    if (!roleOfLead) return null;
+    if (roleOfLead === 'both') return 'Prop. & Cliente';
+    if (roleOfLead === 'owner') return 'Proprietario';
+    return deal.type === 'Venda' ? 'Comprador' : 'Inquilino';
+  })();
   return (
     <Link to="/esteira" className="bg-card rounded-xl border border-border p-4 hover:border-primary-300 hover:shadow-md transition-all group block">
       <div className="flex items-start gap-3">
@@ -1739,14 +1819,28 @@ function DealCard({ deal, properties }: { deal: EsteiraDeal; properties: { id: s
           </div>
         )}
         <div className="flex-1 min-w-0">
-          <div className="flex items-center justify-between mb-1">
+          <div className="flex items-center justify-between mb-1 gap-2">
             <p className="text-sm font-bold text-foreground truncate group-hover:text-primary-700">{deal.property}</p>
             <span className={clsx("px-2 py-0.5 text-micro font-bold rounded-full uppercase shrink-0", stageColors[deal.stage] || 'bg-muted text-muted-foreground')}>
               {deal.stage}
             </span>
           </div>
           <p className="text-xs text-muted-foreground">{deal.type} | {fmt(deal.value)}</p>
-          <p className="text-xs text-muted-foreground mt-1">{deal.date}</p>
+          <div className="flex items-center justify-between gap-2 mt-1">
+            <p className="text-xs text-muted-foreground">{deal.date}</p>
+            <div className="flex items-center gap-1.5 shrink-0">
+              {isDuplicate && (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 text-micro font-bold rounded-full bg-status-warning-soft text-status-warning border border-status-warning/30">
+                  <AlertCircle className="w-3 h-3" /> Duplicado
+                </span>
+              )}
+              {roleLabel && (
+                <span className="px-2 py-0.5 text-micro font-bold rounded-full bg-primary-50 text-primary-700 border border-primary-200">
+                  {roleLabel}
+                </span>
+              )}
+            </div>
+          </div>
         </div>
       </div>
     </Link>
