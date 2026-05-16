@@ -393,28 +393,30 @@ export function Login() {
  navigate("/onboarding");
  } catch (err: any) {
         console.error(err);
-        // Map backend errors to fields if possible
-        const backendMessage = err.response?.data?.message;
-        let message = backendMessage || err.message || "Falha no cadastro.";
+        const status: number | undefined = err.response?.status;
+        const backendMessage: string | undefined = err.response?.data?.message;
+        const isNetworkError = !err.response || err.code === 'ERR_NETWORK';
 
-        // Se o erro for genérico do Axios, exibe o corpo real retornado pelo servidor para depuração
-        if (message === "Request failed with status code 500" || !backendMessage) {
-          const rawData = err.response?.data ? JSON.stringify(err.response.data) : "Sem corpo de resposta";
-          message = `[DEBUG 500] Detalhes do erro: ${rawData}`;
-        }
-
-        if (typeof message === 'string') {
-          // Exibir erros específicos de senha nos campos apropriados
-          if (message.toLowerCase().includes("password")) {
-            setFieldErrors(prev => ({ ...prev, password: message }));
-            setError("Erro no passo 3: " + message);
-          } else {
-            // Erros genéricos de cadastro (inclui email duplicado mascarado)
-            setError(message);
-          }
+        let message: string;
+        if (isNetworkError) {
+          message = 'Sem conexão com o servidor. Verifique sua internet e tente novamente.';
+        } else if (status && status >= 500) {
+          message = 'Não conseguimos criar sua conta no momento. Tente novamente em alguns instantes.';
+        } else if (backendMessage) {
+          message = backendMessage;
         } else {
-          setError("Falha no cadastro. Verifique os dados e tente novamente.");
+          message = 'Não foi possível concluir o cadastro. Verifique os dados e tente novamente.';
         }
+
+        // Se o backend devolveu um erro técnico de senha (mensagens em inglês do toca-auth),
+        // levamos o usuário de volta ao Passo 3 para corrigir.
+        if (backendMessage && /password must/i.test(backendMessage)) {
+          setFieldErrors(prev => ({ ...prev, password: backendMessage }));
+          setStep(3);
+          message = 'Sua senha não atende aos requisitos. Ajuste-a no Passo 3.';
+        }
+
+        setError(message);
       } finally {
  setIsLoading(false);
  }
@@ -863,6 +865,7 @@ export function Login() {
  {step > 1 && (
  <button
  type="button"
+ aria-label="Voltar ao passo anterior"
  onClick={() => setStep(step - 1)}
  className="px-4 py-3.5 bg-card border border-border text-foreground rounded-xl hover:bg-muted transition-colors font-bold flex items-center justify-center"
  >
@@ -871,6 +874,7 @@ export function Login() {
  )}
  <button
  type="button"
+ aria-label={step === 4 ? 'Criar minha conta' : 'Continuar'}
  onClick={() => {
  if (step < 4) {
  if (validateStep(step)) setStep(step + 1);

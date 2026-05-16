@@ -164,7 +164,7 @@ test.describe('Cadastro - Passo 3 (UI)', () => {
 
   // @navegacao @voltar
   test('voltar para o Passo 2 preserva nome, sobrenome e cargo', async ({ page }) => {
-    const voltar = page.locator('button:has(svg.lucide-arrow-left)');
+    const voltar = page.getByRole('button', { name: 'Voltar ao passo anterior' });
     await voltar.click();
 
     await expect(page.getByText('Passo 2 de 4')).toBeVisible();
