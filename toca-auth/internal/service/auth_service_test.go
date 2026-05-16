@@ -298,3 +298,81 @@ func TestNormalizePhone_Idempotent(t *testing.T) {
 		t.Fatalf("expected normalized phones to match")
 	}
 }
+
+func TestIsEmailAvailable(t *testing.T) {
+	ctx := context.Background()
+	credRepo := &fakeCredentialRepo{byEmail: map[string]*auth.Credential{
+		"taken@example.com": {AccountID: "acc1", Email: "taken@example.com"},
+	}}
+	svc := newTestAuthService(&fakeAccountRepo{}, credRepo, &fakeSupabase{})
+
+	cases := []struct {
+		name      string
+		email     string
+		want      bool
+		expectErr bool
+	}{
+		{"empty rejected", "", false, true},
+		{"whitespace rejected", "   ", false, true},
+		{"available email", "free@example.com", true, false},
+		{"taken email", "taken@example.com", false, false},
+		{"taken email is case-insensitive", "TAKEN@Example.com", false, false},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := svc.IsEmailAvailable(ctx, tc.email)
+			if tc.expectErr {
+				if err == nil {
+					t.Fatalf("expected error, got nil")
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if got != tc.want {
+				t.Fatalf("got %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestIsPhoneAvailable(t *testing.T) {
+	ctx := context.Background()
+	accRepo := &fakeAccountRepo{byPhoneNorm: map[string]*account.Account{
+		"11987654321": {ID: "acc1"},
+	}}
+	svc := newTestAuthService(accRepo, &fakeCredentialRepo{}, &fakeSupabase{})
+
+	cases := []struct {
+		name      string
+		phone     string
+		want      bool
+		expectErr bool
+	}{
+		{"empty rejected", "", false, true},
+		{"non-digit only rejected", "   ", false, true},
+		{"available phone", "11999998888", true, false},
+		{"taken phone digits", "11987654321", false, false},
+		{"taken phone with mask is normalized", "(11) 98765-4321", false, false},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := svc.IsPhoneAvailable(ctx, tc.phone)
+			if tc.expectErr {
+				if err == nil {
+					t.Fatalf("expected error, got nil")
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if got != tc.want {
+				t.Fatalf("got %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
