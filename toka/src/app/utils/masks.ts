@@ -2,6 +2,30 @@ export const onlyDigits = (value: string) => value.replace(/\D/g, "");
 
 export const parseCnpj = (value: string) => onlyDigits(value).slice(0, 14);
 
+// Valida dígitos verificadores do CNPJ (algoritmo da Receita Federal).
+// Compatível com o validador `cnpj_valid` do backend Go (pkg/validation/documents.go).
+export const isValidCnpj = (value: string): boolean => {
+  const digits = onlyDigits(value);
+  if (digits.length !== 14) return false;
+  if (/^(\d)\1{13}$/.test(digits)) return false;
+
+  const calc = (base: string, weights: number[]): number => {
+    let sum = 0;
+    for (let i = 0; i < base.length; i++) {
+      sum += parseInt(base[i], 10) * weights[i];
+    }
+    const r = sum % 11;
+    return r < 2 ? 0 : 11 - r;
+  };
+
+  const d1 = calc(digits.slice(0, 12), [5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2]);
+  if (digits[12] !== String(d1)) return false;
+  const d2 = calc(digits.slice(0, 13), [6, 5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2]);
+  if (digits[13] !== String(d2)) return false;
+
+  return true;
+};
+
 export const formatCnpj = (value: string) => {
   const digits = parseCnpj(value);
   const p1 = digits.slice(0, 2);
