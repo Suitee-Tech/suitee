@@ -105,6 +105,23 @@ func (r *accountPostgresRepository) GetCompanyByTaxIDOrEmail(ctx context.Context
 	return &acc, nil
 }
 
+func (r *accountPostgresRepository) GetByIndividualEmail(ctx context.Context, email string) (*account.Account, error) {
+	var metadata []byte
+	err := r.db.QueryRowContext(ctx, `
+		SELECT metadata
+		FROM toca_auth.accounts
+		WHERE metadata->>'Type' = 'individual'
+		  AND lower(metadata->'Individual'->>'Email') = lower($1)
+		LIMIT 1
+	`, email).Scan(&metadata)
+	if err != nil {
+		return nil, nil
+	}
+	var acc account.Account
+	_ = json.Unmarshal(metadata, &acc)
+	return &acc, nil
+}
+
 func (r *accountPostgresRepository) GetByIndividualPhone(ctx context.Context, phone string) (*account.Account, error) {
 	var metadata []byte
 	err := r.db.QueryRowContext(ctx, `

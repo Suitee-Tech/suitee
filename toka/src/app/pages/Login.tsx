@@ -396,9 +396,32 @@ export function Login() {
         const status: number | undefined = err.response?.status;
         const backendMessage: string | undefined = err.response?.data?.message;
         const isNetworkError = !err.response || err.code === 'ERR_NETWORK';
+        const bm = backendMessage ?? '';
+        const bmLower = bm.toLowerCase();
 
         let message: string;
-        if (isNetworkError) {
+        const isEmailDuplicate =
+          status === 409 && /e-?mail/i.test(bm);
+        const isPhoneDuplicate =
+          status === 409 && /telefone|phone/i.test(bm);
+
+        if (isEmailDuplicate) {
+          // Volta o usuário para o Passo 1 com o erro no campo de e-mail.
+          setFieldErrors(prev => ({ ...prev, email: 'Este e-mail já está cadastrado' }));
+          setEmailStatus('taken');
+          setStep(1);
+          message = bm || 'Este e-mail já está cadastrado.';
+        } else if (isPhoneDuplicate) {
+          setFieldErrors(prev => ({ ...prev, phone: 'Este telefone já está cadastrado' }));
+          setPhoneStatus('taken');
+          setStep(1);
+          message = bm || 'Este telefone já está cadastrado.';
+        } else if (bmLower.includes('password must')) {
+          // Erro técnico de senha (em inglês) vindo do backend → leva ao Passo 3.
+          setFieldErrors(prev => ({ ...prev, password: bm }));
+          setStep(3);
+          message = 'Sua senha não atende aos requisitos. Ajuste-a no Passo 3.';
+        } else if (isNetworkError) {
           message = 'Sem conexão com o servidor. Verifique sua internet e tente novamente.';
         } else if (status && status >= 500) {
           message = 'Não conseguimos criar sua conta no momento. Tente novamente em alguns instantes.';
@@ -406,14 +429,6 @@ export function Login() {
           message = backendMessage;
         } else {
           message = 'Não foi possível concluir o cadastro. Verifique os dados e tente novamente.';
-        }
-
-        // Se o backend devolveu um erro técnico de senha (mensagens em inglês do toca-auth),
-        // levamos o usuário de volta ao Passo 3 para corrigir.
-        if (backendMessage && /password must/i.test(backendMessage)) {
-          setFieldErrors(prev => ({ ...prev, password: backendMessage }));
-          setStep(3);
-          message = 'Sua senha não atende aos requisitos. Ajuste-a no Passo 3.';
         }
 
         setError(message);

@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"errors"
+	"strings"
 	"sync"
 	"testing"
 
@@ -43,6 +44,7 @@ func (r *fakeCredentialRepo) VerifyEmail(ctx context.Context, email string) erro
 type fakeAccountRepo struct {
 	mu          sync.Mutex
 	byID        map[string]*account.Account
+	byEmail     map[string]*account.Account
 	byPhoneNorm map[string]*account.Account
 }
 
@@ -63,6 +65,13 @@ func (r *fakeAccountRepo) GetByID(ctx context.Context, id string) (*account.Acco
 		return nil, nil
 	}
 	return r.byID[id], nil
+}
+
+func (r *fakeAccountRepo) GetByIndividualEmail(ctx context.Context, email string) (*account.Account, error) {
+	if r.byEmail == nil {
+		return nil, nil
+	}
+	return r.byEmail[strings.ToLower(email)], nil
 }
 
 func (r *fakeAccountRepo) GetByIndividualPhone(ctx context.Context, phone string) (*account.Account, error) {
@@ -301,10 +310,15 @@ func TestNormalizePhone_Idempotent(t *testing.T) {
 
 func TestIsEmailAvailable(t *testing.T) {
 	ctx := context.Background()
+	// Email só na tabela credentials (fluxo de convite/OTP).
 	credRepo := &fakeCredentialRepo{byEmail: map[string]*auth.Credential{
-		"taken@example.com": {AccountID: "acc1", Email: "taken@example.com"},
+		"invited@example.com": {AccountID: "acc-invited", Email: "invited@example.com"},
 	}}
-	svc := newTestAuthService(&fakeAccountRepo{}, credRepo, &fakeSupabase{})
+	// Email só na tabela accounts (fluxo normal de signup).
+	accRepo := &fakeAccountRepo{byEmail: map[string]*account.Account{
+		"signed@example.com": {ID: "acc-signed"},
+	}}
+	svc := newTestAuthService(accRepo, credRepo, &fakeSupabase{})
 
 	cases := []struct {
 		name      string
@@ -315,8 +329,9 @@ func TestIsEmailAvailable(t *testing.T) {
 		{"empty rejected", "", false, true},
 		{"whitespace rejected", "   ", false, true},
 		{"available email", "free@example.com", true, false},
-		{"taken email", "taken@example.com", false, false},
-		{"taken email is case-insensitive", "TAKEN@Example.com", false, false},
+		{"taken via accounts (signup normal)", "signed@example.com", false, false},
+		{"taken via credentials (invite flow)", "invited@example.com", false, false},
+		{"case-insensitive accounts lookup", "Signed@Example.com", false, false},
 	}
 
 	for _, tc := range cases {
@@ -336,6 +351,49 @@ func TestIsEmailAvailable(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestRegistration_PreChecksDuplicates(t *testing.T) {
+	ctx := context.Background()
+	cfg := &app.Config{}
+
+	t.Run("email already in accounts → rejects before Supabase", func(t *testing.T) {
+		accRepo := &fakeAccountRepo{byEmail: map[string]*account.Account{
+			"taken@example.com": {ID: "acc-existing"},
+		}}
+		// fakeSupabase's SignUp panics with "unexpected SignUp" if reached, so this verifies the pre-check.
+		svc := NewRegistrationService(accRepo, &fakeSupabase{}, nil, cfg)
+		_, err := svc.Register(ctx, &auth.RegisterRequest{
+			Email:           "Taken@Example.com",
+			Password:        "ValidPass1!",
+			ConfirmPassword: "ValidPass1!",
+			Type:            "individual",
+			FirstName:       "A",
+			LastName:        "B",
+		})
+		if err == nil || err.Error() != "email already exists" {
+			t.Fatalf("expected 'email already exists', got %v", err)
+		}
+	})
+
+	t.Run("phone already in accounts → rejects before Supabase", func(t *testing.T) {
+		accRepo := &fakeAccountRepo{byPhoneNorm: map[string]*account.Account{
+			"11999998888": {ID: "acc-existing"},
+		}}
+		svc := NewRegistrationService(accRepo, &fakeSupabase{}, nil, cfg)
+		_, err := svc.Register(ctx, &auth.RegisterRequest{
+			Email:           "fresh@example.com",
+			Password:        "ValidPass1!",
+			ConfirmPassword: "ValidPass1!",
+			Type:            "individual",
+			FirstName:       "A",
+			LastName:        "B",
+			Phone:           "(11) 99999-8888",
+		})
+		if err == nil || err.Error() != "phone already exists" {
+			t.Fatalf("expected 'phone already exists', got %v", err)
+		}
+	})
 }
 
 func TestIsPhoneAvailable(t *testing.T) {
