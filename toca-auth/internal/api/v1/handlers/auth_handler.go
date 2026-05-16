@@ -304,6 +304,58 @@ func (h *AuthHandler) Register(c *gin.Context) {
 	h.respondWithTokens(c, "User registered successfully", tokens, http.StatusCreated)
 }
 
+// CheckEmail godoc
+// @Summary      Check email availability
+// @Description  Returns whether the given email is available for signup. Public endpoint used by the registration form.
+// @Tags         auth
+// @Produce      json
+// @Param        email query string true "Email to check"
+// @Success      200  {object}  response.Response{data=map[string]bool}
+// @Failure      400  {object}  response.Response
+// @Router       /auth/check-email [get]
+func (h *AuthHandler) CheckEmail(c *gin.Context) {
+	email := strings.TrimSpace(c.Query("email"))
+	if email == "" {
+		response.ValidationError(c, "email is required")
+		return
+	}
+
+	available, err := h.authService.IsEmailAvailable(c.Request.Context(), email)
+	if err != nil {
+		logger.FromContext(c.Request.Context()).Error("check email failed", "error", err)
+		response.InternalServerError(c, "Ocorreu um erro interno.")
+		return
+	}
+
+	response.Success(c, "Email availability checked", gin.H{"available": available})
+}
+
+// CheckPhone godoc
+// @Summary      Check phone availability
+// @Description  Returns whether the given phone is available for signup. Public endpoint used by the registration form.
+// @Tags         auth
+// @Produce      json
+// @Param        phone query string true "Phone to check (digits only or with country code)"
+// @Success      200  {object}  response.Response{data=map[string]bool}
+// @Failure      400  {object}  response.Response
+// @Router       /auth/check-phone [get]
+func (h *AuthHandler) CheckPhone(c *gin.Context) {
+	phone := strings.TrimSpace(c.Query("phone"))
+	if phone == "" {
+		response.ValidationError(c, "phone is required")
+		return
+	}
+
+	available, err := h.authService.IsPhoneAvailable(c.Request.Context(), phone)
+	if err != nil {
+		logger.FromContext(c.Request.Context()).Error("check phone failed", "error", err)
+		response.InternalServerError(c, "Ocorreu um erro interno.")
+		return
+	}
+
+	response.Success(c, "Phone availability checked", gin.H{"available": available})
+}
+
 // Login godoc
 // @Summary      Login user
 // @Description  Login with email and password
