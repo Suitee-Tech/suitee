@@ -47,6 +47,20 @@ func (s *RegistrationService) Register(ctx context.Context, req *auth.RegisterRe
 		return nil, err
 	}
 
+	// Pre-check duplicates in our database to fail fast with a predictable error
+	// instead of relying on Supabase signup error parsing.
+	emailLower := strings.ToLower(strings.TrimSpace(req.Email))
+	if emailLower != "" {
+		if existing, _ := s.accountRepo.GetByIndividualEmail(ctx, emailLower); existing != nil {
+			return nil, errors.New("email already exists")
+		}
+	}
+	if req.Type == "individual" && strings.TrimSpace(req.Phone) != "" {
+		if existing, _ := s.accountRepo.GetByIndividualPhone(ctx, req.Phone); existing != nil {
+			return nil, errors.New("phone already exists")
+		}
+	}
+
 	session, err := s.supabaseAuth.SignUp(ctx, req.Email, req.Password)
 	if err != nil {
 		return nil, err
