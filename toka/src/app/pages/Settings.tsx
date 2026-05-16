@@ -81,7 +81,7 @@ import { WeeklyHoursGrid, type BusinessHoursValue } from "../components/WeeklyHo
 import { MultiSelectTagPicker } from "../components/MultiSelectTagPicker";
 import { brokerService, type BrokerDTO, type BusinessHoursDTO } from "../services/broker.service";
 import { DEFAULT_QUAL_FIELDS } from "../components/QualificationFormBuilder";
-import { formatCep, formatCnpj, formatPhoneBR, parseCep, parseCnpj, parsePhoneBR } from "../utils/masks";
+import { formatCep, formatCnpj, formatPhoneBR, isValidCnpj, parseCep, parseCnpj, parsePhoneBR } from "../utils/masks";
 import { formatMoneyBR0, parseMoneyBR0 } from "../utils/format";
 // Remove suiteeIcon import
 
@@ -264,7 +264,46 @@ export function Settings() {
       setHasChanges(false);
       toast.success("Configuracoes salvas com sucesso!");
     } catch (error: any) {
-      toast.error(error.message || "Erro ao salvar configuracoes");
+      const status: number | undefined = error?.response?.status;
+      const fields: Array<{ field: string; message: string }> | undefined = error?.response?.data?.data?.fields;
+      const backendMessage: string | undefined = error?.response?.data?.message;
+      const isNetworkError = error?.response === undefined || error?.code === 'ERR_NETWORK';
+
+      // Mapeia o nome técnico do campo para um rótulo amigável em pt-BR.
+      const fieldLabels: Record<string, string> = {
+        name: 'Nome Fantasia',
+        legal_name: 'Razão Social',
+        tax_id: 'CNPJ',
+        email: 'E-mail',
+        phone: 'Telefone',
+        'address.street': 'Logradouro',
+        'address.number': 'Número',
+        'address.district': 'Bairro',
+        'address.city': 'Cidade',
+        'address.state': 'Estado',
+        'address.zip_code': 'CEP',
+      };
+      // Mapeia mensagens técnicas do backend para versões amigáveis.
+      const friendly = (raw: string): string => {
+        if (/cnpj/i.test(raw)) return 'CNPJ inválido. Verifique os dígitos verificadores.';
+        if (/email/i.test(raw)) return 'E-mail inválido.';
+        if (/required/i.test(raw)) return 'Campo obrigatório.';
+        return raw;
+      };
+
+      if (status === 400 && Array.isArray(fields) && fields.length > 0) {
+        const first = fields[0];
+        const label = fieldLabels[first.field] || first.field;
+        toast.error(`${label}: ${friendly(first.message)}`);
+      } else if (isNetworkError) {
+        toast.error('Sem conexão com o servidor. Verifique sua internet e tente novamente.');
+      } else if (status && status >= 500) {
+        toast.error('Não conseguimos salvar as configurações agora. Tente novamente em alguns instantes.');
+      } else if (status === 400 && backendMessage) {
+        toast.error(friendly(backendMessage));
+      } else {
+        toast.error(error?.message || 'Erro ao salvar configuracoes');
+      }
     } finally {
       setIsSaving(false);
     }
@@ -1292,6 +1331,7 @@ const CompanyTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }, r
     if (key === "cnpj" && typeof val === "string" && val.trim() !== "") {
       const cnpjClean = val.replace(/\D/g, "");
       if (cnpjClean.length !== 14) return "CNPJ deve ter 14 digitos";
+      if (!isValidCnpj(cnpjClean)) return "CNPJ invalido (digitos verificadores)";
     }
     if (key === "cep" && typeof val === "string" && val.trim() !== "") {
       const cepClean = val.replace(/\D/g, "");

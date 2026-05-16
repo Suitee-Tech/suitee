@@ -69,7 +69,7 @@ type RegisterRequest struct {
 
 	// For Company
 	CompanyName string `json:"company_name" validate:"required_if=Type company"`
-	TaxID       string `json:"tax_id" validate:"required_if=Type company"`
+	TaxID       string `json:"tax_id" validate:"required_if=Type company,omitempty,cnpj_valid"`
 }
 
 func (r *RegisterRequest) Validate() error {
@@ -100,7 +100,7 @@ type RefreshTokenRequest struct {
 type CreateCompanyRequest struct {
 	Name      string `json:"name" validate:"required"`
 	LegalName string `json:"legal_name" validate:"required"`
-	TaxID     string `json:"tax_id" validate:"required"`
+	TaxID     string `json:"tax_id" validate:"required,cnpj_valid"`
 	Email     string `json:"email" validate:"required,email"`
 	Phone     string `json:"phone" validate:"required"`
 	Address   struct {
