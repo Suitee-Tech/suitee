@@ -98,6 +98,48 @@ Dado que estou no Passo 2
 E preencho o campo "CEP" com "01310"
 Então vejo a mensagem de erro "CEP deve estar completo"
 
+@passo2 @validar @rua_vazia
+Cenário: Rua / Logradouro vazia
+Dado que estou no Passo 2
+E foco e perco o foco do campo "Rua / Logradouro" sem digitar nada
+Então vejo a mensagem de erro "Rua é obrigatória"
+
+@passo2 @validar @numero_vazio
+Cenário: Número vazio
+Dado que estou no Passo 2
+E foco e perco o foco do campo "Número" sem digitar nada
+Então vejo a mensagem de erro "Número é obrigatório"
+
+@passo2 @validar @bairro_vazio
+Cenário: Bairro vazio
+Dado que estou no Passo 2
+E foco e perco o foco do campo "Bairro" sem digitar nada
+Então vejo a mensagem de erro "Bairro é obrigatório"
+
+@passo2 @validar @cidade_vazia
+Cenário: Cidade vazia
+Dado que estou no Passo 2
+E foco e perco o foco do campo "Cidade" sem digitar nada
+Então vejo a mensagem de erro "Cidade é obrigatória"
+
+@passo2 @validar @estado_vazio
+Cenário: Estado vazio
+Dado que estou no Passo 2
+E foco e perco o foco do select "Estado" sem selecionar uma UF
+Então vejo a mensagem de erro "Estado é obrigatório"
+
+@passo2 @opcoes @estado_lista
+Cenário: Lista de UFs disponíveis no select Estado
+Dado que estou no Passo 2
+Então vejo as opções: "SP", "RJ", "MG", "RS", "PR", "SC"
+E a opção "UF" aparece como placeholder não selecionável
+
+@passo2 @opcional @complemento
+Cenário: Complemento é opcional
+Dado que estou no Passo 2
+E preencho todos os campos obrigatórios e deixo "Complemento" em branco
+Então o botão "Próximo Passo" é habilitado
+
 @passo2 @habilitar-botao
 Cenário: Habilitar Próximo Passo com endereço completo
 Dado que estou no Passo 2
@@ -132,6 +174,31 @@ Cenário: Selecionar um tamanho diferente
 Dado que estou no Passo 3
 E clico no botão "11-50"
 Então a opção "11-50" fica selecionada
+
+@passo3 @opcoes @todas_opcoes
+Esquema do Cenário: Cada opção de tamanho pode ser selecionada
+Dado que estou no Passo 3
+E clico no botão "<opcao>"
+Então a opção "<opcao>" fica selecionada
+Exemplos:
+  | opcao   |
+  | 1-10    |
+  | 11-50   |
+  | 51-200  |
+  | 200+    |
+
+@passo3 @mensagem @pronto
+Cenário: Mensagem "Pronto para decolar!" visível
+Dado que estou no Passo 3
+Então vejo a mensagem "Pronto para decolar!"
+E vejo a descrição "Ao finalizar, criaremos seu ambiente seguro e isolado para sua equipe."
+
+@passo3 @navegacao @voltar
+Cenário: Voltar para o Passo 2 preserva o endereço
+Dado que estou no Passo 3 vindo do Passo 2
+E clico no botão para voltar ao passo anterior
+Então retorno para o Passo 2
+E os campos de endereço mantêm os valores informados anteriormente
 
 @passo3 @submit @sucesso
 Cenário: Finalizar com sucesso redireciona para a home
