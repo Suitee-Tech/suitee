@@ -109,3 +109,34 @@ dev-down:
 restart-service:
 	@echo "Restarting $(service)..."
 	$(DOCKER_COMPOSE) restart $(service)
+
+# --- Coverage (Onda 5.1) --------------------------------------------------
+# Runs `go test -cover` across every Go module in the monorepo and prints
+# a one-line per-module summary plus the global percentage. CI uploads the
+# resulting cover.out files; the `test-coverage-gate` target fails the
+# build when the global percentage drops below COVERAGE_THRESHOLD (default
+# 50, raised by 5 points per sprint until it lands at 70).
+.PHONY: test-coverage test-coverage-gate
+
+GO_MODULES := pkg toca-auth toca-core toca-crm toca-deal toca-comm toca-financial toca-signature toca-ops toca-calendar toca-portal toca-ai gateway
+COVERAGE_THRESHOLD ?= 50
+
+test-coverage:
+	@rm -f coverage-summary.txt
+	@for mod in $(GO_MODULES); do \
+		echo "==> $$mod"; \
+		(cd $$mod && GOWORK=off go test -coverprofile=cover.out -covermode=atomic ./... 2>&1 | tail -20); \
+		if [ -f $$mod/cover.out ]; then \
+			pct=$$(cd $$mod && GOWORK=off go tool cover -func=cover.out | grep total: | awk '{print $$3}'); \
+			echo "$$mod $$pct" >> coverage-summary.txt; \
+		fi; \
+	done
+	@echo ""
+	@echo "Per-module coverage:"
+	@cat coverage-summary.txt
+
+test-coverage-gate: test-coverage
+	@total=$$(awk '{ gsub("%",""); sum += $$2; n++ } END { if (n>0) printf "%.1f", sum/n; else print "0" }' coverage-summary.txt); \
+	echo "Global coverage: $$total%"; \
+	echo "Threshold: $(COVERAGE_THRESHOLD)%"; \
+	awk -v t=$$total -v th=$(COVERAGE_THRESHOLD) 'BEGIN { if (t+0 < th+0) { printf "FAIL: %s%% < %s%%\n", t, th; exit 1 } else { printf "OK: %s%% >= %s%%\n", t, th } }'

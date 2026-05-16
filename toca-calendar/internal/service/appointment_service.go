@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"fmt"
+	"log"
 	"time"
 
 	"github.com/oginoino/toca/pkg/events"
@@ -97,7 +98,7 @@ func (s *AppointmentService) Update(ctx context.Context, appt *appointment.Appoi
 	}
 
 	if s.eventBus != nil {
-		_ = s.eventBus.Publish(ctx, contracts.AppointmentUpdatedEvent{
+		evt := contracts.AppointmentUpdatedEvent{
 			Data: contracts.AppointmentUpdatedEventPayload{
 				AppointmentID:     appt.ID,
 				DealID:            appt.DealID,
@@ -106,7 +107,10 @@ func (s *AppointmentService) Update(ctx context.Context, appt *appointment.Appoi
 				Date:              appt.Date,
 				CustomerAccountID: appt.CustomerAccountID,
 			},
-		})
+		}
+		if err := s.eventBus.PublishReliable(ctx, evt); err != nil {
+			log.Printf("WARN: failed to enqueue appointment.updated event for appointment=%s: %v", appt.ID, err)
+		}
 	}
 	if statusChanged {
 		s.publishEvent(ctx, "appointment.status_changed", map[string]interface{}{
@@ -137,7 +141,7 @@ func (s *AppointmentService) Delete(ctx context.Context, id, tenantID string) er
 	}
 
 	if s.eventBus != nil {
-		_ = s.eventBus.Publish(ctx, contracts.AppointmentCancelledEvent{
+		evt := contracts.AppointmentCancelledEvent{
 			Data: contracts.AppointmentCancelledEventPayload{
 				AppointmentID:     existing.ID,
 				DealID:            existing.DealID,
@@ -145,7 +149,10 @@ func (s *AppointmentService) Delete(ctx context.Context, id, tenantID string) er
 				Reason:            "",
 				CustomerAccountID: existing.CustomerAccountID,
 			},
-		})
+		}
+		if err := s.eventBus.PublishReliable(ctx, evt); err != nil {
+			log.Printf("WARN: failed to enqueue appointment.cancelled event for appointment=%s: %v", existing.ID, err)
+		}
 	}
 	return nil
 }
@@ -158,7 +165,9 @@ func (s *AppointmentService) publishEvent(ctx context.Context, name string, payl
 	if s.eventBus == nil {
 		return
 	}
-	_ = s.eventBus.Publish(ctx, &appointmentEvent{name: name, payload: payload})
+	if err := s.eventBus.PublishReliable(ctx, &appointmentEvent{name: name, payload: payload}); err != nil {
+		log.Printf("WARN: failed to enqueue %s event: %v", name, err)
+	}
 }
 
 // ErrConflict is returned when an appointment conflicts with an existing one

@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"log"
 	"strconv"
 	"strings"
 
@@ -480,7 +481,7 @@ func (h *PropertyHandler) AddCapturingBroker(c *gin.Context) {
 	// Best-effort: a publish failure shouldn't fail the HTTP request.
 	if h.eventBus != nil {
 		tenantID, _ := pkgctx.GetTenantID(c.Request.Context())
-		_ = h.eventBus.Publish(c.Request.Context(), contracts.CapturingBrokerAddedEvent{
+		evt := contracts.CapturingBrokerAddedEvent{
 			Data: contracts.CapturingBrokerAddedEventPayload{
 				PropertyID: id,
 				TenantID:   tenantID,
@@ -489,7 +490,10 @@ func (h *PropertyHandler) AddCapturingBroker(c *gin.Context) {
 				Creci:      req.Creci,
 				Timestamp:  contracts.NowRFC3339(),
 			},
-		})
+		}
+		if err := h.eventBus.PublishReliable(c.Request.Context(), evt); err != nil {
+			log.Printf("WARN: failed to enqueue property.capturing_broker_added event for property=%s broker=%s: %v", id, req.BrokerID, err)
+		}
 	}
 
 	response.Success(c, "Capturing broker added to property", nil)

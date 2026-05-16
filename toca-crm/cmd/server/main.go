@@ -11,11 +11,15 @@ import (
 
 	"github.com/oginoino/toca/pkg/tracing"
 
+	"github.com/oginoino/toca/pkg/audit"
 	"github.com/oginoino/toca/pkg/config"
 	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/pkg/events"
+	"github.com/oginoino/toca/pkg/gdpr"
 	"github.com/oginoino/toca/pkg/health"
+	pkgmw "github.com/oginoino/toca/pkg/middleware"
 	"github.com/oginoino/toca/toca-crm/internal/api/v1/routes"
+	"github.com/oginoino/toca/toca-crm/internal/service"
 )
 
 // @title           Toca CRM API
@@ -54,6 +58,12 @@ func main() {
 		log.Fatalf("Failed to connect to Postgres: %v", err)
 	}
 	defer pgDB.Close()
+
+	// Audit + LGPD wiring. The recorder writes to audit.events via the
+	// service pool; the LeadAnonymizer registers as a gdpr.Anonymizer so
+	// the orchestrator (toca-auth) reaches it on a deletion request.
+	audit.SetDefault(audit.NewRecorder(pgDB))
+	gdpr.Register(service.NewLeadAnonymizer(pgDB))
 	log.Printf("Connected to Postgres database: %s", cfg.Database.Name)
 
 	// Setup EventBus
@@ -76,12 +86,19 @@ func main() {
 
 	// Setup Router
 	r := routes.SetupRouter(cfg, pgDB, eventBus)
+	r.Use(pkgmw.RequestID())
 	r.Use(tracing.Middleware("toca-crm"))
+	r.Use(pkgmw.RequestTimeout(0))
 	readiness := health.NewReadinessChecker(health.NewPostgresChecker(pgDB.DB.DB))
 	if rb != nil {
 		readiness.Add(health.NewRabbitMQChecker(rb.Channel()))
 	}
 	health.RegisterGin(r, "toca-crm", readiness)
+	deep := health.NewReadinessChecker(health.NewPostgresDeepChecker(pgDB.DB.DB))
+	if rb != nil {
+		deep.Add(health.NewRabbitMQChecker(rb.Channel()))
+	}
+	health.RegisterDeepGin(r, "toca-crm", deep)
 
 	// Start Server
 	srv := &http.Server{

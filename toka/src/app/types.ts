@@ -131,6 +131,9 @@ export interface SignatureEnvelope {
  // Legacy singular field — backend now writes `documents` but old
  // envelopes still serialize this on read.
  document?: SignatureEnvelopeDocument;
+ // URL of the fully-signed PDF returned by Clicksign after the last
+ // signer signs. Populated only when status === 'finished'.
+ signed_document_url?: string;
  last_error?: string;
  created_at: string;
  updated_at: string;

@@ -12,6 +12,7 @@ import (
 	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/pkg/events"
 	pkgevents "github.com/oginoino/toca/pkg/events/contracts"
+	"github.com/oginoino/toca/pkg/metrics"
 	"github.com/oginoino/toca/toca-signature/internal/clicksign"
 	"github.com/oginoino/toca/toca-signature/internal/domain/envelope"
 )
@@ -157,6 +158,16 @@ func (s *WebhookService) Process(ctx context.Context, payload clicksign.WebhookP
 	occurredAt := payload.Event.OccurredAt
 	if occurredAt.IsZero() {
 		occurredAt = s.now()
+	}
+
+	// Webhook age = delay between Clicksign emitting the event and us
+	// processing it. p99 spikes hint at queue saturation or our consumer
+	// falling behind. Only recorded when occurredAt was provided by the
+	// payload (the IsZero fallback above would produce a meaningless 0).
+	if !payload.Event.OccurredAt.IsZero() {
+		if age := s.now().Sub(payload.Event.OccurredAt); age > 0 {
+			metrics.ObserveWebhookSignatureEventAge(age)
+		}
 	}
 
 	switch eventName {

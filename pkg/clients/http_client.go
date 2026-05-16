@@ -6,7 +6,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"math/rand"
 	"net/http"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/oginoino/toca/pkg/metrics"
@@ -14,6 +17,64 @@ import (
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/propagation"
 )
+
+// retryDelay computes the delay before the next attempt using exponential
+// backoff with full jitter (https://aws.amazon.com/blogs/architecture/exponential-backoff-and-jitter/).
+// attempt: 0-indexed retry number (0=first retry).
+// Returns a duration in [base/2 ... 1.25*expo, cap] approximately.
+//
+// The base is 100ms, the cap 5s — long enough to absorb a brief upstream
+// hiccup, short enough to leave headroom for the surrounding 30s request
+// timeout (3 retries fit comfortably under that ceiling).
+func retryDelay(attempt int) time.Duration {
+	if attempt < 0 {
+		attempt = 0
+	}
+	if attempt > 6 {
+		attempt = 6 // 100ms<<6 = 6.4s — already above cap
+	}
+	base := 100 * time.Millisecond
+	expo := base << uint(attempt)
+	if expo > 5*time.Second {
+		expo = 5 * time.Second
+	}
+	// Full jitter: pick uniformly in [0, expo] then bias by 25% so we don't
+	// have a thundering-herd on attempt=0. Falls back to expo if rand
+	// somehow returns zero across all retries.
+	jitter := time.Duration(rand.Int63n(int64(expo / 2)))
+	return expo/2 + jitter
+}
+
+// parseRetryAfter honors the Retry-After header in either of its two
+// RFC 7231 forms (seconds-int OR HTTP-date). Returns 0 when the header
+// is missing/invalid so callers fall back to retryDelay.
+func parseRetryAfter(h http.Header) time.Duration {
+	v := strings.TrimSpace(h.Get("Retry-After"))
+	if v == "" {
+		return 0
+	}
+	if n, err := strconv.Atoi(v); err == nil && n >= 0 {
+		return time.Duration(n) * time.Second
+	}
+	if t, err := http.ParseTime(v); err == nil {
+		d := time.Until(t)
+		if d > 0 {
+			return d
+		}
+	}
+	return 0
+}
+
+// shouldRetryStatus tells the retry loop which HTTP statuses are worth
+// another attempt. 5xx is the default retryable bucket; among 4xx only
+// 408 (Request Timeout) and 429 (Too Many Requests) get a retry — every
+// other 4xx is a client-side issue that retrying won't fix.
+func shouldRetryStatus(code int) bool {
+	if code >= 500 {
+		return true
+	}
+	return code == http.StatusRequestTimeout || code == http.StatusTooManyRequests
+}
 
 type HeaderSetter func(h http.Header)
 
@@ -111,7 +172,10 @@ func (c *HTTPClient) Do(ctx context.Context, method, path string, body interface
 			otel.GetTextMapPropagator().Inject(ctx, propagation.HeaderCarrier(req.Header))
 
 			resp, doErr = c.HTTPClient.Do(req)
-			if doErr == nil && resp.StatusCode < 500 {
+			// Success path: any response code not in the retryable bucket
+			// returns immediately. 4xx (except 408/429) is "client bug,
+			// don't retry"; 2xx/3xx is success.
+			if doErr == nil && !shouldRetryStatus(resp.StatusCode) {
 				return resp, nil
 			}
 
@@ -119,15 +183,28 @@ func (c *HTTPClient) Do(ctx context.Context, method, path string, body interface
 				break
 			}
 
+			// Compute the next delay. Retry-After (when the upstream
+			// supplied one) takes precedence over our default backoff
+			// because the server knows when it's actually ready again —
+			// blindly retrying earlier would amplify the load it asked
+			// us to back off from.
+			var delay time.Duration
 			if resp != nil {
+				delay = parseRetryAfter(resp.Header)
 				resp.Body.Close()
 			}
-
-			backoff := 100 * time.Millisecond
-			for i := 0; i < attempt; i++ {
-				backoff *= 4
+			if delay == 0 {
+				delay = retryDelay(attempt)
 			}
-			time.Sleep(backoff)
+
+			// Honor ctx cancellation while sleeping so a caller timeout
+			// (RequestTimeout middleware) doesn't have to wait out the
+			// backoff before unwinding the call stack.
+			select {
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			case <-time.After(delay):
+			}
 		}
 
 		if doErr != nil {

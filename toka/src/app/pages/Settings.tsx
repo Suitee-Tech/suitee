@@ -63,7 +63,7 @@ import {
 } from "lucide-react";
 import { clsx } from "clsx";
 import { toast } from "sonner";
-import type { PortalIntegration, FeedPropertyFilter, PortalSync, PortalLead } from "../services/portal.service";
+import type { PortalIntegration, FeedPropertyFilter, PortalSync, PortalLead } from "../services/portal-integration.service";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { FUNCTIONAL_ROLES, ROLE_LABELS, PERMISSION_CATALOG, DEFAULT_MATRIX, type FunctionalRole } from "../../lib/permissions/catalog";
 import { Can } from "../../lib/permissions/Can";
@@ -2919,7 +2919,7 @@ const IntegrationsTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange
   useEffect(() => {
     const loadPortalIntegrations = async () => {
       try {
-        const { portalService } = await import("../services/portal.service");
+        const { portalIntegrationService: portalService } = await import("../services/portal-integration.service");
         const backendIntegrations = await portalService.listIntegrations();
         setPortalIntegrations(Array.isArray(backendIntegrations) ? backendIntegrations : []);
       } catch {
@@ -2986,7 +2986,7 @@ const IntegrationsTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange
     setConnectingId(id);
 
     try {
-      const { portalService } = await import("../services/portal.service");
+      const { portalIntegrationService: portalService } = await import("../services/portal-integration.service");
 
       if (existingPortal) {
         // Disconnect: delete integration
@@ -3026,7 +3026,7 @@ const IntegrationsTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange
   const handleTriggerSync = async (id: string) => {
     setSyncingId(id);
     try {
-      const { portalService } = await import("../services/portal.service");
+      const { portalIntegrationService: portalService } = await import("../services/portal-integration.service");
       await portalService.triggerSync(id);
       toast.success("Sincronizacao iniciada!");
       // Reload integrations to update last_sync_at
@@ -3455,7 +3455,7 @@ function PortalConfigModal({
     if (!backendData) return;
     setLoadingSyncs(true);
     try {
-      const { portalService } = await import("../services/portal.service");
+      const { portalIntegrationService: portalService } = await import("../services/portal-integration.service");
       const result = await portalService.getSyncHistory(backendData.id, 10, 0);
       setSyncHistory(result.data || []);
       setSyncHistoryTotal(result.total || 0);
@@ -3470,7 +3470,7 @@ function PortalConfigModal({
     if (!backendData) return;
     setLoadingLeads(true);
     try {
-      const { portalService } = await import("../services/portal.service");
+      const { portalIntegrationService: portalService } = await import("../services/portal-integration.service");
       const result = await portalService.getLeadsByIntegration(backendData.id, 10, 0);
       setLeads(result.data || []);
       setLeadsTotal(result.total || 0);
@@ -3496,7 +3496,7 @@ function PortalConfigModal({
     }
     setSaving(true);
     try {
-      const { portalService } = await import("../services/portal.service");
+      const { portalIntegrationService: portalService } = await import("../services/portal-integration.service");
       const propertyFilter: FeedPropertyFilter = {};
       if (filterStatuses.length > 0) propertyFilter.statuses = filterStatuses;
       if (filterPropertyTypes.length > 0) propertyFilter.property_types = filterPropertyTypes;
@@ -3580,7 +3580,7 @@ function PortalConfigModal({
     }
   };
 
-  const formatDate = (dateStr: string | null) => {
+  const formatDate = (dateStr: string | null | undefined) => {
     if (!dateStr) return "-";
     return new Date(dateStr).toLocaleString("pt-BR");
   };
@@ -3702,7 +3702,7 @@ function PortalConfigModal({
                     <label className="text-xs font-bold text-foreground">Frequencia de sincronizacao</label>
                     <SettingsSelect
                       value={syncFrequency}
-                      onChange={setSyncFrequency}
+                      onChange={(v) => setSyncFrequency(v as typeof syncFrequency)}
                       options={[
                         { value: "6h", label: "A cada 6 horas" },
                         { value: "12h", label: "A cada 12 horas" },
@@ -3714,7 +3714,7 @@ function PortalConfigModal({
                     <label className="text-xs font-bold text-foreground">Tipo de publicacao</label>
                     <SettingsSelect
                       value={publicationType}
-                      onChange={setPublicationType}
+                      onChange={(v) => setPublicationType(v as typeof publicationType)}
                       options={[
                         { value: "STANDARD", label: "Padrao" },
                         { value: "PREMIUM", label: "Premium" },

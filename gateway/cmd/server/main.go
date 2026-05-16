@@ -19,6 +19,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/oginoino/toca/pkg/health"
 	"github.com/oginoino/toca/pkg/metrics"
+	pkgmw "github.com/oginoino/toca/pkg/middleware"
 	"github.com/oginoino/toca/pkg/tracing"
 	"github.com/redis/go-redis/v9"
 )
@@ -217,14 +218,25 @@ func main() {
 	}
 
 	r := gin.Default()
+	r.Use(pkgmw.RequestID())
 	r.Use(tracing.Middleware("gateway"))
 	r.Use(metrics.GinMiddleware("gateway"))
+	// Gateway timeout is higher than service timeouts because some routes
+	// fan out to multiple services (each capped at 30s).
+	r.Use(pkgmw.RequestTimeout(60 * time.Second))
 	r.RedirectTrailingSlash = false
 	readiness := health.NewReadinessChecker()
 	if rdb != nil {
 		readiness.Add(health.NewRedisChecker(rdb))
 	}
 	health.RegisterGin(r, "gateway", readiness)
+	// Deep probe: SET/GET round-trip on Redis to verify the gateway can
+	// actually serve traffic, not just answer the TCP ping.
+	deep := health.NewReadinessChecker()
+	if rdb != nil {
+		deep.Add(health.NewRedisDeepChecker(rdb, "health:probe:gateway"))
+	}
+	health.RegisterDeepGin(r, "gateway", deep)
 
 	r.GET("/metrics", metrics.Handler())
 
@@ -269,7 +281,7 @@ func main() {
 	r.Use(cors.New(corsConfig))
 
 	// Security headers
-	r.Use(securityHeaders())
+	r.Use(pkgmw.SecurityHeaders())
 
 	initRedis()
 	// Use Redis cache BEFORE rate limiting. This way, cached responses are served immediately
@@ -525,21 +537,9 @@ func streamingReverseProxy(target string) gin.HandlerFunc {
 	}
 }
 
-// securityHeaders adds security-related response headers.
-func securityHeaders() gin.HandlerFunc {
-	return func(c *gin.Context) {
-		c.Header("X-Content-Type-Options", "nosniff")
-		c.Header("X-Frame-Options", "DENY")
-		c.Header("X-XSS-Protection", "1; mode=block")
-		c.Header("Referrer-Policy", "strict-origin-when-cross-origin")
-		c.Header("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
-		// HSTS only if behind TLS termination
-		if c.Request.TLS != nil || c.GetHeader("X-Forwarded-Proto") == "https" {
-			c.Header("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
-		}
-		c.Next()
-	}
-}
+// securityHeaders moved to pkg/middleware/security.go (Onda 4.4). The
+// gateway now uses pkgmw.SecurityHeaders() which provides the same
+// headers plus a default Content-Security-Policy.
 
 // Simple IP-based rate limiter for the gateway.
 type ipLimiter struct {
@@ -589,14 +589,17 @@ func rateLimitMiddleware() gin.HandlerFunc {
 
 		limit := generalRateLimit
 		interval := refillInterval
+		endpointGroup := "general"
 		if strings.HasPrefix(path, "/api/v1/auth/login") ||
 			strings.HasPrefix(path, "/api/v1/auth/register") ||
 			strings.HasPrefix(path, "/api/v1/auth/forgot-password") {
 			limit = authRateLimit
+			endpointGroup = "auth"
 		}
 		if strings.HasPrefix(path, "/api/v1/ai/") {
 			limit = aiRateLimit
 			interval = time.Hour
+			endpointGroup = "ai"
 		}
 
 		key := ip
@@ -635,9 +638,17 @@ func rateLimitMiddleware() gin.HandlerFunc {
 		if v.tokens <= 0 {
 			c.Header("X-RateLimit-Limit", strconv.Itoa(limit))
 			c.Header("X-RateLimit-Remaining", "0")
+			c.Header("Retry-After", "60")
 			limiter.mu.Unlock()
+			rateLimitKey := tenantHeader
+			if rateLimitKey == "" {
+				rateLimitKey = "ip:" + ip
+			}
+			metrics.IncRateLimitRejected(rateLimitKey, endpointGroup)
 			c.AbortWithStatusJSON(http.StatusTooManyRequests, gin.H{
-				"error": "rate limit exceeded, please try again later",
+				"error":          "rate limit exceeded, please try again later",
+				"endpoint_group": endpointGroup,
+				"retry_after_s":  60,
 			})
 			return
 		}

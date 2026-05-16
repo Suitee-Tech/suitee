@@ -39,6 +39,11 @@ Documentos de referência para configuração de Auth/DB/Storage no Supabase.
 Guias para o dia-a-dia de produção (acesso, troubleshooting, rotinas operacionais).
 
 - **[Acesso à Produção (SSH, túneis e observabilidade)](./operations/access-production.md)**: Como acessar serviços internos e ferramentas (Grafana, Prometheus, RabbitMQ, etc.).
+- **[SLOs / SLIs](./operations/slos.md)**: Compromissos formais de disponibilidade, latência e consistência por serviço.
+- **[Disaster Recovery (RTO / RPO)](./operations/dr.md)**: Estratégia de backup, restore, drill trimestral.
+- **[On-Call Playbook](./operations/oncall.md)**: Rotação, severidades, mapa de alertas → runbook, comunicação.
+- **[Runbooks de incidente](./operations/runbooks/README.md)**: Outbox, DLQ, RabbitMQ down, drift de signers, deadlock, tenant breach, rotação de segredos, LGPD.
+- **[Postmortem Template](./operations/postmortem-template.md)**: Estrutura para incidentes que viram aprendizagem.
 
 ### 💻 Desenvolvimento e Testes
 Instruções para quem vai colocar a mão no código.

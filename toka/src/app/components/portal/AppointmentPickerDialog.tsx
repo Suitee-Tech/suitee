@@ -28,17 +28,14 @@ const timeToMinutes = (value: string) => {
 
 const timeRegex = /^([01]\d|2[0-3]):([0-5]\d)(?::([0-5]\d))?$/;
 
+// The schema input/output types are identical here so the resolver lines
+// up cleanly with the form's generic. The trim+normalize step lives in
+// the register's setValueAs below, not in a z.preprocess wrapper.
 const schema = z
   .object({
     date: z.date({ message: "Selecione uma data" }),
-    startTime: z.preprocess(
-      (v) => (typeof v === "string" ? v.trim() : ""),
-      z.string().min(1, "Informe o horário de início").regex(timeRegex, "Horário inválido")
-    ),
-    endTime: z.preprocess(
-      (v) => (typeof v === "string" ? v.trim() : ""),
-      z.string().min(1, "Informe o horário de término").regex(timeRegex, "Horário inválido")
-    ),
+    startTime: z.string().min(1, "Informe o horário de início").regex(timeRegex, "Horário inválido"),
+    endTime: z.string().min(1, "Informe o horário de término").regex(timeRegex, "Horário inválido"),
     note: z.string().optional(),
   })
   .refine((v) => {
