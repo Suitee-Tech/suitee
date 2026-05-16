@@ -253,6 +253,83 @@ test.describe('Onboarding - Cadastro da Imobiliária', () => {
     await expect(page.getByText('CEP deve estar completo')).toBeVisible();
   });
 
+  // @passo2 @validar @rua_vazia
+  test('Rua / Logradouro vazia mostra "Rua é obrigatória" ao perder foco', async ({ page }) => {
+    await fillStep1(page);
+    await page.getByRole('button', { name: 'Próximo Passo' }).click();
+    const rua = page.getByLabel('Rua / Logradouro');
+    await rua.focus();
+    await rua.blur();
+    await expect(page.getByText('Rua é obrigatória')).toBeVisible();
+  });
+
+  // @passo2 @validar @numero_vazio
+  test('Número vazio mostra "Número é obrigatório" ao perder foco', async ({ page }) => {
+    await fillStep1(page);
+    await page.getByRole('button', { name: 'Próximo Passo' }).click();
+    const numero = page.getByLabel('Número');
+    await numero.focus();
+    await numero.blur();
+    await expect(page.getByText('Número é obrigatório')).toBeVisible();
+  });
+
+  // @passo2 @validar @bairro_vazio
+  test('Bairro vazio mostra "Bairro é obrigatório" ao perder foco', async ({ page }) => {
+    await fillStep1(page);
+    await page.getByRole('button', { name: 'Próximo Passo' }).click();
+    const bairro = page.getByLabel('Bairro');
+    await bairro.focus();
+    await bairro.blur();
+    await expect(page.getByText('Bairro é obrigatório')).toBeVisible();
+  });
+
+  // @passo2 @validar @cidade_vazia
+  test('Cidade vazia mostra "Cidade é obrigatória" ao perder foco', async ({ page }) => {
+    await fillStep1(page);
+    await page.getByRole('button', { name: 'Próximo Passo' }).click();
+    const cidade = page.getByLabel('Cidade');
+    await cidade.focus();
+    await cidade.blur();
+    await expect(page.getByText('Cidade é obrigatória')).toBeVisible();
+  });
+
+  // @passo2 @validar @estado_vazio
+  test('Estado vazio mostra "Estado é obrigatório" ao perder foco', async ({ page }) => {
+    await fillStep1(page);
+    await page.getByRole('button', { name: 'Próximo Passo' }).click();
+    const estado = page.getByLabel('Estado');
+    await estado.focus();
+    await estado.blur();
+    await expect(page.getByText('Estado é obrigatório')).toBeVisible();
+  });
+
+  // @passo2 @opcoes @estado_lista
+  test('select Estado lista UFs disponíveis com placeholder UF', async ({ page }) => {
+    await fillStep1(page);
+    await page.getByRole('button', { name: 'Próximo Passo' }).click();
+    const estado = page.getByLabel('Estado');
+    const options = await estado.locator('option').allTextContents();
+    expect(options).toEqual(['UF', 'SP', 'RJ', 'MG', 'RS', 'PR', 'SC']);
+    // O placeholder "UF" tem value vazio (não é uma UF selecionável real).
+    const placeholderValue = await estado.locator('option').first().getAttribute('value');
+    expect(placeholderValue).toBe('');
+  });
+
+  // @passo2 @opcional @complemento
+  test('Complemento é opcional — botão habilita sem preencher', async ({ page }) => {
+    await fillStep1(page);
+    await page.getByRole('button', { name: 'Próximo Passo' }).click();
+    // Preenche TUDO exceto Complemento
+    await page.getByLabel('CEP').fill(VALID.cepDigits);
+    await page.getByLabel('Rua / Logradouro').fill(VALID.street);
+    await page.getByLabel('Número').fill(VALID.number);
+    await page.getByLabel('Bairro').fill(VALID.district);
+    await page.getByLabel('Cidade').fill(VALID.city);
+    await page.getByLabel('Estado').selectOption(VALID.state);
+    await expect(page.getByLabel('Complemento')).toHaveValue('');
+    await expect(page.getByRole('button', { name: 'Próximo Passo' })).toBeEnabled();
+  });
+
   // @passo2 @habilitar-botao
   test('Próximo Passo do endereço fica habilitado com campos válidos', async ({ page }) => {
     await fillStep1(page);
@@ -305,6 +382,48 @@ test.describe('Onboarding - Cadastro da Imobiliária', () => {
     await opt.click();
     // Classe "border-primary-600" só aparece quando a opção está selecionada.
     await expect(opt).toHaveClass(/border-primary-600/);
+  });
+
+  // @passo3 @opcoes @todas_opcoes
+  for (const size of ['1-10', '11-50', '51-200', '200+']) {
+    test(`opção de tamanho "${size}" pode ser selecionada`, async ({ page }) => {
+      await fillStep1(page);
+      await page.getByRole('button', { name: 'Próximo Passo' }).click();
+      await fillStep2(page);
+      await page.getByRole('button', { name: 'Próximo Passo' }).click();
+      const opt = page.getByRole('button', { name: size, exact: true });
+      await opt.click();
+      await expect(opt).toHaveClass(/border-primary-600/);
+    });
+  }
+
+  // @passo3 @mensagem @pronto
+  test('mensagem "Pronto para decolar!" e descrição estão visíveis', async ({ page }) => {
+    await fillStep1(page);
+    await page.getByRole('button', { name: 'Próximo Passo' }).click();
+    await fillStep2(page);
+    await page.getByRole('button', { name: 'Próximo Passo' }).click();
+    await expect(page.getByText('Pronto para decolar!')).toBeVisible();
+    await expect(
+      page.getByText('Ao finalizar, criaremos seu ambiente seguro e isolado para sua equipe.')
+    ).toBeVisible();
+  });
+
+  // @passo3 @navegacao @voltar
+  test('voltar do Passo 3 para o Passo 2 preserva o endereço', async ({ page }) => {
+    await fillStep1(page);
+    await page.getByRole('button', { name: 'Próximo Passo' }).click();
+    await fillStep2(page);
+    await page.getByRole('button', { name: 'Próximo Passo' }).click();
+    // Saímos do Passo 3 voltando ao Passo 2
+    await page.getByRole('button', { name: 'Voltar ao passo anterior' }).click();
+    await expect(page.getByRole('heading', { name: 'Endereço Comercial' })).toBeVisible();
+    await expect(page.getByLabel('CEP')).toHaveValue(VALID.cepMasked);
+    await expect(page.getByLabel('Rua / Logradouro')).toHaveValue(VALID.street);
+    await expect(page.getByLabel('Número')).toHaveValue(VALID.number);
+    await expect(page.getByLabel('Bairro')).toHaveValue(VALID.district);
+    await expect(page.getByLabel('Cidade')).toHaveValue(VALID.city);
+    await expect(page.getByLabel('Estado')).toHaveValue(VALID.state);
   });
 
   // @passo3 @submit @sucesso
