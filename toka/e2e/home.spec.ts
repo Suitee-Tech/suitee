@@ -215,6 +215,56 @@ test.describe('Home (Dashboard)', () => {
   });
 });
 
+// Tests for direct-link navigation from home items into detail pages (Phase: navigation).
+test.describe('Home - Navegação direta para item', () => {
+  test.beforeEach(async ({ page }) => {
+    await mockAuthBoot(page);
+    await mockEmptyCrm(page);
+  });
+
+  // Helper que sobrescreve /appointments antes da navegação para /
+  async function mockTodayAppointment(page: Page, apt: { id: string; title: string }) {
+    const today = new Date().toISOString().split('T')[0];
+    await page.route(/\/api\/v1\/appointments\b.*/, async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          success: true,
+          statusCode: 200,
+          data: [
+            {
+              id: apt.id,
+              title: apt.title,
+              date: today,
+              time: '09:00',
+              end_time: '10:00',
+              type: 'Visita',
+              client: 'Cliente Teste',
+              status: 'Pendente',
+            },
+          ],
+        }),
+      });
+    });
+  }
+
+  test('clicar em um item da agenda do dia navega para /agenda?apt=:id', async ({ page }) => {
+    const APT_ID = 'apt-home-test-1';
+    await mockTodayAppointment(page, { id: APT_ID, title: 'Visita Teste' });
+    await page.goto('/');
+    // Aguarda carregar
+    await expect(page.getByRole('heading', { name: /Olá, /i })).toBeVisible();
+    // Procura o card da tarefa (com role="button") e clica
+    const taskCard = page.getByText('Visita Teste').first();
+    await expect(taskCard).toBeVisible();
+    await taskCard.click();
+    // Calendar.tsx remove o query param após abrir o detalhe — então só asseguramos que mudamos para /agenda
+    await page.waitForURL((url) => url.pathname === '/agenda');
+    expect(page.url()).toContain('/agenda');
+  });
+});
+
 test.describe('Home - Redirect sem empresa', () => {
   // @redirect @sem_empresa
   test('usuário sem empresa é redirecionado para /onboarding', async ({ page }) => {
