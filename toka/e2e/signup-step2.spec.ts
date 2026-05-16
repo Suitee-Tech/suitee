@@ -151,8 +151,7 @@ test.describe('Cadastro - Passo 2 (UI)', () => {
     await page.getByLabel('Nome', { exact: true }).fill('João');
     await page.getByLabel('Sobrenome', { exact: true }).fill('Silva');
 
-    // O botão de voltar é o único botão à esquerda do "Continuar" no flex container.
-    const voltar = page.locator('button:has(svg.lucide-arrow-left)');
+    const voltar = page.getByRole('button', { name: 'Voltar ao passo anterior' });
     await voltar.click();
 
     await expect(page.getByText('Passo 1 de 4')).toBeVisible();
