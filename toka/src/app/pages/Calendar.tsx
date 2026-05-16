@@ -1,4 +1,5 @@
 import { useState, useMemo, useCallback, useEffect, useRef } from "react";
+import { useSearchParams } from "react-router";
 import {
  ChevronLeft,
  ChevronRight,
@@ -108,6 +109,7 @@ const EMPTY_FORM = {
 
 export function Calendar() {
  const { appointments, addAppointment, updateAppointment, deleteAppointment, agents, properties, leads, deals } = useCRM();
+ const [searchParams, setSearchParams] = useSearchParams();
 
  // === State ===
  const [currentDate, setCurrentDate] = useState(new Date());
@@ -129,6 +131,23 @@ export function Calendar() {
  const [showCreatePanel, setShowCreatePanel] = useState(false);
  const [form, setForm] = useState(EMPTY_FORM);
  const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
+
+ // Deep-link via ?apt=<id>: abre o painel de detalhe do compromisso correspondente
+ // (usado pela navegação a partir da Home).
+ useEffect(() => {
+   const aptId = searchParams.get('apt');
+   if (!aptId) return;
+   const target = appointments.find(a => a.id === aptId);
+   if (target) {
+     setDetailApt(target);
+     setCurrentDate(new Date(`${target.date}T00:00:00`));
+     // Limpa o query param para não reabrir o painel ao trocar de view.
+     const next = new URLSearchParams(searchParams);
+     next.delete('apt');
+     setSearchParams(next, { replace: true });
+   }
+   // eslint-disable-next-line react-hooks/exhaustive-deps
+ }, [appointments]);
 
  // === Derived ===
  const filteredAppointments = useMemo(() => {

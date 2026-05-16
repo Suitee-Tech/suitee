@@ -267,7 +267,14 @@ export function Dashboard() {
  {dashboardTasks.length > 0 ? (
  <div className="space-y-6 relative before:absolute before:inset-0 before:ml-2 before:-translate-x-px before:h-full before:w-0.5 before:bg-gradient-to-b before:from-transparent before:via-slate-200 dark:before:via-slate-700 before:to-transparent">
  {dashboardTasks.map((task) => (
- <div key={task.id} className="relative flex items-start gap-3 group is-active">
+ <div
+   key={task.id}
+   role="button"
+   tabIndex={0}
+   onClick={() => navigate(`/agenda?apt=${task.id}`)}
+   onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); navigate(`/agenda?apt=${task.id}`); } }}
+   className="relative flex items-start gap-3 group is-active cursor-pointer"
+ >
  <div className={clsx(
  "flex items-center justify-center w-5 h-5 rounded-full border-2 bg-card shrink-0 z-10 mt-1",
  task.status === 'completed' ? "border-status-ok text-status-ok" : "border-primary-500 text-primary-500"
@@ -338,7 +345,14 @@ export function Dashboard() {
  </div>
  <div className="p-5 flex-1 space-y-4">
  {dashboardLeads.length > 0 ? dashboardLeads.map((lead) => (
- <div key={lead.id} className="p-4 rounded-xl border border-border hover:border-border dark:hover:border-foreground/25 transition-colors">
+ <div
+   key={lead.id}
+   role="button"
+   tabIndex={0}
+   onClick={() => navigate(`/leads/${lead.id}`)}
+   onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); navigate(`/leads/${lead.id}`); } }}
+   className="p-4 rounded-xl border border-border hover:border-border dark:hover:border-foreground/25 transition-colors cursor-pointer"
+ >
  <div className="flex items-start justify-between mb-3">
  <div className="flex items-center gap-3">
  <Avatar className="w-10 h-10 border border-border shrink-0">
@@ -368,12 +382,16 @@ export function Dashboard() {
  </p> */}
  </div>
  <div className="flex gap-2">
- <Button variant="secondary" className="flex-1 text-xs gap-1">
+ <Button
+   variant="secondary"
+   onClick={(e) => { e.stopPropagation(); }}
+   className="flex-1 text-xs gap-1"
+ >
  <MessageCircle className="w-3.5 h-3.5" /> WhatsApp
  </Button>
  <Button
  variant="outline"
- onClick={() => navigate('/leads')}
+ onClick={(e) => { e.stopPropagation(); navigate(`/leads/${lead.id}`); }}
  className="flex-1 text-xs gap-1"
  >
  Ver Ficha <ArrowRight className="w-3.5 h-3.5" />
@@ -452,7 +470,14 @@ export function Dashboard() {
  </div>
  <div className="p-5 space-y-4">
  {myNegotiations.length > 0 ? myNegotiations.map((neg) => (
- <div key={neg.id} className="flex gap-4 group cursor-pointer" onClick={() => navigate('/esteira')}>
+ <div
+   key={neg.id}
+   role="button"
+   tabIndex={0}
+   onClick={() => navigate(`/esteira/deals/${neg.id}`)}
+   onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); navigate(`/esteira/deals/${neg.id}`); } }}
+   className="flex gap-4 group cursor-pointer"
+ >
  <img src={neg.image} alt={neg.property} className="w-16 h-16 rounded-xl object-cover border border-border shrink-0" />
  <div className="min-w-0 flex-1">
  <div className="flex items-center justify-between mb-1">
