@@ -51,6 +51,7 @@ export interface EsteiraDeal {
  client_phone?: string;
  client_doc?: string;
  clientId?: string;
+ ownerId?: string;
  property: string;
  propertyId?: string;
  type: 'Venda' | 'Locação';
@@ -443,6 +444,7 @@ const mapDealToEsteiraDeal = (deal: any, properties: Property[], leads: Lead[]):
  client_phone: client?.phone || '',
  client_doc: (client as any)?.document || '',
  clientId: client?.id,
+ ownerId: deal.owner_id,
  property: property?.title || 'Imóvel Desconhecido',
  propertyId: property?.id,
  type: deal.type === 'SALE' ? 'Venda' : 'Locação',

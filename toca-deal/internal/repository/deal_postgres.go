@@ -197,7 +197,7 @@ func (r *dealPostgresRepository) Search(ctx context.Context, tenantID string, fi
 		argN++
 	}
 	if v := strings.TrimSpace(filter.LeadID); v != "" {
-		where = append(where, fmt.Sprintf("((metadata->>'lead_id') = $%d OR (metadata->>'customer_id') = $%d OR (metadata->'parties') @> jsonb_build_array(jsonb_build_object('lead_id', $%d::text)))", argN, argN, argN))
+		where = append(where, fmt.Sprintf("((metadata->>'lead_id') = $%d OR (metadata->>'customer_id') = $%d OR (metadata->>'owner_id') = $%d OR (metadata->'parties') @> jsonb_build_array(jsonb_build_object('lead_id', $%d::text)))", argN, argN, argN, argN))
 		args = append(args, v)
 		argN++
 	}

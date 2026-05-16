@@ -30,8 +30,15 @@ interface FormData {
  avatarUrl: string;
 }
 
+const ACTIVE_DEAL_STAGES: ReadonlySet<DealStage> = new Set<DealStage>([
+ 'Em Negociação',
+ 'Proposta',
+ 'Análise',
+ 'Contrato',
+]);
+
 export function EsteiraDealModal({ open, onClose, onSuccess, dealToEdit, initialLeadId, initialPropertyTitle }: EsteiraDealModalProps) {
- const { addDeal, updateDeal, leads, properties } = useCRM();
+ const { addDeal, updateDeal, leads, properties, deals } = useCRM();
 
  // Try to find the property ID if initialPropertyTitle is provided
  const initialPropertyId = initialPropertyTitle 
@@ -58,6 +65,21 @@ export function EsteiraDealModal({ open, onClose, onSuccess, dealToEdit, initial
 
  const watchType = watch("type");
  const watchValue = watch("value");
+ const watchClient = watch("client");
+ const watchProperty = watch("property");
+
+ // Detecta deal ativo duplicado (mesmo lead — como customer OU owner — para a
+ // mesma propriedade). Não bloqueia o submit; apenas avisa.
+ const duplicateDeal = useMemo(() => {
+  if (dealToEdit) return null;
+  if (!watchClient || !watchProperty) return null;
+  return deals.find((d) =>
+   (d.clientId === watchClient || d.ownerId === watchClient) &&
+   (d.propertyId === watchProperty || d.property === watchProperty) &&
+   ACTIVE_DEAL_STAGES.has(d.stage)
+  ) || null;
+ }, [deals, watchClient, watchProperty, dealToEdit]);
+
  const valueField = register("value", {
   required: "Valor é obrigatório",
   valueAsNumber: true,
@@ -331,6 +353,16 @@ export function EsteiraDealModal({ open, onClose, onSuccess, dealToEdit, initial
        <option value="Concluído">Concluído</option>
       </select>
      </div>
+
+     {duplicateDeal && (
+      <div className="rounded-xl border border-status-warning/40 bg-status-warning-soft px-4 py-3 text-sm text-status-warning">
+       <div className="font-bold mb-0.5">Este lead já possui um negócio ativo para esta propriedade.</div>
+       <div className="text-xs">
+        Negócio existente: <span className="font-semibold">#{duplicateDeal.displayId || duplicateDeal.id.substring(0, 8)}</span>
+        {" — "}{duplicateDeal.stage}. Você pode continuar mesmo assim.
+       </div>
+      </div>
+     )}
     </div>
 
     <div className="flex-none px-6 py-4 border-t border-border bg-card">
