@@ -71,6 +71,7 @@ import { useTheme, type ThemeSettings, DEFAULT_THEME } from "../context/ThemeCon
 import { usePermissionsContext } from "../../lib/permissions/PermissionsContext";
 import { useIsMobile } from "../components/ui/use-mobile";
 import { useAuth } from "../context/AuthContext";
+import { useCRM } from "../context/CRMContext";
 import { getMediaUrl } from "../lib/media";
 import { settingsService, type CompanySettings, type AppearanceSettings, type CustomRole, type WebhookEndpoint, type NotificationChannel } from "../services/settings.service";
 import { leadService, type BusinessHours, type QualField, type QualRoutingConfig } from "../services/lead.service";
@@ -536,6 +537,7 @@ function Badge({ text, variant = "default" }: { text: string; variant?: "default
 
 const ProfileTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }, ref) => {
   const { user, refreshUserData } = useAuth();
+  const { refreshBrokers } = useCRM();
   const { can } = usePermissionsContext();
   const [profile, setProfile] = useState({
     name: user?.fullname || (user as any)?.name || "",
@@ -624,6 +626,8 @@ const ProfileTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }, r
         }
         setBrokerQualSnapshot(snapshotBrokerQual(brokerQual));
       }
+      // Atualizou nome/avatar/qualificação do próprio corretor → invalida a lista em /leads.
+      refreshBrokers().catch(() => {});
     }
   }));
 
@@ -865,6 +869,7 @@ const ProfileTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }, r
                       }
                       setBrokerQualSnapshot(snapshotBrokerQual(brokerQual));
                       toast.success("Qualificação atualizada");
+                      refreshBrokers().catch(() => {});
                     } catch {
                       toast.error("Erro ao atualizar qualificação");
                     } finally {
@@ -1009,6 +1014,7 @@ interface CompanyFormState {
 
 const CompanyTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }, ref) => {
   const { user, companies, refreshUserData } = useAuth();
+  const { refreshBrokers } = useCRM();
   const { updateTheme } = useTheme();
   const [showInviteModal, setShowInviteModal] = useState(false);
   const [inviteEmail, setInviteEmail] = useState("");
@@ -1130,6 +1136,9 @@ const CompanyTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }, r
       setInviteEmail("");
       setInviteRole("corretor");
       loadInvitations();
+      // O convite por si só não cria broker, mas alguns backends já criam um stub.
+      // Refresh idempotente cobre ambos os comportamentos sem custo perceptível.
+      refreshBrokers().catch(() => {});
     } catch (error: any) {
       toast.error(error.response?.data?.message || error.message || "Erro ao enviar convite");
     }
@@ -1167,6 +1176,9 @@ const CompanyTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }, r
       await settingsService.removeCompanyMember(currentCompany.id, memberId);
       toast.success("Membro removido com sucesso!");
       loadInvitations();
+      // Invalida a lista de corretores em memória/cache para refletir a remoção imediatamente
+      // em outras telas (ex.: LeadAssigneePicker em /leads).
+      refreshBrokers().catch(() => {});
     } catch (error: any) {
       toast.error(error.response?.data?.message || error.message || "Erro ao remover membro");
     }
@@ -2406,6 +2418,7 @@ const AppearanceTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }
 
 const PermissionsTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }, ref) => {
   const isMobile = useIsMobile();
+  const { refreshBrokers } = useCRM();
   const [permissions, setPermissions] = useState<Record<string, Record<FunctionalRole, boolean>>>(DEFAULT_MATRIX);
   const [defaultRole, setDefaultRole] = useState<string>("corretor");
   const [mobileRole, setMobileRole] = useState<FunctionalRole>("corretor");
@@ -2448,6 +2461,9 @@ const PermissionsTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange 
         })),
         customRoles: customRoles
       });
+      // Mudou a matriz de permissões — pode afetar quem aparece na roleta de leads e
+      // o role exibido nos cards. Invalida a lista de corretores para refletir.
+      refreshBrokers().catch(() => {});
     }
   }));
 
