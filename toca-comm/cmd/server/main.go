@@ -104,6 +104,8 @@ func main() {
 			_ = eventBus.SubscribeWithQueue("toca-comm.lead.created", "lead.created", commEventHandler.HandleLeadCreated)
 			_ = eventBus.SubscribeWithQueue("toca-comm.lead.assigned", "lead.assigned", commEventHandler.HandleLeadAssigned)
 			_ = eventBus.SubscribeWithQueue("toca-comm.portal.lead_received", "portal.lead_received", commEventHandler.HandlePortalLeadReceived)
+			// broker.updated → broadcast WS "broker_changed" para clientes refazerem fetch.
+			_ = eventBus.SubscribeWithQueue("toca-comm.broker.updated", "broker.updated", commEventHandler.HandleBrokerChanged)
 
 			// Auth Events
 			authEventHandler := service.NewAuthEventHandler(emailService)

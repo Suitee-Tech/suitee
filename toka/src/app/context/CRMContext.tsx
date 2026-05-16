@@ -823,6 +823,19 @@ export function CRMProvider({ children }: { children: ReactNode }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isAuthenticated, user?.current_company_id, permissionsLoading, can]);
 
+  // WebSocket: o backend publica `broker_changed` (mapeado de `broker.updated` em toca-comm)
+  // sempre que um corretor é criado/editado/removido. Reagimos chamando `fetchBrokers()`
+  // diretamente — o próprio fetchBrokers já é tolerante a re-entrância (cache + retry) e
+  // bursts curtos são absorvidos pelo navegador. Fecha a janela de inconsistência que
+  // restava entre o revalidate-on-focus (30s).
+  const handleBrokerChanged = useCallback(() => {
+    if (!isAuthenticated || !user?.current_company_id || permissionsLoading) return;
+    if (!can('brokers:read')) return;
+    fetchBrokers().catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isAuthenticated, user?.current_company_id, permissionsLoading, can]);
+  useWsSubscription('broker_changed', handleBrokerChanged);
+
   const appointmentTypes: AppointmentType[] = ["Visita", "Reuniao", "Reunião", "Ligacao", "Assinatura", "Vistoria", "Lembrete", "Outro"];
  const appointmentStatuses: AppointmentStatus[] = ["Pendente", "Confirmado", "Concluido", "Cancelado", "Reagendado", "Agendado"];
  const defaultPriority: AppointmentPriority = "Media";
