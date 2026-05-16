@@ -319,7 +319,7 @@ export function Rentals() {
        method: t.paymentMethod || null,
        remindersCount: 0,
        lastReminderAt: null,
-       remindersSent: [] as { sent_at: string; channels: string[]; recipient?: string; sent_by?: string }[],
+       remindersSent: [] as { sent_at: string; channels: string[]; recipient?: string; sent_by?: string; sent_by_label?: string }[],
        referenceMonth: t.month ?? '',
        paymentUrl: null,
        _source: 'transaction' as const,
@@ -369,7 +369,7 @@ export function Rentals() {
        processedAt: t.paymentDate ?? null,
        processedBy: null,
        processedLabel: null,
-       history: [] as { at: string; action: string; actor?: string; actor_label?: string }[],
+       history: [] as { at: string; action: string; actor?: string; actor_label?: string; note?: string }[],
      }));
    return [...apiRepasses, ...txRepasses];
  }, [selectedContract, transactions, realTransfers]);

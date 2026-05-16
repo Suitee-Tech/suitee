@@ -88,10 +88,10 @@ type Party struct {
 	ID               string               `json:"id" bson:"_id"`
 	LeadID           string               `json:"lead_id,omitempty" bson:"lead_id,omitempty"`
 	AccountID        string               `json:"account_id,omitempty" bson:"account_id,omitempty"`
-	Name             string               `json:"name" bson:"name"`
-	Email            string               `json:"email" bson:"email"`
-	Phone            string               `json:"phone,omitempty" bson:"phone,omitempty"`
-	Document         string               `json:"document,omitempty" bson:"document,omitempty"`
+	Name             string               `json:"name" bson:"name" pii:"name"`
+	Email            string               `json:"email" bson:"email" pii:"email"`
+	Phone            string               `json:"phone,omitempty" bson:"phone,omitempty" pii:"phone"`
+	Document         string               `json:"document,omitempty" bson:"document,omitempty" pii:"document"`
 	Kind             PartyKind            `json:"kind,omitempty" bson:"kind,omitempty"`
 	Role             PartyRole            `json:"role" bson:"role"`
 	SpouseOfPartyID  string               `json:"spouse_of_party_id,omitempty" bson:"spouse_of_party_id,omitempty"`
@@ -263,8 +263,8 @@ const (
 
 type Signer struct {
 	ID           string        `json:"id" bson:"_id"`
-	Name         string        `json:"name" bson:"name"`
-	Email        string        `json:"email" bson:"email"`
+	Name         string        `json:"name" bson:"name" pii:"name"`
+	Email        string        `json:"email" bson:"email" pii:"email"`
 	Role         SignatoryRole `json:"role" bson:"role"`
 	Status       SignerStatus  `json:"status" bson:"status"`
 	SignedAt     *time.Time    `json:"signed_at,omitempty" bson:"signed_at,omitempty"`

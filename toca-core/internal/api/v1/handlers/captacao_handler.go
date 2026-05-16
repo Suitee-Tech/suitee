@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"log"
 	"strings"
 
 	"github.com/gin-gonic/gin"
@@ -107,7 +108,7 @@ func (h *CaptacaoHandler) Capturar(c *gin.Context) {
 		for _, b := range p.CapturingBrokers {
 			brokerIDs = append(brokerIDs, b.ID)
 		}
-		_ = h.eventBus.Publish(c.Request.Context(), contracts.PropertyCapturedEvent{
+		evt := contracts.PropertyCapturedEvent{
 			Data: contracts.PropertyCapturedEventPayload{
 				PropertyID:         p.ID,
 				TenantID:           p.TenantID,
@@ -118,7 +119,10 @@ func (h *CaptacaoHandler) Capturar(c *gin.Context) {
 				ListingType:        string(p.ListingType),
 				Timestamp:          contracts.NowRFC3339(),
 			},
-		})
+		}
+		if err := h.eventBus.PublishReliable(c.Request.Context(), evt); err != nil {
+			log.Printf("WARN: failed to enqueue property.captured event for property=%s: %v", p.ID, err)
+		}
 	}
 
 	response.Created(c, "Captação registrada com sucesso", p)

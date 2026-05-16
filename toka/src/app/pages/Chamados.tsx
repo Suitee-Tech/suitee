@@ -79,7 +79,8 @@ export default function Chamados() {
 
   const onAssignToMe = async () => {
     if (!selected || !user?.id) return;
-    await ticketService.assign(selected.id, user.id, user.name);
+    const displayName = user.fullname || `${user.firstname || ''} ${user.lastname || ''}`.trim() || user.email;
+    await ticketService.assign(selected.id, user.id, displayName);
     await loadList();
     await loadSelected();
   };
@@ -93,7 +94,8 @@ export default function Chamados() {
 
   const onAddComment = async () => {
     if (!selected || !user?.id || !comment.trim()) return;
-    await ticketService.addComment(selected.id, { author_id: user.id, author_name: user.name, author_type: "operator", content: comment.trim() });
+    const displayName = user.fullname || `${user.firstname || ''} ${user.lastname || ''}`.trim() || user.email;
+    await ticketService.addComment(selected.id, { author_id: user.id, author_name: displayName, author_type: "operator", content: comment.trim() });
     setComment("");
     await loadList();
     await loadSelected();

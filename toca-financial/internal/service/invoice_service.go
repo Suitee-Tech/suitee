@@ -8,6 +8,7 @@ import (
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/events/contracts"
 	"github.com/oginoino/toca/pkg/logger"
+	"github.com/oginoino/toca/pkg/metrics"
 	"github.com/oginoino/toca/toca-financial/internal/domain/invoice"
 )
 
@@ -99,7 +100,7 @@ func (s *InvoiceService) Pay(ctx context.Context, tenantID, id string) (*invoice
 		if inv.PaidAt != nil {
 			paidAt = inv.PaidAt.UTC().Format(time.RFC3339)
 		}
-		_ = s.eventBus.Publish(ctx, contracts.InvoicePaidEvent{
+		evt := contracts.InvoicePaidEvent{
 			Data: contracts.InvoicePaidEventPayload{
 				InvoiceID:   inv.ID,
 				TenantID:    inv.TenantID,
@@ -109,8 +110,12 @@ func (s *InvoiceService) Pay(ctx context.Context, tenantID, id string) (*invoice
 				Currency:    inv.Currency,
 				PaidAt:      paidAt,
 			},
-		})
+		}
+		if err := s.eventBus.PublishReliable(ctx, evt); err != nil {
+			log.Error("failed to enqueue invoice.paid event", "error", err, "invoiceID", inv.ID)
+		}
 	}
+	metrics.IncInvoicePaid(string(inv.Type))
 
 	return inv, nil
 }

@@ -14,7 +14,6 @@ interface NovaCobrancaModalProps {
 export function NovaCobrancaModal({ onClose, onSave, contracts }: NovaCobrancaModalProps) {
  const [form, setForm] = useState<Partial<CreateChargeDTO>>({
  type: 'RENT',
- payment_method: 'pix',
  });
  const [saving, setSaving] = useState(false);
 

@@ -13,6 +13,65 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
+// writeHistogram emits a histogram in Prometheus text format using the
+// caller-supplied write callback. Shared between the HTTP and business
+// metric writers so the format is consistent and easy to test.
+func writeHistogram(write func(string), name, help string, h *histogram, baseLabels map[string]string) {
+	if h == nil {
+		return
+	}
+	write(fmt.Sprintf("# HELP %s %s\n", name, help))
+	write(fmt.Sprintf("# TYPE %s histogram\n", name))
+
+	var cum uint64
+	for i := 0; i < len(buckets); i++ {
+		cum += h.counts[i].Load()
+		le := strconv.FormatFloat(buckets[i], 'f', -1, 64)
+		write(fmt.Sprintf("%s_bucket%s %d\n", name, formatBusinessLabels(baseLabels, map[string]string{"le": le}), cum))
+	}
+	cum += h.counts[len(buckets)].Load()
+	write(fmt.Sprintf("%s_bucket%s %d\n", name, formatBusinessLabels(baseLabels, map[string]string{"le": "+Inf"}), cum))
+
+	sum := float64(h.sumNS.Load()) / float64(time.Second)
+	total := h.total.Load()
+	write(fmt.Sprintf("%s_sum%s %s\n", name, formatBusinessLabels(baseLabels, nil), strconv.FormatFloat(sum, 'f', -1, 64)))
+	write(fmt.Sprintf("%s_count%s %d\n", name, formatBusinessLabels(baseLabels, nil), total))
+}
+
+// formatBusinessLabels mirrors formatEventLabels but takes a base map for
+// arbitrary labels instead of the event-specific shape. Used by helpers
+// that don't fit the {service,method,path,status} HTTP histogram schema.
+func formatBusinessLabels(base, extra map[string]string) string {
+	if len(base) == 0 && len(extra) == 0 {
+		return ""
+	}
+	m := make(map[string]string, len(base)+len(extra))
+	for k, v := range base {
+		m[k] = v
+	}
+	for k, v := range extra {
+		m[k] = v
+	}
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	var b strings.Builder
+	b.WriteString("{")
+	for i, k := range keys {
+		if i > 0 {
+			b.WriteString(",")
+		}
+		b.WriteString(k)
+		b.WriteString("=\"")
+		b.WriteString(escapeLabelValue(m[k]))
+		b.WriteString("\"")
+	}
+	b.WriteString("}")
+	return b.String()
+}
+
 var (
 	requestCounts          sync.Map
 	requestDuration        sync.Map
@@ -27,6 +86,25 @@ var (
 	reconciliationFixed    atomic.Uint64 // total projections re-applied across all runs
 	reconciliationErrors   atomic.Uint64 // total per-row errors across all runs
 	danglingLeadRefs       atomic.Int64  // deals whose owner_id/customer_id no longer resolves to crm.leads
+
+	// Audit P1 — signer drift detection counter, keyed by tenant only
+	// (deal_id would explode cardinality). Incremented every time a
+	// SyncDealSignersFromActiveContract call observes drift.
+	signerProjectionDrift sync.Map // tenant_id -> *atomic.Uint64
+
+	// Audit P1 — per-event handler latency. Histogram keyed by event name
+	// (subscribers map 1:1 to events). Service label omitted because each
+	// service exports its own /metrics endpoint scoped by job label.
+	eventHandlerDuration sync.Map // event_name -> *histogram
+
+	// Audit P1 — counter of auth bypass events for owner/admin profiles.
+	// Helps detect when a root profile is doing unusual amounts of writes.
+	authAdminBypass sync.Map // profile -> *atomic.Uint64
+
+	// Audit P1 — histogram of seconds elapsed between webhook receipt and
+	// processing. Lets operators spot processing lag (queue saturation,
+	// retry storms).
+	webhookSignatureEventAge = newHistogram()
 )
 
 var buckets = []float64{0.005, 0.01, 0.025, 0.05, 0.1, 0.2, 0.5, 1, 2, 5}
@@ -209,7 +287,119 @@ func Handler() gin.HandlerFunc {
 		_, _ = c.Writer.WriteString("# HELP dangling_lead_refs Current count of non-deleted deals whose owner_id or customer_id does not resolve to an active crm.leads row.\n")
 		_, _ = c.Writer.WriteString("# TYPE dangling_lead_refs gauge\n")
 		_, _ = c.Writer.WriteString(fmt.Sprintf("dangling_lead_refs %d\n", danglingLeadRefs.Load()))
+
+		_, _ = c.Writer.WriteString("# HELP signer_projection_drift_total Times the deal signer projection was found stale against the source envelope and re-synced.\n")
+		_, _ = c.Writer.WriteString("# TYPE signer_projection_drift_total counter\n")
+		signerProjectionDrift.Range(func(k, v interface{}) bool {
+			tenant := k.(string)
+			n := v.(*atomic.Uint64).Load()
+			_, _ = c.Writer.WriteString(fmt.Sprintf("signer_projection_drift_total{tenant_id=\"%s\"} %d\n", escapeLabelValue(tenant), n))
+			return true
+		})
+
+		_, _ = c.Writer.WriteString("# HELP event_handler_duration_seconds Latency of event subscribers per event name.\n")
+		_, _ = c.Writer.WriteString("# TYPE event_handler_duration_seconds histogram\n")
+		eventHandlerDuration.Range(func(k, v interface{}) bool {
+			event := k.(string)
+			h := v.(*histogram)
+			extra := map[string]string{"event": event}
+
+			var cum uint64
+			for i := 0; i < len(buckets); i++ {
+				cum += h.counts[i].Load()
+				le := strconv.FormatFloat(buckets[i], 'f', -1, 64)
+				_, _ = c.Writer.WriteString(fmt.Sprintf("event_handler_duration_seconds_bucket%s %d\n", formatEventLabels(extra, map[string]string{"le": le}), cum))
+			}
+			cum += h.counts[len(buckets)].Load()
+			_, _ = c.Writer.WriteString(fmt.Sprintf("event_handler_duration_seconds_bucket%s %d\n", formatEventLabels(extra, map[string]string{"le": "+Inf"}), cum))
+
+			sum := float64(h.sumNS.Load()) / float64(time.Second)
+			total := h.total.Load()
+			_, _ = c.Writer.WriteString(fmt.Sprintf("event_handler_duration_seconds_sum%s %s\n", formatEventLabels(extra, nil), strconv.FormatFloat(sum, 'f', -1, 64)))
+			_, _ = c.Writer.WriteString(fmt.Sprintf("event_handler_duration_seconds_count%s %d\n", formatEventLabels(extra, nil), total))
+			return true
+		})
+
+		_, _ = c.Writer.WriteString("# HELP auth_admin_bypass_total Counter of permission bypasses granted to root profiles (owner/admin).\n")
+		_, _ = c.Writer.WriteString("# TYPE auth_admin_bypass_total counter\n")
+		authAdminBypass.Range(func(k, v interface{}) bool {
+			profile := k.(string)
+			n := v.(*atomic.Uint64).Load()
+			_, _ = c.Writer.WriteString(fmt.Sprintf("auth_admin_bypass_total{profile=\"%s\"} %d\n", escapeLabelValue(profile), n))
+			return true
+		})
+
+		_, _ = c.Writer.WriteString("# HELP webhook_signature_event_age_seconds Seconds between webhook receipt and processing.\n")
+		_, _ = c.Writer.WriteString("# TYPE webhook_signature_event_age_seconds histogram\n")
+		{
+			h := webhookSignatureEventAge
+			var cum uint64
+			for i := 0; i < len(buckets); i++ {
+				cum += h.counts[i].Load()
+				le := strconv.FormatFloat(buckets[i], 'f', -1, 64)
+				_, _ = c.Writer.WriteString(fmt.Sprintf("webhook_signature_event_age_seconds_bucket{le=\"%s\"} %d\n", le, cum))
+			}
+			cum += h.counts[len(buckets)].Load()
+			_, _ = c.Writer.WriteString(fmt.Sprintf("webhook_signature_event_age_seconds_bucket{le=\"+Inf\"} %d\n", cum))
+			sum := float64(h.sumNS.Load()) / float64(time.Second)
+			_, _ = c.Writer.WriteString(fmt.Sprintf("webhook_signature_event_age_seconds_sum %s\n", strconv.FormatFloat(sum, 'f', -1, 64)))
+			_, _ = c.Writer.WriteString(fmt.Sprintf("webhook_signature_event_age_seconds_count %d\n", h.total.Load()))
+		}
+
+		_, _ = c.Writer.WriteString("# HELP rate_limit_rejected_total Total rate-limit rejections at the gateway, by tenant/IP and endpoint group.\n")
+		_, _ = c.Writer.WriteString("# TYPE rate_limit_rejected_total counter\n")
+		rateLimitRejectedTotal.Range(func(k, v interface{}) bool {
+			key := k.(string)
+			var who, group string
+			for i := 0; i < len(key); i++ {
+				if key[i] == 0x1f {
+					who = key[:i]
+					group = key[i+1:]
+					break
+				}
+			}
+			n := v.(*atomic.Uint64).Load()
+			_, _ = c.Writer.WriteString(fmt.Sprintf("rate_limit_rejected_total{key=\"%s\",endpoint_group=\"%s\"} %d\n",
+				escapeLabelValue(who), escapeLabelValue(group), n))
+			return true
+		})
+
+		// Business metrics — MRR, conversion funnels, time-to-* — emitted
+		// alongside infra metrics so the same /metrics endpoint feeds the
+		// product KPI dashboards.
+		writeBusinessMetrics(func(s string) { _, _ = c.Writer.WriteString(s) })
 	}
+}
+
+// formatEventLabels renders a Prometheus label set for the event-handler
+// histogram. Kept separate from formatLabels because the latter assumes
+// the {service,method,path,status} schema of HTTP requests.
+func formatEventLabels(base, extra map[string]string) string {
+	m := make(map[string]string, len(base)+len(extra))
+	for k, v := range base {
+		m[k] = v
+	}
+	for k, v := range extra {
+		m[k] = v
+	}
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	var b strings.Builder
+	b.WriteString("{")
+	for i, k := range keys {
+		if i > 0 {
+			b.WriteString(",")
+		}
+		b.WriteString(k)
+		b.WriteString("=\"")
+		b.WriteString(escapeLabelValue(m[k]))
+		b.WriteString("\"")
+	}
+	b.WriteString("}")
+	return b.String()
 }
 
 func SetCircuitBreakerState(client string, state int64) {
@@ -310,6 +500,74 @@ func AddReconciliationErrors(delta uint64) {
 func SetDanglingLeadRefs(value int64) {
 	danglingLeadRefs.Store(value)
 }
+
+// IncSignerProjectionDrift increments the per-tenant counter every time
+// the signer projection of a Deal is found stale against the source
+// SignatureEnvelope and re-synced. Empty tenant is dropped (caller bug).
+func IncSignerProjectionDrift(tenantID string) {
+	if tenantID == "" {
+		return
+	}
+	incEventCounter(&signerProjectionDrift, tenantID)
+}
+
+// ObserveEventHandlerDuration records latency of an event-subscriber call,
+// keyed by the event name. Used by pkg/events subscriber wrappers; safe to
+// call with d=0 (no-op since the histogram drops zero observations).
+func ObserveEventHandlerDuration(event string, d time.Duration) {
+	if event == "" || d <= 0 {
+		return
+	}
+	var h *histogram
+	if v, ok := eventHandlerDuration.Load(event); ok {
+		h = v.(*histogram)
+	} else {
+		h = newHistogram()
+		actual, loaded := eventHandlerDuration.LoadOrStore(event, h)
+		if loaded {
+			h = actual.(*histogram)
+		}
+	}
+	h.observe(d)
+}
+
+// IncAuthAdminBypass increments the counter every time the permission
+// middleware short-circuits because the requester carries a root profile
+// (owner/admin). Spikes here can indicate a compromised root account or
+// runaway automation. Profile is lowercased to keep cardinality bounded.
+func IncAuthAdminBypass(profile string) {
+	if profile == "" {
+		return
+	}
+	incEventCounter(&authAdminBypass, strings.ToLower(profile))
+}
+
+// ObserveWebhookSignatureEventAge records the gap between the webhook's
+// received_at timestamp and the moment toca-signature actually processes
+// it. p99 spikes hint at consumer backlog.
+func ObserveWebhookSignatureEventAge(d time.Duration) {
+	if d <= 0 {
+		return
+	}
+	webhookSignatureEventAge.observe(d)
+}
+
+// IncRateLimitRejected increments the counter every time the gateway
+// rate-limit middleware blocks a request. Labels: tenant_id (or "ip:..."
+// when no tenant header was sent) and endpoint_group (auth/ai/general).
+// Helps detect tenants close to abuse limits or noisy IPs.
+func IncRateLimitRejected(tenantOrIP, endpointGroup string) {
+	if tenantOrIP == "" {
+		tenantOrIP = "unknown"
+	}
+	if endpointGroup == "" {
+		endpointGroup = "general"
+	}
+	key := tenantOrIP + "\x1f" + endpointGroup
+	incEventCounter(&rateLimitRejectedTotal, key)
+}
+
+var rateLimitRejectedTotal sync.Map // "tenantOrIP\x1fgroup" -> *atomic.Uint64
 
 func incEventCounter(store *sync.Map, event string) {
 	if event == "" {

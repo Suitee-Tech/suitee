@@ -8,9 +8,11 @@ import (
 	"time"
 
 	"github.com/jmoiron/sqlx"
+	"github.com/oginoino/toca/pkg/audit"
 	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/events/contracts"
+	"github.com/oginoino/toca/pkg/metrics"
 	"github.com/oginoino/toca/toca-financial/internal/domain/rental"
 )
 
@@ -107,6 +109,19 @@ func (s *RentalService) CreateFromDeal(ctx context.Context, in CreateFromDealInp
 			}); err != nil {
 				return nil, err
 			}
+			metrics.IncRentalCreated()
+			audit.Record(ctx, audit.Entry{
+				Action:     "create",
+				EntityType: "Rental",
+				EntityID:   r.ID,
+				After: map[string]any{
+					"deal_id":     r.DealID,
+					"contract_id": r.ContractID,
+					"property_id": r.PropertyID,
+					"broker_id":   r.BrokerID,
+				},
+				Metadata: map[string]any{"path": "CreateFromDeal", "atomic": true},
+			})
 			return r, nil
 		}
 	}
@@ -122,6 +137,19 @@ func (s *RentalService) CreateFromDeal(ctx context.Context, in CreateFromDealInp
 			log.Printf("WARN: failed to enqueue rental.created event for rental=%s: %v", r.ID, err)
 		}
 	}
+	metrics.IncRentalCreated()
+	audit.Record(ctx, audit.Entry{
+		Action:     "create",
+		EntityType: "Rental",
+		EntityID:   r.ID,
+		After: map[string]any{
+			"deal_id":     r.DealID,
+			"contract_id": r.ContractID,
+			"property_id": r.PropertyID,
+			"broker_id":   r.BrokerID,
+		},
+		Metadata: map[string]any{"path": "CreateFromDeal", "atomic": false},
+	})
 
 	return r, nil
 }

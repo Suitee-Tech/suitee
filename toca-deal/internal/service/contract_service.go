@@ -10,11 +10,13 @@ import (
 	"time"
 
 	"github.com/jmoiron/sqlx"
+	"github.com/oginoino/toca/pkg/audit"
 	"github.com/oginoino/toca/pkg/clients"
 	pkgctx "github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/pkg/events"
 	pkgevents "github.com/oginoino/toca/pkg/events/contracts"
+	"github.com/oginoino/toca/pkg/metrics"
 	"github.com/oginoino/toca/toca-deal/internal/domain/contract"
 	"github.com/oginoino/toca/toca-deal/internal/domain/deal"
 )
@@ -169,6 +171,15 @@ func (s *ContractService) syncAllDealSignersFromContractWithTx(ctx context.Conte
 	if d == nil {
 		return nil
 	}
+	// Snapshot signer statuses BEFORE the sync so we can tell whether any
+	// row actually changed — drift detected vs. idempotent re-apply. Used
+	// to increment metrics.signer_projection_drift_total only when the
+	// projection was genuinely stale.
+	before := make(map[string]deal.SignerStatus, len(d.Signers))
+	for _, s := range d.Signers {
+		before[s.ID] = s.Status
+	}
+
 	for _, sig := range c.Signatories {
 		mapped := mapContractStatusToDeal(sig.Status)
 		if mapped == "" {
@@ -176,6 +187,18 @@ func (s *ContractService) syncAllDealSignersFromContractWithTx(ctx context.Conte
 		}
 		d.UpdateSignerStatusByIDOrEmail(sig.ID, sig.Email, mapped, "")
 	}
+
+	drifted := false
+	for _, s := range d.Signers {
+		if prev, ok := before[s.ID]; ok && prev != s.Status {
+			drifted = true
+			break
+		}
+	}
+	if drifted {
+		metrics.IncSignerProjectionDrift(c.TenantID)
+	}
+
 	if tx != nil {
 		if err := s.dealRepo.UpdateInTx(ctx, tx, d); err != nil {
 			return fmt.Errorf("update deal %s for bulk signer sync (tx): %w", c.DealID, err)
@@ -637,6 +660,23 @@ func (s *ContractService) SignContract(ctx context.Context, tenantID, contractID
 	if err := s.saveContractWithEvents(ctx, c, true, evts...); err != nil {
 		return nil, err
 	}
+
+	// Contract signatures are legally significant — every signing is
+	// auditable for the full retention window. before/after omit the
+	// signature bytes (those live in the Signatory row itself) so the
+	// audit blob stays small.
+	audit.Record(ctx, audit.Entry{
+		Action:     "contract.sign",
+		EntityType: "Contract",
+		EntityID:   c.ID,
+		After: map[string]any{
+			"status":           string(c.Status),
+			"deal_id":          c.DealID,
+			"signatory_id":     signatoryID,
+			"all_signed":       allSigned,
+		},
+		Metadata: map[string]any{"path": "SignContract"},
+	})
 
 	return c, nil
 }

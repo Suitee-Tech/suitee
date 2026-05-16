@@ -219,6 +219,9 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
  setSettings(prev => ({
  ...prev,
  ...apiSettings,
+      theme: (["light", "dark", "auto"].includes(String(apiSettings.theme))
+        ? (apiSettings.theme as ThemeSettings["theme"])
+        : prev.theme),
       sidebarStyle: (apiSettings.sidebarStyle as "default" | "compact" | "minimal") || prev.sidebarStyle,
       logoUrl: companySettings?.logoPreview || prev.logoUrl
     }));

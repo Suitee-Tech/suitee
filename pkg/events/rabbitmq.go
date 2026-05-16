@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 	pkgctx "github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/database"
+	"github.com/oginoino/toca/pkg/metrics"
 	amqp "github.com/rabbitmq/amqp091-go"
 )
 
@@ -464,8 +465,12 @@ func (b *RabbitMQEventBus) setupSubscription(queueName string, eventName string,
 				ctx = pkgctx.WithTenantID(ctx, tid)
 			}
 
-			// Process message
-			if err := handler(ctx, evt); err != nil {
+			// Process message — wrap with metrics.ObserveEventHandlerDuration
+			// so /metrics exposes p50/p99 latency per event name.
+			start := time.Now()
+			err := handler(ctx, evt)
+			metrics.ObserveEventHandlerDuration(eventName, time.Since(start))
+			if err != nil {
 				log.Printf("Error handling event %s: %v", eventName, err)
 				// Reject and send to DLQ
 				_ = d.Nack(false, false)

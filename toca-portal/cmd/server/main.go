@@ -15,6 +15,7 @@ import (
 	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/health"
+	pkgmw "github.com/oginoino/toca/pkg/middleware"
 	"github.com/oginoino/toca/toca-portal/internal/api/v1/handlers"
 	"github.com/oginoino/toca/toca-portal/internal/api/v1/routes"
 	"github.com/oginoino/toca/toca-portal/internal/app"
@@ -110,12 +111,19 @@ func main() {
 
 	// Setup Router
 	r := routes.SetupRouter(cfg, integHandler, feedHandler, webhookHandler, syncHandler, statsHandler)
+	r.Use(pkgmw.RequestID())
 	r.Use(tracing.Middleware("toca-portal"))
+	r.Use(pkgmw.RequestTimeout(0))
 	readiness := health.NewReadinessChecker(health.NewPostgresChecker(pgDB.DB.DB))
 	if rb != nil {
 		readiness.Add(health.NewRabbitMQChecker(rb.Channel()))
 	}
 	health.RegisterGin(r, "toca-portal", readiness)
+	deep := health.NewReadinessChecker(health.NewPostgresDeepChecker(pgDB.DB.DB))
+	if rb != nil {
+		deep.Add(health.NewRabbitMQChecker(rb.Channel()))
+	}
+	health.RegisterDeepGin(r, "toca-portal", deep)
 
 	// Start Scheduler for periodic syncs
 	scheduler := app.NewScheduler(integRepo, syncService)

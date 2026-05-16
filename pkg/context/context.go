@@ -30,6 +30,11 @@ const (
 	FunctionalRoleKey contextKey = "functional_role"
 	// AuthTokenKey is the raw bearer token extracted from Authorization header
 	AuthTokenKey contextKey = "auth_token"
+	// RequestIDKey is the unique id assigned to one inbound HTTP request,
+	// propagated to downstream calls and surfaced in every log line so
+	// distributed traces and logs can be cross-referenced without joining
+	// on user_id / tenant_id alone.
+	RequestIDKey contextKey = "request_id"
 )
 
 // GetAccountID retrieves the account ID from the context
@@ -221,4 +226,27 @@ func RequireTenantID(ctx context.Context) (string, error) {
 
 func RequireAccountID(ctx context.Context) (string, error) {
 	return GetAccountID(ctx)
+}
+
+// GetRequestID returns the per-request id stamped by the request-id
+// middleware. Returns empty string (no error) when missing — callers
+// (notably the logger handler) should treat absence as benign and skip
+// the request_id attribute.
+func GetRequestID(ctx context.Context) string {
+	val := ctx.Value(RequestIDKey)
+	if val == nil {
+		return ""
+	}
+	id, ok := val.(string)
+	if !ok {
+		return ""
+	}
+	return id
+}
+
+// WithRequestID stamps the request id on the context. Called by the
+// request-id middleware once per inbound request; downstream code should
+// only read with GetRequestID.
+func WithRequestID(ctx context.Context, requestID string) context.Context {
+	return context.WithValue(ctx, RequestIDKey, requestID)
 }
