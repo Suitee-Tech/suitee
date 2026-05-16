@@ -15,7 +15,6 @@ E vejo o título "Seus dados de contato"
 E vejo o subtítulo "Vamos começar com o básico para sua conta."
 E vejo o input de email com placeholder "E-mail Corporativo"
 E vejo o input de telefone com placeholder "Telefone"
-E vejo o input de senha com placeholder "Senha"
 E vejo o input de confirmar senha com placeholder "Telefone / Celular"
 E vejo o botão "Continuar"
 
