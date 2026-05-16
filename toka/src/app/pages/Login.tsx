@@ -62,20 +62,40 @@ const step3Schema = z.object({
 
 import { forgotPassword } from "../services/auth.service";
 
+const forgotPasswordEmailSchema = z.string().email("E-mail inválido");
+
 const ForgotPasswordForm = ({ onBack }: { onBack: () => void }) => {
   const [email, setEmail] = useState("");
   const [status, setStatus] = useState<"idle" | "loading" | "success" | "error">("idle");
+  const [emailError, setEmailError] = useState("");
+  const [errorMsg, setErrorMsg] = useState("");
+
+  const submitDisabled = status === "loading" || !forgotPasswordEmailSchema.safeParse(email).success;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!email) return;
-    
+    const parsed = forgotPasswordEmailSchema.safeParse(email);
+    if (!parsed.success) {
+      setEmailError(parsed.error.issues[0].message);
+      return;
+    }
+
     setStatus("loading");
+    setErrorMsg("");
     try {
       await forgotPassword(email);
       setStatus("success");
-    } catch (err) {
+    } catch (err: any) {
       console.error(err);
+      const httpStatus: number | undefined = err?.response?.status;
+      const isNetworkError = !err?.response || err?.code === 'ERR_NETWORK';
+      if (isNetworkError) {
+        setErrorMsg('Sem conexão com o servidor. Verifique sua internet e tente novamente.');
+      } else if (httpStatus && httpStatus >= 500) {
+        setErrorMsg('Não conseguimos enviar o e-mail agora. Tente novamente em alguns instantes.');
+      } else {
+        setErrorMsg(err?.response?.data?.message || 'Não foi possível enviar o link. Tente novamente.');
+      }
       setStatus("error");
     }
   };
@@ -103,6 +123,7 @@ const ForgotPasswordForm = ({ onBack }: { onBack: () => void }) => {
             Verifique sua caixa de entrada para o endereço <span className="font-semibold text-foreground">{email}</span> e siga as instruções.
           </p>
           <button
+            type="button"
             onClick={onBack}
             className="w-full py-3.5 bg-card border border-border text-foreground text-sm font-bold rounded-xl hover:bg-muted transition-colors mt-6"
           >
@@ -110,32 +131,46 @@ const ForgotPasswordForm = ({ onBack }: { onBack: () => void }) => {
           </button>
         </div>
       ) : (
-        <form onSubmit={handleSubmit} className="space-y-5">
-          {status === "error" && (
+        <form onSubmit={handleSubmit} className="space-y-5" noValidate>
+          {status === "error" && errorMsg && (
             <div className="p-3 bg-status-critical-soft border border-status-critical/30 text-status-critical text-sm rounded-lg flex items-center gap-2">
               <AlertCircle className="w-4 h-4 shrink-0" />
-              Ocorreu um erro ao enviar o e-mail.
+              {errorMsg}
             </div>
           )}
-          
+
           <div>
-            <label className="block text-xs font-bold text-foreground uppercase tracking-wider mb-2">E-mail da Conta</label>
+            <label htmlFor="forgot-email" className="block text-xs font-bold text-foreground uppercase tracking-wider mb-2">E-mail da Conta</label>
             <div className="relative">
               <Mail className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-muted-foreground" />
               <input
+                id="forgot-email"
                 type="email"
-                required
                 value={email}
-                onChange={(e) => setEmail(e.target.value)}
+                onChange={(e) => {
+                  setEmail(e.target.value);
+                  if (emailError) setEmailError("");
+                }}
+                onBlur={() => {
+                  const parsed = forgotPasswordEmailSchema.safeParse(email);
+                  if (!parsed.success) {
+                    setEmailError(parsed.error.issues[0].message);
+                  }
+                }}
                 placeholder="nome@imobiliaria.com.br"
-                className="w-full pl-10 pr-4 py-3 bg-card border border-border rounded-xl text-sm focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-none transition-all placeholder:text-muted-foreground font-medium"
+                className={clsx(
+                  "w-full pl-10 pr-4 py-3 bg-card border rounded-xl text-sm focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-none transition-all placeholder:text-muted-foreground font-medium",
+                  emailError ? "border-status-critical/40 focus:ring-status-critical/30" : "border-border"
+                )}
               />
             </div>
+            {emailError && <p className="mt-1 text-xs text-status-critical font-medium">{emailError}</p>}
           </div>
 
           <button
             type="submit"
-            disabled={status === "loading"}
+            aria-label="Enviar Link de Recuperação"
+            disabled={submitDisabled}
             className="w-full py-3.5 bg-primary-600 text-white text-sm font-bold rounded-xl hover:bg-primary-700 transition-colors shadow-md hover:shadow-lg flex items-center justify-center mt-2 disabled:opacity-70 disabled:cursor-not-allowed"
           >
             {status === "loading" ? (
@@ -274,6 +309,11 @@ export function Login() {
    return () => { cancelled = true; };
  }, [debouncedPhone, isLogin, step]);
 
+ const loginDisabled = useMemo(() => {
+   if (isLoading) return true;
+   return !loginSchema.safeParse({ email: loginEmail, password: loginPassword }).success;
+ }, [isLoading, loginEmail, loginPassword]);
+
  // Whether the "Continuar" button should be disabled. Gates Steps 1, 2 and 3 of the signup wizard.
  const continueDisabled = useMemo(() => {
    if (isLoading) return true;
@@ -358,8 +398,18 @@ export function Login() {
  await login(loginEmail, loginPassword);
  navigate("/");
  } catch (err: any) {
- console.error(err);
- setError("Falha no login. Verifique suas credenciais.");
+   console.error(err);
+   const status: number | undefined = err?.response?.status;
+   const isNetworkError = !err?.response || err?.code === 'ERR_NETWORK';
+   if (isNetworkError) {
+     setError('Sem conexão com o servidor. Verifique sua internet e tente novamente.');
+   } else if (status === 401 || status === 403) {
+     setError('E-mail ou senha incorretos.');
+   } else if (status && status >= 500) {
+     setError('Não conseguimos te autenticar no momento. Tente novamente em alguns instantes.');
+   } else {
+     setError(err?.response?.data?.message || 'Não foi possível entrar. Verifique suas credenciais.');
+   }
  } finally {
  setIsLoading(false);
  }
@@ -548,14 +598,20 @@ export function Login() {
 
  <form onSubmit={handleLogin} className="space-y-5">
  <div>
- <label className="block text-xs font-bold text-foreground uppercase tracking-wider mb-2">E-mail Corporativo</label>
+ <label htmlFor="login-email" className="block text-xs font-bold text-foreground uppercase tracking-wider mb-2">E-mail Corporativo</label>
  <div className="relative">
  <Mail className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-muted-foreground" />
  <input
+ id="login-email"
  type="email"
- required
  value={loginEmail}
  onChange={(e) => updateLoginData('email', e.target.value)}
+ onBlur={() => {
+   const result = loginSchema.shape.email.safeParse(loginEmail);
+   if (!result.success) {
+     setFieldErrors(prev => ({ ...prev, email: result.error.issues[0].message }));
+   }
+ }}
  placeholder="nome@imobiliaria.com.br"
  className={clsx(
  "w-full pl-10 pr-4 py-3 bg-card border rounded-xl text-sm focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-none transition-all placeholder:text-muted-foreground font-medium",
@@ -568,9 +624,9 @@ export function Login() {
 
  <div>
  <div className="flex items-center justify-between mb-2">
-                      <label className="block text-xs font-bold text-foreground uppercase tracking-wider">Senha</label>
-                      <button 
-                        type="button" 
+                      <label htmlFor="login-password" className="block text-xs font-bold text-foreground uppercase tracking-wider">Senha</label>
+                      <button
+                        type="button"
                         onClick={() => setIsForgotPassword(true)}
                         className="text-xs font-bold text-primary-600 hover:text-primary-700"
                       >
@@ -580,8 +636,8 @@ export function Login() {
  <div className="relative">
  <Lock className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-muted-foreground" />
  <input
+ id="login-password"
  type={showPassword ? "text" : "password"}
- required
  value={loginPassword}
  onChange={(e) => updateLoginData('password', e.target.value)}
  placeholder="••••••••"
@@ -592,6 +648,7 @@ export function Login() {
  />
  <button
  type="button"
+ aria-label="Alternar visibilidade da senha"
  onClick={() => setShowPassword(!showPassword)}
  className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-muted-foreground"
  >
@@ -603,7 +660,8 @@ export function Login() {
 
  <button
  type="submit"
- disabled={isLoading}
+ aria-label="Entrar na conta"
+ disabled={loginDisabled}
  className="w-full py-3.5 bg-primary-600 text-white text-sm font-bold rounded-xl hover:bg-primary-700 transition-colors shadow-md hover:shadow-lg flex items-center justify-center gap-2 group mt-2 disabled:opacity-70 disabled:cursor-not-allowed"
  >
  {isLoading ? (
