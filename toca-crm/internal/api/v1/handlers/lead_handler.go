@@ -326,6 +326,13 @@ func (h *LeadHandler) applyLeadPatch(c *gin.Context) {
 	expected := parseIfMatchLead(c.GetHeader("If-Match"))
 	updated, ok, err := h.service.Patch(c.Request.Context(), id, tenantID, expected, updates)
 	if err != nil {
+		// Erros de validação devem virar 400; só falhas inesperadas
+		// (banco, transient) caem em 500. Sem este mapeamento, um
+		// telefone malformado retornava 500 e gerava ticket falso.
+		if isValidationError(err) {
+			response.ValidationError(c, err.Error())
+			return
+		}
 		response.InternalServerError(c, err.Error())
 		return
 	}
@@ -338,8 +345,31 @@ func (h *LeadHandler) applyLeadPatch(c *gin.Context) {
 		return
 	}
 
-	c.Header("ETag", updated.UpdatedAt.Format(time.RFC3339Nano))
+	c.Header("ETag", formatLeadETag(updated))
 	response.Success(c, "Lead updated successfully", dto.MapLeadToDTO(updated))
+}
+
+// isValidationError reports whether the error came from input validation
+// (bad phone, missing field, etc.) and should be surfaced as 400 instead of
+// 500. Hoje é heurístico via substring porque a maioria dos validators
+// retorna `fmt.Errorf("invalid X: %w", ...)`; quando migrarmos para
+// sentinel errors via errors.Is, este helper troca o predicate sem
+// quebrar nada.
+func isValidationError(err error) bool {
+	if err == nil {
+		return false
+	}
+	msg := strings.ToLower(err.Error())
+	switch {
+	case strings.HasPrefix(msg, "invalid phone"),
+		strings.HasPrefix(msg, "invalid cpf"),
+		strings.HasPrefix(msg, "invalid cnpj"),
+		strings.HasPrefix(msg, "invalid email"),
+		strings.HasPrefix(msg, "invalid_"),
+		strings.Contains(msg, "validation"):
+		return true
+	}
+	return false
 }
 
 // List godoc

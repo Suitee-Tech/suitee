@@ -7,15 +7,36 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/oginoino/toca/pkg/database"
+	"github.com/oginoino/toca/pkg/logger"
 	"github.com/oginoino/toca/toca-crm/internal/domain/lead"
 )
 
 type leadPostgresRepository struct {
 	db *database.PostgresDB
+	// updateSeqMissing vira true se PostgreSQL retornar "column updated_seq
+	// does not exist" — sinal que a migration 20260517120000_lead_updated_seq
+	// ainda não rodou no ambiente. Quando true, o repo desabilita o
+	// bumping do seq e o ETag cai pro formato legado (só timestamp).
+	// Reabilita sozinho assim que o serviço reinicia em uma stack onde
+	// a migration já rodou. Sentinela atômica para ser thread-safe.
+	updateSeqMissing atomic.Bool
+}
+
+// isMissingUpdatedSeq inspeciona o erro retornado pelo PostgreSQL e detecta
+// o caso específico de coluna updated_seq ausente. Usado pelo Patch/Update
+// para cair em fallback sem quebrar o handler.
+func isMissingUpdatedSeq(err error) bool {
+	if err == nil {
+		return false
+	}
+	msg := err.Error()
+	// pgx retorna mensagens estilo: ERROR: column "updated_seq" does not exist (SQLSTATE 42703)
+	return strings.Contains(msg, "updated_seq") && strings.Contains(strings.ToLower(msg), "does not exist")
 }
 
 func NewLeadPostgresRepository(db *database.PostgresDB) *leadPostgresRepository {
@@ -137,19 +158,39 @@ func (r *leadPostgresRepository) ListByAccountID(ctx context.Context, tenantID, 
 func (r *leadPostgresRepository) Update(ctx context.Context, l *lead.Lead) error {
 	l.UpdatedAt = time.Now()
 	metadata, _ := json.Marshal(l)
-	var newSeq int64
-	err := r.db.QueryRowContext(ctx,
-		"UPDATE crm.leads SET metadata = $1, updated_at = NOW(), updated_seq = updated_seq + 1 WHERE id = $2 AND deleted_at IS NULL RETURNING updated_seq",
+
+	// Path normal (com updated_seq) — só tenta se ainda não detectamos
+	// que a migration está ausente nesse ambiente.
+	if !r.updateSeqMissing.Load() {
+		var newSeq int64
+		err := r.db.QueryRowContext(ctx,
+			"UPDATE crm.leads SET metadata = $1, updated_at = NOW(), updated_seq = updated_seq + 1 WHERE id = $2 AND deleted_at IS NULL RETURNING updated_seq",
+			string(metadata), l.ID,
+		).Scan(&newSeq)
+		if err == nil {
+			l.UpdatedSeq = newSeq
+			return nil
+		}
+		if err == sql.ErrNoRows {
+			return nil
+		}
+		if !isMissingUpdatedSeq(err) {
+			return err
+		}
+		// Migration ausente — marca a flag e cai no fallback abaixo.
+		r.updateSeqMissing.Store(true)
+		logger.Warn("crm.leads.updated_seq column missing, falling back",
+			"migration", "20260517120000_lead_updated_seq.sql",
+			"impact", "ETag concorrência cai para resolução por timestamp",
+		)
+	}
+
+	// Fallback: schema pré-Wave-1.6 sem updated_seq.
+	_, err := r.db.ExecContext(ctx,
+		"UPDATE crm.leads SET metadata = $1, updated_at = NOW() WHERE id = $2 AND deleted_at IS NULL",
 		string(metadata), l.ID,
-	).Scan(&newSeq)
-	if err == sql.ErrNoRows {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	l.UpdatedSeq = newSeq
-	return nil
+	)
+	return err
 }
 
 func (r *leadPostgresRepository) Patch(ctx context.Context, leadID, tenantID string, expected *lead.LeadExpectedVersion, updates map[string]interface{}) (*lead.Lead, bool, error) {
@@ -164,7 +205,115 @@ func (r *leadPostgresRepository) Patch(ctx context.Context, leadID, tenantID str
 		return l, true, nil
 	}
 
-	args := make([]any, 0, len(updates)+5)
+	now := time.Now().UTC()
+
+	// Path normal (com updated_seq) — só roda se a coluna existir nesse env.
+	if !r.updateSeqMissing.Load() {
+		l, ok, err := r.patchWithSeq(ctx, leadID, tenantID, expected, updates, now)
+		if err == nil {
+			return l, ok, nil
+		}
+		if !isMissingUpdatedSeq(err) {
+			return nil, false, err
+		}
+		// Coluna não existe — marca a flag, loga uma vez, cai no fallback.
+		r.updateSeqMissing.Store(true)
+		logger.Warn("crm.leads.updated_seq column missing, falling back",
+			"migration", "20260517120000_lead_updated_seq.sql",
+			"impact", "Patch passa a usar apenas updated_at para optimistic locking",
+		)
+	}
+
+	return r.patchWithoutSeq(ctx, leadID, tenantID, expected, updates, now)
+}
+
+// patchWithSeq executes the post-Wave-1.6 UPDATE that bumps updated_seq.
+// Returns isMissingUpdatedSeq(err)==true caller for fallback.
+func (r *leadPostgresRepository) patchWithSeq(ctx context.Context, leadID, tenantID string, expected *lead.LeadExpectedVersion, updates map[string]interface{}, now time.Time) (*lead.Lead, bool, error) {
+	expr, args, argN := buildPatchExpr(updates, now)
+	idArg := argN
+	args = append(args, leadID)
+	argN++
+	tenantArg := argN
+	args = append(args, tenantID)
+	argN++
+
+	where := fmt.Sprintf("WHERE id = $%d AND tenant_id = $%d AND deleted_at IS NULL", idArg, tenantArg)
+	if expected != nil {
+		if expected.UpdatedSeq != nil {
+			args = append(args, *expected.UpdatedSeq)
+			where += fmt.Sprintf(" AND updated_seq = $%d", argN)
+			argN++
+		}
+		if expected.UpdatedAt != nil {
+			args = append(args, *expected.UpdatedAt)
+			where += fmt.Sprintf(" AND updated_at = $%d", argN)
+		}
+	}
+
+	var metadata []byte
+	var newSeq int64
+	err := r.db.QueryRowContext(ctx,
+		"UPDATE crm.leads SET metadata = "+expr+", updated_at = NOW(), updated_seq = updated_seq + 1 "+where+" RETURNING metadata, updated_seq",
+		args...,
+	).Scan(&metadata, &newSeq)
+	if err == sql.ErrNoRows {
+		return nil, false, nil
+	}
+	if err != nil {
+		return nil, false, err
+	}
+
+	var l lead.Lead
+	if err := json.Unmarshal(metadata, &l); err != nil {
+		return nil, false, err
+	}
+	l.UpdatedAt = now
+	l.UpdatedSeq = newSeq
+	return &l, true, nil
+}
+
+// patchWithoutSeq executes the pre-Wave-1.6 UPDATE without referencing
+// updated_seq. Used when the migration hasn't run yet on this environment.
+func (r *leadPostgresRepository) patchWithoutSeq(ctx context.Context, leadID, tenantID string, expected *lead.LeadExpectedVersion, updates map[string]interface{}, now time.Time) (*lead.Lead, bool, error) {
+	expr, args, argN := buildPatchExpr(updates, now)
+	idArg := argN
+	args = append(args, leadID)
+	argN++
+	tenantArg := argN
+	args = append(args, tenantID)
+	argN++
+
+	where := fmt.Sprintf("WHERE id = $%d AND tenant_id = $%d AND deleted_at IS NULL", idArg, tenantArg)
+	if expected != nil && expected.UpdatedAt != nil {
+		args = append(args, *expected.UpdatedAt)
+		where += fmt.Sprintf(" AND updated_at = $%d", argN)
+	}
+
+	var metadata []byte
+	err := r.db.QueryRowContext(ctx,
+		"UPDATE crm.leads SET metadata = "+expr+", updated_at = NOW() "+where+" RETURNING metadata",
+		args...,
+	).Scan(&metadata)
+	if err == sql.ErrNoRows {
+		return nil, false, nil
+	}
+	if err != nil {
+		return nil, false, err
+	}
+	var l lead.Lead
+	if err := json.Unmarshal(metadata, &l); err != nil {
+		return nil, false, err
+	}
+	l.UpdatedAt = now
+	return &l, true, nil
+}
+
+// buildPatchExpr monta a expressão jsonb_set encadeada + os args base
+// (todos os valores do updates + UpdatedAt). Retorna o próximo argN livre
+// para o caller anexar where args (id, tenant, expected).
+func buildPatchExpr(updates map[string]interface{}, now time.Time) (string, []any, int) {
+	args := make([]any, 0, len(updates)+3)
 	argN := 1
 	expr := "metadata"
 
@@ -176,62 +325,17 @@ func (r *leadPostgresRepository) Patch(ctx context.Context, leadID, tenantID str
 
 	for _, k := range keys {
 		v := updates[k]
-		b, err := json.Marshal(v)
-		if err != nil {
-			return nil, false, err
-		}
+		b, _ := json.Marshal(v)
 		expr = fmt.Sprintf("jsonb_set(%s, '{%s}', $%d::jsonb, true)", expr, k, argN)
 		args = append(args, string(b))
 		argN++
 	}
 
-	now := time.Now().UTC()
 	expr = fmt.Sprintf("jsonb_set(%s, '{UpdatedAt}', to_jsonb($%d::timestamptz), true)", expr, argN)
 	args = append(args, now)
 	argN++
 
-	idArg := argN
-	args = append(args, leadID)
-	argN++
-	tenantArg := argN
-	args = append(args, tenantID)
-	argN++
-
-	where := fmt.Sprintf("WHERE id = $%d AND tenant_id = $%d AND deleted_at IS NULL", idArg, tenantArg)
-	if expected != nil {
-		if expected.UpdatedSeq != nil {
-			expArg := argN
-			args = append(args, *expected.UpdatedSeq)
-			where += fmt.Sprintf(" AND updated_seq = $%d", expArg)
-			argN++
-		}
-		if expected.UpdatedAt != nil {
-			expArg := argN
-			args = append(args, *expected.UpdatedAt)
-			where += fmt.Sprintf(" AND updated_at = $%d", expArg)
-		}
-	}
-
-	var metadata []byte
-	var newSeq int64
-	err := r.db.QueryRowContext(ctx,
-		"UPDATE crm.leads SET metadata = "+expr+", updated_at = NOW(), updated_seq = updated_seq + 1 "+where+" RETURNING metadata, updated_seq",
-		args...,
-	).Scan(&metadata, &newSeq)
-	if err != nil {
-		if err == sql.ErrNoRows {
-			return nil, false, nil
-		}
-		return nil, false, err
-	}
-
-	var l lead.Lead
-	if err := json.Unmarshal(metadata, &l); err != nil {
-		return nil, false, err
-	}
-	l.UpdatedAt = now
-	l.UpdatedSeq = newSeq
-	return &l, true, nil
+	return expr, args, argN
 }
 
 func (r *leadPostgresRepository) AssignBrokerIfUnassigned(ctx context.Context, leadID, tenantID, brokerID, details string) (bool, error) {
