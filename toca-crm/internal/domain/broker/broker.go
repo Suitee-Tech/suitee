@@ -21,7 +21,12 @@ type Broker struct {
 	Weight         float64        `bson:"weight,omitempty"`
 	IsPriority     bool           `bson:"is_priority,omitempty"`
 	Paused         bool           `bson:"paused,omitempty" json:"paused,omitempty"`
-	BusinessHours  *BusinessHours `bson:"business_hours,omitempty" json:"businessHours,omitempty"`
+	// PausedUntil habilita auto-unpause: se setado, o broker é tratado como
+	// ativo quando time.Now() ultrapassa o valor. SLA worker preenche isto
+	// no auto-pause (Wave P1.7) para evitar broker preso fora da roleta
+	// até intervenção manual.
+	PausedUntil   *time.Time     `bson:"paused_until,omitempty" json:"pausedUntil,omitempty"`
+	BusinessHours *BusinessHours `bson:"business_hours,omitempty" json:"businessHours,omitempty"`
 	TenantID       string         `bson:"tenant_id"`
 	CreatedAt      time.Time      `bson:"created_at"`
 	UpdatedAt      time.Time      `bson:"updated_at"`
@@ -37,6 +42,25 @@ type BrokerFilter struct {
 	IsPriority  *bool
 	Limit       int64
 	Offset      int64
+}
+
+// DefaultBrokerPauseCooldown é o tempo padrão de auto-unpause quando o
+// SLA tier não especifica um cooldown próprio. 4h cobre um turno de
+// plantão sem precisar de admin manual; ajuste por tenant via SLATier.
+const DefaultBrokerPauseCooldown = 4 * time.Hour
+
+// IsCurrentlyPaused reporta se o broker está pausado neste instante,
+// respeitando PausedUntil. Um broker com Paused=true e PausedUntil
+// no passado é tratado como ativo (auto-unpause expirado). Quando
+// PausedUntil é nil, mantém a semântica antiga (pausa indefinida).
+func (b *Broker) IsCurrentlyPaused(now time.Time) bool {
+	if b == nil || !b.Paused {
+		return false
+	}
+	if b.PausedUntil != nil && now.After(*b.PausedUntil) {
+		return false
+	}
+	return true
 }
 
 func New(name, role, email, tenantID string) *Broker {

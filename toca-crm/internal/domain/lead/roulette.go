@@ -22,6 +22,11 @@ const (
 type SLATierActions struct {
 	RedirectNext         bool `bson:"redirect_next" json:"redirectNext"`
 	AutoPauseBroker      bool `bson:"auto_pause_broker" json:"autoPauseBroker"`
+	// AutoPauseCooldownMin define quantos minutos o broker fica auto-pausado
+	// antes de voltar à roleta sem intervenção manual. Zero ou negativo
+	// significa "use o default do domínio" (broker.DefaultBrokerPauseCooldown).
+	// Wave P1.7 — pausa indefinida virou seam crítica em plantão.
+	AutoPauseCooldownMin int  `bson:"auto_pause_cooldown_min,omitempty" json:"autoPauseCooldownMin,omitempty"`
 	NotifyManager        bool `bson:"notify_manager" json:"notifyManager"`
 	EscalateToSupervisor bool `bson:"escalate_to_supervisor" json:"escalateToSupervisor"`
 	MarkAsUrgent         bool `bson:"mark_as_urgent" json:"markAsUrgent"`

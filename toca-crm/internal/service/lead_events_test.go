@@ -50,6 +50,12 @@ func TestLeadEventContracts(t *testing.T) {
 			mustHaveFields: []string{"lead_id", "tenant_id", "broker_id"},
 		},
 		{
+			name:           "RouletteConfigUpdatedEvent",
+			event:          RouletteConfigUpdatedEvent{TenantID: "t-1", ActorID: "u-1", ChangedFields: []string{"enabled", "sla_tiers"}, UpdatedAt: now},
+			wantName:       "roulette.config_updated",
+			mustHaveFields: []string{"tenant_id", "changed_fields", "updated_at"},
+		},
+		{
 			name:           "ClientInvitedEvent",
 			event:          ClientInvitedEvent{TenantID: "t-1", Email: "a@b.com", ClientName: "Alice", Phone: "+5511999999999", AccountID: "acc-1"},
 			wantName:       "auth.client.invited",

@@ -214,6 +214,13 @@ export interface RouletteConfig {
 
  globalBusinessHours?: BusinessHours;
  simulationSeed?: number;
+ /**
+  * Wave P1.4 — mensagens descrevendo configurações tecnicamente válidas
+  * mas sem efeito útil (ex: weighted sem brokers com Weight > 0). O
+  * backend retorna pelo GET /leads/roulette; o LeadRoulette.tsx exibe
+  * como banner para o admin agir antes da roleta rodar "estranho".
+  */
+ warnings?: string[];
 }
 
 export interface UpdateRouletteConfigDTO {
@@ -446,7 +453,7 @@ class LeadService {
  return unwrapApiData<RouletteHistoryResponse>(response);
  }
 
- async getRouletteAudit(params?: { limit?: number; offset?: number; action?: string }) {
+ async getRouletteAudit(params?: { limit?: number; offset?: number; action?: string; target_id?: string; from?: string; to?: string }) {
   const response = await api.get(`${this.baseUrl}/roulette/audit`, { params });
   return unwrapApiData<RouletteAuditResponse>(response);
  }

@@ -51,13 +51,40 @@ func (r *brokerPostgresRepository) Update(ctx context.Context, b *broker.Broker)
 }
 
 func (r *brokerPostgresRepository) SetPaused(ctx context.Context, brokerID, tenantID string, paused bool) (bool, error) {
-	res, err := r.db.ExecContext(ctx, `
-		UPDATE crm.brokers
-		SET metadata = jsonb_set(metadata, '{Paused}', to_jsonb($1::bool), true)
-		WHERE id = $2
-		  AND tenant_id = $3
-		  AND deleted_at IS NULL
-	`, paused, brokerID, tenantID)
+	return r.SetPausedUntil(ctx, brokerID, tenantID, paused, nil)
+}
+
+// SetPausedUntil atualiza Paused e PausedUntil em uma única operação. Quando
+// `until` é nil, remove a chave do JSONB para preservar o contrato pre-P1.7
+// (pausa indefinida). Caso contrário, persiste o timestamp em ISO8601.
+func (r *brokerPostgresRepository) SetPausedUntil(ctx context.Context, brokerID, tenantID string, paused bool, until *time.Time) (bool, error) {
+	var (
+		query string
+		args  []any
+	)
+	if until == nil {
+		query = `
+			UPDATE crm.brokers
+			SET metadata = (jsonb_set(metadata, '{Paused}', to_jsonb($1::bool), true)) #- '{PausedUntil}'
+			WHERE id = $2
+			  AND tenant_id = $3
+			  AND deleted_at IS NULL
+		`
+		args = []any{paused, brokerID, tenantID}
+	} else {
+		query = `
+			UPDATE crm.brokers
+			SET metadata = jsonb_set(
+				jsonb_set(metadata, '{Paused}', to_jsonb($1::bool), true),
+				'{PausedUntil}', to_jsonb($2::timestamptz), true
+			)
+			WHERE id = $3
+			  AND tenant_id = $4
+			  AND deleted_at IS NULL
+		`
+		args = []any{paused, until.UTC(), brokerID, tenantID}
+	}
+	res, err := r.db.ExecContext(ctx, query, args...)
 	if err != nil {
 		return false, err
 	}

@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/toca-crm/internal/domain/lead"
@@ -135,6 +136,49 @@ func TestTriggerEscalation_UsesDefaultWhenCapZero(t *testing.T) {
 
 	if l.Status != lead.LeadStatusLost {
 		t.Fatalf("expected status LOST when level >= DefaultMaxEscalations, got %s", l.Status)
+	}
+}
+
+// quietRouletteRepo lets the worker tick without doing any DB work.
+type quietRouletteRepo struct {
+	lead.RouletteRepository
+	tenants []string
+	calls   int
+}
+
+func (r *quietRouletteRepo) ListEnabledTenantIDs(_ context.Context) ([]string, error) {
+	r.calls++
+	return r.tenants, nil
+}
+
+func TestRunSLAWorker_StopsOnContextCancel(t *testing.T) {
+	prev := SLAWorkerInterval
+	SLAWorkerInterval = 10 * time.Millisecond
+	t.Cleanup(func() { SLAWorkerInterval = prev })
+
+	repo := &quietRouletteRepo{}
+	svc := &LeadSLAService{rouletteRepo: repo}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		svc.RunSLAWorker(ctx)
+		close(done)
+	}()
+
+	// Let it tick a few times so we know the loop is alive.
+	time.Sleep(40 * time.Millisecond)
+	if repo.calls == 0 {
+		t.Fatalf("worker never executed CheckSLAViolations")
+	}
+
+	cancel()
+
+	select {
+	case <-done:
+		// expected: worker returned cleanly
+	case <-time.After(200 * time.Millisecond):
+		t.Fatalf("worker did not stop within 200ms after context cancel")
 	}
 }
 
