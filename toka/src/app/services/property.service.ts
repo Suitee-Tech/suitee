@@ -183,6 +183,14 @@ export interface AddCapturingBrokerDTO {
  broker_id: string;
  creci?: string;
  role: BrokerRole;
+ /**
+  * UI-facing categorization (captacao | atendimento | visita). Optional on
+  * the wire so older backends keep working; newer ones persist it to drive
+  * commission breakdown reports.
+  */
+ brokerage_type?: 'captacao' | 'atendimento' | 'visita';
+ /** Percentual de comissão (0–100) atribuído a este corretor. */
+ commission_pct?: number;
 }
 
 export interface AddOwnerDTO {

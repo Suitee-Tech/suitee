@@ -1,4 +1,13 @@
+import axios from 'axios';
 import api, { unwrapApiData } from './api';
+
+/**
+ * Default max page size accepted by the backend's `/leads` endpoint. Mirrors
+ * MaxLeadListLimit in toca-crm/internal/api/v1/handlers/lead_handler.go.
+ * Used as the fallback when the backend rejects a higher limit with 400 +
+ * `X-Max-Limit` header.
+ */
+const LEADS_API_MAX_PAGE_SIZE = 100;
 
 export type LeadStatus =
  | 'NEW'
@@ -292,9 +301,79 @@ export interface RouletteAuditResponse {
 class LeadService {
  private readonly baseUrl = '/leads';
 
+ /**
+  * Lists leads with transparent server-side pagination.
+  *
+  * The backend caps `limit` at 100 (MaxLeadListLimit). When the caller asks
+  * for more (e.g. limit=1000 used by LeadsContext to "load everything"), we
+  * issue sequential page requests of size 100 and concatenate, stopping
+  * either at the requested total or when the server runs out of rows.
+  *
+  * On a 400 with `X-Max-Limit` header (e.g. backend reduces the cap further
+  * in the future), we transparently retry using that value rather than
+  * surfacing the error to the caller — keeping the contract `{ data, total,
+  * page, limit }` stable. Other 4xx/5xx propagate untouched.
+  */
  async getAll(params?: { page?: number; limit?: number; offset?: number; status?: string; search?: string; role?: string; is_client?: boolean; scope?: 'broker' | 'tenant' }) {
- const response = await api.get<{ data: ApiLead[], total: number, page: number, limit: number }>(this.baseUrl, { params });
- return response.data;
+   const requestedLimit = params?.limit ?? LEADS_API_MAX_PAGE_SIZE;
+   const baseOffset = params?.offset ?? 0;
+   const restParams = { ...params };
+   delete restParams.limit;
+   delete restParams.offset;
+
+   const pageSize = Math.min(requestedLimit, LEADS_API_MAX_PAGE_SIZE);
+
+   const fetchPage = async (limit: number, offset: number) => {
+     try {
+       const res = await api.get<{ data: ApiLead[]; total: number; page: number; limit: number }>(
+         this.baseUrl,
+         { params: { ...restParams, limit, offset } },
+       );
+       return res.data;
+     } catch (err) {
+       // Backend caps the limit and signals via X-Max-Limit. Retry once with
+       // the server-supplied cap so a misconfigured caller doesn't break the
+       // whole list view.
+       if (axios.isAxiosError(err) && err.response?.status === 400) {
+         const headerCap = Number(err.response.headers?.['x-max-limit']);
+         if (Number.isFinite(headerCap) && headerCap > 0 && headerCap < limit) {
+           const retry = await api.get<{ data: ApiLead[]; total: number; page: number; limit: number }>(
+             this.baseUrl,
+             { params: { ...restParams, limit: headerCap, offset } },
+           );
+           return retry.data;
+         }
+       }
+       throw err;
+     }
+   };
+
+   // Fast path: caller fits in a single page.
+   if (requestedLimit <= LEADS_API_MAX_PAGE_SIZE) {
+     return fetchPage(pageSize, baseOffset);
+   }
+
+   // Slow path: paginate up to the requested total.
+   const first = await fetchPage(pageSize, baseOffset);
+   const collected: ApiLead[] = [...first.data];
+   const grandTotal = first.total ?? collected.length;
+   const stop = Math.min(requestedLimit, grandTotal);
+
+   let cursor = baseOffset + first.data.length;
+   while (collected.length < stop && first.data.length > 0) {
+     const remaining = stop - collected.length;
+     const next = await fetchPage(Math.min(pageSize, remaining), cursor);
+     if (next.data.length === 0) break;
+     collected.push(...next.data);
+     cursor += next.data.length;
+   }
+
+   return {
+     data: collected,
+     total: grandTotal,
+     page: 1,
+     limit: requestedLimit,
+   };
  }
 
  async getById(id: string) {
