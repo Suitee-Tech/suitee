@@ -209,7 +209,6 @@ func (r *leadPostgresRepository) Patch(ctx context.Context, leadID, tenantID str
 			expArg := argN
 			args = append(args, *expected.UpdatedAt)
 			where += fmt.Sprintf(" AND updated_at = $%d", expArg)
-			argN++
 		}
 	}
 
