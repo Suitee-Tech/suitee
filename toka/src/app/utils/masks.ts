@@ -44,6 +44,33 @@ export const formatCnpj = (value: string) => {
 
 export const parseCpf = (value: string) => onlyDigits(value).slice(0, 11);
 
+// Valida dígitos verificadores do CPF (algoritmo da Receita Federal).
+// Compatível com IsValidCPF do backend (pkg/validation/documents.go).
+// Nunca relaxar — same-digit (e.g. 11111111111) é rejeitado de propósito.
+export const isValidCpf = (value: string): boolean => {
+  const digits = onlyDigits(value);
+  if (digits.length !== 11) return false;
+  if (/^(\d)\1{10}$/.test(digits)) return false;
+
+  const calc = (base: string, weightStart: number): number => {
+    let sum = 0;
+    let w = weightStart;
+    for (let i = 0; i < base.length; i++) {
+      sum += parseInt(base[i], 10) * w;
+      w--;
+    }
+    const r = (sum * 10) % 11;
+    return r === 10 ? 0 : r;
+  };
+
+  const d1 = calc(digits.slice(0, 9), 10);
+  if (digits[9] !== String(d1)) return false;
+  const d2 = calc(digits.slice(0, 9) + String(d1), 11);
+  if (digits[10] !== String(d2)) return false;
+
+  return true;
+};
+
 export const formatCpf = (value: string) => {
   const digits = parseCpf(value);
   const p1 = digits.slice(0, 3);

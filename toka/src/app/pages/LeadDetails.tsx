@@ -65,7 +65,8 @@ import { fetchRentalsList, rentalsListQueryKey } from "../queries/rentals";
 import { chargeService, type Charge } from "../services/charge.service";
 import { maintenanceService, type MaintenanceTicket } from "../services/maintenance.service";
 import { unwrapApiData } from "../services/api";
-import { apiLeadStatusToLeadStatus } from "../lib/leads/mappers";
+import { formatBRL, formatLeadDate } from "../lib/leads/format";
+import { leadStatusLabel } from "../lib/leads/labels";
 
 // ── Constants ──────────────────────────────────────────────────────
 
@@ -75,31 +76,26 @@ const PIPELINE_STAGES: LeadStatus[] = [
 ];
 
 const LEAD_TYPE_CONFIG: Record<LeadType, { label: string; color: string; bg: string; icon: typeof Home; roleLabel: string }> = {
-  captacao: { label: 'Captacao', color: 'text-status-warning', bg: 'bg-status-warning-soft border-status-warning/30', icon: Key, roleLabel: 'Proprietario' },
+  captacao: { label: 'Captação', color: 'text-status-warning', bg: 'bg-status-warning-soft border-status-warning/30', icon: Key, roleLabel: 'Proprietário' },
   compra_venda: { label: 'Compra e Venda', color: 'text-status-ok', bg: 'bg-status-ok-soft border-status-ok/30', icon: Handshake, roleLabel: 'Comprador' },
-  locacao: { label: 'Locacao', color: 'text-status-info', bg: 'bg-status-info-soft border-status-info/30', icon: Home, roleLabel: 'Inquilino' },
+  locacao: { label: 'Locação', color: 'text-status-info', bg: 'bg-status-info-soft border-status-info/30', icon: Home, roleLabel: 'Inquilino' },
 };
 
 const SOURCE_LABELS: Record<string, string> = {
-  'Site': 'Site', 'Indicacao': 'Indicacao', 'Redes Sociais': 'Redes Sociais',
+  'Site': 'Site', 'Indicacao': 'Indicação', 'Redes Sociais': 'Redes Sociais',
   'Manual': 'Manual', 'Campanha': 'Campanha', 'Outros': 'Outros',
 };
 
 type Tab = 'info' | 'negocios' | 'agenda' | 'documentos' | 'locacoes' | 'cobrancas' | 'tickets';
 
 // ── Helpers ────────────────────────────────────────────────────────
+// Currency + date + status-label helpers were inlined here pre-1.8. They now
+// live in `lib/leads/{format,labels}` so the board, list and details views
+// share a single source of truth. Local aliases below keep the call sites
+// unchanged to minimize diff.
 
-const fmt = (v: number) =>
-  new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 }).format(v);
-
-const fmtDate = (d: string) => {
-  try { return new Date(d).toLocaleDateString('pt-BR'); } catch { return d; }
-};
-
-const leadStatusLabel = (status?: string) => {
-  if (!status) return "—";
-  return apiLeadStatusToLeadStatus[status] || status;
-};
+const fmt = formatBRL;
+const fmtDate = (d: string) => formatLeadDate(d, "numeric");
 
 // ── Component ──────────────────────────────────────────────────────
 
@@ -409,7 +405,7 @@ export function LeadDetails() {
 
   const leadTypeConf = LEAD_TYPE_CONFIG[lead.leadType || 'compra_venda'];
   const isClient = lead.isClient || lead.status === 'Convertido';
-  const budgetLabel = lead.leadType === 'locacao' ? 'Orcamento Mensal' : 'Orcamento';
+  const budgetLabel = lead.leadType === 'locacao' ? 'Orçamento Mensal' : 'Orçamento';
 
   // ── Render ───────────────────────────────────────────────────────
   return (
@@ -583,7 +579,7 @@ export function LeadDetails() {
         <div className="mt-10 flex gap-1 border-b border-border -mb-[1px]">
           {([
             { key: 'info' as Tab, label: 'Informacoes', icon: User },
-            { key: 'negocios' as Tab, label: `Negocios (${relatedDeals.length})`, icon: Briefcase },
+            { key: 'negocios' as Tab, label: `Negócios (${relatedDeals.length})`, icon: Briefcase },
             { key: 'agenda' as Tab, label: `Agenda (${relatedAppointments.length})`, icon: Calendar },
             { key: 'documentos' as Tab, label: `Contratos (${relatedContracts.length})`, icon: FileText },
             // Phase 4.4 — tabs new in this iteration. Hidden when empty so
@@ -756,17 +752,17 @@ export function LeadDetails() {
                 </Card>
 
                 {/* ══════════════════════════════════════════════════════════
- PERFIL DE INTERESSE — contextual por tipo de negocio
+ PERFIL DE INTERESSE — contextual por tipo de negócio
  ══════════════════════════════════════════════════════════ */}
 
-                {/* ── CAPTACAO: Proprietario oferecendo imovel ────────── */}
+                {/* ── CAPTAÇÃO: Proprietário oferecendo imóvel ────────── */}
                 {lead.leadType === 'captacao' && (
                   <>
-                    <Card title="Imovel para Captacao" icon={<Key className="w-5 h-5 text-status-warning" />}>
+                    <Card title="Imóvel para Captação" icon={<Key className="w-5 h-5 text-status-warning" />}>
                       <div className="space-y-4">
                         {/* Linked property from backend */}
                         <div>
-                          <Label>Imovel Vinculado</Label>
+                          <Label>Imóvel Vinculado</Label>
                           {apiLead?.captacao_property_id || lead.property ? (() => {
                             const propId = apiLead?.captacao_property_id || lead.property;
                             const p = properties.find(pp => pp.id === propId);
@@ -786,13 +782,13 @@ export function LeadDetails() {
                               <p className="text-sm text-muted-foreground bg-muted rounded-lg p-3 border border-border">Ref: {propId?.substring(0, 8)}</p>
                             );
                           })() : (
-                            <p className="text-sm text-muted-foreground italic">Nenhum imovel vinculado ainda</p>
+                            <p className="text-sm text-muted-foreground italic">Nenhum imóvel vinculado ainda</p>
                           )}
                         </div>
 
                         {/* Owner's property value expectation */}
                         <div>
-                          <Label>Valor Pretendido pelo Proprietario</Label>
+                          <Label>Valor Pretendido pelo Proprietário</Label>
                           {isEditing ? (
                             <input type="text" inputMode="numeric" value={typeof editInterest.price_range?.max === "number" ? formatCurrencyBRL0(editInterest.price_range.max) : ""}
                               onChange={(e) => {
@@ -819,7 +815,7 @@ export function LeadDetails() {
                           {isEditing ? (
                             <div className="flex gap-3 mt-1">
                               {['sale', 'rent'].map(opt => {
-                                const labels: Record<string, string> = { sale: 'Venda', rent: 'Locacao' };
+                                const labels: Record<string, string> = { sale: 'Venda', rent: 'Locação' };
                                 const selected = (editInterest.type || '').includes(opt);
                                 return (
                                   <button key={opt} type="button"
@@ -845,7 +841,7 @@ export function LeadDetails() {
                                 if (p && p.availableFor && p.availableFor.length > 0) {
                                   return p.availableFor.map(t => (
                                     <span key={t} className="px-3 py-1 text-xs font-bold rounded-full bg-status-warning-soft border border-status-warning/30 text-status-warning">
-                                      {t === 'sale' ? 'Venda' : t === 'rent' ? 'Locacao' : t}
+                                      {t === 'sale' ? 'Venda' : t === 'rent' ? 'Locação' : t}
                                     </span>
                                   ));
                                 }
@@ -854,11 +850,11 @@ export function LeadDetails() {
                                 if (types.length > 0) {
                                   return types.map(t => (
                                     <span key={t} className="px-3 py-1 text-xs font-bold rounded-full bg-status-warning-soft border border-status-warning/30 text-status-warning">
-                                      {t === 'sale' ? 'Venda' : t === 'rent' ? 'Locacao' : t}
+                                      {t === 'sale' ? 'Venda' : t === 'rent' ? 'Locação' : t}
                                     </span>
                                   ));
                                 }
-                                return <p className="text-sm text-muted-foreground italic">Nao definido</p>;
+                                return <p className="text-sm text-muted-foreground italic">Não definido</p>;
                               })()}
                             </div>
                           )}
@@ -866,7 +862,7 @@ export function LeadDetails() {
 
                         {/* Property features the owner describes */}
                         <div>
-                          <Label>Caracteristicas do Imovel</Label>
+                          <Label>Características do Imóvel</Label>
                           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-2">
                             {(() => {
                               const propId = apiLead?.captacao_property_id || lead.property;
@@ -882,7 +878,7 @@ export function LeadDetails() {
                                   <FeatureField icon={<Car className="w-4 h-4" />} label="Vagas"
                                     value={isEditing ? editInterest.features?.parking : (p ? p.parkingSpaces : editInterest.features?.parking)} isEditing={isEditing}
                                     onChange={(v) => setEditInterest({ ...editInterest, features: { ...editInterest.features, parking: v } })} />
-                                  <FeatureField icon={<Maximize2 className="w-4 h-4" />} label="Area (m2)"
+                                  <FeatureField icon={<Maximize2 className="w-4 h-4" />} label="Área (m²)"
                                     value={isEditing ? editInterest.features?.area_min : (p ? p.area : editInterest.features?.area_min)} isEditing={isEditing}
                                     onChange={(v) => setEditInterest({ ...editInterest, features: { ...editInterest.features, area_min: v } })} />
                                 </>
@@ -893,7 +889,7 @@ export function LeadDetails() {
 
                         {/* Location */}
                         <div>
-                          <Label>Localizacao do Imovel</Label>
+                          <Label>Localização do Imóvel</Label>
                           {isEditing ? (
                             <input type="text" value={editInterest.preferred_location || ''}
                               onChange={(e) => setEditInterest({ ...editInterest, preferred_location: e.target.value })}
@@ -908,7 +904,7 @@ export function LeadDetails() {
                                 if (p) return `${p.address.street}, ${p.address.number} - ${p.address.neighborhood}`;
                                 if (editInterest.preferred_location) return resolvePropertyDisplay(editInterest.preferred_location, properties);
                                 if (lead.property) return resolvePropertyDisplay(lead.property, properties);
-                                return 'Nao informado';
+                                return 'Não informado';
                               })()}
                             </p>
                           )}
@@ -919,31 +915,31 @@ export function LeadDetails() {
                           <Label>Papel</Label>
                           <p className="text-sm font-bold text-foreground flex items-center gap-2">
                             <Shield className="w-4 h-4 text-status-warning" />
-                            {apiLead?.role === 'owner' ? 'Proprietario' : apiLead?.role || 'Proprietario'}
+                            {apiLead?.role === 'owner' ? 'Proprietário' : apiLead?.role || 'Proprietário'}
                           </p>
                         </div>
                         {apiLead?.owner_lead_id && (
                           <div>
-                            <Label>Lead do Proprietario Vinculado</Label>
+                            <Label>Lead do Proprietário Vinculado</Label>
                             <Link to={`/leads/${apiLead.owner_lead_id}`}
                               className="flex items-center gap-2 text-sm font-bold text-primary-600 hover:text-primary-700">
-                              <User className="w-4 h-4" /> Ver Proprietario <ChevronRight className="w-3 h-3" />
+                              <User className="w-4 h-4" /> Ver Proprietário <ChevronRight className="w-3 h-3" />
                             </Link>
                           </div>
                         )}
 
                         {/* Notes */}
                         <div>
-                          <Label>Observacoes da Captacao</Label>
+                          <Label>Observações da Captação</Label>
                           {isEditing ? (
                             <textarea value={editInterest.notes || ''}
                               onChange={(e) => setEditInterest({ ...editInterest, notes: e.target.value })}
-                              rows={3} placeholder="Ex: Proprietario tem pressa, aceita negociar valor..."
+                              rows={3} placeholder="Ex: Proprietário tem pressa, aceita negociar valor..."
                               className="w-full text-sm font-medium text-foreground bg-muted border border-border rounded-lg px-3 py-2 outline-none focus:ring-2 focus:ring-primary-500 resize-none" />
                           ) : editInterest.notes ? (
                             <p className="text-sm text-foreground bg-muted rounded-lg p-3 border border-border">{editInterest.notes}</p>
                           ) : (
-                            <p className="text-sm text-muted-foreground italic">Nenhuma observacao</p>
+                            <p className="text-sm text-muted-foreground italic">Nenhuma observação</p>
                           )}
                         </div>
                       </div>
@@ -951,12 +947,12 @@ export function LeadDetails() {
                   </>
                 )}
 
-                {/* ── COMPRA E VENDA: Comprador buscando imovel ──────── */}
+                {/* ── COMPRA E VENDA: Comprador buscando imóvel ──────── */}
                 {lead.leadType === 'compra_venda' && (
                   <Card title="Perfil do Comprador" icon={<Handshake className="w-5 h-5 text-status-ok" />}>
                     <div className="space-y-4">
                       <div>
-                        <Label>Localizacao Preferida</Label>
+                        <Label>Localização Preferida</Label>
                         {isEditing ? (
                           <input type="text" value={editInterest.preferred_location || ''}
                             onChange={(e) => setEditInterest({ ...editInterest, preferred_location: e.target.value })}
@@ -968,14 +964,14 @@ export function LeadDetails() {
                             {(() => {
                               if (editInterest.preferred_location) return resolvePropertyDisplay(editInterest.preferred_location, properties);
                               if (lead.property) return resolvePropertyDisplay(lead.property, properties);
-                              return 'Nao informado';
+                              return 'Não informado';
                             })()}
                           </p>
                         )}
                       </div>
 
                       <div>
-                        <Label>Tipo de Imovel Desejado</Label>
+                        <Label>Tipo de Imóvel Desejado</Label>
                         {isEditing ? (
                           <select value={editInterest.type || ''} onChange={(e) => setEditInterest({ ...editInterest, type: e.target.value })}
                             className="w-full text-sm font-medium text-foreground bg-muted border border-border rounded px-3 py-2 outline-none focus:ring-2 focus:ring-primary-500">
@@ -1031,7 +1027,7 @@ export function LeadDetails() {
 
                       {/* Features desired */}
                       <div>
-                        <Label>Caracteristicas Desejadas</Label>
+                        <Label>Características Desejadas</Label>
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-2">
                           <FeatureField icon={<BedDouble className="w-4 h-4" />} label="Quartos"
                             value={editInterest.features?.bedrooms} isEditing={isEditing}
@@ -1050,7 +1046,7 @@ export function LeadDetails() {
 
                       {/* Notes */}
                       <div>
-                        <Label>Observacoes do Comprador</Label>
+                        <Label>Observações do Comprador</Label>
                         {isEditing ? (
                           <textarea value={editInterest.notes || ''}
                             onChange={(e) => setEditInterest({ ...editInterest, notes: e.target.value })}
@@ -1088,7 +1084,7 @@ export function LeadDetails() {
                   </Card>
                 )}
 
-                {/* ── LOCACAO: Inquilino buscando imovel ─────────────── */}
+                {/* ── LOCAÇÃO: Inquilino buscando imóvel ─────────────── */}
                 {lead.leadType === 'locacao' && (
                   <Card title="Perfil do Inquilino" icon={<Home className="w-5 h-5 text-status-info" />}>
                     <div className="space-y-4">
@@ -1105,14 +1101,14 @@ export function LeadDetails() {
                             {(() => {
                               if (editInterest.preferred_location) return resolvePropertyDisplay(editInterest.preferred_location, properties);
                               if (lead.property) return resolvePropertyDisplay(lead.property, properties);
-                              return 'Nao informado';
+                              return 'Não informado';
                             })()}
                           </p>
                         )}
                       </div>
 
                       <div>
-                        <Label>Tipo de Imovel</Label>
+                        <Label>Tipo de Imóvel</Label>
                         {isEditing ? (
                           <select value={editInterest.type || ''} onChange={(e) => setEditInterest({ ...editInterest, type: e.target.value })}
                             className="w-full text-sm font-medium text-foreground bg-muted border border-border rounded px-3 py-2 outline-none focus:ring-2 focus:ring-primary-500">
@@ -1130,7 +1126,7 @@ export function LeadDetails() {
 
                       {/* Budget: monthly rent range */}
                       <div className="p-4 rounded-xl bg-status-info-soft/50 border border-status-info/20">
-                        <Label>Orcamento Mensal (Aluguel)</Label>
+                        <Label>Orçamento Mensal (Aluguel)</Label>
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-2">
                           <div>
                             <span className="text-micro text-muted-foreground font-bold">Minimo</span>
@@ -1167,7 +1163,7 @@ export function LeadDetails() {
 
                       {/* Features desired */}
                       <div>
-                        <Label>Caracteristicas Desejadas</Label>
+                        <Label>Características Desejadas</Label>
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-2">
                           <FeatureField icon={<BedDouble className="w-4 h-4" />} label="Quartos"
                             value={editInterest.features?.bedrooms} isEditing={isEditing}
@@ -1186,7 +1182,7 @@ export function LeadDetails() {
 
                       {/* Notes */}
                       <div>
-                        <Label>Observacoes do Inquilino</Label>
+                        <Label>Observações do Inquilino</Label>
                         {isEditing ? (
                           <textarea value={editInterest.notes || ''}
                             onChange={(e) => setEditInterest({ ...editInterest, notes: e.target.value })}
@@ -1230,12 +1226,12 @@ export function LeadDetails() {
                     <div className="space-y-4">
                       {/* Lead type selection prompt */}
                       <div className="p-4 rounded-xl bg-status-warning-soft border border-status-warning/30 text-status-warning text-sm">
-                        <p className="font-bold flex items-center gap-2 mb-1"><AlertCircle className="w-4 h-4" /> Tipo de negocio nao definido</p>
-                        <p className="text-xs">Defina o tipo de negocio deste lead para exibir o formulario adequado (Captacao, Compra/Venda ou Locacao).</p>
+                        <p className="font-bold flex items-center gap-2 mb-1"><AlertCircle className="w-4 h-4" /> Tipo de negócio não definido</p>
+                        <p className="text-xs">Defina o tipo de negócio deste lead para exibir o formulário adequado (Captação, Compra/Venda ou Locação).</p>
                       </div>
 
                       <div>
-                        <Label>Localizacao / Interesse</Label>
+                        <Label>Localização do Interesse</Label>
                         {isEditing ? (
                           <input type="text" value={editInterest.preferred_location || ''}
                             onChange={(e) => setEditInterest({ ...editInterest, preferred_location: e.target.value })}
@@ -1245,13 +1241,13 @@ export function LeadDetails() {
                           <p className="text-sm font-bold text-foreground">{(() => {
                             if (editInterest.preferred_location) return resolvePropertyDisplay(editInterest.preferred_location, properties);
                             if (lead.property) return resolvePropertyDisplay(lead.property, properties);
-                            return 'Nao informado';
+                            return 'Não informado';
                           })()}</p>
                         )}
                       </div>
 
                       <div>
-                        <Label>Orcamento</Label>
+                        <Label>Orçamento</Label>
                         {isEditing ? (
                           <input type="text" inputMode="numeric" value={typeof editInterest.price_range?.max === "number" ? formatCurrencyBRL0(editInterest.price_range.max) : ""}
                             onChange={(e) => {
@@ -1268,11 +1264,11 @@ export function LeadDetails() {
 
                       {/* Notes */}
                       <div>
-                        <Label>Observacoes</Label>
+                        <Label>Observações</Label>
                         {isEditing ? (
                           <textarea value={editInterest.notes || ''}
                             onChange={(e) => setEditInterest({ ...editInterest, notes: e.target.value })}
-                            rows={3} placeholder="Observacoes gerais..."
+                            rows={3} placeholder="Observações gerais..."
                             className="w-full text-sm font-medium text-foreground bg-muted border border-border rounded-lg px-3 py-2 outline-none focus:ring-2 focus:ring-primary-500 resize-none" />
                         ) : editInterest.notes ? (
                           <p className="text-sm text-foreground bg-muted rounded-lg p-3 border border-border">{editInterest.notes}</p>
@@ -1289,9 +1285,9 @@ export function LeadDetails() {
                   <Card title="Dados do Cliente" icon={<UserCheck className="w-5 h-5 text-status-ok" />}>
                     <div className="space-y-3">
                       <div>
-                        <Label>Papel no Negocio</Label>
+                        <Label>Papel no Negócio</Label>
                         <p className="text-sm font-bold text-foreground">
-                          {({ owner: 'Proprietario', buyer: 'Comprador', tenant: 'Inquilino', guarantor: 'Fiador' } as any)[lead.role || apiLead?.role || ''] || 'Cliente'}
+                          {({ owner: 'Proprietário', buyer: 'Comprador', tenant: 'Inquilino', guarantor: 'Fiador' } as any)[lead.role || apiLead?.role || ''] || 'Cliente'}
                         </p>
                       </div>
                       {apiLead?.contract_id && (
@@ -1378,11 +1374,11 @@ export function LeadDetails() {
             </div>
           )}
 
-          {/* ── Tab: Negocios ──────────────────────────────────── */}
+          {/* ── Tab: Negócios ──────────────────────────────────── */}
           {activeTab === 'negocios' && (
             <div className="space-y-6">
               <div className="flex items-center justify-between">
-                <h3 className="text-lg font-bold text-foreground">Negocios do Lead</h3>
+                <h3 className="text-lg font-bold text-foreground">Negócios do Lead</h3>
                 <button onClick={() => setIsCreatingDeal(true)}
                   className="flex items-center gap-2 px-4 py-2 bg-primary-600 text-white text-sm font-bold rounded-lg hover:bg-primary-700 transition-colors shadow-sm">
                   <Briefcase className="w-4 h-4" /> Novo Negocio
@@ -1390,7 +1386,7 @@ export function LeadDetails() {
               </div>
 
               {relatedDeals.length === 0 && (
-                <EmptyState icon={Briefcase} message="Nenhum negocio vinculado a este lead." />
+                <EmptyState icon={Briefcase} message="Nenhum negócio vinculado a este lead." />
               )}
 
               {activeDeals.length > 0 && (
@@ -1441,7 +1437,7 @@ export function LeadDetails() {
                     {relatedContracts.map(c => (
                       <div key={c.id} className="bg-card rounded-xl border border-border p-4 flex items-center justify-between">
                         <div>
-                          <p className="text-sm font-bold text-foreground">{c.property_title || 'Contrato'} - {c.type === 'SALE' || c.type === 'venda' ? 'Venda' : 'Locacao'}</p>
+                          <p className="text-sm font-bold text-foreground">{c.property_title || 'Contrato'} - {c.type === 'SALE' || c.type === 'venda' ? 'Venda' : 'Locação'}</p>
                           <p className="text-xs text-muted-foreground mt-1">
                             {c.status === ContractStatus.ACTIVE ? 'Ativo' : c.status} | {fmt(c.value || 0)} | Inicio: {fmtDate(c.start_date)}
                           </p>
@@ -1527,7 +1523,7 @@ export function LeadDetails() {
                       <div className="grid grid-cols-3 gap-4 text-sm">
                         <div>
                           <Label>Tipo</Label>
-                          <p className="font-bold text-foreground">{c.type === 'SALE' || c.type === 'venda' ? 'Venda' : 'Locacao'}</p>
+                          <p className="font-bold text-foreground">{c.type === 'SALE' || c.type === 'venda' ? 'Venda' : 'Locação'}</p>
                         </div>
                         <div>
                           <Label>Valor</Label>
@@ -1717,7 +1713,7 @@ export function LeadDetails() {
             // Mantemos o usuário na página para criar mais deals em sequência.
             setIsCreatingDeal(false);
             await fetchLeadDetails();
-            toast.success("Negocio criado com sucesso!");
+            toast.success("Negócio criado com sucesso!");
           }}
           initialLeadId={lead.id}
           initialPropertyTitle={lead.property}
@@ -1808,7 +1804,7 @@ function DealCard({ deal, properties, roleOfLead, isDuplicate }: {
   const roleLabel = (() => {
     if (!roleOfLead) return null;
     if (roleOfLead === 'both') return 'Prop. & Cliente';
-    if (roleOfLead === 'owner') return 'Proprietario';
+    if (roleOfLead === 'owner') return 'Proprietário';
     return deal.type === 'Venda' ? 'Comprador' : 'Inquilino';
   })();
   return (

@@ -66,6 +66,7 @@ type Lead struct {
 	Status          LeadStatus `bson:"status" validate:"required"`
 	CreatedAt       time.Time  `bson:"created_at"`
 	UpdatedAt       time.Time  `bson:"updated_at"`
+	UpdatedSeq      int64      `bson:"updated_seq,omitempty"`
 	LastInteraction *time.Time `bson:"last_interaction,omitempty"`
 
 	TenantID string `bson:"tenant_id" validate:"omitempty"`

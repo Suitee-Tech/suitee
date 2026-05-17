@@ -207,7 +207,7 @@ test.describe('Leads (CRM)', () => {
     test('select de tipo de lead lista as 4 opções', async ({ page }) => {
       const select = page.locator('select').filter({ hasText: 'Tipo de Lead' });
       const options = await select.locator('option').allTextContents();
-      expect(options).toEqual(['Tipo de Lead', 'Captacao', 'Compra e Venda', 'Locacao']);
+      expect(options).toEqual(['Tipo de Lead', 'Captação', 'Compra e Venda', 'Locação']);
     });
 
     // @filtros @cliente_options

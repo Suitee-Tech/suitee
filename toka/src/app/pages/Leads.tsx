@@ -140,9 +140,12 @@ export function Leads() {
             </div>
 
             <div className="flex items-center gap-3 w-full sm:w-auto">
-              <div className="flex bg-muted p-1 rounded-lg border border-border">
+              <div className="flex bg-muted p-1 rounded-lg border border-border" role="group" aria-label="Modo de visualização">
                 <button
+                  type="button"
                   onClick={() => setViewMode("list")}
+                  aria-pressed={viewMode === "list"}
+                  aria-label="Exibir leads em lista"
                   className={clsx(
                     "flex items-center gap-2 px-3 py-1.5 rounded-md text-sm font-medium transition-all",
                     viewMode === "list"
@@ -150,11 +153,14 @@ export function Leads() {
                       : "text-muted-foreground hover:text-foreground"
                   )}
                 >
-                  <List className="w-4 h-4" />
+                  <List className="w-4 h-4" aria-hidden="true" />
                   <span className="hidden sm:inline">Lista</span>
                 </button>
                 <button
+                  type="button"
                   onClick={() => setViewMode("board")}
+                  aria-pressed={viewMode === "board"}
+                  aria-label="Exibir leads em quadro kanban"
                   className={clsx(
                     "flex items-center gap-2 px-3 py-1.5 rounded-md text-sm font-medium transition-all",
                     viewMode === "board"
@@ -162,7 +168,7 @@ export function Leads() {
                       : "text-muted-foreground hover:text-foreground"
                   )}
                 >
-                  <LayoutGrid className="w-4 h-4" />
+                  <LayoutGrid className="w-4 h-4" aria-hidden="true" />
                   <span className="hidden sm:inline">Quadro</span>
                 </button>
               </div>
@@ -221,6 +227,7 @@ export function Leads() {
                 placeholder="Buscar por nome, email, telefone ou imóvel..."
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
+                aria-label="Buscar leads por nome, email, telefone ou imóvel"
                 className="w-full pl-9 pr-4 py-2 bg-card border border-border rounded-md text-sm focus:border-primary-500 focus:ring-1 focus:ring-primary-500 outline-none transition-all text-foreground placeholder:text-muted-foreground"
               />
             </div>
@@ -230,6 +237,7 @@ export function Leads() {
               <select
                 value={statusFilter}
                 onChange={(e) => setStatusFilter(e.target.value as any)}
+                aria-label="Filtrar por status do lead"
                 className="w-full sm:w-auto px-3 py-2 bg-card border border-border rounded-md text-sm text-foreground focus:border-primary-500 focus:ring-1 focus:ring-primary-500 outline-none"
               >
                 <option value="Todos">Todos os Status</option>
@@ -245,16 +253,18 @@ export function Leads() {
               <select
                 value={leadTypeFilter}
                 onChange={(e) => setLeadTypeFilter(e.target.value as any)}
+                aria-label="Filtrar por tipo de lead"
                 className="w-full sm:w-auto px-3 py-2 bg-card border border-border rounded-md text-sm text-foreground focus:border-primary-500 focus:ring-1 focus:ring-primary-500 outline-none"
               >
                 <option value="Todos">Tipo de Lead</option>
-                <option value="captacao">Captacao</option>
+                <option value="captacao">Captação</option>
                 <option value="compra_venda">Compra e Venda</option>
-                <option value="locacao">Locacao</option>
+                <option value="locacao">Locação</option>
               </select>
               <select
                 value={isClientFilter as any}
                 onChange={(e) => setIsClientFilter(e.target.value === "Todos" ? "Todos" : e.target.value === "true")}
+                aria-label="Filtrar leads ou clientes"
                 className="w-full sm:w-auto px-3 py-2 bg-card border border-border rounded-md text-sm text-foreground focus:border-primary-500 focus:ring-1 focus:ring-primary-500 outline-none"
               >
                 <option value="Todos">Leads e Clientes</option>

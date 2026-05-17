@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isValidCnpj, formatCnpj, parseCnpj, formatPhoneBR, parsePhoneBR, formatCep, parseCep } from "./masks";
+import { isValidCnpj, formatCnpj, parseCnpj, formatPhoneBR, parsePhoneBR, formatCep, parseCep, isValidCpf } from "./masks";
 
 describe("isValidCnpj", () => {
   it("aceita CNPJs válidos com dígitos verificadores corretos", () => {
@@ -47,6 +47,31 @@ describe("formatCnpj / parseCnpj", () => {
     expect(parseCnpj("11.222.333/0001-81")).toBe("11222333000181");
     expect(parseCnpj("abc 11.222.333/0001-81 def")).toBe("11222333000181");
     expect(parseCnpj("1122233300018199")).toBe("11222333000181");
+  });
+});
+
+describe("isValidCpf", () => {
+  it("aceita CPFs com check digits corretos", () => {
+    expect(isValidCpf("529.982.247-25")).toBe(true);
+    expect(isValidCpf("52998224725")).toBe(true);
+    expect(isValidCpf("111.444.777-35")).toBe(true);
+  });
+
+  it("rejeita comprimento errado", () => {
+    expect(isValidCpf("")).toBe(false);
+    expect(isValidCpf("1234")).toBe(false);
+    expect(isValidCpf("1234567890")).toBe(false);
+  });
+
+  it("rejeita todos os dígitos iguais (nunca relaxar)", () => {
+    expect(isValidCpf("00000000000")).toBe(false);
+    expect(isValidCpf("11111111111")).toBe(false);
+    expect(isValidCpf("99999999999")).toBe(false);
+  });
+
+  it("rejeita check digits inválidos", () => {
+    expect(isValidCpf("529.982.247-26")).toBe(false);
+    expect(isValidCpf("111.444.777-30")).toBe(false);
   });
 });
 

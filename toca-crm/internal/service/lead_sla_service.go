@@ -120,18 +120,42 @@ func (s *LeadSLAService) triggerEscalation(ctx context.Context, l *lead.Lead, cf
 		return
 	}
 
-	step := cfg.Escalation[l.EscalationLevel%len(cfg.Escalation)]
-	level := l.EscalationLevel
-	l.EscalationLevel++
+	maxEscalations := cfg.MaxEscalations
+	if maxEscalations <= 0 {
+		maxEscalations = lead.DefaultMaxEscalations
+	}
+
+	// Already at or above the cap → mark the lead as LOST and stop escalating.
+	if l.EscalationLevel >= maxEscalations {
+		l.Status = lead.LeadStatusLost
+		_ = s.leadRepo.Update(ctx, l)
+		if s.auditRepo != nil {
+			_ = s.auditRepo.Create(ctx, &lead.RouletteAuditEntry{
+				ID:        uuid.New().String(),
+				TenantID:  l.TenantID,
+				ActorID:   "system",
+				Action:    "lead.escalation_capped",
+				TargetID:  l.ID,
+				Diff:      map[string]interface{}{"level": l.EscalationLevel, "max": maxEscalations},
+				CreatedAt: time.Now(),
+			})
+		}
+		return
+	}
+
+	previousLevel := l.EscalationLevel
+	step := cfg.Escalation[previousLevel%len(cfg.Escalation)]
+	l.EscalationLevel = previousLevel + 1
 	_ = s.leadRepo.Update(ctx, l)
 
 	evt := LeadEscalatedEvent{
-		LeadID:    l.ID,
-		TenantID:  l.TenantID,
-		Action:    step.Action,
-		Level:     level,
-		StepLabel: step.Label,
-		StepID:    step.ID,
+		LeadID:        l.ID,
+		TenantID:      l.TenantID,
+		Action:        step.Action,
+		Level:         l.EscalationLevel,
+		PreviousLevel: previousLevel,
+		StepLabel:     step.Label,
+		StepID:        step.ID,
 	}
 	if err := s.eventBus.PublishReliable(ctx, evt); err != nil {
 		log.Printf("WARN: failed to enqueue lead.escalated event for lead=%s: %v", l.ID, err)
@@ -139,24 +163,31 @@ func (s *LeadSLAService) triggerEscalation(ctx context.Context, l *lead.Lead, cf
 
 	if s.auditRepo != nil {
 		_ = s.auditRepo.Create(ctx, &lead.RouletteAuditEntry{
-			ID:        uuid.New().String(),
-			TenantID:  l.TenantID,
-			ActorID:   "system",
-			Action:    "lead.escalated",
-			TargetID:  l.ID,
-			Diff:      map[string]interface{}{"level": level, "step_id": step.ID, "step_label": step.Label, "action": step.Action},
+			ID:       uuid.New().String(),
+			TenantID: l.TenantID,
+			ActorID:  "system",
+			Action:   "lead.escalated",
+			TargetID: l.ID,
+			Diff: map[string]interface{}{
+				"previous_level": previousLevel,
+				"level":          l.EscalationLevel,
+				"step_id":        step.ID,
+				"step_label":     step.Label,
+				"action":         step.Action,
+			},
 			CreatedAt: time.Now(),
 		})
 	}
 }
 
 type LeadEscalatedEvent struct {
-	LeadID    string `json:"lead_id"`
-	TenantID  string `json:"tenant_id"`
-	Action    string `json:"action"`
-	Level     int    `json:"level"`
-	StepLabel string `json:"step_label"`
-	StepID    string `json:"step_id,omitempty"`
+	LeadID        string `json:"lead_id"`
+	TenantID      string `json:"tenant_id"`
+	Action        string `json:"action"`
+	Level         int    `json:"level"`
+	PreviousLevel int    `json:"previous_level"`
+	StepLabel     string `json:"step_label"`
+	StepID        string `json:"step_id,omitempty"`
 }
 
 func (e LeadEscalatedEvent) EventID() string      { return e.LeadID }

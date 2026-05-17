@@ -8,6 +8,40 @@ import (
 
 var nonDigits = regexp.MustCompile(`\D+`)
 
+// IsValidCPF reports whether the given string parses as a valid Brazilian CPF
+// according to the modulus-11 algorithm. Punctuation is stripped before the
+// check. Repeated-digit CPFs (e.g. "11111111111") are rejected to match the
+// stricter `cnpj_valid` policy in pkg/validation/documents.go and the FE
+// `isValidCnpj` in toka/utils/masks.ts — never relax this.
+func IsValidCPF(s string) bool {
+	digits := nonDigits.ReplaceAllString(s, "")
+	if len(digits) != 11 {
+		return false
+	}
+	if allSameDigits(digits) {
+		return false
+	}
+	d1 := cpfDigit(digits[:9], 10)
+	d2 := cpfDigit(digits[:9]+string([]byte{byte('0' + d1)}), 11)
+	return digits[9] == byte('0'+d1) && digits[10] == byte('0'+d2)
+}
+
+// IsValidCNPJ reports whether the given string parses as a valid Brazilian
+// CNPJ. Punctuation is stripped before the check. Repeated-digit CNPJs are
+// rejected — never relax this (see memory `feedback_cnpj_validation`).
+func IsValidCNPJ(s string) bool {
+	digits := nonDigits.ReplaceAllString(s, "")
+	if len(digits) != 14 {
+		return false
+	}
+	if allSameDigits(digits) {
+		return false
+	}
+	d1 := cnpjDigit(digits[:12], []int{5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2})
+	d2 := cnpjDigit(digits[:12]+string([]byte{byte('0' + d1)}), []int{6, 5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2})
+	return digits[12] == byte('0'+d1) && digits[13] == byte('0'+d2)
+}
+
 func validateCPF(fl validator.FieldLevel) bool {
 	s := nonDigits.ReplaceAllString(fl.Field().String(), "")
 	if len(s) == 0 {
