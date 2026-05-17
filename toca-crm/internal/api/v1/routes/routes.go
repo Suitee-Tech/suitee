@@ -1,6 +1,7 @@
 package routes
 
 import (
+	"context"
 	"net/http"
 
 	"github.com/gin-gonic/gin"
@@ -20,7 +21,11 @@ import (
 	ginSwagger "github.com/swaggo/gin-swagger"
 )
 
-func SetupRouter(cfg config.BaseConfig, pgDB *database.PostgresDB, eventBus events.EventBus) *gin.Engine {
+// SetupRouter wires the toca-crm HTTP router. The workerCtx parameter
+// controls the lifetime of long-running background workers (currently the
+// SLA scanner) — cancel it during graceful shutdown to let them exit
+// cleanly instead of leaking goroutines.
+func SetupRouter(workerCtx context.Context, cfg config.BaseConfig, pgDB *database.PostgresDB, eventBus events.EventBus) *gin.Engine {
 	// Initialize JWKS for Supabase JWT validation
 	if err := auth.InitJWKS(cfg.JWT.SupabaseJWKSURL); err != nil {
 		logger.Error("Failed to initialize JWKS", map[string]interface{}{"error": err.Error()})
@@ -61,8 +66,9 @@ func SetupRouter(cfg config.BaseConfig, pgDB *database.PostgresDB, eventBus even
 		_ = eventBus.SubscribeWithQueue("toca-crm.deal.contract.signed.convert", "deal.contract.signed", leadService.HandleDealContractSignedConvert)
 	}
 
-	// Worker de SLA (redirecionamentos automáticos)
-	go slaService.RunSLAWorker()
+	// Worker de SLA (redirecionamentos automáticos). Vinculado ao workerCtx
+	// para que o graceful shutdown encerre a goroutine em vez de vazar.
+	go slaService.RunSLAWorker(workerCtx)
 
 	brokerHandler := handlers.NewBrokerHandler(brokerRepo)
 	// Wire the event bus so PUT /brokers/:id emits broker.updated for

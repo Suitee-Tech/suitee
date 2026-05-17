@@ -85,6 +85,12 @@ type RouletteConfigResponse struct {
 	QualRouting         *lead.QualRoutingConfig `json:"qualRouting,omitempty"`
 	GlobalBusinessHours *broker.BusinessHours   `json:"globalBusinessHours,omitempty"`
 	SimulationSeed      int64                   `json:"simulationSeed,omitempty"`
+	// Warnings descreve configurações que estão tecnicamente válidas mas
+	// não vão ter o efeito esperado (ex: distMethod=weighted sem nenhum
+	// broker com Weight > 0). O frontend exibe como banner para o admin
+	// resolver antes que a roleta rode em silêncio. Wave P1.4 — fixa o
+	// "silent misconfiguration trap" de weighted/priority.
+	Warnings []string `json:"warnings,omitempty"`
 }
 
 // RouletteHistoryResponse represents the DTO for lead.RouletteHistory

@@ -897,7 +897,17 @@ func (h *LeadHandler) GetRouletteConfig(c *gin.Context) {
 		return
 	}
 
-	response.Success(c, "Roulette config retrieved successfully", dto.MapRouletteConfigToDTO(config))
+	// Wave P1.4 — surfaces "silent misconfiguration" cases (weighted sem
+	// pesos, priority sem flag etc) como warnings opacos para o FE
+	// exibir como banner. Custa uma chamada extra ao broker repo só no
+	// GET; o admin não fica adivinhando por que a roleta age "estranho".
+	warnings := h.rouletteService.ConfigWarnings(c.Request.Context(), tenantID, config)
+	resp := dto.MapRouletteConfigToDTO(config)
+	if resp != nil {
+		resp.Warnings = warnings
+	}
+
+	response.Success(c, "Roulette config retrieved successfully", resp)
 }
 
 // GetRouletteUnassignedStatus godoc

@@ -33,19 +33,33 @@ func (r *rouletteAuditPostgresRepository) Create(ctx context.Context, entry *lea
 	return err
 }
 
-func (r *rouletteAuditPostgresRepository) List(ctx context.Context, tenantID string, limit, offset int64, action string) ([]*lead.RouletteAuditEntry, int64, error) {
+func (r *rouletteAuditPostgresRepository) List(ctx context.Context, tenantID string, filter lead.RouletteAuditFilter) ([]*lead.RouletteAuditEntry, int64, error) {
+	limit := filter.Limit
 	if limit <= 0 {
 		limit = 50
 	}
+	offset := filter.Offset
 	if offset < 0 {
 		offset = 0
 	}
 
 	where := "tenant_id = $1"
 	args := []interface{}{tenantID}
-	if action != "" {
-		where += " AND action = $2"
-		args = append(args, action)
+	addArg := func(val interface{}, predicate string) {
+		args = append(args, val)
+		where += " AND " + predicate + " $" + strconv.Itoa(len(args))
+	}
+	if filter.Action != "" {
+		addArg(filter.Action, "action =")
+	}
+	if filter.TargetID != "" {
+		addArg(filter.TargetID, "target_id =")
+	}
+	if filter.From != nil {
+		addArg(filter.From.UTC(), "created_at >=")
+	}
+	if filter.To != nil {
+		addArg(filter.To.UTC(), "created_at <=")
 	}
 
 	countQuery := "SELECT COUNT(1) FROM crm.roulette_audit WHERE " + where
