@@ -1,33 +1,14 @@
 import { useEffect, useRef, useState } from "react";
 import { clsx } from "clsx";
 import { Document, Page, pdfjs } from "react-pdf";
-import { CheckCircle2, Clock, FileText, FileSignature, AlertCircle, X, PenTool, File as FileIcon } from "lucide-react";
-import type { ContractDocument, DocumentCategory, DocumentStatus } from "../../context/CRMContext";
+import { FileText, FileSignature, File as FileIcon } from "lucide-react";
+import type { ContractDocument } from "../../context/CRMContext";
+import { getCategoryMeta, getStatusMeta } from "../../lib/documents";
 
 pdfjs.GlobalWorkerOptions.workerSrc = new URL(
   "pdfjs-dist/build/pdf.worker.min.mjs",
   import.meta.url,
 ).toString();
-
-const CATEGORY_LABELS: Record<DocumentCategory, string> = {
-  contrato: "Contrato",
-  aditivo: "Aditivo",
-  laudo: "Laudo",
-  vistoria: "Vistoria",
-  procuracao: "Procuracao",
-  recibo: "Recibo",
-  notificacao: "Notificacao",
-  outros: "Outros",
-};
-
-const STATUS_LABELS: Record<DocumentStatus, { label: string; color: string; icon: JSX.Element }> = {
-  rascunho: { label: "Rascunho", color: "bg-muted text-muted-foreground border-border", icon: <FileIcon className="w-3 h-3" /> },
-  pendente_assinatura: { label: "Aguardando Assinatura", color: "bg-status-warning-soft text-status-warning border-status-warning/30", icon: <Clock className="w-3 h-3" /> },
-  parcialmente_assinado: { label: "Parcialmente Assinado", color: "bg-status-info-soft text-status-info border-status-info/30", icon: <PenTool className="w-3 h-3" /> },
-  assinado: { label: "Assinado", color: "bg-status-ok-soft text-status-ok border-status-ok/30", icon: <CheckCircle2 className="w-3 h-3" /> },
-  expirado: { label: "Expirado", color: "bg-status-critical-soft text-status-critical border-status-critical/30", icon: <AlertCircle className="w-3 h-3" /> },
-  cancelado: { label: "Cancelado", color: "bg-muted text-muted-foreground border-border", icon: <X className="w-3 h-3" /> },
-};
 
 function formatSize(bytes: number): string {
   if (!bytes) return "—";
@@ -98,7 +79,9 @@ export function DocumentGridCard({ doc, reference, onClick }: Props) {
   }, [visible]);
 
   const kind = inferThumbKind(doc);
-  const statusCfg = STATUS_LABELS[doc.status] ?? STATUS_LABELS.rascunho;
+  const categoryMeta = getCategoryMeta(doc.category);
+  const statusMeta = getStatusMeta(doc.status);
+  const StatusIcon = statusMeta.icon;
 
   return (
     <button
@@ -133,11 +116,11 @@ export function DocumentGridCard({ doc, reference, onClick }: Props) {
         <span
           className={clsx(
             "absolute top-2 right-2 inline-flex items-center gap-1 py-0.5 px-2 rounded-full text-caption font-bold border",
-            statusCfg.color,
+            statusMeta.badgeClass,
           )}
         >
-          {statusCfg.icon}
-          {statusCfg.label}
+          <StatusIcon className="w-3 h-3" />
+          {statusMeta.label}
         </span>
       </div>
 
@@ -151,8 +134,13 @@ export function DocumentGridCard({ doc, reference, onClick }: Props) {
           </p>
         )}
         <div className="mt-1 flex items-center gap-2 flex-wrap">
-          <span className="inline-flex items-center gap-1 py-0.5 px-2 rounded-full text-caption font-bold border bg-primary-50 text-primary-700 border-primary-200">
-            {CATEGORY_LABELS[doc.category] ?? doc.category}
+          <span
+            className={clsx(
+              "inline-flex items-center gap-1 py-0.5 px-2 rounded-full text-caption font-bold border",
+              categoryMeta.badgeClass,
+            )}
+          >
+            {categoryMeta.label}
           </span>
           {(doc.tags ?? []).slice(0, 2).map((t) => (
             <span

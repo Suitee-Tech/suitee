@@ -248,6 +248,12 @@ func SetupRouter(cfg config.BaseConfig, pgDB *database.PostgresDB, eventBus even
 		templates.DELETE("/:id", auth.RequirePermission(permissionProvider, "templates:delete"), templateHandler.Delete)
 	}
 
+	// Checklist templates (Phase 4/W4) — read-only for now, returns the
+	// built-in set; persistent per-tenant CRUD lands together with the
+	// admin UI in a follow-up. Gated on `deals:read` since the FE only
+	// consumes these inside the Esteira Documentation tab.
+	v1.GET("/checklist-templates", auth.RequirePermission(permissionProvider, "deals:read"), dealHandler.ListChecklistTemplates)
+
 	// ── Documents: centralized single source of truth ──
 	documents := v1.Group("/documents")
 	{
@@ -271,6 +277,12 @@ func SetupRouter(cfg config.BaseConfig, pgDB *database.PostgresDB, eventBus even
 
 		// Entity-scoped listing
 		documents.GET("/entity/:entityType/:entityId", auth.RequirePermission(permissionProvider, "documents:read"), docHandler.ListByEntity)
+
+		// Admin maintenance — rerun the signed-PDF persist pipeline for
+		// rows stuck in pending/failed after a webhook subscriber crash
+		// or Supabase outage. Gated by documents:write since it both
+		// mutates document rows and re-hits Clicksign URLs.
+		documents.POST("/backfill-signed", auth.RequirePermission(permissionProvider, "documents:write"), docHandler.BackfillSignedPDFs)
 	}
 
 	return r, Services{

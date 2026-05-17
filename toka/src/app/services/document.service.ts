@@ -2,51 +2,23 @@ import api from './api';
 
 // ── Types ──
 
-export type DocumentCategory =
- | 'contrato'
- | 'aditivo'
- | 'laudo'
- | 'vistoria'
- | 'procuracao'
- | 'recibo'
- | 'notificacao'
- | 'financeiro'
- | 'juridico'
- | 'fiscal'
- | 'identidade'
- | 'comprovante'
- | 'foto'
- | 'outros';
-
-export type DocumentStatus =
- | 'rascunho'
- | 'pendente'
- | 'pendente_assinatura'
- | 'parcialmente_assinado'
- | 'assinado'
- | 'expirado'
- | 'cancelado';
-
-export type SignerStatus = 'pendente' | 'assinado' | 'recusado';
-
-export type EntityType =
- | 'contract'
- | 'deal'
- | 'property'
- | 'lead'
- | 'inspection'
- | 'fiscal'
- | 'checklist'
- | 'general';
-
-export type DocumentSource =
- | 'toca-deal'
- | 'toca-core'
- | 'toca-financial'
- | 'toca-ops'
- | 'toca-comm'
- | 'portal'
- | 'manual';
+// Canonical enums live in lib/documents.ts (single source of truth aligned
+// with the backend domain). Re-exported here so existing import paths keep
+// working without churn.
+export type {
+ DocumentCategory,
+ DocumentStatus,
+ SignerStatus,
+ EntityType,
+ DocumentSource,
+} from '../lib/documents';
+import type {
+ DocumentCategory,
+ DocumentStatus,
+ SignerStatus,
+ EntityType,
+ DocumentSource,
+} from '../lib/documents';
 
 // ── DTOs ──
 
@@ -69,6 +41,13 @@ export interface DocumentDTO {
  file_type: string;
  file_size: number;
  storage_key?: string;
+ // SHA-256 of the stored bytes (Fase 1/S2). Empty for legacy rows.
+ file_hash?: string;
+ // Whether the bytes referenced by storage_key are actually present.
+ // Distinct from `status` (business lifecycle) — see Fase 3/S1.
+ persistence_status?: 'pending' | 'stored' | 'failed';
+ last_persist_error?: string;
+ persist_attempted_at?: string;
 
  // Classification
  category: DocumentCategory;

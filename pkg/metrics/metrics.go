@@ -106,6 +106,16 @@ var (
 	// retry storms).
 	webhookSignatureEventAge = newHistogram()
 
+	// Phase 3/I3 — signed PDF persistence pipeline visibility. Counters
+	// answer "is the bucket draining the queue?" and "how often do we
+	// fall back to Clicksign URLs?". Cardinality is bounded (reasons
+	// are a fixed enum, no tenant labels), so safe to keep counter-shaped.
+	signedPdfPersistSucceeded atomic.Uint64                 // total signed PDFs successfully persisted
+	signedPdfPersistFailed    sync.Map                      // reason -> *atomic.Uint64
+	signedPdfFallbackClicksign atomic.Uint64                // times GetDownloadURL returned the external URL because the local copy was missing
+	signedPdfBackfillRuns      atomic.Uint64                // BackfillUnstoredSignedPDFs invocations
+	signedPdfBackfillRecovered atomic.Uint64                // total docs successfully re-persisted across backfill runs
+
 	// Roleta de Leads P1 — assignment outcomes by tenant, method, and result.
 	// Outcomes: ok | no_eligible | cas_exhausted | error. Cardinality is
 	// bounded (tenants × {sequential, load_balance, weighted, priority} × 4).
@@ -338,6 +348,35 @@ func Handler() gin.HandlerFunc {
 			return true
 		})
 
+		// Phase 3/I3 — signed PDF pipeline health. Pair `succeeded` with
+		// the per-reason `failed` counter and the `fallback_clicksign`
+		// gauge to answer the dashboard question "is the Clicksign
+		// integration healthy?".
+		_, _ = c.Writer.WriteString("# HELP signed_pdf_persist_succeeded_total Signed PDFs successfully persisted to the toca-documents bucket.\n")
+		_, _ = c.Writer.WriteString("# TYPE signed_pdf_persist_succeeded_total counter\n")
+		_, _ = c.Writer.WriteString(fmt.Sprintf("signed_pdf_persist_succeeded_total %d\n", signedPdfPersistSucceeded.Load()))
+
+		_, _ = c.Writer.WriteString("# HELP signed_pdf_persist_failed_total Signed PDF persist failures, by reason (download|validation|storage|read|request|other).\n")
+		_, _ = c.Writer.WriteString("# TYPE signed_pdf_persist_failed_total counter\n")
+		signedPdfPersistFailed.Range(func(k, v interface{}) bool {
+			reason := k.(string)
+			n := v.(*atomic.Uint64).Load()
+			_, _ = c.Writer.WriteString(fmt.Sprintf("signed_pdf_persist_failed_total{reason=\"%s\"} %d\n", escapeLabelValue(reason), n))
+			return true
+		})
+
+		_, _ = c.Writer.WriteString("# HELP signed_pdf_fallback_clicksign_total Times GetDownloadURL returned the external Clicksign URL because the local copy was missing.\n")
+		_, _ = c.Writer.WriteString("# TYPE signed_pdf_fallback_clicksign_total counter\n")
+		_, _ = c.Writer.WriteString(fmt.Sprintf("signed_pdf_fallback_clicksign_total %d\n", signedPdfFallbackClicksign.Load()))
+
+		_, _ = c.Writer.WriteString("# HELP signed_pdf_backfill_runs_total Invocations of BackfillUnstoredSignedPDFs (admin endpoint or future cron).\n")
+		_, _ = c.Writer.WriteString("# TYPE signed_pdf_backfill_runs_total counter\n")
+		_, _ = c.Writer.WriteString(fmt.Sprintf("signed_pdf_backfill_runs_total %d\n", signedPdfBackfillRuns.Load()))
+
+		_, _ = c.Writer.WriteString("# HELP signed_pdf_backfill_recovered_total Stuck signed PDFs successfully re-persisted across all backfill runs.\n")
+		_, _ = c.Writer.WriteString("# TYPE signed_pdf_backfill_recovered_total counter\n")
+		_, _ = c.Writer.WriteString(fmt.Sprintf("signed_pdf_backfill_recovered_total %d\n", signedPdfBackfillRecovered.Load()))
+
 		_, _ = c.Writer.WriteString("# HELP webhook_signature_event_age_seconds Seconds between webhook receipt and processing.\n")
 		_, _ = c.Writer.WriteString("# TYPE webhook_signature_event_age_seconds histogram\n")
 		{
@@ -550,6 +589,55 @@ func IncSignerProjectionDrift(tenantID string) {
 		return
 	}
 	incEventCounter(&signerProjectionDrift, tenantID)
+}
+
+// Phase 3/I3 — signed PDF pipeline counters. See
+// `roadmap.md` and `docs/domain/documents-status-mapping.md` for the
+// dashboard intent — the Grafana board this powers is the primary
+// signal for "is the Clicksign integration healthy?".
+
+// IncSignedPdfPersistSucceeded is called every time a signed PDF
+// successfully lands in the bucket. Pair-counter with the failure
+// counter — `succeeded / (succeeded + failed)` is the persistence
+// success rate operators watch.
+func IncSignedPdfPersistSucceeded() {
+	signedPdfPersistSucceeded.Add(1)
+}
+
+// IncSignedPdfPersistFailed is called when PersistSignedContractPDF
+// bails out. `reason` is the bounded enum: `download`, `validation`,
+// `storage`, `read`, `request`, `other`. Empty reason gets bucketed as
+// `other` so we never silently drop failures.
+func IncSignedPdfPersistFailed(reason string) {
+	if reason == "" {
+		reason = "other"
+	}
+	incEventCounter(&signedPdfPersistFailed, reason)
+}
+
+// IncSignedPdfFallbackClicksign is called when GetDownloadURL returned
+// the external Clicksign URL because the local Supabase copy didn't
+// exist yet. A non-zero rate here means the async subscriber is
+// lagging — pair with the success counter to spot persistent issues.
+func IncSignedPdfFallbackClicksign() {
+	signedPdfFallbackClicksign.Add(1)
+}
+
+// IncSignedPdfBackfillRun is called once per BackfillUnstoredSignedPDFs
+// invocation. Combined with the recovered counter it answers "is the
+// backfill actually fixing things?".
+func IncSignedPdfBackfillRun() {
+	signedPdfBackfillRuns.Add(1)
+}
+
+// AddSignedPdfBackfillRecovered records how many stuck signed PDFs
+// were successfully re-persisted in one backfill run. Pass 0 when a
+// sweep finds nothing to fix.
+func AddSignedPdfBackfillRecovered(delta uint64) {
+	if delta == 0 {
+		return
+	}
+	signedPdfBackfillRecovered.Add(delta)
 }
 
 // ObserveEventHandlerDuration records latency of an event-subscriber call,

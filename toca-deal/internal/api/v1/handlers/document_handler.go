@@ -728,7 +728,10 @@ func (h *DocumentHandler) ListByDeal(c *gin.Context) {
 		return
 	}
 
-	docs, err := h.service.ListByEntity(c.Request.Context(), dealID, document.EntityDeal, tenantID)
+	// Includes contract-linked docs (signed PDFs, attachments) — without
+	// this the Esteira Documentation tab would miss the assinado PDF
+	// that ships via Clicksign and only surface in ContractTab.
+	docs, err := h.service.ListByDealIncludingContracts(c.Request.Context(), tenantID, dealID)
 	if err != nil {
 		if isNotImplemented(err) {
 			response.Success(c, "Documents retrieved successfully", []*document.Document{})
@@ -767,4 +770,30 @@ func (h *DocumentHandler) ListByEntity(c *gin.Context) {
 	}
 
 	response.Success(c, "Documents retrieved successfully", docs)
+}
+
+// BackfillSignedPDFs godoc
+// @Summary      Re-run the signed-PDF persistence pipeline for stuck rows
+// @Description  Targets contract-linked documents in `status=assinado` whose
+//               bytes aren't durably stored (pending/failed). Idempotent —
+//               successful rows stop matching on the next run.
+// @Tags         documents
+// @Produce      json
+// @Security     BearerAuth
+// @Success      200  {object}  response.Response{data=service.BackfillStats}
+// @Failure      403  {object}  response.Response
+// @Failure      500  {object}  response.Response
+// @Router       /documents/backfill-signed [post]
+func (h *DocumentHandler) BackfillSignedPDFs(c *gin.Context) {
+	tenantID, err := context.GetTenantID(c.Request.Context())
+	if err != nil {
+		response.Forbidden(c, "tenant context required")
+		return
+	}
+	stats, err := h.service.BackfillUnstoredSignedPDFs(c.Request.Context(), tenantID)
+	if err != nil {
+		response.InternalServerError(c, err.Error())
+		return
+	}
+	response.Success(c, "Backfill completed", stats)
 }
