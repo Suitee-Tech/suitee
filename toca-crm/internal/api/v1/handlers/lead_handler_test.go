@@ -38,6 +38,35 @@ func TestParseLeadListLimit(t *testing.T) {
 	}
 }
 
+func TestIsValidationError(t *testing.T) {
+	cases := []struct {
+		name string
+		err  error
+		want bool
+	}{
+		{name: "nil", err: nil, want: false},
+		{name: "invalid phone with prefix", err: errAt("invalid phone: invalid Brazilian phone number"), want: true},
+		{name: "invalid cpf", err: errAt("invalid cpf"), want: true},
+		{name: "invalid cnpj uppercase ignored", err: errAt("INVALID CNPJ"), want: true},
+		{name: "validation error generic", err: errAt("field validation failed"), want: true},
+		{name: "underscored code", err: errAt("invalid_email: bad address"), want: true},
+		{name: "connection refused not validation", err: errAt("connection refused"), want: false},
+		{name: "sql null not validation", err: errAt("sql: no rows in result set"), want: false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := isValidationError(tc.err); got != tc.want {
+				t.Fatalf("got %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+type stringErr string
+
+func (s stringErr) Error() string { return string(s) }
+func errAt(s string) error        { return stringErr(s) }
+
 func TestFormatLeadETag(t *testing.T) {
 	l := &lead.Lead{UpdatedSeq: 42, UpdatedAt: time.Date(2026, 5, 17, 12, 34, 56, 789000000, time.UTC)}
 	got := formatLeadETag(l)
