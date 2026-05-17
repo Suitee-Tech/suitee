@@ -64,11 +64,42 @@ const ORIGIN = ["novo", "existente"] as const;
 const PROPERTY_TYPES = ["apartment", "house", "land", "commercial"] as const;
 const LISTING_TYPES = ["sale", "rent", "exchange"] as const;
 const CONDITIONS = ["new", "used", "under_construction"] as const;
-const BROKER_ROLES = ["captador", "co_captador", "visitador", "fechamento"] as const;
+
+// Tipo de corretagem orienta a comissão e mapeia para o role legado do backend
+// (BrokerRole em property.service.ts). A UI fala "captação / atendimento /
+// visita"; o adapter no submit traduz para captador / fechamento / visitador.
+const BROKERAGE_TYPES = ["captacao", "atendimento", "visita"] as const;
+type BrokerageType = (typeof BROKERAGE_TYPES)[number];
+
+const BROKERAGE_TYPE_LABELS: Record<BrokerageType, string> = {
+  captacao: "Captação",
+  atendimento: "Atendimento",
+  visita: "Visita",
+};
+
+const BROKERAGE_TYPE_HINT: Record<BrokerageType, string> = {
+  captacao: "Corretor que captou o imóvel",
+  atendimento: "Corretor responsável pelo lead",
+  visita: "Corretor que conduziu a visita",
+};
+
+// Mapeia o tipo de corretagem (UI) para o role legado aceito pelo backend.
+// Mantemos a mesma cobertura semântica sem quebrar o contrato existente.
+function brokerageTypeToLegacyRole(t: BrokerageType): "captador" | "fechamento" | "visitador" {
+  switch (t) {
+    case "captacao":
+      return "captador";
+    case "atendimento":
+      return "fechamento";
+    case "visita":
+      return "visitador";
+  }
+}
 
 const captadorSchema = z.object({
   broker_id: z.string().min(1, "Selecione um corretor"),
-  role: z.enum(BROKER_ROLES),
+  brokerage_type: z.enum(BROKERAGE_TYPES),
+  commission_pct: z.number().min(0, "Comissão não pode ser negativa").max(100, "Máximo 100%"),
   creci: z.string().optional(),
 });
 
@@ -184,7 +215,9 @@ export function CaptacaoWizard({ open, onClose, initialOwnerLeadId }: CaptacaoWi
       listing_type: "sale",
       condition: "used",
       value_cents: 0,
-      capturing_brokers: [{ broker_id: "", role: "captador", creci: "" }],
+      capturing_brokers: [
+        { broker_id: "", brokerage_type: "captacao", commission_pct: 100, creci: "" },
+      ],
       address_state_code: "",
       images: [],
     },
@@ -194,6 +227,11 @@ export function CaptacaoWizard({ open, onClose, initialOwnerLeadId }: CaptacaoWi
   const listingType = form.watch("listing_type");
   const valueCents = form.watch("value_cents") ?? 0;
   const capturingBrokers = form.watch("capturing_brokers");
+  const ownerLeadId = form.watch("owner_lead_id");
+  const totalCommission = (capturingBrokers ?? []).reduce(
+    (acc, b) => acc + (Number.isFinite(b?.commission_pct) ? Number(b.commission_pct) : 0),
+    0,
+  );
 
   const ownerLeads = useMemo(
     () => leads.filter(l => l.leadType === "captacao" || (l as any).role === "owner"),
@@ -220,7 +258,9 @@ export function CaptacaoWizard({ open, onClose, initialOwnerLeadId }: CaptacaoWi
         listing_type: "sale",
         condition: "used",
         value_cents: 0,
-        capturing_brokers: [{ broker_id: "", role: "captador", creci: "" }],
+        capturing_brokers: [
+          { broker_id: "", brokerage_type: "captacao", commission_pct: 100, creci: "" },
+        ],
         address_state_code: "",
         images: [],
       });
@@ -233,6 +273,35 @@ export function CaptacaoWizard({ open, onClose, initialOwnerLeadId }: CaptacaoWi
     setSubmitting(false);
     onClose();
   };
+
+  // Quando o proprietário é selecionado e o lead tem um corretor de
+  // atendimento (agentId), sugerimos automaticamente uma linha "atendimento"
+  // com 50% de comissão, balanceando contra a captação inicial em 100%.
+  // O usuário pode editar/remover. Idempotente: só roda se ainda não há
+  // uma linha de atendimento configurada.
+  useEffect(() => {
+    if (!ownerLeadId) return;
+    const lead = leads.find(l => l.id === ownerLeadId);
+    const servingBrokerId = lead?.agentId;
+    if (!servingBrokerId) return;
+    const current = form.getValues("capturing_brokers") ?? [];
+    const hasAtendimento = current.some(
+      b => b.brokerage_type === "atendimento" || b.broker_id === servingBrokerId,
+    );
+    if (hasAtendimento) return;
+    const captacaoIdx = current.findIndex(b => b.brokerage_type === "captacao");
+    const next = [...current];
+    if (captacaoIdx >= 0) {
+      next[captacaoIdx] = { ...next[captacaoIdx], commission_pct: 50 };
+    }
+    next.push({
+      broker_id: servingBrokerId,
+      brokerage_type: "atendimento",
+      commission_pct: 50,
+      creci: "",
+    });
+    form.setValue("capturing_brokers", next, { shouldValidate: false, shouldDirty: false });
+  }, [ownerLeadId, leads, form]);
 
   const goNext = async () => {
     // Phase 8.3 — wizard agora tem 6 steps:
@@ -288,7 +357,9 @@ export function CaptacaoWizard({ open, onClose, initialOwnerLeadId }: CaptacaoWi
       ];
       const capturing_brokers: CaptacaoCapturingBrokerInput[] = values.capturing_brokers.map(cb => ({
         broker_id: cb.broker_id,
-        role: cb.role,
+        role: brokerageTypeToLegacyRole(cb.brokerage_type),
+        brokerage_type: cb.brokerage_type,
+        commission_pct: cb.commission_pct,
         creci: cb.creci || undefined,
       }));
 
@@ -304,6 +375,8 @@ export function CaptacaoWizard({ open, onClose, initialOwnerLeadId }: CaptacaoWi
             propertyService.addCapturingBroker(propId, {
               broker_id: cb.broker_id,
               role: cb.role,
+              brokerage_type: cb.brokerage_type,
+              commission_pct: cb.commission_pct,
               creci: cb.creci,
             }),
           ),
@@ -404,8 +477,8 @@ export function CaptacaoWizard({ open, onClose, initialOwnerLeadId }: CaptacaoWi
       onClose={handleClose}
       defaultSize="2xl"
       expandedSize="full"
-      renderHeader={({ closeButton }) => (
-        <div className="flex-none px-6 py-4 border-b border-border bg-card flex items-center justify-between">
+      renderHeader={({ closeButton, expandButton }) => (
+        <div className="flex-none px-6 py-4 border-b border-border bg-card flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
             <div className="w-9 h-9 rounded-lg bg-primary-50 flex items-center justify-center shrink-0">
               <Briefcase className="w-5 h-5 text-primary-600" />
@@ -420,11 +493,14 @@ export function CaptacaoWizard({ open, onClose, initialOwnerLeadId }: CaptacaoWi
                 {step === 3 && (origin === "existente" ? "Selecionar imóvel" : "Imóvel: dados básicos")}
                 {step === 4 && "Endereço"}
                 {step === 5 && "Mídia (opcional)"}
-                {step === 6 && "Captadores"}
+                {step === 6 && "Equipe e comissões"}
               </p>
             </div>
           </div>
-          {closeButton}
+          <div className="flex items-center gap-2 shrink-0">
+            {expandButton}
+            {closeButton}
+          </div>
         </div>
       )}
     >
@@ -694,71 +770,127 @@ export function CaptacaoWizard({ open, onClose, initialOwnerLeadId }: CaptacaoWi
 
           {step === 6 && (
             <section className="space-y-3">
-              <SectionTitle icon={Users} title="Captadores" subtitle="Mínimo um (captador). Co-captadores e visitadores opcionais." />
-              {capturingBrokers.map((_, idx) => (
-                <div key={idx} className="rounded-xl border border-border p-4 space-y-3 bg-muted/30">
-                  <div className="flex items-center justify-between">
-                    <p className="text-xs font-bold uppercase tracking-wide text-muted-foreground">
-                      Captador {idx + 1}
-                    </p>
-                    {capturingBrokers.length > 1 && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const next = capturingBrokers.filter((_, i) => i !== idx);
-                          form.setValue("capturing_brokers", next, { shouldValidate: true });
-                        }}
-                        className="p-1 text-muted-foreground hover:text-status-critical transition-colors"
-                        title="Remover"
+              <SectionTitle
+                icon={Users}
+                title="Equipe e comissões"
+                subtitle="Distribua a comissão entre quem participou da captação, atendimento e visita. O total ideal é 100%."
+              />
+              {capturingBrokers.map((row, idx) => {
+                const errors = form.formState.errors.capturing_brokers?.[idx];
+                const tipoAtual = (row?.brokerage_type ?? "captacao") as BrokerageType;
+                return (
+                  <div key={idx} className="rounded-xl border border-border p-4 space-y-3 bg-muted/30">
+                    <div className="flex items-center justify-between">
+                      <p className="text-xs font-bold uppercase tracking-wide text-muted-foreground">
+                        Participante {idx + 1}
+                      </p>
+                      {capturingBrokers.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const next = capturingBrokers.filter((_, i) => i !== idx);
+                            form.setValue("capturing_brokers", next, { shouldValidate: true });
+                          }}
+                          aria-label={`Remover participante ${idx + 1}`}
+                          className="p-1 text-muted-foreground hover:text-status-critical transition-colors focus:outline-none focus:ring-2 focus:ring-primary-500 rounded"
+                        >
+                          <Trash2 className="w-4 h-4" aria-hidden="true" />
+                        </button>
+                      )}
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <Field label="Corretor" error={errors?.broker_id?.message}>
+                        <select
+                          {...form.register(`capturing_brokers.${idx}.broker_id`)}
+                          aria-label={`Corretor do participante ${idx + 1}`}
+                          className="w-full px-3 py-2.5 rounded-lg border border-border bg-card text-sm"
+                        >
+                          <option value="">Selecione…</option>
+                          {agents.map(a => (
+                            <option key={a.id} value={a.id}>{a.name}</option>
+                          ))}
+                        </select>
+                      </Field>
+                      <Field
+                        label="Tipo de corretagem"
+                        error={errors?.brokerage_type?.message}
+                        hint={BROKERAGE_TYPE_HINT[tipoAtual]}
                       >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
-                    )}
+                        <select
+                          {...form.register(`capturing_brokers.${idx}.brokerage_type`)}
+                          aria-label={`Tipo de corretagem do participante ${idx + 1}`}
+                          className="w-full px-3 py-2.5 rounded-lg border border-border bg-card text-sm"
+                        >
+                          {BROKERAGE_TYPES.map(t => (
+                            <option key={t} value={t}>{BROKERAGE_TYPE_LABELS[t]}</option>
+                          ))}
+                        </select>
+                      </Field>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <Field label="Comissão (%)" error={errors?.commission_pct?.message}>
+                        <div className="relative">
+                          <input
+                            type="number"
+                            step="0.5"
+                            min={0}
+                            max={100}
+                            inputMode="decimal"
+                            {...form.register(`capturing_brokers.${idx}.commission_pct`, { valueAsNumber: true })}
+                            aria-label={`Percentual de comissão do participante ${idx + 1}`}
+                            placeholder="0"
+                            className="w-full pr-9 px-3 py-2.5 rounded-lg border border-border bg-card text-sm focus:ring-2 focus:ring-primary/30 focus:outline-none"
+                          />
+                          <span className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-xs text-muted-foreground">%</span>
+                        </div>
+                      </Field>
+                      <Field label="CRECI (opcional)" error={undefined}>
+                        <input
+                          {...form.register(`capturing_brokers.${idx}.creci`)}
+                          type="text"
+                          placeholder="Ex.: CRECI-SP 12345"
+                          className="w-full px-3 py-2.5 rounded-lg border border-border bg-card text-sm focus:ring-2 focus:ring-primary/30 focus:outline-none"
+                        />
+                      </Field>
+                    </div>
                   </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <Field label="Corretor" error={form.formState.errors.capturing_brokers?.[idx]?.broker_id?.message}>
-                      <select
-                        {...form.register(`capturing_brokers.${idx}.broker_id`)}
-                        className="w-full px-3 py-2.5 rounded-lg border border-border bg-card text-sm"
-                      >
-                        <option value="">Selecione…</option>
-                        {agents.map(a => (
-                          <option key={a.id} value={a.id}>{a.name}</option>
-                        ))}
-                      </select>
-                    </Field>
-                    <Field label="Papel" error={form.formState.errors.capturing_brokers?.[idx]?.role?.message}>
-                      <select
-                        {...form.register(`capturing_brokers.${idx}.role`)}
-                        className="w-full px-3 py-2.5 rounded-lg border border-border bg-card text-sm"
-                      >
-                        <option value="captador">Captador</option>
-                        <option value="co_captador">Co-captador</option>
-                        <option value="visitador">Visitador</option>
-                        <option value="fechamento">Fechamento</option>
-                      </select>
-                    </Field>
-                  </div>
-                  <Field label="CRECI (opcional)" error={undefined}>
-                    <input
-                      {...form.register(`capturing_brokers.${idx}.creci`)}
-                      type="text"
-                      placeholder="Ex.: CRECI-SP 12345"
-                      className="w-full px-3 py-2.5 rounded-lg border border-border bg-card text-sm focus:ring-2 focus:ring-primary/30 focus:outline-none"
-                    />
-                  </Field>
-                </div>
-              ))}
+                );
+              })}
               <button
                 type="button"
                 onClick={() => {
-                  const next = [...capturingBrokers, { broker_id: "", role: "co_captador" as const, creci: "" }];
+                  const next = [
+                    ...capturingBrokers,
+                    { broker_id: "", brokerage_type: "atendimento" as BrokerageType, commission_pct: 0, creci: "" },
+                  ];
                   form.setValue("capturing_brokers", next, { shouldValidate: false });
                 }}
-                className="w-full flex items-center justify-center gap-2 py-2.5 rounded-lg border-2 border-dashed border-border text-sm font-medium text-muted-foreground hover:border-primary-300 hover:text-primary-700 transition-colors"
+                className="w-full flex items-center justify-center gap-2 py-2.5 rounded-lg border-2 border-dashed border-border text-sm font-medium text-muted-foreground hover:border-primary-300 hover:text-primary-700 transition-colors focus:outline-none focus:ring-2 focus:ring-primary-500"
               >
-                <Plus className="w-4 h-4" /> Adicionar outro captador
+                <Plus className="w-4 h-4" aria-hidden="true" /> Adicionar participante
               </button>
+              {/* Resumo do total de comissão. Não bloqueia o submit — apenas
+                  alerta visualmente quando ≠ 100% para que o usuário ajuste. */}
+              <div
+                role="status"
+                aria-live="polite"
+                className={clsx(
+                  "rounded-lg border px-3 py-2 flex items-center justify-between text-sm",
+                  Math.abs(totalCommission - 100) < 0.01
+                    ? "border-status-ok/30 bg-status-ok-soft text-status-ok"
+                    : "border-status-warning/30 bg-status-warning-soft text-status-warning",
+                )}
+              >
+                <span className="font-medium">Total de comissão</span>
+                <span className="font-bold">
+                  {totalCommission.toLocaleString("pt-BR", { maximumFractionDigits: 2 })}%
+                  {Math.abs(totalCommission - 100) >= 0.01 && (
+                    <span className="ml-2 font-normal">
+                      (recomendado 100%)
+                    </span>
+                  )}
+                </span>
+              </div>
             </section>
           )}
         </div>
