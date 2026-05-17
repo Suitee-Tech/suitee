@@ -4,9 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"log"
 	"math/rand"
 	"reflect"
+	"sort"
 	"strings"
 	"time"
 
@@ -14,6 +14,7 @@ import (
 	pkgctx "github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/logger"
+	"github.com/oginoino/toca/pkg/metrics"
 	"github.com/oginoino/toca/toca-crm/internal/domain/broker"
 	"github.com/oginoino/toca/toca-crm/internal/domain/lead"
 )
@@ -35,7 +36,11 @@ func (s *LeadRouletteService) publishAsync(ctx context.Context, evt events.Event
 		ctx2, cancel := context.WithTimeout(ctx, 5*time.Second)
 		defer cancel()
 		if err := s.eventBus.PublishReliable(ctx2, evt); err != nil {
-			log.Printf("WARN: failed to enqueue %s event: %v", evt.Name(), err)
+			logger.Warn("roulette.publish failed",
+				"event", evt.Name(),
+				"event_id", evt.EventID(),
+				"error", err.Error(),
+			)
 		}
 	}()
 }
@@ -60,6 +65,50 @@ func NewLeadRouletteService(
 
 func (s *LeadRouletteService) GetRoulette(ctx context.Context, tenantID string) (*lead.RouletteConfig, error) {
 	return s.rouletteRepo.GetConfig(ctx, tenantID)
+}
+
+// ConfigWarnings inspeciona a config junto com os brokers reais e devolve
+// avisos para configurações tecnicamente válidas mas sem efeito útil. Custa
+// uma chamada GetByIDs no broker repo; se ela falha, retornamos os warnings
+// "rasos" (sem inspeção de Weight/IsPriority) para não bloquear o GET.
+// Wave P1.4 — handler GET /leads/roulette anexa o resultado ao DTO.
+func (s *LeadRouletteService) ConfigWarnings(ctx context.Context, tenantID string, cfg *lead.RouletteConfig) []string {
+	if cfg == nil {
+		return nil
+	}
+	if s.brokerRepo == nil {
+		return lead.ConfigWarnings(cfg, nil)
+	}
+	ids := uniqueBrokerIDs(cfg)
+	if len(ids) == 0 {
+		return lead.ConfigWarnings(cfg, nil)
+	}
+	lookup, err := s.brokerRepo.GetByIDs(ctx, tenantID, ids)
+	if err != nil {
+		// Falha de broker repo não deve quebrar GET — devolve warnings rasos.
+		return lead.ConfigWarnings(cfg, nil)
+	}
+	return lead.ConfigWarnings(cfg, lookup)
+}
+
+func uniqueBrokerIDs(cfg *lead.RouletteConfig) []string {
+	seen := map[string]bool{}
+	out := make([]string, 0, len(cfg.ActiveBrokers))
+	for _, id := range cfg.ActiveBrokers {
+		if id != "" && !seen[id] {
+			seen[id] = true
+			out = append(out, id)
+		}
+	}
+	for _, pool := range cfg.StageBrokerPools {
+		for _, id := range pool {
+			if id != "" && !seen[id] {
+				seen[id] = true
+				out = append(out, id)
+			}
+		}
+	}
+	return out
 }
 
 type RouletteActor struct {
@@ -249,6 +298,22 @@ func (s *LeadRouletteService) UpdateConfig(ctx context.Context, tenantID string,
 				Diff:       diff,
 				CreatedAt:  time.Now(),
 			})
+			// Wave P1.6 — notifica outros admins/abas via outbox event para
+			// que o FE invalide a query de config e mostre toast de "alterado
+			// por outra pessoa". Só publica se realmente houve mudança (diff
+			// não-vazio) para evitar tráfego de no-op.
+			changedFields := make([]string, 0, len(diff))
+			for k := range diff {
+				changedFields = append(changedFields, k)
+			}
+			sort.Strings(changedFields)
+			s.publishAsync(ctx, RouletteConfigUpdatedEvent{
+				TenantID:      tenantID,
+				ActorID:       actor.ID,
+				ActorEmail:    actor.Email,
+				ChangedFields: changedFields,
+				UpdatedAt:     cfg.UpdatedAt,
+			})
 		}
 	}
 
@@ -394,7 +459,10 @@ func (s *LeadRouletteService) pickBrokerWithRng(ctx context.Context, tenantID st
 			return false
 		}
 
-		if !b.Active || b.Paused {
+		// Wave P1.7 — IsCurrentlyPaused honra PausedUntil para auto-unpause
+		// sem job dedicado: brokers cuja pausa expirou voltam a entrar na
+		// elegibilidade na próxima atribuição.
+		if !b.Active || b.IsCurrentlyPaused(time.Now()) {
 			return false
 		}
 
@@ -653,6 +721,7 @@ func (s *LeadRouletteService) AssignByRoulette(ctx context.Context, l *lead.Lead
 					CreatedAt: time.Now(),
 				})
 			}
+			metrics.IncRouletteAssignment(l.TenantID, string(cfg.DistMethod), "no_eligible")
 			return false, nil
 		}
 
@@ -680,14 +749,22 @@ func (s *LeadRouletteService) AssignByRoulette(ctx context.Context, l *lead.Lead
 				CreatedAt: time.Now(),
 			})
 		}
+		metrics.IncRouletteAssignment(l.TenantID, string(cfg.DistMethod), "cas_exhausted")
 		return false, nil
 	}
 
 	// Apply assignment via repo (idempotent)
 	ok, err := s.leadRepo.AssignBrokerIfUnassigned(ctx, l.ID, l.TenantID, brokerID, string(method))
-	if err != nil || !ok {
-		return false, err // Já foi atribuído ou erro
+	if err != nil {
+		metrics.IncRouletteAssignment(l.TenantID, string(method), "error")
+		return false, err
 	}
+	if !ok {
+		// Lead já estava atribuído por um caminho concorrente — não emite
+		// métrica de erro porque é resultado normal de idempotência.
+		return false, nil
+	}
+	metrics.IncRouletteAssignment(l.TenantID, string(method), "ok")
 
 	// Important: update the struct in memory because subsequent operations might overwrite it in DB
 	l.AssignedBrokerID = brokerID
@@ -766,6 +843,25 @@ func (e LeadAssignedEvent) EventID() string {
 }
 func (e LeadAssignedEvent) Name() string         { return "lead.assigned" }
 func (e LeadAssignedEvent) Payload() interface{} { return e }
+
+// RouletteConfigUpdatedEvent é emitido quando a config muda — diff
+// contém apenas as keys alteradas. Consumidores (WebSocket fan-out,
+// auditoria externa) usam ChangedFields para decidir se vale a pena
+// invalidar caches no front. ActorID/ActorEmail são oportunísticos: o
+// audit já mantém a verdade fonte, o evento serve para notificação.
+type RouletteConfigUpdatedEvent struct {
+	TenantID      string    `json:"tenant_id"`
+	ActorID       string    `json:"actor_id,omitempty"`
+	ActorEmail    string    `json:"actor_email,omitempty"`
+	ChangedFields []string  `json:"changed_fields"`
+	UpdatedAt     time.Time `json:"updated_at"`
+}
+
+func (e RouletteConfigUpdatedEvent) EventID() string {
+	return fmt.Sprintf("%s-%s-%d", e.Name(), e.TenantID, time.Now().UnixNano())
+}
+func (e RouletteConfigUpdatedEvent) Name() string         { return "roulette.config_updated" }
+func (e RouletteConfigUpdatedEvent) Payload() interface{} { return e }
 
 type RouletteSimulationItem struct {
 	Number   int    `json:"n"`

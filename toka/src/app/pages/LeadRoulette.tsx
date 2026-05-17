@@ -27,7 +27,8 @@ import {
  LayoutGrid,
  List,
  Wrench,
- X
+ X,
+ AlertTriangle
 } from "lucide-react";
 import { clsx } from "clsx";
 import { motion, AnimatePresence } from "motion/react";
@@ -40,7 +41,7 @@ import { useWsSubscription } from "../hooks/useWsSubscription";
 import { useWsConnectionState } from "../hooks/useWsConnectionState";
 import settingsService from "../services/settings.service";
 import { RouletteUnassignedAlertDialog } from "../components/RouletteUnassignedAlertDialog";
-import { useRouletteAudit } from "../hooks/useRouletteConfig";
+import { useRouletteAudit, useRouletteConfig, useRouletteConfigWatcher } from "../hooks/useRouletteConfig";
 import { useCan } from "../../lib/permissions/usePermission";
 import { resolvePropertyDisplay } from "../data";
 
@@ -162,19 +163,109 @@ export function LeadRoulette() {
 const [simSeed, setSimSeed] = useState<number>(0);
  const [simResult, setSimResult] = useState<any | null>(null);
 
+// Watcher Wave P1.6 — escuta roulette_config_updated e invalida queries
+ // quando outro admin salva. Sem isso, dois editores se sobrescreviam em
+ // silêncio (last-write-wins).
+ useRouletteConfigWatcher();
+
+ // Wave P1.4 — warnings do backend para "silent misconfiguration" (ex:
+ // weighted sem peso, priority sem flag). Exibidos como banner no topo.
+ const rouletteConfigQuery = useRouletteConfig();
+ const configWarnings = rouletteConfigQuery.data?.warnings ?? [];
+
  const can = useCan();
  const canViewAudit = can("system:view_audit_trail");
+ // Wave P1.8 — permission gates so abas only show for users entitled to act
+ // on them. Sem isso, viewers viam um menu cheio com cliques que abriam
+ // telas vazias. As mesmas keys gate o backend (lead_handler.go permitions),
+ // então o frontend só repete a verdade que já vale na API.
+ const canConfigureRoulette = can("leads:configure_roulette");
+ const canViewRoulette = can("leads:view_roulette") || canConfigureRoulette;
+
+ // Se o estado atual aponta para uma aba que o usuário perdeu permissão
+ // (ex: token recém-rotacionado, contexto trocado), volta para a primeira
+ // aba visível. Evita renderizar conteúdo de uma aba sem o botão correspondente.
+ useEffect(() => {
+   const allowed: Record<TabState, boolean> = {
+     aovivo: canViewRoulette,
+     geral: canViewRoulette,
+     config: canConfigureRoulette,
+     qualificacao: canConfigureRoulette,
+     historico: canViewAudit,
+     ferramentas: canConfigureRoulette,
+   };
+   if (allowed[activeTab]) return;
+   const fallback: TabState | null = canViewRoulette
+     ? 'aovivo'
+     : canViewAudit
+       ? 'historico'
+       : canConfigureRoulette
+         ? 'config'
+         : null;
+   if (fallback && fallback !== activeTab) {
+     setActiveTab(fallback);
+   }
+ }, [activeTab, canViewRoulette, canConfigureRoulette, canViewAudit]);
  const [auditAction, setAuditAction] = useState<string>("");
+ const [auditTargetID, setAuditTargetID] = useState<string>("");
+ const [auditFrom, setAuditFrom] = useState<string>("");
+ const [auditTo, setAuditTo] = useState<string>("");
  const [auditOffset, setAuditOffset] = useState<number>(0);
+ const [auditExpanded, setAuditExpanded] = useState<Record<string, boolean>>({});
  const auditLimit = 20;
  const auditQuery = useRouletteAudit(
-  { limit: auditLimit, offset: auditOffset, action: auditAction || undefined },
+  {
+    limit: auditLimit,
+    offset: auditOffset,
+    action: auditAction || undefined,
+    target_id: auditTargetID.trim() || undefined,
+    from: auditFrom || undefined,
+    to: auditTo || undefined,
+  },
   { enabled: canViewAudit && activeTab === "historico" },
  );
 
  useEffect(() => {
   setAuditOffset(0);
- }, [auditAction]);
+ }, [auditAction, auditTargetID, auditFrom, auditTo]);
+
+ // Wave P2.14 — exporta as N linhas atualmente visíveis como CSV.
+ // Não baixa a query inteira para não martelar o backend com `limit=99999`;
+ // se o usuário quiser tudo, basta paginar e exportar por página.
+ const auditDownloadCSV = useCallback(() => {
+   const items = auditQuery.data?.items ?? [];
+   if (items.length === 0) return;
+   const header = ["created_at", "action", "actor_id", "actor_email", "target_id", "diff"];
+   const escapeCSV = (v: unknown) => {
+     const s = v == null ? "" : typeof v === "string" ? v : JSON.stringify(v);
+     // RFC 4180 — quote field if it contains comma, quote or newline.
+     if (/[",\n\r]/.test(s)) return '"' + s.replace(/"/g, '""') + '"';
+     return s;
+   };
+   const rows = items.map((e) => [
+     new Date(e.created_at).toISOString(),
+     e.action,
+     e.actor_id,
+     e.actor_email ?? "",
+     e.target_id ?? "",
+     e.diff ?? {},
+   ].map(escapeCSV).join(","));
+   const csv = [header.join(","), ...rows].join("\n");
+   const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
+   const url = URL.createObjectURL(blob);
+   const a = document.createElement("a");
+   a.href = url;
+   const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+   a.download = `roleta-audit-${stamp}.csv`;
+   document.body.appendChild(a);
+   a.click();
+   document.body.removeChild(a);
+   URL.revokeObjectURL(url);
+ }, [auditQuery.data]);
+
+ const auditToggleExpand = useCallback((id: string) => {
+   setAuditExpanded((prev) => ({ ...prev, [id]: !prev[id] }));
+ }, []);
 
  const [brokerDetails, setBrokerDetails] = useState<Record<string, any>>({});
  const [capDialogOpen, setCapDialogOpen] = useState(false);
@@ -745,64 +836,104 @@ const [simSeed, setSimSeed] = useState<number>(0);
  />
  </div>
 
- {/* Tabs */}
- <div className="flex items-center gap-6 mt-8 border-b border-border overflow-x-auto no-scrollbar">
- <button 
+ {/* Tabs — abas gated por permissão (Wave P1.8). aovivo/geral só exigem
+     view; config/qualificacao/ferramentas exigem configure; histórico
+     exige view_audit_trail. */}
+ <div role="tablist" aria-label="Seções da roleta" className="flex items-center gap-6 mt-8 border-b border-border overflow-x-auto no-scrollbar">
+ {canViewRoulette && (
+ <button
+ role="tab"
+ aria-selected={activeTab === 'aovivo'}
  onClick={() => setActiveTab('aovivo')}
  className={clsx(
  "pb-3 text-sm font-bold border-b-2 transition-colors flex items-center gap-2 whitespace-nowrap",
  activeTab === 'aovivo' ? "border-status-critical text-status-critical" : "border-transparent text-muted-foreground hover:text-foreground"
  )}
  >
- <Activity className={clsx("w-4 h-4", isRouletteEnabled && "animate-pulse")} /> Monitor Ao Vivo
+ <Activity className={clsx("w-4 h-4", isRouletteEnabled && "animate-pulse")} aria-hidden="true" /> Monitor Ao Vivo
  </button>
- <button 
+ )}
+ {canViewRoulette && (
+ <button
+ role="tab"
+ aria-selected={activeTab === 'geral'}
  onClick={() => setActiveTab('geral')}
  className={clsx(
  "pb-3 text-sm font-bold border-b-2 transition-colors flex items-center gap-2",
  activeTab === 'geral' ? "border-primary-600 text-primary-600" : "border-transparent text-muted-foreground hover:text-foreground"
  )}
  >
- <Users className="w-4 h-4" /> Corretores & Fila
+ <Users className="w-4 h-4" aria-hidden="true" /> Corretores & Fila
  </button>
- <button 
+ )}
+ {canConfigureRoulette && (
+ <button
+ role="tab"
+ aria-selected={activeTab === 'config'}
  onClick={() => setActiveTab('config')}
  className={clsx(
  "pb-3 text-sm font-bold border-b-2 transition-colors flex items-center gap-2",
   activeTab === 'config' ? "border-primary-600 text-primary-600" : "border-transparent text-muted-foreground hover:text-foreground"
  )}
  >
- <Sliders className="w-4 h-4" /> Configuração
+ <Sliders className="w-4 h-4" aria-hidden="true" /> Configuração
  </button>
- <button 
+ )}
+ {canConfigureRoulette && (
+ <button
+ role="tab"
+ aria-selected={activeTab === 'qualificacao'}
  onClick={() => setActiveTab('qualificacao')}
  className={clsx(
  "pb-3 text-sm font-bold border-b-2 transition-colors flex items-center gap-2",
  activeTab === 'qualificacao' ? "border-primary-600 text-primary-600" : "border-transparent text-muted-foreground hover:text-foreground"
  )}
  >
- <ListPlus className="w-4 h-4" /> Qualificação (Forms)
+ <ListPlus className="w-4 h-4" aria-hidden="true" /> Qualificação (Forms)
  </button>
- <button 
+ )}
+ {canViewAudit && (
+ <button
+ role="tab"
+ aria-selected={activeTab === 'historico'}
  onClick={() => setActiveTab('historico')}
  className={clsx(
  "pb-3 text-sm font-bold border-b-2 transition-colors flex items-center gap-2",
  activeTab === 'historico' ? "border-primary-600 text-primary-600" : "border-transparent text-muted-foreground hover:text-foreground"
  )}
  >
- <History className="w-4 h-4" /> Histórico de Envios
+ <History className="w-4 h-4" aria-hidden="true" /> Histórico de Envios
  </button>
-  <button 
+ )}
+ {canConfigureRoulette && (
+  <button
+  role="tab"
+  aria-selected={activeTab === 'ferramentas'}
   onClick={() => setActiveTab('ferramentas')}
   className={clsx(
   "pb-3 text-sm font-bold border-b-2 transition-colors flex items-center gap-2 whitespace-nowrap",
   activeTab === 'ferramentas' ? "border-primary-600 text-primary-600" : "border-transparent text-muted-foreground hover:text-foreground"
   )}
   >
-  <Wrench className="w-4 h-4" /> Ferramentas
+  <Wrench className="w-4 h-4" aria-hidden="true" /> Ferramentas
   </button>
+ )}
  </div>
  </div>
+
+ {configWarnings.length > 0 && (
+   <div role="alert" aria-live="polite" className="mx-6 lg:mx-8 mt-4 rounded-xl border border-status-warning/30 bg-status-warning-soft p-4">
+     <h4 className="text-sm font-bold text-status-warning mb-2 flex items-center gap-2">
+       <AlertTriangle className="w-4 h-4" aria-hidden="true" />
+       Atenção na configuração da roleta
+     </h4>
+     <ul className="space-y-1.5 text-sm text-status-warning/90 list-disc list-inside">
+       {configWarnings.map((msg, i) => (
+         <li key={i}>{msg}</li>
+       ))}
+     </ul>
+   </div>
+ )}
 
  <div className={clsx("flex-1 p-6 lg:p-8", activeTab === 'aovivo' ? "flex flex-col overflow-hidden" : "overflow-y-auto")}>
  
@@ -1668,33 +1799,84 @@ const [simSeed, setSimSeed] = useState<number>(0);
  </div>
  {canViewAudit && (
  <div className="bg-card rounded-2xl border border-border shadow-sm overflow-hidden flex flex-col">
-  <div className="p-4 border-b border-border bg-muted/50 flex items-center justify-between gap-3">
-   <div>
-    <h3 className="text-base font-bold text-foreground flex items-center gap-2">
-     <Shield className="w-5 h-5 text-primary-600" /> Auditoria
-    </h3>
-    <p className="text-xs text-muted-foreground mt-1">Mudanças de configuração e eventos relevantes (atribuições, pausas e escalonamentos).</p>
+  <div className="p-4 border-b border-border bg-muted/50 space-y-3">
+   <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
+    <div>
+     <h3 className="text-base font-bold text-foreground flex items-center gap-2">
+      <Shield className="w-5 h-5 text-primary-600" aria-hidden="true" /> Auditoria
+     </h3>
+     <p className="text-xs text-muted-foreground mt-1">Mudanças de configuração e eventos relevantes (atribuições, pausas e escalonamentos).</p>
+    </div>
+    <div className="flex flex-wrap items-center gap-2">
+     <button
+      type="button"
+      onClick={() => auditQuery.refetch()}
+      aria-label="Recarregar auditoria"
+      className="px-3 py-2 rounded-lg border border-border bg-card text-xs font-bold text-muted-foreground hover:bg-muted transition-colors"
+     >
+      Recarregar
+     </button>
+     <button
+      type="button"
+      onClick={auditDownloadCSV}
+      disabled={(auditQuery.data?.items ?? []).length === 0}
+      aria-label="Exportar auditoria para CSV"
+      className={clsx(
+       "px-3 py-2 rounded-lg border text-xs font-bold transition-colors flex items-center gap-1.5",
+       (auditQuery.data?.items ?? []).length === 0
+        ? "border-border bg-card text-muted-foreground opacity-60 cursor-not-allowed"
+        : "border-primary-200 bg-primary-50 text-primary-700 hover:bg-primary-100",
+      )}
+     >
+      Exportar CSV
+     </button>
+    </div>
    </div>
-   <div className="flex items-center gap-2">
-    <select
-     value={auditAction}
-     onChange={(e) => setAuditAction(e.target.value)}
-     className="px-3 py-2 rounded-lg border border-border bg-card text-xs font-bold text-foreground hover:bg-muted transition-colors"
-    >
-     <option value="">Todas</option>
-     <option value="config.update">config.update</option>
-     <option value="lead.assigned">lead.assigned</option>
-     <option value="lead.unassigned">lead.unassigned</option>
-     <option value="broker.paused">broker.paused</option>
-     <option value="lead.escalated">lead.escalated</option>
-    </select>
-    <button
-     type="button"
-     onClick={() => auditQuery.refetch()}
-     className="px-3 py-2 rounded-lg border border-border bg-card text-xs font-bold text-muted-foreground hover:bg-muted transition-colors"
-    >
-     Recarregar
-    </button>
+   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
+    <label className="text-xs font-bold text-muted-foreground flex flex-col gap-1">
+     Ação
+     <select
+      value={auditAction}
+      onChange={(e) => setAuditAction(e.target.value)}
+      className="px-3 py-2 rounded-lg border border-border bg-card text-xs font-medium text-foreground hover:bg-muted transition-colors"
+     >
+      <option value="">Todas</option>
+      <option value="config.update">config.update</option>
+      <option value="lead.assigned">lead.assigned</option>
+      <option value="lead.unassigned">lead.unassigned</option>
+      <option value="broker.paused">broker.paused</option>
+      <option value="lead.escalated">lead.escalated</option>
+      <option value="lead.escalation_capped">lead.escalation_capped</option>
+     </select>
+    </label>
+    <label className="text-xs font-bold text-muted-foreground flex flex-col gap-1">
+     Alvo (broker/lead ID)
+     <input
+      type="text"
+      value={auditTargetID}
+      onChange={(e) => setAuditTargetID(e.target.value)}
+      placeholder="UUID exato"
+      className="px-3 py-2 rounded-lg border border-border bg-card text-xs font-medium text-foreground placeholder:text-muted-foreground"
+     />
+    </label>
+    <label className="text-xs font-bold text-muted-foreground flex flex-col gap-1">
+     De
+     <input
+      type="date"
+      value={auditFrom}
+      onChange={(e) => setAuditFrom(e.target.value)}
+      className="px-3 py-2 rounded-lg border border-border bg-card text-xs font-medium text-foreground"
+     />
+    </label>
+    <label className="text-xs font-bold text-muted-foreground flex flex-col gap-1">
+     Até
+     <input
+      type="date"
+      value={auditTo}
+      onChange={(e) => setAuditTo(e.target.value)}
+      className="px-3 py-2 rounded-lg border border-border bg-card text-xs font-medium text-foreground"
+     />
+    </label>
    </div>
   </div>
   <div className="overflow-x-auto">
@@ -1727,8 +1909,10 @@ const [simSeed, setSimSeed] = useState<number>(0);
       const keys = e.diff ? Object.keys(e.diff) : [];
       const actor = e.actor_email || e.actor_id || "—";
       const target = e.target_id || "—";
+      const isExpanded = !!auditExpanded[e.id];
       return (
-       <tr key={e.id} className="hover:bg-muted/80 transition-colors">
+       <React.Fragment key={e.id}>
+       <tr className="hover:bg-muted/80 transition-colors">
         <td className="px-6 py-4">
          <div className="text-sm font-medium text-foreground">{new Date(e.created_at).toLocaleString()}</div>
         </td>
@@ -1741,15 +1925,32 @@ const [simSeed, setSimSeed] = useState<number>(0);
          <span className="text-sm font-bold text-foreground">{actor}</span>
         </td>
         <td className="px-6 py-4">
-         <span className="text-sm text-muted-foreground font-mono">{target}</span>
+         <span className="text-sm text-muted-foreground font-mono break-all">{target}</span>
         </td>
         <td className="px-6 py-4">
-         <div className="text-sm text-foreground">
-          {keys.length > 0 ? keys.slice(0, 4).join(", ") : "—"}
-          {keys.length > 4 ? ` +${keys.length - 4}` : ""}
-         </div>
+         {keys.length > 0 ? (
+          <button
+           type="button"
+           onClick={() => auditToggleExpand(e.id)}
+           aria-expanded={isExpanded}
+           aria-label={isExpanded ? `Ocultar detalhes do evento ${e.action}` : `Ver detalhes do evento ${e.action}`}
+           className="text-sm text-primary-600 hover:text-primary-700 font-medium underline-offset-2 hover:underline focus:outline-none focus:ring-2 focus:ring-primary-500 rounded"
+          >
+           {isExpanded ? "Ocultar" : `Ver ${keys.length} ${keys.length === 1 ? "campo" : "campos"}`}
+          </button>
+         ) : (
+          <span className="text-sm text-muted-foreground">—</span>
+         )}
         </td>
        </tr>
+       {isExpanded && keys.length > 0 && (
+        <tr className="bg-muted/40">
+         <td colSpan={5} className="px-6 py-3">
+          <pre className="text-xs bg-card border border-border rounded-lg p-3 overflow-x-auto whitespace-pre-wrap break-all max-h-96 overflow-y-auto">{JSON.stringify(e.diff, null, 2)}</pre>
+         </td>
+        </tr>
+       )}
+       </React.Fragment>
       );
      })}
     </tbody>

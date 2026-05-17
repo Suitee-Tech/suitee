@@ -106,6 +106,10 @@ func main() {
 			_ = eventBus.SubscribeWithQueue("toca-comm.portal.lead_received", "portal.lead_received", commEventHandler.HandlePortalLeadReceived)
 			// broker.updated → broadcast WS "broker_changed" para clientes refazerem fetch.
 			_ = eventBus.SubscribeWithQueue("toca-comm.broker.updated", "broker.updated", commEventHandler.HandleBrokerChanged)
+			// roulette.config_updated → broadcast WS "roulette_config_updated"
+			// para que outros admins editando a mesma página recebam invalidação
+			// de cache e toast (Wave P1.6 — fix do last-write-wins silencioso).
+			_ = eventBus.SubscribeWithQueue("toca-comm.roulette.config_updated", "roulette.config_updated", commEventHandler.HandleRouletteConfigUpdated)
 
 			// Auth Events
 			authEventHandler := service.NewAuthEventHandler(emailService)

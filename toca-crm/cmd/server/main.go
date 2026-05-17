@@ -84,8 +84,12 @@ func main() {
 		eventBus = events.NewInMemoryEventBus()
 	}
 
+	// workerCtx é cancelado no graceful shutdown abaixo para encerrar o
+	// SLA worker (e qualquer worker futuro) sem vazar goroutine.
+	workerCtx, cancelWorkers := context.WithCancel(context.Background())
+
 	// Setup Router
-	r := routes.SetupRouter(cfg, pgDB, eventBus)
+	r := routes.SetupRouter(workerCtx, cfg, pgDB, eventBus)
 	r.Use(pkgmw.RequestID())
 	r.Use(tracing.Middleware("toca-crm"))
 	r.Use(pkgmw.RequestTimeout(0))
@@ -118,6 +122,7 @@ func main() {
 	signal.Notify(quit, syscall.SIGINT, syscall.SIGTERM)
 	<-quit
 	log.Println("Shutting down server...")
+	cancelWorkers() // sinaliza o SLA worker (e demais background jobs) para parar
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()

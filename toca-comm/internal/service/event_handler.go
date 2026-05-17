@@ -146,6 +146,42 @@ func (h *CommEventHandler) HandleLeadAssigned(ctx context.Context, event events.
 	return nil
 }
 
+// HandleRouletteConfigUpdated repassa a notificação de mudança de
+// configuração da roleta para todos os usuários conectados ao tenant.
+// O FE invalida a query local e mostra um toast quando a mudança veio
+// de outro admin. Fix da seam P1.6 do review de Roleta — antes não
+// existia broadcast e dois admins se sobrescreviam silenciosamente.
+func (h *CommEventHandler) HandleRouletteConfigUpdated(ctx context.Context, event events.Event) error {
+	payload, ok := event.Payload().(map[string]interface{})
+	if !ok {
+		return fmt.Errorf("invalid payload format for RouletteConfigUpdated event")
+	}
+
+	tenantID, _ := payload["tenant_id"].(string)
+	if tenantID == "" {
+		return fmt.Errorf("missing tenant_id in RouletteConfigUpdated event")
+	}
+
+	broadcastPayload := map[string]interface{}{
+		"tenant_id":      tenantID,
+		"actor_id":       payload["actor_id"],
+		"actor_email":    payload["actor_email"],
+		"changed_fields": payload["changed_fields"],
+		"updated_at":     payload["updated_at"],
+	}
+
+	if h.msgService != nil && h.msgService.Hub() != nil {
+		hub := h.msgService.Hub()
+		connectedUsers := hub.GetTenantUserIDs(tenantID)
+		if len(connectedUsers) > 0 {
+			hub.BroadcastEvent(tenantID, connectedUsers, "roulette_config_updated", broadcastPayload)
+		}
+	}
+
+	log.Printf("Broadcasted roulette_config_updated for tenant %s by actor %v", tenantID, payload["actor_id"])
+	return nil
+}
+
 // HandleBrokerChanged broadcasts a "broker_changed" event to all WebSocket clients of the
 // affected tenant so they can re-fetch the broker list without waiting for revalidate-on-focus
 // (closes the inconsistency window when admins edit/add/remove brokers from another tab).

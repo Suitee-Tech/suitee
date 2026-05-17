@@ -62,7 +62,7 @@ func main() {
 		}
 
 		cutoff := time.Now().Add(-1 * time.Minute)
-		leads, err := leadRepo.ListForSLARedirect(ctx, tid, []string{string(lead.LeadStatusPendingAcceptance)}, "tier-1", 2, cutoff, 50)
+		leads, err := leadRepo.ListForSLARedirect(ctx, tid, []string{string(lead.LeadStatusPendingAcceptance)}, 2, cutoff, 50)
 		if err != nil {
 			panic(err)
 		}

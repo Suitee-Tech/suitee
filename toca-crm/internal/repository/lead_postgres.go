@@ -660,7 +660,7 @@ func (r *leadPostgresRepository) GetActiveLeadCountsByBroker(ctx context.Context
 	return out, nil
 }
 
-func (r *leadPostgresRepository) ListForSLARedirect(ctx context.Context, tenantID string, statuses []string, tierID string, maxRetries int, cutoff time.Time, limit int64) ([]*lead.Lead, error) {
+func (r *leadPostgresRepository) ListForSLARedirect(ctx context.Context, tenantID string, statuses []string, maxRetries int, cutoff time.Time, limit int64) ([]*lead.Lead, error) {
 	if limit <= 0 {
 		limit = 50
 	}
