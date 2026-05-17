@@ -16,6 +16,7 @@ import (
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/events/contracts"
 	"github.com/oginoino/toca/pkg/metrics"
+	pkgvalidation "github.com/oginoino/toca/pkg/validation"
 	"github.com/oginoino/toca/toca-crm/internal/domain/broker"
 	"github.com/oginoino/toca/toca-crm/internal/domain/lead"
 )
@@ -174,6 +175,13 @@ func (s *LeadService) HandleDealContractSignedConvert(ctx context.Context, event
 }
 
 func (s *LeadService) Create(ctx context.Context, l *lead.Lead) error {
+	if l.Phone != "" {
+		normalized, err := pkgvalidation.NormalizeBRPhone(l.Phone)
+		if err != nil {
+			return fmt.Errorf("invalid phone: %w", err)
+		}
+		l.Phone = normalized
+	}
 	_, useOutbox := s.eventBus.(*events.RabbitMQEventBus)
 	if useOutbox && s.db != nil {
 		return s.db.RunInTx(ctx, func(tx *sqlx.Tx) error {
@@ -303,9 +311,18 @@ func (s *LeadService) UpdatePreservingAssignment(ctx context.Context, l *lead.Le
 	return s.Update(ctx, l)
 }
 
-func (s *LeadService) Patch(ctx context.Context, leadID, tenantID string, expectedUpdatedAt *time.Time, updates map[string]interface{}) (*lead.Lead, bool, error) {
+func (s *LeadService) Patch(ctx context.Context, leadID, tenantID string, expected *lead.LeadExpectedVersion, updates map[string]interface{}) (*lead.Lead, bool, error) {
+	if raw, present := updates["Phone"]; present {
+		if rawStr, isStr := raw.(string); isStr && rawStr != "" {
+			normalized, err := pkgvalidation.NormalizeBRPhone(rawStr)
+			if err != nil {
+				return nil, false, fmt.Errorf("invalid phone: %w", err)
+			}
+			updates["Phone"] = normalized
+		}
+	}
 	existing, _ := s.repo.GetByID(ctx, leadID)
-	updated, ok, err := s.repo.Patch(ctx, leadID, tenantID, expectedUpdatedAt, updates)
+	updated, ok, err := s.repo.Patch(ctx, leadID, tenantID, expected, updates)
 	if err != nil || !ok || updated == nil {
 		return updated, ok, err
 	}

@@ -47,9 +47,9 @@ Cenário: Lista de tipos de lead disponíveis no filtro
 Dado que abro o select "Tipo de Lead"
 Então vejo as opções:
   | Tipo de Lead    |
-  | Captacao        |
+  | Captação        |
   | Compra e Venda  |
-  | Locacao         |
+  | Locação         |
 
 @filtros @cliente_options
 Cenário: Lista de tipos cliente/lead disponíveis

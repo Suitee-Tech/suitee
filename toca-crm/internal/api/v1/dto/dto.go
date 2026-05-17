@@ -79,6 +79,7 @@ type RouletteConfigResponse struct {
 	AutoCapLimit        bool                    `json:"autoCapLimit"`
 	SLATiers            []lead.SLATier          `json:"slaTiers"`
 	Escalation          []lead.EscalationStep   `json:"escalation"`
+	MaxEscalations      int                     `json:"maxEscalations,omitempty"`
 	NotifChannels       []lead.NotifChannel     `json:"notifChannels"`
 	QualFields          []lead.QualField        `json:"qualFields"`
 	QualRouting         *lead.QualRoutingConfig `json:"qualRouting,omitempty"`
@@ -223,6 +224,7 @@ func MapRouletteConfigToDTO(r *lead.RouletteConfig) *RouletteConfigResponse {
 		AutoCapLimit:        r.AutoCapLimit,
 		SLATiers:            r.SLATiers,
 		Escalation:          r.Escalation,
+		MaxEscalations:      r.MaxEscalations,
 		NotifChannels:       r.NotifChannels,
 		QualFields:          r.QualFields,
 		QualRouting:         r.QualRouting,

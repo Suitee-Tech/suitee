@@ -5,6 +5,40 @@ import (
 	"time"
 )
 
+func TestIsValidCPF(t *testing.T) {
+	t.Run("accepts valid CPFs", func(t *testing.T) {
+		for _, v := range []string{"529.982.247-25", "52998224725", "111.444.777-35"} {
+			if !IsValidCPF(v) {
+				t.Errorf("expected valid: %q", v)
+			}
+		}
+	})
+	t.Run("rejects bad shape and same-digit", func(t *testing.T) {
+		for _, v := range []string{"", "1234", "1234567890", "111.111.111-11", "00000000000", "529.982.247-26"} {
+			if IsValidCPF(v) {
+				t.Errorf("expected invalid: %q", v)
+			}
+		}
+	})
+}
+
+func TestIsValidCNPJ(t *testing.T) {
+	t.Run("accepts valid CNPJs", func(t *testing.T) {
+		for _, v := range []string{"04.252.011/0001-10", "04252011000110", "11.222.333/0001-81"} {
+			if !IsValidCNPJ(v) {
+				t.Errorf("expected valid: %q", v)
+			}
+		}
+	})
+	t.Run("rejects bad shape and same-digit", func(t *testing.T) {
+		for _, v := range []string{"", "12345678901234", "11111111111111", "00000000000000", "04.252.011/0001-11"} {
+			if IsValidCNPJ(v) {
+				t.Errorf("expected invalid: %q", v)
+			}
+		}
+	})
+}
+
 func TestCPFAndCNPJ(t *testing.T) {
 	v := New()
 
