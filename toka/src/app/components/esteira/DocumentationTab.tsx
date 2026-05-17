@@ -11,10 +11,12 @@ import { useCRM } from "../../context/CRMContext";
 import { DocumentChecklistItem, ChecklistTemplateId, ChecklistItemCategory, DEFAULT_CHECKLIST_TEMPLATES, CHECKLIST_CATEGORY_LABELS } from "../../data";
 import { flags } from "../../config/flags";
 import type { Contract } from "../../types";
-import type { ChecklistStatsDTO, DealDTO } from "../../services/deal.service";
+import type { ChecklistStatsDTO, ChecklistTemplateDTO, DealDTO } from "../../services/deal.service";
+import { dealService } from "../../services/deal.service";
 import { documentService, type DocumentDTO } from "../../services/document.service";
 import { getCategoryMeta, getStatusMeta, normalizeBackendStatus } from "../../lib/documents";
 import { toGatewayUrl, getAccessToken, withGatewayToken } from "../../services/api";
+import { useQuery } from "@tanstack/react-query";
 
 export function DocumentationTab({ dealDetails, latestContract }: { dealDetails: DealDTO | null; latestContract?: Contract | null }) {
   const { dealChecklists, initDealChecklist, addChecklistItem, removeChecklistItem, updateChecklistItemStatus, solicitChecklistItem, solicitAllPending } = useCRM();
@@ -39,6 +41,19 @@ export function DocumentationTab({ dealDetails, latestContract }: { dealDetails:
 
   const dealId = dealDetails?.id || "";
   const parties = dealDetails?.parties ?? [];
+
+  // Phase 4/W4 — fetch the canonical template set from the backend.
+  // Falls back to the bundled DEFAULT_CHECKLIST_TEMPLATES on error so
+  // the tab stays usable when /checklist-templates is unreachable
+  // (e.g. before the backend rolls out the endpoint).
+  const templatesQuery = useQuery({
+    queryKey: ["checklist-templates"],
+    queryFn: () => dealService.listChecklistTemplates(),
+    staleTime: 5 * 60_000,
+  });
+  const templates: ChecklistTemplateDTO[] = templatesQuery.data && templatesQuery.data.length > 0
+    ? templatesQuery.data
+    : (DEFAULT_CHECKLIST_TEMPLATES as unknown as ChecklistTemplateDTO[]);
   const roleOptionLabel: Record<string, string> = {
     tenant: "Inquilino",
     buyer: "Comprador",
@@ -85,7 +100,7 @@ export function DocumentationTab({ dealDetails, latestContract }: { dealDetails:
 
   const applyTemplate = async (templateId: ChecklistTemplateId, partyId: string | null, mode: "append" | "replace") => {
     if (!dealId) return;
-    const template = DEFAULT_CHECKLIST_TEMPLATES.find((t) => t.id === templateId);
+    const template = templates.find((t) => t.id === templateId);
     if (!template) {
       toast.error("Modelo de checklist não encontrado.");
       return;
@@ -145,7 +160,7 @@ export function DocumentationTab({ dealDetails, latestContract }: { dealDetails:
     let added = 0;
     for (const key of selectedKeys) {
       const [tplId, name] = key.split("::");
-      const tpl = DEFAULT_CHECKLIST_TEMPLATES.find((t) => t.id === (tplId as any));
+      const tpl = templates.find((t) => t.id === (tplId as any));
       const item = tpl?.items.find((i) => i.name === name);
       if (!item) continue;
       if (existing.has(normalize(item.name))) continue;
@@ -273,10 +288,10 @@ export function DocumentationTab({ dealDetails, latestContract }: { dealDetails:
             <h3 className="font-bold text-foreground mb-1">Checklist de Documentos</h3>
             <p className="text-sm text-muted-foreground mb-5">Selecione um modelo para iniciar o checklist deste negócio.</p>
             <div className="max-w-sm mx-auto space-y-2">
-              {DEFAULT_CHECKLIST_TEMPLATES.map((tpl) => (
+              {templates.map((tpl) => (
                 <button
                   key={tpl.id}
-                  onClick={() => dealId && initDealChecklist(dealId, tpl.id)}
+                  onClick={() => dealId && initDealChecklist(dealId, tpl.id as ChecklistTemplateId)}
                   className="w-full text-left px-4 py-3 bg-muted border border-border rounded-xl hover:bg-primary/10 hover:border-primary/30 transition-colors group"
                 >
                   <span className="text-sm font-bold text-foreground group-hover:text-primary">{tpl.label}</span>
@@ -314,7 +329,7 @@ export function DocumentationTab({ dealDetails, latestContract }: { dealDetails:
                         className="h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
                       >
                         <option value="">Selecione um modelo…</option>
-                        {DEFAULT_CHECKLIST_TEMPLATES.map((tpl) => (
+                        {templates.map((tpl) => (
                           <option key={tpl.id} value={tpl.id}>
                             {tpl.label}
                           </option>
@@ -370,7 +385,7 @@ export function DocumentationTab({ dealDetails, latestContract }: { dealDetails:
                             className="h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
                           >
                             <option value="">Selecione um modelo…</option>
-                            {DEFAULT_CHECKLIST_TEMPLATES.map((tpl) => (
+                            {templates.map((tpl) => (
                               <option key={tpl.id} value={tpl.id}>
                                 {tpl.label}
                               </option>
@@ -495,7 +510,7 @@ export function DocumentationTab({ dealDetails, latestContract }: { dealDetails:
                 </div>
 
                 <div className="space-y-3">
-                  {DEFAULT_CHECKLIST_TEMPLATES.map((tpl) => {
+                  {templates.map((tpl) => {
                     const items = tpl.items.filter((i) => {
                       if (!pickerQuery.trim()) return true;
                       const q = pickerQuery.trim().toLowerCase();

@@ -221,6 +221,21 @@ export interface ChecklistStatsDTO {
   required_complete: boolean;
 }
 
+// ── Checklist Templates (Phase 4/W4) ──
+// Mirrors deal.ChecklistTemplate in toca-deal. Backend-served set
+// replaces the hardcoded DEFAULT_CHECKLIST_TEMPLATES in data.ts — the
+// FE keeps a local fallback for resilience.
+export interface ChecklistTemplateDTO {
+  id: string;
+  label: string;
+  items: {
+    name: string;
+    category: ChecklistItemCategoryDTO;
+    required: boolean;
+    description?: string;
+  }[];
+}
+
 export interface CreatePartyDTO {
   lead_id?: string;
   account_id?: string;
@@ -496,6 +511,17 @@ class DealService {
 
   async portalUploadItem(token: string, itemId: string) {
     return api.patch<{ data: DealDTO }>(`/portal/${token}/checklist/${itemId}/upload`, {});
+  }
+
+  /**
+   * Fetch the canonical checklist templates from the backend. Cache for
+   * the lifetime of the page since templates change rarely and the
+   * Esteira tab opens repeatedly. Callers should treat a rejection as
+   * "use the local fallback" rather than blocking the UI.
+   */
+  async listChecklistTemplates() {
+    const res = await api.get<{ data: ChecklistTemplateDTO[] }>(`/checklist-templates`);
+    return res.data?.data ?? [];
   }
 }
 

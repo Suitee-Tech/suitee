@@ -1,5 +1,6 @@
 import type { LucideIcon } from "lucide-react";
 import { AlertCircle, CheckCircle2, Clock, File as FileIcon, PenTool, X } from "lucide-react";
+import { t } from "./i18n";
 
 /**
  * Canonical document enums + presentation metadata for Documentos /
@@ -102,78 +103,42 @@ export interface CategoryMeta {
   badgeClass: string;
 }
 
-const CATEGORY_META: Record<DocumentCategory, CategoryMeta> = {
-  contrato: {
-    key: "contrato",
-    label: "Contrato",
-    badgeClass: "bg-primary-50 text-primary-700 border-primary-200",
-  },
-  aditivo: {
-    key: "aditivo",
-    label: "Aditivo",
-    badgeClass: "bg-stage-contract/10 text-stage-contract border-stage-contract/30",
-  },
-  laudo: {
-    key: "laudo",
-    label: "Laudo",
-    badgeClass: "bg-teal-50 text-teal-700 border-teal-200",
-  },
-  vistoria: {
-    key: "vistoria",
-    label: "Vistoria",
-    badgeClass: "bg-status-warning-soft text-status-warning border-status-warning/30",
-  },
-  procuracao: {
-    key: "procuracao",
-    label: "Procuração",
-    badgeClass: "bg-sky-50 text-sky-700 border-sky-200",
-  },
-  recibo: {
-    key: "recibo",
-    label: "Recibo",
-    badgeClass: "bg-status-ok-soft text-status-ok border-status-ok/30",
-  },
-  notificacao: {
-    key: "notificacao",
-    label: "Notificação",
-    badgeClass: "bg-status-critical-soft text-status-critical border-status-critical/30",
-  },
-  financeiro: {
-    key: "financeiro",
-    label: "Financeiro",
-    badgeClass: "bg-emerald-50 text-emerald-700 border-emerald-200",
-  },
-  juridico: {
-    key: "juridico",
-    label: "Jurídico",
-    badgeClass: "bg-indigo-50 text-indigo-700 border-indigo-200",
-  },
-  fiscal: {
-    key: "fiscal",
-    label: "Fiscal",
-    badgeClass: "bg-amber-50 text-amber-700 border-amber-200",
-  },
-  identidade: {
-    key: "identidade",
-    label: "Identidade",
-    badgeClass: "bg-violet-50 text-violet-700 border-violet-200",
-  },
-  comprovante: {
-    key: "comprovante",
-    label: "Comprovante",
-    badgeClass: "bg-cyan-50 text-cyan-700 border-cyan-200",
-  },
-  foto: {
-    key: "foto",
-    label: "Foto",
-    badgeClass: "bg-pink-50 text-pink-700 border-pink-200",
-  },
-  outros: {
-    key: "outros",
-    label: "Outros",
-    badgeClass: "bg-muted text-foreground border-border",
-  },
+// Visual presentation (badge colour) is tied to the value enum and
+// stays in code. The human-readable label flows through the i18n
+// shim (`t("documents.category.<key>")`) so future locale switching
+// only requires adding a new dictionary in lib/i18n/.
+const CATEGORY_BADGE_CLASSES: Record<DocumentCategory, string> = {
+  contrato: "bg-primary-50 text-primary-700 border-primary-200",
+  aditivo: "bg-stage-contract/10 text-stage-contract border-stage-contract/30",
+  laudo: "bg-teal-50 text-teal-700 border-teal-200",
+  vistoria: "bg-status-warning-soft text-status-warning border-status-warning/30",
+  procuracao: "bg-sky-50 text-sky-700 border-sky-200",
+  recibo: "bg-status-ok-soft text-status-ok border-status-ok/30",
+  notificacao: "bg-status-critical-soft text-status-critical border-status-critical/30",
+  financeiro: "bg-emerald-50 text-emerald-700 border-emerald-200",
+  juridico: "bg-indigo-50 text-indigo-700 border-indigo-200",
+  fiscal: "bg-amber-50 text-amber-700 border-amber-200",
+  identidade: "bg-violet-50 text-violet-700 border-violet-200",
+  comprovante: "bg-cyan-50 text-cyan-700 border-cyan-200",
+  foto: "bg-pink-50 text-pink-700 border-pink-200",
+  outros: "bg-muted text-foreground border-border",
 };
+
+function buildCategoryMeta(key: DocumentCategory): CategoryMeta {
+  return {
+    key,
+    label: t(`documents.category.${key}`),
+    badgeClass: CATEGORY_BADGE_CLASSES[key],
+  };
+}
+
+const CATEGORY_META: Record<DocumentCategory, CategoryMeta> = DOCUMENT_CATEGORIES.reduce(
+  (acc, c) => {
+    acc[c] = buildCategoryMeta(c);
+    return acc;
+  },
+  {} as Record<DocumentCategory, CategoryMeta>,
+);
 
 export function getCategoryMeta(category: DocumentCategory): CategoryMeta {
   return CATEGORY_META[category] ?? CATEGORY_META.outros;
@@ -196,50 +161,51 @@ export interface StatusMeta {
   icon: LucideIcon;
 }
 
-const STATUS_META: Record<DocumentStatus, StatusMeta> = {
+// Same pattern as CATEGORY: badge + icon stay in code (visual taxonomy);
+// label flows through the i18n shim.
+const STATUS_BADGE_AND_ICON: Record<DocumentStatus, { badgeClass: string; icon: LucideIcon }> = {
   rascunho: {
-    key: "rascunho",
-    label: "Rascunho",
     badgeClass: "bg-muted text-muted-foreground border-border",
     icon: FileIcon,
   },
   pendente: {
-    key: "pendente",
-    label: "Pendente",
     badgeClass: "bg-muted text-muted-foreground border-border",
     icon: Clock,
   },
   pendente_assinatura: {
-    key: "pendente_assinatura",
-    label: "Aguardando Assinatura",
     badgeClass: "bg-status-warning-soft text-status-warning border-status-warning/30",
     icon: Clock,
   },
   parcialmente_assinado: {
-    key: "parcialmente_assinado",
-    label: "Parcialmente Assinado",
     badgeClass: "bg-status-info-soft text-status-info border-status-info/30",
     icon: PenTool,
   },
   assinado: {
-    key: "assinado",
-    label: "Assinado",
     badgeClass: "bg-status-ok-soft text-status-ok border-status-ok/30",
     icon: CheckCircle2,
   },
   expirado: {
-    key: "expirado",
-    label: "Expirado",
     badgeClass: "bg-status-critical-soft text-status-critical border-status-critical/30",
     icon: AlertCircle,
   },
   cancelado: {
-    key: "cancelado",
-    label: "Cancelado",
     badgeClass: "bg-muted text-muted-foreground border-border",
     icon: X,
   },
 };
+
+const STATUS_META: Record<DocumentStatus, StatusMeta> = DOCUMENT_STATUSES.reduce(
+  (acc, s) => {
+    acc[s] = {
+      key: s,
+      label: t(`documents.status.${s}`),
+      badgeClass: STATUS_BADGE_AND_ICON[s].badgeClass,
+      icon: STATUS_BADGE_AND_ICON[s].icon,
+    };
+    return acc;
+  },
+  {} as Record<DocumentStatus, StatusMeta>,
+);
 
 export function getStatusMeta(status: DocumentStatus): StatusMeta {
   return STATUS_META[status] ?? STATUS_META.rascunho;

@@ -18,6 +18,7 @@ import { Button } from "./ui/button";
 import { cn } from "./ui/utils";
 import { getGatewayOrigin } from "../services/api";
 import { ExpandableSidePanel } from "./ExpandableSidePanel";
+import { useAuth } from "../context/AuthContext";
 import {
   DocumentErrorState,
   DocumentUnsupportedState,
@@ -581,6 +582,21 @@ function DocxBody({
 }) {
   const [file, setFile] = useState<File | null>(null);
   const [errored, setErrored] = useState(false);
+  const { user } = useAuth();
+
+  // SuperDoc uses the user identity for cursor/selection attribution in
+  // collaborative mode and to stamp comments. Pull it from AuthContext
+  // so we don't leak a generic "Admin · admin@suitee.com" into every
+  // operator's edit session. Falls back to a neutral placeholder when
+  // the viewer is opened from an unauthenticated context (e.g. the
+  // client portal during deferred document loading).
+  const superDocUser = useMemo(() => {
+    const fullName = (user?.fullname?.trim() || `${user?.firstname ?? ""} ${user?.lastname ?? ""}`.trim()) || "Operador";
+    return {
+      name: fullName,
+      email: user?.email ?? "anon@suitee.com",
+    };
+  }, [user]);
 
   useEffect(() => {
     let cancelled = false;
@@ -630,7 +646,7 @@ function DocxBody({
     <div className="h-full w-full overflow-hidden bg-card">
       <SuperDocEditor
         document={file}
-        user={{ name: "Admin", email: "admin@suitee.com" }}
+        user={superDocUser}
         isInternal={true}
         hideToolbar={true}
       />
