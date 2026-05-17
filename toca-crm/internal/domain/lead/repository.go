@@ -101,7 +101,17 @@ type Repository interface {
 	CountUnassigned(ctx context.Context, tenantID string) (int64, error)
 	GetStats(ctx context.Context, tenantID string, brokerID string) (int64, map[string]int64, float64, error)
 	GetActiveLeadCountsByBroker(ctx context.Context, tenantID string, brokerIDs []string) (map[string]int, error)
-	ListForSLARedirect(ctx context.Context, tenantID string, statuses []string, tierID string, maxRetries int, cutoff time.Time, limit int64) ([]*Lead, error)
+	// ListForSLARedirect returns leads in the given statuses whose AssignedAt
+	// is older than cutoff and whose RouletteRetries is still under maxRetries.
+	// The caller (SLA service) processes one tier at a time, mutating the
+	// lead status as it goes — so two tiers with overlapping statuses don't
+	// double-process a single lead.
+	//
+	// A `tierID` parameter used to live here but was never actually filtered
+	// in the WHERE clause; the SLA loop already provides the tier-specific
+	// cutoff and maxRetries, which is all the query needs. Removed in
+	// Wave P0.2 to stop suggesting a filter that didn't exist.
+	ListForSLARedirect(ctx context.Context, tenantID string, statuses []string, maxRetries int, cutoff time.Time, limit int64) ([]*Lead, error)
 	ReassignBrokerIfCurrent(ctx context.Context, leadID, tenantID, expectedBrokerID, newBrokerID, tierID, details string) (bool, error)
 }
 

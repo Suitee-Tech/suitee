@@ -105,6 +105,15 @@ var (
 	// processing. Lets operators spot processing lag (queue saturation,
 	// retry storms).
 	webhookSignatureEventAge = newHistogram()
+
+	// Roleta de Leads P1 — assignment outcomes by tenant, method, and result.
+	// Outcomes: ok | no_eligible | cas_exhausted | error. Cardinality is
+	// bounded (tenants × {sequential, load_balance, weighted, priority} × 4).
+	rouletteAssignmentsTotal sync.Map // "tenant_id\x1fmethod\x1foutcome" -> *atomic.Uint64
+
+	// Roleta de Leads P1 — SLA action counters by tenant + action. Action ∈
+	// {redirect, escalate, lost_capped, broker_paused}.
+	rouletteSLAActionsTotal sync.Map // "tenant_id\x1faction" -> *atomic.Uint64
 )
 
 var buckets = []float64{0.005, 0.01, 0.025, 0.05, 0.1, 0.2, 0.5, 1, 2, 5}
@@ -364,6 +373,38 @@ func Handler() gin.HandlerFunc {
 			return true
 		})
 
+		_, _ = c.Writer.WriteString("# HELP roulette_assignments_total Outcomes of AssignByRoulette calls grouped by distribution method.\n")
+		_, _ = c.Writer.WriteString("# TYPE roulette_assignments_total counter\n")
+		rouletteAssignmentsTotal.Range(func(k, v interface{}) bool {
+			key := k.(string)
+			parts := strings.SplitN(key, "\x1f", 3)
+			if len(parts) != 3 {
+				return true
+			}
+			n := v.(*atomic.Uint64).Load()
+			_, _ = c.Writer.WriteString(fmt.Sprintf(
+				"roulette_assignments_total{tenant_id=\"%s\",method=\"%s\",outcome=\"%s\"} %d\n",
+				escapeLabelValue(parts[0]), escapeLabelValue(parts[1]), escapeLabelValue(parts[2]), n,
+			))
+			return true
+		})
+
+		_, _ = c.Writer.WriteString("# HELP roulette_sla_actions_total SLA worker actions triggered per tenant (redirect, escalate, lost_capped, broker_paused).\n")
+		_, _ = c.Writer.WriteString("# TYPE roulette_sla_actions_total counter\n")
+		rouletteSLAActionsTotal.Range(func(k, v interface{}) bool {
+			key := k.(string)
+			parts := strings.SplitN(key, "\x1f", 2)
+			if len(parts) != 2 {
+				return true
+			}
+			n := v.(*atomic.Uint64).Load()
+			_, _ = c.Writer.WriteString(fmt.Sprintf(
+				"roulette_sla_actions_total{tenant_id=\"%s\",action=\"%s\"} %d\n",
+				escapeLabelValue(parts[0]), escapeLabelValue(parts[1]), n,
+			))
+			return true
+		})
+
 		// Business metrics — MRR, conversion funnels, time-to-* — emitted
 		// alongside infra metrics so the same /metrics endpoint feeds the
 		// product KPI dashboards.
@@ -550,6 +591,42 @@ func ObserveWebhookSignatureEventAge(d time.Duration) {
 		return
 	}
 	webhookSignatureEventAge.observe(d)
+}
+
+// IncRouletteAssignment records the outcome of an AssignByRoulette call.
+// Labels (lowercased, bounded cardinality):
+//   - tenant_id: the tenant the roulette ran for
+//   - method: sequential | load_balance | weighted | priority | none
+//   - outcome: ok | no_eligible | cas_exhausted | error
+//
+// Empty inputs are coerced to "unknown" so an instrumentation bug never
+// silently drops counts.
+func IncRouletteAssignment(tenantID, method, outcome string) {
+	if tenantID == "" {
+		tenantID = "unknown"
+	}
+	if method == "" {
+		method = "unknown"
+	}
+	if outcome == "" {
+		outcome = "unknown"
+	}
+	key := tenantID + "\x1f" + strings.ToLower(method) + "\x1f" + strings.ToLower(outcome)
+	incEventCounter(&rouletteAssignmentsTotal, key)
+}
+
+// IncRouletteSLAAction records an SLA-driven action triggered by the worker.
+// Action ∈ {redirect, escalate, lost_capped, broker_paused}. Tenant is
+// always present (the worker iterates per tenant).
+func IncRouletteSLAAction(tenantID, action string) {
+	if tenantID == "" {
+		tenantID = "unknown"
+	}
+	if action == "" {
+		return
+	}
+	key := tenantID + "\x1f" + strings.ToLower(action)
+	incEventCounter(&rouletteSLAActionsTotal, key)
 }
 
 // IncRateLimitRejected increments the counter every time the gateway
