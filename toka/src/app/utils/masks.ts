@@ -85,7 +85,21 @@ export const formatCpf = (value: string) => {
   return out;
 };
 
-export const parsePhoneBR = (value: string) => onlyDigits(value).slice(0, 11);
+// Extracts the 10-11 dígitos canônicos (DDD + número) de qualquer formato
+// brasileiro de telefone. Tolerante a country code: "+5511999999999" e
+// "5511999999999" são reduzidos a "11999999999" antes do slice — evita
+// que `+55...` armazenado no backend (pkg/validation/phone.go) reentre
+// como "55119999999" e falhe na próxima normalização (DDD inválido).
+export const parsePhoneBR = (value: string) => {
+  const digits = onlyDigits(value);
+  // Strip do country code "55" quando o resultado tem mais que 11 dígitos.
+  // Não strip se o número original já tem ≤11 dígitos: pode coincidir com
+  // DDD 55 (Rio Grande do Sul) seguido de mobile válido.
+  if (digits.length > 11 && digits.startsWith("55")) {
+    return digits.slice(2, 13);
+  }
+  return digits.slice(0, 11);
+};
 
 export const formatPhoneBR = (value: string) => {
   const digits = parsePhoneBR(value);

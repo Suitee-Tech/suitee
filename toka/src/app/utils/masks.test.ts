@@ -87,6 +87,22 @@ describe("formatPhoneBR / parsePhoneBR", () => {
   it("parsePhoneBR strip-a não-dígitos e limita em 11", () => {
     expect(parsePhoneBR("(11) 99999-8888")).toBe("11999998888");
   });
+
+  it("parsePhoneBR remove country code +55 antes do slice", () => {
+    // Bug pré-fix: o backend salva como "+5511999998888"; o FE pegava
+    // os 13 dígitos e fazia slice(0,11), retornando "55119999988" —
+    // DDD=55 (válido, mas sub começa com '1' em vez de '9') que falha
+    // na revalidação do backend (`invalid phone`). Agora strip do "55"
+    // antes do slice preserva o número canônico.
+    expect(parsePhoneBR("+5511999998888")).toBe("11999998888");
+    expect(parsePhoneBR("5511999998888")).toBe("11999998888");
+    expect(parsePhoneBR("+55 (11) 99999-8888")).toBe("11999998888");
+  });
+
+  it("parsePhoneBR preserva DDD 55 quando o número original já cabe em 11", () => {
+    // Caso real: DDD 55 (Rio Grande do Sul). Sem country code prefix.
+    expect(parsePhoneBR("(55) 99999-8888")).toBe("55999998888");
+  });
 });
 
 describe("formatCep / parseCep", () => {
