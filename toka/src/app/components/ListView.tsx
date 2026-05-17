@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import { MoreVertical, Mail, Phone, ExternalLink, Calendar, User, Building2, ShoppingBag, Key, Home } from "lucide-react";
+import { MoreVertical, Mail, Phone, ExternalLink, Calendar, User } from "lucide-react";
 import { useNavigate } from "react-router";
 import { Lead, resolvePropertyDisplay } from "../data";
 import { Agent, useCRM } from "../context/CRMContext";
@@ -7,6 +7,8 @@ import { Avatar, AvatarImage, AvatarFallback } from "./ui/avatar";
 import { getAvatarThumbUrl } from "../lib/media";
 import { formatPhoneBR } from "../utils/masks";
 import { LeadAssigneePicker } from "./LeadAssigneePicker";
+import { formatBRL, formatLeadDate } from "../lib/leads/format";
+import { getLeadTypeDetails } from "../lib/leads/labels";
 
 interface ListViewProps {
  leads: Lead[];
@@ -15,27 +17,6 @@ interface ListViewProps {
  canAssign?: boolean;
  onAssignLead: (leadId: string, agentId: string) => void;
 }
-
-const getLeadTypeDetails = (type?: string) => {
- switch (type) {
- case 'captacao': return { label: 'Captação', icon: Building2, color: 'bg-status-ok-soft text-status-ok border-status-ok/30' };
- case 'compra_venda': return { label: 'Compra e Venda', icon: ShoppingBag, color: 'bg-status-info-soft text-status-info border-status-info/30' };
- case 'locacao': return { label: 'Locação', icon: Key, color: 'bg-stage-contract/10 text-stage-contract border-stage-contract/30' };
- default: return { label: 'Geral', icon: Home, color: 'bg-muted text-foreground border-border' };
- }
-};
-
-const currencyFormatter = new Intl.NumberFormat("pt-BR", {
- style: "currency",
- currency: "BRL",
- maximumFractionDigits: 0,
-});
-
-const dateFormatter = new Intl.DateTimeFormat("pt-BR", {
- day: "2-digit",
- month: "short",
- year: "numeric",
-});
 
 export function ListView({ leads, agents, user, canAssign, onAssignLead }: ListViewProps) {
  const navigate = useNavigate();
@@ -51,14 +32,14 @@ export function ListView({ leads, agents, user, canAssign, onAssignLead }: ListV
  return (
  <div className="bg-card rounded-xl shadow-sm border border-border overflow-hidden h-full flex flex-col">
  <div className="overflow-x-auto">
- <table className="w-full text-left border-collapse">
+ <table className="w-full text-left border-collapse" aria-label="Lista de leads">
  <thead>
  <tr className="bg-muted border-b border-border text-xs uppercase font-semibold text-muted-foreground tracking-wider">
  <th className="px-6 py-4">Lead</th>
  <th className="px-6 py-4">Responsável</th>
  <th className="px-6 py-4">Contato</th>
  <th className="px-6 py-4">Interesse (Imóvel)</th>
- <th className="px-6 py-4">Orçamento (VGV)</th>
+ <th className="px-6 py-4">Valor do negócio</th>
  <th className="px-6 py-4">Status</th>
  <th className="px-6 py-4">Data</th>
  <th className="px-6 py-4 text-right">Ações</th>
@@ -66,18 +47,22 @@ export function ListView({ leads, agents, user, canAssign, onAssignLead }: ListV
  </thead>
  <tbody className="divide-y divide-slate-100">
  {leads.map((lead) => {
- const formattedBudget = currencyFormatter.format(lead.budget);
+ const formattedBudget = formatBRL(lead.budget);
 
- const formattedDate = dateFormatter.format(new Date(lead.date));
+ const formattedDate = formatLeadDate(lead.date, "short");
 
  const agent = lead.agentId ? agentById[lead.agentId] : undefined;
  const assignedAgent = agent || (lead.agentId === user?.id ? { id: user.id, name: user.fullname || `${user.firstname || ''} ${user.lastname || ''}`.trim() || 'Você', role: user.role || 'Corretor', avatar: user.avatar_url || '' } : undefined);
 
  return (
- <tr 
- key={lead.id} 
+ <tr
+ key={lead.id}
  onClick={() => navigate(`/leads/${lead.id}`)}
- className="hover:bg-muted/50 transition-colors group cursor-pointer"
+ onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); navigate(`/leads/${lead.id}`); } }}
+ tabIndex={0}
+ role="link"
+ aria-label={`Abrir detalhes do lead ${lead.name}`}
+ className="hover:bg-muted/50 transition-colors group cursor-pointer focus:outline-none focus:ring-2 focus:ring-primary-500 focus:ring-offset-1"
  >
  <td className="px-6 py-4 whitespace-nowrap">
  <div className="flex items-center gap-3">
@@ -173,11 +158,13 @@ export function ListView({ leads, agents, user, canAssign, onAssignLead }: ListV
  </div>
  </td>
  <td className="px-6 py-4 whitespace-nowrap text-right">
- <button 
+ <button
+ type="button"
  onClick={(e) => { e.stopPropagation(); }}
- className="p-2 text-muted-foreground hover:bg-muted hover:text-foreground rounded-lg transition-colors"
+ aria-label="Mais ações"
+ className="p-2 text-muted-foreground hover:bg-muted hover:text-foreground rounded-lg transition-colors focus:outline-none focus:ring-2 focus:ring-primary-500"
  >
- <MoreVertical className="w-5 h-5" />
+ <MoreVertical className="w-5 h-5" aria-hidden="true" />
  </button>
  </td>
  </tr>
