@@ -184,6 +184,10 @@ func SetupRouter(cfg config.BaseConfig, pgDB *database.PostgresDB, eventBus even
 		deals.GET("/:id", auth.RequirePermission(permissionProvider, "deals:read"), dealHandler.GetByID)
 		deals.PATCH("/:id/status", auth.RequirePermission(permissionProvider, "deals:write"), dealHandler.UpdateStatus)
 		deals.DELETE("/:id", auth.RequirePermission(permissionProvider, "deals:delete"), dealHandler.Delete)
+		// Persisted audit trail for the Esteira panel — replaces the local-only
+		// log previously kept in CRMContext. Gated by the same permission
+		// already used by AuditTrailPanel in the UI.
+		deals.GET("/:id/audit-log", auth.RequirePermission(permissionProvider, "system:view_audit_trail"), dealHandler.GetAuditLog)
 
 		// New routes for granular Esteira Digital
 		deals.POST("/:id/proposals", auth.RequirePermission(permissionProvider, "deals:write"), dealHandler.AddProposal)

@@ -1949,6 +1949,7 @@ func (s *DealService) UpdateStatus(ctx context.Context, tenantID, id, brokerID s
 			NewStatus:          status,
 			DealType:           string(d.Type),
 			CustomerAccountIDs: customerAccountIDs,
+			ActorUserID:        userID,
 			Timestamp:          time.Now(),
 		}
 		if err := s.eventBus.PublishReliable(ctx, evt); err != nil {
@@ -2591,7 +2592,11 @@ type DealStatusChangedEvent struct {
 	NewStatus          deal.Status `json:"new_status"`
 	DealType           string      `json:"deal_type,omitempty"`
 	CustomerAccountIDs []string    `json:"customer_account_ids,omitempty"`
-	Timestamp          time.Time   `json:"timestamp"`
+	// ActorUserID is the user who triggered the transition. The Esteira's
+	// realtime hook uses it to skip the "X moveu para Y" toast on the
+	// originating browser (no self-notifications).
+	ActorUserID string    `json:"actor_user_id,omitempty"`
+	Timestamp   time.Time `json:"timestamp"`
 }
 
 func (e DealStatusChangedEvent) Name() string {
