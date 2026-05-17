@@ -20,7 +20,24 @@ export interface CaptacaoOwnerInput {
 export interface CaptacaoCapturingBrokerInput {
   broker_id: string;
   creci?: string;
+  /**
+   * Legacy backend role. Kept for wire compatibility with /captacao and
+   * /properties/:id/capturing-brokers. The wizard derives this from
+   * brokerage_type via brokerageTypeToLegacyRole.
+   */
   role: 'captador' | 'co_captador' | 'visitador' | 'fechamento';
+  /**
+   * UI-facing categorization used by the wizard's "Equipe e comissões" step.
+   * Optional on the wire — older backends ignore the field; newer ones can
+   * persist it alongside the legacy role to display the type next to the
+   * commission breakdown.
+   */
+  brokerage_type?: 'captacao' | 'atendimento' | 'visita';
+  /**
+   * Percentual de comissão (0–100) atribuído a este corretor para esta
+   * captação. O somatório recomendado é 100%, mas o backend não impõe.
+   */
+  commission_pct?: number;
 }
 
 export interface CaptacaoRequest {
