@@ -104,6 +104,20 @@ export interface Signer {
   signature_url?: string;
   /** When undefined, defaults to true (backend semantic). */
   is_required?: boolean;
+  // ── Forensic signing metadata (Phase 3/S8) ──
+  // Populated by the toca-signature subscriber when Clicksign returns
+  // the data. Surfaced in the audit panel and exportable for legal
+  // hand-offs. Always optional — older signers and email-token methods
+  // won't have all fields.
+  signed_ip?: string;
+  /** Mirrors clicksign.AuthMethod: email|whatsapp|sms|selfie|icp_brasil|selfie+document. */
+  auth_method_used?: string;
+  /** ICP-Brasil X.509 certificate serial (uppercase hex). Empty for non-ICP methods. */
+  certificate_serial?: string;
+  /** Clicksign per-signer widget event log (page views, signature acceptance). */
+  widget_event_log_url?: string;
+  /** Clicksign proof-of-authentication artifact (selfie+document, cert snapshot, …). */
+  auth_evidence_url?: string;
 }
 
 export type ChecklistItemStatusDTO = 'PENDING' | 'UPLOADED' | 'APPROVED' | 'REJECTED';
@@ -188,6 +202,23 @@ export interface DealDTO {
   history?: DealHistory[];
   my_party_id?: string;
   my_role?: PartyRole;
+  /**
+   * Derived checklist progress populated by the backend on GET /deals/:id
+   * (Fase 2/W1 — see `deal.ChecklistStats` in toca-deal). Optional because
+   * older list endpoints don't populate it.
+   */
+  checklist_stats?: ChecklistStatsDTO;
+}
+
+export interface ChecklistStatsDTO {
+  total: number;
+  required: number;
+  approved: number;
+  required_approved: number;
+  pending: number;
+  uploaded: number;
+  rejected: number;
+  required_complete: boolean;
 }
 
 export interface CreatePartyDTO {

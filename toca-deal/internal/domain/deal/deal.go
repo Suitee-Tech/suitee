@@ -166,6 +166,14 @@ type Deal struct {
 	Signers      []Signer        `json:"signers,omitempty" bson:"signers,omitempty"`
 	Checklist    []ChecklistItem `json:"checklist,omitempty" bson:"checklist,omitempty"`
 	Favorites    []Favorite      `json:"favorites,omitempty" bson:"favorites,omitempty"`
+
+	// ChecklistStats is a derived view of `Checklist` populated by
+	// callers (see `PopulateChecklistStats`) before serialization. Tagged
+	// `bson:"-"` so the repository never persists it — the source of
+	// truth is the items themselves. Surfaced on GetByID so the Esteira
+	// Documentation tab can render a "X de Y obrigatórios aprovados"
+	// badge without re-computing client-side.
+	ChecklistStats *ChecklistStats `json:"checklist_stats,omitempty" bson:"-"`
 }
 
 type Favorite struct {
@@ -274,6 +282,46 @@ type Signer struct {
 	// considered complete. nil means "not configured" — defaults to true so
 	// existing deals don't suddenly bypass signatures.
 	IsRequired *bool `json:"is_required,omitempty" bson:"is_required,omitempty"`
+
+	// ── Forensic signing metadata (Phase 3/S8) ──
+	//
+	// These fields capture what Clicksign records at signature time so a
+	// legal dispute can be answered from toca's own state without
+	// round-tripping to Clicksign's API. Populated by the toca-signature
+	// envelope_finished/signer_signed subscribers when the webhook
+	// payload carries them; empty for signers where Clicksign didn't
+	// surface the data (e.g. simple email-token signers don't have a
+	// certificate serial).
+	//
+	// Schema-first: defining the fields now lets the toca-signature
+	// subscriber start populating them without a follow-up migration.
+	// The Postgres repository stores these inside the Signers JSONB
+	// column already — no schema change required.
+
+	// SignedIP is the client IP recorded by Clicksign for the signature
+	// event. Useful for fraud investigations ("the signer claims they
+	// never signed but our log shows they did from X.Y.Z.W at HH:MM").
+	SignedIP string `json:"signed_ip,omitempty" bson:"signed_ip,omitempty"`
+	// AuthMethodUsed mirrors clicksign.AuthMethod (email | whatsapp |
+	// sms | selfie | icp_brasil | selfie+document). Surfaces in the
+	// audit trail so operators can answer "how did this signer
+	// authenticate?" without joining against the envelope.
+	AuthMethodUsed string `json:"auth_method_used,omitempty" bson:"auth_method_used,omitempty"`
+	// CertificateSerial is the X.509 serial of the ICP-Brasil
+	// certificate used to sign (when AuthMethodUsed=icp_brasil). Empty
+	// for non-ICP signature methods. Stored as the canonical
+	// uppercase-hex string Clicksign reports.
+	CertificateSerial string `json:"certificate_serial,omitempty" bson:"certificate_serial,omitempty"`
+	// WidgetEventLogURL is Clicksign's link to the per-signer event
+	// log (page-views, downloads, signature acceptance). Operators
+	// drop this into legal hand-offs as the canonical "audit trail of
+	// the act of signing" for a single signer.
+	WidgetEventLogURL string `json:"widget_event_log_url,omitempty" bson:"widget_event_log_url,omitempty"`
+	// AuthEvidenceURL is Clicksign's link to the proof-of-authentication
+	// document (e.g. selfie+document scan, ICP-Brasil certificate
+	// snapshot). Stored separately from WidgetEventLogURL because legal
+	// usually wants both attached side-by-side.
+	AuthEvidenceURL string `json:"auth_evidence_url,omitempty" bson:"auth_evidence_url,omitempty"`
 }
 
 // IsSignerRequired returns whether this signer must sign before the deal can
@@ -926,6 +974,73 @@ func (d *Deal) UpdateChecklistItemStatus(itemID string, status ChecklistItemStat
 			return
 		}
 	}
+}
+
+// ChecklistStats is a derived snapshot of the deal's checklist progress.
+// Used by the Esteira's Documentation tab and by the (future) gate that
+// blocks CONTRACT/CONVERTED transitions when required docs are missing
+// (see roadmap §4 W3).
+//
+// Counts only reflect items present *on the deal* — items removed from
+// the checklist (e.g. by the operator clearing a template) drop out of
+// the totals. Empty checklist returns all zeros and
+// `RequiredComplete = true` (vacuous truth: nothing to require, nothing
+// to wait for).
+type ChecklistStats struct {
+	Total            int  `json:"total"`
+	Required         int  `json:"required"`
+	Approved         int  `json:"approved"`
+	RequiredApproved int  `json:"required_approved"`
+	Pending          int  `json:"pending"`
+	Uploaded         int  `json:"uploaded"`
+	Rejected         int  `json:"rejected"`
+	RequiredComplete bool `json:"required_complete"`
+}
+
+// ComputeChecklistStats walks the checklist once and returns the
+// aggregated counters. Pure — does not mutate the deal.
+func (d *Deal) ComputeChecklistStats() ChecklistStats {
+	stats := ChecklistStats{Total: len(d.Checklist)}
+	for _, item := range d.Checklist {
+		if item.Required {
+			stats.Required++
+		}
+		switch item.Status {
+		case ChecklistPending:
+			stats.Pending++
+		case ChecklistUploaded:
+			stats.Uploaded++
+		case ChecklistApproved:
+			stats.Approved++
+			if item.Required {
+				stats.RequiredApproved++
+			}
+		case ChecklistRejected:
+			stats.Rejected++
+		}
+	}
+	stats.RequiredComplete = stats.Required == 0 || stats.RequiredApproved == stats.Required
+	return stats
+}
+
+// RequiredChecklistComplete is a convenience predicate for callers that
+// only need the gate boolean — same result as `ComputeChecklistStats().RequiredComplete`
+// without allocating the struct.
+func (d *Deal) RequiredChecklistComplete() bool {
+	for _, item := range d.Checklist {
+		if item.Required && item.Status != ChecklistApproved {
+			return false
+		}
+	}
+	return true
+}
+
+// PopulateChecklistStats fills the `ChecklistStats` field so the deal
+// can be JSON-serialized with the computed snapshot included. Idempotent
+// — safe to call multiple times.
+func (d *Deal) PopulateChecklistStats() {
+	s := d.ComputeChecklistStats()
+	d.ChecklistStats = &s
 }
 
 // SolicitChecklistItem marks an item as solicited (requested from client).

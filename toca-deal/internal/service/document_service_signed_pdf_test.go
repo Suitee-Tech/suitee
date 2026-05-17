@@ -1,7 +1,10 @@
 package service_test
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"io"
 	"net/http"
@@ -55,11 +58,27 @@ func (r *fakeDocumentRepo) ListByContract(_ context.Context, contractID, tenantI
 	}
 	return out, nil
 }
-func (r *fakeDocumentRepo) ListByEntity(_ context.Context, _ string, _ document.EntityType, _ string) ([]*document.Document, error) {
-	return nil, nil
+func (r *fakeDocumentRepo) ListByEntity(_ context.Context, entityID string, entityType document.EntityType, tenantID string) ([]*document.Document, error) {
+	var out []*document.Document
+	for _, d := range r.docs {
+		if d.EntityID == entityID && d.EntityType == entityType && d.TenantID == tenantID {
+			out = append(out, d)
+		}
+	}
+	return out, nil
 }
-func (r *fakeDocumentRepo) List(_ context.Context, _ string, _ document.ListFilters) ([]*document.Document, int64, error) {
-	return nil, 0, nil
+func (r *fakeDocumentRepo) List(_ context.Context, tenantID string, filters document.ListFilters) ([]*document.Document, int64, error) {
+	var out []*document.Document
+	for _, d := range r.docs {
+		if d.TenantID != tenantID {
+			continue
+		}
+		if filters.Status != "" && d.Status != filters.Status {
+			continue
+		}
+		out = append(out, d)
+	}
+	return out, int64(len(out)), nil
 }
 func (r *fakeDocumentRepo) Search(_ context.Context, _, _ string, _, _ int64) ([]*document.Document, int64, error) {
 	return nil, 0, nil
@@ -102,8 +121,22 @@ func (s *fakeStorage) GetPresignedPutURL(_ context.Context, _, _ string, _ time.
 }
 func (s *fakeStorage) IsPrivate(_ string) bool { return true }
 
+// buildFakeSignedPDF returns bytes that pass document.ValidateSignedPDF
+// (size >= 1KB, %PDF- prefix, %%EOF in trailing window). Used by the
+// PersistSignedContractPDF tests so the new structural validation
+// doesn't reject test fixtures.
+func buildFakeSignedPDF(contractID string) []byte {
+	out := []byte("%PDF-1.4\n% fake signed contract ")
+	out = append(out, []byte(contractID)...)
+	// Pad to clear the 1KB minimum size threshold.
+	pad := bytes.Repeat([]byte("padding "), 200)
+	out = append(out, pad...)
+	out = append(out, []byte("\n%%EOF\n")...)
+	return out
+}
+
 func TestPersistSignedContractPDF_DownloadsAndStores(t *testing.T) {
-	pdfBody := []byte("%PDF-1.4 fake signed contract")
+	pdfBody := buildFakeSignedPDF("contract-1")
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/pdf")
 		_, _ = w.Write(pdfBody)
@@ -143,6 +176,26 @@ func TestPersistSignedContractPDF_DownloadsAndStores(t *testing.T) {
 	if !strings.Contains(strings.ToLower(got.Name), "assinado") {
 		t.Errorf("expected name to contain 'assinado', got %q", got.Name)
 	}
+	// Persistence pipeline: Upload bumps the status to `stored` and
+	// stamps the attempt timestamp so the backfill job can ignore this
+	// row going forward.
+	if got.PersistenceStatus != document.PersistenceStored {
+		t.Errorf("PersistenceStatus = %q, want stored", got.PersistenceStatus)
+	}
+	if got.LastPersistError != "" {
+		t.Errorf("LastPersistError should be empty on success, got %q", got.LastPersistError)
+	}
+	if got.PersistAttemptedAt == nil {
+		t.Errorf("PersistAttemptedAt should be set after successful persist")
+	}
+	// Integrity: FileHash must match the SHA-256 of the bytes the storage
+	// layer received. If this drifts, signed PDFs could be silently
+	// swapped in MinIO without us being able to detect it.
+	sum := sha256.Sum256(pdfBody)
+	wantHash := hex.EncodeToString(sum[:])
+	if got.FileHash != wantHash {
+		t.Errorf("FileHash mismatch: got %q want %q", got.FileHash, wantHash)
+	}
 }
 
 func TestPersistSignedContractPDF_IdempotentOnStorageKey(t *testing.T) {
@@ -175,7 +228,7 @@ func TestPersistSignedContractPDF_IdempotentOnStorageKey(t *testing.T) {
 }
 
 func TestPersistSignedContractPDF_AutoCreatesPlaceholder(t *testing.T) {
-	pdfBody := []byte("%PDF-1.4 signed")
+	pdfBody := buildFakeSignedPDF("contract-1")
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write(pdfBody)
 	}))
@@ -196,6 +249,47 @@ func TestPersistSignedContractPDF_AutoCreatesPlaceholder(t *testing.T) {
 	}
 	if stor.uploadCalls != 1 {
 		t.Errorf("expected Upload to run after placeholder created, got %d", stor.uploadCalls)
+	}
+}
+
+// TestPersistSignedContractPDF_RejectsNonPDFPayload exercises Fase 3/S4
+// — Clicksign occasionally responds with an HTML error page carrying
+// `Content-Type: application/pdf`. ValidateSignedPDF should catch this
+// before the bytes hit storage so operators don't end up with a
+// "signed" contract that opens as an error page.
+func TestPersistSignedContractPDF_RejectsNonPDFPayload(t *testing.T) {
+	html := bytes.Repeat([]byte("<html><body>Bad Gateway</body></html>"), 50)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/pdf")
+		_, _ = w.Write(html)
+	}))
+	defer srv.Close()
+
+	repo := &fakeDocumentRepo{
+		docs: []*document.Document{{
+			ID:         "doc-1",
+			TenantID:   "tenant-1",
+			ContractID: "contract-1",
+			Category:   document.CategoryContrato,
+			Status:     document.StatusRascunho,
+		}},
+	}
+	stor := &fakeStorage{}
+	svc := service.NewDocumentService(repo, stor)
+
+	err := svc.PersistSignedContractPDF(context.Background(), "tenant-1", "contract-1", srv.URL)
+	if err == nil {
+		t.Fatalf("expected error when payload is not a real PDF")
+	}
+	if !errors.Is(err, document.ErrInvalidPDF) {
+		t.Errorf("expected ErrInvalidPDF, got %v", err)
+	}
+	if stor.uploadCalls != 0 {
+		t.Errorf("Upload must not be called when validation fails — got %d calls", stor.uploadCalls)
+	}
+	got := repo.docs[0]
+	if got.PersistenceStatus != document.PersistenceFailed {
+		t.Errorf("PersistenceStatus = %q, want failed", got.PersistenceStatus)
 	}
 }
 
@@ -223,6 +317,18 @@ func TestPersistSignedContractPDF_HTTPErrorPropagates(t *testing.T) {
 	}
 	if stor.uploadCalls != 0 {
 		t.Errorf("Upload should not be called when download failed")
+	}
+	// Persistence failure must be stamped on the document so the
+	// backfill job can find it.
+	got := repo.docs[0]
+	if got.PersistenceStatus != document.PersistenceFailed {
+		t.Errorf("PersistenceStatus = %q, want failed", got.PersistenceStatus)
+	}
+	if got.LastPersistError == "" {
+		t.Errorf("LastPersistError should be populated after failure")
+	}
+	if got.PersistAttemptedAt == nil {
+		t.Errorf("PersistAttemptedAt should be set after failed persist")
 	}
 }
 
@@ -287,7 +393,7 @@ func TestGetSignedFileURL_ReturnsPresignedWhenStored(t *testing.T) {
 }
 
 func TestNewSignedPDFPersistHandler_CallsPersist(t *testing.T) {
-	pdfBody := []byte("%PDF signed via handler")
+	pdfBody := buildFakeSignedPDF("contract-1")
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write(pdfBody)
 	}))
@@ -387,5 +493,240 @@ func TestGetSignedFileURL_EmptyWhenNoStorageKey(t *testing.T) {
 	}
 	if stor.presignCalls != 0 {
 		t.Errorf("GetPresignedURL should not be called when StorageKey empty")
+	}
+}
+
+// fakeContractLookup satisfies ContractSignedURLLookup for tests that
+// exercise the deal+contract document aggregation path.
+type fakeContractLookup struct {
+	contractIDsByDeal map[string][]string
+}
+
+func (f *fakeContractLookup) GetSignedDocumentURL(_ context.Context, _, _ string) (string, error) {
+	return "", nil
+}
+func (f *fakeContractLookup) ListContractIDsByDeal(_ context.Context, _, dealID string) ([]string, error) {
+	return f.contractIDsByDeal[dealID], nil
+}
+
+func TestListByDealIncludingContracts_MergesDealAndContractDocs(t *testing.T) {
+	repo := &fakeDocumentRepo{
+		docs: []*document.Document{
+			// Direct deal-linked doc (e.g. checklist attachment promoted
+			// to the central repo)
+			{
+				ID:         "doc-deal-1",
+				TenantID:   "tenant-1",
+				EntityID:   "deal-42",
+				EntityType: document.EntityDeal,
+				Name:       "Comprovante de residência",
+			},
+			// Contract-linked doc (signed PDF persisted via webhook)
+			{
+				ID:         "doc-contract-signed",
+				TenantID:   "tenant-1",
+				ContractID: "contract-7",
+				EntityID:   "contract-7",
+				EntityType: document.EntityContract,
+				Category:   document.CategoryContrato,
+				Status:     document.StatusAssinado,
+				Name:       "Contrato assinado",
+			},
+			// Doc belonging to another tenant — must be filtered out
+			{
+				ID:         "doc-other-tenant",
+				TenantID:   "tenant-99",
+				EntityID:   "deal-42",
+				EntityType: document.EntityDeal,
+			},
+		},
+	}
+	svc := service.NewDocumentService(repo, &fakeStorage{})
+	svc.SetContractLookup(&fakeContractLookup{
+		contractIDsByDeal: map[string][]string{
+			"deal-42": {"contract-7"},
+		},
+	})
+
+	got, err := svc.ListByDealIncludingContracts(context.Background(), "tenant-1", "deal-42")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(got) != 2 {
+		t.Fatalf("expected 2 documents (1 deal + 1 contract), got %d: %+v", len(got), got)
+	}
+	ids := map[string]bool{got[0].ID: true, got[1].ID: true}
+	if !ids["doc-deal-1"] || !ids["doc-contract-signed"] {
+		t.Errorf("expected both deal-linked and contract-linked docs, got %v", ids)
+	}
+}
+
+func TestListByDealIncludingContracts_NoContractLookupReturnsDealOnly(t *testing.T) {
+	repo := &fakeDocumentRepo{
+		docs: []*document.Document{
+			{
+				ID:         "doc-deal-1",
+				TenantID:   "tenant-1",
+				EntityID:   "deal-42",
+				EntityType: document.EntityDeal,
+			},
+		},
+	}
+	svc := service.NewDocumentService(repo, &fakeStorage{})
+	// Intentionally NOT calling SetContractLookup — older test wirings
+	// shouldn't crash, they should just see the deal-scoped subset.
+
+	got, err := svc.ListByDealIncludingContracts(context.Background(), "tenant-1", "deal-42")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(got) != 1 || got[0].ID != "doc-deal-1" {
+		t.Errorf("expected deal-only fallback to return [doc-deal-1], got %+v", got)
+	}
+}
+
+// ── Backfill (Fase 3/S6) ──
+
+// fakeContractLookupSigned satisfies ContractSignedURLLookup with a
+// fixed signed-URL map per contract — used by BackfillUnstoredSignedPDFs
+// tests where the lookup needs to return a real httptest URL.
+type fakeContractLookupSigned struct {
+	signedURLByContract map[string]string
+	contractIDsByDeal   map[string][]string
+}
+
+func (f *fakeContractLookupSigned) GetSignedDocumentURL(_ context.Context, _, contractID string) (string, error) {
+	return f.signedURLByContract[contractID], nil
+}
+func (f *fakeContractLookupSigned) ListContractIDsByDeal(_ context.Context, _, dealID string) ([]string, error) {
+	return f.contractIDsByDeal[dealID], nil
+}
+
+func TestBackfillUnstoredSignedPDFs_PicksUpFailedRows(t *testing.T) {
+	pdfBody := buildFakeSignedPDF("contract-stuck")
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/pdf")
+		_, _ = w.Write(pdfBody)
+	}))
+	defer srv.Close()
+
+	repo := &fakeDocumentRepo{
+		docs: []*document.Document{
+			// Stuck signed doc — earlier persist attempt failed.
+			{
+				ID:                "doc-stuck",
+				TenantID:          "tenant-1",
+				ContractID:        "contract-stuck",
+				Category:          document.CategoryContrato,
+				Status:            document.StatusAssinado,
+				PersistenceStatus: document.PersistenceFailed,
+				LastPersistError:  "previous: download timeout",
+			},
+			// Already-stored doc — should not be reattempted.
+			{
+				ID:                "doc-ok",
+				TenantID:          "tenant-1",
+				ContractID:        "contract-ok",
+				Category:          document.CategoryContrato,
+				Status:            document.StatusAssinado,
+				StorageKey:        "tenant-1/contrato/cafe1234_already.pdf",
+				PersistenceStatus: document.PersistenceStored,
+			},
+		},
+	}
+	stor := &fakeStorage{}
+	svc := service.NewDocumentService(repo, stor)
+	svc.SetContractLookup(&fakeContractLookupSigned{
+		signedURLByContract: map[string]string{"contract-stuck": srv.URL},
+	})
+
+	stats, err := svc.BackfillUnstoredSignedPDFs(context.Background(), "tenant-1")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if stats.Scanned != 2 {
+		t.Errorf("Scanned = %d, want 2", stats.Scanned)
+	}
+	if stats.Reattempted != 1 || stats.Succeeded != 1 {
+		t.Errorf("expected 1 reattempt + 1 success, got %+v", stats)
+	}
+	if stats.Failed != 0 {
+		t.Errorf("Failed = %d, want 0", stats.Failed)
+	}
+	stuck := repo.docs[0]
+	if stuck.PersistenceStatus != document.PersistenceStored {
+		t.Errorf("stuck doc should be PersistenceStored after backfill, got %q", stuck.PersistenceStatus)
+	}
+}
+
+func TestBackfillUnstoredSignedPDFs_ErrorsWithoutContractLookup(t *testing.T) {
+	repo := &fakeDocumentRepo{}
+	svc := service.NewDocumentService(repo, &fakeStorage{})
+	// Intentionally NOT wiring contractLookup — backfill should fail
+	// loud rather than silently report 0 work done.
+
+	_, err := svc.BackfillUnstoredSignedPDFs(context.Background(), "tenant-1")
+	if err == nil {
+		t.Fatal("expected error when contract lookup is not configured")
+	}
+}
+
+func TestBackfillUnstoredSignedPDFs_RequiresTenantID(t *testing.T) {
+	svc := service.NewDocumentService(&fakeDocumentRepo{}, &fakeStorage{})
+	_, err := svc.BackfillUnstoredSignedPDFs(context.Background(), "")
+	if err == nil {
+		t.Fatal("expected error when tenant id is empty")
+	}
+}
+
+func TestBackfillUnstoredSignedPDFs_SkipsWhenNoSignedURL(t *testing.T) {
+	repo := &fakeDocumentRepo{
+		docs: []*document.Document{
+			{
+				ID:         "doc-no-url",
+				TenantID:   "tenant-1",
+				ContractID: "contract-x",
+				Status:     document.StatusAssinado,
+				// Persistence pending and contract has no SignedDocumentURL
+				PersistenceStatus: document.PersistencePending,
+			},
+		},
+	}
+	svc := service.NewDocumentService(repo, &fakeStorage{})
+	svc.SetContractLookup(&fakeContractLookupSigned{
+		// Empty map → GetSignedDocumentURL returns "".
+		signedURLByContract: map[string]string{},
+	})
+
+	stats, err := svc.BackfillUnstoredSignedPDFs(context.Background(), "tenant-1")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if stats.Reattempted != 0 || stats.SkippedNoURL != 1 {
+		t.Errorf("expected skip when no signed URL, got %+v", stats)
+	}
+}
+
+func TestListByDealIncludingContracts_Deduplicates(t *testing.T) {
+	shared := &document.Document{
+		ID:         "doc-shared",
+		TenantID:   "tenant-1",
+		ContractID: "contract-7",
+		EntityID:   "deal-42", // also reachable via the deal index
+		EntityType: document.EntityDeal,
+		Name:       "Cross-linked",
+	}
+	repo := &fakeDocumentRepo{docs: []*document.Document{shared}}
+	svc := service.NewDocumentService(repo, &fakeStorage{})
+	svc.SetContractLookup(&fakeContractLookup{
+		contractIDsByDeal: map[string][]string{"deal-42": {"contract-7"}},
+	})
+
+	got, err := svc.ListByDealIncludingContracts(context.Background(), "tenant-1", "deal-42")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(got) != 1 {
+		t.Errorf("expected dedup to collapse cross-linked doc to one entry, got %d", len(got))
 	}
 }

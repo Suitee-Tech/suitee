@@ -1298,6 +1298,21 @@ func (s *DealService) UploadMyChecklistItem(ctx context.Context, accountID, emai
 		return nil, err
 	}
 
+	audit.Record(ctx, audit.Entry{
+		Action:     "checklist.uploaded",
+		EntityType: "ChecklistItem",
+		EntityID:   itemID,
+		After:      map[string]any{"status": string(deal.ChecklistUploaded)},
+		Metadata: map[string]any{
+			"deal_id":     d.ID,
+			"file_name":   filename,
+			"content_type": contentType,
+			"file_size":   size,
+			"source":      "client_portal",
+			"uploaded_by": uploadedBy,
+		},
+	})
+
 	if s.eventBus != nil {
 		evt := ClientDocumentUploadedEvent{
 			DealID:            d.ID,
@@ -2462,11 +2477,57 @@ func (s *DealService) UpdateChecklistItemStatus(ctx context.Context, tenantID, d
 	if err != nil {
 		return nil, err
 	}
+
+	// Capture the snapshot the audit row needs *before* mutating —
+	// d.UpdateChecklistItemStatus rewrites in place. Item name keeps
+	// the audit row readable months later when the operator has long
+	// forgotten the UUID.
+	var (
+		oldStatus deal.ChecklistItemStatus
+		itemName  string
+		isReq     bool
+	)
+	for _, it := range d.Checklist {
+		if it.ID == itemID {
+			oldStatus = it.Status
+			itemName = it.Name
+			isReq = it.Required
+			break
+		}
+	}
+
 	d.UpdateChecklistItemStatus(itemID, status, rejectionReason)
 	d.AddHistory(d.Status, userID, "Checklist item status updated to "+string(status))
 	if err := s.repo.Update(ctx, d); err != nil {
 		return nil, err
 	}
+
+	// One audit action per transition so dashboards can count approvals
+	// and rejections separately. The generic "checklist.status_changed"
+	// is the catch-all.
+	action := "checklist.status_changed"
+	switch status {
+	case deal.ChecklistApproved:
+		action = "checklist.approved"
+	case deal.ChecklistRejected:
+		action = "checklist.rejected"
+	case deal.ChecklistUploaded:
+		action = "checklist.uploaded"
+	}
+	audit.Record(ctx, audit.Entry{
+		Action:     action,
+		EntityType: "ChecklistItem",
+		EntityID:   itemID,
+		Before:     map[string]any{"status": string(oldStatus)},
+		After:      map[string]any{"status": string(status)},
+		Metadata: map[string]any{
+			"deal_id":          d.ID,
+			"item_name":        itemName,
+			"required":         isReq,
+			"rejection_reason": rejectionReason,
+		},
+	})
+
 	return d, nil
 }
 
@@ -2475,11 +2536,32 @@ func (s *DealService) SolicitChecklistItem(ctx context.Context, tenantID, dealID
 	if err != nil {
 		return nil, err
 	}
+
+	var itemName string
+	for _, it := range d.Checklist {
+		if it.ID == itemID {
+			itemName = it.Name
+			break
+		}
+	}
+
 	d.SolicitChecklistItemScoped(itemID, partyID)
 	d.AddHistory(d.Status, userID, "Checklist item solicited")
 	if err := s.repo.Update(ctx, d); err != nil {
 		return nil, err
 	}
+
+	audit.Record(ctx, audit.Entry{
+		Action:     "checklist.solicited",
+		EntityType: "ChecklistItem",
+		EntityID:   itemID,
+		Metadata: map[string]any{
+			"deal_id":   d.ID,
+			"party_id":  partyID,
+			"item_name": itemName,
+		},
+	})
+
 	return d, nil
 }
 
