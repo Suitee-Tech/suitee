@@ -288,6 +288,25 @@ export interface DealStats {
   monthly_sales: number;
 }
 
+/**
+ * Server-side audit log entry from `audit.events`. Mirrors `pkg/audit.LogEntry`.
+ * `before`/`after` carry the field snapshots written by `audit.Snapshot` and
+ * are typically a partial of the entity — never the full aggregate, never PII.
+ */
+export interface DealAuditLogEntry {
+  id: string;
+  tenant_id: string;
+  actor_id?: string;
+  actor_type: string;
+  action: string;
+  entity_type: string;
+  entity_id: string;
+  before?: Record<string, unknown>;
+  after?: Record<string, unknown>;
+  metadata?: Record<string, unknown>;
+  created_at: string;
+}
+
 class DealService {
   private readonly baseUrl = '/deals';
 
@@ -308,6 +327,17 @@ class DealService {
 
   async getById(id: string) {
     return api.get<{ data: DealDTO }>(`${this.baseUrl}/${id}`);
+  }
+
+  /**
+   * Persistent audit trail for a deal. Reads `audit.events` server-side
+   * (5-year retention, RLS by tenant). Replaces the in-memory log the
+   * Esteira's AuditTrailPanel previously held in CRMContext.
+   */
+  async getAuditLog(id: string, limit = 100) {
+    return api.get<{ data: DealAuditLogEntry[] }>(`${this.baseUrl}/${id}/audit-log`, {
+      params: { limit },
+    });
   }
 
   async create(data: CreateDealDTO) {
