@@ -538,6 +538,10 @@ func (h *DealHandler) GetByID(c *gin.Context) {
 		response.NotFound(c, err.Error())
 		return
 	}
+	// Populate the computed checklist snapshot before serialization so
+	// the Esteira Documentation tab can render progress without an
+	// extra round-trip. See deal.ChecklistStats.
+	d.PopulateChecklistStats()
 	response.Success(c, "Deal retrieved successfully", d)
 }
 
@@ -2770,4 +2774,20 @@ func (h *DealHandler) CreateMyDealAppointment(c *gin.Context) {
 		return
 	}
 	response.Success(c, "Appointment created successfully", appt)
+}
+
+// ListChecklistTemplates godoc
+// @Summary      List checklist templates available for deals
+// @Description  Returns the built-in templates bundled with the platform.
+//               Per-tenant custom templates ride on top once persistent
+//               storage lands (roadmap §4/W4 follow-up). The FE consumes
+//               this endpoint with a hardcoded fallback so the experience
+//               degrades gracefully if the BE is unreachable.
+// @Tags         checklist
+// @Produce      json
+// @Security     BearerAuth
+// @Success      200  {object}  response.Response{data=[]deal.ChecklistTemplate}
+// @Router       /checklist-templates [get]
+func (h *DealHandler) ListChecklistTemplates(c *gin.Context) {
+	response.Success(c, "Checklist templates retrieved", deal.BuiltinChecklistTemplates())
 }

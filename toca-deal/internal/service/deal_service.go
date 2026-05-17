@@ -657,7 +657,7 @@ func (s *DealService) populateChecklistURLs(ctx context.Context, d *deal.Deal) {
 	for i := range d.Checklist {
 		item := &d.Checklist[i]
 		if item.StorageKey != "" {
-			url, err := s.storage.GetPresignedURL(ctx, "toca-documents", item.StorageKey, 15*time.Minute)
+			url, err := s.storage.GetPresignedURL(ctx, "toca-documents", item.StorageKey, presignedURLTTL)
 			if err == nil && url != "" {
 				item.FileURL = url
 			}
@@ -1017,7 +1017,7 @@ func (s *DealService) presignAttachmentKeys(ctx context.Context, bucket string, 
 		if k == "" {
 			continue
 		}
-		url, err := s.storage.GetPresignedURL(ctx, bucket, k, 15*time.Minute)
+		url, err := s.storage.GetPresignedURL(ctx, bucket, k, presignedURLTTL)
 		if err != nil {
 			return nil, err
 		}
@@ -1297,6 +1297,21 @@ func (s *DealService) UploadMyChecklistItem(ctx context.Context, accountID, emai
 	if err := s.repo.Update(ctx, d); err != nil {
 		return nil, err
 	}
+
+	audit.Record(ctx, audit.Entry{
+		Action:     "checklist.uploaded",
+		EntityType: "ChecklistItem",
+		EntityID:   itemID,
+		After:      map[string]any{"status": string(deal.ChecklistUploaded)},
+		Metadata: map[string]any{
+			"deal_id":     d.ID,
+			"file_name":   filename,
+			"content_type": contentType,
+			"file_size":   size,
+			"source":      "client_portal",
+			"uploaded_by": uploadedBy,
+		},
+	})
 
 	if s.eventBus != nil {
 		evt := ClientDocumentUploadedEvent{
@@ -1858,6 +1873,19 @@ func (s *DealService) UpdateStatus(ctx context.Context, tenantID, id, brokerID s
 			}
 			if !hasSpouse(principal.ID) {
 				return nil, errors.New("spouse required before advancing")
+			}
+		}
+
+		// Phase 4/W3 — checklist gate. Off by default; when
+		// `TOCA_REQUIRE_CHECKLIST_GATE_ALL=true` or the tenant is in
+		// the explicit `TOCA_REQUIRE_CHECKLIST_GATE_TENANTS` list, every
+		// required checklist item must be APPROVED before the deal can
+		// advance to CONTRACT. Enforced at the CONTRACT entry point
+		// only (not on ANALYSIS) so operators can still move into
+		// ANALYSIS to *work on* the docs.
+		if status == deal.StatusContract && IsChecklistGateEnabled(tenantID) {
+			if !d.RequiredChecklistComplete() {
+				return nil, errors.New("required checklist items must be approved before moving to CONTRACT (tenant gate enabled)")
 			}
 		}
 	}
@@ -2462,11 +2490,57 @@ func (s *DealService) UpdateChecklistItemStatus(ctx context.Context, tenantID, d
 	if err != nil {
 		return nil, err
 	}
+
+	// Capture the snapshot the audit row needs *before* mutating —
+	// d.UpdateChecklistItemStatus rewrites in place. Item name keeps
+	// the audit row readable months later when the operator has long
+	// forgotten the UUID.
+	var (
+		oldStatus deal.ChecklistItemStatus
+		itemName  string
+		isReq     bool
+	)
+	for _, it := range d.Checklist {
+		if it.ID == itemID {
+			oldStatus = it.Status
+			itemName = it.Name
+			isReq = it.Required
+			break
+		}
+	}
+
 	d.UpdateChecklistItemStatus(itemID, status, rejectionReason)
 	d.AddHistory(d.Status, userID, "Checklist item status updated to "+string(status))
 	if err := s.repo.Update(ctx, d); err != nil {
 		return nil, err
 	}
+
+	// One audit action per transition so dashboards can count approvals
+	// and rejections separately. The generic "checklist.status_changed"
+	// is the catch-all.
+	action := "checklist.status_changed"
+	switch status {
+	case deal.ChecklistApproved:
+		action = "checklist.approved"
+	case deal.ChecklistRejected:
+		action = "checklist.rejected"
+	case deal.ChecklistUploaded:
+		action = "checklist.uploaded"
+	}
+	audit.Record(ctx, audit.Entry{
+		Action:     action,
+		EntityType: "ChecklistItem",
+		EntityID:   itemID,
+		Before:     map[string]any{"status": string(oldStatus)},
+		After:      map[string]any{"status": string(status)},
+		Metadata: map[string]any{
+			"deal_id":          d.ID,
+			"item_name":        itemName,
+			"required":         isReq,
+			"rejection_reason": rejectionReason,
+		},
+	})
+
 	return d, nil
 }
 
@@ -2475,11 +2549,32 @@ func (s *DealService) SolicitChecklistItem(ctx context.Context, tenantID, dealID
 	if err != nil {
 		return nil, err
 	}
+
+	var itemName string
+	for _, it := range d.Checklist {
+		if it.ID == itemID {
+			itemName = it.Name
+			break
+		}
+	}
+
 	d.SolicitChecklistItemScoped(itemID, partyID)
 	d.AddHistory(d.Status, userID, "Checklist item solicited")
 	if err := s.repo.Update(ctx, d); err != nil {
 		return nil, err
 	}
+
+	audit.Record(ctx, audit.Entry{
+		Action:     "checklist.solicited",
+		EntityType: "ChecklistItem",
+		EntityID:   itemID,
+		Metadata: map[string]any{
+			"deal_id":   d.ID,
+			"party_id":  partyID,
+			"item_name": itemName,
+		},
+	})
+
 	return d, nil
 }
 
@@ -2524,7 +2619,7 @@ func (s *DealService) GetChecklistItemDownloadURL(ctx context.Context, tenantID,
 		return "", errors.New("storage service not configured")
 	}
 
-	return s.storage.GetPresignedURL(ctx, "toca-documents", item.StorageKey, 15*time.Minute)
+	return s.storage.GetPresignedURL(ctx, "toca-documents", item.StorageKey, presignedURLTTL)
 }
 
 // PortalUploadChecklistItem marks an item as uploaded (used by portal without full auth).

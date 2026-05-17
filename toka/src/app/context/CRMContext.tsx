@@ -99,9 +99,20 @@ export interface AuditLogEntry {
  user: string;
 }
 
-export type DocumentCategory = 'contrato' | 'aditivo' | 'laudo' | 'vistoria' | 'procuracao' | 'recibo' | 'notificacao' | 'outros';
-export type DocumentStatus = 'rascunho' | 'pendente_assinatura' | 'parcialmente_assinado' | 'assinado' | 'expirado' | 'cancelado';
-export type SignerStatus = 'pendente' | 'assinado' | 'recusado';
+// Re-exported from lib/documents.ts so the FE has a single source of
+// truth aligned with the backend enums in
+// `toca-deal/internal/domain/document/document.go`. Add new categories /
+// statuses in lib/documents.ts, not here.
+import type {
+ DocumentCategory,
+ DocumentStatus,
+ SignerStatus,
+ EntityType,
+ DocumentSource,
+ DocumentPersistenceStatus,
+} from "../lib/documents";
+import { normalizeBackendStatus } from "../lib/documents";
+export type { DocumentCategory, DocumentStatus, SignerStatus, EntityType, DocumentSource, DocumentPersistenceStatus };
 
 export interface DocumentSigner {
  id: string;
@@ -136,6 +147,40 @@ export interface ContractDocument {
  // Bookkeeping fields used by auto-save and audit views.
  createdAt?: string;
  updatedAt?: string;
+ // ── Aligned with backend Document struct (Fase 2/C4) ──
+ // Tenant scoping — used by audit panels and cross-tenant guards in
+ // multi-org views (today identical to the operator's tenant).
+ tenantId?: string;
+ // Entity linking (replaces contractId for non-contract scopes — deals,
+ // properties, leads, inspections, …). When `entityType === 'contract'`
+ // and `contractId` exists, they point to the same id.
+ entityId?: string;
+ entityType?: EntityType;
+ // Internal storage path inside `toca-documents` Supabase bucket. UI
+ // doesn't normally need it but the AuditTrailPanel surfaces it so
+ // operators can grep MinIO logs when investigating a stuck upload.
+ storageKey?: string;
+ // SHA-256 of the stored bytes — added in Fase 1/S2 so the UI can flag
+ // signed PDFs whose hash drifts between Clicksign payload and Supabase
+ // copy. Empty for legacy rows uploaded before the field existed.
+ fileHash?: string;
+ // Which microservice (toca-deal/toca-core/portal/…) originated the
+ // document. Drives the "Origem" chip in the detail panel.
+ source?: DocumentSource;
+ // Version chain — Document.Version + Document.ParentID let the UI
+ // render a history of replacements (createVersion endpoint creates a
+ // new row pointing back to the original).
+ version?: number;
+ parentId?: string;
+ // ── Persistence pipeline (Fase 3/S1) ──
+ // Whether the bytes referenced by storageKey are actually present.
+ // The UI uses `pending` to surface "Aguardando download da Clicksign"
+ // during the brief race between envelope_finished and the persist
+ // subscriber catching up. `failed` flags rows the backfill job will
+ // retry — see `last_persist_error` for the reason.
+ persistenceStatus?: DocumentPersistenceStatus;
+ lastPersistError?: string;
+ persistAttemptedAt?: string;
 }
 
 import { usePermissionsContext } from "../../lib/permissions/PermissionsContext";
@@ -1762,6 +1807,11 @@ export function CRMProvider({ children }: { children: ReactNode }) {
  }
  };
 
+ // Keep in lockstep with `mapDtoToDocument` in pages/Documents.tsx —
+ // both build ContractDocument from the same DocumentDTO and must
+ // populate every field the UI reads (the AuditTrailPanel and the
+ // detail panel both rely on entityId/storageKey/fileHash/source/
+ // version being present).
  const mapDocDTO = (d: DocumentDTO): ContractDocument => ({
  id: d.id,
  contractId: d.contract_id || '',
@@ -1771,7 +1821,7 @@ export function CRMProvider({ children }: { children: ReactNode }) {
  fileSize: d.file_size,
  uploadDate: d.upload_date,
  uploadedBy: d.uploaded_by,
- status: (d.status === 'pendente' ? 'pendente_assinatura' : d.status) as DocumentStatus,
+ status: normalizeBackendStatus(d.status),
  signers: (d.signers || []).map(s => ({ ...s, signedAt: s.signed_at })),
  expiresAt: d.expires_at,
  notes: d.notes,
@@ -1779,6 +1829,17 @@ export function CRMProvider({ children }: { children: ReactNode }) {
  fileUrl: d.file_url,
  createdAt: d.created_at,
  updatedAt: d.updated_at,
+ tenantId: d.tenant_id,
+ entityId: d.entity_id,
+ entityType: d.entity_type,
+ storageKey: d.storage_key,
+ fileHash: d.file_hash,
+ source: d.source,
+ version: d.version,
+ parentId: d.parent_id,
+ persistenceStatus: d.persistence_status,
+ lastPersistError: d.last_persist_error,
+ persistAttemptedAt: d.persist_attempted_at,
  });
 
  const fetchDocumentsByContract = async (contractId: string): Promise<ContractDocument[]> => {

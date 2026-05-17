@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { CheckCircle, ChevronsUpDown, Clock, Plus, Send, Trash2, UploadCloud, XCircle } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { CheckCircle, ChevronDown, ChevronsUpDown, Clock, FileText, Plus, Send, Trash2, UploadCloud, XCircle } from "lucide-react";
 import { clsx } from "clsx";
 import { toast } from "sonner";
 import { ExpandableSidePanel } from "../ExpandableSidePanel";
@@ -11,8 +11,12 @@ import { useCRM } from "../../context/CRMContext";
 import { DocumentChecklistItem, ChecklistTemplateId, ChecklistItemCategory, DEFAULT_CHECKLIST_TEMPLATES, CHECKLIST_CATEGORY_LABELS } from "../../data";
 import { flags } from "../../config/flags";
 import type { Contract } from "../../types";
-import type { DealDTO } from "../../services/deal.service";
+import type { ChecklistStatsDTO, ChecklistTemplateDTO, DealDTO } from "../../services/deal.service";
+import { dealService } from "../../services/deal.service";
+import { documentService, type DocumentDTO } from "../../services/document.service";
+import { getCategoryMeta, getStatusMeta, normalizeBackendStatus } from "../../lib/documents";
 import { toGatewayUrl, getAccessToken, withGatewayToken } from "../../services/api";
+import { useQuery } from "@tanstack/react-query";
 
 export function DocumentationTab({ dealDetails, latestContract }: { dealDetails: DealDTO | null; latestContract?: Contract | null }) {
   const { dealChecklists, initDealChecklist, addChecklistItem, removeChecklistItem, updateChecklistItemStatus, solicitChecklistItem, solicitAllPending } = useCRM();
@@ -37,6 +41,19 @@ export function DocumentationTab({ dealDetails, latestContract }: { dealDetails:
 
   const dealId = dealDetails?.id || "";
   const parties = dealDetails?.parties ?? [];
+
+  // Phase 4/W4 — fetch the canonical template set from the backend.
+  // Falls back to the bundled DEFAULT_CHECKLIST_TEMPLATES on error so
+  // the tab stays usable when /checklist-templates is unreachable
+  // (e.g. before the backend rolls out the endpoint).
+  const templatesQuery = useQuery({
+    queryKey: ["checklist-templates"],
+    queryFn: () => dealService.listChecklistTemplates(),
+    staleTime: 5 * 60_000,
+  });
+  const templates: ChecklistTemplateDTO[] = templatesQuery.data && templatesQuery.data.length > 0
+    ? templatesQuery.data
+    : (DEFAULT_CHECKLIST_TEMPLATES as unknown as ChecklistTemplateDTO[]);
   const roleOptionLabel: Record<string, string> = {
     tenant: "Inquilino",
     buyer: "Comprador",
@@ -83,7 +100,7 @@ export function DocumentationTab({ dealDetails, latestContract }: { dealDetails:
 
   const applyTemplate = async (templateId: ChecklistTemplateId, partyId: string | null, mode: "append" | "replace") => {
     if (!dealId) return;
-    const template = DEFAULT_CHECKLIST_TEMPLATES.find((t) => t.id === templateId);
+    const template = templates.find((t) => t.id === templateId);
     if (!template) {
       toast.error("Modelo de checklist não encontrado.");
       return;
@@ -143,7 +160,7 @@ export function DocumentationTab({ dealDetails, latestContract }: { dealDetails:
     let added = 0;
     for (const key of selectedKeys) {
       const [tplId, name] = key.split("::");
-      const tpl = DEFAULT_CHECKLIST_TEMPLATES.find((t) => t.id === (tplId as any));
+      const tpl = templates.find((t) => t.id === (tplId as any));
       const item = tpl?.items.find((i) => i.name === name);
       if (!item) continue;
       if (existing.has(normalize(item.name))) continue;
@@ -258,7 +275,9 @@ export function DocumentationTab({ dealDetails, latestContract }: { dealDetails:
 
   return (
     <div className="space-y-6">
+      <ChecklistProgressBanner stats={dealDetails?.checklist_stats} fallback={checklist} />
       <SignedDocumentsSection contract={latestContract ?? null} />
+      <DealDocumentsSection dealId={dealId} />
 
       {/* Checklist de Documentos */}
       <div className="bg-card p-5 rounded-2xl border border-border shadow-sm">
@@ -269,10 +288,10 @@ export function DocumentationTab({ dealDetails, latestContract }: { dealDetails:
             <h3 className="font-bold text-foreground mb-1">Checklist de Documentos</h3>
             <p className="text-sm text-muted-foreground mb-5">Selecione um modelo para iniciar o checklist deste negócio.</p>
             <div className="max-w-sm mx-auto space-y-2">
-              {DEFAULT_CHECKLIST_TEMPLATES.map((tpl) => (
+              {templates.map((tpl) => (
                 <button
                   key={tpl.id}
-                  onClick={() => dealId && initDealChecklist(dealId, tpl.id)}
+                  onClick={() => dealId && initDealChecklist(dealId, tpl.id as ChecklistTemplateId)}
                   className="w-full text-left px-4 py-3 bg-muted border border-border rounded-xl hover:bg-primary/10 hover:border-primary/30 transition-colors group"
                 >
                   <span className="text-sm font-bold text-foreground group-hover:text-primary">{tpl.label}</span>
@@ -310,7 +329,7 @@ export function DocumentationTab({ dealDetails, latestContract }: { dealDetails:
                         className="h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
                       >
                         <option value="">Selecione um modelo…</option>
-                        {DEFAULT_CHECKLIST_TEMPLATES.map((tpl) => (
+                        {templates.map((tpl) => (
                           <option key={tpl.id} value={tpl.id}>
                             {tpl.label}
                           </option>
@@ -366,7 +385,7 @@ export function DocumentationTab({ dealDetails, latestContract }: { dealDetails:
                             className="h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
                           >
                             <option value="">Selecione um modelo…</option>
-                            {DEFAULT_CHECKLIST_TEMPLATES.map((tpl) => (
+                            {templates.map((tpl) => (
                               <option key={tpl.id} value={tpl.id}>
                                 {tpl.label}
                               </option>
@@ -491,7 +510,7 @@ export function DocumentationTab({ dealDetails, latestContract }: { dealDetails:
                 </div>
 
                 <div className="space-y-3">
-                  {DEFAULT_CHECKLIST_TEMPLATES.map((tpl) => {
+                  {templates.map((tpl) => {
                     const items = tpl.items.filter((i) => {
                       if (!pickerQuery.trim()) return true;
                       const q = pickerQuery.trim().toLowerCase();
@@ -684,6 +703,289 @@ export function DocumentationTab({ dealDetails, latestContract }: { dealDetails:
           <DocumentViewerDialog open={!!viewer} onOpenChange={(o) => !o && setViewer(null)} url={viewer.url} title={viewer.title} />
         )}
       </div>
+    </div>
+  );
+}
+
+/**
+ * ChecklistProgressBanner — top-of-tab progress strip. Prefers the
+ * backend-computed `checklist_stats` (toca-deal/W1) so the totals stay
+ * consistent with server-side enforcement. Falls back to a local count
+ * when the server hasn't populated it yet (older endpoints, optimistic
+ * UI). Renders nothing for empty checklists so the tab doesn't show a
+ * 0/0 banner before any template is picked.
+ */
+function ChecklistProgressBanner({
+  stats,
+  fallback,
+}: {
+  stats?: ChecklistStatsDTO;
+  fallback: DocumentChecklistItem[];
+}) {
+  const effective = useMemo<ChecklistStatsDTO | null>(() => {
+    if (stats) return stats;
+    if (!fallback || fallback.length === 0) return null;
+    const required = fallback.filter((i) => i.required).length;
+    const requiredApproved = fallback.filter((i) => i.required && i.status === "approved").length;
+    const approved = fallback.filter((i) => i.status === "approved").length;
+    const pending = fallback.filter((i) => i.status === "pending").length;
+    const uploaded = fallback.filter((i) => i.status === "uploaded").length;
+    const rejected = fallback.filter((i) => i.status === "rejected").length;
+    return {
+      total: fallback.length,
+      required,
+      approved,
+      required_approved: requiredApproved,
+      pending,
+      uploaded,
+      rejected,
+      required_complete: required === 0 || requiredApproved === required,
+    };
+  }, [stats, fallback]);
+
+  if (!effective || effective.total === 0) return null;
+
+  const pct = effective.required > 0
+    ? Math.round((effective.required_approved / effective.required) * 100)
+    : 100;
+
+  return (
+    <div
+      className={clsx(
+        "p-4 rounded-2xl border shadow-sm",
+        effective.required_complete
+          ? "bg-status-ok-soft border-status-ok/30"
+          : "bg-card border-border",
+      )}
+    >
+      <div className="flex items-start justify-between gap-3 mb-2">
+        <div className="flex items-center gap-2">
+          <CheckCircle
+            className={clsx(
+              "w-4 h-4",
+              effective.required_complete ? "text-status-ok" : "text-muted-foreground",
+            )}
+          />
+          <h3 className="text-sm font-bold text-foreground">
+            {effective.required_complete
+              ? "Documentação obrigatória completa"
+              : "Documentação obrigatória em andamento"}
+          </h3>
+        </div>
+        <span className="text-xs font-bold text-muted-foreground">
+          {effective.required_approved}/{effective.required} obrigatórios · {effective.total} no total
+        </span>
+      </div>
+      <div className="h-1.5 w-full bg-muted rounded-full overflow-hidden">
+        <div
+          className={clsx(
+            "h-full transition-all",
+            effective.required_complete ? "bg-status-ok" : "bg-primary-500",
+          )}
+          style={{ width: `${pct}%` }}
+        />
+      </div>
+      {(effective.pending > 0 || effective.uploaded > 0 || effective.rejected > 0) && (
+        <div className="flex items-center gap-3 mt-2 text-xs text-muted-foreground">
+          {effective.pending > 0 && <span>{effective.pending} pendente{effective.pending === 1 ? "" : "s"}</span>}
+          {effective.uploaded > 0 && <span>{effective.uploaded} aguardando aprovação</span>}
+          {effective.rejected > 0 && (
+            <span className="text-status-critical">{effective.rejected} rejeitado{effective.rejected === 1 ? "" : "s"}</span>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/**
+ * DealDocumentsSection — collapsible list of every document in the
+ * central repository tied to the deal (directly or via one of its
+ * contracts). Uses the deal-scoped endpoint that
+ * `ListByDealIncludingContracts` powers, so signed PDFs, aditivos and
+ * attachment vistorias all surface here without duplicating the
+ * Central de Documentos UI. Collapsed by default to avoid pushing the
+ * checklist below the fold.
+ */
+function DealDocumentsSection({ dealId }: { dealId: string }) {
+  const [docs, setDocs] = useState<DocumentDTO[] | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [open, setOpen] = useState(false);
+  const [viewer, setViewer] = useState<{ url: string; title: string; mime?: string } | null>(null);
+
+  useEffect(() => {
+    if (!dealId || !open || docs !== null) return;
+    let cancelled = false;
+    setLoading(true);
+    documentService
+      .getByEntity(dealId, "deal")
+      .then((res) => {
+        if (!cancelled) setDocs(res?.data ?? []);
+      })
+      .catch(() => {
+        if (!cancelled) setDocs([]);
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [dealId, open, docs]);
+
+  const count = docs?.length ?? 0;
+
+  const openDoc = async (d: DocumentDTO) => {
+    try {
+      const url = await documentService.getPresignedDownloadUrl(d.id);
+      if (!url) {
+        toast.error("Arquivo ainda não disponível.");
+        return;
+      }
+      setViewer({ url, title: d.name, mime: d.file_type });
+    } catch {
+      toast.error("Não foi possível abrir o documento.");
+    }
+  };
+
+  return (
+    <div className="bg-card rounded-2xl border border-border shadow-sm">
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        className="w-full flex items-center justify-between gap-3 p-4 text-left hover:bg-muted/50 rounded-2xl transition-colors"
+      >
+        <div className="flex items-center gap-3">
+          <div className="p-2 rounded-xl bg-muted">
+            <FileText className="w-4 h-4 text-muted-foreground" />
+          </div>
+          <div>
+            <h3 className="text-sm font-bold text-foreground">Documentos do negócio</h3>
+            <p className="text-xs text-muted-foreground">
+              Anexos, aditivos e contratos vinculados a este negócio
+              {docs !== null && (
+                <>
+                  {" · "}
+                  <span className="font-semibold">
+                    {count} arquivo{count === 1 ? "" : "s"}
+                  </span>
+                </>
+              )}
+            </p>
+          </div>
+        </div>
+        <ChevronDown
+          className={clsx("w-4 h-4 text-muted-foreground transition-transform", open && "rotate-180")}
+        />
+      </button>
+
+      {open && (
+        <div className="px-4 pb-4">
+          {loading && <p className="text-xs text-muted-foreground">Carregando…</p>}
+          {!loading && docs && docs.length === 0 && (
+            <p className="text-xs text-muted-foreground italic">
+              Nenhum documento na Central de Documentos vinculado a este negócio ainda.
+            </p>
+          )}
+          {!loading && docs && docs.length > 0 && (
+            <ul className="space-y-2">
+              {docs.map((d) => {
+                const cat = getCategoryMeta(d.category);
+                const status = getStatusMeta(normalizeBackendStatus(d.status));
+                const StatusIcon = status.icon;
+                // Surface the persistence race: an `assinado` document
+                // whose bytes haven't landed in Supabase yet should not
+                // pretend to be fully downloadable. Empty/legacy rows
+                // (no persistence_status field) are treated as stored
+                // since they predate the Fase 3/S1 tracking.
+                const persistencePending = d.persistence_status === "pending";
+                const persistenceFailed = d.persistence_status === "failed";
+                const openable = !persistencePending && !persistenceFailed;
+                return (
+                  <li
+                    key={d.id}
+                    className="flex items-center justify-between gap-3 rounded-xl border border-border bg-muted/30 px-3 py-2.5"
+                  >
+                    <div className="min-w-0 flex items-center gap-2">
+                      <FileText className="w-4 h-4 text-muted-foreground shrink-0" />
+                      <div className="min-w-0">
+                        <div className="text-sm font-semibold text-foreground truncate">{d.name}</div>
+                        <div className="text-xs text-muted-foreground flex items-center gap-2 mt-0.5 flex-wrap">
+                          <span
+                            className={clsx(
+                              "inline-flex items-center gap-1 py-0.5 px-1.5 rounded-full border text-micro font-bold",
+                              cat.badgeClass,
+                            )}
+                          >
+                            {cat.label}
+                          </span>
+                          <span
+                            className={clsx(
+                              "inline-flex items-center gap-1 py-0.5 px-1.5 rounded-full border text-micro font-bold",
+                              status.badgeClass,
+                            )}
+                          >
+                            <StatusIcon className="w-3 h-3" />
+                            {status.label}
+                          </span>
+                          {persistencePending && (
+                            <span
+                              className="inline-flex items-center gap-1 py-0.5 px-1.5 rounded-full border text-micro font-bold bg-status-info-soft text-status-info border-status-info/30"
+                              title="O arquivo está sendo baixado da Clicksign — atualize a página em alguns segundos."
+                            >
+                              <Clock className="w-3 h-3" />
+                              Aguardando arquivo
+                            </span>
+                          )}
+                          {persistenceFailed && (
+                            <span
+                              className="inline-flex items-center gap-1 py-0.5 px-1.5 rounded-full border text-micro font-bold bg-status-critical-soft text-status-critical border-status-critical/30"
+                              title={d.last_persist_error ?? "Falha na persistência — será reprocessado pelo backfill."}
+                            >
+                              <XCircle className="w-3 h-3" />
+                              Falha no download
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => openable && openDoc(d)}
+                      disabled={!openable}
+                      className={clsx(
+                        "text-xs font-bold",
+                        openable
+                          ? "text-primary-600 hover:text-primary-700"
+                          : "text-muted-foreground/60 cursor-not-allowed",
+                      )}
+                      title={
+                        openable
+                          ? undefined
+                          : persistenceFailed
+                            ? "Persistência falhou — aguarde o backfill ou contate o suporte"
+                            : "Aguardando download da Clicksign"
+                      }
+                    >
+                      Abrir
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </div>
+      )}
+
+      {viewer && (
+        <DocumentViewerDialog
+          open={!!viewer}
+          onOpenChange={(o) => !o && setViewer(null)}
+          url={viewer.url}
+          title={viewer.title}
+          contentType={viewer.mime}
+        />
+      )}
     </div>
   );
 }
