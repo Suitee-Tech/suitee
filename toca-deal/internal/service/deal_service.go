@@ -657,7 +657,7 @@ func (s *DealService) populateChecklistURLs(ctx context.Context, d *deal.Deal) {
 	for i := range d.Checklist {
 		item := &d.Checklist[i]
 		if item.StorageKey != "" {
-			url, err := s.storage.GetPresignedURL(ctx, "toca-documents", item.StorageKey, 15*time.Minute)
+			url, err := s.storage.GetPresignedURL(ctx, "toca-documents", item.StorageKey, presignedURLTTL)
 			if err == nil && url != "" {
 				item.FileURL = url
 			}
@@ -1017,7 +1017,7 @@ func (s *DealService) presignAttachmentKeys(ctx context.Context, bucket string, 
 		if k == "" {
 			continue
 		}
-		url, err := s.storage.GetPresignedURL(ctx, bucket, k, 15*time.Minute)
+		url, err := s.storage.GetPresignedURL(ctx, bucket, k, presignedURLTTL)
 		if err != nil {
 			return nil, err
 		}
@@ -1875,6 +1875,19 @@ func (s *DealService) UpdateStatus(ctx context.Context, tenantID, id, brokerID s
 				return nil, errors.New("spouse required before advancing")
 			}
 		}
+
+		// Phase 4/W3 — checklist gate. Off by default; when
+		// `TOCA_REQUIRE_CHECKLIST_GATE_ALL=true` or the tenant is in
+		// the explicit `TOCA_REQUIRE_CHECKLIST_GATE_TENANTS` list, every
+		// required checklist item must be APPROVED before the deal can
+		// advance to CONTRACT. Enforced at the CONTRACT entry point
+		// only (not on ANALYSIS) so operators can still move into
+		// ANALYSIS to *work on* the docs.
+		if status == deal.StatusContract && IsChecklistGateEnabled(tenantID) {
+			if !d.RequiredChecklistComplete() {
+				return nil, errors.New("required checklist items must be approved before moving to CONTRACT (tenant gate enabled)")
+			}
+		}
 	}
 
 	if status == deal.StatusConverted {
@@ -2606,7 +2619,7 @@ func (s *DealService) GetChecklistItemDownloadURL(ctx context.Context, tenantID,
 		return "", errors.New("storage service not configured")
 	}
 
-	return s.storage.GetPresignedURL(ctx, "toca-documents", item.StorageKey, 15*time.Minute)
+	return s.storage.GetPresignedURL(ctx, "toca-documents", item.StorageKey, presignedURLTTL)
 }
 
 // PortalUploadChecklistItem marks an item as uploaded (used by portal without full auth).

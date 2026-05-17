@@ -23,6 +23,36 @@ import (
 
 const documentBucket = "toca-documents"
 
+// presignedURLTTL is the validity window for download URLs handed out
+// by GetDownloadURL / GetSignedFileURL / checklist downloads. Set via
+// the `TOCA_PRESIGNED_URL_TTL` env var (Go duration syntax — e.g.
+// `5m`, `1h`); falls back to the historical 15-minute default when
+// unset or invalid. Bounded to [1m, 1h]: shorter is unsafe under slow
+// networks (the link expires before the operator clicks it); longer
+// bypasses the rotation guarantee the presigned scheme exists for.
+//
+// Read at process startup via `init()` so callers can read it as a
+// plain `time.Duration` without locking.
+var presignedURLTTL = readPresignedTTL()
+
+const (
+	presignedURLTTLMin     = 1 * time.Minute
+	presignedURLTTLMax     = 1 * time.Hour
+	presignedURLTTLDefault = 15 * time.Minute
+)
+
+func readPresignedTTL() time.Duration {
+	raw := os.Getenv("TOCA_PRESIGNED_URL_TTL")
+	if raw == "" {
+		return presignedURLTTLDefault
+	}
+	d, err := time.ParseDuration(raw)
+	if err != nil || d < presignedURLTTLMin || d > presignedURLTTLMax {
+		return presignedURLTTLDefault
+	}
+	return d
+}
+
 // ContractSignedURLLookup is the minimal surface DocumentService needs from
 // ContractService to recover the external signed-PDF URL when a Document
 // row has no local storage copy yet (the persist subscriber hasn't run yet
@@ -268,7 +298,7 @@ func (s *DocumentService) GetDownloadURL(ctx context.Context, id, tenantID strin
 		return "", fmt.Errorf("access denied")
 	}
 	if doc.StorageKey != "" {
-		return s.storage.GetPresignedURL(ctx, documentBucket, doc.StorageKey, 15*time.Minute)
+		return s.storage.GetPresignedURL(ctx, documentBucket, doc.StorageKey, presignedURLTTL)
 	}
 
 	// No local copy yet. For contract-linked documents we can fall back to
@@ -284,7 +314,7 @@ func (s *DocumentService) GetDownloadURL(ctx context.Context, id, tenantID strin
 			// Clicksign URL to hand back below.
 			if err := s.PersistSignedContractPDF(ctx, tenantID, doc.ContractID, externalURL); err == nil {
 				if fresh, ferr := s.repo.GetByID(ctx, id); ferr == nil && fresh != nil && fresh.StorageKey != "" {
-					return s.storage.GetPresignedURL(ctx, documentBucket, fresh.StorageKey, 15*time.Minute)
+					return s.storage.GetPresignedURL(ctx, documentBucket, fresh.StorageKey, presignedURLTTL)
 				}
 			}
 			// Hand back the external URL — but record the fallback so
@@ -739,7 +769,7 @@ func (s *DocumentService) GetSignedFileURL(ctx context.Context, tenantID, contra
 		if d.Category != document.CategoryContrato || d.StorageKey == "" {
 			continue
 		}
-		return s.storage.GetPresignedURL(ctx, documentBucket, d.StorageKey, 15*time.Minute)
+		return s.storage.GetPresignedURL(ctx, documentBucket, d.StorageKey, presignedURLTTL)
 	}
 	return "", nil
 }
