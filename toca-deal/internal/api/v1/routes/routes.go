@@ -271,6 +271,12 @@ func SetupRouter(cfg config.BaseConfig, pgDB *database.PostgresDB, eventBus even
 
 		// Entity-scoped listing
 		documents.GET("/entity/:entityType/:entityId", auth.RequirePermission(permissionProvider, "documents:read"), docHandler.ListByEntity)
+
+		// Admin maintenance — rerun the signed-PDF persist pipeline for
+		// rows stuck in pending/failed after a webhook subscriber crash
+		// or Supabase outage. Gated by documents:write since it both
+		// mutates document rows and re-hits Clicksign URLs.
+		documents.POST("/backfill-signed", auth.RequirePermission(permissionProvider, "documents:write"), docHandler.BackfillSignedPDFs)
 	}
 
 	return r, Services{

@@ -12,8 +12,8 @@ import {
  CheckCircle2,
  Clock,
  AlertCircle,
- Send,
  PenTool,
+ Send,
  Users,
  Calendar,
  ChevronDown,
@@ -51,76 +51,12 @@ import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList, CommandSeparator } from "./ui/command";
 import { leadService, ApiLead } from "../services/lead.service";
 import { formatPhoneBR } from "../utils/masks";
+import { CATEGORY_OPTIONS, getCategoryLabel, getCategoryMeta, getStatusMeta } from "../lib/documents";
 
-// --- Constants ---
-const CATEGORY_LABELS: Record<DocumentCategory, string> = {
- contrato: "Contrato",
- aditivo: "Aditivo",
- laudo: "Laudo",
- vistoria: "Vistoria",
- procuracao: "Procuracao",
- recibo: "Recibo",
- notificacao: "Notificacao",
- outros: "Outros",
-};
-
-const CATEGORY_COLORS: Record<DocumentCategory, string> = {
- contrato: "bg-primary-50 text-primary-700 border-primary-200",
- aditivo: "bg-stage-contract/10 text-stage-contract border-stage-contract/30",
- laudo: "bg-teal-50 text-status-info border-teal-200",
- vistoria: "bg-status-warning-soft text-status-warning border-status-warning/30",
- procuracao: "bg-sky-50 text-status-info border-sky-200",
- recibo: "bg-status-ok-soft text-status-ok border-status-ok/30",
- notificacao: "bg-status-critical-soft text-status-critical border-status-critical/30",
- outros: "bg-muted text-foreground border-border",
-};
-
-const STATUS_CONFIG: Record<
- DocumentStatus,
- { label: string; color: string; icon: React.ReactNode }
-> = {
- rascunho: {
- label: "Rascunho",
- color: "bg-muted text-muted-foreground border-border",
- icon: <File className="w-3 h-3" />,
- },
- pendente_assinatura: {
- label: "Aguardando Assinatura",
- color: "bg-status-warning-soft text-status-warning border-status-warning/30",
- icon: <Clock className="w-3 h-3" />,
- },
- parcialmente_assinado: {
- label: "Parcialmente Assinado",
- color: "bg-status-info-soft text-status-info border-status-info/30",
- icon: <PenTool className="w-3 h-3" />,
- },
- assinado: {
- label: "Assinado",
- color: "bg-status-ok-soft text-status-ok border-status-ok/30",
- icon: <CheckCircle2 className="w-3 h-3" />,
- },
- expirado: {
- label: "Expirado",
- color: "bg-status-critical-soft text-status-critical border-status-critical/30",
- icon: <AlertCircle className="w-3 h-3" />,
- },
- cancelado: {
- label: "Cancelado",
- color: "bg-muted text-muted-foreground border-border",
- icon: <X className="w-3 h-3" />,
- },
-};
-
-const UPLOAD_CATEGORIES: { value: DocumentCategory; label: string }[] = [
- { value: "contrato", label: "Contrato" },
- { value: "aditivo", label: "Aditivo" },
- { value: "laudo", label: "Laudo Tecnico" },
- { value: "vistoria", label: "Vistoria" },
- { value: "procuracao", label: "Procuracao" },
- { value: "recibo", label: "Recibo" },
- { value: "notificacao", label: "Notificacao" },
- { value: "outros", label: "Outros" },
-];
+// Categories surfaced in the upload dropdown — uses the canonical option
+// list from lib/documents.ts so any new backend category shows up here
+// automatically.
+const UPLOAD_CATEGORIES = CATEGORY_OPTIONS;
 
 function formatFileSize(bytes: number): string {
  if (bytes < 1024) return `${bytes} B`;
@@ -423,7 +359,11 @@ export function DocumentsTab({ contract }: DocumentsTabProps) {
  documents
  .filter((d) => d.contractId === contract.id)
  .sort((a, b) => {
+ // Legacy "pendente" sorts next to pendente_assinatura since they
+ // collapse to the same bucket in the UI (see normalizeBackendStatus
+ // in lib/documents.ts).
  const statusOrder: Record<DocumentStatus, number> = {
+ pendente: 0,
  pendente_assinatura: 0,
  parcialmente_assinado: 1,
  rascunho: 2,
@@ -441,8 +381,8 @@ export function DocumentsTab({ contract }: DocumentsTabProps) {
  if (filter !== "Todos") {
  docs = docs.filter(
  (d) =>
- CATEGORY_LABELS[d.category] === filter ||
- STATUS_CONFIG[d.status].label === filter
+ getCategoryLabel(d.category) === filter ||
+ getStatusMeta(d.status).label === filter
  );
  }
  if (searchTerm) {
@@ -1260,23 +1200,32 @@ export function DocumentsTab({ contract }: DocumentsTabProps) {
  {showDocDetail.name}
  </h4>
  <div className="flex items-center gap-2 mt-2">
+ {(() => {
+ const cm = getCategoryMeta(showDocDetail.category);
+ const sm = getStatusMeta(showDocDetail.status);
+ const SIcon = sm.icon;
+ return (
+ <>
  <span
  className={clsx(
  "inline-flex items-center gap-1 py-1 px-2.5 rounded-full text-caption font-bold border",
- CATEGORY_COLORS[showDocDetail.category]
+ cm.badgeClass
  )}
  >
- {CATEGORY_LABELS[showDocDetail.category]}
+ {cm.label}
  </span>
  <span
  className={clsx(
  "inline-flex items-center gap-1 py-1 px-2.5 rounded-full text-caption font-bold border",
- STATUS_CONFIG[showDocDetail.status].color
+ sm.badgeClass
  )}
  >
- {STATUS_CONFIG[showDocDetail.status].icon}
- {STATUS_CONFIG[showDocDetail.status].label}
+ <SIcon className="w-3 h-3" />
+ {sm.label}
  </span>
+ </>
+ );
+ })()}
  </div>
  </div>
 
@@ -1557,19 +1506,28 @@ export function DocumentsTab({ contract }: DocumentsTabProps) {
  Documento ID: {showPdfPreview.id} | Contrato: {showPdfPreview.contractId}
  </p>
  <div className="flex items-center justify-center gap-2 mt-2">
+ {(() => {
+ const cm = getCategoryMeta(showPdfPreview.category);
+ const sm = getStatusMeta(showPdfPreview.status);
+ const SIcon = sm.icon;
+ return (
+ <>
  <span className={clsx(
  "inline-flex items-center gap-1 py-0.5 px-2 rounded-full border",
- CATEGORY_COLORS[showPdfPreview.category]
+ cm.badgeClass
  )} style={{ fontSize: `${Math.round(10 * (pdfZoom / 100))}px` }}>
- {CATEGORY_LABELS[showPdfPreview.category]}
+ {cm.label}
  </span>
  <span className={clsx(
  "inline-flex items-center gap-1 py-0.5 px-2 rounded-full border",
- STATUS_CONFIG[showPdfPreview.status].color
+ sm.badgeClass
  )} style={{ fontSize: `${Math.round(10 * (pdfZoom / 100))}px` }}>
- {STATUS_CONFIG[showPdfPreview.status].icon}
- {STATUS_CONFIG[showPdfPreview.status].label}
+ <SIcon className="w-3 h-3" />
+ {sm.label}
  </span>
+ </>
+ );
+ })()}
  </div>
  </div>
 
@@ -1602,7 +1560,7 @@ export function DocumentsTab({ contract }: DocumentsTabProps) {
  <div>
  <p className="font-bold text-foreground mb-1">2. DO OBJETO</p>
  <p className="text-muted-foreground leading-relaxed">
- O presente documento, de categoria <strong>{CATEGORY_LABELS[showPdfPreview.category]}</strong>,
+ O presente documento, de categoria <strong>{getCategoryLabel(showPdfPreview.category)}</strong>,
  refere-se ao contrato <strong>{showPdfPreview.contractId}</strong> e foi
  enviado em <strong>{showPdfPreview.uploadDate}</strong> por <strong>{showPdfPreview.uploadedBy}</strong>.
  </p>
@@ -1811,7 +1769,9 @@ export function DocumentsTab({ contract }: DocumentsTabProps) {
  {/* Document Cards */}
  <div className="space-y-3">
  {filteredDocs.map((doc) => {
- const statusConf = STATUS_CONFIG[doc.status];
+ const categoryMeta = getCategoryMeta(doc.category);
+ const statusMeta = getStatusMeta(doc.status);
+ const StatusIcon = statusMeta.icon;
  const signedCount = doc.signers.filter(
  (s) => s.status === "assinado"
  ).length;
@@ -1875,19 +1835,19 @@ export function DocumentsTab({ contract }: DocumentsTabProps) {
  <span
  className={clsx(
  "inline-flex items-center gap-1 py-0.5 px-2 rounded-full text-micro font-bold border",
- CATEGORY_COLORS[doc.category]
+ categoryMeta.badgeClass
  )}
  >
- {CATEGORY_LABELS[doc.category]}
+ {categoryMeta.label}
  </span>
  <span
  className={clsx(
  "inline-flex items-center gap-1 py-0.5 px-2 rounded-full text-micro font-bold border",
- statusConf.color
+ statusMeta.badgeClass
  )}
  >
- {statusConf.icon}
- {statusConf.label}
+ <StatusIcon className="w-3 h-3" />
+ {statusMeta.label}
  </span>
  </div>
  </div>

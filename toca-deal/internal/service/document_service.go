@@ -14,7 +14,10 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/oginoino/toca/pkg/audit"
+	"github.com/oginoino/toca/pkg/metrics"
 	"github.com/oginoino/toca/pkg/storage"
+	"github.com/oginoino/toca/toca-deal/internal/domain/contract"
 	"github.com/oginoino/toca/toca-deal/internal/domain/document"
 )
 
@@ -23,10 +26,12 @@ const documentBucket = "toca-documents"
 // ContractSignedURLLookup is the minimal surface DocumentService needs from
 // ContractService to recover the external signed-PDF URL when a Document
 // row has no local storage copy yet (the persist subscriber hasn't run yet
-// or failed transiently). Wired via SetContractLookup to avoid a circular
-// import between the two services.
+// or failed transiently) and to enumerate contracts attached to a deal
+// (for `ListByDealIncludingContracts`). Wired via SetContractLookup to
+// avoid a circular import between the two services.
 type ContractSignedURLLookup interface {
 	GetSignedDocumentURL(ctx context.Context, tenantID, contractID string) (string, error)
+	ListContractIDsByDeal(ctx context.Context, tenantID, dealID string) ([]string, error)
 }
 
 type DocumentService struct {
@@ -135,8 +140,23 @@ func (s *DocumentService) Upload(ctx context.Context, d *document.Document, file
 	sanitized := strings.ReplaceAll(strings.TrimSuffix(filename, ext), " ", "_")
 	storageKey := fmt.Sprintf("%s/%s/%s_%s%s", d.TenantID, d.Category, uuid.New().String()[:8], sanitized, ext)
 
-	url, err := s.storage.Upload(ctx, documentBucket, storageKey, contentType, content)
+	// TeeReader hashes the byte stream while it's being uploaded so we
+	// don't have to read the file twice (the reader is often non-seekable,
+	// e.g. a *http.Response body). Hash captures whatever the storage
+	// layer actually received — if upload fails mid-stream the hash is
+	// discarded along with the partial write.
+	hasher := sha256.New()
+	tee := io.TeeReader(content, hasher)
+
+	now := time.Now()
+	url, err := s.storage.Upload(ctx, documentBucket, storageKey, contentType, tee)
 	if err != nil {
+		// Surface the failure on the Document so the backfill job
+		// (BackfillUnstoredSignedPDFs) and operators can find it. The
+		// caller is still responsible for persisting d via the repo.
+		d.PersistenceStatus = document.PersistenceFailed
+		d.LastPersistError = err.Error()
+		d.PersistAttemptedAt = &now
 		return fmt.Errorf("failed to upload file: %w", err)
 	}
 
@@ -144,8 +164,12 @@ func (s *DocumentService) Upload(ctx context.Context, d *document.Document, file
 	d.StorageKey = storageKey
 	d.FileType = contentType
 	d.FileSize = size
-	d.UploadDate = time.Now()
-	d.UpdatedAt = time.Now()
+	d.FileHash = hex.EncodeToString(hasher.Sum(nil))
+	d.PersistenceStatus = document.PersistenceStored
+	d.LastPersistError = ""
+	d.PersistAttemptedAt = &now
+	d.UploadDate = now
+	d.UpdatedAt = now
 
 	return nil
 }
@@ -263,6 +287,10 @@ func (s *DocumentService) GetDownloadURL(ctx context.Context, id, tenantID strin
 					return s.storage.GetPresignedURL(ctx, documentBucket, fresh.StorageKey, 15*time.Minute)
 				}
 			}
+			// Hand back the external URL — but record the fallback so
+			// the dashboard surfaces sustained reliance on it (means
+			// the persist pipeline is degraded).
+			metrics.IncSignedPdfFallbackClicksign()
 			return externalURL, nil
 		}
 	}
@@ -286,7 +314,7 @@ func (s *DocumentService) SyncFromContractStatus(ctx context.Context, tenantID, 
 	if err != nil {
 		return 0, err
 	}
-	target := documentStatusForContract(contractStatus)
+	target := document.StatusFromContractStatus(contract.Status(contractStatus))
 	if target == "" {
 		return 0, nil // not a status we mirror
 	}
@@ -339,23 +367,24 @@ func (s *DocumentService) EnsureForContract(ctx context.Context, tenantID, contr
 	}
 	now := time.Now()
 	d := &document.Document{
-		ID:         uuid.NewString(),
-		TenantID:   tenantID,
-		Name:       name,
-		Category:   document.CategoryContrato,
-		Status:     document.StatusRascunho,
-		Source:     document.SourceDeal,
-		ContractID: contractID,
-		EntityID:   contractID,
-		EntityType: document.EntityContract,
-		FileType:   "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-		UploadedBy: uploadedBy,
-		UploadDate: now,
-		Signers:    []document.DocumentSigner{},
-		Tags:       []string{},
-		Version:    1,
-		CreatedAt:  now,
-		UpdatedAt:  now,
+		ID:                uuid.NewString(),
+		TenantID:          tenantID,
+		Name:              name,
+		Category:          document.CategoryContrato,
+		Status:            document.StatusRascunho,
+		Source:            document.SourceDeal,
+		ContractID:        contractID,
+		EntityID:          contractID,
+		EntityType:        document.EntityContract,
+		FileType:          "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+		UploadedBy:        uploadedBy,
+		UploadDate:        now,
+		Signers:           []document.DocumentSigner{},
+		Tags:              []string{},
+		Version:           1,
+		PersistenceStatus: document.PersistencePending,
+		CreatedAt:         now,
+		UpdatedAt:         now,
 	}
 	return s.repo.Create(ctx, d)
 }
@@ -506,34 +535,191 @@ func (s *DocumentService) PersistSignedContractPDF(ctx context.Context, tenantID
 	// that couldn't reach the Clicksign signed-PDF host.
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, sourceURL, nil)
 	if err != nil {
-		return fmt.Errorf("build request for signed PDF: %w", err)
+		return s.markPersistFailed(ctx, d, "request", fmt.Errorf("build request for signed PDF: %w", err))
 	}
 	client := &http.Client{Timeout: 10 * time.Second}
 	resp, err := client.Do(req)
 	if err != nil {
-		return fmt.Errorf("download signed PDF: %w", err)
+		return s.markPersistFailed(ctx, d, "download", fmt.Errorf("download signed PDF: %w", err))
 	}
 	defer drainAndClose(resp.Body)
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return fmt.Errorf("download signed PDF returned status %d", resp.StatusCode)
+		return s.markPersistFailed(ctx, d, "download", fmt.Errorf("download signed PDF returned status %d", resp.StatusCode))
 	}
 	contentType := resp.Header.Get("Content-Type")
 	if contentType == "" {
 		contentType = "application/pdf"
 	}
-	filename := fmt.Sprintf("contrato-assinado-%s.pdf", contractID)
+
+	// Read the body fully so we can validate structure *before* writing
+	// to durable storage. PDFs from Clicksign are typically <2MB so the
+	// memory cost is bounded; reading-then-uploading also lets us emit
+	// a meaningful error if the bytes aren't actually a PDF.
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return s.markPersistFailed(ctx, d, "read", fmt.Errorf("read signed PDF body: %w", err))
+	}
+	if err := document.ValidateSignedPDF(body); err != nil {
+		return s.markPersistFailed(ctx, d, "validation", fmt.Errorf("validate signed PDF: %w", err))
+	}
+
+	filename := document.SignedContractFilename(contractID, d.Version)
 
 	// Stamp before Upload so the metadata bump uses the Clicksign identity
 	// even if Upload's UpdatedAt overwrites our local timestamp.
 	d.UploadedBy = "Clicksign"
-	if err := s.Upload(ctx, d, filename, contentType, resp.ContentLength, resp.Body); err != nil {
+	if err := s.Upload(ctx, d, filename, contentType, int64(len(body)), bytes.NewReader(body)); err != nil {
+		// Upload has already stamped PersistenceFailed/LastPersistError —
+		// persist that so the backfill job can pick this up.
+		metrics.IncSignedPdfPersistFailed("storage")
+		if uerr := s.repo.Update(ctx, d); uerr != nil {
+			return fmt.Errorf("upload signed PDF (and failed to persist failure marker: %v): %w", uerr, err)
+		}
 		return fmt.Errorf("upload signed PDF: %w", err)
 	}
 	d.Status = document.StatusAssinado
 	if !strings.Contains(strings.ToLower(d.Name), "assinado") {
 		d.Name = fmt.Sprintf("Contrato assinado — %s", strings.TrimPrefix(d.Name, "Contrato "))
 	}
-	return s.repo.Update(ctx, d)
+	if err := s.repo.Update(ctx, d); err != nil {
+		metrics.IncSignedPdfPersistFailed("storage")
+		return err
+	}
+	metrics.IncSignedPdfPersistSucceeded()
+
+	// Forensic trail — the signed PDF landing is the event a legal
+	// dispute would walk back to. Include the SHA-256 from the upload
+	// so post-hoc verification can confirm the stored bytes match.
+	audit.Record(ctx, audit.Entry{
+		Action:     "document.signed",
+		EntityType: "Document",
+		EntityID:   d.ID,
+		After: map[string]any{
+			"status":    string(document.StatusAssinado),
+			"file_hash": d.FileHash,
+		},
+		Metadata: map[string]any{
+			"contract_id": contractID,
+			"source_url":  sourceURL,
+			"storage_key": d.StorageKey,
+			"file_name":   filename,
+		},
+	})
+	return nil
+}
+
+// BackfillStats reports the outcome of a BackfillUnstoredSignedPDFs run.
+// Surfaced via the admin endpoint so operators can confirm the queue is
+// draining (or see exactly which docs are still stuck).
+type BackfillStats struct {
+	Scanned       int      `json:"scanned"`
+	Reattempted   int      `json:"reattempted"`
+	Succeeded     int      `json:"succeeded"`
+	Failed        int      `json:"failed"`
+	SkippedNoURL  int      `json:"skipped_no_url"`
+	FailedDocIDs  []string `json:"failed_doc_ids,omitempty"`
+}
+
+// BackfillUnstoredSignedPDFs walks every contract-linked document in
+// the tenant whose `Status=assinado` but bytes still aren't durably
+// stored (`StorageKey=""` or `PersistenceStatus != stored`) and reruns
+// `PersistSignedContractPDF` against the contract's external signed
+// URL. Idempotent — successful rows go from `pending`/`failed` to
+// `stored` and stop matching the filter on subsequent runs.
+//
+// Targeted at incidents where the webhook subscriber crashed or
+// Supabase was briefly unreachable. Intended to be called from:
+//   • the admin endpoint POST /admin/documents/backfill-signed
+//   • a future cron (see roadmap §3 S6)
+//
+// Returns BackfillStats with per-outcome counts plus the IDs of docs
+// that still failed (useful for the operator to triage individually).
+// `tenantID` is required — backfill is scoped per-tenant to keep
+// blast radius bounded if something's wrong with the bucket.
+func (s *DocumentService) BackfillUnstoredSignedPDFs(ctx context.Context, tenantID string) (BackfillStats, error) {
+	stats := BackfillStats{}
+	if tenantID == "" {
+		return stats, fmt.Errorf("tenant id required")
+	}
+	metrics.IncSignedPdfBackfillRun()
+	defer func() {
+		// Stamp recovery count even on partial failure — the metric is
+		// "how many did the sweep actually fix?", not "did the sweep
+		// complete cleanly?".
+		if stats.Succeeded > 0 {
+			metrics.AddSignedPdfBackfillRecovered(uint64(stats.Succeeded))
+		}
+	}()
+	if s.contractLookup == nil {
+		// Without contract lookup we can't recover the source URL,
+		// which is the whole point of the backfill. Fail loud so the
+		// operator notices the misconfiguration instead of silently
+		// succeeding with zero work done.
+		return stats, fmt.Errorf("contract lookup not wired — cannot backfill signed PDFs")
+	}
+
+	// Scan every signed document in the tenant. We use the Status
+	// filter because there's no `PersistenceStatus` filter today —
+	// adding one is roadmap §3 S6 follow-up. For tenants with very
+	// large signed-document volumes this should grow a paginated
+	// variant; for now a single scan is acceptable since the operator
+	// invokes it on-demand.
+	docs, _, err := s.repo.List(ctx, tenantID, document.ListFilters{
+		Status: document.StatusAssinado,
+		Limit:  10_000,
+	})
+	if err != nil {
+		return stats, fmt.Errorf("list signed documents: %w", err)
+	}
+
+	for _, d := range docs {
+		stats.Scanned++
+		if d == nil || d.StorageKey != "" && d.PersistenceStatus == document.PersistenceStored {
+			continue
+		}
+		if d.ContractID == "" {
+			// Not contract-linked → we don't know where to fetch the
+			// signed bytes from. Counted as skipped, not failed.
+			stats.SkippedNoURL++
+			continue
+		}
+		signedURL, err := s.contractLookup.GetSignedDocumentURL(ctx, tenantID, d.ContractID)
+		if err != nil || signedURL == "" {
+			stats.SkippedNoURL++
+			continue
+		}
+		stats.Reattempted++
+		if err := s.PersistSignedContractPDF(ctx, tenantID, d.ContractID, signedURL); err != nil {
+			stats.Failed++
+			stats.FailedDocIDs = append(stats.FailedDocIDs, d.ID)
+			continue
+		}
+		stats.Succeeded++
+	}
+	return stats, nil
+}
+
+// markPersistFailed stamps the Document with the persist-failed marker
+// and best-effort persists it so BackfillUnstoredSignedPDFs can find
+// stuck rows. Also increments the failed counter so the Grafana board
+// surfaces the trend. Returns the original cause unchanged — callers
+// should `return s.markPersistFailed(ctx, d, "reason", err)` to
+// preserve the error chain.
+//
+// `reason` is the bounded enum used by `metrics.IncSignedPdfPersistFailed`
+// (download|validation|storage|read|request|other) — keep this in sync
+// with the help text in pkg/metrics/metrics.go when adding cases.
+func (s *DocumentService) markPersistFailed(ctx context.Context, d *document.Document, reason string, cause error) error {
+	now := time.Now()
+	d.PersistenceStatus = document.PersistenceFailed
+	d.LastPersistError = cause.Error()
+	d.PersistAttemptedAt = &now
+	d.UpdatedAt = now
+	// Update is best-effort — if it fails we don't shadow the original
+	// cause, since that's what the operator actually needs to see.
+	_ = s.repo.Update(ctx, d)
+	metrics.IncSignedPdfPersistFailed(reason)
+	return cause
 }
 
 // GetSignedFileURL returns a presigned MinIO URL for the contract's signed
@@ -558,28 +744,6 @@ func (s *DocumentService) GetSignedFileURL(ctx context.Context, tenantID, contra
 	return "", nil
 }
 
-// documentStatusForContract maps contract.Status (from toca-deal) into the
-// equivalent document.DocumentStatus value. The two enums live in different
-// domains and use different vocabularies (English uppercase vs Portuguese
-// lowercase) — this is the single place they're bridged.
-func documentStatusForContract(s string) document.DocumentStatus {
-	switch s {
-	case "DRAFT":
-		return document.StatusRascunho
-	case "PENDING_SIGNATURE":
-		return document.StatusPendenteAssinatura
-	case "PARTIALLY_SIGNED":
-		return document.StatusParcialmenteAssinado
-	case "SIGNED", "ACTIVE":
-		return document.StatusAssinado
-	case "EXPIRED":
-		return document.StatusExpirado
-	case "TERMINATED":
-		return document.StatusCancelado
-	}
-	return ""
-}
-
 // ── Query methods ──
 
 func (s *DocumentService) ListByContract(ctx context.Context, contractID, tenantID string) ([]*document.Document, error) {
@@ -588,6 +752,58 @@ func (s *DocumentService) ListByContract(ctx context.Context, contractID, tenant
 
 func (s *DocumentService) ListByEntity(ctx context.Context, entityID string, entityType document.EntityType, tenantID string) ([]*document.Document, error) {
 	return s.repo.ListByEntity(ctx, entityID, entityType, tenantID)
+}
+
+// ListByDealIncludingContracts returns every document tied to the deal,
+// whether linked directly (`entity_type=deal`) or via one of the deal's
+// contracts (`entity_type=contract`, `contract_id` set). The Esteira
+// Documentation tab uses this so signed PDFs from the contract show up
+// next to checklist uploads instead of being hidden in the separate
+// ContractTab.
+//
+// Falls back to the deal-only view when the contract lookup hasn't been
+// wired (older test setups) — the caller still gets a useful result.
+// Deduplicates by document ID since a doc can technically be reachable
+// via both paths if EntityID was set to dealID and ContractID to the
+// contract.
+func (s *DocumentService) ListByDealIncludingContracts(ctx context.Context, tenantID, dealID string) ([]*document.Document, error) {
+	dealDocs, err := s.repo.ListByEntity(ctx, dealID, document.EntityDeal, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	if s.contractLookup == nil {
+		return dealDocs, nil
+	}
+	contractIDs, err := s.contractLookup.ListContractIDsByDeal(ctx, tenantID, dealID)
+	if err != nil {
+		// Non-fatal: returning what we have is more useful than 500ing
+		// just because the contract index momentarily failed.
+		return dealDocs, nil
+	}
+
+	seen := make(map[string]bool, len(dealDocs))
+	out := make([]*document.Document, 0, len(dealDocs))
+	for _, d := range dealDocs {
+		if d == nil || seen[d.ID] {
+			continue
+		}
+		seen[d.ID] = true
+		out = append(out, d)
+	}
+	for _, cID := range contractIDs {
+		cdocs, err := s.repo.ListByContract(ctx, cID, tenantID)
+		if err != nil {
+			continue // best-effort per contract
+		}
+		for _, d := range cdocs {
+			if d == nil || seen[d.ID] {
+				continue
+			}
+			seen[d.ID] = true
+			out = append(out, d)
+		}
+	}
+	return out, nil
 }
 
 func (s *DocumentService) List(ctx context.Context, tenantID string, filters document.ListFilters) ([]*document.Document, int64, error) {

@@ -41,6 +41,68 @@ const (
 	StatusCancelado            DocumentStatus = "cancelado"
 )
 
+// PersistenceStatus tracks where the document's bytes physically live —
+// orthogonal to DocumentStatus, which describes business state. A
+// document can be StatusAssinado (legally signed via Clicksign) while
+// still PersistencePending (the local Supabase copy is still being
+// downloaded by the webhook subscriber). The UI uses this to show
+// "Aguardando download da Clicksign" instead of falsely promising the
+// local file is ready.
+//
+// See `docs/domain/documents-status-mapping.md` for the full lifecycle.
+type PersistenceStatus string
+
+const (
+	// PersistencePending is the default — either nothing has been
+	// uploaded yet (rascunho) or the signed PDF is still being fetched
+	// from Clicksign. Surfaces in the UI as "aguardando arquivo".
+	PersistencePending PersistenceStatus = "pending"
+	// PersistenceStored means the bytes are durably persisted in the
+	// `toca-documents` bucket and the FileHash field is the SHA-256 of
+	// what landed. This is the only state in which audit-grade
+	// integrity verification is meaningful.
+	PersistenceStored PersistenceStatus = "stored"
+	// PersistenceFailed means the persist pipeline ran but did not
+	// succeed (download error from Clicksign, storage outage). Backfill
+	// jobs target rows in this state — see DocumentService.BackfillUnstoredSignedPDFs.
+	PersistenceFailed PersistenceStatus = "failed"
+)
+
+// AllDocumentStatuses is the canonical, ordered list of statuses the
+// document layer understands. Mirrors `DOCUMENT_STATUSES` in
+// `toka/src/app/lib/documents.ts` and the table in
+// `docs/domain/documents-status-mapping.md` — update all three
+// simultaneously when adding/removing a value. The parity test in
+// mapping_test.go pins the expected set.
+var AllDocumentStatuses = []DocumentStatus{
+	StatusRascunho,
+	StatusPendente,
+	StatusPendenteAssinatura,
+	StatusParcialmenteAssinado,
+	StatusAssinado,
+	StatusExpirado,
+	StatusCancelado,
+}
+
+// AllCategories is the canonical, ordered list of categories. Mirrors
+// `DOCUMENT_CATEGORIES` in `toka/src/app/lib/documents.ts`.
+var AllCategories = []Category{
+	CategoryContrato,
+	CategoryAditivo,
+	CategoryLaudo,
+	CategoryVistoria,
+	CategoryProcuracao,
+	CategoryRecibo,
+	CategoryNotificacao,
+	CategoryFinanceiro,
+	CategoryJuridico,
+	CategoryFiscal,
+	CategoryIdentidade,
+	CategoryComprovante,
+	CategoryFoto,
+	CategoryOutros,
+}
+
 // ── Signer ──
 
 type SignerStatus string
@@ -101,6 +163,29 @@ type Document struct {
 	FileType   string `json:"file_type" bson:"file_type"`                         // MIME type: application/pdf, image/png, etc.
 	FileSize   int64  `json:"file_size" bson:"file_size"`                         // bytes
 	StorageKey string `json:"storage_key,omitempty" bson:"storage_key,omitempty"` // internal storage path
+	// SHA-256 of the stored bytes, hex-encoded. Computed at upload time
+	// (see DocumentService.Upload) so we can prove a signed PDF wasn't
+	// silently swapped in storage, and so dedupe checks (e.g. the DOCX
+	// idempotency in UploadDocxForContract) have a stable key. Empty for
+	// legacy rows uploaded before this field existed — those can be
+	// rehashed lazily on first download if integrity verification is ever
+	// needed.
+	FileHash string `json:"file_hash,omitempty" bson:"file_hash,omitempty"`
+	// PersistenceStatus reports whether the bytes referenced by
+	// StorageKey are actually present in the bucket. Distinct from
+	// `Status` (business lifecycle) — a document can be `assinado` but
+	// still `PersistencePending` during the brief window between
+	// envelope_finished and PersistSignedContractPDF completing.
+	PersistenceStatus PersistenceStatus `json:"persistence_status,omitempty" bson:"persistence_status,omitempty"`
+	// LastPersistError captures the most recent failure reason from
+	// PersistSignedContractPDF so operators and the backfill job have
+	// breadcrumbs when investigating stuck documents. Cleared when a
+	// later persist succeeds.
+	LastPersistError string `json:"last_persist_error,omitempty" bson:"last_persist_error,omitempty"`
+	// PersistAttemptedAt is the timestamp of the last persist attempt
+	// (successful or not). Lets the backfill job target stale rows
+	// older than N minutes without re-scanning everything.
+	PersistAttemptedAt *time.Time `json:"persist_attempted_at,omitempty" bson:"persist_attempted_at,omitempty"`
 
 	// Classification
 	Category Category       `json:"category" bson:"category"`

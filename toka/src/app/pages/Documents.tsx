@@ -1,16 +1,12 @@
 import React, { useCallback, useDeferredValue, useEffect, useMemo, useState } from "react";
 import {
  FileText,
- File,
  Eye,
  Download,
  Trash2,
- X,
  Search,
  CheckCircle2,
  Clock,
- AlertCircle,
- PenTool,
  FolderOpen,
  History,
  List as ListIcon,
@@ -41,66 +37,7 @@ import {
  folderKeyToString,
 } from "../components/documents/DocumentFolderTree";
 import { useDocumentAutoSave, AutoSaveStatus } from "../hooks/useDocumentAutoSave";
-
-// ── Constants ──
-
-const CATEGORY_LABELS: Record<DocumentCategory, string> = {
- contrato: "Contrato",
- aditivo: "Aditivo",
- laudo: "Laudo",
- vistoria: "Vistoria",
- procuracao: "Procuracao",
- recibo: "Recibo",
- notificacao: "Notificacao",
- outros: "Outros",
-};
-
-const CATEGORY_COLORS: Record<DocumentCategory, string> = {
- contrato: "bg-primary-50 text-primary-700 border-primary-200",
- aditivo: "bg-stage-contract/10 text-stage-contract border-stage-contract/30",
- laudo: "bg-teal-50 text-teal-700 border-teal-200",
- vistoria: "bg-status-warning-soft text-status-warning border-status-warning/30",
- procuracao: "bg-sky-50 text-sky-700 border-sky-200",
- recibo: "bg-status-ok-soft text-status-ok border-status-ok/30",
- notificacao: "bg-status-critical-soft text-status-critical border-status-critical/30",
- outros: "bg-muted text-foreground border-border",
-};
-
-const STATUS_CONFIG: Record<
- DocumentStatus,
- { label: string; color: string; icon: React.ReactNode }
-> = {
- rascunho: {
- label: "Rascunho",
- color: "bg-muted text-muted-foreground border-border",
- icon: <File className="w-3 h-3" />,
- },
- pendente_assinatura: {
- label: "Aguardando Assinatura",
- color: "bg-status-warning-soft text-status-warning border-status-warning/30",
- icon: <Clock className="w-3 h-3" />,
- },
- parcialmente_assinado: {
- label: "Parcialmente Assinado",
- color: "bg-status-info-soft text-status-info border-status-info/30",
- icon: <PenTool className="w-3 h-3" />,
- },
- assinado: {
- label: "Assinado",
- color: "bg-status-ok-soft text-status-ok border-status-ok/30",
- icon: <CheckCircle2 className="w-3 h-3" />,
- },
- expirado: {
- label: "Expirado",
- color: "bg-status-critical-soft text-status-critical border-status-critical/30",
- icon: <AlertCircle className="w-3 h-3" />,
- },
- cancelado: {
- label: "Cancelado",
- color: "bg-muted text-muted-foreground border-border",
- icon: <X className="w-3 h-3" />,
- },
-};
+import { getCategoryMeta, getStatusMeta, normalizeBackendStatus } from "../lib/documents";
 
 function formatFileSize(bytes: number, status?: DocumentStatus): string {
  if (!bytes || bytes <= 0) {
@@ -282,7 +219,8 @@ export function Documents() {
  );
 
  const renderListItem = (doc: ContractDocument) => {
- const statusConf = STATUS_CONFIG[doc.status] ?? STATUS_CONFIG.rascunho;
+ const categoryMeta = getCategoryMeta(doc.category);
+ const statusMeta = getStatusMeta(doc.status);
  return (
  <motion.div
  key={doc.id}
@@ -321,18 +259,18 @@ export function Documents() {
  <span
  className={clsx(
  "text-micro font-bold px-2 py-1 rounded-full border",
- CATEGORY_COLORS[doc.category],
+ categoryMeta.badgeClass,
  )}
  >
- {CATEGORY_LABELS[doc.category]}
+ {categoryMeta.label}
  </span>
  <span
  className={clsx(
  "text-micro font-bold px-2 py-1 rounded-full border",
- statusConf.color,
+ statusMeta.badgeClass,
  )}
  >
- {statusConf.label}
+ {statusMeta.label}
  </span>
  </div>
  </div>
@@ -660,7 +598,9 @@ function DocumentDetailDrawer({
  onSaved,
  });
 
- const statusConf = STATUS_CONFIG[doc.status] ?? STATUS_CONFIG.rascunho;
+ const categoryMeta = getCategoryMeta(doc.category);
+ const statusMeta = getStatusMeta(doc.status);
+ const StatusIcon = statusMeta.icon;
 
  return (
  <ExpandableSidePanel
@@ -700,19 +640,19 @@ function DocumentDetailDrawer({
  <span
  className={clsx(
  "inline-flex items-center gap-1 py-1 px-2.5 rounded-full text-caption font-bold border",
- CATEGORY_COLORS[doc.category],
+ categoryMeta.badgeClass,
  )}
  >
- {CATEGORY_LABELS[doc.category]}
+ {categoryMeta.label}
  </span>
  <span
  className={clsx(
  "inline-flex items-center gap-1 py-1 px-2.5 rounded-full text-caption font-bold border",
- statusConf.color,
+ statusMeta.badgeClass,
  )}
  >
- {statusConf.icon}
- {statusConf.label}
+ <StatusIcon className="w-3 h-3" />
+ {statusMeta.label}
  </span>
  </div>
  </div>
@@ -836,7 +776,7 @@ function mapDtoToDocument(d: DocumentDTO): ContractDocument {
  fileSize: d.file_size,
  uploadDate: d.upload_date,
  uploadedBy: d.uploaded_by,
- status: (d.status === "pendente" ? "pendente_assinatura" : d.status) as DocumentStatus,
+ status: normalizeBackendStatus(d.status),
  signers: (d.signers ?? []).map((s) => ({
  id: s.id,
  name: s.name,
@@ -851,5 +791,18 @@ function mapDtoToDocument(d: DocumentDTO): ContractDocument {
  fileUrl: d.file_url,
  createdAt: d.created_at,
  updatedAt: d.updated_at,
+ // Backend-aligned fields (Fase 2/C4) — surfaced so detail panels and
+ // audit views can read them without re-fetching the raw DTO.
+ tenantId: d.tenant_id,
+ entityId: d.entity_id,
+ entityType: d.entity_type,
+ storageKey: d.storage_key,
+ fileHash: d.file_hash,
+ source: d.source,
+ version: d.version,
+ parentId: d.parent_id,
+ persistenceStatus: d.persistence_status,
+ lastPersistError: d.last_persist_error,
+ persistAttemptedAt: d.persist_attempted_at,
  };
 }

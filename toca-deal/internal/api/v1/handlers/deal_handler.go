@@ -538,6 +538,10 @@ func (h *DealHandler) GetByID(c *gin.Context) {
 		response.NotFound(c, err.Error())
 		return
 	}
+	// Populate the computed checklist snapshot before serialization so
+	// the Esteira Documentation tab can render progress without an
+	// extra round-trip. See deal.ChecklistStats.
+	d.PopulateChecklistStats()
 	response.Success(c, "Deal retrieved successfully", d)
 }
 

@@ -612,6 +612,28 @@ func (s *ContractService) GetSignedDocumentURL(ctx context.Context, tenantID, co
 	return c.SignedDocumentURL, nil
 }
 
+// ListContractIDsByDeal returns the IDs of every contract attached to a
+// given deal. Used by DocumentService.ListByDealIncludingContracts so
+// the Esteira Documentation tab can surface signed PDFs alongside
+// checklist items without a second round-trip. Empty slice (never nil)
+// for deals with no contracts. Satisfies ContractSignedURLLookup.
+func (s *ContractService) ListContractIDsByDeal(ctx context.Context, tenantID, dealID string) ([]string, error) {
+	if tenantID == "" || dealID == "" {
+		return []string{}, nil
+	}
+	contracts, err := s.contractRepo.GetByDealID(ctx, tenantID, dealID)
+	if err != nil {
+		return nil, err
+	}
+	ids := make([]string, 0, len(contracts))
+	for _, c := range contracts {
+		if c != nil && c.ID != "" {
+			ids = append(ids, c.ID)
+		}
+	}
+	return ids, nil
+}
+
 func (s *ContractService) SignContract(ctx context.Context, tenantID, contractID, signatoryID, signature string) (*contract.Contract, error) {
 	c, err := s.contractRepo.GetByID(ctx, tenantID, contractID)
 	if err != nil {
