@@ -1,4 +1,4 @@
-import { createContext, useContext, useState, ReactNode, useEffect, useCallback } from "react";
+import { createContext, useContext, useMemo, useState, ReactNode, useEffect, useCallback } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Property, Lead, LeadStatus, Appointment, AppointmentPriority, AppointmentStatus, AppointmentType, formatPropertyAddress, DocumentChecklistItem, ChecklistItemStatus, ChecklistTemplateId, DEFAULT_CHECKLIST_TEMPLATES } from "../data";
@@ -27,6 +27,7 @@ import { Contract, ContractStatus, CreateContractRequest } from "../types";
 import { transactionService, TransactionDTO, CreateTransactionDTO, UpdateTransactionDTO } from "../services/transaction.service";
 import { useWsSubscription } from "../hooks/useWsSubscription";
 import { fetchLead, leadQueryKey } from "../queries/leads";
+import { dealQueryKey, dealsListQueryKey } from "../queries/deals";
 import { mapApiLeadToLead } from "../lib/leads/mappers";
 import { mapPropertyDtoToProperty } from "../lib/properties/mappers";
 import { getAvatarThumbUrl } from "../lib/media";
@@ -485,6 +486,7 @@ export function CRMProvider({ children }: { children: ReactNode }) {
   fetchProperties,
  } = usePropertiesContext();
  const {
+  dealDTOs,
   fetchDeals: fetchDealDTOs,
   fetchDealById,
   createDeal: createDealDTO,
@@ -509,7 +511,15 @@ export function CRMProvider({ children }: { children: ReactNode }) {
  } = useDealsContext();
 
  const [contracts, setContracts] = useState<Contract[]>([]);
- const [deals, setDeals] = useState<EsteiraDeal[]>([]);
+ // `deals` is derived from `dealDTOs` so the Esteira always reflects the
+ // canonical React Query cache (mutations + WS invalidations both target it).
+ // Previously kept as a separate useState; that caused drift when other paths
+ // (panel useQuery, useEsteiraRealtimeSync) updated the cache without notifying
+ // this slice.
+ const deals = useMemo<EsteiraDeal[]>(
+   () => dealDTOs.map((d) => mapDealToEsteiraDeal(d, properties, leads)),
+   [dealDTOs, properties, leads],
+ );
  const [tickets, setTickets] = useState<MaintenanceTicket[]>([]);
  const [isTicketsLoading, setIsTicketsLoading] = useState(false);
  const [ticketsError, setTicketsError] = useState<string | null>(null);
@@ -714,7 +724,7 @@ export function CRMProvider({ children }: { children: ReactNode }) {
       // Reset all per-company derived state before refetching so that switching
       // companies never shows stale data from the previous tenant. Lead/property/
       // deal collections are owned by their own contexts which clear themselves.
-      setDeals([]);
+      // `deals` is derived from DealsContext.dealDTOs and rebuilds automatically.
       setTickets([]);
       setIsTicketsLoading(false);
       setTicketsError(null);
@@ -772,7 +782,6 @@ export function CRMProvider({ children }: { children: ReactNode }) {
     } else {
       setLeads([]);
  setProperties([]);
- setDeals([]);
  setTickets([]);
  setIsTicketsLoading(false);
  setTicketsError(null);
@@ -995,8 +1004,9 @@ export function CRMProvider({ children }: { children: ReactNode }) {
        }
      }
 
- const mappedDeals = dealsData.map((d) => mapDealToEsteiraDeal(d, propertiesForMap, leadsForMap));
- setDeals(mappedDeals);
+ // `deals` is derived from DealsContext.dealDTOs via useMemo. The backfill
+ // above ensures properties/leads exist locally before the memo re-runs so
+ // labels like "Cliente Desconhecido" / "Imóvel Desconhecido" are avoided.
 
  // Populate checklist cache from deal API responses
  const checklists: Record<string, DocumentChecklistItem[]> = {};
@@ -1505,8 +1515,8 @@ export function CRMProvider({ children }: { children: ReactNode }) {
 
  const deleteDeal = async (id: string) => {
  try {
+   // DealsContext.deleteDeal already invalidates queries; `deals` rederives.
  await deleteDealDTO(id);
- setDeals(prev => prev.filter(d => d.id !== id));
  toast.success("Negócio removido.");
  } catch (error) {
  console.error("Erro ao remover negócio:", error);
@@ -1515,16 +1525,31 @@ export function CRMProvider({ children }: { children: ReactNode }) {
  };
 
  const moveDeal = async (id: string, toStage: DealStage) => {
- setDeals(prev => prev.map(d => d.id === id ? { ...d, stage: toStage } : d));
+ const status = dealStatusMap[toStage];
+ if (!status) return;
+
+ // Optimistic update on the React Query cache so the Kanban card moves
+ // instantly. DealsContext.updateDealStatus will re-upsert with the server
+ // response on success; we restore the snapshot on error.
+ const prevDeal = queryClient.getQueryData<DealDTO>(dealQueryKey(id));
+ const prevList = queryClient.getQueryData<DealDTO[]>(dealsListQueryKey());
+ if (prevDeal) {
+  queryClient.setQueryData<DealDTO>(dealQueryKey(id), { ...prevDeal, status });
+ }
+ if (prevList) {
+  queryClient.setQueryData<DealDTO[]>(
+   dealsListQueryKey(),
+   prevList.map((d) => (d.id === id ? { ...d, status } : d)),
+  );
+ }
 
  try {
- const status = dealStatusMap[toStage];
- if (status) {
     await updateDealStatusDTO(id, { status });
- }
  } catch (error: any) {
   console.error("Erro ao mover negócio:", error);
-  fetchDeals(); // Revert
+  // Roll back the optimistic mutation locally — no full refetch needed.
+  if (prevDeal !== undefined) queryClient.setQueryData(dealQueryKey(id), prevDeal);
+  if (prevList !== undefined) queryClient.setQueryData(dealsListQueryKey(), prevList);
   const raw =
    error.response?.data?.message ||
    error.response?.data?.error ||

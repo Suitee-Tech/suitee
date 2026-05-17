@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/oginoino/toca/pkg/audit"
 	"github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/response"
 	"github.com/oginoino/toca/pkg/validation"
@@ -538,6 +539,54 @@ func (h *DealHandler) GetByID(c *gin.Context) {
 		return
 	}
 	response.Success(c, "Deal retrieved successfully", d)
+}
+
+// GetAuditLog godoc
+// @Summary      Get audit trail for a deal
+// @Description  Return the audit.events entries for this deal, newest first.
+// @Tags         deals
+// @Accept       json
+// @Produce      json
+// @Security     BearerAuth
+// @Param        id path string true "Deal ID"
+// @Param        limit query int false "Page size (default 100, max 500)"
+// @Success      200  {object}  response.Response{data=[]audit.LogEntry}
+// @Failure      403  {object}  response.Response
+// @Failure      404  {object}  response.Response
+// @Router       /deals/{id}/audit-log [get]
+func (h *DealHandler) GetAuditLog(c *gin.Context) {
+	id := c.Param("id")
+	tenantID, err := context.GetTenantID(c.Request.Context())
+	if err != nil {
+		response.Forbidden(c, "tenant context required")
+		return
+	}
+	brokerID, _, err := h.scopedBrokerID(c)
+	if err != nil {
+		response.Unauthorized(c, "unauthorized")
+		return
+	}
+	// Re-use the existing access check: if the requester can't see the deal,
+	// they can't see its audit trail either. GetByID returns NotFound on a
+	// permission miss, which is what we want — leaks no existence info.
+	if _, err := h.service.GetByID(c.Request.Context(), tenantID, id, brokerID); err != nil {
+		response.NotFound(c, err.Error())
+		return
+	}
+
+	limit := 0
+	if raw := c.Query("limit"); raw != "" {
+		if n, perr := strconv.Atoi(raw); perr == nil {
+			limit = n
+		}
+	}
+
+	entries, err := audit.ListByEntity(c.Request.Context(), tenantID, "Deal", id, limit)
+	if err != nil {
+		response.InternalServerError(c, "failed to load audit log: "+err.Error())
+		return
+	}
+	response.Success(c, "Audit log retrieved", entries)
 }
 
 // UpdateStatus godoc

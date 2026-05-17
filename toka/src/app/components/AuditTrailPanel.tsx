@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import {
  X,
  Clock,
@@ -22,6 +23,8 @@ import { clsx } from "clsx";
 import { useCRM, AuditLogEntry } from "../context/CRMContext";
 import { ExpandableSidePanel } from "./ExpandableSidePanel";
 import { apiLeadStatusToLeadStatus } from "../lib/leads/mappers";
+import { dealAuditLogQueryKey, fetchDealAuditLog } from "../queries/deals";
+import type { DealAuditLogEntry } from "../services/deal.service";
 
 interface AuditTrailPanelProps {
  entityId?: string;
@@ -92,6 +95,52 @@ const formatAuditValue = (field: string, value: string) => {
  return value;
 };
 
+// Map backend `audit.LogEntry.action` strings to the frontend's
+// AuditLogEntry.action enum used by the timeline icons/colors.
+function mapServerActionToLocalAction(action: string): AuditLogEntry["action"] {
+ const a = (action || "").toLowerCase();
+ if (a === "create" || a.endsWith(".created")) return "criacao";
+ if (a === "delete" || a === "soft_delete" || a.endsWith(".deleted")) return "exclusao";
+ if (a.includes("status") || a.endsWith(".status_changed")) return "status_change";
+ return "edicao";
+}
+
+// Convert a server audit row into the AuditLogEntry shape the timeline
+// renders. The diff is reconstructed by walking the union of before/after
+// keys — same approach pkg/audit.Diff takes, just in TS.
+function mapServerEntryToLocal(entry: DealAuditLogEntry): AuditLogEntry {
+ const before = entry.before ?? {};
+ const after = entry.after ?? {};
+ const keys = new Set<string>([...Object.keys(before), ...Object.keys(after)]);
+ const changes: AuditLogEntry["changes"] = [];
+ for (const field of keys) {
+   const oldValue = before[field];
+   const newValue = after[field];
+   if (JSON.stringify(oldValue) === JSON.stringify(newValue)) continue;
+   changes.push({
+     field,
+     oldValue: oldValue == null ? "" : String(oldValue),
+     newValue: newValue == null ? "" : String(newValue),
+   });
+ }
+ // Always surface at least the action itself so an empty diff (e.g. a
+ // delete with no captured snapshot) still renders something meaningful.
+ if (changes.length === 0) {
+   changes.push({ field: "acao", oldValue: "", newValue: entry.action });
+ }
+ return {
+   id: entry.id,
+   entityType: "deal",
+   entityId: entry.entity_id,
+   action: mapServerActionToLocalAction(entry.action),
+   changes,
+   timestamp: entry.created_at,
+   // actor_id is a uuid; the username enrichment is a follow-up. Showing
+   // the id keeps the data faithful instead of inventing a label.
+   user: entry.actor_id || entry.actor_type || "Sistema",
+ };
+}
+
 function formatTimestamp(ts: string): { date: string; time: string; relative: string } {
  const d = new Date(ts);
  const date = d.toLocaleDateString("pt-BR", {
@@ -129,7 +178,26 @@ export function AuditTrailPanel({ entityId, entityLabel, entityType, onClose }: 
  const [dateTo, setDateTo] = useState("");
  const [showDateFilter, setShowDateFilter] = useState(false);
 
- const allEntries = getAuditLog(entityId, entityType);
+ // Deal-scoped views consume the persisted `audit.events` table via
+ // GET /deals/:id/audit-log so the trail survives reloads and contains
+ // entries from background services (signature webhooks, broker SLA).
+ // Other entity types still use the in-memory CRMContext log until
+ // those endpoints are added.
+ const isDealScoped = entityType === "deal" && !!entityId;
+ const serverAuditQuery = useQuery({
+   queryKey: dealAuditLogQueryKey(entityId || ""),
+   queryFn: () => fetchDealAuditLog(entityId!),
+   enabled: isDealScoped,
+ });
+
+ const localEntries = getAuditLog(entityId, entityType);
+ const serverEntries = useMemo<AuditLogEntry[]>(
+   () => (serverAuditQuery.data ?? []).map(mapServerEntryToLocal),
+   [serverAuditQuery.data],
+ );
+ // Server data wins when present. Fall back to in-memory entries during
+ // the rollout window so existing sessions don't lose their history.
+ const allEntries = isDealScoped && serverEntries.length > 0 ? serverEntries : localEntries;
  const filteredEntries = allEntries.filter((e) => {
  const matchesAction = actionFilter === "Todos" || e.action === actionFilter;
  const matchesEntityType = entityTypeFilter === "Todos" || e.entityType === entityTypeFilter;
