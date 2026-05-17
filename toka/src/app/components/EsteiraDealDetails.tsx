@@ -1,4 +1,5 @@
-import { useState, useEffect } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router";
 import { getMediaUrl } from "../lib/media";
 import { motion, AnimatePresence } from "motion/react";
@@ -6,12 +7,9 @@ import { Building, FileCheck, Loader2, PenTool, ShieldCheck, UploadCloud, UserPl
 import { clsx } from "clsx";
 import { EsteiraDeal, useCRM } from "../context/CRMContext";
 import { ExpandableSidePanel } from "./ExpandableSidePanel";
-import { dealService, DealDTO } from "../services/deal.service";
-import { contractService } from "../services/contract.service";
-import { Contract } from "../types";
+import { DealDTO } from "../services/deal.service";
 import { flags } from "../config/flags";
 import { PartiesPanel } from "./PartiesPanel";
-import { unwrapApiData } from "../services/api";
 import { toast } from "sonner";
 import { getImgproxyUrl } from "../services/imgproxy";
 import { ProposalTab } from "./esteira/ProposalTab";
@@ -20,6 +18,8 @@ import { AnalysisTab } from "./esteira/AnalysisTab";
 import { ContractTab } from "./esteira/ContractTab";
 import { ProposalSettingsDrawer } from "./esteira/ProposalSettingsDrawer";
 import { DealPanelSkeleton, PanelError } from "./esteira/PanelPrimitives";
+import { dealQueryKey, fetchDeal } from "../queries/deals";
+import { contractsKeys, fetchContractsByDeal } from "../queries/contracts";
 
 interface EsteiraDealDetailsProps {
   contract: EsteiraDeal;
@@ -30,79 +30,67 @@ type TabType = 'proposta' | 'partes' | 'documentacao' | 'analise' | 'contrato';
 
 export function EsteiraDealDetails({ contract, onClose }: EsteiraDealDetailsProps) {
   const [activeTab, setActiveTab] = useState<TabType>('proposta');
-  const [dealDetails, setDealDetails] = useState<DealDTO | null>(null);
-  const [latestContract, setLatestContract] = useState<Contract | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [fetchError, setFetchError] = useState<Error | null>(null);
   const [showSettings, setShowSettings] = useState(false);
   const { dealChecklists } = useCRM();
+  const queryClient = useQueryClient();
 
-  const fetchDetails = async () => {
-    // Skip fetching for mock IDs if they don't look like MongoDB ObjectIDs (24 hex chars)
-    // or just try and fail gracefully.
-    if (!contract.id) return;
+  // Mock IDs (created locally via the new-deal wizard before a backend ID is
+  // assigned) start with "NEG-" and shouldn't trigger a fetch — the deal does
+  // not exist server-side yet.
+  const isPersistedDeal = !!contract.id && !contract.id.startsWith('NEG-');
 
-    setLoading(true);
-    setFetchError(null);
-    try {
-      const response = await dealService.getById(contract.id);
-      const data = unwrapApiData<DealDTO>(response);
-      setDealDetails(data);
-    } catch (error) {
-      console.error("Erro ao buscar detalhes do negócio:", error);
-      const err = error instanceof Error ? error : new Error("Falha ao carregar detalhes do negócio.");
-      // Don't surface errors for mock data to avoid annoyance, but still mark
-      // fetchError so the panel renders an actionable retry state.
-      if (!contract.id.startsWith('NEG-')) {
-        toast.error("Não foi possível carregar os detalhes completos.");
-        setFetchError(err);
-      }
-    } finally {
-      setLoading(false);
-    }
-  };
+  const dealQuery = useQuery<DealDTO>({
+    queryKey: dealQueryKey(contract.id),
+    queryFn: () => fetchDeal(contract.id),
+    enabled: isPersistedDeal,
+  });
+  const dealDetails = dealQuery.data ?? null;
+  const loading = dealQuery.isFetching;
+  const fetchError = dealQuery.isError ? (dealQuery.error as Error) : null;
 
+  // Surface a one-shot toast on transitions from success → error so the user
+  // notices stale data, without spamming on every retry attempt.
+  const lastErrorRef = useRef<unknown>(null);
   useEffect(() => {
-    fetchDetails();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [contract.id]);
+    if (!isPersistedDeal) return;
+    if (dealQuery.isError && dealQuery.error !== lastErrorRef.current) {
+      lastErrorRef.current = dealQuery.error;
+      toast.error("Não foi possível carregar os detalhes completos.");
+    }
+    if (!dealQuery.isError) {
+      lastErrorRef.current = null;
+    }
+  }, [dealQuery.error, dealQuery.isError, isPersistedDeal]);
 
   // Fetch the contract alongside the deal so the "Assinatura" tab badge can
   // reflect the source-of-truth signature state (contract.status === SIGNED)
   // even when the deal.signers projection lags behind Clicksign webhooks.
-  useEffect(() => {
-    if (!contract.id) return;
-    let cancelled = false;
-    contractService
-      .listByDeal(contract.id)
-      .then((list) => {
-        if (cancelled) return;
-        // Pick the latest contract (last created) — matches what ContractTab uses.
-        const sorted = [...(list ?? [])].sort((a, b) => {
-          const aTs = a.created_at ? new Date(a.created_at).getTime() : 0;
-          const bTs = b.created_at ? new Date(b.created_at).getTime() : 0;
-          return bTs - aTs;
-        });
-        setLatestContract(sorted[0] ?? null);
-      })
-      .catch(() => {
-        if (!cancelled) setLatestContract(null);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [contract.id]);
+  const contractsQuery = useQuery({
+    queryKey: contractsKeys.byDeal(contract.id),
+    queryFn: () => fetchContractsByDeal(contract.id),
+    enabled: isPersistedDeal,
+  });
+  const latestContract = useMemo(() => {
+    const list = contractsQuery.data ?? [];
+    if (list.length === 0) return null;
+    // Pick the latest contract (last created) — matches what ContractTab uses.
+    const sorted = [...list].sort((a, b) => {
+      const aTs = a.created_at ? new Date(a.created_at).getTime() : 0;
+      const bTs = b.created_at ? new Date(b.created_at).getTime() : 0;
+      return bTs - aTs;
+    });
+    return sorted[0] ?? null;
+  }, [contractsQuery.data]);
 
   const refreshDetails = async () => {
     if (!contract.id) return;
-    try {
-      const response = await dealService.getById(contract.id);
-      const data = unwrapApiData<DealDTO>(response);
-      setDealDetails(data);
-    } catch (error) {
-      console.error("Erro ao atualizar detalhes:", error);
-    }
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: dealQueryKey(contract.id) }),
+      queryClient.invalidateQueries({ queryKey: contractsKeys.byDeal(contract.id) }),
+    ]);
   };
+
+  const fetchDetails = refreshDetails;
 
   const formatCurrency = (val: number) => new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 }).format(val);
   const isMultiParty = !!(flags.multiPartyUI && dealDetails?.parties && dealDetails.parties.length > 0);

@@ -151,6 +151,86 @@ func Record(ctx context.Context, e Entry) {
 	}
 }
 
+// LogEntry is a stored row from audit.events. Returned by ListByEntity so
+// callers can render an audit trail without rebuilding the columns by
+// hand. Timestamps are RFC3339 strings to keep the JSON payload
+// predictable across the wire.
+type LogEntry struct {
+	ID         string         `json:"id"`
+	TenantID   string         `json:"tenant_id"`
+	ActorID    string         `json:"actor_id,omitempty"`
+	ActorType  string         `json:"actor_type"`
+	Action     string         `json:"action"`
+	EntityType string         `json:"entity_type"`
+	EntityID   string         `json:"entity_id"`
+	Before     map[string]any `json:"before,omitempty"`
+	After      map[string]any `json:"after,omitempty"`
+	Metadata   map[string]any `json:"metadata,omitempty"`
+	CreatedAt  string         `json:"created_at"`
+}
+
+// ListByEntity returns the audit trail for a single entity, newest first,
+// scoped to the active tenant. ServicePool bypasses RLS, so tenant
+// isolation is enforced explicitly here — callers MUST pass a non-empty
+// tenantID (the handler resolves it from the request context). limit
+// caps the page size; pass <=0 for the default of 100.
+func ListByEntity(ctx context.Context, tenantID, entityType, entityID string, limit int) ([]LogEntry, error) {
+	defaultMu.RLock()
+	r := defaultRecorder
+	defaultMu.RUnlock()
+	if r == nil || r.db == nil || r.db.ServicePool == nil {
+		return []LogEntry{}, nil
+	}
+	if tenantID == "" || entityType == "" || entityID == "" {
+		return []LogEntry{}, nil
+	}
+	if limit <= 0 || limit > 500 {
+		limit = 100
+	}
+
+	const query = `
+		SELECT id, tenant_id, actor_id, actor_type, action, entity_type, entity_id,
+		       before, after, metadata, created_at
+		  FROM audit.events
+		 WHERE tenant_id = $1::uuid AND entity_type = $2 AND entity_id = $3
+		 ORDER BY created_at DESC
+		 LIMIT $4
+	`
+	rows, err := r.db.ServicePool.Query(ctx, query, tenantID, entityType, entityID, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	out := make([]LogEntry, 0, limit)
+	for rows.Next() {
+		var (
+			rec                              LogEntry
+			actorID                          *string
+			beforeRaw, afterRaw, metadataRaw []byte
+			createdAt                        interface{}
+		)
+		if err := rows.Scan(
+			&rec.ID, &rec.TenantID, &actorID, &rec.ActorType,
+			&rec.Action, &rec.EntityType, &rec.EntityID,
+			&beforeRaw, &afterRaw, &metadataRaw, &createdAt,
+		); err != nil {
+			return nil, err
+		}
+		if actorID != nil {
+			rec.ActorID = *actorID
+		}
+		_ = json.Unmarshal(beforeRaw, &rec.Before)
+		_ = json.Unmarshal(afterRaw, &rec.After)
+		_ = json.Unmarshal(metadataRaw, &rec.Metadata)
+		if ts, ok := createdAt.(interface{ Format(string) string }); ok {
+			rec.CreatedAt = ts.Format("2006-01-02T15:04:05Z07:00")
+		}
+		out = append(out, rec)
+	}
+	return out, rows.Err()
+}
+
 // Snapshot picks the named fields from a struct (via JSON marshalling)
 // and returns them as a map suitable for Before/After. This keeps audit
 // blobs small and predictable instead of dumping the whole aggregate.

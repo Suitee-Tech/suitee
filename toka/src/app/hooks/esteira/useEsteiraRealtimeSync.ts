@@ -1,0 +1,89 @@
+import { useCallback } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
+import { dealQueryKey, dealsListQueryKey } from "../../queries/deals";
+import { useWsSubscription } from "../useWsSubscription";
+import type { WSEvent } from "../../lib/ws/wsManager";
+import { useAuth } from "../../context/AuthContext";
+import { getStageMeta } from "../../lib/dealStages";
+import type { DealStatus } from "../../services/deal.service";
+
+/**
+ * Translates operator-side websocket events into React Query cache
+ * invalidations for the Esteira Digital. Mount once at the top of the
+ * Esteira route tree.
+ *
+ * Backend → broadcast → invalidation map
+ * (toca-comm/internal/service/event_consumer.go uses
+ *  Hub.BroadcastEventToTenantInternal so role="cliente" doesn't receive
+ *  these events — they're scoped to admins/managers/brokers):
+ *
+ *   deal_created          ← deal.created
+ *   deal_status_changed   ← deal.status_changed
+ *   deal_contract_signed  ← deal.contract.signed
+ *   proposal_update       ← proposal.sent / proposal.responded
+ *   checklist_solicited   ← checklist.solicited
+ *   signature_update      ← signature.* (tenant-wide, see hub:BroadcastEventToTenant)
+ */
+export function useEsteiraRealtimeSync() {
+  const queryClient = useQueryClient();
+  const { user } = useAuth();
+  const currentUserId = user?.id;
+
+  const extractDealId = (payload: unknown): string | undefined => {
+    if (!payload || typeof payload !== "object") return undefined;
+    const id = (payload as { deal_id?: unknown }).deal_id;
+    return typeof id === "string" && id !== "" ? id : undefined;
+  };
+
+  const invalidateDealScope = useCallback(
+    (dealId?: string) => {
+      if (dealId) {
+        queryClient.invalidateQueries({ queryKey: dealQueryKey(dealId) });
+      }
+      queryClient.invalidateQueries({ queryKey: dealsListQueryKey() });
+    },
+    [queryClient],
+  );
+
+  const handleDealCreated = useCallback(
+    (_event: WSEvent) => {
+      queryClient.invalidateQueries({ queryKey: dealsListQueryKey() });
+    },
+    [queryClient],
+  );
+
+  const handleDealEvent = useCallback(
+    (event: WSEvent) => {
+      invalidateDealScope(extractDealId(event.payload));
+    },
+    [invalidateDealScope],
+  );
+
+  // Status changes are special — invalidate AND inform the operator when
+  // a teammate triggered the move (suppressed on the originating browser).
+  const handleDealStatusChanged = useCallback(
+    (event: WSEvent) => {
+      const payload = (event.payload ?? {}) as {
+        deal_id?: string;
+        actor_user_id?: string;
+        new_status?: DealStatus;
+      };
+      invalidateDealScope(payload.deal_id);
+      if (!payload.actor_user_id || !currentUserId) return;
+      if (payload.actor_user_id === currentUserId) return;
+      if (!payload.new_status) return;
+      const meta = getStageMeta(payload.new_status);
+      if (!meta) return;
+      toast.info(`Negócio movido para ${meta.label}`);
+    },
+    [currentUserId, invalidateDealScope],
+  );
+
+  useWsSubscription("deal_created", handleDealCreated);
+  useWsSubscription("deal_status_changed", handleDealStatusChanged);
+  useWsSubscription("deal_contract_signed", handleDealEvent);
+  useWsSubscription("proposal_update", handleDealEvent);
+  useWsSubscription("checklist_solicited", handleDealEvent);
+  useWsSubscription("signature_update", handleDealEvent);
+}

@@ -183,6 +183,12 @@ func (c *EventConsumer) Start(ctx context.Context) error {
 		}
 
 		_, err := c.msgService.EnsureChannelForDeal(ctx, payload.TenantID, payload.DealID, participants)
+		// Fan out to operators (admins/managers/brokers) so the Esteira
+		// Kanban can react to new deals without a manual refresh. Clients
+		// don't need this — they're already linked via the channel above.
+		if c.msgService != nil && c.msgService.Hub() != nil && payload.TenantID != "" {
+			c.msgService.Hub().BroadcastEventToTenantInternal(payload.TenantID, "deal_created", payload)
+		}
 		return err
 	})
 	if err != nil {
@@ -214,6 +220,10 @@ func (c *EventConsumer) Start(ctx context.Context) error {
 		}
 		if c.msgService != nil && c.msgService.Hub() != nil {
 			c.msgService.Hub().BroadcastEvent(payload.TenantID, payload.CustomerAccountIDs, "deal_status_changed", payload)
+			// Mirror to operators so the Esteira Digital reflects stage
+			// changes in real time. The client-targeted broadcast above
+			// only reaches role="cliente"; this one excludes them.
+			c.msgService.Hub().BroadcastEventToTenantInternal(payload.TenantID, "deal_status_changed", payload)
 		}
 		return nil
 	})
@@ -241,6 +251,11 @@ func (c *EventConsumer) Start(ctx context.Context) error {
 		}
 		if c.msgService != nil && c.msgService.Hub() != nil && len(payload.CustomerAccountIDs) > 0 {
 			c.msgService.Hub().BroadcastEvent(payload.TenantID, payload.CustomerAccountIDs, "proposal_update", payload)
+		}
+		// Operators always get a mirrored fan-out so the Esteira reflects
+		// new proposals even when no customer account is linked yet.
+		if c.msgService != nil && c.msgService.Hub() != nil && payload.TenantID != "" {
+			c.msgService.Hub().BroadcastEventToTenantInternal(payload.TenantID, "proposal_update", payload)
 		}
 		return nil
 	})
@@ -288,6 +303,12 @@ func (c *EventConsumer) Start(ctx context.Context) error {
 		}
 		if c.msgService != nil && c.msgService.Hub() != nil && len(recipients) > 0 {
 			c.msgService.Hub().BroadcastEvent(payload.TenantID, recipients, "proposal_update", payload)
+		}
+		// Tenant-wide fallback for admins/managers who aren't channel
+		// participants but still need to see proposal responses in the
+		// Esteira Digital.
+		if c.msgService != nil && c.msgService.Hub() != nil && payload.TenantID != "" {
+			c.msgService.Hub().BroadcastEventToTenantInternal(payload.TenantID, "proposal_update", payload)
 		}
 		return nil
 	})
@@ -708,6 +729,11 @@ func (c *EventConsumer) Start(ctx context.Context) error {
 		if c.msgService != nil && c.msgService.Hub() != nil && len(payload.CustomerAccountIDs) > 0 {
 			c.msgService.Hub().BroadcastEvent(payload.TenantID, payload.CustomerAccountIDs, "deal_contract_signed", payload)
 		}
+		// Operators always get the contract-signed event so the Esteira
+		// "Assinatura" tab badge updates without waiting for a refetch.
+		if c.msgService != nil && c.msgService.Hub() != nil && payload.TenantID != "" {
+			c.msgService.Hub().BroadcastEventToTenantInternal(payload.TenantID, "deal_contract_signed", payload)
+		}
 		for _, accountID := range payload.CustomerAccountIDs {
 			data := map[string]interface{}{"tenant_id": payload.TenantID, "deal_id": payload.DealID, "contract_id": payload.ContractID}
 			dedupID := events.DeriveNotificationID(evt.EventID(), accountID, "contract_signed", payload.ContractID)
@@ -738,6 +764,9 @@ func (c *EventConsumer) Start(ctx context.Context) error {
 		}
 		if c.msgService != nil && c.msgService.Hub() != nil {
 			c.msgService.Hub().BroadcastEvent(payload.TenantID, []string{payload.CustomerAccountID}, "checklist_solicited", payload)
+			// Operators on the Esteira need to see the document request
+			// land in the "Documentos" tab in real time.
+			c.msgService.Hub().BroadcastEventToTenantInternal(payload.TenantID, "checklist_solicited", payload)
 		}
 		data := map[string]interface{}{"tenant_id": payload.TenantID, "deal_id": payload.DealID, "item_id": payload.ItemID}
 		dedupID := events.DeriveNotificationID(evt.EventID(), payload.CustomerAccountID, "checklist_solicited", payload.ItemID)

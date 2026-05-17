@@ -43,22 +43,36 @@ import { EmptyState } from "../components/ui/EmptyState";
 import { Badge } from "../components/ui/badge";
 import { Can } from "../../lib/permissions/Can";
 import { useIsAtLeastMd } from "../hooks/useMediaQuery";
+import { useEsteiraRealtimeSync } from "../hooks/esteira/useEsteiraRealtimeSync";
+import { useWsConnectionState } from "../hooks/useWsConnectionState";
+import { ALL_STAGE_METAS, MAIN_STAGE_METAS, type StageMeta } from "../lib/dealStages";
 
-const STAGES: { id: DealStage; label: string; icon: any; colorClass: string; bgClass: string }[] = [
- { id: 'Em Negociação', label: 'Em Negociação', icon: ArrowRightLeft, colorClass: 'text-muted-foreground', bgClass: 'bg-muted' },
- { id: 'Proposta', label: 'Proposta', icon: FileCheck, colorClass: 'text-primary-500', bgClass: 'bg-primary-50' },
- { id: 'Análise', label: 'Análise (Doc)', icon: UploadCloud, colorClass: 'text-status-warning', bgClass: 'bg-status-warning-soft' },
- { id: 'Contrato', label: 'Contrato', icon: PenTool, colorClass: 'text-stage-contract', bgClass: 'bg-stage-contract/10' },
- { id: 'Concluído', label: 'Concluído', icon: CheckCircle2, colorClass: 'text-status-ok', bgClass: 'bg-status-ok-soft' }
-];
+// Stage descriptors derived from the canonical `lib/dealStages.ts`. The local
+// `id` aliases the PT-BR label used by `EsteiraDeal.stage` so existing Kanban
+// filters (`c.stage === stage.id`) keep working unchanged.
+type EsteiraStageDescriptor = { id: DealStage; label: string; icon: StageMeta['icon']; colorClass: string; bgClass: string };
 
-const ALL_STAGES = [...STAGES, { id: 'Perdido', label: 'Perdido', icon: XCircle, colorClass: 'text-status-critical', bgClass: 'bg-status-critical-soft' }] as { id: DealStage; label: string; icon: any; colorClass: string; bgClass: string }[];
+const toEsteiraStage = (meta: StageMeta): EsteiraStageDescriptor => ({
+ id: meta.label as DealStage,
+ // The Análise column is visually labeled "Análise (Doc)" in the kanban
+ // header to clarify it's the documentation review step; the canonical label
+ // ("Análise") remains the underlying DealStage identifier.
+ label: meta.key === 'ANALYSIS' ? 'Análise (Doc)' : meta.label,
+ icon: meta.icon,
+ colorClass: meta.colorClass,
+ bgClass: meta.bgClass,
+});
+
+const STAGES: EsteiraStageDescriptor[] = MAIN_STAGE_METAS.map(toEsteiraStage);
+const ALL_STAGES: EsteiraStageDescriptor[] = ALL_STAGE_METAS.map(toEsteiraStage);
 
 const ITEM_TYPE = 'CONTRACT_CARD';
 
 function EsteiraBoard() {
  const { deals, moveDeal, deleteDeal } = useCRM();
  const isAtLeastMd = useIsAtLeastMd();
+ const wsConnected = useWsConnectionState();
+ useEsteiraRealtimeSync();
  const [esteiraView, setEsteiraView] = useViewPreferences<{
  viewMode: 'kanban' | 'list';
  filterType: 'Todos' | 'Venda' | 'Locação';
@@ -135,7 +149,21 @@ function EsteiraBoard() {
  <div className="flex-none px-6 py-4 lg:px-8 border-b border-border bg-card z-10">
  <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
  <div>
+ <div className="flex items-center gap-2">
  <h1 className="text-2xl font-bold text-foreground tracking-tight font-sans">Esteira Digital</h1>
+ <span
+ className={clsx(
+ "inline-flex items-center gap-1.5 text-micro font-medium px-2 py-0.5 rounded-full border",
+ wsConnected
+ ? "bg-status-ok-soft text-status-ok border-status-ok/20"
+ : "bg-muted text-muted-foreground border-border"
+ )}
+ title={wsConnected ? "Atualizações em tempo real ativas" : "Sem conexão em tempo real — eventos chegarão após o reconnect"}
+ >
+ <span className={clsx("w-1.5 h-1.5 rounded-full", wsConnected ? "bg-status-ok animate-pulse" : "bg-muted-foreground")} />
+ {wsConnected ? "ao vivo" : "offline"}
+ </span>
+ </div>
  <p className="text-sm text-muted-foreground mt-1">Gestão de propostas, due diligence e assinaturas.</p>
  </div>
  <div className="flex flex-col sm:flex-row items-center gap-3 w-full sm:w-auto">
