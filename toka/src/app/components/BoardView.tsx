@@ -2,10 +2,10 @@ import { useMemo } from "react";
 import { useDrag, useDrop } from "react-dnd";
 import { motion, AnimatePresence } from "motion/react";
 import { useNavigate } from "react-router";
-import { 
- MoreHorizontal, 
- MessageCircle, 
- Phone, 
+import {
+ MoreHorizontal,
+ MessageCircle,
+ Phone,
  Calendar,
  Wallet,
  Building2,
@@ -13,15 +13,14 @@ import {
  Edit2,
  Mail,
  User,
- ShoppingBag,
- Key,
- Home
 } from "lucide-react";
 import { Lead, LeadStatus, resolvePropertyDisplay } from "../data";
 import { Agent, useCRM } from "../context/CRMContext";
 import { Avatar, AvatarImage, AvatarFallback } from "./ui/avatar";
 import { getAvatarThumbUrl } from "../lib/media";
 import { LeadAssigneePicker } from "./LeadAssigneePicker";
+import { formatBRL } from "../lib/leads/format";
+import { getLeadTypeDetails } from "../lib/leads/labels";
 
 interface BoardViewProps {
  leads: Lead[];
@@ -32,26 +31,9 @@ interface BoardViewProps {
  onAssignLead: (leadId: string, agentId: string) => void;
 }
 
-const getLeadTypeDetails = (type?: string) => {
- // Lead type colors map to semantic stage tokens — they share the visual
- // language with the deal pipeline so users learn the palette once.
- switch (type) {
- case 'captacao': return { label: 'Captação', icon: Building2, color: 'bg-status-ok-soft text-status-ok border-status-ok/20' };
- case 'compra_venda': return { label: 'Compra e Venda', icon: ShoppingBag, color: 'bg-stage-proposal/10 text-stage-proposal border-stage-proposal/20' };
- case 'locacao': return { label: 'Locação', icon: Key, color: 'bg-stage-contract/10 text-stage-contract border-stage-contract/20' };
- default: return { label: 'Geral', icon: Home, color: 'bg-muted text-foreground border-border' };
- }
-};
-
 const ItemTypes = {
  CARD: "card",
 };
-
-const currencyFormatter = new Intl.NumberFormat("pt-BR", {
- style: "currency",
- currency: "BRL",
- maximumFractionDigits: 0,
-});
 
 // Lead funnel column colors. Universal outcomes (Convertido, Perdido) use the
 // shared status tokens; intermediate stages keep distinctive colors so the
@@ -136,40 +118,41 @@ function Column({
  }));
 
  const totalBudget = leads.reduce((acc: number, l: Lead) => acc + l.budget, 0);
- const formattedBudget = currencyFormatter.format(totalBudget);
+ const formattedBudget = formatBRL(totalBudget);
 
  return (
- <div 
+ <section
  ref={dropRef as unknown as React.Ref<HTMLDivElement>}
+ aria-label={`Coluna ${column.label}, ${leads.length} ${leads.length === 1 ? "lead" : "leads"}`}
  className={`flex flex-col flex-shrink-0 w-80 bg-muted/50 rounded-xl border-2 border-dashed transition-colors
  ${isOver ? "border-primary-400 bg-primary-50/50" : "border-border bg-muted/50"}`}
  >
  <div className={`flex items-center justify-between p-4 border-b border-border/60 rounded-t-xl bg-muted`}>
  <div className="flex items-center gap-2">
- <span className={`w-2.5 h-2.5 rounded-full ${column.bg} ring-2 ring-white`}></span>
+ <span className={`w-2.5 h-2.5 rounded-full ${column.bg} ring-2 ring-white`} aria-hidden="true"></span>
  <h3 className="font-semibold text-foreground">{column.label}</h3>
- <span className="flex items-center justify-center bg-muted text-muted-foreground text-xs font-medium w-6 h-6 rounded-full ml-1">
+ <span className="flex items-center justify-center bg-muted text-muted-foreground text-xs font-medium w-6 h-6 rounded-full ml-1" aria-hidden="true">
  {leads.length}
  </span>
  </div>
- <button className="text-muted-foreground hover:text-muted-foreground">
- <MoreHorizontal className="w-5 h-5" />
+ <button type="button" aria-label={`Mais ações na coluna ${column.label}`} className="text-muted-foreground hover:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary-500 rounded">
+ <MoreHorizontal className="w-5 h-5" aria-hidden="true" />
  </button>
  </div>
- 
+
  <div className="px-4 py-2 flex items-center justify-between text-xs text-muted-foreground font-medium border-b border-border/50 bg-muted/50">
- <span>VGV Previsto:</span>
+ <span>Valor previsto:</span>
  <span className="text-foreground">{formattedBudget}</span>
  </div>
 
- <div className="flex-1 overflow-y-auto p-4 space-y-4">
+ <ul role="list" className="flex-1 overflow-y-auto p-4 space-y-4">
  <AnimatePresence>
  {leads.map((lead: Lead) => (
  <Card key={lead.id} lead={lead} column={column} user={user} agentById={agentById} agents={agents} canAssign={canAssign} onAssignLead={onAssignLead} />
  ))}
  </AnimatePresence>
- </div>
- </div>
+ </ul>
+ </section>
  );
 }
 
@@ -200,7 +183,7 @@ function Card({
  }),
  }));
 
- const formattedValue = currencyFormatter.format(lead.budget);
+ const formattedValue = formatBRL(lead.budget);
 
  const agent = lead.agentId ? agentById[lead.agentId] : undefined;
  const assignedAgent = agent || (lead.agentId === user?.id ? { id: user.id, name: user.fullname || `${user.firstname || ''} ${user.lastname || ''}`.trim() || 'Você', role: user.role || 'Corretor', avatar: user.avatar_url || '' } : undefined);
@@ -208,15 +191,16 @@ function Card({
  const TypeIcon = leadTypeDetails.icon;
 
  return (
- <motion.div
+ <motion.li
  layout
  layoutId={lead.id}
  initial={{ opacity: 0, y: 10 }}
  animate={{ opacity: 1, y: 0 }}
  exit={{ opacity: 0, scale: 0.95 }}
- ref={dragRef as unknown as React.Ref<HTMLDivElement>}
- className={`group bg-card p-4 rounded-xl border shadow-sm cursor-grab active:cursor-grabbing hover:shadow-md transition-shadow
- ${isDragging ? "opacity-40" : "opacity-100"} 
+ ref={dragRef as unknown as React.Ref<HTMLLIElement>}
+ aria-label={`Card do lead ${lead.name}, status ${column.label}`}
+ className={`group bg-card p-4 rounded-xl border shadow-sm cursor-grab active:cursor-grabbing hover:shadow-md transition-shadow list-none
+ ${isDragging ? "opacity-40" : "opacity-100"}
  ${column.border}`}
  >
  <div 
@@ -294,6 +278,6 @@ function Card({
  </button>
  </div>
  </div>
- </motion.div>
+ </motion.li>
  );
 }

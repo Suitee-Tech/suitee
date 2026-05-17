@@ -5,6 +5,21 @@ import (
 	"time"
 )
 
+// LeadExpectedVersion is the optional optimistic-locking token sent by clients
+// via the If-Match header. UpdatedSeq is preferred when present (Wave 1.6
+// onwards) and is sub-nanosecond safe. UpdatedAt is accepted for backward
+// compatibility with clients written before the seq column existed.
+type LeadExpectedVersion struct {
+	UpdatedAt  *time.Time
+	UpdatedSeq *int64
+}
+
+// HasCheck reports whether the caller wants the repository to enforce a
+// concurrency check. Nil or all-zero fields mean "no check".
+func (v *LeadExpectedVersion) HasCheck() bool {
+	return v != nil && (v.UpdatedAt != nil || v.UpdatedSeq != nil)
+}
+
 type LeadFilter struct {
 	Limit  int64
 	Offset int64
@@ -78,7 +93,7 @@ type Repository interface {
 	GetByDisplayID(ctx context.Context, tenantID, displayID string) (*Lead, error)
 	ListByAccountID(ctx context.Context, tenantID, accountID string, limit int64) ([]*Lead, error)
 	Update(ctx context.Context, l *Lead) error
-	Patch(ctx context.Context, leadID, tenantID string, expectedUpdatedAt *time.Time, updates map[string]interface{}) (*Lead, bool, error)
+	Patch(ctx context.Context, leadID, tenantID string, expected *LeadExpectedVersion, updates map[string]interface{}) (*Lead, bool, error)
 	AssignBrokerIfUnassigned(ctx context.Context, leadID, tenantID, brokerID, details string) (bool, error)
 	Delete(ctx context.Context, id string) error
 	List(ctx context.Context, tenantID string, filter LeadFilter) ([]*Lead, int64, error)

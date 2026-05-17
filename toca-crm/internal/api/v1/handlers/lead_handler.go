@@ -18,6 +18,41 @@ import (
 // Force usage of lead package for Swagger
 var _ = lead.Lead{}
 
+const (
+	// DefaultLeadListLimit is returned when the client omits ?limit.
+	DefaultLeadListLimit int64 = 25
+	// MaxLeadListLimit caps the maximum number of leads returned in a single list call.
+	// Tenant-scope queries are further restricted to MaxTenantScopeLimit.
+	MaxLeadListLimit int64 = 100
+	// MaxTenantScopeLimit caps tenant-wide listings to keep payloads bounded.
+	MaxTenantScopeLimit int64 = 10
+)
+
+// ParseLeadListLimit normalizes a client-supplied ?limit value for the /leads
+// list endpoint. An empty raw value yields the default. Values below 1 or
+// above MaxLeadListLimit produce a non-empty error message and a zero limit.
+// Tenant-scope queries are silently capped at MaxTenantScopeLimit.
+func ParseLeadListLimit(scope, raw string) (int64, string) {
+	if raw == "" {
+		limit := DefaultLeadListLimit
+		if scope == "tenant" && limit > MaxTenantScopeLimit {
+			limit = MaxTenantScopeLimit
+		}
+		return limit, ""
+	}
+	limit, err := strconv.ParseInt(raw, 10, 64)
+	if err != nil || limit < 1 {
+		return 0, "invalid limit value"
+	}
+	if limit > MaxLeadListLimit {
+		return 0, fmt.Sprintf("limit exceeds maximum of %d", MaxLeadListLimit)
+	}
+	if scope == "tenant" && limit > MaxTenantScopeLimit {
+		limit = MaxTenantScopeLimit
+	}
+	return limit, ""
+}
+
 type LeadHandler struct {
 	service         *service.LeadService
 	rouletteService *service.LeadRouletteService
@@ -114,7 +149,7 @@ func (h *LeadHandler) Create(c *gin.Context) {
 		_, _ = h.rouletteService.AssignByRoulette(c.Request.Context(), l, "")
 	}
 
-	c.Header("ETag", l.UpdatedAt.Format(time.RFC3339Nano))
+	c.Header("ETag", formatLeadETag(l))
 	response.Created(c, "Lead created successfully", dto.MapLeadToDTO(l))
 }
 
@@ -160,7 +195,27 @@ func (h *LeadHandler) Patch(c *gin.Context) {
 	h.applyLeadPatch(c)
 }
 
-func parseIfMatchUpdatedAt(v string) *time.Time {
+// formatLeadETag renders a weak ETag combining the monotonic updated_seq with
+// the legacy nano-second timestamp. The seq prefix is what the repository
+// actually enforces on PATCH; the timestamp is kept inside the token so
+// pre-1.6 clients that round-trip the value still see a value that the
+// parser accepts.
+func formatLeadETag(l *lead.Lead) string {
+	if l == nil {
+		return ""
+	}
+	return fmt.Sprintf(`W/"%d:%s"`, l.UpdatedSeq, l.UpdatedAt.UTC().Format(time.RFC3339Nano))
+}
+
+// parseIfMatchLead extracts the optimistic-locking expectation from an
+// If-Match header. It accepts three formats for backward compatibility:
+//   - RFC3339Nano timestamp (pre-1.6 clients)
+//   - W/"<seq>:<rfc3339nano>" (1.6+ clients)
+//   - W/"<seq>"               (future minimal form)
+//
+// Returns nil when the header is empty or unparseable; callers should treat
+// a nil result as "no concurrency check requested".
+func parseIfMatchLead(v string) *lead.LeadExpectedVersion {
 	s := strings.TrimSpace(v)
 	if s == "" {
 		return nil
@@ -172,11 +227,34 @@ func parseIfMatchUpdatedAt(v string) *time.Time {
 	if s == "" {
 		return nil
 	}
+	out := &lead.LeadExpectedVersion{}
+	// Try the legacy formats first (RFC3339Nano contains ':' which would
+	// confuse the strings.Cut below).
 	if t, err := time.Parse(time.RFC3339Nano, s); err == nil {
-		return &t
+		out.UpdatedAt = &t
+		return out
 	}
 	if t, err := time.Parse(time.RFC3339, s); err == nil {
-		return &t
+		out.UpdatedAt = &t
+		return out
+	}
+	// Combined `seq:rfc3339nano` form — split on the FIRST ':' only.
+	if body, tail, hasTail := strings.Cut(s, ":"); hasTail {
+		if seq, err := strconv.ParseInt(body, 10, 64); err == nil {
+			out.UpdatedSeq = &seq
+		}
+		if t, err := time.Parse(time.RFC3339Nano, tail); err == nil {
+			out.UpdatedAt = &t
+		}
+		if out.HasCheck() {
+			return out
+		}
+		return nil
+	}
+	// Minimal seq-only form.
+	if seq, err := strconv.ParseInt(s, 10, 64); err == nil {
+		out.UpdatedSeq = &seq
+		return out
 	}
 	return nil
 }
@@ -245,7 +323,7 @@ func (h *LeadHandler) applyLeadPatch(c *gin.Context) {
 		updates["Qualification"] = req.Qualification
 	}
 
-	expected := parseIfMatchUpdatedAt(c.GetHeader("If-Match"))
+	expected := parseIfMatchLead(c.GetHeader("If-Match"))
 	updated, ok, err := h.service.Patch(c.Request.Context(), id, tenantID, expected, updates)
 	if err != nil {
 		response.InternalServerError(c, err.Error())
@@ -271,7 +349,7 @@ func (h *LeadHandler) applyLeadPatch(c *gin.Context) {
 // @Accept       json
 // @Produce      json
 // @Security     BearerAuth
-// @Param        limit query int false "Limit"
+// @Param        limit query int false "Limit (default 25, max 100, tenant scope max 10)"
 // @Param        offset query int false "Offset"
 // @Param        status query string false "Status"
 // @Param        search query string false "Search"
@@ -283,9 +361,11 @@ func (h *LeadHandler) applyLeadPatch(c *gin.Context) {
 // @Router       /leads [get]
 func (h *LeadHandler) List(c *gin.Context) {
 	scope := c.DefaultQuery("scope", "broker")
-	limit, _ := strconv.ParseInt(c.DefaultQuery("limit", "10"), 10, 64)
-	if scope == "tenant" && limit > 10 {
-		limit = 10
+	c.Header("X-Max-Limit", strconv.FormatInt(MaxLeadListLimit, 10))
+	limit, errMsg := ParseLeadListLimit(scope, c.Query("limit"))
+	if errMsg != "" {
+		response.ValidationError(c, errMsg)
+		return
 	}
 
 	// Handle pagination: use offset if provided, otherwise calculate from page
@@ -642,7 +722,7 @@ func (h *LeadHandler) GetByEmail(c *gin.Context) {
 		return
 	}
 
-	c.Header("ETag", l.UpdatedAt.Format(time.RFC3339Nano))
+	c.Header("ETag", formatLeadETag(l))
 	response.Success(c, "Lead retrieved successfully", dto.MapLeadToDTO(l))
 }
 
@@ -665,7 +745,7 @@ func (h *LeadHandler) GetByPhone(c *gin.Context) {
 		return
 	}
 
-	c.Header("ETag", l.UpdatedAt.Format(time.RFC3339Nano))
+	c.Header("ETag", formatLeadETag(l))
 	response.Success(c, "Lead retrieved successfully", dto.MapLeadToDTO(l))
 }
 
@@ -688,7 +768,7 @@ func (h *LeadHandler) GetByDisplayID(c *gin.Context) {
 		return
 	}
 
-	c.Header("ETag", l.UpdatedAt.Format(time.RFC3339Nano))
+	c.Header("ETag", formatLeadETag(l))
 	response.Success(c, "Lead retrieved successfully", dto.MapLeadToDTO(l))
 }
 
@@ -710,7 +790,7 @@ func (h *LeadHandler) GetByID(c *gin.Context) {
 		response.NotFound(c, err.Error())
 		return
 	}
-	c.Header("ETag", l.UpdatedAt.Format(time.RFC3339Nano))
+	c.Header("ETag", formatLeadETag(l))
 	response.Success(c, "Lead retrieved successfully", dto.MapLeadToDTO(l))
 }
 

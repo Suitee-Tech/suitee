@@ -143,6 +143,9 @@ func (s *LeadRouletteService) UpdateConfig(ctx context.Context, tenantID string,
 	if req.Escalation != nil {
 		cfg.Escalation = req.Escalation
 	}
+	if req.MaxEscalations != nil {
+		cfg.MaxEscalations = *req.MaxEscalations
+	}
 	if req.NotifChannels != nil {
 		cfg.NotifChannels = req.NotifChannels
 	}
@@ -216,6 +219,9 @@ func (s *LeadRouletteService) UpdateConfig(ctx context.Context, tenantID string,
 		}
 		if req.Escalation != nil && !reflect.DeepEqual(before.Escalation, cfg.Escalation) {
 			diff["escalation"] = map[string]interface{}{"before": before.Escalation, "after": cfg.Escalation}
+		}
+		if req.MaxEscalations != nil && before.MaxEscalations != cfg.MaxEscalations {
+			diff["max_escalations"] = map[string]interface{}{"before": before.MaxEscalations, "after": cfg.MaxEscalations}
 		}
 		if req.NotifChannels != nil && !reflect.DeepEqual(before.NotifChannels, cfg.NotifChannels) {
 			diff["notif_channels"] = map[string]interface{}{"before": before.NotifChannels, "after": cfg.NotifChannels}

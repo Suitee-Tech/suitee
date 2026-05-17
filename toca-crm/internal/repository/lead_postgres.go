@@ -137,11 +137,22 @@ func (r *leadPostgresRepository) ListByAccountID(ctx context.Context, tenantID, 
 func (r *leadPostgresRepository) Update(ctx context.Context, l *lead.Lead) error {
 	l.UpdatedAt = time.Now()
 	metadata, _ := json.Marshal(l)
-	_, err := r.db.ExecContext(ctx, "UPDATE crm.leads SET metadata = $1, updated_at = NOW() WHERE id = $2 AND deleted_at IS NULL", string(metadata), l.ID)
-	return err
+	var newSeq int64
+	err := r.db.QueryRowContext(ctx,
+		"UPDATE crm.leads SET metadata = $1, updated_at = NOW(), updated_seq = updated_seq + 1 WHERE id = $2 AND deleted_at IS NULL RETURNING updated_seq",
+		string(metadata), l.ID,
+	).Scan(&newSeq)
+	if err == sql.ErrNoRows {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	l.UpdatedSeq = newSeq
+	return nil
 }
 
-func (r *leadPostgresRepository) Patch(ctx context.Context, leadID, tenantID string, expectedUpdatedAt *time.Time, updates map[string]interface{}) (*lead.Lead, bool, error) {
+func (r *leadPostgresRepository) Patch(ctx context.Context, leadID, tenantID string, expected *lead.LeadExpectedVersion, updates map[string]interface{}) (*lead.Lead, bool, error) {
 	if leadID == "" || tenantID == "" {
 		return nil, false, fmt.Errorf("lead_id and tenant_id are required")
 	}
@@ -153,7 +164,7 @@ func (r *leadPostgresRepository) Patch(ctx context.Context, leadID, tenantID str
 		return l, true, nil
 	}
 
-	args := make([]any, 0, len(updates)+4)
+	args := make([]any, 0, len(updates)+5)
 	argN := 1
 	expr := "metadata"
 
@@ -187,14 +198,27 @@ func (r *leadPostgresRepository) Patch(ctx context.Context, leadID, tenantID str
 	argN++
 
 	where := fmt.Sprintf("WHERE id = $%d AND tenant_id = $%d AND deleted_at IS NULL", idArg, tenantArg)
-	if expectedUpdatedAt != nil {
-		expArg := argN
-		args = append(args, *expectedUpdatedAt)
-		where += fmt.Sprintf(" AND updated_at = $%d", expArg)
+	if expected != nil {
+		if expected.UpdatedSeq != nil {
+			expArg := argN
+			args = append(args, *expected.UpdatedSeq)
+			where += fmt.Sprintf(" AND updated_seq = $%d", expArg)
+			argN++
+		}
+		if expected.UpdatedAt != nil {
+			expArg := argN
+			args = append(args, *expected.UpdatedAt)
+			where += fmt.Sprintf(" AND updated_at = $%d", expArg)
+			argN++
+		}
 	}
 
 	var metadata []byte
-	err := r.db.QueryRowContext(ctx, "UPDATE crm.leads SET metadata = "+expr+", updated_at = NOW() "+where+" RETURNING metadata", args...).Scan(&metadata)
+	var newSeq int64
+	err := r.db.QueryRowContext(ctx,
+		"UPDATE crm.leads SET metadata = "+expr+", updated_at = NOW(), updated_seq = updated_seq + 1 "+where+" RETURNING metadata, updated_seq",
+		args...,
+	).Scan(&metadata, &newSeq)
 	if err != nil {
 		if err == sql.ErrNoRows {
 			return nil, false, nil
@@ -207,6 +231,7 @@ func (r *leadPostgresRepository) Patch(ctx context.Context, leadID, tenantID str
 		return nil, false, err
 	}
 	l.UpdatedAt = now
+	l.UpdatedSeq = newSeq
 	return &l, true, nil
 }
 

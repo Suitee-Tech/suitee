@@ -8,6 +8,10 @@ import (
 
 type DistMethod string
 
+// DefaultMaxEscalations is the cap used when RouletteConfig.MaxEscalations is
+// zero or unset. After this many escalation steps a lead is marked LOST.
+const DefaultMaxEscalations = 3
+
 const (
 	DistMethodSequential  DistMethod = "sequential"
 	DistMethodLoadBalance DistMethod = "load_balance"
@@ -88,7 +92,10 @@ type RouletteConfig struct {
 	AutoCapLimit     bool             `bson:"auto_cap_limit"`
 	SLATiers         []SLATier        `bson:"sla_tiers"`
 	Escalation       []EscalationStep `bson:"escalation"`
-	NotifChannels    []NotifChannel   `bson:"notif_channels"`
+	// MaxEscalations caps how many escalation steps a single lead can go through
+	// before being marked LOST. Zero or negative is treated as DefaultMaxEscalations.
+	MaxEscalations int            `bson:"max_escalations,omitempty"`
+	NotifChannels  []NotifChannel `bson:"notif_channels"`
 
 	// Qualification Forms
 	QualFields  []QualField        `bson:"qual_fields"`
@@ -111,6 +118,7 @@ type UpdateRouletteConfigDTO struct {
 	AutoCapLimit     *bool            `json:"autoCapLimit"`
 	SLATiers         []SLATier        `json:"slaTiers"`
 	Escalation       []EscalationStep `json:"escalation"`
+	MaxEscalations   *int             `json:"maxEscalations,omitempty"`
 	NotifChannels    []NotifChannel   `json:"notifChannels"`
 
 	QualFields  []QualField        `json:"qualFields"`
