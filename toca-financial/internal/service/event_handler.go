@@ -8,10 +8,12 @@ import (
 	"strings"
 	"time"
 
+	"github.com/oginoino/toca/pkg/audit"
 	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/events/contracts"
 	"github.com/oginoino/toca/toca-financial/internal/domain/charge"
+	"github.com/oginoino/toca/toca-financial/internal/domain/commission"
 	"github.com/oginoino/toca/toca-financial/internal/domain/rental_charge_config"
 	"github.com/oginoino/toca/toca-financial/internal/domain/transaction"
 )
@@ -34,7 +36,13 @@ func getString(m map[string]interface{}, key string) string {
 // `rentalService` is optional — handlers built before Phase 2 passed nil and
 // the chain still works (just without the consolidated Rental row). Once
 // every caller is updated, this can become required.
-func NewContractSignedEventHandler(pgDB *database.PostgresDB, chargeService *ChargeService, transferService *TransferService, txService *TransactionService, rentalConfigService *RentalChargeConfigService, rentalService *RentalService) events.EventHandler {
+//
+// `commissionService` is also optional — when nil the SALE branch falls
+// back to creating only the existing per-broker Transaction (legacy
+// behaviour). When set, the SALE branch additionally persists Commission
+// domain entities so admin can drive each broker's payment through the
+// PENDING → APPROVED → PAID lifecycle. Issue #414.
+func NewContractSignedEventHandler(pgDB *database.PostgresDB, chargeService *ChargeService, transferService *TransferService, txService *TransactionService, rentalConfigService *RentalChargeConfigService, rentalService *RentalService, commissionService *CommissionService) events.EventHandler {
 	return func(ctx context.Context, event events.Event) error {
 		payloadMap, ok := event.Payload().(map[string]interface{})
 		if !ok {
@@ -134,15 +142,15 @@ func NewContractSignedEventHandler(pgDB *database.PostgresDB, chargeService *Cha
 
 		// Execute as an atomic transaction (simulated for PG pilot)
 		if pgDB != nil {
-			return executeContractLogic(ctx, chargeService, transferService, txService, rentalConfigService, rentalService, &payload, contractID, dealID, dealType, value, commissionPct, tenantID, customerID, ownerID, propertyID, startDate, endDate)
+			return executeContractLogic(ctx, chargeService, transferService, txService, rentalConfigService, rentalService, commissionService, &payload, contractID, dealID, dealType, value, commissionPct, tenantID, customerID, ownerID, propertyID, startDate, endDate)
 		}
 
 		// For tests without DB
-		return executeContractLogic(ctx, chargeService, transferService, txService, rentalConfigService, rentalService, &payload, contractID, dealID, dealType, value, commissionPct, tenantID, customerID, ownerID, propertyID, startDate, endDate)
+		return executeContractLogic(ctx, chargeService, transferService, txService, rentalConfigService, rentalService, commissionService, &payload, contractID, dealID, dealType, value, commissionPct, tenantID, customerID, ownerID, propertyID, startDate, endDate)
 	}
 }
 
-func executeContractLogic(txCtx context.Context, chargeService *ChargeService, transferService *TransferService, txService *TransactionService, rentalConfigService *RentalChargeConfigService, rentalService *RentalService, payload *contracts.ContractSignedEventPayload, contractID, dealID, dealType string, value, commissionPct float64, tenantID, customerID, ownerID, propertyID string, startDate, endDate time.Time) error {
+func executeContractLogic(txCtx context.Context, chargeService *ChargeService, transferService *TransferService, txService *TransactionService, rentalConfigService *RentalChargeConfigService, rentalService *RentalService, commissionService *CommissionService, payload *contracts.ContractSignedEventPayload, contractID, dealID, dealType string, value, commissionPct float64, tenantID, customerID, ownerID, propertyID string, startDate, endDate time.Time) error {
 	refMonth := time.Now().Format("2006-01")
 	var err error
 
@@ -211,29 +219,138 @@ func executeContractLogic(txCtx context.Context, chargeService *ChargeService, t
 		return fmt.Errorf("failed to create transfer: %v", err)
 	}
 
-	// 3. Generate Broker Commissions
+	// 3. Generate Broker Commissions.
+	//
+	// The Transaction (ledger view) and the Commission (operational
+	// lifecycle view) are both emitted for SALE. RENT uses the same
+	// Transaction loop here as well — its monthly commissions are managed
+	// separately by rentalConfigService — but the Commission domain
+	// entities live only on the SALE path so each broker's payment has a
+	// PENDING → APPROVED → PAID lifecycle attached. Issue #414.
+	isSale := isSaleDealType(dealType)
 	if len(payload.BrokerParticipations) > 0 {
-		for _, bp := range payload.BrokerParticipations {
-			brokerShare := commissionAmount * (bp.Percentage / 100)
-			desc := fmt.Sprintf("Comissão - %s (%.1f%%)", bp.Role, bp.Percentage)
-
-			tx := transaction.New(contractID, transaction.TypeComissao, desc, brokerShare, time.Now(), tenantID)
+		// Resolve percentages once so a missing/zero bp.Percentage falls
+		// back to the tenant's default rule (and ultimately
+		// commission.DefaultPercentages). Sharing the resolved slice
+		// between the Transaction loop and the Commission loop keeps the
+		// two views agreeing on the amount per broker.
+		shares := resolveBrokerCommissionShares(payload.BrokerParticipations, commissionAmount)
+		for _, share := range shares {
+			desc := fmt.Sprintf("Comissão - %s (%.1f%%)", share.Role, share.Percentage)
+			tx := transaction.New(contractID, transaction.TypeComissao, desc, share.Amount, time.Now(), tenantID)
 			tx.Category = "Comissão"
 			if err := txService.Create(txCtx, tx); err != nil {
-				return fmt.Errorf("failed to create commission tx for broker %s: %v", bp.BrokerID, err)
+				return fmt.Errorf("failed to create commission tx for broker %s: %v", share.BrokerID, err)
+			}
+		}
+		// Persist Commission domain entities only for SALE — RENT keeps
+		// the legacy behaviour where monthly per-broker amounts are
+		// reconstituted on demand from the rental config. This guard is
+		// also what lets the SALE-only audit/critério in #414 land
+		// without changing RENT semantics.
+		if isSale && commissionService != nil {
+			for _, share := range shares {
+				if share.BrokerID == "" {
+					log.Printf("[WARN] SALE commission skipped (empty broker_id) for deal %s role=%s", dealID, share.Role)
+					continue
+				}
+				c, err := commissionService.Create(txCtx, dealID, share.BrokerID, share.Amount, tenantID)
+				if err != nil {
+					// Don't abort the pipeline: the Transaction ledger
+					// row is already in (the dinheiro está reconciliado);
+					// missing Commission entity is reparable via a CLI
+					// backfill but still gets surfaced via the WARN log.
+					log.Printf("[WARN] failed to persist Commission for broker %s deal %s: %v", share.BrokerID, dealID, err)
+					continue
+				}
+				audit.Record(txCtx, audit.Entry{
+					Action:     "commission.created",
+					EntityType: "Commission",
+					EntityID:   c.ID,
+					After: map[string]any{
+						"deal_id":    dealID,
+						"broker_id":  share.BrokerID,
+						"role":       share.Role,
+						"percentage": share.Percentage,
+						"amount":     share.Amount,
+						"status":     string(c.Status),
+					},
+					Metadata: map[string]any{
+						"contract_id":     contractID,
+						"deal_type":       dealType,
+						"contract_value":  value,
+						"commission_pct":  commissionPct,
+						"source_trigger":  "contract.signed",
+						"tenant_id":       tenantID,
+					},
+				})
 			}
 		}
 	} else {
-		// Fallback total commission
+		// Fallback total commission ledger entry. No Commission entity
+		// can be created here — sem broker_id não há a quem atribuir o
+		// status PENDING → PAID. Log dá visibilidade para o operador
+		// abrir Commission manualmente quando faz sentido.
 		desc := fmt.Sprintf("Comissão Total (%.1f%%)", commissionPct)
 		tx := transaction.New(contractID, transaction.TypeComissao, desc, commissionAmount, time.Now(), tenantID)
 		tx.Category = "Comissão"
 		if err := txService.Create(txCtx, tx); err != nil {
 			return fmt.Errorf("failed to create fallback commission tx: %v", err)
 		}
+		if isSale && commissionService != nil {
+			log.Printf("[WARN] SALE contract %s has no broker_participations — Commission entities NOT created. Open them manually if applicable.", contractID)
+		}
 	}
 
 	return nil
+}
+
+// brokerCommissionShare carries the resolved (Percentage, Amount) tuple per
+// broker so the Transaction-ledger loop and the Commission-entity loop
+// agree on the numbers. Exists as a tiny struct (not a tuple) so adding
+// future fields — ex.: SourceRule for audit — doesn't ripple through.
+type brokerCommissionShare struct {
+	BrokerID   string
+	Role       string
+	Percentage float64
+	Amount     float64
+}
+
+// resolveBrokerCommissionShares maps the event payload's BrokerParticipations
+// into a slice of fully-resolved shares. When the payload omits or zeroes
+// the percentage for a role, the tenant rule (passed as nil here until
+// #420 wires per-tenant overrides) falls back to commission.DefaultPercentages.
+// The function is total — every input participation produces one output
+// share, even when the resolved percentage is 0 (visible in audit / logs).
+func resolveBrokerCommissionShares(bps []contracts.BrokerParticipation, totalCommission float64) []brokerCommissionShare {
+	out := make([]brokerCommissionShare, 0, len(bps))
+	for _, bp := range bps {
+		pct := bp.Percentage
+		if pct == 0 {
+			// Tenant-specific rule storage lands in #420; until then we
+			// rely on the package-level DefaultPercentages. Keeping the
+			// PercentageFor call here (instead of inlining the map) so the
+			// upgrade path is a one-liner.
+			pct = commission.PercentageFor(nil, commission.Role(strings.ToLower(strings.TrimSpace(bp.Role))))
+		}
+		out = append(out, brokerCommissionShare{
+			BrokerID:   bp.BrokerID,
+			Role:       bp.Role,
+			Percentage: pct,
+			Amount:     totalCommission * (pct / 100),
+		})
+	}
+	return out
+}
+
+// isSaleDealType mirrors isRentalDealType — both predicates accept the
+// English ("SALE") and the Portuguese ("venda") variants emitted by
+// different upstream services. Kept as a free function so the SALE branch
+// in executeContractLogic and the future #420 (UI) can share the same
+// predicate.
+func isSaleDealType(t string) bool {
+	v := strings.TrimSpace(strings.ToLower(t))
+	return v == "sale" || v == "venda"
 }
 
 func isRentalDealType(t string) bool {
