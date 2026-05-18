@@ -14,6 +14,7 @@ import (
 	"github.com/oginoino/toca-auth/internal/app"
 	redisclient "github.com/oginoino/toca-auth/internal/infrastructure/redis"
 	"github.com/oginoino/toca-auth/internal/repository"
+	"github.com/oginoino/toca/pkg/audit"
 	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/health"
@@ -66,6 +67,14 @@ func main() {
 	}
 	defer pgDB.Close()
 	log.Info("Connected to Postgres database", "db", cfg.Database.Name)
+
+	// Wire global audit recorder. Logs de auth (login_success/failed,
+	// switch_context, banking updates) ficam visíveis no /audit-trail
+	// global da J10 BDD. Sem isso, eventos de auth não aparecem nas
+	// investigações de incidente (ex.: "5 logins falhos em 1 min" da
+	// variação de brute force).
+	audit.SetDefault(audit.NewRecorder(pgDB))
+
 	if err := repository.BootstrapAuthSchema(context.Background(), pgDB); err != nil {
 		log.Error("Failed to bootstrap auth schema", "error", err)
 		os.Exit(1)
