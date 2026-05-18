@@ -49,6 +49,12 @@ type RepositoryInterface interface {
 	Update(ctx context.Context, c *Charge) error
 	List(ctx context.Context, tenantID, contractID, status, referenceMonth string, limit, offset int64) ([]*Charge, int64, error)
 	ListByPartyIDs(ctx context.Context, tenantID string, partyIDs []string, status, referenceMonth string, limit, offset int64) ([]*Charge, int64, error)
+	// ListByLeadIDs lista charges onde leadIDs ∩ (lead_id ∪ owner_id) é
+	// não-vazio. Entry point para o portal cliente (#460) — tenant vê
+	// charges onde é o lead pagador (lead_id), owner vê charges das
+	// propriedades que tem repasse (owner_id). Lista vazia devolve vazio
+	// imediatamente para evitar SELECT WHERE FALSE.
+	ListByLeadIDs(ctx context.Context, tenantID string, leadIDs []string, status, referenceMonth string, limit, offset int64) ([]*Charge, int64, error)
 	Search(ctx context.Context, tenantID string, filter SearchFilter) ([]*Charge, int64, error)
 	ListOverdue(ctx context.Context, tenantID string) ([]*Charge, error)
 	BulkUpdateStatus(ctx context.Context, tenantID string, ids []string, status Status) error
