@@ -590,6 +590,61 @@ func RequirePermissionOrInternalKey(provider PermissionProvider, requiredPermiss
 }
 
 // RequirePermission is an ABAC/RBAC middleware that checks granular permissions
+// HasPermission é o equivalente não-middleware do RequirePermission —
+// usado dentro de handlers para checar condicionalmente uma permission
+// (ex.: gate de aprovação por valor #416, onde o caller PODE chamar o
+// endpoint mas só pode mover deals altos se tiver permission específica).
+//
+// Retorna true quando:
+//   - Profile é root (admin/owner) — mesmo bypass do middleware
+//   - rolesMap[functional_role] = true para essa permission
+//
+// Tudo o que o middleware retornaria como 403 vira false aqui; o caller
+// decide o que fazer (geralmente outro errro contextual). Defaults
+// defensivos: sem tenant, profile, role, ou provider → false.
+func HasPermission(c *gin.Context, provider PermissionProvider, permission string) bool {
+	if permission == "" {
+		return true // empty permission = qualquer caller passou pelo middleware base
+	}
+	tenantIDVal, exists := c.Get("tenant_id")
+	if !exists {
+		return false
+	}
+	tenantID, ok := tenantIDVal.(string)
+	if !ok || tenantID == "" {
+		return false
+	}
+
+	userProfileVal, exists := c.Get("permission")
+	if exists {
+		if userProfile, ok := userProfileVal.(string); ok && IsRootProfile(userProfile) {
+			return true
+		}
+	}
+
+	functionalRoleVal, _ := c.Get("functional_role")
+	functionalRole := ""
+	if functionalRoleVal != nil {
+		if s, ok := functionalRoleVal.(string); ok {
+			functionalRole = s
+		}
+	}
+	if functionalRole == "" {
+		return false
+	}
+
+	if provider == nil {
+		return false
+	}
+
+	rolesMap, err := provider.GetRolesMap(c.Request.Context(), tenantID, permission)
+	if err != nil || rolesMap == nil {
+		return false
+	}
+	allowed, ok := rolesMap[functionalRole]
+	return ok && allowed
+}
+
 func RequirePermission(provider PermissionProvider, requiredPermission string) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		tenantIDVal, exists := c.Get("tenant_id")

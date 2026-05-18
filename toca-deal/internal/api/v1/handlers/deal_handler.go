@@ -14,6 +14,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/oginoino/toca/pkg/audit"
+	"github.com/oginoino/toca/pkg/auth"
 	"github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/response"
 	"github.com/oginoino/toca/pkg/validation"
@@ -27,8 +28,9 @@ import (
 var _ = deal.Deal{}
 
 type DealHandler struct {
-	service         *service.DealService
-	contractService *service.ContractService
+	service            *service.DealService
+	contractService    *service.ContractService
+	permissionProvider auth.PermissionProvider
 }
 
 func NewDealHandler(service *service.DealService) *DealHandler {
@@ -41,6 +43,15 @@ func NewDealHandler(service *service.DealService) *DealHandler {
 // thread an extra dep.
 func (h *DealHandler) WithContractService(cs *service.ContractService) *DealHandler {
 	h.contractService = cs
+	return h
+}
+
+// WithPermissionProvider wires the permission catalog used by the
+// approval gate (#416) in UpdateStatus. Optional — quando ausente, o
+// gate degrada para "approval sempre permitido" (compatível com testes
+// e dev local). Em produção routes.go injeta o CorePermissionProvider.
+func (h *DealHandler) WithPermissionProvider(p auth.PermissionProvider) *DealHandler {
+	h.permissionProvider = p
 	return h
 }
 
@@ -625,9 +636,37 @@ func (h *DealHandler) UpdateStatus(c *gin.Context) {
 		return
 	}
 
-	d, err := h.service.UpdateStatus(c.Request.Context(), tenantID, id, brokerID, req.Status, userID, req.Notes)
+	// Approval gate (#416): apenas perfis com `deals:approve` movem deals
+	// acima do threshold (R$ 500k default). Avalia AGORA, no handler, em
+	// vez de no middleware porque a regra depende do valor do deal — não
+	// pode ser uma decisão estática por rota.
+	//
+	// Quando o provider não está wired (dev/test setups antigos), trata
+	// como "approval permitido" para não regredir o fluxo legacy. Em
+	// produção, routes.go injeta o CorePermissionProvider explicitamente.
+	actorCanApprove := true
+	if h.permissionProvider != nil {
+		actorCanApprove = auth.HasPermission(c, h.permissionProvider, "deals:approve")
+	}
+
+	d, err := h.service.UpdateStatusAuthorized(c.Request.Context(), tenantID, id, brokerID, req.Status, userID, req.Notes, actorCanApprove)
 	if err != nil {
-		if err.Error() == "proposal must be accepted before advancing" || err.Error() == "invalid status transition" || err.Error() == "spouse required before advancing" {
+		switch {
+		case errors.Is(err, service.ErrApprovalRequired):
+			// 403 Forbidden — caller pode chamar o endpoint mas não tem
+			// permission para deals desse valor.
+			response.Forbidden(c, err.Error())
+			return
+		case errors.Is(err, service.ErrProposalNotApproved),
+			errors.Is(err, service.ErrPartiesPending),
+			errors.Is(err, service.ErrSpouseMissing):
+			response.ValidationError(c, err.Error())
+			return
+		}
+		// Legacy string matching mantido enquanto outros gates não foram
+		// migrados para errors-typed (ex.: "all required signers..." em
+		// StatusConverted transition).
+		if err.Error() == "invalid status transition" {
 			response.ValidationError(c, err.Error())
 			return
 		}
