@@ -178,6 +178,13 @@ type AddCommentRequest struct {
 	AuthorType  string
 	Content     string
 	Attachments []string
+	// Visibility é "public" (default) ou "internal". Notas internas só
+	// aparecem para operadores/admins; o portal cliente filtra elas via
+	// toca-deal antes de devolver o ticket.
+	//
+	// Regra de segurança: client não pode marcar como internal — esse
+	// guard fica no caller (toca-deal/client-portal handler), nunca aqui.
+	Visibility string
 }
 
 func (s *TicketService) AddComment(ctx context.Context, tenantID, id string, req AddCommentRequest) (*ticket.Comment, error) {
@@ -192,7 +199,18 @@ func (s *TicketService) AddComment(ctx context.Context, tenantID, id string, req
 	if authorType == "" {
 		authorType = "operator"
 	}
-	c := ticket.NewComment(strings.TrimSpace(req.AuthorID), strings.TrimSpace(req.AuthorName), authorType, strings.TrimSpace(req.Content), req.Attachments)
+	visibility := ticket.CommentVisibility(strings.TrimSpace(req.Visibility))
+	if !visibility.IsValid() {
+		visibility = ticket.CommentVisibilityPublic
+	}
+	c := ticket.NewCommentWithVisibility(
+		strings.TrimSpace(req.AuthorID),
+		strings.TrimSpace(req.AuthorName),
+		authorType,
+		strings.TrimSpace(req.Content),
+		req.Attachments,
+		visibility,
+	)
 	t.Comments = append(t.Comments, c)
 
 	if err := s.repo.Update(ctx, t); err != nil {
