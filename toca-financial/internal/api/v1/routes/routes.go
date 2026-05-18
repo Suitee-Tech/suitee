@@ -110,6 +110,10 @@ func SetupRouter(
 	portalTransferHandler.SetDealClient(clients.NewDealClient())
 	portalTransferHandler.SetCrmClient(clients.NewCrmClient())
 
+	// Portal-scoped charges (#460) — gate por account_id via crossRepo.
+	// Compartilha o chargeService usado pelo handler admin.
+	portalChargeHandler := handlers.NewPortalChargeHandler(chargeService, crossRepo)
+
 	collectionRepo := repository.NewCollectionPostgresRepository(pgDB)
 	collectionService := service.NewCollectionService(collectionRepo)
 	collectionHandler := handlers.NewCollectionHandler(collectionService)
@@ -158,6 +162,11 @@ func SetupRouter(
 		clientPortal.GET("/transfers", portalTransferHandler.ListMine)
 		clientPortal.GET("/transfers/:id", portalTransferHandler.GetMine)
 		clientPortal.GET("/transfers/:id/receipt", portalTransferHandler.ReceiptMine)
+
+		// Portal charges (#460) — tenant/owner consultam charges das próprias
+		// locações. Filtragem por leads do account_id evita vazamento.
+		clientPortal.GET("/charges", portalChargeHandler.ListMine)
+		clientPortal.GET("/charges/:id", portalChargeHandler.GetMine)
 	}
 
 	secured := v1.Group("")
