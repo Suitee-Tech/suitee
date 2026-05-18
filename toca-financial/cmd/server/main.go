@@ -219,6 +219,12 @@ func main() {
 	reminderRuleRepo := repository.NewReminderRulePostgresRepository(pgDB)
 	reminderRuleService := service.NewReminderRuleService(reminderRuleRepo, chargeRepo)
 	reminderRuleService.SetChargeService(chargeService)
+	// Issue #446 — wire the collection repository so the engine pauses
+	// reminders for charges whose Collection já está em NEGOTIATED /
+	// JUDICIAL / GUARANTEE_ACTIVATED. Optional: when nil the engine
+	// behaves exactly like before (covers tenants that ainda não
+	// onboardaram a delinquency engine).
+	reminderRuleService.SetCollectionRepo(collectionRepo)
 	reminderRuleService.Start()
 	defer reminderRuleService.Stop()
 
