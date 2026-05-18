@@ -122,7 +122,7 @@ export function Layout() {
  const [searchOpen, setSearchOpen] = useState(false);
  const [searchQuery, setSearchQuery] = useState("");
  const { theme } = useTheme();
- const { user, logout } = useAuth();
+ const { user, companies, logout } = useAuth();
  const { focusMode, toggleFocusMode } = useFocusMode();
  const { can } = usePermissionsContext();
 
@@ -331,6 +331,19 @@ export function Layout() {
  {user?.email || "usuario@suitee.com"}
  </p>
  </div>
+ {companies.length > 1 && (
+ <button
+ onClick={() => navigate('/company-selection')}
+ className={clsx(
+ "p-2 text-muted-foreground hover:text-primary-700 hover:bg-primary-100 rounded-lg transition-colors shrink-0 flex items-center justify-center",
+ !isExpanded && "lg:w-full"
+ )}
+ title="Trocar empresa"
+ aria-label="Trocar empresa"
+ >
+ <Building2 className="w-4 h-4" />
+ </button>
+ )}
  <button
  onClick={() => logout()}
  className={clsx(
