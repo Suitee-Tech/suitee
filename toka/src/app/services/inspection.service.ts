@@ -20,6 +20,7 @@ export interface Inspection {
  status: string;
  findings?: Finding[];
  notes?: string;
+ report_url?: string;
  created_at: string;
  updated_at: string;
 }
@@ -29,8 +30,8 @@ export interface CreateInspectionDTO {
  contract_id: string;
  type: string;
  scheduled_date: string;
- inspector_id: string;
- inspector_name: string;
+ inspector_id?: string;
+ inspector_name?: string;
  notes?: string;
 }
 
@@ -38,6 +39,18 @@ export interface UpdateInspectionDTO extends Partial<CreateInspectionDTO> {
  status?: string;
  findings?: Finding[];
  completed_date?: string;
+ report_url?: string;
+}
+
+// Deduction — valid only on EXIT inspections. Each line becomes a Charge
+// against the locatário in toca-financial via the inspection.deductions_recorded
+// event. Photos optional; the laudo URL on the inspection itself carries
+// the authoritative evidence.
+export interface Deduction {
+ room: string;
+ description: string;
+ amount: number;
+ evidence_photos?: string[];
 }
 
 class InspectionService {
@@ -65,6 +78,14 @@ class InspectionService {
 
  async delete(id: string) {
  return api.delete(`${this.baseUrl}/${id}`);
+ }
+
+ // Records EXIT-inspection deductions. Backend rejects with 4xx if the
+ // inspection is not EXIT + Concluída (matches the service-side validation
+ // in toca-ops/internal/service/inspection_service.go).
+ async recordDeductions(id: string, deductions: Deduction[]) {
+ const response = await api.post<{ data: Inspection }>(`${this.baseUrl}/${id}/deductions`, { deductions });
+ return response.data;
  }
 }
 

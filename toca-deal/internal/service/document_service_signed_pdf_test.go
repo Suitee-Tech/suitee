@@ -410,7 +410,7 @@ func TestNewSignedPDFPersistHandler_CallsPersist(t *testing.T) {
 	stor := &fakeStorage{}
 	docs := service.NewDocumentService(repo, stor)
 
-	handler := service.NewSignedPDFPersistHandler(docs)
+	handler := service.NewSignedPDFPersistHandler(docs, nil)
 	evt := stubEvent{
 		name: "signature.envelope_finished",
 		payload: map[string]interface{}{
@@ -431,7 +431,7 @@ func TestNewSignedPDFPersistHandler_MissingFieldsNoOp(t *testing.T) {
 	repo := &fakeDocumentRepo{}
 	stor := &fakeStorage{}
 	docs := service.NewDocumentService(repo, stor)
-	handler := service.NewSignedPDFPersistHandler(docs)
+	handler := service.NewSignedPDFPersistHandler(docs, nil)
 
 	// Missing contract_id: handler logs and returns nil (no redelivery).
 	err := handler(context.Background(), stubEvent{
@@ -453,7 +453,7 @@ func TestNewSignedPDFPersistHandler_EmptySignedURLNoOp(t *testing.T) {
 	repo := &fakeDocumentRepo{}
 	stor := &fakeStorage{}
 	docs := service.NewDocumentService(repo, stor)
-	handler := service.NewSignedPDFPersistHandler(docs)
+	handler := service.NewSignedPDFPersistHandler(docs, nil)
 
 	// Clicksign occasionally publishes envelope_finished before the signed
 	// file URL is ready. The handler must no-op gracefully.

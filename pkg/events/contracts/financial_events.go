@@ -1,0 +1,109 @@
+package contracts
+
+import (
+	"time"
+
+	"github.com/google/uuid"
+)
+
+// ChargeOverdueEventPayload — fires the moment a Charge transitions from
+// PENDING to OVERDUE (the delinquency engine in toca-financial runs this
+// daily). Auditing subscribers in toca-deal and toca-comm use this to
+// surface the timeline event and dispatch the late-payment notification
+// flow respectively.
+type ChargeOverdueEventPayload struct {
+	ChargeID    string    `json:"charge_id"`
+	ContractID  string    `json:"contract_id"`
+	TenantID    string    `json:"tenant_id"`
+	DebtorID    string    `json:"debtor_id"`
+	Amount      float64   `json:"amount"`
+	TotalAmount float64   `json:"total_amount"`
+	DaysOverdue int       `json:"days_overdue"`
+	DueDate     time.Time `json:"due_date"`
+	Timestamp   string    `json:"timestamp"`
+}
+
+type ChargeOverdueEvent struct {
+	EventIDVal string                    `json:"event_id"`
+	Data       ChargeOverdueEventPayload `json:"payload"`
+}
+
+func (e ChargeOverdueEvent) EventID() string {
+	if e.EventIDVal == "" {
+		return uuid.New().String()
+	}
+	return e.EventIDVal
+}
+
+func (e ChargeOverdueEvent) Name() string         { return "charge.overdue" }
+func (e ChargeOverdueEvent) Payload() interface{} { return e.Data }
+
+// CollectionEscalatedEventPayload — emitted whenever a Collection moves
+// between status buckets (ACTIVE → NEGOTIATED → GUARANTEE_ACTIVATED →
+// JUDICIAL → RESOLVED). The contract-side subscriber (audit only) writes
+// the transition to the audit log; toca-deal does not mutate Contract
+// state — operators query the live collection status via the financial
+// service when they need it.
+type CollectionEscalatedEventPayload struct {
+	CollectionID   string  `json:"collection_id"`
+	ContractID     string  `json:"contract_id"`
+	TenantID       string  `json:"tenant_id"`
+	DebtorID       string  `json:"debtor_id"`
+	PreviousStatus string  `json:"previous_status"`
+	NewStatus      string  `json:"new_status"`
+	TotalDebt      float64 `json:"total_debt"`
+	EscalatedBy    string  `json:"escalated_by,omitempty"`
+	Timestamp      string  `json:"timestamp"`
+}
+
+type CollectionEscalatedEvent struct {
+	EventIDVal string                          `json:"event_id"`
+	Data       CollectionEscalatedEventPayload `json:"payload"`
+}
+
+func (e CollectionEscalatedEvent) EventID() string {
+	if e.EventIDVal == "" {
+		return uuid.New().String()
+	}
+	return e.EventIDVal
+}
+
+func (e CollectionEscalatedEvent) Name() string         { return "collection.escalated" }
+func (e CollectionEscalatedEvent) Payload() interface{} { return e.Data }
+
+// InspectionDeductionsRecordedEventPayload — fires when the operator
+// closes an EXIT inspection's deductions tab. Each Deduction becomes a
+// Charge type=OTHER against the locatário in toca-financial so the
+// security-deposit balance reflects the new debit before the operator
+// calls TerminateContract.
+type DeductionLine struct {
+	Room        string  `json:"room"`
+	Description string  `json:"description"`
+	Amount      float64 `json:"amount"`
+}
+
+type InspectionDeductionsRecordedEventPayload struct {
+	InspectionID string          `json:"inspection_id"`
+	TenantID     string          `json:"tenant_id"`
+	ContractID   string          `json:"contract_id"`
+	Deductions   []DeductionLine `json:"deductions"`
+	TotalAmount  float64         `json:"total_amount"`
+	Timestamp    string          `json:"timestamp"`
+}
+
+type InspectionDeductionsRecordedEvent struct {
+	EventIDVal string                                   `json:"event_id"`
+	Data       InspectionDeductionsRecordedEventPayload `json:"payload"`
+}
+
+func (e InspectionDeductionsRecordedEvent) EventID() string {
+	if e.EventIDVal == "" {
+		return uuid.New().String()
+	}
+	return e.EventIDVal
+}
+
+func (e InspectionDeductionsRecordedEvent) Name() string {
+	return "inspection.deductions_recorded"
+}
+func (e InspectionDeductionsRecordedEvent) Payload() interface{} { return e.Data }

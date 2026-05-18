@@ -9,6 +9,7 @@ import (
 
 	"github.com/oginoino/toca/pkg/clients"
 	"github.com/oginoino/toca/pkg/events"
+	"github.com/oginoino/toca/pkg/events/contracts"
 	"github.com/oginoino/toca/toca-financial/internal/domain/charge"
 	"github.com/oginoino/toca/toca-financial/internal/domain/collection"
 )
@@ -102,20 +103,11 @@ type ProcessResult struct {
 	ProcessedAt          time.Time `json:"processed_at"`
 }
 
-// ChargeOverdueEvent is published when a charge becomes overdue
-type ChargeOverdueEvent struct {
-	ChargeID    string    `json:"charge_id"`
-	ContractID  string    `json:"contract_id"`
-	TenantID    string    `json:"tenant_id"`
-	DebtorID    string    `json:"debtor_id"`
-	Amount      float64   `json:"amount"`
-	TotalAmount float64   `json:"total_amount"`
-	DaysOverdue int       `json:"days_overdue"`
-	DueDate     time.Time `json:"due_date"`
-}
-
-func (e ChargeOverdueEvent) Name() string         { return "charge.overdue" }
-func (e ChargeOverdueEvent) Payload() interface{} { return e }
+// ChargeOverdueEvent was promoted to pkg/events/contracts.ChargeOverdueEvent
+// as part of FASE 4 (integração total). The alias preserves any existing
+// callers that import this package symbol while the canonical definition
+// lives in the shared contracts package — same wire format.
+type ChargeOverdueEvent = contracts.ChargeOverdueEvent
 
 // CollectionCreatedEvent is published when a collection case is auto-created
 type CollectionCreatedEvent struct {
@@ -248,17 +240,21 @@ func (s *DelinquencyService) ProcessOverdueCharges(ctx context.Context) (*Proces
 			continue
 		}
 
-		// Publish overdue event
+		// Publish overdue event (typed contract — see pkg/events/contracts/financial_events.go).
 		if s.eventBus != nil {
-			event := ChargeOverdueEvent{
-				ChargeID:    c.ID,
-				ContractID:  c.ContractID,
-				TenantID:    c.TenantID,
-				DebtorID:    c.TenantPartyID,
-				Amount:      c.Amount.Float(),
-				TotalAmount: c.TotalAmount.Float(),
-				DaysOverdue: c.DaysOverdue(),
-				DueDate:     c.DueDate,
+			event := contracts.ChargeOverdueEvent{
+				EventIDVal: events.DeriveNotificationID(c.ID, "charge.overdue"),
+				Data: contracts.ChargeOverdueEventPayload{
+					ChargeID:    c.ID,
+					ContractID:  c.ContractID,
+					TenantID:    c.TenantID,
+					DebtorID:    c.TenantPartyID,
+					Amount:      c.Amount.Float(),
+					TotalAmount: c.TotalAmount.Float(),
+					DaysOverdue: c.DaysOverdue(),
+					DueDate:     c.DueDate,
+					Timestamp:   time.Now().UTC().Format(time.RFC3339),
+				},
 			}
 			if err := s.eventBus.Publish(ctx, event); err != nil {
 				log.Printf("[Delinquency Engine] Failed to publish overdue event for charge %s: %v", c.ID, err)
@@ -502,10 +498,9 @@ func (s *DelinquencyService) ResolveChargePayment(ctx context.Context, tenantID,
 	return s.collectionRepo.Update(ctx, coll)
 }
 
-func (e ChargeOverdueEvent) EventID() string {
-	return ""
-}
-
+// CollectionCreatedEvent.EventID was previously a local method; the typed
+// ChargeOverdueEvent is now aliased to contracts.ChargeOverdueEvent so its
+// EventID lives in the shared package.
 func (e CollectionCreatedEvent) EventID() string {
 	return ""
 }
