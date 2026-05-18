@@ -11,6 +11,16 @@ import (
 	"github.com/oginoino/toca/toca-ops/internal/service"
 )
 
+// validPayerRoles enumerates the accepted values for MaintenanceTicket.PayerRole.
+// Empty string is also valid (no decision yet) and lets the financial subscriber
+// skip charge creation.
+var validPayerRoles = map[string]bool{
+	"":       true,
+	"tenant": true,
+	"owner":  true,
+	"shared": true,
+}
+
 type MaintenanceHandler struct {
 	service *service.MaintenanceService
 }
@@ -20,20 +30,25 @@ func NewMaintenanceHandler(svc *service.MaintenanceService) *MaintenanceHandler 
 }
 
 type CreateMaintenanceRequest struct {
-	TenantID      string   `json:"tenant_id,omitempty"`
-	Type          string   `json:"type" binding:"required"`
-	TicketType    string   `json:"ticket_type"`
-	Category      string   `json:"category" binding:"required"`
-	PropertyID    string   `json:"property_id" binding:"required"`
-	ContractID    string   `json:"contract_id"`
-	PropertyTitle string   `json:"property_title"`
-	Requester     string   `json:"requester" binding:"required"`
-	Profile       string   `json:"profile" binding:"required"`
-	Priority      string   `json:"priority" binding:"required"`
-	Description   string   `json:"description"`
-	Attachments   []string `json:"attachments"`
-	AssignedTo    string   `json:"assigned_to"`
-	EstimatedCost float64  `json:"estimated_cost"`
+	TenantID        string   `json:"tenant_id,omitempty"`
+	Type            string   `json:"type" binding:"required"`
+	TicketType      string   `json:"ticket_type"`
+	Category        string   `json:"category" binding:"required"`
+	PropertyID      string   `json:"property_id" binding:"required"`
+	ContractID      string   `json:"contract_id"`
+	RentalID        string   `json:"rental_id"`
+	RequesterLeadID string   `json:"requester_lead_id"`
+	PropertyTitle   string   `json:"property_title"`
+	Requester       string   `json:"requester" binding:"required"`
+	Profile         string   `json:"profile" binding:"required"`
+	Priority        string   `json:"priority" binding:"required"`
+	Description     string   `json:"description"`
+	Attachments     []string `json:"attachments"`
+	AssignedTo      string   `json:"assigned_to"`
+	EstimatedCost   float64  `json:"estimated_cost"`
+	// PayerRole — "tenant" | "owner" | "shared" | "". Drives the financial
+	// subscriber that auto-charges the matching party.
+	PayerRole string `json:"payer_role"`
 }
 
 type UpdateMaintenanceRequest struct {
@@ -45,6 +60,7 @@ type UpdateMaintenanceRequest struct {
 	AssignedTo    string  `json:"assigned_to"`
 	EstimatedCost float64 `json:"estimated_cost"`
 	ActualCost    float64 `json:"actual_cost"`
+	PayerRole     string  `json:"payer_role"`
 }
 
 type ChangeStatusRequest struct {
@@ -66,6 +82,11 @@ func (h *MaintenanceHandler) Create(c *gin.Context) {
 		return
 	}
 
+	if !validPayerRoles[req.PayerRole] {
+		response.ValidationError(c, "payer_role must be one of: tenant, owner, shared")
+		return
+	}
+
 	ticket := maintenance.New(
 		req.Type, req.Category, req.PropertyID, req.ContractID,
 		req.PropertyTitle, req.Requester, req.Profile, req.Priority,
@@ -76,8 +97,11 @@ func (h *MaintenanceHandler) Create(c *gin.Context) {
 	} else {
 		ticket.TicketType = "customer_request"
 	}
+	ticket.RentalID = req.RentalID
+	ticket.RequesterLeadID = req.RequesterLeadID
 	ticket.AssignedTo = req.AssignedTo
 	ticket.EstimatedCost = req.EstimatedCost
+	ticket.PayerRole = req.PayerRole
 	if len(req.Attachments) > 0 {
 		ticket.Attachments = req.Attachments
 	}
@@ -150,6 +174,13 @@ func (h *MaintenanceHandler) Update(c *gin.Context) {
 	}
 	if req.ActualCost > 0 {
 		existing.ActualCost = req.ActualCost
+	}
+	if req.PayerRole != "" {
+		if !validPayerRoles[req.PayerRole] {
+			response.ValidationError(c, "payer_role must be one of: tenant, owner, shared")
+			return
+		}
+		existing.PayerRole = req.PayerRole
 	}
 
 	if err := h.service.Update(c.Request.Context(), existing); err != nil {

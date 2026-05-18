@@ -181,7 +181,7 @@ func main() {
 		// MinIO via DocumentService. Lives on its own queue so a transient
 		// storage outage retries independently from the contract status flip.
 		if services.Document != nil {
-			persistSignedPDF := service.NewSignedPDFPersistHandler(services.Document)
+			persistSignedPDF := service.NewSignedPDFPersistHandler(services.Document, services.Contract)
 			if err := rb.SubscribeWithQueue("toca-deal.signature.envelope_finished.persist_signed_pdf", "signature.envelope_finished", persistSignedPDF); err != nil {
 				log.Printf("Failed to subscribe to signature.envelope_finished[persist_signed_pdf]: %v", err)
 			} else {
@@ -237,6 +237,52 @@ func main() {
 			} else {
 				log.Println("Subscribed to lead.updated (refresh party labels)")
 			}
+		}
+
+		// FASE 2 (integração total) — toca-ops publishes inspection.completed
+		// when a vistoria reaches Concluída with a laudo. ENTRY pins
+		// EntryInspectionID on the contract; EXIT only audits (the actual
+		// TerminateContract still goes through HasCompletedExitInspection).
+		if services.Contract != nil {
+			inspectionCompletedHandler := service.NewInspectionCompletedHandler(services.Contract)
+			if err := rb.SubscribeWithQueue("toca-deal.inspection.completed", "inspection.completed", inspectionCompletedHandler); err != nil {
+				log.Printf("Failed to subscribe to inspection.completed: %v", err)
+			} else {
+				log.Println("Subscribed to inspection.completed (toca-deal)")
+			}
+		}
+
+		// FASE 3 (integração total) — Document materialization from cross-
+		// service events. inspection.completed → Laudo Document.
+		// maintenance.completed → Comprovante Document (per attachment).
+		if services.Document != nil {
+			laudoHandler := service.NewInspectionCompletedDocumentHandler(services.Document)
+			if err := rb.SubscribeWithQueue("toca-deal.inspection.completed.laudo_document", "inspection.completed", laudoHandler); err != nil {
+				log.Printf("Failed to subscribe to inspection.completed[laudo_document]: %v", err)
+			} else {
+				log.Println("Subscribed to inspection.completed[laudo_document]")
+			}
+			// MaintenanceTicketLookup intentionally nil for now — the
+			// attachment fetch lands when the toca-ops internal client is
+			// wired in a follow-up. The handler no-ops cleanly with a nil
+			// lookup so subscribing now is safe.
+			comprovanteHandler := service.NewMaintenanceCompletedDocumentHandler(services.Document, nil)
+			if err := rb.SubscribeWithQueue("toca-deal.maintenance.completed.comprovante_document", "maintenance.completed", comprovanteHandler); err != nil {
+				log.Printf("Failed to subscribe to maintenance.completed[comprovante_document]: %v", err)
+			} else {
+				log.Println("Subscribed to maintenance.completed[comprovante_document]")
+			}
+		}
+
+		// FASE 4 (integração total) — audit collection escalations
+		// (NEGOTIATED → GUARANTEE_ACTIVATED → JUDICIAL). The handler does
+		// NOT mutate Contract state; live collection status is owned by
+		// toca-financial.
+		collectionAudit := service.NewCollectionEscalatedHandler()
+		if err := rb.SubscribeWithQueue("toca-deal.collection.escalated", "collection.escalated", collectionAudit); err != nil {
+			log.Printf("Failed to subscribe to collection.escalated: %v", err)
+		} else {
+			log.Println("Subscribed to collection.escalated (toca-deal)")
 		}
 
 		rb.StartDLQConsumers()

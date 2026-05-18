@@ -173,6 +173,44 @@ func (h *InspectionHandler) Update(c *gin.Context) {
 	response.Success(c, "Inspection updated successfully", existing)
 }
 
+// RecordDeductionsRequest is the input for POST /inspections/:id/deductions.
+// Each item becomes a Charge in toca-financial via the
+// inspection.deductions_recorded event consumer.
+type RecordDeductionsRequest struct {
+	Deductions []inspection.Deduction `json:"deductions" binding:"required"`
+}
+
+func (h *InspectionHandler) RecordDeductions(c *gin.Context) {
+	id := c.Param("id")
+	tenantID, err := context.GetTenantID(c.Request.Context())
+	if err != nil {
+		response.Forbidden(c, "tenant context required")
+		return
+	}
+
+	var req RecordDeductionsRequest
+	if !validation.BindJSON(c, &req) {
+		return
+	}
+
+	existing, err := h.service.GetByID(c.Request.Context(), id)
+	if err != nil {
+		response.NotFound(c, err.Error())
+		return
+	}
+	if existing.TenantID != tenantID {
+		response.Forbidden(c, "access denied")
+		return
+	}
+
+	insp, err := h.service.RecordDeductions(c.Request.Context(), id, req.Deductions)
+	if err != nil {
+		response.ValidationError(c, err.Error())
+		return
+	}
+	response.Success(c, "Deductions recorded successfully", insp)
+}
+
 func (h *InspectionHandler) Delete(c *gin.Context) {
 	id := c.Param("id")
 	tenantID, err := context.GetTenantID(c.Request.Context())

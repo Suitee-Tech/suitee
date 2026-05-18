@@ -66,8 +66,16 @@ type Charge struct {
 	// uses the count + last timestamp to badge the row and warn operators
 	// before triggering duplicates within a short window.
 	RemindersSent []ReminderEntry `json:"reminders_sent,omitempty"`
-	CreatedAt     time.Time       `json:"created_at"`
-	UpdatedAt     time.Time       `json:"updated_at"`
+	// SourceEventID is a deterministic identifier for the upstream event
+	// that produced this charge — set by handlers that consume cross-service
+	// events (maintenance.requested, inspection.deductions_recorded, etc.).
+	// Empty for charges created directly by operators. Backed by a partial
+	// unique index in supabase (migration 20260518120000) so retries from
+	// the broker don't create duplicates. Derived via
+	// events.DeriveNotificationID — see pkg/events/dedup.go.
+	SourceEventID string    `json:"source_event_id,omitempty"`
+	CreatedAt     time.Time `json:"created_at"`
+	UpdatedAt     time.Time `json:"updated_at"`
 }
 
 // ReminderEntry records one notification dispatch attempt. Channels stores

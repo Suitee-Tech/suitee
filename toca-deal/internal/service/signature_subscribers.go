@@ -167,12 +167,24 @@ func NewSignatureExpiredHandler(svc *ContractService) events.EventHandler {
 	}
 }
 
+// AmendmentLookup is the narrow surface NewSignedPDFPersistHandler needs
+// from ContractService to know whether a freshly-signed contract is an
+// amendment. The signed Document is reclassified from CategoryContrato to
+// CategoryAditivo so the Central de Documentos groups it correctly.
+type AmendmentLookup interface {
+	IsAmendment(ctx context.Context, tenantID, contractID string) (bool, error)
+}
+
 // NewSignedPDFPersistHandler handles signature.envelope_finished on a second
 // queue dedicated to persisting the signed PDF in MinIO. Separated from
 // NewEnvelopeFinishedHandler so the slower HTTP-download + storage upload
 // has its own retry budget — a transient storage outage shouldn't keep
 // retrying the contract status flip too.
-func NewSignedPDFPersistHandler(docs *DocumentService) events.EventHandler {
+//
+// amendmentLookup is optional. When wired, this handler reclassifies the
+// signed Document from "contrato" to "aditivo" if the contract carries an
+// AmendsContractID. Nil lookup keeps the legacy "always contrato" path.
+func NewSignedPDFPersistHandler(docs *DocumentService, amendmentLookup AmendmentLookup) events.EventHandler {
 	return func(ctx context.Context, evt events.Event) error {
 		payload, ok := evt.Payload().(map[string]interface{})
 		if !ok {
@@ -195,6 +207,16 @@ func NewSignedPDFPersistHandler(docs *DocumentService) events.EventHandler {
 		ctx = pkgctx.WithTenantID(ctx, tenantID)
 		if err := docs.PersistSignedContractPDF(ctx, tenantID, contractID, signedDoc); err != nil {
 			return fmt.Errorf("persist signed PDF for contract %s: %w", contractID, err)
+		}
+		if amendmentLookup != nil {
+			isAmendment, lookupErr := amendmentLookup.IsAmendment(ctx, tenantID, contractID)
+			if lookupErr != nil {
+				log.Printf("signature.envelope_finished[persist]: amendment lookup failed for %s: %v", contractID, lookupErr)
+			} else if isAmendment {
+				if err := docs.ReclassifyContractAsAmendment(ctx, tenantID, contractID); err != nil {
+					log.Printf("signature.envelope_finished[persist]: reclassify aditivo failed for %s: %v", contractID, err)
+				}
+			}
 		}
 		return nil
 	}

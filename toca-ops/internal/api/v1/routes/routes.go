@@ -92,6 +92,10 @@ func SetupRouter(cfg config.BaseConfig, maintenanceService *service.MaintenanceS
 		inspectionsGroup.GET("/:id", inspectionHandler.GetByID)
 		inspectionsGroup.PUT("/:id", inspectionHandler.Update)
 		inspectionsGroup.DELETE("/:id", inspectionHandler.Delete)
+		// FASE 4 (integração total) — record EXIT inspection deductions.
+		// Each line becomes a Charge in toca-financial via the
+		// inspection.deductions_recorded event.
+		inspectionsGroup.POST("/:id/deductions", inspectionHandler.RecordDeductions)
 	}
 
 	// Tickets Routes

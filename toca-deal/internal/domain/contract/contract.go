@@ -134,6 +134,13 @@ type Contract struct {
 	// contrato. Usado pelo TerminateContract para acertar devolução.
 	SecurityDeposit float64 `json:"security_deposit,omitempty" bson:"security_deposit,omitempty"`
 
+	// EntryInspectionID is set when the ENTRY vistoria created at
+	// contract.signed time is concluded with a laudo. Mirrors
+	// Termination.ExitInspectionID — both are the inspection ids that
+	// flank the rental's operational window. Empty until the operator
+	// closes the entry inspection in toca-ops.
+	EntryInspectionID string `json:"entry_inspection_id,omitempty" bson:"entry_inspection_id,omitempty"`
+
 	// Adjustments mantém o histórico de reajustes aplicados (manual ou auto).
 	Adjustments []AdjustmentEntry `json:"adjustments,omitempty" bson:"adjustments,omitempty"`
 

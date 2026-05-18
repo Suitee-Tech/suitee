@@ -22,10 +22,9 @@ import (
 //
 // Skipping the charge when `payer_role` is empty keeps existing customers
 // (who haven't configured policies yet) running without surprise billing.
-// Idempotency: we use a deterministic charge.Description that includes the
-// ticket_id so a re-delivered event would create a duplicate — there is no
-// upsert helper today, so we accept that and mitigate by cross-checking
-// before persisting.
+// Idempotency: source_event_id is derived from the ticket_id so broker
+// redeliveries collapse via the partial unique index in supabase (migration
+// 20260518120000_charges_source_event_id_idx.sql).
 func NewMaintenanceRequestedEventHandler(chargeService *ChargeService) events.EventHandler {
 	return func(ctx context.Context, event events.Event) error {
 		payload, err := decodeMaintenancePayload(event)
@@ -60,14 +59,13 @@ func NewMaintenanceRequestedEventHandler(chargeService *ChargeService) events.Ev
 
 		ref := time.Now().Format("2006-01")
 		due := time.Now().AddDate(0, 0, 30) // give 30 days for maintenance settlement
+		sourceEventID := events.DeriveNotificationID(payload.TicketID, "maintenance.requested")
 
-		// Use CreateWithRefs so the charge denormalizes deal/lead linkage —
-		// LeadDetails > Cobranças can then surface this charge under the
-		// requesting lead.
-		_, err = chargeService.CreateWithRefs(
+		_, err = chargeService.CreateWithSourceEventID(
 			ctx,
-			payload.ContractID, // contract is best-effort context
-			"",                  // dealID unknown at the maintenance layer
+			sourceEventID,
+			payload.ContractID,
+			"", // dealID unknown at the maintenance layer
 			leadID,
 			leadID,
 			ownerID,
