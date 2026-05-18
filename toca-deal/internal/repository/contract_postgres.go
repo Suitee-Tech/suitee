@@ -171,6 +171,53 @@ func (r *contractPostgresRepository) ListAutoAdjustDue(ctx context.Context, toda
 	return out, nil
 }
 
+// ListMissingCRMSnapshot returns every non-deleted contract whose denormalized
+// CRM snapshot is missing at least one of client/property_id/customer_id/value.
+// Runs on the service pool so the backfill cmd can sweep every tenant in one
+// pass; when tenantID is non-empty, narrows to that tenant only.
+func (r *contractPostgresRepository) ListMissingCRMSnapshot(ctx context.Context, tenantID string) ([]*contract.Contract, error) {
+	args := []any{}
+	query := `
+		SELECT metadata
+		FROM deal.contracts
+		WHERE deleted_at IS NULL
+		  AND (
+		    COALESCE(metadata->>'client', '') = ''
+		    OR COALESCE(metadata->>'property_id', '') = ''
+		    OR COALESCE(metadata->>'customer_id', '') = ''
+		    OR COALESCE((metadata->>'value')::float, 0) = 0
+		  )
+	`
+	if tenantID != "" {
+		query += " AND tenant_id = $1"
+		args = append(args, tenantID)
+	}
+	query += " ORDER BY created_at DESC"
+
+	rows, err := r.db.QueryServiceRows(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	out := make([]*contract.Contract, 0)
+	for rows.Next() {
+		var metadata []byte
+		if err := rows.Scan(&metadata); err != nil {
+			return nil, err
+		}
+		var c contract.Contract
+		if err := json.Unmarshal(metadata, &c); err != nil {
+			return nil, err
+		}
+		out = append(out, &c)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (r *contractPostgresRepository) List(ctx context.Context, tenantID string, status *contract.Status) ([]*contract.Contract, error) {
 	args := []any{tenantID}
 	query := `

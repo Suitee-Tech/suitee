@@ -506,6 +506,31 @@ func (s *ContractService) CreateContract(ctx context.Context, tenantID string, r
 		return nil, err
 	}
 
+	// Snapshot CRM fields from the Deal (authoritative) onto the Contract so
+	// the listing UI can render Cliente/Imóvel/Valor without joining back
+	// every time. The previous flow accepted these from the request and a
+	// frontend bug sent client=customer_id (UUID) — deriving from the Deal
+	// is both correct and resilient to caller mistakes.
+	c.PropertyID = d.PropertyID
+	c.CustomerID = d.CustomerID
+	c.Value = d.Value
+	c.CommissionPct = d.Commission
+	customerRole := deal.PartyRoleTenant
+	if req.Type == contract.TypeVenda {
+		customerRole = deal.PartyRoleBuyer
+	}
+	if p := d.PrimaryByRole(customerRole); p != nil {
+		c.Client = p.Name
+	}
+	// PropertyTitle has no field on Deal — accept the snapshot from the
+	// caller. property.updated keeps it fresh later via NewPropertyUpdatedHandler.
+	c.PropertyTitle = req.PropertyTitle
+	c.LateFeePct = req.LateFeePct
+	c.MonthlyInterestPct = req.MonthlyInterestPct
+	c.AdjustIndex = req.AdjustIndex
+	c.AutoAdjust = req.AutoAdjust
+	c.NextAdjustment = req.NextAdjustment
+
 	if err := s.contractRepo.Create(ctx, c); err != nil {
 		return nil, err
 	}
