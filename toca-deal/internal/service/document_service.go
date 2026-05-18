@@ -556,9 +556,12 @@ func (s *DocumentService) PersistSignedContractPDF(ctx context.Context, tenantID
 		}
 	}
 
-	if d.StorageKey != "" {
-		// Already persisted — webhook retry. Promote status if it lagged
-		// behind, but skip the download.
+	// Idempotência verdadeira: só pula o download quando o row já carrega o
+	// PDF assinado. UploadDocxForContract também popula StorageKey (rascunho
+	// DOCX) antes do envelope ser enviado, então StorageKey != "" sozinho
+	// flipava o status para Assinado mantendo o arquivo no DOCX — a UI então
+	// abria o rascunho no SuperDoc em vez do PDF assinado.
+	if d.StorageKey != "" && strings.EqualFold(d.FileType, "application/pdf") {
 		if d.Status != document.StatusAssinado {
 			d.Status = document.StatusAssinado
 			d.UpdatedAt = time.Now()
@@ -714,7 +717,16 @@ func (s *DocumentService) BackfillUnstoredSignedPDFs(ctx context.Context, tenant
 
 	for _, d := range docs {
 		stats.Scanned++
-		if d == nil || d.StorageKey != "" && d.PersistenceStatus == document.PersistenceStored {
+		if d == nil {
+			continue
+		}
+		// Só pula quando o storage já carrega o PDF assinado. Rows que
+		// persistiram apenas o rascunho DOCX (mime DOCX) precisam ser
+		// reprocessadas — eram exatamente o caso que mantinha contratos
+		// abrindo o DOCX em vez do PDF na UI antes do fix.
+		if d.StorageKey != "" &&
+			d.PersistenceStatus == document.PersistenceStored &&
+			strings.EqualFold(d.FileType, "application/pdf") {
 			continue
 		}
 		if d.ContractID == "" {
