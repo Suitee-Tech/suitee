@@ -2,6 +2,7 @@ package contract
 
 import (
 	"context"
+	"time"
 
 	"github.com/jmoiron/sqlx"
 )
@@ -23,6 +24,11 @@ type Repository interface {
 	UpdateInTx(ctx context.Context, tx *sqlx.Tx, contract *Contract) error
 	Delete(ctx context.Context, id, tenantID string) error
 	List(ctx context.Context, tenantID string, status *Status) ([]*Contract, error)
+	// ListAutoAdjustDue returns every contract (cross-tenant) whose
+	// auto_adjust flag is true and whose next_adjustment is <= today (ISO
+	// YYYY-MM-DD comparison). Powers the daily auto-readjust scheduler;
+	// uses the service pool because the sweep needs to cover every tenant.
+	ListAutoAdjustDue(ctx context.Context, today time.Time) ([]*Contract, error)
 }
 
 type TemplateRepository interface {

@@ -1,6 +1,40 @@
 import api, { unwrapApiData } from './api';
 import { Contract, CreateContractRequest, SendForSignatureRequest, SignContractRequest } from '../types';
 
+export interface TerminateContractRequest {
+ reason: string;
+ early_termination_fee?: number;
+ security_deposit_return?: number;
+ security_deposit_deductions?: number;
+ exit_inspection_id?: string;
+ require_exit_inspection?: boolean;
+}
+
+export interface ReadjustContractRequest {
+ new_value?: number;
+ index_name?: string;
+ index_value?: number; // percentage, e.g. 4.5 = 4.5%
+ effective_from?: string; // ISO date-time
+ next_adjustment?: string; // ISO date (YYYY-MM-DD)
+ note?: string;
+}
+
+export interface AmendContractRequest {
+ reason: string;
+ // Optional overrides — when omitted, inherit from the original contract.
+ start_date?: string;
+ end_date?: string;
+ value?: number;
+ late_fee_pct?: number;
+ monthly_interest_pct?: number;
+ adjust_index?: string;
+ auto_adjust?: boolean;
+ next_adjustment?: string;
+ security_deposit?: number;
+ content?: string;
+ signatories?: Contract["signatories"];
+}
+
 export interface SignedFileResponse {
  url: string;
  // 'minio' = durable internal copy; 'clicksign' = short-lived external URL.
@@ -69,5 +103,36 @@ export const contractService = {
  if (err?.response?.status === 404) return null;
  throw err;
  }
+ },
+
+ /**
+ * Encerra (terminate) o contrato. O backend marca Status=TERMINATED, registra
+ * Termination block (motivo/multa/caução), e publica contract.terminated para
+ * o toca-financial cancelar cobranças futuras e processar acerto de caução.
+ */
+ terminate: async (id: string, data: TerminateContractRequest): Promise<Contract> => {
+ const response = await api.post<any>(`/contracts/${id}/terminate`, data);
+ return unwrapApiData<Contract>(response);
+ },
+
+ /**
+ * Aplica reajuste manual ao valor do aluguel. Publica contract.readjusted
+ * para o toca-financial atualizar RentalChargeConfig.MonthlyAmount —
+ * charges já emitidos NÃO são alteradas.
+ */
+ readjust: async (id: string, data: ReadjustContractRequest): Promise<Contract> => {
+ const response = await api.post<any>(`/contracts/${id}/readjust`, data);
+ return unwrapApiData<Contract>(response);
+ },
+
+ /**
+ * Emite um aditivo (amendment) — cria um novo contrato DRAFT que herda os
+ * campos não informados e referencia o original via amends_contract_id.
+ * O operador então envia o aditivo para assinatura pelo fluxo normal.
+ * Quando o aditivo é assinado, o original passa para EXPIRED automaticamente.
+ */
+ amend: async (id: string, data: AmendContractRequest): Promise<Contract> => {
+ const response = await api.post<any>(`/contracts/${id}/amend`, data);
+ return unwrapApiData<Contract>(response);
  },
 };

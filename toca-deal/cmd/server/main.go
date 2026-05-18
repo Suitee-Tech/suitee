@@ -41,6 +41,39 @@ func reconciliationInterval() time.Duration {
 	return time.Duration(n) * time.Minute
 }
 
+// autoReadjustInterval mirrors reconciliationInterval but for the rental
+// auto-readjust sweep. Default 24h. AUTO_READJUST_INTERVAL_HOURS=0 disables.
+func autoReadjustInterval() time.Duration {
+	raw := os.Getenv("AUTO_READJUST_INTERVAL_HOURS")
+	if raw == "" {
+		return 24 * time.Hour
+	}
+	n, err := strconv.Atoi(raw)
+	if err != nil || n < 0 {
+		return 24 * time.Hour
+	}
+	if n == 0 {
+		return 0
+	}
+	return time.Duration(n) * time.Hour
+}
+
+// autoReadjustDefaultIndex reads AUTO_READJUST_DEFAULT_INDEX_PCT (string with
+// a percentage, e.g. "4.5"). Returns 0 when unset/invalid — the loop skips
+// per-contract readjustments in that case (logged), so missing config is a
+// safe no-op.
+func autoReadjustDefaultIndex() float64 {
+	raw := os.Getenv("AUTO_READJUST_DEFAULT_INDEX_PCT")
+	if raw == "" {
+		return 0
+	}
+	f, err := strconv.ParseFloat(raw, 64)
+	if err != nil || f < 0 {
+		return 0
+	}
+	return f
+}
+
 // @title           Toca Deal API
 // @version         1.0
 // @description     Deal service for Toca ecosystem
@@ -209,13 +242,30 @@ func main() {
 		rb.StartDLQConsumers()
 	}
 
-	// Proactive reconciliation loop — sweeps SIGNED contracts older than 24h
-	// (but < 30d) and re-applies the signer-projection auto-heal so that
-	// deals which never transition status don't sit stale forever. See
-	// docs/architecture/data-consistency-audit.md §8.10 and
-	// toca-deal/internal/service/reconciliation_service.go.
+	// Background loops share a single context so graceful shutdown stops both
+	// the reconciliation sweep and the rental auto-readjust loop at once.
 	reconcileCtx, cancelReconcile := context.WithCancel(context.Background())
 	defer cancelReconcile()
+
+	// Rental auto-readjust scheduler — daily sweep across tenants applying
+	// the configured index to contracts whose NextAdjustment is due and
+	// AutoAdjust=true. Disabled when AUTO_READJUST_INTERVAL_HOURS=0. The
+	// per-contract readjustment publishes contract.readjusted, which
+	// toca-financial consumes to update RentalChargeConfig.MonthlyAmount.
+	if services.Contract != nil {
+		if interval := autoReadjustInterval(); interval > 0 {
+			defaultIdx := autoReadjustDefaultIndex()
+			services.Contract.RunAutoReadjustLoop(reconcileCtx, interval, defaultIdx)
+			if defaultIdx > 0 {
+				log.Printf("Auto-readjust loop scheduled every %s (default index %.2f%%)", interval, defaultIdx)
+			} else {
+				log.Printf("Auto-readjust loop scheduled every %s (AUTO_READJUST_DEFAULT_INDEX_PCT unset — sweeps will no-op until set)", interval)
+			}
+		} else {
+			log.Println("Auto-readjust loop disabled (AUTO_READJUST_INTERVAL_HOURS=0)")
+		}
+	}
+
 	if services.Contract != nil {
 		reconciliationService := service.NewReconciliationService(pgDB, services.Contract)
 		// Admin endpoint: POST /admin/deals/:id/reconcile-signers forces an

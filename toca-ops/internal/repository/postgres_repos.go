@@ -314,7 +314,9 @@ func (r *inspectionPostgresRepository) Update(ctx context.Context, i *inspection
 	return err
 }
 
-func (r *inspectionPostgresRepository) List(ctx context.Context, tenantID string, propertyID string, status string, limit, offset int64) ([]*inspection.Inspection, int64, error) {
+func (r *inspectionPostgresRepository) List(ctx context.Context, f inspection.ListFilter) ([]*inspection.Inspection, int64, error) {
+	limit := f.Limit
+	offset := f.Offset
 	if limit <= 0 {
 		limit = 10
 	}
@@ -323,16 +325,26 @@ func (r *inspectionPostgresRepository) List(ctx context.Context, tenantID string
 	}
 
 	where := []string{"tenant_id = $1", "deleted_at IS NULL"}
-	args := []any{tenantID}
+	args := []any{f.TenantID}
 	argN := 2
-	if propertyID != "" {
+	if f.PropertyID != "" {
 		where = append(where, fmt.Sprintf("(metadata->>'property_id') = $%d", argN))
-		args = append(args, propertyID)
+		args = append(args, f.PropertyID)
 		argN++
 	}
-	if status != "" {
+	if f.ContractID != "" {
+		where = append(where, fmt.Sprintf("(metadata->>'contract_id') = $%d", argN))
+		args = append(args, f.ContractID)
+		argN++
+	}
+	if f.Status != "" {
 		where = append(where, fmt.Sprintf("(metadata->>'status') = $%d", argN))
-		args = append(args, status)
+		args = append(args, f.Status)
+		argN++
+	}
+	if f.Type != "" {
+		where = append(where, fmt.Sprintf("(metadata->>'type') = $%d", argN))
+		args = append(args, inspection.NormalizeType(f.Type))
 		argN++
 	}
 	whereSQL := "WHERE " + strings.Join(where, " AND ")
