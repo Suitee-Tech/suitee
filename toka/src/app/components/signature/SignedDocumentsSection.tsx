@@ -33,6 +33,7 @@ interface ViewerState {
 export function SignedDocumentsSection({ contract }: Props) {
   const [envelope, setEnvelope] = useState<SignatureEnvelope | null>(null);
   const [loadingUrl, setLoadingUrl] = useState(false);
+  const [downloading, setDownloading] = useState(false);
   const [viewer, setViewer] = useState<ViewerState | null>(null);
 
   const contractIsSigned = (contract?.status ?? "").toString().toUpperCase() === "SIGNED";
@@ -106,6 +107,40 @@ export function SignedDocumentsSection({ contract }: Props) {
     }
   };
 
+  // Baixar passa por `/contracts/:id/signed-file` (mesmo endpoint do
+  // Visualizar) e força o download via Blob. Razão: presigned URLs do
+  // MinIO em <a href> abrem inline no navegador em vez de baixar, e a
+  // URL bruta em contract.signed_document_url pode apontar para o DOCX
+  // em alguns payloads da Clicksign — passando pelo backend ficamos
+  // com o PDF persistido como única fonte de verdade.
+  const handleDownload = async (filename: string) => {
+    if (!contract.id || downloading) return;
+    setDownloading(true);
+    try {
+      const resp = await contractService.getSignedFileUrl(contract.id);
+      const url = resp?.url;
+      if (!url) {
+        toast.error("PDF assinado ainda não disponível. Tente novamente em alguns segundos.");
+        return;
+      }
+      const fetched = await fetch(url, { credentials: "omit" });
+      if (!fetched.ok) throw new Error(`status ${fetched.status}`);
+      const blob = await fetched.blob();
+      const objectUrl = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = objectUrl;
+      a.download = filename.toLowerCase().endsWith(".pdf") ? filename : `${filename}.pdf`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(objectUrl);
+    } catch {
+      toast.error("Não foi possível baixar o documento assinado.");
+    } finally {
+      setDownloading(false);
+    }
+  };
+
   return (
     <div className="bg-card p-5 rounded-2xl border border-status-ok/30 shadow-sm">
       <header className="flex items-start justify-between gap-3 mb-3">
@@ -170,23 +205,20 @@ export function SignedDocumentsSection({ contract }: Props) {
                 Visualizar
               </Button>
               {d.isPrimary && (
-                <a
-                  href={contract.signed_document_url || "#"}
-                  target="_blank"
-                  rel="noreferrer"
-                  className={
-                    contract.signed_document_url
-                      ? "inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium rounded-md border border-border bg-card text-foreground hover:bg-muted"
-                      : "inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium rounded-md border border-border bg-card text-muted-foreground opacity-50 cursor-not-allowed"
-                  }
-                  onClick={(e) => {
-                    if (!contract.signed_document_url) e.preventDefault();
-                  }}
-                  title={contract.signed_document_url ? "Baixar do Clicksign (link direto)" : "Aguardando link da Clicksign"}
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={downloading}
+                  onClick={() => handleDownload(d.filename)}
+                  title="Baixar o PDF assinado"
                 >
-                  <Download className="w-3.5 h-3.5" />
+                  {downloading ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Download className="w-3.5 h-3.5" />
+                  )}
                   Baixar
-                </a>
+                </Button>
               )}
             </div>
           </li>
