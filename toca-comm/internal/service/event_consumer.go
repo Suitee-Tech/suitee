@@ -740,7 +740,11 @@ func (c *EventConsumer) Start(ctx context.Context) error {
 		created := true
 		if c.inAppService != nil {
 			dedupID := events.DeriveNotificationID(evt.EventID(), payload.BrokerID, "lead_assigned", payload.LeadID)
-			ok, err := c.inAppService.CreateIdempotent(ctx, dedupID, payload.TenantID, payload.BrokerID, notification.InAppTypeSystem, notification.PriorityImportant, "Novo Lead Atribuído", fmt.Sprintf("Lead %s", payload.LeadID), fmt.Sprintf("/leads/%s", payload.LeadID), data)
+			// InAppTypeLeadAssigned (não InAppTypeSystem): o NotificationBell
+			// no frontend faz tratamento específico para esse type — ícone
+			// CircleAlert + toast com CTA "Ver Lead" + som de prioridade.
+			// Com type=System a notificação aparecia genérica.
+			ok, err := c.inAppService.CreateIdempotent(ctx, dedupID, payload.TenantID, payload.BrokerID, notification.InAppTypeLeadAssigned, notification.PriorityImportant, "Novo Lead Atribuído", fmt.Sprintf("Lead %s", payload.LeadID), fmt.Sprintf("/leads/%s", payload.LeadID), data)
 			if err != nil {
 				return err
 			}
