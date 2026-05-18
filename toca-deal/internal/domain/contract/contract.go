@@ -57,6 +57,33 @@ const (
 	RoleTestemunha SignatoryRole = "testemunha"
 )
 
+// AdjustmentEntry registra um reajuste aplicado ao contrato (manual ou
+// automático). Mantém histórico — não substitui valores anteriores.
+type AdjustmentEntry struct {
+	AppliedAt     time.Time `json:"applied_at" bson:"applied_at"`
+	PreviousValue float64   `json:"previous_value" bson:"previous_value"`
+	NewValue      float64   `json:"new_value" bson:"new_value"`
+	IndexName     string    `json:"index_name,omitempty" bson:"index_name,omitempty"`
+	IndexValue    float64   `json:"index_value,omitempty" bson:"index_value,omitempty"`
+	EffectiveFrom time.Time `json:"effective_from" bson:"effective_from"`
+	TriggeredBy   string    `json:"triggered_by,omitempty" bson:"triggered_by,omitempty"`
+	// Mode é "manual" ou "auto"; preserva a origem do reajuste para auditoria.
+	Mode string `json:"mode,omitempty" bson:"mode,omitempty"`
+	Note string `json:"note,omitempty" bson:"note,omitempty"`
+}
+
+// Termination consolida os campos de encerramento — preferimos um sub-objeto
+// nullable a múltiplos ponteiros soltos. Populado por TerminateContract().
+type Termination struct {
+	TerminatedAt              time.Time `json:"terminated_at" bson:"terminated_at"`
+	Reason                    string    `json:"reason,omitempty" bson:"reason,omitempty"`
+	EarlyTerminationFee       float64   `json:"early_termination_fee,omitempty" bson:"early_termination_fee,omitempty"`
+	SecurityDepositReturn     float64   `json:"security_deposit_return,omitempty" bson:"security_deposit_return,omitempty"`
+	SecurityDepositDeductions float64   `json:"security_deposit_deductions,omitempty" bson:"security_deposit_deductions,omitempty"`
+	ExitInspectionID          string    `json:"exit_inspection_id,omitempty" bson:"exit_inspection_id,omitempty"`
+	TriggeredBy               string    `json:"triggered_by,omitempty" bson:"triggered_by,omitempty"`
+}
+
 type Contract struct {
 	ID          string      `json:"id" bson:"_id"`
 	DisplayID   string      `json:"display_id,omitempty" bson:"display_id,omitempty"`
@@ -83,6 +110,16 @@ type Contract struct {
 	AdjustIndex        string  `json:"adjust_index,omitempty" bson:"adjust_index,omitempty"`
 	AutoAdjust         bool    `json:"auto_adjust" bson:"auto_adjust"`
 	NextAdjustment     string  `json:"next_adjustment,omitempty" bson:"next_adjustment,omitempty"`
+
+	// SecurityDeposit (caução) — valor depositado pelo locatário no início do
+	// contrato. Usado pelo TerminateContract para acertar devolução.
+	SecurityDeposit float64 `json:"security_deposit,omitempty" bson:"security_deposit,omitempty"`
+
+	// Adjustments mantém o histórico de reajustes aplicados (manual ou auto).
+	Adjustments []AdjustmentEntry `json:"adjustments,omitempty" bson:"adjustments,omitempty"`
+
+	// Termination é preenchido pelo TerminateContract — nil enquanto ativo.
+	Termination *Termination `json:"termination,omitempty" bson:"termination,omitempty"`
 
 	// External signature integration (Clicksign today; provider-agnostic).
 	// Populated when SendForSignature is called; cleared after a successful
@@ -180,6 +217,76 @@ func ValidateSignatories(contractType ContractType, signatories []Signatory) err
 func CalculateDefaultEndDate(startDate time.Time) *time.Time {
 	d := startDate.AddDate(0, DefaultLeaseTermMonths, 0)
 	return &d
+}
+
+// IsActive informa se o contrato está em estado operacional — isto é, se o
+// fluxo de gestão (cobranças recorrentes, vistorias, despesas) deve estar
+// disponível. DRAFT/PENDING/PARTIAL ainda não geram operação; EXPIRED/TERMINATED
+// já cessaram. SIGNED e ACTIVE são equivalentes para fins de operação.
+func (c *Contract) IsActive() bool {
+	switch c.Status {
+	case StatusSigned, StatusActive:
+		return true
+	}
+	return false
+}
+
+// ApplyAdjustment aplica um reajuste ao valor do aluguel. Retorna o entry
+// resultante (já apendado em c.Adjustments). Não persiste — caller é
+// responsável por chamar repo.Update.
+//
+// mode deve ser "manual" ou "auto". triggeredBy identifica o ator (usuário
+// ou "scheduler"). effectiveFrom default = now.
+func (c *Contract) ApplyAdjustment(newValue, indexValue float64, indexName, mode, triggeredBy, note string, effectiveFrom time.Time) (AdjustmentEntry, error) {
+	if !c.IsActive() {
+		return AdjustmentEntry{}, errors.New("contract is not active; cannot apply adjustment")
+	}
+	if newValue <= 0 {
+		return AdjustmentEntry{}, errors.New("new_value must be positive")
+	}
+	if effectiveFrom.IsZero() {
+		effectiveFrom = time.Now()
+	}
+	entry := AdjustmentEntry{
+		AppliedAt:     time.Now(),
+		PreviousValue: c.Value,
+		NewValue:      newValue,
+		IndexName:     indexName,
+		IndexValue:    indexValue,
+		EffectiveFrom: effectiveFrom,
+		TriggeredBy:   triggeredBy,
+		Mode:          mode,
+		Note:          note,
+	}
+	c.Adjustments = append(c.Adjustments, entry)
+	c.Value = newValue
+	c.UpdatedAt = time.Now()
+	return entry, nil
+}
+
+// Terminate marca o contrato como TERMINATED. Não valida pré-requisitos
+// como vistoria de saída — o caller (service) faz isso para poder consultar
+// outros bounded contexts (toca-ops).
+func (c *Contract) Terminate(reason, triggeredBy string, fee, depositReturn, depositDeductions float64, exitInspectionID string) error {
+	if c.Status == StatusTerminated {
+		return errors.New("contract already terminated")
+	}
+	if c.Status == StatusDraft || c.Status == StatusPending {
+		return errors.New("contract cannot be terminated before signature")
+	}
+	now := time.Now()
+	c.Status = StatusTerminated
+	c.Termination = &Termination{
+		TerminatedAt:              now,
+		Reason:                    reason,
+		EarlyTerminationFee:       fee,
+		SecurityDepositReturn:     depositReturn,
+		SecurityDepositDeductions: depositDeductions,
+		ExitInspectionID:          exitInspectionID,
+		TriggeredBy:               triggeredBy,
+	}
+	c.UpdatedAt = now
+	return nil
 }
 
 func New(dealID string, content string, signatories []Signatory, startDate time.Time, endDate *time.Time, tenantID string, contractType ContractType) (*Contract, error) {

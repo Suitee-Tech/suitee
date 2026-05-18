@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"errors"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/oginoino/toca/pkg/context"
@@ -443,5 +444,142 @@ func (h *ContractHandler) GetSignedFile(c *gin.Context) {
 		return
 	}
 	response.NotFound(c, "signed file not available yet")
+}
+
+// TerminateContractRequest is the wire shape for POST /contracts/:id/terminate.
+// All fields are optional except Reason (which is enforced at the handler
+// level so the audit trail always carries an operator-provided justification).
+type TerminateContractRequest struct {
+	Reason                    string  `json:"reason" binding:"required"`
+	EarlyTerminationFee       float64 `json:"early_termination_fee"`
+	SecurityDepositReturn     float64 `json:"security_deposit_return"`
+	SecurityDepositDeductions float64 `json:"security_deposit_deductions"`
+	ExitInspectionID          string  `json:"exit_inspection_id"`
+	RequireExitInspection     bool    `json:"require_exit_inspection"`
+}
+
+// Terminate godoc
+// @Summary      Terminate (encerrar) rental contract
+// @Description  Marks the contract as TERMINATED, records reason/fee/deposit
+// @Description  acerto, and publishes contract.terminated for toca-financial
+// @Description  to cancel future recurring charges and process the caução.
+// @Tags         contracts
+// @Accept       json
+// @Produce      json
+// @Security     BearerAuth
+// @Param        id      path  string                    true "Contract ID"
+// @Param        request body  TerminateContractRequest  true "Termination request"
+// @Success      200  {object}  response.Response{data=contract.Contract}
+// @Failure      400  {object}  response.Response
+// @Failure      404  {object}  response.Response
+// @Failure      409  {object}  response.Response  "exit inspection required"
+// @Router       /contracts/{id}/terminate [post]
+func (h *ContractHandler) Terminate(c *gin.Context) {
+	id := c.Param("id")
+	var req TerminateContractRequest
+	if !validation.BindJSON(c, &req) {
+		return
+	}
+
+	tenantID, err := context.GetTenantID(c.Request.Context())
+	if err != nil {
+		response.Forbidden(c, "tenant context required")
+		return
+	}
+
+	updated, err := h.service.TerminateContract(c.Request.Context(), tenantID, id, service.TerminateContractRequest{
+		Reason:                    req.Reason,
+		EarlyTerminationFee:       req.EarlyTerminationFee,
+		SecurityDepositReturn:     req.SecurityDepositReturn,
+		SecurityDepositDeductions: req.SecurityDepositDeductions,
+		ExitInspectionID:          req.ExitInspectionID,
+		RequireExitInspection:     req.RequireExitInspection,
+	})
+	if err != nil {
+		switch {
+		case err.Error() == "contract not found":
+			response.NotFound(c, err.Error())
+		case errors.Is(err, service.ErrExitInspectionRequired):
+			response.Conflict(c, err.Error())
+		case err.Error() == "contract already terminated" || err.Error() == "contract cannot be terminated before signature":
+			response.ValidationError(c, err.Error())
+		default:
+			response.InternalServerError(c, err.Error())
+		}
+		return
+	}
+
+	response.Success(c, "Contract terminated", updated)
+}
+
+// ReadjustContractRequest is the wire shape for POST /contracts/:id/readjust.
+// EffectiveFrom defaults to now (UTC) when zero. NewValue takes precedence
+// over IndexValue when both are sent.
+type ReadjustContractRequest struct {
+	NewValue       float64    `json:"new_value"`
+	IndexName      string     `json:"index_name"`
+	IndexValue     float64    `json:"index_value"`
+	EffectiveFrom  *time.Time `json:"effective_from"`
+	NextAdjustment string     `json:"next_adjustment"`
+	Note           string     `json:"note"`
+}
+
+// Readjust godoc
+// @Summary      Readjust (reajustar) rental contract value
+// @Description  Applies a manual readjustment to the rent value and publishes
+// @Description  contract.readjusted so toca-financial updates the recurring
+// @Description  monthly amount in RentalChargeConfig. Existing charges are
+// @Description  NOT modified — only future generations pick up the new value.
+// @Tags         contracts
+// @Accept       json
+// @Produce      json
+// @Security     BearerAuth
+// @Param        id      path  string                   true "Contract ID"
+// @Param        request body  ReadjustContractRequest  true "Readjustment request"
+// @Success      200  {object}  response.Response{data=contract.Contract}
+// @Failure      400  {object}  response.Response
+// @Failure      404  {object}  response.Response
+// @Router       /contracts/{id}/readjust [post]
+func (h *ContractHandler) Readjust(c *gin.Context) {
+	id := c.Param("id")
+	var req ReadjustContractRequest
+	if !validation.BindJSON(c, &req) {
+		return
+	}
+
+	tenantID, err := context.GetTenantID(c.Request.Context())
+	if err != nil {
+		response.Forbidden(c, "tenant context required")
+		return
+	}
+
+	svcReq := service.ReadjustContractRequest{
+		NewValue:       req.NewValue,
+		IndexName:      req.IndexName,
+		IndexValue:     req.IndexValue,
+		NextAdjustment: req.NextAdjustment,
+		Mode:           "manual",
+		Note:           req.Note,
+	}
+	if req.EffectiveFrom != nil {
+		svcReq.EffectiveFrom = *req.EffectiveFrom
+	}
+
+	updated, err := h.service.ReadjustContract(c.Request.Context(), tenantID, id, svcReq)
+	if err != nil {
+		switch err.Error() {
+		case "contract not found":
+			response.NotFound(c, err.Error())
+		case "readjust requires new_value or index_value",
+			"new_value must be positive",
+			"contract is not active; cannot apply adjustment":
+			response.ValidationError(c, err.Error())
+		default:
+			response.InternalServerError(c, err.Error())
+		}
+		return
+	}
+
+	response.Success(c, "Contract readjusted", updated)
 }
 
