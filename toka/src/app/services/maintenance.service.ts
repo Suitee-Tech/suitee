@@ -1,12 +1,19 @@
 import api from './api';
 
+// PayerRole drives the toca-financial subscriber that auto-creates a Charge
+// when a maintenance ticket is opened or updated. Empty = skip auto-charge.
+export type PayerRole = 'tenant' | 'owner' | 'shared' | '';
+
 export interface MaintenanceTicket {
  id: string;
  tenant_id: string;
  type: string;
+ ticket_type?: string;
  category: string;
  property_id: string;
  contract_id: string;
+ rental_id?: string;
+ requester_lead_id?: string;
  property_title: string;
  requester: string;
  profile: string;
@@ -16,6 +23,7 @@ export interface MaintenanceTicket {
  assigned_to?: string;
  estimated_cost?: number;
  actual_cost?: number;
+ payer_role?: PayerRole;
  completed_at?: string;
  created_at: string;
  updated_at: string;
@@ -23,9 +31,12 @@ export interface MaintenanceTicket {
 
 export interface CreateMaintenanceTicketDTO {
  type: string;
+ ticket_type?: string;
  category: string;
  property_id: string;
  contract_id?: string;
+ rental_id?: string;
+ requester_lead_id?: string;
  property_title: string;
  requester: string;
  profile: string;
@@ -33,6 +44,7 @@ export interface CreateMaintenanceTicketDTO {
  description?: string;
  assigned_to?: string;
  estimated_cost?: number;
+ payer_role?: PayerRole;
 }
 
 export interface UpdateMaintenanceTicketDTO extends Partial<CreateMaintenanceTicketDTO> {

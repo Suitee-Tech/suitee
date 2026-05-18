@@ -402,6 +402,80 @@ func (s *ContractService) AmendContract(ctx context.Context, tenantID, contractI
 	return amendment, nil
 }
 
+// IsAmendment reports whether the given contract was emitted as an amendment
+// of another contract — i.e. it carries a non-empty AmendsContractID. Used
+// by the signed-PDF persist subscriber to reclassify the resulting Document
+// as "aditivo" instead of "contrato".
+func (s *ContractService) IsAmendment(ctx context.Context, tenantID, contractID string) (bool, error) {
+	if tenantID == "" || contractID == "" {
+		return false, nil
+	}
+	c, err := s.contractRepo.GetByID(ctx, tenantID, contractID)
+	if err != nil {
+		return false, err
+	}
+	if c == nil {
+		return false, nil
+	}
+	return strings.TrimSpace(c.AmendsContractID) != "", nil
+}
+
+// RecordInspectionCompleted is called by the inspection.completed subscriber
+// after a vistoria moves to Concluída with a laudo URL. For ENTRY we pin
+// the inspection id on the contract — symmetry with Termination.ExitInspectionID
+// already maintained by TerminateContract. For EXIT we only audit; the
+// actual termination flow still happens through TerminateContract gated by
+// HasCompletedExitInspection.
+//
+// Idempotent: re-running with the same (tenant, contract, inspection)
+// no-ops once EntryInspectionID is already set.
+func (s *ContractService) RecordInspectionCompleted(ctx context.Context, tenantID, contractID, inspectionType, inspectionID string) error {
+	if tenantID == "" || contractID == "" || inspectionID == "" {
+		return errors.New("tenant, contract and inspection ids are required")
+	}
+	c, err := s.contractRepo.GetByID(ctx, tenantID, contractID)
+	if err != nil {
+		return err
+	}
+	if c == nil {
+		return nil // contract may have been deleted — ack and move on
+	}
+
+	switch strings.ToUpper(strings.TrimSpace(inspectionType)) {
+	case "ENTRY":
+		if c.EntryInspectionID == inspectionID {
+			return nil // idempotent
+		}
+		c.EntryInspectionID = inspectionID
+		c.UpdatedAt = time.Now()
+		if err := s.contractRepo.Update(ctx, c); err != nil {
+			return err
+		}
+		audit.Record(ctx, audit.Entry{
+			Action:     "contract.entry_inspection_recorded",
+			EntityType: "Contract",
+			EntityID:   c.ID,
+			After:      map[string]any{"entry_inspection_id": inspectionID},
+			Metadata:   map[string]any{"path": "RecordInspectionCompleted"},
+		})
+	case "EXIT":
+		// Don't auto-terminate. Just audit so the operator's later
+		// TerminateContract call has the timeline trail. ExitInspectionID
+		// itself is captured on the Termination block by TerminateContract.
+		audit.Record(ctx, audit.Entry{
+			Action:     "contract.exit_inspection_recorded",
+			EntityType: "Contract",
+			EntityID:   c.ID,
+			After:      map[string]any{"exit_inspection_id": inspectionID},
+			Metadata:   map[string]any{"path": "RecordInspectionCompleted"},
+		})
+	default:
+		// PERIODIC or unknown — log and ack.
+		log.Printf("inspection.completed: contract=%s type=%s — no contract-side mutation", contractID, inspectionType)
+	}
+	return nil
+}
+
 // SupersedeOriginalOnAmendmentSigned é chamado pelo signature.envelope_finished
 // handler quando o contrato recém-assinado é um aditivo (carrega
 // AmendsContractID). Marca o original como EXPIRED e preenche SupersededAt no

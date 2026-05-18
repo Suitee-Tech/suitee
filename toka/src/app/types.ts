@@ -95,6 +95,11 @@ export interface Contract {
  amendments?: ContractAmendmentEntry[];
  amends_contract_id?: string;
  termination?: ContractTermination;
+ // EntryInspectionID is set when the ENTRY vistoria for this contract is
+ // concluded with a laudo. Mirrors termination.exit_inspection_id — both
+ // bracket the rental's operational window. Populated by the
+ // inspection.completed subscriber in toca-deal (FASE 2).
+ entry_inspection_id?: string;
  created_at: string;
  updated_at: string;
  tenant_id: string;

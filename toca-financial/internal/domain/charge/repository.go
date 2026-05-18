@@ -2,8 +2,15 @@ package charge
 
 import (
 	"context"
+	"errors"
 	"time"
 )
+
+// ErrChargeAlreadyExists is returned by Create when an upstream-event-driven
+// insert collides with the partial unique index on (tenant_id, source_event_id).
+// Callers should treat this as a benign no-op — the charge already landed
+// from a previous broker delivery.
+var ErrChargeAlreadyExists = errors.New("charge already exists for this source_event_id")
 
 //go:generate mockgen -source=repository.go -destination=mocks/repository_mock.go
 
@@ -35,6 +42,10 @@ type SearchFilter struct {
 type RepositoryInterface interface {
 	Create(ctx context.Context, c *Charge) error
 	GetByID(ctx context.Context, tenantID, id string) (*Charge, error)
+	// GetBySourceEventID returns the charge that was materialized from the
+	// given upstream event, if any. Used by handlers that need to read back
+	// the existing row after Create returned ErrChargeAlreadyExists.
+	GetBySourceEventID(ctx context.Context, tenantID, sourceEventID string) (*Charge, error)
 	Update(ctx context.Context, c *Charge) error
 	List(ctx context.Context, tenantID, contractID, status, referenceMonth string, limit, offset int64) ([]*Charge, int64, error)
 	ListByPartyIDs(ctx context.Context, tenantID string, partyIDs []string, status, referenceMonth string, limit, offset int64) ([]*Charge, int64, error)

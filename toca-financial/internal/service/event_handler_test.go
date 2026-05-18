@@ -25,6 +25,12 @@ func (m *mockChargeRepo) Create(ctx context.Context, c *charge.Charge) error {
 func (m *mockChargeRepo) GetByID(ctx context.Context, tenantID, id string) (*charge.Charge, error) {
 	return nil, nil
 }
+func (m *mockChargeRepo) GetBySourceEventID(ctx context.Context, tenantID, sourceEventID string) (*charge.Charge, error) {
+	if m.created != nil && m.created.SourceEventID == sourceEventID {
+		return m.created, nil
+	}
+	return nil, nil
+}
 func (m *mockChargeRepo) Update(ctx context.Context, c *charge.Charge) error { return nil }
 func (m *mockChargeRepo) Delete(ctx context.Context, id string) error        { return nil }
 func (m *mockChargeRepo) List(ctx context.Context, tenantID, contractID, status, referenceMonth string, limit, offset int64) ([]*charge.Charge, int64, error) {
