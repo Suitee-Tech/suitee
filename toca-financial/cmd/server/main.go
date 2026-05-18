@@ -154,6 +154,23 @@ func main() {
 				logger.Info("Subscribed to maintenance.requested")
 			}
 
+			// Rental management Phase 1 — react to contract termination
+			// (cancel future charges, mark rental rescinded, generate fee
+			// charge + caução acerto) and to contract readjustment
+			// (update RentalChargeConfig.MonthlyAmount for future generations).
+			terminatedHandler := service.NewContractTerminatedEventHandler(chargeService, chargeRepo, transferService, txService, rentalRepo)
+			if err := rb.SubscribeWithQueue("toca-financial.contract.terminated", "contract.terminated", terminatedHandler); err != nil {
+				logger.Error("Failed to subscribe to contract.terminated events", "error", err)
+			} else {
+				logger.Info("Subscribed to contract.terminated")
+			}
+			readjustedHandler := service.NewContractReadjustedEventHandler(rentalConfigService)
+			if err := rb.SubscribeWithQueue("toca-financial.contract.readjusted", "contract.readjusted", readjustedHandler); err != nil {
+				logger.Error("Failed to subscribe to contract.readjusted events", "error", err)
+			} else {
+				logger.Info("Subscribed to contract.readjusted")
+			}
+
 			rb.StartDLQConsumers()
 		}
 	}
