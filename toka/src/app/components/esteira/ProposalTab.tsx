@@ -9,6 +9,7 @@ import { useDealsContext } from "../../context/DealsContext";
 import { formatCurrencyBRL0, parseMoneyBR0 } from "../../utils/format";
 import { Button } from "../ui/button";
 import { StatusDot, StatusPill, type StatusTone } from "./PanelPrimitives";
+import { CommissionSplitCard } from "./CommissionSplitCard";
 
 type TabType = "proposta" | "partes" | "documentacao" | "analise" | "contrato";
 
@@ -277,6 +278,21 @@ export function ProposalTab({ contract, dealDetails, onRefresh, onGoToTab }: Pro
           </div>
         </section>
       </div>
+
+      {/* Issue #420 — distribuição de comissão visível direto na aba de
+          Proposta para SALE. Read-only para corretor, editável para
+          admin/gestor via deals:write (gate dentro do componente). Para
+          RENT a comissão recorrente é gerida no rental_charge_config,
+          então só renderizamos no fluxo de venda. Lock derivado do
+          deal.status (CONVERTED/CANCELLED — mesmo predicado do backend
+          em deal.IsBrokerSplitLocked). */}
+      {dealDetails && dealDetails.type === "SALE" && (
+        <CommissionSplitCard
+          deal={dealDetails}
+          locked={dealDetails.status === "CONVERTED" || dealDetails.status === "CANCELLED"}
+          onUpdated={onRefresh}
+        />
+      )}
 
       {showHistory && (
         <section className="bg-card rounded-2xl border border-border shadow-sm overflow-hidden">

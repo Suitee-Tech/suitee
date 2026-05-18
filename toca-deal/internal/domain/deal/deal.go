@@ -599,6 +599,22 @@ func (d *Deal) AddBrokerParticipation(brokerID string, role BrokerParticipationR
 	d.UpdatedAt = time.Now()
 }
 
+// IsBrokerSplitLocked reports whether the broker_participations array can
+// still be edited. Issue #420 — locked once the deal reaches CONVERTED
+// (contract.signed already consumed the previous split via the financial
+// pipeline; ver toca-financial/internal/service/event_handler.go #414).
+// CANCELLED also locks for safety — no business value in editing a deal
+// that is no longer in play.
+//
+// Kept on the domain (not the service) so handlers and the frontend's
+// future "Locked" badge agree on the same predicate via the API response.
+func (d *Deal) IsBrokerSplitLocked() bool {
+	if d == nil {
+		return true
+	}
+	return d.Status == StatusConverted || d.Status == StatusCancelled
+}
+
 func (d *Deal) AddDocument(docType DocumentType, description string) {
 	doc := Document{
 		ID:          uuid.New().String(),
