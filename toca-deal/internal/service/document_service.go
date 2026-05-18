@@ -56,12 +56,22 @@ func readPresignedTTL() time.Duration {
 // ContractSignedURLLookup is the minimal surface DocumentService needs from
 // ContractService to recover the external signed-PDF URL when a Document
 // row has no local storage copy yet (the persist subscriber hasn't run yet
-// or failed transiently) and to enumerate contracts attached to a deal
-// (for `ListByDealIncludingContracts`). Wired via SetContractLookup to
-// avoid a circular import between the two services.
+// or failed transiently), to enumerate contracts attached to a deal
+// (for `ListByDealIncludingContracts`), and to refresh the cached
+// signed-URL from Clicksign when the local cache is empty (Phase 3
+// reconcile gap recovery). Wired via SetContractLookup to avoid a
+// circular import between the two services.
 type ContractSignedURLLookup interface {
 	GetSignedDocumentURL(ctx context.Context, tenantID, contractID string) (string, error)
 	ListContractIDsByDeal(ctx context.Context, tenantID, dealID string) ([]string, error)
+	// RefreshSignedDocumentURLFromRemote re-hits toca-signature
+	// (which hits Clicksign) to fetch the current signed-PDF URL when
+	// `GetSignedDocumentURL` returns empty. Used by the backfill to
+	// recover contracts stuck because the original `envelope_finished`
+	// webhook came without the URL ready. Returns empty string + nil
+	// error when the file isn't ready yet — caller treats that as
+	// "skip, try again next sweep".
+	RefreshSignedDocumentURLFromRemote(ctx context.Context, tenantID, contractID string) (string, error)
 }
 
 type DocumentService struct {
@@ -714,6 +724,22 @@ func (s *DocumentService) BackfillUnstoredSignedPDFs(ctx context.Context, tenant
 			continue
 		}
 		signedURL, err := s.contractLookup.GetSignedDocumentURL(ctx, tenantID, d.ContractID)
+		if err == nil && signedURL == "" {
+			// Cache miss — toca-deal never stored the URL because the
+			// original `envelope_finished` webhook came without it
+			// (Clicksign CDN race). Ask toca-signature to re-hit
+			// Clicksign and populate the cache. Recoveries here are
+			// the main reason the per-contract refresh endpoint
+			// exists (Phase 3 reconcile gap fix). If this still
+			// returns empty, the file is genuinely not ready yet —
+			// skip and let the next backfill sweep retry.
+			refreshed, rerr := s.contractLookup.RefreshSignedDocumentURLFromRemote(ctx, tenantID, d.ContractID)
+			if rerr == nil && refreshed != "" {
+				signedURL = refreshed
+			} else if rerr != nil {
+				err = rerr
+			}
+		}
 		if err != nil || signedURL == "" {
 			stats.SkippedNoURL++
 			continue
