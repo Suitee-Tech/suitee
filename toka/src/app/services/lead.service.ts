@@ -426,7 +426,39 @@ class LeadService {
  await api.post(`${this.baseUrl}/${id}/invite`);
  }
 
- // ── Roulette ───────────────────────────────────────────────────────────────
+ // ── Roulette assignment lifecycle (#425/#426/#428) ─────────────────────────
+
+ /**
+  * Aceita a atribuição de um lead pela roleta — corretor confirma que vai
+  * trabalhar o lead, o SLA de aceite (5min) é parado e o de primeiro
+  * contato (1h) inicia. Backend pega o broker_id do JWT; o caller só
+  * precisa passar o lead.id. Issue #425/#428.
+  *
+  * Erros HTTP relevantes:
+  *   - 403 lead não está atribuído a este broker (ou broker_id faltando no JWT)
+  *   - 404 lead não encontrado
+  *   - 409 status do lead não permite aceitação (provavelmente já saiu da
+  *     fila PENDING_ACCEPTANCE — outro corretor pegou, expirou, etc.)
+  */
+ async acceptAssignment(id: string) {
+  const response = await api.post<{ data: ApiLead }>(`${this.baseUrl}/${id}/accept-assignment`, {});
+  return response.data?.data;
+ }
+
+ /**
+  * Rejeita a atribuição de um lead pela roleta. Reason é obrigatório
+  * (min 2, max 500 chars) — usado pelo admin para auditar o
+  * comportamento da roleta. Lead reentra na fila e o próximo corretor
+  * do pool recebe. Issue #426/#428.
+  */
+ async rejectAssignment(id: string, reason: string) {
+  const response = await api.post<{ data: ApiLead }>(`${this.baseUrl}/${id}/reject-assignment`, {
+   reason,
+  });
+  return response.data?.data;
+ }
+
+ // ── Roulette config ────────────────────────────────────────────────────────
 
  async getRouletteConfig() {
  const response = await api.get(`${this.baseUrl}/roulette`);
