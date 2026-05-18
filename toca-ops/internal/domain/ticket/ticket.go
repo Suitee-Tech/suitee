@@ -65,14 +65,48 @@ type Ticket struct {
 	ClosedAt   *time.Time `json:"closed_at,omitempty" bson:"closed_at,omitempty"`
 }
 
+// CommentVisibility controla quem pode ver o comentário no ticket. Notas
+// internas ficam restritas a operadores/admins; comentários "public" são
+// visíveis também para o requester via portal (toca-deal client-portal).
+type CommentVisibility string
+
+const (
+	CommentVisibilityPublic   CommentVisibility = "public"
+	CommentVisibilityInternal CommentVisibility = "internal"
+)
+
+// IsValid reporta se v é um valor reconhecido.
+func (v CommentVisibility) IsValid() bool {
+	return v == CommentVisibilityPublic || v == CommentVisibilityInternal
+}
+
 type Comment struct {
-	ID          string    `json:"id" bson:"id"`
-	AuthorID    string    `json:"author_id" bson:"author_id"`
-	AuthorName  string    `json:"author_name,omitempty" bson:"author_name,omitempty"`
-	AuthorType  string    `json:"author_type" bson:"author_type"`
-	Content     string    `json:"content" bson:"content"`
-	Attachments []string  `json:"attachments,omitempty" bson:"attachments,omitempty"`
-	CreatedAt   time.Time `json:"created_at" bson:"created_at"`
+	ID         string `json:"id" bson:"id"`
+	AuthorID   string `json:"author_id" bson:"author_id"`
+	AuthorName string `json:"author_name,omitempty" bson:"author_name,omitempty"`
+	AuthorType string `json:"author_type" bson:"author_type"`
+	// Visibility define se a nota é pública (visível ao requester via portal)
+	// ou interna (apenas operadores/admins). Quando vazio na desserialização
+	// (comentários legacy gravados antes desta feature), tratar como "public"
+	// para preservar comportamento anterior — ver Comment.EffectiveVisibility().
+	Visibility  CommentVisibility `json:"visibility,omitempty" bson:"visibility,omitempty"`
+	Content     string            `json:"content" bson:"content"`
+	Attachments []string          `json:"attachments,omitempty" bson:"attachments,omitempty"`
+	CreatedAt   time.Time         `json:"created_at" bson:"created_at"`
+}
+
+// EffectiveVisibility devolve o valor de Visibility com fallback para
+// "public" quando o campo está vazio (comentários legacy).
+func (c Comment) EffectiveVisibility() CommentVisibility {
+	if c.Visibility == "" {
+		return CommentVisibilityPublic
+	}
+	return c.Visibility
+}
+
+// IsPublic é um atalho para EffectiveVisibility() == CommentVisibilityPublic.
+func (c Comment) IsPublic() bool {
+	return c.EffectiveVisibility() == CommentVisibilityPublic
 }
 
 func New(tenantID, dealID, propertyID string, t TicketType, category, subject, description string, priority TicketPriority, requesterAccountID, requesterName, requesterEmail string) *Ticket {
@@ -97,14 +131,39 @@ func New(tenantID, dealID, propertyID string, t TicketType, category, subject, d
 	}
 }
 
+// NewComment cria um Comment com visibilidade padrão "public". Para criar
+// uma nota interna, use NewCommentWithVisibility.
 func NewComment(authorID, authorName, authorType, content string, attachments []string) Comment {
+	return NewCommentWithVisibility(authorID, authorName, authorType, content, attachments, CommentVisibilityPublic)
+}
+
+// NewCommentWithVisibility cria um Comment com a visibilidade explícita.
+// Valores inválidos (vazio ou desconhecido) caem para "public".
+func NewCommentWithVisibility(authorID, authorName, authorType, content string, attachments []string, visibility CommentVisibility) Comment {
+	if !visibility.IsValid() {
+		visibility = CommentVisibilityPublic
+	}
 	return Comment{
 		ID:          uuid.New().String(),
 		AuthorID:    authorID,
 		AuthorName:  authorName,
 		AuthorType:  authorType,
+		Visibility:  visibility,
 		Content:     content,
 		Attachments: attachments,
 		CreatedAt:   time.Now(),
 	}
+}
+
+// FilterPublicComments retorna apenas os comentários com visibilidade
+// pública, preservando a ordem. Use ao expor comentários ao requester
+// via portal cliente.
+func FilterPublicComments(comments []Comment) []Comment {
+	out := make([]Comment, 0, len(comments))
+	for _, c := range comments {
+		if c.IsPublic() {
+			out = append(out, c)
+		}
+	}
+	return out
 }
