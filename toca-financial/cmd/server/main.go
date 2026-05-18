@@ -203,6 +203,9 @@ func main() {
 	// contract. Safe to call even when DEAL_SERVICE_URL isn't configured —
 	// the lookup just returns an error and the global default applies.
 	delinquencyService.SetDealClient(clients.NewDealClient())
+	// Wire o DB para o distributed lock (#445). Em deploy multi-pod só
+	// um pod processa cada tick — outros pulam silenciosamente.
+	delinquencyService.WithDB(pgDB)
 	delinquencyService.Start()
 	defer delinquencyService.Stop()
 
