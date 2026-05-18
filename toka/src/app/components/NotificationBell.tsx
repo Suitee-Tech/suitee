@@ -1,5 +1,15 @@
 import { useState, useEffect, useCallback } from "react";
-import { Bell, CheckCheck, CircleAlert, CircleUser, Info } from "lucide-react";
+import {
+  Bell,
+  CheckCheck,
+  CircleAlert,
+  CircleUser,
+  Info,
+  LifeBuoy,
+  MessageSquareText,
+  CheckCircle2,
+  Wallet,
+} from "lucide-react";
 import { clsx } from "clsx";
 import { useNavigate } from "react-router";
 import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
@@ -41,12 +51,28 @@ export function NotificationBell() {
     }
   }, [user, fetchInitialData]);
 
+  // Tipos de notificação que devem disparar feedback rico ao usuário
+  // (toast + som). Mantemos como const para que o switch de toast abaixo
+  // tenha que tocar quando um tipo novo for adicionado.
+  const audibleTypes = new Set([
+    "chat_message",
+    "lead_assigned",
+    "ticket_assigned",
+    "ticket_comment_added",
+    "ticket_status_changed",
+    "transfer_processed",
+  ]);
+
   useWsSubscription("inapp_notification", (event) => {
     const newNotif = event.payload as InAppNotification;
     setNotifications((prev) => [newNotif, ...prev]);
     setUnreadCount((prev) => prev + 1);
 
-    if (newNotif.priority === "urgent" || newNotif.priority === "important" || newNotif.type === "chat_message" || newNotif.type === "lead_assigned") {
+    if (
+      newNotif.priority === "urgent" ||
+      newNotif.priority === "important" ||
+      audibleTypes.has(newNotif.type)
+    ) {
       try {
         const audio = new Audio("/notification.mp3");
         audio.play().catch(() => {});
@@ -54,14 +80,55 @@ export function NotificationBell() {
       }
     }
 
-    if (newNotif.type === "lead_assigned") {
-      toast.success(newNotif.title, {
-        description: newNotif.content,
-        action: {
-          label: "Ver Lead",
-          onClick: () => navigate(newNotif.link || "/leads"),
-        },
-      });
+    // Toast com CTA específica por tipo — usuário não precisa abrir o
+    // sino para reagir a eventos críticos. Cada caso aponta para o
+    // contexto da entidade (deal, ticket, chamado).
+    switch (newNotif.type) {
+      case "lead_assigned":
+        toast.success(newNotif.title, {
+          description: newNotif.content,
+          action: {
+            label: "Ver Lead",
+            onClick: () => navigate(newNotif.link || "/leads"),
+          },
+        });
+        break;
+      case "ticket_assigned":
+        toast.info(newNotif.title, {
+          description: newNotif.content,
+          action: {
+            label: "Ver Chamado",
+            onClick: () => navigate(newNotif.link || "/chamados"),
+          },
+        });
+        break;
+      case "ticket_comment_added":
+        toast.message(newNotif.title, {
+          description: newNotif.content,
+          action: {
+            label: "Abrir Chamado",
+            onClick: () => navigate(newNotif.link || "/chamados"),
+          },
+        });
+        break;
+      case "ticket_status_changed":
+        toast.success(newNotif.title, {
+          description: newNotif.content,
+          action: {
+            label: "Ver detalhes",
+            onClick: () => navigate(newNotif.link || "/chamados"),
+          },
+        });
+        break;
+      case "transfer_processed":
+        toast.success(newNotif.title, {
+          description: newNotif.content,
+          action: {
+            label: "Ver Repasse",
+            onClick: () => navigate(newNotif.link || "/portal/finance"),
+          },
+        });
+        break;
     }
   });
 
@@ -95,7 +162,22 @@ export function NotificationBell() {
 
     if (notif.type === "chat_message" && notif.data?.channel_id) {
       navigate(`/mensagens?channel=${notif.data.channel_id}`);
-    } else if (notif.link) {
+      return;
+    }
+
+    // Deep-links específicos por tipo de ticket — se `data.ticket_id`
+    // existe, navega direto pra ticket detail; senão cai pra lista.
+    if (notif.type && notif.type.startsWith("ticket_")) {
+      const ticketID = notif.data?.ticket_id;
+      if (typeof ticketID === "string" && ticketID !== "") {
+        navigate(`/chamados/${ticketID}`);
+        return;
+      }
+      navigate(notif.link || "/chamados");
+      return;
+    }
+
+    if (notif.link) {
       navigate(notif.link);
     }
   };
@@ -112,9 +194,23 @@ export function NotificationBell() {
   };
 
   const getIcon = (type: string, priority: string) => {
-    if (type === "chat_message") return <CircleUser className="w-5 h-5 text-primary" />;
-    if (type === "lead_assigned") return <CircleAlert className={`w-5 h-5 ${getPriorityColor(priority)}`} />;
-    return <Info className="w-5 h-5 text-muted-foreground" />;
+    switch (type) {
+      case "chat_message":
+        return <CircleUser className="w-5 h-5 text-primary" />;
+      case "lead_assigned":
+        return <CircleAlert className={`w-5 h-5 ${getPriorityColor(priority)}`} />;
+      case "ticket_assigned":
+        // Ícone de suporte; cor segue priority (urgent → vermelho)
+        return <LifeBuoy className={`w-5 h-5 ${getPriorityColor(priority)}`} />;
+      case "ticket_comment_added":
+        return <MessageSquareText className="w-5 h-5 text-primary" />;
+      case "ticket_status_changed":
+        return <CheckCircle2 className="w-5 h-5 text-status-ok" />;
+      case "transfer_processed":
+        return <Wallet className="w-5 h-5 text-status-ok" />;
+      default:
+        return <Info className="w-5 h-5 text-muted-foreground" />;
+    }
   };
 
   const [filter, setFilter] = useState<"all" | "unread">("unread");
