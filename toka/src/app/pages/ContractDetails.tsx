@@ -17,6 +17,9 @@ import {
  Plus,
  Upload,
  X,
+ ShieldAlert,
+ TrendingUp,
+ Building2,
 } from "lucide-react";
 import { useState, useEffect } from "react";
 import { clsx } from "clsx";
@@ -36,6 +39,11 @@ import { invoiceService } from "../services/invoice.service";
 import { Invoice } from "../types";
 import { EmptyState } from "../components/ui/EmptyState";
 import { useFocusMode } from "../context/FocusModeContext";
+import {
+ TerminateContractModal,
+ ReadjustContractModal,
+} from "../components/ContractLifecycleModals";
+import { ContractRentalTab } from "../components/ContractRentalTab";
 
 export function ContractDetails() {
  const { id } = useParams<{ id: string }>();
@@ -47,13 +55,16 @@ export function ContractDetails() {
  const [invoices, setInvoices] = useState<Invoice[]>([]);
  const [documents, setDocuments] = useState<DocumentDTO[]>([]);
  const [loading, setLoading] = useState(true);
- const [activeTab, setActiveTab] = useState<"geral" | "financeiro" | "documentos">("geral");
+ const [activeTab, setActiveTab] = useState<"geral" | "locacao" | "financeiro" | "documentos">("geral");
  const [showAddDoc, setShowAddDoc] = useState(false);
  const [addingDoc, setAddingDoc] = useState(false);
  const [newDoc, setNewDoc] = useState<CreateDocumentDTO>({ contract_id: '', name: '', category: 'outros', file_type: 'application/pdf' });
  // Signature integration (toca-signature / Clicksign).
  const [showSendModal, setShowSendModal] = useState(false);
  const [envelope, setEnvelope] = useState<SignatureEnvelope | null>(null);
+ // Rental lifecycle modals (Phase 1 backend integration).
+ const [showTerminate, setShowTerminate] = useState(false);
+ const [showReadjust, setShowReadjust] = useState(false);
 
  useEffect(() => {
  if (id) {
@@ -315,6 +326,32 @@ export function ContractDetails() {
  Aguardando assinaturas
  </span>
  )}
+ {(contract.status === ContractStatus.SIGNED || contract.status === ContractStatus.ACTIVE) && (
+ <>
+ <button
+ onClick={() => setShowReadjust(true)}
+ className="px-4 py-2 bg-card border border-border rounded-lg text-foreground font-medium hover:bg-muted transition-colors flex items-center gap-2"
+ title="Aplicar reajuste no valor mensal"
+ >
+ <TrendingUp className="w-4 h-4 text-primary-600" />
+ Reajustar
+ </button>
+ <button
+ onClick={() => setShowTerminate(true)}
+ className="px-4 py-2 bg-card border border-status-critical/30 rounded-lg text-status-critical font-medium hover:bg-status-critical-soft transition-colors flex items-center gap-2"
+ title="Encerrar contrato"
+ >
+ <ShieldAlert className="w-4 h-4" />
+ Encerrar
+ </button>
+ </>
+ )}
+ {contract.status === ContractStatus.TERMINATED && (
+ <span className="px-4 py-2 bg-muted text-muted-foreground border border-border rounded-lg font-medium flex items-center gap-2">
+ <ShieldAlert className="w-4 h-4" />
+ Encerrado
+ </span>
+ )}
  </div>
  </div>
 
@@ -370,9 +407,10 @@ export function ContractDetails() {
  </AnimatePresence>
 
  {/* Tabs */}
- <div className="flex items-center gap-6 border-b border-border px-2">
+ <div className="flex items-center gap-6 border-b border-border px-2 overflow-x-auto">
  {[
  { id: "geral", label: "Visão Geral", icon: Eye },
+ { id: "locacao", label: "Locação", icon: Building2 },
  { id: "financeiro", label: "Financeiro", icon: DollarSign },
  { id: "documentos", label: "Documentos", icon: FileText }
  ].map(tab => (
@@ -514,12 +552,55 @@ export function ContractDetails() {
  </motion.div>
  )}
 
+ {activeTab === "locacao" && (
+ <ContractRentalTab contract={contract} />
+ )}
+
  {activeTab === "financeiro" && (
  <motion.div
  initial={{ opacity: 0, y: 10 }}
  animate={{ opacity: 1, y: 0 }}
  className="space-y-6"
  >
+ {contract.termination && (
+ <div className="rounded-xl border border-status-critical/30 bg-status-critical-soft p-5">
+ <div className="flex items-start gap-3">
+ <ShieldAlert className="w-5 h-5 text-status-critical mt-0.5 flex-shrink-0" />
+ <div className="flex-1 min-w-0 space-y-1 text-sm">
+ <p className="font-bold text-status-critical">
+ Contrato encerrado em{" "}
+ {new Date(contract.termination.terminated_at).toLocaleDateString("pt-BR")}
+ </p>
+ {contract.termination.reason && (
+ <p className="text-foreground">
+ Motivo: {contract.termination.reason}
+ </p>
+ )}
+ <div className="grid grid-cols-1 md:grid-cols-3 gap-3 mt-2">
+ {(contract.termination.early_termination_fee || 0) > 0 && (
+ <div>
+ <p className="text-xs text-muted-foreground uppercase tracking-wider">Multa</p>
+ <p className="font-bold text-foreground">{formatCurrency(contract.termination.early_termination_fee || 0)}</p>
+ </div>
+ )}
+ {(contract.termination.security_deposit_return || 0) > 0 && (
+ <div>
+ <p className="text-xs text-muted-foreground uppercase tracking-wider">Caução devolvida</p>
+ <p className="font-bold text-foreground">{formatCurrency(contract.termination.security_deposit_return || 0)}</p>
+ </div>
+ )}
+ {(contract.termination.security_deposit_deductions || 0) > 0 && (
+ <div>
+ <p className="text-xs text-muted-foreground uppercase tracking-wider">Descontos</p>
+ <p className="font-bold text-foreground">{formatCurrency(contract.termination.security_deposit_deductions || 0)}</p>
+ </div>
+ )}
+ </div>
+ </div>
+ </div>
+ </div>
+ )}
+
  <div className="bg-card rounded-xl border border-border shadow-sm overflow-hidden">
  <div className="p-6 border-b border-border bg-muted">
  <h3 className="text-lg font-bold text-foreground flex items-center gap-2">
@@ -751,6 +832,22 @@ export function ContractDetails() {
  onClose={() => setShowSendModal(false)}
  contract={contract}
  onSubmit={handleSendForSignature}
+ />
+ )}
+ {contract && (
+ <TerminateContractModal
+ open={showTerminate}
+ onClose={() => setShowTerminate(false)}
+ contract={contract}
+ onCompleted={(updated) => setContract(updated)}
+ />
+ )}
+ {contract && (
+ <ReadjustContractModal
+ open={showReadjust}
+ onClose={() => setShowReadjust(false)}
+ contract={contract}
+ onCompleted={(updated) => setContract(updated)}
  />
  )}
  </div>

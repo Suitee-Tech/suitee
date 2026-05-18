@@ -1,6 +1,24 @@
 import api, { unwrapApiData } from './api';
 import { Contract, CreateContractRequest, SendForSignatureRequest, SignContractRequest } from '../types';
 
+export interface TerminateContractRequest {
+ reason: string;
+ early_termination_fee?: number;
+ security_deposit_return?: number;
+ security_deposit_deductions?: number;
+ exit_inspection_id?: string;
+ require_exit_inspection?: boolean;
+}
+
+export interface ReadjustContractRequest {
+ new_value?: number;
+ index_name?: string;
+ index_value?: number; // percentage, e.g. 4.5 = 4.5%
+ effective_from?: string; // ISO date-time
+ next_adjustment?: string; // ISO date (YYYY-MM-DD)
+ note?: string;
+}
+
 export interface SignedFileResponse {
  url: string;
  // 'minio' = durable internal copy; 'clicksign' = short-lived external URL.
@@ -69,5 +87,25 @@ export const contractService = {
  if (err?.response?.status === 404) return null;
  throw err;
  }
+ },
+
+ /**
+ * Encerra (terminate) o contrato. O backend marca Status=TERMINATED, registra
+ * Termination block (motivo/multa/caução), e publica contract.terminated para
+ * o toca-financial cancelar cobranças futuras e processar acerto de caução.
+ */
+ terminate: async (id: string, data: TerminateContractRequest): Promise<Contract> => {
+ const response = await api.post<any>(`/contracts/${id}/terminate`, data);
+ return unwrapApiData<Contract>(response);
+ },
+
+ /**
+ * Aplica reajuste manual ao valor do aluguel. Publica contract.readjusted
+ * para o toca-financial atualizar RentalChargeConfig.MonthlyAmount —
+ * charges já emitidos NÃO são alteradas.
+ */
+ readjust: async (id: string, data: ReadjustContractRequest): Promise<Contract> => {
+ const response = await api.post<any>(`/contracts/${id}/readjust`, data);
+ return unwrapApiData<Contract>(response);
  },
 };

@@ -1,0 +1,521 @@
+import { useState, useEffect, useMemo } from "react";
+import { motion, AnimatePresence } from "motion/react";
+import { X, ShieldAlert, TrendingUp, Loader2 } from "lucide-react";
+import { clsx } from "clsx";
+import { toast } from "sonner";
+import { Contract } from "../types";
+import {
+ contractService,
+ TerminateContractRequest,
+ ReadjustContractRequest,
+} from "../services/contract.service";
+
+interface BaseModalProps {
+ open: boolean;
+ onClose: () => void;
+ contract: Contract;
+ onCompleted?: (updated: Contract) => void;
+}
+
+const formatCurrency = (val: number) =>
+ new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(val || 0);
+
+function ModalShell({
+ open,
+ onClose,
+ title,
+ icon: Icon,
+ iconClass,
+ children,
+}: {
+ open: boolean;
+ onClose: () => void;
+ title: string;
+ icon: React.ComponentType<{ className?: string }>;
+ iconClass: string;
+ children: React.ReactNode;
+}) {
+ return (
+ <AnimatePresence>
+ {open && (
+ <div className="fixed inset-0 z-[400] flex items-center justify-center p-4">
+ <motion.div
+ initial={{ opacity: 0 }}
+ animate={{ opacity: 1 }}
+ exit={{ opacity: 0 }}
+ onClick={onClose}
+ className="absolute inset-0 bg-foreground/50 backdrop-blur-sm"
+ />
+ <motion.div
+ initial={{ opacity: 0, scale: 0.95, y: 10 }}
+ animate={{ opacity: 1, scale: 1, y: 0 }}
+ exit={{ opacity: 0, scale: 0.95, y: 10 }}
+ transition={{ type: "spring", damping: 25, stiffness: 300 }}
+ className="relative bg-card rounded-2xl shadow-2xl w-full max-w-lg overflow-hidden"
+ >
+ <div className="flex items-start gap-4 px-6 pt-6">
+ <div className={clsx("p-3 rounded-xl flex-shrink-0", iconClass)}>
+ <Icon className="w-6 h-6" />
+ </div>
+ <div className="flex-1 min-w-0">
+ <h3 className="text-lg font-bold text-foreground">{title}</h3>
+ </div>
+ <button
+ onClick={onClose}
+ className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted transition-colors flex-shrink-0"
+ aria-label="Fechar"
+ >
+ <X className="w-4 h-4" />
+ </button>
+ </div>
+ {children}
+ </motion.div>
+ </div>
+ )}
+ </AnimatePresence>
+ );
+}
+
+export function TerminateContractModal({ open, onClose, contract, onCompleted }: BaseModalProps) {
+ const [reason, setReason] = useState("");
+ const [fee, setFee] = useState<number>(0);
+ const [depositReturn, setDepositReturn] = useState<number>(contract.security_deposit || 0);
+ const [deductions, setDeductions] = useState<number>(0);
+ const [requireExit, setRequireExit] = useState(true);
+ const [submitting, setSubmitting] = useState(false);
+
+ useEffect(() => {
+ if (open) {
+ setReason("");
+ setFee(0);
+ setDepositReturn(contract.security_deposit || 0);
+ setDeductions(0);
+ setRequireExit(true);
+ }
+ }, [open, contract.security_deposit]);
+
+ // Sugestão de multa: 3 meses de aluguel proporcionais ao tempo restante.
+ // Apenas indicativo — operador pode sobrescrever ou zerar.
+ const suggestedFee = useMemo(() => {
+ const monthly = contract.value || 0;
+ if (!monthly || !contract.end_date) return 0;
+ const today = new Date();
+ const end = new Date(contract.end_date);
+ const monthsRemaining = Math.max(
+ 0,
+ (end.getFullYear() - today.getFullYear()) * 12 + (end.getMonth() - today.getMonth())
+ );
+ const totalMonths =
+ (end.getFullYear() - new Date(contract.start_date).getFullYear()) * 12 +
+ (end.getMonth() - new Date(contract.start_date).getMonth());
+ if (totalMonths <= 0) return monthly * 3;
+ const proportional = (monthly * 3 * monthsRemaining) / totalMonths;
+ return Math.round(proportional * 100) / 100;
+ }, [contract.value, contract.start_date, contract.end_date]);
+
+ const netReturn = Math.max(0, depositReturn - deductions);
+
+ const handleSubmit = async () => {
+ if (!reason.trim()) {
+ toast.error("Informe o motivo do encerramento.");
+ return;
+ }
+ setSubmitting(true);
+ try {
+ const req: TerminateContractRequest = {
+ reason: reason.trim(),
+ early_termination_fee: fee || 0,
+ security_deposit_return: netReturn,
+ security_deposit_deductions: deductions || 0,
+ require_exit_inspection: requireExit,
+ };
+ const updated = await contractService.terminate(contract.id, req);
+ toast.success("Contrato encerrado. Cobranças futuras serão canceladas.");
+ onCompleted?.(updated);
+ onClose();
+ } catch (err: any) {
+ const status = err?.response?.status;
+ const message =
+ status === 409
+ ? "Vistoria de saída obrigatória — registre uma vistoria EXIT concluída com laudo antes de encerrar."
+ : err?.response?.data?.message || "Erro ao encerrar contrato.";
+ toast.error(message);
+ } finally {
+ setSubmitting(false);
+ }
+ };
+
+ return (
+ <ModalShell
+ open={open}
+ onClose={onClose}
+ title="Encerrar Contrato"
+ icon={ShieldAlert}
+ iconClass="bg-status-critical-soft text-status-critical"
+ >
+ <div className="px-6 py-5 space-y-4">
+ <p className="text-sm text-muted-foreground">
+ Ao confirmar, o contrato será marcado como{" "}
+ <span className="font-semibold text-status-critical">TERMINATED</span>. Cobranças
+ futuras pendentes serão canceladas. Cobranças já pagas e despesas lançadas
+ permanecem no histórico.
+ </p>
+
+ <div>
+ <label className="block text-xs font-bold text-foreground uppercase tracking-wider mb-1">
+ Motivo do encerramento *
+ </label>
+ <textarea
+ value={reason}
+ onChange={(e) => setReason(e.target.value)}
+ placeholder="Ex.: locatário entregou as chaves; rescisão acordada"
+ rows={2}
+ className="w-full px-4 py-2.5 bg-muted border border-border rounded-xl text-sm focus:bg-card focus:ring-2 focus:ring-primary-500 outline-none resize-none"
+ />
+ </div>
+
+ <div className="grid grid-cols-2 gap-3">
+ <div>
+ <label className="block text-xs font-bold text-foreground uppercase tracking-wider mb-1">
+ Multa por rescisão (R$)
+ </label>
+ <input
+ type="number"
+ step="0.01"
+ min="0"
+ value={fee}
+ onChange={(e) => setFee(parseFloat(e.target.value) || 0)}
+ className="w-full px-4 py-2.5 bg-muted border border-border rounded-xl text-sm focus:bg-card focus:ring-2 focus:ring-primary-500 outline-none"
+ />
+ {suggestedFee > 0 && (
+ <button
+ type="button"
+ onClick={() => setFee(suggestedFee)}
+ className="mt-1 text-xs text-primary-600 hover:text-primary-700 underline"
+ >
+ Sugerir {formatCurrency(suggestedFee)}
+ </button>
+ )}
+ </div>
+
+ <div>
+ <label className="block text-xs font-bold text-foreground uppercase tracking-wider mb-1">
+ Devolução de caução (R$)
+ </label>
+ <input
+ type="number"
+ step="0.01"
+ min="0"
+ value={depositReturn}
+ onChange={(e) => setDepositReturn(parseFloat(e.target.value) || 0)}
+ className="w-full px-4 py-2.5 bg-muted border border-border rounded-xl text-sm focus:bg-card focus:ring-2 focus:ring-primary-500 outline-none"
+ />
+ </div>
+ </div>
+
+ <div>
+ <label className="block text-xs font-bold text-foreground uppercase tracking-wider mb-1">
+ Descontos / danos identificados (R$)
+ </label>
+ <input
+ type="number"
+ step="0.01"
+ min="0"
+ value={deductions}
+ onChange={(e) => setDeductions(parseFloat(e.target.value) || 0)}
+ className="w-full px-4 py-2.5 bg-muted border border-border rounded-xl text-sm focus:bg-card focus:ring-2 focus:ring-primary-500 outline-none"
+ />
+ <p className="text-xs text-muted-foreground mt-1">
+ Líquido a devolver:{" "}
+ <span className="font-semibold text-foreground">{formatCurrency(netReturn)}</span>
+ </p>
+ </div>
+
+ <label className="flex items-start gap-3 cursor-pointer">
+ <input
+ type="checkbox"
+ checked={requireExit}
+ onChange={(e) => setRequireExit(e.target.checked)}
+ className="mt-0.5"
+ />
+ <div>
+ <p className="text-sm font-medium text-foreground">
+ Exigir vistoria de saída concluída
+ </p>
+ <p className="text-xs text-muted-foreground">
+ Bloqueia o encerramento até existir vistoria EXIT com status "Concluída" e
+ laudo anexado.
+ </p>
+ </div>
+ </label>
+ </div>
+
+ <div className="px-6 py-4 border-t border-border bg-muted/40 flex items-center justify-end gap-3">
+ <button
+ onClick={onClose}
+ disabled={submitting}
+ className="px-5 py-2.5 border border-border text-sm font-bold rounded-xl text-foreground hover:bg-muted transition-colors disabled:opacity-50"
+ >
+ Cancelar
+ </button>
+ <button
+ onClick={handleSubmit}
+ disabled={submitting || !reason.trim()}
+ className="px-6 py-2.5 bg-status-critical/90 hover:bg-status-critical text-white text-sm font-bold rounded-xl transition-colors shadow-sm flex items-center gap-2 disabled:opacity-50"
+ >
+ {submitting ? (
+ <Loader2 className="w-4 h-4 animate-spin" />
+ ) : (
+ <ShieldAlert className="w-4 h-4" />
+ )}
+ Encerrar Contrato
+ </button>
+ </div>
+ </ModalShell>
+ );
+}
+
+export function ReadjustContractModal({ open, onClose, contract, onCompleted }: BaseModalProps) {
+ const currentValue = contract.value || 0;
+ const indexFromContract = contract.adjust_index || contract.index || "IGPM";
+
+ const [mode, setMode] = useState<"index" | "value">("index");
+ const [indexName, setIndexName] = useState(indexFromContract);
+ const [indexValue, setIndexValue] = useState<number>(0);
+ const [newValue, setNewValue] = useState<number>(currentValue);
+ const [effectiveFrom, setEffectiveFrom] = useState<string>(
+ new Date().toISOString().slice(0, 10)
+ );
+ const [nextAdjustment, setNextAdjustment] = useState<string>(() => {
+ const d = new Date();
+ d.setFullYear(d.getFullYear() + 1);
+ return d.toISOString().slice(0, 10);
+ });
+ const [note, setNote] = useState("");
+ const [submitting, setSubmitting] = useState(false);
+
+ useEffect(() => {
+ if (open) {
+ setMode("index");
+ setIndexName(indexFromContract);
+ setIndexValue(0);
+ setNewValue(currentValue);
+ setEffectiveFrom(new Date().toISOString().slice(0, 10));
+ const d = new Date();
+ d.setFullYear(d.getFullYear() + 1);
+ setNextAdjustment(d.toISOString().slice(0, 10));
+ setNote("");
+ }
+ }, [open, indexFromContract, currentValue]);
+
+ const calculatedValue = useMemo(() => {
+ if (mode === "value") return newValue;
+ return Math.round(currentValue * (1 + indexValue / 100) * 100) / 100;
+ }, [mode, newValue, currentValue, indexValue]);
+
+ const delta = calculatedValue - currentValue;
+ const deltaPct = currentValue > 0 ? (delta / currentValue) * 100 : 0;
+
+ const handleSubmit = async () => {
+ if (calculatedValue <= 0) {
+ toast.error("Informe um índice ou valor novo válidos.");
+ return;
+ }
+ setSubmitting(true);
+ try {
+ const req: ReadjustContractRequest = {
+ index_name: indexName,
+ effective_from: new Date(effectiveFrom + "T00:00:00").toISOString(),
+ next_adjustment: nextAdjustment,
+ note: note.trim() || undefined,
+ };
+ if (mode === "value") {
+ req.new_value = newValue;
+ } else {
+ req.index_value = indexValue;
+ }
+ const updated = await contractService.readjust(contract.id, req);
+ toast.success(
+ `Contrato reajustado. Novo valor: ${formatCurrency(calculatedValue)}.`
+ );
+ onCompleted?.(updated);
+ onClose();
+ } catch (err: any) {
+ toast.error(err?.response?.data?.message || "Erro ao reajustar contrato.");
+ } finally {
+ setSubmitting(false);
+ }
+ };
+
+ return (
+ <ModalShell
+ open={open}
+ onClose={onClose}
+ title="Reajustar Contrato"
+ icon={TrendingUp}
+ iconClass="bg-primary-100 text-primary-600"
+ >
+ <div className="px-6 py-5 space-y-4">
+ <div className="bg-muted border border-border rounded-xl px-4 py-3 flex items-center justify-between">
+ <div>
+ <p className="text-xs text-muted-foreground">Valor atual</p>
+ <p className="text-lg font-bold text-foreground">{formatCurrency(currentValue)}</p>
+ </div>
+ <div className="text-right">
+ <p className="text-xs text-muted-foreground">Novo valor</p>
+ <p className="text-lg font-bold text-primary-600">
+ {formatCurrency(calculatedValue)}
+ </p>
+ <p
+ className={clsx(
+ "text-xs font-medium",
+ delta > 0
+ ? "text-status-warning"
+ : delta < 0
+ ? "text-status-info"
+ : "text-muted-foreground"
+ )}
+ >
+ {delta >= 0 ? "+" : ""}
+ {formatCurrency(delta)} ({deltaPct.toFixed(2)}%)
+ </p>
+ </div>
+ </div>
+
+ <div className="flex items-center gap-2 p-1 bg-muted rounded-xl border border-border">
+ <button
+ onClick={() => setMode("index")}
+ className={clsx(
+ "flex-1 px-3 py-2 text-sm font-medium rounded-lg transition-colors",
+ mode === "index"
+ ? "bg-card text-foreground shadow-sm"
+ : "text-muted-foreground hover:text-foreground"
+ )}
+ >
+ Por índice
+ </button>
+ <button
+ onClick={() => setMode("value")}
+ className={clsx(
+ "flex-1 px-3 py-2 text-sm font-medium rounded-lg transition-colors",
+ mode === "value"
+ ? "bg-card text-foreground shadow-sm"
+ : "text-muted-foreground hover:text-foreground"
+ )}
+ >
+ Valor direto
+ </button>
+ </div>
+
+ {mode === "index" ? (
+ <div className="grid grid-cols-2 gap-3">
+ <div>
+ <label className="block text-xs font-bold text-foreground uppercase tracking-wider mb-1">
+ Índice
+ </label>
+ <select
+ value={indexName}
+ onChange={(e) => setIndexName(e.target.value)}
+ className="w-full px-4 py-2.5 bg-muted border border-border rounded-xl text-sm focus:bg-card focus:ring-2 focus:ring-primary-500 outline-none appearance-none"
+ >
+ <option value="IGPM">IGP-M</option>
+ <option value="IPCA">IPCA</option>
+ <option value="INPC">INPC</option>
+ <option value="IGPDI">IGP-DI</option>
+ <option value="OUTRO">Outro</option>
+ </select>
+ </div>
+ <div>
+ <label className="block text-xs font-bold text-foreground uppercase tracking-wider mb-1">
+ % de reajuste
+ </label>
+ <input
+ type="number"
+ step="0.01"
+ value={indexValue}
+ onChange={(e) => setIndexValue(parseFloat(e.target.value) || 0)}
+ placeholder="4.5"
+ className="w-full px-4 py-2.5 bg-muted border border-border rounded-xl text-sm focus:bg-card focus:ring-2 focus:ring-primary-500 outline-none"
+ />
+ </div>
+ </div>
+ ) : (
+ <div>
+ <label className="block text-xs font-bold text-foreground uppercase tracking-wider mb-1">
+ Novo valor mensal (R$)
+ </label>
+ <input
+ type="number"
+ step="0.01"
+ min="0"
+ value={newValue}
+ onChange={(e) => setNewValue(parseFloat(e.target.value) || 0)}
+ className="w-full px-4 py-2.5 bg-muted border border-border rounded-xl text-sm focus:bg-card focus:ring-2 focus:ring-primary-500 outline-none"
+ />
+ </div>
+ )}
+
+ <div className="grid grid-cols-2 gap-3">
+ <div>
+ <label className="block text-xs font-bold text-foreground uppercase tracking-wider mb-1">
+ Vigente a partir de
+ </label>
+ <input
+ type="date"
+ value={effectiveFrom}
+ onChange={(e) => setEffectiveFrom(e.target.value)}
+ className="w-full px-4 py-2.5 bg-muted border border-border rounded-xl text-sm focus:bg-card focus:ring-2 focus:ring-primary-500 outline-none"
+ />
+ </div>
+ <div>
+ <label className="block text-xs font-bold text-foreground uppercase tracking-wider mb-1">
+ Próximo reajuste
+ </label>
+ <input
+ type="date"
+ value={nextAdjustment}
+ onChange={(e) => setNextAdjustment(e.target.value)}
+ className="w-full px-4 py-2.5 bg-muted border border-border rounded-xl text-sm focus:bg-card focus:ring-2 focus:ring-primary-500 outline-none"
+ />
+ </div>
+ </div>
+
+ <div>
+ <label className="block text-xs font-bold text-foreground uppercase tracking-wider mb-1">
+ Observação (opcional)
+ </label>
+ <input
+ type="text"
+ value={note}
+ onChange={(e) => setNote(e.target.value)}
+ placeholder="Ex.: reajuste anual pelo IGP-M acumulado"
+ className="w-full px-4 py-2.5 bg-muted border border-border rounded-xl text-sm focus:bg-card focus:ring-2 focus:ring-primary-500 outline-none"
+ />
+ </div>
+
+ <div className="rounded-xl bg-primary-50 border border-primary-100 px-4 py-3 text-xs text-primary-900 dark:text-primary-100">
+ Cobranças já emitidas <strong>não</strong> são alteradas — apenas a geração
+ futura usa o novo valor.
+ </div>
+ </div>
+
+ <div className="px-6 py-4 border-t border-border bg-muted/40 flex items-center justify-end gap-3">
+ <button
+ onClick={onClose}
+ disabled={submitting}
+ className="px-5 py-2.5 border border-border text-sm font-bold rounded-xl text-foreground hover:bg-muted transition-colors disabled:opacity-50"
+ >
+ Cancelar
+ </button>
+ <button
+ onClick={handleSubmit}
+ disabled={submitting || calculatedValue <= 0}
+ className="px-6 py-2.5 bg-primary-600 hover:bg-primary-700 text-white text-sm font-bold rounded-xl transition-colors shadow-sm flex items-center gap-2 disabled:opacity-50"
+ >
+ {submitting ? <Loader2 className="w-4 h-4 animate-spin" /> : <TrendingUp className="w-4 h-4" />}
+ Aplicar Reajuste
+ </button>
+ </div>
+ </ModalShell>
+ );
+}
