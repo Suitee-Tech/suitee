@@ -103,6 +103,9 @@ func (m *mockContractRepo) ListByPropertyID(ctx context.Context, propertyID stri
 	}
 	return nil, nil
 }
+func (m *mockContractRepo) ListAutoAdjustDue(ctx context.Context, today time.Time) ([]*contract.Contract, error) {
+	return nil, nil
+}
 
 type mockEventBus struct{}
 

@@ -57,12 +57,13 @@ type DocumentStatusSyncer interface {
 }
 
 type ContractService struct {
-	contractRepo contract.Repository
-	dealRepo     deal.Repository
-	eventBus     events.EventBus
-	db           *database.PostgresDB
-	signature    SignatureEnvelopeCreator
-	documents    DocumentStatusSyncer
+	contractRepo          contract.Repository
+	dealRepo              deal.Repository
+	eventBus              events.EventBus
+	db                    *database.PostgresDB
+	signature             SignatureEnvelopeCreator
+	documents             DocumentStatusSyncer
+	exitInspectionChecker ExitInspectionChecker
 }
 
 // WithDocumentSyncer wires a DocumentStatusSyncer (typically the

@@ -54,6 +54,9 @@ func SetupRouter(cfg config.BaseConfig, maintenanceService *service.MaintenanceS
 		internalGroup.GET("/tickets/by-requester/:accountID", ticketHandler.ListByRequester)
 		internalGroup.POST("/tickets/:id/comments", ticketHandler.AddComment)
 		internalGroup.GET("/tickets/:id", ticketHandler.GetByIDInternal)
+		// Used by toca-deal contract termination to verify whether an
+		// exit inspection has been completed for the contract.
+		internalGroup.GET("/inspections", inspectionHandler.ListByContractInternal)
 	}
 
 	secured := v1.Group("")

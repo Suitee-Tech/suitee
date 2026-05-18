@@ -28,6 +28,7 @@ type CreateInspectionRequest struct {
 	InspectorID   string               `json:"inspector_id" binding:"required"`
 	InspectorName string               `json:"inspector_name" binding:"required"`
 	Notes         string               `json:"notes"`
+	ReportURL     string               `json:"report_url"`
 	Findings      []inspection.Finding `json:"findings"`
 }
 
@@ -39,6 +40,7 @@ type UpdateInspectionRequest struct {
 	InspectorName string               `json:"inspector_name"`
 	Status        string               `json:"status"`
 	Notes         string               `json:"notes"`
+	ReportURL     string               `json:"report_url"`
 	Findings      []inspection.Finding `json:"findings"`
 }
 
@@ -60,6 +62,7 @@ func (h *InspectionHandler) Create(c *gin.Context) {
 		req.ScheduledDate,
 	)
 	insp.Notes = req.Notes
+	insp.ReportURL = req.ReportURL
 	if req.Findings != nil {
 		insp.Findings = req.Findings
 	}
@@ -70,6 +73,34 @@ func (h *InspectionHandler) Create(c *gin.Context) {
 	}
 
 	response.Created(c, "Inspection created successfully", insp)
+}
+
+// ListByContractInternal serves the internal sibling call from toca-deal so the
+// contract termination handler can validate "exit inspection completed" without
+// going through tenant-scoped auth. Requires internal key (wired in routes.go).
+// Returns up to 50 inspections for the contract.
+func (h *InspectionHandler) ListByContractInternal(c *gin.Context) {
+	tenantID := c.Query("tenant_id")
+	contractID := c.Query("contract_id")
+	if tenantID == "" || contractID == "" {
+		response.ValidationError(c, "tenant_id and contract_id are required")
+		return
+	}
+	inspType := c.Query("type")
+	status := c.Query("status")
+
+	inspections, total, err := h.service.List(c.Request.Context(), inspection.ListFilter{
+		TenantID:   tenantID,
+		ContractID: contractID,
+		Status:     status,
+		Type:       inspType,
+		Limit:      50,
+	})
+	if err != nil {
+		response.InternalServerError(c, err.Error())
+		return
+	}
+	response.Paginated(c, "Inspections retrieved successfully", inspections, 1, 50, total)
 }
 
 func (h *InspectionHandler) GetByID(c *gin.Context) {
@@ -127,6 +158,9 @@ func (h *InspectionHandler) Update(c *gin.Context) {
 	if req.Notes != "" {
 		existing.Notes = req.Notes
 	}
+	if req.ReportURL != "" {
+		existing.ReportURL = req.ReportURL
+	}
 	if req.Findings != nil {
 		existing.Findings = req.Findings
 	}
@@ -170,7 +204,9 @@ func (h *InspectionHandler) List(c *gin.Context) {
 	limit, _ := strconv.ParseInt(c.DefaultQuery("limit", "50"), 10, 64)
 	offset, _ := strconv.ParseInt(c.DefaultQuery("offset", "0"), 10, 64)
 	propertyID := c.Query("property_id")
+	contractID := c.Query("contract_id")
 	status := c.Query("status")
+	inspType := c.Query("type")
 
 	tenantID, err := context.GetTenantID(c.Request.Context())
 	if err != nil {
@@ -178,7 +214,15 @@ func (h *InspectionHandler) List(c *gin.Context) {
 		return
 	}
 
-	inspections, total, err := h.service.List(c.Request.Context(), tenantID, propertyID, status, limit, offset)
+	inspections, total, err := h.service.List(c.Request.Context(), inspection.ListFilter{
+		TenantID:   tenantID,
+		PropertyID: propertyID,
+		ContractID: contractID,
+		Status:     status,
+		Type:       inspType,
+		Limit:      limit,
+		Offset:     offset,
+	})
 	if err != nil {
 		if isNotImplemented(err) {
 			page := int((offset / limit) + 1)

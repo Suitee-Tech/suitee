@@ -77,6 +77,14 @@ func SetupRouter(cfg config.BaseConfig, pgDB *database.PostgresDB, eventBus even
 		logger.Warn("SIGNATURE_SERVICE_URL not configured; contract signature dispatch will rely on the event bus")
 	}
 	contractService := service.NewContractService(contractRepo, dealRepo, eventBus, pgDB, signatureClients...)
+	// Wire the ops client so the contract termination endpoint can validate
+	// "vistoria de saída concluída" when the operator passes
+	// require_exit_inspection=true. Best-effort: when OPS_SERVICE_URL is
+	// unset the checker is wired anyway but its HTTP call will fail —
+	// the require flag should remain disabled in that environment.
+	if os.Getenv("OPS_SERVICE_URL") != "" {
+		contractService.WithExitInspectionChecker(clients.NewOpsClient())
+	}
 	contractHandler := handlers.NewContractHandler(contractService)
 	// Wire contract-driven signer resync into deal service so MoveDealStatus
 	// auto-heals stale projections instead of blocking the "all required
@@ -237,6 +245,9 @@ func SetupRouter(cfg config.BaseConfig, pgDB *database.PostgresDB, eventBus even
 		contracts.POST("/:id/sign", auth.RequirePermission(permissionProvider, "contracts:write"), contractHandler.Sign)
 		contracts.POST("/:id/send-for-signature", auth.RequirePermission(permissionProvider, "contracts:write"), contractHandler.SendForSignature)
 		contracts.GET("/:id/signed-file", auth.RequirePermission(permissionProvider, "contracts:read"), contractHandler.GetSignedFile)
+		// Rental management actions (Fase 1)
+		contracts.POST("/:id/terminate", auth.RequirePermission(permissionProvider, "contracts:write"), contractHandler.Terminate)
+		contracts.POST("/:id/readjust", auth.RequirePermission(permissionProvider, "contracts:write"), contractHandler.Readjust)
 	}
 
 	templates := v1.Group("/contract-templates")
