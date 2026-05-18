@@ -130,7 +130,10 @@ func main() {
 			// outbox row land or roll back together. See audit P0.1
 			// follow-up.
 			rentalService := service.NewRentalService(rentalRepo, rb).WithDB(pgDB)
-			contractSignedHandler := service.NewContractSignedEventHandler(nil, chargeService, transferService, txService, rentalConfigService, rentalService)
+			// Issue #414 — pass commService so SALE contracts persist
+			// Commission domain entities per broker (PENDING → APPROVED →
+			// PAID lifecycle). RENT keeps the existing ledger-only flow.
+			contractSignedHandler := service.NewContractSignedEventHandler(nil, chargeService, transferService, txService, rentalConfigService, rentalService, commService)
 			if err := rb.SubscribeWithQueue("toca-financial.contract.signed", "contract.signed", contractSignedHandler); err != nil {
 				logger.Error("Failed to subscribe to contract.signed events", "error", err)
 			} else {
