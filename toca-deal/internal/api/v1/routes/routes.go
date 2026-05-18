@@ -252,6 +252,11 @@ func SetupRouter(cfg config.BaseConfig, pgDB *database.PostgresDB, eventBus even
 		// original via amends_contract_id. Operator then runs the signature
 		// flow on the new contract via the existing endpoints.
 		contracts.POST("/:id/amend", auth.RequirePermission(permissionProvider, "contracts:write"), contractHandler.Amend)
+		// FASE 3 (integração total) — list every Document tied to the contract
+		// (signed PDF, aditivos, laudos de vistoria, comprovantes de manutenção,
+		// recibos de pagamento). Aggregator endpoint backing the
+		// /locacao/:id "Documentos" tab.
+		contracts.GET("/:id/documents", auth.RequirePermission(permissionProvider, "documents:read"), docHandler.ListByContract)
 	}
 
 	templates := v1.Group("/contract-templates")

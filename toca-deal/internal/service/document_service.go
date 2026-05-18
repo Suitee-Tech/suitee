@@ -802,6 +802,33 @@ func (s *DocumentService) GetSignedFileURL(ctx context.Context, tenantID, contra
 
 // ── Query methods ──
 
+// ReclassifyContractAsAmendment promotes the contract Document for a
+// signed amendment from CategoryContrato to CategoryAditivo. The original
+// contract keeps CategoryContrato (it lives in a different ContractID).
+// Idempotent: no-op once the row is already classified.
+func (s *DocumentService) ReclassifyContractAsAmendment(ctx context.Context, tenantID, contractID string) error {
+	if tenantID == "" || contractID == "" {
+		return nil
+	}
+	docs, err := s.repo.ListByContract(ctx, contractID, tenantID)
+	if err != nil {
+		return err
+	}
+	for _, d := range docs {
+		if d == nil {
+			continue
+		}
+		if d.Category == document.CategoryContrato {
+			d.Category = document.CategoryAditivo
+			d.UpdatedAt = time.Now()
+			if err := s.repo.Update(ctx, d); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
 func (s *DocumentService) ListByContract(ctx context.Context, contractID, tenantID string) ([]*document.Document, error) {
 	return s.repo.ListByContract(ctx, contractID, tenantID)
 }

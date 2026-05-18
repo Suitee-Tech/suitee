@@ -51,6 +51,55 @@ func (s *ChargeService) Create(ctx context.Context, contractID, tenantPartyID, o
 	return s.CreateWithRefs(ctx, contractID, "", "", tenantPartyID, ownerID, propertyID, tenantID, chargeType, description, referenceMonth, amount, dueDate)
 }
 
+// CreateWithSourceEventID is the entry point for handlers that materialize
+// a charge from an upstream broker event. It writes the deterministic
+// sourceEventID into the charge metadata so the repository's ON CONFLICT
+// branch (against uq_finance_charges_source_event_id) collapses redeliveries
+// into a single row. When the index reports a collision, the existing
+// charge is fetched and returned — handlers can treat it as a benign retry.
+//
+// Callers that don't have an upstream event should keep using CreateWithRefs.
+func (s *ChargeService) CreateWithSourceEventID(ctx context.Context, sourceEventID, contractID, dealID, leadID, tenantPartyID, ownerID, propertyID, tenantID string, chargeType charge.ChargeType, description, referenceMonth string, amount float64, dueDate time.Time) (*charge.Charge, error) {
+	c, err := charge.New(contractID, tenantPartyID, ownerID, propertyID, tenantID, chargeType, description, referenceMonth, amount, dueDate)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create charge entity: %w", err)
+	}
+	c.DealID = dealID
+	c.LeadID = leadID
+	c.SourceEventID = sourceEventID
+
+	// Best-effort Abacatepay payment creation. Same pattern as CreateWithRefs.
+	if s.paymentSvc != nil {
+		req := domain.CreatePaymentRequest{
+			Amount:      int64(amount * 100),
+			Method:      domain.PaymentMethodPix,
+			Description: description,
+			Customer: domain.PaymentCustomer{
+				Name:  tenantPartyID,
+				Email: "tenant@example.com",
+				TaxID: "00000000000",
+			},
+		}
+		if pay, perr := s.paymentSvc.CreatePayment(ctx, tenantID, req); perr == nil && pay != nil {
+			c.PaymentID = pay.TransactionID
+			c.PaymentURL = pay.PaymentURL
+		}
+	}
+
+	if err := s.repo.Create(ctx, c); err != nil {
+		if errors.Is(err, charge.ErrChargeAlreadyExists) {
+			// Idempotent path — fetch the row that won the race and return it.
+			existing, gerr := s.repo.GetBySourceEventID(ctx, tenantID, sourceEventID)
+			if gerr != nil {
+				return nil, gerr
+			}
+			return existing, nil
+		}
+		return nil, err
+	}
+	return c, nil
+}
+
 // CreateWithRefs persists a charge while denormalizing upstream deal_id /
 // lead_id into the charge metadata. Use this when the caller knows which
 // deal originated the charge — the original Create signature is preserved

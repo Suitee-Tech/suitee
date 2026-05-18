@@ -41,6 +41,10 @@ type MaintenanceTicket struct {
 	AssignedTo      string     `json:"assigned_to" bson:"assigned_to"`
 	EstimatedCost   float64    `json:"estimated_cost" bson:"estimated_cost"`
 	ActualCost      float64    `json:"actual_cost" bson:"actual_cost"`
+	// PayerRole declares who absorbs the cost downstream. Empty when the
+	// operator hasn't decided yet — toca-financial subscribers skip charge
+	// creation in that case. Accepted values: "tenant", "owner", "shared".
+	PayerRole       string     `json:"payer_role,omitempty" bson:"payer_role,omitempty"`
 	CompletedAt     *time.Time `json:"completed_at,omitempty" bson:"completed_at,omitempty"`
 	CreatedAt       time.Time  `json:"created_at" bson:"created_at"`
 	UpdatedAt       time.Time  `json:"updated_at" bson:"updated_at"`

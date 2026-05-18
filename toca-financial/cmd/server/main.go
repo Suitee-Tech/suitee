@@ -154,6 +154,27 @@ func main() {
 				logger.Info("Subscribed to maintenance.requested")
 			}
 
+			// FASE 1 (integração total) — reconcile actual_cost on completion.
+			// Creates an extra charge for overruns, applies a discount on the
+			// original PENDING charge for underruns, or registers a credit
+			// transaction when the original was already PAID.
+			maintenanceCompletedHandler := service.NewMaintenanceCompletedEventHandler(chargeService, chargeRepo, txService)
+			if err := rb.SubscribeWithQueue("toca-financial.maintenance.completed", "maintenance.completed", maintenanceCompletedHandler); err != nil {
+				logger.Error("Failed to subscribe to maintenance.completed events", "error", err)
+			} else {
+				logger.Info("Subscribed to maintenance.completed")
+			}
+
+			// FASE 4 (integração total) — EXIT-inspection deductions become
+			// Charge type=OTHER against the locatário so the
+			// security-deposit balance reflects each line before rescisão.
+			deductionsHandler := service.NewInspectionDeductionsHandler(chargeService)
+			if err := rb.SubscribeWithQueue("toca-financial.inspection.deductions_recorded", "inspection.deductions_recorded", deductionsHandler); err != nil {
+				logger.Error("Failed to subscribe to inspection.deductions_recorded events", "error", err)
+			} else {
+				logger.Info("Subscribed to inspection.deductions_recorded")
+			}
+
 			// Rental management Phase 1 — react to contract termination
 			// (cancel future charges, mark rental rescinded, generate fee
 			// charge + caução acerto) and to contract readjustment

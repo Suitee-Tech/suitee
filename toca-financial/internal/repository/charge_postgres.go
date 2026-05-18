@@ -2,7 +2,9 @@ package repository
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -22,6 +24,24 @@ func NewChargePostgresRepository(db *database.PostgresDB) charge.RepositoryInter
 func (r *chargePostgresRepository) Create(ctx context.Context, c *charge.Charge) error {
 	c.CreatedAt = time.Now()
 	metadata, _ := json.Marshal(c)
+	// When SourceEventID is set, this charge originated from an upstream
+	// broker event — use ON CONFLICT DO NOTHING against the partial unique
+	// index uq_finance_charges_source_event_id so reentries collapse to a
+	// single row. RETURNING is split so we can distinguish "inserted" from
+	// "skipped" via the absence of a returned created_at.
+	if c.SourceEventID != "" {
+		query := `INSERT INTO financial.charges (id, tenant_id, metadata) VALUES ($1, $2, $3)
+		          ON CONFLICT ON CONSTRAINT uq_finance_charges_source_event_id DO NOTHING
+		          RETURNING created_at`
+		row := r.db.QueryRowContext(ctx, query, c.ID, c.TenantID, string(metadata))
+		if err := row.Scan(&c.CreatedAt); err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				return charge.ErrChargeAlreadyExists
+			}
+			return err
+		}
+		return nil
+	}
 	query := `INSERT INTO financial.charges (id, tenant_id, metadata) VALUES ($1, $2, $3) RETURNING created_at`
 	return r.db.QueryRowContext(ctx, query, c.ID, c.TenantID, string(metadata)).Scan(&c.CreatedAt)
 }
@@ -34,6 +54,32 @@ func (r *chargePostgresRepository) GetByID(ctx context.Context, tenantID, id str
 	}
 	var c charge.Charge
 	_ = json.Unmarshal(metadata, &c)
+	return &c, nil
+}
+
+// GetBySourceEventID resolves the charge previously materialized from a
+// cross-service event. Returns (nil, nil) when nothing matches — handlers
+// use that to decide whether to create or to reconcile against existing.
+func (r *chargePostgresRepository) GetBySourceEventID(ctx context.Context, tenantID, sourceEventID string) (*charge.Charge, error) {
+	if sourceEventID == "" {
+		return nil, nil
+	}
+	var metadata []byte
+	err := r.db.QueryRowContext(
+		ctx,
+		"SELECT metadata FROM financial.charges WHERE tenant_id = $1 AND (metadata->>'source_event_id') = $2 AND deleted_at IS NULL LIMIT 1",
+		tenantID, sourceEventID,
+	).Scan(&metadata)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("charge lookup by source_event_id failed: %w", err)
+	}
+	var c charge.Charge
+	if err := json.Unmarshal(metadata, &c); err != nil {
+		return nil, err
+	}
 	return &c, nil
 }
 

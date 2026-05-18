@@ -63,8 +63,21 @@ func main() {
 	// Services
 	maintenanceService := service.NewMaintenanceService(maintenanceRepo, eventBus)
 	keyService := service.NewKeyService(keyRepo)
-	inspectionService := service.NewInspectionService(inspectionRepo)
+	inspectionService := service.NewInspectionService(inspectionRepo, eventBus)
 	ticketService := service.NewTicketService(ticketRepo, eventBus)
+
+	// FASE 2 (integração total) — react to deal.contract.signed by
+	// scheduling an ENTRY inspection on the contract's StartDate. The
+	// inspection id is derived from the contract id so broker reentries
+	// no-op via CreateScheduled.
+	if rb != nil {
+		entryInspectionHandler := service.NewContractSignedInspectionHandler(inspectionService)
+		if err := rb.SubscribeWithQueue("toca-ops.deal.contract.signed", "deal.contract.signed", entryInspectionHandler); err != nil {
+			log.Printf("Failed to subscribe to deal.contract.signed events: %v", err)
+		} else {
+			log.Println("Subscribed to deal.contract.signed (toca-ops)")
+		}
+	}
 
 	// Setup Router
 	r := routes.SetupRouter(cfg, maintenanceService, keyService, inspectionService, ticketService)

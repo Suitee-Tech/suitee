@@ -46,13 +46,24 @@ func (e MaintenanceRequestedEvent) Payload() interface{} { return e.Data }
 // MaintenanceCompletedEventPayload — fires when AssignedTo marks the ticket
 // as Concluído. Triggers final charge reconciliation if `actual_cost`
 // differs from the original `estimated_cost`.
+//
+// ContractID / PropertyID / Category / PayerRole / RequesterLeadID / EstimatedCost
+// mirror what was sent in the matching MaintenanceRequestedEvent so the
+// completion handler can reconcile without re-fetching the original ticket.
+// All new fields are optional for backwards-compat with older publishers.
 type MaintenanceCompletedEventPayload struct {
-	TicketID    string  `json:"ticket_id"`
-	TenantID    string  `json:"tenant_id"`
-	RentalID    string  `json:"rental_id,omitempty"`
-	ActualCost  float64 `json:"actual_cost"`
-	CompletedAt string  `json:"completed_at"`
-	Timestamp   string  `json:"timestamp"`
+	TicketID        string  `json:"ticket_id"`
+	TenantID        string  `json:"tenant_id"`
+	ContractID      string  `json:"contract_id,omitempty"`
+	RentalID        string  `json:"rental_id,omitempty"`
+	PropertyID      string  `json:"property_id,omitempty"`
+	RequesterLeadID string  `json:"requester_lead_id,omitempty"`
+	Category        string  `json:"category,omitempty"`
+	PayerRole       string  `json:"payer_role,omitempty"`
+	EstimatedCost   float64 `json:"estimated_cost,omitempty"`
+	ActualCost      float64 `json:"actual_cost"`
+	CompletedAt     string  `json:"completed_at"`
+	Timestamp       string  `json:"timestamp"`
 }
 
 type MaintenanceCompletedEvent struct {

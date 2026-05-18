@@ -59,6 +59,15 @@ export interface MarkPaidDTO {
  paid_at?: string;
 }
 
+export interface SecurityDepositBalance {
+ contract_id: string;
+ held: number;
+ deductions_pending: number;
+ deductions_charged: number;
+ return_due: number;
+ deductions_count: number;
+}
+
 class ChargeService {
  private readonly baseUrl = '/charges';
 
@@ -94,6 +103,17 @@ class ChargeService {
 
  async notify(id: string) {
  const response = await api.post<{ data: NotifyChargeResult }>(`${this.baseUrl}/${id}/notify`, {});
+ return response.data;
+ }
+
+ // Caução acerto read-model used by the rescisão modal. The Held amount
+ // is owned by the Contract — pass it in from the frontend after fetching
+ // the contract so the financial service stays decoupled.
+ async getSecurityDepositBalance(contractId: string, held: number) {
+ const response = await api.get<{ data: SecurityDepositBalance }>(
+ `/contracts/${contractId}/security-deposit-balance`,
+ { params: { held } }
+ );
  return response.data;
  }
 }
