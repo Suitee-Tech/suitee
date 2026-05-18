@@ -29,6 +29,36 @@ export interface Signatory {
  group?: number;
 }
 
+export interface ContractAdjustmentEntry {
+ applied_at: string;
+ previous_value: number;
+ new_value: number;
+ index_name?: string;
+ index_value?: number;
+ effective_from: string;
+ triggered_by?: string;
+ mode?: 'manual' | 'auto';
+ note?: string;
+}
+
+export interface ContractTermination {
+ terminated_at: string;
+ reason?: string;
+ early_termination_fee?: number;
+ security_deposit_return?: number;
+ security_deposit_deductions?: number;
+ exit_inspection_id?: string;
+ triggered_by?: string;
+}
+
+export interface ContractAmendmentEntry {
+ new_contract_id: string;
+ created_at: string;
+ reason?: string;
+ triggered_by?: string;
+ superseded_at?: string;
+}
+
 export interface Contract {
  id: string;
  display_id?: string;
@@ -59,6 +89,12 @@ export interface Contract {
  // (already declared above) represents the admin/management fee.
  late_fee_pct?: number;
  monthly_interest_pct?: number;
+ // Rental lifecycle (Phase 1).
+ security_deposit?: number;
+ adjustments?: ContractAdjustmentEntry[];
+ amendments?: ContractAmendmentEntry[];
+ amends_contract_id?: string;
+ termination?: ContractTermination;
  created_at: string;
  updated_at: string;
  tenant_id: string;

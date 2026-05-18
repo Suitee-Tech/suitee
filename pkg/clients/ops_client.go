@@ -211,6 +211,70 @@ func (c *OpsClient) GetTicketByID(ctx context.Context, tenantID, id string) (*Ti
 	return response.Data, nil
 }
 
+// InspectionSummary is the minimal projection toca-deal needs to gate the
+// contract termination flow on "vistoria de saída concluída + laudo".
+type InspectionSummary struct {
+	ID         string `json:"id"`
+	ContractID string `json:"contract_id"`
+	Type       string `json:"type"`
+	Status     string `json:"status"`
+	ReportURL  string `json:"report_url,omitempty"`
+}
+
+// ListInspectionsByContract calls the internal ops endpoint to retrieve the
+// inspections (optionally filtered by type/status) attached to the contract.
+// Returns an empty slice when nothing is found; non-nil error only on
+// transport failure or non-2xx response.
+func (c *OpsClient) ListInspectionsByContract(ctx context.Context, tenantID, contractID, inspType, status string) ([]*InspectionSummary, error) {
+	q := fmt.Sprintf("?tenant_id=%s&contract_id=%s", tenantID, contractID)
+	if inspType != "" {
+		q += "&type=" + inspType
+	}
+	if status != "" {
+		q += "&status=" + status
+	}
+	path := "/api/v1/ops/internal/inspections" + q
+	resp, err := c.BaseClient.Do(ctx, http.MethodGet, path, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("ops service returned status: %d", resp.StatusCode)
+	}
+
+	var response struct {
+		Data []*InspectionSummary `json:"data"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&response); err != nil {
+		return nil, err
+	}
+	if response.Data == nil {
+		return []*InspectionSummary{}, nil
+	}
+	return response.Data, nil
+}
+
+// HasCompletedExitInspection checks whether at least one EXIT inspection has
+// status=Concluída AND a non-empty ReportURL for the contract. Implements
+// service.ExitInspectionChecker in toca-deal.
+func (c *OpsClient) HasCompletedExitInspection(ctx context.Context, tenantID, contractID string) (bool, error) {
+	list, err := c.ListInspectionsByContract(ctx, tenantID, contractID, "EXIT", "")
+	if err != nil {
+		return false, err
+	}
+	for _, i := range list {
+		if i == nil {
+			continue
+		}
+		if i.Status == "Concluída" && i.ReportURL != "" {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
 func (c *OpsClient) AddTicketComment(ctx context.Context, tenantID, ticketID string, comment AddTicketCommentRequest) (*TicketComment, error) {
 	path := fmt.Sprintf("/api/v1/ops/internal/tickets/%s/comments?tenant_id=%s", ticketID, tenantID)
 	resp, err := c.BaseClient.Do(ctx, http.MethodPost, path, comment)
