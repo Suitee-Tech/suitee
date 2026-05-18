@@ -19,6 +19,22 @@ export interface ReadjustContractRequest {
  note?: string;
 }
 
+export interface AmendContractRequest {
+ reason: string;
+ // Optional overrides — when omitted, inherit from the original contract.
+ start_date?: string;
+ end_date?: string;
+ value?: number;
+ late_fee_pct?: number;
+ monthly_interest_pct?: number;
+ adjust_index?: string;
+ auto_adjust?: boolean;
+ next_adjustment?: string;
+ security_deposit?: number;
+ content?: string;
+ signatories?: Contract["signatories"];
+}
+
 export interface SignedFileResponse {
  url: string;
  // 'minio' = durable internal copy; 'clicksign' = short-lived external URL.
@@ -106,6 +122,17 @@ export const contractService = {
  */
  readjust: async (id: string, data: ReadjustContractRequest): Promise<Contract> => {
  const response = await api.post<any>(`/contracts/${id}/readjust`, data);
+ return unwrapApiData<Contract>(response);
+ },
+
+ /**
+ * Emite um aditivo (amendment) — cria um novo contrato DRAFT que herda os
+ * campos não informados e referencia o original via amends_contract_id.
+ * O operador então envia o aditivo para assinatura pelo fluxo normal.
+ * Quando o aditivo é assinado, o original passa para EXPIRED automaticamente.
+ */
+ amend: async (id: string, data: AmendContractRequest): Promise<Contract> => {
+ const response = await api.post<any>(`/contracts/${id}/amend`, data);
  return unwrapApiData<Contract>(response);
  },
 };

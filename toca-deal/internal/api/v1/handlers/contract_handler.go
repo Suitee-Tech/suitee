@@ -512,6 +512,86 @@ func (h *ContractHandler) Terminate(c *gin.Context) {
 	response.Success(c, "Contract terminated", updated)
 }
 
+// AmendContractRequest is the wire shape for POST /contracts/:id/amend. All
+// fields except `reason` are optional — when omitted, the amendment inherits
+// from the original contract. The amendment is returned in DRAFT status;
+// the operator runs the signature flow on the new contract as usual.
+type AmendContractRequest struct {
+	Reason             string             `json:"reason" binding:"required"`
+	StartDate          *time.Time         `json:"start_date,omitempty"`
+	EndDate            *time.Time         `json:"end_date,omitempty"`
+	Value              float64            `json:"value,omitempty"`
+	LateFeePct         float64            `json:"late_fee_pct,omitempty"`
+	MonthlyInterestPct float64            `json:"monthly_interest_pct,omitempty"`
+	AdjustIndex        string             `json:"adjust_index,omitempty"`
+	AutoAdjust         *bool              `json:"auto_adjust,omitempty"`
+	NextAdjustment     string             `json:"next_adjustment,omitempty"`
+	SecurityDeposit    float64            `json:"security_deposit,omitempty"`
+	Content            string             `json:"content,omitempty"`
+	Signatories        []contract.Signatory `json:"signatories,omitempty"`
+}
+
+// Amend godoc
+// @Summary      Issue contract amendment (aditivo)
+// @Description  Creates a new DRAFT contract that inherits unchanged fields
+// @Description  from the original. The amendment links back via
+// @Description  amends_contract_id. The original keeps ACTIVE until the
+// @Description  amendment is signed; envelope_finished on the amendment
+// @Description  expires the original.
+// @Tags         contracts
+// @Accept       json
+// @Produce      json
+// @Security     BearerAuth
+// @Param        id      path  string                true "Original contract ID"
+// @Param        request body  AmendContractRequest  true "Amendment request"
+// @Success      201  {object}  response.Response{data=contract.Contract}
+// @Failure      400  {object}  response.Response
+// @Failure      404  {object}  response.Response
+// @Router       /contracts/{id}/amend [post]
+func (h *ContractHandler) Amend(c *gin.Context) {
+	id := c.Param("id")
+	var req AmendContractRequest
+	if !validation.BindJSON(c, &req) {
+		return
+	}
+
+	tenantID, err := context.GetTenantID(c.Request.Context())
+	if err != nil {
+		response.Forbidden(c, "tenant context required")
+		return
+	}
+
+	amendment, err := h.service.AmendContract(c.Request.Context(), tenantID, id, service.AmendContractRequest{
+		Reason:             req.Reason,
+		StartDate:          req.StartDate,
+		EndDate:            req.EndDate,
+		Value:              req.Value,
+		LateFeePct:         req.LateFeePct,
+		MonthlyInterestPct: req.MonthlyInterestPct,
+		AdjustIndex:        req.AdjustIndex,
+		AutoAdjust:         req.AutoAdjust,
+		NextAdjustment:     req.NextAdjustment,
+		SecurityDeposit:    req.SecurityDeposit,
+		Content:            req.Content,
+		Signatories:        req.Signatories,
+	})
+	if err != nil {
+		switch err.Error() {
+		case "contract not found":
+			response.NotFound(c, err.Error())
+		case "amendment reason is required",
+			"can only amend an active (SIGNED/ACTIVE) contract",
+			"cannot amend an amendment — start from the original contract":
+			response.ValidationError(c, err.Error())
+		default:
+			response.InternalServerError(c, err.Error())
+		}
+		return
+	}
+
+	response.Created(c, "Amendment created", amendment)
+}
+
 // ReadjustContractRequest is the wire shape for POST /contracts/:id/readjust.
 // EffectiveFrom defaults to now (UTC) when zero. NewValue takes precedence
 // over IndexValue when both are sent.

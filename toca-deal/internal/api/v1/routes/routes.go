@@ -248,6 +248,10 @@ func SetupRouter(cfg config.BaseConfig, pgDB *database.PostgresDB, eventBus even
 		// Rental management actions (Fase 1)
 		contracts.POST("/:id/terminate", auth.RequirePermission(permissionProvider, "contracts:write"), contractHandler.Terminate)
 		contracts.POST("/:id/readjust", auth.RequirePermission(permissionProvider, "contracts:write"), contractHandler.Readjust)
+		// Amendment (aditivo) creates a new DRAFT contract linked to the
+		// original via amends_contract_id. Operator then runs the signature
+		// flow on the new contract via the existing endpoints.
+		contracts.POST("/:id/amend", auth.RequirePermission(permissionProvider, "contracts:write"), contractHandler.Amend)
 	}
 
 	templates := v1.Group("/contract-templates")

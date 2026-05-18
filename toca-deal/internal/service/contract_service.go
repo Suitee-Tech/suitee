@@ -1310,6 +1310,14 @@ func (s *ContractService) MarkSignedExternally(ctx context.Context, tenantID, co
 	// Document side is a derived projection that can be rebuilt later
 	// from the canonical contract.
 	s.syncDocuments(ctx, c)
+	// When the contract just signed is an amendment, expire the original.
+	// Best-effort: a failure here only delays the original's EXPIRED flip
+	// — the amendment is already SIGNED and the operator can reconcile by
+	// hand. We don't fail the envelope_finished pipeline over a downstream
+	// projection hop.
+	if err := s.SupersedeOriginalOnAmendmentSigned(ctx, c); err != nil {
+		log.Printf("WARN: failed to supersede original for amendment %s: %v", c.ID, err)
+	}
 	return c, nil
 }
 
