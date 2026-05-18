@@ -90,7 +90,7 @@ export function Inadimplencia() {
  setLoading(true);
  try {
  await updateCollection(selectedItem.collectionId, {
- status: 'LEGAL_ACTION', // Usando LEGAL_ACTION para representar acionamento de garantia temporariamente
+ status: 'GUARANTEE_ACTIVATED',
  notes: "Garantia acionada"
  });
  toast.success("Garantia acionada com sucesso!");
