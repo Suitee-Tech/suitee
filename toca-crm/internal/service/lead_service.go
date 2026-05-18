@@ -120,6 +120,97 @@ func clientRoleFromPartyRole(role string, dealType string) (lead.ClientRole, boo
 	return "", false
 }
 
+// HandlePropertyCapturedConvert é o subscriber de property.captured (#409).
+// Quando toca-core registra captação de imóvel com owner_lead_id, promove
+// o lead automaticamente para cliente com role=owner. Sem isso, o gestor
+// tinha que abrir o lead manualmente e clicar "Converter para Cliente" —
+// duplicava trabalho e deixava captações sem cliente vinculado quando
+// esquecido.
+//
+// Idempotente: se o lead já é cliente (IsClient=true) ou já está com
+// status CONVERTED, a função não-op (apenas log). Skip também quando
+// owner_lead_id vazio (auto-captação por broker sem proprietário ainda
+// cadastrado — caso legítimo do BDD J01).
+func (s *LeadService) HandlePropertyCapturedConvert(ctx context.Context, event events.Event) error {
+	payload := event.Payload()
+
+	var p contracts.PropertyCapturedEventPayload
+	switch v := payload.(type) {
+	case contracts.PropertyCapturedEventPayload:
+		p = v
+	case map[string]interface{}:
+		b, err := json.Marshal(v)
+		if err != nil {
+			return nil
+		}
+		_ = json.Unmarshal(b, &p)
+	default:
+		b, err := json.Marshal(payload)
+		if err != nil {
+			return nil
+		}
+		_ = json.Unmarshal(b, &p)
+	}
+
+	if p.OwnerLeadID == "" || p.PropertyID == "" || p.TenantID == "" {
+		// Sem owner identificado: caso da captação direta por broker.
+		// Frontend pode cadastrar o owner depois e disparar o convert
+		// manualmente via /leads/:id/convert.
+		return nil
+	}
+
+	l, err := s.repo.GetByID(ctx, p.OwnerLeadID)
+	if err != nil || l == nil {
+		// Lead pode não existir ainda (race com o cadastro) ou ter sido
+		// deletado. Não falha o handler — RabbitMQ acabaria re-entregando
+		// indefinidamente.
+		log.Printf("WARN: HandlePropertyCapturedConvert: owner lead %s not found for property %s: %v",
+			p.OwnerLeadID, p.PropertyID, err)
+		return nil
+	}
+
+	// Already client? Pode ter sido convertido manualmente ou por outro
+	// path (contract.signed). Idempotência: pula sem erro.
+	if l.IsClient || l.Status == lead.LeadStatusConverted {
+		return nil
+	}
+
+	// Lead pode ter sido criado sem tenant_id (caso legacy do J01) — usa
+	// o tenant do evento para garantir consistência.
+	if l.TenantID == "" && p.TenantID != "" {
+		l.TenantID = p.TenantID
+	}
+
+	// Persistir a vinculação captação→imóvel no lead para que o histórico
+	// futuro saiba qual property motivou a conversão.
+	l.CaptacaoPropertyID = p.PropertyID
+	l.ConvertToClient(lead.ClientRoleOwner, "")
+
+	if err := s.Update(ctx, l); err != nil {
+		// Erro de update propaga para o broker retentar — distinct do
+		// "lead não existe" acima que é terminal.
+		return fmt.Errorf("HandlePropertyCapturedConvert: update lead %s: %w", l.ID, err)
+	}
+
+	audit.Record(ctx, audit.Entry{
+		Action:     "lead.converted_to_client",
+		EntityType: "lead",
+		EntityID:   l.ID,
+		After: map[string]any{
+			"status":      string(l.Status),
+			"is_client":   true,
+			"role":        string(lead.ClientRoleOwner),
+			"property_id": p.PropertyID,
+		},
+		Metadata: map[string]any{
+			"source":          "property.captured",
+			"capturing_brokers": p.CapturingBrokerIDs,
+		},
+	})
+
+	return nil
+}
+
 func (s *LeadService) HandleDealContractSignedConvert(ctx context.Context, event events.Event) error {
 	payload := event.Payload()
 
