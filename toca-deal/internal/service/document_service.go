@@ -620,6 +620,12 @@ func (s *DocumentService) PersistSignedContractPDF(ctx context.Context, tenantID
 		}
 		return fmt.Errorf("upload signed PDF: %w", err)
 	}
+	// Captura status anterior para o Before do audit (#471). d.Status já
+	// reflete o estado pré-upload (Upload faz s.repo.Update mas para
+	// arquivo+metadados, sem mudar status — esse é setado abaixo).
+	beforeStatus := d.Status
+	beforeHash := d.FileHash
+
 	d.Status = document.StatusAssinado
 	if !strings.Contains(strings.ToLower(d.Name), "assinado") {
 		d.Name = fmt.Sprintf("Contrato assinado — %s", strings.TrimPrefix(d.Name, "Contrato "))
@@ -633,10 +639,16 @@ func (s *DocumentService) PersistSignedContractPDF(ctx context.Context, tenantID
 	// Forensic trail — the signed PDF landing is the event a legal
 	// dispute would walk back to. Include the SHA-256 from the upload
 	// so post-hoc verification can confirm the stored bytes match.
+	// Before/after garantem diff completo (#471) — disputes podem precisar
+	// reconstituir o status anterior (Enviado/Aguardando/etc.).
 	audit.Record(ctx, audit.Entry{
 		Action:     "document.signed",
 		EntityType: "Document",
 		EntityID:   d.ID,
+		Before: map[string]any{
+			"status":    string(beforeStatus),
+			"file_hash": beforeHash,
+		},
 		After: map[string]any{
 			"status":    string(document.StatusAssinado),
 			"file_hash": d.FileHash,
