@@ -1767,6 +1767,25 @@ func (s *DealService) AcceptMyDealProposal(ctx context.Context, accountID, email
 		acceptedProposal.Status = deal.ProposalStatusAccepted
 	}
 
+	// Before snapshot — #471. Captura status do proposal antes da aceitação
+	// para o audit.events ter o diff completo (pending → accepted) e
+	// preservar o accepted_by anterior (caso seja o último aceite que
+	// transiciona o status do proposal).
+	var beforeProposalStatus deal.ProposalStatus
+	var beforeAcceptedByCount int
+	if acceptedProposal != nil {
+		// acceptedProposal aponta para o slice mutável; captura snapshot
+		// PRÉ mutação ler a posição original no slice (mas como acima já
+		// mutamos d.Proposals[i].AcceptedBy, precisamos contabilizar a
+		// nova entrada como pós). Aqui o "before" é construído a partir
+		// dos dados antes do append — len-1 desfaz o crescimento.
+		beforeProposalStatus = acceptedProposal.Status
+		beforeAcceptedByCount = len(acceptedProposal.AcceptedBy) - 1
+		if beforeAcceptedByCount < 0 {
+			beforeAcceptedByCount = 0
+		}
+	}
+
 	d.AddHistory(d.Status, email, "Proposal accepted by client")
 
 	if err := s.repo.Update(ctx, d); err != nil {
@@ -1788,6 +1807,34 @@ func (s *DealService) AcceptMyDealProposal(ctx context.Context, accountID, email
 		}
 	}
 
+	// Audit trail (#471) — proposal acceptance é juridicamente importante
+	// (acordo de vontade). Before/after compactos: status do proposal +
+	// count de aceites, sem expor PII das parties. allAccepted no metadata
+	// permite filtrar rapidamente proposals que efetivamente fecharam.
+	if acceptedProposal != nil {
+		audit.Record(ctx, audit.Entry{
+			Action:     "proposal.accepted",
+			EntityType: "Deal",
+			EntityID:   d.ID,
+			Before: map[string]any{
+				"proposal_status":     string(beforeProposalStatus),
+				"accepted_by_count":   beforeAcceptedByCount,
+			},
+			After: map[string]any{
+				"proposal_status":     string(acceptedProposal.Status),
+				"accepted_by_count":   len(acceptedProposal.AcceptedBy),
+			},
+			Metadata: map[string]any{
+				"proposal_id":   proposalID,
+				"party_id":      acceptingParty.ID,
+				"party_role":    string(acceptingParty.Role),
+				"all_accepted":  allAccepted,
+				"actor_account": accountID,
+				"source":        "client_portal",
+			},
+		})
+	}
+
 	return d, nil
 }
 
@@ -1800,6 +1847,17 @@ func (s *DealService) RejectMyDealProposal(ctx context.Context, accountID, email
 	d, err := s.repo.GetByID(ctx, foundDeal.TenantID, foundDeal.ID)
 	if err != nil {
 		return nil, err
+	}
+
+	// Snapshot do proposal antes da mutação para o audit (#471).
+	var beforeProposalStatus deal.ProposalStatus
+	var beforeCounterValue *float64
+	for i := range d.Proposals {
+		if d.Proposals[i].ID == proposalID {
+			beforeProposalStatus = d.Proposals[i].Status
+			beforeCounterValue = d.Proposals[i].CounterValue
+			break
+		}
 	}
 
 	found := false
@@ -1845,6 +1903,39 @@ func (s *DealService) RejectMyDealProposal(ctx context.Context, accountID, email
 			log.Printf("WARN: failed to enqueue proposal.responded (%s) for deal=%s proposal=%s: %v", action, d.ID, proposalID, err)
 		}
 	}
+
+	// Audit trail (#471). Rejection / counter-offer são juridicamente
+	// importantes (contraproposta vincula intenção de negociar). reason
+	// fica em Metadata (não em After) — texto livre pode ter PII.
+	var afterProposalStatus deal.ProposalStatus
+	var afterCounterValue *float64
+	for i := range d.Proposals {
+		if d.Proposals[i].ID == proposalID {
+			afterProposalStatus = d.Proposals[i].Status
+			afterCounterValue = d.Proposals[i].CounterValue
+			break
+		}
+	}
+	auditEntry := audit.Entry{
+		Action:     "proposal." + action,
+		EntityType: "Deal",
+		EntityID:   d.ID,
+		Before: map[string]any{
+			"proposal_status": string(beforeProposalStatus),
+			"counter_value":   beforeCounterValue,
+		},
+		After: map[string]any{
+			"proposal_status": string(afterProposalStatus),
+			"counter_value":   afterCounterValue,
+		},
+		Metadata: map[string]any{
+			"proposal_id":   proposalID,
+			"actor_account": accountID,
+			"source":        "client_portal",
+			"has_reason":    reason != "",
+		},
+	}
+	audit.Record(ctx, auditEntry)
 
 	return d, nil
 }
