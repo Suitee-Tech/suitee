@@ -172,6 +172,13 @@ export function DocumentViewerDialog({ open, onOpenChange, url, title, contentTy
 
   const [numPages, setNumPages] = useState<number | null>(null);
   const [page, setPage] = useState(1);
+  // Refs for each rendered <Page> wrapper, populated by callback ref.
+  // Index is page number minus 1 — matches the loop in PdfBody. We
+  // keep them on a `useRef` instead of state so re-rendering doesn't
+  // tear down the IntersectionObserver every time the active page
+  // updates.
+  const pdfPageRefs = useRef<Array<HTMLDivElement | null>>([]);
+  const pdfScrollerRef = useRef<HTMLDivElement | null>(null);
 
   const [imgOffset, setImgOffset] = useState({ x: 0, y: 0 });
   const dragRef = useRef<{ active: boolean; startX: number; startY: number; baseX: number; baseY: number } | null>(null);
@@ -288,8 +295,34 @@ export function DocumentViewerDialog({ open, onOpenChange, url, title, contentTy
   const canPrev = page > 1;
   const canNext = numPages ? page < numPages : false;
 
-  const goPrev = useCallback(() => setPage((p) => Math.max(1, p - 1)), []);
-  const goNext = useCallback(() => setPage((p) => (numPages ? Math.min(numPages, p + 1) : p + 1)), [numPages]);
+  // Scroll a specific page into the viewport. Used by the toolbar
+  // prev/next buttons and the keyboard shortcuts — with continuous
+  // scroll, "next page" means "scroll so the next page is at the top"
+  // rather than swapping the rendered element. `block: "start"` keeps
+  // the page anchored at the top so subsequent scroll input from the
+  // user picks up naturally from the start of the new page.
+  const scrollToPage = useCallback((target: number) => {
+    if (target < 1) return;
+    const el = pdfPageRefs.current[target - 1];
+    if (el) {
+      el.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+  }, []);
+
+  const goPrev = useCallback(() => {
+    setPage((p) => {
+      const next = Math.max(1, p - 1);
+      scrollToPage(next);
+      return next;
+    });
+  }, [scrollToPage]);
+  const goNext = useCallback(() => {
+    setPage((p) => {
+      const next = numPages ? Math.min(numPages, p + 1) : p + 1;
+      scrollToPage(next);
+      return next;
+    });
+  }, [numPages, scrollToPage]);
 
   const retry = useCallback(() => {
     setPdfErrored(false);
@@ -307,12 +340,14 @@ export function DocumentViewerDialog({ open, onOpenChange, url, title, contentTy
       if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable)) return;
       switch (e.key) {
         case "ArrowLeft":
+        case "PageUp":
           if (kind === "pdf" && canPrev) {
             e.preventDefault();
             goPrev();
           }
           break;
         case "ArrowRight":
+        case "PageDown":
           if (kind === "pdf" && canNext) {
             e.preventDefault();
             goNext();
@@ -353,6 +388,59 @@ export function DocumentViewerDialog({ open, onOpenChange, url, title, contentTy
     },
     [zoomIn, zoomOut]
   );
+
+  // Track which page is currently the "active" one in the continuous
+  // scroller — drives the "X / N" counter in the toolbar. We pick the
+  // page whose top edge is closest to the top of the viewport that
+  // has crossed into view, which matches how Acrobat / Chrome's
+  // built-in PDF viewer behave. Using `rootMargin: -45% 0px -45% 0px`
+  // narrows the intersection band to the vertical center so the
+  // counter doesn't flicker between two pages that are both partially
+  // visible.
+  useEffect(() => {
+    if (!open || kind !== "pdf" || !pdfLoaded || !numPages) return;
+    const root = pdfScrollerRef.current;
+    if (!root) return;
+
+    // Observed pages currently inside the band; we resolve to the
+    // lowest-numbered one on each update so the counter advances
+    // monotonically as the user scrolls down.
+    const inBand = new Set<number>();
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          const idxAttr = entry.target.getAttribute("data-page-index");
+          if (idxAttr === null) continue;
+          const idx = Number(idxAttr);
+          if (Number.isNaN(idx)) continue;
+          if (entry.isIntersecting) {
+            inBand.add(idx);
+          } else {
+            inBand.delete(idx);
+          }
+        }
+        if (inBand.size === 0) return;
+        let smallest = Number.POSITIVE_INFINITY;
+        for (const i of inBand) {
+          if (i < smallest) smallest = i;
+        }
+        if (smallest !== Number.POSITIVE_INFINITY) {
+          // smallest is 0-indexed; UI uses 1-indexed.
+          setPage(smallest + 1);
+        }
+      },
+      {
+        root,
+        rootMargin: "-45% 0px -45% 0px",
+        threshold: 0,
+      },
+    );
+
+    for (const el of pdfPageRefs.current) {
+      if (el) observer.observe(el);
+    }
+    return () => observer.disconnect();
+  }, [open, kind, pdfLoaded, numPages]);
 
   const handleImgPointerDown = useCallback(
     (e: React.PointerEvent) => {
@@ -470,8 +558,12 @@ export function DocumentViewerDialog({ open, onOpenChange, url, title, contentTy
     >
       <div className="flex-1 bg-muted/30 overflow-hidden relative">
         {kind === "pdf" && (
-          <div className="h-full w-full overflow-auto" onWheel={handleWheelZoom}>
-            <div className="min-h-full w-full flex justify-center px-4 py-6">
+          <div
+            ref={pdfScrollerRef}
+            className="h-full w-full overflow-auto"
+            onWheel={handleWheelZoom}
+          >
+            <div className="min-h-full w-full flex flex-col items-center gap-4 px-4 py-6">
               {pdfErrored ? (
                 <DocumentErrorState
                   description="O PDF não pôde ser renderizado neste navegador. Você pode tentar novamente ou abrir o arquivo externamente."
@@ -485,6 +577,9 @@ export function DocumentViewerDialog({ open, onOpenChange, url, title, contentTy
                   onLoadSuccess={(info) => {
                     setNumPages(info.numPages);
                     setPage((p) => clamp(p, 1, info.numPages));
+                    // Pre-size the ref array so the IntersectionObserver
+                    // effect can attach immediately on the next render.
+                    pdfPageRefs.current = new Array(info.numPages).fill(null);
                     setPdfLoaded(true);
                   }}
                   onLoadError={() => {
@@ -500,9 +595,29 @@ export function DocumentViewerDialog({ open, onOpenChange, url, title, contentTy
                     />
                   }
                 >
-                  {pdfLoaded ? (
-                    <Page pageNumber={page} scale={zoom} rotate={rotate} renderAnnotationLayer={false} renderTextLayer={false} />
-                  ) : null}
+                  {pdfLoaded && numPages
+                    ? Array.from({ length: numPages }, (_, i) => (
+                        <div
+                          key={`pdf-page-${i + 1}`}
+                          data-page-index={i}
+                          ref={(el) => {
+                            pdfPageRefs.current[i] = el;
+                          }}
+                          // Mild visual separation between pages mirrors
+                          // Acrobat / Chrome behaviour without committing
+                          // to a heavy "page card" look.
+                          className="shadow-sm"
+                        >
+                          <Page
+                            pageNumber={i + 1}
+                            scale={zoom}
+                            rotate={rotate}
+                            renderAnnotationLayer={false}
+                            renderTextLayer={false}
+                          />
+                        </div>
+                      ))
+                    : null}
                 </Document>
               )}
             </div>
@@ -669,6 +784,8 @@ function ToolbarGroup({ label, children }: { label: string; children: React.Reac
 function ShortcutsHelp({ onClose }: { onClose: () => void }) {
   const items: Array<[string, string]> = [
     ["←  /  →", "Página anterior / próxima"],
+    ["PgUp  /  PgDn", "Página anterior / próxima"],
+    ["Scroll", "Rolar pelo documento"],
     ["+  /  −", "Aumentar / diminuir zoom"],
     ["Ctrl + scroll", "Zoom suave"],
     ["0", "Restaurar visualização"],
