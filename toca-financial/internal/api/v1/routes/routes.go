@@ -182,6 +182,13 @@ func SetupRouter(
 		charges.POST("/:id/notify", auth.RequirePermission(permissionProvider, "charges:write"), chargeHandler.Notify)
 	}
 
+	// FASE 4 (integração total) — security-deposit acerto. The front office
+	// rescisão modal queries this endpoint to pre-fill devolução vs. dedução.
+	contractsRoutes := secured.Group("/contracts")
+	{
+		contractsRoutes.GET("/:id/security-deposit-balance", auth.RequirePermission(permissionProvider, "charges:read"), chargeHandler.SecurityDepositBalance)
+	}
+
 	// Phase 4 admin rental endpoints. Reuses existing `rentals:read` /
 	// `rentals:write` permissions defined in pkg/auth/permission_catalog.go.
 	rentals := secured.Group("/rentals")

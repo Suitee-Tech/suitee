@@ -706,6 +706,33 @@ func (h *DocumentHandler) CreateVersion(c *gin.Context) {
 
 // ── List by entity (convenience endpoint) ──
 
+// ListByContract is the convenience endpoint `GET /contracts/:id/documents`.
+// Returns every Document linked to the contract via either the legacy
+// ContractID field or the entity_id/entity_type pair (laudos, comprovantes,
+// recibos created by FASE 3 subscribers).
+func (h *DocumentHandler) ListByContract(c *gin.Context) {
+	tenantID, err := context.GetTenantID(c.Request.Context())
+	if err != nil {
+		response.Forbidden(c, "tenant context required")
+		return
+	}
+	contractID := c.Param("id")
+	if strings.TrimSpace(contractID) == "" {
+		response.ValidationError(c, "contract id is required")
+		return
+	}
+	docs, err := h.service.ListByContract(c.Request.Context(), contractID, tenantID)
+	if err != nil {
+		if isNotImplemented(err) {
+			response.Success(c, "Documents retrieved successfully", []*document.Document{})
+			return
+		}
+		response.InternalServerError(c, err.Error())
+		return
+	}
+	response.Success(c, "Documents retrieved successfully", docs)
+}
+
 // ListByDeal is the convenience endpoint `GET /deals/:id/documents`. Internally
 // it reuses the same party-aware gate + service.ListByEntity as `?entity_type=
 // deal&entity_id=:id`, but the dedicated path is friendlier for clients and

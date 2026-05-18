@@ -31,6 +31,17 @@ func (m *mockChargeRepo) GetByID(ctx context.Context, tenantID, id string) (*cha
 	}
 	return c, nil
 }
+func (m *mockChargeRepo) GetBySourceEventID(ctx context.Context, tenantID, sourceEventID string) (*charge.Charge, error) {
+	if sourceEventID == "" {
+		return nil, nil
+	}
+	for _, c := range m.charges {
+		if c.TenantID == tenantID && c.SourceEventID == sourceEventID {
+			return c, nil
+		}
+	}
+	return nil, nil
+}
 func (m *mockChargeRepo) Update(ctx context.Context, c *charge.Charge) error {
 	m.charges[c.ID] = c
 	return nil
