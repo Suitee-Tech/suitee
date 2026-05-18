@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/oginoino/toca/toca-financial/internal/domain/charge"
+	"github.com/oginoino/toca/toca-financial/internal/domain/collection"
 	"github.com/oginoino/toca/toca-financial/internal/domain/reminder_rule"
 )
 
@@ -17,6 +18,13 @@ type ReminderRuleService struct {
 	repo       reminder_rule.Repository
 	chargeRepo charge.RepositoryInterface
 	chargeSvc  reminderRuleNotifier
+	// collectionRepo is optional. When wired, the engine pauses reminders
+	// for charges whose Collection is in a non-active dunning status —
+	// NEGOTIATED (cliente aceitou parcelamento), JUDICIAL (cobrança via
+	// jurídico) or GUARANTEE_ACTIVATED (seguro/garantia assumiu). Issue
+	// #446 — sem este guard, a régua continua disparando depois de o
+	// cliente fechar acordo, o que gera atrito no relacionamento.
+	collectionRepo collection.RepositoryInterface
 	// Scheduler state. The engine ticks once per day by default; sleeping
 	// 24h is fine because reminders are calendar-aligned, not minute-aligned.
 	interval time.Duration
@@ -81,13 +89,18 @@ func (s *ReminderRuleService) Start() {
 
 func (s *ReminderRuleService) tick() {
 	results := s.EvaluateAndDispatchAll(context.Background(), time.Now())
-	totalSent, totalSkipped, totalErrors := 0, 0, 0
+	totalSent, totalSkipped, totalPaused, totalErrors := 0, 0, 0, 0
 	for _, r := range results {
 		totalSent += r.NotifiesSent
 		totalSkipped += r.NotifySkipped
+		totalPaused += r.NotifyPausedByCollection
 		totalErrors += len(r.Errors)
 	}
-	log.Printf("[Reminder Engine] tick complete: tenants=%d sent=%d skipped=%d errors=%d", len(results), totalSent, totalSkipped, totalErrors)
+	// paused_collection is tracked separately from skipped (intraday
+	// dedup) so ops can spot trends — a spike in paused means many
+	// novas negociações fechadas; a spike in skipped suggests duplicate
+	// runs of the daily tick.
+	log.Printf("[Reminder Engine] tick complete: tenants=%d sent=%d skipped=%d paused_collection=%d errors=%d", len(results), totalSent, totalSkipped, totalPaused, totalErrors)
 }
 
 // Stop signals the ticker to exit. Safe to call multiple times.
@@ -106,6 +119,16 @@ func (s *ReminderRuleService) Stop() {
 // Kept as a setter to avoid an init-time cycle (ChargeService → ChargeRepo
 // → ReminderRuleService → ChargeService).
 func (s *ReminderRuleService) SetChargeService(c reminderRuleNotifier) { s.chargeSvc = c }
+
+// SetCollectionRepo wires the optional Collection repository so the engine
+// can pause reminders for charges that already moved to NEGOTIATED /
+// JUDICIAL / GUARANTEE_ACTIVATED. Optional: when nil, the engine evaluates
+// every open charge as before (no regression for tenants without the
+// delinquency engine wired). Kept as a setter to mirror SetChargeService
+// and keep the constructor stable across services.
+func (s *ReminderRuleService) SetCollectionRepo(r collection.RepositoryInterface) {
+	s.collectionRepo = r
+}
 
 // --------------------------- CRUD ----------------------------------------
 
@@ -218,13 +241,21 @@ func (s *ReminderRuleService) Delete(ctx context.Context, tenantID, id string) e
 // --------------------------- Evaluation ----------------------------------
 
 // EvaluationResult is what the engine returns after one tenant's pass.
+//
+// NotifyPausedByCollection counts charges that matched a rule but were
+// suppressed because the parent Collection is in a non-active dunning
+// status (NEGOTIATED / JUDICIAL / GUARANTEE_ACTIVATED). Surfaced as a
+// distinct counter from NotifySkipped (which counts intraday dedup) so
+// ops can tell apart "already sent today" from "in active negotiation"
+// in the daily summary log.
 type EvaluationResult struct {
-	TenantID      string   `json:"tenant_id"`
-	RulesEvaluated int     `json:"rules_evaluated"`
-	ChargesMatched int     `json:"charges_matched"`
-	NotifiesSent   int     `json:"notifies_sent"`
-	NotifySkipped  int     `json:"notify_skipped"`
-	Errors         []string `json:"errors,omitempty"`
+	TenantID                 string   `json:"tenant_id"`
+	RulesEvaluated           int      `json:"rules_evaluated"`
+	ChargesMatched           int      `json:"charges_matched"`
+	NotifiesSent             int      `json:"notifies_sent"`
+	NotifySkipped            int      `json:"notify_skipped"`
+	NotifyPausedByCollection int      `json:"notify_paused_by_collection"`
+	Errors                   []string `json:"errors,omitempty"`
 }
 
 // EvaluateAndDispatch runs the rules for `tenantID` against `referenceDay`
@@ -262,6 +293,12 @@ func (s *ReminderRuleService) EvaluateAndDispatch(ctx context.Context, tenantID 
 	}
 
 	refDay := toDay(referenceDay)
+	// Cache one lookup per charge — the same charge can match multiple
+	// rules in the same tick (ex.: "3 dias antes" e "no dia" coincidem em
+	// alguns calendários) and we don't want to hammer the collection repo.
+	// The cache stores the resolved Status; absence means "not yet
+	// queried"; "" means "no collection (proceed normally)".
+	collectionStatusCache := make(map[string]collection.Status, len(openCharges))
 	for _, rule := range rules {
 		for _, c := range openCharges {
 			if !rule.MatchesDueDate(refDay, c.DueDate) {
@@ -274,6 +311,36 @@ func (s *ReminderRuleService) EvaluateAndDispatch(ctx context.Context, tenantID 
 			if alreadyRemindedOn(c, refDay) {
 				result.NotifySkipped++
 				continue
+			}
+			// Issue #446 — pause régua automática when the parent
+			// Collection already moved past ACTIVE. The delinquency
+			// service flips status to NEGOTIATED after the operador
+			// fecha um acordo de parcelamento with the cliente; from
+			// that point on continuing to send "estamos no aguardo do
+			// pagamento" generates atrito and contradicts the deal.
+			// JUDICIAL and GUARANTEE_ACTIVATED are also non-active —
+			// the lawyer / seguradora is now the cobrança channel, so
+			// disparar a régua automática estaria fora do contrato.
+			if s.collectionRepo != nil {
+				status, ok := collectionStatusCache[c.ID]
+				if !ok {
+					col, err := s.collectionRepo.FindByChargeID(ctx, tenantID, c.ID)
+					if err != nil {
+						// Fail-open: a transient repo error shouldn't
+						// silence the cobrança régua entirely — log and
+						// proceed with the historic behaviour. Recorded
+						// as an error so it surfaces in the per-tenant
+						// summary.
+						result.Errors = append(result.Errors, fmt.Sprintf("collection lookup for charge %s: %s", c.ID, err.Error()))
+					} else if col != nil {
+						status = col.Status
+					}
+					collectionStatusCache[c.ID] = status
+				}
+				if isDunningPausedByCollection(status) {
+					result.NotifyPausedByCollection++
+					continue
+				}
 			}
 			channels := make([]string, 0, len(rule.Channels))
 			for _, ch := range rule.Channels {
@@ -293,6 +360,25 @@ func (s *ReminderRuleService) EvaluateAndDispatch(ctx context.Context, tenantID 
 		}
 	}
 	return result, nil
+}
+
+// isDunningPausedByCollection returns true when the Collection status means
+// the cobrança automática régua should NOT fire. Kept as a free function so
+// the same predicate can be reused by tests and by future engines (ex.: a
+// WhatsApp dispatcher) without duplicating the enum list. RESOLVED is also
+// included for defensive symmetry — a charge that's still PENDING but whose
+// Collection is RESOLVED is almost certainly a stale state and a reminder
+// would confuse the user; let the operador fix the data first.
+func isDunningPausedByCollection(status collection.Status) bool {
+	switch status {
+	case collection.StatusNegotiated,
+		collection.StatusJudicial,
+		collection.StatusGuaranteeActivated,
+		collection.StatusResolved:
+		return true
+	default:
+		return false
+	}
 }
 
 // EvaluateAndDispatchAll iterates over every tenant with enabled rules.
