@@ -508,6 +508,9 @@ func (f *fakeContractLookup) GetSignedDocumentURL(_ context.Context, _, _ string
 func (f *fakeContractLookup) ListContractIDsByDeal(_ context.Context, _, dealID string) ([]string, error) {
 	return f.contractIDsByDeal[dealID], nil
 }
+func (f *fakeContractLookup) RefreshSignedDocumentURLFromRemote(_ context.Context, _, _ string) (string, error) {
+	return "", nil
+}
 
 func TestListByDealIncludingContracts_MergesDealAndContractDocs(t *testing.T) {
 	repo := &fakeDocumentRepo{
@@ -591,8 +594,15 @@ func TestListByDealIncludingContracts_NoContractLookupReturnsDealOnly(t *testing
 // fixed signed-URL map per contract — used by BackfillUnstoredSignedPDFs
 // tests where the lookup needs to return a real httptest URL.
 type fakeContractLookupSigned struct {
-	signedURLByContract map[string]string
-	contractIDsByDeal   map[string][]string
+	signedURLByContract        map[string]string
+	contractIDsByDeal          map[string][]string
+	// refreshedSignedURLByContract simulates the Phase 3 reconcile gap
+	// recovery: contracts whose cached SignedDocumentURL is empty
+	// (signedURLByContract miss) but for which a Clicksign refresh
+	// would now return a URL. When both maps have an entry for the
+	// same contract, the cache (signedURLByContract) wins.
+	refreshedSignedURLByContract map[string]string
+	refreshCalls                 int
 }
 
 func (f *fakeContractLookupSigned) GetSignedDocumentURL(_ context.Context, _, contractID string) (string, error) {
@@ -600,6 +610,10 @@ func (f *fakeContractLookupSigned) GetSignedDocumentURL(_ context.Context, _, co
 }
 func (f *fakeContractLookupSigned) ListContractIDsByDeal(_ context.Context, _, dealID string) ([]string, error) {
 	return f.contractIDsByDeal[dealID], nil
+}
+func (f *fakeContractLookupSigned) RefreshSignedDocumentURLFromRemote(_ context.Context, _, contractID string) (string, error) {
+	f.refreshCalls++
+	return f.refreshedSignedURLByContract[contractID], nil
 }
 
 func TestBackfillUnstoredSignedPDFs_PicksUpFailedRows(t *testing.T) {
@@ -676,6 +690,61 @@ func TestBackfillUnstoredSignedPDFs_RequiresTenantID(t *testing.T) {
 	_, err := svc.BackfillUnstoredSignedPDFs(context.Background(), "")
 	if err == nil {
 		t.Fatal("expected error when tenant id is empty")
+	}
+}
+
+// TestBackfillUnstoredSignedPDFs_RecoversViaRefreshWhenCacheEmpty exercises
+// the Phase 3 reconcile gap fix: when GetSignedDocumentURL returns
+// empty (contract never cached the URL because the original
+// envelope_finished webhook came without it), the backfill must call
+// RefreshSignedDocumentURLFromRemote — which hits toca-signature →
+// Clicksign — to recover the URL and then persist normally. Without
+// this branch the row stays stuck forever.
+func TestBackfillUnstoredSignedPDFs_RecoversViaRefreshWhenCacheEmpty(t *testing.T) {
+	pdfBody := buildFakeSignedPDF("contract-cache-miss")
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/pdf")
+		_, _ = w.Write(pdfBody)
+	}))
+	defer srv.Close()
+
+	repo := &fakeDocumentRepo{
+		docs: []*document.Document{{
+			ID:                "doc-cache-miss",
+			TenantID:          "tenant-1",
+			ContractID:        "contract-cache-miss",
+			Category:          document.CategoryContrato,
+			Status:            document.StatusAssinado,
+			PersistenceStatus: document.PersistencePending,
+		}},
+	}
+	svc := service.NewDocumentService(repo, &fakeStorage{})
+	lookup := &fakeContractLookupSigned{
+		// Cache miss — original webhook didn't carry the URL.
+		signedURLByContract: map[string]string{},
+		// But Clicksign would now return it if we re-hit.
+		refreshedSignedURLByContract: map[string]string{
+			"contract-cache-miss": srv.URL,
+		},
+	}
+	svc.SetContractLookup(lookup)
+
+	stats, err := svc.BackfillUnstoredSignedPDFs(context.Background(), "tenant-1")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if lookup.refreshCalls != 1 {
+		t.Errorf("RefreshSignedDocumentURLFromRemote calls = %d, want 1 (cache miss should trigger refresh)", lookup.refreshCalls)
+	}
+	if stats.Succeeded != 1 {
+		t.Errorf("expected 1 successful recovery, got %+v", stats)
+	}
+	if stats.SkippedNoURL != 0 {
+		t.Errorf("must NOT skip when refresh returns a URL, got %+v", stats)
+	}
+	got := repo.docs[0]
+	if got.PersistenceStatus != document.PersistenceStored {
+		t.Errorf("PersistenceStatus = %q, want stored after refresh-recovered backfill", got.PersistenceStatus)
 	}
 }
 

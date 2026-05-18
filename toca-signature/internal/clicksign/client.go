@@ -27,6 +27,13 @@ type API interface {
 	// webhooks were never delivered — GetEnvelope alone returns only the
 	// envelope-level status, never per-signer state.
 	ListSigners(ctx context.Context, tenantID, envelopeID string) ([]SignerResource, error)
+	// ListDocuments returns every document attached to the envelope with
+	// the signed-file URL fields populated when the envelope has
+	// finished. Used by Reconcile to recover the signed PDF URL when
+	// the original `envelope_finished` webhook arrived without it
+	// (Clicksign CDN race) and by the on-demand refresh-signed-url
+	// admin endpoint backing the toca-deal backfill.
+	ListDocuments(ctx context.Context, tenantID, envelopeID string) ([]DocumentResource, error)
 	UploadDocument(ctx context.Context, tenantID, envelopeID string, req DocumentRequest) (*DocumentResource, error)
 	AddSigner(ctx context.Context, tenantID, envelopeID string, req SignerRequest) (*SignerResource, error)
 	// UpdateSigner sends a PATCH to /api/v3/envelopes/{id}/signers/{key}.
@@ -213,6 +220,29 @@ func (c *Client) ListSigners(ctx context.Context, tenantID, envelopeID string) (
 	}
 	if out == nil {
 		return nil, nil
+	}
+	return *out, nil
+}
+
+// ListDocuments fetches every document attached to an envelope. Once the
+// envelope is in `closed/finished`, Clicksign populates `signed_file_url`
+// (and `download_url`) on each document — that's the canonical URL the
+// persist subscriber needs to download the final PDF into Supabase.
+//
+// Returns an empty slice (not nil) when the envelope has no documents
+// so callers can range without a nil-check.
+func (c *Client) ListDocuments(ctx context.Context, tenantID, envelopeID string) ([]DocumentResource, error) {
+	tc, err := c.httpFor(ctx, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	out, err := doJSON[[]DocumentResource](ctx, tc.http, http.MethodGet,
+		fmt.Sprintf("/api/v3/envelopes/%s/documents", envelopeID), nil)
+	if err != nil {
+		return nil, err
+	}
+	if out == nil {
+		return []DocumentResource{}, nil
 	}
 	return *out, nil
 }
