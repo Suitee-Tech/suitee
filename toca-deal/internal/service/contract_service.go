@@ -710,6 +710,18 @@ func (s *ContractService) SignContract(ctx context.Context, tenantID, contractID
 		return nil, errors.New("contract not found")
 	}
 
+	// Snapshot do estado pré-assinatura para o audit (#471). Captura
+	// status do contrato + quantos signatários já tinham assinado, para
+	// que o /audit-trail possa diferenciar "primeira assinatura" de
+	// "assinatura que fechou o contrato".
+	beforeStatus := c.Status
+	beforeSignedCount := 0
+	for _, sig := range c.Signatories {
+		if sig.SignedAt != nil {
+			beforeSignedCount++
+		}
+	}
+
 	// Find Signatory
 	found := false
 	allSigned := true
@@ -753,16 +765,28 @@ func (s *ContractService) SignContract(ctx context.Context, tenantID, contractID
 	// Contract signatures are legally significant — every signing is
 	// auditable for the full retention window. before/after omit the
 	// signature bytes (those live in the Signatory row itself) so the
-	// audit blob stays small.
+	// audit blob stays small. #471: agora capturamos status anterior
+	// + signed_count_before para reconstituir cronologia.
+	signedCountAfter := 0
+	for _, sig := range c.Signatories {
+		if sig.SignedAt != nil {
+			signedCountAfter++
+		}
+	}
 	audit.Record(ctx, audit.Entry{
 		Action:     "contract.sign",
 		EntityType: "Contract",
 		EntityID:   c.ID,
+		Before: map[string]any{
+			"status":              string(beforeStatus),
+			"signed_count_before": beforeSignedCount,
+		},
 		After: map[string]any{
-			"status":           string(c.Status),
-			"deal_id":          c.DealID,
-			"signatory_id":     signatoryID,
-			"all_signed":       allSigned,
+			"status":             string(c.Status),
+			"deal_id":            c.DealID,
+			"signatory_id":       signatoryID,
+			"all_signed":         allSigned,
+			"signed_count_after": signedCountAfter,
 		},
 		Metadata: map[string]any{"path": "SignContract"},
 	})

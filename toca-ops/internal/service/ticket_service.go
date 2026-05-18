@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/oginoino/toca/pkg/audit"
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/events/contracts"
 	"github.com/oginoino/toca/toca-ops/internal/domain/ticket"
@@ -63,6 +64,21 @@ func (s *TicketService) Create(ctx context.Context, req CreateTicketRequest) (*t
 	if err := s.repo.Create(ctx, t); err != nil {
 		return nil, err
 	}
+
+	// Audit trail (#469). Sem isso, o /audit-trail global do J10 não vê
+	// criação de tickets, e investigações de SLA/escalation ficam cegas.
+	audit.Record(ctx, audit.Entry{
+		Action:     "ticket.created",
+		EntityType: "ticket",
+		EntityID:   t.ID,
+		After: audit.Snapshot(t,
+			"id", "tenant_id", "deal_id", "property_id", "type", "category",
+			"subject", "status", "priority", "requester_account_id",
+		),
+		Metadata: map[string]any{
+			"requester_email": t.RequesterEmail,
+		},
+	})
 
 	if s.eventBus != nil {
 		evt := contracts.TicketCreatedEvent{
@@ -133,6 +149,21 @@ func (s *TicketService) UpdateStatus(ctx context.Context, tenantID, id string, n
 		return nil, err
 	}
 
+	// Audit trail (#469). Diff antes/depois do status — operador investiga
+	// "quando ticket fechou e por quem" via /audit-trail filtrando por
+	// entity_id e action=ticket.status_changed.
+	audit.Record(ctx, audit.Entry{
+		Action:     "ticket.status_changed",
+		EntityType: "ticket",
+		EntityID:   t.ID,
+		Before:     map[string]any{"status": string(oldStatus)},
+		After:      map[string]any{"status": string(newStatus)},
+		Metadata: map[string]any{
+			"resolved": newStatus == ticket.TicketStatusResolved,
+			"closed":   newStatus == ticket.TicketStatusClosed,
+		},
+	})
+
 	if s.eventBus != nil {
 		evt := contracts.TicketStatusChangedEvent{
 			Data: contracts.TicketStatusChangedEventPayload{
@@ -168,6 +199,7 @@ func (s *TicketService) Assign(ctx context.Context, tenantID, id, assigneeID, as
 	}
 
 	oldAssigneeID := t.AssignedToID
+	oldStatus := t.Status
 	t.AssignedToID = strings.TrimSpace(assigneeID)
 	t.AssignedToName = strings.TrimSpace(assigneeName)
 	if t.Status == ticket.TicketStatusOpen && t.AssignedToID != "" {
@@ -178,6 +210,31 @@ func (s *TicketService) Assign(ctx context.Context, tenantID, id, assigneeID, as
 		return nil, err
 	}
 
+	// Audit trail (#469). Útil tanto para investigar atribuições erradas
+	// quanto para SLA forense ("quem aceitou e quando"). Antes do publish
+	// para que mesmo se o bus estiver caído a entry forense exista.
+	audit.Record(ctx, audit.Entry{
+		Action:     "ticket.assigned",
+		EntityType: "ticket",
+		EntityID:   t.ID,
+		Before: map[string]any{
+			"assigned_to_id": oldAssigneeID,
+			"status":         string(oldStatus),
+		},
+		After: map[string]any{
+			"assigned_to_id": t.AssignedToID,
+			"status":         string(t.Status),
+		},
+		Metadata: map[string]any{
+			"assignee_name": t.AssignedToName,
+			"reassignment":  oldAssigneeID != "" && oldAssigneeID != t.AssignedToID,
+		},
+	})
+
+	// Publica ticket.assigned (#450) — toca-comm subscriber cria in-app
+	// notification + WS broadcast no canal pessoal do assignee. Pula se
+	// AssignedToID ficou vazio (clear de atribuição) para evitar
+	// notificações órfãs.
 	if s.eventBus != nil && t.AssignedToID != "" {
 		evt := contracts.TicketAssignedEvent{
 			Data: contracts.TicketAssignedEventPayload{
@@ -244,6 +301,28 @@ func (s *TicketService) AddComment(ctx context.Context, tenantID, id string, req
 	if err := s.repo.Update(ctx, t); err != nil {
 		return nil, err
 	}
+
+	// Audit trail (#469). Conteúdo do comentário NÃO é gravado (LGPD —
+	// audit.events fica 5y, e content pode ter PII). Apenas metadata
+	// suficiente para reconstituir contexto:
+	//   - author_id / author_type → who
+	//   - visibility → guard de privacy (J06)
+	//   - attachments.count → indica se houve upload sem expor URLs
+	audit.Record(ctx, audit.Entry{
+		Action:     "ticket.comment_added",
+		EntityType: "ticket",
+		EntityID:   t.ID,
+		After: map[string]any{
+			"comment_id":  c.ID,
+			"author_id":   c.AuthorID,
+			"author_type": c.AuthorType,
+			"visibility":  string(c.Visibility),
+		},
+		Metadata: map[string]any{
+			"attachments_count": len(c.Attachments),
+			"is_internal":       c.EffectiveVisibility() == ticket.CommentVisibilityInternal,
+		},
+	})
 
 	if s.eventBus != nil {
 		evt := contracts.TicketCommentAddedEvent{
