@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/oginoino/toca/pkg/audit"
 	pkgctx "github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/logger"
@@ -313,6 +314,24 @@ func (s *LeadRouletteService) UpdateConfig(ctx context.Context, tenantID string,
 				ActorEmail:    actor.Email,
 				ChangedFields: changedFields,
 				UpdatedAt:     cfg.UpdatedAt,
+			})
+
+			// Global audit (#431/#467 — J03/J10 BDD audit trail).
+			// O auditRepo acima é domain-specific (lead.RouletteAuditEntry,
+			// powered o /roulette/audit). Esta entry vai para o audit.events
+			// global, alimentando o filtro entity_type=roulette_config no
+			// /audit-trail (cenário principal J10 etapa 5).
+			audit.Record(ctx, audit.Entry{
+				Action:     "roulette_config.updated",
+				EntityType: "roulette_config",
+				EntityID:   tenantID,
+				Before:     audit.Snapshot(before),
+				After:      audit.Snapshot(cfg),
+				Metadata: map[string]any{
+					"actor_email":    actor.Email,
+					"changed_fields": changedFields,
+					"diff":           diff,
+				},
 			})
 		}
 	}
@@ -792,8 +811,8 @@ func (s *LeadRouletteService) AssignByRoulette(ctx context.Context, l *lead.Lead
 		_ = s.leadRepo.Update(ctx, l)
 	}
 
+	leadTags := l.DeriveTags()
 	if s.auditRepo != nil {
-		leadTags := l.DeriveTags()
 		_ = s.auditRepo.Create(ctx, &lead.RouletteAuditEntry{
 			ID:        uuid.New().String(),
 			TenantID:  l.TenantID,
@@ -804,6 +823,26 @@ func (s *LeadRouletteService) AssignByRoulette(ctx context.Context, l *lead.Lead
 			CreatedAt: time.Now(),
 		})
 	}
+
+	// Global audit (#467). O auditRepo acima alimenta /roulette/audit
+	// (domínio); este Record() alimenta o /audit-trail global do J10.
+	// Metadata inclui regra (method), pool (stage) e tags — exatamente
+	// o que o auditor Norberto procura no cenário principal do BDD J10
+	// (etapa 4: "regra aplicada, pool, especialidade").
+	audit.Record(ctx, audit.Entry{
+		Action:     "lead.assigned",
+		EntityType: "lead",
+		EntityID:   l.ID,
+		Before:     map[string]any{"assigned_broker_id": ""},
+		After:      map[string]any{"assigned_broker_id": brokerID},
+		Metadata: map[string]any{
+			"rule":   string(method),
+			"stage":  stage,
+			"tags":   leadTags,
+			"actor":  "system",
+			"source": "roulette",
+		},
+	})
 
 	// Publish Event para toca-comm
 	if s.eventBus != nil {
