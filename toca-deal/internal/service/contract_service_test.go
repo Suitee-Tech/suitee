@@ -106,6 +106,9 @@ func (m *mockContractRepo) ListByPropertyID(ctx context.Context, propertyID stri
 func (m *mockContractRepo) ListAutoAdjustDue(ctx context.Context, today time.Time) ([]*contract.Contract, error) {
 	return nil, nil
 }
+func (m *mockContractRepo) ListMissingCRMSnapshot(ctx context.Context, tenantID string) ([]*contract.Contract, error) {
+	return nil, nil
+}
 
 type mockEventBus struct{}
 
@@ -145,5 +148,119 @@ func TestCreateContract_Validation(t *testing.T) {
 	_, err = svc.CreateContract(context.Background(), "tenant-1", req)
 	if err != nil {
 		t.Errorf("Expected no error, got %v", err)
+	}
+}
+
+func TestCreateContract_PopulatesCRMFieldsFromDeal(t *testing.T) {
+	d, err := deal.New(deal.TypeRent, "prop-42", "owner-1", "lead-1", "broker-1", 2500, "tenant-1")
+	if err != nil {
+		t.Fatalf("setup: deal.New: %v", err)
+	}
+	d.Commission = 8.0
+	if err := d.AddParty(deal.Party{
+		ID:        "party-1",
+		Role:      deal.PartyRoleTenant,
+		Name:      "Maria Inquilina",
+		LeadID:    "lead-1",
+		Email:     "maria@example.com",
+		IsPrimary: true,
+	}); err != nil {
+		t.Fatalf("setup: AddParty: %v", err)
+	}
+
+	dealRepo := &mockDealRepo{d: d}
+	contractRepo := &mockContractRepo{}
+	svc := service.NewContractService(contractRepo, dealRepo, &mockEventBus{}, nil)
+
+	req := &contract.CreateContractRequest{
+		DealID:        d.ID,
+		Type:          contract.TypeLocacao,
+		Signatories:   []contract.Signatory{{Role: contract.RoleInquilino, Name: "Maria Inquilina", Email: "maria@example.com"}},
+		StartDate:     time.Now(),
+		PropertyTitle: "Apto Vila Mariana",
+		// Frontend used to send client=customer_id (UUID). Backend must
+		// ignore that and derive from the Deal — verified by leaving
+		// Client unset in the request below.
+		AdjustIndex: "IPCA",
+		AutoAdjust:  true,
+	}
+
+	created, err := svc.CreateContract(context.Background(), "tenant-1", req)
+	if err != nil {
+		t.Fatalf("CreateContract: %v", err)
+	}
+	if created.Client != "Maria Inquilina" {
+		t.Errorf("Client: got %q, want %q (derived from Deal primary tenant party)", created.Client, "Maria Inquilina")
+	}
+	if created.CustomerID != "lead-1" {
+		t.Errorf("CustomerID: got %q, want %q (from Deal.CustomerID)", created.CustomerID, "lead-1")
+	}
+	if created.PropertyID != "prop-42" {
+		t.Errorf("PropertyID: got %q, want %q (from Deal.PropertyID)", created.PropertyID, "prop-42")
+	}
+	if created.Value != 2500 {
+		t.Errorf("Value: got %v, want 2500 (from Deal.Value)", created.Value)
+	}
+	if created.CommissionPct != 8.0 {
+		t.Errorf("CommissionPct: got %v, want 8.0 (from Deal.Commission)", created.CommissionPct)
+	}
+	if created.PropertyTitle != "Apto Vila Mariana" {
+		t.Errorf("PropertyTitle: got %q, want %q (snapshot from request)", created.PropertyTitle, "Apto Vila Mariana")
+	}
+	if created.AdjustIndex != "IPCA" {
+		t.Errorf("AdjustIndex: got %q, want %q (snapshot from request)", created.AdjustIndex, "IPCA")
+	}
+	if !created.AutoAdjust {
+		t.Errorf("AutoAdjust: got false, want true (snapshot from request)")
+	}
+}
+
+func TestBackfillContract_PopulatesEmptyFields(t *testing.T) {
+	d, _ := deal.New(deal.TypeRent, "prop-1", "owner-1", "lead-1", "broker-1", 1800, "tenant-1")
+	d.Commission = 6.0
+	_ = d.AddParty(deal.Party{ID: "party-1", Role: deal.PartyRoleTenant, Name: "João", LeadID: "lead-1", IsPrimary: true})
+
+	c := &contract.Contract{ID: "c1", DealID: d.ID, Type: contract.TypeLocacao, TenantID: "tenant-1"}
+	changed := service.BackfillContract(c, d)
+	if !changed {
+		t.Fatal("BackfillContract returned false, expected true (every field was empty)")
+	}
+	if c.Client != "João" || c.CustomerID != "lead-1" || c.PropertyID != "prop-1" || c.Value != 1800 || c.CommissionPct != 6.0 {
+		t.Errorf("BackfillContract did not fill all empty fields: %+v", c)
+	}
+}
+
+func TestBackfillContract_PreservesExistingValues(t *testing.T) {
+	d, _ := deal.New(deal.TypeRent, "prop-1", "owner-1", "lead-1", "broker-1", 1800, "tenant-1")
+	d.Commission = 6.0
+	_ = d.AddParty(deal.Party{ID: "party-1", Role: deal.PartyRoleTenant, Name: "João Novo", LeadID: "lead-1", IsPrimary: true})
+
+	c := &contract.Contract{
+		ID:            "c1",
+		DealID:        d.ID,
+		Type:          contract.TypeLocacao,
+		TenantID:      "tenant-1",
+		Client:        "João Antigo",
+		CustomerID:    "lead-original",
+		PropertyID:    "prop-original",
+		Value:         9999,
+		CommissionPct: 12,
+	}
+	changed := service.BackfillContract(c, d)
+	if changed {
+		t.Errorf("BackfillContract returned true with all fields populated; expected idempotent no-op")
+	}
+	if c.Client != "João Antigo" || c.CustomerID != "lead-original" || c.PropertyID != "prop-original" || c.Value != 9999 || c.CommissionPct != 12 {
+		t.Errorf("BackfillContract overwrote existing fields: %+v", c)
+	}
+}
+
+func TestBackfillContract_NilSafe(t *testing.T) {
+	if changed := service.BackfillContract(nil, nil); changed {
+		t.Errorf("nil inputs should return false")
+	}
+	c := &contract.Contract{}
+	if changed := service.BackfillContract(c, nil); changed {
+		t.Errorf("nil deal should return false")
 	}
 }
