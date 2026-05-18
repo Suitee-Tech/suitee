@@ -64,6 +64,9 @@ func SetupRouter(workerCtx context.Context, cfg config.BaseConfig, pgDB *databas
 	if eventBus != nil {
 		_ = eventBus.SubscribeWithQueue("toca-crm.lead.created.assign", "lead.created", rouletteService.HandleLeadCreatedAssign)
 		_ = eventBus.SubscribeWithQueue("toca-crm.deal.contract.signed.convert", "deal.contract.signed", leadService.HandleDealContractSignedConvert)
+		// #409 — property.captured promove owner_lead para cliente
+		// automaticamente. Idempotente; pula leads já convertidos.
+		_ = eventBus.SubscribeWithQueue("toca-crm.property.captured.convert", "property.captured", leadService.HandlePropertyCapturedConvert)
 	}
 
 	// Worker de SLA (redirecionamentos automáticos). Vinculado ao workerCtx
