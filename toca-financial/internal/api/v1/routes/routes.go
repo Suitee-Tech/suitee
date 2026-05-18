@@ -153,6 +153,7 @@ func SetupRouter(
 		// Portal owner — repasses próprios (gate por account_id).
 		// LGPD: cada handler valida que o transfer pertence a um lead
 		// do account do caller antes de retornar dados/PDF.
+		clientPortal.GET("/transfers", portalTransferHandler.ListMine)
 		clientPortal.GET("/transfers/:id", portalTransferHandler.GetMine)
 		clientPortal.GET("/transfers/:id/receipt", portalTransferHandler.ReceiptMine)
 	}
