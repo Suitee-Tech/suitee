@@ -210,6 +210,85 @@ func (r *chargePostgresRepository) ListByPartyIDs(ctx context.Context, tenantID 
 	return out, total, nil
 }
 
+// ListByLeadIDs serve o portal cliente: lista charges em que algum
+// leadID da conta do caller aparece tanto na posição customer
+// (metadata->>'lead_id') quanto na posição owner (metadata->>'owner_id').
+// Permite que:
+//   - Inquilino veja charges que precisa pagar (lead_id ∈ leadIDs)
+//   - Owner veja charges de imóveis seus (owner_id ∈ leadIDs)
+//
+// Filtros opcionais (status, referenceMonth) seguem o mesmo padrão dos
+// outros listings. ARRAY[]::text[] vazio devolveria zero rows — short-
+// circuita antes para evitar round-trip.
+func (r *chargePostgresRepository) ListByLeadIDs(ctx context.Context, tenantID string, leadIDs []string, status, referenceMonth string, limit, offset int64) ([]*charge.Charge, int64, error) {
+	if len(leadIDs) == 0 {
+		return []*charge.Charge{}, 0, nil
+	}
+	if limit <= 0 {
+		limit = 20
+	}
+	if limit > 100 {
+		limit = 100
+	}
+	if offset < 0 {
+		offset = 0
+	}
+
+	where := []string{
+		"tenant_id = $1",
+		"deleted_at IS NULL",
+		"((metadata->>'lead_id') = ANY($2) OR (metadata->>'owner_id') = ANY($2))",
+	}
+	args := []any{tenantID, leadIDs}
+	argN := 3
+
+	if status != "" {
+		where = append(where, fmt.Sprintf("(metadata->>'status') = $%d", argN))
+		args = append(args, status)
+		argN++
+	}
+	if referenceMonth != "" {
+		where = append(where, fmt.Sprintf("(metadata->>'reference_month') = $%d", argN))
+		args = append(args, referenceMonth)
+		argN++
+	}
+
+	whereSQL := "WHERE " + strings.Join(where, " AND ")
+	var total int64
+	if err := r.db.QueryRowContext(ctx, "SELECT COUNT(1) FROM financial.charges "+whereSQL, args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+
+	args = append(args, limit, offset)
+	query := fmt.Sprintf(
+		"SELECT metadata FROM financial.charges %s ORDER BY (metadata->>'due_date') DESC, created_at DESC LIMIT $%d OFFSET $%d",
+		whereSQL, argN, argN+1,
+	)
+	rows, err := r.db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+
+	out := make([]*charge.Charge, 0)
+	for rows.Next() {
+		var metadata []byte
+		if err := rows.Scan(&metadata); err != nil {
+			return nil, 0, err
+		}
+		var c charge.Charge
+		if err := json.Unmarshal(metadata, &c); err != nil {
+			return nil, 0, err
+		}
+		out = append(out, &c)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, 0, err
+	}
+
+	return out, total, nil
+}
+
 func (r *chargePostgresRepository) Search(ctx context.Context, tenantID string, filter charge.SearchFilter) ([]*charge.Charge, int64, error) {
 	limit := filter.Limit
 	if limit <= 0 {

@@ -245,6 +245,15 @@ func (s *ChargeService) ListByPartyIDs(ctx context.Context, tenantID string, par
 	return s.repo.ListByPartyIDs(ctx, tenantID, partyIDs, status, referenceMonth, limit, offset)
 }
 
+// ListByLeadIDs serve o portal cliente (#460). Filtra charges em que algum
+// leadID corresponde tanto à posição de customer (lead_id) quanto à de
+// owner (owner_id) — assim inquilino e proprietário compartilham o mesmo
+// endpoint sem precisar diferenciar role aqui (frontend ja apresenta
+// "Conta a pagar" vs "Repassse a receber" pela perspectiva da role do lead).
+func (s *ChargeService) ListByLeadIDs(ctx context.Context, tenantID string, leadIDs []string, status, referenceMonth string, limit, offset int64) ([]*charge.Charge, int64, error) {
+	return s.repo.ListByLeadIDs(ctx, tenantID, leadIDs, status, referenceMonth, limit, offset)
+}
+
 func (s *ChargeService) Search(ctx context.Context, tenantID string, filter charge.SearchFilter) ([]*charge.Charge, int64, error) {
 	return s.repo.Search(ctx, tenantID, filter)
 }
