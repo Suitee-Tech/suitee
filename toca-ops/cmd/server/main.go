@@ -11,6 +11,7 @@ import (
 
 	"github.com/oginoino/toca/pkg/tracing"
 
+	"github.com/oginoino/toca/pkg/audit"
 	"github.com/oginoino/toca/pkg/config"
 	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/pkg/events"
@@ -39,6 +40,11 @@ func main() {
 	}
 	defer pgDB.Close()
 	log.Printf("Connected to Postgres database: %s", cfg.Database.Name)
+
+	// Wire global audit recorder. Once SetDefault is called, audit.Record()
+	// no service layer começa a persistir em audit.events. Antes disso,
+	// chamadas só produzem log estruturado (seguro para start-up).
+	audit.SetDefault(audit.NewRecorder(pgDB))
 
 	// Repositories
 	maintenanceRepo := repository.NewMaintenancePostgresRepository(pgDB)
