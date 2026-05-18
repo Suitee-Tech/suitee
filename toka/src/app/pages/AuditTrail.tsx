@@ -43,9 +43,25 @@ const ENTITY_TYPE_LABELS: Record<AuditLogEntry["entityType"], { label: string; c
  ticket: { label: "Ticket", color: "text-orange-700", bg: "bg-orange-50", border: "border-orange-200" },
  property: { label: "Imovel", color: "text-green-700", bg: "bg-green-50", border: "border-green-200" },
  deal: { label: "Negociacao", color: "text-pink-700", bg: "bg-pink-50", border: "border-pink-200" },
+ lead: { label: "Lead", color: "text-amber-700", bg: "bg-amber-50", border: "border-amber-200" },
+ roulette_config: { label: "Config Roleta", color: "text-yellow-700", bg: "bg-yellow-50", border: "border-yellow-200" },
+ auth: { label: "Autenticacao", color: "text-slate-700", bg: "bg-slate-50", border: "border-slate-200" },
+ setting: { label: "Configuracao", color: "text-stone-700", bg: "bg-stone-50", border: "border-stone-200" },
 };
 
-const ENTITY_TYPES = ["Todos", "transaction", "contract", "document", "ticket", "deal", "property"] as const;
+const ENTITY_TYPES = [
+ "Todos",
+ "transaction",
+ "contract",
+ "document",
+ "ticket",
+ "deal",
+ "property",
+ "lead",
+ "roulette_config",
+ "auth",
+ "setting",
+] as const;
 const ACTION_TYPES = ["Todos", "criacao", "edicao", "status_change", "exclusao"] as const;
 
 function formatTimestamp(ts: string): { date: string; time: string; relative: string } {
