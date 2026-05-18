@@ -20,6 +20,7 @@ import {
  ShieldAlert,
  TrendingUp,
  Building2,
+ FileSignature,
 } from "lucide-react";
 import { useState, useEffect } from "react";
 import { clsx } from "clsx";
@@ -42,6 +43,7 @@ import { useFocusMode } from "../context/FocusModeContext";
 import {
  TerminateContractModal,
  ReadjustContractModal,
+ AmendContractModal,
 } from "../components/ContractLifecycleModals";
 import { ContractRentalTab } from "../components/ContractRentalTab";
 
@@ -65,6 +67,7 @@ export function ContractDetails() {
  // Rental lifecycle modals (Phase 1 backend integration).
  const [showTerminate, setShowTerminate] = useState(false);
  const [showReadjust, setShowReadjust] = useState(false);
+ const [showAmend, setShowAmend] = useState(false);
 
  useEffect(() => {
  if (id) {
@@ -294,15 +297,32 @@ export function ContractDetails() {
  <ArrowLeft className="w-5 h-5" />
  </button>
  <div>
- <div className="flex items-center gap-3 mb-1">
+ <div className="flex items-center gap-3 mb-1 flex-wrap">
  <h1 className="text-2xl md:text-3xl font-bold tracking-tight text-foreground">
  Contrato {contract.display_id || contract.id.substring(0, 8)}
  </h1>
  <StatusBadge status={contract.status} />
+ {contract.amends_contract_id && (
+ <span className="px-2.5 py-1 text-xs font-semibold rounded-full border bg-primary-50 text-primary-700 border-primary-200 flex items-center gap-1.5">
+ <FileSignature className="w-3 h-3" />
+ Aditivo
+ </span>
+ )}
  </div>
- <p className="text-muted-foreground text-sm flex items-center gap-2">
+ <p className="text-muted-foreground text-sm flex items-center gap-2 flex-wrap">
  <Calendar className="w-4 h-4" />
  Criado em {new Date(contract.created_at).toLocaleDateString('pt-BR')}
+ {contract.amends_contract_id && (
+ <>
+ {" · "}
+ <a
+ href={`/contratos/${contract.amends_contract_id}`}
+ className="text-primary-600 hover:text-primary-700 underline"
+ >
+ Ver contrato original
+ </a>
+ </>
+ )}
  </p>
  </div>
  </div>
@@ -336,6 +356,16 @@ export function ContractDetails() {
  <TrendingUp className="w-4 h-4 text-primary-600" />
  Reajustar
  </button>
+ {!contract.amends_contract_id && (
+ <button
+ onClick={() => setShowAmend(true)}
+ className="px-4 py-2 bg-card border border-border rounded-lg text-foreground font-medium hover:bg-muted transition-colors flex items-center gap-2"
+ title="Criar aditivo (novo contrato com termos atualizados)"
+ >
+ <FileSignature className="w-4 h-4 text-primary-600" />
+ Aditivo
+ </button>
+ )}
  <button
  onClick={() => setShowTerminate(true)}
  className="px-4 py-2 bg-card border border-status-critical/30 rounded-lg text-status-critical font-medium hover:bg-status-critical-soft transition-colors flex items-center gap-2"
@@ -848,6 +878,13 @@ export function ContractDetails() {
  onClose={() => setShowReadjust(false)}
  contract={contract}
  onCompleted={(updated) => setContract(updated)}
+ />
+ )}
+ {contract && (
+ <AmendContractModal
+ open={showAmend}
+ onClose={() => setShowAmend(false)}
+ contract={contract}
  />
  )}
  </div>

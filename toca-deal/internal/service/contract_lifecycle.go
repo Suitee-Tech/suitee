@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/oginoino/toca/pkg/audit"
 	pkgevents "github.com/oginoino/toca/pkg/events/contracts"
 	"github.com/oginoino/toca/toca-deal/internal/domain/contract"
@@ -209,6 +210,280 @@ func (s *ContractService) ReadjustContract(ctx context.Context, tenantID, contra
 	})
 
 	return c, nil
+}
+
+// AmendContractRequest é o input para emitir um aditivo. Os campos vazios
+// herdam do contrato original — apenas o que muda precisa ser informado.
+// Reason é obrigatório (vai pro audit/event).
+type AmendContractRequest struct {
+	Reason string
+
+	// Campos opcionais — quando vazios herdam do contrato original.
+	StartDate          *time.Time
+	EndDate            *time.Time
+	Value              float64
+	LateFeePct         float64
+	MonthlyInterestPct float64
+	AdjustIndex        string
+	AutoAdjust         *bool
+	NextAdjustment     string
+	SecurityDeposit    float64
+	// Content é o corpo do novo contrato (DOCX base64). Quando vazio, copia
+	// do original — útil para aditivos que só ajustam valor/prazo. Quando
+	// preenchido, o aditivo já vira para Clicksign com o texto reescrito.
+	Content string
+	// Signatories opcional: substitui a lista do original. Vazio = herda.
+	Signatories []contract.Signatory
+}
+
+// AmendContract emite um aditivo: cria um novo contrato em DRAFT vinculado ao
+// original via AmendsContractID, herda os campos não informados, registra o
+// aditivo no histórico do original e publica contract.amended. NÃO altera o
+// contrato original (ele continua ACTIVE até o aditivo ser assinado — o
+// ciclo de signature.envelope_finished do novo contrato dispara o
+// supersedeOriginalOnAmendmentSigned hook abaixo, que move o original para
+// EXPIRED e marca SupersededAt).
+//
+// Retorna o NOVO contrato (DRAFT) — o caller (handler) tipicamente já redireciona
+// o operador para a tela de envio de assinatura do aditivo.
+func (s *ContractService) AmendContract(ctx context.Context, tenantID, contractID string, req AmendContractRequest) (*contract.Contract, error) {
+	if strings.TrimSpace(req.Reason) == "" {
+		return nil, errors.New("amendment reason is required")
+	}
+	original, err := s.contractRepo.GetByID(ctx, tenantID, contractID)
+	if err != nil {
+		return nil, err
+	}
+	if original == nil {
+		return nil, errors.New("contract not found")
+	}
+	if !original.IsActive() {
+		return nil, errors.New("can only amend an active (SIGNED/ACTIVE) contract")
+	}
+	if original.AmendsContractID != "" {
+		return nil, errors.New("cannot amend an amendment — start from the original contract")
+	}
+
+	// Compose new contract by inheriting from the original. We can't reuse
+	// contract.New() because we want to bypass auto end-date derivation and
+	// signatories validation may differ (operator may add/remove fiador).
+	newID := uuid.New().String()
+	now := time.Now()
+	startDate := original.StartDate
+	if req.StartDate != nil {
+		startDate = *req.StartDate
+	}
+	endDate := original.EndDate
+	if req.EndDate != nil {
+		endDate = req.EndDate
+	}
+	value := original.Value
+	if req.Value > 0 {
+		value = req.Value
+	}
+	lateFee := original.LateFeePct
+	if req.LateFeePct > 0 {
+		lateFee = req.LateFeePct
+	}
+	interest := original.MonthlyInterestPct
+	if req.MonthlyInterestPct > 0 {
+		interest = req.MonthlyInterestPct
+	}
+	adjustIndex := original.AdjustIndex
+	if strings.TrimSpace(req.AdjustIndex) != "" {
+		adjustIndex = req.AdjustIndex
+	}
+	autoAdjust := original.AutoAdjust
+	if req.AutoAdjust != nil {
+		autoAdjust = *req.AutoAdjust
+	}
+	nextAdjustment := original.NextAdjustment
+	if strings.TrimSpace(req.NextAdjustment) != "" {
+		nextAdjustment = req.NextAdjustment
+	}
+	securityDeposit := original.SecurityDeposit
+	if req.SecurityDeposit > 0 {
+		securityDeposit = req.SecurityDeposit
+	}
+	content := original.Content
+	if strings.TrimSpace(req.Content) != "" {
+		content = req.Content
+	}
+	signatories := req.Signatories
+	if signatories == nil {
+		// Deep-clone the original signatories so signature flow on the
+		// amendment doesn't accidentally mutate the source rows. Reset
+		// per-signer status fields — the amendment must be re-signed from
+		// scratch.
+		signatories = make([]contract.Signatory, 0, len(original.Signatories))
+		for _, s := range original.Signatories {
+			signatories = append(signatories, contract.Signatory{
+				ID:            uuid.New().String(),
+				Name:          s.Name,
+				Email:         s.Email,
+				Role:          s.Role,
+				PhoneNumber:   s.PhoneNumber,
+				Documentation: s.Documentation,
+				Birthday:      s.Birthday,
+				Group:         s.Group,
+			})
+		}
+	}
+	if err := contract.ValidateSignatories(original.Type, signatories); err != nil {
+		return nil, err
+	}
+
+	amendment := &contract.Contract{
+		ID:                 newID,
+		DealID:             original.DealID,
+		Status:             contract.StatusDraft,
+		Content:            content,
+		Signatories:        signatories,
+		StartDate:          startDate,
+		EndDate:            endDate,
+		Type:               original.Type,
+		PropertyID:         original.PropertyID,
+		PropertyTitle:      original.PropertyTitle,
+		Client:             original.Client,
+		Value:              value,
+		CommissionPct:      original.CommissionPct,
+		LateFeePct:         lateFee,
+		MonthlyInterestPct: interest,
+		AdjustIndex:        adjustIndex,
+		AutoAdjust:         autoAdjust,
+		NextAdjustment:     nextAdjustment,
+		SecurityDeposit:    securityDeposit,
+		AmendsContractID:   original.ID,
+		CreatedAt:          now,
+		UpdatedAt:          now,
+		TenantID:           tenantID,
+	}
+	if err := s.contractRepo.Create(ctx, amendment); err != nil {
+		return nil, err
+	}
+
+	// Record the amendment on the original — preserves the chain for
+	// reporting (the rentals tab shows "este contrato gerou 2 aditivos").
+	triggeredBy := actorFromContext(ctx)
+	original.Amendments = append(original.Amendments, contract.AmendmentEntry{
+		NewContractID: amendment.ID,
+		CreatedAt:     now,
+		Reason:        req.Reason,
+		TriggeredBy:   triggeredBy,
+	})
+	original.UpdatedAt = now
+
+	evt := pkgevents.ContractAmendedEvent{
+		Data: pkgevents.ContractAmendedEventPayload{
+			TenantID:           tenantID,
+			OriginalContractID: original.ID,
+			NewContractID:      amendment.ID,
+			DealID:             original.DealID,
+			Reason:             req.Reason,
+			TriggeredBy:        triggeredBy,
+			Timestamp:          pkgevents.NowRFC3339(),
+		},
+	}
+	if err := s.saveContractWithEvents(ctx, original, false, evt); err != nil {
+		return nil, err
+	}
+
+	audit.Record(ctx, audit.Entry{
+		Action:     "contract.amend",
+		EntityType: "Contract",
+		EntityID:   original.ID,
+		After: map[string]any{
+			"new_contract_id": amendment.ID,
+			"reason":          req.Reason,
+		},
+		Metadata: map[string]any{"path": "AmendContract"},
+	})
+
+	return amendment, nil
+}
+
+// SupersedeOriginalOnAmendmentSigned é chamado pelo signature.envelope_finished
+// handler quando o contrato recém-assinado é um aditivo (carrega
+// AmendsContractID). Marca o original como EXPIRED e preenche SupersededAt no
+// AmendmentEntry correspondente. No-op se o signed.AmendsContractID for vazio.
+func (s *ContractService) SupersedeOriginalOnAmendmentSigned(ctx context.Context, signed *contract.Contract) error {
+	if signed == nil || signed.AmendsContractID == "" {
+		return nil
+	}
+	original, err := s.contractRepo.GetByID(ctx, signed.TenantID, signed.AmendsContractID)
+	if err != nil {
+		return err
+	}
+	if original == nil {
+		return nil
+	}
+	if original.Status == contract.StatusExpired || original.Status == contract.StatusTerminated {
+		return nil // already moved
+	}
+	now := time.Now()
+	original.Status = contract.StatusExpired
+	for i := range original.Amendments {
+		if original.Amendments[i].NewContractID == signed.ID && original.Amendments[i].SupersededAt == nil {
+			ts := now
+			original.Amendments[i].SupersededAt = &ts
+			break
+		}
+	}
+	original.UpdatedAt = now
+	return s.contractRepo.Update(ctx, original)
+}
+
+// RunAutoReadjustLoop schedules a daily sweep of auto-readjustments on a
+// background goroutine. Returns immediately; the loop runs until ctx is
+// cancelled (usually on graceful shutdown).
+//
+// interval defaults to 24h when <= 0. defaultIndexValue is the % applied to
+// every due contract that doesn't carry its own override — operators pass a
+// per-environment value (typically the latest IGP-M/IPCA quote loaded from
+// a separate ETL job). When defaultIndexValue <= 0 the loop still runs but
+// per-contract readjustments are skipped (logged), so wiring this on
+// without a real index value is a safe no-op rather than a silent bug.
+func (s *ContractService) RunAutoReadjustLoop(ctx context.Context, interval time.Duration, defaultIndexValue float64) {
+	if interval <= 0 {
+		interval = 24 * time.Hour
+	}
+	go func() {
+		// Brief startup delay so we don't fire at the same instant as boot
+		// reconciliation work — these two sweeps both list contracts cross-
+		// tenant and we'd rather stagger them.
+		first := time.NewTimer(5 * time.Minute)
+		defer first.Stop()
+		select {
+		case <-ctx.Done():
+			return
+		case <-first.C:
+		}
+
+		s.runAutoReadjustTick(ctx, defaultIndexValue)
+
+		ticker := time.NewTicker(interval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				s.runAutoReadjustTick(ctx, defaultIndexValue)
+			}
+		}
+	}()
+}
+
+func (s *ContractService) runAutoReadjustTick(ctx context.Context, defaultIndexValue float64) {
+	today := time.Now()
+	count, err := s.RunAutoReadjustments(ctx, today, defaultIndexValue)
+	if err != nil {
+		log.Printf("AutoReadjust: sweep failed: %v", err)
+		return
+	}
+	if count > 0 {
+		log.Printf("AutoReadjust: applied %d readjustment(s) on %s", count, today.Format("2006-01-02"))
+	}
 }
 
 // RunAutoReadjustments scans contracts whose AutoAdjust=true and NextAdjustment

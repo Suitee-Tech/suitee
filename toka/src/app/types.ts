@@ -51,6 +51,14 @@ export interface ContractTermination {
  triggered_by?: string;
 }
 
+export interface ContractAmendmentEntry {
+ new_contract_id: string;
+ created_at: string;
+ reason?: string;
+ triggered_by?: string;
+ superseded_at?: string;
+}
+
 export interface Contract {
  id: string;
  display_id?: string;
@@ -84,6 +92,8 @@ export interface Contract {
  // Rental lifecycle (Phase 1).
  security_deposit?: number;
  adjustments?: ContractAdjustmentEntry[];
+ amendments?: ContractAmendmentEntry[];
+ amends_contract_id?: string;
  termination?: ContractTermination;
  created_at: string;
  updated_at: string;

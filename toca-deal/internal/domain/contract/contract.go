@@ -72,6 +72,20 @@ type AdjustmentEntry struct {
 	Note string `json:"note,omitempty" bson:"note,omitempty"`
 }
 
+// AmendmentEntry registra um aditivo emitido a partir deste contrato — o
+// aditivo é, na prática, um novo contrato (NewContractID) que substitui o
+// vigente quando assinado. Mantemos histórico aqui para que o operador
+// possa rastrear todos os aditivos pelo contrato original.
+type AmendmentEntry struct {
+	NewContractID string    `json:"new_contract_id" bson:"new_contract_id"`
+	CreatedAt     time.Time `json:"created_at" bson:"created_at"`
+	Reason        string    `json:"reason,omitempty" bson:"reason,omitempty"`
+	TriggeredBy   string    `json:"triggered_by,omitempty" bson:"triggered_by,omitempty"`
+	// SupersededAt é preenchido quando o aditivo é assinado e o contrato
+	// original passa para EXPIRED. Antes disso fica vazio.
+	SupersededAt *time.Time `json:"superseded_at,omitempty" bson:"superseded_at,omitempty"`
+}
+
 // Termination consolida os campos de encerramento — preferimos um sub-objeto
 // nullable a múltiplos ponteiros soltos. Populado por TerminateContract().
 type Termination struct {
@@ -117,6 +131,16 @@ type Contract struct {
 
 	// Adjustments mantém o histórico de reajustes aplicados (manual ou auto).
 	Adjustments []AdjustmentEntry `json:"adjustments,omitempty" bson:"adjustments,omitempty"`
+
+	// Amendments lista aditivos emitidos a partir deste contrato. Apenas no
+	// contrato original — o aditivo (novo contrato) carrega apenas
+	// AmendsContractID apontando de volta. Ordem cronológica.
+	Amendments []AmendmentEntry `json:"amendments,omitempty" bson:"amendments,omitempty"`
+
+	// AmendsContractID, quando preenchido, indica que ESTE contrato é um
+	// aditivo de outro — substitui o original ao ser assinado. O original
+	// passa para EXPIRED e ganha SupersededAt no AmendmentEntry correspondente.
+	AmendsContractID string `json:"amends_contract_id,omitempty" bson:"amends_contract_id,omitempty"`
 
 	// Termination é preenchido pelo TerminateContract — nil enquanto ativo.
 	Termination *Termination `json:"termination,omitempty" bson:"termination,omitempty"`

@@ -17,3 +17,6 @@ type ContractTerminatedEventPayload = contracts.ContractTerminatedEventPayload
 
 type ContractReadjustedEvent = contracts.ContractReadjustedEvent
 type ContractReadjustedEventPayload = contracts.ContractReadjustedEventPayload
+
+type ContractAmendedEvent = contracts.ContractAmendedEvent
+type ContractAmendedEventPayload = contracts.ContractAmendedEventPayload
