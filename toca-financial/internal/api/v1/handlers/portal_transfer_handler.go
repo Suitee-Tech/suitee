@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"slices"
+	"strconv"
 
 	"github.com/gin-gonic/gin"
 	"github.com/oginoino/toca/pkg/clients"
@@ -84,6 +85,75 @@ func (h *PortalTransferHandler) resolveOwnerScope(c *gin.Context) (tenantID, acc
 		return "", "", nil, false
 	}
 	return tenantID, accountID, leadIDs, true
+}
+
+// ListMine handles GET /api/v1/client-portal/transfers.
+//
+// Devolve a lista de repasses cujos owner_id correspondem aos lead_ids
+// vinculados ao account_id do caller (resolução via crossRepo).
+// Filtros opcionais: ?status, ?year, ?limit, ?offset.
+//
+// Quando o account não tem leads vinculados (LeadIDsForAccount vazio),
+// devolve lista vazia — sem isso o portal aparece "Sem repasses" mesmo
+// que o owner ainda esteja sendo configurado pelo admin (transient
+// state legítimo).
+//
+// @Summary      [Portal] List my transfers
+// @Description  Owner lista repasses próprios (filtrado por account_id)
+// @Tags         client-portal
+// @Produce      json
+// @Security     BearerAuth
+// @Param        status query string false "Filter by status (PENDING, APPROVED, PROCESSED)"
+// @Param        year query int false "Filter by reference year (YYYY)"
+// @Param        limit query int false "Page size (default 20, max 100)"
+// @Param        offset query int false "Page offset (default 0)"
+// @Success      200  {object}  response.Response{data=[]transfer.OwnerTransfer}
+// @Failure      401  {object}  response.Response
+// @Failure      403  {object}  response.Response
+// @Failure      500  {object}  response.Response
+// @Router       /client-portal/transfers [get]
+func (h *PortalTransferHandler) ListMine(c *gin.Context) {
+	tenantID, _, leadIDs, ok := h.resolveOwnerScope(c)
+	if !ok {
+		return
+	}
+	if len(leadIDs) == 0 {
+		response.Paginated(c, "Transfers retrieved successfully",
+			[]*transfer.OwnerTransfer{}, 1, 20, 0)
+		return
+	}
+
+	filter := transfer.PortalListFilter{
+		Status: c.Query("status"),
+	}
+	if yearStr := c.Query("year"); yearStr != "" {
+		if y, err := strconv.Atoi(yearStr); err == nil {
+			filter.Year = y
+		}
+	}
+	if limitStr := c.Query("limit"); limitStr != "" {
+		if l, err := strconv.ParseInt(limitStr, 10, 64); err == nil {
+			filter.Limit = l
+		}
+	}
+	if offsetStr := c.Query("offset"); offsetStr != "" {
+		if o, err := strconv.ParseInt(offsetStr, 10, 64); err == nil {
+			filter.Offset = o
+		}
+	}
+
+	transfers, total, err := h.transferService.ListByOwnerLeadIDs(c.Request.Context(), tenantID, leadIDs, filter)
+	if err != nil {
+		response.InternalServerError(c, err.Error())
+		return
+	}
+
+	pageSize := filter.Limit
+	if pageSize <= 0 {
+		pageSize = 20
+	}
+	page := int(filter.Offset/pageSize) + 1
+	response.Paginated(c, "Transfers retrieved successfully", transfers, page, int(pageSize), total)
 }
 
 // GetMine handles GET /api/v1/client-portal/transfers/:id.

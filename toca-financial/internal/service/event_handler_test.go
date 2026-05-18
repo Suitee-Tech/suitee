@@ -91,6 +91,9 @@ func (m *mockTransferRepo) UpdateStatus(ctx context.Context, tenantID, id string
 func (m *mockTransferRepo) Search(ctx context.Context, tenantID string, filter transfer.SearchFilter) ([]*transfer.OwnerTransfer, int64, error) {
 	return nil, 0, nil
 }
+func (m *mockTransferRepo) ListByOwnerLeadIDs(ctx context.Context, tenantID string, ownerLeadIDs []string, filter transfer.PortalListFilter) ([]*transfer.OwnerTransfer, int64, error) {
+	return nil, 0, nil
+}
 
 type mockTxRepo struct {
 	created []*transaction.Transaction
