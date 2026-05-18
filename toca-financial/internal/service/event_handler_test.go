@@ -39,6 +39,9 @@ func (m *mockChargeRepo) List(ctx context.Context, tenantID, contractID, status,
 func (m *mockChargeRepo) ListByPartyIDs(ctx context.Context, tenantID string, partyIDs []string, status, referenceMonth string, limit, offset int64) ([]*charge.Charge, int64, error) {
 	return nil, 0, nil
 }
+func (m *mockChargeRepo) ListByLeadIDs(ctx context.Context, tenantID string, leadIDs []string, status, referenceMonth string, limit, offset int64) ([]*charge.Charge, int64, error) {
+	return nil, 0, nil
+}
 func (m *mockChargeRepo) Search(ctx context.Context, tenantID string, filter charge.SearchFilter) ([]*charge.Charge, int64, error) {
 	return nil, 0, nil
 }
@@ -89,6 +92,9 @@ func (m *mockTransferRepo) UpdateStatus(ctx context.Context, tenantID, id string
 	return nil
 }
 func (m *mockTransferRepo) Search(ctx context.Context, tenantID string, filter transfer.SearchFilter) ([]*transfer.OwnerTransfer, int64, error) {
+	return nil, 0, nil
+}
+func (m *mockTransferRepo) ListByOwnerLeadIDs(ctx context.Context, tenantID string, ownerLeadIDs []string, filter transfer.PortalListFilter) ([]*transfer.OwnerTransfer, int64, error) {
 	return nil, 0, nil
 }
 
