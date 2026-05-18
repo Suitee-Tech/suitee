@@ -117,6 +117,10 @@ func SetupRouter(cfg config.BaseConfig, pgDB *database.PostgresDB, eventBus even
 	templateHandler := handlers.NewTemplateHandler(templateService)
 
 	permissionProvider := auth.NewCorePermissionProvider(clients.NewCoreClient())
+	// Wire o mesmo provider no handler para o approval gate (#416) avaliar
+	// dynamicamente se o caller tem permission `deals:approve` ao
+	// movimentar deals de alto valor.
+	dealHandler.WithPermissionProvider(permissionProvider)
 
 	// API V1
 	v1 := r.Group("/api/v1")
