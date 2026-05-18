@@ -125,26 +125,46 @@ com status de cobertura BDD.
 | Mensagens & notificações | `/portal/mensagens`, `/portal/notificacoes` | [portal/portal-mensagens.feature](./portal/portal-mensagens.feature) | ✅ | cliente, parceiro | Chat com imobiliária + central de notificações |
 | Perfil / Menu / Finance | `/portal/perfil`, `/portal/menu`, `/portal/finance` | [portal/portal-perfil.feature](./portal/portal-perfil.feature) | ✅ | cliente, parceiro | Dados pessoais, menu mobile, boletos |
 
+## 🛤️ Jornadas End-to-End
+
+Além das features isoladas (50), o diretório [e2e/](./e2e/) reúne **jornadas que
+atravessam múltiplas features** para validar fluxos de negócio completos.
+Cada jornada usa personagens consistentes (Ana, Bruno, Carla, Diego, Eliane, Fábio,
+Gabriela, Helena, etc.) e referencia ações detalhadas nos `.feature` isolados.
+
+> Veja o índice completo em [e2e/README.md](./e2e/README.md).
+
+| # | Jornada | Arquivo | Atravessa |
+|---|---|---|---|
+| 01 | Captação → Locação operacional | [e2e/01-captacao-a-locacao.feature](./e2e/01-captacao-a-locacao.feature) | leads, imóveis, esteira, contratos, locação, financeiro, portal |
+| 02 | Compra e venda completa | [e2e/02-compra-venda-completa.feature](./e2e/02-compra-venda-completa.feature) | leads, imóveis, esteira, contratos, financeiro, fiscal |
+| 03 | Lead → Qualificação → Roleta → Conversão | [e2e/03-lead-qualificacao-roleta.feature](./e2e/03-lead-qualificacao-roleta.feature) | leads, roleta, agenda, esteira |
+| 04 | Vistoria entrada → Saída → Distrato | [e2e/04-vistoria-encerramento.feature](./e2e/04-vistoria-encerramento.feature) | locação, manutenção (vistorias), contratos, financeiro |
+| 05 | Inadimplência → Régua → Judicial | [e2e/05-inadimplencia-recuperacao.feature](./e2e/05-inadimplencia-recuperacao.feature) | financeiro, inadimplência, locação, comunicação |
+| 06 | Comunicação cross-canal | [e2e/06-cross-canal-suporte.feature](./e2e/06-cross-canal-suporte.feature) | portal (chamados), chamados, mensagens, notificações |
+| 07 | Portal cliente completo | [e2e/07-portal-cliente-completo.feature](./e2e/07-portal-cliente-completo.feature) | auth (invite), portal (login OTP, deal, finance), contratos |
+| 08 | Portal proprietário | [e2e/08-portal-proprietario.feature](./e2e/08-portal-proprietario.feature) | portal (imóveis, locação, finance), financeiro (repasses), fiscal |
+| 09 | Multi-tenant (workspaces) | [e2e/09-multi-tenant-workspaces.feature](./e2e/09-multi-tenant-workspaces.feature) | auth, company-selection, empresas, settings, audit-trail |
+| 10 | Auditoria E2E | [e2e/10-auditoria-rastreamento.feature](./e2e/10-auditoria-rastreamento.feature) | audit-trail (rastreabilidade transversal) |
+
 ---
 
 ## Resumo
 
-| Status | Quantidade |
-|---|---|
-| ✅ Coberto | 50 |
-| 🟡 Piloto | 0 |
-| ⚪ Pendente | 0 |
+| Camada | Arquivos | Status |
+|---|---:|---|
+| **Features isoladas** | 50 | ✅ 100% cobertas com Dado/Quando/Então |
+| **Jornadas E2E** | 10 | ✅ 100% cobertas com cenários cross-feature |
 
-**🎉 Cobertura BDD total: 100% das rotas listadas em [toka/src/app/routes.tsx](../../toka/src/app/routes.tsx) com drill-down completo (Dado/Quando/Então).**
+**🎉 Cobertura BDD total: 100% das rotas listadas em [toka/src/app/routes.tsx](../../toka/src/app/routes.tsx) com drill-down completo + jornadas end-to-end de negócio.**
 
 ## Próximas rodadas (priorização sugerida)
 
-1. **Drill-down dos 40 pilotos** — transformar 🟡 em ✅, ou seja, detalhar `Dado/Quando/Então`
-   por cenário. Sugere-se ordem: features mais críticas e mais usadas primeiro
-   (esteira, contratos, financeiro, locação, portal/locacao).
-2. **VALIDATION.md por feature** — mapeamento spec ↔ código real seguindo o
+1. **VALIDATION.md por feature** — mapeamento spec ↔ código real seguindo o
    formato de [auth/VALIDATION.md](./auth/VALIDATION.md), uma feature por vez,
    conforme entrarem em fase de QA.
-3. **Conexão com testes E2E** — vincular cada cenário a um teste Playwright em
-   [toka/e2e/](../../toka/e2e/), começando pelos cenários `@sucesso` e
-   `@erro @rede` de cada feature.
+2. **Conexão com testes E2E Playwright** — vincular cada cenário (especialmente
+   das jornadas em [e2e/](./e2e/)) a testes em [toka/e2e/](../../toka/e2e/),
+   começando pelos cenários `@sucesso` e `@erro @rede` de cada feature.
+3. **Expansão das jornadas** — adicionar variações cruzando perfis, integrações
+   externas falhas (Clicksign, banco, NFS-e) e cenários edge.
