@@ -117,6 +117,10 @@ func SetupRouter(cfg config.BaseConfig, pgDB *database.PostgresDB, eventBus even
 	templateHandler := handlers.NewTemplateHandler(templateService)
 
 	permissionProvider := auth.NewCorePermissionProvider(clients.NewCoreClient())
+	// Wire o mesmo provider no handler para o approval gate (#416) avaliar
+	// dynamicamente se o caller tem permission `deals:approve` ao
+	// movimentar deals de alto valor.
+	dealHandler.WithPermissionProvider(permissionProvider)
 
 	// API V1
 	v1 := r.Group("/api/v1")
@@ -199,6 +203,11 @@ func SetupRouter(cfg config.BaseConfig, pgDB *database.PostgresDB, eventBus even
 
 		// New routes for granular Esteira Digital
 		deals.POST("/:id/proposals", auth.RequirePermission(permissionProvider, "deals:write"), dealHandler.AddProposal)
+		// Admin/operador aceita contraproposta do cliente (#424).
+		// Requer `deals:approve` para evitar que corretor feche
+		// negociações de qualquer valor sozinho — mesma proteção do
+		// approval gate em UpdateStatus (#416).
+		deals.POST("/:id/accept-counter-offer", auth.RequirePermission(permissionProvider, "deals:approve"), dealHandler.AcceptCounterOffer)
 		deals.PUT("/:id/due-diligence", auth.RequirePermission(permissionProvider, "deals:write"), dealHandler.UpdateDueDiligence)
 		deals.POST("/:id/signers", auth.RequirePermission(permissionProvider, "deals:write"), dealHandler.AddSigner)
 		deals.PATCH("/:id/signers/:signerId", auth.RequirePermission(permissionProvider, "deals:write"), dealHandler.UpdateSignerStatus)

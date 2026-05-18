@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -56,8 +57,9 @@ type DealSignerSyncer interface {
 }
 
 // Erros tipados retornados por UpdateStatus quando o deal não satisfaz
-// as pré-condições de transição (#412). Handlers HTTP usam errors.Is para
-// mapear cada um para HTTP status corretos (409 Conflict, 422 Unprocessable):
+// as pré-condições de transição (#412, #416). Handlers HTTP usam
+// errors.Is para mapear cada um para HTTP status corretos (409 Conflict,
+// 422 Unprocessable, 403 Forbidden):
 //
 //   - ErrProposalNotApproved: tentar avançar para ANALYSIS/CONTRACT antes
 //     de qualquer proposal ser aceita por todas as partes requeridas
@@ -65,13 +67,58 @@ type DealSignerSyncer interface {
 //     (email/document vazio) — assinatura Clicksign falha downstream
 //   - ErrSpouseMissing: principal casado sem cônjuge cadastrado
 //     (e sem flag NoSpouseDeclared)
+//   - ErrApprovalRequired: deal de alto valor exige aprovação por perfil
+//     com permission `deals:approve` (admin/gestor/operações);
+//     corretor não pode mover sozinho — protege contra fechamento
+//     fraudulento ou erro de digitação sem revisão
 //
 // Mensagens em inglês para uso interno; frontend faz i18n.
 var (
 	ErrProposalNotApproved = errors.New("proposal must be accepted by all required parties before advancing")
 	ErrPartiesPending      = errors.New("required parties have incomplete data (name, email or document missing)")
 	ErrSpouseMissing       = errors.New("spouse required before advancing")
+	ErrApprovalRequired    = errors.New("deal value exceeds approval threshold — requires deals:approve permission")
 )
+
+// approvalThresholdBRL é lido uma única vez no init() para evitar parsing
+// repetido. Default R$ 500k reflete o que a auditoria E2E J02 #416
+// especifica. Tenants que queiram outro valor podem setar
+// TOCA_DEAL_APPROVAL_THRESHOLD_BRL no env. Quando ≤ 0 desativa o gate
+// (útil para tenants pequenos onde a regra não faz sentido).
+//
+// TODO(approval-gate): mover para tenant_settings (toca-auth) quando o
+// client estiver disponível em toca-deal — env var é fallback global.
+var approvalThresholdBRL = readApprovalThreshold()
+
+const defaultApprovalThresholdBRL = 500_000.0
+
+func readApprovalThreshold() float64 {
+	raw := os.Getenv("TOCA_DEAL_APPROVAL_THRESHOLD_BRL")
+	if raw == "" {
+		return defaultApprovalThresholdBRL
+	}
+	v, err := strconv.ParseFloat(raw, 64)
+	if err != nil || v < 0 {
+		return defaultApprovalThresholdBRL
+	}
+	return v
+}
+
+// RequiresApproval reporta se um movimento para o status alvo exige a
+// permission `deals:approve`. Regra: deals com valor estritamente maior
+// que approvalThresholdBRL precisam de aprovação ao entrar em ANALYSIS ou
+// CONTRACT (etapas onde a negociação já foi aceita e o próximo passo é
+// jurídico/financeiro). Função pura — fácil de testar e usada também
+// pelo handler para resposta informativa antes de chamar UpdateStatus.
+func RequiresApproval(d *deal.Deal, target deal.Status) bool {
+	if d == nil || approvalThresholdBRL <= 0 {
+		return false
+	}
+	if target != deal.StatusAnalysis && target != deal.StatusContract {
+		return false
+	}
+	return d.Value > approvalThresholdBRL
+}
 
 type DealService struct {
 	repo            deal.Repository
@@ -1958,7 +2005,137 @@ func (s *DealService) RejectMyDealProposal(ctx context.Context, accountID, email
 	return d, nil
 }
 
+// ErrProposalNotInCounterOffer indica que o caller pediu accept-counter-offer
+// numa proposal que NÃO está em status COUNTER_OFFER — fluxo legacy
+// ainda usaria AcceptMyDealProposal. Mantém o endpoint dedicado claro
+// (admin só usa quando há contraproposta pendente). Mensagem em inglês.
+var ErrProposalNotInCounterOffer = errors.New("proposal is not in COUNTER_OFFER status")
+
+// AcceptCounterOffer é o endpoint admin/operador dedicado (#424) para
+// aceitar uma contraproposta enviada pelo cliente. Diferente de
+// AcceptMyDealProposal (que é o lado do cliente aceitando), este é
+// chamado pelo gestor/admin para fechar a negociação ao valor da
+// contraproposta — fluxo típico do J02 etapa contraproposta.
+//
+// Comportamento:
+//
+//   - Valida proposal existe e status == COUNTER_OFFER
+//   - Atualiza Deal.Value para CounterValue (valor agora aceito)
+//   - Marca proposal.Status = ACCEPTED
+//   - Audit "proposal.counter_offer_accepted" com before/after + diff de
+//     valor (transparência forense — quem aceitou, quando, por quanto)
+//   - Publica ProposalRespondedEvent para downstream (toca-comm notifica
+//     cliente, toca-financial inicia comissão, etc.)
+//
+// actorID/actorEmail vêm do JWT do gestor — usado para audit. dealID +
+// proposalID identificam a linha exata.
+func (s *DealService) AcceptCounterOffer(ctx context.Context, tenantID, dealID, proposalID, actorID, actorEmail string) (*deal.Deal, error) {
+	d, err := s.repo.GetByID(ctx, tenantID, dealID)
+	if err != nil {
+		return nil, err
+	}
+	if d == nil {
+		return nil, errors.New("deal not found")
+	}
+
+	// Snapshot antes da mutação para audit diff (#471 pattern).
+	var beforeProposalStatus deal.ProposalStatus
+	var beforeCounterValue *float64
+	beforeDealValue := d.Value
+	proposalIdx := -1
+	for i := range d.Proposals {
+		if d.Proposals[i].ID == proposalID {
+			proposalIdx = i
+			beforeProposalStatus = d.Proposals[i].Status
+			beforeCounterValue = d.Proposals[i].CounterValue
+			break
+		}
+	}
+	if proposalIdx < 0 {
+		return nil, errors.New("proposal not found")
+	}
+
+	if beforeProposalStatus != deal.ProposalStatusCounter {
+		return nil, fmt.Errorf("%w: proposal_id=%s current_status=%s",
+			ErrProposalNotInCounterOffer, proposalID, beforeProposalStatus)
+	}
+
+	// Aceitar contraproposta → status ACCEPTED, novo valor do deal vem
+	// do CounterValue (cliente disse "eu pago X"; agora vendedor concorda).
+	// Não populamos AcceptedBy aqui — esse slice é para parties (tenant/
+	// buyer/owner) assinando o aceite; admin aceitando em nome da
+	// imobiliária é gravado no audit + history, não como party.
+	d.Proposals[proposalIdx].Status = deal.ProposalStatusAccepted
+	if beforeCounterValue != nil && *beforeCounterValue > 0 {
+		d.Value = *beforeCounterValue
+	}
+
+	d.AddHistory(d.Status, actorID, fmt.Sprintf("Counter-offer accepted (proposal=%s, new value=%.2f)",
+		proposalID, d.Value))
+
+	if err := s.repo.Update(ctx, d); err != nil {
+		return nil, err
+	}
+
+	// Audit dedicado — distinto de proposal.accepted para que o /audit-trail
+	// possa filtrar especificamente aceites de contrapropostas e analisar
+	// margem de negociação (delta entre Value original e contraproposta).
+	audit.Record(ctx, audit.Entry{
+		Action:     "proposal.counter_offer_accepted",
+		EntityType: "Deal",
+		EntityID:   d.ID,
+		Before: map[string]any{
+			"proposal_status": string(beforeProposalStatus),
+			"deal_value":      beforeDealValue,
+			"counter_value":   beforeCounterValue,
+		},
+		After: map[string]any{
+			"proposal_status": string(d.Proposals[proposalIdx].Status),
+			"deal_value":      d.Value,
+		},
+		Metadata: map[string]any{
+			"proposal_id":   proposalID,
+			"actor_account": actorID,
+			"actor_email":   actorEmail,
+			"source":        "admin_endpoint",
+			"value_delta":   d.Value - beforeDealValue,
+		},
+	})
+
+	if s.eventBus != nil {
+		evt := contracts.ProposalRespondedEvent{
+			Data: contracts.ProposalRespondedEventPayload{
+				DealID:            d.ID,
+				TenantID:          d.TenantID,
+				ProposalID:        proposalID,
+				Action:            "counter_offer_accepted",
+				CustomerAccountID: "",
+			},
+		}
+		if err := s.eventBus.PublishReliable(ctx, evt); err != nil {
+			log.Printf("WARN: failed to enqueue proposal.responded (counter_offer_accepted) for deal=%s proposal=%s: %v",
+				d.ID, proposalID, err)
+		}
+	}
+
+	return d, nil
+}
+
+// UpdateStatus é o caminho público de transição — preserva o contrato
+// histórico (sem flag de aprovação). Equivalente a chamar
+// UpdateStatusAuthorized com actorCanApprove=true (caller assumido
+// como autorizado, ex.: workers e subscribers internos). Handlers HTTP
+// devem usar UpdateStatusAuthorized para passar a permission real do JWT.
 func (s *DealService) UpdateStatus(ctx context.Context, tenantID, id, brokerID string, status deal.Status, userID string, notes string) (*deal.Deal, error) {
+	return s.UpdateStatusAuthorized(ctx, tenantID, id, brokerID, status, userID, notes, true)
+}
+
+// UpdateStatusAuthorized é a variante consciente da permissão do caller.
+// actorCanApprove deve ser true quando o JWT do caller satisfaz
+// permission `deals:approve` (admin/gestor/operações). Quando o deal
+// excede o approval threshold (#416) e actorCanApprove=false, retorna
+// ErrApprovalRequired e a transição é abortada antes do persist.
+func (s *DealService) UpdateStatusAuthorized(ctx context.Context, tenantID, id, brokerID string, status deal.Status, userID string, notes string, actorCanApprove bool) (*deal.Deal, error) {
 	d, err := s.getDealByScope(ctx, tenantID, id, brokerID)
 	if err != nil {
 		return nil, err
@@ -1969,6 +2146,16 @@ func (s *DealService) UpdateStatus(ctx context.Context, tenantID, id, brokerID s
 	// Validate transition (Basic state machine)
 	if !isValidTransition(d.Status, status) {
 		return nil, errors.New("invalid status transition")
+	}
+
+	// Approval gate (#416): deals acima do threshold só avançam se o
+	// caller tem permission `deals:approve`. Centralizar a checagem aqui
+	// (e não só no handler) garante defense-in-depth: workers, scripts
+	// internos e qualquer caller que use UpdateStatus genérico ficam
+	// protegidos. RequiresApproval é função pura, fácil de testar.
+	if !actorCanApprove && RequiresApproval(d, status) {
+		return nil, fmt.Errorf("%w: deal_value=%.2f threshold=%.2f target=%s",
+			ErrApprovalRequired, d.Value, approvalThresholdBRL, status)
 	}
 
 	if status == deal.StatusAnalysis || status == deal.StatusContract {

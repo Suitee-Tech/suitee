@@ -14,6 +14,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/oginoino/toca/pkg/audit"
+	"github.com/oginoino/toca/pkg/auth"
 	"github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/response"
 	"github.com/oginoino/toca/pkg/validation"
@@ -27,8 +28,9 @@ import (
 var _ = deal.Deal{}
 
 type DealHandler struct {
-	service         *service.DealService
-	contractService *service.ContractService
+	service            *service.DealService
+	contractService    *service.ContractService
+	permissionProvider auth.PermissionProvider
 }
 
 func NewDealHandler(service *service.DealService) *DealHandler {
@@ -41,6 +43,15 @@ func NewDealHandler(service *service.DealService) *DealHandler {
 // thread an extra dep.
 func (h *DealHandler) WithContractService(cs *service.ContractService) *DealHandler {
 	h.contractService = cs
+	return h
+}
+
+// WithPermissionProvider wires the permission catalog used by the
+// approval gate (#416) in UpdateStatus. Optional — quando ausente, o
+// gate degrada para "approval sempre permitido" (compatível com testes
+// e dev local). Em produção routes.go injeta o CorePermissionProvider.
+func (h *DealHandler) WithPermissionProvider(p auth.PermissionProvider) *DealHandler {
+	h.permissionProvider = p
 	return h
 }
 
@@ -625,9 +636,37 @@ func (h *DealHandler) UpdateStatus(c *gin.Context) {
 		return
 	}
 
-	d, err := h.service.UpdateStatus(c.Request.Context(), tenantID, id, brokerID, req.Status, userID, req.Notes)
+	// Approval gate (#416): apenas perfis com `deals:approve` movem deals
+	// acima do threshold (R$ 500k default). Avalia AGORA, no handler, em
+	// vez de no middleware porque a regra depende do valor do deal — não
+	// pode ser uma decisão estática por rota.
+	//
+	// Quando o provider não está wired (dev/test setups antigos), trata
+	// como "approval permitido" para não regredir o fluxo legacy. Em
+	// produção, routes.go injeta o CorePermissionProvider explicitamente.
+	actorCanApprove := true
+	if h.permissionProvider != nil {
+		actorCanApprove = auth.HasPermission(c, h.permissionProvider, "deals:approve")
+	}
+
+	d, err := h.service.UpdateStatusAuthorized(c.Request.Context(), tenantID, id, brokerID, req.Status, userID, req.Notes, actorCanApprove)
 	if err != nil {
-		if err.Error() == "proposal must be accepted before advancing" || err.Error() == "invalid status transition" || err.Error() == "spouse required before advancing" {
+		switch {
+		case errors.Is(err, service.ErrApprovalRequired):
+			// 403 Forbidden — caller pode chamar o endpoint mas não tem
+			// permission para deals desse valor.
+			response.Forbidden(c, err.Error())
+			return
+		case errors.Is(err, service.ErrProposalNotApproved),
+			errors.Is(err, service.ErrPartiesPending),
+			errors.Is(err, service.ErrSpouseMissing):
+			response.ValidationError(c, err.Error())
+			return
+		}
+		// Legacy string matching mantido enquanto outros gates não foram
+		// migrados para errors-typed (ex.: "all required signers..." em
+		// StatusConverted transition).
+		if err.Error() == "invalid status transition" {
 			response.ValidationError(c, err.Error())
 			return
 		}
@@ -2790,4 +2829,67 @@ func (h *DealHandler) CreateMyDealAppointment(c *gin.Context) {
 // @Router       /checklist-templates [get]
 func (h *DealHandler) ListChecklistTemplates(c *gin.Context) {
 	response.Success(c, "Checklist templates retrieved", deal.BuiltinChecklistTemplates())
+}
+
+// AcceptCounterOfferRequest é o body do endpoint admin para aceitar
+// contrapropostas (#424). proposal_id é obrigatório porque um deal pode
+// ter várias propostas ao longo do tempo — não dá pra inferir "a última"
+// sem risco de aceitar a errada.
+type AcceptCounterOfferRequest struct {
+	ProposalID string `json:"proposal_id" binding:"required"`
+}
+
+// AcceptCounterOffer godoc
+//
+// @Summary      Accept counter-offer (admin)
+// @Description  Endpoint admin/operador para aceitar uma contraproposta enviada pelo cliente. Deal.Value é atualizado para o CounterValue da proposal, status vira ACCEPTED, evento publicado.
+// @Tags         deals
+// @Accept       json
+// @Produce      json
+// @Security     BearerAuth
+// @Param        id path string true "Deal ID"
+// @Param        request body handlers.AcceptCounterOfferRequest true "Counter-offer acceptance"
+// @Success      200  {object}  response.Response{data=deal.Deal}
+// @Failure      400  {object}  response.Response  "proposal_id required"
+// @Failure      403  {object}  response.Response  "tenant context required"
+// @Failure      404  {object}  response.Response  "deal or proposal not found"
+// @Failure      409  {object}  response.Response  "proposal is not in COUNTER_OFFER status"
+// @Failure      500  {object}  response.Response
+// @Router       /deals/{id}/accept-counter-offer [post]
+func (h *DealHandler) AcceptCounterOffer(c *gin.Context) {
+	id := c.Param("id")
+	var req AcceptCounterOfferRequest
+	if !validation.BindJSON(c, &req) {
+		return
+	}
+
+	tenantID, err := context.GetTenantID(c.Request.Context())
+	if err != nil {
+		response.Forbidden(c, "tenant context required")
+		return
+	}
+
+	// Actor (admin/gestor) — capturamos do JWT para audit. UserName é
+	// best-effort (vem do JWT name claim quando presente) e serve como
+	// rótulo human-readable no audit; o accountID é a chave forense
+	// canônica.
+	actorID, _ := context.GetAccountID(c.Request.Context())
+	actorLabel, _ := context.GetUserName(c.Request.Context())
+
+	d, err := h.service.AcceptCounterOffer(c.Request.Context(), tenantID, id, req.ProposalID, actorID, actorLabel)
+	if err != nil {
+		msg := err.Error()
+		switch {
+		case errors.Is(err, service.ErrProposalNotInCounterOffer):
+			response.Conflict(c, msg)
+			return
+		case msg == "deal not found" || msg == "proposal not found":
+			response.NotFound(c, msg)
+			return
+		}
+		response.InternalServerError(c, msg)
+		return
+	}
+
+	response.Success(c, "Counter-offer accepted successfully", d)
 }
