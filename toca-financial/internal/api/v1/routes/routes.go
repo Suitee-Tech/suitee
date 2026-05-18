@@ -101,6 +101,13 @@ func SetupRouter(
 	transferHandler.SetDealClient(clients.NewDealClient())
 	transferHandler.SetCrmClient(clients.NewCrmClient())
 
+	// Portal-scoped variant — valida account_id antes de devolver transfer
+	// ou renderizar receipt PDF (#455/#465 — LGPD guard). Compartilha o
+	// mesmo service + clients do handler admin.
+	portalTransferHandler := handlers.NewPortalTransferHandler(transferService, crossRepo)
+	portalTransferHandler.SetDealClient(clients.NewDealClient())
+	portalTransferHandler.SetCrmClient(clients.NewCrmClient())
+
 	collectionRepo := repository.NewCollectionPostgresRepository(pgDB)
 	collectionService := service.NewCollectionService(collectionRepo)
 	collectionHandler := handlers.NewCollectionHandler(collectionService)
@@ -142,6 +149,12 @@ func SetupRouter(
 	clientPortal.Use(auth.InternalOrMiddleware(auth.Config{SupabaseJWKSURL: cfg.JWT.SupabaseJWKSURL}), auth.RequireFunctionalRole("cliente"))
 	{
 		clientPortal.GET("/rentals", portalRentalHandler.ListMine)
+
+		// Portal owner — repasses próprios (gate por account_id).
+		// LGPD: cada handler valida que o transfer pertence a um lead
+		// do account do caller antes de retornar dados/PDF.
+		clientPortal.GET("/transfers/:id", portalTransferHandler.GetMine)
+		clientPortal.GET("/transfers/:id/receipt", portalTransferHandler.ReceiptMine)
 	}
 
 	secured := v1.Group("")
