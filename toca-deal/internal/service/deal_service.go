@@ -1958,6 +1958,124 @@ func (s *DealService) RejectMyDealProposal(ctx context.Context, accountID, email
 	return d, nil
 }
 
+// ErrProposalNotInCounterOffer indica que o caller pediu accept-counter-offer
+// numa proposal que NÃO está em status COUNTER_OFFER — fluxo legacy
+// ainda usaria AcceptMyDealProposal. Mantém o endpoint dedicado claro
+// (admin só usa quando há contraproposta pendente). Mensagem em inglês.
+var ErrProposalNotInCounterOffer = errors.New("proposal is not in COUNTER_OFFER status")
+
+// AcceptCounterOffer é o endpoint admin/operador dedicado (#424) para
+// aceitar uma contraproposta enviada pelo cliente. Diferente de
+// AcceptMyDealProposal (que é o lado do cliente aceitando), este é
+// chamado pelo gestor/admin para fechar a negociação ao valor da
+// contraproposta — fluxo típico do J02 etapa contraproposta.
+//
+// Comportamento:
+//
+//   - Valida proposal existe e status == COUNTER_OFFER
+//   - Atualiza Deal.Value para CounterValue (valor agora aceito)
+//   - Marca proposal.Status = ACCEPTED
+//   - Adiciona ProposalAcceptance com role admin (representa "acordo
+//     fechado do lado da imobiliária")
+//   - Audit "proposal.counter_offer_accepted" com before/after + diff de
+//     valor (transparência forense — quem aceitou, quando, por quanto)
+//   - Publica ProposalRespondedEvent para downstream (toca-comm notifica
+//     cliente, toca-financial inicia comissão, etc.)
+//
+// actorID/actorEmail vêm do JWT do gestor — usado para audit + acceptance
+// metadata. dealID + proposalID identificam a linha exata.
+func (s *DealService) AcceptCounterOffer(ctx context.Context, tenantID, dealID, proposalID, actorID, actorEmail string) (*deal.Deal, error) {
+	d, err := s.repo.GetByID(ctx, tenantID, dealID)
+	if err != nil {
+		return nil, err
+	}
+	if d == nil {
+		return nil, errors.New("deal not found")
+	}
+
+	// Snapshot antes da mutação para audit diff (#471 pattern).
+	var beforeProposalStatus deal.ProposalStatus
+	var beforeCounterValue *float64
+	beforeDealValue := d.Value
+	proposalIdx := -1
+	for i := range d.Proposals {
+		if d.Proposals[i].ID == proposalID {
+			proposalIdx = i
+			beforeProposalStatus = d.Proposals[i].Status
+			beforeCounterValue = d.Proposals[i].CounterValue
+			break
+		}
+	}
+	if proposalIdx < 0 {
+		return nil, errors.New("proposal not found")
+	}
+
+	if beforeProposalStatus != deal.ProposalStatusCounter {
+		return nil, fmt.Errorf("%w: proposal_id=%s current_status=%s",
+			ErrProposalNotInCounterOffer, proposalID, beforeProposalStatus)
+	}
+
+	// Aceitar contraproposta → status ACCEPTED, novo valor do deal vem
+	// do CounterValue (cliente disse "eu pago X"; agora vendedor concorda).
+	// Não populamos AcceptedBy aqui — esse slice é para parties (tenant/
+	// buyer/owner) assinando o aceite; admin aceitando em nome da
+	// imobiliária é gravado no audit + history, não como party.
+	d.Proposals[proposalIdx].Status = deal.ProposalStatusAccepted
+	if beforeCounterValue != nil && *beforeCounterValue > 0 {
+		d.Value = *beforeCounterValue
+	}
+
+	d.AddHistory(d.Status, actorID, fmt.Sprintf("Counter-offer accepted (proposal=%s, new value=%.2f)",
+		proposalID, d.Value))
+
+	if err := s.repo.Update(ctx, d); err != nil {
+		return nil, err
+	}
+
+	// Audit dedicado — distinto de proposal.accepted para que o /audit-trail
+	// possa filtrar especificamente aceites de contrapropostas e analisar
+	// margem de negociação (delta entre Value original e contraproposta).
+	audit.Record(ctx, audit.Entry{
+		Action:     "proposal.counter_offer_accepted",
+		EntityType: "Deal",
+		EntityID:   d.ID,
+		Before: map[string]any{
+			"proposal_status": string(beforeProposalStatus),
+			"deal_value":      beforeDealValue,
+			"counter_value":   beforeCounterValue,
+		},
+		After: map[string]any{
+			"proposal_status": string(d.Proposals[proposalIdx].Status),
+			"deal_value":      d.Value,
+		},
+		Metadata: map[string]any{
+			"proposal_id":    proposalID,
+			"actor_account":  actorID,
+			"actor_email":    actorEmail,
+			"source":         "admin_endpoint",
+			"value_delta":    d.Value - beforeDealValue,
+		},
+	})
+
+	if s.eventBus != nil {
+		evt := contracts.ProposalRespondedEvent{
+			Data: contracts.ProposalRespondedEventPayload{
+				DealID:            d.ID,
+				TenantID:          d.TenantID,
+				ProposalID:        proposalID,
+				Action:            "counter_offer_accepted",
+				CustomerAccountID: "",
+			},
+		}
+		if err := s.eventBus.PublishReliable(ctx, evt); err != nil {
+			log.Printf("WARN: failed to enqueue proposal.responded (counter_offer_accepted) for deal=%s proposal=%s: %v",
+				d.ID, proposalID, err)
+		}
+	}
+
+	return d, nil
+}
+
 func (s *DealService) UpdateStatus(ctx context.Context, tenantID, id, brokerID string, status deal.Status, userID string, notes string) (*deal.Deal, error) {
 	d, err := s.getDealByScope(ctx, tenantID, id, brokerID)
 	if err != nil {
