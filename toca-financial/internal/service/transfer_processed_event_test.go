@@ -78,6 +78,9 @@ func (r *captureRepo) UpdateStatus(ctx context.Context, tenantID, id string, sta
 func (r *captureRepo) Search(ctx context.Context, tenantID string, filter transfer.SearchFilter) ([]*transfer.OwnerTransfer, int64, error) {
 	return nil, 0, nil
 }
+func (r *captureRepo) ListByOwnerLeadIDs(ctx context.Context, tenantID string, ownerLeadIDs []string, filter transfer.PortalListFilter) ([]*transfer.OwnerTransfer, int64, error) {
+	return nil, 0, nil
+}
 
 func TestTransferService_Process_PublishesEvent(t *testing.T) {
 	ctx := context.Background()
