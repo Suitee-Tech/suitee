@@ -43,9 +43,13 @@ type AssignRequest struct {
 }
 
 type AddCommentRequest struct {
-	AuthorID    string   `json:"author_id" binding:"required"`
-	AuthorName  string   `json:"author_name,omitempty"`
-	AuthorType  string   `json:"author_type" binding:"required"`
+	AuthorID   string `json:"author_id" binding:"required"`
+	AuthorName string `json:"author_name,omitempty"`
+	AuthorType string `json:"author_type" binding:"required"`
+	// Visibility: "public" (default) ou "internal". Notas internas só
+	// aparecem para operadores/admins; o portal cliente filtra elas no
+	// caller (toca-deal client-portal handler).
+	Visibility  string   `json:"visibility,omitempty"`
 	Content     string   `json:"content" binding:"required"`
 	Attachments []string `json:"attachments,omitempty"`
 }
@@ -226,6 +230,7 @@ func (h *TicketHandler) AddComment(c *gin.Context) {
 		AuthorID:    req.AuthorID,
 		AuthorName:  req.AuthorName,
 		AuthorType:  req.AuthorType,
+		Visibility:  req.Visibility,
 		Content:     req.Content,
 		Attachments: req.Attachments,
 	})

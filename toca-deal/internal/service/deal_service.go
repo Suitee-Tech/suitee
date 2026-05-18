@@ -1054,6 +1054,9 @@ func (s *DealService) GetMyDealTickets(ctx context.Context, accountID, email, de
 	filtered := []*clients.Ticket{}
 	for _, t := range tickets {
 		if t != nil && t.DealID == foundDeal.ID {
+			// Privacy guard idem GetMyTicket: striping notas internas antes
+			// de presignar attachments (evita gerar URL de anexo interno).
+			t.Comments = filterPublicTicketComments(t.Comments)
 			if err := s.presignTicketCommentAttachments(ctx, t); err != nil {
 				return nil, err
 			}
@@ -1127,6 +1130,12 @@ func (s *DealService) GetMyTicket(ctx context.Context, accountID, email, ticketI
 			continue
 		}
 		if t != nil && t.RequesterAccountID == accountID {
+			// Privacy guard: o portal cliente nunca deve enxergar notas
+			// internas (operadores comentam questões privadas — ex.: "ligar
+			// para o jurídico antes de responder"). Stripamos antes de
+			// presignar attachments para evitar gerar URLs de arquivos
+			// anexados em notas internas.
+			t.Comments = filterPublicTicketComments(t.Comments)
 			if err := s.presignTicketCommentAttachments(ctx, t); err != nil {
 				return nil, err
 			}
@@ -1134,6 +1143,21 @@ func (s *DealService) GetMyTicket(ctx context.Context, accountID, email, ticketI
 		}
 	}
 	return nil, errors.New("ticket not found or access denied")
+}
+
+// filterPublicTicketComments retorna apenas comentários com visibilidade
+// pública (ou vazia, considerada pública por backward-compat com comentários
+// legacy criados antes da feature). Usado pelas rotas /client-portal/* para
+// nunca vazar notas internas do operador para o requester.
+func filterPublicTicketComments(comments []clients.TicketComment) []clients.TicketComment {
+	out := make([]clients.TicketComment, 0, len(comments))
+	for _, c := range comments {
+		// Vazio = legacy = public (preserva comentários antigos)
+		if c.Visibility == "" || c.Visibility == "public" {
+			out = append(out, c)
+		}
+	}
+	return out
 }
 
 func (s *DealService) AddMyTicketComment(ctx context.Context, accountID, email, name, ticketID string, req portal.AddTicketCommentRequest) (*clients.TicketComment, error) {
@@ -1146,9 +1170,12 @@ func (s *DealService) AddMyTicketComment(ctx context.Context, accountID, email, 
 	}
 
 	comment, err := s.opsClient.AddTicketComment(ctx, t.TenantID, t.ID, clients.AddTicketCommentRequest{
-		AuthorID:    accountID,
-		AuthorName:  name,
-		AuthorType:  "client",
+		AuthorID:   accountID,
+		AuthorName: name,
+		AuthorType: "client",
+		// Forçamos "public" — o portal cliente nunca pode marcar uma nota
+		// como interna, mesmo se o frontend tentar enviar visibility=internal.
+		Visibility:  "public",
 		Content:     strings.TrimSpace(req.Content),
 		Attachments: req.Attachments,
 	})
