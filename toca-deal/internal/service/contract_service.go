@@ -453,6 +453,13 @@ func mapContractStatusToDeal(s contract.SignatoryStatus) deal.SignerStatus {
 type SignatureEnvelopeCreator interface {
 	CreateForContract(ctx context.Context, tenantID, contractID string, req clients.CreateSignatureEnvelopeRequest) (*clients.SignatureEnvelopeDTO, error)
 	GetByContract(ctx context.Context, tenantID, contractID string) (*clients.SignatureEnvelopeDTO, error)
+	// RefreshSignedDocumentURL re-fetches the signed PDF URL from
+	// Clicksign for contracts whose local `SignedDocumentURL` is empty.
+	// Returns "" when the file is genuinely not ready yet (caller
+	// should skip and retry later); error only for transport failures.
+	// Optional on the interface so legacy test fakes that don't need
+	// the recovery path still compile — callers must nil-check.
+	RefreshSignedDocumentURL(ctx context.Context, tenantID, contractID string) (string, error)
 }
 
 func NewContractService(contractRepo contract.Repository, dealRepo deal.Repository, eventBus events.EventBus, db *database.PostgresDB, signature ...SignatureEnvelopeCreator) *ContractService {
@@ -610,6 +617,40 @@ func (s *ContractService) GetSignedDocumentURL(ctx context.Context, tenantID, co
 		return "", nil
 	}
 	return c.SignedDocumentURL, nil
+}
+
+// RefreshSignedDocumentURLFromRemote asks toca-signature to re-query
+// Clicksign for the freshest signed-PDF URL on a contract whose local
+// `SignedDocumentURL` is empty (Phase 3 reconcile gap recovery). On
+// success the contract row is updated in place so subsequent
+// `GetSignedDocumentURL` calls hit the cache. Returns "" when the file
+// is genuinely not ready (caller skips and retries later) or when no
+// signature client is wired (legacy test setups).
+//
+// Satisfies the ContractSignedURLLookup interface used by
+// DocumentService.BackfillUnstoredSignedPDFs.
+func (s *ContractService) RefreshSignedDocumentURLFromRemote(ctx context.Context, tenantID, contractID string) (string, error) {
+	if tenantID == "" || contractID == "" {
+		return "", nil
+	}
+	if s.signature == nil {
+		return "", nil
+	}
+	url, err := s.signature.RefreshSignedDocumentURL(ctx, tenantID, contractID)
+	if err != nil || url == "" {
+		return url, err
+	}
+	// Cache the freshly-fetched URL on the contract so future
+	// GetSignedDocumentURL calls (download UI, ContractTab fallback)
+	// don't re-hit toca-signature. Best-effort: a write failure
+	// shouldn't prevent the backfill from using the URL we already
+	// have in hand.
+	if c, err := s.contractRepo.GetByID(ctx, tenantID, contractID); err == nil && c != nil && c.SignedDocumentURL != url {
+		c.SignedDocumentURL = url
+		c.UpdatedAt = time.Now()
+		_ = s.contractRepo.Update(ctx, c)
+	}
+	return url, nil
 }
 
 // ListContractIDsByDeal returns the IDs of every contract attached to a

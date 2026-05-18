@@ -93,6 +93,41 @@ func (c *SignatureClient) GetByContract(ctx context.Context, tenantID, contractI
 	return &response.Data, nil
 }
 
+// RefreshSignedDocumentURL hits Clicksign (via toca-signature) for the
+// freshest signed-PDF URL on a contract's envelope. Returns the URL
+// (which may be empty when the file genuinely isn't ready yet) or an
+// error for transport-level failures. 404 from the upstream surfaces
+// as nil URL + nil error — there's no envelope to query, treat as "no
+// URL available" so the backfill skips and moves on.
+//
+// Used by DocumentService.BackfillUnstoredSignedPDFs as the recovery
+// path when `contract.SignedDocumentURL` is empty (Phase 3 reconcile
+// gap fix). Idempotent on the server side.
+func (c *SignatureClient) RefreshSignedDocumentURL(ctx context.Context, tenantID, contractID string) (string, error) {
+	path := fmt.Sprintf("/api/v1/signature/internal/envelopes/by-contract/%s/refresh-signed-url?tenant_id=%s", contractID, tenantID)
+	resp, err := c.BaseClient.Do(ctx, http.MethodPost, path, nil)
+	if err != nil {
+		return "", err
+	}
+	defer drainAndClose(resp.Body)
+
+	if resp.StatusCode == http.StatusNotFound {
+		return "", nil
+	}
+	if resp.StatusCode != http.StatusOK {
+		return "", signatureServiceError(resp)
+	}
+	var response struct {
+		Data struct {
+			SignedDocumentURL string `json:"signed_document_url"`
+		} `json:"data"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&response); err != nil {
+		return "", err
+	}
+	return response.Data.SignedDocumentURL, nil
+}
+
 // CreateForContract synchronously creates (or returns the already-active)
 // Clicksign envelope for a contract. The endpoint is idempotent in
 // toca-signature, so callers may use it as an immediate path while still
