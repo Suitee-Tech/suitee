@@ -92,57 +92,23 @@ func (h *CommEventHandler) HandleLeadCreated(ctx context.Context, event events.E
 	return nil
 }
 
-// HandleLeadAssigned envia notificação em tempo real quando um lead é atribuído via roleta.
+// HandleLeadAssigned é mantido apenas como no-op para preservar a
+// assinatura pública até que callers externos sejam atualizados. A
+// lógica real (idempotência + dispatch de canais + tipagem
+// InAppTypeLeadAssigned para o NotificationBell) vive em
+// EventConsumer.Start (event_consumer.go — queue comm_lead_assigned).
+//
+// Histórico: este handler causava double-notification quando rodava em
+// paralelo com o consumer (#408). Como ambos consumiam a mesma routing
+// key "lead.assigned" via filas distintas, cada evento gerava duas
+// notificações in-app e dois broadcasts WS. main.go já não chama
+// SubscribeWithQueue para este handler — deixar o método aqui evita
+// erros de compilação em outros pacotes que ainda o referenciam.
+//
+// Deprecated: use o consumer em event_consumer.go (comm_lead_assigned).
 func (h *CommEventHandler) HandleLeadAssigned(ctx context.Context, event events.Event) error {
-	payload, ok := event.Payload().(map[string]interface{})
-	if !ok {
-		return fmt.Errorf("invalid payload format for LeadAssigned event")
-	}
-
-	tenantID, _ := payload["tenant_id"].(string)
-	if tenantID == "" {
-		return fmt.Errorf("missing tenant_id in LeadAssigned event")
-	}
-
-	leadID, _ := payload["lead_id"].(string)
-	brokerID, _ := payload["broker_id"].(string)
-	status, _ := payload["status"].(string)
-	method, _ := payload["method"].(string)
-
-	broadcastPayload := map[string]interface{}{
-		"lead_id":   leadID,
-		"broker_id": brokerID,
-		"status":    status,
-		"method":    method,
-	}
-
-	// Broadcast para todos os usuários conectados desse tenant (o frontend pode reagir atualizando a lista)
-	if h.msgService != nil && h.msgService.Hub() != nil {
-		hub := h.msgService.Hub()
-		connectedUsers := hub.GetTenantUserIDs(tenantID)
-		if len(connectedUsers) > 0 {
-			hub.BroadcastEvent(tenantID, connectedUsers, "lead_assigned", broadcastPayload)
-		}
-	}
-
-	if h.inAppService != nil {
-		err := h.inAppService.Create(
-			ctx,
-			tenantID,
-			brokerID,
-			"lead_assigned", // Assuming InAppTypeLeadAssigned is just a string alias
-			"important",
-			"Novo Lead Atribuído",
-			"Um novo lead foi atribuído a você.",
-			"/leads/"+leadID,
-			broadcastPayload,
-		)
-		if err != nil {
-			log.Printf("Failed to create in-app notification for lead assigned: %v", err)
-		}
-	}
-
-	log.Printf("Broadcasted lead_assigned for tenant %s: lead %s -> broker %s", tenantID, leadID, brokerID)
+	_ = ctx
+	_ = event
 	return nil
 }
 
