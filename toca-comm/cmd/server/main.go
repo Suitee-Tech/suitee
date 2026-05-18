@@ -102,7 +102,13 @@ func main() {
 			// Subscribe to domain events with durable named queues
 			_ = eventBus.SubscribeWithQueue("toca-comm.deal.created", "deal.created", commEventHandler.HandleDealCreated)
 			_ = eventBus.SubscribeWithQueue("toca-comm.lead.created", "lead.created", commEventHandler.HandleLeadCreated)
-			_ = eventBus.SubscribeWithQueue("toca-comm.lead.assigned", "lead.assigned", commEventHandler.HandleLeadAssigned)
+			// lead.assigned: subscription canônica fica em
+			// EventConsumer.Start (event_consumer.go:713 — comm_lead_assigned)
+			// que é idempotente (DeriveNotificationID), faz dispatch de
+			// canais externos (whatsapp/sms/email) e usa InAppTypeLeadAssigned
+			// (frontend NotificationBell trata com CTA "Ver Lead"). O handler
+			// antigo CommEventHandler.HandleLeadAssigned ficou redundante e
+			// causava double-notification. Issue #408 — Sprint 1.
 			_ = eventBus.SubscribeWithQueue("toca-comm.portal.lead_received", "portal.lead_received", commEventHandler.HandlePortalLeadReceived)
 			// broker.updated → broadcast WS "broker_changed" para clientes refazerem fetch.
 			_ = eventBus.SubscribeWithQueue("toca-comm.broker.updated", "broker.updated", commEventHandler.HandleBrokerChanged)
