@@ -153,12 +153,21 @@ func (s *TicketService) UpdateStatus(ctx context.Context, tenantID, id string, n
 	return t, nil
 }
 
+// Assign atribui (ou reatribui) o ticket a um membro de operações.
+// Em todos os caminhos publica ticket.assigned (#450) para que o
+// toca-comm broadcast WS + in-app notification + email ao assignee.
+//
+// Sem o evento, o assignee descobria o ticket apenas ao abrir a lista
+// manualmente — SLA de aceite de ticket ficava degradado e o cenário
+// J06 BDD ("Diego atribui chamado e Felipe recebe push imediato") era
+// impossível de cumprir.
 func (s *TicketService) Assign(ctx context.Context, tenantID, id, assigneeID, assigneeName string) (*ticket.Ticket, error) {
 	t, err := s.GetByID(ctx, tenantID, id)
 	if err != nil {
 		return nil, err
 	}
 
+	oldAssigneeID := t.AssignedToID
 	t.AssignedToID = strings.TrimSpace(assigneeID)
 	t.AssignedToName = strings.TrimSpace(assigneeName)
 	if t.Status == ticket.TicketStatusOpen && t.AssignedToID != "" {
@@ -167,6 +176,25 @@ func (s *TicketService) Assign(ctx context.Context, tenantID, id, assigneeID, as
 
 	if err := s.repo.Update(ctx, t); err != nil {
 		return nil, err
+	}
+
+	if s.eventBus != nil && t.AssignedToID != "" {
+		evt := contracts.TicketAssignedEvent{
+			Data: contracts.TicketAssignedEventPayload{
+				TicketID:          t.ID,
+				DealID:            t.DealID,
+				TenantID:          t.TenantID,
+				OldAssignedToID:   oldAssigneeID,
+				AssignedToID:      t.AssignedToID,
+				AssignedToName:    t.AssignedToName,
+				CustomerAccountID: t.RequesterAccountID,
+				Subject:           t.Subject,
+				Priority:          string(t.Priority),
+			},
+		}
+		if pubErr := s.eventBus.PublishReliable(ctx, evt); pubErr != nil {
+			log.Printf("WARN: failed to enqueue ticket.assigned event for ticket=%s assignee=%s: %v", t.ID, t.AssignedToID, pubErr)
+		}
 	}
 
 	return t, nil

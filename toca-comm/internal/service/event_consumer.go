@@ -464,6 +464,72 @@ func (c *EventConsumer) Start(ctx context.Context) error {
 		return err
 	}
 
+	// ticket.assigned -> Notify assignee (#450). Sem este subscriber o
+	// novo assignee descobria o chamado apenas ao abrir a lista — SLA
+	// de aceite degradado. Diferenciamos primeira atribuição (Old vazio)
+	// de reassignment para que o título da notificação seja mais útil.
+	err = c.eventBus.SubscribeWithQueue("comm_ticket_assigned", "ticket.assigned", func(ctx context.Context, evt events.Event) error {
+		var payload struct {
+			TicketID          string `json:"ticket_id"`
+			DealID            string `json:"deal_id"`
+			TenantID          string `json:"tenant_id"`
+			OldAssignedToID   string `json:"old_assigned_to_id"`
+			AssignedToID      string `json:"assigned_to_id"`
+			AssignedToName    string `json:"assigned_to_name"`
+			CustomerAccountID string `json:"customer_account_id"`
+			Subject           string `json:"subject"`
+			Priority          string `json:"priority"`
+		}
+		b, _ := json.Marshal(evt.Payload())
+		if err := json.Unmarshal(b, &payload); err != nil {
+			return err
+		}
+
+		if payload.AssignedToID == "" {
+			return nil // defensive: assign sem assignee
+		}
+
+		title := "Novo chamado atribuído"
+		if payload.OldAssignedToID != "" && payload.OldAssignedToID != payload.AssignedToID {
+			title = "Chamado reatribuído para você"
+		}
+		desc := payload.Subject
+		if desc == "" {
+			desc = "Você foi atribuído a um chamado"
+		}
+
+		data := map[string]interface{}{
+			"tenant_id":  payload.TenantID,
+			"ticket_id":  payload.TicketID,
+			"deal_id":    payload.DealID,
+			"priority":   payload.Priority,
+			"reassigned": payload.OldAssignedToID != "" && payload.OldAssignedToID != payload.AssignedToID,
+		}
+		dedupID := events.DeriveNotificationID(evt.EventID(), payload.AssignedToID, "ticket_assigned", payload.TicketID)
+		// Priority do ticket determina a urgência da notificação. Urgent
+		// vira PriorityUrgent; high vira PriorityImportant; restantes
+		// usam Normal — alinhado com inapp.go enum.
+		prio := notification.PriorityNormal
+		switch payload.Priority {
+		case "urgent":
+			prio = notification.PriorityUrgent
+		case "high":
+			prio = notification.PriorityImportant
+		}
+		_, _ = c.inAppService.CreateIdempotent(ctx, dedupID, payload.TenantID, payload.AssignedToID, notification.InAppTypeSystem, prio, title, desc, "/chamados", data)
+
+		// WS broadcast no canal pessoal do assignee — frontend
+		// (NotificationBell) recebe sem precisar reabrir a lista.
+		if c.msgService != nil && c.msgService.Hub() != nil {
+			c.msgService.Hub().BroadcastEvent(payload.TenantID, []string{payload.AssignedToID}, "ticket_assigned", payload)
+		}
+
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+
 	// client.appointment.requested -> Notify
 	err = c.eventBus.SubscribeWithQueue("comm_appointment_requested", "client.appointment.requested", func(ctx context.Context, evt events.Event) error {
 		var payload struct {
