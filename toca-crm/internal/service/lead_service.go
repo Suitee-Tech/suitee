@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/jmoiron/sqlx"
+	"github.com/oginoino/toca/pkg/audit"
 	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/events/contracts"
@@ -182,9 +183,28 @@ func (s *LeadService) Create(ctx context.Context, l *lead.Lead) error {
 		}
 		l.Phone = normalized
 	}
+	// recordLeadCreatedAudit é fechado por path do método (outbox vs direto).
+	// Mantém o audit fora da TX para não bloquear o commit caso o INSERT em
+	// audit.events demore — Record() é fire-and-forget e a falha é loggada.
+	recordLeadCreatedAudit := func() {
+		audit.Record(ctx, audit.Entry{
+			Action:     "lead.created",
+			EntityType: "lead",
+			EntityID:   l.ID,
+			After: audit.Snapshot(l,
+				"id", "tenant_id", "name", "email", "phone",
+				"status", "source", "role", "assigned_broker_id",
+			),
+			Metadata: map[string]any{
+				"source":   string(l.Source),
+				"role":     string(l.Role),
+				"assigned": l.AssignedBrokerID != "",
+			},
+		})
+	}
 	_, useOutbox := s.eventBus.(*events.RabbitMQEventBus)
 	if useOutbox && s.db != nil {
-		return s.db.RunInTx(ctx, func(tx *sqlx.Tx) error {
+		if err := s.db.RunInTx(ctx, func(tx *sqlx.Tx) error {
 			if l.ID == "" {
 				return fmt.Errorf("lead ID is required")
 			}
@@ -258,7 +278,11 @@ func (s *LeadService) Create(ctx context.Context, l *lead.Lead) error {
 			}
 
 			return nil
-		})
+		}); err != nil {
+			return err
+		}
+		recordLeadCreatedAudit()
+		return nil
 	}
 
 	if err := s.repo.Create(ctx, l); err != nil {
@@ -277,6 +301,7 @@ func (s *LeadService) Create(ctx context.Context, l *lead.Lead) error {
 		Timestamp:        time.Now(),
 	}
 	s.publishAsync(ctx, evt)
+	recordLeadCreatedAudit()
 	return nil
 }
 
@@ -360,14 +385,56 @@ func (s *LeadService) Patch(ctx context.Context, leadID, tenantID string, expect
 		}
 	}
 
+	// Audit trail (#467). Action específico para mudança de status (mais
+	// importante para forense), senão genérico. Existing pode ser nil se
+	// o lead foi criado em janela de race entre os SELECTs — nesse caso
+	// só registra o After.
+	auditAction := "lead.updated"
+	if existing != nil && existing.Status != updated.Status {
+		auditAction = "lead.status_changed"
+	}
+	auditFields := []string{
+		"name", "email", "phone", "status", "role", "assigned_broker_id",
+	}
+	var beforeSnap map[string]any
+	if existing != nil {
+		beforeSnap = audit.Snapshot(existing, auditFields...)
+	}
+	audit.Record(ctx, audit.Entry{
+		Action:     auditAction,
+		EntityType: "lead",
+		EntityID:   leadID,
+		Before:     beforeSnap,
+		After:      audit.Snapshot(updated, auditFields...),
+		Metadata: map[string]any{
+			"via": "patch",
+		},
+	})
+
 	return updated, ok, nil
 }
 
 func (s *LeadService) Update(ctx context.Context, l *lead.Lead) error {
-	// Get existing lead to detect status changes
+	// Get existing lead to detect status changes + capture before snapshot
+	// para o audit.events. Se a leitura falhar (lead novo ou DB flaky),
+	// seguimos o caminho de update direto — degradação aceitável, o repo
+	// abaixo é a fonte de verdade.
 	existing, err := s.repo.GetByID(ctx, l.ID)
 	if err != nil {
-		return s.repo.Update(ctx, l)
+		if updErr := s.repo.Update(ctx, l); updErr != nil {
+			return updErr
+		}
+		// Sem before disponível — audit registra apenas o estado novo.
+		audit.Record(ctx, audit.Entry{
+			Action:     "lead.updated",
+			EntityType: "lead",
+			EntityID:   l.ID,
+			After: audit.Snapshot(l,
+				"id", "name", "email", "phone", "status", "role",
+				"assigned_broker_id",
+			),
+		})
+		return nil
 	}
 
 	if err := s.repo.Update(ctx, l); err != nil {
@@ -427,6 +494,29 @@ func (s *LeadService) Update(ctx context.Context, l *lead.Lead) error {
 		})
 	}
 
+	// Audit trail (#467). Action específico quando muda status, senão um
+	// genérico lead.updated. Diff é calculado depois para reduzir payload.
+	auditAction := "lead.updated"
+	if existing.Status != l.Status {
+		auditAction = "lead.status_changed"
+	}
+	auditFields := []string{
+		"name", "email", "phone", "status", "role", "assigned_broker_id",
+	}
+	beforeSnap := audit.Snapshot(existing, auditFields...)
+	afterSnap := audit.Snapshot(l, auditFields...)
+	audit.Record(ctx, audit.Entry{
+		Action:     auditAction,
+		EntityType: "lead",
+		EntityID:   l.ID,
+		Before:     beforeSnap,
+		After:      afterSnap,
+		Metadata: map[string]any{
+			"status_changed":     existing.Status != l.Status,
+			"assignment_changed": existing.AssignedBrokerID != l.AssignedBrokerID,
+		},
+	})
+
 	return nil
 }
 
@@ -444,7 +534,26 @@ func leadVisibleFieldsChanged(existing, incoming *lead.Lead) bool {
 }
 
 func (s *LeadService) Delete(ctx context.Context, id string) error {
-	return s.repo.Delete(ctx, id)
+	// Snapshot antes do delete para o audit ter contexto de quem foi
+	// removido — sem isso "lead.deleted" no audit trail seria opaco
+	// (operadora investigando incidente teria que cruzar com backup).
+	var beforeSnap map[string]any
+	if existing, err := s.repo.GetByID(ctx, id); err == nil && existing != nil {
+		beforeSnap = audit.Snapshot(existing,
+			"id", "tenant_id", "name", "email", "phone", "status",
+			"role", "assigned_broker_id",
+		)
+	}
+	if err := s.repo.Delete(ctx, id); err != nil {
+		return err
+	}
+	audit.Record(ctx, audit.Entry{
+		Action:     "lead.deleted",
+		EntityType: "lead",
+		EntityID:   id,
+		Before:     beforeSnap,
+	})
+	return nil
 }
 
 func (s *LeadService) List(ctx context.Context, tenantID string, filter lead.LeadFilter) ([]*lead.Lead, int64, error) {
