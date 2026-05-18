@@ -184,6 +184,14 @@ func (s *TicketService) UpdateStatus(ctx context.Context, tenantID, id string, n
 	return t, nil
 }
 
+// Assign atribui (ou reatribui) o ticket a um membro de operações.
+// Em todos os caminhos publica ticket.assigned (#450) para que o
+// toca-comm broadcast WS + in-app notification + email ao assignee.
+//
+// Sem o evento, o assignee descobria o ticket apenas ao abrir a lista
+// manualmente — SLA de aceite de ticket ficava degradado e o cenário
+// J06 BDD ("Diego atribui chamado e Felipe recebe push imediato") era
+// impossível de cumprir.
 func (s *TicketService) Assign(ctx context.Context, tenantID, id, assigneeID, assigneeName string) (*ticket.Ticket, error) {
 	t, err := s.GetByID(ctx, tenantID, id)
 	if err != nil {
@@ -203,7 +211,8 @@ func (s *TicketService) Assign(ctx context.Context, tenantID, id, assigneeID, as
 	}
 
 	// Audit trail (#469). Útil tanto para investigar atribuições erradas
-	// quanto para SLA forense ("quem aceitou e quando").
+	// quanto para SLA forense ("quem aceitou e quando"). Antes do publish
+	// para que mesmo se o bus estiver caído a entry forense exista.
 	audit.Record(ctx, audit.Entry{
 		Action:     "ticket.assigned",
 		EntityType: "ticket",
@@ -221,6 +230,29 @@ func (s *TicketService) Assign(ctx context.Context, tenantID, id, assigneeID, as
 			"reassignment":  oldAssigneeID != "" && oldAssigneeID != t.AssignedToID,
 		},
 	})
+
+	// Publica ticket.assigned (#450) — toca-comm subscriber cria in-app
+	// notification + WS broadcast no canal pessoal do assignee. Pula se
+	// AssignedToID ficou vazio (clear de atribuição) para evitar
+	// notificações órfãs.
+	if s.eventBus != nil && t.AssignedToID != "" {
+		evt := contracts.TicketAssignedEvent{
+			Data: contracts.TicketAssignedEventPayload{
+				TicketID:          t.ID,
+				DealID:            t.DealID,
+				TenantID:          t.TenantID,
+				OldAssignedToID:   oldAssigneeID,
+				AssignedToID:      t.AssignedToID,
+				AssignedToName:    t.AssignedToName,
+				CustomerAccountID: t.RequesterAccountID,
+				Subject:           t.Subject,
+				Priority:          string(t.Priority),
+			},
+		}
+		if pubErr := s.eventBus.PublishReliable(ctx, evt); pubErr != nil {
+			log.Printf("WARN: failed to enqueue ticket.assigned event for ticket=%s assignee=%s: %v", t.ID, t.AssignedToID, pubErr)
+		}
+	}
 
 	return t, nil
 }
