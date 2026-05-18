@@ -132,6 +132,45 @@ func (r *contractPostgresRepository) ListByPropertyID(ctx context.Context, prope
 	return out, nil
 }
 
+// ListAutoAdjustDue returns every active contract with auto_adjust=true and
+// next_adjustment <= today. Cross-tenant by design — the auto-readjustment
+// scheduler runs in main.go without a tenant context. Uses the service pool
+// (BYPASSRLS) for the same reason as ListByPropertyID.
+func (r *contractPostgresRepository) ListAutoAdjustDue(ctx context.Context, today time.Time) ([]*contract.Contract, error) {
+	dateStr := today.Format("2006-01-02")
+	rows, err := r.db.QueryServiceRows(ctx, `
+		SELECT metadata
+		FROM deal.contracts
+		WHERE deleted_at IS NULL
+		  AND (metadata->>'auto_adjust')::boolean = true
+		  AND (metadata->>'next_adjustment') IS NOT NULL
+		  AND (metadata->>'next_adjustment') <> ''
+		  AND (metadata->>'next_adjustment') <= $1
+		  AND (metadata->>'status') IN ('SIGNED','ACTIVE')
+	`, dateStr)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	out := make([]*contract.Contract, 0)
+	for rows.Next() {
+		var metadata []byte
+		if err := rows.Scan(&metadata); err != nil {
+			return nil, err
+		}
+		var c contract.Contract
+		if err := json.Unmarshal(metadata, &c); err != nil {
+			return nil, err
+		}
+		out = append(out, &c)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (r *contractPostgresRepository) List(ctx context.Context, tenantID string, status *contract.Status) ([]*contract.Contract, error) {
 	args := []any{tenantID}
 	query := `
