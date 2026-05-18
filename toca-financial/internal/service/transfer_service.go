@@ -71,6 +71,13 @@ func (s *TransferService) List(ctx context.Context, tenantID, contractID, ownerI
 	return s.repo.List(ctx, tenantID, contractID, ownerID, status, referenceMonth, limit, offset)
 }
 
+// ListByOwnerLeadIDs é a entry point do portal cliente para Meus Repasses
+// (#456). Caller (PortalTransferHandler.ListMine) resolve account_id →
+// leadIDs via CrossTenantRepository.LeadIDsForAccount e passa aqui.
+func (s *TransferService) ListByOwnerLeadIDs(ctx context.Context, tenantID string, ownerLeadIDs []string, filter transfer.PortalListFilter) ([]*transfer.OwnerTransfer, int64, error) {
+	return s.repo.ListByOwnerLeadIDs(ctx, tenantID, ownerLeadIDs, filter)
+}
+
 func (s *TransferService) Search(ctx context.Context, tenantID string, filter transfer.SearchFilter) ([]*transfer.OwnerTransfer, int64, error) {
 	return s.repo.Search(ctx, tenantID, filter)
 }
