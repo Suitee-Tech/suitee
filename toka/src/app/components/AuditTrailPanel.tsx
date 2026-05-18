@@ -74,6 +74,10 @@ const ENTITY_TYPE_LABELS: Record<AuditLogEntry['entityType'], { label: string; c
  ticket: { label: 'Ticket', color: 'text-orange-700', bg: 'bg-orange-50' },
  property: { label: 'Imovel', color: 'text-green-700', bg: 'bg-green-50' },
  deal: { label: 'Negociacao', color: 'text-pink-700', bg: 'bg-pink-50' },
+ lead: { label: 'Lead', color: 'text-amber-700', bg: 'bg-amber-50' },
+ roulette_config: { label: 'Config Roleta', color: 'text-yellow-700', bg: 'bg-yellow-50' },
+ auth: { label: 'Autenticacao', color: 'text-slate-700', bg: 'bg-slate-50' },
+ setting: { label: 'Configuracao', color: 'text-stone-700', bg: 'bg-stone-50' },
 };
 
 const dealStatusLabels: Record<string, string> = {

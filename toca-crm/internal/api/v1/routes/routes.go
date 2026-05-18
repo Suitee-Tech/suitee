@@ -125,6 +125,14 @@ func SetupRouter(workerCtx context.Context, cfg config.BaseConfig, pgDB *databas
 		// Lead → Client conversion (single source of truth: same ID, new role)
 		leadsProtected.POST("/:id/convert", auth.RequirePermission(permissionProvider, "leads:write"), leadHandler.ConvertToClient)
 		leadsProtected.POST("/:id/invite", auth.RequirePermission(permissionProvider, "leads:write"), leadHandler.InviteClient)
+
+		// Roleta — aceite/rejeição da atribuição pelo corretor (#425/#426).
+		// Permission "leads:write" é satisfeita por todos os perfis que
+		// recebem leads pela roleta (corretor, gestor). O service valida
+		// que JWT.account_id == lead.assigned_broker_id (impede que um
+		// corretor aceite lead de outro).
+		leadsProtected.POST("/:id/accept-assignment", auth.RequirePermission(permissionProvider, "leads:write"), leadHandler.AcceptAssignment)
+		leadsProtected.POST("/:id/reject-assignment", auth.RequirePermission(permissionProvider, "leads:write"), leadHandler.RejectAssignment)
 	}
 
 	// Brokers: single registration, reused across properties, leads, and deals
