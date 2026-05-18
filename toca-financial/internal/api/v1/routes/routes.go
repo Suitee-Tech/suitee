@@ -93,7 +93,9 @@ func SetupRouter(
 	rentalHandler := handlers.NewRentalHandler(rentalService)
 
 	transferRepo := repository.NewTransferPostgresRepository(pgDB)
-	transferService := service.NewTransferService(transferRepo)
+	// WithEventBus habilita publicação de transfer.processed (#461) —
+	// trigger para toca-comm notificar o owner via portal/email/push.
+	transferService := service.NewTransferService(transferRepo).WithEventBus(eventBus)
 	transferHandler := handlers.NewTransferHandler(transferService)
 	// Reuses the same deal-client used by the delinquency engine to enrich
 	// the receipt PDF with contract metadata. CRM client adds the owner
