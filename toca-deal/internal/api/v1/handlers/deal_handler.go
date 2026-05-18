@@ -2830,3 +2830,66 @@ func (h *DealHandler) CreateMyDealAppointment(c *gin.Context) {
 func (h *DealHandler) ListChecklistTemplates(c *gin.Context) {
 	response.Success(c, "Checklist templates retrieved", deal.BuiltinChecklistTemplates())
 }
+
+// AcceptCounterOfferRequest é o body do endpoint admin para aceitar
+// contrapropostas (#424). proposal_id é obrigatório porque um deal pode
+// ter várias propostas ao longo do tempo — não dá pra inferir "a última"
+// sem risco de aceitar a errada.
+type AcceptCounterOfferRequest struct {
+	ProposalID string `json:"proposal_id" binding:"required"`
+}
+
+// AcceptCounterOffer godoc
+//
+// @Summary      Accept counter-offer (admin)
+// @Description  Endpoint admin/operador para aceitar uma contraproposta enviada pelo cliente. Deal.Value é atualizado para o CounterValue da proposal, status vira ACCEPTED, evento publicado.
+// @Tags         deals
+// @Accept       json
+// @Produce      json
+// @Security     BearerAuth
+// @Param        id path string true "Deal ID"
+// @Param        request body handlers.AcceptCounterOfferRequest true "Counter-offer acceptance"
+// @Success      200  {object}  response.Response{data=deal.Deal}
+// @Failure      400  {object}  response.Response  "proposal_id required"
+// @Failure      403  {object}  response.Response  "tenant context required"
+// @Failure      404  {object}  response.Response  "deal or proposal not found"
+// @Failure      409  {object}  response.Response  "proposal is not in COUNTER_OFFER status"
+// @Failure      500  {object}  response.Response
+// @Router       /deals/{id}/accept-counter-offer [post]
+func (h *DealHandler) AcceptCounterOffer(c *gin.Context) {
+	id := c.Param("id")
+	var req AcceptCounterOfferRequest
+	if !validation.BindJSON(c, &req) {
+		return
+	}
+
+	tenantID, err := context.GetTenantID(c.Request.Context())
+	if err != nil {
+		response.Forbidden(c, "tenant context required")
+		return
+	}
+
+	// Actor (admin/gestor) — capturamos do JWT para audit. UserName é
+	// best-effort (vem do JWT name claim quando presente) e serve como
+	// rótulo human-readable no audit; o accountID é a chave forense
+	// canônica.
+	actorID, _ := context.GetAccountID(c.Request.Context())
+	actorLabel, _ := context.GetUserName(c.Request.Context())
+
+	d, err := h.service.AcceptCounterOffer(c.Request.Context(), tenantID, id, req.ProposalID, actorID, actorLabel)
+	if err != nil {
+		msg := err.Error()
+		switch {
+		case errors.Is(err, service.ErrProposalNotInCounterOffer):
+			response.Conflict(c, msg)
+			return
+		case msg == "deal not found" || msg == "proposal not found":
+			response.NotFound(c, msg)
+			return
+		}
+		response.InternalServerError(c, msg)
+		return
+	}
+
+	response.Success(c, "Counter-offer accepted successfully", d)
+}
