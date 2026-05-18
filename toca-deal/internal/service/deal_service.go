@@ -55,6 +55,24 @@ type DealSignerSyncer interface {
 	SyncDealSignersFromActiveContract(ctx context.Context, tenantID, dealID string) error
 }
 
+// Erros tipados retornados por UpdateStatus quando o deal não satisfaz
+// as pré-condições de transição (#412). Handlers HTTP usam errors.Is para
+// mapear cada um para HTTP status corretos (409 Conflict, 422 Unprocessable):
+//
+//   - ErrProposalNotApproved: tentar avançar para ANALYSIS/CONTRACT antes
+//     de qualquer proposal ser aceita por todas as partes requeridas
+//   - ErrPartiesPending: parties obrigatórias sem dados completos
+//     (email/document vazio) — assinatura Clicksign falha downstream
+//   - ErrSpouseMissing: principal casado sem cônjuge cadastrado
+//     (e sem flag NoSpouseDeclared)
+//
+// Mensagens em inglês para uso interno; frontend faz i18n.
+var (
+	ErrProposalNotApproved = errors.New("proposal must be accepted by all required parties before advancing")
+	ErrPartiesPending      = errors.New("required parties have incomplete data (name, email or document missing)")
+	ErrSpouseMissing       = errors.New("spouse required before advancing")
+)
+
 type DealService struct {
 	repo            deal.Repository
 	propertyRepo    PropertyRepository
@@ -1954,12 +1972,13 @@ func (s *DealService) UpdateStatus(ctx context.Context, tenantID, id, brokerID s
 	}
 
 	if status == deal.StatusAnalysis || status == deal.StatusContract {
+		// proposal_not_approved (#412): bloqueia avanço sem proposal aceita.
 		if len(d.Proposals) == 0 {
-			return nil, errors.New("proposal must be accepted before advancing")
+			return nil, ErrProposalNotApproved
 		}
 		latest := d.Proposals[len(d.Proposals)-1]
 		if latest.Status != deal.ProposalStatusAccepted {
-			return nil, errors.New("proposal must be accepted by all required parties")
+			return nil, ErrProposalNotApproved
 		}
 
 		d.EnsurePartiesFromLegacy()
@@ -1967,6 +1986,27 @@ func (s *DealService) UpdateStatus(ctx context.Context, tenantID, id, brokerID s
 		customerRole := deal.PartyRoleTenant
 		if d.Type == deal.TypeSale {
 			customerRole = deal.PartyRoleBuyer
+		}
+
+		// parties_pending (#412): parties obrigatórias com campos faltantes
+		// (Name, Email, Document — todos exigidos para o Clicksign aceitar
+		// o signer). Falhar agora é melhor do que ofuscar com erro do
+		// envelope depois.
+		for i := range d.Parties {
+			p := &d.Parties[i]
+			if !p.IsSignatureRequired() {
+				continue
+			}
+			// Spouse role tem regras próprias (validadas abaixo).
+			if p.Role == deal.PartyRoleSpouse {
+				continue
+			}
+			if strings.TrimSpace(p.Name) == "" ||
+				strings.TrimSpace(p.Email) == "" ||
+				strings.TrimSpace(p.Document) == "" {
+				return nil, fmt.Errorf("%w: party_id=%s role=%s",
+					ErrPartiesPending, p.ID, p.Role)
+			}
 		}
 
 		hasSpouse := func(partyID string) bool {
@@ -1990,7 +2030,8 @@ func (s *DealService) UpdateStatus(ctx context.Context, tenantID, id, brokerID s
 				continue
 			}
 			if !hasSpouse(principal.ID) {
-				return nil, errors.New("spouse required before advancing")
+				return nil, fmt.Errorf("%w: principal_party_id=%s",
+					ErrSpouseMissing, principal.ID)
 			}
 		}
 
