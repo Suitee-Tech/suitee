@@ -114,6 +114,7 @@ type fakeClicksign struct {
 	cancelCalls   int
 	getCalls      int
 	resendCalls   int
+	listDocsCalls int
 
 	createErr   error
 	uploadErr   error
@@ -122,11 +123,17 @@ type fakeClicksign struct {
 	activateErr error
 	getErr      error
 	resendErr   error
+	listDocsErr error
 
 	signerKeys []string // returned in order from AddSigner
 
 	lastResendEnvelopeID string
 	lastResendSignerKey  string
+
+	// listDocsResponse lets tests stage the signed-file URL recovery
+	// path exercised by Reconcile + the refresh endpoint (Phase 3
+	// reconcile gap fix). nil → ListDocuments returns an empty list.
+	listDocsResponse []clicksign.DocumentResource
 }
 
 func (f *fakeClicksign) CreateEnvelope(_ context.Context, _, _ string) (*clicksign.EnvelopeResource, error) {
@@ -203,6 +210,17 @@ func (f *fakeClicksign) CancelEnvelope(_ context.Context, _, _ string) error {
 // continue passing without modifications.
 func (f *fakeClicksign) ListSigners(_ context.Context, _, _ string) ([]clicksign.SignerResource, error) {
 	return nil, nil
+}
+
+func (f *fakeClicksign) ListDocuments(_ context.Context, _, _ string) ([]clicksign.DocumentResource, error) {
+	f.listDocsCalls++
+	if f.listDocsErr != nil {
+		return nil, f.listDocsErr
+	}
+	if f.listDocsResponse == nil {
+		return []clicksign.DocumentResource{}, nil
+	}
+	return f.listDocsResponse, nil
 }
 
 func (f *fakeClicksign) GetEnvelope(_ context.Context, _, envelopeID string) (*clicksign.EnvelopeResource, error) {

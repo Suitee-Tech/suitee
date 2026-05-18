@@ -34,6 +34,20 @@ type DocumentRequest struct {
 
 type DocumentAttributes struct {
 	Filename string `json:"filename,omitempty"`
+	// Populated by Clicksign on GET /envelopes/:id/documents once the
+	// envelope is `closed/finished`. Empty on freshly-uploaded docs and
+	// while signing is in progress. Mirrors the webhook payload fields
+	// (`WebhookDocument.SignedFileURL` / `.DownloadURL`).
+	//
+	// Surfaced so toca-signature's reconcile loop can recover the
+	// signed-PDF URL when the original `envelope_finished` webhook
+	// arrived without it (Clicksign CDN race) — see EnvelopeService
+	// helper that calls ListDocuments before re-publishing the finished
+	// event. Without these, the deal-side persist subscriber stays in
+	// no-op forever and operators see "Assinado / 404" in the UI.
+	SignedFileURL   string `json:"signed_file_url,omitempty"`
+	DownloadURL     string `json:"download_url,omitempty"`
+	OriginalFileURL string `json:"original_file_url,omitempty"`
 }
 
 type DocumentResource struct {
