@@ -82,6 +82,10 @@ func (m *trackingContractRepo) ListAutoAdjustDue(ctx context.Context, today time
 	return out, nil
 }
 
+func (m *trackingContractRepo) ListMissingCRMSnapshot(ctx context.Context, tenantID string) ([]*contract.Contract, error) {
+	return nil, nil
+}
+
 // capturingEventBus records every event published — both Publish and
 // PublishReliable land in `events` so tests can assert what was emitted.
 type capturingEventBus struct {

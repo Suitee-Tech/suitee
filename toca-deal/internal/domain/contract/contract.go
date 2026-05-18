@@ -112,6 +112,11 @@ type Contract struct {
 	Type           ContractType `json:"type,omitempty" bson:"type,omitempty"`
 	PropertyID     string       `json:"property_id,omitempty" bson:"property_id,omitempty"`
 	PropertyTitle  string       `json:"property_title,omitempty" bson:"property_title,omitempty"`
+	// CustomerID mirrors Deal.CustomerID (the lead/customer party UUID) so
+	// the listing UI can fall back to a CRM lookup when Client (the cached
+	// display name) drifts after a lead rename. Snapshot-derived from the
+	// Deal at CreateContract time.
+	CustomerID     string       `json:"customer_id,omitempty" bson:"customer_id,omitempty"`
 	Client         string       `json:"client,omitempty" bson:"client,omitempty"`
 	Value          float64      `json:"value,omitempty" bson:"value,omitempty"`
 	CommissionPct  float64      `json:"commission_pct,omitempty" bson:"commission_pct,omitempty"`
@@ -176,6 +181,10 @@ type CreateContractRequest struct {
 	Type           ContractType `json:"type"`
 	PropertyID     string       `json:"property_id"`
 	PropertyTitle  string       `json:"property_title"`
+	// CustomerID is accepted but optional — CreateContract overrides it from
+	// the linked Deal (authoritative source) so a stale/missing value from
+	// the caller cannot poison the snapshot.
+	CustomerID     string       `json:"customer_id"`
 	Client         string       `json:"client"`
 	Value          float64      `json:"value"`
 	CommissionPct      float64 `json:"commission_pct"`

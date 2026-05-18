@@ -1012,10 +1012,7 @@ export function ContractTab({
         start_date: startDateIso,
         end_date: endDateIso,
         type: dealDetails.type === "SALE" ? "venda" : "locacao",
-        property_id: dealDetails.property_id,
-        client: dealDetails.customer_id,
-        value: dealDetails.value,
-        commission_pct: dealDetails.commission,
+        property_title: property?.title || "",
       };
 
       const created = await createContractFromDeal(dealDetails.id, req);
