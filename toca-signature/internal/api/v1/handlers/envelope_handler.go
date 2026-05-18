@@ -405,6 +405,43 @@ func (h *EnvelopeHandler) GetByContractInternal(c *gin.Context) {
 	response.Success(c, "Envelope retrieved successfully", env)
 }
 
+// RefreshSignedURLResponse is the body returned by RefreshSignedDocumentURLInternal —
+// kept as its own type so the deal-side SignatureClient can parse it
+// with strong typing instead of poking at a generic map.
+type RefreshSignedURLResponse struct {
+	// SignedDocumentURL is the current Clicksign URL for the signed
+	// PDF. Empty when the envelope hasn't produced one yet (signing in
+	// progress, or genuine CDN delay).
+	SignedDocumentURL string `json:"signed_document_url"`
+}
+
+// RefreshSignedDocumentURLInternal hits Clicksign to recover the
+// signed-PDF URL for a contract whose local `SignedDocumentURL`
+// stayed empty after the original `envelope_finished` webhook.
+// Called by the toca-deal backfill (DocumentService.BackfillUnstoredSignedPDFs)
+// before it skips a row as "no source URL available".
+//
+// Returns 404 only when the envelope itself is missing — an envelope
+// without a signed document yet returns 200 with `signed_document_url=""`
+// so the caller can distinguish "not yet" from "envelope deleted".
+func (h *EnvelopeHandler) RefreshSignedDocumentURLInternal(c *gin.Context) {
+	tenantID := c.Query("tenant_id")
+	if tenantID == "" {
+		response.ValidationError(c, "tenant_id query param required")
+		return
+	}
+	url, err := h.svc.RefreshSignedDocumentURL(c.Request.Context(), tenantID, c.Param("contractId"))
+	if err != nil {
+		if errors.Is(err, service.ErrEnvelopeNotFound) {
+			response.NotFound(c, "envelope not found for contract")
+			return
+		}
+		response.InternalServerError(c, err.Error())
+		return
+	}
+	response.Success(c, "Signed document URL refreshed", RefreshSignedURLResponse{SignedDocumentURL: url})
+}
+
 // CreateForContractInternal is the synchronous X-Internal-Key path used by
 // toca-deal immediately after a user sends a contract for Clicksign. The
 // EnvelopeService is idempotent, so this returns an existing active envelope
