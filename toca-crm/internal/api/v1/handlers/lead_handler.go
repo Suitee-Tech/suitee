@@ -1171,3 +1171,108 @@ func (h *LeadHandler) ConvertToClient(c *gin.Context) {
 
 	response.Success(c, "Lead converted to client successfully", dto.MapLeadToDTO(l))
 }
+
+// RejectAssignmentRequest é o body de POST /leads/:id/reject-assignment.
+// Reason é obrigatório — usado pelo admin para auditar comportamento da
+// roleta (sem capacity? especialidade errada? conflito de interesse?).
+type RejectAssignmentRequest struct {
+	Reason string `json:"reason" binding:"required,min=2,max=500"`
+}
+
+// AcceptAssignment godoc
+//
+// @Summary      Accept lead assignment (broker accepts roulette lead)
+// @Description  Broker accepts a lead assigned by the roulette. Lead must be in PENDING_ACCEPTANCE; broker_id from JWT must match assigned_broker_id. Lead transitions to CONTACTED.
+// @Tags         leads
+// @Accept       json
+// @Produce      json
+// @Security     BearerAuth
+// @Param        id path string true "Lead ID"
+// @Success      200  {object}  response.Response{data=lead.Lead}
+// @Failure      400  {object}  response.Response
+// @Failure      403  {object}  response.Response  "lead is not assigned to caller"
+// @Failure      404  {object}  response.Response  "lead not found"
+// @Failure      409  {object}  response.Response  "lead status does not allow acceptance"
+// @Failure      500  {object}  response.Response
+// @Router       /leads/{id}/accept-assignment [post]
+func (h *LeadHandler) AcceptAssignment(c *gin.Context) {
+	id := c.Param("id")
+	// O broker_id vem do JWT (account_id do corretor logado) — não
+	// aceitamos via body para evitar spoofing entre corretores.
+	brokerID, _ := context.GetAccountID(c.Request.Context())
+	if brokerID == "" {
+		response.Forbidden(c, "broker identity required")
+		return
+	}
+
+	l, err := h.service.AcceptAssignment(c.Request.Context(), id, brokerID)
+	if err != nil {
+		msg := err.Error()
+		switch {
+		case msg == "lead not found":
+			response.NotFound(c, msg)
+		case msg == "lead is not assigned" ||
+			msg == "lead is not assigned to caller":
+			response.Forbidden(c, msg)
+		case strings.HasPrefix(msg, "lead status"):
+			response.Conflict(c, msg)
+		default:
+			response.InternalServerError(c, msg)
+		}
+		return
+	}
+
+	response.Success(c, "Lead acceptance recorded", dto.MapLeadToDTO(l))
+}
+
+// RejectAssignment godoc
+//
+// @Summary      Reject lead assignment (broker declines roulette lead)
+// @Description  Broker rejects a lead assigned by the roulette. Reason is required. Lead returns to NEW status and re-enters roulette on next sweep.
+// @Tags         leads
+// @Accept       json
+// @Produce      json
+// @Security     BearerAuth
+// @Param        id path string true "Lead ID"
+// @Param        request body handlers.RejectAssignmentRequest true "Reject reason"
+// @Success      200  {object}  response.Response{data=lead.Lead}
+// @Failure      400  {object}  response.Response  "reason is required"
+// @Failure      403  {object}  response.Response  "lead is not assigned to caller"
+// @Failure      404  {object}  response.Response  "lead not found"
+// @Failure      409  {object}  response.Response  "lead status does not allow rejection"
+// @Failure      500  {object}  response.Response
+// @Router       /leads/{id}/reject-assignment [post]
+func (h *LeadHandler) RejectAssignment(c *gin.Context) {
+	id := c.Param("id")
+	brokerID, _ := context.GetAccountID(c.Request.Context())
+	if brokerID == "" {
+		response.Forbidden(c, "broker identity required")
+		return
+	}
+
+	var req RejectAssignmentRequest
+	if !validation.BindJSON(c, &req) {
+		return
+	}
+
+	l, err := h.service.RejectAssignment(c.Request.Context(), id, brokerID, req.Reason)
+	if err != nil {
+		msg := err.Error()
+		switch {
+		case msg == "lead not found":
+			response.NotFound(c, msg)
+		case msg == "lead is not assigned" ||
+			msg == "lead is not assigned to caller":
+			response.Forbidden(c, msg)
+		case strings.HasPrefix(msg, "lead status"):
+			response.Conflict(c, msg)
+		case msg == "reason is required for reject":
+			response.Error(c, 400, msg)
+		default:
+			response.InternalServerError(c, msg)
+		}
+		return
+	}
+
+	response.Success(c, "Lead rejection recorded", dto.MapLeadToDTO(l))
+}
