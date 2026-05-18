@@ -91,7 +91,25 @@ export interface Transaction {
 // Audit Trail
 export interface AuditLogEntry {
  id: string;
- entityType: 'transaction' | 'contract' | 'property' | 'document' | 'ticket' | 'deal';
+ // Tipos refletem as entidades que os microsserviços auditam via pkg/audit:
+ //  - lead/roulette_config: toca-crm (PR #491)
+ //  - ticket: toca-ops (PR #492)
+ //  - auth: toca-auth login/profile/switch (PR #493)
+ //  - setting: futuro endpoint de permissões (Sprint 3)
+ //  - contract/deal/document: toca-deal
+ //  - property: toca-core
+ //  - transaction: toca-financial
+ entityType:
+ | 'transaction'
+ | 'contract'
+ | 'property'
+ | 'document'
+ | 'ticket'
+ | 'deal'
+ | 'lead'
+ | 'roulette_config'
+ | 'auth'
+ | 'setting';
  entityId: string;
  action: 'criacao' | 'edicao' | 'exclusao' | 'status_change';
  changes: { field: string; oldValue: string; newValue: string }[];
