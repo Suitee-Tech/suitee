@@ -1,0 +1,48 @@
+# Portal Cliente — BDD
+
+Experiência consumida por **cliente final** e **parceiro/stakeholder** em
+`/portal/*`. É uma área **isolada do admin** com `PortalAuthContext` próprio,
+layout mobile-first e fluxos restritos ao que faz sentido para o usuário externo.
+
+## Rotas cobertas
+
+| Rota | Arquivo `.feature` |
+|---|---|
+| `/portal/login` | [portal-login.feature](./portal-login.feature) |
+| `/portal` | [portal-dashboard.feature](./portal-dashboard.feature) |
+| `/portal/imoveis`, `/portal/buscar` | [portal-imoveis.feature](./portal-imoveis.feature) |
+| `/portal/deals/:id`, `/portal/leads` | [portal-deals.feature](./portal-deals.feature) |
+| `/portal/locacao`, `/portal/locacao/:id` | [portal-locacao.feature](./portal-locacao.feature) |
+| `/portal/chamados`, `/portal/suporte` | [portal-chamados.feature](./portal-chamados.feature) |
+| `/portal/mensagens`, `/portal/notificacoes` | [portal-mensagens.feature](./portal-mensagens.feature) |
+| `/portal/perfil`, `/portal/menu`, `/portal/finance` | [portal-perfil.feature](./portal-perfil.feature) |
+
+## Perfis
+
+- **`cliente`** — locatário, comprador ou proprietário cadastrado como cliente final.
+- **`parceiro`** — stakeholder externo (investidor, parceiro comercial).
+
+> Clientes autenticados na área admin são redirecionados para `/portal/login`
+> (ver [auth.service.ts](../../toka/src/app/services/auth.service.ts)).
+
+## Permissões relevantes
+
+- `module:portfolio`, `module:rentals` — acesso aos módulos correspondentes via portal.
+- `contracts:read`, `contracts:sign` — visualizar e assinar contratos.
+- `documents:read`, `documents:write` — anexos enviados pelo cliente.
+- `rentals:read`, `tickets:read` — locação ativa e chamados.
+
+## Integrações relevantes
+
+- **PortalAuthContext** isolado do `AuthContext` admin.
+- **WebSocket** dedicado a chamados e mensagens.
+- **Clicksign** — assinatura de contratos a partir do portal.
+- **Notificações push / email** para eventos relevantes.
+
+## Pendências para drill-down (próxima rodada)
+
+- Detalhar passos por cenário (mensagens, validações, payloads).
+- Cenários de onboarding do cliente (primeiro acesso, troca de senha temporária).
+- Cenários offline e PWA / instalação no celular.
+- Cenários de acessibilidade e idioma do portal.
+- Cenários de exportação (relatórios pessoais do cliente, recibos, IRPF).
