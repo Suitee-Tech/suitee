@@ -16,6 +16,7 @@ import (
 	"github.com/oginoino/toca-auth/internal/domain/preferences"
 	"github.com/oginoino/toca-auth/internal/domain/user"
 	supabaseauth "github.com/oginoino/toca-auth/internal/infrastructure/supabase"
+	"github.com/oginoino/toca/pkg/audit"
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/storage"
 	pkgvalidation "github.com/oginoino/toca/pkg/validation"
@@ -121,6 +122,19 @@ func (s *AuthService) Login(ctx context.Context, req *auth.LoginRequest) (*auth.
 
 	session, err := s.supabaseAuth.SignInWithPassword(ctx, req.Email, req.Password)
 	if err != nil {
+		// Audit login_failed (#468) — pré-requisito da variação de
+		// brute-force lockout do J10 BDD. Não grava a senha (óbvio); o
+		// email é o identificador necessário para detectar pattern de
+		// ataque. EntityID = email para que filtros por entity_id
+		// agreguem todas as tentativas do mesmo alvo.
+		audit.Record(ctx, audit.Entry{
+			Action:     "auth.login_failed",
+			EntityType: "auth",
+			EntityID:   strings.ToLower(strings.TrimSpace(req.Email)),
+			Metadata: map[string]any{
+				"reason": "invalid_credentials",
+			},
+		})
 		return nil, errors.New("invalid credentials")
 	}
 
@@ -158,6 +172,19 @@ func (s *AuthService) Login(ctx context.Context, req *auth.LoginRequest) (*auth.
 	if err != nil {
 		return nil, err
 	}
+
+	// Audit login_success (#468). Marca tenant_id no contexto via Record's
+	// pickup from JWT claims (a primeira chamada após login pode estar sem
+	// claims completas, mas a tabela tem coluna tenant_id default null).
+	audit.Record(ctx, audit.Entry{
+		Action:     "auth.login_success",
+		EntityType: "auth",
+		EntityID:   session.UserID,
+		Metadata: map[string]any{
+			"email":   session.Email,
+			"method":  "password",
+		},
+	})
 
 	return &auth.TokenPair{
 		AccessToken:  refreshed.AccessToken,
@@ -336,6 +363,20 @@ func (s *AuthService) SwitchContext(ctx context.Context, userID, companyID, refr
 		return nil, err
 	}
 
+	// Audit company.switched (#468 + gap J09 #466). Multi-tenant trocando
+	// de workspace — útil para reconstituir contexto de auditoria
+	// ("usuário operou no tenant X às 14h, mudou para Y às 14:30").
+	audit.Record(ctx, audit.Entry{
+		Action:     "company.switched",
+		EntityType: "auth",
+		EntityID:   userID,
+		After: map[string]any{
+			"tenant_id":       companyID,
+			"functional_role": functionalRole,
+			"permission":      permission,
+		},
+	})
+
 	return &auth.TokenPair{
 		AccessToken:  refreshed.AccessToken,
 		RefreshToken: refreshed.RefreshToken,
@@ -366,6 +407,13 @@ func (s *AuthService) UpdateProfile(ctx context.Context, accountID string, req *
 		return errors.New("account not found or not an individual")
 	}
 
+	// Snapshot pré-mutação para o audit diff. Capturamos só campos não-PII
+	// — phone, bio, avatar — sem documento ou banking que (quando vierem
+	// no PR #463) precisam ser tratados com flag PII separada.
+	beforeSnap := audit.Snapshot(acc.Individual,
+		"first_name", "last_name", "phone", "bio", "avatar_url",
+	)
+
 	acc.Individual.FirstName = first
 	acc.Individual.LastName = last
 	acc.Individual.FullName = first + " " + last
@@ -376,7 +424,24 @@ func (s *AuthService) UpdateProfile(ctx context.Context, accountID string, req *
 	}
 	acc.UpdatedAt = time.Now()
 
-	return s.accountRepo.Update(ctx, acc)
+	if err := s.accountRepo.Update(ctx, acc); err != nil {
+		return err
+	}
+
+	// Audit user.profile_updated (#468). Cobre rastreio de mudanças de
+	// dados básicos do perfil. Mudanças de banking (issue #463 — virão
+	// no Sprint 2) terão ação separada user.banking_updated com Metadata
+	// PII flag para mascaramento no frontend (#473).
+	audit.Record(ctx, audit.Entry{
+		Action:     "user.profile_updated",
+		EntityType: "auth",
+		EntityID:   accountID,
+		Before:     beforeSnap,
+		After: audit.Snapshot(acc.Individual,
+			"first_name", "last_name", "phone", "bio", "avatar_url",
+		),
+	})
+	return nil
 }
 
 func normalizePhone(phone string) string {
@@ -465,6 +530,16 @@ func (s *AuthService) VerifyOTP(ctx context.Context, contact, code string) (*aut
 		}
 	}
 	if err != nil {
+		// Audit auth.otp_failed (#468). Útil para detectar brute force
+		// no portal cliente. entity_id = contact (email/phone normalizado).
+		audit.Record(ctx, audit.Entry{
+			Action:     "auth.otp_failed",
+			EntityType: "auth",
+			EntityID:   strings.ToLower(strings.TrimSpace(contact)),
+			Metadata: map[string]any{
+				"reason": "invalid_or_expired",
+			},
+		})
 		return nil, errors.New("invalid or expired code")
 	}
 
@@ -504,6 +579,19 @@ func (s *AuthService) VerifyOTP(ctx context.Context, contact, code string) (*aut
 	if err != nil {
 		return nil, err
 	}
+
+	// Audit OTP login success (#468). Diferencia portal cliente (functional
+	// role cliente) das demais via metadata.
+	audit.Record(ctx, audit.Entry{
+		Action:     "auth.login_success",
+		EntityType: "auth",
+		EntityID:   sess.UserID,
+		Metadata: map[string]any{
+			"email":  sess.Email,
+			"method": "otp",
+			"portal": true,
+		},
+	})
 
 	return &auth.TokenPair{
 		AccessToken:  refreshed.AccessToken,
