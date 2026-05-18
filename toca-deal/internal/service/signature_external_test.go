@@ -79,6 +79,13 @@ func (f *fakeSignatureClient) GetByContract(_ context.Context, _, _ string) (*cl
 	return nil, nil
 }
 
+// RefreshSignedDocumentURL satisfies SignatureEnvelopeCreator. Default
+// returns "" — tests exercising the Phase 3 reconcile gap recovery
+// override the embedding struct with their own implementation.
+func (f *fakeSignatureClient) RefreshSignedDocumentURL(_ context.Context, _, _ string) (string, error) {
+	return "", nil
+}
+
 func sampleSignedContract() *contract.Contract {
 	return &contract.Contract{
 		ID:        "contract-1",

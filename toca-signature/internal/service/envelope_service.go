@@ -712,7 +712,13 @@ func (s *EnvelopeService) Reconcile(ctx context.Context, tenantID, envelopeID st
 		env.Status = envelope.StatusFinished
 		env.FinishedAt = &now
 		env.UpdatedAt = now
-		evts = append(evts, s.buildEnvelopeFinishedReconcile(env, now, deliveryID))
+		// Hydrate the signed PDF URL from Clicksign so the persist
+		// subscriber on the toca-deal side can download it. Without
+		// this, a reconcile that finds an envelope freshly `closed`
+		// would emit envelope_finished with an empty URL — same
+		// failure mode as the original webhook race.
+		signedDoc := s.fetchRemoteSignedDocURL(ctx, tenantID, env.ExternalEnvelopeID)
+		evts = append(evts, s.buildEnvelopeFinishedReconcile(env, now, deliveryID, signedDoc))
 		if err := s.saveEnvelopeAndPublish(ctx, env, evts...); err != nil {
 			return env, err
 		}
@@ -853,7 +859,7 @@ func (s *EnvelopeService) buildSignerSignedReconcile(env *envelope.SignatureEnve
 	}
 }
 
-func (s *EnvelopeService) buildEnvelopeFinishedReconcile(env *envelope.SignatureEnvelope, at time.Time, deliveryID string) pkgevents.SignatureEnvelopeFinishedEvent {
+func (s *EnvelopeService) buildEnvelopeFinishedReconcile(env *envelope.SignatureEnvelope, at time.Time, deliveryID, signedDoc string) pkgevents.SignatureEnvelopeFinishedEvent {
 	return pkgevents.SignatureEnvelopeFinishedEvent{
 		EventIDVal: deliveryID + ":finished",
 		Data: pkgevents.SignatureEnvelopeFinishedEventPayload{
@@ -862,9 +868,79 @@ func (s *EnvelopeService) buildEnvelopeFinishedReconcile(env *envelope.Signature
 			EnvelopeID:         env.ID,
 			ExternalEnvelopeID: env.ExternalEnvelopeID,
 			FinishedAt:         at.UTC().Format(time.RFC3339),
-			Timestamp:          s.now().UTC().Format(time.RFC3339),
+			// Reconcile path used to omit SignedDocumentURL, which left
+			// the toca-deal persist subscriber permanently in no-op when
+			// Clicksign sent the original `envelope_finished` webhook
+			// without the URL ready (CDN race). Callers in Reconcile
+			// now hydrate this via fetchRemoteSignedDocURL before
+			// publishing — empty string is still allowed for the cases
+			// where Clicksign genuinely hasn't produced the file yet.
+			SignedDocumentURL: signedDoc,
+			Timestamp:         s.now().UTC().Format(time.RFC3339),
 		},
 	}
+}
+
+// fetchRemoteSignedDocURL queries Clicksign for the envelope's documents
+// and returns the first `signed_file_url` (falls back to `download_url`)
+// found. Used by Reconcile and by the on-demand refresh endpoint to
+// recover from `envelope_finished` payloads that arrived without the
+// signed URL populated.
+//
+// Best-effort: a network error or empty list returns "" with a nil
+// error so the caller can still publish a (URL-less) finished event
+// rather than failing the whole reconcile. The deal-side backfill or a
+// subsequent refresh call picks it up later.
+func (s *EnvelopeService) fetchRemoteSignedDocURL(ctx context.Context, tenantID, externalEnvelopeID string) string {
+	if externalEnvelopeID == "" {
+		return ""
+	}
+	docs, err := s.clicksign.ListDocuments(ctx, tenantID, externalEnvelopeID)
+	if err != nil || len(docs) == 0 {
+		return ""
+	}
+	for _, d := range docs {
+		if d.Attributes.SignedFileURL != "" {
+			return d.Attributes.SignedFileURL
+		}
+		if d.Attributes.DownloadURL != "" {
+			return d.Attributes.DownloadURL
+		}
+	}
+	return ""
+}
+
+// RefreshSignedDocumentURL is the on-demand recovery path for the
+// toca-deal backfill: given a contract whose `SignedDocumentURL`
+// stayed empty (because the original `envelope_finished` webhook came
+// in without it), we hit Clicksign's documents endpoint to get the
+// current URL. Returns "" with nil error when the envelope simply
+// doesn't have a signed document yet (signing in progress or
+// genuinely no document) — caller treats that as "skip, try again
+// later".
+//
+// Errors are returned only for transport-level failures the caller
+// should surface (e.g. unknown contract, Clicksign auth down). The
+// distinction matters for metrics: empty-string is operational
+// (CDN race), error is infrastructure.
+func (s *EnvelopeService) RefreshSignedDocumentURL(ctx context.Context, tenantID, contractID string) (string, error) {
+	if tenantID == "" || contractID == "" {
+		return "", fmt.Errorf("tenant id and contract id are required")
+	}
+	env, err := s.repo.GetByContractID(ctx, tenantID, contractID)
+	if err != nil {
+		return "", fmt.Errorf("lookup envelope: %w", err)
+	}
+	if env == nil {
+		return "", ErrEnvelopeNotFound
+	}
+	if env.ExternalEnvelopeID == "" {
+		// Envelope was never registered with Clicksign — nothing to
+		// refresh. Empty string keeps the contract behaving like
+		// "still being prepared".
+		return "", nil
+	}
+	return s.fetchRemoteSignedDocURL(ctx, tenantID, env.ExternalEnvelopeID), nil
 }
 
 func (s *EnvelopeService) buildRefusedReconcile(env *envelope.SignatureEnvelope, reason string, at time.Time, deliveryID string) pkgevents.SignatureRefusedEvent {

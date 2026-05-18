@@ -73,6 +73,13 @@ func SetupRouter(cfg config.BaseConfig, pgDB *database.PostgresDB, deps Deps) *g
 	{
 		internal.GET("/envelopes/by-contract/:contractId", envelopeHandler.GetByContractInternal)
 		internal.POST("/envelopes/by-contract/:contractId", envelopeHandler.CreateForContractInternal)
+		// Refresh the cached signed-document URL by hitting Clicksign's
+		// `GET /envelopes/:id/documents`. Used by the toca-deal
+		// backfill (DocumentService.BackfillUnstoredSignedPDFs) to
+		// recover documents stuck because the original
+		// `envelope_finished` webhook came without the URL ready.
+		internal.POST("/envelopes/by-contract/:contractId/refresh-signed-url",
+			envelopeHandler.RefreshSignedDocumentURLInternal)
 	}
 
 	v1 := r.Group("/api/v1")
