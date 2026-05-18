@@ -200,7 +200,7 @@ func TestPersistSignedContractPDF_DownloadsAndStores(t *testing.T) {
 
 func TestPersistSignedContractPDF_IdempotentOnStorageKey(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		t.Errorf("HTTP should not be hit when StorageKey is already set")
+		t.Errorf("HTTP should not be hit when the signed PDF is already persisted")
 		w.WriteHeader(500)
 	}))
 	defer srv.Close()
@@ -213,7 +213,11 @@ func TestPersistSignedContractPDF_IdempotentOnStorageKey(t *testing.T) {
 			Category:   document.CategoryContrato,
 			Status:     document.StatusAssinado,
 			StorageKey: "already/uploaded.pdf",
-			FileURL:    "http://fake-storage/already/uploaded.pdf",
+			// FileType must be the PDF mime — só pula o download quando o
+			// row já carrega o PDF assinado. StorageKey != "" sozinho era
+			// o bug que causava o DOCX rascunho a contar como "persistido".
+			FileType: "application/pdf",
+			FileURL:  "http://fake-storage/already/uploaded.pdf",
 		}},
 	}
 	stor := &fakeStorage{}
@@ -224,6 +228,63 @@ func TestPersistSignedContractPDF_IdempotentOnStorageKey(t *testing.T) {
 	}
 	if stor.uploadCalls != 0 {
 		t.Errorf("Upload should not be called on idempotent re-run, got %d calls", stor.uploadCalls)
+	}
+}
+
+// TestPersistSignedContractPDF_ReplacesDocxDraftWithSignedPDF cobre o bug em
+// que o rascunho DOCX, persistido por UploadDocxForContract, era tratado
+// como "PDF assinado já persistido" pelo guarda de idempotência. O webhook
+// envelope_finished então não baixava o PDF e o usuário via o DOCX no
+// SuperDoc em vez do PDF da Clicksign.
+func TestPersistSignedContractPDF_ReplacesDocxDraftWithSignedPDF(t *testing.T) {
+	pdfBody := buildFakeSignedPDF("contract-1")
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/pdf")
+		_, _ = w.Write(pdfBody)
+	}))
+	defer srv.Close()
+
+	const docxKey = "tenant-1/contrato/abcd1234_rascunho-contract-1-deadbeef.docx"
+	const docxMime = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+	repo := &fakeDocumentRepo{
+		docs: []*document.Document{{
+			ID:         "doc-1",
+			TenantID:   "tenant-1",
+			ContractID: "contract-1",
+			Category:   document.CategoryContrato,
+			Status:     document.StatusPendenteAssinatura,
+			Name:       "Contrato deal-42",
+			StorageKey: docxKey,
+			FileType:   docxMime,
+			FileURL:    "http://fake-storage/" + docxKey,
+		}},
+	}
+	stor := &fakeStorage{}
+	svc := service.NewDocumentService(repo, stor)
+
+	if err := svc.PersistSignedContractPDF(context.Background(), "tenant-1", "contract-1", srv.URL); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if stor.uploadCalls != 1 {
+		t.Fatalf("Upload calls = %d, want 1 (DOCX must be replaced by signed PDF)", stor.uploadCalls)
+	}
+	got := repo.docs[0]
+	if got.FileType != "application/pdf" {
+		t.Errorf("FileType after persist = %q, want application/pdf", got.FileType)
+	}
+	if got.StorageKey == "" || got.StorageKey == docxKey {
+		t.Errorf("StorageKey should be replaced with the new PDF key, still = %q", got.StorageKey)
+	}
+	if got.Status != document.StatusAssinado {
+		t.Errorf("Status = %s, want assinado", got.Status)
+	}
+	sum := sha256.Sum256(pdfBody)
+	wantHash := hex.EncodeToString(sum[:])
+	if got.FileHash != wantHash {
+		t.Errorf("FileHash mismatch: got %q want %q", got.FileHash, wantHash)
+	}
+	if !strings.Contains(strings.ToLower(got.Name), "assinado") {
+		t.Errorf("expected name to contain 'assinado', got %q", got.Name)
 	}
 }
 
@@ -636,7 +697,10 @@ func TestBackfillUnstoredSignedPDFs_PicksUpFailedRows(t *testing.T) {
 				PersistenceStatus: document.PersistenceFailed,
 				LastPersistError:  "previous: download timeout",
 			},
-			// Already-stored doc — should not be reattempted.
+			// Already-stored doc — should not be reattempted. Carrega o PDF
+			// assinado (FileType=application/pdf), que é o invariante que
+			// o backfill agora usa para distinguir "PDF persistido" de
+			// "só o rascunho DOCX em storage".
 			{
 				ID:                "doc-ok",
 				TenantID:          "tenant-1",
@@ -644,6 +708,7 @@ func TestBackfillUnstoredSignedPDFs_PicksUpFailedRows(t *testing.T) {
 				Category:          document.CategoryContrato,
 				Status:            document.StatusAssinado,
 				StorageKey:        "tenant-1/contrato/cafe1234_already.pdf",
+				FileType:          "application/pdf",
 				PersistenceStatus: document.PersistenceStored,
 			},
 		},
@@ -670,6 +735,59 @@ func TestBackfillUnstoredSignedPDFs_PicksUpFailedRows(t *testing.T) {
 	stuck := repo.docs[0]
 	if stuck.PersistenceStatus != document.PersistenceStored {
 		t.Errorf("stuck doc should be PersistenceStored after backfill, got %q", stuck.PersistenceStatus)
+	}
+}
+
+// TestBackfillUnstoredSignedPDFs_ReprocessesDocxRows cobre contratos
+// pré-fix: o webhook envelope_finished promoveu Status para Assinado mas
+// PersistSignedContractPDF (com o guarda antigo) pulou o download e
+// deixou o DOCX no storage. Após o fix, o backfill deve reprocessar
+// essas rows e substituir o DOCX pelo PDF assinado.
+func TestBackfillUnstoredSignedPDFs_ReprocessesDocxRows(t *testing.T) {
+	pdfBody := buildFakeSignedPDF("contract-docx-stuck")
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/pdf")
+		_, _ = w.Write(pdfBody)
+	}))
+	defer srv.Close()
+
+	const docxKey = "tenant-1/contrato/abcd1234_rascunho-contract-docx-stuck-deadbeef.docx"
+	const docxMime = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+	repo := &fakeDocumentRepo{
+		docs: []*document.Document{{
+			ID:                "doc-docx-stuck",
+			TenantID:          "tenant-1",
+			ContractID:        "contract-docx-stuck",
+			Category:          document.CategoryContrato,
+			Status:            document.StatusAssinado,
+			StorageKey:        docxKey,
+			FileType:          docxMime,
+			PersistenceStatus: document.PersistenceStored,
+			Name:              "Contrato deal-99",
+		}},
+	}
+	stor := &fakeStorage{}
+	svc := service.NewDocumentService(repo, stor)
+	svc.SetContractLookup(&fakeContractLookupSigned{
+		signedURLByContract: map[string]string{"contract-docx-stuck": srv.URL},
+	})
+
+	stats, err := svc.BackfillUnstoredSignedPDFs(context.Background(), "tenant-1")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if stats.Reattempted != 1 || stats.Succeeded != 1 {
+		t.Errorf("expected 1 reattempt + 1 success, got %+v", stats)
+	}
+	if stor.uploadCalls != 1 {
+		t.Errorf("Upload calls = %d, want 1 (DOCX must be replaced by signed PDF)", stor.uploadCalls)
+	}
+	got := repo.docs[0]
+	if got.FileType != "application/pdf" {
+		t.Errorf("FileType after backfill = %q, want application/pdf", got.FileType)
+	}
+	if got.StorageKey == "" || got.StorageKey == docxKey {
+		t.Errorf("StorageKey should be replaced with the new PDF key, still = %q", got.StorageKey)
 	}
 }
 
