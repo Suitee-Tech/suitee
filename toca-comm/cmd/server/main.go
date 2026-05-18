@@ -69,7 +69,7 @@ func main() {
 	hub := service.NewHub()
 	go hub.Run()
 
-	wsHandler := handlers.NewWebSocketHandler(hub)
+	wsHandler := handlers.NewWebSocketHandler(hub, cfg.CORS.AllowedOrigins)
 
 	// Setup Storage
 	storageService, err := storage.NewFromEnv()
