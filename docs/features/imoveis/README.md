@@ -1,0 +1,35 @@
+# Imóveis & Captações — BDD
+
+Cadastro e gestão do portfólio de imóveis (estoque) e o pipeline dedicado de
+captação (relação proprietário → imóvel publicado).
+
+## Rotas cobertas
+
+- `/imoveis` — listagem geral do estoque com filtros por status.
+  → [properties-list.feature](./properties-list.feature)
+- `/imoveis/:id` — detalhe completo do imóvel (galeria, financeiro, performance).
+  → [property-detail.feature](./property-detail.feature)
+- `/captacoes` — pipeline de captação (kanban e lista).
+  → [captacoes.feature](./captacoes.feature)
+
+## Permissões relevantes
+
+- `properties:read`, `properties:write`, `properties:delete`, `properties:publish`.
+- `properties:capture` (referenciada na rota `/captacoes`).
+- `documents:read/write` para a aba de documentação.
+- `deals:read` para a sidebar de negócios vinculados.
+
+## Integrações relevantes
+
+- **Supabase Storage** — imagens e vídeos do imóvel.
+- **Portais externos** — publicação automática quando status = "Anunciado".
+- **Geocoding / mapas** — coordenadas do imóvel para o mapa.
+- **CRM** — leads interessados aparecem na sidebar.
+
+## Pendências para drill-down (próxima rodada)
+
+- Detalhar passos por cenário (mensagens, validações, payloads).
+- Wizard de captação completo (`CaptacaoWizard`) com todos os passos.
+- Cenários de publicação multi-portal e desfazer publicação.
+- Cenários de performance web (visualizações, leads gerados, conversão).
+- Cenários de mídia (ordenação, capa, vídeo, tour 360).
