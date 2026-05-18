@@ -53,6 +53,9 @@ func (m *chargeListMockRepo) List(_ context.Context, tenantID, contractID, statu
 func (m *chargeListMockRepo) ListByPartyIDs(_ context.Context, _ string, _ []string, _, _ string, _, _ int64) ([]*charge.Charge, int64, error) {
 	return nil, 0, nil
 }
+func (m *chargeListMockRepo) ListByLeadIDs(_ context.Context, _ string, _ []string, _, _ string, _, _ int64) ([]*charge.Charge, int64, error) {
+	return nil, 0, nil
+}
 func (m *chargeListMockRepo) Search(_ context.Context, _ string, _ charge.SearchFilter) ([]*charge.Charge, int64, error) {
 	return nil, 0, nil
 }

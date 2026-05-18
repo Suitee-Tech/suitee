@@ -45,6 +45,9 @@ func (m *mockChargeRepo) List(ctx context.Context, tenantID, contractID, status,
 func (m *mockChargeRepo) ListByPartyIDs(ctx context.Context, tenantID string, partyIDs []string, status, referenceMonth string, limit, offset int64) ([]*charge.Charge, int64, error) {
 	return m.charges, m.total, m.listErr
 }
+func (m *mockChargeRepo) ListByLeadIDs(ctx context.Context, tenantID string, leadIDs []string, status, referenceMonth string, limit, offset int64) ([]*charge.Charge, int64, error) {
+	return m.charges, m.total, m.listErr
+}
 func (m *mockChargeRepo) Search(ctx context.Context, tenantID string, filter charge.SearchFilter) ([]*charge.Charge, int64, error) {
 	return m.charges, m.total, m.listErr
 }
