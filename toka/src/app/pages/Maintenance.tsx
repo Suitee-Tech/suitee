@@ -28,7 +28,8 @@ import { EmptyState } from "../components/ui/EmptyState";
 import { Skeleton } from "../components/ui/skeleton";
 import { useIsMobile } from "../components/ui/use-mobile";
 import { useCRM } from "../context/CRMContext";
-import type { MaintenanceTicket } from "../services/maintenance.service";
+import type { MaintenanceTicket, PayerRole } from "../services/maintenance.service";
+import { maintenanceService } from "../services/maintenance.service";
 import { AuditTrailPanel } from "../components/AuditTrailPanel";
 import { Popover, PopoverContent, PopoverTrigger } from "../components/ui/popover";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "../components/ui/command";
@@ -62,6 +63,11 @@ export function Maintenance() {
  // Form states for Cobrança
  const [cobrancaValor, setCobrancaValor] = useState<number | null>(null);
  const [cobrancaDesc, setCobrancaDesc] = useState('');
+ // PayerRole maps to the radio buttons. Default to "tenant" since that's
+ // the radio pre-checked in the UI. "shared" is the avulsa flow — the
+ // backend creates the charge but doesn't attach it to the rental boleto.
+ const [cobrancaPayerRole, setCobrancaPayerRole] = useState<PayerRole>('tenant');
+ const [cobrancaSubmitting, setCobrancaSubmitting] = useState(false);
 
  const openModal = (type: ModalState, item?: MaintenanceTicket) => {
  if (item) setSelectedItem(item);
@@ -69,6 +75,7 @@ export function Maintenance() {
  if (type === 'cobranca') {
   setCobrancaValor(null);
   setCobrancaDesc('');
+  setCobrancaPayerRole('tenant');
  }
  setActiveModal(type);
  };
@@ -78,19 +85,39 @@ export function Maintenance() {
  setTimeout(() => setSelectedItem(null), 300);
  };
 
- const handleCreateCobranca = () => {
+ const handleCreateCobranca = async () => {
  if (!selectedItem || cobrancaValor === null) return;
+ setCobrancaSubmitting(true);
+
+ try {
+ // Backend pipeline: PUT /maintenance/:id propagates payer_role +
+ // estimated_cost, then PATCH /maintenance/:id/status = Concluído fires
+ // both maintenance.requested and maintenance.completed so toca-financial
+ // creates the Charge. We mirror it locally via addTransaction for the
+ // optimistic UI; the polling refresh will reconcile.
+ await maintenanceService.update(selectedItem.id, {
+ payer_role: cobrancaPayerRole,
+ estimated_cost: cobrancaValor,
+ actual_cost: cobrancaValor,
+ });
+ await maintenanceService.changeStatus(selectedItem.id, 'Concluído');
 
  addTransaction({
  id: `TR-${Math.floor(Math.random() * 10000).toString().padStart(4, '0')}`,
  contractId: selectedItem.contract_id,
  type: 'despesa',
  description: cobrancaDesc || `Serviço de ${selectedItem.category} - OS ${selectedItem.id}`,
-  value: cobrancaValor,
+ value: cobrancaValor,
  date: new Date().toISOString().split('T')[0],
- status: 'Pendente'
+ status: 'Pendente',
  });
+ await reloadTickets();
  closeModal();
+ } catch (err) {
+ console.error('Failed to record maintenance billing', err);
+ } finally {
+ setCobrancaSubmitting(false);
+ }
  };
 
  const getStatusStyle = (status: string) => {
@@ -783,7 +810,14 @@ export function Maintenance() {
  <label className="block text-sm font-bold text-foreground mb-1.5">Responsabilidade Financeira *</label>
 
  <label className="flex items-start gap-3 p-4 bg-card border border-border rounded-xl cursor-pointer hover:border-primary-600 transition-colors group">
- <input type="radio" name="charge_target" className="mt-0.5 text-primary-600 focus:ring-primary-600 border-border" defaultChecked />
+ <input
+ type="radio"
+ name="charge_target"
+ value="tenant"
+ checked={cobrancaPayerRole === 'tenant'}
+ onChange={() => setCobrancaPayerRole('tenant')}
+ className="mt-0.5 text-primary-600 focus:ring-primary-600 border-border"
+ />
  <div>
  <span className="block text-sm font-bold text-foreground group-hover:text-primary-700">Cobrar do Inquilino</span>
  <span className="block text-xs text-muted-foreground mt-1">Adicionar valor ao próximo boleto de aluguel (Contrato: {selectedItem.contract_id})</span>
@@ -791,7 +825,14 @@ export function Maintenance() {
  </label>
 
  <label className="flex items-start gap-3 p-4 bg-card border border-border rounded-xl cursor-pointer hover:border-primary-600 transition-colors group">
- <input type="radio" name="charge_target" className="mt-0.5 text-primary-600 focus:ring-primary-600 border-border" />
+ <input
+ type="radio"
+ name="charge_target"
+ value="owner"
+ checked={cobrancaPayerRole === 'owner'}
+ onChange={() => setCobrancaPayerRole('owner')}
+ className="mt-0.5 text-primary-600 focus:ring-primary-600 border-border"
+ />
  <div>
  <span className="block text-sm font-bold text-foreground group-hover:text-primary-700">Descontar do Proprietário</span>
  <span className="block text-xs text-muted-foreground mt-1">Deduzir valor no próximo repasse "Automático" do proprietário.</span>
@@ -799,7 +840,14 @@ export function Maintenance() {
  </label>
 
  <label className="flex items-start gap-3 p-4 bg-card border border-border rounded-xl cursor-pointer hover:border-primary-600 transition-colors group">
- <input type="radio" name="charge_target" className="mt-0.5 text-primary-600 focus:ring-primary-600 border-border" />
+ <input
+ type="radio"
+ name="charge_target"
+ value="shared"
+ checked={cobrancaPayerRole === 'shared'}
+ onChange={() => setCobrancaPayerRole('shared')}
+ className="mt-0.5 text-primary-600 focus:ring-primary-600 border-border"
+ />
  <div>
  <span className="block text-sm font-bold text-foreground group-hover:text-primary-700">Cobrança Avulsa</span>
  <span className="block text-xs text-muted-foreground mt-1">Gerar link de pagamento/Pix avulso não vinculado ao aluguel.</span>
@@ -825,9 +873,10 @@ export function Maintenance() {
  </button>
  <button
  onClick={handleCreateCobranca}
- className="flex-2 px-4 py-2.5 bg-primary-600 text-white text-sm font-bold rounded-xl hover:bg-primary-700 transition-colors shadow-md flex items-center justify-center gap-2"
+ disabled={cobrancaSubmitting || cobrancaValor === null}
+ className="flex-2 px-4 py-2.5 bg-primary-600 text-white text-sm font-bold rounded-xl hover:bg-primary-700 transition-colors shadow-md flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
  >
- <DollarSign className="w-4 h-4" /> Lançar no Financeiro
+ <DollarSign className="w-4 h-4" /> {cobrancaSubmitting ? 'Lançando...' : 'Lançar no Financeiro'}
  </button>
  </div>
  </>

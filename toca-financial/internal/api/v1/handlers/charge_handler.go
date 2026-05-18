@@ -27,6 +27,35 @@ func NewChargeHandler(service *service.ChargeService) *ChargeHandler {
 	return &ChargeHandler{service: service}
 }
 
+// SecurityDepositBalance handles GET /contracts/:id/security-deposit-balance.
+// The Held query parameter carries the caução amount from the Contract
+// (front office passes it through after fetching the contract). Keeping
+// the value in the request avoids a circular service call into toca-deal.
+func (h *ChargeHandler) SecurityDepositBalance(c *gin.Context) {
+	ctx := c.Request.Context()
+	tenantID, err := context.GetTenantID(ctx)
+	if err != nil {
+		response.Forbidden(c, "tenant context required")
+		return
+	}
+	contractID := c.Param("id")
+	if strings.TrimSpace(contractID) == "" {
+		response.ValidationError(c, "contract id is required")
+		return
+	}
+	heldRaw := c.DefaultQuery("held", "0")
+	held, err := strconv.ParseFloat(heldRaw, 64)
+	if err != nil {
+		held = 0
+	}
+	balance, err := h.service.ComputeSecurityDepositBalance(ctx, tenantID, contractID, held)
+	if err != nil {
+		response.InternalServerError(c, err.Error())
+		return
+	}
+	response.Success(c, "Security deposit balance retrieved successfully", balance)
+}
+
 type CreateChargeRequest struct {
 	ContractID     string            `json:"contract_id" binding:"required"`
 	TenantPartyID  string            `json:"tenant_party_id" binding:"required"`
