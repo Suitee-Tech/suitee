@@ -29,6 +29,14 @@ type Repository interface {
 	// YYYY-MM-DD comparison). Powers the daily auto-readjust scheduler;
 	// uses the service pool because the sweep needs to cover every tenant.
 	ListAutoAdjustDue(ctx context.Context, today time.Time) ([]*Contract, error)
+	// ListMissingCRMSnapshot returns every non-deleted contract whose
+	// denormalized CRM snapshot is incomplete — at least one of client,
+	// property_id, customer_id, or value is empty/zero. Cross-tenant; the
+	// snapshot backfill cmd iterates all tenants in one pass and reloads
+	// each contract's deal in the proper tenant scope before persisting.
+	// Optional flag tenantID, when non-empty, narrows the sweep to that
+	// tenant only (supports per-tenant rollout).
+	ListMissingCRMSnapshot(ctx context.Context, tenantID string) ([]*Contract, error)
 }
 
 type TemplateRepository interface {

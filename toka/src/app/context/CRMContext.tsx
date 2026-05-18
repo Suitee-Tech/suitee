@@ -1131,19 +1131,12 @@ export function CRMProvider({ children }: { children: ReactNode }) {
 
  // Extract details
  const signers = deal.signers || [];
- const brokers = deal.broker_participations || [];
- const commissionPct = deal.commission || 6;
- const dealValue = deal.value || 0;
- const propertyId = deal.property_id;
- const ownerId = deal.owner_id;
- const clientId = deal.customer_id; // Mapping to tenant_party_id
 
- // 1. Create Contract
+ // 1. Create Contract — CRM snapshot (client, property_id, value, commission_pct,
+ // customer_id) is derived server-side from the Deal. The old payload forwarded
+ // customer_id (a UUID) into `client`, producing rows with no readable name.
  const contractData = data || {
  deal_id: dealId,
- property_id: propertyId,
- client: clientId,
- value: dealValue,
  type: deal.type === 'SALE' ? 'venda' : 'locacao',
  signatories: signers.map((s: any) => ({
  id: s.id,
@@ -1154,7 +1147,6 @@ export function CRMProvider({ children }: { children: ReactNode }) {
  })),
  content: `Contrato de ${deal.type === 'SALE' ? 'Venda e Compra' : 'Locação'} referente ao imóvel...`,
  start_date: new Date().toISOString(),
- commission_pct: commissionPct,
  status: 'ACTIVE' // Start as active for simplicity in this flow
  };
 
