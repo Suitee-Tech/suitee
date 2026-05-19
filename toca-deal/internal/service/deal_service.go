@@ -1243,6 +1243,10 @@ func (s *DealService) AddMyTicketComment(ctx context.Context, accountID, email, 
 		Visibility:  "public",
 		Content:     strings.TrimSpace(req.Content),
 		Attachments: req.Attachments,
+		// Issue #453: idempotency token propaga do portal para o ops.
+		// Frontend gera UUID v4 por clique no botão "Enviar"; retry de
+		// rede com o mesmo crid retorna o existing em vez de duplicar.
+		ClientRequestID: strings.TrimSpace(req.ClientRequestID),
 	})
 	if err != nil {
 		return nil, err
