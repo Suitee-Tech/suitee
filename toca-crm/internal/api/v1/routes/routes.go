@@ -52,6 +52,11 @@ func SetupRouter(workerCtx context.Context, cfg config.BaseConfig, pgDB *databas
 	auditRepo := repository.NewRouletteAuditPostgresRepository(pgDB)
 	brokerRepo := repository.NewBrokerPostgresRepository(pgDB)
 	leadService := service.NewLeadService(leadRepo, rouletteRepo, historyRepo, brokerRepo, eventBus, pgDB)
+	// Issue #415 — wire CoreClient so MatchProperties pode listar imóveis
+	// disponíveis. Quando CORE_SERVICE_URL não está setado, o client
+	// devolve erro descritivo no Search; o handler GET /leads/:id/matched-properties
+	// responde 500 com a causa.
+	leadService.WithPropertyClient(clients.NewCoreClient())
 	rouletteService := service.NewLeadRouletteService(leadRepo, rouletteRepo, historyRepo, brokerRepo, eventBus, auditRepo)
 	slaService := service.NewLeadSLAService(leadRepo, rouletteRepo, brokerRepo, eventBus, auditRepo)
 	leadHandler := handlers.NewLeadHandler(leadService, rouletteService, slaService)
@@ -136,6 +141,14 @@ func SetupRouter(workerCtx context.Context, cfg config.BaseConfig, pgDB *databas
 		// corretor aceite lead de outro).
 		leadsProtected.POST("/:id/accept-assignment", auth.RequirePermission(permissionProvider, "leads:write"), leadHandler.AcceptAssignment)
 		leadsProtected.POST("/:id/reject-assignment", auth.RequirePermission(permissionProvider, "leads:write"), leadHandler.RejectAssignment)
+
+		// Match Properties / Cruzamento Inteligente (#415). Devolve
+		// imóveis disponíveis rankeados por compatibilidade com o
+		// property_interest do lead. Permission leads:read porque o
+		// caller só precisa ler o lead — a chamada interna para
+		// /properties já é gated por properties:read no toca-core via
+		// JWT herdado.
+		leadsProtected.GET("/:id/matched-properties", auth.RequirePermission(permissionProvider, "leads:read"), leadHandler.GetMatchedProperties)
 	}
 
 	// Brokers: single registration, reused across properties, leads, and deals

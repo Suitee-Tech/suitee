@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -1275,4 +1276,54 @@ func (h *LeadHandler) RejectAssignment(c *gin.Context) {
 	}
 
 	response.Success(c, "Lead rejection recorded", dto.MapLeadToDTO(l))
+}
+
+// GetMatchedProperties godoc
+//
+// @Summary      Match Properties (cruzamento inteligente)
+// @Description  Devolve imóveis disponíveis que batem com as preferências do lead, rankeados por score (faixa de preço, localização, área, quartos). Issue #415.
+// @Tags         leads
+// @Accept       json
+// @Produce      json
+// @Security     BearerAuth
+// @Param        id path string true "Lead ID"
+// @Param        limit query int false "Max matches (default 10, cap 100)"
+// @Success      200  {object}  response.Response{data=[]service.MatchedProperty}
+// @Failure      403  {object}  response.Response  "tenant context required"
+// @Failure      404  {object}  response.Response  "lead not found"
+// @Failure      422  {object}  response.Response  "lead has no preferences"
+// @Failure      500  {object}  response.Response
+// @Router       /leads/{id}/matched-properties [get]
+func (h *LeadHandler) GetMatchedProperties(c *gin.Context) {
+	id := c.Param("id")
+	tenantID, err := context.GetTenantID(c.Request.Context())
+	if err != nil {
+		response.Forbidden(c, "tenant context required")
+		return
+	}
+
+	limit := 10
+	if v := c.Query("limit"); v != "" {
+		if parsed, perr := strconv.Atoi(v); perr == nil {
+			limit = parsed
+		}
+	}
+
+	matches, err := h.service.MatchProperties(c.Request.Context(), tenantID, id, limit)
+	if err != nil {
+		msg := err.Error()
+		switch {
+		case errors.Is(err, service.ErrLeadHasNoPreferences):
+			// 422: dado precisa ser corrigido antes do match fazer sentido.
+			response.UnprocessableEntity(c, msg)
+			return
+		case msg == "lead not found":
+			response.NotFound(c, msg)
+			return
+		}
+		response.InternalServerError(c, msg)
+		return
+	}
+
+	response.Success(c, "Matched properties retrieved", matches)
 }

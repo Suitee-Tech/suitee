@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/url"
 	"os"
+	"strconv"
 	"time"
 
 	appCtx "github.com/oginoino/toca/pkg/context"
@@ -95,4 +97,211 @@ func (c *CoreClient) GetMyPermissions(ctx context.Context) (*MyPermissions, erro
 	}
 
 	return &out, nil
+}
+
+// PropertyDTO é uma projeção enxuta do core.Property usada por outros
+// serviços via CoreClient — carrega só os campos que o match scoring
+// (#415) e a renderização de "Sugestões para esse cliente" precisam.
+// Mantemos os nomes JSON alinhados ao que o backend já serializa, mas o
+// shape interno é flat (sem aninhar Pricing/Areas/Features) para o
+// caller consumir sem ter que importar o pacote inteiro do toca-core.
+type PropertyDTO struct {
+	ID            string  `json:"id"`
+	DisplayID     string  `json:"display_id,omitempty"`
+	Title         string  `json:"title"`
+	PropertyType  string  `json:"property_type"`
+	ListingType   string  `json:"listing_type"`
+	Status        string  `json:"status,omitempty"`
+
+	// Address — flat para facilitar matching/render.
+	Street       string `json:"street,omitempty"`
+	Neighborhood string `json:"neighborhood,omitempty"`
+	City         string `json:"city,omitempty"`
+	State        string `json:"state,omitempty"`
+
+	// Pricing — só os "current_amount" que importam pro score.
+	// Pode vir 0 quando o imóvel não tem o preço daquele tipo (ex.: só locação).
+	SalePrice float64 `json:"sale_price,omitempty"`
+	RentPrice float64 `json:"rent_price,omitempty"`
+	CondoFee  float64 `json:"condo_fee,omitempty"`
+
+	// Areas — total_area_m2.
+	AreaTotal float64 `json:"area_total,omitempty"`
+
+	// Features — só os campos do score (bedrooms) + extras para
+	// render no card de sugestão (bathrooms, parking).
+	Bedrooms      int `json:"bedrooms,omitempty"`
+	Bathrooms     int `json:"bathrooms,omitempty"`
+	ParkingSpaces int `json:"parking_spaces,omitempty"`
+
+	// Media — só a thumbnail principal. O frontend pode pedir mais
+	// fotos via GET /properties/:id quando o usuário clicar no card.
+	ThumbnailURL string `json:"thumbnail_url,omitempty"`
+}
+
+// PropertyFilterDTO espelha os query params do GET /api/v1/properties
+// que o CoreClient suporta. Subset do core.PropertyFilter — só os
+// campos que o caller (LeadService.MatchProperties em toca-crm) precisa
+// para filtrar candidatos. Limit/Offset paginam o pool.
+type PropertyFilterDTO struct {
+	TenantID    string
+	ListingType string // "sale" | "rent" | ""
+	MinPrice    *float64
+	MaxPrice    *float64
+	Limit       int64
+	Offset      int64
+}
+
+// SearchProperties chama GET /api/v1/properties com filtros do caller.
+// Usa o JWT do contexto (mesmo padrão de GetMyPermissions) — assim a
+// chamada herda a permission do usuário que está pedindo o match
+// (`properties:read`), sem precisar de internal-key.
+//
+// O backend devolve a Property "rica" (com address aninhado, pricing
+// aninhado, etc.). Mapeamos para PropertyDTO enxuto na função abaixo —
+// caller não precisa lidar com o JSON complexo do core.
+func (c *CoreClient) SearchProperties(ctx context.Context, filter PropertyFilterDTO) ([]PropertyDTO, error) {
+	if c.BaseURL == "" {
+		return nil, fmt.Errorf("CORE_SERVICE_URL is not set")
+	}
+	token, err := appCtx.GetAuthToken(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("auth token required: %w", err)
+	}
+
+	q := url.Values{}
+	if filter.ListingType != "" {
+		q.Set("listing_type", filter.ListingType)
+	}
+	if filter.MinPrice != nil {
+		q.Set("min_price", strconv.FormatFloat(*filter.MinPrice, 'f', 2, 64))
+	}
+	if filter.MaxPrice != nil {
+		q.Set("max_price", strconv.FormatFloat(*filter.MaxPrice, 'f', 2, 64))
+	}
+	limit := filter.Limit
+	if limit <= 0 {
+		limit = 50
+	}
+	q.Set("limit", strconv.FormatInt(limit, 10))
+	q.Set("offset", strconv.FormatInt(filter.Offset, 10))
+	// "status" filter: o backend hoje aceita statuses de muitos tipos;
+	// para match queremos só os "ainda disponíveis" — published e in_portfolio
+	// são os mais relevantes. Sem filtro server-side ainda, o frontend
+	// pode trazer todos e o score natural elimina os irrelevantes.
+
+	endpoint := fmt.Sprintf("%s/api/v1/properties?%s", c.BaseURL, q.Encode())
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
+	otel.GetTextMapPropagator().Inject(ctx, propagation.HeaderCarrier(req.Header))
+
+	resp, err := c.HTTPClient.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("core search request: %w", err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("core /properties returned status %d", resp.StatusCode)
+	}
+
+	// O endpoint é paginado: { "data": [...], "page", "limit", "total" }.
+	// Cada Property tem campos aninhados — Address, Pricing, Areas,
+	// Features. Decodificamos no formato bruto e mapeamos para o DTO
+	// enxuto. O struct anônimo abaixo casa só os campos que importam.
+	var raw struct {
+		Data []rawProperty `json:"data"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&raw); err != nil {
+		return nil, fmt.Errorf("decode core /properties: %w", err)
+	}
+	out := make([]PropertyDTO, 0, len(raw.Data))
+	for _, p := range raw.Data {
+		out = append(out, p.toDTO())
+	}
+	return out, nil
+}
+
+// rawProperty espelha o JSON do core.Property só o suficiente pra
+// extrair o que o DTO precisa. Internal type — não exportado.
+type rawProperty struct {
+	ID           string `json:"id"`
+	DisplayID    string `json:"display_id"`
+	Title        string `json:"title"`
+	Status       string `json:"status"`
+	PropertyType string `json:"property_type"`
+	ListingType  string `json:"listing_type"`
+	Address      struct {
+		Street       string `json:"street"`
+		Neighborhood string `json:"neighborhood"`
+		City         string `json:"city"`
+		State        string `json:"state"`
+	} `json:"address"`
+	Pricing struct {
+		SalePrice      *rawMoney `json:"sale_price,omitempty"`
+		RentPrice      *rawMoney `json:"rent_price,omitempty"`
+		CondominiumFee *rawMoney `json:"condominium_fee,omitempty"`
+	} `json:"pricing"`
+	Areas struct {
+		TotalAreaM2 float64 `json:"total_area_m2"`
+	} `json:"areas"`
+	Features struct {
+		Bedrooms      *int `json:"bedrooms"`
+		Bathrooms     *int `json:"bathrooms"`
+		ParkingSpaces *int `json:"parking_spaces"`
+	} `json:"features"`
+	Media struct {
+		// thumbnail can come from a few different fields depending on the
+		// upload pipeline — try the most common one and fall back to
+		// the first image URL.
+		ThumbnailURL string   `json:"thumbnail_url,omitempty"`
+		Images       []string `json:"images,omitempty"`
+	} `json:"media,omitempty"`
+}
+
+type rawMoney struct {
+	CurrentAmount float64 `json:"current_amount"`
+}
+
+func (r rawProperty) toDTO() PropertyDTO {
+	dto := PropertyDTO{
+		ID:           r.ID,
+		DisplayID:    r.DisplayID,
+		Title:        r.Title,
+		Status:       r.Status,
+		PropertyType: r.PropertyType,
+		ListingType:  r.ListingType,
+		Street:       r.Address.Street,
+		Neighborhood: r.Address.Neighborhood,
+		City:         r.Address.City,
+		State:        r.Address.State,
+		AreaTotal:    r.Areas.TotalAreaM2,
+	}
+	if r.Pricing.SalePrice != nil {
+		dto.SalePrice = r.Pricing.SalePrice.CurrentAmount
+	}
+	if r.Pricing.RentPrice != nil {
+		dto.RentPrice = r.Pricing.RentPrice.CurrentAmount
+	}
+	if r.Pricing.CondominiumFee != nil {
+		dto.CondoFee = r.Pricing.CondominiumFee.CurrentAmount
+	}
+	if r.Features.Bedrooms != nil {
+		dto.Bedrooms = *r.Features.Bedrooms
+	}
+	if r.Features.Bathrooms != nil {
+		dto.Bathrooms = *r.Features.Bathrooms
+	}
+	if r.Features.ParkingSpaces != nil {
+		dto.ParkingSpaces = *r.Features.ParkingSpaces
+	}
+	if r.Media.ThumbnailURL != "" {
+		dto.ThumbnailURL = r.Media.ThumbnailURL
+	} else if len(r.Media.Images) > 0 {
+		dto.ThumbnailURL = r.Media.Images[0]
+	}
+	return dto
 }
