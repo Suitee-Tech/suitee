@@ -217,7 +217,7 @@ type FindingPhotoUpload struct {
 }
 
 // UploadFindingPhotos processa e armazena fotos para uma Finding
-// específica de uma Inspection. Issue #440.
+// específica de uma Inspection. Issue #440 + #440-followup (thumbs).
 //
 // Caminho:
 //  1. Carrega Inspection + valida tenant
@@ -227,15 +227,26 @@ type FindingPhotoUpload struct {
 //     - Valida content-type
 //     - ProcessImage (resize 1920px/q85) — falha individual loga e segue
 //     - Upload para bucket toca-inspections sob path tenants/{tenant_id}/inspections/{id}/{finding_id}/{uuid}.jpg
+//     - Gera + upload de thumbnail (320px/q75) com sufixo _thumb.jpg
+//       Falha do thumb não afeta a foto principal — fica vazio.
 //     - Acumula URL pública no result
-//  5. Atualiza Finding.Photos com novas URLs e persiste a Inspection
+//  5. Atualiza Finding.Photos + Finding.Thumbnails (parallel arrays) e
+//     persiste a Inspection
 //  6. audit.Record com inspection_id, finding_id, foto count e actor
 //
+// UploadFindingPhotosResult espelha o que vai no response HTTP — URLs
+// principais + thumbnail URLs em arrays parallel. Thumbnail vazio ("")
+// num índice sinaliza fallback p/ Photos[i] no cliente.
+type UploadFindingPhotosResult struct {
+	URLs      []string
+	Thumbnails []string
+}
+
 // Retorna a slice de URLs adicionadas (ordem preserva o input). Erros
 // "totais" (storage nil, inspection não encontrada) interrompem a
 // operação; erros "parciais" (uma foto falhou no decode/upload) são
 // loggados mas as outras seguem.
-func (s *InspectionService) UploadFindingPhotos(ctx context.Context, tenantID, inspectionID, findingID, actorID, actorName string, uploads []FindingPhotoUpload) ([]string, error) {
+func (s *InspectionService) UploadFindingPhotos(ctx context.Context, tenantID, inspectionID, findingID, actorID, actorName string, uploads []FindingPhotoUpload) (*UploadFindingPhotosResult, error) {
 	if s.storage == nil {
 		return nil, errors.New("storage service not configured")
 	}
@@ -267,6 +278,7 @@ func (s *InspectionService) UploadFindingPhotos(ctx context.Context, tenantID, i
 	}
 
 	urls := make([]string, 0, len(uploads))
+	thumbURLs := make([]string, 0, len(uploads))
 	for i, up := range uploads {
 		if !isAcceptedImageContentType(up.ContentType) {
 			log.Printf("[inspection upload] skip photo #%d for finding %s: unsupported content type %q", i, findingID, up.ContentType)
@@ -284,18 +296,51 @@ func (s *InspectionService) UploadFindingPhotos(ctx context.Context, tenantID, i
 		// Tenant_id no prefixo permite policy de IAM/RLS por bucket
 		// shared (tenant não enxerga pasta de outro) sem precisar de
 		// um bucket por tenant — custoso no S3/Supabase.
+		photoUUID := uuid.New().String()
 		objectName := path.Join(
 			"tenants", sanitize(tenantID),
 			"inspections", sanitize(inspectionID),
 			sanitize(findingID),
-			uuid.New().String()+".jpg",
+			photoUUID+".jpg",
 		)
 		url, uerr := s.storage.Upload(ctx, InspectionBucket, objectName, "image/jpeg", bytes.NewReader(processed))
 		if uerr != nil {
 			log.Printf("[inspection upload] storage upload failed for finding %s: %v", findingID, uerr)
 			continue
 		}
+
+		// Thumbnail (320px JPEG q75) — gerado a partir dos bytes
+		// ORIGINAIS (não do processed, que já foi shrinked para 1920px
+		// — re-shrinkar quadrado quadrado seria custo extra sem ganho).
+		// Issue #440 follow-up: thumbnails síncronos no upload.
+		//
+		// Stored sob nome <uuid>_thumb.jpg no mesmo prefixo, mantendo
+		// o pair photo↔thumb encontrável via prefix listing.
+		//
+		// Falha do thumbnail NÃO derruba o upload da foto principal:
+		// o frontend tem fallback graceful para Photos[i] quando
+		// Thumbnails[i] está vazio. Log + thumb vazio.
+		thumbProcessed, _, _, terr := storage.ProcessImage(up.RawBytes, storage.DefaultThumbnailOptions)
+		var thumbURL string
+		if terr != nil {
+			log.Printf("[inspection upload] thumbnail process failed for finding %s photo %s: %v (continuing without thumb)", findingID, photoUUID, terr)
+		} else {
+			thumbObjectName := path.Join(
+				"tenants", sanitize(tenantID),
+				"inspections", sanitize(inspectionID),
+				sanitize(findingID),
+				photoUUID+"_thumb.jpg",
+			)
+			tURL, terr2 := s.storage.Upload(ctx, InspectionBucket, thumbObjectName, "image/jpeg", bytes.NewReader(thumbProcessed))
+			if terr2 != nil {
+				log.Printf("[inspection upload] thumbnail upload failed for finding %s photo %s: %v (continuing without thumb)", findingID, photoUUID, terr2)
+			} else {
+				thumbURL = tURL
+			}
+		}
+
 		urls = append(urls, url)
+		thumbURLs = append(thumbURLs, thumbURL) // parallel array; "" quando o thumb falhou
 	}
 
 	if len(urls) == 0 {
@@ -303,14 +348,25 @@ func (s *InspectionService) UploadFindingPhotos(ctx context.Context, tenantID, i
 	}
 
 	insp.Findings[idx].Photos = append(insp.Findings[idx].Photos, urls...)
+	// Garante que Thumbnails é parallel a Photos: alguns índices podem
+	// ser "" quando a geração do thumb falhou, mas o slice tem o mesmo
+	// length de Photos para preservar o mapeamento [i] → mesma foto.
+	insp.Findings[idx].Thumbnails = append(insp.Findings[idx].Thumbnails, thumbURLs...)
 	insp.UpdatedAt = time.Now()
 	if err := s.repo.Update(ctx, insp); err != nil {
-		return urls, fmt.Errorf("persist photos: %w", err)
+		return &UploadFindingPhotosResult{URLs: urls, Thumbnails: thumbURLs}, fmt.Errorf("persist photos: %w", err)
 	}
 
 	// Audit: registra ato administrativo. Photos URLs vão no Metadata
 	// (não no Before/After) porque o storage path é diagnostic, não o
 	// dado de negócio sendo alterado.
+	// Conta thumbs que geraram sucesso (string vazia = falhou).
+	thumbsOK := 0
+	for _, t := range thumbURLs {
+		if t != "" {
+			thumbsOK++
+		}
+	}
 	audit.Record(ctx, audit.Entry{
 		Action:     "inspection.photos.uploaded",
 		EntityType: "Inspection",
@@ -324,12 +380,14 @@ func (s *InspectionService) UploadFindingPhotos(ctx context.Context, tenantID, i
 			"inspection_id": insp.ID,
 			"finding_id":    findingID,
 			"new_urls":      urls,
+			"new_thumb_urls": thumbURLs,
+			"thumbs_persisted": thumbsOK,
 			"requested":     len(uploads),
 			"persisted":     len(urls),
 		},
 	})
 
-	return urls, nil
+	return &UploadFindingPhotosResult{URLs: urls, Thumbnails: thumbURLs}, nil
 }
 
 // isAcceptedImageContentType bate o content-type contra a whitelist do
