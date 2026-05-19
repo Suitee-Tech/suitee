@@ -25,13 +25,16 @@
 package handlers
 
 import (
+	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/oginoino/toca-auth/internal/api/v1/dto"
 	"github.com/oginoino/toca-auth/internal/service"
 	"github.com/oginoino/toca/pkg/audit"
+	"github.com/oginoino/toca/pkg/gdpr"
 	"github.com/oginoino/toca/pkg/response"
+	"github.com/oginoino/toca/pkg/validation"
 )
 
 type LGPDHandler struct {
@@ -178,4 +181,116 @@ func (h *LGPDHandler) GetMyData(c *gin.Context) {
 	})
 
 	response.Success(c, "LGPD personal data exported", out)
+}
+
+// DeleteMyAccountRequest — payload com confirmação textual. LGPD não
+// exige, mas operações irreversíveis pedem fricção UX explícita pra
+// evitar deleção acidental (click errado, browser autofill).
+type DeleteMyAccountRequest struct {
+	// Confirm — texto literal "EXCLUIR MINHA CONTA" exigido pelo
+	// frontend. Backend re-valida pra impedir bypass.
+	Confirm string `json:"confirm" binding:"required"`
+	// Reason — motivo livre. Opcional mas LGPD exige rastrear pra que
+	// possamos identificar padrões (ex.: bug específico levando users
+	// a sair).
+	Reason string `json:"reason,omitempty"`
+}
+
+// DeleteMyAccount godoc
+// @Summary      LGPD Art. 18 — direito ao esquecimento (#476)
+// @Description  Anonimiza os dados pessoais do usuário corrente em
+// @Description  TODOS os domains registrados (auth, crm.lead, deal.party,
+// @Description  etc.). PII é substituído por hash determinístico do
+// @Description  pkg/gdpr; foreign keys (account_id) preservadas pra que
+// @Description  histórico de negócio continue íntegro. Requer
+// @Description  confirmação textual no body. Irreversível.
+// @Tags         lgpd
+// @Accept       json
+// @Produce      json
+// @Security     BearerAuth
+// @Param        request body DeleteMyAccountRequest true "Confirmação"
+// @Success      200 {object} response.Response
+// @Failure      400 {object} response.Response "confirmação inválida"
+// @Failure      401 {object} response.Response
+// @Router       /lgpd/me/account [delete]
+func (h *LGPDHandler) DeleteMyAccount(c *gin.Context) {
+	userIDVal, _ := c.Get("user_id")
+	userID, ok := userIDVal.(string)
+	if !ok || userID == "" {
+		response.Unauthorized(c, "user_id missing from token")
+		return
+	}
+
+	var req DeleteMyAccountRequest
+	if !validation.BindJSON(c, &req) {
+		return
+	}
+	// Confirmação textual — case-sensitive, sem acentuação, sem
+	// margem para autofill. Erro 400 com mensagem clara ajuda UX
+	// (frontend pode espelhar a string esperada).
+	const expectedConfirm = "EXCLUIR MINHA CONTA"
+	if strings.TrimSpace(req.Confirm) != expectedConfirm {
+		response.ValidationError(c, "Para confirmar, envie confirm='"+expectedConfirm+"'")
+		return
+	}
+
+	// Audit ANTES da execução — se a anonymização travar a metade,
+	// o trail ainda registra a intenção. Garantia comprobatória de
+	// quem pediu, quando, e por quê (LGPD Art. 18 §1º).
+	audit.Record(c.Request.Context(), audit.Entry{
+		Action:     "lgpd.account_deletion_requested",
+		EntityType: "User",
+		EntityID:   userID,
+		Metadata: map[string]any{
+			"reason_length": len(req.Reason),
+			// Razão não vai no audit por LGPD (texto livre pode ter PII
+			// do próprio user — ex.: "vou pedir reembolso porque CPF
+			// X..."). Só o comprimento, para análise agregada se quiser.
+		},
+	})
+
+	// Executa anonymização cross-service. Cada Anonymizer registrado
+	// roda independente; falhas parciais são preservadas pro retry.
+	results := gdpr.AnonymizeAccount(c.Request.Context(), userID)
+
+	// Summary do resultado pra response. Se algum domain falhou,
+	// expomos o erro pro user retentar — mas audit já gravou.
+	var failed []string
+	var totalTouched int
+	domainSummary := make(map[string]int, len(results))
+	for _, r := range results {
+		domainSummary[r.Domain] = r.RowsTouched
+		totalTouched += r.RowsTouched
+		if r.Err != nil {
+			failed = append(failed, r.Domain+": "+r.Err.Error())
+		}
+	}
+
+	// Audit DEPOIS com o sumário — operadores veem antes/depois.
+	audit.Record(c.Request.Context(), audit.Entry{
+		Action:     "lgpd.account_anonymized",
+		EntityType: "User",
+		EntityID:   userID,
+		Metadata: map[string]any{
+			"domains":       domainSummary,
+			"total_touched": totalTouched,
+			"failed":        failed,
+		},
+	})
+
+	if len(failed) > 0 {
+		// Não 500 — anonimização parcial é o estado real. Frontend
+		// vê o que falhou e pode chamar de novo (idempotente).
+		response.Success(c, "Account partially anonymized; retry to complete failed domains", gin.H{
+			"summary":       domainSummary,
+			"total_touched": totalTouched,
+			"failed":        failed,
+		})
+		return
+	}
+
+	response.Success(c, "Account anonymized. Você foi deslogado.", gin.H{
+		"summary":       domainSummary,
+		"total_touched": totalTouched,
+	})
 }
