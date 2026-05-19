@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"errors"
 	"net/http"
 	"os"
 	"strings"
@@ -524,6 +525,8 @@ func (h *AuthHandler) Me(c *gin.Context) {
 		body["avatar_url"] = res.AvatarURL
 		body["address"] = res.Address
 		body["notifications"] = res.Notifications
+		// Banking opcional (#463). Nil quando o usuário nunca preencheu.
+		body["banking"] = res.Banking
 	} else {
 		body["firstname"] = ""
 		body["lastname"] = ""
@@ -536,6 +539,7 @@ func (h *AuthHandler) Me(c *gin.Context) {
 		body["avatar_url"] = ""
 		body["address"] = nil
 		body["notifications"] = nil
+		body["banking"] = nil
 	}
 
 	response.Success(c, "User info retrieved successfully", body)
@@ -547,6 +551,11 @@ type UpdateMeRequest struct {
 	Phone         string              `json:"phone"`
 	Address       *user.Address       `json:"address,omitempty"`
 	Notifications *user.Notifications `json:"notifications,omitempty"`
+	// Banking opcional (#463). Quando presente, AuthService valida via
+	// BankingInfo.Validate antes de salvar — 400 com payload tipado se
+	// inválido. Quando ausente (nil), preserva o que estiver no banco.
+	// Para LIMPAR banking, mandar objeto vazio explícito {}.
+	Banking *user.BankingInfo `json:"banking,omitempty"`
 }
 
 func (h *AuthHandler) UpdateMe(c *gin.Context) {
@@ -579,14 +588,27 @@ func (h *AuthHandler) UpdateMe(c *gin.Context) {
 	if req.Notifications != nil {
 		updates["individual.notifications"] = req.Notifications
 	}
+	if req.Banking != nil {
+		// Pre-valida no handler para devolver 400 com payload
+		// estruturado em vez de 500 vindo do service. BankingValidationError
+		// expõe Field+Reason para o frontend mostrar mensagem específica.
+		if err := req.Banking.Validate(); err != nil {
+			var bvErr *user.BankingValidationError
+			if errors.As(err, &bvErr) {
+				response.ValidationError(c, bvErr.Reason)
+				return
+			}
+			response.ValidationError(c, err.Error())
+			return
+		}
+		updates["individual.banking"] = req.Banking
+	}
 
 	if len(updates) == 0 {
 		response.Success(c, "No changes made", nil)
 		return
 	}
 
-	// Wait, we need an Update method in authService.
-	// Let's check if authService has a method to update user info.
 	err := h.authService.UpdateUserInfo(c.Request.Context(), userID, updates)
 	if err != nil {
 		response.InternalServerError(c, err.Error())

@@ -35,6 +35,29 @@ export interface PortalUser {
     sms: boolean;
     push: boolean;
   };
+  /**
+   * Dados bancários para receber repasses (aluguel, comissões). Issue #463/#462.
+   * Opcional — undefined quando o usuário nunca preencheu. Objeto presente
+   * (mesmo com strings vazias) indica que ele já interagiu com o form.
+   */
+  banking?: PortalBankingInfo;
+}
+
+export type PortalPixKeyType = "cpf" | "cnpj" | "email" | "phone" | "evp";
+export type PortalBankAccountType = "checking" | "savings";
+
+export interface PortalBankingInfo {
+  bank_code?: string;
+  bank_name?: string;
+  agency?: string;
+  agency_digit?: string;
+  account?: string;
+  account_digit?: string;
+  account_type?: PortalBankAccountType;
+  pix_key_type?: PortalPixKeyType;
+  pix_key?: string;
+  holder_name?: string;
+  holder_document?: string;
 }
 
 const FUNCTIONAL_ROLE_LABELS: Record<string, string> = {
@@ -72,6 +95,7 @@ function normalizePortalUser(raw: any): PortalUser {
     avatar_url: raw?.avatar_url || undefined,
     address: raw?.address || undefined,
     notifications: raw?.notifications || undefined,
+    banking: raw?.banking || undefined,
   };
 }
 
