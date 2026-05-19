@@ -65,7 +65,21 @@ type LeadService struct {
 	eventBus     events.EventBus
 	db           *database.PostgresDB // NOVO
 
+	// propertyClient é wirado via WithPropertyClient — opcional, usado
+	// apenas pelo MatchProperties (#415). Quando nil, o handler de
+	// matched-properties responde "lookup client not configured" e a
+	// rota continua respondendo 500 com mensagem clara.
+	propertyClient propertyLookup
+
 	bootstrapping map[string]bool // tenantID -> running
+}
+
+// WithPropertyClient wires the CoreClient-backed property lookup used
+// by MatchProperties. Kept as a setter to mirror SetCommClient pattern
+// in financial — no init-time cycle and a stub can be injected for tests.
+func (s *LeadService) WithPropertyClient(c propertyLookup) *LeadService {
+	s.propertyClient = c
+	return s
 }
 
 func (s *LeadService) publishAsync(ctx context.Context, evt events.Event) {
