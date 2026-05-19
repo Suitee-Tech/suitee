@@ -9,6 +9,7 @@ import { PortalError, PortalLoading } from "../components/portal/PortalState";
 import { usePortalDeals } from "../context/PortalDealsContext";
 import { DealSwitcher } from "../components/portal/DealSwitcher";
 import { usePortalDealCharges } from "../hooks/portal/useDealResources";
+import { PortalRepassesView } from "../components/portal/PortalRepassesView";
 
 function formatCurrencyBRL(value: number) {
   if (!Number.isFinite(value)) return "—";
@@ -23,6 +24,21 @@ export function PortalFinance() {
   const charges: PortalCharge[] = useMemo(() => chargesQuery.data ?? [], [chargesQuery.data]);
   const isChargesLoading = chargesQuery.isPending && Boolean(activeDeal?.id);
   const chargesError = chargesQuery.error;
+
+  // Issue #457 — Roteia para a tela de Repasses quando o usuário é
+  // proprietário no deal ativo (e não tem outro papel além de owner em
+  // nenhum deal). Para usuários owner-only, a tela de cobranças não
+  // faz sentido — eles recebem dinheiro, não pagam aluguel. Quando o
+  // usuário tem deals como inquilino+proprietário, a DealSwitcher
+  // controla qual contexto está ativo e a tela troca em runtime.
+  const isOwnerView = useMemo(() => {
+    if (!activeDeal) return false;
+    return activeDeal.my_role === "owner";
+  }, [activeDeal]);
+
+  if (isOwnerView) {
+    return <PortalRepassesView />;
+  }
 
   const filteredBills = charges.filter(bill => {
     if (filter === "OPEN") return bill.status === "PENDING" || bill.status === "OVERDUE";
