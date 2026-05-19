@@ -36,6 +36,7 @@ import {
  CreateInspectionDTO,
 } from "../services/inspection.service";
 import { InspectionChecklistDialog } from "./inspection/InspectionChecklistDialog";
+import { InspectionDiffDialog } from "./inspection/InspectionDiffDialog";
 import { maintenanceService, MaintenanceTicket } from "../services/maintenance.service";
 import { EmptyState } from "./ui/EmptyState";
 
@@ -745,6 +746,12 @@ function VistoriasSection({
  // Null = dialog fechado. Quando o inspetor clica numa linha de vistoria,
  // setamos a inspection e o InspectionChecklistDialog abre em modal.
  const [selectedInspection, setSelectedInspection] = useState<Inspection | null>(null);
+ // Issue #434 — controle do diff dialog. `diffOpen` é uma struct
+ // {entryId, exitId} ao invés de boolean para permitir o usuário
+ // escolher quais vistorias comparar quando há múltiplas ENTRY/EXIT
+ // (multi-locação ou re-vistorias). Para v1, default = latest ENTRY +
+ // latest EXIT, sem UI de troca; troca é PR futuro.
+ const [diffOpen, setDiffOpen] = useState<{ entryId: string; exitId: string } | null>(null);
  const [form, setForm] = useState<Partial<CreateInspectionDTO>>({
  type: "ENTRY",
  scheduled_date: new Date().toISOString().slice(0, 10),
@@ -812,6 +819,27 @@ function VistoriasSection({
  <ClipboardList className="w-5 h-5 text-primary-600" />
  Vistorias agendadas e concluídas
  </h3>
+ <div className="flex items-center gap-2">
+ {/* Issue #434 — Comparar entrada × saída. Visível quando há
+     pelo menos uma ENTRY E uma EXIT (em qualquer status — útil
+     mesmo antes da EXIT concluir, pro inspetor de saída ver
+     o estado original durante o trabalho). Escolhe a mais
+     recente de cada tipo. */}
+ {(() => {
+ const latestEntry = [...inspections].reverse().find((i) => i.type === "ENTRY");
+ const latestExit = [...inspections].reverse().find((i) => i.type === "EXIT");
+ if (!latestEntry || !latestExit) return null;
+ return (
+ <button
+ onClick={() => setDiffOpen({ entryId: latestEntry.id, exitId: latestExit.id })}
+ className="bg-card hover:bg-muted border border-border text-foreground px-3 py-2 rounded-lg text-sm font-medium flex items-center gap-2"
+ title="Comparar checklist e fotos entre vistoria de entrada e saída"
+ >
+ <ClipboardList className="w-4 h-4" />
+ Comparar Entrada × Saída
+ </button>
+ );
+ })()}
  <button
  onClick={() => setShowForm((v) => !v)}
  className="bg-primary-600 hover:bg-primary-700 text-white px-4 py-2 rounded-lg text-sm font-medium flex items-center gap-2"
@@ -819,6 +847,7 @@ function VistoriasSection({
  <Plus className="w-4 h-4" />
  Agendar
  </button>
+ </div>
  </div>
 
  {showForm && (
@@ -959,6 +988,18 @@ function VistoriasSection({
  setSelectedInspection(null);
  onChange();
  }}
+ />
+ )}
+
+ {/* Issue #434 — Diff dialog. Carrega ambas as inspections via id
+     (mais robusto que passar inspection inteira por valor — garante
+     que a versão mais recente do servidor é usada). */}
+ {diffOpen && (
+ <InspectionDiffDialog
+ entryId={diffOpen.entryId}
+ exitId={diffOpen.exitId}
+ open={true}
+ onClose={() => setDiffOpen(null)}
  />
  )}
  </div>
