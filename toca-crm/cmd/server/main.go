@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strconv"
 	"syscall"
 	"time"
 
@@ -65,6 +66,19 @@ func main() {
 	audit.SetDefault(audit.NewRecorder(pgDB))
 	gdpr.Register(service.NewLeadAnonymizer(pgDB))
 	log.Printf("Connected to Postgres database: %s", cfg.Database.Name)
+
+	// Issue #427: SLA Primeiro Contato. Default 60min (1h), override
+	// via LEAD_FIRST_CONTACT_SLA_MINUTES. Quando inválido (não-numérico
+	// ou <= 0), mantém o default — fail-safe pra não deixar SLA
+	// efetivamente desligado por typo de config.
+	if v := os.Getenv("LEAD_FIRST_CONTACT_SLA_MINUTES"); v != "" {
+		if n, perr := strconv.Atoi(v); perr == nil && n > 0 {
+			service.FirstContactSLAMinutes = n
+			log.Printf("LEAD_FIRST_CONTACT_SLA_MINUTES overridden to %d", n)
+		} else {
+			log.Printf("LEAD_FIRST_CONTACT_SLA_MINUTES invalid (%q), keeping default %d", v, service.FirstContactSLAMinutes)
+		}
+	}
 
 	// Setup EventBus
 	var eventBus events.EventBus
