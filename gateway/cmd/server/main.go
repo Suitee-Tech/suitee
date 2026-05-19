@@ -302,6 +302,9 @@ func main() {
 	r.Any("/api/v1/companies/*path", reverseProxy(authServiceURL))
 	r.Any("/api/v1/settings", reverseProxy(authServiceURL))
 	r.Any("/api/v1/settings/*path", reverseProxy(authServiceURL))
+	// LGPD endpoints (#475 acesso, #476 esquecimento) — toca-auth owna.
+	r.Any("/api/v1/lgpd", reverseProxy(authServiceURL))
+	r.Any("/api/v1/lgpd/*path", reverseProxy(authServiceURL))
 	// Audit trail global — toca-auth expõe (#470). Gate por
 	// system:view_audit_trail acontece no serviço.
 	r.Any("/api/v1/audit-trail", reverseProxy(authServiceURL))

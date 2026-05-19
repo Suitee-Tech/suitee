@@ -223,6 +223,16 @@ export const settingsService = {
  await api.patch('/settings/preferences', data);
  },
 
+ /**
+  * LGPD Art. 9 — baixar JSON com todos os dados pessoais que a Suitee
+  * tem sobre o usuário corrente. Issue #475. Side-effect: registra
+  * audit "lgpd.data_export_requested" no backend (demonstrabilidade).
+  */
+ getMyLGPDData: async (): Promise<unknown> => {
+ const res = await api.get('/lgpd/me/data');
+ return unwrapApiData(res);
+ },
+
  // Company Information (Basic)
  updateCompanyAccount: async (companyId: string, data: any): Promise<void> => {
  await api.put(`/companies/${companyId}`, data);
