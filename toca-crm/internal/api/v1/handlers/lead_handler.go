@@ -196,6 +196,36 @@ func (h *LeadHandler) Patch(c *gin.Context) {
 	h.applyLeadPatch(c)
 }
 
+// RegisterFirstContact godoc
+// @Summary      Registrar primeiro contato com o lead (#427)
+// @Description  Marca FirstContactAt = now() e transita status para
+// @Description  CONTACTED quando aplicável. Idempotente — chamadas
+// @Description  subsequentes retornam o lead com o timestamp original.
+// @Tags         leads
+// @Produce      json
+// @Security     BearerAuth
+// @Param        id path string true "Lead ID"
+// @Success      200 {object} response.Response{data=lead.Lead}
+// @Failure      404 {object} response.Response
+// @Router       /leads/{id}/first-contact [post]
+func (h *LeadHandler) RegisterFirstContact(c *gin.Context) {
+	leadID := c.Param("id")
+	l, registered, err := h.service.RegisterFirstContact(c.Request.Context(), leadID)
+	if err != nil {
+		if err.Error() == "lead not found" {
+			response.NotFound(c, err.Error())
+			return
+		}
+		response.InternalServerError(c, err.Error())
+		return
+	}
+	msg := "Primeiro contato registrado"
+	if !registered {
+		msg = "Primeiro contato já havia sido registrado anteriormente"
+	}
+	response.Success(c, msg, l)
+}
+
 // formatLeadETag renders a weak ETag combining the monotonic updated_seq with
 // the legacy nano-second timestamp. The seq prefix is what the repository
 // actually enforces on PATCH; the timestamp is kept inside the token so
