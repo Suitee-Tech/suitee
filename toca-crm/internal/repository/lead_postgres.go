@@ -806,6 +806,50 @@ func (r *leadPostgresRepository) ListForSLARedirect(ctx context.Context, tenantI
 	return out, nil
 }
 
+// ListFirstContactSLABreaches — Issue #427. Filtra leads que cruzaram
+// 1h sem first_contact e ainda não foram marcados como SLA-violated.
+// Status terminal (CONVERTED, LOST) excluído. Ordenado por AssignedAt
+// ascendente para que os mais antigos sejam processados primeiro
+// (mais críticos pro time de atendimento).
+func (r *leadPostgresRepository) ListFirstContactSLABreaches(ctx context.Context, tenantID string, cutoff time.Time, limit int64) ([]*lead.Lead, error) {
+	if limit <= 0 {
+		limit = 50
+	}
+
+	rows, err := r.db.QueryServiceRows(ctx, `
+		SELECT metadata
+		FROM crm.leads
+		WHERE tenant_id = $1
+		  AND deleted_at IS NULL
+		  AND (metadata->>'AssignedAt') IS NOT NULL
+		  AND (metadata->>'AssignedAt') != ''
+		  AND (metadata->>'FirstContactAt') IS NULL
+		  AND (metadata->>'first_contact_sla_violated_at') IS NULL
+		  AND (metadata->>'Status') NOT IN ('CONVERTED', 'LOST')
+		  AND (metadata->>'AssignedAt')::timestamptz <= $2
+		ORDER BY (metadata->>'AssignedAt')::timestamptz ASC
+		LIMIT $3
+	`, tenantID, cutoff, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	out := make([]*lead.Lead, 0)
+	for rows.Next() {
+		var metadata []byte
+		if err := rows.Scan(&metadata); err != nil {
+			return nil, err
+		}
+		var l lead.Lead
+		if err := json.Unmarshal(metadata, &l); err != nil {
+			return nil, err
+		}
+		out = append(out, &l)
+	}
+	return out, rows.Err()
+}
+
 func (r *leadPostgresRepository) ReassignBrokerIfCurrent(ctx context.Context, leadID, tenantID, expectedBrokerID, newBrokerID, tierID, details string) (bool, error) {
 	pool := r.db.ServicePool
 	if pool == nil {

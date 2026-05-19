@@ -1,8 +1,11 @@
 package routes
 
 import (
+	"bytes"
 	"context"
 	"net/http"
+	"os"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/oginoino/toca/pkg/auth"
@@ -10,8 +13,10 @@ import (
 	"github.com/oginoino/toca/pkg/config"
 	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/pkg/events"
+	"github.com/oginoino/toca/pkg/exports"
 	"github.com/oginoino/toca/pkg/logger"
 	"github.com/oginoino/toca/pkg/metrics"
+	"github.com/oginoino/toca/pkg/storage"
 	"github.com/oginoino/toca/pkg/validation"
 	_ "github.com/oginoino/toca/toca-crm/docs"
 	"github.com/oginoino/toca/toca-crm/internal/api/v1/handlers"
@@ -25,7 +30,7 @@ import (
 // controls the lifetime of long-running background workers (currently the
 // SLA scanner) — cancel it during graceful shutdown to let them exit
 // cleanly instead of leaking goroutines.
-func SetupRouter(workerCtx context.Context, cfg config.BaseConfig, pgDB *database.PostgresDB, eventBus events.EventBus) *gin.Engine {
+func SetupRouter(workerCtx context.Context, cfg config.BaseConfig, pgDB *database.PostgresDB, eventBus events.EventBus, storageSvc storage.Service) *gin.Engine {
 	// Initialize JWKS for Supabase JWT validation
 	if err := auth.InitJWKS(cfg.JWT.SupabaseJWKSURL); err != nil {
 		logger.Error("Failed to initialize JWKS", map[string]interface{}{"error": err.Error()})
@@ -78,6 +83,12 @@ func SetupRouter(workerCtx context.Context, cfg config.BaseConfig, pgDB *databas
 	// para que o graceful shutdown encerre a goroutine em vez de vazar.
 	go slaService.RunSLAWorker(workerCtx)
 
+	// Worker de SLA Primeiro Contato (#427). Goroutine independente
+	// porque varre uma query diferente (sem filtro por status PENDING_
+	// ACCEPTANCE da roleta) — não dá pra reusar o mesmo loop. Mesmo
+	// shutdown context.
+	go slaService.RunFirstContactSLAWorker(workerCtx)
+
 	brokerHandler := handlers.NewBrokerHandler(brokerRepo)
 	// Wire the event bus so PUT /brokers/:id emits broker.updated for
 	// downstream snapshot consumers (Deal.BrokerParticipations etc.).
@@ -85,6 +96,35 @@ func SetupRouter(workerCtx context.Context, cfg config.BaseConfig, pgDB *databas
 		brokerHandler.SetEventBus(eventBus)
 	}
 	permissionProvider := auth.NewCorePermissionProvider(clients.NewCoreClient())
+
+	// Issue #474 — Async export. Registry global do pkg/exports recebe
+	// o generator de Lead+CSV; handler + worker compartilham o mesmo
+	// Service. Worker roda em goroutine paralela aos demais workers.
+	exportRepo := exports.NewPostgresRepository(pgDB)
+	exportService := exports.NewService(exportRepo)
+	exports.Register(service.LeadEntityType, exports.FormatCSV, service.NewLeadCSVGenerator(leadRepo))
+	exportHandler := handlers.NewExportHandler(exportService)
+
+	if storageSvc != nil {
+		// Bucket configurável; default "exports". Pre-assinatura de
+		// 7 dias (suficiente pro usuário baixar, mais que isso = pedir
+		// novo export — não queremos URLs longas circulando).
+		exportBucket := os.Getenv("EXPORTS_BUCKET")
+		if exportBucket == "" {
+			exportBucket = "exports"
+		}
+		uploader := func(ctx context.Context, bucket, filename, contentType string, content []byte) (string, error) {
+			if _, err := storageSvc.Upload(ctx, bucket, filename, contentType, bytes.NewReader(content)); err != nil {
+				return "", err
+			}
+			return storageSvc.GetPresignedURL(ctx, bucket, filename, 7*24*time.Hour)
+		}
+		worker := exports.NewWorker(exportService, exportRepo, exportBucket, uploader)
+		go worker.Run(workerCtx)
+		logger.Info("export worker started", "bucket", exportBucket)
+	} else {
+		logger.Warn("storage not configured — export worker NOT started; jobs will queue but never process")
+	}
 
 	// API V1
 	v1 := r.Group("/api/v1")
@@ -130,6 +170,15 @@ func SetupRouter(workerCtx context.Context, cfg config.BaseConfig, pgDB *databas
 		leadsProtected.GET("/stats", auth.RequirePermission(permissionProvider, "leads:read"), leadHandler.GetStats)
 		leadsProtected.GET("/:id", auth.RequirePermission(permissionProvider, ""), leadHandler.GetByID)
 		leadsProtected.POST("/:id/notes", auth.RequirePermission(permissionProvider, "leads:write"), leadHandler.AddNote)
+		// Issue #427 — corretor registra primeiro contato. Idempotente.
+		// leads:write porque transita status; mesma permission usada em
+		// outras ações de qualificação.
+		leadsProtected.POST("/:id/first-contact", auth.RequirePermission(permissionProvider, "leads:write"), leadHandler.RegisterFirstContact)
+
+		// Issue #474 — Async export de leads em CSV/PDF. Permission
+		// "leads:read" porque é leitura agregada — quem pode listar
+		// pode exportar.
+		leadsProtected.POST("/export", auth.RequirePermission(permissionProvider, "leads:read"), exportHandler.CreateLeadExport)
 		// Lead → Client conversion (single source of truth: same ID, new role)
 		leadsProtected.POST("/:id/convert", auth.RequirePermission(permissionProvider, "leads:write"), leadHandler.ConvertToClient)
 		leadsProtected.POST("/:id/invite", auth.RequirePermission(permissionProvider, "leads:write"), leadHandler.InviteClient)
@@ -173,6 +222,16 @@ func SetupRouter(workerCtx context.Context, cfg config.BaseConfig, pgDB *databas
 		customers.GET("/:id/charges", auth.RequirePermission(permissionProvider, "customers:read"), auth.RequirePermission(permissionProvider, "charges:read"), customerHandler.ListCharges)
 		customers.GET("/:id/appointments", auth.RequirePermission(permissionProvider, "customers:read"), auth.RequirePermission(permissionProvider, "leads:read"), customerHandler.ListAppointments)
 		customers.GET("/:id/tickets", auth.RequirePermission(permissionProvider, "customers:read"), auth.RequirePermission(permissionProvider, "tickets:read"), customerHandler.ListTickets)
+	}
+
+	// Issue #474 — endpoints comuns de export (status + listagem).
+	// POST /leads/export está sob /leads acima; GET /exports/* fica
+	// aqui porque é transversal (futuro: deals/export, charges/export
+	// vão escrever no mesmo registry e ler do mesmo endpoint).
+	exportsGroup := v1.Group("/exports")
+	{
+		exportsGroup.GET("/mine", exportHandler.ListMyExports)
+		exportsGroup.GET("/:id", exportHandler.GetExport)
 	}
 
 	return r

@@ -76,6 +76,9 @@ func (r *inMemoryAcceptLeadRepo) ListForSLARedirect(ctx context.Context, tenantI
 func (r *inMemoryAcceptLeadRepo) ListForFollowupSLA(ctx context.Context, tenantID string, statuses []string, cutoff time.Time, limit int64) ([]*lead.Lead, error) {
 	return nil, nil
 }
+func (r *inMemoryAcceptLeadRepo) ListFirstContactSLABreaches(ctx context.Context, tenantID string, cutoff time.Time, limit int64) ([]*lead.Lead, error) {
+	return nil, nil
+}
 func (r *inMemoryAcceptLeadRepo) ReassignBrokerIfCurrent(ctx context.Context, leadID, tenantID, expectedBrokerID, newBrokerID, tierID, details string) (bool, error) {
 	return false, nil
 }
