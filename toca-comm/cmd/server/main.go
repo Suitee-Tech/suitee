@@ -64,6 +64,21 @@ func main() {
 	// Dependencies
 	emailService := service.NewEmailService(cfg.Email)
 	notifService := service.NewNotificationService(emailService)
+
+	// WhatsApp Business (Meta Cloud API) — Issue #443. Opcional: quando
+	// WHATSAPP_ACCESS_TOKEN / WHATSAPP_PHONE_NUMBER_ID não estão setados,
+	// retorna (nil, nil) e o NotificationService continua aceitando email
+	// mas recusa WHATSAPP. Erro real (config parcial inconsistente) sobe
+	// e mata o boot — sinal claro de erro de deploy.
+	if waSvc, err := service.NewWhatsAppServiceFromEnv(); err != nil {
+		log.Fatalf("Failed to initialize WhatsApp service: %v", err)
+	} else if waSvc != nil {
+		notifService.WithWhatsAppService(waSvc)
+		log.Printf("WhatsApp Business dispatcher enabled (template=%v)", os.Getenv("WHATSAPP_TEMPLATE_NAME") != "")
+	} else {
+		log.Println("WhatsApp Business dispatcher not configured; TypeWhatsApp notifications will fail with descriptive error")
+	}
+
 	notifHandler := handlers.NewNotificationHandler(notifService)
 
 	hub := service.NewHub()
