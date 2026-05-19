@@ -262,6 +262,11 @@ func SetupRouter(cfg config.BaseConfig, pgDB *database.PostgresDB, eventBus even
 		contracts.GET("/:id/signed-file", auth.RequirePermission(permissionProvider, "contracts:read"), contractHandler.GetSignedFile)
 		// Rental management actions (Fase 1)
 		contracts.POST("/:id/terminate", auth.RequirePermission(permissionProvider, "contracts:write"), contractHandler.Terminate)
+		// Preview da multa de rescisão antecipada (#438). Read-only,
+		// não muta; gate por contracts:read porque é "ver o número que
+		// apareceria se eu terminasse hoje". Caller decide se POSTa
+		// /terminate em seguida ou desiste.
+		contracts.GET("/:id/termination-fee-preview", auth.RequirePermission(permissionProvider, "contracts:read"), contractHandler.PreviewTerminationFee)
 		contracts.POST("/:id/readjust", auth.RequirePermission(permissionProvider, "contracts:write"), contractHandler.Readjust)
 		// Amendment (aditivo) creates a new DRAFT contract linked to the
 		// original via amends_contract_id. Operator then runs the signature
