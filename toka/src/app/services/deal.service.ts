@@ -477,6 +477,39 @@ class DealService {
     return api.post<{ data: DealDTO }>(`${this.baseUrl}/${id}/broker-participations`, data);
   }
 
+   * Replace the entire broker_participations array on a deal — used by the
+   * commission distribution UI (issue #420) when an admin/gestor ajusta a
+   * distribuição. The backend valida soma == 100% (±0.01) e devolve 422; se
+   * o deal já estiver CONVERTED/CANCELLED devolve 409 (locked). Caller
+   * should surface those errors to the user with a toast — see the
+   * CommissionSplitCard which already does this.
+   */
+  async updateBrokerParticipations(id: string, participations: BrokerParticipation[]) {
+    return api.put<{ data: DealDTO }>(`${this.baseUrl}/${id}/broker-participations`, {
+      participations,
+    });
+  }
+
+  /**
+   * Aceita uma contraproposta enviada pelo cliente — endpoint admin/operador
+   * (gated por `deals:approve` no backend). Issue #421 / #424.
+   *
+   * Atualiza Deal.Value para `proposal.counter_value`, marca a proposta
+   * como ACCEPTED e publica o evento `deal.counter_offer_accepted` para
+   * que toca-comm, toca-financial, etc. reajam.
+   *
+   * Erros relevantes (status HTTP):
+   *   - 400 proposal_id ausente
+   *   - 403 sem permissão `deals:approve`
+   *   - 404 deal/proposta não encontrada
+   *   - 409 proposta não está em COUNTER_OFFER (ex.: já aceita)
+   */
+  async acceptCounterOffer(id: string, proposalId: string) {
+    return api.post<{ data: DealDTO }>(`${this.baseUrl}/${id}/accept-counter-offer`, {
+      proposal_id: proposalId,
+    });
+  }
+
   // ── Checklist operations ──
 
   async initChecklist(id: string, data: InitChecklistDTO) {

@@ -2787,6 +2787,100 @@ func (s *DealService) AddBrokerParticipation(ctx context.Context, tenantID, deal
 	return d, nil
 }
 
+// ErrInvalidSplitSum indica que a soma dos percentuais informados não fecha
+// em 100% (tolerância de ±0.01 absorve arredondamento). Mapeada para HTTP
+// 422 no handler. Issue #420 — quando admin/gestor ajusta a distribuição
+// 40/60 (ou 30/20/50, etc.) o backend valida antes de persistir para o
+// frontend nunca conseguir gravar um split inconsistente.
+var ErrInvalidSplitSum = errors.New("broker_participations percentages must sum to 100% (±0.01)")
+
+// ErrSplitLockedAfterSigned indica que o contrato relacionado já foi
+// assinado e a distribuição de comissão está congelada. Issue #420 — o
+// frontend mostra a trava como badge, mas o backend é a fonte de verdade
+// porque o evento contract.signed já gerou Commission entities baseadas no
+// split anterior (alterar depois descasaria UI da realidade financeira).
+var ErrSplitLockedAfterSigned = errors.New("broker_participations are locked because the contract is SIGNED")
+
+// SetBrokerParticipations replaces the entire BrokerParticipations array on
+// a deal in one atomic update. Issue #420 — used by the admin/gestor UI
+// when ajustando a distribuição de comissão (captador / visitador /
+// fechamento) antes da assinatura.
+//
+// Validações:
+//   - len(participations) ≥ 1 (não dá pra zerar quem recebe comissão)
+//   - Soma de percentages == 100% (±0.01) — protege contra UI bug ou
+//     payload manual quebrado
+//   - Status do deal não pode estar em CONTRACT já assinado — ver
+//     d.IsBrokerSplitLocked(). Backend é a fonte de verdade porque o
+//     evento contract.signed já consumiu o split anterior.
+//
+// O caller passa scopeBrokerID quando a chamada vem de um corretor (a
+// permissão `deals:write` já foi validada no handler — aqui só fazemos
+// scope-by-broker para impedir corretor mexer em deal alheio). Para
+// admin/gestor passa string vazia e o getDealByScope retorna sem filtro.
+func (s *DealService) SetBrokerParticipations(ctx context.Context, tenantID, dealID, scopeBrokerID, actorID, actorEmail string, participations []deal.BrokerParticipation) (*deal.Deal, error) {
+	if len(participations) == 0 {
+		return nil, fmt.Errorf("%w: at least one participation is required", ErrInvalidSplitSum)
+	}
+	// Sum check com tolerância para arredondamento. 0.01 = 1 centésimo
+	// de percentual — folga suficiente pra somar 33.33 + 33.33 + 33.34
+	// sem disparar erro, mas tight o bastante pra pegar UI bug que envia
+	// 50 + 49 = 99.
+	var sum float64
+	for _, p := range participations {
+		if p.BrokerID == "" {
+			return nil, fmt.Errorf("%w: broker_id is required for every participation", ErrInvalidSplitSum)
+		}
+		if p.Percentage < 0 || p.Percentage > 100 {
+			return nil, fmt.Errorf("%w: percentage must be between 0 and 100 (got %.2f for broker %s)", ErrInvalidSplitSum, p.Percentage, p.BrokerID)
+		}
+		sum += p.Percentage
+	}
+	if sum < 100-0.01 || sum > 100+0.01 {
+		return nil, fmt.Errorf("%w: got %.2f", ErrInvalidSplitSum, sum)
+	}
+
+	d, err := s.getDealByScope(ctx, tenantID, dealID, scopeBrokerID)
+	if err != nil {
+		return nil, err
+	}
+	// Trava após assinatura — pos-signed o split já gerou Commission
+	// entities em toca-financial (via contract.signed handler #414). Mexer
+	// aqui desincronizaria UI (mostra novo split) da realidade financeira
+	// (Commission entities têm o split antigo). Solução correta seria
+	// emitir um evento de "split adjusted" + recriar Commissions, fora
+	// de escopo desta primeira rodada.
+	if d.IsBrokerSplitLocked() {
+		return nil, ErrSplitLockedAfterSigned
+	}
+
+	beforeSnapshot := audit.Snapshot(d.BrokerParticipations)
+	d.BrokerParticipations = append([]deal.BrokerParticipation{}, participations...) // defensive copy
+	d.UpdatedAt = time.Now()
+	d.AddHistory(d.Status, actorID, "Broker participations updated")
+
+	if err := s.repo.Update(ctx, d); err != nil {
+		return nil, err
+	}
+
+	audit.Record(ctx, audit.Entry{
+		Action:     "deal.broker_participations.updated",
+		EntityType: "Deal",
+		EntityID:   d.ID,
+		Before:     map[string]any{"broker_participations": beforeSnapshot},
+		After:      map[string]any{"broker_participations": audit.Snapshot(d.BrokerParticipations)},
+		Metadata: map[string]any{
+			"actor_id":    actorID,
+			"actor_email": actorEmail,
+			"tenant_id":   tenantID,
+			"deal_id":     d.ID,
+			"sum":         sum,
+		},
+	})
+
+	return d, nil
+}
+
 // ── Checklist operations ──
 
 func (s *DealService) InitDealChecklist(ctx context.Context, tenantID, dealID, brokerID string, items []deal.ChecklistItem, userID string) (*deal.Deal, error) {
