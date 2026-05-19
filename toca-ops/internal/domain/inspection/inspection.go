@@ -79,10 +79,14 @@ type Finding struct {
 	// (que é o nome do item) e de Inspection.Notes (que é o resumo da
 	// vistoria inteira). Issue #432.
 	Notes string `json:"notes,omitempty" bson:"notes,omitempty"`
-	// Photos guarda URLs das fotos principais (1920px JPEG). Thumbnails
-	// são derivados pela mesma rota (anexar `_thumb` ao nome) — não
-	// duplicados aqui para reduzir tamanho do documento.
+	// Photos guarda URLs das fotos principais (1920px JPEG).
 	Photos []string `json:"photos" bson:"photos"`
+	// Thumbnails guarda URLs versões reduzidas (320px JPEG q75) — uma
+	// por índice de Photos (ordem preservada). Frontend usa pra
+	// renderizar grids sem baixar a foto cheia (~50KB vs ~500KB por
+	// thumbnail vs photo). Issue #440. Para Findings legadas sem
+	// thumbnails, o frontend faz fallback graceful para Photos.
+	Thumbnails []string `json:"thumbnails,omitempty" bson:"thumbnails,omitempty"`
 }
 
 // EnsureIDs garante que toda Finding em `findings` tenha um ID,

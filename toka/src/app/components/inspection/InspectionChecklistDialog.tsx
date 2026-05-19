@@ -46,6 +46,10 @@ import {
 type FindingState = Required<Pick<Finding, "id" | "room" | "description" | "condition">> & {
   notes: string;
   photos: string[];
+  // Thumbnails é parallel-array de photos (mesmo índice = mesma foto).
+  // Issue #440: backend gera thumb síncrono no upload. Vazio quando
+  // legacy ou quando a geração do thumb falhou.
+  thumbnails: string[];
 };
 
 interface InspectionChecklistDialogProps {
@@ -72,14 +76,23 @@ export function InspectionChecklistDialog({ inspection, open, onClose, onSaved }
   useEffect(() => {
     if (!open) return;
     if (inspection.findings && inspection.findings.length > 0) {
-      const normalized: FindingState[] = inspection.findings.map((f) => ({
-        id: f.id || makeFindingId(),
-        room: f.room || "",
-        description: f.description || "",
-        condition: f.condition || "",
-        notes: f.notes || "",
-        photos: f.photos || [],
-      }));
+      const normalized: FindingState[] = inspection.findings.map((f) => {
+        const photos = f.photos || [];
+        // Normaliza thumbnails para o mesmo comprimento de photos —
+        // legacy data sem thumbs fica com "" em cada slot. Frontend
+        // faz fallback via Photos[i] no PhotoThumb. Issue #440.
+        const raw = f.thumbnails || [];
+        const thumbnails = photos.map((_, i) => raw[i] || "");
+        return {
+          id: f.id || makeFindingId(),
+          room: f.room || "",
+          description: f.description || "",
+          condition: f.condition || "",
+          notes: f.notes || "",
+          photos,
+          thumbnails,
+        };
+      });
       setFindings(normalized);
     } else if (!isReadOnly) {
       // Só popula template quando a vistoria ainda está aberta para edição.
@@ -118,7 +131,7 @@ export function InspectionChecklistDialog({ inspection, open, onClose, onSaved }
   const addItem = (room: string) => {
     setFindings((curr) => [
       ...curr,
-      { id: makeFindingId(), room, description: "", condition: "", notes: "", photos: [] },
+      { id: makeFindingId(), room, description: "", condition: "", notes: "", photos: [], thumbnails: [] },
     ]);
   };
 
@@ -133,8 +146,20 @@ export function InspectionChecklistDialog({ inspection, open, onClose, onSaved }
   };
 
   const removePhoto = (findingId: string, photoUrl: string) => {
+    // Issue #440: ao remover uma foto também elimina o thumbnail
+    // pareado pelo índice. Sem isso, a Thumbnails fica desalinhada e
+    // PhotoThumb mostra thumb errada na próxima foto.
     setFindings((curr) =>
-      curr.map((f) => (f.id === findingId ? { ...f, photos: f.photos.filter((p) => p !== photoUrl) } : f)),
+      curr.map((f) => {
+        if (f.id !== findingId) return f;
+        const idx = f.photos.indexOf(photoUrl);
+        if (idx < 0) return f;
+        return {
+          ...f,
+          photos: f.photos.filter((_, i) => i !== idx),
+          thumbnails: f.thumbnails.filter((_, i) => i !== idx),
+        };
+      }),
     );
   };
 
@@ -545,15 +570,24 @@ function ItemRow({ item, readOnly, onChange, onRemove, onUploadPhotos, onRemoveP
             <ImageIcon className="w-3.5 h-3.5" /> Sem fotos
           </span>
         )}
-        {item.photos.map((url) => (
-          <PhotoThumb
-            key={url}
-            url={url}
-            readOnly={readOnly}
-            onOpen={() => onOpenLightbox(url)}
-            onRemove={() => onRemovePhoto(url)}
-          />
-        ))}
+        {item.photos.map((url, idx) => {
+          // Issue #440 follow-up: usa thumbnail (320px ~50KB) na grade,
+          // foto cheia (1920px ~500KB) só no lightbox. Thumb pode estar
+          // ausente (legacy) ou "" (geração falhou no backend) → fallback
+          // para Photos[i].
+          const thumbUrl = item.thumbnails?.[idx];
+          const displayUrl = thumbUrl && thumbUrl !== "" ? thumbUrl : url;
+          return (
+            <PhotoThumb
+              key={url}
+              url={displayUrl}
+              fullUrl={url}
+              readOnly={readOnly}
+              onOpen={() => onOpenLightbox(url)}
+              onRemove={() => onRemovePhoto(url)}
+            />
+          );
+        })}
         {!readOnly && (
           <>
             <button
