@@ -3,8 +3,10 @@ package service
 import (
 	"context"
 	"encoding/json"
+	"time"
 
 	"github.com/oginoino/toca-auth/internal/domain/preferences"
+	"github.com/oginoino/toca/pkg/audit"
 )
 
 type PreferencesService struct {
@@ -106,5 +108,42 @@ func (s *PreferencesService) PatchPreferences(ctx context.Context, accountID str
 		}
 	}
 
+	// Consent (#478). Merge granular — só os canais que vieram no
+	// patch mudam; o resto preserva. Auditoria por canal mudado para
+	// satisfazer LGPD Art. 8 §1º (consentimento demonstrável).
+	if raw, ok := patch["consent"]; ok {
+		var incoming preferences.Consent
+		if err := json.Unmarshal(raw, &incoming); err != nil {
+			return err
+		}
+		before := current.Consent
+		changed := current.Consent.MergeConsentChange(incoming, time.Now())
+		if len(changed) > 0 {
+			audit.Record(ctx, audit.Entry{
+				Action:     "user.consent_changed",
+				EntityType: "UserPreferences",
+				EntityID:   accountID,
+				Before:     consentSnapshot(before),
+				After:      consentSnapshot(current.Consent),
+				Metadata: map[string]any{
+					"changed_fields": changed,
+				},
+			})
+		}
+	}
+
 	return s.preferencesRepo.Upsert(ctx, current)
+}
+
+// consentSnapshot — serialização compacta de Consent para audit log.
+// LGPD não permite reter consentimento desnecessariamente, mas o
+// audit existe justamente para demonstrar o estado da decisão; aqui
+// gravamos só os flags + timestamps que importam para reconstituição.
+func consentSnapshot(c preferences.Consent) map[string]any {
+	return map[string]any{
+		"marketing_emails":    c.MarketingEmails,
+		"marketing_sms":       c.MarketingSMS,
+		"marketing_whatsapp":  c.MarketingWhatsApp,
+		"terms_version":       c.TermsVersion,
+	}
 }
