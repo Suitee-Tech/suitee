@@ -417,12 +417,35 @@ func (s *ChargeService) NotifyWithOptions(ctx context.Context, tenantID, chargeI
 		}
 	}
 
-	// WhatsApp — provider integration pending in the comm service. We
-	// record the intent in SkippedNotes so the audit makes it obvious the
-	// channel was requested but not actually delivered, instead of silently
-	// dropping the rule's configuration.
-	if allowChannel("whatsapp") && len(opts.Channels) > 0 {
-		result.SkippedNotes = append(result.SkippedNotes, "whatsapp: channel not implemented in comm service yet")
+	// WhatsApp — integrado via Meta Cloud API direta (sem Twilio).
+	// Issue #443. O comm service expõe `POST /notifications/send` com
+	// `type=WHATSAPP` que internamente roteia para o WhatsAppService.
+	// Quando o ambiente não habilita WhatsApp (env vars não setadas),
+	// o comm devolve erro descritivo e nós tratamos como SkippedNote em
+	// vez de quebrar o pipeline — outros canais (email/in-app) ainda saem.
+	if allowChannel("whatsapp") {
+		if strings.TrimSpace(lead.Phone) == "" {
+			result.SkippedNotes = append(result.SkippedNotes, "whatsapp: lead has no phone on file")
+		} else {
+			err := s.commClient.SendNotification(ctx, clients.SendNotificationRequest{
+				Type:      "whatsapp",
+				Recipient: lead.Phone,
+				Subject:   subject,
+				Content:   body,
+			})
+			if err != nil {
+				result.SkippedNotes = append(result.SkippedNotes, fmt.Sprintf("whatsapp: %s", err.Error()))
+			} else {
+				result.Channels = append(result.Channels, "whatsapp")
+				// Quando o e-mail não rolou (ou foi pulado), guardar o
+				// phone como Recipient principal — o badge de "Cobrança
+				// enviada para X" no UI pega esse campo. Se já tinha
+				// e-mail aí, não sobrescreve.
+				if result.Recipient == "" {
+					result.Recipient = lead.Phone
+				}
+			}
+		}
 	}
 
 	if len(result.Channels) == 0 {
