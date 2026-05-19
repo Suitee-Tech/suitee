@@ -47,6 +47,14 @@ func SetupRouter(cfg config.BaseConfig, msgHandler *handlers.MessageHandler, not
 	// Swagger
 	v1.GET("/swagger/*any", ginSwagger.WrapHandler(swaggerFiles.Handler))
 
+	// WhatsApp webhook — Issue #443 follow-up. NÃO usa JWT (Meta envia
+	// sem auth header) — protegido por signature HMAC-SHA256 com
+	// app_secret e por token compartilhado no GET verify. Sob /api/v1
+	// para herdar o request_id middleware mas fora de authMiddleware.
+	whatsappWebhook := handlers.NewWhatsAppWebhookHandler()
+	v1.GET("/webhooks/whatsapp", whatsappWebhook.Verify)
+	v1.POST("/webhooks/whatsapp", whatsappWebhook.Receive)
+
 	// Internal/unprotected notifications (called by other microservices, network-level security)
 	notifications := v1.Group("/notifications")
 	notifications.Use(pkgauth.RequireInternalKey())

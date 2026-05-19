@@ -8,19 +8,46 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 )
 
 // newTestClient devolve um WhatsAppBusinessClient apontando para o
 // httptest.Server passado, com token + phoneNumberID fixos. Mantém o setup
 // idêntico entre testes para destacar só o que muda.
+//
+// Issue #443 follow-up: retry desabilitado por default em testes (configura
+// RetryMaxAttempts=1) — tests verificam comportamento sem rate-limit delay
+// arrastando o run. Tests específicos de retry usam newTestClientWithRetry.
 func newTestClient(t *testing.T, server *httptest.Server) *WhatsAppBusinessClient {
 	t.Helper()
 	c, err := NewWhatsAppBusinessClient(WhatsAppConfig{
-		AccessToken:   "TEST_TOKEN",
-		PhoneNumberID: "999999",
-		APIVersion:    "v18.0",
-		BaseURL:       server.URL,
+		AccessToken:      "TEST_TOKEN",
+		PhoneNumberID:    "999999",
+		APIVersion:       "v18.0",
+		BaseURL:          server.URL,
+		RetryMaxAttempts: 1, // sem retry — propaga erro imediato
+	})
+	if err != nil {
+		t.Fatalf("NewWhatsAppBusinessClient: %v", err)
+	}
+	return c
+}
+
+// newTestClientWithRetry permite tests verificarem o backoff
+// exponencial sem bloquear de verdade — SleepFn é noop (mas o select
+// time.After no postMessage ainda usa relógio real; tests usam delay
+// micro pra manter o run rápido).
+func newTestClientWithRetry(t *testing.T, server *httptest.Server, attempts int) *WhatsAppBusinessClient {
+	t.Helper()
+	c, err := NewWhatsAppBusinessClient(WhatsAppConfig{
+		AccessToken:      "TEST_TOKEN",
+		PhoneNumberID:    "999999",
+		APIVersion:       "v18.0",
+		BaseURL:          server.URL,
+		RetryMaxAttempts: attempts,
+		RetryBaseDelay:   1 * time.Millisecond,
 	})
 	if err != nil {
 		t.Fatalf("NewWhatsAppBusinessClient: %v", err)
@@ -354,5 +381,152 @@ func TestTruncateHelper(t *testing.T) {
 	got := truncate(strings.Repeat("x", 50), 10)
 	if !strings.HasSuffix(got, "...(truncated)") || len(got) > 30 {
 		t.Errorf("truncate not applied: %q", got)
+	}
+}
+
+// ──────────────────────── Rate-limit retry (#443) ────────────────────────
+
+// TestSendText_RetryOnRateLimit_Succeeds: primeira chamada devolve
+// rate-limit, retry chama de novo e o servidor responde 200. Issue #443
+// follow-up.
+func TestSendText_RetryOnRateLimit_Succeeds(t *testing.T) {
+	var calls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		n := calls.Add(1)
+		if n == 1 {
+			w.WriteHeader(http.StatusTooManyRequests)
+			_, _ = fmt.Fprintln(w, `{"error":{"message":"slow","code":99999}}`)
+			return
+		}
+		// segunda tentativa: 200 OK.
+		_, _ = fmt.Fprintln(w, `{"messages":[{"id":"wamid.RETRY"}]}`)
+	}))
+	defer server.Close()
+
+	c := newTestClientWithRetry(t, server, 3)
+	res, err := c.SendText(context.Background(), "5511999999999", "msg")
+	if err != nil {
+		t.Fatalf("expected success after retry, got %v", err)
+	}
+	if res.WAMID != "wamid.RETRY" {
+		t.Errorf("expected wamid from second attempt, got %q", res.WAMID)
+	}
+	if calls.Load() != 2 {
+		t.Errorf("expected 2 server calls (1 fail + 1 retry), got %d", calls.Load())
+	}
+}
+
+// TestSendText_RetryExhaustion: todas as N tentativas falham com
+// rate-limit; cliente devolve erro embrulhando ErrRateLimited com a
+// contagem de tentativas.
+func TestSendText_RetryExhaustion(t *testing.T) {
+	var calls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		w.WriteHeader(http.StatusTooManyRequests)
+		_, _ = fmt.Fprintln(w, `{"error":{"code":130429}}`)
+	}))
+	defer server.Close()
+
+	c := newTestClientWithRetry(t, server, 3)
+	_, err := c.SendText(context.Background(), "5511999999999", "msg")
+	if err == nil {
+		t.Fatal("expected error after retry exhaustion")
+	}
+	if !errors.Is(err, ErrRateLimited) {
+		t.Errorf("expected wrapping ErrRateLimited, got %v", err)
+	}
+	if !strings.Contains(err.Error(), "retry exhausted") {
+		t.Errorf("expected 'retry exhausted' in error, got %q", err.Error())
+	}
+	if calls.Load() != 3 {
+		t.Errorf("expected 3 attempts, got %d", calls.Load())
+	}
+}
+
+// TestSendText_RetryDisabledByConfig: RetryMaxAttempts=1 = comportamento
+// original (sem retry); um rate-limit devolve imediato.
+func TestSendText_RetryDisabledByConfig(t *testing.T) {
+	var calls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		w.WriteHeader(http.StatusTooManyRequests)
+		_, _ = fmt.Fprintln(w, `{"error":{"code":130429}}`)
+	}))
+	defer server.Close()
+
+	c := newTestClientWithRetry(t, server, 1)
+	_, err := c.SendText(context.Background(), "5511999999999", "msg")
+	if !errors.Is(err, ErrRateLimited) {
+		t.Errorf("expected ErrRateLimited, got %v", err)
+	}
+	if calls.Load() != 1 {
+		t.Errorf("expected 1 attempt (no retry), got %d", calls.Load())
+	}
+}
+
+// TestSendText_RetryDoesNotApplyToOtherErrors: token inválido (190) é
+// erro permanente — não deve disparar retry.
+func TestSendText_RetryDoesNotApplyToOtherErrors(t *testing.T) {
+	var calls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		w.WriteHeader(http.StatusUnauthorized)
+		_, _ = fmt.Fprintln(w, `{"error":{"code":190}}`)
+	}))
+	defer server.Close()
+
+	c := newTestClientWithRetry(t, server, 3)
+	_, err := c.SendText(context.Background(), "5511999999999", "msg")
+	if !errors.Is(err, ErrInvalidToken) {
+		t.Errorf("expected ErrInvalidToken, got %v", err)
+	}
+	if calls.Load() != 1 {
+		t.Errorf("token errors should NOT retry; expected 1 attempt, got %d", calls.Load())
+	}
+}
+
+// TestSendText_RetryHonorsContextCancellation: ctx canceled durante o
+// backoff deve devolver o erro do contexto e não esperar o sleep todo.
+func TestSendText_RetryHonorsContextCancellation(t *testing.T) {
+	var calls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		w.WriteHeader(http.StatusTooManyRequests)
+		_, _ = fmt.Fprintln(w, `{"error":{"code":130429}}`)
+	}))
+	defer server.Close()
+
+	// Base delay grande pra forçar o cancel a chegar antes do sleep
+	// terminar.
+	c, err := NewWhatsAppBusinessClient(WhatsAppConfig{
+		AccessToken:      "T",
+		PhoneNumberID:    "P",
+		BaseURL:          server.URL,
+		RetryMaxAttempts: 3,
+		RetryBaseDelay:   5 * time.Second,
+	})
+	if err != nil {
+		t.Fatalf("NewWhatsAppBusinessClient: %v", err)
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	go func() {
+		// Cancela enquanto o cliente está no primeiro backoff
+		time.Sleep(50 * time.Millisecond)
+		cancel()
+	}()
+
+	start := time.Now()
+	_, err = c.SendText(ctx, "5511999999999", "msg")
+	elapsed := time.Since(start)
+	if err == nil {
+		t.Fatal("expected error from ctx cancellation")
+	}
+	if !errors.Is(err, context.Canceled) {
+		t.Errorf("expected context.Canceled, got %v", err)
+	}
+	if elapsed > 1*time.Second {
+		t.Errorf("ctx cancel didn't short-circuit backoff; elapsed=%v", elapsed)
 	}
 }
