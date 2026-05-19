@@ -1,9 +1,19 @@
 import api from './api';
 
 export interface Finding {
+ /**
+  * UUID estável atribuído quando a finding é persistida. Issue #432/#440:
+  * o upload de fotos endpointa `/findings/:finding_id/photos` — sem id,
+  * não há como rotear a foto. Para findings novas no UI, gerar o uuid
+  * client-side (crypto.randomUUID) é OK porque o backend só preenche
+  * o campo quando vem vazio (helpers EnsureIDs / FindFindingIndex).
+  */
+ id?: string;
  room: string;
  description: string;
  condition: string;
+ /** Observação livre por item (opcional). */
+ notes?: string;
  photos?: string[];
 }
 
@@ -86,6 +96,35 @@ class InspectionService {
  async recordDeductions(id: string, deductions: Deduction[]) {
  const response = await api.post<{ data: Inspection }>(`${this.baseUrl}/${id}/deductions`, { deductions });
  return response.data;
+ }
+
+ /**
+  * Upload de fotos por finding (item do checklist). Issue #432/#433/#440.
+  * - Multipart com field "files" (até 5 arquivos por request)
+  * - Backend faz resize 1920px / JPEG q85 e devolve URLs públicas
+  * - Caller deve garantir que o finding já existe no backend (chamar
+  *   update() primeiro quando o id foi gerado client-side)
+  *
+  * Erros HTTP relevantes:
+  *   - 400: max 5 photos, ou content-type inválido
+  *   - 404: inspection ou finding_id não encontrado
+  *   - 422: nenhuma foto processada com sucesso
+  *   - 500: storage não configurado, etc.
+  */
+ async uploadFindingPhotos(inspectionId: string, findingId: string, files: File[]): Promise<{ urls: string[]; uploaded: number }> {
+  const formData = new FormData();
+  for (const f of files) {
+   formData.append("files", f, f.name);
+  }
+  const response = await api.post<{ data: { urls: string[]; uploaded: number; inspection_id: string; finding_id: string } }>(
+   `${this.baseUrl}/${inspectionId}/findings/${findingId}/photos`,
+   formData,
+   { headers: { "Content-Type": "multipart/form-data" } },
+  );
+  return {
+   urls: response.data?.data?.urls || [],
+   uploaded: response.data?.data?.uploaded || 0,
+  };
  }
 }
 
