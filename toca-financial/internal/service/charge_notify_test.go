@@ -162,3 +162,193 @@ func TestChargeService_Notify_missingClients(t *testing.T) {
 		t.Fatal("expected error when comm client is not configured")
 	}
 }
+
+// ─────────────────────────── WhatsApp dispatch (#443) ───────────────────────
+
+func TestChargeService_Notify_dispatchesWhatsAppWhenLeadHasPhone(t *testing.T) {
+	c := newPendingCharge(t)
+	repo := &mockChargeRepo{ch: c}
+	svc := NewChargeService(repo, nil, nil)
+	comm := &stubCommClient{}
+	crm := &stubCrmClient{lead: &clients.LeadDTO{
+		ID:        "tenant-party-1",
+		Name:      "João Silva",
+		Email:     "joao@example.com",
+		Phone:     "+55 11 99999-9999",
+		AccountID: "account-99",
+	}}
+	svc.SetCommClient(comm)
+	svc.SetCrmClient(crm)
+
+	res, err := svc.Notify(context.Background(), "tenant-1", c.ID)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	// Há 3 chamadas em SendNotification (email + whatsapp) e 1 em
+	// PushInAppNotification (in_app). O switch fica no Type da request.
+	var emailReqs, whatsappReqs int
+	for _, req := range comm.emailCalls {
+		switch req.Type {
+		case "email":
+			emailReqs++
+		case "whatsapp":
+			whatsappReqs++
+		}
+	}
+	if emailReqs != 1 {
+		t.Errorf("expected 1 email send, got %d", emailReqs)
+	}
+	if whatsappReqs != 1 {
+		t.Errorf("expected 1 whatsapp send, got %d", whatsappReqs)
+	}
+
+	// O recipient da WhatsApp call deve ser o telefone como veio do CRM —
+	// normalização para E.164 acontece dentro do toca-comm (não duplica).
+	var whatsappRecipient string
+	for _, req := range comm.emailCalls {
+		if req.Type == "whatsapp" {
+			whatsappRecipient = req.Recipient
+		}
+	}
+	if whatsappRecipient != "+55 11 99999-9999" {
+		t.Errorf("expected whatsapp recipient to be lead.Phone raw, got %q", whatsappRecipient)
+	}
+
+	// Resultado deve incluir "whatsapp" na lista de canais entregues.
+	hasWhatsApp := false
+	for _, ch := range res.Channels {
+		if ch == "whatsapp" {
+			hasWhatsApp = true
+		}
+	}
+	if !hasWhatsApp {
+		t.Errorf("expected whatsapp in delivered channels, got %v", res.Channels)
+	}
+
+	// Audit do charge deve registrar whatsapp também.
+	if len(c.RemindersSent) != 1 {
+		t.Fatalf("expected 1 reminder entry, got %d", len(c.RemindersSent))
+	}
+	foundWhatsApp := false
+	for _, ch := range c.RemindersSent[0].Channels {
+		if ch == "whatsapp" {
+			foundWhatsApp = true
+		}
+	}
+	if !foundWhatsApp {
+		t.Errorf("expected whatsapp in audit, got %v", c.RemindersSent[0].Channels)
+	}
+}
+
+func TestChargeService_Notify_skipsWhatsAppWhenLeadHasNoPhone(t *testing.T) {
+	c := newPendingCharge(t)
+	repo := &mockChargeRepo{ch: c}
+	svc := NewChargeService(repo, nil, nil)
+	comm := &stubCommClient{}
+	crm := &stubCrmClient{lead: &clients.LeadDTO{
+		ID:    "tenant-party-1",
+		Name:  "Sem telefone",
+		Email: "x@y.com",
+		// Phone is empty
+	}}
+	svc.SetCommClient(comm)
+	svc.SetCrmClient(crm)
+
+	res, err := svc.Notify(context.Background(), "tenant-1", c.ID)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	for _, req := range comm.emailCalls {
+		if req.Type == "whatsapp" {
+			t.Errorf("whatsapp shouldn't have been called: %+v", req)
+		}
+	}
+
+	// SkippedNotes deve mencionar whatsapp ausente.
+	foundSkip := false
+	for _, note := range res.SkippedNotes {
+		if note == "whatsapp: lead has no phone on file" {
+			foundSkip = true
+		}
+	}
+	if !foundSkip {
+		t.Errorf("expected SkippedNotes to mention missing phone, got %v", res.SkippedNotes)
+	}
+}
+
+func TestChargeService_Notify_whatsappFailureFallsBackToSkippedNote(t *testing.T) {
+	// Meta API devolveu erro (token inválido, rate limit, etc.) — não
+	// deve quebrar o pipeline; email + in_app ainda devem sair.
+	c := newPendingCharge(t)
+	repo := &mockChargeRepo{ch: c}
+	svc := NewChargeService(repo, nil, nil)
+	comm := &stubCommClient{emailErr: errors.New("whatsapp meta api error: status=401")}
+	crm := &stubCrmClient{lead: &clients.LeadDTO{
+		ID:        "tenant-party-1",
+		Name:      "João",
+		Email:     "joao@example.com",
+		Phone:     "5511999999999",
+		AccountID: "account-99",
+	}}
+	svc.SetCommClient(comm)
+	svc.SetCrmClient(crm)
+
+	res, err := svc.Notify(context.Background(), "tenant-1", c.ID)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	// emailErr está setado no stub e afeta TODAS as SendNotification
+	// calls — então email E whatsapp falham aqui. Mas in_app (push)
+	// não usa SendNotification, então ele entrega normalmente.
+	foundInApp := false
+	for _, ch := range res.Channels {
+		if ch == "in_app" {
+			foundInApp = true
+		}
+	}
+	if !foundInApp {
+		t.Errorf("expected in_app to be delivered when comm SendNotification fails, got channels %v", res.Channels)
+	}
+	if len(res.SkippedNotes) < 2 {
+		t.Errorf("expected SkippedNotes for both email and whatsapp, got %v", res.SkippedNotes)
+	}
+}
+
+func TestChargeService_Notify_whatsappChannelExplicit(t *testing.T) {
+	// Régua de cobrança pode passar opts.Channels=["whatsapp"] para
+	// pular email/in_app e mandar SÓ WhatsApp. Garante que o filtro
+	// allowChannel respeita isso.
+	c := newPendingCharge(t)
+	repo := &mockChargeRepo{ch: c}
+	svc := NewChargeService(repo, nil, nil)
+	comm := &stubCommClient{}
+	crm := &stubCrmClient{lead: &clients.LeadDTO{
+		ID:        "tenant-party-1",
+		Email:     "joao@example.com",
+		Phone:     "5511999999999",
+		AccountID: "account-99",
+	}}
+	svc.SetCommClient(comm)
+	svc.SetCrmClient(crm)
+
+	res, err := svc.NotifyWithOptions(context.Background(), "tenant-1", c.ID, NotifyOptions{
+		Channels: []string{"whatsapp"},
+	})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(res.Channels) != 1 || res.Channels[0] != "whatsapp" {
+		t.Errorf("expected only whatsapp channel, got %v", res.Channels)
+	}
+	for _, req := range comm.emailCalls {
+		if req.Type == "email" {
+			t.Errorf("email should NOT be called when channels=[whatsapp], got %+v", req)
+		}
+	}
+	if len(comm.pushCalls) != 0 {
+		t.Errorf("in_app should NOT be called when channels=[whatsapp], got %d calls", len(comm.pushCalls))
+	}
+}
