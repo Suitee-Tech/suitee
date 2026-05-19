@@ -231,6 +231,175 @@ func ListByEntity(ctx context.Context, tenantID, entityType, entityID string, li
 	return out, rows.Err()
 }
 
+// ListFilters parameterizes List. All filters are optional — empty
+// strings are treated as "no constraint" — and combine with AND.
+// Cursor pagination via CreatedBefore: pass the CreatedAt of the last
+// item from the previous page (RFC3339) to fetch the next page without
+// risk of skipping or repeating rows when new events arrive between
+// requests.
+type ListFilters struct {
+	// TenantID — empty means cross-tenant (auditor profile). The caller
+	// is responsible for gating this via permission check; the package
+	// trusts the caller.
+	TenantID string
+	// Action filter — exact match (e.g. "auth.banking_updated"). Use
+	// ActionPrefix for partial matches.
+	Action       string
+	ActionPrefix string // e.g. "auth." to fetch all auth events
+	EntityType   string
+	EntityID     string
+	ActorID      string
+	// From/To — RFC3339 timestamps for the created_at range. Empty =
+	// no bound. Inclusive on both ends.
+	From string
+	To   string
+	// CreatedBefore — cursor para a próxima página. Quando setado,
+	// retorna apenas eventos com created_at < CreatedBefore (paginação
+	// cursor-based em vez de offset, que poderia pular/repetir eventos
+	// com inserções concorrentes).
+	CreatedBefore string
+	// Limit — 1..500. Default 100.
+	Limit int
+}
+
+// buildListQuery monta o SQL de List a partir dos filtros. Exposto
+// internamente para testes — não exporta porque a forma do SQL é
+// detalhe de implementação que pode mudar.
+//
+// Retorna (query, args). Caller passa direto pro QueryContext.
+func buildListQuery(f ListFilters) (string, []any) {
+	limit := f.Limit
+	if limit <= 0 || limit > 500 {
+		limit = 100
+	}
+
+	args := make([]any, 0, 8)
+	conds := make([]string, 0, 8)
+	addCond := func(sqlTpl string, val any) {
+		args = append(args, val)
+		conds = append(conds, fmt.Sprintf(sqlTpl, len(args)))
+	}
+
+	if f.TenantID != "" {
+		addCond("tenant_id = $%d::uuid", f.TenantID)
+	}
+	if f.Action != "" {
+		addCond("action = $%d", f.Action)
+	}
+	if f.ActionPrefix != "" {
+		addCond("action LIKE $%d", f.ActionPrefix+"%")
+	}
+	if f.EntityType != "" {
+		addCond("entity_type = $%d", f.EntityType)
+	}
+	if f.EntityID != "" {
+		addCond("entity_id = $%d", f.EntityID)
+	}
+	if f.ActorID != "" {
+		addCond("actor_id = $%d::uuid", f.ActorID)
+	}
+	if f.From != "" {
+		addCond("created_at >= $%d::timestamptz", f.From)
+	}
+	if f.To != "" {
+		addCond("created_at <= $%d::timestamptz", f.To)
+	}
+	if f.CreatedBefore != "" {
+		addCond("created_at < $%d::timestamptz", f.CreatedBefore)
+	}
+
+	where := ""
+	if len(conds) > 0 {
+		where = "WHERE " + joinConds(conds)
+	}
+	args = append(args, limit)
+	limitPlaceholder := len(args)
+
+	return fmt.Sprintf(`
+		SELECT id, tenant_id, actor_id, actor_type, action, entity_type, entity_id,
+		       before, after, metadata, created_at
+		  FROM audit.events
+		  %s
+		 ORDER BY created_at DESC
+		 LIMIT $%d
+	`, where, limitPlaceholder), args
+}
+
+// List returns audit entries matching ListFilters, newest first.
+// Bypasses RLS via ServicePool — caller MUST gate this with a
+// permission check (system:view_audit_trail) before invoking.
+//
+// Performance: queries use the (tenant_id, created_at DESC) index when
+// TenantID is set; cross-tenant queries fall back to a sequential scan
+// of the active partition, which is fine for the audit volume but
+// requires a reasonable date range or low Limit to avoid hot pages.
+func List(ctx context.Context, f ListFilters) ([]LogEntry, error) {
+	defaultMu.RLock()
+	r := defaultRecorder
+	defaultMu.RUnlock()
+	if r == nil || r.db == nil || r.db.ServicePool == nil {
+		return []LogEntry{}, nil
+	}
+
+	query, args := buildListQuery(f)
+
+	rows, err := r.db.ServicePool.Query(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	// O último argumento é sempre o LIMIT (buildListQuery o appendou
+	// como último elemento). Usamos como capacity hint para o slice.
+	limitHint := 100
+	if n, ok := args[len(args)-1].(int); ok {
+		limitHint = n
+	}
+	out := make([]LogEntry, 0, limitHint)
+	for rows.Next() {
+		var (
+			rec                              LogEntry
+			tenantID, actorID                *string
+			beforeRaw, afterRaw, metadataRaw []byte
+			createdAt                        interface{}
+		)
+		if err := rows.Scan(
+			&rec.ID, &tenantID, &actorID, &rec.ActorType,
+			&rec.Action, &rec.EntityType, &rec.EntityID,
+			&beforeRaw, &afterRaw, &metadataRaw, &createdAt,
+		); err != nil {
+			return nil, err
+		}
+		if tenantID != nil {
+			rec.TenantID = *tenantID
+		}
+		if actorID != nil {
+			rec.ActorID = *actorID
+		}
+		_ = json.Unmarshal(beforeRaw, &rec.Before)
+		_ = json.Unmarshal(afterRaw, &rec.After)
+		_ = json.Unmarshal(metadataRaw, &rec.Metadata)
+		if ts, ok := createdAt.(interface{ Format(string) string }); ok {
+			rec.CreatedAt = ts.Format("2006-01-02T15:04:05Z07:00")
+		}
+		out = append(out, rec)
+	}
+	return out, rows.Err()
+}
+
+// joinConds — concat de cond strings com " AND " sem importar strings
+// só pra isso. Evita allocations excessivas no caminho quente.
+func joinConds(parts []string) string {
+	if len(parts) == 0 {
+		return ""
+	}
+	out := parts[0]
+	for i := 1; i < len(parts); i++ {
+		out += " AND " + parts[i]
+	}
+	return out
+}
+
 // Snapshot picks the named fields from a struct (via JSON marshalling)
 // and returns them as a map suitable for Before/After. This keeps audit
 // blobs small and predictable instead of dumping the whole aggregate.
