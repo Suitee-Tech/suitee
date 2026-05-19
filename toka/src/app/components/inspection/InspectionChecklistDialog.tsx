@@ -4,6 +4,7 @@ import {
   Check,
   ChevronDown,
   ChevronRight,
+  CloudUpload,
   Loader2,
   Plus,
   Trash2,
@@ -21,8 +22,10 @@ import {
   CONDITION_VALUES,
   DEFAULT_RESIDENTIAL_TEMPLATE,
   buildFindingsFromTemplate,
+  loadInspectionTemplate,
   makeFindingId,
   type ConditionValue,
+  type RoomTemplate,
 } from "./inspectionTemplates";
 
 // InspectionChecklistDialog — Issue #432 (checklist por cômodo) + #433
@@ -46,6 +49,10 @@ import {
 type FindingState = Required<Pick<Finding, "id" | "room" | "description" | "condition">> & {
   notes: string;
   photos: string[];
+  // Thumbnails é parallel-array de photos (mesmo índice = mesma foto).
+  // Issue #440: backend gera thumb síncrono no upload. Vazio quando
+  // legacy ou quando a geração do thumb falhou.
+  thumbnails: string[];
 };
 
 interface InspectionChecklistDialogProps {
@@ -63,33 +70,91 @@ export function InspectionChecklistDialog({ inspection, open, onClose, onSaved }
   const [completing, setCompleting] = useState(false);
   const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
   const [collapsedRooms, setCollapsedRooms] = useState<Record<string, boolean>>({});
+  const [template, setTemplate] = useState<RoomTemplate[]>(DEFAULT_RESIDENTIAL_TEMPLATE);
+
+  // Issue #432 follow-up: autosave indicator state.
+  // - dirty: o estado foi alterado desde o último save bem-sucedido
+  // - autosaving: chamada em vôo
+  // - autoSavedAt: timestamp do último save OK (null se ainda não salvou)
+  // - autosaveError: msg quando o autosave falhou (UI mostra "Falhou — tentar")
+  const [dirty, setDirty] = useState(false);
+  const [autosaving, setAutosaving] = useState(false);
+  const [autoSavedAt, setAutoSavedAt] = useState<Date | null>(null);
+  const [autosaveError, setAutosaveError] = useState<string | null>(null);
+  // suppressDirtyRef impede que a hidratação inicial (load from inspection
+  // + template fetch) marque dirty. Setado true durante o ciclo de
+  // hidratação; volta a false depois.
+  const suppressDirtyRef = useRef(true);
 
   const isReadOnly = inspection.status === "Concluída" || inspection.status === "Cancelada";
 
   // Carrega findings da inspection ao abrir. Quando não há findings,
   // popula com o template default (5 cômodos × itens básicos) — evita
   // tela em branco e dá ao inspetor um ponto de partida claro.
+  //
+  // Issue #432 follow-up: tenta carregar o template do tenant via
+  // `loadInspectionTemplate()`. Se o backend cair, fica com o default
+  // local — UX nunca trava por causa da chamada.
   useEffect(() => {
     if (!open) return;
+    suppressDirtyRef.current = true;
+
+    let cancelled = false;
+    loadInspectionTemplate().then((tpl) => {
+      if (cancelled) return;
+      setTemplate(tpl);
+      // Quando a vistoria está sem findings, popula com o template que
+      // acabou de chegar. Se já tinha findings, não toca.
+      if (!isReadOnly && (!inspection.findings || inspection.findings.length === 0)) {
+        suppressDirtyRef.current = true;
+        setFindings(buildFindingsFromTemplate(tpl));
+      }
+    });
+
     if (inspection.findings && inspection.findings.length > 0) {
-      const normalized: FindingState[] = inspection.findings.map((f) => ({
-        id: f.id || makeFindingId(),
-        room: f.room || "",
-        description: f.description || "",
-        condition: f.condition || "",
-        notes: f.notes || "",
-        photos: f.photos || [],
-      }));
+      const normalized: FindingState[] = inspection.findings.map((f) => {
+        const photos = f.photos || [];
+        // Normaliza thumbnails para o mesmo comprimento de photos —
+        // legacy data sem thumbs fica com "" em cada slot. Frontend
+        // faz fallback via Photos[i] no PhotoThumb. Issue #440.
+        const raw = f.thumbnails || [];
+        const thumbnails = photos.map((_, i) => raw[i] || "");
+        return {
+          id: f.id || makeFindingId(),
+          room: f.room || "",
+          description: f.description || "",
+          condition: f.condition || "",
+          notes: f.notes || "",
+          photos,
+          thumbnails,
+        };
+      });
       setFindings(normalized);
-    } else if (!isReadOnly) {
-      // Só popula template quando a vistoria ainda está aberta para edição.
-      // Vistoria concluída sem findings não deve ganhar default no UI
-      // (é um caso anômalo mas não devemos sugerir dado novo).
-      setFindings(buildFindingsFromTemplate(DEFAULT_RESIDENTIAL_TEMPLATE));
     }
     setNotes(inspection.notes || "");
     setCollapsedRooms({});
+    setDirty(false);
+    setAutosaveError(null);
+    setAutoSavedAt(null);
+
+    // Dois ticks para o suppressDirtyRef "absorver" o re-render
+    // causado pelos setFindings/setNotes acima (que disparariam o
+    // useEffect de dirty-watch antes do flag desligar).
+    const t = setTimeout(() => {
+      suppressDirtyRef.current = false;
+    }, 0);
+    return () => {
+      cancelled = true;
+      clearTimeout(t);
+    };
   }, [open, inspection.id, inspection.findings, inspection.notes, isReadOnly]);
+
+  // Watch dirty. Qualquer mudança em findings/notes depois da
+  // hidratação marca dirty + dispara o debounce de autosave.
+  useEffect(() => {
+    if (suppressDirtyRef.current) return;
+    setDirty(true);
+  }, [findings, notes]);
 
   // Agrupa findings por cômodo preservando ordem de inserção.
   const groupedByRoom = useMemo(() => {
@@ -118,7 +183,7 @@ export function InspectionChecklistDialog({ inspection, open, onClose, onSaved }
   const addItem = (room: string) => {
     setFindings((curr) => [
       ...curr,
-      { id: makeFindingId(), room, description: "", condition: "", notes: "", photos: [] },
+      { id: makeFindingId(), room, description: "", condition: "", notes: "", photos: [], thumbnails: [] },
     ]);
   };
 
@@ -133,8 +198,20 @@ export function InspectionChecklistDialog({ inspection, open, onClose, onSaved }
   };
 
   const removePhoto = (findingId: string, photoUrl: string) => {
+    // Issue #440: ao remover uma foto também elimina o thumbnail
+    // pareado pelo índice. Sem isso, a Thumbnails fica desalinhada e
+    // PhotoThumb mostra thumb errada na próxima foto.
     setFindings((curr) =>
-      curr.map((f) => (f.id === findingId ? { ...f, photos: f.photos.filter((p) => p !== photoUrl) } : f)),
+      curr.map((f) => {
+        if (f.id !== findingId) return f;
+        const idx = f.photos.indexOf(photoUrl);
+        if (idx < 0) return f;
+        return {
+          ...f,
+          photos: f.photos.filter((_, i) => i !== idx),
+          thumbnails: f.thumbnails.filter((_, i) => i !== idx),
+        };
+      }),
     );
   };
 
@@ -184,6 +261,36 @@ export function InspectionChecklistDialog({ inspection, open, onClose, onSaved }
       onClose();
     }
   };
+
+  // Issue #432 follow-up: autosave debounced.
+  // Inspetor no campo (sinal 4G instável, app pode travar) não pode
+  // perder dados. Salva 3s depois da última edição, mas só quando:
+  //   - vistoria está editável (não Concluída/Cancelada)
+  //   - tem mudança real desde último save (dirty)
+  //   - não há já um save manual em vôo (saving / completing)
+  //
+  // O save em si reusa a persist() existente — sem mudança de payload.
+  // UX: header mostra "Salvando…" / "Salvo às 14:32" / "Falha — toque
+  // pra tentar de novo" próximo ao botão Fechar.
+  useEffect(() => {
+    if (isReadOnly || !dirty || saving || completing || autosaving) return;
+    const handle = setTimeout(async () => {
+      setAutosaving(true);
+      setAutosaveError(null);
+      const updated = await persist();
+      setAutosaving(false);
+      if (updated) {
+        setAutoSavedAt(new Date());
+        setDirty(false);
+        // Não chama onSaved aqui — autosave é silent; o parent só
+        // refetcha quando o usuário clica "Salvar Rascunho" ou
+        // "Concluir Vistoria" explicitamente.
+      } else {
+        setAutosaveError("Falha no autosave. Salve manualmente.");
+      }
+    }, 3000);
+    return () => clearTimeout(handle);
+  }, [dirty, saving, completing, autosaving, isReadOnly, findings, notes]);
 
   const handleComplete = async () => {
     // Sanity: avisa quando há itens sem condição preenchida. Não bloqueia
@@ -286,12 +393,25 @@ export function InspectionChecklistDialog({ inspection, open, onClose, onSaved }
                 {inspection.status}
               </span>
             </DialogTitle>
-            <p className="text-caption text-muted-foreground">
-              {inspection.type === "ENTRY" ? "Vistoria de Entrada" : inspection.type === "EXIT" ? "Vistoria de Saída" : "Vistoria Periódica"}
-              {" · "}
-              {inspection.inspector_name}
-              {" · "}
-              {new Date(inspection.scheduled_date).toLocaleDateString("pt-BR")}
+            <p className="text-caption text-muted-foreground flex items-center flex-wrap gap-x-2">
+              <span>
+                {inspection.type === "ENTRY" ? "Vistoria de Entrada" : inspection.type === "EXIT" ? "Vistoria de Saída" : "Vistoria Periódica"}
+                {" · "}
+                {inspection.inspector_name}
+                {" · "}
+                {new Date(inspection.scheduled_date).toLocaleDateString("pt-BR")}
+              </span>
+              {/* Issue #432 follow-up: indicador de autosave. Sai
+                  somente quando a vistoria é editável; texto reflete o
+                  último estado do save automático. */}
+              {!isReadOnly && (
+                <AutosaveIndicator
+                  autosaving={autosaving}
+                  dirty={dirty}
+                  autoSavedAt={autoSavedAt}
+                  error={autosaveError}
+                />
+              )}
             </p>
           </DialogHeader>
 
@@ -545,15 +665,24 @@ function ItemRow({ item, readOnly, onChange, onRemove, onUploadPhotos, onRemoveP
             <ImageIcon className="w-3.5 h-3.5" /> Sem fotos
           </span>
         )}
-        {item.photos.map((url) => (
-          <PhotoThumb
-            key={url}
-            url={url}
-            readOnly={readOnly}
-            onOpen={() => onOpenLightbox(url)}
-            onRemove={() => onRemovePhoto(url)}
-          />
-        ))}
+        {item.photos.map((url, idx) => {
+          // Issue #440 follow-up: usa thumbnail (320px ~50KB) na grade,
+          // foto cheia (1920px ~500KB) só no lightbox. Thumb pode estar
+          // ausente (legacy) ou "" (geração falhou no backend) → fallback
+          // para Photos[i].
+          const thumbUrl = item.thumbnails?.[idx];
+          const displayUrl = thumbUrl && thumbUrl !== "" ? thumbUrl : url;
+          return (
+            <PhotoThumb
+              key={url}
+              url={displayUrl}
+              fullUrl={url}
+              readOnly={readOnly}
+              onOpen={() => onOpenLightbox(url)}
+              onRemove={() => onRemovePhoto(url)}
+            />
+          );
+        })}
         {!readOnly && (
           <>
             <button
@@ -619,6 +748,57 @@ function Lightbox({ url, onClose }: { url: string; onClose: () => void }) {
 }
 
 // ─────────────────────────── styles ───────────────────────────────────
+
+// AutosaveIndicator — Issue #432 follow-up. Mostra o estado do
+// autosave no header do dialog para o inspetor saber se seu progresso
+// está sendo persistido. 4 estados visuais distintos:
+//   - autosaving=true   → spinner + "Salvando…"
+//   - error != null     → status critical + texto da falha
+//   - autoSavedAt != null && !dirty → ícone check + "Salvo às HH:MM"
+//   - dirty=true        → ponto laranja + "Mudanças não salvas"
+//   - inicial (nada)    → nada renderiza (evita ruído quando o
+//     usuário acabou de abrir o dialog e ainda não tocou em nada)
+function AutosaveIndicator({
+  autosaving,
+  dirty,
+  autoSavedAt,
+  error,
+}: {
+  autosaving: boolean;
+  dirty: boolean;
+  autoSavedAt: Date | null;
+  error: string | null;
+}) {
+  if (autosaving) {
+    return (
+      <span className="inline-flex items-center gap-1 text-status-info">
+        <Loader2 className="w-3 h-3 animate-spin" /> Salvando…
+      </span>
+    );
+  }
+  if (error) {
+    return (
+      <span className="inline-flex items-center gap-1 text-status-critical font-bold">
+        <AlertTriangle className="w-3 h-3" /> {error}
+      </span>
+    );
+  }
+  if (autoSavedAt && !dirty) {
+    return (
+      <span className="inline-flex items-center gap-1 text-status-ok">
+        <CloudUpload className="w-3 h-3" /> Salvo às {autoSavedAt.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}
+      </span>
+    );
+  }
+  if (dirty) {
+    return (
+      <span className="inline-flex items-center gap-1 text-status-warning">
+        <span className="w-2 h-2 rounded-full bg-status-warning" /> Mudanças não salvas
+      </span>
+    );
+  }
+  return null;
+}
 
 function conditionStyle(condition: string): string {
   switch (condition) {

@@ -250,6 +250,83 @@ func (h *InspectionHandler) Delete(c *gin.Context) {
 	response.Success(c, "Inspection deleted successfully", nil)
 }
 
+// InspectionTemplateRoom espelha o RoomTemplate do frontend. Issue #432:
+// permite cômodos configuráveis por tenant. Para v1 servimos o template
+// default residencial; tenants que precisem customizar podem ter
+// overrides cadastrados via seed/admin tool (próximo PR adiciona a
+// persistência por tenant).
+type InspectionTemplateRoom struct {
+	Name  string                       `json:"name"`
+	Items []InspectionTemplateRoomItem `json:"items"`
+}
+
+type InspectionTemplateRoomItem struct {
+	Description string `json:"description"`
+}
+
+// defaultResidentialTemplate é a baseline residencial — 5 cômodos com
+// itens comuns para inquilino + locador checarem na vistoria. Match
+// o DEFAULT_RESIDENTIAL_TEMPLATE do frontend (toka/components/inspection
+// /inspectionTemplates.ts) — mantemos as duas fontes sincronizadas até
+// um próximo PR mover a fonte de verdade para o backend exclusivamente.
+var defaultResidentialTemplate = []InspectionTemplateRoom{
+	{Name: "Sala", Items: []InspectionTemplateRoomItem{
+		{Description: "Piso"},
+		{Description: "Paredes / Pintura"},
+		{Description: "Teto"},
+		{Description: "Janelas e esquadrias"},
+		{Description: "Tomadas e interruptores"},
+	}},
+	{Name: "Cozinha", Items: []InspectionTemplateRoomItem{
+		{Description: "Pia e bancada"},
+		{Description: "Armários"},
+		{Description: "Azulejos"},
+		{Description: "Ralo e encanamento"},
+		{Description: "Exaustor / coifa"},
+	}},
+	{Name: "Quarto", Items: []InspectionTemplateRoomItem{
+		{Description: "Piso"},
+		{Description: "Paredes / Pintura"},
+		{Description: "Janelas e esquadrias"},
+		{Description: "Closet / armários embutidos"},
+	}},
+	{Name: "Banheiro", Items: []InspectionTemplateRoomItem{
+		{Description: "Pia e box"},
+		{Description: "Vaso sanitário"},
+		{Description: "Azulejos"},
+		{Description: "Chuveiro e torneiras"},
+		{Description: "Ralos e encanamento"},
+	}},
+	{Name: "Área Externa", Items: []InspectionTemplateRoomItem{
+		{Description: "Varanda / sacada"},
+		{Description: "Piso externo"},
+		{Description: "Iluminação externa"},
+	}},
+}
+
+// GetTemplate godoc
+//
+// @Summary      Get inspection template for tenant
+// @Description  Devolve o template de checklist da vistoria configurado para o tenant atual. Quando não há override, devolve o template default residencial. Issue #432.
+// @Tags         inspections
+// @Produce      json
+// @Security     BearerAuth
+// @Success      200  {object}  response.Response{data=[]InspectionTemplateRoom}
+// @Failure      403  {object}  response.Response  "tenant context required"
+// @Router       /inspections/template [get]
+func (h *InspectionHandler) GetTemplate(c *gin.Context) {
+	_, err := context.GetTenantID(c.Request.Context())
+	if err != nil {
+		response.Forbidden(c, "tenant context required")
+		return
+	}
+	// Próximo PR: lookup em inspection_template_overrides por tenant_id
+	// e fallback para defaultResidentialTemplate quando ausente. Para
+	// agora servimos só o default — a arquitetura está pronta, basta o
+	// repo + seed na próxima iteração quando admin pedir custom.
+	response.Success(c, "Inspection template retrieved", defaultResidentialTemplate)
+}
+
 func (h *InspectionHandler) List(c *gin.Context) {
 	limit, _ := strconv.ParseInt(c.DefaultQuery("limit", "50"), 10, 64)
 	offset, _ := strconv.ParseInt(c.DefaultQuery("offset", "0"), 10, 64)
@@ -374,7 +451,7 @@ func (h *InspectionHandler) UploadFindingPhotos(c *gin.Context) {
 		})
 	}
 
-	urls, err := h.service.UploadFindingPhotos(c.Request.Context(), tenantID, inspectionID, findingID, actorID, actorName, uploads)
+	result, err := h.service.UploadFindingPhotos(c.Request.Context(), tenantID, inspectionID, findingID, actorID, actorName, uploads)
 	if err != nil {
 		switch {
 		case errors.Is(err, service.ErrFindingNotFound):
@@ -397,10 +474,15 @@ func (h *InspectionHandler) UploadFindingPhotos(c *gin.Context) {
 		return
 	}
 
+	urls := result.URLs
 	response.Success(c, "Photos uploaded successfully", gin.H{
 		"inspection_id": inspectionID,
 		"finding_id":    findingID,
 		"urls":          urls,
-		"uploaded":      len(urls),
+		// Issue #440 follow-up: thumb_urls é parallel array de urls.
+		// Quando o thumb falhou na geração/upload, vem "" no slot —
+		// frontend faz fallback para urls[i].
+		"thumb_urls": result.Thumbnails,
+		"uploaded":   len(urls),
 	})
 }

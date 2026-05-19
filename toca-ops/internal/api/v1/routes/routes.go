@@ -100,6 +100,12 @@ func SetupRouter(cfg config.BaseConfig, maintenanceService *service.MaintenanceS
 		// da vistoria). Multipart, até 5 fotos por request, server faz
 		// resize 1920px + JPEG q=85 antes de mandar pro storage.
 		inspectionsGroup.POST("/:id/findings/:finding_id/photos", inspectionHandler.UploadFindingPhotos)
+		// Issue #432 — template do checklist por tenant. Frontend
+		// consome no mount do InspectionChecklistDialog; quando o
+		// tenant não tem override cadastrado, devolve o template
+		// default residencial. Rota leve, sem permission gating além
+		// de tenant context.
+		inspectionsGroup.GET("/template", inspectionHandler.GetTemplate)
 	}
 
 	// Tickets Routes

@@ -133,11 +133,13 @@ func TestUploadFindingPhotos_HappyPath(t *testing.T) {
 	if err != nil {
 		t.Fatalf("UploadFindingPhotos: %v", err)
 	}
-	if len(urls) != 2 {
-		t.Fatalf("expected 2 urls, got %d", len(urls))
+	if len(urls.URLs) != 2 {
+		t.Fatalf("expected 2 urls, got %d", len(urls.URLs))
 	}
-	if len(store.uploads) != 2 {
-		t.Errorf("expected 2 uploads to storage, got %d", len(store.uploads))
+	// Issue #440 follow-up: cada foto agora gera DOIS uploads (foto
+	// 1920px + thumbnail 320px) — total 4 com 2 fotos.
+	if len(store.uploads) != 4 {
+		t.Errorf("expected 4 uploads to storage (2 photos × {main, thumb}), got %d", len(store.uploads))
 	}
 	if store.uploads[0].ContentType != "image/jpeg" {
 		t.Errorf("expected JPEG content-type after processing, got %q", store.uploads[0].ContentType)
@@ -268,11 +270,16 @@ func TestUploadFindingPhotos_RejectsBadContentTypes(t *testing.T) {
 }
 
 func TestUploadFindingPhotos_PartialFailure_KeepsOthers(t *testing.T) {
-	// 3 fotos: 2ª falha no storage; 1ª e 3ª seguem. Resultado: 2 URLs
-	// devolvidas, finding tem 2 photos novas.
+	// 3 fotos: 2ª falha no storage (main upload); 1ª e 3ª seguem.
+	// Resultado: 2 URLs devolvidas, finding tem 2 photos novas.
+	//
+	// Sequência de uploads no stub (com thumbnails, issue #440):
+	//   1 photo[0]   2 thumb[0]   3 photo[1]   4 thumb[1]   5 photo[2]   6 thumb[2]
+	// failNthCall=3 = photo[1] (2ª foto) → main upload falha; thumb[1]
+	// é pulado pelo `continue` no service.
 	insp := makeInspection("finding-1")
 	repo := newStubRepo(insp)
-	store := &stubStorage{failNthCall: 2}
+	store := &stubStorage{failNthCall: 3}
 	svc := NewInspectionService(repo, nil).WithStorage(store)
 
 	urls, err := svc.UploadFindingPhotos(context.Background(), "tenant-A", "insp-1", "finding-1", "a", "n", []FindingPhotoUpload{
@@ -283,12 +290,84 @@ func TestUploadFindingPhotos_PartialFailure_KeepsOthers(t *testing.T) {
 	if err != nil {
 		t.Fatalf("partial-failure should not fail the call: %v", err)
 	}
-	if len(urls) != 2 {
-		t.Errorf("expected 2 URLs (one storage failure), got %d", len(urls))
+	if len(urls.URLs) != 2 {
+		t.Errorf("expected 2 URLs (one main-upload failure), got %d", len(urls.URLs))
 	}
 	stored, _ := repo.GetByID(context.Background(), "insp-1")
 	if got := len(stored.Findings[0].Photos); got != 2 {
 		t.Errorf("expected 2 photos persisted, got %d", got)
+	}
+	// Thumbnails é parallel array de Photos — também 2 entries.
+	if got := len(stored.Findings[0].Thumbnails); got != 2 {
+		t.Errorf("expected 2 thumbnails (parallel a Photos), got %d", got)
+	}
+}
+
+// Issue #440 follow-up — thumbnail upload falha mas main upload OK:
+// a foto principal é persistida e Thumbnails[i] vira "" para sinalizar
+// fallback no frontend.
+func TestUploadFindingPhotos_ThumbnailFailure_PhotoStillPersists(t *testing.T) {
+	insp := makeInspection("finding-1")
+	repo := newStubRepo(insp)
+	// failNthCall=2 = thumb[0] na sequência (photo[0]=1, thumb[0]=2).
+	// Foto principal já subiu OK; só o thumb falha.
+	store := &stubStorage{failNthCall: 2}
+	svc := NewInspectionService(repo, nil).WithStorage(store)
+
+	urls, err := svc.UploadFindingPhotos(context.Background(), "tenant-A", "insp-1", "finding-1", "a", "n", []FindingPhotoUpload{
+		{FileName: "a.jpg", ContentType: "image/jpeg", RawBytes: makeJPEGBytes(t, 600, 400)},
+	})
+	if err != nil {
+		t.Fatalf("thumbnail failure should not fail the whole call: %v", err)
+	}
+	if len(urls.URLs) != 1 {
+		t.Errorf("expected 1 photo URL even with thumb failure, got %d", len(urls.URLs))
+	}
+	stored, _ := repo.GetByID(context.Background(), "insp-1")
+	if len(stored.Findings[0].Photos) != 1 {
+		t.Fatalf("expected 1 photo persisted, got %d", len(stored.Findings[0].Photos))
+	}
+	if len(stored.Findings[0].Thumbnails) != 1 {
+		t.Fatalf("expected 1 thumbnail slot (parallel), got %d", len(stored.Findings[0].Thumbnails))
+	}
+	if stored.Findings[0].Thumbnails[0] != "" {
+		t.Errorf("expected empty thumb URL on failure (fallback indicator), got %q", stored.Findings[0].Thumbnails[0])
+	}
+}
+
+// Issue #440 follow-up — happy path: foto + thumbnail ambos persistem.
+func TestUploadFindingPhotos_ThumbnailsPersistAlongsidePhotos(t *testing.T) {
+	insp := makeInspection("finding-1")
+	repo := newStubRepo(insp)
+	store := &stubStorage{}
+	svc := NewInspectionService(repo, nil).WithStorage(store)
+
+	_, err := svc.UploadFindingPhotos(context.Background(), "tenant-A", "insp-1", "finding-1", "a", "n", []FindingPhotoUpload{
+		{FileName: "a.jpg", ContentType: "image/jpeg", RawBytes: makeJPEGBytes(t, 800, 600)},
+		{FileName: "b.jpg", ContentType: "image/jpeg", RawBytes: makeJPEGBytes(t, 800, 600)},
+	})
+	if err != nil {
+		t.Fatalf("UploadFindingPhotos: %v", err)
+	}
+	stored, _ := repo.GetByID(context.Background(), "insp-1")
+	if got := len(stored.Findings[0].Photos); got != 2 {
+		t.Fatalf("expected 2 photos, got %d", got)
+	}
+	if got := len(stored.Findings[0].Thumbnails); got != 2 {
+		t.Fatalf("expected 2 thumbnails parallel a Photos, got %d", got)
+	}
+	for i, thumb := range stored.Findings[0].Thumbnails {
+		if thumb == "" {
+			t.Errorf("Thumbnails[%d] should be populated (no failure forced), got empty", i)
+		}
+		// Path convention: <photo_uuid>_thumb.jpg no mesmo diretório.
+		if !strings.Contains(thumb, "_thumb.jpg") {
+			t.Errorf("Thumbnails[%d] should follow _thumb.jpg naming, got %q", i, thumb)
+		}
+	}
+	// Total de uploads no storage: 2 photos + 2 thumbs = 4.
+	if len(store.uploads) != 4 {
+		t.Errorf("expected 4 storage uploads (2 photos + 2 thumbs), got %d", len(store.uploads))
 	}
 }
 
@@ -305,8 +384,8 @@ func TestUploadFindingPhotos_AllFailButOne_StillSucceeds(t *testing.T) {
 	if err != nil {
 		t.Fatalf("expected success when at least one succeeds, got %v", err)
 	}
-	if len(urls) != 1 {
-		t.Errorf("expected 1 URL, got %d", len(urls))
+	if len(urls.URLs) != 1 {
+		t.Errorf("expected 1 URL, got %d", len(urls.URLs))
 	}
 }
 
