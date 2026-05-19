@@ -65,6 +65,21 @@ export interface EsteiraDeal {
  alerts?: string[];
  avatarUrl: string;
  brokerId?: string;
+ /**
+  * Issue #421 — denormalized from `deal.proposals[*].status === 'COUNTER_OFFER'`
+  * by the mapper so the Kanban card pode mostrar o alerta visual sem ter
+  * que abrir o painel/buscar o DealDTO completo. `latestCounterValue` é
+  * o `counter_value` da proposta em COUNTER_OFFER mais recente — usado no
+  * badge do card pra contextualizar o ajuste sem clicar.
+  */
+ hasCounterOffer?: boolean;
+ latestCounterValue?: number;
+ /**
+  * ID da proposta em COUNTER_OFFER (a mais recente quando há várias) —
+  * passa adiante para o endpoint POST /deals/:id/accept-counter-offer
+  * dispará-lo do botão do card ou da aba Proposta sem segundo round-trip.
+  */
+ latestCounterProposalId?: string;
 }
 
 export interface Transaction {
@@ -503,6 +518,20 @@ const mapDealToEsteiraDeal = (deal: any, properties: Property[], leads: Lead[]):
  const property = properties.find(p => p.id === deal.property_id);
  const client = leads.find(l => l.id === deal.customer_id);
 
+ // Issue #421 — detecta a contraproposta mais recente em uma única
+ // passada. Pegamos a última proposal em COUNTER_OFFER (mais recente por
+ // created_at) para que o card mostre o valor atual da negociação. Em
+ // 99% dos casos só há uma proposta em COUNTER_OFFER por vez; o
+ // .slice().reverse() resolve o edge case de múltiplas (ex.: cliente
+ // mandou outra contraproposta antes do operador aceitar).
+ const proposals: Array<{ id?: string; status?: string; counter_value?: number; created_at?: string }> =
+   Array.isArray(deal.proposals) ? deal.proposals : [];
+ const latestCounter = proposals
+   .slice()
+   .reverse()
+   .find((p) => p.status === 'COUNTER_OFFER');
+ const hasCounterOffer = !!latestCounter;
+
  return {
  id: deal.id,
  displayId: deal.display_id,
@@ -521,7 +550,10 @@ const mapDealToEsteiraDeal = (deal: any, properties: Property[], leads: Lead[]):
  created_at: deal.created_at,
  avatarUrl: client?.avatar || '',
  alerts: [],
- brokerId: deal.broker_id
+ brokerId: deal.broker_id,
+ hasCounterOffer,
+ latestCounterValue: latestCounter?.counter_value,
+ latestCounterProposalId: latestCounter?.id,
  };
 };
 

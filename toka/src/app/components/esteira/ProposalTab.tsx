@@ -1,14 +1,15 @@
 import { useState } from "react";
-import { Clock, FileCheck, History, Plus, Users } from "lucide-react";
+import { ArrowLeftRight, CheckCircle2, Clock, FileCheck, History, Loader2, Plus, Users } from "lucide-react";
 import { clsx } from "clsx";
 import { toast } from "sonner";
 import { useWsSubscription } from "../../hooks/useWsSubscription";
 import type { EsteiraDeal } from "../../context/CRMContext";
-import type { DealDTO } from "../../services/deal.service";
+import { dealService, type DealDTO } from "../../services/deal.service";
 import { useDealsContext } from "../../context/DealsContext";
 import { formatCurrencyBRL0, parseMoneyBR0 } from "../../utils/format";
 import { Button } from "../ui/button";
 import { StatusDot, StatusPill, type StatusTone } from "./PanelPrimitives";
+import { usePermissionsContext } from "../../../lib/permissions/PermissionsContext";
 import { CommissionSplitCard } from "./CommissionSplitCard";
 
 type TabType = "proposta" | "partes" | "documentacao" | "analise" | "contrato";
@@ -39,7 +40,14 @@ export function ProposalTab({ contract, dealDetails, onRefresh, onGoToTab }: Pro
   const [newValue, setNewValue] = useState(contract.value);
   const [paymentMethod, setPaymentMethod] = useState("À Vista");
   const [notes, setNotes] = useState("");
+  // Issue #421 — gate da ação de "Aceitar Contraproposta" (backend exige
+  // deals:approve). Mantemos o botão visível para o operador ver que existe
+  // a opção, mas desabilitado quando não tem permissão para evitar erro
+  // 403 confuso após o clique.
+  const [acceptingCounter, setAcceptingCounter] = useState(false);
   const { addProposal } = useDealsContext();
+  const { can } = usePermissionsContext();
+  const canAcceptCounter = can("deals:approve");
 
   const proposalStatusConfig: Record<string, { label: string; tone: StatusTone }> = {
     DRAFT: { label: "Rascunho", tone: "neutral" },
@@ -70,6 +78,35 @@ export function ProposalTab({ contract, dealDetails, onRefresh, onGoToTab }: Pro
     } catch (error) {
       console.error(error);
       toast.error("Erro ao adicionar proposta.");
+    }
+  };
+
+  // Issue #421 — aceitar contraproposta dispara o endpoint dedicado em
+  // toca-deal (#424). Espera proposalId explícito porque um deal pode ter
+  // mais de uma proposta histórica; cobramos do caller passar a certa
+  // (aqui usamos `latestProposal.id` já calculada para o painel).
+  const handleAcceptCounterOffer = async (proposalId: string) => {
+    setAcceptingCounter(true);
+    try {
+      await dealService.acceptCounterOffer(contract.id, proposalId);
+      toast.success("Contraproposta aceita. Negociação atualizada.");
+      onRefresh();
+    } catch (err: any) {
+      const status = err?.response?.status;
+      const msg = err?.response?.data?.message || err?.message || "Erro ao aceitar contraproposta.";
+      if (status === 409) {
+        // Proposta já não está em COUNTER_OFFER — provavelmente outro
+        // operador aceitou enquanto este estava lendo. Re-fetch o painel
+        // pra sair do estado obsoleto.
+        toast.error("Proposta já não está em contraproposta. Atualizando…");
+        onRefresh();
+      } else if (status === 403) {
+        toast.error("Você não tem permissão para aceitar contrapropostas.");
+      } else {
+        toast.error(msg);
+      }
+    } finally {
+      setAcceptingCounter(false);
     }
   };
 
@@ -124,9 +161,40 @@ export function ProposalTab({ contract, dealDetails, onRefresh, onGoToTab }: Pro
                 )}
               </div>
               {latestProposal.status === "COUNTER_OFFER" && latestProposal.counter_value && (
-                <div className="col-span-2 px-4 py-3 bg-status-warning-soft border-t border-status-warning/20">
-                  <dt className="text-micro font-bold text-status-warning uppercase tracking-wide">Contraproposta do cliente</dt>
-                  <dd className="text-lg font-bold text-status-warning tabular-nums">{formatCurrencyBRL0(latestProposal.counter_value)}</dd>
+                <div className="col-span-2 px-4 py-3 bg-status-warning-soft border-t border-status-warning/20 motion-safe:animate-pulse motion-safe:[animation-duration:2.5s]">
+                  <div className="flex items-start justify-between gap-3 flex-wrap">
+                    <div className="min-w-0">
+                      <dt className="text-micro font-bold text-status-warning uppercase tracking-wide flex items-center gap-1.5">
+                        <ArrowLeftRight className="w-3.5 h-3.5" aria-hidden="true" /> Contraproposta do cliente
+                      </dt>
+                      <dd className="text-lg font-bold text-status-warning tabular-nums">{formatCurrencyBRL0(latestProposal.counter_value)}</dd>
+                      <dd className="text-caption text-status-warning/85 mt-0.5">
+                        Diferença sobre valor inicial:{" "}
+                        <strong className="tabular-nums">
+                          {formatCurrencyBRL0(latestProposal.counter_value - latestProposal.value)}
+                        </strong>
+                      </dd>
+                    </div>
+                    {/* Issue #421 — botão proeminente (verde) para aceitar
+                        a contraproposta. Gated por deals:approve; quando o
+                        usuário não tem permissão o botão ainda aparece
+                        (mas desabilitado) pra ele saber que existe a
+                        ação — evita "sumiço silencioso" da UI. */}
+                    <Button
+                      size="sm"
+                      onClick={() => handleAcceptCounterOffer(latestProposal.id)}
+                      disabled={!canAcceptCounter || acceptingCounter}
+                      title={canAcceptCounter ? "Aceitar contraproposta do cliente" : "Sem permissão para aceitar contrapropostas"}
+                      className="bg-status-ok text-white hover:bg-status-ok/90 disabled:opacity-60 disabled:cursor-not-allowed shadow-sm shrink-0 gap-1.5"
+                    >
+                      {acceptingCounter ? (
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                      ) : (
+                        <CheckCircle2 className="w-4 h-4" />
+                      )}
+                      Aceitar Contraproposta
+                    </Button>
+                  </div>
                 </div>
               )}
             </dl>
