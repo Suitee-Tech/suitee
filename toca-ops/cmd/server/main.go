@@ -17,6 +17,7 @@ import (
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/health"
 	pkgmw "github.com/oginoino/toca/pkg/middleware"
+	"github.com/oginoino/toca/pkg/storage"
 	"github.com/oginoino/toca/toca-ops/internal/api/v1/routes"
 	"github.com/oginoino/toca/toca-ops/internal/repository"
 	"github.com/oginoino/toca/toca-ops/internal/service"
@@ -70,6 +71,16 @@ func main() {
 	maintenanceService := service.NewMaintenanceService(maintenanceRepo, eventBus)
 	keyService := service.NewKeyService(keyRepo)
 	inspectionService := service.NewInspectionService(inspectionRepo, eventBus)
+	// Issue #440 — wire storage for inspection photo uploads. Quando o
+	// ambiente não configurou storage (dev local), o serviço continua
+	// funcionando para tudo exceto upload, que devolve 500 com mensagem
+	// clara ("storage service not configured").
+	if storageService, err := storage.NewFromEnv(); err != nil {
+		log.Printf("WARN: storage not initialized: %v (uploads will fail with 500)", err)
+	} else {
+		inspectionService.WithStorage(storageService)
+		log.Println("Storage configured for inspection photo uploads")
+	}
 	ticketService := service.NewTicketService(ticketRepo, eventBus)
 
 	// FASE 2 (integração total) — react to deal.contract.signed by

@@ -61,11 +61,50 @@ func ValidateType(t string) error {
 	return fmt.Errorf("invalid inspection type %q: expected ENTRY, EXIT or PERIODIC", t)
 }
 
+// Finding representa um item do checklist da vistoria (por cômodo). O
+// frontend (#432) cria um Finding por linha do checklist; o upload de
+// fotos (#440) anexa URLs em Photos. Issue #440 introduz o campo ID
+// — UUID estável para localizar a Finding via URL sem depender do
+// índice no array (que muda quando o operador reordena/remove linhas).
 type Finding struct {
+	// ID estável (UUID). Findings legadas sem ID ganham um na primeira
+	// chamada de EnsureIDs() antes do upload acontecer — caller
+	// (InspectionService.UploadFindingPhotos) é responsável por chamar
+	// EnsureIDs antes de qualquer mutação.
+	ID          string   `json:"id" bson:"id"`
 	Room        string   `json:"room" bson:"room"`
 	Description string   `json:"description" bson:"description"`
 	Condition   string   `json:"condition" bson:"condition"`
-	Photos      []string `json:"photos" bson:"photos"`
+	// Photos guarda URLs das fotos principais (1920px JPEG). Thumbnails
+	// são derivados pela mesma rota (anexar `_thumb` ao nome) — não
+	// duplicados aqui para reduzir tamanho do documento.
+	Photos []string `json:"photos" bson:"photos"`
+}
+
+// EnsureIDs garante que toda Finding em `findings` tenha um ID,
+// assignando UUID quando vazio. Sem ID, o handler de upload não
+// consegue rotear photo para a Finding certa. Idempotente: chamadas
+// repetidas não alteram findings que já têm ID.
+func EnsureIDs(findings []Finding) []Finding {
+	out := make([]Finding, len(findings))
+	copy(out, findings)
+	for i := range out {
+		if out[i].ID == "" {
+			out[i].ID = uuid.New().String()
+		}
+	}
+	return out
+}
+
+// FindFindingIndex localiza uma Finding pelo ID na slice e devolve o
+// índice. Retorna -1 quando não encontrada.
+func FindFindingIndex(findings []Finding, id string) int {
+	for i := range findings {
+		if findings[i].ID == id {
+			return i
+		}
+	}
+	return -1
 }
 
 // Deduction records a single deductible item discovered during the EXIT
