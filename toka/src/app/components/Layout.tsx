@@ -47,6 +47,7 @@ import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, Command
 import { useGlobalSearch } from "../hooks/useGlobalSearch";
 import { AIChat } from "./ai/AIChat";
 import { NotificationBell } from "./NotificationBell";
+import { AcceptLeadModal } from "./AcceptLeadModal";
 import { usePermissionsContext } from "../../lib/permissions/PermissionsContext";
 import { getEnv } from "../../lib/runtime-env";
 export { getMediaUrl } from "../lib/media";
@@ -603,6 +604,11 @@ export function Layout() {
  {/* Page Content & AI Chat Wrapper */}
         <div className="flex-1 flex overflow-hidden relative">
           <main className="flex-1 overflow-auto relative">
+            {/* Issue #428 — globally mounted modal que escuta o WS
+                lead_assigned e abre quando o lead foi atribuído ao
+                usuário logado. Não interfere no Outlet (modal portalizado)
+                e fica disponível em qualquer página. */}
+            <AcceptLeadModal />
             <Outlet />
             
             {/* AI Scanning Overlay - Sophisticated Aurora/Apple Intelligence Style */}
