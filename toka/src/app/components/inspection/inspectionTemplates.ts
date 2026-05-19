@@ -80,7 +80,13 @@ export const DEFAULT_RESIDENTIAL_TEMPLATE: RoomTemplate[] = [
 
 // Helpers ----------------------------------------------------------------
 
-/** Cria uma lista plana de Findings vazias a partir do template. */
+/** Cria uma lista plana de Findings vazias a partir do template.
+ *
+ * `thumbnails` é parallel array de `photos` (mesmo índice = mesma foto).
+ * Issue #440 follow-up: o caller (InspectionChecklistDialog) consome
+ * via FindingState que requer `thumbnails: string[]`; sem o campo aqui
+ * TS recusa o setFindings.
+ */
 export function buildFindingsFromTemplate(template: RoomTemplate[]): Array<{
   id: string;
   room: string;
@@ -88,8 +94,9 @@ export function buildFindingsFromTemplate(template: RoomTemplate[]): Array<{
   condition: string;
   notes: string;
   photos: string[];
+  thumbnails: string[];
 }> {
-  const out: Array<{ id: string; room: string; description: string; condition: string; notes: string; photos: string[] }> = [];
+  const out: Array<{ id: string; room: string; description: string; condition: string; notes: string; photos: string[]; thumbnails: string[] }> = [];
   for (const room of template) {
     for (const item of room.items) {
       out.push({
@@ -99,6 +106,7 @@ export function buildFindingsFromTemplate(template: RoomTemplate[]): Array<{
         condition: "",
         notes: "",
         photos: [],
+        thumbnails: [],
       });
     }
   }
