@@ -23,6 +23,7 @@ import { clsx } from "clsx";
 import { useCRM, AuditLogEntry } from "../context/CRMContext";
 import { ExpandableSidePanel } from "./ExpandableSidePanel";
 import { apiLeadStatusToLeadStatus } from "../lib/leads/mappers";
+import { maskAuditValue } from "../utils/pii-mask";
 import { dealAuditLogQueryKey, fetchDealAuditLog } from "../queries/deals";
 import type { DealAuditLogEntry } from "../services/deal.service";
 
@@ -689,16 +690,16 @@ export function AuditTrailPanel({ entityId, entityLabel, entityType, onClose }: 
  {ch.oldValue ? (
  <>
  <span className="px-2 py-0.5 bg-status-critical-soft text-status-critical rounded border border-status-critical/20 font-medium line-through">
- {formatAuditValue(ch.field, ch.oldValue)}
+ {maskAuditValue(ch.field, formatAuditValue(ch.field, ch.oldValue))}
  </span>
  <ArrowRight className="w-3 h-3 text-muted-foreground flex-shrink-0" />
  <span className="px-2 py-0.5 bg-status-ok-soft text-status-ok rounded border border-status-ok/20 font-medium">
- {formatAuditValue(ch.field, ch.newValue)}
+ {maskAuditValue(ch.field, formatAuditValue(ch.field, ch.newValue))}
  </span>
  </>
  ) : (
  <span className="px-2 py-0.5 bg-status-ok-soft text-status-ok rounded border border-status-ok/20 font-medium">
- {formatAuditValue(ch.field, ch.newValue)}
+ {maskAuditValue(ch.field, formatAuditValue(ch.field, ch.newValue))}
  </span>
  )}
  </div>

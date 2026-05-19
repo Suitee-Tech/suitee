@@ -25,6 +25,7 @@ import { clsx } from "clsx";
 import { EmptyState } from "../components/ui/EmptyState";
 import { useCRM, AuditLogEntry } from "../context/CRMContext";
 import { useFocusMode } from "../context/FocusModeContext";
+import { maskAuditValue } from "../utils/pii-mask";
 
 const ACTION_CONFIG: Record<
  AuditLogEntry["action"],
@@ -176,7 +177,11 @@ export function AuditTrail() {
  const entityTypeLabel = ENTITY_TYPE_LABELS[entry.entityType]?.label || entry.entityType;
  const actionLabel = ACTION_CONFIG[entry.action]?.label || entry.action;
  entry.changes.forEach((ch) => {
- lines.push([`${ts.date} ${ts.time}`, entry.user, entityTypeLabel, entry.entityId, actionLabel, ch.field, ch.oldValue, ch.newValue].map(v => `"${(v || "").replace(/"/g, '""')}"`).join(sep));
+ // PII masking #473 — exports CSV não podem expor dados que a UI
+ // mascara. Auditor que quer raw consulta DB direto.
+ const oldMasked = maskAuditValue(ch.field, ch.oldValue);
+ const newMasked = maskAuditValue(ch.field, ch.newValue);
+ lines.push([`${ts.date} ${ts.time}`, entry.user, entityTypeLabel, entry.entityId, actionLabel, ch.field, oldMasked, newMasked].map(v => `"${(v || "").replace(/"/g, '""')}"`).join(sep));
  });
  });
  const content = BOM + lines.join("\r\n");
@@ -199,7 +204,13 @@ export function AuditTrail() {
  const ts = formatTimestamp(entry.timestamp);
  const entityTypeLabel = ENTITY_TYPE_LABELS[entry.entityType]?.label || entry.entityType;
  const actionLabel = ACTION_CONFIG[entry.action]?.label || entry.action;
- const changesText = entry.changes.map(ch => ch.oldValue ? `${ch.field}: ${ch.oldValue} -> ${ch.newValue}` : `${ch.field}: ${ch.newValue}`).join("; ");
+ // PII masking #473 — PDFs entram em arquivos físicos que podem
+ // ser compartilhados; mascarar é defesa fundamental.
+ const changesText = entry.changes.map(ch => {
+ const oldMasked = maskAuditValue(ch.field, ch.oldValue);
+ const newMasked = maskAuditValue(ch.field, ch.newValue);
+ return ch.oldValue ? `${ch.field}: ${oldMasked} -> ${newMasked}` : `${ch.field}: ${newMasked}`;
+ }).join("; ");
  return `<tr style="background:${i % 2 === 0 ? "#fff" : "#f8fafc"};"><td style="padding:8px 12px;border-bottom:1px solid #e2e8f0;font-size:11px;white-space:nowrap;">${ts.date}<br/><span style="color:#94a3b8;">${ts.time}</span></td><td style="padding:8px 12px;border-bottom:1px solid #e2e8f0;font-size:11px;">${entry.user}</td><td style="padding:8px 12px;border-bottom:1px solid #e2e8f0;font-size:11px;">${entityTypeLabel}</td><td style="padding:8px 12px;border-bottom:1px solid #e2e8f0;font-size:11px;font-weight:600;">${entry.entityId}</td><td style="padding:8px 12px;border-bottom:1px solid #e2e8f0;font-size:11px;">${actionLabel}</td><td style="padding:8px 12px;border-bottom:1px solid #e2e8f0;font-size:11px;max-width:280px;word-break:break-word;">${changesText}</td></tr>`;
  }).join("");
  const filterText = [actionFilter !== "Todos" ? `Tipo: ${ACTION_CONFIG[actionFilter as AuditLogEntry["action"]]?.label}` : null, entityTypeFilter !== "Todos" ? `Entidade: ${ENTITY_TYPE_LABELS[entityTypeFilter as AuditLogEntry["entityType"]]?.label}` : null, searchTerm ? `Busca: "${searchTerm}"` : null, dateFrom ? `De: ${dateFrom}` : null, dateTo ? `Ate: ${dateTo}` : null, userFilter !== "Todos" ? `Usuario: ${userFilter}` : null].filter(Boolean).join(" | ");
@@ -501,12 +512,12 @@ export function AuditTrail() {
  <div className="flex items-center gap-2 text-xs">
  {ch.oldValue ? (
  <>
- <span className="px-2 py-0.5 bg-status-critical-soft text-status-critical rounded border border-status-critical/20 font-medium line-through">{ch.oldValue}</span>
+ <span className="px-2 py-0.5 bg-status-critical-soft text-status-critical rounded border border-status-critical/20 font-medium line-through">{maskAuditValue(ch.field, ch.oldValue)}</span>
  <ArrowRight className="w-3 h-3 text-muted-foreground shrink-0" />
- <span className="px-2 py-0.5 bg-status-ok-soft text-status-ok rounded border border-status-ok/20 font-medium">{ch.newValue}</span>
+ <span className="px-2 py-0.5 bg-status-ok-soft text-status-ok rounded border border-status-ok/20 font-medium">{maskAuditValue(ch.field, ch.newValue)}</span>
  </>
  ) : (
- <span className="px-2 py-0.5 bg-status-ok-soft text-status-ok rounded border border-status-ok/20 font-medium">{ch.newValue}</span>
+ <span className="px-2 py-0.5 bg-status-ok-soft text-status-ok rounded border border-status-ok/20 font-medium">{maskAuditValue(ch.field, ch.newValue)}</span>
  )}
  </div>
  </div>
