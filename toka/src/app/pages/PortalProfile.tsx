@@ -9,6 +9,8 @@ import portalApi from "../services/portal-api";
 import { toast } from "sonner";
 import { formatCep, formatCnpj, formatCpf, formatPhoneBR, parseCep, parseCnpj, parseCpf, parsePhoneBR } from "../utils/masks";
 import { MarketingConsentCard } from "../components/portal/MarketingConsentCard";
+import { LGPDDataExportCard } from "../components/portal/LGPDDataExportCard";
+import { DeleteAccountCard } from "../components/portal/DeleteAccountCard";
 
 // Same rules the backend (toca-auth UpdateProfile) and Clicksign v3 API
 // enforce: min 2 chars, no digits. Catch it client-side so the user sees
@@ -487,9 +489,19 @@ export function PortalProfile() {
               cada toggle dispara patch granular para audit. */}
           <MarketingConsentCard />
 
+          {/* LGPD data export — Issue #475 (Art. 9 direito de acesso). */}
+          <LGPDDataExportCard />
+
           <Button onClick={() => setIsEditing(true)} className="w-full h-12 rounded-xl text-base font-bold">
             Editar dados
           </Button>
+
+          {/* LGPD account deletion — Issue #476 (Art. 18 esquecimento).
+              Última coisa na tela: ação destrutiva, fora do fluxo
+              principal de edição. */}
+          <div className="mt-8">
+            <DeleteAccountCard />
+          </div>
         </>
       )}
     </div>

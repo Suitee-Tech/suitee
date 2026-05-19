@@ -126,6 +126,9 @@ func SetupRouter(cfg *app.Config, pgDB *database.PostgresDB, storageService stor
 	groupHandler := handlers.NewGroupHandler(groupService)
 	customerHandler := handlers.NewCustomerHandler()
 	auditHandler := handlers.NewAuditHandler()
+	// LGPD handler — Issue #475 (Art. 9 direito de acesso). #476 (Art. 18
+	// direito ao esquecimento) virá em PR separado.
+	lgpdHandler := handlers.NewLGPDHandler(authService, prefsService)
 
 	// Permission provider — Core fica em outro serviço, falamos com ele
 	// via HTTP. Cache interno do CorePermissionProvider lida com a
@@ -198,6 +201,19 @@ func SetupRouter(cfg *app.Config, pgDB *database.PostgresDB, storageService stor
 		auditGroup.Use(pkgAuth.InternalOrMiddleware(pkgAuth.Config{SupabaseJWKSURL: cfg.JWT.SupabaseJWKSURL}))
 		{
 			auditGroup.GET("", pkgAuth.RequirePermission(permissionProvider, "system:view_audit_trail"), auditHandler.ListAuditTrail)
+		}
+
+		// LGPD endpoints — Issue #475 (direito de acesso) + #476
+		// (esquecimento, follow-up). JWT-protected (qualquer usuário
+		// autenticado acessa os PRÓPRIOS dados — não precisa de
+		// permission especial, é direito constitucional).
+		lgpdGroup := v1.Group("/lgpd")
+		lgpdGroup.Use(pkgAuth.InternalOrMiddleware(pkgAuth.Config{SupabaseJWKSURL: cfg.JWT.SupabaseJWKSURL}))
+		{
+			lgpdGroup.GET("/me/data", lgpdHandler.GetMyData)
+			// #476 — Art. 18 esquecimento. Irreversível: requer
+			// confirmação textual ("EXCLUIR MINHA CONTA") no body.
+			lgpdGroup.DELETE("/me/account", lgpdHandler.DeleteMyAccount)
 		}
 
 		companies := v1.Group("/companies")
