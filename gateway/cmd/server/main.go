@@ -342,6 +342,9 @@ func main() {
 	r.Any("/api/v1/brokers/*path", reverseProxy(crmServiceURL))
 	r.Any("/api/v1/customers", reverseProxy(crmServiceURL))
 	r.Any("/api/v1/customers/*path", reverseProxy(crmServiceURL))
+	// Issue #474 — Async exports. toca-crm owna por enquanto (Leads).
+	r.Any("/api/v1/exports", reverseProxy(crmServiceURL))
+	r.Any("/api/v1/exports/*path", reverseProxy(crmServiceURL))
 
 	r.Any("/api/v1/deals", reverseProxy(dealServiceURL))
 	r.Any("/api/v1/deals/*path", reverseProxy(dealServiceURL))

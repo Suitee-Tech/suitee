@@ -19,6 +19,7 @@ import (
 	"github.com/oginoino/toca/pkg/gdpr"
 	"github.com/oginoino/toca/pkg/health"
 	pkgmw "github.com/oginoino/toca/pkg/middleware"
+	"github.com/oginoino/toca/pkg/storage"
 	"github.com/oginoino/toca/toca-crm/internal/api/v1/routes"
 	"github.com/oginoino/toca/toca-crm/internal/service"
 )
@@ -102,8 +103,17 @@ func main() {
 	// SLA worker (e qualquer worker futuro) sem vazar goroutine.
 	workerCtx, cancelWorkers := context.WithCancel(context.Background())
 
+	// Setup Storage (necessário para export jobs CSV/PDF — #474).
+	// Sem storage configurado, exports continuam quase funcionando
+	// (job é criado em QUEUED) mas worker falha no upload e marca
+	// FAILED. Log explícito para o operador notar.
+	storageService, err := storage.NewFromEnv()
+	if err != nil {
+		log.Printf("Warning: storage init failed (%v) — exports will fail at upload step", err)
+	}
+
 	// Setup Router
-	r := routes.SetupRouter(workerCtx, cfg, pgDB, eventBus)
+	r := routes.SetupRouter(workerCtx, cfg, pgDB, eventBus, storageService)
 	r.Use(pkgmw.RequestID())
 	r.Use(tracing.Middleware("toca-crm"))
 	r.Use(pkgmw.RequestTimeout(0))

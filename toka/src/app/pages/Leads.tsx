@@ -29,6 +29,7 @@ import { useViewPreferences } from "../context/ViewPreferencesContext";
 import { Can } from "../../lib/permissions/Can";
 import { usePermissionsContext } from "../../lib/permissions/PermissionsContext";
 import { toast } from "sonner";
+import { exportsService } from "../services/exports.service";
 import { formatPhoneBR, parsePhoneBR } from "../utils/masks";
 import { formatCurrencyBRL0, parseMoneyBR0 } from "../utils/format";
 import { notifyApiError } from "../services/errorToast";
@@ -129,6 +130,35 @@ export function Leads() {
     document.body.removeChild(link);
   };
 
+  // Issue #474 — Async export. Server-side processing pra listas
+  // grandes onde o client-side trava o browser. Backend enfileira,
+  // worker gera, sobe pro S3 e devolve URL pré-assinada (7 dias).
+  const [asyncExporting, setAsyncExporting] = useState(false);
+  const handleAsyncExport = async () => {
+    if (asyncExporting) return;
+    setAsyncExporting(true);
+    try {
+      const job = await exportsService.createLeadExport({ format: 'csv' });
+      toast.success("Export enfileirado. Gerando arquivo...");
+      const done = await exportsService.pollUntilDone(job.id, { pollEveryMs: 2000, timeoutMs: 5 * 60 * 1000 });
+      if (done.status === 'FAILED') {
+        toast.error(`Falha no export: ${done.error_message || 'erro desconhecido'}`);
+        return;
+      }
+      if (done.result_url) {
+        // Abre em nova aba — browser baixa direto (Content-Disposition
+        // setado pelo backend storage).
+        window.open(done.result_url, '_blank');
+        toast.success(`Pronto! ${done.row_count ?? 0} leads exportados.`);
+      }
+    } catch (err) {
+      const msg = (err as Error)?.message || "Erro ao processar export.";
+      toast.error(msg);
+    } finally {
+      setAsyncExporting(false);
+    }
+  };
+
   return (
     <DndProvider backend={HTML5Backend}>
       <div className="flex flex-col h-full bg-muted font-sans">
@@ -179,9 +209,21 @@ export function Leads() {
                 <button
                   onClick={handleExportCSV}
                   className="hidden sm:flex items-center justify-center p-2 text-muted-foreground hover:bg-muted rounded-lg border border-border transition-colors"
-                  title="Exportar CSV"
+                  title="Exportar CSV (página atual)"
                 >
                   <Download className="w-4 h-4" />
+                </button>
+                {/* Issue #474 — Async export server-side. Para listas
+                    grandes (>1000 rows) o client-side trava o browser.
+                    Backend processa em background e devolve URL S3. */}
+                <button
+                  onClick={handleAsyncExport}
+                  disabled={asyncExporting}
+                  className="hidden sm:flex items-center justify-center gap-1 px-2 py-2 text-xs text-muted-foreground hover:bg-muted rounded-lg border border-border transition-colors disabled:opacity-50"
+                  title="Exportar tudo (servidor)"
+                >
+                  <Download className="w-4 h-4" />
+                  {asyncExporting ? "Gerando..." : "Tudo"}
                 </button>
               </Can>
               <Can permission="leads:write">
