@@ -1,6 +1,9 @@
 package handlers
 
 import (
+	"errors"
+	"fmt"
+	"io"
 	"strconv"
 	"time"
 
@@ -10,6 +13,15 @@ import (
 	"github.com/oginoino/toca/pkg/validation"
 	"github.com/oginoino/toca/toca-ops/internal/domain/inspection"
 	"github.com/oginoino/toca/toca-ops/internal/service"
+)
+
+// Limites do upload multipart (#440). Conservadores: 5 fotos × 10MB
+// cada = 50MB max no parse. Compressão JPEG no client antes do upload
+// é encorajada, mas o backend tolera bytes maiores até esse teto.
+const (
+	maxPhotosPerUpload       = 5
+	maxPhotoBytes            = 10 << 20 // 10 MiB por foto
+	maxMultipartMemoryBytes  = 5 * 10 << 20
 )
 
 type InspectionHandler struct {
@@ -273,4 +285,122 @@ func (h *InspectionHandler) List(c *gin.Context) {
 
 	page := int((offset / limit) + 1)
 	response.Paginated(c, "Inspections retrieved successfully", inspections, page, int(limit), total)
+}
+
+// UploadFindingPhotos godoc
+//
+// @Summary      Upload photos to an inspection finding
+// @Description  Multipart endpoint que aceita até 5 fotos para uma Finding específica da Inspection. Backend processa (resize 1920px largest side, JPEG q=85), faz upload para storage privado prefixed por tenant_id, devolve URLs e anexa em Finding.Photos. Issue #440.
+// @Tags         inspections
+// @Accept       multipart/form-data
+// @Produce      json
+// @Security     BearerAuth
+// @Param        id path string true "Inspection ID"
+// @Param        finding_id path string true "Finding ID (UUID estável dentro da Inspection)"
+// @Param        files formData file true "Foto (1..5 arquivos no campo files)"
+// @Success      200  {object}  response.Response{data=object}
+// @Failure      400  {object}  response.Response  "request malformado"
+// @Failure      403  {object}  response.Response  "tenant context required"
+// @Failure      404  {object}  response.Response  "inspection / finding not found"
+// @Failure      422  {object}  response.Response  "nenhuma foto válida processada"
+// @Failure      500  {object}  response.Response
+// @Router       /inspections/{id}/findings/{finding_id}/photos [post]
+func (h *InspectionHandler) UploadFindingPhotos(c *gin.Context) {
+	inspectionID := c.Param("id")
+	findingID := c.Param("finding_id")
+	if inspectionID == "" || findingID == "" {
+		response.ValidationError(c, "inspection id and finding id are required")
+		return
+	}
+
+	tenantID, err := context.GetTenantID(c.Request.Context())
+	if err != nil {
+		response.Forbidden(c, "tenant context required")
+		return
+	}
+	actorID, _ := context.GetAccountID(c.Request.Context())
+	actorName, _ := context.GetUserName(c.Request.Context())
+
+	// ParseMultipartForm com teto explícito — sem isso o Gin default
+	// (32MB) pode ser estourado por um upload mal-comportado.
+	if err := c.Request.ParseMultipartForm(maxMultipartMemoryBytes); err != nil {
+		response.ValidationError(c, "invalid multipart form: "+err.Error())
+		return
+	}
+
+	form := c.Request.MultipartForm
+	if form == nil || form.File == nil {
+		response.ValidationError(c, "multipart form is empty")
+		return
+	}
+	files := form.File["files"]
+	if len(files) == 0 {
+		// Compatibilidade: aceita também "file" singular para apps
+		// antigos que mandam um por vez.
+		if single, ok := form.File["file"]; ok && len(single) > 0 {
+			files = single
+		}
+	}
+	if len(files) == 0 {
+		response.ValidationError(c, "no files in 'files' field of multipart form")
+		return
+	}
+	if len(files) > maxPhotosPerUpload {
+		response.ValidationError(c, fmt.Sprintf("max %d photos per request", maxPhotosPerUpload))
+		return
+	}
+
+	uploads := make([]service.FindingPhotoUpload, 0, len(files))
+	for _, fh := range files {
+		if fh.Size > maxPhotoBytes {
+			response.ValidationError(c, fmt.Sprintf("file %q exceeds %d bytes", fh.Filename, maxPhotoBytes))
+			return
+		}
+		f, oerr := fh.Open()
+		if oerr != nil {
+			response.InternalServerError(c, "failed to open uploaded file: "+oerr.Error())
+			return
+		}
+		buf, rerr := io.ReadAll(f)
+		_ = f.Close()
+		if rerr != nil {
+			response.InternalServerError(c, "failed to read uploaded file: "+rerr.Error())
+			return
+		}
+		uploads = append(uploads, service.FindingPhotoUpload{
+			FileName:    fh.Filename,
+			ContentType: fh.Header.Get("Content-Type"),
+			RawBytes:    buf,
+		})
+	}
+
+	urls, err := h.service.UploadFindingPhotos(c.Request.Context(), tenantID, inspectionID, findingID, actorID, actorName, uploads)
+	if err != nil {
+		switch {
+		case errors.Is(err, service.ErrFindingNotFound):
+			response.NotFound(c, err.Error())
+			return
+		case errors.Is(err, service.ErrTooManyPhotos):
+			response.ValidationError(c, err.Error())
+			return
+		case err.Error() == "inspection not found":
+			response.NotFound(c, err.Error())
+			return
+		case err.Error() == "storage service not configured":
+			response.InternalServerError(c, err.Error())
+			return
+		case err.Error() == "no photos were processed successfully":
+			response.UnprocessableEntity(c, err.Error())
+			return
+		}
+		response.InternalServerError(c, err.Error())
+		return
+	}
+
+	response.Success(c, "Photos uploaded successfully", gin.H{
+		"inspection_id": inspectionID,
+		"finding_id":    findingID,
+		"urls":          urls,
+		"uploaded":      len(urls),
+	})
 }

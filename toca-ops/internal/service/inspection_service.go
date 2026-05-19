@@ -1,24 +1,56 @@
 package service
 
 import (
+	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"log"
+	"path"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/oginoino/toca/pkg/audit"
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/events/contracts"
+	"github.com/oginoino/toca/pkg/storage"
 	"github.com/oginoino/toca/toca-ops/internal/domain/inspection"
 )
+
+// Bucket dedicado para uploads de vistoria. Configurável via env quando
+// o tenant quiser overwrite; default mantém todas as vistorias num só
+// lugar com path prefix por tenant_id (isolamento via prefixo, não
+// bucket — política replicada via storage.IsPrivate=true).
+const InspectionBucket = "toca-inspections"
+
+// ErrFindingNotFound indica que o finding_id do path não existe na
+// inspection. Handler mapeia para 404.
+var ErrFindingNotFound = errors.New("finding not found in inspection")
+
+// ErrTooManyPhotos protege o handler contra abuse: o issue #440 limita
+// a 5 fotos por request para evitar OOM e mantém latência razoável
+// (cada foto consome ~50ms de CPU em resize).
+var ErrTooManyPhotos = errors.New("max 5 photos per upload request")
 
 type InspectionService struct {
 	repo     inspection.Repository
 	eventBus events.EventBus
+	// storage é wirado via WithStorage. Quando nil, UploadFindingPhotos
+	// devolve erro claro — o resto do service segue funcionando.
+	storage storage.Service
 }
 
 func NewInspectionService(repo inspection.Repository, eventBus events.EventBus) *InspectionService {
 	return &InspectionService{repo: repo, eventBus: eventBus}
+}
+
+// WithStorage wires the storage backend used by upload-related methods.
+// Optional: tests sem storage só pulam UploadFindingPhotos (não há
+// outro consumer hoje).
+func (s *InspectionService) WithStorage(st storage.Service) *InspectionService {
+	s.storage = st
+	return s
 }
 
 // Create persists a new inspection (typically Status=Agendada) and emits
@@ -167,6 +199,168 @@ func (s *InspectionService) RecordDeductions(ctx context.Context, id string, ded
 	}
 
 	return insp, nil
+}
+
+// FindingPhotoUpload representa uma foto pendente de processamento.
+// Caller (handler) preenche RawBytes a partir do multipart form e o
+// service cuida do resto: resize → upload → URL devolvida.
+type FindingPhotoUpload struct {
+	// FileName usado para gerar um nome único + extensão dentro do
+	// bucket. Conteúdo do nome é sanitizado para evitar path traversal.
+	FileName string
+	// ContentType vindo do multipart header. Validado antes do resize
+	// (precisa ser image/jpeg, image/png, image/webp).
+	ContentType string
+	// RawBytes é o blob da foto original. ProcessImage decoda + resize +
+	// re-encoda como JPEG; bytes resultantes são o que sobe pro storage.
+	RawBytes []byte
+}
+
+// UploadFindingPhotos processa e armazena fotos para uma Finding
+// específica de uma Inspection. Issue #440.
+//
+// Caminho:
+//  1. Carrega Inspection + valida tenant
+//  2. EnsureIDs nas Findings (idempotente — popula IDs faltantes)
+//  3. Localiza Finding por findingID; 404 quando não existe
+//  4. Para cada upload:
+//     - Valida content-type
+//     - ProcessImage (resize 1920px/q85) — falha individual loga e segue
+//     - Upload para bucket toca-inspections sob path tenants/{tenant_id}/inspections/{id}/{finding_id}/{uuid}.jpg
+//     - Acumula URL pública no result
+//  5. Atualiza Finding.Photos com novas URLs e persiste a Inspection
+//  6. audit.Record com inspection_id, finding_id, foto count e actor
+//
+// Retorna a slice de URLs adicionadas (ordem preserva o input). Erros
+// "totais" (storage nil, inspection não encontrada) interrompem a
+// operação; erros "parciais" (uma foto falhou no decode/upload) são
+// loggados mas as outras seguem.
+func (s *InspectionService) UploadFindingPhotos(ctx context.Context, tenantID, inspectionID, findingID, actorID, actorName string, uploads []FindingPhotoUpload) ([]string, error) {
+	if s.storage == nil {
+		return nil, errors.New("storage service not configured")
+	}
+	if len(uploads) == 0 {
+		return nil, errors.New("no photos in request")
+	}
+	if len(uploads) > 5 {
+		return nil, ErrTooManyPhotos
+	}
+
+	insp, err := s.repo.GetByID(ctx, inspectionID)
+	if err != nil {
+		return nil, fmt.Errorf("load inspection: %w", err)
+	}
+	if insp == nil {
+		return nil, fmt.Errorf("inspection not found")
+	}
+	if tenantID != "" && insp.TenantID != "" && insp.TenantID != tenantID {
+		// Cross-tenant blindado: não vaza existência da inspection.
+		return nil, fmt.Errorf("inspection not found")
+	}
+
+	// Backfill de IDs antes de localizar — Findings legadas sem ID
+	// ganham UUID no primeiro upload (idempotente).
+	insp.Findings = inspection.EnsureIDs(insp.Findings)
+	idx := inspection.FindFindingIndex(insp.Findings, findingID)
+	if idx < 0 {
+		return nil, ErrFindingNotFound
+	}
+
+	urls := make([]string, 0, len(uploads))
+	for i, up := range uploads {
+		if !isAcceptedImageContentType(up.ContentType) {
+			log.Printf("[inspection upload] skip photo #%d for finding %s: unsupported content type %q", i, findingID, up.ContentType)
+			continue
+		}
+		processed, _, _, perr := storage.ProcessImage(up.RawBytes, storage.DefaultPhotoOptions)
+		if perr != nil {
+			// Falha de decode/resize de uma foto: log + skip; outras
+			// fotos no mesmo request seguem.
+			log.Printf("[inspection upload] skip photo #%d for finding %s: process error %v", i, findingID, perr)
+			continue
+		}
+
+		// Path: tenants/{tenant_id}/inspections/{id}/{finding_id}/{uuid}.jpg
+		// Tenant_id no prefixo permite policy de IAM/RLS por bucket
+		// shared (tenant não enxerga pasta de outro) sem precisar de
+		// um bucket por tenant — custoso no S3/Supabase.
+		objectName := path.Join(
+			"tenants", sanitize(tenantID),
+			"inspections", sanitize(inspectionID),
+			sanitize(findingID),
+			uuid.New().String()+".jpg",
+		)
+		url, uerr := s.storage.Upload(ctx, InspectionBucket, objectName, "image/jpeg", bytes.NewReader(processed))
+		if uerr != nil {
+			log.Printf("[inspection upload] storage upload failed for finding %s: %v", findingID, uerr)
+			continue
+		}
+		urls = append(urls, url)
+	}
+
+	if len(urls) == 0 {
+		return nil, errors.New("no photos were processed successfully")
+	}
+
+	insp.Findings[idx].Photos = append(insp.Findings[idx].Photos, urls...)
+	insp.UpdatedAt = time.Now()
+	if err := s.repo.Update(ctx, insp); err != nil {
+		return urls, fmt.Errorf("persist photos: %w", err)
+	}
+
+	// Audit: registra ato administrativo. Photos URLs vão no Metadata
+	// (não no Before/After) porque o storage path é diagnostic, não o
+	// dado de negócio sendo alterado.
+	audit.Record(ctx, audit.Entry{
+		Action:     "inspection.photos.uploaded",
+		EntityType: "Inspection",
+		EntityID:   insp.ID,
+		Before:     map[string]any{"photo_count": len(insp.Findings[idx].Photos) - len(urls)},
+		After:      map[string]any{"photo_count": len(insp.Findings[idx].Photos)},
+		Metadata: map[string]any{
+			"actor_id":      actorID,
+			"actor_name":    actorName,
+			"tenant_id":     tenantID,
+			"inspection_id": insp.ID,
+			"finding_id":    findingID,
+			"new_urls":      urls,
+			"requested":     len(uploads),
+			"persisted":     len(urls),
+		},
+	})
+
+	return urls, nil
+}
+
+// isAcceptedImageContentType bate o content-type contra a whitelist do
+// pipeline. Mantemos JPEG/PNG/WebP — formatos comuns de câmera mobile.
+func isAcceptedImageContentType(ct string) bool {
+	switch strings.ToLower(strings.TrimSpace(ct)) {
+	case "image/jpeg", "image/jpg", "image/png", "image/webp":
+		return true
+	}
+	return false
+}
+
+// sanitize remove caracteres que podem ser interpretados como path
+// traversal pelo backend de storage. Aceita só hex/dash (UUID-like)
+// + alfanumérico básico.
+func sanitize(s string) string {
+	out := make([]byte, 0, len(s))
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		switch {
+		case c >= 'a' && c <= 'z',
+			c >= 'A' && c <= 'Z',
+			c >= '0' && c <= '9',
+			c == '-' || c == '_':
+			out = append(out, c)
+		}
+	}
+	if len(out) == 0 {
+		return "unknown"
+	}
+	return string(out)
 }
 
 // HasCompletedExit verifica se há vistoria de saída concluída com laudo para
