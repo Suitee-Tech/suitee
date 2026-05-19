@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/oginoino/toca/pkg/audit"
 	"github.com/oginoino/toca/toca-financial/internal/domain/charge"
 	"github.com/oginoino/toca/toca-financial/internal/domain/collection"
 	"github.com/oginoino/toca/toca-financial/internal/domain/reminder_rule"
@@ -296,9 +297,27 @@ func (s *ReminderRuleService) EvaluateAndDispatch(ctx context.Context, tenantID 
 	// Cache one lookup per charge — the same charge can match multiple
 	// rules in the same tick (ex.: "3 dias antes" e "no dia" coincidem em
 	// alguns calendários) and we don't want to hammer the collection repo.
-	// The cache stores the resolved Status; absence means "not yet
-	// queried"; "" means "no collection (proceed normally)".
-	collectionStatusCache := make(map[string]collection.Status, len(openCharges))
+	// The cache stores both Status e CollectionID — Status guia o
+	// short-circuit do pause; CollectionID alimenta o audit per-pause
+	// (issue #446 follow-up: audit das pausas exige rastreabilidade da
+	// collection que causou o bloqueio).
+	type collectionCacheEntry struct {
+		status       collection.Status
+		collectionID string
+	}
+	collectionStatusCache := make(map[string]collectionCacheEntry, len(openCharges))
+	// pausedTrace acumula info dos pares (charge,collection) suprimidos
+	// para emissão de UM único audit.Record agregado por tick (em vez de
+	// N entries por charge × rule). Mantém o audit acionável sem
+	// poluir audit.events com ruído.
+	type pauseSample struct {
+		chargeID     string
+		collectionID string
+		status       collection.Status
+	}
+	var pausedTrace []pauseSample
+	pausedChargeSeen := make(map[string]bool) // dedup quando duas rules casam
+
 	for _, rule := range rules {
 		for _, c := range openCharges {
 			if !rule.MatchesDueDate(refDay, c.DueDate) {
@@ -322,7 +341,7 @@ func (s *ReminderRuleService) EvaluateAndDispatch(ctx context.Context, tenantID 
 			// the lawyer / seguradora is now the cobrança channel, so
 			// disparar a régua automática estaria fora do contrato.
 			if s.collectionRepo != nil {
-				status, ok := collectionStatusCache[c.ID]
+				entry, ok := collectionStatusCache[c.ID]
 				if !ok {
 					col, err := s.collectionRepo.FindByChargeID(ctx, tenantID, c.ID)
 					if err != nil {
@@ -333,12 +352,21 @@ func (s *ReminderRuleService) EvaluateAndDispatch(ctx context.Context, tenantID 
 						// summary.
 						result.Errors = append(result.Errors, fmt.Sprintf("collection lookup for charge %s: %s", c.ID, err.Error()))
 					} else if col != nil {
-						status = col.Status
+						entry.status = col.Status
+						entry.collectionID = col.ID
 					}
-					collectionStatusCache[c.ID] = status
+					collectionStatusCache[c.ID] = entry
 				}
-				if isDunningPausedByCollection(status) {
+				if isDunningPausedByCollection(entry.status) {
 					result.NotifyPausedByCollection++
+					if !pausedChargeSeen[c.ID] {
+						pausedChargeSeen[c.ID] = true
+						pausedTrace = append(pausedTrace, pauseSample{
+							chargeID:     c.ID,
+							collectionID: entry.collectionID,
+							status:       entry.status,
+						})
+					}
 					continue
 				}
 			}
@@ -358,6 +386,42 @@ func (s *ReminderRuleService) EvaluateAndDispatch(ctx context.Context, tenantID 
 			}
 			result.NotifiesSent++
 		}
+	}
+
+	// Issue #446 — audit aggregate por tick. Em vez de N audit entries
+	// (uma por charge × rule pausada), emite UMA entry sumarizando o
+	// que foi suprimido. Mantém audit.events acionável sem ruído: ops
+	// vê "tenant X teve 12 pausas hoje em 3 collections" e drilla
+	// quando precisa investigar. Só registra quando houve ao menos
+	// uma pausa — silêncio nos dias normais.
+	if len(pausedTrace) > 0 {
+		// Dedup collection IDs e separa por status para a UI de
+		// admin/audit ver o porquê da pausa sem decodificar IDs.
+		collectionIDs := make([]string, 0)
+		statusCount := make(map[string]int)
+		seenCollection := make(map[string]bool)
+		chargeIDs := make([]string, 0, len(pausedTrace))
+		for _, p := range pausedTrace {
+			chargeIDs = append(chargeIDs, p.chargeID)
+			if p.collectionID != "" && !seenCollection[p.collectionID] {
+				seenCollection[p.collectionID] = true
+				collectionIDs = append(collectionIDs, p.collectionID)
+			}
+			statusCount[string(p.status)]++
+		}
+		audit.Record(ctx, audit.Entry{
+			Action:     "reminder.tick.paused_by_collection",
+			EntityType: "Tenant",
+			EntityID:   tenantID,
+			Metadata: map[string]any{
+				"tenant_id":            tenantID,
+				"reference_day":        refDay.Format("2006-01-02"),
+				"paused_charge_count":  len(pausedTrace),
+				"paused_collections":   collectionIDs,
+				"paused_charge_ids":    chargeIDs,
+				"by_collection_status": statusCount,
+			},
+		})
 	}
 	return result, nil
 }
