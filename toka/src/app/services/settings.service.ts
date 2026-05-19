@@ -6,6 +6,23 @@ import api, { unwrapApiData } from './api';
 // sort key). Free-form because each scope owns its own keys.
 export type ViewPreference = Record<string, unknown>;
 
+/**
+ * LGPD-Art.7 consents. Issue #478. Cada timestamp marca quando o
+ * consent foi dado OU revogado pela última vez — auditoria distingue
+ * via before/after no log.
+ */
+export interface UserConsent {
+ marketing_emails: boolean;
+ marketing_emails_at?: string;
+ marketing_sms: boolean;
+ marketing_sms_at?: string;
+ marketing_whatsapp: boolean;
+ marketing_whatsapp_at?: string;
+ /** Versão dos Termos/Política aceita. Empty = nunca aceitou explicitamente. */
+ terms_version?: string;
+ terms_accepted_at?: string;
+}
+
 export interface UserPreferences {
  id?: string;
  account_id: string;
@@ -17,6 +34,8 @@ export interface UserPreferences {
  focus_mode: boolean;
  last_company_id?: string;
  view_preferences?: Record<string, ViewPreference>;
+ /** LGPD consents (#478). */
+ consent?: UserConsent;
 }
 
 export interface UpdateProfileDTO {
@@ -193,6 +212,15 @@ export const settingsService = {
 
  updatePreferences: async (data: Partial<UserPreferences>): Promise<void> => {
  await api.put('/settings/preferences', data);
+ },
+
+ /**
+  * Patch parcial (merge). Use quando você quer mudar 1-2 campos sem
+  * sobrescrever os outros. O backend faz merge por chave; consent é
+  * merge granular (por canal). LGPD #478.
+  */
+ patchPreferences: async (data: Partial<UserPreferences>): Promise<void> => {
+ await api.patch('/settings/preferences', data);
  },
 
  // Company Information (Basic)
