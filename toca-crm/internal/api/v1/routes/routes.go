@@ -78,6 +78,12 @@ func SetupRouter(workerCtx context.Context, cfg config.BaseConfig, pgDB *databas
 	// para que o graceful shutdown encerre a goroutine em vez de vazar.
 	go slaService.RunSLAWorker(workerCtx)
 
+	// Worker de SLA Primeiro Contato (#427). Goroutine independente
+	// porque varre uma query diferente (sem filtro por status PENDING_
+	// ACCEPTANCE da roleta) — não dá pra reusar o mesmo loop. Mesmo
+	// shutdown context.
+	go slaService.RunFirstContactSLAWorker(workerCtx)
+
 	brokerHandler := handlers.NewBrokerHandler(brokerRepo)
 	// Wire the event bus so PUT /brokers/:id emits broker.updated for
 	// downstream snapshot consumers (Deal.BrokerParticipations etc.).
@@ -130,6 +136,10 @@ func SetupRouter(workerCtx context.Context, cfg config.BaseConfig, pgDB *databas
 		leadsProtected.GET("/stats", auth.RequirePermission(permissionProvider, "leads:read"), leadHandler.GetStats)
 		leadsProtected.GET("/:id", auth.RequirePermission(permissionProvider, ""), leadHandler.GetByID)
 		leadsProtected.POST("/:id/notes", auth.RequirePermission(permissionProvider, "leads:write"), leadHandler.AddNote)
+		// Issue #427 — corretor registra primeiro contato. Idempotente.
+		// leads:write porque transita status; mesma permission usada em
+		// outras ações de qualificação.
+		leadsProtected.POST("/:id/first-contact", auth.RequirePermission(permissionProvider, "leads:write"), leadHandler.RegisterFirstContact)
 		// Lead → Client conversion (single source of truth: same ID, new role)
 		leadsProtected.POST("/:id/convert", auth.RequirePermission(permissionProvider, "leads:write"), leadHandler.ConvertToClient)
 		leadsProtected.POST("/:id/invite", auth.RequirePermission(permissionProvider, "leads:write"), leadHandler.InviteClient)
