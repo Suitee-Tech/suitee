@@ -302,6 +302,10 @@ func main() {
 	r.Any("/api/v1/companies/*path", reverseProxy(authServiceURL))
 	r.Any("/api/v1/settings", reverseProxy(authServiceURL))
 	r.Any("/api/v1/settings/*path", reverseProxy(authServiceURL))
+	// Audit trail global — toca-auth expõe (#470). Gate por
+	// system:view_audit_trail acontece no serviço.
+	r.Any("/api/v1/audit-trail", reverseProxy(authServiceURL))
+	r.Any("/api/v1/audit-trail/*path", reverseProxy(authServiceURL))
 
 	// Specialized Services (Specific Paths)
 	r.Any("/api/v1/commissions", reverseProxy(financialServiceURL))
