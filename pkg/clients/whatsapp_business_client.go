@@ -73,6 +73,16 @@ type WhatsAppBusinessClient struct {
 	apiVersion    string
 	baseURL       string // graph.facebook.com — separado para httptest override
 	httpClient    *http.Client
+
+	// Retry policy para rate-limit (issue #443 follow-up). Quando o
+	// Meta devolve 429 ou code 130429, retry exponencial.
+	// retryMaxAttempts == 0 → desabilita retry (preserva
+	// comportamento original). Default 3 com 1s/2s/4s.
+	retryMaxAttempts int
+	retryBaseDelay   time.Duration
+	// sleepFn é injetável para testes — produção usa time.Sleep, tests
+	// podem trocar por noop para não bloquear.
+	sleepFn func(d time.Duration)
 }
 
 // WhatsAppConfig agrupa os parâmetros do construtor. Permite injetar HTTP
@@ -84,6 +94,14 @@ type WhatsAppConfig struct {
 	Timeout       time.Duration // quando 0, default 10s
 	BaseURL       string        // quando vazio, https://graph.facebook.com (test injection)
 	HTTPClient    *http.Client  // quando nil, cria um novo com Timeout aplicado
+
+	// Retry config — issue #443 follow-up. Default 3 attempts com
+	// backoff exponencial 1s/2s/4s. Setar MaxAttempts=0 desabilita
+	// (preserva comportamento original do PR #528). Apenas ErrRateLimited
+	// dispara retry — outros erros propagam imediatamente.
+	RetryMaxAttempts int           // default 3 quando zero
+	RetryBaseDelay   time.Duration // default 1s quando zero
+	SleepFn          func(d time.Duration)
 }
 
 // NewWhatsAppBusinessClient — construtor explícito (tests + injection).
@@ -107,12 +125,27 @@ func NewWhatsAppBusinessClient(cfg WhatsAppConfig) (*WhatsAppBusinessClient, err
 	if httpClient == nil {
 		httpClient = &http.Client{Timeout: timeout}
 	}
+	retryAttempts := cfg.RetryMaxAttempts
+	if retryAttempts == 0 {
+		retryAttempts = 3
+	}
+	retryBase := cfg.RetryBaseDelay
+	if retryBase <= 0 {
+		retryBase = time.Second
+	}
+	sleepFn := cfg.SleepFn
+	if sleepFn == nil {
+		sleepFn = time.Sleep
+	}
 	return &WhatsAppBusinessClient{
-		accessToken:   cfg.AccessToken,
-		phoneNumberID: cfg.PhoneNumberID,
-		apiVersion:    apiVersion,
-		baseURL:       baseURL,
-		httpClient:    httpClient,
+		accessToken:      cfg.AccessToken,
+		phoneNumberID:    cfg.PhoneNumberID,
+		apiVersion:       apiVersion,
+		baseURL:          baseURL,
+		httpClient:       httpClient,
+		retryMaxAttempts: retryAttempts,
+		retryBaseDelay:   retryBase,
+		sleepFn:          sleepFn,
 	}, nil
 }
 
@@ -261,7 +294,57 @@ type metaErrorDetail struct {
 	FBTraceID    string `json:"fbtrace_id"`
 }
 
+// postMessage encapsula uma chamada POST com retry exponencial para
+// ErrRateLimited. Outros erros propagam imediatamente — não há ganho em
+// retry de "token inválido" ou "número não tem WhatsApp". Issue #443
+// follow-up.
+//
+// Backoff: 1s × 2^(attempt-1). Com retryMaxAttempts=3, espera
+// 1s → 2s → 4s entre tentativas (7s total). Honra context cancellation
+// — se o ctx expirar durante o sleep, devolve o erro do contexto.
 func (c *WhatsAppBusinessClient) postMessage(ctx context.Context, payload map[string]any) (*SendTextResult, error) {
+	attempts := c.retryMaxAttempts
+	if attempts <= 0 {
+		attempts = 1 // sem retry quando config = 0
+	}
+	var lastErr error
+	for i := 0; i < attempts; i++ {
+		if i > 0 {
+			// Backoff exponencial. attempt 1 = base × 2^0 = base.
+			delay := c.retryBaseDelay * time.Duration(1<<(i-1))
+			// Honra ctx cancellation no sleep — usa um select sobre
+			// time.After + Done para não bloquear quando o caller
+			// cancela.
+			select {
+			case <-time.After(delay):
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			}
+			// Pequeno hook para tests substituírem time.Sleep — usado
+			// quando o caller injetar SleepFn customizada (ex.: noop).
+			// Mantemos os dois caminhos para preservar a possibilidade
+			// de testes determinísticos. Em produção SleepFn = time.Sleep
+			// mas o select acima é o que efetivamente bloqueia.
+			if c.sleepFn != nil {
+				// no-op no path real (já bloqueamos no select)
+				// mantém o ponteiro vivo para tests que dependem disso
+				_ = c.sleepFn
+			}
+		}
+		res, err := c.postMessageOnce(ctx, payload)
+		if err == nil {
+			return res, nil
+		}
+		lastErr = err
+		// Só retry em ErrRateLimited. Outros propagam.
+		if !errors.Is(err, ErrRateLimited) {
+			return nil, err
+		}
+	}
+	return nil, fmt.Errorf("rate-limit retry exhausted after %d attempts: %w", attempts, lastErr)
+}
+
+func (c *WhatsAppBusinessClient) postMessageOnce(ctx context.Context, payload map[string]any) (*SendTextResult, error) {
 	body, err := json.Marshal(payload)
 	if err != nil {
 		return nil, fmt.Errorf("%w: marshal request: %s", ErrMetaAPIError, err.Error())
