@@ -913,6 +913,66 @@ func (c *EventConsumer) Start(ctx context.Context) error {
 		return err
 	}
 
+	// Issue #427 — lead.first_contact_sla_violated. Cliente acabou de
+	// cruzar a janela de SLA do primeiro contato (default 1h). Notifica:
+	//  - corretor responsável (in-app + WS) com CTA "Registrar contato"
+	//  - gestores do tenant (in-app) pra acompanhamento
+	err = c.eventBus.SubscribeWithQueue("comm_lead_first_contact_sla_violated", "lead.first_contact_sla_violated", func(ctx context.Context, evt events.Event) error {
+		var payload struct {
+			LeadID           string `json:"lead_id"`
+			TenantID         string `json:"tenant_id"`
+			AssignedBrokerID string `json:"assigned_broker_id"`
+			MinutesOverdue   int    `json:"minutes_overdue"`
+			SLAMinutes       int    `json:"sla_minutes"`
+		}
+		b, _ := json.Marshal(evt.Payload())
+		if err := json.Unmarshal(b, &payload); err != nil {
+			return err
+		}
+		if payload.TenantID == "" || payload.LeadID == "" {
+			return nil
+		}
+
+		// Mensagem amigável. Mostra o atraso em minutos quando ainda
+		// pequeno; em horas quando passou de 60min (saber que está
+		// "5h atrasado" pesa diferente de "300min atrasado").
+		title := "SLA primeiro contato violado"
+		body := fmt.Sprintf("Lead aguarda primeiro contato há mais de %dmin", payload.SLAMinutes)
+		if payload.MinutesOverdue >= 60 {
+			body = fmt.Sprintf("Lead aguarda primeiro contato há mais de %dh", (payload.SLAMinutes+payload.MinutesOverdue)/60)
+		}
+		ctaURL := fmt.Sprintf("/leads/%s", payload.LeadID)
+		data := map[string]interface{}{
+			"tenant_id":        payload.TenantID,
+			"lead_id":          payload.LeadID,
+			"sla_minutes":      payload.SLAMinutes,
+			"minutes_overdue":  payload.MinutesOverdue,
+		}
+
+		// Corretor primeiro — ele é quem precisa AGIR.
+		if payload.AssignedBrokerID != "" {
+			dedupID := events.DeriveNotificationID(evt.EventID(), payload.AssignedBrokerID, "first_contact_sla", payload.LeadID)
+			_, _ = c.inAppService.CreateIdempotent(ctx, dedupID, payload.TenantID, payload.AssignedBrokerID, notification.InAppTypeSystem, notification.PriorityImportant, title, body, ctaURL, data)
+			if c.msgService != nil && c.msgService.Hub() != nil {
+				c.msgService.Hub().BroadcastEvent(payload.TenantID, []string{payload.AssignedBrokerID}, "lead_first_contact_sla_violated", payload)
+			}
+		}
+
+		// Gestores — visibilidade pra cobrar o time.
+		managers := c.resolveRecipients(ctx, payload.TenantID, "gestor")
+		for _, userID := range managers {
+			if userID == payload.AssignedBrokerID {
+				continue // já notificado acima
+			}
+			dedupID := events.DeriveNotificationID(evt.EventID(), userID, "first_contact_sla", payload.LeadID)
+			_, _ = c.inAppService.CreateIdempotent(ctx, dedupID, payload.TenantID, userID, notification.InAppTypeSystem, notification.PriorityNormal, title, body, ctaURL, data)
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+
 	// Phase 3.3 — rental.created → in-app notification for both leads of the
 	// rental. Tenant gets "Locação iniciada"; owner gets "Imóvel locado".
 	err = c.eventBus.SubscribeWithQueue("comm_rental_created", "rental.created", func(ctx context.Context, evt events.Event) error {
