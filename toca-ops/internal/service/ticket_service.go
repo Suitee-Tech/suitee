@@ -270,6 +270,11 @@ type AddCommentRequest struct {
 	// Regra de segurança: client não pode marcar como internal — esse
 	// guard fica no caller (toca-deal/client-portal handler), nunca aqui.
 	Visibility string
+	// ClientRequestID é o token de idempotência opcional. Quando
+	// presente, AddComment verifica se já existe um comment com o mesmo
+	// crid no ticket — se sim, retorna o existente sem criar duplicata
+	// nem disparar audit/eventos. Issue #453.
+	ClientRequestID string
 }
 
 func (s *TicketService) AddComment(ctx context.Context, tenantID, id string, req AddCommentRequest) (*ticket.Comment, error) {
@@ -280,6 +285,28 @@ func (s *TicketService) AddComment(ctx context.Context, tenantID, id string, req
 	if strings.TrimSpace(req.Content) == "" {
 		return nil, fmt.Errorf("content is required")
 	}
+
+	// Issue #453: idempotência por client_request_id. Quando o caller
+	// fornece um crid, escaneamos os comments já existentes no ticket
+	// procurando match. Se achar, retorna o existente — sem append,
+	// sem Update, sem audit (audit já rolou no POST original).
+	//
+	// Por que scan in-memory em vez de query SQL? Comments vivem como
+	// jsonb embedded no ticket; já temos o ticket carregado pelo
+	// GetByID acima. Para tickets com volume típico (<100 comments),
+	// o scan é O(n) sobre uma slice que já está no heap — barato.
+	// Tickets fora desse perfil são raros e ainda assim um scan é
+	// muito mais simples que reshape de schema.
+	crid := strings.TrimSpace(req.ClientRequestID)
+	if crid != "" {
+		for i := range t.Comments {
+			if t.Comments[i].ClientRequestID == crid {
+				existing := t.Comments[i]
+				return &existing, nil
+			}
+		}
+	}
+
 	authorType := strings.TrimSpace(req.AuthorType)
 	if authorType == "" {
 		authorType = "operator"
@@ -288,13 +315,14 @@ func (s *TicketService) AddComment(ctx context.Context, tenantID, id string, req
 	if !visibility.IsValid() {
 		visibility = ticket.CommentVisibilityPublic
 	}
-	c := ticket.NewCommentWithVisibility(
+	c := ticket.NewCommentFull(
 		strings.TrimSpace(req.AuthorID),
 		strings.TrimSpace(req.AuthorName),
 		authorType,
 		strings.TrimSpace(req.Content),
 		req.Attachments,
 		visibility,
+		crid,
 	)
 	t.Comments = append(t.Comments, c)
 

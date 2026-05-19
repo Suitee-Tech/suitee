@@ -271,6 +271,17 @@ export function PortalChamados() {
   const onSendComment = async () => {
     if (!selectedTicketId) return;
     if (!newComment.trim()) return;
+    // Issue #453: gera um client_request_id por intenção do clique.
+    // Se a chamada falhar e o usuário clicar "Enviar" de novo, a nova
+    // tentativa terá um crid diferente (intenção nova = comment novo).
+    // O crid existe pra cobrir retry interno (de rede transitória),
+    // não pra colapsar cliques manuais do usuário em comments
+    // idênticos. crypto.randomUUID está em todos os browsers modernos
+    // suportados (Chrome 92+, Safari 15.4+, Firefox 95+).
+    const clientRequestId =
+      typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+        ? crypto.randomUUID()
+        : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
     try {
       const keys: string[] = [];
       if (commentFiles.length > 0) {
@@ -286,7 +297,7 @@ export function PortalChamados() {
           keys.push(urlData.storage_key);
         }
       }
-      await portalService.addTicketComment(selectedTicketId, newComment.trim(), keys);
+      await portalService.addTicketComment(selectedTicketId, newComment.trim(), keys, clientRequestId);
       setNewComment("");
       for (const u of commentPreviews) URL.revokeObjectURL(u);
       setCommentFiles([]);
