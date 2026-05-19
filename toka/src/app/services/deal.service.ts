@@ -477,6 +477,19 @@ class DealService {
     return api.post<{ data: DealDTO }>(`${this.baseUrl}/${id}/broker-participations`, data);
   }
 
+   * Replace the entire broker_participations array on a deal — used by the
+   * commission distribution UI (issue #420) when an admin/gestor ajusta a
+   * distribuição. The backend valida soma == 100% (±0.01) e devolve 422; se
+   * o deal já estiver CONVERTED/CANCELLED devolve 409 (locked). Caller
+   * should surface those errors to the user with a toast — see the
+   * CommissionSplitCard which already does this.
+   */
+  async updateBrokerParticipations(id: string, participations: BrokerParticipation[]) {
+    return api.put<{ data: DealDTO }>(`${this.baseUrl}/${id}/broker-participations`, {
+      participations,
+    });
+  }
+
   /**
    * Aceita uma contraproposta enviada pelo cliente — endpoint admin/operador
    * (gated por `deals:approve` no backend). Issue #421 / #424.
