@@ -180,6 +180,18 @@ export function PortalLogin() {
                 <p className="text-xs text-muted-foreground text-center">
                   Você receberá um código para verificar sua identidade.
                 </p>
+
+                {/* LGPD #477 — disclosure no login. Não é checkbox
+                    obrigatório porque o aceite final acontece no
+                    TermsAcceptanceModal após autenticação, mas o link
+                    pra política precisa estar acessível antes do
+                    primeiro toque. */}
+                <p className="text-[11px] text-muted-foreground text-center">
+                  Ao continuar, você concorda com nossa{" "}
+                  <a href="/portal/privacy" className="underline text-primary-600 hover:text-primary-700">
+                    Política de Privacidade
+                  </a>.
+                </p>
               </div>
             ) : (
               <div className="space-y-5">

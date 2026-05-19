@@ -76,6 +76,8 @@ const PortalRentalDetailsPage = withSuspense(lazy(() => import("./pages/PortalRe
 const PortalImoveisPage = withSuspense(lazy(() => import("./pages/PortalImoveis").then((m) => ({ default: m.PortalImoveis }))));
 // Phase 6 — captação workflows.
 const CaptacoesPage = withSuspense(lazy(() => import("./pages/CaptacoesPage").then((m) => ({ default: m.CaptacoesPage }))));
+// LGPD #477 — Política de Privacidade (renderizada de markdown estático).
+const PrivacyPagePage = withSuspense(lazy(() => import("./pages/PrivacyPage").then((m) => ({ default: m.PrivacyPage }))));
 
 export const router = createBrowserRouter([
  { path: "/login", Component: LoginPage },
@@ -84,6 +86,10 @@ export const router = createBrowserRouter([
  { path: "/invite", Component: AcceptInvitePage },
  { path: "/company-selection", Component: CompanySelectionPage },
   { path: "/onboarding", Component: OnboardingPage },
+  // LGPD #477 — política pública (sem auth) acessível de admin e
+  // portal. /privacy e /portal/privacy apontam pro mesmo componente.
+  { path: "/privacy", Component: PrivacyPagePage },
+  { path: "/portal/privacy", Component: PrivacyPagePage },
   {
     // PortalRoot provides PortalAuthContext — isolated from admin AuthContext
     Component: PortalRoot,
