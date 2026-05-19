@@ -804,6 +804,21 @@ func (c *EventConsumer) Start(ctx context.Context) error {
 		if c.msgService != nil && c.msgService.Hub() != nil && payload.TenantID != "" {
 			c.msgService.Hub().BroadcastEventToTenantInternal(payload.TenantID, "deal_contract_signed", payload)
 		}
+		// Issue #452: garante um canal de suporte aberto vinculado ao
+		// contrato logo após a assinatura. Idempotente: redeliveries do
+		// evento não criam canais duplicados (EnsureChannelForSupport
+		// usa GetChannelByReference). Falha aqui é loggada mas NÃO aborta
+		// o handler — notificações in-app abaixo são o que o usuário vê,
+		// e o canal pode ser recriado via API depois se necessário.
+		if c.msgService != nil && payload.TenantID != "" && payload.ContractID != "" && len(payload.CustomerAccountIDs) > 0 {
+			if _, err := c.msgService.EnsureChannelForSupport(ctx, payload.TenantID, payload.ContractID, payload.CustomerAccountIDs); err != nil {
+				logger.WarnContext(ctx, "ensure support channel failed",
+					"error", err.Error(),
+					"tenant_id", payload.TenantID,
+					"contract_id", payload.ContractID,
+				)
+			}
+		}
 		for _, accountID := range payload.CustomerAccountIDs {
 			data := map[string]interface{}{"tenant_id": payload.TenantID, "deal_id": payload.DealID, "contract_id": payload.ContractID}
 			dedupID := events.DeriveNotificationID(evt.EventID(), accountID, "contract_signed", payload.ContractID)
