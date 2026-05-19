@@ -211,6 +211,9 @@ func SetupRouter(cfg *app.Config, pgDB *database.PostgresDB, storageService stor
 		lgpdGroup.Use(pkgAuth.InternalOrMiddleware(pkgAuth.Config{SupabaseJWKSURL: cfg.JWT.SupabaseJWKSURL}))
 		{
 			lgpdGroup.GET("/me/data", lgpdHandler.GetMyData)
+			// #476 — Art. 18 esquecimento. Irreversível: requer
+			// confirmação textual ("EXCLUIR MINHA CONTA") no body.
+			lgpdGroup.DELETE("/me/account", lgpdHandler.DeleteMyAccount)
 		}
 
 		companies := v1.Group("/companies")

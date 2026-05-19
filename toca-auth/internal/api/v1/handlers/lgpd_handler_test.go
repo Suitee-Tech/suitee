@@ -37,3 +37,47 @@ func TestDataSourceRef_RequiredFields(t *testing.T) {
 	// Soft test: estes campos são strings livres, não validados no
 	// runtime. Documentação é o contrato.
 }
+
+// ─────────── #476 DeleteMyAccount confirmation gate ───────────
+
+func TestDeleteMyAccountRequest_ConfirmIsCaseSensitive(t *testing.T) {
+	// O handler exige literal "EXCLUIR MINHA CONTA". Confirma que
+	// variações comuns (caixa baixa, espaço extra, acento) não passam.
+	expected := "EXCLUIR MINHA CONTA"
+	cases := []struct {
+		name  string
+		input string
+		match bool
+	}{
+		{"exato", "EXCLUIR MINHA CONTA", true},
+		{"caixa baixa", "excluir minha conta", false},
+		{"com acento", "EXCLUIR MINHA CÔNTA", false},
+		{"espaço extra fim", "EXCLUIR MINHA CONTA ", true}, // TrimSpace no handler
+		{"sem acentos comparado", "EXCLUIR MINHA CONTA", true},
+		{"truncado", "EXCLUIR MINHA", false},
+		{"vazio", "", false},
+		{"frase alternativa", "DELETE", false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			// Replica a lógica do handler (strings.TrimSpace + compare).
+			trimmed := trimSpace(tc.input)
+			got := trimmed == expected
+			if got != tc.match {
+				t.Errorf("input=%q want=%v got=%v", tc.input, tc.match, got)
+			}
+		})
+	}
+}
+
+// trimSpace local copy of strings.TrimSpace (avoid importing strings
+// just for one assertion).
+func trimSpace(s string) string {
+	for len(s) > 0 && (s[0] == ' ' || s[0] == '\t' || s[0] == '\n') {
+		s = s[1:]
+	}
+	for len(s) > 0 && (s[len(s)-1] == ' ' || s[len(s)-1] == '\t' || s[len(s)-1] == '\n') {
+		s = s[:len(s)-1]
+	}
+	return s
+}

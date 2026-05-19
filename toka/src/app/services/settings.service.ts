@@ -233,6 +233,21 @@ export const settingsService = {
  return unwrapApiData(res);
  },
 
+ /**
+  * LGPD Art. 18 — solicita esquecimento. Issue #476. Anonimiza PII
+  * em todos os domains registrados (auth.account, crm.lead, etc.).
+  * Irreversível. Backend exige confirm="EXCLUIR MINHA CONTA" no
+  * body — UI deve pedir o usuário digitar literal antes de chamar.
+  *
+  * Após sucesso, o usuário está deslogado de fato (todas as
+  * sessões/tokens param de funcionar quando o auth.account é marcado
+  * inativo). Cabe à UI redirecionar pra tela de login + clear store.
+  */
+ deleteMyAccount: async (confirm: string, reason?: string): Promise<unknown> => {
+ const res = await api.delete('/lgpd/me/account', { data: { confirm, reason } });
+ return unwrapApiData(res);
+ },
+
  // Company Information (Basic)
  updateCompanyAccount: async (companyId: string, data: any): Promise<void> => {
  await api.put(`/companies/${companyId}`, data);
