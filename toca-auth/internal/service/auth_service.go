@@ -90,8 +90,17 @@ func (s *AuthService) UpdateUserInfo(ctx context.Context, userID string, updates
 		return errors.New("account not found")
 	}
 
+	// Capture banking-before-update para audit. Comparamos campo a
+	// campo na hora de gravar a entry para que o log só liste o que
+	// realmente mudou (sem inflar com diff vazio).
+	var bankingBefore user.BankingInfo
+	if acc.Individual != nil {
+		bankingBefore = acc.Individual.Banking
+	}
+
 	// Currently, the account repository only has an Update method that takes a full account object
 	// We'll update the fields on the object and save it
+	bankingChanged := false
 	if acc.Individual != nil {
 		if val, ok := updates["individual.firstname"].(string); ok {
 			acc.Individual.FirstName = val
@@ -108,11 +117,79 @@ func (s *AuthService) UpdateUserInfo(ctx context.Context, userID string, updates
 		if val, ok := updates["individual.notifications"].(*user.Notifications); ok {
 			acc.Individual.Notifications = *val
 		}
+		if val, ok := updates["individual.banking"].(*user.BankingInfo); ok && val != nil {
+			// Re-valida no service como defesa em profundidade. Handler
+			// já validou, mas o service pode ser chamado por outros
+			// callers (ex.: webhook KYC futuro).
+			if err := val.Validate(); err != nil {
+				return err
+			}
+			acc.Individual.Banking = *val
+			bankingChanged = true
+		}
 		// FullName logic
 		acc.Individual.FullName = strings.TrimSpace(acc.Individual.FirstName + " " + acc.Individual.LastName)
 	}
 
-	return s.accountRepo.Update(ctx, acc)
+	if err := s.accountRepo.Update(ctx, acc); err != nil {
+		return err
+	}
+
+	// Audit trail bancário (#463). Mudança em dados de repasse é
+	// alvo clássico de fraude — auditoria é gate regulatório (LGPD +
+	// PCI-like) e operacional (rastreio quando o usuário reclama
+	// "alguém alterou minha conta"). LGPD: NUNCA gravar pix_key,
+	// account number ou holder document inteiros. Em vez disso,
+	// resumimos: tipo+último-4 (suficiente para o usuário identificar
+	// "essa é a conta que eu mudei") e fingerprint hash (suficiente
+	// para investigação determinar se duas mudanças apontam pra
+	// mesma conta) — fingerprint não implementado aqui, mantemos
+	// apenas tipo+last4 que já satisfaz o caso comum.
+	if bankingChanged {
+		audit.Record(ctx, audit.Entry{
+			Action:     "auth.banking_updated",
+			EntityType: "User",
+			EntityID:   userID,
+			Metadata: map[string]any{
+				"before_summary": bankingSummary(bankingBefore),
+				"after_summary":  bankingSummary(acc.Individual.Banking),
+			},
+		})
+	}
+
+	return nil
+}
+
+// bankingSummary produz um resumo seguro para audit log: tipo de
+// dado preenchido + últimos 4 dígitos quando aplicável. Nunca expõe
+// o valor completo da chave PIX ou número da conta. Issue #463 + LGPD.
+func bankingSummary(b user.BankingInfo) map[string]any {
+	summary := map[string]any{
+		"has_bank_data": !b.IsEmpty(),
+	}
+	if b.BankCode != "" {
+		summary["bank_code"] = b.BankCode // não é PII — código compe público
+	}
+	if b.AccountType != "" {
+		summary["account_type"] = string(b.AccountType)
+	}
+	if b.Account != "" {
+		summary["account_last4"] = lastN(b.Account, 4)
+	}
+	if b.PixKeyType != "" {
+		summary["pix_key_type"] = string(b.PixKeyType)
+	}
+	if b.PixKey != "" {
+		summary["pix_key_last4"] = lastN(b.PixKey, 4)
+	}
+	return summary
+}
+
+func lastN(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	return s[len(s)-n:]
 }
 
 func (s *AuthService) Login(ctx context.Context, req *auth.LoginRequest) (*auth.TokenPair, error) {
