@@ -35,6 +35,7 @@ import {
  Inspection,
  CreateInspectionDTO,
 } from "../services/inspection.service";
+import { InspectionChecklistDialog } from "./inspection/InspectionChecklistDialog";
 import { maintenanceService, MaintenanceTicket } from "../services/maintenance.service";
 import { EmptyState } from "./ui/EmptyState";
 
@@ -740,6 +741,10 @@ function VistoriasSection({
 }) {
  const [showForm, setShowForm] = useState(false);
  const [submitting, setSubmitting] = useState(false);
+ // Issue #432/#433 — Inspection selecionada para abrir o checklist dialog.
+ // Null = dialog fechado. Quando o inspetor clica numa linha de vistoria,
+ // setamos a inspection e o InspectionChecklistDialog abre em modal.
+ const [selectedInspection, setSelectedInspection] = useState<Inspection | null>(null);
  const [form, setForm] = useState<Partial<CreateInspectionDTO>>({
  type: "ENTRY",
  scheduled_date: new Date().toISOString().slice(0, 10),
@@ -899,8 +904,19 @@ function VistoriasSection({
  />
  ) : (
  <div className="divide-y divide-border">
- {inspections.map((i) => (
- <div key={i.id} className="px-5 py-3 flex items-center gap-3">
+ {inspections.map((i) => {
+ // Contador de fotos/itens para mostrar quanto a vistoria progrediu.
+ // Útil para o gestor ver de bate que uma vistoria está pela metade
+ // sem ter que abrir.
+ const itemCount = i.findings?.length || 0;
+ const photoCount = (i.findings || []).reduce((acc, f) => acc + (f.photos?.length || 0), 0);
+ return (
+ <button
+ type="button"
+ key={i.id}
+ onClick={() => setSelectedInspection(i)}
+ className="w-full px-5 py-3 flex items-center gap-3 text-left hover:bg-muted/40 transition-colors"
+ >
  <div
  className={clsx(
  "p-2 rounded-lg",
@@ -919,14 +935,32 @@ function VistoriasSection({
  </p>
  <p className="text-xs text-muted-foreground">
  {formatDate(i.scheduled_date)} · {i.inspector_name} · {i.status}
+ {itemCount > 0 && ` · ${itemCount} item${itemCount === 1 ? "" : "s"}`}
+ {photoCount > 0 && ` · ${photoCount} foto${photoCount === 1 ? "" : "s"}`}
  </p>
  </div>
  <ChevronRight className="w-4 h-4 text-muted-foreground" />
- </div>
- ))}
+ </button>
+ );
+ })}
  </div>
  )}
  </div>
+
+ {/* Issue #432/#433 — Checklist dialog. Renderiza apenas quando há
+     selectedInspection. onSaved chama onChange() do pai para refetch
+     a lista, mantendo contadores e badges atualizados. */}
+ {selectedInspection && (
+ <InspectionChecklistDialog
+ inspection={selectedInspection}
+ open={true}
+ onClose={() => setSelectedInspection(null)}
+ onSaved={() => {
+ setSelectedInspection(null);
+ onChange();
+ }}
+ />
+ )}
  </div>
  );
 }

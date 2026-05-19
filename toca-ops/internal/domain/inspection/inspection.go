@@ -75,6 +75,10 @@ type Finding struct {
 	Room        string   `json:"room" bson:"room"`
 	Description string   `json:"description" bson:"description"`
 	Condition   string   `json:"condition" bson:"condition"`
+	// Notes guarda observação livre por item — separado de Description
+	// (que é o nome do item) e de Inspection.Notes (que é o resumo da
+	// vistoria inteira). Issue #432.
+	Notes string `json:"notes,omitempty" bson:"notes,omitempty"`
 	// Photos guarda URLs das fotos principais (1920px JPEG). Thumbnails
 	// são derivados pela mesma rota (anexar `_thumb` ao nome) — não
 	// duplicados aqui para reduzir tamanho do documento.
