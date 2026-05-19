@@ -117,3 +117,32 @@ export function makeFindingId(): string {
   }
   return `f-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 }
+
+/**
+ * Carrega o template de checklist do tenant. Issue #432 follow-up:
+ * "cômodos configuráveis por tenant".
+ *
+ * Backend (`GET /api/v1/inspections/template`) devolve o RoomTemplate[]
+ * configurado para o tenant atual; quando o tenant não tem override
+ * cadastrado, retorna o DEFAULT_RESIDENTIAL_TEMPLATE seedado por padrão.
+ *
+ * Falha silenciosa: se o endpoint cair ou demorar, fallback para o
+ * template hardcoded local — a UI não trava por causa do template.
+ * Logamos no console para investigação posterior.
+ */
+export async function loadInspectionTemplate(): Promise<RoomTemplate[]> {
+  try {
+    const { default: api } = await import("../../services/api");
+    const response = await api.get<{ data: RoomTemplate[] }>("/inspections/template");
+    const tpl = response.data?.data;
+    if (Array.isArray(tpl) && tpl.length > 0) {
+      return tpl;
+    }
+  } catch (err) {
+    // Falha não-bloqueante. UX permanece funcional via fallback.
+    if (typeof console !== "undefined") {
+      console.warn("[inspectionTemplates] failed to load tenant template, using local default:", err);
+    }
+  }
+  return DEFAULT_RESIDENTIAL_TEMPLATE;
+}
