@@ -14,6 +14,7 @@ import (
 	"github.com/oginoino/toca-auth/internal/repository"
 	"github.com/oginoino/toca-auth/internal/service"
 	pkgAuth "github.com/oginoino/toca/pkg/auth"
+	"github.com/oginoino/toca/pkg/clients"
 	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/logger"
@@ -124,6 +125,12 @@ func SetupRouter(cfg *app.Config, pgDB *database.PostgresDB, storageService stor
 	settingsHandler := handlers.NewSettingsHandler(authService, prefsService, passwordService)
 	groupHandler := handlers.NewGroupHandler(groupService)
 	customerHandler := handlers.NewCustomerHandler()
+	auditHandler := handlers.NewAuditHandler()
+
+	// Permission provider — Core fica em outro serviço, falamos com ele
+	// via HTTP. Cache interno do CorePermissionProvider lida com a
+	// latência. Issue #470: necessário pro gate de /audit-trail.
+	permissionProvider := pkgAuth.NewCorePermissionProvider(clients.NewCoreClient())
 
 	// API Versioning
 	v1 := r.Group("/api/v1")
@@ -180,6 +187,17 @@ func SetupRouter(cfg *app.Config, pgDB *database.PostgresDB, storageService stor
 				auth.POST("/logout", authHandler.Logout)
 				auth.POST("/logout-all", authHandler.LogoutAll)
 			}
+		}
+
+		// Audit trail global — Issue #470. Cross-tenant quando o
+		// tenant_id query é vazio; gate por system:view_audit_trail
+		// (admin, auditor, operacoes por default). Sob /api/v1 fora do
+		// /auth group para não confundir o leitor da rota
+		// (audit-trail não é auth).
+		auditGroup := v1.Group("/audit-trail")
+		auditGroup.Use(pkgAuth.InternalOrMiddleware(pkgAuth.Config{SupabaseJWKSURL: cfg.JWT.SupabaseJWKSURL}))
+		{
+			auditGroup.GET("", pkgAuth.RequirePermission(permissionProvider, "system:view_audit_trail"), auditHandler.ListAuditTrail)
 		}
 
 		companies := v1.Group("/companies")
