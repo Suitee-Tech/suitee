@@ -232,7 +232,12 @@ func SetupRouter(cfg *app.Config, pgDB *database.PostgresDB, storageService stor
 			settings.POST("/profile/avatar", settingsHandler.UploadAvatar)
 			settings.POST("/change-password", settingsHandler.ChangePassword)
 			settings.GET("/preferences", settingsHandler.GetPreferences)
+			// PUT continua aceitando merge (semantics legacy). PATCH é
+			// o canônico — o handler é idêntico (UpdatePreferences já
+			// faz merge via PatchPreferences). Ambos apontam para o
+			// mesmo método. Issue #478.
 			settings.PUT("/preferences", settingsHandler.UpdatePreferences)
+			settings.PATCH("/preferences", settingsHandler.UpdatePreferences)
 		}
 
 		customers := v1.Group("/customers")
