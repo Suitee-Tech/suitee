@@ -56,6 +56,7 @@ import { toast } from "sonner";
 import { ContractStatus } from "../types";
 import { Avatar, AvatarImage, AvatarFallback } from "../components/ui/avatar";
 import { ClientContextDrawer } from "../components/ClientContextDrawer";
+import { MatchedPropertiesCard } from "../components/MatchedPropertiesCard";
 import { usePermissionsContext } from "../../lib/permissions/PermissionsContext";
 import { formatPhoneBR, parsePhoneBR } from "../utils/masks";
 import { formatCurrencyBRL0, parseMoneyBR0 } from "../utils/format";
@@ -1305,6 +1306,16 @@ export function LeadDetails() {
                     </div>
                   </Card>
                 )}
+
+                {/* Issue #415 — Sugestões de imóveis baseadas no property_interest
+                    do lead. Só renderiza para roles que buscam imóvel (comprador,
+                    inquilino) e quando o lead tem property_interest no cadastro.
+                    Backend faz scoring e cut-off; aqui só apresentamos. */}
+                {apiLead?.id &&
+                  (apiLead.role === "buyer" || apiLead.role === "tenant") &&
+                  apiLead.property_interest && (
+                    <MatchedPropertiesCard leadId={apiLead.id} compact />
+                  )}
               </div>
 
               {/* ── Right: Activity Timeline ── */}

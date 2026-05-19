@@ -129,6 +129,48 @@ export interface ConvertToClientDTO {
  contract_id?: string;
 }
 
+// Issue #415 — payload de GET /leads/:id/matched-properties.
+// Espelha service.MatchedProperty + clients.PropertyDTO no backend.
+export interface MatchedPropertyDTO {
+ id: string;
+ display_id?: string;
+ title: string;
+ property_type: string;
+ listing_type: string;
+ status?: string;
+ street?: string;
+ neighborhood?: string;
+ city?: string;
+ state?: string;
+ sale_price?: number;
+ rent_price?: number;
+ condo_fee?: number;
+ area_total?: number;
+ bedrooms?: number;
+ bathrooms?: number;
+ parking_spaces?: number;
+ thumbnail_url?: string;
+}
+
+export interface MatchBreakdown {
+ price: number;
+ location: number;
+ area: number;
+ bedrooms: number;
+ used_weights: {
+  price: number;
+  location: number;
+  area: number;
+  bedrooms: number;
+ };
+}
+
+export interface MatchedProperty {
+ property: MatchedPropertyDTO;
+ score: number;
+ reasons: MatchBreakdown;
+}
+
 export interface LeadStats {
  total: number;
  by_status: Record<string, number>;
@@ -427,6 +469,27 @@ class LeadService {
  }
 
  // ── Roulette assignment lifecycle (#425/#426/#428) ─────────────────────────
+
+ // ── Match Properties / Cruzamento Inteligente (#415) ──────────────────────
+
+ /**
+  * Retorna imóveis disponíveis que batem com as preferências do lead,
+  * rankeados por score (faixa de preço, localização, área, quartos).
+  * Issue #415. Backend cuida do ranking + cut-off de matches fracos —
+  * caller só renderiza a lista ordenada.
+  *
+  * Erros relevantes (status HTTP):
+  *   - 404 lead não encontrado
+  *   - 422 lead sem `property_interest` preenchido — UI deve sugerir
+  *     completar o cadastro antes do match fazer sentido
+  *   - 500 erro de lookup interno (CORE_SERVICE_URL ausente, etc.)
+  */
+ async getMatchedProperties(leadId: string, limit = 10): Promise<MatchedProperty[]> {
+  const response = await api.get<{ data: MatchedProperty[] }>(`${this.baseUrl}/${leadId}/matched-properties`, {
+   params: { limit },
+  });
+  return response.data?.data || [];
+ }
 
  /**
   * Aceita a atribuição de um lead pela roleta — corretor confirma que vai
