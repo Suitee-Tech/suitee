@@ -152,6 +152,10 @@ type AddTicketCommentRequest struct {
 	Visibility  string   `json:"visibility,omitempty"`
 	Content     string   `json:"content"`
 	Attachments []string `json:"attachments,omitempty"`
+	// ClientRequestID: idempotency token opcional (UUID v4 do frontend).
+	// toca-ops dedup pelo conteúdo embedded — retry de rede não duplica
+	// o comment. Issue #453.
+	ClientRequestID string `json:"client_request_id,omitempty"`
 }
 
 func (c *OpsClient) CreateTicket(ctx context.Context, tenantID string, req CreateTicketRequest) (*Ticket, error) {

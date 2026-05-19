@@ -52,6 +52,11 @@ type AddCommentRequest struct {
 	Visibility  string   `json:"visibility,omitempty"`
 	Content     string   `json:"content" binding:"required"`
 	Attachments []string `json:"attachments,omitempty"`
+	// ClientRequestID: idempotency token opcional. Quando enviado, um
+	// POST duplicado (retry de rede no frontend, redelivery em uma
+	// integração) com o mesmo valor retorna o comment já criado sem
+	// duplicar. Issue #453.
+	ClientRequestID string `json:"client_request_id,omitempty"`
 }
 
 func (h *TicketHandler) Create(c *gin.Context) {
@@ -227,12 +232,13 @@ func (h *TicketHandler) AddComment(c *gin.Context) {
 	}
 
 	comment, err := h.service.AddComment(c.Request.Context(), tenantID, id, service.AddCommentRequest{
-		AuthorID:    req.AuthorID,
-		AuthorName:  req.AuthorName,
-		AuthorType:  req.AuthorType,
-		Visibility:  req.Visibility,
-		Content:     req.Content,
-		Attachments: req.Attachments,
+		AuthorID:        req.AuthorID,
+		AuthorName:      req.AuthorName,
+		AuthorType:      req.AuthorType,
+		Visibility:      req.Visibility,
+		Content:         req.Content,
+		Attachments:     req.Attachments,
+		ClientRequestID: req.ClientRequestID,
 	})
 	if err != nil {
 		response.ValidationError(c, err.Error())

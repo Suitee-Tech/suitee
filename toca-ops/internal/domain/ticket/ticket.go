@@ -93,6 +93,17 @@ type Comment struct {
 	Content     string            `json:"content" bson:"content"`
 	Attachments []string          `json:"attachments,omitempty" bson:"attachments,omitempty"`
 	CreatedAt   time.Time         `json:"created_at" bson:"created_at"`
+	// ClientRequestID é o token de idempotência fornecido pelo caller
+	// (frontend, gateway externo, integração). Usado para detectar
+	// retries: se um POST com o mesmo client_request_id já foi
+	// processado neste ticket, retornamos o comentário existente em
+	// vez de criar uma duplicata. Issue #453.
+	//
+	// Convencionalmente o frontend gera um UUID v4 por intenção do
+	// usuário (clique no botão "Enviar"), persiste localmente até o
+	// servidor confirmar, e reenvia o mesmo valor em retries de rede.
+	// Quando vazio, dedup desligado — comportamento legacy preservado.
+	ClientRequestID string `json:"client_request_id,omitempty" bson:"client_request_id,omitempty"`
 }
 
 // EffectiveVisibility devolve o valor de Visibility com fallback para
@@ -140,18 +151,26 @@ func NewComment(authorID, authorName, authorType, content string, attachments []
 // NewCommentWithVisibility cria um Comment com a visibilidade explícita.
 // Valores inválidos (vazio ou desconhecido) caem para "public".
 func NewCommentWithVisibility(authorID, authorName, authorType, content string, attachments []string, visibility CommentVisibility) Comment {
+	return NewCommentFull(authorID, authorName, authorType, content, attachments, visibility, "")
+}
+
+// NewCommentFull cria um Comment com todos os campos opcionais
+// inclusos — visibility + clientRequestID. Os outros construtores
+// delegam aqui para garantir comportamento único. Issue #453.
+func NewCommentFull(authorID, authorName, authorType, content string, attachments []string, visibility CommentVisibility, clientRequestID string) Comment {
 	if !visibility.IsValid() {
 		visibility = CommentVisibilityPublic
 	}
 	return Comment{
-		ID:          uuid.New().String(),
-		AuthorID:    authorID,
-		AuthorName:  authorName,
-		AuthorType:  authorType,
-		Visibility:  visibility,
-		Content:     content,
-		Attachments: attachments,
-		CreatedAt:   time.Now(),
+		ID:              uuid.New().String(),
+		AuthorID:        authorID,
+		AuthorName:      authorName,
+		AuthorType:      authorType,
+		Visibility:      visibility,
+		Content:         content,
+		Attachments:     attachments,
+		CreatedAt:       time.Now(),
+		ClientRequestID: clientRequestID,
 	}
 }
 
