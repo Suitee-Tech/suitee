@@ -672,11 +672,13 @@ function ItemRow({ item, readOnly, onChange, onRemove, onUploadPhotos, onRemoveP
           // para Photos[i].
           const thumbUrl = item.thumbnails?.[idx];
           const displayUrl = thumbUrl && thumbUrl !== "" ? thumbUrl : url;
+          // PhotoThumb recebe a URL de display (thumb quando disponível,
+          // foto cheia como fallback) — a foto cheia para o lightbox vai
+          // via closure no callback onOpen, não como prop separado.
           return (
             <PhotoThumb
               key={url}
               url={displayUrl}
-              fullUrl={url}
               readOnly={readOnly}
               onOpen={() => onOpenLightbox(url)}
               onRemove={() => onRemovePhoto(url)}
