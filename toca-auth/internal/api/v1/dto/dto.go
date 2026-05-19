@@ -75,6 +75,10 @@ type UserResponse struct {
 	AvatarURL     string              `json:"avatar_url"`
 	Address       *user.Address       `json:"address,omitempty"`
 	Notifications *user.Notifications `json:"notifications,omitempty"`
+	// Banking exposed via GET /auth/me para que o portal e o admin
+	// renderizem o formulário pré-preenchido. PATCH /auth/me aceita
+	// updates via UpdateMeRequest.Banking. Issue #463.
+	Banking *user.BankingInfo `json:"banking,omitempty"`
 }
 
 // CompanyResponse represents the DTO for company.Company
@@ -112,7 +116,7 @@ func MapUserToDTO(u *user.User) *UserResponse {
 	if u == nil {
 		return nil
 	}
-	return &UserResponse{
+	res := &UserResponse{
 		ID:            u.ID,
 		FirstName:     u.FirstName,
 		LastName:      u.LastName,
@@ -126,6 +130,14 @@ func MapUserToDTO(u *user.User) *UserResponse {
 		Address:       &u.Address,
 		Notifications: &u.Notifications,
 	}
+	// Banking só aparece no payload se houver pelo menos um campo
+	// preenchido — frontend distingue "nunca informado" (nil) de
+	// "informado-em-branco" (objeto com strings vazias).
+	if !u.Banking.IsEmpty() {
+		bankingCopy := u.Banking
+		res.Banking = &bankingCopy
+	}
+	return res
 }
 
 // MapCompanyToDTO converts a domain Company to a CompanyResponse DTO
