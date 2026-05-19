@@ -414,6 +414,57 @@ func (s *LeadService) GetByID(ctx context.Context, id string) (*lead.Lead, error
 	return s.repo.GetByID(ctx, id)
 }
 
+// RegisterFirstContact — corretor marca o primeiro contato com o lead.
+// Idempotente: chamadas subsequentes não sobrescrevem o timestamp.
+// Status transita para CONTACTED quando ainda em NEW/PENDING_ACCEPTANCE.
+// Issue #427.
+//
+// Retorna (lead, true) quando registrou pela primeira vez, (lead, false)
+// quando já estava registrado (caller usa pra decidir toast feedback).
+func (s *LeadService) RegisterFirstContact(ctx context.Context, leadID string) (*lead.Lead, bool, error) {
+	l, err := s.repo.GetByID(ctx, leadID)
+	if err != nil {
+		return nil, false, err
+	}
+	if l == nil {
+		return nil, false, fmt.Errorf("lead not found")
+	}
+	now := time.Now()
+	changed := l.MarkFirstContact(now)
+	if !changed {
+		return l, false, nil
+	}
+	if err := s.repo.Update(ctx, l); err != nil {
+		return nil, false, err
+	}
+	// Publish event para downstream — UI atualiza, métricas registram
+	// o lead como "contatado dentro do SLA". Não é fatal se falhar.
+	if s.eventBus != nil {
+		evt := LeadFirstContactRegisteredEvent{
+			LeadID:           l.ID,
+			TenantID:         l.TenantID,
+			AssignedBrokerID: l.AssignedBrokerID,
+			ContactedAt:      now.UTC().Format(time.RFC3339),
+		}
+		s.publishAsync(ctx, evt)
+	}
+	return l, true, nil
+}
+
+// LeadFirstContactRegisteredEvent — disparado quando o corretor marca
+// o primeiro contato. Outros services consomem para zerar contadores
+// de SLA, atualizar dashboards etc.
+type LeadFirstContactRegisteredEvent struct {
+	LeadID           string `json:"lead_id"`
+	TenantID         string `json:"tenant_id"`
+	AssignedBrokerID string `json:"assigned_broker_id,omitempty"`
+	ContactedAt      string `json:"contacted_at"`
+}
+
+func (e LeadFirstContactRegisteredEvent) EventID() string      { return e.LeadID + ":fc_registered" }
+func (e LeadFirstContactRegisteredEvent) Name() string         { return "lead.first_contact_registered" }
+func (e LeadFirstContactRegisteredEvent) Payload() interface{} { return e }
+
 func (s *LeadService) GetByEmail(ctx context.Context, tenantID, email string) (*lead.Lead, error) {
 	return s.repo.GetByEmail(ctx, tenantID, email)
 }
