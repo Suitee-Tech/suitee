@@ -42,6 +42,17 @@ func getString(m map[string]interface{}, key string) string {
 // behaviour). When set, the SALE branch additionally persists Commission
 // domain entities so admin can drive each broker's payment through the
 // PENDING → APPROVED → PAID lifecycle. Issue #414.
+//
+// Mapping vs audit terminology (#414): a audit recomenda "createTransfer(broker)
+// × N". No modelo atual da plataforma, "Transfer" é exclusivamente
+// `OwnerTransfer` (locador recebendo aluguel — não comissão). O análogo
+// para repasse de comissão por broker é `Commission` (toca-financial/
+// internal/domain/commission), que carrega o mesmo conceito de "X reais
+// pendentes ao broker Y" com lifecycle próprio (PENDING/APPROVED/PAID/
+// CANCELLED). Mantemos a separação porque liquidação de aluguel e
+// liquidação de comissão têm regras tributárias e bancárias distintas;
+// reusar `OwnerTransfer` para broker poluiria o relatório "Meus
+// Repasses" do portal do locador (issue #457).
 func NewContractSignedEventHandler(pgDB *database.PostgresDB, chargeService *ChargeService, transferService *TransferService, txService *TransactionService, rentalConfigService *RentalChargeConfigService, rentalService *RentalService, commissionService *CommissionService) events.EventHandler {
 	return func(ctx context.Context, event events.Event) error {
 		payloadMap, ok := event.Payload().(map[string]interface{})

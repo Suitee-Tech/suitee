@@ -14,7 +14,16 @@ export interface Finding {
  condition: string;
  /** Observação livre por item (opcional). */
  notes?: string;
+ /** Photos: URLs das fotos principais (1920px JPEG, geradas backend). */
  photos?: string[];
+ /**
+  * Thumbnails (320px JPEG q75) parallel array a Photos — mesmo índice
+  * refere-se à mesma foto. Issue #440 follow-up: backend gera thumb
+  * sincronamente no upload e persiste aqui. Para findings legadas (sem
+  * thumb), o array pode ser undefined ou ter "" — frontend deve usar
+  * Photos[i] como fallback.
+  */
+ thumbnails?: string[];
 }
 
 export interface Inspection {
@@ -111,18 +120,24 @@ class InspectionService {
   *   - 422: nenhuma foto processada com sucesso
   *   - 500: storage não configurado, etc.
   */
- async uploadFindingPhotos(inspectionId: string, findingId: string, files: File[]): Promise<{ urls: string[]; uploaded: number }> {
+ async uploadFindingPhotos(inspectionId: string, findingId: string, files: File[]): Promise<{ urls: string[]; thumbnails: string[]; uploaded: number }> {
   const formData = new FormData();
   for (const f of files) {
    formData.append("files", f, f.name);
   }
-  const response = await api.post<{ data: { urls: string[]; uploaded: number; inspection_id: string; finding_id: string } }>(
+  // Backend devolve `urls` + `thumb_urls` parallel arrays. Para clientes
+  // antigos (pré-#440-followup), thumb_urls pode estar ausente — neste
+  // caso vira [] e o UI faz fallback para urls[].
+  const response = await api.post<{ data: { urls: string[]; thumb_urls?: string[]; uploaded: number; inspection_id: string; finding_id: string } }>(
    `${this.baseUrl}/${inspectionId}/findings/${findingId}/photos`,
    formData,
    { headers: { "Content-Type": "multipart/form-data" } },
   );
+  const urls = response.data?.data?.urls || [];
+  const thumbnails = response.data?.data?.thumb_urls || urls.map(() => "");
   return {
-   urls: response.data?.data?.urls || [],
+   urls,
+   thumbnails,
    uploaded: response.data?.data?.uploaded || 0,
   };
  }
