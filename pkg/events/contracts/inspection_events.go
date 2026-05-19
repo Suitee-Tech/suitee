@@ -69,3 +69,39 @@ func (e InspectionCompletedEvent) EventID() string {
 
 func (e InspectionCompletedEvent) Name() string         { return "inspection.completed" }
 func (e InspectionCompletedEvent) Payload() interface{} { return e.Data }
+
+// InspectionCancelledEventPayload — fires when a vistoria moves to
+// Cancelada (status), via Update. Issue #439. Subscribers:
+// - toca-deal: clear the pinned inspection_id on Contract so a new
+//   one pode ser agendada
+// - toca-comm: notificar partes que a vistoria foi cancelada e que
+//   uma nova será agendada
+//
+// Reason é opcional — caller pode enviar via Notes ao cancelar e o
+// service relay aqui; quando vazio, frontend mostra "Cancelada pelo
+// operador" sem detalhe.
+type InspectionCancelledEventPayload struct {
+	InspectionID string `json:"inspection_id"`
+	TenantID     string `json:"tenant_id"`
+	PropertyID   string `json:"property_id"`
+	ContractID   string `json:"contract_id"`
+	Type         string `json:"type"`
+	Reason       string `json:"reason,omitempty"`
+	CancelledAt  string `json:"cancelled_at"`
+	Timestamp    string `json:"timestamp"`
+}
+
+type InspectionCancelledEvent struct {
+	EventIDVal string                          `json:"event_id"`
+	Data       InspectionCancelledEventPayload `json:"payload"`
+}
+
+func (e InspectionCancelledEvent) EventID() string {
+	if e.EventIDVal == "" {
+		return uuid.New().String()
+	}
+	return e.EventIDVal
+}
+
+func (e InspectionCancelledEvent) Name() string         { return "inspection.cancelled" }
+func (e InspectionCancelledEvent) Payload() interface{} { return e.Data }
