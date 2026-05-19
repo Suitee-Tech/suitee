@@ -374,7 +374,7 @@ func (h *InspectionHandler) UploadFindingPhotos(c *gin.Context) {
 		})
 	}
 
-	urls, err := h.service.UploadFindingPhotos(c.Request.Context(), tenantID, inspectionID, findingID, actorID, actorName, uploads)
+	result, err := h.service.UploadFindingPhotos(c.Request.Context(), tenantID, inspectionID, findingID, actorID, actorName, uploads)
 	if err != nil {
 		switch {
 		case errors.Is(err, service.ErrFindingNotFound):
@@ -397,10 +397,15 @@ func (h *InspectionHandler) UploadFindingPhotos(c *gin.Context) {
 		return
 	}
 
+	urls := result.URLs
 	response.Success(c, "Photos uploaded successfully", gin.H{
 		"inspection_id": inspectionID,
 		"finding_id":    findingID,
 		"urls":          urls,
-		"uploaded":      len(urls),
+		// Issue #440 follow-up: thumb_urls é parallel array de urls.
+		// Quando o thumb falhou na geração/upload, vem "" no slot —
+		// frontend faz fallback para urls[i].
+		"thumb_urls": result.Thumbnails,
+		"uploaded":   len(urls),
 	})
 }
