@@ -127,6 +127,15 @@ func (s *InspectionService) Update(ctx context.Context, insp *inspection.Inspect
 		}
 		s.publishCompleted(ctx, insp)
 	}
+	// Issue #439 — publish inspection.cancelled na transição
+	// Agendada/EmAndamento → Cancelada. Subscribers (toca-deal,
+	// toca-comm) limpam o inspection_id pinado no contrato e
+	// notificam as partes. Mesmo "Cancelada → Cancelada" não
+	// re-emite — guard de transição evita duplicate quando o
+	// admin re-salva por engano.
+	if existing.Status != inspection.StatusCancelada && insp.Status == inspection.StatusCancelada {
+		s.publishCancelled(ctx, insp)
+	}
 	return nil
 }
 
@@ -503,5 +512,36 @@ func (s *InspectionService) publishCompleted(ctx context.Context, i *inspection.
 	}
 	if err := s.eventBus.PublishReliable(ctx, evt); err != nil {
 		log.Printf("WARN: failed to publish inspection.completed for id=%s: %v", i.ID, err)
+	}
+}
+
+// publishCancelled emite inspection.cancelled na transição para
+// Cancelada. Issue #439. Mantém o mesmo pattern dos demais
+// publishers — best-effort com log, não bloqueia o caller.
+//
+// Reason é capturado do campo Notes da inspection (operador
+// costuma escrever o motivo lá ao cancelar). Quando Notes está
+// vazio, deixamos Reason="" — frontend renderiza "Cancelada pelo
+// operador" como fallback.
+func (s *InspectionService) publishCancelled(ctx context.Context, i *inspection.Inspection) {
+	if s.eventBus == nil {
+		return
+	}
+	cancelledAt := time.Now().UTC().Format(time.RFC3339)
+	evt := contracts.InspectionCancelledEvent{
+		EventIDVal: uuid.New().String(),
+		Data: contracts.InspectionCancelledEventPayload{
+			InspectionID: i.ID,
+			TenantID:     i.TenantID,
+			PropertyID:   i.PropertyID,
+			ContractID:   i.ContractID,
+			Type:         i.Type,
+			Reason:       i.Notes,
+			CancelledAt:  cancelledAt,
+			Timestamp:    cancelledAt,
+		},
+	}
+	if err := s.eventBus.PublishReliable(ctx, evt); err != nil {
+		log.Printf("WARN: failed to publish inspection.cancelled for id=%s: %v", i.ID, err)
 	}
 }
