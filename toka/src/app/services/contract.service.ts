@@ -43,6 +43,28 @@ export interface SignedFileResponse {
  status?: string;
 }
 
+/**
+ * Breakdown da multa de rescisão antecipada — Lei 8245/91 Art. 4.
+ * Espelha contract.TerminationFeeBreakdown do backend (#438).
+ */
+export interface TerminationFeeBreakdown {
+ /** Valor da multa em centavos. Sempre >= 0. */
+ fee_cents: number;
+ monthly_rent_cents: number;
+ total_months: number;
+ months_elapsed: number;
+ months_remaining: number;
+ /** [0..1]. Quando 0, contrato cumprido — sem multa. */
+ fraction_remaining: number;
+ /** true quando o cap de 3 alugueis foi aplicado. */
+ cap_applied: boolean;
+ /**
+ * Reason curta quando há razão pra zero ou full cap. UI exibe aviso.
+ * Possíveis: contract_already_ended, no_monthly_rent, no_end_date.
+ */
+ reason?: string;
+}
+
 export const contractService = {
  create: async (data: CreateContractRequest): Promise<Contract> => {
  const response = await api.post<any>('/contracts', data);
@@ -113,6 +135,21 @@ export const contractService = {
  terminate: async (id: string, data: TerminateContractRequest): Promise<Contract> => {
  const response = await api.post<any>(`/contracts/${id}/terminate`, data);
  return unwrapApiData<Contract>(response);
+ },
+
+ /**
+ * Calcula multa de rescisão antecipada (preview). Aplica a fórmula
+ * canônica da Lei 8245/91 Art. 4 — proporcional decrescente. NÃO muta.
+ * Usado pelo modal admin e pelo portal cliente antes de solicitar
+ * encerramento. Issue #438.
+ */
+ previewTerminationFee: async (
+ id: string,
+ date?: string, // YYYY-MM-DD; default = hoje
+ ): Promise<TerminationFeeBreakdown> => {
+ const params = date ? { date } : undefined;
+ const response = await api.get<any>(`/contracts/${id}/termination-fee-preview`, { params });
+ return unwrapApiData<TerminationFeeBreakdown>(response);
  },
 
  /**

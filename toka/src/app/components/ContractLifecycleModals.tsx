@@ -10,6 +10,7 @@ import {
  TerminateContractRequest,
  ReadjustContractRequest,
  AmendContractRequest,
+ TerminationFeeBreakdown,
 } from "../services/contract.service";
 
 interface BaseModalProps {
@@ -85,6 +86,12 @@ export function TerminateContractModal({ open, onClose, contract, onCompleted }:
  const [deductions, setDeductions] = useState<number>(0);
  const [requireExit, setRequireExit] = useState(true);
  const [submitting, setSubmitting] = useState(false);
+ // #438: backend é a fonte canônica da fórmula. Buscamos via API ao
+ // abrir o modal — frontend só renderiza o resultado + permite override.
+ // suggestedFee mantém o tipo (number) para preservar a UX existente
+ // do campo "Multa sugerida" sem reescrever o JSX inteiro.
+ const [previewBreakdown, setPreviewBreakdown] = useState<TerminationFeeBreakdown | null>(null);
+ const [previewLoading, setPreviewLoading] = useState(false);
 
  useEffect(() => {
  if (open) {
@@ -93,27 +100,44 @@ export function TerminateContractModal({ open, onClose, contract, onCompleted }:
  setDepositReturn(contract.security_deposit || 0);
  setDeductions(0);
  setRequireExit(true);
+ // Fetch preview from backend. Em falha (rede, 4xx) cai pro
+ // legado: 0 sugerido e o operador digita manualmente. Não bloqueia
+ // o modal porque essa é uma sugestão, não validação.
+ setPreviewLoading(true);
+ contractService
+ .previewTerminationFee(contract.id)
+ .then((b) => setPreviewBreakdown(b))
+ .catch(() => setPreviewBreakdown(null))
+ .finally(() => setPreviewLoading(false));
  }
- }, [open, contract.security_deposit]);
+ }, [open, contract.id, contract.security_deposit]);
 
- // Sugestão de multa: 3 meses de aluguel proporcionais ao tempo restante.
- // Apenas indicativo — operador pode sobrescrever ou zerar.
+ // suggestedFee derivado do backend breakdown. Backend devolve em
+ // centavos (int64-safe); convertemos para reais aqui.
  const suggestedFee = useMemo(() => {
- const monthly = contract.value || 0;
- if (!monthly || !contract.end_date) return 0;
- const today = new Date();
- const end = new Date(contract.end_date);
- const monthsRemaining = Math.max(
- 0,
- (end.getFullYear() - today.getFullYear()) * 12 + (end.getMonth() - today.getMonth())
- );
- const totalMonths =
- (end.getFullYear() - new Date(contract.start_date).getFullYear()) * 12 +
- (end.getMonth() - new Date(contract.start_date).getMonth());
- if (totalMonths <= 0) return monthly * 3;
- const proportional = (monthly * 3 * monthsRemaining) / totalMonths;
- return Math.round(proportional * 100) / 100;
- }, [contract.value, contract.start_date, contract.end_date]);
+ if (!previewBreakdown) return 0;
+ return Math.round(previewBreakdown.fee_cents) / 100;
+ }, [previewBreakdown]);
+
+ // Texto de explicação contextual: ajuda o operador a entender o
+ // número (especialmente nos casos zerados — "contrato já cumprido").
+ const previewExplanation = useMemo(() => {
+ if (!previewBreakdown) return "";
+ if (previewBreakdown.reason === "contract_already_ended") {
+ return "Contrato já cumpriu o prazo — multa zero.";
+ }
+ if (previewBreakdown.reason === "no_monthly_rent") {
+ return "Aluguel zero — multa zero.";
+ }
+ if (previewBreakdown.reason === "no_end_date") {
+ return "Contrato sem prazo definido — sugerido o teto de 3 alugueis.";
+ }
+ const { months_remaining, total_months } = previewBreakdown;
+ if (total_months > 0) {
+ return `3 alugueis × ${months_remaining}/${total_months} meses restantes (Lei 8245/91 Art. 4)`;
+ }
+ return "";
+ }, [previewBreakdown]);
 
  const netReturn = Math.max(0, depositReturn - deductions);
 
@@ -189,7 +213,12 @@ export function TerminateContractModal({ open, onClose, contract, onCompleted }:
  onChange={(e) => setFee(parseFloat(e.target.value) || 0)}
  className="w-full px-4 py-2.5 bg-muted border border-border rounded-xl text-sm focus:bg-card focus:ring-2 focus:ring-primary-500 outline-none"
  />
- {suggestedFee > 0 && (
+ {previewLoading ? (
+ <p className="mt-1 text-xs text-muted-foreground flex items-center gap-1">
+ <Loader2 className="w-3 h-3 animate-spin" /> Calculando...
+ </p>
+ ) : suggestedFee > 0 ? (
+ <>
  <button
  type="button"
  onClick={() => setFee(suggestedFee)}
@@ -197,7 +226,13 @@ export function TerminateContractModal({ open, onClose, contract, onCompleted }:
  >
  Sugerir {formatCurrency(suggestedFee)}
  </button>
+ {previewExplanation && (
+ <p className="mt-0.5 text-[11px] text-muted-foreground">{previewExplanation}</p>
  )}
+ </>
+ ) : previewExplanation ? (
+ <p className="mt-1 text-xs text-status-ok">{previewExplanation}</p>
+ ) : null}
  </div>
 
  <div>
