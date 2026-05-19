@@ -451,8 +451,21 @@ export const portalService = {
     return unwrapPortalData<PortalTicket>(response);
   },
 
-  addTicketComment: async (ticketId: string, content: string, attachments?: string[]): Promise<PortalTicketComment> => {
-    const response = await portalApi.post(`/client-portal/tickets/${ticketId}/comments`, { content, attachments });
+  addTicketComment: async (
+    ticketId: string,
+    content: string,
+    attachments?: string[],
+    clientRequestId?: string,
+  ): Promise<PortalTicketComment> => {
+    // client_request_id é gerado pelo caller (UUID v4 por intenção do
+    // clique "Enviar"). React Query reusa o mesmo crid em retries
+    // automáticos de rede, e o backend (toca-ops via toca-deal) dedupa
+    // para não criar comentários duplicados. Issue #453.
+    const body: Record<string, unknown> = { content, attachments };
+    if (clientRequestId) {
+      body.client_request_id = clientRequestId;
+    }
+    const response = await portalApi.post(`/client-portal/tickets/${ticketId}/comments`, body);
     return unwrapPortalData<PortalTicketComment>(response);
   },
 
