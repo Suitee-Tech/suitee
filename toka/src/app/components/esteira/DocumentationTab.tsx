@@ -3,6 +3,7 @@ import { CheckCircle, ChevronDown, ChevronsUpDown, Clock, FileText, Plus, Send, 
 import { clsx } from "clsx";
 import { toast } from "sonner";
 import { ExpandableSidePanel } from "../ExpandableSidePanel";
+import { Button } from "../ui/button";
 import { PartyChecklistSection } from "../PartyChecklistSection";
 import { ConfirmDialog } from "../ConfirmDialog";
 import { DocumentViewerDialog } from "../DocumentViewerDialog";
@@ -212,8 +213,10 @@ export function DocumentationTab({ dealDetails, latestContract }: { dealDetails:
             {item.rejectionReason && <span className="text-micro text-status-critical font-medium">{item.rejectionReason}</span>}
             {item.status === "uploaded" && <span className="text-micro text-status-info font-medium">Enviado pelo cliente</span>}
             {item.fileUrl && (
-              <button
+              <Button
                 type="button"
+                variant="link"
+                size="sm"
                 onClick={(e) => {
                   e.preventDefault();
                   const fileUrl = item.fileUrl || (dealId && item.id ? `/api/v1/deals/${dealId}/checklist/${item.id}/download` : "");
@@ -223,52 +226,60 @@ export function DocumentationTab({ dealDetails, latestContract }: { dealDetails:
                     title: item.name,
                   });
                 }}
-                className="text-micro font-bold text-status-ok underline hover:text-status-ok ml-1"
+                className="ml-1 h-auto p-0 text-micro font-bold text-status-ok hover:text-status-ok"
               >
                 Ver Arquivo
-              </button>
+              </Button>
             )}
           </div>
         </div>
       </div>
       <div className="flex items-center gap-1">
         {(item.status === "uploaded" || item.status === "pending") && (
-          <button
+          <Button
+            variant="ghost"
+            size="icon"
             onClick={() => updateChecklistItemStatus(dealId, item.id, "approved")}
-            className="p-1.5 text-muted-foreground hover:text-status-ok hover:bg-status-ok-soft rounded transition-colors opacity-0 group-hover:opacity-100"
+            className="size-8 text-muted-foreground opacity-0 transition-colors hover:text-status-ok hover:bg-status-ok-soft group-hover:opacity-100"
             title="Aprovar"
           >
             <CheckCircle className="w-4 h-4" />
-          </button>
+          </Button>
         )}
         {(item.status === "uploaded" || item.status === "pending") && (
-          <button
+          <Button
+            variant="ghost"
+            size="icon"
             onClick={() => {
               setRejectingId(item.id);
               setRejectReason("");
             }}
-            className="p-1.5 text-muted-foreground hover:text-status-critical hover:bg-status-critical-soft rounded transition-colors opacity-0 group-hover:opacity-100"
+            className="size-8 text-muted-foreground opacity-0 transition-colors hover:text-status-critical hover:bg-status-critical-soft group-hover:opacity-100"
             title="Rejeitar"
           >
             <XCircle className="w-4 h-4" />
-          </button>
+          </Button>
         )}
         {(item.status === "pending" || item.status === "rejected") && (
-          <button
+          <Button
+            variant="ghost"
+            size="icon"
             onClick={() => solicitChecklistItem(dealId, item.id, item.partyId || undefined)}
-            className="p-1.5 text-muted-foreground hover:text-primary hover:bg-primary/10 rounded transition-colors opacity-0 group-hover:opacity-100"
+            className="size-8 text-muted-foreground opacity-0 transition-colors hover:text-primary hover:bg-primary/10 group-hover:opacity-100"
             title="Solicitar ao cliente"
           >
             <Send className="w-4 h-4" />
-          </button>
+          </Button>
         )}
-        <button
+        <Button
+          variant="ghost"
+          size="icon"
           onClick={() => removeChecklistItem(dealId, item.id)}
-          className="p-1.5 text-muted-foreground hover:text-status-critical hover:bg-status-critical-soft rounded transition-colors opacity-0 group-hover:opacity-100"
+          className="size-8 text-muted-foreground opacity-0 transition-colors hover:text-status-critical hover:bg-status-critical-soft group-hover:opacity-100"
           title="Remover"
         >
           <Trash2 className="w-4 h-4" />
-        </button>
+        </Button>
       </div>
     </div>
   );
@@ -299,9 +310,9 @@ export function DocumentationTab({ dealDetails, latestContract }: { dealDetails:
                 </button>
               ))}
             </div>
-            <button onClick={() => setIsAddingItem(true)} className="mt-4 text-sm text-primary font-medium hover:text-primary">
+            <Button variant="link" onClick={() => setIsAddingItem(true)} className="mt-4 h-auto p-0 text-sm font-medium text-primary hover:text-primary">
               ou crie um checklist personalizado
-            </button>
+            </Button>
           </div>
         ) : (
           <>
@@ -337,29 +348,35 @@ export function DocumentationTab({ dealDetails, latestContract }: { dealDetails:
                       </select>
                     </div>
                     <div className="lg:col-span-4 flex flex-wrap gap-2 justify-end">
-                      <button
+                      <Button
                         type="button"
+                        variant="outline"
+                        size="sm"
                         disabled={!selectedTemplateGeneral}
                         onClick={() => applyTemplate(selectedTemplateGeneral as any, null, "append")}
-                        className="px-3 py-2 text-xs font-bold text-primary bg-primary/10 border border-primary/20 rounded-lg hover:bg-primary/15 disabled:opacity-50 disabled:cursor-not-allowed"
+                        className="border-primary/20 bg-primary/10 text-xs font-bold text-primary hover:bg-primary/15 hover:text-primary"
                       >
                         Aplicar
-                      </button>
-                      <button
+                      </Button>
+                      <Button
                         type="button"
+                        variant="outline"
+                        size="sm"
                         disabled={!selectedTemplateGeneral}
                         onClick={() => setConfirmAction({ kind: "replace", partyId: null, templateId: selectedTemplateGeneral as any })}
-                        className="px-3 py-2 text-xs font-bold text-status-warning bg-status-warning-soft border border-status-warning/20 rounded-lg hover:bg-status-warning-soft disabled:opacity-50 disabled:cursor-not-allowed"
+                        className="border-status-warning/20 bg-status-warning-soft text-xs font-bold text-status-warning hover:bg-status-warning-soft hover:text-status-warning"
                       >
                         Substituir
-                      </button>
-                      <button
+                      </Button>
+                      <Button
                         type="button"
+                        variant="outline"
+                        size="sm"
                         onClick={() => setConfirmAction({ kind: "clear", partyId: null })}
-                        className="px-3 py-2 text-xs font-bold text-status-critical bg-status-critical-soft border border-status-critical/20 rounded-lg hover:bg-status-critical-soft"
+                        className="border-status-critical/20 bg-status-critical-soft text-xs font-bold text-status-critical hover:bg-status-critical-soft hover:text-status-critical"
                       >
                         Limpar
-                      </button>
+                      </Button>
                     </div>
                   </div>
 
@@ -393,29 +410,35 @@ export function DocumentationTab({ dealDetails, latestContract }: { dealDetails:
                           </select>
                         </div>
                         <div className="lg:col-span-4 flex flex-wrap gap-2 justify-end">
-                          <button
+                          <Button
                             type="button"
+                            variant="outline"
+                            size="sm"
                             disabled={!value}
                             onClick={() => applyTemplate(value as any, p.id, "append")}
-                            className="px-3 py-2 text-xs font-bold text-primary bg-primary/10 border border-primary/20 rounded-lg hover:bg-primary/15 disabled:opacity-50 disabled:cursor-not-allowed"
+                            className="border-primary/20 bg-primary/10 text-xs font-bold text-primary hover:bg-primary/15 hover:text-primary"
                           >
                             Aplicar
-                          </button>
-                          <button
+                          </Button>
+                          <Button
                             type="button"
+                            variant="outline"
+                            size="sm"
                             disabled={!value}
                             onClick={() => setConfirmAction({ kind: "replace", partyId: p.id, templateId: value as any })}
-                            className="px-3 py-2 text-xs font-bold text-status-warning bg-status-warning-soft border border-status-warning/20 rounded-lg hover:bg-status-warning-soft disabled:opacity-50 disabled:cursor-not-allowed"
+                            className="border-status-warning/20 bg-status-warning-soft text-xs font-bold text-status-warning hover:bg-status-warning-soft hover:text-status-warning"
                           >
                             Substituir
-                          </button>
-                          <button
+                          </Button>
+                          <Button
                             type="button"
+                            variant="outline"
+                            size="sm"
                             onClick={() => setConfirmAction({ kind: "clear", partyId: p.id })}
-                            className="px-3 py-2 text-xs font-bold text-status-critical bg-status-critical-soft border border-status-critical/20 rounded-lg hover:bg-status-critical-soft"
+                            className="border-status-critical/20 bg-status-critical-soft text-xs font-bold text-status-critical hover:bg-status-critical-soft hover:text-status-critical"
                           >
                             Limpar
-                          </button>
+                          </Button>
                         </div>
                       </div>
                     );
@@ -452,25 +475,31 @@ export function DocumentationTab({ dealDetails, latestContract }: { dealDetails:
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2 justify-start sm:justify-end">
-                  <button
+                  <Button
+                    variant="outline"
+                    size="sm"
                     onClick={() => dealId && solicitAllPending(dealId, selectedPartyId)}
-                    className="text-xs bg-primary/10 text-primary px-3 py-1.5 rounded-lg font-bold border border-primary/20 hover:bg-primary/15 transition-colors flex items-center gap-1 whitespace-nowrap"
+                    className="gap-1 whitespace-nowrap border-primary/20 bg-primary/10 text-xs font-bold text-primary hover:bg-primary/15 hover:text-primary"
                   >
                     <Send className="w-3 h-3" /> Solicitar Todos
-                  </button>
-                  <button
+                  </Button>
+                  <Button
                     type="button"
+                    variant="outline"
+                    size="sm"
                     onClick={() => setOpenPicker(true)}
-                    className="text-xs bg-status-info-soft text-status-info px-3 py-1.5 rounded-lg font-bold border border-status-info/20 hover:bg-status-info-soft transition-colors flex items-center gap-1 whitespace-nowrap"
+                    className="gap-1 whitespace-nowrap border-status-info/20 bg-status-info-soft text-xs font-bold text-status-info hover:bg-status-info-soft hover:text-status-info"
                   >
                     <ChevronsUpDown className="w-3 h-3" /> Selecionar docs
-                  </button>
-                  <button
+                  </Button>
+                  <Button
+                    variant="secondary"
+                    size="sm"
                     onClick={() => setIsAddingItem(true)}
-                    className="text-xs bg-muted text-foreground px-3 py-1.5 rounded-lg font-bold border border-border hover:bg-muted transition-colors flex items-center gap-1 whitespace-nowrap"
+                    className="gap-1 whitespace-nowrap text-xs font-bold"
                   >
                     <Plus className="w-3 h-3" /> Adicionar
-                  </button>
+                  </Button>
                 </div>
               </div>
             </div>
@@ -566,24 +595,23 @@ export function DocumentationTab({ dealDetails, latestContract }: { dealDetails:
 
               <div className="flex-none px-6 py-4 border-t border-border bg-card">
                 <div className="flex justify-end gap-2">
-                  <button
+                  <Button
                     type="button"
+                    variant="outline"
                     onClick={() => {
                       setPickerSelected({});
                       setPickerQuery("");
                       setOpenPicker(false);
                     }}
-                    className="px-4 py-2 text-sm font-medium text-foreground bg-card border border-border rounded-lg hover:bg-muted transition-colors"
                   >
                     Cancelar
-                  </button>
-                  <button
+                  </Button>
+                  <Button
                     type="button"
                     onClick={applyPickerSelection}
-                    className="px-4 py-2 text-sm font-bold text-white bg-primary rounded-lg hover:bg-primary/90 transition-colors"
                   >
                     Adicionar selecionados
-                  </button>
+                  </Button>
                 </div>
               </div>
             </ExpandableSidePanel>
@@ -622,12 +650,12 @@ export function DocumentationTab({ dealDetails, latestContract }: { dealDetails:
                     </label>
                   </div>
                   <div className="flex gap-2 pt-1">
-                    <button onClick={() => setIsAddingItem(false)} className="flex-1 px-3 py-2 text-xs font-bold text-muted-foreground hover:bg-muted rounded-lg">
+                    <Button variant="ghost" size="sm" onClick={() => setIsAddingItem(false)} className="flex-1 text-xs font-bold">
                       Cancelar
-                    </button>
-                    <button onClick={handleAddItem} className="flex-1 px-3 py-2 text-xs font-bold text-white bg-primary hover:bg-primary/90 rounded-lg">
+                    </Button>
+                    <Button size="sm" onClick={handleAddItem} className="flex-1 text-xs font-bold">
                       Adicionar
-                    </button>
+                    </Button>
                   </div>
                 </div>
               </div>
@@ -659,12 +687,12 @@ export function DocumentationTab({ dealDetails, latestContract }: { dealDetails:
                   onKeyDown={(e) => e.key === "Enter" && handleReject(rejectingId)}
                 />
                 <div className="flex gap-2">
-                  <button onClick={() => setRejectingId(null)} className="flex-1 px-3 py-2 text-xs font-bold text-muted-foreground hover:bg-muted rounded-lg">
+                  <Button variant="ghost" size="sm" onClick={() => setRejectingId(null)} className="flex-1 text-xs font-bold">
                     Cancelar
-                  </button>
-                  <button onClick={() => handleReject(rejectingId)} className="flex-1 px-3 py-2 text-xs font-bold text-white bg-status-critical/90 hover:bg-status-critical/85 rounded-lg">
+                  </Button>
+                  <Button variant="destructive" size="sm" onClick={() => handleReject(rejectingId)} className="flex-1 text-xs font-bold">
                     Rejeitar
-                  </button>
+                  </Button>
                 </div>
               </div>
             )}
@@ -949,16 +977,13 @@ function DealDocumentsSection({ dealId }: { dealId: string }) {
                         </div>
                       </div>
                     </div>
-                    <button
+                    <Button
                       type="button"
+                      variant="link"
+                      size="sm"
                       onClick={() => openable && openDoc(d)}
                       disabled={!openable}
-                      className={clsx(
-                        "text-xs font-bold",
-                        openable
-                          ? "text-primary-600 hover:text-primary-700"
-                          : "text-muted-foreground/60 cursor-not-allowed",
-                      )}
+                      className="h-auto p-0 text-xs font-bold text-primary-600 hover:text-primary-700"
                       title={
                         openable
                           ? undefined
@@ -968,7 +993,7 @@ function DealDocumentsSection({ dealId }: { dealId: string }) {
                       }
                     >
                       Abrir
-                    </button>
+                    </Button>
                   </li>
                 );
               })}

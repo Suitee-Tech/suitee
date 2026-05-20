@@ -185,13 +185,15 @@ function NotificationList({ notifications, onMarkAsRead }: { notifications: Port
                   {formatDistanceToNow(new Date(n.created_at), { addSuffix: true, locale: ptBR })}
                 </span>
                 {!n.is_read && (
-                  <button 
+                  <Button
+                    variant="ghost"
+                    size="sm"
                     onClick={(e) => onMarkAsRead(n.id, e)}
-                    className="text-xs font-bold text-status-ok hover:text-status-ok flex items-center gap-1"
+                    className="h-auto gap-1 px-2 py-1 text-xs font-bold text-status-ok hover:text-status-ok"
                   >
                     <Check className="w-3.5 h-3.5" />
                     Marcar como lida
-                  </button>
+                  </Button>
                 )}
               </div>
             </div>

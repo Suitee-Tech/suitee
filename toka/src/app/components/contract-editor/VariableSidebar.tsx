@@ -5,6 +5,7 @@ import { VariableChip } from "./VariableChip";
 import { VariableDetectionState } from "../../hooks/useVariableDetection";
 import { cn } from "../ui/utils";
 import { ScrollArea } from "../ui/scroll-area";
+import { Button } from "../ui/button";
 
 type Tab = "sistema" | "documento";
 
@@ -57,16 +58,18 @@ export function VariableSidebar({
  <div className="px-4 pt-5 pb-4 border-b border-border bg-card z-10 shadow-sm relative">
  <div className="flex items-center justify-between mb-4">
  <h4 className="font-bold text-sm text-foreground">Variáveis</h4>
- <button
+ <Button
+ variant="ghost"
+ size="icon"
  onClick={onTriggerScan}
  className={cn(
- "p-1.5 rounded-md hover:bg-muted transition-colors text-muted-foreground hover:text-foreground focus:outline-none focus:ring-2 focus:ring-primary-100",
+ "size-8 text-muted-foreground",
  detection.isScanning && "animate-spin text-primary-600"
  )}
  title="Re-scan variáveis"
  >
  <RefreshCw className="w-4 h-4" />
- </button>
+ </Button>
  </div>
 
  {/* Stats */}

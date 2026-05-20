@@ -1,7 +1,6 @@
 import { useState, useEffect, useMemo } from "react";
 import { useNavigate } from "react-router";
-import { motion, AnimatePresence } from "motion/react";
-import { X, ShieldAlert, TrendingUp, Loader2, FileSignature } from "lucide-react";
+import { ShieldAlert, TrendingUp, Loader2, FileSignature } from "lucide-react";
 import { clsx } from "clsx";
 import { toast } from "sonner";
 import { Contract } from "../types";
@@ -12,6 +11,7 @@ import {
  AmendContractRequest,
  TerminationFeeBreakdown,
 } from "../services/contract.service";
+import { Dialog, DialogContent, DialogTitle } from "./ui/dialog";
 
 interface BaseModalProps {
  open: boolean;
@@ -39,43 +39,19 @@ function ModalShell({
  children: React.ReactNode;
 }) {
  return (
- <AnimatePresence>
- {open && (
- <div className="fixed inset-0 z-[400] flex items-center justify-center p-4">
- <motion.div
- initial={{ opacity: 0 }}
- animate={{ opacity: 1 }}
- exit={{ opacity: 0 }}
- onClick={onClose}
- className="absolute inset-0 bg-foreground/50 backdrop-blur-sm"
- />
- <motion.div
- initial={{ opacity: 0, scale: 0.95, y: 10 }}
- animate={{ opacity: 1, scale: 1, y: 0 }}
- exit={{ opacity: 0, scale: 0.95, y: 10 }}
- transition={{ type: "spring", damping: 25, stiffness: 300 }}
- className="relative bg-card rounded-2xl shadow-2xl w-full max-w-lg overflow-hidden"
- >
- <div className="flex items-start gap-4 px-6 pt-6">
+ <Dialog open={open} onOpenChange={(next) => { if (!next) onClose(); }}>
+ <DialogContent className="gap-0 overflow-hidden p-0 sm:max-w-lg">
+ <div className="flex items-start gap-4 px-6 pt-6 pr-12">
  <div className={clsx("p-3 rounded-xl flex-shrink-0", iconClass)}>
  <Icon className="w-6 h-6" />
  </div>
  <div className="flex-1 min-w-0">
- <h3 className="text-lg font-bold text-foreground">{title}</h3>
+ <DialogTitle className="text-lg font-bold text-foreground">{title}</DialogTitle>
  </div>
- <button
- onClick={onClose}
- className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted transition-colors flex-shrink-0"
- aria-label="Fechar"
- >
- <X className="w-4 h-4" />
- </button>
  </div>
  {children}
- </motion.div>
- </div>
- )}
- </AnimatePresence>
+ </DialogContent>
+ </Dialog>
  );
 }
 

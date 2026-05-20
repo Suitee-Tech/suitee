@@ -4,6 +4,7 @@ import { templateService, ContractTemplate } from "../services/template.service"
 import { SuperDocEditor, SuperDocRef } from "@superdoc-dev/react";
 import "@superdoc-dev/react/style.css";
 import { EmptyState } from "../components/ui/EmptyState";
+import { Button } from "../components/ui/button";
 import { toast } from "sonner";
 import { BlankDOCX, getFileObject } from "superdoc";
 import PizZip from "pizzip";
@@ -634,18 +635,20 @@ export function ContractTemplates() {
  {/* Top row: title + actions */}
  <div className="flex flex-col md:flex-row md:items-center justify-between px-4 md:px-5 py-3 md:py-2.5 gap-3 md:gap-0">
  <div className="flex flex-wrap items-center gap-2 md:gap-3 min-w-0 w-full md:w-auto">
- <button
+ <Button
+ variant="ghost"
+ size="icon"
  onClick={() => {
  setIsCreating(false);
  setEditingTemplate(null);
  setTemplateFile(null);
  setIsFullScreen(false);
  }}
- className="p-1.5 text-muted-foreground hover:text-muted-foreground hover:bg-muted rounded-lg transition-colors shrink-0"
+ className="size-8 shrink-0"
  title="Voltar"
  >
  <X className="w-4 h-4" />
- </button>
+ </Button>
  <div className="h-5 w-px bg-muted hidden md:block" />
  <input
  type="text"
@@ -682,22 +685,24 @@ export function ContractTemplates() {
  <Upload className="w-4 h-4" /> <span className="hidden sm:inline">Importar</span>
  </label>
  </div>
- <button
+ <Button
+ variant="ghost"
+ size="icon"
  onClick={() => setIsFullScreen(!isFullScreen)}
- className="p-2 text-muted-foreground hover:text-muted-foreground hover:bg-muted rounded-lg transition-colors hidden sm:flex"
+ className="hidden sm:flex"
  title={isFullScreen ? "Sair da Tela Cheia" : "Tela Cheia"}
  >
  {isFullScreen ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
- </button>
+ </Button>
  </div>
  <div className="flex items-center gap-2">
  <div className="h-5 w-px bg-muted hidden md:block" />
- <button
+ <Button
+ size="sm"
  onClick={handleSaveTemplate}
- className="px-4 py-1.5 bg-primary-600 text-white rounded-lg text-sm font-semibold hover:bg-primary-700 transition-colors flex items-center gap-1.5 shadow-sm"
  >
  <Save className="w-4 h-4" /> Salvar
- </button>
+ </Button>
  </div>
  </div>
  </div>
@@ -770,12 +775,12 @@ export function ContractTemplates() {
  <h1 className="text-2xl font-bold text-foreground tracking-tight">Modelos de Contrato</h1>
  <p className="text-sm text-muted-foreground mt-1">Gerencie os templates de contratos para a esteira digital.</p>
  </div>
- <button
+ <Button
  onClick={handleCreateNew}
- className="flex items-center justify-center gap-2 px-4 py-2 bg-primary-600 text-white text-sm font-medium rounded-lg hover:bg-primary-700 transition-colors shadow-sm w-full sm:w-auto"
+ className="w-full sm:w-auto"
  >
  <Plus className="w-4 h-4" /> Novo Modelo
- </button>
+ </Button>
  </div>
 
  {loading ? (
@@ -786,12 +791,12 @@ export function ContractTemplates() {
  title="Nenhum modelo encontrado"
  message="Crie seu primeiro modelo de contrato para usar na esteira digital."
  action={
- <button
+ <Button
+ variant="outline"
  onClick={handleCreateNew}
- className="px-4 py-2 bg-primary-50 text-primary-700 font-medium text-sm rounded-lg hover:bg-primary-100 transition-colors"
  >
  Criar Modelo
- </button>
+ </Button>
  }
  className="bg-card shadow-sm mt-8"
  />
@@ -804,15 +809,15 @@ export function ContractTemplates() {
  <FileText className="w-6 h-6" />
  </div>
  <div className="flex gap-1">
- <button onClick={() => handleDuplicate(tpl)} className="p-2 text-muted-foreground hover:text-primary-600 hover:bg-primary-50 rounded-lg transition-colors" title="Duplicar">
+ <Button variant="ghost" size="icon" onClick={() => handleDuplicate(tpl)} className="size-9 text-muted-foreground hover:text-primary-600 hover:bg-primary-50" title="Duplicar">
  <Copy className="w-4 h-4" />
- </button>
- <button onClick={() => handleEdit(tpl)} className="p-2 text-muted-foreground hover:text-status-warning hover:bg-status-warning-soft rounded-lg transition-colors" title="Editar">
+ </Button>
+ <Button variant="ghost" size="icon" onClick={() => handleEdit(tpl)} className="size-9 text-muted-foreground hover:text-status-warning hover:bg-status-warning-soft" title="Editar">
  <Edit2 className="w-4 h-4" />
- </button>
- <button onClick={() => handleDelete(tpl.id)} className="p-2 text-muted-foreground hover:text-status-critical hover:bg-status-critical-soft rounded-lg transition-colors" title="Excluir">
+ </Button>
+ <Button variant="ghost" size="icon" onClick={() => handleDelete(tpl.id)} className="size-9 text-muted-foreground hover:text-status-critical hover:bg-status-critical-soft" title="Excluir">
  <Trash2 className="w-4 h-4" />
- </button>
+ </Button>
  </div>
  </div>
 

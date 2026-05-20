@@ -114,13 +114,14 @@ export function Properties() {
  />
  </div>
 
- <button
+ <Button
+ variant="outline"
+ size="icon"
  onClick={() => setShowFilters(!showFilters)}
  className={clsx(
- "relative flex items-center justify-center p-2.5 rounded-xl border transition-colors shrink-0",
- showFilters || activeFiltersCount > 0
- ? "bg-primary-50 border-primary-200 text-primary-700"
- : "bg-card border-border text-muted-foreground hover:bg-muted"
+ "relative shrink-0",
+ (showFilters || activeFiltersCount > 0) &&
+ "bg-primary-50 border-primary-200 text-primary-700 hover:bg-primary-100"
  )}
  >
  <SlidersHorizontal className="w-4 h-4" />
@@ -129,7 +130,7 @@ export function Properties() {
  {activeFiltersCount}
  </span>
  )}
- </button>
+ </Button>
  </div>
 
  <Can permission="properties:write">
@@ -222,12 +223,14 @@ export function Properties() {
  </span>
  </div>
  <div className="absolute top-3 right-3">
- <button
- className="p-1.5 bg-card/90 hover:bg-card text-foreground rounded-lg backdrop-blur-md shadow-sm transition-colors"
+ <Button
+ variant="ghost"
+ size="icon"
+ className="size-8 bg-card/90 hover:bg-card backdrop-blur-md shadow-sm"
  onClick={(e) => { e.stopPropagation(); }}
  >
  <MoreVertical className="w-4 h-4" />
- </button>
+ </Button>
  </div>
 
  <div className="absolute bottom-3 left-3 right-3 flex justify-between items-end">
@@ -289,17 +292,17 @@ export function Properties() {
  title="Nenhum imóvel encontrado"
  message="Não encontramos nenhum imóvel com os filtros aplicados. Tente ajustar seus termos de busca."
  action={
- <button
+ <Button
+ variant="outline"
  onClick={() => {
  setSearchQuery("");
  setTypeFilter("Todos");
  setPriceRange("Todos");
  setBedsFilter("Todos");
  }}
- className="text-sm font-medium text-primary-600 dark:text-primary-400 bg-primary-50 dark:bg-primary-900/40 hover:bg-primary-100 dark:hover:bg-primary-900/60 px-6 py-2.5 rounded-lg transition-colors"
  >
  Limpar Filtros
- </button>
+ </Button>
  }
  />
  </div>
@@ -313,12 +316,14 @@ export function Properties() {
  <h3 className="font-bold text-foreground flex items-center gap-2">
  <Filter className="w-4 h-4 text-primary-500" /> Filtros Avançados
  </h3>
- <button
+ <Button
+ variant="ghost"
+ size="icon"
  onClick={() => setShowFilters(false)}
- className="p-1 text-muted-foreground hover:text-muted-foreground rounded-md hover:bg-muted"
+ className="size-8"
  >
  <X className="w-4 h-4" />
- </button>
+ </Button>
  </div>
 
  <div className="flex-1 overflow-y-auto p-5 space-y-6">
@@ -389,16 +394,17 @@ export function Properties() {
  </div>
 
  <div className="p-5 border-t border-border bg-muted">
- <button
+ <Button
+ variant="outline"
  onClick={() => {
  setTypeFilter("Todos");
  setPriceRange("Todos");
  setBedsFilter("Todos");
  }}
- className="w-full py-2.5 bg-card border border-border text-foreground text-sm font-bold rounded-xl hover:bg-muted transition-colors shadow-sm"
+ className="w-full"
  >
  Limpar Filtros
- </button>
+ </Button>
  </div>
  </div>
  )}

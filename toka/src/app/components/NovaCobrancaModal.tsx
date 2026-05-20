@@ -1,9 +1,16 @@
-import React, { useState } from 'react';
-import { motion, AnimatePresence } from 'motion/react';
-import { X, DollarSign } from 'lucide-react';
+import { useState, type FormEvent } from 'react';
+import { DollarSign } from 'lucide-react';
 import { CreateChargeDTO } from '../services/charge.service';
 import { toast } from 'sonner';
 import { formatMoneyBR, parseMoneyBR } from '../utils/format';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogTitle,
+} from './ui/dialog';
+import { Button } from './ui/button';
 
 interface NovaCobrancaModalProps {
  onClose: () => void;
@@ -17,7 +24,7 @@ export function NovaCobrancaModal({ onClose, onSave, contracts }: NovaCobrancaMo
  });
  const [saving, setSaving] = useState(false);
 
- const handleSubmit = async (e: React.FormEvent) => {
+ const handleSubmit = async (e: FormEvent) => {
  e.preventDefault();
  if (!form.contract_id || !form.amount) {
  toast.error('Preencha os campos obrigatórios.');
@@ -35,26 +42,16 @@ export function NovaCobrancaModal({ onClose, onSave, contracts }: NovaCobrancaMo
  };
 
  return (
- <div className="fixed inset-0 z-50 flex items-center justify-center bg-foreground/50 backdrop-blur-sm p-4">
- <motion.div
- initial={{ opacity: 0, scale: 0.95 }}
- animate={{ opacity: 1, scale: 1 }}
- exit={{ opacity: 0, scale: 0.95 }}
- className="bg-card rounded-2xl shadow-xl w-full max-w-lg overflow-hidden flex flex-col max-h-[90vh]"
- >
- <div className="px-6 py-4 border-b border-border flex justify-between items-center bg-muted/50">
- <div className="flex items-center gap-3">
+ <Dialog open onOpenChange={(next) => { if (!next) onClose(); }}>
+ <DialogContent className="flex max-h-[90vh] flex-col gap-0 overflow-hidden p-0 sm:max-w-lg">
+ <div className="flex items-center gap-3 border-b border-border bg-muted/50 px-6 py-4 pr-12">
  <div className="p-2 bg-primary-100 rounded-xl">
  <DollarSign className="w-5 h-5 text-primary-600" />
  </div>
  <div>
- <h2 className="text-lg font-bold text-foreground">Nova Cobrança</h2>
- <p className="text-xs text-muted-foreground">Crie uma cobrança manual vinculada a um contrato</p>
+ <DialogTitle className="text-lg font-bold text-foreground">Nova Cobrança</DialogTitle>
+ <DialogDescription className="text-xs">Crie uma cobrança manual vinculada a um contrato</DialogDescription>
  </div>
- </div>
- <button onClick={onClose} className="text-muted-foreground hover:text-muted-foreground hover:bg-muted p-2 rounded-lg transition-colors">
- <X className="w-5 h-5" />
- </button>
  </div>
 
  <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto p-6 space-y-6">
@@ -140,24 +137,16 @@ export function NovaCobrancaModal({ onClose, onSave, contracts }: NovaCobrancaMo
  </div>
  </div>
 
- <div className="pt-4 border-t border-border flex justify-end gap-3">
- <button
- type="button"
- onClick={onClose}
- className="px-6 py-2.5 text-sm font-bold text-muted-foreground bg-card border border-border rounded-xl hover:bg-muted transition-colors"
- >
+ <DialogFooter className="pt-4 border-t border-border">
+ <Button type="button" variant="outline" onClick={onClose}>
  Cancelar
- </button>
- <button
- type="submit"
- disabled={saving}
- className="px-6 py-2.5 text-sm font-bold text-white bg-primary-600 rounded-xl hover:bg-primary-700 transition-colors disabled:opacity-50"
- >
- {saving ? 'Salvando...' : 'Criar Cobrança'}
- </button>
- </div>
+ </Button>
+ <Button type="submit" loading={saving} loadingText="Salvando...">
+ Criar Cobrança
+ </Button>
+ </DialogFooter>
  </form>
- </motion.div>
- </div>
+ </DialogContent>
+ </Dialog>
  );
 }

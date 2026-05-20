@@ -345,12 +345,14 @@ export function PortalDealDetail() {
 
       <header className="sticky top-0 z-10 bg-[#fafafa] px-5 pt-8 pb-4">
         <div className="flex items-center gap-3 mb-3">
-          <button
+          <Button
+            variant="ghost"
+            size="icon"
             onClick={() => navigate("/portal")}
-            className="w-10 h-10 rounded-full bg-muted flex items-center justify-center text-muted-foreground transition-colors hover:bg-border flex-shrink-0"
+            className="size-10 shrink-0 rounded-full bg-muted text-muted-foreground"
           >
             <ArrowLeft className="w-5 h-5" />
-          </button>
+          </Button>
           <div className="min-w-0">
             <div className="flex items-center gap-2 min-w-0">
               <h1 className="text-section font-bold text-foreground leading-tight tracking-tight truncate">Minha transação</h1>
@@ -849,13 +851,15 @@ function ChecklistRow({
           )}
           {(item.status === "APPROVED" || item.status === "UPLOADED") && item.file_url && (
             <>
-              <button
+              <Button
                 type="button"
+                variant="link"
+                size="sm"
                 onClick={() => setViewerOpen(true)}
-                className="inline-block mt-2 text-xs font-bold text-status-ok hover:text-status-ok hover:underline"
+                className="mt-2 h-auto p-0 text-xs font-bold text-status-ok hover:text-status-ok"
               >
                 Visualizar documento enviado
-              </button>
+              </Button>
               {viewerUrl && (
                 <DocumentViewerDialog
                   open={viewerOpen}
@@ -996,12 +1000,13 @@ function ClientSignaturePanel({
       ) : !signerKey ? (
         <p className="text-xs text-muted-foreground">
           Estamos finalizando a preparação do envelope. Atualize esta página em alguns segundos.
-          <button
+          <Button
+            variant="link"
             onClick={() => setRefreshNonce((n) => n + 1)}
-            className="ml-2 text-foreground underline"
+            className="ml-2 h-auto p-0 align-baseline text-foreground underline"
           >
             Atualizar agora
-          </button>
+          </Button>
         </p>
       ) : (
         <div>

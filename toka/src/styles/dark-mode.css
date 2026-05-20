@@ -1,90 +1,20 @@
 /* =============================================================
    suitee - Global Dark Mode Overrides
    Applied when .dark class is on <html> via ThemeContext
+
+   NOTE: This file is intentionally a *residue*. The bulk of the
+   dark-mode handling now lives in semantic tokens (tailwind.css
+   `.dark {}` block) — `bg-card`, `text-foreground`, `bg-muted`,
+   `border-border`, `bg-status-*` invert automatically. The rules
+   below only patch surfaces that still rely on raw HTML elements
+   or third-party markup we don't control:
+     - raw <input>/<textarea>/<select> (not yet migrated to <Input>)
+     - raw <table> head/body striping
+     - recharts SVG, sonner toasts, WebKit scrollbars
+     - accent palette classes still used by badges/status pills
+   Every slate-*/gray-*/indigo-*/bg-white override was removed
+   after `grep` confirmed 0 occurrences in src/app.
    ============================================================= */
-
-/* --- Page Headers (sticky bars) --- */
-.dark .border-b.bg-white,
-.dark .bg-white.border-b {
-  background-color: var(--color-slate-800) !important;
-  border-color: var(--color-slate-700) !important;
-}
-
-/* --- Cards / Surfaces --- */
-.dark .bg-white {
-  background-color: var(--color-slate-800);
-}
-
-.dark .bg-white\/90 {
-  background-color: rgb(34 34 34 / 0.9);
-}
-
-.dark .bg-white\/80 {
-  background-color: rgb(34 34 34 / 0.8);
-}
-
-/* --- Borders --- */
-.dark .border-slate-200 {
-  border-color: var(--color-slate-700);
-}
-
-.dark .border-slate-100 {
-  border-color: var(--color-slate-700);
-}
-
-.dark .border-slate-300 {
-  border-color: var(--color-slate-600);
-}
-
-/* --- Text --- */
-.dark .text-slate-900 {
-  color: var(--color-slate-100);
-}
-
-.dark .text-slate-800 {
-  color: var(--color-slate-200);
-}
-
-.dark .text-slate-700 {
-  color: var(--color-slate-300);
-}
-
-.dark .text-slate-600 {
-  color: var(--color-slate-400);
-}
-
-.dark .text-slate-500 {
-  color: var(--color-slate-400);
-}
-
-.dark .text-slate-400 {
-  color: var(--color-slate-500);
-}
-
-.dark .text-slate-300 {
-  color: var(--color-slate-500);
-}
-
-/* --- Backgrounds tinted --- */
-.dark .bg-slate-50 {
-  background-color: var(--color-slate-900);
-}
-
-.dark .bg-slate-50\/50 {
-  background-color: rgb(17 17 17 / 0.5);
-}
-
-.dark .bg-slate-100 {
-  background-color: var(--color-slate-800);
-}
-
-.dark .bg-slate-100\/50 {
-  background-color: rgb(34 34 34 / 0.5);
-}
-
-.dark .bg-slate-200 {
-  background-color: var(--color-slate-700);
-}
 
 /* --- Inputs / Interactive Elements --- */
 .dark input:not([type="color"]):not([type="range"]):not([type="checkbox"]),
@@ -109,18 +39,8 @@
   opacity: 0.7;
 }
 
-/* --- Focus ring overrides --- */
-.dark .focus\:ring-indigo-200:focus {
-  --tw-ring-color: rgb(28 144 91 / 0.25);
-}
-
-.dark .focus\:ring-indigo-600\/20:focus {
-  --tw-ring-color: rgb(28 144 91 / 0.35);
-}
-
-/* --- Tables --- */
+/* --- Tables (raw <table> markup) --- */
 .dark thead tr,
-.dark .bg-slate-50 thead,
 .dark table thead {
   background-color: var(--color-slate-800) !important;
 }
@@ -129,54 +49,9 @@
   background-color: rgb(34 34 34 / 0.5) !important;
 }
 
-.dark .divide-slate-100 > :not([hidden]) ~ :not([hidden]) {
-  border-color: var(--color-slate-700);
-}
-
-.dark .divide-slate-200 > :not([hidden]) ~ :not([hidden]) {
-  border-color: var(--color-slate-700);
-}
-
-/* --- Hover States --- */
-.dark .hover\:bg-slate-50:hover {
-  background-color: var(--color-slate-700) !important;
-}
-
-.dark .hover\:bg-slate-100:hover {
-  background-color: var(--color-slate-700) !important;
-}
-
-.dark .hover\:bg-slate-200:hover {
-  background-color: var(--color-slate-600) !important;
-}
-
-.dark .hover\:border-slate-300:hover {
-  border-color: var(--color-slate-500) !important;
-}
-
-/* --- Accent Backgrounds (50 shades) --- */
-.dark .bg-indigo-50 {
-  background-color: rgb(28 144 91 / 0.2);
-}
-
-.dark .bg-indigo-50\/50 {
-  background-color: rgb(28 144 91 / 0.1);
-}
-
-.dark .bg-emerald-50 {
-  background-color: rgb(16 185 129 / 0.15);
-}
-
+/* --- Accent Backgrounds (50 shades) — palettes still in use --- */
 .dark .bg-amber-50 {
   background-color: rgb(245 158 11 / 0.15);
-}
-
-.dark .bg-rose-50 {
-  background-color: rgb(244 63 94 / 0.15);
-}
-
-.dark .bg-purple-50 {
-  background-color: rgb(139 92 246 / 0.15);
 }
 
 .dark .bg-orange-50 {
@@ -185,10 +60,6 @@
 
 .dark .bg-cyan-50 {
   background-color: rgb(6 182 212 / 0.15);
-}
-
-.dark .bg-blue-50 {
-  background-color: rgb(59 130 246 / 0.15);
 }
 
 .dark .bg-green-50 {
@@ -212,28 +83,8 @@
 }
 
 /* --- Accent Backgrounds (100 shades for icon containers) --- */
-.dark .bg-indigo-100 {
-  background-color: rgb(28 144 91 / 0.3);
-}
-
-.dark .bg-emerald-100 {
-  background-color: rgb(16 185 129 / 0.25);
-}
-
 .dark .bg-amber-100 {
   background-color: rgb(245 158 11 / 0.25);
-}
-
-.dark .bg-rose-100 {
-  background-color: rgb(244 63 94 / 0.25);
-}
-
-.dark .bg-purple-100 {
-  background-color: rgb(139 92 246 / 0.25);
-}
-
-.dark .bg-blue-100 {
-  background-color: rgb(59 130 246 / 0.25);
 }
 
 .dark .bg-green-100 {
@@ -265,29 +116,9 @@
 }
 
 /* --- Accent Borders (100-200 shades) --- */
-.dark .border-indigo-100,
-.dark .border-indigo-200 {
-  border-color: rgb(28 144 91 / 0.3);
-}
-
-.dark .border-emerald-100,
-.dark .border-emerald-200 {
-  border-color: rgb(16 185 129 / 0.3);
-}
-
 .dark .border-amber-100,
 .dark .border-amber-200 {
   border-color: rgb(245 158 11 / 0.3);
-}
-
-.dark .border-rose-100,
-.dark .border-rose-200 {
-  border-color: rgb(244 63 94 / 0.3);
-}
-
-.dark .border-blue-100,
-.dark .border-blue-200 {
-  border-color: rgb(59 130 246 / 0.3);
 }
 
 .dark .border-violet-100,
@@ -325,32 +156,7 @@
   border-color: rgb(14 165 233 / 0.3);
 }
 
-.dark .border-purple-100,
-.dark .border-purple-200 {
-  border-color: rgb(139 92 246 / 0.3);
-}
-
 /* --- Accent Text (600-900 shades need brighter in dark) --- */
-.dark .text-indigo-700 {
-  color: var(--color-primary-300);
-}
-
-.dark .text-indigo-600 {
-  color: var(--color-primary-400);
-}
-
-.dark .text-indigo-900 {
-  color: var(--color-primary-200);
-}
-
-.dark .text-emerald-700 {
-  color: #6ee7b7;
-}
-
-.dark .text-emerald-600 {
-  color: #34d399;
-}
-
 .dark .text-amber-700 {
   color: #fcd34d;
 }
@@ -361,22 +167,6 @@
 
 .dark .text-amber-600 {
   color: #fbbf24;
-}
-
-.dark .text-rose-700 {
-  color: #fda4af;
-}
-
-.dark .text-rose-600 {
-  color: #fb7185;
-}
-
-.dark .text-rose-900 {
-  color: #fecdd3;
-}
-
-.dark .text-blue-700 {
-  color: #93c5fd;
 }
 
 .dark .text-violet-700 {
@@ -407,8 +197,9 @@
   color: #7dd3fc;
 }
 
-.dark .text-purple-700 {
-  color: #c4b5fd;
+/* --- Hover accent background states --- */
+.dark .hover\:bg-amber-50:hover {
+  background-color: rgb(245 158 11 / 0.2) !important;
 }
 
 /* --- Shadow adjustments --- */
@@ -431,6 +222,12 @@
 
 .dark ::-webkit-scrollbar-track {
   background: var(--color-slate-800);
+}
+
+/* --- Scrollbar on dark containers --- */
+.dark .overflow-y-auto,
+.dark .overflow-auto {
+  scrollbar-color: var(--color-slate-600) transparent;
 }
 
 /* --- Recharts dark mode compatibility --- */
@@ -464,20 +261,16 @@
   color: var(--color-slate-400);
 }
 
-/* --- Modal / Dialog backdrops preserved --- */
-.dark .bg-slate-900\/40 {
-  background-color: rgb(0 0 0 / 0.6);
-}
-
-.dark .bg-slate-900\/50 {
-  background-color: rgb(0 0 0 / 0.7);
-}
-
+/* --- Modal / overlay backdrops --- */
 .dark .bg-black\/20 {
   background-color: rgb(0 0 0 / 0.5);
 }
 
-/* --- Gradient text/bg overrides --- */
+.dark .backdrop-blur-sm {
+  background-color: rgb(0 0 0 / 0.5);
+}
+
+/* --- Gradient overrides (intentional always-dark feature surfaces) --- */
 .dark .from-slate-900 {
   --tw-gradient-from: var(--color-slate-950);
 }
@@ -486,86 +279,14 @@
   --tw-gradient-to: var(--color-slate-900);
 }
 
-/* --- Border dashed --- */
+/* --- Border dashed (upload zones etc.) --- */
 .dark .border-dashed {
   border-color: var(--color-slate-600);
 }
 
-/* --- Before/After pseudo-elements for timelines --- */
+/* --- Before pseudo-elements for timelines --- */
 .dark .before\:via-slate-200::before {
   --tw-gradient-via: var(--color-slate-700);
-}
-
-/* --- Toggle switches (bg-slate-300 track) --- */
-.dark .bg-slate-300 {
-  background-color: var(--color-slate-600);
-}
-
-/* --- Timeline vertical lines --- */
-.dark .bg-slate-200 {
-  background-color: var(--color-slate-700);
-}
-
-/* --- Hover accent background states --- */
-.dark .hover\:bg-indigo-50:hover {
-  background-color: rgb(28 144 91 / 0.3) !important;
-}
-
-.dark .hover\:bg-rose-50:hover {
-  background-color: rgb(244 63 94 / 0.2) !important;
-}
-
-.dark .hover\:bg-emerald-50:hover {
-  background-color: rgb(16 185 129 / 0.2) !important;
-}
-
-.dark .hover\:bg-amber-50:hover {
-  background-color: rgb(245 158 11 / 0.2) !important;
-}
-
-/* --- Hover border accent states --- */
-.dark .hover\:border-indigo-200:hover {
-  border-color: rgb(28 144 91 / 0.4) !important;
-}
-
-.dark .hover\:border-slate-200:hover {
-  border-color: var(--color-slate-600) !important;
-}
-
-.dark .hover\:border-indigo-300:hover {
-  border-color: rgb(28 144 91 / 0.5) !important;
-}
-
-/* --- Indigo button/border active selections --- */
-.dark .border-indigo-300 {
-  border-color: rgb(28 144 91 / 0.5);
-}
-
-/* --- Ring overrides (selection outlines) --- */
-.dark .ring-indigo-600\/20 {
-  --tw-ring-color: rgb(28 144 91 / 0.3);
-}
-
-.dark .ring-2.ring-indigo-600\/20 {
-  --tw-ring-color: rgb(28 144 91 / 0.3);
-}
-
-/* --- Specific dark mode for dropdown option text --- */
-.dark option {
-  background-color: var(--color-slate-700);
-  color: var(--color-slate-100);
-}
-
-/* --- Progress bar tracks --- */
-.dark .bg-slate-100.rounded-full,
-.dark .h-2.bg-slate-100,
-.dark .h-1\\.5.bg-slate-100 {
-  background-color: var(--color-slate-700);
-}
-
-/* --- Spark chart bars (bg-slate-200 items) --- */
-.dark .bg-slate-200.rounded-sm {
-  background-color: var(--color-slate-600);
 }
 
 /* --- Notification bell badge border --- */
@@ -573,14 +294,10 @@
   border-color: var(--color-slate-800);
 }
 
-/* --- Active tab in module toggles (bg-white inside bg-slate-100) --- */
-.dark .bg-slate-100 .bg-white {
+/* --- Dropdown option text --- */
+.dark option {
   background-color: var(--color-slate-700);
-}
-
-/* --- Audit Trail timeline line --- */
-.dark .absolute.w-px.bg-slate-200 {
-  background-color: var(--color-slate-700);
+  color: var(--color-slate-100);
 }
 
 /* --- Calendar/Date widgets --- */
@@ -598,41 +315,4 @@
   background-color: var(--color-slate-800);
   border-color: var(--color-slate-700);
   color: var(--color-slate-100);
-}
-
-/* --- Scrollbar on dark containers --- */
-.dark .overflow-y-auto,
-.dark .overflow-auto {
-  scrollbar-color: var(--color-slate-600) transparent;
-}
-
-/* --- Fix white text on light accent badges in dark mode --- */
-.dark .bg-indigo-600 {
-  /* Keep indigo-600 buttons as-is */
-}
-
-/* --- Hover text colors --- */
-.dark .hover\:text-slate-900:hover {
-  color: var(--color-slate-100) !important;
-}
-
-.dark .hover\:text-slate-600:hover {
-  color: var(--color-slate-300) !important;
-}
-
-.dark .hover\:text-slate-700:hover {
-  color: var(--color-slate-300) !important;
-}
-
-.dark .hover\:text-indigo-600:hover {
-  color: var(--color-primary-400) !important;
-}
-
-.dark .hover\:text-indigo-700:hover {
-  color: var(--color-primary-300) !important;
-}
-
-/* --- Backdrop blur panels --- */
-.dark .backdrop-blur-sm {
-  background-color: rgb(0 0 0 / 0.5);
 }
