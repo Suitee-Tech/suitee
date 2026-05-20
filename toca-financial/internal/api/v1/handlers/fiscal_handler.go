@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"errors"
 	"net/http"
 	"strconv"
 
@@ -99,6 +100,12 @@ func (h *FiscalHandler) GetDimobStatus(c *gin.Context) {
 
 type GenerateDimobRequest struct {
 	Year int `json:"year" binding:"required"`
+	// CompanyCNPJ / CompanyName identificam a declarante (a imobiliária)
+	// no registro R01 do TXT da DIMOB (#418). Opcionais no binding para
+	// não quebrar callers atuais, mas necessários para baixar o arquivo —
+	// sem CNPJ, GET /fiscal/dimob/{year}/file responde 400.
+	CompanyCNPJ string `json:"company_cnpj"`
+	CompanyName string `json:"company_name"`
 }
 
 // GenerateDimob godoc
@@ -126,13 +133,54 @@ func (h *FiscalHandler) GenerateDimob(c *gin.Context) {
 		return
 	}
 
-	report, err := h.service.GenerateDimob(c.Request.Context(), tenantID, req.Year)
+	report, err := h.service.GenerateDimob(c.Request.Context(), tenantID, req.Year, req.CompanyCNPJ, req.CompanyName)
 	if err != nil {
 		response.InternalServerError(c, err.Error())
 		return
 	}
 
 	response.Created(c, "DIMOB report generated successfully", report)
+}
+
+// DownloadDimob godoc
+// @Summary      Download DIMOB TXT file
+// @Description  Builds and streams the DIMOB declaration as a pipe-delimited TXT file in the RFB layout
+// @Tags         fiscal
+// @Produce      plain
+// @Security     BearerAuth
+// @Param        year path int true "Year"
+// @Success      200  {file}    file
+// @Failure      400  {object}  response.Response
+// @Failure      403  {object}  response.Response
+// @Failure      500  {object}  response.Response
+// @Router       /fiscal/dimob/{year}/file [get]
+func (h *FiscalHandler) DownloadDimob(c *gin.Context) {
+	tenantID, err := context.GetTenantID(c.Request.Context())
+	if err != nil {
+		response.Forbidden(c, "tenant context required")
+		return
+	}
+
+	year, err := strconv.Atoi(c.Param("year"))
+	if err != nil {
+		response.ValidationError(c, "invalid year")
+		return
+	}
+
+	filename, content, err := h.service.BuildDimobFile(c.Request.Context(), tenantID, year)
+	if err != nil {
+		// ErrDimobNotReady cobre os casos corrigíveis pelo usuário
+		// (declaração não gerada / sem CNPJ / dados inconsistentes) — 400.
+		if errors.Is(err, service.ErrDimobNotReady) {
+			response.ValidationError(c, err.Error())
+			return
+		}
+		response.InternalServerError(c, err.Error())
+		return
+	}
+
+	c.Header("Content-Disposition", "attachment; filename=\""+filename+"\"")
+	c.Data(http.StatusOK, "text/plain; charset=utf-8", []byte(content))
 }
 
 // ── NFS-e ──
@@ -281,6 +329,41 @@ func (h *FiscalHandler) GenerateInformes(c *gin.Context) {
 	}
 
 	response.Created(c, "Informes generated successfully", informes)
+}
+
+// DownloadInformePDF godoc
+// @Summary      Download informe de rendimentos PDF
+// @Description  Generates and streams an owner's income report (informe de rendimentos) as a PDF
+// @Tags         fiscal
+// @Produce      application/pdf
+// @Security     BearerAuth
+// @Param        id path string true "Informe ID"
+// @Success      200  {file}  binary
+// @Failure      403  {object}  response.Response
+// @Failure      404  {object}  response.Response
+// @Failure      500  {object}  response.Response
+// @Router       /fiscal/informes/{id}/pdf [get]
+func (h *FiscalHandler) DownloadInformePDF(c *gin.Context) {
+	tenantID, err := context.GetTenantID(c.Request.Context())
+	if err != nil {
+		response.Forbidden(c, "tenant context required")
+		return
+	}
+
+	informe, err := h.service.GetInformeByID(c.Request.Context(), tenantID, c.Param("id"))
+	if err != nil || informe == nil {
+		response.NotFound(c, "informe not found")
+		return
+	}
+
+	pdf, err := service.RenderInformePDF(informe)
+	if err != nil {
+		response.InternalServerError(c, err.Error())
+		return
+	}
+
+	c.Header("Content-Disposition", "inline; filename=\"informe-rendimentos-"+strconv.Itoa(informe.Year)+".pdf\"")
+	c.Data(http.StatusOK, "application/pdf", pdf)
 }
 
 // ── Report History ──

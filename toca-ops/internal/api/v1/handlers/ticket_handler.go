@@ -43,11 +43,20 @@ type AssignRequest struct {
 }
 
 type AddCommentRequest struct {
-	AuthorID    string   `json:"author_id" binding:"required"`
-	AuthorName  string   `json:"author_name,omitempty"`
-	AuthorType  string   `json:"author_type" binding:"required"`
+	AuthorID   string `json:"author_id" binding:"required"`
+	AuthorName string `json:"author_name,omitempty"`
+	AuthorType string `json:"author_type" binding:"required"`
+	// Visibility: "public" (default) ou "internal". Notas internas só
+	// aparecem para operadores/admins; o portal cliente filtra elas no
+	// caller (toca-deal client-portal handler).
+	Visibility  string   `json:"visibility,omitempty"`
 	Content     string   `json:"content" binding:"required"`
 	Attachments []string `json:"attachments,omitempty"`
+	// ClientRequestID: idempotency token opcional. Quando enviado, um
+	// POST duplicado (retry de rede no frontend, redelivery em uma
+	// integração) com o mesmo valor retorna o comment já criado sem
+	// duplicar. Issue #453.
+	ClientRequestID string `json:"client_request_id,omitempty"`
 }
 
 func (h *TicketHandler) Create(c *gin.Context) {
@@ -223,11 +232,13 @@ func (h *TicketHandler) AddComment(c *gin.Context) {
 	}
 
 	comment, err := h.service.AddComment(c.Request.Context(), tenantID, id, service.AddCommentRequest{
-		AuthorID:    req.AuthorID,
-		AuthorName:  req.AuthorName,
-		AuthorType:  req.AuthorType,
-		Content:     req.Content,
-		Attachments: req.Attachments,
+		AuthorID:        req.AuthorID,
+		AuthorName:      req.AuthorName,
+		AuthorType:      req.AuthorType,
+		Visibility:      req.Visibility,
+		Content:         req.Content,
+		Attachments:     req.Attachments,
+		ClientRequestID: req.ClientRequestID,
 	})
 	if err != nil {
 		response.ValidationError(c, err.Error())

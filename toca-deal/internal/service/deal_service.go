@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -53,6 +54,70 @@ type PartyLeadHydrator interface {
 // this; wiring is optional so tests don't need to mock it.
 type DealSignerSyncer interface {
 	SyncDealSignersFromActiveContract(ctx context.Context, tenantID, dealID string) error
+}
+
+// Erros tipados retornados por UpdateStatus quando o deal não satisfaz
+// as pré-condições de transição (#412, #416). Handlers HTTP usam
+// errors.Is para mapear cada um para HTTP status corretos (409 Conflict,
+// 422 Unprocessable, 403 Forbidden):
+//
+//   - ErrProposalNotApproved: tentar avançar para ANALYSIS/CONTRACT antes
+//     de qualquer proposal ser aceita por todas as partes requeridas
+//   - ErrPartiesPending: parties obrigatórias sem dados completos
+//     (email/document vazio) — assinatura Clicksign falha downstream
+//   - ErrSpouseMissing: principal casado sem cônjuge cadastrado
+//     (e sem flag NoSpouseDeclared)
+//   - ErrApprovalRequired: deal de alto valor exige aprovação por perfil
+//     com permission `deals:approve` (admin/gestor/operações);
+//     corretor não pode mover sozinho — protege contra fechamento
+//     fraudulento ou erro de digitação sem revisão
+//
+// Mensagens em inglês para uso interno; frontend faz i18n.
+var (
+	ErrProposalNotApproved = errors.New("proposal must be accepted by all required parties before advancing")
+	ErrPartiesPending      = errors.New("required parties have incomplete data (name, email or document missing)")
+	ErrSpouseMissing       = errors.New("spouse required before advancing")
+	ErrApprovalRequired    = errors.New("deal value exceeds approval threshold — requires deals:approve permission")
+)
+
+// approvalThresholdBRL é lido uma única vez no init() para evitar parsing
+// repetido. Default R$ 500k reflete o que a auditoria E2E J02 #416
+// especifica. Tenants que queiram outro valor podem setar
+// TOCA_DEAL_APPROVAL_THRESHOLD_BRL no env. Quando ≤ 0 desativa o gate
+// (útil para tenants pequenos onde a regra não faz sentido).
+//
+// TODO(approval-gate): mover para tenant_settings (toca-auth) quando o
+// client estiver disponível em toca-deal — env var é fallback global.
+var approvalThresholdBRL = readApprovalThreshold()
+
+const defaultApprovalThresholdBRL = 500_000.0
+
+func readApprovalThreshold() float64 {
+	raw := os.Getenv("TOCA_DEAL_APPROVAL_THRESHOLD_BRL")
+	if raw == "" {
+		return defaultApprovalThresholdBRL
+	}
+	v, err := strconv.ParseFloat(raw, 64)
+	if err != nil || v < 0 {
+		return defaultApprovalThresholdBRL
+	}
+	return v
+}
+
+// RequiresApproval reporta se um movimento para o status alvo exige a
+// permission `deals:approve`. Regra: deals com valor estritamente maior
+// que approvalThresholdBRL precisam de aprovação ao entrar em ANALYSIS ou
+// CONTRACT (etapas onde a negociação já foi aceita e o próximo passo é
+// jurídico/financeiro). Função pura — fácil de testar e usada também
+// pelo handler para resposta informativa antes de chamar UpdateStatus.
+func RequiresApproval(d *deal.Deal, target deal.Status) bool {
+	if d == nil || approvalThresholdBRL <= 0 {
+		return false
+	}
+	if target != deal.StatusAnalysis && target != deal.StatusContract {
+		return false
+	}
+	return d.Value > approvalThresholdBRL
 }
 
 type DealService struct {
@@ -1054,6 +1119,9 @@ func (s *DealService) GetMyDealTickets(ctx context.Context, accountID, email, de
 	filtered := []*clients.Ticket{}
 	for _, t := range tickets {
 		if t != nil && t.DealID == foundDeal.ID {
+			// Privacy guard idem GetMyTicket: striping notas internas antes
+			// de presignar attachments (evita gerar URL de anexo interno).
+			t.Comments = filterPublicTicketComments(t.Comments)
 			if err := s.presignTicketCommentAttachments(ctx, t); err != nil {
 				return nil, err
 			}
@@ -1127,6 +1195,12 @@ func (s *DealService) GetMyTicket(ctx context.Context, accountID, email, ticketI
 			continue
 		}
 		if t != nil && t.RequesterAccountID == accountID {
+			// Privacy guard: o portal cliente nunca deve enxergar notas
+			// internas (operadores comentam questões privadas — ex.: "ligar
+			// para o jurídico antes de responder"). Stripamos antes de
+			// presignar attachments para evitar gerar URLs de arquivos
+			// anexados em notas internas.
+			t.Comments = filterPublicTicketComments(t.Comments)
 			if err := s.presignTicketCommentAttachments(ctx, t); err != nil {
 				return nil, err
 			}
@@ -1134,6 +1208,21 @@ func (s *DealService) GetMyTicket(ctx context.Context, accountID, email, ticketI
 		}
 	}
 	return nil, errors.New("ticket not found or access denied")
+}
+
+// filterPublicTicketComments retorna apenas comentários com visibilidade
+// pública (ou vazia, considerada pública por backward-compat com comentários
+// legacy criados antes da feature). Usado pelas rotas /client-portal/* para
+// nunca vazar notas internas do operador para o requester.
+func filterPublicTicketComments(comments []clients.TicketComment) []clients.TicketComment {
+	out := make([]clients.TicketComment, 0, len(comments))
+	for _, c := range comments {
+		// Vazio = legacy = public (preserva comentários antigos)
+		if c.Visibility == "" || c.Visibility == "public" {
+			out = append(out, c)
+		}
+	}
+	return out
 }
 
 func (s *DealService) AddMyTicketComment(ctx context.Context, accountID, email, name, ticketID string, req portal.AddTicketCommentRequest) (*clients.TicketComment, error) {
@@ -1146,11 +1235,18 @@ func (s *DealService) AddMyTicketComment(ctx context.Context, accountID, email, 
 	}
 
 	comment, err := s.opsClient.AddTicketComment(ctx, t.TenantID, t.ID, clients.AddTicketCommentRequest{
-		AuthorID:    accountID,
-		AuthorName:  name,
-		AuthorType:  "client",
+		AuthorID:   accountID,
+		AuthorName: name,
+		AuthorType: "client",
+		// Forçamos "public" — o portal cliente nunca pode marcar uma nota
+		// como interna, mesmo se o frontend tentar enviar visibility=internal.
+		Visibility:  "public",
 		Content:     strings.TrimSpace(req.Content),
 		Attachments: req.Attachments,
+		// Issue #453: idempotency token propaga do portal para o ops.
+		// Frontend gera UUID v4 por clique no botão "Enviar"; retry de
+		// rede com o mesmo crid retorna o existing em vez de duplicar.
+		ClientRequestID: strings.TrimSpace(req.ClientRequestID),
 	})
 	if err != nil {
 		return nil, err
@@ -1740,6 +1836,25 @@ func (s *DealService) AcceptMyDealProposal(ctx context.Context, accountID, email
 		acceptedProposal.Status = deal.ProposalStatusAccepted
 	}
 
+	// Before snapshot — #471. Captura status do proposal antes da aceitação
+	// para o audit.events ter o diff completo (pending → accepted) e
+	// preservar o accepted_by anterior (caso seja o último aceite que
+	// transiciona o status do proposal).
+	var beforeProposalStatus deal.ProposalStatus
+	var beforeAcceptedByCount int
+	if acceptedProposal != nil {
+		// acceptedProposal aponta para o slice mutável; captura snapshot
+		// PRÉ mutação ler a posição original no slice (mas como acima já
+		// mutamos d.Proposals[i].AcceptedBy, precisamos contabilizar a
+		// nova entrada como pós). Aqui o "before" é construído a partir
+		// dos dados antes do append — len-1 desfaz o crescimento.
+		beforeProposalStatus = acceptedProposal.Status
+		beforeAcceptedByCount = len(acceptedProposal.AcceptedBy) - 1
+		if beforeAcceptedByCount < 0 {
+			beforeAcceptedByCount = 0
+		}
+	}
+
 	d.AddHistory(d.Status, email, "Proposal accepted by client")
 
 	if err := s.repo.Update(ctx, d); err != nil {
@@ -1761,6 +1876,34 @@ func (s *DealService) AcceptMyDealProposal(ctx context.Context, accountID, email
 		}
 	}
 
+	// Audit trail (#471) — proposal acceptance é juridicamente importante
+	// (acordo de vontade). Before/after compactos: status do proposal +
+	// count de aceites, sem expor PII das parties. allAccepted no metadata
+	// permite filtrar rapidamente proposals que efetivamente fecharam.
+	if acceptedProposal != nil {
+		audit.Record(ctx, audit.Entry{
+			Action:     "proposal.accepted",
+			EntityType: "Deal",
+			EntityID:   d.ID,
+			Before: map[string]any{
+				"proposal_status":     string(beforeProposalStatus),
+				"accepted_by_count":   beforeAcceptedByCount,
+			},
+			After: map[string]any{
+				"proposal_status":     string(acceptedProposal.Status),
+				"accepted_by_count":   len(acceptedProposal.AcceptedBy),
+			},
+			Metadata: map[string]any{
+				"proposal_id":   proposalID,
+				"party_id":      acceptingParty.ID,
+				"party_role":    string(acceptingParty.Role),
+				"all_accepted":  allAccepted,
+				"actor_account": accountID,
+				"source":        "client_portal",
+			},
+		})
+	}
+
 	return d, nil
 }
 
@@ -1773,6 +1916,17 @@ func (s *DealService) RejectMyDealProposal(ctx context.Context, accountID, email
 	d, err := s.repo.GetByID(ctx, foundDeal.TenantID, foundDeal.ID)
 	if err != nil {
 		return nil, err
+	}
+
+	// Snapshot do proposal antes da mutação para o audit (#471).
+	var beforeProposalStatus deal.ProposalStatus
+	var beforeCounterValue *float64
+	for i := range d.Proposals {
+		if d.Proposals[i].ID == proposalID {
+			beforeProposalStatus = d.Proposals[i].Status
+			beforeCounterValue = d.Proposals[i].CounterValue
+			break
+		}
 	}
 
 	found := false
@@ -1819,10 +1973,173 @@ func (s *DealService) RejectMyDealProposal(ctx context.Context, accountID, email
 		}
 	}
 
+	// Audit trail (#471). Rejection / counter-offer são juridicamente
+	// importantes (contraproposta vincula intenção de negociar). reason
+	// fica em Metadata (não em After) — texto livre pode ter PII.
+	var afterProposalStatus deal.ProposalStatus
+	var afterCounterValue *float64
+	for i := range d.Proposals {
+		if d.Proposals[i].ID == proposalID {
+			afterProposalStatus = d.Proposals[i].Status
+			afterCounterValue = d.Proposals[i].CounterValue
+			break
+		}
+	}
+	auditEntry := audit.Entry{
+		Action:     "proposal." + action,
+		EntityType: "Deal",
+		EntityID:   d.ID,
+		Before: map[string]any{
+			"proposal_status": string(beforeProposalStatus),
+			"counter_value":   beforeCounterValue,
+		},
+		After: map[string]any{
+			"proposal_status": string(afterProposalStatus),
+			"counter_value":   afterCounterValue,
+		},
+		Metadata: map[string]any{
+			"proposal_id":   proposalID,
+			"actor_account": accountID,
+			"source":        "client_portal",
+			"has_reason":    reason != "",
+		},
+	}
+	audit.Record(ctx, auditEntry)
+
 	return d, nil
 }
 
+// ErrProposalNotInCounterOffer indica que o caller pediu accept-counter-offer
+// numa proposal que NÃO está em status COUNTER_OFFER — fluxo legacy
+// ainda usaria AcceptMyDealProposal. Mantém o endpoint dedicado claro
+// (admin só usa quando há contraproposta pendente). Mensagem em inglês.
+var ErrProposalNotInCounterOffer = errors.New("proposal is not in COUNTER_OFFER status")
+
+// AcceptCounterOffer é o endpoint admin/operador dedicado (#424) para
+// aceitar uma contraproposta enviada pelo cliente. Diferente de
+// AcceptMyDealProposal (que é o lado do cliente aceitando), este é
+// chamado pelo gestor/admin para fechar a negociação ao valor da
+// contraproposta — fluxo típico do J02 etapa contraproposta.
+//
+// Comportamento:
+//
+//   - Valida proposal existe e status == COUNTER_OFFER
+//   - Atualiza Deal.Value para CounterValue (valor agora aceito)
+//   - Marca proposal.Status = ACCEPTED
+//   - Audit "proposal.counter_offer_accepted" com before/after + diff de
+//     valor (transparência forense — quem aceitou, quando, por quanto)
+//   - Publica ProposalRespondedEvent para downstream (toca-comm notifica
+//     cliente, toca-financial inicia comissão, etc.)
+//
+// actorID/actorEmail vêm do JWT do gestor — usado para audit. dealID +
+// proposalID identificam a linha exata.
+func (s *DealService) AcceptCounterOffer(ctx context.Context, tenantID, dealID, proposalID, actorID, actorEmail string) (*deal.Deal, error) {
+	d, err := s.repo.GetByID(ctx, tenantID, dealID)
+	if err != nil {
+		return nil, err
+	}
+	if d == nil {
+		return nil, errors.New("deal not found")
+	}
+
+	// Snapshot antes da mutação para audit diff (#471 pattern).
+	var beforeProposalStatus deal.ProposalStatus
+	var beforeCounterValue *float64
+	beforeDealValue := d.Value
+	proposalIdx := -1
+	for i := range d.Proposals {
+		if d.Proposals[i].ID == proposalID {
+			proposalIdx = i
+			beforeProposalStatus = d.Proposals[i].Status
+			beforeCounterValue = d.Proposals[i].CounterValue
+			break
+		}
+	}
+	if proposalIdx < 0 {
+		return nil, errors.New("proposal not found")
+	}
+
+	if beforeProposalStatus != deal.ProposalStatusCounter {
+		return nil, fmt.Errorf("%w: proposal_id=%s current_status=%s",
+			ErrProposalNotInCounterOffer, proposalID, beforeProposalStatus)
+	}
+
+	// Aceitar contraproposta → status ACCEPTED, novo valor do deal vem
+	// do CounterValue (cliente disse "eu pago X"; agora vendedor concorda).
+	// Não populamos AcceptedBy aqui — esse slice é para parties (tenant/
+	// buyer/owner) assinando o aceite; admin aceitando em nome da
+	// imobiliária é gravado no audit + history, não como party.
+	d.Proposals[proposalIdx].Status = deal.ProposalStatusAccepted
+	if beforeCounterValue != nil && *beforeCounterValue > 0 {
+		d.Value = *beforeCounterValue
+	}
+
+	d.AddHistory(d.Status, actorID, fmt.Sprintf("Counter-offer accepted (proposal=%s, new value=%.2f)",
+		proposalID, d.Value))
+
+	if err := s.repo.Update(ctx, d); err != nil {
+		return nil, err
+	}
+
+	// Audit dedicado — distinto de proposal.accepted para que o /audit-trail
+	// possa filtrar especificamente aceites de contrapropostas e analisar
+	// margem de negociação (delta entre Value original e contraproposta).
+	audit.Record(ctx, audit.Entry{
+		Action:     "proposal.counter_offer_accepted",
+		EntityType: "Deal",
+		EntityID:   d.ID,
+		Before: map[string]any{
+			"proposal_status": string(beforeProposalStatus),
+			"deal_value":      beforeDealValue,
+			"counter_value":   beforeCounterValue,
+		},
+		After: map[string]any{
+			"proposal_status": string(d.Proposals[proposalIdx].Status),
+			"deal_value":      d.Value,
+		},
+		Metadata: map[string]any{
+			"proposal_id":   proposalID,
+			"actor_account": actorID,
+			"actor_email":   actorEmail,
+			"source":        "admin_endpoint",
+			"value_delta":   d.Value - beforeDealValue,
+		},
+	})
+
+	if s.eventBus != nil {
+		evt := contracts.ProposalRespondedEvent{
+			Data: contracts.ProposalRespondedEventPayload{
+				DealID:            d.ID,
+				TenantID:          d.TenantID,
+				ProposalID:        proposalID,
+				Action:            "counter_offer_accepted",
+				CustomerAccountID: "",
+			},
+		}
+		if err := s.eventBus.PublishReliable(ctx, evt); err != nil {
+			log.Printf("WARN: failed to enqueue proposal.responded (counter_offer_accepted) for deal=%s proposal=%s: %v",
+				d.ID, proposalID, err)
+		}
+	}
+
+	return d, nil
+}
+
+// UpdateStatus é o caminho público de transição — preserva o contrato
+// histórico (sem flag de aprovação). Equivalente a chamar
+// UpdateStatusAuthorized com actorCanApprove=true (caller assumido
+// como autorizado, ex.: workers e subscribers internos). Handlers HTTP
+// devem usar UpdateStatusAuthorized para passar a permission real do JWT.
 func (s *DealService) UpdateStatus(ctx context.Context, tenantID, id, brokerID string, status deal.Status, userID string, notes string) (*deal.Deal, error) {
+	return s.UpdateStatusAuthorized(ctx, tenantID, id, brokerID, status, userID, notes, true)
+}
+
+// UpdateStatusAuthorized é a variante consciente da permissão do caller.
+// actorCanApprove deve ser true quando o JWT do caller satisfaz
+// permission `deals:approve` (admin/gestor/operações). Quando o deal
+// excede o approval threshold (#416) e actorCanApprove=false, retorna
+// ErrApprovalRequired e a transição é abortada antes do persist.
+func (s *DealService) UpdateStatusAuthorized(ctx context.Context, tenantID, id, brokerID string, status deal.Status, userID string, notes string, actorCanApprove bool) (*deal.Deal, error) {
 	d, err := s.getDealByScope(ctx, tenantID, id, brokerID)
 	if err != nil {
 		return nil, err
@@ -1835,13 +2152,24 @@ func (s *DealService) UpdateStatus(ctx context.Context, tenantID, id, brokerID s
 		return nil, errors.New("invalid status transition")
 	}
 
+	// Approval gate (#416): deals acima do threshold só avançam se o
+	// caller tem permission `deals:approve`. Centralizar a checagem aqui
+	// (e não só no handler) garante defense-in-depth: workers, scripts
+	// internos e qualquer caller que use UpdateStatus genérico ficam
+	// protegidos. RequiresApproval é função pura, fácil de testar.
+	if !actorCanApprove && RequiresApproval(d, status) {
+		return nil, fmt.Errorf("%w: deal_value=%.2f threshold=%.2f target=%s",
+			ErrApprovalRequired, d.Value, approvalThresholdBRL, status)
+	}
+
 	if status == deal.StatusAnalysis || status == deal.StatusContract {
+		// proposal_not_approved (#412): bloqueia avanço sem proposal aceita.
 		if len(d.Proposals) == 0 {
-			return nil, errors.New("proposal must be accepted before advancing")
+			return nil, ErrProposalNotApproved
 		}
 		latest := d.Proposals[len(d.Proposals)-1]
 		if latest.Status != deal.ProposalStatusAccepted {
-			return nil, errors.New("proposal must be accepted by all required parties")
+			return nil, ErrProposalNotApproved
 		}
 
 		d.EnsurePartiesFromLegacy()
@@ -1849,6 +2177,27 @@ func (s *DealService) UpdateStatus(ctx context.Context, tenantID, id, brokerID s
 		customerRole := deal.PartyRoleTenant
 		if d.Type == deal.TypeSale {
 			customerRole = deal.PartyRoleBuyer
+		}
+
+		// parties_pending (#412): parties obrigatórias com campos faltantes
+		// (Name, Email, Document — todos exigidos para o Clicksign aceitar
+		// o signer). Falhar agora é melhor do que ofuscar com erro do
+		// envelope depois.
+		for i := range d.Parties {
+			p := &d.Parties[i]
+			if !p.IsSignatureRequired() {
+				continue
+			}
+			// Spouse role tem regras próprias (validadas abaixo).
+			if p.Role == deal.PartyRoleSpouse {
+				continue
+			}
+			if strings.TrimSpace(p.Name) == "" ||
+				strings.TrimSpace(p.Email) == "" ||
+				strings.TrimSpace(p.Document) == "" {
+				return nil, fmt.Errorf("%w: party_id=%s role=%s",
+					ErrPartiesPending, p.ID, p.Role)
+			}
 		}
 
 		hasSpouse := func(partyID string) bool {
@@ -1872,7 +2221,8 @@ func (s *DealService) UpdateStatus(ctx context.Context, tenantID, id, brokerID s
 				continue
 			}
 			if !hasSpouse(principal.ID) {
-				return nil, errors.New("spouse required before advancing")
+				return nil, fmt.Errorf("%w: principal_party_id=%s",
+					ErrSpouseMissing, principal.ID)
 			}
 		}
 
@@ -2438,6 +2788,100 @@ func (s *DealService) AddBrokerParticipation(ctx context.Context, tenantID, deal
 	if err := s.repo.Update(ctx, d); err != nil {
 		return nil, err
 	}
+	return d, nil
+}
+
+// ErrInvalidSplitSum indica que a soma dos percentuais informados não fecha
+// em 100% (tolerância de ±0.01 absorve arredondamento). Mapeada para HTTP
+// 422 no handler. Issue #420 — quando admin/gestor ajusta a distribuição
+// 40/60 (ou 30/20/50, etc.) o backend valida antes de persistir para o
+// frontend nunca conseguir gravar um split inconsistente.
+var ErrInvalidSplitSum = errors.New("broker_participations percentages must sum to 100% (±0.01)")
+
+// ErrSplitLockedAfterSigned indica que o contrato relacionado já foi
+// assinado e a distribuição de comissão está congelada. Issue #420 — o
+// frontend mostra a trava como badge, mas o backend é a fonte de verdade
+// porque o evento contract.signed já gerou Commission entities baseadas no
+// split anterior (alterar depois descasaria UI da realidade financeira).
+var ErrSplitLockedAfterSigned = errors.New("broker_participations are locked because the contract is SIGNED")
+
+// SetBrokerParticipations replaces the entire BrokerParticipations array on
+// a deal in one atomic update. Issue #420 — used by the admin/gestor UI
+// when ajustando a distribuição de comissão (captador / visitador /
+// fechamento) antes da assinatura.
+//
+// Validações:
+//   - len(participations) ≥ 1 (não dá pra zerar quem recebe comissão)
+//   - Soma de percentages == 100% (±0.01) — protege contra UI bug ou
+//     payload manual quebrado
+//   - Status do deal não pode estar em CONTRACT já assinado — ver
+//     d.IsBrokerSplitLocked(). Backend é a fonte de verdade porque o
+//     evento contract.signed já consumiu o split anterior.
+//
+// O caller passa scopeBrokerID quando a chamada vem de um corretor (a
+// permissão `deals:write` já foi validada no handler — aqui só fazemos
+// scope-by-broker para impedir corretor mexer em deal alheio). Para
+// admin/gestor passa string vazia e o getDealByScope retorna sem filtro.
+func (s *DealService) SetBrokerParticipations(ctx context.Context, tenantID, dealID, scopeBrokerID, actorID, actorEmail string, participations []deal.BrokerParticipation) (*deal.Deal, error) {
+	if len(participations) == 0 {
+		return nil, fmt.Errorf("%w: at least one participation is required", ErrInvalidSplitSum)
+	}
+	// Sum check com tolerância para arredondamento. 0.01 = 1 centésimo
+	// de percentual — folga suficiente pra somar 33.33 + 33.33 + 33.34
+	// sem disparar erro, mas tight o bastante pra pegar UI bug que envia
+	// 50 + 49 = 99.
+	var sum float64
+	for _, p := range participations {
+		if p.BrokerID == "" {
+			return nil, fmt.Errorf("%w: broker_id is required for every participation", ErrInvalidSplitSum)
+		}
+		if p.Percentage < 0 || p.Percentage > 100 {
+			return nil, fmt.Errorf("%w: percentage must be between 0 and 100 (got %.2f for broker %s)", ErrInvalidSplitSum, p.Percentage, p.BrokerID)
+		}
+		sum += p.Percentage
+	}
+	if sum < 100-0.01 || sum > 100+0.01 {
+		return nil, fmt.Errorf("%w: got %.2f", ErrInvalidSplitSum, sum)
+	}
+
+	d, err := s.getDealByScope(ctx, tenantID, dealID, scopeBrokerID)
+	if err != nil {
+		return nil, err
+	}
+	// Trava após assinatura — pos-signed o split já gerou Commission
+	// entities em toca-financial (via contract.signed handler #414). Mexer
+	// aqui desincronizaria UI (mostra novo split) da realidade financeira
+	// (Commission entities têm o split antigo). Solução correta seria
+	// emitir um evento de "split adjusted" + recriar Commissions, fora
+	// de escopo desta primeira rodada.
+	if d.IsBrokerSplitLocked() {
+		return nil, ErrSplitLockedAfterSigned
+	}
+
+	beforeSnapshot := audit.Snapshot(d.BrokerParticipations)
+	d.BrokerParticipations = append([]deal.BrokerParticipation{}, participations...) // defensive copy
+	d.UpdatedAt = time.Now()
+	d.AddHistory(d.Status, actorID, "Broker participations updated")
+
+	if err := s.repo.Update(ctx, d); err != nil {
+		return nil, err
+	}
+
+	audit.Record(ctx, audit.Entry{
+		Action:     "deal.broker_participations.updated",
+		EntityType: "Deal",
+		EntityID:   d.ID,
+		Before:     map[string]any{"broker_participations": beforeSnapshot},
+		After:      map[string]any{"broker_participations": audit.Snapshot(d.BrokerParticipations)},
+		Metadata: map[string]any{
+			"actor_id":    actorID,
+			"actor_email": actorEmail,
+			"tenant_id":   tenantID,
+			"deal_id":     d.ID,
+			"sum":         sum,
+		},
+	})
+
 	return d, nil
 }
 

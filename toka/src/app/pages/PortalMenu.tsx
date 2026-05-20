@@ -131,7 +131,7 @@ export function PortalMenu() {
       items: [
         { label: "Boletos e 2ª via", icon: Wallet, onClick: () => navigate("/portal/finance") },
         { label: "Extrato de pagamentos", icon: FileSpreadsheet, disabled: true },
-        { label: "Declaração para IR", icon: FileBarChart, disabled: true },
+        { label: "Declaração para IR", icon: FileBarChart, onClick: () => navigate("/portal/informe-rendimentos") },
       ],
     },
     {

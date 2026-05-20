@@ -14,6 +14,7 @@ import (
 	"github.com/oginoino/toca-auth/internal/repository"
 	"github.com/oginoino/toca-auth/internal/service"
 	pkgAuth "github.com/oginoino/toca/pkg/auth"
+	"github.com/oginoino/toca/pkg/clients"
 	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/logger"
@@ -124,6 +125,15 @@ func SetupRouter(cfg *app.Config, pgDB *database.PostgresDB, storageService stor
 	settingsHandler := handlers.NewSettingsHandler(authService, prefsService, passwordService)
 	groupHandler := handlers.NewGroupHandler(groupService)
 	customerHandler := handlers.NewCustomerHandler()
+	auditHandler := handlers.NewAuditHandler()
+	// LGPD handler — Issue #475 (Art. 9 direito de acesso). #476 (Art. 18
+	// direito ao esquecimento) virá em PR separado.
+	lgpdHandler := handlers.NewLGPDHandler(authService, prefsService)
+
+	// Permission provider — Core fica em outro serviço, falamos com ele
+	// via HTTP. Cache interno do CorePermissionProvider lida com a
+	// latência. Issue #470: necessário pro gate de /audit-trail.
+	permissionProvider := pkgAuth.NewCorePermissionProvider(clients.NewCoreClient())
 
 	// API Versioning
 	v1 := r.Group("/api/v1")
@@ -182,6 +192,30 @@ func SetupRouter(cfg *app.Config, pgDB *database.PostgresDB, storageService stor
 			}
 		}
 
+		// Audit trail global — Issue #470. Cross-tenant quando o
+		// tenant_id query é vazio; gate por system:view_audit_trail
+		// (admin, auditor, operacoes por default). Sob /api/v1 fora do
+		// /auth group para não confundir o leitor da rota
+		// (audit-trail não é auth).
+		auditGroup := v1.Group("/audit-trail")
+		auditGroup.Use(pkgAuth.InternalOrMiddleware(pkgAuth.Config{SupabaseJWKSURL: cfg.JWT.SupabaseJWKSURL}))
+		{
+			auditGroup.GET("", pkgAuth.RequirePermission(permissionProvider, "system:view_audit_trail"), auditHandler.ListAuditTrail)
+		}
+
+		// LGPD endpoints — Issue #475 (direito de acesso) + #476
+		// (esquecimento, follow-up). JWT-protected (qualquer usuário
+		// autenticado acessa os PRÓPRIOS dados — não precisa de
+		// permission especial, é direito constitucional).
+		lgpdGroup := v1.Group("/lgpd")
+		lgpdGroup.Use(pkgAuth.InternalOrMiddleware(pkgAuth.Config{SupabaseJWKSURL: cfg.JWT.SupabaseJWKSURL}))
+		{
+			lgpdGroup.GET("/me/data", lgpdHandler.GetMyData)
+			// #476 — Art. 18 esquecimento. Irreversível: requer
+			// confirmação textual ("EXCLUIR MINHA CONTA") no body.
+			lgpdGroup.DELETE("/me/account", lgpdHandler.DeleteMyAccount)
+		}
+
 		companies := v1.Group("/companies")
 		companies.Use(pkgAuth.InternalOrMiddleware(pkgAuth.Config{SupabaseJWKSURL: cfg.JWT.SupabaseJWKSURL}))
 		{
@@ -214,7 +248,12 @@ func SetupRouter(cfg *app.Config, pgDB *database.PostgresDB, storageService stor
 			settings.POST("/profile/avatar", settingsHandler.UploadAvatar)
 			settings.POST("/change-password", settingsHandler.ChangePassword)
 			settings.GET("/preferences", settingsHandler.GetPreferences)
+			// PUT continua aceitando merge (semantics legacy). PATCH é
+			// o canônico — o handler é idêntico (UpdatePreferences já
+			// faz merge via PatchPreferences). Ambos apontam para o
+			// mesmo método. Issue #478.
 			settings.PUT("/preferences", settingsHandler.UpdatePreferences)
+			settings.PATCH("/preferences", settingsHandler.UpdatePreferences)
 		}
 
 		customers := v1.Group("/customers")

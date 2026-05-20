@@ -47,6 +47,8 @@ import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, Command
 import { useGlobalSearch } from "../hooks/useGlobalSearch";
 import { AIChat } from "./ai/AIChat";
 import { NotificationBell } from "./NotificationBell";
+import { AcceptLeadModal } from "./AcceptLeadModal";
+import { TermsAcceptanceModal } from "./TermsAcceptanceModal";
 import { usePermissionsContext } from "../../lib/permissions/PermissionsContext";
 import { getEnv } from "../../lib/runtime-env";
 export { getMediaUrl } from "../lib/media";
@@ -122,7 +124,7 @@ export function Layout() {
  const [searchOpen, setSearchOpen] = useState(false);
  const [searchQuery, setSearchQuery] = useState("");
  const { theme } = useTheme();
- const { user, logout } = useAuth();
+ const { user, companies, logout } = useAuth();
  const { focusMode, toggleFocusMode } = useFocusMode();
  const { can } = usePermissionsContext();
 
@@ -333,6 +335,21 @@ export function Layout() {
  {user?.email || "usuario@suitee.com"}
  </p>
  </div>
+ {companies.length > 1 && (
+ <Button
+ variant="ghost"
+ size="icon"
+ onClick={() => navigate('/company-selection')}
+ className={clsx(
+ "size-9 shrink-0 text-muted-foreground hover:text-primary-700 hover:bg-primary-100",
+ !isExpanded && "lg:w-full"
+ )}
+ title="Trocar empresa"
+ aria-label="Trocar empresa"
+ >
+ <Building2 className="w-4 h-4" />
+ </Button>
+ )}
  <Button
  variant="ghost"
  size="icon"
@@ -594,6 +611,15 @@ export function Layout() {
  {/* Page Content & AI Chat Wrapper */}
         <div className="flex-1 flex overflow-hidden relative">
           <main className="flex-1 overflow-auto relative">
+            {/* Issue #428 — globally mounted modal que escuta o WS
+                lead_assigned e abre quando o lead foi atribuído ao
+                usuário logado. Não interfere no Outlet (modal portalizado)
+                e fica disponível em qualquer página. */}
+            <AcceptLeadModal />
+            {/* LGPD #477 — re-aceite obrigatório quando TermsVersion
+                diferente da aceita. Bloqueante; oferece logout como
+                escape. Mesmo padrão do portal cliente. */}
+            <TermsAcceptanceModal policyPath="/privacy" onLogout={logout} />
             <Outlet />
             
             {/* AI Scanning Overlay - Sophisticated Aurora/Apple Intelligence Style */}

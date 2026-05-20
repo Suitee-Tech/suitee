@@ -64,12 +64,41 @@ func main() {
 	// Dependencies
 	emailService := service.NewEmailService(cfg.Email)
 	notifService := service.NewNotificationService(emailService)
+
+	// WhatsApp Business (Meta Cloud API) — Issue #443. Opcional: quando
+	// WHATSAPP_ACCESS_TOKEN / WHATSAPP_PHONE_NUMBER_ID não estão setados,
+	// retorna (nil, nil) e o NotificationService continua aceitando email
+	// mas recusa WHATSAPP. Erro real (config parcial inconsistente) sobe
+	// e mata o boot — sinal claro de erro de deploy.
+	if waSvc, err := service.NewWhatsAppServiceFromEnv(); err != nil {
+		log.Fatalf("Failed to initialize WhatsApp service: %v", err)
+	} else if waSvc != nil {
+		notifService.WithWhatsAppService(waSvc)
+		log.Printf("WhatsApp Business dispatcher enabled (template=%v)", os.Getenv("WHATSAPP_TEMPLATE_NAME") != "")
+	} else {
+		log.Println("WhatsApp Business dispatcher not configured; TypeWhatsApp notifications will fail with descriptive error")
+	}
+
+	// SMS Zenvia — Issue #444. Mesma filosofia do WhatsApp:
+	// SMS_ZENVIA_API_TOKEN / SMS_ZENVIA_FROM ausentes → (nil, nil), o
+	// canal fica off, TypeSMS notifications falham com erro descritivo
+	// (callers de financeiro/locação decidem se logam SkippedNote ou
+	// degradam pra outro canal). Config parcial mata o boot.
+	if smsSvc, err := service.NewSMSServiceFromEnv(); err != nil {
+		log.Fatalf("Failed to initialize SMS service: %v", err)
+	} else if smsSvc != nil {
+		notifService.WithSMSService(smsSvc)
+		log.Printf("SMS Zenvia dispatcher enabled (from=%s)", os.Getenv("SMS_ZENVIA_FROM"))
+	} else {
+		log.Println("SMS Zenvia dispatcher not configured; TypeSMS notifications will fail with descriptive error")
+	}
+
 	notifHandler := handlers.NewNotificationHandler(notifService)
 
 	hub := service.NewHub()
 	go hub.Run()
 
-	wsHandler := handlers.NewWebSocketHandler(hub)
+	wsHandler := handlers.NewWebSocketHandler(hub, cfg.CORS.AllowedOrigins)
 
 	// Setup Storage
 	storageService, err := storage.NewFromEnv()
@@ -102,7 +131,13 @@ func main() {
 			// Subscribe to domain events with durable named queues
 			_ = eventBus.SubscribeWithQueue("toca-comm.deal.created", "deal.created", commEventHandler.HandleDealCreated)
 			_ = eventBus.SubscribeWithQueue("toca-comm.lead.created", "lead.created", commEventHandler.HandleLeadCreated)
-			_ = eventBus.SubscribeWithQueue("toca-comm.lead.assigned", "lead.assigned", commEventHandler.HandleLeadAssigned)
+			// lead.assigned: subscription canônica fica em
+			// EventConsumer.Start (event_consumer.go:713 — comm_lead_assigned)
+			// que é idempotente (DeriveNotificationID), faz dispatch de
+			// canais externos (whatsapp/sms/email) e usa InAppTypeLeadAssigned
+			// (frontend NotificationBell trata com CTA "Ver Lead"). O handler
+			// antigo CommEventHandler.HandleLeadAssigned ficou redundante e
+			// causava double-notification. Issue #408 — Sprint 1.
 			_ = eventBus.SubscribeWithQueue("toca-comm.portal.lead_received", "portal.lead_received", commEventHandler.HandlePortalLeadReceived)
 			// broker.updated → broadcast WS "broker_changed" para clientes refazerem fetch.
 			_ = eventBus.SubscribeWithQueue("toca-comm.broker.updated", "broker.updated", commEventHandler.HandleBrokerChanged)

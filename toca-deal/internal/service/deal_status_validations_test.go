@@ -1,0 +1,293 @@
+package service
+
+import (
+	"context"
+	"errors"
+	"testing"
+	"time"
+
+	"github.com/jmoiron/sqlx"
+	"github.com/oginoino/toca/toca-deal/internal/domain/deal"
+)
+
+// inMemoryDealRepo é o mínimo que UpdateStatus precisa — apenas GetByID
+// e Update funcionam. Os outros são stubs no-op só para satisfazer a
+// interface deal.Repository.
+type inMemoryDealRepo struct {
+	deals map[string]*deal.Deal
+}
+
+func newInMemoryDealRepo(seed ...*deal.Deal) *inMemoryDealRepo {
+	r := &inMemoryDealRepo{deals: map[string]*deal.Deal{}}
+	for _, d := range seed {
+		r.deals[d.ID] = d
+	}
+	return r
+}
+
+func (r *inMemoryDealRepo) Create(ctx context.Context, d *deal.Deal) error {
+	r.deals[d.ID] = d
+	return nil
+}
+func (r *inMemoryDealRepo) GetByID(ctx context.Context, tenantID, id string) (*deal.Deal, error) {
+	if d, ok := r.deals[id]; ok && (tenantID == "" || d.TenantID == tenantID) {
+		return d, nil
+	}
+	return nil, nil
+}
+func (r *inMemoryDealRepo) GetByIDScoped(ctx context.Context, tenantID, id, accountID string) (*deal.Deal, error) {
+	return r.GetByID(ctx, tenantID, id)
+}
+func (r *inMemoryDealRepo) GetByIDInTx(ctx context.Context, tx *sqlx.Tx, tenantID, id string) (*deal.Deal, error) {
+	return r.GetByID(ctx, tenantID, id)
+}
+func (r *inMemoryDealRepo) Update(ctx context.Context, d *deal.Deal) error {
+	r.deals[d.ID] = d
+	return nil
+}
+func (r *inMemoryDealRepo) UpdateInTx(ctx context.Context, tx *sqlx.Tx, d *deal.Deal) error {
+	return r.Update(ctx, d)
+}
+func (r *inMemoryDealRepo) Delete(ctx context.Context, tenantID, id string) error {
+	delete(r.deals, id)
+	return nil
+}
+func (r *inMemoryDealRepo) DeleteScoped(ctx context.Context, tenantID, id, accountID string) error {
+	delete(r.deals, id)
+	return nil
+}
+func (r *inMemoryDealRepo) List(ctx context.Context, tenantID string, limit, offset int64) ([]*deal.Deal, int64, error) {
+	return nil, 0, nil
+}
+func (r *inMemoryDealRepo) ListScoped(ctx context.Context, tenantID, accountID string, limit, offset int64) ([]*deal.Deal, int64, error) {
+	return nil, 0, nil
+}
+func (r *inMemoryDealRepo) FindByPartyAccountID(ctx context.Context, accountID string) ([]*deal.Deal, error) {
+	return nil, nil
+}
+func (r *inMemoryDealRepo) FindByPartyEmail(ctx context.Context, email string) ([]*deal.Deal, error) {
+	return nil, nil
+}
+func (r *inMemoryDealRepo) FindByPartyLeadID(ctx context.Context, leadID string) ([]*deal.Deal, error) {
+	return nil, nil
+}
+func (r *inMemoryDealRepo) ListByCustomerIDs(ctx context.Context, tenantID string, customerIDs []string, limit, offset int64) ([]*deal.Deal, int64, error) {
+	return nil, 0, nil
+}
+func (r *inMemoryDealRepo) ListByCustomerIDsScoped(ctx context.Context, tenantID, accountID string, customerIDs []string, limit, offset int64) ([]*deal.Deal, int64, error) {
+	return nil, 0, nil
+}
+func (r *inMemoryDealRepo) FindBySignerEmail(ctx context.Context, email string) ([]*deal.Deal, error) {
+	return nil, nil
+}
+func (r *inMemoryDealRepo) FindBySignerIdentity(ctx context.Context, document, email string) ([]*deal.Deal, error) {
+	return nil, nil
+}
+func (r *inMemoryDealRepo) GetStats(ctx context.Context, tenantID string) (int64, float64, error) {
+	return 0, 0, nil
+}
+func (r *inMemoryDealRepo) GetStatsScoped(ctx context.Context, tenantID, accountID string) (int64, float64, error) {
+	return 0, 0, nil
+}
+func (r *inMemoryDealRepo) Search(ctx context.Context, tenantID string, filter deal.DealFilter) ([]*deal.Deal, int64, error) {
+	return nil, 0, nil
+}
+
+// helpers ────────────────────────────────────────────────────────────────
+
+func boolPtr(v bool) *bool { return &v }
+
+func dealReadyForContract() *deal.Deal {
+	return &deal.Deal{
+		ID:         "deal-1",
+		TenantID:   "tenant-A",
+		Type:       deal.TypeRent,
+		Status:     deal.StatusAnalysis,
+		PropertyID: "prop-1",
+		BrokerID:   "broker-1",
+		Proposals: []deal.Proposal{
+			{
+				ID:     "prop-1",
+				Value:  1000,
+				Status: deal.ProposalStatusAccepted,
+				CreatedAt: time.Now(),
+			},
+		},
+		Parties: []deal.Party{
+			{
+				ID:                "p-tenant",
+				Name:              "Inquilino Teste",
+				Email:             "tenant@example.com",
+				Document:          "111.111.111-11",
+				Role:              deal.PartyRoleTenant,
+				IsPrimary:         true,
+				SignatureRequired: boolPtr(true),
+				NoSpouseDeclared:  true,
+			},
+			{
+				ID:                "p-owner",
+				Name:              "Proprietário Teste",
+				Email:             "owner@example.com",
+				Document:          "222.222.222-22",
+				Role:              deal.PartyRoleOwner,
+				IsPrimary:         true,
+				SignatureRequired: boolPtr(true),
+				NoSpouseDeclared:  true,
+			},
+		},
+	}
+}
+
+func testService(d *deal.Deal) *DealService {
+	repo := newInMemoryDealRepo(d)
+	return &DealService{
+		repo: repo,
+	}
+}
+
+// Tests ─────────────────────────────────────────────────────────────────
+
+func TestUpdateStatus_HappyPath_AnalysisToContract(t *testing.T) {
+	d := dealReadyForContract()
+	svc := testService(d)
+	got, err := svc.UpdateStatus(context.Background(), d.TenantID, d.ID, "", deal.StatusContract, "user-1", "ok")
+	if err != nil {
+		t.Fatalf("expected success, got %v", err)
+	}
+	if got.Status != deal.StatusContract {
+		t.Errorf("expected CONTRACT, got %q", got.Status)
+	}
+}
+
+func TestUpdateStatus_ProposalNotApproved_NoProposals(t *testing.T) {
+	d := dealReadyForContract()
+	d.Proposals = nil
+	svc := testService(d)
+	_, err := svc.UpdateStatus(context.Background(), d.TenantID, d.ID, "", deal.StatusContract, "user-1", "")
+	if !errors.Is(err, ErrProposalNotApproved) {
+		t.Errorf("expected ErrProposalNotApproved, got %v", err)
+	}
+}
+
+func TestUpdateStatus_ProposalNotApproved_LatestNotAccepted(t *testing.T) {
+	d := dealReadyForContract()
+	d.Proposals[0].Status = deal.ProposalStatusCounter
+	svc := testService(d)
+	_, err := svc.UpdateStatus(context.Background(), d.TenantID, d.ID, "", deal.StatusContract, "user-1", "")
+	if !errors.Is(err, ErrProposalNotApproved) {
+		t.Errorf("expected ErrProposalNotApproved when latest=COUNTER, got %v", err)
+	}
+}
+
+func TestUpdateStatus_PartiesPending_MissingEmail(t *testing.T) {
+	d := dealReadyForContract()
+	d.Parties[0].Email = ""
+	svc := testService(d)
+	_, err := svc.UpdateStatus(context.Background(), d.TenantID, d.ID, "", deal.StatusContract, "user-1", "")
+	if !errors.Is(err, ErrPartiesPending) {
+		t.Errorf("expected ErrPartiesPending for missing email, got %v", err)
+	}
+}
+
+func TestUpdateStatus_PartiesPending_MissingDocument(t *testing.T) {
+	d := dealReadyForContract()
+	d.Parties[1].Document = ""
+	svc := testService(d)
+	_, err := svc.UpdateStatus(context.Background(), d.TenantID, d.ID, "", deal.StatusContract, "user-1", "")
+	if !errors.Is(err, ErrPartiesPending) {
+		t.Errorf("expected ErrPartiesPending for missing document, got %v", err)
+	}
+}
+
+func TestUpdateStatus_PartiesPending_WhitespaceOnly(t *testing.T) {
+	d := dealReadyForContract()
+	d.Parties[0].Name = "   "
+	svc := testService(d)
+	_, err := svc.UpdateStatus(context.Background(), d.TenantID, d.ID, "", deal.StatusContract, "user-1", "")
+	if !errors.Is(err, ErrPartiesPending) {
+		t.Errorf("expected ErrPartiesPending for whitespace-only name, got %v", err)
+	}
+}
+
+func TestUpdateStatus_SpouseMissing(t *testing.T) {
+	d := dealReadyForContract()
+	d.Parties[1].NoSpouseDeclared = false
+	svc := testService(d)
+	_, err := svc.UpdateStatus(context.Background(), d.TenantID, d.ID, "", deal.StatusContract, "user-1", "")
+	if !errors.Is(err, ErrSpouseMissing) {
+		t.Errorf("expected ErrSpouseMissing, got %v", err)
+	}
+}
+
+func TestUpdateStatus_SpouseDeclared_NoError(t *testing.T) {
+	d := dealReadyForContract()
+	d.Parties[1].NoSpouseDeclared = false
+	d.Parties = append(d.Parties, deal.Party{
+		ID:               "p-spouse",
+		Name:             "Cônjuge Teste",
+		Email:            "spouse@example.com",
+		Document:         "333.333.333-33",
+		Role:             deal.PartyRoleSpouse,
+		SpouseOfPartyID:  "p-owner",
+		NoSpouseDeclared: true,
+	})
+	svc := testService(d)
+	if _, err := svc.UpdateStatus(context.Background(), d.TenantID, d.ID, "", deal.StatusContract, "user-1", ""); err != nil {
+		t.Fatalf("expected success when spouse is registered, got %v", err)
+	}
+}
+
+func TestUpdateStatus_SpouseRole_NotChecked_ForPartiesPending(t *testing.T) {
+	// Spouse com dados incompletos NÃO deve disparar ErrPartiesPending —
+	// regras de cônjuge são validadas pelo spouse-check, não pelo
+	// completude-de-dados. (No mundo real podemos exigir, mas o issue #412
+	// pediu apenas para campos do principal.)
+	d := dealReadyForContract()
+	d.Parties[1].NoSpouseDeclared = false
+	d.Parties = append(d.Parties, deal.Party{
+		ID:                "p-spouse",
+		Name:              "",
+		Email:             "",
+		Document:          "",
+		Role:              deal.PartyRoleSpouse,
+		SpouseOfPartyID:   "p-owner",
+		SignatureRequired: boolPtr(true), // mesmo required, spouse é skip
+		NoSpouseDeclared:  true,
+	})
+	svc := testService(d)
+	if _, err := svc.UpdateStatus(context.Background(), d.TenantID, d.ID, "", deal.StatusContract, "user-1", ""); err != nil {
+		// Pode falhar por outra razão — só queremos garantir que NÃO é
+		// ErrPartiesPending por causa do spouse.
+		if errors.Is(err, ErrPartiesPending) {
+			t.Errorf("spouse role should not trigger ErrPartiesPending, got %v", err)
+		}
+	}
+}
+
+func TestUpdateStatus_TypedErrorsAreWrapped(t *testing.T) {
+	// Verifica que errors.Is funciona — handlers HTTP dependem disso para
+	// mapear 409 vs 422.
+	d := dealReadyForContract()
+	d.Parties[0].Email = ""
+	svc := testService(d)
+	_, err := svc.UpdateStatus(context.Background(), d.TenantID, d.ID, "", deal.StatusContract, "user-1", "")
+	if err == nil {
+		t.Fatal("expected error")
+	}
+	if !errors.Is(err, ErrPartiesPending) {
+		t.Errorf("errors.Is should match ErrPartiesPending, got %v", err)
+	}
+	// Mensagem deve incluir contexto (party_id) — facilita debug pelo operador
+	if !contains(err.Error(), "party_id=p-tenant") {
+		t.Errorf("error message should include party_id for debug, got %q", err.Error())
+	}
+}
+
+func contains(s, substr string) bool {
+	for i := 0; i+len(substr) <= len(s); i++ {
+		if s[i:i+len(substr)] == substr {
+			return true
+		}
+	}
+	return false
+}

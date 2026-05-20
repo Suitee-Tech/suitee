@@ -57,6 +57,7 @@ import { ContractStatus } from "../types";
 import { Avatar, AvatarImage, AvatarFallback } from "../components/ui/avatar";
 import { Button } from "../components/ui/button";
 import { ClientContextDrawer } from "../components/ClientContextDrawer";
+import { MatchedPropertiesCard } from "../components/MatchedPropertiesCard";
 import { usePermissionsContext } from "../../lib/permissions/PermissionsContext";
 import { formatPhoneBR, parsePhoneBR } from "../utils/masks";
 import { formatCurrencyBRL0, parseMoneyBR0 } from "../utils/format";
@@ -125,6 +126,11 @@ export function LeadDetails() {
   const [isSaving, setIsSaving] = useState(false);
   const [brokerComboOpen, setBrokerComboOpen] = useState(false);
   const [isClientDrawerOpen, setIsClientDrawerOpen] = useState(false);
+  // Issue #429 — desqualificação de lead (item "Mais ações" + modal).
+  const [isDisqualifyOpen, setIsDisqualifyOpen] = useState(false);
+  const [disqualifyReason, setDisqualifyReason] = useState("Sem renda comprovada");
+  const [disqualifyNote, setDisqualifyNote] = useState("");
+  const [isDisqualifying, setIsDisqualifying] = useState(false);
 
   // Editable structured interest (from ApiLead)
   const [editInterest, setEditInterest] = useState<LeadPropertyInterest>({});
@@ -378,6 +384,29 @@ export function LeadDetails() {
     setIsCreatingDeal(true);
   };
 
+  // Issue #429 — desqualifica o lead com motivo obrigatório. Quando o
+  // motivo é "Outro", usa o texto livre digitado no modal.
+  const handleDisqualify = async () => {
+    if (!id) return;
+    const reason = disqualifyReason === "Outro" ? disqualifyNote.trim() : disqualifyReason;
+    if (!reason) {
+      toast.error("Informe o motivo da desqualificação.");
+      return;
+    }
+    setIsDisqualifying(true);
+    try {
+      await leadService.disqualifyLead(id, reason);
+      setIsDisqualifyOpen(false);
+      setDisqualifyNote("");
+      await fetchLeadDetails();
+      toast.success("Lead desqualificado.");
+    } catch {
+      toast.error("Erro ao desqualificar o lead.");
+    } finally {
+      setIsDisqualifying(false);
+    }
+  };
+
   const handleInviteClient = async () => {
     if (!id || !lead) return;
     try {
@@ -530,6 +559,16 @@ export function LeadDetails() {
                             <CheckCircle2 className="w-4 h-4 text-status-ok" />
                             <span>Marcar como cliente</span>
                           </Button>
+                          {can('leads:write') && String(lead.status) !== 'DISQUALIFIED' && (
+                            <Button
+                              variant="ghost"
+                              onClick={() => setIsDisqualifyOpen(true)}
+                              className="w-full justify-start text-status-critical hover:text-status-critical"
+                            >
+                              <X className="w-4 h-4" />
+                              <span>Desqualificar lead</span>
+                            </Button>
+                          )}
                         </PopoverContent>
                       </Popover>
                     )}
@@ -1311,6 +1350,16 @@ export function LeadDetails() {
                     </div>
                   </Card>
                 )}
+
+                {/* Issue #415 — Sugestões de imóveis baseadas no property_interest
+                    do lead. Só renderiza para roles que buscam imóvel (comprador,
+                    inquilino) e quando o lead tem property_interest no cadastro.
+                    Backend faz scoring e cut-off; aqui só apresentamos. */}
+                {apiLead?.id &&
+                  (apiLead.role === "buyer" || apiLead.role === "tenant") &&
+                  apiLead.property_interest && (
+                    <MatchedPropertiesCard leadId={apiLead.id} compact />
+                  )}
               </div>
 
               {/* ── Right: Activity Timeline ── */}
@@ -1705,6 +1754,56 @@ export function LeadDetails() {
         onClose={() => setIsCaptacaoWizardOpen(false)}
         initialOwnerLeadId={id ?? undefined}
       />
+
+      {/* Issue #429 — Modal de desqualificação de lead */}
+      {isDisqualifyOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
+          onClick={() => { if (!isDisqualifying) setIsDisqualifyOpen(false); }}
+        >
+          <div className="bg-card rounded-2xl shadow-xl w-full max-w-md p-6" onClick={(e) => e.stopPropagation()}>
+            <h3 className="text-lg font-bold text-foreground mb-1">Desqualificar lead</h3>
+            <p className="text-sm text-muted-foreground mb-4">
+              Informe o motivo. O lead será marcado como desqualificado e o motivo fica registrado no histórico.
+            </p>
+            <label className="block text-xs font-semibold text-muted-foreground mb-1">Motivo</label>
+            <select
+              value={disqualifyReason}
+              onChange={(e) => setDisqualifyReason(e.target.value)}
+              className="w-full px-3 py-2 mb-3 bg-card border border-border rounded-lg text-sm text-foreground"
+            >
+              {["Sem renda comprovada", "Sem interesse", "Lead duplicado", "Dados inválidos", "Outro"].map((r) => (
+                <option key={r} value={r}>{r}</option>
+              ))}
+            </select>
+            {disqualifyReason === "Outro" && (
+              <input
+                type="text"
+                value={disqualifyNote}
+                onChange={(e) => setDisqualifyNote(e.target.value)}
+                placeholder="Descreva o motivo"
+                className="w-full px-3 py-2 mb-3 bg-card border border-border rounded-lg text-sm text-foreground"
+              />
+            )}
+            <div className="flex justify-end gap-2 mt-2">
+              <button
+                onClick={() => setIsDisqualifyOpen(false)}
+                disabled={isDisqualifying}
+                className="px-4 py-2 bg-card border border-border text-foreground text-sm font-bold rounded-lg hover:bg-muted disabled:opacity-50 transition-colors"
+              >
+                Cancelar
+              </button>
+              <button
+                onClick={handleDisqualify}
+                disabled={isDisqualifying}
+                className="px-4 py-2 bg-status-critical text-white text-sm font-bold rounded-lg hover:bg-status-critical/90 disabled:opacity-50 transition-colors"
+              >
+                {isDisqualifying ? "Desqualificando..." : "Desqualificar"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* ── Deal Creation Modal ────────────────────────────────── */}
       {isCreatingDeal && (

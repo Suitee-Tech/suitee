@@ -164,6 +164,152 @@ func TestPatchPreferences_LastCompanyID(t *testing.T) {
 	}
 }
 
+// ───────────── #478 Consent ─────────────
+
+func TestPatchPreferences_ConsentOptIn(t *testing.T) {
+	repo := newFakePrefsRepo()
+	svc := NewPreferencesService(repo)
+	ctx := context.Background()
+	const accountID = "acc-consent-1"
+
+	patch := mustRawJSON(t, map[string]any{
+		"consent": map[string]any{
+			"marketing_emails":   true,
+			"marketing_whatsapp": true,
+		},
+	})
+	if err := svc.PatchPreferences(ctx, accountID, patch); err != nil {
+		t.Fatalf("patch consent failed: %v", err)
+	}
+	got, _ := svc.GetPreferences(ctx, accountID)
+	if !got.Consent.MarketingEmails {
+		t.Error("marketing_emails not set")
+	}
+	if !got.Consent.MarketingWhatsApp {
+		t.Error("marketing_whatsapp not set")
+	}
+	if got.Consent.MarketingSMS {
+		t.Error("marketing_sms should remain default false (não veio no patch)")
+	}
+	if got.Consent.MarketingEmailsAt == nil {
+		t.Error("MarketingEmailsAt timestamp não setado")
+	}
+}
+
+func TestPatchPreferences_ConsentRevocation(t *testing.T) {
+	repo := newFakePrefsRepo()
+	svc := NewPreferencesService(repo)
+	ctx := context.Background()
+	const accountID = "acc-consent-revoke"
+
+	// Opt-in primeiro.
+	patchOptIn := mustRawJSON(t, map[string]any{
+		"consent": map[string]any{"marketing_emails": true},
+	})
+	if err := svc.PatchPreferences(ctx, accountID, patchOptIn); err != nil {
+		t.Fatalf("opt-in: %v", err)
+	}
+
+	// Revoga.
+	patchRevoke := mustRawJSON(t, map[string]any{
+		"consent": map[string]any{"marketing_emails": false},
+	})
+	if err := svc.PatchPreferences(ctx, accountID, patchRevoke); err != nil {
+		t.Fatalf("revoke: %v", err)
+	}
+
+	got, _ := svc.GetPreferences(ctx, accountID)
+	if got.Consent.MarketingEmails {
+		t.Error("marketing_emails deveria estar revoked")
+	}
+	if got.Consent.MarketingEmailsAt == nil {
+		t.Error("MarketingEmailsAt deveria ter sido atualizado para o momento da revogação")
+	}
+}
+
+func TestPatchPreferences_ConsentIdempotent(t *testing.T) {
+	// Patch repetido com mesmo valor não deve mexer timestamp.
+	repo := newFakePrefsRepo()
+	svc := NewPreferencesService(repo)
+	ctx := context.Background()
+	const accountID = "acc-consent-idempotent"
+
+	patch := mustRawJSON(t, map[string]any{
+		"consent": map[string]any{"marketing_emails": true},
+	})
+	if err := svc.PatchPreferences(ctx, accountID, patch); err != nil {
+		t.Fatalf("first patch: %v", err)
+	}
+	first, _ := svc.GetPreferences(ctx, accountID)
+	firstTimestamp := *first.Consent.MarketingEmailsAt
+
+	// Mesma chamada — timestamp não pode mover.
+	if err := svc.PatchPreferences(ctx, accountID, patch); err != nil {
+		t.Fatalf("idempotent patch: %v", err)
+	}
+	second, _ := svc.GetPreferences(ctx, accountID)
+	if !second.Consent.MarketingEmailsAt.Equal(firstTimestamp) {
+		t.Errorf("timestamp sobrescrito: %v vs %v", second.Consent.MarketingEmailsAt, firstTimestamp)
+	}
+}
+
+func TestPatchPreferences_ConsentTermsAcceptance(t *testing.T) {
+	repo := newFakePrefsRepo()
+	svc := NewPreferencesService(repo)
+	ctx := context.Background()
+	const accountID = "acc-terms"
+
+	patch := mustRawJSON(t, map[string]any{
+		"consent": map[string]any{"terms_version": "2026-05-20"},
+	})
+	if err := svc.PatchPreferences(ctx, accountID, patch); err != nil {
+		t.Fatalf("patch: %v", err)
+	}
+	got, _ := svc.GetPreferences(ctx, accountID)
+	if got.Consent.TermsVersion != "2026-05-20" {
+		t.Errorf("TermsVersion: %q", got.Consent.TermsVersion)
+	}
+	if got.Consent.TermsAcceptedAt == nil {
+		t.Error("TermsAcceptedAt não setado")
+	}
+}
+
+func TestPatchPreferences_ConsentDoesNotErasePreferences(t *testing.T) {
+	// Patch só de consent não pode zerar Language/Timezone/etc.
+	repo := newFakePrefsRepo()
+	svc := NewPreferencesService(repo)
+	ctx := context.Background()
+	const accountID = "acc-consent-preserve"
+
+	// Seed prefs diversas.
+	if err := svc.UpdatePreferences(ctx, accountID, &preferences.UserPreferences{
+		AccountID: accountID,
+		Language:  "pt-BR",
+		Timezone:  "America/Fortaleza",
+		FocusMode: true,
+	}); err != nil {
+		t.Fatalf("seed: %v", err)
+	}
+
+	patch := mustRawJSON(t, map[string]any{
+		"consent": map[string]any{"marketing_emails": true},
+	})
+	if err := svc.PatchPreferences(ctx, accountID, patch); err != nil {
+		t.Fatalf("patch: %v", err)
+	}
+
+	got, _ := svc.GetPreferences(ctx, accountID)
+	if got.Language != "pt-BR" {
+		t.Errorf("Language perdida: %q", got.Language)
+	}
+	if got.Timezone != "America/Fortaleza" {
+		t.Errorf("Timezone perdida: %q", got.Timezone)
+	}
+	if !got.FocusMode {
+		t.Error("FocusMode perdido")
+	}
+}
+
 func mustRawJSON(t *testing.T, v map[string]any) map[string]json.RawMessage {
 	t.Helper()
 	out := map[string]json.RawMessage{}
