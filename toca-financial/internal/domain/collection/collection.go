@@ -52,9 +52,12 @@ type Collection struct {
 	Notes            string     `json:"notes,omitempty" bson:"notes,omitempty"`
 	// Judicial — metadados do processo judicial, presente quando a
 	// cobrança escalou para JUDICIAL (#448). Embutido no metadata JSONB.
-	Judicial  *JudicialProcess `json:"judicial,omitempty" bson:"judicial,omitempty"`
-	CreatedAt time.Time        `json:"created_at" bson:"created_at"`
-	UpdatedAt time.Time        `json:"updated_at" bson:"updated_at"`
+	Judicial *JudicialProcess `json:"judicial,omitempty" bson:"judicial,omitempty"`
+	// Guarantee — registro do acionamento da garantia locatícia,
+	// presente quando a cobrança escalou para GUARANTEE_ACTIVATED (#447).
+	Guarantee *GuaranteeActivation `json:"guarantee,omitempty" bson:"guarantee,omitempty"`
+	CreatedAt time.Time            `json:"created_at" bson:"created_at"`
+	UpdatedAt time.Time            `json:"updated_at" bson:"updated_at"`
 }
 
 // AddCharge adds a charge ID to the collection if not already present
@@ -163,4 +166,74 @@ func ValidateCNJ(s string) bool {
 		digits++
 	}
 	return digits == 20
+}
+
+// ── Acionamento de Garantia (#447) ──
+
+// GuaranteeType — modalidade da garantia locatícia acionada.
+type GuaranteeType string
+
+const (
+	GuaranteeTypeSeguroFianca GuaranteeType = "SEGURO_FIANCA"
+	GuaranteeTypeFiador       GuaranteeType = "FIADOR"
+	GuaranteeTypeCaucao       GuaranteeType = "CAUCAO"
+)
+
+// ValidGuaranteeType reporta se t é uma modalidade de garantia conhecida.
+func ValidGuaranteeType(t GuaranteeType) bool {
+	switch t {
+	case GuaranteeTypeSeguroFianca, GuaranteeTypeFiador, GuaranteeTypeCaucao:
+		return true
+	}
+	return false
+}
+
+// GuaranteeActivationStatus — estágio do acionamento da garantia.
+type GuaranteeActivationStatus string
+
+const (
+	GuaranteeStatusRequested GuaranteeActivationStatus = "REQUESTED" // acionamento aberto
+	GuaranteeStatusAccepted  GuaranteeActivationStatus = "ACCEPTED"  // garantidor aceitou
+	GuaranteeStatusRejected  GuaranteeActivationStatus = "REJECTED"  // acionamento recusado
+	GuaranteeStatusPaid      GuaranteeActivationStatus = "PAID"      // valor recuperado
+	GuaranteeStatusCancelled GuaranteeActivationStatus = "CANCELLED" // acionamento cancelado
+)
+
+// ValidGuaranteeActivationStatus reporta se s é um status reconhecido.
+func ValidGuaranteeActivationStatus(s GuaranteeActivationStatus) bool {
+	switch s {
+	case GuaranteeStatusRequested, GuaranteeStatusAccepted, GuaranteeStatusRejected,
+		GuaranteeStatusPaid, GuaranteeStatusCancelled:
+		return true
+	}
+	return false
+}
+
+// IsTerminal reporta se o acionamento chegou a um estado final — não há
+// mais transições de status esperadas.
+func (s GuaranteeActivationStatus) IsTerminal() bool {
+	switch s {
+	case GuaranteeStatusAccepted, GuaranteeStatusRejected, GuaranteeStatusPaid, GuaranteeStatusCancelled:
+		return true
+	}
+	return false
+}
+
+// GuaranteeActivation — registro do acionamento da garantia locatícia,
+// disparado quando a inadimplência ultrapassa o limite (#447). Relação
+// 1:1 com a Collection; embutido no metadata JSONB, sem tabela própria.
+type GuaranteeActivation struct {
+	Type   GuaranteeType             `json:"type" bson:"type"`
+	Amount float64                   `json:"amount" bson:"amount"` // valor acionado
+	Reason string                    `json:"reason,omitempty" bson:"reason,omitempty"`
+	Status GuaranteeActivationStatus `json:"status" bson:"status"`
+	// InsurerName / InsurerProtocol / InsurerResponse — preenchidos
+	// quando a garantia é Seguro Fiança (o adaptador da seguradora
+	// responde com protocolo). Para Fiador/Caução ficam vazios.
+	InsurerName     string     `json:"insurer_name,omitempty" bson:"insurer_name,omitempty"`
+	InsurerProtocol string     `json:"insurer_protocol,omitempty" bson:"insurer_protocol,omitempty"`
+	InsurerResponse string     `json:"insurer_response,omitempty" bson:"insurer_response,omitempty"`
+	RequestedAt     time.Time  `json:"requested_at" bson:"requested_at"`
+	ResolvedAt      *time.Time `json:"resolved_at,omitempty" bson:"resolved_at,omitempty"`
+	UpdatedAt       time.Time  `json:"updated_at" bson:"updated_at"`
 }
