@@ -16,11 +16,15 @@ import (
 // exercitam os demais métodos.
 type fiscalRepoStub struct {
 	dimobByYear  *fiscal.DimobReport
+	createdDimob *fiscal.DimobReport
 	savedDimob   *fiscal.DimobReport
 	updatedDimob *fiscal.DimobReport
 }
 
-func (f *fiscalRepoStub) CreateDimob(ctx context.Context, d *fiscal.DimobReport) error { return nil }
+func (f *fiscalRepoStub) CreateDimob(ctx context.Context, d *fiscal.DimobReport) error {
+	f.createdDimob = d
+	return nil
+}
 func (f *fiscalRepoStub) GetDimobByID(ctx context.Context, tenantID, id string) (*fiscal.DimobReport, error) {
 	return nil, nil
 }
@@ -220,8 +224,8 @@ func TestGenerateDimob_StoresDeclarante(t *testing.T) {
 	if report.DeclaranteCNPJ != "11.222.333/0001-81" {
 		t.Errorf("DeclaranteCNPJ = %q", report.DeclaranteCNPJ)
 	}
-	if repo.savedDimob == nil || repo.savedDimob.DeclaranteNome != "Imobiliária Modelo Ltda" {
-		t.Error("declarante não foi persistida via SaveDimob")
+	if repo.createdDimob == nil || repo.createdDimob.DeclaranteNome != "Imobiliária Modelo Ltda" {
+		t.Error("declarante não foi persistida via CreateDimob")
 	}
 }
 
@@ -235,5 +239,21 @@ func TestGenerateDimob_RegenPreservesDeclarante(t *testing.T) {
 	}
 	if report.DeclaranteCNPJ != "11.222.333/0001-81" {
 		t.Errorf("regerar sem CNPJ deveria preservar o existente, veio %q", report.DeclaranteCNPJ)
+	}
+}
+
+func TestGenerateDimob_NewReportPersistsViaCreate(t *testing.T) {
+	// Regressão: relatório novo precisa ser INSERT (CreateDimob). Antes
+	// o caminho usava SaveDimob — que é UPDATE e não persiste linha nova.
+	repo := &fiscalRepoStub{} // sem report existente
+	svc := NewFiscalService(repo)
+	if _, err := svc.GenerateDimob(context.Background(), "tenant-1", 2025, "11.222.333/0001-81", "Imob"); err != nil {
+		t.Fatalf("GenerateDimob: %v", err)
+	}
+	if repo.createdDimob == nil {
+		t.Error("relatório novo deveria ser persistido via CreateDimob")
+	}
+	if repo.updatedDimob != nil {
+		t.Error("relatório novo não deveria chamar UpdateDimob")
 	}
 }
