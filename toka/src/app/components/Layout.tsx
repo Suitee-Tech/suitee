@@ -48,6 +48,7 @@ import { useGlobalSearch } from "../hooks/useGlobalSearch";
 import { AIChat } from "./ai/AIChat";
 import { NotificationBell } from "./NotificationBell";
 import { AcceptLeadModal } from "./AcceptLeadModal";
+import { TermsAcceptanceModal } from "./TermsAcceptanceModal";
 import { usePermissionsContext } from "../../lib/permissions/PermissionsContext";
 import { getEnv } from "../../lib/runtime-env";
 export { getMediaUrl } from "../lib/media";
@@ -609,6 +610,10 @@ export function Layout() {
                 usuário logado. Não interfere no Outlet (modal portalizado)
                 e fica disponível em qualquer página. */}
             <AcceptLeadModal />
+            {/* LGPD #477 — re-aceite obrigatório quando TermsVersion
+                diferente da aceita. Bloqueante; oferece logout como
+                escape. Mesmo padrão do portal cliente. */}
+            <TermsAcceptanceModal policyPath="/privacy" onLogout={logout} />
             <Outlet />
             
             {/* AI Scanning Overlay - Sophisticated Aurora/Apple Intelligence Style */}
