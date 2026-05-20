@@ -22,6 +22,9 @@ const (
 	LeadStatusNegotiation       LeadStatus = "NEGOTIATION"
 	LeadStatusConverted         LeadStatus = "CONVERTED"
 	LeadStatusLost              LeadStatus = "LOST"
+	// LeadStatusDisqualified — lead sem potencial, desqualificado
+	// formalmente pelo corretor com um motivo registrado (#429).
+	LeadStatusDisqualified LeadStatus = "DISQUALIFIED"
 )
 
 type LeadSource string
