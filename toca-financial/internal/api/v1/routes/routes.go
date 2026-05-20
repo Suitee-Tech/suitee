@@ -267,6 +267,8 @@ func SetupRouter(
 		collections.GET("/:id", auth.RequirePermission(permissionProvider, "charges:read"), collectionHandler.GetByID)
 		collections.PUT("/:id", auth.RequirePermission(permissionProvider, "charges:write"), collectionHandler.Update)
 		collections.POST("/:id/actions", auth.RequirePermission(permissionProvider, "charges:write"), collectionHandler.AddAction)
+		collections.POST("/:id/judicial", auth.RequirePermission(permissionProvider, "charges:write"), collectionHandler.SetJudicial)
+		collections.GET("/:id/judicial", auth.RequirePermission(permissionProvider, "charges:read"), collectionHandler.GetJudicial)
 	}
 
 	delinquency := secured.Group("/delinquency")
