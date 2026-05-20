@@ -303,6 +303,15 @@ func (s *LeadSLAService) CheckFirstContactSLAViolations(ctx context.Context) err
 			continue
 		}
 		for _, l := range leads {
+			// Defesa em profundidade: o filtro primário vive na query
+			// ListFirstContactSLABreaches. Guardamos aqui também — um lead
+			// já notificado (FirstContactSLAViolatedAt setado) ou nunca
+			// atribuído (AssignedAt zero) jamais re-dispara o evento, mesmo
+			// que a query regrida. Sem isto, #427 reabre a enxurrada de
+			// notificações repetidas com horas de atraso infladas.
+			if l.FirstContactSLAViolatedAt != nil || l.AssignedAt.IsZero() {
+				continue
+			}
 			now := time.Now()
 			l.FirstContactSLAViolatedAt = &now
 			if err := s.leadRepo.Update(tenantCtx, l); err != nil {

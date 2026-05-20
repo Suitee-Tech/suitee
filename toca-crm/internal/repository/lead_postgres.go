@@ -811,21 +811,17 @@ func (r *leadPostgresRepository) ListForSLARedirect(ctx context.Context, tenantI
 // Status terminal (CONVERTED, LOST) excluído. Ordenado por AssignedAt
 // ascendente para que os mais antigos sejam processados primeiro
 // (mais críticos pro time de atendimento).
+//
+// ATENÇÃO: lead.Lead só tem tags `bson`, então json.Marshal usa o NOME
+// do campo Go como chave JSONB (PascalCase) — não a forma snake_case da
+// tag bson. Os filtros abaixo precisam usar 'FirstContactSLAViolatedAt'
+// e 'AssignedAt'. Usar a chave errada torna o filtro de idempotência um
+// no-op e o worker re-notifica o mesmo lead a cada tick (#427 flood).
 func (r *leadPostgresRepository) ListFirstContactSLABreaches(ctx context.Context, tenantID string, cutoff time.Time, limit int64) ([]*lead.Lead, error) {
 	if limit <= 0 {
 		limit = 50
 	}
 
-	// metadata é o lead serializado com encoding/json. lead.Lead só tem
-	// tags `bson:` — encoding/json as ignora, então as chaves do JSONB são
-	// os nomes dos campos Go em PascalCase (AssignedAt, FirstContactAt,
-	// FirstContactSLAViolatedAt, Status). Filtrar idempotência por
-	// snake_case casa com chave inexistente: o predicado vira no-op e cada
-	// lead já violado é re-detectado/re-notificado a cada tick do worker.
-	//
-	// AssignedAt > epoch descarta o time.Time zero ("0001-01-01T00:00:00Z",
-	// que encoding/json serializa porque o omitempty é só da tag bson):
-	// lead nunca atribuído não tem SLA de primeiro contato.
 	rows, err := r.db.QueryServiceRows(ctx, `
 		SELECT metadata
 		FROM crm.leads
@@ -833,7 +829,7 @@ func (r *leadPostgresRepository) ListFirstContactSLABreaches(ctx context.Context
 		  AND deleted_at IS NULL
 		  AND (metadata->>'AssignedAt') IS NOT NULL
 		  AND (metadata->>'AssignedAt') != ''
-		  AND (metadata->>'AssignedAt')::timestamptz > 'epoch'::timestamptz
+		  AND (metadata->>'AssignedAt') != '0001-01-01T00:00:00Z'
 		  AND (metadata->>'FirstContactAt') IS NULL
 		  AND (metadata->>'FirstContactSLAViolatedAt') IS NULL
 		  AND (metadata->>'Status') NOT IN ('CONVERTED', 'LOST')

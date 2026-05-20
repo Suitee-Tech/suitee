@@ -85,6 +85,26 @@ export const formatCpf = (value: string) => {
   return out;
 };
 
+// Documento combinado CPF/CNPJ — para campos de "documento" de uma
+// pessoa que pode ser física (CPF, ≤11 dígitos) ou jurídica (CNPJ, 14
+// dígitos), como as partes de um negócio. Limita a 14 dígitos.
+export const parseCpfCnpj = (value: string) => onlyDigits(value).slice(0, 14);
+
+// Aplica a máscara de CPF até 11 dígitos e a de CNPJ a partir daí, para
+// que o usuário possa digitar qualquer um dos dois no mesmo campo.
+export const formatCpfCnpj = (value: string) => {
+  const digits = parseCpfCnpj(value);
+  return digits.length <= 11 ? formatCpf(digits) : formatCnpj(digits);
+};
+
+// Valida o documento como CPF OU CNPJ (≤11 dígitos → CPF, senão CNPJ).
+// Reaproveita isValidCpf/isValidCnpj — same-digit e DV inválido são
+// rejeitados. String vazia é inválida; o caller decide obrigatoriedade.
+export const isValidCpfCnpj = (value: string): boolean => {
+  const digits = onlyDigits(value);
+  return digits.length <= 11 ? isValidCpf(digits) : isValidCnpj(digits);
+};
+
 // Extracts the 10-11 dígitos canônicos (DDD + número) de qualquer formato
 // brasileiro de telefone. Tolerante a country code: "+5511999999999" e
 // "5511999999999" são reduzidos a "11999999999" antes do slice — evita
