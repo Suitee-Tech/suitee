@@ -14,6 +14,7 @@ import (
 	"github.com/oginoino/toca/pkg/audit"
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/events/contracts"
+	"github.com/oginoino/toca/pkg/pdf"
 	"github.com/oginoino/toca/pkg/storage"
 	"github.com/oginoino/toca/toca-ops/internal/domain/inspection"
 )
@@ -39,6 +40,9 @@ type InspectionService struct {
 	// storage é wirado via WithStorage. Quando nil, UploadFindingPhotos
 	// devolve erro claro — o resto do service segue funcionando.
 	storage storage.Service
+	// pdfRenderer é wirado via WithPDFRenderer (#435). Quando nil ou
+	// NoopRenderer, GenerateLaudoPDF devolve ErrPDFRendererUnavailable.
+	pdfRenderer pdf.Renderer
 }
 
 func NewInspectionService(repo inspection.Repository, eventBus events.EventBus) *InspectionService {
@@ -50,6 +54,14 @@ func NewInspectionService(repo inspection.Repository, eventBus events.EventBus) 
 // outro consumer hoje).
 func (s *InspectionService) WithStorage(st storage.Service) *InspectionService {
 	s.storage = st
+	return s
+}
+
+// WithPDFRenderer wires the HTML→PDF renderer usado pela geração de
+// laudo (#435). Opcional — sem ele, GenerateLaudoPDF falha com erro
+// descritivo e o operador continua podendo anexar ReportURL manual.
+func (s *InspectionService) WithPDFRenderer(r pdf.Renderer) *InspectionService {
+	s.pdfRenderer = r
 	return s
 }
 
