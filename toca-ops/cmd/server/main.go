@@ -17,6 +17,7 @@ import (
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/health"
 	pkgmw "github.com/oginoino/toca/pkg/middleware"
+	"github.com/oginoino/toca/pkg/pdf"
 	"github.com/oginoino/toca/pkg/storage"
 	"github.com/oginoino/toca/toca-ops/internal/api/v1/routes"
 	"github.com/oginoino/toca/toca-ops/internal/repository"
@@ -80,6 +81,17 @@ func main() {
 	} else {
 		inspectionService.WithStorage(storageService)
 		log.Println("Storage configured for inspection photo uploads")
+	}
+	// Issue #435 — wire renderer de PDF para gerar laudo de vistoria.
+	// Sem GOTENBERG_URL, NewRendererFromEnv devolve NoopRenderer e
+	// GenerateLaudoPDF falha com erro descritivo (503) — operador
+	// continua podendo anexar laudo manual.
+	pdfRenderer := pdf.NewRendererFromEnv()
+	inspectionService.WithPDFRenderer(pdfRenderer)
+	if pdfRenderer.Available() {
+		log.Println("PDF renderer configured (laudo generation enabled)")
+	} else {
+		log.Println("GOTENBERG_URL not set; laudo PDF generation disabled (manual ReportURL still works)")
 	}
 	ticketService := service.NewTicketService(ticketRepo, eventBus)
 
