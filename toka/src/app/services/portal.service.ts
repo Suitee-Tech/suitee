@@ -335,6 +335,25 @@ export interface PortalTransferListParams {
   offset?: number;
 }
 
+// ─────────────────────── Informes de Rendimentos ───────────────────────
+// Issue #419/#459 — Owner consulta o Informe de Rendimentos anual
+// (declaração para IR). Shape espelha toca-financial fiscal.Informe;
+// chega via `/client-portal/informes`, filtrado por account_id → leads.
+export interface PortalInforme {
+  id: string;
+  tenant_id: string;
+  year: number;
+  owner_id: string;
+  owner_name: string;
+  total_gross: number;
+  total_admin_fee: number;
+  total_net: number;
+  status: string;
+  pdf_url?: string;
+  generated_at?: string | null;
+  created_at: string;
+}
+
 export const portalService = {
   requestOtp: async (contact: string, method: 'email' | 'whatsapp' = 'email'): Promise<void> => {
     await portalApi.post('/auth/otp/request', { contact, method });
@@ -438,6 +457,21 @@ export const portalService = {
     // mas para evitar acoplar isso aqui, usamos URL relativa que o
     // browser resolverá com a origin atual + prefixo /api/v1.
     return `/api/v1/client-portal/transfers/${transferId}/receipt`;
+  },
+
+  // Issue #419/#459 — Informes de Rendimentos do owner (declaração para
+  // IR). Backend resolve JWT.account_id → leads → owner_id. ?year opcional.
+  getMyInformes: async (year?: number): Promise<PortalInforme[]> => {
+    const response = await portalApi.get("/client-portal/informes", {
+      params: year ? { year } : undefined,
+    });
+    return unwrapPortalData<PortalInforme[]>(response);
+  },
+
+  // URL relativa do PDF do informe — mesmo padrão de
+  // getMyTransferReceiptUrl (caller baixa via fetch + blob).
+  getMyInformePdfUrl: (informeId: string): string => {
+    return `/api/v1/client-portal/informes/${informeId}/pdf`;
   },
 
   getDealMaintenance: async (id: string): Promise<PortalMaintenanceTicket[]> => {
