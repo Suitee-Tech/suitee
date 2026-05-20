@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/oginoino/toca/toca-financial/internal/domain/collection"
+	"github.com/oginoino/toca/toca-financial/internal/insurer"
 )
 
 // fakeCollectionRepo é um collection.RepositoryInterface de teste com
@@ -151,5 +152,118 @@ func TestSetJudicialProcess_RegisterPreservesCreatedAt(t *testing.T) {
 	}
 	if second.Judicial.Court != "Vara Y" {
 		t.Errorf("Court não atualizado: %q", second.Judicial.Court)
+	}
+}
+
+// fakeInsurer — adaptador de seguradora de teste com resposta configurável.
+type fakeInsurer struct {
+	accepted bool
+}
+
+func (fakeInsurer) Name() string { return "fake" }
+func (f fakeInsurer) Activate(ctx context.Context, req insurer.Request) (insurer.Result, error) {
+	return insurer.Result{
+		InsurerName: "fake-seguradora",
+		Protocol:    "PROT-123",
+		Message:     "acionamento recebido",
+		Accepted:    f.accepted,
+	}, nil
+}
+
+func TestActivateGuarantee_SeguroFiancaUsesInsurer(t *testing.T) {
+	coll := newJudicialTestCollection()
+	svc := NewCollectionService(&fakeCollectionRepo{stored: coll})
+
+	out, err := svc.ActivateGuarantee(context.Background(), "tenant-1", coll.ID, collection.GuaranteeTypeSeguroFianca, 8000, "inadimplência > 90 dias", "user-1")
+	if err != nil {
+		t.Fatalf("ActivateGuarantee: %v", err)
+	}
+	if out.Guarantee == nil {
+		t.Fatal("Guarantee não foi gravada na collection")
+	}
+	if out.Status != collection.StatusGuaranteeActivated {
+		t.Errorf("status da cobrança = %q, want GUARANTEE_ACTIVATED", out.Status)
+	}
+	// Sem WithInsurer → adaptador manual: protocolo pendente, REQUESTED.
+	if out.Guarantee.Status != collection.GuaranteeStatusRequested {
+		t.Errorf("status do acionamento = %q, want REQUESTED", out.Guarantee.Status)
+	}
+	if out.Guarantee.InsurerName == "" || out.Guarantee.InsurerResponse == "" {
+		t.Error("Seguro Fiança deveria preencher InsurerName/InsurerResponse via adaptador")
+	}
+}
+
+func TestActivateGuarantee_WithInsurerAccepted(t *testing.T) {
+	coll := newJudicialTestCollection()
+	svc := NewCollectionService(&fakeCollectionRepo{stored: coll}).WithInsurer(fakeInsurer{accepted: true})
+
+	out, err := svc.ActivateGuarantee(context.Background(), "tenant-1", coll.ID, collection.GuaranteeTypeSeguroFianca, 8000, "", "user-1")
+	if err != nil {
+		t.Fatalf("ActivateGuarantee: %v", err)
+	}
+	if out.Guarantee.Status != collection.GuaranteeStatusAccepted {
+		t.Errorf("seguradora aceitou → status = %q, want ACCEPTED", out.Guarantee.Status)
+	}
+	if out.Guarantee.InsurerProtocol != "PROT-123" {
+		t.Errorf("protocolo da seguradora = %q, want PROT-123", out.Guarantee.InsurerProtocol)
+	}
+}
+
+func TestActivateGuarantee_FiadorSkipsInsurer(t *testing.T) {
+	coll := newJudicialTestCollection()
+	svc := NewCollectionService(&fakeCollectionRepo{stored: coll})
+
+	out, err := svc.ActivateGuarantee(context.Background(), "tenant-1", coll.ID, collection.GuaranteeTypeFiador, 3000, "", "user-1")
+	if err != nil {
+		t.Fatalf("ActivateGuarantee: %v", err)
+	}
+	if out.Guarantee.InsurerName != "" || out.Guarantee.InsurerResponse != "" {
+		t.Error("Fiador não envolve seguradora — campos de insurer deveriam ficar vazios")
+	}
+	if out.Guarantee.Status != collection.GuaranteeStatusRequested {
+		t.Errorf("status do acionamento = %q, want REQUESTED", out.Guarantee.Status)
+	}
+}
+
+func TestActivateGuarantee_InvalidType(t *testing.T) {
+	coll := newJudicialTestCollection()
+	svc := NewCollectionService(&fakeCollectionRepo{stored: coll})
+	if _, err := svc.ActivateGuarantee(context.Background(), "tenant-1", coll.ID, collection.GuaranteeType("OUTRO"), 1000, "", "u"); !errors.Is(err, ErrInvalidGuarantee) {
+		t.Errorf("esperava ErrInvalidGuarantee para tipo inválido, veio %v", err)
+	}
+}
+
+func TestActivateGuarantee_NonPositiveAmount(t *testing.T) {
+	coll := newJudicialTestCollection()
+	svc := NewCollectionService(&fakeCollectionRepo{stored: coll})
+	if _, err := svc.ActivateGuarantee(context.Background(), "tenant-1", coll.ID, collection.GuaranteeTypeCaucao, 0, "", "u"); !errors.Is(err, ErrInvalidGuarantee) {
+		t.Errorf("esperava ErrInvalidGuarantee para valor zero, veio %v", err)
+	}
+}
+
+func TestUpdateGuaranteeStatus_TerminalSetsResolvedAt(t *testing.T) {
+	coll := newJudicialTestCollection()
+	svc := NewCollectionService(&fakeCollectionRepo{stored: coll})
+
+	if _, err := svc.ActivateGuarantee(context.Background(), "tenant-1", coll.ID, collection.GuaranteeTypeCaucao, 3000, "", "u"); err != nil {
+		t.Fatalf("ActivateGuarantee: %v", err)
+	}
+	out, err := svc.UpdateGuaranteeStatus(context.Background(), "tenant-1", coll.ID, collection.GuaranteeStatusPaid, "valor recuperado da caução", "u")
+	if err != nil {
+		t.Fatalf("UpdateGuaranteeStatus: %v", err)
+	}
+	if out.Guarantee.Status != collection.GuaranteeStatusPaid {
+		t.Errorf("status do acionamento = %q, want PAID", out.Guarantee.Status)
+	}
+	if out.Guarantee.ResolvedAt == nil {
+		t.Error("status terminal (PAID) deveria preencher ResolvedAt")
+	}
+}
+
+func TestUpdateGuaranteeStatus_NoActivation(t *testing.T) {
+	coll := newJudicialTestCollection()
+	svc := NewCollectionService(&fakeCollectionRepo{stored: coll})
+	if _, err := svc.UpdateGuaranteeStatus(context.Background(), "tenant-1", coll.ID, collection.GuaranteeStatusPaid, "", "u"); !errors.Is(err, ErrInvalidGuarantee) {
+		t.Errorf("esperava ErrInvalidGuarantee quando não há acionamento, veio %v", err)
 	}
 }

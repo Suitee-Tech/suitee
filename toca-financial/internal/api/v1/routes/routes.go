@@ -93,8 +93,12 @@ func SetupRouter(
 	transferRepo := repository.NewTransferPostgresRepository(pgDB)
 
 	// FiscalService usa o repositório de transfers para reconstruir, a
-	// partir dos repasses, as operações de locação do TXT da DIMOB (#418).
-	fiscalService := service.NewFiscalService(fiscalRepo).WithTransferLister(transferRepo)
+	// partir dos repasses, as operações de locação do TXT da DIMOB (#418)
+	// e os totais anuais por proprietário dos informes (#419);
+	// WithCrmClient resolve o nome do proprietário.
+	fiscalService := service.NewFiscalService(fiscalRepo).
+		WithTransferLister(transferRepo).
+		WithCrmClient(clients.NewCrmClient())
 	fiscalHandler := handlers.NewFiscalHandler(fiscalService)
 
 	// WithEventBus habilita publicação de transfer.processed (#461) —
@@ -117,6 +121,10 @@ func SetupRouter(
 	// Portal-scoped charges (#460) — gate por account_id via crossRepo.
 	// Compartilha o chargeService usado pelo handler admin.
 	portalChargeHandler := handlers.NewPortalChargeHandler(chargeService, crossRepo)
+
+	// Portal-scoped informes (#419/#459) — owner consulta e baixa o
+	// próprio Informe de Rendimentos. Mesmo guard LGPD por account_id.
+	portalInformeHandler := handlers.NewPortalInformeHandler(fiscalService, crossRepo)
 
 	collectionRepo := repository.NewCollectionPostgresRepository(pgDB)
 	collectionService := service.NewCollectionService(collectionRepo)
@@ -171,6 +179,11 @@ func SetupRouter(
 		// locações. Filtragem por leads do account_id evita vazamento.
 		clientPortal.GET("/charges", portalChargeHandler.ListMine)
 		clientPortal.GET("/charges/:id", portalChargeHandler.GetMine)
+
+		// Portal informes (#419/#459) — owner consulta e baixa o próprio
+		// Informe de Rendimentos (declaração para IR).
+		clientPortal.GET("/informes", portalInformeHandler.ListMine)
+		clientPortal.GET("/informes/:id/pdf", portalInformeHandler.DownloadMine)
 	}
 
 	secured := v1.Group("")
@@ -273,6 +286,9 @@ func SetupRouter(
 		collections.POST("/:id/actions", auth.RequirePermission(permissionProvider, "charges:write"), collectionHandler.AddAction)
 		collections.POST("/:id/judicial", auth.RequirePermission(permissionProvider, "charges:write"), collectionHandler.SetJudicial)
 		collections.GET("/:id/judicial", auth.RequirePermission(permissionProvider, "charges:read"), collectionHandler.GetJudicial)
+		collections.POST("/:id/guarantee", auth.RequirePermission(permissionProvider, "charges:write"), collectionHandler.ActivateGuarantee)
+		collections.GET("/:id/guarantee", auth.RequirePermission(permissionProvider, "charges:read"), collectionHandler.GetGuarantee)
+		collections.PUT("/:id/guarantee/status", auth.RequirePermission(permissionProvider, "charges:write"), collectionHandler.UpdateGuaranteeStatus)
 	}
 
 	delinquency := secured.Group("/delinquency")
@@ -299,6 +315,7 @@ func SetupRouter(
 		fiscal.GET("/nfse", auth.RequirePermission(permissionProvider, "fiscal:read"), fiscalHandler.ListNfse)
 		fiscal.POST("/nfse", auth.RequirePermission(permissionProvider, "fiscal:generate"), fiscalHandler.IssueNfse)
 		fiscal.GET("/informes", auth.RequirePermission(permissionProvider, "fiscal:read"), fiscalHandler.ListInformes)
+		fiscal.GET("/informes/:id/pdf", auth.RequirePermission(permissionProvider, "fiscal:read"), fiscalHandler.DownloadInformePDF)
 		fiscal.POST("/informes/generate", auth.RequirePermission(permissionProvider, "fiscal:generate"), fiscalHandler.GenerateInformes)
 		fiscal.GET("/reports", auth.RequirePermission(permissionProvider, "fiscal:read"), fiscalHandler.ListReports)
 		fiscal.GET("/reports/:id/download", auth.RequirePermission(permissionProvider, "fiscal:read"), fiscalHandler.DownloadReport)

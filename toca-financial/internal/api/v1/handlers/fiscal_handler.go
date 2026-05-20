@@ -331,6 +331,41 @@ func (h *FiscalHandler) GenerateInformes(c *gin.Context) {
 	response.Created(c, "Informes generated successfully", informes)
 }
 
+// DownloadInformePDF godoc
+// @Summary      Download informe de rendimentos PDF
+// @Description  Generates and streams an owner's income report (informe de rendimentos) as a PDF
+// @Tags         fiscal
+// @Produce      application/pdf
+// @Security     BearerAuth
+// @Param        id path string true "Informe ID"
+// @Success      200  {file}  binary
+// @Failure      403  {object}  response.Response
+// @Failure      404  {object}  response.Response
+// @Failure      500  {object}  response.Response
+// @Router       /fiscal/informes/{id}/pdf [get]
+func (h *FiscalHandler) DownloadInformePDF(c *gin.Context) {
+	tenantID, err := context.GetTenantID(c.Request.Context())
+	if err != nil {
+		response.Forbidden(c, "tenant context required")
+		return
+	}
+
+	informe, err := h.service.GetInformeByID(c.Request.Context(), tenantID, c.Param("id"))
+	if err != nil || informe == nil {
+		response.NotFound(c, "informe not found")
+		return
+	}
+
+	pdf, err := service.RenderInformePDF(informe)
+	if err != nil {
+		response.InternalServerError(c, err.Error())
+		return
+	}
+
+	c.Header("Content-Disposition", "inline; filename=\"informe-rendimentos-"+strconv.Itoa(informe.Year)+".pdf\"")
+	c.Data(http.StatusOK, "application/pdf", pdf)
+}
+
 // ── Report History ──
 
 // ListReports godoc
