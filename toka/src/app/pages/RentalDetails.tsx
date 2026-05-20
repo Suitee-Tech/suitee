@@ -8,6 +8,7 @@ import { maintenanceService, type MaintenanceTicket } from "../services/maintena
 import { unwrapApiData } from "../services/api";
 import { useCRM } from "../context/CRMContext";
 import { EmptyState } from "../components/ui/EmptyState";
+import { Button } from "../components/ui/button";
 import { formatCurrencyBRL0 } from "../utils/format";
 
 /**
@@ -74,12 +75,9 @@ export function RentalDetails() {
     return (
       <div className="p-8 text-center text-muted-foreground">
         <p>Locação não encontrada.</p>
-        <button
-          onClick={() => navigate(-1)}
-          className="mt-4 px-4 py-2 bg-primary-600 text-white rounded-lg hover:bg-primary-700 transition-colors"
-        >
+        <Button onClick={() => navigate(-1)} className="mt-4">
           Voltar
-        </button>
+        </Button>
       </div>
     );
   }
@@ -101,13 +99,15 @@ export function RentalDetails() {
       <div className="flex-none px-6 py-4 lg:px-8 border-b border-border bg-card sticky top-0 z-20">
         <div className="flex items-center justify-between gap-4">
           <div className="flex items-center gap-3 min-w-0">
-            <button
+            <Button
+              variant="ghost"
+              size="icon"
               onClick={() => navigate(-1)}
-              className="p-2 text-muted-foreground hover:bg-muted rounded-lg transition-colors shrink-0"
+              className="shrink-0"
               aria-label="Voltar"
             >
               <ArrowLeft className="w-5 h-5" />
-            </button>
+            </Button>
             <div className="min-w-0">
               <h1 className="text-xl font-bold text-foreground truncate">
                 Locação #{rental.id.slice(0, 8)}

@@ -52,6 +52,7 @@ import { clsx } from "clsx";
 import { motion, AnimatePresence } from "motion/react";
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend } from "recharts";
 import { EmptyState } from "../components/ui/EmptyState";
+import { Button } from "../components/ui/button";
 import { useCRM } from "../context/CRMContext";
 import { Contract, ContractStatus } from "../types";
 import { NovaCobrancaModal, NovoRepasseModal } from "../components/RentalCreateModals";
@@ -1373,32 +1374,34 @@ export function Rentals() {
  </div>
  </div>
  <div className="flex justify-end pt-3">
- <button
+ <Button
+ variant="outline"
  onClick={handleSaveContractRates}
- disabled={updateContractRatesMutation.isPending}
- className="px-4 py-2 bg-card border border-border text-foreground text-sm font-medium rounded-lg hover:bg-muted transition-colors disabled:opacity-60 disabled:cursor-not-allowed flex items-center gap-2"
+ loading={updateContractRatesMutation.isPending}
+ loadingText="Salvando taxas…"
  >
- <Percent className="w-4 h-4" /> {updateContractRatesMutation.isPending ? 'Salvando taxas…' : 'Salvar Taxas no Contrato'}
- </button>
+ <Percent className="w-4 h-4" /> Salvar Taxas no Contrato
+ </Button>
  </div>
  </section>
  <div className="flex justify-between items-center pt-4 gap-3">
- <button
+ <Button
+ variant="outline"
  onClick={handleGenerateCharges}
- disabled={!rentalChargeConfig || generateRentalChargesMutation.isPending}
- className="px-4 py-2 bg-card border border-border text-foreground text-sm font-medium rounded-lg hover:bg-muted transition-colors disabled:opacity-60 disabled:cursor-not-allowed flex items-center gap-2"
+ loading={generateRentalChargesMutation.isPending}
+ loadingText="Gerando…"
+ disabled={!rentalChargeConfig}
  >
- <Receipt className="w-4 h-4" /> {generateRentalChargesMutation.isPending ? 'Gerando…' : 'Gerar Cobranças'}
- </button>
- <button
+ <Receipt className="w-4 h-4" /> Gerar Cobranças
+ </Button>
+ <Button
  onClick={handleSaveChargeConfig}
- disabled={chargeConfigLocked || createRentalChargeConfigMutation.isPending || updateRentalChargeConfigMutation.isPending}
- className="px-6 py-2 bg-primary-600 text-white text-sm font-medium rounded-lg hover:bg-primary-700 transition-colors shadow-sm disabled:opacity-60 disabled:cursor-not-allowed"
+ loading={createRentalChargeConfigMutation.isPending || updateRentalChargeConfigMutation.isPending}
+ loadingText="Salvando…"
+ disabled={chargeConfigLocked}
  >
- {createRentalChargeConfigMutation.isPending || updateRentalChargeConfigMutation.isPending
- ? 'Salvando…'
- : rentalChargeConfig ? 'Atualizar Configuração' : 'Criar Configuração'}
- </button>
+ {rentalChargeConfig ? 'Atualizar Configuração' : 'Criar Configuração'}
+ </Button>
  </div>
  </div>
  )}
@@ -1409,10 +1412,11 @@ export function Rentals() {
  <h3 className="text-base font-bold text-foreground">Pagamento Automático</h3>
  <p className="text-sm text-muted-foreground">Ative o débito automático para cada conta vinculada e registre a forma de pagamento (débito em conta, cartão recorrente, etc.).</p>
  </div>
- <button
+ <Button
+ variant="outline"
  onClick={() => setActiveModal('vincularConta')}
- className="px-3 py-2 bg-card border border-border text-foreground text-sm font-medium rounded-lg hover:bg-muted transition-colors flex items-center gap-2 shrink-0"
- ><Plus className="w-4 h-4" /> Nova Conta</button>
+ className="shrink-0"
+ ><Plus className="w-4 h-4" /> Nova Conta</Button>
  </div>
 
  {utilityAccounts.length === 0 ? (
@@ -1476,13 +1480,14 @@ export function Rentals() {
  account.auto_pay_enabled ? "translate-x-6" : "translate-x-1"
  )} />
  </button>
- <button
+ <Button
+ variant="outline"
+ size="sm"
  onClick={() => {
  setEditingPaymentForAccount(account.id);
  setPaymentMethodDraft(account.payment_method ?? "");
  }}
- className="px-3 py-2 border border-border text-foreground text-xs font-medium rounded-lg hover:bg-muted flex items-center gap-2 transition-colors"
- ><Settings className="w-3.5 h-3.5" /> Configurar</button>
+ ><Settings className="w-3.5 h-3.5" /> Configurar</Button>
  </div>
  </div>
 
@@ -1497,14 +1502,18 @@ export function Rentals() {
  className="w-full px-3 py-2 bg-card border border-border rounded-xl text-sm focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none transition-all"
  />
  <div className="flex justify-end gap-2">
- <button
+ <Button
+ variant="ghost"
+ size="sm"
  onClick={() => {
  setEditingPaymentForAccount(null);
  setPaymentMethodDraft("");
  }}
- className="px-3 py-1.5 text-xs font-medium text-muted-foreground hover:text-foreground rounded-lg hover:bg-muted transition-colors"
- >Cancelar</button>
- <button
+ >Cancelar</Button>
+ <Button
+ size="sm"
+ loading={updateUtilityAccountMutation.isPending}
+ loadingText="Salvando…"
  onClick={() => {
  updateUtilityAccountMutation.mutate(
  {
@@ -1519,9 +1528,7 @@ export function Rentals() {
  }
  );
  }}
- disabled={updateUtilityAccountMutation.isPending}
- className="px-3 py-1.5 bg-primary-600 text-white text-xs font-medium rounded-lg hover:bg-primary-700 transition-colors disabled:opacity-60 disabled:cursor-not-allowed"
- >{updateUtilityAccountMutation.isPending ? 'Salvando…' : 'Salvar'}</button>
+ >Salvar</Button>
  </div>
  </div>
  )}
@@ -1547,23 +1554,23 @@ export function Rentals() {
  <p className="text-sm text-muted-foreground">Regras que disparam lembretes automaticamente todo dia conforme o vencimento das cobranças. Compartilhadas entre todos os contratos da organização.</p>
  </div>
  <div className="flex items-center gap-2 shrink-0">
- <button
+ <Button
+ variant="outline"
  onClick={() => {
    const ok = typeof window !== 'undefined'
      ? window.confirm("Executar a régua agora? Vai avaliar todas as regras ativas e disparar lembretes para as cobranças que dão match hoje.")
      : true;
    if (ok) runRemindersNowMutation.mutate();
  }}
- disabled={runRemindersNowMutation.isPending}
- className="px-3 py-2 bg-card border border-border text-foreground text-sm font-medium rounded-lg hover:bg-muted transition-colors flex items-center gap-2 disabled:opacity-60 disabled:cursor-not-allowed"
- ><TrendingUp className="w-4 h-4" /> {runRemindersNowMutation.isPending ? 'Executando…' : 'Rodar Agora'}</button>
- <button
+ loading={runRemindersNowMutation.isPending}
+ loadingText="Executando…"
+ ><TrendingUp className="w-4 h-4" /> Rodar Agora</Button>
+ <Button
  onClick={() => {
    setEditingRule(null);
    setReminderRuleModalOpen(true);
  }}
- className="px-4 py-2 bg-primary-600 text-white text-sm font-medium rounded-lg hover:bg-primary-700 transition-colors flex items-center gap-2"
- ><Plus className="w-4 h-4" /> Nova Regra</button>
+ ><Plus className="w-4 h-4" /> Nova Regra</Button>
  </div>
  </div>
 
@@ -1620,15 +1627,19 @@ export function Rentals() {
  )} />
  </button>
  <div className="flex items-center gap-2 mt-4">
- <button
+ <Button
+ variant="ghost"
+ size="icon"
  onClick={() => {
    setEditingRule(rule);
    setReminderRuleModalOpen(true);
  }}
- className="p-1.5 text-muted-foreground hover:text-primary-700"
+ className="size-8 text-muted-foreground hover:text-primary-700"
  title="Editar"
- ><Settings className="w-4 h-4" /></button>
- <button
+ ><Settings className="w-4 h-4" /></Button>
+ <Button
+ variant="ghost"
+ size="icon"
  onClick={() => {
    const ok = typeof window !== 'undefined'
      ? window.confirm(`Remover a regra "${rule.name}"?`)
@@ -1636,9 +1647,9 @@ export function Rentals() {
    if (ok) deleteReminderRuleMutation.mutate(rule.id);
  }}
  disabled={deleteReminderRuleMutation.isPending}
- className="p-1.5 text-status-critical hover:text-status-critical disabled:opacity-60"
+ className="size-8 text-status-critical hover:text-status-critical"
  title="Remover"
- ><Trash2 className="w-4 h-4" /></button>
+ ><Trash2 className="w-4 h-4" /></Button>
  </div>
  </div>
  </div>
@@ -1698,14 +1709,15 @@ export function Rentals() {
  </div>
  </div>
  <div className="flex gap-4 pt-4">
- <button onClick={() => setActiveModal('none')} className="flex-1 py-3 bg-card border border-border text-foreground font-bold rounded-xl hover:bg-muted transition-colors">Cancelar</button>
- <button
+ <Button variant="outline" onClick={() => setActiveModal('none')} className="flex-1">Cancelar</Button>
+ <Button
  onClick={handleApplyReajuste}
- disabled={adjustContractMutation.isPending}
- className="flex-1 py-3 bg-primary-600 text-white font-bold rounded-xl hover:bg-primary-700 transition-colors shadow-md disabled:opacity-60 disabled:cursor-not-allowed"
+ loading={adjustContractMutation.isPending}
+ loadingText="Aplicando…"
+ className="flex-1"
  >
- {adjustContractMutation.isPending ? 'Aplicando…' : 'Aplicar Reajuste'}
- </button>
+ Aplicar Reajuste
+ </Button>
  </div>
  </div>
  )}
@@ -1839,7 +1851,7 @@ export function Rentals() {
  <div className="bg-card rounded-2xl border border-border p-6 shadow-sm">
  <div className="flex items-center justify-between mb-6">
  <h3 className="text-base font-bold text-foreground flex items-center gap-2"><BarChart3 className="w-5 h-5 text-primary-600" /> Fluxo Financeiro - Ultimos 6 meses</h3>
- <button className="px-3 py-1.5 text-xs font-bold text-muted-foreground bg-muted border border-border rounded-lg hover:bg-muted transition-colors flex items-center gap-1.5"><Download className="w-3.5 h-3.5" /> Exportar</button>
+ <Button variant="outline" size="sm"><Download className="w-3.5 h-3.5" /> Exportar</Button>
  </div>
  <RC height={280}>
  <BarChart data={financialHistory} barGap={4}>
@@ -1860,7 +1872,7 @@ export function Rentals() {
  <div className="p-6 border-b border-border bg-muted/50">
  <h3 className="text-base font-bold text-foreground flex items-center gap-2"><Wallet className="w-5 h-5 text-primary-600" /> Resumo de Pagamentos Recentes</h3>
  </div>
- <div className="divide-y divide-slate-100">
+ <div className="divide-y divide-border">
  {charges.filter(c => c.status === 'Pago').slice(0, 5).map(charge => (
  <div key={charge.id} className="flex items-center justify-between px-6 py-4 hover:bg-muted/50 transition-colors">
  <div className="flex items-center gap-4">
@@ -1887,10 +1899,9 @@ export function Rentals() {
  <h3 className="text-base font-bold text-foreground">Contas de Consumo Vinculadas</h3>
  <p className="text-sm text-muted-foreground mt-1">Gerencie todas as contas de consumo associadas a este contrato</p>
  </div>
- <button
+ <Button
    onClick={() => setActiveModal('vincularConta')}
-   className="px-4 py-2 bg-primary-600 text-white text-sm font-bold rounded-lg hover:bg-primary-700 transition-colors shadow-sm flex items-center gap-2"
- ><Plus className="w-4 h-4" /> Vincular Conta</button>
+ ><Plus className="w-4 h-4" /> Vincular Conta</Button>
  </div>
 
  {/* Summary Cards */}
@@ -1963,12 +1974,14 @@ export function Rentals() {
  <p className="text-[10px] text-muted-foreground mt-1">Dia {account.due_day} de cada mês</p>
  ) : null}
  <div className="flex items-center gap-1.5 mt-2 justify-end">
- <button
+ <Button
+ variant="ghost"
+ size="icon"
  onClick={() => handleRemoveUtilityAccount(account)}
  disabled={deleteUtilityAccountMutation.isPending}
- className="p-1.5 text-muted-foreground hover:text-status-critical hover:bg-status-critical-soft rounded-md transition-colors disabled:opacity-60"
+ className="size-8 text-muted-foreground hover:text-status-critical hover:bg-status-critical-soft"
  title="Remover conta"
- ><Trash2 className="w-3.5 h-3.5" /></button>
+ ><Trash2 className="w-3.5 h-3.5" /></Button>
  </div>
  </div>
  </div>
@@ -1991,7 +2004,8 @@ export function Rentals() {
  <div className="flex items-center gap-3">
  {perms.chargesWrite && (
  <>
- <button
+ <Button
+ variant="outline"
  onClick={() => {
    const overdue = charges.filter((c) => c.status === 'Em Atraso' && c._source === 'charge');
    if (overdue.length === 0) {
@@ -2006,9 +2020,8 @@ export function Rentals() {
    // each one. Operators expect a single confirm before the batch starts.
    overdue.forEach((c) => handleSendChargeReminder(c.id, { skipConfirm: true }));
  }}
- className="px-4 py-2 bg-card border border-border text-foreground text-sm font-bold rounded-lg hover:bg-muted transition-colors flex items-center gap-2"
- ><Send className="w-4 h-4" /> Enviar Lembrete</button>
- <button onClick={() => setActiveModal('novaCobranca')} className="px-4 py-2 bg-primary-600 text-white text-sm font-bold rounded-lg hover:bg-primary-700 transition-colors shadow-sm flex items-center gap-2"><Plus className="w-4 h-4" /> Nova Cobranca</button>
+ ><Send className="w-4 h-4" /> Enviar Lembrete</Button>
+ <Button onClick={() => setActiveModal('novaCobranca')}><Plus className="w-4 h-4" /> Nova Cobranca</Button>
  </>
  )}
  </div>
@@ -2094,20 +2107,25 @@ export function Rentals() {
  <div className="flex items-center gap-2">
  {perms.chargesWrite && (
  <>
- <button
+ <Button
+ variant="outline"
+ size="sm"
  onClick={handleBulkMarkPaid}
- className="px-3 py-1.5 text-xs font-bold text-status-ok bg-status-ok-soft border border-status-ok/30 rounded-lg hover:bg-status-ok/20 transition-colors flex items-center gap-1.5"
- ><CheckCircle2 className="w-3.5 h-3.5" /> Dar Baixa</button>
- <button
+ className="text-status-ok hover:text-status-ok bg-status-ok-soft hover:bg-status-ok/20 border-status-ok/30"
+ ><CheckCircle2 className="w-3.5 h-3.5" /> Dar Baixa</Button>
+ <Button
+ variant="outline"
+ size="sm"
  onClick={handleBulkNotify}
- className="px-3 py-1.5 text-xs font-bold text-foreground bg-card border border-border rounded-lg hover:bg-muted transition-colors flex items-center gap-1.5"
- ><Send className="w-3.5 h-3.5" /> Enviar Lembrete</button>
+ ><Send className="w-3.5 h-3.5" /> Enviar Lembrete</Button>
  </>
  )}
- <button
+ <Button
+ variant="ghost"
+ size="sm"
  onClick={clearChargeSelection}
- className="px-3 py-1.5 text-xs font-bold text-muted-foreground hover:text-foreground hover:bg-muted rounded-lg transition-colors"
- >Limpar</button>
+ className="text-muted-foreground hover:text-foreground"
+ >Limpar</Button>
  </div>
  </div>
  )}
@@ -2137,7 +2155,7 @@ export function Rentals() {
  <th className="px-6 py-3.5 font-medium text-right">Acoes</th>
  </tr>
  </thead>
- <tbody className="divide-y divide-slate-100">
+ <tbody className="divide-y divide-border">
  {filteredCharges.map(charge => (
  <tr key={charge.id} className={clsx("hover:bg-muted/50 transition-colors", selectedChargeIds.has(charge.id) && "bg-primary-50/40")}>
  <td className="px-3 py-4">
@@ -2185,19 +2203,19 @@ export function Rentals() {
  <td className="px-6 py-4 text-right">
  <div className="flex items-center justify-end gap-1.5">
  {charge.status === 'Pago' ? (
- <button className="text-xs font-bold text-primary-600 hover:text-primary-800 px-2 py-1 rounded hover:bg-primary-50 transition-colors">Ver Recibo</button>
+ <Button variant="link" size="sm" className="h-auto p-0 text-xs">Ver Recibo</Button>
  ) : charge.status === 'Em Atraso' ? (
  perms.chargesWrite ? (
  <>
- <button onClick={() => handleMarkAsPaid(charge.id)} className="text-xs font-bold text-status-ok hover:text-status-ok px-2 py-1 rounded hover:bg-status-ok-soft transition-colors flex items-center gap-1"><CheckCircle2 className="w-3 h-3" /> Dar Baixa</button>
- <button onClick={() => handleSendChargeReminder(charge.id)} className="text-xs font-bold text-muted-foreground hover:text-foreground px-2 py-1 rounded hover:bg-muted transition-colors flex items-center gap-1"><Send className="w-3 h-3" /> Notificar</button>
+ <Button variant="ghost" size="sm" onClick={() => handleMarkAsPaid(charge.id)} className="text-status-ok hover:text-status-ok hover:bg-status-ok-soft"><CheckCircle2 className="w-3 h-3" /> Dar Baixa</Button>
+ <Button variant="ghost" size="sm" onClick={() => handleSendChargeReminder(charge.id)} className="text-muted-foreground hover:text-foreground"><Send className="w-3 h-3" /> Notificar</Button>
  </>
  ) : null
  ) : (
  perms.chargesWrite ? (
  <>
- <button className="text-xs font-bold text-primary-600 hover:text-primary-800 px-2 py-1 rounded hover:bg-primary-50 transition-colors">Gerar Boleto</button>
- <button onClick={() => handleMarkAsPaid(charge.id)} className="text-xs font-bold text-status-ok hover:text-status-ok px-2 py-1 rounded hover:bg-status-ok-soft transition-colors flex items-center gap-1"><CheckCircle2 className="w-3 h-3" /> Dar Baixa</button>
+ <Button variant="link" size="sm" className="h-auto p-0 text-xs">Gerar Boleto</Button>
+ <Button variant="ghost" size="sm" onClick={() => handleMarkAsPaid(charge.id)} className="text-status-ok hover:text-status-ok hover:bg-status-ok-soft"><CheckCircle2 className="w-3 h-3" /> Dar Baixa</Button>
  </>
  ) : null
  )}
@@ -2219,12 +2237,13 @@ export function Rentals() {
  }
  action={
  hasActiveChargeFilter ? (
- <button
+ <Button
+ variant="outline"
+ size="sm"
  onClick={clearChargeFilters}
- className="px-3 py-1.5 text-xs font-bold text-primary-700 bg-primary-50 border border-primary-200 rounded-lg hover:bg-primary-100 transition-colors"
  >
  Limpar filtros
- </button>
+ </Button>
  ) : undefined
  }
  className="border-none bg-transparent my-6"
@@ -2246,8 +2265,8 @@ export function Rentals() {
  <p className="text-sm text-muted-foreground mt-1">Controle de repasses mensais com deducoes e taxas aplicadas</p>
  </div>
  <div className="flex items-center gap-3">
- <button className="px-4 py-2 bg-card border border-border text-foreground text-sm font-bold rounded-lg hover:bg-muted transition-colors shadow-sm flex items-center gap-2"><Download className="w-4 h-4" /> Exportar Extrato</button>
- <button onClick={() => setActiveModal('novoRepasse')} className="px-4 py-2 bg-primary-600 text-white text-sm font-bold rounded-lg hover:bg-primary-700 transition-colors shadow-sm flex items-center gap-2"><Plus className="w-4 h-4" /> Novo Repasse</button>
+ <Button variant="outline"><Download className="w-4 h-4" /> Exportar Extrato</Button>
+ <Button onClick={() => setActiveModal('novoRepasse')}><Plus className="w-4 h-4" /> Novo Repasse</Button>
  </div>
  </div>
 
@@ -2265,13 +2284,14 @@ export function Rentals() {
  </div>
  </div>
  <div className="flex items-center gap-2">
- <button
+ <Button
+ variant="ghost"
  onClick={() => handleDownloadRepasseReceipt(nextRepasse.id)}
- className="px-4 py-3 bg-primary-700/40 text-white font-bold rounded-xl hover:bg-primary-700/60 transition-colors shadow-md flex items-center gap-2"
- ><Download className="w-4 h-4" /> Baixar PDF</button>
- <button onClick={() => handleProcessRepasse(nextRepasse.id)} className="px-6 py-3 bg-card text-primary-700 font-bold rounded-xl hover:bg-primary-50 transition-colors shadow-md flex items-center gap-2">
+ className="bg-primary-700/40 text-white hover:bg-primary-700/60 hover:text-white"
+ ><Download className="w-4 h-4" /> Baixar PDF</Button>
+ <Button variant="secondary" onClick={() => handleProcessRepasse(nextRepasse.id)}>
  <Banknote className="w-5 h-5" /> Processar Repasse
- </button>
+ </Button>
  </div>
  </div>
  </div>
@@ -2356,15 +2376,19 @@ export function Rentals() {
  {selectedTransferIds.size} repasse(s) selecionado(s)
  </div>
  <div className="flex items-center gap-2">
- <button
+ <Button
+ variant="outline"
+ size="sm"
  onClick={handleBulkProcessRepasses}
  disabled={approveTransferMutation.isPending || processTransferMutation.isPending}
- className="px-3 py-1.5 text-xs font-bold text-status-ok bg-status-ok-soft border border-status-ok/30 rounded-lg hover:bg-status-ok/20 transition-colors disabled:opacity-60 disabled:cursor-not-allowed flex items-center gap-1.5"
- ><Banknote className="w-3.5 h-3.5" /> Processar em Lote</button>
- <button
+ className="text-status-ok hover:text-status-ok bg-status-ok-soft hover:bg-status-ok/20 border-status-ok/30"
+ ><Banknote className="w-3.5 h-3.5" /> Processar em Lote</Button>
+ <Button
+ variant="ghost"
+ size="sm"
  onClick={clearTransferSelection}
- className="px-3 py-1.5 text-xs font-bold text-muted-foreground hover:text-foreground hover:bg-muted rounded-lg transition-colors"
- >Limpar</button>
+ className="text-muted-foreground hover:text-foreground"
+ >Limpar</Button>
  </div>
  </div>
  )}
@@ -2392,7 +2416,7 @@ export function Rentals() {
  <th className="px-6 py-3.5 font-medium text-right">Acoes</th>
  </tr>
  </thead>
- <tbody className="divide-y divide-slate-100">
+ <tbody className="divide-y divide-border">
  {filteredRepasses.map(rep => {
  const isSelectable = selectableTransferIds.includes(rep.id);
  const isApiTransfer = realTransfers.some((t) => t.id === rep.id);
@@ -2446,23 +2470,29 @@ export function Rentals() {
  <td className="px-6 py-4 text-right">
  {rep.status === 'Processado' ? (
  <div className="flex items-center justify-end gap-1.5">
- <button
+ <Button
+ variant="ghost"
+ size="sm"
  onClick={() => handleDownloadRepasseReceipt(rep.id)}
- className="text-xs font-bold text-primary-600 hover:text-primary-800 px-2 py-1 rounded hover:bg-primary-50 transition-colors flex items-center gap-1"
- ><FileText className="w-3 h-3" /> Comprovante</button>
- <button
+ className="text-primary-600 hover:text-primary-800 hover:bg-primary-50"
+ ><FileText className="w-3 h-3" /> Comprovante</Button>
+ <Button
+ variant="ghost"
+ size="sm"
  onClick={() => handleDownloadRepasseReceipt(rep.id)}
- className="text-xs font-bold text-muted-foreground hover:text-foreground px-2 py-1 rounded hover:bg-muted transition-colors flex items-center gap-1"
- ><Download className="w-3 h-3" /> PDF</button>
+ className="text-muted-foreground hover:text-foreground"
+ ><Download className="w-3 h-3" /> PDF</Button>
  </div>
  ) : (
  <div className="flex items-center justify-end gap-1.5">
- <button
+ <Button
+ variant="ghost"
+ size="sm"
  onClick={() => handleDownloadRepasseReceipt(rep.id)}
- className="text-xs font-bold text-muted-foreground hover:text-foreground px-2 py-1 rounded hover:bg-muted transition-colors flex items-center gap-1"
+ className="text-muted-foreground hover:text-foreground"
  title="Demonstrativo prévio"
- ><Download className="w-3 h-3" /> Demonstrativo</button>
-                                                                                                                                                                                                                                                                            <button onClick={() => handleProcessRepasse(rep.id)} className="text-xs font-bold text-status-ok hover:text-status-ok px-2 py-1 rounded hover:bg-status-ok-soft transition-colors flex items-center gap-1"><Banknote className="w-3 h-3" /> Processar</button>
+ ><Download className="w-3 h-3" /> Demonstrativo</Button>
+                                                                                                                                                                                                                                                                            <Button variant="ghost" size="sm" onClick={() => handleProcessRepasse(rep.id)} className="text-status-ok hover:text-status-ok hover:bg-status-ok-soft"><Banknote className="w-3 h-3" /> Processar</Button>
  </div>
  )}
  </td>
@@ -2482,12 +2512,13 @@ export function Rentals() {
  }
  action={
  hasActiveRepasseFilter ? (
- <button
+ <Button
+ variant="outline"
+ size="sm"
  onClick={clearRepasseFilters}
- className="px-3 py-1.5 text-xs font-bold text-primary-700 bg-primary-50 border border-primary-200 rounded-lg hover:bg-primary-100 transition-colors"
  >
  Limpar filtros
- </button>
+ </Button>
  ) : undefined
  }
  className="border-none bg-transparent my-6"
@@ -2505,9 +2536,9 @@ export function Rentals() {
  <div className="max-w-6xl mx-auto space-y-6">
  {/* Breadcrumb */}
  <div className="flex items-center gap-2 text-sm text-muted-foreground mb-4">
- <button onClick={() => setView('list')} className="hover:text-foreground flex items-center gap-1"><Home className="w-3.5 h-3.5" /> Inicio</button>
+ <Button variant="link" size="sm" onClick={() => setView('list')} className="h-auto p-0 gap-1"><Home className="w-3.5 h-3.5" /> Inicio</Button>
  <span>/</span>
- <button onClick={() => setView('list')} className="hover:text-foreground">Contratos Ativos</button>
+ <Button variant="link" size="sm" onClick={() => setView('list')} className="h-auto p-0">Contratos Ativos</Button>
  <span>/</span>
  <span className="text-foreground font-medium">{selectedContract.id}</span>
  </div>
@@ -2515,7 +2546,7 @@ export function Rentals() {
  {/* Header */}
  <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 bg-card p-6 rounded-2xl border border-border shadow-sm">
  <div>
- <button onClick={() => setView('list')} className="flex items-center gap-2 text-sm font-medium text-muted-foreground hover:text-foreground mb-2"><ArrowLeft className="w-4 h-4" /> Voltar</button>
+ <Button variant="ghost" size="sm" onClick={() => setView('list')} className="mb-2 text-muted-foreground hover:text-foreground"><ArrowLeft className="w-4 h-4" /> Voltar</Button>
  <div className="flex items-center gap-3">
  <h1 className="text-2xl font-bold text-foreground">{selectedContract.id}</h1>
  <span className="px-2.5 py-1 bg-status-ok-soft text-status-ok text-[11px] font-bold uppercase tracking-wider rounded-md border border-status-ok/20 flex items-center gap-1"><CheckCircle2 className="w-3 h-3" /> {selectedContract.status === ContractStatus.ACTIVE ? 'Ativo' : 'Encerrado'}</span>
@@ -2523,19 +2554,23 @@ export function Rentals() {
  <p className="text-sm text-muted-foreground mt-1">{selectedContract.client} - {selectedContract.property_title}</p>
  </div>
  <div className="flex flex-wrap items-center gap-2 sm:gap-3 w-full sm:w-auto">
- <button
+ <Button
+ variant="outline"
  onClick={() => { setAuditContractId(selectedContract.id); setAuditLabel(`${selectedContract.id} - ${selectedContract.client}`); }}
- className="flex-1 sm:flex-none justify-center px-3 sm:px-4 py-2 border border-border text-foreground bg-card text-sm font-bold rounded-lg hover:bg-muted transition-colors flex items-center gap-2"
- ><History className="w-4 h-4" /> <span className="hidden sm:inline">Historico</span></button>
+ className="flex-1 sm:flex-none"
+ ><History className="w-4 h-4" /> <span className="hidden sm:inline">Historico</span></Button>
  {perms.contractsWrite && (
- <button
+ <Button
+ variant="outline"
  onClick={handleTerminateContract}
- disabled={terminateContractMutation.isPending || selectedContract.status === ContractStatus.TERMINATED}
- className="flex-1 sm:flex-none justify-center px-3 sm:px-4 py-2 border border-status-critical/30 text-status-critical bg-status-critical-soft text-sm font-bold rounded-lg hover:bg-status-critical-soft transition-colors flex items-center gap-2 disabled:opacity-60 disabled:cursor-not-allowed"
- ><X className="w-4 h-4" /> <span className="hidden sm:inline">{terminateContractMutation.isPending ? 'Encerrando…' : 'Encerrar'}</span></button>
+ loading={terminateContractMutation.isPending}
+ loadingText="Encerrando…"
+ disabled={selectedContract.status === ContractStatus.TERMINATED}
+ className="flex-1 sm:flex-none border-status-critical/30 text-status-critical bg-status-critical-soft hover:bg-status-critical-soft hover:text-status-critical"
+ ><X className="w-4 h-4" /> <span className="hidden sm:inline">Encerrar</span></Button>
  )}
  {perms.chargesWrite && (
- <button onClick={() => openModal('cobrancas', selectedContract)} className="flex-1 sm:flex-none justify-center px-3 sm:px-4 py-2 bg-primary-600 text-white text-sm font-bold rounded-lg hover:bg-primary-700 transition-colors shadow-sm flex items-center gap-2"><Settings className="w-4 h-4" /> <span className="hidden sm:inline">Editar</span></button>
+ <Button onClick={() => openModal('cobrancas', selectedContract)} className="flex-1 sm:flex-none"><Settings className="w-4 h-4" /> <span className="hidden sm:inline">Editar</span></Button>
  )}
  </div>
  </div>
@@ -2549,7 +2584,7 @@ export function Rentals() {
  className={clsx(
  "flex-1 py-2.5 text-sm font-bold rounded-lg transition-all flex items-center justify-center gap-2 min-w-[120px]",
  detailTab === tab.id
- ? "bg-foreground text-white shadow-sm"
+ ? "bg-primary text-primary-foreground shadow-sm"
  : "text-muted-foreground hover:text-foreground hover:bg-muted"
  )}
  >
@@ -2655,16 +2690,19 @@ export function Rentals() {
 
  {/* Ações rápidas */}
  <div className="flex flex-wrap gap-2">
- <button
+ <Button
+ variant="outline"
+ size="sm"
  onClick={() => handleDownloadRepasseReceipt(auditTransfer.id)}
- className="px-3 py-1.5 text-xs font-bold text-primary-700 bg-primary-50 border border-primary-200 rounded-lg hover:bg-primary-100 transition-colors flex items-center gap-1.5"
- ><Download className="w-3.5 h-3.5" /> Baixar PDF</button>
+ ><Download className="w-3.5 h-3.5" /> Baixar PDF</Button>
  {auditTransfer.status === 'Pendente' && (
- <button
+ <Button
+ variant="outline"
+ size="sm"
  onClick={() => handleProcessRepasse(auditTransfer.id)}
  disabled={approveTransferMutation.isPending || processTransferMutation.isPending}
- className="px-3 py-1.5 text-xs font-bold text-status-ok bg-status-ok-soft border border-status-ok/30 rounded-lg hover:bg-status-ok/20 transition-colors disabled:opacity-60 disabled:cursor-not-allowed flex items-center gap-1.5"
- ><Banknote className="w-3.5 h-3.5" /> Aprovar e Processar</button>
+ className="text-status-ok hover:text-status-ok bg-status-ok-soft hover:bg-status-ok/20 border-status-ok/30"
+ ><Banknote className="w-3.5 h-3.5" /> Aprovar e Processar</Button>
  )}
  </div>
 
@@ -2774,15 +2812,19 @@ export function Rentals() {
  <div className="flex flex-wrap gap-2">
  {auditCharge.status !== 'Pago' && auditCharge._source === 'charge' && (
  <>
- <button
+ <Button
+ variant="outline"
+ size="sm"
  onClick={() => handleSendChargeReminder(auditCharge.id)}
- disabled={notifyChargeMutation.isPending}
- className="px-3 py-1.5 text-xs font-bold text-primary-700 bg-primary-50 border border-primary-200 rounded-lg hover:bg-primary-100 transition-colors disabled:opacity-60 disabled:cursor-not-allowed flex items-center gap-1.5"
- ><Send className="w-3.5 h-3.5" /> {notifyChargeMutation.isPending ? 'Enviando…' : 'Enviar Lembrete Agora'}</button>
- <button
+ loading={notifyChargeMutation.isPending}
+ loadingText="Enviando…"
+ ><Send className="w-3.5 h-3.5" /> Enviar Lembrete Agora</Button>
+ <Button
+ variant="outline"
+ size="sm"
  onClick={() => handleMarkAsPaid(auditCharge.id)}
- className="px-3 py-1.5 text-xs font-bold text-status-ok bg-status-ok-soft border border-status-ok/30 rounded-lg hover:bg-status-ok/20 transition-colors flex items-center gap-1.5"
- ><CheckCircle2 className="w-3.5 h-3.5" /> Dar Baixa</button>
+ className="text-status-ok hover:text-status-ok bg-status-ok-soft hover:bg-status-ok/20 border-status-ok/30"
+ ><CheckCircle2 className="w-3.5 h-3.5" /> Dar Baixa</Button>
  </>
  )}
  {auditCharge.paymentUrl && (
@@ -2865,12 +2907,12 @@ export function Rentals() {
  </div>
  <div className="flex flex-wrap items-center gap-2 sm:gap-3 w-full sm:w-auto">
  {perms.chargesWrite && (
- <button onClick={handleHeaderRegistrarConta} className="flex-1 sm:flex-none justify-center flex items-center gap-2 px-3 sm:px-4 py-2 bg-card border border-border text-foreground text-sm font-bold rounded-xl hover:bg-muted transition-colors shadow-sm"><Droplet className="w-4 h-4" /> <span className="hidden sm:inline">Registrar Conta</span></button>
+ <Button variant="outline" onClick={handleHeaderRegistrarConta} className="flex-1 sm:flex-none"><Droplet className="w-4 h-4" /> <span className="hidden sm:inline">Registrar Conta</span></Button>
  )}
  {perms.financeWrite && (
- <button onClick={handleHeaderGerarRepasse} className="flex-1 sm:flex-none justify-center flex items-center gap-2 px-3 sm:px-4 py-2 bg-card border border-border text-foreground text-sm font-bold rounded-xl hover:bg-muted transition-colors shadow-sm"><FileText className="w-4 h-4" /> <span className="hidden sm:inline">Gerar Repasse</span></button>
+ <Button variant="outline" onClick={handleHeaderGerarRepasse} className="flex-1 sm:flex-none"><FileText className="w-4 h-4" /> <span className="hidden sm:inline">Gerar Repasse</span></Button>
  )}
- <button onClick={handleHeaderNovoContrato} className="flex-1 sm:flex-none justify-center flex items-center gap-2 px-3 sm:px-5 py-2 bg-primary-600 text-white text-sm font-bold rounded-xl hover:bg-primary-700 transition-colors shadow-md"><Plus className="w-4 h-4" /> <span className="hidden sm:inline">Novo Contrato</span></button>
+ <Button onClick={handleHeaderNovoContrato} className="flex-1 sm:flex-none"><Plus className="w-4 h-4" /> <span className="hidden sm:inline">Novo Contrato</span></Button>
  </div>
  </div>
  </div>
@@ -3017,18 +3059,18 @@ export function Rentals() {
  </div>
  <div className="mt-3 flex flex-wrap gap-2">
  {perms.chargesWrite && (
- <button onClick={() => openModal('cobrancas', contract)} className="flex-1 min-w-[140px] flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-bold text-muted-foreground hover:text-primary-700 hover:bg-primary-50 rounded-lg transition-colors">
+ <Button variant="ghost" size="sm" onClick={() => openModal('cobrancas', contract)} className="flex-1 min-w-[140px] text-muted-foreground hover:text-primary-700 hover:bg-primary-50">
  <Settings className="w-3.5 h-3.5" /> Cobrancas
- </button>
+ </Button>
  )}
  {contract.type === 'locacao' && perms.contractsWrite && (
- <button onClick={() => openModal('reajuste', contract)} className="flex-1 min-w-[140px] flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-bold text-muted-foreground hover:text-primary-700 hover:bg-primary-50 rounded-lg transition-colors">
+ <Button variant="ghost" size="sm" onClick={() => openModal('reajuste', contract)} className="flex-1 min-w-[140px] text-muted-foreground hover:text-primary-700 hover:bg-primary-50">
  <TrendingUp className="w-3.5 h-3.5" /> Reajustar
- </button>
+ </Button>
  )}
- <button onClick={() => viewDetail(contract)} className="flex-1 min-w-[140px] flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-bold text-muted-foreground hover:text-primary-700 hover:bg-primary-50 rounded-lg transition-colors">
+ <Button variant="ghost" size="sm" onClick={() => viewDetail(contract)} className="flex-1 min-w-[140px] text-muted-foreground hover:text-primary-700 hover:bg-primary-50">
  <Eye className="w-3.5 h-3.5" /> Ver
- </button>
+ </Button>
  </div>
  </div>
  ))}
@@ -3048,7 +3090,7 @@ export function Rentals() {
  <th className="px-6 py-4 text-right">Acoes</th>
  </tr>
  </thead>
- <tbody className="divide-y divide-slate-100">
+ <tbody className="divide-y divide-border">
  {filteredContracts.map(contract => (
  <tr key={contract.id} className="hover:bg-muted/80 transition-colors group">
  <td className="px-6 py-4">
@@ -3086,12 +3128,12 @@ export function Rentals() {
  <td className="px-6 py-4">
  <div className="flex items-center justify-end gap-2">
  {perms.chargesWrite && (
- <button onClick={() => openModal('cobrancas', contract)} className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-muted-foreground hover:text-primary-700 hover:bg-primary-50 rounded-lg transition-colors"><Settings className="w-3.5 h-3.5" /> Cobrancas</button>
+ <Button variant="ghost" size="sm" onClick={() => openModal('cobrancas', contract)} className="text-muted-foreground hover:text-primary-700 hover:bg-primary-50"><Settings className="w-3.5 h-3.5" /> Cobrancas</Button>
  )}
  {contract.type === 'locacao' && perms.contractsWrite && (
- <button onClick={() => openModal('reajuste', contract)} className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-muted-foreground hover:text-primary-700 hover:bg-primary-50 rounded-lg transition-colors"><TrendingUp className="w-3.5 h-3.5" /> Reajustar</button>
+ <Button variant="ghost" size="sm" onClick={() => openModal('reajuste', contract)} className="text-muted-foreground hover:text-primary-700 hover:bg-primary-50"><TrendingUp className="w-3.5 h-3.5" /> Reajustar</Button>
  )}
- <button onClick={() => viewDetail(contract)} className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-muted-foreground hover:text-primary-700 hover:bg-primary-50 rounded-lg transition-colors"><Eye className="w-3.5 h-3.5" /> Ver</button>
+ <Button variant="ghost" size="sm" onClick={() => viewDetail(contract)} className="text-muted-foreground hover:text-primary-700 hover:bg-primary-50"><Eye className="w-3.5 h-3.5" /> Ver</Button>
  {/* Phase 4.6 — direct link to consolidated RentalDetails page when the
      contract is a locação. Falls back gracefully (RentalDetails shows
      a friendly empty state) for legacy contracts that didn't go

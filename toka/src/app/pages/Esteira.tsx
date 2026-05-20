@@ -41,6 +41,7 @@ import { DealStage, EsteiraDeal } from "../context/CRMContext";
 import { useViewPreferences } from "../context/ViewPreferencesContext";
 import { EmptyState } from "../components/ui/EmptyState";
 import { Badge } from "../components/ui/badge";
+import { Button } from "../components/ui/button";
 import { Can } from "../../lib/permissions/Can";
 import { useIsAtLeastMd } from "../hooks/useMediaQuery";
 import { useEsteiraRealtimeSync } from "../hooks/esteira/useEsteiraRealtimeSync";
@@ -214,29 +215,29 @@ function EsteiraBoard() {
  ))}
  </div>
 
- <button 
+ <Button
+ variant="outline"
  onClick={() => setShowFilters(!showFilters)}
  className={clsx(
- "flex items-center justify-center gap-2 px-3 py-2 text-sm font-medium rounded-lg border transition-colors shadow-sm whitespace-nowrap w-full sm:w-auto relative",
- showFilters || dateFilter !== 'all' || sortBy !== 'recent'
- ? "bg-primary-50 text-primary-700 border-primary-200" 
- : "bg-card text-foreground border-border hover:bg-muted"
+ "shadow-sm whitespace-nowrap w-full sm:w-auto relative",
+ (showFilters || dateFilter !== 'all' || sortBy !== 'recent') &&
+ "bg-primary-50 text-primary-700 border-primary-200 hover:bg-primary-100 hover:text-primary-700"
  )}
  >
  <Filter className="w-4 h-4" />
  <span className="hidden sm:inline">Filtros</span>
  {(dateFilter !== 'all' || sortBy !== 'recent') && (
- <span className="absolute -top-1 -right-1 w-3 h-3 bg-primary-600 rounded-full border-2 border-white"></span>
+ <span className="absolute -top-1 -right-1 w-3 h-3 bg-primary-600 rounded-full border-2 border-card"></span>
  )}
- </button>
+ </Button>
 
- <button 
+ <Button
  onClick={handleCreateNew}
- className="flex items-center justify-center gap-2 px-4 py-2 bg-primary-600 text-white text-sm font-medium rounded-lg hover:bg-primary-700 transition-colors shadow-sm whitespace-nowrap w-full sm:w-auto"
+ className="whitespace-nowrap w-full sm:w-auto"
  >
- <Plus className="w-4 h-4" /> 
+ <Plus className="w-4 h-4" />
  <span className="hidden sm:inline">Nova Proposta</span>
- </button>
+ </Button>
  </div>
  </div>
 
@@ -394,7 +395,7 @@ function EsteiraBoard() {
  />
  ) : (
  <table className="w-full text-left text-sm whitespace-nowrap">
- <tbody className="divide-y divide-slate-100">
+ <tbody className="divide-y divide-border">
  {filteredDeals.map((deal) => {
  const stageInfo = ALL_STAGES.find(s => s.id === deal.stage);
  const StageIcon = stageInfo?.icon || ArrowRightLeft;
@@ -455,42 +456,50 @@ function EsteiraBoard() {
  <td className="px-6 py-4 text-right">
  <div className="flex items-center justify-end gap-2" onClick={(e) => e.stopPropagation()}>
  <Can permission="deals:write">
- <button 
+ <Button
+ variant="ghost"
+ size="icon"
  onClick={() => handleOpenEdit(deal)}
- className="p-2 text-muted-foreground hover:text-primary-600 hover:bg-primary-50 rounded-lg transition-colors" 
+ className="size-9 text-muted-foreground hover:text-primary-600 hover:bg-primary-50"
  title="Editar Negócio"
  >
  <PenTool className="w-4 h-4" />
- </button>
+ </Button>
  </Can>
  <Can permission="system:view_audit_trail">
- <button 
+ <Button
+ variant="ghost"
+ size="icon"
  onClick={() => setAuditDealId(deal.id)}
- className="p-2 text-muted-foreground hover:text-violet-600 hover:bg-violet-50 rounded-lg transition-colors" 
+ className="size-9 text-muted-foreground hover:text-violet-600 hover:bg-violet-50"
  title="Histórico de Alterações"
  >
  <History className="w-4 h-4" />
- </button>
+ </Button>
  </Can>
  {deal.stage !== 'Perdido' ? (
  <Can permission="deals:write">
- <button 
+ <Button
+ variant="ghost"
+ size="icon"
  onClick={() => moveDeal(deal.id, 'Perdido')}
- className="p-2 text-muted-foreground hover:text-status-critical hover:bg-status-critical-soft rounded-lg transition-colors" 
+ className="size-9 text-muted-foreground hover:text-status-critical hover:bg-status-critical-soft"
  title="Marcar como Perdido"
  >
  <XCircle className="w-4 h-4" />
- </button>
+ </Button>
  </Can>
  ) : (
  <Can permission="deals:delete">
- <button 
+ <Button
+ variant="ghost"
+ size="icon"
  onClick={() => deleteDeal(deal.id)}
- className="p-2 text-status-critical hover:text-white hover:bg-status-critical rounded-lg transition-colors" 
+ className="size-9 text-status-critical hover:text-white hover:bg-status-critical"
  title="Excluir Definitivamente"
  >
  <XCircle className="w-4 h-4" />
- </button>
+ </Button>
  </Can>
  )}
  </div>
@@ -706,15 +715,17 @@ function DraggableCard({ deal, formatCurrency, onClick, onEdit, onDelete, onAudi
  {deal.displayId || deal.id.substring(0, 8)}
  </span>
  <div className="relative" ref={menuRef}>
- <button 
+ <Button
+ variant="ghost"
+ size="icon"
  onClick={(e) => {
  e.stopPropagation();
  setMenuOpen(!menuOpen);
  }}
- className="p-1 text-muted-foreground hover:text-muted-foreground hover:bg-muted rounded transition-colors cursor-pointer"
+ className="size-7 text-muted-foreground"
  >
  <MoreHorizontal className="w-4 h-4" />
- </button>
+ </Button>
  
  {menuOpen && (
  <div className="absolute right-0 top-full mt-1 w-48 bg-card rounded-xl shadow-lg border border-border py-1.5 z-[100] overflow-hidden">
@@ -723,31 +734,35 @@ function DraggableCard({ deal, formatCurrency, onClick, onEdit, onDelete, onAudi
  </div>
  {actions.map((action, idx) => (
  <Can key={idx} permission={action.permission as any}>
- <button 
+ <Button
+ variant="ghost"
+ size="sm"
  onClick={(e) => {
  e.stopPropagation();
  setMenuOpen(false);
  action.action();
  }}
- className="w-full flex items-center gap-2 px-3 py-2 text-xs font-medium text-foreground hover:bg-muted transition-colors text-left"
+ className="w-full justify-start font-normal text-xs"
  >
  <action.icon className={clsx("w-3.5 h-3.5", action.color)} />
  {action.label}
- </button>
+ </Button>
  </Can>
  ))}
  <div className="border-t border-border mt-1 pt-1">
- <button 
+ <Button
+ variant="ghost"
+ size="sm"
  onClick={(e) => {
  e.stopPropagation();
  setMenuOpen(false);
  onAuditTrail && onAuditTrail();
  }}
- className="w-full flex items-center gap-2 px-3 py-2 text-xs font-medium text-foreground hover:bg-muted transition-colors text-left"
+ className="w-full justify-start font-normal text-xs"
  >
  <History className="w-3.5 h-3.5 text-violet-600" />
  Historico de Alteracoes
- </button>
+ </Button>
  </div>
  </div>
  )}

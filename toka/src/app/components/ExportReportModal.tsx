@@ -15,8 +15,14 @@ import {
  CalendarRange,
  RotateCcw,
 } from "lucide-react";
-import { motion, AnimatePresence } from "motion/react";
 import { clsx } from "clsx";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+} from "./ui/dialog";
+import { Button } from "./ui/button";
 
 export interface ExportColumn {
  key: string;
@@ -300,43 +306,21 @@ export function ExportReportModal({ config, onClose }: ExportReportModalProps) {
  };
 
  return (
- <AnimatePresence>
- <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
- <motion.div
- initial={{ opacity: 0 }}
- animate={{ opacity: 1 }}
- exit={{ opacity: 0 }}
- onClick={onClose}
- className="absolute inset-0 bg-foreground/50 backdrop-blur-sm"
- />
- <motion.div
- initial={{ opacity: 0, scale: 0.95, y: 20 }}
- animate={{ opacity: 1, scale: 1, y: 0 }}
- exit={{ opacity: 0, scale: 0.95, y: 20 }}
- transition={{ type: "spring", damping: 25, stiffness: 300 }}
- className="relative w-full max-w-3xl bg-card rounded-2xl shadow-2xl flex flex-col max-h-[90vh] overflow-hidden"
- >
+ <Dialog open onOpenChange={(next) => { if (!next) onClose(); }}>
+ <DialogContent className="flex max-h-[90vh] flex-col gap-0 overflow-hidden p-0 sm:max-w-3xl">
  {/* Header */}
- <div className="px-6 py-4 border-b border-border flex items-center justify-between flex-shrink-0">
- <div className="flex items-center gap-3">
+ <div className="px-6 py-4 border-b border-border flex items-center gap-3 flex-shrink-0 pr-12">
  <div className="p-2.5 bg-primary-50 rounded-xl">
  <Download className="w-5 h-5 text-primary-600" />
  </div>
  <div>
- <h2 className="text-lg font-bold text-foreground">
+ <DialogTitle className="text-lg font-bold text-foreground">
  Exportar Relatorio
- </h2>
- <p className="text-xs text-muted-foreground">
+ </DialogTitle>
+ <DialogDescription className="text-xs">
  {config.data.length} registros disponiveis para exportacao
- </p>
+ </DialogDescription>
  </div>
- </div>
- <button
- onClick={onClose}
- className="p-2 text-muted-foreground hover:text-muted-foreground hover:bg-muted rounded-lg transition-colors"
- >
- <X className="w-5 h-5" />
- </button>
  </div>
 
  {/* Body */}
@@ -600,7 +584,7 @@ export function ExportReportModal({ config, onClose }: ExportReportModalProps) {
  ))}
  </tr>
  </thead>
- <tbody className="divide-y divide-slate-100">
+ <tbody className="divide-y divide-border">
  {previewData.map((row, rowIdx) => (
  <tr
  key={rowIdx}
@@ -652,33 +636,19 @@ export function ExportReportModal({ config, onClose }: ExportReportModalProps) {
  : "Abrira uma nova aba com o relatorio formatado para impressao/PDF"}
  </div>
  <div className="flex items-center gap-3">
- <button
- onClick={onClose}
- className="px-5 py-2.5 bg-card border border-border text-foreground text-sm font-bold rounded-xl hover:bg-muted transition-colors"
- >
+ <Button variant="outline" onClick={onClose}>
  Cancelar
- </button>
- <button
+ </Button>
+ <Button
+ variant={exported ? "success" : "default"}
  onClick={handleExport}
- disabled={exporting || effectiveData.length === 0}
- className={clsx(
- "flex items-center gap-2 px-6 py-2.5 text-sm font-bold rounded-xl transition-all shadow-sm",
- exported
- ? "bg-status-ok/90 text-white"
- : exporting
- ? "bg-muted-foreground/30 text-muted-foreground cursor-wait"
- : effectiveData.length === 0
- ? "bg-muted text-muted-foreground cursor-not-allowed"
- : "bg-primary-600 text-white hover:bg-primary-700"
- )}
+ disabled={effectiveData.length === 0}
+ loading={exporting}
+ loadingText="Gerando..."
  >
  {exported ? (
  <>
  <CheckCircle2 className="w-4 h-4" /> Exportado!
- </>
- ) : exporting ? (
- <>
- <Loader2 className="w-4 h-4 animate-spin" /> Gerando...
  </>
  ) : (
  <>
@@ -686,11 +656,10 @@ export function ExportReportModal({ config, onClose }: ExportReportModalProps) {
  {format.toUpperCase()}
  </>
  )}
- </button>
+ </Button>
  </div>
  </div>
- </motion.div>
- </div>
- </AnimatePresence>
+ </DialogContent>
+ </Dialog>
  );
 }

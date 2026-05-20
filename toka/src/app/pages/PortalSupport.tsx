@@ -86,7 +86,7 @@ export function PortalSupport() {
           Dúvidas Frequentes
         </h2>
         
-        <div className="divide-y divide-slate-100">
+        <div className="divide-y divide-border">
           <div className="py-3">
             <p className="text-label font-bold text-foreground/80">Como acompanho a aprovação do meu crédito?</p>
             <p className="text-label text-muted-foreground mt-1 leading-relaxed">

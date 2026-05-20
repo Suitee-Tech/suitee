@@ -381,7 +381,7 @@ export function PortalDashboard() {
         <section className="px-5 mt-10">
           <div className="flex items-center justify-between mb-4">
             <h2 className="text-title-lg font-bold text-foreground">Selecionados para você</h2>
-            <button className="text-sm font-medium text-status-ok">Ver todos</button>
+            <Button variant="link" className="h-auto p-0 text-sm font-medium text-status-ok hover:text-status-ok">Ver todos</Button>
           </div>
 
           <div className="flex gap-4 overflow-x-auto pb-4 -mx-5 px-5 snap-x">
@@ -400,7 +400,7 @@ export function PortalDashboard() {
                       imgClassName="w-full h-full object-cover"
                     />
                   ) : (
-                    <div className="w-full h-full bg-gradient-to-br from-slate-200 to-slate-100" />
+                    <div className="w-full h-full bg-muted" />
                   )}
                   <span className="absolute top-2 left-2 bg-card/90 backdrop-blur-sm px-2 py-1 rounded text-micro font-bold text-foreground/80">
                     Match

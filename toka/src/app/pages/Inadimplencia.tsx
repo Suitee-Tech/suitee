@@ -22,6 +22,7 @@ import { toast } from "sonner";
 import { useCRM } from "../context/CRMContext";
 import { useFocusMode } from "../context/FocusModeContext";
 import { useIsMobile } from "../components/ui/use-mobile";
+import { Button } from "../components/ui/button";
 import { formatMoneyBR, parseMoneyBR } from "../utils/format";
 
 const STATUS_MAP: Record<string, string> = {
@@ -247,13 +248,12 @@ export function Inadimplencia() {
  </div>
  </div>
  <div className="flex items-center gap-2">
- <button
+ <Button
+ variant="outline"
+ size="sm"
  onClick={toggleExpand}
  className={clsx(
- "p-2 rounded-lg border transition-all flex items-center gap-2 text-sm font-medium",
- isExpanded
- ? "text-primary-600 bg-primary-50 border-primary-200 hover:bg-primary-100"
- : "text-muted-foreground bg-card border-border hover:bg-muted hover:text-foreground shadow-sm"
+ isExpanded && "text-primary-600 bg-primary-50 border-primary-200 hover:bg-primary-100 hover:text-primary-600"
  )}
  title={isExpanded ? "Recolher painel" : "Expandir painel"}
  >
@@ -265,10 +265,10 @@ export function Inadimplencia() {
  <span className="hidden sm:inline">
  {isExpanded ? "Recolher" : "Expandir"}
  </span>
- </button>
- <button onClick={closeModal} className="p-1.5 text-muted-foreground hover:text-muted-foreground hover:bg-muted rounded-lg transition-colors">
+ </Button>
+ <Button variant="ghost" size="icon" onClick={closeModal} className="size-8">
  <X className="w-5 h-5" />
- </button>
+ </Button>
  </div>
  </div>
  );
@@ -282,16 +282,13 @@ export function Inadimplencia() {
  <h1 className="text-3xl font-bold text-foreground tracking-tight">Gestão de Inadimplência</h1>
  <p className="text-sm text-muted-foreground mt-1">Gerencie cobranças, garantias e processos judiciais de forma eficiente</p>
  </div>
- <button
+ <Button
  onClick={handleProcessDelinquency}
- disabled={isProcessing}
- className={clsx(
- "flex items-center gap-2 px-4 py-2 text-sm font-bold rounded-lg shadow-sm transition-colors",
- isProcessing ? "bg-muted text-muted-foreground cursor-not-allowed" : "bg-primary-600 text-white hover:bg-primary-700"
- )}
+ loading={isProcessing}
+ loadingText="Processando..."
  >
- {isProcessing ? "Processando..." : "Processar Inadimplência"}
- </button>
+ Processar Inadimplência
+ </Button>
  </div>
  </div>
 
@@ -406,21 +403,21 @@ export function Inadimplencia() {
  </div>
  </div>
  <div className="mt-3 flex items-center justify-end gap-2">
- <button onClick={() => openModal('procedimento', item)} className="h-10 w-10 inline-flex items-center justify-center rounded-lg text-muted-foreground hover:text-primary-600 hover:bg-primary-50 transition-colors" title="Procedimento de Cobrança">
+ <Button variant="ghost" size="icon" onClick={() => openModal('procedimento', item)} className="text-muted-foreground hover:text-primary-600 hover:bg-primary-50" title="Procedimento de Cobrança">
  <Phone className="w-4 h-4" />
- </button>
- <button onClick={() => openModal('negociacao', item)} className="h-10 w-10 inline-flex items-center justify-center rounded-lg text-muted-foreground hover:text-primary-600 hover:bg-primary-50 transition-colors" title="Negociação de Dívida">
+ </Button>
+ <Button variant="ghost" size="icon" onClick={() => openModal('negociacao', item)} className="text-muted-foreground hover:text-primary-600 hover:bg-primary-50" title="Negociação de Dívida">
  <DollarSign className="w-4 h-4" />
- </button>
- <button onClick={() => openModal('garantia', item)} className="h-10 w-10 inline-flex items-center justify-center rounded-lg text-muted-foreground hover:text-primary-600 hover:bg-primary-50 transition-colors" title="Acionamento de Garantia">
+ </Button>
+ <Button variant="ghost" size="icon" onClick={() => openModal('garantia', item)} className="text-muted-foreground hover:text-primary-600 hover:bg-primary-50" title="Acionamento de Garantia">
  <Shield className="w-4 h-4" />
- </button>
- <button onClick={() => openModal('rescisao', item)} className="h-10 w-10 inline-flex items-center justify-center rounded-lg text-muted-foreground hover:text-primary-600 hover:bg-primary-50 transition-colors" title="Rescisão de Contrato">
+ </Button>
+ <Button variant="ghost" size="icon" onClick={() => openModal('rescisao', item)} className="text-muted-foreground hover:text-primary-600 hover:bg-primary-50" title="Rescisão de Contrato">
  <FileText className="w-4 h-4" />
- </button>
- <button onClick={() => openModal('judicial', item)} className="h-10 w-10 inline-flex items-center justify-center rounded-lg text-muted-foreground hover:text-primary-600 hover:bg-primary-50 transition-colors" title="Processo Judicial">
+ </Button>
+ <Button variant="ghost" size="icon" onClick={() => openModal('judicial', item)} className="text-muted-foreground hover:text-primary-600 hover:bg-primary-50" title="Processo Judicial">
  <Gavel className="w-4 h-4" />
- </button>
+ </Button>
  </div>
  </div>
  ))}
@@ -438,7 +435,7 @@ export function Inadimplencia() {
  <th className="px-6 py-4 text-right">Ações</th>
  </tr>
  </thead>
- <tbody className="divide-y divide-slate-100">
+ <tbody className="divide-y divide-border">
  {inadimplentesData.map((item) => (
  <tr key={item.id} className="hover:bg-muted/80 transition-colors group">
  <td className="px-6 py-4 text-sm font-bold text-foreground">{item.id}</td>
@@ -457,21 +454,21 @@ export function Inadimplencia() {
  </td>
  <td className="px-6 py-4 text-right">
  <div className="flex items-center justify-end gap-1">
- <button onClick={() => openModal('procedimento', item)} className="p-2 text-muted-foreground hover:text-primary-600 hover:bg-primary-50 rounded-lg transition-all" title="Procedimento de Cobrança">
+ <Button variant="ghost" size="icon" onClick={() => openModal('procedimento', item)} className="size-9 text-muted-foreground hover:text-primary-600 hover:bg-primary-50" title="Procedimento de Cobrança">
  <Phone className="w-4 h-4" />
- </button>
- <button onClick={() => openModal('negociacao', item)} className="p-2 text-muted-foreground hover:text-primary-600 hover:bg-primary-50 rounded-lg transition-all" title="Negociação de Dívida">
+ </Button>
+ <Button variant="ghost" size="icon" onClick={() => openModal('negociacao', item)} className="size-9 text-muted-foreground hover:text-primary-600 hover:bg-primary-50" title="Negociação de Dívida">
  <DollarSign className="w-4 h-4" />
- </button>
- <button onClick={() => openModal('garantia', item)} className="p-2 text-muted-foreground hover:text-primary-600 hover:bg-primary-50 rounded-lg transition-all" title="Acionamento de Garantia">
+ </Button>
+ <Button variant="ghost" size="icon" onClick={() => openModal('garantia', item)} className="size-9 text-muted-foreground hover:text-primary-600 hover:bg-primary-50" title="Acionamento de Garantia">
  <Shield className="w-4 h-4" />
- </button>
- <button onClick={() => openModal('rescisao', item)} className="p-2 text-muted-foreground hover:text-primary-600 hover:bg-primary-50 rounded-lg transition-all" title="Rescisão de Contrato">
+ </Button>
+ <Button variant="ghost" size="icon" onClick={() => openModal('rescisao', item)} className="size-9 text-muted-foreground hover:text-primary-600 hover:bg-primary-50" title="Rescisão de Contrato">
  <FileText className="w-4 h-4" />
- </button>
- <button onClick={() => openModal('judicial', item)} className="p-2 text-muted-foreground hover:text-primary-600 hover:bg-primary-50 rounded-lg transition-all" title="Processo Judicial">
+ </Button>
+ <Button variant="ghost" size="icon" onClick={() => openModal('judicial', item)} className="size-9 text-muted-foreground hover:text-primary-600 hover:bg-primary-50" title="Processo Judicial">
  <Gavel className="w-4 h-4" />
- </button>
+ </Button>
  </div>
  </td>
  </tr>
@@ -565,19 +562,17 @@ export function Inadimplencia() {
  </div>
  </div>
  <div className="px-6 py-4 border-t border-border flex gap-3 bg-muted">
- <button onClick={closeModal} className="flex-1 px-4 py-2.5 bg-card border border-border text-foreground text-sm font-bold rounded-xl hover:bg-muted transition-colors">
+ <Button variant="outline" onClick={closeModal} className="flex-1">
  Cancelar
- </button>
- <button
+ </Button>
+ <Button
  onClick={handleRegisterAction}
- disabled={loading}
- className={clsx(
- "flex-2 px-4 py-2.5 bg-primary-600 text-white text-sm font-bold rounded-xl hover:bg-primary-700 transition-colors shadow-md",
- loading && "opacity-70 cursor-not-allowed"
- )}
+ loading={loading}
+ loadingText="Registrando..."
+ className="flex-2"
  >
- {loading ? "Registrando..." : "Registrar Procedimento"}
- </button>
+ Registrar Procedimento
+ </Button>
  </div>
  </>
  )}
@@ -649,19 +644,17 @@ export function Inadimplencia() {
  </div>
  </div>
  <div className="px-6 py-4 border-t border-border flex gap-3 bg-muted">
- <button onClick={closeModal} className="flex-1 px-4 py-2.5 bg-card border border-border text-foreground text-sm font-bold rounded-xl hover:bg-muted transition-colors">
+ <Button variant="outline" onClick={closeModal} className="flex-1">
  Cancelar
- </button>
- <button
+ </Button>
+ <Button
  onClick={handleNegotiation}
- disabled={loading}
- className={clsx(
- "flex-2 px-4 py-2.5 bg-primary-600 text-white text-sm font-bold rounded-xl hover:bg-primary-700 transition-colors shadow-md",
- loading && "opacity-70 cursor-not-allowed"
- )}
+ loading={loading}
+ loadingText="Registrando..."
+ className="flex-2"
  >
- {loading ? "Registrando..." : "Propor Negociação"}
- </button>
+ Propor Negociação
+ </Button>
  </div>
  </>
  )}
@@ -709,19 +702,17 @@ export function Inadimplencia() {
  </div>
  </div>
  <div className="px-6 py-4 border-t border-border flex gap-3 bg-muted">
- <button onClick={closeModal} className="flex-1 px-4 py-2.5 bg-card border border-border text-foreground text-sm font-bold rounded-xl hover:bg-muted transition-colors">
+ <Button variant="outline" onClick={closeModal} className="flex-1">
  Cancelar
- </button>
- <button
+ </Button>
+ <Button
  onClick={handleGarantia}
- disabled={loading}
- className={clsx(
- "flex-2 px-4 py-2.5 bg-primary-600 text-white text-sm font-bold rounded-xl hover:bg-primary-700 transition-colors shadow-md",
- loading && "opacity-70 cursor-not-allowed"
- )}
+ loading={loading}
+ loadingText="Acionando..."
+ className="flex-2"
  >
- {loading ? "Acionando..." : "Acionar Garantia"}
- </button>
+ Acionar Garantia
+ </Button>
  </div>
  </>
  )}
@@ -786,19 +777,17 @@ export function Inadimplencia() {
  </div>
  </div>
  <div className="px-6 py-4 border-t border-border flex gap-3 bg-muted">
- <button onClick={closeModal} className="flex-1 px-4 py-2.5 bg-card border border-border text-foreground text-sm font-bold rounded-xl hover:bg-muted transition-colors">
+ <Button variant="outline" onClick={closeModal} className="flex-1">
  Cancelar
- </button>
- <button
+ </Button>
+ <Button
  onClick={handleJudicial}
- disabled={loading}
- className={clsx(
- "flex-2 px-4 py-2.5 bg-primary-600 text-white text-sm font-bold rounded-xl hover:bg-primary-700 transition-colors shadow-md",
- loading && "opacity-70 cursor-not-allowed"
- )}
+ loading={loading}
+ loadingText="Registrando..."
+ className="flex-2"
  >
- {loading ? "Registrando..." : "Registrar Processo"}
- </button>
+ Registrar Processo
+ </Button>
  </div>
  </>
  )}
@@ -842,7 +831,7 @@ export function Inadimplencia() {
  <h3 className="flex items-center gap-2 text-sm font-bold text-foreground">
  <CheckCircle2 className="w-4 h-4 text-status-ok" /> Cobranças a Liquidar
  </h3>
- <div className="bg-card border border-border rounded-xl divide-y divide-slate-100">
+ <div className="bg-card border border-border rounded-xl divide-y divide-border">
  <div className="p-4 flex items-center justify-between">
  <div>
  <p className="text-sm font-bold text-foreground">Aluguel 2024-11-01 <span className="font-normal text-muted-foreground">(10/31 dias)</span></p>
@@ -965,19 +954,18 @@ export function Inadimplencia() {
  </div>
  </div>
  <div className="px-6 py-4 border-t border-border flex gap-3 bg-muted">
- <button onClick={closeModal} className="flex-1 px-4 py-2.5 bg-card border border-border text-foreground text-sm font-bold rounded-xl hover:bg-muted transition-colors">
+ <Button variant="outline" onClick={closeModal} className="flex-1">
  Cancelar
- </button>
- <button
+ </Button>
+ <Button
+ variant="destructive"
  onClick={handleRescisao}
- disabled={loading}
- className={clsx(
- "flex-2 px-4 py-2.5 bg-status-critical/90 text-white text-sm font-bold rounded-xl hover:bg-status-critical/85 transition-colors shadow-md",
- loading && "opacity-70 cursor-not-allowed"
- )}
+ loading={loading}
+ loadingText="Encerrando..."
+ className="flex-2"
  >
- {loading ? "Encerrando..." : "Confirmar Encerramento"}
- </button>
+ Confirmar Encerramento
+ </Button>
  </div>
  </>
  )}

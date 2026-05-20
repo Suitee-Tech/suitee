@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router';
 import { forgotPassword } from '../services/auth.service';
+import { Button } from '../components/ui/button';
+import { Input } from '../components/ui/input';
 
 export const ForgotPassword = () => {
   const [email, setEmail] = useState('');
@@ -23,72 +25,61 @@ export const ForgotPassword = () => {
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-gray-50 dark:bg-gray-900 py-12 px-4 sm:px-6 lg:px-8">
-      <div className="max-w-md w-full space-y-8 bg-white dark:bg-gray-800 p-8 rounded-xl shadow-lg border border-gray-100 dark:border-gray-700">
+    <div className="min-h-screen flex items-center justify-center bg-background py-12 px-4 sm:px-6 lg:px-8">
+      <div className="max-w-md w-full space-y-8 bg-card p-8 rounded-xl shadow-lg border border-border">
         <div>
-          <h2 className="mt-6 text-center text-3xl font-extrabold text-gray-900 dark:text-white">
+          <h2 className="mt-6 text-center text-3xl font-extrabold text-foreground">
             Recuperar senha
           </h2>
-          <p className="mt-2 text-center text-sm text-gray-600 dark:text-gray-400">
+          <p className="mt-2 text-center text-sm text-muted-foreground">
             Digite seu email para receber um link de redefinição
           </p>
         </div>
 
         {submitted ? (
-          <div className="rounded-md bg-green-50 p-4">
+          <div className="rounded-md bg-status-ok-soft p-4">
             <div className="flex">
               <div className="ml-3">
-                <h3 className="text-sm font-medium text-green-800">Email enviado</h3>
-                <div className="mt-2 text-sm text-green-700">
+                <h3 className="text-sm font-medium text-status-ok">Email enviado</h3>
+                <div className="mt-2 text-sm text-status-ok">
                   <p>Se o email existir em nossa base, você receberá um link de recuperação em instantes.</p>
                 </div>
                 <div className="mt-4">
-                  <button
-                    onClick={() => navigate('/login')}
-                    className="text-sm font-medium text-green-800 hover:text-green-700"
-                  >
+                  <Button variant="link" onClick={() => navigate('/login')} className="h-auto p-0">
                     Voltar para o login
-                  </button>
+                  </Button>
                 </div>
               </div>
             </div>
           </div>
         ) : (
           <form className="mt-8 space-y-6" onSubmit={handleSubmit}>
-            <div className="rounded-md shadow-sm -space-y-px">
-              <div>
-                <label htmlFor="email-address" className="sr-only">Email</label>
-                <input
-                  id="email-address"
-                  name="email"
-                  type="email"
-                  required
-                  className="appearance-none rounded-none relative block w-full px-3 py-2 border border-gray-300 dark:border-gray-600 placeholder-gray-500 dark:placeholder-gray-400 text-gray-900 dark:text-white dark:bg-gray-700 rounded-md focus:outline-none focus:ring-blue-500 focus:border-status-info focus:z-10 sm:text-sm"
-                  placeholder="Seu email"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                />
-              </div>
+            <div>
+              <label htmlFor="email-address" className="sr-only">Email</label>
+              <Input
+                id="email-address"
+                name="email"
+                type="email"
+                required
+                placeholder="Seu email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+              />
             </div>
 
-            <div>
-              <button
-                type="submit"
-                disabled={loading}
-                className="group relative w-full flex justify-center py-2 px-4 border border-transparent text-sm font-medium rounded-md text-white bg-status-info/90 hover:bg-status-info/85 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500 disabled:opacity-50"
-              >
-                {loading ? 'Enviando...' : 'Enviar link'}
-              </button>
-            </div>
-            
+            <Button type="submit" loading={loading} loadingText="Enviando..." className="w-full">
+              Enviar link
+            </Button>
+
             <div className="text-center">
-              <button
+              <Button
                 type="button"
+                variant="link"
                 onClick={() => navigate('/login')}
-                className="text-sm font-medium text-status-info hover:text-status-info"
+                className="h-auto p-0"
               >
                 Voltar para o login
-              </button>
+              </Button>
             </div>
           </form>
         )}

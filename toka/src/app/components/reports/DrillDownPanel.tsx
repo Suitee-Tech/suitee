@@ -3,6 +3,7 @@ import { clsx } from "clsx";
 import { motion, AnimatePresence } from "motion/react";
 import { X, ArrowUpRight, TrendingUp, TrendingDown, Maximize2, Minimize2 } from "lucide-react";
 import { useTheme } from "../../context/ThemeContext";
+import { Button } from "../ui/button";
 
 export interface DrillDownData {
  title: string;
@@ -67,17 +68,12 @@ export function DrillDownPanel({ data, onClose }: DrillDownPanelProps) {
  )}
  </div>
  <div className="flex items-center gap-2">
- <button
+ <Button
+ variant="outline"
+ size="sm"
  onClick={toggleExpand}
  className={clsx(
- "p-2 rounded-lg border transition-all flex items-center gap-2 text-sm font-medium",
- isExpanded
- ? isDark
- ? "text-primary-400 bg-primary-900/30 border-primary-700 hover:bg-primary-900/50"
- : "text-primary-600 bg-primary-50 border-primary-200 hover:bg-primary-100"
- : isDark
- ? "text-muted-foreground bg-foreground/85 border-foreground/25 hover:bg-foreground/75 hover:text-foreground/90 shadow-sm"
- : "text-muted-foreground bg-card border-border hover:bg-muted hover:text-foreground shadow-sm"
+ isExpanded && "bg-primary/10 text-primary border-primary/30 hover:bg-primary/15 hover:text-primary",
  )}
  title={isExpanded ? "Recolher painel" : "Expandir painel"}
  >
@@ -89,16 +85,15 @@ export function DrillDownPanel({ data, onClose }: DrillDownPanelProps) {
  <span className="hidden sm:inline">
  {isExpanded ? "Recolher" : "Expandir"}
  </span>
- </button>
- <button
+ </Button>
+ <Button
+ variant="ghost"
+ size="icon"
  onClick={onClose}
- className={clsx(
- "p-2 rounded-lg transition-colors",
- isDark ? "text-muted-foreground hover:bg-foreground/85 hover:text-foreground/90" : "text-muted-foreground hover:bg-muted hover:text-muted-foreground"
- )}
+ className="size-9 text-muted-foreground"
  >
  <X className="w-5 h-5" />
- </button>
+ </Button>
  </div>
  </div>
 

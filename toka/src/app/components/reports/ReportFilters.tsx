@@ -11,6 +11,7 @@ import {
  RotateCcw,
 } from "lucide-react";
 import { useTheme } from "../../context/ThemeContext";
+import { Button } from "../ui/button";
 
 export interface ReportFilterState {
  agentIds: string[];
@@ -100,7 +101,7 @@ export function ReportFilters({
  onClick={() => setExpanded((e) => !e)}
  className={clsx(
  "w-full flex items-center justify-between px-4 py-3 transition-colors rounded-xl",
- isDark ? "hover:bg-foreground/85/50" : "hover:bg-muted/50"
+ "hover:bg-muted/50"
  )}
  >
  <div
@@ -328,13 +329,14 @@ export function ReportFilters({
 
  {/* Reset */}
  {activeCount > 0 && (
- <button
+ <Button
+ variant="ghost"
  onClick={onReset}
- className="flex items-center gap-1.5 px-3 py-2 text-sm font-bold text-status-critical hover:bg-status-critical-soft rounded-lg transition-colors mb-px"
+ className="mb-px text-sm font-bold text-status-critical hover:bg-status-critical-soft hover:text-status-critical"
  >
  <RotateCcw className="w-3.5 h-3.5" />
  Limpar
- </button>
+ </Button>
  )}
 
  {/* Active filter pills */}
