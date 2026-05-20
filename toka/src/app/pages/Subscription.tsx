@@ -21,6 +21,7 @@ import {
  Tooltip,
 } from "recharts";
 import React from "react";
+import { Button } from "../components/ui/button";
 
 // RC: ResizeObserver-based chart wrapper (replaces ResponsiveContainer)
 function RC({ height, children }: { height: number; children: React.ReactElement }) {
@@ -280,9 +281,9 @@ export function Subscription() {
  <p className="text-xs text-primary-300">Mastercard</p>
  </div>
  </div>
- <button className="w-full py-2 bg-card text-primary-900 rounded-lg font-medium hover:bg-primary-50 transition-colors text-sm">
+ <Button variant="secondary" className="w-full">
  Alterar Método de Pagamento
- </button>
+ </Button>
  </div>
  </motion.div>
 
@@ -350,7 +351,7 @@ export function Subscription() {
  onClick={() => setBillingCycle("anual")}
  className={`px-4 py-1.5 rounded-md text-sm font-medium transition-all ${billingCycle === "anual" ? "bg-card text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"}`}
  >
- Anual <span className="text-green-600 text-xs ml-1">-20%</span>
+ Anual <span className="text-status-ok text-xs ml-1">-20%</span>
  </button>
  </div>
  </div>
@@ -386,7 +387,7 @@ export function Subscription() {
  </div>
 
  {billingCycle === "anual" && formatPrice(plan.price, billingCycle) && (
- <p className="text-green-600 text-xs mt-1">
+ <p className="text-status-ok text-xs mt-1">
  Cobrado anualmente (-20%)
  </p>
  )}
@@ -417,19 +418,16 @@ export function Subscription() {
  </div>
 
  {/* CTA */}
- <button
+ <Button
+ variant={plan.recommended ? "default" : "outline"}
+ size="lg"
  disabled={plan.current}
- className={`w-full py-3 rounded-xl font-medium transition-colors ${plan.current
- ? "bg-muted text-muted-foreground cursor-not-allowed"
- : plan.recommended
- ? "bg-primary-600 hover:bg-primary-700 text-white"
- : "border border-border hover:bg-muted"
- }`}
+ className="w-full"
  >
  {plan.current
  ? "Seu plano atual"
  : plan.cta}
- </button>
+ </Button>
 
  {/* Trial */}
  <p className="text-xs text-muted-foreground text-center mt-2">
@@ -452,9 +450,9 @@ export function Subscription() {
  <FileText className="w-5 h-5 text-primary-600" />
  Histórico de Faturas
  </h2>
- <button className="text-sm font-medium text-primary-600 hover:text-primary-800 transition-colors">
+ <Button variant="link" size="sm">
  Ver todas
- </button>
+ </Button>
  </div>
  <div className="overflow-x-auto">
  <table className="w-full text-left text-sm whitespace-nowrap">
@@ -467,15 +465,15 @@ export function Subscription() {
  <th className="px-6 py-4 font-medium text-right">Ação</th>
  </tr>
  </thead>
- <tbody className="divide-y divide-slate-100">
+ <tbody className="divide-y divide-border">
  {INVOICES.map((inv) => (
  <tr key={inv.id} className="hover:bg-muted/50 transition-colors">
  <td className="px-6 py-4 font-medium text-foreground">{inv.id}</td>
  <td className="px-6 py-4 text-muted-foreground">{inv.date}</td>
  <td className="px-6 py-4 text-foreground">{inv.amount}</td>
  <td className="px-6 py-4">
- <span className="inline-flex items-center gap-1.5 py-1 px-2.5 rounded-full text-xs font-medium bg-green-50 text-green-700 border border-green-200">
- <span className="w-1.5 h-1.5 rounded-full bg-green-500"></span>
+ <span className="inline-flex items-center gap-1.5 py-1 px-2.5 rounded-full text-xs font-medium bg-status-ok-soft text-status-ok border border-status-ok/30">
+ <span className="w-1.5 h-1.5 rounded-full bg-status-ok"></span>
  {inv.status}
  </span>
  </td>

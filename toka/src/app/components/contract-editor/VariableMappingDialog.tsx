@@ -9,6 +9,7 @@ import {
 import { CONTRACT_VARIABLES } from "../../data/contractVariables";
 import { CheckCircle, ArrowRight, Search, FileCode2, ChevronLeft, Type } from "lucide-react";
 import { ScrollArea } from "../ui/scroll-area";
+import { Button } from "../ui/button";
 import { toast } from "sonner";
 
 const CATEGORIES = ["Pessoas", "Imóvel", "Negócio", "Data"] as const;
@@ -66,9 +67,9 @@ export function VariableMappingDialog({
  <SheetHeader className="px-5 pt-5 pb-3 border-b border-border">
  <div className="flex items-center gap-2">
  {view !== "choose" && (
- <button onClick={() => setView("choose")} className="p-1.5 hover:bg-muted rounded-md transition-colors text-muted-foreground -ml-1.5">
+ <Button variant="ghost" size="icon" onClick={() => setView("choose")} className="-ml-1.5 size-8 text-muted-foreground">
  <ChevronLeft className="w-4 h-4" />
- </button>
+ </Button>
  )}
  <SheetTitle className="text-base font-semibold text-foreground pr-6">
  {view === "choose" 
@@ -225,18 +226,19 @@ export function VariableMappingDialog({
  </div>
  </div>
  <div className="flex gap-3 pt-4 border-t border-border mt-auto">
- <button
+ <Button
+ variant="outline"
  onClick={() => setView("choose")}
- className="px-4 py-2.5 text-sm font-medium text-muted-foreground bg-card border border-border hover:bg-muted rounded-lg transition-colors flex-1"
+ className="flex-1"
  >
  Voltar
- </button>
- <button
+ </Button>
+ <Button
  onClick={handleCreateCustom}
- className="px-4 py-2.5 text-sm font-medium bg-primary-600 text-white rounded-lg hover:bg-primary-700 transition-colors shadow-sm flex-1"
+ className="flex-1"
  >
  Confirmar
- </button>
+ </Button>
  </div>
  </div>
  )}

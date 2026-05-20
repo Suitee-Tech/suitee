@@ -42,7 +42,7 @@ export function DealStageStepper({ status, className, onStageClick }: DealStageS
     <nav
       aria-label="Estágios do negócio"
       className={clsx(
-        "bg-white border border-border rounded-2xl shadow-sm px-3 py-3",
+        "bg-card border border-border rounded-2xl shadow-sm px-3 py-3",
         className
       )}
     >

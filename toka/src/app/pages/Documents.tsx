@@ -17,6 +17,7 @@ import { motion, AnimatePresence } from "motion/react";
 import { toast } from "sonner";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { EmptyState } from "../components/ui/EmptyState";
+import { Button } from "../components/ui/button";
 import {
  useCRM,
  ContractDocument,
@@ -295,15 +296,19 @@ export function Documents() {
  className="flex gap-2 opacity-0 group-hover:opacity-100 transition-opacity"
  onClick={(e) => e.stopPropagation()}
  >
- <button
+ <Button
+ variant="ghost"
+ size="icon"
  onClick={() => setShowDocDetail(doc)}
- className="p-1.5 text-muted-foreground hover:text-primary-600 bg-muted hover:bg-primary-50 rounded-lg"
+ className="size-8 bg-muted text-muted-foreground hover:text-primary-600 hover:bg-primary-50"
  title="Visualizar"
  >
  <Eye className="w-4 h-4" />
- </button>
+ </Button>
  {doc.fileUrl && (
- <button
+ <Button
+ variant="ghost"
+ size="icon"
  onClick={async () => {
  try {
  await documentService.download(doc.id);
@@ -312,19 +317,21 @@ export function Documents() {
  toast.error("Não foi possível baixar este documento.");
  }
  }}
- className="p-1.5 text-muted-foreground hover:text-primary-600 bg-muted hover:bg-primary-50 rounded-lg"
+ className="size-8 bg-muted text-muted-foreground hover:text-primary-600 hover:bg-primary-50"
  title="Baixar"
  >
  <Download className="w-4 h-4" />
- </button>
+ </Button>
  )}
- <button
+ <Button
+ variant="ghost"
+ size="icon"
  onClick={() => handleDelete(doc.id)}
- className="p-1.5 text-muted-foreground hover:text-status-critical bg-muted hover:bg-status-critical-soft rounded-lg"
+ className="size-8 bg-muted text-muted-foreground hover:text-status-critical hover:bg-status-critical-soft"
  title="Excluir"
  >
  <Trash2 className="w-4 h-4" />
- </button>
+ </Button>
  </div>
  </div>
  </div>
@@ -714,13 +721,14 @@ function DocumentDetailDrawer({
  </div>
 
  <div className="bg-card px-6 py-4 border-t border-border flex items-center gap-3 flex-wrap shrink-0">
- <button
+ <Button
+ variant="outline"
  onClick={onAudit}
- className="px-4 py-2.5 bg-card border border-border text-foreground text-sm font-bold rounded-xl hover:bg-muted transition-colors flex items-center gap-2"
  >
  <History className="w-4 h-4" /> Histórico
- </button>
- <button
+ </Button>
+ <Button
+ variant="outline"
  onClick={async () => {
  try {
  await documentService.download(doc.id);
@@ -730,16 +738,17 @@ function DocumentDetailDrawer({
  }
  }}
  disabled={!doc.fileUrl}
- className="px-4 py-2.5 bg-card border border-border text-foreground text-sm font-bold rounded-xl hover:bg-muted transition-colors flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
  >
  <Download className="w-4 h-4" /> Download
- </button>
- <button
+ </Button>
+ <Button
+ variant="outline"
+ size="icon"
  onClick={onDelete}
- className="ml-auto px-4 py-2.5 bg-card border border-status-critical/30 text-status-critical text-sm font-bold rounded-xl hover:bg-status-critical-soft transition-colors flex items-center gap-2"
+ className="ml-auto border-status-critical/30 text-status-critical hover:bg-status-critical-soft hover:text-status-critical"
  >
  <Trash2 className="w-4 h-4" />
- </button>
+ </Button>
  </div>
 
  {/* Canonical document viewer (PDF / image / DOCX) — same component used

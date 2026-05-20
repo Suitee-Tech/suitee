@@ -25,6 +25,7 @@ import {
 import { clsx } from "clsx";
 import { motion, AnimatePresence } from "motion/react";
 import { EmptyState } from "../components/ui/EmptyState";
+import { Button } from "../components/ui/button";
 import { Skeleton } from "../components/ui/skeleton";
 import { useIsMobile } from "../components/ui/use-mobile";
 import { useCRM } from "../context/CRMContext";
@@ -153,13 +154,12 @@ export function Maintenance() {
  </div>
  </div>
  <div className="flex items-center gap-2">
- <button
+ <Button
+ variant="outline"
+ size="sm"
  onClick={toggleExpand}
  className={clsx(
- "p-2 rounded-lg border transition-all flex items-center gap-2 text-sm font-medium",
- isExpanded
- ? "text-primary-600 bg-primary-50 border-primary-200 hover:bg-primary-100"
- : "text-muted-foreground bg-card border-border hover:bg-muted hover:text-foreground shadow-sm"
+ isExpanded && "text-primary-600 bg-primary-50 border-primary-200 hover:bg-primary-100 hover:text-primary-600"
  )}
  title={isExpanded ? "Recolher painel" : "Expandir painel"}
  >
@@ -171,10 +171,10 @@ export function Maintenance() {
  <span className="hidden sm:inline">
  {isExpanded ? "Recolher" : "Expandir"}
  </span>
- </button>
- <button onClick={closeModal} className="p-1.5 text-muted-foreground hover:text-muted-foreground hover:bg-muted rounded-lg transition-colors">
+ </Button>
+ <Button variant="ghost" size="icon" onClick={closeModal} className="size-8">
  <X className="w-5 h-5" />
- </button>
+ </Button>
  </div>
  </div>
  );
@@ -205,25 +205,22 @@ export function Maintenance() {
  <p className="text-sm text-muted-foreground mt-1">Gerencie ordens de serviço, integre com atendimento e lance cobranças no financeiro</p>
  </div>
  <div className="flex items-center gap-3">
- <button
+ <Button
+ variant="outline"
  onClick={reloadTickets}
- className="flex items-center gap-2 px-4 py-2 bg-card border border-border text-foreground text-sm font-bold rounded-xl hover:bg-muted transition-colors shadow-sm disabled:opacity-50"
  disabled={isTicketsLoading}
  >
  <RefreshCw className={clsx("w-4 h-4", isTicketsLoading && "animate-spin")} /> Atualizar
- </button>
- <button
+ </Button>
+ <Button
+ variant="outline"
  onClick={() => { setAuditEntityId('__all_tickets__'); setAuditEntityLabel(''); }}
- className="flex items-center gap-2 px-4 py-2 bg-card border border-border text-foreground text-sm font-bold rounded-xl hover:bg-muted transition-colors shadow-sm"
  >
  <History className="w-4 h-4" /> Historico
- </button>
- <button
- onClick={() => openModal('nova')}
- className="flex items-center gap-2 px-4 py-2 bg-primary-600 text-white text-sm font-bold rounded-xl hover:bg-primary-700 transition-colors shadow-sm"
- >
+ </Button>
+ <Button onClick={() => openModal('nova')}>
  <Plus className="w-4 h-4" /> Nova Solicitação
- </button>
+ </Button>
  </div>
  </div>
  </div>
@@ -336,9 +333,9 @@ export function Maintenance() {
  title="Não foi possível carregar"
  message={ticketsError}
  action={
- <button onClick={reloadTickets} className="h-10 px-4 rounded-xl bg-primary-600 text-white text-sm font-bold hover:bg-primary-700 transition-colors">
+ <Button onClick={reloadTickets}>
  Tentar novamente
- </button>
+ </Button>
  }
  />
  </div>
@@ -377,22 +374,24 @@ export function Maintenance() {
  </div>
  </div>
  <div className="mt-3 flex items-center justify-end gap-2">
- <button onClick={() => openModal('chat', item)} className="h-10 w-10 inline-flex items-center justify-center rounded-lg text-muted-foreground hover:text-primary-600 hover:bg-primary-50 transition-colors" title="Atendimento / Mensagens">
+ <Button variant="ghost" size="icon" onClick={() => openModal('chat', item)} className="text-muted-foreground hover:text-primary-600 hover:bg-primary-50" title="Atendimento / Mensagens">
  <MessageSquare className="w-4 h-4" />
- </button>
- <button onClick={() => openModal('agendamento', item)} className="h-10 w-10 inline-flex items-center justify-center rounded-lg text-muted-foreground hover:text-primary-600 hover:bg-primary-50 transition-colors" title="Gestão da Locação / Agendar">
+ </Button>
+ <Button variant="ghost" size="icon" onClick={() => openModal('agendamento', item)} className="text-muted-foreground hover:text-primary-600 hover:bg-primary-50" title="Gestão da Locação / Agendar">
  <Calendar className="w-4 h-4" />
- </button>
- <button onClick={() => openModal('cobranca', item)} className="h-10 w-10 inline-flex items-center justify-center rounded-lg text-muted-foreground hover:text-status-critical hover:bg-status-critical-soft transition-colors" title="Financeiro / Gerar Cobrança">
+ </Button>
+ <Button variant="ghost" size="icon" onClick={() => openModal('cobranca', item)} className="text-muted-foreground hover:text-status-critical hover:bg-status-critical-soft" title="Financeiro / Gerar Cobrança">
  <DollarSign className="w-4 h-4" />
- </button>
- <button
+ </Button>
+ <Button
+ variant="ghost"
+ size="icon"
  onClick={() => { setAuditEntityId(item.id); setAuditEntityLabel(`${item.id} - ${item.category}`); }}
- className="h-10 w-10 inline-flex items-center justify-center rounded-lg text-muted-foreground hover:bg-muted transition-colors"
+ className="text-muted-foreground"
  title="Historico de alteracoes"
  >
  <History className="w-4 h-4" />
- </button>
+ </Button>
  </div>
  </div>
  ))}
@@ -417,7 +416,7 @@ export function Maintenance() {
  <th className="px-6 py-4 text-right">Integrações</th>
  </tr>
  </thead>
- <tbody className="divide-y divide-slate-100">
+ <tbody className="divide-y divide-border">
  {filteredTickets.map((item) => (
  <tr key={item.id} className="hover:bg-muted/80 transition-colors group">
  <td className="px-6 py-4">
@@ -449,22 +448,24 @@ export function Maintenance() {
  </td>
  <td className="px-6 py-4 text-right">
  <div className="flex items-center justify-end gap-1">
- <button onClick={() => openModal('chat', item)} className="p-2 text-muted-foreground hover:text-primary-600 hover:bg-primary-50 rounded-lg transition-all" title="Atendimento / Mensagens">
+ <Button variant="ghost" size="icon" onClick={() => openModal('chat', item)} className="size-9 text-muted-foreground hover:text-primary-600 hover:bg-primary-50" title="Atendimento / Mensagens">
  <MessageSquare className="w-4 h-4" />
- </button>
- <button onClick={() => openModal('agendamento', item)} className="p-2 text-muted-foreground hover:text-primary-600 hover:bg-primary-50 rounded-lg transition-all" title="Gestão da Locação / Agendar">
+ </Button>
+ <Button variant="ghost" size="icon" onClick={() => openModal('agendamento', item)} className="size-9 text-muted-foreground hover:text-primary-600 hover:bg-primary-50" title="Gestão da Locação / Agendar">
  <Calendar className="w-4 h-4" />
- </button>
- <button onClick={() => openModal('cobranca', item)} className="p-2 text-muted-foreground hover:text-status-critical hover:bg-status-critical-soft rounded-lg transition-all" title="Financeiro / Gerar Cobrança">
+ </Button>
+ <Button variant="ghost" size="icon" onClick={() => openModal('cobranca', item)} className="size-9 text-muted-foreground hover:text-status-critical hover:bg-status-critical-soft" title="Financeiro / Gerar Cobrança">
  <DollarSign className="w-4 h-4" />
- </button>
- <button
+ </Button>
+ <Button
+ variant="ghost"
+ size="icon"
  onClick={() => { setAuditEntityId(item.id); setAuditEntityLabel(`${item.id} - ${item.category}`); }}
- className="p-2 text-muted-foreground hover:text-muted-foreground hover:bg-muted rounded-lg transition-all"
+ className="size-9 text-muted-foreground"
  title="Historico de alteracoes"
  >
  <History className="w-4 h-4" />
- </button>
+ </Button>
  </div>
  </td>
  </tr>
@@ -554,9 +555,9 @@ export function Maintenance() {
  <p className="text-xs text-muted-foreground mt-0.5">Criar OS ou agendar Vistoria</p>
  </div>
  </div>
- <button type="button" onClick={closeModal} className="p-1.5 text-muted-foreground hover:text-muted-foreground hover:bg-muted rounded-lg transition-colors">
+ <Button type="button" variant="ghost" size="icon" onClick={closeModal} className="size-8">
  <X className="w-5 h-5" />
- </button>
+ </Button>
  </div>
 
  <div className="flex-1 overflow-y-auto p-6 space-y-6">
@@ -711,12 +712,12 @@ export function Maintenance() {
  </div>
 
  <div className="px-6 py-4 border-t border-border flex gap-3 bg-muted">
- <button type="button" onClick={closeModal} className="flex-1 px-4 py-2.5 bg-card border border-border text-foreground text-sm font-bold rounded-xl hover:bg-muted transition-colors">
+ <Button type="button" variant="outline" onClick={closeModal} className="flex-1">
  Cancelar
- </button>
- <button type="submit" className="flex-2 px-4 py-2.5 bg-primary-600 text-white text-sm font-bold rounded-xl hover:bg-primary-700 transition-colors shadow-md flex items-center justify-center gap-2">
+ </Button>
+ <Button type="submit" className="flex-2">
  <Plus className="w-4 h-4" /> Criar Solicitação
- </button>
+ </Button>
  </div>
  </form>
  )}
@@ -743,8 +744,8 @@ export function Maintenance() {
  </div>
 
  <div className="flex items-start gap-3 flex-row-reverse">
- <div className="w-8 h-8 rounded-full bg-foreground flex items-center justify-center shrink-0">
- <span className="text-xs font-bold text-white">TK</span>
+ <div className="w-8 h-8 rounded-full bg-primary flex items-center justify-center shrink-0">
+ <span className="text-xs font-bold text-primary-foreground">TK</span>
  </div>
  <div className="bg-primary-600 text-white p-3 rounded-2xl rounded-tr-none shadow-sm max-w-[85%]">
  <p className="text-sm">Bom dia! Recebemos sua solicitação. Vamos abrir um ticket de manutenção ({selectedItem.id}) e enviar um técnico para avaliação. Qual o melhor horário?</p>
@@ -763,17 +764,17 @@ export function Maintenance() {
 
  {/* Chat Input */}
  <div className="px-4 py-4 border-t border-border bg-card flex items-center gap-2">
- <button className="p-2 text-muted-foreground hover:text-primary-600 hover:bg-primary-50 rounded-full transition-colors">
+ <Button variant="ghost" size="icon" className="rounded-full text-muted-foreground hover:text-primary-600 hover:bg-primary-50">
  <Paperclip className="w-5 h-5" />
- </button>
+ </Button>
  <input
  type="text"
  placeholder="Digite sua mensagem..."
  className="flex-1 px-4 py-2.5 bg-muted border border-border rounded-full text-sm focus:outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600"
  />
- <button className="p-2.5 bg-primary-600 text-white hover:bg-primary-700 rounded-full transition-colors shadow-sm">
+ <Button size="icon" className="rounded-full">
  <Send className="w-4 h-4" />
- </button>
+ </Button>
  </div>
  </>
  )}
@@ -868,16 +869,18 @@ export function Maintenance() {
  </div>
 
  <div className="px-6 py-4 border-t border-border flex gap-3 bg-muted">
- <button onClick={closeModal} className="flex-1 px-4 py-2.5 bg-card border border-border text-foreground text-sm font-bold rounded-xl hover:bg-muted transition-colors">
+ <Button variant="outline" onClick={closeModal} className="flex-1">
  Cancelar
- </button>
- <button
+ </Button>
+ <Button
  onClick={handleCreateCobranca}
- disabled={cobrancaSubmitting || cobrancaValor === null}
- className="flex-2 px-4 py-2.5 bg-primary-600 text-white text-sm font-bold rounded-xl hover:bg-primary-700 transition-colors shadow-md flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
+ loading={cobrancaSubmitting}
+ loadingText="Lançando..."
+ disabled={cobrancaValor === null}
+ className="flex-2"
  >
- <DollarSign className="w-4 h-4" /> {cobrancaSubmitting ? 'Lançando...' : 'Lançar no Financeiro'}
- </button>
+ <DollarSign className="w-4 h-4" /> Lançar no Financeiro
+ </Button>
  </div>
  </>
  )}
@@ -893,9 +896,9 @@ export function Maintenance() {
  <p className="text-xs text-muted-foreground font-bold uppercase tracking-wider">Contrato Vinculado</p>
  <p className="text-sm font-bold text-primary-600 mt-1">{selectedItem.contract_id}</p>
  </div>
- <button className="text-xs font-bold text-primary-600 hover:text-primary-700 bg-primary-50 px-3 py-1.5 rounded-lg transition-colors">
+ <Button variant="outline" size="sm">
  Ver Contrato
- </button>
+ </Button>
  </div>
 
  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -942,18 +945,18 @@ export function Maintenance() {
  </div>
 
  <div className="px-6 py-4 border-t border-border flex gap-3 bg-muted">
- <button onClick={closeModal} className="flex-1 px-4 py-2.5 bg-card border border-border text-foreground text-sm font-bold rounded-xl hover:bg-muted transition-colors">
+ <Button variant="outline" onClick={closeModal} className="flex-1">
  Cancelar
- </button>
- <button
+ </Button>
+ <Button
  onClick={() => {
  updateTicket(selectedItem.id, { status: 'Em Andamento' });
  closeModal();
  }}
- className="flex-2 px-4 py-2.5 bg-primary-600 text-white text-sm font-bold rounded-xl hover:bg-primary-700 transition-colors shadow-md flex items-center justify-center gap-2"
+ className="flex-2"
  >
  <CheckCircle2 className="w-4 h-4" /> Confirmar Agendamento
- </button>
+ </Button>
  </div>
  </>
  )}

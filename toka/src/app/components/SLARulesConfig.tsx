@@ -31,6 +31,7 @@ import {
 import { clsx } from "clsx";
 import { toast } from "sonner";
 import { leadService, SLATier, EscalationStep, NotifChannel } from "../services/lead.service";
+import { Button } from "./ui/button";
 
 // ─── Types ──────────────────────────────────────────────────────
 type DistMethod = "sequential" | "load_balance" | "weighted" | "priority";
@@ -485,12 +486,14 @@ export function SLARulesConfig() {
  <h3 className="text-lg font-bold text-foreground flex items-center gap-2">
  <Clock className="w-5 h-5 text-primary-600" /> Niveis de SLA
  </h3>
- <button
+ <Button
+ variant="ghost"
+ size="sm"
  onClick={() => setShowAddTier(true)}
- className="flex items-center gap-1.5 text-sm font-bold text-primary-600 hover:text-primary-700 transition-colors"
+ className="text-sm font-bold text-primary hover:text-primary"
  >
  <Plus className="w-4 h-4" /> Novo Nivel
- </button>
+ </Button>
  </div>
  <p className="text-sm text-muted-foreground mb-5">
  Configure tempos limite, acoes pos-expiracaoao e criterios de aplicacao para cada nivel de urgencia.
@@ -545,12 +548,14 @@ export function SLARulesConfig() {
  </div>
  </div>
  <div className="flex items-center gap-2 flex-shrink-0">
- <button
+ <Button
+ variant="ghost"
+ size="icon"
  onClick={(e) => { e.stopPropagation(); removeTier(tier.id); }}
- className="p-1.5 text-muted-foreground hover:text-status-critical hover:bg-status-critical-soft rounded-lg transition-colors"
+ className="size-8 text-muted-foreground hover:text-status-critical hover:bg-status-critical-soft"
  >
  <Trash2 className="w-4 h-4" />
- </button>
+ </Button>
  {isExpanded ? (
  <ChevronUp className="w-4 h-4 text-muted-foreground" />
  ) : (
@@ -683,12 +688,14 @@ export function SLARulesConfig() {
  placeholder="Adicionar tag..."
  className="flex-1 px-3 py-1.5 bg-card border border-border rounded-lg text-xs focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none"
  />
- <button
+ <Button
+ variant="ghost"
+ size="icon"
  onClick={() => addTag(tier.id)}
- className="p-1.5 text-primary-600 hover:bg-primary-50 rounded-lg transition-colors"
+ className="size-8 text-primary-600 hover:bg-primary-50"
  >
  <Plus className="w-4 h-4" />
- </button>
+ </Button>
  </div>
  </div>
  </div>
@@ -742,18 +749,15 @@ export function SLARulesConfig() {
  </div>
  </div>
  <div className="flex items-center justify-end gap-2">
- <button
+ <Button
+ variant="outline"
  onClick={() => { setShowAddTier(false); setNewTierName(""); }}
- className="px-4 py-2 text-sm font-bold text-muted-foreground bg-card border border-border rounded-xl hover:bg-muted transition-colors"
  >
  Cancelar
- </button>
- <button
- onClick={addTier}
- className="flex items-center gap-2 px-5 py-2 bg-primary-600 text-white text-sm font-bold rounded-xl hover:bg-primary-700 transition-colors shadow-sm"
- >
+ </Button>
+ <Button onClick={addTier}>
  <Plus className="w-4 h-4" /> Criar Nivel
- </button>
+ </Button>
  </div>
  </motion.div>
  ) : null}
@@ -836,22 +840,26 @@ export function SLARulesConfig() {
  <option value="notify_whatsapp">Alerta WhatsApp</option>
  <option value="auto_assign_supervisor">Atribuir Supervisor</option>
  </select>
- <button
+ <Button
+ variant="ghost"
+ size="icon"
  onClick={() => removeEscalationStep(step.id)}
- className="p-1 text-muted-foreground hover:text-status-critical transition-colors"
+ className="size-7 text-muted-foreground hover:text-status-critical"
  >
  <Trash2 className="w-3.5 h-3.5" />
- </button>
+ </Button>
  </div>
  </div>
  ))}
 
- <button
+ <Button
+ variant="ghost"
+ size="sm"
  onClick={addEscalationStep}
- className="flex items-center gap-2 ml-12 text-xs font-bold text-primary-600 hover:text-primary-700 mt-2 transition-colors"
+ className="ml-12 mt-2 text-xs font-bold text-primary hover:text-primary"
  >
  <Plus className="w-3.5 h-3.5" /> Adicionar passo de escalacao
- </button>
+ </Button>
  </div>
  </motion.div>
  )}
@@ -913,29 +921,25 @@ export function SLARulesConfig() {
  {/* ─── Footer Actions ─── */}
  <div className="flex items-center justify-between">
  <div className="flex items-center gap-3">
- <button
+ <Button
+ variant="outline"
  onClick={handleReset}
- className="flex items-center gap-2 px-4 py-2.5 text-sm font-bold text-muted-foreground bg-card border border-border rounded-xl hover:bg-muted transition-colors"
+ className="font-bold text-muted-foreground"
  >
  <RotateCcw className="w-4 h-4" /> Restaurar Padrao
- </button>
+ </Button>
  {dirty && (
  <span className="flex items-center gap-1.5 text-xs font-bold text-status-warning bg-status-warning-soft px-2.5 py-1 rounded-full border border-status-warning/30">
  <AlertCircle className="w-3 h-3" /> Alteracoes nao salvas
  </span>
  )}
  </div>
- <button
+ <Button
  onClick={handleSave}
- className={clsx(
- "flex items-center gap-2 px-6 py-2.5 text-sm font-bold rounded-xl transition-colors shadow-sm",
- dirty
- ? "bg-primary-600 text-white hover:bg-primary-700"
- : "bg-muted text-muted-foreground border border-border"
- )}
+ disabled={!dirty}
  >
  <Save className="w-4 h-4" /> Salvar Configuracoes
- </button>
+ </Button>
  </div>
  </div>
  );

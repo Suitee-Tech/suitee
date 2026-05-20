@@ -5,6 +5,7 @@ import { clsx } from "clsx";
 import { portalService, type PortalRentalDTO } from "../services/portal.service";
 import { PortalEmpty, PortalError } from "../components/portal/PortalState";
 import { formatCurrencyBRL0 } from "../utils/format";
+import { Button } from "../components/ui/button";
 
 /**
  * Phase 5.4 — PortalImoveis.tsx
@@ -46,13 +47,15 @@ export function PortalImoveis() {
   return (
     <div className="max-w-lg mx-auto bg-[#fafafa] min-h-screen pb-20">
       <header className="sticky top-0 z-20 bg-card border-b border-border px-5 py-4 flex items-center gap-3">
-        <button
+        <Button
+          variant="ghost"
+          size="icon"
           onClick={() => navigate(-1)}
-          className="p-2 -ml-2 text-muted-foreground hover:bg-muted rounded-lg transition-colors"
+          className="-ml-2 size-9 text-muted-foreground"
           aria-label="Voltar"
         >
           <ArrowLeft className="w-5 h-5" />
-        </button>
+        </Button>
         <h1 className="text-lg font-bold text-foreground">Meus Imóveis</h1>
       </header>
 

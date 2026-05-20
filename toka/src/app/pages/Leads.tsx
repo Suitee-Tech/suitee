@@ -17,6 +17,7 @@ import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, Command
 import { ChevronsUpDown } from "lucide-react";
 import { EmptyState } from "../components/ui/EmptyState";
 import { Badge } from "../components/ui/badge";
+import { Button } from "../components/ui/button";
 import { Avatar, AvatarImage, AvatarFallback } from "../components/ui/avatar";
 import { getAvatarThumbUrl } from "../lib/media";
 import { leadService, ApiLead } from "../services/lead.service";
@@ -206,56 +207,63 @@ export function Leads() {
               <div className="h-6 w-px bg-muted-foreground/30 hidden sm:block"></div>
 
               <Can permission="leads:import_export">
-                <button
+                <Button
+                  variant="outline"
+                  size="icon"
                   onClick={handleExportCSV}
-                  className="hidden sm:flex items-center justify-center p-2 text-muted-foreground hover:bg-muted rounded-lg border border-border transition-colors"
+                  className="hidden sm:flex"
                   title="Exportar CSV (página atual)"
                 >
                   <Download className="w-4 h-4" />
-                </button>
+                </Button>
                 {/* Issue #474 — Async export server-side. Para listas
                     grandes (>1000 rows) o client-side trava o browser.
                     Backend processa em background e devolve URL S3. */}
-                <button
+                <Button
+                  variant="outline"
+                  size="sm"
                   onClick={handleAsyncExport}
-                  disabled={asyncExporting}
-                  className="hidden sm:flex items-center justify-center gap-1 px-2 py-2 text-xs text-muted-foreground hover:bg-muted rounded-lg border border-border transition-colors disabled:opacity-50"
+                  loading={asyncExporting}
+                  loadingText="Gerando..."
+                  className="hidden text-xs sm:flex"
                   title="Exportar tudo (servidor)"
                 >
                   <Download className="w-4 h-4" />
-                  {asyncExporting ? "Gerando..." : "Tudo"}
-                </button>
+                  Tudo
+                </Button>
               </Can>
               <Can permission="leads:write">
-                <button
+                <Button
                   onClick={() => setIsNewLeadModalOpen(true)}
-                  className="flex-1 sm:flex-none flex items-center justify-center gap-2 px-4 py-2 bg-primary-600 text-white text-sm font-medium rounded-lg hover:bg-primary-700 transition-colors shadow-sm"
+                  className="flex-1 sm:flex-none"
                 >
                   <Plus className="w-4 h-4" />
                   Novo Lead
-                </button>
+                </Button>
               </Can>
               {/* Phase 6.2 — Iniciar Captação. Sits next to Novo Lead so the broker
      can pick the right entry point without hunting through PropertyModal.
      Permission gate uses `properties:capture` (Phase 1.4) so only roles
      authorised to add new portfolio entries see the action. */}
               <Can permission="properties:capture">
-                <button
+                <Button
+                  variant="outline"
                   onClick={() => setIsCaptacaoWizardOpen(true)}
-                  className="flex-1 sm:flex-none flex items-center justify-center gap-2 px-4 py-2 bg-card border border-primary-200 text-primary-700 text-sm font-medium rounded-lg hover:bg-primary-50 transition-colors shadow-sm"
+                  className="flex-1 sm:flex-none"
                 >
                   <Briefcase className="w-4 h-4" />
                   Iniciar Captação
-                </button>
+                </Button>
               </Can>
               <Can permission="leads:configure_roulette">
-                <button
+                <Button
+                  variant="outline"
+                  size="icon"
                   onClick={() => setIsRouletteModalOpen(true)}
-                  className="flex items-center justify-center p-2 text-muted-foreground hover:bg-muted rounded-lg border border-border transition-colors"
                   title="Configurar Roleta de Leads"
                 >
                   <Settings className="w-4 h-4" />
-                </button>
+                </Button>
               </Can>
             </div>
           </div>
@@ -327,13 +335,10 @@ export function Leads() {
                 message="Comece a construir sua carteira de clientes adicionando seu primeiro lead para acompanhar no funil de vendas."
                 action={
                   <Can permission="leads:write">
-                    <button
-                      onClick={() => setIsNewLeadModalOpen(true)}
-                      className="text-sm font-medium text-white bg-primary-600 hover:bg-primary-700 px-6 py-2.5 rounded-lg transition-colors shadow-sm flex items-center gap-2"
-                    >
+                    <Button onClick={() => setIsNewLeadModalOpen(true)}>
                       <Plus className="w-4 h-4" />
                       Adicionar Novo Lead
-                    </button>
+                    </Button>
                   </Can>
                 }
               />
@@ -345,17 +350,17 @@ export function Leads() {
                 title="Nenhum lead encontrado"
                 message="Não encontramos nenhum lead com os filtros aplicados. Tente ajustar seus termos de busca."
                 action={
-                  <button
+                  <Button
+                    variant="outline"
                     onClick={() => {
                       setSearchTerm("");
                       setStatusFilter("Todos");
                       setIsClientFilter("Todos");
                       setLeadTypeFilter("Todos");
                     }}
-                    className="text-sm font-medium text-primary-600 dark:text-primary-400 bg-primary-50 dark:bg-primary-900/40 hover:bg-primary-100 dark:hover:bg-primary-900/60 px-6 py-2.5 rounded-lg transition-colors"
                   >
                     Limpar Filtros
-                  </button>
+                  </Button>
                 }
               />
             </div>
@@ -539,9 +544,9 @@ function RouletteModal({ onClose }: { onClose: () => void }) {
             <Users className="w-5 h-5 text-primary-600" />
             <h2 className="text-lg font-bold text-foreground tracking-tight">Roleta de Leads</h2>
           </div>
-          <button onClick={onClose} className="text-muted-foreground hover:text-muted-foreground transition-colors p-1">
+          <Button variant="ghost" size="icon" onClick={onClose} className="size-8">
             <X className="w-5 h-5" />
-          </button>
+          </Button>
         </div>
 
         <div className="p-6">
@@ -607,12 +612,9 @@ function RouletteModal({ onClose }: { onClose: () => void }) {
         </div>
 
         <div className="px-6 py-4 bg-muted border-t border-border flex justify-end">
-          <button
-            onClick={onClose}
-            className="px-4 py-2 bg-primary-600 text-white text-sm font-medium rounded-lg hover:bg-primary-700 transition-colors shadow-sm"
-          >
+          <Button onClick={onClose}>
             Concluir
-          </button>
+          </Button>
         </div>
       </motion.div>
     </div>
@@ -997,17 +999,19 @@ function NewLeadPanel({
                 ) : (
                   <div className="flex items-center justify-between mt-2">
                     <p className="text-xs text-muted-foreground">Ao salvar, você atualizará o cadastro existente.</p>
-                    <button
+                    <Button
                       type="button"
+                      variant="ghost"
+                      size="sm"
                       onClick={() => {
                         setSelectedExistingLead(null);
                         setSearchLeadTerm("");
                         setSuggestedLeads([]);
                       }}
-                      className="text-xs font-semibold text-muted-foreground hover:text-foreground transition-colors"
+                      className="h-auto p-0 text-xs text-muted-foreground hover:text-foreground hover:bg-transparent"
                     >
                       Limpar
-                    </button>
+                    </Button>
                   </div>
                 )}
               </>
@@ -1106,13 +1110,15 @@ function NewLeadPanel({
                   </PopoverContent>
                 </Popover>
               </div>
-              <button
+              <Button
                 type="button"
+                variant="ghost"
+                size="sm"
                 onClick={() => setSelectedLeadType(null)}
-                className="text-xs font-semibold text-muted-foreground hover:text-foreground transition-colors whitespace-nowrap"
+                className="h-auto p-0 text-xs text-muted-foreground hover:text-foreground hover:bg-transparent whitespace-nowrap"
               >
                 Voltar
-              </button>
+              </Button>
             </div>
 
             {selectedLeadType === "captacao" && (
@@ -1130,29 +1136,34 @@ function NewLeadPanel({
                       Encontramos {duplicateCandidates.length} resultado(s) parecido(s). Você pode aproveitar e atualizar o cadastro.
                     </p>
                     <div className="flex items-center gap-2 mt-2">
-                      <button
+                      <Button
                         type="button"
+                        variant="warning"
+                        size="sm"
                         onClick={() => applyExistingLeadToForm(duplicateCandidates[0])}
-                        className="px-3 py-1.5 text-xs font-semibold bg-status-warning/90 text-white rounded-lg hover:bg-status-warning/85 transition-colors"
                       >
                         Aproveitar e atualizar
-                      </button>
-                      <button
+                      </Button>
+                      <Button
                         type="button"
+                        variant="outline"
+                        size="sm"
                         onClick={() => setDismissedDuplicateQueryKey(duplicateQueryKey)}
-                        className="px-3 py-1.5 text-xs font-semibold bg-card border border-status-warning/30 text-status-warning rounded-lg hover:bg-status-warning-soft transition-colors"
+                        className="border-status-warning/30 text-status-warning hover:bg-status-warning-soft hover:text-status-warning"
                       >
                         Criar mesmo assim
-                      </button>
+                      </Button>
                     </div>
                   </div>
-                  <button
+                  <Button
                     type="button"
+                    variant="ghost"
+                    size="icon"
                     onClick={() => setDismissedDuplicateQueryKey(duplicateQueryKey)}
-                    className="text-status-warning hover:text-status-warning transition-colors p-1"
+                    className="size-7 text-status-warning hover:text-status-warning"
                   >
                     <X className="w-4 h-4" />
-                  </button>
+                  </Button>
                 </div>
               </div>
             )}
@@ -1161,13 +1172,15 @@ function NewLeadPanel({
               <div className="p-3 rounded-xl border border-border bg-muted/30">
                 <div className="flex items-center justify-between gap-3 mb-2">
                   <p className="text-sm font-semibold text-foreground truncate">Atualizando cadastro existente</p>
-                  <button
+                  <Button
                     type="button"
+                    variant="ghost"
+                    size="sm"
                     onClick={() => setLeadMode("new")}
-                    className="text-xs font-semibold text-muted-foreground hover:text-foreground transition-colors"
+                    className="h-auto p-0 text-xs text-muted-foreground hover:text-foreground hover:bg-transparent"
                   >
                     Criar do zero
-                  </button>
+                  </Button>
                 </div>
                 <Popover open={leadComboOpen} onOpenChange={setLeadComboOpen}>
                   <PopoverTrigger asChild>
@@ -1414,25 +1427,20 @@ function NewLeadPanel({
           </div>
 
           <div className="p-4 bg-muted /50 flex items-center justify-end gap-3 flex-none shrink-0 border-t border-border relative z-10">
-            <button
+            <Button
               type="button"
+              variant="outline"
               onClick={onClose}
-              className="px-4 py-2 text-sm font-medium text-muted-foreground bg-card border border-border rounded-lg hover:bg-muted transition-colors"
             >
               Cancelar
-            </button>
-            <button
+            </Button>
+            <Button
               type="submit"
-              disabled={isSubmitting || (leadMode === "existing" && !selectedExistingLead)}
-              className={clsx(
-                "px-4 py-2 text-sm font-medium rounded-lg transition-colors shadow-sm",
-                (isSubmitting || (leadMode === "existing" && !selectedExistingLead))
-                  ? "bg-primary-600/60 text-white cursor-not-allowed"
-                  : "text-white bg-primary-600 hover:bg-primary-700"
-              )}
+              loading={isSubmitting}
+              disabled={leadMode === "existing" && !selectedExistingLead}
             >
               {leadMode === "existing" ? "Atualizar Cadastro" : "Criar Lead"}
-            </button>
+            </Button>
           </div>
         </form>
       )}

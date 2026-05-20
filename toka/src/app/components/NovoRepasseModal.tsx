@@ -1,9 +1,16 @@
-import React, { useState } from 'react';
-import { motion } from 'motion/react';
-import { X, Hand } from 'lucide-react';
+import { useState, type FormEvent } from 'react';
+import { Hand } from 'lucide-react';
 import { CreateTransferDTO } from '../services/transfer.service';
 import { toast } from 'sonner';
 import { formatMoneyBR, parseMoneyBR } from '../utils/format';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogTitle,
+} from './ui/dialog';
+import { Button } from './ui/button';
 
 interface NovoRepasseModalProps {
  onClose: () => void;
@@ -35,7 +42,7 @@ export function NovoRepasseModal({ onClose, onSave, contracts }: NovoRepasseModa
  const showMonthError = !!touched.month && !form.month;
  const hasDirty = Object.keys(dirty).length > 0;
 
- const handleSubmit = async (e: React.FormEvent) => {
+ const handleSubmit = async (e: FormEvent) => {
  e.preventDefault();
  if (!form.contract_id || !form.amount) {
  toast.error('Preencha os campos obrigatórios.');
@@ -68,26 +75,16 @@ export function NovoRepasseModal({ onClose, onSave, contracts }: NovoRepasseModa
  };
 
  return (
- <div className="fixed inset-0 z-50 flex items-center justify-center bg-foreground/50 backdrop-blur-sm p-4">
- <motion.div
- initial={{ opacity: 0, scale: 0.95 }}
- animate={{ opacity: 1, scale: 1 }}
- exit={{ opacity: 0, scale: 0.95 }}
- className="bg-card rounded-2xl shadow-xl w-full max-w-lg overflow-hidden flex flex-col max-h-[90vh]"
- >
- <div className="px-6 py-4 border-b border-border flex justify-between items-center bg-muted/50">
- <div className="flex items-center gap-3">
- <div className="p-2 bg-indigo-100 rounded-xl">
- <Hand className="w-5 h-5 text-indigo-600" />
+ <Dialog open onOpenChange={(next) => { if (!next) onClose(); }}>
+ <DialogContent className="flex max-h-[90vh] flex-col gap-0 overflow-hidden p-0 sm:max-w-lg">
+ <div className="flex items-center gap-3 border-b border-border bg-muted/50 px-6 py-4 pr-12">
+ <div className="p-2 bg-primary/10 rounded-xl">
+ <Hand className="w-5 h-5 text-primary" />
  </div>
  <div>
- <h2 className="text-lg font-bold text-foreground">Novo Repasse</h2>
- <p className="text-xs text-muted-foreground">Agendar um repasse ao proprietário</p>
+ <DialogTitle className="text-lg font-bold text-foreground">Novo Repasse</DialogTitle>
+ <DialogDescription className="text-xs">Agendar um repasse ao proprietário</DialogDescription>
  </div>
- </div>
- <button onClick={onClose} className="text-muted-foreground hover:text-muted-foreground hover:bg-muted p-2 rounded-lg transition-colors">
- <X className="w-5 h-5" />
- </button>
  </div>
 
  <form onSubmit={handleSubmit} data-dirty={hasDirty ? "1" : "0"} className="flex-1 overflow-y-auto p-6 space-y-6">
@@ -103,7 +100,7 @@ export function NovoRepasseModal({ onClose, onSave, contracts }: NovoRepasseModa
   }}
   onBlur={() => setTouched((prev) => ({ ...prev, contract_id: true }))}
   className={`w-full px-4 py-2.5 rounded-xl border bg-muted focus:bg-card transition-all outline-none ${
-   showContractError ? "border-status-critical focus:ring-2 focus:ring-status-critical/20 focus:border-status-critical" : "border-border focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
+   showContractError ? "border-status-critical focus:ring-2 focus:ring-status-critical/20 focus:border-status-critical" : "border-border focus:ring-2 focus:ring-primary/20 focus:border-primary"
   }`}
  >
  <option value="">Selecione um contrato...</option>
@@ -125,7 +122,7 @@ export function NovoRepasseModal({ onClose, onSave, contracts }: NovoRepasseModa
  }}
  onBlur={() => setTouched((prev) => ({ ...prev, month: true }))}
   className={`w-full px-4 py-2.5 rounded-xl border bg-muted focus:bg-card transition-all outline-none ${
-   showMonthError ? "border-status-critical focus:ring-2 focus:ring-status-critical/20 focus:border-status-critical" : "border-border focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500"
+   showMonthError ? "border-status-critical focus:ring-2 focus:ring-status-critical/20 focus:border-status-critical" : "border-border focus:ring-2 focus:ring-primary/20 focus:border-primary"
   }`}
  />
  </div>
@@ -147,7 +144,7 @@ export function NovoRepasseModal({ onClose, onSave, contracts }: NovoRepasseModa
    setTouched((prev) => ({ ...prev, gross_rent: true }));
    handleUpdateAmount('gross_rent', parsed ?? undefined);
   }}
- className="w-full px-4 py-2.5 rounded-xl border border-border bg-muted focus:bg-card focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all outline-none"
+ className="w-full px-4 py-2.5 rounded-xl border border-border bg-muted focus:bg-card focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all outline-none"
  />
  </div>
  <div>
@@ -166,7 +163,7 @@ export function NovoRepasseModal({ onClose, onSave, contracts }: NovoRepasseModa
    setTouched((prev) => ({ ...prev, admin_fee: true }));
    handleUpdateAmount('admin_fee', parsed ?? undefined);
   }}
- className="w-full px-4 py-2.5 rounded-xl border border-border bg-muted focus:bg-card focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all outline-none"
+ className="w-full px-4 py-2.5 rounded-xl border border-border bg-muted focus:bg-card focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all outline-none"
  />
  </div>
  <div>
@@ -185,7 +182,7 @@ export function NovoRepasseModal({ onClose, onSave, contracts }: NovoRepasseModa
    setTouched((prev) => ({ ...prev, irrf: true }));
    handleUpdateAmount('irrf', parsed ?? undefined);
   }}
- className="w-full px-4 py-2.5 rounded-xl border border-border bg-muted focus:bg-card focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all outline-none"
+ className="w-full px-4 py-2.5 rounded-xl border border-border bg-muted focus:bg-card focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all outline-none"
  />
  </div>
  <div>
@@ -204,14 +201,14 @@ export function NovoRepasseModal({ onClose, onSave, contracts }: NovoRepasseModa
    setTouched((prev) => ({ ...prev, other_discounts: true }));
    handleUpdateAmount('other_discounts', parsed ?? undefined);
   }}
- className="w-full px-4 py-2.5 rounded-xl border border-border bg-muted focus:bg-card focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all outline-none"
+ className="w-full px-4 py-2.5 rounded-xl border border-border bg-muted focus:bg-card focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all outline-none"
  />
  </div>
  </div>
 
  <div className="p-4 bg-muted rounded-xl border border-border flex justify-between items-center">
  <span className="font-bold text-foreground">Repasse Líquido</span>
- <span className="text-lg font-bold text-indigo-600">
+ <span className="text-lg font-bold text-primary">
  {formatMoneyBR(form.amount || 0, { withSymbol: true, fractionDigits: 2 })}
  </span>
  </div>
@@ -222,30 +219,27 @@ export function NovoRepasseModal({ onClose, onSave, contracts }: NovoRepasseModa
  type="text"
  value={form.description || ''}
  onChange={e => setForm({ ...form, description: e.target.value })}
- className="w-full px-4 py-2.5 rounded-xl border border-border bg-muted focus:bg-card focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all outline-none"
+ className="w-full px-4 py-2.5 rounded-xl border border-border bg-muted focus:bg-card focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all outline-none"
  placeholder="Ex: Repasse aluguel e descontos"
  />
  </div>
  </div>
 
- <div className="pt-4 border-t border-border flex justify-end gap-3">
- <button
- type="button"
- onClick={onClose}
- className="px-6 py-2.5 text-sm font-bold text-muted-foreground bg-card border border-border rounded-xl hover:bg-muted transition-colors"
- >
+ <DialogFooter className="pt-4 border-t border-border">
+ <Button type="button" variant="outline" onClick={onClose}>
  Cancelar
- </button>
- <button
+ </Button>
+ <Button
  type="submit"
-  disabled={saving || (form.amount || 0) <= 0}
- className="px-6 py-2.5 text-sm font-bold text-white bg-indigo-600 rounded-xl hover:bg-indigo-700 transition-colors disabled:opacity-50"
+ disabled={(form.amount || 0) <= 0}
+ loading={saving}
+ loadingText="Salvando..."
  >
- {saving ? 'Salvando...' : 'Agendar Repasse'}
- </button>
- </div>
+ Agendar Repasse
+ </Button>
+ </DialogFooter>
  </form>
- </motion.div>
- </div>
+ </DialogContent>
+ </Dialog>
  );
 }
