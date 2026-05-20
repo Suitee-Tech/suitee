@@ -64,6 +64,21 @@ type JudicialProcessRequest struct {
 	Notes       string     `json:"notes"`
 }
 
+// ActivateGuaranteeRequest — corpo de POST /collections/:id/guarantee (#447).
+type ActivateGuaranteeRequest struct {
+	Type   string  `json:"type" binding:"required"`        // SEGURO_FIANCA | FIADOR | CAUCAO
+	Amount float64 `json:"amount" binding:"required,gt=0"` // valor acionado
+	Reason string  `json:"reason"`
+}
+
+// UpdateGuaranteeStatusRequest — corpo de PUT /collections/:id/guarantee/status
+// (#447). Usado pelo operador (ou por um webhook de seguradora) para
+// registrar a resposta do garantidor sobre um acionamento já aberto.
+type UpdateGuaranteeStatusRequest struct {
+	Status          string `json:"status" binding:"required"` // REQUESTED|ACCEPTED|REJECTED|PAID|CANCELLED
+	InsurerResponse string `json:"insurer_response"`
+}
+
 // Create godoc
 // @Summary      Create collection
 // @Description  Create a new collection case
@@ -359,4 +374,123 @@ func (h *CollectionHandler) GetJudicial(c *gin.Context) {
 	}
 
 	response.Success(c, "Judicial process retrieved successfully", coll.Judicial)
+}
+
+// ActivateGuarantee godoc
+// @Summary      Activate guarantee
+// @Description  Activates the rental guarantee (insurance, guarantor or deposit) of a collection and escalates it to GUARANTEE_ACTIVATED
+// @Tags         collections
+// @Accept       json
+// @Produce      json
+// @Security     BearerAuth
+// @Param        id path string true "Collection ID"
+// @Param        request body handlers.ActivateGuaranteeRequest true "Activate Guarantee Request"
+// @Success      200  {object}  response.Response{data=collection.Collection}
+// @Failure      400  {object}  response.Response
+// @Failure      404  {object}  response.Response
+// @Failure      500  {object}  response.Response
+// @Router       /collections/{id}/guarantee [post]
+func (h *CollectionHandler) ActivateGuarantee(c *gin.Context) {
+	id := c.Param("id")
+	tenantID, err := context.GetTenantID(c.Request.Context())
+	if err != nil {
+		response.Forbidden(c, "tenant context required")
+		return
+	}
+
+	var req ActivateGuaranteeRequest
+	if !validation.BindJSON(c, &req) {
+		return
+	}
+
+	actor, _ := context.GetAccountID(c.Request.Context())
+	coll, err := h.service.ActivateGuarantee(c.Request.Context(), tenantID, id, collection.GuaranteeType(req.Type), req.Amount, req.Reason, actor)
+	if err != nil {
+		switch {
+		case errors.Is(err, service.ErrInvalidGuarantee):
+			response.ValidationError(c, err.Error())
+		case err.Error() == "collection not found":
+			response.NotFound(c, err.Error())
+		default:
+			response.InternalServerError(c, err.Error())
+		}
+		return
+	}
+
+	response.Success(c, "Guarantee activated successfully", coll)
+}
+
+// GetGuarantee godoc
+// @Summary      Get guarantee activation
+// @Description  Returns the guarantee activation record of a collection
+// @Tags         collections
+// @Produce      json
+// @Security     BearerAuth
+// @Param        id path string true "Collection ID"
+// @Success      200  {object}  response.Response{data=collection.GuaranteeActivation}
+// @Failure      404  {object}  response.Response
+// @Router       /collections/{id}/guarantee [get]
+func (h *CollectionHandler) GetGuarantee(c *gin.Context) {
+	id := c.Param("id")
+	tenantID, err := context.GetTenantID(c.Request.Context())
+	if err != nil {
+		response.Forbidden(c, "tenant context required")
+		return
+	}
+
+	coll, err := h.service.GetByID(c.Request.Context(), tenantID, id)
+	if err != nil {
+		response.NotFound(c, err.Error())
+		return
+	}
+	if coll.Guarantee == nil {
+		response.NotFound(c, "no guarantee activation registered for this collection")
+		return
+	}
+
+	response.Success(c, "Guarantee activation retrieved successfully", coll.Guarantee)
+}
+
+// UpdateGuaranteeStatus godoc
+// @Summary      Update guarantee activation status
+// @Description  Records the guarantor/insurer response on an open guarantee activation
+// @Tags         collections
+// @Accept       json
+// @Produce      json
+// @Security     BearerAuth
+// @Param        id path string true "Collection ID"
+// @Param        request body handlers.UpdateGuaranteeStatusRequest true "Update Guarantee Status Request"
+// @Success      200  {object}  response.Response{data=collection.Collection}
+// @Failure      400  {object}  response.Response
+// @Failure      404  {object}  response.Response
+// @Failure      500  {object}  response.Response
+// @Router       /collections/{id}/guarantee/status [put]
+func (h *CollectionHandler) UpdateGuaranteeStatus(c *gin.Context) {
+	id := c.Param("id")
+	tenantID, err := context.GetTenantID(c.Request.Context())
+	if err != nil {
+		response.Forbidden(c, "tenant context required")
+		return
+	}
+
+	var req UpdateGuaranteeStatusRequest
+	if !validation.BindJSON(c, &req) {
+		return
+	}
+
+	actor, _ := context.GetAccountID(c.Request.Context())
+	coll, err := h.service.UpdateGuaranteeStatus(c.Request.Context(), tenantID, id, collection.GuaranteeActivationStatus(req.Status), req.InsurerResponse, actor)
+	if err != nil {
+		switch {
+		case errors.Is(err, service.ErrInvalidGuarantee):
+			response.ValidationError(c, err.Error())
+		case err.Error() == "collection not found":
+			response.NotFound(c, err.Error())
+		default:
+			response.InternalServerError(c, err.Error())
+		}
+		return
+	}
+
+	response.Success(c, "Guarantee activation updated successfully", coll)
 }
