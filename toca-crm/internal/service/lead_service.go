@@ -217,7 +217,7 @@ func (s *LeadService) HandlePropertyCapturedConvert(ctx context.Context, event e
 			"property_id": p.PropertyID,
 		},
 		Metadata: map[string]any{
-			"source":          "property.captured",
+			"source":            "property.captured",
 			"capturing_brokers": p.CapturingBrokerIDs,
 		},
 	})
@@ -714,6 +714,58 @@ func (s *LeadService) Delete(ctx context.Context, id string) error {
 
 func (s *LeadService) List(ctx context.Context, tenantID string, filter lead.LeadFilter) ([]*lead.Lead, int64, error) {
 	return s.repo.List(ctx, tenantID, filter)
+}
+
+// Disqualify marca o lead como DISQUALIFIED com um motivo obrigatório
+// (#429). Diferente de uma troca de status genérica: registra o motivo
+// no histórico do lead e emite o audit lead.disqualified — o evento que
+// uma investigação de incidente (J10) procura. Idempotente: lead já
+// desqualificado é devolvido sem reprocessar.
+func (s *LeadService) Disqualify(ctx context.Context, leadID, reason, actor string) (*lead.Lead, error) {
+	l, err := s.repo.GetByID(ctx, leadID)
+	if err != nil {
+		return nil, err
+	}
+	if l == nil {
+		return nil, fmt.Errorf("lead not found")
+	}
+	if l.Status == lead.LeadStatusDisqualified {
+		return l, nil // idempotente — já desqualificado
+	}
+
+	oldStatus := l.Status
+	before := audit.Snapshot(l, "id", "name", "status", "assigned_broker_id")
+	l.Status = lead.LeadStatusDisqualified
+	l.AddHistory(lead.LeadActionDisqualified, actor, reason, &oldStatus, &l.Status)
+
+	if err := s.repo.Update(ctx, l); err != nil {
+		return nil, err
+	}
+
+	// Notifica downstream da mudança de status (mesma rota do Update).
+	if s.eventBus != nil {
+		s.publishAsync(ctx, LeadStatusChangedEvent{
+			LeadID:            l.ID,
+			TenantID:          l.TenantID,
+			CustomerAccountID: l.AccountID,
+			OldStatus:         string(oldStatus),
+			NewStatus:         string(l.Status),
+			Timestamp:         time.Now(),
+		})
+	}
+
+	// Audit dedicado: ação lead.disqualified carrega o motivo no
+	// metadata — é o que a timeline de incidente do /audit-trail mostra.
+	audit.Record(ctx, audit.Entry{
+		Action:     "lead.disqualified",
+		EntityType: "lead",
+		EntityID:   l.ID,
+		Before:     before,
+		After:      audit.Snapshot(l, "id", "name", "status", "assigned_broker_id"),
+		Metadata:   map[string]any{"reason": reason},
+	})
+
+	return l, nil
 }
 
 func (s *LeadService) GetStats(ctx context.Context, tenantID string, brokerID string) (int64, map[string]int64, float64, error) {
