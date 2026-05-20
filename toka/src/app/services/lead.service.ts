@@ -18,7 +18,8 @@ export type LeadStatus =
  | 'PROPOSAL'
  | 'NEGOTIATION'
  | 'CONVERTED'
- | 'LOST';
+ | 'LOST'
+ | 'DISQUALIFIED';
 
 export type LeadSource =
  | 'WEBSITE'
@@ -466,6 +467,16 @@ class LeadService {
 
  async inviteClient(id: string) {
  await api.post(`${this.baseUrl}/${id}/invite`);
+ }
+
+ /**
+  * Desqualifica um lead sem potencial com um motivo obrigatório (#429).
+  * O backend marca o status como DISQUALIFIED, registra o motivo no
+  * histórico do lead e emite o audit lead.disqualified.
+  */
+ async disqualifyLead(id: string, reason: string) {
+ const response = await api.post<{ data: ApiLead }>(`${this.baseUrl}/${id}/disqualify`, { reason });
+ return response.data?.data;
  }
 
  // ── Roulette assignment lifecycle (#425/#426/#428) ─────────────────────────

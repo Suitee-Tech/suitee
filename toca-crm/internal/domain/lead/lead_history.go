@@ -16,6 +16,7 @@ const (
 	LeadActionLost             LeadAction = "LOST"
 	LeadActionConverted        LeadAction = "CONVERTED"
 	LeadActionNote             LeadAction = "NOTE"
+	LeadActionDisqualified     LeadAction = "DISQUALIFIED"
 )
 
 type LeadHistory struct {

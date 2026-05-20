@@ -226,6 +226,48 @@ func (h *LeadHandler) RegisterFirstContact(c *gin.Context) {
 	response.Success(c, msg, l)
 }
 
+// DisqualifyLeadRequest — corpo de POST /leads/:id/disqualify (#429). O
+// motivo é obrigatório (vai pro histórico do lead e pro audit trail).
+type DisqualifyLeadRequest struct {
+	Reason string `json:"reason" binding:"required"`
+}
+
+// Disqualify godoc
+// @Summary      Disqualify lead
+// @Description  Marks a lead as DISQUALIFIED with a mandatory reason, recorded in the lead history and audit trail
+// @Tags         leads
+// @Accept       json
+// @Produce      json
+// @Security     BearerAuth
+// @Param        id path string true "Lead ID"
+// @Param        request body handlers.DisqualifyLeadRequest true "Disqualify Lead Request"
+// @Success      200  {object}  response.Response{data=lead.Lead}
+// @Failure      400  {object}  response.Response
+// @Failure      404  {object}  response.Response
+// @Failure      500  {object}  response.Response
+// @Router       /leads/{id}/disqualify [post]
+func (h *LeadHandler) Disqualify(c *gin.Context) {
+	leadID := c.Param("id")
+
+	var req DisqualifyLeadRequest
+	if !validation.BindJSON(c, &req) {
+		return
+	}
+
+	actor, _ := context.GetAccountID(c.Request.Context())
+	l, err := h.service.Disqualify(c.Request.Context(), leadID, req.Reason, actor)
+	if err != nil {
+		if err.Error() == "lead not found" {
+			response.NotFound(c, err.Error())
+			return
+		}
+		response.InternalServerError(c, err.Error())
+		return
+	}
+
+	response.Success(c, "Lead desqualificado", l)
+}
+
 // formatLeadETag renders a weak ETag combining the monotonic updated_seq with
 // the legacy nano-second timestamp. The seq prefix is what the repository
 // actually enforces on PATCH; the timestamp is kept inside the token so

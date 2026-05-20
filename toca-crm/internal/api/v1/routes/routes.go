@@ -174,6 +174,9 @@ func SetupRouter(workerCtx context.Context, cfg config.BaseConfig, pgDB *databas
 		// leads:write porque transita status; mesma permission usada em
 		// outras ações de qualificação.
 		leadsProtected.POST("/:id/first-contact", auth.RequirePermission(permissionProvider, "leads:write"), leadHandler.RegisterFirstContact)
+		// Issue #429 — corretor desqualifica lead sem potencial com motivo
+		// obrigatório. leads:write — ação de qualificação como as demais.
+		leadsProtected.POST("/:id/disqualify", auth.RequirePermission(permissionProvider, "leads:write"), leadHandler.Disqualify)
 
 		// Issue #474 — Async export de leads em CSV/PDF. Permission
 		// "leads:read" porque é leitura agregada — quem pode listar
