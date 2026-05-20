@@ -192,6 +192,19 @@ func (s *CollectionService) SetJudicialProcess(ctx context.Context, tenantID, id
 		return nil, err
 	}
 
+	audit.Record(ctx, audit.Entry{
+		Action:     "collection.judicial_registered",
+		EntityType: "Collection",
+		EntityID:   c.ID,
+		After: map[string]any{
+			"case_number": jp.CaseNumber,
+			"court":       jp.Court,
+			"status":      string(jp.Status),
+			"claim_value": jp.ClaimValue,
+		},
+		Metadata: map[string]any{"contract_id": c.ContractID, "actor": actor},
+	})
+
 	// Escala a cobrança para JUDICIAL via UpdateStatus — que publica o
 	// CollectionEscalatedEvent. Idempotente se já estava JUDICIAL.
 	if c.Status != collection.StatusJudicial {
@@ -267,6 +280,19 @@ func (s *CollectionService) ActivateGuarantee(ctx context.Context, tenantID, id 
 		return nil, err
 	}
 
+	audit.Record(ctx, audit.Entry{
+		Action:     "collection.guarantee_activated",
+		EntityType: "Collection",
+		EntityID:   c.ID,
+		After: map[string]any{
+			"guarantee_type": string(ga.Type),
+			"amount":         ga.Amount,
+			"status":         string(ga.Status),
+			"insurer_name":   ga.InsurerName,
+		},
+		Metadata: map[string]any{"contract_id": c.ContractID, "actor": actor},
+	})
+
 	if c.Status != collection.StatusGuaranteeActivated {
 		return s.UpdateStatus(ctx, tenantID, id, collection.StatusGuaranteeActivated, actor)
 	}
@@ -292,6 +318,8 @@ func (s *CollectionService) UpdateGuaranteeStatus(ctx context.Context, tenantID,
 		return nil, fmt.Errorf("%w: status %q desconhecido", ErrInvalidGuarantee, newStatus)
 	}
 
+	previousStatus := c.Guarantee.Status
+
 	now := time.Now()
 	c.Guarantee.Status = newStatus
 	if insurerResponse != "" {
@@ -311,5 +339,14 @@ func (s *CollectionService) UpdateGuaranteeStatus(ctx context.Context, tenantID,
 	if err := s.repo.Update(ctx, c); err != nil {
 		return nil, err
 	}
+
+	audit.Record(ctx, audit.Entry{
+		Action:     "collection.guarantee_updated",
+		EntityType: "Collection",
+		EntityID:   c.ID,
+		Before:     map[string]any{"status": string(previousStatus)},
+		After:      map[string]any{"status": string(newStatus)},
+		Metadata:   map[string]any{"contract_id": c.ContractID, "actor": actor},
+	})
 	return c, nil
 }
