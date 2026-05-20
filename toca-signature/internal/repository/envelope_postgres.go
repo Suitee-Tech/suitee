@@ -35,16 +35,20 @@ func (r *envelopePostgresRepository) Create(ctx context.Context, e *envelope.Sig
 	if err != nil {
 		return fmt.Errorf("marshal envelope: %w", err)
 	}
+	kind := string(e.Kind)
+	if kind == "" {
+		kind = string(envelope.EnvelopeKindContract)
+	}
 	// deal_id é UUID; NULLIF($4,'') tem tipo `text` e o Postgres não faz cast
 	// implícito text→uuid (SQLSTATE 42804). Cast explícito necessário.
 	query := `
 		INSERT INTO signature.envelopes
-		    (id, tenant_id, contract_id, deal_id, external_envelope_id, environment, status, metadata, last_error, created_at, updated_at, finished_at)
-		VALUES ($1, $2, $3, NULLIF($4, '')::uuid, NULLIF($5, ''), $6, $7, $8, NULLIF($9, ''), $10, $11, $12)
+		    (id, tenant_id, contract_id, deal_id, external_envelope_id, environment, status, metadata, last_error, created_at, updated_at, finished_at, kind)
+		VALUES ($1, $2, $3, NULLIF($4, '')::uuid, NULLIF($5, ''), $6, $7, $8, NULLIF($9, ''), $10, $11, $12, $13)
 	`
 	_, err = r.db.ExecContext(ctx, query,
 		e.ID, e.TenantID, e.ContractID, e.DealID, e.ExternalEnvelopeID, e.Environment,
-		string(e.Status), string(metadata), e.LastError, e.CreatedAt, e.UpdatedAt, e.FinishedAt,
+		string(e.Status), string(metadata), e.LastError, e.CreatedAt, e.UpdatedAt, e.FinishedAt, kind,
 	)
 	return err
 }
