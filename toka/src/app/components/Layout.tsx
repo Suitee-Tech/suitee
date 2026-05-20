@@ -256,13 +256,15 @@ export function Layout() {
  />
  </div>
 
- <button
+ <Button
+ variant="ghost"
+ size="icon"
  onClick={() => setIsExpanded(!isExpanded)}
- className="hidden lg:flex p-2 rounded-lg transition-colors shrink-0 text-muted-foreground hover:text-primary hover:bg-primary/10"
+ className="hidden lg:flex size-9 shrink-0 text-muted-foreground hover:text-primary hover:bg-primary/10"
  title={isExpanded ? "Recolher menu" : "Expandir menu"}
  >
  {isExpanded ? <PanelLeftClose className="w-5 h-5" /> : <PanelLeft className="w-5 h-5" />}
- </button>
+ </Button>
  </div>
 
  <nav className={clsx(
@@ -334,28 +336,32 @@ export function Layout() {
  </p>
  </div>
  {companies.length > 1 && (
- <button
+ <Button
+ variant="ghost"
+ size="icon"
  onClick={() => navigate('/company-selection')}
  className={clsx(
- "p-2 text-muted-foreground hover:text-primary-700 hover:bg-primary-100 rounded-lg transition-colors shrink-0 flex items-center justify-center",
+ "size-9 shrink-0 text-muted-foreground hover:text-primary-700 hover:bg-primary-100",
  !isExpanded && "lg:w-full"
  )}
  title="Trocar empresa"
  aria-label="Trocar empresa"
  >
  <Building2 className="w-4 h-4" />
- </button>
+ </Button>
  )}
- <button
+ <Button
+ variant="ghost"
+ size="icon"
  onClick={() => logout()}
  className={clsx(
- "p-2 text-muted-foreground hover:text-destructive hover:bg-destructive/10 rounded-lg transition-colors shrink-0 flex items-center justify-center",
+ "size-9 shrink-0 text-muted-foreground hover:text-destructive hover:bg-destructive/10",
  !isExpanded && "lg:w-full"
  )}
  title="Sair"
  >
  <LogOut className="w-4 h-4" />
- </button>
+ </Button>
  </div>
  </div>
  </aside>
@@ -365,30 +371,28 @@ export function Layout() {
         {/* Header */}
         <header className="flex items-center justify-between h-16 px-4 sm:px-6 lg:px-8 border-b border-border bg-card z-40 shrink-0">
  <div className="flex items-center gap-2 sm:gap-4 flex-1 min-w-0">
- <button
- className={clsx(
- "lg:hidden p-2 -ml-2 rounded-lg",
- "text-muted-foreground hover:bg-muted"
- )}
+ <Button
+ variant="ghost"
+ size="icon"
+ className="lg:hidden -ml-2 size-9 text-muted-foreground"
  onClick={() => setSidebarOpen(true)}
  >
  <Menu className="w-5 h-5" />
- </button>
+ </Button>
 
  <TooltipProvider delayDuration={200}>
    <Tooltip>
      <TooltipTrigger asChild>
-       <button
+       <Button
          type="button"
+         variant="ghost"
+         size="icon"
          aria-label="Buscar"
-         className={clsx(
-           "sm:hidden p-2 rounded-lg",
-           "text-muted-foreground hover:bg-muted"
-         )}
+         className="sm:hidden size-9 text-muted-foreground"
          onClick={() => setSearchOpen(true)}
        >
          <Search className="w-5 h-5" />
-       </button>
+       </Button>
      </TooltipTrigger>
      <TooltipContent side="bottom" sideOffset={8}>Buscar (⌘K)</TooltipContent>
    </Tooltip>
@@ -456,20 +460,22 @@ export function Layout() {
  <TooltipProvider delayDuration={200}>
  <Tooltip>
  <TooltipTrigger asChild>
- <button
+ <Button
+ variant="ghost"
+ size="icon"
  onClick={toggleFocusMode}
  className={clsx(
- "relative p-2 rounded-full transition-colors",
+ "relative size-9 rounded-full",
  focusMode
- ? "bg-primary-100 text-primary-600 dark:bg-primary-900/40 dark:text-primary-400"
- : "text-muted-foreground hover:bg-muted"
+ ? "bg-primary/15 text-primary hover:bg-primary/15"
+ : "text-muted-foreground"
  )}
  >
  {focusMode
  ? <Focus className="w-5 h-5" />
  : <Focus className="w-5 h-5 opacity-40" />
  }
- </button>
+ </Button>
  </TooltipTrigger>
  <TooltipContent side="bottom" sideOffset={8}>
  {focusMode ? 'Desativar Modo Foco' : 'Ativar Modo Foco'}

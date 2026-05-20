@@ -17,6 +17,7 @@ import {
 import { Lead, LeadStatus, resolvePropertyDisplay } from "../data";
 import { Agent, useCRM } from "../context/CRMContext";
 import { Avatar, AvatarImage, AvatarFallback } from "./ui/avatar";
+import { Button } from "./ui/button";
 import { getAvatarThumbUrl } from "../lib/media";
 import { LeadAssigneePicker } from "./LeadAssigneePicker";
 import { formatBRL } from "../lib/leads/format";
@@ -129,15 +130,15 @@ function Column({
  >
  <div className={`flex items-center justify-between p-4 border-b border-border/60 rounded-t-xl bg-muted`}>
  <div className="flex items-center gap-2">
- <span className={`w-2.5 h-2.5 rounded-full ${column.bg} ring-2 ring-white`} aria-hidden="true"></span>
+ <span className={`w-2.5 h-2.5 rounded-full ${column.bg} ring-2 ring-card`} aria-hidden="true"></span>
  <h3 className="font-semibold text-foreground">{column.label}</h3>
  <span className="flex items-center justify-center bg-muted text-muted-foreground text-xs font-medium w-6 h-6 rounded-full ml-1" aria-hidden="true">
  {leads.length}
  </span>
  </div>
- <button type="button" aria-label={`Mais ações na coluna ${column.label}`} className="text-muted-foreground hover:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary-500 rounded">
+ <Button type="button" variant="ghost" size="icon" aria-label={`Mais ações na coluna ${column.label}`} className="size-8 text-muted-foreground">
  <MoreHorizontal className="w-5 h-5" aria-hidden="true" />
- </button>
+ </Button>
  </div>
 
  <div className="px-4 py-2 flex items-center justify-between text-xs text-muted-foreground font-medium border-b border-border/50 bg-muted/50">
@@ -255,27 +256,33 @@ function Card({
  </div>
  
  <div className="flex gap-1">
- <button 
+ <Button
+ variant="ghost"
+ size="icon"
  title="WhatsApp"
  onClick={(e) => { e.stopPropagation(); window.open(`https://wa.me/${lead.phone.replace(/\D/g, '')}`, '_blank'); }}
- className="p-1.5 text-muted-foreground hover:text-[#25D366] hover:bg-[#25D366]/10 rounded-md transition-colors"
+ className="size-8 text-muted-foreground hover:text-[#25D366] hover:bg-[#25D366]/10"
  >
  <MessageCircle className="w-4 h-4" />
- </button>
- <button 
+ </Button>
+ <Button
+ variant="ghost"
+ size="icon"
  title="Enviar E-mail"
  onClick={(e) => { e.stopPropagation(); window.location.href = `mailto:${lead.email}`; }}
- className="p-1.5 text-muted-foreground hover:text-primary-600 hover:bg-primary-50 rounded-md transition-colors"
+ className="size-8 text-muted-foreground hover:text-primary-600 hover:bg-primary-50"
  >
  <Mail className="w-4 h-4" />
- </button>
- <button 
+ </Button>
+ <Button
+ variant="ghost"
+ size="icon"
  title="Editar Lead"
  onClick={(e) => { e.stopPropagation(); navigate(`/leads/${lead.id}`); }}
- className="p-1.5 text-muted-foreground hover:text-primary-600 hover:bg-primary-50 rounded-md transition-colors"
+ className="size-8 text-muted-foreground hover:text-primary-600 hover:bg-primary-50"
  >
  <Edit2 className="w-4 h-4" />
- </button>
+ </Button>
  </div>
  </div>
  </motion.li>

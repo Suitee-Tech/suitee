@@ -3,6 +3,7 @@ import { Building2, Plus, ArrowRight, LogOut, ChevronRight } from "lucide-react"
 import { motion } from "motion/react";
 import { useAuth } from "../context/AuthContext";
 import suiteeLogo from "../../assets/logo.png";
+import { Button } from "../components/ui/button";
 // removed suiteeIcon
 
 export function CompanySelection() {
@@ -26,13 +27,15 @@ export function CompanySelection() {
  <div className="flex items-center gap-2 text-foreground">
  <img src={suiteeLogo} alt="suitee Logo" className="h-6 object-contain" />
  </div>
- <button
+ <Button
+ variant="ghost"
+ size="sm"
  onClick={logout}
- className="flex items-center gap-2 text-sm font-bold text-muted-foreground hover:text-status-critical transition-colors"
+ className="font-bold text-muted-foreground hover:text-status-critical"
  >
  <LogOut className="w-4 h-4" />
  Sair da conta
- </button>
+ </Button>
  </div>
 
  {/* Main Content */}
@@ -92,13 +95,14 @@ export function CompanySelection() {
  </div>
  </div>
 
- <button
+ <Button
+ variant="outline"
  onClick={() => navigate("/onboarding")}
- className="w-full py-4 border-2 border-dashed border-border rounded-2xl text-muted-foreground font-bold hover:bg-muted hover:border-primary-300 hover:text-primary-600 transition-all flex items-center justify-center gap-2"
+ className="w-full h-14 border-2 border-dashed rounded-2xl text-muted-foreground font-bold hover:bg-muted hover:border-primary-300 hover:text-primary-600"
  >
  <Plus className="w-5 h-5" />
  Cadastrar Nova Empresa
- </button>
+ </Button>
  </motion.div>
  </div>
  </div>

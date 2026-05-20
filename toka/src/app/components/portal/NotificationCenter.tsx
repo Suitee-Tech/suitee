@@ -99,7 +99,7 @@ export function NotificationCenter() {
               Nenhuma notificação encontrada.
             </div>
           ) : (
-            <div className="divide-y divide-slate-100">
+            <div className="divide-y divide-border">
               {notifications.map((n) => (
                 <div key={n.id} className={`p-4 hover:bg-muted/50 transition-colors ${!n.is_read ? 'bg-muted/50/50' : ''}`}>
                   <div className="flex gap-3">

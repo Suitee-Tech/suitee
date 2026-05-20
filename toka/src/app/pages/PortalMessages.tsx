@@ -2,6 +2,7 @@ import { useState, useRef, useEffect } from "react";
 import { usePortalChannels } from "../hooks/usePortalChannels";
 import { AlertCircle } from "lucide-react";
 import { toast } from "sonner";
+import { Button } from "../components/ui/button";
 
 export function PortalMessages() {
   const {
@@ -93,13 +94,15 @@ export function PortalMessages() {
                   : new Date((m as any).sent_at || (m as any).created_at || Date.now()).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
               </span>
               {isMe && status === "failed" && activeChannel && (
-                <button
+                <Button
+                  variant="ghost"
+                  size="sm"
                   onClick={() => retryMessage(m as any).catch(() => toast.error("Falha ao reenviar."))}
-                  className="self-end mt-1 inline-flex items-center gap-1 text-caption font-bold text-status-ok"
+                  className="mt-1 h-auto self-end gap-1 px-2 py-1 text-caption font-bold text-status-ok hover:text-status-ok"
                 >
                   <AlertCircle className="w-3.5 h-3.5" />
                   Reenviar
-                </button>
+                </Button>
               )}
             </div>
           );
@@ -116,13 +119,15 @@ export function PortalMessages() {
             className="flex-1 h-12 rounded-full border border-border px-4 text-sm outline-none bg-card"
             disabled={!activeChannel}
           />
-          <button
+          <Button
             type="submit"
+            variant="success"
+            size="icon"
             disabled={!input.trim() || !activeChannel}
-            className="w-12 h-12 rounded-full bg-status-ok text-white font-semibold flex items-center justify-center disabled:opacity-50"
+            className="size-12 shrink-0 rounded-full text-base font-semibold"
           >
             →
-          </button>
+          </Button>
         </form>
       </div>
     </div>

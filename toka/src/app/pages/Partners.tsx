@@ -13,6 +13,7 @@ import {
 import { clsx } from "clsx";
 import { motion, AnimatePresence } from "motion/react";
 import { EmptyState } from "../components/ui/EmptyState";
+import { Button } from "../components/ui/button";
 import { partnershipService, Partnership } from "../services/partnership.service";
 import { useFocusMode } from "../context/FocusModeContext";
 import { getCompany } from "../services/auth.service";
@@ -105,13 +106,13 @@ export function Partners() {
  />
  </div>
  
- <button className="flex items-center justify-center p-2 text-muted-foreground hover:bg-muted rounded-lg border border-border transition-colors">
+ <Button variant="outline" size="icon">
  <Filter className="w-4 h-4" />
- </button>
- <button className="flex items-center justify-center gap-2 px-4 py-2 bg-primary-600 text-white text-sm font-medium rounded-lg hover:bg-primary-700 transition-colors shadow-sm whitespace-nowrap">
+ </Button>
+ <Button className="whitespace-nowrap">
  <Plus className="w-4 h-4" />
  <span className="hidden sm:inline">Novo Parceiro</span>
- </button>
+ </Button>
  </div>
  </div>
 
@@ -215,9 +216,9 @@ export function Partners() {
  </div>
  </div>
  </div>
- <button className="text-muted-foreground hover:text-muted-foreground p-1 rounded-lg hover:bg-muted transition-colors">
+ <Button variant="ghost" size="icon" className="size-8">
  <MoreVertical className="w-5 h-5" />
- </button>
+ </Button>
  </div>
 
  <div className="flex flex-wrap gap-2 mb-6">
@@ -254,12 +255,12 @@ export function Partners() {
  </div>
  
  <div className="mt-auto p-4 bg-muted border-t border-border flex gap-3">
- <button className="flex-1 px-4 py-2 bg-card border border-border text-foreground text-sm font-medium rounded-lg hover:bg-muted transition-colors shadow-sm">
+ <Button variant="outline" className="flex-1">
  Ver Portfólio
- </button>
- <button className="flex-1 px-4 py-2 bg-primary-50 text-primary-700 text-sm font-medium rounded-lg hover:bg-primary-100 transition-colors">
+ </Button>
+ <Button className="flex-1">
  Gerenciar Acordo
- </button>
+ </Button>
  </div>
  </div>
  ))}

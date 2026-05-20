@@ -59,6 +59,7 @@ import { ExportReportModal, type ExportConfig } from "../components/ExportReport
 import { ReportFilters, EMPTY_FILTERS, hasActiveFilters, type ReportFilterState } from "../components/reports/ReportFilters";
 import { DrillDownPanel, type DrillDownData } from "../components/reports/DrillDownPanel";
 import { ComparisonIndicator } from "../components/reports/ComparisonIndicator";
+import { Button } from "../components/ui/button";
 
 // ============================================================
 // TYPES & CONSTANTS
@@ -771,30 +772,29 @@ export function Reports() {
 
  <div className="flex items-center gap-2">
  {/* Comparison toggle */}
- <button
+ <Button
+ variant="outline"
  onClick={() => setShowComparison((c) => !c)}
  className={clsx(
- "flex items-center gap-2 px-3 py-2.5 border rounded-xl text-sm font-bold transition-colors",
- showComparison
- ? "bg-violet-50 border-violet-200 text-violet-700"
- : "bg-card border-border text-foreground hover:bg-muted"
+ showComparison &&
+ "bg-violet-50 border-violet-200 text-violet-700 hover:bg-violet-50 hover:text-violet-700"
  )}
  title="Comparativo entre periodos"
  >
  <GitCompareArrows className="w-4 h-4" />
  <span className="hidden sm:inline">Comparar</span>
- </button>
+ </Button>
 
  {/* Period selector */}
  <div className="relative">
- <button
+ <Button
+ variant="outline"
  onClick={() => setShowPeriod((p) => !p)}
- className="flex items-center gap-2 px-4 py-2.5 bg-card border border-border rounded-xl text-sm font-bold text-foreground hover:bg-muted transition-colors"
  >
  <Calendar className="w-4 h-4 text-muted-foreground" />
  {PERIODS.find((p) => p.value === period)?.label}
  <ChevronDown className="w-3.5 h-3.5 text-muted-foreground" />
- </button>
+ </Button>
  <AnimatePresence>
  {showPeriod && (
  <motion.div
@@ -804,23 +804,25 @@ export function Reports() {
  className="absolute right-0 top-full mt-1 bg-card border border-border rounded-xl shadow-lg py-1 min-w-[140px] z-50"
  >
  {PERIODS.map((p) => (
- <button
+ <Button
  key={p.value}
+ variant="ghost"
+ size="sm"
  onClick={() => { setPeriod(p.value); setShowPeriod(false); }}
  className={clsx(
- "w-full px-4 py-2 text-left text-sm hover:bg-muted transition-colors",
+ "w-full justify-start font-normal",
  period === p.value ? "text-primary-600 font-bold bg-primary-50/50" : "text-foreground"
  )}
  >
  {p.label}
- </button>
+ </Button>
  ))}
  </motion.div>
  )}
  </AnimatePresence>
  </div>
 
- <button
+ <Button
  onClick={() => {
  if (activeTab === "overview") handleExportOverview();
  else if (activeTab === "leads") handleExportLeads();
@@ -828,11 +830,10 @@ export function Reports() {
  else if (activeTab === "performance") handleExportAgents();
  else toast.info("Exportacao disponivel nas demais abas");
  }}
- className="flex items-center gap-2 px-4 py-2.5 bg-primary-600 text-white text-sm font-bold rounded-xl hover:bg-primary-700 transition-colors shadow-sm"
  >
  <Download className="w-4 h-4" />
  <span className="hidden sm:inline">Exportar</span>
- </button>
+ </Button>
  </div>
  </div>
 
