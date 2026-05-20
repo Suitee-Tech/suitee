@@ -165,7 +165,10 @@ func (s *FiscalService) GenerateDimob(ctx context.Context, tenantID string, year
 	report.GeneratedAt = &now
 	report.Status = fiscal.DimobStatusReady
 
-	if err := s.repo.SaveDimob(ctx, report); err != nil {
+	// CreateDimob (INSERT) e não SaveDimob: SaveDimob faz UPDATE e um
+	// relatório novo ainda não tem linha — o UPDATE não afetaria nada,
+	// e o BuildDimobFile nunca encontraria a DIMOB depois.
+	if err := s.repo.CreateDimob(ctx, report); err != nil {
 		return nil, err
 	}
 
