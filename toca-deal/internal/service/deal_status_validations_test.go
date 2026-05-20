@@ -283,6 +283,76 @@ func TestUpdateStatus_TypedErrorsAreWrapped(t *testing.T) {
 	}
 }
 
+// ─────────── gate de documento: ANALYSIS vs CONTRACT ───────────
+
+func TestUpdateStatus_Analysis_AllowsMissingDocument(t *testing.T) {
+	// Mover Proposta → Análise NÃO exige o documento das partes: é
+	// justamente na etapa "Análise (Doc)" que o CPF/CNPJ é coletado. O
+	// gate de documento vive só na transição para Contrato.
+	d := dealReadyForContract()
+	d.Status = deal.StatusProposal
+	d.Parties[0].Document = ""
+	d.Parties[1].Document = ""
+	svc := testService(d)
+	got, err := svc.UpdateStatus(context.Background(), d.TenantID, d.ID, "", deal.StatusAnalysis, "user-1", "ok")
+	if err != nil {
+		t.Fatalf("expected success moving to ANALYSIS without document, got %v", err)
+	}
+	if got.Status != deal.StatusAnalysis {
+		t.Errorf("expected ANALYSIS, got %q", got.Status)
+	}
+}
+
+func TestUpdateStatus_Analysis_StillRequiresNameAndEmail(t *testing.T) {
+	// Nome e e-mail seguem obrigatórios já na entrada em Análise — eles
+	// identificam a parte e vêm do cadastro do lead.
+	d := dealReadyForContract()
+	d.Status = deal.StatusProposal
+	d.Parties[0].Email = ""
+	svc := testService(d)
+	_, err := svc.UpdateStatus(context.Background(), d.TenantID, d.ID, "", deal.StatusAnalysis, "user-1", "")
+	if !errors.Is(err, ErrPartiesPending) {
+		t.Errorf("expected ErrPartiesPending for missing email at ANALYSIS, got %v", err)
+	}
+}
+
+// ─────────── UpdateParty: edição de identidade da parte ───────────
+
+func TestUpdateParty_SetsIdentityFields(t *testing.T) {
+	// O operador completa o cadastro de uma parte pelo painel da Esteira —
+	// em especial o documento, que é o que destrava o gate de Contrato.
+	d := dealReadyForContract()
+	d.Parties[0].Document = ""
+	svc := testService(d)
+	doc := "111.444.777-35"
+	name := "Inquilino Corrigido"
+	updated, err := svc.UpdateParty(context.Background(), d.TenantID, d.ID, "", "p-tenant",
+		nil, nil, nil, nil,
+		&PartyIdentityPatch{Name: &name, Document: &doc}, "user-1")
+	if err != nil {
+		t.Fatalf("UpdateParty: %v", err)
+	}
+	var tenant *deal.Party
+	for i := range updated.Parties {
+		if updated.Parties[i].ID == "p-tenant" {
+			tenant = &updated.Parties[i]
+		}
+	}
+	if tenant == nil {
+		t.Fatal("tenant party not found after UpdateParty")
+	}
+	if tenant.Document != doc {
+		t.Errorf("Document = %q, want %q", tenant.Document, doc)
+	}
+	if tenant.Name != name {
+		t.Errorf("Name = %q, want %q", tenant.Name, name)
+	}
+	// Campos não enviados no patch permanecem intactos.
+	if tenant.Email != "tenant@example.com" {
+		t.Errorf("Email should be untouched, got %q", tenant.Email)
+	}
+}
+
 func contains(s, substr string) bool {
 	for i := 0; i+len(substr) <= len(s); i++ {
 		if s[i:i+len(substr)] == substr {
