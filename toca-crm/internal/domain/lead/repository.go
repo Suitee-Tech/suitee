@@ -115,7 +115,7 @@ type Repository interface {
 	ReassignBrokerIfCurrent(ctx context.Context, leadID, tenantID, expectedBrokerID, newBrokerID, tierID, details string) (bool, error)
 	// ListFirstContactSLABreaches retorna leads que cruzaram o SLA de
 	// primeiro contato: atribuídos antes de `cutoff`, sem
-	// FirstContactAt, sem first_contact_sla_violated_at já setado
+	// FirstContactAt, sem FirstContactSLAViolatedAt já setado
 	// (notificação ainda não disparada — idempotência por linha).
 	// Status terminal (CONVERTED, LOST) excluído. Issue #427.
 	ListFirstContactSLABreaches(ctx context.Context, tenantID string, cutoff time.Time, limit int64) ([]*Lead, error)
