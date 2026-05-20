@@ -24,6 +24,19 @@ type CreateTemplateRequest struct {
 	Description string   `json:"description"`
 	Content     string   `json:"content" binding:"required"` // Base64 encoded DOCX
 	Variables   []string `json:"variables"`
+	// Kind — "contract" (default) ou "distrato" (#436). Vazio = contract.
+	Kind string `json:"kind"`
+}
+
+// resolveTemplateKind normaliza o kind vindo do request: vazio vira
+// contract; valor desconhecido devolve ok=false para o handler responder
+// 400 em vez de gravar um kind inválido.
+func resolveTemplateKind(raw string) (contract.TemplateKind, bool) {
+	if raw == "" {
+		return contract.TemplateKindContract, true
+	}
+	k := contract.TemplateKind(raw)
+	return k, contract.ValidTemplateKind(k)
 }
 
 func (h *TemplateHandler) Create(c *gin.Context) {
@@ -38,11 +51,18 @@ func (h *TemplateHandler) Create(c *gin.Context) {
 		return
 	}
 
+	kind, ok := resolveTemplateKind(req.Kind)
+	if !ok {
+		response.ValidationError(c, "invalid template kind")
+		return
+	}
+
 	tpl := &contract.ContractTemplate{
 		Name:        req.Name,
 		Description: req.Description,
 		Content:     req.Content,
 		Variables:   req.Variables,
+		Kind:        kind,
 		TenantID:    tenantID,
 	}
 
@@ -108,12 +128,19 @@ func (h *TemplateHandler) Update(c *gin.Context) {
 		return
 	}
 
+	kind, ok := resolveTemplateKind(req.Kind)
+	if !ok {
+		response.ValidationError(c, "invalid template kind")
+		return
+	}
+
 	tpl := &contract.ContractTemplate{
 		ID:          id,
 		Name:        req.Name,
 		Description: req.Description,
 		Content:     req.Content,
 		Variables:   req.Variables,
+		Kind:        kind,
 		TenantID:    tenantID,
 	}
 
