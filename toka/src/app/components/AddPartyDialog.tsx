@@ -10,7 +10,7 @@ import { Check, ChevronsUpDown, Loader2, X } from "lucide-react";
 import type { Lead } from "../data";
 import type { CreatePartyDTO, PartyRole, DealType } from "../services/deal.service";
 import { leadService } from "../services/lead.service";
-import { formatPhoneBR, parsePhoneBR } from "../utils/masks";
+import { formatPhoneBR, parsePhoneBR, formatCpfCnpj, parseCpfCnpj, isValidCpfCnpj } from "../utils/masks";
 
 const roleOptionsByDealType: Record<DealType, PartyRole[]> = {
   RENT: ["tenant", "spouse", "owner", "guarantor", "attorney", "legal_representative", "guardian", "curator", "witness"],
@@ -65,6 +65,7 @@ export function AddPartyDialog({
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
+  const [docValue, setDocValue] = useState("");
   const [role, setRole] = useState<PartyRole>(defaultRole ?? roles[0]);
   const [isPrimary, setIsPrimary] = useState(Boolean(defaultIsPrimary));
   const [leadComboOpen, setLeadComboOpen] = useState(false);
@@ -88,6 +89,7 @@ export function AddPartyDialog({
     setName("");
     setEmail("");
     setPhone("");
+    setDocValue("");
     setRole(defaultRole ?? roles[0]);
     setIsPrimary(Boolean(defaultIsPrimary));
     setSearchLeadTerm("");
@@ -97,7 +99,10 @@ export function AddPartyDialog({
     setInitialFetched(false);
   };
 
-  const canSubmit = role && (selectedLeadId || (name.trim() && email.trim()));
+  // Documento é opcional ao adicionar (só vira obrigatório no gate de
+  // Contrato) — mas se preenchido precisa ser um CPF/CNPJ válido.
+  const documentValid = !docValue || isValidCpfCnpj(docValue);
+  const canSubmit = role && (selectedLeadId || (name.trim() && email.trim())) && documentValid;
 
   useEffect(() => {
     if (!open) return;
@@ -254,6 +259,20 @@ export function AddPartyDialog({
             <Label>Telefone</Label>
             <Input value={formatPhoneBR(phone)} onChange={(e) => setPhone(parsePhoneBR(e.target.value))} placeholder="(00) 00000-0000" />
           </div>
+          <div className="space-y-1">
+            <Label>Documento (CPF/CNPJ)</Label>
+            <Input
+              value={formatCpfCnpj(docValue)}
+              onChange={(e) => setDocValue(parseCpfCnpj(e.target.value))}
+              placeholder="000.000.000-00"
+            />
+            {docValue && !documentValid && (
+              <p className="text-xs text-status-critical mt-1">CPF/CNPJ inválido.</p>
+            )}
+            <p className="text-xs text-muted-foreground">
+              Necessário para enviar o contrato à assinatura — pode ser preenchido depois.
+            </p>
+          </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="space-y-1">
@@ -307,6 +326,7 @@ export function AddPartyDialog({
                 name: name.trim() || undefined,
                 email: email.trim() || undefined,
                 phone: phone.trim() || undefined,
+                document: docValue || undefined,
                 role,
                 spouse_of_party_id: spouseOfPartyId,
                 is_primary: isPrimary,
