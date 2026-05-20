@@ -4,6 +4,7 @@ import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription, SheetTr
 import { CONTRACT_VARIABLES } from "../../data/contractVariables";
 import { slugifyVariableName } from "../../data/contractVariables";
 import { ScrollArea } from "../ui/scroll-area";
+import { Button } from "../ui/button";
 import { toast } from "sonner";
 
 const CATEGORIES = ["Pessoas", "Imóvel", "Negócio", "Data"] as const;
@@ -57,22 +58,23 @@ export function TextToVariablePopover({ onCreateVariable }: TextToVariablePopove
  return (
  <Sheet open={open} onOpenChange={setOpen}>
  <SheetTrigger asChild>
- <button
+ <Button
+ variant="outline"
  onClick={handleOpen}
- className="flex items-center gap-1.5 px-3 py-2 bg-card text-primary-600 border border-primary-200 rounded-lg text-sm font-medium hover:bg-primary-50 transition-colors"
+ className="border-primary/30 text-primary hover:bg-primary/10 hover:text-primary"
  title="Criar variável a partir da seleção de texto"
  >
  <Plus className="w-4 h-4" />
  Criar Variável
- </button>
+ </Button>
  </SheetTrigger>
  <SheetContent side="right" className="p-0 gap-0 overflow-hidden !bg-card sm:max-w-[400px] w-full flex flex-col">
  <SheetHeader className="px-5 pt-5 pb-3 border-b border-border">
  <div className="flex items-center gap-2">
  {mode !== "choose" && (
- <button onClick={() => setMode("choose")} className="p-1.5 hover:bg-muted rounded-md transition-colors text-muted-foreground -ml-1.5">
+ <Button variant="ghost" size="icon" onClick={() => setMode("choose")} className="-ml-1.5 size-8 text-muted-foreground">
  <ChevronLeft className="w-4 h-4" />
- </button>
+ </Button>
  )}
  <SheetTitle className="text-base font-semibold text-foreground">
  {mode === "choose" ? "Nova Variável" : mode === "existing" ? "Mapear para Existente" : "Variável Customizada"}
@@ -202,18 +204,19 @@ export function TextToVariablePopover({ onCreateVariable }: TextToVariablePopove
  </div>
  </div>
  <div className="flex gap-3 pt-4 border-t border-border mt-auto">
- <button
+ <Button
+ variant="outline"
  onClick={() => setMode("choose")}
- className="px-4 py-2.5 text-sm font-medium text-muted-foreground bg-card border border-border hover:bg-muted rounded-lg transition-colors flex-1"
+ className="flex-1"
  >
  Cancelar
- </button>
- <button
+ </Button>
+ <Button
  onClick={handleCreateCustom}
- className="px-4 py-2.5 text-sm font-medium bg-primary-600 text-white rounded-lg hover:bg-primary-700 transition-colors shadow-sm flex-1"
+ className="flex-1"
  >
  Criar Variável
- </button>
+ </Button>
  </div>
  </div>
  )}

@@ -1,6 +1,7 @@
 import { useState, useMemo } from "react";
 import { CheckCircle, AlertTriangle, FileText } from "lucide-react";
 import { getVariableByKey } from "../../data/contractVariables";
+import { Button } from "../ui/button";
 
 const PLACEHOLDER = "______________________";
 
@@ -158,18 +159,12 @@ export function PreviewVariableForm({
 
  {/* Footer */}
  <div className="px-5 py-3 border-t border-border bg-card flex items-center justify-between">
- <button
- onClick={onCancel}
- className="px-4 py-2 text-sm font-medium text-muted-foreground bg-card border border-border hover:bg-muted rounded-lg transition-colors"
- >
+ <Button variant="outline" onClick={onCancel}>
  Cancelar
- </button>
- <button
- onClick={handleSubmit}
- className="px-4 py-2 text-sm font-medium bg-primary-600 text-white rounded-lg hover:bg-primary-700 transition-colors shadow-sm"
- >
+ </Button>
+ <Button onClick={handleSubmit}>
  Gerar Preview
- </button>
+ </Button>
  </div>
  </div>
  );

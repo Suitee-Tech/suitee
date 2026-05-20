@@ -1,6 +1,7 @@
 import { useState, useCallback, useEffect } from "react";
 import { motion, AnimatePresence } from "motion/react";
 import { leadService, QualField, type QualRoutingConfig, type RouletteConfig } from "../services/lead.service";
+import { Button } from "./ui/button";
 import {
  ListPlus,
  Plus,
@@ -331,18 +332,17 @@ export function QualificationFormBuilder(props: { onSaved?: (cfg: RouletteConfig
  </p>
  </div>
  <div className="flex items-center gap-2 flex-shrink-0">
- <button
+ <Button
+ variant="outline"
  onClick={() => setPreviewMode(!previewMode)}
  className={clsx(
- "flex items-center gap-2 px-4 py-2 text-sm font-bold rounded-xl transition-colors border",
- previewMode
- ? "bg-primary-50 border-primary-200 text-primary-700"
- : "bg-card border-border text-muted-foreground hover:bg-muted"
+ "font-bold",
+ previewMode && "bg-primary/10 border-primary/30 text-primary hover:bg-primary/15 hover:text-primary",
  )}
  >
  {previewMode ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
  {previewMode ? "Editar" : "Preview"}
- </button>
+ </Button>
  </div>
  </div>
 
@@ -541,21 +541,25 @@ export function QualificationFormBuilder(props: { onSaved?: (cfg: RouletteConfig
  <div className="flex items-center gap-3 px-4 py-3.5">
  {/* Grip + Order */}
  <div className="flex flex-col items-center gap-0.5 flex-shrink-0">
- <button
+ <Button
+ variant="ghost"
+ size="icon"
  onClick={() => moveField(field.id, -1)}
  disabled={index === 0}
- className="p-0.5 text-muted-foreground/60 hover:text-muted-foreground disabled:opacity-30 transition-colors"
+ className="size-6 text-muted-foreground/60 hover:text-muted-foreground"
  >
  <ArrowUp className="w-3 h-3" />
- </button>
+ </Button>
  <GripVertical className="w-4 h-4 text-muted-foreground/60" />
- <button
+ <Button
+ variant="ghost"
+ size="icon"
  onClick={() => moveField(field.id, 1)}
  disabled={index === fields.length - 1}
- className="p-0.5 text-muted-foreground/60 hover:text-muted-foreground disabled:opacity-30 transition-colors"
+ className="size-6 text-muted-foreground/60 hover:text-muted-foreground"
  >
  <ArrowDown className="w-3 h-3" />
- </button>
+ </Button>
  </div>
 
  {/* Type Icon */}
@@ -583,39 +587,47 @@ export function QualificationFormBuilder(props: { onSaved?: (cfg: RouletteConfig
 
  {/* Actions */}
  <div className="flex items-center gap-1 flex-shrink-0">
- <button
+ <Button
+ variant="ghost"
+ size="icon"
  onClick={() => updateField(field.id, { active: !field.active })}
  className={clsx(
- "p-1.5 rounded-lg transition-colors",
- field.active ? "text-status-ok hover:bg-status-ok-soft" : "text-muted-foreground hover:bg-muted"
+ "size-8",
+ field.active ? "text-status-ok hover:bg-status-ok-soft hover:text-status-ok" : "text-muted-foreground",
  )}
  title={field.active ? "Desativar campo" : "Ativar campo"}
  >
  {field.active ? <Eye className="w-4 h-4" /> : <EyeOff className="w-4 h-4" />}
- </button>
- <button
+ </Button>
+ <Button
+ variant="ghost"
+ size="icon"
  onClick={() => duplicateField(field.id)}
- className="p-1.5 text-muted-foreground hover:text-primary-600 hover:bg-primary-50 rounded-lg transition-colors"
+ className="size-8 text-muted-foreground hover:text-primary-600 hover:bg-primary-50"
  title="Duplicar campo"
  >
  <Copy className="w-4 h-4" />
- </button>
- <button
+ </Button>
+ <Button
+ variant="ghost"
+ size="icon"
  onClick={() => removeField(field.id)}
- className="p-1.5 text-muted-foreground hover:text-status-critical hover:bg-status-critical-soft rounded-lg transition-colors"
+ className="size-8 text-muted-foreground hover:text-status-critical hover:bg-status-critical-soft"
  title="Remover campo"
  >
  <Trash2 className="w-4 h-4" />
- </button>
- <button
+ </Button>
+ <Button
+ variant="ghost"
+ size="icon"
  onClick={() => setExpandedId(isExpanded ? null : field.id)}
  className={clsx(
- "p-1.5 rounded-lg transition-colors",
- isExpanded ? "bg-primary-50 text-primary-600" : "text-muted-foreground hover:text-muted-foreground hover:bg-muted"
+ "size-8",
+ isExpanded ? "bg-primary/10 text-primary" : "text-muted-foreground",
  )}
  >
  <Settings className="w-4 h-4" />
- </button>
+ </Button>
  </div>
  </div>
 
@@ -728,21 +740,25 @@ export function QualificationFormBuilder(props: { onSaved?: (cfg: RouletteConfig
  onChange={(e) => updateOption(field.id, oi, e.target.value)}
  className="flex-1 px-3 py-1.5 bg-card border border-border rounded-lg text-sm focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none"
  />
- <button
+ <Button
+ variant="ghost"
+ size="icon"
  onClick={() => removeOption(field.id, oi)}
  disabled={field.options.length <= 1}
- className="p-1 text-muted-foreground hover:text-status-critical disabled:opacity-30 transition-colors"
+ className="size-7 text-muted-foreground hover:text-status-critical"
  >
  <X className="w-3.5 h-3.5" />
- </button>
+ </Button>
  </div>
  ))}
- <button
+ <Button
+ variant="ghost"
+ size="sm"
  onClick={() => addOption(field.id)}
- className="flex items-center gap-1.5 text-xs font-bold text-primary-600 hover:text-primary-700 mt-1"
+ className="mt-1 text-xs font-bold text-primary hover:text-primary"
  >
  <Plus className="w-3.5 h-3.5" /> Adicionar opcao
- </button>
+ </Button>
  </div>
  </div>
  )}
@@ -888,21 +904,18 @@ export function QualificationFormBuilder(props: { onSaved?: (cfg: RouletteConfig
  </div>
 
  <div className="flex items-center justify-end gap-2">
- <button
+ <Button
+ variant="outline"
  onClick={() => {
  setAddingField(false);
  setNewFieldLabel("");
  }}
- className="px-4 py-2 text-sm font-bold text-muted-foreground bg-card border border-border rounded-xl hover:bg-muted transition-colors"
  >
  Cancelar
- </button>
- <button
- onClick={addField}
- className="flex items-center gap-2 px-5 py-2 bg-primary-600 text-white text-sm font-bold rounded-xl hover:bg-primary-700 transition-colors shadow-sm"
- >
+ </Button>
+ <Button onClick={addField}>
  <Plus className="w-4 h-4" /> Adicionar
- </button>
+ </Button>
  </div>
  </motion.div>
  ) : (
@@ -922,23 +935,19 @@ export function QualificationFormBuilder(props: { onSaved?: (cfg: RouletteConfig
 
  {/* Footer Actions */}
  <div className="flex items-center justify-between">
- <button
+ <Button
+ variant="outline"
  onClick={handleReset}
- className="flex items-center gap-2 px-4 py-2.5 text-sm font-bold text-muted-foreground bg-card border border-border rounded-xl hover:bg-muted transition-colors"
+ className="font-bold text-muted-foreground"
  >
  <RotateCcw className="w-4 h-4" /> Restaurar Padrao
- </button>
- <button
+ </Button>
+ <Button
  onClick={handleSave}
- className={clsx(
- "flex items-center gap-2 px-6 py-2.5 text-sm font-bold rounded-xl transition-colors shadow-sm",
- dirty
- ? "bg-primary-600 text-white hover:bg-primary-700"
- : "bg-muted text-muted-foreground border border-border"
- )}
+ disabled={!dirty}
  >
  <Save className="w-4 h-4" /> Salvar Formulario
- </button>
+ </Button>
  </div>
  </div>
  );

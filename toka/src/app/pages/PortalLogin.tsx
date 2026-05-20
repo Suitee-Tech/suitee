@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { usePortalAuth } from "../context/PortalAuthContext";
 import { useLocation, useNavigate } from "react-router";
 import { InputOTP, InputOTPGroup, InputOTPSlot } from "../components/ui/input-otp";
+import { Button } from "../components/ui/button";
 type VerificationMethod = "email" | "whatsapp";
 type PortalStep = "identify" | "verify";
 
@@ -100,7 +101,7 @@ export function PortalLogin() {
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center px-4 py-12 bg-gradient-to-br from-slate-100 via-white to-primary-50 font-sans">
+    <div className="min-h-screen flex items-center justify-center px-4 py-12 bg-gradient-to-br from-muted via-background to-muted font-sans">
       <div className="w-full max-w-md">
         <div className="text-center mb-8">
           <div className="inline-flex items-center gap-2 mb-2">
@@ -169,13 +170,15 @@ export function PortalLogin() {
                   )}
                 </div>
 
-                <button
+                <Button
                   onClick={handleSendCode}
-                  disabled={isSubmitting}
-                  className="w-full flex items-center justify-center gap-2 px-4 py-3 bg-primary-600 text-white font-bold rounded-xl hover:bg-primary-700 transition-colors shadow-sm disabled:opacity-70"
+                  loading={isSubmitting}
+                  loadingText="Enviando..."
+                  size="lg"
+                  className="w-full"
                 >
-                  {isSubmitting ? "Enviando..." : "Enviar Código"} <ArrowRight className="w-4 h-4" />
-                </button>
+                  Enviar Código <ArrowRight className="w-4 h-4" />
+                </Button>
 
                 <p className="text-xs text-muted-foreground text-center">
                   Você receberá um código para verificar sua identidade.
@@ -221,7 +224,7 @@ export function PortalLogin() {
                   </InputOTP>
                 </div>
 
-                <button
+                <Button
                   onClick={() => {
                     const full = code;
                     if (full.length < 6) {
@@ -230,27 +233,34 @@ export function PortalLogin() {
                     }
                     submitCode(full);
                   }}
-                  disabled={isSubmitting || code.length < 6}
-                  className="w-full flex items-center justify-center gap-2 px-4 py-3 bg-primary-600 text-white font-bold rounded-xl hover:bg-primary-700 transition-colors shadow-sm disabled:opacity-70"
+                  loading={isSubmitting}
+                  loadingText="Verificando..."
+                  disabled={code.length < 6}
+                  size="lg"
+                  className="w-full"
                 >
-                  {isSubmitting ? "Verificando..." : "Verificar"}
-                </button>
+                  Verificar
+                </Button>
 
-                <button
+                <Button
+                  variant="link"
+                  size="sm"
                   onClick={handleSendCode}
                   disabled={isSubmitting || resendCooldown > 0}
-                  className="w-full text-sm text-primary-600 font-medium hover:text-primary-800 transition-colors disabled:opacity-70"
+                  className="w-full"
                 >
                   {resendCooldown > 0 ? `Reenviar código em ${resendCooldown}s` : "Reenviar código"}
-                </button>
+                </Button>
 
-                <button
+                <Button
+                  variant="ghost"
+                  size="sm"
                   onClick={handleBack}
                   disabled={isSubmitting}
-                  className="w-full text-sm text-muted-foreground hover:text-foreground transition-colors disabled:opacity-70"
+                  className="w-full text-muted-foreground hover:text-foreground"
                 >
                   Voltar
-                </button>
+                </Button>
               </div>
             )}
           </div>

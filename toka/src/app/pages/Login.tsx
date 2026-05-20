@@ -26,6 +26,7 @@ import { useDebouncedValue } from "../hooks/useDebouncedValue";
 import { checkEmailAvailability, checkPhoneAvailability } from "../services/auth.service";
 
 import suiteeLogo from "../../assets/logo.png";
+import { Button } from "../components/ui/button";
 // removed suiteeIcon
 
 // Schemas de Validação
@@ -122,13 +123,15 @@ const ForgotPasswordForm = ({ onBack }: { onBack: () => void }) => {
           <p className="text-sm text-muted-foreground">
             Verifique sua caixa de entrada para o endereço <span className="font-semibold text-foreground">{email}</span> e siga as instruções.
           </p>
-          <button
+          <Button
             type="button"
+            variant="outline"
+            size="lg"
             onClick={onBack}
-            className="w-full py-3.5 bg-card border border-border text-foreground text-sm font-bold rounded-xl hover:bg-muted transition-colors mt-6"
+            className="w-full mt-6"
           >
             Voltar para o Login
-          </button>
+          </Button>
         </div>
       ) : (
         <form onSubmit={handleSubmit} className="space-y-5" noValidate>
@@ -167,26 +170,26 @@ const ForgotPasswordForm = ({ onBack }: { onBack: () => void }) => {
             {emailError && <p className="mt-1 text-xs text-status-critical font-medium">{emailError}</p>}
           </div>
 
-          <button
+          <Button
             type="submit"
+            size="lg"
             aria-label="Enviar Link de Recuperação"
+            loading={status === "loading"}
             disabled={submitDisabled}
-            className="w-full py-3.5 bg-primary-600 text-white text-sm font-bold rounded-xl hover:bg-primary-700 transition-colors shadow-md hover:shadow-lg flex items-center justify-center mt-2 disabled:opacity-70 disabled:cursor-not-allowed"
+            className="w-full mt-2"
           >
-            {status === "loading" ? (
-              <div className="w-5 h-5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-            ) : (
-              "Enviar Link de Recuperação"
-            )}
-          </button>
+            Enviar Link de Recuperação
+          </Button>
 
-          <button
+          <Button
             type="button"
+            variant="ghost"
+            size="lg"
             onClick={onBack}
-            className="w-full py-3.5 bg-transparent text-muted-foreground text-sm font-bold hover:text-foreground transition-colors flex items-center justify-center mt-2"
+            className="w-full mt-2 text-muted-foreground hover:text-foreground"
           >
             Voltar para o Login
-          </button>
+          </Button>
         </form>
       )}
     </motion.div>
@@ -515,7 +518,7 @@ export function Login() {
  <div className="min-h-screen flex bg-card font-sans text-foreground">
 
  {/* Left side - Banner (Desktop only) */}
- <div className="hidden lg:flex lg:w-1/2 relative bg-foreground overflow-hidden">
+ <div className="hidden lg:flex lg:w-1/2 relative bg-slate-900 overflow-hidden">
  <img
  src="https://images.unsplash.com/photo-1764019097365-639b5bd93cb8?auto=format&fit=crop&q=80&w=1080"
  alt="Modern Building"
@@ -625,13 +628,14 @@ export function Login() {
  <div>
  <div className="flex items-center justify-between mb-2">
                       <label htmlFor="login-password" className="block text-xs font-bold text-foreground uppercase tracking-wider">Senha</label>
-                      <button
+                      <Button
                         type="button"
+                        variant="link"
                         onClick={() => setIsForgotPassword(true)}
-                        className="text-xs font-bold text-primary-600 hover:text-primary-700"
+                        className="h-auto p-0 text-xs font-bold"
                       >
                         Esqueci minha senha
-                      </button>
+                      </Button>
                     </div>
  <div className="relative">
  <Lock className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-muted-foreground" />
@@ -658,20 +662,16 @@ export function Login() {
  {fieldErrors.password && <p className="mt-1 text-xs text-status-critical font-medium">{fieldErrors.password}</p>}
  </div>
 
- <button
+ <Button
  type="submit"
+ size="lg"
  aria-label="Entrar na conta"
+ loading={isLoading}
  disabled={loginDisabled}
- className="w-full py-3.5 bg-primary-600 text-white text-sm font-bold rounded-xl hover:bg-primary-700 transition-colors shadow-md hover:shadow-lg flex items-center justify-center gap-2 group mt-2 disabled:opacity-70 disabled:cursor-not-allowed"
+ className="w-full mt-2 group"
  >
- {isLoading ? (
- <div className="w-5 h-5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
- ) : (
- <>
  Entrar <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
- </>
- )}
- </button>
+ </Button>
  </form>
 
  <div className="mt-8 bg-primary-50 border border-primary-100 rounded-xl p-4 flex gap-3">
@@ -936,17 +936,20 @@ export function Login() {
 
  <div className="flex gap-3 mt-8">
  {step > 1 && (
- <button
+ <Button
  type="button"
+ variant="outline"
+ size="icon"
  aria-label="Voltar ao passo anterior"
  onClick={() => setStep(step - 1)}
- className="px-4 py-3.5 bg-card border border-border text-foreground rounded-xl hover:bg-muted transition-colors font-bold flex items-center justify-center"
+ className="h-11 w-11 shrink-0"
  >
  <ArrowLeft className="w-4 h-4" />
- </button>
+ </Button>
  )}
- <button
+ <Button
  type="button"
+ size="lg"
  aria-label={step === 4 ? 'Criar minha conta' : 'Continuar'}
  onClick={() => {
  if (step < 4) {
@@ -954,18 +957,13 @@ export function Login() {
  }
  else handleRegister();
  }}
+ loading={isLoading}
  disabled={continueDisabled}
- className="flex-1 py-3.5 bg-primary-600 text-white text-sm font-bold rounded-xl hover:bg-primary-700 transition-colors shadow-md hover:shadow-lg flex items-center justify-center gap-2 group disabled:opacity-70 disabled:cursor-not-allowed"
+ className="flex-1 group"
  >
- {isLoading ? (
- <div className="w-5 h-5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
- ) : (
- <>
  {step === 4 ? "Criar minha conta" : "Continuar"}
  {step < 4 && <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />}
- </>
- )}
- </button>
+ </Button>
  </div>
  </motion.div>
  )}

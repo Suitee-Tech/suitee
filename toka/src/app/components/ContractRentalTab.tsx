@@ -37,6 +37,7 @@ import {
 } from "../services/inspection.service";
 import { maintenanceService, MaintenanceTicket } from "../services/maintenance.service";
 import { EmptyState } from "./ui/EmptyState";
+import { Button } from "./ui/button";
 
 interface ContractRentalTabProps {
  contract: Contract;
@@ -206,18 +207,16 @@ export function ContractRentalTab({ contract }: ContractRentalTabProps) {
  </button>
  );
  })}
- <button
+ <Button
+ variant="ghost"
+ size="icon"
  onClick={reload}
- disabled={loading}
- className="ml-auto p-2 text-muted-foreground hover:text-primary-600 hover:bg-muted rounded-lg transition-colors disabled:opacity-50"
+ loading={loading}
+ className="ml-auto size-9 text-muted-foreground hover:text-primary-600"
  title="Atualizar"
  >
- {loading ? (
- <Loader2 className="w-4 h-4 animate-spin" />
- ) : (
  <RefreshCw className="w-4 h-4" />
- )}
- </button>
+ </Button>
  </div>
 
  {section === "previsibilidade" && (
@@ -553,13 +552,10 @@ function RecorrentesSection({
  Configure os custos mensais que devem ser cobrados ou repassados durante o contrato.
  </p>
  </div>
- <button
- onClick={() => setShowForm((v) => !v)}
- className="bg-primary-600 hover:bg-primary-700 text-white px-4 py-2 rounded-lg text-sm font-medium flex items-center gap-2"
- >
+ <Button onClick={() => setShowForm((v) => !v)}>
  <Plus className="w-4 h-4" />
  Adicionar
- </button>
+ </Button>
  </div>
 
  {showForm && (
@@ -659,20 +655,15 @@ function RecorrentesSection({
  Débito automático
  </label>
  <div className="flex justify-end gap-2">
- <button
- onClick={() => setShowForm(false)}
- className="px-4 py-2 text-sm font-medium text-muted-foreground hover:bg-muted rounded-lg"
- >
+ <Button variant="ghost" onClick={() => setShowForm(false)}>
  Cancelar
- </button>
- <button
+ </Button>
+ <Button
  onClick={handleAdd}
- disabled={submitting}
- className="px-5 py-2 bg-primary-600 hover:bg-primary-700 text-white text-sm font-bold rounded-lg disabled:opacity-50 flex items-center gap-2"
+ loading={submitting}
  >
- {submitting && <Loader2 className="w-4 h-4 animate-spin" />}
  Salvar
- </button>
+ </Button>
  </div>
  </div>
  )}
@@ -711,13 +702,15 @@ function RecorrentesSection({
  <p className="text-sm font-bold text-foreground">
  {formatCurrency((u.estimated_amount_cents || 0) / 100)}
  </p>
- <button
+ <Button
+ variant="ghost"
+ size="icon"
  onClick={() => handleDelete(u.id)}
- className="p-2 text-muted-foreground hover:text-status-critical rounded-lg"
+ className="size-9 text-base text-muted-foreground hover:text-status-critical"
  title="Remover"
  >
  ×
- </button>
+ </Button>
  </div>
  );
  })}
@@ -807,13 +800,10 @@ function VistoriasSection({
  <ClipboardList className="w-5 h-5 text-primary-600" />
  Vistorias agendadas e concluídas
  </h3>
- <button
- onClick={() => setShowForm((v) => !v)}
- className="bg-primary-600 hover:bg-primary-700 text-white px-4 py-2 rounded-lg text-sm font-medium flex items-center gap-2"
- >
+ <Button onClick={() => setShowForm((v) => !v)}>
  <Plus className="w-4 h-4" />
  Agendar
- </button>
+ </Button>
  </div>
 
  {showForm && (
@@ -868,20 +858,15 @@ function VistoriasSection({
  />
  </div>
  <div className="col-span-2 flex justify-end gap-2">
- <button
- onClick={() => setShowForm(false)}
- className="px-4 py-2 text-sm font-medium text-muted-foreground hover:bg-muted rounded-lg"
- >
+ <Button variant="ghost" onClick={() => setShowForm(false)}>
  Cancelar
- </button>
- <button
+ </Button>
+ <Button
  onClick={handleAdd}
- disabled={submitting}
- className="px-5 py-2 bg-primary-600 hover:bg-primary-700 text-white text-sm font-bold rounded-lg disabled:opacity-50 flex items-center gap-2"
+ loading={submitting}
  >
- {submitting && <Loader2 className="w-4 h-4 animate-spin" />}
  Agendar
- </button>
+ </Button>
  </div>
  </div>
  )}

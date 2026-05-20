@@ -44,6 +44,7 @@ import { Invoice, InvoiceStatus } from "../types";
 import { Charge, CreateChargeDTO, MarkPaidDTO } from "../services/charge.service";
 import { OwnerTransfer, CreateTransferDTO } from "../services/transfer.service";
 import { EmptyState } from "../components/ui/EmptyState";
+import { Button } from "../components/ui/button";
 import { useFocusMode } from "../context/FocusModeContext";
 import { Can } from "../../lib/permissions/Can";
 import { formatMoneyBR, parseMoneyBR } from "../utils/format";
@@ -434,9 +435,9 @@ export function Finance() {
  <div className="w-28 text-right">
  <p className="text-sm font-bold text-foreground">{formatCurrency(calculatedValue)}</p>
  </div>
- <button onClick={() => handleRemoveParticipant(id)} className="p-1.5 text-muted-foreground/60 hover:text-status-critical hover:bg-status-critical-soft rounded-lg transition-colors opacity-0 group-hover:opacity-100" title="Remover parte">
+ <Button variant="ghost" size="icon" onClick={() => handleRemoveParticipant(id)} className="size-7 text-muted-foreground/60 hover:text-status-critical hover:bg-status-critical-soft opacity-0 group-hover:opacity-100" title="Remover parte">
  <X className="w-3.5 h-3.5" />
- </button>
+ </Button>
  </div>
  </div>
  );
@@ -832,9 +833,9 @@ export function Finance() {
  </div>
  )}
 
- <button onClick={handleAddParticipant} className="flex items-center justify-center w-full gap-2 text-sm font-bold text-primary-600 hover:text-primary-700 bg-card border border-primary-100 hover:bg-primary-50 hover:border-primary-200 px-4 py-2.5 rounded-xl transition-colors">
+ <Button variant="outline" onClick={handleAddParticipant} className="w-full">
  <Plus className="w-4 h-4" /> Adicionar Parte
- </button>
+ </Button>
  </div>
  </motion.div>
  )}
@@ -972,7 +973,8 @@ export function Finance() {
 
  {/* Actions */}
  <div className="flex items-center justify-between pt-2">
- <button
+ <Button
+ variant="ghost"
  onClick={() => {
  const hadData = selectedContractId || baseValue > 0;
  setSelectedContractId('');
@@ -983,11 +985,10 @@ export function Finance() {
  clearDraft();
  if (hadData) toast.info('Formulario limpo', { description: 'Todos os campos foram resetados.' });
  }}
- className="px-5 py-2.5 text-muted-foreground font-bold text-sm hover:bg-muted rounded-xl transition-colors"
  >
  Limpar
- </button>
- <button
+ </Button>
+ <Button
  onClick={() => {
  // Mark all as touched to show errors
  setFormTouched({ contractId: true, baseValue: true });
@@ -1000,10 +1001,9 @@ export function Finance() {
  }
  setShowPreview(true);
  }}
- className="flex items-center gap-2 px-6 py-2.5 bg-primary-600 text-white font-bold text-sm rounded-xl hover:bg-primary-700 transition-colors shadow-sm"
  >
  <Eye className="w-4 h-4" /> Revisar Lancamento
- </button>
+ </Button>
  </div>
 
  {/* Preview Panel */}
@@ -1024,15 +1024,17 @@ export function Finance() {
  </div>
  <h4 className="font-bold text-foreground">Resumo do Lancamento</h4>
  </div>
- <button
+ <Button
+ variant="ghost"
+ size="icon"
  onClick={() => setShowPreview(false)}
- className="p-1.5 text-muted-foreground hover:text-muted-foreground hover:bg-card rounded-lg transition-colors"
+ className="size-8"
  >
  <X className="w-4 h-4" />
- </button>
+ </Button>
  </div>
 
- <div className="bg-card rounded-xl border border-border divide-y divide-slate-100">
+ <div className="bg-card rounded-xl border border-border divide-y divide-border">
  <div className="flex items-center justify-between px-4 py-3">
  <span className="text-xs font-medium text-muted-foreground">Tipo</span>
  <span className="text-sm font-bold text-foreground">
@@ -1075,7 +1077,7 @@ export function Finance() {
  <div className="px-4 py-3 bg-muted border-b border-border">
  <p className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Comissionamentos a Gerar</p>
  </div>
- <div className="divide-y divide-slate-100">
+ <div className="divide-y divide-border">
  {participants.filter(p => p.percent > 0).map(p => {
  const pValue = totalCommissionValue * (p.percent / 100);
  return (
@@ -1105,7 +1107,7 @@ export function Finance() {
  : 'Sera gerado 1 lancamento'
  }
  </p>
- <button
+ <Button
  onClick={() => {
  if (!selectedContractId) {
  toast.error('Selecione um contrato ou negócio antes de prosseguir.');
@@ -1176,10 +1178,9 @@ export function Finance() {
  setFormTouched({});
  setShowPreview(false);
  }}
- className="flex items-center gap-2 px-6 py-2.5 bg-primary-600 text-white font-bold text-sm rounded-xl hover:bg-primary-700 transition-colors shadow-sm"
  >
  <Check className="w-4 h-4" /> Confirmar e Gerar
- </button>
+ </Button>
  </div>
  </div>
  </motion.div>
@@ -1216,19 +1217,22 @@ export function Finance() {
  />
  </div>
  {hasDateFilter && (
- <button
+ <Button
+ variant="ghost"
+ size="sm"
  onClick={() => { setLancDateFrom(''); setLancDateTo(''); }}
- className="text-xs font-bold text-status-critical hover:text-status-critical px-2 py-1 rounded-lg hover:bg-status-critical-soft transition-colors"
+ className="text-status-critical hover:text-status-critical hover:bg-status-critical-soft"
  >
  Limpar
- </button>
+ </Button>
  )}
- <button
+ <Button
+ variant="link"
+ size="sm"
  onClick={() => setActiveModule('cobrancas')}
- className="text-xs font-bold text-primary-600 hover:text-primary-700 transition-colors"
  >
  Ver todos
- </button>
+ </Button>
  </div>
  </div>
  <div className="overflow-x-auto">
@@ -1243,7 +1247,7 @@ export function Finance() {
  <th className="px-6 py-3">Status</th>
  </tr>
  </thead>
- <tbody className="divide-y divide-slate-100">
+ <tbody className="divide-y divide-border">
  {recentLaunches.map(tx => (
  <tr key={tx.id} className="hover:bg-muted/50 transition-colors">
  <td className="px-6 py-3">
@@ -1390,10 +1394,10 @@ export function Finance() {
  transition={{ duration: 0.3, ease: "easeInOut" }}
  >
  {/* Tab Flow Description */}
- <div className="bg-indigo-50/50 border border-indigo-200 rounded-2xl p-5">
+ <div className="bg-primary-50/50 border border-primary-200 rounded-2xl p-5">
  <div className="flex items-start gap-4">
- <div className="p-2.5 bg-indigo-100 rounded-xl shrink-0">
- <CreditCard className="w-5 h-5 text-indigo-600" />
+ <div className="p-2.5 bg-primary-100 rounded-xl shrink-0">
+ <CreditCard className="w-5 h-5 text-primary-600" />
  </div>
  <div>
  <h3 className="text-base font-bold text-foreground mb-1">Gestão de Cobranças</h3>
@@ -1423,7 +1427,8 @@ export function Finance() {
  </div>
  <div className="flex flex-wrap items-center gap-3">
             <Can permission="finance:export">
-              <button
+              <Button
+ variant="outline"
  onClick={() => setExportConfig({
  title: "Relatorio de Cobrancas e Transacoes",
  subtitle: "Modulo Financeiro - suitee",
@@ -1458,29 +1463,27 @@ export function Finance() {
  ];
  },
  })}
-                className="flex items-center gap-2 px-4 py-2 bg-card border border-border text-foreground text-sm font-bold rounded-xl hover:bg-muted transition-colors shadow-sm"
               >
                 <Download className="w-4 h-4" /> Exportar
-              </button>
+              </Button>
             </Can>
             <Can permission="system:view_audit_trail">
-              <button
+              <Button
+                variant="outline"
                 onClick={() => { setAuditEntityId('__all__'); setAuditEntityLabel('Todas as Transacoes'); }}
-                className="flex items-center gap-2 px-4 py-2 bg-card border border-border text-foreground text-sm font-bold rounded-xl hover:bg-muted transition-colors shadow-sm"
               >
                 <History className="w-4 h-4" /> Historico
-              </button>
+              </Button>
             </Can>
-            <button className="flex items-center gap-2 px-4 py-2 bg-card border border-border text-foreground text-sm font-bold rounded-xl hover:bg-muted transition-colors shadow-sm">
+            <Button variant="outline">
               <Settings className="w-4 h-4" /> Régua
-            </button>
+            </Button>
             <Can permission="finance:write">
-              <button
+              <Button
                 onClick={() => { setNovaCobrancaForm({}); setShowNovaCobranca(true); }}
-                className="flex items-center gap-2 px-5 py-2 bg-primary-600 text-white text-sm font-bold rounded-xl hover:bg-primary-700 transition-colors shadow-md"
               >
                 <Plus className="w-4 h-4" /> Nova Cobrança
-              </button>
+              </Button>
             </Can>
           </div>
         </div>
@@ -1520,22 +1523,26 @@ export function Finance() {
  <div className="flex items-center gap-4 text-sm text-muted-foreground">
  <div className="flex items-center gap-2 relative">
  <span>Status:</span>
- <button
+ <Button
+ variant="outline"
+ size="sm"
  onClick={() => setCobrancaStatusOpen(!cobrancaStatusOpen)}
- className="flex items-center gap-2 px-3 py-1.5 border border-border rounded-xl hover:bg-muted font-medium"
+ className="font-medium"
  >
  {cobrancaStatusFilter} <ChevronDown className="w-4 h-4 text-muted-foreground" />
- </button>
+ </Button>
  {cobrancaStatusOpen && (
  <div className="absolute top-full left-0 mt-1 bg-card border border-border rounded-xl shadow-lg z-20 min-w-[140px] py-1">
  {['Todos', 'Pendente', 'Pago', 'Em Atraso'].map(s => (
- <button
+ <Button
  key={s}
+ variant="ghost"
+ size="sm"
  onClick={() => { setCobrancaStatusFilter(s); setCobrancaStatusOpen(false); }}
- className={clsx("w-full text-left px-4 py-2 text-sm hover:bg-muted transition-colors", cobrancaStatusFilter === s ? "font-bold text-primary-600 bg-primary-50" : "text-foreground")}
+ className={clsx("w-full justify-start font-normal", cobrancaStatusFilter === s ? "font-bold text-primary-600 bg-primary-50" : "text-foreground")}
  >
  {s}
- </button>
+ </Button>
  ))}
  </div>
  )}
@@ -1588,7 +1595,7 @@ export function Finance() {
  <th className="py-3 px-4 text-right">Ações</th>
  </tr>
  </thead>
- <tbody className="divide-y divide-slate-100 text-sm">
+ <tbody className="divide-y divide-border text-sm">
  {filteredList.map((tx) => (
  <tr key={tx.id} className="hover:bg-muted/50 transition-colors group">
  <td className="py-4 px-4 font-bold text-foreground">{tx.pessoa}</td>
@@ -1622,7 +1629,10 @@ export function Finance() {
  </a>
  )}
  {tx.status === 'Pendente' && (
- <button
+ <Button
+ variant="outline"
+ size="sm"
+ className="text-status-ok hover:text-status-ok hover:bg-status-ok-soft border-status-ok/20"
  onClick={() => {
  if (tx._source === 'charge' && tx._chargeId) {
  setMarkingPaidChargeId(tx._chargeId);
@@ -1652,32 +1662,35 @@ export function Finance() {
  });
  }
  }}
- className="flex items-center gap-1 text-status-ok hover:text-status-ok font-bold text-xs px-3 py-1.5 rounded-xl hover:bg-status-ok-soft transition-colors border border-status-ok/20"
  >
  <CheckCircle2 className="w-3.5 h-3.5" /> Baixar
- </button>
+ </Button>
  )}
  {tx._source === 'transaction' && (
- <button
+ <Button
+ variant="ghost"
+ size="sm"
  onClick={() => {
  const originalTx = transactions.find(t => t.id === tx.id);
  if (originalTx) { setEditingTransaction(originalTx); setEditMode('cobranca'); }
  }}
- className="flex items-center gap-1 text-muted-foreground hover:text-primary-600 font-bold text-xs px-2 py-1.5 rounded-xl hover:bg-primary-50 transition-colors"
+ className="text-muted-foreground hover:text-primary-600 hover:bg-primary-50"
  >
  <Pencil className="w-3.5 h-3.5" /> Editar
- </button>
+ </Button>
  )}
- <button onClick={() => setSelectedTransaction(tx)} className="flex items-center gap-1.5 text-muted-foreground hover:text-primary-600 font-bold text-xs px-3 py-1.5 rounded-xl hover:bg-primary-50 transition-colors">
+ <Button variant="ghost" size="sm" onClick={() => setSelectedTransaction(tx)} className="text-muted-foreground hover:text-primary-600 hover:bg-primary-50">
  <Eye className="w-4 h-4" /> Detalhes
- </button>
- <button
+ </Button>
+ <Button
+ variant="ghost"
+ size="icon"
  onClick={() => { setAuditEntityId(tx.id); setAuditEntityLabel(tx.desc); }}
- className="flex items-center gap-1 text-muted-foreground hover:text-muted-foreground text-xs px-1.5 py-1.5 rounded-xl hover:bg-muted transition-colors"
+ className="size-8 text-muted-foreground"
  title="Historico de alteracoes"
  >
  <History className="w-3.5 h-3.5" />
- </button>
+ </Button>
  </div>
  </td>
  </tr>
@@ -1808,7 +1821,8 @@ export function Finance() {
  <p className="text-sm text-muted-foreground mt-1">Gerencie os repasses aos proprietários de imóveis e parceiros</p>
  </div>
  <div className="flex items-center gap-3">
- <button
+ <Button
+ variant="outline"
  onClick={() => setExportConfig({
  title: "Relatorio de Repasses",
  subtitle: "Repasses aos proprietarios - suitee",
@@ -1839,11 +1853,11 @@ export function Finance() {
  { label: 'Liquido Total', value: formatCurrency(d.reduce((a: number, r: any) => a + r.liquido, 0)), color: '#059669' },
  ],
  })}
- className="flex items-center gap-2 px-4 py-2 bg-card border border-border text-foreground text-sm font-bold rounded-xl hover:bg-muted transition-colors shadow-sm"
  >
  <Download className="w-4 h-4" /> Exportar
- </button>
- <button
+ </Button>
+ <Button
+ variant="outline"
  onClick={() => {
  const pendingTransfers = transfers.filter((t: OwnerTransfer) => t.status === 'pending');
  if (pendingTransfers.length === 0) {
@@ -1867,16 +1881,14 @@ export function Finance() {
  },
  });
  }}
- className="px-4 py-2 bg-card border border-border text-foreground text-sm font-bold rounded-xl hover:bg-muted transition-colors shadow-sm"
  >
  Processar Repasses Automáticos
- </button>
- <button
+ </Button>
+ <Button
  onClick={() => { setNovoRepasseForm({}); setShowNovoRepasse(true); }}
- className="flex items-center gap-2 px-4 py-2 bg-primary-600 text-white text-sm font-bold rounded-xl hover:bg-primary-700 transition-colors shadow-sm"
  >
  <Plus className="w-4 h-4" /> Novo Repasse
- </button>
+ </Button>
  </div>
  </div>
  </motion.div>
@@ -1896,22 +1908,26 @@ export function Finance() {
  />
  </div>
  <div className="relative">
- <button
+ <Button
+ variant="outline"
+ size="sm"
  onClick={() => setRepasseStatusOpen(!repasseStatusOpen)}
- className="flex items-center gap-2 px-3 py-2 border border-border rounded-xl hover:bg-card font-medium text-sm text-foreground bg-card"
+ className="font-medium"
  >
  <Filter className="w-3.5 h-3.5 text-muted-foreground" /> {repasseStatusFilter} <ChevronDown className="w-4 h-4 text-muted-foreground" />
- </button>
+ </Button>
  {repasseStatusOpen && (
  <div className="absolute top-full right-0 mt-1 bg-card border border-border rounded-xl shadow-lg z-20 min-w-[140px] py-1">
  {['Todos', 'Pendente', 'Aprovado', 'Concluído'].map(s => (
- <button
+ <Button
  key={s}
+ variant="ghost"
+ size="sm"
  onClick={() => { setRepasseStatusFilter(s); setRepasseStatusOpen(false); }}
- className={clsx("w-full text-left px-4 py-2 text-sm hover:bg-muted transition-colors", repasseStatusFilter === s ? "font-bold text-primary-600 bg-primary-50" : "text-foreground")}
+ className={clsx("w-full justify-start font-normal", repasseStatusFilter === s ? "font-bold text-primary-600 bg-primary-50" : "text-foreground")}
  >
  {s}
- </button>
+ </Button>
  ))}
  </div>
  )}
@@ -1934,7 +1950,7 @@ export function Finance() {
  <th className="px-6 py-4 text-right">Ações</th>
  </tr>
  </thead>
- <tbody className="divide-y divide-slate-100">
+ <tbody className="divide-y divide-border">
  {filteredRepasses.map((item) => (
  <tr key={item.id} className="hover:bg-muted/50 transition-colors">
  <td className="px-6 py-4 text-xs font-bold text-foreground">{item.id}</td>
@@ -1958,7 +1974,10 @@ export function Finance() {
  <td className="px-6 py-4 text-right">
  <div className="flex items-center justify-end gap-2">
  {item.status === 'Pendente' && item._transferId && (
- <button
+ <Button
+ variant="ghost"
+ size="sm"
+ className="text-primary-600 hover:text-primary-700 hover:bg-primary-50"
  onClick={() => {
  openConfirm({
  title: 'Aprovar Repasse',
@@ -1976,13 +1995,15 @@ export function Finance() {
  },
  });
  }}
- className="text-xs font-bold text-primary-600 hover:text-primary-700 transition-colors px-2 py-1 rounded-lg hover:bg-primary-50"
  >
  Aprovar
- </button>
+ </Button>
  )}
  {item.status === 'Aprovado' && item._transferId && (
- <button
+ <Button
+ variant="ghost"
+ size="sm"
+ className="text-status-ok hover:text-status-ok hover:bg-status-ok-soft"
  onClick={() => {
  openConfirm({
  title: 'Processar Repasse',
@@ -2002,13 +2023,15 @@ export function Finance() {
  },
  });
  }}
- className="text-xs font-bold text-status-ok hover:text-status-ok transition-colors px-2 py-1 rounded-lg hover:bg-status-ok-soft"
  >
  Processar
- </button>
+ </Button>
  )}
  {item.status === 'Pendente' && !item._transferId && (
- <button
+ <Button
+ variant="ghost"
+ size="sm"
+ className="text-status-ok hover:text-status-ok hover:bg-status-ok-soft"
  onClick={() => {
  openConfirm({
  title: 'Confirmar Baixa do Repasse',
@@ -2033,35 +2056,40 @@ export function Finance() {
  },
  });
  }}
- className="text-xs font-bold text-status-ok hover:text-status-ok transition-colors px-2 py-1 rounded-lg hover:bg-status-ok-soft"
  >
  Dar Baixa
- </button>
+ </Button>
  )}
  {!item._transferId && (
- <button
+ <Button
+ variant="ghost"
+ size="sm"
  onClick={() => {
  const originalTx = transactions.find(t => t.id === item.id);
  if (originalTx) { setEditingTransaction(originalTx); setEditMode('repasse'); }
  }}
- className="text-xs font-bold text-muted-foreground hover:text-primary-600 transition-colors px-2 py-1 rounded-lg hover:bg-primary-50 flex items-center gap-1"
+ className="text-muted-foreground hover:text-primary-600 hover:bg-primary-50"
  >
  <Pencil className="w-3 h-3" /> Editar
- </button>
+ </Button>
  )}
- <button
+ <Button
+ variant="ghost"
+ size="sm"
  onClick={() => setSelectedTransaction(item)}
- className="text-xs font-bold text-muted-foreground hover:text-primary-600 transition-colors px-2 py-1 rounded-lg hover:bg-primary-50"
+ className="text-muted-foreground hover:text-primary-600 hover:bg-primary-50"
  >
  Detalhes
- </button>
- <button
+ </Button>
+ <Button
+ variant="ghost"
+ size="icon"
  onClick={() => { setAuditEntityId(item.id); setAuditEntityLabel(item.prop + ' - ' + item.periodo); }}
- className="text-muted-foreground hover:text-muted-foreground p-1 rounded-lg hover:bg-muted transition-colors"
+ className="size-7 text-muted-foreground"
  title="Historico de alteracoes"
  >
  <History className="w-3.5 h-3.5" />
- </button>
+ </Button>
  </div>
  </td>
  </tr>
@@ -2162,7 +2190,8 @@ export function Finance() {
  </div>
  <p className="text-sm text-muted-foreground mt-1">Gerencie pagamentos realizados e contas configuradas dos contratos de locação</p>
  </div>
- <button
+ <Button
+ variant="outline"
  onClick={() => {
  const filteredContas = dynamicContas.filter(item => {
  if (!contasSearch) return true;
@@ -2188,10 +2217,9 @@ export function Finance() {
  ],
  });
  }}
- className="flex items-center gap-2 px-4 py-2 bg-card border border-border text-foreground text-sm font-bold rounded-xl hover:bg-muted transition-colors shadow-sm"
  >
  <Download className="w-4 h-4" /> Exportar
- </button>
+ </Button>
  </div>
  </motion.div>
  )}
@@ -2255,7 +2283,7 @@ export function Finance() {
  <th className="px-6 py-4">Status</th>
  </tr>
  </thead>
- <tbody className="divide-y divide-slate-100">
+ <tbody className="divide-y divide-border">
  {dynamicContas.filter(item => {
  if (!contasSearch) return true;
  const q = contasSearch.toLowerCase();
@@ -2403,7 +2431,8 @@ export function Finance() {
  <h2 className="text-2xl font-bold text-foreground">Conciliação Bancária</h2>
  <p className="text-sm text-muted-foreground mt-1">Cruze informações financeiras com o extrato para resolver pendências</p>
  </div>
- <button
+ <Button
+ variant="outline"
  onClick={() => {
  const filteredConciliacao = conciliacaoItems.filter(item => {
  const matchesSearch = !conciliacaoSearch ||
@@ -2440,10 +2469,9 @@ export function Finance() {
  ],
  });
  }}
- className="flex items-center gap-2 px-4 py-2 bg-card border border-border text-foreground text-sm font-bold rounded-xl hover:bg-muted transition-colors shadow-sm"
  >
  <Download className="w-4 h-4" /> Exportar
- </button>
+ </Button>
  </div>
  </motion.div>
  )}
@@ -2488,22 +2516,26 @@ export function Finance() {
  />
  </div>
  <div className="flex items-center gap-3 relative">
- <button
+ <Button
+ variant="outline"
+ size="sm"
  onClick={() => setConciliacaoStatusOpen(!conciliacaoStatusOpen)}
- className="flex items-center gap-2 px-4 py-2 bg-card border border-border text-foreground text-sm font-medium rounded-xl hover:bg-muted transition-colors"
+ className="font-medium"
  >
  <Filter className="w-4 h-4 text-muted-foreground" /> {conciliacaoStatusFilter} <ChevronDown className="w-4 h-4" />
- </button>
+ </Button>
  {conciliacaoStatusOpen && (
  <div className="absolute top-full right-0 mt-1 bg-card border border-border rounded-xl shadow-lg z-20 min-w-40 py-1">
  {['Todos', 'Conciliado', 'Pendente', 'Divergência'].map(s => (
- <button
+ <Button
  key={s}
+ variant="ghost"
+ size="sm"
  onClick={() => { setConciliacaoStatusFilter(s); setConciliacaoStatusOpen(false); }}
- className={clsx("w-full text-left px-4 py-2 text-sm hover:bg-muted transition-colors", conciliacaoStatusFilter === s ? "font-bold text-primary-600 bg-primary-50" : "text-foreground")}
+ className={clsx("w-full justify-start font-normal", conciliacaoStatusFilter === s ? "font-bold text-primary-600 bg-primary-50" : "text-foreground")}
  >
  {s}
- </button>
+ </Button>
  ))}
  </div>
  )}
@@ -2524,7 +2556,7 @@ export function Finance() {
  <th className="px-6 py-4 text-right">Acoes</th>
  </tr>
  </thead>
- <tbody className="divide-y divide-slate-100">
+ <tbody className="divide-y divide-border">
  {conciliacaoItems.filter(item => {
  const matchesSearch = !conciliacaoSearch ||
  item.desc.toLowerCase().includes(conciliacaoSearch.toLowerCase()) ||
@@ -2580,7 +2612,10 @@ export function Finance() {
  <td className="px-6 py-4 text-right">
  {item.status === 'Conciliado' && <Check className="w-5 h-5 text-status-ok ml-auto" />}
  {item.status === 'Pendente' && (
- <button
+ <Button
+ variant="ghost"
+ size="sm"
+ className="text-muted-foreground hover:text-primary-600 ml-auto"
  onClick={() => {
  openConfirm({
  title: 'Confirmar Conciliacao',
@@ -2604,10 +2639,9 @@ export function Finance() {
  },
  });
  }}
- className="text-sm font-bold text-muted-foreground hover:text-primary-600 transition-colors flex items-center gap-1.5 ml-auto"
  >
  <CheckCircle2 className="w-4 h-4" /> Conciliar
- </button>
+ </Button>
  )}
  </td>
  </tr>
@@ -2719,13 +2753,12 @@ export function Finance() {
  <p className="text-xs text-muted-foreground mt-1">Código: 8df9c0e0-6a32-424e-8f8b-3e6b41ff0589</p>
  </div>
  <div className="flex items-center gap-2">
- <button
+ <Button
+ variant="outline"
+ size="sm"
  onClick={toggleExpand}
  className={clsx(
- "p-2 rounded-lg border transition-all flex items-center gap-2 text-sm font-medium",
- isExpanded
- ? "text-primary-600 bg-primary-50 border-primary-200 hover:bg-primary-100"
- : "text-muted-foreground bg-card border-border hover:bg-muted hover:text-foreground shadow-sm"
+ isExpanded && "text-primary-600 bg-primary-50 border-primary-200 hover:bg-primary-100 hover:text-primary-600"
  )}
  title={isExpanded ? "Recolher painel" : "Expandir painel"}
  >
@@ -2737,13 +2770,14 @@ export function Finance() {
  <span className="hidden sm:inline">
  {isExpanded ? "Recolher" : "Expandir"}
  </span>
- </button>
- <button
+ </Button>
+ <Button
+ variant="ghost"
+ size="icon"
  onClick={() => setSelectedTransaction(null)}
- className="p-2 text-muted-foreground hover:text-muted-foreground hover:bg-muted rounded-lg transition-colors"
  >
  <X className="w-5 h-5" />
- </button>
+ </Button>
  </div>
  </div>
 
@@ -2794,14 +2828,14 @@ export function Finance() {
  </div>
 
  <div className="px-6 py-4 border-t border-border bg-muted flex justify-end gap-3">
- <button
+ <Button
+ variant="outline"
  onClick={() => setSelectedTransaction(null)}
- className="px-5 py-2.5 bg-card border border-border text-foreground text-sm font-bold rounded-xl hover:bg-muted transition-colors shadow-sm"
  >
  Fechar
- </button>
+ </Button>
  {selectedTransaction.status !== 'Pago' && selectedTransaction.status !== 'Concluído' && (
- <button
+ <Button
  onClick={() => {
  const txId = selectedTransaction.id;
  const txDesc = selectedTransaction.desc || selectedTransaction.description || txId;
@@ -2838,10 +2872,9 @@ export function Finance() {
  },
  });
  }}
- className="flex items-center gap-2 px-6 py-2.5 bg-primary-600 text-white text-sm font-bold rounded-xl hover:bg-primary-700 transition-colors shadow-md"
  >
  <DollarSign className="w-4 h-4" /> Registrar Pagamento
- </button>
+ </Button>
  )}
  </div>
  </motion.div>

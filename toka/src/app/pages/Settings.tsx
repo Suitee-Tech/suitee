@@ -70,6 +70,13 @@ import { Can } from "../../lib/permissions/Can";
 import { useTheme, type ThemeSettings, DEFAULT_THEME } from "../context/ThemeContext";
 import { usePermissionsContext } from "../../lib/permissions/PermissionsContext";
 import { useIsMobile } from "../components/ui/use-mobile";
+import { Button } from "../components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+} from "../components/ui/dialog";
 import { useAuth } from "../context/AuthContext";
 import { useCRM } from "../context/CRMContext";
 import { getMediaUrl } from "../lib/media";
@@ -330,28 +337,16 @@ export function Settings() {
                   Alteracoes nao salvas
                 </motion.span>
               )}
-              <button
+              <Button
                 onClick={handleSave}
-                disabled={isSaving || !hasChanges}
-                className={clsx(
-                  "flex items-center gap-2 px-5 py-2.5 text-sm font-bold rounded-xl transition-colors shadow-sm min-w-[160px] justify-center",
-                  hasChanges
-                    ? "bg-primary-600 hover:bg-primary-700 text-white"
-                    : "bg-muted text-muted-foreground cursor-not-allowed"
-                )}
+                loading={isSaving}
+                loadingText="Salvando..."
+                disabled={!hasChanges}
+                className="min-w-[160px]"
               >
-                {isSaving ? (
-                  <>
-                    <span className="h-4 w-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                    Salvando...
-                  </>
-                ) : (
-                  <>
-                    <Save className="w-4 h-4" />
-                    Salvar Alteracoes
-                  </>
-                )}
-              </button>
+                <Save className="w-4 h-4" />
+                Salvar Alteracoes
+              </Button>
             </div>
           </div>
 
@@ -752,13 +747,13 @@ const ProfileTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }, r
                 accept="image/png, image/jpeg, image/jpg"
                 onChange={handleAvatarChange}
               />
-              <button
+              <Button
+                variant="outline"
                 onClick={() => fileInputRef.current?.click()}
-                className="flex items-center gap-2 px-4 py-2 bg-card border border-border rounded-xl text-sm font-bold text-foreground hover:bg-muted transition-colors"
               >
                 <Upload className="w-4 h-4" />
                 Trocar Foto
-              </button>
+              </Button>
               <p className="text-[11px] text-muted-foreground">JPG ou PNG, max. 2MB.</p>
             </div>
           </div>
@@ -849,9 +844,12 @@ const ProfileTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }, r
             {brokerQualSnapshot && brokerQualSnapshot !== snapshotBrokerQual(brokerQual) && (
               <div className="flex items-center justify-between gap-4 rounded-xl border border-status-warning/30 bg-status-warning-soft px-4 py-3">
                 <div className="text-xs font-bold text-status-warning">Alterações não salvas</div>
-                <button
+                <Button
                   type="button"
-                  disabled={brokerQualSaving}
+                  variant="warning"
+                  size="sm"
+                  loading={brokerQualSaving}
+                  loadingText="Salvando…"
                   onClick={async () => {
                     if (!user?.id) return;
                     if (brokerQualSaving) return;
@@ -876,10 +874,9 @@ const ProfileTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }, r
                       setBrokerQualSaving(false);
                     }
                   }}
-                  className="px-4 py-2 rounded-xl bg-status-warning/90 text-white text-xs font-bold hover:bg-status-warning/85 disabled:opacity-60"
                 >
                   Salvar
-                </button>
+                </Button>
               </div>
             )}
           </div>
@@ -892,40 +889,21 @@ const ProfileTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }, r
  <p className="text-sm font-bold text-foreground">Senha de Acesso</p>
  <p className="text-xs text-muted-foreground mt-0.5">Ultima alteracao: ha 30 dias</p>
  </div>
- <button
+ <Button
+ variant="outline"
  onClick={() => setShowPasswordModal(true)}
- className="px-4 py-2 bg-muted border border-border text-foreground text-sm font-bold rounded-xl hover:bg-muted transition-colors flex items-center justify-center gap-2 w-full sm:w-auto"
+ className="w-full sm:w-auto"
  >
  <Key className="w-4 h-4" /> Alterar Senha
- </button>
+ </Button>
  </div>
       </SectionCard>
 
-      <AnimatePresence>
-        {showPasswordModal && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            className="fixed inset-0 z-50 flex items-center justify-center bg-foreground/50 backdrop-blur-sm p-4"
-          >
-            <motion.div
-              initial={{ scale: 0.95, opacity: 0 }}
-              animate={{ scale: 1, opacity: 1 }}
-              exit={{ scale: 0.95, opacity: 0 }}
-              className="bg-card rounded-2xl shadow-xl w-full max-w-md overflow-hidden"
-            >
-              <div className="p-6 border-b border-border flex items-center justify-between">
-                <div>
-                  <h3 className="text-lg font-bold text-foreground">Alterar Senha</h3>
-                  <p className="text-sm text-muted-foreground mt-1">Insira sua senha atual e a nova senha</p>
-                </div>
-                <button
-                  onClick={() => { setShowPasswordModal(false); setPasswordError(""); }}
-                  className="p-2 text-muted-foreground hover:text-muted-foreground hover:bg-muted rounded-xl transition-colors"
-                >
-                  <X className="w-5 h-5" />
-                </button>
+      <Dialog open={showPasswordModal} onOpenChange={(next) => { if (!next) { setShowPasswordModal(false); setPasswordError(""); } }}>
+        <DialogContent className="gap-0 overflow-hidden p-0 sm:max-w-md">
+              <div className="p-6 border-b border-border pr-12">
+                <DialogTitle className="text-lg font-bold text-foreground">Alterar Senha</DialogTitle>
+                <DialogDescription className="text-sm mt-1">Insira sua senha atual e a nova senha</DialogDescription>
               </div>
 
               <div className="p-6 space-y-4">
@@ -964,24 +942,21 @@ const ProfileTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }, r
               </div>
 
               <div className="p-6 bg-muted border-t border-border flex justify-end gap-3">
-                <button
+                <Button
+                  variant="ghost"
                   onClick={() => { setShowPasswordModal(false); setPasswordError(""); }}
-                  className="px-4 py-2 text-sm font-bold text-muted-foreground hover:text-foreground transition-colors"
                 >
                   Cancelar
-                </button>
-                <button
+                </Button>
+                <Button
                   onClick={handleChangePassword}
                   disabled={!passwordData.current || !passwordData.new || !passwordData.confirm}
-                  className="px-6 py-2 bg-primary-600 text-white text-sm font-bold rounded-xl hover:bg-primary-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   Salvar Nova Senha
-                </button>
+                </Button>
               </div>
-            </motion.div>
-          </motion.div>
-        )}
-      </AnimatePresence>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 });
@@ -1493,13 +1468,14 @@ const CompanyTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }, r
         title="Perfil da Empresa"
         subtitle="Informacoes basicas que aparecerao em contratos e propostas"
         actions={
-          <button
+          <Button
             onClick={handleValidateAll}
+            size="sm"
+            variant="secondary"
             className={clsx(
-              "flex items-center gap-2 px-3 py-1.5 text-xs font-bold rounded-lg transition-colors",
-              showAllErrors && !hasAnyError
-                ? "bg-status-ok-soft text-status-ok border border-status-ok/30"
-                : "bg-muted text-muted-foreground hover:bg-muted border border-border"
+              "text-xs font-bold",
+              showAllErrors && !hasAnyError &&
+                "bg-status-ok-soft text-status-ok border border-status-ok/30 hover:bg-status-ok-soft",
             )}
           >
             {showAllErrors && !hasAnyError ? (
@@ -1507,7 +1483,7 @@ const CompanyTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }, r
             ) : (
               <><AlertTriangle className="w-3.5 h-3.5" /> Validar Campos</>
             )}
-          </button>
+          </Button>
         }
       >
         <div className="space-y-6">
@@ -1532,18 +1508,18 @@ const CompanyTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }, r
                 accept="image/png, image/jpeg, image/svg+xml"
                 onChange={handleLogoUpload}
               />
-              <button
+              <Button
                 onClick={() => logoInputRef.current?.click()}
-                className="flex items-center gap-2 px-4 py-2 bg-card border border-border rounded-xl text-sm font-bold text-foreground hover:bg-muted transition-colors"
+                variant="outline"
               >
                 <Upload className="w-4 h-4" />
                 {company.logoPreview ? "Trocar Logo" : "Enviar Logo"}
-              </button>
+              </Button>
               <p className="text-[11px] text-muted-foreground">PNG ou SVG, max. 2MB. Fundo transparente recomendado.</p>
               {company.logoPreview && (
-                <button onClick={() => { update("logoPreview", undefined); updateTheme("logoUrl", undefined); }} className="text-[11px] text-status-critical hover:text-status-critical font-bold">
+                <Button variant="ghost" size="sm" onClick={() => { update("logoPreview", undefined); updateTheme("logoUrl", undefined); }} className="h-auto px-2 py-1 text-[11px] font-bold text-status-critical hover:text-status-critical">
                   Remover logo
-                </button>
+                </Button>
               )}
             </div>
           </div>
@@ -1665,8 +1641,9 @@ const CompanyTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }, r
                 </div>
               </div>
               <div className="flex flex-wrap gap-2 pt-3">
-                <button
+                <Button
                   type="button"
+                  variant="outline"
                   onClick={() => {
                     const windows: Record<string, { start: string; end: string }> = {};
                     ["1", "2", "3", "4", "5"].forEach((k) => {
@@ -1674,12 +1651,12 @@ const CompanyTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }, r
                     });
                     update("businessHours", { timezone: "America/Sao_Paulo", windows });
                   }}
-                  className="px-4 py-2 rounded-xl bg-card border border-border text-foreground text-sm font-bold hover:bg-muted transition-colors"
                 >
                   Aplicar Seg–Sex
-                </button>
-                <button
+                </Button>
+                <Button
                   type="button"
+                  variant="outline"
                   onClick={() => {
                     const windows: Record<string, { start: string; end: string }> = {};
                     ["0", "1", "2", "3", "4", "5", "6"].forEach((k) => {
@@ -1687,17 +1664,16 @@ const CompanyTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }, r
                     });
                     update("businessHours", { timezone: "America/Sao_Paulo", windows });
                   }}
-                  className="px-4 py-2 rounded-xl bg-card border border-border text-foreground text-sm font-bold hover:bg-muted transition-colors"
                 >
                   Aplicar Todos
-                </button>
-                <button
+                </Button>
+                <Button
                   type="button"
+                  variant="outline"
                   onClick={() => update("businessHours", { timezone: "America/Sao_Paulo", windows: {} })}
-                  className="px-4 py-2 rounded-xl bg-card border border-border text-muted-foreground text-sm font-bold hover:bg-muted transition-colors"
                 >
                   Limpar
-                </button>
+                </Button>
               </div>
             </div>
             <div className="rounded-2xl border border-border bg-muted/30 p-4">
@@ -1717,10 +1693,10 @@ const CompanyTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }, r
             <p className="text-sm text-muted-foreground">
               Convide corretores, gerentes e assistentes para colaborar.
             </p>
-            <button onClick={() => setShowInviteModal(true)} className="flex items-center gap-2 px-4 py-2 bg-primary-50 text-primary-700 text-sm font-bold rounded-xl border border-primary-200 hover:bg-primary-100 transition-colors">
+            <Button onClick={() => setShowInviteModal(true)} variant="outline" className="border-primary/30 bg-primary/10 text-primary hover:bg-primary/15 hover:text-primary">
               <UserPlus className="w-4 h-4" />
               Convidar Membro
-            </button>
+            </Button>
           </div>
 
           <div className="border border-border rounded-xl overflow-hidden bg-muted">
@@ -1733,7 +1709,7 @@ const CompanyTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }, r
                   <th className="text-right px-4 py-3 text-xs font-bold text-muted-foreground uppercase">Ações</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100">
+              <tbody className="divide-y divide-border">
                 <tr className="bg-card">
                   <td className="px-4 py-3">
                     <div className="flex items-center gap-3">
@@ -1761,9 +1737,9 @@ const CompanyTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }, r
                     </span>
                   </td>
                   <td className="px-4 py-3 text-right">
-                    <button className="p-1.5 text-muted-foreground hover:text-primary-600 transition-colors" disabled title="Não é possível remover a si mesmo">
+                    <Button variant="ghost" size="icon" className="size-8 text-muted-foreground hover:text-primary-600" disabled title="Não é possível remover a si mesmo">
                       <Settings2 className="w-4 h-4" />
-                    </button>
+                    </Button>
                   </td>
                 </tr>
 
@@ -1797,21 +1773,25 @@ const CompanyTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }, r
                     </td>
                     <td className="px-4 py-3 text-right flex justify-end gap-1">
                       {member.profile !== 'owner' && member.profile !== 'admin' && canManageGroupMembers && (
-                        <button 
+                        <Button
+                          variant="ghost"
+                          size="icon"
                           onClick={() => { setMovingMemberId(member.account_id); setShowMoveModal(true); }}
-                          className="p-1.5 text-muted-foreground hover:text-status-info hover:bg-status-info-soft rounded transition-colors" 
+                          className="size-8 text-muted-foreground hover:text-status-info hover:bg-status-info-soft"
                           title="Alterar Grupo/Perfil"
                         >
                           <Settings2 className="w-4 h-4" />
-                        </button>
+                        </Button>
                       )}
-                      <button 
+                      <Button
+                        variant="ghost"
+                        size="icon"
                         onClick={() => handleRemoveMember(member.account_id)}
-                        className="p-1.5 text-muted-foreground hover:text-status-critical hover:bg-status-critical-soft rounded transition-colors" 
+                        className="size-8 text-muted-foreground hover:text-status-critical hover:bg-status-critical-soft"
                         title="Remover Membro"
                       >
                         <Trash2 className="w-4 h-4" />
-                      </button>
+                      </Button>
                     </td>
                   </tr>
                 ))}
@@ -1853,20 +1833,24 @@ const CompanyTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }, r
                     <td className="px-4 py-3 text-right flex justify-end gap-1">
                       {inv.status === "pending" && (
                         <>
-                          <button 
+                          <Button
+                            variant="ghost"
+                            size="icon"
                             onClick={() => handleResendInvite(inv.id)}
-                            className="p-1.5 text-muted-foreground hover:text-status-info hover:bg-status-info-soft rounded transition-colors" 
+                            className="size-8 text-muted-foreground hover:text-status-info hover:bg-status-info-soft"
                             title="Reenviar Convite"
                           >
                             <RefreshCw className="w-4 h-4" />
-                          </button>
-                          <button 
+                          </Button>
+                          <Button
+                            variant="ghost"
+                            size="icon"
                             onClick={() => handleCancelInvite(inv.id)}
-                            className="p-1.5 text-muted-foreground hover:text-status-critical hover:bg-status-critical-soft rounded transition-colors" 
+                            className="size-8 text-muted-foreground hover:text-status-critical hover:bg-status-critical-soft"
                             title="Cancelar Convite"
                           >
                             <Trash2 className="w-4 h-4" />
-                          </button>
+                          </Button>
                         </>
                       )}
                     </td>
@@ -1878,20 +1862,11 @@ const CompanyTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }, r
         </div>
 
         {/* Modal de Convite (Mock) */}
-        <AnimatePresence>
-          {showInviteModal && (
-            <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-foreground/50 backdrop-blur-sm">
-              <motion.div
-                initial={{ opacity: 0, scale: 0.95 }}
-                animate={{ opacity: 1, scale: 1 }}
-                exit={{ opacity: 0, scale: 0.95 }}
-                className="w-full max-w-md bg-card rounded-2xl shadow-xl border border-border overflow-hidden"
-              >
-                <div className="px-6 py-4 border-b border-border flex justify-between items-center">
-                  <h3 className="font-bold text-foreground">Convidar novo membro</h3>
-                  <button onClick={() => setShowInviteModal(false)} className="text-muted-foreground hover:text-muted-foreground">
-                    <X className="w-5 h-5" />
-                  </button>
+        <Dialog open={showInviteModal} onOpenChange={(next) => { if (!next) setShowInviteModal(false); }}>
+          <DialogContent className="gap-0 overflow-hidden p-0 sm:max-w-md">
+                <div className="px-6 py-4 border-b border-border pr-12">
+                  <DialogTitle className="font-bold text-foreground">Convidar novo membro</DialogTitle>
+                  <DialogDescription className="sr-only">Convide um novo membro para esta empresa</DialogDescription>
                 </div>
                 <div className="p-6 space-y-4">
                   <div className="space-y-1.5">
@@ -1913,34 +1888,23 @@ const CompanyTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }, r
                   </div>
                 </div>
                 <div className="px-6 py-4 bg-muted border-t border-border flex justify-end gap-3">
-                  <button onClick={() => setShowInviteModal(false)} className="px-4 py-2 text-sm font-bold text-muted-foreground hover:bg-muted rounded-xl transition-colors">
+                  <Button variant="ghost" onClick={() => setShowInviteModal(false)}>
                     Cancelar
-                  </button>
-                  <button onClick={handleInviteUser} disabled={!inviteEmail} className="px-4 py-2 text-sm font-bold text-white bg-primary-600 hover:bg-primary-700 rounded-xl transition-colors disabled:opacity-50 flex items-center gap-2">
+                  </Button>
+                  <Button onClick={handleInviteUser} disabled={!inviteEmail}>
                     <Send className="w-4 h-4" /> Enviar Convite
-                  </button>
+                  </Button>
                 </div>
-              </motion.div>
-            </div>
-          )}
-        </AnimatePresence>
+          </DialogContent>
+        </Dialog>
       </SectionCard>
 
       {/* Modal Mover Membro */}
-      <AnimatePresence>
-        {showMoveModal && (
-          <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-foreground/50 backdrop-blur-sm">
-            <motion.div
-              initial={{ opacity: 0, scale: 0.95 }}
-              animate={{ opacity: 1, scale: 1 }}
-              exit={{ opacity: 0, scale: 0.95 }}
-              className="w-full max-w-md bg-card rounded-2xl shadow-xl border border-border overflow-hidden"
-            >
-              <div className="px-6 py-4 border-b border-border flex justify-between items-center">
-                <h3 className="font-bold text-foreground">Alterar Grupo/Perfil do Usuário</h3>
-                <button onClick={() => { setShowMoveModal(false); setMovingMemberId(null); setTargetGroupId(""); }} className="text-muted-foreground hover:text-muted-foreground">
-                  <X className="w-5 h-5" />
-                </button>
+      <Dialog open={showMoveModal} onOpenChange={(next) => { if (!next) { setShowMoveModal(false); setMovingMemberId(null); setTargetGroupId(""); } }}>
+        <DialogContent className="gap-0 overflow-hidden p-0 sm:max-w-md">
+              <div className="px-6 py-4 border-b border-border pr-12">
+                <DialogTitle className="font-bold text-foreground">Alterar Grupo/Perfil do Usuário</DialogTitle>
+                <DialogDescription className="sr-only">Selecione o novo grupo ou perfil do usuário</DialogDescription>
               </div>
               <div className="p-6 space-y-4">
                 <div className="space-y-1.5">
@@ -1956,17 +1920,15 @@ const CompanyTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }, r
                 </div>
               </div>
               <div className="px-6 py-4 bg-muted border-t border-border flex justify-end gap-3">
-                <button onClick={() => { setShowMoveModal(false); setMovingMemberId(null); setTargetGroupId(""); }} className="px-4 py-2 text-sm font-bold text-muted-foreground hover:bg-muted rounded-xl transition-colors">
+                <Button variant="ghost" onClick={() => { setShowMoveModal(false); setMovingMemberId(null); setTargetGroupId(""); }}>
                   Cancelar
-                </button>
-                <button onClick={handleMoveMember} disabled={!targetGroupId} className="px-4 py-2 text-sm font-bold text-white bg-primary-600 hover:bg-primary-700 rounded-xl transition-colors disabled:opacity-50 flex items-center gap-2">
+                </Button>
+                <Button onClick={handleMoveMember} disabled={!targetGroupId}>
                   <Send className="w-4 h-4" /> Salvar Alteração
-                </button>
+                </Button>
               </div>
-            </motion.div>
-          </div>
-        )}
-      </AnimatePresence>
+        </DialogContent>
+      </Dialog>
 
       {canManageGroups && (
         <SectionCard title="Grupos de Usuários" subtitle="Organize sua equipe em grupos para facilitar permissões e relatórios" delay={0.2}>
@@ -1975,10 +1937,10 @@ const CompanyTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }, r
               <p className="text-sm text-muted-foreground">
                 Crie grupos e adicione membros da equipe.
               </p>
-              <button onClick={() => { setEditingGroup(null); setGroupName(""); setGroupDesc(""); setShowGroupModal(true); }} className="flex items-center gap-2 px-4 py-2 bg-primary-50 text-primary-700 text-sm font-bold rounded-xl border border-primary-200 hover:bg-primary-100 transition-colors">
+              <Button onClick={() => { setEditingGroup(null); setGroupName(""); setGroupDesc(""); setShowGroupModal(true); }} variant="outline" className="border-primary/30 bg-primary/10 text-primary hover:bg-primary/15 hover:text-primary">
                 <Users className="w-4 h-4" />
                 Novo Grupo
-              </button>
+              </Button>
             </div>
 
             <div className="border border-border rounded-xl overflow-hidden bg-muted">
@@ -1991,7 +1953,7 @@ const CompanyTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }, r
                     <th className="text-right px-4 py-3 text-xs font-bold text-muted-foreground uppercase">Ações</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100">
+                <tbody className="divide-y divide-border">
                   {groups.length === 0 ? (
                     <tr className="bg-card">
                       <td colSpan={4} className="px-4 py-8 text-center text-muted-foreground text-sm">
@@ -2025,21 +1987,25 @@ const CompanyTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }, r
                           </div>
                         </td>
                         <td className="px-4 py-3 text-right flex justify-end gap-1">
-                          <button 
+                          <Button
+                            variant="ghost"
+                            size="icon"
                             onClick={() => { setEditingGroup(group); setGroupName(group.name); setGroupDesc(group.description || ""); setShowGroupModal(true); }}
-                            className="p-1.5 text-muted-foreground hover:text-primary-600 hover:bg-primary-50 rounded transition-colors" 
+                            className="size-8 text-muted-foreground hover:text-primary-600 hover:bg-primary-50"
                             title="Editar Grupo"
                           >
                             <Settings2 className="w-4 h-4" />
-                          </button>
+                          </Button>
                           {group.role_id?.startsWith('custom_') && (
-                            <button 
+                            <Button
+                              variant="ghost"
+                              size="icon"
                               onClick={() => handleDeleteGroup(group.id)}
-                              className="p-1.5 text-muted-foreground hover:text-status-critical hover:bg-status-critical-soft rounded transition-colors" 
+                              className="size-8 text-muted-foreground hover:text-status-critical hover:bg-status-critical-soft"
                               title="Excluir Grupo"
                             >
                               <Trash2 className="w-4 h-4" />
-                            </button>
+                            </Button>
                           )}
                         </td>
                       </tr>
@@ -2050,20 +2016,11 @@ const CompanyTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }, r
             </div>
           </div>
 
-          <AnimatePresence>
-            {showGroupModal && (
-              <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-foreground/50 backdrop-blur-sm">
-                <motion.div
-                  initial={{ opacity: 0, scale: 0.95 }}
-                  animate={{ opacity: 1, scale: 1 }}
-                  exit={{ opacity: 0, scale: 0.95 }}
-                  className="w-full max-w-md bg-card rounded-2xl shadow-xl border border-border overflow-hidden"
-                >
-                  <div className="px-6 py-4 border-b border-border flex justify-between items-center">
-                    <h3 className="font-bold text-foreground">{editingGroup ? "Editar Grupo" : "Novo Grupo"}</h3>
-                    <button onClick={() => setShowGroupModal(false)} className="text-muted-foreground hover:text-muted-foreground">
-                      <X className="w-5 h-5" />
-                    </button>
+          <Dialog open={showGroupModal} onOpenChange={(next) => { if (!next) setShowGroupModal(false); }}>
+            <DialogContent className="gap-0 overflow-hidden p-0 sm:max-w-md">
+                  <div className="px-6 py-4 border-b border-border pr-12">
+                    <DialogTitle className="font-bold text-foreground">{editingGroup ? "Editar Grupo" : "Novo Grupo"}</DialogTitle>
+                    <DialogDescription className="sr-only">Defina o nome e a descrição do grupo</DialogDescription>
                   </div>
                   <div className="p-6 space-y-4">
                     <div className="space-y-1.5">
@@ -2085,17 +2042,15 @@ const CompanyTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }, r
                     </div>
                   </div>
                   <div className="px-6 py-4 bg-muted border-t border-border flex justify-end gap-3">
-                    <button onClick={() => setShowGroupModal(false)} className="px-4 py-2 text-sm font-bold text-muted-foreground hover:bg-muted rounded-xl transition-colors">
+                    <Button variant="ghost" onClick={() => setShowGroupModal(false)}>
                       Cancelar
-                    </button>
-                    <button onClick={handleSaveGroup} disabled={!groupName} className="px-4 py-2 text-sm font-bold text-white bg-primary-600 hover:bg-primary-700 rounded-xl transition-colors disabled:opacity-50 flex items-center gap-2">
+                    </Button>
+                    <Button onClick={handleSaveGroup} disabled={!groupName}>
                       <Send className="w-4 h-4" /> Salvar Grupo
-                    </button>
+                    </Button>
                   </div>
-                </motion.div>
-              </div>
-            )}
-          </AnimatePresence>
+            </DialogContent>
+          </Dialog>
         </SectionCard>
       )}
     </div>
@@ -2184,12 +2139,14 @@ const AppearanceTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }
       {/* Colors */}
       <SectionCard title="Paleta de Cores" subtitle="Personalize as cores do painel para combinar com sua marca">
         <div className="flex justify-end mb-4">
-          <button
+          <Button
+            variant="ghost"
+            size="sm"
             onClick={resetAppearance}
-            className="text-xs font-bold text-muted-foreground hover:text-foreground transition-colors flex items-center gap-1"
+            className="h-auto px-2 py-1 text-xs font-bold text-muted-foreground"
           >
             <RotateCcw className="w-3.5 h-3.5" /> Restaurar Padrão
-          </button>
+          </Button>
         </div>
         <div className="space-y-6">
           {/* Primary Color */}
@@ -2329,7 +2286,7 @@ const AppearanceTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }
             </div>
           </div>
 
-          <div className="divide-y divide-slate-100">
+          <div className="divide-y divide-border">
             <FieldRow label="Tema do painel" description="Aparencia visual claro, escuro ou automatico">
               <div className="flex items-center gap-1 bg-muted rounded-xl p-1">
                 {([
@@ -2367,24 +2324,23 @@ const AppearanceTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }
             <div className="flex-1">
               <SettingsInput value={settings.customDomain} onChange={(v) => update("customDomain", v)} icon={<Globe className="w-4 h-4" />} />
             </div>
-            <button
+            <Button
               onClick={handleVerifyDomain}
               disabled={verifyingDomain || settings.domainVerified}
+              loading={verifyingDomain}
+              loadingText="Verificando..."
               className={clsx(
-                "flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm font-bold transition-colors shrink-0",
-                settings.domainVerified
-                  ? "bg-status-ok-soft text-status-ok border border-status-ok/30"
-                  : "bg-foreground hover:bg-foreground text-white"
+                "shrink-0",
+                settings.domainVerified &&
+                  "bg-status-ok-soft text-status-ok border border-status-ok/30 hover:bg-status-ok-soft",
               )}
             >
-              {verifyingDomain ? (
-                <><span className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" /> Verificando...</>
-              ) : settings.domainVerified ? (
+              {settings.domainVerified ? (
                 <><CheckCircle2 className="w-4 h-4" /> Verificado</>
               ) : (
                 "Verificar Dominio"
               )}
-            </button>
+            </Button>
           </div>
           {!settings.domainVerified && (
             <div className="flex items-start gap-2 bg-status-warning-soft text-status-warning p-4 rounded-xl border border-status-warning/30">
@@ -2587,7 +2543,7 @@ const PermissionsTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange 
                                 ))}
                               </tr>
                             </thead>
-                            <tbody className="divide-y divide-slate-50 dark:divide-slate-800">
+                            <tbody className="divide-y divide-border">
                               {modulePerms.map((perm) => (
                                 <tr key={perm.id} className="hover:bg-muted/50 transition-colors">
                                   <td className="px-4 py-3 text-foreground text-sm sticky left-0 bg-card/90 backdrop-blur-sm z-10">{perm.label}</td>
@@ -2629,13 +2585,15 @@ const PermissionsTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange 
         subtitle="Crie perfis adicionais baseados nos perfis padrao"
         delay={0.05}
         actions={
-          <button
+          <Button
             onClick={() => setShowAddRole(true)}
-            className="flex items-center gap-2 px-3 py-2 bg-primary-50 text-primary-700 text-xs font-bold rounded-xl border border-primary-200 hover:bg-primary-100 transition-colors"
+            variant="outline"
+            size="sm"
+            className="border-primary/30 bg-primary/10 text-primary hover:bg-primary/15 hover:text-primary"
           >
             <Plus className="w-3.5 h-3.5" />
             Novo Perfil
-          </button>
+          </Button>
         }
       >
         <div className="space-y-3">
@@ -2649,15 +2607,17 @@ const PermissionsTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange 
                 </div>
               </div>
               <div className="flex items-center gap-2">
-                <button className="p-2 text-muted-foreground hover:text-primary-600 hover:bg-primary-50 rounded-lg transition-colors">
+                <Button variant="ghost" size="icon" className="size-8 text-muted-foreground hover:text-primary-600 hover:bg-primary-50">
                   <Pencil className="w-3.5 h-3.5" />
-                </button>
-                <button
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="icon"
                   onClick={() => setDeleteRole(role)}
-                  className="p-2 text-muted-foreground hover:text-status-critical hover:bg-status-critical-soft rounded-lg transition-colors"
+                  className="size-8 text-muted-foreground hover:text-status-critical hover:bg-status-critical-soft"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
-                </button>
+                </Button>
               </div>
             </div>
           ))}
@@ -2686,19 +2646,18 @@ const PermissionsTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange 
                   />
                 </div>
                 <div className="flex items-center gap-2">
-                  <button
+                  <Button
                     onClick={handleAddRole}
                     disabled={!newRoleName.trim()}
-                    className="px-4 py-2 bg-primary-600 text-white text-sm font-bold rounded-xl hover:bg-primary-700 transition-colors disabled:opacity-50"
                   >
                     Criar Perfil
-                  </button>
-                  <button
+                  </Button>
+                  <Button
+                    variant="outline"
                     onClick={() => { setShowAddRole(false); setNewRoleName(""); }}
-                    className="px-4 py-2 bg-card border border-border text-foreground text-sm font-bold rounded-xl hover:bg-muted transition-colors"
                   >
                     Cancelar
-                  </button>
+                  </Button>
                 </div>
               </div>
             </motion.div>
@@ -2815,13 +2774,14 @@ const NotificationsTab = forwardRef<TabRef, { onChange: () => void }>(({ onChang
             <p className="text-sm font-bold text-foreground">Enviar notificacao de teste</p>
             <p className="text-xs text-muted-foreground">Dispara uma mensagem de teste em todos os canais ativos</p>
           </div>
-          <button
+          <Button
             onClick={handleTestNotification}
-            className="flex items-center gap-2 px-4 py-2 bg-primary-50 text-primary-700 text-sm font-bold rounded-xl border border-primary-200 hover:bg-primary-100 transition-colors"
+            variant="outline"
+            className="border-primary/30 bg-primary/10 text-primary hover:bg-primary/15 hover:text-primary"
           >
             <Send className="w-3.5 h-3.5" />
             Testar
-          </button>
+          </Button>
         </div>
       </SectionCard>
 
@@ -2867,7 +2827,7 @@ const NotificationsTab = forwardRef<TabRef, { onChange: () => void }>(({ onChang
                             </th>
                           </tr>
                         </thead>
-                        <tbody className="divide-y divide-slate-50">
+                        <tbody className="divide-y divide-border">
                           {catChannels.map((ch) => (
                             <tr key={ch.id} className="hover:bg-muted/50 transition-colors">
                               <td className="px-4 py-3 text-foreground text-sm">{ch.label}</td>
@@ -2900,7 +2860,7 @@ const NotificationsTab = forwardRef<TabRef, { onChange: () => void }>(({ onChang
 
       {/* Frequency & Quiet Hours */}
       <SectionCard title="Frequencia & Horario Silencioso" subtitle="Controle quando e como as notificacoes sao entregues" delay={0.1}>
-        <div className="divide-y divide-slate-100 space-y-0">
+        <div className="divide-y divide-border space-y-0">
           <FieldRow label="Frequencia de entrega" description="Como as notificacoes por e-mail sao agrupadas">
             <SettingsSelect
               value={digestFrequency}
@@ -3211,19 +3171,22 @@ const IntegrationsTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange
                 readOnly
                 className="w-full px-3 py-2.5 bg-muted border border-border rounded-xl text-sm font-mono text-foreground pr-20"
               />
-              <button
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
                 onClick={() => setShowApiKey(!showApiKey)}
-                className="absolute right-2 top-1/2 -translate-y-1/2 p-1.5 text-muted-foreground hover:text-muted-foreground rounded-lg hover:bg-muted transition-colors"
+                className="absolute right-2 top-1/2 -translate-y-1/2 size-8 text-muted-foreground"
               >
                 {showApiKey ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-              </button>
+              </Button>
             </div>
-            <button onClick={handleCopyApiKey} className="p-2.5 bg-card border border-border rounded-xl text-muted-foreground hover:bg-muted hover:text-primary-600 transition-colors" title="Copiar">
+            <Button variant="outline" size="icon" onClick={handleCopyApiKey} className="text-muted-foreground hover:text-primary-600" title="Copiar">
               <Copy className="w-4 h-4" />
-            </button>
-            <button onClick={handleRegenerateKey} className="p-2.5 bg-card border border-border rounded-xl text-muted-foreground hover:bg-muted hover:text-status-warning transition-colors" title="Regenerar chave">
+            </Button>
+            <Button variant="outline" size="icon" onClick={handleRegenerateKey} className="text-muted-foreground hover:text-status-warning" title="Regenerar chave">
               <RefreshCw className="w-4 h-4" />
-            </button>
+            </Button>
           </div>
           <div className="flex items-start gap-2 bg-status-warning-soft text-status-warning p-3 rounded-xl border border-status-warning/30">
             <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
@@ -3267,47 +3230,41 @@ const IntegrationsTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange
                     </p>
                   )}
                   <div className="mt-auto pt-2 flex gap-2">
-                    <button
+                    <Button
                       onClick={() => handleToggleIntegration(int.id)}
-                      disabled={connecting}
-                      className={clsx(
-                        "flex-1 flex items-center justify-center gap-2 py-2.5 rounded-xl text-sm font-bold transition-colors",
-                        int.status === "connected"
-                          ? "bg-card border border-border text-foreground hover:bg-muted"
-                          : "bg-primary-600 text-white hover:bg-primary-700"
-                      )}
+                      loading={connecting}
+                      variant={int.status === "connected" ? "outline" : "default"}
+                      className="flex-1"
                     >
-                      {connecting ? (
-                        <span className="w-4 h-4 border-2 border-current/30 border-t-current rounded-full animate-spin" />
-                      ) : int.status === "connected" ? (
-                        "Desconectar"
-                      ) : (
-                        "Conectar"
-                      )}
-                    </button>
+                      {int.status === "connected" ? "Desconectar" : "Conectar"}
+                    </Button>
                     {int.status === "connected" && int.category === "Portais" && (
                       <>
-                        <button
+                        <Button
+                          variant="outline"
+                          size="icon"
                           onClick={() => handleTriggerSync(int.id)}
-                          disabled={syncingId === int.id}
-                          className="px-3 py-2.5 bg-card border border-border text-muted-foreground rounded-xl text-sm font-bold hover:bg-muted transition-colors"
+                          loading={syncingId === int.id}
+                          className="text-muted-foreground"
                           title="Sincronizar agora"
                         >
-                          <RefreshCw className={clsx("w-4 h-4", syncingId === int.id && "animate-spin")} />
-                        </button>
-                        <button
+                          <RefreshCw className="w-4 h-4" />
+                        </Button>
+                        <Button
+                          variant="outline"
+                          size="icon"
                           onClick={() => handleOpenPortalConfig(int.id)}
-                          className="px-3 py-2.5 bg-card border border-border text-muted-foreground rounded-xl text-sm font-bold hover:bg-muted transition-colors"
+                          className="text-muted-foreground"
                           title="Configurar portal"
                         >
                           <Settings2 className="w-4 h-4" />
-                        </button>
+                        </Button>
                       </>
                     )}
                     {int.status === "connected" && int.category !== "Portais" && (
-                      <button className="px-3 py-2.5 bg-card border border-border text-muted-foreground rounded-xl text-sm font-bold hover:bg-muted transition-colors">
+                      <Button variant="outline" size="icon" className="text-muted-foreground">
                         <Settings2 className="w-4 h-4" />
-                      </button>
+                      </Button>
                     )}
                   </div>
                 </div>
@@ -3323,13 +3280,15 @@ const IntegrationsTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange
         subtitle="Dispare eventos em tempo real para URLs externas"
         delay={0.2}
         actions={
-          <button
+          <Button
             onClick={() => setShowNewWebhook(true)}
-            className="flex items-center gap-2 px-3 py-2 bg-primary-50 text-primary-700 text-xs font-bold rounded-xl border border-primary-200 hover:bg-primary-100 transition-colors"
+            variant="outline"
+            size="sm"
+            className="border-primary/30 bg-primary/10 text-primary hover:bg-primary/15 hover:text-primary"
           >
             <Plus className="w-3.5 h-3.5" />
             Endpoint
-          </button>
+          </Button>
         }
       >
         <div className="space-y-3">
@@ -3342,12 +3301,14 @@ const IntegrationsTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange
                 </div>
                 <div className="flex items-center gap-2 shrink-0">
                   <Toggle checked={wh.active} onChange={() => wh.id && toggleWebhookActive(wh.id)} size="sm" />
-                  <button
+                  <Button
+                    variant="ghost"
+                    size="icon"
                     onClick={() => setDeleteWebhook(wh)}
-                    className="p-1.5 text-muted-foreground hover:text-status-critical hover:bg-status-critical-soft rounded-lg transition-colors"
+                    className="size-8 text-muted-foreground hover:text-status-critical hover:bg-status-critical-soft"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
-                  </button>
+                  </Button>
                 </div>
               </div>
               <div className="flex flex-wrap gap-1.5">
@@ -3400,19 +3361,18 @@ const IntegrationsTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange
                   </div>
                 </div>
                 <div className="flex items-center gap-2">
-                  <button
+                  <Button
                     onClick={handleAddWebhook}
                     disabled={!newWebhookUrl.trim() || newWebhookEvents.length === 0}
-                    className="px-4 py-2 bg-primary-600 text-white text-sm font-bold rounded-xl hover:bg-primary-700 transition-colors disabled:opacity-50"
                   >
                     Criar Webhook
-                  </button>
-                  <button
+                  </Button>
+                  <Button
+                    variant="outline"
                     onClick={() => { setShowNewWebhook(false); setNewWebhookUrl(""); setNewWebhookEvents([]); }}
-                    className="px-4 py-2 bg-card border border-border text-foreground text-sm font-bold rounded-xl hover:bg-muted transition-colors"
                   >
                     Cancelar
-                  </button>
+                  </Button>
                 </div>
               </div>
             </motion.div>
@@ -3653,34 +3613,17 @@ function PortalConfigModal({
   const PortalIcon = getPortalIcon(portalDef.icon);
 
   return (
-    <div className="fixed inset-0 z-[100] flex items-center justify-center p-4">
-      <motion.div
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 1 }}
-        exit={{ opacity: 0 }}
-        className="absolute inset-0 bg-foreground/50 backdrop-blur-sm"
-        onClick={onClose}
-      />
-      <motion.div
-        initial={{ opacity: 0, scale: 0.95, y: 10 }}
-        animate={{ opacity: 1, scale: 1, y: 0 }}
-        exit={{ opacity: 0, scale: 0.95, y: 10 }}
-        className="relative bg-card rounded-2xl shadow-2xl w-full max-w-2xl max-h-[90vh] flex flex-col overflow-hidden"
-      >
+    <Dialog open onOpenChange={(next) => { if (!next) onClose(); }}>
+      <DialogContent className="flex max-h-[90vh] flex-col gap-0 overflow-hidden p-0 sm:max-w-2xl">
         {/* Header */}
-        <div className="flex items-center justify-between px-6 py-4 border-b border-border">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-primary-50 text-primary-600 flex items-center justify-center">
-              <PortalIcon className="w-5 h-5" />
-            </div>
-            <div>
-              <h3 className="text-base font-bold text-foreground">{portalDef.name}</h3>
-              <p className="text-xs text-muted-foreground">{isEditing ? "Configuracao da integracao" : "Nova integracao"}</p>
-            </div>
+        <div className="flex items-center gap-3 px-6 py-4 border-b border-border pr-12">
+          <div className="w-10 h-10 rounded-xl bg-primary-50 text-primary-600 flex items-center justify-center">
+            <PortalIcon className="w-5 h-5" />
           </div>
-          <button onClick={onClose} className="p-2 text-muted-foreground hover:text-muted-foreground hover:bg-muted rounded-xl transition-colors">
-            <X className="w-5 h-5" />
-          </button>
+          <div>
+            <DialogTitle className="text-base font-bold text-foreground">{portalDef.name}</DialogTitle>
+            <DialogDescription className="text-xs">{isEditing ? "Configuracao da integracao" : "Nova integracao"}</DialogDescription>
+          </div>
         </div>
 
         {/* Tabs (only in edit mode) */}
@@ -3878,12 +3821,14 @@ function PortalConfigModal({
                           value={backendData.feed_url}
                           className="flex-1 px-3 py-2.5 bg-muted border border-border rounded-xl text-xs font-mono text-muted-foreground truncate"
                         />
-                        <button
+                        <Button
+                          variant="outline"
+                          size="icon"
                           onClick={() => handleCopyUrl(backendData.feed_url, "URL do feed")}
-                          className="p-2.5 bg-card border border-border rounded-xl text-muted-foreground hover:bg-muted hover:text-primary-600 transition-colors shrink-0"
+                          className="shrink-0 text-muted-foreground hover:text-primary-600"
                         >
                           <Copy className="w-4 h-4" />
-                        </button>
+                        </Button>
                       </div>
                     </div>
                     <div className="space-y-1.5">
@@ -3894,12 +3839,14 @@ function PortalConfigModal({
                           value={backendData.webhook_url}
                           className="flex-1 px-3 py-2.5 bg-muted border border-border rounded-xl text-xs font-mono text-muted-foreground truncate"
                         />
-                        <button
+                        <Button
+                          variant="outline"
+                          size="icon"
                           onClick={() => handleCopyUrl(backendData.webhook_url, "URL do webhook")}
-                          className="p-2.5 bg-card border border-border rounded-xl text-muted-foreground hover:bg-muted hover:text-primary-600 transition-colors shrink-0"
+                          className="shrink-0 text-muted-foreground hover:text-primary-600"
                         >
                           <Copy className="w-4 h-4" />
-                        </button>
+                        </Button>
                       </div>
                     </div>
                   </div>
@@ -4007,34 +3954,22 @@ function PortalConfigModal({
 
         {/* Footer */}
         <div className="flex items-center justify-end gap-2 px-6 py-4 border-t border-border bg-muted/50">
-          <button
-            onClick={onClose}
-            className="px-4 py-2.5 bg-card border border-border text-foreground text-sm font-bold rounded-xl hover:bg-muted transition-colors"
-          >
+          <Button variant="outline" onClick={onClose}>
             Cancelar
-          </button>
+          </Button>
           {activeTab === "config" && (
-            <button
+            <Button
               onClick={handleSave}
-              disabled={saving}
-              className="flex items-center gap-2 px-5 py-2.5 bg-primary-600 text-white text-sm font-bold rounded-xl hover:bg-primary-700 transition-colors disabled:opacity-50"
+              loading={saving}
+              loadingText="Salvando..."
             >
-              {saving ? (
-                <>
-                  <span className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                  Salvando...
-                </>
-              ) : (
-                <>
-                  <Save className="w-4 h-4" />
-                  {isEditing ? "Salvar Alteracoes" : "Conectar Portal"}
-                </>
-              )}
-            </button>
+              <Save className="w-4 h-4" />
+              {isEditing ? "Salvar Alteracoes" : "Conectar Portal"}
+            </Button>
           )}
         </div>
-      </motion.div>
-    </div>
+      </DialogContent>
+    </Dialog>
   );
 }
 
@@ -4131,7 +4066,7 @@ const GeneralTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }, r
     <div className="space-y-6">
       {/* Locale */}
       <SectionCard title="Localizacao & Formato" subtitle="Defina o idioma, fuso horario e formato de exibicao">
-        <div className="divide-y divide-slate-100">
+        <div className="divide-y divide-border">
           <FieldRow label="Idioma do sistema" description="Idioma da interface e mensagens">
             <SettingsSelect
               value={settings.language}
@@ -4184,7 +4119,7 @@ const GeneralTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }, r
 
       {/* Security */}
       <SectionCard title="Seguranca" subtitle="Configuracoes de sessao e autenticacao" delay={0.05}>
-        <div className="divide-y divide-slate-100">
+        <div className="divide-y divide-border">
           <FieldRow label="Tempo de sessao (minutos)" description="Desconecta automaticamente apos inatividade">
             <div className="flex items-center gap-3">
               <input
@@ -4224,7 +4159,7 @@ const GeneralTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }, r
 
       {/* UX Preferences */}
       <SectionCard title="Preferencias de Uso" subtitle="Comportamento e exibicao do sistema" delay={0.1}>
-        <div className="divide-y divide-slate-100">
+        <div className="divide-y divide-border">
           <FieldRow label="Salvamento automatico" description="Salva rascunhos automaticamente ao editar formularios">
             <Toggle checked={settings.autoSave} onChange={(v) => update("autoSave", v)} />
           </FieldRow>

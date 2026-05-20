@@ -25,6 +25,7 @@ import {
 import { clsx } from "clsx";
 import { toast } from "sonner";
 import { Badge } from "../components/ui/badge";
+import { Button } from "../components/ui/button";
 
 interface MenuItem {
   label: string;
@@ -207,13 +208,14 @@ export function PortalMenu() {
         {/* Footer */}
         <div className="text-center mt-12 mb-4 space-y-4">
           <p className="text-caption font-medium text-muted-foreground/70">Suitee v1.0.0</p>
-          <button
+          <Button
+            variant="ghost"
             onClick={logout}
-            className="inline-flex items-center gap-2 text-title font-semibold text-status-critical hover:text-status-critical transition-colors"
+            className="text-title font-semibold text-status-critical hover:text-status-critical"
           >
             <LogOut className="w-4 h-4" />
             Sair da conta
-          </button>
+          </Button>
         </div>
       </div>
     </div>

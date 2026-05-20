@@ -224,20 +224,23 @@ export function ProposalTab({ contract, dealDetails, onRefresh, onGoToTab }: Pro
                   />
                 </div>
                 <div className="flex justify-end gap-2 mt-2">
-                  <button
+                  <Button
                     type="button"
+                    variant="outline"
+                    size="sm"
                     onClick={() => setIsAdding(false)}
-                    className="px-3 py-2 text-xs font-bold text-muted-foreground bg-muted rounded-lg hover:bg-background border border-border"
+                    className="text-xs font-bold"
                   >
                     Cancelar
-                  </button>
-                  <button
+                  </Button>
+                  <Button
                     type="button"
+                    size="sm"
                     onClick={handleAddProposal}
-                    className="px-3 py-2 text-xs font-bold text-white bg-primary rounded-lg hover:bg-primary/90 flex items-center gap-2"
+                    className="text-xs font-bold"
                   >
                     <Plus className="w-3 h-3" /> Salvar Proposta
-                  </button>
+                  </Button>
                 </div>
               </div>
             </div>

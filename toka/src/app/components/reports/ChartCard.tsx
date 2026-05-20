@@ -2,7 +2,7 @@ import { useState, type ReactNode } from "react";
 import { clsx } from "clsx";
 import { motion } from "motion/react";
 import { Maximize2, Minimize2, Download } from "lucide-react";
-import { useTheme } from "../../context/ThemeContext";
+import { Button } from "../ui/button";
 
 interface ChartCardProps {
  title: string;
@@ -26,7 +26,6 @@ export function ChartCard({
  onExport,
 }: ChartCardProps) {
  const [expanded, setExpanded] = useState(false);
- const { resolvedMode } = useTheme();
 
  return (
  <motion.div
@@ -34,10 +33,7 @@ export function ChartCard({
  animate={{ opacity: 1, y: 0 }}
  transition={{ duration: 0.35, delay }}
  className={clsx(
- "rounded-2xl border shadow-sm flex flex-col overflow-hidden min-w-0",
- resolvedMode === "dark"
- ? "bg-foreground/90 border-foreground/30"
- : "bg-card border-border",
+ "rounded-2xl border border-border bg-card shadow-sm flex flex-col overflow-hidden min-w-0",
  expanded && "col-span-full",
  fullHeight && "h-full",
  className
@@ -55,31 +51,25 @@ export function ChartCard({
  <div className="flex items-center gap-1 flex-shrink-0">
  {actions}
  {onExport && (
- <button
+ <Button
+ variant="ghost"
+ size="icon"
  onClick={onExport}
- className={clsx(
- "p-1.5 rounded-lg transition-colors",
- resolvedMode === "dark"
- ? "text-muted-foreground hover:text-primary-400 hover:bg-foreground/85"
- : "text-muted-foreground hover:text-primary-600 hover:bg-primary-50"
- )}
+ className="size-8 text-muted-foreground hover:text-primary"
  title="Exportar dados"
  >
  <Download className="w-3.5 h-3.5" />
- </button>
+ </Button>
  )}
- <button
+ <Button
+ variant="ghost"
+ size="icon"
  onClick={() => setExpanded((e) => !e)}
- className={clsx(
- "p-1.5 rounded-lg transition-colors",
- resolvedMode === "dark"
- ? "text-muted-foreground hover:text-foreground/90 hover:bg-foreground/85"
- : "text-muted-foreground hover:text-muted-foreground hover:bg-muted"
- )}
+ className="size-8 text-muted-foreground"
  title={expanded ? "Reduzir" : "Expandir"}
  >
  {expanded ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
- </button>
+ </Button>
  </div>
  </div>
 
