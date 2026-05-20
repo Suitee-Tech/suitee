@@ -301,6 +301,12 @@ export interface UpdatePartyDTO {
   no_spouse_declared?: boolean;
   representation?: PartyRepresentationDTO | null;
   signature_required?: boolean;
+  /** Campos identificadores — completados pelo operador no painel de partes
+   *  da Esteira. O documento (CPF/CNPJ) é exigido pelo gate de Contrato. */
+  name?: string;
+  email?: string;
+  phone?: string;
+  document?: string;
 }
 
 export interface AddSignerDTO {

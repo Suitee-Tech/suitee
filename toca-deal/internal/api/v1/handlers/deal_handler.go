@@ -1065,6 +1065,14 @@ type UpdatePartyRequest struct {
 	NoSpouseDeclared  *bool                     `json:"no_spouse_declared,omitempty"`
 	Representation    *deal.PartyRepresentation `json:"representation,omitempty"`
 	SignatureRequired *bool                     `json:"signature_required,omitempty"`
+	// Campos identificadores — editáveis pelo painel de partes da Esteira
+	// para o operador completar o cadastro de uma parte. O documento
+	// (CPF/CNPJ) em particular é exigido pelo gate de transição para
+	// CONTRACT e não tinha caminho de edição antes.
+	Name     *string `json:"name,omitempty"`
+	Email    *string `json:"email,omitempty"`
+	Phone    *string `json:"phone,omitempty"`
+	Document *string `json:"document,omitempty"`
 }
 
 func (h *DealHandler) ListDealParties(c *gin.Context) {
@@ -1185,12 +1193,17 @@ func (h *DealHandler) UpdatePartyRole(c *gin.Context) {
 		response.Unauthorized(c, "unauthorized")
 		return
 	}
-	d, err := h.service.UpdateParty(c.Request.Context(), tenantID, id, brokerID, partyID, req.Role, req.NoSpouseDeclared, req.Representation, req.SignatureRequired, userID)
+	d, err := h.service.UpdateParty(c.Request.Context(), tenantID, id, brokerID, partyID, req.Role, req.NoSpouseDeclared, req.Representation, req.SignatureRequired, &service.PartyIdentityPatch{
+		Name:     req.Name,
+		Email:    req.Email,
+		Phone:    req.Phone,
+		Document: req.Document,
+	}, userID)
 	if err != nil {
 		response.InternalServerError(c, err.Error())
 		return
 	}
-	response.Success(c, "Party role updated successfully", d)
+	response.Success(c, "Party updated successfully", d)
 }
 
 func (h *DealHandler) UpdatePartyDueDiligence(c *gin.Context) {
