@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"strconv"
 	"time"
 
@@ -123,6 +124,40 @@ func (h *InspectionHandler) GetByID(c *gin.Context) {
 		return
 	}
 	response.Success(c, "Inspection retrieved successfully", insp)
+}
+
+// GenerateLaudo godoc
+// @Summary      Gerar PDF do laudo de vistoria (#435)
+// @Description  Renderiza o laudo a partir das Findings registradas
+// @Description  (HTML → Gotenberg), faz upload no storage e grava a
+// @Description  ReportURL na inspeção. Regerar sobrescreve a versão
+// @Description  anterior. Necessário antes de marcar a vistoria como
+// @Description  Concluída (que exige ReportURL preenchida).
+// @Tags         inspections
+// @Produce      json
+// @Security     BearerAuth
+// @Param        id path string true "Inspection ID"
+// @Success      200 {object} response.Response{data=inspection.Inspection}
+// @Failure      404 {object} response.Response
+// @Failure      503 {object} response.Response "renderer de PDF indisponível"
+// @Router       /inspections/{id}/generate-laudo [post]
+func (h *InspectionHandler) GenerateLaudo(c *gin.Context) {
+	id := c.Param("id")
+	insp, err := h.service.GenerateAndAttachLaudo(c.Request.Context(), id)
+	if err != nil {
+		switch {
+		case errors.Is(err, service.ErrPDFRendererUnavailable):
+			// 503: problema de infra (Gotenberg off), não input do operador.
+			response.Error(c, http.StatusServiceUnavailable,
+				"Geração de PDF temporariamente indisponível. Anexe o laudo manualmente ou tente mais tarde.")
+		case err.Error() == "inspection not found":
+			response.NotFound(c, err.Error())
+		default:
+			response.InternalServerError(c, err.Error())
+		}
+		return
+	}
+	response.Success(c, "Laudo gerado com sucesso", insp)
 }
 
 func (h *InspectionHandler) Update(c *gin.Context) {
