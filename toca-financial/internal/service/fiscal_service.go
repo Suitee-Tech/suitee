@@ -2,11 +2,24 @@ package service
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"sort"
+	"strings"
 	"time"
 
+	"github.com/oginoino/toca/toca-financial/internal/dimob"
 	"github.com/oginoino/toca/toca-financial/internal/domain/fiscal"
+	"github.com/oginoino/toca/toca-financial/internal/domain/transfer"
 )
+
+// transferLister é a fatia mínima do repositório de transfers que o
+// FiscalService precisa para montar a DIMOB (#418) — só o List, que já
+// existe na RepositoryInterface de transfer. Definir aqui evita acoplar
+// o FiscalService à interface inteira e evita mexer em mocks.
+type transferLister interface {
+	List(ctx context.Context, tenantID, contractID, ownerID, status, referenceMonth string, limit, offset int64) ([]*transfer.OwnerTransfer, int64, error)
+}
 
 type FiscalRepository interface {
 	CreateDimob(ctx context.Context, d *fiscal.DimobReport) error
@@ -37,11 +50,30 @@ type FiscalRepository interface {
 
 type FiscalService struct {
 	repo FiscalRepository
+	// transfers é a fonte dos repasses (OwnerTransfer) usada para
+	// reconstruir as operações de locação da DIMOB (#418). Injetado via
+	// WithTransferLister — nil-safe: sem ele, BuildDimobFile devolve erro
+	// explícito em vez de panicar.
+	transfers transferLister
 }
 
 func NewFiscalService(repo FiscalRepository) *FiscalService {
 	return &FiscalService{repo: repo}
 }
+
+// WithTransferLister injeta o repositório de transfers usado pelo
+// BuildDimobFile para montar o TXT da DIMOB (#418). Encadeável, no mesmo
+// padrão de TransferService.WithEventBus.
+func (s *FiscalService) WithTransferLister(tl transferLister) *FiscalService {
+	s.transfers = tl
+	return s
+}
+
+// ErrDimobNotReady — a DIMOB do ano não pode ser baixada ainda: não foi
+// gerada, foi gerada sem o CNPJ da declarante, ou os dados agregados não
+// formam uma declaração válida. O handler trata como 400 — o usuário
+// corrige (re)gerando a declaração.
+var ErrDimobNotReady = errors.New("dimob: declaração não está pronta para download")
 
 // ── Calendar ──
 
@@ -82,7 +114,7 @@ func (s *FiscalService) GetDimobStatus(ctx context.Context, tenantID string, yea
 	return report, nil
 }
 
-func (s *FiscalService) GenerateDimob(ctx context.Context, tenantID string, year int) (*fiscal.DimobReport, error) {
+func (s *FiscalService) GenerateDimob(ctx context.Context, tenantID string, year int, companyCNPJ, companyName string) (*fiscal.DimobReport, error) {
 	// Check if report already exists
 	existing, err := s.repo.GetDimobByYear(ctx, tenantID, year)
 	if err != nil {
@@ -92,11 +124,23 @@ func (s *FiscalService) GenerateDimob(ctx context.Context, tenantID string, year
 	rentalCount, rentalAmount, _ := s.repo.CountChargesByYear(ctx, tenantID, year, "RENT")
 	saleCount, saleAmount, _ := s.repo.CountChargesByYear(ctx, tenantID, year, "SALE")
 
+	// Dados da declarante (a imobiliária) para o registro R01 do TXT.
+	cnpj := strings.TrimSpace(companyCNPJ)
+	name := strings.TrimSpace(companyName)
+
 	if existing != nil {
 		existing.Status = fiscal.DimobStatusGenerating
 		existing.TotalRentals = rentalCount
 		existing.TotalSales = saleCount
 		existing.TotalAmount = rentalAmount + saleAmount
+		// Só sobrescreve a declarante quando o caller informa um valor —
+		// regerar a DIMOB sem reenviar o CNPJ preserva o que já está salvo.
+		if cnpj != "" {
+			existing.DeclaranteCNPJ = cnpj
+		}
+		if name != "" {
+			existing.DeclaranteNome = name
+		}
 		now := time.Now()
 		existing.GeneratedAt = &now
 		existing.Status = fiscal.DimobStatusReady
@@ -115,6 +159,8 @@ func (s *FiscalService) GenerateDimob(ctx context.Context, tenantID string, year
 	report.TotalRentals = rentalCount
 	report.TotalSales = saleCount
 	report.TotalAmount = rentalAmount + saleAmount
+	report.DeclaranteCNPJ = cnpj
+	report.DeclaranteNome = name
 	now := time.Now()
 	report.GeneratedAt = &now
 	report.Status = fiscal.DimobStatusReady
@@ -206,4 +252,131 @@ func (s *FiscalService) ListReports(ctx context.Context, tenantID string, limit,
 
 func (s *FiscalService) GetReportByID(ctx context.Context, id string) (*fiscal.ReportHistory, error) {
 	return s.repo.GetReportByID(ctx, id)
+}
+
+// ── DIMOB — geração do arquivo TXT (layout RFB, #418) ──
+
+// BuildDimobFile monta o conteúdo TXT da DIMOB no layout pipe-delimited
+// da Receita Federal e devolve um nome de arquivo sugerido + o conteúdo
+// pronto para download.
+//
+// As operações de locação (registros R02) são reconstruídas a partir dos
+// repasses (OwnerTransfer) do ano-base: cada contrato vira um R02, com o
+// aluguel bruto distribuído nos 12 meses e a taxa de administração somada
+// como comissão. Repasses cancelados são ignorados. Operações de venda
+// (R02 VENDA) não são cobertas nesta rodada — viriam de outra fonte.
+//
+// Exige que a DIMOB do ano já tenha sido gerada (GenerateDimob): é de lá
+// que vêm o CNPJ e a razão social da declarante (registro R01).
+func (s *FiscalService) BuildDimobFile(ctx context.Context, tenantID string, year int) (string, string, error) {
+	if s.transfers == nil {
+		// Erro de configuração (router não injetou o transferLister), não
+		// erro do usuário — não embrulha em ErrDimobNotReady.
+		return "", "", fmt.Errorf("dimob: fonte de repasses indisponível para montar o arquivo")
+	}
+
+	report, err := s.repo.GetDimobByYear(ctx, tenantID, year)
+	if err != nil {
+		return "", "", err
+	}
+	if report == nil {
+		return "", "", fmt.Errorf("%w: DIMOB %d ainda não foi gerada", ErrDimobNotReady, year)
+	}
+	if strings.TrimSpace(report.DeclaranteCNPJ) == "" {
+		return "", "", fmt.Errorf("%w: DIMOB %d foi gerada sem o CNPJ da declarante — gere a declaração novamente informando CNPJ e razão social", ErrDimobNotReady, year)
+	}
+
+	// Agrega os repasses do ano-base por contrato. Cada contrato é uma
+	// relação de locação → um registro R02, com 12 valores mensais de
+	// aluguel bruto e a soma das taxas de administração como comissão.
+	type rentalAgg struct {
+		monthly    [12]float64
+		commission float64
+	}
+	byContract := map[string]*rentalAgg{}
+
+	for month := 1; month <= 12; month++ {
+		referenceMonth := fmt.Sprintf("%d-%02d", year, month)
+		monthTransfers, err := s.listTransfersForMonth(ctx, tenantID, referenceMonth)
+		if err != nil {
+			return "", "", err
+		}
+		for _, tr := range monthTransfers {
+			// Repasse cancelado não representa aluguel efetivamente
+			// recebido — fora da declaração.
+			if tr.Status == transfer.StatusCancelled {
+				continue
+			}
+			agg := byContract[tr.ContractID]
+			if agg == nil {
+				agg = &rentalAgg{}
+				byContract[tr.ContractID] = agg
+			}
+			agg.monthly[month-1] += tr.GrossRent
+			agg.commission += tr.AdminFeeAmount
+		}
+	}
+
+	// Ordena os contratos para um TXT determinístico: a mesma entrada
+	// produz sempre o mesmo arquivo, o que facilita conferência e testes.
+	contractIDs := make([]string, 0, len(byContract))
+	for id := range byContract {
+		contractIDs = append(contractIDs, id)
+	}
+	sort.Strings(contractIDs)
+
+	operations := make([]dimob.Operation, 0, len(contractIDs))
+	for _, id := range contractIDs {
+		agg := byContract[id]
+		operations = append(operations, dimob.Operation{
+			Type: dimob.OperationRental,
+			// Nome/documento da contraparte (locatário) e endereço do
+			// imóvel não estão no domínio de repasses — o enriquecimento
+			// via toca-crm/toca-deal fica para uma rodada futura.
+			MonthlyAmounts:   agg.monthly,
+			CommissionAmount: agg.commission,
+		})
+	}
+
+	declaration := dimob.Declaration{
+		Declarante: dimob.Declarante{
+			CNPJ:    report.DeclaranteCNPJ,
+			Nome:    report.DeclaranteNome,
+			AnoBase: year,
+		},
+		Operations: operations,
+	}
+
+	content, err := dimob.Render(declaration)
+	if err != nil {
+		// Declaração inconsistente (ex.: CNPJ torto) — erro do usuário.
+		if errors.Is(err, dimob.ErrInvalidDeclaration) {
+			return "", "", fmt.Errorf("%w: %v", ErrDimobNotReady, err)
+		}
+		return "", "", err
+	}
+
+	return fmt.Sprintf("dimob-%d.txt", year), content, nil
+}
+
+// listTransfersForMonth devolve todos os repasses de um mês de
+// referência, paginando internamente — a lista de um tenant pode passar
+// do tamanho de uma página.
+func (s *FiscalService) listTransfersForMonth(ctx context.Context, tenantID, referenceMonth string) ([]*transfer.OwnerTransfer, error) {
+	const pageSize = 200
+	var all []*transfer.OwnerTransfer
+	var offset int64
+	for {
+		page, total, err := s.transfers.List(ctx, tenantID, "", "", "", referenceMonth, pageSize, offset)
+		if err != nil {
+			return nil, err
+		}
+		all = append(all, page...)
+		offset += int64(len(page))
+		// Página curta = última página; offset alcançou o total = fim.
+		if len(page) < pageSize || offset >= total {
+			break
+		}
+	}
+	return all, nil
 }
