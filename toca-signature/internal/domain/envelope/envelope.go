@@ -52,6 +52,17 @@ const (
 	SignerStatusRefused SignerStatus = "REFUSED"
 )
 
+// EnvelopeKind distingue o envelope de assinatura do contrato em si do
+// envelope do distrato (acordo de rescisão) — #436. Um mesmo contract_id
+// pode ter um envelope ativo de cada kind; ver o índice único parcial
+// uq_signature_envelopes_contract_kind_active.
+type EnvelopeKind string
+
+const (
+	EnvelopeKindContract EnvelopeKind = "contract"
+	EnvelopeKindDistrato EnvelopeKind = "distrato"
+)
+
 type Signer struct {
 	SignerID            string       `json:"signer_id"`
 	ClicksignSignerKey  string       `json:"clicksign_signer_key,omitempty"`
@@ -80,14 +91,15 @@ type Document struct {
 }
 
 type SignatureEnvelope struct {
-	ID                 string     `json:"id"`
-	TenantID           string     `json:"tenant_id"`
-	ContractID         string     `json:"contract_id"`
-	DealID             string     `json:"deal_id,omitempty"`
-	ExternalEnvelopeID string     `json:"external_envelope_id,omitempty"`
-	Environment        string     `json:"environment"`
-	Status             Status     `json:"status"`
-	Signers            []Signer   `json:"signers"`
+	ID                 string       `json:"id"`
+	TenantID           string       `json:"tenant_id"`
+	ContractID         string       `json:"contract_id"`
+	DealID             string       `json:"deal_id,omitempty"`
+	Kind               EnvelopeKind `json:"kind"`
+	ExternalEnvelopeID string       `json:"external_envelope_id,omitempty"`
+	Environment        string       `json:"environment"`
+	Status             Status       `json:"status"`
+	Signers            []Signer     `json:"signers"`
 	// Documents is the slice of all documents attached to the envelope. The
 	// main contract PDF lives at index 0; subsequent entries are operator
 	// attachments (procuracoes, RGs, etc.) added at envelope-create time.
@@ -113,10 +125,17 @@ func (e *SignatureEnvelope) MainDocument() *Document {
 	return &e.Documents[0]
 }
 
-// New cria um envelope local com Status=PENDING. Os signers chegam apenas com
-// SignerID/Name/Email/Role/Auth preenchidos — ClicksignSignerKey só vem após
-// o POST /signers retornar.
+// New cria um envelope de contrato local com Status=PENDING. Atalho para
+// NewWithKind com EnvelopeKindContract — o caso de longe mais comum.
 func New(tenantID, contractID, dealID, environment string, signers []Signer) (*SignatureEnvelope, error) {
+	return NewWithKind(tenantID, contractID, dealID, environment, EnvelopeKindContract, signers)
+}
+
+// NewWithKind cria um envelope local com Status=PENDING e o kind dado
+// (contract ou distrato — #436). Os signers chegam apenas com
+// SignerID/Name/Email/Role/Auth preenchidos — ClicksignSignerKey só vem
+// após o POST /signers retornar.
+func NewWithKind(tenantID, contractID, dealID, environment string, kind EnvelopeKind, signers []Signer) (*SignatureEnvelope, error) {
 	if tenantID == "" || contractID == "" {
 		return nil, errors.New("tenant_id and contract_id are required")
 	}
@@ -125,6 +144,9 @@ func New(tenantID, contractID, dealID, environment string, signers []Signer) (*S
 	}
 	if environment == "" {
 		environment = "sandbox"
+	}
+	if kind == "" {
+		kind = EnvelopeKindContract
 	}
 	now := time.Now()
 	for i := range signers {
@@ -137,6 +159,7 @@ func New(tenantID, contractID, dealID, environment string, signers []Signer) (*S
 		TenantID:    tenantID,
 		ContractID:  contractID,
 		DealID:      dealID,
+		Kind:        kind,
 		Environment: environment,
 		Status:      StatusPending,
 		Signers:     signers,
