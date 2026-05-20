@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/oginoino/toca/pkg/audit"
 	"github.com/oginoino/toca/pkg/clients"
 	"github.com/oginoino/toca/pkg/domain/valueobjects"
 	"github.com/oginoino/toca/toca-financial/internal/domain"
@@ -97,6 +98,21 @@ func (s *ChargeService) CreateWithSourceEventID(ctx context.Context, sourceEvent
 		}
 		return nil, err
 	}
+
+	audit.Record(ctx, audit.Entry{
+		Action:     "charge.created",
+		EntityType: "Charge",
+		EntityID:   c.ID,
+		After: map[string]any{
+			"status":          string(c.Status),
+			"charge_type":     string(c.Type),
+			"amount":          c.TotalAmount.Float(),
+			"contract_id":     c.ContractID,
+			"reference_month": c.ReferenceMonth,
+			"due_date":        c.DueDate,
+		},
+		Metadata: map[string]any{"path": "CreateWithSourceEventID", "source_event_id": sourceEventID},
+	})
 	return c, nil
 }
 
@@ -141,6 +157,21 @@ func (s *ChargeService) CreateWithRefs(ctx context.Context, contractID, dealID, 
 	if err := s.repo.Create(ctx, c); err != nil {
 		return nil, err
 	}
+
+	audit.Record(ctx, audit.Entry{
+		Action:     "charge.created",
+		EntityType: "Charge",
+		EntityID:   c.ID,
+		After: map[string]any{
+			"status":          string(c.Status),
+			"charge_type":     string(c.Type),
+			"amount":          c.TotalAmount.Float(),
+			"contract_id":     c.ContractID,
+			"reference_month": c.ReferenceMonth,
+			"due_date":        c.DueDate,
+		},
+		Metadata: map[string]any{"path": "CreateWithRefs"},
+	})
 	return c, nil
 }
 
@@ -172,6 +203,19 @@ func (s *ChargeService) CreateBatch(ctx context.Context, charges []*charge.Charg
 		if err := s.repo.Create(ctx, c); err != nil {
 			return err
 		}
+		audit.Record(ctx, audit.Entry{
+			Action:     "charge.created",
+			EntityType: "Charge",
+			EntityID:   c.ID,
+			After: map[string]any{
+				"status":          string(c.Status),
+				"charge_type":     string(c.Type),
+				"amount":          c.TotalAmount.Float(),
+				"contract_id":     c.ContractID,
+				"reference_month": c.ReferenceMonth,
+			},
+			Metadata: map[string]any{"path": "CreateBatch"},
+		})
 	}
 	return nil
 }
@@ -188,7 +232,29 @@ func (s *ChargeService) GetByID(ctx context.Context, tenantID, id string) (*char
 }
 
 func (s *ChargeService) Update(ctx context.Context, c *charge.Charge) error {
-	return s.repo.Update(ctx, c)
+	// Snapshot do status anterior para o audit distinguir um cancelamento
+	// de uma edição comum. Best-effort: se a leitura falhar, segue sem o
+	// before — o repo.Update abaixo é a fonte de verdade.
+	var beforeStatus string
+	if existing, err := s.repo.GetByID(ctx, c.TenantID, c.ID); err == nil && existing != nil {
+		beforeStatus = string(existing.Status)
+	}
+	if err := s.repo.Update(ctx, c); err != nil {
+		return err
+	}
+	action := "charge.updated"
+	if c.Status == charge.StatusCancelled && beforeStatus != string(charge.StatusCancelled) {
+		action = "charge.cancelled"
+	}
+	audit.Record(ctx, audit.Entry{
+		Action:     action,
+		EntityType: "Charge",
+		EntityID:   c.ID,
+		Before:     map[string]any{"status": beforeStatus},
+		After:      map[string]any{"status": string(c.Status), "amount": c.TotalAmount.Float()},
+		Metadata:   map[string]any{"path": "Update"},
+	})
+	return nil
 }
 
 func (s *ChargeService) MarkPaid(ctx context.Context, tenantID, id, paymentMethod string, paidAmount float64) (*charge.Charge, error) {
@@ -205,6 +271,7 @@ func (s *ChargeService) MarkPaid(ctx context.Context, tenantID, id, paymentMetho
 	if c.Status == charge.StatusCancelled {
 		return nil, fmt.Errorf("cannot pay cancelled charge")
 	}
+	beforeStatus := c.Status
 
 	now := time.Now()
 	c.PaidAt = &now
@@ -221,6 +288,19 @@ func (s *ChargeService) MarkPaid(ctx context.Context, tenantID, id, paymentMetho
 	if err := s.repo.Update(ctx, c); err != nil {
 		return nil, err
 	}
+
+	audit.Record(ctx, audit.Entry{
+		Action:     "charge.paid",
+		EntityType: "Charge",
+		EntityID:   c.ID,
+		Before:     map[string]any{"status": string(beforeStatus)},
+		After: map[string]any{
+			"status":         string(c.Status),
+			"paid_amount":    paidAmount,
+			"payment_method": paymentMethod,
+		},
+		Metadata: map[string]any{"path": "MarkPaid"},
+	})
 
 	if s.rentalConfigRepo != nil && c.Status == charge.StatusPaid {
 		cfg, err := s.rentalConfigRepo.GetByContractID(ctx, tenantID, c.ContractID)
