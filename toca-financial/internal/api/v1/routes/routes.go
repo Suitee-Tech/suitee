@@ -49,8 +49,6 @@ func SetupRouter(
 
 	// Dependencies
 	fiscalRepo := repository.NewFiscalPostgresRepository(pgDB)
-	fiscalService := service.NewFiscalService(fiscalRepo)
-	fiscalHandler := handlers.NewFiscalHandler(fiscalService)
 
 	commRepo := repository.NewCommissionPostgresRepository(pgDB)
 	commService := service.NewCommissionService(commRepo)
@@ -93,6 +91,12 @@ func SetupRouter(
 	rentalHandler := handlers.NewRentalHandler(rentalService)
 
 	transferRepo := repository.NewTransferPostgresRepository(pgDB)
+
+	// FiscalService usa o repositório de transfers para reconstruir, a
+	// partir dos repasses, as operações de locação do TXT da DIMOB (#418).
+	fiscalService := service.NewFiscalService(fiscalRepo).WithTransferLister(transferRepo)
+	fiscalHandler := handlers.NewFiscalHandler(fiscalService)
+
 	// WithEventBus habilita publicação de transfer.processed (#461) —
 	// trigger para toca-comm notificar o owner via portal/email/push.
 	transferService := service.NewTransferService(transferRepo).WithEventBus(eventBus)
@@ -288,6 +292,7 @@ func SetupRouter(
 	{
 		fiscal.GET("/calendar", auth.RequirePermission(permissionProvider, "fiscal:read"), fiscalHandler.GetCalendar)
 		fiscal.GET("/dimob/:year", auth.RequirePermission(permissionProvider, "fiscal:read"), fiscalHandler.GetDimobStatus)
+		fiscal.GET("/dimob/:year/file", auth.RequirePermission(permissionProvider, "fiscal:read"), fiscalHandler.DownloadDimob)
 		fiscal.POST("/dimob/generate", auth.RequirePermission(permissionProvider, "fiscal:generate"), fiscalHandler.GenerateDimob)
 		fiscal.GET("/nfse", auth.RequirePermission(permissionProvider, "fiscal:read"), fiscalHandler.ListNfse)
 		fiscal.POST("/nfse", auth.RequirePermission(permissionProvider, "fiscal:generate"), fiscalHandler.IssueNfse)
