@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import type { DealDTO, PartyDTO } from "../services/deal.service";
 import { useCRM } from "../context/CRMContext";
 import { AddPartyDialog } from "./AddPartyDialog";
+import { EditPartyDialog } from "./EditPartyDialog";
 import { PartyRepresentationPanel } from "./PartyRepresentationPanel";
 import { Button } from "./ui/button";
 import { ConfirmDialog } from "./ConfirmDialog";
@@ -13,8 +14,9 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "./ui/dropdown-menu";
-import { MoreHorizontal, Scale, Send, Star, Trash2, Undo2, UserPlus, UserX, Users } from "lucide-react";
+import { MoreHorizontal, Pencil, Scale, Send, Star, Trash2, Undo2, UserPlus, UserX, Users } from "lucide-react";
 import { StatusDot, StatusPill, type StatusTone } from "./esteira/PanelPrimitives";
+import { formatCpfCnpj } from "../utils/masks";
 
 function partyInitials(name: string, email?: string): string {
   const source = (name && name.trim()) || (email && email.trim()) || "?";
@@ -96,6 +98,7 @@ export function PartiesPanel({
   const [openRep, setOpenRep] = useState(false);
   const [addingRole, setAddingRole] = useState<{ role: any; title: string; description: string; isPrimary: boolean } | null>(null);
   const [showIncomplete, setShowIncomplete] = useState<Record<string, boolean>>({});
+  const [editingParty, setEditingParty] = useState<PartyDTO | null>(null);
 
   const parties = deal.parties ?? [];
 
@@ -223,6 +226,18 @@ export function PartiesPanel({
             }
           }
           await onRefresh();
+        }}
+      />
+
+      <EditPartyDialog
+        open={!!editingParty}
+        onOpenChange={(v) => !v && setEditingParty(null)}
+        party={editingParty}
+        onSave={async (patch) => {
+          if (!editingParty) return;
+          await updateParty(deal.id, editingParty.id, patch);
+          await onRefresh();
+          setEditingParty(null);
         }}
       />
 
@@ -400,6 +415,15 @@ export function PartiesPanel({
                               {p.email && (
                                 <p className="text-caption text-muted-foreground truncate">{p.email}</p>
                               )}
+                              {p.document ? (
+                                <p className="text-caption text-muted-foreground truncate">
+                                  CPF/CNPJ: {formatCpfCnpj(p.document)}
+                                </p>
+                              ) : p.role !== "spouse" && p.role !== "witness" ? (
+                                <p className="text-caption text-muted-foreground/80 italic truncate">
+                                  Documento não informado
+                                </p>
+                              ) : null}
 
                               {/* Relational pills (spouse / representation) — only when relevant */}
                               {(needsSpouse || isRepresented || represents.length > 0) && (
@@ -448,6 +472,10 @@ export function PartiesPanel({
                                   <MoreHorizontal className="w-4 h-4" />
                                 </DropdownMenuTrigger>
                                 <DropdownMenuContent align="end" className="w-56">
+                                  <DropdownMenuItem onSelect={() => setEditingParty(p)}>
+                                    <Pencil className="w-4 h-4 mr-2" />
+                                    Editar dados
+                                  </DropdownMenuItem>
                                   {canInvite && !inviteDisabledByRep && (
                                     <DropdownMenuItem
                                       onSelect={async () => {
