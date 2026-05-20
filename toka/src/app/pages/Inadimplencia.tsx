@@ -24,6 +24,7 @@ import { useFocusMode } from "../context/FocusModeContext";
 import { useIsMobile } from "../components/ui/use-mobile";
 import { Button } from "../components/ui/button";
 import { formatMoneyBR, parseMoneyBR } from "../utils/format";
+import { contractService } from "../services/contract.service";
 
 const STATUS_MAP: Record<string, string> = {
  'ACTIVE': 'Em Cobrança',
@@ -91,7 +92,7 @@ export function Inadimplencia() {
  setLoading(true);
  try {
  await updateCollection(selectedItem.collectionId, {
- status: 'LEGAL_ACTION', // Usando LEGAL_ACTION para representar acionamento de garantia temporariamente
+ status: 'GUARANTEE_ACTIVATED',
  notes: "Garantia acionada"
  });
  toast.success("Garantia acionada com sucesso!");
@@ -107,13 +108,24 @@ export function Inadimplencia() {
  if (!selectedItem) return;
  setLoading(true);
  try {
- await updateCollection(selectedItem.collectionId, {
- status: 'LEGAL_ACTION', // Usando LEGAL_ACTION para representar processo de rescisão
- notes: "Processo de rescisão iniciado"
+ // 1. Termina o contrato — o backend publica contract.terminated,
+ //    que cascateia para toca-financial (cancela charges futuras + acerto
+ //    de caução) e atualiza rental.status para RESCINDED.
+ //    Sem este passo a locação ficava ACTIVE indefinidamente após rescisão.
+ await contractService.terminate(selectedItem.id, {
+ reason: "DEFAULT",
  });
+
+ // 2. Marca a collection como resolvida (caso de inadimplência encerrado).
+ await updateCollection(selectedItem.collectionId, {
+ status: 'RESOLVED',
+ notes: "Caso encerrado por rescisão contratual (inadimplência)"
+ });
+
  toast.success("Processo de rescisão iniciado!");
  closeModal();
  } catch (error) {
+ console.error(error);
  toast.error("Erro ao iniciar rescisão.");
  } finally {
  setLoading(false);

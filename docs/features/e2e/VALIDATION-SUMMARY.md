@@ -1,7 +1,9 @@
 # Validação E2E — Resumo Consolidado
 
 Data: 2026-05-18
-Versão: 1.6 (Jornadas 01 + 02 + 03 + 04 + 05 + 06 + 07 + 08 auditadas)
+Versão: 1.8 — **FINAL** (todas as 10 jornadas auditadas)
+
+> **Atualização v1.8**: Auditoria das Jornadas 09 (Multi-tenant) e 10 (Auditoria + LGPD) completa. **Cobertura total: 10/10 jornadas (100%)**. J09 é a jornada **mais madura** (~85% — RLS robusto + defesa em profundidade). J10 tem **infraestrutura excelente** (`pkg/audit`, `pkg/pii`, `pkg/gdpr`, audit.events particionado + RLS) **mas cobertura operacional fraca** (audit.Record() ausente em CRM/Ops/Auth) **e risco LGPD legal alto** (endpoints de direito de acesso/esquecimento não expostos).
 
 > **Atualização v1.6**: Auditoria da Jornada 08 (Portal Proprietário) identificou **risco crítico de privacy/LGPD**: transfers (repasses) não isolados por `account_id` — owner A do mesmo tenant pode baixar comprovante de owner B. Sprint 0 ampliado para incluir essa correção.
 
@@ -23,10 +25,10 @@ schema DB + integrações externas) e um roadmap unificado de correção.
 | 06 — Comunicação cross-canal | ✅ Auditada | [VALIDATION-06](./VALIDATION-06-cross-canal.md) | 5 | 5 | 3 |
 | 07 — Portal cliente completo | ✅ Auditada | [VALIDATION-07](./VALIDATION-07-portal-cliente.md) | 1 | 9 | 2 |
 | 08 — Portal proprietário | ✅ Auditada | [VALIDATION-08](./VALIDATION-08-portal-proprietario.md) | 11 | 5 | 2 |
-| 09 — Multi-tenant workspaces | ⏳ Pendente | — | — | — | — |
-| 10 — Auditoria E2E + LGPD | ⏳ Pendente | — | — | — | — |
+| 09 — Multi-tenant workspaces | ✅ Auditada | [VALIDATION-09](./VALIDATION-09-multi-tenant.md) | 1 | 8 | 3 |
+| 10 — Auditoria E2E + LGPD | ✅ Auditada | [VALIDATION-10](./VALIDATION-10-auditoria-lgpd.md) | 12 | 12 | 3 |
 
-**Cobertura de auditoria**: 8/10 jornadas (80%) — 59 gaps 🔴 críticos identificados.
+**Cobertura de auditoria**: 10/10 jornadas (100%) — **72 gaps 🔴 críticos** identificados.
 
 ---
 
@@ -80,6 +82,19 @@ Ordenados por impacto e dependência:
 | 42 | **PortalProfile sem campos bancários** — owner não atualiza dados de PIX/conta | Frontend | 08 | 2 |
 | 43 | **Backend `PATCH /auth/me` não aceita campo `banking`** | Backend (toca-auth) | 08 | 2 |
 | 44 | **Variação A — parceiro investidor sem dashboard KPIs** (receita, inadimplência, vacância) | Frontend + Backend | 08 | 4 |
+| 45 | **Sem dropdown "Trocar empresa" no avatar** — usuário precisa logout para trocar | Frontend | 09 | 0 (1-2 dias) |
+| 46 | **`audit.Record()` ausente em toca-crm** (Lead.Create/Assign/Disqualify/RouletteAssign + RouletteConfigService) | Backend (toca-crm) | 10 | 1 |
+| 47 | **`audit.Record()` ausente em toca-auth** (Login + Settings.UpdatePermissions) | Backend (toca-auth) | 10 | 1 |
+| 48 | **`audit.Record()` ausente em toca-ops** (Ticket.Create/Comment/Assign) | Backend (toca-ops) | 10 | 1 |
+| 49 | **Endpoint `GET /audit-trail` global ausente** (existe só per-entity) | Backend (toca-core/auth) | 10 | 2 |
+| 50 | **Updates registram apenas `after`, sem `before` snapshot** — diff impossível | Backend (toca-deal) | 10 | 1 |
+| 51 | **4 entidades ausentes em ENTITY_TYPES frontend** (lead, setting, auth, roulette_config) | Frontend | 10 | 1 |
+| 52 | **PII masking ausente no frontend audit-trail** (CPF, banking visíveis ao admin) | Frontend | 10 | 3 |
+| 53 | **Export assíncrono não implementado** (períodos > 30d travam) | Backend + Frontend | 10 | 2 |
+| 54 | **Endpoint LGPD `GET /lgpd/me/data` (Art. 9 acesso) ausente** — risco multa ANPD | Backend (toca-auth) | 10 | 3 |
+| 55 | **Endpoint LGPD `DELETE /lgpd/me/account` (Art. 18 esquecimento) ausente** | Backend (toca-auth) | 10 | 3 |
+| 56 | **Política de Privacidade + aceite ausente** — sem consentimento válido (Art. 8) | Frontend + Backend | 10 | 3 |
+| 57 | **Consentimento marketing ausente** em user_preferences (sem opt-in/out estruturado) | Backend | 10 | 3 |
 
 ---
 
@@ -136,6 +151,16 @@ Ordenados por impacto e dependência:
 | PortalFinance não lê query param `rental_id` | 🟡 | 08 |
 | Notificação push de repasse sem badge "Financeiro" | 🟡 | 08 |
 | Sem confirmação visual após atualizar dados bancários | 🟢 | 08 |
+| **Sem dropdown "Trocar empresa" no avatar dropdown** | 🔴 | 09 |
+| Sem toast/feedback no 401 (vínculo removido) | 🟡 | 09 |
+| Cache reset usa key genérica (sem company_id) | 🟡 | 09 |
+| `selectCompany()` não invalida queryClient direto (race condition) | 🟡 | 09 |
+| **4 entidades ausentes em ENTITY_TYPES** (lead, setting, auth, roulette_config) | 🔴 | 10 |
+| **PII masking ausente no /audit-trail** (CPF/banking visíveis) | 🔴 | 10 |
+| Períodos predefinidos ausentes (24h/7d/30d) | 🟡 | 10 |
+| Filtro por `entity_id` ausente (LGPD alvo) | 🟡 | 10 |
+| Indicação visual "autor=sistema (roleta)" ausente | 🟡 | 10 |
+| Metadados (regra, pool) não renderizados na expansão | 🟡 | 10 |
 
 ### Backend Go (`toca-*`)
 
@@ -211,6 +236,29 @@ Ordenados por impacto e dependência:
 | **Backend `PATCH /auth/me` não aceita `banking`** | 🔴 | toca-auth | 08 |
 | Endpoint KPIs portfolio (parceiro investidor) ausente | 🟡 | toca-financial | 08 |
 | Evento `rental.termination_requested` ausente (gap herdado J04) | 🟡 | toca-deal | 08, 04 |
+| `DATABASE_URI_SERVICE` fallback (sem validação startup) | 🟡 | pkg/database | 09 |
+| Storage folder convention edge case (uploads fora de `/tenant_id/`) | 🟡 | infra/storage | 09 |
+| Audit `company.switched` não publicado em SwitchContext | 🟡 | toca-auth | 09 |
+| Lazy migration `functional_role` default sem warning | 🟡 | toca-auth | 09 |
+| Race condition `last_company_id` durante refresh token | 🟡 | toca-auth | 09 |
+| **`audit.Record()` ausente em toca-crm** (Lead.* + RouletteConfig) | 🔴 | toca-crm | 10 |
+| **`audit.Record()` ausente em toca-auth** (Login + Settings.UpdatePermissions) | 🔴 | toca-auth | 10 |
+| **`audit.Record()` ausente em toca-ops** (Ticket.*) | 🔴 | toca-ops | 10 |
+| **Endpoint `GET /audit-trail` global ausente** | 🔴 | toca-core ou toca-auth | 10 |
+| **Updates só registram `after`, sem `before` snapshot** (Diff impossível) | 🔴 | toca-deal | 10 |
+| **Export assíncrono CSV/PDF ausente** | 🔴 | toca-core | 10 |
+| **Endpoint LGPD `GET /lgpd/me/data` (Art. 9)** ausente | 🔴 | toca-auth | 10 |
+| **Endpoint LGPD `DELETE /lgpd/me/account` (Art. 18)** ausente | 🔴 | toca-auth | 10 |
+| **Política Privacidade + `POST /terms/accept`** ausentes | 🔴 | toca-auth | 10 |
+| **Consentimento marketing ausente** em user_preferences | 🔴 | toca-auth | 10 |
+| External_id Clicksign não em audit contract_signed | 🟡 | toca-deal | 10 |
+| Hash PDF assinado não em audit | 🟡 | toca-deal/toca-signature | 10 |
+| Hook automático slog PII masking ausente | 🟡 | pkg/pii + observability | 10 |
+| Audit de mudanças de consentimento ausente | 🟡 | toca-auth | 10 |
+| TTL automático `audit.events` (sem cron DROP PARTITION > 5y) | 🟡 | pkg/audit / cron | 10 |
+| Sub-processadores não documentados (Clicksign, Twilio, Supabase, Resend) | 🟡 | docs/compliance | 10 |
+| CPF/banking em JSONB plaintext (não encriptado em rest) | 🟡 | toca-crm, toca-auth | 10 |
+| Brute force lockout via 5 login_failed em 1min ausente | 🟡 | toca-auth | 10 |
 
 ### Integrações Fiscais (NFS-e, DIMOB, Informe)
 
@@ -236,15 +284,16 @@ Ordenados por impacto e dependência:
 
 ## Roadmap unificado (16 semanas)
 
-### Sprint 0 — Bugs e segurança crítica (2-3 dias)
+### Sprint 0 — Bugs e segurança crítica (3-4 dias)
 
-**Objetivo**: corrigir KPIs quebrados na Jornada 05 + fechar risco de CSRF + **eliminar vazamento de transfers (LGPD)**.
+**Objetivo**: corrigir KPIs quebrados na Jornada 05 + fechar risco de CSRF + **eliminar vazamento de transfers (LGPD)** + UX gap multi-tenant.
 
 - Frontend: `handleGarantia()` setar `status='GUARANTEE_ACTIVATED'` (não `LEGAL_ACTION`)
 - Frontend: `handleRescisao()` chamar `rentalService.terminate(rentalId)`
 - Backend (toca-comm): `CheckOrigin` no WebSocket validar contra env `PORTAL_ORIGIN` / `ADMIN_ORIGIN`
 - Backend (toca-ops): `is_public`/`visibility` em comments + filtro no portal endpoints
 - Backend (toca-financial): validar `transfer.owner_lead.account_id == JWT.account_id` em `GetByID` + `Receipt` — **RISCO LGPD/PRIVACY**
+- Frontend: adicionar item "Trocar empresa" no avatar dropdown (J09 A1) + toast no 401 (J09 M1)
 
 ### Sprint 1 — Bloqueios e fluxo automático (2 semanas)
 
@@ -266,6 +315,11 @@ Ordenados por impacto e dependência:
 - toca-financial: **`GET /client-portal/charges`** específico para portal (owner + tenant)
 - toca-financial: publicar evento **`transfer.processed`** + handler que notifica owner
 - Frontend (PortalFinance): seção/aba **"Meus Repasses"** para owner
+- Backend (toca-crm): **`audit.Record()`** em LeadService.Create/Assign/Disqualify/RouletteAssign + RouletteConfigService.Update — pré-requisito do cenário principal J10
+- Backend (toca-auth): **`audit.Record()`** em Login (com IP/user-agent) + SettingsService.UpdatePermissions/UpdateNotifications
+- Backend (toca-ops): **`audit.Record()`** em TicketService.Create/Comment/Assign
+- Backend (toca-deal): `Snapshot()` antes de updates para capturar `before` (diff frontend depende)
+- Frontend (AuditTrail): adicionar `lead`, `setting`, `auth`, `roulette_config` em `ENTITY_TYPES` + labels
 
 ### Sprint 2 — NFS-e real + SMS + dados bancários (3-4 semanas)
 
@@ -280,6 +334,10 @@ Ordenados por impacto e dependência:
 - toca-comm: **integrar SMS dispatcher** (Twilio ou Zenvia)
 - toca-auth: estender schema `accounts.metadata.individual.banking` + handler aceitar `banking` em `UpdateProfile`
 - Frontend (PortalProfile): seção **"Dados Bancários"** (banco, agência, conta, tipo, PIX) + toast "Pendente validação"
+- Backend (toca-core ou toca-auth): **`GET /audit-trail` global** com filtros tenant/entity/action/period + paginação
+- Backend (toca-core): **Export CSV/PDF assíncrono** com job queue + notification quando pronto
+- Frontend (AuditTrail): períodos predefinidos + filtro `entity_id` + indicação visual "autor=sistema" + render `metadata`
+- Backend (toca-auth): **brute force lockout** (5 login_failed em 1min) — pré-requisito J10 + UX login
 
 ### Sprint 3 — DIMOB, Informe, garantias e observabilidade (3 semanas)
 
@@ -290,6 +348,13 @@ Ordenados por impacto e dependência:
 - toca-financial: job assíncrono para DIMOB grandes
 - toca-financial: endpoint `GET /client-portal/income-report?year=X`
 - Frontend (PortalMenu): habilitar item **"Declaração para IR"** + criar rota `/portal/informe-rendimentos` com 4 blocos do BDD
+- **LGPD P0 legal (toca-auth):** `GET /lgpd/me/data` (Art. 9 acesso, SLA 15d, JSON com leads/deals/audit mascarado)
+- **LGPD P0 legal (toca-auth):** `POST /lgpd/erasure-request` (Art. 18 esquecimento) + validação identidade + orquestra `pkg/gdpr.AnonymizeAccount`
+- **LGPD P0 legal (frontend + backend):** página Política de Privacidade + `POST /terms/accept` + audit `user.terms_accepted`
+- **LGPD P0 legal (toca-auth):** campos `consent.marketing_email/sms/whatsapp/data_sharing` em `user_preferences` + `PUT /lgpd/consent` + audit `user.consent_updated`
+- Frontend (AuditTrail): **PII masking** automático (CPF, banking) com base em tagging do backend
+- pkg/pii: **hook slog** para mascaramento automático via tags struct `pii:"cpf"` (evita esquecimento manual)
+- Backend (toca-deal): incluir `external_id` Clicksign + `pdf_hash` em audit de `contract_signed`
 - toca-financial: **modelo `GuaranteeActivation`** + endpoint + integração com Seguro Fiança
 - toca-financial: **metadados de `JudicialProcess`** (número, vara, advogado, valor causa, audiência)
 - pkg/audit: `audit.Record()` em handlers críticos (Deal, Lead, Property, Charge, Transfer, Collection)
@@ -335,6 +400,13 @@ Ordenados por impacto e dependência:
 - Frontend (PortalFinance): ler `rental_id` via query param para filtrar
 - Frontend (PortalNotifications): badge "Financeiro" para `type="transfer_processed"`
 - Backend + Frontend: dashboard **parceiro investidor** (variação A J08) — endpoint `GET /client-portal/portfolio/kpis` (receita, inadimplência, vacância) + UI agregada
+- Backend (toca-auth `SwitchContext`): `audit.Record("company.switched", account_id)` com from/to tenant_id
+- Backend (pkg/database): validar `DATABASE_URI_SERVICE` distinto em startup + falha se igual ao pool
+- Backend: validar convenção `/tenant_id/...` em todos os uploads + testes
+- Backend (cron job): rotina `DROP PARTITION audit.events_YYYY_MM` quando > 5 anos
+- Backend (toca-crm + toca-auth): encriptar CPF/banking em rest (`pgcrypto.pgp_sym_encrypt` + migration)
+- Documentação: criar `docs/compliance/sub-processors.md` (Clicksign, Twilio, Supabase, Resend) + DPA status
+- Documentação: runbook de notificação de incidente (Art. 33 ANPD 72h)
 
 ### Sprint 6 — Forma pública e finalização (1 semana)
 
@@ -379,13 +451,14 @@ Cada portal (Vivareal, Imóvel Rápido, OLX, etc.) tem API + custos. Decisão:
 
 ## Próximos passos imediatos
 
-1. **Fix Sprint 0 (2-3 dias)** — bugs Jornada 05 (A1/A2) + CORS WebSocket (J07 A1) + comentários sem visibility (J06 A1) + **isolamento transfers J08 A1/A11 (LGPD)**. Bloqueadores produção/privacy.
-2. **Revisar este sumário** com o time técnico + produto + comercial.
-3. **Tomar D1, D2, D3, D4** (decisões estratégicas).
-4. **Criar issues** para cada gap 🔴 das Jornadas 01, 02, 03, 04, 05, 06, 07 e 08.
-5. **Continuar auditoria** das 2 jornadas restantes — ordem sugerida:
-   - Jornada 09 (Multi-tenant) — valida isolamento por `tenant_id`.
-   - Jornada 10 (Auditoria + LGPD) — valida cobertura do audit trail.
+1. **Fix Sprint 0 (3-4 dias)** — bugs J05 (A1/A2) + CORS WebSocket (J07 A1) + comentários sem visibility (J06 A1) + **isolamento transfers J08 A1/A11 (LGPD)** + UX trocar empresa (J09 A1) + toast 401 (J09 M1). Bloqueadores produção/privacy/UX.
+2. **Sprint 3 LGPD (P0 legal)** — endpoints `GET /lgpd/me/data` e `DELETE /lgpd/me/account` são **obrigação legal** (Art. 9/18 LGPD). Multa ANPD: até 2% faturamento ou R$ 50M. Risco contínuo e crescente.
+3. **Sprint 1 audit coverage** — sem `audit.Record()` em CRM/Ops/Auth, cenário principal J10 BDD é literalmente impossível (busca por `lead_assigned` retorna vazio).
+4. **Revisar este sumário** com time técnico + produto + comercial + jurídico (LGPD).
+5. **Tomar D1, D2, D3, D4** (decisões estratégicas).
+6. **Criar issues** para cada gap 🔴 das 10 Jornadas.
+7. **Penetration test cross-tenant** — testar 2 tenants reais (J09 é teoricamente seguro, mas vale verificar com user real).
+8. **Considerar DPO interno ou externo** dado o volume de dados pessoais sensíveis (CPF, banking, endereços, histórico financeiro).
 
 ---
 
@@ -400,3 +473,5 @@ Cada portal (Vivareal, Imóvel Rápido, OLX, etc.) tem API + custos. Decisão:
 - Auditoria detalhada Jornada 06: [VALIDATION-06-cross-canal.md](./VALIDATION-06-cross-canal.md)
 - Auditoria detalhada Jornada 07: [VALIDATION-07-portal-cliente.md](./VALIDATION-07-portal-cliente.md)
 - Auditoria detalhada Jornada 08: [VALIDATION-08-portal-proprietario.md](./VALIDATION-08-portal-proprietario.md)
+- Auditoria detalhada Jornada 09: [VALIDATION-09-multi-tenant.md](./VALIDATION-09-multi-tenant.md)
+- Auditoria detalhada Jornada 10: [VALIDATION-10-auditoria-lgpd.md](./VALIDATION-10-auditoria-lgpd.md)

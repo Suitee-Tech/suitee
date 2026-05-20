@@ -1,11 +1,11 @@
 import { useState, useMemo, useRef, useEffect } from "react";
 import { getMediaUrl } from "../lib/media";
-import { 
- FileCheck, 
- UploadCloud, 
- PenTool, 
- CheckCircle2, 
- Clock, 
+import {
+ FileCheck,
+ UploadCloud,
+ PenTool,
+ CheckCircle2,
+ Clock,
  AlertCircle,
  Search,
  Plus,
@@ -27,7 +27,8 @@ import {
  ArrowDown,
  ArrowUp,
  Calendar,
- History
+ History,
+ ArrowLeftRight
 } from "lucide-react";
 import { clsx } from "clsx";
 import { DndProvider, useDrag, useDrop } from "react-dnd";
@@ -696,6 +697,11 @@ function DraggableCard({ deal, formatCurrency, onClick, onEdit, onDelete, onAudi
 
  const actions = getStageActions(deal.stage);
 
+ // Issue #421 — destaca visualmente cards com contraproposta pendente
+ // (border + ring amarelo pulsando) e mostra um badge no header. O
+ // estado vem do mapper EsteiraDeal.hasCounterOffer pra evitar buscar
+ // o DealDTO por card. Combinamos com `motion-safe:animate-pulse` para
+ // respeitar prefers-reduced-motion sem desabilitar a cor de destaque.
  return (
  <motion.div
  ref={dragRef as any}
@@ -706,8 +712,11 @@ function DraggableCard({ deal, formatCurrency, onClick, onEdit, onDelete, onAudi
  exit={{ opacity: 0, scale: 0.95 }}
  whileHover={{ y: -2 }}
  className={clsx(
- "bg-card p-4 rounded-xl shadow-sm border border-border cursor-grab active:cursor-grabbing group transition-all relative",
- isDragging ? "opacity-50 shadow-lg scale-105 rotate-2 z-50" : "opacity-100 hover:shadow-md hover:border-border"
+ "bg-card p-4 rounded-xl shadow-sm border cursor-grab active:cursor-grabbing group transition-all relative",
+ isDragging ? "opacity-50 shadow-lg scale-105 rotate-2 z-50" : "opacity-100 hover:shadow-md",
+ deal.hasCounterOffer && !isDragging
+   ? "border-status-warning ring-2 ring-status-warning/30 motion-safe:animate-pulse motion-safe:[animation-duration:2.5s]"
+   : "border-border hover:border-border"
  )}
  >
  <div className="flex justify-between items-start mb-3">
@@ -768,6 +777,22 @@ function DraggableCard({ deal, formatCurrency, onClick, onEdit, onDelete, onAudi
  )}
  </div>
  </div>
+
+ {/* Issue #421 — badge "Contraproposta" no header do card quando a
+     proposta mais recente está em COUNTER_OFFER. Mostra o valor pra
+     contextualizar o ajuste sem que o operador precise abrir o painel.
+     Renderiza só pra deals que casarem; o resto continua compacto. */}
+ {deal.hasCounterOffer && (
+ <div className="mb-3 -mt-1 inline-flex items-center gap-1.5 px-2 py-1 rounded-md bg-status-warning-soft text-status-warning border border-status-warning/30 text-caption font-bold uppercase tracking-wide">
+   <ArrowLeftRight className="w-3.5 h-3.5" aria-hidden="true" />
+   <span>Contraproposta</span>
+   {typeof deal.latestCounterValue === "number" && (
+   <span className="font-mono tabular-nums normal-case font-medium">
+     {formatCurrency(deal.latestCounterValue)}
+   </span>
+   )}
+ </div>
+ )}
 
  <div className="flex items-center gap-3 mb-3">
  {deal.avatarUrl ? (

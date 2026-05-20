@@ -35,6 +35,29 @@ export interface PortalUser {
     sms: boolean;
     push: boolean;
   };
+  /**
+   * Dados bancários para receber repasses (aluguel, comissões). Issue #463/#462.
+   * Opcional — undefined quando o usuário nunca preencheu. Objeto presente
+   * (mesmo com strings vazias) indica que ele já interagiu com o form.
+   */
+  banking?: PortalBankingInfo;
+}
+
+export type PortalPixKeyType = "cpf" | "cnpj" | "email" | "phone" | "evp";
+export type PortalBankAccountType = "checking" | "savings";
+
+export interface PortalBankingInfo {
+  bank_code?: string;
+  bank_name?: string;
+  agency?: string;
+  agency_digit?: string;
+  account?: string;
+  account_digit?: string;
+  account_type?: PortalBankAccountType;
+  pix_key_type?: PortalPixKeyType;
+  pix_key?: string;
+  holder_name?: string;
+  holder_document?: string;
 }
 
 const FUNCTIONAL_ROLE_LABELS: Record<string, string> = {
@@ -72,6 +95,7 @@ function normalizePortalUser(raw: any): PortalUser {
     avatar_url: raw?.avatar_url || undefined,
     address: raw?.address || undefined,
     notifications: raw?.notifications || undefined,
+    banking: raw?.banking || undefined,
   };
 }
 
@@ -273,6 +297,63 @@ export interface PortalRentalDTO {
   my_role: PortalMyRentalRole;
 }
 
+// ─────────────────────────── Transfers (Repasses) ──────────────────────
+// Issue #457 — Owner enxerga seus repasses recebidos no PortalFinance.
+// Shape espelha toca-financial OwnerTransfer mas chega aqui via
+// `/client-portal/transfers` que filtra por account_id → leads → owner_id.
+// Campos opcionais refletem que repasses pendentes ainda não têm
+// processed_at / approved_at.
+
+export type PortalTransferStatus = "PENDING" | "APPROVED" | "PROCESSED" | "FAILED" | "CANCELLED";
+
+export interface PortalTransfer {
+  id: string;
+  tenant_id: string;
+  contract_id: string;
+  owner_id: string;
+  property_id: string;
+  reference_month: string; // "YYYY-MM"
+  gross_rent: number;
+  admin_fee_percent: number;
+  admin_fee_amount: number;
+  maintenance_deductions: number;
+  other_deductions: number;
+  net_amount: number;
+  status: PortalTransferStatus;
+  processed_at?: string | null;
+  approved_at?: string | null;
+  bank_account?: string;
+  notes?: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface PortalTransferListParams {
+  status?: PortalTransferStatus | "";
+  year?: number;
+  limit?: number;
+  offset?: number;
+}
+
+// ─────────────────────── Informes de Rendimentos ───────────────────────
+// Issue #419/#459 — Owner consulta o Informe de Rendimentos anual
+// (declaração para IR). Shape espelha toca-financial fiscal.Informe;
+// chega via `/client-portal/informes`, filtrado por account_id → leads.
+export interface PortalInforme {
+  id: string;
+  tenant_id: string;
+  year: number;
+  owner_id: string;
+  owner_name: string;
+  total_gross: number;
+  total_admin_fee: number;
+  total_net: number;
+  status: string;
+  pdf_url?: string;
+  generated_at?: string | null;
+  created_at: string;
+}
+
 export const portalService = {
   requestOtp: async (contact: string, method: 'email' | 'whatsapp' = 'email'): Promise<void> => {
     await portalApi.post('/auth/otp/request', { contact, method });
@@ -360,6 +441,39 @@ export const portalService = {
     return unwrapPortalData<PortalCharge[]>(response);
   },
 
+  // Issue #457 — Lista repasses do owner. Backend resolve JWT.account_id
+  // → leads → owner_id; só vê o que é seu. Filtros aplicados server-side
+  // (status / year / paginação).
+  getMyTransfers: async (params?: PortalTransferListParams): Promise<PortalTransfer[]> => {
+    const response = await portalApi.get("/client-portal/transfers", { params });
+    return unwrapPortalData<PortalTransfer[]>(response);
+  },
+
+  // Issue #457 — URL relativa do comprovante PDF de um repasse. Não
+  // baixa direto aqui (deixa o caller decidir entre window.open / fetch
+  // blob / nova aba). Mantém compatível com cookies do JWT do portal.
+  getMyTransferReceiptUrl: (transferId: string): string => {
+    // baseURL do axios já inclui /api/v1 — o portal-api expõe getBaseUrl
+    // mas para evitar acoplar isso aqui, usamos URL relativa que o
+    // browser resolverá com a origin atual + prefixo /api/v1.
+    return `/api/v1/client-portal/transfers/${transferId}/receipt`;
+  },
+
+  // Issue #419/#459 — Informes de Rendimentos do owner (declaração para
+  // IR). Backend resolve JWT.account_id → leads → owner_id. ?year opcional.
+  getMyInformes: async (year?: number): Promise<PortalInforme[]> => {
+    const response = await portalApi.get("/client-portal/informes", {
+      params: year ? { year } : undefined,
+    });
+    return unwrapPortalData<PortalInforme[]>(response);
+  },
+
+  // URL relativa do PDF do informe — mesmo padrão de
+  // getMyTransferReceiptUrl (caller baixa via fetch + blob).
+  getMyInformePdfUrl: (informeId: string): string => {
+    return `/api/v1/client-portal/informes/${informeId}/pdf`;
+  },
+
   getDealMaintenance: async (id: string): Promise<PortalMaintenanceTicket[]> => {
     const response = await portalApi.get(`/client-portal/deals/${id}/maintenance`);
     return unwrapPortalData<PortalMaintenanceTicket[]>(response);
@@ -395,8 +509,21 @@ export const portalService = {
     return unwrapPortalData<PortalTicket>(response);
   },
 
-  addTicketComment: async (ticketId: string, content: string, attachments?: string[]): Promise<PortalTicketComment> => {
-    const response = await portalApi.post(`/client-portal/tickets/${ticketId}/comments`, { content, attachments });
+  addTicketComment: async (
+    ticketId: string,
+    content: string,
+    attachments?: string[],
+    clientRequestId?: string,
+  ): Promise<PortalTicketComment> => {
+    // client_request_id é gerado pelo caller (UUID v4 por intenção do
+    // clique "Enviar"). React Query reusa o mesmo crid em retries
+    // automáticos de rede, e o backend (toca-ops via toca-deal) dedupa
+    // para não criar comentários duplicados. Issue #453.
+    const body: Record<string, unknown> = { content, attachments };
+    if (clientRequestId) {
+      body.client_request_id = clientRequestId;
+    }
+    const response = await portalApi.post(`/client-portal/tickets/${ticketId}/comments`, body);
     return unwrapPortalData<PortalTicketComment>(response);
   },
 

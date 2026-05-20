@@ -464,6 +464,72 @@ func (c *EventConsumer) Start(ctx context.Context) error {
 		return err
 	}
 
+	// ticket.assigned -> Notify assignee (#450). Sem este subscriber o
+	// novo assignee descobria o chamado apenas ao abrir a lista — SLA
+	// de aceite degradado. Diferenciamos primeira atribuição (Old vazio)
+	// de reassignment para que o título da notificação seja mais útil.
+	err = c.eventBus.SubscribeWithQueue("comm_ticket_assigned", "ticket.assigned", func(ctx context.Context, evt events.Event) error {
+		var payload struct {
+			TicketID          string `json:"ticket_id"`
+			DealID            string `json:"deal_id"`
+			TenantID          string `json:"tenant_id"`
+			OldAssignedToID   string `json:"old_assigned_to_id"`
+			AssignedToID      string `json:"assigned_to_id"`
+			AssignedToName    string `json:"assigned_to_name"`
+			CustomerAccountID string `json:"customer_account_id"`
+			Subject           string `json:"subject"`
+			Priority          string `json:"priority"`
+		}
+		b, _ := json.Marshal(evt.Payload())
+		if err := json.Unmarshal(b, &payload); err != nil {
+			return err
+		}
+
+		if payload.AssignedToID == "" {
+			return nil // defensive: assign sem assignee
+		}
+
+		title := "Novo chamado atribuído"
+		if payload.OldAssignedToID != "" && payload.OldAssignedToID != payload.AssignedToID {
+			title = "Chamado reatribuído para você"
+		}
+		desc := payload.Subject
+		if desc == "" {
+			desc = "Você foi atribuído a um chamado"
+		}
+
+		data := map[string]interface{}{
+			"tenant_id":  payload.TenantID,
+			"ticket_id":  payload.TicketID,
+			"deal_id":    payload.DealID,
+			"priority":   payload.Priority,
+			"reassigned": payload.OldAssignedToID != "" && payload.OldAssignedToID != payload.AssignedToID,
+		}
+		dedupID := events.DeriveNotificationID(evt.EventID(), payload.AssignedToID, "ticket_assigned", payload.TicketID)
+		// Priority do ticket determina a urgência da notificação. Urgent
+		// vira PriorityUrgent; high vira PriorityImportant; restantes
+		// usam Normal — alinhado com inapp.go enum.
+		prio := notification.PriorityNormal
+		switch payload.Priority {
+		case "urgent":
+			prio = notification.PriorityUrgent
+		case "high":
+			prio = notification.PriorityImportant
+		}
+		_, _ = c.inAppService.CreateIdempotent(ctx, dedupID, payload.TenantID, payload.AssignedToID, notification.InAppTypeSystem, prio, title, desc, "/chamados", data)
+
+		// WS broadcast no canal pessoal do assignee — frontend
+		// (NotificationBell) recebe sem precisar reabrir a lista.
+		if c.msgService != nil && c.msgService.Hub() != nil {
+			c.msgService.Hub().BroadcastEvent(payload.TenantID, []string{payload.AssignedToID}, "ticket_assigned", payload)
+		}
+
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+
 	// client.appointment.requested -> Notify
 	err = c.eventBus.SubscribeWithQueue("comm_appointment_requested", "client.appointment.requested", func(ctx context.Context, evt events.Event) error {
 		var payload struct {
@@ -674,7 +740,11 @@ func (c *EventConsumer) Start(ctx context.Context) error {
 		created := true
 		if c.inAppService != nil {
 			dedupID := events.DeriveNotificationID(evt.EventID(), payload.BrokerID, "lead_assigned", payload.LeadID)
-			ok, err := c.inAppService.CreateIdempotent(ctx, dedupID, payload.TenantID, payload.BrokerID, notification.InAppTypeSystem, notification.PriorityImportant, "Novo Lead Atribuído", fmt.Sprintf("Lead %s", payload.LeadID), fmt.Sprintf("/leads/%s", payload.LeadID), data)
+			// InAppTypeLeadAssigned (não InAppTypeSystem): o NotificationBell
+			// no frontend faz tratamento específico para esse type — ícone
+			// CircleAlert + toast com CTA "Ver Lead" + som de prioridade.
+			// Com type=System a notificação aparecia genérica.
+			ok, err := c.inAppService.CreateIdempotent(ctx, dedupID, payload.TenantID, payload.BrokerID, notification.InAppTypeLeadAssigned, notification.PriorityImportant, "Novo Lead Atribuído", fmt.Sprintf("Lead %s", payload.LeadID), fmt.Sprintf("/leads/%s", payload.LeadID), data)
 			if err != nil {
 				return err
 			}
@@ -733,6 +803,21 @@ func (c *EventConsumer) Start(ctx context.Context) error {
 		// "Assinatura" tab badge updates without waiting for a refetch.
 		if c.msgService != nil && c.msgService.Hub() != nil && payload.TenantID != "" {
 			c.msgService.Hub().BroadcastEventToTenantInternal(payload.TenantID, "deal_contract_signed", payload)
+		}
+		// Issue #452: garante um canal de suporte aberto vinculado ao
+		// contrato logo após a assinatura. Idempotente: redeliveries do
+		// evento não criam canais duplicados (EnsureChannelForSupport
+		// usa GetChannelByReference). Falha aqui é loggada mas NÃO aborta
+		// o handler — notificações in-app abaixo são o que o usuário vê,
+		// e o canal pode ser recriado via API depois se necessário.
+		if c.msgService != nil && payload.TenantID != "" && payload.ContractID != "" && len(payload.CustomerAccountIDs) > 0 {
+			if _, err := c.msgService.EnsureChannelForSupport(ctx, payload.TenantID, payload.ContractID, payload.CustomerAccountIDs); err != nil {
+				logger.WarnContext(ctx, "ensure support channel failed",
+					"error", err.Error(),
+					"tenant_id", payload.TenantID,
+					"contract_id", payload.ContractID,
+				)
+			}
 		}
 		for _, accountID := range payload.CustomerAccountIDs {
 			data := map[string]interface{}{"tenant_id": payload.TenantID, "deal_id": payload.DealID, "contract_id": payload.ContractID}
@@ -822,6 +907,66 @@ func (c *EventConsumer) Start(ctx context.Context) error {
 			}
 		}
 
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+
+	// Issue #427 — lead.first_contact_sla_violated. Cliente acabou de
+	// cruzar a janela de SLA do primeiro contato (default 1h). Notifica:
+	//  - corretor responsável (in-app + WS) com CTA "Registrar contato"
+	//  - gestores do tenant (in-app) pra acompanhamento
+	err = c.eventBus.SubscribeWithQueue("comm_lead_first_contact_sla_violated", "lead.first_contact_sla_violated", func(ctx context.Context, evt events.Event) error {
+		var payload struct {
+			LeadID           string `json:"lead_id"`
+			TenantID         string `json:"tenant_id"`
+			AssignedBrokerID string `json:"assigned_broker_id"`
+			MinutesOverdue   int    `json:"minutes_overdue"`
+			SLAMinutes       int    `json:"sla_minutes"`
+		}
+		b, _ := json.Marshal(evt.Payload())
+		if err := json.Unmarshal(b, &payload); err != nil {
+			return err
+		}
+		if payload.TenantID == "" || payload.LeadID == "" {
+			return nil
+		}
+
+		// Mensagem amigável. Mostra o atraso em minutos quando ainda
+		// pequeno; em horas quando passou de 60min (saber que está
+		// "5h atrasado" pesa diferente de "300min atrasado").
+		title := "SLA primeiro contato violado"
+		body := fmt.Sprintf("Lead aguarda primeiro contato há mais de %dmin", payload.SLAMinutes)
+		if payload.MinutesOverdue >= 60 {
+			body = fmt.Sprintf("Lead aguarda primeiro contato há mais de %dh", (payload.SLAMinutes+payload.MinutesOverdue)/60)
+		}
+		ctaURL := fmt.Sprintf("/leads/%s", payload.LeadID)
+		data := map[string]interface{}{
+			"tenant_id":        payload.TenantID,
+			"lead_id":          payload.LeadID,
+			"sla_minutes":      payload.SLAMinutes,
+			"minutes_overdue":  payload.MinutesOverdue,
+		}
+
+		// Corretor primeiro — ele é quem precisa AGIR.
+		if payload.AssignedBrokerID != "" {
+			dedupID := events.DeriveNotificationID(evt.EventID(), payload.AssignedBrokerID, "first_contact_sla", payload.LeadID)
+			_, _ = c.inAppService.CreateIdempotent(ctx, dedupID, payload.TenantID, payload.AssignedBrokerID, notification.InAppTypeSystem, notification.PriorityImportant, title, body, ctaURL, data)
+			if c.msgService != nil && c.msgService.Hub() != nil {
+				c.msgService.Hub().BroadcastEvent(payload.TenantID, []string{payload.AssignedBrokerID}, "lead_first_contact_sla_violated", payload)
+			}
+		}
+
+		// Gestores — visibilidade pra cobrar o time.
+		managers := c.resolveRecipients(ctx, payload.TenantID, "gestor")
+		for _, userID := range managers {
+			if userID == payload.AssignedBrokerID {
+				continue // já notificado acima
+			}
+			dedupID := events.DeriveNotificationID(evt.EventID(), userID, "first_contact_sla", payload.LeadID)
+			_, _ = c.inAppService.CreateIdempotent(ctx, dedupID, payload.TenantID, userID, notification.InAppTypeSystem, notification.PriorityNormal, title, body, ctaURL, data)
+		}
 		return nil
 	})
 	if err != nil {

@@ -130,7 +130,10 @@ func main() {
 			// outbox row land or roll back together. See audit P0.1
 			// follow-up.
 			rentalService := service.NewRentalService(rentalRepo, rb).WithDB(pgDB)
-			contractSignedHandler := service.NewContractSignedEventHandler(nil, chargeService, transferService, txService, rentalConfigService, rentalService)
+			// Issue #414 — pass commService so SALE contracts persist
+			// Commission domain entities per broker (PENDING → APPROVED →
+			// PAID lifecycle). RENT keeps the existing ledger-only flow.
+			contractSignedHandler := service.NewContractSignedEventHandler(nil, chargeService, transferService, txService, rentalConfigService, rentalService, commService)
 			if err := rb.SubscribeWithQueue("toca-financial.contract.signed", "contract.signed", contractSignedHandler); err != nil {
 				logger.Error("Failed to subscribe to contract.signed events", "error", err)
 			} else {
@@ -203,6 +206,9 @@ func main() {
 	// contract. Safe to call even when DEAL_SERVICE_URL isn't configured —
 	// the lookup just returns an error and the global default applies.
 	delinquencyService.SetDealClient(clients.NewDealClient())
+	// Wire o DB para o distributed lock (#445). Em deploy multi-pod só
+	// um pod processa cada tick — outros pulam silenciosamente.
+	delinquencyService.WithDB(pgDB)
 	delinquencyService.Start()
 	defer delinquencyService.Stop()
 
@@ -216,6 +222,12 @@ func main() {
 	reminderRuleRepo := repository.NewReminderRulePostgresRepository(pgDB)
 	reminderRuleService := service.NewReminderRuleService(reminderRuleRepo, chargeRepo)
 	reminderRuleService.SetChargeService(chargeService)
+	// Issue #446 — wire the collection repository so the engine pauses
+	// reminders for charges whose Collection já está em NEGOTIATED /
+	// JUDICIAL / GUARANTEE_ACTIVATED. Optional: when nil the engine
+	// behaves exactly like before (covers tenants that ainda não
+	// onboardaram a delinquency engine).
+	reminderRuleService.SetCollectionRepo(collectionRepo)
 	reminderRuleService.Start()
 	defer reminderRuleService.Stop()
 

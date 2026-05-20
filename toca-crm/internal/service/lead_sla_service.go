@@ -18,6 +18,17 @@ import (
 // Exposed as a var (not const) so tests can shorten it.
 var SLAWorkerInterval = 1 * time.Minute
 
+// FirstContactSLAMinutes — janela do SLA de primeiro contato (Issue
+// #427). Default 60min (1h). Var em vez de const para tests poderem
+// encurtar; também customizável via LEAD_FIRST_CONTACT_SLA_MINUTES
+// no ambiente (lido em main.go do toca-crm).
+var FirstContactSLAMinutes = 60
+
+// FirstContactSLABatchLimit — quantos leads o worker processa por
+// tick. Limit defensivo: se acumula muito atraso (deploy quebrado por
+// 1 dia, p.ex.), processa em batches para não saturar event bus.
+var FirstContactSLABatchLimit = int64(50)
+
 type LeadSLAService struct {
 	leadRepo     lead.Repository
 	rouletteRepo lead.RouletteRepository
@@ -243,3 +254,122 @@ type LeadEscalatedEvent struct {
 func (e LeadEscalatedEvent) EventID() string      { return e.LeadID }
 func (e LeadEscalatedEvent) Name() string         { return "lead.escalated" }
 func (e LeadEscalatedEvent) Payload() interface{} { return e }
+
+// ──────────────────── #427 First Contact SLA ────────────────────
+
+// LeadFirstContactSLAViolatedEvent — disparado pelo worker quando um
+// lead atravessa o limite de 1h sem primeiro contato. Consumer no
+// toca-comm notifica gestor + corretor responsável via in-app + email
+// + (se configurado) WhatsApp.
+//
+// Idempotência: marca first_contact_sla_violated_at no lead antes de
+// publicar; reentries do worker não disparam o evento de novo.
+type LeadFirstContactSLAViolatedEvent struct {
+	LeadID           string  `json:"lead_id"`
+	TenantID         string  `json:"tenant_id"`
+	AssignedBrokerID string  `json:"assigned_broker_id,omitempty"`
+	AssignedAt       string  `json:"assigned_at"`   // RFC3339
+	ViolatedAt       string  `json:"violated_at"`   // RFC3339
+	MinutesOverdue   int     `json:"minutes_overdue"`
+	SLAMinutes       int     `json:"sla_minutes"`
+}
+
+func (e LeadFirstContactSLAViolatedEvent) EventID() string { return e.LeadID + ":fc_sla" }
+func (e LeadFirstContactSLAViolatedEvent) Name() string {
+	return "lead.first_contact_sla_violated"
+}
+func (e LeadFirstContactSLAViolatedEvent) Payload() interface{} { return e }
+
+// CheckFirstContactSLAViolations — varre todos os tenants enabled e
+// detecta leads que cruzaram o SLA de primeiro contato. Marca cada
+// lead violador como notificado (first_contact_sla_violated_at) e
+// publica evento. Chamado pelo worker a cada SLAWorkerInterval.
+//
+// Designed para ser independente do CheckSLAViolations existente —
+// roda em paralelo no mesmo tick. Se o evento falhar de publicar,
+// loga warn mas continua (audit + log estruturado servem de fallback).
+func (s *LeadSLAService) CheckFirstContactSLAViolations(ctx context.Context) error {
+	tenantIDs, err := s.rouletteRepo.ListEnabledTenantIDs(ctx)
+	if err != nil {
+		return err
+	}
+
+	cutoff := time.Now().Add(-time.Duration(FirstContactSLAMinutes) * time.Minute)
+	for _, tenantID := range tenantIDs {
+		tenantCtx := pkgctx.WithTenantID(ctx, tenantID)
+		leads, err := s.leadRepo.ListFirstContactSLABreaches(tenantCtx, tenantID, cutoff, FirstContactSLABatchLimit)
+		if err != nil {
+			logger.Error("sla.first_contact list failed", "tenant_id", tenantID, "error", err.Error())
+			continue
+		}
+		for _, l := range leads {
+			now := time.Now()
+			l.FirstContactSLAViolatedAt = &now
+			if err := s.leadRepo.Update(tenantCtx, l); err != nil {
+				logger.Warn("sla.first_contact update failed",
+					"tenant_id", tenantID, "lead_id", l.ID, "error", err.Error())
+				continue
+			}
+
+			minutesOverdue := int(now.Sub(l.AssignedAt).Minutes()) - FirstContactSLAMinutes
+			if minutesOverdue < 0 {
+				minutesOverdue = 0
+			}
+			evt := LeadFirstContactSLAViolatedEvent{
+				LeadID:           l.ID,
+				TenantID:         l.TenantID,
+				AssignedBrokerID: l.AssignedBrokerID,
+				AssignedAt:       l.AssignedAt.UTC().Format(time.RFC3339),
+				ViolatedAt:       now.UTC().Format(time.RFC3339),
+				MinutesOverdue:   minutesOverdue,
+				SLAMinutes:       FirstContactSLAMinutes,
+			}
+			metrics.IncRouletteSLAAction(tenantID, "first_contact_violated")
+			if s.eventBus != nil {
+				if err := s.eventBus.PublishReliable(tenantCtx, evt); err != nil {
+					logger.Warn("sla.first_contact publish failed",
+						"event", evt.Name(),
+						"tenant_id", l.TenantID,
+						"lead_id", l.ID,
+						"error", err.Error())
+				}
+			}
+			if s.auditRepo != nil {
+				_ = s.auditRepo.Create(tenantCtx, &lead.RouletteAuditEntry{
+					ID:       uuid.New().String(),
+					TenantID: tenantID,
+					ActorID:  "system",
+					Action:   "lead.first_contact_sla_violated",
+					TargetID: l.ID,
+					Diff: map[string]interface{}{
+						"sla_minutes":     FirstContactSLAMinutes,
+						"minutes_overdue": minutesOverdue,
+						"broker_id":       l.AssignedBrokerID,
+					},
+					CreatedAt: now,
+				})
+			}
+		}
+	}
+	return nil
+}
+
+// RunFirstContactSLAWorker — goroutine paralela ao RunSLAWorker, com
+// o mesmo tick. Mantemos separadas as duas verificações (timer da
+// roleta vs. SLA primeiro contato) porque o SLA da roleta filtra por
+// status PENDING_ACCEPTANCE e tier-aware, enquanto o primeiro contato
+// é global e baseado em assigned_at.
+func (s *LeadSLAService) RunFirstContactSLAWorker(ctx context.Context) {
+	ticker := time.NewTicker(SLAWorkerInterval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			if err := s.CheckFirstContactSLAViolations(ctx); err != nil && !errors.Is(err, context.Canceled) {
+				logger.Error("sla.first_contact_check failed", "error", err.Error())
+			}
+		}
+	}
+}

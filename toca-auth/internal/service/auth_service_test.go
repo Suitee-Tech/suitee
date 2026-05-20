@@ -10,6 +10,7 @@ import (
 	"github.com/oginoino/toca-auth/internal/app"
 	"github.com/oginoino/toca-auth/internal/domain/account"
 	"github.com/oginoino/toca-auth/internal/domain/auth"
+	"github.com/oginoino/toca-auth/internal/domain/user"
 	supabaseauth "github.com/oginoino/toca-auth/internal/infrastructure/supabase"
 	"github.com/oginoino/toca/pkg/events"
 )
@@ -432,5 +433,113 @@ func TestIsPhoneAvailable(t *testing.T) {
 				t.Fatalf("got %v, want %v", got, tc.want)
 			}
 		})
+	}
+}
+
+// ─────────────────── #463 UpdateUserInfo banking ───────────────────
+
+// capturingAccountRepo persiste updates de fato (override do no-op da
+// fakeAccountRepo) para que os testes de banking possam ler de volta
+// o estado pós-Update.
+type capturingAccountRepo struct {
+	fakeAccountRepo
+	updateCalled int
+}
+
+func (r *capturingAccountRepo) Update(ctx context.Context, acc *account.Account) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.byID == nil {
+		r.byID = map[string]*account.Account{}
+	}
+	r.byID[acc.ID] = acc
+	r.updateCalled++
+	return nil
+}
+
+func TestUpdateUserInfo_PersistsBanking(t *testing.T) {
+	ctx := context.Background()
+	accRepo := &capturingAccountRepo{}
+	accRepo.byID = map[string]*account.Account{
+		"acc1": {
+			ID:         "acc1",
+			Individual: &user.User{ID: "acc1", FirstName: "Ana", LastName: "Silva", Email: "ana@x.com"},
+		},
+	}
+	svc := newTestAuthService(accRepo, &fakeCredentialRepo{}, &fakeSupabase{})
+
+	banking := &user.BankingInfo{
+		BankCode:    "341",
+		BankName:    "Itaú",
+		Agency:      "1234",
+		Account:     "56789",
+		AccountType: user.BankAccountTypeChecking,
+		PixKeyType:  user.PixKeyTypeEmail,
+		PixKey:      "ana@x.com",
+	}
+
+	err := svc.UpdateUserInfo(ctx, "acc1", map[string]interface{}{
+		"individual.banking": banking,
+	})
+	if err != nil {
+		t.Fatalf("UpdateUserInfo: %v", err)
+	}
+	if accRepo.updateCalled != 1 {
+		t.Errorf("expected 1 Update call, got %d", accRepo.updateCalled)
+	}
+	got := accRepo.byID["acc1"].Individual.Banking
+	if got.BankCode != "341" || got.PixKey != "ana@x.com" {
+		t.Errorf("banking not persisted: %+v", got)
+	}
+}
+
+func TestUpdateUserInfo_RejectsInvalidBanking(t *testing.T) {
+	ctx := context.Background()
+	accRepo := &capturingAccountRepo{}
+	accRepo.byID = map[string]*account.Account{
+		"acc1": {ID: "acc1", Individual: &user.User{ID: "acc1", FirstName: "Ana", LastName: "Silva", Email: "ana@x.com"}},
+	}
+	svc := newTestAuthService(accRepo, &fakeCredentialRepo{}, &fakeSupabase{})
+
+	// PIX type CPF + chave inválida → service rejeita mesmo se caller
+	// bypassar o handler (defesa em profundidade).
+	banking := &user.BankingInfo{
+		PixKeyType: user.PixKeyTypeCPF,
+		PixKey:     "111.111.111-11",
+	}
+	err := svc.UpdateUserInfo(ctx, "acc1", map[string]interface{}{
+		"individual.banking": banking,
+	})
+	if err == nil {
+		t.Fatal("expected validation error from service")
+	}
+	if accRepo.updateCalled != 0 {
+		t.Errorf("Update should NOT be called on invalid banking; got %d", accRepo.updateCalled)
+	}
+}
+
+func TestUpdateUserInfo_AllowsPartialUpdateWithoutBanking(t *testing.T) {
+	// UpdateUserInfo continua atualizando firstname etc. quando
+	// banking não está no updates map (compat com chamadas legacy).
+	ctx := context.Background()
+	accRepo := &capturingAccountRepo{}
+	accRepo.byID = map[string]*account.Account{
+		"acc1": {ID: "acc1", Individual: &user.User{ID: "acc1", FirstName: "Ana", LastName: "Silva", Email: "ana@x.com"}},
+	}
+	svc := newTestAuthService(accRepo, &fakeCredentialRepo{}, &fakeSupabase{})
+
+	err := svc.UpdateUserInfo(ctx, "acc1", map[string]interface{}{
+		"individual.firstname": "Mariana",
+	})
+	if err != nil {
+		t.Fatalf("UpdateUserInfo: %v", err)
+	}
+	got := accRepo.byID["acc1"].Individual
+	if got.FirstName != "Mariana" {
+		t.Errorf("expected firstname updated, got %q", got.FirstName)
+	}
+	// Banking nem foi mexido.
+	if !got.Banking.IsEmpty() {
+		t.Errorf("banking should remain empty, got %+v", got.Banking)
 	}
 }

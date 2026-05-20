@@ -24,6 +24,7 @@ import { useCRM, AuditLogEntry } from "../context/CRMContext";
 import { ExpandableSidePanel } from "./ExpandableSidePanel";
 import { Button } from "./ui/button";
 import { apiLeadStatusToLeadStatus } from "../lib/leads/mappers";
+import { maskAuditValue } from "../utils/pii-mask";
 import { dealAuditLogQueryKey, fetchDealAuditLog } from "../queries/deals";
 import type { DealAuditLogEntry } from "../services/deal.service";
 
@@ -75,6 +76,10 @@ const ENTITY_TYPE_LABELS: Record<AuditLogEntry['entityType'], { label: string; c
  ticket: { label: 'Ticket', color: 'text-orange-700', bg: 'bg-orange-50' },
  property: { label: 'Imovel', color: 'text-green-700', bg: 'bg-green-50' },
  deal: { label: 'Negociacao', color: 'text-pink-700', bg: 'bg-pink-50' },
+ lead: { label: 'Lead', color: 'text-amber-700', bg: 'bg-amber-50' },
+ roulette_config: { label: 'Config Roleta', color: 'text-yellow-700', bg: 'bg-yellow-50' },
+ auth: { label: 'Autenticacao', color: 'text-slate-700', bg: 'bg-slate-50' },
+ setting: { label: 'Configuracao', color: 'text-stone-700', bg: 'bg-stone-50' },
 };
 
 const dealStatusLabels: Record<string, string> = {
@@ -693,16 +698,16 @@ export function AuditTrailPanel({ entityId, entityLabel, entityType, onClose }: 
  {ch.oldValue ? (
  <>
  <span className="px-2 py-0.5 bg-status-critical-soft text-status-critical rounded border border-status-critical/20 font-medium line-through">
- {formatAuditValue(ch.field, ch.oldValue)}
+ {maskAuditValue(ch.field, formatAuditValue(ch.field, ch.oldValue))}
  </span>
  <ArrowRight className="w-3 h-3 text-muted-foreground flex-shrink-0" />
  <span className="px-2 py-0.5 bg-status-ok-soft text-status-ok rounded border border-status-ok/20 font-medium">
- {formatAuditValue(ch.field, ch.newValue)}
+ {maskAuditValue(ch.field, formatAuditValue(ch.field, ch.newValue))}
  </span>
  </>
  ) : (
  <span className="px-2 py-0.5 bg-status-ok-soft text-status-ok rounded border border-status-ok/20 font-medium">
- {formatAuditValue(ch.field, ch.newValue)}
+ {maskAuditValue(ch.field, formatAuditValue(ch.field, ch.newValue))}
  </span>
  )}
  </div>

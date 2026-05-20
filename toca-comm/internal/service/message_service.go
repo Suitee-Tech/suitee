@@ -119,6 +119,78 @@ func (s *MessageService) EnsureChannelForDeal(ctx context.Context, tenantID, dea
 	return ch, nil
 }
 
+// EnsureChannelForSupport — Issue #452. Cria (ou retorna existente) um
+// canal de suporte vinculado a um contrato. Disparado automaticamente
+// no consumer de `deal.contract.signed`: o cliente acabou de assinar,
+// queremos um canal aberto onde ele consiga falar com a plataforma sem
+// precisar criar nada manualmente.
+//
+// Idempotência: usa GetChannelByReference (refType="contract") como
+// chave de unicidade. Eventos redelivered não duplicam o canal — o
+// índice é refID+refType na tabela. Quando já existe, faz merge dos
+// participants (mesma lógica do EnsureChannelForDeal) para o caso de
+// callbacks com participantes diferentes (cliente principal + fiador,
+// p.ex.).
+//
+// CreatedBy = "system" porque a operação parte do consumer, não de um
+// usuário. Esse é o mesmo marcador usado por EnsureChannelForDeal.
+func (s *MessageService) EnsureChannelForSupport(ctx context.Context, tenantID, contractID string, participants []string) (*message.Channel, error) {
+	if tenantID == "" || contractID == "" {
+		return nil, errors.New("tenantID and contractID are required")
+	}
+
+	if existing, err := s.repo.GetChannelByReference(ctx, tenantID, contractID, "contract"); err == nil && existing != nil {
+		// Merge participants idempotentemente — o caller pode mandar uma
+		// lista maior em redeliveries (ex.: fiador adicionado depois).
+		current := make(map[string]bool, len(existing.Participants))
+		for _, p := range existing.Participants {
+			current[p] = true
+		}
+		updated := false
+		for _, p := range participants {
+			if p == "" || current[p] {
+				continue
+			}
+			existing.Participants = append(existing.Participants, p)
+			current[p] = true
+			updated = true
+		}
+		if updated {
+			_ = s.repo.UpdateChannelParticipants(ctx, existing.ID, existing.Participants)
+		}
+		return existing, nil
+	}
+
+	// Dedup participants antes de salvar — payload pode trazer ids
+	// repetidos (mesmo cliente listado como signer e como contato).
+	dedupParticipants := make([]string, 0, len(participants))
+	seen := make(map[string]bool, len(participants))
+	for _, p := range participants {
+		if p == "" || seen[p] {
+			continue
+		}
+		seen[p] = true
+		dedupParticipants = append(dedupParticipants, p)
+	}
+
+	name := "Suporte Contrato " + contractID
+	ch := message.NewChannel(tenantID, name, message.ChannelTypeSupport, "system", dedupParticipants)
+	ch.EntityID = contractID
+	ch.EntityType = "contract"
+
+	if err := s.repo.CreateChannel(ctx, ch); err != nil {
+		return nil, err
+	}
+
+	// Broadcast para os participantes em real-time: o canal de suporte
+	// aparece imediatamente na lista do cliente sem precisar refetch.
+	if s.hub != nil && len(ch.Participants) > 0 {
+		s.hub.BroadcastEvent(tenantID, ch.Participants, "channel_created", ch)
+	}
+
+	return ch, nil
+}
+
 func (s *MessageService) ListChannelsByParticipant(ctx context.Context, accountID string) ([]*message.Channel, error) {
 	return s.repo.ListChannelsByParticipant(ctx, accountID)
 }

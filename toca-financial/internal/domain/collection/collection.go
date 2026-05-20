@@ -1,6 +1,8 @@
 package collection
 
 import (
+	"regexp"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -48,8 +50,14 @@ type Collection struct {
 	NegotiatedAmount *float64   `json:"negotiated_amount,omitempty" bson:"negotiated_amount,omitempty"`
 	NegotiatedDate   *time.Time `json:"negotiated_date,omitempty" bson:"negotiated_date,omitempty"`
 	Notes            string     `json:"notes,omitempty" bson:"notes,omitempty"`
-	CreatedAt        time.Time  `json:"created_at" bson:"created_at"`
-	UpdatedAt        time.Time  `json:"updated_at" bson:"updated_at"`
+	// Judicial — metadados do processo judicial, presente quando a
+	// cobrança escalou para JUDICIAL (#448). Embutido no metadata JSONB.
+	Judicial *JudicialProcess `json:"judicial,omitempty" bson:"judicial,omitempty"`
+	// Guarantee — registro do acionamento da garantia locatícia,
+	// presente quando a cobrança escalou para GUARANTEE_ACTIVATED (#447).
+	Guarantee *GuaranteeActivation `json:"guarantee,omitempty" bson:"guarantee,omitempty"`
+	CreatedAt time.Time            `json:"created_at" bson:"created_at"`
+	UpdatedAt time.Time            `json:"updated_at" bson:"updated_at"`
 }
 
 // AddCharge adds a charge ID to the collection if not already present
@@ -86,4 +94,146 @@ func New(contractID, debtorID, debtorName, tenantID string, totalDebt float64, d
 		CreatedAt:   now,
 		UpdatedAt:   now,
 	}
+}
+
+// ── Processo Judicial (#448) ──
+
+// JudicialStatus — andamento da ação de cobrança no tribunal.
+type JudicialStatus string
+
+const (
+	JudicialStatusEmTramite            JudicialStatus = "EM_TRAMITE"
+	JudicialStatusAcordo               JudicialStatus = "ACORDO"
+	JudicialStatusSentencaProcedente   JudicialStatus = "SENTENCA_PROCEDENTE"
+	JudicialStatusSentencaImprocedente JudicialStatus = "SENTENCA_IMPROCEDENTE"
+	JudicialStatusArquivado            JudicialStatus = "ARQUIVADO"
+)
+
+// ValidJudicialStatus reporta se s é um JudicialStatus reconhecido.
+func ValidJudicialStatus(s JudicialStatus) bool {
+	switch s {
+	case JudicialStatusEmTramite, JudicialStatusAcordo,
+		JudicialStatusSentencaProcedente, JudicialStatusSentencaImprocedente,
+		JudicialStatusArquivado:
+		return true
+	}
+	return false
+}
+
+// Lawyer — advogado responsável pela ação de cobrança.
+type Lawyer struct {
+	Name  string `json:"name" bson:"name"`
+	OAB   string `json:"oab,omitempty" bson:"oab,omitempty"`
+	Email string `json:"email,omitempty" bson:"email,omitempty"`
+	Phone string `json:"phone,omitempty" bson:"phone,omitempty"`
+}
+
+// JudicialProcess — metadados do processo judicial aberto quando a
+// cobrança escala para JUDICIAL (#448). Relação 1:1 com a Collection;
+// embutido no metadata JSONB, sem tabela própria — consistente com o
+// padrão de persistência de financial.collections.
+type JudicialProcess struct {
+	// CaseNumber — número único do processo no padrão CNJ
+	// (NNNNNNN-DD.AAAA.J.TR.OOOO). Validar com ValidateCNJ.
+	CaseNumber  string         `json:"case_number" bson:"case_number"`
+	Court       string         `json:"court" bson:"court"` // vara / comarca
+	Lawyer      Lawyer         `json:"lawyer" bson:"lawyer"`
+	ClaimValue  float64        `json:"claim_value" bson:"claim_value"` // valor da causa
+	Status      JudicialStatus `json:"status" bson:"status"`
+	NextHearing *time.Time     `json:"next_hearing,omitempty" bson:"next_hearing,omitempty"`
+	Notes       string         `json:"notes,omitempty" bson:"notes,omitempty"`
+	CreatedAt   time.Time      `json:"created_at" bson:"created_at"`
+	UpdatedAt   time.Time      `json:"updated_at" bson:"updated_at"`
+}
+
+var cnjPattern = regexp.MustCompile(`^\d{7}-\d{2}\.\d{4}\.\d\.\d{2}\.\d{4}$`)
+
+// ValidateCNJ confere se s é um número de processo no formato unificado
+// do CNJ. Aceita tanto a forma com máscara (NNNNNNN-DD.AAAA.J.TR.OOOO)
+// quanto 20 dígitos sem máscara — em ambos os casos o número tem
+// exatamente 20 dígitos (Resolução CNJ 65/2008).
+func ValidateCNJ(s string) bool {
+	s = strings.TrimSpace(s)
+	if cnjPattern.MatchString(s) {
+		return true
+	}
+	// Sem máscara: exatamente 20 dígitos, nada mais.
+	digits := 0
+	for _, r := range s {
+		if r < '0' || r > '9' {
+			return false
+		}
+		digits++
+	}
+	return digits == 20
+}
+
+// ── Acionamento de Garantia (#447) ──
+
+// GuaranteeType — modalidade da garantia locatícia acionada.
+type GuaranteeType string
+
+const (
+	GuaranteeTypeSeguroFianca GuaranteeType = "SEGURO_FIANCA"
+	GuaranteeTypeFiador       GuaranteeType = "FIADOR"
+	GuaranteeTypeCaucao       GuaranteeType = "CAUCAO"
+)
+
+// ValidGuaranteeType reporta se t é uma modalidade de garantia conhecida.
+func ValidGuaranteeType(t GuaranteeType) bool {
+	switch t {
+	case GuaranteeTypeSeguroFianca, GuaranteeTypeFiador, GuaranteeTypeCaucao:
+		return true
+	}
+	return false
+}
+
+// GuaranteeActivationStatus — estágio do acionamento da garantia.
+type GuaranteeActivationStatus string
+
+const (
+	GuaranteeStatusRequested GuaranteeActivationStatus = "REQUESTED" // acionamento aberto
+	GuaranteeStatusAccepted  GuaranteeActivationStatus = "ACCEPTED"  // garantidor aceitou
+	GuaranteeStatusRejected  GuaranteeActivationStatus = "REJECTED"  // acionamento recusado
+	GuaranteeStatusPaid      GuaranteeActivationStatus = "PAID"      // valor recuperado
+	GuaranteeStatusCancelled GuaranteeActivationStatus = "CANCELLED" // acionamento cancelado
+)
+
+// ValidGuaranteeActivationStatus reporta se s é um status reconhecido.
+func ValidGuaranteeActivationStatus(s GuaranteeActivationStatus) bool {
+	switch s {
+	case GuaranteeStatusRequested, GuaranteeStatusAccepted, GuaranteeStatusRejected,
+		GuaranteeStatusPaid, GuaranteeStatusCancelled:
+		return true
+	}
+	return false
+}
+
+// IsTerminal reporta se o acionamento chegou a um estado final — não há
+// mais transições de status esperadas.
+func (s GuaranteeActivationStatus) IsTerminal() bool {
+	switch s {
+	case GuaranteeStatusAccepted, GuaranteeStatusRejected, GuaranteeStatusPaid, GuaranteeStatusCancelled:
+		return true
+	}
+	return false
+}
+
+// GuaranteeActivation — registro do acionamento da garantia locatícia,
+// disparado quando a inadimplência ultrapassa o limite (#447). Relação
+// 1:1 com a Collection; embutido no metadata JSONB, sem tabela própria.
+type GuaranteeActivation struct {
+	Type   GuaranteeType             `json:"type" bson:"type"`
+	Amount float64                   `json:"amount" bson:"amount"` // valor acionado
+	Reason string                    `json:"reason,omitempty" bson:"reason,omitempty"`
+	Status GuaranteeActivationStatus `json:"status" bson:"status"`
+	// InsurerName / InsurerProtocol / InsurerResponse — preenchidos
+	// quando a garantia é Seguro Fiança (o adaptador da seguradora
+	// responde com protocolo). Para Fiador/Caução ficam vazios.
+	InsurerName     string     `json:"insurer_name,omitempty" bson:"insurer_name,omitempty"`
+	InsurerProtocol string     `json:"insurer_protocol,omitempty" bson:"insurer_protocol,omitempty"`
+	InsurerResponse string     `json:"insurer_response,omitempty" bson:"insurer_response,omitempty"`
+	RequestedAt     time.Time  `json:"requested_at" bson:"requested_at"`
+	ResolvedAt      *time.Time `json:"resolved_at,omitempty" bson:"resolved_at,omitempty"`
+	UpdatedAt       time.Time  `json:"updated_at" bson:"updated_at"`
 }

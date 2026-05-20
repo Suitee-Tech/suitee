@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/oginoino/toca/pkg/clients"
+	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/events/contracts"
 	"github.com/oginoino/toca/toca-financial/internal/domain/charge"
@@ -43,6 +44,7 @@ type DelinquencyService struct {
 	eventBus       events.EventBus
 	config         DelinquencyConfig
 	dealClient     contractRateLookup
+	db             *database.PostgresDB // opcional: habilita distributed lock no tick (#445)
 
 	stopCh  chan struct{}
 	mu      sync.Mutex
@@ -61,6 +63,16 @@ type contractRateLookup interface {
 // the lookup can simply skip this call and the global config keeps applying.
 func (s *DelinquencyService) SetDealClient(dc contractRateLookup) {
 	s.dealClient = dc
+}
+
+// WithDB wires the Postgres pool used by Start() para coordenar
+// múltiplas instâncias via pg_try_advisory_lock (#445). Sem isso, em
+// um deploy com 2+ pods, cada tick processaria os mesmos charges e
+// duplicaria fees + collections. Quando db é nil o lock é skipado
+// (modo legacy single-instance — útil para dev/test).
+func (s *DelinquencyService) WithDB(db *database.PostgresDB) *DelinquencyService {
+	s.db = db
+	return s
 }
 
 // rateForCharge returns the late-fee and monthly-interest percentages that
@@ -138,6 +150,51 @@ func NewDelinquencyService(
 	}
 }
 
+// delinquencyLockKey é a chave do pg_try_advisory_lock que coordena
+// múltiplas instâncias do toca-financial executando o tick da
+// régua de inadimplência simultaneamente (#445). FNV-1a hash do
+// string é estável entre processos e ambientes.
+const delinquencyLockKey = "toca-financial.delinquency.tick"
+
+// runWithLock executa fn protegido por advisory lock quando s.db está
+// wired. Sem db → run direto (modo legacy). Quando outro pod já tem
+// o lock, retorna no-op sem erro (não há nada a fazer).
+//
+// O lock é session-scoped (preso na conn enquanto Releaser não fechar),
+// então mesmo que fn demore minutos o outro pod continua bloqueado.
+// Ao terminar, libera para o próximo tick (que pode ser deste pod ou
+// outro — quem chegar primeiro processa).
+func (s *DelinquencyService) runWithLock(ctx context.Context, label string, fn func(context.Context) (*ProcessResult, error)) (*ProcessResult, error, bool) {
+	if s.db == nil {
+		// Single-instance mode (dev/test): pula o lock.
+		res, err := fn(ctx)
+		return res, err, true
+	}
+
+	lockRes, releaser, err := s.db.TryAdvisoryLock(ctx, delinquencyLockKey)
+	if err != nil {
+		// Lock indisponível por erro de infra — log e degrada para
+		// "pula este tick" (a próxima iteração tenta de novo). Melhor
+		// under-process do que processar concorrentemente sem garantia.
+		log.Printf("[Delinquency Engine] %s: advisory lock error: %v", label, err)
+		return nil, err, false
+	}
+	defer func() {
+		if relErr := releaser.Release(ctx); relErr != nil {
+			log.Printf("[Delinquency Engine] %s: advisory unlock error: %v", label, relErr)
+		}
+	}()
+
+	if !lockRes.Acquired {
+		log.Printf("[Delinquency Engine] %s: skipped — another instance holds the lock (key=%s)",
+			label, lockRes.Key)
+		return nil, nil, false
+	}
+
+	res, err := fn(ctx)
+	return res, err, true
+}
+
 // Start begins the background delinquency processing loop
 func (s *DelinquencyService) Start() {
 	s.mu.Lock()
@@ -151,10 +208,13 @@ func (s *DelinquencyService) Start() {
 	go func() {
 		log.Println("[Delinquency Engine] Started")
 		// Run immediately on start
-		result, err := s.ProcessOverdueCharges(context.Background())
-		if err != nil {
+		result, err, ran := s.runWithLock(context.Background(), "initial", s.ProcessOverdueCharges)
+		switch {
+		case err != nil:
 			log.Printf("[Delinquency Engine] Initial processing error: %v", err)
-		} else {
+		case !ran:
+			// Outra instância pegou o lock primeiro — esperado em multi-pod.
+		default:
 			log.Printf("[Delinquency Engine] Initial run: %d overdue, %d fees, %d collections created",
 				result.ChargesMarkedOverdue, result.LateFessCalculated, result.CollectionsCreated)
 		}
@@ -165,10 +225,13 @@ func (s *DelinquencyService) Start() {
 		for {
 			select {
 			case <-ticker.C:
-				result, err := s.ProcessOverdueCharges(context.Background())
-				if err != nil {
+				result, err, ran := s.runWithLock(context.Background(), "tick", s.ProcessOverdueCharges)
+				switch {
+				case err != nil:
 					log.Printf("[Delinquency Engine] Processing error: %v", err)
-				} else {
+				case !ran:
+					// Skipped (lock contention). Próximo tick tenta de novo.
+				default:
 					log.Printf("[Delinquency Engine] Processed: %d overdue, %d fees, %d collections",
 						result.ChargesMarkedOverdue, result.LateFessCalculated, result.CollectionsCreated)
 				}

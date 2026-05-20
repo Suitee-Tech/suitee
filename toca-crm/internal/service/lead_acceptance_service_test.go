@@ -1,0 +1,221 @@
+package service
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"github.com/oginoino/toca/toca-crm/internal/domain/lead"
+)
+
+// inMemoryAcceptLeadRepo é o mínimo de Lead Repository para os testes —
+// só o que AcceptAssignment/RejectAssignment usa: GetByID + Update.
+type inMemoryAcceptLeadRepo struct {
+	leads map[string]*lead.Lead
+}
+
+func newAcceptRepo(seed ...*lead.Lead) *inMemoryAcceptLeadRepo {
+	r := &inMemoryAcceptLeadRepo{leads: map[string]*lead.Lead{}}
+	for _, l := range seed {
+		r.leads[l.ID] = l
+	}
+	return r
+}
+
+func (r *inMemoryAcceptLeadRepo) Create(ctx context.Context, l *lead.Lead) error {
+	r.leads[l.ID] = l
+	return nil
+}
+func (r *inMemoryAcceptLeadRepo) GetByID(ctx context.Context, id string) (*lead.Lead, error) {
+	if l, ok := r.leads[id]; ok {
+		return l, nil
+	}
+	return nil, nil
+}
+func (r *inMemoryAcceptLeadRepo) GetByEmail(ctx context.Context, tenantID, email string) (*lead.Lead, error) {
+	return nil, nil
+}
+func (r *inMemoryAcceptLeadRepo) GetByPhone(ctx context.Context, tenantID, phone string) (*lead.Lead, error) {
+	return nil, nil
+}
+func (r *inMemoryAcceptLeadRepo) GetByDisplayID(ctx context.Context, tenantID, displayID string) (*lead.Lead, error) {
+	return nil, nil
+}
+func (r *inMemoryAcceptLeadRepo) ListByAccountID(ctx context.Context, tenantID, accountID string, limit int64) ([]*lead.Lead, error) {
+	return nil, nil
+}
+func (r *inMemoryAcceptLeadRepo) Update(ctx context.Context, l *lead.Lead) error {
+	r.leads[l.ID] = l
+	return nil
+}
+func (r *inMemoryAcceptLeadRepo) Patch(ctx context.Context, leadID, tenantID string, expected *lead.LeadExpectedVersion, updates map[string]interface{}) (*lead.Lead, bool, error) {
+	return nil, false, nil
+}
+func (r *inMemoryAcceptLeadRepo) AssignBrokerIfUnassigned(ctx context.Context, leadID, tenantID, brokerID, details string) (bool, error) {
+	return false, nil
+}
+func (r *inMemoryAcceptLeadRepo) Delete(ctx context.Context, id string) error { return nil }
+func (r *inMemoryAcceptLeadRepo) List(ctx context.Context, tenantID string, filter lead.LeadFilter) ([]*lead.Lead, int64, error) {
+	return nil, 0, nil
+}
+func (r *inMemoryAcceptLeadRepo) ListUnassigned(ctx context.Context, tenantID string, limit int64) ([]*lead.Lead, error) {
+	return nil, nil
+}
+func (r *inMemoryAcceptLeadRepo) CountUnassigned(ctx context.Context, tenantID string) (int64, error) {
+	return 0, nil
+}
+func (r *inMemoryAcceptLeadRepo) GetStats(ctx context.Context, tenantID, brokerID string) (int64, map[string]int64, float64, error) {
+	return 0, nil, 0, nil
+}
+func (r *inMemoryAcceptLeadRepo) GetActiveLeadCountsByBroker(ctx context.Context, tenantID string, brokerIDs []string) (map[string]int, error) {
+	return nil, nil
+}
+func (r *inMemoryAcceptLeadRepo) ListForSLARedirect(ctx context.Context, tenantID string, statuses []string, maxRetries int, cutoff time.Time, limit int64) ([]*lead.Lead, error) {
+	return nil, nil
+}
+func (r *inMemoryAcceptLeadRepo) ListForFollowupSLA(ctx context.Context, tenantID string, statuses []string, cutoff time.Time, limit int64) ([]*lead.Lead, error) {
+	return nil, nil
+}
+func (r *inMemoryAcceptLeadRepo) ListFirstContactSLABreaches(ctx context.Context, tenantID string, cutoff time.Time, limit int64) ([]*lead.Lead, error) {
+	return nil, nil
+}
+func (r *inMemoryAcceptLeadRepo) ReassignBrokerIfCurrent(ctx context.Context, leadID, tenantID, expectedBrokerID, newBrokerID, tierID, details string) (bool, error) {
+	return false, nil
+}
+
+// pendingLead helper — lead em PENDING_ACCEPTANCE atribuído ao broker
+// passado, com AssignedAt agora-1min.
+func pendingLead(id, tenantID, brokerID string) *lead.Lead {
+	return &lead.Lead{
+		ID:               id,
+		TenantID:         tenantID,
+		Name:             "Test Lead",
+		Email:            "test@example.com",
+		Status:           lead.LeadStatusPendingAcceptance,
+		AssignedBrokerID: brokerID,
+		AssignedAt:       time.Now().Add(-1 * time.Minute),
+		ExpiresAt:        time.Now().Add(4 * time.Minute),
+	}
+}
+
+func newAcceptTestService(repo lead.Repository) *LeadService {
+	return &LeadService{
+		repo:          repo,
+		bootstrapping: map[string]bool{},
+	}
+}
+
+func TestAcceptAssignment_Success(t *testing.T) {
+	ctx := context.Background()
+	l := pendingLead("lead-1", "tenant-A", "broker-1")
+	repo := newAcceptRepo(l)
+	svc := newAcceptTestService(repo)
+
+	out, err := svc.AcceptAssignment(ctx, "lead-1", "broker-1")
+	if err != nil {
+		t.Fatalf("expected success, got error: %v", err)
+	}
+	if out.Status != lead.LeadStatusContacted {
+		t.Errorf("expected status CONTACTED, got %q", out.Status)
+	}
+	if !out.ExpiresAt.IsZero() {
+		t.Errorf("expected ExpiresAt to be zeroed, got %v", out.ExpiresAt)
+	}
+	if out.AssignedBrokerID != "broker-1" {
+		t.Errorf("AssignedBrokerID should be preserved, got %q", out.AssignedBrokerID)
+	}
+}
+
+func TestAcceptAssignment_WrongBroker(t *testing.T) {
+	ctx := context.Background()
+	l := pendingLead("lead-1", "tenant-A", "broker-A")
+	repo := newAcceptRepo(l)
+	svc := newAcceptTestService(repo)
+
+	_, err := svc.AcceptAssignment(ctx, "lead-1", "broker-B")
+	if err == nil {
+		t.Fatal("expected error when wrong broker accepts, got nil")
+	}
+	if err.Error() != "lead is not assigned to caller" {
+		t.Errorf("unexpected error message: %q", err.Error())
+	}
+	// Sanity: lead status not mutated.
+	got, _ := repo.GetByID(ctx, "lead-1")
+	if got.Status != lead.LeadStatusPendingAcceptance {
+		t.Errorf("status should remain PENDING after failed accept, got %q", got.Status)
+	}
+}
+
+func TestAcceptAssignment_NotPending(t *testing.T) {
+	ctx := context.Background()
+	l := pendingLead("lead-1", "tenant-A", "broker-1")
+	l.Status = lead.LeadStatusContacted
+	repo := newAcceptRepo(l)
+	svc := newAcceptTestService(repo)
+
+	_, err := svc.AcceptAssignment(ctx, "lead-1", "broker-1")
+	if err == nil {
+		t.Fatal("expected error when status != PENDING, got nil")
+	}
+}
+
+func TestAcceptAssignment_NotFound(t *testing.T) {
+	ctx := context.Background()
+	repo := newAcceptRepo()
+	svc := newAcceptTestService(repo)
+
+	_, err := svc.AcceptAssignment(ctx, "lead-missing", "broker-1")
+	if err == nil || err.Error() != "lead not found" {
+		t.Errorf("expected 'lead not found', got %v", err)
+	}
+}
+
+func TestRejectAssignment_Success(t *testing.T) {
+	ctx := context.Background()
+	l := pendingLead("lead-1", "tenant-A", "broker-1")
+	repo := newAcceptRepo(l)
+	svc := newAcceptTestService(repo)
+
+	out, err := svc.RejectAssignment(ctx, "lead-1", "broker-1", "sem capacity")
+	if err != nil {
+		t.Fatalf("expected success, got error: %v", err)
+	}
+	if out.Status != lead.LeadStatusNew {
+		t.Errorf("expected status NEW after reject, got %q", out.Status)
+	}
+	if out.AssignedBrokerID != "" {
+		t.Errorf("expected assigned_broker_id cleared, got %q", out.AssignedBrokerID)
+	}
+	// AssignedAt PRESERVADO para métricas históricas (RouletteHistory).
+	if out.AssignedAt.IsZero() {
+		t.Errorf("AssignedAt should be preserved for historical metrics")
+	}
+}
+
+func TestRejectAssignment_MissingReason(t *testing.T) {
+	ctx := context.Background()
+	l := pendingLead("lead-1", "tenant-A", "broker-1")
+	repo := newAcceptRepo(l)
+	svc := newAcceptTestService(repo)
+
+	_, err := svc.RejectAssignment(ctx, "lead-1", "broker-1", "")
+	if err == nil || err.Error() != "reason is required for reject" {
+		t.Errorf("expected 'reason is required', got %v", err)
+	}
+	got, _ := repo.GetByID(ctx, "lead-1")
+	if got.Status != lead.LeadStatusPendingAcceptance {
+		t.Error("status should remain PENDING when reject is rejected")
+	}
+}
+
+func TestRejectAssignment_WrongBroker(t *testing.T) {
+	ctx := context.Background()
+	l := pendingLead("lead-1", "tenant-A", "broker-A")
+	repo := newAcceptRepo(l)
+	svc := newAcceptTestService(repo)
+
+	_, err := svc.RejectAssignment(ctx, "lead-1", "broker-B", "qualquer")
+	if err == nil || err.Error() != "lead is not assigned to caller" {
+		t.Errorf("expected guard violation, got %v", err)
+	}
+}

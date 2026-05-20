@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -193,6 +194,78 @@ func (h *LeadHandler) Update(c *gin.Context) {
 
 func (h *LeadHandler) Patch(c *gin.Context) {
 	h.applyLeadPatch(c)
+}
+
+// RegisterFirstContact godoc
+// @Summary      Registrar primeiro contato com o lead (#427)
+// @Description  Marca FirstContactAt = now() e transita status para
+// @Description  CONTACTED quando aplicável. Idempotente — chamadas
+// @Description  subsequentes retornam o lead com o timestamp original.
+// @Tags         leads
+// @Produce      json
+// @Security     BearerAuth
+// @Param        id path string true "Lead ID"
+// @Success      200 {object} response.Response{data=lead.Lead}
+// @Failure      404 {object} response.Response
+// @Router       /leads/{id}/first-contact [post]
+func (h *LeadHandler) RegisterFirstContact(c *gin.Context) {
+	leadID := c.Param("id")
+	l, registered, err := h.service.RegisterFirstContact(c.Request.Context(), leadID)
+	if err != nil {
+		if err.Error() == "lead not found" {
+			response.NotFound(c, err.Error())
+			return
+		}
+		response.InternalServerError(c, err.Error())
+		return
+	}
+	msg := "Primeiro contato registrado"
+	if !registered {
+		msg = "Primeiro contato já havia sido registrado anteriormente"
+	}
+	response.Success(c, msg, l)
+}
+
+// DisqualifyLeadRequest — corpo de POST /leads/:id/disqualify (#429). O
+// motivo é obrigatório (vai pro histórico do lead e pro audit trail).
+type DisqualifyLeadRequest struct {
+	Reason string `json:"reason" binding:"required"`
+}
+
+// Disqualify godoc
+// @Summary      Disqualify lead
+// @Description  Marks a lead as DISQUALIFIED with a mandatory reason, recorded in the lead history and audit trail
+// @Tags         leads
+// @Accept       json
+// @Produce      json
+// @Security     BearerAuth
+// @Param        id path string true "Lead ID"
+// @Param        request body handlers.DisqualifyLeadRequest true "Disqualify Lead Request"
+// @Success      200  {object}  response.Response{data=lead.Lead}
+// @Failure      400  {object}  response.Response
+// @Failure      404  {object}  response.Response
+// @Failure      500  {object}  response.Response
+// @Router       /leads/{id}/disqualify [post]
+func (h *LeadHandler) Disqualify(c *gin.Context) {
+	leadID := c.Param("id")
+
+	var req DisqualifyLeadRequest
+	if !validation.BindJSON(c, &req) {
+		return
+	}
+
+	actor, _ := context.GetAccountID(c.Request.Context())
+	l, err := h.service.Disqualify(c.Request.Context(), leadID, req.Reason, actor)
+	if err != nil {
+		if err.Error() == "lead not found" {
+			response.NotFound(c, err.Error())
+			return
+		}
+		response.InternalServerError(c, err.Error())
+		return
+	}
+
+	response.Success(c, "Lead desqualificado", l)
 }
 
 // formatLeadETag renders a weak ETag combining the monotonic updated_seq with
@@ -1170,4 +1243,159 @@ func (h *LeadHandler) ConvertToClient(c *gin.Context) {
 	}
 
 	response.Success(c, "Lead converted to client successfully", dto.MapLeadToDTO(l))
+}
+
+// RejectAssignmentRequest é o body de POST /leads/:id/reject-assignment.
+// Reason é obrigatório — usado pelo admin para auditar comportamento da
+// roleta (sem capacity? especialidade errada? conflito de interesse?).
+type RejectAssignmentRequest struct {
+	Reason string `json:"reason" binding:"required,min=2,max=500"`
+}
+
+// AcceptAssignment godoc
+//
+// @Summary      Accept lead assignment (broker accepts roulette lead)
+// @Description  Broker accepts a lead assigned by the roulette. Lead must be in PENDING_ACCEPTANCE; broker_id from JWT must match assigned_broker_id. Lead transitions to CONTACTED.
+// @Tags         leads
+// @Accept       json
+// @Produce      json
+// @Security     BearerAuth
+// @Param        id path string true "Lead ID"
+// @Success      200  {object}  response.Response{data=lead.Lead}
+// @Failure      400  {object}  response.Response
+// @Failure      403  {object}  response.Response  "lead is not assigned to caller"
+// @Failure      404  {object}  response.Response  "lead not found"
+// @Failure      409  {object}  response.Response  "lead status does not allow acceptance"
+// @Failure      500  {object}  response.Response
+// @Router       /leads/{id}/accept-assignment [post]
+func (h *LeadHandler) AcceptAssignment(c *gin.Context) {
+	id := c.Param("id")
+	// O broker_id vem do JWT (account_id do corretor logado) — não
+	// aceitamos via body para evitar spoofing entre corretores.
+	brokerID, _ := context.GetAccountID(c.Request.Context())
+	if brokerID == "" {
+		response.Forbidden(c, "broker identity required")
+		return
+	}
+
+	l, err := h.service.AcceptAssignment(c.Request.Context(), id, brokerID)
+	if err != nil {
+		msg := err.Error()
+		switch {
+		case msg == "lead not found":
+			response.NotFound(c, msg)
+		case msg == "lead is not assigned" ||
+			msg == "lead is not assigned to caller":
+			response.Forbidden(c, msg)
+		case strings.HasPrefix(msg, "lead status"):
+			response.Conflict(c, msg)
+		default:
+			response.InternalServerError(c, msg)
+		}
+		return
+	}
+
+	response.Success(c, "Lead acceptance recorded", dto.MapLeadToDTO(l))
+}
+
+// RejectAssignment godoc
+//
+// @Summary      Reject lead assignment (broker declines roulette lead)
+// @Description  Broker rejects a lead assigned by the roulette. Reason is required. Lead returns to NEW status and re-enters roulette on next sweep.
+// @Tags         leads
+// @Accept       json
+// @Produce      json
+// @Security     BearerAuth
+// @Param        id path string true "Lead ID"
+// @Param        request body handlers.RejectAssignmentRequest true "Reject reason"
+// @Success      200  {object}  response.Response{data=lead.Lead}
+// @Failure      400  {object}  response.Response  "reason is required"
+// @Failure      403  {object}  response.Response  "lead is not assigned to caller"
+// @Failure      404  {object}  response.Response  "lead not found"
+// @Failure      409  {object}  response.Response  "lead status does not allow rejection"
+// @Failure      500  {object}  response.Response
+// @Router       /leads/{id}/reject-assignment [post]
+func (h *LeadHandler) RejectAssignment(c *gin.Context) {
+	id := c.Param("id")
+	brokerID, _ := context.GetAccountID(c.Request.Context())
+	if brokerID == "" {
+		response.Forbidden(c, "broker identity required")
+		return
+	}
+
+	var req RejectAssignmentRequest
+	if !validation.BindJSON(c, &req) {
+		return
+	}
+
+	l, err := h.service.RejectAssignment(c.Request.Context(), id, brokerID, req.Reason)
+	if err != nil {
+		msg := err.Error()
+		switch {
+		case msg == "lead not found":
+			response.NotFound(c, msg)
+		case msg == "lead is not assigned" ||
+			msg == "lead is not assigned to caller":
+			response.Forbidden(c, msg)
+		case strings.HasPrefix(msg, "lead status"):
+			response.Conflict(c, msg)
+		case msg == "reason is required for reject":
+			response.Error(c, 400, msg)
+		default:
+			response.InternalServerError(c, msg)
+		}
+		return
+	}
+
+	response.Success(c, "Lead rejection recorded", dto.MapLeadToDTO(l))
+}
+
+// GetMatchedProperties godoc
+//
+// @Summary      Match Properties (cruzamento inteligente)
+// @Description  Devolve imóveis disponíveis que batem com as preferências do lead, rankeados por score (faixa de preço, localização, área, quartos). Issue #415.
+// @Tags         leads
+// @Accept       json
+// @Produce      json
+// @Security     BearerAuth
+// @Param        id path string true "Lead ID"
+// @Param        limit query int false "Max matches (default 10, cap 100)"
+// @Success      200  {object}  response.Response{data=[]service.MatchedProperty}
+// @Failure      403  {object}  response.Response  "tenant context required"
+// @Failure      404  {object}  response.Response  "lead not found"
+// @Failure      422  {object}  response.Response  "lead has no preferences"
+// @Failure      500  {object}  response.Response
+// @Router       /leads/{id}/matched-properties [get]
+func (h *LeadHandler) GetMatchedProperties(c *gin.Context) {
+	id := c.Param("id")
+	tenantID, err := context.GetTenantID(c.Request.Context())
+	if err != nil {
+		response.Forbidden(c, "tenant context required")
+		return
+	}
+
+	limit := 10
+	if v := c.Query("limit"); v != "" {
+		if parsed, perr := strconv.Atoi(v); perr == nil {
+			limit = parsed
+		}
+	}
+
+	matches, err := h.service.MatchProperties(c.Request.Context(), tenantID, id, limit)
+	if err != nil {
+		msg := err.Error()
+		switch {
+		case errors.Is(err, service.ErrLeadHasNoPreferences):
+			// 422: dado precisa ser corrigido antes do match fazer sentido.
+			response.UnprocessableEntity(c, msg)
+			return
+		case msg == "lead not found":
+			response.NotFound(c, msg)
+			return
+		}
+		response.InternalServerError(c, msg)
+		return
+	}
+
+	response.Success(c, "Matched properties retrieved", matches)
 }
