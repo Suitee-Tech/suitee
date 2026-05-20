@@ -6,6 +6,7 @@ import (
 	"log"
 	"time"
 
+	"github.com/oginoino/toca/pkg/audit"
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/events/contracts"
 	"github.com/oginoino/toca/toca-financial/internal/domain/collection"
@@ -73,6 +74,19 @@ func (s *CollectionService) UpdateStatus(ctx context.Context, tenantID, id strin
 	if err := s.repo.Update(ctx, c); err != nil {
 		return nil, err
 	}
+
+	audit.Record(ctx, audit.Entry{
+		Action:     "collection.escalated",
+		EntityType: "Collection",
+		EntityID:   c.ID,
+		Before:     map[string]any{"status": string(previous)},
+		After:      map[string]any{"status": string(newStatus)},
+		Metadata: map[string]any{
+			"escalated_by": escalatedBy,
+			"contract_id":  c.ContractID,
+			"total_debt":   c.TotalDebt,
+		},
+	})
 
 	if s.eventBus != nil {
 		evt := contracts.CollectionEscalatedEvent{
