@@ -70,6 +70,8 @@ const PortalProfilePage = withSuspense(lazy(() => import("./pages/PortalProfile"
 const PortalLeadsPage = withSuspense(lazy(() => import("./pages/PortalLeads").then((m) => ({ default: m.PortalLeads }))));
 const PortalNotificationsPage = withSuspense(lazy(() => import("./pages/PortalNotifications").then((m) => ({ default: m.PortalNotifications }))));
 const PortalSupportPage = withSuspense(lazy(() => import("./pages/PortalSupport").then((m) => ({ default: m.PortalSupport }))));
+// Issue #458 — "Declaração para IR" (Informe de Rendimentos) no portal do owner.
+const PortalInformeRendimentosPage = withSuspense(lazy(() => import("./pages/PortalInformeRendimentos").then((m) => ({ default: m.PortalInformeRendimentos }))));
 // Phase 5 — consolidated rentals + owner-facing properties view.
 const PortalRentalsPage = withSuspense(lazy(() => import("./pages/PortalRentals").then((m) => ({ default: m.PortalRentals }))));
 const PortalRentalDetailsPage = withSuspense(lazy(() => import("./pages/PortalRentalDetails").then((m) => ({ default: m.PortalRentalDetails }))));
@@ -106,6 +108,7 @@ export const router = createBrowserRouter([
                 { path: "/portal/deals/:id", Component: PortalDealDetailPage },
                 { path: "/portal/menu", Component: PortalMenuPage },
                 { path: "/portal/finance", Component: PortalFinancePage },
+                { path: "/portal/informe-rendimentos", Component: PortalInformeRendimentosPage },
                 { path: "/portal/buscar", Component: PortalBuscarPage },
                 { path: "/portal/mensagens", Component: PortalMessagesPage },
                 { path: "/portal/chamados", Component: PortalChamadosPage },
