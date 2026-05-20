@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"errors"
 	"strconv"
 	"time"
 
@@ -46,6 +47,21 @@ type AddActionRequest struct {
 	Type        string `json:"type" binding:"required"`
 	Description string `json:"description" binding:"required"`
 	UserID      string `json:"user_id" binding:"required"`
+}
+
+// JudicialProcessRequest — corpo de POST /collections/:id/judicial (#448).
+// O mesmo endpoint cria e atualiza: reenviar atualiza os campos.
+type JudicialProcessRequest struct {
+	CaseNumber  string     `json:"case_number" binding:"required"` // número CNJ
+	Court       string     `json:"court" binding:"required"`       // vara / comarca
+	LawyerName  string     `json:"lawyer_name"`
+	LawyerOAB   string     `json:"lawyer_oab"`
+	LawyerEmail string     `json:"lawyer_email"`
+	LawyerPhone string     `json:"lawyer_phone"`
+	ClaimValue  float64    `json:"claim_value"`
+	Status      string     `json:"status"` // vazio → EM_TRAMITE
+	NextHearing *time.Time `json:"next_hearing,omitempty"`
+	Notes       string     `json:"notes"`
 }
 
 // Create godoc
@@ -253,4 +269,94 @@ func (h *CollectionHandler) AddAction(c *gin.Context) {
 	}
 
 	response.Success(c, "Action added successfully", nil)
+}
+
+// SetJudicial godoc
+// @Summary      Register judicial process
+// @Description  Registers or updates the judicial process metadata of a collection and escalates it to JUDICIAL
+// @Tags         collections
+// @Accept       json
+// @Produce      json
+// @Security     BearerAuth
+// @Param        id path string true "Collection ID"
+// @Param        request body handlers.JudicialProcessRequest true "Judicial Process Request"
+// @Success      200  {object}  response.Response{data=collection.Collection}
+// @Failure      400  {object}  response.Response
+// @Failure      404  {object}  response.Response
+// @Failure      500  {object}  response.Response
+// @Router       /collections/{id}/judicial [post]
+func (h *CollectionHandler) SetJudicial(c *gin.Context) {
+	id := c.Param("id")
+	tenantID, err := context.GetTenantID(c.Request.Context())
+	if err != nil {
+		response.Forbidden(c, "tenant context required")
+		return
+	}
+
+	var req JudicialProcessRequest
+	if !validation.BindJSON(c, &req) {
+		return
+	}
+
+	actor, _ := context.GetAccountID(c.Request.Context())
+	jp := collection.JudicialProcess{
+		CaseNumber: req.CaseNumber,
+		Court:      req.Court,
+		Lawyer: collection.Lawyer{
+			Name:  req.LawyerName,
+			OAB:   req.LawyerOAB,
+			Email: req.LawyerEmail,
+			Phone: req.LawyerPhone,
+		},
+		ClaimValue:  req.ClaimValue,
+		Status:      collection.JudicialStatus(req.Status),
+		NextHearing: req.NextHearing,
+		Notes:       req.Notes,
+	}
+
+	coll, err := h.service.SetJudicialProcess(c.Request.Context(), tenantID, id, jp, actor)
+	if err != nil {
+		switch {
+		case errors.Is(err, service.ErrInvalidJudicial):
+			response.ValidationError(c, err.Error())
+		case err.Error() == "collection not found":
+			response.NotFound(c, err.Error())
+		default:
+			response.InternalServerError(c, err.Error())
+		}
+		return
+	}
+
+	response.Success(c, "Judicial process registered successfully", coll)
+}
+
+// GetJudicial godoc
+// @Summary      Get judicial process
+// @Description  Returns the judicial process metadata of a collection
+// @Tags         collections
+// @Produce      json
+// @Security     BearerAuth
+// @Param        id path string true "Collection ID"
+// @Success      200  {object}  response.Response{data=collection.JudicialProcess}
+// @Failure      404  {object}  response.Response
+// @Router       /collections/{id}/judicial [get]
+func (h *CollectionHandler) GetJudicial(c *gin.Context) {
+	id := c.Param("id")
+	tenantID, err := context.GetTenantID(c.Request.Context())
+	if err != nil {
+		response.Forbidden(c, "tenant context required")
+		return
+	}
+
+	coll, err := h.service.GetByID(c.Request.Context(), tenantID, id)
+	if err != nil {
+		response.NotFound(c, err.Error())
+		return
+	}
+	if coll.Judicial == nil {
+		response.NotFound(c, "no judicial process registered for this collection")
+		return
+	}
+
+	response.Success(c, "Judicial process retrieved successfully", coll.Judicial)
 }
