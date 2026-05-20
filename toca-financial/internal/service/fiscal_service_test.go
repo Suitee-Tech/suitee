@@ -19,6 +19,10 @@ type fiscalRepoStub struct {
 	createdDimob *fiscal.DimobReport
 	savedDimob   *fiscal.DimobReport
 	updatedDimob *fiscal.DimobReport
+
+	existingInformes []*fiscal.Informe
+	createdInformes  []*fiscal.Informe
+	updatedInformes  []*fiscal.Informe
 }
 
 func (f *fiscalRepoStub) CreateDimob(ctx context.Context, d *fiscal.DimobReport) error {
@@ -47,9 +51,24 @@ func (f *fiscalRepoStub) SaveNfse(ctx context.Context, n *fiscal.Nfse) error   {
 func (f *fiscalRepoStub) ListNfse(ctx context.Context, tenantID, status, referenceMonth string, limit, offset int64) ([]*fiscal.Nfse, int64, error) {
 	return nil, 0, nil
 }
-func (f *fiscalRepoStub) CreateInforme(ctx context.Context, i *fiscal.Informe) error { return nil }
-func (f *fiscalRepoStub) SaveInforme(ctx context.Context, i *fiscal.Informe) error   { return nil }
+func (f *fiscalRepoStub) CreateInforme(ctx context.Context, i *fiscal.Informe) error {
+	f.createdInformes = append(f.createdInformes, i)
+	return nil
+}
+func (f *fiscalRepoStub) UpdateInforme(ctx context.Context, i *fiscal.Informe) error {
+	f.updatedInformes = append(f.updatedInformes, i)
+	return nil
+}
+func (f *fiscalRepoStub) SaveInforme(ctx context.Context, i *fiscal.Informe) error { return nil }
 func (f *fiscalRepoStub) ListInformes(ctx context.Context, tenantID string, year int) ([]*fiscal.Informe, error) {
+	return f.existingInformes, nil
+}
+func (f *fiscalRepoStub) GetInformeByID(ctx context.Context, tenantID, id string) (*fiscal.Informe, error) {
+	for _, inf := range f.existingInformes {
+		if inf.ID == id {
+			return inf, nil
+		}
+	}
 	return nil, nil
 }
 func (f *fiscalRepoStub) ListDeadlines(ctx context.Context, tenantID string) ([]*fiscal.FiscalDeadline, error) {
@@ -255,5 +274,119 @@ func TestGenerateDimob_NewReportPersistsViaCreate(t *testing.T) {
 	}
 	if repo.updatedDimob != nil {
 		t.Error("relatório novo não deveria chamar UpdateDimob")
+	}
+}
+
+func TestGenerateInformes_AggregatesByOwner(t *testing.T) {
+	repo := &fiscalRepoStub{}
+	transfers := &transferListerStub{byMonth: map[string][]*transfer.OwnerTransfer{
+		"2025-01": {
+			{OwnerID: "owner-1", GrossRent: 1000, AdminFeeAmount: 100, NetAmount: 900, Status: transfer.StatusProcessed},
+			{OwnerID: "owner-2", GrossRent: 2000, AdminFeeAmount: 200, NetAmount: 1800, Status: transfer.StatusProcessed},
+		},
+		"2025-02": {
+			{OwnerID: "owner-1", GrossRent: 1000, AdminFeeAmount: 100, NetAmount: 900, Status: transfer.StatusApproved},
+		},
+	}}
+	svc := NewFiscalService(repo).WithTransferLister(transfers)
+
+	informes, err := svc.GenerateInformes(context.Background(), "tenant-1", 2025)
+	if err != nil {
+		t.Fatalf("GenerateInformes: %v", err)
+	}
+	if len(informes) != 2 {
+		t.Fatalf("esperava 2 informes (um por owner), veio %d", len(informes))
+	}
+	// Saída ordenada por owner ID: owner-1 vem antes de owner-2.
+	o1 := informes[0]
+	if o1.OwnerID != "owner-1" {
+		t.Fatalf("informe[0] owner = %q, want owner-1", o1.OwnerID)
+	}
+	if o1.TotalGross != 2000 || o1.TotalAdminFee != 200 || o1.TotalNet != 1800 {
+		t.Errorf("owner-1 agregado errado: gross=%v fee=%v net=%v", o1.TotalGross, o1.TotalAdminFee, o1.TotalNet)
+	}
+	if informes[1].OwnerID != "owner-2" || informes[1].TotalGross != 2000 {
+		t.Errorf("owner-2 agregado errado: owner=%q gross=%v", informes[1].OwnerID, informes[1].TotalGross)
+	}
+	if len(repo.createdInformes) != 2 {
+		t.Errorf("esperava 2 informes criados via CreateInforme, veio %d", len(repo.createdInformes))
+	}
+	for _, inf := range informes {
+		if inf.Status != fiscal.InformeStatusReady {
+			t.Errorf("informe %s status = %q, want READY", inf.OwnerID, inf.Status)
+		}
+	}
+}
+
+func TestGenerateInformes_SkipsCancelled(t *testing.T) {
+	repo := &fiscalRepoStub{}
+	transfers := &transferListerStub{byMonth: map[string][]*transfer.OwnerTransfer{
+		"2025-05": {
+			{OwnerID: "owner-1", GrossRent: 1000, AdminFeeAmount: 100, NetAmount: 900, Status: transfer.StatusProcessed},
+			{OwnerID: "owner-1", GrossRent: 5000, AdminFeeAmount: 500, NetAmount: 4500, Status: transfer.StatusCancelled},
+		},
+	}}
+	svc := NewFiscalService(repo).WithTransferLister(transfers)
+
+	informes, err := svc.GenerateInformes(context.Background(), "tenant-1", 2025)
+	if err != nil {
+		t.Fatalf("GenerateInformes: %v", err)
+	}
+	if len(informes) != 1 {
+		t.Fatalf("esperava 1 informe, veio %d", len(informes))
+	}
+	if informes[0].TotalGross != 1000 {
+		t.Errorf("repasse cancelado deveria ser ignorado, gross = %v want 1000", informes[0].TotalGross)
+	}
+}
+
+func TestGenerateInformes_RegenUpdatesExisting(t *testing.T) {
+	// owner-1 já tem informe no ano — regerar atualiza, não duplica.
+	prior := fiscal.NewInforme("tenant-1", 2025, "owner-1", "Maria", 1, 1, 1)
+	repo := &fiscalRepoStub{existingInformes: []*fiscal.Informe{prior}}
+	transfers := &transferListerStub{byMonth: map[string][]*transfer.OwnerTransfer{
+		"2025-07": {
+			{OwnerID: "owner-1", GrossRent: 3000, AdminFeeAmount: 300, NetAmount: 2700, Status: transfer.StatusProcessed},
+		},
+	}}
+	svc := NewFiscalService(repo).WithTransferLister(transfers)
+
+	informes, err := svc.GenerateInformes(context.Background(), "tenant-1", 2025)
+	if err != nil {
+		t.Fatalf("GenerateInformes: %v", err)
+	}
+	if len(informes) != 1 {
+		t.Fatalf("esperava 1 informe, veio %d", len(informes))
+	}
+	if informes[0].ID != prior.ID {
+		t.Errorf("regerar deveria reaproveitar o informe existente (id %s), veio %s", prior.ID, informes[0].ID)
+	}
+	if informes[0].TotalGross != 3000 {
+		t.Errorf("informe existente não foi reagregado: gross = %v", informes[0].TotalGross)
+	}
+	if len(repo.updatedInformes) != 1 {
+		t.Errorf("esperava 1 UpdateInforme, veio %d", len(repo.updatedInformes))
+	}
+	if len(repo.createdInformes) != 0 {
+		t.Errorf("regerar não deveria criar informe novo, veio %d", len(repo.createdInformes))
+	}
+}
+
+func TestGenerateInformes_NoTransferLister(t *testing.T) {
+	svc := NewFiscalService(&fiscalRepoStub{}) // sem WithTransferLister
+	if _, err := svc.GenerateInformes(context.Background(), "tenant-1", 2025); err == nil {
+		t.Error("esperava erro quando o transferLister é nil")
+	}
+}
+
+func TestGenerateInformes_NoTransfers(t *testing.T) {
+	repo := &fiscalRepoStub{}
+	svc := NewFiscalService(repo).WithTransferLister(&transferListerStub{})
+	informes, err := svc.GenerateInformes(context.Background(), "tenant-1", 2025)
+	if err != nil {
+		t.Fatalf("GenerateInformes: %v", err)
+	}
+	if len(informes) != 0 {
+		t.Errorf("sem repasses não deveria gerar informes, veio %d", len(informes))
 	}
 }
