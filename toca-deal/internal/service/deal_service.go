@@ -2179,10 +2179,14 @@ func (s *DealService) UpdateStatusAuthorized(ctx context.Context, tenantID, id, 
 			customerRole = deal.PartyRoleBuyer
 		}
 
-		// parties_pending (#412): parties obrigatórias com campos faltantes
-		// (Name, Email, Document — todos exigidos para o Clicksign aceitar
-		// o signer). Falhar agora é melhor do que ofuscar com erro do
-		// envelope depois.
+		// parties_pending (#412): parties obrigatórias precisam de Name +
+		// Email já na entrada em ANALYSIS — são o que identifica a parte e
+		// vêm do cadastro do lead. O Document (CPF/CNPJ) só é exigido na
+		// transição para CONTRACT: é na própria etapa "Análise (Doc)" que
+		// ele é coletado/conferido, e o Clicksign só precisa dele na hora
+		// de gerar o envelope. Exigir o documento para *entrar* na análise
+		// travava o funil sem caminho de correção — o documento da Party
+		// só é editável pelo painel de partes da Esteira.
 		for i := range d.Parties {
 			p := &d.Parties[i]
 			if !p.IsSignatureRequired() {
@@ -2192,10 +2196,12 @@ func (s *DealService) UpdateStatusAuthorized(ctx context.Context, tenantID, id, 
 			if p.Role == deal.PartyRoleSpouse {
 				continue
 			}
-			if strings.TrimSpace(p.Name) == "" ||
-				strings.TrimSpace(p.Email) == "" ||
-				strings.TrimSpace(p.Document) == "" {
-				return nil, fmt.Errorf("%w: party_id=%s role=%s",
+			if strings.TrimSpace(p.Name) == "" || strings.TrimSpace(p.Email) == "" {
+				return nil, fmt.Errorf("%w: party_id=%s role=%s missing=name/email",
+					ErrPartiesPending, p.ID, p.Role)
+			}
+			if status == deal.StatusContract && strings.TrimSpace(p.Document) == "" {
+				return nil, fmt.Errorf("%w: party_id=%s role=%s missing=document",
 					ErrPartiesPending, p.ID, p.Role)
 			}
 		}
@@ -2718,7 +2724,19 @@ func (s *DealService) UpdatePartyRole(ctx context.Context, tenantID, dealID, bro
 	return d, nil
 }
 
-func (s *DealService) UpdateParty(ctx context.Context, tenantID, dealID, brokerID, partyID string, role *deal.PartyRole, noSpouseDeclared *bool, representation *deal.PartyRepresentation, signatureRequired *bool, userID string) (*deal.Deal, error) {
+// PartyIdentityPatch carrega os campos identificadores editáveis de uma
+// Party. Cada campo nil é deixado como está; non-nil sobrescreve (após
+// TrimSpace). Permite ao operador completar o cadastro de uma parte — em
+// especial o Document (CPF/CNPJ) — direto pelo painel de partes da
+// Esteira, que antes não tinha caminho de edição para esses campos.
+type PartyIdentityPatch struct {
+	Name     *string
+	Email    *string
+	Phone    *string
+	Document *string
+}
+
+func (s *DealService) UpdateParty(ctx context.Context, tenantID, dealID, brokerID, partyID string, role *deal.PartyRole, noSpouseDeclared *bool, representation *deal.PartyRepresentation, signatureRequired *bool, identity *PartyIdentityPatch, userID string) (*deal.Deal, error) {
 	d, err := s.getDealByScope(ctx, tenantID, dealID, brokerID)
 	if err != nil {
 		return nil, err
@@ -2751,7 +2769,40 @@ func (s *DealService) UpdateParty(ctx context.Context, tenantID, dealID, brokerI
 			val := *signatureRequired
 			d.Parties[idx].SignatureRequired = &val
 		}
+		if identity != nil {
+			if identity.Name != nil {
+				d.Parties[idx].Name = strings.TrimSpace(*identity.Name)
+			}
+			if identity.Email != nil {
+				d.Parties[idx].Email = strings.TrimSpace(*identity.Email)
+			}
+			if identity.Phone != nil {
+				d.Parties[idx].Phone = strings.TrimSpace(*identity.Phone)
+			}
+			if identity.Document != nil {
+				d.Parties[idx].Document = strings.TrimSpace(*identity.Document)
+			}
+		}
 		d.Parties[idx].UpdatedAt = time.Now()
+	}
+
+	// Parties e Signers compartilham o mesmo ID (ver EnsurePartiesFromLegacy)
+	// e o envelope Clicksign é gerado a partir dos Signers — então uma
+	// correção de nome/e-mail na Party precisa refletir no Signer para os
+	// dois não divergirem.
+	if identity != nil && (identity.Name != nil || identity.Email != nil) {
+		for i := range d.Signers {
+			if d.Signers[i].ID != partyID {
+				continue
+			}
+			if identity.Name != nil {
+				d.Signers[i].Name = strings.TrimSpace(*identity.Name)
+			}
+			if identity.Email != nil {
+				d.Signers[i].Email = strings.TrimSpace(*identity.Email)
+			}
+			break
+		}
 	}
 
 	d.SyncLegacyIDsFromParties()
