@@ -1,0 +1,259 @@
+package service
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"testing"
+
+	"github.com/oginoino/toca/toca-financial/internal/domain/fiscal"
+	"github.com/oginoino/toca/toca-financial/internal/domain/transfer"
+)
+
+// fiscalRepoStub é um FiscalRepository de teste. GetDimobByYear devolve um
+// report configurável; SaveDimob/UpdateDimob capturam o último argumento
+// para asserção. O resto é no-op — BuildDimobFile e GenerateDimob não
+// exercitam os demais métodos.
+type fiscalRepoStub struct {
+	dimobByYear  *fiscal.DimobReport
+	createdDimob *fiscal.DimobReport
+	savedDimob   *fiscal.DimobReport
+	updatedDimob *fiscal.DimobReport
+}
+
+func (f *fiscalRepoStub) CreateDimob(ctx context.Context, d *fiscal.DimobReport) error {
+	f.createdDimob = d
+	return nil
+}
+func (f *fiscalRepoStub) GetDimobByID(ctx context.Context, tenantID, id string) (*fiscal.DimobReport, error) {
+	return nil, nil
+}
+func (f *fiscalRepoStub) ListDimob(ctx context.Context, tenantID string) ([]*fiscal.DimobReport, error) {
+	return nil, nil
+}
+func (f *fiscalRepoStub) GetDimobByYear(ctx context.Context, tenantID string, year int) (*fiscal.DimobReport, error) {
+	return f.dimobByYear, nil
+}
+func (f *fiscalRepoStub) UpdateDimob(ctx context.Context, d *fiscal.DimobReport) error {
+	f.updatedDimob = d
+	return nil
+}
+func (f *fiscalRepoStub) SaveDimob(ctx context.Context, d *fiscal.DimobReport) error {
+	f.savedDimob = d
+	return nil
+}
+func (f *fiscalRepoStub) CreateNfse(ctx context.Context, n *fiscal.Nfse) error { return nil }
+func (f *fiscalRepoStub) SaveNfse(ctx context.Context, n *fiscal.Nfse) error   { return nil }
+func (f *fiscalRepoStub) ListNfse(ctx context.Context, tenantID, status, referenceMonth string, limit, offset int64) ([]*fiscal.Nfse, int64, error) {
+	return nil, 0, nil
+}
+func (f *fiscalRepoStub) CreateInforme(ctx context.Context, i *fiscal.Informe) error { return nil }
+func (f *fiscalRepoStub) SaveInforme(ctx context.Context, i *fiscal.Informe) error   { return nil }
+func (f *fiscalRepoStub) ListInformes(ctx context.Context, tenantID string, year int) ([]*fiscal.Informe, error) {
+	return nil, nil
+}
+func (f *fiscalRepoStub) ListDeadlines(ctx context.Context, tenantID string) ([]*fiscal.FiscalDeadline, error) {
+	return nil, nil
+}
+func (f *fiscalRepoStub) GetCalendar(ctx context.Context, tenantID string, year int) ([]*fiscal.FiscalDeadline, error) {
+	return nil, nil
+}
+func (f *fiscalRepoStub) AddReportHistory(ctx context.Context, h *fiscal.ReportHistory) error {
+	return nil
+}
+func (f *fiscalRepoStub) SaveReport(ctx context.Context, h *fiscal.ReportHistory) error { return nil }
+func (f *fiscalRepoStub) ListReportHistory(ctx context.Context, tenantID string, limit, offset int64) ([]*fiscal.ReportHistory, int64, error) {
+	return nil, 0, nil
+}
+func (f *fiscalRepoStub) GetReportByID(ctx context.Context, id string) (*fiscal.ReportHistory, error) {
+	return nil, nil
+}
+func (f *fiscalRepoStub) CountChargesByYear(ctx context.Context, tenantID string, year int, t string) (int, float64, error) {
+	return 0, 0, nil
+}
+
+// transferListerStub devolve repasses pré-carregados por mês de referência
+// ("YYYY-MM"), respeitando limit/offset para exercitar a paginação de
+// listTransfersForMonth.
+type transferListerStub struct {
+	byMonth map[string][]*transfer.OwnerTransfer
+}
+
+func (s *transferListerStub) List(ctx context.Context, tenantID, contractID, ownerID, status, referenceMonth string, limit, offset int64) ([]*transfer.OwnerTransfer, int64, error) {
+	all := s.byMonth[referenceMonth]
+	total := int64(len(all))
+	if offset >= total {
+		return nil, total, nil
+	}
+	end := offset + limit
+	if end > total {
+		end = total
+	}
+	return all[offset:end], total, nil
+}
+
+func newDimobReportWithDeclarante(year int) *fiscal.DimobReport {
+	r := fiscal.NewDimobReport("tenant-1", year)
+	r.DeclaranteCNPJ = "11.222.333/0001-81"
+	r.DeclaranteNome = "Imobiliária Modelo Ltda"
+	r.Status = fiscal.DimobStatusReady
+	return r
+}
+
+func TestBuildDimobFile_Success(t *testing.T) {
+	repo := &fiscalRepoStub{dimobByYear: newDimobReportWithDeclarante(2025)}
+	transfers := &transferListerStub{byMonth: map[string][]*transfer.OwnerTransfer{
+		"2025-01": {{ContractID: "ctr-1", GrossRent: 1500, AdminFeeAmount: 150, Status: transfer.StatusProcessed}},
+		"2025-02": {{ContractID: "ctr-1", GrossRent: 1500, AdminFeeAmount: 150, Status: transfer.StatusProcessed}},
+	}}
+	svc := NewFiscalService(repo).WithTransferLister(transfers)
+
+	filename, content, err := svc.BuildDimobFile(context.Background(), "tenant-1", 2025)
+	if err != nil {
+		t.Fatalf("BuildDimobFile: %v", err)
+	}
+	if filename != "dimob-2025.txt" {
+		t.Errorf("filename = %q, want dimob-2025.txt", filename)
+	}
+	lines := strings.Split(strings.TrimRight(content, "\r\n"), "\r\n")
+	if len(lines) != 3 { // R01 + 1×R02 + T9
+		t.Fatalf("esperava 3 linhas, veio %d: %q", len(lines), lines)
+	}
+	if lines[0] != "R01|11222333000181|IMOBILIÁRIA MODELO LTDA|2025|N|" {
+		t.Errorf("R01 inesperado: %q", lines[0])
+	}
+	if !strings.HasPrefix(lines[1], "R02|LOCACAO|") {
+		t.Errorf("linha 1 deveria ser R02 de locação: %q", lines[1])
+	}
+	// Jan e fev = 1500,00; comissão 300,00; total 3000,00.
+	if strings.Count(lines[1], "1500,00") != 2 {
+		t.Errorf("esperava 2 meses com 1500,00: %q", lines[1])
+	}
+	if !strings.HasSuffix(lines[1], "|300,00|3000,00|") {
+		t.Errorf("R02 deveria terminar em comissão|total: %q", lines[1])
+	}
+	if lines[2] != "T9|1|" {
+		t.Errorf("T9 = %q, want T9|1|", lines[2])
+	}
+}
+
+func TestBuildDimobFile_NoReport(t *testing.T) {
+	repo := &fiscalRepoStub{dimobByYear: nil}
+	svc := NewFiscalService(repo).WithTransferLister(&transferListerStub{})
+	if _, _, err := svc.BuildDimobFile(context.Background(), "tenant-1", 2025); !errors.Is(err, ErrDimobNotReady) {
+		t.Errorf("esperava ErrDimobNotReady para DIMOB não gerada, veio %v", err)
+	}
+}
+
+func TestBuildDimobFile_MissingCNPJ(t *testing.T) {
+	r := fiscal.NewDimobReport("tenant-1", 2025)
+	r.DeclaranteNome = "Imobiliária Modelo Ltda" // sem CNPJ
+	repo := &fiscalRepoStub{dimobByYear: r}
+	svc := NewFiscalService(repo).WithTransferLister(&transferListerStub{})
+	if _, _, err := svc.BuildDimobFile(context.Background(), "tenant-1", 2025); !errors.Is(err, ErrDimobNotReady) {
+		t.Errorf("esperava ErrDimobNotReady para DIMOB sem CNPJ, veio %v", err)
+	}
+}
+
+func TestBuildDimobFile_NoTransferLister(t *testing.T) {
+	repo := &fiscalRepoStub{dimobByYear: newDimobReportWithDeclarante(2025)}
+	svc := NewFiscalService(repo) // sem WithTransferLister
+	_, _, err := svc.BuildDimobFile(context.Background(), "tenant-1", 2025)
+	if err == nil {
+		t.Fatal("esperava erro quando o transferLister é nil")
+	}
+	if errors.Is(err, ErrDimobNotReady) {
+		t.Errorf("transferLister nil é erro de configuração (500), não ErrDimobNotReady: %v", err)
+	}
+}
+
+func TestBuildDimobFile_SkipsCancelled(t *testing.T) {
+	repo := &fiscalRepoStub{dimobByYear: newDimobReportWithDeclarante(2025)}
+	transfers := &transferListerStub{byMonth: map[string][]*transfer.OwnerTransfer{
+		"2025-03": {
+			{ContractID: "ctr-A", GrossRent: 2000, AdminFeeAmount: 200, Status: transfer.StatusProcessed},
+			{ContractID: "ctr-B", GrossRent: 999, AdminFeeAmount: 99, Status: transfer.StatusCancelled},
+		},
+	}}
+	svc := NewFiscalService(repo).WithTransferLister(transfers)
+	_, content, err := svc.BuildDimobFile(context.Background(), "tenant-1", 2025)
+	if err != nil {
+		t.Fatalf("BuildDimobFile: %v", err)
+	}
+	lines := strings.Split(strings.TrimRight(content, "\r\n"), "\r\n")
+	if len(lines) != 3 { // só ctr-A: R01 + 1×R02 + T9
+		t.Fatalf("repasse cancelado deveria ser ignorado, linhas = %d: %q", len(lines), lines)
+	}
+	if lines[len(lines)-1] != "T9|1|" {
+		t.Errorf("T9 = %q, want T9|1|", lines[len(lines)-1])
+	}
+	if strings.Contains(content, "999,00") {
+		t.Error("repasse cancelado não deveria aparecer no TXT")
+	}
+}
+
+func TestBuildDimobFile_MultipleContracts(t *testing.T) {
+	repo := &fiscalRepoStub{dimobByYear: newDimobReportWithDeclarante(2025)}
+	transfers := &transferListerStub{byMonth: map[string][]*transfer.OwnerTransfer{
+		"2025-06": {
+			{ContractID: "ctr-2", GrossRent: 1000, AdminFeeAmount: 100, Status: transfer.StatusProcessed},
+			{ContractID: "ctr-1", GrossRent: 3000, AdminFeeAmount: 300, Status: transfer.StatusApproved},
+		},
+	}}
+	svc := NewFiscalService(repo).WithTransferLister(transfers)
+	_, content, err := svc.BuildDimobFile(context.Background(), "tenant-1", 2025)
+	if err != nil {
+		t.Fatalf("BuildDimobFile: %v", err)
+	}
+	lines := strings.Split(strings.TrimRight(content, "\r\n"), "\r\n")
+	if len(lines) != 4 { // R01 + 2×R02 + T9
+		t.Fatalf("esperava 4 linhas, veio %d: %q", len(lines), lines)
+	}
+	if lines[3] != "T9|2|" {
+		t.Errorf("T9 = %q, want T9|2|", lines[3])
+	}
+}
+
+func TestGenerateDimob_StoresDeclarante(t *testing.T) {
+	repo := &fiscalRepoStub{} // sem report existente → cria um novo
+	svc := NewFiscalService(repo)
+	report, err := svc.GenerateDimob(context.Background(), "tenant-1", 2025, "11.222.333/0001-81", "Imobiliária Modelo Ltda")
+	if err != nil {
+		t.Fatalf("GenerateDimob: %v", err)
+	}
+	if report.DeclaranteCNPJ != "11.222.333/0001-81" {
+		t.Errorf("DeclaranteCNPJ = %q", report.DeclaranteCNPJ)
+	}
+	if repo.createdDimob == nil || repo.createdDimob.DeclaranteNome != "Imobiliária Modelo Ltda" {
+		t.Error("declarante não foi persistida via CreateDimob")
+	}
+}
+
+func TestGenerateDimob_RegenPreservesDeclarante(t *testing.T) {
+	existing := newDimobReportWithDeclarante(2025) // já tem CNPJ + nome
+	repo := &fiscalRepoStub{dimobByYear: existing}
+	svc := NewFiscalService(repo)
+	report, err := svc.GenerateDimob(context.Background(), "tenant-1", 2025, "", "")
+	if err != nil {
+		t.Fatalf("GenerateDimob: %v", err)
+	}
+	if report.DeclaranteCNPJ != "11.222.333/0001-81" {
+		t.Errorf("regerar sem CNPJ deveria preservar o existente, veio %q", report.DeclaranteCNPJ)
+	}
+}
+
+func TestGenerateDimob_NewReportPersistsViaCreate(t *testing.T) {
+	// Regressão: relatório novo precisa ser INSERT (CreateDimob). Antes
+	// o caminho usava SaveDimob — que é UPDATE e não persiste linha nova.
+	repo := &fiscalRepoStub{} // sem report existente
+	svc := NewFiscalService(repo)
+	if _, err := svc.GenerateDimob(context.Background(), "tenant-1", 2025, "11.222.333/0001-81", "Imob"); err != nil {
+		t.Fatalf("GenerateDimob: %v", err)
+	}
+	if repo.createdDimob == nil {
+		t.Error("relatório novo deveria ser persistido via CreateDimob")
+	}
+	if repo.updatedDimob != nil {
+		t.Error("relatório novo não deveria chamar UpdateDimob")
+	}
+}
