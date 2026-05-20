@@ -4,6 +4,7 @@ import { useNavigate } from "react-router";
 import { Lead, resolvePropertyDisplay } from "../data";
 import { Agent, useCRM } from "../context/CRMContext";
 import { Avatar, AvatarImage, AvatarFallback } from "./ui/avatar";
+import { Button } from "./ui/button";
 import { getAvatarThumbUrl } from "../lib/media";
 import { formatPhoneBR } from "../utils/masks";
 import { LeadAssigneePicker } from "./LeadAssigneePicker";
@@ -45,7 +46,7 @@ export function ListView({ leads, agents, user, canAssign, onAssignLead }: ListV
  <th className="px-6 py-4 text-right">Ações</th>
  </tr>
  </thead>
- <tbody className="divide-y divide-slate-100">
+ <tbody className="divide-y divide-border">
  {leads.map((lead) => {
  const formattedBudget = formatBRL(lead.budget);
 
@@ -158,14 +159,16 @@ export function ListView({ leads, agents, user, canAssign, onAssignLead }: ListV
  </div>
  </td>
  <td className="px-6 py-4 whitespace-nowrap text-right">
- <button
+ <Button
  type="button"
+ variant="ghost"
+ size="icon"
  onClick={(e) => { e.stopPropagation(); }}
  aria-label="Mais ações"
- className="p-2 text-muted-foreground hover:bg-muted hover:text-foreground rounded-lg transition-colors focus:outline-none focus:ring-2 focus:ring-primary-500"
+ className="size-9 text-muted-foreground"
  >
  <MoreVertical className="w-5 h-5" aria-hidden="true" />
- </button>
+ </Button>
  </td>
  </tr>
  );
@@ -180,8 +183,8 @@ export function ListView({ leads, agents, user, canAssign, onAssignLead }: ListV
  Mostrando <span className="font-medium text-foreground">1</span> até <span className="font-medium text-foreground">{leads.length}</span> de <span className="font-medium text-foreground">{leads.length}</span> leads
  </span>
  <div className="flex gap-2">
- <button className="px-3 py-1.5 border border-border text-sm font-medium rounded-lg text-muted-foreground bg-card cursor-not-allowed">Anterior</button>
- <button className="px-3 py-1.5 border border-border text-sm font-medium rounded-lg text-foreground bg-card hover:bg-muted transition-colors">Próxima</button>
+ <Button variant="outline" size="sm" disabled>Anterior</Button>
+ <Button variant="outline" size="sm">Próxima</Button>
  </div>
  </div>
  </div>

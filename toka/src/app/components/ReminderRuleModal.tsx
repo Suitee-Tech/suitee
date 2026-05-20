@@ -1,11 +1,17 @@
 import { useEffect, useState } from "react";
-import { X, Bell, Mail, Smartphone, MessageCircle } from "lucide-react";
+import { Bell, Mail, Smartphone, MessageCircle } from "lucide-react";
 import { clsx } from "clsx";
-import { motion, AnimatePresence } from "motion/react";
 import {
   useCreateReminderRuleMutation,
   useUpdateReminderRuleMutation,
 } from "../hooks/useContracts";
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetTitle,
+} from "./ui/sheet";
+import { Button } from "./ui/button";
 import type {
   ReminderChannel,
   ReminderRule,
@@ -119,40 +125,18 @@ export function ReminderRuleModal({ rule, onClose }: ReminderRuleModalProps) {
   };
 
   return (
-    <AnimatePresence>
-      <div className="fixed inset-0 z-50 flex justify-end">
-        <motion.div
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
-          onClick={onClose}
-          className="absolute inset-0 bg-foreground/20 backdrop-blur-sm"
-        />
-        <motion.div
-          initial={{ x: "100%" }}
-          animate={{ x: 0 }}
-          exit={{ x: "100%" }}
-          transition={{ type: "spring", bounce: 0, duration: 0.4 }}
-          className="relative w-full max-w-xl bg-card h-full shadow-2xl flex flex-col"
-        >
-          <div className="bg-card px-6 py-4 border-b border-border flex items-center justify-between flex-shrink-0">
-            <div className="flex items-center gap-3">
-              <div className="p-2 bg-primary-50 text-primary-700 rounded-lg">
-                <Bell className="w-5 h-5" />
-              </div>
-              <div>
-                <h2 className="text-lg font-bold text-foreground">
-                  {rule ? "Editar Regra" : "Nova Regra de Lembrete"}
-                </h2>
-                <p className="text-sm text-muted-foreground">Régua de Comunicação</p>
-              </div>
+    <Sheet open onOpenChange={(next) => { if (!next) onClose(); }}>
+      <SheetContent side="right" className="w-full gap-0 p-0 sm:max-w-xl">
+          <div className="bg-card px-6 py-4 border-b border-border flex items-center gap-3 flex-shrink-0 pr-12">
+            <div className="p-2 bg-primary-50 text-primary-700 rounded-lg">
+              <Bell className="w-5 h-5" />
             </div>
-            <button
-              onClick={onClose}
-              className="p-1.5 text-muted-foreground hover:text-foreground rounded-md hover:bg-muted transition-colors"
-            >
-              <X className="w-4 h-4" />
-            </button>
+            <div>
+              <SheetTitle className="text-lg font-bold text-foreground">
+                {rule ? "Editar Regra" : "Nova Regra de Lembrete"}
+              </SheetTitle>
+              <SheetDescription className="text-sm">Régua de Comunicação</SheetDescription>
+            </div>
           </div>
 
           <div className="flex-1 overflow-y-auto p-6 space-y-5">
@@ -267,22 +251,18 @@ export function ReminderRuleModal({ rule, onClose }: ReminderRuleModalProps) {
           </div>
 
           <div className="px-6 py-4 border-t border-border flex justify-end gap-3 bg-card flex-shrink-0">
-            <button
-              onClick={onClose}
-              className="px-4 py-2 bg-card border border-border text-foreground text-sm font-medium rounded-lg hover:bg-muted transition-colors"
-            >
+            <Button variant="outline" onClick={onClose}>
               Cancelar
-            </button>
-            <button
+            </Button>
+            <Button
               onClick={handleSubmit}
-              disabled={isPending}
-              className="px-4 py-2 bg-primary-600 text-white text-sm font-medium rounded-lg hover:bg-primary-700 transition-colors shadow-sm disabled:opacity-60 disabled:cursor-not-allowed"
+              loading={isPending}
+              loadingText="Salvando…"
             >
-              {isPending ? "Salvando…" : rule ? "Salvar Alterações" : "Criar Regra"}
-            </button>
+              {rule ? "Salvar Alterações" : "Criar Regra"}
+            </Button>
           </div>
-        </motion.div>
-      </div>
-    </AnimatePresence>
+      </SheetContent>
+    </Sheet>
   );
 }

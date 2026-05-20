@@ -52,6 +52,7 @@ import { clsx } from "clsx";
 import { motion, AnimatePresence } from "motion/react";
 import { toast } from "sonner";
 import { EmptyState } from "../components/ui/EmptyState";
+import { Button } from "../components/ui/button";
 import { useCRM } from "../context/CRMContext";
 import { useViewPreferences } from "../context/ViewPreferencesContext";
 import { Appointment, AppointmentType, AppointmentStatus, AppointmentPriority } from "../data";
@@ -301,25 +302,22 @@ export function Calendar() {
  </div>
 
  {/* Filter toggle */}
- <button
+ <Button
+ variant="outline"
  onClick={() => setShowFilters(!showFilters)}
  className={clsx(
- "flex items-center gap-1.5 px-3 py-2 border rounded-lg text-sm transition-all",
- showFilters ? "bg-primary-50 border-primary-300 text-primary-700" : "bg-card border-border text-muted-foreground hover:bg-muted"
+ showFilters && "bg-primary-50 border-primary-300 text-primary-700 hover:bg-primary-100 hover:text-primary-700"
  )}
  >
  <Filter className="w-4 h-4" />
  Filtros
- </button>
+ </Button>
 
  {/* New Event */}
- <button
- onClick={() => openCreate()}
- className="flex items-center gap-2 px-4 py-2 bg-primary-600 text-white text-sm font-bold rounded-lg hover:bg-primary-700 transition-colors shadow-sm"
- >
+ <Button onClick={() => openCreate()}>
  <Plus className="w-4 h-4" />
  <span className="hidden sm:inline">Novo Evento</span>
- </button>
+ </Button>
  </div>
  </div>
 
@@ -327,12 +325,9 @@ export function Calendar() {
  <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
  {/* Navigation */}
  <div className="flex items-center gap-2">
- <button
- onClick={goToday}
- className="px-3 py-1.5 bg-card border border-border text-sm font-bold text-foreground rounded-lg hover:bg-muted transition-colors"
- >
+ <Button variant="outline" size="sm" onClick={goToday}>
  Hoje
- </button>
+ </Button>
  <div className="flex items-center bg-card border border-border rounded-lg">
  <button onClick={navigateBack} className="p-1.5 text-muted-foreground hover:text-foreground rounded-l-lg hover:bg-muted transition-colors">
  <ChevronLeft className="w-5 h-5" />
@@ -530,13 +525,13 @@ export function Calendar() {
  <EventForm form={form} updateField={updateField} agents={agents} properties={properties} leads={leads} />
  {/* Footer */}
  <div className="bg-card px-6 py-4 border-t border-border flex items-center justify-end gap-3 flex-shrink-0">
- <button onClick={() => setShowCreatePanel(false)} className="px-5 py-2.5 bg-card border border-border text-foreground text-sm font-bold rounded-xl hover:bg-muted transition-colors">
+ <Button variant="outline" onClick={() => setShowCreatePanel(false)}>
  Cancelar
- </button>
- <button onClick={handleSave} className="px-6 py-2.5 bg-primary-600 text-white text-sm font-bold rounded-xl hover:bg-primary-700 transition-colors shadow-sm flex items-center gap-2">
+ </Button>
+ <Button onClick={handleSave}>
  {editMode ? <Edit3 className="w-4 h-4" /> : <Plus className="w-4 h-4" />}
  {editMode ? "Salvar Alteracoes" : "Criar Evento"}
- </button>
+ </Button>
  </div>
  </ExpandableSidePanel>
 
@@ -1124,24 +1119,24 @@ function DetailContent({ apt, agents, onEdit, onDelete, onStatusChange }: {
  <p className="text-micro font-bold text-muted-foreground uppercase tracking-wider mb-2">Acoes Rapidas</p>
  <div className="flex flex-wrap gap-2">
  {apt.status !== "Confirmado" && apt.status !== "Concluido" && apt.status !== "Cancelado" && (
- <button onClick={() => onStatusChange("Confirmado")} className="flex items-center gap-1.5 px-3 py-2 bg-status-ok-soft text-status-ok text-xs font-bold rounded-lg border border-status-ok/30 hover:bg-status-ok-soft transition-colors">
+ <Button variant="outline" size="sm" onClick={() => onStatusChange("Confirmado")} className="bg-status-ok-soft text-status-ok border-status-ok/30 hover:bg-status-ok-soft hover:text-status-ok">
  <CheckCircle2 className="w-3.5 h-3.5" /> Confirmar
- </button>
+ </Button>
  )}
  {apt.status !== "Concluido" && apt.status !== "Cancelado" && (
- <button onClick={() => onStatusChange("Concluido")} className="flex items-center gap-1.5 px-3 py-2 bg-status-info-soft text-status-info text-xs font-bold rounded-lg border border-status-info/30 hover:bg-status-info-soft transition-colors">
+ <Button variant="outline" size="sm" onClick={() => onStatusChange("Concluido")} className="bg-status-info-soft text-status-info border-status-info/30 hover:bg-status-info-soft hover:text-status-info">
  <CheckCircle2 className="w-3.5 h-3.5" /> Concluir
- </button>
+ </Button>
  )}
  {apt.status !== "Cancelado" && apt.status !== "Concluido" && (
- <button onClick={() => onStatusChange("Cancelado")} className="flex items-center gap-1.5 px-3 py-2 bg-status-critical-soft text-status-critical text-xs font-bold rounded-lg border border-status-critical/30 hover:bg-status-critical-soft transition-colors">
+ <Button variant="outline" size="sm" onClick={() => onStatusChange("Cancelado")} className="bg-status-critical-soft text-status-critical border-status-critical/30 hover:bg-status-critical-soft hover:text-status-critical">
  <XCircle className="w-3.5 h-3.5" /> Cancelar
- </button>
+ </Button>
  )}
  {apt.status !== "Reagendado" && apt.status !== "Concluido" && (
- <button onClick={() => onStatusChange("Reagendado")} className="flex items-center gap-1.5 px-3 py-2 bg-orange-50 text-orange-700 text-xs font-bold rounded-lg border border-orange-200 hover:bg-orange-100 transition-colors">
+ <Button variant="outline" size="sm" onClick={() => onStatusChange("Reagendado")} className="bg-orange-50 text-orange-700 border-orange-200 hover:bg-orange-100 hover:text-orange-700">
  <RotateCcw className="w-3.5 h-3.5" /> Reagendar
- </button>
+ </Button>
  )}
  </div>
  </div>
@@ -1154,12 +1149,12 @@ function DetailContent({ apt, agents, onEdit, onDelete, onStatusChange }: {
 
  {/* Footer */}
  <div className="px-6 py-4 border-t border-border flex items-center justify-end gap-2 flex-shrink-0">
- <button onClick={onDelete} className="flex items-center gap-1.5 px-4 py-2.5 bg-card border border-status-critical/30 text-status-critical text-sm font-bold rounded-xl hover:bg-status-critical-soft transition-colors">
+ <Button variant="outline" size="icon" onClick={onDelete} className="border-status-critical/30 text-status-critical hover:bg-status-critical-soft hover:text-status-critical">
  <Trash2 className="w-4 h-4" />
- </button>
- <button onClick={onEdit} className="flex items-center gap-2 px-5 py-2.5 bg-primary-600 text-white text-sm font-bold rounded-xl hover:bg-primary-700 transition-colors shadow-sm">
+ </Button>
+ <Button onClick={onEdit}>
  <Edit3 className="w-4 h-4" /> Editar
- </button>
+ </Button>
  </div>
  </>
  );
@@ -1460,12 +1455,14 @@ function EventForm({ form, updateField, agents, properties, leads }: { form: typ
  <div className="flex items-center gap-2 px-3 py-2 bg-status-warning-soft border border-status-warning/30 rounded-lg text-xs text-status-warning">
  <UserPlus className="w-4 h-4 shrink-0" />
  <span>Preenchimento manual — participante não cadastrado no sistema.</span>
- <button
+ <Button
+ variant="link"
+ size="sm"
  onClick={() => setManualEntryMode(false)}
- className="ml-auto text-status-warning hover:text-status-warning font-bold underline whitespace-nowrap"
+ className="h-auto p-0 ml-auto text-status-warning hover:text-status-warning underline whitespace-nowrap"
  >
  Buscar existente
- </button>
+ </Button>
  </div>
  )}
 
@@ -1485,13 +1482,15 @@ function EventForm({ form, updateField, agents, properties, leads }: { form: typ
  </span>
  </div>
  </div>
- <button
+ <Button
+ variant="ghost"
+ size="icon"
  onClick={handleClearSelection}
- className="px-2 py-2 text-muted-foreground hover:text-muted-foreground hover:bg-muted rounded-lg transition-colors shrink-0 ml-2"
+ className="size-9 shrink-0 ml-2 text-muted-foreground"
  title="Limpar seleção"
  >
  <X className="w-4 h-4" />
- </button>
+ </Button>
  </div>
  )}
 
@@ -1736,7 +1735,7 @@ function EventForm({ form, updateField, agents, properties, leads }: { form: typ
  <span className="font-bold text-primary-700 mr-1">{selectedDeal.display_id || 'DL-XXXX'}</span>
  <span className="truncate">{selectedDeal.type}</span>
  </div>
- <button onClick={handleClearDeal} className="text-muted-foreground hover:text-muted-foreground shrink-0 ml-2" title="Limpar"><X className="w-3.5 h-3.5" /></button>
+ <Button variant="ghost" size="icon" onClick={handleClearDeal} className="size-6 shrink-0 ml-2 text-muted-foreground" title="Limpar"><X className="w-3.5 h-3.5" /></Button>
  </div>
  )}
  </div>
@@ -1768,7 +1767,7 @@ function EventForm({ form, updateField, agents, properties, leads }: { form: typ
  <span className="font-bold text-primary-700 mr-1">{selectedProperty.display_id || 'PR-XXXX'}</span>
  <span className="truncate">{selectedProperty.title}</span>
  </div>
- <button onClick={handleClearProperty} className="text-muted-foreground hover:text-muted-foreground shrink-0 ml-2" title="Limpar"><X className="w-3.5 h-3.5" /></button>
+ <Button variant="ghost" size="icon" onClick={handleClearProperty} className="size-6 shrink-0 ml-2 text-muted-foreground" title="Limpar"><X className="w-3.5 h-3.5" /></Button>
  </div>
  )}
  </div>

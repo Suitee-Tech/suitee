@@ -166,10 +166,12 @@ export function AnalysisTab({ dealDetails, onRefresh }: { dealDetails: DealDTO |
                 />
               </div>
               <div className="flex justify-end gap-2 pt-1">
-                <button onClick={() => setEditing(false)} className="px-3 py-2 text-xs font-bold text-muted-foreground hover:bg-muted rounded-lg">
+                <Button variant="ghost" size="sm" onClick={() => setEditing(false)} className="text-xs font-bold">
                   Cancelar
-                </button>
-                <button
+                </Button>
+                <Button
+                  size="sm"
+                  className="text-xs font-bold"
                   onClick={async () => {
                     try {
                       const n = scoreSerasa.trim() ? Number(scoreSerasa.trim()) : undefined;
@@ -187,10 +189,9 @@ export function AnalysisTab({ dealDetails, onRefresh }: { dealDetails: DealDTO |
                       toast.error("Erro ao atualizar análise.");
                     }
                   }}
-                  className="px-3 py-2 text-xs font-bold text-white bg-primary hover:bg-primary/90 rounded-lg"
                 >
                   Salvar
-                </button>
+                </Button>
               </div>
             </div>
           )}

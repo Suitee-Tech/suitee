@@ -5,6 +5,7 @@ import { clsx } from "clsx";
 import { portalService, type PortalRental, type PortalRentalDTO } from "../services/portal.service";
 import { PortalEmpty, PortalError } from "../components/portal/PortalState";
 import { formatCurrencyBRL0 } from "../utils/format";
+import { Button } from "../components/ui/button";
 
 /**
  * Phase 5.3 — PortalRentalDetails.tsx
@@ -84,13 +85,15 @@ export function PortalRentalDetails() {
   return (
     <div className="max-w-lg mx-auto bg-[#fafafa] min-h-screen pb-20">
       <header className="sticky top-0 z-20 bg-card border-b border-border px-5 py-4 flex items-center gap-3">
-        <button
+        <Button
+          variant="ghost"
+          size="icon"
           onClick={() => navigate(-1)}
-          className="p-2 -ml-2 text-muted-foreground hover:bg-muted rounded-lg transition-colors"
+          className="-ml-2 size-9 text-muted-foreground"
           aria-label="Voltar"
         >
           <ArrowLeft className="w-5 h-5" />
-        </button>
+        </Button>
         <div className="min-w-0">
           <h1 className="text-base font-bold text-foreground truncate">Locação #{r.id.slice(0, 8)}</h1>
           <p className="text-xs text-muted-foreground">

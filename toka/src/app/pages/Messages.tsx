@@ -74,6 +74,7 @@ import { DocumentViewerDialog } from "../components/DocumentViewerDialog";
 
 import { getMediaUrl } from "../lib/media";
 import { Avatar, AvatarImage, AvatarFallback } from "../components/ui/avatar";
+import { Button } from "../components/ui/button";
 
 // ── Constants ──
 
@@ -1213,30 +1214,24 @@ export function Messages() {
               )}
             </div>
             <div className="flex items-center gap-1">
-              <button
+              <Button
+                variant={showMetrics ? "default" : "secondary"}
+                size="icon"
                 onClick={() => setShowMetrics(!showMetrics)}
-                className={clsx(
-                  "p-2 rounded-xl transition-colors",
-                  showMetrics
-                    ? "bg-primary-600 text-white"
-                    : "bg-muted text-muted-foreground hover:bg-primary-50 hover:text-primary-600"
-                )}
+                className="size-9"
                 title="Métricas (Admin)"
               >
                 <ActivitySquare className="w-4 h-4" />
-              </button>
-              <button
+              </Button>
+              <Button
+                variant={isCreating ? "default" : "secondary"}
+                size="icon"
                 onClick={() => setIsCreating(!isCreating)}
-                className={clsx(
-                  "p-2 rounded-xl transition-colors",
-                  isCreating
-                    ? "bg-primary-600 text-white"
-                    : "bg-muted text-muted-foreground hover:bg-primary-50 hover:text-primary-600"
-                )}
+                className="size-9"
                 title="Novo Canal"
               >
                 <Plus className="w-4 h-4" />
-              </button>
+              </Button>
             </div>
           </div>
 
@@ -1269,16 +1264,19 @@ export function Messages() {
               {isSearchingMessages ? (
                 <Loader2 className="w-4 h-4 absolute right-3 top-1/2 -translate-y-1/2 text-primary-500 animate-spin" />
               ) : messageSearch ? (
-                <button
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
                   onClick={() => {
                     setMessageSearch("");
                     setSearchResults([]);
                     setHasSearched(false);
                   }}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-muted-foreground"
+                  className="absolute right-2 top-1/2 -translate-y-1/2 size-7 text-muted-foreground"
                 >
                   <X className="w-4 h-4" />
-                </button>
+                </Button>
               ) : null}
             </div>
             {hasSearched && !isSearchingMessages && messageSearch.trim() && (
@@ -1362,19 +1360,20 @@ export function Messages() {
                   )}
                 </div>
                 <div className="flex gap-2">
-                  <button
+                  <Button
+                    variant="outline"
                     onClick={() => setIsCreating(false)}
-                    className="flex-1 px-3 py-2 text-sm font-medium text-muted-foreground bg-card border border-border rounded-lg hover:bg-muted"
+                    className="flex-1"
                   >
                     Cancelar
-                  </button>
-                  <button
+                  </Button>
+                  <Button
                     onClick={handleCreateChannel}
                     disabled={!newChannelName.trim()}
-                    className="flex-1 px-3 py-2 text-sm font-bold text-white bg-primary-600 rounded-lg hover:bg-primary-700 disabled:opacity-50"
+                    className="flex-1"
                   >
                     Criar Canal
-                  </button>
+                  </Button>
                 </div>
               </div>
             </motion.div>
@@ -1500,23 +1499,27 @@ export function Messages() {
         <div className="flex-1 flex flex-col min-w-0 bg-muted h-full overflow-y-auto">
           <div className="flex-none h-[68px] flex items-center justify-between px-4 md:px-6 border-b border-border bg-card ">
             <div className="flex items-center gap-2">
-              <button
+              <Button
+                variant="ghost"
+                size="icon"
                 onClick={() => setShowMetrics(false)}
-                className="md:hidden p-2 -ml-2 text-muted-foreground hover:bg-muted rounded-lg"
+                className="md:hidden -ml-2 size-9 text-muted-foreground"
               >
                 <ChevronLeft className="w-5 h-5" />
-              </button>
+              </Button>
               <h2 className="text-lg font-bold text-foreground dark:text-white flex items-center gap-2">
                 <ActivitySquare className="w-5 h-5 text-primary-500" />
                 Painel Administrativo do Chat
               </h2>
             </div>
-            <button
+            <Button
+              variant="ghost"
+              size="icon"
               onClick={() => setShowMetrics(false)}
-              className="p-2 text-muted-foreground hover:text-muted-foreground rounded-lg hover:bg-muted"
+              className="size-9 text-muted-foreground"
             >
               <X className="w-5 h-5" />
-            </button>
+            </Button>
           </div>
           <div className="p-6 max-w-5xl mx-auto w-full space-y-6">
             {/* KPI Cards */}
@@ -1596,8 +1599,8 @@ export function Messages() {
                           Isso é uma <span className="bg-status-critical-soft/60 px-1 rounded">fraude</span>, não vou assinar!
                         </p>
                         <div className="flex gap-2 mt-3">
-                          <button className="px-3 py-1.5 bg-status-critical/90 text-white text-xs font-medium rounded-lg hover:bg-status-critical/85">Apagar e Bloquear</button>
-                          <button className="px-3 py-1.5 bg-card border border-border text-foreground text-xs font-medium rounded-lg hover:bg-muted">Ignorar</button>
+                          <Button variant="destructive" size="sm">Apagar e Bloquear</Button>
+                          <Button variant="outline" size="sm">Ignorar</Button>
                         </div>
                       </div>
                     </div>
@@ -1616,30 +1619,34 @@ export function Messages() {
         <div className="flex-1 flex flex-col min-w-0 bg-muted h-full overflow-y-auto">
           <div className="flex-none h-[68px] flex items-center justify-between px-4 md:px-6 border-b border-border bg-card ">
             <div className="flex items-center gap-2">
-              <button
+              <Button
+                variant="ghost"
+                size="icon"
                 onClick={() => {
                   setMessageSearch("");
                   setSearchResults([]);
                   setHasSearched(false);
                 }}
-                className="md:hidden p-2 -ml-2 text-muted-foreground hover:bg-muted rounded-lg"
+                className="md:hidden -ml-2 size-9 text-muted-foreground"
               >
                 <ChevronLeft className="w-5 h-5" />
-              </button>
+              </Button>
               <h2 className="text-lg font-bold text-foreground dark:text-white flex items-center gap-2">
                 <Search className="w-5 h-5 text-primary-500" />
                 Resultados da Busca
               </h2>
             </div>
-            <button
+            <Button
+              variant="ghost"
+              size="icon"
               onClick={() => {
                 setMessageSearch("");
                 setSearchResults([]);
               }}
-              className="p-2 text-muted-foreground hover:text-muted-foreground rounded-lg hover:bg-muted"
+              className="size-9 text-muted-foreground"
             >
               <X className="w-5 h-5" />
-            </button>
+            </Button>
           </div>
           <div className="p-6 max-w-3xl mx-auto w-full space-y-4">
             {isSearchingMessages ? (
@@ -1662,7 +1669,7 @@ export function Messages() {
                     </span>
                     <span className="text-xs text-muted-foreground font-medium">{new Date(msg.sent_at).toLocaleString()}</span>
                   </div>
-                  <div className="text-sm text-foreground bg-yellow-50/50 dark:bg-yellow-900/10 p-3 rounded-lg border border-yellow-100 dark:border-yellow-900/30 whitespace-pre-wrap">
+                  <div className="text-sm text-foreground bg-status-warning-soft/50 p-3 rounded-lg border border-status-warning/30 whitespace-pre-wrap">
                     {highlightText(msg.content || "", messageSearch)}
                   </div>
                 </div>
@@ -1675,12 +1682,14 @@ export function Messages() {
           {/* Chat Header */}
           <div className="flex-none h-[60px] sm:h-[68px] flex items-center justify-between px-2 sm:px-3 md:px-5 border-b border-border bg-card z-10">
             <div className="flex items-center gap-2 md:gap-3 min-w-0">
-              <button
+              <Button
+                variant="ghost"
+                size="icon"
                 onClick={() => setActiveChannelId(null)}
-                className="md:hidden p-2 -ml-1 text-muted-foreground hover:bg-muted rounded-lg flex-shrink-0"
+                className="md:hidden -ml-1 size-9 shrink-0 text-muted-foreground"
               >
                 <ChevronLeft className="w-6 h-6" />
-              </button>
+              </Button>
               {activeChannel.type === "direct" ? (
                 <Avatar className="w-10 h-10 flex-shrink-0">
                   {resolveParticipantAvatar(activeChannel.name, activeChannel.avatar_url) && (
@@ -1770,41 +1779,47 @@ export function Messages() {
                       </div>
                     )}
                   </div>
-                  <button
+                  <Button
+                    variant="ghost"
+                    size="icon"
                     onClick={() => { setIsAddingParticipant(false); setParticipantSearch(""); setParticipantResults([]); }}
-                    className="p-1.5 text-muted-foreground hover:text-muted-foreground rounded"
+                    className="size-8 text-muted-foreground"
                   >
                     <X className="w-4 h-4" />
-                  </button>
+                  </Button>
                 </div>
               ) : (
-                <button
+                <Button
+                  variant="ghost"
+                  size="icon"
                   onClick={() => setIsAddingParticipant(true)}
-                  className="p-2 text-muted-foreground hover:text-primary-600 dark:hover:text-primary-400 hover:bg-primary-50 dark:hover:bg-primary-900/20 rounded-lg transition-colors"
+                  className="size-9 text-muted-foreground hover:text-primary hover:bg-primary/10"
                   title="Adicionar Participante"
                 >
                   <UserPlus className="w-[18px] h-[18px]" />
-                </button>
+                </Button>
               )}
-              <button className="hidden sm:flex p-1.5 sm:p-2 text-muted-foreground hover:text-primary-600 dark:hover:text-primary-400 hover:bg-primary-50 dark:hover:bg-primary-900/20 rounded-lg transition-colors" title="Chamada de voz">
+              <Button variant="ghost" size="icon" className="hidden size-9 text-muted-foreground hover:text-primary hover:bg-primary/10 sm:flex" title="Chamada de voz">
                 <Phone className="w-[18px] h-[18px]" />
-              </button>
-              <button className="hidden sm:flex p-1.5 sm:p-2 text-muted-foreground hover:text-primary-600 dark:hover:text-primary-400 hover:bg-primary-50 dark:hover:bg-primary-900/20 rounded-lg transition-colors" title="Chamada de vídeo">
+              </Button>
+              <Button variant="ghost" size="icon" className="hidden size-9 text-muted-foreground hover:text-primary hover:bg-primary/10 sm:flex" title="Chamada de vídeo">
                 <Video className="w-[18px] h-[18px]" />
-              </button>
+              </Button>
               <div className="w-px h-5 bg-muted mx-0.5" />
-              <button
+              <Button
+                variant="ghost"
+                size="icon"
                 onClick={() => setShowDetails(!showDetails)}
                 className={clsx(
-                  "p-1.5 sm:p-2 rounded-lg transition-colors",
+                  "size-9",
                   showDetails
-                    ? "text-primary-600 bg-primary-50 dark:bg-primary-900/20"
-                    : "text-muted-foreground hover:text-muted-foreground hover:bg-muted"
+                    ? "bg-primary/10 text-primary"
+                    : "text-muted-foreground",
                 )}
                 title="Detalhes do Canal"
               >
                 <Info className="w-[18px] h-[18px]" />
-              </button>
+              </Button>
             </div>
           </div>
 
@@ -2105,12 +2120,14 @@ export function Messages() {
                             {editingMessage?.content || replyTo?.content}
                           </div>
                         </div>
-                        <button
+                        <Button
+                          variant="ghost"
+                          size="icon"
                           onClick={() => { setReplyTo(null); setEditingMessage(null); setMessageText(""); }}
-                          className="p-1 text-muted-foreground hover:text-muted-foreground rounded"
+                          className="size-7 text-muted-foreground"
                         >
                           <X className="w-4 h-4" />
-                        </button>
+                        </Button>
                       </div>
                     </motion.div>
                   )}
@@ -2139,12 +2156,14 @@ export function Messages() {
                               <p className="text-[11px] font-medium text-foreground truncate">{file.name}</p>
                               <p className="text-[10px] text-muted-foreground">{formatFileSize(file.size)}</p>
                             </div>
-                            <button
+                            <Button
+                              variant="secondary"
+                              size="icon"
                               onClick={() => removeAttachment(idx)}
-                              className="p-1 rounded-full bg-muted text-muted-foreground hover:text-status-critical opacity-0 group-hover:opacity-100 transition-opacity absolute -top-1.5 -right-1.5 shadow-sm"
+                              className="absolute -top-1.5 -right-1.5 size-5 rounded-full text-muted-foreground opacity-0 shadow-sm transition-opacity hover:text-status-critical group-hover:opacity-100"
                             >
                               <X className="w-3 h-3" />
-                            </button>
+                            </Button>
                           </div>
                         ))}
                       </div>
@@ -2156,13 +2175,15 @@ export function Messages() {
                 <div className="flex items-end gap-1 md:gap-2 bg-muted border border-border rounded-2xl px-2 py-1.5 focus-within:ring-2 focus-within:ring-primary-500 focus-within:border-transparent transition-all">
                   {/* File upload */}
                   <input type="file" multiple ref={fileInputRef} className="hidden" onChange={handleFileUpload} />
-                  <button
+                  <Button
+                    variant="ghost"
+                    size="icon"
                     onClick={() => fileInputRef.current?.click()}
-                    className="p-1.5 sm:p-2 text-muted-foreground hover:text-primary-600 dark:hover:text-primary-400 flex-shrink-0 transition-colors"
+                    className="size-9 shrink-0 text-muted-foreground hover:text-primary"
                     title="Anexar arquivo"
                   >
                     <Paperclip className="w-5 h-5" />
-                  </button>
+                  </Button>
 
                   {/* Textarea */}
                   {/* Autocomplete Popover */}
@@ -2227,16 +2248,18 @@ export function Messages() {
 
                   {/* Templates Button */}
                   <div className="relative hidden md:block">
-                    <button
+                    <Button
+                      variant="ghost"
+                      size="icon"
                       onClick={() => setShowTemplates(!showTemplates)}
                       className={clsx(
-                        "p-2 flex-shrink-0 transition-colors rounded-lg",
-                        showTemplates ? "bg-primary-50 text-primary-600" : "text-muted-foreground hover:text-muted-foreground"
+                        "size-9 shrink-0",
+                        showTemplates ? "bg-primary/10 text-primary" : "text-muted-foreground",
                       )}
                       title="Templates de Mensagem"
                     >
                       <LayoutTemplate className="w-5 h-5" />
-                    </button>
+                    </Button>
 
                     <AnimatePresence>
                       {showTemplates && (
@@ -2268,15 +2291,17 @@ export function Messages() {
 
                   {/* Emoji picker */}
                   <div className="relative" onClick={(e) => e.stopPropagation()}>
-                    <button
+                    <Button
+                      variant="ghost"
+                      size="icon"
                       onClick={(e) => { e.stopPropagation(); setShowEmojiPicker(!showEmojiPicker); }}
                       className={clsx(
-                        "p-2 flex-shrink-0 transition-colors",
-                        showEmojiPicker ? "text-primary-600" : "text-muted-foreground hover:text-muted-foreground"
+                        "size-9 shrink-0",
+                        showEmojiPicker ? "text-primary" : "text-muted-foreground",
                       )}
                     >
                       <Smile className="w-5 h-5" />
-                    </button>
+                    </Button>
 
                     <AnimatePresence>
                       {showEmojiPicker && (
@@ -2324,24 +2349,19 @@ export function Messages() {
                   </div>
 
                   {/* Send button */}
-                  <button
+                  <Button
+                    size="icon"
                     onClick={editingMessage ? handleEditMessage : handleSendMessage}
-                    disabled={!messageText.trim() || isSending}
-                    className={clsx(
-                      "p-2 sm:p-2.5 rounded-xl flex-shrink-0 shadow-sm transition-all",
-                      messageText.trim()
-                        ? "bg-primary-600 text-white hover:bg-primary-700"
-                        : "bg-muted text-muted-foreground"
-                    )}
+                    disabled={!messageText.trim()}
+                    loading={isSending}
+                    className="shrink-0"
                   >
-                    {isSending ? (
-                      <Loader2 className="w-5 h-5 animate-spin" />
-                    ) : editingMessage ? (
+                    {editingMessage ? (
                       <Check className="w-5 h-5" />
                     ) : (
                       <Send className="w-5 h-5" />
                     )}
-                  </button>
+                  </Button>
                 </div>
               </>
             )}
@@ -2358,12 +2378,9 @@ export function Messages() {
             <p className="text-sm text-muted-foreground mb-6 leading-relaxed">
               Canal de comunicação para transações imobiliárias. Conecte-se com leads, clientes, proprietários, corretores e parceiros.
             </p>
-            <button
-              onClick={() => setIsCreating(true)}
-              className="inline-flex items-center gap-2 px-5 py-2.5 bg-primary-600 text-white text-sm font-bold rounded-xl hover:bg-primary-700 transition-colors shadow-sm"
-            >
+            <Button onClick={() => setIsCreating(true)}>
               <Plus className="w-4 h-4" /> Iniciar Conversa
-            </button>
+            </Button>
           </div>
         </div>
       )}
@@ -2383,12 +2400,14 @@ export function Messages() {
           >
             <div className="h-[68px] flex items-center justify-between px-5 border-b border-border ">
               <h3 className="font-bold text-foreground dark:text-white text-sm">Detalhes</h3>
-              <button
+              <Button
+                variant="ghost"
+                size="icon"
                 onClick={() => setShowDetails(false)}
-                className="p-1.5 text-muted-foreground hover:text-muted-foreground rounded-lg hover:bg-muted"
+                className="size-8 text-muted-foreground"
               >
                 <X className="w-4 h-4" />
-              </button>
+              </Button>
             </div>
 
             <div className="flex-1 overflow-y-auto">
@@ -2429,31 +2448,34 @@ export function Messages() {
 
               {/* Quick actions */}
               <div className="px-5 py-4 border-b border-border grid grid-cols-3 gap-2">
-                <button
+                <Button
+                  variant="ghost"
                   onClick={handleToggleMuteChannel}
-                  className="flex flex-col items-center gap-1.5 p-2 rounded-lg hover:bg-muted transition-colors"
+                  className="h-auto flex-col gap-1.5 py-2"
                 >
                   {activeChannel.is_muted ? <Bell className="w-4 h-4 text-muted-foreground" /> : <BellOff className="w-4 h-4 text-muted-foreground" />}
                   <span className="text-[10px] font-medium text-muted-foreground">
                     {activeChannel.is_muted ? "Ativar" : "Silenciar"}
                   </span>
-                </button>
-                <button
+                </Button>
+                <Button
+                  variant="ghost"
                   onClick={handleTogglePinChannel}
-                  className="flex flex-col items-center gap-1.5 p-2 rounded-lg hover:bg-muted transition-colors"
+                  className="h-auto flex-col gap-1.5 py-2"
                 >
                   {activeChannel.is_pinned ? <PinOff className="w-4 h-4 text-status-warning" /> : <Pin className="w-4 h-4 text-muted-foreground" />}
                   <span className="text-[10px] font-medium text-muted-foreground">
                     {activeChannel.is_pinned ? "Desafixar" : "Fixar"}
                   </span>
-                </button>
-                <button
+                </Button>
+                <Button
+                  variant="ghost"
                   onClick={handleArchiveChannel}
-                  className="flex flex-col items-center gap-1.5 p-2 rounded-lg hover:bg-muted transition-colors"
+                  className="h-auto flex-col gap-1.5 py-2"
                 >
                   <Archive className="w-4 h-4 text-muted-foreground" />
                   <span className="text-[10px] font-medium text-muted-foreground">Arquivar</span>
-                </button>
+                </Button>
               </div>
 
               {/* Participants */}
@@ -2494,13 +2516,15 @@ export function Messages() {
                           </div>
                         </div>
                         {pId !== userId && activeChannel.status === "open" && (
-                          <button
+                          <Button
+                            variant="ghost"
+                            size="icon"
                             onClick={() => handleRemoveParticipant(pId)}
-                            className="text-muted-foreground/60 hover:text-status-critical opacity-0 group-hover:opacity-100 transition-all p-1"
+                            className="size-7 text-muted-foreground/60 opacity-0 transition-all hover:text-status-critical group-hover:opacity-100"
                             title="Remover"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
-                          </button>
+                          </Button>
                         )}
                       </div>
                     );
@@ -2511,12 +2535,13 @@ export function Messages() {
               {/* Close channel */}
               {activeChannel.status === "open" && (
                 <div className="px-5 py-4 border-t border-border ">
-                  <button
+                  <Button
+                    variant="ghost"
                     onClick={handleCloseChannel}
-                    className="w-full py-2.5 px-4 bg-status-critical-soft hover:bg-status-critical-soft dark:hover:bg-status-critical/30 text-status-critical text-sm font-semibold rounded-xl transition-colors flex items-center justify-center gap-2"
+                    className="w-full bg-status-critical-soft text-status-critical hover:bg-status-critical-soft hover:text-status-critical"
                   >
                     <Lock className="w-4 h-4" /> Encerrar Canal
-                  </button>
+                  </Button>
                 </div>
               )}
             </div>
