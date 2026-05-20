@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"time"
@@ -10,6 +11,10 @@ import (
 	"github.com/oginoino/toca/pkg/events/contracts"
 	"github.com/oginoino/toca/toca-financial/internal/domain/collection"
 )
+
+// ErrInvalidJudicial — dados do processo judicial inconsistentes (ex.:
+// número CNJ malformado, status desconhecido). O handler trata como 400.
+var ErrInvalidJudicial = errors.New("dados do processo judicial inválidos")
 
 type CollectionService struct {
 	repo     collection.RepositoryInterface
@@ -109,4 +114,57 @@ func (s *CollectionService) AddAction(ctx context.Context, tenantID, id string, 
 
 func (s *CollectionService) List(ctx context.Context, tenantID, status string, limit, offset int64) ([]*collection.Collection, int64, error) {
 	return s.repo.List(ctx, tenantID, status, limit, offset)
+}
+
+// SetJudicialProcess registra (ou atualiza) os metadados do processo
+// judicial de uma cobrança (#448): número CNJ, vara, advogado, valor da
+// causa, status e próxima audiência. Valida o CNJ e o status; grava o
+// processo no metadata da Collection e — se ela ainda não estava
+// JUDICIAL — escala via UpdateStatus (que publica o evento). Atualizar
+// um processo já existente preserva o CreatedAt original.
+func (s *CollectionService) SetJudicialProcess(ctx context.Context, tenantID, id string, jp collection.JudicialProcess, actor string) (*collection.Collection, error) {
+	c, err := s.repo.GetByID(ctx, tenantID, id)
+	if err != nil {
+		return nil, err
+	}
+	if c == nil {
+		return nil, fmt.Errorf("collection not found")
+	}
+
+	if !collection.ValidateCNJ(jp.CaseNumber) {
+		return nil, fmt.Errorf("%w: número CNJ %q malformado", ErrInvalidJudicial, jp.CaseNumber)
+	}
+	if jp.Status == "" {
+		jp.Status = collection.JudicialStatusEmTramite
+	}
+	if !collection.ValidJudicialStatus(jp.Status) {
+		return nil, fmt.Errorf("%w: status %q desconhecido", ErrInvalidJudicial, jp.Status)
+	}
+
+	now := time.Now()
+	// Atualizar um processo já registrado preserva o CreatedAt original.
+	if c.Judicial != nil && !c.Judicial.CreatedAt.IsZero() {
+		jp.CreatedAt = c.Judicial.CreatedAt
+	} else {
+		jp.CreatedAt = now
+	}
+	jp.UpdatedAt = now
+	c.Judicial = &jp
+	c.Actions = append(c.Actions, collection.Action{
+		Date:        now,
+		Type:        "judicial_process",
+		Description: fmt.Sprintf("Processo judicial %s registrado (%s)", jp.CaseNumber, jp.Status),
+		UserID:      actor,
+	})
+	c.UpdatedAt = now
+	if err := s.repo.Update(ctx, c); err != nil {
+		return nil, err
+	}
+
+	// Escala a cobrança para JUDICIAL via UpdateStatus — que publica o
+	// CollectionEscalatedEvent. Idempotente se já estava JUDICIAL.
+	if c.Status != collection.StatusJudicial {
+		return s.UpdateStatus(ctx, tenantID, id, collection.StatusJudicial, actor)
+	}
+	return c, nil
 }
