@@ -38,6 +38,21 @@ func NewDealSubscriber(svc *EnvelopeService) events.EventHandler {
 		// an empty tenant.
 		ctx = pkgctx.WithTenantID(ctx, tenantID)
 
+		// Distrato (#436): documento e signatários vêm do próprio evento;
+		// roteia para CreateForDistrato em vez de buscar o contrato.
+		if stringField(payload, "kind") == string(envelope.EnvelopeKindDistrato) {
+			signers := signersFromPayload(payload)
+			if len(signers) == 0 {
+				log.Printf("signature.requested[distrato]: no signers for contract %s, skipping", contractID)
+				return nil
+			}
+			if _, err := svc.CreateForDistrato(ctx, tenantID, contractID,
+				stringField(payload, "deal_id"), stringField(payload, "document_url"), signers); err != nil {
+				return fmt.Errorf("create distrato envelope for contract %s: %w", contractID, err)
+			}
+			return nil
+		}
+
 		opts := CreateOptions{
 			Locale: stringField(payload, "locale"),
 		}
@@ -48,6 +63,51 @@ func NewDealSubscriber(svc *EnvelopeService) events.EventHandler {
 		}
 		return nil
 	}
+}
+
+// signersFromPayload constrói os envelope.Signer completos a partir do
+// array `signers` do payload do evento — usado no fluxo de distrato, em
+// que os signatários vêm do evento e não do contrato. Espelha
+// signersFromContract, mas lendo o map cru entregue pelo RabbitMQ.
+func signersFromPayload(payload map[string]interface{}) []envelope.Signer {
+	raw, ok := payload["signers"].([]interface{})
+	if !ok {
+		return nil
+	}
+	out := make([]envelope.Signer, 0, len(raw))
+	for _, r := range raw {
+		s, ok := r.(map[string]interface{})
+		if !ok {
+			continue
+		}
+		role := envelope.SignerRoleSign
+		if rv := stringField(s, "role"); rv == "witness" || rv == "testemunha" {
+			role = envelope.SignerRoleWitness
+		}
+		var auth []envelope.AuthMethod
+		if av, ok := s["auth"].([]interface{}); ok {
+			for _, a := range av {
+				if str, ok := a.(string); ok && str != "" {
+					auth = append(auth, envelope.AuthMethod(str))
+				}
+			}
+		}
+		if len(auth) == 0 {
+			auth = []envelope.AuthMethod{envelope.AuthEmailToken}
+		}
+		out = append(out, envelope.Signer{
+			SignerID:      stringField(s, "signer_id"),
+			Name:          stringField(s, "name"),
+			Email:         stringField(s, "email"),
+			PhoneNumber:   stringField(s, "phone_number"),
+			Documentation: stringField(s, "documentation"),
+			Birthday:      stringField(s, "birthday"),
+			Role:          role,
+			Auth:          auth,
+			Status:        envelope.SignerStatusPending,
+		})
+	}
+	return out
 }
 
 // parseSignerAuth pulls signer→[auth] map out of the raw payload. The publisher
