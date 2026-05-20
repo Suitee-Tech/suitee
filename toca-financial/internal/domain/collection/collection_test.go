@@ -37,3 +37,43 @@ func TestValidJudicialStatus(t *testing.T) {
 		}
 	}
 }
+
+func TestValidGuaranteeType(t *testing.T) {
+	for _, ty := range []GuaranteeType{GuaranteeTypeSeguroFianca, GuaranteeTypeFiador, GuaranteeTypeCaucao} {
+		if !ValidGuaranteeType(ty) {
+			t.Errorf("ValidGuaranteeType(%q) = false, want true", ty)
+		}
+	}
+	for _, ty := range []GuaranteeType{"", "OUTRO", "seguro_fianca"} {
+		if ValidGuaranteeType(ty) {
+			t.Errorf("ValidGuaranteeType(%q) = true, want false", ty)
+		}
+	}
+}
+
+func TestValidGuaranteeActivationStatus(t *testing.T) {
+	for _, s := range []GuaranteeActivationStatus{
+		GuaranteeStatusRequested, GuaranteeStatusAccepted, GuaranteeStatusRejected,
+		GuaranteeStatusPaid, GuaranteeStatusCancelled,
+	} {
+		if !ValidGuaranteeActivationStatus(s) {
+			t.Errorf("ValidGuaranteeActivationStatus(%q) = false, want true", s)
+		}
+	}
+	if ValidGuaranteeActivationStatus("INVALIDO") {
+		t.Error("ValidGuaranteeActivationStatus(INVALIDO) = true, want false")
+	}
+}
+
+func TestGuaranteeActivationStatus_IsTerminal(t *testing.T) {
+	for _, s := range []GuaranteeActivationStatus{
+		GuaranteeStatusAccepted, GuaranteeStatusRejected, GuaranteeStatusPaid, GuaranteeStatusCancelled,
+	} {
+		if !s.IsTerminal() {
+			t.Errorf("%q.IsTerminal() = false, want true", s)
+		}
+	}
+	if GuaranteeStatusRequested.IsTerminal() {
+		t.Error("REQUESTED.IsTerminal() = true, want false")
+	}
+}
