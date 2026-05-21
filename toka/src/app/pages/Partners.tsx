@@ -1,22 +1,27 @@
-import { useState, useEffect } from "react";
-import { 
- Building2, 
- MapPin, 
- Percent, 
- Share2, 
- Search, 
- Filter, 
+import { useState, useEffect, useMemo } from "react";
+import { useNavigate } from "react-router";
+import {
+ Building2,
+ MapPin,
+ Percent,
+ Share2,
+ Search,
+ Filter,
  Plus,
  MoreVertical,
- Users
+ Users,
+ AlertCircle,
+ RefreshCw,
 } from "lucide-react";
 import { clsx } from "clsx";
 import { motion, AnimatePresence } from "motion/react";
 import { EmptyState } from "../components/ui/EmptyState";
 import { Button } from "../components/ui/button";
-import { partnershipService, Partnership } from "../services/partnership.service";
+import { partnershipService, Partnership, type PartnershipType, type PartnershipStatus } from "../services/partnership.service";
 import { useFocusMode } from "../context/FocusModeContext";
 import { getCompany } from "../services/auth.service";
+import { usePermissionsContext } from "../../lib/permissions/PermissionsContext";
+import { NovoParceiroModal, GerenciarAcordoModal } from "../components/PartnerModals";
 
 interface PartnerUI extends Partnership {
  name: string;
@@ -26,11 +31,25 @@ interface PartnerUI extends Partnership {
  agentCount: number;
 }
 
+const ALL_TYPES: PartnershipType[] = ['partner', 'franchise'];
+const ALL_STATUSES: PartnershipStatus[] = ['active', 'pending', 'inactive'];
+
 export function Partners() {
+ const navigate = useNavigate();
+ const { focusMode } = useFocusMode();
+ const { can } = usePermissionsContext();
+ const canManage = can('brokers:write');
+
  const [activeTab, setActiveTab] = useState<string>('Todos');
  const [partners, setPartners] = useState<PartnerUI[]>([]);
  const [loading, setLoading] = useState(true);
- const { focusMode } = useFocusMode();
+ const [error, setError] = useState<string | null>(null);
+ const [search, setSearch] = useState('');
+ const [showFilters, setShowFilters] = useState(false);
+ const [typeFilter, setTypeFilter] = useState<Set<PartnershipType>>(new Set(ALL_TYPES));
+ const [statusFilter, setStatusFilter] = useState<Set<PartnershipStatus>>(new Set(ALL_STATUSES));
+ const [novoOpen, setNovoOpen] = useState(false);
+ const [acordoPartner, setAcordoPartner] = useState<PartnerUI | null>(null);
 
  useEffect(() => {
  loadPartners();
@@ -39,8 +58,9 @@ export function Partners() {
  const loadPartners = async () => {
  try {
  setLoading(true);
+ setError(null);
  const data = await partnershipService.list();
- 
+
  const enriched = await Promise.all(data.map(async (p) => {
  try {
  // Fetch target company details
@@ -59,18 +79,19 @@ export function Partners() {
  console.error("Failed to load company", p.target_id, e);
  return {
  ...p,
- name: "Unknown Company",
+ name: "Empresa não identificada",
  location: "N/A",
  logo: "",
- sharedProperties: 0, 
- agentCount: 0, 
+ sharedProperties: 0,
+ agentCount: 0,
  };
  }
  }));
- 
+
  setPartners(enriched);
- } catch (error) {
- console.error("Failed to load partnerships", error);
+ } catch (err) {
+ console.error("Failed to load partnerships", err);
+ setError("Não foi possível carregar os parceiros.");
  } finally {
  setLoading(false);
  }
@@ -78,13 +99,28 @@ export function Partners() {
 
  const tabs = ['Todos', 'Parcerias Ativas', 'Franquias', 'Em Análise'];
 
- const filteredPartners = partners.filter(p => {
- if (activeTab === 'Todos') return true;
- if (activeTab === 'Parcerias Ativas') return p.type === 'partner' && p.status === 'active';
- if (activeTab === 'Franquias') return p.type === 'franchise';
- if (activeTab === 'Em Análise') return p.status === 'pending';
+ const filteredPartners = useMemo(() => {
+ const q = search.trim().toLowerCase();
+ return partners.filter(p => {
+ // Tab preset
+ if (activeTab === 'Parcerias Ativas' && !(p.type === 'partner' && p.status === 'active')) return false;
+ if (activeTab === 'Franquias' && p.type !== 'franchise') return false;
+ if (activeTab === 'Em Análise' && p.status !== 'pending') return false;
+ // Filter panel
+ if (!typeFilter.has(p.type)) return false;
+ if (!statusFilter.has(p.status)) return false;
+ // Search by name or location
+ if (q && !p.name.toLowerCase().includes(q) && !p.location.toLowerCase().includes(q)) return false;
  return true;
  });
+ }, [partners, activeTab, search, typeFilter, statusFilter]);
+
+ const toggleType = (t: PartnershipType) => {
+ setTypeFilter(prev => { const n = new Set(prev); n.has(t) ? n.delete(t) : n.add(t); return n; });
+ };
+ const toggleStatus = (s: PartnershipStatus) => {
+ setStatusFilter(prev => { const n = new Set(prev); n.has(s) ? n.delete(s) : n.add(s); return n; });
+ };
 
  return (
  <div className="flex flex-col h-full bg-muted overflow-auto">
@@ -95,24 +131,33 @@ export function Partners() {
  <h1 className="text-2xl font-bold text-foreground tracking-tight">Parceiros & Franquias</h1>
  <p className="text-sm text-muted-foreground mt-1">Gestão da rede de imobiliárias parceiras e franquias suitee.</p>
  </div>
- 
+
  <div className="flex items-center gap-3 w-full sm:w-auto">
  <div className="relative w-full sm:w-64">
  <Search className="w-4 h-4 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2" />
- <input 
- type="text" 
- placeholder="Buscar parceiro..." 
+ <input
+ type="text"
+ value={search}
+ onChange={(e) => setSearch(e.target.value)}
+ placeholder="Buscar parceiro..."
  className="w-full pl-9 pr-4 py-2 bg-muted border-transparent rounded-lg text-sm focus:bg-card focus:border-primary-500 focus:ring-2 focus:ring-primary-200 outline-none transition-all"
  />
  </div>
- 
- <Button variant="outline" size="icon">
+
+ <Button
+ variant="outline"
+ onClick={() => setShowFilters(v => !v)}
+ className={clsx("whitespace-nowrap", showFilters && "bg-primary-50 border-primary-300 text-primary-700 hover:bg-primary-100 hover:text-primary-700")}
+ >
  <Filter className="w-4 h-4" />
+ <span className="hidden sm:inline">Filtros</span>
  </Button>
- <Button className="whitespace-nowrap">
+ {canManage && (
+ <Button className="whitespace-nowrap" onClick={() => setNovoOpen(true)}>
  <Plus className="w-4 h-4" />
  <span className="hidden sm:inline">Novo Parceiro</span>
  </Button>
+ )}
  </div>
  </div>
 
@@ -124,8 +169,8 @@ export function Partners() {
  onClick={() => setActiveTab(tab)}
  className={clsx(
  "px-4 py-2 rounded-full text-sm font-medium whitespace-nowrap transition-colors border",
- activeTab === tab 
- ? "bg-primary-50 text-primary-700 border-primary-200" 
+ activeTab === tab
+ ? "bg-primary-50 text-primary-700 border-primary-200"
  : "bg-card text-muted-foreground hover:bg-muted border-border"
  )}
  >
@@ -133,10 +178,53 @@ export function Partners() {
  </button>
  ))}
  </div>
+
+ {/* Filter panel */}
+ <AnimatePresence>
+ {showFilters && (
+ <motion.div
+ initial={{ height: 0, opacity: 0 }}
+ animate={{ height: "auto", opacity: 1 }}
+ exit={{ height: 0, opacity: 0 }}
+ transition={{ duration: 0.2 }}
+ className="overflow-hidden"
+ >
+ <div className="flex flex-wrap items-center gap-2 pt-3 mt-2 border-t border-border">
+ <span className="text-xs font-bold text-muted-foreground uppercase tracking-wider mr-1">Tipo:</span>
+ {ALL_TYPES.map(t => (
+ <button
+ key={t}
+ onClick={() => toggleType(t)}
+ className={clsx(
+ "px-2.5 py-1 rounded-lg text-xs font-medium border transition-all",
+ typeFilter.has(t) ? "bg-primary-50 text-primary-700 border-primary-200" : "bg-muted text-muted-foreground border-border line-through"
+ )}
+ >
+ {t === 'franchise' ? 'Franquia' : 'Imobiliária Parceira'}
+ </button>
+ ))}
+ <div className="w-px h-5 bg-border mx-1" />
+ <span className="text-xs font-bold text-muted-foreground uppercase tracking-wider mr-1">Status:</span>
+ {ALL_STATUSES.map(s => (
+ <button
+ key={s}
+ onClick={() => toggleStatus(s)}
+ className={clsx(
+ "px-2.5 py-1 rounded-lg text-xs font-medium border transition-all",
+ statusFilter.has(s) ? "bg-primary-50 text-primary-700 border-primary-200" : "bg-muted text-muted-foreground border-border line-through"
+ )}
+ >
+ {s === 'active' ? 'Ativo' : s === 'pending' ? 'Em Análise' : 'Inativo'}
+ </button>
+ ))}
+ </div>
+ </motion.div>
+ )}
+ </AnimatePresence>
  </div>
 
  <div className="flex-1 p-6 lg:p-8">
- 
+
  {/* KPI Cards */}
  <AnimatePresence>
  {!focusMode && (
@@ -188,6 +276,18 @@ export function Partners() {
 
  {loading ? (
  <div className="text-center py-10 text-muted-foreground">Carregando parceiros...</div>
+ ) : error ? (
+ <EmptyState
+ icon={AlertCircle}
+ title="Não foi possível carregar"
+ message={error}
+ className="border-none bg-transparent"
+ action={
+ <Button onClick={loadPartners}>
+ <RefreshCw className="w-4 h-4" /> Tentar novamente
+ </Button>
+ }
+ />
  ) : filteredPartners.length === 0 ? (
  <EmptyState
  icon={Users}
@@ -202,9 +302,9 @@ export function Partners() {
  <div className="p-6">
  <div className="flex justify-between items-start mb-4">
  <div className="flex items-center gap-4">
- <img 
- src={partner.logo} 
- alt={partner.name} 
+ <img
+ src={partner.logo}
+ alt={partner.name}
  className="w-14 h-14 rounded-xl object-cover border border-border"
  />
  <div>
@@ -230,8 +330,8 @@ export function Partners() {
  </span>
  <span className={clsx(
  "px-2.5 py-1 rounded-md text-[10px] font-bold uppercase tracking-wider",
- partner.status === 'active' ? "bg-status-ok-soft text-status-ok" : 
- partner.status === 'pending' ? "bg-status-warning-soft text-status-warning" : 
+ partner.status === 'active' ? "bg-status-ok-soft text-status-ok" :
+ partner.status === 'pending' ? "bg-status-warning-soft text-status-warning" :
  "bg-muted text-muted-foreground"
  )}>
  {partner.status === 'active' ? 'Ativo' : partner.status === 'pending' ? 'Em Análise' : 'Inativo'}
@@ -253,20 +353,39 @@ export function Partners() {
  </div>
  </div>
  </div>
- 
+
  <div className="mt-auto p-4 bg-muted border-t border-border flex gap-3">
- <Button variant="outline" className="flex-1">
+ <Button variant="outline" className="flex-1" onClick={() => navigate('/imoveis')}>
  Ver Portfólio
  </Button>
- <Button className="flex-1">
+ {canManage && (
+ <Button className="flex-1" onClick={() => setAcordoPartner(partner)}>
  Gerenciar Acordo
  </Button>
+ )}
  </div>
  </div>
  ))}
  </div>
  )}
  </div>
+
+ {novoOpen && (
+ <NovoParceiroModal
+ onClose={() => setNovoOpen(false)}
+ onCreated={loadPartners}
+ />
+ )}
+
+ {acordoPartner && (
+ <GerenciarAcordoModal
+ partnership={acordoPartner}
+ partnerName={acordoPartner.name}
+ canEdit={canManage}
+ onClose={() => setAcordoPartner(null)}
+ onUpdated={loadPartners}
+ />
+ )}
  </div>
  );
 }
