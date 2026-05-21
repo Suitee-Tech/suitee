@@ -72,9 +72,9 @@ type ViewMode = "mes" | "semana" | "dia" | "lista";
 
 const TYPE_CONFIG: Record<AppointmentType, { color: string; bg: string; border: string; icon: any; label: string }> = {
  Visita: { color: "text-stage-contract", bg: "bg-stage-contract/15", border: "border-stage-contract/30", icon: Home, label: "Visita" },
- Reuniao: { color: "text-primary-700", bg: "bg-primary-100", border: "border-primary-200", icon: Video, label: "Reuniao" },
+ Reuniao: { color: "text-primary-700", bg: "bg-primary-100", border: "border-primary-200", icon: Video, label: "Reunião" },
  Reunião: { color: "text-primary-700", bg: "bg-primary-100", border: "border-primary-200", icon: Video, label: "Reunião" },
- Ligacao: { color: "text-status-warning", bg: "bg-status-warning-soft", border: "border-status-warning/30", icon: Phone, label: "Ligacao" },
+ Ligacao: { color: "text-status-warning", bg: "bg-status-warning-soft", border: "border-status-warning/30", icon: Phone, label: "Ligação" },
  Assinatura: { color: "text-status-ok", bg: "bg-status-ok-soft", border: "border-status-ok/30", icon: FileText, label: "Assinatura" },
  Vistoria: { color: "text-status-info", bg: "bg-cyan-100", border: "border-cyan-200", icon: ClipboardCheck, label: "Vistoria" },
  Lembrete: { color: "text-status-critical", bg: "bg-status-critical-soft", border: "border-status-critical/30", icon: Bell, label: "Lembrete" },
@@ -86,7 +86,7 @@ const DEFAULT_TYPE_CONFIG = { color: "text-foreground", bg: "bg-muted", border: 
 const STATUS_CONFIG: Record<AppointmentStatus, { color: string; bg: string; label: string }> = {
  Pendente: { color: "text-muted-foreground", bg: "bg-muted", label: "Pendente" },
  Confirmado: { color: "text-status-ok", bg: "bg-status-ok-soft", label: "Confirmado" },
- Concluido: { color: "text-status-info", bg: "bg-status-info-soft", label: "Concluido" },
+ Concluido: { color: "text-status-info", bg: "bg-status-info-soft", label: "Concluído" },
  Cancelado: { color: "text-status-critical", bg: "bg-status-critical-soft", label: "Cancelado" },
  Reagendado: { color: "text-orange-700", bg: "bg-orange-50", label: "Reagendado" },
  Agendado: { color: "text-muted-foreground", bg: "bg-muted", label: "Agendado" },
@@ -207,15 +207,15 @@ export function Calendar() {
 
  const handleSave = () => {
  const errors: string[] = [];
- if (!form.title.trim()) errors.push("Titulo");
+ if (!form.title.trim()) errors.push("Título");
  if (!form.client.trim()) errors.push("Cliente");
  if (!form.date) errors.push("Data");
- if (!form.time) errors.push("Horario de inicio");
- if (!form.endTime) errors.push("Horario de fim");
+ if (!form.time) errors.push("Horário de início");
+ if (!form.endTime) errors.push("Horário de fim");
  if (!form.type) errors.push("Tipo de evento");
 
  if (errors.length > 0) {
- toast.error(`Preencha os campos obrigatorios: ${errors.join(", ")}.`);
+ toast.error(`Preencha os campos obrigatórios: ${errors.join(", ")}.`);
  return;
  }
 
@@ -344,7 +344,7 @@ export function Calendar() {
  {/* View mode */}
  <div className="flex items-center bg-muted rounded-lg p-1 border border-border">
  {([
- { mode: "mes" as ViewMode, icon: LayoutGrid, label: "Mes" },
+ { mode: "mes" as ViewMode, icon: LayoutGrid, label: "Mês" },
  { mode: "semana" as ViewMode, icon: Columns3, label: "Semana" },
  { mode: "dia" as ViewMode, icon: CalendarDays, label: "Dia" },
  { mode: "lista" as ViewMode, icon: List, label: "Lista" },
@@ -542,7 +542,7 @@ export function Calendar() {
  onCancel={() => setConfirmDelete(null)}
  onConfirm={handleDeleteConfirm}
  title="Excluir Evento"
- description="Tem certeza que deseja excluir este evento? Esta acao nao pode ser desfeita."
+ description="Tem certeza que deseja excluir este evento? Esta ação não pode ser desfeita."
  confirmLabel="Excluir"
  variant="danger"
  />
@@ -1116,7 +1116,7 @@ function DetailContent({ apt, agents, onEdit, onDelete, onStatusChange }: {
 
  {/* Quick Status Actions */}
  <div>
- <p className="text-micro font-bold text-muted-foreground uppercase tracking-wider mb-2">Acoes Rapidas</p>
+ <p className="text-micro font-bold text-muted-foreground uppercase tracking-wider mb-2">Ações Rápidas</p>
  <div className="flex flex-wrap gap-2">
  {apt.status !== "Confirmado" && apt.status !== "Concluido" && apt.status !== "Cancelado" && (
  <Button variant="outline" size="sm" onClick={() => onStatusChange("Confirmado")} className="bg-status-ok-soft text-status-ok border-status-ok/30 hover:bg-status-ok-soft hover:text-status-ok">
@@ -1359,7 +1359,7 @@ function EventForm({ form, updateField, agents, properties, leads }: { form: typ
  <input
  type="text" value={form.title}
  onChange={e => updateField("title", e.target.value)}
- placeholder="Ex: Visita ao imovel, Reuniao de proposta..."
+ placeholder="Ex: Visita ao imóvel, Reunião de proposta..."
  className="w-full px-4 py-2.5 bg-card border border-border rounded-xl text-sm outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 transition-all"
  />
  </div>
@@ -1562,7 +1562,7 @@ function EventForm({ form, updateField, agents, properties, leads }: { form: typ
  <input
  type="text" value={form.location}
  onChange={e => updateField("location", e.target.value)}
- placeholder="Endereco ou link da reuniao"
+ placeholder="Endereço ou link da reunião"
  className="w-full pl-10 pr-4 py-2.5 bg-card border border-border rounded-xl text-sm outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 transition-all"
  />
  </div>
@@ -1585,7 +1585,7 @@ function EventForm({ form, updateField, agents, properties, leads }: { form: typ
  : "bg-card border-border text-muted-foreground hover:border-border"
  )}
  >
- {p}
+ {p === "Media" ? "Média" : p}
  </button>
  ))}
  </div>
@@ -1601,7 +1601,7 @@ function EventForm({ form, updateField, agents, properties, leads }: { form: typ
  <option value="Agendado">Agendado</option>
  <option value="Pendente">Pendente</option>
  <option value="Confirmado">Confirmado</option>
- <option value="Concluido">Concluido</option>
+ <option value="Concluido">Concluído</option>
  <option value="Cancelado">Cancelado</option>
  <option value="Reagendado">Reagendado</option>
  </select>
@@ -1669,7 +1669,7 @@ function EventForm({ form, updateField, agents, properties, leads }: { form: typ
  value={form.notes}
  onChange={e => updateField("notes", e.target.value)}
  rows={2}
- placeholder="Observacoes internas que nao serao compartilhadas..."
+ placeholder="Observações internas que não serão compartilhadas..."
  className="w-full px-4 py-3 bg-card border border-border rounded-xl text-sm outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 resize-none transition-all"
  />
  </div>
