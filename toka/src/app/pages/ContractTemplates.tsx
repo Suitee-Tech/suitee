@@ -17,6 +17,13 @@ import { TextToVariablePopover } from "../components/contract-editor/TextToVaria
 
 const EDITOR_USER = { name: "Admin", email: "admin@suitee.com" };
 
+const formatUpdatedAt = (value?: string): string => {
+ if (!value) return "—";
+ const d = new Date(value);
+ if (Number.isNaN(d.getTime()) || d.getFullYear() < 1970) return "—";
+ return d.toLocaleDateString("pt-BR");
+};
+
 const base64ToFile = (base64: string, filename: string): File => {
  try {
  let base64Data = base64.includes(',') ? base64.split(',')[1] : base64;
@@ -838,7 +845,7 @@ export function ContractTemplates() {
  </div>
 
  <div className="text-xs text-muted-foreground mt-auto pt-4 border-t border-border">
- Atualizado em {new Date(tpl.updated_at).toLocaleDateString('pt-BR')}
+ Atualizado em {formatUpdatedAt(tpl.updated_at)}
  </div>
  </div>
  ))}

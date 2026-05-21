@@ -770,7 +770,7 @@ function DraggableCard({ deal, formatCurrency, onClick, onEdit, onDelete, onAudi
  className="w-full justify-start font-normal text-xs"
  >
  <History className="w-3.5 h-3.5 text-violet-600" />
- Historico de Alteracoes
+ Histórico de Alterações
  </Button>
  </div>
  </div>
@@ -872,7 +872,7 @@ function StageDashboard({
  <div>
  <h2 className="text-2xl font-bold text-foreground">{stage?.label}</h2>
  <p className="text-muted-foreground mt-1">
- <span className="font-medium text-foreground">{deals.length}</span> negócios nesta etapa, 
+ <span className="font-medium text-foreground">{deals.length}</span> negócio{deals.length === 1 ? "" : "s"} nesta etapa, 
  totalizando <span className="font-medium text-foreground">{formatCurrency(totalValue)}</span>
  </p>
  </div>

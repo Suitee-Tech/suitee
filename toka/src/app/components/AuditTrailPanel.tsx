@@ -370,7 +370,7 @@ export function AuditTrailPanel({ entityId, entityLabel, entityType, onClose }: 
  <History className="w-5 h-5 text-muted-foreground" />
  </div>
  <div>
- <h2 className="text-lg font-bold text-foreground">Historico de Alteracoes</h2>
+ <h2 className="text-lg font-bold text-foreground">Histórico de Alterações</h2>
  <p className="text-xs text-muted-foreground mt-0.5">
  {entityId
  ? `${entityLabel || entityId} - ${filteredEntries.length} registro(s)`
