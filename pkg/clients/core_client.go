@@ -106,12 +106,12 @@ func (c *CoreClient) GetMyPermissions(ctx context.Context) (*MyPermissions, erro
 // shape interno é flat (sem aninhar Pricing/Areas/Features) para o
 // caller consumir sem ter que importar o pacote inteiro do toca-core.
 type PropertyDTO struct {
-	ID            string  `json:"id"`
-	DisplayID     string  `json:"display_id,omitempty"`
-	Title         string  `json:"title"`
-	PropertyType  string  `json:"property_type"`
-	ListingType   string  `json:"listing_type"`
-	Status        string  `json:"status,omitempty"`
+	ID           string `json:"id"`
+	DisplayID    string `json:"display_id,omitempty"`
+	Title        string `json:"title"`
+	PropertyType string `json:"property_type"`
+	ListingType  string `json:"listing_type"`
+	Status       string `json:"status,omitempty"`
 
 	// Address — flat para facilitar matching/render.
 	Street       string `json:"street,omitempty"`
@@ -257,8 +257,11 @@ type rawProperty struct {
 		// thumbnail can come from a few different fields depending on the
 		// upload pipeline — try the most common one and fall back to
 		// the first image URL.
-		ThumbnailURL string   `json:"thumbnail_url,omitempty"`
-		Images       []string `json:"images,omitempty"`
+		ThumbnailURL string `json:"thumbnail_url,omitempty"`
+		// core envia media.images como objetos {url,...}; aqui só a URL é usada
+		Images []struct {
+			URL string `json:"url"`
+		} `json:"images,omitempty"`
 	} `json:"media,omitempty"`
 }
 
@@ -301,7 +304,7 @@ func (r rawProperty) toDTO() PropertyDTO {
 	if r.Media.ThumbnailURL != "" {
 		dto.ThumbnailURL = r.Media.ThumbnailURL
 	} else if len(r.Media.Images) > 0 {
-		dto.ThumbnailURL = r.Media.Images[0]
+		dto.ThumbnailURL = r.Media.Images[0].URL
 	}
 	return dto
 }
