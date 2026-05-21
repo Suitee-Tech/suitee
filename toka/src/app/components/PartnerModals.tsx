@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Handshake, History, Loader2, Percent, ShieldCheck } from "lucide-react";
+import { AlertCircle, Building2, Handshake, History, Loader2, MapPin, Percent, Search, ShieldCheck } from "lucide-react";
 import { toast } from "sonner";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "./ui/sheet";
 import { Button } from "./ui/button";
@@ -8,7 +8,9 @@ import {
   type Partnership,
   type PartnershipType,
   type FinancialConfig,
+  type CompanyLookup,
 } from "../services/partnership.service";
+import { formatCnpj, isValidCnpj, parseCnpj } from "../utils/masks";
 
 /**
  * Onda 8 — Parceiros & Franquias action modals.
@@ -69,9 +71,12 @@ interface NovoParceiroModalProps {
 }
 
 export function NovoParceiroModal({ onClose, onCreated }: NovoParceiroModalProps) {
+  const [cnpj, setCnpj] = useState("");
+  const [searching, setSearching] = useState(false);
+  const [found, setFound] = useState<CompanyLookup | null>(null);
+  const [lookupError, setLookupError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [form, setForm] = useState({
-    targetId: "",
     type: "partner" as PartnershipType,
     royaltyPercentage: "",
     adminFee: "",
@@ -79,15 +84,37 @@ export function NovoParceiroModal({ onClose, onCreated }: NovoParceiroModalProps
     transactionFee: "",
   });
 
-  const handleSubmit = async () => {
-    if (!form.targetId.trim()) {
-      toast.error("Informe o ID da empresa parceira.");
-      return;
+  const cnpjValid = isValidCnpj(cnpj);
+
+  const resetLookup = () => {
+    setFound(null);
+    setLookupError(null);
+  };
+
+  const handleSearch = async () => {
+    if (!cnpjValid || searching) return;
+    setSearching(true);
+    resetLookup();
+    try {
+      const company = await partnershipService.lookupByCnpj(parseCnpj(cnpj));
+      setFound(company);
+    } catch (error: any) {
+      if (error?.response?.status === 404) {
+        setLookupError("Nenhuma empresa encontrada para este CNPJ.");
+      } else {
+        setLookupError(error?.response?.data?.message ?? "Não foi possível buscar a empresa.");
+      }
+    } finally {
+      setSearching(false);
     }
+  };
+
+  const handleSubmit = async () => {
+    if (!found) return;
     setSaving(true);
     try {
       await partnershipService.create({
-        target_id: form.targetId.trim(),
+        target_id: found.id,
         type: form.type,
         financial_config: {
           royalty_percentage: Number(form.royaltyPercentage) || 0,
@@ -97,15 +124,17 @@ export function NovoParceiroModal({ onClose, onCreated }: NovoParceiroModalProps
         },
         permissions: [{ scope: "shared_portfolio", access_level: "view" }],
       });
-      toast.success("Parceria criada com sucesso.");
+      toast.success("Convite enviado. A parceria é criada quando o administrador da empresa aceitar.");
       onCreated();
       onClose();
     } catch (error: any) {
-      toast.error(error?.response?.data?.message ?? "Não foi possível criar a parceria.");
+      toast.error(error?.response?.data?.message ?? "Não foi possível enviar o convite.");
     } finally {
       setSaving(false);
     }
   };
+
+  const typeNoun = form.type === "franchise" ? "franquia" : "parceria";
 
   return (
     <Sheet open onOpenChange={(next) => { if (!next) onClose(); }}>
@@ -115,64 +144,111 @@ export function NovoParceiroModal({ onClose, onCreated }: NovoParceiroModalProps
             <Handshake className="w-5 h-5" />
           </div>
           <div>
-            <SheetTitle className="text-lg font-bold text-foreground">Novo Parceiro</SheetTitle>
-            <SheetDescription className="text-sm">Cadastre uma nova parceria ou franquia.</SheetDescription>
+            <SheetTitle className="text-lg font-bold text-foreground">Convidar Parceiro</SheetTitle>
+            <SheetDescription className="text-sm">Busque a empresa pelo CNPJ e envie um convite de parceria ou franquia.</SheetDescription>
           </div>
         </div>
 
         <div className="flex-1 overflow-y-auto p-6 space-y-5">
+          {/* CNPJ search */}
           <div>
-            <label className="block text-sm font-bold text-foreground mb-2">Tipo *</label>
-            <div className="grid grid-cols-2 gap-2">
-              {([
-                { value: "partner" as PartnershipType, label: "Imobiliária Parceira" },
-                { value: "franchise" as PartnershipType, label: "Franquia" },
-              ]).map((opt) => (
-                <button
-                  key={opt.value}
-                  type="button"
-                  onClick={() => setForm((f) => ({ ...f, type: opt.value }))}
-                  className={
-                    "px-3 py-2.5 rounded-xl border text-sm font-medium transition-all " +
-                    (form.type === opt.value
-                      ? "bg-primary-50 border-primary-300 text-primary-700 ring-2 ring-primary-600/20"
-                      : "bg-card border-border text-muted-foreground hover:bg-muted")
-                  }
-                >
-                  {opt.label}
-                </button>
-              ))}
+            <label className="block text-sm font-bold text-foreground mb-1.5">CNPJ da empresa *</label>
+            <div className="flex gap-2">
+              <input
+                type="text"
+                value={formatCnpj(cnpj)}
+                onChange={(e) => { setCnpj(e.target.value); resetLookup(); }}
+                onKeyDown={(e) => { if (e.key === "Enter") handleSearch(); }}
+                placeholder="00.000.000/0000-00"
+                maxLength={18}
+                inputMode="numeric"
+                className="flex-1 px-3 py-2 bg-card border border-border rounded-xl text-sm focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none transition-all"
+              />
+              <Button onClick={handleSearch} disabled={!cnpjValid || searching}>
+                {searching ? <Loader2 className="w-4 h-4 animate-spin" /> : <Search className="w-4 h-4" />}
+                Buscar
+              </Button>
             </div>
+            {cnpj.length > 0 && !cnpjValid && (
+              <p className="text-[11px] text-status-critical mt-1">CNPJ inválido.</p>
+            )}
+            {lookupError && (
+              <p className="text-xs text-status-critical mt-2 flex items-center gap-1.5">
+                <AlertCircle className="w-3.5 h-3.5 shrink-0" /> {lookupError}
+              </p>
+            )}
           </div>
 
-          <div>
-            <LabeledInput
-              label="ID da empresa parceira *"
-              value={form.targetId}
-              onChange={(v) => setForm((f) => ({ ...f, targetId: v }))}
-              placeholder="Identificador da empresa a vincular"
-            />
-            <p className="text-[11px] text-muted-foreground mt-1">
-              A empresa parceira já deve estar cadastrada na plataforma.
-            </p>
-          </div>
-
-          <div>
-            <label className="block text-sm font-bold text-foreground mb-2">Regra Financeira</label>
-            <div className="grid grid-cols-2 gap-3">
-              <LabeledInput label="Royalty (%)" type="number" value={form.royaltyPercentage} onChange={(v) => setForm((f) => ({ ...f, royaltyPercentage: v }))} />
-              <LabeledInput label="Taxa Adm. (%)" type="number" value={form.adminFee} onChange={(v) => setForm((f) => ({ ...f, adminFee: v }))} />
-              <LabeledInput label="Divisão de Comissão" value={form.commissionSplit} onChange={(v) => setForm((f) => ({ ...f, commissionSplit: v }))} placeholder="Ex: 50/50" />
-              <LabeledInput label="Taxa por Transação" type="number" value={form.transactionFee} onChange={(v) => setForm((f) => ({ ...f, transactionFee: v }))} />
+          {/* Found company */}
+          {found && (
+            <div className="bg-primary-50 border border-primary-200 rounded-xl p-4 flex items-start gap-3">
+              <div className="w-10 h-10 rounded-lg bg-card text-primary-600 flex items-center justify-center shrink-0 border border-primary-100">
+                <Building2 className="w-5 h-5" />
+              </div>
+              <div className="min-w-0">
+                <p className="text-sm font-bold text-foreground truncate">{found.name}</p>
+                {found.legal_name && found.legal_name !== found.name && (
+                  <p className="text-xs text-muted-foreground truncate">{found.legal_name}</p>
+                )}
+                <p className="text-xs text-muted-foreground mt-0.5 flex items-center gap-1">
+                  <MapPin className="w-3 h-3" /> {[found.city, found.state].filter(Boolean).join("/") || "Localização não informada"}
+                </p>
+                {!found.is_active && (
+                  <span className="inline-block mt-1 text-[10px] font-bold uppercase tracking-wider text-status-warning">Empresa inativa</span>
+                )}
+              </div>
             </div>
-          </div>
+          )}
+
+          {/* Invite details — shown only after a company is found */}
+          {found && (
+            <>
+              <div>
+                <label className="block text-sm font-bold text-foreground mb-2">Tipo de vínculo *</label>
+                <div className="grid grid-cols-2 gap-2">
+                  {([
+                    { value: "partner" as PartnershipType, label: "Imobiliária Parceira" },
+                    { value: "franchise" as PartnershipType, label: "Franquia" },
+                  ]).map((opt) => (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      onClick={() => setForm((f) => ({ ...f, type: opt.value }))}
+                      className={
+                        "px-3 py-2.5 rounded-xl border text-sm font-medium transition-all " +
+                        (form.type === opt.value
+                          ? "bg-primary-50 border-primary-300 text-primary-700 ring-2 ring-primary-600/20"
+                          : "bg-card border-border text-muted-foreground hover:bg-muted")
+                      }
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-sm font-bold text-foreground mb-2">Regra Financeira</label>
+                <div className="grid grid-cols-2 gap-3">
+                  <LabeledInput label="Royalty (%)" type="number" value={form.royaltyPercentage} onChange={(v) => setForm((f) => ({ ...f, royaltyPercentage: v }))} />
+                  <LabeledInput label="Taxa Adm. (%)" type="number" value={form.adminFee} onChange={(v) => setForm((f) => ({ ...f, adminFee: v }))} />
+                  <LabeledInput label="Divisão de Comissão" value={form.commissionSplit} onChange={(v) => setForm((f) => ({ ...f, commissionSplit: v }))} placeholder="Ex: 50/50" />
+                  <LabeledInput label="Taxa por Transação" type="number" value={form.transactionFee} onChange={(v) => setForm((f) => ({ ...f, transactionFee: v }))} />
+                </div>
+              </div>
+
+              <p className="text-[11px] text-muted-foreground">
+                Um convite será enviado ao administrador da empresa. A {typeNoun} é criada quando o convite for aceito.
+              </p>
+            </>
+          )}
         </div>
 
         <div className="border-t border-border p-4 flex gap-3 bg-muted flex-shrink-0">
           <Button variant="outline" onClick={onClose} className="flex-1">Cancelar</Button>
-          <Button onClick={handleSubmit} disabled={saving} className="flex-1">
+          <Button onClick={handleSubmit} disabled={!found || saving} className="flex-1">
             {saving && <Loader2 className="w-4 h-4 animate-spin" />}
-            Criar Parceria
+            Enviar Convite
           </Button>
         </div>
       </SheetContent>
