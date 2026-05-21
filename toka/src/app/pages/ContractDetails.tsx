@@ -263,6 +263,7 @@ export function ContractDetails() {
  const commissionPct = deal?.commission_pct || 0;
  const commissionValue = (contractValue * commissionPct) / 100;
  const clientName = contract.signatories.find(s => ["comprador", "inquilino", "locatario", "cliente", "client"].includes((s.role || "").toLowerCase()))?.name || "Cliente";
+ const isRentalContract = (contract.type || "").toLowerCase() === "locacao";
 
  const StatusBadge = ({ status }: { status: string }) => {
  const isAtivo = status === ContractStatus.ACTIVE || status === ContractStatus.SIGNED;
@@ -460,7 +461,7 @@ export function ContractDetails() {
  { id: "locacao", label: "Locação", icon: Building2 },
  { id: "financeiro", label: "Financeiro", icon: DollarSign },
  { id: "documentos", label: "Documentos", icon: FileText }
- ].map(tab => (
+ ].filter(tab => tab.id !== "locacao" || isRentalContract).map(tab => (
  <button
  key={tab.id}
  onClick={() => setActiveTab(tab.id as any)}
