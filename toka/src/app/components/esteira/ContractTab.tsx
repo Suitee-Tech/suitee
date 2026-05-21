@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useNavigate } from "react-router";
 import { AnimatePresence, motion } from "motion/react";
-import { AlertCircle, Check, CheckCircle2, ChevronsUpDown, Clock, Download, Eye, FileCheck, FileSignature, FileText, Loader2, Lock, Maximize2, Minimize2, Plus, Send, User, UserPlus, X } from "lucide-react";
+import { AlertCircle, Check, CheckCircle2, ChevronsUpDown, Clock, Download, Eye, ExternalLink, FileCheck, FileSignature, FileText, Loader2, Lock, Maximize2, Minimize2, Plus, Send, User, UserPlus, X } from "lucide-react";
 import { clsx } from "clsx";
 import { toast } from "sonner";
 import { Popover, PopoverContent, PopoverTrigger } from "../ui/popover";
@@ -113,6 +114,7 @@ export function ContractTab({
   onGoToTab: (t: TabType) => void;
 }) {
   const { createContractFromDeal, inviteSigner, dealChecklists } = useCRM();
+  const navigate = useNavigate();
   const [isAdding, setIsAdding] = useState(false);
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
@@ -1477,6 +1479,16 @@ export function ContractTab({
               <p className="text-sm text-muted-foreground">
                 Contrato gerado em {new Date(contract.created_at).toLocaleDateString("pt-BR")} usando template com dados validados na esteira.
               </p>
+              <div className="mt-3">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => navigate(`/contratos/${contract.id}`)}
+                  className="gap-1.5 text-xs font-bold"
+                >
+                  <ExternalLink className="w-3.5 h-3.5" /> Abrir página do contrato
+                </Button>
+              </div>
               {!contractSigned && (
               <div className="mt-3 flex flex-wrap gap-2">
                 <Button
