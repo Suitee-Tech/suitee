@@ -61,6 +61,7 @@ export function TerminateContractModal({ open, onClose, contract, onCompleted }:
  const [depositReturn, setDepositReturn] = useState<number>(contract.security_deposit || 0);
  const [deductions, setDeductions] = useState<number>(0);
  const [requireExit, setRequireExit] = useState(true);
+ const isRental = (contract.type || "").toLowerCase() === "locacao";
  const [submitting, setSubmitting] = useState(false);
  // #438: backend é a fonte canônica da fórmula. Buscamos via API ao
  // abrir o modal — frontend só renderiza o resultado + permite override.
@@ -127,9 +128,9 @@ export function TerminateContractModal({ open, onClose, contract, onCompleted }:
  const req: TerminateContractRequest = {
  reason: reason.trim(),
  early_termination_fee: fee || 0,
- security_deposit_return: netReturn,
- security_deposit_deductions: deductions || 0,
- require_exit_inspection: requireExit,
+ security_deposit_return: isRental ? netReturn : 0,
+ security_deposit_deductions: isRental ? deductions || 0 : 0,
+ require_exit_inspection: isRental ? requireExit : false,
  };
  const updated = await contractService.terminate(contract.id, req);
  toast.success("Contrato encerrado. Cobranças futuras serão canceladas.");
@@ -176,7 +177,7 @@ export function TerminateContractModal({ open, onClose, contract, onCompleted }:
  />
  </div>
 
- <div className="grid grid-cols-2 gap-3">
+ <div className={isRental ? "grid grid-cols-2 gap-3" : ""}>
  <div>
  <label className="block text-xs font-bold text-foreground uppercase tracking-wider mb-1">
  Multa por rescisão (R$)
@@ -211,6 +212,7 @@ export function TerminateContractModal({ open, onClose, contract, onCompleted }:
  ) : null}
  </div>
 
+ {isRental && (
  <div>
  <label className="block text-xs font-bold text-foreground uppercase tracking-wider mb-1">
  Devolução de caução (R$)
@@ -224,8 +226,10 @@ export function TerminateContractModal({ open, onClose, contract, onCompleted }:
  className="w-full px-4 py-2.5 bg-muted border border-border rounded-xl text-sm focus:bg-card focus:ring-2 focus:ring-primary-500 outline-none"
  />
  </div>
+ )}
  </div>
 
+ {isRental && (
  <div>
  <label className="block text-xs font-bold text-foreground uppercase tracking-wider mb-1">
  Descontos / danos identificados (R$)
@@ -243,7 +247,9 @@ export function TerminateContractModal({ open, onClose, contract, onCompleted }:
  <span className="font-semibold text-foreground">{formatCurrency(netReturn)}</span>
  </p>
  </div>
+ )}
 
+ {isRental && (
  <label className="flex items-start gap-3 cursor-pointer">
  <input
  type="checkbox"
@@ -261,6 +267,7 @@ export function TerminateContractModal({ open, onClose, contract, onCompleted }:
  </p>
  </div>
  </label>
+ )}
  </div>
 
  <div className="px-6 py-4 border-t border-border bg-muted/40 flex items-center justify-end gap-3">
