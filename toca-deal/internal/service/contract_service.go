@@ -51,9 +51,13 @@ type DocumentStatusSyncer interface {
 	// GetSignedFileURL returns a short-lived presigned URL for the
 	// contract's signed PDF when it has been cached in our storage.
 	// Returns empty string when no local copy exists yet (the async
-	// persist handler hasn't run, or the contract isn't signed). Callers
-	// fall back to the external Clicksign URL in that case.
+	// persist handler hasn't run, or the contract isn't signed).
 	GetSignedFileURL(ctx context.Context, tenantID, contractID string) (string, error)
+	// EnsureSignedPDFURL returns a browser-safe presigned MinIO URL for the
+	// contract's signed PDF, downloading + caching it from Clicksign first
+	// when no local copy exists. Never returns the raw Clicksign URL (which
+	// the browser cannot load — no CORS, ~5 min TTL).
+	EnsureSignedPDFURL(ctx context.Context, tenantID, contractID string) (string, error)
 }
 
 type ContractService struct {
@@ -1124,29 +1128,19 @@ func (s *ContractService) GetPortalSignatureView(ctx context.Context, tenantID, 
 	// Newest contract first — the repository orders by created_at desc.
 	c := cs[0]
 	view := &PortalSignatureView{
-		ContractID:   c.ID,
-		TotalCount:   len(c.Signatories),
-		Deadline:     "",
-		SignedDocURL: c.SignedDocumentURL,
+		ContractID: c.ID,
+		TotalCount: len(c.Signatories),
+		Deadline:   "",
 	}
 
-	// Prefer a presigned URL pointing at our cached copy in MinIO over the
-	// raw Clicksign URL stored on the contract — Clicksign URLs are
-	// short-lived signed links, while our presigned URLs are issued on
-	// demand and survive the original webhook payload expiring. Fall back
-	// to the Clicksign URL only while the async persist handler hasn't
-	// completed yet (seconds-to-minutes window after envelope_finished).
-	if s.documents != nil {
-		if presigned, err := s.documents.GetSignedFileURL(ctx, tenantID, c.ID); err == nil && presigned != "" {
-			view.SignedDocURL = presigned
-		}
-	}
-	// Signed contract with no signed-PDF URL anywhere → envelope_finished
-	// arrived without signed_file_url. Re-query Clicksign so the portal
-	// client can still open the signed PDF instead of seeing nothing.
-	if view.SignedDocURL == "" && c.Status == contract.StatusSigned {
-		if refreshed, rerr := s.RefreshSignedDocumentURLFromRemote(ctx, tenantID, c.ID); rerr == nil && refreshed != "" {
-			view.SignedDocURL = refreshed
+	// Serve the signed PDF from our own storage (MinIO). The raw Clicksign S3
+	// URL is not loadable by the browser — its bucket sends no CORS header for
+	// the app origin and the presigned link expires in ~5 min.
+	// EnsureSignedPDFURL downloads + caches the PDF server-side on first
+	// access; SignedDocURL stays empty until the contract is signed.
+	if s.documents != nil && c.Status == contract.StatusSigned {
+		if url, err := s.documents.EnsureSignedPDFURL(ctx, tenantID, c.ID); err == nil {
+			view.SignedDocURL = url
 		}
 	}
 
