@@ -123,6 +123,10 @@ func main() {
 		// property.updated for downstream services that snapshot property
 		// data (e.g. toca-deal Contract.PropertyTitle).
 		propertyService.SetEventBus(rb)
+		// Wire the event bus into PartnershipService so it emits
+		// partnership.invited / partnership.accepted for toca-comm to
+		// notify the involved companies.
+		partnershipService.SetEventBus(rb)
 	}
 	router := routes.SetupRouter(cfg, propertyService, partnershipService, settingsService, storageService, eventBusForRoutes)
 	router.Use(pkgmw.RequestID())

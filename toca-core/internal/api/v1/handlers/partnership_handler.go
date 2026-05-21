@@ -226,3 +226,93 @@ func (h *PartnershipHandler) UpdatePermissions(c *gin.Context) {
 
 	response.Success(c, "Permissions updated", nil)
 }
+
+// Accept godoc
+// @Summary      Accept partnership invitation
+// @Description  The invited (target) company accepts a pending partnership/franchise invitation, moving it to active
+// @Tags         partnerships
+// @Accept       json
+// @Produce      json
+// @Security     BearerAuth
+// @Param        id path string true "Partnership ID"
+// @Success      200  {object}  response.Response{data=partnership.Partnership}
+// @Failure      400  {object}  response.Response
+// @Failure      403  {object}  response.Response
+// @Failure      404  {object}  response.Response
+// @Failure      500  {object}  response.Response
+// @Router       /partnerships/{id}/accept [post]
+func (h *PartnershipHandler) Accept(c *gin.Context) {
+	id := c.Param("id")
+
+	tenantID := c.GetString("tenant_id")
+	if tenantID == "" {
+		response.Unauthorized(c, "tenant_id not found in context")
+		return
+	}
+	userID := c.GetString("user_id")
+	if userID == "" {
+		userID = tenantID
+	}
+
+	p, err := h.service.AcceptPartnership(c.Request.Context(), id, tenantID, userID)
+	if err != nil {
+		switch err.Error() {
+		case "partnership not found":
+			response.NotFound(c, err.Error())
+		case "access denied":
+			response.Forbidden(c, err.Error())
+		case "partnership is not pending":
+			response.Conflict(c, err.Error())
+		default:
+			response.InternalServerError(c, err.Error())
+		}
+		return
+	}
+
+	response.Success(c, "Partnership invitation accepted", p)
+}
+
+// Reject godoc
+// @Summary      Reject partnership invitation
+// @Description  The invited (target) company rejects a pending partnership/franchise invitation, moving it to inactive
+// @Tags         partnerships
+// @Accept       json
+// @Produce      json
+// @Security     BearerAuth
+// @Param        id path string true "Partnership ID"
+// @Success      200  {object}  response.Response{data=partnership.Partnership}
+// @Failure      400  {object}  response.Response
+// @Failure      403  {object}  response.Response
+// @Failure      404  {object}  response.Response
+// @Failure      500  {object}  response.Response
+// @Router       /partnerships/{id}/reject [post]
+func (h *PartnershipHandler) Reject(c *gin.Context) {
+	id := c.Param("id")
+
+	tenantID := c.GetString("tenant_id")
+	if tenantID == "" {
+		response.Unauthorized(c, "tenant_id not found in context")
+		return
+	}
+	userID := c.GetString("user_id")
+	if userID == "" {
+		userID = tenantID
+	}
+
+	p, err := h.service.RejectPartnership(c.Request.Context(), id, tenantID, userID)
+	if err != nil {
+		switch err.Error() {
+		case "partnership not found":
+			response.NotFound(c, err.Error())
+		case "access denied":
+			response.Forbidden(c, err.Error())
+		case "partnership is not pending":
+			response.Conflict(c, err.Error())
+		default:
+			response.InternalServerError(c, err.Error())
+		}
+		return
+	}
+
+	response.Success(c, "Partnership invitation rejected", p)
+}
