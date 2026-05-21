@@ -119,6 +119,8 @@ func SetupRouter(
 			partnerships.POST("", pkgAuth.RequirePermission(permissionAdapter, "company:manage_members"), partnershipHandler.Create)
 			partnerships.GET("", partnershipHandler.List)
 			partnerships.GET("/:id", partnershipHandler.GetByID)
+			partnerships.POST("/:id/accept", pkgAuth.RequirePermission(permissionAdapter, "company:manage_members"), partnershipHandler.Accept)
+			partnerships.POST("/:id/reject", pkgAuth.RequirePermission(permissionAdapter, "company:manage_members"), partnershipHandler.Reject)
 			partnerships.PUT("/:id/financial-config", pkgAuth.RequirePermission(permissionAdapter, "company:manage_members"), partnershipHandler.UpdateFinancialConfig)
 			partnerships.PUT("/:id/permissions", pkgAuth.RequirePermission(permissionAdapter, "company:manage_members"), partnershipHandler.UpdatePermissions)
 		}
