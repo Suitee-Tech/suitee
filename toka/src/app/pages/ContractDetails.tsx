@@ -262,7 +262,7 @@ export function ContractDetails() {
  const contractValue = deal?.value || 0;
  const commissionPct = deal?.commission_pct || 0;
  const commissionValue = (contractValue * commissionPct) / 100;
- const clientName = contract.signatories.find(s => s.role === 'CLIENT')?.name || "Cliente";
+ const clientName = contract.signatories.find(s => ["comprador", "inquilino", "locatario", "cliente", "client"].includes((s.role || "").toLowerCase()))?.name || "Cliente";
 
  const StatusBadge = ({ status }: { status: string }) => {
  const isAtivo = status === ContractStatus.ACTIVE || status === ContractStatus.SIGNED;
@@ -271,6 +271,15 @@ export function ContractDetails() {
 
  let colorClass = "bg-status-warning-soft text-status-warning border-status-warning/30";
  let dotClass = "bg-status-warning";
+
+ const STATUS_LABELS: Record<string, string> = {
+  DRAFT: "Rascunho",
+  PENDING_SIGNATURE: "Aguardando Assinatura",
+  SIGNED: "Assinado",
+  ACTIVE: "Vigente",
+  EXPIRED: "Expirado",
+  TERMINATED: "Encerrado",
+ };
 
  if (isAtivo) {
  colorClass = "bg-status-ok-soft text-status-ok border-status-ok/30";
@@ -286,7 +295,7 @@ export function ContractDetails() {
  colorClass
  )}>
  <span className={clsx("w-1.5 h-1.5 rounded-full", dotClass)}></span>
- {status}
+ {STATUS_LABELS[status] ?? status}
  </span>
  );
  };
