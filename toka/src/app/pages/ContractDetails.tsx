@@ -273,13 +273,19 @@ export function ContractDetails() {
  const clientName = contract.signatories.find(s => ["comprador", "inquilino", "locatario", "cliente", "client"].includes((s.role || "").toLowerCase()))?.name || "Cliente";
  const isRentalContract = (contract.type || "").toLowerCase() === "locacao";
 
- const handleExportPdf = () => {
-  const pdfUrl = envelope?.signed_document_url || contract.signed_document_url;
-  if (!pdfUrl) {
-   toast.error("O PDF assinado fica disponível após a conclusão da assinatura.");
-   return;
+ const handleExportPdf = async () => {
+  // Busca uma URL fresca a cada clique — signed_document_url do contrato é
+  // uma URL pré-assinada de curta duração (S3) que expira (#638).
+  try {
+   const signed = await contractService.getSignedFileUrl(contract.id);
+   if (!signed?.url) {
+    toast.error("O PDF assinado fica disponível após a conclusão da assinatura.");
+    return;
+   }
+   window.open(signed.url, "_blank", "noopener");
+  } catch {
+   toast.error("Não foi possível exportar o PDF do contrato.");
   }
-  window.open(pdfUrl, "_blank", "noopener");
  };
 
  const StatusBadge = ({ status }: { status: string }) => {
