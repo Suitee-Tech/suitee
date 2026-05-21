@@ -265,6 +265,15 @@ export function ContractDetails() {
  const clientName = contract.signatories.find(s => ["comprador", "inquilino", "locatario", "cliente", "client"].includes((s.role || "").toLowerCase()))?.name || "Cliente";
  const isRentalContract = (contract.type || "").toLowerCase() === "locacao";
 
+ const handleExportPdf = () => {
+  const pdfUrl = envelope?.signed_document_url || contract.signed_document_url;
+  if (!pdfUrl) {
+   toast.error("O PDF assinado fica disponível após a conclusão da assinatura.");
+   return;
+  }
+  window.open(pdfUrl, "_blank", "noopener");
+ };
+
  const StatusBadge = ({ status }: { status: string }) => {
  const isAtivo = status === ContractStatus.ACTIVE || status === ContractStatus.SIGNED;
  const isEncerrado = status === ContractStatus.TERMINATED || status === ContractStatus.EXPIRED;
@@ -347,7 +356,7 @@ export function ContractDetails() {
  </div>
  </div>
  <div className="flex items-center gap-3">
- <Button variant="outline">
+ <Button variant="outline" onClick={handleExportPdf}>
  <Download className="w-4 h-4" />
  Exportar PDF
  </Button>
@@ -493,7 +502,7 @@ export function ContractDetails() {
  <FileText className="w-5 h-5 text-primary-600" />
  Conteúdo do Contrato
  </h3>
- <div className="border border-border rounded-lg overflow-hidden h-[520px]">
+ <div className="border border-border rounded-lg overflow-auto h-[520px]">
  {contract.content ? (
  <SuperDocEditor
  document={base64ToFile(contract.content, "contrato.docx")}
