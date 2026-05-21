@@ -6,6 +6,7 @@ import (
 	"log"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/oginoino/toca-core/internal/domain/core/partnership"
 	"github.com/oginoino/toca-core/internal/repository"
 	"github.com/oginoino/toca/pkg/events"
@@ -35,6 +36,13 @@ func (s *PartnershipService) SetEventBus(bus events.EventBus) {
 func (s *PartnershipService) CreatePartnership(ctx context.Context, p *partnership.Partnership) error {
 	if err := p.Validate(); err != nil {
 		return err
+	}
+	// core.partnerships.id is a UUID PRIMARY KEY with no DB default, and the
+	// request DTO does not carry an ID — generate one here, otherwise the
+	// INSERT fails with "invalid input syntax for type uuid" and every
+	// POST /partnerships returns 500.
+	if p.ID == "" {
+		p.ID = uuid.New().String()
 	}
 	p.Status = partnership.PartnershipStatusPending
 	p.CreatedAt = time.Now()
