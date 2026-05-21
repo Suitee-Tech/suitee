@@ -688,11 +688,9 @@ func TestListByDealIncludingContracts_NoContractLookupReturnsDealOnly(t *testing
 type fakeContractLookupSigned struct {
 	signedURLByContract        map[string]string
 	contractIDsByDeal          map[string][]string
-	// refreshedSignedURLByContract simulates the Phase 3 reconcile gap
-	// recovery: contracts whose cached SignedDocumentURL is empty
-	// (signedURLByContract miss) but for which a Clicksign refresh
-	// would now return a URL. When both maps have an entry for the
-	// same contract, the cache (signedURLByContract) wins.
+	// refreshedSignedURLByContract is what RefreshSignedDocumentURLFromRemote
+	// returns — the live Clicksign lookup. The backfill always uses this:
+	// the cached signedURLByContract would be a stale ~5 min S3 link.
 	refreshedSignedURLByContract map[string]string
 	refreshCalls                 int
 }
@@ -747,7 +745,8 @@ func TestBackfillUnstoredSignedPDFs_PicksUpFailedRows(t *testing.T) {
 	stor := &fakeStorage{}
 	svc := service.NewDocumentService(repo, stor)
 	svc.SetContractLookup(&fakeContractLookupSigned{
-		signedURLByContract: map[string]string{"contract-stuck": srv.URL},
+		// Backfill always re-queries Clicksign for a fresh URL.
+		refreshedSignedURLByContract: map[string]string{"contract-stuck": srv.URL},
 	})
 
 	stats, err := svc.BackfillUnstoredSignedPDFs(context.Background(), "tenant-1")
@@ -800,7 +799,8 @@ func TestBackfillUnstoredSignedPDFs_ReprocessesDocxRows(t *testing.T) {
 	stor := &fakeStorage{}
 	svc := service.NewDocumentService(repo, stor)
 	svc.SetContractLookup(&fakeContractLookupSigned{
-		signedURLByContract: map[string]string{"contract-docx-stuck": srv.URL},
+		// Backfill always re-queries Clicksign for a fresh URL.
+		refreshedSignedURLByContract: map[string]string{"contract-docx-stuck": srv.URL},
 	})
 
 	stats, err := svc.BackfillUnstoredSignedPDFs(context.Background(), "tenant-1")
@@ -894,6 +894,47 @@ func TestBackfillUnstoredSignedPDFs_RecoversViaRefreshWhenCacheEmpty(t *testing.
 	got := repo.docs[0]
 	if got.PersistenceStatus != document.PersistenceStored {
 		t.Errorf("PersistenceStatus = %q, want stored after refresh-recovered backfill", got.PersistenceStatus)
+	}
+}
+
+// TestBackfillUnstoredSignedPDFs_IgnoresStaleCachedURL pins the stale-link
+// fix: contract.SignedDocumentURL caches a ~5 min Clicksign S3 presigned
+// link, so the backfill must NOT download the cached value (it returns 403
+// once expired) — it always re-queries Clicksign for a fresh URL.
+func TestBackfillUnstoredSignedPDFs_IgnoresStaleCachedURL(t *testing.T) {
+	stale := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusForbidden) // expired presigned link
+	}))
+	defer stale.Close()
+	pdfBody := buildFakeSignedPDF("contract-stale")
+	fresh := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/pdf")
+		_, _ = w.Write(pdfBody)
+	}))
+	defer fresh.Close()
+
+	repo := &fakeDocumentRepo{
+		docs: []*document.Document{{
+			ID:                "doc-stale",
+			TenantID:          "tenant-1",
+			ContractID:        "contract-stale",
+			Category:          document.CategoryContrato,
+			Status:            document.StatusAssinado,
+			PersistenceStatus: document.PersistencePending,
+		}},
+	}
+	svc := service.NewDocumentService(repo, &fakeStorage{})
+	svc.SetContractLookup(&fakeContractLookupSigned{
+		signedURLByContract:          map[string]string{"contract-stale": stale.URL}, // stale cache (would 403)
+		refreshedSignedURLByContract: map[string]string{"contract-stale": fresh.URL}, // fresh, valid now
+	})
+
+	stats, err := svc.BackfillUnstoredSignedPDFs(context.Background(), "tenant-1")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if stats.Succeeded != 1 || stats.Failed != 0 {
+		t.Errorf("backfill must download the fresh URL, not the stale cache; got %+v", stats)
 	}
 }
 
