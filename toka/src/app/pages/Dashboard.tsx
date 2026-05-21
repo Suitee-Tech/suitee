@@ -86,11 +86,13 @@ export function Dashboard() {
  }
  }, [user?.current_company_id]);
 
- const today = new Intl.DateTimeFormat('pt-BR', {
+ // pt-BR: capitaliza só a primeira letra — CSS `capitalize` capitalizaria toda palavra ("Quinta-Feira, 21 De Maio")
+ const todayRaw = new Intl.DateTimeFormat('pt-BR', {
  weekday: 'long',
  day: 'numeric',
  month: 'long'
  }).format(new Date());
+ const today = todayRaw.charAt(0).toUpperCase() + todayRaw.slice(1);
 
  const formatCurrency = (val: number) => new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 }).format(val);
 
@@ -139,9 +141,9 @@ export function Dashboard() {
  }));
 
  // 3. My Negotiations (Minhas Negociações)
- // Filter deals where brokerId matches current user
+ // Deals do corretor, excluindo estágios terminais — o card é "Negociações Ativas"
  const myNegotiations = deals
- .filter(d => d.brokerId === user?.id)
+ .filter(d => d.brokerId === user?.id && d.stage !== 'Concluído' && d.stage !== 'Perdido')
  .slice(0, 5)
  .map(d => {
  const prop = properties.find(p => p.id === d.propertyId);
@@ -175,7 +177,7 @@ export function Dashboard() {
  <img src="/icon.png" alt="Logo" className="w-4 h-4 object-contain opacity-80" />
  <p className="text-sm font-medium text-foreground ">{companyName}</p>
  <span className="text-muted-foreground/60">|</span>
- <p className="text-sm text-muted-foreground capitalize">{today}</p>
+ <p className="text-sm text-muted-foreground">{today}</p>
  </div>
  </div>
  <div className="flex items-center gap-3">
@@ -194,7 +196,7 @@ export function Dashboard() {
  <div className="flex-1 p-6 lg:p-8 space-y-6">
 
  {/* Top KPIs (Resumo do Dia) */}
- <AnimatePresence>
+ <AnimatePresence initial={false}>
  {!focusMode && (
  <motion.div
  initial={{ opacity: 0, height: 0 }}
