@@ -30,6 +30,9 @@ import { documentService, DocumentDTO, CreateDocumentDTO, DocumentCategory } fro
 import { unwrapApiData } from "../services/api";
 import { Contract, ContractStatus, SignatureEnvelope, SignatureSignerStatus } from "../types";
 import { SendForSignatureModal } from "../components/signature/SendForSignatureModal";
+import { SuperDocEditor } from "@superdoc-dev/react";
+import "@superdoc-dev/react/style.css";
+import { base64ToFile } from "../utils/docx";
 import { toast } from "sonner";
 
 // Removed MOCK_INSTALLMENTS
@@ -480,8 +483,17 @@ export function ContractDetails() {
  <FileText className="w-5 h-5 text-primary-600" />
  Conteúdo do Contrato
  </h3>
- <div className="prose prose-sm max-w-none text-muted-foreground bg-muted p-4 rounded-lg border border-border">
- <pre className="whitespace-pre-wrap font-sans text-sm">{contract.content}</pre>
+ <div className="border border-border rounded-lg overflow-hidden h-[520px]">
+ {contract.content ? (
+ <SuperDocEditor
+ document={base64ToFile(contract.content, "contrato.docx")}
+ user={{ name: "Operador", email: "operador@suitee.com" }}
+ isInternal
+ hideToolbar
+ />
+ ) : (
+ <p className="p-4 text-sm text-muted-foreground">Conteúdo do contrato indisponível.</p>
+ )}
  </div>
  </div>
 
