@@ -443,6 +443,19 @@ func (h *ContractHandler) GetSignedFile(c *gin.Context) {
 		})
 		return
 	}
+	// Last resort: the contract is signed but neither the persisted MinIO
+	// copy nor the cached Clicksign URL is available — the envelope_finished
+	// webhook landed without signed_file_url (CDN race). Re-query Clicksign
+	// through toca-signature so the operator still gets the signed PDF
+	// instead of a 404 (which the UI resolves to the editable DOCX draft).
+	if refreshed, rerr := h.service.RefreshSignedDocumentURLFromRemote(c.Request.Context(), tenantID, id); rerr == nil && refreshed != "" {
+		response.Success(c, "Signed file URL", SignedFileResponse{
+			URL:    refreshed,
+			Source: "clicksign",
+			Status: string(contractObj.Status),
+		})
+		return
+	}
 	response.NotFound(c, "signed file not available yet")
 }
 

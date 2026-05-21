@@ -1117,6 +1117,14 @@ func (s *ContractService) GetPortalSignatureView(ctx context.Context, tenantID, 
 			view.SignedDocURL = presigned
 		}
 	}
+	// Signed contract with no signed-PDF URL anywhere → envelope_finished
+	// arrived without signed_file_url. Re-query Clicksign so the portal
+	// client can still open the signed PDF instead of seeing nothing.
+	if view.SignedDocURL == "" && c.Status == contract.StatusSigned {
+		if refreshed, rerr := s.RefreshSignedDocumentURLFromRemote(ctx, tenantID, c.ID); rerr == nil && refreshed != "" {
+			view.SignedDocURL = refreshed
+		}
+	}
 
 	// Hydrate from the live envelope when we can — it has the granular
 	// statuses (VIEWED, PARTIALLY_SIGNED). When toca-signature is offline
