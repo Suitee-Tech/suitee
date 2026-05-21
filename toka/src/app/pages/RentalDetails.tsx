@@ -1,6 +1,6 @@
 import { useParams, useNavigate, Link } from "react-router";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowLeft, Building2, Calendar, DollarSign, FileCheck, Handshake, Home, Loader2, User, UserCheck, Wallet, Wrench } from "lucide-react";
+import { ArrowLeft, Building2, Calendar, ChevronRight, DollarSign, FileCheck, Handshake, Home, Loader2, User, UserCheck, Wallet, Wrench } from "lucide-react";
 import { clsx } from "clsx";
 import { fetchRental, rentalQueryKey } from "../queries/rentals";
 import { chargeService, type Charge } from "../services/charge.service";
@@ -240,17 +240,26 @@ export function RentalDetails() {
             </div>
           </div>
 
-          {/* Footer link to the contract for power users */}
+          {/* Linked contract — prominent entry into the full contract page
+              (minuta, signatários, PDF assinado). */}
           {rental.contract_id && (
-            <div className="text-sm text-muted-foreground text-center">
-              <Link
-                to={`/contratos/${rental.contract_id}`}
-                className="inline-flex items-center gap-1 hover:text-foreground transition-colors"
-              >
-                <FileCheck className="w-4 h-4" />
-                Ver contrato vinculado
-              </Link>
-            </div>
+            <Link
+              to={`/contratos/${rental.contract_id}`}
+              className="bg-card rounded-2xl border border-border p-5 flex items-center gap-4 hover:border-primary-300 hover:shadow-md transition-all group"
+            >
+              <div className="w-12 h-12 rounded-xl bg-status-ok-soft flex items-center justify-center shrink-0">
+                <FileCheck className="w-6 h-6 text-status-ok" />
+              </div>
+              <div className="min-w-0 flex-1">
+                <p className="text-sm font-bold text-foreground group-hover:text-primary-700 transition-colors">
+                  Contrato vinculado
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  Abrir o contrato desta locação — minuta, assinaturas e PDF assinado.
+                </p>
+              </div>
+              <ChevronRight className="w-5 h-5 text-muted-foreground shrink-0" />
+            </Link>
           )}
         </div>
       </div>
