@@ -1,4 +1,5 @@
 import React, { useState } from "react";
+import { useNavigate } from "react-router";
 import {
  Wrench,
  ClipboardCheck,
@@ -44,6 +45,7 @@ export function Maintenance() {
  const { tickets, isTicketsLoading, ticketsError, reloadTickets, addTicket, updateTicket, addTransaction, properties, contracts, leads } = useCRM();
  const { focusMode } = useFocusMode();
  const isMobile = useIsMobile();
+ const navigate = useNavigate();
  const [activeModal, setActiveModal] = useState<ModalState>('none');
  const [selectedItem, setSelectedItem] = useState<MaintenanceTicket | null>(null);
  const [activeTab, setActiveTab] = useState<'Todas' | 'Manutenção' | 'Vistoria'>('Todas');
@@ -216,7 +218,7 @@ export function Maintenance() {
  variant="outline"
  onClick={() => { setAuditEntityId('__all_tickets__'); setAuditEntityLabel(''); }}
  >
- <History className="w-4 h-4" /> Historico
+ <History className="w-4 h-4" /> Histórico
  </Button>
  <Button onClick={() => openModal('nova')}>
  <Plus className="w-4 h-4" /> Nova Solicitação
@@ -388,7 +390,7 @@ export function Maintenance() {
  size="icon"
  onClick={() => { setAuditEntityId(item.id); setAuditEntityLabel(`${item.id} - ${item.category}`); }}
  className="text-muted-foreground"
- title="Historico de alteracoes"
+ title="Histórico de alterações"
  >
  <History className="w-4 h-4" />
  </Button>
@@ -413,7 +415,7 @@ export function Maintenance() {
  <th className="px-6 py-4">Imóvel/Contrato</th>
  <th className="px-6 py-4">Solicitante</th>
  <th className="px-6 py-4">Status</th>
- <th className="px-6 py-4 text-right">Integrações</th>
+ <th className="px-6 py-4 text-right">Ações</th>
  </tr>
  </thead>
  <tbody className="divide-y divide-border">
@@ -462,7 +464,7 @@ export function Maintenance() {
  size="icon"
  onClick={() => { setAuditEntityId(item.id); setAuditEntityLabel(`${item.id} - ${item.category}`); }}
  className="size-9 text-muted-foreground"
- title="Historico de alteracoes"
+ title="Histórico de alterações"
  >
  <History className="w-4 h-4" />
  </Button>
@@ -896,9 +898,23 @@ export function Maintenance() {
  <p className="text-xs text-muted-foreground font-bold uppercase tracking-wider">Contrato Vinculado</p>
  <p className="text-sm font-bold text-primary-600 mt-1">{selectedItem.contract_id}</p>
  </div>
- <Button variant="outline" size="sm">
+ {(() => {
+ const linkedContract = contracts.find(c => c.id === selectedItem.contract_id || c.display_id === selectedItem.contract_id);
+ return (
+ <Button
+ variant="outline"
+ size="sm"
+ disabled={!linkedContract}
+ onClick={() => {
+ if (!linkedContract) return;
+ navigate(`/contratos/${linkedContract.id}`);
+ closeModal();
+ }}
+ >
  Ver Contrato
  </Button>
+ );
+ })()}
  </div>
 
  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
