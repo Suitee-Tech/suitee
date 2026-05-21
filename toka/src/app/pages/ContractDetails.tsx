@@ -374,6 +374,7 @@ export function ContractDetails() {
  )}
  {(contract.status === ContractStatus.SIGNED || contract.status === ContractStatus.ACTIVE) && (
  <>
+ {isRentalContract && (
  <Button
  variant="outline"
  onClick={() => setShowReadjust(true)}
@@ -382,6 +383,7 @@ export function ContractDetails() {
  <TrendingUp className="w-4 h-4 text-primary-600" />
  Reajustar
  </Button>
+ )}
  {!contract.amends_contract_id && (
  <Button
  variant="outline"
