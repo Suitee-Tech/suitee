@@ -56,6 +56,20 @@ export interface UpdatePermissionsRequest {
  permissions: Permission[];
 }
 
+// Minimal, non-sensitive company projection returned by the CNPJ lookup
+// endpoint (toca-auth GET /companies/lookup). Used to confirm a company
+// before sending a partnership/franchise invite.
+export interface CompanyLookup {
+ id: string;
+ name: string;
+ legal_name: string;
+ tax_id: string;
+ type: string;
+ is_active: boolean;
+ city: string;
+ state: string;
+}
+
 class PartnershipService {
  async list(): Promise<Partnership[]> {
  const response = await api.get('/partnerships');
@@ -78,6 +92,24 @@ class PartnershipService {
 
  async updatePermissions(id: string, permissions: Permission[]): Promise<void> {
  await api.put(`/partnerships/${id}/permissions`, { permissions });
+ }
+
+ // Look up a company by CNPJ (masked or digits-only). Throws on 404.
+ async lookupByCnpj(cnpj: string): Promise<CompanyLookup> {
+ const response = await api.get('/companies/lookup', { params: { tax_id: cnpj } });
+ return unwrapApiData(response);
+ }
+
+ // The target company accepts a pending invitation (status -> active).
+ async accept(id: string): Promise<Partnership> {
+ const response = await api.post(`/partnerships/${id}/accept`, {});
+ return unwrapApiData(response);
+ }
+
+ // The target company rejects a pending invitation (status -> inactive).
+ async reject(id: string): Promise<Partnership> {
+ const response = await api.post(`/partnerships/${id}/reject`, {});
+ return unwrapApiData(response);
  }
 }
 
