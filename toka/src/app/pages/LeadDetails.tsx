@@ -427,7 +427,7 @@ export function LeadDetails() {
     return (
       <div className="flex-1 flex flex-col items-center justify-center bg-muted p-8">
         <AlertCircle className="w-12 h-12 text-muted-foreground/60 mb-4" />
-        <h2 className="text-xl font-bold text-foreground">Lead nao encontrado</h2>
+        <h2 className="text-xl font-bold text-foreground">Lead não encontrado</h2>
         <Button onClick={() => navigate(-1)} className="mt-4">Voltar</Button>
       </div>
     );
@@ -623,15 +623,15 @@ export function LeadDetails() {
         {/* ── Tabs ──────────────────────────────────────────────── */}
         <div className="mt-10 flex gap-1 border-b border-border -mb-[1px]">
           {([
-            { key: 'info' as Tab, label: 'Informacoes', icon: User },
+            { key: 'info' as Tab, label: 'Informações', icon: User },
             { key: 'negocios' as Tab, label: `Negócios (${relatedDeals.length})`, icon: Briefcase },
             { key: 'agenda' as Tab, label: `Agenda (${relatedAppointments.length})`, icon: Calendar },
             { key: 'documentos' as Tab, label: `Contratos (${relatedContracts.length})`, icon: FileText },
             // Phase 4.4 — tabs new in this iteration. Hidden when empty so
             // Lead detail of pure buyers/guarantors stays compact.
-            ...(rentals.length > 0 ? [{ key: 'locacoes' as Tab, label: `Locacoes (${rentals.length})`, icon: Home }] : []),
-            ...(charges.length > 0 ? [{ key: 'cobrancas' as Tab, label: `Cobrancas (${charges.length})`, icon: Wallet }] : []),
-            ...(maintenanceTickets.length > 0 ? [{ key: 'tickets' as Tab, label: `Manutencao (${maintenanceTickets.length})`, icon: Wrench }] : []),
+            ...(rentals.length > 0 ? [{ key: 'locacoes' as Tab, label: `Locações (${rentals.length})`, icon: Home }] : []),
+            ...(charges.length > 0 ? [{ key: 'cobrancas' as Tab, label: `Cobranças (${charges.length})`, icon: Wallet }] : []),
+            ...(maintenanceTickets.length > 0 ? [{ key: 'tickets' as Tab, label: `Manutenção (${maintenanceTickets.length})`, icon: Wrench }] : []),
           ]).map(tab => (
             <button
               key={tab.key}
@@ -659,9 +659,9 @@ export function LeadDetails() {
               <div className="lg:col-span-1 space-y-6">
 
                 {/* Broker Assignment */}
-                <Card title="Corretor Responsavel" icon={<Users className="w-5 h-5 text-primary-500" />}>
+                <Card title="Corretor Responsável" icon={<Users className="w-5 h-5 text-primary-500" />}>
                   <div>
-                    <Label>Atribuido para</Label>
+                    <Label>Atribuído para</Label>
                     {isEditing ? (
                       <Popover open={brokerComboOpen} onOpenChange={setBrokerComboOpen}>
                         <PopoverTrigger asChild>
@@ -750,7 +750,7 @@ export function LeadDetails() {
                 </Card>
 
                 {/* Contact Info */}
-                <Card title="Informacoes de Contato" icon={<Mail className="w-5 h-5 text-primary-500" />}>
+                <Card title="Informações de Contato" icon={<Mail className="w-5 h-5 text-primary-500" />}>
                   <div className="space-y-4">
                     <div>
                       <Label>E-mail Principal</Label>
@@ -1083,7 +1083,7 @@ export function LeadDetails() {
                           <FeatureField icon={<Car className="w-4 h-4" />} label="Vagas"
                             value={editInterest.features?.parking} isEditing={isEditing}
                             onChange={(v) => setEditInterest({ ...editInterest, features: { ...editInterest.features, parking: v } })} />
-                          <FeatureField icon={<Maximize2 className="w-4 h-4" />} label="Area Min. (m2)"
+                          <FeatureField icon={<Maximize2 className="w-4 h-4" />} label="Área Mín. (m²)"
                             value={editInterest.features?.area_min} isEditing={isEditing}
                             onChange={(v) => setEditInterest({ ...editInterest, features: { ...editInterest.features, area_min: v } })} />
                         </div>
@@ -1108,7 +1108,7 @@ export function LeadDetails() {
                     {/* Related properties */}
                     {!isEditing && relatedProperties.length > 0 && (
                       <div className="mt-6 pt-4 border-t border-border">
-                        <Label>Imoveis Vinculados / Visitados</Label>
+                        <Label>Imóveis Vinculados / Visitados</Label>
                         <div className="space-y-2 mt-2">
                           {relatedProperties.map(p => (
                             <Link key={p.id} to={`/imoveis/${p.id}`}
@@ -1134,11 +1134,11 @@ export function LeadDetails() {
                   <Card title="Perfil do Inquilino" icon={<Home className="w-5 h-5 text-status-info" />}>
                     <div className="space-y-4">
                       <div>
-                        <Label>Regiao / Bairro Preferido</Label>
+                        <Label>Região / Bairro Preferido</Label>
                         {isEditing ? (
                           <input type="text" value={editInterest.preferred_location || ''}
                             onChange={(e) => setEditInterest({ ...editInterest, preferred_location: e.target.value })}
-                            placeholder="Ex: Proximo ao metro, Zona Sul..."
+                            placeholder="Ex: Próximo ao metrô, Zona Sul..."
                             className="w-full text-sm font-medium text-foreground bg-muted border border-border rounded-lg px-3 py-2 outline-none focus:ring-2 focus:ring-primary-500" />
                         ) : (
                           <p className="text-sm font-bold text-foreground flex items-center gap-1">
@@ -1219,7 +1219,7 @@ export function LeadDetails() {
                           <FeatureField icon={<Car className="w-4 h-4" />} label="Vagas"
                             value={editInterest.features?.parking} isEditing={isEditing}
                             onChange={(v) => setEditInterest({ ...editInterest, features: { ...editInterest.features, parking: v } })} />
-                          <FeatureField icon={<Maximize2 className="w-4 h-4" />} label="Area Min. (m2)"
+                          <FeatureField icon={<Maximize2 className="w-4 h-4" />} label="Área Mín. (m²)"
                             value={editInterest.features?.area_min} isEditing={isEditing}
                             onChange={(v) => setEditInterest({ ...editInterest, features: { ...editInterest.features, area_min: v } })} />
                         </div>
@@ -1244,7 +1244,7 @@ export function LeadDetails() {
                     {/* Related properties */}
                     {!isEditing && relatedProperties.length > 0 && (
                       <div className="mt-6 pt-4 border-t border-border">
-                        <Label>Imoveis Vinculados / Visitados</Label>
+                        <Label>Imóveis Vinculados / Visitados</Label>
                         <div className="space-y-2 mt-2">
                           {relatedProperties.map(p => (
                             <Link key={p.id} to={`/imoveis/${p.id}`}
@@ -1343,7 +1343,7 @@ export function LeadDetails() {
                       )}
                       {apiLead?.last_interaction && (
                         <div>
-                          <Label>Ultima Interacao</Label>
+                          <Label>Última Interação</Label>
                           <p className="text-sm font-bold text-foreground">{fmtDate(apiLead.last_interaction)}</p>
                         </div>
                       )}
@@ -1496,7 +1496,7 @@ export function LeadDetails() {
                         <div>
                           <p className="text-sm font-bold text-foreground">{c.property_title || 'Contrato'} - {c.type === 'SALE' || c.type === 'venda' ? 'Venda' : 'Locação'}</p>
                           <p className="text-xs text-muted-foreground mt-1">
-                            {c.status === ContractStatus.ACTIVE ? 'Ativo' : c.status} | {fmt(c.value || 0)} | Inicio: {fmtDate(c.start_date)}
+                            {c.status === ContractStatus.ACTIVE ? 'Ativo' : c.status} | {fmt(c.value || 0)} | Início: {fmtDate(c.start_date)}
                           </p>
                         </div>
                         <span className={clsx(
@@ -1901,11 +1901,11 @@ function DealCard({ deal, properties, roleOfLead, isDuplicate }: {
 }) {
   const property = properties.find(p => p.id === deal.propertyId);
   const stageColors: Record<string, string> = {
-    'Em Negociacao': 'bg-status-info-soft text-status-info',
+    'Em Negociação': 'bg-status-info-soft text-status-info',
     'Proposta': 'bg-status-warning-soft text-status-warning',
-    'Analise': 'bg-stage-contract/10 text-stage-contract',
+    'Análise': 'bg-stage-contract/10 text-stage-contract',
     'Contrato': 'bg-primary-50 text-primary-700',
-    'Concluido': 'bg-status-ok-soft text-status-ok',
+    'Concluído': 'bg-status-ok-soft text-status-ok',
     'Perdido': 'bg-status-critical-soft text-status-critical',
   };
   const roleLabel = (() => {
