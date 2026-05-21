@@ -436,6 +436,7 @@ func TestGetSignedFileURL_ReturnsPresignedWhenStored(t *testing.T) {
 			ContractID: "contract-1",
 			Category:   document.CategoryContrato,
 			StorageKey: "tenant-1/contrato/abc.pdf",
+			FileType:   "application/pdf",
 		}},
 	}
 	stor := &fakeStorage{}
@@ -450,6 +451,36 @@ func TestGetSignedFileURL_ReturnsPresignedWhenStored(t *testing.T) {
 	}
 	if stor.presignCalls != 1 {
 		t.Errorf("GetPresignedURL calls = %d, want 1", stor.presignCalls)
+	}
+}
+
+func TestGetSignedFileURL_EmptyWhenStillDocxDraft(t *testing.T) {
+	// Before PersistSignedContractPDF runs, the contract Document still holds
+	// the editable DOCX draft. GetSignedFileURL must NOT hand that back as the
+	// "signed file" — otherwise the viewer opens the draft in the editor.
+	const docxMime = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+	repo := &fakeDocumentRepo{
+		docs: []*document.Document{{
+			ID:         "doc-1",
+			TenantID:   "tenant-1",
+			ContractID: "contract-1",
+			Category:   document.CategoryContrato,
+			StorageKey: "tenant-1/contrato/abcd1234_rascunho-contract-1.docx",
+			FileType:   docxMime,
+		}},
+	}
+	stor := &fakeStorage{}
+	svc := service.NewDocumentService(repo, stor)
+
+	url, err := svc.GetSignedFileURL(context.Background(), "tenant-1", "contract-1")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if url != "" {
+		t.Errorf("expected empty URL for a DOCX draft, got %q", url)
+	}
+	if stor.presignCalls != 0 {
+		t.Errorf("GetPresignedURL should not be called for a DOCX draft, got %d", stor.presignCalls)
 	}
 }
 
