@@ -861,7 +861,7 @@ func (s *EnvelopeService) Reconcile(ctx context.Context, tenantID, envelopeID st
 		// this, a reconcile that finds an envelope freshly `closed`
 		// would emit envelope_finished with an empty URL — same
 		// failure mode as the original webhook race.
-		signedDoc := s.fetchRemoteSignedDocURL(ctx, tenantID, env.ExternalEnvelopeID)
+		signedDoc := s.fetchRemoteSignedDocURL(ctx, tenantID, env.ExternalEnvelopeID, env.ContractID)
 		evts = append(evts, s.buildEnvelopeFinishedReconcile(env, now, deliveryID, signedDoc))
 		if err := s.saveEnvelopeAndPublish(ctx, env, evts...); err != nil {
 			return env, err
@@ -1025,17 +1025,20 @@ func (s *EnvelopeService) buildEnvelopeFinishedReconcile(env *envelope.Signature
 	}
 }
 
-// fetchRemoteSignedDocURL queries Clicksign for the envelope's documents
-// and returns the first `signed_file_url` (falls back to `download_url`)
-// found. Used by Reconcile and by the on-demand refresh endpoint to
-// recover from `envelope_finished` payloads that arrived without the
-// signed URL populated.
+// fetchRemoteSignedDocURL queries Clicksign for the envelope's documents and
+// returns the signed-PDF URL of the contract document. Used by Reconcile and
+// by the on-demand refresh endpoint to recover from `envelope_finished`
+// payloads that arrived without the signed URL populated.
 //
-// Best-effort: a network error or empty list returns "" with a nil
-// error so the caller can still publish a (URL-less) finished event
-// rather than failing the whole reconcile. The deal-side backfill or a
-// subsequent refresh call picks it up later.
-func (s *EnvelopeService) fetchRemoteSignedDocURL(ctx context.Context, tenantID, externalEnvelopeID string) string {
+// contractID selects the right document: a multi-document envelope also
+// carries attachments, so SignedContractURL matches "contrato-<id>.pdf"
+// rather than blindly taking the first entry.
+//
+// Best-effort: a network error or empty list returns "" with a nil error so
+// the caller can still publish a (URL-less) finished event rather than
+// failing the whole reconcile. The deal-side backfill or a subsequent
+// refresh call picks it up later.
+func (s *EnvelopeService) fetchRemoteSignedDocURL(ctx context.Context, tenantID, externalEnvelopeID, contractID string) string {
 	if externalEnvelopeID == "" {
 		return ""
 	}
@@ -1043,15 +1046,7 @@ func (s *EnvelopeService) fetchRemoteSignedDocURL(ctx context.Context, tenantID,
 	if err != nil || len(docs) == 0 {
 		return ""
 	}
-	for _, d := range docs {
-		if d.Attributes.SignedFileURL != "" {
-			return d.Attributes.SignedFileURL
-		}
-		if d.Attributes.DownloadURL != "" {
-			return d.Attributes.DownloadURL
-		}
-	}
-	return ""
+	return clicksign.SignedContractURL(docs, contractID)
 }
 
 // RefreshSignedDocumentURL is the on-demand recovery path for the
@@ -1084,7 +1079,7 @@ func (s *EnvelopeService) RefreshSignedDocumentURL(ctx context.Context, tenantID
 		// "still being prepared".
 		return "", nil
 	}
-	return s.fetchRemoteSignedDocURL(ctx, tenantID, env.ExternalEnvelopeID), nil
+	return s.fetchRemoteSignedDocURL(ctx, tenantID, env.ExternalEnvelopeID, contractID), nil
 }
 
 func (s *EnvelopeService) buildRefusedReconcile(env *envelope.SignatureEnvelope, reason string, at time.Time, deliveryID string) pkgevents.SignatureRefusedEvent {
