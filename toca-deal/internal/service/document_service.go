@@ -747,23 +747,13 @@ func (s *DocumentService) BackfillUnstoredSignedPDFs(ctx context.Context, tenant
 			stats.SkippedNoURL++
 			continue
 		}
-		signedURL, err := s.contractLookup.GetSignedDocumentURL(ctx, tenantID, d.ContractID)
-		if err == nil && signedURL == "" {
-			// Cache miss — toca-deal never stored the URL because the
-			// original `envelope_finished` webhook came without it
-			// (Clicksign CDN race). Ask toca-signature to re-hit
-			// Clicksign and populate the cache. Recoveries here are
-			// the main reason the per-contract refresh endpoint
-			// exists (Phase 3 reconcile gap fix). If this still
-			// returns empty, the file is genuinely not ready yet —
-			// skip and let the next backfill sweep retry.
-			refreshed, rerr := s.contractLookup.RefreshSignedDocumentURLFromRemote(ctx, tenantID, d.ContractID)
-			if rerr == nil && refreshed != "" {
-				signedURL = refreshed
-			} else if rerr != nil {
-				err = rerr
-			}
-		}
+		// Always fetch a FRESH Clicksign URL: the S3 presigned link expires
+		// in ~5 min, so the cached contract.SignedDocumentURL is almost
+		// certainly stale and downloading it returns 403.
+		// RefreshSignedDocumentURLFromRemote re-queries Clicksign live. When
+		// it returns empty the signed file genuinely is not ready yet —
+		// skip and let the next backfill sweep retry.
+		signedURL, err := s.contractLookup.RefreshSignedDocumentURLFromRemote(ctx, tenantID, d.ContractID)
 		if err != nil || signedURL == "" {
 			stats.SkippedNoURL++
 			continue
@@ -853,12 +843,12 @@ func (s *DocumentService) EnsureSignedPDFURL(ctx context.Context, tenantID, cont
 	if s.contractLookup == nil {
 		return "", nil
 	}
-	// Resolve the Clicksign source URL — cached on the contract, or a fresh
-	// live lookup when the cache is empty.
-	src, _ := s.contractLookup.GetSignedDocumentURL(ctx, tenantID, contractID)
-	if src == "" {
-		src, _ = s.contractLookup.RefreshSignedDocumentURLFromRemote(ctx, tenantID, contractID)
-	}
+	// Always fetch a FRESH Clicksign URL right before downloading. The S3
+	// presigned link expires in ~5 min, so the value cached on
+	// contract.SignedDocumentURL is almost always stale — downloading it
+	// returns 403. RefreshSignedDocumentURLFromRemote re-queries Clicksign
+	// for a link that is valid right now.
+	src, _ := s.contractLookup.RefreshSignedDocumentURLFromRemote(ctx, tenantID, contractID)
 	if src == "" {
 		return "", nil
 	}
