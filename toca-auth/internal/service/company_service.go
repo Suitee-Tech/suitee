@@ -62,6 +62,29 @@ func (s *CompanyService) GetCompany(ctx context.Context, id string) (*account.Ac
 	return acc, nil
 }
 
+// LookupCompanyByTaxID finds a company account by its CNPJ (tax_id). The input
+// is normalized to digits-only so a masked CNPJ ("11.222.333/0001-81") and a
+// raw one ("11222333000181") both resolve — the repository query also strips
+// non-digits from the stored value, so matching is mask-insensitive on both
+// sides. Returns ("company not found") when no company matches. Note: this
+// does NOT relax CNPJ validation — callers (the handler) should still reject
+// syntactically invalid CNPJs upstream if desired; here we only normalize for
+// lookup.
+func (s *CompanyService) LookupCompanyByTaxID(ctx context.Context, taxID string) (*account.Account, error) {
+	normalized := normalizeTaxID(taxID)
+	if normalized == "" {
+		return nil, errors.New("tax_id is required")
+	}
+	acc, err := s.accountRepo.GetCompanyByTaxIDOrEmail(ctx, normalized, "")
+	if err != nil {
+		return nil, err
+	}
+	if acc == nil || acc.Type != account.AccountTypeCompany || acc.Company == nil {
+		return nil, errors.New("company not found")
+	}
+	return acc, nil
+}
+
 func (s *CompanyService) CreateCompany(ctx context.Context, userID string, req *auth.CreateCompanyRequest) (*account.Account, error) {
 	taxID := normalizeTaxID(req.TaxID)
 	logger.Info("Attempting to create company", "user_id", userID, "company_name", req.Name, "tax_id", taxID)

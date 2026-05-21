@@ -155,7 +155,8 @@ func main() {
 			_ = eventBus.SubscribeWithQueue("toca-comm.auth.client.invited", "auth.client.invited", authEventHandler.HandleClientInvited)
 
 			eventConsumer := service.NewEventConsumer(eventBus, msgService, inAppService).
-				WithSentExternalsRepo(sentExternalsRepo)
+				WithSentExternalsRepo(sentExternalsRepo).
+				WithEmailService(emailService)
 			if err := eventConsumer.Start(context.Background()); err != nil {
 				log.Printf("Failed to start event consumer: %v", err)
 			}
