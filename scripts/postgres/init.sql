@@ -239,11 +239,14 @@ CREATE TABLE IF NOT EXISTS core.partnerships (
   target_id UUID NOT NULL,
   status TEXT NOT NULL,
   metadata JSONB NOT NULL,
-  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  deleted_at TIMESTAMPTZ NULL
 );
 
 CREATE INDEX IF NOT EXISTS idx_core_partnerships_requester_id ON core.partnerships(requester_id);
 CREATE INDEX IF NOT EXISTS idx_core_partnerships_target_id ON core.partnerships(target_id);
+CREATE INDEX IF NOT EXISTS idx_core_partnerships_deleted_at ON core.partnerships(deleted_at);
 
 CREATE TABLE IF NOT EXISTS core.properties (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
