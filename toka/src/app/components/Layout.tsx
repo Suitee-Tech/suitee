@@ -10,6 +10,7 @@ import {
  Menu,
  MessageSquare,
  FileCheck,
+ FileSignature,
  FileText,
  Wallet,
  Key,
@@ -76,6 +77,7 @@ const navGroups: { title: string; permission?: string; items: { icon: any; label
  items: [
  { icon: Building2, label: "Imóveis", to: "/imoveis", permission: "properties:read" },
  { icon: FileCheck, label: "Esteira Digital", to: "/esteira", permission: "deals:read" },
+ { icon: FileSignature, label: "Contratos", to: "/contratos", permission: "contracts:read" },
  { icon: FileText, label: "Modelos de Contrato", to: "/modelos-contrato", permission: "templates:read" },
  { icon: FileText, label: "Documentos", to: "/documentos", permission: "documents:read" },
  ]
