@@ -75,6 +75,8 @@ export function ContractDetails() {
  // Signature integration (toca-signature / Clicksign).
  const [showSendModal, setShowSendModal] = useState(false);
  const [envelope, setEnvelope] = useState<SignatureEnvelope | null>(null);
+ // URL do PDF assinado (Clicksign); null enquanto o contrato não está assinado.
+ const [signedFileUrl, setSignedFileUrl] = useState<string | null>(null);
  // Rental lifecycle modals (Phase 1 backend integration).
  const [showTerminate, setShowTerminate] = useState(false);
  const [showReadjust, setShowReadjust] = useState(false);
@@ -121,6 +123,12 @@ export function ContractDetails() {
  setLoading(true);
  const data = await contractService.getById(contractId);
  setContract(data);
+
+ // PDF assinado (Clicksign) — usado na pré-visualização de contratos
+ // assinados. getSignedFileUrl retorna null quando ainda não há assinatura.
+ contractService.getSignedFileUrl(contractId)
+ .then((res) => setSignedFileUrl(res?.url ?? null))
+ .catch(() => setSignedFileUrl(null));
 
  // Load Deal info
  if (data.deal_id) {
@@ -494,7 +502,9 @@ export function ContractDetails() {
  Conteúdo do Contrato
  </h3>
  <div className="border border-border rounded-lg overflow-hidden h-[520px]">
- {contract.content ? (
+ {signedFileUrl ? (
+ <iframe src={signedFileUrl} title="Contrato assinado" className="w-full h-full" />
+ ) : contract.content ? (
  <SuperDocEditor
  document={base64ToFile(contract.content, "contrato.docx")}
  user={{ name: "Operador", email: "operador@suitee.com" }}
