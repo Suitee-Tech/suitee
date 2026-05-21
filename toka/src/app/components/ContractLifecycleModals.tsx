@@ -617,7 +617,7 @@ export function AmendContractModal({ open, onClose, contract, onCompleted }: Bas
  onChange={(e) => setChangeValue(e.target.checked)}
  />
  <div className="flex-1">
- <p className="text-sm font-medium text-foreground">Alterar valor mensal</p>
+ <p className="text-sm font-medium text-foreground">{(contract.type || "").toLowerCase() === "locacao" ? "Alterar valor mensal" : "Alterar valor"}</p>
  <p className="text-xs text-muted-foreground">
  Atual: {formatCurrency(contract.value || 0)}
  </p>
