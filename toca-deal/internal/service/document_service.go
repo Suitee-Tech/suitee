@@ -833,6 +833,43 @@ func (s *DocumentService) GetSignedFileURL(ctx context.Context, tenantID, contra
 	return "", nil
 }
 
+// EnsureSignedPDFURL returns a browser-safe presigned MinIO URL for the
+// contract's signed PDF. When the PDF is not cached locally yet it resolves
+// the Clicksign URL (cached on the contract, or refreshed live via
+// toca-signature), downloads it server-side and persists it to MinIO first.
+//
+// It deliberately never returns the raw Clicksign S3 URL: that bucket sends
+// no CORS header for the app origin (the browser PDF viewer cannot fetch it)
+// and the presigned link expires in ~5 min. Returns "" when the signed PDF
+// genuinely cannot be obtained yet — callers surface a "try again" state.
+func (s *DocumentService) EnsureSignedPDFURL(ctx context.Context, tenantID, contractID string) (string, error) {
+	if tenantID == "" || contractID == "" {
+		return "", nil
+	}
+	// Fast path: the durable MinIO copy already exists.
+	if url, err := s.GetSignedFileURL(ctx, tenantID, contractID); err == nil && url != "" {
+		return url, nil
+	}
+	if s.contractLookup == nil {
+		return "", nil
+	}
+	// Resolve the Clicksign source URL — cached on the contract, or a fresh
+	// live lookup when the cache is empty.
+	src, _ := s.contractLookup.GetSignedDocumentURL(ctx, tenantID, contractID)
+	if src == "" {
+		src, _ = s.contractLookup.RefreshSignedDocumentURLFromRemote(ctx, tenantID, contractID)
+	}
+	if src == "" {
+		return "", nil
+	}
+	// Download (server-side — no CORS) and cache in MinIO, then hand back the
+	// durable presigned URL.
+	if err := s.PersistSignedContractPDF(ctx, tenantID, contractID, src); err != nil {
+		return "", err
+	}
+	return s.GetSignedFileURL(ctx, tenantID, contractID)
+}
+
 // ── Query methods ──
 
 // ReclassifyContractAsAmendment promotes the contract Document for a
