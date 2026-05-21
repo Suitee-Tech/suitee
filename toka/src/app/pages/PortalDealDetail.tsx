@@ -4,7 +4,7 @@ import { portalService, PortalAppointment, PortalPropertySummary, PortalSignatur
 import { DealDTO, DealStatus, DealHistory, ChecklistItemDTO } from "../services/deal.service";
 import { ClicksignWidget } from "../components/signature/ClicksignWidget";
 import { SignatureStatusBadge } from "../components/signature/SignatureStatusBadge";
-import { ArrowLeft, CheckCircle2, ChevronDown, Upload, FileText, XCircle, Clock, Check, Download } from "lucide-react";
+import { ArrowLeft, CheckCircle2, ChevronDown, Upload, FileText, XCircle, Clock, Check, Download, Eye } from "lucide-react";
 import { clsx } from "clsx";
 import { toast } from "sonner";
 import { format as formatDateFns } from "date-fns";
@@ -913,6 +913,7 @@ function ClientSignaturePanel({
   const [view, setView] = useState<PortalSignatureView | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshNonce, setRefreshNonce] = useState(0);
+  const [contractViewerOpen, setContractViewerOpen] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -985,14 +986,32 @@ function ClientSignaturePanel({
                 </ul>
               )}
               {view.signed_document_url && (
-                <a
-                  href={view.signed_document_url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-2 mt-2 px-3 py-2 bg-card border border-border rounded-lg text-xs font-bold text-foreground hover:bg-muted transition-colors"
-                >
-                  <Download className="w-4 h-4" /> Baixar contrato assinado
-                </a>
+                <>
+                  <div className="flex flex-wrap items-center gap-2 mt-2">
+                    <button
+                      type="button"
+                      onClick={() => setContractViewerOpen(true)}
+                      className="inline-flex items-center gap-2 px-3 py-2 bg-card border border-border rounded-lg text-xs font-bold text-foreground hover:bg-muted transition-colors"
+                    >
+                      <Eye className="w-4 h-4" /> Visualizar contrato assinado
+                    </button>
+                    <a
+                      href={view.signed_document_url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-2 px-3 py-2 bg-card border border-border rounded-lg text-xs font-bold text-foreground hover:bg-muted transition-colors"
+                    >
+                      <Download className="w-4 h-4" /> Baixar
+                    </a>
+                  </div>
+                  <DocumentViewerDialog
+                    open={contractViewerOpen}
+                    onOpenChange={setContractViewerOpen}
+                    url={view.signed_document_url}
+                    title="Contrato assinado"
+                    contentType="application/pdf"
+                  />
+                </>
               )}
             </div>
           );

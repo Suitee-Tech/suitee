@@ -94,7 +94,7 @@ func main() {
 	// outbox events in a single Postgres transaction. See audit P0.1
 	// follow-up + signature/internal/service/{webhook,envelope}_service.go.
 	envelopeService := service.NewEnvelopeService(envelopeRepo, clicksignClient, credsProvider, dealClient, pdf.NewFromEnv(), eventBus).WithDB(pgDB)
-	webhookService := service.NewWebhookService(envelopeRepo, eventBus).WithDB(pgDB)
+	webhookService := service.NewWebhookService(envelopeRepo, eventBus).WithDB(pgDB).WithClicksign(clicksignClient)
 
 	// Subscribe to signature.requested. Only do this if RabbitMQ is up —
 	// the InMemory bus would never deliver these because the publisher

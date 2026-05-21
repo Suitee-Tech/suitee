@@ -13,6 +13,7 @@ import { contractService } from "../../services/contract.service";
 import { signatureService } from "../../services/signature.service";
 import type { SignatureEnvelope, SignatureEnvelopeSigner } from "../../types";
 import { SignatureStatusBadge } from "../signature/SignatureStatusBadge";
+import { SignedDocumentsSection } from "../signature/SignedDocumentsSection";
 import { SignerFormModal, type SignerFormValues } from "../signature/SignerFormModal";
 import { SendForSignatureModal, type SignerPatch } from "../signature/SendForSignatureModal";
 import { SigningGroupBadge } from "../signature/SigningGroupBadge";
@@ -428,6 +429,11 @@ export function ContractTab({
 
   const envelopeIsActive = envelope?.status === "RUNNING" || envelope?.status === "PARTIALLY_SIGNED";
   const envelopeHasPendingSigner = envelope?.signers?.some((s) => (s.status ?? "").toUpperCase() !== "SIGNED") ?? false;
+
+  // A signed contract's legal artifact is the Clicksign PDF, not the editable
+  // DOCX draft. When true, the Contrato tab swaps the draft preview/download
+  // for SignedDocumentsSection (the signed-PDF viewer).
+  const contractSigned = (contract?.status ?? "").toString().toUpperCase() === "SIGNED";
 
   // Source-of-truth lookups for signer status. The deal.signers projection
   // can lag behind the Clicksign envelope (event delivery, ID drift, etc.),
@@ -1457,6 +1463,7 @@ export function ContractTab({
           </div>
         </div>
       ) : (
+        <>
         <div className="bg-card p-5 rounded-2xl border border-border shadow-sm">
           <div className="flex flex-col sm:flex-row gap-5 items-start">
             <div className="w-14 h-14 bg-status-ok-soft rounded-2xl flex items-center justify-center flex-shrink-0">
@@ -1470,6 +1477,7 @@ export function ContractTab({
               <p className="text-sm text-muted-foreground">
                 Contrato gerado em {new Date(contract.created_at).toLocaleDateString("pt-BR")} usando template com dados validados na esteira.
               </p>
+              {!contractSigned && (
               <div className="mt-3 flex flex-wrap gap-2">
                 <Button
                   variant="ghost"
@@ -1517,11 +1525,12 @@ export function ContractTab({
                   </Button>
                 )}
               </div>
+              )}
             </div>
           </div>
 
           <AnimatePresence>
-            {showPreview && contract.content && (
+            {showPreview && contract.content && !contractSigned && (
               <motion.div
                 initial={{ height: 0, opacity: 0 }}
                 animate={{ height: "auto", opacity: 1 }}
@@ -1553,6 +1562,8 @@ export function ContractTab({
             )}
           </AnimatePresence>
         </div>
+        {contractSigned && <SignedDocumentsSection contract={contract} />}
+        </>
       )}
 
       <div className="bg-card border border-border rounded-2xl overflow-hidden shadow-sm">
