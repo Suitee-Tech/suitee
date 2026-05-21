@@ -220,6 +220,10 @@ func SetupRouter(cfg *app.Config, pgDB *database.PostgresDB, storageService stor
 		companies.Use(pkgAuth.InternalOrMiddleware(pkgAuth.Config{SupabaseJWKSURL: cfg.JWT.SupabaseJWKSURL}))
 		{
 			companies.POST("", authHandler.CreateCompany)
+			// Static segment registered before the /:id param route so gin
+			// routes "/companies/lookup" to the lookup handler rather than
+			// capturing "lookup" as an :id.
+			companies.GET("/lookup", authHandler.LookupCompanyByTaxID)
 			companies.GET("/:id", authHandler.GetCompany)
 			companies.PUT("/:id", authHandler.UpdateCompany)
 			companies.POST("/:id/users", authHandler.AddUserToCompany)

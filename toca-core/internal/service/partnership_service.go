@@ -3,20 +3,33 @@ package service
 import (
 	"context"
 	"errors"
+	"log"
 	"time"
 
 	"github.com/oginoino/toca-core/internal/domain/core/partnership"
 	"github.com/oginoino/toca-core/internal/repository"
+	"github.com/oginoino/toca/pkg/events"
+	"github.com/oginoino/toca/pkg/events/contracts"
 )
 
 type PartnershipService struct {
-	repo repository.PartnershipRepository
+	repo     repository.PartnershipRepository
+	eventBus events.EventBus
 }
 
 func NewPartnershipService(repo repository.PartnershipRepository) *PartnershipService {
 	return &PartnershipService{
 		repo: repo,
 	}
+}
+
+// SetEventBus wires the event bus used to publish partnership.invited /
+// partnership.accepted events for downstream services (toca-comm notifies the
+// involved companies). Optional — when nil, publish calls are skipped and the
+// partnership lifecycle works as before. Kept as a setter (mirroring
+// propertyService.SetEventBus) so existing call sites keep compiling.
+func (s *PartnershipService) SetEventBus(bus events.EventBus) {
+	s.eventBus = bus
 }
 
 func (s *PartnershipService) CreatePartnership(ctx context.Context, p *partnership.Partnership) error {
@@ -35,7 +48,30 @@ func (s *PartnershipService) CreatePartnership(ctx context.Context, p *partnersh
 		Details:   "Partnership created",
 	})
 
-	return s.repo.Create(ctx, p)
+	if err := s.repo.Create(ctx, p); err != nil {
+		return err
+	}
+
+	// Emit partnership.invited so toca-comm can notify the target company's
+	// administrator. Failure to enqueue is logged but does not fail the
+	// request — the partnership is already persisted and the target company
+	// can still see the pending invite via the API.
+	if s.eventBus != nil {
+		evt := contracts.PartnershipInvitedEvent{
+			Data: contracts.PartnershipInvitedEventPayload{
+				PartnershipID: p.ID,
+				RequesterID:   p.RequesterID,
+				TargetID:      p.TargetID,
+				Type:          string(p.Type),
+				CreatedAt:     p.CreatedAt.UTC().Format(time.RFC3339),
+			},
+		}
+		if err := s.eventBus.PublishReliable(ctx, evt); err != nil {
+			log.Printf("WARN: failed to enqueue partnership.invited event for partnership=%s: %v", p.ID, err)
+		}
+	}
+
+	return nil
 }
 
 func (s *PartnershipService) GetPartnership(ctx context.Context, id string) (*partnership.Partnership, error) {
@@ -44,6 +80,93 @@ func (s *PartnershipService) GetPartnership(ctx context.Context, id string) (*pa
 
 func (s *PartnershipService) ListPartnerships(ctx context.Context, filter map[string]interface{}) ([]*partnership.Partnership, error) {
 	return s.repo.List(ctx, filter)
+}
+
+// AcceptPartnership transitions a pending partnership to active. Only the
+// TARGET company (the invited party) may accept. On success it publishes
+// partnership.accepted so toca-comm notifies the requester company.
+func (s *PartnershipService) AcceptPartnership(ctx context.Context, id, actorTenantID, userID string) (*partnership.Partnership, error) {
+	p, err := s.repo.GetByID(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if p == nil {
+		return nil, errors.New("partnership not found")
+	}
+	if actorTenantID == "" || actorTenantID != p.TargetID {
+		return nil, errors.New("access denied")
+	}
+	if p.Status != partnership.PartnershipStatusPending {
+		return nil, errors.New("partnership is not pending")
+	}
+
+	now := time.Now()
+	p.Status = partnership.PartnershipStatusActive
+	p.UpdatedAt = now
+	p.AuditLogs = append(p.AuditLogs, partnership.AuditLog{
+		Action:    "accepted",
+		UserID:    userID,
+		Timestamp: now,
+		Details:   "Partnership invitation accepted",
+	})
+
+	if err := s.repo.Update(ctx, p); err != nil {
+		return nil, err
+	}
+
+	// Notify the requester company that the invite was accepted. Best-effort:
+	// a publish failure is logged but does not fail the accept.
+	if s.eventBus != nil {
+		evt := contracts.PartnershipAcceptedEvent{
+			Data: contracts.PartnershipAcceptedEventPayload{
+				PartnershipID: p.ID,
+				RequesterID:   p.RequesterID,
+				TargetID:      p.TargetID,
+				Type:          string(p.Type),
+				AcceptedAt:    now.UTC().Format(time.RFC3339),
+			},
+		}
+		if err := s.eventBus.PublishReliable(ctx, evt); err != nil {
+			log.Printf("WARN: failed to enqueue partnership.accepted event for partnership=%s: %v", p.ID, err)
+		}
+	}
+
+	return p, nil
+}
+
+// RejectPartnership transitions a pending partnership to inactive. Only the
+// TARGET company (the invited party) may reject. No event is published on
+// reject.
+func (s *PartnershipService) RejectPartnership(ctx context.Context, id, actorTenantID, userID string) (*partnership.Partnership, error) {
+	p, err := s.repo.GetByID(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if p == nil {
+		return nil, errors.New("partnership not found")
+	}
+	if actorTenantID == "" || actorTenantID != p.TargetID {
+		return nil, errors.New("access denied")
+	}
+	if p.Status != partnership.PartnershipStatusPending {
+		return nil, errors.New("partnership is not pending")
+	}
+
+	now := time.Now()
+	p.Status = partnership.PartnershipStatusInactive
+	p.UpdatedAt = now
+	p.AuditLogs = append(p.AuditLogs, partnership.AuditLog{
+		Action:    "rejected",
+		UserID:    userID,
+		Timestamp: now,
+		Details:   "Partnership invitation rejected",
+	})
+
+	if err := s.repo.Update(ctx, p); err != nil {
+		return nil, err
+	}
+
+	return p, nil
 }
 
 func (s *PartnershipService) UpdateFinancialConfig(ctx context.Context, id string, config partnership.FinancialConfig, userID, actorTenantID string) error {

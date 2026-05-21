@@ -152,6 +152,25 @@ func (s *EmailService) SendClientInvitationEmail(ctx context.Context, to, name s
 	return nil
 }
 
+// frontendLink builds an absolute URL for a relative app path (e.g.
+// "/parcerias") using the configured frontend base (FRONTEND_URL). When no
+// base is configured it returns the relative path unchanged — the email still
+// renders, the link is just relative (best-effort, mirrors how other emails
+// degrade when FRONTEND_URL is missing).
+func (s *EmailService) frontendLink(path string) string {
+	base := strings.TrimRight(s.resolvePortalBase(), "/")
+	if base == "" {
+		return path
+	}
+	if path == "" {
+		return base
+	}
+	if !strings.HasPrefix(path, "/") {
+		path = "/" + path
+	}
+	return base + path
+}
+
 func (s *EmailService) resolvePortalBase() string {
 	if v := os.Getenv("FRONTEND_URL"); v != "" {
 		return v
