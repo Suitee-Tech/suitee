@@ -68,8 +68,8 @@ import { Button } from "../components/ui/button";
 type ReportTab = "overview" | "sales" | "leads" | "finance" | "performance";
 
 const TABS: { id: ReportTab; label: string; icon: typeof BarChart3 }[] = [
- { id: "overview", label: "Visao Geral", icon: BarChart3 },
- { id: "sales", label: "Vendas & Locacoes", icon: Home },
+ { id: "overview", label: "Visão Geral", icon: BarChart3 },
+ { id: "sales", label: "Vendas & Locações", icon: Home },
  { id: "leads", label: "Leads & Funil", icon: Users },
  { id: "finance", label: "Financeiro", icon: Wallet },
  { id: "performance", label: "Desempenho", icon: Award },
@@ -576,7 +576,7 @@ export function Reports() {
  summary: [
  { label: "Quantidade", value: String(matched.length) },
  {
- label: "Orcamento medio",
+ label: "Orçamento medio",
  value: currency(matched.length > 0 ? matched.reduce((s, l) => s + l.budget, 0) / matched.length : 0),
  },
  ],
@@ -597,7 +597,7 @@ export function Reports() {
  (stage: string) => {
  const matched = filteredData.deals.filter((d) => d.stage === stage);
  setDrillDown({
- title: `Negocios: ${stage}`,
+ title: `Negócios: ${stage}`,
  subtitle: `${matched.length} negocio${matched.length !== 1 ? "s" : ""} nesta etapa`,
  summary: [
  { label: "Quantidade", value: String(matched.length) },
@@ -620,7 +620,7 @@ export function Reports() {
  (type: string) => {
  const matched = filteredData.properties.filter((p) => p.type === type);
  setDrillDown({
- title: `Imoveis: ${type}`,
+ title: `Imóveis: ${type}`,
  subtitle: `${matched.length} imovel(is)`,
  summary: [
  { label: "Quantidade", value: String(matched.length) },
@@ -671,36 +671,36 @@ export function Reports() {
 
  const handleExportOverview = useCallback(() => {
  setExportConfig({
- title: "Relatorio Geral - CRM Imobiliario",
- subtitle: `Periodo: ${PERIODS.find((p) => p.value === period)?.label}`,
+ title: "Relatório Geral - CRM Imobiliário",
+ subtitle: `Período: ${PERIODS.find((p) => p.value === period)?.label}`,
  columns: [
- { key: "metrica", label: "Metrica" },
+ { key: "metrica", label: "Métrica" },
  { key: "valor", label: "Valor" },
  ],
  data: [
- { metrica: "Total de Imoveis", valor: analytics.totalProperties },
- { metrica: "Valor do Portfolio", valor: currency(analytics.portfolioValue) },
+ { metrica: "Total de Imóveis", valor: analytics.totalProperties },
+ { metrica: "Valor do Portfólio", valor: currency(analytics.portfolioValue) },
  { metrica: "Contratos Ativos", valor: analytics.activeContracts },
  { metrica: "Total de Leads", valor: analytics.totalLeads },
- { metrica: "Taxa de Conversao", valor: pct(analytics.conversionRate) },
+ { metrica: "Taxa de Conversão", valor: pct(analytics.conversionRate) },
  { metrica: "Receita Total", valor: currency(analytics.totalRevenue) },
  { metrica: "Despesas Totais", valor: currency(analytics.totalExpenses) },
- { metrica: "Negocios no Pipeline", valor: analytics.totalDeals },
+ { metrica: "Negócios no Pipeline", valor: analytics.totalDeals },
  { metrica: "Valor do Pipeline", valor: currency(analytics.pipelineValue) },
- { metrica: "Comissoes Geradas", valor: currency(analytics.totalCommissions) },
+ { metrica: "Comissões Geradas", valor: currency(analytics.totalCommissions) },
  ],
  });
  }, [analytics, period]);
 
  const handleExportLeads = useCallback(() => {
  setExportConfig({
- title: "Relatorio de Leads",
- subtitle: "Distribuicao por status e fonte",
+ title: "Relatório de Leads",
+ subtitle: "Distribuição por status e fonte",
  columns: [
  { key: "id", label: "ID" },
  { key: "name", label: "Nome" },
  { key: "property", label: "Interesse" },
- { key: "budget", label: "Orcamento", format: (v: number) => currency(v) },
+ { key: "budget", label: "Orçamento", format: (v: number) => currency(v) },
  { key: "status", label: "Status" },
  ],
  data: leads.map((l) => ({
@@ -715,11 +715,11 @@ export function Reports() {
 
  const handleExportFinance = useCallback(() => {
  setExportConfig({
- title: "Relatorio Financeiro",
- subtitle: "Transacoes consolidadas",
+ title: "Relatório Financeiro",
+ subtitle: "Transações consolidadas",
  columns: [
  { key: "id", label: "ID" },
- { key: "description", label: "Descricao" },
+ { key: "description", label: "Descrição" },
  { key: "type", label: "Tipo" },
  { key: "value", label: "Valor", format: (v: number) => currency(v) },
  { key: "status", label: "Status" },
@@ -728,7 +728,7 @@ export function Reports() {
  data: transactions.map((t) => ({
  id: t.id,
  description: t.description,
- type: t.type === "receita" ? "Receita" : t.type === "despesa" ? "Despesa" : t.type === "repasse" ? "Repasse" : "Comissao",
+ type: t.type === "receita" ? "Receita" : t.type === "despesa" ? "Despesa" : t.type === "repasse" ? "Repasse" : "Comissão",
  value: t.value,
  status: t.status,
  date: t.date,
@@ -739,14 +739,14 @@ export function Reports() {
 
  const handleExportAgents = useCallback(() => {
  setExportConfig({
- title: "Relatorio de Desempenho de Agentes",
+ title: "Relatório de Desempenho de Agentes",
  columns: [
  { key: "name", label: "Agente" },
- { key: "role", label: "Funcao" },
- { key: "deals", label: "Negocios" },
- { key: "dealsValue", label: "Valor Negocios", format: (v: number) => currency(v) },
+ { key: "role", label: "Função" },
+ { key: "deals", label: "Negócios" },
+ { key: "dealsValue", label: "Valor Negócios", format: (v: number) => currency(v) },
  { key: "leads", label: "Leads" },
- { key: "conversionRate", label: "Conversao", format: (v: number) => pct(v) },
+ { key: "conversionRate", label: "Conversão", format: (v: number) => pct(v) },
  { key: "appointments", label: "Agendamentos" },
  ],
  data: analytics.agentPerformance,
@@ -760,13 +760,13 @@ export function Reports() {
  <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
  <div>
  <div className="flex items-center gap-3 mb-1">
- <h1 className="text-2xl font-bold text-foreground tracking-tight">Relatorios</h1>
+ <h1 className="text-2xl font-bold text-foreground tracking-tight">Relatórios</h1>
  <span className="px-2.5 py-1 bg-primary-50 text-primary-700 text-xs font-bold rounded-full border border-primary-100">
  2026
  </span>
  </div>
  <p className="text-sm text-muted-foreground">
- Analises, metricas e relatorios consolidados do CRM imobiliario
+ Análises, métricas e relatórios consolidados do CRM imobiliário
  </p>
  </div>
 
@@ -965,7 +965,7 @@ function OverviewTab({ analytics, prevAnalytics, showComparison, monthlyRevenueD
  >
  <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
  <ReportKPICard
- label="Valor do Portfolio"
+ label="Valor do Portfólio"
  value={currency(analytics.portfolioValue)}
  change={compChange(analytics.portfolioValue, prevAnalytics.portfolioValue)}
  changeLabel="vs. periodo anterior"
@@ -987,7 +987,7 @@ function OverviewTab({ analytics, prevAnalytics, showComparison, monthlyRevenueD
  sparkData={[30, 42, 35, 55, 48, 62, 58, 72]}
  />
  <ReportKPICard
- label="Taxa de Conversao"
+ label="Taxa de Conversão"
  value={pct(analytics.conversionRate)}
  change={compChange(analytics.conversionRate, prevAnalytics.conversionRate)}
  changeLabel="vs. periodo anterior"
@@ -1074,7 +1074,7 @@ function OverviewTab({ analytics, prevAnalytics, showComparison, monthlyRevenueD
 
  {/* Charts Row 2 */}
  <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
- <ChartCard title="Pipeline de Negocios" subtitle="Clique na barra para detalhes" delay={0.2}>
+ <ChartCard title="Pipeline de Negócios" subtitle="Clique na barra para detalhes" delay={0.2}>
  <RC height={260}>
  <BarChart
  data={dealsPipelineData}
@@ -1134,7 +1134,7 @@ function OverviewTab({ analytics, prevAnalytics, showComparison, monthlyRevenueD
  >
  <div className="grid grid-cols-2 lg:grid-cols-5 gap-4">
  {[
- { label: "Imoveis", value: analytics.totalProperties, icon: Building2, color: "text-primary-600", bg: "bg-primary-50" },
+ { label: "Imóveis", value: analytics.totalProperties, icon: Building2, color: "text-primary-600", bg: "bg-primary-50" },
  { label: "Contratos Ativos", value: analytics.activeContracts, icon: FileText, color: "text-status-ok", bg: "bg-status-ok-soft" },
  { label: "Leads Ativos", value: analytics.totalLeads - analytics.convertedLeads - analytics.lostLeads, icon: Users, color: "text-status-info", bg: "bg-sky-50" },
  { label: "OS Abertas", value: analytics.openTickets, icon: AlertCircle, color: "text-status-warning", bg: "bg-status-warning-soft" },
@@ -1183,9 +1183,9 @@ function SalesTab({ analytics, prevAnalytics, showComparison, monthlySalesData, 
  >
  <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
  <ReportKPICard label="Total Vendas" value={currency(analytics.totalSalesValue)} change={compChange(analytics.totalSalesValue, prevAnalytics.totalSalesValue)} icon={Home} iconBg="bg-primary-50" iconColor="text-primary-600" delay={0} sparkData={[20, 35, 28, 42, 55, 60, 72, 80]} />
- <ReportKPICard label="Total Locacoes (mensal)" value={currency(analytics.totalRentalValue)} change={compChange(analytics.totalRentalValue, prevAnalytics.totalRentalValue)} icon={Key} iconBg="bg-status-ok-soft" iconColor="text-status-ok" delay={0.05} sparkData={[30, 32, 35, 33, 38, 40, 42, 45]} />
+ <ReportKPICard label="Total Locações (mensal)" value={currency(analytics.totalRentalValue)} change={compChange(analytics.totalRentalValue, prevAnalytics.totalRentalValue)} icon={Key} iconBg="bg-status-ok-soft" iconColor="text-status-ok" delay={0.05} sparkData={[30, 32, 35, 33, 38, 40, 42, 45]} />
  <ReportKPICard label="Contratos de Venda" value={String(analytics.salesContracts)} change={10} icon={FileText} iconBg="bg-status-warning-soft" iconColor="text-status-warning" delay={0.1} />
- <ReportKPICard label="Contratos de Locacao" value={String(analytics.rentalContracts)} change={20} icon={FileText} iconBg="bg-sky-50" iconColor="text-status-info" delay={0.15} />
+ <ReportKPICard label="Contratos de Locação" value={String(analytics.rentalContracts)} change={20} icon={FileText} iconBg="bg-sky-50" iconColor="text-status-info" delay={0.15} />
  </div>
  </motion.div>
  )}
@@ -1199,13 +1199,13 @@ function SalesTab({ analytics, prevAnalytics, showComparison, monthlySalesData, 
  className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4"
  >
  <ComparisonIndicator currentValue={analytics.totalSalesValue} previousValue={prevAnalytics.totalSalesValue} format={currency} label="Vendas Atual" previousLabel="Vendas Ant." />
- <ComparisonIndicator currentValue={analytics.totalRentalValue} previousValue={prevAnalytics.totalRentalValue} format={currency} label="Locacoes Atual" previousLabel="Locacoes Ant." />
- <ComparisonIndicator currentValue={analytics.totalCommissions} previousValue={prevAnalytics.totalCommissions} format={currency} label="Comissoes Atual" previousLabel="Comissoes Ant." />
+ <ComparisonIndicator currentValue={analytics.totalRentalValue} previousValue={prevAnalytics.totalRentalValue} format={currency} label="Locações Atual" previousLabel="Locações Ant." />
+ <ComparisonIndicator currentValue={analytics.totalCommissions} previousValue={prevAnalytics.totalCommissions} format={currency} label="Comissões Atual" previousLabel="Comissões Ant." />
  </motion.div>
  )}
 
  <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
- <ChartCard title="Vendas & Locacoes Mensais" subtitle="Quantidade de contratos por mes" className="lg:col-span-2" delay={0.1}>
+ <ChartCard title="Vendas & Locações Mensais" subtitle="Quantidade de contratos por mês" className="lg:col-span-2" delay={0.1}>
  <RC height={300}>
  <AreaChart data={monthlySalesData}>
  <defs>
@@ -1224,12 +1224,12 @@ function SalesTab({ analytics, prevAnalytics, showComparison, monthlySalesData, 
  <Tooltip contentStyle={{ borderRadius: 12, border: "1px solid #e2e8f0", fontSize: 12 }} />
  <Legend wrapperStyle={{ fontSize: 11 }} />
  <Area type="monotone" dataKey="vendas" name="Vendas" stroke={COLORS.primary} fill="url(#gradVendas)" strokeWidth={2} />
- <Area type="monotone" dataKey="locacoes" name="Locacoes" stroke={COLORS.emerald} fill="url(#gradLocacoes)" strokeWidth={2} />
+ <Area type="monotone" dataKey="locacoes" name="Locações" stroke={COLORS.emerald} fill="url(#gradLocacoes)" strokeWidth={2} />
  </AreaChart>
  </RC>
  </ChartCard>
 
- <ChartCard title="Imoveis por Status" subtitle="Distribuicao do portfolio" delay={0.15}>
+ <ChartCard title="Imóveis por Status" subtitle="Distribuição do portfolio" delay={0.15}>
  <RC height={300}>
  <RechartsPie>
  <Pie data={propertyStatusData} cx="50%" cy="50%" innerRadius={50} outerRadius={85} paddingAngle={2} dataKey="value">
@@ -1253,7 +1253,7 @@ function SalesTab({ analytics, prevAnalytics, showComparison, monthlySalesData, 
  <Tooltip contentStyle={{ borderRadius: 12, border: "1px solid #e2e8f0", fontSize: 12 }} formatter={(v: number) => currency(v)} />
  <Legend wrapperStyle={{ fontSize: 11 }} />
  <Bar dataKey="valorVendas" name="Volume Vendas" fill={COLORS.primary} radius={[4, 4, 0, 0]} />
- <Bar dataKey="valorLocacoes" name="Volume Locacoes" fill={COLORS.teal} radius={[4, 4, 0, 0]} />
+ <Bar dataKey="valorLocacoes" name="Volume Locações" fill={COLORS.teal} radius={[4, 4, 0, 0]} />
  </BarChart>
  </RC>
  </ChartCard>
@@ -1265,7 +1265,7 @@ function SalesTab({ analytics, prevAnalytics, showComparison, monthlySalesData, 
  <Percent className="w-5 h-5 text-violet-600" />
  </div>
  <div>
- <h3 className="text-sm font-bold text-foreground">Comissoes Geradas</h3>
+ <h3 className="text-sm font-bold text-foreground">Comissões Geradas</h3>
  <p className="text-caption text-muted-foreground">Total de comissoes sobre contratos ativos</p>
  </div>
  </div>
@@ -1298,7 +1298,7 @@ function LeadsTab({ analytics, prevAnalytics, showComparison, leadFunnelData, le
  >
  <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
  <ReportKPICard label="Total de Leads" value={String(analytics.totalLeads)} change={compChange(analytics.totalLeads, prevAnalytics.totalLeads)} icon={Users} iconBg="bg-primary-50" iconColor="text-primary-600" delay={0} sparkData={[5, 8, 6, 10, 9, 12, 11, 14]} />
- <ReportKPICard label="Taxa de Conversao" value={pct(analytics.conversionRate)} change={compChange(analytics.conversionRate, prevAnalytics.conversionRate)} icon={Target} iconBg="bg-status-ok-soft" iconColor="text-status-ok" delay={0.05} sparkData={[18, 22, 20, 15, 14, 16, 12, 14]} />
+ <ReportKPICard label="Taxa de Conversão" value={pct(analytics.conversionRate)} change={compChange(analytics.conversionRate, prevAnalytics.conversionRate)} icon={Target} iconBg="bg-status-ok-soft" iconColor="text-status-ok" delay={0.05} sparkData={[18, 22, 20, 15, 14, 16, 12, 14]} />
  <ReportKPICard label="Leads Convertidos" value={String(analytics.convertedLeads)} change={compChange(analytics.convertedLeads, prevAnalytics.convertedLeads)} icon={CheckCircle2} iconBg="bg-teal-50" iconColor="text-status-info" delay={0.1} />
  <ReportKPICard label="Leads Perdidos" value={String(analytics.lostLeads)} change={compChange(analytics.lostLeads, prevAnalytics.lostLeads)} icon={XCircle} iconBg="bg-status-critical-soft" iconColor="text-status-critical" delay={0.15} />
  </div>
@@ -1316,12 +1316,12 @@ function LeadsTab({ analytics, prevAnalytics, showComparison, leadFunnelData, le
  <ComparisonIndicator currentValue={analytics.totalLeads} previousValue={prevAnalytics.totalLeads} format={(v) => String(v)} label="Leads Atual" previousLabel="Leads Ant." />
  <ComparisonIndicator currentValue={analytics.convertedLeads} previousValue={prevAnalytics.convertedLeads} format={(v) => String(v)} label="Convertidos" previousLabel="Conv. Ant." />
  <ComparisonIndicator currentValue={analytics.lostLeads} previousValue={prevAnalytics.lostLeads} format={(v) => String(v)} label="Perdidos" previousLabel="Perd. Ant." />
- <ComparisonIndicator currentValue={analytics.totalDeals} previousValue={prevAnalytics.totalDeals} format={(v) => String(v)} label="Negocios" previousLabel="Neg. Ant." />
+ <ComparisonIndicator currentValue={analytics.totalDeals} previousValue={prevAnalytics.totalDeals} format={(v) => String(v)} label="Negócios" previousLabel="Neg. Ant." />
  </motion.div>
  )}
 
  <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
- <ChartCard title="Funil de Conversao" subtitle="Clique na barra para detalhes" delay={0.1}>
+ <ChartCard title="Funil de Conversão" subtitle="Clique na barra para detalhes" delay={0.1}>
  <RC height={300}>
  <BarChart
  data={leadFunnelData}
@@ -1345,7 +1345,7 @@ function LeadsTab({ analytics, prevAnalytics, showComparison, leadFunnelData, le
  </RC>
  </ChartCard>
 
- <ChartCard title="Origem dos Leads" subtitle="Distribuicao por canal de captacao" delay={0.15}>
+ <ChartCard title="Origem dos Leads" subtitle="Distribuição por canal de captacao" delay={0.15}>
  <RC height={300}>
  <RechartsPie>
  <Pie data={leadSourceData} cx="50%" cy="50%" innerRadius={60} outerRadius={95} paddingAngle={3} dataKey="value" label={({ name, percent }) => `${name} ${(percent * 100).toFixed(0)}%`}>
@@ -1394,7 +1394,7 @@ function LeadsTab({ analytics, prevAnalytics, showComparison, leadFunnelData, le
  <th className="text-left px-5 py-3 text-xs font-bold text-muted-foreground uppercase tracking-wider">Status</th>
  <th className="text-right px-5 py-3 text-xs font-bold text-muted-foreground uppercase tracking-wider">Quantidade</th>
  <th className="text-right px-5 py-3 text-xs font-bold text-muted-foreground uppercase tracking-wider">% do Total</th>
- <th className="px-5 py-3 text-xs font-bold text-muted-foreground uppercase tracking-wider">Distribuicao</th>
+ <th className="px-5 py-3 text-xs font-bold text-muted-foreground uppercase tracking-wider">Distribuição</th>
  </tr>
  </thead>
  <tbody>
@@ -1592,9 +1592,9 @@ function PerformanceTab({ analytics, agentRadarData }: any) {
 
  <div className="grid grid-cols-2 gap-3">
  {[
- { label: "Negocios", value: agent.deals, icon: Briefcase },
+ { label: "Negócios", value: agent.deals, icon: Briefcase },
  { label: "Leads", value: agent.leads, icon: Users },
- { label: "Conversao", value: pct(agent.conversionRate), icon: Target },
+ { label: "Conversão", value: pct(agent.conversionRate), icon: Target },
  { label: "Agendamentos", value: agent.appointments, icon: Calendar },
  ].map((metric) => (
  <div key={metric.label} className="bg-muted rounded-lg p-2.5 flex items-center gap-2">
@@ -1637,15 +1637,15 @@ function PerformanceTab({ analytics, agentRadarData }: any) {
  <PolarAngleAxis dataKey="name" tick={{ fontSize: 11, fill: "#64748b" }} />
  <PolarRadiusAxis tick={{ fontSize: 9, fill: "#94a3b8" }} />
  <Tooltip contentStyle={{ borderRadius: 12, border: "1px solid #e2e8f0", fontSize: 12 }} />
- <Radar name="Negocios" dataKey="negocios" stroke={COLORS.primary} fill={COLORS.primary} fillOpacity={0.15} strokeWidth={2} />
+ <Radar name="Negócios" dataKey="negocios" stroke={COLORS.primary} fill={COLORS.primary} fillOpacity={0.15} strokeWidth={2} />
  <Radar name="Leads" dataKey="leads" stroke={COLORS.emerald} fill={COLORS.emerald} fillOpacity={0.1} strokeWidth={2} />
- <Radar name="Conversao" dataKey="conversao" stroke={COLORS.amber} fill={COLORS.amber} fillOpacity={0.1} strokeWidth={2} />
+ <Radar name="Conversão" dataKey="conversao" stroke={COLORS.amber} fill={COLORS.amber} fillOpacity={0.1} strokeWidth={2} />
  <Legend wrapperStyle={{ fontSize: 11 }} />
  </RadarChart>
  </RC>
  </ChartCard>
 
- <ChartCard title="Volume de Negocios por Agente" subtitle="Valor total em negocios" delay={0.2}>
+ <ChartCard title="Volume de Negócios por Agente" subtitle="Valor total em negocios" delay={0.2}>
  <RC height={320}>
  <BarChart data={analytics.agentPerformance.map((a: any) => ({ name: a.name.split(" ")[0], valor: a.dealsValue, qtd: a.deals }))}>
  <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
@@ -1673,10 +1673,10 @@ function PerformanceTab({ analytics, agentRadarData }: any) {
  <tr className="bg-muted border-b border-border">
  <th className="text-left px-5 py-3 text-xs font-bold text-muted-foreground uppercase tracking-wider">#</th>
  <th className="text-left px-5 py-3 text-xs font-bold text-muted-foreground uppercase tracking-wider">Agente</th>
- <th className="text-right px-5 py-3 text-xs font-bold text-muted-foreground uppercase tracking-wider">Negocios</th>
+ <th className="text-right px-5 py-3 text-xs font-bold text-muted-foreground uppercase tracking-wider">Negócios</th>
  <th className="text-right px-5 py-3 text-xs font-bold text-muted-foreground uppercase tracking-wider">Valor</th>
  <th className="text-right px-5 py-3 text-xs font-bold text-muted-foreground uppercase tracking-wider">Leads</th>
- <th className="text-right px-5 py-3 text-xs font-bold text-muted-foreground uppercase tracking-wider">Conversao</th>
+ <th className="text-right px-5 py-3 text-xs font-bold text-muted-foreground uppercase tracking-wider">Conversão</th>
  <th className="text-right px-5 py-3 text-xs font-bold text-muted-foreground uppercase tracking-wider">Satisfacao</th>
  </tr>
  </thead>
