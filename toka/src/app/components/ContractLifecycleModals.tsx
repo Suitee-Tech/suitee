@@ -544,6 +544,7 @@ export function AmendContractModal({ open, onClose, contract, onCompleted }: Bas
  );
  const [changeIndex, setChangeIndex] = useState(false);
  const [newIndex, setNewIndex] = useState<string>(contract.adjust_index || "IGPM");
+ const isRental = (contract.type || "").toLowerCase() === "locacao";
  const [submitting, setSubmitting] = useState(false);
 
  useEffect(() => {
@@ -658,6 +659,7 @@ export function AmendContractModal({ open, onClose, contract, onCompleted }: Bas
  )}
  </label>
 
+ {isRental && (
  <label className="flex items-center gap-3 cursor-pointer p-3 rounded-xl border border-border hover:bg-muted">
  <input
  type="checkbox"
@@ -684,6 +686,7 @@ export function AmendContractModal({ open, onClose, contract, onCompleted }: Bas
  </select>
  )}
  </label>
+ )}
  </div>
 
  <div className="rounded-xl bg-amber-50 border border-amber-200 dark:bg-amber-950/20 dark:border-amber-800 px-4 py-3 text-xs text-amber-900 dark:text-amber-100">
