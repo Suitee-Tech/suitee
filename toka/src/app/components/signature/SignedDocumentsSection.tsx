@@ -231,6 +231,7 @@ export function SignedDocumentsSection({ contract }: Props) {
           onOpenChange={(o) => !o && setViewer(null)}
           url={viewer.url}
           title={viewer.title}
+          contentType="application/pdf"
         />
       )}
     </div>

@@ -803,10 +803,15 @@ func (s *DocumentService) markPersistFailed(ctx context.Context, d *document.Doc
 }
 
 // GetSignedFileURL returns a presigned MinIO URL for the contract's signed
-// document when it has been cached locally (StorageKey populated). Returns
-// empty string when no local copy exists yet — callers should fall back to
-// Contract.SignedDocumentURL (Clicksign's external URL) during the brief
-// window between envelope_finished and PersistSignedContractPDF completing.
+// PDF once PersistSignedContractPDF has cached it locally. Returns empty
+// string when no signed PDF is stored yet — callers should fall back to
+// Contract.SignedDocumentURL (Clicksign's external URL).
+//
+// The file-type guard is essential: the contract Document starts life as the
+// editable DOCX draft (UploadDocxForContract) and only becomes the signed PDF
+// after PersistSignedContractPDF runs. Without the guard this returned the
+// DOCX storage key, so the "signed file" viewer (esteira + portal) opened the
+// draft in the SuperDoc editor instead of the signed PDF.
 func (s *DocumentService) GetSignedFileURL(ctx context.Context, tenantID, contractID string) (string, error) {
 	if s.storage == nil || tenantID == "" || contractID == "" {
 		return "", nil
@@ -817,6 +822,10 @@ func (s *DocumentService) GetSignedFileURL(ctx context.Context, tenantID, contra
 	}
 	for _, d := range docs {
 		if d.Category != document.CategoryContrato || d.StorageKey == "" {
+			continue
+		}
+		// Only the persisted signed PDF qualifies — never the DOCX draft.
+		if !strings.EqualFold(d.FileType, "application/pdf") {
 			continue
 		}
 		return s.storage.GetPresignedURL(ctx, documentBucket, d.StorageKey, presignedURLTTL)
