@@ -548,13 +548,5 @@ func (s *WebhookService) resolveSignedDocURL(ctx context.Context, env *envelope.
 	if err != nil {
 		return ""
 	}
-	for _, d := range docs {
-		if d.Attributes.SignedFileURL != "" {
-			return d.Attributes.SignedFileURL
-		}
-		if d.Attributes.DownloadURL != "" {
-			return d.Attributes.DownloadURL
-		}
-	}
-	return ""
+	return clicksign.SignedContractURL(docs, env.ContractID)
 }
