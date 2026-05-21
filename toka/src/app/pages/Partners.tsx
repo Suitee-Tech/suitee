@@ -12,12 +12,16 @@ import {
  Users,
  AlertCircle,
  RefreshCw,
+ Loader2,
+ Mail,
 } from "lucide-react";
 import { clsx } from "clsx";
+import { toast } from "sonner";
 import { motion, AnimatePresence } from "motion/react";
 import { EmptyState } from "../components/ui/EmptyState";
 import { Button } from "../components/ui/button";
 import { partnershipService, Partnership, type PartnershipType, type PartnershipStatus } from "../services/partnership.service";
+import { useAuth } from "../context/AuthContext";
 import { useFocusMode } from "../context/FocusModeContext";
 import { getCompany } from "../services/auth.service";
 import { usePermissionsContext } from "../../lib/permissions/PermissionsContext";
@@ -38,7 +42,9 @@ export function Partners() {
  const navigate = useNavigate();
  const { focusMode } = useFocusMode();
  const { can } = usePermissionsContext();
+ const { user } = useAuth();
  const canManage = can('brokers:write');
+ const currentCompanyId = user?.current_company_id ?? '';
 
  const [activeTab, setActiveTab] = useState<string>('Todos');
  const [partners, setPartners] = useState<PartnerUI[]>([]);
@@ -50,6 +56,7 @@ export function Partners() {
  const [statusFilter, setStatusFilter] = useState<Set<PartnershipStatus>>(new Set(ALL_STATUSES));
  const [novoOpen, setNovoOpen] = useState(false);
  const [acordoPartner, setAcordoPartner] = useState<PartnerUI | null>(null);
+ const [actingInviteId, setActingInviteId] = useState<string | null>(null);
 
  useEffect(() => {
  loadPartners();
@@ -62,11 +69,12 @@ export function Partners() {
  const data = await partnershipService.list();
 
  const enriched = await Promise.all(data.map(async (p) => {
+ // Resolve the COUNTERPART company: if we initiated the partnership we want
+ // the target; if we were invited we want the requester. This keeps the
+ // card/invite always showing the OTHER company, never our own.
+ const counterpartId = p.requester_id === currentCompanyId ? p.target_id : p.requester_id;
  try {
- // Fetch target company details
- // In a real scenario, we should determine if we are requester or target and fetch the OTHER one.
- // For this implementation, we assume we are viewing the "Target" (Partner/Franchisee).
- const company = await getCompany(p.target_id);
+ const company = await getCompany(counterpartId);
  return {
  ...p,
  name: company.name,
@@ -76,7 +84,7 @@ export function Partners() {
  agentCount: 0, // Placeholder
  };
  } catch (e) {
- console.error("Failed to load company", p.target_id, e);
+ console.error("Failed to load company", counterpartId, e);
  return {
  ...p,
  name: "Empresa não identificada",
@@ -102,6 +110,8 @@ export function Partners() {
  const filteredPartners = useMemo(() => {
  const q = search.trim().toLowerCase();
  return partners.filter(p => {
+ // Convites recebidos (pendentes) aparecem no painel dedicado, não no grid.
+ if (p.status === 'pending' && p.target_id === currentCompanyId) return false;
  // Tab preset
  if (activeTab === 'Parcerias Ativas' && !(p.type === 'partner' && p.status === 'active')) return false;
  if (activeTab === 'Franquias' && p.type !== 'franchise') return false;
@@ -113,13 +123,45 @@ export function Partners() {
  if (q && !p.name.toLowerCase().includes(q) && !p.location.toLowerCase().includes(q)) return false;
  return true;
  });
- }, [partners, activeTab, search, typeFilter, statusFilter]);
+ }, [partners, activeTab, search, typeFilter, statusFilter, currentCompanyId]);
+
+ // Convites recebidos aguardando minha decisão (sou o target, status pendente).
+ const pendingInvites = useMemo(
+ () => partners.filter(p => p.status === 'pending' && p.target_id === currentCompanyId),
+ [partners, currentCompanyId]
+ );
 
  const toggleType = (t: PartnershipType) => {
  setTypeFilter(prev => { const n = new Set(prev); n.has(t) ? n.delete(t) : n.add(t); return n; });
  };
  const toggleStatus = (s: PartnershipStatus) => {
  setStatusFilter(prev => { const n = new Set(prev); n.has(s) ? n.delete(s) : n.add(s); return n; });
+ };
+
+ const handleAcceptInvite = async (invite: PartnerUI) => {
+ setActingInviteId(invite.id);
+ try {
+ await partnershipService.accept(invite.id);
+ toast.success(invite.type === 'franchise' ? 'Franquia aceita.' : 'Parceria aceita.');
+ await loadPartners();
+ } catch (err: any) {
+ toast.error(err?.response?.data?.message ?? 'Não foi possível aceitar o convite.');
+ } finally {
+ setActingInviteId(null);
+ }
+ };
+
+ const handleRejectInvite = async (invite: PartnerUI) => {
+ setActingInviteId(invite.id);
+ try {
+ await partnershipService.reject(invite.id);
+ toast.success('Convite recusado.');
+ await loadPartners();
+ } catch (err: any) {
+ toast.error(err?.response?.data?.message ?? 'Não foi possível recusar o convite.');
+ } finally {
+ setActingInviteId(null);
+ }
  };
 
  return (
@@ -273,6 +315,47 @@ export function Partners() {
  </motion.div>
  )}
  </AnimatePresence>
+
+ {/* Convites Pendentes — parcerias/franquias onde esta empresa é a convidada */}
+ {pendingInvites.length > 0 && (
+ <div className="mb-8 bg-card rounded-2xl border border-primary-200 shadow-sm overflow-hidden">
+ <div className="px-5 py-3 bg-primary-50 border-b border-primary-100 flex items-center gap-2">
+ <Mail className="w-4 h-4 text-primary-700" />
+ <h3 className="text-sm font-bold text-primary-900">Convites Pendentes ({pendingInvites.length})</h3>
+ </div>
+ <ul className="divide-y divide-border">
+ {pendingInvites.map(invite => (
+ <li key={invite.id} className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4">
+ <div className="min-w-0">
+ <p className="text-sm font-semibold text-foreground truncate">{invite.name}</p>
+ <p className="text-xs text-muted-foreground">
+ {invite.type === 'franchise' ? 'Convite de franquia' : 'Convite de parceria'}
+ {invite.location && invite.location !== 'N/A' ? ` · ${invite.location}` : ''}
+ </p>
+ </div>
+ <div className="flex items-center gap-2 shrink-0">
+ <Button
+ variant="outline"
+ size="sm"
+ disabled={actingInviteId === invite.id}
+ onClick={() => handleRejectInvite(invite)}
+ >
+ Recusar
+ </Button>
+ <Button
+ size="sm"
+ disabled={actingInviteId === invite.id}
+ onClick={() => handleAcceptInvite(invite)}
+ >
+ {actingInviteId === invite.id && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+ Aceitar
+ </Button>
+ </div>
+ </li>
+ ))}
+ </ul>
+ </div>
+ )}
 
  {loading ? (
  <div className="text-center py-10 text-muted-foreground">Carregando parceiros...</div>

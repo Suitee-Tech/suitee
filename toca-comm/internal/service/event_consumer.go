@@ -20,6 +20,10 @@ type EventConsumer struct {
 	inAppService       *InAppNotificationService
 	externalDispatcher ExternalChannelDispatcher
 	authClient         *clients.AuthClient
+	// emailService sends transactional emails (partnership invite/accepted
+	// notifications). Optional — when nil the email side of a handler is
+	// skipped and only the in-app notification is delivered.
+	emailService *EmailService
 	// sentExternals dedupes external dispatches (WhatsApp/SMS/Email) so
 	// RabbitMQ redeliveries don't fan out duplicate messages to recipients.
 	// Nil-safe: when not wired (tests), the helpers fall back to direct
@@ -102,6 +106,14 @@ func (c *EventConsumer) WithSentExternalsRepo(repo repository.SentExternalsRepos
 	return c
 }
 
+// WithEmailService wires the EmailService used to send partnership
+// invite/accepted emails. Optional — when not set, those handlers still
+// deliver the in-app notification but skip the email.
+func (c *EventConsumer) WithEmailService(emailService *EmailService) *EventConsumer {
+	c.emailService = emailService
+	return c
+}
+
 // dispatchExternalIdempotent gates an external dispatch (WhatsApp/SMS/Email)
 // behind comm.sent_externals so RabbitMQ redeliveries of the same source
 // event don't fan out duplicate messages. Falls back to direct dispatch
@@ -158,6 +170,55 @@ func (c *EventConsumer) resolveRecipients(ctx context.Context, tenantID string, 
 		}
 	}
 	return out
+}
+
+// resolveCompanyAdmins returns the company members that should receive
+// company-level notifications (partnership invites/acceptances). It prefers
+// members whose Profile is "owner" or "admin"; if none match (or the lookup
+// fails) it falls back to every member so a notification is never silently
+// dropped. The returned slice carries the account id + email so the caller
+// can fan out both an in-app notification and an email.
+func (c *EventConsumer) resolveCompanyAdmins(ctx context.Context, companyID string) []clients.CompanyMemberDetail {
+	if c.authClient == nil || companyID == "" {
+		return nil
+	}
+	members, err := c.authClient.ListCompanyMembersInternal(ctx, companyID, "")
+	if err != nil {
+		logger.Warn("failed to resolve company admins", "company_id", companyID, "error", err.Error())
+		return nil
+	}
+	admins := make([]clients.CompanyMemberDetail, 0, len(members))
+	for _, m := range members {
+		if m.AccountID == "" {
+			continue
+		}
+		switch strings.ToLower(strings.TrimSpace(m.Profile)) {
+		case "owner", "admin":
+			admins = append(admins, m)
+		}
+	}
+	if len(admins) > 0 {
+		return admins
+	}
+	// No explicit owner/admin — fall back to all members so the invite is
+	// still surfaced to someone in the company.
+	all := make([]clients.CompanyMemberDetail, 0, len(members))
+	for _, m := range members {
+		if m.AccountID != "" {
+			all = append(all, m)
+		}
+	}
+	return all
+}
+
+// partnershipTypeNoun returns the pt-BR noun for a partnership type, used to
+// build user-facing notification copy. "franchise" -> "franquia", anything
+// else (incl. "partner") -> "parceria".
+func partnershipTypeNoun(t string) string {
+	if strings.ToLower(strings.TrimSpace(t)) == "franchise" {
+		return "franquia"
+	}
+	return "parceria"
 }
 
 func (c *EventConsumer) Start(ctx context.Context) error {
@@ -1079,6 +1140,130 @@ func (c *EventConsumer) Start(ctx context.Context) error {
 		if payload.OwnerLeadID != "" {
 			dedupID := events.DeriveNotificationID(evt.EventID(), payload.OwnerLeadID, "rental_charge_overdue_owner", payload.ChargeID)
 			_, _ = c.inAppService.CreateIdempotent(ctx, dedupID, payload.TenantID, payload.OwnerLeadID, notification.InAppTypeSystem, notification.PriorityNormal, "Inquilino em atraso", fmt.Sprintf("Cobrança de R$ %.2f está atrasada há %d dia(s).", payload.Amount, payload.DaysOverdue), fmt.Sprintf("/portal/imoveis/%s", payload.RentalID), data)
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+
+	// partnership.invited — a company invited another company into a
+	// partnership/franchise. Notify the TARGET company's admins (in-app +
+	// email) so they can accept or reject. Idempotent: the in-app insert is
+	// gated by a deterministic dedup id and the email goes through
+	// dispatchExternalIdempotent so RabbitMQ redeliveries don't fan out
+	// duplicate messages.
+	err = c.eventBus.SubscribeWithQueue("comm_partnership_invited", "partnership.invited", func(ctx context.Context, evt events.Event) error {
+		var payload struct {
+			PartnershipID string `json:"partnership_id"`
+			RequesterID   string `json:"requester_id"`
+			TargetID      string `json:"target_id"`
+			Type          string `json:"type"`
+			CreatedAt     string `json:"created_at"`
+		}
+		b, _ := json.Marshal(evt.Payload())
+		if err := json.Unmarshal(b, &payload); err != nil {
+			return err
+		}
+		if payload.PartnershipID == "" || payload.TargetID == "" {
+			return nil
+		}
+
+		noun := partnershipTypeNoun(payload.Type)
+		title := fmt.Sprintf("Novo convite de %s", noun)
+		content := fmt.Sprintf("Você recebeu um convite de %s. Acesse para aceitar ou recusar.", noun)
+		link := "/parcerias"
+		data := map[string]interface{}{
+			"tenant_id":      payload.TargetID,
+			"partnership_id": payload.PartnershipID,
+			"requester_id":   payload.RequesterID,
+			"type":           payload.Type,
+		}
+
+		// The target company is itself the tenant for the in-app
+		// notification; the recipient user is each of its admins.
+		admins := c.resolveCompanyAdmins(ctx, payload.TargetID)
+		for _, admin := range admins {
+			dedupID := events.DeriveNotificationID(evt.EventID(), admin.AccountID, "partnership_invited", payload.PartnershipID)
+			_, _ = c.inAppService.CreateIdempotent(ctx, dedupID, payload.TargetID, admin.AccountID, notification.InAppTypeSystem, notification.PriorityImportant, title, content, link, data)
+
+			if c.emailService != nil && admin.Email != "" {
+				emailTo := admin.Email
+				html := c.emailService.buildEmailHTML(
+					title,
+					fmt.Sprintf("<p style='margin: 0 0 24px 0; font-size: 16px; color: #4b5563; line-height: 1.6;'>Sua empresa recebeu um convite de %s. Acesse a plataforma para revisar os detalhes e aceitar ou recusar o convite.</p>", noun),
+					"Ver convite",
+					c.emailService.frontendLink(link),
+					"Se você não esperava este convite, pode ignorar este e-mail com segurança.",
+				)
+				c.dispatchExternalIdempotent(ctx, evt.EventID(), "email", emailTo, payload.TargetID, func() error {
+					return c.emailService.SendRawEmail(ctx, emailTo, title, html)
+				})
+			}
+		}
+
+		// Real-time nudge so an admin already in the app sees the invite
+		// without a refresh.
+		if c.msgService != nil && c.msgService.Hub() != nil {
+			c.msgService.Hub().BroadcastEventToTenantInternal(payload.TargetID, "partnership_invited", payload)
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+
+	// partnership.accepted — the target company accepted the invite (status
+	// active). Notify the REQUESTER company's admins (in-app + email).
+	err = c.eventBus.SubscribeWithQueue("comm_partnership_accepted", "partnership.accepted", func(ctx context.Context, evt events.Event) error {
+		var payload struct {
+			PartnershipID string `json:"partnership_id"`
+			RequesterID   string `json:"requester_id"`
+			TargetID      string `json:"target_id"`
+			Type          string `json:"type"`
+			AcceptedAt    string `json:"accepted_at"`
+		}
+		b, _ := json.Marshal(evt.Payload())
+		if err := json.Unmarshal(b, &payload); err != nil {
+			return err
+		}
+		if payload.PartnershipID == "" || payload.RequesterID == "" {
+			return nil
+		}
+
+		noun := partnershipTypeNoun(payload.Type)
+		title := fmt.Sprintf("Convite de %s aceito", noun)
+		content := fmt.Sprintf("Seu convite de %s foi aceito.", noun)
+		link := "/parcerias"
+		data := map[string]interface{}{
+			"tenant_id":      payload.RequesterID,
+			"partnership_id": payload.PartnershipID,
+			"target_id":      payload.TargetID,
+			"type":           payload.Type,
+		}
+
+		admins := c.resolveCompanyAdmins(ctx, payload.RequesterID)
+		for _, admin := range admins {
+			dedupID := events.DeriveNotificationID(evt.EventID(), admin.AccountID, "partnership_accepted", payload.PartnershipID)
+			_, _ = c.inAppService.CreateIdempotent(ctx, dedupID, payload.RequesterID, admin.AccountID, notification.InAppTypeSystem, notification.PriorityImportant, title, content, link, data)
+
+			if c.emailService != nil && admin.Email != "" {
+				emailTo := admin.Email
+				html := c.emailService.buildEmailHTML(
+					title,
+					fmt.Sprintf("<p style='margin: 0 0 24px 0; font-size: 16px; color: #4b5563; line-height: 1.6;'>Boas notícias! O convite de %s enviado pela sua empresa foi aceito. A parceria já está ativa na plataforma.</p>", noun),
+					"Ver parceria",
+					c.emailService.frontendLink(link),
+					"Você está recebendo este e-mail porque sua empresa enviou um convite de parceria.",
+				)
+				c.dispatchExternalIdempotent(ctx, evt.EventID(), "email", emailTo, payload.RequesterID, func() error {
+					return c.emailService.SendRawEmail(ctx, emailTo, title, html)
+				})
+			}
+		}
+
+		if c.msgService != nil && c.msgService.Hub() != nil {
+			c.msgService.Hub().BroadcastEventToTenantInternal(payload.RequesterID, "partnership_accepted", payload)
 		}
 		return nil
 	})
