@@ -1,33 +1,89 @@
+import { useState, type ReactNode } from "react";
 import { useParams, useNavigate, Link } from "react-router";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowLeft, Building2, Calendar, ChevronRight, DollarSign, FileCheck, Handshake, Home, Loader2, User, UserCheck, Wallet, Wrench } from "lucide-react";
+import { toast } from "sonner";
+import {
+  AlertCircle,
+  ArrowLeft,
+  Banknote,
+  Bell,
+  Building2,
+  Calendar,
+  CheckCircle2,
+  ChevronRight,
+  DollarSign,
+  Download,
+  Droplet,
+  FileCheck,
+  FileText,
+  Flame,
+  Handshake,
+  Home,
+  Loader2,
+  Play,
+  Plus,
+  Receipt,
+  RefreshCw,
+  ShieldCheck,
+  Trash2,
+  User,
+  UserCheck,
+  Wallet,
+  Wrench,
+  Zap,
+} from "lucide-react";
 import { clsx } from "clsx";
 import { fetchRental, rentalQueryKey } from "../queries/rentals";
 import { chargeService, type Charge } from "../services/charge.service";
 import { maintenanceService, type MaintenanceTicket } from "../services/maintenance.service";
+import { transferService } from "../services/transfer.service";
+import type { UtilityAccount, UtilityAccountType } from "../services/utilityAccount.service";
+import type { ReminderRule } from "../services/reminderRule.service";
 import { unwrapApiData } from "../services/api";
 import { useCRM } from "../context/CRMContext";
+import {
+  useUtilityAccountsQuery,
+  useDeleteUtilityAccountMutation,
+  useContractTransfersQuery,
+  useApproveTransferMutation,
+  useProcessTransferMutation,
+  useReminderRulesQuery,
+  useDeleteReminderRuleMutation,
+  useRunReminderRulesNowMutation,
+} from "../hooks/useContracts";
+import { usePermissionsContext } from "../../lib/permissions/PermissionsContext";
+import { UtilityAccountModal } from "../components/UtilityAccountModal";
+import { ReminderRuleModal } from "../components/ReminderRuleModal";
 import { EmptyState } from "../components/ui/EmptyState";
 import { Button } from "../components/ui/button";
-import { formatCurrencyBRL0 } from "../utils/format";
+import { Contract } from "../types";
+import { formatCurrencyBRL, formatCurrencyBRL0 } from "../utils/format";
 
 /**
  * Phase 4.5 — RentalDetails consolidates a single Rental aggregate so the
  * admin can review a locação at a glance: tenant lead, owner lead,
- * property, charges (cobranças), and maintenance tickets — all linked back
- * to their respective detail pages so navigation stays one click away.
+ * property, charges (cobranças), maintenance tickets, utility accounts
+ * (contas de consumo), owner transfers (repasses) and reminder rules
+ * (régua de lembretes) — all linked back to their respective detail pages
+ * so navigation stays one click away.
  *
  * Powered by:
  *  - GET /rentals/:id              (toca-financial — RentalDetails service)
- *  - GET /charges?contract_id=...   (already existed, here filtered by deal_id)
- *  - GET /maintenance?rental_id=... (Phase 2.3 added the field; backend still
- *                                    needs to expose the filter — degrades to
- *                                    empty list if not yet wired)
+ *  - GET /charges?deal_id=...       (filtered by deal_id, fallback contract_id)
+ *  - GET /maintenance?rental_id=...
+ *  - GET /utility-accounts?contract_id=...
+ *  - GET /transfers?contract_id=...
+ *  - GET /reminder-rules            (tenant-wide reminder ruler)
  */
 export function RentalDetails() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const { leads, properties } = useCRM();
+  const { can } = usePermissionsContext();
+
+  const [utilityModalOpen, setUtilityModalOpen] = useState(false);
+  const [reminderModalOpen, setReminderModalOpen] = useState(false);
+  const [editingRule, setEditingRule] = useState<ReminderRule | null>(null);
 
   const rentalQuery = useQuery({
     queryKey: id ? rentalQueryKey(id) : ['rental', ''] as const,
@@ -62,6 +118,21 @@ export function RentalDetails() {
     staleTime: 60_000,
   });
 
+  // Phase 5 (Onda 7) — utility accounts, owner transfers and reminder rules
+  // are keyed off the rental's contract_id. Hooks run unconditionally (rules
+  // of hooks) and stay disabled until contract_id is known.
+  const utilityQuery = useUtilityAccountsQuery(rental?.contract_id);
+  const transfersQuery = useContractTransfersQuery(rental?.contract_id);
+  const reminderRulesQuery = useReminderRulesQuery();
+  const deleteUtility = useDeleteUtilityAccountMutation(rental?.contract_id);
+  const approveTransfer = useApproveTransferMutation(rental?.contract_id);
+  const processTransfer = useProcessTransferMutation(rental?.contract_id);
+  const deleteRule = useDeleteReminderRuleMutation();
+  const runReminders = useRunReminderRulesNowMutation();
+
+  const canWrite = can('rentals:write');
+  const canApproveTransfer = can('finance:approve_transfer');
+
   if (rentalQuery.isLoading) {
     return (
       <div className="p-8 flex items-center justify-center text-muted-foreground">
@@ -71,7 +142,25 @@ export function RentalDetails() {
     );
   }
 
-  if (rentalQuery.isError || !rental) {
+  // A network/server failure is NOT the same as a missing record — surface a
+  // clear message and a retry instead of the misleading "não encontrada".
+  if (rentalQuery.isError) {
+    return (
+      <div className="p-8 text-center text-muted-foreground">
+        <AlertCircle className="w-8 h-8 mx-auto mb-3 text-status-critical" />
+        <p className="font-medium text-foreground">Não foi possível carregar a locação.</p>
+        <p className="text-sm mt-1">O serviço pode estar temporariamente indisponível.</p>
+        <div className="flex items-center justify-center gap-2 mt-4">
+          <Button variant="outline" onClick={() => navigate(-1)}>Voltar</Button>
+          <Button onClick={() => rentalQuery.refetch()}>
+            <RefreshCw className="w-4 h-4" /> Tentar novamente
+          </Button>
+        </div>
+      </div>
+    );
+  }
+
+  if (!rental) {
     return (
       <div className="p-8 text-center text-muted-foreground">
         <p>Locação não encontrada.</p>
@@ -88,10 +177,45 @@ export function RentalDetails() {
 
   const charges = chargesQuery.data ?? [];
   const tickets = ticketsQuery.data ?? [];
+  const utilityAccounts = utilityQuery.data ?? [];
+  const transfers = transfersQuery.data ?? [];
+  const reminderRules = reminderRulesQuery.data ?? [];
 
   const monthlyValue = (rental.monthly_value_cents || 0) / 100;
   const startFmt = rental.start_date ? new Date(rental.start_date).toLocaleDateString('pt-BR') : '—';
   const endFmt = rental.end_date ? new Date(rental.end_date).toLocaleDateString('pt-BR') : '—';
+
+  const handleRemoveUtility = (account: UtilityAccount) => {
+    const ok = typeof window !== 'undefined'
+      ? window.confirm(`Remover ${utilityTypeLabel(account.type)} (${account.provider})?`)
+      : true;
+    if (!ok) return;
+    deleteUtility.mutate(account.id);
+  };
+
+  const handleRemoveRule = (rule: ReminderRule) => {
+    const ok = typeof window !== 'undefined'
+      ? window.confirm(`Remover a regra "${rule.name}"?`)
+      : true;
+    if (!ok) return;
+    deleteRule.mutate(rule.id);
+  };
+
+  const handleDownloadReceipt = async (transferId: string) => {
+    try {
+      const blob = await transferService.downloadReceipt(transferId);
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `repasse-${transferId.slice(0, 8)}.pdf`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (error: any) {
+      toast.error(error?.response?.data?.message ?? "Falha ao baixar o comprovante");
+    }
+  };
 
   return (
     <div className="flex flex-col h-full bg-muted overflow-auto">
@@ -167,7 +291,10 @@ export function RentalDetails() {
             <Fact icon={Calendar} label="Início" value={startFmt} />
             <Fact icon={Calendar} label="Fim previsto" value={endFmt} />
             <Fact icon={DollarSign} label="Aluguel mensal" value={formatCurrencyBRL0(monthlyValue)} />
-            <Fact icon={Handshake} label="Negócio" value={rental.deal_id ? `#${rental.deal_id.slice(0, 8)}` : '—'} to={rental.deal_id ? `/esteira/deals/${rental.deal_id}` : undefined} />
+            {/* "Negócio" is hidden when the rental was not created from a deal. */}
+            {rental.deal_id && (
+              <Fact icon={Handshake} label="Negócio" value={`#${rental.deal_id.slice(0, 8)}`} to={`/esteira/deals/${rental.deal_id}`} />
+            )}
           </div>
 
           {/* Charges + Maintenance side-by-side */}
@@ -215,7 +342,7 @@ export function RentalDetails() {
               {ticketsQuery.isLoading ? (
                 <p className="text-sm text-muted-foreground">Carregando…</p>
               ) : tickets.length === 0 ? (
-                <EmptyState icon={Wrench} message="Nenhum ticket aberto." />
+                <EmptyState icon={Wrench} message="Sem chamados de manutenção" />
               ) : (
                 <ul className="space-y-2 max-h-[420px] overflow-y-auto">
                   {tickets.map(t => (
@@ -240,6 +367,200 @@ export function RentalDetails() {
             </div>
           </div>
 
+          {/* Utility accounts + Owner transfers side-by-side */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            {/* Contas de consumo */}
+            <div className="bg-card rounded-2xl border border-border p-5">
+              <div className="flex items-center justify-between gap-3 mb-4">
+                <h3 className="text-base font-bold text-foreground flex items-center gap-2">
+                  <Droplet className="w-4 h-4 text-primary" /> Contas de Consumo
+                </h3>
+                {canWrite && (
+                  <Button size="sm" onClick={() => setUtilityModalOpen(true)}>
+                    <Plus className="w-4 h-4" /> Adicionar Conta
+                  </Button>
+                )}
+              </div>
+              {utilityQuery.isLoading ? (
+                <p className="text-sm text-muted-foreground">Carregando…</p>
+              ) : utilityAccounts.length === 0 ? (
+                <EmptyState icon={Droplet} message="Nenhuma conta de consumo vinculada." />
+              ) : (
+                <ul className="space-y-2 max-h-[420px] overflow-y-auto">
+                  {utilityAccounts.map(account => (
+                    <li key={account.id} className="flex items-center justify-between gap-3 p-3 rounded-xl border border-border bg-background/50">
+                      <div className="flex items-center gap-3 min-w-0 flex-1">
+                        <div className="w-9 h-9 rounded-lg bg-primary-50 text-primary-600 flex items-center justify-center shrink-0">
+                          {utilityTypeIcon(account.type)}
+                        </div>
+                        <div className="min-w-0">
+                          <p className="text-sm font-semibold text-foreground truncate">{utilityTypeLabel(account.type)}</p>
+                          <p className="text-xs text-muted-foreground truncate">
+                            {account.provider} · {account.responsible_party === 'TENANT' ? 'Inquilino' : 'Proprietário'}
+                          </p>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <span className="text-sm font-bold text-foreground">
+                          {formatCurrencyBRL((account.estimated_amount_cents || 0) / 100)}
+                        </span>
+                        {canWrite && (
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            className="size-8 text-muted-foreground hover:text-status-critical hover:bg-status-critical-soft"
+                            onClick={() => handleRemoveUtility(account)}
+                            disabled={deleteUtility.isPending}
+                            aria-label="Remover conta"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </Button>
+                        )}
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+
+            {/* Repasses ao proprietário */}
+            <div className="bg-card rounded-2xl border border-border p-5">
+              <h3 className="text-base font-bold text-foreground flex items-center gap-2 mb-4">
+                <Banknote className="w-4 h-4 text-primary" /> Repasses ao Proprietário
+              </h3>
+              {transfersQuery.isLoading ? (
+                <p className="text-sm text-muted-foreground">Carregando…</p>
+              ) : transfers.length === 0 ? (
+                <EmptyState icon={Banknote} message="Nenhum repasse registrado." />
+              ) : (
+                <ul className="space-y-2 max-h-[420px] overflow-y-auto">
+                  {transfers.map(transfer => {
+                    const badge = transferStatusBadge(transfer.status);
+                    const status = (transfer.status || '').toUpperCase();
+                    return (
+                      <li key={transfer.id} className="flex items-center justify-between gap-3 p-3 rounded-xl border border-border bg-background/50">
+                        <div className="min-w-0 flex-1">
+                          <p className="text-sm font-semibold text-foreground truncate">{transfer.reference_month || '—'}</p>
+                          <p className="text-xs text-muted-foreground">
+                            Líquido: {formatCurrencyBRL(transfer.net_amount || 0)}
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <span className={clsx("px-2 py-0.5 text-xs font-bold rounded-full", badge.cls)}>
+                            {badge.label}
+                          </span>
+                          {status === 'PENDING' && canApproveTransfer && (
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => approveTransfer.mutate(transfer.id)}
+                              disabled={approveTransfer.isPending}
+                              className="text-status-ok hover:text-status-ok hover:bg-status-ok-soft"
+                            >
+                              <CheckCircle2 className="w-3 h-3" /> Aprovar
+                            </Button>
+                          )}
+                          {status === 'APPROVED' && canApproveTransfer && (
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => processTransfer.mutate(transfer.id)}
+                              disabled={processTransfer.isPending}
+                            >
+                              <Banknote className="w-3 h-3" /> Processar
+                            </Button>
+                          )}
+                          {status === 'PROCESSED' && (
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => handleDownloadReceipt(transfer.id)}
+                            >
+                              <Download className="w-3 h-3" /> Comprovante
+                            </Button>
+                          )}
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </div>
+          </div>
+
+          {/* Régua de lembretes (reminder rules — tenant-wide) */}
+          <div className="bg-card rounded-2xl border border-border p-5">
+            <div className="flex items-center justify-between gap-3 mb-4">
+              <h3 className="text-base font-bold text-foreground flex items-center gap-2">
+                <Bell className="w-4 h-4 text-primary" /> Régua de Lembretes
+              </h3>
+              {canWrite && (
+                <div className="flex items-center gap-2">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => runReminders.mutate()}
+                    disabled={runReminders.isPending}
+                  >
+                    <Play className="w-3.5 h-3.5" /> Executar lembretes
+                  </Button>
+                  <Button size="sm" onClick={() => { setEditingRule(null); setReminderModalOpen(true); }}>
+                    <Plus className="w-4 h-4" /> Nova Regra
+                  </Button>
+                </div>
+              )}
+            </div>
+            {reminderRulesQuery.isLoading ? (
+              <p className="text-sm text-muted-foreground">Carregando…</p>
+            ) : reminderRulesQuery.isError ? (
+              <p className="text-sm text-muted-foreground">Régua de lembretes indisponível no momento.</p>
+            ) : reminderRules.length === 0 ? (
+              <EmptyState icon={Bell} message="Nenhuma régua de lembrete configurada." />
+            ) : (
+              <ul className="space-y-2">
+                {reminderRules.map(rule => (
+                  <li key={rule.id} className="flex items-center justify-between gap-3 p-3 rounded-xl border border-border bg-background/50">
+                    <div className="min-w-0 flex-1">
+                      <p className="text-sm font-semibold text-foreground truncate">{rule.name}</p>
+                      <p className="text-xs text-muted-foreground truncate">
+                        {reminderTriggerLabel(rule)} · {rule.channels.join(', ')}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <span className={clsx(
+                        "px-2 py-0.5 text-xs font-bold rounded-full",
+                        rule.enabled ? "bg-status-ok-soft text-status-ok" : "bg-muted text-muted-foreground"
+                      )}>
+                        {rule.enabled ? 'Ativa' : 'Inativa'}
+                      </span>
+                      {canWrite && (
+                        <>
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => { setEditingRule(rule); setReminderModalOpen(true); }}
+                          >
+                            Editar
+                          </Button>
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            className="size-8 text-muted-foreground hover:text-status-critical hover:bg-status-critical-soft"
+                            onClick={() => handleRemoveRule(rule)}
+                            disabled={deleteRule.isPending}
+                            aria-label="Remover regra"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </Button>
+                        </>
+                      )}
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+
           {/* Linked contract — prominent entry into the full contract page
               (minuta, signatários, PDF assinado). */}
           {rental.contract_id && (
@@ -252,7 +573,7 @@ export function RentalDetails() {
               </div>
               <div className="min-w-0 flex-1">
                 <p className="text-sm font-bold text-foreground group-hover:text-primary-700 transition-colors">
-                  Contrato vinculado
+                  Ver contrato vinculado
                 </p>
                 <p className="text-xs text-muted-foreground">
                   Abrir o contrato desta locação — minuta, assinaturas e PDF assinado.
@@ -263,6 +584,25 @@ export function RentalDetails() {
           )}
         </div>
       </div>
+
+      {utilityModalOpen && (
+        <UtilityAccountModal
+          contract={{
+            id: rental.contract_id,
+            property_id: rental.property_id,
+            client: tenantLead?.name ?? '',
+            property_title: property?.title ?? '',
+          } as Contract}
+          onClose={() => setUtilityModalOpen(false)}
+        />
+      )}
+
+      {reminderModalOpen && (
+        <ReminderRuleModal
+          rule={editingRule}
+          onClose={() => { setReminderModalOpen(false); setEditingRule(null); }}
+        />
+      )}
     </div>
   );
 }
@@ -327,4 +667,46 @@ function formatPropertyAddressShort(property: { address?: { street?: string; nei
   if (!property.address) return '';
   const parts = [property.address.street, property.address.neighborhood, property.address.city].filter(Boolean);
   return parts.join(', ');
+}
+
+function utilityTypeLabel(type: UtilityAccountType): string {
+  return ({
+    AGUA: 'Água',
+    ENERGIA: 'Energia',
+    GAS: 'Gás',
+    CONDOMINIO: 'Condomínio',
+    IPTU: 'IPTU',
+    INTERNET: 'Internet',
+    SEGURO: 'Seguro',
+    OUTROS: 'Outros',
+  } as Record<UtilityAccountType, string>)[type] ?? type;
+}
+
+function utilityTypeIcon(type: UtilityAccountType): ReactNode {
+  switch (type) {
+    case 'AGUA': return <Droplet className="w-4 h-4" />;
+    case 'ENERGIA': return <Zap className="w-4 h-4" />;
+    case 'GAS': return <Flame className="w-4 h-4" />;
+    case 'CONDOMINIO': return <Building2 className="w-4 h-4" />;
+    case 'IPTU': return <Receipt className="w-4 h-4" />;
+    case 'SEGURO': return <ShieldCheck className="w-4 h-4" />;
+    default: return <FileText className="w-4 h-4" />;
+  }
+}
+
+function transferStatusBadge(status: string): { label: string; cls: string } {
+  const normalized = (status || '').toUpperCase();
+  if (normalized === 'PROCESSED') return { label: 'Processado', cls: 'bg-status-ok-soft text-status-ok' };
+  if (normalized === 'APPROVED') return { label: 'Aprovado', cls: 'bg-status-info-soft text-status-info' };
+  if (normalized === 'CANCELLED') return { label: 'Cancelado', cls: 'bg-muted text-muted-foreground' };
+  return { label: 'Pendente', cls: 'bg-status-warning-soft text-status-warning' };
+}
+
+function reminderTriggerLabel(rule: ReminderRule): string {
+  const days = rule.offset_days;
+  switch (rule.trigger_type) {
+    case 'BEFORE_DUE': return `${days} dia(s) antes do vencimento`;
+    case 'AFTER_DUE': return `${days} dia(s) após o vencimento`;
+    default: return 'No vencimento';
+  }
 }
