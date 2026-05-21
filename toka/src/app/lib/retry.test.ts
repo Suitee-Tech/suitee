@@ -82,15 +82,28 @@ describe("retry", () => {
   });
 
   it("aplica backoff exponencial entre tentativas", async () => {
-    const start = Date.now();
-    const fn = vi
-      .fn()
-      .mockRejectedValueOnce(new Error("blip"))
-      .mockRejectedValueOnce(new Error("blip"))
-      .mockResolvedValueOnce("ok");
-    await retry(fn, { attempts: 3, baseDelayMs: 30 });
-    const elapsed = Date.now() - start;
-    // Após 1ª falha espera 30ms, após 2ª falha espera 60ms → total ≥ 90ms.
-    expect(elapsed).toBeGreaterThanOrEqual(90);
+    // Timers falsos: verifica os atrasos do backoff de forma determinística,
+    // sem depender do relógio real. A versão anterior media Date.now() e
+    // quebrava na CI por flutuação de ~1ms (89ms vs. limite de 90ms).
+    vi.useFakeTimers();
+    try {
+      const setTimeoutSpy = vi.spyOn(globalThis, "setTimeout");
+      const fn = vi
+        .fn()
+        .mockRejectedValueOnce(new Error("blip"))
+        .mockRejectedValueOnce(new Error("blip"))
+        .mockResolvedValueOnce("ok");
+
+      const promise = retry(fn, { attempts: 3, baseDelayMs: 30 });
+      await vi.runAllTimersAsync();
+
+      await expect(promise).resolves.toBe("ok");
+      expect(fn).toHaveBeenCalledTimes(3);
+      // Backoff exponencial: 1ª espera = baseDelay (30ms), 2ª dobra para 60ms.
+      const delays = setTimeoutSpy.mock.calls.map((call) => call[1]);
+      expect(delays).toEqual([30, 60]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
