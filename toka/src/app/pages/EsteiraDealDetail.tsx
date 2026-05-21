@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router";
 import { toast } from "sonner";
 import { EsteiraDealDetails } from "../components/EsteiraDealDetails";
+import { Button } from "../components/ui/button";
 import { useCRM, DealStage, EsteiraDeal } from "../context/CRMContext";
 import { DealDTO } from "../services/deal.service";
 import { propertyService, PropertyDTO } from "../services/property.service";
@@ -79,8 +80,11 @@ export function EsteiraDealDetail() {
 
   if (!id || (!dealLoading && !contract)) {
     return (
-      <div className="p-8 text-center text-muted-foreground">
-        Negócio não encontrado.
+      <div className="p-8 flex flex-col items-center text-center text-muted-foreground">
+        <p>Negócio não encontrado.</p>
+        <Button onClick={() => navigate("/esteira")} className="mt-4">
+          Voltar
+        </Button>
       </div>
     );
   }
