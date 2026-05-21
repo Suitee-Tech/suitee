@@ -35,6 +35,7 @@ const LeadRoulettePage = withSuspense(lazy(() => import("./pages/LeadRoulette").
 const PropertiesPage = withSuspense(lazy(() => import("./pages/Properties").then((m) => ({ default: m.Properties }))));
 const PropertyDetailsPage = withSuspense(lazy(() => import("./pages/PropertyDetails").then((m) => ({ default: m.PropertyDetails }))));
 const ContractDetailsPage = withSuspense(lazy(() => import("./pages/ContractDetails").then((m) => ({ default: m.ContractDetails }))));
+const ContractsPage = withSuspense(lazy(() => import("./pages/Contracts").then((m) => ({ default: m.Contracts }))));
 const ContractTemplatesPage = withSuspense(lazy(() => import("./pages/ContractTemplates").then((m) => ({ default: m.ContractTemplates }))));
 const DocumentsPage = withSuspense(lazy(() => import("./pages/Documents").then((m) => ({ default: m.Documents }))));
 const EsteiraDealDetailPage = withSuspense(lazy(() => import("./pages/EsteiraDealDetail").then((m) => ({ default: m.EsteiraDealDetail }))));
@@ -141,6 +142,7 @@ export const router = createBrowserRouter([
  { path: "imoveis", element: <RequirePermission permission="properties:read"><PropertiesPage /></RequirePermission>, errorElement: routeError },
  { path: "captacoes", element: <RequirePermission permission="properties:capture"><CaptacoesPage /></RequirePermission>, errorElement: routeError },
  { path: "imoveis/:id", element: <RequirePermission permission="properties:read"><PropertyDetailsPage /></RequirePermission>, errorElement: routeError },
+ { path: "contratos", element: <RequirePermission permission="contracts:read"><ContractsPage /></RequirePermission>, errorElement: routeError },
  { path: "contratos/:id", element: <RequirePermission permission="contracts:read"><ContractDetailsPage /></RequirePermission>, errorElement: routeError },
  { path: "modelos-contrato", element: <RequirePermission permission="templates:read"><ContractTemplatesPage /></RequirePermission>, errorElement: routeError },
  { path: "documentos", element: <RequirePermission permission="documents:read"><DocumentsPage /></RequirePermission>, errorElement: routeError },

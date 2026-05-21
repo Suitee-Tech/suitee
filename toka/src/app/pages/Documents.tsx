@@ -1,6 +1,8 @@
 import React, { useCallback, useDeferredValue, useEffect, useMemo, useState } from "react";
+import { useNavigate } from "react-router";
 import {
  FileText,
+ FileCheck,
  Eye,
  Download,
  Trash2,
@@ -598,6 +600,8 @@ function DocumentDetailDrawer({
  [name, notes, tags, doc.name],
  );
 
+ const navigate = useNavigate();
+
  const { status, savedAt, error } = useDocumentAutoSave({
  docId: doc.id,
  baseline,
@@ -727,6 +731,14 @@ function DocumentDetailDrawer({
  >
  <History className="w-4 h-4" /> Histórico
  </Button>
+ {doc.contractId && (
+ <Button
+ variant="outline"
+ onClick={() => navigate(`/contratos/${doc.contractId}`)}
+ >
+ <FileCheck className="w-4 h-4" /> Ver contrato
+ </Button>
+ )}
  <Button
  variant="outline"
  onClick={async () => {
