@@ -70,3 +70,14 @@ const (
 	PropertyConditionUsed              PropertyCondition = "used"
 	PropertyConditionUnderConstruction PropertyCondition = "under_construction"
 )
+
+// CaptureExclusivity describes the brokerage exclusivity of a property's
+// capture (captação). An "exclusive" capture means only the capturing company
+// may broker the property — it can never be shared in the partnership
+// portfolio. An empty value is treated as "open".
+type CaptureExclusivity string
+
+const (
+	CaptureExclusivityOpen      CaptureExclusivity = "open"
+	CaptureExclusivityExclusive CaptureExclusivity = "exclusive"
+)
