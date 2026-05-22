@@ -519,7 +519,7 @@ export function Partners() {
 
  {portfolioPartner && (
  <SharedPortfolioModal
- partnershipId={portfolioPartner.id}
+ partnership={portfolioPartner}
  partnerName={portfolioPartner.name}
  onClose={() => setPortfolioPartner(null)}
  />
