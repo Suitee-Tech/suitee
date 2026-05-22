@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { useForm } from "react-hook-form";
+import { Share2 } from "lucide-react";
 import { useCRM } from "../context/CRMContext";
 import { EsteiraDeal, DealStage } from "../context/CRMContext";
 import { flags } from "../config/flags";
@@ -11,6 +12,7 @@ import { Label } from "./ui/label";
 import { Command, CommandEmpty, CommandInput, CommandItem, CommandList } from "./ui/command";
 import { formatCurrencyBRL0, parseMoneyBR0 } from "../utils/format";
 import { PropertyPicker } from "./PropertyPicker";
+import { partnershipService, type Partnership } from "../services/partnership.service";
 
 interface EsteiraDealModalProps {
  open: boolean;
@@ -19,6 +21,12 @@ interface EsteiraDealModalProps {
  dealToEdit?: EsteiraDeal | null;
  initialLeadId?: string;
  initialPropertyTitle?: string;
+ /**
+  * Onda 9 — id do imóvel pré-selecionado. Tem precedência sobre
+  * `initialPropertyTitle` (mais confiável: títulos podem colidir).
+  * Usado pelo fluxo "Iniciar negócio" de um imóvel compartilhado.
+  */
+ initialPropertyId?: string;
 }
 
 interface FormData {
@@ -37,13 +45,16 @@ const ACTIVE_DEAL_STAGES: ReadonlySet<DealStage> = new Set<DealStage>([
  'Contrato',
 ]);
 
-export function EsteiraDealModal({ open, onClose, onSuccess, dealToEdit, initialLeadId, initialPropertyTitle }: EsteiraDealModalProps) {
+export function EsteiraDealModal({ open, onClose, onSuccess, dealToEdit, initialLeadId, initialPropertyTitle, initialPropertyId }: EsteiraDealModalProps) {
  const { addDeal, updateDeal, leads, properties, deals } = useCRM();
 
- // Try to find the property ID if initialPropertyTitle is provided
- const initialPropertyId = initialPropertyTitle 
+ // Resolve the pre-selected property id. An explicit `initialPropertyId`
+ // wins; otherwise fall back to matching `initialPropertyTitle`.
+ const resolvedInitialPropertyId =
+ initialPropertyId ||
+ (initialPropertyTitle
  ? properties.find(p => p.title.toLowerCase() === initialPropertyTitle.toLowerCase())?.id || ''
- : '';
+ : '');
 
  const { register, handleSubmit, setValue, watch, formState: { errors } } = useForm<FormData>({
  defaultValues: dealToEdit ? {
@@ -55,7 +66,7 @@ export function EsteiraDealModal({ open, onClose, onSuccess, dealToEdit, initial
  avatarUrl: dealToEdit.avatarUrl,
  } : {
  client: initialLeadId || '',
- property: initialPropertyId,
+ property: resolvedInitialPropertyId,
  type: 'Venda',
  value: 0,
  stage: 'Em Negociação',
@@ -79,6 +90,40 @@ export function EsteiraDealModal({ open, onClose, onSuccess, dealToEdit, initial
    ACTIVE_DEAL_STAGES.has(d.stage)
   ) || null;
  }, [deals, watchClient, watchProperty, dealToEdit]);
+
+ // Onda 9 — co-corretagem. Se o imóvel OU o lead selecionado foi
+ // compartilhado por um parceiro, o negócio é um deal de co-corretagem:
+ // exibimos a divisão de comissão do acordo e avisamos que a imobiliária
+ // dona será notificada. A procedência (`sharedFrom`) é a mesma parceria
+ // tanto para imóvel quanto para lead.
+ const selectedSharedProperty = useMemo(
+  () => properties.find((p) => p.id === watchProperty)?.sharedFrom ?? null,
+  [properties, watchProperty],
+ );
+ const selectedSharedLead = useMemo(
+  () => leads.find((l) => l.id === watchClient)?.sharedFrom ?? null,
+  [leads, watchClient],
+ );
+ const sharedFrom = selectedSharedProperty ?? selectedSharedLead;
+
+ // Acordo da parceria que originou o recurso compartilhado — buscado sob
+ // demanda para exibir a divisão de comissão (captadora/fechamento %).
+ const [coBrokeringPartnership, setCoBrokeringPartnership] = useState<Partnership | null>(null);
+ useEffect(() => {
+  const partnershipId = sharedFrom?.partnershipId;
+  if (!partnershipId) {
+   setCoBrokeringPartnership(null);
+   return;
+  }
+  let cancelled = false;
+  partnershipService
+   .getById(partnershipId)
+   .then((p) => { if (!cancelled) setCoBrokeringPartnership(p); })
+   .catch(() => { if (!cancelled) setCoBrokeringPartnership(null); });
+  return () => { cancelled = true; };
+ }, [sharedFrom?.partnershipId]);
+
+ const commissionModel = coBrokeringPartnership?.financial_config?.commission_model;
 
  const valueField = register("value", {
   required: "Valor é obrigatório",
@@ -353,6 +398,43 @@ export function EsteiraDealModal({ open, onClose, onSuccess, dealToEdit, initial
        <option value="Concluído">Concluído</option>
       </select>
      </div>
+
+     {sharedFrom && (
+      <div className="rounded-xl border border-stage-contract/30 bg-stage-contract/5 px-4 py-3 text-sm text-foreground">
+       <div className="flex items-center gap-2 font-bold text-stage-contract mb-1">
+        <Share2 className="w-4 h-4" />
+        Negócio de co-corretagem
+       </div>
+       <p className="text-xs text-muted-foreground">
+        {selectedSharedProperty && selectedSharedLead
+         ? "O imóvel e o lead foram compartilhados por "
+         : selectedSharedProperty
+          ? "Este imóvel foi compartilhado por "
+          : "Este lead foi compartilhado por "}
+        <span className="font-semibold text-foreground">{sharedFrom.companyName}</span>.
+       </p>
+       {commissionModel && (commissionModel.owner_company_pct || commissionModel.closing_company_pct) ? (
+        <p className="text-xs text-muted-foreground mt-1">
+         Divisão de comissão do acordo —{" "}
+         <span className="font-semibold text-foreground">
+          captadora {commissionModel.owner_company_pct}%
+         </span>{" "}
+         /{" "}
+         <span className="font-semibold text-foreground">
+          fechamento {commissionModel.closing_company_pct}%
+         </span>
+         .
+        </p>
+       ) : (
+        <p className="text-xs text-muted-foreground mt-1">
+         A divisão de comissão segue o acordo da parceria.
+        </p>
+       )}
+       <p className="text-xs text-muted-foreground mt-1">
+        Ao criar, a imobiliária dona será notificada.
+       </p>
+      </div>
+     )}
 
      {duplicateDeal && (
       <div className="rounded-xl border border-status-warning/40 bg-status-warning-soft px-4 py-3 text-sm text-status-warning">

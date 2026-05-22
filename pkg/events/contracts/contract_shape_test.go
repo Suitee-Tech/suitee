@@ -189,6 +189,25 @@ func TestProposalSentEventPayloadShape(t *testing.T) {
 	assertKeys(t, topLevelKeys(t, p), want)
 }
 
+func TestPartnerDealInitiatedEventPayloadShape(t *testing.T) {
+	// toca-deal publishes this when a co-brokering deal is started against a
+	// partner-shared resource; toca-comm consumes it to notify the owner
+	// company. A field rename would silently drop the notification.
+	p := PartnerDealInitiatedEventPayload{
+		DealID:            "d",
+		ResourceType:      "property",
+		ResourceID:        "r",
+		InitiatorTenantID: "i",
+		OwnerTenantID:     "o",
+		CreatedAt:         "now",
+	}
+	want := []string{
+		"created_at", "deal_id", "initiator_tenant_id",
+		"owner_tenant_id", "resource_id", "resource_type",
+	}
+	assertKeys(t, topLevelKeys(t, p), want)
+}
+
 func TestLeadUpdatedEventPayloadShape(t *testing.T) {
 	// toca-deal subscribes to refresh Contract.PropertyTitle and party
 	// snapshots. Adding a field here without coordination silently

@@ -1536,8 +1536,13 @@ export function CRMProvider({ children }: { children: ReactNode }) {
  }
 
  try {
+ // Onda 9 — co-corretagem. Para um imóvel/lead compartilhado por um
+ // parceiro, os dados do proprietário foram removidos pela projeção de
+ // privacidade do backend. Nesse caso pulamos o guard de owner local —
+ // o toca-deal resolve o proprietário pelo lado da imobiliária dona.
+ const isCoBrokering = !!property.sharedFrom || !!client.sharedFrom;
  const ownerId = property.ownerId || property.owners?.[0]?.id;
- if (!ownerId) {
+ if (!ownerId && !isCoBrokering) {
   toast.error("Imóvel sem proprietário vinculado. Cadastre um proprietário antes de criar o negócio.");
   return;
  }
@@ -1548,11 +1553,11 @@ export function CRMProvider({ children }: { children: ReactNode }) {
  // Hidrata o owner Party direto do lead já carregado — sem isso o backend
  // depende de uma chamada service-to-service ao toca-crm que pode falhar
  // silenciosamente e deixar "Cadastro pendente" no painel de partes.
- const ownerLead = leads.find((l) => l.id === ownerId);
+ const ownerLead = ownerId ? leads.find((l) => l.id === ownerId) : undefined;
  const dto: CreateDealDTO = {
       type: deal.type === 'Venda' ? 'SALE' : 'RENT',
       property_id: property.id,
-      owner_id: ownerId,
+      owner_id: ownerId || '',
       customer_id: client.id,
       broker_id: user?.id || 'unknown',
       value: deal.value,
@@ -1580,6 +1585,15 @@ export function CRMProvider({ children }: { children: ReactNode }) {
   error.response?.data?.error ||
   error.message ||
   "Erro ao criar negócio.";
+ // Onda 9 — co-corretagem. O backend devolve 403 quando o imóvel/lead
+ // pertence a um parceiro e não há parceria ativa que autorize operar
+ // (ex.: acordo sem co-corretagem habilitada ou parceria inativa).
+ if (error.response?.status === 403) {
+  toast.error(
+   "Você não tem permissão para iniciar este negócio. A parceria de co-corretagem com a imobiliária dona não está ativa.",
+  );
+  return;
+ }
  if (typeof raw === "string" && raw.includes("CreateDealRequest.Value") && raw.includes("required")) {
   toast.error("Informe o valor do negócio para criar a proposta.");
   return;

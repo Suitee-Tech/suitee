@@ -1271,6 +1271,75 @@ func (c *EventConsumer) Start(ctx context.Context) error {
 		return err
 	}
 
+	// partner.deal_initiated — a partner company started a co-brokering deal
+	// against a property/lead this company SHARED. Notify the resource OWNER
+	// company's admins (in-app + email) so they know a partner is now
+	// operating their shared content. Mirrors the comm_partnership_invited
+	// consumer: idempotent in-app insert + dedup'd external dispatch.
+	err = c.eventBus.SubscribeWithQueue("comm_partner_deal_initiated", "partner.deal_initiated", func(ctx context.Context, evt events.Event) error {
+		var payload struct {
+			DealID            string `json:"deal_id"`
+			ResourceType      string `json:"resource_type"`
+			ResourceID        string `json:"resource_id"`
+			InitiatorTenantID string `json:"initiator_tenant_id"`
+			OwnerTenantID     string `json:"owner_tenant_id"`
+			CreatedAt         string `json:"created_at"`
+		}
+		b, _ := json.Marshal(evt.Payload())
+		if err := json.Unmarshal(b, &payload); err != nil {
+			return err
+		}
+		if payload.DealID == "" || payload.OwnerTenantID == "" {
+			return nil
+		}
+
+		resourceNoun := "imóvel compartilhado"
+		if payload.ResourceType == "lead" {
+			resourceNoun = "lead compartilhado"
+		}
+		title := "Parceiro iniciou um negócio"
+		content := fmt.Sprintf("Um parceiro iniciou um negócio com seu %s.", resourceNoun)
+		link := "/parcerias"
+		data := map[string]interface{}{
+			"tenant_id":           payload.OwnerTenantID,
+			"deal_id":             payload.DealID,
+			"resource_type":       payload.ResourceType,
+			"resource_id":         payload.ResourceID,
+			"initiator_tenant_id": payload.InitiatorTenantID,
+		}
+
+		// The resource owner company is the tenant for the in-app
+		// notification; the recipients are its admins.
+		admins := c.resolveCompanyAdmins(ctx, payload.OwnerTenantID)
+		for _, admin := range admins {
+			dedupID := events.DeriveNotificationID(evt.EventID(), admin.AccountID, "partner_deal_initiated", payload.DealID)
+			_, _ = c.inAppService.CreateIdempotent(ctx, dedupID, payload.OwnerTenantID, admin.AccountID, notification.InAppTypeSystem, notification.PriorityImportant, title, content, link, data)
+
+			if c.emailService != nil && admin.Email != "" {
+				emailTo := admin.Email
+				html := c.emailService.buildEmailHTML(
+					title,
+					fmt.Sprintf("<p style='margin: 0 0 24px 0; font-size: 16px; color: #4b5563; line-height: 1.6;'>Uma empresa parceira iniciou um negócio com seu %s. Acesse a plataforma para acompanhar.</p>", resourceNoun),
+					"Ver parcerias",
+					c.emailService.frontendLink(link),
+					"Você está recebendo este e-mail porque sua empresa compartilha conteúdo com parceiros.",
+				)
+				c.dispatchExternalIdempotent(ctx, evt.EventID(), "email", emailTo, payload.OwnerTenantID, func() error {
+					return c.emailService.SendRawEmail(ctx, emailTo, title, html)
+				})
+			}
+		}
+
+		// Real-time nudge so an admin already in the app sees it without a refresh.
+		if c.msgService != nil && c.msgService.Hub() != nil {
+			c.msgService.Hub().BroadcastEventToTenantInternal(payload.OwnerTenantID, "partner_deal_initiated", payload)
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+
 	// signature.* fan-out — every transition from toca-signature gets
 	// broadcast tenant-wide as a generic "signature_update". Both admin
 	// (ContractTab) and portal (ClientSignaturePanel) listen and invalidate

@@ -45,11 +45,15 @@ import { useCRM } from "../context/CRMContext";
 import { PropertyModal } from "../components/PropertyModal";
 import { EmptyState } from "../components/ui/EmptyState";
 import { Button } from "../components/ui/button";
+import { SharedBadge } from "../components/SharedBadge";
 
 import { Can } from "../../lib/permissions/Can";
+import { usePermissionsContext } from "../../lib/permissions/PermissionsContext";
 
 export function Properties() {
  const { properties } = useCRM();
+ const { can } = usePermissionsContext();
+ const canSeeShared = can('shared_content:read');
  const [activeTab, setActiveTab] = useState<string>('Todos');
  const [searchQuery, setSearchQuery] = useState("");
  const [showFilters, setShowFilters] = useState(false);
@@ -63,7 +67,16 @@ export function Properties() {
 
  const navigate = useNavigate();
 
- const tabs = ['Todos', 'Captação & Portfólio', 'Anunciado', 'Em Negociação', 'Fechados'];
+ // Aba "Compartilhados" só aparece quando o usuário pode ler conteúdo
+ // compartilhado por parceiros (RBAC `shared_content:read`).
+ const tabs = [
+ 'Todos',
+ 'Captação & Portfólio',
+ 'Anunciado',
+ 'Em Negociação',
+ 'Fechados',
+ ...(canSeeShared ? ['Compartilhados'] : []),
+ ];
 
  const filteredProperties = useMemo(() => {
  return properties.filter(p => {
@@ -73,6 +86,9 @@ export function Properties() {
  else if (activeTab === 'Anunciado') matchTab = p.status === 'Anunciado' || p.status === 'Disponível';
  else if (activeTab === 'Em Negociação') matchTab = ['Em Atendimento', 'Em Negociação', 'Em Proposta', 'Em Análise', 'Em Contrato'].includes(p.status);
  else if (activeTab === 'Fechados') matchTab = ['Vendido', 'Alugado', 'Em Administração'].includes(p.status);
+ // Aba "Compartilhados" — apenas imóveis vindos de parceiros. Na aba
+ // "Todos" eles também aparecem (cada um com o selo de procedência).
+ else if (activeTab === 'Compartilhados') matchTab = !!p.sharedFrom;
 
  // 2. Search Query
  const formattedAddr = formatPropertyAddress(p.address);
@@ -287,6 +303,11 @@ export function Properties() {
 
  <div className="p-5 flex flex-col flex-1">
  <div className="mb-4">
+ {property.sharedFrom && (
+ <div className="mb-1.5">
+ <SharedBadge companyName={property.sharedFrom.companyName} />
+ </div>
+ )}
  <h3 className="text-lg font-bold text-foreground line-clamp-1 group-hover:text-primary-600 transition-colors mb-1">
  {property.title}
  </h3>
