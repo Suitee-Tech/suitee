@@ -10,7 +10,7 @@ import (
 
 	"github.com/oginoino/toca/pkg/clients"
 	"github.com/oginoino/toca/pkg/logger"
-	"github.com/oginoino/toca/toca-financial/internal/domain"
+	"github.com/oginoino/toca/toca-financial/internal/abacate"
 	"github.com/oginoino/toca/toca-financial/internal/domain/charge"
 	"github.com/oginoino/toca/toca-financial/internal/domain/rental_charge_config"
 )
@@ -18,7 +18,8 @@ import (
 type RentalChargeConfigService struct {
 	repo       rental_charge_config.Repository
 	chargeRepo rentalChargeConfigChargeRepo
-	paymentSvc *PaymentService
+	gateway    AbacatePayGateway
+	crmClient  chargePartyLookup
 	dealClient *clients.DealClient
 }
 
@@ -30,8 +31,63 @@ type rentalChargeConfigChargeRepo interface {
 	List(ctx context.Context, tenantID, contractID, status, referenceMonth string, limit, offset int64) ([]*charge.Charge, int64, error)
 }
 
-func NewRentalChargeConfigService(repo rental_charge_config.Repository, chargeRepo rentalChargeConfigChargeRepo, paymentSvc *PaymentService, dealClient *clients.DealClient) *RentalChargeConfigService {
-	return &RentalChargeConfigService{repo: repo, chargeRepo: chargeRepo, paymentSvc: paymentSvc, dealClient: dealClient}
+func NewRentalChargeConfigService(repo rental_charge_config.Repository, chargeRepo rentalChargeConfigChargeRepo, gateway AbacatePayGateway, dealClient *clients.DealClient) *RentalChargeConfigService {
+	return &RentalChargeConfigService{repo: repo, chargeRepo: chargeRepo, gateway: gateway, dealClient: dealClient}
+}
+
+// SetCrmClient wires the lead lookup used to resolve the payer when issuing
+// rent-charge checkouts. Nil-safe: without it, checkouts are skipped and the
+// charge persists with a PaymentError.
+func (s *RentalChargeConfigService) SetCrmClient(crm chargePartyLookup) {
+	s.crmClient = crm
+}
+
+// ensureRentalProducts get-or-creates the shared Abacate Pay products backing a
+// rental's charges — one for the recurring monthly amount and one for the
+// (pro-rata) first charge — persisting their ids on the config so every monthly
+// checkout references the same product. Best-effort: on failure the charges
+// fall back to ephemeral per-charge products.
+func (s *RentalChargeConfigService) ensureRentalProducts(ctx context.Context, cfg *rental_charge_config.RentalChargeConfig) error {
+	if s.gateway == nil {
+		return nil
+	}
+	changed := false
+	if cfg.AbacateMonthlyProductID == "" {
+		p, err := s.gateway.CreateProduct(ctx, abacate.ProductInput{
+			ExternalID: fmt.Sprintf("rent-cfg-%s-monthly-r%d", cfg.ID, cfg.MonthlyProductRevision),
+			Name:       "Aluguel + Encargos",
+			PriceCents: cfg.MonthlyAmount,
+			Currency:   "BRL",
+		})
+		if err != nil {
+			return err
+		}
+		cfg.AbacateMonthlyProductID = p.ID
+		changed = true
+	}
+	if cfg.AbacateFirstProductID == "" {
+		firstAmount, err := rental_charge_config.CalculateFirstChargeAmount(cfg.StartDate, cfg.MonthlyAmount, cfg.FirstChargeType)
+		if err != nil {
+			return err
+		}
+		if firstAmount > 0 {
+			p, err := s.gateway.CreateProduct(ctx, abacate.ProductInput{
+				ExternalID: fmt.Sprintf("rent-cfg-%s-first-r%d", cfg.ID, cfg.MonthlyProductRevision),
+				Name:       "Aluguel + Encargos (1ª cobrança)",
+				PriceCents: firstAmount,
+				Currency:   "BRL",
+			})
+			if err != nil {
+				return err
+			}
+			cfg.AbacateFirstProductID = p.ID
+			changed = true
+		}
+	}
+	if changed {
+		return s.repo.Update(ctx, cfg)
+	}
+	return nil
 }
 
 func (s *RentalChargeConfigService) CreateAndGenerateCharges(
@@ -153,6 +209,13 @@ func (s *RentalChargeConfigService) createAndGenerate(
 		logger.FromContext(ctx).Warn("contract/config mismatch", "error", err, "contract_id", contractID)
 	}
 
+	// Ensure the shared Abacate Pay products exist before building charges so
+	// each charge can reference them. Best-effort: a failure leaves the product
+	// ids empty and charges fall back to ephemeral per-charge products.
+	if err := s.ensureRentalProducts(ctx, cfg); err != nil {
+		logger.FromContext(ctx).Warn("rental products not ensured", "error", err, "contract_id", contractID)
+	}
+
 	charges, err := s.buildCharges(cfg)
 	if err != nil {
 		return nil, 0, err
@@ -182,6 +245,7 @@ func (s *RentalChargeConfigService) buildCharges(cfg *rental_charge_config.Renta
 	if err != nil {
 		return nil, err
 	}
+	firstCharge.AbacateProductID = cfg.AbacateFirstProductID
 
 	var out []*charge.Charge
 	out = append(out, firstCharge)
@@ -194,6 +258,7 @@ func (s *RentalChargeConfigService) buildCharges(cfg *rental_charge_config.Renta
 		if err != nil {
 			return nil, err
 		}
+		ch.AbacateProductID = cfg.AbacateMonthlyProductID
 		out = append(out, ch)
 	}
 
@@ -329,25 +394,10 @@ func (s *RentalChargeConfigService) listAllCharges(ctx context.Context, tenantID
 }
 
 func (s *RentalChargeConfigService) createChargeWithPayment(ctx context.Context, c *charge.Charge) error {
-	if s.paymentSvc != nil {
-		req := domain.CreatePaymentRequest{
-			Amount:      c.TotalAmount.Cents(),
-			Method:      domain.PaymentMethodPix,
-			Description: c.Description,
-			Customer: domain.PaymentCustomer{
-				Name:  c.TenantPartyID,
-				Email: "tenant@example.com",
-				TaxID: "00000000000",
-			},
-		}
-
-		pay, err := s.paymentSvc.CreatePayment(ctx, c.TenantID, req)
-		if err == nil && pay != nil {
-			c.PaymentID = pay.TransactionID
-			c.PaymentURL = pay.PaymentURL
-		}
-	}
-
+	// Best-effort Abacate Pay checkout. The charge carries a shared rental
+	// product id (set by buildCharges); issueChargeCheckout reuses it. A
+	// failure is recorded on charge.PaymentError so the charge still persists.
+	_ = issueChargeCheckout(ctx, s.gateway, s.crmClient, c)
 	return s.chargeRepo.Create(ctx, c)
 }
 

@@ -55,11 +55,6 @@ func (r *paymentPostgresRepository) Update(ctx context.Context, p *domain.Paymen
 	return err
 }
 
-func (r *paymentPostgresRepository) UpdateStatus(ctx context.Context, id, tenantID string, status domain.PaymentStatus) error {
-	_, err := r.db.ExecContext(ctx, "UPDATE financial.payments SET metadata = jsonb_set(metadata, '{status}', to_jsonb($1::text)) WHERE id = $2 AND tenant_id = $3", status, id, tenantID)
-	return err
-}
-
 func (r *paymentPostgresRepository) GetByTransactionID(ctx context.Context, tenantID, txID string) (*domain.Payment, error) {
 	return r.FindByTransactionID(ctx, txID)
 }

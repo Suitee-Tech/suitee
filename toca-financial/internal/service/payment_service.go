@@ -5,23 +5,28 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strings"
 	"time"
 
+	"github.com/google/uuid"
+	"github.com/oginoino/toca/toca-financial/internal/abacate"
 	"github.com/oginoino/toca/toca-financial/internal/domain"
 )
 
+// PaymentRepository persists Payment aggregates.
 type PaymentRepository interface {
 	Create(ctx context.Context, payment *domain.Payment) error
 	GetByID(ctx context.Context, tenantID, id string) (*domain.Payment, error)
-	GetByTransactionID(ctx context.Context, tenantID, txID string) (*domain.Payment, error)
 	FindByTransactionID(ctx context.Context, txID string) (*domain.Payment, error)
-	UpdateStatus(ctx context.Context, tenantID, id string, status domain.PaymentStatus) error
+	Update(ctx context.Context, payment *domain.Payment) error
 }
 
+// AbacatePayGateway is the slice of the Abacate Pay v2 client the payment
+// service depends on. *abacate.Client satisfies it.
 type AbacatePayGateway interface {
-	CreateBilling(ctx context.Context, req CreateBillingRequest) (*CreateBillingResponse, error)
-	GetBillingStatus(ctx context.Context, billingID string) (*BillingStatusResponse, error)
-	CancelBilling(ctx context.Context, billingID string) error
+	CreateProduct(ctx context.Context, in abacate.ProductInput) (*abacate.Product, error)
+	CreateCheckout(ctx context.Context, in abacate.CheckoutInput) (*abacate.Checkout, error)
+	GetCheckout(ctx context.Context, id string) (*abacate.Checkout, error)
 }
 
 type PaymentService struct {
@@ -29,182 +34,183 @@ type PaymentService struct {
 	abacatePay AbacatePayGateway
 }
 
-func NewPaymentService(repo PaymentRepository, apClient AbacatePayGateway) *PaymentService {
-	return &PaymentService{
-		repo:       repo,
-		abacatePay: apClient,
-	}
+func NewPaymentService(repo PaymentRepository, gateway AbacatePayGateway) *PaymentService {
+	return &PaymentService{repo: repo, abacatePay: gateway}
 }
 
+var errGatewayUnavailable = errors.New("payment gateway not configured")
+
+// CreatePayment registers an Abacate Pay v2 checkout for a one-off amount. Each
+// payment gets its own ephemeral product, since v2 checkouts charge products
+// rather than inline amounts.
 func (s *PaymentService) CreatePayment(ctx context.Context, tenantID string, req domain.CreatePaymentRequest) (*domain.Payment, error) {
-	// Map our domain method to AbacatePay method
-	var abacateMethod AbacateBillingMethod
-	switch req.Method {
-	case domain.PaymentMethodPix:
-		abacateMethod = AbacateMethodPix
-	case domain.PaymentMethodBoleto:
-		abacateMethod = AbacateMethodBoleto
-	case domain.PaymentMethodCredit:
-		abacateMethod = AbacateMethodCredit
-	default:
-		return nil, errors.New("unsupported payment method")
+	if s.abacatePay == nil {
+		return nil, errGatewayUnavailable
 	}
 
-	customer := &AbacateCustomer{
-		Name:  req.Customer.Name,
-		Email: req.Customer.Email,
-		TaxID: req.Customer.TaxID,
-	}
-	if req.Customer.Phone != "" {
-		customer.Cellphone = req.Customer.Phone
-	}
-
-	apReq := CreateBillingRequest{
-		Frequency: AbacateFrequencyOneTime,
-		Methods:   []AbacateBillingMethod{abacateMethod},
-		// For a real app, these URLs should come from config
-		ReturnURL:     "https://toca.com.br/payment/success",
-		CompletionURL: "https://toca.com.br/payment/completion",
-		Products: []AbacateBillingProduct{
-			{
-				ExternalID:  "TOCA-PAY",
-				Name:        "Toca Payment",
-				Description: req.Description,
-				Quantity:    1,
-				Price:       req.Amount, // In cents
-			},
-		},
-		Customer: customer,
-	}
-
-	slog.Info("Creating billing in AbacatePay", "amount", req.Amount, "method", req.Method)
-
-	apResp, err := s.abacatePay.CreateBilling(ctx, apReq)
+	method, err := mapPaymentMethod(req.Method)
 	if err != nil {
-		slog.Error("Failed to create billing in AbacatePay", "error", err)
+		return nil, err
+	}
+
+	externalRef := "toca-payment-" + uuid.New().String()
+
+	product, err := s.abacatePay.CreateProduct(ctx, abacate.ProductInput{
+		ExternalID: externalRef,
+		Name:       paymentProductName(req.Description),
+		PriceCents: req.Amount,
+		Currency:   "BRL",
+	})
+	if err != nil {
+		slog.Error("Failed to create Abacate product", "error", err)
 		return nil, fmt.Errorf("failed to process payment with gateway: %w", err)
 	}
 
-	if apResp.Error != "" {
-		slog.Error("AbacatePay returned error", "error", apResp.Error)
-		return nil, fmt.Errorf("gateway error: %s", apResp.Error)
+	checkout, err := s.abacatePay.CreateCheckout(ctx, abacate.CheckoutInput{
+		ProductID:  product.ID,
+		Quantity:   1,
+		Method:     method,
+		ExternalID: externalRef,
+		Customer: &abacate.CustomerInfo{
+			Name:      req.Customer.Name,
+			Email:     req.Customer.Email,
+			TaxID:     req.Customer.TaxID,
+			Cellphone: req.Customer.Phone,
+		},
+		Metadata: map[string]any{"tenant_id": tenantID},
+	})
+	if err != nil {
+		slog.Error("Failed to create Abacate checkout", "error", err)
+		return nil, fmt.Errorf("failed to process payment with gateway: %w", err)
 	}
 
 	now := time.Now()
 	payment := &domain.Payment{
-		TenantID:      tenantID,
-		TransactionID: apResp.Data.ID,
-		Amount:        req.Amount,
-		Method:        req.Method,
-		Status:        domain.PaymentStatusPending,
-		Description:   req.Description,
-		Customer:      req.Customer,
-		PaymentURL:    apResp.Data.URL,
-		CreatedAt:     now,
-		UpdatedAt:     now,
+		TenantID:         tenantID,
+		TransactionID:    checkout.ID,
+		AbacateProductID: product.ID,
+		APIVersion:       "2",
+		Amount:           req.Amount,
+		Method:           req.Method,
+		Status:           domain.PaymentStatusPending,
+		Description:      req.Description,
+		Customer:         req.Customer,
+		PaymentURL:       checkout.URL,
+		CreatedAt:        now,
+		UpdatedAt:        now,
 	}
-
 	if err := s.repo.Create(ctx, payment); err != nil {
-		slog.Error("Failed to save payment to database", "error", err)
+		slog.Error("Failed to save payment", "error", err)
 		return nil, fmt.Errorf("failed to save payment: %w", err)
 	}
-
 	return payment, nil
 }
 
+// GetPaymentStatus returns the payment, syncing a still-pending v2 checkout
+// against the gateway. Legacy v1 payments are terminal and never synced.
 func (s *PaymentService) GetPaymentStatus(ctx context.Context, tenantID, id string) (*domain.Payment, error) {
 	payment, err := s.repo.GetByID(ctx, tenantID, id)
 	if err != nil {
 		return nil, err
 	}
-
-	// Optionally, sync status with AbacatePay if it's still pending
-	if payment.Status == domain.PaymentStatusPending {
-		apStatus, err := s.abacatePay.GetBillingStatus(ctx, payment.TransactionID)
-		if err == nil && apStatus != nil {
-			var newStatus domain.PaymentStatus
-			switch apStatus.Data.Status {
-			case "PAID":
-				newStatus = domain.PaymentStatusPaid
-			case "CANCELLED":
-				newStatus = domain.PaymentStatusCanceled
-			case "FAILED":
-				newStatus = domain.PaymentStatusFailed
-			case "REFUNDED":
-				newStatus = domain.PaymentStatusRefunded
-			default:
-				newStatus = domain.PaymentStatusPending
-			}
-
-			if newStatus != payment.Status {
-				err = s.repo.UpdateStatus(ctx, tenantID, payment.ID, newStatus)
-				if err != nil {
-					slog.Error("Failed to update payment status", "error", err)
-				} else {
-					payment.Status = newStatus
-				}
-			}
-		} else if err != nil {
-			slog.Warn("Failed to sync payment status with gateway", "error", err)
-		}
+	if payment.Status != domain.PaymentStatusPending || payment.APIVersion != "2" || s.abacatePay == nil {
+		return payment, nil
 	}
 
+	checkout, err := s.abacatePay.GetCheckout(ctx, payment.TransactionID)
+	if err != nil {
+		slog.Warn("Failed to sync payment status with gateway", "error", err)
+		return payment, nil
+	}
+	if newStatus := mapCheckoutStatus(checkout.Status); newStatus != "" && newStatus != payment.Status {
+		payment.Status = newStatus
+		payment.UpdatedAt = time.Now()
+		if err := s.repo.Update(ctx, payment); err != nil {
+			slog.Error("Failed to update payment status", "error", err)
+		}
+	}
 	return payment, nil
 }
 
+// CancelPayment marks a pending payment cancelled. Abacate Pay v2 has no
+// checkout-cancel endpoint, so the hosted checkout is simply left to expire.
 func (s *PaymentService) CancelPayment(ctx context.Context, tenantID, id string) error {
 	payment, err := s.repo.GetByID(ctx, tenantID, id)
 	if err != nil {
 		return err
 	}
-
 	if payment.Status != domain.PaymentStatusPending {
 		return errors.New("only pending payments can be canceled")
 	}
-
-	err = s.abacatePay.CancelBilling(ctx, payment.TransactionID)
-	if err != nil {
-		slog.Error("Failed to cancel billing in AbacatePay", "error", err)
-		return fmt.Errorf("gateway error: %w", err)
-	}
-
-	err = s.repo.UpdateStatus(ctx, tenantID, payment.ID, domain.PaymentStatusCanceled)
-	if err != nil {
+	payment.Status = domain.PaymentStatusCanceled
+	payment.UpdatedAt = time.Now()
+	if err := s.repo.Update(ctx, payment); err != nil {
 		return fmt.Errorf("failed to update payment status: %w", err)
 	}
-
 	return nil
 }
 
-func (s *PaymentService) ProcessWebhook(ctx context.Context, payload domain.WebhookPayload) error {
-	payment, err := s.repo.FindByTransactionID(ctx, payload.Data.ID)
+// MarkPaidByCheckoutID flips a payment to PAID from a billing.paid webhook. An
+// unknown checkout id is acknowledged (nil error) so Abacate Pay stops retrying.
+func (s *PaymentService) MarkPaidByCheckoutID(ctx context.Context, checkoutID string) error {
+	payment, err := s.repo.FindByTransactionID(ctx, checkoutID)
 	if err != nil {
-		slog.Warn("Received webhook for unknown transaction", "transaction_id", payload.Data.ID)
-		return nil // Return nil so gateway doesn't retry infinitely for unknown TXs
+		slog.Warn("Webhook for unknown checkout", "checkout_id", checkoutID)
+		return nil
 	}
-
-	var newStatus domain.PaymentStatus
-	switch payload.Data.Status {
-	case "PAID":
-		newStatus = domain.PaymentStatusPaid
-	case "CANCELLED":
-		newStatus = domain.PaymentStatusCanceled
-	case "FAILED":
-		newStatus = domain.PaymentStatusFailed
-	case "REFUNDED":
-		newStatus = domain.PaymentStatusRefunded
-	default:
-		newStatus = domain.PaymentStatusPending
+	if payment.Status == domain.PaymentStatusPaid {
+		return nil
 	}
-
-	if payment.Status != newStatus {
-		err = s.repo.UpdateStatus(ctx, payment.TenantID, payment.ID, newStatus)
-		if err != nil {
-			slog.Error("Failed to update payment status from webhook", "error", err)
-			return err
-		}
-		slog.Info("Payment status updated via webhook", "payment_id", payment.ID, "status", newStatus)
+	payment.Status = domain.PaymentStatusPaid
+	payment.UpdatedAt = time.Now()
+	if err := s.repo.Update(ctx, payment); err != nil {
+		return fmt.Errorf("failed to update payment from webhook: %w", err)
 	}
-
+	slog.Info("Payment marked paid via webhook", "checkout_id", checkoutID)
 	return nil
+}
+
+// mapPaymentMethod translates a domain method to an Abacate Pay v2 checkout
+// method. BOLETO has no v2 equivalent and is rejected.
+func mapPaymentMethod(m domain.PaymentMethod) (abacate.CheckoutMethod, error) {
+	switch m {
+	case domain.PaymentMethodPix, "":
+		return abacate.MethodPix, nil
+	case domain.PaymentMethodCredit:
+		return abacate.MethodCard, nil
+	case domain.PaymentMethodBoleto:
+		return "", errors.New("boleto is not supported by the Abacate Pay v2 API")
+	default:
+		return "", fmt.Errorf("unsupported payment method: %s", m)
+	}
+}
+
+func mapCheckoutStatus(status string) domain.PaymentStatus {
+	switch status {
+	case "PAID":
+		return domain.PaymentStatusPaid
+	case "CANCELLED":
+		return domain.PaymentStatusCanceled
+	case "REFUNDED":
+		return domain.PaymentStatusRefunded
+	case "EXPIRED":
+		return domain.PaymentStatusFailed
+	case "PENDING":
+		return domain.PaymentStatusPending
+	default:
+		return ""
+	}
+}
+
+// paymentProductName derives a safe Abacate product name from the payment
+// description, trimmed to 60 runes.
+func paymentProductName(description string) string {
+	name := strings.TrimSpace(description)
+	if name == "" {
+		return "Pagamento Toca"
+	}
+	if r := []rune(name); len(r) > 60 {
+		return string(r[:60])
+	}
+	return name
 }
