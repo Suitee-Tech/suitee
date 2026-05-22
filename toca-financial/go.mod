@@ -5,6 +5,8 @@ go 1.25.2
 replace github.com/oginoino/toca/pkg => ../pkg
 
 require (
+	github.com/AbacatePay/abacatepay-go-sdk v1.0.1-0.20260129160913-2afab81f0aef
+	github.com/AbacatePay/go-types v1.0.2
 	github.com/gin-gonic/gin v1.12.0
 	github.com/google/uuid v1.6.0
 	github.com/jmoiron/sqlx v1.4.0
