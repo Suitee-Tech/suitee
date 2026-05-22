@@ -85,6 +85,20 @@ var PermissionCatalog = []PermissionDef{
 	{ID: "company:read_members", Label: "Ver Membros", Module: "Empresa & Equipe", DefaultRoles: map[string]bool{"admin": true, "gestor": true, "operacoes": true}},
 	{ID: "company:manage_members", Label: "Gerenciar Empresa & Equipe", Module: "Empresa & Equipe", DefaultRoles: map[string]bool{"admin": true}},
 
+	// Partnerships & Franchises — dedicated keys for the partnership lifecycle
+	// (create/accept/reject + financial/sharing/permission config) and for
+	// reading the agreements list. Distinct from company:manage_members so a
+	// tenant can let ops/brokers see partnerships without granting blanket
+	// company administration.
+	{ID: "partnerships:read", Label: "Ver Parcerias e Franquias", Module: "Parceiros & Franquias", DefaultRoles: map[string]bool{"admin": true, "gestor": true, "operacoes": true, "corretor": true, "auditor": true}},
+	{ID: "partnerships:write", Label: "Gerenciar Parcerias e Franquias", Module: "Parceiros & Franquias", DefaultRoles: map[string]bool{"admin": true, "gestor": true}},
+
+	// Shared Content — partner-shared portfolio/leads. `read` gates seeing
+	// the aggregated shared properties/leads; `operate` gates acting on them
+	// (starting a co-brokering deal with a partner's property/lead).
+	{ID: "shared_content:read", Label: "Ver Conteúdo Compartilhado", Module: "Conteúdo Compartilhado", DefaultRoles: map[string]bool{"admin": true, "gestor": true, "operacoes": true, "corretor": true}},
+	{ID: "shared_content:operate", Label: "Operar Conteúdo Compartilhado", Module: "Conteúdo Compartilhado", DefaultRoles: map[string]bool{"admin": true, "gestor": true, "corretor": true}},
+
 	{ID: "settings:manage_appearance", Label: "Aparência", Module: "Configurações", DefaultRoles: map[string]bool{"admin": true, "marketing": true}},
 	{ID: "settings:manage_permissions", Label: "Permissões", Module: "Configurações", DefaultRoles: map[string]bool{"admin": true}},
 	{ID: "settings:manage_general", Label: "Geral", Module: "Configurações", DefaultRoles: map[string]bool{"admin": true}},

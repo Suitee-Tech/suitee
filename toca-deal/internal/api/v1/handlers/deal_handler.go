@@ -244,6 +244,17 @@ func (h *DealHandler) Create(c *gin.Context) {
 		AccountID: req.OwnerAccountID,
 	}
 
+	// Co-brokering gate: when the deal references a property/lead owned by a
+	// partner company, the service takes the cross-tenant branch and requires
+	// the caller to hold `shared_content:operate`. We evaluate the permission
+	// here (the service is HTTP-agnostic) and hand it down — the service only
+	// enforces it when the cross-tenant branch is actually taken, so a normal
+	// same-tenant deal is never blocked by a missing shared_content:operate.
+	allowCrossTenantOperate := false
+	if h.permissionProvider != nil {
+		allowCrossTenantOperate = auth.HasPermission(c, h.permissionProvider, "shared_content:operate")
+	}
+
 	var d *deal.Deal
 	if len(req.Parties) > 0 {
 		parties := make([]deal.Party, 0, len(req.Parties))
@@ -277,6 +288,7 @@ func (h *DealHandler) Create(c *gin.Context) {
 			tenantID,
 			parties,
 			ownerHints,
+			allowCrossTenantOperate,
 		)
 	} else {
 		d, err = h.service.Create(
@@ -294,14 +306,18 @@ func (h *DealHandler) Create(c *gin.Context) {
 			req.CustomerAccountID,
 			req.CustomerRole,
 			ownerHints,
+			allowCrossTenantOperate,
 		)
 	}
 	if err != nil {
-		if strings.HasPrefix(err.Error(), "invalid party role") || strings.HasPrefix(err.Error(), "invalid signatory role") {
+		switch {
+		case strings.HasPrefix(err.Error(), "invalid party role") || strings.HasPrefix(err.Error(), "invalid signatory role"):
 			response.ValidationError(c, err.Error())
-			return
+		case errors.Is(err, service.ErrCrossTenantResourceDenied), errors.Is(err, service.ErrSharedContentOperateDenied):
+			response.Forbidden(c, err.Error())
+		default:
+			response.InternalServerError(c, err.Error())
 		}
-		response.InternalServerError(c, err.Error())
 		return
 	}
 
