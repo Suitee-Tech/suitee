@@ -52,7 +52,10 @@ export function Partners() {
  const { focusMode } = useFocusMode();
  const { can } = usePermissionsContext();
  const { user } = useAuth();
- const canManage = can('brokers:write');
+ // Onda 9 — ações de gestão de parceria migradas de `brokers:write` para a
+ // chave dedicada `partnerships:write` (novo catálogo RBAC). A visualização
+ // da página é governada por `partnerships:read` no route guard.
+ const canManage = can('partnerships:write');
  const currentCompanyId = user?.current_company_id ?? '';
 
  const [activeTab, setActiveTab] = useState<string>('Todos');
@@ -372,6 +375,7 @@ export function Partners() {
  {invite.location && invite.location !== 'N/A' ? ` · ${invite.location}` : ''}
  </p>
  </div>
+ {canManage && (
  <div className="flex items-center gap-2 shrink-0">
  <Button
  variant="outline"
@@ -390,6 +394,7 @@ export function Partners() {
  Aceitar
  </Button>
  </div>
+ )}
  </li>
  ))}
  </ul>

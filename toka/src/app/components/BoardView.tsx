@@ -22,6 +22,7 @@ import { getAvatarThumbUrl } from "../lib/media";
 import { LeadAssigneePicker } from "./LeadAssigneePicker";
 import { formatBRL } from "../lib/leads/format";
 import { getLeadTypeDetails } from "../lib/leads/labels";
+import { SharedBadge } from "./SharedBadge";
 
 interface BoardViewProps {
  leads: Lead[];
@@ -217,11 +218,12 @@ function Card({
  <h4 className="text-sm font-semibold text-foreground group-hover:text-primary-600 transition-colors flex items-center gap-2">
  {lead.name}
  </h4>
- <div className="flex items-center text-xs text-muted-foreground mt-0.5 gap-2">
+ <div className="flex flex-wrap items-center text-xs text-muted-foreground mt-0.5 gap-1.5">
  <span className={`inline-flex items-center px-1.5 py-0.5 rounded text-[9px] font-bold uppercase tracking-wider border ${leadTypeDetails.color}`}>
  <TypeIcon className="w-2.5 h-2.5 mr-1" />
  {leadTypeDetails.label}
  </span>
+ {lead.sharedFrom && <SharedBadge companyName={lead.sharedFrom.companyName} />}
  </div>
  </div>
  </div>

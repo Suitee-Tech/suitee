@@ -62,6 +62,12 @@ export function Leads() {
   // Filtering and Search States (search term remains ephemeral)
   const [searchTerm, setSearchTerm] = useState("");
 
+  // Onda 9 — aba de origem: "Todos" (carteira própria + compartilhados) ou
+  // "Compartilhados" (só leads vindos de parceiros). Só disponível com
+  // `shared_content:read`. Estado efêmero — não persiste entre sessões.
+  const canSeeShared = !permissionsLoading && can("shared_content:read");
+  const [sharedTab, setSharedTab] = useState<"todos" | "compartilhados">("todos");
+
   // Modal State
   const [isNewLeadModalOpen, setIsNewLeadModalOpen] = useState(false);
   const [isRouletteModalOpen, setIsRouletteModalOpen] = useState(false);
@@ -87,12 +93,17 @@ export function Leads() {
       const matchesClient = isClientFilter === "Todos" || lead.isClient === isClientFilter;
       const matchesLeadType = leadTypeFilter === "Todos" || lead.leadType === leadTypeFilter;
 
-      // Se o usuário logado for um corretor (não-admin), ele deve ver apenas os próprios leads
-      const matchesAgent = isAdmin || lead.agentId === user?.id;
+      // Aba "Compartilhados" — só leads vindos de parceiros. Na aba "Todos"
+      // os compartilhados também aparecem (cada um com o selo de procedência).
+      const matchesShared = sharedTab === "todos" || !!lead.sharedFrom;
 
-      return matchesSearch && matchesStatus && matchesClient && matchesLeadType && matchesAgent;
+      // Se o usuário logado for um corretor (não-admin), ele deve ver apenas os próprios leads.
+      // Leads compartilhados por parceiros não têm dono interno — ficam sempre visíveis.
+      const matchesAgent = isAdmin || lead.agentId === user?.id || !!lead.sharedFrom;
+
+      return matchesSearch && matchesStatus && matchesClient && matchesLeadType && matchesShared && matchesAgent;
     });
-  }, [deferredSearchTerm, isClientFilter, leadTypeFilter, leads, statusFilter, user]);
+  }, [deferredSearchTerm, isClientFilter, leadTypeFilter, leads, sharedTab, statusFilter, user]);
 
   const moveLead = (leadId: string, newStatus: LeadStatus) => {
     updateLeadStatus(leadId, newStatus);
@@ -283,6 +294,37 @@ export function Leads() {
             </div>
 
             <div className="flex items-center gap-2 w-full sm:w-auto">
+              {/* Onda 9 — origem: carteira própria + compartilhados ou só compartilhados. */}
+              {canSeeShared && (
+                <div className="flex bg-card p-1 rounded-md border border-border" role="group" aria-label="Origem dos leads">
+                  <button
+                    type="button"
+                    onClick={() => setSharedTab("todos")}
+                    aria-pressed={sharedTab === "todos"}
+                    className={clsx(
+                      "px-3 py-1.5 rounded-sm text-sm font-medium transition-all whitespace-nowrap",
+                      sharedTab === "todos"
+                        ? "bg-primary-50 text-primary-700"
+                        : "text-muted-foreground hover:text-foreground"
+                    )}
+                  >
+                    Todos
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSharedTab("compartilhados")}
+                    aria-pressed={sharedTab === "compartilhados"}
+                    className={clsx(
+                      "px-3 py-1.5 rounded-sm text-sm font-medium transition-all whitespace-nowrap",
+                      sharedTab === "compartilhados"
+                        ? "bg-primary-50 text-primary-700"
+                        : "text-muted-foreground hover:text-foreground"
+                    )}
+                  >
+                    Compartilhados
+                  </button>
+                </div>
+              )}
               <Filter className="w-4 h-4 text-muted-foreground hidden sm:block" />
               <select
                 value={statusFilter}

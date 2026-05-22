@@ -5,11 +5,13 @@ import type { Lead, LeadStatus } from "../data";
 import { useAuth } from "./AuthContext";
 import { usePermissionsContext } from "../../lib/permissions/PermissionsContext";
 import { leadService, type ApiLead, type CreateLeadDTO, type UpdateLeadDTO } from "../services/lead.service";
+import { partnershipService } from "../services/partnership.service";
 import { unwrapApiData } from "../services/api";
 import { notifyApiError } from "../services/errorToast";
 import { useWsSubscription } from "../hooks/useWsSubscription";
 import { fetchLeadsList, leadsListQueryKey } from "../queries/leads";
 import { apiLeadStatusToLeadStatus, leadSourceToApiLeadSource, leadStatusToApiLeadStatus, mapApiLeadToLead } from "../lib/leads/mappers";
+import { mapSharedLeadsToLeads, mergeOwnedAndShared } from "../lib/partnerships/sharedContent";
 import { parsePhoneBR } from "../utils/masks";
 import { wsManager } from "../lib/ws/wsManager";
 
@@ -57,8 +59,22 @@ export function LeadsProvider({ children }: { children: ReactNode }) {
       queryFn: () => fetchLeadsList({ limit: 1000, offset: 0 }),
     });
     const mapped = Array.isArray(res.data) ? res.data.map(mapApiLeadToLead) : [];
+
+    // Onda 9 — leads compartilhados por parceiros (co-corretagem). Só com
+    // `shared_content:read`. Fundimos na lista (dedup por id; os próprios
+    // têm precedência). Falha do compartilhado é tolerada.
+    if (can("shared_content:read")) {
+      try {
+        const shared = await partnershipService.getAllSharedLeads();
+        const sharedMapped = await mapSharedLeadsToLeads(shared);
+        setLeads(mergeOwnedAndShared(mapped, sharedMapped));
+        return;
+      } catch (e) {
+        notifyApiError(e, { context: "Carregar leads compartilhados", silent: true });
+      }
+    }
     setLeads(mapped);
-  }, [queryClient]);
+  }, [can, queryClient]);
 
   const upsertLeadFromApi = useCallback(
     (apiLead: ApiLead) => {
@@ -153,7 +169,7 @@ export function LeadsProvider({ children }: { children: ReactNode }) {
     const prevConnected = { current: wsManager.getIsConnected() };
     const id = wsManager.subscribeStatus((connected) => {
       if (connected && !prevConnected.current) {
-        if (can("leads:read")) {
+        if (can("leads:read") || can("shared_content:read")) {
           fetchLeads().catch(() => {});
         }
         if (can("leads:configure_roulette")) {
@@ -167,7 +183,7 @@ export function LeadsProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (!isAuthenticated || permissionsLoading) return;
-    if (can("leads:read")) {
+    if (can("leads:read") || can("shared_content:read")) {
       fetchLeads().catch((e) => notifyApiError(e, { context: 'Carregar leads' }));
     }
   }, [can, fetchLeads, isAuthenticated, permissionsLoading, user?.current_company_id]);
