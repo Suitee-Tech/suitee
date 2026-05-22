@@ -123,6 +123,12 @@ func SetupRouter(
 			partnerships.POST("/:id/reject", pkgAuth.RequirePermission(permissionAdapter, "company:manage_members"), partnershipHandler.Reject)
 			partnerships.PUT("/:id/financial-config", pkgAuth.RequirePermission(permissionAdapter, "company:manage_members"), partnershipHandler.UpdateFinancialConfig)
 			partnerships.PUT("/:id/permissions", pkgAuth.RequirePermission(permissionAdapter, "company:manage_members"), partnershipHandler.UpdatePermissions)
+			partnerships.PUT("/:id/sharing-config", pkgAuth.RequirePermission(permissionAdapter, "company:manage_members"), partnershipHandler.UpdateSharingConfig)
+			// Shared portfolio — returns the counterpart company's shared
+			// properties. No extra permission middleware: the service
+			// enforces the partnership-level shared_portfolio permission and
+			// verifies the caller participates in the partnership.
+			partnerships.GET("/:id/shared-portfolio", partnershipHandler.SharedPortfolio)
 		}
 
 		companySettings := v1.Group("/company-settings")

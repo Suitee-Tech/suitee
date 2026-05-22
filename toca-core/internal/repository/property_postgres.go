@@ -316,6 +316,59 @@ func (r *propertyPostgresRepository) Update(ctx context.Context, p *property.Pro
 	return nil
 }
 
+// ListSharedForPartner returns every property owned by ownerTenantID that is
+// flagged for the partnership portfolio and whose capture is not exclusive.
+//
+// SECURITY: this query intentionally bypasses the usual tenant scoping (it
+// filters by ownerTenantID, NOT by the JWT's tenant). It must only be invoked
+// from PartnershipService.SharedPortfolioForPartnership, which first verifies
+// the caller belongs to an active partnership granting shared_portfolio view.
+func (r *propertyPostgresRepository) ListSharedForPartner(ctx context.Context, ownerTenantID string) ([]*property.Property, error) {
+	if ownerTenantID == "" {
+		return nil, fmt.Errorf("owner tenant_id required")
+	}
+
+	query := `
+		SELECT id, metadata
+		FROM core.properties
+		WHERE tenant_id = $1
+		  AND deleted_at IS NULL
+		  AND (metadata->>'partnership_portfolio') = 'true'
+		  AND COALESCE(metadata->>'capture_exclusivity','open') <> 'exclusive'
+		ORDER BY created_at DESC
+	`
+
+	rows, err := r.db.QueryContext(ctx, query, ownerTenantID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	result := make([]*property.Property, 0)
+	for rows.Next() {
+		var dbID string
+		var metadata []byte
+		if err := rows.Scan(&dbID, &metadata); err != nil {
+			return nil, err
+		}
+		var p property.Property
+		if err := json.Unmarshal(metadata, &p); err != nil {
+			return nil, err
+		}
+		if p.ID == "" {
+			p.ID = dbID
+		}
+		if p.TenantID == "" {
+			p.TenantID = ownerTenantID
+		}
+		result = append(result, &p)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return result, nil
+}
+
 func (r *propertyPostgresRepository) Delete(ctx context.Context, id, tenantID string) error {
 	ctxTenantID, _ := appCtx.GetTenantID(ctx)
 	if ctxTenantID == "" {

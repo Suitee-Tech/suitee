@@ -35,7 +35,13 @@ export interface Address {
  country_code?: string;
  countryCode?: string;
  formatted_address?: string;
+ /** Coordenadas geográficas (string para compat com o wire do backend). */
+ latitude?: string;
+ longitude?: string;
 }
+
+/** Exclusividade da captação do imóvel. */
+export type CaptureExclusivity = 'open' | 'exclusive';
 
 export interface Money {
  current_amount: number;
@@ -145,6 +151,11 @@ export interface PropertyDTO {
  active_deal_id?: string;
  /** Whether this property is in the partnership portfolio */
  partnership_portfolio?: boolean;
+ /**
+  * Exclusividade da captação. Um imóvel `exclusive` não pode estar em
+  * `partnership_portfolio` (o backend rejeita com 400) — a UI bloqueia.
+  */
+ capture_exclusivity?: CaptureExclusivity;
  created_at?: string;
  updated_at?: string;
 }
