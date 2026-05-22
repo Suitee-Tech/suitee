@@ -857,6 +857,51 @@ func (r *leadPostgresRepository) ListFirstContactSLABreaches(ctx context.Context
 	return out, rows.Err()
 }
 
+// ListSharedForPartner returns every non-deleted lead owned by ownerTenantID
+// that opted into the partner shared-content feature.
+//
+// SECURITY: filters by ownerTenantID (the COUNTERPART tenant), NOT the JWT's
+// tenant — it deliberately crosses tenant isolation. Only LeadService.
+// SharedLeadsForCompany may call it, and only after verifying an active
+// partnership grants the `leads` view scope.
+//
+// The opt-in flag is persisted under the lowercase `partnership_shared` JSONB
+// key (the only json-tagged field on lead.Lead); every other key is PascalCase.
+func (r *leadPostgresRepository) ListSharedForPartner(ctx context.Context, ownerTenantID string) ([]*lead.Lead, error) {
+	if ownerTenantID == "" {
+		return nil, fmt.Errorf("owner tenant_id required")
+	}
+	rows, err := r.db.QueryContext(ctx, `
+		SELECT metadata
+		FROM crm.leads
+		WHERE tenant_id = $1
+		  AND deleted_at IS NULL
+		  AND (metadata->>'partnership_shared') = 'true'
+		ORDER BY created_at DESC
+	`, ownerTenantID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	out := make([]*lead.Lead, 0)
+	for rows.Next() {
+		var metadata []byte
+		if err := rows.Scan(&metadata); err != nil {
+			return nil, err
+		}
+		var l lead.Lead
+		if err := json.Unmarshal(metadata, &l); err != nil {
+			return nil, err
+		}
+		if l.TenantID == "" {
+			l.TenantID = ownerTenantID
+		}
+		out = append(out, &l)
+	}
+	return out, rows.Err()
+}
+
 func (r *leadPostgresRepository) ReassignBrokerIfCurrent(ctx context.Context, leadID, tenantID, expectedBrokerID, newBrokerID, tierID, details string) (bool, error) {
 	pool := r.db.ServicePool
 	if pool == nil {

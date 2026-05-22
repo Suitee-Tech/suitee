@@ -62,6 +62,10 @@ func SetupRouter(workerCtx context.Context, cfg config.BaseConfig, pgDB *databas
 	// devolve erro descritivo no Search; o handler GET /leads/:id/matched-properties
 	// responde 500 com a causa.
 	leadService.WithPropertyClient(clients.NewCoreClient())
+	// crossRepo reads core.partnerships so SharedLeadsForCompany can resolve
+	// which partner companies the caller shares leads with (cross-tenant,
+	// gated by the partnership permission check inside the service).
+	leadService.WithCrossRepo(repository.NewCrossPostgresRepository(pgDB))
 	rouletteService := service.NewLeadRouletteService(leadRepo, rouletteRepo, historyRepo, brokerRepo, eventBus, auditRepo)
 	slaService := service.NewLeadSLAService(leadRepo, rouletteRepo, brokerRepo, eventBus, auditRepo)
 	leadHandler := handlers.NewLeadHandler(leadService, rouletteService, slaService)
@@ -201,6 +205,15 @@ func SetupRouter(workerCtx context.Context, cfg config.BaseConfig, pgDB *databas
 		// /properties já é gated por properties:read no toca-core via
 		// JWT herdado.
 		leadsProtected.GET("/:id/matched-properties", auth.RequirePermission(permissionProvider, "leads:read"), leadHandler.GetMatchedProperties)
+	}
+
+	// Partnerships — shared-content surface owned by toca-crm. Only the
+	// aggregated shared-leads endpoint lives here; the partnership lifecycle
+	// itself is owned by toca-core. Gated by `shared_content:read`; the
+	// service additionally enforces the per-partnership `leads` view scope.
+	partnerships := v1.Group("/partnerships", auth.RejectFunctionalRole("service"))
+	{
+		partnerships.GET("/shared/leads", auth.RequirePermission(permissionProvider, "shared_content:read"), leadHandler.SharedLeads)
 	}
 
 	// Brokers: single registration, reused across properties, leads, and deals

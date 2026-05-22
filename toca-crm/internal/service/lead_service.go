@@ -20,6 +20,7 @@ import (
 	pkgvalidation "github.com/oginoino/toca/pkg/validation"
 	"github.com/oginoino/toca/toca-crm/internal/domain/broker"
 	"github.com/oginoino/toca/toca-crm/internal/domain/lead"
+	"github.com/oginoino/toca/toca-crm/internal/repository"
 )
 
 // LeadCreatedEvent is published when a new lead is created
@@ -71,7 +72,27 @@ type LeadService struct {
 	// rota continua respondendo 500 com mensagem clara.
 	propertyClient propertyLookup
 
+	// crossRepo reads core.partnerships to resolve which partner companies
+	// the caller shares leads with. Wired via WithCrossRepo — optional; when
+	// nil, SharedLeadsForCompany returns an error instead of panicking.
+	crossRepo crossPartnershipLookup
+
 	bootstrapping map[string]bool // tenantID -> running
+}
+
+// crossPartnershipLookup is the subset of repository.CrossTenantRepository the
+// lead service needs. Declared as an interface here so tests can inject a fake
+// without importing the repository package.
+type crossPartnershipLookup interface {
+	ActivePartnershipsForCompany(ctx context.Context, companyID string) ([]*repository.PartnershipSharing, error)
+}
+
+// WithCrossRepo wires the cross-schema partnership lookup used by
+// SharedLeadsForCompany. Kept as a setter to mirror WithPropertyClient — no
+// init-time cycle and a stub can be injected for tests.
+func (s *LeadService) WithCrossRepo(c crossPartnershipLookup) *LeadService {
+	s.crossRepo = c
+	return s
 }
 
 // WithPropertyClient wires the CoreClient-backed property lookup used
@@ -714,6 +735,77 @@ func (s *LeadService) Delete(ctx context.Context, id string) error {
 
 func (s *LeadService) List(ctx context.Context, tenantID string, filter lead.LeadFilter) ([]*lead.Lead, int64, error) {
 	return s.repo.List(ctx, tenantID, filter)
+}
+
+// SharedLead wraps a privacy-projected lead exposed through the partner
+// shared-content feature with the partnership it came from. SourceCompanyID is
+// the counterpart (owner) tenant; SourceCompanyName is best-effort — toca-crm
+// has no cross-company name lookup, so it is left empty (the frontend resolves
+// the label from the company directory it already loads).
+type SharedLead struct {
+	Lead              *lead.Lead `json:"lead"`
+	PartnershipID     string     `json:"partnership_id"`
+	SourceCompanyID   string     `json:"source_company_id"`
+	SourceCompanyName string     `json:"source_company_name,omitempty"`
+}
+
+// SharedLeadsForCompany aggregates the leads shared with the caller across
+// EVERY active partnership that grants the `leads` view scope. For each such
+// partnership it lists the counterpart company's opted-in leads
+// (PartnershipShared=true) and projects each one for partner consumption
+// (LGPD — see lead.ProjectLeadForPartner). A repository error on one
+// partnership's listing aborts the call.
+//
+// Mirrors toca-core PartnershipService.AllSharedPropertiesForCompany.
+func (s *LeadService) SharedLeadsForCompany(ctx context.Context, callerTenantID string) ([]SharedLead, error) {
+	if callerTenantID == "" {
+		return nil, fmt.Errorf("access denied")
+	}
+	if s.crossRepo == nil {
+		return nil, fmt.Errorf("partnership lookup not configured")
+	}
+
+	partnerships, err := s.crossRepo.ActivePartnershipsForCompany(ctx, callerTenantID)
+	if err != nil {
+		return nil, err
+	}
+
+	seen := make(map[string]struct{})
+	out := make([]SharedLead, 0)
+
+	for _, p := range partnerships {
+		if p == nil || p.Status != "active" {
+			continue
+		}
+		if _, dup := seen[p.ID]; dup {
+			continue
+		}
+		seen[p.ID] = struct{}{}
+
+		// Only partnerships that grant the leads/view scope expose leads.
+		if !p.HasPermission("leads", "view") {
+			continue
+		}
+		ownerTenantID := p.Counterpart(callerTenantID)
+		if ownerTenantID == "" {
+			continue
+		}
+
+		leads, err := s.repo.ListSharedForPartner(ctx, ownerTenantID)
+		if err != nil {
+			return nil, err
+		}
+		for _, l := range leads {
+			out = append(out, SharedLead{
+				Lead:            lead.ProjectLeadForPartner(l, p.Sharing.ShareOwnerContact),
+				PartnershipID:   p.ID,
+				SourceCompanyID: ownerTenantID,
+				// SourceCompanyName intentionally empty — see type doc.
+			})
+		}
+	}
+
+	return out, nil
 }
 
 // Disqualify marca o lead como DISQUALIFIED com um motivo obrigatório

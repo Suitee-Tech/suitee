@@ -67,6 +67,10 @@ func SetupRouter(cfg config.BaseConfig, pgDB *database.PostgresDB, eventBus even
 	propertyRepo := repository.NewPropertyPostgresRepository(pgDB)
 	leadRepo := repository.NewLeadPostgresRepository(pgDB)
 	dealService := service.NewDealService(dealRepo, propertyRepo, leadRepo, eventBus, storageService)
+	// crossRepo reads core.properties / crm.leads / core.partnerships so
+	// DealService.Create can authorize a co-brokering deal against a
+	// partner-shared resource (and publish partner.deal_initiated).
+	dealService.WithCrossRepo(repository.NewCrossPostgresRepository(pgDB))
 	dealHandler := handlers.NewDealHandler(dealService)
 
 	contractRepo := repository.NewContractPostgresRepository(pgDB)

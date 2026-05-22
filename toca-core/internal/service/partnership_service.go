@@ -355,6 +355,121 @@ func (s *PartnershipService) SharedPortfolioForPartnership(ctx context.Context, 
 	return projected, nil
 }
 
+// SharedProperty wraps a privacy-projected property exposed through the
+// shared portfolio with the partnership it came from. SourceCompanyID is the
+// counterpart (owner) tenant; SourceCompanyName is best-effort — toca-core has
+// no cross-company name lookup, so it is left empty (the frontend resolves the
+// label from the company directory it already loads).
+type SharedProperty struct {
+	Property          *property.Property `json:"property"`
+	PartnershipID     string             `json:"partnership_id"`
+	SourceCompanyID   string             `json:"source_company_id"`
+	SourceCompanyName string             `json:"source_company_name,omitempty"`
+}
+
+// AllSharedPropertiesForCompany aggregates the shared portfolio across EVERY
+// active partnership the caller participates in. For each active partnership
+// that grants shared_portfolio view, it lists the counterpart company's
+// shared properties (narrowed by that partnership's SharingConfig) and
+// projects each for partner consumption. Every cross-tenant access is audited
+// on the originating partnership (best-effort).
+//
+// Unlike SharedPortfolioForPartnership this never fails the whole request for
+// a single inactive/unpermitted partnership — it simply skips it. A repository
+// error on one partnership's listing aborts the call (the caller gets a 500).
+func (s *PartnershipService) AllSharedPropertiesForCompany(ctx context.Context, callerTenantID string) ([]SharedProperty, error) {
+	if callerTenantID == "" {
+		return nil, errors.New("access denied")
+	}
+	if s.propertyRepo == nil {
+		return nil, errors.New("property repository not configured")
+	}
+
+	// Every partnership the caller belongs to, in either direction.
+	asRequester, err := s.repo.List(ctx, map[string]interface{}{
+		"requester_id": callerTenantID,
+		"status":       partnership.PartnershipStatusActive,
+	})
+	if err != nil {
+		return nil, err
+	}
+	asTarget, err := s.repo.List(ctx, map[string]interface{}{
+		"target_id": callerTenantID,
+		"status":    partnership.PartnershipStatusActive,
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	seen := make(map[string]struct{})
+	out := make([]SharedProperty, 0)
+
+	collect := func(partnerships []*partnership.Partnership) error {
+		for _, p := range partnerships {
+			if p == nil {
+				continue
+			}
+			if _, dup := seen[p.ID]; dup {
+				continue
+			}
+			seen[p.ID] = struct{}{}
+
+			if p.Status != partnership.PartnershipStatusActive {
+				continue
+			}
+			if !p.IsParticipant(callerTenantID) {
+				continue
+			}
+			if !p.HasPermission(partnership.PermissionScopeSharedPortfolio, partnership.AccessLevelView) {
+				continue
+			}
+			ownerTenantID := p.Counterpart(callerTenantID)
+			if ownerTenantID == "" {
+				continue
+			}
+
+			props, err := s.propertyRepo.ListSharedForPartner(
+				ctx,
+				ownerTenantID,
+				p.SharingConfig.SharedPropertyTypes,
+				p.SharingConfig.SharedRegions,
+			)
+			if err != nil {
+				return err
+			}
+			for _, prop := range props {
+				out = append(out, SharedProperty{
+					Property:        property.ProjectForPartner(prop, p.SharingConfig.ShareOwnerContact),
+					PartnershipID:   p.ID,
+					SourceCompanyID: ownerTenantID,
+					// SourceCompanyName intentionally empty — see type doc.
+				})
+			}
+
+			// Audit the cross-tenant access. Best-effort.
+			auditLog := partnership.AuditLog{
+				Action:    "shared_portfolio_accessed",
+				UserID:    callerTenantID,
+				Timestamp: time.Now(),
+				Details:   "Shared portfolio of partner company accessed (aggregate)",
+			}
+			if err := s.repo.AddAuditLog(ctx, p.ID, auditLog); err != nil {
+				log.Printf("WARN: failed to append shared_portfolio_accessed audit log for partnership=%s: %v", p.ID, err)
+			}
+		}
+		return nil
+	}
+
+	if err := collect(asRequester); err != nil {
+		return nil, err
+	}
+	if err := collect(asTarget); err != nil {
+		return nil, err
+	}
+
+	return out, nil
+}
+
 // CheckPermission verifies if a partnership allows a specific action
 func (s *PartnershipService) CheckPermission(ctx context.Context, requesterID, targetID string, scope partnership.PermissionScope, access partnership.AccessLevel) (bool, error) {
 	// Find active partnership
