@@ -16,6 +16,7 @@ import (
 	"github.com/oginoino/toca/toca-financial/internal/domain/commission"
 	"github.com/oginoino/toca/toca-financial/internal/domain/rental_charge_config"
 	"github.com/oginoino/toca/toca-financial/internal/domain/transaction"
+	"github.com/oginoino/toca/toca-financial/internal/repository"
 )
 
 // DealConvertedEvent mirrors the event published by deal service
@@ -53,7 +54,13 @@ func getString(m map[string]interface{}, key string) string {
 // liquidação de comissão têm regras tributárias e bancárias distintas;
 // reusar `OwnerTransfer` para broker poluiria o relatório "Meus
 // Repasses" do portal do locador (issue #457).
-func NewContractSignedEventHandler(pgDB *database.PostgresDB, chargeService *ChargeService, transferService *TransferService, txService *TransactionService, rentalConfigService *RentalChargeConfigService, rentalService *RentalService, commissionService *CommissionService) events.EventHandler {
+// crossRepo and partnerRoyaltyService are optional cross-company hooks. When
+// both are set, executeContractLogic detects a cross-company deal (the
+// closing tenant differs from the property's owner tenant) and, on an active
+// partnership, splits the commission per the partnership CommissionModel and
+// records a franchise royalty. When either is nil, the cross-company step is
+// skipped entirely and the pipeline behaves exactly as before.
+func NewContractSignedEventHandler(pgDB *database.PostgresDB, chargeService *ChargeService, transferService *TransferService, txService *TransactionService, rentalConfigService *RentalChargeConfigService, rentalService *RentalService, commissionService *CommissionService, crossRepo CrossCompanyLookup, partnerRoyaltyService *PartnerRoyaltyService) events.EventHandler {
 	return func(ctx context.Context, event events.Event) error {
 		payloadMap, ok := event.Payload().(map[string]interface{})
 		if !ok {
@@ -153,15 +160,15 @@ func NewContractSignedEventHandler(pgDB *database.PostgresDB, chargeService *Cha
 
 		// Execute as an atomic transaction (simulated for PG pilot)
 		if pgDB != nil {
-			return executeContractLogic(ctx, chargeService, transferService, txService, rentalConfigService, rentalService, commissionService, &payload, contractID, dealID, dealType, value, commissionPct, tenantID, customerID, ownerID, propertyID, startDate, endDate)
+			return executeContractLogic(ctx, chargeService, transferService, txService, rentalConfigService, rentalService, commissionService, crossRepo, partnerRoyaltyService, &payload, contractID, dealID, dealType, value, commissionPct, tenantID, customerID, ownerID, propertyID, startDate, endDate)
 		}
 
 		// For tests without DB
-		return executeContractLogic(ctx, chargeService, transferService, txService, rentalConfigService, rentalService, commissionService, &payload, contractID, dealID, dealType, value, commissionPct, tenantID, customerID, ownerID, propertyID, startDate, endDate)
+		return executeContractLogic(ctx, chargeService, transferService, txService, rentalConfigService, rentalService, commissionService, crossRepo, partnerRoyaltyService, &payload, contractID, dealID, dealType, value, commissionPct, tenantID, customerID, ownerID, propertyID, startDate, endDate)
 	}
 }
 
-func executeContractLogic(txCtx context.Context, chargeService *ChargeService, transferService *TransferService, txService *TransactionService, rentalConfigService *RentalChargeConfigService, rentalService *RentalService, commissionService *CommissionService, payload *contracts.ContractSignedEventPayload, contractID, dealID, dealType string, value, commissionPct float64, tenantID, customerID, ownerID, propertyID string, startDate, endDate time.Time) error {
+func executeContractLogic(txCtx context.Context, chargeService *ChargeService, transferService *TransferService, txService *TransactionService, rentalConfigService *RentalChargeConfigService, rentalService *RentalService, commissionService *CommissionService, crossRepo CrossCompanyLookup, partnerRoyaltyService *PartnerRoyaltyService, payload *contracts.ContractSignedEventPayload, contractID, dealID, dealType string, value, commissionPct float64, tenantID, customerID, ownerID, propertyID string, startDate, endDate time.Time) error {
 	refMonth := time.Now().Format("2006-01")
 	var err error
 
@@ -313,7 +320,102 @@ func executeContractLogic(txCtx context.Context, chargeService *ChargeService, t
 		}
 	}
 
+	// 4. Cross-company partnership financials.
+	//
+	// When the property was captured by a DIFFERENT company than the one
+	// closing the deal, and an ACTIVE partnership links the two, the deal
+	// commission is split per the partnership's CommissionModel and (for
+	// franchise partnerships) a royalty payable is recorded for the
+	// franchisor. This is best-effort: any lookup error is logged and the
+	// contract pipeline continues — the dinheiro do contrato já está
+	// reconciliado pelas etapas 1-3.
+	applyCrossCompanyFinancials(txCtx, crossRepo, partnerRoyaltyService, txService, contractID, dealID, propertyID, tenantID, value, commissionAmount)
+
 	return nil
+}
+
+// CrossCompanyLookup is the subset of repository.CrossTenantRepository the
+// contract.signed pipeline needs to resolve cross-company deals. Declared as
+// an interface so tests can pass a fake; the production implementation is
+// repository.CrossTenantRepository.
+type CrossCompanyLookup interface {
+	PropertyOwnerTenant(ctx context.Context, propertyID string) (string, error)
+	ActivePartnershipBetween(ctx context.Context, companyA, companyB string) (*repository.PartnershipFinancials, error)
+}
+
+// applyCrossCompanyFinancials records the owner-company's commission share
+// and, for franchise partnerships, the franchisor royalty. No-op when the
+// cross-company hooks are not wired or the deal is single-company.
+func applyCrossCompanyFinancials(ctx context.Context, crossRepo CrossCompanyLookup, royaltyService *PartnerRoyaltyService, txService *TransactionService, contractID, dealID, propertyID, dealTenantID string, dealValue, commissionAmount float64) {
+	if crossRepo == nil {
+		return // cross-company hooks not wired — preserve prior behaviour
+	}
+	if propertyID == "" {
+		return
+	}
+
+	ownerTenant, err := crossRepo.PropertyOwnerTenant(ctx, propertyID)
+	if err != nil {
+		log.Printf("[WARN] cross-company: failed to resolve owner tenant for property %s: %v", propertyID, err)
+		return
+	}
+	if ownerTenant == "" || ownerTenant == dealTenantID {
+		return // single-company deal — nothing to split
+	}
+
+	pf, err := crossRepo.ActivePartnershipBetween(ctx, ownerTenant, dealTenantID)
+	if err != nil {
+		log.Printf("[WARN] cross-company: failed to look up partnership between %s and %s: %v", ownerTenant, dealTenantID, err)
+		return
+	}
+	if pf == nil {
+		// Cross-company deal but no active partnership — the closing
+		// company keeps the full commission (no split / royalty).
+		log.Printf("[INFO] cross-company deal %s (owner=%s, closer=%s) has no active partnership — no split applied", dealID, ownerTenant, dealTenantID)
+		return
+	}
+
+	ownerPct, _ := pf.EffectiveCommissionModel()
+
+	// Record the owner-company's share of the deal commission as a
+	// Comissao Transaction scoped to the owner tenant. The closing tenant
+	// already has its broker-commission ledger rows from step 3.
+	ownerShare := commissionAmount * (ownerPct / 100)
+	if ownerShare > 0 && txService != nil {
+		desc := fmt.Sprintf("Comissão parceria (empresa captadora — %.1f%%)", ownerPct)
+		tx := transaction.New(contractID, transaction.TypeComissao, desc, ownerShare, time.Now(), ownerTenant)
+		tx.Category = "Comissão Parceria"
+		if err := txService.Create(ctx, tx); err != nil {
+			log.Printf("[WARN] cross-company: failed to record owner-company commission share for deal %s tenant %s: %v", dealID, ownerTenant, err)
+		}
+	}
+
+	// Franchise royalty — owed by the closing franchisee to the franchisor.
+	if pf.IsFranchise() && royaltyService != nil {
+		base := royaltyBaseAmount(pf.EffectiveRoyaltyBase(), dealValue, commissionAmount)
+		if pf.RoyaltyPercentage > 0 && base > 0 {
+			// Royalty flows to the property's owner company (the franchisor
+			// that captured the imóvel); the franchisee that closed the
+			// deal pays it.
+			if _, err := royaltyService.Create(ctx, pf.ID, dealID, contractID, dealTenantID, ownerTenant, base, pf.RoyaltyPercentage); err != nil {
+				log.Printf("[WARN] cross-company: failed to record franchise royalty for deal %s partnership %s: %v", dealID, pf.ID, err)
+			}
+		}
+	}
+}
+
+// royaltyBaseAmount resolves the amount the royalty percentage is applied to.
+// "revenue" uses the deal value; gross/net commission both use the deal
+// commission (net deductions are not modelled yet — see TODO in report).
+func royaltyBaseAmount(base string, dealValue, commissionAmount float64) float64 {
+	switch base {
+	case "revenue":
+		return dealValue
+	case "net_commission", "gross_commission":
+		return commissionAmount
+	default:
+		return commissionAmount
+	}
 }
 
 // brokerCommissionShare carries the resolved (Percentage, Amount) tuple per
