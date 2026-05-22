@@ -8,20 +8,35 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/oginoino/toca-core/internal/domain/core/partnership"
+	"github.com/oginoino/toca-core/internal/domain/core/property"
 	"github.com/oginoino/toca-core/internal/repository"
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/events/contracts"
 )
 
+// ErrSharedPortfolioUnavailable is returned by SharedPortfolioForPartnership
+// when the partnership exists but is not active or does not grant the
+// shared_portfolio view permission.
+var ErrSharedPortfolioUnavailable = errors.New("shared portfolio not available for this partnership")
+
 type PartnershipService struct {
-	repo     repository.PartnershipRepository
-	eventBus events.EventBus
+	repo         repository.PartnershipRepository
+	propertyRepo repository.PropertyRepository
+	eventBus     events.EventBus
 }
 
 func NewPartnershipService(repo repository.PartnershipRepository) *PartnershipService {
 	return &PartnershipService{
 		repo: repo,
 	}
+}
+
+// SetPropertyRepository wires the property repository the shared-portfolio
+// endpoint needs to list the counterpart company's properties. Optional —
+// mirroring SetEventBus so existing call sites keep compiling; when nil,
+// SharedPortfolioForPartnership returns an error instead of panicking.
+func (s *PartnershipService) SetPropertyRepository(repo repository.PropertyRepository) {
+	s.propertyRepo = repo
 }
 
 // SetEventBus wires the event bus used to publish partnership.invited /
@@ -205,6 +220,36 @@ func (s *PartnershipService) UpdateFinancialConfig(ctx context.Context, id strin
 	return s.repo.Update(ctx, p)
 }
 
+// UpdateSharingConfig replaces the partnership's shared-portfolio rules.
+// Either participant company may update it.
+func (s *PartnershipService) UpdateSharingConfig(ctx context.Context, id string, config partnership.SharingConfig, userID, actorTenantID string) error {
+	p, err := s.repo.GetByID(ctx, id)
+	if err != nil {
+		return err
+	}
+	if p == nil {
+		return errors.New("partnership not found")
+	}
+	if actorTenantID == "" || !p.IsParticipant(actorTenantID) {
+		return errors.New("access denied")
+	}
+
+	p.SharingConfig = config
+	p.UpdatedAt = time.Now()
+
+	logEntry := partnership.AuditLog{
+		Action:    "updated_sharing_config",
+		UserID:    userID,
+		Timestamp: time.Now(),
+		Details:   "Sharing configuration updated",
+	}
+	if err := s.repo.AddAuditLog(ctx, id, logEntry); err != nil {
+		return err
+	}
+
+	return s.repo.Update(ctx, p)
+}
+
 func (s *PartnershipService) UpdatePermissions(ctx context.Context, id string, permissions []partnership.Permission, userID, actorTenantID string) error {
 	p, err := s.repo.GetByID(ctx, id)
 	if err != nil {
@@ -231,6 +276,76 @@ func (s *PartnershipService) UpdatePermissions(ctx context.Context, id string, p
 	}
 
 	return s.repo.Update(ctx, p)
+}
+
+// SharedPortfolioForPartnership returns the COUNTERPART company's shared
+// properties for a partnership the caller belongs to, with each property
+// privacy-projected for partner consumption.
+//
+// The method enforces, in order:
+//  1. the partnership exists (else "partnership not found");
+//  2. the caller is a participant (else "access denied" → 403);
+//  3. the partnership is active (else ErrSharedPortfolioUnavailable);
+//  4. the partnership grants shared_portfolio view (else ErrSharedPortfolioUnavailable).
+//
+// Only after all checks pass does it cross tenant isolation to list the
+// counterpart's properties. A shared-portfolio access audit log is appended
+// to the partnership (best-effort — a logging failure does not fail the read).
+func (s *PartnershipService) SharedPortfolioForPartnership(ctx context.Context, partnershipID, callerTenantID string) ([]*property.Property, error) {
+	p, err := s.repo.GetByID(ctx, partnershipID)
+	if err != nil {
+		return nil, errors.New("partnership not found")
+	}
+	if p == nil {
+		return nil, errors.New("partnership not found")
+	}
+
+	if !p.IsParticipant(callerTenantID) {
+		return nil, errors.New("access denied")
+	}
+
+	if p.Status != partnership.PartnershipStatusActive {
+		return nil, ErrSharedPortfolioUnavailable
+	}
+
+	if !p.HasPermission(partnership.PermissionScopeSharedPortfolio, partnership.AccessLevelView) {
+		return nil, ErrSharedPortfolioUnavailable
+	}
+
+	if s.propertyRepo == nil {
+		return nil, errors.New("property repository not configured")
+	}
+
+	ownerTenantID := p.Counterpart(callerTenantID)
+	if ownerTenantID == "" {
+		// Defensive: IsParticipant already guarantees this, but guard so a
+		// bug never leaks an empty-tenant cross-schema query.
+		return nil, errors.New("access denied")
+	}
+
+	props, err := s.propertyRepo.ListSharedForPartner(ctx, ownerTenantID)
+	if err != nil {
+		return nil, err
+	}
+
+	projected := make([]*property.Property, 0, len(props))
+	for _, prop := range props {
+		projected = append(projected, property.ProjectForPartner(prop, p.SharingConfig.ShareOwnerContact))
+	}
+
+	// Audit the cross-tenant access. Best-effort — the read already
+	// succeeded and the partnership state is canonical.
+	auditLog := partnership.AuditLog{
+		Action:    "shared_portfolio_accessed",
+		UserID:    callerTenantID,
+		Timestamp: time.Now(),
+		Details:   "Shared portfolio of partner company accessed",
+	}
+	if err := s.repo.AddAuditLog(ctx, partnershipID, auditLog); err != nil {
+		log.Printf("WARN: failed to append shared_portfolio_accessed audit log for partnership=%s: %v", partnershipID, err)
+	}
+
+	return projected, nil
 }
 
 // CheckPermission verifies if a partnership allows a specific action

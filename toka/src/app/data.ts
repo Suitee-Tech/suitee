@@ -58,6 +58,9 @@ export interface PropertyAddress {
  postalCode: string;
  country?: string;
  countryCode?: string;
+ /** Coordenadas geográficas (string para compat com o wire do backend). */
+ latitude?: string;
+ longitude?: string;
 }
 
 export function formatPropertyAddress(address: PropertyAddress): string {
@@ -111,6 +114,8 @@ export interface Property {
  interestedLeads?: { id: string; date: string; source?: string }[];
  activeDealId?: string;
  partnershipPortfolio?: boolean;
+ /** Exclusividade da captação: 'open' | 'exclusive'. */
+ captureExclusivity?: 'open' | 'exclusive';
  documents?: { name: string; createdAt: string; status: string; type: string }[];
  publicationStatus?: 'draft' | 'published';
  listingType?: 'sale' | 'rent' | 'exchange';

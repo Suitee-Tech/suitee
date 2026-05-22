@@ -32,6 +32,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "../components/ui/popove
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "../components/ui/command";
 import { EmptyState } from "../components/ui/EmptyState";
 import { Button } from "../components/ui/button";
+import { Switch } from "../components/ui/switch";
 import { Avatar, AvatarImage, AvatarFallback } from "../components/ui/avatar";
 import { useAuth } from "../context/AuthContext";
 import React from "react";
@@ -660,6 +661,73 @@ export function PropertyDetails() {
  ))}
  </div>
  )}
+ </div>
+
+ {/* Phase 5 — Compartilhamento & Parcerias */}
+ <div className="bg-card rounded-2xl border border-border shadow-sm p-6 sm:p-8">
+ <h3 className="text-lg font-bold text-foreground mb-4 flex items-center gap-2">
+ <Handshake className="w-5 h-5 text-primary-600" /> Compartilhamento & Parcerias
+ </h3>
+ {(() => {
+ const exclusivityLocksSharing = property.captureExclusivity === 'exclusive';
+ return (
+ <div className="space-y-5">
+ <div>
+ <label className="block text-xs font-bold text-muted-foreground uppercase mb-2">Exclusividade da Captação</label>
+ {isEditing ? (
+ <div className="grid grid-cols-2 gap-2 max-w-sm">
+ {([
+ { value: 'open' as const, label: 'Aberta' },
+ { value: 'exclusive' as const, label: 'Exclusiva' },
+ ]).map((opt) => (
+ <button
+ key={opt.value}
+ type="button"
+ onClick={() => setProperty(prev => prev ? {
+ ...prev,
+ captureExclusivity: opt.value,
+ // Exclusivo não pode estar no portfólio compartilhado.
+ partnershipPortfolio: opt.value === 'exclusive' ? false : prev.partnershipPortfolio,
+ } : prev)}
+ className={clsx(
+ "px-3 py-2 rounded-xl border text-sm font-bold transition-all",
+ property.captureExclusivity === opt.value
+ ? "bg-primary-50 border-primary-300 text-primary-700 ring-2 ring-primary-600/20"
+ : "bg-muted border-border text-muted-foreground hover:bg-muted/70"
+ )}
+ >
+ {opt.label}
+ </button>
+ ))}
+ </div>
+ ) : (
+ <span className={clsx(
+ "inline-block px-2.5 py-1 rounded-md text-xs font-bold uppercase tracking-wider",
+ exclusivityLocksSharing ? "bg-stage-contract/10 text-stage-contract" : "bg-status-ok-soft text-status-ok"
+ )}>
+ {exclusivityLocksSharing ? 'Exclusiva' : 'Aberta'}
+ </span>
+ )}
+ </div>
+
+ <div className="flex items-start justify-between gap-4 p-4 rounded-xl border border-border bg-muted">
+ <div className="min-w-0">
+ <p className="text-sm font-bold text-foreground">Compartilhar com parceiros</p>
+ <p className="text-[11px] text-muted-foreground mt-0.5">
+ {exclusivityLocksSharing
+ ? 'Indisponível: imóveis com captação exclusiva não podem ser compartilhados.'
+ : 'Exibe este imóvel no portfólio compartilhado das imobiliárias parceiras.'}
+ </p>
+ </div>
+ <Switch
+ checked={!!property.partnershipPortfolio && !exclusivityLocksSharing}
+ disabled={!isEditing || exclusivityLocksSharing}
+ onCheckedChange={(checked) => setProperty(prev => prev ? { ...prev, partnershipPortfolio: checked } : prev)}
+ />
+ </div>
+ </div>
+ );
+ })()}
  </div>
  </>
  )}
