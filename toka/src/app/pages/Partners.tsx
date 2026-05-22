@@ -1,5 +1,4 @@
 import { useState, useEffect, useMemo } from "react";
-import { useNavigate } from "react-router";
 import {
  Building2,
  MapPin,
@@ -26,6 +25,7 @@ import { useFocusMode } from "../context/FocusModeContext";
 import { getCompany } from "../services/auth.service";
 import { usePermissionsContext } from "../../lib/permissions/PermissionsContext";
 import { NovoParceiroModal, GerenciarAcordoModal } from "../components/PartnerModals";
+import { SharedPortfolioModal } from "../components/SharedPortfolioModal";
 
 interface PartnerUI extends Partnership {
  name: string;
@@ -38,8 +38,17 @@ interface PartnerUI extends Partnership {
 const ALL_TYPES: PartnershipType[] = ['partner', 'franchise'];
 const ALL_STATUSES: PartnershipStatus[] = ['active', 'pending', 'inactive'];
 
+// Resume a regra de comissão do acordo. Prefere o modelo estruturado
+// (commission_model); cai para o campo legado commission_split.
+function formatCommissionRule(partner: Partnership): string {
+ const cm = partner.financial_config?.commission_model;
+ if (cm && (cm.owner_company_pct || cm.closing_company_pct)) {
+ return `${cm.owner_company_pct}/${cm.closing_company_pct}`;
+ }
+ return partner.financial_config?.commission_split || 'N/A';
+}
+
 export function Partners() {
- const navigate = useNavigate();
  const { focusMode } = useFocusMode();
  const { can } = usePermissionsContext();
  const { user } = useAuth();
@@ -56,11 +65,41 @@ export function Partners() {
  const [statusFilter, setStatusFilter] = useState<Set<PartnershipStatus>>(new Set(ALL_STATUSES));
  const [novoOpen, setNovoOpen] = useState(false);
  const [acordoPartner, setAcordoPartner] = useState<PartnerUI | null>(null);
+ const [portfolioPartner, setPortfolioPartner] = useState<PartnerUI | null>(null);
  const [actingInviteId, setActingInviteId] = useState<string | null>(null);
+ // Contagem de imóveis compartilhados por parceria — carregada de forma
+ // lazy (apenas para acordos ativos) já que o backend só expõe a lista
+ // completa, não um agregado.
+ const [sharedCounts, setSharedCounts] = useState<Record<string, number>>({});
 
  useEffect(() => {
  loadPartners();
  }, []);
+
+ // Carrega a contagem de imóveis compartilhados das parcerias ativas.
+ // Tolerante a falha individual — uma parceria sem portfólio acessível
+ // simplesmente fica em 0.
+ useEffect(() => {
+ const active = partners.filter(p => p.status === 'active');
+ if (active.length === 0) return;
+ let cancelled = false;
+ (async () => {
+ const entries = await Promise.all(
+ active.map(async (p) => {
+ try {
+ const props = await partnershipService.getSharedPortfolio(p.id);
+ return [p.id, Array.isArray(props) ? props.length : 0] as const;
+ } catch {
+ return [p.id, 0] as const;
+ }
+ }),
+ );
+ if (!cancelled) {
+ setSharedCounts((prev) => ({ ...prev, ...Object.fromEntries(entries) }));
+ }
+ })();
+ return () => { cancelled = true; };
+ }, [partners]);
 
  const loadPartners = async () => {
  try {
@@ -286,7 +325,7 @@ export function Partners() {
  </div>
  <div className="mt-4">
  <p className="text-muted-foreground text-sm font-medium">Imóveis Compartilhados</p>
- <h3 className="text-2xl font-bold text-foreground mt-1">{partners.reduce((acc, p) => acc + p.sharedProperties, 0)}</h3>
+ <h3 className="text-2xl font-bold text-foreground mt-1">{Object.values(sharedCounts).reduce((acc, n) => acc + n, 0)}</h3>
  </div>
  </div>
  <div className="bg-card p-6 rounded-2xl border border-border shadow-sm">
@@ -424,11 +463,13 @@ export function Partners() {
  <div className="space-y-3">
  <div className="flex items-center justify-between text-sm">
  <span className="text-muted-foreground flex items-center gap-2"><Share2 className="w-4 h-4 text-muted-foreground"/> Imóveis em Rede</span>
- <span className="font-semibold text-foreground">{partner.sharedProperties}</span>
+ <span className="font-semibold text-foreground">
+ {partner.status === 'active' ? (sharedCounts[partner.id] ?? '—') : '—'}
+ </span>
  </div>
  <div className="flex items-center justify-between text-sm">
  <span className="text-muted-foreground flex items-center gap-2"><Percent className="w-4 h-4 text-muted-foreground"/> Regra Financeira</span>
- <span className="font-semibold text-foreground">{partner.financial_config?.commission_split || 'N/A'}</span>
+ <span className="font-semibold text-foreground">{formatCommissionRule(partner)}</span>
  </div>
  <div className="flex items-center justify-between text-sm">
  <span className="text-muted-foreground flex items-center gap-2"><Users className="w-4 h-4 text-muted-foreground"/> Corretores</span>
@@ -438,7 +479,13 @@ export function Partners() {
  </div>
 
  <div className="mt-auto p-4 bg-muted border-t border-border flex gap-3">
- <Button variant="outline" className="flex-1" onClick={() => navigate('/imoveis')}>
+ <Button
+ variant="outline"
+ className="flex-1"
+ disabled={partner.status !== 'active'}
+ title={partner.status !== 'active' ? 'Disponível apenas para parcerias ativas' : undefined}
+ onClick={() => setPortfolioPartner(partner)}
+ >
  Ver Portfólio
  </Button>
  {canManage && (
@@ -467,6 +514,14 @@ export function Partners() {
  canEdit={canManage}
  onClose={() => setAcordoPartner(null)}
  onUpdated={loadPartners}
+ />
+ )}
+
+ {portfolioPartner && (
+ <SharedPortfolioModal
+ partnershipId={portfolioPartner.id}
+ partnerName={portfolioPartner.name}
+ onClose={() => setPortfolioPartner(null)}
  />
  )}
  </div>

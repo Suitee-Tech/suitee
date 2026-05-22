@@ -14,6 +14,8 @@ import { propertyService } from "../services/property.service";
 import { formatCurrencyBRL0, formatMoneyBR0, parseMoneyBR0 } from "../utils/format";
 import { formatCep, parseCep } from "../utils/masks";
 import { toast } from "sonner";
+import { MapPinPicker } from "./MapPinPicker";
+import { Switch } from "./ui/switch";
 
 interface PropertyModalProps {
  isOpen: boolean;
@@ -72,6 +74,8 @@ export function PropertyModal({ isOpen, onClose, property }: PropertyModalProps)
  capturingBrokers: property.capturingBrokers || [],
  availableFor: property.availableFor || ['sale'],
  intermediationContractId: property.intermediationContractId || '',
+ captureExclusivity: property.captureExclusivity || 'open',
+ partnershipPortfolio: property.partnershipPortfolio ?? false,
  } : {
  title: "",
  address: { street: "", number: "", complement: "", neighborhood: "", city: "", state: "", stateCode: "", postalCode: "", country: "Brasil", countryCode: "BR" },
@@ -94,6 +98,8 @@ export function PropertyModal({ isOpen, onClose, property }: PropertyModalProps)
  capturingBrokers: user ? [{ id: user.id, role: "captador" }] : [],
  availableFor: ['sale'],
  intermediationContractId: '',
+ captureExclusivity: 'open',
+ partnershipPortfolio: false,
  }
  });
 
@@ -115,6 +121,14 @@ export function PropertyModal({ isOpen, onClose, property }: PropertyModalProps)
  const price = watch("price");
  const condominiumFee = watch("condominiumFee");
  const propertyTax = watch("propertyTax");
+ const addressForGeocode = watch("address");
+ const latitude = watch("address.latitude");
+ const longitude = watch("address.longitude");
+ const captureExclusivity = watch("captureExclusivity");
+ const partnershipPortfolio = watch("partnershipPortfolio");
+ // Regra do backend (400): imóvel exclusivo não pode ir ao portfólio
+ // compartilhado. Espelhamos client-side desabilitando o toggle.
+ const exclusivityLocksSharing = captureExclusivity === "exclusive";
  const postalCodeField = register("address.postalCode", { required: "CEP é obrigatório" });
  const priceField = register("price", { min: 0 });
  const condominiumFeeField = register("condominiumFee", { min: 0 });
@@ -289,6 +303,27 @@ export function PropertyModal({ isOpen, onClose, property }: PropertyModalProps)
  placeholder="CEP"
  />
  </div>
+ </div>
+ {/* Phase 4 — seletor de localização no mapa */}
+ <div className="mt-3">
+ <label className="flex items-center gap-2 text-xs font-bold text-foreground mb-2">
+ <MapPin className="w-3.5 h-3.5 text-muted-foreground" /> Localização no mapa
+ </label>
+ <MapPinPicker
+ latitude={latitude}
+ longitude={longitude}
+ onChange={({ latitude: lat, longitude: lng }) => {
+ setValue("address.latitude", lat, { shouldDirty: true });
+ setValue("address.longitude", lng, { shouldDirty: true });
+ }}
+ addressQuery={[
+ addressForGeocode?.street,
+ addressForGeocode?.number,
+ addressForGeocode?.neighborhood,
+ addressForGeocode?.city,
+ addressForGeocode?.stateCode,
+ ].filter(Boolean).join(", ")}
+ />
  </div>
  </div>
 
@@ -492,11 +527,72 @@ export function PropertyModal({ isOpen, onClose, property }: PropertyModalProps)
  <label className="flex items-center gap-2 text-sm font-bold text-foreground mb-2">
  Contrato de Intermediação (ID/Ref)
  </label>
- <input 
+ <input
  {...register("intermediationContractId")}
  className="w-full bg-muted border border-border text-foreground text-sm rounded-xl px-4 py-3 outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-all font-medium"
  placeholder="Ex: ADM-2024-001"
  />
+ </div>
+
+ {/* Phase 5 — Exclusividade da captação */}
+ <div className="md:col-span-2">
+ <label className="block text-sm font-bold text-foreground mb-2">
+ Exclusividade da Captação
+ </label>
+ <div className="grid grid-cols-2 gap-2">
+ {([
+ { value: "open" as const, label: "Aberta", hint: "Outras imobiliárias podem captar" },
+ { value: "exclusive" as const, label: "Exclusiva", hint: "Captação exclusiva desta imobiliária" },
+ ]).map((opt) => (
+ <button
+ key={opt.value}
+ type="button"
+ onClick={() => {
+ setValue("captureExclusivity", opt.value, { shouldDirty: true });
+ // Imóvel exclusivo não pode ir ao portfólio compartilhado.
+ if (opt.value === "exclusive") {
+ setValue("partnershipPortfolio", false, { shouldDirty: true });
+ }
+ }}
+ className={clsx(
+ "px-3 py-2.5 rounded-xl border text-left transition-all",
+ captureExclusivity === opt.value
+ ? "bg-primary-50 border-primary-300 ring-2 ring-primary-600/20"
+ : "bg-muted border-border hover:bg-muted/70"
+ )}
+ >
+ <span className="block text-sm font-bold text-foreground">{opt.label}</span>
+ <span className="block text-[11px] text-muted-foreground mt-0.5">{opt.hint}</span>
+ </button>
+ ))}
+ </div>
+ </div>
+
+ {/* Phase 5 — Compartilhar com parceiros */}
+ <div className="md:col-span-2">
+ <div className={clsx(
+ "flex items-start justify-between gap-4 p-4 rounded-xl border",
+ exclusivityLocksSharing ? "bg-muted/50 border-border" : "bg-muted border-border"
+ )}>
+ <div className="min-w-0">
+ <label htmlFor="partnership-portfolio-toggle" className="text-sm font-bold text-foreground">
+ Compartilhar com parceiros
+ </label>
+ <p className="text-[11px] text-muted-foreground mt-0.5">
+ {exclusivityLocksSharing
+ ? "Indisponível: imóveis com captação exclusiva não podem ser compartilhados."
+ : "Exibe este imóvel no portfólio compartilhado das imobiliárias parceiras."}
+ </p>
+ </div>
+ <Switch
+ id="partnership-portfolio-toggle"
+ checked={!!partnershipPortfolio && !exclusivityLocksSharing}
+ disabled={exclusivityLocksSharing}
+ onCheckedChange={(checked) =>
+ setValue("partnershipPortfolio", checked, { shouldDirty: true })
+ }
+ />
+ </div>
  </div>
 
  {/* Owners */}
