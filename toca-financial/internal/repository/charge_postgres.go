@@ -83,6 +83,38 @@ func (r *chargePostgresRepository) GetBySourceEventID(ctx context.Context, tenan
 	return &c, nil
 }
 
+// GetByAbacateCheckoutID resolves the charge whose Abacate Pay checkout — the
+// current one or a superseded (reissued) one — matches checkoutID. Used by the
+// payment webhook, which carries no tenant context: an Abacate checkout id is
+// globally unique. Returns (nil, nil) when nothing matches.
+//
+// This method is intentionally not on charge.RepositoryInterface; callers reach
+// it via an optional interface assertion so existing repository mocks are
+// unaffected.
+func (r *chargePostgresRepository) GetByAbacateCheckoutID(ctx context.Context, checkoutID string) (*charge.Charge, error) {
+	if checkoutID == "" {
+		return nil, nil
+	}
+	var metadata []byte
+	err := r.db.QueryRowContext(ctx, `
+		SELECT metadata FROM financial.charges
+		WHERE deleted_at IS NULL
+		  AND ( (metadata->>'abacate_checkout_id') = $1
+		        OR (metadata->'prior_checkout_ids') @> to_jsonb($1::text) )
+		LIMIT 1`, checkoutID).Scan(&metadata)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("charge lookup by abacate_checkout_id failed: %w", err)
+	}
+	var c charge.Charge
+	if err := json.Unmarshal(metadata, &c); err != nil {
+		return nil, err
+	}
+	return &c, nil
+}
+
 func (r *chargePostgresRepository) Update(ctx context.Context, c *charge.Charge) error {
 	c.UpdatedAt = time.Now()
 	metadata, _ := json.Marshal(c)

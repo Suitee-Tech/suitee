@@ -365,6 +365,11 @@ func (h *ChargeHandler) Update(c *gin.Context) {
 		return
 	}
 
+	// Capture pre-edit values to decide whether the hosted checkout must be
+	// reissued (amount and due date are what the payment link encodes).
+	oldAmountCents := existing.Amount.Cents()
+	oldDueDate := existing.DueDate
+
 	if req.Description != "" {
 		existing.Description = req.Description
 	}
@@ -396,6 +401,19 @@ func (h *ChargeHandler) Update(c *gin.Context) {
 		log.Error("failed to update charge", "error", err)
 		response.InternalServerError(c, err.Error())
 		return
+	}
+
+	// When an unpaid charge's amount or due date changed, the hosted checkout
+	// no longer matches — reissue it so the payer gets a correct payment link.
+	amountChanged := existing.Amount.Cents() != oldAmountCents
+	dueChanged := req.DueDate != nil && !existing.DueDate.Equal(oldDueDate)
+	reissuable := existing.Status == charge.StatusPending || existing.Status == charge.StatusOverdue
+	if reissuable && (amountChanged || dueChanged) {
+		if updated, rerr := h.service.ReissueCheckout(ctx, tenantID, id); rerr != nil {
+			log.Warn("charge updated but checkout reissue failed", "error", rerr)
+		} else if updated != nil {
+			existing = updated
+		}
 	}
 
 	log.Info("charge updated successfully")
