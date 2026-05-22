@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { AlertCircle, Building2, Handshake, History, Loader2, MapPin, Percent, Search, Share2, ShieldCheck } from "lucide-react";
+import { AlertCircle, Building2, Handshake, History, Loader2, MapPin, Percent, Search, Share2, ShieldCheck, X } from "lucide-react";
 import { toast } from "sonner";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "./ui/sheet";
 import { Button } from "./ui/button";
@@ -51,6 +51,16 @@ const ROYALTY_BASE_OPTIONS: { value: RoyaltyBase; label: string }[] = [
   { value: "gross_commission", label: "Comissão bruta" },
   { value: "net_commission", label: "Comissão líquida" },
   { value: "revenue", label: "Receita" },
+];
+
+// Tipos de imóvel que a imobiliária pode escolher compartilhar — autonomia
+// sobre o escopo do portfólio compartilhado. Os valores espelham
+// Property.property_type no backend.
+const PROPERTY_TYPE_OPTIONS: { value: string; label: string }[] = [
+  { value: "apartment", label: "Apartamento" },
+  { value: "house", label: "Casa" },
+  { value: "land", label: "Terreno" },
+  { value: "commercial", label: "Comercial" },
 ];
 
 function LabeledInput({
@@ -332,7 +342,27 @@ export function GerenciarAcordoModal({ partnership, partnerName, canEdit, onClos
     ...(partnership.sharing_config ?? {}),
   }));
   const [permissions, setPermissions] = useState<Permission[]>(partnership.permissions ?? []);
+  const [regionInput, setRegionInput] = useState("");
   const auditLogs = partnership.audit_logs ?? [];
+
+  const toggleSharedType = (value: string) =>
+    setSharing((s) => ({
+      ...s,
+      shared_property_types: s.shared_property_types.includes(value)
+        ? s.shared_property_types.filter((t) => t !== value)
+        : [...s.shared_property_types, value],
+    }));
+
+  const addRegion = () => {
+    const v = regionInput.trim();
+    if (v && !sharing.shared_regions.includes(v)) {
+      setSharing((s) => ({ ...s, shared_regions: [...s.shared_regions, v] }));
+    }
+    setRegionInput("");
+  };
+
+  const removeRegion = (region: string) =>
+    setSharing((s) => ({ ...s, shared_regions: s.shared_regions.filter((r) => r !== region) }));
 
   const commissionModel = config.commission_model ?? { owner_company_pct: 0, closing_company_pct: 0 };
   const commissionSum = (Number(commissionModel.owner_company_pct) || 0) + (Number(commissionModel.closing_company_pct) || 0);
@@ -478,6 +508,64 @@ export function GerenciarAcordoModal({ partnership, partnerName, canEdit, onClos
                   onCheckedChange={(v) => setSharing((s) => ({ ...s, allow_co_brokering: v }))}
                 />
               </div>
+            </div>
+
+            {/* Tipos de imóvel compartilhados — a imobiliária escolhe o
+                escopo do que expõe ao parceiro (autonomia). */}
+            <div className="mt-3">
+              <p className="text-xs font-medium text-foreground mb-1">Tipos de imóvel compartilhados</p>
+              <p className="text-[11px] text-muted-foreground mb-2">Nenhum selecionado = todos os tipos são compartilhados.</p>
+              <div className="flex flex-wrap gap-1.5">
+                {PROPERTY_TYPE_OPTIONS.map((opt) => {
+                  const active = sharing.shared_property_types.includes(opt.value);
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      disabled={!canEdit}
+                      onClick={() => toggleSharedType(opt.value)}
+                      className={
+                        "px-2.5 py-1 rounded-lg text-xs font-medium border transition-all disabled:opacity-60 disabled:cursor-not-allowed " +
+                        (active
+                          ? "bg-primary-50 border-primary-300 text-primary-700"
+                          : "bg-card border-border text-muted-foreground hover:bg-muted")
+                      }
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Regiões compartilhadas */}
+            <div className="mt-3">
+              <p className="text-xs font-medium text-foreground mb-1">Regiões compartilhadas</p>
+              <p className="text-[11px] text-muted-foreground mb-2">Cidade ou bairro. Vazio = todas as regiões.</p>
+              {sharing.shared_regions.length > 0 && (
+                <div className="flex flex-wrap gap-1.5 mb-2">
+                  {sharing.shared_regions.map((region) => (
+                    <span key={region} className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-xs bg-muted text-foreground">
+                      {region}
+                      {canEdit && (
+                        <button type="button" onClick={() => removeRegion(region)} aria-label={`Remover ${region}`}>
+                          <X className="w-3 h-3" />
+                        </button>
+                      )}
+                    </span>
+                  ))}
+                </div>
+              )}
+              {canEdit && (
+                <input
+                  type="text"
+                  value={regionInput}
+                  onChange={(e) => setRegionInput(e.target.value)}
+                  onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); addRegion(); } }}
+                  placeholder="Digite uma região e pressione Enter"
+                  className="w-full px-3 py-2 bg-card border border-border rounded-xl text-sm focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none transition-all"
+                />
+              )}
             </div>
           </div>
 
