@@ -78,6 +78,18 @@ var (
 	ErrPartiesPending      = errors.New("required parties have incomplete data (name, email or document missing)")
 	ErrSpouseMissing       = errors.New("spouse required before advancing")
 	ErrApprovalRequired    = errors.New("deal value exceeds approval threshold — requires deals:approve permission")
+
+	// ErrCrossTenantResourceDenied is returned by Create/CreateWithParties
+	// when a deal references a property or lead owned by ANOTHER tenant and
+	// the co-brokering pre-conditions are not met: no active partnership, the
+	// partnership does not grant the relevant shared scope, or its
+	// SharingConfig.AllowCoBrokering is false. The handler maps it to 403.
+	ErrCrossTenantResourceDenied = errors.New("cross-tenant resource not operable: no active co-brokering partnership grants access")
+
+	// ErrSharedContentOperateDenied is returned when the cross-tenant branch
+	// is taken but the caller lacks the `shared_content:operate` permission.
+	// The handler maps it to 403.
+	ErrSharedContentOperateDenied = errors.New("permission denied: shared_content:operate required to start a deal with a partner-shared resource")
 )
 
 // approvalThresholdBRL é lido uma única vez no init() para evitar parsing
@@ -132,6 +144,26 @@ type DealService struct {
 	commClient      *clients.CommClient
 	leadHydrator    PartyLeadHydrator
 	signerSyncer    DealSignerSyncer
+	crossRepo       CrossTenantLookup
+}
+
+// CrossTenantLookup is the subset of repository.CrossTenantRepository the deal
+// service needs to authorize a co-brokering deal against a partner-shared
+// resource. Declared as an interface here so tests can inject a fake without
+// importing the repository package.
+type CrossTenantLookup interface {
+	PropertyOwnerTenant(ctx context.Context, propertyID string) (string, error)
+	LeadOwnerTenant(ctx context.Context, leadID string) (string, error)
+	ActivePartnershipBetween(ctx context.Context, companyA, companyB string) (*repository.CrossPartnership, error)
+}
+
+// WithCrossRepo wires the cross-schema lookup used to authorize co-brokering
+// deals (a deal opened against a property/lead owned by a partner company).
+// Optional — when nil, Create rejects any cross-tenant resource exactly as it
+// did before this feature (the pre-existing "invalid X for tenant" path).
+func (s *DealService) WithCrossRepo(c CrossTenantLookup) *DealService {
+	s.crossRepo = c
+	return s
 }
 
 func NewDealService(repo deal.Repository, propertyRepo PropertyRepository, leadRepo LeadRepository, eventBus events.EventBus, storageService storage.Service) *DealService {
@@ -309,6 +341,81 @@ type PartyProfileHints struct {
 	AccountID string
 }
 
+// coBrokeringDecision is the outcome of the cross-tenant resource check.
+type coBrokeringDecision struct {
+	coBrokering     bool
+	sourceCompanyID string
+}
+
+// errCrossRepoUnavailable is an INTERNAL sentinel: the cross-schema repo is
+// not wired (tests, or a deployment without the feature). Callers treat it as
+// "cannot authorize cross-tenant" and fall back to the pre-existing
+// "invalid X for tenant" rejection — preserving the original security gate.
+var errCrossRepoUnavailable = errors.New("cross-tenant lookup not configured")
+
+// authorizeCrossTenantProperty checks a property that does not belong to the
+// caller tenant. It returns a decision with coBrokering=true when an active
+// partnership between the two companies grants the shared_portfolio scope and
+// AllowCoBrokering is on; otherwise it returns ErrCrossTenantResourceDenied.
+//
+// allowOperate carries the caller's `shared_content:operate` permission — when
+// the cross-tenant branch is genuinely taken but allowOperate is false, the
+// call is rejected with ErrSharedContentOperateDenied.
+func (s *DealService) authorizeCrossTenantProperty(ctx context.Context, propertyID, callerTenantID string, allowOperate bool) (coBrokeringDecision, error) {
+	if s.crossRepo == nil {
+		return coBrokeringDecision{}, errCrossRepoUnavailable
+	}
+	ownerTenant, err := s.crossRepo.PropertyOwnerTenant(ctx, propertyID)
+	if err != nil || ownerTenant == "" {
+		// Property genuinely does not exist anywhere — fall back to the
+		// legacy "invalid property_id" rejection.
+		return coBrokeringDecision{}, errCrossRepoUnavailable
+	}
+	if ownerTenant == callerTenantID {
+		// Same tenant after all (property repo just didn't surface it) —
+		// not a cross-company deal.
+		return coBrokeringDecision{}, nil
+	}
+	p, err := s.crossRepo.ActivePartnershipBetween(ctx, callerTenantID, ownerTenant)
+	if err != nil {
+		return coBrokeringDecision{}, err
+	}
+	if p == nil || !p.GrantsScope("shared_portfolio") || !p.Sharing.AllowCoBrokering {
+		return coBrokeringDecision{}, ErrCrossTenantResourceDenied
+	}
+	if !allowOperate {
+		return coBrokeringDecision{}, ErrSharedContentOperateDenied
+	}
+	return coBrokeringDecision{coBrokering: true, sourceCompanyID: ownerTenant}, nil
+}
+
+// authorizeCrossTenantLead is the lead-shared counterpart of
+// authorizeCrossTenantProperty: it requires the partnership to grant the
+// `leads` scope (instead of shared_portfolio).
+func (s *DealService) authorizeCrossTenantLead(ctx context.Context, leadID, callerTenantID string, allowOperate bool) (coBrokeringDecision, error) {
+	if s.crossRepo == nil {
+		return coBrokeringDecision{}, errCrossRepoUnavailable
+	}
+	ownerTenant, err := s.crossRepo.LeadOwnerTenant(ctx, leadID)
+	if err != nil || ownerTenant == "" {
+		return coBrokeringDecision{}, errCrossRepoUnavailable
+	}
+	if ownerTenant == callerTenantID {
+		return coBrokeringDecision{}, nil
+	}
+	p, err := s.crossRepo.ActivePartnershipBetween(ctx, callerTenantID, ownerTenant)
+	if err != nil {
+		return coBrokeringDecision{}, err
+	}
+	if p == nil || !p.GrantsScope("leads") || !p.Sharing.AllowCoBrokering {
+		return coBrokeringDecision{}, ErrCrossTenantResourceDenied
+	}
+	if !allowOperate {
+		return coBrokeringDecision{}, ErrSharedContentOperateDenied
+	}
+	return coBrokeringDecision{coBrokering: true, sourceCompanyID: ownerTenant}, nil
+}
+
 func (s *DealService) Create(
 	ctx context.Context,
 	dealType deal.Type,
@@ -317,18 +424,37 @@ func (s *DealService) Create(
 	tenantID string,
 	customerName, customerEmail, customerAccountID, customerRole string,
 	ownerHints PartyProfileHints,
+	allowCrossTenantOperate bool,
 ) (*deal.Deal, error) {
 	// Cross-tenant validation gate. Without this, a tenant could create a deal
 	// referencing a property or lead that belongs to a different tenant by
 	// passing a forged ID — a real risk because Deal stores foreign IDs as
 	// plain strings (not FKs to a single shared schema).
 	//
+	// When a property/lead does NOT belong to the caller tenant the deal is
+	// rejected UNLESS an active co-brokering partnership grants access — in
+	// which case the deal is flagged CoBrokering and SourceCompanyID is set.
+	//
 	// We validate eagerly (before deal.New) so domain validation errors only
 	// surface for genuinely well-formed requests. Repos may be nil in tests;
 	// when nil we skip — production wiring always passes them.
+	coBrokering := false
+	sourceCompanyID := ""
 	if s.propertyRepo != nil && strings.TrimSpace(propertyID) != "" {
 		if _, err := s.propertyRepo.GetSummaryByID(ctx, tenantID, propertyID, dealType); err != nil {
-			return nil, fmt.Errorf("invalid property_id for tenant: %w", err)
+			// Property is not in the caller tenant — allow only if a
+			// co-brokering partnership authorizes it.
+			decision, authErr := s.authorizeCrossTenantProperty(ctx, strings.TrimSpace(propertyID), tenantID, allowCrossTenantOperate)
+			if authErr != nil {
+				if errors.Is(authErr, ErrCrossTenantResourceDenied) || errors.Is(authErr, ErrSharedContentOperateDenied) {
+					return nil, authErr
+				}
+				return nil, fmt.Errorf("invalid property_id for tenant: %w", err)
+			}
+			if decision.coBrokering {
+				coBrokering = true
+				sourceCompanyID = decision.sourceCompanyID
+			}
 		}
 	}
 	if s.leadRepo != nil {
@@ -348,6 +474,26 @@ func (s *DealService) Create(
 				return fmt.Errorf("validating %s: %w", label, err)
 			}
 			if !ok {
+				// Lead is not in the caller tenant. The lead-shared
+				// co-brokering path applies only to the lead_id itself —
+				// owner/customer leads are deal-local and must belong to
+				// the caller. So only lead_id gets the partnership check.
+				if label == "lead_id" {
+					decision, authErr := s.authorizeCrossTenantLead(ctx, id, tenantID, allowCrossTenantOperate)
+					if authErr != nil {
+						if errors.Is(authErr, ErrCrossTenantResourceDenied) || errors.Is(authErr, ErrSharedContentOperateDenied) {
+							return authErr
+						}
+						return fmt.Errorf("invalid %s for tenant: lead %s not found", label, id)
+					}
+					if decision.coBrokering {
+						coBrokering = true
+						if sourceCompanyID == "" {
+							sourceCompanyID = decision.sourceCompanyID
+						}
+					}
+					return nil
+				}
 				return fmt.Errorf("invalid %s for tenant: lead %s not found", label, id)
 			}
 			return nil
@@ -366,6 +512,10 @@ func (s *DealService) Create(
 	d, err := deal.New(dealType, propertyID, ownerID, customerID, brokerID, value, tenantID)
 	if err != nil {
 		return nil, err
+	}
+	if coBrokering {
+		d.CoBrokering = true
+		d.SourceCompanyID = sourceCompanyID
 	}
 
 	// Override lead ID if explicitly provided (e.g., after lead/customer separation)
@@ -456,6 +606,8 @@ func (s *DealService) Create(
 			log.Printf("WARN: failed to enqueue deal.created event for deal=%s: %v", d.ID, err)
 		}
 	}
+	// Cross-company co-brokering deal — notify the resource owner company.
+	s.publishPartnerDealInitiated(ctx, d, leadID)
 	audit.Record(ctx, audit.Entry{
 		Action:     "create",
 		EntityType: "Deal",
@@ -470,6 +622,41 @@ func (s *DealService) Create(
 	})
 
 	return d, nil
+}
+
+// publishPartnerDealInitiated emits partner.deal_initiated when a deal was
+// opened against a partner-shared resource (CoBrokering=true). Best-effort —
+// a publish failure is logged but never fails deal creation. resourceLeadID is
+// the lead_id supplied to Create; when it differs from the deal's own
+// owner/customer leads it identifies the shared lead the deal started from.
+func (s *DealService) publishPartnerDealInitiated(ctx context.Context, d *deal.Deal, resourceLeadID string) {
+	if s.eventBus == nil || d == nil || !d.CoBrokering {
+		return
+	}
+	// The shared resource is the property when the deal carries one,
+	// otherwise the shared lead.
+	resourceType := "property"
+	resourceID := d.PropertyID
+	if strings.TrimSpace(resourceID) == "" {
+		resourceType = "lead"
+		resourceID = strings.TrimSpace(resourceLeadID)
+		if resourceID == "" {
+			resourceID = d.LeadID
+		}
+	}
+	evt := contracts.PartnerDealInitiatedEvent{
+		Data: contracts.PartnerDealInitiatedEventPayload{
+			DealID:            d.ID,
+			ResourceType:      resourceType,
+			ResourceID:        resourceID,
+			InitiatorTenantID: d.TenantID,
+			OwnerTenantID:     d.SourceCompanyID,
+			CreatedAt:         time.Now().UTC().Format(time.RFC3339),
+		},
+	}
+	if err := s.eventBus.PublishReliable(ctx, evt); err != nil {
+		log.Printf("WARN: failed to enqueue partner.deal_initiated event for deal=%s: %v", d.ID, err)
+	}
 }
 
 func findPartyIndexByID(parties []deal.Party, partyID string) int {
@@ -576,10 +763,35 @@ func (s *DealService) CreateWithParties(
 	tenantID string,
 	parties []deal.Party,
 	ownerHints PartyProfileHints,
+	allowCrossTenantOperate bool,
 ) (*deal.Deal, error) {
+	// Cross-company co-brokering check for the property the deal carries.
+	// CreateWithParties historically skipped the cross-tenant property gate;
+	// here we only ACT on it when the property is genuinely owned by another
+	// tenant — same-tenant deals are unaffected. crossRepo nil → skip (tests).
+	coBrokering := false
+	sourceCompanyID := ""
+	if s.crossRepo != nil && strings.TrimSpace(propertyID) != "" {
+		ownerTenant, lookupErr := s.crossRepo.PropertyOwnerTenant(ctx, strings.TrimSpace(propertyID))
+		if lookupErr == nil && ownerTenant != "" && ownerTenant != tenantID {
+			decision, authErr := s.authorizeCrossTenantProperty(ctx, strings.TrimSpace(propertyID), tenantID, allowCrossTenantOperate)
+			if authErr != nil {
+				return nil, authErr
+			}
+			if decision.coBrokering {
+				coBrokering = true
+				sourceCompanyID = decision.sourceCompanyID
+			}
+		}
+	}
+
 	d, err := deal.New(dealType, propertyID, ownerID, customerID, brokerID, value, tenantID)
 	if err != nil {
 		return nil, err
+	}
+	if coBrokering {
+		d.CoBrokering = true
+		d.SourceCompanyID = sourceCompanyID
 	}
 
 	if leadID != "" {
@@ -675,6 +887,8 @@ func (s *DealService) CreateWithParties(
 			log.Printf("WARN: failed to enqueue deal.created event for deal=%s: %v", d.ID, err)
 		}
 	}
+	// Cross-company co-brokering deal — notify the resource owner company.
+	s.publishPartnerDealInitiated(ctx, d, leadID)
 	audit.Record(ctx, audit.Entry{
 		Action:     "create",
 		EntityType: "Deal",

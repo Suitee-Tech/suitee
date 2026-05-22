@@ -43,6 +43,9 @@ import { getVideoEmbedUrl } from "../services/video-platform";
 import { getAvatarThumbUrl } from "../lib/media";
 
 import { Can } from "../../lib/permissions/Can";
+import { usePermissionsContext } from "../../lib/permissions/PermissionsContext";
+import { SharedBadge } from "../components/SharedBadge";
+import { EsteiraDealModal } from "../components/EsteiraDealModal";
 
 const getStatusColor = (status: PropertyStatus) => {
  switch (status) {
@@ -88,6 +91,10 @@ export function PropertyDetails() {
  const navigate = useNavigate();
  const { properties, leads, deals, updatePropertyStatus, updateProperty, agents, auditLog } = useCRM();
  const { user } = useAuth();
+ const { can } = usePermissionsContext();
+
+ // Onda 9 — fluxo "Iniciar negócio" para imóvel compartilhado (co-corretagem).
+ const [isCreatingDeal, setIsCreatingDeal] = useState(false);
 
  // Phase 4.3 — deals tied to this property (any stage). Used for the
  // "Negócios em andamento" card. Filtering via the in-memory CRM state
@@ -513,8 +520,11 @@ export function PropertyDetails() {
  </div>
  ) : (
  <>
- <div className="mb-2 flex items-center justify-between">
+ <div className="mb-2 flex flex-wrap items-center gap-2">
  <span className="text-sm font-bold text-primary-600 uppercase tracking-wider bg-primary-50 px-2.5 py-1 rounded-md">{property.type}</span>
+ {property.sharedFrom && (
+ <SharedBadge companyName={property.sharedFrom.companyName} size="md" />
+ )}
  </div>
 
  <h1 className="text-3xl sm:text-4xl font-bold text-foreground leading-tight mb-4 tracking-tight">
@@ -554,13 +564,25 @@ export function PropertyDetails() {
  </div>
  </div>
 
- <div className="mt-auto pt-6 border-t border-border flex items-center justify-between">
+ <div className="mt-auto pt-6 border-t border-border flex flex-wrap items-end justify-between gap-3">
  <div>
  <p className="text-xs font-bold text-muted-foreground uppercase tracking-wider mb-1">Valor de Venda</p>
  <div className="text-3xl sm:text-4xl font-black text-foreground tracking-tight">
  {formatCurrency(property.price)}
  </div>
  </div>
+ {/* Onda 9 — imóvel compartilhado: inicia negócio de co-corretagem.
+     Habilitado por `shared_content:operate`. A imobiliária dona é
+     notificada pelo backend ao criar o negócio. */}
+ {property.sharedFrom && (
+ <Button
+ onClick={() => setIsCreatingDeal(true)}
+ disabled={!can('shared_content:operate')}
+ title={!can('shared_content:operate') ? 'Sem permissão para operar conteúdo compartilhado' : undefined}
+ >
+ <Briefcase className="w-4 h-4" /> Iniciar negócio
+ </Button>
+ )}
  </div>
  </>
  )}
@@ -1288,6 +1310,18 @@ export function PropertyDetails() {
 
  </div>
  </div>
+
+ {/* Onda 9 — modal de criação de negócio para imóvel compartilhado.
+     O EsteiraDealModal detecta o `sharedFrom` e exibe a nota de
+     co-corretagem (divisão de comissão + aviso de notificação). */}
+ {isCreatingDeal && property && (
+ <EsteiraDealModal
+ open={isCreatingDeal}
+ onClose={() => setIsCreatingDeal(false)}
+ initialPropertyId={property.id}
+ onSuccess={() => setIsCreatingDeal(false)}
+ />
+ )}
  </div>
  );
 }

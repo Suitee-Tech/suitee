@@ -397,3 +397,34 @@ func (h *PartnershipHandler) SharedPortfolio(c *gin.Context) {
 
 	response.Success(c, "Shared portfolio retrieved successfully", props)
 }
+
+// AllSharedProperties godoc
+// @Summary      List all partner-shared properties
+// @Description  Aggregates the shared portfolio across every ACTIVE partnership the caller participates in (and that grants shared_portfolio view). Each property is privacy-projected; the response carries the originating partnership id and source company id.
+// @Tags         partnerships
+// @Accept       json
+// @Produce      json
+// @Security     BearerAuth
+// @Success      200  {object}  response.Response{data=[]service.SharedProperty}
+// @Failure      403  {object}  response.Response
+// @Failure      500  {object}  response.Response
+// @Router       /partnerships/shared/properties [get]
+func (h *PartnershipHandler) AllSharedProperties(c *gin.Context) {
+	tenantID := c.GetString("tenant_id")
+	if tenantID == "" {
+		response.Unauthorized(c, "tenant_id not found in context")
+		return
+	}
+
+	props, err := h.service.AllSharedPropertiesForCompany(c.Request.Context(), tenantID)
+	if err != nil {
+		if err.Error() == "access denied" {
+			response.Forbidden(c, err.Error())
+			return
+		}
+		response.InternalServerError(c, err.Error())
+		return
+	}
+
+	response.Success(c, "Shared properties retrieved successfully", props)
+}

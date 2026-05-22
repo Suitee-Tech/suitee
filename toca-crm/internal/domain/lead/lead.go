@@ -96,6 +96,17 @@ type Lead struct {
 	// AccountID links to the unified auth account for client portal access
 	AccountID string `bson:"account_id,omitempty"`
 
+	// PartnershipShared is the per-lead opt-in for the partner shared-content
+	// feature: when true, this lead is exposed (privacy-projected) to partner
+	// companies whose active partnership grants the `leads` view scope.
+	//
+	// NOTE: the Lead struct is otherwise bson-tagged only, so json.Marshal
+	// stores every other field under its Go field name (PascalCase). This
+	// field carries an explicit json tag so it is persisted under the
+	// lowercase `partnership_shared` key — the key the shared-leads query
+	// (metadata->>'partnership_shared') and the cross-tenant repo both read.
+	PartnershipShared bool `bson:"partnership_shared,omitempty" json:"partnership_shared,omitempty"`
+
 	// SLA retries por tier_id (controla redirecionamentos automáticos)
 	SLARetries map[string]int `bson:"sla_retries,omitempty"`
 
