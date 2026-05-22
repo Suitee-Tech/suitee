@@ -119,6 +119,15 @@ type Repository interface {
 	// (notificação ainda não disparada — idempotência por linha).
 	// Status terminal (CONVERTED, LOST) excluído. Issue #427.
 	ListFirstContactSLABreaches(ctx context.Context, tenantID string, cutoff time.Time, limit int64) ([]*Lead, error)
+
+	// ListSharedForPartner lists every lead owned by ownerTenantID that has
+	// opted into the partner shared-content feature (PartnershipShared=true).
+	//
+	// SECURITY: this query intentionally bypasses the usual tenant scoping
+	// (it filters by ownerTenantID, NOT by the JWT's tenant). It must only be
+	// reached through a permission-checked partnership service method, never
+	// from a generic tenant-scoped route.
+	ListSharedForPartner(ctx context.Context, ownerTenantID string) ([]*Lead, error)
 }
 
 type RouletteRepository interface {

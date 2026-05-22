@@ -32,6 +32,8 @@ type LeadResponse struct {
 	ContractID         string                 `json:"contract_id,omitempty"`
 	SLARetries         map[string]int         `json:"sla_retries,omitempty"`
 	Qualification      map[string]interface{} `json:"qualification,omitempty"`
+	// PartnershipShared — per-lead opt-in to the partner shared-content feature.
+	PartnershipShared bool `json:"partnership_shared,omitempty"`
 }
 
 type LeadHistory struct {
@@ -169,6 +171,7 @@ func MapLeadToDTO(l *lead.Lead) *LeadResponse {
 		ContractID:         l.ContractID,
 		SLARetries:         l.SLARetries,
 		Qualification:      l.Qualification,
+		PartnershipShared:  l.PartnershipShared,
 	}
 }
 
