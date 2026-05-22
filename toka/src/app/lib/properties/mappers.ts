@@ -81,6 +81,8 @@ export const mapPropertyDtoToProperty = (dto: PropertyDTO): Property => {
       postalCode: dto.address.postalCode || dto.address.postal_code || "",
       country: dto.address.country || "Brasil",
       countryCode: dto.address.country_code || dto.address.countryCode || "BR",
+      latitude: dto.address.latitude,
+      longitude: dto.address.longitude,
     },
     price:
       dto.listing_type === "sale"
@@ -107,6 +109,7 @@ export const mapPropertyDtoToProperty = (dto: PropertyDTO): Property => {
     interestedLeads: dto.interested_leads?.map((l) => ({ id: l.lead_id, date: l.interested_at, source: l.source })),
     activeDealId: dto.active_deal_id,
     partnershipPortfolio: dto.partnership_portfolio,
+    captureExclusivity: dto.capture_exclusivity || "open",
     publicationStatus: dto.publication_status || "draft",
     listingType: dto.listing_type || "sale",
     condition: dto.condition || "used",

@@ -1,15 +1,48 @@
 import api, { unwrapApiData } from './api';
+import type { PropertyDTO } from './property.service';
 
 export type PartnershipType = 'franchise' | 'partner';
 export type PartnershipStatus = 'active' | 'pending' | 'inactive';
 export type PermissionScope = 'shared_portfolio' | 'leads';
 export type AccessLevel = 'view' | 'create' | 'edit' | 'delete';
 
+/** Base sobre a qual o royalty incide. */
+export type RoyaltyBase = 'gross_commission' | 'net_commission' | 'revenue';
+
+/**
+ * Modelo de divisão de comissão entre a empresa proprietária do imóvel
+ * (captadora) e a empresa que fechou o negócio. Os dois percentuais
+ * devem somar 100.
+ */
+export interface CommissionModel {
+ owner_company_pct: number;
+ closing_company_pct: number;
+}
+
+/**
+ * Regra financeira refinada de uma parceria/franquia. `commission_split`
+ * é legado (string livre, ex: "50/50") — mantido opcional para não
+ * quebrar acordos antigos; o modelo estruturado é `commission_model`.
+ */
 export interface FinancialConfig {
  royalty_percentage: number;
  admin_fee: number;
- commission_split: string;
  transaction_fee: number;
+ /** Legado/opcional — substituído por `commission_model`. */
+ commission_split?: string;
+ royalty_base?: RoyaltyBase;
+ commission_model?: CommissionModel;
+}
+
+/**
+ * Configuração de compartilhamento de portfólio entre parceiros. Controla
+ * o que é exposto ao parceiro na visão de portfólio compartilhado.
+ */
+export interface SharingConfig {
+ share_owner_contact: boolean;
+ allow_co_brokering: boolean;
+ shared_property_types: string[];
+ shared_regions: string[];
 }
 
 export interface Permission {
@@ -31,6 +64,7 @@ export interface Partnership {
  type: PartnershipType;
  status: PartnershipStatus;
  financial_config: FinancialConfig;
+ sharing_config?: SharingConfig;
  permissions: Permission[];
  audit_logs?: AuditLog[];
  created_at: string;
@@ -50,6 +84,10 @@ export interface CreatePartnershipRequest {
 
 export interface UpdateFinancialConfigRequest {
  financial_config: FinancialConfig;
+}
+
+export interface UpdateSharingConfigRequest {
+ sharing_config: SharingConfig;
 }
 
 export interface UpdatePermissionsRequest {
@@ -90,8 +128,23 @@ class PartnershipService {
  await api.put(`/partnerships/${id}/financial-config`, { financial_config: config });
  }
 
+ // Atualiza a configuração de compartilhamento de portfólio do acordo.
+ async updateSharingConfig(id: string, config: SharingConfig): Promise<void> {
+ await api.put(`/partnerships/${id}/sharing-config`, { sharing_config: config });
+ }
+
  async updatePermissions(id: string, permissions: Permission[]): Promise<void> {
  await api.put(`/partnerships/${id}/permissions`, { permissions });
+ }
+
+ /**
+  * Portfólio compartilhado pelo parceiro. O backend já aplica a projeção
+  * de privacidade (dados do proprietário removidos, endereço reduzido ao
+  * bairro, lat/long arredondados) — o frontend apenas exibe.
+  */
+ async getSharedPortfolio(partnershipId: string): Promise<PropertyDTO[]> {
+ const response = await api.get(`/partnerships/${partnershipId}/shared-portfolio`);
+ return unwrapApiData(response);
  }
 
  // Look up a company by CNPJ (masked or digits-only). Throws on 404.

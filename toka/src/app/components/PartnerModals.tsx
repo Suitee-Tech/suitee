@@ -1,13 +1,19 @@
 import { useState } from "react";
-import { AlertCircle, Building2, Handshake, History, Loader2, MapPin, Percent, Search, ShieldCheck } from "lucide-react";
+import { AlertCircle, Building2, Handshake, History, Loader2, MapPin, Percent, Search, Share2, ShieldCheck } from "lucide-react";
 import { toast } from "sonner";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "./ui/sheet";
 import { Button } from "./ui/button";
+import { Switch } from "./ui/switch";
 import {
   partnershipService,
   type Partnership,
   type PartnershipType,
   type FinancialConfig,
+  type SharingConfig,
+  type RoyaltyBase,
+  type Permission,
+  type PermissionScope,
+  type AccessLevel,
   type CompanyLookup,
 } from "../services/partnership.service";
 import { formatCnpj, isValidCnpj, parseCnpj } from "../utils/masks";
@@ -20,16 +26,32 @@ import { formatCnpj, isValidCnpj, parseCnpj } from "../utils/masks";
  * formulário pede o ID da empresa-alvo (target_id) — nome/logo/localização
  * pertencem à empresa, não ao vínculo.
  *
- * GerenciarAcordoModal expõe a regra financeira (editável), as permissões
- * compartilhadas e o histórico de auditoria do acordo.
+ * GerenciarAcordoModal expõe a regra financeira refinada (modelo de
+ * comissão, royalty + base, taxas), a configuração de compartilhamento
+ * de portfólio, as permissões compartilhadas e o histórico de auditoria.
  */
 
 const EMPTY_CONFIG: FinancialConfig = {
   royalty_percentage: 0,
   admin_fee: 0,
-  commission_split: "",
   transaction_fee: 0,
+  commission_split: "",
+  royalty_base: "gross_commission",
+  commission_model: { owner_company_pct: 50, closing_company_pct: 50 },
 };
+
+const EMPTY_SHARING: SharingConfig = {
+  share_owner_contact: false,
+  allow_co_brokering: false,
+  shared_property_types: [],
+  shared_regions: [],
+};
+
+const ROYALTY_BASE_OPTIONS: { value: RoyaltyBase; label: string }[] = [
+  { value: "gross_commission", label: "Comissão bruta" },
+  { value: "net_commission", label: "Comissão líquida" },
+  { value: "revenue", label: "Receita" },
+];
 
 function LabeledInput({
   label,
@@ -80,9 +102,14 @@ export function NovoParceiroModal({ onClose, onCreated }: NovoParceiroModalProps
     type: "partner" as PartnershipType,
     royaltyPercentage: "",
     adminFee: "",
-    commissionSplit: "",
     transactionFee: "",
+    ownerCompanyPct: "50",
+    closingCompanyPct: "50",
   });
+
+  const ownerPct = Number(form.ownerCompanyPct) || 0;
+  const closingPct = Number(form.closingCompanyPct) || 0;
+  const commissionSum = ownerPct + closingPct;
 
   const cnpjValid = isValidCnpj(cnpj);
 
@@ -119,8 +146,12 @@ export function NovoParceiroModal({ onClose, onCreated }: NovoParceiroModalProps
         financial_config: {
           royalty_percentage: Number(form.royaltyPercentage) || 0,
           admin_fee: Number(form.adminFee) || 0,
-          commission_split: form.commissionSplit.trim(),
           transaction_fee: Number(form.transactionFee) || 0,
+          royalty_base: "gross_commission",
+          commission_model: {
+            owner_company_pct: ownerPct,
+            closing_company_pct: closingPct,
+          },
         },
         permissions: [{ scope: "shared_portfolio", access_level: "view" }],
       });
@@ -232,9 +263,15 @@ export function NovoParceiroModal({ onClose, onCreated }: NovoParceiroModalProps
                 <div className="grid grid-cols-2 gap-3">
                   <LabeledInput label="Royalty (%)" type="number" value={form.royaltyPercentage} onChange={(v) => setForm((f) => ({ ...f, royaltyPercentage: v }))} />
                   <LabeledInput label="Taxa Adm. (%)" type="number" value={form.adminFee} onChange={(v) => setForm((f) => ({ ...f, adminFee: v }))} />
-                  <LabeledInput label="Divisão de Comissão" value={form.commissionSplit} onChange={(v) => setForm((f) => ({ ...f, commissionSplit: v }))} placeholder="Ex: 50/50" />
+                  <LabeledInput label="Comissão Captadora (%)" type="number" value={form.ownerCompanyPct} onChange={(v) => setForm((f) => ({ ...f, ownerCompanyPct: v }))} />
+                  <LabeledInput label="Comissão Fechamento (%)" type="number" value={form.closingCompanyPct} onChange={(v) => setForm((f) => ({ ...f, closingCompanyPct: v }))} />
                   <LabeledInput label="Taxa por Transação" type="number" value={form.transactionFee} onChange={(v) => setForm((f) => ({ ...f, transactionFee: v }))} />
                 </div>
+                {commissionSum !== 100 && (
+                  <p className="text-[11px] text-status-warning mt-1.5">
+                    A soma das comissões é {commissionSum}%. O ideal é que somem 100%.
+                  </p>
+                )}
               </div>
 
               <p className="text-[11px] text-muted-foreground">
@@ -268,22 +305,75 @@ interface GerenciarAcordoModalProps {
   onUpdated: () => void;
 }
 
+// Escopo × nível de acesso editável como toggle. No mínimo expomos
+// "Portfólio compartilhado: visualizar".
+const PERMISSION_TOGGLES: { scope: PermissionScope; access_level: AccessLevel; label: string }[] = [
+  { scope: "shared_portfolio", access_level: "view", label: "Portfólio compartilhado — visualizar" },
+  { scope: "leads", access_level: "view", label: "Leads — visualizar" },
+];
+
+const hasPermission = (perms: Permission[], scope: PermissionScope, level: AccessLevel) =>
+  perms.some((p) => p.scope === scope && p.access_level === level);
+
 export function GerenciarAcordoModal({ partnership, partnerName, canEdit, onClose, onUpdated }: GerenciarAcordoModalProps) {
   const [saving, setSaving] = useState(false);
-  const [config, setConfig] = useState<FinancialConfig>(partnership.financial_config ?? EMPTY_CONFIG);
+  // Normaliza o config financeiro: acordos antigos podem não ter
+  // commission_model / royalty_base.
+  const [config, setConfig] = useState<FinancialConfig>(() => {
+    const fc = partnership.financial_config ?? EMPTY_CONFIG;
+    return {
+      ...EMPTY_CONFIG,
+      ...fc,
+      commission_model: fc.commission_model ?? EMPTY_CONFIG.commission_model,
+    };
+  });
+  const [sharing, setSharing] = useState<SharingConfig>(() => ({
+    ...EMPTY_SHARING,
+    ...(partnership.sharing_config ?? {}),
+  }));
+  const [permissions, setPermissions] = useState<Permission[]>(partnership.permissions ?? []);
   const auditLogs = partnership.audit_logs ?? [];
-  const permissions = partnership.permissions ?? [];
+
+  const commissionModel = config.commission_model ?? { owner_company_pct: 0, closing_company_pct: 0 };
+  const commissionSum = (Number(commissionModel.owner_company_pct) || 0) + (Number(commissionModel.closing_company_pct) || 0);
+
+  const setCommission = (key: "owner_company_pct" | "closing_company_pct", v: string) =>
+    setConfig((c) => ({
+      ...c,
+      commission_model: {
+        owner_company_pct: c.commission_model?.owner_company_pct ?? 0,
+        closing_company_pct: c.commission_model?.closing_company_pct ?? 0,
+        [key]: Number(v) || 0,
+      },
+    }));
+
+  const togglePermission = (scope: PermissionScope, level: AccessLevel) =>
+    setPermissions((prev) =>
+      hasPermission(prev, scope, level)
+        ? prev.filter((p) => !(p.scope === scope && p.access_level === level))
+        : [...prev, { scope, access_level: level }],
+    );
 
   const handleSave = async () => {
     setSaving(true);
     try {
+      // Persiste regra financeira, sharing e permissões. O backend expõe
+      // endpoints distintos — disparamos em sequência para que uma falha
+      // não mascare a outra.
       await partnershipService.updateFinancialConfig(partnership.id, {
         royalty_percentage: Number(config.royalty_percentage) || 0,
         admin_fee: Number(config.admin_fee) || 0,
-        commission_split: config.commission_split,
         transaction_fee: Number(config.transaction_fee) || 0,
+        royalty_base: config.royalty_base ?? "gross_commission",
+        commission_model: {
+          owner_company_pct: Number(commissionModel.owner_company_pct) || 0,
+          closing_company_pct: Number(commissionModel.closing_company_pct) || 0,
+        },
+        ...(config.commission_split ? { commission_split: config.commission_split } : {}),
       });
-      toast.success("Regra financeira atualizada.");
+      await partnershipService.updateSharingConfig(partnership.id, sharing);
+      await partnershipService.updatePermissions(partnership.id, permissions);
+      toast.success("Acordo atualizado.");
       onUpdated();
       onClose();
     } catch (error: any) {
@@ -307,36 +397,110 @@ export function GerenciarAcordoModal({ partnership, partnerName, canEdit, onClos
         </div>
 
         <div className="flex-1 overflow-y-auto p-6 space-y-6">
+          {/* Modelo de comissão */}
           <div>
             <h3 className="text-sm font-bold text-foreground mb-3 flex items-center gap-2">
-              <Percent className="w-4 h-4 text-primary-600" /> Regra Financeira
+              <Percent className="w-4 h-4 text-primary-600" /> Modelo de Comissão
+            </h3>
+            <div className="grid grid-cols-2 gap-3">
+              <LabeledInput
+                label="Captadora (%)"
+                type="number"
+                value={String(commissionModel.owner_company_pct ?? 0)}
+                onChange={(v) => setCommission("owner_company_pct", v)}
+                disabled={!canEdit}
+              />
+              <LabeledInput
+                label="Fechamento (%)"
+                type="number"
+                value={String(commissionModel.closing_company_pct ?? 0)}
+                onChange={(v) => setCommission("closing_company_pct", v)}
+                disabled={!canEdit}
+              />
+            </div>
+            <p className={"text-[11px] mt-1.5 " + (commissionSum === 100 ? "text-muted-foreground" : "text-status-warning")}>
+              {commissionSum === 100
+                ? "Captadora + Fechamento somam 100%."
+                : `A soma é ${commissionSum}%. O ideal é que somem 100%.`}
+            </p>
+          </div>
+
+          {/* Royalty e taxas */}
+          <div>
+            <h3 className="text-sm font-bold text-foreground mb-3 flex items-center gap-2">
+              <Percent className="w-4 h-4 text-primary-600" /> Royalty e Taxas
             </h3>
             <div className="grid grid-cols-2 gap-3">
               <LabeledInput label="Royalty (%)" type="number" value={String(config.royalty_percentage ?? 0)} onChange={(v) => setConfig((c) => ({ ...c, royalty_percentage: Number(v) || 0 }))} disabled={!canEdit} />
+              <div>
+                <label className="block text-xs font-medium text-foreground mb-1">Base do Royalty</label>
+                <select
+                  value={config.royalty_base ?? "gross_commission"}
+                  onChange={(e) => setConfig((c) => ({ ...c, royalty_base: e.target.value as RoyaltyBase }))}
+                  disabled={!canEdit}
+                  className="w-full px-3 py-2 bg-card border border-border rounded-xl text-sm focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none transition-all disabled:opacity-60 disabled:cursor-not-allowed"
+                >
+                  {ROYALTY_BASE_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>{opt.label}</option>
+                  ))}
+                </select>
+              </div>
               <LabeledInput label="Taxa Adm. (%)" type="number" value={String(config.admin_fee ?? 0)} onChange={(v) => setConfig((c) => ({ ...c, admin_fee: Number(v) || 0 }))} disabled={!canEdit} />
-              <LabeledInput label="Divisão de Comissão" value={config.commission_split ?? ""} onChange={(v) => setConfig((c) => ({ ...c, commission_split: v }))} disabled={!canEdit} />
               <LabeledInput label="Taxa por Transação" type="number" value={String(config.transaction_fee ?? 0)} onChange={(v) => setConfig((c) => ({ ...c, transaction_fee: Number(v) || 0 }))} disabled={!canEdit} />
             </div>
           </div>
 
+          {/* Compartilhamento de portfólio */}
+          <div>
+            <h3 className="text-sm font-bold text-foreground mb-3 flex items-center gap-2">
+              <Share2 className="w-4 h-4 text-primary-600" /> Compartilhamento
+            </h3>
+            <div className="space-y-2">
+              <div className="flex items-start justify-between gap-4 p-3 rounded-xl border border-border bg-background/50">
+                <div className="min-w-0">
+                  <p className="text-sm font-medium text-foreground">Compartilhar contato do proprietário</p>
+                  <p className="text-[11px] text-muted-foreground mt-0.5">Expõe os dados de contato do proprietário ao parceiro.</p>
+                </div>
+                <Switch
+                  checked={sharing.share_owner_contact}
+                  disabled={!canEdit}
+                  onCheckedChange={(v) => setSharing((s) => ({ ...s, share_owner_contact: v }))}
+                />
+              </div>
+              <div className="flex items-start justify-between gap-4 p-3 rounded-xl border border-border bg-background/50">
+                <div className="min-w-0">
+                  <p className="text-sm font-medium text-foreground">Permitir co-corretagem</p>
+                  <p className="text-[11px] text-muted-foreground mt-0.5">Habilita o parceiro a atuar em conjunto nos imóveis compartilhados.</p>
+                </div>
+                <Switch
+                  checked={sharing.allow_co_brokering}
+                  disabled={!canEdit}
+                  onCheckedChange={(v) => setSharing((s) => ({ ...s, allow_co_brokering: v }))}
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* Permissões compartilhadas */}
           <div>
             <h3 className="text-sm font-bold text-foreground mb-3 flex items-center gap-2">
               <ShieldCheck className="w-4 h-4 text-primary-600" /> Permissões Compartilhadas
             </h3>
-            {permissions.length === 0 ? (
-              <p className="text-sm text-muted-foreground">Nenhuma permissão compartilhada.</p>
-            ) : (
-              <ul className="space-y-2">
-                {permissions.map((perm, idx) => (
-                  <li key={idx} className="flex items-center justify-between gap-3 p-3 rounded-xl border border-border bg-background/50 text-sm">
-                    <span className="font-medium text-foreground">
-                      {perm.scope === "shared_portfolio" ? "Portfólio compartilhado" : "Leads"}
-                    </span>
-                    <span className="text-xs text-muted-foreground uppercase tracking-wider">{perm.access_level}</span>
-                  </li>
-                ))}
-              </ul>
-            )}
+            <div className="space-y-2">
+              {PERMISSION_TOGGLES.map((perm) => (
+                <label
+                  key={`${perm.scope}-${perm.access_level}`}
+                  className="flex items-center justify-between gap-3 p-3 rounded-xl border border-border bg-background/50 cursor-pointer"
+                >
+                  <span className="text-sm font-medium text-foreground">{perm.label}</span>
+                  <Switch
+                    checked={hasPermission(permissions, perm.scope, perm.access_level)}
+                    disabled={!canEdit}
+                    onCheckedChange={() => togglePermission(perm.scope, perm.access_level)}
+                  />
+                </label>
+              ))}
+            </div>
           </div>
 
           <div>
