@@ -10,6 +10,7 @@ import { formatPhoneBR } from "../utils/masks";
 import { LeadAssigneePicker } from "./LeadAssigneePicker";
 import { formatBRL, formatLeadDate } from "../lib/leads/format";
 import { getLeadTypeDetails } from "../lib/leads/labels";
+import { SharedBadge } from "./SharedBadge";
 
 interface ListViewProps {
  leads: Lead[];
@@ -85,6 +86,11 @@ export function ListView({ leads, agents, user, canAssign, onAssignLead }: ListV
  })()}
  </div>
  <div className="text-xs text-muted-foreground mt-0.5">Ref: {lead.displayId || lead.id.substring(0, 8)}</div>
+ {lead.sharedFrom && (
+ <div className="mt-1">
+ <SharedBadge companyName={lead.sharedFrom.companyName} />
+ </div>
+ )}
  </div>
  </div>
  </td>

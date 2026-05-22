@@ -51,6 +51,7 @@ import { useAuth } from "../context/AuthContext";
 import { useCRM, EsteiraDeal } from "../context/CRMContext";
 import { EsteiraDealModal } from "../components/EsteiraDealModal";
 import { CaptacaoWizard } from "../components/CaptacaoWizard";
+import { SharedBadge } from "../components/SharedBadge";
 import { EmptyState } from "../components/ui/EmptyState";
 import { toast } from "sonner";
 import { ContractStatus } from "../types";
@@ -482,6 +483,9 @@ export function LeadDetails() {
                       <UserCheck className="w-3 h-3" /> Cliente
                     </span>
                   )}
+                  {lead.sharedFrom && (
+                    <SharedBadge companyName={lead.sharedFrom.companyName} />
+                  )}
                   {lead.source && (
                     <>
                       <span className="text-muted-foreground/60">|</span>
@@ -528,11 +532,20 @@ export function LeadDetails() {
                     >
                       <Mail className="w-4 h-4" /> Convidar para Portal
                     </Button>
+                    {/* Onda 9 — para um lead compartilhado por parceiro, iniciar
+                        negócio é uma operação de co-corretagem: gated por
+                        `shared_content:operate`. Leads próprios seguem livres. */}
                     <Button
                       variant="success"
                       onClick={() => setIsCreatingDeal(true)}
+                      disabled={!!lead.sharedFrom && !can('shared_content:operate')}
+                      title={
+                        !!lead.sharedFrom && !can('shared_content:operate')
+                          ? 'Sem permissão para operar conteúdo compartilhado'
+                          : undefined
+                      }
                     >
-                      <Briefcase className="w-4 h-4" /> Novo Negocio
+                      <Briefcase className="w-4 h-4" /> {lead.sharedFrom ? 'Iniciar negócio' : 'Novo Negocio'}
                     </Button>
                     {/* Menu de mais ações — "Converter Lead" vira ação secundária aqui.
                         A conversão automática deixa de acontecer ao criar deal; o trigger
@@ -751,45 +764,63 @@ export function LeadDetails() {
 
                 {/* Contact Info */}
                 <Card title="Informações de Contato" icon={<Mail className="w-5 h-5 text-primary-500" />}>
-                  <div className="space-y-4">
-                    <div>
-                      <Label>E-mail Principal</Label>
-                      {isEditing ? (
-                        <input type="email" value={lead.email} onChange={(e) => setLead({ ...lead, email: e.target.value })}
-                          className="w-full text-sm font-medium text-foreground bg-muted border border-border rounded-lg px-3 py-2 outline-none focus:ring-2 focus:ring-primary-500" />
-                      ) : (
-                        <p className="text-sm font-bold text-foreground">{lead.email}</p>
-                      )}
+                  {/* Onda 9 — lead compartilhado por parceiro: dados de contato
+                      podem vir em branco por projeção de privacidade. Em vez
+                      de campos vazios, mostramos um aviso explícito. */}
+                  {lead.sharedFrom && !lead.email && !lead.phone ? (
+                    <div className="rounded-xl border border-stage-contract/30 bg-stage-contract/5 p-4">
+                      <p className="text-sm font-bold text-foreground">Contato não compartilhado</p>
+                      <p className="text-xs text-muted-foreground mt-1">
+                        {lead.sharedFrom.companyName} não compartilhou os dados de contato deste
+                        lead. Inicie um negócio de co-corretagem para avançar — a imobiliária
+                        dona será notificada.
+                      </p>
                     </div>
-                    <div>
-                      <Label>Telefone / WhatsApp</Label>
-                      {isEditing ? (
-                        <input type="tel" value={formatPhoneBR(lead.phone)}
-                          onChange={(e) => setLead({ ...lead, phone: parsePhoneBR(e.target.value) })}
-                          className="w-full text-sm font-medium text-foreground bg-muted border border-border rounded-lg px-3 py-2 outline-none focus:ring-2 focus:ring-primary-500" />
-                      ) : (
-                        <p className="text-sm font-bold text-foreground">{formatPhoneBR(lead.phone)}</p>
-                      )}
+                  ) : (
+                    <div className="space-y-4">
+                      <div>
+                        <Label>E-mail Principal</Label>
+                        {isEditing ? (
+                          <input type="email" value={lead.email} onChange={(e) => setLead({ ...lead, email: e.target.value })}
+                            className="w-full text-sm font-medium text-foreground bg-muted border border-border rounded-lg px-3 py-2 outline-none focus:ring-2 focus:ring-primary-500" />
+                        ) : (
+                          <p className="text-sm font-bold text-foreground">{lead.email || 'Não compartilhado'}</p>
+                        )}
+                      </div>
+                      <div>
+                        <Label>Telefone / WhatsApp</Label>
+                        {isEditing ? (
+                          <input type="tel" value={formatPhoneBR(lead.phone)}
+                            onChange={(e) => setLead({ ...lead, phone: parsePhoneBR(e.target.value) })}
+                            className="w-full text-sm font-medium text-foreground bg-muted border border-border rounded-lg px-3 py-2 outline-none focus:ring-2 focus:ring-primary-500" />
+                        ) : (
+                          <p className="text-sm font-bold text-foreground">{lead.phone ? formatPhoneBR(lead.phone) : 'Não compartilhado'}</p>
+                        )}
+                      </div>
+                      <div>
+                        <Label>Fonte / Origem</Label>
+                        {isEditing ? (
+                          <select value={lead.source || ''} onChange={(e) => setLead({ ...lead, source: (e.target.value || undefined) as LeadSource })}
+                            className="w-full text-sm font-medium text-foreground bg-muted border border-border rounded px-3 py-2 outline-none focus:ring-2 focus:ring-primary-500">
+                            <option value="">Selecione</option>
+                            {Object.entries(SOURCE_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+                          </select>
+                        ) : (
+                          <p className="text-sm font-bold text-foreground">{SOURCE_LABELS[lead.source || ''] || 'Nao informado'}</p>
+                        )}
+                      </div>
                     </div>
-                    <div>
-                      <Label>Fonte / Origem</Label>
-                      {isEditing ? (
-                        <select value={lead.source || ''} onChange={(e) => setLead({ ...lead, source: (e.target.value || undefined) as LeadSource })}
-                          className="w-full text-sm font-medium text-foreground bg-muted border border-border rounded px-3 py-2 outline-none focus:ring-2 focus:ring-primary-500">
-                          <option value="">Selecione</option>
-                          {Object.entries(SOURCE_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-                        </select>
-                      ) : (
-                        <p className="text-sm font-bold text-foreground">{SOURCE_LABELS[lead.source || ''] || 'Nao informado'}</p>
-                      )}
-                    </div>
-                  </div>
-                  {!isEditing && (
+                  )}
+                  {!isEditing && !(lead.sharedFrom && !lead.email && !lead.phone) && (
                     <div className="mt-6 flex gap-2">
-                      <Button variant="outline" className="flex-1 bg-[#25D366]/10 text-[#075E54] border-transparent hover:bg-[#25D366]/20">
+                      <Button
+                        variant="outline"
+                        disabled={!lead.phone}
+                        className="flex-1 bg-[#25D366]/10 text-[#075E54] border-transparent hover:bg-[#25D366]/20"
+                      >
                         <MessageSquare className="w-4 h-4" /> WhatsApp
                       </Button>
-                      <Button variant="secondary" className="flex-1">
+                      <Button variant="secondary" disabled={!lead.phone} className="flex-1">
                         <Phone className="w-4 h-4" /> Ligar
                       </Button>
                     </div>

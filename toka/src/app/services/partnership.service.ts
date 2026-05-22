@@ -1,5 +1,6 @@
 import api, { unwrapApiData } from './api';
 import type { PropertyDTO } from './property.service';
+import type { ApiLead } from './lead.service';
 
 export type PartnershipType = 'franchise' | 'partner';
 export type PartnershipStatus = 'active' | 'pending' | 'inactive';
@@ -108,6 +109,36 @@ export interface CompanyLookup {
  state: string;
 }
 
+/**
+ * Imóvel compartilhado por uma imobiliária parceira — payload de
+ * GET /partnerships/shared/properties. O `property` já vem com projeção
+ * de privacidade aplicada pelo backend (dados do proprietário removidos,
+ * endereço reduzido ao bairro, lat/long arredondados).
+ *
+ * `source_company_name` chega VAZIO do backend hoje — o frontend resolve
+ * o nome via getCompany(source_company_id).
+ */
+export interface SharedProperty {
+ property: PropertyDTO;
+ partnership_id: string;
+ source_company_id: string;
+ source_company_name: string;
+}
+
+/**
+ * Lead compartilhado por uma imobiliária parceira — payload de
+ * GET /partnerships/shared/leads. O `lead` vem com projeção de
+ * privacidade (PII de contato pode vir em branco).
+ *
+ * `source_company_name` chega VAZIO do backend hoje — resolvido no FE.
+ */
+export interface SharedLead {
+ lead: ApiLead;
+ partnership_id: string;
+ source_company_id: string;
+ source_company_name: string;
+}
+
 class PartnershipService {
  async list(): Promise<Partnership[]> {
  const response = await api.get('/partnerships');
@@ -144,6 +175,28 @@ class PartnershipService {
   */
  async getSharedPortfolio(partnershipId: string): Promise<PropertyDTO[]> {
  const response = await api.get(`/partnerships/${partnershipId}/shared-portfolio`);
+ return unwrapApiData(response);
+ }
+
+ /**
+  * Todos os imóveis compartilhados com a empresa atual, agregando todas
+  * as parcerias ativas. Cada item carrega `partnership_id` e
+  * `source_company_id` para identificar a procedência. Usado pela aba
+  * "Compartilhados" de /imoveis. O backend aplica a projeção de
+  * privacidade — o frontend apenas exibe.
+  */
+ async getAllSharedProperties(): Promise<SharedProperty[]> {
+ const response = await api.get('/partnerships/shared/properties');
+ return unwrapApiData(response);
+ }
+
+ /**
+  * Todos os leads compartilhados com a empresa atual (co-corretagem).
+  * PII de contato pode vir em branco por projeção de privacidade. Usado
+  * pela aba "Compartilhados" de /leads.
+  */
+ async getAllSharedLeads(): Promise<SharedLead[]> {
+ const response = await api.get('/partnerships/shared/leads');
  return unwrapApiData(response);
  }
 
