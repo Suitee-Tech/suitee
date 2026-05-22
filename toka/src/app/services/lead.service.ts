@@ -18,7 +18,8 @@ export type LeadStatus =
  | 'PROPOSAL'
  | 'NEGOTIATION'
  | 'CONVERTED'
- | 'LOST';
+ | 'LOST'
+ | 'DISQUALIFIED';
 
 export type LeadSource =
  | 'WEBSITE'
@@ -127,6 +128,48 @@ export interface UpdateLeadDTO {
 export interface ConvertToClientDTO {
  role: ClientRole;
  contract_id?: string;
+}
+
+// Issue #415 — payload de GET /leads/:id/matched-properties.
+// Espelha service.MatchedProperty + clients.PropertyDTO no backend.
+export interface MatchedPropertyDTO {
+ id: string;
+ display_id?: string;
+ title: string;
+ property_type: string;
+ listing_type: string;
+ status?: string;
+ street?: string;
+ neighborhood?: string;
+ city?: string;
+ state?: string;
+ sale_price?: number;
+ rent_price?: number;
+ condo_fee?: number;
+ area_total?: number;
+ bedrooms?: number;
+ bathrooms?: number;
+ parking_spaces?: number;
+ thumbnail_url?: string;
+}
+
+export interface MatchBreakdown {
+ price: number;
+ location: number;
+ area: number;
+ bedrooms: number;
+ used_weights: {
+  price: number;
+  location: number;
+  area: number;
+  bedrooms: number;
+ };
+}
+
+export interface MatchedProperty {
+ property: MatchedPropertyDTO;
+ score: number;
+ reasons: MatchBreakdown;
 }
 
 export interface LeadStats {
@@ -426,7 +469,70 @@ class LeadService {
  await api.post(`${this.baseUrl}/${id}/invite`);
  }
 
- // ── Roulette ───────────────────────────────────────────────────────────────
+ /**
+  * Desqualifica um lead sem potencial com um motivo obrigatório (#429).
+  * O backend marca o status como DISQUALIFIED, registra o motivo no
+  * histórico do lead e emite o audit lead.disqualified.
+  */
+ async disqualifyLead(id: string, reason: string) {
+ const response = await api.post<{ data: ApiLead }>(`${this.baseUrl}/${id}/disqualify`, { reason });
+ return response.data?.data;
+ }
+
+ // ── Roulette assignment lifecycle (#425/#426/#428) ─────────────────────────
+
+ // ── Match Properties / Cruzamento Inteligente (#415) ──────────────────────
+
+ /**
+  * Retorna imóveis disponíveis que batem com as preferências do lead,
+  * rankeados por score (faixa de preço, localização, área, quartos).
+  * Issue #415. Backend cuida do ranking + cut-off de matches fracos —
+  * caller só renderiza a lista ordenada.
+  *
+  * Erros relevantes (status HTTP):
+  *   - 404 lead não encontrado
+  *   - 422 lead sem `property_interest` preenchido — UI deve sugerir
+  *     completar o cadastro antes do match fazer sentido
+  *   - 500 erro de lookup interno (CORE_SERVICE_URL ausente, etc.)
+  */
+ async getMatchedProperties(leadId: string, limit = 10): Promise<MatchedProperty[]> {
+  const response = await api.get<{ data: MatchedProperty[] }>(`${this.baseUrl}/${leadId}/matched-properties`, {
+   params: { limit },
+  });
+  return response.data?.data || [];
+ }
+
+ /**
+  * Aceita a atribuição de um lead pela roleta — corretor confirma que vai
+  * trabalhar o lead, o SLA de aceite (5min) é parado e o de primeiro
+  * contato (1h) inicia. Backend pega o broker_id do JWT; o caller só
+  * precisa passar o lead.id. Issue #425/#428.
+  *
+  * Erros HTTP relevantes:
+  *   - 403 lead não está atribuído a este broker (ou broker_id faltando no JWT)
+  *   - 404 lead não encontrado
+  *   - 409 status do lead não permite aceitação (provavelmente já saiu da
+  *     fila PENDING_ACCEPTANCE — outro corretor pegou, expirou, etc.)
+  */
+ async acceptAssignment(id: string) {
+  const response = await api.post<{ data: ApiLead }>(`${this.baseUrl}/${id}/accept-assignment`, {});
+  return response.data?.data;
+ }
+
+ /**
+  * Rejeita a atribuição de um lead pela roleta. Reason é obrigatório
+  * (min 2, max 500 chars) — usado pelo admin para auditar o
+  * comportamento da roleta. Lead reentra na fila e o próximo corretor
+  * do pool recebe. Issue #426/#428.
+  */
+ async rejectAssignment(id: string, reason: string) {
+  const response = await api.post<{ data: ApiLead }>(`${this.baseUrl}/${id}/reject-assignment`, {
+   reason,
+  });
+  return response.data?.data;
+ }
+
+ // ── Roulette config ────────────────────────────────────────────────────────
 
  async getRouletteConfig() {
  const response = await api.get(`${this.baseUrl}/roulette`);

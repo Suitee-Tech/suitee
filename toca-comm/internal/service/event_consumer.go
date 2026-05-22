@@ -20,6 +20,10 @@ type EventConsumer struct {
 	inAppService       *InAppNotificationService
 	externalDispatcher ExternalChannelDispatcher
 	authClient         *clients.AuthClient
+	// emailService sends transactional emails (partnership invite/accepted
+	// notifications). Optional — when nil the email side of a handler is
+	// skipped and only the in-app notification is delivered.
+	emailService *EmailService
 	// sentExternals dedupes external dispatches (WhatsApp/SMS/Email) so
 	// RabbitMQ redeliveries don't fan out duplicate messages to recipients.
 	// Nil-safe: when not wired (tests), the helpers fall back to direct
@@ -102,6 +106,14 @@ func (c *EventConsumer) WithSentExternalsRepo(repo repository.SentExternalsRepos
 	return c
 }
 
+// WithEmailService wires the EmailService used to send partnership
+// invite/accepted emails. Optional — when not set, those handlers still
+// deliver the in-app notification but skip the email.
+func (c *EventConsumer) WithEmailService(emailService *EmailService) *EventConsumer {
+	c.emailService = emailService
+	return c
+}
+
 // dispatchExternalIdempotent gates an external dispatch (WhatsApp/SMS/Email)
 // behind comm.sent_externals so RabbitMQ redeliveries of the same source
 // event don't fan out duplicate messages. Falls back to direct dispatch
@@ -158,6 +170,55 @@ func (c *EventConsumer) resolveRecipients(ctx context.Context, tenantID string, 
 		}
 	}
 	return out
+}
+
+// resolveCompanyAdmins returns the company members that should receive
+// company-level notifications (partnership invites/acceptances). It prefers
+// members whose Profile is "owner" or "admin"; if none match (or the lookup
+// fails) it falls back to every member so a notification is never silently
+// dropped. The returned slice carries the account id + email so the caller
+// can fan out both an in-app notification and an email.
+func (c *EventConsumer) resolveCompanyAdmins(ctx context.Context, companyID string) []clients.CompanyMemberDetail {
+	if c.authClient == nil || companyID == "" {
+		return nil
+	}
+	members, err := c.authClient.ListCompanyMembersInternal(ctx, companyID, "")
+	if err != nil {
+		logger.Warn("failed to resolve company admins", "company_id", companyID, "error", err.Error())
+		return nil
+	}
+	admins := make([]clients.CompanyMemberDetail, 0, len(members))
+	for _, m := range members {
+		if m.AccountID == "" {
+			continue
+		}
+		switch strings.ToLower(strings.TrimSpace(m.Profile)) {
+		case "owner", "admin":
+			admins = append(admins, m)
+		}
+	}
+	if len(admins) > 0 {
+		return admins
+	}
+	// No explicit owner/admin — fall back to all members so the invite is
+	// still surfaced to someone in the company.
+	all := make([]clients.CompanyMemberDetail, 0, len(members))
+	for _, m := range members {
+		if m.AccountID != "" {
+			all = append(all, m)
+		}
+	}
+	return all
+}
+
+// partnershipTypeNoun returns the pt-BR noun for a partnership type, used to
+// build user-facing notification copy. "franchise" -> "franquia", anything
+// else (incl. "partner") -> "parceria".
+func partnershipTypeNoun(t string) string {
+	if strings.ToLower(strings.TrimSpace(t)) == "franchise" {
+		return "franquia"
+	}
+	return "parceria"
 }
 
 func (c *EventConsumer) Start(ctx context.Context) error {
@@ -464,6 +525,72 @@ func (c *EventConsumer) Start(ctx context.Context) error {
 		return err
 	}
 
+	// ticket.assigned -> Notify assignee (#450). Sem este subscriber o
+	// novo assignee descobria o chamado apenas ao abrir a lista — SLA
+	// de aceite degradado. Diferenciamos primeira atribuição (Old vazio)
+	// de reassignment para que o título da notificação seja mais útil.
+	err = c.eventBus.SubscribeWithQueue("comm_ticket_assigned", "ticket.assigned", func(ctx context.Context, evt events.Event) error {
+		var payload struct {
+			TicketID          string `json:"ticket_id"`
+			DealID            string `json:"deal_id"`
+			TenantID          string `json:"tenant_id"`
+			OldAssignedToID   string `json:"old_assigned_to_id"`
+			AssignedToID      string `json:"assigned_to_id"`
+			AssignedToName    string `json:"assigned_to_name"`
+			CustomerAccountID string `json:"customer_account_id"`
+			Subject           string `json:"subject"`
+			Priority          string `json:"priority"`
+		}
+		b, _ := json.Marshal(evt.Payload())
+		if err := json.Unmarshal(b, &payload); err != nil {
+			return err
+		}
+
+		if payload.AssignedToID == "" {
+			return nil // defensive: assign sem assignee
+		}
+
+		title := "Novo chamado atribuído"
+		if payload.OldAssignedToID != "" && payload.OldAssignedToID != payload.AssignedToID {
+			title = "Chamado reatribuído para você"
+		}
+		desc := payload.Subject
+		if desc == "" {
+			desc = "Você foi atribuído a um chamado"
+		}
+
+		data := map[string]interface{}{
+			"tenant_id":  payload.TenantID,
+			"ticket_id":  payload.TicketID,
+			"deal_id":    payload.DealID,
+			"priority":   payload.Priority,
+			"reassigned": payload.OldAssignedToID != "" && payload.OldAssignedToID != payload.AssignedToID,
+		}
+		dedupID := events.DeriveNotificationID(evt.EventID(), payload.AssignedToID, "ticket_assigned", payload.TicketID)
+		// Priority do ticket determina a urgência da notificação. Urgent
+		// vira PriorityUrgent; high vira PriorityImportant; restantes
+		// usam Normal — alinhado com inapp.go enum.
+		prio := notification.PriorityNormal
+		switch payload.Priority {
+		case "urgent":
+			prio = notification.PriorityUrgent
+		case "high":
+			prio = notification.PriorityImportant
+		}
+		_, _ = c.inAppService.CreateIdempotent(ctx, dedupID, payload.TenantID, payload.AssignedToID, notification.InAppTypeSystem, prio, title, desc, "/chamados", data)
+
+		// WS broadcast no canal pessoal do assignee — frontend
+		// (NotificationBell) recebe sem precisar reabrir a lista.
+		if c.msgService != nil && c.msgService.Hub() != nil {
+			c.msgService.Hub().BroadcastEvent(payload.TenantID, []string{payload.AssignedToID}, "ticket_assigned", payload)
+		}
+
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+
 	// client.appointment.requested -> Notify
 	err = c.eventBus.SubscribeWithQueue("comm_appointment_requested", "client.appointment.requested", func(ctx context.Context, evt events.Event) error {
 		var payload struct {
@@ -674,7 +801,11 @@ func (c *EventConsumer) Start(ctx context.Context) error {
 		created := true
 		if c.inAppService != nil {
 			dedupID := events.DeriveNotificationID(evt.EventID(), payload.BrokerID, "lead_assigned", payload.LeadID)
-			ok, err := c.inAppService.CreateIdempotent(ctx, dedupID, payload.TenantID, payload.BrokerID, notification.InAppTypeSystem, notification.PriorityImportant, "Novo Lead Atribuído", fmt.Sprintf("Lead %s", payload.LeadID), fmt.Sprintf("/leads/%s", payload.LeadID), data)
+			// InAppTypeLeadAssigned (não InAppTypeSystem): o NotificationBell
+			// no frontend faz tratamento específico para esse type — ícone
+			// CircleAlert + toast com CTA "Ver Lead" + som de prioridade.
+			// Com type=System a notificação aparecia genérica.
+			ok, err := c.inAppService.CreateIdempotent(ctx, dedupID, payload.TenantID, payload.BrokerID, notification.InAppTypeLeadAssigned, notification.PriorityImportant, "Novo Lead Atribuído", fmt.Sprintf("Lead %s", payload.LeadID), fmt.Sprintf("/leads/%s", payload.LeadID), data)
 			if err != nil {
 				return err
 			}
@@ -733,6 +864,21 @@ func (c *EventConsumer) Start(ctx context.Context) error {
 		// "Assinatura" tab badge updates without waiting for a refetch.
 		if c.msgService != nil && c.msgService.Hub() != nil && payload.TenantID != "" {
 			c.msgService.Hub().BroadcastEventToTenantInternal(payload.TenantID, "deal_contract_signed", payload)
+		}
+		// Issue #452: garante um canal de suporte aberto vinculado ao
+		// contrato logo após a assinatura. Idempotente: redeliveries do
+		// evento não criam canais duplicados (EnsureChannelForSupport
+		// usa GetChannelByReference). Falha aqui é loggada mas NÃO aborta
+		// o handler — notificações in-app abaixo são o que o usuário vê,
+		// e o canal pode ser recriado via API depois se necessário.
+		if c.msgService != nil && payload.TenantID != "" && payload.ContractID != "" && len(payload.CustomerAccountIDs) > 0 {
+			if _, err := c.msgService.EnsureChannelForSupport(ctx, payload.TenantID, payload.ContractID, payload.CustomerAccountIDs); err != nil {
+				logger.WarnContext(ctx, "ensure support channel failed",
+					"error", err.Error(),
+					"tenant_id", payload.TenantID,
+					"contract_id", payload.ContractID,
+				)
+			}
 		}
 		for _, accountID := range payload.CustomerAccountIDs {
 			data := map[string]interface{}{"tenant_id": payload.TenantID, "deal_id": payload.DealID, "contract_id": payload.ContractID}
@@ -822,6 +968,66 @@ func (c *EventConsumer) Start(ctx context.Context) error {
 			}
 		}
 
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+
+	// Issue #427 — lead.first_contact_sla_violated. Cliente acabou de
+	// cruzar a janela de SLA do primeiro contato (default 1h). Notifica:
+	//  - corretor responsável (in-app + WS) com CTA "Registrar contato"
+	//  - gestores do tenant (in-app) pra acompanhamento
+	err = c.eventBus.SubscribeWithQueue("comm_lead_first_contact_sla_violated", "lead.first_contact_sla_violated", func(ctx context.Context, evt events.Event) error {
+		var payload struct {
+			LeadID           string `json:"lead_id"`
+			TenantID         string `json:"tenant_id"`
+			AssignedBrokerID string `json:"assigned_broker_id"`
+			MinutesOverdue   int    `json:"minutes_overdue"`
+			SLAMinutes       int    `json:"sla_minutes"`
+		}
+		b, _ := json.Marshal(evt.Payload())
+		if err := json.Unmarshal(b, &payload); err != nil {
+			return err
+		}
+		if payload.TenantID == "" || payload.LeadID == "" {
+			return nil
+		}
+
+		// Mensagem amigável. Mostra o atraso em minutos quando ainda
+		// pequeno; em horas quando passou de 60min (saber que está
+		// "5h atrasado" pesa diferente de "300min atrasado").
+		title := "SLA primeiro contato violado"
+		body := fmt.Sprintf("Lead aguarda primeiro contato há mais de %dmin", payload.SLAMinutes)
+		if payload.MinutesOverdue >= 60 {
+			body = fmt.Sprintf("Lead aguarda primeiro contato há mais de %dh", (payload.SLAMinutes+payload.MinutesOverdue)/60)
+		}
+		ctaURL := fmt.Sprintf("/leads/%s", payload.LeadID)
+		data := map[string]interface{}{
+			"tenant_id":        payload.TenantID,
+			"lead_id":          payload.LeadID,
+			"sla_minutes":      payload.SLAMinutes,
+			"minutes_overdue":  payload.MinutesOverdue,
+		}
+
+		// Corretor primeiro — ele é quem precisa AGIR.
+		if payload.AssignedBrokerID != "" {
+			dedupID := events.DeriveNotificationID(evt.EventID(), payload.AssignedBrokerID, "first_contact_sla", payload.LeadID)
+			_, _ = c.inAppService.CreateIdempotent(ctx, dedupID, payload.TenantID, payload.AssignedBrokerID, notification.InAppTypeSystem, notification.PriorityImportant, title, body, ctaURL, data)
+			if c.msgService != nil && c.msgService.Hub() != nil {
+				c.msgService.Hub().BroadcastEvent(payload.TenantID, []string{payload.AssignedBrokerID}, "lead_first_contact_sla_violated", payload)
+			}
+		}
+
+		// Gestores — visibilidade pra cobrar o time.
+		managers := c.resolveRecipients(ctx, payload.TenantID, "gestor")
+		for _, userID := range managers {
+			if userID == payload.AssignedBrokerID {
+				continue // já notificado acima
+			}
+			dedupID := events.DeriveNotificationID(evt.EventID(), userID, "first_contact_sla", payload.LeadID)
+			_, _ = c.inAppService.CreateIdempotent(ctx, dedupID, payload.TenantID, userID, notification.InAppTypeSystem, notification.PriorityNormal, title, body, ctaURL, data)
+		}
 		return nil
 	})
 	if err != nil {
@@ -934,6 +1140,199 @@ func (c *EventConsumer) Start(ctx context.Context) error {
 		if payload.OwnerLeadID != "" {
 			dedupID := events.DeriveNotificationID(evt.EventID(), payload.OwnerLeadID, "rental_charge_overdue_owner", payload.ChargeID)
 			_, _ = c.inAppService.CreateIdempotent(ctx, dedupID, payload.TenantID, payload.OwnerLeadID, notification.InAppTypeSystem, notification.PriorityNormal, "Inquilino em atraso", fmt.Sprintf("Cobrança de R$ %.2f está atrasada há %d dia(s).", payload.Amount, payload.DaysOverdue), fmt.Sprintf("/portal/imoveis/%s", payload.RentalID), data)
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+
+	// partnership.invited — a company invited another company into a
+	// partnership/franchise. Notify the TARGET company's admins (in-app +
+	// email) so they can accept or reject. Idempotent: the in-app insert is
+	// gated by a deterministic dedup id and the email goes through
+	// dispatchExternalIdempotent so RabbitMQ redeliveries don't fan out
+	// duplicate messages.
+	err = c.eventBus.SubscribeWithQueue("comm_partnership_invited", "partnership.invited", func(ctx context.Context, evt events.Event) error {
+		var payload struct {
+			PartnershipID string `json:"partnership_id"`
+			RequesterID   string `json:"requester_id"`
+			TargetID      string `json:"target_id"`
+			Type          string `json:"type"`
+			CreatedAt     string `json:"created_at"`
+		}
+		b, _ := json.Marshal(evt.Payload())
+		if err := json.Unmarshal(b, &payload); err != nil {
+			return err
+		}
+		if payload.PartnershipID == "" || payload.TargetID == "" {
+			return nil
+		}
+
+		noun := partnershipTypeNoun(payload.Type)
+		title := fmt.Sprintf("Novo convite de %s", noun)
+		content := fmt.Sprintf("Você recebeu um convite de %s. Acesse para aceitar ou recusar.", noun)
+		link := "/parcerias"
+		data := map[string]interface{}{
+			"tenant_id":      payload.TargetID,
+			"partnership_id": payload.PartnershipID,
+			"requester_id":   payload.RequesterID,
+			"type":           payload.Type,
+		}
+
+		// The target company is itself the tenant for the in-app
+		// notification; the recipient user is each of its admins.
+		admins := c.resolveCompanyAdmins(ctx, payload.TargetID)
+		for _, admin := range admins {
+			dedupID := events.DeriveNotificationID(evt.EventID(), admin.AccountID, "partnership_invited", payload.PartnershipID)
+			_, _ = c.inAppService.CreateIdempotent(ctx, dedupID, payload.TargetID, admin.AccountID, notification.InAppTypeSystem, notification.PriorityImportant, title, content, link, data)
+
+			if c.emailService != nil && admin.Email != "" {
+				emailTo := admin.Email
+				html := c.emailService.buildEmailHTML(
+					title,
+					fmt.Sprintf("<p style='margin: 0 0 24px 0; font-size: 16px; color: #4b5563; line-height: 1.6;'>Sua empresa recebeu um convite de %s. Acesse a plataforma para revisar os detalhes e aceitar ou recusar o convite.</p>", noun),
+					"Ver convite",
+					c.emailService.frontendLink(link),
+					"Se você não esperava este convite, pode ignorar este e-mail com segurança.",
+				)
+				c.dispatchExternalIdempotent(ctx, evt.EventID(), "email", emailTo, payload.TargetID, func() error {
+					return c.emailService.SendRawEmail(ctx, emailTo, title, html)
+				})
+			}
+		}
+
+		// Real-time nudge so an admin already in the app sees the invite
+		// without a refresh.
+		if c.msgService != nil && c.msgService.Hub() != nil {
+			c.msgService.Hub().BroadcastEventToTenantInternal(payload.TargetID, "partnership_invited", payload)
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+
+	// partnership.accepted — the target company accepted the invite (status
+	// active). Notify the REQUESTER company's admins (in-app + email).
+	err = c.eventBus.SubscribeWithQueue("comm_partnership_accepted", "partnership.accepted", func(ctx context.Context, evt events.Event) error {
+		var payload struct {
+			PartnershipID string `json:"partnership_id"`
+			RequesterID   string `json:"requester_id"`
+			TargetID      string `json:"target_id"`
+			Type          string `json:"type"`
+			AcceptedAt    string `json:"accepted_at"`
+		}
+		b, _ := json.Marshal(evt.Payload())
+		if err := json.Unmarshal(b, &payload); err != nil {
+			return err
+		}
+		if payload.PartnershipID == "" || payload.RequesterID == "" {
+			return nil
+		}
+
+		noun := partnershipTypeNoun(payload.Type)
+		title := fmt.Sprintf("Convite de %s aceito", noun)
+		content := fmt.Sprintf("Seu convite de %s foi aceito.", noun)
+		link := "/parcerias"
+		data := map[string]interface{}{
+			"tenant_id":      payload.RequesterID,
+			"partnership_id": payload.PartnershipID,
+			"target_id":      payload.TargetID,
+			"type":           payload.Type,
+		}
+
+		admins := c.resolveCompanyAdmins(ctx, payload.RequesterID)
+		for _, admin := range admins {
+			dedupID := events.DeriveNotificationID(evt.EventID(), admin.AccountID, "partnership_accepted", payload.PartnershipID)
+			_, _ = c.inAppService.CreateIdempotent(ctx, dedupID, payload.RequesterID, admin.AccountID, notification.InAppTypeSystem, notification.PriorityImportant, title, content, link, data)
+
+			if c.emailService != nil && admin.Email != "" {
+				emailTo := admin.Email
+				html := c.emailService.buildEmailHTML(
+					title,
+					fmt.Sprintf("<p style='margin: 0 0 24px 0; font-size: 16px; color: #4b5563; line-height: 1.6;'>Boas notícias! O convite de %s enviado pela sua empresa foi aceito. A parceria já está ativa na plataforma.</p>", noun),
+					"Ver parceria",
+					c.emailService.frontendLink(link),
+					"Você está recebendo este e-mail porque sua empresa enviou um convite de parceria.",
+				)
+				c.dispatchExternalIdempotent(ctx, evt.EventID(), "email", emailTo, payload.RequesterID, func() error {
+					return c.emailService.SendRawEmail(ctx, emailTo, title, html)
+				})
+			}
+		}
+
+		if c.msgService != nil && c.msgService.Hub() != nil {
+			c.msgService.Hub().BroadcastEventToTenantInternal(payload.RequesterID, "partnership_accepted", payload)
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+
+	// partner.deal_initiated — a partner company started a co-brokering deal
+	// against a property/lead this company SHARED. Notify the resource OWNER
+	// company's admins (in-app + email) so they know a partner is now
+	// operating their shared content. Mirrors the comm_partnership_invited
+	// consumer: idempotent in-app insert + dedup'd external dispatch.
+	err = c.eventBus.SubscribeWithQueue("comm_partner_deal_initiated", "partner.deal_initiated", func(ctx context.Context, evt events.Event) error {
+		var payload struct {
+			DealID            string `json:"deal_id"`
+			ResourceType      string `json:"resource_type"`
+			ResourceID        string `json:"resource_id"`
+			InitiatorTenantID string `json:"initiator_tenant_id"`
+			OwnerTenantID     string `json:"owner_tenant_id"`
+			CreatedAt         string `json:"created_at"`
+		}
+		b, _ := json.Marshal(evt.Payload())
+		if err := json.Unmarshal(b, &payload); err != nil {
+			return err
+		}
+		if payload.DealID == "" || payload.OwnerTenantID == "" {
+			return nil
+		}
+
+		resourceNoun := "imóvel compartilhado"
+		if payload.ResourceType == "lead" {
+			resourceNoun = "lead compartilhado"
+		}
+		title := "Parceiro iniciou um negócio"
+		content := fmt.Sprintf("Um parceiro iniciou um negócio com seu %s.", resourceNoun)
+		link := "/parcerias"
+		data := map[string]interface{}{
+			"tenant_id":           payload.OwnerTenantID,
+			"deal_id":             payload.DealID,
+			"resource_type":       payload.ResourceType,
+			"resource_id":         payload.ResourceID,
+			"initiator_tenant_id": payload.InitiatorTenantID,
+		}
+
+		// The resource owner company is the tenant for the in-app
+		// notification; the recipients are its admins.
+		admins := c.resolveCompanyAdmins(ctx, payload.OwnerTenantID)
+		for _, admin := range admins {
+			dedupID := events.DeriveNotificationID(evt.EventID(), admin.AccountID, "partner_deal_initiated", payload.DealID)
+			_, _ = c.inAppService.CreateIdempotent(ctx, dedupID, payload.OwnerTenantID, admin.AccountID, notification.InAppTypeSystem, notification.PriorityImportant, title, content, link, data)
+
+			if c.emailService != nil && admin.Email != "" {
+				emailTo := admin.Email
+				html := c.emailService.buildEmailHTML(
+					title,
+					fmt.Sprintf("<p style='margin: 0 0 24px 0; font-size: 16px; color: #4b5563; line-height: 1.6;'>Uma empresa parceira iniciou um negócio com seu %s. Acesse a plataforma para acompanhar.</p>", resourceNoun),
+					"Ver parcerias",
+					c.emailService.frontendLink(link),
+					"Você está recebendo este e-mail porque sua empresa compartilha conteúdo com parceiros.",
+				)
+				c.dispatchExternalIdempotent(ctx, evt.EventID(), "email", emailTo, payload.OwnerTenantID, func() error {
+					return c.emailService.SendRawEmail(ctx, emailTo, title, html)
+				})
+			}
+		}
+
+		// Real-time nudge so an admin already in the app sees it without a refresh.
+		if c.msgService != nil && c.msgService.Hub() != nil {
+			c.msgService.Hub().BroadcastEventToTenantInternal(payload.OwnerTenantID, "partner_deal_initiated", payload)
 		}
 		return nil
 	})

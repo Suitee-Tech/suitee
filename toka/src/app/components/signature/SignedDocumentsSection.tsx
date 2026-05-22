@@ -89,18 +89,17 @@ export function SignedDocumentsSection({ contract }: Props) {
     setLoadingUrl(true);
     try {
       const resp = await contractService.getSignedFileUrl(contract.id);
-      const url = resp?.url ?? contract.signed_document_url;
+      // Only the backend-resolved URL is usable — it is a presigned URL from
+      // our own storage. The raw Clicksign URL on the contract is NOT
+      // browser-loadable (its S3 bucket has no CORS for the app origin), so
+      // it is deliberately not used as a fallback.
+      const url = resp?.url;
       if (!url) {
         toast.error("URL do PDF assinado ainda não disponível. Tente novamente em alguns segundos.");
         return;
       }
       setViewer({ url, title: filename });
     } catch {
-      // Final fallback: the Clicksign URL stored directly on the contract.
-      if (contract.signed_document_url) {
-        setViewer({ url: contract.signed_document_url, title: filename });
-        return;
-      }
       toast.error("Não foi possível abrir o documento assinado.");
     } finally {
       setLoadingUrl(false);
@@ -231,6 +230,7 @@ export function SignedDocumentsSection({ contract }: Props) {
           onOpenChange={(o) => !o && setViewer(null)}
           url={viewer.url}
           title={viewer.title}
+          contentType="application/pdf"
         />
       )}
     </div>

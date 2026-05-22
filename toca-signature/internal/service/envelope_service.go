@@ -390,6 +390,150 @@ func (s *EnvelopeService) CreateForContract(ctx context.Context, tenantID, contr
 	return env, nil
 }
 
+// CreateForDistrato cria o envelope de assinatura do DISTRATO de um
+// contrato rescindido (#436): um SEGUNDO envelope do mesmo contrato, com
+// o documento (distrato gerado em toca-deal) e os signatários vindos do
+// evento — não do contrato em si.
+//
+// A pipeline Clicksign (criar envelope → upload → signers/requirements →
+// ativar) é repetida de propósito em vez de extraída de CreateForContract:
+// mantém esta adição estritamente aditiva, sem tocar no caminho de
+// assinatura do contrato. Um refator de dedup pode vir depois.
+//
+// Idempotência: se já há um envelope de distrato ATIVO para o contrato,
+// devolve-o. O envelope de contrato é ignorado aqui — os dois coexistem
+// (índice único parcial em (contract_id, kind)).
+func (s *EnvelopeService) CreateForDistrato(ctx context.Context, tenantID, contractID, dealID, documentURL string, signers []envelope.Signer) (*envelope.SignatureEnvelope, error) {
+	if documentURL == "" {
+		return nil, errors.New("distrato document_url is required")
+	}
+	if len(signers) == 0 {
+		return nil, errors.New("distrato has no signers")
+	}
+
+	// 1. Idempotência — só considera um envelope de distrato ativo. O de
+	// distrato, quando existe, é o mais recente do contrato.
+	if existing, err := s.repo.GetByContractID(ctx, tenantID, contractID); err != nil {
+		return nil, fmt.Errorf("check existing envelope: %w", err)
+	} else if existing != nil && existing.Kind == envelope.EnvelopeKindDistrato && isActive(existing.Status) {
+		return existing, nil
+	}
+
+	// 2. Credenciais (ambiente sandbox vs prod).
+	creds, err := s.credsProv.Get(ctx, tenantID)
+	if err != nil {
+		return nil, fmt.Errorf("load clicksign credentials: %w", err)
+	}
+
+	// 3. Envelope local com kind=distrato.
+	env, err := envelope.NewWithKind(tenantID, contractID, dealID, creds.Environment, envelope.EnvelopeKindDistrato, signers)
+	if err != nil {
+		return nil, err
+	}
+
+	log := logger.With(
+		"component", "envelope_service",
+		"envelope_id", env.ID,
+		"contract_id", contractID,
+		"tenant_id", tenantID,
+		"kind", string(envelope.EnvelopeKindDistrato),
+	)
+
+	// 4. Render do PDF do distrato. O documento chega como URL — o
+	// renderer baixa via HTTPS. Falha antes de tocar a Clicksign.
+	pdfBytes, err := s.renderer.Render(ctx, contractID, documentURL)
+	if err != nil {
+		env.MarkError(fmt.Sprintf("distrato pdf fetch: %v", err))
+		_ = s.repo.Create(ctx, env)
+		return env, err
+	}
+	log.Info("clicksign distrato pipeline starting", "signers", len(env.Signers), "environment", creds.Environment)
+
+	// 5. Cria o envelope na Clicksign e persiste a linha local.
+	csEnv, err := s.clicksign.CreateEnvelope(ctx, tenantID, fmt.Sprintf("Distrato %s", contractID))
+	if err != nil {
+		log.Error("create distrato envelope failed", "error", err)
+		env.MarkError(fmt.Sprintf("create envelope: %v", err))
+		_ = s.repo.Create(ctx, env)
+		return env, err
+	}
+	env.ExternalEnvelopeID = csEnv.ID
+	env.Status = envelope.StatusDraft
+	if err := s.repo.Create(ctx, env); err != nil {
+		log.Error("persist distrato envelope failed (clicksign envelope leaked)", "external_id", csEnv.ID, "error", err)
+		return nil, fmt.Errorf("persist envelope: %w", err)
+	}
+
+	// 6. Upload do PDF do distrato (índice 0).
+	doc := envelope.Document{Filename: fmt.Sprintf("distrato-%s.pdf", contractID)}
+	if err := s.uploadOne(ctx, tenantID, csEnv.ID, doc.Filename, pdfBytes, env, &doc, log); err != nil {
+		return env, err
+	}
+	env.Documents = append(env.Documents, doc)
+
+	// 7. Signers + requirements (qualification por role + authentication).
+	for i := range env.Signers {
+		signerReq := signerRequest(env.Signers[i])
+		signerID := env.Signers[i].SignerID
+		if err := validateSignerForClicksign(signerReq); err != nil {
+			env.MarkError(fmt.Sprintf("signer %s invalid: %v", signerID, err))
+			_ = s.repo.Update(ctx, env)
+			return env, fmt.Errorf("signer %s: %w", signerID, err)
+		}
+		csSigner, err := s.clicksign.AddSigner(ctx, tenantID, csEnv.ID, signerReq)
+		if err != nil {
+			log.Error("add signer failed", "signer_id", signerID, "error", err)
+			env.MarkError(fmt.Sprintf("add signer %s: %v", signerID, err))
+			_ = s.repo.Update(ctx, env)
+			return env, err
+		}
+		env.Signers[i].ClicksignSignerKey = csSigner.ID
+		env.Signers[i].RequestSignatureKey = csSigner.Attributes.RequestSignatureKey
+
+		authAtoms := expandAuthMethods(env.Signers[i].Auth)
+		for docIdx := range env.Documents {
+			docKey := env.Documents[docIdx].ClicksignDocumentKey
+			if _, err := s.clicksign.AddRequirement(ctx, tenantID, csEnv.ID,
+				clicksign.RequirementRequest{Action: clicksign.RequirementActionAgree, Role: string(env.Signers[i].Role)},
+				clicksign.RequirementRelationships{Document: docRel(docKey), Signer: signerRel(csSigner.ID)},
+			); err != nil {
+				env.MarkError(fmt.Sprintf("add qualification req for %s (doc %s): %v", signerID, docKey, err))
+				_ = s.repo.Update(ctx, env)
+				return env, err
+			}
+			for _, authVal := range authAtoms {
+				if _, err := s.clicksign.AddRequirement(ctx, tenantID, csEnv.ID,
+					clicksign.RequirementRequest{Action: clicksign.RequirementActionProvideEvidence, Auth: authVal},
+					clicksign.RequirementRelationships{Document: docRel(docKey), Signer: signerRel(csSigner.ID)},
+				); err != nil {
+					env.MarkError(fmt.Sprintf("add %s auth req for %s (doc %s): %v", authVal, signerID, docKey, err))
+					_ = s.repo.Update(ctx, env)
+					return env, err
+				}
+			}
+		}
+	}
+
+	// 8. Ativa o envelope e dispara as notificações de assinatura.
+	if _, err := s.clicksign.ActivateEnvelope(ctx, tenantID, csEnv.ID); err != nil {
+		env.MarkError(fmt.Sprintf("activate envelope: %v", err))
+		_ = s.repo.Update(ctx, env)
+		return env, err
+	}
+	if err := s.clicksign.ResendNotification(ctx, tenantID, csEnv.ID, ""); err != nil {
+		env.MarkError(fmt.Sprintf("send notifications: %v", err))
+		_ = s.repo.Update(ctx, env)
+		return env, err
+	}
+	env.Status = envelope.StatusRunning
+	env.UpdatedAt = s.now()
+	if err := s.repo.Update(ctx, env); err != nil {
+		return env, fmt.Errorf("persist running envelope: %w", err)
+	}
+	log.Info("distrato envelope running — pipeline complete", "signers_notified", len(env.Signers))
+	return env, nil
+}
+
 // ResendNotification asks Clicksign to re-send the signing notification for
 // either a specific signer (signerID != "") or every pending signer in the
 // envelope. Only valid for active envelopes — finished/canceled/refused/
@@ -717,7 +861,7 @@ func (s *EnvelopeService) Reconcile(ctx context.Context, tenantID, envelopeID st
 		// this, a reconcile that finds an envelope freshly `closed`
 		// would emit envelope_finished with an empty URL — same
 		// failure mode as the original webhook race.
-		signedDoc := s.fetchRemoteSignedDocURL(ctx, tenantID, env.ExternalEnvelopeID)
+		signedDoc := s.fetchRemoteSignedDocURL(ctx, tenantID, env.ExternalEnvelopeID, env.ContractID)
 		evts = append(evts, s.buildEnvelopeFinishedReconcile(env, now, deliveryID, signedDoc))
 		if err := s.saveEnvelopeAndPublish(ctx, env, evts...); err != nil {
 			return env, err
@@ -881,17 +1025,20 @@ func (s *EnvelopeService) buildEnvelopeFinishedReconcile(env *envelope.Signature
 	}
 }
 
-// fetchRemoteSignedDocURL queries Clicksign for the envelope's documents
-// and returns the first `signed_file_url` (falls back to `download_url`)
-// found. Used by Reconcile and by the on-demand refresh endpoint to
-// recover from `envelope_finished` payloads that arrived without the
-// signed URL populated.
+// fetchRemoteSignedDocURL queries Clicksign for the envelope's documents and
+// returns the signed-PDF URL of the contract document. Used by Reconcile and
+// by the on-demand refresh endpoint to recover from `envelope_finished`
+// payloads that arrived without the signed URL populated.
 //
-// Best-effort: a network error or empty list returns "" with a nil
-// error so the caller can still publish a (URL-less) finished event
-// rather than failing the whole reconcile. The deal-side backfill or a
-// subsequent refresh call picks it up later.
-func (s *EnvelopeService) fetchRemoteSignedDocURL(ctx context.Context, tenantID, externalEnvelopeID string) string {
+// contractID selects the right document: a multi-document envelope also
+// carries attachments, so SignedContractURL matches "contrato-<id>.pdf"
+// rather than blindly taking the first entry.
+//
+// Best-effort: a network error or empty list returns "" with a nil error so
+// the caller can still publish a (URL-less) finished event rather than
+// failing the whole reconcile. The deal-side backfill or a subsequent
+// refresh call picks it up later.
+func (s *EnvelopeService) fetchRemoteSignedDocURL(ctx context.Context, tenantID, externalEnvelopeID, contractID string) string {
 	if externalEnvelopeID == "" {
 		return ""
 	}
@@ -899,15 +1046,7 @@ func (s *EnvelopeService) fetchRemoteSignedDocURL(ctx context.Context, tenantID,
 	if err != nil || len(docs) == 0 {
 		return ""
 	}
-	for _, d := range docs {
-		if d.Attributes.SignedFileURL != "" {
-			return d.Attributes.SignedFileURL
-		}
-		if d.Attributes.DownloadURL != "" {
-			return d.Attributes.DownloadURL
-		}
-	}
-	return ""
+	return clicksign.SignedContractURL(docs, contractID)
 }
 
 // RefreshSignedDocumentURL is the on-demand recovery path for the
@@ -940,7 +1079,7 @@ func (s *EnvelopeService) RefreshSignedDocumentURL(ctx context.Context, tenantID
 		// "still being prepared".
 		return "", nil
 	}
-	return s.fetchRemoteSignedDocURL(ctx, tenantID, env.ExternalEnvelopeID), nil
+	return s.fetchRemoteSignedDocURL(ctx, tenantID, env.ExternalEnvelopeID, contractID), nil
 }
 
 func (s *EnvelopeService) buildRefusedReconcile(env *envelope.SignatureEnvelope, reason string, at time.Time, deliveryID string) pkgevents.SignatureRefusedEvent {

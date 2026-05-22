@@ -30,6 +30,9 @@ import { documentService, DocumentDTO, CreateDocumentDTO, DocumentCategory } fro
 import { unwrapApiData } from "../services/api";
 import { Contract, ContractStatus, SignatureEnvelope, SignatureSignerStatus } from "../types";
 import { SendForSignatureModal } from "../components/signature/SendForSignatureModal";
+import { SuperDocEditor } from "@superdoc-dev/react";
+import "@superdoc-dev/react/style.css";
+import { base64ToFile } from "../utils/docx";
 import { toast } from "sonner";
 
 // Removed MOCK_INSTALLMENTS
@@ -39,6 +42,14 @@ import { toast } from "sonner";
 import { invoiceService } from "../services/invoice.service";
 import { Invoice } from "../types";
 import { EmptyState } from "../components/ui/EmptyState";
+import { Button } from "../components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+} from "../components/ui/dialog";
+import { Spinner } from "../components/ui/spinner";
 import { useFocusMode } from "../context/FocusModeContext";
 import {
  TerminateContractModal,
@@ -64,6 +75,8 @@ export function ContractDetails() {
  // Signature integration (toca-signature / Clicksign).
  const [showSendModal, setShowSendModal] = useState(false);
  const [envelope, setEnvelope] = useState<SignatureEnvelope | null>(null);
+ // URL do PDF assinado (Clicksign); null enquanto o contrato não está assinado.
+ const [signedFileUrl, setSignedFileUrl] = useState<string | null>(null);
  // Rental lifecycle modals (Phase 1 backend integration).
  const [showTerminate, setShowTerminate] = useState(false);
  const [showReadjust, setShowReadjust] = useState(false);
@@ -110,6 +123,12 @@ export function ContractDetails() {
  setLoading(true);
  const data = await contractService.getById(contractId);
  setContract(data);
+
+ // PDF assinado (Clicksign) — usado na pré-visualização de contratos
+ // assinados. getSignedFileUrl retorna null quando ainda não há assinatura.
+ contractService.getSignedFileUrl(contractId)
+ .then((res) => setSignedFileUrl(res?.url ?? null))
+ .catch(() => setSignedFileUrl(null));
 
  // Load Deal info
  if (data.deal_id) {
@@ -182,7 +201,7 @@ export function ContractDetails() {
 
  const STATUS_COLORS: Record<string, { bg: string; text: string; border: string }> = {
  pendente: { bg: 'bg-status-warning-soft', text: 'text-status-warning', border: 'border-status-warning/30' },
- assinado: { bg: 'bg-green-50', text: 'text-green-700', border: 'border-green-200' },
+ assinado: { bg: 'bg-status-ok-soft', text: 'text-status-ok', border: 'border-status-ok/30' },
  expirado: { bg: 'bg-muted', text: 'text-muted-foreground', border: 'border-border' },
  cancelado: { bg: 'bg-status-critical-soft', text: 'text-status-critical', border: 'border-status-critical/30' },
  };
@@ -223,7 +242,7 @@ export function ContractDetails() {
  if (loading) {
  return (
  <div className="flex-1 flex flex-col items-center justify-center p-8 bg-muted">
- <div className="w-8 h-8 border-4 border-primary-600 border-t-transparent rounded-full animate-spin mb-4"></div>
+ <Spinner className="size-8 text-primary mb-4" />
  <p className="text-muted-foreground">Carregando contrato...</p>
  </div>
  );
@@ -235,13 +254,10 @@ export function ContractDetails() {
  <FileText className="w-16 h-16 mb-4 text-muted-foreground/60" />
  <h2 className="text-xl font-bold text-foreground mb-2">Contrato não encontrado</h2>
  <p className="mb-6">O contrato que você está procurando não existe ou foi removido.</p>
- <button
- onClick={() => navigate(-1)}
- className="flex items-center gap-2 bg-primary-600 text-white px-4 py-2 rounded-lg hover:bg-primary-700 transition-colors"
- >
+ <Button onClick={() => navigate(-1)}>
  <ArrowLeft className="w-4 h-4" />
  Voltar
- </button>
+ </Button>
  </div>
  );
  }
@@ -254,19 +270,44 @@ export function ContractDetails() {
  const contractValue = deal?.value || 0;
  const commissionPct = deal?.commission_pct || 0;
  const commissionValue = (contractValue * commissionPct) / 100;
- const clientName = contract.signatories.find(s => s.role === 'CLIENT')?.name || "Cliente";
+ const clientName = contract.signatories.find(s => ["comprador", "inquilino", "locatario", "cliente", "client"].includes((s.role || "").toLowerCase()))?.name || "Cliente";
+ const isRentalContract = (contract.type || "").toLowerCase() === "locacao";
+
+ const handleExportPdf = async () => {
+  // Busca uma URL fresca a cada clique — signed_document_url do contrato é
+  // uma URL pré-assinada de curta duração (S3) que expira (#638).
+  try {
+   const signed = await contractService.getSignedFileUrl(contract.id);
+   if (!signed?.url) {
+    toast.error("O PDF assinado fica disponível após a conclusão da assinatura.");
+    return;
+   }
+   window.open(signed.url, "_blank", "noopener");
+  } catch {
+   toast.error("Não foi possível exportar o PDF do contrato.");
+  }
+ };
 
  const StatusBadge = ({ status }: { status: string }) => {
  const isAtivo = status === ContractStatus.ACTIVE || status === ContractStatus.SIGNED;
  const isEncerrado = status === ContractStatus.TERMINATED || status === ContractStatus.EXPIRED;
  // const isPendente = status === ContractStatus.PENDING_SIGNATURE || status === ContractStatus.DRAFT;
 
- let colorClass = "bg-yellow-50 text-yellow-700 border-yellow-200";
- let dotClass = "bg-yellow-500";
+ let colorClass = "bg-status-warning-soft text-status-warning border-status-warning/30";
+ let dotClass = "bg-status-warning";
+
+ const STATUS_LABELS: Record<string, string> = {
+  DRAFT: "Rascunho",
+  PENDING_SIGNATURE: "Aguardando Assinatura",
+  SIGNED: "Assinado",
+  ACTIVE: "Vigente",
+  EXPIRED: "Expirado",
+  TERMINATED: "Encerrado",
+ };
 
  if (isAtivo) {
- colorClass = "bg-green-50 text-green-700 border-green-200";
- dotClass = "bg-green-500";
+ colorClass = "bg-status-ok-soft text-status-ok border-status-ok/30";
+ dotClass = "bg-status-ok";
  } else if (isEncerrado) {
  colorClass = "bg-muted text-foreground border-border";
  dotClass = "bg-muted-foreground/30";
@@ -278,7 +319,7 @@ export function ContractDetails() {
  colorClass
  )}>
  <span className={clsx("w-1.5 h-1.5 rounded-full", dotClass)}></span>
- {status}
+ {STATUS_LABELS[status] ?? status}
  </span>
  );
  };
@@ -290,12 +331,14 @@ export function ContractDetails() {
  {/* Header */}
  <div className="flex flex-col md:flex-row md:items-start justify-between gap-4">
  <div className="flex items-start gap-4">
- <button
+ <Button
+ variant="outline"
+ size="icon"
  onClick={() => navigate(-1)}
- className="mt-1 p-2 bg-card border border-border rounded-lg text-muted-foreground hover:text-primary-600 hover:border-primary-200 hover:bg-primary-50 transition-colors"
+ className="mt-1"
  >
  <ArrowLeft className="w-5 h-5" />
- </button>
+ </Button>
  <div>
  <div className="flex items-center gap-3 mb-1 flex-wrap">
  <h1 className="text-2xl md:text-3xl font-bold tracking-tight text-foreground">
@@ -327,53 +370,53 @@ export function ContractDetails() {
  </div>
  </div>
  <div className="flex items-center gap-3">
- <button className="px-4 py-2 bg-card border border-border rounded-lg text-foreground font-medium hover:bg-muted transition-colors flex items-center gap-2">
+ <Button variant="outline" onClick={handleExportPdf}>
  <Download className="w-4 h-4" />
  Exportar PDF
- </button>
+ </Button>
  {contract.status === ContractStatus.DRAFT && (
- <button
- onClick={() => setShowSendModal(true)}
- className="px-4 py-2 bg-primary-600 text-white rounded-lg font-medium hover:bg-primary-700 transition-colors flex items-center gap-2"
- >
+ <Button onClick={() => setShowSendModal(true)}>
  <PenTool className="w-4 h-4" />
  Enviar para Assinatura
- </button>
+ </Button>
  )}
  {contract.status === ContractStatus.PENDING_SIGNATURE && (
- <span className="px-4 py-2 bg-amber-50 text-amber-700 border border-amber-200 rounded-lg font-medium flex items-center gap-2">
+ <span className="px-4 py-2 bg-status-warning-soft text-status-warning border border-status-warning/30 rounded-lg font-medium flex items-center gap-2">
  <Clock className="w-4 h-4" />
  Aguardando assinaturas
  </span>
  )}
  {(contract.status === ContractStatus.SIGNED || contract.status === ContractStatus.ACTIVE) && (
  <>
- <button
+ {isRentalContract && (
+ <Button
+ variant="outline"
  onClick={() => setShowReadjust(true)}
- className="px-4 py-2 bg-card border border-border rounded-lg text-foreground font-medium hover:bg-muted transition-colors flex items-center gap-2"
  title="Aplicar reajuste no valor mensal"
  >
  <TrendingUp className="w-4 h-4 text-primary-600" />
  Reajustar
- </button>
+ </Button>
+ )}
  {!contract.amends_contract_id && (
- <button
+ <Button
+ variant="outline"
  onClick={() => setShowAmend(true)}
- className="px-4 py-2 bg-card border border-border rounded-lg text-foreground font-medium hover:bg-muted transition-colors flex items-center gap-2"
  title="Criar aditivo (novo contrato com termos atualizados)"
  >
  <FileSignature className="w-4 h-4 text-primary-600" />
  Aditivo
- </button>
+ </Button>
  )}
- <button
+ <Button
+ variant="outline"
  onClick={() => setShowTerminate(true)}
- className="px-4 py-2 bg-card border border-status-critical/30 rounded-lg text-status-critical font-medium hover:bg-status-critical-soft transition-colors flex items-center gap-2"
+ className="border-status-critical/30 text-status-critical hover:bg-status-critical-soft hover:text-status-critical"
  title="Encerrar contrato"
  >
  <ShieldAlert className="w-4 h-4" />
  Encerrar
- </button>
+ </Button>
  </>
  )}
  {contract.status === ContractStatus.TERMINATED && (
@@ -443,7 +486,7 @@ export function ContractDetails() {
  { id: "locacao", label: "Locação", icon: Building2 },
  { id: "financeiro", label: "Financeiro", icon: DollarSign },
  { id: "documentos", label: "Documentos", icon: FileText }
- ].map(tab => (
+ ].filter(tab => tab.id !== "locacao" || isRentalContract).map(tab => (
  <button
  key={tab.id}
  onClick={() => setActiveTab(tab.id as any)}
@@ -475,8 +518,19 @@ export function ContractDetails() {
  <FileText className="w-5 h-5 text-primary-600" />
  Conteúdo do Contrato
  </h3>
- <div className="prose prose-sm max-w-none text-muted-foreground bg-muted p-4 rounded-lg border border-border">
- <pre className="whitespace-pre-wrap font-sans text-sm">{contract.content}</pre>
+ <div className="border border-border rounded-lg overflow-auto h-[520px]">
+ {signedFileUrl ? (
+ <iframe src={signedFileUrl} title="Contrato assinado" className="w-full h-full" />
+ ) : contract.content ? (
+ <SuperDocEditor
+ document={base64ToFile(contract.content, "contrato.docx")}
+ user={{ name: "Operador", email: "operador@suitee.com" }}
+ isInternal
+ hideToolbar
+ />
+ ) : (
+ <p className="p-4 text-sm text-muted-foreground">Conteúdo do contrato indisponível.</p>
+ )}
  </div>
  </div>
 
@@ -522,12 +576,12 @@ export function ContractDetails() {
  )}
  <div className="mt-3 pt-3 border-t border-border">
  {sig.signed_at || status === "SIGNED" ? (
- <p className="text-xs text-green-600 flex items-center gap-1 font-medium">
+ <p className="text-xs text-status-ok flex items-center gap-1 font-medium">
  <CheckCircle2 className="w-3 h-3" />
  Assinado{sig.signed_at ? ` em ${new Date(sig.signed_at).toLocaleString('pt-BR')}` : ""}
  </p>
  ) : status === "REFUSED" ? (
- <p className="text-xs text-red-600 flex items-center gap-1 font-medium">
+ <p className="text-xs text-status-critical flex items-center gap-1 font-medium">
  <X className="w-3 h-3" />
  Recusou assinar
  </p>
@@ -555,7 +609,7 @@ export function ContractDetails() {
  <div className="space-y-6">
  {/* Real history would come from backend audit logs */}
  <div className="relative pl-6 border-l-2 border-border last:border-transparent">
- <div className="absolute -left-[9px] top-0 w-4 h-4 rounded-full border-2 border-white bg-primary-500" />
+ <div className="absolute -left-[9px] top-0 w-4 h-4 rounded-full border-2 border-card bg-primary-500" />
  <div className="-mt-1.5">
  <p className="text-sm font-medium text-foreground">Contrato Criado</p>
  <p className="text-xs text-muted-foreground mt-1 flex items-center gap-1">
@@ -566,7 +620,7 @@ export function ContractDetails() {
  </div>
  {contract.signatories.filter(s => s.signed_at).map(s => (
  <div key={s.id} className="relative pl-6 border-l-2 border-border last:border-transparent">
- <div className="absolute -left-[9px] top-0 w-4 h-4 rounded-full border-2 border-white bg-green-500" />
+ <div className="absolute -left-[9px] top-0 w-4 h-4 rounded-full border-2 border-card bg-status-ok" />
  <div className="-mt-1.5">
  <p className="text-sm font-medium text-foreground">Assinado por {s.name}</p>
  <p className="text-xs text-muted-foreground mt-1 flex items-center gap-1">
@@ -657,7 +711,7 @@ export function ContractDetails() {
  <th className="px-6 py-4 font-medium text-right">Ação</th>
  </tr>
  </thead>
- <tbody className="divide-y divide-slate-100 bg-card">
+ <tbody className="divide-y divide-border bg-card">
  {invoices.map((inv, index) => (
  <tr key={inv.id} className="hover:bg-muted/50 transition-colors">
  <td className="px-6 py-4 font-medium text-foreground">{index + 1}/{invoices.length}</td>
@@ -668,7 +722,7 @@ export function ContractDetails() {
  <td className="px-6 py-4">
  <span className={clsx(
  "inline-flex items-center gap-1.5 py-1 px-2.5 rounded-full text-xs font-medium border",
- inv.status === 'PAID' ? "bg-green-50 text-green-700 border-green-200" :
+ inv.status === 'PAID' ? "bg-status-ok-soft text-status-ok border-status-ok/30" :
  inv.status === 'OVERDUE' ? "bg-status-critical-soft text-status-critical border-status-critical/30" :
  "bg-status-warning-soft text-status-warning border-status-warning/30"
  )}>
@@ -679,9 +733,9 @@ export function ContractDetails() {
  </td>
  <td className="px-6 py-4 text-right">
  {inv.status === 'PAID' ? (
- <button className="text-primary-600 hover:text-primary-800 font-medium text-xs">Ver Recibo</button>
+ <Button variant="link" size="sm" className="h-auto p-0 text-xs">Ver Recibo</Button>
  ) : (
- <button className="text-primary-600 hover:text-primary-800 font-medium text-xs">Gerar Boleto</button>
+ <Button variant="link" size="sm" className="h-auto p-0 text-xs">Gerar Boleto</Button>
  )}
  </td>
  </tr>
@@ -707,13 +761,13 @@ export function ContractDetails() {
  Documentação Anexada
  <span className="text-sm font-normal text-muted-foreground">({documents.length})</span>
  </h3>
- <button
+ <Button
+ variant="outline"
  onClick={() => setShowAddDoc(true)}
- className="bg-primary-50 text-primary-600 px-4 py-2 rounded-lg font-medium hover:bg-primary-100 transition-colors text-sm flex items-center gap-2 justify-center"
  >
  <Plus className="w-4 h-4" />
  Adicionar Documento
- </button>
+ </Button>
  </div>
 
  {documents.length === 0 ? (
@@ -747,15 +801,17 @@ export function ContractDetails() {
  </div>
  </div>
  <div className="ml-4 flex items-center gap-2 opacity-0 group-hover:opacity-100 transition-opacity">
- <button className="p-2 text-muted-foreground hover:text-primary-600 bg-card rounded-full shadow-sm border border-border">
+ <Button variant="outline" size="icon" className="size-9 rounded-full text-muted-foreground hover:text-primary-600">
  <Eye className="w-4 h-4" />
- </button>
- <button
+ </Button>
+ <Button
+ variant="outline"
+ size="icon"
  onClick={() => handleDeleteDocument(doc.id)}
- className="p-2 text-muted-foreground hover:text-status-critical bg-card rounded-full shadow-sm border border-border"
+ className="size-9 rounded-full text-muted-foreground hover:text-status-critical"
  >
  <X className="w-4 h-4" />
- </button>
+ </Button>
  </div>
  </div>
  );
@@ -765,20 +821,14 @@ export function ContractDetails() {
  </div>
 
  {/* Add Document Modal */}
- <AnimatePresence>
- {showAddDoc && (
- <>
- <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="fixed inset-0 z-50 bg-foreground/50 backdrop-blur-sm" onClick={() => setShowAddDoc(false)} />
- <motion.div initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.95 }} className="fixed inset-0 z-50 flex items-center justify-center p-4">
- <div className="bg-card rounded-2xl border border-border shadow-2xl w-full max-w-md" onClick={e => e.stopPropagation()}>
- <div className="flex items-center justify-between px-6 py-4 border-b border-border">
- <h3 className="text-lg font-bold text-foreground flex items-center gap-2">
+ <Dialog open={showAddDoc} onOpenChange={(next) => { if (!next) setShowAddDoc(false); }}>
+ <DialogContent className="gap-0 overflow-hidden p-0 sm:max-w-md">
+ <div className="px-6 py-4 border-b border-border pr-12">
+ <DialogTitle className="text-lg font-bold text-foreground flex items-center gap-2">
  <Upload className="w-5 h-5 text-primary-600" />
  Novo Documento
- </h3>
- <button onClick={() => setShowAddDoc(false)} className="p-1 text-muted-foreground hover:text-muted-foreground rounded">
- <X className="w-5 h-5" />
- </button>
+ </DialogTitle>
+ <DialogDescription className="sr-only">Adicione um novo documento ao contrato</DialogDescription>
  </div>
  <div className="p-6 space-y-4">
  <div>
@@ -833,23 +883,21 @@ export function ContractDetails() {
  </div>
  </div>
  <div className="px-6 py-4 border-t border-border flex justify-end gap-3">
- <button onClick={() => setShowAddDoc(false)} className="px-4 py-2 text-sm font-medium text-muted-foreground hover:bg-muted rounded-lg transition-colors">
+ <Button variant="ghost" onClick={() => setShowAddDoc(false)}>
  Cancelar
- </button>
- <button
+ </Button>
+ <Button
  onClick={handleAddDocument}
- disabled={addingDoc || !newDoc.name}
- className="px-5 py-2 bg-primary-600 text-white text-sm font-bold rounded-lg hover:bg-primary-700 transition-colors disabled:opacity-50 flex items-center gap-2"
+ loading={addingDoc}
+ loadingText="Adicionando..."
+ disabled={!newDoc.name}
  >
- {addingDoc ? <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" /> : <Plus className="w-4 h-4" />}
+ <Plus className="w-4 h-4" />
  Adicionar
- </button>
+ </Button>
  </div>
- </div>
- </motion.div>
- </>
- )}
- </AnimatePresence>
+ </DialogContent>
+ </Dialog>
  </motion.div>
  )}
 

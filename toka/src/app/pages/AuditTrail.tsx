@@ -23,8 +23,10 @@ import {
 import { motion, AnimatePresence } from "motion/react";
 import { clsx } from "clsx";
 import { EmptyState } from "../components/ui/EmptyState";
+import { Button } from "../components/ui/button";
 import { useCRM, AuditLogEntry } from "../context/CRMContext";
 import { useFocusMode } from "../context/FocusModeContext";
+import { maskAuditValue } from "../utils/pii-mask";
 
 const ACTION_CONFIG: Record<
  AuditLogEntry["action"],
@@ -43,9 +45,25 @@ const ENTITY_TYPE_LABELS: Record<AuditLogEntry["entityType"], { label: string; c
  ticket: { label: "Ticket", color: "text-orange-700", bg: "bg-orange-50", border: "border-orange-200" },
  property: { label: "Imovel", color: "text-green-700", bg: "bg-green-50", border: "border-green-200" },
  deal: { label: "Negociacao", color: "text-pink-700", bg: "bg-pink-50", border: "border-pink-200" },
+ lead: { label: "Lead", color: "text-amber-700", bg: "bg-amber-50", border: "border-amber-200" },
+ roulette_config: { label: "Config Roleta", color: "text-yellow-700", bg: "bg-yellow-50", border: "border-yellow-200" },
+ auth: { label: "Autenticacao", color: "text-slate-700", bg: "bg-slate-50", border: "border-slate-200" },
+ setting: { label: "Configuracao", color: "text-stone-700", bg: "bg-stone-50", border: "border-stone-200" },
 };
 
-const ENTITY_TYPES = ["Todos", "transaction", "contract", "document", "ticket", "deal", "property"] as const;
+const ENTITY_TYPES = [
+ "Todos",
+ "transaction",
+ "contract",
+ "document",
+ "ticket",
+ "deal",
+ "property",
+ "lead",
+ "roulette_config",
+ "auth",
+ "setting",
+] as const;
 const ACTION_TYPES = ["Todos", "criacao", "edicao", "status_change", "exclusao"] as const;
 
 function formatTimestamp(ts: string): { date: string; time: string; relative: string } {
@@ -160,7 +178,11 @@ export function AuditTrail() {
  const entityTypeLabel = ENTITY_TYPE_LABELS[entry.entityType]?.label || entry.entityType;
  const actionLabel = ACTION_CONFIG[entry.action]?.label || entry.action;
  entry.changes.forEach((ch) => {
- lines.push([`${ts.date} ${ts.time}`, entry.user, entityTypeLabel, entry.entityId, actionLabel, ch.field, ch.oldValue, ch.newValue].map(v => `"${(v || "").replace(/"/g, '""')}"`).join(sep));
+ // PII masking #473 — exports CSV não podem expor dados que a UI
+ // mascara. Auditor que quer raw consulta DB direto.
+ const oldMasked = maskAuditValue(ch.field, ch.oldValue);
+ const newMasked = maskAuditValue(ch.field, ch.newValue);
+ lines.push([`${ts.date} ${ts.time}`, entry.user, entityTypeLabel, entry.entityId, actionLabel, ch.field, oldMasked, newMasked].map(v => `"${(v || "").replace(/"/g, '""')}"`).join(sep));
  });
  });
  const content = BOM + lines.join("\r\n");
@@ -183,7 +205,13 @@ export function AuditTrail() {
  const ts = formatTimestamp(entry.timestamp);
  const entityTypeLabel = ENTITY_TYPE_LABELS[entry.entityType]?.label || entry.entityType;
  const actionLabel = ACTION_CONFIG[entry.action]?.label || entry.action;
- const changesText = entry.changes.map(ch => ch.oldValue ? `${ch.field}: ${ch.oldValue} -> ${ch.newValue}` : `${ch.field}: ${ch.newValue}`).join("; ");
+ // PII masking #473 — PDFs entram em arquivos físicos que podem
+ // ser compartilhados; mascarar é defesa fundamental.
+ const changesText = entry.changes.map(ch => {
+ const oldMasked = maskAuditValue(ch.field, ch.oldValue);
+ const newMasked = maskAuditValue(ch.field, ch.newValue);
+ return ch.oldValue ? `${ch.field}: ${oldMasked} -> ${newMasked}` : `${ch.field}: ${newMasked}`;
+ }).join("; ");
  return `<tr style="background:${i % 2 === 0 ? "#fff" : "#f8fafc"};"><td style="padding:8px 12px;border-bottom:1px solid #e2e8f0;font-size:11px;white-space:nowrap;">${ts.date}<br/><span style="color:#94a3b8;">${ts.time}</span></td><td style="padding:8px 12px;border-bottom:1px solid #e2e8f0;font-size:11px;">${entry.user}</td><td style="padding:8px 12px;border-bottom:1px solid #e2e8f0;font-size:11px;">${entityTypeLabel}</td><td style="padding:8px 12px;border-bottom:1px solid #e2e8f0;font-size:11px;font-weight:600;">${entry.entityId}</td><td style="padding:8px 12px;border-bottom:1px solid #e2e8f0;font-size:11px;">${actionLabel}</td><td style="padding:8px 12px;border-bottom:1px solid #e2e8f0;font-size:11px;max-width:280px;word-break:break-word;">${changesText}</td></tr>`;
  }).join("");
  const filterText = [actionFilter !== "Todos" ? `Tipo: ${ACTION_CONFIG[actionFilter as AuditLogEntry["action"]]?.label}` : null, entityTypeFilter !== "Todos" ? `Entidade: ${ENTITY_TYPE_LABELS[entityTypeFilter as AuditLogEntry["entityType"]]?.label}` : null, searchTerm ? `Busca: "${searchTerm}"` : null, dateFrom ? `De: ${dateFrom}` : null, dateTo ? `Ate: ${dateTo}` : null, userFilter !== "Todos" ? `Usuario: ${userFilter}` : null].filter(Boolean).join(" | ");
@@ -208,20 +236,19 @@ export function AuditTrail() {
  </div>
  </div>
  <div className="flex items-center gap-2">
- <button
+ <Button
+ variant="outline"
  onClick={handleExportCSV}
  disabled={filteredEntries.length === 0}
- className="flex items-center gap-1.5 px-4 py-2 text-sm font-bold text-foreground bg-card border border-border rounded-xl hover:bg-muted transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
  >
  <FileSpreadsheet className="w-4 h-4" /> Exportar CSV
- </button>
- <button
+ </Button>
+ <Button
  onClick={handleExportPDF}
  disabled={filteredEntries.length === 0}
- className="flex items-center gap-1.5 px-4 py-2 text-sm font-bold text-white bg-primary-600 rounded-xl hover:bg-primary-700 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
  >
  <FileText className="w-4 h-4" /> Exportar PDF
- </button>
+ </Button>
  </div>
  </div>
 
@@ -286,9 +313,9 @@ export function AuditTrail() {
  className="w-full pl-9 pr-8 py-2.5 bg-muted border border-border rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 transition-all placeholder:text-muted-foreground"
  />
  {searchTerm && (
- <button onClick={() => setSearchTerm("")} className="absolute right-2.5 top-1/2 -translate-y-1/2 p-0.5 text-muted-foreground hover:text-muted-foreground rounded-full hover:bg-muted transition-colors">
+ <Button variant="ghost" size="icon" onClick={() => setSearchTerm("")} className="absolute right-2.5 top-1/2 -translate-y-1/2 size-6 rounded-full text-muted-foreground">
  <X className="w-3.5 h-3.5" />
- </button>
+ </Button>
  )}
  </div>
 
@@ -297,19 +324,21 @@ export function AuditTrail() {
 
  {/* Entity Type Filter */}
  <div className="relative">
- <button
+ <Button
+ variant="outline"
+ size="sm"
  onClick={() => { setEntityFilterOpen(!entityFilterOpen); setFilterOpen(false); }}
- className="flex items-center gap-1.5 text-sm font-medium text-foreground px-3 py-2 bg-card border border-border rounded-lg hover:bg-muted transition-colors"
+ className="font-medium"
  >
  {entityTypeFilter === "Todos" ? "Todas as entidades" : ENTITY_TYPE_LABELS[entityTypeFilter as AuditLogEntry["entityType"]]?.label || entityTypeFilter}
  <ChevronDown className="w-3.5 h-3.5 text-muted-foreground" />
- </button>
+ </Button>
  {entityFilterOpen && (
  <div className="absolute top-full left-0 mt-1 bg-card border border-border rounded-xl shadow-lg z-20 min-w-[200px] py-1">
  {ENTITY_TYPES.map((t) => (
- <button key={t} onClick={() => { setEntityTypeFilter(t); setEntityFilterOpen(false); }} className={clsx("w-full text-left px-4 py-2 text-sm hover:bg-muted transition-colors", entityTypeFilter === t ? "font-bold text-primary-600 bg-primary-50" : "text-foreground")}>
+ <Button key={t} variant="ghost" size="sm" onClick={() => { setEntityTypeFilter(t); setEntityFilterOpen(false); }} className={clsx("w-full justify-start font-normal", entityTypeFilter === t ? "font-bold text-primary-600 bg-primary-50" : "text-foreground")}>
  {t === "Todos" ? "Todas as entidades" : ENTITY_TYPE_LABELS[t as AuditLogEntry["entityType"]]?.label || t}
- </button>
+ </Button>
  ))}
  </div>
  )}
@@ -317,19 +346,21 @@ export function AuditTrail() {
 
  {/* Action Filter */}
  <div className="relative">
- <button
+ <Button
+ variant="outline"
+ size="sm"
  onClick={() => { setFilterOpen(!filterOpen); setEntityFilterOpen(false); }}
- className="flex items-center gap-1.5 text-sm font-medium text-foreground px-3 py-2 bg-card border border-border rounded-lg hover:bg-muted transition-colors"
+ className="font-medium"
  >
  {actionFilter === "Todos" ? "Todos os tipos" : ACTION_CONFIG[actionFilter as AuditLogEntry["action"]]?.label || actionFilter}
  <ChevronDown className="w-3.5 h-3.5 text-muted-foreground" />
- </button>
+ </Button>
  {filterOpen && (
  <div className="absolute top-full left-0 mt-1 bg-card border border-border rounded-xl shadow-lg z-20 min-w-[200px] py-1">
  {ACTION_TYPES.map((a) => (
- <button key={a} onClick={() => { setActionFilter(a); setFilterOpen(false); }} className={clsx("w-full text-left px-4 py-2 text-sm hover:bg-muted transition-colors", actionFilter === a ? "font-bold text-primary-600 bg-primary-50" : "text-foreground")}>
+ <Button key={a} variant="ghost" size="sm" onClick={() => { setActionFilter(a); setFilterOpen(false); }} className={clsx("w-full justify-start font-normal", actionFilter === a ? "font-bold text-primary-600 bg-primary-50" : "text-foreground")}>
  {a === "Todos" ? "Todos os tipos" : ACTION_CONFIG[a as AuditLogEntry["action"]]?.label || a}
- </button>
+ </Button>
  ))}
  </div>
  )}
@@ -337,22 +368,24 @@ export function AuditTrail() {
 
  {/* User Filter */}
  <div className="relative">
- <button
+ <Button
+ variant="outline"
+ size="sm"
  onClick={() => { setUserFilterOpen(!userFilterOpen); setFilterOpen(false); setEntityFilterOpen(false); }}
- className="flex items-center gap-1.5 text-sm font-medium text-foreground px-3 py-2 bg-card border border-border rounded-lg hover:bg-muted transition-colors"
+ className="font-medium"
  >
  {userFilter === "Todos" ? "Todos os usuarios" : userFilter}
  <ChevronDown className="w-3.5 h-3.5 text-muted-foreground" />
- </button>
+ </Button>
  {userFilterOpen && (
  <div className="absolute top-full left-0 mt-1 bg-card border border-border rounded-xl shadow-lg z-20 min-w-[200px] py-1">
- <button key="Todos" onClick={() => { setUserFilter("Todos"); setUserFilterOpen(false); }} className={clsx("w-full text-left px-4 py-2 text-sm hover:bg-muted transition-colors", userFilter === "Todos" ? "font-bold text-primary-600 bg-primary-50" : "text-foreground")}>
+ <Button key="Todos" variant="ghost" size="sm" onClick={() => { setUserFilter("Todos"); setUserFilterOpen(false); }} className={clsx("w-full justify-start font-normal", userFilter === "Todos" ? "font-bold text-primary-600 bg-primary-50" : "text-foreground")}>
  Todos os usuarios
- </button>
+ </Button>
  {uniqueUsers.map((u) => (
- <button key={u} onClick={() => { setUserFilter(u); setUserFilterOpen(false); }} className={clsx("w-full text-left px-4 py-2 text-sm hover:bg-muted transition-colors", userFilter === u ? "font-bold text-primary-600 bg-primary-50" : "text-foreground")}>
+ <Button key={u} variant="ghost" size="sm" onClick={() => { setUserFilter(u); setUserFilterOpen(false); }} className={clsx("w-full justify-start font-normal", userFilter === u ? "font-bold text-primary-600 bg-primary-50" : "text-foreground")}>
  {u}
- </button>
+ </Button>
  ))}
  </div>
  )}
@@ -379,12 +412,14 @@ export function AuditTrail() {
  </div>
 
  {hasActiveFilters && (
- <button
+ <Button
+ variant="ghost"
+ size="sm"
  onClick={clearFilters}
- className="flex items-center gap-1 text-xs font-bold text-muted-foreground hover:text-foreground px-2.5 py-2 rounded-lg hover:bg-muted transition-colors"
+ className="text-xs text-muted-foreground hover:text-foreground"
  >
  <RotateCcw className="w-3.5 h-3.5" /> Limpar
- </button>
+ </Button>
  )}
  </div>
  </div>
@@ -413,9 +448,9 @@ export function AuditTrail() {
  ? "Tente ajustar os filtros ou busca"
  : "O histórico será preenchido automaticamente"}
  action={hasActiveFilters && (
- <button onClick={clearFilters} className="text-sm font-bold text-primary-600 hover:text-primary-700 flex items-center gap-1.5 mx-auto">
+ <Button variant="link" size="sm" onClick={clearFilters} className="mx-auto">
  <RotateCcw className="w-4 h-4" /> Limpar todos os filtros
- </button>
+ </Button>
  )}
  className="border-none bg-transparent my-12"
  />
@@ -485,12 +520,12 @@ export function AuditTrail() {
  <div className="flex items-center gap-2 text-xs">
  {ch.oldValue ? (
  <>
- <span className="px-2 py-0.5 bg-status-critical-soft text-status-critical rounded border border-status-critical/20 font-medium line-through">{ch.oldValue}</span>
+ <span className="px-2 py-0.5 bg-status-critical-soft text-status-critical rounded border border-status-critical/20 font-medium line-through">{maskAuditValue(ch.field, ch.oldValue)}</span>
  <ArrowRight className="w-3 h-3 text-muted-foreground shrink-0" />
- <span className="px-2 py-0.5 bg-status-ok-soft text-status-ok rounded border border-status-ok/20 font-medium">{ch.newValue}</span>
+ <span className="px-2 py-0.5 bg-status-ok-soft text-status-ok rounded border border-status-ok/20 font-medium">{maskAuditValue(ch.field, ch.newValue)}</span>
  </>
  ) : (
- <span className="px-2 py-0.5 bg-status-ok-soft text-status-ok rounded border border-status-ok/20 font-medium">{ch.newValue}</span>
+ <span className="px-2 py-0.5 bg-status-ok-soft text-status-ok rounded border border-status-ok/20 font-medium">{maskAuditValue(ch.field, ch.newValue)}</span>
  )}
  </div>
  </div>
@@ -508,23 +543,27 @@ export function AuditTrail() {
  {/* Pagination */}
  {filteredEntries.length > PAGE_SIZE && (
  <div className="flex items-center justify-between mt-6">
- <button
+ <Button
+ variant="ghost"
+ size="sm"
  onClick={() => setCurrentPage((prev) => Math.max(prev - 1, 1))}
  disabled={currentPage === 1}
- className="flex items-center gap-1 text-sm font-bold text-muted-foreground hover:text-foreground px-2.5 py-2 rounded-lg hover:bg-muted transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+ className="text-muted-foreground hover:text-foreground"
  >
  <ChevronLeft className="w-4 h-4" /> Anterior
- </button>
+ </Button>
  <p className="text-sm text-muted-foreground">
  Pagina {currentPage} de {Math.ceil(filteredEntries.length / PAGE_SIZE)}
  </p>
- <button
+ <Button
+ variant="ghost"
+ size="sm"
  onClick={() => setCurrentPage((prev) => Math.min(prev + 1, Math.ceil(filteredEntries.length / PAGE_SIZE)))}
  disabled={currentPage === Math.ceil(filteredEntries.length / PAGE_SIZE)}
- className="flex items-center gap-1 text-sm font-bold text-muted-foreground hover:text-foreground px-2.5 py-2 rounded-lg hover:bg-muted transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+ className="text-muted-foreground hover:text-foreground"
  >
  Proximo <ChevronRight className="w-4 h-4" />
- </button>
+ </Button>
  </div>
  )}
  </div>

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useNavigate } from "react-router";
 import { AnimatePresence, motion } from "motion/react";
-import { AlertCircle, Check, CheckCircle2, ChevronsUpDown, Clock, Download, Eye, FileCheck, FileSignature, FileText, Loader2, Lock, Maximize2, Minimize2, Plus, Send, User, UserPlus, X } from "lucide-react";
+import { AlertCircle, Check, CheckCircle2, ChevronsUpDown, Clock, Download, Eye, ExternalLink, FileCheck, FileSignature, FileText, Loader2, Lock, Maximize2, Minimize2, Plus, Send, User, UserPlus, X } from "lucide-react";
 import { clsx } from "clsx";
 import { toast } from "sonner";
 import { Popover, PopoverContent, PopoverTrigger } from "../ui/popover";
@@ -13,6 +14,7 @@ import { contractService } from "../../services/contract.service";
 import { signatureService } from "../../services/signature.service";
 import type { SignatureEnvelope, SignatureEnvelopeSigner } from "../../types";
 import { SignatureStatusBadge } from "../signature/SignatureStatusBadge";
+import { SignedDocumentsSection } from "../signature/SignedDocumentsSection";
 import { SignerFormModal, type SignerFormValues } from "../signature/SignerFormModal";
 import { SendForSignatureModal, type SignerPatch } from "../signature/SendForSignatureModal";
 import { SigningGroupBadge } from "../signature/SigningGroupBadge";
@@ -112,6 +114,7 @@ export function ContractTab({
   onGoToTab: (t: TabType) => void;
 }) {
   const { createContractFromDeal, inviteSigner, dealChecklists } = useCRM();
+  const navigate = useNavigate();
   const [isAdding, setIsAdding] = useState(false);
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
@@ -428,6 +431,11 @@ export function ContractTab({
 
   const envelopeIsActive = envelope?.status === "RUNNING" || envelope?.status === "PARTIALLY_SIGNED";
   const envelopeHasPendingSigner = envelope?.signers?.some((s) => (s.status ?? "").toUpperCase() !== "SIGNED") ?? false;
+
+  // A signed contract's legal artifact is the Clicksign PDF, not the editable
+  // DOCX draft. When true, the Contrato tab swaps the draft preview/download
+  // for SignedDocumentsSection (the signed-PDF viewer).
+  const contractSigned = (contract?.status ?? "").toString().toUpperCase() === "SIGNED";
 
   // Source-of-truth lookups for signer status. The deal.signers projection
   // can lag behind the Clicksign envelope (event delivery, ID drift, etc.),
@@ -1337,9 +1345,11 @@ export function ContractTab({
             <div className={clsx("flex flex-col bg-card", isFullScreen ? "fixed inset-0 z-50 p-4 bg-muted" : "mb-5 border border-border rounded-xl h-[500px]")}>
               <div className="flex justify-between items-center px-4 py-2 border-b border-border bg-card">
                 <h4 className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Editor de Contrato</h4>
-                <button
+                <Button
+                  variant="ghost"
+                  size="sm"
                   onClick={() => setIsFullScreen(!isFullScreen)}
-                  className="p-1.5 text-muted-foreground hover:bg-muted rounded-lg transition-colors flex items-center gap-1 text-xs font-medium"
+                  className="gap-1 text-xs font-medium text-muted-foreground"
                 >
                   {isFullScreen ? (
                     <>
@@ -1350,7 +1360,7 @@ export function ContractTab({
                       <Maximize2 className="w-4 h-4" /> Tela Cheia
                     </>
                   )}
-                </button>
+                </Button>
               </div>
               <div className={clsx("flex-1 overflow-hidden", isFullScreen ? "flex justify-center bg-[#f3f3f3]" : "")}>
                 <div className={clsx("h-full overflow-y-auto", isFullScreen ? "w-full max-w-[850px] bg-card shadow-xl" : "w-full")}>
@@ -1432,36 +1442,30 @@ export function ContractTab({
           )}
           <div className="flex gap-3">
             {!showPreview ? (
-              <button
+              <Button
+                variant="outline"
+                size="lg"
                 onClick={handlePreviewContract}
                 disabled={templates.length === 0 || signers.length === 0 || !canProceedContract}
-                className="flex-1 py-3 rounded-xl font-bold text-primary bg-primary/10 border border-primary-100 flex items-center justify-center gap-2 hover:bg-primary/15 transition-all disabled:opacity-50"
+                className="flex-1 border-primary/20 bg-primary/10 font-bold text-primary hover:bg-primary/15 hover:text-primary"
               >
                 <Eye className="w-4 h-4" /> Pré-visualizar Contrato
-              </button>
+              </Button>
             ) : (
-              <button
+              <Button
+                size="lg"
                 onClick={handleGenerateContract}
-                disabled={generating}
-                className={clsx(
-                  "flex-1 py-3 rounded-xl font-bold text-white flex items-center justify-center gap-2 transition-all",
-                  generating ? "bg-primary-400 cursor-not-allowed" : "bg-primary hover:bg-primary/90 active:scale-[0.98]",
-                )}
+                loading={generating}
+                loadingText="Gerando contrato..."
+                className="flex-1 font-bold"
               >
-                {generating ? (
-                  <>
-                    <Loader2 className="w-4 h-4 animate-spin" /> Gerando contrato...
-                  </>
-                ) : (
-                  <>
-                    <FileText className="w-4 h-4" /> Finalizar e Gerar Contrato
-                  </>
-                )}
-              </button>
+                <FileText className="w-4 h-4" /> Finalizar e Gerar Contrato
+              </Button>
             )}
           </div>
         </div>
       ) : (
+        <>
         <div className="bg-card p-5 rounded-2xl border border-border shadow-sm">
           <div className="flex flex-col sm:flex-row gap-5 items-start">
             <div className="w-14 h-14 bg-status-ok-soft rounded-2xl flex items-center justify-center flex-shrink-0">
@@ -1475,8 +1479,21 @@ export function ContractTab({
               <p className="text-sm text-muted-foreground">
                 Contrato gerado em {new Date(contract.created_at).toLocaleDateString("pt-BR")} usando template com dados validados na esteira.
               </p>
+              <div className="mt-3">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => navigate(`/contratos/${contract.id}`)}
+                  className="gap-1.5 text-xs font-bold"
+                >
+                  <ExternalLink className="w-3.5 h-3.5" /> Abrir página do contrato
+                </Button>
+              </div>
+              {!contractSigned && (
               <div className="mt-3 flex flex-wrap gap-2">
-                <button
+                <Button
+                  variant="ghost"
+                  size="sm"
                   onClick={() => {
                     if (!showPreview) {
                       setIsFullScreen(true);
@@ -1486,11 +1503,13 @@ export function ContractTab({
                       setShowPreview(false);
                     }
                   }}
-                  className="text-xs font-bold text-primary bg-primary/10 px-3 py-1.5 rounded-lg hover:bg-primary/15 flex items-center gap-1.5"
+                  className="gap-1.5 bg-primary/10 text-xs font-bold text-primary hover:bg-primary/15 hover:text-primary"
                 >
                   <Eye className="w-3.5 h-3.5" /> {showPreview ? "Ocultar Preview" : "Revisar Documento"}
-                </button>
-                <button
+                </Button>
+                <Button
+                  variant="secondary"
+                  size="sm"
                   onClick={() => {
                     const file = base64ToFile(contract.content, `Contrato_${dealDetails?.id}.docx`);
                     const url = URL.createObjectURL(file);
@@ -1500,29 +1519,30 @@ export function ContractTab({
                     a.click();
                     URL.revokeObjectURL(url);
                   }}
-                  className="text-xs font-bold text-muted-foreground bg-muted px-3 py-1.5 rounded-lg hover:bg-muted flex items-center gap-1.5"
+                  className="gap-1.5 text-xs font-bold text-muted-foreground"
                 >
                   <Download className="w-3.5 h-3.5" /> Baixar DOCX
-                </button>
+                </Button>
                 {contract.status === "DRAFT" && (
-                  <button
-                    disabled={sendingForSignature}
+                  <Button
+                    variant="success"
+                    size="sm"
+                    loading={sendingForSignature}
+                    loadingText="Enviando..."
                     onClick={() => setSendForSignatureOpen(true)}
-                    className={clsx(
-                      "text-xs font-bold text-white bg-status-ok/90 px-3 py-1.5 rounded-lg hover:bg-status-ok/85 flex items-center gap-1.5",
-                      sendingForSignature && "opacity-60 cursor-not-allowed hover:bg-status-ok/90",
-                    )}
+                    className="gap-1.5 text-xs font-bold"
                   >
-                    {sendingForSignature ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
-                    {sendingForSignature ? "Enviando..." : "Enviar para Assinatura"}
-                  </button>
+                    <Send className="w-3.5 h-3.5" />
+                    Enviar para Assinatura
+                  </Button>
                 )}
               </div>
+              )}
             </div>
           </div>
 
           <AnimatePresence>
-            {showPreview && contract.content && (
+            {showPreview && contract.content && !contractSigned && (
               <motion.div
                 initial={{ height: 0, opacity: 0 }}
                 animate={{ height: "auto", opacity: 1 }}
@@ -1532,12 +1552,14 @@ export function ContractTab({
                 {isFullScreen && (
                   <div className="flex justify-between items-center px-4 py-2 mb-4 border-b border-border bg-card rounded-xl shadow-sm">
                     <h4 className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Visualização do Contrato</h4>
-                    <button
+                    <Button
+                      variant="ghost"
+                      size="sm"
                       onClick={() => setIsFullScreen(false)}
-                      className="p-1.5 text-muted-foreground hover:bg-muted rounded-lg transition-colors flex items-center gap-1 text-xs font-medium"
+                      className="gap-1 text-xs font-medium text-muted-foreground"
                     >
                       <Minimize2 className="w-4 h-4" /> Sair da Tela Cheia
-                    </button>
+                    </Button>
                   </div>
                 )}
 
@@ -1552,6 +1574,8 @@ export function ContractTab({
             )}
           </AnimatePresence>
         </div>
+        {contractSigned && <SignedDocumentsSection contract={contract} />}
+        </>
       )}
 
       <div className="bg-card border border-border rounded-2xl overflow-hidden shadow-sm">
@@ -1562,61 +1586,61 @@ export function ContractTab({
           </h3>
           <div className="flex items-center gap-2 flex-wrap">
             {envelope?.id && envelopeIsActive && envelopeHasPendingSigner && (
-              <button
+              <Button
+                variant="outline"
+                size="sm"
                 onClick={handleResendAll}
-                disabled={resendAllBusy}
+                loading={resendAllBusy}
+                loadingText="Reenviando…"
                 title="Reenvia o email/whatsapp/sms de assinatura para todos os pendentes."
-                className={clsx(
-                  "text-xs font-bold border border-border px-2 py-1 rounded flex items-center gap-1",
-                  resendAllBusy ? "bg-muted text-muted-foreground cursor-wait" : "bg-card hover:bg-muted",
-                )}
+                className="gap-1 text-xs font-bold"
               >
-                {resendAllBusy ? <Loader2 className="w-3 h-3 animate-spin" /> : <Send className="w-3 h-3" />}
-                {resendAllBusy ? "Reenviando…" : "Reenviar a todos"}
-              </button>
+                <Send className="w-3 h-3" />
+                Reenviar a todos
+              </Button>
             )}
             {envelope?.id && envelopeIsActive && (
-              <button
+              <Button
+                variant="outline"
+                size="sm"
                 onClick={() => setCancelConfirmOpen(true)}
-                disabled={cancelBusy}
+                loading={cancelBusy}
+                loadingText="Cancelando…"
                 title="Cancela a assinatura na Clicksign. Não pode ser desfeito."
-                className={clsx(
-                  "text-xs font-bold border px-2 py-1 rounded flex items-center gap-1",
-                  cancelBusy
-                    ? "bg-muted text-muted-foreground border-border cursor-wait"
-                    : "bg-status-critical-soft text-status-critical border-status-critical/30 hover:bg-status-critical/15",
-                )}
+                className="gap-1 border-status-critical/30 bg-status-critical-soft text-xs font-bold text-status-critical hover:bg-status-critical/15 hover:text-status-critical"
               >
-                {cancelBusy ? <Loader2 className="w-3 h-3 animate-spin" /> : <X className="w-3 h-3" />}
-                {cancelBusy ? "Cancelando…" : "Cancelar assinatura"}
-              </button>
+                <X className="w-3 h-3" />
+                Cancelar assinatura
+              </Button>
             )}
             {envelope?.id && (
-              <button
+              <Button
+                variant="outline"
+                size="sm"
                 onClick={handleReconcile}
-                disabled={reconcileBusy}
+                loading={reconcileBusy}
+                loadingText="Sincronizando…"
                 title="Resincronizar com a Clicksign — útil se o estado parou de atualizar."
-                className={clsx(
-                  "text-xs font-bold border border-border px-2 py-1 rounded flex items-center gap-1",
-                  reconcileBusy ? "bg-muted text-muted-foreground cursor-wait" : "bg-card hover:bg-muted",
-                )}
+                className="gap-1 text-xs font-bold"
               >
-                {reconcileBusy ? <Loader2 className="w-3 h-3 animate-spin" /> : <Download className="w-3 h-3" />}
-                {reconcileBusy ? "Sincronizando…" : "Reconciliar"}
-              </button>
+                <Download className="w-3 h-3" />
+                Reconciliar
+              </Button>
             )}
             {envelope?.id && envelope.status !== "FINISHED" && envelope.status !== "REFUSED" && envelope.status !== "CANCELED" && envelope.status !== "EXPIRED" && (
-              <button
+              <Button
+                variant="outline"
+                size="sm"
                 onClick={() => setEnvelopeAddOpen(true)}
                 title="Adicionar um novo signatário ao envelope já criado."
-                className="text-xs font-bold bg-card border border-border px-2 py-1 rounded hover:bg-muted flex items-center gap-1"
+                className="gap-1 text-xs font-bold"
               >
                 <Plus className="w-3 h-3" /> Adicionar ao envelope
-              </button>
+              </Button>
             )}
-            <button onClick={() => setIsAdding(!isAdding)} className="text-xs font-bold bg-card border border-border px-2 py-1 rounded hover:bg-muted flex items-center gap-1">
+            <Button variant="outline" size="sm" onClick={() => setIsAdding(!isAdding)} className="gap-1 text-xs font-bold">
               <Plus className="w-3 h-3" /> Adicionar Assinante
-            </button>
+            </Button>
           </div>
         </div>
 
@@ -1630,21 +1654,24 @@ export function ContractTab({
               </p>
             </div>
             <div className="flex gap-2 shrink-0">
-              <button
+              <Button
+                variant="outline"
+                size="sm"
                 onClick={() => setCancelConfirmOpen(false)}
                 disabled={cancelBusy}
-                className="text-xs font-bold bg-card border border-border px-3 py-1.5 rounded hover:bg-muted"
+                className="text-xs font-bold"
               >
                 Voltar
-              </button>
-              <button
+              </Button>
+              <Button
+                variant="destructive"
+                size="sm"
                 onClick={handleCancel}
-                disabled={cancelBusy}
-                className="text-xs font-bold bg-status-critical text-white px-3 py-1.5 rounded hover:bg-status-critical/90 flex items-center gap-1 disabled:opacity-60 disabled:cursor-not-allowed"
+                loading={cancelBusy}
+                className="text-xs font-bold"
               >
-                {cancelBusy && <Loader2 className="w-3 h-3 animate-spin" />}
                 Confirmar cancelamento
-              </button>
+              </Button>
             </div>
           </div>
         )}
@@ -1736,13 +1763,16 @@ export function ContractTab({
                     </PopoverContent>
                   </Popover>
                   {selectedLead && (
-                    <button
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
                       onClick={handleClearSelection}
-                      className="px-2 py-2 text-muted-foreground hover:text-muted-foreground hover:bg-muted rounded-lg transition-colors"
+                      className="size-9 text-muted-foreground"
                       title="Limpar seleção"
                     >
                       <X className="w-4 h-4" />
-                    </button>
+                    </Button>
                   )}
                 </div>
               ) : (
@@ -1750,12 +1780,15 @@ export function ContractTab({
                   <div className="flex items-center gap-2 px-3 py-2 bg-status-warning-soft border border-status-warning/30 rounded-lg text-xs text-status-warning">
                     <UserPlus className="w-4 h-4 shrink-0" />
                     <span>Preenchimento manual — destinatário não cadastrado no sistema.</span>
-                    <button
+                    <Button
+                      type="button"
+                      variant="link"
+                      size="sm"
                       onClick={() => setManualEntryMode(false)}
-                      className="ml-auto text-status-warning hover:text-status-warning font-bold underline whitespace-nowrap"
+                      className="ml-auto h-auto whitespace-nowrap p-0 font-bold text-status-warning hover:text-status-warning"
                     >
                       Buscar existente
-                    </button>
+                    </Button>
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <input
@@ -1822,27 +1855,27 @@ export function ContractTab({
             )}
 
             <div className="flex gap-2 pt-1 justify-end">
-              <button
+              <Button
+                variant="ghost"
+                size="sm"
                 onClick={() => {
                   setIsAdding(false);
                   setManualEntryMode(false);
                   setSelectedLead(null);
                   setSuggestedLeads([]);
                 }}
-                className="px-3 py-1.5 text-xs font-bold text-muted-foreground hover:bg-muted rounded-lg"
+                className="text-xs font-bold"
               >
                 Cancelar
-              </button>
-              <button
+              </Button>
+              <Button
+                size="sm"
                 onClick={handleAddSigner}
                 disabled={!name || !email}
-                className={clsx(
-                  "px-3 py-1.5 text-xs font-bold text-white rounded-lg",
-                  name && email ? "bg-primary hover:bg-primary/90" : "bg-muted-foreground/30 cursor-not-allowed",
-                )}
+                className="text-xs font-bold"
               >
                 Adicionar
-              </button>
+              </Button>
             </div>
           </div>
         )}
@@ -1917,57 +1950,55 @@ export function ContractTab({
                               </div>
                               <div className="flex gap-2">
                                 {signer.signature_url && (
-                                  <button
+                                  <Button
                                     type="button"
+                                    variant="secondary"
+                                    size="sm"
                                     onClick={() => window.open(signer.signature_url, "_blank")}
-                                    className="text-xs font-bold text-foreground bg-muted px-3 py-1.5 rounded-lg hover:bg-muted transition-colors"
+                                    className="text-xs font-bold"
                                   >
                                     Abrir
-                                  </button>
+                                  </Button>
                                 )}
                                 {envelope?.id && !isSigned && (
-                                  <button
+                                  <Button
                                     type="button"
+                                    variant="outline"
+                                    size="sm"
                                     onClick={() => {
                                       const envSigner = findEnvelopeSigner(signer.id);
                                       if (envSigner) setSignerEditing(envSigner);
                                     }}
                                     title="Editar nome/email/telefone/CPF do signatário"
-                                    className="text-xs font-bold px-3 py-1.5 rounded-lg border transition-colors text-foreground bg-card border-border hover:bg-muted flex items-center gap-1"
+                                    className="gap-1 text-xs font-bold"
                                   >
                                     <FileText className="w-3 h-3" /> Editar
-                                  </button>
+                                  </Button>
                                 )}
                                 {envelope?.id && envelopeIsActive && !isSigned && (
-                                  <button
+                                  <Button
                                     type="button"
-                                    disabled={resendingSignerId === signer.id}
+                                    variant="outline"
+                                    size="sm"
+                                    loading={resendingSignerId === signer.id}
                                     onClick={() => handleResendSigner(signer.id)}
                                     title="Reenviar email/whatsapp/sms de assinatura"
-                                    className={clsx(
-                                      "text-xs font-bold px-3 py-1.5 rounded-lg border transition-colors flex items-center gap-1",
-                                      resendingSignerId === signer.id
-                                        ? "text-muted-foreground bg-muted border-border cursor-wait"
-                                        : "text-status-warning bg-status-warning-soft border-status-warning/30 hover:bg-status-warning/15",
-                                    )}
+                                    className="gap-1 border-status-warning/30 bg-status-warning-soft text-xs font-bold text-status-warning hover:bg-status-warning/15 hover:text-status-warning"
                                   >
-                                    {resendingSignerId === signer.id ? <Loader2 className="w-3 h-3 animate-spin" /> : <Send className="w-3 h-3" />}
+                                    <Send className="w-3 h-3" />
                                     Reenviar
-                                  </button>
+                                  </Button>
                                 )}
-                                <button
+                                <Button
                                   type="button"
+                                  variant="outline"
+                                  size="sm"
                                   disabled={!canInvite}
                                   onClick={() => inviteSigner(dealDetails!.id, signer.id)}
-                                  className={clsx(
-                                    "text-xs font-bold px-3 py-1.5 rounded-lg border transition-colors",
-                                    canInvite
-                                      ? "text-status-info bg-status-info-soft border-status-info/30 hover:bg-status-info-soft"
-                                      : "text-muted-foreground bg-muted border-border opacity-50 cursor-not-allowed",
-                                  )}
+                                  className="border-status-info/30 bg-status-info-soft text-xs font-bold text-status-info hover:bg-status-info-soft hover:text-status-info"
                                 >
                                   Convidar portal
-                                </button>
+                                </Button>
                               </div>
                             </div>
                           </div>

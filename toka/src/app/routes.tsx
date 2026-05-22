@@ -35,6 +35,7 @@ const LeadRoulettePage = withSuspense(lazy(() => import("./pages/LeadRoulette").
 const PropertiesPage = withSuspense(lazy(() => import("./pages/Properties").then((m) => ({ default: m.Properties }))));
 const PropertyDetailsPage = withSuspense(lazy(() => import("./pages/PropertyDetails").then((m) => ({ default: m.PropertyDetails }))));
 const ContractDetailsPage = withSuspense(lazy(() => import("./pages/ContractDetails").then((m) => ({ default: m.ContractDetails }))));
+const ContractsPage = withSuspense(lazy(() => import("./pages/Contracts").then((m) => ({ default: m.Contracts }))));
 const ContractTemplatesPage = withSuspense(lazy(() => import("./pages/ContractTemplates").then((m) => ({ default: m.ContractTemplates }))));
 const DocumentsPage = withSuspense(lazy(() => import("./pages/Documents").then((m) => ({ default: m.Documents }))));
 const EsteiraDealDetailPage = withSuspense(lazy(() => import("./pages/EsteiraDealDetail").then((m) => ({ default: m.EsteiraDealDetail }))));
@@ -70,12 +71,16 @@ const PortalProfilePage = withSuspense(lazy(() => import("./pages/PortalProfile"
 const PortalLeadsPage = withSuspense(lazy(() => import("./pages/PortalLeads").then((m) => ({ default: m.PortalLeads }))));
 const PortalNotificationsPage = withSuspense(lazy(() => import("./pages/PortalNotifications").then((m) => ({ default: m.PortalNotifications }))));
 const PortalSupportPage = withSuspense(lazy(() => import("./pages/PortalSupport").then((m) => ({ default: m.PortalSupport }))));
+// Issue #458 — "Declaração para IR" (Informe de Rendimentos) no portal do owner.
+const PortalInformeRendimentosPage = withSuspense(lazy(() => import("./pages/PortalInformeRendimentos").then((m) => ({ default: m.PortalInformeRendimentos }))));
 // Phase 5 — consolidated rentals + owner-facing properties view.
 const PortalRentalsPage = withSuspense(lazy(() => import("./pages/PortalRentals").then((m) => ({ default: m.PortalRentals }))));
 const PortalRentalDetailsPage = withSuspense(lazy(() => import("./pages/PortalRentalDetails").then((m) => ({ default: m.PortalRentalDetails }))));
 const PortalImoveisPage = withSuspense(lazy(() => import("./pages/PortalImoveis").then((m) => ({ default: m.PortalImoveis }))));
 // Phase 6 — captação workflows.
 const CaptacoesPage = withSuspense(lazy(() => import("./pages/CaptacoesPage").then((m) => ({ default: m.CaptacoesPage }))));
+// LGPD #477 — Política de Privacidade (renderizada de markdown estático).
+const PrivacyPagePage = withSuspense(lazy(() => import("./pages/PrivacyPage").then((m) => ({ default: m.PrivacyPage }))));
 
 export const router = createBrowserRouter([
  { path: "/login", Component: LoginPage },
@@ -84,6 +89,10 @@ export const router = createBrowserRouter([
  { path: "/invite", Component: AcceptInvitePage },
  { path: "/company-selection", Component: CompanySelectionPage },
   { path: "/onboarding", Component: OnboardingPage },
+  // LGPD #477 — política pública (sem auth) acessível de admin e
+  // portal. /privacy e /portal/privacy apontam pro mesmo componente.
+  { path: "/privacy", Component: PrivacyPagePage },
+  { path: "/portal/privacy", Component: PrivacyPagePage },
   {
     // PortalRoot provides PortalAuthContext — isolated from admin AuthContext
     Component: PortalRoot,
@@ -100,6 +109,7 @@ export const router = createBrowserRouter([
                 { path: "/portal/deals/:id", Component: PortalDealDetailPage },
                 { path: "/portal/menu", Component: PortalMenuPage },
                 { path: "/portal/finance", Component: PortalFinancePage },
+                { path: "/portal/informe-rendimentos", Component: PortalInformeRendimentosPage },
                 { path: "/portal/buscar", Component: PortalBuscarPage },
                 { path: "/portal/mensagens", Component: PortalMessagesPage },
                 { path: "/portal/chamados", Component: PortalChamadosPage },
@@ -132,6 +142,7 @@ export const router = createBrowserRouter([
  { path: "imoveis", element: <RequirePermission permission="properties:read"><PropertiesPage /></RequirePermission>, errorElement: routeError },
  { path: "captacoes", element: <RequirePermission permission="properties:capture"><CaptacoesPage /></RequirePermission>, errorElement: routeError },
  { path: "imoveis/:id", element: <RequirePermission permission="properties:read"><PropertyDetailsPage /></RequirePermission>, errorElement: routeError },
+ { path: "contratos", element: <RequirePermission permission="contracts:read"><ContractsPage /></RequirePermission>, errorElement: routeError },
  { path: "contratos/:id", element: <RequirePermission permission="contracts:read"><ContractDetailsPage /></RequirePermission>, errorElement: routeError },
  { path: "modelos-contrato", element: <RequirePermission permission="templates:read"><ContractTemplatesPage /></RequirePermission>, errorElement: routeError },
  { path: "documentos", element: <RequirePermission permission="documents:read"><DocumentsPage /></RequirePermission>, errorElement: routeError },

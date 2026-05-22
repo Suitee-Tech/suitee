@@ -51,9 +51,13 @@ type DocumentStatusSyncer interface {
 	// GetSignedFileURL returns a short-lived presigned URL for the
 	// contract's signed PDF when it has been cached in our storage.
 	// Returns empty string when no local copy exists yet (the async
-	// persist handler hasn't run, or the contract isn't signed). Callers
-	// fall back to the external Clicksign URL in that case.
+	// persist handler hasn't run, or the contract isn't signed).
 	GetSignedFileURL(ctx context.Context, tenantID, contractID string) (string, error)
+	// EnsureSignedPDFURL returns a browser-safe presigned MinIO URL for the
+	// contract's signed PDF, downloading + caching it from Clicksign first
+	// when no local copy exists. Never returns the raw Clicksign URL (which
+	// the browser cannot load — no CORS, ~5 min TTL).
+	EnsureSignedPDFURL(ctx context.Context, tenantID, contractID string) (string, error)
 }
 
 type ContractService struct {
@@ -710,6 +714,18 @@ func (s *ContractService) SignContract(ctx context.Context, tenantID, contractID
 		return nil, errors.New("contract not found")
 	}
 
+	// Snapshot do estado pré-assinatura para o audit (#471). Captura
+	// status do contrato + quantos signatários já tinham assinado, para
+	// que o /audit-trail possa diferenciar "primeira assinatura" de
+	// "assinatura que fechou o contrato".
+	beforeStatus := c.Status
+	beforeSignedCount := 0
+	for _, sig := range c.Signatories {
+		if sig.SignedAt != nil {
+			beforeSignedCount++
+		}
+	}
+
 	// Find Signatory
 	found := false
 	allSigned := true
@@ -753,16 +769,28 @@ func (s *ContractService) SignContract(ctx context.Context, tenantID, contractID
 	// Contract signatures are legally significant — every signing is
 	// auditable for the full retention window. before/after omit the
 	// signature bytes (those live in the Signatory row itself) so the
-	// audit blob stays small.
+	// audit blob stays small. #471: agora capturamos status anterior
+	// + signed_count_before para reconstituir cronologia.
+	signedCountAfter := 0
+	for _, sig := range c.Signatories {
+		if sig.SignedAt != nil {
+			signedCountAfter++
+		}
+	}
 	audit.Record(ctx, audit.Entry{
 		Action:     "contract.sign",
 		EntityType: "Contract",
 		EntityID:   c.ID,
+		Before: map[string]any{
+			"status":              string(beforeStatus),
+			"signed_count_before": beforeSignedCount,
+		},
 		After: map[string]any{
-			"status":           string(c.Status),
-			"deal_id":          c.DealID,
-			"signatory_id":     signatoryID,
-			"all_signed":       allSigned,
+			"status":             string(c.Status),
+			"deal_id":            c.DealID,
+			"signatory_id":       signatoryID,
+			"all_signed":         allSigned,
+			"signed_count_after": signedCountAfter,
 		},
 		Metadata: map[string]any{"path": "SignContract"},
 	})
@@ -1100,21 +1128,19 @@ func (s *ContractService) GetPortalSignatureView(ctx context.Context, tenantID, 
 	// Newest contract first — the repository orders by created_at desc.
 	c := cs[0]
 	view := &PortalSignatureView{
-		ContractID:   c.ID,
-		TotalCount:   len(c.Signatories),
-		Deadline:     "",
-		SignedDocURL: c.SignedDocumentURL,
+		ContractID: c.ID,
+		TotalCount: len(c.Signatories),
+		Deadline:   "",
 	}
 
-	// Prefer a presigned URL pointing at our cached copy in MinIO over the
-	// raw Clicksign URL stored on the contract — Clicksign URLs are
-	// short-lived signed links, while our presigned URLs are issued on
-	// demand and survive the original webhook payload expiring. Fall back
-	// to the Clicksign URL only while the async persist handler hasn't
-	// completed yet (seconds-to-minutes window after envelope_finished).
-	if s.documents != nil {
-		if presigned, err := s.documents.GetSignedFileURL(ctx, tenantID, c.ID); err == nil && presigned != "" {
-			view.SignedDocURL = presigned
+	// Serve the signed PDF from our own storage (MinIO). The raw Clicksign S3
+	// URL is not loadable by the browser — its bucket sends no CORS header for
+	// the app origin and the presigned link expires in ~5 min.
+	// EnsureSignedPDFURL downloads + caches the PDF server-side on first
+	// access; SignedDocURL stays empty until the contract is signed.
+	if s.documents != nil && c.Status == contract.StatusSigned {
+		if url, err := s.documents.EnsureSignedPDFURL(ctx, tenantID, c.ID); err == nil {
+			view.SignedDocURL = url
 		}
 	}
 

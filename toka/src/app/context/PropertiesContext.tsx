@@ -6,9 +6,11 @@ import { formatPropertyAddress } from "../data";
 import { useAuth } from "./AuthContext";
 import { usePermissionsContext } from "../../lib/permissions/PermissionsContext";
 import { propertyService, type CreatePropertyDTO, type PropertyDTO, type UpdatePropertyDTO } from "../services/property.service";
+import { partnershipService } from "../services/partnership.service";
 import { unwrapApiData } from "../services/api";
 import { notifyApiError } from "../services/errorToast";
 import { mapPropertyDtoToProperty, propertyStatusToBackend } from "../lib/properties/mappers";
+import { mapSharedPropertiesToProperties, mergeOwnedAndShared } from "../lib/partnerships/sharedContent";
 import { fetchPropertiesList, propertiesListQueryKey } from "../queries/properties";
 import { useLeadsContext } from "./LeadsContext";
 import { coerceMoneyBR } from "../utils/format";
@@ -41,8 +43,23 @@ export function PropertiesProvider({ children }: { children: ReactNode }) {
       queryFn: () => fetchPropertiesList({ limit: 1000, offset: 0 }),
     });
     const mapped = Array.isArray(dtos) ? dtos.map(mapPropertyDtoToProperty) : [];
+
+    // Onda 9 — imóveis compartilhados por parceiros tornam-se cidadãos de
+    // primeira classe da carteira. Buscamos só com `shared_content:read` e
+    // fundimos na lista (dedup por id; os próprios têm precedência). Falha
+    // do compartilhado é tolerada — não pode derrubar a carteira própria.
+    if (can("shared_content:read")) {
+      try {
+        const shared = await partnershipService.getAllSharedProperties();
+        const sharedMapped = await mapSharedPropertiesToProperties(shared);
+        setProperties(mergeOwnedAndShared(mapped, sharedMapped));
+        return;
+      } catch (e) {
+        notifyApiError(e, { context: "Carregar imóveis compartilhados", silent: true });
+      }
+    }
     setProperties(mapped);
-  }, [queryClient]);
+  }, [can, queryClient]);
 
   // Reset cached properties when the active company changes to avoid showing
   // listings from the previous tenant during the next fetch.
@@ -60,7 +77,8 @@ export function PropertiesProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (!isAuthenticated || !user?.current_company_id || permissionsLoading) return;
-    const shouldFetch = can("properties:read") || can("deals:read") || can("deals:write");
+    const shouldFetch =
+      can("properties:read") || can("deals:read") || can("deals:write") || can("shared_content:read");
     if (shouldFetch) {
       fetchProperties().catch((e) => notifyApiError(e, { context: 'Carregar imóveis' }));
     }
@@ -117,6 +135,8 @@ export function PropertiesProvider({ children }: { children: ReactNode }) {
             country: property.address.country || "Brasil",
             countryCode: property.address.countryCode || "BR",
             formatted_address: formatPropertyAddress(property.address),
+            latitude: property.address.latitude || undefined,
+            longitude: property.address.longitude || undefined,
           } as any,
           pricing: {
             sale_price: {
@@ -156,6 +176,7 @@ export function PropertiesProvider({ children }: { children: ReactNode }) {
           intermediation_contract_id: property.intermediationContractId,
           available_for: property.availableFor as any,
           partnership_portfolio: property.partnershipPortfolio,
+          capture_exclusivity: property.captureExclusivity || "open",
         };
 
         const response = await propertyService.create(dto);
@@ -217,6 +238,8 @@ export function PropertiesProvider({ children }: { children: ReactNode }) {
                 country: updates.address.country || "Brasil",
                 countryCode: updates.address.countryCode || "BR",
                 formatted_address: formatPropertyAddress(updates.address),
+                latitude: updates.address.latitude || undefined,
+                longitude: updates.address.longitude || undefined,
               } as any)
             : ({
                 street: oldProp.address.street,
@@ -229,6 +252,8 @@ export function PropertiesProvider({ children }: { children: ReactNode }) {
                 postalCode: oldProp.address.postalCode,
                 country: oldProp.address.country || "Brasil",
                 countryCode: oldProp.address.countryCode || "BR",
+                latitude: oldProp.address.latitude || undefined,
+                longitude: oldProp.address.longitude || undefined,
               } as any),
           pricing: {
             sale_price: { current_amount: salePrice, original_amount: salePrice, currency: "BRL" },
@@ -281,6 +306,8 @@ export function PropertiesProvider({ children }: { children: ReactNode }) {
           available_for: updates.availableFor !== undefined ? (updates.availableFor as any) : (oldProp.availableFor as any),
           partnership_portfolio:
             updates.partnershipPortfolio !== undefined ? updates.partnershipPortfolio : oldProp.partnershipPortfolio,
+          capture_exclusivity:
+            updates.captureExclusivity !== undefined ? updates.captureExclusivity : oldProp.captureExclusivity,
         };
 
         await propertyService.update(id, dto);

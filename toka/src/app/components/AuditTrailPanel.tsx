@@ -22,7 +22,9 @@ import { motion, AnimatePresence } from "motion/react";
 import { clsx } from "clsx";
 import { useCRM, AuditLogEntry } from "../context/CRMContext";
 import { ExpandableSidePanel } from "./ExpandableSidePanel";
+import { Button } from "./ui/button";
 import { apiLeadStatusToLeadStatus } from "../lib/leads/mappers";
+import { maskAuditValue } from "../utils/pii-mask";
 import { dealAuditLogQueryKey, fetchDealAuditLog } from "../queries/deals";
 import type { DealAuditLogEntry } from "../services/deal.service";
 
@@ -74,6 +76,10 @@ const ENTITY_TYPE_LABELS: Record<AuditLogEntry['entityType'], { label: string; c
  ticket: { label: 'Ticket', color: 'text-orange-700', bg: 'bg-orange-50' },
  property: { label: 'Imovel', color: 'text-green-700', bg: 'bg-green-50' },
  deal: { label: 'Negociacao', color: 'text-pink-700', bg: 'bg-pink-50' },
+ lead: { label: 'Lead', color: 'text-amber-700', bg: 'bg-amber-50' },
+ roulette_config: { label: 'Config Roleta', color: 'text-yellow-700', bg: 'bg-yellow-50' },
+ auth: { label: 'Autenticacao', color: 'text-slate-700', bg: 'bg-slate-50' },
+ setting: { label: 'Configuracao', color: 'text-stone-700', bg: 'bg-stone-50' },
 };
 
 const dealStatusLabels: Record<string, string> = {
@@ -364,7 +370,7 @@ export function AuditTrailPanel({ entityId, entityLabel, entityType, onClose }: 
  <History className="w-5 h-5 text-muted-foreground" />
  </div>
  <div>
- <h2 className="text-lg font-bold text-foreground">Historico de Alteracoes</h2>
+ <h2 className="text-lg font-bold text-foreground">Histórico de Alterações</h2>
  <p className="text-xs text-muted-foreground mt-0.5">
  {entityId
  ? `${entityLabel || entityId} - ${filteredEntries.length} registro(s)`
@@ -498,18 +504,22 @@ export function AuditTrailPanel({ entityId, entityLabel, entityType, onClose }: 
  />
  </div>
  <div className="flex items-center justify-between pt-1">
- <button
+ <Button
+ variant="ghost"
+ size="sm"
  onClick={() => { setDateFrom(""); setDateTo(""); }}
- className="text-xs text-muted-foreground hover:text-foreground transition-colors"
+ className="h-auto px-2 py-1 text-xs text-muted-foreground"
  >
  Limpar
- </button>
- <button
+ </Button>
+ <Button
+ variant="outline"
+ size="sm"
  onClick={() => setShowDateFilter(false)}
- className="text-xs font-bold text-primary-600 hover:text-primary-700 px-3 py-1 bg-primary-50 rounded-lg transition-colors"
+ className="h-auto border-primary/30 bg-primary/10 px-3 py-1 text-xs font-bold text-primary hover:bg-primary/15 hover:text-primary"
  >
  Aplicar
- </button>
+ </Button>
  </div>
  </div>
  </div>
@@ -533,12 +543,15 @@ export function AuditTrailPanel({ entityId, entityLabel, entityType, onClose }: 
  className="w-full pl-9 pr-8 py-2 bg-muted border border-border rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 transition-all placeholder:text-muted-foreground"
  />
  {searchTerm && (
- <button
+ <Button
+ type="button"
+ variant="ghost"
+ size="icon"
  onClick={() => setSearchTerm("")}
- className="absolute right-2.5 top-1/2 -translate-y-1/2 p-0.5 text-muted-foreground hover:text-muted-foreground rounded-full hover:bg-muted transition-colors"
+ className="absolute right-2 top-1/2 size-7 -translate-y-1/2 rounded-full text-muted-foreground"
  >
  <X className="w-3.5 h-3.5" />
- </button>
+ </Button>
  )}
  </div>
  </div>
@@ -685,16 +698,16 @@ export function AuditTrailPanel({ entityId, entityLabel, entityType, onClose }: 
  {ch.oldValue ? (
  <>
  <span className="px-2 py-0.5 bg-status-critical-soft text-status-critical rounded border border-status-critical/20 font-medium line-through">
- {formatAuditValue(ch.field, ch.oldValue)}
+ {maskAuditValue(ch.field, formatAuditValue(ch.field, ch.oldValue))}
  </span>
  <ArrowRight className="w-3 h-3 text-muted-foreground flex-shrink-0" />
  <span className="px-2 py-0.5 bg-status-ok-soft text-status-ok rounded border border-status-ok/20 font-medium">
- {formatAuditValue(ch.field, ch.newValue)}
+ {maskAuditValue(ch.field, formatAuditValue(ch.field, ch.newValue))}
  </span>
  </>
  ) : (
  <span className="px-2 py-0.5 bg-status-ok-soft text-status-ok rounded border border-status-ok/20 font-medium">
- {formatAuditValue(ch.field, ch.newValue)}
+ {maskAuditValue(ch.field, formatAuditValue(ch.field, ch.newValue))}
  </span>
  )}
  </div>
@@ -715,32 +728,36 @@ export function AuditTrailPanel({ entityId, entityLabel, entityType, onClose }: 
  {/* Footer */}
  <div className="px-6 py-3 border-t border-border bg-muted/80 flex items-center justify-between flex-shrink-0">
  <div className="flex items-center gap-2">
- <button
+ <Button
+ variant="outline"
+ size="sm"
  onClick={() => handleExportCSV()}
  disabled={filteredEntries.length === 0}
- className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-muted-foreground bg-card border border-border rounded-lg hover:bg-muted transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+ className="text-xs font-bold text-muted-foreground"
  title="Exportar CSV"
  >
  <FileSpreadsheet className="w-3.5 h-3.5" /> CSV
- </button>
- <button
+ </Button>
+ <Button
+ variant="outline"
+ size="sm"
  onClick={() => handleExportPDF()}
  disabled={filteredEntries.length === 0}
- className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-muted-foreground bg-card border border-border rounded-lg hover:bg-muted transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+ className="text-xs font-bold text-muted-foreground"
  title="Exportar PDF"
  >
  <FileTextIcon className="w-3.5 h-3.5" /> PDF
- </button>
+ </Button>
  <span className="text-[10px] text-muted-foreground ml-1">
  {filteredEntries.length} registro(s)
  </span>
  </div>
- <button
+ <Button
+ variant="outline"
  onClick={onClose}
- className="px-4 py-2 bg-card border border-border text-foreground text-sm font-bold rounded-xl hover:bg-muted transition-colors"
  >
  Fechar
- </button>
+ </Button>
  </div>
  </ExpandableSidePanel>
  );

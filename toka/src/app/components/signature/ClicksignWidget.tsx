@@ -153,7 +153,7 @@ export function ClicksignWidget({
  </div>
  )}
  {loading && !error && (
- <div className="text-sm text-gray-500">Carregando assinatura…</div>
+ <div className="text-sm text-muted-foreground">Carregando assinatura…</div>
  )}
  <div id={containerId} ref={containerRef} className="min-h-[600px] w-full" />
  </div>

@@ -10,6 +10,7 @@ import {
  Menu,
  MessageSquare,
  FileCheck,
+ FileSignature,
  FileText,
  Wallet,
  Key,
@@ -47,6 +48,8 @@ import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, Command
 import { useGlobalSearch } from "../hooks/useGlobalSearch";
 import { AIChat } from "./ai/AIChat";
 import { NotificationBell } from "./NotificationBell";
+import { AcceptLeadModal } from "./AcceptLeadModal";
+import { TermsAcceptanceModal } from "./TermsAcceptanceModal";
 import { usePermissionsContext } from "../../lib/permissions/PermissionsContext";
 import { getEnv } from "../../lib/runtime-env";
 export { getMediaUrl } from "../lib/media";
@@ -74,6 +77,7 @@ const navGroups: { title: string; permission?: string; items: { icon: any; label
  items: [
  { icon: Building2, label: "Imóveis", to: "/imoveis", permission: "properties:read" },
  { icon: FileCheck, label: "Esteira Digital", to: "/esteira", permission: "deals:read" },
+ { icon: FileSignature, label: "Contratos", to: "/contratos", permission: "contracts:read" },
  { icon: FileText, label: "Modelos de Contrato", to: "/modelos-contrato", permission: "templates:read" },
  { icon: FileText, label: "Documentos", to: "/documentos", permission: "documents:read" },
  ]
@@ -122,7 +126,7 @@ export function Layout() {
  const [searchOpen, setSearchOpen] = useState(false);
  const [searchQuery, setSearchQuery] = useState("");
  const { theme } = useTheme();
- const { user, logout } = useAuth();
+ const { user, companies, logout } = useAuth();
  const { focusMode, toggleFocusMode } = useFocusMode();
  const { can } = usePermissionsContext();
 
@@ -254,13 +258,15 @@ export function Layout() {
  />
  </div>
 
- <button
+ <Button
+ variant="ghost"
+ size="icon"
  onClick={() => setIsExpanded(!isExpanded)}
- className="hidden lg:flex p-2 rounded-lg transition-colors shrink-0 text-muted-foreground hover:text-primary hover:bg-primary/10"
+ className="hidden lg:flex size-9 shrink-0 text-muted-foreground hover:text-primary hover:bg-primary/10"
  title={isExpanded ? "Recolher menu" : "Expandir menu"}
  >
  {isExpanded ? <PanelLeftClose className="w-5 h-5" /> : <PanelLeft className="w-5 h-5" />}
- </button>
+ </Button>
  </div>
 
  <nav className={clsx(
@@ -331,16 +337,33 @@ export function Layout() {
  {user?.email || "usuario@suitee.com"}
  </p>
  </div>
- <button
+ {companies.length > 1 && (
+ <Button
+ variant="ghost"
+ size="icon"
+ onClick={() => navigate('/company-selection')}
+ className={clsx(
+ "size-9 shrink-0 text-muted-foreground hover:text-primary-700 hover:bg-primary-100",
+ !isExpanded && "lg:w-full"
+ )}
+ title="Trocar empresa"
+ aria-label="Trocar empresa"
+ >
+ <Building2 className="w-4 h-4" />
+ </Button>
+ )}
+ <Button
+ variant="ghost"
+ size="icon"
  onClick={() => logout()}
  className={clsx(
- "p-2 text-muted-foreground hover:text-destructive hover:bg-destructive/10 rounded-lg transition-colors shrink-0 flex items-center justify-center",
+ "size-9 shrink-0 text-muted-foreground hover:text-destructive hover:bg-destructive/10",
  !isExpanded && "lg:w-full"
  )}
  title="Sair"
  >
  <LogOut className="w-4 h-4" />
- </button>
+ </Button>
  </div>
  </div>
  </aside>
@@ -350,30 +373,28 @@ export function Layout() {
         {/* Header */}
         <header className="flex items-center justify-between h-16 px-4 sm:px-6 lg:px-8 border-b border-border bg-card z-40 shrink-0">
  <div className="flex items-center gap-2 sm:gap-4 flex-1 min-w-0">
- <button
- className={clsx(
- "lg:hidden p-2 -ml-2 rounded-lg",
- "text-muted-foreground hover:bg-muted"
- )}
+ <Button
+ variant="ghost"
+ size="icon"
+ className="lg:hidden -ml-2 size-9 text-muted-foreground"
  onClick={() => setSidebarOpen(true)}
  >
  <Menu className="w-5 h-5" />
- </button>
+ </Button>
 
  <TooltipProvider delayDuration={200}>
    <Tooltip>
      <TooltipTrigger asChild>
-       <button
+       <Button
          type="button"
+         variant="ghost"
+         size="icon"
          aria-label="Buscar"
-         className={clsx(
-           "sm:hidden p-2 rounded-lg",
-           "text-muted-foreground hover:bg-muted"
-         )}
+         className="sm:hidden size-9 text-muted-foreground"
          onClick={() => setSearchOpen(true)}
        >
          <Search className="w-5 h-5" />
-       </button>
+       </Button>
      </TooltipTrigger>
      <TooltipContent side="bottom" sideOffset={8}>Buscar (⌘K)</TooltipContent>
    </Tooltip>
@@ -441,20 +462,22 @@ export function Layout() {
  <TooltipProvider delayDuration={200}>
  <Tooltip>
  <TooltipTrigger asChild>
- <button
+ <Button
+ variant="ghost"
+ size="icon"
  onClick={toggleFocusMode}
  className={clsx(
- "relative p-2 rounded-full transition-colors",
+ "relative size-9 rounded-full",
  focusMode
- ? "bg-primary-100 text-primary-600 dark:bg-primary-900/40 dark:text-primary-400"
- : "text-muted-foreground hover:bg-muted"
+ ? "bg-primary/15 text-primary hover:bg-primary/15"
+ : "text-muted-foreground"
  )}
  >
  {focusMode
  ? <Focus className="w-5 h-5" />
  : <Focus className="w-5 h-5 opacity-40" />
  }
- </button>
+ </Button>
  </TooltipTrigger>
  <TooltipContent side="bottom" sideOffset={8}>
  {focusMode ? 'Desativar Modo Foco' : 'Ativar Modo Foco'}
@@ -590,6 +613,15 @@ export function Layout() {
  {/* Page Content & AI Chat Wrapper */}
         <div className="flex-1 flex overflow-hidden relative">
           <main className="flex-1 overflow-auto relative">
+            {/* Issue #428 — globally mounted modal que escuta o WS
+                lead_assigned e abre quando o lead foi atribuído ao
+                usuário logado. Não interfere no Outlet (modal portalizado)
+                e fica disponível em qualquer página. */}
+            <AcceptLeadModal />
+            {/* LGPD #477 — re-aceite obrigatório quando TermsVersion
+                diferente da aceita. Bloqueante; oferece logout como
+                escape. Mesmo padrão do portal cliente. */}
+            <TermsAcceptanceModal policyPath="/privacy" onLogout={logout} />
             <Outlet />
             
             {/* AI Scanning Overlay - Sophisticated Aurora/Apple Intelligence Style */}

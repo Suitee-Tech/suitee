@@ -199,3 +199,132 @@ func TestTriggerEscalation_NoOpWithoutSteps(t *testing.T) {
 		t.Fatalf("expected no side effects without steps")
 	}
 }
+
+// ─────────────── #427 First Contact SLA ───────────────
+
+// firstContactRepo extends captureRepo to return a fixed slice of
+// "breaching" leads from ListFirstContactSLABreaches.
+type firstContactRepo struct {
+	captureRepo
+	breaches []*lead.Lead
+}
+
+func (r *firstContactRepo) ListFirstContactSLABreaches(_ context.Context, _ string, _ time.Time, _ int64) ([]*lead.Lead, error) {
+	out := make([]*lead.Lead, len(r.breaches))
+	for i, l := range r.breaches {
+		clone := *l
+		out[i] = &clone
+	}
+	return out, nil
+}
+
+func TestCheckFirstContactSLAViolations_MarksAndPublishes(t *testing.T) {
+	now := time.Now()
+	assigned := now.Add(-90 * time.Minute) // 1h30 atrás — bem além do SLA
+
+	breaching := &lead.Lead{
+		ID:               "lead-fc-1",
+		TenantID:         "t-1",
+		Status:           lead.LeadStatusPendingAcceptance,
+		AssignedAt:       assigned,
+		AssignedBrokerID: "broker-1",
+	}
+	repo := &firstContactRepo{breaches: []*lead.Lead{breaching}}
+	rouletteRepo := &quietRouletteRepo{tenants: []string{"t-1"}}
+	bus := &captureBus{}
+	svc := &LeadSLAService{leadRepo: repo, rouletteRepo: rouletteRepo, eventBus: bus}
+
+	if err := svc.CheckFirstContactSLAViolations(context.Background()); err != nil {
+		t.Fatalf("CheckFirstContactSLAViolations: %v", err)
+	}
+
+	// 1 update marcando FirstContactSLAViolatedAt
+	if len(repo.updated) != 1 {
+		t.Fatalf("expected 1 Update call, got %d", len(repo.updated))
+	}
+	if repo.updated[0].FirstContactSLAViolatedAt == nil {
+		t.Error("FirstContactSLAViolatedAt not set on lead")
+	}
+
+	// 1 evento publicado
+	if len(bus.reliable) != 1 {
+		t.Fatalf("expected 1 event published, got %d", len(bus.reliable))
+	}
+	evt, ok := bus.reliable[0].(LeadFirstContactSLAViolatedEvent)
+	if !ok {
+		t.Fatalf("event wrong type %T", bus.reliable[0])
+	}
+	if evt.LeadID != "lead-fc-1" || evt.AssignedBrokerID != "broker-1" {
+		t.Errorf("event payload wrong: %+v", evt)
+	}
+	if evt.SLAMinutes != FirstContactSLAMinutes {
+		t.Errorf("SLAMinutes = %d, want %d", evt.SLAMinutes, FirstContactSLAMinutes)
+	}
+	if evt.MinutesOverdue < 25 {
+		// 90min - 60min SLA = 30min overdue, com tolerância de timing
+		t.Errorf("MinutesOverdue = %d, want >= 25", evt.MinutesOverdue)
+	}
+}
+
+func TestCheckFirstContactSLAViolations_NoBreachesIsNoop(t *testing.T) {
+	repo := &firstContactRepo{breaches: nil}
+	rouletteRepo := &quietRouletteRepo{tenants: []string{"t-1"}}
+	bus := &captureBus{}
+	svc := &LeadSLAService{leadRepo: repo, rouletteRepo: rouletteRepo, eventBus: bus}
+
+	if err := svc.CheckFirstContactSLAViolations(context.Background()); err != nil {
+		t.Fatalf("CheckFirstContactSLAViolations: %v", err)
+	}
+	if len(repo.updated) != 0 {
+		t.Errorf("expected no Update calls, got %d", len(repo.updated))
+	}
+	if len(bus.reliable) != 0 {
+		t.Errorf("expected no events, got %d", len(bus.reliable))
+	}
+}
+
+// TestCheckFirstContactSLAViolations_GuardSkipsMarkedAndZeroAssigned trava o
+// fix da enxurrada do #427: o filtro primário vive na query
+// ListFirstContactSLABreaches, mas o worker tem uma defesa em profundidade.
+// Se a query regredir e devolver um lead já notificado (FirstContactSLAViolatedAt
+// setado) ou nunca atribuído (AssignedAt zero), o worker NÃO pode re-disparar
+// o evento — caso contrário a Central de Notificações volta a inundar.
+func TestCheckFirstContactSLAViolations_GuardSkipsMarkedAndZeroAssigned(t *testing.T) {
+	now := time.Now()
+	marked := now.Add(-30 * time.Minute)
+	assigned := now.Add(-90 * time.Minute)
+
+	// Lead já notificado: a query corrigida não deveria devolvê-lo, mas
+	// se devolver (regressão de SQL), o guard do worker o ignora.
+	alreadyMarked := &lead.Lead{
+		ID:                        "lead-fc-marked",
+		TenantID:                  "t-1",
+		Status:                    lead.LeadStatusPendingAcceptance,
+		AssignedAt:                assigned,
+		AssignedBrokerID:          "broker-1",
+		FirstContactSLAViolatedAt: &marked,
+	}
+	// Lead nunca atribuído: AssignedAt zero → now.Sub(zero) infla as "horas
+	// de atraso" para ~2025 anos; o guard impede o evento.
+	neverAssigned := &lead.Lead{
+		ID:       "lead-fc-zero",
+		TenantID: "t-1",
+		Status:   lead.LeadStatusNew,
+	}
+
+	repo := &firstContactRepo{breaches: []*lead.Lead{alreadyMarked, neverAssigned}}
+	rouletteRepo := &quietRouletteRepo{tenants: []string{"t-1"}}
+	bus := &captureBus{}
+	svc := &LeadSLAService{leadRepo: repo, rouletteRepo: rouletteRepo, eventBus: bus}
+
+	if err := svc.CheckFirstContactSLAViolations(context.Background()); err != nil {
+		t.Fatalf("CheckFirstContactSLAViolations: %v", err)
+	}
+
+	if len(repo.updated) != 0 {
+		t.Errorf("expected no Update calls (both leads guarded), got %d", len(repo.updated))
+	}
+	if len(bus.reliable) != 0 {
+		t.Errorf("expected no events (#427 flood guard), got %d", len(bus.reliable))
+	}
+}

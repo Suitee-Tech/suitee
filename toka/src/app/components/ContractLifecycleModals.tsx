@@ -1,7 +1,6 @@
 import { useState, useEffect, useMemo } from "react";
 import { useNavigate } from "react-router";
-import { motion, AnimatePresence } from "motion/react";
-import { X, ShieldAlert, TrendingUp, Loader2, FileSignature } from "lucide-react";
+import { ShieldAlert, TrendingUp, Loader2, FileSignature } from "lucide-react";
 import { clsx } from "clsx";
 import { toast } from "sonner";
 import { Contract } from "../types";
@@ -10,7 +9,9 @@ import {
  TerminateContractRequest,
  ReadjustContractRequest,
  AmendContractRequest,
+ TerminationFeeBreakdown,
 } from "../services/contract.service";
+import { Dialog, DialogContent, DialogTitle } from "./ui/dialog";
 
 interface BaseModalProps {
  open: boolean;
@@ -38,43 +39,19 @@ function ModalShell({
  children: React.ReactNode;
 }) {
  return (
- <AnimatePresence>
- {open && (
- <div className="fixed inset-0 z-[400] flex items-center justify-center p-4">
- <motion.div
- initial={{ opacity: 0 }}
- animate={{ opacity: 1 }}
- exit={{ opacity: 0 }}
- onClick={onClose}
- className="absolute inset-0 bg-foreground/50 backdrop-blur-sm"
- />
- <motion.div
- initial={{ opacity: 0, scale: 0.95, y: 10 }}
- animate={{ opacity: 1, scale: 1, y: 0 }}
- exit={{ opacity: 0, scale: 0.95, y: 10 }}
- transition={{ type: "spring", damping: 25, stiffness: 300 }}
- className="relative bg-card rounded-2xl shadow-2xl w-full max-w-lg overflow-hidden"
- >
- <div className="flex items-start gap-4 px-6 pt-6">
+ <Dialog open={open} onOpenChange={(next) => { if (!next) onClose(); }}>
+ <DialogContent className="gap-0 overflow-hidden p-0 sm:max-w-lg">
+ <div className="flex items-start gap-4 px-6 pt-6 pr-12">
  <div className={clsx("p-3 rounded-xl flex-shrink-0", iconClass)}>
  <Icon className="w-6 h-6" />
  </div>
  <div className="flex-1 min-w-0">
- <h3 className="text-lg font-bold text-foreground">{title}</h3>
+ <DialogTitle className="text-lg font-bold text-foreground">{title}</DialogTitle>
  </div>
- <button
- onClick={onClose}
- className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted transition-colors flex-shrink-0"
- aria-label="Fechar"
- >
- <X className="w-4 h-4" />
- </button>
  </div>
  {children}
- </motion.div>
- </div>
- )}
- </AnimatePresence>
+ </DialogContent>
+ </Dialog>
  );
 }
 
@@ -84,7 +61,14 @@ export function TerminateContractModal({ open, onClose, contract, onCompleted }:
  const [depositReturn, setDepositReturn] = useState<number>(contract.security_deposit || 0);
  const [deductions, setDeductions] = useState<number>(0);
  const [requireExit, setRequireExit] = useState(true);
+ const isRental = (contract.type || "").toLowerCase() === "locacao";
  const [submitting, setSubmitting] = useState(false);
+ // #438: backend é a fonte canônica da fórmula. Buscamos via API ao
+ // abrir o modal — frontend só renderiza o resultado + permite override.
+ // suggestedFee mantém o tipo (number) para preservar a UX existente
+ // do campo "Multa sugerida" sem reescrever o JSX inteiro.
+ const [previewBreakdown, setPreviewBreakdown] = useState<TerminationFeeBreakdown | null>(null);
+ const [previewLoading, setPreviewLoading] = useState(false);
 
  useEffect(() => {
  if (open) {
@@ -93,27 +77,44 @@ export function TerminateContractModal({ open, onClose, contract, onCompleted }:
  setDepositReturn(contract.security_deposit || 0);
  setDeductions(0);
  setRequireExit(true);
+ // Fetch preview from backend. Em falha (rede, 4xx) cai pro
+ // legado: 0 sugerido e o operador digita manualmente. Não bloqueia
+ // o modal porque essa é uma sugestão, não validação.
+ setPreviewLoading(true);
+ contractService
+ .previewTerminationFee(contract.id)
+ .then((b) => setPreviewBreakdown(b))
+ .catch(() => setPreviewBreakdown(null))
+ .finally(() => setPreviewLoading(false));
  }
- }, [open, contract.security_deposit]);
+ }, [open, contract.id, contract.security_deposit]);
 
- // Sugestão de multa: 3 meses de aluguel proporcionais ao tempo restante.
- // Apenas indicativo — operador pode sobrescrever ou zerar.
+ // suggestedFee derivado do backend breakdown. Backend devolve em
+ // centavos (int64-safe); convertemos para reais aqui.
  const suggestedFee = useMemo(() => {
- const monthly = contract.value || 0;
- if (!monthly || !contract.end_date) return 0;
- const today = new Date();
- const end = new Date(contract.end_date);
- const monthsRemaining = Math.max(
- 0,
- (end.getFullYear() - today.getFullYear()) * 12 + (end.getMonth() - today.getMonth())
- );
- const totalMonths =
- (end.getFullYear() - new Date(contract.start_date).getFullYear()) * 12 +
- (end.getMonth() - new Date(contract.start_date).getMonth());
- if (totalMonths <= 0) return monthly * 3;
- const proportional = (monthly * 3 * monthsRemaining) / totalMonths;
- return Math.round(proportional * 100) / 100;
- }, [contract.value, contract.start_date, contract.end_date]);
+ if (!previewBreakdown) return 0;
+ return Math.round(previewBreakdown.fee_cents) / 100;
+ }, [previewBreakdown]);
+
+ // Texto de explicação contextual: ajuda o operador a entender o
+ // número (especialmente nos casos zerados — "contrato já cumprido").
+ const previewExplanation = useMemo(() => {
+ if (!previewBreakdown) return "";
+ if (previewBreakdown.reason === "contract_already_ended") {
+ return "Contrato já cumpriu o prazo — multa zero.";
+ }
+ if (previewBreakdown.reason === "no_monthly_rent") {
+ return "Aluguel zero — multa zero.";
+ }
+ if (previewBreakdown.reason === "no_end_date") {
+ return "Contrato sem prazo definido — sugerido o teto de 3 alugueis.";
+ }
+ const { months_remaining, total_months } = previewBreakdown;
+ if (total_months > 0) {
+ return `3 alugueis × ${months_remaining}/${total_months} meses restantes (Lei 8245/91 Art. 4)`;
+ }
+ return "";
+ }, [previewBreakdown]);
 
  const netReturn = Math.max(0, depositReturn - deductions);
 
@@ -127,9 +128,9 @@ export function TerminateContractModal({ open, onClose, contract, onCompleted }:
  const req: TerminateContractRequest = {
  reason: reason.trim(),
  early_termination_fee: fee || 0,
- security_deposit_return: netReturn,
- security_deposit_deductions: deductions || 0,
- require_exit_inspection: requireExit,
+ security_deposit_return: isRental ? netReturn : 0,
+ security_deposit_deductions: isRental ? deductions || 0 : 0,
+ require_exit_inspection: isRental ? requireExit : false,
  };
  const updated = await contractService.terminate(contract.id, req);
  toast.success("Contrato encerrado. Cobranças futuras serão canceladas.");
@@ -176,7 +177,7 @@ export function TerminateContractModal({ open, onClose, contract, onCompleted }:
  />
  </div>
 
- <div className="grid grid-cols-2 gap-3">
+ <div className={isRental ? "grid grid-cols-2 gap-3" : ""}>
  <div>
  <label className="block text-xs font-bold text-foreground uppercase tracking-wider mb-1">
  Multa por rescisão (R$)
@@ -189,7 +190,12 @@ export function TerminateContractModal({ open, onClose, contract, onCompleted }:
  onChange={(e) => setFee(parseFloat(e.target.value) || 0)}
  className="w-full px-4 py-2.5 bg-muted border border-border rounded-xl text-sm focus:bg-card focus:ring-2 focus:ring-primary-500 outline-none"
  />
- {suggestedFee > 0 && (
+ {previewLoading ? (
+ <p className="mt-1 text-xs text-muted-foreground flex items-center gap-1">
+ <Loader2 className="w-3 h-3 animate-spin" /> Calculando...
+ </p>
+ ) : suggestedFee > 0 ? (
+ <>
  <button
  type="button"
  onClick={() => setFee(suggestedFee)}
@@ -197,9 +203,16 @@ export function TerminateContractModal({ open, onClose, contract, onCompleted }:
  >
  Sugerir {formatCurrency(suggestedFee)}
  </button>
+ {previewExplanation && (
+ <p className="mt-0.5 text-[11px] text-muted-foreground">{previewExplanation}</p>
  )}
+ </>
+ ) : previewExplanation ? (
+ <p className="mt-1 text-xs text-status-ok">{previewExplanation}</p>
+ ) : null}
  </div>
 
+ {isRental && (
  <div>
  <label className="block text-xs font-bold text-foreground uppercase tracking-wider mb-1">
  Devolução de caução (R$)
@@ -213,8 +226,10 @@ export function TerminateContractModal({ open, onClose, contract, onCompleted }:
  className="w-full px-4 py-2.5 bg-muted border border-border rounded-xl text-sm focus:bg-card focus:ring-2 focus:ring-primary-500 outline-none"
  />
  </div>
+ )}
  </div>
 
+ {isRental && (
  <div>
  <label className="block text-xs font-bold text-foreground uppercase tracking-wider mb-1">
  Descontos / danos identificados (R$)
@@ -232,7 +247,9 @@ export function TerminateContractModal({ open, onClose, contract, onCompleted }:
  <span className="font-semibold text-foreground">{formatCurrency(netReturn)}</span>
  </p>
  </div>
+ )}
 
+ {isRental && (
  <label className="flex items-start gap-3 cursor-pointer">
  <input
  type="checkbox"
@@ -250,6 +267,7 @@ export function TerminateContractModal({ open, onClose, contract, onCompleted }:
  </p>
  </div>
  </label>
+ )}
  </div>
 
  <div className="px-6 py-4 border-t border-border bg-muted/40 flex items-center justify-end gap-3">
@@ -533,6 +551,7 @@ export function AmendContractModal({ open, onClose, contract, onCompleted }: Bas
  );
  const [changeIndex, setChangeIndex] = useState(false);
  const [newIndex, setNewIndex] = useState<string>(contract.adjust_index || "IGPM");
+ const isRental = (contract.type || "").toLowerCase() === "locacao";
  const [submitting, setSubmitting] = useState(false);
 
  useEffect(() => {
@@ -606,7 +625,7 @@ export function AmendContractModal({ open, onClose, contract, onCompleted }: Bas
  onChange={(e) => setChangeValue(e.target.checked)}
  />
  <div className="flex-1">
- <p className="text-sm font-medium text-foreground">Alterar valor mensal</p>
+ <p className="text-sm font-medium text-foreground">{(contract.type || "").toLowerCase() === "locacao" ? "Alterar valor mensal" : "Alterar valor"}</p>
  <p className="text-xs text-muted-foreground">
  Atual: {formatCurrency(contract.value || 0)}
  </p>
@@ -647,6 +666,7 @@ export function AmendContractModal({ open, onClose, contract, onCompleted }: Bas
  )}
  </label>
 
+ {isRental && (
  <label className="flex items-center gap-3 cursor-pointer p-3 rounded-xl border border-border hover:bg-muted">
  <input
  type="checkbox"
@@ -673,6 +693,7 @@ export function AmendContractModal({ open, onClose, contract, onCompleted }: Bas
  </select>
  )}
  </label>
+ )}
  </div>
 
  <div className="rounded-xl bg-amber-50 border border-amber-200 dark:bg-amber-950/20 dark:border-amber-800 px-4 py-3 text-xs text-amber-900 dark:text-amber-100">

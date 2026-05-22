@@ -73,9 +73,14 @@ type DimobReport struct {
 	TotalSales   int         `json:"total_sales" bson:"total_sales"`
 	TotalAmount  float64     `json:"total_amount" bson:"total_amount"`
 	FileURL      string      `json:"file_url,omitempty" bson:"file_url,omitempty"`
-	GeneratedAt  *time.Time  `json:"generated_at,omitempty" bson:"generated_at,omitempty"`
-	SubmittedAt  *time.Time  `json:"submitted_at,omitempty" bson:"submitted_at,omitempty"`
-	CreatedAt    time.Time   `json:"created_at" bson:"created_at"`
+	// DeclaranteCNPJ / DeclaranteNome — dados da pessoa jurídica que
+	// entrega a DIMOB (a imobiliária). Capturados no GenerateDimob e
+	// usados no download do TXT (registro R01 do layout RFB). Issue #418.
+	DeclaranteCNPJ string     `json:"declarante_cnpj,omitempty" bson:"declarante_cnpj,omitempty"`
+	DeclaranteNome string     `json:"declarante_nome,omitempty" bson:"declarante_nome,omitempty"`
+	GeneratedAt    *time.Time `json:"generated_at,omitempty" bson:"generated_at,omitempty"`
+	SubmittedAt    *time.Time `json:"submitted_at,omitempty" bson:"submitted_at,omitempty"`
+	CreatedAt      time.Time  `json:"created_at" bson:"created_at"`
 }
 
 func NewDimobReport(tenantID string, year int) *DimobReport {

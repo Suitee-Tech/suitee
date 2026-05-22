@@ -5,6 +5,7 @@ package clicksign
 
 import (
 	"fmt"
+	"strings"
 	"time"
 )
 
@@ -34,17 +35,11 @@ type DocumentRequest struct {
 
 type DocumentAttributes struct {
 	Filename string `json:"filename,omitempty"`
-	// Populated by Clicksign on GET /envelopes/:id/documents once the
-	// envelope is `closed/finished`. Empty on freshly-uploaded docs and
-	// while signing is in progress. Mirrors the webhook payload fields
-	// (`WebhookDocument.SignedFileURL` / `.DownloadURL`).
-	//
-	// Surfaced so toca-signature's reconcile loop can recover the
-	// signed-PDF URL when the original `envelope_finished` webhook
-	// arrived without it (Clicksign CDN race) — see EnvelopeService
-	// helper that calls ListDocuments before re-publishing the finished
-	// event. Without these, the deal-side persist subscriber stays in
-	// no-op forever and operators see "Assinado / 404" in the UI.
+	// Legacy fallback only. The Clicksign v3 documents endpoint does NOT
+	// put file URLs in `attributes` — it returns status/filename/timestamps
+	// here and the actual URLs under `links.files` (see DocumentLinks).
+	// Kept so SignedURL() can still read them if an older API shape (or a
+	// future change) surfaces them here.
 	SignedFileURL   string `json:"signed_file_url,omitempty"`
 	DownloadURL     string `json:"download_url,omitempty"`
 	OriginalFileURL string `json:"original_file_url,omitempty"`
@@ -54,6 +49,61 @@ type DocumentResource struct {
 	ID         string             `json:"id"`
 	Type       string             `json:"type"`
 	Attributes DocumentAttributes `json:"attributes"`
+	// Links carries the JSON:API `links` object. The Clicksign v3 documents
+	// endpoint exposes the file URLs HERE — under links.files.signed — not
+	// in attributes. This is the field reconcile + webhook recovery need.
+	Links DocumentLinks `json:"links"`
+}
+
+// DocumentLinks mirrors the JSON:API `links` object on a document returned
+// by GET /api/v3/envelopes/:id/documents.
+type DocumentLinks struct {
+	Self  string            `json:"self,omitempty"`
+	Files DocumentLinkFiles `json:"files"`
+}
+
+// DocumentLinkFiles holds the short-lived (X-Amz-Expires ≈ 5 min) S3 URLs
+// Clicksign serves for a document. `Signed` is the final signed PDF once the
+// envelope is closed; `Original` is the pre-signature upload.
+type DocumentLinkFiles struct {
+	Original string `json:"original,omitempty"`
+	Signed   string `json:"signed,omitempty"`
+	Ziped    string `json:"ziped,omitempty"`
+}
+
+// SignedURL returns the signed-PDF URL for this document, or "" when
+// Clicksign has not produced one yet. It deliberately does NOT fall back to
+// the original (unsigned) upload — persisting that as the signed contract
+// would store an unsigned PDF.
+func (d DocumentResource) SignedURL() string {
+	if d.Links.Files.Signed != "" {
+		return d.Links.Files.Signed
+	}
+	return d.Attributes.SignedFileURL // legacy fallback
+}
+
+// SignedContractURL picks the signed-PDF URL of the contract document out of
+// the list returned by ListDocuments. A multi-document envelope also carries
+// attachments and Clicksign does not guarantee ordering — toca uploads the
+// contract as "contrato-<contractID>.pdf", so we match the contract id in the
+// filename. Falls back to the first document that has a signed URL, which is
+// correct for single-document envelopes.
+func SignedContractURL(docs []DocumentResource, contractID string) string {
+	if contractID != "" {
+		for _, d := range docs {
+			if strings.Contains(d.Attributes.Filename, contractID) {
+				if u := d.SignedURL(); u != "" {
+					return u
+				}
+			}
+		}
+	}
+	for _, d := range docs {
+		if u := d.SignedURL(); u != "" {
+			return u
+		}
+	}
+	return ""
 }
 
 // SignerRequest is the payload sent to POST /envelopes/:id/signers. The

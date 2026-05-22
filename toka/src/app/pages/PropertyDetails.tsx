@@ -31,6 +31,8 @@ import { clsx } from "clsx";
 import { Popover, PopoverContent, PopoverTrigger } from "../components/ui/popover";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "../components/ui/command";
 import { EmptyState } from "../components/ui/EmptyState";
+import { Button } from "../components/ui/button";
+import { Switch } from "../components/ui/switch";
 import { Avatar, AvatarImage, AvatarFallback } from "../components/ui/avatar";
 import { useAuth } from "../context/AuthContext";
 import React from "react";
@@ -41,6 +43,9 @@ import { getVideoEmbedUrl } from "../services/video-platform";
 import { getAvatarThumbUrl } from "../lib/media";
 
 import { Can } from "../../lib/permissions/Can";
+import { usePermissionsContext } from "../../lib/permissions/PermissionsContext";
+import { SharedBadge } from "../components/SharedBadge";
+import { EsteiraDealModal } from "../components/EsteiraDealModal";
 
 const getStatusColor = (status: PropertyStatus) => {
  switch (status) {
@@ -86,6 +91,10 @@ export function PropertyDetails() {
  const navigate = useNavigate();
  const { properties, leads, deals, updatePropertyStatus, updateProperty, agents, auditLog } = useCRM();
  const { user } = useAuth();
+ const { can } = usePermissionsContext();
+
+ // Onda 9 — fluxo "Iniciar negócio" para imóvel compartilhado (co-corretagem).
+ const [isCreatingDeal, setIsCreatingDeal] = useState(false);
 
  // Phase 4.3 — deals tied to this property (any stage). Used for the
  // "Negócios em andamento" card. Filtering via the in-memory CRM state
@@ -197,7 +206,7 @@ export function PropertyDetails() {
  return (
  <div className="flex-1 flex flex-col items-center justify-center bg-muted p-8">
  <h2 className="text-xl font-bold text-foreground">Imóvel não encontrado</h2>
- <button onClick={() => navigate(-1)} className="mt-4 px-4 py-2 bg-primary-600 text-white rounded-lg">Voltar</button>
+ <Button onClick={() => navigate(-1)} className="mt-4">Voltar</Button>
  </div>
  );
  }
@@ -281,12 +290,13 @@ export function PropertyDetails() {
  <div className="flex-none px-6 py-4 lg:px-8 border-b border-border bg-card sticky top-0 z-20">
  <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
  <div className="flex items-center gap-4">
- <button
+ <Button
+ variant="ghost"
+ size="icon"
  onClick={() => navigate(-1)}
- className="p-2 text-muted-foreground hover:bg-muted rounded-lg transition-colors"
  >
  <ArrowLeft className="w-5 h-5" />
- </button>
+ </Button>
  <div className="flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-2 text-sm text-muted-foreground font-medium">
  <span className="cursor-pointer hover:text-foreground transition-colors" onClick={() => navigate('/imoveis')}>Estoque de Imóveis</span>
  <ChevronRight className="w-4 h-4 hidden sm:block" />
@@ -297,34 +307,36 @@ export function PropertyDetails() {
  <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
  {isEditing ? (
  <>
- <button
+ <Button
+ variant="outline"
  onClick={handleCancel}
- className="flex-1 sm:flex-none flex items-center justify-center gap-2 px-4 py-2 bg-card border border-border text-foreground text-sm font-medium rounded-lg hover:bg-muted transition-colors shadow-sm"
+ className="flex-1 sm:flex-none"
  >
  <X className="w-4 h-4" /> Cancelar
- </button>
- <button
+ </Button>
+ <Button
  onClick={handleSave}
- className="flex-1 sm:flex-none flex items-center justify-center gap-2 px-4 py-2 bg-primary-600 text-white text-sm font-medium rounded-lg hover:bg-primary-700 transition-colors shadow-sm"
+ className="flex-1 sm:flex-none"
  >
  <Save className="w-4 h-4" /> Salvar Alterações
- </button>
+ </Button>
  </>
  ) : (
  <>
- <button className="p-2 text-muted-foreground hover:text-status-critical hover:bg-status-critical-soft rounded-lg transition-colors border border-transparent">
+ <Button variant="ghost" size="icon" className="text-muted-foreground hover:text-status-critical hover:bg-status-critical-soft">
  <Heart className="w-5 h-5" />
- </button>
- <button className="p-2 text-muted-foreground hover:text-primary-600 hover:bg-primary-50 rounded-lg transition-colors border border-transparent">
+ </Button>
+ <Button variant="ghost" size="icon" className="text-muted-foreground hover:text-primary-600 hover:bg-primary-50">
  <Share className="w-5 h-5" />
- </button>
+ </Button>
  <Can permission="properties:write">
- <button
+ <Button
+ variant="outline"
  onClick={() => setIsEditing(true)}
- className="ml-2 flex-1 sm:flex-none flex items-center justify-center gap-2 px-4 py-2 bg-card border border-border text-foreground text-sm font-medium rounded-lg hover:bg-muted transition-colors shadow-sm"
+ className="ml-2 flex-1 sm:flex-none"
  >
  Editar Imóvel
- </button>
+ </Button>
  </Can>
  </>
  )}
@@ -361,24 +373,27 @@ export function PropertyDetails() {
 
  <div className="absolute top-4 left-4 z-20">
  <div className="relative">
- <button
+ <Button
+ size="sm"
  onClick={() => !isEditing && setShowStatusDropdown(!showStatusDropdown)}
  disabled={isEditing}
  className={clsx(
- "px-3 py-1.5 rounded-lg text-sm font-bold uppercase tracking-wider shadow-md backdrop-blur-md bg-opacity-90 flex items-center gap-2 transition-colors",
+ "uppercase tracking-wider shadow-md backdrop-blur-md bg-opacity-90",
  getStatusColor(property.status),
- isEditing ? "opacity-50 cursor-not-allowed" : "cursor-pointer hover:opacity-100"
+ !isEditing && "hover:opacity-100"
  )}
  >
  {property.status}
  {!isEditing && <ChevronDown className="w-4 h-4" />}
- </button>
+ </Button>
 
  {showStatusDropdown && !isEditing && (
  <div className="absolute top-full left-0 mt-2 w-48 bg-card rounded-xl shadow-lg border border-border py-2 z-50 max-h-64 overflow-y-auto">
  {statuses.map(s => (
- <button
+ <Button
  key={s}
+ variant="ghost"
+ size="sm"
  onClick={() => {
  if (property.id) {
  updatePropertyStatus(property.id, s);
@@ -386,10 +401,10 @@ export function PropertyDetails() {
  setProperty({ ...property, status: s });
  setShowStatusDropdown(false);
  }}
- className={`w-full text-left px-4 py-2 text-sm hover:bg-muted transition-colors ${s === property.status ? 'font-bold text-primary-600 bg-primary-50/50' : 'text-foreground'}`}
+ className={clsx("w-full justify-start font-normal", s === property.status ? 'font-bold text-primary-600 bg-primary-50/50' : 'text-foreground')}
  >
  {s}
- </button>
+ </Button>
  ))}
  </div>
  )}
@@ -401,10 +416,10 @@ export function PropertyDetails() {
  <img src="https://images.unsplash.com/photo-1631679706909-1844bbd07221?auto=format&fit=crop&w=100&h=100" className="w-10 h-10 rounded-lg object-cover border-2 border-white shadow-sm hidden sm:block" />
  <img src="https://images.unsplash.com/photo-1556912167-f556f1f39fdf?auto=format&fit=crop&w=100&h=100" className="w-10 h-10 rounded-lg object-cover border-2 border-white shadow-sm hidden sm:block" />
  </div>
- <button className="px-4 py-2 bg-card/90 backdrop-blur-md text-foreground text-sm font-medium rounded-lg shadow-sm hover:bg-card transition-colors flex items-center gap-2">
+ <Button variant="secondary" className="bg-card/90 backdrop-blur-md hover:bg-card shadow-sm">
  <ImageIcon className="w-4 h-4" />
  Ver Fotos ({property.images?.length || 1})
- </button>
+ </Button>
  </div>
  </div>
 
@@ -505,8 +520,11 @@ export function PropertyDetails() {
  </div>
  ) : (
  <>
- <div className="mb-2 flex items-center justify-between">
+ <div className="mb-2 flex flex-wrap items-center gap-2">
  <span className="text-sm font-bold text-primary-600 uppercase tracking-wider bg-primary-50 px-2.5 py-1 rounded-md">{property.type}</span>
+ {property.sharedFrom && (
+ <SharedBadge companyName={property.sharedFrom.companyName} size="md" />
+ )}
  </div>
 
  <h1 className="text-3xl sm:text-4xl font-bold text-foreground leading-tight mb-4 tracking-tight">
@@ -546,13 +564,25 @@ export function PropertyDetails() {
  </div>
  </div>
 
- <div className="mt-auto pt-6 border-t border-border flex items-center justify-between">
+ <div className="mt-auto pt-6 border-t border-border flex flex-wrap items-end justify-between gap-3">
  <div>
  <p className="text-xs font-bold text-muted-foreground uppercase tracking-wider mb-1">Valor de Venda</p>
  <div className="text-3xl sm:text-4xl font-black text-foreground tracking-tight">
  {formatCurrency(property.price)}
  </div>
  </div>
+ {/* Onda 9 — imóvel compartilhado: inicia negócio de co-corretagem.
+     Habilitado por `shared_content:operate`. A imobiliária dona é
+     notificada pelo backend ao criar o negócio. */}
+ {property.sharedFrom && (
+ <Button
+ onClick={() => setIsCreatingDeal(true)}
+ disabled={!can('shared_content:operate')}
+ title={!can('shared_content:operate') ? 'Sem permissão para operar conteúdo compartilhado' : undefined}
+ >
+ <Briefcase className="w-4 h-4" /> Iniciar negócio
+ </Button>
+ )}
  </div>
  </>
  )}
@@ -654,6 +684,73 @@ export function PropertyDetails() {
  </div>
  )}
  </div>
+
+ {/* Phase 5 — Compartilhamento & Parcerias */}
+ <div className="bg-card rounded-2xl border border-border shadow-sm p-6 sm:p-8">
+ <h3 className="text-lg font-bold text-foreground mb-4 flex items-center gap-2">
+ <Handshake className="w-5 h-5 text-primary-600" /> Compartilhamento & Parcerias
+ </h3>
+ {(() => {
+ const exclusivityLocksSharing = property.captureExclusivity === 'exclusive';
+ return (
+ <div className="space-y-5">
+ <div>
+ <label className="block text-xs font-bold text-muted-foreground uppercase mb-2">Exclusividade da Captação</label>
+ {isEditing ? (
+ <div className="grid grid-cols-2 gap-2 max-w-sm">
+ {([
+ { value: 'open' as const, label: 'Aberta' },
+ { value: 'exclusive' as const, label: 'Exclusiva' },
+ ]).map((opt) => (
+ <button
+ key={opt.value}
+ type="button"
+ onClick={() => setProperty(prev => prev ? {
+ ...prev,
+ captureExclusivity: opt.value,
+ // Exclusivo não pode estar no portfólio compartilhado.
+ partnershipPortfolio: opt.value === 'exclusive' ? false : prev.partnershipPortfolio,
+ } : prev)}
+ className={clsx(
+ "px-3 py-2 rounded-xl border text-sm font-bold transition-all",
+ property.captureExclusivity === opt.value
+ ? "bg-primary-50 border-primary-300 text-primary-700 ring-2 ring-primary-600/20"
+ : "bg-muted border-border text-muted-foreground hover:bg-muted/70"
+ )}
+ >
+ {opt.label}
+ </button>
+ ))}
+ </div>
+ ) : (
+ <span className={clsx(
+ "inline-block px-2.5 py-1 rounded-md text-xs font-bold uppercase tracking-wider",
+ exclusivityLocksSharing ? "bg-stage-contract/10 text-stage-contract" : "bg-status-ok-soft text-status-ok"
+ )}>
+ {exclusivityLocksSharing ? 'Exclusiva' : 'Aberta'}
+ </span>
+ )}
+ </div>
+
+ <div className="flex items-start justify-between gap-4 p-4 rounded-xl border border-border bg-muted">
+ <div className="min-w-0">
+ <p className="text-sm font-bold text-foreground">Compartilhar com parceiros</p>
+ <p className="text-[11px] text-muted-foreground mt-0.5">
+ {exclusivityLocksSharing
+ ? 'Indisponível: imóveis com captação exclusiva não podem ser compartilhados.'
+ : 'Exibe este imóvel no portfólio compartilhado das imobiliárias parceiras.'}
+ </p>
+ </div>
+ <Switch
+ checked={!!property.partnershipPortfolio && !exclusivityLocksSharing}
+ disabled={!isEditing || exclusivityLocksSharing}
+ onCheckedChange={(checked) => setProperty(prev => prev ? { ...prev, partnershipPortfolio: checked } : prev)}
+ />
+ </div>
+ </div>
+ );
+ })()}
+ </div>
  </>
  )}
 
@@ -730,13 +827,13 @@ export function PropertyDetails() {
  <div className="bg-card rounded-2xl border border-border shadow-sm overflow-hidden">
  <div className="p-6 border-b border-border flex items-center justify-between">
  <h3 className="text-lg font-bold text-foreground">Documentos do Imóvel</h3>
- <button className="px-3 py-1.5 bg-primary-50 text-primary-700 text-sm font-medium rounded-lg hover:bg-primary-100 transition-colors">
+ <Button variant="outline" size="sm">
  + Novo Documento
- </button>
+ </Button>
  </div>
 
  {property.documents && property.documents.length > 0 ? (
- <div className="divide-y divide-slate-100">
+ <div className="divide-y divide-border">
  {property.documents.map((doc, i) => (
  <div key={i} className="p-4 flex items-center justify-between hover:bg-muted transition-colors group cursor-pointer">
  <div className="flex items-center gap-4">
@@ -859,9 +956,9 @@ export function PropertyDetails() {
  />
  )}
 
- <button className="w-full mt-4 px-4 py-2 bg-muted text-foreground text-sm font-medium rounded-lg hover:bg-muted transition-colors border border-border">
+ <Button variant="outline" className="w-full mt-4">
  Cruzamento Inteligente
- </button>
+ </Button>
  </div>
 
  {/* Phase 4.3 — Negócios em andamento card. Renders only when there's
@@ -928,9 +1025,9 @@ export function PropertyDetails() {
  </div>
  </div>
 
- <button className="w-full py-2 bg-card/10 hover:bg-card/20 text-white text-sm font-medium rounded-lg transition-colors backdrop-blur-sm border border-white/10">
+ <Button variant="ghost" className="w-full bg-card/10 hover:bg-card/20 text-white border border-white/10 backdrop-blur-sm">
  Ver Relatório de Mídia
- </button>
+ </Button>
  </div>
 
  {/* Owner Info (Protected) */}
@@ -941,12 +1038,14 @@ export function PropertyDetails() {
  <h3 className="text-sm font-bold uppercase tracking-wider">Dados do Proprietário</h3>
  </div>
  {isEditing && (
- <button
+ <Button
+ variant="ghost"
+ size="sm"
  onClick={() => setProperty(prev => prev ? { ...prev, owners: [...(prev.owners || []), { id: "", percentage: 100 }] } : prev)}
- className="text-xs flex items-center gap-1 text-status-warning hover:text-status-warning font-medium"
+ className="h-auto p-0 text-xs text-status-warning hover:text-status-warning hover:bg-transparent"
  >
  <Plus className="w-3 h-3" /> Adicionar
- </button>
+ </Button>
  )}
  </div>
 
@@ -1018,17 +1117,19 @@ export function PropertyDetails() {
  className="w-full bg-card border border-status-warning/30 text-foreground text-sm rounded-md px-3 py-2 outline-none focus:ring-1 focus:ring-amber-500"
  />
  </div>
- <button
+ <Button
  type="button"
+ variant="ghost"
+ size="icon"
  onClick={() => {
  const newOwners = [...(property.owners || [])];
  newOwners.splice(idx, 1);
  setProperty(prev => prev ? { ...prev, owners: newOwners } : prev);
  }}
- className="p-2 text-muted-foreground hover:text-status-critical transition-colors"
+ className="size-9 text-muted-foreground hover:text-status-critical"
  >
  <Trash2 className="w-4 h-4" />
- </button>
+ </Button>
  </div>
  ) : (
  <>
@@ -1071,12 +1172,14 @@ export function PropertyDetails() {
  <h3 className="text-sm font-bold uppercase tracking-wider">Corretores (Captação)</h3>
  </div>
  {isEditing && (
- <button
+ <Button
+ variant="ghost"
+ size="sm"
  onClick={() => setProperty(prev => prev ? { ...prev, capturingBrokers: [...(prev.capturingBrokers || []), { id: "", role: "captador" }] } : prev)}
- className="text-xs flex items-center gap-1 text-primary-600 hover:text-primary-800 font-medium"
+ className="h-auto p-0 text-xs text-primary-600 hover:text-primary-800 hover:bg-transparent"
  >
  <Plus className="w-3 h-3" /> Adicionar
- </button>
+ </Button>
  )}
  </div>
 
@@ -1161,17 +1264,19 @@ export function PropertyDetails() {
  <option value="co_captador">Co-Captador</option>
  </select>
  </div>
- <button
+ <Button
  type="button"
+ variant="ghost"
+ size="icon"
  onClick={() => {
  const newBrokers = [...(property.capturingBrokers || [])];
  newBrokers.splice(idx, 1);
  setProperty(prev => prev ? { ...prev, capturingBrokers: newBrokers } : prev);
  }}
- className="p-2 text-muted-foreground hover:text-status-critical transition-colors"
+ className="size-9 text-muted-foreground hover:text-status-critical"
  >
  <Trash2 className="w-4 h-4" />
- </button>
+ </Button>
  </div>
  ) : (
  <>
@@ -1205,6 +1310,18 @@ export function PropertyDetails() {
 
  </div>
  </div>
+
+ {/* Onda 9 — modal de criação de negócio para imóvel compartilhado.
+     O EsteiraDealModal detecta o `sharedFrom` e exibe a nota de
+     co-corretagem (divisão de comissão + aviso de notificação). */}
+ {isCreatingDeal && property && (
+ <EsteiraDealModal
+ open={isCreatingDeal}
+ onClose={() => setIsCreatingDeal(false)}
+ initialPropertyId={property.id}
+ onSuccess={() => setIsCreatingDeal(false)}
+ />
+ )}
  </div>
  );
 }

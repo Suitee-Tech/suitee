@@ -22,6 +22,9 @@ const (
 	LeadStatusNegotiation       LeadStatus = "NEGOTIATION"
 	LeadStatusConverted         LeadStatus = "CONVERTED"
 	LeadStatusLost              LeadStatus = "LOST"
+	// LeadStatusDisqualified — lead sem potencial, desqualificado
+	// formalmente pelo corretor com um motivo registrado (#429).
+	LeadStatusDisqualified LeadStatus = "DISQUALIFIED"
 )
 
 type LeadSource string
@@ -93,6 +96,17 @@ type Lead struct {
 	// AccountID links to the unified auth account for client portal access
 	AccountID string `bson:"account_id,omitempty"`
 
+	// PartnershipShared is the per-lead opt-in for the partner shared-content
+	// feature: when true, this lead is exposed (privacy-projected) to partner
+	// companies whose active partnership grants the `leads` view scope.
+	//
+	// NOTE: the Lead struct is otherwise bson-tagged only, so json.Marshal
+	// stores every other field under its Go field name (PascalCase). This
+	// field carries an explicit json tag so it is persisted under the
+	// lowercase `partnership_shared` key — the key the shared-leads query
+	// (metadata->>'partnership_shared') and the cross-tenant repo both read.
+	PartnershipShared bool `bson:"partnership_shared,omitempty" json:"partnership_shared,omitempty"`
+
 	// SLA retries por tier_id (controla redirecionamentos automáticos)
 	SLARetries map[string]int `bson:"sla_retries,omitempty"`
 
@@ -102,7 +116,63 @@ type Lead struct {
 	RouletteRetries int       `bson:"roulette_retries,omitempty"`
 	EscalationLevel int       `bson:"escalation_level,omitempty"`
 
+	// FirstContactAt — registrada quando o corretor faz o primeiro
+	// contato com o lead (telefone, WhatsApp, etc.) ou quando o status
+	// transita explicitamente para CONTACTED. Issue #427.
+	//
+	// SLA primeiro contato: leads atribuídos sem FirstContactAt em 1h
+	// (configurável via FirstContactSLAMinutes) disparam evento
+	// lead.first_contact_sla_violated. Worker em LeadSLAService varre
+	// a cada minuto.
+	//
+	// Idempotência: uma vez setado, MarkFirstContact() não sobrescreve.
+	// O timestamp original é o que importa — o primeiro contato cumpriu
+	// (ou violou) o SLA e isso é o que ficou registrado.
+	FirstContactAt *time.Time `bson:"first_contact_at,omitempty"`
+
+	// FirstContactSLAViolatedAt — preenchido quando o worker detecta
+	// que o lead atravessou o limite de 1h sem first contact. Marca o
+	// evento como já notificado (idempotência: lead que já violou não
+	// dispara evento duplicado).
+	FirstContactSLAViolatedAt *time.Time `bson:"first_contact_sla_violated_at,omitempty"`
+
 	Qualification map[string]interface{} `bson:"qualification,omitempty"`
+}
+
+// MarkFirstContact registra o primeiro contato com o lead. Idempotente
+// — se já houver FirstContactAt, mantém o valor original. Issue #427.
+//
+// Também transita o status para CONTACTED quando ainda em NEW ou
+// PENDING_ACCEPTANCE (estados pré-contato). Stages downstream
+// (QUALIFIED, VISIT_SCHEDULED, etc.) não regressam pra CONTACTED.
+func (l *Lead) MarkFirstContact(now time.Time) bool {
+	if l.FirstContactAt != nil {
+		return false // idempotente
+	}
+	l.FirstContactAt = &now
+	if l.Status == LeadStatusNew || l.Status == LeadStatusPendingAcceptance {
+		l.Status = LeadStatusContacted
+	}
+	l.UpdatedAt = now
+	return true
+}
+
+// FirstContactSLABreached é true quando o SLA de primeiro contato
+// foi atravessado: lead atribuído (AssignedAt setado), sem
+// FirstContactAt, e mais antigo que slaCutoff. Lead em status terminal
+// (CONVERTED, LOST) não conta — o SLA não se aplica retroativamente
+// a leads fechados.
+func (l *Lead) FirstContactSLABreached(slaCutoff time.Time) bool {
+	if l.FirstContactAt != nil {
+		return false
+	}
+	if l.AssignedAt.IsZero() {
+		return false
+	}
+	if l.Status == LeadStatusConverted || l.Status == LeadStatusLost {
+		return false
+	}
+	return l.AssignedAt.Before(slaCutoff)
 }
 
 func (l *Lead) Validate() error {

@@ -18,10 +18,13 @@ type SignatureRequestedSigner struct {
 // pede para enviar um contrato para assinatura externa. Consumido por
 // toca-signature, que cria o envelope na Clicksign.
 type SignatureRequestedEventPayload struct {
-	TenantID    string                     `json:"tenant_id"`
-	ContractID  string                     `json:"contract_id"`
-	DealID      string                     `json:"deal_id,omitempty"`
-	DisplayID   string                     `json:"display_id,omitempty"`
+	TenantID   string `json:"tenant_id"`
+	ContractID string `json:"contract_id"`
+	DealID     string `json:"deal_id,omitempty"`
+	DisplayID  string `json:"display_id,omitempty"`
+	// Kind — "contract" (default, quando vazio) ou "distrato" (#436).
+	// toca-signature roteia para CreateForContract ou CreateForDistrato.
+	Kind        string                     `json:"kind,omitempty"`
 	Signers     []SignatureRequestedSigner `json:"signers"`
 	DocumentURL string                     `json:"document_url,omitempty"`
 	Locale      string                     `json:"locale,omitempty"`
@@ -81,9 +84,12 @@ type SignatureEnvelopeFinishedEventPayload struct {
 	ContractID         string `json:"contract_id"`
 	EnvelopeID         string `json:"envelope_id"`
 	ExternalEnvelopeID string `json:"external_envelope_id"`
-	FinishedAt         string `json:"finished_at"`
-	SignedDocumentURL  string `json:"signed_document_url,omitempty"`
-	Timestamp          string `json:"timestamp"`
+	// Kind — "contract" (default, quando vazio) ou "distrato" (#436).
+	// toca-deal ramifica o handler de envelope_finished conforme o valor.
+	Kind              string `json:"kind,omitempty"`
+	FinishedAt        string `json:"finished_at"`
+	SignedDocumentURL string `json:"signed_document_url,omitempty"`
+	Timestamp         string `json:"timestamp"`
 }
 
 type SignatureEnvelopeFinishedEvent struct {

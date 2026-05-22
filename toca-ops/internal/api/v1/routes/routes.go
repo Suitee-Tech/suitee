@@ -96,6 +96,19 @@ func SetupRouter(cfg config.BaseConfig, maintenanceService *service.MaintenanceS
 		// Each line becomes a Charge in toca-financial via the
 		// inspection.deductions_recorded event.
 		inspectionsGroup.POST("/:id/deductions", inspectionHandler.RecordDeductions)
+		// Issue #440 — upload de fotos por finding (item do checklist
+		// da vistoria). Multipart, até 5 fotos por request, server faz
+		// resize 1920px + JPEG q=85 antes de mandar pro storage.
+		inspectionsGroup.POST("/:id/findings/:finding_id/photos", inspectionHandler.UploadFindingPhotos)
+		// Issue #435 — gera o PDF do laudo a partir das findings,
+		// sobe pro storage e grava ReportURL na inspeção.
+		inspectionsGroup.POST("/:id/generate-laudo", inspectionHandler.GenerateLaudo)
+		// Issue #432 — template do checklist por tenant. Frontend
+		// consome no mount do InspectionChecklistDialog; quando o
+		// tenant não tem override cadastrado, devolve o template
+		// default residencial. Rota leve, sem permission gating além
+		// de tenant context.
+		inspectionsGroup.GET("/template", inspectionHandler.GetTemplate)
 	}
 
 	// Tickets Routes

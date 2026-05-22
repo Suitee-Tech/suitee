@@ -1,0 +1,63 @@
+// Package partner_royalty models the franchise royalty owed to a franchisor
+// when a deal closes on a property captured under an active franchise
+// partnership. It mirrors the small commission domain: a flat struct, a
+// constructor, and a status lifecycle.
+package partner_royalty
+
+import (
+	"time"
+
+	"github.com/google/uuid"
+)
+
+type Status string
+
+const (
+	StatusPending   Status = "PENDING"
+	StatusApproved  Status = "APPROVED"
+	StatusPaid      Status = "PAID"
+	StatusCancelled Status = "CANCELLED"
+)
+
+// PartnerRoyalty is one royalty payable. TenantID is the franchisor (payee) —
+// the tenant that owns the row and against which it is listed. PayerTenant is
+// the franchisee that closed the deal.
+type PartnerRoyalty struct {
+	ID            string     `json:"id" bson:"_id"`
+	TenantID      string     `json:"tenant_id" bson:"tenant_id"`
+	PartnershipID string     `json:"partnership_id" bson:"partnership_id"`
+	DealID        string     `json:"deal_id" bson:"deal_id"`
+	ContractID    string     `json:"contract_id" bson:"contract_id"`
+	PayerTenant   string     `json:"payer_tenant" bson:"payer_tenant"`
+	PayeeTenant   string     `json:"payee_tenant" bson:"payee_tenant"`
+	BaseAmount    float64    `json:"base_amount" bson:"base_amount"`
+	Percentage    float64    `json:"percentage" bson:"percentage"`
+	Amount        float64    `json:"amount" bson:"amount"`
+	Currency      string     `json:"currency" bson:"currency"`
+	Status        Status     `json:"status" bson:"status"`
+	CreatedAt     time.Time  `json:"created_at" bson:"created_at"`
+	UpdatedAt     time.Time  `json:"updated_at" bson:"updated_at"`
+	PaidAt        *time.Time `json:"paid_at,omitempty" bson:"paid_at,omitempty"`
+}
+
+// New builds a PENDING royalty. payeeTenant (the franchisor) is also stored as
+// TenantID so the row is listed under, and scoped to, the franchisor.
+func New(partnershipID, dealID, contractID, payerTenant, payeeTenant string, baseAmount, percentage float64) *PartnerRoyalty {
+	now := time.Now()
+	return &PartnerRoyalty{
+		ID:            uuid.New().String(),
+		TenantID:      payeeTenant,
+		PartnershipID: partnershipID,
+		DealID:        dealID,
+		ContractID:    contractID,
+		PayerTenant:   payerTenant,
+		PayeeTenant:   payeeTenant,
+		BaseAmount:    baseAmount,
+		Percentage:    percentage,
+		Amount:        baseAmount * (percentage / 100),
+		Currency:      "BRL",
+		Status:        StatusPending,
+		CreatedAt:     now,
+		UpdatedAt:     now,
+	}
+}

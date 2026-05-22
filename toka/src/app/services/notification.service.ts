@@ -1,10 +1,29 @@
 import api from './api';
 
+// InAppNotificationType lista os tipos canônicos emitidos pelo backend
+// (toca-comm event_consumer + dispatchers). Cada tipo determina:
+//   - ícone exibido no NotificationBell + entrada do filtro
+//   - se dispara toast + som
+//   - deep-link no clique (handleNotificationClick)
+//
+// Mantém alinhado com inapp.go (notification.Type) + os subscribers
+// em event_consumer.go. Adicionar tipo novo aqui não basta — handler
+// no backend precisa emitir uma in-app notification com essa string
+// para o sino reconhecer.
+export type InAppNotificationType =
+  | 'chat_message'
+  | 'lead_assigned'
+  | 'ticket_assigned'
+  | 'ticket_comment_added'
+  | 'ticket_status_changed'
+  | 'transfer_processed'
+  | 'system';
+
 export interface InAppNotification {
   id: string;
   tenant_id: string;
   user_id: string;
-  type: 'chat_message' | 'lead_assigned' | 'system';
+  type: InAppNotificationType;
   priority: 'urgent' | 'important' | 'normal';
   title: string;
   content: string;

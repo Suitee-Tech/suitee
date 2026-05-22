@@ -67,6 +67,10 @@ func SetupRouter(cfg config.BaseConfig, pgDB *database.PostgresDB, eventBus even
 	propertyRepo := repository.NewPropertyPostgresRepository(pgDB)
 	leadRepo := repository.NewLeadPostgresRepository(pgDB)
 	dealService := service.NewDealService(dealRepo, propertyRepo, leadRepo, eventBus, storageService)
+	// crossRepo reads core.properties / crm.leads / core.partnerships so
+	// DealService.Create can authorize a co-brokering deal against a
+	// partner-shared resource (and publish partner.deal_initiated).
+	dealService.WithCrossRepo(repository.NewCrossPostgresRepository(pgDB))
 	dealHandler := handlers.NewDealHandler(dealService)
 
 	contractRepo := repository.NewContractPostgresRepository(pgDB)
@@ -117,6 +121,10 @@ func SetupRouter(cfg config.BaseConfig, pgDB *database.PostgresDB, eventBus even
 	templateHandler := handlers.NewTemplateHandler(templateService)
 
 	permissionProvider := auth.NewCorePermissionProvider(clients.NewCoreClient())
+	// Wire o mesmo provider no handler para o approval gate (#416) avaliar
+	// dynamicamente se o caller tem permission `deals:approve` ao
+	// movimentar deals de alto valor.
+	dealHandler.WithPermissionProvider(permissionProvider)
 
 	// API V1
 	v1 := r.Group("/api/v1")
@@ -199,6 +207,11 @@ func SetupRouter(cfg config.BaseConfig, pgDB *database.PostgresDB, eventBus even
 
 		// New routes for granular Esteira Digital
 		deals.POST("/:id/proposals", auth.RequirePermission(permissionProvider, "deals:write"), dealHandler.AddProposal)
+		// Admin/operador aceita contraproposta do cliente (#424).
+		// Requer `deals:approve` para evitar que corretor feche
+		// negociações de qualquer valor sozinho — mesma proteção do
+		// approval gate em UpdateStatus (#416).
+		deals.POST("/:id/accept-counter-offer", auth.RequirePermission(permissionProvider, "deals:approve"), dealHandler.AcceptCounterOffer)
 		deals.PUT("/:id/due-diligence", auth.RequirePermission(permissionProvider, "deals:write"), dealHandler.UpdateDueDiligence)
 		deals.POST("/:id/signers", auth.RequirePermission(permissionProvider, "deals:write"), dealHandler.AddSigner)
 		deals.PATCH("/:id/signers/:signerId", auth.RequirePermission(permissionProvider, "deals:write"), dealHandler.UpdateSignerStatus)
@@ -212,6 +225,12 @@ func SetupRouter(cfg config.BaseConfig, pgDB *database.PostgresDB, eventBus even
 		deals.POST("/:id/reconcile-signers", auth.RequirePermission(permissionProvider, "deals:write"), dealHandler.ReconcileSigners)
 		// Broker participation (captador, visitador, fechamento) — single source of truth
 		deals.POST("/:id/broker-participations", auth.RequirePermission(permissionProvider, "deals:write"), dealHandler.AddBrokerParticipation)
+		// Replace the entire broker_participations array — used by the
+		// commission distribution UI (#420). Sum=100 and CONVERTED-lock
+		// enforced server-side. `deals:write` is the same gate as Add,
+		// but the handler reads scope-by-broker so corretor only
+		// edita deals próprios; admin/gestor pegam sem filtro.
+		deals.PUT("/:id/broker-participations", auth.RequirePermission(permissionProvider, "deals:write"), dealHandler.SetBrokerParticipations)
 
 		// Document checklist
 		deals.PUT("/:id/checklist", auth.RequirePermission(permissionProvider, "deals:write"), dealHandler.InitChecklist)
@@ -247,6 +266,11 @@ func SetupRouter(cfg config.BaseConfig, pgDB *database.PostgresDB, eventBus even
 		contracts.GET("/:id/signed-file", auth.RequirePermission(permissionProvider, "contracts:read"), contractHandler.GetSignedFile)
 		// Rental management actions (Fase 1)
 		contracts.POST("/:id/terminate", auth.RequirePermission(permissionProvider, "contracts:write"), contractHandler.Terminate)
+		// Preview da multa de rescisão antecipada (#438). Read-only,
+		// não muta; gate por contracts:read porque é "ver o número que
+		// apareceria se eu terminasse hoje". Caller decide se POSTa
+		// /terminate em seguida ou desiste.
+		contracts.GET("/:id/termination-fee-preview", auth.RequirePermission(permissionProvider, "contracts:read"), contractHandler.PreviewTerminationFee)
 		contracts.POST("/:id/readjust", auth.RequirePermission(permissionProvider, "contracts:write"), contractHandler.Readjust)
 		// Amendment (aditivo) creates a new DRAFT contract linked to the
 		// original via amends_contract_id. Operator then runs the signature

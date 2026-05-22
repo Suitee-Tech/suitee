@@ -37,6 +37,13 @@ type WebhookService struct {
 	// Update + outbox row INSERT either both commit or both roll back.
 	// With db == nil the legacy non-atomic path is used (tests).
 	db *database.PostgresDB
+
+	// clicksign opt-in (WithClicksign): lets the handler recover the
+	// signed-PDF URL from GET /envelopes/:id/documents when the
+	// auto_close / sign webhook payload arrives without it. Nil in
+	// tests / InMemory setups — the handler then relies only on the URL
+	// carried in the webhook body.
+	clicksign clicksign.API
 }
 
 func NewWebhookService(repo envelope.Repository, bus events.EventBus) *WebhookService {
@@ -47,6 +54,15 @@ func NewWebhookService(repo envelope.Repository, bus events.EventBus) *WebhookSe
 // Returns the receiver to enable chaining at the construction site.
 func (s *WebhookService) WithDB(db *database.PostgresDB) *WebhookService {
 	s.db = db
+	return s
+}
+
+// WithClicksign wires the Clicksign API client so the handler can recover
+// the signed-PDF URL from the documents endpoint when a finished-envelope
+// webhook arrives without it. Returns the receiver to enable chaining at
+// the construction site.
+func (s *WebhookService) WithClicksign(api clicksign.API) *WebhookService {
+	s.clicksign = api
 	return s
 }
 
@@ -186,7 +202,7 @@ func (s *WebhookService) Process(ctx context.Context, payload clicksign.WebhookP
 			s.buildSignerSignedEvent(env, signer, occurredAt, deliveryID, payload.Signer.EvidenceURL),
 		}
 		if allSigned {
-			evts = append(evts, s.buildEnvelopeFinishedEvent(env, occurredAt, deliveryID, signedDocURL(payload.Document)))
+			evts = append(evts, s.buildEnvelopeFinishedEvent(env, occurredAt, deliveryID, s.resolveSignedDocURL(ctx, env, payload.Document)))
 		}
 		if err := s.saveEnvelopeAndPublish(ctx, env, evts...); err != nil {
 			_ = s.repo.MarkWebhookProcessed(ctx, webhookID, err.Error())
@@ -217,7 +233,7 @@ func (s *WebhookService) Process(ctx context.Context, payload clicksign.WebhookP
 				env.Signers[i].SignedAt = &signed
 			}
 		}
-		evt := s.buildEnvelopeFinishedEvent(env, occurredAt, deliveryID, signedDocURL(payload.Document))
+		evt := s.buildEnvelopeFinishedEvent(env, occurredAt, deliveryID, s.resolveSignedDocURL(ctx, env, payload.Document))
 		if err := s.saveEnvelopeAndPublish(ctx, env, evt); err != nil {
 			_ = s.repo.MarkWebhookProcessed(ctx, webhookID, err.Error())
 			return err
@@ -507,4 +523,30 @@ func signedDocURL(d *clicksign.WebhookDocument) string {
 		return d.SignedFileURL
 	}
 	return d.DownloadURL
+}
+
+// resolveSignedDocURL returns the signed-PDF URL for a finished envelope.
+// It prefers the URL carried in the webhook payload; Clicksign frequently
+// omits it on the auto_close / sign payloads because the signed-file CDN
+// lags the event. When that happens it falls back to a live
+// GET /envelopes/:id/documents so the envelope_finished event still carries
+// a usable URL for the toca-deal persist subscriber — without this the
+// contract Document stays on the draft DOCX until an operator runs Reconcile
+// or the deal-side backfill by hand.
+//
+// Best-effort: returns "" when neither the payload nor the API has the URL
+// ready (narrow CDN race). Reconcile and the deal-side backfill remain the
+// recovery path for that residual case.
+func (s *WebhookService) resolveSignedDocURL(ctx context.Context, env *envelope.SignatureEnvelope, doc *clicksign.WebhookDocument) string {
+	if u := signedDocURL(doc); u != "" {
+		return u
+	}
+	if s.clicksign == nil || env == nil || env.ExternalEnvelopeID == "" {
+		return ""
+	}
+	docs, err := s.clicksign.ListDocuments(ctx, env.TenantID, env.ExternalEnvelopeID)
+	if err != nil {
+		return ""
+	}
+	return clicksign.SignedContractURL(docs, env.ContractID)
 }

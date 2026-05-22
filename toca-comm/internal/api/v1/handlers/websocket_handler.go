@@ -3,6 +3,7 @@ package handlers
 import (
 	"log"
 	"net/http"
+	"slices"
 
 	"github.com/gin-gonic/gin"
 	"github.com/gorilla/websocket"
@@ -10,22 +11,52 @@ import (
 	"github.com/oginoino/toca/toca-comm/internal/service"
 )
 
-var upgrader = websocket.Upgrader{
-	ReadBufferSize:  1024,
-	WriteBufferSize: 1024,
-	CheckOrigin: func(r *http.Request) bool {
-		// In production, you should check the origin
-		return true
-	},
+// buildUpgrader cria o websocket.Upgrader com CheckOrigin validando
+// contra a lista de origins permitidos. Aceita "*" como wildcard apenas
+// em desenvolvimento (lista vazia ou contendo "*").
+//
+// Em produção, allowedOrigins deve listar explicitamente os hosts do
+// app/portal (ex.: https://app.suitee.com.br, https://portal.suitee.com.br).
+// Sem essa validação o handler aceita conexões WebSocket de qualquer
+// origem, permitindo CSRF — site malicioso abre WS com cookies/JWT da
+// vítima e recebe eventos sensíveis em tempo real.
+func buildUpgrader(allowedOrigins []string) websocket.Upgrader {
+	// Modo desenvolvimento: lista vazia ou wildcard libera tudo.
+	allowAll := len(allowedOrigins) == 0 || slices.Contains(allowedOrigins, "*")
+
+	return websocket.Upgrader{
+		ReadBufferSize:  1024,
+		WriteBufferSize: 1024,
+		CheckOrigin: func(r *http.Request) bool {
+			if allowAll {
+				return true
+			}
+			origin := r.Header.Get("Origin")
+			if origin == "" {
+				// Non-browser client (curl, server-to-server). Aceita —
+				// autenticação JWT continua exigida no handler.
+				return true
+			}
+			if slices.Contains(allowedOrigins, origin) {
+				return true
+			}
+			log.Printf("websocket: rejected connection from disallowed origin %q (allowed=%v)", origin, allowedOrigins)
+			return false
+		},
+	}
 }
 
 type WebSocketHandler struct {
-	hub *service.Hub
+	hub      *service.Hub
+	upgrader websocket.Upgrader
 }
 
-func NewWebSocketHandler(hub *service.Hub) *WebSocketHandler {
+// NewWebSocketHandler cria o handler com o upgrader configurado para
+// validar Origin contra allowedOrigins. Passe cfg.CORS.AllowedOrigins.
+func NewWebSocketHandler(hub *service.Hub, allowedOrigins []string) *WebSocketHandler {
 	return &WebSocketHandler{
-		hub: hub,
+		hub:      hub,
+		upgrader: buildUpgrader(allowedOrigins),
 	}
 }
 
@@ -60,7 +91,7 @@ func (h *WebSocketHandler) ServeWS(c *gin.Context) {
 			upgradeHeaders = http.Header{"Sec-WebSocket-Protocol": []string{s}}
 		}
 	}
-	conn, err := upgrader.Upgrade(c.Writer, c.Request, upgradeHeaders)
+	conn, err := h.upgrader.Upgrade(c.Writer, c.Request, upgradeHeaders)
 	if err != nil {
 		log.Println("upgrade error:", err)
 		return

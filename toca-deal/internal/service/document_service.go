@@ -620,6 +620,12 @@ func (s *DocumentService) PersistSignedContractPDF(ctx context.Context, tenantID
 		}
 		return fmt.Errorf("upload signed PDF: %w", err)
 	}
+	// Captura status anterior para o Before do audit (#471). d.Status já
+	// reflete o estado pré-upload (Upload faz s.repo.Update mas para
+	// arquivo+metadados, sem mudar status — esse é setado abaixo).
+	beforeStatus := d.Status
+	beforeHash := d.FileHash
+
 	d.Status = document.StatusAssinado
 	if !strings.Contains(strings.ToLower(d.Name), "assinado") {
 		d.Name = fmt.Sprintf("Contrato assinado — %s", strings.TrimPrefix(d.Name, "Contrato "))
@@ -633,10 +639,16 @@ func (s *DocumentService) PersistSignedContractPDF(ctx context.Context, tenantID
 	// Forensic trail — the signed PDF landing is the event a legal
 	// dispute would walk back to. Include the SHA-256 from the upload
 	// so post-hoc verification can confirm the stored bytes match.
+	// Before/after garantem diff completo (#471) — disputes podem precisar
+	// reconstituir o status anterior (Enviado/Aguardando/etc.).
 	audit.Record(ctx, audit.Entry{
 		Action:     "document.signed",
 		EntityType: "Document",
 		EntityID:   d.ID,
+		Before: map[string]any{
+			"status":    string(beforeStatus),
+			"file_hash": beforeHash,
+		},
 		After: map[string]any{
 			"status":    string(document.StatusAssinado),
 			"file_hash": d.FileHash,
@@ -735,23 +747,13 @@ func (s *DocumentService) BackfillUnstoredSignedPDFs(ctx context.Context, tenant
 			stats.SkippedNoURL++
 			continue
 		}
-		signedURL, err := s.contractLookup.GetSignedDocumentURL(ctx, tenantID, d.ContractID)
-		if err == nil && signedURL == "" {
-			// Cache miss — toca-deal never stored the URL because the
-			// original `envelope_finished` webhook came without it
-			// (Clicksign CDN race). Ask toca-signature to re-hit
-			// Clicksign and populate the cache. Recoveries here are
-			// the main reason the per-contract refresh endpoint
-			// exists (Phase 3 reconcile gap fix). If this still
-			// returns empty, the file is genuinely not ready yet —
-			// skip and let the next backfill sweep retry.
-			refreshed, rerr := s.contractLookup.RefreshSignedDocumentURLFromRemote(ctx, tenantID, d.ContractID)
-			if rerr == nil && refreshed != "" {
-				signedURL = refreshed
-			} else if rerr != nil {
-				err = rerr
-			}
-		}
+		// Always fetch a FRESH Clicksign URL: the S3 presigned link expires
+		// in ~5 min, so the cached contract.SignedDocumentURL is almost
+		// certainly stale and downloading it returns 403.
+		// RefreshSignedDocumentURLFromRemote re-queries Clicksign live. When
+		// it returns empty the signed file genuinely is not ready yet —
+		// skip and let the next backfill sweep retry.
+		signedURL, err := s.contractLookup.RefreshSignedDocumentURLFromRemote(ctx, tenantID, d.ContractID)
 		if err != nil || signedURL == "" {
 			stats.SkippedNoURL++
 			continue
@@ -791,10 +793,15 @@ func (s *DocumentService) markPersistFailed(ctx context.Context, d *document.Doc
 }
 
 // GetSignedFileURL returns a presigned MinIO URL for the contract's signed
-// document when it has been cached locally (StorageKey populated). Returns
-// empty string when no local copy exists yet — callers should fall back to
-// Contract.SignedDocumentURL (Clicksign's external URL) during the brief
-// window between envelope_finished and PersistSignedContractPDF completing.
+// PDF once PersistSignedContractPDF has cached it locally. Returns empty
+// string when no signed PDF is stored yet — callers should fall back to
+// Contract.SignedDocumentURL (Clicksign's external URL).
+//
+// The file-type guard is essential: the contract Document starts life as the
+// editable DOCX draft (UploadDocxForContract) and only becomes the signed PDF
+// after PersistSignedContractPDF runs. Without the guard this returned the
+// DOCX storage key, so the "signed file" viewer (esteira + portal) opened the
+// draft in the SuperDoc editor instead of the signed PDF.
 func (s *DocumentService) GetSignedFileURL(ctx context.Context, tenantID, contractID string) (string, error) {
 	if s.storage == nil || tenantID == "" || contractID == "" {
 		return "", nil
@@ -807,9 +814,50 @@ func (s *DocumentService) GetSignedFileURL(ctx context.Context, tenantID, contra
 		if d.Category != document.CategoryContrato || d.StorageKey == "" {
 			continue
 		}
+		// Only the persisted signed PDF qualifies — never the DOCX draft.
+		if !strings.EqualFold(d.FileType, "application/pdf") {
+			continue
+		}
 		return s.storage.GetPresignedURL(ctx, documentBucket, d.StorageKey, presignedURLTTL)
 	}
 	return "", nil
+}
+
+// EnsureSignedPDFURL returns a browser-safe presigned MinIO URL for the
+// contract's signed PDF. When the PDF is not cached locally yet it resolves
+// the Clicksign URL (cached on the contract, or refreshed live via
+// toca-signature), downloads it server-side and persists it to MinIO first.
+//
+// It deliberately never returns the raw Clicksign S3 URL: that bucket sends
+// no CORS header for the app origin (the browser PDF viewer cannot fetch it)
+// and the presigned link expires in ~5 min. Returns "" when the signed PDF
+// genuinely cannot be obtained yet — callers surface a "try again" state.
+func (s *DocumentService) EnsureSignedPDFURL(ctx context.Context, tenantID, contractID string) (string, error) {
+	if tenantID == "" || contractID == "" {
+		return "", nil
+	}
+	// Fast path: the durable MinIO copy already exists.
+	if url, err := s.GetSignedFileURL(ctx, tenantID, contractID); err == nil && url != "" {
+		return url, nil
+	}
+	if s.contractLookup == nil {
+		return "", nil
+	}
+	// Always fetch a FRESH Clicksign URL right before downloading. The S3
+	// presigned link expires in ~5 min, so the value cached on
+	// contract.SignedDocumentURL is almost always stale — downloading it
+	// returns 403. RefreshSignedDocumentURLFromRemote re-queries Clicksign
+	// for a link that is valid right now.
+	src, _ := s.contractLookup.RefreshSignedDocumentURLFromRemote(ctx, tenantID, contractID)
+	if src == "" {
+		return "", nil
+	}
+	// Download (server-side — no CORS) and cache in MinIO, then hand back the
+	// durable presigned URL.
+	if err := s.PersistSignedContractPDF(ctx, tenantID, contractID, src); err != nil {
+		return "", err
+	}
+	return s.GetSignedFileURL(ctx, tenantID, contractID)
 }
 
 // ── Query methods ──

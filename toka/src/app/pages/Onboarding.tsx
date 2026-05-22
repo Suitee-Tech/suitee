@@ -15,6 +15,7 @@ import { createCompany } from "../services/auth.service";
 import { useAuth } from "../context/AuthContext";
 import { formatCep, formatCnpj, formatPhoneBR, parseCnpj, parsePhoneBR } from "../utils/masks";
 import suiteeLogo from "../../assets/logo.png";
+import { Button } from "../components/ui/button";
 
 const step1Schema = z.object({
  name: z.string().min(2, "Nome da empresa é obrigatório"),
@@ -165,14 +166,17 @@ export function Onboarding() {
  <div className="flex items-center gap-2 text-foreground">
  <img src={suiteeLogo} alt="suitee Logo" className="h-6 object-contain" />
  </div>
- <button
+ <Button
  type="button"
+ variant="ghost"
+ size="sm"
  onClick={handleSair}
- disabled={isLoggingOut}
- className="text-sm font-bold text-muted-foreground hover:text-foreground transition-colors disabled:opacity-50"
+ loading={isLoggingOut}
+ loadingText="Saindo..."
+ className="font-bold text-muted-foreground hover:text-foreground"
  >
- {isLoggingOut ? 'Saindo...' : 'Sair'}
- </button>
+ Sair
+ </Button>
  </div>
 
  <div className="flex-1 flex flex-col items-center justify-center p-6 sm:p-10">
@@ -446,35 +450,33 @@ export function Onboarding() {
 
  <div className="flex gap-3 mt-10">
  {step > 1 && (
- <button
+ <Button
  type="button"
+ variant="outline"
+ size="icon"
  aria-label="Voltar ao passo anterior"
  onClick={() => setStep(step - 1)}
  disabled={isLoading}
- className="px-5 py-4 bg-card border border-border text-foreground rounded-xl hover:bg-muted transition-colors font-bold flex items-center justify-center"
+ className="h-14 w-14 shrink-0"
  >
  <ArrowLeft className="w-5 h-5" />
- </button>
+ </Button>
  )}
- <button
+ <Button
  type="button"
+ size="lg"
  aria-label={step === 3 ? 'Finalizar e Acessar CRM' : 'Próximo Passo'}
  onClick={() => {
  if (step < 3) setStep(step + 1);
  else handleCreateCompany();
  }}
+ loading={isLoading}
  disabled={nextDisabled}
- className="flex-1 py-4 bg-primary-600 text-white text-base font-bold rounded-xl hover:bg-primary-700 transition-colors shadow-md hover:shadow-lg flex items-center justify-center gap-2 group disabled:opacity-50 disabled:cursor-not-allowed"
+ className="flex-1 h-14 text-base group"
  >
- {isLoading ? (
- <div className="w-5 h-5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
- ) : (
- <>
  {step === 3 ? "Finalizar e Acessar CRM" : "Próximo Passo"}
  {step < 3 && <ArrowRight className="w-5 h-5 group-hover:translate-x-1 transition-transform" />}
- </>
- )}
- </button>
+ </Button>
  </div>
  </motion.div>
  </div>

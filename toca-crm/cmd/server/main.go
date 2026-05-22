@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strconv"
 	"syscall"
 	"time"
 
@@ -18,6 +19,7 @@ import (
 	"github.com/oginoino/toca/pkg/gdpr"
 	"github.com/oginoino/toca/pkg/health"
 	pkgmw "github.com/oginoino/toca/pkg/middleware"
+	"github.com/oginoino/toca/pkg/storage"
 	"github.com/oginoino/toca/toca-crm/internal/api/v1/routes"
 	"github.com/oginoino/toca/toca-crm/internal/service"
 )
@@ -66,6 +68,19 @@ func main() {
 	gdpr.Register(service.NewLeadAnonymizer(pgDB))
 	log.Printf("Connected to Postgres database: %s", cfg.Database.Name)
 
+	// Issue #427: SLA Primeiro Contato. Default 60min (1h), override
+	// via LEAD_FIRST_CONTACT_SLA_MINUTES. Quando inválido (não-numérico
+	// ou <= 0), mantém o default — fail-safe pra não deixar SLA
+	// efetivamente desligado por typo de config.
+	if v := os.Getenv("LEAD_FIRST_CONTACT_SLA_MINUTES"); v != "" {
+		if n, perr := strconv.Atoi(v); perr == nil && n > 0 {
+			service.FirstContactSLAMinutes = n
+			log.Printf("LEAD_FIRST_CONTACT_SLA_MINUTES overridden to %d", n)
+		} else {
+			log.Printf("LEAD_FIRST_CONTACT_SLA_MINUTES invalid (%q), keeping default %d", v, service.FirstContactSLAMinutes)
+		}
+	}
+
 	// Setup EventBus
 	var eventBus events.EventBus
 	var rb *events.RabbitMQEventBus
@@ -88,8 +103,17 @@ func main() {
 	// SLA worker (e qualquer worker futuro) sem vazar goroutine.
 	workerCtx, cancelWorkers := context.WithCancel(context.Background())
 
+	// Setup Storage (necessário para export jobs CSV/PDF — #474).
+	// Sem storage configurado, exports continuam quase funcionando
+	// (job é criado em QUEUED) mas worker falha no upload e marca
+	// FAILED. Log explícito para o operador notar.
+	storageService, err := storage.NewFromEnv()
+	if err != nil {
+		log.Printf("Warning: storage init failed (%v) — exports will fail at upload step", err)
+	}
+
 	// Setup Router
-	r := routes.SetupRouter(workerCtx, cfg, pgDB, eventBus)
+	r := routes.SetupRouter(workerCtx, cfg, pgDB, eventBus, storageService)
 	r.Use(pkgmw.RequestID())
 	r.Use(tracing.Middleware("toca-crm"))
 	r.Use(pkgmw.RequestTimeout(0))

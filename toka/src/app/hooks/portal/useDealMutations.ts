@@ -94,8 +94,17 @@ export function useCreateDealTicket(dealId: string | undefined) {
 
 export function useAddTicketComment(ticketId: string | undefined, dealId?: string) {
   const qc = useQueryClient();
-  return useMutation<PortalTicketComment, Error, { content: string; attachments?: string[] }>({
-    mutationFn: ({ content, attachments }) => portalService.addTicketComment(ticketId!, content, attachments),
+  return useMutation<
+    PortalTicketComment,
+    Error,
+    { content: string; attachments?: string[]; clientRequestId?: string }
+  >({
+    // Issue #453: o caller é responsável por gerar/passar o
+    // clientRequestId quando quiser ativar dedup. Não geramos aqui
+    // porque um retry interno da mutation (network failure) precisa
+    // reusar o mesmo crid — gerar no onMutate quebraria essa garantia.
+    mutationFn: ({ content, attachments, clientRequestId }) =>
+      portalService.addTicketComment(ticketId!, content, attachments, clientRequestId),
     onSuccess: () => {
       if (ticketId) qc.invalidateQueries({ queryKey: portalKeys.ticket(ticketId) });
       if (dealId) qc.invalidateQueries({ queryKey: portalKeys.dealTickets(dealId) });
