@@ -118,6 +118,14 @@ export const PERMISSION_CATALOG: PermissionDef[] = [
   { id: 'company:read_members', label: 'Ver Membros', module: 'Empresa & Equipe', defaultRoles: { admin: true, gestor: true, corretor: true, operacoes: true, financeiro: true, marketing: true, auditor: true, parceiro: false, cliente: false } },
   { id: 'company:manage_members', label: 'Gerenciar Empresa & Equipe', module: 'Empresa & Equipe', defaultRoles: { admin: true, gestor: true, corretor: false, operacoes: true, financeiro: false, marketing: false, auditor: false, parceiro: false, cliente: false } },
 
+  // Partnerships & Franchises
+  { id: 'partnerships:read', label: 'Ver Parcerias e Franquias', module: 'Parceiros & Franquias', defaultRoles: { admin: true, gestor: true, corretor: true, operacoes: true, financeiro: false, marketing: false, auditor: true, parceiro: false, cliente: false } },
+  { id: 'partnerships:write', label: 'Gerenciar Parcerias e Franquias', module: 'Parceiros & Franquias', defaultRoles: { admin: true, gestor: true, corretor: false, operacoes: false, financeiro: false, marketing: false, auditor: false, parceiro: false, cliente: false } },
+
+  // Shared Content
+  { id: 'shared_content:read', label: 'Ver Conteúdo Compartilhado', module: 'Conteúdo Compartilhado', defaultRoles: { admin: true, gestor: true, corretor: true, operacoes: true, financeiro: false, marketing: false, auditor: false, parceiro: false, cliente: false } },
+  { id: 'shared_content:operate', label: 'Operar Conteúdo Compartilhado', module: 'Conteúdo Compartilhado', defaultRoles: { admin: true, gestor: true, corretor: true, operacoes: false, financeiro: false, marketing: false, auditor: false, parceiro: false, cliente: false } },
+
   // Settings
   { id: 'settings:manage_appearance', label: 'Aparência', module: 'Configurações', defaultRoles: { admin: true, gestor: true, corretor: false, operacoes: true, financeiro: false, marketing: true, auditor: false, parceiro: false, cliente: false } },
   { id: 'settings:manage_permissions', label: 'Permissões', module: 'Configurações', defaultRoles: { admin: true, gestor: false, corretor: false, operacoes: false, financeiro: false, marketing: false, auditor: false, parceiro: false, cliente: false } },
