@@ -34,7 +34,7 @@ func getString(m map[string]interface{}, key string) string {
 // `rentalService` is optional — handlers built before Phase 2 passed nil and
 // the chain still works (just without the consolidated Rental row). Once
 // every caller is updated, this can become required.
-func NewContractSignedEventHandler(pgDB *database.PostgresDB, chargeService *ChargeService, transferService *TransferService, txService *TransactionService, rentalConfigService *RentalChargeConfigService, rentalService *RentalService) events.EventHandler {
+func NewContractSignedEventHandler(pgDB *database.PostgresDB, chargeService *ChargeService, transferService *TransferService, txService *TransactionService, rentalConfigService *RentalChargeConfigService, rentalService *RentalService, distributionService *DistributionService) events.EventHandler {
 	return func(ctx context.Context, event events.Event) error {
 		payloadMap, ok := event.Payload().(map[string]interface{})
 		if !ok {
@@ -134,15 +134,15 @@ func NewContractSignedEventHandler(pgDB *database.PostgresDB, chargeService *Cha
 
 		// Execute as an atomic transaction (simulated for PG pilot)
 		if pgDB != nil {
-			return executeContractLogic(ctx, chargeService, transferService, txService, rentalConfigService, rentalService, &payload, contractID, dealID, dealType, value, commissionPct, tenantID, customerID, ownerID, propertyID, startDate, endDate)
+			return executeContractLogic(ctx, chargeService, transferService, txService, rentalConfigService, rentalService, distributionService, &payload, contractID, dealID, dealType, value, commissionPct, tenantID, customerID, ownerID, propertyID, startDate, endDate)
 		}
 
 		// For tests without DB
-		return executeContractLogic(ctx, chargeService, transferService, txService, rentalConfigService, rentalService, &payload, contractID, dealID, dealType, value, commissionPct, tenantID, customerID, ownerID, propertyID, startDate, endDate)
+		return executeContractLogic(ctx, chargeService, transferService, txService, rentalConfigService, rentalService, distributionService, &payload, contractID, dealID, dealType, value, commissionPct, tenantID, customerID, ownerID, propertyID, startDate, endDate)
 	}
 }
 
-func executeContractLogic(txCtx context.Context, chargeService *ChargeService, transferService *TransferService, txService *TransactionService, rentalConfigService *RentalChargeConfigService, rentalService *RentalService, payload *contracts.ContractSignedEventPayload, contractID, dealID, dealType string, value, commissionPct float64, tenantID, customerID, ownerID, propertyID string, startDate, endDate time.Time) error {
+func executeContractLogic(txCtx context.Context, chargeService *ChargeService, transferService *TransferService, txService *TransactionService, rentalConfigService *RentalChargeConfigService, rentalService *RentalService, distributionService *DistributionService, payload *contracts.ContractSignedEventPayload, contractID, dealID, dealType string, value, commissionPct float64, tenantID, customerID, ownerID, propertyID string, startDate, endDate time.Time) error {
 	refMonth := time.Now().Format("2006-01")
 	var err error
 
@@ -221,6 +221,24 @@ func executeContractLogic(txCtx context.Context, chargeService *ChargeService, t
 			tx.Category = "Comissão"
 			if err := txService.Create(txCtx, tx); err != nil {
 				return fmt.Errorf("failed to create commission tx for broker %s: %v", bp.BrokerID, err)
+			}
+		}
+
+		// Co-brokerage split — record each broker's share as a trackable
+		// obligation ("Distribuição Programada"). Best-effort: a failure here
+		// must not abort the contract pipeline.
+		if distributionService != nil {
+			brokers := make([]CoBrokerageBroker, 0, len(payload.BrokerParticipations))
+			for _, bp := range payload.BrokerParticipations {
+				brokers = append(brokers, CoBrokerageBroker{
+					BrokerID:   bp.BrokerID,
+					Role:       bp.Role,
+					Percentage: bp.Percentage,
+				})
+			}
+			commissionCents := int64(math.Round(commissionAmount * 100))
+			if _, derr := distributionService.CreateCoBrokerageSplit(txCtx, tenantID, dealID, contractID, refMonth, commissionCents, brokers); derr != nil {
+				log.Printf("[WARN] co-brokerage split failed for deal %s: %v", dealID, derr)
 			}
 		}
 	} else {

@@ -132,7 +132,7 @@ func TestContractSignedEventHandler(t *testing.T) {
 	tService := service.NewTransferService(tRepo)
 	txService := service.NewTransactionService(txRepo)
 
-	handler := service.NewContractSignedEventHandler(nil, cService, tService, txService, nil, nil)
+	handler := service.NewContractSignedEventHandler(nil, cService, tService, txService, nil, nil, nil)
 
 	payload := map[string]interface{}{
 		"contract_id":    "cont-1",
@@ -191,7 +191,7 @@ func TestContractSignedEventHandler_Validation(t *testing.T) {
 	tService := service.NewTransferService(&mockTransferRepo{})
 	txService := service.NewTransactionService(&mockTxRepo{})
 
-	handler := service.NewContractSignedEventHandler(nil, cService, tService, txService, nil, nil)
+	handler := service.NewContractSignedEventHandler(nil, cService, tService, txService, nil, nil, nil)
 
 	t.Run("Zero Value", func(t *testing.T) {
 		event := mockEvent{
