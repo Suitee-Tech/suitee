@@ -78,6 +78,10 @@ Mapeamento de capacidades por perfil funcional, derivada de
 | **Relatórios** — ver/exportar | R/W | R/W | — | R/W | R/W | R/W | R/W | — | — |
 | **Empresa & Equipe** — ver | R | R | R | R | R | R | R | — | — |
 | Empresa & Equipe — gerenciar | W | W | — | W | — | — | — | — | — |
+| **Parcerias & Franquias** — ver | R | R | R | R | — | — | R | — | — |
+| Parcerias & Franquias — gerenciar | W | W | — | — | — | — | — | — | — |
+| **Conteúdo Compartilhado** — ver | R | R | R | R | — | — | — | — | — |
+| Conteúdo Compartilhado — operar | W | W | W | — | — | — | — | — | — |
 | **Configurações — Aparência** | C | C | — | C | — | C | — | — | — |
 | Configurações — Permissões | C | — | — | — | — | — | — | — | — |
 | Configurações — Geral | C | C | — | C | — | — | — | — | — |
@@ -118,6 +122,16 @@ Mapeamento de capacidades por perfil funcional, derivada de
 - **`properties:capture`** é referenciado em `routes.tsx` (`/captacoes`) mas
   não consta no `PERMISSION_CATALOG` atual; tratar como permissão derivada
   de `properties:write` até alinhamento futuro.
+- **Parcerias & Franquias** (`partnerships:read` / `partnerships:write`):
+  `read` libera ver a lista de acordos (`GET /partnerships`); `write`
+  cobre criar, aceitar/recusar e configurar (financeiro, permissões,
+  sharing). Substituem o gate antigo `company:manage_members` nas rotas
+  de parceria do toca-core.
+- **Conteúdo Compartilhado** (`shared_content:read` / `shared_content:operate`):
+  `read` gateia ver o portfólio/leads compartilhados por empresas parceiras
+  (`GET /partnerships/shared/properties`, `GET /partnerships/shared/leads`);
+  `operate` é exigido ao iniciar um negócio co-corretado com um imóvel/lead
+  de um parceiro.
 - A matriz reflete os defaults de [catalog.ts](../../toka/src/lib/permissions/catalog.ts).
   Empresas podem personalizar a matriz via `core.role_permissions` —
   cenários `.feature` devem partir dos defaults salvo indicação em contrário.
