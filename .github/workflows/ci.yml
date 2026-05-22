@@ -61,6 +61,10 @@ jobs:
         uses: golangci/golangci-lint-action@v6
         with:
           version: v1.64.8
+          # Build golangci-lint from source with the project's Go toolchain.
+          # The prebuilt v1.64.8 binary is compiled with go1.24 and refuses to
+          # lint modules that target a newer Go (go.mod says 1.25.2).
+          install-mode: goinstall
           working-directory: ${{ matrix.module }}
           args: --timeout=5m
 
