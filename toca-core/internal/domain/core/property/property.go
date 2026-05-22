@@ -60,6 +60,11 @@ type Property struct {
 	// PartnershipPortfolio indicates this property is shared in the partnership portfolio
 	PartnershipPortfolio bool `json:"partnership_portfolio,omitempty" bson:"partnership_portfolio,omitempty"`
 
+	// CaptureExclusivity is the brokerage exclusivity of the capture. Empty
+	// is treated as "open". An "exclusive" capture can never be shared in
+	// the partnership portfolio (see CanSharePartnershipPortfolio).
+	CaptureExclusivity CaptureExclusivity `json:"capture_exclusivity,omitempty" bson:"capture_exclusivity,omitempty" validate:"omitempty,oneof=open exclusive"`
+
 	Tags []string `json:"tags,omitempty"`
 
 	// TenantID is the identifier for multi-tenancy context (AccountID)
@@ -94,4 +99,20 @@ type PropertyFilter struct {
 
 func (p *Property) Validate() error {
 	return validate.Struct(p)
+}
+
+// EffectiveCaptureExclusivity returns the capture exclusivity, defaulting an
+// empty value to "open".
+func (p *Property) EffectiveCaptureExclusivity() CaptureExclusivity {
+	if p.CaptureExclusivity == "" {
+		return CaptureExclusivityOpen
+	}
+	return p.CaptureExclusivity
+}
+
+// CanSharePartnershipPortfolio reports whether the property is eligible to be
+// shared in the partnership portfolio. A property with an EXCLUSIVE capture is
+// never eligible.
+func (p *Property) CanSharePartnershipPortfolio() bool {
+	return p.EffectiveCaptureExclusivity() != CaptureExclusivityExclusive
 }

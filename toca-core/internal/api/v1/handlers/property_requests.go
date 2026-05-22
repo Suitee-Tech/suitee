@@ -40,6 +40,13 @@ type CreatePropertyRequest struct {
 	CapturingBrokers []property.CapturingBrokerRef `json:"capturing_brokers,omitempty"`
 	AvailableFor     []property.ListingType        `json:"available_for,omitempty"`
 
+	// PartnershipPortfolio opts this property into the shared partnership
+	// portfolio. Rejected by the service when CaptureExclusivity=exclusive.
+	PartnershipPortfolio bool `json:"partnership_portfolio,omitempty"`
+	// CaptureExclusivity — "open" (default) or "exclusive". An exclusive
+	// capture can never be shared in the partnership portfolio.
+	CaptureExclusivity property.CaptureExclusivity `json:"capture_exclusivity,omitempty" binding:"omitempty,oneof=open exclusive"`
+
 	Tags []string `json:"tags,omitempty"`
 }
 
@@ -66,10 +73,12 @@ func (r *CreatePropertyRequest) ToDomain() *property.Property {
 		Owner:             r.Owner,
 		Broker:            r.Broker,
 		Company:           r.Company,
-		Owners:            r.Owners,
-		CapturingBrokers:  r.CapturingBrokers,
-		AvailableFor:      r.AvailableFor,
-		Tags:              r.Tags,
+		Owners:               r.Owners,
+		CapturingBrokers:     r.CapturingBrokers,
+		AvailableFor:         r.AvailableFor,
+		PartnershipPortfolio: r.PartnershipPortfolio,
+		CaptureExclusivity:   r.CaptureExclusivity,
+		Tags:                 r.Tags,
 	}
 }
 
