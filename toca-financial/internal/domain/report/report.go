@@ -11,14 +11,6 @@ type StatusBucket struct {
 	TotalCents int64  `json:"total_cents"`
 }
 
-// KindStatusBucket aggregates rows by (kind, status).
-type KindStatusBucket struct {
-	Kind       string `json:"kind"`
-	Status     string `json:"status"`
-	Count      int    `json:"count"`
-	TotalCents int64  `json:"total_cents"`
-}
-
 // DelinquencySnapshot summarises overdue receivables as of now.
 type DelinquencySnapshot struct {
 	OverdueCount       int     `json:"overdue_count"`
@@ -32,12 +24,6 @@ type Section struct {
 	TotalCents int64          `json:"total_cents"`
 }
 
-// DistributionSection breaks distributions down by (kind, status).
-type DistributionSection struct {
-	ByKindStatus []KindStatusBucket `json:"by_kind_status"`
-	TotalCents   int64              `json:"total_cents"`
-}
-
 // FinancialSummary is the tenant-scoped consolidated financial report.
 type FinancialSummary struct {
 	TenantID    string     `json:"tenant_id"`
@@ -45,8 +31,7 @@ type FinancialSummary struct {
 	From        *time.Time `json:"from,omitempty"`
 	To          *time.Time `json:"to,omitempty"`
 
-	Receivables   Section             `json:"receivables"`   // financial.charges
-	Withdrawals   Section             `json:"withdrawals"`   // financial.withdrawals
-	Distributions DistributionSection `json:"distributions"` // financial.distributions
-	Delinquency   DelinquencySnapshot `json:"delinquency"`
+	Receivables Section             `json:"receivables"` // financial.charges
+	Withdrawals Section             `json:"withdrawals"` // financial.withdrawals
+	Delinquency DelinquencySnapshot `json:"delinquency"`
 }

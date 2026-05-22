@@ -115,6 +115,97 @@ func (r *transferPostgresRepository) List(ctx context.Context, tenantID, contrac
 	return out, total, nil
 }
 
+// ListByOwnerLeadIDs lista repasses cujo owner_id está na lista — entry
+// point para o portal cliente listar "Meus Repasses". A resolução
+// account_id → leadIDs é responsabilidade do caller (CrossTenantRepository
+// no PortalTransferHandler.ListMine).
+//
+// Lista vazia é tratada como "sem leads, sem resultados" — devolve
+// imediatamente para evitar consulta com IN () que dependendo do driver
+// vira erro ou um SELECT WHERE FALSE silenciosamente.
+func (r *transferPostgresRepository) ListByOwnerLeadIDs(ctx context.Context, tenantID string, ownerLeadIDs []string, filter transfer.PortalListFilter) ([]*transfer.OwnerTransfer, int64, error) {
+	if len(ownerLeadIDs) == 0 {
+		return []*transfer.OwnerTransfer{}, 0, nil
+	}
+
+	limit := filter.Limit
+	if limit <= 0 {
+		limit = 20
+	}
+	if limit > 100 {
+		limit = 100
+	}
+	offset := filter.Offset
+	if offset < 0 {
+		offset = 0
+	}
+
+	// Constrói IN (...) com placeholders dinâmicos. owner_id é texto no
+	// JSONB metadata; cast explícito mantém o planner usando o índice
+	// de expressão se existir.
+	args := []any{tenantID}
+	argN := 2
+	placeholders := make([]string, 0, len(ownerLeadIDs))
+	for _, id := range ownerLeadIDs {
+		placeholders = append(placeholders, fmt.Sprintf("$%d", argN))
+		args = append(args, id)
+		argN++
+	}
+	where := []string{
+		"tenant_id = $1",
+		"deleted_at IS NULL",
+		fmt.Sprintf("(metadata->>'owner_id') IN (%s)", strings.Join(placeholders, ", ")),
+	}
+
+	if filter.Status != "" {
+		where = append(where, fmt.Sprintf("(metadata->>'status') = $%d", argN))
+		args = append(args, filter.Status)
+		argN++
+	}
+	if filter.Year > 0 {
+		// reference_month é "YYYY-MM"; filtramos pelo prefixo do ano.
+		where = append(where, fmt.Sprintf("(metadata->>'reference_month') LIKE $%d", argN))
+		args = append(args, fmt.Sprintf("%04d-%%", filter.Year))
+		argN++
+	}
+
+	whereSQL := "WHERE " + strings.Join(where, " AND ")
+
+	var total int64
+	if err := r.db.QueryRowContext(ctx, "SELECT COUNT(1) FROM financial.transfers "+whereSQL, args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+
+	args = append(args, limit, offset)
+	query := fmt.Sprintf(
+		"SELECT metadata FROM financial.transfers %s ORDER BY created_at DESC LIMIT $%d OFFSET $%d",
+		whereSQL, argN, argN+1,
+	)
+	rows, err := r.db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+
+	out := make([]*transfer.OwnerTransfer, 0)
+	for rows.Next() {
+		var metadata []byte
+		if err := rows.Scan(&metadata); err != nil {
+			return nil, 0, err
+		}
+		var t transfer.OwnerTransfer
+		if err := json.Unmarshal(metadata, &t); err != nil {
+			return nil, 0, err
+		}
+		out = append(out, &t)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, 0, err
+	}
+
+	return out, total, nil
+}
+
 func (r *transferPostgresRepository) Search(ctx context.Context, tenantID string, filter transfer.SearchFilter) ([]*transfer.OwnerTransfer, int64, error) {
 	limit := filter.Limit
 	if limit <= 0 {

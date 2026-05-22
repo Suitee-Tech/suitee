@@ -2,7 +2,9 @@ package repository
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -301,4 +303,148 @@ func (r *propertyPostgresRepository) Search(ctx context.Context, tenantID string
 		return nil, err
 	}
 	return out, nil
+}
+
+// ─────────────────────────────────────────────────────────────────────────
+// Cross-company co-brokering — operate-shared-content feature.
+//
+// CrossPartnership is a LOCAL projection of a core.partnerships row, decoded
+// from its metadata JSONB. toca-deal does not import the toca-core partnership
+// domain — it reads the cross-schema row directly (same pilot pattern as
+// toca-financial/internal/repository/cross_postgres.go) and only needs the
+// slice the co-brokering check consumes: the granted permission scopes and the
+// sharing config (AllowCoBrokering).
+//
+// The JSONB shape is whatever toca-core's PartnershipRepository persists via
+// json.Marshal(*partnership.Partnership) — the json tags on that struct.
+// ─────────────────────────────────────────────────────────────────────────
+
+type CrossPartnership struct {
+	ID          string                       `json:"id"`
+	RequesterID string                       `json:"requester_id"`
+	TargetID    string                       `json:"target_id"`
+	Type        string                       `json:"type"`
+	Status      string                       `json:"status"`
+	Permissions []CrossPartnershipPermission `json:"permissions"`
+	Sharing     CrossPartnershipSharing      `json:"sharing_config"`
+}
+
+// CrossPartnershipPermission mirrors partnership.Permission.
+type CrossPartnershipPermission struct {
+	Scope       string `json:"scope"`
+	AccessLevel string `json:"access_level"`
+}
+
+// CrossPartnershipSharing mirrors partnership.SharingConfig.
+type CrossPartnershipSharing struct {
+	ShareOwnerContact   bool     `json:"share_owner_contact"`
+	AllowCoBrokering    bool     `json:"allow_co_brokering"`
+	SharedPropertyTypes []string `json:"shared_property_types"`
+	SharedRegions       []string `json:"shared_regions"`
+}
+
+// GrantsScope reports whether the agreement grants the given scope at the
+// `view` access level (the level the shared-content feature requires).
+func (p *CrossPartnership) GrantsScope(scope string) bool {
+	if p == nil {
+		return false
+	}
+	for _, perm := range p.Permissions {
+		if perm.Scope == scope && perm.AccessLevel == "view" {
+			return true
+		}
+	}
+	return false
+}
+
+// CrossTenantRepository exposes minimal cross-schema lookups against schemas
+// owned by other services. Same pilot pattern as toca-financial's cross repo:
+// every schema lives in the same Postgres instance, so we read core.properties
+// / crm.leads / core.partnerships directly. Swap for HTTP clients if the
+// modules ever split into distinct databases — the interface stays the same.
+type CrossTenantRepository interface {
+	// PropertyOwnerTenant returns the tenant_id that owns a property. Used
+	// to detect a cross-company deal (the property's owner tenant differs
+	// from the closing deal's tenant). Returns sql.ErrNoRows-wrapped error
+	// when the property does not exist or is soft-deleted.
+	PropertyOwnerTenant(ctx context.Context, propertyID string) (string, error)
+
+	// LeadOwnerTenant returns the tenant_id that owns a lead. Same purpose
+	// as PropertyOwnerTenant for the lead-shared path.
+	LeadOwnerTenant(ctx context.Context, leadID string) (string, error)
+
+	// ActivePartnershipBetween returns the ACTIVE partnership between two
+	// companies (in either direction), or nil when none exists.
+	ActivePartnershipBetween(ctx context.Context, companyA, companyB string) (*CrossPartnership, error)
+}
+
+type crossPostgresRepository struct {
+	db *database.PostgresDB
+}
+
+func NewCrossPostgresRepository(db *database.PostgresDB) CrossTenantRepository {
+	return &crossPostgresRepository{db: db}
+}
+
+func (r *crossPostgresRepository) PropertyOwnerTenant(ctx context.Context, propertyID string) (string, error) {
+	if propertyID == "" {
+		return "", errors.New("property_id required")
+	}
+	var tenantID string
+	err := r.db.QueryRowContext(ctx, `
+		SELECT tenant_id::text
+		FROM core.properties
+		WHERE id = $1 AND deleted_at IS NULL
+	`, propertyID).Scan(&tenantID)
+	if err != nil {
+		return "", err
+	}
+	return tenantID, nil
+}
+
+func (r *crossPostgresRepository) LeadOwnerTenant(ctx context.Context, leadID string) (string, error) {
+	if leadID == "" {
+		return "", errors.New("lead_id required")
+	}
+	var tenantID string
+	err := r.db.QueryRowContext(ctx, `
+		SELECT tenant_id::text
+		FROM crm.leads
+		WHERE id = $1 AND deleted_at IS NULL
+	`, leadID).Scan(&tenantID)
+	if err != nil {
+		return "", err
+	}
+	return tenantID, nil
+}
+
+func (r *crossPostgresRepository) ActivePartnershipBetween(ctx context.Context, companyA, companyB string) (*CrossPartnership, error) {
+	if companyA == "" || companyB == "" {
+		return nil, nil
+	}
+	var metadata []byte
+	err := r.db.QueryRowContext(ctx, `
+		SELECT metadata
+		FROM core.partnerships
+		WHERE status = 'active'
+		  AND deleted_at IS NULL
+		  AND (
+		        (requester_id::text = $1 AND target_id::text = $2)
+		     OR (requester_id::text = $2 AND target_id::text = $1)
+		      )
+		ORDER BY created_at DESC
+		LIMIT 1
+	`, companyA, companyB).Scan(&metadata)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+
+	var p CrossPartnership
+	if err := json.Unmarshal(metadata, &p); err != nil {
+		return nil, err
+	}
+	return &p, nil
 }

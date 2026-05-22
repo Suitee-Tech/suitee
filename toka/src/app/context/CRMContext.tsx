@@ -65,6 +65,21 @@ export interface EsteiraDeal {
  alerts?: string[];
  avatarUrl: string;
  brokerId?: string;
+ /**
+  * Issue #421 — denormalized from `deal.proposals[*].status === 'COUNTER_OFFER'`
+  * by the mapper so the Kanban card pode mostrar o alerta visual sem ter
+  * que abrir o painel/buscar o DealDTO completo. `latestCounterValue` é
+  * o `counter_value` da proposta em COUNTER_OFFER mais recente — usado no
+  * badge do card pra contextualizar o ajuste sem clicar.
+  */
+ hasCounterOffer?: boolean;
+ latestCounterValue?: number;
+ /**
+  * ID da proposta em COUNTER_OFFER (a mais recente quando há várias) —
+  * passa adiante para o endpoint POST /deals/:id/accept-counter-offer
+  * dispará-lo do botão do card ou da aba Proposta sem segundo round-trip.
+  */
+ latestCounterProposalId?: string;
 }
 
 export interface Transaction {
@@ -91,7 +106,25 @@ export interface Transaction {
 // Audit Trail
 export interface AuditLogEntry {
  id: string;
- entityType: 'transaction' | 'contract' | 'property' | 'document' | 'ticket' | 'deal';
+ // Tipos refletem as entidades que os microsserviços auditam via pkg/audit:
+ //  - lead/roulette_config: toca-crm (PR #491)
+ //  - ticket: toca-ops (PR #492)
+ //  - auth: toca-auth login/profile/switch (PR #493)
+ //  - setting: futuro endpoint de permissões (Sprint 3)
+ //  - contract/deal/document: toca-deal
+ //  - property: toca-core
+ //  - transaction: toca-financial
+ entityType:
+ | 'transaction'
+ | 'contract'
+ | 'property'
+ | 'document'
+ | 'ticket'
+ | 'deal'
+ | 'lead'
+ | 'roulette_config'
+ | 'auth'
+ | 'setting';
  entityId: string;
  action: 'criacao' | 'edicao' | 'exclusao' | 'status_change';
  changes: { field: string; oldValue: string; newValue: string }[];
@@ -485,6 +518,20 @@ const mapDealToEsteiraDeal = (deal: any, properties: Property[], leads: Lead[]):
  const property = properties.find(p => p.id === deal.property_id);
  const client = leads.find(l => l.id === deal.customer_id);
 
+ // Issue #421 — detecta a contraproposta mais recente em uma única
+ // passada. Pegamos a última proposal em COUNTER_OFFER (mais recente por
+ // created_at) para que o card mostre o valor atual da negociação. Em
+ // 99% dos casos só há uma proposta em COUNTER_OFFER por vez; o
+ // .slice().reverse() resolve o edge case de múltiplas (ex.: cliente
+ // mandou outra contraproposta antes do operador aceitar).
+ const proposals: Array<{ id?: string; status?: string; counter_value?: number; created_at?: string }> =
+   Array.isArray(deal.proposals) ? deal.proposals : [];
+ const latestCounter = proposals
+   .slice()
+   .reverse()
+   .find((p) => p.status === 'COUNTER_OFFER');
+ const hasCounterOffer = !!latestCounter;
+
  return {
  id: deal.id,
  displayId: deal.display_id,
@@ -503,7 +550,10 @@ const mapDealToEsteiraDeal = (deal: any, properties: Property[], leads: Lead[]):
  created_at: deal.created_at,
  avatarUrl: client?.avatar || '',
  alerts: [],
- brokerId: deal.broker_id
+ brokerId: deal.broker_id,
+ hasCounterOffer,
+ latestCounterValue: latestCounter?.counter_value,
+ latestCounterProposalId: latestCounter?.id,
  };
 };
 
@@ -1486,8 +1536,13 @@ export function CRMProvider({ children }: { children: ReactNode }) {
  }
 
  try {
+ // Onda 9 — co-corretagem. Para um imóvel/lead compartilhado por um
+ // parceiro, os dados do proprietário foram removidos pela projeção de
+ // privacidade do backend. Nesse caso pulamos o guard de owner local —
+ // o toca-deal resolve o proprietário pelo lado da imobiliária dona.
+ const isCoBrokering = !!property.sharedFrom || !!client.sharedFrom;
  const ownerId = property.ownerId || property.owners?.[0]?.id;
- if (!ownerId) {
+ if (!ownerId && !isCoBrokering) {
   toast.error("Imóvel sem proprietário vinculado. Cadastre um proprietário antes de criar o negócio.");
   return;
  }
@@ -1498,11 +1553,11 @@ export function CRMProvider({ children }: { children: ReactNode }) {
  // Hidrata o owner Party direto do lead já carregado — sem isso o backend
  // depende de uma chamada service-to-service ao toca-crm que pode falhar
  // silenciosamente e deixar "Cadastro pendente" no painel de partes.
- const ownerLead = leads.find((l) => l.id === ownerId);
+ const ownerLead = ownerId ? leads.find((l) => l.id === ownerId) : undefined;
  const dto: CreateDealDTO = {
       type: deal.type === 'Venda' ? 'SALE' : 'RENT',
       property_id: property.id,
-      owner_id: ownerId,
+      owner_id: ownerId || '',
       customer_id: client.id,
       broker_id: user?.id || 'unknown',
       value: deal.value,
@@ -1530,6 +1585,15 @@ export function CRMProvider({ children }: { children: ReactNode }) {
   error.response?.data?.error ||
   error.message ||
   "Erro ao criar negócio.";
+ // Onda 9 — co-corretagem. O backend devolve 403 quando o imóvel/lead
+ // pertence a um parceiro e não há parceria ativa que autorize operar
+ // (ex.: acordo sem co-corretagem habilitada ou parceria inativa).
+ if (error.response?.status === 403) {
+  toast.error(
+   "Você não tem permissão para iniciar este negócio. A parceria de co-corretagem com a imobiliária dona não está ativa.",
+  );
+  return;
+ }
  if (typeof raw === "string" && raw.includes("CreateDealRequest.Value") && raw.includes("required")) {
   toast.error("Informe o valor do negócio para criar a proposta.");
   return;

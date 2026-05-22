@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useAuth } from "../context/AuthContext";
+import { usePermissionsContext } from "../../lib/permissions/PermissionsContext";
 import { ticketService, type Ticket } from "../services/ticket.service";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
@@ -13,6 +14,11 @@ import { badgeVariantForTicketPriority, badgeVariantForTicketStatus, ticketCateg
 
 export default function Chamados() {
   const { user } = useAuth();
+  const { can } = usePermissionsContext();
+  // tickets:write gates the triage actions and the comment composer. The
+  // backend enforces the same check (403); hiding here keeps auditors from
+  // seeing buttons that would fail on click.
+  const canWrite = can("tickets:write");
   const [tickets, setTickets] = useState<Ticket[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [status, setStatus] = useState<string>("all");
@@ -211,28 +217,30 @@ export default function Chamados() {
                 {selected.assigned_to_name ? ` · Atribuído: ${selected.assigned_to_name}` : ""}
               </div>
 
-              <div className="mt-4 flex flex-wrap gap-2">
-                <Button size="sm" variant="outline" onClick={onAssignToMe} disabled={!user?.id}>
-                  <CircleUser />
-                  Atribuir a mim
-                </Button>
-                <Button size="sm" variant="outline" onClick={() => onStatusChange("in_progress")}>
-                  <Play />
-                  Iniciar
-                </Button>
-                <Button size="sm" variant="outline" onClick={() => onStatusChange("awaiting_client")}>
-                  <Info />
-                  Solicitar info
-                </Button>
-                <Button size="sm" variant="outline" onClick={() => onStatusChange("resolved")}>
-                  <BadgeCheck />
-                  Resolver
-                </Button>
-                <Button size="sm" variant="outline" onClick={() => onStatusChange("closed")}>
-                  <X />
-                  Fechar
-                </Button>
-              </div>
+              {canWrite && (
+                <div className="mt-4 flex flex-wrap gap-2">
+                  <Button size="sm" variant="outline" onClick={onAssignToMe} disabled={!user?.id}>
+                    <CircleUser />
+                    Atribuir a mim
+                  </Button>
+                  <Button size="sm" variant="outline" onClick={() => onStatusChange("in_progress")}>
+                    <Play />
+                    Iniciar
+                  </Button>
+                  <Button size="sm" variant="outline" onClick={() => onStatusChange("awaiting_client")}>
+                    <Info />
+                    Solicitar info
+                  </Button>
+                  <Button size="sm" variant="outline" onClick={() => onStatusChange("resolved")}>
+                    <BadgeCheck />
+                    Resolver
+                  </Button>
+                  <Button size="sm" variant="outline" onClick={() => onStatusChange("closed")}>
+                    <X />
+                    Fechar
+                  </Button>
+                </div>
+              )}
 
               <div className="mt-4 border-t pt-4 flex-1 overflow-auto">
                 <div className="text-sm font-semibold mb-2">Comentários</div>
@@ -254,8 +262,13 @@ export default function Chamados() {
               </div>
 
               <div className="mt-4 flex gap-2">
-                <Input value={comment} onChange={(e) => setComment(e.target.value)} placeholder="Escreva uma resposta..." />
-                <Button onClick={onAddComment} disabled={!comment.trim() || !user?.id}>
+                <Input
+                  value={comment}
+                  onChange={(e) => setComment(e.target.value)}
+                  placeholder={canWrite ? "Escreva uma resposta..." : "Sem permissão para comentar"}
+                  disabled={!canWrite}
+                />
+                <Button onClick={onAddComment} disabled={!comment.trim() || !user?.id || !canWrite}>
                   Enviar
                 </Button>
               </div>

@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/oginoino/toca/pkg/audit"
 	"github.com/oginoino/toca/pkg/clients"
 	"github.com/oginoino/toca/pkg/domain/valueobjects"
 	"github.com/oginoino/toca/toca-financial/internal/domain/charge"
@@ -82,6 +83,21 @@ func (s *ChargeService) CreateWithSourceEventID(ctx context.Context, sourceEvent
 		}
 		return nil, err
 	}
+
+	audit.Record(ctx, audit.Entry{
+		Action:     "charge.created",
+		EntityType: "Charge",
+		EntityID:   c.ID,
+		After: map[string]any{
+			"status":          string(c.Status),
+			"charge_type":     string(c.Type),
+			"amount":          c.TotalAmount.Float(),
+			"contract_id":     c.ContractID,
+			"reference_month": c.ReferenceMonth,
+			"due_date":        c.DueDate,
+		},
+		Metadata: map[string]any{"path": "CreateWithSourceEventID", "source_event_id": sourceEventID},
+	})
 	return c, nil
 }
 
@@ -110,6 +126,21 @@ func (s *ChargeService) CreateWithRefs(ctx context.Context, contractID, dealID, 
 	if err := s.repo.Create(ctx, c); err != nil {
 		return nil, err
 	}
+
+	audit.Record(ctx, audit.Entry{
+		Action:     "charge.created",
+		EntityType: "Charge",
+		EntityID:   c.ID,
+		After: map[string]any{
+			"status":          string(c.Status),
+			"charge_type":     string(c.Type),
+			"amount":          c.TotalAmount.Float(),
+			"contract_id":     c.ContractID,
+			"reference_month": c.ReferenceMonth,
+			"due_date":        c.DueDate,
+		},
+		Metadata: map[string]any{"path": "CreateWithRefs"},
+	})
 	return c, nil
 }
 
@@ -127,6 +158,19 @@ func (s *ChargeService) CreateBatch(ctx context.Context, charges []*charge.Charg
 		if err := s.repo.Create(ctx, c); err != nil {
 			return err
 		}
+		audit.Record(ctx, audit.Entry{
+			Action:     "charge.created",
+			EntityType: "Charge",
+			EntityID:   c.ID,
+			After: map[string]any{
+				"status":          string(c.Status),
+				"charge_type":     string(c.Type),
+				"amount":          c.TotalAmount.Float(),
+				"contract_id":     c.ContractID,
+				"reference_month": c.ReferenceMonth,
+			},
+			Metadata: map[string]any{"path": "CreateBatch"},
+		})
 	}
 	return nil
 }
@@ -143,7 +187,29 @@ func (s *ChargeService) GetByID(ctx context.Context, tenantID, id string) (*char
 }
 
 func (s *ChargeService) Update(ctx context.Context, c *charge.Charge) error {
-	return s.repo.Update(ctx, c)
+	// Snapshot do status anterior para o audit distinguir um cancelamento
+	// de uma edição comum. Best-effort: se a leitura falhar, segue sem o
+	// before — o repo.Update abaixo é a fonte de verdade.
+	var beforeStatus string
+	if existing, err := s.repo.GetByID(ctx, c.TenantID, c.ID); err == nil && existing != nil {
+		beforeStatus = string(existing.Status)
+	}
+	if err := s.repo.Update(ctx, c); err != nil {
+		return err
+	}
+	action := "charge.updated"
+	if c.Status == charge.StatusCancelled && beforeStatus != string(charge.StatusCancelled) {
+		action = "charge.cancelled"
+	}
+	audit.Record(ctx, audit.Entry{
+		Action:     action,
+		EntityType: "Charge",
+		EntityID:   c.ID,
+		Before:     map[string]any{"status": beforeStatus},
+		After:      map[string]any{"status": string(c.Status), "amount": c.TotalAmount.Float()},
+		Metadata:   map[string]any{"path": "Update"},
+	})
+	return nil
 }
 
 func (s *ChargeService) MarkPaid(ctx context.Context, tenantID, id, paymentMethod string, paidAmount float64) (*charge.Charge, error) {
@@ -160,6 +226,7 @@ func (s *ChargeService) MarkPaid(ctx context.Context, tenantID, id, paymentMetho
 	if c.Status == charge.StatusCancelled {
 		return nil, fmt.Errorf("cannot pay cancelled charge")
 	}
+	beforeStatus := c.Status
 
 	now := time.Now()
 	c.PaidAt = &now
@@ -176,6 +243,19 @@ func (s *ChargeService) MarkPaid(ctx context.Context, tenantID, id, paymentMetho
 	if err := s.repo.Update(ctx, c); err != nil {
 		return nil, err
 	}
+
+	audit.Record(ctx, audit.Entry{
+		Action:     "charge.paid",
+		EntityType: "Charge",
+		EntityID:   c.ID,
+		Before:     map[string]any{"status": string(beforeStatus)},
+		After: map[string]any{
+			"status":         string(c.Status),
+			"paid_amount":    paidAmount,
+			"payment_method": paymentMethod,
+		},
+		Metadata: map[string]any{"path": "MarkPaid"},
+	})
 
 	if s.rentalConfigRepo != nil && c.Status == charge.StatusPaid {
 		cfg, err := s.rentalConfigRepo.GetByContractID(ctx, tenantID, c.ContractID)
@@ -198,6 +278,15 @@ func (s *ChargeService) List(ctx context.Context, tenantID, contractID, status, 
 
 func (s *ChargeService) ListByPartyIDs(ctx context.Context, tenantID string, partyIDs []string, status, referenceMonth string, limit, offset int64) ([]*charge.Charge, int64, error) {
 	return s.repo.ListByPartyIDs(ctx, tenantID, partyIDs, status, referenceMonth, limit, offset)
+}
+
+// ListByLeadIDs serve o portal cliente (#460). Filtra charges em que algum
+// leadID corresponde tanto à posição de customer (lead_id) quanto à de
+// owner (owner_id) — assim inquilino e proprietário compartilham o mesmo
+// endpoint sem precisar diferenciar role aqui (frontend ja apresenta
+// "Conta a pagar" vs "Repassse a receber" pela perspectiva da role do lead).
+func (s *ChargeService) ListByLeadIDs(ctx context.Context, tenantID string, leadIDs []string, status, referenceMonth string, limit, offset int64) ([]*charge.Charge, int64, error) {
+	return s.repo.ListByLeadIDs(ctx, tenantID, leadIDs, status, referenceMonth, limit, offset)
 }
 
 func (s *ChargeService) Search(ctx context.Context, tenantID string, filter charge.SearchFilter) ([]*charge.Charge, int64, error) {
@@ -363,12 +452,35 @@ func (s *ChargeService) NotifyWithOptions(ctx context.Context, tenantID, chargeI
 		}
 	}
 
-	// WhatsApp — provider integration pending in the comm service. We
-	// record the intent in SkippedNotes so the audit makes it obvious the
-	// channel was requested but not actually delivered, instead of silently
-	// dropping the rule's configuration.
-	if allowChannel("whatsapp") && len(opts.Channels) > 0 {
-		result.SkippedNotes = append(result.SkippedNotes, "whatsapp: channel not implemented in comm service yet")
+	// WhatsApp — integrado via Meta Cloud API direta (sem Twilio).
+	// Issue #443. O comm service expõe `POST /notifications/send` com
+	// `type=WHATSAPP` que internamente roteia para o WhatsAppService.
+	// Quando o ambiente não habilita WhatsApp (env vars não setadas),
+	// o comm devolve erro descritivo e nós tratamos como SkippedNote em
+	// vez de quebrar o pipeline — outros canais (email/in-app) ainda saem.
+	if allowChannel("whatsapp") {
+		if strings.TrimSpace(lead.Phone) == "" {
+			result.SkippedNotes = append(result.SkippedNotes, "whatsapp: lead has no phone on file")
+		} else {
+			err := s.commClient.SendNotification(ctx, clients.SendNotificationRequest{
+				Type:      "whatsapp",
+				Recipient: lead.Phone,
+				Subject:   subject,
+				Content:   body,
+			})
+			if err != nil {
+				result.SkippedNotes = append(result.SkippedNotes, fmt.Sprintf("whatsapp: %s", err.Error()))
+			} else {
+				result.Channels = append(result.Channels, "whatsapp")
+				// Quando o e-mail não rolou (ou foi pulado), guardar o
+				// phone como Recipient principal — o badge de "Cobrança
+				// enviada para X" no UI pega esse campo. Se já tinha
+				// e-mail aí, não sobrescreve.
+				if result.Recipient == "" {
+					result.Recipient = lead.Phone
+				}
+			}
+		}
 	}
 
 	if len(result.Channels) == 0 {

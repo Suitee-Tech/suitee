@@ -116,10 +116,13 @@ type Ticket struct {
 }
 
 type TicketComment struct {
-	ID          string    `json:"id"`
-	AuthorID    string    `json:"author_id"`
-	AuthorName  string    `json:"author_name,omitempty"`
-	AuthorType  string    `json:"author_type"`
+	ID         string `json:"id"`
+	AuthorID   string `json:"author_id"`
+	AuthorName string `json:"author_name,omitempty"`
+	AuthorType string `json:"author_type"`
+	// Visibility: "public" (default) ou "internal". Notas internas devem
+	// ser filtradas pelo caller antes de retornar ao portal cliente.
+	Visibility  string    `json:"visibility,omitempty"`
 	Content     string    `json:"content"`
 	Attachments []string  `json:"attachments,omitempty"`
 	CreatedAt   time.Time `json:"created_at"`
@@ -140,11 +143,19 @@ type CreateTicketRequest struct {
 }
 
 type AddTicketCommentRequest struct {
-	AuthorID    string   `json:"author_id"`
-	AuthorName  string   `json:"author_name,omitempty"`
-	AuthorType  string   `json:"author_type"`
+	AuthorID   string `json:"author_id"`
+	AuthorName string `json:"author_name,omitempty"`
+	AuthorType string `json:"author_type"`
+	// Visibility: "public" (default) ou "internal". Sempre enviar "public"
+	// quando o request vem do portal cliente — nunca confiar no input do
+	// cliente para marcar uma nota como interna.
+	Visibility  string   `json:"visibility,omitempty"`
 	Content     string   `json:"content"`
 	Attachments []string `json:"attachments,omitempty"`
+	// ClientRequestID: idempotency token opcional (UUID v4 do frontend).
+	// toca-ops dedup pelo conteúdo embedded — retry de rede não duplica
+	// o comment. Issue #453.
+	ClientRequestID string `json:"client_request_id,omitempty"`
 }
 
 func (c *OpsClient) CreateTicket(ctx context.Context, tenantID string, req CreateTicketRequest) (*Ticket, error) {

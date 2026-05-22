@@ -115,10 +115,13 @@ func TestReconcile_FinishedHydratesSignedDocURL(t *testing.T) {
 	}
 }
 
-// TestReconcile_FinishedFallsBackToDownloadURL covers the case where
-// Clicksign returns the document with `download_url` but not yet the
-// `signed_file_url` (older API responses).
-func TestReconcile_FinishedFallsBackToDownloadURL(t *testing.T) {
+// TestReconcile_FinishedPicksContractSignedURL covers the Clicksign v3 shape:
+// the signed-PDF URL lives under links.files.signed, and a multi-document
+// envelope lists attachments alongside the contract (Clicksign does not
+// guarantee the contract is first). Reconcile must put the CONTRACT
+// document's signed URL on the envelope_finished event — never the
+// attachment's.
+func TestReconcile_FinishedPicksContractSignedURL(t *testing.T) {
 	repo := newFakeRepo()
 	env := &envelope.SignatureEnvelope{
 		ID: "env-2", TenantID: "tenant-1", ContractID: "contract-2",
@@ -129,7 +132,16 @@ func TestReconcile_FinishedFallsBackToDownloadURL(t *testing.T) {
 
 	cs := &fakeClicksign{
 		listDocsResponse: []clicksign.DocumentResource{
-			{Attributes: clicksign.DocumentAttributes{DownloadURL: "https://app.clicksign.test/dl/xyz.pdf"}},
+			{ // attachment — Clicksign lists it first
+				ID:         "doc-anexo",
+				Attributes: clicksign.DocumentAttributes{Filename: "anexo-123.pdf"},
+				Links:      clicksign.DocumentLinks{Files: clicksign.DocumentLinkFiles{Signed: "https://app.clicksign.test/signed/anexo.pdf"}},
+			},
+			{ // the contract — toca uploads it as contrato-<contractID>.pdf
+				ID:         "doc-contrato",
+				Attributes: clicksign.DocumentAttributes{Filename: "contrato-contract-2.pdf"},
+				Links:      clicksign.DocumentLinks{Files: clicksign.DocumentLinkFiles{Signed: "https://app.clicksign.test/signed/contrato.pdf"}},
+			},
 		},
 	}
 	bus := &captureBus{}
@@ -139,8 +151,9 @@ func TestReconcile_FinishedFallsBackToDownloadURL(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 	finished := bus.findFinishedEvent(t)
-	if finished.Data.SignedDocumentURL != "https://app.clicksign.test/dl/xyz.pdf" {
-		t.Errorf("expected fallback to download_url, got %q", finished.Data.SignedDocumentURL)
+	if finished.Data.SignedDocumentURL != "https://app.clicksign.test/signed/contrato.pdf" {
+		t.Errorf("envelope_finished SignedDocumentURL = %q; want the CONTRACT document's signed URL from links.files.signed",
+			finished.Data.SignedDocumentURL)
 	}
 }
 

@@ -1,6 +1,12 @@
 import { useEffect, useState } from "react";
-import { Loader2, X } from "lucide-react";
-import { clsx } from "clsx";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogTitle,
+} from "../ui/dialog";
+import { Button } from "../ui/button";
 
 // Single modal used both for editing an existing signer and adding a new one
 // to an active envelope. The shape is intentionally minimal — fields the
@@ -83,19 +89,14 @@ export function SignerFormModal({
     setValues((prev) => ({ ...prev, [k]: v }));
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" role="dialog" aria-modal="true">
-      <div className="bg-card border border-border rounded-2xl shadow-lg w-full max-w-md p-5 space-y-4">
-        <div className="flex items-center justify-between">
-          <h3 className="font-bold text-foreground">{mode === "edit" ? "Editar signatário" : "Adicionar signatário"}</h3>
-          <button
-            onClick={onClose}
-            disabled={busy}
-            className="text-muted-foreground hover:text-foreground rounded-md p-1 hover:bg-muted"
-            aria-label="Fechar"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
+    <Dialog open onOpenChange={(next) => { if (!next && !busy) onClose(); }}>
+      <DialogContent className="sm:max-w-md">
+        <DialogTitle className="font-bold text-foreground">
+          {mode === "edit" ? "Editar signatário" : "Adicionar signatário"}
+        </DialogTitle>
+        <DialogDescription className="sr-only">
+          Formulário de dados do signatário
+        </DialogDescription>
 
         <div className="space-y-3">
           <Field label="Nome completo" required>
@@ -184,30 +185,20 @@ export function SignerFormModal({
           </div>
         )}
 
-        <div className="flex justify-end gap-2">
-          <button
-            onClick={onClose}
-            disabled={busy}
-            className="px-3 py-1.5 text-xs font-bold text-muted-foreground hover:bg-muted rounded-lg"
-          >
+        <DialogFooter>
+          <Button variant="ghost" onClick={onClose} disabled={busy}>
             Cancelar
-          </button>
-          <button
+          </Button>
+          <Button
             onClick={handleSubmit}
-            disabled={busy || !values.name || !values.email}
-            className={clsx(
-              "px-3 py-1.5 text-xs font-bold text-white rounded-lg flex items-center gap-1",
-              busy || !values.name || !values.email
-                ? "bg-muted-foreground/30 cursor-not-allowed"
-                : "bg-primary hover:bg-primary/90",
-            )}
+            disabled={!values.name || !values.email}
+            loading={busy}
           >
-            {busy && <Loader2 className="w-3 h-3 animate-spin" />}
             {mode === "edit" ? "Salvar" : "Adicionar"}
-          </button>
-        </div>
-      </div>
-    </div>
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }
 

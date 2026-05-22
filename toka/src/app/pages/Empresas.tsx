@@ -20,6 +20,13 @@ import {
 import { clsx } from "clsx";
 import { toast } from "sonner";
 import { EmptyState } from "../components/ui/EmptyState";
+import { Button } from "../components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+} from "../components/ui/dialog";
 import { useAuth } from "../context/AuthContext";
 import { createCompany } from "../services/auth.service";
 import { formatCep, formatCnpj, formatPhoneBR, parseCnpj, parsePhoneBR } from "../utils/masks";
@@ -161,13 +168,10 @@ export function Empresas() {
  Gerencie suas imobiliárias e alterne entre workspaces.
  </p>
  </div>
- <button
- onClick={openModal}
- className="flex items-center justify-center gap-2 px-5 py-2.5 bg-primary-600 text-white text-sm font-bold rounded-xl hover:bg-primary-700 transition-colors shadow-sm w-full sm:w-auto"
- >
+ <Button onClick={openModal} className="w-full sm:w-auto">
  <Plus className="w-4 h-4" />
  Nova Empresa
- </button>
+ </Button>
  </div>
 
  {/* Current Company Banner */}
@@ -322,20 +326,16 @@ export function Empresas() {
  <span className="sm:hidden font-bold text-sm">Workspace Atual</span>
  </div>
  ) : (
- <button
+ <Button
+ variant="secondary"
  onClick={() => handleSwitch(company.id)}
+ loading={isSwitching === company.id}
  disabled={isSwitching !== null}
- className="flex items-center justify-center gap-2 px-4 py-2 rounded-xl text-sm font-bold transition-all w-full sm:w-auto bg-muted text-muted-foreground hover:bg-primary/10 hover:text-primary"
+ className="w-full sm:w-auto"
  >
- {isSwitching === company.id ? (
- <div className="w-4 h-4 border-2 border-primary-400/30 border-t-primary-400 rounded-full animate-spin" />
- ) : (
- <>
  <ArrowRight className="w-4 h-4" />
  Acessar
- </>
- )}
- </button>
+ </Button>
  )}
  </div>
  </div>
@@ -350,13 +350,10 @@ export function Empresas() {
  title="Nenhuma empresa cadastrada"
  message="Crie sua primeira imobiliária para começar a usar o sistema."
  action={
- <button
- onClick={openModal}
- className="inline-flex items-center gap-2 px-6 py-3 bg-primary-600 text-white text-sm font-bold rounded-xl hover:bg-primary-700 transition-colors"
- >
+ <Button onClick={openModal}>
  <Plus className="w-4 h-4" />
  Cadastrar Empresa
- </button>
+ </Button>
  }
  className={clsx(
  "border-2 border-dashed",
@@ -367,70 +364,33 @@ export function Empresas() {
 
  {/* Add new card */}
  {companies.length > 0 && (
- <button
+ <Button
+ variant="outline"
  onClick={openModal}
- className="p-5 rounded-2xl border-2 border-dashed border-border text-muted-foreground hover:border-primary/40 hover:text-primary hover:bg-primary/5 transition-all flex items-center justify-center gap-2 font-bold text-sm"
+ className="h-auto p-5 rounded-2xl border-2 border-dashed text-muted-foreground hover:border-primary/40 hover:text-primary hover:bg-primary/5 font-bold"
  >
  <Plus className="w-5 h-5" />
  Cadastrar Nova Empresa
- </button>
+ </Button>
  )}
  </div>
 
  {/* Create Company Modal */}
- <AnimatePresence>
- {showModal && (
- <>
- <motion.div
- initial={{ opacity: 0 }}
- animate={{ opacity: 1 }}
- exit={{ opacity: 0 }}
- className="fixed inset-0 z-50 bg-foreground/60 backdrop-blur-sm"
- onClick={() => !isLoading && setShowModal(false)}
- />
- <motion.div
- initial={{ opacity: 0, scale: 0.95, y: 20 }}
- animate={{ opacity: 1, scale: 1, y: 0 }}
- exit={{ opacity: 0, scale: 0.95, y: 20 }}
- className="fixed inset-0 z-50 flex items-center justify-center p-4"
- >
- <div
- className={clsx(
- "w-full max-w-xl rounded-3xl border shadow-2xl overflow-hidden",
- "bg-card border-border"
- )}
- onClick={(e) => e.stopPropagation()}
- >
+ <Dialog open={showModal} onOpenChange={(next) => { if (!next && !isLoading) setShowModal(false); }}>
+ <DialogContent className="gap-0 overflow-hidden p-0 sm:max-w-xl">
  {/* Modal Header */}
- <div className={clsx(
- "flex items-center justify-between px-8 py-5 border-b",
- "border-border"
- )}>
- <div className="flex items-center gap-3">
- <div className={clsx(
- "w-10 h-10 rounded-xl flex items-center justify-center",
- "bg-muted"
- )}>
+ <div className="flex items-center gap-3 px-8 py-5 border-b border-border pr-12">
+ <div className="w-10 h-10 rounded-xl flex items-center justify-center bg-muted">
  <img src="/icon.png" alt="Logo" className="w-5 h-5 object-contain opacity-50 grayscale" />
  </div>
  <div>
- <h2 className={clsx("text-lg font-bold", "text-foreground")}>
+ <DialogTitle className="text-lg font-bold text-foreground">
  Nova Empresa
- </h2>
- <p className={clsx("text-xs", "text-muted-foreground")}>
+ </DialogTitle>
+ <DialogDescription className="text-xs">
  Passo {step} de 3
- </p>
+ </DialogDescription>
  </div>
- </div>
- <button
- onClick={() => !isLoading && setShowModal(false)}
- className={clsx(
- "p-2 rounded-lg transition-colors",
- "text-muted-foreground hover:bg-muted"
- )}
- >
- <X className="w-5 h-5" />
- </button>
  </div>
 
  {/* Progress */}
@@ -691,25 +651,27 @@ export function Empresas() {
  "border-border"
  )}>
  {step > 1 && (
- <button
+ <Button
+ variant="outline"
+ size="icon"
  onClick={() => setStep(step - 1)}
  disabled={isLoading}
- className="px-5 py-3 border border-border bg-card text-foreground rounded-xl font-bold flex items-center justify-center transition-colors hover:bg-muted"
+ className="h-11 w-11 shrink-0"
  >
  <ArrowLeft className="w-5 h-5" />
- </button>
+ </Button>
  )}
- <button
+ <Button
+ size="lg"
  onClick={() => {
  if (step < 3) setStep(step + 1);
  else handleCreate();
  }}
- disabled={isLoading || (step === 1 && !formData.name)}
- className="flex-1 py-3 bg-primary-600 text-white text-sm font-bold rounded-xl hover:bg-primary-700 transition-colors flex items-center justify-center gap-2 group disabled:opacity-50 disabled:cursor-not-allowed"
+ loading={isLoading}
+ disabled={step === 1 && !formData.name}
+ className="flex-1 group"
  >
- {isLoading ? (
- <div className="w-5 h-5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
- ) : step === 3 ? (
+ {step === 3 ? (
  <>
  <CheckCircle className="w-4 h-4" />
  Criar Empresa
@@ -720,13 +682,10 @@ export function Empresas() {
  <ArrowRight className="w-4 h-4 group-hover:translate-x-0.5 transition-transform" />
  </>
  )}
- </button>
+ </Button>
  </div>
- </div>
- </motion.div>
- </>
- )}
- </AnimatePresence>
+ </DialogContent>
+ </Dialog>
  </div>
  );
 }

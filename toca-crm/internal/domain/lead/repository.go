@@ -113,6 +113,21 @@ type Repository interface {
 	// Wave P0.2 to stop suggesting a filter that didn't exist.
 	ListForSLARedirect(ctx context.Context, tenantID string, statuses []string, maxRetries int, cutoff time.Time, limit int64) ([]*Lead, error)
 	ReassignBrokerIfCurrent(ctx context.Context, leadID, tenantID, expectedBrokerID, newBrokerID, tierID, details string) (bool, error)
+	// ListFirstContactSLABreaches retorna leads que cruzaram o SLA de
+	// primeiro contato: atribuídos antes de `cutoff`, sem
+	// FirstContactAt, sem FirstContactSLAViolatedAt já setado
+	// (notificação ainda não disparada — idempotência por linha).
+	// Status terminal (CONVERTED, LOST) excluído. Issue #427.
+	ListFirstContactSLABreaches(ctx context.Context, tenantID string, cutoff time.Time, limit int64) ([]*Lead, error)
+
+	// ListSharedForPartner lists every lead owned by ownerTenantID that has
+	// opted into the partner shared-content feature (PartnershipShared=true).
+	//
+	// SECURITY: this query intentionally bypasses the usual tenant scoping
+	// (it filters by ownerTenantID, NOT by the JWT's tenant). It must only be
+	// reached through a permission-checked partnership service method, never
+	// from a generic tenant-scoped route.
+	ListSharedForPartner(ctx context.Context, ownerTenantID string) ([]*Lead, error)
 }
 
 type RouletteRepository interface {

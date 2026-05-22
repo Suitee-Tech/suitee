@@ -302,6 +302,13 @@ func main() {
 	r.Any("/api/v1/companies/*path", reverseProxy(authServiceURL))
 	r.Any("/api/v1/settings", reverseProxy(authServiceURL))
 	r.Any("/api/v1/settings/*path", reverseProxy(authServiceURL))
+	// LGPD endpoints (#475 acesso, #476 esquecimento) — toca-auth owna.
+	r.Any("/api/v1/lgpd", reverseProxy(authServiceURL))
+	r.Any("/api/v1/lgpd/*path", reverseProxy(authServiceURL))
+	// Audit trail global — toca-auth expõe (#470). Gate por
+	// system:view_audit_trail acontece no serviço.
+	r.Any("/api/v1/audit-trail", reverseProxy(authServiceURL))
+	r.Any("/api/v1/audit-trail/*path", reverseProxy(authServiceURL))
 
 	// Specialized Services (Specific Paths)
 	r.Any("/api/v1/commissions", reverseProxy(financialServiceURL))
@@ -338,6 +345,9 @@ func main() {
 	r.Any("/api/v1/brokers/*path", reverseProxy(crmServiceURL))
 	r.Any("/api/v1/customers", reverseProxy(crmServiceURL))
 	r.Any("/api/v1/customers/*path", reverseProxy(crmServiceURL))
+	// Issue #474 — Async exports. toca-crm owna por enquanto (Leads).
+	r.Any("/api/v1/exports", reverseProxy(crmServiceURL))
+	r.Any("/api/v1/exports/*path", reverseProxy(crmServiceURL))
 
 	r.Any("/api/v1/deals", reverseProxy(dealServiceURL))
 	r.Any("/api/v1/deals/*path", reverseProxy(dealServiceURL))

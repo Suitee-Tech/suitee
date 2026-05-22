@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"errors"
 	"net/http"
 	"os"
 	"strings"
@@ -524,6 +525,8 @@ func (h *AuthHandler) Me(c *gin.Context) {
 		body["avatar_url"] = res.AvatarURL
 		body["address"] = res.Address
 		body["notifications"] = res.Notifications
+		// Banking opcional (#463). Nil quando o usuário nunca preencheu.
+		body["banking"] = res.Banking
 	} else {
 		body["firstname"] = ""
 		body["lastname"] = ""
@@ -536,6 +539,7 @@ func (h *AuthHandler) Me(c *gin.Context) {
 		body["avatar_url"] = ""
 		body["address"] = nil
 		body["notifications"] = nil
+		body["banking"] = nil
 	}
 
 	response.Success(c, "User info retrieved successfully", body)
@@ -547,6 +551,11 @@ type UpdateMeRequest struct {
 	Phone         string              `json:"phone"`
 	Address       *user.Address       `json:"address,omitempty"`
 	Notifications *user.Notifications `json:"notifications,omitempty"`
+	// Banking opcional (#463). Quando presente, AuthService valida via
+	// BankingInfo.Validate antes de salvar — 400 com payload tipado se
+	// inválido. Quando ausente (nil), preserva o que estiver no banco.
+	// Para LIMPAR banking, mandar objeto vazio explícito {}.
+	Banking *user.BankingInfo `json:"banking,omitempty"`
 }
 
 func (h *AuthHandler) UpdateMe(c *gin.Context) {
@@ -579,14 +588,27 @@ func (h *AuthHandler) UpdateMe(c *gin.Context) {
 	if req.Notifications != nil {
 		updates["individual.notifications"] = req.Notifications
 	}
+	if req.Banking != nil {
+		// Pre-valida no handler para devolver 400 com payload
+		// estruturado em vez de 500 vindo do service. BankingValidationError
+		// expõe Field+Reason para o frontend mostrar mensagem específica.
+		if err := req.Banking.Validate(); err != nil {
+			var bvErr *user.BankingValidationError
+			if errors.As(err, &bvErr) {
+				response.ValidationError(c, bvErr.Reason)
+				return
+			}
+			response.ValidationError(c, err.Error())
+			return
+		}
+		updates["individual.banking"] = req.Banking
+	}
 
 	if len(updates) == 0 {
 		response.Success(c, "No changes made", nil)
 		return
 	}
 
-	// Wait, we need an Update method in authService.
-	// Let's check if authService has a method to update user info.
 	err := h.authService.UpdateUserInfo(c.Request.Context(), userID, updates)
 	if err != nil {
 		response.InternalServerError(c, err.Error())
@@ -1287,4 +1309,68 @@ func (h *AuthHandler) LogoutAll(c *gin.Context) {
 	}
 
 	response.Success(c, "All sessions logged out successfully", nil)
+}
+
+// CompanyLookupResponse is the minimal, non-sensitive projection returned by
+// the CNPJ lookup endpoint. It deliberately omits Members and OwnerID so a
+// caller can confirm a company exists (e.g. to send a partnership invite)
+// without leaking who belongs to it.
+type CompanyLookupResponse struct {
+	ID        string `json:"id"`
+	Name      string `json:"name"`
+	LegalName string `json:"legal_name"`
+	TaxID     string `json:"tax_id"`
+	Type      string `json:"type"`
+	IsActive  bool   `json:"is_active"`
+	City      string `json:"city"`
+	State     string `json:"state"`
+}
+
+// LookupCompanyByTaxID godoc
+// @Summary      Lookup company by CNPJ
+// @Description  Find a company by its CNPJ (tax_id). Returns a minimal, non-sensitive projection so a company can be identified before sending a partnership/franchise invite. The tax_id query param accepts masked or unmasked CNPJ.
+// @Tags         companies
+// @Accept       json
+// @Produce      json
+// @Security     BearerAuth
+// @Param        tax_id query string true "Company CNPJ (masked or digits-only)"
+// @Success      200  {object}  response.Response{data=handlers.CompanyLookupResponse}
+// @Failure      400  {object}  response.Response
+// @Failure      401  {object}  response.Response
+// @Failure      404  {object}  response.Response
+// @Failure      500  {object}  response.Response
+// @Router       /companies/lookup [get]
+func (h *AuthHandler) LookupCompanyByTaxID(c *gin.Context) {
+	taxID := strings.TrimSpace(c.Query("tax_id"))
+	if taxID == "" {
+		response.ValidationError(c, "tax_id query parameter is required")
+		return
+	}
+
+	compAcc, err := h.companyService.LookupCompanyByTaxID(c.Request.Context(), taxID)
+	if err != nil {
+		switch err.Error() {
+		case "company not found":
+			response.NotFound(c, "no company found for the provided tax_id")
+		case "tax_id is required":
+			response.ValidationError(c, err.Error())
+		default:
+			response.InternalServerError(c, err.Error())
+		}
+		return
+	}
+
+	comp := compAcc.Company
+	resp := CompanyLookupResponse{
+		ID:        compAcc.ID,
+		Name:      comp.Name,
+		LegalName: comp.LegalName,
+		TaxID:     comp.TaxID,
+		Type:      comp.Type,
+		IsActive:  comp.IsActive,
+		City:      comp.Address.City,
+		State:     comp.Address.State,
+	}
+
+	response.Success(c, "Company retrieved successfully", resp)
 }

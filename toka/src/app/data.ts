@@ -12,6 +12,20 @@ export type LeadType = 'captacao' | 'compra_venda' | 'locacao';
 
 export type LeadSource = 'Site' | 'Indicacao' | 'Redes Sociais' | 'Manual' | 'Campanha' | 'Outros';
 
+/**
+ * Procedência de um recurso (imóvel/lead) compartilhado por uma imobiliária
+ * parceira. Marca o recurso como "de terceiro" na lista própria do usuário
+ * — usado para badge, aba "Compartilhados" e fluxo de co-corretagem.
+ */
+export interface SharedFrom {
+ /** ID da parceria que concede o acesso. */
+ partnershipId: string;
+ /** ID da empresa dona do recurso (captadora). */
+ companyId: string;
+ /** Nome da empresa dona — resolvido no frontend via getCompany(). */
+ companyName: string;
+}
+
 export interface Lead {
  id: string;
  displayId?: string;
@@ -29,6 +43,12 @@ export interface Lead {
   accountId?: string;
   leadType?: LeadType;
  source?: LeadSource;
+ /**
+  * Quando presente, este lead foi compartilhado por uma imobiliária
+  * parceira (co-corretagem). Dados de contato podem vir em branco por
+  * projeção de privacidade do backend.
+  */
+ sharedFrom?: SharedFrom;
 }
 
 export type PropertyStatus =
@@ -58,6 +78,9 @@ export interface PropertyAddress {
  postalCode: string;
  country?: string;
  countryCode?: string;
+ /** Coordenadas geográficas (string para compat com o wire do backend). */
+ latitude?: string;
+ longitude?: string;
 }
 
 export function formatPropertyAddress(address: PropertyAddress): string {
@@ -111,12 +134,21 @@ export interface Property {
  interestedLeads?: { id: string; date: string; source?: string }[];
  activeDealId?: string;
  partnershipPortfolio?: boolean;
+ /** Exclusividade da captação: 'open' | 'exclusive'. */
+ captureExclusivity?: 'open' | 'exclusive';
  documents?: { name: string; createdAt: string; status: string; type: string }[];
  publicationStatus?: 'draft' | 'published';
  listingType?: 'sale' | 'rent' | 'exchange';
  condition?: 'new' | 'used' | 'under_construction';
  views?: number;
  leadsGenerated?: number;
+ /**
+  * Quando presente, este imóvel foi compartilhado por uma imobiliária
+  * parceira. O backend já aplica projeção de privacidade (dados do
+  * proprietário removidos, endereço reduzido ao bairro, lat/long
+  * arredondados). Habilita a aba "Compartilhados" e a co-corretagem.
+  */
+ sharedFrom?: SharedFrom;
 }
 
 export interface ChatMessage {

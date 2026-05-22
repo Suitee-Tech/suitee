@@ -11,11 +11,14 @@ import (
 
 	"github.com/oginoino/toca/pkg/tracing"
 
+	"github.com/oginoino/toca/pkg/audit"
 	"github.com/oginoino/toca/pkg/config"
 	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/health"
 	pkgmw "github.com/oginoino/toca/pkg/middleware"
+	"github.com/oginoino/toca/pkg/pdf"
+	"github.com/oginoino/toca/pkg/storage"
 	"github.com/oginoino/toca/toca-ops/internal/api/v1/routes"
 	"github.com/oginoino/toca/toca-ops/internal/repository"
 	"github.com/oginoino/toca/toca-ops/internal/service"
@@ -39,6 +42,11 @@ func main() {
 	}
 	defer pgDB.Close()
 	log.Printf("Connected to Postgres database: %s", cfg.Database.Name)
+
+	// Wire global audit recorder. Once SetDefault is called, audit.Record()
+	// no service layer começa a persistir em audit.events. Antes disso,
+	// chamadas só produzem log estruturado (seguro para start-up).
+	audit.SetDefault(audit.NewRecorder(pgDB))
 
 	// Repositories
 	maintenanceRepo := repository.NewMaintenancePostgresRepository(pgDB)
@@ -64,6 +72,27 @@ func main() {
 	maintenanceService := service.NewMaintenanceService(maintenanceRepo, eventBus)
 	keyService := service.NewKeyService(keyRepo)
 	inspectionService := service.NewInspectionService(inspectionRepo, eventBus)
+	// Issue #440 — wire storage for inspection photo uploads. Quando o
+	// ambiente não configurou storage (dev local), o serviço continua
+	// funcionando para tudo exceto upload, que devolve 500 com mensagem
+	// clara ("storage service not configured").
+	if storageService, err := storage.NewFromEnv(); err != nil {
+		log.Printf("WARN: storage not initialized: %v (uploads will fail with 500)", err)
+	} else {
+		inspectionService.WithStorage(storageService)
+		log.Println("Storage configured for inspection photo uploads")
+	}
+	// Issue #435 — wire renderer de PDF para gerar laudo de vistoria.
+	// Sem GOTENBERG_URL, NewRendererFromEnv devolve NoopRenderer e
+	// GenerateLaudoPDF falha com erro descritivo (503) — operador
+	// continua podendo anexar laudo manual.
+	pdfRenderer := pdf.NewRendererFromEnv()
+	inspectionService.WithPDFRenderer(pdfRenderer)
+	if pdfRenderer.Available() {
+		log.Println("PDF renderer configured (laudo generation enabled)")
+	} else {
+		log.Println("GOTENBERG_URL not set; laudo PDF generation disabled (manual ReportURL still works)")
+	}
 	ticketService := service.NewTicketService(ticketRepo, eventBus)
 
 	// FASE 2 (integração total) — react to deal.contract.signed by

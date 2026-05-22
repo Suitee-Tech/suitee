@@ -21,6 +21,7 @@ import {
  type FiscalReportHistoryDTO,
  type DimobReportDTO,
 } from "../services/fiscal.service";
+import { Button } from "../components/ui/button";
 
 const currentYear = new Date().getFullYear();
 
@@ -143,14 +144,14 @@ export function FiscalReports() {
  Declarações fiscais obrigatórias, notas fiscais de serviço e informes de rendimentos
  </p>
  </div>
- <button
+ <Button
+ variant="outline"
  onClick={fetchData}
  disabled={loading}
- className="flex items-center gap-2 px-4 py-2 text-sm font-medium text-muted-foreground bg-card border border-border rounded-xl hover:bg-muted transition-colors"
  >
  <RefreshCw className={clsx("w-4 h-4", loading && "animate-spin")} />
  Atualizar
- </button>
+ </Button>
  </div>
  </div>
 
@@ -212,14 +213,15 @@ export function FiscalReports() {
  </div>
  <div className="p-4 bg-muted /50 border-t border-border ">
             <Can permission="fiscal:generate">
-              <button
+              <Button
                 onClick={handleGenerateDimob}
-                disabled={generatingDimob}
-                className="w-full flex items-center justify-center gap-2 px-4 py-2.5 bg-primary-600 text-white text-sm font-bold rounded-xl hover:bg-primary-700 transition-colors shadow-sm disabled:opacity-50"
+                loading={generatingDimob}
+                loadingText="Gerando..."
+                className="w-full"
               >
-                {generatingDimob ? <Loader2 className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4" />}
-                {generatingDimob ? "Gerando..." : "Gerar DIMOB"}
-              </button>
+                <Download className="w-4 h-4" />
+                Gerar DIMOB
+              </Button>
             </Can>
           </div>
  </div>
@@ -248,12 +250,13 @@ export function FiscalReports() {
  </div>
  <div className="p-4 bg-muted /50 border-t border-border ">
             <Can permission="fiscal:generate">
-              <button
+              <Button
+                variant="outline"
                 onClick={() => toast.info("Redirecionando para emissão de NFS-e...")}
-                className="w-full flex items-center justify-center gap-2 px-4 py-2.5 bg-card border border-status-ok/30 text-status-ok text-sm font-bold rounded-xl hover:bg-status-ok-soft dark:hover:bg-status-ok/20 transition-colors shadow-sm"
+                className="w-full border-status-ok/30 text-status-ok hover:bg-status-ok-soft hover:text-status-ok"
               >
                 <ArrowRight className="w-4 h-4" /> Ir para Emissão
-              </button>
+              </Button>
             </Can>
           </div>
  </div>
@@ -282,14 +285,16 @@ export function FiscalReports() {
  </div>
  <div className="p-4 bg-muted /50 border-t border-border ">
             <Can permission="fiscal:generate">
-              <button
+              <Button
+                variant="outline"
                 onClick={handleGenerateInformes}
-                disabled={generatingInformes}
-                className="w-full flex items-center justify-center gap-2 px-4 py-2.5 bg-card border border-status-warning/30 text-status-warning text-sm font-bold rounded-xl hover:bg-status-warning-soft dark:hover:bg-status-warning/20 transition-colors shadow-sm disabled:opacity-50"
+                loading={generatingInformes}
+                loadingText="Gerando..."
+                className="w-full border-status-warning/30 text-status-warning hover:bg-status-warning-soft hover:text-status-warning"
               >
-                {generatingInformes ? <Loader2 className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4" />}
-                {generatingInformes ? "Gerando..." : "Gerar Informes"}
-              </button>
+                <Download className="w-4 h-4" />
+                Gerar Informes
+              </Button>
             </Can>
           </div>
  </div>
@@ -371,13 +376,15 @@ export function FiscalReports() {
  </div>
  <div className="flex items-center gap-2 text-muted-foreground">
  {item.status === "READY" && <CheckCircle2 className="w-4 h-4 text-status-ok" />}
- <button
+ <Button
+ variant="ghost"
+ size="icon"
  onClick={() => handleDownloadReport(item)}
- className="p-2 hover:bg-primary-50 dark:hover:bg-primary-900/20 hover:text-primary-600 dark:hover:text-primary-400 rounded-lg transition-colors"
+ className="size-9 hover:bg-primary-50 hover:text-primary-600"
  title="Baixar arquivo"
  >
  <Download className="w-4 h-4" />
- </button>
+ </Button>
  </div>
  </div>
  ))}

@@ -213,6 +213,14 @@ func (h *TransferHandler) List(c *gin.Context) {
 }
 
 // GetByID godoc
+//
+// SECURITY: este endpoint é gated por permission `finance:read` +
+// RejectFunctionalRole("cliente"), ou seja, apenas admin/gestor/operações/
+// financeiro chegam aqui. Esses perfis legitimamente precisam ver
+// repasses de todos os owners do tenant — NÃO adicionar filtro por
+// account_id aqui. Portal owner usa
+// PortalTransferHandler.GetMine que valida ownership por account_id.
+//
 // @Summary      Get transfer by ID
 // @Description  Get an owner transfer by its ID
 // @Tags         transfers

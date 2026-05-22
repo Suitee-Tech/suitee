@@ -47,6 +47,13 @@ import {
 } from "../context/CRMContext";
 import { AuditTrailPanel } from "./AuditTrailPanel";
 import { ExpandableSidePanel } from "./ExpandableSidePanel";
+import { Button } from "./ui/button";
+import {
+ Dialog,
+ DialogContent,
+ DialogDescription,
+ DialogTitle,
+} from "./ui/dialog";
 import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList, CommandSeparator } from "./ui/command";
 import { leadService, ApiLead } from "../services/lead.service";
@@ -199,30 +206,15 @@ function SignaturePad({
  Desenhe sua assinatura no campo acima utilizando o mouse ou toque
  </p>
  <div className="flex items-center gap-3">
- <button
- onClick={clearCanvas}
- className="flex-1 px-4 py-2.5 bg-card border border-border text-foreground text-sm font-bold rounded-xl hover:bg-muted transition-colors flex items-center justify-center gap-2"
- >
+ <Button variant="outline" onClick={clearCanvas} className="flex-1">
  <Eraser className="w-4 h-4" /> Limpar
- </button>
- <button
- onClick={onCancel}
- className="flex-1 px-4 py-2.5 bg-card border border-border text-foreground text-sm font-bold rounded-xl hover:bg-muted transition-colors"
- >
+ </Button>
+ <Button variant="outline" onClick={onCancel} className="flex-1">
  Cancelar
- </button>
- <button
- onClick={handleSave}
- disabled={!hasContent}
- className={clsx(
- "flex-1 px-4 py-2.5 text-sm font-bold rounded-xl transition-colors flex items-center justify-center gap-2",
- hasContent
- ? "bg-primary-600 text-white hover:bg-primary-700 shadow-sm"
- : "bg-muted text-muted-foreground cursor-not-allowed"
- )}
- >
+ </Button>
+ <Button onClick={handleSave} disabled={!hasContent} className="flex-1">
  <PenTool className="w-4 h-4" /> Assinar
- </button>
+ </Button>
  </div>
  </div>
  );
@@ -638,16 +630,18 @@ export function DocumentsTab({ contract }: DocumentsTabProps) {
  <p className="text-xs text-muted-foreground">
  {formatFileSize(uploadedFileSize)}
  </p>
- <button
+ <Button
+ variant="ghost"
+ size="sm"
  onClick={(e) => {
  e.stopPropagation();
  setUploadedFileName("");
  setUploadedFileSize(0);
  }}
- className="text-xs text-status-critical hover:text-status-critical font-medium mt-1"
+ className="mt-1 h-auto px-2 py-1 text-xs font-medium text-status-critical hover:text-status-critical"
  >
  Remover arquivo
- </button>
+ </Button>
  </div>
  ) : (
  <div className="flex flex-col items-center gap-3">
@@ -776,12 +770,14 @@ export function DocumentsTab({ contract }: DocumentsTabProps) {
  </p>
  </div>
  </div>
- <button
+ <Button
+ variant="ghost"
+ size="icon"
  onClick={() => removeSigner(i)}
- className="p-1 text-status-critical hover:text-status-critical"
+ className="size-7 text-status-critical hover:text-status-critical"
  >
  <X className="w-3.5 h-3.5" />
- </button>
+ </Button>
  </div>
  ))}
 
@@ -872,25 +868,31 @@ export function DocumentsTab({ contract }: DocumentsTabProps) {
  </PopoverContent>
  </Popover>
  {selectedLead && (
- <button
+ <Button
+ type="button"
+ variant="ghost"
+ size="icon"
  onClick={handleClearSelection}
- className="px-2 py-2 text-muted-foreground hover:text-muted-foreground hover:bg-muted rounded-lg transition-colors"
+ className="size-9 text-muted-foreground"
  title="Limpar seleção"
  >
  <X className="w-4 h-4" />
- </button>
+ </Button>
  )}
  </div>
  ) : (
  <div className="space-y-2">
  <div className="flex items-center justify-between">
  <span className="text-xs font-bold text-muted-foreground uppercase">Preenchimento Manual</span>
- <button
+ <Button
+ type="button"
+ variant="link"
+ size="sm"
  onClick={() => setManualEntryMode(false)}
- className="text-xs text-primary-600 hover:text-primary-800 font-bold underline"
+ className="h-auto p-0 text-xs font-bold text-primary"
  >
  Buscar existente
- </button>
+ </Button>
  </div>
  <div className="grid grid-cols-2 gap-2">
  <input
@@ -946,15 +948,15 @@ export function DocumentsTab({ contract }: DocumentsTabProps) {
  </select>
  <ChevronDown className="w-4 h-4 text-muted-foreground absolute right-2 top-1/2 -translate-y-1/2 pointer-events-none" />
  </div>
- <button
+ <Button
+ type="button"
  onClick={() => {
  addSigner();
  handleClearSelection();
  }}
- className="px-4 py-2 bg-primary-600 text-white text-sm font-bold rounded-lg hover:bg-primary-700 transition-colors flex items-center gap-1.5"
  >
  <UserPlus className="w-4 h-4" /> Adicionar
- </button>
+ </Button>
  </div>
  </div>
  </motion.div>
@@ -984,74 +986,46 @@ export function DocumentsTab({ contract }: DocumentsTabProps) {
 
  {/* Footer */}
  <div className="bg-card px-6 py-4 border-t border-border flex items-center justify-end gap-3">
- <button
+ <Button
+ variant="outline"
  onClick={() => {
  setShowUploadModal(false);
  resetUploadForm();
  }}
- className="px-5 py-2.5 bg-card border border-border text-foreground text-sm font-bold rounded-xl hover:bg-muted transition-colors"
  >
  Cancelar
- </button>
- <button
+ </Button>
+ <Button
  onClick={handleUploadSubmit}
  disabled={!uploadedFileName || !uploadForm.name.trim()}
- className={clsx(
- "px-6 py-2.5 text-sm font-bold rounded-xl transition-colors flex items-center gap-2",
- uploadedFileName && uploadForm.name.trim()
- ? "bg-primary-600 text-white hover:bg-primary-700 shadow-sm"
- : "bg-muted text-muted-foreground cursor-not-allowed"
- )}
  >
  <Upload className="w-4 h-4" />
  {uploadForm.requireSignatures && uploadForm.signers.length > 0
  ? "Enviar para Assinatura"
  : "Fazer Upload"}
- </button>
+ </Button>
  </div>
  </ExpandableSidePanel>
  );
 
  // ======== SIGN MODAL ========
  const renderSignModal = () => (
- <AnimatePresence>
+ <Dialog open={!!showSignModal} onOpenChange={(next) => { if (!next) setShowSignModal(null); }}>
  {showSignModal && (
- <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
- <motion.div
- initial={{ opacity: 0 }}
- animate={{ opacity: 1 }}
- exit={{ opacity: 0 }}
- className="absolute inset-0 bg-foreground/30 backdrop-blur-sm"
- onClick={() => setShowSignModal(null)}
- />
- <motion.div
- initial={{ scale: 0.95, opacity: 0 }}
- animate={{ scale: 1, opacity: 1 }}
- exit={{ scale: 0.95, opacity: 0 }}
- transition={{ type: "spring", bounce: 0, duration: 0.3 }}
- className="relative w-full max-w-lg bg-card rounded-2xl shadow-2xl overflow-hidden"
- >
+ <DialogContent className="gap-0 overflow-hidden p-0 sm:max-w-lg">
  {/* Header */}
- <div className="px-6 py-4 border-b border-border flex items-center justify-between">
- <div className="flex items-center gap-3">
+ <div className="px-6 py-4 border-b border-border flex items-center gap-3 pr-12">
  <div className="p-2 bg-primary-50 text-primary-700 rounded-lg">
  <PenTool className="w-5 h-5" />
  </div>
  <div>
- <h3 className="text-base font-bold text-foreground">
+ <DialogTitle className="text-base font-bold text-foreground">
  Assinatura Digital
- </h3>
- <p className="text-xs text-muted-foreground truncate max-w-[280px]">
+ </DialogTitle>
+ <DialogDescription className="text-xs truncate max-w-[280px]">
  {showSignModal.name}
- </p>
+ </DialogDescription>
  </div>
- </div>
- <button
- onClick={() => setShowSignModal(null)}
- className="p-2 text-muted-foreground hover:text-muted-foreground hover:bg-muted rounded-lg transition-colors"
- >
- <X className="w-5 h-5" />
- </button>
  </div>
 
  {/* Signers Status */}
@@ -1146,19 +1120,18 @@ export function DocumentsTab({ contract }: DocumentsTabProps) {
  <p className="text-xs text-muted-foreground mt-1">
  Este documento esta totalmente assinado
  </p>
- <button
+ <Button
  onClick={() => setShowSignModal(null)}
- className="mt-4 px-6 py-2 bg-primary-600 text-white text-sm font-bold rounded-xl hover:bg-primary-700 transition-colors"
+ className="mt-4"
  >
  Fechar
- </button>
+ </Button>
  </div>
  )}
  </div>
- </motion.div>
- </div>
+ </DialogContent>
  )}
- </AnimatePresence>
+ </Dialog>
  );
 
  // ======== DOCUMENT DETAIL MODAL ========
@@ -1358,25 +1331,26 @@ export function DocumentsTab({ contract }: DocumentsTabProps) {
  <div className="bg-card px-6 py-4 border-t border-border flex items-center gap-3 flex-wrap">
  {showDocDetail.signers.some((s) => s.status === "pendente") && (
  <>
- <button
+ <Button
  onClick={() => {
  setShowDocDetail(null);
  setShowSignModal(showDocDetail);
  }}
- className="flex-1 px-4 py-2.5 bg-primary-600 text-white text-sm font-bold rounded-xl hover:bg-primary-700 transition-colors shadow-sm flex items-center justify-center gap-2"
+ className="flex-1"
  >
  <PenTool className="w-4 h-4" /> Assinar
- </button>
- <button
+ </Button>
+ <Button
+ variant="outline"
  onClick={() => handleSendReminder(showDocDetail)}
- className="px-4 py-2.5 bg-card border border-border text-foreground text-sm font-bold rounded-xl hover:bg-muted transition-colors flex items-center gap-2"
  >
  <Send className="w-4 h-4" /> Lembrete
- </button>
+ </Button>
  </>
  )}
  {showDocDetail.fileType === "PDF" && (
- <button
+ <Button
+ variant="outline"
  onClick={() => {
  const doc = showDocDetail;
  setShowDocDetail(null);
@@ -1384,29 +1358,31 @@ export function DocumentsTab({ contract }: DocumentsTabProps) {
  setPdfZoom(100);
  setPdfPage(1);
  }}
- className="px-4 py-2.5 bg-card border border-status-critical/30 text-status-critical text-sm font-bold rounded-xl hover:bg-status-critical-soft transition-colors flex items-center gap-2"
+ className="border-status-critical/30 text-status-critical hover:bg-status-critical-soft hover:text-status-critical"
  >
  <Eye className="w-4 h-4" /> Preview PDF
- </button>
+ </Button>
  )}
- <button
+ <Button
+ variant="outline"
  onClick={() => { setAuditDocId(showDocDetail.id); setAuditDocLabel(showDocDetail.name); }}
- className="px-4 py-2.5 bg-card border border-border text-foreground text-sm font-bold rounded-xl hover:bg-muted transition-colors flex items-center gap-2"
  >
  <History className="w-4 h-4" /> Historico
- </button>
- <button className="px-4 py-2.5 bg-card border border-border text-foreground text-sm font-bold rounded-xl hover:bg-muted transition-colors flex items-center gap-2">
+ </Button>
+ <Button variant="outline">
  <Download className="w-4 h-4" /> Download
- </button>
- <button
+ </Button>
+ <Button
+ variant="outline"
+ size="icon"
  onClick={() => {
  deleteDocument(showDocDetail.id);
  setShowDocDetail(null);
  }}
- className="px-4 py-2.5 bg-card border border-status-critical/30 text-status-critical text-sm font-bold rounded-xl hover:bg-status-critical-soft transition-colors flex items-center gap-2"
+ className="border-status-critical/30 text-status-critical hover:bg-status-critical-soft hover:text-status-critical"
  >
  <Trash2 className="w-4 h-4" />
- </button>
+ </Button>
  </div>
  </>
  )}
@@ -1446,13 +1422,13 @@ export function DocumentsTab({ contract }: DocumentsTabProps) {
  <div className="flex items-center gap-2">
  {/* Zoom controls */}
  <div className="flex items-center gap-1 bg-card border border-border rounded-lg px-1">
- <button onClick={() => setPdfZoom(z => Math.max(50, z - 25))} className="p-1.5 text-muted-foreground hover:text-foreground transition-colors" title="Reduzir">
+ <Button variant="ghost" size="icon" onClick={() => setPdfZoom(z => Math.max(50, z - 25))} className="size-8 text-muted-foreground hover:text-foreground" title="Reduzir">
  <ZoomOut className="w-4 h-4" />
- </button>
+ </Button>
  <span className="text-xs font-bold text-foreground w-10 text-center">{pdfZoom}%</span>
- <button onClick={() => setPdfZoom(z => Math.min(200, z + 25))} className="p-1.5 text-muted-foreground hover:text-foreground transition-colors" title="Ampliar">
+ <Button variant="ghost" size="icon" onClick={() => setPdfZoom(z => Math.min(200, z + 25))} className="size-8 text-muted-foreground hover:text-foreground" title="Ampliar">
  <ZoomIn className="w-4 h-4" />
- </button>
+ </Button>
  </div>
  {/* Page indicator */}
  <div className="flex items-center gap-1 bg-card border border-border rounded-lg px-2 py-1">
@@ -1460,23 +1436,26 @@ export function DocumentsTab({ contract }: DocumentsTabProps) {
  <span className="text-xs text-muted-foreground">/ {Math.max(1, Math.ceil(showPdfPreview.fileSize / 500000))}</span>
  </div>
  {/* Actions */}
- <button className="p-2 text-muted-foreground hover:text-primary-600 hover:bg-primary-50 rounded-lg transition-colors" title="Download">
+ <Button variant="ghost" size="icon" className="size-9 text-muted-foreground hover:text-primary-600 hover:bg-primary-50" title="Download">
  <Download className="w-4 h-4" />
- </button>
+ </Button>
  {showPdfPreview.signers.some(s => s.status === "pendente") && (
- <button
+ <Button
+ size="sm"
  onClick={() => { setShowPdfPreview(null); setShowSignModal(showPdfPreview); }}
- className="px-3 py-1.5 bg-primary-600 text-white text-xs font-bold rounded-lg hover:bg-primary-700 transition-colors flex items-center gap-1.5"
+ className="text-xs"
  >
  <PenTool className="w-3 h-3" /> Assinar
- </button>
+ </Button>
  )}
- <button
+ <Button
+ variant="ghost"
+ size="icon"
  onClick={() => { setShowPdfPreview(null); setPdfZoom(100); setPdfPage(1); }}
- className="p-2 text-muted-foreground hover:text-muted-foreground hover:bg-muted rounded-lg transition-colors"
+ className="size-9 text-muted-foreground"
  >
  <X className="w-5 h-5" />
- </button>
+ </Button>
  </div>
  </div>
 
@@ -1633,23 +1612,27 @@ export function DocumentsTab({ contract }: DocumentsTabProps) {
 
  {/* Footer Pagination */}
  <div className="px-6 py-2 border-t border-border bg-muted flex items-center justify-between">
- <button
+ <Button
+ variant="outline"
+ size="sm"
  onClick={() => setPdfPage(p => Math.max(1, p - 1))}
  disabled={pdfPage <= 1}
- className={clsx("px-3 py-1.5 text-xs font-bold rounded-lg border transition-colors", pdfPage <= 1 ? "text-muted-foreground/60 border-border cursor-not-allowed" : "text-muted-foreground border-border hover:bg-card")}
+ className="text-xs font-bold"
  >
  Anterior
- </button>
+ </Button>
  <span className="text-xs text-muted-foreground">
  Pagina {pdfPage} de {Math.max(1, Math.ceil(showPdfPreview.fileSize / 500000))}
  </span>
- <button
+ <Button
+ variant="outline"
+ size="sm"
  onClick={() => setPdfPage(p => Math.min(Math.max(1, Math.ceil(showPdfPreview!.fileSize / 500000)), p + 1))}
  disabled={pdfPage >= Math.max(1, Math.ceil(showPdfPreview.fileSize / 500000))}
- className={clsx("px-3 py-1.5 text-xs font-bold rounded-lg border transition-colors", pdfPage >= Math.max(1, Math.ceil(showPdfPreview.fileSize / 500000)) ? "text-muted-foreground/60 border-border cursor-not-allowed" : "text-muted-foreground border-border hover:bg-card")}
+ className="text-xs font-bold"
  >
  Proxima
- </button>
+ </Button>
  </div>
  </motion.div>
  </div>
@@ -1681,12 +1664,9 @@ export function DocumentsTab({ contract }: DocumentsTabProps) {
  Gerencie documentos, assinaturas digitais e arquivos do contrato
  </p>
  </div>
- <button
- onClick={() => setShowUploadModal(true)}
- className="px-4 py-2 bg-primary-600 text-white text-sm font-bold rounded-lg hover:bg-primary-700 transition-colors shadow-sm flex items-center gap-2"
- >
+ <Button onClick={() => setShowUploadModal(true)}>
  <Upload className="w-4 h-4" /> Upload de Documento
- </button>
+ </Button>
  </div>
 
  {/* Stats */}
@@ -1855,35 +1835,43 @@ export function DocumentsTab({ contract }: DocumentsTabProps) {
  {/* Actions */}
  <div className="flex items-center gap-1 flex-shrink-0">
  {doc.fileType === "PDF" && (
- <button
+ <Button
+ variant="ghost"
+ size="sm"
  onClick={() => { setShowPdfPreview(doc); setPdfZoom(100); setPdfPage(1); }}
- className="text-xs font-bold text-muted-foreground hover:text-status-critical px-2 py-1.5 rounded-lg hover:bg-status-critical-soft transition-colors flex items-center gap-1"
+ className="text-xs font-bold text-muted-foreground hover:text-status-critical hover:bg-status-critical-soft"
  title="Preview do documento"
  >
  <Eye className="w-3 h-3" /> Preview
- </button>
+ </Button>
  )}
  {hasPending && (
- <button
+ <Button
+ variant="ghost"
+ size="sm"
  onClick={() => setShowSignModal(doc)}
- className="text-xs font-bold text-primary-600 hover:text-primary-800 px-2.5 py-1.5 rounded-lg hover:bg-primary-50 transition-colors flex items-center gap-1"
+ className="text-xs font-bold text-primary-600 hover:text-primary-800 hover:bg-primary-50"
  >
  <PenTool className="w-3 h-3" /> Assinar
- </button>
+ </Button>
  )}
- <button
+ <Button
+ variant="ghost"
+ size="sm"
  onClick={() => setShowDocDetail(doc)}
- className="text-xs font-bold text-muted-foreground hover:text-foreground px-2 py-1.5 rounded-lg hover:bg-muted transition-colors flex items-center gap-1"
+ className="text-xs font-bold text-muted-foreground hover:text-foreground"
  >
  <FileText className="w-3 h-3" /> Detalhes
- </button>
- <button
+ </Button>
+ <Button
+ variant="ghost"
+ size="sm"
  onClick={() => { setAuditDocId(doc.id); setAuditDocLabel(doc.name); }}
- className="text-xs font-bold text-muted-foreground hover:text-foreground px-2 py-1.5 rounded-lg hover:bg-muted transition-colors flex items-center gap-1"
+ className="text-xs font-bold text-muted-foreground hover:text-foreground"
  title="Historico de alteracoes"
  >
  <History className="w-3 h-3" />
- </button>
+ </Button>
  </div>
  </div>
 
@@ -1956,12 +1944,9 @@ export function DocumentsTab({ contract }: DocumentsTabProps) {
  : "Faca o upload do primeiro documento deste contrato"}
  </p>
  {!searchTerm && filter === "Todos" && (
- <button
- onClick={() => setShowUploadModal(true)}
- className="px-5 py-2 bg-primary-600 text-white text-sm font-bold rounded-xl hover:bg-primary-700 transition-colors inline-flex items-center gap-2"
- >
+ <Button onClick={() => setShowUploadModal(true)}>
  <Upload className="w-4 h-4" /> Upload de Documento
- </button>
+ </Button>
  )}
  </div>
  )}

@@ -1,6 +1,8 @@
 package handlers
 
 import (
+	"errors"
+
 	"github.com/gin-gonic/gin"
 	"github.com/oginoino/toca-core/internal/domain/core/partnership"
 	"github.com/oginoino/toca-core/internal/service"
@@ -225,4 +227,204 @@ func (h *PartnershipHandler) UpdatePermissions(c *gin.Context) {
 	}
 
 	response.Success(c, "Permissions updated", nil)
+}
+
+// UpdateSharingConfig godoc
+// @Summary      Update sharing configuration
+// @Description  Update the partnership's shared-portfolio rules (owner-contact PII visibility, co-brokering, property type/region whitelists)
+// @Tags         partnerships
+// @Accept       json
+// @Produce      json
+// @Security     BearerAuth
+// @Param        id path string true "Partnership ID"
+// @Param        request body handlers.UpdateSharingConfigRequest true "Update Sharing Config"
+// @Success      200  {object}  response.Response
+// @Failure      400  {object}  response.Response
+// @Failure      403  {object}  response.Response
+// @Failure      500  {object}  response.Response
+// @Router       /partnerships/{id}/sharing-config [put]
+func (h *PartnershipHandler) UpdateSharingConfig(c *gin.Context) {
+	id := c.Param("id")
+	var req UpdateSharingConfigRequest
+	if !validation.BindJSON(c, &req) {
+		return
+	}
+
+	userID := c.GetString("user_id")
+	tenantID := c.GetString("tenant_id")
+	if err := h.service.UpdateSharingConfig(c.Request.Context(), id, req.SharingConfig, userID, tenantID); err != nil {
+		if err.Error() == "access denied" {
+			response.Forbidden(c, "access denied")
+			return
+		}
+		if err.Error() == "partnership not found" {
+			response.NotFound(c, err.Error())
+			return
+		}
+		response.InternalServerError(c, err.Error())
+		return
+	}
+
+	response.Success(c, "Sharing configuration updated", nil)
+}
+
+// Accept godoc
+// @Summary      Accept partnership invitation
+// @Description  The invited (target) company accepts a pending partnership/franchise invitation, moving it to active
+// @Tags         partnerships
+// @Accept       json
+// @Produce      json
+// @Security     BearerAuth
+// @Param        id path string true "Partnership ID"
+// @Success      200  {object}  response.Response{data=partnership.Partnership}
+// @Failure      400  {object}  response.Response
+// @Failure      403  {object}  response.Response
+// @Failure      404  {object}  response.Response
+// @Failure      500  {object}  response.Response
+// @Router       /partnerships/{id}/accept [post]
+func (h *PartnershipHandler) Accept(c *gin.Context) {
+	id := c.Param("id")
+
+	tenantID := c.GetString("tenant_id")
+	if tenantID == "" {
+		response.Unauthorized(c, "tenant_id not found in context")
+		return
+	}
+	userID := c.GetString("user_id")
+	if userID == "" {
+		userID = tenantID
+	}
+
+	p, err := h.service.AcceptPartnership(c.Request.Context(), id, tenantID, userID)
+	if err != nil {
+		switch err.Error() {
+		case "partnership not found":
+			response.NotFound(c, err.Error())
+		case "access denied":
+			response.Forbidden(c, err.Error())
+		case "partnership is not pending":
+			response.Conflict(c, err.Error())
+		default:
+			response.InternalServerError(c, err.Error())
+		}
+		return
+	}
+
+	response.Success(c, "Partnership invitation accepted", p)
+}
+
+// Reject godoc
+// @Summary      Reject partnership invitation
+// @Description  The invited (target) company rejects a pending partnership/franchise invitation, moving it to inactive
+// @Tags         partnerships
+// @Accept       json
+// @Produce      json
+// @Security     BearerAuth
+// @Param        id path string true "Partnership ID"
+// @Success      200  {object}  response.Response{data=partnership.Partnership}
+// @Failure      400  {object}  response.Response
+// @Failure      403  {object}  response.Response
+// @Failure      404  {object}  response.Response
+// @Failure      500  {object}  response.Response
+// @Router       /partnerships/{id}/reject [post]
+func (h *PartnershipHandler) Reject(c *gin.Context) {
+	id := c.Param("id")
+
+	tenantID := c.GetString("tenant_id")
+	if tenantID == "" {
+		response.Unauthorized(c, "tenant_id not found in context")
+		return
+	}
+	userID := c.GetString("user_id")
+	if userID == "" {
+		userID = tenantID
+	}
+
+	p, err := h.service.RejectPartnership(c.Request.Context(), id, tenantID, userID)
+	if err != nil {
+		switch err.Error() {
+		case "partnership not found":
+			response.NotFound(c, err.Error())
+		case "access denied":
+			response.Forbidden(c, err.Error())
+		case "partnership is not pending":
+			response.Conflict(c, err.Error())
+		default:
+			response.InternalServerError(c, err.Error())
+		}
+		return
+	}
+
+	response.Success(c, "Partnership invitation rejected", p)
+}
+
+// SharedPortfolio godoc
+// @Summary      Get the partner's shared portfolio
+// @Description  Returns the COUNTERPART company's shared properties for an active partnership the caller belongs to. Each property is privacy-projected (PII stripped, address coarsened). Requires the partnership to grant shared_portfolio view.
+// @Tags         partnerships
+// @Accept       json
+// @Produce      json
+// @Security     BearerAuth
+// @Param        id path string true "Partnership ID"
+// @Success      200  {object}  response.Response{data=[]property.Property}
+// @Failure      403  {object}  response.Response
+// @Failure      404  {object}  response.Response
+// @Failure      500  {object}  response.Response
+// @Router       /partnerships/{id}/shared-portfolio [get]
+func (h *PartnershipHandler) SharedPortfolio(c *gin.Context) {
+	id := c.Param("id")
+
+	tenantID := c.GetString("tenant_id")
+	if tenantID == "" {
+		response.Unauthorized(c, "tenant_id not found in context")
+		return
+	}
+
+	props, err := h.service.SharedPortfolioForPartnership(c.Request.Context(), id, tenantID)
+	if err != nil {
+		switch {
+		case err.Error() == "partnership not found":
+			response.NotFound(c, err.Error())
+		case err.Error() == "access denied":
+			response.Forbidden(c, err.Error())
+		case errors.Is(err, service.ErrSharedPortfolioUnavailable):
+			response.Forbidden(c, err.Error())
+		default:
+			response.InternalServerError(c, err.Error())
+		}
+		return
+	}
+
+	response.Success(c, "Shared portfolio retrieved successfully", props)
+}
+
+// AllSharedProperties godoc
+// @Summary      List all partner-shared properties
+// @Description  Aggregates the shared portfolio across every ACTIVE partnership the caller participates in (and that grants shared_portfolio view). Each property is privacy-projected; the response carries the originating partnership id and source company id.
+// @Tags         partnerships
+// @Accept       json
+// @Produce      json
+// @Security     BearerAuth
+// @Success      200  {object}  response.Response{data=[]service.SharedProperty}
+// @Failure      403  {object}  response.Response
+// @Failure      500  {object}  response.Response
+// @Router       /partnerships/shared/properties [get]
+func (h *PartnershipHandler) AllSharedProperties(c *gin.Context) {
+	tenantID := c.GetString("tenant_id")
+	if tenantID == "" {
+		response.Unauthorized(c, "tenant_id not found in context")
+		return
+	}
+
+	props, err := h.service.AllSharedPropertiesForCompany(c.Request.Context(), tenantID)
+	if err != nil {
+		if err.Error() == "access denied" {
+			response.Forbidden(c, err.Error())
+			return
+		}
+		response.InternalServerError(c, err.Error())
+		return
+	}
+
+	response.Success(c, "Shared properties retrieved successfully", props)
 }

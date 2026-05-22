@@ -120,3 +120,11 @@ func Forbidden(c *gin.Context, message string) {
 func Conflict(c *gin.Context, message string) {
 	Error(c, http.StatusConflict, message)
 }
+
+// UnprocessableEntity sends a 422 Unprocessable Entity response. Used when
+// the request is syntactically valid but breaks a business rule (e.g.
+// percentages don't sum to 100). Distinct from 400 (malformed payload)
+// and 409 (lifecycle conflict) so callers can react accordingly.
+func UnprocessableEntity(c *gin.Context, message string) {
+	Error(c, http.StatusUnprocessableEntity, message)
+}

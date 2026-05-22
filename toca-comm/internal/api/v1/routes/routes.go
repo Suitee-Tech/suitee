@@ -47,6 +47,21 @@ func SetupRouter(cfg config.BaseConfig, msgHandler *handlers.MessageHandler, not
 	// Swagger
 	v1.GET("/swagger/*any", ginSwagger.WrapHandler(swaggerFiles.Handler))
 
+	// WhatsApp webhook — Issue #443 follow-up. NÃO usa JWT (Meta envia
+	// sem auth header) — protegido por signature HMAC-SHA256 com
+	// app_secret e por token compartilhado no GET verify. Sob /api/v1
+	// para herdar o request_id middleware mas fora de authMiddleware.
+	whatsappWebhook := handlers.NewWhatsAppWebhookHandler()
+	v1.GET("/webhooks/whatsapp", whatsappWebhook.Verify)
+	v1.POST("/webhooks/whatsapp", whatsappWebhook.Receive)
+
+	// SMS webhook (Zenvia) — Issue #444. Mesma postura do WhatsApp:
+	// sem JWT, protegido por HMAC-SHA1 com SMS_ZENVIA_WEBHOOK_SECRET.
+	// Zenvia não faz verification handshake — só POST de delivery
+	// status. Mesma motivação de ficar sob /api/v1 (request_id).
+	smsWebhook := handlers.NewSMSWebhookHandler()
+	v1.POST("/webhooks/sms", smsWebhook.Receive)
+
 	// Internal/unprotected notifications (called by other microservices, network-level security)
 	notifications := v1.Group("/notifications")
 	notifications.Use(pkgauth.RequireInternalKey())

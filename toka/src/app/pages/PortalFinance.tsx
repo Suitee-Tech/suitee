@@ -9,6 +9,8 @@ import { PortalError, PortalLoading } from "../components/portal/PortalState";
 import { usePortalDeals } from "../context/PortalDealsContext";
 import { DealSwitcher } from "../components/portal/DealSwitcher";
 import { usePortalDealCharges } from "../hooks/portal/useDealResources";
+import { Button } from "../components/ui/button";
+import { PortalRepassesView } from "../components/portal/PortalRepassesView";
 
 function formatCurrencyBRL(value: number) {
   if (!Number.isFinite(value)) return "—";
@@ -23,6 +25,21 @@ export function PortalFinance() {
   const charges: PortalCharge[] = useMemo(() => chargesQuery.data ?? [], [chargesQuery.data]);
   const isChargesLoading = chargesQuery.isPending && Boolean(activeDeal?.id);
   const chargesError = chargesQuery.error;
+
+  // Issue #457 — Roteia para a tela de Repasses quando o usuário é
+  // proprietário no deal ativo (e não tem outro papel além de owner em
+  // nenhum deal). Para usuários owner-only, a tela de cobranças não
+  // faz sentido — eles recebem dinheiro, não pagam aluguel. Quando o
+  // usuário tem deals como inquilino+proprietário, a DealSwitcher
+  // controla qual contexto está ativo e a tela troca em runtime.
+  const isOwnerView = useMemo(() => {
+    if (!activeDeal) return false;
+    return activeDeal.my_role === "owner";
+  }, [activeDeal]);
+
+  if (isOwnerView) {
+    return <PortalRepassesView />;
+  }
 
   const filteredBills = charges.filter(bill => {
     if (filter === "OPEN") return bill.status === "PENDING" || bill.status === "OVERDUE";
@@ -75,9 +92,9 @@ export function PortalFinance() {
     <div className="max-w-lg mx-auto bg-[#fafafa] min-h-screen pb-20">
       {/* Header */}
       <header className="sticky top-0 z-10 bg-[#fafafa] px-5 pt-8 pb-4 flex items-center gap-4">
-        <button onClick={() => navigate("/portal")} className="w-10 h-10 rounded-full bg-muted flex items-center justify-center text-muted-foreground transition-colors hover:bg-border">
+        <Button onClick={() => navigate("/portal")} variant="ghost" size="icon" className="size-10 rounded-full bg-muted text-muted-foreground">
           <ArrowLeft className="w-5 h-5" />
-        </button>
+        </Button>
         <h1 className="text-section font-bold text-foreground tracking-tight">Financeiro</h1>
       </header>
 

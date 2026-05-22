@@ -116,11 +116,27 @@ func SetupRouter(
 
 		partnerships := v1.Group("/partnerships")
 		{
-			partnerships.POST("", pkgAuth.RequirePermission(permissionAdapter, "company:manage_members"), partnershipHandler.Create)
-			partnerships.GET("", partnershipHandler.List)
-			partnerships.GET("/:id", partnershipHandler.GetByID)
-			partnerships.PUT("/:id/financial-config", pkgAuth.RequirePermission(permissionAdapter, "company:manage_members"), partnershipHandler.UpdateFinancialConfig)
-			partnerships.PUT("/:id/permissions", pkgAuth.RequirePermission(permissionAdapter, "company:manage_members"), partnershipHandler.UpdatePermissions)
+			// Writes gate on `partnerships:write` (admin/gestor); reads gate
+			// on `partnerships:read`. Migrated off `company:manage_members`
+			// so partnership management is no longer coupled to blanket
+			// company administration.
+			partnerships.POST("", pkgAuth.RequirePermission(permissionAdapter, "partnerships:write"), partnershipHandler.Create)
+			partnerships.GET("", pkgAuth.RequirePermission(permissionAdapter, "partnerships:read"), partnershipHandler.List)
+			// Aggregated shared properties across every active partnership the
+			// caller participates in. STATIC path — registered BEFORE the
+			// `/:id` param routes so gin does not capture "shared" as an :id.
+			partnerships.GET("/shared/properties", pkgAuth.RequirePermission(permissionAdapter, "shared_content:read"), partnershipHandler.AllSharedProperties)
+			partnerships.GET("/:id", pkgAuth.RequirePermission(permissionAdapter, "partnerships:read"), partnershipHandler.GetByID)
+			partnerships.POST("/:id/accept", pkgAuth.RequirePermission(permissionAdapter, "partnerships:write"), partnershipHandler.Accept)
+			partnerships.POST("/:id/reject", pkgAuth.RequirePermission(permissionAdapter, "partnerships:write"), partnershipHandler.Reject)
+			partnerships.PUT("/:id/financial-config", pkgAuth.RequirePermission(permissionAdapter, "partnerships:write"), partnershipHandler.UpdateFinancialConfig)
+			partnerships.PUT("/:id/permissions", pkgAuth.RequirePermission(permissionAdapter, "partnerships:write"), partnershipHandler.UpdatePermissions)
+			partnerships.PUT("/:id/sharing-config", pkgAuth.RequirePermission(permissionAdapter, "partnerships:write"), partnershipHandler.UpdateSharingConfig)
+			// Shared portfolio — returns the counterpart company's shared
+			// properties. No extra permission middleware: the service
+			// enforces the partnership-level shared_portfolio permission and
+			// verifies the caller participates in the partnership.
+			partnerships.GET("/:id/shared-portfolio", partnershipHandler.SharedPortfolio)
 		}
 
 		companySettings := v1.Group("/company-settings")

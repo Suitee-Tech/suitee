@@ -74,47 +74,6 @@ func (r *financialReportPostgresRepository) WithdrawalTotals(ctx context.Context
 	return scanStatusBuckets(ctx, r.db, query, args)
 }
 
-// DistributionTotals aggregates financial.distributions by (kind, status),
-// filtered by creation date.
-func (r *financialReportPostgresRepository) DistributionTotals(ctx context.Context, tenantID string, from, to *time.Time) ([]report.KindStatusBucket, error) {
-	where := []string{"tenant_id = $1", "deleted_at IS NULL"}
-	args := []any{tenantID}
-	argN := 2
-	if from != nil {
-		where = append(where, fmt.Sprintf("created_at >= $%d", argN))
-		args = append(args, *from)
-		argN++
-	}
-	if to != nil {
-		where = append(where, fmt.Sprintf("created_at <= $%d", argN))
-		args = append(args, *to)
-		argN++
-	}
-	query := `
-		SELECT COALESCE(metadata->>'kind', ''),
-		       COALESCE(metadata->>'status', ''),
-		       COUNT(1),
-		       COALESCE(SUM((metadata->>'total_cents')::bigint), 0)::bigint
-		FROM financial.distributions
-		WHERE ` + strings.Join(where, " AND ") + `
-		GROUP BY 1, 2 ORDER BY 1, 2`
-	rows, err := r.db.QueryContext(ctx, query, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-
-	out := make([]report.KindStatusBucket, 0)
-	for rows.Next() {
-		var b report.KindStatusBucket
-		if err := rows.Scan(&b.Kind, &b.Status, &b.Count, &b.TotalCents); err != nil {
-			return nil, err
-		}
-		out = append(out, b)
-	}
-	return out, rows.Err()
-}
-
 // DelinquencyTotals summarises overdue receivables as of now (status pending /
 // overdue / partially-paid with a past due date).
 func (r *financialReportPostgresRepository) DelinquencyTotals(ctx context.Context, tenantID string) (report.DelinquencySnapshot, error) {

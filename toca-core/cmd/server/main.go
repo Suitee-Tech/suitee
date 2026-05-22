@@ -79,6 +79,10 @@ func main() {
 
 	partnershipRepo := repository.NewPartnershipPostgresRepository(pgDB)
 	partnershipService := service.NewPartnershipService(partnershipRepo)
+	// The shared-portfolio endpoint needs the property repo to list the
+	// counterpart company's properties (cross-tenant, gated by the
+	// partnership permission check inside the service).
+	partnershipService.SetPropertyRepository(propertyRepo)
 
 	companyRepo := repository.NewCompanySettingsPostgresRepository(pgDB)
 	appearanceRepo := repository.NewAppearancePostgresRepository(pgDB)
@@ -123,6 +127,10 @@ func main() {
 		// property.updated for downstream services that snapshot property
 		// data (e.g. toca-deal Contract.PropertyTitle).
 		propertyService.SetEventBus(rb)
+		// Wire the event bus into PartnershipService so it emits
+		// partnership.invited / partnership.accepted for toca-comm to
+		// notify the involved companies.
+		partnershipService.SetEventBus(rb)
 	}
 	router := routes.SetupRouter(cfg, propertyService, partnershipService, settingsService, storageService, eventBusForRoutes)
 	router.Use(pkgmw.RequestID())

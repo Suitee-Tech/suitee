@@ -1,6 +1,7 @@
 import React, { useState, useRef, useEffect, useMemo, useCallback } from "react";
 import { brokerService } from "../services/broker.service";
 import { leadService, type QualField, type QualRoutingConfig, type RouletteConfig } from "../services/lead.service";
+import { Button } from "../components/ui/button";
 import { 
  Users, 
  Clock, 
@@ -780,16 +781,13 @@ const [simSeed, setSimSeed] = useState<number>(0);
  Distribuição automática, qualificação inteligente e balanceamento de carga entre corretores
  </p>
  </div>
- <button 
+ <Button
+ variant={isRouletteEnabled ? "outline" : "default"}
  onClick={handleToggleRoulette}
- className={clsx(
- "flex items-center gap-2 px-4 py-2 text-sm font-bold rounded-xl transition-colors shadow-sm",
- isRouletteEnabled ? "bg-card border border-border text-foreground hover:bg-muted" : "bg-primary-600 text-white hover:bg-primary-700"
- )}
  >
  {isRouletteEnabled ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
  {isRouletteEnabled ? "Pausar Distribuição" : "Ativar Distribuição"}
- </button>
+ </Button>
  <RouletteUnassignedAlertDialog
   open={unassignedDialogOpen}
   count={unassignedCount}
@@ -1204,9 +1202,9 @@ const [simSeed, setSimSeed] = useState<number>(0);
  <h3 className="text-base font-bold text-foreground flex items-center gap-2">
  <Users className="w-5 h-5 text-primary-600" /> Fila e Balanceamento de Carga
  </h3>
- <button className="text-sm font-bold text-primary-600 hover:text-primary-700">
+ <Button variant="link" size="sm" className="h-auto p-0">
  Adicionar Corretor à Roleta
- </button>
+ </Button>
  </div>
  <div className="p-4 border-b border-border bg-card">
   <div className="flex flex-col lg:flex-row lg:items-center gap-3">
@@ -1252,18 +1250,19 @@ const [simSeed, setSimSeed] = useState<number>(0);
      <option value="load">Ordenar: Carga</option>
      <option value="last">Ordenar: Último lead</option>
     </select>
-    <button
+    <Button
      type="button"
+     variant="outline"
+     size="sm"
      onClick={() => {
       setBrokersQuery("");
       setBrokersStatusFilter("all");
      setBrokersRoleFilter("all");
       setBrokersSort("queue");
      }}
-     className="px-3 py-2 rounded-xl border border-border text-sm font-bold text-muted-foreground hover:bg-muted transition-colors"
     >
      Limpar
-    </button>
+    </Button>
    </div>
   </div>
   <div className="mt-3 text-xs text-muted-foreground">
@@ -1282,7 +1281,7 @@ const [simSeed, setSimSeed] = useState<number>(0);
  <th className="px-6 py-4 text-right">Ação</th>
  </tr>
  </thead>
- <tbody className="divide-y divide-slate-100">
+ <tbody className="divide-y divide-border">
  {filteredBrokers.map((broker) => (
  <tr key={broker.id} className="hover:bg-muted/80 transition-colors">
  <td className="px-6 py-4">
@@ -1297,7 +1296,7 @@ const [simSeed, setSimSeed] = useState<number>(0);
  {broker.name.split(' ').map(n => n[0]).join('')}
  </div>
  )}
- <span className={clsx("absolute bottom-0 right-0 w-3 h-3 rounded-full border-2 border-white", getStatusColor(broker.status))}></span>
+ <span className={clsx("absolute bottom-0 right-0 w-3 h-3 rounded-full border-2 border-card", getStatusColor(broker.status))}></span>
  </div>
  <div>
  <div className="text-sm font-bold text-foreground">{broker.name}</div>
@@ -1348,27 +1347,29 @@ const [simSeed, setSimSeed] = useState<number>(0);
  </td>
  <td className="px-6 py-4 text-right">
 <div className="flex items-center justify-end gap-2">
- <button
+ <Button
+  variant="outline"
+  size="icon"
+  className="size-9"
   onClick={() => {
    setCapBrokerId(broker.id);
    setCapDialogOpen(true);
   }}
-  className="p-2 rounded-lg border border-border text-muted-foreground hover:bg-muted transition-colors"
   aria-label="Editar capacidade"
  >
   <Settings className="w-4 h-4" />
- </button>
- <button 
+ </Button>
+ <Button
+  variant="outline"
+  size="sm"
   onClick={() => toggleBrokerStatus(broker.id, broker.status)}
   className={clsx(
-   "px-3 py-1.5 text-xs font-bold border rounded-lg transition-colors",
-   broker.status === 'paused' 
-   ? "bg-primary-50 border-primary-200 text-primary-700 hover:bg-primary-100" 
-   : "border-border text-muted-foreground hover:bg-muted"
+   broker.status === 'paused' &&
+   "bg-primary-50 border-primary-200 text-primary-700 hover:bg-primary-100 hover:text-primary-700"
   )}
  >
   {broker.status === 'paused' ? 'Retomar' : 'Pausar'}
- </button>
+ </Button>
 </div>
  </td>
  </tr>
@@ -1438,7 +1439,8 @@ const [simSeed, setSimSeed] = useState<number>(0);
        </select>
       </div>
       <div className="flex gap-2">
-       <button
+       <Button
+        variant="secondary"
         onClick={() => {
          const stage = newStage.trim().toUpperCase();
          if (!stage) return;
@@ -1449,11 +1451,10 @@ const [simSeed, setSimSeed] = useState<number>(0);
          setStagePools((prev) => [...prev, { stage, brokerIds: [] }].sort((a, b) => a.stage.localeCompare(b.stage)));
          setOpenStage(stage);
         }}
-        className="px-4 py-2 rounded-xl bg-foreground text-white text-sm font-bold hover:bg-black transition-colors"
        >
         Adicionar etapa
-       </button>
-       <button
+       </Button>
+       <Button
         onClick={async () => {
          try {
           setStagePoolsError('');
@@ -1469,11 +1470,11 @@ const [simSeed, setSimSeed] = useState<number>(0);
           setStagePoolsError('Não foi possível salvar os pools. Verifique sua conexão e tente novamente.');
          }
         }}
-        className="px-4 py-2 rounded-xl bg-primary-600 text-white text-sm font-bold hover:bg-primary-700 transition-colors"
        >
         Salvar
-       </button>
-       <button
+       </Button>
+       <Button
+        variant="outline"
         onClick={async () => {
          try {
           const cfg = await leadService.getRouletteConfig();
@@ -1504,10 +1505,9 @@ const [simSeed, setSimSeed] = useState<number>(0);
          } catch {
          }
         }}
-        className="px-4 py-2 rounded-xl bg-card border border-border text-foreground text-sm font-bold hover:bg-muted transition-colors"
        >
         Recarregar
-       </button>
+       </Button>
       </div>
      </div>
 
@@ -1524,7 +1524,7 @@ const [simSeed, setSimSeed] = useState<number>(0);
       {stagePools.length === 0 ? (
        <div className="p-6 text-sm text-muted-foreground">Nenhuma etapa configurada. Adicione uma etapa acima para definir o pool específico.</div>
       ) : (
-       <div className="divide-y divide-slate-100">
+       <div className="divide-y divide-border">
         {stagePools.map((row) => {
          const selected = row.brokerIds || [];
          const selectedNames = selected
@@ -1536,14 +1536,16 @@ const [simSeed, setSimSeed] = useState<number>(0);
            <div className="w-full lg:w-44">
             <div className="text-xs font-bold text-muted-foreground">Etapa</div>
             <div className="mt-1 inline-flex items-center gap-2">
-             <span className="px-2.5 py-1 rounded-lg bg-foreground text-white text-xs font-bold">{row.stage}</span>
-             <button
+             <span className="px-2.5 py-1 rounded-lg bg-secondary text-secondary-foreground text-xs font-bold">{row.stage}</span>
+             <Button
+              variant="outline"
+              size="icon"
+              className="size-8"
               onClick={() => removeStageRow(row.stage)}
-              className="p-1.5 rounded-lg border border-border text-muted-foreground hover:bg-muted"
               title="Remover etapa"
              >
               <X className="w-4 h-4" />
-             </button>
+             </Button>
             </div>
            </div>
 
@@ -1568,17 +1570,18 @@ const [simSeed, setSimSeed] = useState<number>(0);
            </div>
 
            <div className="w-full lg:w-72">
-            <button
+            <Button
+             variant="outline"
              onClick={() => {
               setOpenStage((prev) => {
                if (prev !== row.stage) setBrokerSearch('');
                return prev === row.stage ? null : row.stage;
               });
              }}
-             className="w-full px-4 py-2 rounded-xl bg-card border border-border text-foreground text-sm font-bold hover:bg-muted transition-colors"
+             className="w-full"
             >
              {openStage === row.stage ? 'Fechar seleção' : 'Selecionar corretores'}
-            </button>
+            </Button>
 
             {openStage === row.stage && (
              <div className="mt-2 rounded-2xl border border-border bg-card shadow-sm overflow-hidden">
@@ -1673,7 +1676,8 @@ const [simSeed, setSimSeed] = useState<number>(0);
       </label>
      </div>
     </div>
-    <button
+    <Button
+     variant="secondary"
      onClick={async () => {
       try {
        const r = await leadService.simulateRoulette({ count: simCount, stage: simStage, persist: simPersist, seed: simSeed > 0 ? simSeed : undefined });
@@ -1682,10 +1686,9 @@ const [simSeed, setSimSeed] = useState<number>(0);
        setSimResult(null);
       }
      }}
-     className="px-4 py-2 rounded-xl bg-foreground text-white text-sm font-bold hover:bg-black transition-colors"
     >
      Rodar simulação
-    </button>
+    </Button>
     {simResult && (
      <div className="mt-4 p-5 border border-primary-200 bg-primary-50/30 rounded-2xl">
       <h4 className="text-sm font-bold text-primary-900 mb-4 flex items-center gap-2">
@@ -1741,9 +1744,9 @@ const [simSeed, setSimSeed] = useState<number>(0);
  <h3 className="text-base font-bold text-foreground flex items-center gap-2">
  <History className="w-5 h-5 text-primary-600" /> Log de Distribuições Recentes
  </h3>
- <button className="flex items-center gap-2 px-3 py-1.5 border border-border rounded-lg text-xs font-bold text-muted-foreground hover:bg-card transition-colors">
+ <Button variant="outline" size="sm">
  <Filter className="w-3.5 h-3.5" /> Filtrar
- </button>
+ </Button>
  </div>
 
  <div className="overflow-x-auto">
@@ -1757,7 +1760,7 @@ const [simSeed, setSimSeed] = useState<number>(0);
  <th className="px-6 py-4">Status</th>
  </tr>
  </thead>
- <tbody className="divide-y divide-slate-100">
+ <tbody className="divide-y divide-border">
  {historyData.map((item, index) => (
  <tr key={index} className="hover:bg-muted/80 transition-colors">
  <td className="px-6 py-4">
@@ -1808,28 +1811,26 @@ const [simSeed, setSimSeed] = useState<number>(0);
      <p className="text-xs text-muted-foreground mt-1">Mudanças de configuração e eventos relevantes (atribuições, pausas e escalonamentos).</p>
     </div>
     <div className="flex flex-wrap items-center gap-2">
-     <button
+     <Button
       type="button"
+      variant="outline"
+      size="sm"
       onClick={() => auditQuery.refetch()}
       aria-label="Recarregar auditoria"
-      className="px-3 py-2 rounded-lg border border-border bg-card text-xs font-bold text-muted-foreground hover:bg-muted transition-colors"
      >
       Recarregar
-     </button>
-     <button
+     </Button>
+     <Button
       type="button"
+      variant="outline"
+      size="sm"
       onClick={auditDownloadCSV}
       disabled={(auditQuery.data?.items ?? []).length === 0}
       aria-label="Exportar auditoria para CSV"
-      className={clsx(
-       "px-3 py-2 rounded-lg border text-xs font-bold transition-colors flex items-center gap-1.5",
-       (auditQuery.data?.items ?? []).length === 0
-        ? "border-border bg-card text-muted-foreground opacity-60 cursor-not-allowed"
-        : "border-primary-200 bg-primary-50 text-primary-700 hover:bg-primary-100",
-      )}
+      className="border-primary-200 bg-primary-50 text-primary-700 hover:bg-primary-100 hover:text-primary-700"
      >
       Exportar CSV
-     </button>
+     </Button>
     </div>
    </div>
    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
@@ -1890,7 +1891,7 @@ const [simSeed, setSimSeed] = useState<number>(0);
       <th className="px-6 py-4">Detalhes</th>
      </tr>
     </thead>
-    <tbody className="divide-y divide-slate-100">
+    <tbody className="divide-y divide-border">
      {auditQuery.isLoading && (
       <tr>
        <td className="px-6 py-6 text-sm text-muted-foreground" colSpan={5}>
@@ -1929,15 +1930,17 @@ const [simSeed, setSimSeed] = useState<number>(0);
         </td>
         <td className="px-6 py-4">
          {keys.length > 0 ? (
-          <button
+          <Button
            type="button"
+           variant="link"
+           size="sm"
            onClick={() => auditToggleExpand(e.id)}
            aria-expanded={isExpanded}
            aria-label={isExpanded ? `Ocultar detalhes do evento ${e.action}` : `Ver detalhes do evento ${e.action}`}
-           className="text-sm text-primary-600 hover:text-primary-700 font-medium underline-offset-2 hover:underline focus:outline-none focus:ring-2 focus:ring-primary-500 rounded"
+           className="h-auto p-0"
           >
            {isExpanded ? "Ocultar" : `Ver ${keys.length} ${keys.length === 1 ? "campo" : "campos"}`}
-          </button>
+          </Button>
          ) : (
           <span className="text-sm text-muted-foreground">—</span>
          )}
@@ -1962,30 +1965,24 @@ const [simSeed, setSimSeed] = useState<number>(0);
     <span className="font-bold text-foreground">{auditQuery.data?.total ?? 0}</span>
    </div>
    <div className="flex gap-2">
-    <button
+    <Button
      type="button"
+     variant="outline"
+     size="sm"
      onClick={() => setAuditOffset((p) => Math.max(0, p - auditLimit))}
      disabled={auditOffset === 0}
-     className={clsx(
-      "px-3 py-1.5 border rounded-lg text-xs font-bold transition-colors",
-      auditOffset === 0 ? "border-border bg-card text-muted-foreground opacity-60 cursor-not-allowed" : "border-border bg-card text-foreground hover:bg-muted",
-     )}
     >
      Anterior
-    </button>
-    <button
+    </Button>
+    <Button
      type="button"
+     variant="outline"
+     size="sm"
      onClick={() => setAuditOffset((p) => p + auditLimit)}
      disabled={auditOffset + auditLimit >= (auditQuery.data?.total ?? 0)}
-     className={clsx(
-      "px-3 py-1.5 border rounded-lg text-xs font-bold transition-colors",
-      auditOffset + auditLimit >= (auditQuery.data?.total ?? 0)
-       ? "border-border bg-card text-muted-foreground opacity-60 cursor-not-allowed"
-       : "border-border bg-card text-foreground hover:bg-muted",
-     )}
     >
      Próxima
-    </button>
+    </Button>
    </div>
   </div>
  </div>

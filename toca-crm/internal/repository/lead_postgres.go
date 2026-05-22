@@ -806,6 +806,102 @@ func (r *leadPostgresRepository) ListForSLARedirect(ctx context.Context, tenantI
 	return out, nil
 }
 
+// ListFirstContactSLABreaches — Issue #427. Filtra leads que cruzaram
+// 1h sem first_contact e ainda não foram marcados como SLA-violated.
+// Status terminal (CONVERTED, LOST) excluído. Ordenado por AssignedAt
+// ascendente para que os mais antigos sejam processados primeiro
+// (mais críticos pro time de atendimento).
+//
+// ATENÇÃO: lead.Lead só tem tags `bson`, então json.Marshal usa o NOME
+// do campo Go como chave JSONB (PascalCase) — não a forma snake_case da
+// tag bson. Os filtros abaixo precisam usar 'FirstContactSLAViolatedAt'
+// e 'AssignedAt'. Usar a chave errada torna o filtro de idempotência um
+// no-op e o worker re-notifica o mesmo lead a cada tick (#427 flood).
+func (r *leadPostgresRepository) ListFirstContactSLABreaches(ctx context.Context, tenantID string, cutoff time.Time, limit int64) ([]*lead.Lead, error) {
+	if limit <= 0 {
+		limit = 50
+	}
+
+	rows, err := r.db.QueryServiceRows(ctx, `
+		SELECT metadata
+		FROM crm.leads
+		WHERE tenant_id = $1
+		  AND deleted_at IS NULL
+		  AND (metadata->>'AssignedAt') IS NOT NULL
+		  AND (metadata->>'AssignedAt') != ''
+		  AND (metadata->>'AssignedAt') != '0001-01-01T00:00:00Z'
+		  AND (metadata->>'FirstContactAt') IS NULL
+		  AND (metadata->>'FirstContactSLAViolatedAt') IS NULL
+		  AND (metadata->>'Status') NOT IN ('CONVERTED', 'LOST')
+		  AND (metadata->>'AssignedAt')::timestamptz <= $2
+		ORDER BY (metadata->>'AssignedAt')::timestamptz ASC
+		LIMIT $3
+	`, tenantID, cutoff, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	out := make([]*lead.Lead, 0)
+	for rows.Next() {
+		var metadata []byte
+		if err := rows.Scan(&metadata); err != nil {
+			return nil, err
+		}
+		var l lead.Lead
+		if err := json.Unmarshal(metadata, &l); err != nil {
+			return nil, err
+		}
+		out = append(out, &l)
+	}
+	return out, rows.Err()
+}
+
+// ListSharedForPartner returns every non-deleted lead owned by ownerTenantID
+// that opted into the partner shared-content feature.
+//
+// SECURITY: filters by ownerTenantID (the COUNTERPART tenant), NOT the JWT's
+// tenant — it deliberately crosses tenant isolation. Only LeadService.
+// SharedLeadsForCompany may call it, and only after verifying an active
+// partnership grants the `leads` view scope.
+//
+// The opt-in flag is persisted under the lowercase `partnership_shared` JSONB
+// key (the only json-tagged field on lead.Lead); every other key is PascalCase.
+func (r *leadPostgresRepository) ListSharedForPartner(ctx context.Context, ownerTenantID string) ([]*lead.Lead, error) {
+	if ownerTenantID == "" {
+		return nil, fmt.Errorf("owner tenant_id required")
+	}
+	rows, err := r.db.QueryContext(ctx, `
+		SELECT metadata
+		FROM crm.leads
+		WHERE tenant_id = $1
+		  AND deleted_at IS NULL
+		  AND (metadata->>'partnership_shared') = 'true'
+		ORDER BY created_at DESC
+	`, ownerTenantID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	out := make([]*lead.Lead, 0)
+	for rows.Next() {
+		var metadata []byte
+		if err := rows.Scan(&metadata); err != nil {
+			return nil, err
+		}
+		var l lead.Lead
+		if err := json.Unmarshal(metadata, &l); err != nil {
+			return nil, err
+		}
+		if l.TenantID == "" {
+			l.TenantID = ownerTenantID
+		}
+		out = append(out, &l)
+	}
+	return out, rows.Err()
+}
+
 func (r *leadPostgresRepository) ReassignBrokerIfCurrent(ctx context.Context, leadID, tenantID, expectedBrokerID, newBrokerID, tierID, details string) (bool, error) {
 	pool := r.db.ServicePool
 	if pool == nil {

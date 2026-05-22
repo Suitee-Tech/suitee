@@ -50,8 +50,6 @@ func SetupRouter(
 
 	// Dependencies
 	fiscalRepo := repository.NewFiscalPostgresRepository(pgDB)
-	fiscalService := service.NewFiscalService(fiscalRepo)
-	fiscalHandler := handlers.NewFiscalHandler(fiscalService)
 
 	commRepo := repository.NewCommissionPostgresRepository(pgDB)
 	commService := service.NewCommissionService(commRepo)
@@ -97,13 +95,6 @@ func SetupRouter(
 	// Let the Abacate Pay webhook settle payouts (payout.done / payout.failed).
 	abacateWebhookService.SetWithdrawalResolver(withdrawalService)
 
-	// Distribuição Programada — co-brokerage splits + franchise royalties. The
-	// royalty scheduler is started in cmd/server/main.go, not here.
-	distributionRepo := repository.NewDistributionPostgresRepository(pgDB)
-	royaltyRepo := repository.NewRoyaltyAgreementPostgresRepository(pgDB)
-	distributionService := service.NewDistributionService(distributionRepo, royaltyRepo)
-	distributionHandler := handlers.NewDistributionHandler(distributionService)
-
 	// Platform plan subscriptions — status tracked for a soft-warning banner.
 	platformSubRepo := repository.NewPlatformSubscriptionPostgresRepository(pgDB)
 	platformSubService := service.NewPlatformSubscriptionService(platformSubRepo, subscriptionGateway)
@@ -143,13 +134,40 @@ func SetupRouter(
 	rentalHandler := handlers.NewRentalHandler(rentalService)
 
 	transferRepo := repository.NewTransferPostgresRepository(pgDB)
-	transferService := service.NewTransferService(transferRepo)
+
+	// FiscalService usa o repositório de transfers para reconstruir, a
+	// partir dos repasses, as operações de locação do TXT da DIMOB (#418)
+	// e os totais anuais por proprietário dos informes (#419);
+	// WithCrmClient resolve o nome do proprietário.
+	fiscalService := service.NewFiscalService(fiscalRepo).
+		WithTransferLister(transferRepo).
+		WithCrmClient(clients.NewCrmClient())
+	fiscalHandler := handlers.NewFiscalHandler(fiscalService)
+
+	// WithEventBus habilita publicação de transfer.processed (#461) —
+	// trigger para toca-comm notificar o owner via portal/email/push.
+	transferService := service.NewTransferService(transferRepo).WithEventBus(eventBus)
 	transferHandler := handlers.NewTransferHandler(transferService)
 	// Reuses the same deal-client used by the delinquency engine to enrich
 	// the receipt PDF with contract metadata. CRM client adds the owner
 	// lead's name + documentation so the demonstrativo prints real names.
 	transferHandler.SetDealClient(clients.NewDealClient())
 	transferHandler.SetCrmClient(clients.NewCrmClient())
+
+	// Portal-scoped variant — valida account_id antes de devolver transfer
+	// ou renderizar receipt PDF (#455/#465 — LGPD guard). Compartilha o
+	// mesmo service + clients do handler admin.
+	portalTransferHandler := handlers.NewPortalTransferHandler(transferService, crossRepo)
+	portalTransferHandler.SetDealClient(clients.NewDealClient())
+	portalTransferHandler.SetCrmClient(clients.NewCrmClient())
+
+	// Portal-scoped charges (#460) — gate por account_id via crossRepo.
+	// Compartilha o chargeService usado pelo handler admin.
+	portalChargeHandler := handlers.NewPortalChargeHandler(chargeService, crossRepo)
+
+	// Portal-scoped informes (#419/#459) — owner consulta e baixa o
+	// próprio Informe de Rendimentos. Mesmo guard LGPD por account_id.
+	portalInformeHandler := handlers.NewPortalInformeHandler(fiscalService, crossRepo)
 
 	collectionRepo := repository.NewCollectionPostgresRepository(pgDB)
 	collectionService := service.NewCollectionService(collectionRepo)
@@ -192,6 +210,23 @@ func SetupRouter(
 	clientPortal.Use(auth.InternalOrMiddleware(auth.Config{SupabaseJWKSURL: cfg.JWT.SupabaseJWKSURL}), auth.RequireFunctionalRole("cliente"))
 	{
 		clientPortal.GET("/rentals", portalRentalHandler.ListMine)
+
+		// Portal owner — repasses próprios (gate por account_id).
+		// LGPD: cada handler valida que o transfer pertence a um lead
+		// do account do caller antes de retornar dados/PDF.
+		clientPortal.GET("/transfers", portalTransferHandler.ListMine)
+		clientPortal.GET("/transfers/:id", portalTransferHandler.GetMine)
+		clientPortal.GET("/transfers/:id/receipt", portalTransferHandler.ReceiptMine)
+
+		// Portal charges (#460) — tenant/owner consultam charges das próprias
+		// locações. Filtragem por leads do account_id evita vazamento.
+		clientPortal.GET("/charges", portalChargeHandler.ListMine)
+		clientPortal.GET("/charges/:id", portalChargeHandler.GetMine)
+
+		// Portal informes (#419/#459) — owner consulta e baixa o próprio
+		// Informe de Rendimentos (declaração para IR).
+		clientPortal.GET("/informes", portalInformeHandler.ListMine)
+		clientPortal.GET("/informes/:id/pdf", portalInformeHandler.DownloadMine)
 	}
 
 	secured := v1.Group("")
@@ -202,23 +237,6 @@ func SetupRouter(
 		commissions.POST("", auth.RequirePermission(permissionProvider, "finance:write"), commHandler.Create)
 		commissions.GET("", auth.RequirePermission(permissionProvider, "finance:read"), commHandler.List)
 		commissions.GET("/:id", auth.RequirePermission(permissionProvider, "finance:read"), commHandler.GetByID)
-	}
-
-	// Distribuição Programada — co-brokerage splits and franchise royalties.
-	// Marking an item paid is a money assertion → finance:approve_transfer.
-	distributions := secured.Group("/distributions")
-	{
-		distributions.GET("", auth.RequirePermission(permissionProvider, "finance:read"), distributionHandler.List)
-		distributions.GET("/:id", auth.RequirePermission(permissionProvider, "finance:read"), distributionHandler.GetByID)
-		distributions.POST("/:id/items/:itemId/pay", auth.RequirePermission(permissionProvider, "finance:approve_transfer"), distributionHandler.PayItem)
-	}
-
-	royaltyAgreements := secured.Group("/royalty-agreements")
-	{
-		royaltyAgreements.POST("", auth.RequirePermission(permissionProvider, "finance:write"), distributionHandler.CreateRoyaltyAgreement)
-		royaltyAgreements.GET("", auth.RequirePermission(permissionProvider, "finance:read"), distributionHandler.ListRoyaltyAgreements)
-		royaltyAgreements.GET("/:id", auth.RequirePermission(permissionProvider, "finance:read"), distributionHandler.GetRoyaltyAgreement)
-		royaltyAgreements.DELETE("/:id", auth.RequirePermission(permissionProvider, "finance:write"), distributionHandler.DeactivateRoyaltyAgreement)
 	}
 
 	// Platform subscription — the GET endpoints power an org-wide warning
@@ -337,6 +355,11 @@ func SetupRouter(
 		collections.GET("/:id", auth.RequirePermission(permissionProvider, "charges:read"), collectionHandler.GetByID)
 		collections.PUT("/:id", auth.RequirePermission(permissionProvider, "charges:write"), collectionHandler.Update)
 		collections.POST("/:id/actions", auth.RequirePermission(permissionProvider, "charges:write"), collectionHandler.AddAction)
+		collections.POST("/:id/judicial", auth.RequirePermission(permissionProvider, "charges:write"), collectionHandler.SetJudicial)
+		collections.GET("/:id/judicial", auth.RequirePermission(permissionProvider, "charges:read"), collectionHandler.GetJudicial)
+		collections.POST("/:id/guarantee", auth.RequirePermission(permissionProvider, "charges:write"), collectionHandler.ActivateGuarantee)
+		collections.GET("/:id/guarantee", auth.RequirePermission(permissionProvider, "charges:read"), collectionHandler.GetGuarantee)
+		collections.PUT("/:id/guarantee/status", auth.RequirePermission(permissionProvider, "charges:write"), collectionHandler.UpdateGuaranteeStatus)
 	}
 
 	delinquency := secured.Group("/delinquency")
@@ -358,10 +381,12 @@ func SetupRouter(
 	{
 		fiscal.GET("/calendar", auth.RequirePermission(permissionProvider, "fiscal:read"), fiscalHandler.GetCalendar)
 		fiscal.GET("/dimob/:year", auth.RequirePermission(permissionProvider, "fiscal:read"), fiscalHandler.GetDimobStatus)
+		fiscal.GET("/dimob/:year/file", auth.RequirePermission(permissionProvider, "fiscal:read"), fiscalHandler.DownloadDimob)
 		fiscal.POST("/dimob/generate", auth.RequirePermission(permissionProvider, "fiscal:generate"), fiscalHandler.GenerateDimob)
 		fiscal.GET("/nfse", auth.RequirePermission(permissionProvider, "fiscal:read"), fiscalHandler.ListNfse)
 		fiscal.POST("/nfse", auth.RequirePermission(permissionProvider, "fiscal:generate"), fiscalHandler.IssueNfse)
 		fiscal.GET("/informes", auth.RequirePermission(permissionProvider, "fiscal:read"), fiscalHandler.ListInformes)
+		fiscal.GET("/informes/:id/pdf", auth.RequirePermission(permissionProvider, "fiscal:read"), fiscalHandler.DownloadInformePDF)
 		fiscal.POST("/informes/generate", auth.RequirePermission(permissionProvider, "fiscal:generate"), fiscalHandler.GenerateInformes)
 		fiscal.GET("/reports", auth.RequirePermission(permissionProvider, "fiscal:read"), fiscalHandler.ListReports)
 		fiscal.GET("/reports/:id/download", auth.RequirePermission(permissionProvider, "fiscal:read"), fiscalHandler.DownloadReport)

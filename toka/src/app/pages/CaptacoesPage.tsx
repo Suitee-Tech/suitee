@@ -7,6 +7,7 @@ import { useAuth } from "../context/AuthContext";
 import { CaptacaoWizard } from "../components/CaptacaoWizard";
 import { Can } from "../../lib/permissions/Can";
 import { EmptyState } from "../components/ui/EmptyState";
+import { Button } from "../components/ui/button";
 
 /**
  * Phase 6.3 — CaptacoesPage
@@ -111,12 +112,9 @@ export function CaptacoesPage() {
               </button>
             </div>
             <Can permission="properties:capture">
-              <button
-                onClick={() => setWizardOpen(true)}
-                className="flex items-center gap-2 px-4 py-2 bg-primary-600 text-white text-sm font-medium rounded-lg hover:bg-primary-700 transition-colors shadow-sm"
-              >
+              <Button onClick={() => setWizardOpen(true)}>
                 <Plus className="w-4 h-4" /> Iniciar Captação
-              </button>
+              </Button>
             </Can>
           </div>
         </div>

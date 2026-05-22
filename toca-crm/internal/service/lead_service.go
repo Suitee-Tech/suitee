@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/jmoiron/sqlx"
+	"github.com/oginoino/toca/pkg/audit"
 	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/events/contracts"
@@ -19,6 +20,7 @@ import (
 	pkgvalidation "github.com/oginoino/toca/pkg/validation"
 	"github.com/oginoino/toca/toca-crm/internal/domain/broker"
 	"github.com/oginoino/toca/toca-crm/internal/domain/lead"
+	"github.com/oginoino/toca/toca-crm/internal/repository"
 )
 
 // LeadCreatedEvent is published when a new lead is created
@@ -64,7 +66,41 @@ type LeadService struct {
 	eventBus     events.EventBus
 	db           *database.PostgresDB // NOVO
 
+	// propertyClient é wirado via WithPropertyClient — opcional, usado
+	// apenas pelo MatchProperties (#415). Quando nil, o handler de
+	// matched-properties responde "lookup client not configured" e a
+	// rota continua respondendo 500 com mensagem clara.
+	propertyClient propertyLookup
+
+	// crossRepo reads core.partnerships to resolve which partner companies
+	// the caller shares leads with. Wired via WithCrossRepo — optional; when
+	// nil, SharedLeadsForCompany returns an error instead of panicking.
+	crossRepo crossPartnershipLookup
+
 	bootstrapping map[string]bool // tenantID -> running
+}
+
+// crossPartnershipLookup is the subset of repository.CrossTenantRepository the
+// lead service needs. Declared as an interface here so tests can inject a fake
+// without importing the repository package.
+type crossPartnershipLookup interface {
+	ActivePartnershipsForCompany(ctx context.Context, companyID string) ([]*repository.PartnershipSharing, error)
+}
+
+// WithCrossRepo wires the cross-schema partnership lookup used by
+// SharedLeadsForCompany. Kept as a setter to mirror WithPropertyClient — no
+// init-time cycle and a stub can be injected for tests.
+func (s *LeadService) WithCrossRepo(c crossPartnershipLookup) *LeadService {
+	s.crossRepo = c
+	return s
+}
+
+// WithPropertyClient wires the CoreClient-backed property lookup used
+// by MatchProperties. Kept as a setter to mirror SetCommClient pattern
+// in financial — no init-time cycle and a stub can be injected for tests.
+func (s *LeadService) WithPropertyClient(c propertyLookup) *LeadService {
+	s.propertyClient = c
+	return s
 }
 
 func (s *LeadService) publishAsync(ctx context.Context, evt events.Event) {
@@ -117,6 +153,97 @@ func clientRoleFromPartyRole(role string, dealType string) (lead.ClientRole, boo
 		return lead.ClientRoleTenant, true
 	}
 	return "", false
+}
+
+// HandlePropertyCapturedConvert é o subscriber de property.captured (#409).
+// Quando toca-core registra captação de imóvel com owner_lead_id, promove
+// o lead automaticamente para cliente com role=owner. Sem isso, o gestor
+// tinha que abrir o lead manualmente e clicar "Converter para Cliente" —
+// duplicava trabalho e deixava captações sem cliente vinculado quando
+// esquecido.
+//
+// Idempotente: se o lead já é cliente (IsClient=true) ou já está com
+// status CONVERTED, a função não-op (apenas log). Skip também quando
+// owner_lead_id vazio (auto-captação por broker sem proprietário ainda
+// cadastrado — caso legítimo do BDD J01).
+func (s *LeadService) HandlePropertyCapturedConvert(ctx context.Context, event events.Event) error {
+	payload := event.Payload()
+
+	var p contracts.PropertyCapturedEventPayload
+	switch v := payload.(type) {
+	case contracts.PropertyCapturedEventPayload:
+		p = v
+	case map[string]interface{}:
+		b, err := json.Marshal(v)
+		if err != nil {
+			return nil
+		}
+		_ = json.Unmarshal(b, &p)
+	default:
+		b, err := json.Marshal(payload)
+		if err != nil {
+			return nil
+		}
+		_ = json.Unmarshal(b, &p)
+	}
+
+	if p.OwnerLeadID == "" || p.PropertyID == "" || p.TenantID == "" {
+		// Sem owner identificado: caso da captação direta por broker.
+		// Frontend pode cadastrar o owner depois e disparar o convert
+		// manualmente via /leads/:id/convert.
+		return nil
+	}
+
+	l, err := s.repo.GetByID(ctx, p.OwnerLeadID)
+	if err != nil || l == nil {
+		// Lead pode não existir ainda (race com o cadastro) ou ter sido
+		// deletado. Não falha o handler — RabbitMQ acabaria re-entregando
+		// indefinidamente.
+		log.Printf("WARN: HandlePropertyCapturedConvert: owner lead %s not found for property %s: %v",
+			p.OwnerLeadID, p.PropertyID, err)
+		return nil
+	}
+
+	// Already client? Pode ter sido convertido manualmente ou por outro
+	// path (contract.signed). Idempotência: pula sem erro.
+	if l.IsClient || l.Status == lead.LeadStatusConverted {
+		return nil
+	}
+
+	// Lead pode ter sido criado sem tenant_id (caso legacy do J01) — usa
+	// o tenant do evento para garantir consistência.
+	if l.TenantID == "" && p.TenantID != "" {
+		l.TenantID = p.TenantID
+	}
+
+	// Persistir a vinculação captação→imóvel no lead para que o histórico
+	// futuro saiba qual property motivou a conversão.
+	l.CaptacaoPropertyID = p.PropertyID
+	l.ConvertToClient(lead.ClientRoleOwner, "")
+
+	if err := s.Update(ctx, l); err != nil {
+		// Erro de update propaga para o broker retentar — distinct do
+		// "lead não existe" acima que é terminal.
+		return fmt.Errorf("HandlePropertyCapturedConvert: update lead %s: %w", l.ID, err)
+	}
+
+	audit.Record(ctx, audit.Entry{
+		Action:     "lead.converted_to_client",
+		EntityType: "lead",
+		EntityID:   l.ID,
+		After: map[string]any{
+			"status":      string(l.Status),
+			"is_client":   true,
+			"role":        string(lead.ClientRoleOwner),
+			"property_id": p.PropertyID,
+		},
+		Metadata: map[string]any{
+			"source":            "property.captured",
+			"capturing_brokers": p.CapturingBrokerIDs,
+		},
+	})
+
+	return nil
 }
 
 func (s *LeadService) HandleDealContractSignedConvert(ctx context.Context, event events.Event) error {
@@ -182,9 +309,28 @@ func (s *LeadService) Create(ctx context.Context, l *lead.Lead) error {
 		}
 		l.Phone = normalized
 	}
+	// recordLeadCreatedAudit é fechado por path do método (outbox vs direto).
+	// Mantém o audit fora da TX para não bloquear o commit caso o INSERT em
+	// audit.events demore — Record() é fire-and-forget e a falha é loggada.
+	recordLeadCreatedAudit := func() {
+		audit.Record(ctx, audit.Entry{
+			Action:     "lead.created",
+			EntityType: "lead",
+			EntityID:   l.ID,
+			After: audit.Snapshot(l,
+				"id", "tenant_id", "name", "email", "phone",
+				"status", "source", "role", "assigned_broker_id",
+			),
+			Metadata: map[string]any{
+				"source":   string(l.Source),
+				"role":     string(l.Role),
+				"assigned": l.AssignedBrokerID != "",
+			},
+		})
+	}
 	_, useOutbox := s.eventBus.(*events.RabbitMQEventBus)
 	if useOutbox && s.db != nil {
-		return s.db.RunInTx(ctx, func(tx *sqlx.Tx) error {
+		if err := s.db.RunInTx(ctx, func(tx *sqlx.Tx) error {
 			if l.ID == "" {
 				return fmt.Errorf("lead ID is required")
 			}
@@ -258,7 +404,11 @@ func (s *LeadService) Create(ctx context.Context, l *lead.Lead) error {
 			}
 
 			return nil
-		})
+		}); err != nil {
+			return err
+		}
+		recordLeadCreatedAudit()
+		return nil
 	}
 
 	if err := s.repo.Create(ctx, l); err != nil {
@@ -277,12 +427,64 @@ func (s *LeadService) Create(ctx context.Context, l *lead.Lead) error {
 		Timestamp:        time.Now(),
 	}
 	s.publishAsync(ctx, evt)
+	recordLeadCreatedAudit()
 	return nil
 }
 
 func (s *LeadService) GetByID(ctx context.Context, id string) (*lead.Lead, error) {
 	return s.repo.GetByID(ctx, id)
 }
+
+// RegisterFirstContact — corretor marca o primeiro contato com o lead.
+// Idempotente: chamadas subsequentes não sobrescrevem o timestamp.
+// Status transita para CONTACTED quando ainda em NEW/PENDING_ACCEPTANCE.
+// Issue #427.
+//
+// Retorna (lead, true) quando registrou pela primeira vez, (lead, false)
+// quando já estava registrado (caller usa pra decidir toast feedback).
+func (s *LeadService) RegisterFirstContact(ctx context.Context, leadID string) (*lead.Lead, bool, error) {
+	l, err := s.repo.GetByID(ctx, leadID)
+	if err != nil {
+		return nil, false, err
+	}
+	if l == nil {
+		return nil, false, fmt.Errorf("lead not found")
+	}
+	now := time.Now()
+	changed := l.MarkFirstContact(now)
+	if !changed {
+		return l, false, nil
+	}
+	if err := s.repo.Update(ctx, l); err != nil {
+		return nil, false, err
+	}
+	// Publish event para downstream — UI atualiza, métricas registram
+	// o lead como "contatado dentro do SLA". Não é fatal se falhar.
+	if s.eventBus != nil {
+		evt := LeadFirstContactRegisteredEvent{
+			LeadID:           l.ID,
+			TenantID:         l.TenantID,
+			AssignedBrokerID: l.AssignedBrokerID,
+			ContactedAt:      now.UTC().Format(time.RFC3339),
+		}
+		s.publishAsync(ctx, evt)
+	}
+	return l, true, nil
+}
+
+// LeadFirstContactRegisteredEvent — disparado quando o corretor marca
+// o primeiro contato. Outros services consomem para zerar contadores
+// de SLA, atualizar dashboards etc.
+type LeadFirstContactRegisteredEvent struct {
+	LeadID           string `json:"lead_id"`
+	TenantID         string `json:"tenant_id"`
+	AssignedBrokerID string `json:"assigned_broker_id,omitempty"`
+	ContactedAt      string `json:"contacted_at"`
+}
+
+func (e LeadFirstContactRegisteredEvent) EventID() string      { return e.LeadID + ":fc_registered" }
+func (e LeadFirstContactRegisteredEvent) Name() string         { return "lead.first_contact_registered" }
+func (e LeadFirstContactRegisteredEvent) Payload() interface{} { return e }
 
 func (s *LeadService) GetByEmail(ctx context.Context, tenantID, email string) (*lead.Lead, error) {
 	return s.repo.GetByEmail(ctx, tenantID, email)
@@ -360,14 +562,56 @@ func (s *LeadService) Patch(ctx context.Context, leadID, tenantID string, expect
 		}
 	}
 
+	// Audit trail (#467). Action específico para mudança de status (mais
+	// importante para forense), senão genérico. Existing pode ser nil se
+	// o lead foi criado em janela de race entre os SELECTs — nesse caso
+	// só registra o After.
+	auditAction := "lead.updated"
+	if existing != nil && existing.Status != updated.Status {
+		auditAction = "lead.status_changed"
+	}
+	auditFields := []string{
+		"name", "email", "phone", "status", "role", "assigned_broker_id",
+	}
+	var beforeSnap map[string]any
+	if existing != nil {
+		beforeSnap = audit.Snapshot(existing, auditFields...)
+	}
+	audit.Record(ctx, audit.Entry{
+		Action:     auditAction,
+		EntityType: "lead",
+		EntityID:   leadID,
+		Before:     beforeSnap,
+		After:      audit.Snapshot(updated, auditFields...),
+		Metadata: map[string]any{
+			"via": "patch",
+		},
+	})
+
 	return updated, ok, nil
 }
 
 func (s *LeadService) Update(ctx context.Context, l *lead.Lead) error {
-	// Get existing lead to detect status changes
+	// Get existing lead to detect status changes + capture before snapshot
+	// para o audit.events. Se a leitura falhar (lead novo ou DB flaky),
+	// seguimos o caminho de update direto — degradação aceitável, o repo
+	// abaixo é a fonte de verdade.
 	existing, err := s.repo.GetByID(ctx, l.ID)
 	if err != nil {
-		return s.repo.Update(ctx, l)
+		if updErr := s.repo.Update(ctx, l); updErr != nil {
+			return updErr
+		}
+		// Sem before disponível — audit registra apenas o estado novo.
+		audit.Record(ctx, audit.Entry{
+			Action:     "lead.updated",
+			EntityType: "lead",
+			EntityID:   l.ID,
+			After: audit.Snapshot(l,
+				"id", "name", "email", "phone", "status", "role",
+				"assigned_broker_id",
+			),
+		})
+		return nil
 	}
 
 	if err := s.repo.Update(ctx, l); err != nil {
@@ -427,6 +671,29 @@ func (s *LeadService) Update(ctx context.Context, l *lead.Lead) error {
 		})
 	}
 
+	// Audit trail (#467). Action específico quando muda status, senão um
+	// genérico lead.updated. Diff é calculado depois para reduzir payload.
+	auditAction := "lead.updated"
+	if existing.Status != l.Status {
+		auditAction = "lead.status_changed"
+	}
+	auditFields := []string{
+		"name", "email", "phone", "status", "role", "assigned_broker_id",
+	}
+	beforeSnap := audit.Snapshot(existing, auditFields...)
+	afterSnap := audit.Snapshot(l, auditFields...)
+	audit.Record(ctx, audit.Entry{
+		Action:     auditAction,
+		EntityType: "lead",
+		EntityID:   l.ID,
+		Before:     beforeSnap,
+		After:      afterSnap,
+		Metadata: map[string]any{
+			"status_changed":     existing.Status != l.Status,
+			"assignment_changed": existing.AssignedBrokerID != l.AssignedBrokerID,
+		},
+	})
+
 	return nil
 }
 
@@ -444,11 +711,153 @@ func leadVisibleFieldsChanged(existing, incoming *lead.Lead) bool {
 }
 
 func (s *LeadService) Delete(ctx context.Context, id string) error {
-	return s.repo.Delete(ctx, id)
+	// Snapshot antes do delete para o audit ter contexto de quem foi
+	// removido — sem isso "lead.deleted" no audit trail seria opaco
+	// (operadora investigando incidente teria que cruzar com backup).
+	var beforeSnap map[string]any
+	if existing, err := s.repo.GetByID(ctx, id); err == nil && existing != nil {
+		beforeSnap = audit.Snapshot(existing,
+			"id", "tenant_id", "name", "email", "phone", "status",
+			"role", "assigned_broker_id",
+		)
+	}
+	if err := s.repo.Delete(ctx, id); err != nil {
+		return err
+	}
+	audit.Record(ctx, audit.Entry{
+		Action:     "lead.deleted",
+		EntityType: "lead",
+		EntityID:   id,
+		Before:     beforeSnap,
+	})
+	return nil
 }
 
 func (s *LeadService) List(ctx context.Context, tenantID string, filter lead.LeadFilter) ([]*lead.Lead, int64, error) {
 	return s.repo.List(ctx, tenantID, filter)
+}
+
+// SharedLead wraps a privacy-projected lead exposed through the partner
+// shared-content feature with the partnership it came from. SourceCompanyID is
+// the counterpart (owner) tenant; SourceCompanyName is best-effort — toca-crm
+// has no cross-company name lookup, so it is left empty (the frontend resolves
+// the label from the company directory it already loads).
+type SharedLead struct {
+	Lead              *lead.Lead `json:"lead"`
+	PartnershipID     string     `json:"partnership_id"`
+	SourceCompanyID   string     `json:"source_company_id"`
+	SourceCompanyName string     `json:"source_company_name,omitempty"`
+}
+
+// SharedLeadsForCompany aggregates the leads shared with the caller across
+// EVERY active partnership that grants the `leads` view scope. For each such
+// partnership it lists the counterpart company's opted-in leads
+// (PartnershipShared=true) and projects each one for partner consumption
+// (LGPD — see lead.ProjectLeadForPartner). A repository error on one
+// partnership's listing aborts the call.
+//
+// Mirrors toca-core PartnershipService.AllSharedPropertiesForCompany.
+func (s *LeadService) SharedLeadsForCompany(ctx context.Context, callerTenantID string) ([]SharedLead, error) {
+	if callerTenantID == "" {
+		return nil, fmt.Errorf("access denied")
+	}
+	if s.crossRepo == nil {
+		return nil, fmt.Errorf("partnership lookup not configured")
+	}
+
+	partnerships, err := s.crossRepo.ActivePartnershipsForCompany(ctx, callerTenantID)
+	if err != nil {
+		return nil, err
+	}
+
+	seen := make(map[string]struct{})
+	out := make([]SharedLead, 0)
+
+	for _, p := range partnerships {
+		if p == nil || p.Status != "active" {
+			continue
+		}
+		if _, dup := seen[p.ID]; dup {
+			continue
+		}
+		seen[p.ID] = struct{}{}
+
+		// Only partnerships that grant the leads/view scope expose leads.
+		if !p.HasPermission("leads", "view") {
+			continue
+		}
+		ownerTenantID := p.Counterpart(callerTenantID)
+		if ownerTenantID == "" {
+			continue
+		}
+
+		leads, err := s.repo.ListSharedForPartner(ctx, ownerTenantID)
+		if err != nil {
+			return nil, err
+		}
+		for _, l := range leads {
+			out = append(out, SharedLead{
+				Lead:            lead.ProjectLeadForPartner(l, p.Sharing.ShareOwnerContact),
+				PartnershipID:   p.ID,
+				SourceCompanyID: ownerTenantID,
+				// SourceCompanyName intentionally empty — see type doc.
+			})
+		}
+	}
+
+	return out, nil
+}
+
+// Disqualify marca o lead como DISQUALIFIED com um motivo obrigatório
+// (#429). Diferente de uma troca de status genérica: registra o motivo
+// no histórico do lead e emite o audit lead.disqualified — o evento que
+// uma investigação de incidente (J10) procura. Idempotente: lead já
+// desqualificado é devolvido sem reprocessar.
+func (s *LeadService) Disqualify(ctx context.Context, leadID, reason, actor string) (*lead.Lead, error) {
+	l, err := s.repo.GetByID(ctx, leadID)
+	if err != nil {
+		return nil, err
+	}
+	if l == nil {
+		return nil, fmt.Errorf("lead not found")
+	}
+	if l.Status == lead.LeadStatusDisqualified {
+		return l, nil // idempotente — já desqualificado
+	}
+
+	oldStatus := l.Status
+	before := audit.Snapshot(l, "id", "name", "status", "assigned_broker_id")
+	l.Status = lead.LeadStatusDisqualified
+	l.AddHistory(lead.LeadActionDisqualified, actor, reason, &oldStatus, &l.Status)
+
+	if err := s.repo.Update(ctx, l); err != nil {
+		return nil, err
+	}
+
+	// Notifica downstream da mudança de status (mesma rota do Update).
+	if s.eventBus != nil {
+		s.publishAsync(ctx, LeadStatusChangedEvent{
+			LeadID:            l.ID,
+			TenantID:          l.TenantID,
+			CustomerAccountID: l.AccountID,
+			OldStatus:         string(oldStatus),
+			NewStatus:         string(l.Status),
+			Timestamp:         time.Now(),
+		})
+	}
+
+	// Audit dedicado: ação lead.disqualified carrega o motivo no
+	// metadata — é o que a timeline de incidente do /audit-trail mostra.
+	audit.Record(ctx, audit.Entry{
+		Action:     "lead.disqualified",
+		EntityType: "lead",
+		EntityID:   l.ID,
+		Before:     before,
+		After:      audit.Snapshot(l, "id", "name", "status", "assigned_broker_id"),
+		Metadata:   map[string]any{"reason": reason},
+	})
+
+	return l, nil
 }
 
 func (s *LeadService) GetStats(ctx context.Context, tenantID string, brokerID string) (int64, map[string]int64, float64, error) {

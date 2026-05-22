@@ -51,11 +51,14 @@ import { useAuth } from "../context/AuthContext";
 import { useCRM, EsteiraDeal } from "../context/CRMContext";
 import { EsteiraDealModal } from "../components/EsteiraDealModal";
 import { CaptacaoWizard } from "../components/CaptacaoWizard";
+import { SharedBadge } from "../components/SharedBadge";
 import { EmptyState } from "../components/ui/EmptyState";
 import { toast } from "sonner";
 import { ContractStatus } from "../types";
 import { Avatar, AvatarImage, AvatarFallback } from "../components/ui/avatar";
+import { Button } from "../components/ui/button";
 import { ClientContextDrawer } from "../components/ClientContextDrawer";
+import { MatchedPropertiesCard } from "../components/MatchedPropertiesCard";
 import { usePermissionsContext } from "../../lib/permissions/PermissionsContext";
 import { formatPhoneBR, parsePhoneBR } from "../utils/masks";
 import { formatCurrencyBRL0, parseMoneyBR0 } from "../utils/format";
@@ -124,6 +127,11 @@ export function LeadDetails() {
   const [isSaving, setIsSaving] = useState(false);
   const [brokerComboOpen, setBrokerComboOpen] = useState(false);
   const [isClientDrawerOpen, setIsClientDrawerOpen] = useState(false);
+  // Issue #429 — desqualificação de lead (item "Mais ações" + modal).
+  const [isDisqualifyOpen, setIsDisqualifyOpen] = useState(false);
+  const [disqualifyReason, setDisqualifyReason] = useState("Sem renda comprovada");
+  const [disqualifyNote, setDisqualifyNote] = useState("");
+  const [isDisqualifying, setIsDisqualifying] = useState(false);
 
   // Editable structured interest (from ApiLead)
   const [editInterest, setEditInterest] = useState<LeadPropertyInterest>({});
@@ -377,6 +385,29 @@ export function LeadDetails() {
     setIsCreatingDeal(true);
   };
 
+  // Issue #429 — desqualifica o lead com motivo obrigatório. Quando o
+  // motivo é "Outro", usa o texto livre digitado no modal.
+  const handleDisqualify = async () => {
+    if (!id) return;
+    const reason = disqualifyReason === "Outro" ? disqualifyNote.trim() : disqualifyReason;
+    if (!reason) {
+      toast.error("Informe o motivo da desqualificação.");
+      return;
+    }
+    setIsDisqualifying(true);
+    try {
+      await leadService.disqualifyLead(id, reason);
+      setIsDisqualifyOpen(false);
+      setDisqualifyNote("");
+      await fetchLeadDetails();
+      toast.success("Lead desqualificado.");
+    } catch {
+      toast.error("Erro ao desqualificar o lead.");
+    } finally {
+      setIsDisqualifying(false);
+    }
+  };
+
   const handleInviteClient = async () => {
     if (!id || !lead) return;
     try {
@@ -397,8 +428,8 @@ export function LeadDetails() {
     return (
       <div className="flex-1 flex flex-col items-center justify-center bg-muted p-8">
         <AlertCircle className="w-12 h-12 text-muted-foreground/60 mb-4" />
-        <h2 className="text-xl font-bold text-foreground">Lead nao encontrado</h2>
-        <button onClick={() => navigate(-1)} className="mt-4 px-4 py-2 bg-primary-600 text-white rounded-lg">Voltar</button>
+        <h2 className="text-xl font-bold text-foreground">Lead não encontrado</h2>
+        <Button onClick={() => navigate(-1)} className="mt-4">Voltar</Button>
       </div>
     );
   }
@@ -414,9 +445,9 @@ export function LeadDetails() {
       {/* ── Header ────────────────────────────────────────────── */}
       <div className="flex-none px-6 py-4 lg:px-8 border-b border-border bg-card sticky top-0 z-20">
         <div className="flex items-center gap-4 mb-4">
-          <button onClick={() => navigate(-1)} className="p-2 text-muted-foreground hover:bg-muted rounded-lg transition-colors">
+          <Button variant="ghost" size="icon" onClick={() => navigate(-1)}>
             <ArrowLeft className="w-5 h-5" />
-          </button>
+          </Button>
           <div className="flex-1 flex items-center justify-between">
             <div className="flex items-center gap-4">
               <Avatar className="w-12 h-12 border border-border">
@@ -452,6 +483,9 @@ export function LeadDetails() {
                       <UserCheck className="w-3 h-3" /> Cliente
                     </span>
                   )}
+                  {lead.sharedFrom && (
+                    <SharedBadge companyName={lead.sharedFrom.companyName} />
+                  )}
                   {lead.source && (
                     <>
                       <span className="text-muted-foreground/60">|</span>
@@ -468,62 +502,86 @@ export function LeadDetails() {
             <div className="flex items-center gap-2">
               {isEditing ? (
                 <>
-                  <button onClick={handleCancel} className="flex items-center gap-2 px-4 py-2 bg-card border border-border text-foreground text-sm font-bold rounded-lg hover:bg-muted transition-colors shadow-sm">
+                  <Button variant="outline" onClick={handleCancel}>
                     <X className="w-4 h-4" /> Cancelar
-                  </button>
-                  <button onClick={handleSave} className="flex items-center gap-2 px-4 py-2 bg-primary-600 text-white text-sm font-bold rounded-lg hover:bg-primary-700 transition-colors shadow-sm">
+                  </Button>
+                  <Button onClick={handleSave} loading={isSaving} loadingText="Salvando...">
                     <Save className="w-4 h-4" /> Salvar
-                  </button>
+                  </Button>
                 </>
               ) : (
                 <>
-                  <button onClick={() => setIsEditing(true)} className="flex items-center gap-2 px-4 py-2 bg-card border border-border text-foreground text-sm font-bold rounded-lg hover:bg-muted transition-colors shadow-sm">
+                  <Button variant="outline" onClick={() => setIsEditing(true)}>
                     <Edit className="w-4 h-4" /> Editar
-                  </button>
+                  </Button>
                   {/* CTAs primários — "Novo Negócio" sempre visível para permitir múltiplos deals por lead. */}
                   <div className="flex gap-2">
                     {isClient && can('customers:read') && (
-                      <button
+                      <Button
+                        variant="outline"
                         onClick={() => setIsClientDrawerOpen(true)}
-                        className="flex items-center gap-2 px-4 py-2 bg-stage-contract/10 text-stage-contract border border-stage-contract/30 text-sm font-bold rounded-lg hover:bg-stage-contract/15 transition-colors shadow-sm"
+                        className="bg-stage-contract/10 text-stage-contract border-stage-contract/30 hover:bg-stage-contract/15 hover:text-stage-contract"
                       >
                         <User className="w-4 h-4" /> Perfil 360°
-                      </button>
+                      </Button>
                     )}
-                    <button
+                    <Button
+                      variant="outline"
                       onClick={handleInviteClient}
-                      className="flex items-center gap-2 px-4 py-2 bg-status-info-soft text-status-info border border-status-info/30 text-sm font-bold rounded-lg hover:bg-status-info-soft transition-colors shadow-sm"
+                      className="bg-status-info-soft text-status-info border-status-info/30 hover:bg-status-info-soft hover:text-status-info"
                     >
                       <Mail className="w-4 h-4" /> Convidar para Portal
-                    </button>
-                    <button
+                    </Button>
+                    {/* Onda 9 — para um lead compartilhado por parceiro, iniciar
+                        negócio é uma operação de co-corretagem: gated por
+                        `shared_content:operate`. Leads próprios seguem livres. */}
+                    <Button
+                      variant="success"
                       onClick={() => setIsCreatingDeal(true)}
-                      className="flex items-center gap-2 px-4 py-2 bg-status-ok/90 text-white text-sm font-bold rounded-lg hover:bg-status-ok/85 transition-colors shadow-sm"
+                      disabled={!!lead.sharedFrom && !can('shared_content:operate')}
+                      title={
+                        !!lead.sharedFrom && !can('shared_content:operate')
+                          ? 'Sem permissão para operar conteúdo compartilhado'
+                          : undefined
+                      }
                     >
-                      <Briefcase className="w-4 h-4" /> Novo Negocio
-                    </button>
+                      <Briefcase className="w-4 h-4" /> {lead.sharedFrom ? 'Iniciar negócio' : 'Novo Negocio'}
+                    </Button>
                     {/* Menu de mais ações — "Converter Lead" vira ação secundária aqui.
                         A conversão automática deixa de acontecer ao criar deal; o trigger
                         principal de is_client=true passa a ser o contrato assinado. */}
                     {!isClient && (
                       <Popover>
                         <PopoverTrigger asChild>
-                          <button
+                          <Button
+                            variant="outline"
+                            size="icon"
                             aria-label="Mais ações"
-                            className="flex items-center justify-center w-10 h-10 bg-card border border-border text-foreground rounded-lg hover:bg-muted transition-colors shadow-sm"
                           >
                             <MoreVertical className="w-4 h-4" />
-                          </button>
+                          </Button>
                         </PopoverTrigger>
                         <PopoverContent align="end" className="w-64 p-1">
-                          <button
+                          <Button
+                            variant="ghost"
                             onClick={handleConvertToClient}
-                            disabled={isConverting}
-                            className="w-full flex items-center gap-2 px-3 py-2 text-sm text-left rounded-md hover:bg-muted disabled:opacity-50"
+                            loading={isConverting}
+                            loadingText="Convertendo..."
+                            className="w-full justify-start"
                           >
                             <CheckCircle2 className="w-4 h-4 text-status-ok" />
-                            <span>{isConverting ? 'Convertendo...' : 'Marcar como cliente'}</span>
-                          </button>
+                            <span>Marcar como cliente</span>
+                          </Button>
+                          {can('leads:write') && String(lead.status) !== 'DISQUALIFIED' && (
+                            <Button
+                              variant="ghost"
+                              onClick={() => setIsDisqualifyOpen(true)}
+                              className="w-full justify-start text-status-critical hover:text-status-critical"
+                            >
+                              <X className="w-4 h-4" />
+                              <span>Desqualificar lead</span>
+                            </Button>
+                          )}
                         </PopoverContent>
                       </Popover>
                     )}
@@ -578,15 +636,15 @@ export function LeadDetails() {
         {/* ── Tabs ──────────────────────────────────────────────── */}
         <div className="mt-10 flex gap-1 border-b border-border -mb-[1px]">
           {([
-            { key: 'info' as Tab, label: 'Informacoes', icon: User },
+            { key: 'info' as Tab, label: 'Informações', icon: User },
             { key: 'negocios' as Tab, label: `Negócios (${relatedDeals.length})`, icon: Briefcase },
             { key: 'agenda' as Tab, label: `Agenda (${relatedAppointments.length})`, icon: Calendar },
             { key: 'documentos' as Tab, label: `Contratos (${relatedContracts.length})`, icon: FileText },
             // Phase 4.4 — tabs new in this iteration. Hidden when empty so
             // Lead detail of pure buyers/guarantors stays compact.
-            ...(rentals.length > 0 ? [{ key: 'locacoes' as Tab, label: `Locacoes (${rentals.length})`, icon: Home }] : []),
-            ...(charges.length > 0 ? [{ key: 'cobrancas' as Tab, label: `Cobrancas (${charges.length})`, icon: Wallet }] : []),
-            ...(maintenanceTickets.length > 0 ? [{ key: 'tickets' as Tab, label: `Manutencao (${maintenanceTickets.length})`, icon: Wrench }] : []),
+            ...(rentals.length > 0 ? [{ key: 'locacoes' as Tab, label: `Locações (${rentals.length})`, icon: Home }] : []),
+            ...(charges.length > 0 ? [{ key: 'cobrancas' as Tab, label: `Cobranças (${charges.length})`, icon: Wallet }] : []),
+            ...(maintenanceTickets.length > 0 ? [{ key: 'tickets' as Tab, label: `Manutenção (${maintenanceTickets.length})`, icon: Wrench }] : []),
           ]).map(tab => (
             <button
               key={tab.key}
@@ -614,9 +672,9 @@ export function LeadDetails() {
               <div className="lg:col-span-1 space-y-6">
 
                 {/* Broker Assignment */}
-                <Card title="Corretor Responsavel" icon={<Users className="w-5 h-5 text-primary-500" />}>
+                <Card title="Corretor Responsável" icon={<Users className="w-5 h-5 text-primary-500" />}>
                   <div>
-                    <Label>Atribuido para</Label>
+                    <Label>Atribuído para</Label>
                     {isEditing ? (
                       <Popover open={brokerComboOpen} onOpenChange={setBrokerComboOpen}>
                         <PopoverTrigger asChild>
@@ -705,48 +763,66 @@ export function LeadDetails() {
                 </Card>
 
                 {/* Contact Info */}
-                <Card title="Informacoes de Contato" icon={<Mail className="w-5 h-5 text-primary-500" />}>
-                  <div className="space-y-4">
-                    <div>
-                      <Label>E-mail Principal</Label>
-                      {isEditing ? (
-                        <input type="email" value={lead.email} onChange={(e) => setLead({ ...lead, email: e.target.value })}
-                          className="w-full text-sm font-medium text-foreground bg-muted border border-border rounded-lg px-3 py-2 outline-none focus:ring-2 focus:ring-primary-500" />
-                      ) : (
-                        <p className="text-sm font-bold text-foreground">{lead.email}</p>
-                      )}
+                <Card title="Informações de Contato" icon={<Mail className="w-5 h-5 text-primary-500" />}>
+                  {/* Onda 9 — lead compartilhado por parceiro: dados de contato
+                      podem vir em branco por projeção de privacidade. Em vez
+                      de campos vazios, mostramos um aviso explícito. */}
+                  {lead.sharedFrom && !lead.email && !lead.phone ? (
+                    <div className="rounded-xl border border-stage-contract/30 bg-stage-contract/5 p-4">
+                      <p className="text-sm font-bold text-foreground">Contato não compartilhado</p>
+                      <p className="text-xs text-muted-foreground mt-1">
+                        {lead.sharedFrom.companyName} não compartilhou os dados de contato deste
+                        lead. Inicie um negócio de co-corretagem para avançar — a imobiliária
+                        dona será notificada.
+                      </p>
                     </div>
-                    <div>
-                      <Label>Telefone / WhatsApp</Label>
-                      {isEditing ? (
-                        <input type="tel" value={formatPhoneBR(lead.phone)}
-                          onChange={(e) => setLead({ ...lead, phone: parsePhoneBR(e.target.value) })}
-                          className="w-full text-sm font-medium text-foreground bg-muted border border-border rounded-lg px-3 py-2 outline-none focus:ring-2 focus:ring-primary-500" />
-                      ) : (
-                        <p className="text-sm font-bold text-foreground">{formatPhoneBR(lead.phone)}</p>
-                      )}
+                  ) : (
+                    <div className="space-y-4">
+                      <div>
+                        <Label>E-mail Principal</Label>
+                        {isEditing ? (
+                          <input type="email" value={lead.email} onChange={(e) => setLead({ ...lead, email: e.target.value })}
+                            className="w-full text-sm font-medium text-foreground bg-muted border border-border rounded-lg px-3 py-2 outline-none focus:ring-2 focus:ring-primary-500" />
+                        ) : (
+                          <p className="text-sm font-bold text-foreground">{lead.email || 'Não compartilhado'}</p>
+                        )}
+                      </div>
+                      <div>
+                        <Label>Telefone / WhatsApp</Label>
+                        {isEditing ? (
+                          <input type="tel" value={formatPhoneBR(lead.phone)}
+                            onChange={(e) => setLead({ ...lead, phone: parsePhoneBR(e.target.value) })}
+                            className="w-full text-sm font-medium text-foreground bg-muted border border-border rounded-lg px-3 py-2 outline-none focus:ring-2 focus:ring-primary-500" />
+                        ) : (
+                          <p className="text-sm font-bold text-foreground">{lead.phone ? formatPhoneBR(lead.phone) : 'Não compartilhado'}</p>
+                        )}
+                      </div>
+                      <div>
+                        <Label>Fonte / Origem</Label>
+                        {isEditing ? (
+                          <select value={lead.source || ''} onChange={(e) => setLead({ ...lead, source: (e.target.value || undefined) as LeadSource })}
+                            className="w-full text-sm font-medium text-foreground bg-muted border border-border rounded px-3 py-2 outline-none focus:ring-2 focus:ring-primary-500">
+                            <option value="">Selecione</option>
+                            {Object.entries(SOURCE_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+                          </select>
+                        ) : (
+                          <p className="text-sm font-bold text-foreground">{SOURCE_LABELS[lead.source || ''] || 'Nao informado'}</p>
+                        )}
+                      </div>
                     </div>
-                    <div>
-                      <Label>Fonte / Origem</Label>
-                      {isEditing ? (
-                        <select value={lead.source || ''} onChange={(e) => setLead({ ...lead, source: (e.target.value || undefined) as LeadSource })}
-                          className="w-full text-sm font-medium text-foreground bg-muted border border-border rounded px-3 py-2 outline-none focus:ring-2 focus:ring-primary-500">
-                          <option value="">Selecione</option>
-                          {Object.entries(SOURCE_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-                        </select>
-                      ) : (
-                        <p className="text-sm font-bold text-foreground">{SOURCE_LABELS[lead.source || ''] || 'Nao informado'}</p>
-                      )}
-                    </div>
-                  </div>
-                  {!isEditing && (
+                  )}
+                  {!isEditing && !(lead.sharedFrom && !lead.email && !lead.phone) && (
                     <div className="mt-6 flex gap-2">
-                      <button className="flex-1 flex justify-center items-center gap-2 px-4 py-2.5 bg-[#25D366]/10 text-[#075E54] text-sm font-bold rounded-xl hover:bg-[#25D366]/20 transition-colors">
+                      <Button
+                        variant="outline"
+                        disabled={!lead.phone}
+                        className="flex-1 bg-[#25D366]/10 text-[#075E54] border-transparent hover:bg-[#25D366]/20"
+                      >
                         <MessageSquare className="w-4 h-4" /> WhatsApp
-                      </button>
-                      <button className="flex-1 flex justify-center items-center gap-2 px-4 py-2.5 bg-muted text-foreground text-sm font-bold rounded-xl hover:bg-muted transition-colors">
+                      </Button>
+                      <Button variant="secondary" disabled={!lead.phone} className="flex-1">
                         <Phone className="w-4 h-4" /> Ligar
-                      </button>
+                      </Button>
                     </div>
                   )}
                 </Card>
@@ -1038,7 +1114,7 @@ export function LeadDetails() {
                           <FeatureField icon={<Car className="w-4 h-4" />} label="Vagas"
                             value={editInterest.features?.parking} isEditing={isEditing}
                             onChange={(v) => setEditInterest({ ...editInterest, features: { ...editInterest.features, parking: v } })} />
-                          <FeatureField icon={<Maximize2 className="w-4 h-4" />} label="Area Min. (m2)"
+                          <FeatureField icon={<Maximize2 className="w-4 h-4" />} label="Área Mín. (m²)"
                             value={editInterest.features?.area_min} isEditing={isEditing}
                             onChange={(v) => setEditInterest({ ...editInterest, features: { ...editInterest.features, area_min: v } })} />
                         </div>
@@ -1063,7 +1139,7 @@ export function LeadDetails() {
                     {/* Related properties */}
                     {!isEditing && relatedProperties.length > 0 && (
                       <div className="mt-6 pt-4 border-t border-border">
-                        <Label>Imoveis Vinculados / Visitados</Label>
+                        <Label>Imóveis Vinculados / Visitados</Label>
                         <div className="space-y-2 mt-2">
                           {relatedProperties.map(p => (
                             <Link key={p.id} to={`/imoveis/${p.id}`}
@@ -1089,11 +1165,11 @@ export function LeadDetails() {
                   <Card title="Perfil do Inquilino" icon={<Home className="w-5 h-5 text-status-info" />}>
                     <div className="space-y-4">
                       <div>
-                        <Label>Regiao / Bairro Preferido</Label>
+                        <Label>Região / Bairro Preferido</Label>
                         {isEditing ? (
                           <input type="text" value={editInterest.preferred_location || ''}
                             onChange={(e) => setEditInterest({ ...editInterest, preferred_location: e.target.value })}
-                            placeholder="Ex: Proximo ao metro, Zona Sul..."
+                            placeholder="Ex: Próximo ao metrô, Zona Sul..."
                             className="w-full text-sm font-medium text-foreground bg-muted border border-border rounded-lg px-3 py-2 outline-none focus:ring-2 focus:ring-primary-500" />
                         ) : (
                           <p className="text-sm font-bold text-foreground flex items-center gap-1">
@@ -1174,7 +1250,7 @@ export function LeadDetails() {
                           <FeatureField icon={<Car className="w-4 h-4" />} label="Vagas"
                             value={editInterest.features?.parking} isEditing={isEditing}
                             onChange={(v) => setEditInterest({ ...editInterest, features: { ...editInterest.features, parking: v } })} />
-                          <FeatureField icon={<Maximize2 className="w-4 h-4" />} label="Area Min. (m2)"
+                          <FeatureField icon={<Maximize2 className="w-4 h-4" />} label="Área Mín. (m²)"
                             value={editInterest.features?.area_min} isEditing={isEditing}
                             onChange={(v) => setEditInterest({ ...editInterest, features: { ...editInterest.features, area_min: v } })} />
                         </div>
@@ -1199,7 +1275,7 @@ export function LeadDetails() {
                     {/* Related properties */}
                     {!isEditing && relatedProperties.length > 0 && (
                       <div className="mt-6 pt-4 border-t border-border">
-                        <Label>Imoveis Vinculados / Visitados</Label>
+                        <Label>Imóveis Vinculados / Visitados</Label>
                         <div className="space-y-2 mt-2">
                           {relatedProperties.map(p => (
                             <Link key={p.id} to={`/imoveis/${p.id}`}
@@ -1298,13 +1374,23 @@ export function LeadDetails() {
                       )}
                       {apiLead?.last_interaction && (
                         <div>
-                          <Label>Ultima Interacao</Label>
+                          <Label>Última Interação</Label>
                           <p className="text-sm font-bold text-foreground">{fmtDate(apiLead.last_interaction)}</p>
                         </div>
                       )}
                     </div>
                   </Card>
                 )}
+
+                {/* Issue #415 — Sugestões de imóveis baseadas no property_interest
+                    do lead. Só renderiza para roles que buscam imóvel (comprador,
+                    inquilino) e quando o lead tem property_interest no cadastro.
+                    Backend faz scoring e cut-off; aqui só apresentamos. */}
+                {apiLead?.id &&
+                  (apiLead.role === "buyer" || apiLead.role === "tenant") &&
+                  apiLead.property_interest && (
+                    <MatchedPropertiesCard leadId={apiLead.id} compact />
+                  )}
               </div>
 
               {/* ── Right: Activity Timeline ── */}
@@ -1321,18 +1407,21 @@ export function LeadDetails() {
                         placeholder="Registre uma anotacao, ligacao ou visita..."
                         className="w-full h-24 text-sm text-foreground bg-card border border-border rounded-xl p-4 pr-32 focus:ring-2 focus:ring-primary-500 outline-none resize-none shadow-inner"
                       />
-                      <button
-                        disabled={!noteText.trim() || isSubmittingNote}
+                      <Button
+                        size="sm"
+                        disabled={!noteText.trim()}
+                        loading={isSubmittingNote}
+                        loadingText="Salvando..."
                         onClick={handleAddNote}
-                        className="absolute bottom-3 right-3 px-4 py-1.5 bg-primary-600 text-white text-sm font-bold rounded-lg disabled:opacity-50 hover:bg-primary-700 transition-colors"
+                        className="absolute bottom-3 right-3"
                       >
-                        {isSubmittingNote ? 'Salvando...' : 'Salvar Nota'}
-                      </button>
+                        Salvar Nota
+                      </Button>
                     </div>
                   </div>
 
                   <div className="flex-1 p-6 relative bg-card min-h-[300px]">
-                    <div className="absolute left-8 top-6 bottom-6 w-0.5 bg-gradient-to-b from-primary-100 via-slate-100 to-transparent z-0"></div>
+                    <div className="absolute left-8 top-6 bottom-6 w-0.5 bg-gradient-to-b from-primary-100 via-muted to-transparent z-0"></div>
                     <div className="space-y-8 relative z-10">
                       {history.length > 0 ? (
                         history.map((event) => (
@@ -1379,10 +1468,9 @@ export function LeadDetails() {
             <div className="space-y-6">
               <div className="flex items-center justify-between">
                 <h3 className="text-lg font-bold text-foreground">Negócios do Lead</h3>
-                <button onClick={() => setIsCreatingDeal(true)}
-                  className="flex items-center gap-2 px-4 py-2 bg-primary-600 text-white text-sm font-bold rounded-lg hover:bg-primary-700 transition-colors shadow-sm">
+                <Button onClick={() => setIsCreatingDeal(true)}>
                   <Briefcase className="w-4 h-4" /> Novo Negocio
-                </button>
+                </Button>
               </div>
 
               {relatedDeals.length === 0 && (
@@ -1439,7 +1527,7 @@ export function LeadDetails() {
                         <div>
                           <p className="text-sm font-bold text-foreground">{c.property_title || 'Contrato'} - {c.type === 'SALE' || c.type === 'venda' ? 'Venda' : 'Locação'}</p>
                           <p className="text-xs text-muted-foreground mt-1">
-                            {c.status === ContractStatus.ACTIVE ? 'Ativo' : c.status} | {fmt(c.value || 0)} | Inicio: {fmtDate(c.start_date)}
+                            {c.status === ContractStatus.ACTIVE ? 'Ativo' : c.status} | {fmt(c.value || 0)} | Início: {fmtDate(c.start_date)}
                           </p>
                         </div>
                         <span className={clsx(
@@ -1698,6 +1786,56 @@ export function LeadDetails() {
         initialOwnerLeadId={id ?? undefined}
       />
 
+      {/* Issue #429 — Modal de desqualificação de lead */}
+      {isDisqualifyOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
+          onClick={() => { if (!isDisqualifying) setIsDisqualifyOpen(false); }}
+        >
+          <div className="bg-card rounded-2xl shadow-xl w-full max-w-md p-6" onClick={(e) => e.stopPropagation()}>
+            <h3 className="text-lg font-bold text-foreground mb-1">Desqualificar lead</h3>
+            <p className="text-sm text-muted-foreground mb-4">
+              Informe o motivo. O lead será marcado como desqualificado e o motivo fica registrado no histórico.
+            </p>
+            <label className="block text-xs font-semibold text-muted-foreground mb-1">Motivo</label>
+            <select
+              value={disqualifyReason}
+              onChange={(e) => setDisqualifyReason(e.target.value)}
+              className="w-full px-3 py-2 mb-3 bg-card border border-border rounded-lg text-sm text-foreground"
+            >
+              {["Sem renda comprovada", "Sem interesse", "Lead duplicado", "Dados inválidos", "Outro"].map((r) => (
+                <option key={r} value={r}>{r}</option>
+              ))}
+            </select>
+            {disqualifyReason === "Outro" && (
+              <input
+                type="text"
+                value={disqualifyNote}
+                onChange={(e) => setDisqualifyNote(e.target.value)}
+                placeholder="Descreva o motivo"
+                className="w-full px-3 py-2 mb-3 bg-card border border-border rounded-lg text-sm text-foreground"
+              />
+            )}
+            <div className="flex justify-end gap-2 mt-2">
+              <button
+                onClick={() => setIsDisqualifyOpen(false)}
+                disabled={isDisqualifying}
+                className="px-4 py-2 bg-card border border-border text-foreground text-sm font-bold rounded-lg hover:bg-muted disabled:opacity-50 transition-colors"
+              >
+                Cancelar
+              </button>
+              <button
+                onClick={handleDisqualify}
+                disabled={isDisqualifying}
+                className="px-4 py-2 bg-status-critical text-white text-sm font-bold rounded-lg hover:bg-status-critical/90 disabled:opacity-50 transition-colors"
+              >
+                {isDisqualifying ? "Desqualificando..." : "Desqualificar"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* ── Deal Creation Modal ────────────────────────────────── */}
       {isCreatingDeal && (
         <EsteiraDealModal
@@ -1794,11 +1932,11 @@ function DealCard({ deal, properties, roleOfLead, isDuplicate }: {
 }) {
   const property = properties.find(p => p.id === deal.propertyId);
   const stageColors: Record<string, string> = {
-    'Em Negociacao': 'bg-status-info-soft text-status-info',
+    'Em Negociação': 'bg-status-info-soft text-status-info',
     'Proposta': 'bg-status-warning-soft text-status-warning',
-    'Analise': 'bg-stage-contract/10 text-stage-contract',
+    'Análise': 'bg-stage-contract/10 text-stage-contract',
     'Contrato': 'bg-primary-50 text-primary-700',
-    'Concluido': 'bg-status-ok-soft text-status-ok',
+    'Concluído': 'bg-status-ok-soft text-status-ok',
     'Perdido': 'bg-status-critical-soft text-status-critical',
   };
   const roleLabel = (() => {

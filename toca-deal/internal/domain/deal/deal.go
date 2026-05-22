@@ -174,6 +174,15 @@ type Deal struct {
 	// Documentation tab can render a "X de Y obrigatórios aprovados"
 	// badge without re-computing client-side.
 	ChecklistStats *ChecklistStats `json:"checklist_stats,omitempty" bson:"-"`
+
+	// CoBrokering is true when this deal was opened against a resource
+	// (property or lead) SHARED by a partner company — a cross-company
+	// co-brokering deal. Set once at creation; persisted in the deal JSONB.
+	CoBrokering bool `json:"co_brokering,omitempty" bson:"co_brokering,omitempty"`
+	// SourceCompanyID is the tenant that OWNS the shared resource the deal
+	// was started from. Only set when CoBrokering is true. Lets the Esteira
+	// and the financial split identify the owner company.
+	SourceCompanyID string `json:"source_company_id,omitempty" bson:"source_company_id,omitempty"`
 }
 
 type Favorite struct {
@@ -597,6 +606,22 @@ func (d *Deal) AddBrokerParticipation(brokerID string, role BrokerParticipationR
 		Percentage: percentage,
 	})
 	d.UpdatedAt = time.Now()
+}
+
+// IsBrokerSplitLocked reports whether the broker_participations array can
+// still be edited. Issue #420 — locked once the deal reaches CONVERTED
+// (contract.signed already consumed the previous split via the financial
+// pipeline; ver toca-financial/internal/service/event_handler.go #414).
+// CANCELLED also locks for safety — no business value in editing a deal
+// that is no longer in play.
+//
+// Kept on the domain (not the service) so handlers and the frontend's
+// future "Locked" badge agree on the same predicate via the API response.
+func (d *Deal) IsBrokerSplitLocked() bool {
+	if d == nil {
+		return true
+	}
+	return d.Status == StatusConverted || d.Status == StatusCancelled
 }
 
 func (d *Deal) AddDocument(docType DocumentType, description string) {

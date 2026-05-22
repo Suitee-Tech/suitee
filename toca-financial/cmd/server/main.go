@@ -105,16 +105,18 @@ func main() {
 
 	chargeService := service.NewChargeService(chargeRepo, paymentGateway, rentalConfigRepo)
 
-	// Distribuição Programada — co-brokerage splits + franchise royalties.
-	distributionRepo := repository.NewDistributionPostgresRepository(pgDB)
-	royaltyRepo := repository.NewRoyaltyAgreementPostgresRepository(pgDB)
-	distributionService := service.NewDistributionService(distributionRepo, royaltyRepo)
-
 	transferRepo := repository.NewTransferPostgresRepository(pgDB)
 	transferService := service.NewTransferService(transferRepo)
 
 	txRepo := repository.NewTransactionPostgresRepository(pgDB)
 	txService := service.NewTransactionService(txRepo)
+
+	// Cross-company partnership financials — crossRepo reads core.properties
+	// and core.partnerships cross-schema; partnerRoyaltyService persists
+	// franchise royalty payables in financial.partner_royalties.
+	crossRepo := repository.NewCrossPostgresRepository(pgDB)
+	partnerRoyaltyRepo := repository.NewPartnerRoyaltyPostgresRepository(pgDB)
+	partnerRoyaltyService := service.NewPartnerRoyaltyService(partnerRoyaltyRepo)
 
 	// RabbitMQ & Events
 	var eventBus events.EventBus
@@ -142,7 +144,15 @@ func main() {
 			// outbox row land or roll back together. See audit P0.1
 			// follow-up.
 			rentalService := service.NewRentalService(rentalRepo, rb).WithDB(pgDB)
-			contractSignedHandler := service.NewContractSignedEventHandler(nil, chargeService, transferService, txService, rentalConfigService, rentalService, distributionService)
+			// Issue #414 — pass commService so SALE contracts persist
+			// Commission domain entities per broker (PENDING → APPROVED →
+			// PAID lifecycle). RENT keeps the existing ledger-only flow.
+			//
+			// crossRepo + partnerRoyaltyService enable the cross-company
+			// step: when a deal closes on a property captured by a partner
+			// company, the commission is split per the partnership model and
+			// (for franchises) a royalty payable is recorded.
+			contractSignedHandler := service.NewContractSignedEventHandler(nil, chargeService, transferService, txService, rentalConfigService, rentalService, commService, crossRepo, partnerRoyaltyService)
 			if err := rb.SubscribeWithQueue("toca-financial.contract.signed", "contract.signed", contractSignedHandler); err != nil {
 				logger.Error("Failed to subscribe to contract.signed events", "error", err)
 			} else {
@@ -215,6 +225,9 @@ func main() {
 	// contract. Safe to call even when DEAL_SERVICE_URL isn't configured —
 	// the lookup just returns an error and the global default applies.
 	delinquencyService.SetDealClient(clients.NewDealClient())
+	// Wire o DB para o distributed lock (#445). Em deploy multi-pod só
+	// um pod processa cada tick — outros pulam silenciosamente.
+	delinquencyService.WithDB(pgDB)
 	delinquencyService.Start()
 	defer delinquencyService.Stop()
 
@@ -228,12 +241,14 @@ func main() {
 	reminderRuleRepo := repository.NewReminderRulePostgresRepository(pgDB)
 	reminderRuleService := service.NewReminderRuleService(reminderRuleRepo, chargeRepo)
 	reminderRuleService.SetChargeService(chargeService)
+	// Issue #446 — wire the collection repository so the engine pauses
+	// reminders for charges whose Collection já está em NEGOTIATED /
+	// JUDICIAL / GUARANTEE_ACTIVATED. Optional: when nil the engine
+	// behaves exactly like before (covers tenants that ainda não
+	// onboardaram a delinquency engine).
+	reminderRuleService.SetCollectionRepo(collectionRepo)
 	reminderRuleService.Start()
 	defer reminderRuleService.Stop()
-
-	// Distribuição Programada — royalty scheduler.
-	distributionService.Start()
-	defer distributionService.Stop()
 
 	// Setup Router
 	r := routes.SetupRouter(cfg, pgDB, eventBus, delinquencyService)

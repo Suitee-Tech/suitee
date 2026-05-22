@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isValidCnpj, formatCnpj, parseCnpj, formatPhoneBR, parsePhoneBR, formatCep, parseCep, isValidCpf } from "./masks";
+import { isValidCnpj, formatCnpj, parseCnpj, formatPhoneBR, parsePhoneBR, formatCep, parseCep, isValidCpf, formatCpfCnpj, parseCpfCnpj, isValidCpfCnpj } from "./masks";
 
 describe("isValidCnpj", () => {
   it("aceita CNPJs válidos com dígitos verificadores corretos", () => {
@@ -72,6 +72,30 @@ describe("isValidCpf", () => {
   it("rejeita check digits inválidos", () => {
     expect(isValidCpf("529.982.247-26")).toBe(false);
     expect(isValidCpf("111.444.777-30")).toBe(false);
+  });
+});
+
+describe("formatCpfCnpj / parseCpfCnpj / isValidCpfCnpj", () => {
+  it("aplica máscara de CPF até 11 dígitos e de CNPJ a partir daí", () => {
+    expect(formatCpfCnpj("111444777")).toBe("111.444.777");
+    expect(formatCpfCnpj("11144477735")).toBe("111.444.777-35");
+    expect(formatCpfCnpj("112223330001")).toBe("11.222.333/0001");
+    expect(formatCpfCnpj("11222333000181")).toBe("11.222.333/0001-81");
+  });
+
+  it("parseCpfCnpj strip-a não-dígitos e limita em 14", () => {
+    expect(parseCpfCnpj("111.444.777-35")).toBe("11144477735");
+    expect(parseCpfCnpj("11.222.333/0001-81")).toBe("11222333000181");
+    expect(parseCpfCnpj("1122233300018199")).toBe("11222333000181");
+  });
+
+  it("valida como CPF (≤11 dígitos) ou CNPJ (>11) — nunca relaxa", () => {
+    expect(isValidCpfCnpj("111.444.777-35")).toBe(true);
+    expect(isValidCpfCnpj("11.222.333/0001-81")).toBe(true);
+    expect(isValidCpfCnpj("")).toBe(false);
+    expect(isValidCpfCnpj("111.444.777-30")).toBe(false); // CPF DV errado
+    expect(isValidCpfCnpj("12345678000190")).toBe(false); // CNPJ DV errado
+    expect(isValidCpfCnpj("11111111111")).toBe(false); // same-digit
   });
 });
 

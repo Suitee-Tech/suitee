@@ -422,11 +422,13 @@ func (h *ContractHandler) GetSignedFile(c *gin.Context) {
 		return
 	}
 
-	// Prefer the locally-cached copy in MinIO (durable, doesn't depend on
-	// Clicksign URL freshness). Falls back to whatever the Clicksign side
-	// gave us during auto_close when persistence is still catching up.
+	// Always serve the signed PDF from our own storage (MinIO). The raw
+	// Clicksign S3 URL is unusable in the browser — its bucket sends no CORS
+	// header for the app origin and the presigned link expires in ~5 min, so
+	// the PDF viewer fails with a CORS/403 error. EnsureSignedPDFURL
+	// downloads and caches the PDF server-side on first access when needed.
 	if h.docs != nil {
-		if url, err := h.docs.GetSignedFileURL(c.Request.Context(), tenantID, id); err == nil && url != "" {
+		if url, err := h.docs.EnsureSignedPDFURL(c.Request.Context(), tenantID, id); err == nil && url != "" {
 			response.Success(c, "Signed file URL", SignedFileResponse{
 				URL:    url,
 				Source: "minio",
@@ -434,14 +436,6 @@ func (h *ContractHandler) GetSignedFile(c *gin.Context) {
 			})
 			return
 		}
-	}
-	if contractObj.SignedDocumentURL != "" {
-		response.Success(c, "Signed file URL", SignedFileResponse{
-			URL:    contractObj.SignedDocumentURL,
-			Source: "clicksign",
-			Status: string(contractObj.Status),
-		})
-		return
 	}
 	response.NotFound(c, "signed file not available yet")
 }
@@ -510,6 +504,78 @@ func (h *ContractHandler) Terminate(c *gin.Context) {
 	}
 
 	response.Success(c, "Contract terminated", updated)
+}
+
+// PreviewTerminationFee godoc
+// @Summary      Calcular multa de rescisão antecipada (#438)
+// @Description  Aplica a fórmula canônica da Lei 8245/91 Art. 4 — multa
+// @Description  proporcional decrescente: 3 × aluguel × (meses_restantes /
+// @Description  total). Endpoint pensado para o portal cliente preview ANTES
+// @Description  de solicitar encerramento, e para o admin reconciliar o
+// @Description  número que vai aparecer no Terminate. Não muta nada.
+// @Tags         contracts
+// @Produce      json
+// @Security     BearerAuth
+// @Param        id   path  string true  "Contract ID"
+// @Param        date query string false "Data hipotética de encerramento (YYYY-MM-DD). Default = hoje."
+// @Success      200  {object}  response.Response{data=contract.TerminationFeeBreakdown}
+// @Failure      400  {object}  response.Response
+// @Failure      404  {object}  response.Response
+// @Router       /contracts/{id}/termination-fee-preview [get]
+func (h *ContractHandler) PreviewTerminationFee(c *gin.Context) {
+	id := c.Param("id")
+	tenantID, err := context.GetTenantID(c.Request.Context())
+	if err != nil {
+		response.Forbidden(c, "tenant context required")
+		return
+	}
+
+	// Carrega o contrato pra extrair start/end/value. Reusa GetContract
+	// (já tem o gate de "contract not found" + permissão por tenant).
+	ct, err := h.service.GetContract(c.Request.Context(), tenantID, id)
+	if err != nil {
+		response.NotFound(c, err.Error())
+		return
+	}
+	if ct == nil {
+		response.NotFound(c, "contract not found")
+		return
+	}
+
+	// Data hipotética. Default = hoje, hora UTC zerada para que multas
+	// calculadas com a mesma data calendário não variem por timezone do
+	// cliente.
+	terminate := time.Now().UTC()
+	if raw := c.Query("date"); raw != "" {
+		parsed, perr := time.Parse("2006-01-02", raw)
+		if perr != nil {
+			response.ValidationError(c, "date deve ser YYYY-MM-DD: "+perr.Error())
+			return
+		}
+		terminate = parsed
+	}
+
+	// EndDate é ponteiro nullable. Se ausente, a fórmula trata como
+	// open-ended e devolve teto + reason="no_end_date". Não vira erro
+	// HTTP — UI mostra warning.
+	endDate := ct.StartDate
+	if ct.EndDate != nil {
+		endDate = *ct.EndDate
+	}
+
+	breakdown, err := contract.CalculateEarlyTerminationFee(
+		contract.FloatToCents(ct.Value),
+		ct.StartDate,
+		endDate,
+		terminate,
+	)
+	if err != nil {
+		// ErrInvalidTerminationDate é o único caso. Trata como 400.
+		response.ValidationError(c, err.Error())
+		return
+	}
+
+	response.Success(c, "Termination fee calculated", breakdown)
 }
 
 // AmendContractRequest is the wire shape for POST /contracts/:id/amend. All
