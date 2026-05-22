@@ -36,7 +36,6 @@ func (r *financialReportPostgresRepository) ChargeTotals(ctx context.Context, te
 	if to != nil {
 		where = append(where, fmt.Sprintf("(metadata->>'due_date')::timestamptz <= $%d", argN))
 		args = append(args, *to)
-		argN++
 	}
 	query := `
 		SELECT COALESCE(metadata->>'status', ''),
@@ -62,7 +61,6 @@ func (r *financialReportPostgresRepository) WithdrawalTotals(ctx context.Context
 	if to != nil {
 		where = append(where, fmt.Sprintf("created_at <= $%d", argN))
 		args = append(args, *to)
-		argN++
 	}
 	query := `
 		SELECT COALESCE(metadata->>'status', ''),
