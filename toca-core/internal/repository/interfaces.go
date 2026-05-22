@@ -20,7 +20,11 @@ type PropertyRepository interface {
 	// captures. This DELIBERATELY crosses tenant isolation — it must only be
 	// reached through a permission-checked partnership service method, never
 	// from a generic tenant-scoped route.
-	ListSharedForPartner(ctx context.Context, ownerTenantID string) ([]*property.Property, error)
+	//
+	// propertyTypes and regions come from the agreement's SharingConfig and
+	// let the owner company narrow what it exposes — autonomy rules. Empty
+	// slices mean "share all". Regions match city/neighborhood/state.
+	ListSharedForPartner(ctx context.Context, ownerTenantID string, propertyTypes, regions []string) ([]*property.Property, error)
 }
 
 type PartnershipRepository interface {
