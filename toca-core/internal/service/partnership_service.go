@@ -323,7 +323,14 @@ func (s *PartnershipService) SharedPortfolioForPartnership(ctx context.Context, 
 		return nil, errors.New("access denied")
 	}
 
-	props, err := s.propertyRepo.ListSharedForPartner(ctx, ownerTenantID)
+	// The owner company's SharingConfig narrows what it exposes — its
+	// autonomy over the shared portfolio (property types and regions).
+	props, err := s.propertyRepo.ListSharedForPartner(
+		ctx,
+		ownerTenantID,
+		p.SharingConfig.SharedPropertyTypes,
+		p.SharingConfig.SharedRegions,
+	)
 	if err != nil {
 		return nil, err
 	}

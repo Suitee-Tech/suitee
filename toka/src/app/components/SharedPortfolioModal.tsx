@@ -4,6 +4,7 @@ import {
   Bath,
   Bed,
   Building2,
+  Handshake,
   Loader2,
   MapPin,
   RefreshCw,
@@ -14,7 +15,12 @@ import { Sheet, SheetContent, SheetDescription, SheetTitle } from "./ui/sheet";
 import { Button } from "./ui/button";
 import { EmptyState } from "./ui/EmptyState";
 import { PropertyMap } from "./PropertyMap";
-import { partnershipService } from "../services/partnership.service";
+import {
+  partnershipService,
+  type Partnership,
+  type PermissionScope,
+  type AccessLevel,
+} from "../services/partnership.service";
 import { mapPropertyDtoToProperty } from "../lib/properties/mappers";
 import type { Property } from "../data";
 import { formatPropertyAddress } from "../data";
@@ -22,10 +28,13 @@ import { formatPropertyAddress } from "../data";
 /**
  * Phase 6 — visão do portfólio compartilhado por um parceiro.
  *
- * Chama GET /partnerships/:id/shared-portfolio. O backend já aplica a
- * projeção de privacidade (dados do proprietário removidos, endereço
- * reduzido ao bairro, lat/long arredondados a 2 casas) — aqui apenas
- * exibimos a lista + um mapa com pinos aproximados.
+ * Chama GET /partnerships/:id/shared-portfolio. O backend já aplica as
+ * regras do acordo: filtra por tipo/região conforme o SharingConfig da
+ * imobiliária dona (autonomia) e aplica a projeção de privacidade
+ * (dados do proprietário removidos, endereço reduzido ao bairro).
+ *
+ * O painel "Regras do acordo" deixa explícito ao parceiro o que governa
+ * a visualização — autonomia da imobiliária + permissões concedidas.
  */
 
 const BRL = new Intl.NumberFormat("pt-BR", {
@@ -34,13 +43,41 @@ const BRL = new Intl.NumberFormat("pt-BR", {
   maximumFractionDigits: 0,
 });
 
+const TYPE_LABELS: Record<string, string> = {
+  apartment: "Apartamento",
+  house: "Casa",
+  land: "Terreno",
+  commercial: "Comercial",
+};
+
+const SCOPE_LABELS: Record<PermissionScope, string> = {
+  shared_portfolio: "Portfólio compartilhado",
+  leads: "Leads",
+};
+
+const ACCESS_LABELS: Record<AccessLevel, string> = {
+  view: "visualizar",
+  create: "criar",
+  edit: "editar",
+  delete: "excluir",
+};
+
 interface SharedPortfolioModalProps {
-  partnershipId: string;
+  partnership: Partnership;
   partnerName: string;
   onClose: () => void;
 }
 
-export function SharedPortfolioModal({ partnershipId, partnerName, onClose }: SharedPortfolioModalProps) {
+function RuleRow({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="flex items-baseline justify-between gap-3">
+      <span className="text-xs text-muted-foreground shrink-0">{label}</span>
+      <span className="text-xs font-medium text-foreground text-right">{value}</span>
+    </div>
+  );
+}
+
+export function SharedPortfolioModal({ partnership, partnerName, onClose }: SharedPortfolioModalProps) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [properties, setProperties] = useState<Property[]>([]);
@@ -49,7 +86,7 @@ export function SharedPortfolioModal({ partnershipId, partnerName, onClose }: Sh
     setLoading(true);
     setError(null);
     try {
-      const dtos = await partnershipService.getSharedPortfolio(partnershipId);
+      const dtos = await partnershipService.getSharedPortfolio(partnership.id);
       setProperties(Array.isArray(dtos) ? dtos.map(mapPropertyDtoToProperty) : []);
     } catch (err: any) {
       setError(err?.response?.data?.message ?? "Não foi possível carregar o portfólio compartilhado.");
@@ -61,7 +98,12 @@ export function SharedPortfolioModal({ partnershipId, partnerName, onClose }: Sh
   useEffect(() => {
     load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [partnershipId]);
+  }, [partnership.id]);
+
+  const sharing = partnership.sharing_config;
+  const sharedTypes = sharing?.shared_property_types ?? [];
+  const sharedRegions = sharing?.shared_regions ?? [];
+  const permissions = partnership.permissions ?? [];
 
   const hasProperties = properties.length > 0;
   const located = useMemo(
@@ -88,6 +130,37 @@ export function SharedPortfolioModal({ partnershipId, partnerName, onClose }: Sh
         </div>
 
         <div className="flex-1 overflow-y-auto p-6 space-y-5">
+          {/* Regras do acordo — o que a imobiliária parceira decidiu expor */}
+          <div className="rounded-xl border border-border bg-card p-4 space-y-2.5">
+            <p className="text-xs font-bold text-muted-foreground uppercase tracking-wider flex items-center gap-1.5">
+              <Handshake className="w-3.5 h-3.5" /> Regras do acordo
+            </p>
+            <RuleRow
+              label="Tipos compartilhados"
+              value={sharedTypes.length ? sharedTypes.map((t) => TYPE_LABELS[t] ?? t).join(", ") : "Todos os tipos"}
+            />
+            <RuleRow
+              label="Regiões"
+              value={sharedRegions.length ? sharedRegions.join(", ") : "Todas as regiões"}
+            />
+            <RuleRow
+              label="Contato do proprietário"
+              value={sharing?.share_owner_contact ? "Visível ao parceiro" : "Oculto por privacidade"}
+            />
+            <RuleRow
+              label="Co-corretagem"
+              value={sharing?.allow_co_brokering ? "Permitida" : "Não permitida"}
+            />
+            <RuleRow
+              label="Permissões concedidas"
+              value={
+                permissions.length
+                  ? permissions.map((p) => `${SCOPE_LABELS[p.scope] ?? p.scope} (${ACCESS_LABELS[p.access_level] ?? p.access_level})`).join(" · ")
+                  : "—"
+              }
+            />
+          </div>
+
           {/* Aviso de privacidade */}
           <div className="flex items-start gap-2.5 p-3 rounded-xl bg-primary-50 border border-primary-100">
             <ShieldCheck className="w-4 h-4 text-primary-700 shrink-0 mt-0.5" />
@@ -118,7 +191,7 @@ export function SharedPortfolioModal({ partnershipId, partnerName, onClose }: Sh
             <EmptyState
               icon={Building2}
               title="Nenhum imóvel compartilhado"
-              message="Este parceiro ainda não compartilhou imóveis no portfólio."
+              message="Nenhum imóvel deste parceiro atende às regras de compartilhamento do acordo."
               className="border-none bg-transparent"
             />
           ) : (
