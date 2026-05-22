@@ -10,14 +10,13 @@ import (
 	"github.com/oginoino/toca/pkg/audit"
 	"github.com/oginoino/toca/pkg/clients"
 	"github.com/oginoino/toca/pkg/domain/valueobjects"
-	"github.com/oginoino/toca/toca-financial/internal/domain"
 	"github.com/oginoino/toca/toca-financial/internal/domain/charge"
 	"github.com/oginoino/toca/toca-financial/internal/domain/rental_charge_config"
 )
 
 type ChargeService struct {
 	repo             charge.RepositoryInterface
-	paymentSvc       *PaymentService
+	gateway          AbacatePayGateway
 	rentalConfigRepo rental_charge_config.Repository
 	commClient       chargeNotifier
 	crmClient        chargePartyLookup
@@ -35,8 +34,8 @@ type chargePartyLookup interface {
 	GetLead(ctx context.Context, tenantID, leadID string) (*clients.LeadDTO, error)
 }
 
-func NewChargeService(repo charge.RepositoryInterface, paymentSvc *PaymentService, rentalConfigRepo rental_charge_config.Repository) *ChargeService {
-	return &ChargeService{repo: repo, paymentSvc: paymentSvc, rentalConfigRepo: rentalConfigRepo}
+func NewChargeService(repo charge.RepositoryInterface, gateway AbacatePayGateway, rentalConfigRepo rental_charge_config.Repository) *ChargeService {
+	return &ChargeService{repo: repo, gateway: gateway, rentalConfigRepo: rentalConfigRepo}
 }
 
 // SetCommClient wires the messaging service used by Notify. Nil-safe: when
@@ -69,23 +68,9 @@ func (s *ChargeService) CreateWithSourceEventID(ctx context.Context, sourceEvent
 	c.LeadID = leadID
 	c.SourceEventID = sourceEventID
 
-	// Best-effort Abacatepay payment creation. Same pattern as CreateWithRefs.
-	if s.paymentSvc != nil {
-		req := domain.CreatePaymentRequest{
-			Amount:      int64(amount * 100),
-			Method:      domain.PaymentMethodPix,
-			Description: description,
-			Customer: domain.PaymentCustomer{
-				Name:  tenantPartyID,
-				Email: "tenant@example.com",
-				TaxID: "00000000000",
-			},
-		}
-		if pay, perr := s.paymentSvc.CreatePayment(ctx, tenantID, req); perr == nil && pay != nil {
-			c.PaymentID = pay.TransactionID
-			c.PaymentURL = pay.PaymentURL
-		}
-	}
+	// Best-effort Abacate Pay checkout — a failure is recorded on
+	// charge.PaymentError so the charge still persists for a later retry.
+	_ = s.issueCheckoutForCharge(ctx, c)
 
 	if err := s.repo.Create(ctx, c); err != nil {
 		if errors.Is(err, charge.ErrChargeAlreadyExists) {
@@ -134,25 +119,9 @@ func (s *ChargeService) CreateWithRefs(ctx context.Context, contractID, dealID, 
 	c.DealID = dealID
 	c.LeadID = leadID
 
-	// Create Payment in AbacatePay automatically
-	req := domain.CreatePaymentRequest{
-		Amount:      int64(amount * 100),     // convert to cents
-		Method:      domain.PaymentMethodPix, // default to PIX
-		Description: description,
-		Customer: domain.PaymentCustomer{
-			Name:  tenantPartyID,        // Mock: usually you'd fetch real tenant details
-			Email: "tenant@example.com", // Mock
-			TaxID: "00000000000",        // Mock
-		},
-	}
-
-	if s.paymentSvc != nil {
-		pay, err := s.paymentSvc.CreatePayment(ctx, tenantID, req)
-		if err == nil && pay != nil {
-			c.PaymentID = pay.TransactionID
-			c.PaymentURL = pay.PaymentURL
-		}
-	}
+	// Best-effort Abacate Pay checkout — a failure is recorded on
+	// charge.PaymentError so the charge still persists for a later retry.
+	_ = s.issueCheckoutForCharge(ctx, c)
 
 	if err := s.repo.Create(ctx, c); err != nil {
 		return nil, err
@@ -181,23 +150,9 @@ func (s *ChargeService) CreateBatch(ctx context.Context, charges []*charge.Charg
 			continue
 		}
 
-		if s.paymentSvc != nil && c.PaymentID == "" {
-			req := domain.CreatePaymentRequest{
-				Amount:      c.TotalAmount.Cents(),
-				Method:      domain.PaymentMethodPix,
-				Description: c.Description,
-				Customer: domain.PaymentCustomer{
-					Name:  c.TenantPartyID,
-					Email: "tenant@example.com",
-					TaxID: "00000000000",
-				},
-			}
-
-			pay, err := s.paymentSvc.CreatePayment(ctx, c.TenantID, req)
-			if err == nil && pay != nil {
-				c.PaymentID = pay.TransactionID
-				c.PaymentURL = pay.PaymentURL
-			}
+		if c.PaymentID == "" {
+			// Best-effort Abacate Pay checkout; PaymentError captures failures.
+			_ = s.issueCheckoutForCharge(ctx, c)
 		}
 
 		if err := s.repo.Create(ctx, c); err != nil {
