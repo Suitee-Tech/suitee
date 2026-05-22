@@ -1,5 +1,9 @@
 filippo.io/edwards25519 v1.1.0 h1:FNf4tywRC1HmFuKW5xopWpigGjJKiJSV0Cqo0cJWDaA=
 filippo.io/edwards25519 v1.1.0/go.mod h1:BxyFTGdWcka3PhytdK4V28tE5sGfRvvvRV7EaN4VDT4=
+github.com/AbacatePay/abacatepay-go-sdk v1.0.1-0.20260129160913-2afab81f0aef h1:v07lFaW4gxLnRXNIvBIcfyJJX7ML7JXvWN1lZ4rvDt8=
+github.com/AbacatePay/abacatepay-go-sdk v1.0.1-0.20260129160913-2afab81f0aef/go.mod h1:vJbuk+NlD5IvCV7+9VhNmXpL4YVyCMF1BgODSVJVsrs=
+github.com/AbacatePay/go-types v1.0.2 h1:9StQmWlPSMPs5I4aPidpRuolavBJx/4ewvFRRdRAWpc=
+github.com/AbacatePay/go-types v1.0.2/go.mod h1:ym+D+yWLkZ2Pf1c16JEoRTWUpVrF4tHw/N1ZSxuEYLQ=
 github.com/KyleBanks/depth v1.2.1 h1:5h8fQADFrWtarTdtDudMmGsC7GPbOAu6RVB3ffsVFHc=
 github.com/KyleBanks/depth v1.2.1/go.mod h1:jzSb9d0L43HxTQfT+oSA1EEp2q+ne2uh6XgeJcm8brE=
 github.com/MicahParks/keyfunc/v2 v2.1.0 h1:6ZXKb9Rp6qp1bDbJefnG7cTH8yMN1IC/4nf+GVjO99k=

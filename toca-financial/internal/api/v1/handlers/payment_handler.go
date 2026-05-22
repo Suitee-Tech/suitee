@@ -134,28 +134,3 @@ func (h *PaymentHandler) CancelPayment(c *gin.Context) {
 
 	c.Status(http.StatusNoContent)
 }
-
-// Webhook godoc
-// @Summary AbacatePay Webhook
-// @Description Receives webhook events from AbacatePay
-// @Tags Payments
-// @Accept json
-// @Produce json
-// @Param payload body domain.WebhookPayload true "Webhook Payload"
-// @Success 200
-// @Router /webhooks/abacatepay [post]
-func (h *PaymentHandler) Webhook(c *gin.Context) {
-	var payload domain.WebhookPayload
-	if !validation.BindJSON(c, &payload) {
-		return
-	}
-
-	err := h.service.ProcessWebhook(c.Request.Context(), payload)
-	if err != nil {
-		// Log the error but return 200 to acknowledge receipt (or 500 to let them retry)
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to process webhook"})
-		return
-	}
-
-	c.Status(http.StatusOK)
-}

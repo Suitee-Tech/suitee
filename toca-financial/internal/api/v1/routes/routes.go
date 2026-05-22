@@ -14,6 +14,7 @@ import (
 	"github.com/oginoino/toca/pkg/metrics"
 	"github.com/oginoino/toca/pkg/validation"
 	_ "github.com/oginoino/toca/toca-financial/docs"
+	"github.com/oginoino/toca/toca-financial/internal/abacate"
 	"github.com/oginoino/toca/toca-financial/internal/api/v1/handlers"
 	"github.com/oginoino/toca/toca-financial/internal/repository"
 	"github.com/oginoino/toca/toca-financial/internal/service"
@@ -65,21 +66,70 @@ func SetupRouter(
 	txHandler := handlers.NewTransactionHandler(txService)
 
 	paymentRepo := repository.NewPaymentPostgresRepository(pgDB)
-	abacatePayClient := service.NewAbacatePayClient(os.Getenv("PAYMENT_GATEWAY_API_KEY"))
-	paymentService := service.NewPaymentService(paymentRepo, abacatePayClient)
+	abacateClient, abacateErr := abacate.New(os.Getenv("PAYMENT_GATEWAY_API_KEY"))
+	if abacateErr != nil {
+		logger.Error("Failed to initialize Abacate Pay client", map[string]interface{}{"error": abacateErr.Error()})
+	}
+	// A typed-nil *abacate.Client would defeat the gateway nil-checks inside
+	// the services, so only assign the interfaces when the client is real.
+	var paymentGateway service.AbacatePayGateway
+	var payoutGateway service.PayoutGateway
+	var subscriptionGateway service.SubscriptionGateway
+	if abacateClient != nil {
+		paymentGateway = abacateClient
+		payoutGateway = abacateClient
+		subscriptionGateway = abacateClient
+	}
+	paymentService := service.NewPaymentService(paymentRepo, paymentGateway)
 	paymentHandler := handlers.NewPaymentHandler(paymentService)
+
+	abacateWebhookEventRepo := repository.NewAbacateWebhookEventPostgresRepository(pgDB)
+	abacateWebhookService := service.NewAbacateWebhookService(abacateWebhookEventRepo, paymentService)
+	abacateWebhookHandler := handlers.NewAbacateWebhookHandler(
+		abacateWebhookService,
+		os.Getenv("ABACATEPAY_WEBHOOK_SECRET"),
+		os.Getenv("ABACATEPAY_WEBHOOK_ALLOWED_IPS"),
+	)
+
+	withdrawalRepo := repository.NewWithdrawalPostgresRepository(pgDB)
+	withdrawalService := service.NewWithdrawalService(withdrawalRepo, payoutGateway)
+	withdrawalHandler := handlers.NewWithdrawalHandler(withdrawalService)
+	// Let the Abacate Pay webhook settle payouts (payout.done / payout.failed).
+	abacateWebhookService.SetWithdrawalResolver(withdrawalService)
+
+	// Distribuição Programada — co-brokerage splits + franchise royalties. The
+	// royalty scheduler is started in cmd/server/main.go, not here.
+	distributionRepo := repository.NewDistributionPostgresRepository(pgDB)
+	royaltyRepo := repository.NewRoyaltyAgreementPostgresRepository(pgDB)
+	distributionService := service.NewDistributionService(distributionRepo, royaltyRepo)
+	distributionHandler := handlers.NewDistributionHandler(distributionService)
+
+	// Platform plan subscriptions — status tracked for a soft-warning banner.
+	platformSubRepo := repository.NewPlatformSubscriptionPostgresRepository(pgDB)
+	platformSubService := service.NewPlatformSubscriptionService(platformSubRepo, subscriptionGateway)
+	platformSubHandler := handlers.NewPlatformSubscriptionHandler(platformSubService)
+	// subscription.* webhooks re-sync platform subscription statuses.
+	abacateWebhookService.SetSubscriptionResolver(platformSubService)
+
+	// Consolidated financial reports (read-only aggregates).
+	financialReportRepo := repository.NewFinancialReportPostgresRepository(pgDB)
+	financialReportService := service.NewFinancialReportService(financialReportRepo)
+	financialReportHandler := handlers.NewFinancialReportHandler(financialReportService)
 
 	chargeRepo := repository.NewChargePostgresRepository(pgDB)
 	rentalConfigRepo := repository.NewRentalChargeConfigPostgresRepository(pgDB)
-	rentalConfigService := service.NewRentalChargeConfigService(rentalConfigRepo, chargeRepo, paymentService, clients.NewDealClient())
+	rentalConfigService := service.NewRentalChargeConfigService(rentalConfigRepo, chargeRepo, paymentGateway, clients.NewDealClient())
+	rentalConfigService.SetCrmClient(clients.NewCrmClient())
 	rentalConfigHandler := handlers.NewRentalChargeConfigHandler(rentalConfigService)
 
-	chargeService := service.NewChargeService(chargeRepo, paymentService, rentalConfigRepo)
+	chargeService := service.NewChargeService(chargeRepo, paymentGateway, rentalConfigRepo)
 	// Wire downstream clients for the Notify flow. Both are nil-safe inside
 	// the service, so missing envs degrade gracefully instead of crashing.
 	chargeService.SetCommClient(clients.NewCommClient())
 	chargeService.SetCrmClient(clients.NewCrmClient())
 	chargeHandler := handlers.NewChargeHandler(chargeService)
+	// Let the Abacate Pay webhook reconcile charge payments (billing.paid).
+	abacateWebhookService.SetChargeResolver(chargeService)
 
 	// Phase 5.1 — Rental aggregate + portal-scoped handler. Reuses the same
 	// rentalRepo/service the contract.signed event handler builds; this
@@ -152,6 +202,39 @@ func SetupRouter(
 		commissions.POST("", auth.RequirePermission(permissionProvider, "finance:write"), commHandler.Create)
 		commissions.GET("", auth.RequirePermission(permissionProvider, "finance:read"), commHandler.List)
 		commissions.GET("/:id", auth.RequirePermission(permissionProvider, "finance:read"), commHandler.GetByID)
+	}
+
+	// Distribuição Programada — co-brokerage splits and franchise royalties.
+	// Marking an item paid is a money assertion → finance:approve_transfer.
+	distributions := secured.Group("/distributions")
+	{
+		distributions.GET("", auth.RequirePermission(permissionProvider, "finance:read"), distributionHandler.List)
+		distributions.GET("/:id", auth.RequirePermission(permissionProvider, "finance:read"), distributionHandler.GetByID)
+		distributions.POST("/:id/items/:itemId/pay", auth.RequirePermission(permissionProvider, "finance:approve_transfer"), distributionHandler.PayItem)
+	}
+
+	royaltyAgreements := secured.Group("/royalty-agreements")
+	{
+		royaltyAgreements.POST("", auth.RequirePermission(permissionProvider, "finance:write"), distributionHandler.CreateRoyaltyAgreement)
+		royaltyAgreements.GET("", auth.RequirePermission(permissionProvider, "finance:read"), distributionHandler.ListRoyaltyAgreements)
+		royaltyAgreements.GET("/:id", auth.RequirePermission(permissionProvider, "finance:read"), distributionHandler.GetRoyaltyAgreement)
+		royaltyAgreements.DELETE("/:id", auth.RequirePermission(permissionProvider, "finance:write"), distributionHandler.DeactivateRoyaltyAgreement)
+	}
+
+	// Platform subscription — the GET endpoints power an org-wide warning
+	// banner and are open to any authenticated tenant user (never gate
+	// access); subscribing and syncing require finance:write.
+	platformSub := secured.Group("/platform-subscription")
+	{
+		platformSub.GET("", platformSubHandler.GetStatus)
+		platformSub.GET("/plans", platformSubHandler.ListPlans)
+		platformSub.POST("/subscribe", auth.RequirePermission(permissionProvider, "finance:write"), platformSubHandler.Subscribe)
+		platformSub.POST("/sync", auth.RequirePermission(permissionProvider, "finance:write"), platformSubHandler.Sync)
+	}
+
+	reports := secured.Group("/reports")
+	{
+		reports.GET("/financial/summary", auth.RequirePermission(permissionProvider, "finance:read"), financialReportHandler.Summary)
 	}
 
 	invoices := secured.Group("/invoices")
@@ -235,6 +318,18 @@ func SetupRouter(
 		transfers.GET("/:id/receipt", auth.RequirePermission(permissionProvider, "finance:read"), transferHandler.Receipt)
 	}
 
+	// Agency withdrawals ("saque da imobiliária"). Money movement, so approve
+	// and submit reuse the high-trust finance:approve_transfer permission.
+	withdrawals := secured.Group("/withdrawals")
+	{
+		withdrawals.POST("", auth.RequirePermission(permissionProvider, "finance:write"), withdrawalHandler.Request)
+		withdrawals.GET("", auth.RequirePermission(permissionProvider, "finance:read"), withdrawalHandler.List)
+		withdrawals.GET("/:id", auth.RequirePermission(permissionProvider, "finance:read"), withdrawalHandler.GetByID)
+		withdrawals.POST("/:id/approve", auth.RequirePermission(permissionProvider, "finance:approve_transfer"), withdrawalHandler.Approve)
+		withdrawals.POST("/:id/submit", auth.RequirePermission(permissionProvider, "finance:approve_transfer"), withdrawalHandler.Submit)
+		withdrawals.POST("/:id/cancel", auth.RequirePermission(permissionProvider, "finance:write"), withdrawalHandler.Cancel)
+	}
+
 	collections := secured.Group("/collections")
 	{
 		collections.POST("", auth.RequirePermission(permissionProvider, "charges:write"), collectionHandler.Create)
@@ -272,10 +367,10 @@ func SetupRouter(
 		fiscal.GET("/reports/:id/download", auth.RequirePermission(permissionProvider, "fiscal:read"), fiscalHandler.DownloadReport)
 	}
 
-	// Webhooks (No auth middleware)
+	// Webhooks (No auth middleware — gated by HMAC signature + secret inside the handler)
 	webhooks := r.Group("/api/v1/webhooks")
 	{
-		webhooks.POST("/abacatepay", paymentHandler.Webhook)
+		webhooks.POST("/abacatepay", abacateWebhookHandler.Receive)
 	}
 
 	return r

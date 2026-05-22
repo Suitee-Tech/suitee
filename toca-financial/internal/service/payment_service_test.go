@@ -4,221 +4,165 @@ import (
 	"context"
 	"errors"
 	"testing"
-	"time"
 
 	"github.com/google/uuid"
+	"github.com/oginoino/toca/toca-financial/internal/abacate"
 	"github.com/oginoino/toca/toca-financial/internal/domain"
 	"github.com/oginoino/toca/toca-financial/internal/service"
 )
 
-type MockPaymentRepo struct {
-	payments map[string]*domain.Payment
-	txIndex  map[string]string
+type mockPaymentRepo struct {
+	byID map[string]*domain.Payment
+	byTx map[string]string
 }
 
-func NewMockPaymentRepo() *MockPaymentRepo {
-	return &MockPaymentRepo{
-		payments: make(map[string]*domain.Payment),
-		txIndex:  make(map[string]string),
-	}
+func newMockPaymentRepo() *mockPaymentRepo {
+	return &mockPaymentRepo{byID: map[string]*domain.Payment{}, byTx: map[string]string{}}
 }
 
-func (m *MockPaymentRepo) Create(ctx context.Context, payment *domain.Payment) error {
-	if payment.ID == "" {
-		payment.ID = uuid.New().String()
+func (m *mockPaymentRepo) Create(_ context.Context, p *domain.Payment) error {
+	if p.ID == "" {
+		p.ID = uuid.New().String()
 	}
-	m.payments[payment.ID] = payment
-	m.txIndex[payment.TransactionID] = payment.ID
+	m.byID[p.ID] = p
+	m.byTx[p.TransactionID] = p.ID
 	return nil
 }
 
-func (m *MockPaymentRepo) GetByID(ctx context.Context, tenantID string, id string) (*domain.Payment, error) {
-	if p, ok := m.payments[id]; ok {
+func (m *mockPaymentRepo) GetByID(_ context.Context, _, id string) (*domain.Payment, error) {
+	if p, ok := m.byID[id]; ok {
 		return p, nil
 	}
 	return nil, errors.New("payment not found")
 }
 
-func (m *MockPaymentRepo) GetByTransactionID(ctx context.Context, tenantID, txID string) (*domain.Payment, error) {
-	id, ok := m.txIndex[txID]
-	if !ok {
-		return nil, errors.New("payment not found")
+func (m *mockPaymentRepo) FindByTransactionID(_ context.Context, txID string) (*domain.Payment, error) {
+	if id, ok := m.byTx[txID]; ok {
+		return m.byID[id], nil
 	}
-	return m.GetByID(ctx, tenantID, id)
+	return nil, errors.New("payment not found")
 }
 
-func (m *MockPaymentRepo) FindByTransactionID(ctx context.Context, txID string) (*domain.Payment, error) {
-	id, ok := m.txIndex[txID]
-	if !ok {
-		return nil, errors.New("payment not found")
-	}
-	p, ok := m.payments[id]
-	if !ok {
-		return nil, errors.New("payment not found")
-	}
-	return p, nil
+func (m *mockPaymentRepo) Update(_ context.Context, p *domain.Payment) error {
+	m.byID[p.ID] = p
+	m.byTx[p.TransactionID] = p.ID
+	return nil
 }
 
-func (m *MockPaymentRepo) UpdateStatus(ctx context.Context, tenantID, id string, status domain.PaymentStatus) error {
-	if p, ok := m.payments[id]; ok {
-		p.Status = status
-		p.UpdatedAt = time.Now()
-		return nil
-	}
-	return errors.New("payment not found")
+type mockAbacateGateway struct {
+	checkoutStatus string
+	createErr      error
 }
 
-type MockAbacatePay struct {
-	statusResp *service.BillingStatusResponse
-	createErr  error
-	statusErr  error
-	cancelErr  error
-}
-
-func (m *MockAbacatePay) CreateBilling(ctx context.Context, req service.CreateBillingRequest) (*service.CreateBillingResponse, error) {
+func (m *mockAbacateGateway) CreateProduct(_ context.Context, in abacate.ProductInput) (*abacate.Product, error) {
 	if m.createErr != nil {
 		return nil, m.createErr
 	}
-	return &service.CreateBillingResponse{
-		Data: struct {
-			ID       string `json:"id"`
-			PublicID string `json:"publicId"`
-			URL      string `json:"url"`
-			Status   string `json:"status"`
-		}{
-			ID:       "abacate_123",
-			PublicID: "pub_123",
-			URL:      "https://pay.abacate.com/123",
-			Status:   "PENDING",
-		},
-	}, nil
+	return &abacate.Product{ID: "prod_123", ExternalID: in.ExternalID, Name: in.Name, PriceCents: in.PriceCents, Currency: "BRL"}, nil
 }
 
-func (m *MockAbacatePay) GetBillingStatus(ctx context.Context, billingID string) (*service.BillingStatusResponse, error) {
-	if m.statusErr != nil {
-		return nil, m.statusErr
+func (m *mockAbacateGateway) CreateCheckout(_ context.Context, in abacate.CheckoutInput) (*abacate.Checkout, error) {
+	if m.createErr != nil {
+		return nil, m.createErr
 	}
-	return m.statusResp, nil
+	return &abacate.Checkout{ID: "chk_123", ExternalID: in.ExternalID, URL: "https://pay.abacatepay.com/chk_123", Status: "PENDING"}, nil
 }
 
-func (m *MockAbacatePay) CancelBilling(ctx context.Context, billingID string) error {
-	return m.cancelErr
+func (m *mockAbacateGateway) GetCheckout(_ context.Context, id string) (*abacate.Checkout, error) {
+	status := m.checkoutStatus
+	if status == "" {
+		status = "PENDING"
+	}
+	return &abacate.Checkout{ID: id, Status: status}, nil
 }
 
 func TestPaymentService_CreatePayment(t *testing.T) {
-	repo := NewMockPaymentRepo()
-	gateway := &MockAbacatePay{}
-	svc := service.NewPaymentService(repo, gateway)
+	repo := newMockPaymentRepo()
+	svc := service.NewPaymentService(repo, &mockAbacateGateway{})
 
-	req := domain.CreatePaymentRequest{
+	payment, err := svc.CreatePayment(context.Background(), "tenant_1", domain.CreatePaymentRequest{
 		Amount:      1000,
 		Method:      domain.PaymentMethodPix,
 		Description: "Test Payment",
-		Customer: domain.PaymentCustomer{
-			Name:  "Test User",
-			Email: "test@example.com",
-			TaxID: "12345678901",
-		},
-	}
-
-	payment, err := svc.CreatePayment(context.Background(), "tenant_1", req)
+		Customer:    domain.PaymentCustomer{Name: "Test User", Email: "test@example.com", TaxID: "12345678901"},
+	})
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
 	}
-
-	if payment.TransactionID != "abacate_123" {
-		t.Errorf("expected transaction ID abacate_123, got %s", payment.TransactionID)
+	if payment.TransactionID != "chk_123" {
+		t.Errorf("expected transaction id chk_123, got %s", payment.TransactionID)
+	}
+	if payment.AbacateProductID != "prod_123" {
+		t.Errorf("expected product id prod_123, got %s", payment.AbacateProductID)
+	}
+	if payment.APIVersion != "2" {
+		t.Errorf("expected api version 2, got %s", payment.APIVersion)
 	}
 	if payment.Status != domain.PaymentStatusPending {
 		t.Errorf("expected status PENDING, got %s", payment.Status)
 	}
 }
 
+func TestPaymentService_CreatePayment_GatewayUnavailable(t *testing.T) {
+	svc := service.NewPaymentService(newMockPaymentRepo(), nil)
+	_, err := svc.CreatePayment(context.Background(), "tenant_1", domain.CreatePaymentRequest{
+		Amount:      1000,
+		Method:      domain.PaymentMethodPix,
+		Description: "x",
+		Customer:    domain.PaymentCustomer{Name: "n", Email: "e@e.com", TaxID: "1"},
+	})
+	if err == nil {
+		t.Fatal("expected an error when the gateway is not configured")
+	}
+}
+
 func TestPaymentService_GetPaymentStatus_Syncs(t *testing.T) {
-	repo := NewMockPaymentRepo()
-	gateway := &MockAbacatePay{
-		statusResp: &service.BillingStatusResponse{
-			Data: struct {
-				ID     string `json:"id"`
-				Status string `json:"status"`
-				Amount int64  `json:"amount"`
-			}{
-				ID:     "abacate_123",
-				Status: "PAID",
-				Amount: 1000,
-			},
-		},
-	}
-	svc := service.NewPaymentService(repo, gateway)
+	repo := newMockPaymentRepo()
+	svc := service.NewPaymentService(repo, &mockAbacateGateway{checkoutStatus: "PAID"})
 
-	payment := &domain.Payment{
-		TenantID:      "tenant_1",
-		TransactionID: "abacate_123",
-		Status:        domain.PaymentStatusPending,
-	}
-	_ = repo.Create(context.Background(), payment)
-	id := payment.ID
+	p := &domain.Payment{TenantID: "tenant_1", TransactionID: "chk_123", Status: domain.PaymentStatusPending, APIVersion: "2"}
+	_ = repo.Create(context.Background(), p)
 
-	updated, err := svc.GetPaymentStatus(context.Background(), "tenant_1", id)
+	updated, err := svc.GetPaymentStatus(context.Background(), "tenant_1", p.ID)
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
 	}
-
 	if updated.Status != domain.PaymentStatusPaid {
 		t.Errorf("expected status PAID, got %s", updated.Status)
 	}
 }
 
 func TestPaymentService_CancelPayment(t *testing.T) {
-	repo := NewMockPaymentRepo()
-	gateway := &MockAbacatePay{}
-	svc := service.NewPaymentService(repo, gateway)
+	repo := newMockPaymentRepo()
+	svc := service.NewPaymentService(repo, &mockAbacateGateway{})
 
-	payment := &domain.Payment{
-		TenantID:      "tenant_1",
-		TransactionID: "abacate_123",
-		Status:        domain.PaymentStatusPending,
-	}
-	_ = repo.Create(context.Background(), payment)
-	id := payment.ID
+	p := &domain.Payment{TenantID: "tenant_1", TransactionID: "chk_123", Status: domain.PaymentStatusPending, APIVersion: "2"}
+	_ = repo.Create(context.Background(), p)
 
-	err := svc.CancelPayment(context.Background(), "tenant_1", id)
-	if err != nil {
+	if err := svc.CancelPayment(context.Background(), "tenant_1", p.ID); err != nil {
 		t.Fatalf("expected no error, got %v", err)
 	}
-
-	updated, _ := repo.GetByID(context.Background(), "tenant_1", id)
-	if updated.Status != domain.PaymentStatusCanceled {
-		t.Errorf("expected status CANCELLED, got %s", updated.Status)
+	if p.Status != domain.PaymentStatusCanceled {
+		t.Errorf("expected status CANCELLED, got %s", p.Status)
 	}
 }
 
-func TestPaymentService_ProcessWebhook(t *testing.T) {
-	repo := NewMockPaymentRepo()
-	gateway := &MockAbacatePay{}
-	svc := service.NewPaymentService(repo, gateway)
+func TestPaymentService_MarkPaidByCheckoutID(t *testing.T) {
+	repo := newMockPaymentRepo()
+	svc := service.NewPaymentService(repo, &mockAbacateGateway{})
 
-	payment := &domain.Payment{
-		TenantID:      "tenant_1",
-		TransactionID: "abacate_123",
-		Status:        domain.PaymentStatusPending,
-	}
-	_ = repo.Create(context.Background(), payment)
-	id := payment.ID
+	p := &domain.Payment{TenantID: "tenant_1", TransactionID: "chk_123", Status: domain.PaymentStatusPending, APIVersion: "2"}
+	_ = repo.Create(context.Background(), p)
 
-	payload := domain.WebhookPayload{
-		Event: "billing.paid",
-	}
-	payload.Data.ID = "abacate_123"
-	payload.Data.Status = "PAID"
-
-	err := svc.ProcessWebhook(context.Background(), payload)
-	if err != nil {
+	if err := svc.MarkPaidByCheckoutID(context.Background(), "chk_123"); err != nil {
 		t.Fatalf("expected no error, got %v", err)
 	}
+	if p.Status != domain.PaymentStatusPaid {
+		t.Errorf("expected status PAID, got %s", p.Status)
+	}
 
-	updated, _ := repo.GetByID(context.Background(), "tenant_1", id)
-	if updated.Status != domain.PaymentStatusPaid {
-		t.Errorf("expected status PAID, got %s", updated.Status)
+	// An unknown checkout id is acknowledged without error.
+	if err := svc.MarkPaidByCheckoutID(context.Background(), "chk_unknown"); err != nil {
+		t.Errorf("expected nil for unknown checkout, got %v", err)
 	}
 }
