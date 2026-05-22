@@ -10,10 +10,13 @@ import {
  Plus,
  MoreVertical,
  SlidersHorizontal,
- X
+ X,
+ LayoutGrid,
+ Map as MapIcon
 } from "lucide-react";
 import { useNavigate } from "react-router";
 import { PropertyStatus, formatPropertyAddress } from "../data";
+import { PropertyMap } from "../components/PropertyMap";
 import { clsx } from "clsx";
 import { motion, AnimatePresence } from "motion/react";
 import { ExpandableSidePanel } from "../components/ExpandableSidePanel";
@@ -51,6 +54,7 @@ export function Properties() {
  const [searchQuery, setSearchQuery] = useState("");
  const [showFilters, setShowFilters] = useState(false);
  const [isModalOpen, setIsModalOpen] = useState(false);
+ const [viewMode, setViewMode] = useState<'grid' | 'map'>('grid');
 
  // Advanced filters state
  const [typeFilter, setTypeFilter] = useState<string>("Todos");
@@ -112,6 +116,38 @@ export function Properties() {
  onChange={(e) => setSearchQuery(e.target.value)}
  className="w-full pl-9 pr-4 py-2.5 bg-muted border border-transparent rounded-xl text-sm focus:bg-card focus:border-primary-500 focus:ring-2 focus:ring-primary-200 outline-none transition-all placeholder:text-muted-foreground font-medium"
  />
+ </div>
+
+ {/* Alternância grade / mapa */}
+ <div className="flex items-center bg-muted rounded-xl p-1 shrink-0">
+ <button
+ type="button"
+ onClick={() => setViewMode('grid')}
+ aria-label="Visualização em grade"
+ className={clsx(
+ "flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-bold transition-all",
+ viewMode === 'grid'
+ ? "bg-card text-primary-700 shadow-sm"
+ : "text-muted-foreground hover:text-foreground"
+ )}
+ >
+ <LayoutGrid className="w-4 h-4" />
+ <span className="hidden md:inline">Grade</span>
+ </button>
+ <button
+ type="button"
+ onClick={() => setViewMode('map')}
+ aria-label="Visualização em mapa"
+ className={clsx(
+ "flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-bold transition-all",
+ viewMode === 'map'
+ ? "bg-card text-primary-700 shadow-sm"
+ : "text-muted-foreground hover:text-foreground"
+ )}
+ >
+ <MapIcon className="w-4 h-4" />
+ <span className="hidden md:inline">Mapa</span>
+ </button>
  </div>
 
  <Button
@@ -188,6 +224,12 @@ export function Properties() {
  Adicionar Novo Imóvel
  </Button>
  </div>
+ ) : filteredProperties.length > 0 && viewMode === 'map' ? (
+ <PropertyMap
+ properties={filteredProperties}
+ height={620}
+ onSelectProperty={(p) => navigate(`/imoveis/${p.id}`)}
+ />
  ) : filteredProperties.length > 0 ? (
  <motion.div layout className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-6">
  <AnimatePresence>
