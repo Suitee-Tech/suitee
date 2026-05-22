@@ -84,6 +84,8 @@ type CreateLeadRequest struct {
 	// Captação link
 	CaptacaoPropertyID string `json:"captacao_property_id,omitempty"`
 	OwnerLeadID        string `json:"owner_lead_id,omitempty"`
+	// PartnershipShared opts this lead into the partner shared-content feature.
+	PartnershipShared bool `json:"partnership_shared,omitempty"`
 }
 
 // Create godoc
@@ -135,6 +137,7 @@ func (h *LeadHandler) Create(c *gin.Context) {
 	l.IsClient = req.IsClient
 	l.CaptacaoPropertyID = req.CaptacaoPropertyID
 	l.OwnerLeadID = req.OwnerLeadID
+	l.PartnershipShared = req.PartnershipShared
 	if req.Qualification != nil {
 		l.Qualification = req.Qualification
 	} else {
@@ -167,6 +170,8 @@ type UpdateLeadRequest struct {
 	// Captação fields — updatable so the lead can be linked to a property after creation
 	CaptacaoPropertyID *string `json:"captacao_property_id,omitempty"`
 	OwnerLeadID        *string `json:"owner_lead_id,omitempty"`
+	// PartnershipShared — per-lead opt-in to the partner shared-content feature.
+	PartnershipShared *bool `json:"partnership_shared,omitempty"`
 }
 
 type ConvertToClientRequest struct {
@@ -266,6 +271,41 @@ func (h *LeadHandler) Disqualify(c *gin.Context) {
 	}
 
 	response.Success(c, "Lead desqualificado", l)
+}
+
+// SharedLeads godoc
+// @Summary      List all partner-shared leads
+// @Description  Aggregates the leads shared with the caller across every ACTIVE partnership that grants the leads view scope. Each lead is privacy-projected (LGPD); the response carries the originating partnership id and source company id.
+// @Tags         leads
+// @Accept       json
+// @Produce      json
+// @Security     BearerAuth
+// @Success      200  {object}  response.Response{data=[]service.SharedLead}
+// @Failure      403  {object}  response.Response
+// @Failure      500  {object}  response.Response
+// @Router       /partnerships/shared/leads [get]
+func (h *LeadHandler) SharedLeads(c *gin.Context) {
+	tenantID, err := context.GetTenantID(c.Request.Context())
+	if err != nil || tenantID == "" {
+		accountID, accountErr := context.GetAccountID(c.Request.Context())
+		if accountErr != nil {
+			response.Forbidden(c, "user context required")
+			return
+		}
+		tenantID = accountID
+	}
+
+	leads, err := h.service.SharedLeadsForCompany(c.Request.Context(), tenantID)
+	if err != nil {
+		if err.Error() == "access denied" {
+			response.Forbidden(c, err.Error())
+			return
+		}
+		response.InternalServerError(c, err.Error())
+		return
+	}
+
+	response.Success(c, "Shared leads retrieved successfully", leads)
 }
 
 // formatLeadETag renders a weak ETag combining the monotonic updated_seq with
@@ -394,6 +434,12 @@ func (h *LeadHandler) applyLeadPatch(c *gin.Context) {
 	}
 	if req.Qualification != nil {
 		updates["Qualification"] = req.Qualification
+	}
+	// PartnershipShared is persisted under the lowercase `partnership_shared`
+	// JSONB key (the field carries an explicit json tag), so the jsonb_set
+	// path must use that exact key — not the PascalCase Go field name.
+	if req.PartnershipShared != nil {
+		updates["partnership_shared"] = *req.PartnershipShared
 	}
 
 	expected := parseIfMatchLead(c.GetHeader("If-Match"))
