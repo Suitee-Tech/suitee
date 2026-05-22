@@ -28,8 +28,17 @@ type RentalChargeConfig struct {
 	DefaultDueDay   int
 	MonthlyAmount   int64
 	FirstChargePaid bool
-	CreatedAt       time.Time
-	UpdatedAt       time.Time
+	// AbacateMonthlyProductID is the shared Abacate Pay product backing every
+	// recurring monthly rent charge of this config.
+	AbacateMonthlyProductID string
+	// AbacateFirstProductID is the Abacate Pay product backing the (pro-rata)
+	// first rent charge.
+	AbacateFirstProductID string
+	// MonthlyProductRevision bumps when the rent is readjusted so a freshly
+	// created product gets a unique externalId.
+	MonthlyProductRevision int
+	CreatedAt              time.Time
+	UpdatedAt              time.Time
 }
 
 func New(tenantID, propertyID, contractID, tenantPartyID, ownerID string, startDate, endDate, firstChargeDate time.Time, firstChargeType FirstChargeType, defaultDueDay int, monthlyAmount int64) (*RentalChargeConfig, error) {
