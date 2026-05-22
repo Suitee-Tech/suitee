@@ -174,6 +174,15 @@ type Deal struct {
 	// Documentation tab can render a "X de Y obrigatórios aprovados"
 	// badge without re-computing client-side.
 	ChecklistStats *ChecklistStats `json:"checklist_stats,omitempty" bson:"-"`
+
+	// CoBrokering is true when this deal was opened against a resource
+	// (property or lead) SHARED by a partner company — a cross-company
+	// co-brokering deal. Set once at creation; persisted in the deal JSONB.
+	CoBrokering bool `json:"co_brokering,omitempty" bson:"co_brokering,omitempty"`
+	// SourceCompanyID is the tenant that OWNS the shared resource the deal
+	// was started from. Only set when CoBrokering is true. Lets the Esteira
+	// and the financial split identify the owner company.
+	SourceCompanyID string `json:"source_company_id,omitempty" bson:"source_company_id,omitempty"`
 }
 
 type Favorite struct {
