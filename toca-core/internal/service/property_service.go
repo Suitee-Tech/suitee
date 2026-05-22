@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"time"
@@ -12,6 +13,20 @@ import (
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/events/contracts"
 )
+
+// ErrExclusiveCaptureNotShareable is returned when a save attempts to mark a
+// property with an EXCLUSIVE capture as shared in the partnership portfolio.
+// The two states are mutually exclusive (see plan Phase 1).
+var ErrExclusiveCaptureNotShareable = errors.New("property with exclusive capture cannot be shared in the partnership portfolio")
+
+// validateSharingConsistency rejects a property that is both shared in the
+// partnership portfolio AND has an exclusive capture. Called on create/update.
+func validateSharingConsistency(p *property.Property) error {
+	if p.PartnershipPortfolio && !p.CanSharePartnershipPortfolio() {
+		return ErrExclusiveCaptureNotShareable
+	}
+	return nil
+}
 
 type PropertyService interface {
 	Create(ctx context.Context, p *property.Property) error
@@ -107,6 +122,12 @@ func (s *propertyService) Create(ctx context.Context, p *property.Property) erro
 	}
 	p.TenantID = tenantID
 
+	// An exclusive capture is never shareable in the partnership portfolio —
+	// reject the inconsistent payload with a clear error.
+	if err := validateSharingConsistency(p); err != nil {
+		return err
+	}
+
 	// Phase 1 captação gate: when the create payload already includes
 	// capturing_brokers/owners, every referenced ID must belong to the same
 	// tenant. Without this, a tenant could attach a foreign broker/lead by
@@ -154,6 +175,11 @@ func (s *propertyService) Update(ctx context.Context, p *property.Property) erro
 	// Ensure we are updating a property that belongs to this tenant
 	// Also ensure p.TenantID matches context to prevent moving property to another tenant
 	p.TenantID = tenantID
+
+	// An exclusive capture is never shareable in the partnership portfolio.
+	if err := validateSharingConsistency(p); err != nil {
+		return err
+	}
 
 	if err := s.repo.Update(ctx, p); err != nil {
 		return err

@@ -79,6 +79,10 @@ func main() {
 
 	partnershipRepo := repository.NewPartnershipPostgresRepository(pgDB)
 	partnershipService := service.NewPartnershipService(partnershipRepo)
+	// The shared-portfolio endpoint needs the property repo to list the
+	// counterpart company's properties (cross-tenant, gated by the
+	// partnership permission check inside the service).
+	partnershipService.SetPropertyRepository(propertyRepo)
 
 	companyRepo := repository.NewCompanySettingsPostgresRepository(pgDB)
 	appearanceRepo := repository.NewAppearancePostgresRepository(pgDB)

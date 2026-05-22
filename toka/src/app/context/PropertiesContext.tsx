@@ -117,6 +117,8 @@ export function PropertiesProvider({ children }: { children: ReactNode }) {
             country: property.address.country || "Brasil",
             countryCode: property.address.countryCode || "BR",
             formatted_address: formatPropertyAddress(property.address),
+            latitude: property.address.latitude || undefined,
+            longitude: property.address.longitude || undefined,
           } as any,
           pricing: {
             sale_price: {
@@ -156,6 +158,7 @@ export function PropertiesProvider({ children }: { children: ReactNode }) {
           intermediation_contract_id: property.intermediationContractId,
           available_for: property.availableFor as any,
           partnership_portfolio: property.partnershipPortfolio,
+          capture_exclusivity: property.captureExclusivity || "open",
         };
 
         const response = await propertyService.create(dto);
@@ -217,6 +220,8 @@ export function PropertiesProvider({ children }: { children: ReactNode }) {
                 country: updates.address.country || "Brasil",
                 countryCode: updates.address.countryCode || "BR",
                 formatted_address: formatPropertyAddress(updates.address),
+                latitude: updates.address.latitude || undefined,
+                longitude: updates.address.longitude || undefined,
               } as any)
             : ({
                 street: oldProp.address.street,
@@ -229,6 +234,8 @@ export function PropertiesProvider({ children }: { children: ReactNode }) {
                 postalCode: oldProp.address.postalCode,
                 country: oldProp.address.country || "Brasil",
                 countryCode: oldProp.address.countryCode || "BR",
+                latitude: oldProp.address.latitude || undefined,
+                longitude: oldProp.address.longitude || undefined,
               } as any),
           pricing: {
             sale_price: { current_amount: salePrice, original_amount: salePrice, currency: "BRL" },
@@ -281,6 +288,8 @@ export function PropertiesProvider({ children }: { children: ReactNode }) {
           available_for: updates.availableFor !== undefined ? (updates.availableFor as any) : (oldProp.availableFor as any),
           partnership_portfolio:
             updates.partnershipPortfolio !== undefined ? updates.partnershipPortfolio : oldProp.partnershipPortfolio,
+          capture_exclusivity:
+            updates.captureExclusivity !== undefined ? updates.captureExclusivity : oldProp.captureExclusivity,
         };
 
         await propertyService.update(id, dto);

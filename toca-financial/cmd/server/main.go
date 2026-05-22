@@ -104,6 +104,13 @@ func main() {
 	txRepo := repository.NewTransactionPostgresRepository(pgDB)
 	txService := service.NewTransactionService(txRepo)
 
+	// Cross-company partnership financials — crossRepo reads core.properties
+	// and core.partnerships cross-schema; partnerRoyaltyService persists
+	// franchise royalty payables in financial.partner_royalties.
+	crossRepo := repository.NewCrossPostgresRepository(pgDB)
+	partnerRoyaltyRepo := repository.NewPartnerRoyaltyPostgresRepository(pgDB)
+	partnerRoyaltyService := service.NewPartnerRoyaltyService(partnerRoyaltyRepo)
+
 	// RabbitMQ & Events
 	var eventBus events.EventBus
 	var rb *events.RabbitMQEventBus
@@ -133,7 +140,12 @@ func main() {
 			// Issue #414 — pass commService so SALE contracts persist
 			// Commission domain entities per broker (PENDING → APPROVED →
 			// PAID lifecycle). RENT keeps the existing ledger-only flow.
-			contractSignedHandler := service.NewContractSignedEventHandler(nil, chargeService, transferService, txService, rentalConfigService, rentalService, commService)
+			//
+			// crossRepo + partnerRoyaltyService enable the cross-company
+			// step: when a deal closes on a property captured by a partner
+			// company, the commission is split per the partnership model and
+			// (for franchises) a royalty payable is recorded.
+			contractSignedHandler := service.NewContractSignedEventHandler(nil, chargeService, transferService, txService, rentalConfigService, rentalService, commService, crossRepo, partnerRoyaltyService)
 			if err := rb.SubscribeWithQueue("toca-financial.contract.signed", "contract.signed", contractSignedHandler); err != nil {
 				logger.Error("Failed to subscribe to contract.signed events", "error", err)
 			} else {
