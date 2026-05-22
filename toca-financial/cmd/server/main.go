@@ -19,6 +19,7 @@ import (
 	"github.com/oginoino/toca/pkg/health"
 	"github.com/oginoino/toca/pkg/logger"
 	pkgmw "github.com/oginoino/toca/pkg/middleware"
+	"github.com/oginoino/toca/toca-financial/internal/abacate"
 	"github.com/oginoino/toca/toca-financial/internal/api/v1/routes"
 	"github.com/oginoino/toca/toca-financial/internal/repository"
 	"github.com/oginoino/toca/toca-financial/internal/service"
@@ -81,13 +82,19 @@ func main() {
 	commRepo := repository.NewCommissionPostgresRepository(pgDB)
 	commService := service.NewCommissionService(commRepo)
 
-	paymentRepo := repository.NewPaymentPostgresRepository(pgDB)
-	abacatePayClient := service.NewAbacatePayClient(os.Getenv("PAYMENT_GATEWAY_API_KEY"))
-	paymentService := service.NewPaymentService(paymentRepo, abacatePayClient)
+	abacateClient, abacateErr := abacate.New(os.Getenv("PAYMENT_GATEWAY_API_KEY"))
+	if abacateErr != nil {
+		logger.Error("Failed to initialize Abacate Pay client", "error", abacateErr.Error())
+	}
+	var paymentGateway service.AbacatePayGateway
+	if abacateClient != nil {
+		paymentGateway = abacateClient
+	}
 
 	chargeRepo := repository.NewChargePostgresRepository(pgDB)
 	rentalConfigRepo := repository.NewRentalChargeConfigPostgresRepository(pgDB)
-	rentalConfigService := service.NewRentalChargeConfigService(rentalConfigRepo, chargeRepo, paymentService, clients.NewDealClient())
+	rentalConfigService := service.NewRentalChargeConfigService(rentalConfigRepo, chargeRepo, paymentGateway, clients.NewDealClient())
+	rentalConfigService.SetCrmClient(clients.NewCrmClient())
 
 	// Phase 2.6 — consolidated Rental aggregate. Wired through to the
 	// contract.signed handler so a Rental row is created next to the
@@ -96,7 +103,12 @@ func main() {
 	// exists, so we only declare the repo here.
 	rentalRepo := repository.NewRentalPostgresRepository(pgDB)
 
-	chargeService := service.NewChargeService(chargeRepo, paymentService, rentalConfigRepo)
+	chargeService := service.NewChargeService(chargeRepo, paymentGateway, rentalConfigRepo)
+
+	// Distribuição Programada — co-brokerage splits + franchise royalties.
+	distributionRepo := repository.NewDistributionPostgresRepository(pgDB)
+	royaltyRepo := repository.NewRoyaltyAgreementPostgresRepository(pgDB)
+	distributionService := service.NewDistributionService(distributionRepo, royaltyRepo)
 
 	transferRepo := repository.NewTransferPostgresRepository(pgDB)
 	transferService := service.NewTransferService(transferRepo)
@@ -130,7 +142,7 @@ func main() {
 			// outbox row land or roll back together. See audit P0.1
 			// follow-up.
 			rentalService := service.NewRentalService(rentalRepo, rb).WithDB(pgDB)
-			contractSignedHandler := service.NewContractSignedEventHandler(nil, chargeService, transferService, txService, rentalConfigService, rentalService)
+			contractSignedHandler := service.NewContractSignedEventHandler(nil, chargeService, transferService, txService, rentalConfigService, rentalService, distributionService)
 			if err := rb.SubscribeWithQueue("toca-financial.contract.signed", "contract.signed", contractSignedHandler); err != nil {
 				logger.Error("Failed to subscribe to contract.signed events", "error", err)
 			} else {
@@ -218,6 +230,10 @@ func main() {
 	reminderRuleService.SetChargeService(chargeService)
 	reminderRuleService.Start()
 	defer reminderRuleService.Stop()
+
+	// Distribuição Programada — royalty scheduler.
+	distributionService.Start()
+	defer distributionService.Stop()
 
 	// Setup Router
 	r := routes.SetupRouter(cfg, pgDB, eventBus, delinquencyService)

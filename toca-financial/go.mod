@@ -5,8 +5,12 @@ go 1.25.2
 replace github.com/oginoino/toca/pkg => ../pkg
 
 require (
+	github.com/AbacatePay/abacatepay-go-sdk v1.0.1-0.20260129160913-2afab81f0aef
+	github.com/AbacatePay/go-types v1.0.2
 	github.com/gin-gonic/gin v1.12.0
 	github.com/google/uuid v1.6.0
+	github.com/jmoiron/sqlx v1.4.0
+	github.com/jung-kurt/gofpdf v1.16.2
 	github.com/oginoino/toca/pkg v0.0.0-00010101000000-000000000000
 	github.com/stretchr/testify v1.11.1
 	github.com/swaggo/files v1.0.1
@@ -50,9 +54,7 @@ require (
 	github.com/jackc/pgservicefile v0.0.0-20240606120523-5a60cdf6a761 // indirect
 	github.com/jackc/pgx/v5 v5.9.2 // indirect
 	github.com/jackc/puddle/v2 v2.2.2 // indirect
-	github.com/jmoiron/sqlx v1.4.0 // indirect
 	github.com/json-iterator/go v1.1.12 // indirect
-	github.com/jung-kurt/gofpdf v1.16.2 // indirect
 	github.com/klauspost/cpuid/v2 v2.3.0 // indirect
 	github.com/leodido/go-urn v1.4.0 // indirect
 	github.com/mattn/go-isatty v0.0.20 // indirect
