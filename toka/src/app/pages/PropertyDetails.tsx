@@ -36,7 +36,7 @@ import { Switch } from "../components/ui/switch";
 import { Avatar, AvatarImage, AvatarFallback } from "../components/ui/avatar";
 import { useAuth } from "../context/AuthContext";
 import React from "react";
-import { Carousel, CarouselContent, CarouselItem, CarouselNext, CarouselPrevious } from "../components/ui/carousel";
+import { Carousel, CarouselContent, CarouselItem, CarouselNext, CarouselPrevious, type CarouselApi } from "../components/ui/carousel";
 import { getImgproxyUrl } from "../services/imgproxy";
 import { toGatewayUrl } from "../services/api";
 import { getVideoEmbedUrl } from "../services/video-platform";
@@ -131,6 +131,16 @@ export function PropertyDetails() {
  const [property, setProperty] = useState<Property | null>(originalProperty || null);
  const [activeTab, setActiveTab] = useState<'details' | 'documents' | 'timeline' | 'financial'>('details');
  const [showStatusDropdown, setShowStatusDropdown] = useState(false);
+ const [carouselApi, setCarouselApi] = useState<CarouselApi | undefined>(undefined);
+ const [currentSlide, setCurrentSlide] = useState(0);
+
+ useEffect(() => {
+ if (!carouselApi) return;
+ setCurrentSlide(carouselApi.selectedScrollSnap());
+ const onSelect = () => setCurrentSlide(carouselApi.selectedScrollSnap());
+ carouselApi.on("select", onSelect);
+ return () => { carouselApi.off("select", onSelect); };
+ }, [carouselApi]);
 
  const [openOwnerCombobox, setOpenOwnerCombobox] = useState<Record<string, boolean>>({});
  const [openBrokerCombobox, setOpenBrokerCombobox] = useState<Record<string, boolean>>({});
@@ -350,10 +360,14 @@ export function PropertyDetails() {
  {/* Main Card with Images and Core Info */}
  <div className="bg-card rounded-3xl border border-border shadow-sm overflow-hidden flex flex-col lg:flex-row">
  {/* Gallery */}
+ {(() => {
+ const galleryImages = property.images?.length ? property.images : [{ url: property.image }];
+ const hasMultipleImages = galleryImages.length > 1;
+ return (
  <div className="lg:w-[55%] h-[300px] lg:h-[450px] relative bg-muted group">
- <Carousel opts={{ loop: true }} className="h-full">
+ <Carousel setApi={setCarouselApi} opts={{ loop: true }} className="h-full">
  <CarouselContent className="h-full">
- {(property.images?.length ? property.images : [{ url: property.image }]).map((img, idx) => (
+ {galleryImages.map((img, idx) => (
  <CarouselItem key={`${img.url}-${idx}`} className="h-full">
  <img
  src={getImgproxyUrl(toGatewayUrl(img.url), { width: 1200, height: 720 })}
@@ -363,8 +377,12 @@ export function PropertyDetails() {
  </CarouselItem>
  ))}
  </CarouselContent>
+ {hasMultipleImages && (
+ <>
  <CarouselPrevious className="left-4 top-1/2 -translate-y-1/2" />
  <CarouselNext className="right-4 top-1/2 -translate-y-1/2" />
+ </>
+ )}
  </Carousel>
 
  {/* Phase 9 — overlay legacy (URL-only) substituído por painel inline
@@ -412,16 +430,36 @@ export function PropertyDetails() {
  </div>
 
  <div className="absolute bottom-4 right-4 flex gap-2">
+ {hasMultipleImages && (
  <div className="flex gap-1">
- <img src="https://images.unsplash.com/photo-1631679706909-1844bbd07221?auto=format&fit=crop&w=100&h=100" className="w-10 h-10 rounded-lg object-cover border-2 border-white shadow-sm hidden sm:block" />
- <img src="https://images.unsplash.com/photo-1556912167-f556f1f39fdf?auto=format&fit=crop&w=100&h=100" className="w-10 h-10 rounded-lg object-cover border-2 border-white shadow-sm hidden sm:block" />
+ {galleryImages.slice(0, 3).map((img, i) => (
+ <button
+ key={`thumb-${img.url}-${i}`}
+ type="button"
+ onClick={() => carouselApi?.scrollTo(i)}
+ className={clsx(
+ "w-10 h-10 rounded-lg overflow-hidden border-2 shadow-sm hidden sm:block transition-colors",
+ currentSlide === i ? "border-primary-500" : "border-white hover:border-primary-300"
+ )}
+ aria-label={`Ir para imagem ${i + 1}`}
+ >
+ <img
+ src={getImgproxyUrl(toGatewayUrl(img.url), { width: 100, height: 100 })}
+ alt=""
+ className="w-full h-full object-cover"
+ />
+ </button>
+ ))}
  </div>
+ )}
  <Button variant="secondary" className="bg-card/90 backdrop-blur-md hover:bg-card shadow-sm">
  <ImageIcon className="w-4 h-4" />
- Ver Fotos ({property.images?.length || 1})
+ Ver Fotos ({galleryImages.length})
  </Button>
  </div>
  </div>
+ );
+ })()}
 
  {/* Core Info Details/Edit */}
  <div className="lg:w-[45%] p-6 lg:p-8 flex flex-col justify-center bg-card relative">
