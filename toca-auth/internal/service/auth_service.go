@@ -598,7 +598,11 @@ func (s *AuthService) VerifyOTP(ctx context.Context, contact, code string) (*aut
 	var err error
 
 	if strings.Contains(contact, "@") {
-		sess, err = s.supabaseAuth.VerifyOTP(ctx, "magiclink", contact, "", code)
+		// `type=email` casa com o `email_otp` retornado por
+		// admin/generate_link (issue #559b1114 trocou para "magiclink",
+		// mas esse tipo no /verify procura o token longo da URL, não o
+		// código de 6 dígitos — quebrava a primeira tentativa de OTP).
+		sess, err = s.supabaseAuth.VerifyOTP(ctx, "email", contact, "", code)
 	} else {
 		phone := normalizePhone(contact)
 		sess, err = s.supabaseAuth.VerifyOTP(ctx, "whatsapp", "", phone, code)
