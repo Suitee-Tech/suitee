@@ -47,6 +47,27 @@ export const PortalAuthProvider: React.FC<{ children: React.ReactNode }> = ({ ch
   useEffect(() => {
     const initAuth = async () => {
       try {
+        // Quando o cliente chega via link de convite (e-mail aponta para
+        // /portal/login?email=...), forçamos um logout antes de qualquer
+        // restauração de sessão. Sem isso, a sessão anterior persiste no
+        // mesmo browser (cookie HTTP-only + sessionStorage) e o usuário
+        // entra no perfil do usuário anterior em vez de iniciar um login
+        // limpo com o e-mail que recebeu o convite.
+        if (typeof window !== 'undefined' &&
+          window.location.pathname === '/portal/login' &&
+          new URLSearchParams(window.location.search).has('email')) {
+          try {
+            await portalService.logout();
+          } catch {
+            // best-effort: a chamada pode falhar se o cookie já estiver
+            // inválido — o que importa é o estado final limpo abaixo
+          }
+          setPortalAccessToken(null);
+          setUser(null);
+          setIsAuthenticated(false);
+          return;
+        }
+
         // Silent probe: first load has no in-memory access token, so the
         // interceptor will refresh via the HTTP-only cookie. When there is
         // no valid session (first-time arrival via invite link), we just
