@@ -15,6 +15,7 @@ import (
 	"github.com/oginoino/toca/toca-financial/internal/domain/charge"
 	"github.com/oginoino/toca/toca-financial/internal/domain/commission"
 	"github.com/oginoino/toca/toca-financial/internal/domain/rental_charge_config"
+	"github.com/oginoino/toca/toca-financial/internal/domain/sale_billing_plan"
 	"github.com/oginoino/toca/toca-financial/internal/domain/transaction"
 	"github.com/oginoino/toca/toca-financial/internal/repository"
 )
@@ -60,7 +61,11 @@ func getString(m map[string]interface{}, key string) string {
 // partnership, splits the commission per the partnership CommissionModel and
 // records a franchise royalty. When either is nil, the cross-company step is
 // skipped entirely and the pipeline behaves exactly as before.
-func NewContractSignedEventHandler(pgDB *database.PostgresDB, chargeService *ChargeService, transferService *TransferService, txService *TransactionService, rentalConfigService *RentalChargeConfigService, rentalService *RentalService, commissionService *CommissionService, crossRepo CrossCompanyLookup, partnerRoyaltyService *PartnerRoyaltyService) events.EventHandler {
+// NewContractSignedEventHandler signature: `saleBillingPlanService` (added
+// for the end-to-end billing feature) is optional — when nil the SALE
+// branch falls back to the legacy single "Parcela Inicial / Sinal" charge
+// for backwards compatibility with handlers built before the feature.
+func NewContractSignedEventHandler(pgDB *database.PostgresDB, chargeService *ChargeService, transferService *TransferService, txService *TransactionService, rentalConfigService *RentalChargeConfigService, rentalService *RentalService, commissionService *CommissionService, crossRepo CrossCompanyLookup, partnerRoyaltyService *PartnerRoyaltyService, saleBillingPlanService *SaleBillingPlanService) events.EventHandler {
 	return func(ctx context.Context, event events.Event) error {
 		payloadMap, ok := event.Payload().(map[string]interface{})
 		if !ok {
@@ -160,15 +165,15 @@ func NewContractSignedEventHandler(pgDB *database.PostgresDB, chargeService *Cha
 
 		// Execute as an atomic transaction (simulated for PG pilot)
 		if pgDB != nil {
-			return executeContractLogic(ctx, chargeService, transferService, txService, rentalConfigService, rentalService, commissionService, crossRepo, partnerRoyaltyService, &payload, contractID, dealID, dealType, value, commissionPct, tenantID, customerID, ownerID, propertyID, startDate, endDate)
+			return executeContractLogic(ctx, chargeService, transferService, txService, rentalConfigService, rentalService, commissionService, crossRepo, partnerRoyaltyService, saleBillingPlanService, &payload, contractID, dealID, dealType, value, commissionPct, tenantID, customerID, ownerID, propertyID, startDate, endDate)
 		}
 
 		// For tests without DB
-		return executeContractLogic(ctx, chargeService, transferService, txService, rentalConfigService, rentalService, commissionService, crossRepo, partnerRoyaltyService, &payload, contractID, dealID, dealType, value, commissionPct, tenantID, customerID, ownerID, propertyID, startDate, endDate)
+		return executeContractLogic(ctx, chargeService, transferService, txService, rentalConfigService, rentalService, commissionService, crossRepo, partnerRoyaltyService, saleBillingPlanService, &payload, contractID, dealID, dealType, value, commissionPct, tenantID, customerID, ownerID, propertyID, startDate, endDate)
 	}
 }
 
-func executeContractLogic(txCtx context.Context, chargeService *ChargeService, transferService *TransferService, txService *TransactionService, rentalConfigService *RentalChargeConfigService, rentalService *RentalService, commissionService *CommissionService, crossRepo CrossCompanyLookup, partnerRoyaltyService *PartnerRoyaltyService, payload *contracts.ContractSignedEventPayload, contractID, dealID, dealType string, value, commissionPct float64, tenantID, customerID, ownerID, propertyID string, startDate, endDate time.Time) error {
+func executeContractLogic(txCtx context.Context, chargeService *ChargeService, transferService *TransferService, txService *TransactionService, rentalConfigService *RentalChargeConfigService, rentalService *RentalService, commissionService *CommissionService, crossRepo CrossCompanyLookup, partnerRoyaltyService *PartnerRoyaltyService, saleBillingPlanService *SaleBillingPlanService, payload *contracts.ContractSignedEventPayload, contractID, dealID, dealType string, value, commissionPct float64, tenantID, customerID, ownerID, propertyID string, startDate, endDate time.Time) error {
 	refMonth := time.Now().Format("2006-01")
 	var err error
 
@@ -211,22 +216,41 @@ func executeContractLogic(txCtx context.Context, chargeService *ChargeService, t
 			}
 		}
 	} else {
-		// 1. Generate Charge
-		dueDate := time.Now().Add(5 * 24 * time.Hour) // Due in 5 days
-		chargeType := charge.TypeRent
-		desc := "Aluguel + Encargos"
-		if dealType == "SALE" || dealType == "venda" {
-			chargeType = charge.TypeSale
-			desc = "Parcela Inicial / Sinal"
-		}
-
-		// Use CreateWithRefs so the charge denormalizes deal_id + customer
-		// lead id — this is what enables LeadDetails "Cobranças" to query
-		// `?lead_id=X` and EsteiraDealDetails to show charges per deal
-		// without joining contract→deal.
-		_, err = chargeService.CreateWithRefs(txCtx, contractID, dealID, customerID, customerID, ownerID, propertyID, tenantID, chargeType, desc, refMonth, value, dueDate)
-		if err != nil {
-			return fmt.Errorf("failed to create charge: %v", err)
+		// SALE branch. When the SaleBillingPlanService is wired (default in
+		// production) we pre-generate the entire payment calendar — either
+		// one charge (SINGLE / à vista) or N installments. The plan is
+		// idempotent on (tenant, contract); re-deliveries of contract.signed
+		// don't double-bill thanks to the partial unique index on
+		// source_event_id from migration 20260518120000.
+		//
+		// The fallback (service==nil) preserves the historical "Parcela
+		// Inicial / Sinal" single charge so handlers built before the
+		// feature continue to work end-to-end with no rewiring.
+		if saleBillingPlanService != nil && isSaleDealType(dealType) {
+			totalCents := int64(math.Round(value * 100))
+			dueDate := time.Now().Add(5 * 24 * time.Hour)
+			// Default to SINGLE (à vista) — operators configure
+			// INSTALLMENTS post-signing via PUT /contracts/:id/billing-plan
+			// before the buyer pays.
+			if _, _, err := saleBillingPlanService.CreateAndGenerateCharges(
+				txCtx, tenantID, contractID, dealID, customerID, ownerID, propertyID,
+				sale_billing_plan.ModeSingle, totalCents, 0, totalCents, 1, dueDate, 30,
+				sale_billing_plan.CompositeInput{},
+			); err != nil {
+				return fmt.Errorf("failed to generate sale charges: %v", err)
+			}
+		} else {
+			// Legacy fallback: single charge, no SaleBillingPlan wired.
+			dueDate := time.Now().Add(5 * 24 * time.Hour)
+			chargeType := charge.TypeRent
+			desc := "Aluguel + Encargos"
+			if isSaleDealType(dealType) {
+				chargeType = charge.TypeSale
+				desc = "Parcela Inicial / Sinal"
+			}
+			if _, err := chargeService.CreateWithRefs(txCtx, contractID, dealID, customerID, customerID, ownerID, propertyID, tenantID, chargeType, desc, refMonth, value, dueDate); err != nil {
+				return fmt.Errorf("failed to create charge: %v", err)
+			}
 		}
 	}
 
@@ -541,7 +565,13 @@ func NewDealEventHandler(commService *CommissionService) events.EventHandler {
 	}
 }
 
-func NewInvoicePaidEventHandler(commService *CommissionService) events.EventHandler {
+// NewInvoicePaidEventHandler reacts to a charge.paid / invoice.paid event.
+// It (a) marks the associated Commission rows paid via the existing
+// commService.PayByDealID and (b) when payoutOrchestration is wired,
+// materializes payout_orders for the operator to triage. Both legs are
+// best-effort: a failure in one does not abort the other so the audit
+// trail stays as complete as possible.
+func NewInvoicePaidEventHandler(commService *CommissionService, payoutOrchestration *PayoutOrchestrationService) events.EventHandler {
 	return func(ctx context.Context, event events.Event) error {
 		payloadMap, ok := event.Payload().(map[string]interface{})
 		if !ok {
@@ -550,10 +580,21 @@ func NewInvoicePaidEventHandler(commService *CommissionService) events.EventHand
 
 		tenantID := getString(payloadMap, "tenant_id")
 		referenceID := getString(payloadMap, "reference_id")
-		if tenantID == "" || referenceID == "" {
+		chargeID := getString(payloadMap, "charge_id")
+		if tenantID == "" {
 			return nil
 		}
 
-		return commService.PayByDealID(ctx, tenantID, referenceID)
+		var commErr error
+		if commService != nil && referenceID != "" {
+			commErr = commService.PayByDealID(ctx, tenantID, referenceID)
+		}
+
+		if payoutOrchestration != nil && chargeID != "" {
+			if err := payoutOrchestration.OnChargePaid(ctx, tenantID, chargeID); err != nil {
+				log.Printf("[WARN] payout orchestration failed for charge %s: %v", chargeID, err)
+			}
+		}
+		return commErr
 	}
 }

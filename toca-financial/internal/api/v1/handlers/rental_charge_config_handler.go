@@ -183,6 +183,55 @@ func (h *RentalChargeConfigHandler) Update(c *gin.Context) {
 	response.Success(c, "Rental charge config updated", cfg)
 }
 
+// UpdateBundledItemsRequest is the body of POST
+// /rental-charge-configs/:id/bundled-items. The whole BundledItems slice
+// is replaced (PATCH-style merging adds complexity for no UX gain — the
+// admin UI always sends the full list).
+type UpdateBundledItemsRequest struct {
+	Items []BundledItemPayload `json:"items"`
+}
+
+type BundledItemPayload struct {
+	Key         string  `json:"key" binding:"required"`
+	Description string  `json:"description" binding:"required"`
+	AmountCents int64   `json:"amount_cents" binding:"required,gt=0"`
+	Enabled     bool    `json:"enabled"`
+}
+
+// UpdateBundledItems replaces the bundled items of an existing rental
+// charge config and regenerates every PENDING future charge with the new
+// total + line items. Charges already PAID/PARTIALLY_PAID are untouched —
+// past months stay billed at the old value, only the future calendar
+// follows the new pacote.
+func (h *RentalChargeConfigHandler) UpdateBundledItems(c *gin.Context) {
+	ctx := c.Request.Context()
+	id := c.Param("id")
+	tenantID, err := context.GetTenantID(ctx)
+	if err != nil {
+		response.Forbidden(c, "tenant context required")
+		return
+	}
+	var req UpdateBundledItemsRequest
+	if !validation.BindJSON(c, &req) {
+		return
+	}
+	items := make([]rental_charge_config.BundledItem, 0, len(req.Items))
+	for _, it := range req.Items {
+		items = append(items, rental_charge_config.BundledItem{
+			Key:         it.Key,
+			Description: it.Description,
+			AmountCents: it.AmountCents,
+			Enabled:     it.Enabled,
+		})
+	}
+	cfg, created, err := h.service.UpdateBundledItems(ctx, tenantID, id, items)
+	if err != nil {
+		response.ValidationError(c, err.Error())
+		return
+	}
+	response.Success(c, "Bundled items updated", gin.H{"config": cfg, "charges_created": created})
+}
+
 func (h *RentalChargeConfigHandler) GenerateCharges(c *gin.Context) {
 	ctx := c.Request.Context()
 	id := c.Param("id")

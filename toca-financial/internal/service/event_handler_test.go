@@ -171,7 +171,7 @@ func TestContractSignedEventHandler(t *testing.T) {
 	txService := service.NewTransactionService(txRepo)
 	commService := service.NewCommissionService(commRepo)
 
-	handler := service.NewContractSignedEventHandler(nil, cService, tService, txService, nil, nil, commService, nil, nil)
+	handler := service.NewContractSignedEventHandler(nil, cService, tService, txService, nil, nil, commService, nil, nil, nil)
 
 	payload := map[string]interface{}{
 		"contract_id":    "cont-1",
@@ -251,7 +251,7 @@ func TestContractSignedEventHandler_SALE_appliesDefaultPercentagesWhenBPPercenta
 	txService := service.NewTransactionService(txRepo)
 	commService := service.NewCommissionService(commRepo)
 
-	handler := service.NewContractSignedEventHandler(nil, cService, tService, txService, nil, nil, commService, nil, nil)
+	handler := service.NewContractSignedEventHandler(nil, cService, tService, txService, nil, nil, commService, nil, nil, nil)
 
 	payload := map[string]interface{}{
 		"contract_id":    "cont-2",
@@ -299,7 +299,7 @@ func TestContractSignedEventHandler_RENT_skipsCommissionEntities(t *testing.T) {
 	// RENT path also exercises rentalConfigService / rentalService; passing
 	// nil here drops both — the engine logs and proceeds (same behaviour
 	// as pre-#414).
-	handler := service.NewContractSignedEventHandler(nil, cService, tService, txService, nil, nil, commService, nil, nil)
+	handler := service.NewContractSignedEventHandler(nil, cService, tService, txService, nil, nil, commService, nil, nil, nil)
 
 	payload := map[string]interface{}{
 		"contract_id":    "cont-rent",
@@ -337,7 +337,7 @@ func TestContractSignedEventHandler_SALE_noParticipationsDoesNotFail(t *testing.
 	txService := service.NewTransactionService(txRepo)
 	commService := service.NewCommissionService(commRepo)
 
-	handler := service.NewContractSignedEventHandler(nil, cService, tService, txService, nil, nil, commService, nil, nil)
+	handler := service.NewContractSignedEventHandler(nil, cService, tService, txService, nil, nil, commService, nil, nil, nil)
 
 	payload := map[string]interface{}{
 		"contract_id":    "cont-3",
@@ -369,7 +369,7 @@ func TestContractSignedEventHandler_SALE_nilCommissionServiceFallsBackToLedger(t
 	tService := service.NewTransferService(tRepo)
 	txService := service.NewTransactionService(txRepo)
 
-	handler := service.NewContractSignedEventHandler(nil, cService, tService, txService, nil, nil, nil, nil, nil)
+	handler := service.NewContractSignedEventHandler(nil, cService, tService, txService, nil, nil, nil, nil, nil, nil)
 
 	payload := map[string]interface{}{
 		"contract_id":    "cont-4",
@@ -399,7 +399,7 @@ func TestContractSignedEventHandler_Validation(t *testing.T) {
 
 	// commService nil is fine here — these cases short-circuit before
 	// reaching the commission branch (validation rejects payload).
-	handler := service.NewContractSignedEventHandler(nil, cService, tService, txService, nil, nil, nil, nil, nil)
+	handler := service.NewContractSignedEventHandler(nil, cService, tService, txService, nil, nil, nil, nil, nil, nil)
 
 	t.Run("Zero Value", func(t *testing.T) {
 		event := mockEvent{

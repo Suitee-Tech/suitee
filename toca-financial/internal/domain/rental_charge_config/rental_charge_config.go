@@ -14,6 +14,22 @@ const (
 	NextMonthAccumulated FirstChargeType = "next_month_accumulated"
 )
 
+// BundledItem is a fixed extra cost folded into the monthly rent charge
+// (condomínio, IPTU, taxa de administração or any tenant-defined custom
+// item). The total billed each month is MonthlyAmount + Σ enabled bundled
+// items; each appears as a charge.LineItem so the customer sees the
+// breakdown, while the gateway only sees the consolidated amount. For
+// variable utility costs (água, luz por consumo) use UtilityAccount in
+// VARIABLE_SEPARATE mode instead — those flow as separate charges.
+type BundledItem struct {
+	// Key identifies the bundle slot (well-known: condominio, iptu,
+	// admin_fee, seguro_fianca; or "custom" for user-defined items).
+	Key         string `json:"key"`
+	Description string `json:"description"`
+	AmountCents int64  `json:"amount_cents"`
+	Enabled     bool   `json:"enabled"`
+}
+
 type RentalChargeConfig struct {
 	ID              string
 	TenantID        string
@@ -37,8 +53,41 @@ type RentalChargeConfig struct {
 	// MonthlyProductRevision bumps when the rent is readjusted so a freshly
 	// created product gets a unique externalId.
 	MonthlyProductRevision int
-	CreatedAt              time.Time
-	UpdatedAt              time.Time
+	// BundledItems are fixed extras inlined into the monthly charge. Empty
+	// preserves the legacy behavior of a single "Aluguel + Encargos" line.
+	// When non-empty, the buildCharges path:
+	//   1. computes the monthly total as MonthlyAmount + Σ enabled items,
+	//   2. emits each charge with LineItems = [base, ...enabled items],
+	//   3. re-issues the Abacate Pay product on revision bump so the
+	//      checkout reflects the new total.
+	BundledItems []BundledItem `json:"bundled_items,omitempty"`
+	CreatedAt    time.Time
+	UpdatedAt    time.Time
+}
+
+// TotalMonthlyCents returns the actual cents to bill each month:
+// MonthlyAmount + sum of enabled bundled items. Always falls back to
+// MonthlyAmount when BundledItems is empty so callers don't branch.
+func (c *RentalChargeConfig) TotalMonthlyCents() int64 {
+	total := c.MonthlyAmount
+	for _, it := range c.BundledItems {
+		if it.Enabled {
+			total += it.AmountCents
+		}
+	}
+	return total
+}
+
+// EnabledBundledItems returns only the items currently active. The order
+// is preserved so the UI can render them deterministically.
+func (c *RentalChargeConfig) EnabledBundledItems() []BundledItem {
+	out := make([]BundledItem, 0, len(c.BundledItems))
+	for _, it := range c.BundledItems {
+		if it.Enabled {
+			out = append(out, it)
+		}
+	}
+	return out
 }
 
 func New(tenantID, propertyID, contractID, tenantPartyID, ownerID string, startDate, endDate, firstChargeDate time.Time, firstChargeType FirstChargeType, defaultDueDay int, monthlyAmount int64) (*RentalChargeConfig, error) {
