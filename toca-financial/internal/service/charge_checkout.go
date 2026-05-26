@@ -98,10 +98,10 @@ func (s *ChargeService) ReissueCheckout(ctx context.Context, tenantID, chargeID 
 		return nil, err
 	}
 	if c == nil {
-		return nil, fmt.Errorf("charge not found")
+		return nil, charge.ErrNotFound
 	}
 	if c.Status == charge.StatusPaid || c.Status == charge.StatusPartiallyPaid {
-		return nil, fmt.Errorf("cannot reissue checkout for a %s charge", strings.ToLower(string(c.Status)))
+		return nil, fmt.Errorf("cannot reissue checkout for a %s charge: %w", strings.ToLower(string(c.Status)), charge.ErrInvalidState)
 	}
 	if s.gateway == nil {
 		return c, nil // gateway not configured — nothing to reissue
