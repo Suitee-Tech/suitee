@@ -14,6 +14,15 @@ import (
 	"github.com/oginoino/toca/toca-financial/internal/domain/rental_charge_config"
 )
 
+// Service-level sentinels for infrastructure / configuration errors. Handlers
+// match against these via errors.Is so the HTTP status mapping survives
+// rewording at the service layer. Domain-level sentinels (charge not found,
+// invalid state) live next to the entity in domain/charge/errors.go.
+var (
+	ErrCommClientNotConfigured = errors.New("comm client not configured")
+	ErrCrmClientNotConfigured  = errors.New("crm client not configured")
+)
+
 type ChargeService struct {
 	repo             charge.RepositoryInterface
 	gateway          AbacatePayGateway
@@ -181,7 +190,7 @@ func (s *ChargeService) GetByID(ctx context.Context, tenantID, id string) (*char
 		return nil, err
 	}
 	if c == nil {
-		return nil, fmt.Errorf("charge not found")
+		return nil, charge.ErrNotFound
 	}
 	return c, nil
 }
@@ -218,13 +227,13 @@ func (s *ChargeService) MarkPaid(ctx context.Context, tenantID, id, paymentMetho
 		return nil, err
 	}
 	if c == nil {
-		return nil, fmt.Errorf("charge not found")
+		return nil, charge.ErrNotFound
 	}
 	if c.Status == charge.StatusPaid {
-		return nil, fmt.Errorf("charge already paid")
+		return nil, fmt.Errorf("charge already paid: %w", charge.ErrInvalidState)
 	}
 	if c.Status == charge.StatusCancelled {
-		return nil, fmt.Errorf("cannot pay cancelled charge")
+		return nil, fmt.Errorf("cannot pay cancelled charge: %w", charge.ErrInvalidState)
 	}
 	beforeStatus := c.Status
 
@@ -361,23 +370,23 @@ func (s *ChargeService) NotifyWithOptions(ctx context.Context, tenantID, chargeI
 		return nil, err
 	}
 	if c == nil {
-		return nil, errors.New("charge not found")
+		return nil, charge.ErrNotFound
 	}
 	if c.Status == charge.StatusPaid || c.Status == charge.StatusCancelled {
-		return nil, fmt.Errorf("cannot notify a %s charge", strings.ToLower(string(c.Status)))
+		return nil, fmt.Errorf("cannot notify a %s charge: %w", strings.ToLower(string(c.Status)), charge.ErrInvalidState)
 	}
 
 	result := &NotifyResult{ChargeID: c.ID}
 
 	if s.commClient == nil {
-		return result, errors.New("comm client not configured")
+		return result, ErrCommClientNotConfigured
 	}
 
 	// Resolve the payer (lead). Without a CRM client we can still try to send
 	// to a fallback contact via a notes field, but that's brittle — for now
 	// we bail out with a helpful error so the operator knows why.
 	if s.crmClient == nil {
-		return result, errors.New("crm client not configured")
+		return result, ErrCrmClientNotConfigured
 	}
 	if c.TenantPartyID == "" {
 		return result, errors.New("charge has no tenant_party_id; cannot resolve payer")

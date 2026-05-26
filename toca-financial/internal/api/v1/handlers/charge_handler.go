@@ -3,6 +3,7 @@ package handlers
 import (
 	"github.com/oginoino/toca/pkg/domain/valueobjects"
 
+	"errors"
 	"strconv"
 	"strings"
 	"time"
@@ -306,11 +307,12 @@ func (h *ChargeHandler) GetByID(c *gin.Context) {
 	ch, err := h.service.GetByID(ctx, tenantID, id)
 	if err != nil {
 		log.Warn("failed to get charge", "error", err)
-		if err.Error() == "charge not found" {
+		switch {
+		case errors.Is(err, charge.ErrNotFound):
 			response.NotFound(c, err.Error())
-		} else if err.Error() == "unauthorized" {
+		case errors.Is(err, charge.ErrUnauthorized):
 			response.Forbidden(c, err.Error())
-		} else {
+		default:
 			response.InternalServerError(c, err.Error())
 		}
 		return
@@ -353,7 +355,7 @@ func (h *ChargeHandler) Update(c *gin.Context) {
 	existing, err := h.service.GetByID(ctx, tenantID, id)
 	if err != nil {
 		log.Warn("failed to get charge", "error", err)
-		if err.Error() == "charge not found" {
+		if errors.Is(err, charge.ErrNotFound) {
 			response.NotFound(c, err.Error())
 		} else {
 			response.InternalServerError(c, err.Error())
@@ -450,7 +452,7 @@ func (h *ChargeHandler) Pay(c *gin.Context) {
 	ch, err := h.service.GetByID(ctx, tenantID, id)
 	if err != nil {
 		log.Warn("failed to get charge", "error", err)
-		if err.Error() == "charge not found" {
+		if errors.Is(err, charge.ErrNotFound) {
 			response.NotFound(c, err.Error())
 		} else {
 			response.InternalServerError(c, err.Error())
@@ -508,10 +510,10 @@ func (h *ChargeHandler) Notify(c *gin.Context) {
 	})
 	if err != nil {
 		log.Info("notify failed", "error", err)
-		switch err.Error() {
-		case "charge not found":
+		switch {
+		case errors.Is(err, charge.ErrNotFound):
 			response.NotFound(c, err.Error())
-		case "comm client not configured", "crm client not configured":
+		case errors.Is(err, service.ErrCommClientNotConfigured), errors.Is(err, service.ErrCrmClientNotConfigured):
 			response.InternalServerError(c, err.Error())
 		default:
 			response.ValidationError(c, err.Error())
