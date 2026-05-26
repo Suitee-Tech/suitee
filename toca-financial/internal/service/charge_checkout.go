@@ -132,6 +132,12 @@ func (s *ChargeService) ReissueCheckout(ctx context.Context, tenantID, chargeID 
 // driven by a billing.paid webhook. The bool reports whether a charge matched
 // the checkout id (false means the id belongs to a standalone payment, not a
 // charge). Idempotent: an already-paid charge is a no-op.
+//
+// Stamps last_reconciled_at on the matched charge regardless of whether the
+// status changed. That's the webhook half of cross-path idempotency with
+// ChargeReconciliationService — the next reconcile tick within sinceMinutes
+// will see the timestamp and skip the row instead of re-applying MarkPaid.
+// See migration 20260527120200 for the column + index.
 func (s *ChargeService) MarkPaidByCheckoutID(ctx context.Context, checkoutID, method string) (bool, error) {
 	lookup, ok := s.repo.(chargeCheckoutLookup)
 	if !ok {
@@ -145,6 +151,9 @@ func (s *ChargeService) MarkPaidByCheckoutID(ctx context.Context, checkoutID, me
 		return false, nil
 	}
 	if c.Status == charge.StatusPaid {
+		if touchErr := s.repo.TouchReconciledAt(ctx, c.TenantID, c.ID); touchErr != nil {
+			slog.Warn("charge: touch reconciled_at failed on already-paid replay", "charge_id", c.ID, "error", touchErr)
+		}
 		return true, nil
 	}
 	if method == "" {
@@ -152,6 +161,9 @@ func (s *ChargeService) MarkPaidByCheckoutID(ctx context.Context, checkoutID, me
 	}
 	if _, err := s.MarkPaid(ctx, c.TenantID, c.ID, method, c.TotalAmount.Float()); err != nil {
 		return true, err
+	}
+	if touchErr := s.repo.TouchReconciledAt(ctx, c.TenantID, c.ID); touchErr != nil {
+		slog.Warn("charge: touch reconciled_at failed after mark paid", "charge_id", c.ID, "error", touchErr)
 	}
 	return true, nil
 }

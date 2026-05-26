@@ -137,8 +137,15 @@ func (s *ChargeReconciliationService) runOnce(ctx context.Context, label string)
 	}
 }
 
+// reconcileSinceMinutes is the lag window used by ListPendingNeedsReconcile:
+// charges touched (by webhook or a prior tick) within the last
+// reconcileSinceMinutes are skipped. Slightly larger than the 30-minute
+// interval so a slow tick doesn't re-process rows the previous tick already
+// stamped.
+const reconcileSinceMinutes = 60
+
 func (s *ChargeReconciliationService) reconcileTenant(ctx context.Context, tenantID string, cutoff time.Time) {
-	charges, _, err := s.chargeRepo.List(ctx, tenantID, "", string(charge.StatusPending), "", int64(s.batchLimit), 0)
+	charges, err := s.chargeRepo.ListPendingNeedsReconcile(ctx, tenantID, reconcileSinceMinutes, int64(s.batchLimit))
 	if err != nil {
 		log.Printf("[Charge Reconciliation] tenant %s: list pending failed: %v", tenantID, err)
 		return
@@ -152,20 +159,29 @@ func (s *ChargeReconciliationService) reconcileTenant(ctx context.Context, tenan
 		}
 		checkout, err := s.gateway.GetCheckout(ctx, c.AbacateCheckoutID)
 		if err != nil {
-			// Abacate API hiccup — skip this charge, next tick will retry.
+			// Abacate API hiccup — leave last_reconciled_at untouched so the
+			// next tick retries this row instead of skipping it.
 			continue
 		}
 		if checkout == nil {
 			continue
 		}
-		if checkout.Status != "PAID" {
-			continue
+		if checkout.Status == "PAID" {
+			// We don't always have the precise paidAmount from the checkout
+			// shape — use the charge total as the source of truth.
+			amount := c.TotalAmount.Float()
+			if _, err := s.chargeService.MarkPaid(ctx, tenantID, c.ID, "abacate_pay", amount); err != nil {
+				log.Printf("[Charge Reconciliation] mark paid failed for charge %s: %v", c.ID, err)
+				// MarkPaid failed — don't stamp reconciled, retry next tick.
+				continue
+			}
 		}
-		// We don't always have the precise paidAmount from the checkout
-		// shape — use the charge total as the source of truth.
-		amount := c.TotalAmount.Float()
-		if _, err := s.chargeService.MarkPaid(ctx, tenantID, c.ID, "abacate_pay", amount); err != nil {
-			log.Printf("[Charge Reconciliation] mark paid failed for charge %s: %v", c.ID, err)
+		// Definitive answer from Abacate (PAID-and-applied or not-yet-paid) —
+		// stamp last_reconciled_at so we don't re-poll this charge within the
+		// reconcileSinceMinutes window. Closes the polling half of cross-path
+		// idempotency with the billing.paid webhook.
+		if err := s.chargeRepo.TouchReconciledAt(ctx, tenantID, c.ID); err != nil {
+			log.Printf("[Charge Reconciliation] touch reconciled_at failed for charge %s: %v", c.ID, err)
 		}
 	}
 }
