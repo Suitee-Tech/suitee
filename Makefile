@@ -1,4 +1,12 @@
-.PHONY: build run stop clean test-e2e logs swagger-all
+.PHONY: build run stop clean test-e2e logs swagger-all check-rls
+
+# Check that every multi-tenant table declared in supabase/migrations
+# has RLS enabled and at least one policy. See
+# supabase/migrations/GUIDELINES.md for the rules and
+# supabase/migrations/.no-rls-allowlist.txt for intentional exceptions.
+check-rls:
+	cd scripts/check-migrations-rls && GOWORK=off go run . -dir ../../supabase/migrations
+
 
 # Variables
 DOCKER_COMPOSE = docker compose --env-file .env
