@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"strings"
+	"time"
 
 	"github.com/oginoino/toca/toca-financial/internal/abacate"
 	"github.com/oginoino/toca/toca-financial/internal/domain/charge"
@@ -131,7 +132,15 @@ func (s *ChargeService) ReissueCheckout(ctx context.Context, tenantID, chargeID 
 // MarkPaidByCheckoutID flips the charge behind an Abacate Pay checkout to PAID,
 // driven by a billing.paid webhook. The bool reports whether a charge matched
 // the checkout id (false means the id belongs to a standalone payment, not a
-// charge). Idempotent: an already-paid charge is a no-op.
+// charge). Idempotent: a peer that already settled — concurrent webhook
+// retry, reconcile poller, manual UI action — short-circuits inside
+// MarkPaidByGateway's lock-guarded read.
+//
+// Stamps last_reconciled_at on the matched charge regardless of whether the
+// status changed. That's the webhook half of cross-path idempotency with
+// ChargeReconciliationService — the next reconcile tick within sinceMinutes
+// will see the timestamp and skip the row instead of re-polling. See
+// migration 20260527120200 for the column + index.
 func (s *ChargeService) MarkPaidByCheckoutID(ctx context.Context, checkoutID, method string) (bool, error) {
 	lookup, ok := s.repo.(chargeCheckoutLookup)
 	if !ok {
@@ -144,14 +153,20 @@ func (s *ChargeService) MarkPaidByCheckoutID(ctx context.Context, checkoutID, me
 	if c == nil {
 		return false, nil
 	}
-	if c.Status == charge.StatusPaid {
-		return true, nil
-	}
 	if method == "" {
 		method = "ABACATEPAY"
 	}
-	if _, err := s.MarkPaid(ctx, c.TenantID, c.ID, method, c.TotalAmount.Float()); err != nil {
+	// MarkPaidByGateway is the safe entry point for gateway-driven flows: it
+	// uses SELECT ... FOR UPDATE so a peer pod (reconcile poller or another
+	// webhook delivery) racing on the same row observes the settled state and
+	// returns without re-emitting audit / running rental-config side effects.
+	// externalRef = the Abacate checkout id so the audit trail and CNAB
+	// remessa can trace which PSP record actually settled the charge.
+	if _, err := s.MarkPaidByGateway(ctx, c.TenantID, c.ID, method, checkoutID, time.Now(), c.TotalAmount.Float()); err != nil {
 		return true, err
+	}
+	if touchErr := s.repo.TouchReconciledAt(ctx, c.TenantID, c.ID); touchErr != nil {
+		slog.Warn("charge: touch reconciled_at failed after mark paid", "charge_id", c.ID, "error", touchErr)
 	}
 	return true, nil
 }

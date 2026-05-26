@@ -83,6 +83,12 @@ func (m *chargeListMockRepo) AgingReport(_ context.Context, _ string) ([]charge.
 func (m *chargeListMockRepo) GetDelinquencyStats(_ context.Context, _ string) (*charge.DelinquencyStats, error) {
 	return nil, nil
 }
+func (m *chargeListMockRepo) ListPendingNeedsReconcile(_ context.Context, _ string, _ int, _ int64) ([]*charge.Charge, error) {
+	return nil, nil
+}
+func (m *chargeListMockRepo) TouchReconciledAt(_ context.Context, _, _ string) error {
+	return nil
+}
 
 func TestInspectionDeductionsHandler_CreatesOneChargePerLine(t *testing.T) {
 	repo := &mockChargeRepo{}
