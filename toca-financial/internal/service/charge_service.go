@@ -30,6 +30,15 @@ type chargeNotifier interface {
 	PushInAppNotification(ctx context.Context, accountID string, req clients.PushNotificationRequest) error
 }
 
+// chargeLockingRepo is the optional surface implemented by the Postgres repo
+// (and any future locking-aware backend) that exposes the SELECT ... FOR
+// UPDATE settlement path used by MarkPaidByGateway. Defined locally so the
+// existing mock repos in tests do not need to grow a new method just to
+// satisfy the interface — callers type-assert at the call site.
+type chargeLockingRepo interface {
+	MarkPaidWithLock(ctx context.Context, tenantID, chargeID string, paidAt time.Time, paidAmount float64, paymentMethod, externalRef string) (bool, *charge.Charge, error)
+}
+
 type chargePartyLookup interface {
 	GetLead(ctx context.Context, tenantID, leadID string) (*clients.LeadDTO, error)
 }
@@ -269,6 +278,63 @@ func (s *ChargeService) MarkPaid(ctx context.Context, tenantID, id, paymentMetho
 		}
 	}
 
+	return c, nil
+}
+
+// MarkPaidByGateway is the safe settlement entry point for gateway-driven
+// flows (charge reconciliation poller, billing.paid webhook) where multiple
+// processes may try to settle the same charge in parallel. It delegates to
+// the repository's MarkPaidWithLock which performs the transition inside a
+// SELECT ... FOR UPDATE transaction, so only the first caller emits the
+// "charge.paid" audit / runs the rental-config first-charge update; peers
+// observe the already-PAID row and short-circuit.
+//
+// externalRef carries the PSP-side identifier (e.g. Abacate Pay checkout id
+// confirmed at settlement) so the CNAB remessa and operator UI can trace the
+// transaction. When the underlying repo does not implement the locking
+// surface (e.g. legacy mocks) MarkPaidByGateway falls back to the unlocked
+// MarkPaid path so tests and degraded environments keep working.
+func (s *ChargeService) MarkPaidByGateway(ctx context.Context, tenantID, chargeID, paymentMethod, externalRef string, paidAt time.Time, paidAmount float64) (*charge.Charge, error) {
+	locking, ok := s.repo.(chargeLockingRepo)
+	if !ok {
+		return s.MarkPaid(ctx, tenantID, chargeID, paymentMethod, paidAmount)
+	}
+	applied, c, err := locking.MarkPaidWithLock(ctx, tenantID, chargeID, paidAt, paidAmount, paymentMethod, externalRef)
+	if err != nil {
+		return nil, err
+	}
+	if !applied {
+		// Peer already settled — the lock-guarded read returned the post-PAID
+		// row. No audit, no rental-config side effect: those fired on the
+		// winning caller's path.
+		return c, nil
+	}
+
+	audit.Record(ctx, audit.Entry{
+		Action:     "charge.paid",
+		EntityType: "Charge",
+		EntityID:   c.ID,
+		Before:     map[string]any{"status": string(charge.StatusPending)},
+		After: map[string]any{
+			"status":         string(c.Status),
+			"paid_amount":    paidAmount,
+			"payment_method": paymentMethod,
+			"external_ref":   externalRef,
+		},
+		Metadata: map[string]any{"path": "MarkPaidByGateway"},
+	})
+
+	if s.rentalConfigRepo != nil && c.Status == charge.StatusPaid {
+		cfg, err := s.rentalConfigRepo.GetByContractID(ctx, tenantID, c.ContractID)
+		if err == nil && cfg != nil && !cfg.FirstChargePaid {
+			ay, am, ad := c.DueDate.Date()
+			by, bm, bd := cfg.FirstChargeDate.Date()
+			if ay == by && am == bm && ad == bd {
+				cfg.FirstChargePaid = true
+				_ = s.rentalConfigRepo.Update(ctx, cfg)
+			}
+		}
+	}
 	return c, nil
 }
 

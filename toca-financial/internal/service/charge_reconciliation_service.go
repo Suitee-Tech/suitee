@@ -164,7 +164,13 @@ func (s *ChargeReconciliationService) reconcileTenant(ctx context.Context, tenan
 		// We don't always have the precise paidAmount from the checkout
 		// shape — use the charge total as the source of truth.
 		amount := c.TotalAmount.Float()
-		if _, err := s.chargeService.MarkPaid(ctx, tenantID, c.ID, "abacate_pay", amount); err != nil {
+		// MarkPaidByGateway uses SELECT ... FOR UPDATE so a peer pod that
+		// reaches the same row in parallel — either via another tick of this
+		// loop or via the billing.paid webhook handler — observes the post-
+		// settlement state and short-circuits without re-emitting audit /
+		// payout orchestration. externalRef pins the PSP checkout id that
+		// confirmed the payment.
+		if _, err := s.chargeService.MarkPaidByGateway(ctx, tenantID, c.ID, "abacate_pay", c.AbacateCheckoutID, time.Now(), amount); err != nil {
 			log.Printf("[Charge Reconciliation] mark paid failed for charge %s: %v", c.ID, err)
 		}
 	}
