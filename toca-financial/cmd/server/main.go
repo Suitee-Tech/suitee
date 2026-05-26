@@ -134,6 +134,19 @@ func main() {
 	partnerRoyaltyRepo := repository.NewPartnerRoyaltyPostgresRepository(pgDB)
 	partnerRoyaltyService := service.NewPartnerRoyaltyService(partnerRoyaltyRepo)
 
+	// Phase 6 (end-to-end financial) — tenant defaults + commission rules.
+	// commissionRulesService injetado no contract.signed handler para
+	// resolver per-tenant overrides (fecha o TODO #420 em event_handler).
+	// tenantFinancialSettingsService injetado em delinquency + rental config
+	// para fallback chain contract → tenant → global.
+	tenantSettingsRepo := repository.NewTenantFinancialSettingsPostgresRepository(pgDB)
+	tenantSettingsService := service.NewTenantFinancialSettingsService(tenantSettingsRepo)
+	commissionRulesRepo := repository.NewTenantCommissionRulesPostgresRepository(pgDB)
+	commissionRulesService := service.NewCommissionRulesService(commissionRulesRepo)
+	// owner_statement_service é instanciado pelo router (consome transferRepo
+	// e crossRepo) — não precisa de wire global aqui.
+	_ = transferRepo
+
 	// RabbitMQ & Events
 	var eventBus events.EventBus
 	var rb *events.RabbitMQEventBus
@@ -168,7 +181,7 @@ func main() {
 			// step: when a deal closes on a property captured by a partner
 			// company, the commission is split per the partnership model and
 			// (for franchises) a royalty payable is recorded.
-			contractSignedHandler := service.NewContractSignedEventHandler(nil, chargeService, transferService, txService, rentalConfigService, rentalService, commService, crossRepo, partnerRoyaltyService, saleBillingPlanService)
+			contractSignedHandler := service.NewContractSignedEventHandler(nil, chargeService, transferService, txService, rentalConfigService, rentalService, commService, crossRepo, partnerRoyaltyService, saleBillingPlanService, commissionRulesService)
 			if err := rb.SubscribeWithQueue("toca-financial.contract.signed", "contract.signed", contractSignedHandler); err != nil {
 				logger.Error("Failed to subscribe to contract.signed events", "error", err)
 			} else {
@@ -241,6 +254,11 @@ func main() {
 	// contract. Safe to call even when DEAL_SERVICE_URL isn't configured —
 	// the lookup just returns an error and the global default applies.
 	delinquencyService.SetDealClient(clients.NewDealClient())
+	// Phase 6 — tenant defaults entram no meio da fallback chain (contract
+	// → tenant → global). Sem isso, contratos sem override caem direto no
+	// config global.
+	delinquencyService.SetTenantSettings(tenantSettingsService)
+	rentalConfigService.SetTenantSettings(tenantSettingsService)
 	// Wire o DB para o distributed lock (#445). Em deploy multi-pod só
 	// um pod processa cada tick — outros pulam silenciosamente.
 	delinquencyService.WithDB(pgDB)

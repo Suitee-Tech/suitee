@@ -140,11 +140,6 @@ func (h *CollectionHandler) List(c *gin.Context) {
 
 	collections, total, err := h.service.List(c.Request.Context(), tenantID, status, limit, offset)
 	if err != nil {
-		if isNotImplemented(err) {
-			page := int((offset / limit) + 1)
-			response.Paginated(c, "Collections retrieved successfully", []*collection.Collection{}, page, int(limit), 0)
-			return
-		}
 		response.InternalServerError(c, err.Error())
 		return
 	}

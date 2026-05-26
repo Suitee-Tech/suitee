@@ -41,6 +41,10 @@ const DocumentsPage = withSuspense(lazy(() => import("./pages/Documents").then((
 const EsteiraDealDetailPage = withSuspense(lazy(() => import("./pages/EsteiraDealDetail").then((m) => ({ default: m.EsteiraDealDetail }))));
 const EsteiraPage = withSuspense(lazy(() => import("./pages/Esteira").then((m) => ({ default: m.Esteira }))));
 const FinancePage = withSuspense(lazy(() => import("./pages/Finance").then((m) => ({ default: m.Finance }))));
+const FinancialSettingsPage = withSuspense(lazy(() => import("./pages/FinancialSettings")));
+const FinanceDashboardPage = withSuspense(lazy(() => import("./pages/FinanceDashboard")));
+const ReguaPage = withSuspense(lazy(() => import("./pages/Regua")));
+const PayoutsPage = withSuspense(lazy(() => import("./pages/Payouts")));
 const InadimplenciaPage = withSuspense(lazy(() => import("./pages/Inadimplencia").then((m) => ({ default: m.Inadimplencia }))));
 const FiscalReportsPage = withSuspense(lazy(() => import("./pages/FiscalReports").then((m) => ({ default: m.FiscalReports }))));
 const ReportsPage = withSuspense(lazy(() => import("./pages/Reports").then((m) => ({ default: m.Reports }))));
@@ -149,6 +153,10 @@ export const router = createBrowserRouter([
  { path: "esteira/deals/:id", element: <RequirePermission permission="deals:read"><EsteiraDealDetailPage /></RequirePermission>, errorElement: routeError },
  { path: "esteira", element: <RequirePermission permission="deals:read"><EsteiraPage /></RequirePermission>, errorElement: routeError },
  { path: "financeiro", element: <RequirePermission permission="finance:read"><FinancePage /></RequirePermission>, errorElement: routeError },
+ { path: "financeiro/dashboard", element: <RequirePermission permission="finance:read"><FinanceDashboardPage /></RequirePermission>, errorElement: routeError },
+ { path: "financeiro/payouts", element: <RequirePermission permission="finance:read"><PayoutsPage /></RequirePermission>, errorElement: routeError },
+ { path: "financeiro/regua", element: <RequirePermission permission="charges:write"><ReguaPage /></RequirePermission>, errorElement: routeError },
+ { path: "configuracoes/financeiro", element: <RequirePermission permission="finance:write"><FinancialSettingsPage /></RequirePermission>, errorElement: routeError },
  { path: "inadimplencia", element: <RequirePermission permission="charges:read"><InadimplenciaPage /></RequirePermission>, errorElement: routeError },
  { path: "fiscal", element: <RequirePermission permission="fiscal:read"><FiscalReportsPage /></RequirePermission>, errorElement: routeError },
  { path: "relatorios", element: <RequirePermission permission="reports:read"><ReportsPage /></RequirePermission>, errorElement: routeError },

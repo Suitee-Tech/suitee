@@ -102,3 +102,78 @@ func (r *commissionPostgresRepository) UpdateStatusByDealID(ctx context.Context,
 	_, err := r.db.ExecContext(ctx, "UPDATE financial.commissions SET metadata = jsonb_set(metadata, '{status}', to_jsonb($1::text)) WHERE metadata->>'deal_id' = $2 AND tenant_id = $3", status, dealID, tenantID)
 	return err
 }
+
+// ListByDealID devolve todas as commissions (independente do status, exceto
+// soft-deletadas) atadas ao deal. Usado por (a) GET /commissions/by-deal/:id
+// e (b) o royalty net-base lookup em event_handler.royaltyBaseAmount.
+func (r *commissionPostgresRepository) ListByDealID(ctx context.Context, tenantID, dealID string) ([]*commission.Commission, error) {
+	rows, err := r.db.QueryContext(ctx, `
+		SELECT metadata
+		FROM financial.commissions
+		WHERE tenant_id = $1
+		  AND metadata->>'deal_id' = $2
+		  AND deleted_at IS NULL
+		ORDER BY created_at ASC
+	`, tenantID, dealID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]*commission.Commission, 0)
+	for rows.Next() {
+		var metadata []byte
+		if err := rows.Scan(&metadata); err != nil {
+			return nil, err
+		}
+		var c commission.Commission
+		if err := json.Unmarshal(metadata, &c); err != nil {
+			return nil, err
+		}
+		out = append(out, &c)
+	}
+	return out, rows.Err()
+}
+
+// ListByBrokerID alimenta a aba "Minhas comissões" do portal do corretor +
+// a tela admin /comissoes filtrada por broker. Paginação fica a cargo do
+// service quando necessária — broker individual raramente passa de 100.
+func (r *commissionPostgresRepository) ListByBrokerID(ctx context.Context, tenantID, brokerID string, limit, offset int64) ([]*commission.Commission, int64, error) {
+	if limit <= 0 {
+		limit = 50
+	}
+	if offset < 0 {
+		offset = 0
+	}
+	var total int64
+	if err := r.db.QueryRowContext(ctx, `
+		SELECT COUNT(1)
+		FROM financial.commissions
+		WHERE tenant_id = $1 AND metadata->>'broker_id' = $2 AND deleted_at IS NULL
+	`, tenantID, brokerID).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+	rows, err := r.db.QueryContext(ctx, `
+		SELECT metadata
+		FROM financial.commissions
+		WHERE tenant_id = $1 AND metadata->>'broker_id' = $2 AND deleted_at IS NULL
+		ORDER BY created_at DESC
+		LIMIT $3 OFFSET $4
+	`, tenantID, brokerID, limit, offset)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+	out := make([]*commission.Commission, 0)
+	for rows.Next() {
+		var metadata []byte
+		if err := rows.Scan(&metadata); err != nil {
+			return nil, 0, err
+		}
+		var c commission.Commission
+		if err := json.Unmarshal(metadata, &c); err != nil {
+			return nil, 0, err
+		}
+		out = append(out, &c)
+	}
+	return out, total, rows.Err()
+}
