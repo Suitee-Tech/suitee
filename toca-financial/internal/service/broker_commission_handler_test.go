@@ -1,0 +1,119 @@
+package service_test
+
+import (
+	"context"
+	"errors"
+	"testing"
+
+	"github.com/oginoino/toca/pkg/events/contracts"
+	"github.com/oginoino/toca/toca-financial/internal/domain/commission"
+	"github.com/oginoino/toca/toca-financial/internal/service"
+	"github.com/stretchr/testify/assert"
+)
+
+func newSALEBrokerInput() service.ContractFinancialsInput {
+	return service.ContractFinancialsInput{
+		Payload: &contracts.ContractSignedEventPayload{
+			DealID:        "deal-1",
+			ContractID:    "cont-1",
+			TenantID:      "tenant-1",
+			Value:         2000.0,
+			CommissionPct: 10.0, // commission amount = 200
+			Type:          "SALE",
+			CustomerID:    "cust-1",
+			OwnerID:       "owner-1",
+			PropertyID:    "prop-1",
+			BrokerParticipations: []contracts.BrokerParticipation{
+				{BrokerID: "broker-1", Role: "captador", Percentage: 50},
+				{BrokerID: "broker-2", Role: "fechamento", Percentage: 50},
+			},
+		},
+	}
+}
+
+func TestBrokerCommissionHandler_SALE_writesLedgerAndCommissionEntities(t *testing.T) {
+	txRepo := &mockTxRepo{}
+	commRepo := &mockCommissionRepo{}
+	txService := service.NewTransactionService(txRepo)
+	commService := service.NewCommissionService(commRepo)
+
+	h := service.NewBrokerCommissionHandler(txService, commService, nil)
+
+	err := h.Handle(context.Background(), newSALEBrokerInput())
+	assert.NoError(t, err)
+
+	assert.Len(t, txRepo.created, 2)
+	assert.Equal(t, "Comissão - captador (50.0%)", txRepo.created[0].Description)
+	assert.Equal(t, 100.0, txRepo.created[0].Value)
+	assert.Equal(t, "Comissão - fechamento (50.0%)", txRepo.created[1].Description)
+	assert.Equal(t, 100.0, txRepo.created[1].Value)
+
+	assert.Len(t, commRepo.created, 2)
+	assert.Equal(t, "broker-1", commRepo.created[0].BrokerID)
+	assert.Equal(t, 100.0, commRepo.created[0].Amount)
+	assert.Equal(t, commission.StatusPending, commRepo.created[0].Status)
+}
+
+// RENT does NOT persist Commission entities even when commService is wired —
+// monthly per-broker numbers live on rental_charge_config. Regression guard.
+func TestBrokerCommissionHandler_RENT_skipsCommissionEntities(t *testing.T) {
+	txRepo := &mockTxRepo{}
+	commRepo := &mockCommissionRepo{}
+	txService := service.NewTransactionService(txRepo)
+	commService := service.NewCommissionService(commRepo)
+
+	in := newSALEBrokerInput()
+	in.Payload.Type = "RENT"
+	in.Payload.BrokerParticipations = []contracts.BrokerParticipation{
+		{BrokerID: "broker-rent", Role: "fechamento", Percentage: 100},
+	}
+
+	h := service.NewBrokerCommissionHandler(txService, commService, nil)
+	err := h.Handle(context.Background(), in)
+
+	assert.NoError(t, err)
+	assert.Len(t, txRepo.created, 1)
+	assert.Empty(t, commRepo.created, "RENT must not persist Commission domain entities")
+}
+
+func TestBrokerCommissionHandler_NoParticipations_FallbackTotal(t *testing.T) {
+	txRepo := &mockTxRepo{}
+	txService := service.NewTransactionService(txRepo)
+
+	in := newSALEBrokerInput()
+	in.Payload.BrokerParticipations = nil
+
+	h := service.NewBrokerCommissionHandler(txService, nil, nil)
+	err := h.Handle(context.Background(), in)
+
+	assert.NoError(t, err)
+	assert.Len(t, txRepo.created, 1)
+	assert.Equal(t, "Comissão Total (10.0%)", txRepo.created[0].Description)
+	assert.Equal(t, 200.0, txRepo.created[0].Value)
+}
+
+// Commission entity persistence failure for SALE bubbles as a typed
+// BestEffortError so observability captures it, but the Transaction
+// ledger row remains intact.
+func TestBrokerCommissionHandler_SALE_CommissionEntityError_IsBestEffort(t *testing.T) {
+	txRepo := &mockTxRepo{}
+	commRepo := &mockCommissionRepo{err: errors.New("repo down")}
+	txService := service.NewTransactionService(txRepo)
+	commService := service.NewCommissionService(commRepo)
+
+	h := service.NewBrokerCommissionHandler(txService, commService, nil)
+	err := h.Handle(context.Background(), newSALEBrokerInput())
+
+	be, ok := service.AsBestEffort(err)
+	assert.True(t, ok, "Commission entity failure must return BestEffortError")
+	if ok {
+		assert.Equal(t, "commission_entity", be.Phase)
+	}
+	assert.Len(t, txRepo.created, 2, "Transaction ledger rows survive the Commission failure")
+}
+
+func TestBrokerCommissionHandler_FailsWhenServiceMissing(t *testing.T) {
+	h := service.NewBrokerCommissionHandler(nil, nil, nil)
+	err := h.Handle(context.Background(), newSALEBrokerInput())
+	assert.ErrorContains(t, err, "requires a TransactionService")
+}
