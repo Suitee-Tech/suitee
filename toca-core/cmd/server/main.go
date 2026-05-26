@@ -19,7 +19,6 @@ import (
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/health"
 	"github.com/oginoino/toca/pkg/logger"
-	pkgmw "github.com/oginoino/toca/pkg/middleware"
 	"github.com/oginoino/toca/pkg/storage"
 )
 
@@ -133,9 +132,10 @@ func main() {
 		partnershipService.SetEventBus(rb)
 	}
 	router := routes.SetupRouter(cfg, propertyService, partnershipService, settingsService, storageService, eventBusForRoutes)
-	router.Use(pkgmw.RequestID())
+	// RequestID, Logger, RequestTimeout and Recovery are now part of
+	// the base stack applied inside SetupRouter via pkgmw.Setup.
+	// Tracing stays here because it needs the service name.
 	router.Use(tracing.Middleware("toca-core"))
-	router.Use(pkgmw.RequestTimeout(0))
 	if rb != nil {
 		events.RegisterDLQAdminRoutes(router, rb)
 	}

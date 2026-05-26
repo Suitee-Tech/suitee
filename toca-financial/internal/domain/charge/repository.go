@@ -12,6 +12,12 @@ import (
 // from a previous broker delivery.
 var ErrChargeAlreadyExists = errors.New("charge already exists for this source_event_id")
 
+// ErrChargeInvalidTransition is returned by MarkPaidWithLock when the row is
+// in a terminal non-PAID state (CANCELLED, etc.) and cannot be settled.
+// Callers should log and surface to the operator — the row needs manual
+// intervention before any further automated settlement attempt.
+var ErrChargeInvalidTransition = errors.New("charge cannot transition to PAID from current status")
+
 //go:generate mockgen -source=repository.go -destination=mocks/repository_mock.go
 
 type SearchFilter struct {

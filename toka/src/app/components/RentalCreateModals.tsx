@@ -1,4 +1,5 @@
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
+import { useNavigate } from "react-router";
 import {
  X,
  Plus,
@@ -23,7 +24,39 @@ import { useCRM } from "../context/CRMContext";
 import { Contract } from "../types";
 import { ExpandableSidePanel } from "./ExpandableSidePanel";
 import { formatMoneyBR, parseMoneyBR } from "../utils/format";
+import { buildContractIssues, showContractIssueToasts, type ContractIssue } from "../utils/contractIssues";
 import { useCreateChargeMutation, useCreateTransferMutation } from "../hooks/useContracts";
+
+// ContractIssuesBanner renders the pre-condition gaps for a contract with
+// per-issue navigation CTAs. Shared by both modals in this file so the
+// Nova Cobrança and Novo Repasse flows speak with one voice when refs
+// are missing.
+function ContractIssuesBanner({ issues }: { issues: ContractIssue[] }) {
+ if (issues.length === 0) return null;
+ return (
+ <div className="p-4 rounded-xl border border-status-critical/30 bg-status-critical-soft text-sm text-status-critical">
+ <div className="flex items-start gap-2 mb-2">
+ <AlertCircle className="w-4 h-4 flex-shrink-0 mt-0.5" />
+ <p className="font-bold">Contrato incompleto — resolva antes de emitir:</p>
+ </div>
+ <ul className="space-y-2 ml-6">
+ {issues.map((issue) => (
+ <li key={issue.ref} className="flex items-center justify-between gap-3">
+ <span>{issue.message}</span>
+ <button
+ type="button"
+ onClick={issue.onCtaClick}
+ className="inline-flex items-center gap-1 font-bold underline hover:no-underline whitespace-nowrap"
+ >
+ {issue.ctaLabel}
+ <ArrowUpRight className="w-3 h-3" />
+ </button>
+ </li>
+ ))}
+ </ul>
+ </div>
+ );
+}
 
 // --- Types ---
 interface ChargeFormData {
@@ -81,6 +114,7 @@ interface NovaCobrancaModalProps {
 
 export function NovaCobrancaModal({ contract, onClose }: NovaCobrancaModalProps) {
  const { properties } = useCRM();
+ const navigate = useNavigate();
  const createChargeMutation = useCreateChargeMutation();
  const [step, setStep] = useState<1 | 2>(1);
  const [submitted, setSubmitted] = useState(false);
@@ -95,6 +129,11 @@ export function NovaCobrancaModal({ contract, onClose }: NovaCobrancaModalProps)
  const resolvedOwnerId = resolvedProperty?.ownerId
    ?? resolvedProperty?.owners?.[0]?.id
    ?? "";
+
+ const issues = useMemo(
+ () => buildContractIssues(contract, resolvedProperty, navigate),
+ [contract, resolvedProperty, navigate],
+ );
  const [form, setForm] = useState<ChargeFormData>({
  description: "",
  category: "Aluguel",
@@ -154,16 +193,8 @@ export function NovaCobrancaModal({ contract, onClose }: NovaCobrancaModalProps)
  const handleSubmit = async () => {
  if (!validateStep2()) return;
 
- if (!contract.property_id) {
- setErrors((prev) => ({ ...prev, description: "Contrato sem imóvel vinculado" }));
- return;
- }
- if (!resolvedOwnerId) {
- setErrors((prev) => ({ ...prev, description: "Imóvel sem proprietário vinculado" }));
- return;
- }
- if (!contract.customer_id) {
- setErrors((prev) => ({ ...prev, description: "Contrato sem inquilino (customer_id) vinculado" }));
+ if (issues.length > 0) {
+ showContractIssueToasts(issues);
  return;
  }
 
@@ -184,9 +215,11 @@ export function NovaCobrancaModal({ contract, onClose }: NovaCobrancaModalProps)
 
  await createChargeMutation.mutateAsync({
  contract_id: contract.id,
- tenant_party_id: contract.customer_id,
+ // buildContractIssues above guarantees customer_id, property_id, and the
+ // resolved owner are present — the ! satisfies TS without runtime cost.
+ tenant_party_id: contract.customer_id!,
  owner_id: resolvedOwnerId,
- property_id: contract.property_id,
+ property_id: contract.property_id!,
  type: mapCategoryToType(form.category),
  description: `${form.description || 'Cobrança'} - ${currentMonthLabel}/${currentYear}${installmentSuffix}`,
  reference_month: `${currentYear}-${currentMonthNum}`,
@@ -342,6 +375,7 @@ export function NovaCobrancaModal({ contract, onClose }: NovaCobrancaModalProps)
  transition={{ duration: 0.2 }}
  className="space-y-6"
  >
+ <ContractIssuesBanner issues={issues} />
  {/* Contract Info Card */}
  <div className="bg-card p-4 rounded-xl border border-border shadow-sm">
  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -722,7 +756,8 @@ export function NovaCobrancaModal({ contract, onClose }: NovaCobrancaModalProps)
  onClick={() => {
  if (validateStep1()) setStep(2);
  }}
- className="px-6 py-2.5 bg-primary-600 text-white text-sm font-bold rounded-xl hover:bg-primary-700 transition-colors shadow-sm flex items-center gap-2"
+ disabled={issues.length > 0}
+ className="px-6 py-2.5 bg-primary-600 text-white text-sm font-bold rounded-xl hover:bg-primary-700 transition-colors shadow-sm flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
  >
  Proximo
  <ArrowUpRight className="w-4 h-4" />
@@ -730,7 +765,8 @@ export function NovaCobrancaModal({ contract, onClose }: NovaCobrancaModalProps)
  ) : (
  <button
  onClick={handleSubmit}
- className="px-6 py-2.5 bg-primary-600 text-white text-sm font-bold rounded-xl hover:bg-primary-700 transition-colors shadow-sm flex items-center gap-2"
+ disabled={issues.length > 0}
+ className="px-6 py-2.5 bg-primary-600 text-white text-sm font-bold rounded-xl hover:bg-primary-700 transition-colors shadow-sm flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
  >
  <Plus className="w-4 h-4" />
  Criar Cobranca
@@ -751,6 +787,7 @@ interface NovoRepasseModalProps {
 
 export function NovoRepasseModal({ contract, onClose }: NovoRepasseModalProps) {
  const { properties } = useCRM();
+ const navigate = useNavigate();
  const createTransferMutation = useCreateTransferMutation();
  const [submitted, setSubmitted] = useState(false);
  const [form, setForm] = useState<RepasseFormData>({
@@ -770,6 +807,11 @@ export function NovoRepasseModal({ contract, onClose }: NovoRepasseModalProps) {
  const resolvedOwnerId = resolvedProperty?.ownerId
    ?? resolvedProperty?.owners?.[0]?.id
    ?? "";
+
+ const issues = useMemo(
+ () => buildContractIssues(contract, resolvedProperty, navigate),
+ [contract, resolvedProperty, navigate],
+ );
 
  const formatCurrency = (val: number) => formatMoneyBR(val, { withSymbol: true, fractionDigits: 2 });
  const parsePct = (val: string): number => {
@@ -802,12 +844,8 @@ export function NovoRepasseModal({ contract, onClose }: NovoRepasseModalProps) {
  const handleSubmit = async () => {
  if (!validate()) return;
 
- if (!contract.property_id) {
- setErrors((prev) => ({ ...prev, grossValue: "Contrato sem imóvel vinculado" }));
- return;
- }
- if (!resolvedOwnerId) {
- setErrors((prev) => ({ ...prev, grossValue: "Imóvel sem proprietário vinculado" }));
+ if (issues.length > 0) {
+ showContractIssueToasts(issues);
  return;
  }
 
@@ -819,7 +857,9 @@ export function NovoRepasseModal({ contract, onClose }: NovoRepasseModalProps) {
  await createTransferMutation.mutateAsync({
  contract_id: contract.id,
  owner_id: resolvedOwnerId,
- property_id: contract.property_id,
+ // buildContractIssues above guarantees property_id is present — the !
+ // satisfies TS without runtime cost.
+ property_id: contract.property_id!,
  reference_month: monthLabel,
  gross_rent: grossValue,
  admin_fee_percent: adminFeePct,
@@ -912,6 +952,7 @@ export function NovoRepasseModal({ contract, onClose }: NovoRepasseModalProps) {
  >
  {/* Form Content */}
  <div className="flex-1 overflow-y-auto p-6 space-y-6">
+ <ContractIssuesBanner issues={issues} />
  {/* Contract Info */}
  <div className="bg-card p-4 rounded-xl border border-border shadow-sm">
  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -1181,7 +1222,8 @@ export function NovoRepasseModal({ contract, onClose }: NovoRepasseModalProps) {
  </button>
  <button
  onClick={handleSubmit}
- className="px-6 py-2.5 bg-primary-600 text-white text-sm font-bold rounded-xl hover:bg-primary-700 transition-colors shadow-sm flex items-center gap-2"
+ disabled={issues.length > 0}
+ className="px-6 py-2.5 bg-primary-600 text-white text-sm font-bold rounded-xl hover:bg-primary-700 transition-colors shadow-sm flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
  >
  <Banknote className="w-4 h-4" />
  Criar Repasse

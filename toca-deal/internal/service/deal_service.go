@@ -18,6 +18,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/oginoino/toca/pkg/audit"
 	"github.com/oginoino/toca/pkg/clients"
+	"github.com/oginoino/toca/pkg/domain"
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/events/contracts"
 	"github.com/oginoino/toca/pkg/metrics"
@@ -1040,8 +1041,13 @@ func (s *DealService) GetMyDealChannel(ctx context.Context, accountID, email, de
 	var participants []string
 	participants = append(participants, accountID)
 
+	tenantID, err := domain.NewTenantID(foundDeal.TenantID)
+	if err != nil {
+		return nil, fmt.Errorf("deal %s has invalid tenant_id: %w", foundDeal.ID, err)
+	}
+
 	req := clients.EnsureChannelRequest{
-		TenantID:     foundDeal.TenantID,
+		TenantID:     tenantID,
 		DealID:       foundDeal.ID,
 		Participants: participants,
 	}
@@ -1485,8 +1491,13 @@ func (s *DealService) CreateMyDealAppointment(ctx context.Context, accountID, em
 		return nil, errors.New("date, time and end_time are required")
 	}
 
+	tenantID, err := domain.NewTenantID(foundDeal.TenantID)
+	if err != nil {
+		return nil, fmt.Errorf("deal %s has invalid tenant_id: %w", foundDeal.ID, err)
+	}
+
 	clientReq := clients.CreateAppointmentRequest{
-		TenantID:          foundDeal.TenantID,
+		TenantID:          tenantID,
 		Title:             strings.TrimSpace(req.Title),
 		Date:              strings.TrimSpace(req.Date),
 		Time:              strings.TrimSpace(req.Time),
