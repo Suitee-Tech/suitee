@@ -52,6 +52,7 @@ import { Invoice, InvoiceStatus } from "../types";
 import { Charge, CreateChargeDTO, MarkPaidDTO } from "../services/charge.service";
 import { OwnerTransfer, CreateTransferDTO } from "../services/transfer.service";
 import { EmptyState } from "../components/ui/EmptyState";
+import { SkeletonRow } from "../components/finance/SkeletonRow";
 import { Button } from "../components/ui/button";
 import { useFocusMode } from "../context/FocusModeContext";
 import { Can } from "../../lib/permissions/Can";
@@ -144,7 +145,7 @@ export function Finance() {
  const toggleExpand = useCallback(() => setIsExpanded(prev => !prev), []);
 
  const [apiTransactions, setApiTransactions] = useState<Transaction[]>([]);
- // const [loadingInvoices, setLoadingInvoices] = useState(false);
+ const [loadingInvoices, setLoadingInvoices] = useState(true);
 
  useEffect(() => {
  loadInvoices();
@@ -152,7 +153,7 @@ export function Finance() {
 
  const loadInvoices = async () => {
  try {
- // setLoadingInvoices(true);
+ setLoadingInvoices(true);
  const invoices = await invoiceService.list();
  const mapped = invoices.map(mapInvoiceToTransaction);
  setApiTransactions(mapped);
@@ -160,7 +161,7 @@ export function Finance() {
  console.error("Failed to load invoices", error);
  toast.error("Erro ao carregar faturas");
  } finally {
- // setLoadingInvoices(false);
+ setLoadingInvoices(false);
  }
  };
 
@@ -1703,7 +1704,9 @@ export function Finance() {
  </tr>
  </thead>
  <tbody className="divide-y divide-border text-sm">
- {filteredList.map((tx) => (
+ {loadingInvoices && filteredList.length === 0 ? (
+ Array.from({ length: 5 }).map((_, i) => <SkeletonRow key={`sk-${i}`} cols={7} />)
+ ) : filteredList.map((tx) => (
  <tr key={tx.id} className="hover:bg-muted/50 transition-colors group">
  <td className="py-4 px-4 font-bold text-foreground">{tx.pessoa}</td>
  <td className="py-4 px-4 text-muted-foreground">{tx.imovel}</td>
@@ -1815,10 +1818,10 @@ export function Finance() {
  ))}
  </tbody>
  </table>
- {filteredList.length === 0 && (
+ {!loadingInvoices && filteredList.length === 0 && (
  <EmptyState
  icon={Search}
- message={cobrancaSearch || cobrancaStatusFilter !== 'Todos' ? 'Nenhuma transação encontrada com os filtros aplicados.' : 'Nenhuma transação encontrada.'}
+ message={cobrancaSearch || cobrancaStatusFilter !== 'Todos' ? 'Nenhuma cobrança encontrada para os filtros selecionados.' : 'Nenhuma cobrança encontrada.'}
  className="border-none bg-transparent my-6"
  />
  )}
@@ -2069,7 +2072,9 @@ export function Finance() {
  </tr>
  </thead>
  <tbody className="divide-y divide-border">
- {filteredRepasses.map((item) => (
+ {loadingInvoices && filteredRepasses.length === 0 ? (
+ Array.from({ length: 5 }).map((_, i) => <SkeletonRow key={`sk-rep-${i}`} cols={10} />)
+ ) : filteredRepasses.map((item) => (
  <tr key={item.id} className="hover:bg-muted/50 transition-colors">
  <td className="px-6 py-4 text-xs font-bold text-foreground">{item.id}</td>
  <td className="px-6 py-4 text-sm font-medium text-foreground">{item.prop}</td>
@@ -2214,10 +2219,10 @@ export function Finance() {
  ))}
  </tbody>
  </table>
- {filteredRepasses.length === 0 && (
+ {!loadingInvoices && filteredRepasses.length === 0 && (
  <EmptyState
  icon={Search}
- message={repasseSearch || repasseStatusFilter !== 'Todos' ? 'Nenhum repasse encontrado com os filtros aplicados.' : 'Nenhum repasse encontrado no sistema. Gere repasses via Lançamentos.'}
+ message={repasseSearch || repasseStatusFilter !== 'Todos' ? 'Nenhum repasse encontrado para os filtros selecionados.' : 'Nenhum repasse encontrado no sistema. Gere repasses via Lançamentos.'}
  className="border-none bg-transparent my-6"
  />
  )}
