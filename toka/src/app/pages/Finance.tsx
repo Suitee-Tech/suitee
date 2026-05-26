@@ -1400,9 +1400,13 @@ export function Finance() {
  };
  */
 
+ // Backend devolve status em UPPER ("PENDING", "PAID", "OVERDUE",
+ // "PARTIALLY_PAID", "CANCELLED"). Normalizamos pra rotular a tabela
+ // unificada de movimentações com as 3 categorias da UI.
  const mapChargeStatus = (status: string): 'Pendente' | 'Pago' | 'Em Atraso' => {
- if (status === 'paid') return 'Pago';
- if (status === 'overdue') return 'Em Atraso';
+ const s = (status || '').toUpperCase();
+ if (s === 'PAID' || s === 'PARTIALLY_PAID') return 'Pago';
+ if (s === 'OVERDUE') return 'Em Atraso';
  return 'Pendente';
  };
 
@@ -1464,10 +1468,12 @@ export function Finance() {
  return matchesSearch && matchesStatus && matchesTab;
  });
 
- // Summary: prefer charge data for financial totals
- const chargesPending = charges.filter((c: Charge) => c.status === 'pending' || c.status === 'overdue').reduce((acc, c: Charge) => acc + c.total_amount, 0);
- const chargesPaid = charges.filter((c: Charge) => c.status === 'paid').reduce((acc, c: Charge) => acc + (c.paid_amount || c.total_amount), 0);
- const chargesLate = charges.filter((c: Charge) => c.status === 'overdue').reduce((acc, c: Charge) => acc + c.total_amount, 0);
+ // Summary: prefer charge data for financial totals. Backend devolve status
+ // em UPPER (PENDING/PAID/OVERDUE/PARTIALLY_PAID/CANCELLED) — comparações
+ // em lower-case acima da correção zeravam os totais.
+ const chargesPending = charges.filter((c: Charge) => c.status === 'PENDING' || c.status === 'OVERDUE' || c.status === 'PARTIALLY_PAID').reduce((acc, c: Charge) => acc + c.total_amount, 0);
+ const chargesPaid = charges.filter((c: Charge) => c.status === 'PAID').reduce((acc, c: Charge) => acc + (c.paid_amount || c.total_amount), 0);
+ const chargesLate = charges.filter((c: Charge) => c.status === 'OVERDUE').reduce((acc, c: Charge) => acc + c.total_amount, 0);
  const txPending = transactions.filter(t => t.status === 'Pendente').reduce((acc, t) => acc + Math.abs(t.value), 0);
  const txPaid = transactions.filter(t => t.status === 'Pago').reduce((acc, t) => acc + Math.abs(t.value), 0);
  const txLate = transactions.filter(t => t.status === 'Em Atraso').reduce((acc, t) => acc + Math.abs(t.value), 0);
