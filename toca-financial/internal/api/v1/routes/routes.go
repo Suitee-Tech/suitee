@@ -176,6 +176,17 @@ func SetupRouter(
 	utilityAccountRepo := repository.NewUtilityAccountPostgresRepository(pgDB)
 	utilityAccountService := service.NewUtilityAccountService(utilityAccountRepo)
 	utilityAccountHandler := handlers.NewUtilityAccountHandler(utilityAccountService)
+	utilityChargeHandler := handlers.NewUtilityChargeHandler(chargeService, utilityAccountService)
+
+	// End-to-end billing feature handlers.
+	saleBillingPlanRepo := repository.NewSaleBillingPlanPostgresRepository(pgDB)
+	saleBillingPlanService := service.NewSaleBillingPlanService(saleBillingPlanRepo, chargeService, paymentGateway)
+	saleBillingPlanHandler := handlers.NewSaleBillingPlanHandler(saleBillingPlanService)
+
+	payoutOrderRepo := repository.NewPayoutOrderPostgresRepository(pgDB)
+	payoutOrderService := service.NewPayoutOrderService(payoutOrderRepo)
+	payoutOrchestration := service.NewPayoutOrchestrationService(payoutOrderRepo, chargeRepo, clients.NewDealClient())
+	payoutOrderHandler := handlers.NewPayoutOrderHandler(payoutOrderService, payoutOrchestration)
 
 	reminderRuleRepo := repository.NewReminderRulePostgresRepository(pgDB)
 	reminderRuleService := service.NewReminderRuleService(reminderRuleRepo, chargeRepo)
@@ -305,6 +316,30 @@ func SetupRouter(
 		utilityAccounts.GET("/:id", auth.RequirePermission(permissionProvider, "charges:read"), utilityAccountHandler.GetByID)
 		utilityAccounts.PUT("/:id", auth.RequirePermission(permissionProvider, "charges:write"), utilityAccountHandler.Update)
 		utilityAccounts.DELETE("/:id", auth.RequirePermission(permissionProvider, "charges:write"), utilityAccountHandler.Delete)
+		// VARIABLE_SEPARATE accounts (água/luz por consumo): operator
+		// posts the month's amount and the handler emits a standalone
+		// TypeUtility charge.
+		utilityAccounts.POST("/:id/charge", auth.RequirePermission(permissionProvider, "charges:write"), utilityChargeHandler.Create)
+	}
+
+	// Sale billing plan + payout orders — end-to-end billing feature.
+	saleBillingPlans := secured.Group("/sale-billing-plans")
+	{
+		saleBillingPlans.POST("/contracts/:id", auth.RequirePermission(permissionProvider, "charges:write"), saleBillingPlanHandler.Create)
+		saleBillingPlans.GET("/contracts/:id", auth.RequirePermission(permissionProvider, "charges:read"), saleBillingPlanHandler.GetByContract)
+	}
+
+	payoutOrders := secured.Group("/payout-orders")
+	{
+		payoutOrders.GET("", auth.RequirePermission(permissionProvider, "finance:read"), payoutOrderHandler.List)
+		payoutOrders.GET("/:id", auth.RequirePermission(permissionProvider, "finance:read"), payoutOrderHandler.GetByID)
+		payoutOrders.POST("/:id/approve", auth.RequirePermission(permissionProvider, "finance:approve_transfer"), payoutOrderHandler.Approve)
+		payoutOrders.POST("/:id/mark-paid", auth.RequirePermission(permissionProvider, "finance:approve_transfer"), payoutOrderHandler.MarkPaid)
+		payoutOrders.POST("/:id/cancel", auth.RequirePermission(permissionProvider, "finance:write"), payoutOrderHandler.Cancel)
+		payoutOrders.POST("/group", auth.RequirePermission(permissionProvider, "finance:write"), payoutOrderHandler.Group)
+		// Admin-only "recompute splits" hook — used when commission rules
+		// were corrected after the charge cleared.
+		payoutOrders.POST("/charges/:id/recompute", auth.RequirePermission(permissionProvider, "finance:approve_transfer"), payoutOrderHandler.RecomputeForCharge)
 	}
 
 	reminderRules := secured.Group("/reminder-rules")
@@ -324,6 +359,7 @@ func SetupRouter(
 		rentalChargeConfigs.GET("/:id", auth.RequirePermission(permissionProvider, "charges:read"), rentalConfigHandler.GetByID)
 		rentalChargeConfigs.PUT("/:id", auth.RequirePermission(permissionProvider, "charges:write"), rentalConfigHandler.Update)
 		rentalChargeConfigs.POST("/:id/generate-charges", auth.RequirePermission(permissionProvider, "charges:write"), rentalConfigHandler.GenerateCharges)
+		rentalChargeConfigs.POST("/:id/bundled-items", auth.RequirePermission(permissionProvider, "charges:write"), rentalConfigHandler.UpdateBundledItems)
 	}
 
 	transfers := secured.Group("/transfers")

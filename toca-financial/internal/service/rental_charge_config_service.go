@@ -46,17 +46,20 @@ func (s *RentalChargeConfigService) SetCrmClient(crm chargePartyLookup) {
 // rental's charges — one for the recurring monthly amount and one for the
 // (pro-rata) first charge — persisting their ids on the config so every monthly
 // checkout references the same product. Best-effort: on failure the charges
-// fall back to ephemeral per-charge products.
+// fall back to ephemeral per-charge products. When BundledItems are present
+// the recurring product price is MonthlyAmount + Σ enabled items so the
+// checkout amount matches what the buildCharges path emits.
 func (s *RentalChargeConfigService) ensureRentalProducts(ctx context.Context, cfg *rental_charge_config.RentalChargeConfig) error {
 	if s.gateway == nil {
 		return nil
 	}
 	changed := false
+	totalMonthly := cfg.TotalMonthlyCents()
 	if cfg.AbacateMonthlyProductID == "" {
 		p, err := s.gateway.CreateProduct(ctx, abacate.ProductInput{
 			ExternalID: fmt.Sprintf("rent-cfg-%s-monthly-r%d", cfg.ID, cfg.MonthlyProductRevision),
 			Name:       "Aluguel + Encargos",
-			PriceCents: cfg.MonthlyAmount,
+			PriceCents: totalMonthly,
 			Currency:   "BRL",
 		})
 		if err != nil {
@@ -66,7 +69,7 @@ func (s *RentalChargeConfigService) ensureRentalProducts(ctx context.Context, cf
 		changed = true
 	}
 	if cfg.AbacateFirstProductID == "" {
-		firstAmount, err := rental_charge_config.CalculateFirstChargeAmount(cfg.StartDate, cfg.MonthlyAmount, cfg.FirstChargeType)
+		firstAmount, err := rental_charge_config.CalculateFirstChargeAmount(cfg.StartDate, totalMonthly, cfg.FirstChargeType)
 		if err != nil {
 			return err
 		}
@@ -129,6 +132,79 @@ func (s *RentalChargeConfigService) UpdateConfig(ctx context.Context, tenantID, 
 		return nil, err
 	}
 	return cfg, nil
+}
+
+// UpdateBundledItems replaces the BundledItems slice on the config, bumps the
+// product revision (so a fresh Abacate product is issued on the next
+// ensureRentalProducts) and re-generates every PENDING charge whose due date
+// is in the future. Charges already PAID or PARTIALLY_PAID are left
+// untouched; CANCELLED ones too. The new revision flows into the
+// source_event_id of regenerated charges so they don't collide with
+// previously-emitted rows on the unique index.
+func (s *RentalChargeConfigService) UpdateBundledItems(ctx context.Context, tenantID, configID string, items []rental_charge_config.BundledItem) (*rental_charge_config.RentalChargeConfig, int, error) {
+	cfg, err := s.repo.GetByID(ctx, tenantID, configID)
+	if err != nil {
+		return nil, 0, err
+	}
+	if cfg == nil {
+		return nil, 0, fmt.Errorf("rental charge config not found")
+	}
+	cfg.BundledItems = items
+	cfg.MonthlyProductRevision++
+	// Force a fresh Abacate product on next ensure call so the price matches
+	// the new bundled total.
+	cfg.AbacateMonthlyProductID = ""
+	cfg.AbacateFirstProductID = ""
+	if err := s.repo.Update(ctx, cfg); err != nil {
+		return nil, 0, err
+	}
+	created, err := s.RegenerateFutureCharges(ctx, cfg)
+	return cfg, created, err
+}
+
+// RegenerateFutureCharges cancels every PENDING charge of the config that
+// has a future due date and re-emits a fresh charge for the same reference
+// month with the current configuration (including bundled items). Returns
+// how many new charges were created.
+func (s *RentalChargeConfigService) RegenerateFutureCharges(ctx context.Context, cfg *rental_charge_config.RentalChargeConfig) (int, error) {
+	if err := s.ensureRentalProducts(ctx, cfg); err != nil {
+		logger.FromContext(ctx).Warn("regenerate: rental products not ensured", "error", err, "config_id", cfg.ID)
+	}
+	existing, err := s.listAllCharges(ctx, cfg.TenantID, cfg.ContractID)
+	if err != nil {
+		return 0, err
+	}
+	now := time.Now()
+	pendingRefs := make(map[string]bool)
+	for _, ch := range existing {
+		if ch.Status != charge.StatusPending {
+			continue
+		}
+		if !ch.DueDate.After(now) {
+			continue
+		}
+		pendingRefs[ch.ReferenceMonth] = true
+		_ = ch.Cancel()
+		if err := s.chargeRepo.Update(ctx, ch); err != nil {
+			return 0, err
+		}
+	}
+
+	rebuilt, err := s.buildCharges(cfg)
+	if err != nil {
+		return 0, err
+	}
+	created := 0
+	for _, ch := range rebuilt {
+		if !pendingRefs[ch.ReferenceMonth] {
+			continue
+		}
+		if err := s.createChargeWithPayment(ctx, ch); err != nil {
+			return 0, err
+		}
+		created++
+	}
+	return created, nil
 }
 
 func (s *RentalChargeConfigService) MarkFirstChargePaid(ctx context.Context, tenantID, configID string) error {
@@ -229,7 +305,8 @@ func (s *RentalChargeConfigService) createAndGenerate(
 }
 
 func (s *RentalChargeConfigService) buildCharges(cfg *rental_charge_config.RentalChargeConfig) ([]*charge.Charge, error) {
-	firstAmount, err := rental_charge_config.CalculateFirstChargeAmount(cfg.StartDate, cfg.MonthlyAmount, cfg.FirstChargeType)
+	totalMonthly := cfg.TotalMonthlyCents()
+	firstAmount, err := rental_charge_config.CalculateFirstChargeAmount(cfg.StartDate, totalMonthly, cfg.FirstChargeType)
 	if err != nil {
 		return nil, err
 	}
@@ -241,28 +318,71 @@ func (s *RentalChargeConfigService) buildCharges(cfg *rental_charge_config.Renta
 	}
 
 	desc := "Aluguel + Encargos"
-	firstCharge, err := charge.New(cfg.ContractID, cfg.TenantPartyID, cfg.OwnerID, cfg.PropertyID, cfg.TenantID, charge.TypeRent, desc, monthKey(firstRefMonth), centsToFloat(firstAmount), cfg.FirstChargeDate)
+	firstLineItems := buildBundledLineItems(cfg, firstAmount, totalMonthly)
+	firstCharge, err := charge.NewWithLineItems(cfg.ContractID, cfg.TenantPartyID, cfg.OwnerID, cfg.PropertyID, cfg.TenantID, charge.TypeRent, desc, monthKey(firstRefMonth), centsToFloat(firstAmount), cfg.FirstChargeDate, firstLineItems)
 	if err != nil {
 		return nil, err
 	}
 	firstCharge.AbacateProductID = cfg.AbacateFirstProductID
+	firstCharge.SourceEventID = fmt.Sprintf("rental.%s.first.r%d", cfg.ID, cfg.MonthlyProductRevision)
 
 	var out []*charge.Charge
 	out = append(out, firstCharge)
 
 	lastMonth := time.Date(cfg.EndDate.Year(), cfg.EndDate.Month(), 1, 0, 0, 0, 0, cfg.EndDate.Location())
 	nextMonth := firstRefMonth.AddDate(0, 1, 0)
+	monthlyLineItems := buildBundledLineItems(cfg, totalMonthly, totalMonthly)
 	for m := nextMonth; !m.After(lastMonth); m = m.AddDate(0, 1, 0) {
 		due := setDayOfMonth(m.Year(), m.Month(), cfg.DefaultDueDay, cfg.StartDate.Location())
-		ch, err := charge.New(cfg.ContractID, cfg.TenantPartyID, cfg.OwnerID, cfg.PropertyID, cfg.TenantID, charge.TypeRent, desc, monthKey(m), centsToFloat(cfg.MonthlyAmount), due)
+		ch, err := charge.NewWithLineItems(cfg.ContractID, cfg.TenantPartyID, cfg.OwnerID, cfg.PropertyID, cfg.TenantID, charge.TypeRent, desc, monthKey(m), centsToFloat(totalMonthly), due, monthlyLineItems)
 		if err != nil {
 			return nil, err
 		}
 		ch.AbacateProductID = cfg.AbacateMonthlyProductID
+		ch.SourceEventID = fmt.Sprintf("rental.%s.month.%s.r%d", cfg.ID, monthKey(m), cfg.MonthlyProductRevision)
 		out = append(out, ch)
 	}
 
 	return out, nil
+}
+
+// buildBundledLineItems splits a charge total into discriminated line items
+// (base rent + each enabled bundled item) for display. Returns nil when
+// BundledItems is empty, which signals charge.NewWithLineItems to leave
+// LineItems unset (legacy behavior). chargeCents is the actual charge total
+// (may differ from monthlyTotal for the pro-rata first charge); we
+// rescale each item proportionally with the rounding residual absorbed
+// by the base item so the sum stays exact.
+func buildBundledLineItems(cfg *rental_charge_config.RentalChargeConfig, chargeCents, monthlyTotal int64) []charge.LineItem {
+	enabled := cfg.EnabledBundledItems()
+	if len(enabled) == 0 || monthlyTotal == 0 {
+		return nil
+	}
+	items := make([]charge.LineItem, 0, len(enabled)+1)
+	var allocated int64
+	// Each bundled item scales with the charge/monthly ratio so a half-month
+	// pro-rata first charge ends up with half-condomínio and half-rent.
+	for _, it := range enabled {
+		scaled := (it.AmountCents * chargeCents) / monthlyTotal
+		items = append(items, charge.LineItem{
+			Description: it.Description,
+			AmountCents: scaled,
+			SourceType:  "rental_bundled_item",
+			SourceID:    it.Key,
+		})
+		allocated += scaled
+	}
+	baseAmount := chargeCents - allocated
+	if baseAmount <= 0 {
+		baseAmount = 0
+	}
+	// Prepend the base rent so the customer always sees "Aluguel" first.
+	return append([]charge.LineItem{{
+		Description: "Aluguel",
+		AmountCents: baseAmount,
+		SourceType:  "rental_base",
+		SourceID:    cfg.ID,
+	}}, items...)
 }
 
 func (s *RentalChargeConfigService) ValidateContractConsistency(ctx context.Context, cfg *rental_charge_config.RentalChargeConfig) error {
