@@ -12,6 +12,11 @@ export type UtilityAccountType =
 
 export type UtilityResponsibleParty = 'TENANT' | 'OWNER';
 export type UtilityAccountStatus = 'ACTIVE' | 'INACTIVE';
+// BillingMode controls participation in the billing pipeline:
+//   - BUNDLED: folded into RentalChargeConfig.BundledItems (line item)
+//   - VARIABLE_SEPARATE: each month emits a standalone TypeUtility charge
+//   - INFORMATIONAL: legacy catalog entry, no charges generated
+export type UtilityBillingMode = 'BUNDLED' | 'VARIABLE_SEPARATE' | 'INFORMATIONAL';
 
 export interface UtilityAccount {
   id: string;
@@ -30,6 +35,8 @@ export interface UtilityAccount {
   next_due_date?: string;
   status: UtilityAccountStatus;
   notes?: string;
+  billing_mode?: UtilityBillingMode;
+  bundled_item_key?: string;
   created_at: string;
   updated_at: string;
 }
@@ -47,6 +54,8 @@ export interface CreateUtilityAccountDTO {
   due_day?: number;
   next_due_date?: string;
   notes?: string;
+  billing_mode?: UtilityBillingMode;
+  bundled_item_key?: string;
 }
 
 export interface UpdateUtilityAccountDTO {
@@ -61,6 +70,8 @@ export interface UpdateUtilityAccountDTO {
   last_payment_date?: string;
   status?: UtilityAccountStatus;
   notes?: string;
+  billing_mode?: UtilityBillingMode;
+  bundled_item_key?: string;
 }
 
 export const utilityAccountService = {

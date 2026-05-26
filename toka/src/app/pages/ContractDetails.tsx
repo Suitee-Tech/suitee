@@ -57,6 +57,7 @@ import {
  AmendContractModal,
 } from "../components/ContractLifecycleModals";
 import { ContractRentalTab } from "../components/ContractRentalTab";
+import { BillingPlanWizard } from "../components/BillingPlanWizard";
 
 export function ContractDetails() {
  const { id } = useParams<{ id: string }>();
@@ -69,6 +70,10 @@ export function ContractDetails() {
  const [documents, setDocuments] = useState<DocumentDTO[]>([]);
  const [loading, setLoading] = useState(true);
  const [activeTab, setActiveTab] = useState<"geral" | "locacao" | "financeiro" | "documentos">("geral");
+ // Drives the right-side BillingPlanWizard. The wizard renders a
+ // Sheet (side=right) so the operator configures the plan in a
+ // dedicated panel before any charge is generated.
+ const [showBillingPlanWizard, setShowBillingPlanWizard] = useState(false);
  const [showAddDoc, setShowAddDoc] = useState(false);
  const [addingDoc, setAddingDoc] = useState(false);
  const [newDoc, setNewDoc] = useState<CreateDocumentDTO>({ contract_id: '', name: '', category: 'outros', file_type: 'application/pdf' });
@@ -686,11 +691,22 @@ export function ContractDetails() {
  )}
 
  <div className="bg-card rounded-xl border border-border shadow-sm overflow-hidden">
- <div className="p-6 border-b border-border bg-muted">
+ <div className="p-6 border-b border-border bg-muted flex items-center justify-between gap-3">
  <h3 className="text-lg font-bold text-foreground flex items-center gap-2">
  <DollarSign className="w-5 h-5 text-primary-600" />
  Condições de Pagamento
  </h3>
+ {/* The wizard opens a right-side Sheet for plan configuration
+     before any charge is generated. RENT contracts edit the
+     bundled-items pacote; SALE contracts configure entrada,
+     parcelas, dação, troca e saldo. */}
+ <Button
+   variant="outline"
+   size="sm"
+   onClick={() => setShowBillingPlanWizard(true)}
+ >
+   Configurar plano
+ </Button>
  </div>
  {invoices.length === 0 ? (
  <EmptyState
@@ -933,6 +949,20 @@ export function ContractDetails() {
  open={showAmend}
  onClose={() => setShowAmend(false)}
  contract={contract}
+ />
+ )}
+ {contract && showBillingPlanWizard && (
+ <BillingPlanWizard
+ contractId={contract.id}
+ contractType={isRentalContract ? "RENT" : "SALE"}
+ defaultMonthlyAmount={isRentalContract ? contract.value : undefined}
+ defaultTotalAmount={!isRentalContract ? contract.value : undefined}
+ onClose={() => setShowBillingPlanWizard(false)}
+ onSaved={() => {
+  // No-op for now — once we wire a useCharges hook here it can
+  // refetch. The wizard already toasts the result so the
+  // operator sees a confirmation.
+ }}
  />
  )}
  </div>

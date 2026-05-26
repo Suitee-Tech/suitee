@@ -13,6 +13,7 @@ import { Button } from "./ui/button";
 import type {
   UtilityAccountType,
   UtilityResponsibleParty,
+  UtilityBillingMode,
 } from "../services/utilityAccount.service";
 
 interface UtilityAccountModalProps {
@@ -43,6 +44,7 @@ export function UtilityAccountModal({ contract, onClose }: UtilityAccountModalPr
     autoPayEnabled: false,
     dueDay: "",
     notes: "",
+    billingMode: "INFORMATIONAL" as UtilityBillingMode,
   });
   const [error, setError] = useState<string | null>(null);
 
@@ -59,6 +61,7 @@ export function UtilityAccountModal({ contract, onClose }: UtilityAccountModalPr
       autoPayEnabled: false,
       dueDay: "",
       notes: "",
+      billingMode: "INFORMATIONAL",
     });
     setError(null);
   }, [contract.id]);
@@ -88,6 +91,7 @@ export function UtilityAccountModal({ contract, onClose }: UtilityAccountModalPr
         auto_pay_enabled: form.autoPayEnabled,
         due_day: dueDay,
         notes: form.notes.trim() || undefined,
+        billing_mode: form.billingMode,
       });
       onClose();
     } catch {
@@ -216,6 +220,30 @@ export function UtilityAccountModal({ contract, onClose }: UtilityAccountModalPr
               />
               Pagamento automático configurado
             </label>
+
+            <div>
+              <label className="block text-xs font-medium text-foreground mb-1">
+                Modo de cobrança
+              </label>
+              <select
+                value={form.billingMode}
+                onChange={(e) =>
+                  setForm((f) => ({ ...f, billingMode: e.target.value as UtilityBillingMode }))
+                }
+                className="w-full px-3 py-2 bg-card border border-border rounded-xl text-sm focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none transition-all"
+              >
+                <option value="INFORMATIONAL">Apenas informativo (não gera cobrança)</option>
+                <option value="VARIABLE_SEPARATE">Variável — cobrança separada por mês</option>
+                <option value="BUNDLED">Inclusa no aluguel (Pacote)</option>
+              </select>
+              <p className="text-xs text-muted-foreground mt-1">
+                {form.billingMode === "VARIABLE_SEPARATE"
+                  ? "A cada mês, lance o valor do consumo na tela de detalhes — uma cobrança será emitida."
+                  : form.billingMode === "BUNDLED"
+                    ? "O valor é somado ao aluguel mensal. Configure o valor em Pacote de Locação."
+                    : "Catálogo: serve apenas para acompanhamento; não emite cobrança."}
+              </p>
+            </div>
 
             <div>
               <label className="block text-xs font-medium text-foreground mb-1">Observações</label>
