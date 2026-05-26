@@ -15,8 +15,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/gin-contrib/cors"
 	"github.com/gin-gonic/gin"
+	pkgconfig "github.com/oginoino/toca/pkg/config"
 	"github.com/oginoino/toca/pkg/health"
 	"github.com/oginoino/toca/pkg/metrics"
 	pkgmw "github.com/oginoino/toca/pkg/middleware"
@@ -240,7 +240,9 @@ func main() {
 
 	r.GET("/metrics", metrics.Handler())
 
-	// CORS Configuration — restrict to configured origins
+	// CORS Configuration — restrict to configured origins. Release mode
+	// enforces an explicit allowlist (no wildcard, no empty list); dev
+	// falls back to localhost variants if no env override is set.
 	appEnv := os.Getenv("APP_ENV")
 	appMode := os.Getenv("APP_MODE")
 	isRelease := strings.EqualFold(appMode, "release") || strings.EqualFold(appEnv, "production") || strings.EqualFold(appEnv, "prod")
@@ -249,7 +251,6 @@ func main() {
 	if allowedOrigins == "" {
 		allowedOrigins = os.Getenv("ALLOWED_ORIGINS")
 	}
-	corsConfig := cors.DefaultConfig()
 
 	parsedOrigins := make([]string, 0)
 	for _, o := range strings.Split(allowedOrigins, ",") {
@@ -259,6 +260,7 @@ func main() {
 		}
 	}
 
+	var origins []string
 	if isRelease {
 		if len(parsedOrigins) == 0 {
 			log.Fatalf("CORS origins must be configured via CORS_ALLOWED_ORIGINS/ALLOWED_ORIGINS in release mode")
@@ -268,17 +270,19 @@ func main() {
 				log.Fatalf("CORS wildcard origin is not allowed in release mode")
 			}
 		}
-		corsConfig.AllowOrigins = parsedOrigins
+		origins = parsedOrigins
 	} else if len(parsedOrigins) > 0 {
-		corsConfig.AllowOrigins = parsedOrigins
+		origins = parsedOrigins
 	} else {
-		corsConfig.AllowOrigins = buildDevCorsOrigins(frontendCORSURL)
+		origins = buildDevCorsOrigins(frontendCORSURL)
 	}
-	corsConfig.AllowHeaders = []string{"Origin", "Content-Length", "Content-Type", "Authorization", "X-Auth-Version", "X-Tenant-Id", "X-Idempotency-Key"}
-	corsConfig.AllowMethods = []string{"GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"}
-	corsConfig.AllowCredentials = true
-	corsConfig.MaxAge = 12 * time.Hour
-	r.Use(cors.New(corsConfig))
+
+	r.Use(pkgmw.SetupCORS(pkgconfig.CORSConfig{
+		AllowedOrigins:   origins,
+		AllowedHeaders:   []string{"Origin", "Content-Length", "Content-Type", "Authorization", "X-Auth-Version", "X-Tenant-Id", "X-Idempotency-Key"},
+		AllowedMethods:   []string{"GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"},
+		AllowCredentials: true,
+	}))
 
 	// Security headers
 	r.Use(pkgmw.SecurityHeaders())
