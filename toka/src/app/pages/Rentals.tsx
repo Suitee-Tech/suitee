@@ -88,6 +88,7 @@ import { ReminderRuleModal } from "../components/ReminderRuleModal";
 import type { UtilityAccount, UtilityAccountType } from "../services/utilityAccount.service";
 import type { ReminderRule } from "../services/reminderRule.service";
 import { formatCurrencyBRL, formatISODateBR, parseMoneyBR } from "../utils/format";
+import { buildContractIssues, showContractIssueToasts } from "../utils/contractIssues";
 import { formatPropertyAddress } from "../data";
 import { usePermissionsContext } from "../../lib/permissions/PermissionsContext";
 
@@ -812,8 +813,9 @@ export function Rentals() {
      ? properties.find((p) => p.id === selectedContract.property_id)
      : undefined;
    const ownerId = property?.ownerId ?? property?.owners?.[0]?.id ?? "";
-   if (!selectedContract.property_id || !ownerId || !selectedContract.customer_id) {
-     toast.error("Contrato incompleto: requer imóvel, proprietário e inquilino.");
+   const chargeConfigIssues = buildContractIssues(selectedContract, property, navigate);
+   if (chargeConfigIssues.length > 0) {
+     showContractIssueToasts(chargeConfigIssues);
      return;
    }
 
@@ -829,9 +831,11 @@ export function Rentals() {
 
    createRentalChargeConfigMutation.mutate({
      contract_id: selectedContract.id,
-     tenant_party_id: selectedContract.customer_id,
+     // buildContractIssues above guarantees customer_id, property_id, and
+     // ownerId are all present — the ! satisfies TS without runtime cost.
+     tenant_party_id: selectedContract.customer_id!,
      owner_id: ownerId,
-     property_id: selectedContract.property_id,
+     property_id: selectedContract.property_id!,
      start_date: start,
      end_date: end,
      first_charge_date: chargeConfigForm.firstChargeDate,
