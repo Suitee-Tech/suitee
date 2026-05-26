@@ -1,6 +1,17 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 import { useNavigate } from "react-router";
 import {
+ DRAFT_TTL_MS,
+ LANCAMENTO_DRAFT_VERSION,
+ LancamentoDraftEnvelopeSchema,
+ STORAGE_KEY as LANCAMENTO_STORAGE_KEY,
+} from "./Finance/schema";
+import {
+ useFinanceFilters,
+ useLancamentoDraft,
+ type FinanceModule,
+} from "./Finance/state";
+import {
  TrendingDown,
  Clock,
  AlertCircle,
@@ -215,71 +226,66 @@ export function Finance() {
  }
  };
 
- const [activeModule, setActiveModule] = useState<'cobrancas' | 'repasses' | 'contas' | 'conciliacao' | 'lancamentos' | 'split_payouts'>('cobrancas');
- const [activeTab, setActiveTab] = useState('todas');
+ // Filtros consolidados — search/status/dropdown/date range agrupados
+ // em um reducer único (state.ts). Reduz o churn de re-renders e elimina
+ // bugs de "filtro X não limpa quando filtro Y muda".
+ const [filters, filtersDispatch] = useFinanceFilters();
+ const activeModule = filters.module;
+ const activeTab = filters.cobrancaSubTab;
+ const cobrancaSearch = filters.cobranca.search;
+ const cobrancaStatusFilter = filters.cobranca.status;
+ const cobrancaStatusOpen = filters.cobranca.statusOpen;
+ const repasseSearch = filters.repasse.search;
+ const repasseStatusFilter = filters.repasse.status;
+ const repasseStatusOpen = filters.repasse.statusOpen;
+ const conciliacaoSearch = filters.conciliacao.search;
+ const conciliacaoStatusFilter = filters.conciliacao.status;
+ const conciliacaoStatusOpen = filters.conciliacao.statusOpen;
+ const contasSearch = filters.contas.search;
+ const lancDateFrom = filters.lancDate.from;
+ const lancDateTo = filters.lancDate.to;
+
+ // Selection / modal state
  const [selectedTransaction, setSelectedTransaction] = useState<any>(null);
  // Charge receipt modal — opens the cupom-fiscal-style receipt for a
  // generated charge. The id lookup against the live `charges` array
  // keeps the receipt in sync with any status change (e.g. PAID).
  const [receiptChargeId, setReceiptChargeId] = useState<string | null>(null);
- // const [openDropdownId, setOpenDropdownId] = useState<string | null>(null);
 
- // Functional Filters
- const [cobrancaSearch, setCobrancaSearch] = useState('');
- const [cobrancaStatusFilter, setCobrancaStatusFilter] = useState('Todos');
- const [cobrancaStatusOpen, setCobrancaStatusOpen] = useState(false);
- const [repasseSearch, setRepasseSearch] = useState('');
- const [repasseStatusFilter, setRepasseStatusFilter] = useState('Todos');
- const [repasseStatusOpen, setRepasseStatusOpen] = useState(false);
- const [conciliacaoSearch, setConciliacaoSearch] = useState('');
- const [conciliacaoStatusFilter, setConciliacaoStatusFilter] = useState('Todos');
- const [conciliacaoStatusOpen, setConciliacaoStatusOpen] = useState(false);
- const [contasSearch, setContasSearch] = useState('');
+ // Edit Modal — tx + mode são sempre setados/limpos juntos.
+ const [editing, setEditing] = useState<{ tx: Transaction; mode: 'cobranca' | 'repasse' } | null>(null);
 
- // Edit Modal
- const [editingTransaction, setEditingTransaction] = useState<Transaction | null>(null);
- const [editMode, setEditMode] = useState<'cobranca' | 'repasse'>('cobranca');
-
- // Nova Cobrança Modal
+ // Modal toggles — drafts dos forms são gerenciados internamente pelos
+ // próprios modais (NovaCobrancaModal/NovoRepasseModal mantêm useState
+ // local). Manter o draft aqui só duplicava state sem ser lido.
  const [showNovaCobranca, setShowNovaCobranca] = useState(false);
- const [novaCobrancaForm, setNovaCobrancaForm] = useState<Partial<CreateChargeDTO>>({});
- const [savingCobranca, setSavingCobranca] = useState(false);
-
- // Novo Repasse Modal
  const [showNovoRepasse, setShowNovoRepasse] = useState(false);
- const [novoRepasseForm, setNovoRepasseForm] = useState<Partial<CreateTransferDTO>>({});
- const [savingRepasse, setSavingRepasse] = useState(false);
 
- // Mark Charge Paid Modal
- const [markingPaidChargeId, setMarkingPaidChargeId] = useState<string | null>(null);
- const [markPaidForm, setMarkPaidForm] = useState<MarkPaidDTO>({ payment_method: 'pix', paid_amount: 0 });
+ // Mark Charge Paid Modal — id + form sempre abertos juntos.
+ const [markingPaid, setMarkingPaid] = useState<{ chargeId: string; defaultAmount: number } | null>(null);
 
  // Export Modal
  const [exportConfig, setExportConfig] = useState<ExportConfig | null>(null);
 
- // Audit Trail
- const [auditEntityId, setAuditEntityId] = useState<string | null>(null);
- const [auditEntityLabel, setAuditEntityLabel] = useState<string>('');
+ // Audit Trail — entityId + label sempre setados/limpos juntos.
+ const [audit, setAudit] = useState<{ entityId: string; label: string } | null>(null);
 
- const [lancamentoTipo, setLancamentoTipo] = useState<'recebimento' | 'comissao'>('recebimento');
- const [lancamentoOrigem, setLancamentoOrigem] = useState<'venda' | 'locacao'>('venda');
- const [distributeCommission, setDistributeCommission] = useState(true);
-
- // Lançamentos Dynamic State
- const [selectedContractId, setSelectedContractId] = useState('');
- const [baseValue, setBaseValue] = useState<number>(0);
- const [commissionPercent, setCommissionPercent] = useState<number>(6);
- const [participants, setParticipants] = useState<any[]>([]);
+ // Draft do Lançamento — formulário da aba Lançamentos & Comissões.
+ // Reducer único valida shape via LancamentoSchema (Zod) no restore.
+ const [draft, draftDispatch] = useLancamentoDraft(tenantDefaults.sale);
+ const lancamentoTipo = draft.lancamentoTipo;
+ const lancamentoOrigem = draft.lancamentoOrigem;
+ const selectedContractId = draft.selectedContractId;
+ const baseValue = draft.baseValue;
+ const commissionPercent = draft.commissionPercent;
+ const distributeCommission = draft.distributeCommission;
+ const participants = draft.participants;
 
  // Validation & Preview
  const [formTouched, setFormTouched] = useState<Record<string, boolean>>({});
  const [showPreview, setShowPreview] = useState(false);
  const [shakeKey, setShakeKey] = useState(0);
  const isRestoringRef = useRef(false);
-
- // Date range filter for lancamentos recentes
- const [lancDateFrom, setLancDateFrom] = useState('');
- const [lancDateTo, setLancDateTo] = useState('');
 
  // Confirm dialog state
  const [confirmDialog, setConfirmDialog] = useState<{
@@ -298,23 +304,19 @@ export function Finance() {
  onConfirm: () => { },
  });
 
- // localStorage persistence for lancamento form
- const STORAGE_KEY = 'finance_lancamento_draft';
-
+ // localStorage persistence for lancamento form — envelope versionado
+ // valida o payload com Zod no restore. Drafts incompatíveis (mudou
+ // shape de campo, ex.: commission_percent → commissionPct) são
+ // descartados em vez de aplicados quebrados.
  const saveDraft = useCallback(() => {
  if (isRestoringRef.current) return;
- const draft = {
- lancamentoTipo,
- lancamentoOrigem,
- selectedContractId,
- baseValue,
- commissionPercent,
- distributeCommission,
- participants,
+ const envelope = {
+ _version: LANCAMENTO_DRAFT_VERSION,
  _savedAt: Date.now(),
+ payload: draft,
  };
- try { localStorage.setItem(STORAGE_KEY, JSON.stringify(draft)); } catch { }
- }, [lancamentoTipo, lancamentoOrigem, selectedContractId, baseValue, commissionPercent, distributeCommission, participants]);
+ try { localStorage.setItem(LANCAMENTO_STORAGE_KEY, JSON.stringify(envelope)); } catch { }
+ }, [draft]);
 
  // Save draft on changes (debounced)
  useEffect(() => {
@@ -327,46 +329,50 @@ export function Finance() {
 
  // Restore draft on mount
  useEffect(() => {
- try {
- const raw = localStorage.getItem(STORAGE_KEY);
+ const raw = localStorage.getItem(LANCAMENTO_STORAGE_KEY);
  if (!raw) return;
- const draft = JSON.parse(raw);
- // Only restore if less than 24h old
- if (draft._savedAt && Date.now() - draft._savedAt > 86400000) {
- localStorage.removeItem(STORAGE_KEY);
+ let parsed: unknown;
+ try { parsed = JSON.parse(raw); } catch {
+ localStorage.removeItem(LANCAMENTO_STORAGE_KEY);
  return;
  }
- const hasData = draft.selectedContractId || draft.baseValue > 0 || (draft.participants && draft.participants.length > 0);
+ const envelope = LancamentoDraftEnvelopeSchema.safeParse(parsed);
+ if (!envelope.success) {
+ // Faltou _version ou shape do payload mudou. Descarta sem aplicar
+ // valores quebrados, mas avisa o operador.
+ localStorage.removeItem(LANCAMENTO_STORAGE_KEY);
+ toast.info('Rascunho antigo foi descartado');
+ return;
+ }
+ const { _savedAt, payload } = envelope.data;
+ if (Date.now() - _savedAt > DRAFT_TTL_MS) {
+ localStorage.removeItem(LANCAMENTO_STORAGE_KEY);
+ return;
+ }
+ const hasData =
+ payload.selectedContractId ||
+ payload.baseValue > 0 ||
+ payload.participants.length > 0;
  if (!hasData) return;
  isRestoringRef.current = true;
- if (draft.lancamentoTipo) setLancamentoTipo(draft.lancamentoTipo);
- if (draft.lancamentoOrigem) setLancamentoOrigem(draft.lancamentoOrigem);
- if (draft.selectedContractId) setSelectedContractId(draft.selectedContractId);
- if (draft.baseValue) setBaseValue(draft.baseValue);
- if (draft.commissionPercent != null) setCommissionPercent(draft.commissionPercent);
- if (draft.distributeCommission != null) setDistributeCommission(draft.distributeCommission);
- if (draft.participants) setParticipants(draft.participants);
+ draftDispatch({ type: 'RESTORE', draft: payload });
  toast.info('Rascunho restaurado', {
  description: 'Um lancamento em andamento foi recuperado automaticamente.',
  action: {
  label: 'Descartar',
  onClick: () => {
- localStorage.removeItem(STORAGE_KEY);
- setSelectedContractId('');
- setBaseValue(0);
- setParticipants([]);
+ localStorage.removeItem(LANCAMENTO_STORAGE_KEY);
+ draftDispatch({ type: 'CLEAR', commissionPercent: tenantDefaults.sale });
  setFormTouched({});
  },
  },
  });
  setTimeout(() => { isRestoringRef.current = false; }, 100);
- } catch {
- localStorage.removeItem(STORAGE_KEY);
- }
+ // eslint-disable-next-line react-hooks/exhaustive-deps
  }, []);
 
  const clearDraft = () => {
- try { localStorage.removeItem(STORAGE_KEY); } catch { }
+ try { localStorage.removeItem(LANCAMENTO_STORAGE_KEY); } catch { }
  };
 
  const markTouched = (field: string) => setFormTouched(prev => ({ ...prev, [field]: true }));
@@ -391,31 +397,27 @@ export function Finance() {
  const hasErrors = Object.keys(formErrors).length > 0;
 
  const handleOrigemChange = (origem: 'venda' | 'locacao') => {
- setLancamentoOrigem(origem);
- setSelectedContractId('');
- setBaseValue(0);
+ // Phase 6 — antes era hardcoded 6/100. Agora lê do tenant_financial_settings.
+ const commissionPct = origem === 'venda' ? tenantDefaults.sale : tenantDefaults.rent;
+ draftDispatch({ type: 'SET_ORIGEM', origem, commissionPercent: commissionPct });
  setFormTouched({});
  setShowPreview(false);
- // Phase 6 — antes era hardcoded 6/100. Agora lê do tenant_financial_settings.
- setCommissionPercent(origem === 'venda' ? tenantDefaults.sale : tenantDefaults.rent);
- setParticipants([]);
  };
 
  const handleContractChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
  const cId = e.target.value;
- setSelectedContractId(cId);
  setShowPreview(false);
  markTouched('contractId');
  if (!cId) {
- setBaseValue(0);
- setParticipants([]);
+ draftDispatch({ type: 'SET_CONTRACT', contractId: '' });
  return;
  }
 
  const contract = contracts.find(c => c.id === cId);
- if (contract) {
- setBaseValue(contract.value || 0);
- setCommissionPercent(contract.commission_pct || 0);
+ if (!contract) {
+ draftDispatch({ type: 'SET_CONTRACT', contractId: cId });
+ return;
+ }
 
  // Phase 6 — antes este bloco hardcoded "João Corretor / Maria Silva".
  // Agora: monta participantes a partir de (a) deal.broker_participations
@@ -427,46 +429,52 @@ export function Finance() {
    return b?.name || '';
  };
  const pickPct = (role: string): number => commissionRulesByRole[role] ?? 0;
- // Tentamos o deal.broker_participations primeiro — quando o contract
- // estiver atado a um deal com participations já gravadas, usamos elas.
  const matchingDeal = deals.find((d) => d.id === cId);
  const bps: Array<{ broker_id?: string; role?: string; percentage?: number }> =
    (matchingDeal as any)?.broker_participations || [];
+ let newParticipants;
  if (bps.length > 0) {
-   setParticipants(
-     bps.map((bp, idx) => ({
-       id: idx + 1,
-       role: bp.role || 'Participante',
-       name: pickName(bp.broker_id),
-       percent: bp.percentage ?? pickPct(String(bp.role || '').toLowerCase()),
-     }))
-   );
+   newParticipants = bps.map((bp, idx) => ({
+     id: idx + 1,
+     role: bp.role || 'Participante',
+     name: pickName(bp.broker_id),
+     percent: bp.percentage ?? pickPct(String(bp.role || '').toLowerCase()),
+   }));
  } else if (contract.type === 'venda') {
    // SALE default: captador + fechamento + slot vazio para parceria.
-   setParticipants([
+   newParticipants = [
      { id: 1, role: 'captador', name: '', percent: pickPct('captador') },
      { id: 2, role: 'fechamento', name: '', percent: pickPct('fechamento') },
-   ]);
+   ];
  } else {
    // RENT default: intermediação (100% para a imobiliária por convenção).
-   setParticipants([
+   newParticipants = [
      { id: 1, role: 'fechamento', name: '', percent: pickPct('fechamento') || 100 },
-   ]);
+   ];
  }
- }
+ draftDispatch({
+   type: 'SET_CONTRACT',
+   contractId: cId,
+   baseValue: contract.value || 0,
+   commissionPercent: contract.commission_pct || 0,
+   participants: newParticipants,
+ });
  };
 
  const handleParticipantPercentChange = (id: number, newPercent: string) => {
  const val = parseFloat(newPercent) || 0;
- setParticipants(prev => prev.map(p => p.id === id ? { ...p, percent: val } : p));
+ draftDispatch({ type: 'UPDATE_PARTICIPANT_PERCENT', id, percent: val });
  };
 
  const handleAddParticipant = () => {
- setParticipants([...participants, { id: Date.now(), role: 'Novo Participante', name: 'Selecione...', percent: 0 }]);
+ draftDispatch({
+ type: 'ADD_PARTICIPANT',
+ participant: { id: Date.now(), role: 'Novo Participante', name: 'Selecione...', percent: 0 },
+ });
  };
 
  const handleRemoveParticipant = (id: number) => {
- setParticipants(prev => prev.filter(p => p.id !== id));
+ draftDispatch({ type: 'REMOVE_PARTICIPANT', id });
  };
 
  const foundContract = contracts.find(c => c.id === selectedContractId);
@@ -662,7 +670,7 @@ export function Finance() {
  {/* Tipo Toggle */}
  <div className="flex bg-muted p-1 rounded-xl border border-border">
  <button
- onClick={() => { setLancamentoTipo('recebimento'); setShowPreview(false); }}
+ onClick={() => { draftDispatch({ type: 'SET_TIPO', tipo: 'recebimento' }); setShowPreview(false); }}
  className={clsx(
  "px-4 py-2 text-xs font-bold rounded-lg transition-all",
  lancamentoTipo === 'recebimento' ? "bg-card text-primary-700 shadow-sm" : "text-muted-foreground hover:text-foreground"
@@ -671,7 +679,7 @@ export function Finance() {
  Recebimento
  </button>
  <button
- onClick={() => { setLancamentoTipo('comissao'); setShowPreview(false); }}
+ onClick={() => { draftDispatch({ type: 'SET_TIPO', tipo: 'comissao' }); setShowPreview(false); }}
  className={clsx(
  "px-4 py-2 text-xs font-bold rounded-lg transition-all",
  lancamentoTipo === 'comissao' ? "bg-card text-primary-700 shadow-sm" : "text-muted-foreground hover:text-foreground"
@@ -765,7 +773,7 @@ export function Finance() {
  type="text"
  inputMode="decimal"
  value={baseValue ? formatMoneyBR(baseValue, { withSymbol: false, fractionDigits: 2 }) : ''}
- onChange={(e) => setBaseValue(parseMoneyBR(e.target.value) ?? 0)}
+ onChange={(e) => draftDispatch({ type: 'SET_BASE_VALUE', value: parseMoneyBR(e.target.value) ?? 0 })}
  onBlur={() => markTouched('baseValue')}
  placeholder="0,00"
  className={clsx(
@@ -819,7 +827,7 @@ export function Finance() {
  {/* Commission Distribution Section */}
  <div className="bg-muted rounded-xl border border-border overflow-hidden">
  <button
- onClick={() => setDistributeCommission(!distributeCommission)}
+ onClick={() => draftDispatch({ type: 'SET_DISTRIBUTE', value: !distributeCommission })}
  className="w-full flex items-center justify-between px-5 py-4 hover:bg-muted/50 transition-colors"
  >
  <div className="flex items-center gap-3">
@@ -858,7 +866,7 @@ export function Finance() {
  <input
  type="number"
  value={commissionPercent}
- onChange={(e) => setCommissionPercent(Number(e.target.value) || 0)}
+ onChange={(e) => draftDispatch({ type: 'SET_COMMISSION_PERCENT', value: Number(e.target.value) || 0 })}
  className="w-full pl-3 pr-8 py-2.5 bg-card border border-border rounded-xl text-sm font-medium focus:outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 transition-all"
  />
  <span className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground text-sm font-medium">%</span>
@@ -987,7 +995,7 @@ export function Finance() {
  type="text"
  inputMode="decimal"
  value={baseValue ? formatMoneyBR(baseValue, { withSymbol: false, fractionDigits: 2 }) : ''}
- onChange={(e) => setBaseValue(parseMoneyBR(e.target.value) ?? 0)}
+ onChange={(e) => draftDispatch({ type: 'SET_BASE_VALUE', value: parseMoneyBR(e.target.value) ?? 0 })}
  onBlur={() => markTouched('baseValue')}
  placeholder="0,00"
  className={clsx(
@@ -1009,7 +1017,7 @@ export function Finance() {
  <input
  type="number"
  value={commissionPercent}
- onChange={(e) => setCommissionPercent(Number(e.target.value) || 0)}
+ onChange={(e) => draftDispatch({ type: 'SET_COMMISSION_PERCENT', value: Number(e.target.value) || 0 })}
  className="w-full pl-3 pr-8 py-2.5 bg-card border border-border rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 transition-all"
  />
  <span className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground text-sm font-medium">%</span>
@@ -1055,9 +1063,8 @@ export function Finance() {
  variant="ghost"
  onClick={() => {
  const hadData = selectedContractId || baseValue > 0;
- setSelectedContractId('');
- setBaseValue(0);
- setParticipants([]);
+ // Preserva tipo/origem do operador; só limpa contrato/valor/participantes.
+ draftDispatch({ type: 'SET_CONTRACT', contractId: '' });
  setFormTouched({});
  setShowPreview(false);
  clearDraft();
@@ -1274,9 +1281,9 @@ export function Finance() {
  }
  );
 
- setBaseValue(0);
- setParticipants([]);
- setSelectedContractId('');
+ // Reset apenas os campos do conteúdo do lançamento; preserva tipo/origem
+ // para o operador continuar lançando do mesmo contexto.
+ draftDispatch({ type: 'SET_CONTRACT', contractId: '' });
  setFormTouched({});
  setShowPreview(false);
  }}
@@ -1305,7 +1312,7 @@ export function Finance() {
  <input
  type="date"
  value={lancDateFrom}
- onChange={e => setLancDateFrom(e.target.value)}
+ onChange={e => filtersDispatch({ type: 'SET_LANC_DATE_FROM', value: e.target.value })}
  className="px-2.5 py-1.5 bg-muted border border-border rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600"
  placeholder="De"
  />
@@ -1313,7 +1320,7 @@ export function Finance() {
  <input
  type="date"
  value={lancDateTo}
- onChange={e => setLancDateTo(e.target.value)}
+ onChange={e => filtersDispatch({ type: 'SET_LANC_DATE_TO', value: e.target.value })}
  className="px-2.5 py-1.5 bg-muted border border-border rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600"
  placeholder="Ate"
  />
@@ -1322,7 +1329,7 @@ export function Finance() {
  <Button
  variant="ghost"
  size="sm"
- onClick={() => { setLancDateFrom(''); setLancDateTo(''); }}
+ onClick={() => filtersDispatch({ type: 'CLEAR_LANC_DATE' })}
  className="text-status-critical hover:text-status-critical hover:bg-status-critical-soft"
  >
  Limpar
@@ -1331,7 +1338,7 @@ export function Finance() {
  <Button
  variant="link"
  size="sm"
- onClick={() => setActiveModule('cobrancas')}
+ onClick={() => filtersDispatch({ type: 'SET_MODULE', module: 'cobrancas' })}
  >
  Ver todos
  </Button>
@@ -1391,8 +1398,7 @@ export function Finance() {
  };
 
  const handleTabChange = (tab: string) => {
- setActiveTab(tab);
- // setOpenDropdownId(null);
+ filtersDispatch({ type: 'SET_COBRANCA_SUB_TAB', tab: tab as 'todas' | 'cobrancas' });
  };
 
  /*
@@ -1578,7 +1584,7 @@ export function Finance() {
             <Can permission="system:view_audit_trail">
               <Button
                 variant="outline"
-                onClick={() => { setAuditEntityId('__all__'); setAuditEntityLabel('Todas as Transacoes'); }}
+                onClick={() => setAudit({ entityId: '__all__', label: 'Todas as Transacoes' })}
               >
                 <History className="w-4 h-4" /> Historico
               </Button>
@@ -1588,7 +1594,7 @@ export function Finance() {
             </Button>
             <Can permission="finance:write">
               <Button
-                onClick={() => { setNovaCobrancaForm({}); setShowNovaCobranca(true); }}
+                onClick={() => setShowNovaCobranca(true)}
               >
                 <Plus className="w-4 h-4" /> Nova Cobrança
               </Button>
@@ -1634,7 +1640,7 @@ export function Finance() {
  <Button
  variant="outline"
  size="sm"
- onClick={() => setCobrancaStatusOpen(!cobrancaStatusOpen)}
+ onClick={() => filtersDispatch({ type: 'TOGGLE_TAB_STATUS_OPEN', tab: 'cobranca' })}
  className="font-medium"
  >
  {cobrancaStatusFilter} <ChevronDown className="w-4 h-4 text-muted-foreground" />
@@ -1646,7 +1652,7 @@ export function Finance() {
  key={s}
  variant="ghost"
  size="sm"
- onClick={() => { setCobrancaStatusFilter(s); setCobrancaStatusOpen(false); }}
+ onClick={() => filtersDispatch({ type: 'SET_TAB_STATUS', tab: 'cobranca', status: s })}
  className={clsx("w-full justify-start font-normal", cobrancaStatusFilter === s ? "font-bold text-primary-600 bg-primary-50" : "text-foreground")}
  >
  {s}
@@ -1664,7 +1670,7 @@ export function Finance() {
  <input
  type="text"
  value={cobrancaSearch}
- onChange={e => setCobrancaSearch(e.target.value)}
+ onChange={e => filtersDispatch({ type: 'SET_TAB_SEARCH', tab: 'cobranca', search: e.target.value })}
  placeholder="Buscar pessoa, imovel, descricao..."
  className="w-full pl-9 pr-4 py-2 border border-border rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600"
  />
@@ -1745,8 +1751,7 @@ export function Finance() {
  className="text-status-ok hover:text-status-ok hover:bg-status-ok-soft border-status-ok/20"
  onClick={() => {
  if (tx._source === 'charge' && tx._chargeId) {
- setMarkingPaidChargeId(tx._chargeId);
- setMarkPaidForm({ paid_amount: tx.valor, paid_at: new Date().toISOString().split('T')[0], payment_method: 'Pix' });
+ setMarkingPaid({ chargeId: tx._chargeId, defaultAmount: tx.valor });
  } else {
  openConfirm({
  title: 'Confirmar Baixa de Pagamento',
@@ -1782,7 +1787,7 @@ export function Finance() {
  size="sm"
  onClick={() => {
  const originalTx = transactions.find(t => t.id === tx.id);
- if (originalTx) { setEditingTransaction(originalTx); setEditMode('cobranca'); }
+ if (originalTx) setEditing({ tx: originalTx, mode: 'cobranca' });
  }}
  className="text-muted-foreground hover:text-primary-600 hover:bg-primary-50"
  >
@@ -1806,7 +1811,7 @@ export function Finance() {
  <Button
  variant="ghost"
  size="icon"
- onClick={() => { setAuditEntityId(tx.id); setAuditEntityLabel(tx.desc); }}
+ onClick={() => setAudit({ entityId: tx.id, label: tx.desc })}
  className="size-8 text-muted-foreground"
  title="Historico de alteracoes"
  >
@@ -2006,7 +2011,7 @@ export function Finance() {
  Processar Repasses Automáticos
  </Button>
  <Button
- onClick={() => { setNovoRepasseForm({}); setShowNovoRepasse(true); }}
+ onClick={() => setShowNovoRepasse(true)}
  >
  <Plus className="w-4 h-4" /> Novo Repasse
  </Button>
@@ -2023,7 +2028,7 @@ export function Finance() {
  <input
  type="text"
  value={repasseSearch}
- onChange={e => setRepasseSearch(e.target.value)}
+ onChange={e => filtersDispatch({ type: 'SET_TAB_SEARCH', tab: 'repasse', search: e.target.value })}
  placeholder="Buscar por codigo, proprietario ou imovel..."
  className="w-full pl-9 pr-4 py-2 bg-card border border-border rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600"
  />
@@ -2032,7 +2037,7 @@ export function Finance() {
  <Button
  variant="outline"
  size="sm"
- onClick={() => setRepasseStatusOpen(!repasseStatusOpen)}
+ onClick={() => filtersDispatch({ type: 'TOGGLE_TAB_STATUS_OPEN', tab: 'repasse' })}
  className="font-medium"
  >
  <Filter className="w-3.5 h-3.5 text-muted-foreground" /> {repasseStatusFilter} <ChevronDown className="w-4 h-4 text-muted-foreground" />
@@ -2044,7 +2049,7 @@ export function Finance() {
  key={s}
  variant="ghost"
  size="sm"
- onClick={() => { setRepasseStatusFilter(s); setRepasseStatusOpen(false); }}
+ onClick={() => filtersDispatch({ type: 'SET_TAB_STATUS', tab: 'repasse', status: s })}
  className={clsx("w-full justify-start font-normal", repasseStatusFilter === s ? "font-bold text-primary-600 bg-primary-50" : "text-foreground")}
  >
  {s}
@@ -2189,7 +2194,7 @@ export function Finance() {
  size="sm"
  onClick={() => {
  const originalTx = transactions.find(t => t.id === item.id);
- if (originalTx) { setEditingTransaction(originalTx); setEditMode('repasse'); }
+ if (originalTx) setEditing({ tx: originalTx, mode: 'repasse' });
  }}
  className="text-muted-foreground hover:text-primary-600 hover:bg-primary-50"
  >
@@ -2207,7 +2212,7 @@ export function Finance() {
  <Button
  variant="ghost"
  size="icon"
- onClick={() => { setAuditEntityId(item.id); setAuditEntityLabel(item.prop + ' - ' + item.periodo); }}
+ onClick={() => setAudit({ entityId: item.id, label: item.prop + ' - ' + item.periodo })}
  className="size-7 text-muted-foreground"
  title="Historico de alteracoes"
  >
@@ -2382,7 +2387,7 @@ export function Finance() {
  <input
  type="text"
  value={contasSearch}
- onChange={e => setContasSearch(e.target.value)}
+ onChange={e => filtersDispatch({ type: 'SET_TAB_SEARCH', tab: 'contas', search: e.target.value })}
  placeholder="Buscar por imovel, inquilino ou tipo..."
  className="w-full pl-9 pr-4 py-2 border border-border rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 bg-muted/50"
  />
@@ -2633,7 +2638,7 @@ export function Finance() {
  <input
  type="text"
  value={conciliacaoSearch}
- onChange={e => setConciliacaoSearch(e.target.value)}
+ onChange={e => filtersDispatch({ type: 'SET_TAB_SEARCH', tab: 'conciliacao', search: e.target.value })}
  placeholder="Buscar descricao, contrato..."
  className="w-full pl-9 pr-4 py-2 border border-border rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 bg-muted/50"
  />
@@ -2642,7 +2647,7 @@ export function Finance() {
  <Button
  variant="outline"
  size="sm"
- onClick={() => setConciliacaoStatusOpen(!conciliacaoStatusOpen)}
+ onClick={() => filtersDispatch({ type: 'TOGGLE_TAB_STATUS_OPEN', tab: 'conciliacao' })}
  className="font-medium"
  >
  <Filter className="w-4 h-4 text-muted-foreground" /> {conciliacaoStatusFilter} <ChevronDown className="w-4 h-4" />
@@ -2654,7 +2659,7 @@ export function Finance() {
  key={s}
  variant="ghost"
  size="sm"
- onClick={() => { setConciliacaoStatusFilter(s); setConciliacaoStatusOpen(false); }}
+ onClick={() => filtersDispatch({ type: 'SET_TAB_STATUS', tab: 'conciliacao', status: s })}
  className={clsx("w-full justify-start font-normal", conciliacaoStatusFilter === s ? "font-bold text-primary-600 bg-primary-50" : "text-foreground")}
  >
  {s}
@@ -2814,7 +2819,7 @@ export function Finance() {
  ].map(tab => (
  <button
  key={tab.id}
- onClick={() => setActiveModule(tab.id as any)}
+ onClick={() => filtersDispatch({ type: 'SET_MODULE', module: tab.id as FinanceModule })}
  className={clsx(
  "px-5 py-2 text-sm font-bold rounded-lg transition-all whitespace-nowrap",
  activeModule === tab.id
@@ -2977,8 +2982,7 @@ export function Finance() {
  const txVal = selectedTransaction.valor || selectedTransaction.value;
  
  if (selectedTransaction._source === 'charge') {
- setMarkingPaidChargeId(selectedTransaction._chargeId);
- setMarkPaidForm({ payment_method: 'pix', paid_amount: txVal });
+ setMarkingPaid({ chargeId: selectedTransaction._chargeId, defaultAmount: txVal });
  setSelectedTransaction(null);
  return;
  }
@@ -3018,11 +3022,11 @@ export function Finance() {
  </AnimatePresence>
 
  {/* Edit Transaction Modal */}
- {editingTransaction && (
+ {editing && (
  <TransactionEditModal
- transaction={editingTransaction}
- mode={editMode}
- onClose={() => setEditingTransaction(null)}
+ transaction={editing.tx}
+ mode={editing.mode}
+ onClose={() => setEditing(null)}
  />
  )}
 
@@ -3067,11 +3071,11 @@ export function Finance() {
  )}
 
  {/* Mark Paid Modal */}
- {markingPaidChargeId && (
+ {markingPaid && (
  <MarkPaidModal
- chargeId={markingPaidChargeId}
- defaultAmount={markPaidForm.paid_amount || 0}
- onClose={() => setMarkingPaidChargeId(null)}
+ chargeId={markingPaid.chargeId}
+ defaultAmount={markingPaid.defaultAmount || 0}
+ onClose={() => setMarkingPaid(null)}
  onSave={async (chargeId, data) => {
  await markChargePaid(chargeId, data);
  toast.success('Pagamento registrado com sucesso');
@@ -3088,11 +3092,11 @@ export function Finance() {
  )}
 
  {/* Audit Trail Panel */}
- {auditEntityId && (
+ {audit && (
  <AuditTrailPanel
- entityId={auditEntityId === '__all__' ? undefined : auditEntityId}
- entityLabel={auditEntityLabel}
- onClose={() => { setAuditEntityId(null); setAuditEntityLabel(''); }}
+ entityId={audit.entityId === '__all__' ? undefined : audit.entityId}
+ entityLabel={audit.label}
+ onClose={() => setAudit(null)}
  />
  )}
 
