@@ -338,6 +338,29 @@ func main() {
 	r.Any("/api/v1/webhooks/*path", reverseProxy(financialServiceURL))
 	r.Any("/api/v1/fiscal", reverseProxy(financialServiceURL))
 	r.Any("/api/v1/fiscal/*path", reverseProxy(financialServiceURL))
+	// Phase 6 — endpoints faltantes que existem em toca-financial mas o
+	// gateway não encaminhava.
+	r.Any("/api/v1/reminder-rules", reverseProxy(financialServiceURL))
+	r.Any("/api/v1/reminder-rules/*path", reverseProxy(financialServiceURL))
+	r.Any("/api/v1/sale-billing-plans", reverseProxy(financialServiceURL))
+	r.Any("/api/v1/sale-billing-plans/*path", reverseProxy(financialServiceURL))
+	r.Any("/api/v1/payout-orders", reverseProxy(financialServiceURL))
+	r.Any("/api/v1/payout-orders/*path", reverseProxy(financialServiceURL))
+	r.Any("/api/v1/utility-accounts", reverseProxy(financialServiceURL))
+	r.Any("/api/v1/utility-accounts/*path", reverseProxy(financialServiceURL))
+	r.Any("/api/v1/withdrawals", reverseProxy(financialServiceURL))
+	r.Any("/api/v1/withdrawals/*path", reverseProxy(financialServiceURL))
+	r.Any("/api/v1/reports", reverseProxy(financialServiceURL))
+	r.Any("/api/v1/reports/*path", reverseProxy(financialServiceURL))
+	r.Any("/api/v1/platform-subscription", reverseProxy(financialServiceURL))
+	r.Any("/api/v1/platform-subscription/*path", reverseProxy(financialServiceURL))
+	r.Any("/api/v1/financial-settings", reverseProxy(financialServiceURL))
+	r.Any("/api/v1/financial-settings/*path", reverseProxy(financialServiceURL))
+	r.Any("/api/v1/commission-rules", reverseProxy(financialServiceURL))
+	r.Any("/api/v1/commission-rules/*path", reverseProxy(financialServiceURL))
+	r.Any("/api/v1/proofs", reverseProxy(financialServiceURL))
+	r.Any("/api/v1/owner-statements", reverseProxy(financialServiceURL))
+	r.Any("/api/v1/owner-statements/*path", reverseProxy(financialServiceURL))
 
 	r.Any("/api/v1/leads", reverseProxy(crmServiceURL))
 	r.Any("/api/v1/leads/*path", reverseProxy(crmServiceURL))
@@ -370,8 +393,16 @@ func main() {
 	// check to pick the upstream.
 	clientPortalRouter := func(c *gin.Context) {
 		// `path` here always starts with "/" — e.g. "/rentals", "/deals/123".
+		// Phase 6 — financial portal endpoints: rentals + transfers + charges
+		// + informes + owner-statements ficam em toca-financial. O restante
+		// (deals, maintenance, tickets) segue em toca-deal.
 		path := c.Param("path")
-		if strings.HasPrefix(path, "/rentals") {
+		switch {
+		case strings.HasPrefix(path, "/rentals"),
+			strings.HasPrefix(path, "/transfers"),
+			strings.HasPrefix(path, "/charges"),
+			strings.HasPrefix(path, "/informes"),
+			strings.HasPrefix(path, "/owner-statements"):
 			reverseProxy(financialServiceURL)(c)
 			return
 		}

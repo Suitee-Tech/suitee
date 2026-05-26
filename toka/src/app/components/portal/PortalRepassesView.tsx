@@ -5,6 +5,7 @@ import { clsx } from "clsx";
 import { EmptyState } from "../ui/EmptyState";
 import { PortalError, PortalLoading } from "./PortalState";
 import { portalService, type PortalTransfer, type PortalTransferStatus } from "../../services/portal.service";
+import { PDFDownloadButton } from "../PDFDownloadButton";
 
 // PortalRepassesView — Issue #457. Tela "Repasses Recebidos" do portal
 // do proprietário. Renderizada por PortalFinance quando o usuário tem
@@ -347,14 +348,33 @@ function TransferCard({ transfer, downloading, onDownload }: TransferCardProps) 
 
       {/* Download — disponível pra qualquer status; backend que decide
           se o comprovante já existe (e responde 404 se ainda não). */}
-      <button
-        onClick={onDownload}
-        disabled={downloading}
-        className="w-full inline-flex items-center justify-center gap-2 py-2.5 rounded-xl bg-card border border-border hover:bg-muted text-sm font-bold text-foreground disabled:opacity-50 transition-colors"
-      >
-        {downloading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4" />}
-        Baixar comprovante PDF
-      </button>
+      <div className="space-y-2">
+        <button
+          onClick={onDownload}
+          disabled={downloading}
+          className="w-full inline-flex items-center justify-center gap-2 py-2.5 rounded-xl bg-card border border-border hover:bg-muted text-sm font-bold text-foreground disabled:opacity-50 transition-colors"
+        >
+          {downloading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4" />}
+          Baixar comprovante PDF
+        </button>
+        {/* Phase 6 — demonstrativo mensal consolidado: agrega todos os
+            repasses do account no mês de referência. Útil para o owner
+            que tem múltiplos imóveis. */}
+        {transfer.reference_month && (() => {
+          const [y, m] = transfer.reference_month.split('-');
+          if (!y || !m) return null;
+          return (
+            <PDFDownloadButton
+              url={`/client-portal/owner-statements?year=${y}&month=${parseInt(m, 10)}&format=pdf`}
+              filename={`demonstrativo-${transfer.reference_month}.pdf`}
+              label={`Demonstrativo de ${formatReferenceMonth(transfer.reference_month)}`}
+              variant="outline"
+              size="sm"
+              className="w-full"
+            />
+          );
+        })()}
+      </div>
     </div>
   );
 }

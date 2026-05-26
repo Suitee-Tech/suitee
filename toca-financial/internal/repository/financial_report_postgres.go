@@ -109,3 +109,220 @@ func scanStatusBuckets(ctx context.Context, db *database.PostgresDB, query strin
 	}
 	return out, rows.Err()
 }
+
+// RevenueByType agrega charges PAID por type (RENT/SALE/CONDOMINIO/IPTU/
+// UTILITY/MAINTENANCE/OTHER). Filtra pelo paid_at do mesmo metadata —
+// queremos receita realizada, não competência.
+func (r *financialReportPostgresRepository) RevenueByType(ctx context.Context, tenantID string, from, to time.Time) ([]report.CategoryBucket, error) {
+	query := `
+		SELECT COALESCE(metadata->>'type', 'OTHER') AS type,
+		       COUNT(1),
+		       COALESCE(SUM(` + chargeAmountCentsExpr + `), 0)::bigint
+		FROM financial.charges
+		WHERE tenant_id = $1
+		  AND deleted_at IS NULL
+		  AND (metadata->>'status') = 'PAID'
+		  AND (metadata->>'paid_at')::timestamptz BETWEEN $2 AND $3
+		GROUP BY 1
+		ORDER BY 1
+	`
+	return scanCategoryBuckets(ctx, r.db, query, []any{tenantID, from, to})
+}
+
+// ExpenseByCategory agrega transactions de saída (despesa, comissao,
+// repasse) por category. Filtra pela created_at (timestamp absoluto
+// na tabela, não no metadata).
+func (r *financialReportPostgresRepository) ExpenseByCategory(ctx context.Context, tenantID string, from, to time.Time) ([]report.CategoryBucket, error) {
+	query := `
+		SELECT COALESCE(metadata->>'category', 'OUTROS') AS category,
+		       COUNT(1),
+		       COALESCE(SUM(ROUND(COALESCE((metadata->>'value')::numeric, 0) * 100)), 0)::bigint
+		FROM financial.transactions
+		WHERE tenant_id = $1
+		  AND deleted_at IS NULL
+		  AND (metadata->>'type') IN ('despesa', 'comissao', 'repasse')
+		  AND created_at BETWEEN $2 AND $3
+		GROUP BY 1
+		ORDER BY 1
+	`
+	return scanCategoryBuckets(ctx, r.db, query, []any{tenantID, from, to})
+}
+
+// CashFlowByDay devolve buckets diários (UTC) com inflow (charges PAID)
+// e outflow (transfers PROCESSED + withdrawals COMPLETED). Granularidade
+// week/month é responsabilidade do service (ele reagrega a série diária).
+func (r *financialReportPostgresRepository) CashFlowByDay(ctx context.Context, tenantID string, from, to time.Time) ([]report.CashFlowEntry, error) {
+	// CTE-friendly: três fontes uniformizadas como (day, kind, cents).
+	query := `
+		WITH inflows AS (
+			SELECT DATE_TRUNC('day', (metadata->>'paid_at')::timestamptz) AS day,
+			       ` + chargeAmountCentsExpr + ` AS cents
+			FROM financial.charges
+			WHERE tenant_id = $1
+			  AND deleted_at IS NULL
+			  AND (metadata->>'status') = 'PAID'
+			  AND (metadata->>'paid_at')::timestamptz BETWEEN $2 AND $3
+		),
+		outflows_transfers AS (
+			SELECT DATE_TRUNC('day', COALESCE((metadata->>'processed_at')::timestamptz, created_at)) AS day,
+			       ROUND(COALESCE((metadata->>'net_amount')::numeric, 0) * 100) AS cents
+			FROM financial.transfers
+			WHERE tenant_id = $1
+			  AND deleted_at IS NULL
+			  AND (metadata->>'status') IN ('PROCESSED','PAID','COMPLETED')
+			  AND COALESCE((metadata->>'processed_at')::timestamptz, created_at) BETWEEN $2 AND $3
+		),
+		outflows_withdrawals AS (
+			SELECT DATE_TRUNC('day', COALESCE((metadata->>'completed_at')::timestamptz, created_at)) AS day,
+			       COALESCE((metadata->>'amount_cents')::bigint, 0) AS cents
+			FROM financial.withdrawals
+			WHERE tenant_id = $1
+			  AND deleted_at IS NULL
+			  AND (metadata->>'status') IN ('COMPLETED','PAID','DONE')
+			  AND COALESCE((metadata->>'completed_at')::timestamptz, created_at) BETWEEN $2 AND $3
+		),
+		all_days AS (
+			SELECT day, SUM(cents)::bigint AS inflow, 0::bigint AS outflow FROM inflows GROUP BY day
+			UNION ALL
+			SELECT day, 0::bigint, SUM(cents)::bigint FROM outflows_transfers GROUP BY day
+			UNION ALL
+			SELECT day, 0::bigint, SUM(cents)::bigint FROM outflows_withdrawals GROUP BY day
+		)
+		SELECT day, SUM(inflow)::bigint, SUM(outflow)::bigint
+		FROM all_days
+		GROUP BY day
+		ORDER BY day
+	`
+	rows, err := r.db.QueryContext(ctx, query, tenantID, from, to)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]report.CashFlowEntry, 0)
+	for rows.Next() {
+		var day time.Time
+		var inflow, outflow int64
+		if err := rows.Scan(&day, &inflow, &outflow); err != nil {
+			return nil, err
+		}
+		out = append(out, report.CashFlowEntry{
+			Period:       day.Format("2006-01-02"),
+			InflowCents:  inflow,
+			OutflowCents: outflow,
+			NetCents:     inflow - outflow,
+		})
+	}
+	return out, rows.Err()
+}
+
+// KpisSnapshot é uma query consolidada que devolve os 9 campos do
+// report.KPIs em UMA round-trip. Vale a complexidade em vez de fazer N
+// queries — KPIs é rota quente do dashboard.
+func (r *financialReportPostgresRepository) KpisSnapshot(ctx context.Context, tenantID string) (report.KPIs, error) {
+	now := time.Now().UTC()
+	monthStart := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC)
+	last30 := now.AddDate(0, 0, -30)
+
+	out := report.KPIs{TenantID: tenantID, GeneratedAt: now}
+
+	// 1) Receita do mês (charges PAID com paid_at neste mês)
+	if err := r.db.QueryRowContext(ctx, `
+		SELECT COALESCE(SUM(`+chargeAmountCentsExpr+`), 0)::bigint
+		FROM financial.charges
+		WHERE tenant_id = $1
+		  AND deleted_at IS NULL
+		  AND (metadata->>'status') = 'PAID'
+		  AND (metadata->>'paid_at')::timestamptz >= $2
+	`, tenantID, monthStart).Scan(&out.RevenueMonthCents); err != nil {
+		return out, err
+	}
+
+	// 2) Receita últimos 30d
+	if err := r.db.QueryRowContext(ctx, `
+		SELECT COALESCE(SUM(`+chargeAmountCentsExpr+`), 0)::bigint
+		FROM financial.charges
+		WHERE tenant_id = $1
+		  AND deleted_at IS NULL
+		  AND (metadata->>'status') = 'PAID'
+		  AND (metadata->>'paid_at')::timestamptz >= $2
+	`, tenantID, last30).Scan(&out.RevenueLast30Cents); err != nil {
+		return out, err
+	}
+
+	// 3) Receivable + Overdue (charges PENDING + OVERDUE + PARTIALLY_PAID)
+	if err := r.db.QueryRowContext(ctx, `
+		SELECT
+		  COALESCE(SUM(CASE WHEN (metadata->>'status') IN ('PENDING','OVERDUE','PARTIALLY_PAID') THEN `+chargeAmountCentsExpr+` ELSE 0 END), 0)::bigint,
+		  COALESCE(SUM(CASE WHEN (metadata->>'status') = 'OVERDUE' OR ((metadata->>'status') IN ('PENDING','PARTIALLY_PAID') AND (metadata->>'due_date')::timestamptz < NOW()) THEN `+chargeAmountCentsExpr+` ELSE 0 END), 0)::bigint,
+		  COUNT(*) FILTER (WHERE (metadata->>'status') = 'OVERDUE' OR ((metadata->>'status') IN ('PENDING','PARTIALLY_PAID') AND (metadata->>'due_date')::timestamptz < NOW()))
+		FROM financial.charges
+		WHERE tenant_id = $1 AND deleted_at IS NULL
+	`, tenantID).Scan(&out.ReceivableCents, &out.OverdueCents, &out.OverdueCount); err != nil {
+		return out, err
+	}
+
+	// 4) DelinquencyPct: overdue / (overdue + paid_month). Evita div/0.
+	denom := out.OverdueCents + out.RevenueMonthCents
+	if denom > 0 {
+		out.DelinquencyPct = float64(out.OverdueCents) / float64(denom) * 100
+	}
+
+	// 5) Average ticket: receita_mes / contagem PAID mês
+	var paidCount int
+	if err := r.db.QueryRowContext(ctx, `
+		SELECT COUNT(1)
+		FROM financial.charges
+		WHERE tenant_id = $1
+		  AND deleted_at IS NULL
+		  AND (metadata->>'status') = 'PAID'
+		  AND (metadata->>'paid_at')::timestamptz >= $2
+	`, tenantID, monthStart).Scan(&paidCount); err != nil {
+		return out, err
+	}
+	if paidCount > 0 {
+		out.AverageTicketCents = out.RevenueMonthCents / int64(paidCount)
+	}
+
+	// 6) Contratos ativos = rentals com status ACTIVE
+	if err := r.db.QueryRowContext(ctx, `
+		SELECT COUNT(1)
+		FROM financial.rentals
+		WHERE tenant_id = $1 AND deleted_at IS NULL
+		  AND (metadata->>'status') = 'ACTIVE'
+	`, tenantID).Scan(&out.ActiveContractCount); err != nil {
+		// rentals table opcional — não derruba o snapshot
+		out.ActiveContractCount = 0
+	}
+
+	// 7) Comissões pagas no mês (transactions type=comissao + status=Pago)
+	if err := r.db.QueryRowContext(ctx, `
+		SELECT COALESCE(SUM(ROUND(COALESCE((metadata->>'value')::numeric, 0) * 100)), 0)::bigint
+		FROM financial.transactions
+		WHERE tenant_id = $1
+		  AND deleted_at IS NULL
+		  AND (metadata->>'type') = 'comissao'
+		  AND (metadata->>'status') = 'Pago'
+		  AND created_at >= $2
+	`, tenantID, monthStart).Scan(&out.CommissionPaidMonth); err != nil {
+		out.CommissionPaidMonth = 0
+	}
+
+	return out, nil
+}
+
+func scanCategoryBuckets(ctx context.Context, db *database.PostgresDB, query string, args []any) ([]report.CategoryBucket, error) {
+	rows, err := db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]report.CategoryBucket, 0)
+	for rows.Next() {
+		var b report.CategoryBucket
+		if err := rows.Scan(&b.Category, &b.Count, &b.TotalCents); err != nil {
+			return nil, err
+		}
+		out = append(out, b)
+	}
+	return out, rows.Err()
+}

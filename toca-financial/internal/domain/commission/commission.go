@@ -1,6 +1,8 @@
 package commission
 
 import (
+	"errors"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -15,30 +17,207 @@ const (
 	StatusCancelled Status = "CANCELLED"
 )
 
-type Commission struct {
-	ID        string     `json:"id" bson:"_id"`
-	DealID    string     `json:"deal_id" bson:"deal_id"`
-	BrokerID  string     `json:"broker_id" bson:"broker_id"`
-	Amount    float64    `json:"amount" bson:"amount"`
-	Currency  string     `json:"currency" bson:"currency"`
-	Status    Status     `json:"status" bson:"status"`
-	CreatedAt time.Time  `json:"created_at" bson:"created_at"`
-	UpdatedAt time.Time  `json:"updated_at" bson:"updated_at"`
-	PaidAt    *time.Time `json:"paid_at,omitempty" bson:"paid_at,omitempty"`
-	TenantID  string     `json:"tenant_id" bson:"tenant_id"`
+// DeductionKind cobre os impostos retidos típicos sobre comissão de corretor
+// no Brasil. ISS retido na fonte varia por município — quando o operador
+// configura retenção, registra como ISS; quando não, fica de fora.
+type DeductionKind string
+
+const (
+	DeductionIRRF   DeductionKind = "IRRF"
+	DeductionINSS   DeductionKind = "INSS"
+	DeductionISS    DeductionKind = "ISS"
+	DeductionOutros DeductionKind = "OUTROS"
+)
+
+func ValidateDeductionKind(k DeductionKind) error {
+	switch k {
+	case DeductionIRRF, DeductionINSS, DeductionISS, DeductionOutros:
+		return nil
+	}
+	return errors.New("invalid deduction kind")
 }
 
+// Deduction é um abatimento aplicado sobre o valor bruto da comissão antes
+// do pagamento ao corretor. Valor em reais (não em centavos) para manter
+// alinhamento com Commission.Amount (float64) — refator para cents seria
+// uma mudança de domain ortogonal a esta entrega.
+type Deduction struct {
+	Kind        DeductionKind `json:"kind"`
+	Description string        `json:"description,omitempty"`
+	Amount      float64       `json:"amount"`
+}
+
+// Commission representa uma fatia da comissão de um deal devida a um
+// broker específico. Antes desta entrega, a struct era genérica
+// (DealID, BrokerID, Amount); a versão expandida carrega:
+//
+//   - Role (captador/visitador/fechamento/co_captador) e Percentage para
+//     reconstituir como o split foi feito.
+//   - GrossAmount + Deductions[] + NetAmount para mostrar transparência
+//     ao broker no detalhamento e para a base "net_commission" do royalty
+//     (event_handler.go royaltyBaseAmount).
+//   - ContractID denormalizado: o contrato sobrevive ao deal e a auditoria
+//     fiscal (DIMOB / Informe) precisa achar commissions a partir dele.
+//   - PayoutOrderID: quando o settlement materializa um payout_order para
+//     pagar a commission, gravamos aqui o vínculo para consulta reversa.
+//
+// Amount permanece como total bruto pré-deduções (para não quebrar quem
+// já lê esse campo); NetAmount é a fonte da verdade depois de deductions.
+type Commission struct {
+	ID            string     `json:"id" bson:"_id"`
+	DealID        string     `json:"deal_id" bson:"deal_id"`
+	BrokerID      string     `json:"broker_id" bson:"broker_id"`
+	Role          string     `json:"role,omitempty"`
+	Percentage    float64    `json:"percentage,omitempty"`
+	Amount        float64    `json:"amount" bson:"amount"`
+	GrossAmount   float64    `json:"gross_amount,omitempty"`
+	Deductions    []Deduction `json:"deductions,omitempty"`
+	NetAmount     float64    `json:"net_amount,omitempty"`
+	Currency      string     `json:"currency" bson:"currency"`
+	Status        Status     `json:"status" bson:"status"`
+	ContractID    string     `json:"contract_id,omitempty"`
+	PayoutOrderID string     `json:"payout_order_id,omitempty"`
+	ProofURL      string     `json:"proof_url,omitempty"`
+	Note          string     `json:"note,omitempty"`
+	CreatedAt     time.Time  `json:"created_at" bson:"created_at"`
+	UpdatedAt     time.Time  `json:"updated_at" bson:"updated_at"`
+	PaidAt        *time.Time `json:"paid_at,omitempty" bson:"paid_at,omitempty"`
+	CancelledAt   *time.Time `json:"cancelled_at,omitempty"`
+	TenantID      string     `json:"tenant_id" bson:"tenant_id"`
+}
+
+// New cria uma commission "bruta" com role/percentage vazios — caller
+// responsável por preencher quando vier de event_handler. A maioria dos
+// callers legados (testes, criação manual) usa só dealID/brokerID/amount.
 func New(dealID, brokerID string, amount float64, tenantID string) *Commission {
 	now := time.Now()
 	return &Commission{
-		ID:        uuid.New().String(),
-		DealID:    dealID,
-		BrokerID:  brokerID,
-		Amount:    amount,
-		Currency:  "BRL",
-		Status:    StatusPending,
-		CreatedAt: now,
-		UpdatedAt: now,
-		TenantID:  tenantID,
+		ID:          uuid.New().String(),
+		DealID:      dealID,
+		BrokerID:    brokerID,
+		Amount:      amount,
+		GrossAmount: amount,
+		NetAmount:   amount,
+		Currency:    "BRL",
+		Status:      StatusPending,
+		CreatedAt:   now,
+		UpdatedAt:   now,
+		TenantID:    tenantID,
 	}
+}
+
+// NewWithRole é o construtor preferido pelo event_handler em contract.signed:
+// já carrega role + percentage + contractID. Mantém New() puro para os
+// callers legados (testes, criação manual sem role definido).
+func NewWithRole(dealID, brokerID, contractID, role string, percentage, amount float64, tenantID string) *Commission {
+	c := New(dealID, brokerID, amount, tenantID)
+	c.Role = strings.ToLower(strings.TrimSpace(role))
+	c.Percentage = percentage
+	c.ContractID = contractID
+	return c
+}
+
+// AddDeduction acrescenta uma dedução e recalcula NetAmount.
+func (c *Commission) AddDeduction(d Deduction) error {
+	if err := ValidateDeductionKind(d.Kind); err != nil {
+		return err
+	}
+	if d.Amount < 0 {
+		return errors.New("deduction amount cannot be negative")
+	}
+	c.Deductions = append(c.Deductions, d)
+	c.RecomputeNet()
+	c.UpdatedAt = time.Now()
+	return nil
+}
+
+// RemoveDeduction descarta a dedução em `idx` (0-based) e recalcula
+// NetAmount. Out-of-range vira erro — caller deve validar antes.
+func (c *Commission) RemoveDeduction(idx int) error {
+	if idx < 0 || idx >= len(c.Deductions) {
+		return errors.New("deduction index out of range")
+	}
+	c.Deductions = append(c.Deductions[:idx], c.Deductions[idx+1:]...)
+	c.RecomputeNet()
+	c.UpdatedAt = time.Now()
+	return nil
+}
+
+// SumDeductions devolve o total abatido. Útil para o royalty base
+// "net_commission" em event_handler.royaltyBaseAmount.
+func (c *Commission) SumDeductions() float64 {
+	var sum float64
+	for _, d := range c.Deductions {
+		sum += d.Amount
+	}
+	return sum
+}
+
+// RecomputeNet recalcula NetAmount a partir de GrossAmount e Deductions.
+// Chamado automaticamente por Add/RemoveDeduction; exposto para callers
+// que reescrevem Deductions em batch (ex.: PUT /commissions/:id que
+// substitui o slice inteiro).
+func (c *Commission) RecomputeNet() {
+	gross := c.GrossAmount
+	if gross == 0 {
+		gross = c.Amount // backward-compat: commissions antigas só tinham Amount
+	}
+	c.NetAmount = gross - c.SumDeductions()
+	if c.NetAmount < 0 {
+		c.NetAmount = 0
+	}
+}
+
+// Approve transita PENDING → APPROVED. Idempotente: re-approve é no-op.
+func (c *Commission) Approve() error {
+	switch c.Status {
+	case StatusApproved:
+		return nil
+	case StatusPending:
+		c.Status = StatusApproved
+		c.UpdatedAt = time.Now()
+		return nil
+	}
+	return errors.New("only PENDING commissions can be approved")
+}
+
+// MarkPaid transita APPROVED → PAID. Aceita PENDING também porque alguns
+// fluxos manuais (conciliação) marcam direto como pago.
+func (c *Commission) MarkPaid(proofURL, note string) error {
+	if c.Status == StatusPaid {
+		return nil
+	}
+	if c.Status != StatusPending && c.Status != StatusApproved {
+		return errors.New("only PENDING/APPROVED commissions can be marked paid")
+	}
+	now := time.Now()
+	c.Status = StatusPaid
+	c.PaidAt = &now
+	c.UpdatedAt = now
+	if proofURL != "" {
+		c.ProofURL = proofURL
+	}
+	if note != "" {
+		c.Note = note
+	}
+	return nil
+}
+
+// Cancel marca como CANCELLED com timestamp e nota. Bloqueado se já paga
+// — cancelar uma commission paga exige estorno explícito (fora do escopo).
+func (c *Commission) Cancel(reason string) error {
+	if c.Status == StatusPaid {
+		return errors.New("cannot cancel a PAID commission; estorno required")
+	}
+	if c.Status == StatusCancelled {
+		return nil
+	}
+	now := time.Now()
+	c.Status = StatusCancelled
+	c.CancelledAt = &now
+	c.UpdatedAt = now
+	if reason != "" {
+		c.Note = reason
+	}
+	return nil
 }
