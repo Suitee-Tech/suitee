@@ -43,6 +43,21 @@ func (m *mockCommissionRepo) UpdateStatusByDealID(_ context.Context, _, _ string
 	return nil
 }
 
+// Update / ListByDealID / ListByBrokerID foram adicionados ao
+// service.CommissionRepository quando o ciclo de vida de Commission ganhou
+// approve/pay/cancel/deductions. Os testes que usam o mock só exercitam a
+// criação SALE pelo contract.signed handler — basta retornar valores
+// vazios pra satisfazer a interface sem mudar comportamento testado.
+func (m *mockCommissionRepo) Update(_ context.Context, _ *commission.Commission) error {
+	return nil
+}
+func (m *mockCommissionRepo) ListByDealID(_ context.Context, _, _ string) ([]*commission.Commission, error) {
+	return nil, nil
+}
+func (m *mockCommissionRepo) ListByBrokerID(_ context.Context, _, _ string, _, _ int64) ([]*commission.Commission, int64, error) {
+	return nil, 0, nil
+}
+
 // Mock Repositories
 
 type mockChargeRepo struct {
