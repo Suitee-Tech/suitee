@@ -171,3 +171,91 @@ func canOwnerAccessCharge(ch *charge.Charge, accountLeadIDs []string) bool {
 	}
 	return false
 }
+
+// resolveChargeForPortal é o helper compartilhado entre GetMine, GetQRMine
+// e GetReceiptMine — devolve a charge (ou nil + status) já validada
+// pela cadeia tenant_id → account_id → lead_ids → ownership da charge.
+// Centraliza o LGPD guard: qualquer 404 sai por aqui.
+func (h *PortalChargeHandler) resolveChargeForPortal(c *gin.Context) *charge.Charge {
+	ctx := c.Request.Context()
+	tenantID, err := context.GetTenantID(ctx)
+	if err != nil {
+		response.Forbidden(c, "tenant context required")
+		return nil
+	}
+	accountID, _ := context.GetAccountID(ctx)
+	if accountID == "" {
+		response.Forbidden(c, "account context required")
+		return nil
+	}
+	leadIDs, err := h.crossRepo.LeadIDsForAccount(ctx, tenantID, accountID)
+	if err != nil {
+		response.InternalServerError(c, err.Error())
+		return nil
+	}
+	if len(leadIDs) == 0 {
+		response.NotFound(c, "charge not found")
+		return nil
+	}
+	ch, err := h.chargeService.GetByID(ctx, tenantID, c.Param("id"))
+	if err != nil || ch == nil {
+		response.NotFound(c, "charge not found")
+		return nil
+	}
+	if !canOwnerAccessCharge(ch, leadIDs) {
+		response.NotFound(c, "charge not found")
+		return nil
+	}
+	return ch
+}
+
+// GetQRMine godoc
+// @Summary      [Portal] QR PIX da charge
+// @Tags         client-portal
+// @Produce      image/png
+// @Security     BearerAuth
+// @Param        id path string true "Charge ID"
+// @Success      200 {file} binary
+// @Router       /client-portal/charges/{id}/qr [get]
+func (h *PortalChargeHandler) GetQRMine(c *gin.Context) {
+	ch := h.resolveChargeForPortal(c)
+	if ch == nil {
+		return
+	}
+	png, err := service.RenderChargeQRPNG(ch)
+	if err != nil {
+		response.NotFound(c, err.Error())
+		return
+	}
+	c.Header("Cache-Control", "private, max-age=300")
+	c.Data(200, "image/png", png)
+}
+
+// GetReceiptMine godoc
+// @Summary      [Portal] Recibo PDF da charge paga
+// @Tags         client-portal
+// @Produce      application/pdf
+// @Security     BearerAuth
+// @Param        id path string true "Charge ID"
+// @Success      200 {file} binary
+// @Router       /client-portal/charges/{id}/receipt [get]
+func (h *PortalChargeHandler) GetReceiptMine(c *gin.Context) {
+	ch := h.resolveChargeForPortal(c)
+	if ch == nil {
+		return
+	}
+	if ch.Status != charge.StatusPaid {
+		response.ValidationError(c, "only PAID charges have a receipt")
+		return
+	}
+	pdf, err := service.RenderChargeReceiptPDF(service.ChargeReceiptContext{Charge: ch})
+	if err != nil {
+		response.InternalServerError(c, err.Error())
+		return
+	}
+	c.Header("Content-Disposition", "inline; filename=\"recibo-"+ch.ID+".pdf\"")
+	c.Data(200, "application/pdf", pdf)
+}
+
+// strconv kept imported via go's removeUnused detection — already referenced above.
+var _ = strconv.Itoa

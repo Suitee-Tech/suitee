@@ -21,6 +21,10 @@ type RentalChargeConfigService struct {
 	gateway    AbacatePayGateway
 	crmClient  chargePartyLookup
 	dealClient *clients.DealClient
+	// tenantSettings (opcional) é consultado quando o caller passa
+	// defaultDueDay = 0 — o tenant default substitui o "fallback ao dia
+	// do startDate". Sem ele, mantém o comportamento legado.
+	tenantSettings *TenantFinancialSettingsService
 }
 
 const defaultLeaseTermMonths = 30
@@ -40,6 +44,13 @@ func NewRentalChargeConfigService(repo rental_charge_config.Repository, chargeRe
 // charge persists with a PaymentError.
 func (s *RentalChargeConfigService) SetCrmClient(crm chargePartyLookup) {
 	s.crmClient = crm
+}
+
+// SetTenantSettings wires o tenantFinancialSettingsService — quando o
+// caller passa defaultDueDay = 0 (ex.: contract.signed sem due_day no
+// payload), o service consulta o tenant default antes do fallback global.
+func (s *RentalChargeConfigService) SetTenantSettings(t *TenantFinancialSettingsService) {
+	s.tenantSettings = t
 }
 
 // ensureRentalProducts get-or-creates the shared Abacate Pay products backing a
@@ -103,6 +114,14 @@ func (s *RentalChargeConfigService) CreateAndGenerateCharges(
 	monthlyAmount int64,
 ) (*rental_charge_config.RentalChargeConfig, int, error) {
 	startDate, endDate = s.normalizeWithContract(ctx, tenantID, contractID, startDate, endDate)
+	// Substitui defaultDueDay zerado pelo tenant default — quando o caller
+	// (ex.: contract.signed sem due_day no payload) não consegue resolver,
+	// o tenant default vence sobre o fallback "dia do startDate".
+	if defaultDueDay == 0 && s.tenantSettings != nil {
+		if ts, err := s.tenantSettings.Get(ctx, tenantID); err == nil && ts != nil && ts.DefaultDueDay > 0 {
+			defaultDueDay = ts.DefaultDueDay
+		}
+	}
 	return s.createAndGenerate(ctx, contractID, tenantID, tenantPartyID, ownerID, propertyID, startDate, endDate, firstChargeDate, firstChargeType, defaultDueDay, monthlyAmount)
 }
 

@@ -35,3 +35,74 @@ type FinancialSummary struct {
 	Withdrawals Section             `json:"withdrawals"` // financial.withdrawals
 	Delinquency DelinquencySnapshot `json:"delinquency"`
 }
+
+// CategoryBucket é como StatusBucket mas group by category — usado em
+// Revenue (by ChargeType: RENT/SALE/CONDOMINIO/IPTU/UTILITY/MAINTENANCE/OTHER)
+// e em Expense (by transaction.Category: Comissão, Repasse, Manutenção, etc.).
+type CategoryBucket struct {
+	Category   string `json:"category"`
+	Count      int    `json:"count"`
+	TotalCents int64  `json:"total_cents"`
+}
+
+// DREReport é o demonstrativo de resultado simplificado do período:
+// Receita Bruta (charges PAID por type), Despesas (transactions debit por
+// category), e Resultado Líquido. As linhas seguem o agrupamento que o
+// frontend usa para a tabela colapsável.
+type DREReport struct {
+	TenantID    string           `json:"tenant_id"`
+	From        time.Time        `json:"from"`
+	To          time.Time        `json:"to"`
+	GeneratedAt time.Time        `json:"generated_at"`
+	Revenue     []CategoryBucket `json:"revenue"`
+	Expense     []CategoryBucket `json:"expense"`
+	NetCents    int64            `json:"net_cents"`
+}
+
+// CashFlowGranularity controla a resolução do CashFlowReport. Day é a
+// granularidade default; week/month agregam o mesmo recordset em buckets
+// maiores.
+type CashFlowGranularity string
+
+const (
+	CashFlowDaily   CashFlowGranularity = "day"
+	CashFlowWeekly  CashFlowGranularity = "week"
+	CashFlowMonthly CashFlowGranularity = "month"
+)
+
+// CashFlowEntry é uma linha do CashFlowReport.
+type CashFlowEntry struct {
+	// Period é o início do bucket (YYYY-MM-DD para day, YYYY-MM para month,
+	// "YYYY-Www" para week — formato ISO).
+	Period      string `json:"period"`
+	InflowCents int64  `json:"inflow_cents"`  // charges PAID + invoices PAID
+	OutflowCents int64 `json:"outflow_cents"` // transfers PROCESSED + withdrawals COMPLETED
+	NetCents    int64  `json:"net_cents"`
+}
+
+// CashFlowReport é a série temporal usada pelo gráfico de fluxo de caixa.
+type CashFlowReport struct {
+	TenantID    string              `json:"tenant_id"`
+	From        time.Time           `json:"from"`
+	To          time.Time           `json:"to"`
+	Granularity CashFlowGranularity `json:"granularity"`
+	GeneratedAt time.Time           `json:"generated_at"`
+	Entries     []CashFlowEntry     `json:"entries"`
+}
+
+// KPIs é o snapshot que alimenta os cards do dashboard. Métricas todas em
+// cents (UI converte) — exceto percentuais (DelinquencyPct, AverageTicket
+// é cents) e contagens.
+type KPIs struct {
+	TenantID            string    `json:"tenant_id"`
+	GeneratedAt         time.Time `json:"generated_at"`
+	RevenueMonthCents   int64     `json:"revenue_month_cents"`   // charges PAID no mês corrente
+	RevenueLast30Cents  int64     `json:"revenue_last_30_cents"` // janela móvel 30d (proxy MRR)
+	ReceivableCents     int64     `json:"receivable_cents"`      // charges PENDING + OVERDUE
+	OverdueCents        int64     `json:"overdue_cents"`         // só OVERDUE
+	OverdueCount        int       `json:"overdue_count"`
+	DelinquencyPct      float64   `json:"delinquency_pct"` // overdue / (receivable+paid_month) × 100
+	AverageTicketCents  int64     `json:"average_ticket_cents"`
+	ActiveContractCount int       `json:"active_contract_count"`
+	CommissionPaidMonth int64     `json:"commission_paid_month_cents"`
+}

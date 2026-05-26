@@ -11,6 +11,8 @@ import { DealSwitcher } from "../components/portal/DealSwitcher";
 import { usePortalDealCharges } from "../hooks/portal/useDealResources";
 import { Button } from "../components/ui/button";
 import { PortalRepassesView } from "../components/portal/PortalRepassesView";
+import { ChargePaymentSheet } from "../components/ChargePaymentSheet";
+import { PDFDownloadButton } from "../components/PDFDownloadButton";
 
 function formatCurrencyBRL(value: number) {
   if (!Number.isFinite(value)) return "—";
@@ -55,9 +57,12 @@ export function PortalFinance() {
     );
   }, [charges]);
 
+  const [paymentCharge, setPaymentCharge] = useState<PortalCharge | null>(null);
+
   const openPayment = (charge: PortalCharge) => {
     if (!charge.payment_url) return;
-    window.open(charge.payment_url, "_blank", "noopener,noreferrer");
+    // Phase 6 — substitui window.open por bottom-sheet com QR PIX inline.
+    setPaymentCharge(charge);
   };
 
   if (isLoading || isChargesLoading) {
@@ -198,28 +203,25 @@ export function PortalFinance() {
             
             <p className="text-[18px] font-bold text-foreground mb-4">{formatCurrencyBRL(bill.total_amount || bill.amount)}</p>
             
-            <div className="flex items-center gap-4">
-              <button
-                onClick={() => openPayment(bill)}
-                disabled={!bill.payment_url}
-                className="text-label font-bold text-status-ok hover:text-status-ok disabled:text-muted-foreground/60 disabled:hover:text-muted-foreground/60"
-              >
-                2ª via
-              </button>
-              <button
-                onClick={() => openPayment(bill)}
-                disabled={!bill.payment_url}
-                className="text-label font-bold text-status-ok hover:text-status-ok disabled:text-muted-foreground/60 disabled:hover:text-muted-foreground/60"
-              >
-                Pagar
-              </button>
-              <button
-                onClick={() => openPayment(bill)}
-                disabled={!bill.payment_url}
-                className="text-label font-bold text-status-ok hover:text-status-ok disabled:text-muted-foreground/60 disabled:hover:text-muted-foreground/60"
-              >
-                PIX
-              </button>
+            <div className="flex items-center gap-4 flex-wrap">
+              {(bill.status === "PENDING" || bill.status === "OVERDUE") && (
+                <button
+                  onClick={() => openPayment(bill)}
+                  disabled={!bill.payment_url}
+                  className="text-label font-bold text-status-ok hover:text-status-ok disabled:text-muted-foreground/60 disabled:hover:text-muted-foreground/60"
+                >
+                  Pagar via PIX
+                </button>
+              )}
+              {bill.status === "PAID" && (
+                <PDFDownloadButton
+                  url={`/client-portal/charges/${bill.id}/receipt`}
+                  filename={`recibo-${bill.id}.pdf`}
+                  label="Baixar recibo"
+                  variant="ghost"
+                  size="sm"
+                />
+              )}
             </div>
           </div>
         ))}
@@ -235,6 +237,12 @@ export function PortalFinance() {
       </section>
 
       <div className="h-4" />
+
+      <ChargePaymentSheet
+        charge={paymentCharge as any}
+        open={paymentCharge !== null}
+        onClose={() => setPaymentCharge(null)}
+      />
     </div>
   );
 }

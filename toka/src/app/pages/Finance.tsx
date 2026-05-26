@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from "react";
+import { useNavigate } from "react-router";
 import {
  TrendingDown,
  Clock,
@@ -43,6 +44,10 @@ import { ExportReportModal, ExportConfig } from "../components/ExportReportModal
 import { AuditTrailPanel } from "../components/AuditTrailPanel";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { invoiceService } from "../services/invoice.service";
+import { brokerService } from "../services/broker.service";
+import { tenantFinancialSettingsService } from "../services/tenantFinancialSettings.service";
+import { commissionRulesService } from "../services/commissionRules.service";
+import { commissionService } from "../services/commission.service";
 import { Invoice, InvoiceStatus } from "../types";
 import { Charge, CreateChargeDTO, MarkPaidDTO } from "../services/charge.service";
 import { OwnerTransfer, CreateTransferDTO } from "../services/transfer.service";
@@ -96,6 +101,45 @@ export function Finance() {
  transfers, addTransfer, approveTransfer, processTransfer
  } = useCRM();
  const { focusMode } = useFocusMode();
+ const navigate = useNavigate();
+ // Phase 6 — real-data sources que substituem o hardcoded em participantes:
+ //  - brokers: dropdown de nomes que existem mesmo no CRM
+ //  - commissionRulesByRole: % padrão por role (captador/visitador/fechamento)
+ //  - tenantDefaults: % padrão de comissão SALE/RENT (substitui 6/100 chumbado)
+ const [brokers, setBrokers] = useState<Array<{ id: string; name: string }>>([]);
+ const [commissionRulesByRole, setCommissionRulesByRole] = useState<Record<string, number>>({});
+ const [tenantDefaults, setTenantDefaults] = useState<{ rent: number; sale: number }>({ rent: 100, sale: 6 });
+
+ useEffect(() => {
+   (async () => {
+     try {
+       const [brokerList, rules, settings] = await Promise.all([
+         brokerService.getAll().catch(() => []),
+         commissionRulesService.get().catch(() => []),
+         tenantFinancialSettingsService.get().catch(() => null),
+       ]);
+       const normalizedBrokers: Array<{ id: string; name: string }> = Array.isArray(brokerList)
+         ? brokerList.map((b: any) => ({ id: b.id || b.broker_id || '', name: b.name || b.display_name || 'Sem nome' }))
+         : [];
+       setBrokers(normalizedBrokers);
+       const map: Record<string, number> = {};
+       (rules || []).forEach((r) => {
+         map[r.role] = r.default_percentage;
+       });
+       setCommissionRulesByRole(map);
+       if (settings) {
+         setTenantDefaults({
+           rent: settings.default_commission_pct_rent,
+           sale: settings.default_commission_pct_sale,
+         });
+       }
+     } catch (err) {
+       // Silently degrade — UI ainda funciona com defaults locais e
+       // sem dropdown popular de brokers.
+       console.warn('Finance: failed to load tenant defaults', err);
+     }
+   })();
+ }, []);
  const [isExpanded, setIsExpanded] = useState(false);
  const toggleExpand = useCallback(() => setIsExpanded(prev => !prev), []);
 
@@ -351,7 +395,8 @@ export function Finance() {
  setBaseValue(0);
  setFormTouched({});
  setShowPreview(false);
- setCommissionPercent(origem === 'venda' ? 6 : 100);
+ // Phase 6 — antes era hardcoded 6/100. Agora lê do tenant_financial_settings.
+ setCommissionPercent(origem === 'venda' ? tenantDefaults.sale : tenantDefaults.rent);
  setParticipants([]);
  };
 
@@ -371,19 +416,41 @@ export function Finance() {
  setBaseValue(contract.value || 0);
  setCommissionPercent(contract.commission_pct || 0);
 
- if (contract.type === 'venda') {
- setParticipants([
- { id: 1, role: 'Corretor Captador', name: 'João Corretor', percent: 20 },
- { id: 2, role: 'Corretor Atendente', name: 'Maria Silva', percent: 30 },
- { id: 3, role: 'Imobiliária Parceira', name: 'Nenhum', percent: 0 },
- { id: 4, role: 'Imobiliária (Retenção)', name: 'Imobiliária suitee', percent: 50 },
- ]);
+ // Phase 6 — antes este bloco hardcoded "João Corretor / Maria Silva".
+ // Agora: monta participantes a partir de (a) deal.broker_participations
+ // quando o contrato carrega esse vínculo, ou (b) commissionRulesByRole
+ // como esqueleto vazio que o operador preenche manualmente.
+ const pickName = (brokerId?: string): string => {
+   if (!brokerId) return '';
+   const b = brokers.find((x) => x.id === brokerId);
+   return b?.name || '';
+ };
+ const pickPct = (role: string): number => commissionRulesByRole[role] ?? 0;
+ // Tentamos o deal.broker_participations primeiro — quando o contract
+ // estiver atado a um deal com participations já gravadas, usamos elas.
+ const matchingDeal = deals.find((d) => d.id === cId);
+ const bps: Array<{ broker_id?: string; role?: string; percentage?: number }> =
+   (matchingDeal as any)?.broker_participations || [];
+ if (bps.length > 0) {
+   setParticipants(
+     bps.map((bp, idx) => ({
+       id: idx + 1,
+       role: bp.role || 'Participante',
+       name: pickName(bp.broker_id),
+       percent: bp.percentage ?? pickPct(String(bp.role || '').toLowerCase()),
+     }))
+   );
+ } else if (contract.type === 'venda') {
+   // SALE default: captador + fechamento + slot vazio para parceria.
+   setParticipants([
+     { id: 1, role: 'captador', name: '', percent: pickPct('captador') },
+     { id: 2, role: 'fechamento', name: '', percent: pickPct('fechamento') },
+   ]);
  } else {
- setParticipants([
- { id: 1, role: 'Intermediação (1º Aluguel)', name: 'Imobiliária suitee', percent: 80 },
- { id: 2, role: 'Corretor Captador', name: 'João Corretor', percent: 10 },
- { id: 3, role: 'Corretor Atendente', name: 'Ana Souza', percent: 10 },
- ]);
+   // RENT default: intermediação (100% para a imobiliária por convenção).
+   setParticipants([
+     { id: 1, role: 'fechamento', name: '', percent: pickPct('fechamento') || 100 },
+   ]);
  }
  }
  };
@@ -891,13 +958,16 @@ export function Finance() {
  <option>Selecione o beneficiario</option>
  {participants.length > 0 ? (
  participants.map(p => (
- <option key={p.id}>{p.name} ({p.role})</option>
+ <option key={p.id}>{p.name || `(escolher ${p.role})`} ({p.role})</option>
  ))
  ) : (
- <>
- <option>Joao Corretor</option>
- <option>Imobiliaria Parceira S/A</option>
- </>
+ brokers.length > 0 ? (
+   brokers.map((b) => (
+     <option key={b.id} value={b.id}>{b.name}</option>
+   ))
+ ) : (
+   <option disabled>Selecione um contrato primeiro</option>
+ )
  )}
  </select>
  </div>
@@ -1115,7 +1185,7 @@ export function Finance() {
  }
  </p>
  <Button
- onClick={() => {
+ onClick={async () => {
  if (!selectedContractId) {
  toast.error('Selecione um contrato ou negócio antes de prosseguir.');
  return;
@@ -1127,7 +1197,11 @@ export function Finance() {
 
  const createdIds: string[] = [];
 
- const mainId = `TX-${Math.floor(Math.random() * 10000)}`;
+ // Phase 6 — gera ID localmente como fallback de optimistic-UI, mas o
+ // addTransaction async no CRMContext chama o backend e o servidor
+ // devolve o id canônico (UUID v4 em financial.transactions). Usamos
+ // crypto.randomUUID para evitar colisão até o backend confirmar.
+ const mainId = typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `tx-${Date.now()}`;
  createdIds.push(mainId);
  addTransaction({
  id: mainId,
@@ -1139,25 +1213,45 @@ export function Finance() {
  status: 'Pendente'
  });
 
+ // Phase 6 — para cada participante com broker_id real e papel mapeado,
+ // criamos uma Commission persistida no backend (PENDING) em paralelo
+ // ao Transaction. Mantém o Transaction como ledger e dá lifecycle
+ // (approve/pay) à Commission via /financeiro/payouts.
+ const commissionRoleSet = new Set(['captador', 'co_captador', 'visitador', 'fechamento']);
+
  let repasseCount = 0;
  if (lancamentoTipo === 'recebimento' && distributeCommission) {
- participants.forEach(p => {
+ for (const p of participants) {
  const pValue = totalCommissionValue * (p.percent / 100);
- if (pValue > 0) {
+ if (pValue <= 0) continue;
  repasseCount++;
- const repasseId = `TX-${Math.floor(Math.random() * 10000)}`;
+ const repasseId = typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `tx-${Date.now()}-${repasseCount}`;
  createdIds.push(repasseId);
  addTransaction({
  id: repasseId,
  contractId: selectedContractId,
  type: 'repasse',
- description: `Repasse - ${p.role} (${p.name})`,
+ description: `Repasse - ${p.role} (${p.name || 'sem broker'})`,
  value: -pValue,
  date: new Date().toISOString().split('T')[0],
  status: 'Pendente'
  });
- }
+ // Persiste Commission lado-a-lado quando o role é conhecido e
+ // tem broker_id selecionado. Best-effort: falha aqui não desfaz
+ // o Transaction acima (operador pode corrigir manualmente).
+ const role = String(p.role || '').toLowerCase();
+ if (commissionRoleSet.has(role) && p.brokerId) {
+ try {
+ await commissionService.create({
+ deal_id: selectedContractId,
+ broker_id: p.brokerId,
+ amount: pValue,
  });
+ } catch (err) {
+ console.warn('commission persist failed', err);
+ }
+ }
+ }
  }
 
  clearDraft();
@@ -1482,7 +1576,7 @@ export function Finance() {
                 <History className="w-4 h-4" /> Historico
               </Button>
             </Can>
-            <Button variant="outline">
+            <Button variant="outline" onClick={() => navigate('/financeiro/regua')}>
               <Settings className="w-4 h-4" /> Régua
             </Button>
             <Can permission="finance:write">
