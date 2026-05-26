@@ -1,0 +1,135 @@
+package service
+
+import (
+	"context"
+	"fmt"
+
+	"github.com/google/uuid"
+	"github.com/oginoino/toca/toca-financial/internal/domain/payout_order"
+)
+
+// PayoutOrderService is the thin CRUD+state-machine surface over the
+// payout_order repository. The richer orchestration (compute splits from a
+// paid charge) lives in PayoutOrchestrationService; this service only
+// handles the operator-driven verbs (list, approve, group, mark-paid,
+// cancel) and direct creation.
+type PayoutOrderService struct {
+	repo payout_order.Repository
+}
+
+func NewPayoutOrderService(repo payout_order.Repository) *PayoutOrderService {
+	return &PayoutOrderService{repo: repo}
+}
+
+func (s *PayoutOrderService) Create(ctx context.Context, order *payout_order.PayoutOrder) error {
+	return s.repo.Create(ctx, order)
+}
+
+func (s *PayoutOrderService) GetByID(ctx context.Context, tenantID, id string) (*payout_order.PayoutOrder, error) {
+	return s.repo.GetByID(ctx, tenantID, id)
+}
+
+func (s *PayoutOrderService) List(ctx context.Context, tenantID string, filter payout_order.ListFilter) ([]*payout_order.PayoutOrder, int64, error) {
+	return s.repo.List(ctx, tenantID, filter)
+}
+
+// Approve drives the PENDING_REVIEW → APPROVED transition. The actor is
+// stamped into the audit history so the team can answer "who approved
+// this" without consulting external logs.
+func (s *PayoutOrderService) Approve(ctx context.Context, tenantID, id, actor string) (*payout_order.PayoutOrder, error) {
+	order, err := s.repo.GetByID(ctx, tenantID, id)
+	if err != nil {
+		return nil, err
+	}
+	if order == nil {
+		return nil, fmt.Errorf("payout_order not found")
+	}
+	if err := order.Approve(actor); err != nil {
+		return nil, err
+	}
+	if err := s.repo.Update(ctx, order); err != nil {
+		return nil, err
+	}
+	return order, nil
+}
+
+// MarkPaid records that the operator settled the payout off-platform.
+// Requires a proof URL (the settlement happened outside our system, the
+// proof is our audit trail).
+type MarkPaidInput struct {
+	Method        string
+	ProofURL      string
+	ProofFilename string
+	Note          string
+}
+
+func (s *PayoutOrderService) MarkPaid(ctx context.Context, tenantID, id, actor string, in MarkPaidInput) (*payout_order.PayoutOrder, error) {
+	order, err := s.repo.GetByID(ctx, tenantID, id)
+	if err != nil {
+		return nil, err
+	}
+	if order == nil {
+		return nil, fmt.Errorf("payout_order not found")
+	}
+	if err := order.MarkPaid(actor, in.Method, in.ProofURL, in.ProofFilename, in.Note); err != nil {
+		return nil, err
+	}
+	if err := s.repo.Update(ctx, order); err != nil {
+		return nil, err
+	}
+	return order, nil
+}
+
+func (s *PayoutOrderService) Cancel(ctx context.Context, tenantID, id, actor, reason string) (*payout_order.PayoutOrder, error) {
+	order, err := s.repo.GetByID(ctx, tenantID, id)
+	if err != nil {
+		return nil, err
+	}
+	if order == nil {
+		return nil, fmt.Errorf("payout_order not found")
+	}
+	if err := order.Cancel(actor, reason); err != nil {
+		return nil, err
+	}
+	if err := s.repo.Update(ctx, order); err != nil {
+		return nil, err
+	}
+	return order, nil
+}
+
+// Group attaches a fresh group_id to a list of orders. The group_id is
+// generated server-side (uuid). Each order goes through AssignGroup which
+// validates the status; orders not in PENDING_REVIEW or APPROVED are
+// skipped silently — the operator sees the unchanged status in the response.
+func (s *PayoutOrderService) Group(ctx context.Context, tenantID string, ids []string, actor string) (string, []*payout_order.PayoutOrder, error) {
+	if len(ids) == 0 {
+		return "", nil, fmt.Errorf("at least one order id is required")
+	}
+	orders, err := s.repo.ListByIDs(ctx, tenantID, ids)
+	if err != nil {
+		return "", nil, err
+	}
+	groupID := uuid.New().String()
+	updated := make([]*payout_order.PayoutOrder, 0, len(orders))
+	for _, o := range orders {
+		if err := o.AssignGroup(groupID, actor); err != nil {
+			// Skip orders not in an assignable status; the caller sees the
+			// unchanged copy from a follow-up GET.
+			continue
+		}
+		if err := s.repo.Update(ctx, o); err != nil {
+			return "", updated, err
+		}
+		updated = append(updated, o)
+	}
+	if len(updated) == 0 {
+		return "", nil, fmt.Errorf("no orders eligible for grouping")
+	}
+	return groupID, updated, nil
+}
+
+// ResolveByExternalID is used by the webhook resolver — Abacate Pay echoes
+// our external_id on payout.done/failed. Returns (nil, nil) when unknown.
+func (s *PayoutOrderService) ResolveByExternalID(ctx context.Context, externalID string) (*payout_order.PayoutOrder, error) {
+	return s.repo.GetByExternalID(ctx, externalID)
+}
