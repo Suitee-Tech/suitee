@@ -1,8 +1,9 @@
-import { useState, type FormEvent } from 'react';
-import { DollarSign } from 'lucide-react';
+import { useMemo, useState, type FormEvent } from 'react';
+import { DollarSign, AlertCircle } from 'lucide-react';
 import { CreateChargeDTO } from '../services/charge.service';
 import { toast } from 'sonner';
 import { formatMoneyBR, parseMoneyBR } from '../utils/format';
+import { useCRM } from '../context/CRMContext';
 import {
   Dialog,
   DialogContent,
@@ -14,25 +15,86 @@ import { Button } from './ui/button';
 
 interface NovaCobrancaModalProps {
  onClose: () => void;
- onSave: (data: Partial<CreateChargeDTO>) => Promise<void>;
+ onSave: (data: CreateChargeDTO) => Promise<void>;
  contracts: any[];
 }
 
+// Today as YYYY-MM for the reference month default. Mantém o reference_month
+// alinhado ao mês atual quando o operador não preenche — evita rejeição do
+// backend (`reference_month` é obrigatório).
+const defaultReferenceMonth = () => {
+ const d = new Date();
+ const month = String(d.getMonth() + 1).padStart(2, '0');
+ return `${d.getFullYear()}-${month}`;
+};
+
 export function NovaCobrancaModal({ onClose, onSave, contracts }: NovaCobrancaModalProps) {
+ // Properties são necessárias para resolver o owner_id (proprietário) que o
+ // backend exige no POST /charges. Pegamos via context em vez de prop pra
+ // manter a assinatura compatível com o uso atual em Finance.tsx.
+ const { properties } = useCRM();
  const [form, setForm] = useState<Partial<CreateChargeDTO>>({
  type: 'RENT',
+ reference_month: defaultReferenceMonth(),
  });
  const [saving, setSaving] = useState(false);
 
+ // Resolve o contrato selecionado + party IDs derivados. Quando faltam dados
+ // críticos (imóvel sem proprietário, contrato sem inquilino), expomos um
+ // aviso inline em vez de deixar o submit virar 400 silencioso.
+ const selectedContract = useMemo(
+ () => (form.contract_id ? contracts.find((c) => c.id === form.contract_id) : undefined),
+ [form.contract_id, contracts],
+ );
+ const resolvedProperty = useMemo(
+ () => (selectedContract?.property_id
+ ? properties.find((p) => p.id === selectedContract.property_id)
+ : undefined),
+ [selectedContract?.property_id, properties],
+ );
+ const resolvedOwnerId = resolvedProperty?.ownerId ?? resolvedProperty?.owners?.[0]?.id ?? '';
+ const resolvedTenantPartyId = selectedContract?.customer_id ?? '';
+ const resolvedPropertyId = selectedContract?.property_id ?? '';
+
+ const missingRefs: string[] = [];
+ if (selectedContract) {
+ if (!resolvedPropertyId) missingRefs.push('imóvel');
+ if (!resolvedOwnerId) missingRefs.push('proprietário');
+ if (!resolvedTenantPartyId) missingRefs.push('inquilino');
+ }
+
  const handleSubmit = async (e: FormEvent) => {
  e.preventDefault();
- if (!form.contract_id || !form.amount) {
- toast.error('Preencha os campos obrigatórios.');
+ if (!form.contract_id || !form.amount || !form.due_date) {
+ toast.error('Preencha contrato, valor e vencimento.');
+ return;
+ }
+ if (!selectedContract) {
+ toast.error('Contrato selecionado não encontrado.');
+ return;
+ }
+ if (missingRefs.length > 0) {
+ toast.error(`Contrato incompleto: requer ${missingRefs.join(', ')}.`);
  return;
  }
  setSaving(true);
  try {
- await onSave(form);
+ const payload: CreateChargeDTO = {
+ contract_id: form.contract_id,
+ tenant_party_id: resolvedTenantPartyId,
+ owner_id: resolvedOwnerId,
+ property_id: resolvedPropertyId,
+ type: form.type || 'RENT',
+ // Backend marca description e reference_month como obrigatórios.
+ // Quando o operador deixa em branco, derivamos um default sensato
+ // (categoria + mês de referência) em vez de propagar erro 400.
+ description: form.description?.trim() || `Cobrança ${form.type || 'RENT'} ${form.reference_month || defaultReferenceMonth()}`,
+ reference_month: form.reference_month || defaultReferenceMonth(),
+ amount: form.amount,
+ due_date: form.due_date,
+ discount: form.discount,
+ };
+ await onSave(payload);
  onClose();
  } catch (err) {
  console.error(err);
@@ -66,9 +128,17 @@ export function NovaCobrancaModal({ onClose, onSave, contracts }: NovaCobrancaMo
  >
  <option value="">Selecione um contrato...</option>
  {contracts.map(c => (
- <option key={c.id} value={c.id}>{c.property_title} - {c.client}</option>
+ <option key={c.id} value={c.id}>{c.property_title || 'Imóvel sem título'} - {c.client || 'Sem cliente'}</option>
  ))}
  </select>
+ {selectedContract && missingRefs.length > 0 && (
+ <div className="mt-2 p-3 bg-status-critical-soft border border-status-critical/30 rounded-xl text-xs text-status-critical flex gap-2">
+ <AlertCircle className="w-4 h-4 flex-shrink-0 mt-0.5" />
+ <p>
+ Contrato incompleto: faltam dados de <strong>{missingRefs.join(', ')}</strong>. Conclua o cadastro do contrato/imóvel antes de emitir cobranças manuais.
+ </p>
+ </div>
+ )}
  </div>
 
  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -125,7 +195,7 @@ export function NovaCobrancaModal({ onClose, onSave, contracts }: NovaCobrancaMo
  placeholder="Ex: Reparo hidráulico banheiro"
  />
  </div>
- 
+
  <div>
  <label className="block text-sm font-bold text-foreground mb-1">Mês de Referência</label>
  <input
@@ -141,7 +211,7 @@ export function NovaCobrancaModal({ onClose, onSave, contracts }: NovaCobrancaMo
  <Button type="button" variant="outline" onClick={onClose}>
  Cancelar
  </Button>
- <Button type="submit" loading={saving} loadingText="Salvando...">
+ <Button type="submit" loading={saving} loadingText="Salvando..." disabled={!!selectedContract && missingRefs.length > 0}>
  Criar Cobrança
  </Button>
  </DialogFooter>
