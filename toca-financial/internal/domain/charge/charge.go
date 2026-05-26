@@ -2,6 +2,7 @@ package charge
 
 import (
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/google/uuid"
@@ -89,9 +90,29 @@ type Charge struct {
 	// unique index in supabase (migration 20260518120000) so retries from
 	// the broker don't create duplicates. Derived via
 	// events.DeriveNotificationID — see pkg/events/dedup.go.
-	SourceEventID string    `json:"source_event_id,omitempty"`
-	CreatedAt     time.Time `json:"created_at"`
-	UpdatedAt     time.Time `json:"updated_at"`
+	SourceEventID string `json:"source_event_id,omitempty"`
+	// LineItems discriminates the components that make up Amount when a
+	// single charge is a *bundle* of conceptual line items — e.g. rental
+	// charges that fold in fixed bundled extras (condomínio, IPTU, taxa de
+	// administração). When set, Σ LineItems.AmountCents must equal
+	// Amount.Cents(); enforced by ValidateLineItems. The frontend renders
+	// the breakdown so the customer sees "Aluguel R$ 2.500 + Condomínio
+	// R$ 800" on a single PIX/boleto, while the gateway only sees one
+	// Amount. Empty for charges that are not bundles.
+	LineItems []LineItem `json:"line_items,omitempty"`
+	CreatedAt time.Time  `json:"created_at"`
+	UpdatedAt time.Time  `json:"updated_at"`
+}
+
+// LineItem represents one component inside a charge bundle. SourceType +
+// SourceID let the UI link back to the configuration that originated the
+// item (e.g. "rental_bundled_item" with the bundled item key, or
+// "utility_account" when an UtilityAccount in BUNDLED mode was inlined).
+type LineItem struct {
+	Description string `json:"description"`
+	AmountCents int64  `json:"amount_cents"`
+	SourceType  string `json:"source_type,omitempty"`
+	SourceID    string `json:"source_id,omitempty"`
 }
 
 // ReminderEntry records one notification dispatch attempt. Channels stores
@@ -140,6 +161,50 @@ func New(contractID, tenantPartyID, ownerID, propertyID, tenantID string, charge
 		CreatedAt:      now,
 		UpdatedAt:      now,
 	}, nil
+}
+
+// NewWithLineItems mirrors New but also sets a non-empty LineItems slice.
+// The sum of LineItems.AmountCents must equal amount (in cents). The
+// charge is otherwise initialized identically to New — type, dueDate and
+// status all flow through the same construction.
+func NewWithLineItems(contractID, tenantPartyID, ownerID, propertyID, tenantID string, chargeType ChargeType, description, referenceMonth string, amount float64, dueDate time.Time, items []LineItem) (*Charge, error) {
+	c, err := New(contractID, tenantPartyID, ownerID, propertyID, tenantID, chargeType, description, referenceMonth, amount, dueDate)
+	if err != nil {
+		return nil, err
+	}
+	if err := ValidateLineItems(items, c.Amount.Cents()); err != nil {
+		return nil, err
+	}
+	c.LineItems = items
+	return c, nil
+}
+
+// ValidateLineItems checks that the breakdown matches the parent amount.
+// A 1-cent residual is tolerated to accommodate rounding when bundled
+// percentages are involved; anything larger is rejected so we don't
+// silently bill the customer a different value than the items display.
+func ValidateLineItems(items []LineItem, totalCents int64) error {
+	if len(items) == 0 {
+		return nil
+	}
+	var sum int64
+	for i, it := range items {
+		if it.AmountCents <= 0 {
+			return fmt.Errorf("line_items[%d]: amount_cents must be > 0", i)
+		}
+		if it.Description == "" {
+			return fmt.Errorf("line_items[%d]: description is required", i)
+		}
+		sum += it.AmountCents
+	}
+	delta := sum - totalCents
+	if delta < 0 {
+		delta = -delta
+	}
+	if delta > 1 {
+		return fmt.Errorf("line_items sum (%d) does not match charge amount (%d cents)", sum, totalCents)
+	}
+	return nil
 }
 
 func (c *Charge) CalculateTotal() {

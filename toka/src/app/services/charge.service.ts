@@ -1,5 +1,12 @@
 import api from './api';
 
+export interface ChargeLineItem {
+ description: string;
+ amount_cents: number;
+ source_type?: string;
+ source_id?: string;
+}
+
 export interface Charge {
  id: string;
  tenant_id: string;
@@ -20,6 +27,10 @@ export interface Charge {
  paid_amount?: number;
  payment_method?: string;
  status: string;
+ // Optional bundle breakdown — when populated by RentalChargeConfig
+ // (BundledItems) the sum equals `amount`. The receipt renders each
+ // line so the customer sees "Aluguel + Condomínio + IPTU".
+ line_items?: ChargeLineItem[];
  reminders_sent?: ChargeReminderEntry[];
  created_at: string;
  updated_at: string;

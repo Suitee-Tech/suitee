@@ -1,6 +1,16 @@
 import api, { unwrapApiData } from './api';
 import { CreateRentalChargeConfigDTO, RentalChargeConfig, UpdateRentalChargeConfigDTO } from '../types';
 
+// BundledItem mirrors the Go struct rental_charge_config.BundledItem.
+// Money is in cents (int64) so the JS side never sees floats — the
+// wizard collects BRL values and converts before sending.
+export interface BundledItem {
+  key: string;
+  description: string;
+  amount_cents: number;
+  enabled: boolean;
+}
+
 export const rentalChargeConfigService = {
   create: async (data: CreateRentalChargeConfigDTO): Promise<{ config: RentalChargeConfig; charges_created: number }> => {
     const response = await api.post<any>('/rental-charge-configs', data);
@@ -32,6 +42,17 @@ export const rentalChargeConfigService = {
 
   generateCharges: async (id: string): Promise<{ charges_created: number }> => {
     const response = await api.post<any>(`/rental-charge-configs/${id}/generate-charges`);
+    return unwrapApiData(response);
+  },
+
+  // Replaces BundledItems on an existing config and re-emits every
+  // future PENDING charge with the new bundled total. Past months (PAID
+  // or PARTIALLY_PAID) are untouched.
+  updateBundledItems: async (
+    id: string,
+    items: BundledItem[]
+  ): Promise<{ config: RentalChargeConfig; charges_created: number }> => {
+    const response = await api.post<any>(`/rental-charge-configs/${id}/bundled-items`, { items });
     return unwrapApiData(response);
   },
 };

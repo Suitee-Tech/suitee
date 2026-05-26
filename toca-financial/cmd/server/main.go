@@ -105,6 +105,22 @@ func main() {
 
 	chargeService := service.NewChargeService(chargeRepo, paymentGateway, rentalConfigRepo)
 
+	// End-to-end billing feature (sale plans + payout orchestration):
+	//   - SaleBillingPlanService pre-generates the SALE installments at
+	//     contract.signed.
+	//   - PayoutOrderService is the operator-driven CRUD over manual
+	//     splits/repasses.
+	//   - PayoutOrchestrationService materializes payout_orders when a
+	//     charge transitions to PAID (wired into the invoice.paid handler).
+	saleBillingPlanRepo := repository.NewSaleBillingPlanPostgresRepository(pgDB)
+	saleBillingPlanService := service.NewSaleBillingPlanService(saleBillingPlanRepo, chargeService, paymentGateway)
+	payoutOrderRepo := repository.NewPayoutOrderPostgresRepository(pgDB)
+	// PayoutOrderService is consumed by the HTTP layer (built in
+	// routes.go) — referenced here in main only via the orchestration
+	// service that the event handler uses, so we don't need a local var.
+	_ = service.NewPayoutOrderService(payoutOrderRepo)
+	payoutOrchestration := service.NewPayoutOrchestrationService(payoutOrderRepo, chargeRepo, clients.NewDealClient())
+
 	transferRepo := repository.NewTransferPostgresRepository(pgDB)
 	transferService := service.NewTransferService(transferRepo)
 
@@ -152,14 +168,14 @@ func main() {
 			// step: when a deal closes on a property captured by a partner
 			// company, the commission is split per the partnership model and
 			// (for franchises) a royalty payable is recorded.
-			contractSignedHandler := service.NewContractSignedEventHandler(nil, chargeService, transferService, txService, rentalConfigService, rentalService, commService, crossRepo, partnerRoyaltyService)
+			contractSignedHandler := service.NewContractSignedEventHandler(nil, chargeService, transferService, txService, rentalConfigService, rentalService, commService, crossRepo, partnerRoyaltyService, saleBillingPlanService)
 			if err := rb.SubscribeWithQueue("toca-financial.contract.signed", "contract.signed", contractSignedHandler); err != nil {
 				logger.Error("Failed to subscribe to contract.signed events", "error", err)
 			} else {
 				logger.Info("Subscribed to contract.signed")
 			}
 
-			invoicePaidHandler := service.NewInvoicePaidEventHandler(commService)
+			invoicePaidHandler := service.NewInvoicePaidEventHandler(commService, payoutOrchestration)
 			if err := rb.SubscribeWithQueue("toca-financial.invoice.paid", "invoice.paid", invoicePaidHandler); err != nil {
 				logger.Error("Failed to subscribe to invoice.paid events", "error", err)
 			} else {
@@ -249,6 +265,15 @@ func main() {
 	reminderRuleService.SetCollectionRepo(collectionRepo)
 	reminderRuleService.Start()
 	defer reminderRuleService.Stop()
+
+	// Charge reconciliation engine — safety net for missed Abacate Pay
+	// billing.paid webhooks. Polls GetCheckout every 30 minutes for PENDING
+	// charges within a 7-day window and applies MarkPaid when the gateway
+	// reports the checkout PAID. Distributed-lock guarded so only one pod
+	// runs each tick.
+	reconciliationService := service.NewChargeReconciliationService(chargeRepo, chargeService, paymentGateway).WithDB(pgDB)
+	reconciliationService.Start()
+	defer reconciliationService.Stop()
 
 	// Setup Router
 	r := routes.SetupRouter(cfg, pgDB, eventBus, delinquencyService)
