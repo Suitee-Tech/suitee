@@ -68,6 +68,24 @@ jobs:
           working-directory: ${{ matrix.module }}
           args: --timeout=5m
 
+  migrations:
+    # Enforces supabase/migrations/GUIDELINES.md: every CREATE TABLE
+    # with a tenant_id column must also enable RLS and declare at
+    # least one policy. Allowlist lives at
+    # supabase/migrations/.no-rls-allowlist.txt.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: pkg/go.mod
+          # No cache: the check has zero external deps (stdlib only).
+
+      - name: Check RLS coverage on supabase/migrations
+        working-directory: scripts/check-migrations-rls
+        run: go run . -dir ../../supabase/migrations
+
   frontend:
     runs-on: ubuntu-latest
     defaults:

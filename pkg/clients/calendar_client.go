@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"os"
 	"time"
+
+	"github.com/oginoino/toca/pkg/domain"
 )
 
 type Appointment struct {
@@ -32,22 +34,28 @@ func NewCalendarClient() *CalendarClient {
 	}
 }
 
-// CreateAppointmentRequest is the payload to create an appointment
+// CreateAppointmentRequest is the payload to create an appointment.
+//
+// TenantID is the typed tenant identifier — see pkg/domain.TenantID for
+// the rationale. CustomerAccountID is a *different* concept (the
+// customer's portal account) and intentionally remains a string until
+// pkg/domain.AccountID lands; mixing the two at a call site was one of
+// the reasons we typed TenantID in the first place.
 type CreateAppointmentRequest struct {
-	TenantID          string `json:"tenant_id"`
-	Title             string `json:"title"`
-	Date              string `json:"date"`
-	Time              string `json:"time"`
-	EndTime           string `json:"end_time"`
-	Type              string `json:"type"`
-	Priority          string `json:"priority"`
-	Client            string `json:"client"`
-	CustomerAccountID string `json:"customer_account_id,omitempty"`
-	DealID            string `json:"deal_id"`
-	PropertyID        string `json:"property_id"`
-	Agent             string `json:"agent"`
-	Status            string `json:"status"`
-	Description       string `json:"description"`
+	TenantID          domain.TenantID `json:"tenant_id"`
+	Title             string          `json:"title"`
+	Date              string          `json:"date"`
+	Time              string          `json:"time"`
+	EndTime           string          `json:"end_time"`
+	Type              string          `json:"type"`
+	Priority          string          `json:"priority"`
+	Client            string          `json:"client"`
+	CustomerAccountID string          `json:"customer_account_id,omitempty"`
+	DealID            string          `json:"deal_id"`
+	PropertyID        string          `json:"property_id"`
+	Agent             string          `json:"agent"`
+	Status            string          `json:"status"`
+	Description       string          `json:"description"`
 }
 
 // CreateAppointment creates an appointment in calendar service

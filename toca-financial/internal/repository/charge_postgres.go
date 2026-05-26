@@ -9,7 +9,10 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jmoiron/sqlx"
+
 	"github.com/oginoino/toca/pkg/database"
+	"github.com/oginoino/toca/pkg/domain/valueobjects"
 	"github.com/oginoino/toca/toca-financial/internal/domain/charge"
 )
 
@@ -779,4 +782,85 @@ func (r *chargePostgresRepository) GetDelinquencyStats(ctx context.Context, tena
 	stats.ActiveCollections = 0
 	stats.RecoveryRate = 0
 	return &stats, nil
+}
+
+// MarkPaidWithLock atomically settles a charge using SELECT ... FOR UPDATE so
+// concurrent callers — multi-pod reconciliation, the billing.paid webhook,
+// retries from the PSP — can race on the same row without ever producing a
+// second "charge.paid" audit / commission / payout. The first transaction to
+// acquire the row lock observes status='PENDING' (or PARTIALLY_PAID / OVERDUE)
+// and flips it; any peer that arrives afterwards sees status='PAID' and exits
+// idempotently with applied=false.
+//
+// Returns:
+//   - (applied=true, charge, nil)  — this caller performed the transition.
+//   - (applied=false, charge, nil) — peer already settled the row; safe to
+//     short-circuit downstream side-effects (audit, payout orchestration).
+//   - (false, nil, ErrChargeInvalidTransition) — row is in a terminal non-PAID
+//     state (CANCELLED). Operator must resolve before retry.
+func (r *chargePostgresRepository) MarkPaidWithLock(ctx context.Context, tenantID, chargeID string, paidAt time.Time, paidAmount float64, paymentMethod, externalRef string) (bool, *charge.Charge, error) {
+	var applied bool
+	var result charge.Charge
+	err := r.db.RunInTx(ctx, func(tx *sqlx.Tx) error {
+		var metadata []byte
+		row := tx.QueryRowContext(ctx, `
+			SELECT metadata
+			FROM financial.charges
+			WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL
+			FOR UPDATE
+		`, chargeID, tenantID)
+		if err := row.Scan(&metadata); err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				return fmt.Errorf("charge not found: %s", chargeID)
+			}
+			return err
+		}
+		if err := json.Unmarshal(metadata, &result); err != nil {
+			return fmt.Errorf("decode charge metadata: %w", err)
+		}
+
+		switch result.Status {
+		case charge.StatusPaid:
+			// Peer pod already settled the row. Leave applied=false so the
+			// caller skips audit and downstream orchestration.
+			return nil
+		case charge.StatusPending, charge.StatusPartiallyPaid, charge.StatusOverdue:
+			// Allowed source states.
+		default:
+			return fmt.Errorf("%w: current status %q", charge.ErrChargeInvalidTransition, result.Status)
+		}
+
+		paid := paidAt
+		money := valueobjects.NewMoneyFromFloat(paidAmount)
+		result.PaidAt = &paid
+		result.PaidAmount = &money
+		result.PaymentMethod = paymentMethod
+		if externalRef != "" {
+			result.PaymentExternalRef = externalRef
+		}
+		result.UpdatedAt = time.Now()
+		if paidAmount >= result.TotalAmount.Float() {
+			result.Status = charge.StatusPaid
+		} else {
+			result.Status = charge.StatusPartiallyPaid
+		}
+
+		newMeta, err := json.Marshal(&result)
+		if err != nil {
+			return fmt.Errorf("encode charge metadata: %w", err)
+		}
+		if _, err := tx.ExecContext(ctx, `
+			UPDATE financial.charges
+			SET metadata = $1, updated_at = NOW()
+			WHERE id = $2 AND tenant_id = $3
+		`, string(newMeta), chargeID, tenantID); err != nil {
+			return err
+		}
+		applied = true
+		return nil
+	})
+	if err != nil {
+		return false, nil, err
+	}
+	return applied, &result, nil
 }
