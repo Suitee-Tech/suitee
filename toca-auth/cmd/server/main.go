@@ -21,7 +21,6 @@ import (
 	"github.com/oginoino/toca/pkg/gdpr"
 	"github.com/oginoino/toca/pkg/health"
 	"github.com/oginoino/toca/pkg/logger"
-	pkgmw "github.com/oginoino/toca/pkg/middleware"
 	"github.com/oginoino/toca/pkg/storage"
 )
 
@@ -104,9 +103,10 @@ func main() {
 	}
 
 	r := routes.SetupRouter(cfg, pgDB, storageService, bus)
-	r.Use(pkgmw.RequestID())
+	// RequestID, Logger, RequestTimeout and Recovery are now part of
+	// the base stack applied inside SetupRouter via pkgmw.Setup.
+	// Tracing stays here because it needs the service name.
 	r.Use(tracing.Middleware("toca-auth"))
-	r.Use(pkgmw.RequestTimeout(0))
 	readiness := health.NewReadinessChecker(health.NewPostgresChecker(pgDB.DB.DB))
 	if rmqBus != nil {
 		readiness.Add(health.NewRabbitMQChecker(rmqBus.Channel()))

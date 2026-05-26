@@ -77,7 +77,22 @@ type Charge struct {
 	PaidAt        *time.Time          `json:"paid_at,omitempty"`
 	PaidAmount    *valueobjects.Money `json:"paid_amount,omitempty"`
 	PaymentMethod string              `json:"payment_method,omitempty"`
-	Status        Status              `json:"status"`
+	// PaymentExternalRef carries the PSP-side identifier captured at settlement
+	// time (e.g. Abacate Pay checkout id confirmed by the billing.paid webhook
+	// or by the reconciliation poller). Distinct from PaymentID, which is set
+	// at checkout-issue time and may be reissued; the external ref pins the
+	// transaction that actually paid. Persisted by MarkPaidWithLock so the
+	// CNAB remessa and operator UI can trace which PSP record settled the row.
+	PaymentExternalRef string `json:"payment_external_ref,omitempty"`
+	Status             Status `json:"status"`
+	// LastReconciledAt is the last time either the Abacate billing.paid
+	// webhook or the polling ChargeReconciliationService confirmed the
+	// state of this charge with Abacate Pay. Persisted in the dedicated
+	// last_reconciled_at column (migration 20260527120200) rather than the
+	// JSONB metadata so the polling selector can filter on it efficiently.
+	// json:"-" because the column is the source of truth — round-tripping
+	// it through metadata would create two copies that could drift.
+	LastReconciledAt *time.Time `json:"-"`
 	// RemindersSent is an append-only log of notification dispatches for this
 	// charge. Populated by ChargeService.Notify after a successful send. UI
 	// uses the count + last timestamp to badge the row and warn operators

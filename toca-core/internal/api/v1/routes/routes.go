@@ -10,6 +10,7 @@ import (
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/logger"
 	"github.com/oginoino/toca/pkg/metrics"
+	pkgmw "github.com/oginoino/toca/pkg/middleware"
 	"github.com/oginoino/toca/pkg/storage"
 	"github.com/oginoino/toca/pkg/validation"
 
@@ -43,10 +44,11 @@ func SetupRouter(
 	r := gin.New()
 	r.MaxMultipartMemory = 12 << 20 // 12 MB
 
-	// Middlewares
-	r.Use(middleware.Logger())
-	r.Use(middleware.Recovery())
-	// r.Use(middleware.SetupCORS(cfg.CORS)) // Disable CORS on service level to avoid double CORS with Gateway
+	// Base middleware stack (request id, structured logger, request
+	// timeout, panic recovery) consolidated in pkg/middleware. CORS is
+	// intentionally NOT applied here — the gateway terminates CORS for
+	// the whole platform.
+	r.Use(pkgmw.Setup(pkgmw.StackConfig{})...)
 	r.Use(middleware.RateLimitMiddleware(cfg.RateLimit.RPS, cfg.RateLimit.Burst))
 	r.Use(metrics.GinMiddleware("toca-core"))
 
