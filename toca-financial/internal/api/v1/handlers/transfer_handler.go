@@ -199,11 +199,6 @@ func (h *TransferHandler) List(c *gin.Context) {
 
 	transfers, total, err := h.service.Search(c.Request.Context(), tenantID, filter)
 	if err != nil {
-		if isNotImplemented(err) {
-			page := int((offset / limit) + 1)
-			response.Paginated(c, "Transfers retrieved successfully", []*transfer.OwnerTransfer{}, page, int(limit), 0)
-			return
-		}
 		response.InternalServerError(c, err.Error())
 		return
 	}
