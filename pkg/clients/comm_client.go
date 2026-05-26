@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+
+	"github.com/oginoino/toca/pkg/domain"
 )
 
 type CommClient struct {
@@ -19,9 +21,9 @@ func NewCommClient() *CommClient {
 }
 
 type EnsureChannelRequest struct {
-	TenantID     string   `json:"tenant_id"`
-	DealID       string   `json:"deal_id"`
-	Participants []string `json:"participants"`
+	TenantID     domain.TenantID `json:"tenant_id"`
+	DealID       string          `json:"deal_id"`
+	Participants []string        `json:"participants"`
 }
 
 type ChannelResponse struct {
