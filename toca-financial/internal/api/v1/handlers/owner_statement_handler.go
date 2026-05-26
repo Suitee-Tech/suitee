@@ -1,0 +1,176 @@
+package handlers
+
+import (
+	"errors"
+	"fmt"
+	"net/http"
+	"strconv"
+	"strings"
+
+	"github.com/gin-gonic/gin"
+	"github.com/oginoino/toca/pkg/context"
+	"github.com/oginoino/toca/pkg/response"
+	"github.com/oginoino/toca/toca-financial/internal/repository"
+	"github.com/oginoino/toca/toca-financial/internal/service"
+)
+
+// OwnerStatementHandler expõe o demonstrativo mensal consolidado por
+// proprietário. Existem dois sabores:
+//   - Admin: GET /owner-statements/:ownerLeadId?year=&month=&format=
+//     (finance:read)
+//   - Portal: GET /client-portal/owner-statements?year=&month=&format=
+//     (sem :ownerLeadId — resolve via crossRepo.LeadIDsForAccount; quando
+//     o account é dono de N leads, soma todos).
+type OwnerStatementHandler struct {
+	service   *service.OwnerStatementService
+	crossRepo repository.CrossTenantRepository
+}
+
+func NewOwnerStatementHandler(s *service.OwnerStatementService, crossRepo repository.CrossTenantRepository) *OwnerStatementHandler {
+	return &OwnerStatementHandler{service: s, crossRepo: crossRepo}
+}
+
+// GetAdmin godoc
+// @Summary      Get monthly owner statement (admin)
+// @Tags         owner-statements
+// @Produce      json
+// @Security     BearerAuth
+// @Param        ownerLeadId path string true "Owner lead ID"
+// @Param        year query int true "Year"
+// @Param        month query int true "Month (1-12)"
+// @Param        format query string false "json | pdf (default json)"
+// @Success      200 {object} response.Response{data=service.MonthlyStatement}
+// @Failure      400 {object} response.Response
+// @Failure      403 {object} response.Response
+// @Failure      500 {object} response.Response
+// @Router       /owner-statements/{ownerLeadId} [get]
+func (h *OwnerStatementHandler) GetAdmin(c *gin.Context) {
+	ctx := c.Request.Context()
+	tenantID, err := context.GetTenantID(ctx)
+	if err != nil {
+		response.Forbidden(c, "tenant context required")
+		return
+	}
+	ownerLeadID := c.Param("ownerLeadId")
+	if ownerLeadID == "" {
+		response.ValidationError(c, "ownerLeadId is required")
+		return
+	}
+	year, month, err := parseYearMonth(c)
+	if err != nil {
+		response.ValidationError(c, err.Error())
+		return
+	}
+	stmt, err := h.service.GenerateMonthly(ctx, tenantID, ownerLeadID, year, month)
+	if err != nil {
+		response.InternalServerError(c, err.Error())
+		return
+	}
+	h.respondStatement(c, stmt)
+}
+
+// GetMine godoc — portal endpoint: caller is the owner (auth account).
+// Soma todos os leads vinculados ao account_id do JWT no tenant.
+// @Summary      Get monthly owner statement (my)
+// @Tags         portal
+// @Produce      json
+// @Security     BearerAuth
+// @Param        year query int true "Year"
+// @Param        month query int true "Month (1-12)"
+// @Param        format query string false "json | pdf"
+// @Success      200 {object} response.Response{data=service.MonthlyStatement}
+// @Failure      400 {object} response.Response
+// @Failure      403 {object} response.Response
+// @Failure      500 {object} response.Response
+// @Router       /client-portal/owner-statements [get]
+func (h *OwnerStatementHandler) GetMine(c *gin.Context) {
+	ctx := c.Request.Context()
+	tenantID, err := context.GetTenantID(ctx)
+	if err != nil {
+		response.Forbidden(c, "tenant context required")
+		return
+	}
+	accountID, _ := context.GetAccountID(ctx)
+	if accountID == "" {
+		response.Forbidden(c, "account context required")
+		return
+	}
+	leadIDs, err := h.crossRepo.LeadIDsForAccount(ctx, tenantID, accountID)
+	if err != nil {
+		response.InternalServerError(c, err.Error())
+		return
+	}
+	if len(leadIDs) == 0 {
+		// LGPD: sem leads vinculados ao account → 200 com statement vazio
+		// para não vazar a existência (ou não) de owner-id no tenant.
+		response.Success(c, "No owner leads found for this account", []any{})
+		return
+	}
+	year, month, err := parseYearMonth(c)
+	if err != nil {
+		response.ValidationError(c, err.Error())
+		return
+	}
+	// Quando o account tem múltiplos leads (raro mas possível: investidor
+	// com várias entidades cadastradas), agregamos todos os statements
+	// num único response somando os totais.
+	first, err := h.service.GenerateMonthly(ctx, tenantID, leadIDs[0], year, month)
+	if err != nil {
+		response.InternalServerError(c, err.Error())
+		return
+	}
+	for _, lid := range leadIDs[1:] {
+		extra, err := h.service.GenerateMonthly(ctx, tenantID, lid, year, month)
+		if err != nil {
+			response.InternalServerError(c, err.Error())
+			return
+		}
+		first.GrossRent += extra.GrossRent
+		first.AdminFeeAmount += extra.AdminFeeAmount
+		first.MaintenanceDeductions += extra.MaintenanceDeductions
+		first.OtherDeductions += extra.OtherDeductions
+		first.NetAmount += extra.NetAmount
+		first.Transfers = append(first.Transfers, extra.Transfers...)
+	}
+	// OwnerLeadID na resposta agregada vira o do account (não há um
+	// único lead "primário"); para o PDF, mostramos a soma e citamos
+	// "Account ID" no header.
+	first.OwnerLeadID = "account:" + accountID
+	h.respondStatement(c, first)
+}
+
+func (h *OwnerStatementHandler) respondStatement(c *gin.Context, stmt *service.MonthlyStatement) {
+	format := strings.ToLower(strings.TrimSpace(c.Query("format")))
+	if format == "" {
+		format = "json"
+	}
+	if format == "json" {
+		response.Success(c, "Owner statement retrieved successfully", stmt)
+		return
+	}
+	if format != "pdf" {
+		response.ValidationError(c, "unsupported format; expected json | pdf")
+		return
+	}
+	pdf, err := service.RenderMonthlyOwnerStatementPDF(service.OwnerStatementPDFContext{
+		Statement: stmt,
+	})
+	if err != nil {
+		response.InternalServerError(c, err.Error())
+		return
+	}
+	c.Header("Content-Disposition", fmt.Sprintf("inline; filename=\"demonstrativo-%s.pdf\"", stmt.ReferenceMonth))
+	c.Data(http.StatusOK, "application/pdf", pdf)
+}
+
+func parseYearMonth(c *gin.Context) (int, int, error) {
+	year, _ := strconv.Atoi(c.Query("year"))
+	month, _ := strconv.Atoi(c.Query("month"))
+	if year < 2020 || year > 2100 {
+		return 0, 0, errors.New("year must be between 2020 and 2100")
+	}
+	if month < 1 || month > 12 {
+		return 0, 0, errors.New("month must be between 1 and 12")
+	}
+	return year, month, nil
+}

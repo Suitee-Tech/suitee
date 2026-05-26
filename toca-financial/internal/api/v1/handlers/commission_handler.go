@@ -89,11 +89,6 @@ func (h *CommissionHandler) List(c *gin.Context) {
 
 	commissions, total, err := h.service.List(c.Request.Context(), tenantID, limit, offset)
 	if err != nil {
-		if isNotImplemented(err) {
-			page := int((offset / limit) + 1)
-			response.Paginated(c, "Commissions retrieved successfully", []*commission.Commission{}, page, int(limit), 0)
-			return
-		}
 		response.InternalServerError(c, err.Error())
 		return
 	}
@@ -126,4 +121,202 @@ func (h *CommissionHandler) GetByID(c *gin.Context) {
 		return
 	}
 	response.Success(c, "Commission retrieved successfully", comm)
+}
+
+// ListByDeal godoc
+// @Summary      List commissions by deal
+// @Tags         commissions
+// @Produce      json
+// @Security     BearerAuth
+// @Param        dealId path string true "Deal ID"
+// @Success      200 {object} response.Response{data=[]commission.Commission}
+// @Router       /commissions/by-deal/{dealId} [get]
+func (h *CommissionHandler) ListByDeal(c *gin.Context) {
+	tenantID, err := context.GetTenantID(c.Request.Context())
+	if err != nil {
+		response.Forbidden(c, "tenant context required")
+		return
+	}
+	out, err := h.service.ListByDeal(c.Request.Context(), tenantID, c.Param("dealId"))
+	if err != nil {
+		response.InternalServerError(c, err.Error())
+		return
+	}
+	response.Success(c, "Commissions retrieved successfully", out)
+}
+
+// ListByBroker godoc
+// @Summary      List commissions by broker
+// @Tags         commissions
+// @Produce      json
+// @Security     BearerAuth
+// @Param        brokerId path string true "Broker ID"
+// @Param        limit query int false "Limit"
+// @Param        offset query int false "Offset"
+// @Success      200 {object} response.Response{data=[]commission.Commission}
+// @Router       /commissions/by-broker/{brokerId} [get]
+func (h *CommissionHandler) ListByBroker(c *gin.Context) {
+	tenantID, err := context.GetTenantID(c.Request.Context())
+	if err != nil {
+		response.Forbidden(c, "tenant context required")
+		return
+	}
+	limit, _ := strconv.ParseInt(c.DefaultQuery("limit", "50"), 10, 64)
+	offset, _ := strconv.ParseInt(c.DefaultQuery("offset", "0"), 10, 64)
+	out, total, err := h.service.ListByBroker(c.Request.Context(), tenantID, c.Param("brokerId"), limit, offset)
+	if err != nil {
+		response.InternalServerError(c, err.Error())
+		return
+	}
+	page := int((offset / limit) + 1)
+	response.Paginated(c, "Commissions retrieved successfully", out, page, int(limit), total)
+}
+
+// Approve godoc
+// @Summary      Approve commission (PENDING → APPROVED)
+// @Tags         commissions
+// @Produce      json
+// @Security     BearerAuth
+// @Param        id path string true "Commission ID"
+// @Success      200 {object} response.Response{data=commission.Commission}
+// @Router       /commissions/{id}/approve [post]
+func (h *CommissionHandler) ApproveCommission(c *gin.Context) {
+	tenantID, err := context.GetTenantID(c.Request.Context())
+	if err != nil {
+		response.Forbidden(c, "tenant context required")
+		return
+	}
+	updated, err := h.service.Approve(c.Request.Context(), tenantID, c.Param("id"))
+	if err != nil {
+		response.ValidationError(c, err.Error())
+		return
+	}
+	response.Success(c, "Commission approved successfully", updated)
+}
+
+type CommissionPayRequest struct {
+	ProofURL string `json:"proof_url"`
+	Note     string `json:"note"`
+}
+
+// MarkPaid godoc
+// @Summary      Mark commission as paid (PENDING/APPROVED → PAID)
+// @Tags         commissions
+// @Accept       json
+// @Produce      json
+// @Security     BearerAuth
+// @Param        id path string true "Commission ID"
+// @Param        request body handlers.CommissionPayRequest true "Pay Request"
+// @Success      200 {object} response.Response{data=commission.Commission}
+// @Router       /commissions/{id}/pay [post]
+func (h *CommissionHandler) MarkPaid(c *gin.Context) {
+	tenantID, err := context.GetTenantID(c.Request.Context())
+	if err != nil {
+		response.Forbidden(c, "tenant context required")
+		return
+	}
+	var req CommissionPayRequest
+	_ = c.ShouldBindJSON(&req)
+	updated, err := h.service.MarkPaidWithProof(c.Request.Context(), tenantID, c.Param("id"), req.ProofURL, req.Note)
+	if err != nil {
+		response.ValidationError(c, err.Error())
+		return
+	}
+	response.Success(c, "Commission marked as paid successfully", updated)
+}
+
+type CommissionCancelRequest struct {
+	Reason string `json:"reason"`
+}
+
+// Cancel godoc
+// @Summary      Cancel commission
+// @Tags         commissions
+// @Accept       json
+// @Produce      json
+// @Security     BearerAuth
+// @Param        id path string true "Commission ID"
+// @Param        request body handlers.CommissionCancelRequest false "Cancel Request"
+// @Success      200 {object} response.Response{data=commission.Commission}
+// @Router       /commissions/{id}/cancel [post]
+func (h *CommissionHandler) CancelCommission(c *gin.Context) {
+	tenantID, err := context.GetTenantID(c.Request.Context())
+	if err != nil {
+		response.Forbidden(c, "tenant context required")
+		return
+	}
+	var req CommissionCancelRequest
+	_ = c.ShouldBindJSON(&req)
+	updated, err := h.service.Cancel(c.Request.Context(), tenantID, c.Param("id"), req.Reason)
+	if err != nil {
+		response.ValidationError(c, err.Error())
+		return
+	}
+	response.Success(c, "Commission cancelled successfully", updated)
+}
+
+type AddDeductionRequest struct {
+	Kind        string  `json:"kind" binding:"required"`
+	Description string  `json:"description"`
+	Amount      float64 `json:"amount" binding:"gt=0"`
+}
+
+// AddDeduction godoc
+// @Summary      Add a deduction to a commission
+// @Tags         commissions
+// @Accept       json
+// @Produce      json
+// @Security     BearerAuth
+// @Param        id path string true "Commission ID"
+// @Param        request body handlers.AddDeductionRequest true "Deduction"
+// @Success      200 {object} response.Response{data=commission.Commission}
+// @Router       /commissions/{id}/deductions [post]
+func (h *CommissionHandler) AddDeduction(c *gin.Context) {
+	tenantID, err := context.GetTenantID(c.Request.Context())
+	if err != nil {
+		response.Forbidden(c, "tenant context required")
+		return
+	}
+	var req AddDeductionRequest
+	if !validation.BindJSON(c, &req) {
+		return
+	}
+	updated, err := h.service.AddDeduction(c.Request.Context(), tenantID, c.Param("id"), commission.Deduction{
+		Kind:        commission.DeductionKind(req.Kind),
+		Description: req.Description,
+		Amount:      req.Amount,
+	})
+	if err != nil {
+		response.ValidationError(c, err.Error())
+		return
+	}
+	response.Success(c, "Deduction added successfully", updated)
+}
+
+// RemoveDeduction godoc
+// @Summary      Remove a deduction by index
+// @Tags         commissions
+// @Produce      json
+// @Security     BearerAuth
+// @Param        id path string true "Commission ID"
+// @Param        index path int true "Deduction index"
+// @Success      200 {object} response.Response{data=commission.Commission}
+// @Router       /commissions/{id}/deductions/{index} [delete]
+func (h *CommissionHandler) RemoveDeduction(c *gin.Context) {
+	tenantID, err := context.GetTenantID(c.Request.Context())
+	if err != nil {
+		response.Forbidden(c, "tenant context required")
+		return
+	}
+	idx, parseErr := strconv.Atoi(c.Param("index"))
+	if parseErr != nil {
+		response.ValidationError(c, "invalid index")
+		return
+	}
+	updated, err := h.service.RemoveDeduction(c.Request.Context(), tenantID, c.Param("id"), idx)
+	if err != nil {
+		response.ValidationError(c, err.Error())
+		return
+	}
+	response.Success(c, "Deduction removed successfully", updated)
 }

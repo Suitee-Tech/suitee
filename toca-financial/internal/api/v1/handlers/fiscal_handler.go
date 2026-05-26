@@ -48,10 +48,6 @@ func (h *FiscalHandler) GetCalendar(c *gin.Context) {
 
 	deadlines, err := h.service.GetCalendar(c.Request.Context(), tenantID, year)
 	if err != nil {
-		if isNotImplemented(err) {
-			response.Success(c, "Fiscal calendar retrieved successfully", []fiscal.FiscalDeadline{})
-			return
-		}
 		response.InternalServerError(c, err.Error())
 		return
 	}
@@ -87,10 +83,6 @@ func (h *FiscalHandler) GetDimobStatus(c *gin.Context) {
 
 	report, err := h.service.GetDimobStatus(c.Request.Context(), tenantID, year)
 	if err != nil {
-		if isNotImplemented(err) {
-			response.Success(c, "DIMOB status retrieved successfully", fiscal.NewDimobReport(tenantID, year))
-			return
-		}
 		response.InternalServerError(c, err.Error())
 		return
 	}
@@ -392,11 +384,6 @@ func (h *FiscalHandler) ListReports(c *gin.Context) {
 
 	reports, total, err := h.service.ListReports(c.Request.Context(), tenantID, limit, offset)
 	if err != nil {
-		if isNotImplemented(err) {
-			page := int((offset / limit) + 1)
-			response.Paginated(c, "Reports retrieved successfully", []*fiscal.ReportHistory{}, page, int(limit), 0)
-			return
-		}
 		response.InternalServerError(c, err.Error())
 		return
 	}

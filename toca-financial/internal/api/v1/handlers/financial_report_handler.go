@@ -73,3 +73,111 @@ func parseReportDate(v string) (*time.Time, error) {
 	}
 	return nil, errors.New("invalid date")
 }
+
+// DRE godoc
+// @Summary      Demonstrativo de resultado (DRE)
+// @Tags         reports
+// @Produce      json
+// @Security     BearerAuth
+// @Param        from query string true "Period start (RFC3339 or YYYY-MM-DD)"
+// @Param        to query string true "Period end (RFC3339 or YYYY-MM-DD)"
+// @Success      200 {object} response.Response{data=report.DREReport}
+// @Router       /reports/financial/dre [get]
+func (h *FinancialReportHandler) DRE(c *gin.Context) {
+	tenantID, err := context.GetTenantID(c.Request.Context())
+	if err != nil {
+		response.Forbidden(c, "tenant context required")
+		return
+	}
+	from, to, err := parseReportRange(c.Query("from"), c.Query("to"))
+	if err != nil {
+		response.ValidationError(c, err.Error())
+		return
+	}
+	out, err := h.service.DRE(c.Request.Context(), tenantID, from, to)
+	if err != nil {
+		response.InternalServerError(c, err.Error())
+		return
+	}
+	response.Success(c, "DRE retrieved successfully", out)
+}
+
+// CashFlow godoc
+// @Summary      Cash flow time series
+// @Tags         reports
+// @Produce      json
+// @Security     BearerAuth
+// @Param        from query string true "Period start"
+// @Param        to query string true "Period end"
+// @Param        granularity query string false "day | week | month (default day)"
+// @Success      200 {object} response.Response{data=report.CashFlowReport}
+// @Router       /reports/financial/cashflow [get]
+func (h *FinancialReportHandler) CashFlow(c *gin.Context) {
+	tenantID, err := context.GetTenantID(c.Request.Context())
+	if err != nil {
+		response.Forbidden(c, "tenant context required")
+		return
+	}
+	from, to, err := parseReportRange(c.Query("from"), c.Query("to"))
+	if err != nil {
+		response.ValidationError(c, err.Error())
+		return
+	}
+	gran := report.CashFlowGranularity(strings.ToLower(strings.TrimSpace(c.Query("granularity"))))
+	switch gran {
+	case report.CashFlowDaily, report.CashFlowWeekly, report.CashFlowMonthly, "":
+	default:
+		response.ValidationError(c, "granularity must be day | week | month")
+		return
+	}
+	out, err := h.service.CashFlow(c.Request.Context(), tenantID, from, to, gran)
+	if err != nil {
+		response.InternalServerError(c, err.Error())
+		return
+	}
+	response.Success(c, "Cashflow retrieved successfully", out)
+}
+
+// KPIs godoc
+// @Summary      Dashboard KPI snapshot
+// @Tags         reports
+// @Produce      json
+// @Security     BearerAuth
+// @Success      200 {object} response.Response{data=report.KPIs}
+// @Router       /reports/financial/kpis [get]
+func (h *FinancialReportHandler) KPIs(c *gin.Context) {
+	tenantID, err := context.GetTenantID(c.Request.Context())
+	if err != nil {
+		response.Forbidden(c, "tenant context required")
+		return
+	}
+	out, err := h.service.Kpis(c.Request.Context(), tenantID)
+	if err != nil {
+		response.InternalServerError(c, err.Error())
+		return
+	}
+	response.Success(c, "KPIs retrieved successfully", out)
+}
+
+// parseReportRange aplica defaults sensatos quando os params estão vazios:
+// from=início do mês corrente, to=now. UI sempre passa explicitamente,
+// mas mantemos os defaults para chamadas exploratórias via swagger.
+func parseReportRange(fromStr, toStr string) (time.Time, time.Time, error) {
+	now := time.Now().UTC()
+	from := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC)
+	to := now
+	if p, err := parseReportDate(fromStr); err != nil {
+		return from, to, err
+	} else if p != nil {
+		from = *p
+	}
+	if p, err := parseReportDate(toStr); err != nil {
+		return from, to, err
+	} else if p != nil {
+		to = *p
+	}
+	if to.Before(from) {
+		return from, to, errors.New("'to' must be >= 'from'")
+	}
+	return from, to, nil
+}

@@ -44,6 +44,10 @@ type DelinquencyService struct {
 	eventBus       events.EventBus
 	config         DelinquencyConfig
 	dealClient     contractRateLookup
+	// tenantSettings é optional. Quando wired, rateForCharge insere
+	// "tenant defaults" no meio da fallback chain: contrato → tenant →
+	// global. Sem ele, mantém o comportamento legado (contrato → global).
+	tenantSettings *TenantFinancialSettingsService
 	db             *database.PostgresDB // opcional: habilita distributed lock no tick (#445)
 
 	stopCh  chan struct{}
@@ -65,6 +69,14 @@ func (s *DelinquencyService) SetDealClient(dc contractRateLookup) {
 	s.dealClient = dc
 }
 
+// SetTenantSettings wires o tenantFinancialSettingsService — quando o
+// contrato não traz overrides, rateForCharge consulta o tenant antes de
+// cair no default global. Sem isso, contratos sem override caem direto
+// para o config global (comportamento legado mantido).
+func (s *DelinquencyService) SetTenantSettings(t *TenantFinancialSettingsService) {
+	s.tenantSettings = t
+}
+
 // WithDB wires the Postgres pool used by Start() para coordenar
 // múltiplas instâncias via pg_try_advisory_lock (#445). Sem isso, em
 // um deploy com 2+ pods, cada tick processaria os mesmos charges e
@@ -76,13 +88,35 @@ func (s *DelinquencyService) WithDB(db *database.PostgresDB) *DelinquencyService
 }
 
 // rateForCharge returns the late-fee and monthly-interest percentages that
-// should be used for `c`. If the deal client is configured and the contract
-// has per-contract overrides set, they win; otherwise we fall back to the
-// service-level global defaults so behaviour for legacy contracts is
-// preserved.
+// should be used for `c`. Fallback chain (highest precedence first):
+//
+//  1. Per-contract override (contract.LateFeePct / .MonthlyInterestPct)
+//     resolved via the deal client.
+//  2. Per-tenant default (tenantFinancialSettings) — opcional.
+//  3. Global service config (DelinquencyConfig).
+//
+// Nil-safe at every layer: ausência de dealClient ou tenantSettings cai
+// para o próximo nível sem ruído. Errors de lookup também caem para o
+// próximo nível silenciosamente (logging fica no caller para evitar
+// poluir o tick por cada charge).
 func (s *DelinquencyService) rateForCharge(ctx context.Context, c *charge.Charge) (float64, float64) {
 	lateFee := s.config.LateFeePercent
 	interest := s.config.MonthlyInterestPercent
+
+	// Tenant-level default first — sobrescreve global, mas perde para
+	// per-contract abaixo.
+	if s.tenantSettings != nil && c != nil && c.TenantID != "" {
+		if ts, err := s.tenantSettings.Get(ctx, c.TenantID); err == nil && ts != nil {
+			if ts.DefaultLateFeePct > 0 {
+				lateFee = ts.DefaultLateFeePct
+			}
+			if ts.DefaultMonthlyInterestPct > 0 {
+				interest = ts.DefaultMonthlyInterestPct
+			}
+		}
+	}
+
+	// Per-contract — vence se trouxer override.
 	if s.dealClient == nil || c == nil || c.ContractID == "" {
 		return lateFee, interest
 	}

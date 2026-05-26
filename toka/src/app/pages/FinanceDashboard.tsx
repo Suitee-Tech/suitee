@@ -1,0 +1,165 @@
+import { useEffect, useMemo, useState } from 'react';
+import { Loader2, BarChart3 } from 'lucide-react';
+import { toast } from 'sonner';
+import { Card } from '../components/ui/card';
+import { KpisCards } from '../components/finance/KpisCards';
+import { DRETable } from '../components/finance/DRETable';
+import { CashflowChart } from '../components/finance/CashflowChart';
+import {
+  financialReportService,
+  type DREReport,
+  type CashFlowReport,
+  type CashFlowGranularity,
+  type KPIs,
+} from '../services/financialReport.service';
+
+type PeriodPreset = 'month' | 'last3' | 'year' | 'custom';
+
+function presetRange(preset: PeriodPreset): { from: string; to: string } {
+  const now = new Date();
+  const to = now.toISOString().slice(0, 10);
+  if (preset === 'month') {
+    const from = new Date(now.getFullYear(), now.getMonth(), 1).toISOString().slice(0, 10);
+    return { from, to };
+  }
+  if (preset === 'last3') {
+    const from = new Date(now.getFullYear(), now.getMonth() - 2, 1).toISOString().slice(0, 10);
+    return { from, to };
+  }
+  if (preset === 'year') {
+    const from = new Date(now.getFullYear(), 0, 1).toISOString().slice(0, 10);
+    return { from, to };
+  }
+  // custom: caller controls
+  return { from: '', to };
+}
+
+export default function FinanceDashboard() {
+  const [preset, setPreset] = useState<PeriodPreset>('month');
+  const [granularity, setGranularity] = useState<CashFlowGranularity>('day');
+  const [customFrom, setCustomFrom] = useState('');
+  const [customTo, setCustomTo] = useState('');
+
+  const [kpis, setKpis] = useState<KPIs | null>(null);
+  const [dre, setDre] = useState<DREReport | null>(null);
+  const [cashflow, setCashflow] = useState<CashFlowReport | null>(null);
+  const [loading, setLoading] = useState(true);
+
+  const range = useMemo(() => {
+    if (preset === 'custom') {
+      return { from: customFrom, to: customTo || new Date().toISOString().slice(0, 10) };
+    }
+    return presetRange(preset);
+  }, [preset, customFrom, customTo]);
+
+  const refresh = async () => {
+    if (preset === 'custom' && !customFrom) {
+      return; // espera o usuário escolher
+    }
+    setLoading(true);
+    try {
+      const [k, d, c] = await Promise.all([
+        financialReportService.kpis(),
+        financialReportService.dre(range),
+        financialReportService.cashflow(range, granularity),
+      ]);
+      setKpis(k);
+      setDre(d);
+      setCashflow(c);
+    } catch (err) {
+      console.error(err);
+      toast.error('Erro ao carregar dashboard financeiro.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    refresh();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [preset, granularity, customFrom, customTo]);
+
+  return (
+    <div className="p-6 max-w-7xl mx-auto space-y-6">
+      <div className="flex items-start justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-bold flex items-center gap-2">
+            <BarChart3 className="w-6 h-6 text-primary-600" />
+            Dashboard financeiro
+          </h1>
+          <p className="text-sm text-muted-foreground mt-1">
+            KPIs em tempo real, DRE simplificado e curva de fluxo de caixa por período.
+          </p>
+        </div>
+      </div>
+
+      <Card className="p-4">
+        <div className="flex items-center flex-wrap gap-2">
+          {(
+            [
+              { id: 'month', label: 'Mês atual' },
+              { id: 'last3', label: 'Últimos 3 meses' },
+              { id: 'year', label: 'Ano atual' },
+              { id: 'custom', label: 'Período custom' },
+            ] as { id: PeriodPreset; label: string }[]
+          ).map((p) => (
+            <button
+              key={p.id}
+              type="button"
+              onClick={() => setPreset(p.id)}
+              className={`px-3 py-1.5 rounded-full text-xs font-medium transition-colors ${
+                preset === p.id
+                  ? 'bg-primary-600 text-white'
+                  : 'bg-muted text-muted-foreground hover:bg-muted/80'
+              }`}
+            >
+              {p.label}
+            </button>
+          ))}
+          {preset === 'custom' && (
+            <div className="flex items-center gap-2 ml-2">
+              <input
+                type="date"
+                value={customFrom}
+                onChange={(e) => setCustomFrom(e.target.value)}
+                className="px-3 py-1.5 bg-card border border-border rounded-xl text-xs"
+              />
+              <span className="text-xs text-muted-foreground">até</span>
+              <input
+                type="date"
+                value={customTo}
+                onChange={(e) => setCustomTo(e.target.value)}
+                className="px-3 py-1.5 bg-card border border-border rounded-xl text-xs"
+              />
+            </div>
+          )}
+          <div className="flex-1" />
+          <span className="text-xs text-muted-foreground">Granularidade:</span>
+          <select
+            value={granularity}
+            onChange={(e) => setGranularity(e.target.value as CashFlowGranularity)}
+            className="px-3 py-1.5 bg-card border border-border rounded-xl text-xs"
+          >
+            <option value="day">Diária</option>
+            <option value="week">Semanal</option>
+            <option value="month">Mensal</option>
+          </select>
+        </div>
+      </Card>
+
+      {loading ? (
+        <div className="flex items-center justify-center py-12">
+          <Loader2 className="w-6 h-6 animate-spin text-muted-foreground" />
+        </div>
+      ) : (
+        <>
+          <KpisCards data={kpis} />
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            <DRETable data={dre} />
+            <CashflowChart data={cashflow} />
+          </div>
+        </>
+      )}
+    </div>
+  );
+}

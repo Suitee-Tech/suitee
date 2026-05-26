@@ -163,11 +163,6 @@ func (h *InvoiceHandler) List(c *gin.Context) {
 	invoices, total, err := h.service.Search(ctx, tenantID, filter)
 	if err != nil {
 		log.Error("failed to list invoices", "error", err)
-		if isNotImplemented(err) {
-			page := int((offset / limit) + 1)
-			response.Paginated(c, "Invoices retrieved successfully", []*invoice.Invoice{}, page, int(limit), 0)
-			return
-		}
 		response.InternalServerError(c, "failed to list invoices")
 		return
 	}
