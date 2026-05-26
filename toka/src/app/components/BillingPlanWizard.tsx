@@ -282,7 +282,7 @@ export function BillingPlanWizard({
                       value={formatMoneyBR(it.amount_cents / 100)}
                       onChange={(e) =>
                         updateItem(idx, {
-                          amount_cents: Math.round(parseMoneyBR(e.target.value) * 100),
+                          amount_cents: Math.round((parseMoneyBR(e.target.value) ?? 0) * 100),
                         })
                       }
                       className="w-32 rounded-md border border-border bg-background px-2 py-1 text-sm text-right"
@@ -452,7 +452,7 @@ export function BillingPlanWizard({
                     className="w-32 rounded-md border border-border bg-background px-2 py-1.5 text-right text-sm"
                   />
                 </div>
-                {parseMoneyBR(saldoAmount) > 0 && (
+                {(parseMoneyBR(saldoAmount) ?? 0) > 0 && (
                   <>
                     <div className="flex items-center gap-2">
                       <label className="w-32 text-sm">Vencimento do saldo *</label>

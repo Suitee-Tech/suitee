@@ -40,7 +40,10 @@ export function UtilityChargeModal({ account, onClose, onSubmitted }: UtilityCha
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    const value = parseMoneyBR(amount);
+    // parseMoneyBR returns number | null. Coalesce once so the rest of
+    // the flow operates on a non-null amount; the explicit > 0 check
+    // below still rejects empty/zero inputs.
+    const value = parseMoneyBR(amount) ?? 0;
     if (value <= 0) {
       toast.error("Informe o valor do consumo.");
       return;
