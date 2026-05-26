@@ -12,6 +12,7 @@ import (
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/logger"
 	"github.com/oginoino/toca/pkg/metrics"
+	"github.com/oginoino/toca/pkg/storage"
 	"github.com/oginoino/toca/pkg/validation"
 	_ "github.com/oginoino/toca/toca-financial/docs"
 	"github.com/oginoino/toca/toca-financial/internal/abacate"
@@ -198,6 +199,35 @@ func SetupRouter(
 
 	delinquencyHandler := handlers.NewDelinquencyHandler(delinquencyService)
 
+	// Phase 6 (end-to-end financial) — handlers novos. Tenant settings
+	// alimenta defaults financeiros; commission rules expõe a tabela por
+	// role; proof upload serve o bucket de comprovantes; owner statement
+	// agrega o demonstrativo mensal (admin + portal).
+	tenantSettingsRepo := repository.NewTenantFinancialSettingsPostgresRepository(pgDB)
+	tenantSettingsService := service.NewTenantFinancialSettingsService(tenantSettingsRepo)
+	tenantSettingsHandler := handlers.NewTenantFinancialSettingsHandler(tenantSettingsService)
+
+	commissionRulesRepo := repository.NewTenantCommissionRulesPostgresRepository(pgDB)
+	commissionRulesService := service.NewCommissionRulesService(commissionRulesRepo)
+	commissionRulesHandler := handlers.NewCommissionRulesHandler(commissionRulesService)
+
+	ownerStatementService := service.NewOwnerStatementService(transferRepo)
+	ownerStatementHandler := handlers.NewOwnerStatementHandler(ownerStatementService, crossRepo)
+
+	// Optional: Supabase storage para proofs. Quando as envs não estão
+	// configuradas, registra o handler com storage=nil e o endpoint
+	// devolve 500 explicativo no upload (feature flag-friendly).
+	var proofUploadHandler *handlers.ProofUploadHandler
+	if supURL, supKey := os.Getenv("SUPABASE_URL"), os.Getenv("SUPABASE_SERVICE_ROLE_KEY"); supURL != "" && supKey != "" {
+		if sup, sErr := storage.NewSupabaseStorage(storage.SupabaseConfig{URL: supURL, ServiceRoleKey: supKey}); sErr == nil {
+			proofUploadHandler = handlers.NewProofUploadHandler(sup)
+		} else {
+			logger.Warn("supabase storage init failed; proofs upload disabled", "error", sErr.Error())
+		}
+	} else {
+		logger.Warn("SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY ausentes; /proofs desabilitado")
+	}
+
 	permissionProvider := auth.NewCorePermissionProvider(clients.NewCoreClient())
 
 	// API V1
@@ -238,6 +268,15 @@ func SetupRouter(
 		// Informe de Rendimentos (declaração para IR).
 		clientPortal.GET("/informes", portalInformeHandler.ListMine)
 		clientPortal.GET("/informes/:id/pdf", portalInformeHandler.DownloadMine)
+
+		// Phase 6 — demonstrativo mensal portal (proprietário consulta o
+		// próprio mês). LGPD guard interno via crossRepo.LeadIDsForAccount.
+		clientPortal.GET("/owner-statements", ownerStatementHandler.GetMine)
+
+		// Phase 6 — QR + recibo no portal. Reuso dos handlers admin com
+		// guard de account_id via portalChargeHandler.
+		clientPortal.GET("/charges/:id/qr", portalChargeHandler.GetQRMine)
+		clientPortal.GET("/charges/:id/receipt", portalChargeHandler.GetReceiptMine)
 	}
 
 	secured := v1.Group("")
@@ -248,6 +287,42 @@ func SetupRouter(
 		commissions.POST("", auth.RequirePermission(permissionProvider, "finance:write"), commHandler.Create)
 		commissions.GET("", auth.RequirePermission(permissionProvider, "finance:read"), commHandler.List)
 		commissions.GET("/:id", auth.RequirePermission(permissionProvider, "finance:read"), commHandler.GetByID)
+		// Phase 6 — fluxo CRUD completo de commission
+		commissions.GET("/by-deal/:dealId", auth.RequirePermission(permissionProvider, "finance:read"), commHandler.ListByDeal)
+		commissions.GET("/by-broker/:brokerId", auth.RequirePermission(permissionProvider, "finance:read"), commHandler.ListByBroker)
+		commissions.POST("/:id/approve", auth.RequirePermission(permissionProvider, "finance:write"), commHandler.ApproveCommission)
+		commissions.POST("/:id/pay", auth.RequirePermission(permissionProvider, "finance:write"), commHandler.MarkPaid)
+		commissions.POST("/:id/cancel", auth.RequirePermission(permissionProvider, "finance:write"), commHandler.CancelCommission)
+		commissions.POST("/:id/deductions", auth.RequirePermission(permissionProvider, "finance:write"), commHandler.AddDeduction)
+		commissions.DELETE("/:id/deductions/:index", auth.RequirePermission(permissionProvider, "finance:write"), commHandler.RemoveDeduction)
+	}
+
+	// Phase 6 — tenant financial settings (defaults aplicados em runtime)
+	financialSettings := secured.Group("/financial-settings")
+	{
+		financialSettings.GET("", auth.RequirePermission(permissionProvider, "finance:read"), tenantSettingsHandler.Get)
+		financialSettings.PUT("", auth.RequirePermission(permissionProvider, "finance:write"), tenantSettingsHandler.Update)
+	}
+
+	// Phase 6 — tabela de comissão por role (substitui hardcoded 30/20/50)
+	commissionRules := secured.Group("/commission-rules")
+	{
+		commissionRules.GET("", auth.RequirePermission(permissionProvider, "finance:read"), commissionRulesHandler.Get)
+		commissionRules.PUT("", auth.RequirePermission(permissionProvider, "finance:write"), commissionRulesHandler.Update)
+	}
+
+	// Phase 6 — comprovantes financeiros (payout/charge/commission)
+	if proofUploadHandler != nil {
+		proofs := secured.Group("/proofs")
+		{
+			proofs.POST("", auth.RequirePermission(permissionProvider, "finance:write"), proofUploadHandler.Upload)
+		}
+	}
+
+	// Phase 6 — demonstrativo mensal do proprietário (admin scope)
+	ownerStatements := secured.Group("/owner-statements")
+	{
+		ownerStatements.GET("/:ownerLeadId", auth.RequirePermission(permissionProvider, "finance:read"), ownerStatementHandler.GetAdmin)
 	}
 
 	// Platform subscription — the GET endpoints power an org-wide warning
@@ -264,6 +339,10 @@ func SetupRouter(
 	reports := secured.Group("/reports")
 	{
 		reports.GET("/financial/summary", auth.RequirePermission(permissionProvider, "finance:read"), financialReportHandler.Summary)
+		// Phase 6 — dashboard (DRE + cashflow + KPIs)
+		reports.GET("/financial/dre", auth.RequirePermission(permissionProvider, "finance:read"), financialReportHandler.DRE)
+		reports.GET("/financial/cashflow", auth.RequirePermission(permissionProvider, "finance:read"), financialReportHandler.CashFlow)
+		reports.GET("/financial/kpis", auth.RequirePermission(permissionProvider, "finance:read"), financialReportHandler.KPIs)
 	}
 
 	invoices := secured.Group("/invoices")
@@ -292,6 +371,10 @@ func SetupRouter(
 		charges.PUT("/:id", auth.RequirePermission(permissionProvider, "charges:write"), chargeHandler.Update)
 		charges.POST("/:id/pay", auth.RequirePermission(permissionProvider, "charges:write"), chargeHandler.Pay)
 		charges.POST("/:id/notify", auth.RequirePermission(permissionProvider, "charges:write"), chargeHandler.Notify)
+		// Phase 6 — receipt PDF, QR PIX, reconciliação manual
+		charges.GET("/:id/receipt", auth.RequirePermission(permissionProvider, "charges:read"), chargeHandler.GetReceipt)
+		charges.GET("/:id/qr", auth.RequirePermission(permissionProvider, "charges:read"), chargeHandler.GetQR)
+		charges.POST("/:id/reconcile-manual", auth.RequirePermission(permissionProvider, "finance:write"), chargeHandler.ReconcileManual)
 	}
 
 	// FASE 4 (integração total) — security-deposit acerto. The front office

@@ -1,0 +1,332 @@
+import { useEffect, useState } from 'react';
+import { Loader2, Save, Percent, Calendar, DollarSign, FileCheck } from 'lucide-react';
+import { toast } from 'sonner';
+import { Card } from '../components/ui/card';
+import { Button } from '../components/ui/button';
+import { tenantFinancialSettingsService, type TenantFinancialSettings } from '../services/tenantFinancialSettings.service';
+import { commissionRulesService, type CommissionRole, type CommissionRule } from '../services/commissionRules.service';
+
+const ROLE_LABELS: Record<CommissionRole, string> = {
+  captador: 'Captador',
+  co_captador: 'Co-captador',
+  visitador: 'Visitador',
+  fechamento: 'Fechamento',
+};
+
+const ROLES: CommissionRole[] = ['captador', 'co_captador', 'visitador', 'fechamento'];
+
+const TABS = [
+  { id: 'defaults', label: 'Defaults' },
+  { id: 'rules', label: 'Comissão por papel' },
+  { id: 'collection', label: 'Cobrança' },
+  { id: 'payout', label: 'Repasse' },
+] as const;
+
+type TabId = (typeof TABS)[number]['id'];
+
+export default function FinancialSettings() {
+  const [tab, setTab] = useState<TabId>('defaults');
+  const [settings, setSettings] = useState<TenantFinancialSettings | null>(null);
+  const [rules, setRules] = useState<CommissionRule[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      try {
+        const [s, r] = await Promise.all([
+          tenantFinancialSettingsService.get(),
+          commissionRulesService.get(),
+        ]);
+        if (!active) return;
+        setSettings(s);
+        setRules(r);
+      } catch (err) {
+        console.error(err);
+        toast.error('Não foi possível carregar as configurações financeiras.');
+      } finally {
+        if (active) setLoading(false);
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const updateField = <K extends keyof TenantFinancialSettings>(key: K, value: TenantFinancialSettings[K]) => {
+    setSettings((prev) => (prev ? { ...prev, [key]: value } : prev));
+  };
+
+  const updateRule = (role: CommissionRole, pct: number) => {
+    setRules((prev) => {
+      const exists = prev.find((r) => r.role === role);
+      if (exists) {
+        return prev.map((r) => (r.role === role ? { ...r, default_percentage: pct } : r));
+      }
+      return [...prev, { tenant_id: settings?.tenant_id || '', role, default_percentage: pct }];
+    });
+  };
+
+  const handleSave = async () => {
+    if (!settings) return;
+    setSaving(true);
+    try {
+      if (tab === 'rules') {
+        const updated = await commissionRulesService.update({
+          rules: ROLES.map((role) => ({
+            role,
+            default_percentage: rules.find((r) => r.role === role)?.default_percentage ?? 0,
+          })),
+        });
+        setRules(updated);
+        toast.success('Regras de comissão atualizadas');
+      } else {
+        const updated = await tenantFinancialSettingsService.update({
+          default_late_fee_pct: settings.default_late_fee_pct,
+          default_monthly_interest_pct: settings.default_monthly_interest_pct,
+          default_due_day: settings.default_due_day,
+          default_commission_pct_rent: settings.default_commission_pct_rent,
+          default_commission_pct_sale: settings.default_commission_pct_sale,
+          default_currency: settings.default_currency,
+          payout_proof_required: settings.payout_proof_required,
+          abacate_methods_default: settings.abacate_methods_default,
+        });
+        setSettings(updated);
+        toast.success('Configurações salvas');
+      }
+    } catch (err) {
+      console.error(err);
+      toast.error('Erro ao salvar.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  if (loading || !settings) {
+    return (
+      <div className="p-8 flex items-center justify-center">
+        <Loader2 className="w-6 h-6 animate-spin text-muted-foreground" />
+      </div>
+    );
+  }
+
+  const ruleSum = ROLES.reduce(
+    (acc, role) => acc + (rules.find((r) => r.role === role)?.default_percentage ?? 0),
+    0
+  );
+
+  return (
+    <div className="p-6 max-w-4xl mx-auto space-y-6">
+      <div>
+        <h1 className="text-2xl font-bold text-foreground">Configurações financeiras</h1>
+        <p className="text-sm text-muted-foreground mt-1">
+          Defaults aplicados a todo o tenant quando um contrato não traz override próprio.
+        </p>
+      </div>
+
+      <div className="flex gap-1 border-b border-border">
+        {TABS.map((t) => (
+          <button
+            key={t.id}
+            type="button"
+            onClick={() => setTab(t.id)}
+            className={`px-4 py-2 text-sm font-medium border-b-2 transition-colors ${
+              tab === t.id
+                ? 'border-primary-600 text-primary-600'
+                : 'border-transparent text-muted-foreground hover:text-foreground'
+            }`}
+          >
+            {t.label}
+          </button>
+        ))}
+      </div>
+
+      {tab === 'defaults' && (
+        <Card className="p-6 space-y-4">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <NumberField
+              label="Multa (%)"
+              icon={<Percent className="w-4 h-4" />}
+              value={settings.default_late_fee_pct}
+              onChange={(v) => updateField('default_late_fee_pct', v)}
+              help="Aplicada ao atraso (ex.: 2 = 2%)"
+            />
+            <NumberField
+              label="Juros mensais (%)"
+              icon={<Percent className="w-4 h-4" />}
+              value={settings.default_monthly_interest_pct}
+              onChange={(v) => updateField('default_monthly_interest_pct', v)}
+              help="Pro-rata diário a partir do vencimento"
+            />
+            <NumberField
+              label="Dia padrão de vencimento"
+              icon={<Calendar className="w-4 h-4" />}
+              value={settings.default_due_day}
+              onChange={(v) => updateField('default_due_day', v)}
+              help="1 a 28 (limite do Abacate Pay)"
+              max={28}
+              step={1}
+            />
+            <NumberField
+              label="Comissão padrão SALE (%)"
+              icon={<DollarSign className="w-4 h-4" />}
+              value={settings.default_commission_pct_sale}
+              onChange={(v) => updateField('default_commission_pct_sale', v)}
+              help="Sobre o valor total da venda"
+            />
+            <NumberField
+              label="Comissão padrão RENT (%)"
+              icon={<DollarSign className="w-4 h-4" />}
+              value={settings.default_commission_pct_rent}
+              onChange={(v) => updateField('default_commission_pct_rent', v)}
+              help="Sobre o primeiro aluguel (intermediação)"
+            />
+          </div>
+        </Card>
+      )}
+
+      {tab === 'rules' && (
+        <Card className="p-6 space-y-4">
+          <div>
+            <p className="text-sm font-semibold mb-2">Divisão da comissão por papel do corretor</p>
+            <p className="text-xs text-muted-foreground">
+              Os valores são proporcionais (somam o total da comissão). Roles com 0% não participam.
+            </p>
+          </div>
+          <div className="space-y-3">
+            {ROLES.map((role) => {
+              const pct = rules.find((r) => r.role === role)?.default_percentage ?? 0;
+              return (
+                <div key={role} className="flex items-center gap-3">
+                  <label className="w-40 text-sm font-medium">{ROLE_LABELS[role]}</label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={100}
+                    step={0.1}
+                    value={pct}
+                    onChange={(e) => updateRule(role, parseFloat(e.target.value) || 0)}
+                    className="w-24 px-3 py-2 bg-card border border-border rounded-xl text-sm text-right"
+                  />
+                  <span className="text-sm text-muted-foreground">%</span>
+                </div>
+              );
+            })}
+            <div className="flex items-center justify-between pt-3 border-t border-border">
+              <span className="text-sm font-bold">Soma</span>
+              <span
+                className={`text-sm font-bold ${
+                  Math.abs(ruleSum - 100) < 0.01
+                    ? 'text-status-success'
+                    : ruleSum > 100
+                    ? 'text-status-critical'
+                    : 'text-status-warning'
+                }`}
+              >
+                {ruleSum.toFixed(1)}%
+              </span>
+            </div>
+            {ruleSum > 100 && (
+              <p className="text-xs text-status-critical">A soma das porcentagens ativas não pode passar de 100%.</p>
+            )}
+          </div>
+        </Card>
+      )}
+
+      {tab === 'collection' && (
+        <Card className="p-6 space-y-4">
+          <div>
+            <p className="text-sm font-semibold mb-2">Métodos de pagamento padrão (Abacate)</p>
+            <div className="flex flex-wrap gap-2">
+              {(['PIX', 'CARD', 'BOLETO'] as const).map((m) => {
+                const checked = settings.abacate_methods_default?.includes(m) ?? false;
+                return (
+                  <label
+                    key={m}
+                    className="flex items-center gap-2 px-3 py-2 border border-border rounded-xl cursor-pointer hover:bg-muted"
+                  >
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      onChange={(e) => {
+                        const next = checked
+                          ? settings.abacate_methods_default.filter((x) => x !== m)
+                          : [...(settings.abacate_methods_default || []), m];
+                        updateField('abacate_methods_default', next);
+                      }}
+                    />
+                    <span className="text-sm font-medium">{m}</span>
+                  </label>
+                );
+              })}
+            </div>
+          </div>
+        </Card>
+      )}
+
+      {tab === 'payout' && (
+        <Card className="p-6 space-y-4">
+          <label className="flex items-center gap-3 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={settings.payout_proof_required}
+              onChange={(e) => updateField('payout_proof_required', e.target.checked)}
+            />
+            <FileCheck className="w-4 h-4" />
+            <div>
+              <p className="text-sm font-medium">Exigir comprovante ao marcar payout como pago</p>
+              <p className="text-xs text-muted-foreground">
+                Quando ligado, "marcar como pago" só finaliza após upload do PDF/imagem do comprovante.
+              </p>
+            </div>
+          </label>
+        </Card>
+      )}
+
+      <div className="flex justify-end">
+        <Button onClick={handleSave} disabled={saving || (tab === 'rules' && ruleSum > 100)}>
+          {saving ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : <Save className="w-4 h-4 mr-2" />}
+          Salvar alterações
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+function NumberField({
+  label,
+  icon,
+  value,
+  onChange,
+  help,
+  max = 100,
+  step = 0.1,
+}: {
+  label: string;
+  icon?: React.ReactNode;
+  value: number;
+  onChange: (v: number) => void;
+  help?: string;
+  max?: number;
+  step?: number;
+}) {
+  return (
+    <div>
+      <label className="flex items-center gap-2 text-sm font-medium mb-1">
+        {icon}
+        {label}
+      </label>
+      <input
+        type="number"
+        min={0}
+        max={max}
+        step={step}
+        value={value}
+        onChange={(e) => onChange(parseFloat(e.target.value) || 0)}
+        className="w-full px-3 py-2 bg-card border border-border rounded-xl text-sm"
+      />
+      {help && <p className="text-xs text-muted-foreground mt-1">{help}</p>}
+    </div>
+  );
+}

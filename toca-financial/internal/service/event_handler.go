@@ -65,7 +65,7 @@ func getString(m map[string]interface{}, key string) string {
 // for the end-to-end billing feature) is optional — when nil the SALE
 // branch falls back to the legacy single "Parcela Inicial / Sinal" charge
 // for backwards compatibility with handlers built before the feature.
-func NewContractSignedEventHandler(pgDB *database.PostgresDB, chargeService *ChargeService, transferService *TransferService, txService *TransactionService, rentalConfigService *RentalChargeConfigService, rentalService *RentalService, commissionService *CommissionService, crossRepo CrossCompanyLookup, partnerRoyaltyService *PartnerRoyaltyService, saleBillingPlanService *SaleBillingPlanService) events.EventHandler {
+func NewContractSignedEventHandler(pgDB *database.PostgresDB, chargeService *ChargeService, transferService *TransferService, txService *TransactionService, rentalConfigService *RentalChargeConfigService, rentalService *RentalService, commissionService *CommissionService, crossRepo CrossCompanyLookup, partnerRoyaltyService *PartnerRoyaltyService, saleBillingPlanService *SaleBillingPlanService, commissionRulesService *CommissionRulesService) events.EventHandler {
 	return func(ctx context.Context, event events.Event) error {
 		payloadMap, ok := event.Payload().(map[string]interface{})
 		if !ok {
@@ -165,15 +165,15 @@ func NewContractSignedEventHandler(pgDB *database.PostgresDB, chargeService *Cha
 
 		// Execute as an atomic transaction (simulated for PG pilot)
 		if pgDB != nil {
-			return executeContractLogic(ctx, chargeService, transferService, txService, rentalConfigService, rentalService, commissionService, crossRepo, partnerRoyaltyService, saleBillingPlanService, &payload, contractID, dealID, dealType, value, commissionPct, tenantID, customerID, ownerID, propertyID, startDate, endDate)
+			return executeContractLogic(ctx, chargeService, transferService, txService, rentalConfigService, rentalService, commissionService, crossRepo, partnerRoyaltyService, saleBillingPlanService, commissionRulesService, &payload, contractID, dealID, dealType, value, commissionPct, tenantID, customerID, ownerID, propertyID, startDate, endDate)
 		}
 
 		// For tests without DB
-		return executeContractLogic(ctx, chargeService, transferService, txService, rentalConfigService, rentalService, commissionService, crossRepo, partnerRoyaltyService, saleBillingPlanService, &payload, contractID, dealID, dealType, value, commissionPct, tenantID, customerID, ownerID, propertyID, startDate, endDate)
+		return executeContractLogic(ctx, chargeService, transferService, txService, rentalConfigService, rentalService, commissionService, crossRepo, partnerRoyaltyService, saleBillingPlanService, commissionRulesService, &payload, contractID, dealID, dealType, value, commissionPct, tenantID, customerID, ownerID, propertyID, startDate, endDate)
 	}
 }
 
-func executeContractLogic(txCtx context.Context, chargeService *ChargeService, transferService *TransferService, txService *TransactionService, rentalConfigService *RentalChargeConfigService, rentalService *RentalService, commissionService *CommissionService, crossRepo CrossCompanyLookup, partnerRoyaltyService *PartnerRoyaltyService, saleBillingPlanService *SaleBillingPlanService, payload *contracts.ContractSignedEventPayload, contractID, dealID, dealType string, value, commissionPct float64, tenantID, customerID, ownerID, propertyID string, startDate, endDate time.Time) error {
+func executeContractLogic(txCtx context.Context, chargeService *ChargeService, transferService *TransferService, txService *TransactionService, rentalConfigService *RentalChargeConfigService, rentalService *RentalService, commissionService *CommissionService, crossRepo CrossCompanyLookup, partnerRoyaltyService *PartnerRoyaltyService, saleBillingPlanService *SaleBillingPlanService, commissionRulesService *CommissionRulesService, payload *contracts.ContractSignedEventPayload, contractID, dealID, dealType string, value, commissionPct float64, tenantID, customerID, ownerID, propertyID string, startDate, endDate time.Time) error {
 	refMonth := time.Now().Format("2006-01")
 	var err error
 
@@ -276,7 +276,18 @@ func executeContractLogic(txCtx context.Context, chargeService *ChargeService, t
 		// commission.DefaultPercentages). Sharing the resolved slice
 		// between the Transaction loop and the Commission loop keeps the
 		// two views agreeing on the amount per broker.
-		shares := resolveBrokerCommissionShares(payload.BrokerParticipations, commissionAmount)
+		var rules []commission.Rule
+		if commissionRulesService != nil {
+			if r, err := commissionRulesService.Get(txCtx, tenantID); err == nil {
+				rules = r
+			} else {
+				// Repo unavailable → fall back to package defaults; log so
+				// ops sabe que o tenant rodou com defaults globais e não
+				// com overrides eventualmente configurados.
+				log.Printf("[WARN] commission rules lookup failed for tenant %s: %v (falling back to defaults)", tenantID, err)
+			}
+		}
+		shares := resolveBrokerCommissionShares(payload.BrokerParticipations, commissionAmount, rules)
 		for _, share := range shares {
 			desc := fmt.Sprintf("Comissão - %s (%.1f%%)", share.Role, share.Percentage)
 			tx := transaction.New(contractID, transaction.TypeComissao, desc, share.Amount, time.Now(), tenantID)
@@ -296,7 +307,11 @@ func executeContractLogic(txCtx context.Context, chargeService *ChargeService, t
 					log.Printf("[WARN] SALE commission skipped (empty broker_id) for deal %s role=%s", dealID, share.Role)
 					continue
 				}
-				c, err := commissionService.Create(txCtx, dealID, share.BrokerID, share.Amount, tenantID)
+				// CreateWithRole carrega role + percentage + contractID na
+				// Commission gravada — base para UI mostrar "captador 30%
+				// = R$X" e para royalty net_commission abater deductions
+				// depois (event_handler.royaltyBaseAmount).
+				c, err := commissionService.CreateWithRole(txCtx, dealID, share.BrokerID, contractID, share.Role, share.Percentage, share.Amount, tenantID)
 				if err != nil {
 					// Don't abort the pipeline: the Transaction ledger
 					// row is already in (the dinheiro está reconciliado);
@@ -353,7 +368,7 @@ func executeContractLogic(txCtx context.Context, chargeService *ChargeService, t
 	// franchisor. This is best-effort: any lookup error is logged and the
 	// contract pipeline continues — the dinheiro do contrato já está
 	// reconciliado pelas etapas 1-3.
-	applyCrossCompanyFinancials(txCtx, crossRepo, partnerRoyaltyService, txService, contractID, dealID, propertyID, tenantID, value, commissionAmount)
+	applyCrossCompanyFinancials(txCtx, crossRepo, partnerRoyaltyService, txService, commissionService, contractID, dealID, propertyID, tenantID, value, commissionAmount)
 
 	return nil
 }
@@ -370,7 +385,13 @@ type CrossCompanyLookup interface {
 // applyCrossCompanyFinancials records the owner-company's commission share
 // and, for franchise partnerships, the franchisor royalty. No-op when the
 // cross-company hooks are not wired or the deal is single-company.
-func applyCrossCompanyFinancials(ctx context.Context, crossRepo CrossCompanyLookup, royaltyService *PartnerRoyaltyService, txService *TransactionService, contractID, dealID, propertyID, dealTenantID string, dealValue, commissionAmount float64) {
+//
+// commissionService (optional) é consultado para somar deductions das
+// Commissions gravadas no mesmo ciclo — usado quando a partnership define
+// royalty_base = "net_commission". Quando nil ou sem commissions gravadas,
+// totalDeductions é 0 e net == gross (sem regressão vs. comportamento
+// anterior).
+func applyCrossCompanyFinancials(ctx context.Context, crossRepo CrossCompanyLookup, royaltyService *PartnerRoyaltyService, txService *TransactionService, commissionService *CommissionService, contractID, dealID, propertyID, dealTenantID string, dealValue, commissionAmount float64) {
 	if crossRepo == nil {
 		return // cross-company hooks not wired — preserve prior behaviour
 	}
@@ -416,7 +437,20 @@ func applyCrossCompanyFinancials(ctx context.Context, crossRepo CrossCompanyLook
 
 	// Franchise royalty — owed by the closing franchisee to the franchisor.
 	if pf.IsFranchise() && royaltyService != nil {
-		base := royaltyBaseAmount(pf.EffectiveRoyaltyBase(), dealValue, commissionAmount)
+		// Quando o modelo é net_commission, soma deductions das
+		// Commissions já persistidas para o deal. Best-effort: erro de
+		// repo loga e segue com deductions=0 (= comportamento gross).
+		var totalDeductions float64
+		if pf.EffectiveRoyaltyBase() == "net_commission" && commissionService != nil {
+			if commissions, err := commissionService.ListByDeal(ctx, dealTenantID, dealID); err == nil {
+				for _, c := range commissions {
+					totalDeductions += c.SumDeductions()
+				}
+			} else {
+				log.Printf("[WARN] cross-company: failed to load commissions for deal %s to compute net deductions: %v", dealID, err)
+			}
+		}
+		base := royaltyBaseAmount(pf.EffectiveRoyaltyBase(), dealValue, commissionAmount, totalDeductions)
 		if pf.RoyaltyPercentage > 0 && base > 0 {
 			// Royalty flows to the property's owner company (the franchisor
 			// that captured the imóvel); the franchisee that closed the
@@ -429,13 +463,25 @@ func applyCrossCompanyFinancials(ctx context.Context, crossRepo CrossCompanyLook
 }
 
 // royaltyBaseAmount resolves the amount the royalty percentage is applied to.
-// "revenue" uses the deal value; gross/net commission both use the deal
-// commission (net deductions are not modelled yet — see TODO in report).
-func royaltyBaseAmount(base string, dealValue, commissionAmount float64) float64 {
+//   - "revenue" → deal value (bruto da venda/locação)
+//   - "gross_commission" → total da comissão antes de deductions
+//   - "net_commission" → total da comissão menos a soma das deductions
+//     registradas nas Commissions do deal (vide event_handler.go aplica
+//     deductions via commission_service.AddDeduction). Quando não há
+//     deductions ainda registradas (caminho normal no momento do
+//     contract.signed), net == gross — o resultado fica idêntico ao
+//     comportamento anterior, sem regressão.
+func royaltyBaseAmount(base string, dealValue, commissionAmount, totalDeductions float64) float64 {
 	switch base {
 	case "revenue":
 		return dealValue
-	case "net_commission", "gross_commission":
+	case "net_commission":
+		net := commissionAmount - totalDeductions
+		if net < 0 {
+			net = 0
+		}
+		return net
+	case "gross_commission":
 		return commissionAmount
 	default:
 		return commissionAmount
@@ -455,20 +501,18 @@ type brokerCommissionShare struct {
 
 // resolveBrokerCommissionShares maps the event payload's BrokerParticipations
 // into a slice of fully-resolved shares. When the payload omits or zeroes
-// the percentage for a role, the tenant rule (passed as nil here until
-// #420 wires per-tenant overrides) falls back to commission.DefaultPercentages.
+// the percentage for a role, `rules` (per-tenant overrides resolved by
+// commissionRulesService, may be nil/empty for tenants ainda sem custom)
+// é consultado antes do fallback para commission.DefaultPercentages —
+// commission.PercentageFor já encapsula a cadeia override → default → 0.
 // The function is total — every input participation produces one output
 // share, even when the resolved percentage is 0 (visible in audit / logs).
-func resolveBrokerCommissionShares(bps []contracts.BrokerParticipation, totalCommission float64) []brokerCommissionShare {
+func resolveBrokerCommissionShares(bps []contracts.BrokerParticipation, totalCommission float64, rules []commission.Rule) []brokerCommissionShare {
 	out := make([]brokerCommissionShare, 0, len(bps))
 	for _, bp := range bps {
 		pct := bp.Percentage
 		if pct == 0 {
-			// Tenant-specific rule storage lands in #420; until then we
-			// rely on the package-level DefaultPercentages. Keeping the
-			// PercentageFor call here (instead of inlining the map) so the
-			// upgrade path is a one-liner.
-			pct = commission.PercentageFor(nil, commission.Role(strings.ToLower(strings.TrimSpace(bp.Role))))
+			pct = commission.PercentageFor(rules, commission.Role(strings.ToLower(strings.TrimSpace(bp.Role))))
 		}
 		out = append(out, brokerCommissionShare{
 			BrokerID:   bp.BrokerID,
