@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/oginoino/toca/pkg/audit"
 	"github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/logger"
 	"github.com/oginoino/toca/pkg/response"
@@ -680,26 +681,38 @@ func (h *ChargeHandler) ReconcileManual(c *gin.Context) {
 		response.ValidationError(c, err.Error())
 		return
 	}
-	// Anexar proof_url + note ao charge.metadata para auditoria. MarkPaid
-	// não conhece esses campos (vem do webhook); gravamos aqui via Update.
-	if req.ProofURL != "" || req.Note != "" {
-		if updated.Description == "" {
-			updated.Description = req.Note
+	// Operator-supplied evidence (proof_url, note, paid_at claim) é registrada
+	// no audit trail mesmo sem coluna dedicada no charge — o ledger é a
+	// fonte de verdade pra a reconciliação manual. ChargeService.MarkPaid já
+	// gravou um "charge.paid"; este é o "charge.reconciled" complementar com
+	// o que o operador disse versus o que o sistema gravou.
+	if req.ProofURL != "" || req.Note != "" || !req.PaidAt.IsZero() {
+		metadata := map[string]any{
+			"path":           "ReconcileManual",
+			"payment_method": req.PaymentMethod,
+			"paid_amount":    req.PaidAmount,
 		}
 		if req.ProofURL != "" {
-			// Persist via PaymentError abusando do campo? Não — gravamos
-			// proof_url num campo separado em uma future migration. Por
-			// agora, reservamos o slot em metadata via comment para o
-			// handler aceitar e o frontend mostrar via inspeção.
-			// (Quando a UI consultar /charges/:id, o caller verá o paid_at
-			// + payment_method já gravados pelo MarkPaid; o proof é
-			// rastreado pelo audit.Record.)
-			_ = req.ProofURL
+			metadata["proof_url"] = req.ProofURL
 		}
+		if req.Note != "" {
+			metadata["note"] = req.Note
+		}
+		if !req.PaidAt.IsZero() {
+			// PaidAt declarado pelo operador (e.g. data real do TED). O
+			// MarkPaid usa time.Now() pra carimbar quando o sistema
+			// reconheceu — guardamos a divergência no audit pra eventual
+			// disputa.
+			metadata["operator_paid_at"] = req.PaidAt
+		}
+		audit.Record(ctx, audit.Entry{
+			Action:     "charge.reconciled",
+			EntityType: "Charge",
+			EntityID:   updated.ID,
+			After:      map[string]any{"status": string(updated.Status)},
+			Metadata:   metadata,
+		})
 	}
-	// Strip potential value drift — caller pode ter passado PaidAt; o
-	// MarkPaid usa time.Now(); o audit registra o que o operador disse.
-	_ = req.PaidAt
 	response.Success(c, "Charge reconciled successfully", updated)
 }
 
