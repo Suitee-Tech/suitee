@@ -28,6 +28,9 @@ import {
  Wallet
 } from "lucide-react";
 import { motion, AnimatePresence } from "motion/react";
+import { PayoutOrderTable } from "../components/PayoutOrderTable";
+import { ChargeReceiptModal } from "../components/ChargeReceiptModal";
+import { Receipt } from "lucide-react";
 import { useCRM, Transaction } from "../context/CRMContext";
 import { ContractStatus } from "../types";
 import { clsx } from "clsx";
@@ -167,9 +170,13 @@ export function Finance() {
  }
  };
 
- const [activeModule, setActiveModule] = useState<'cobrancas' | 'repasses' | 'contas' | 'conciliacao' | 'lancamentos'>('cobrancas');
+ const [activeModule, setActiveModule] = useState<'cobrancas' | 'repasses' | 'contas' | 'conciliacao' | 'lancamentos' | 'split_payouts'>('cobrancas');
  const [activeTab, setActiveTab] = useState('todas');
  const [selectedTransaction, setSelectedTransaction] = useState<any>(null);
+ // Charge receipt modal — opens the cupom-fiscal-style receipt for a
+ // generated charge. The id lookup against the live `charges` array
+ // keeps the receipt in sync with any status change (e.g. PAID).
+ const [receiptChargeId, setReceiptChargeId] = useState<string | null>(null);
  // const [openDropdownId, setOpenDropdownId] = useState<string | null>(null);
 
  // Functional Filters
@@ -1682,6 +1689,17 @@ export function Finance() {
  <Button variant="ghost" size="sm" onClick={() => setSelectedTransaction(tx)} className="text-muted-foreground hover:text-primary-600 hover:bg-primary-50">
  <Eye className="w-4 h-4" /> Detalhes
  </Button>
+ {tx._source === 'charge' && tx._chargeId && (
+ <Button
+   variant="ghost"
+   size="sm"
+   onClick={() => setReceiptChargeId(tx._chargeId as string)}
+   className="text-muted-foreground hover:text-primary-600 hover:bg-primary-50"
+   title="Recibo da cobrança"
+ >
+ <Receipt className="w-4 h-4" /> Recibo
+ </Button>
+ )}
  <Button
  variant="ghost"
  size="icon"
@@ -2685,6 +2703,7 @@ export function Finance() {
  { id: 'lancamentos', label: 'Lançamentos & Comissões' },
  { id: 'cobrancas', label: 'Cobranças' },
  { id: 'repasses', label: 'Repasses' },
+ { id: 'split_payouts', label: 'Split de Comissões' },
  { id: 'contas', label: 'Contas de Consumo' },
  { id: 'conciliacao', label: 'Conciliação' }
  ].map(tab => (
@@ -2717,6 +2736,17 @@ export function Finance() {
  {activeModule === 'lancamentos' && renderLancamentos()}
  {activeModule === 'cobrancas' && renderCobrancas()}
  {activeModule === 'repasses' && renderRepasses()}
+ {activeModule === 'split_payouts' && (
+   <div className="space-y-2">
+     <div>
+       <h2 className="text-xl font-bold text-foreground">Split de Comissões</h2>
+       <p className="text-sm text-muted-foreground">
+         Ordens de pagamento geradas automaticamente quando uma cobrança é paga. Revise, agrupe e marque como pago após efetuar o PIX/TED.
+       </p>
+     </div>
+     <PayoutOrderTable />
+   </div>
+ )}
  {activeModule === 'contas' && renderContas()}
  {activeModule === 'conciliacao' && renderConciliacao()}
  </motion.div>
@@ -2890,6 +2920,22 @@ export function Finance() {
  onClose={() => setEditingTransaction(null)}
  />
  )}
+
+ {/* Charge receipt — fiscal-coupon-styled demonstrativo. Opens from
+     the "Recibo" action button on each charge row. */}
+ {receiptChargeId && (() => {
+ const charge = charges.find((c: Charge) => c.id === receiptChargeId);
+ if (!charge) return null;
+ const contract = contracts.find(c => c.id === charge.contract_id);
+ return (
+ <ChargeReceiptModal
+ charge={charge}
+ contractDisplayID={contract?.display_id || contract?.id?.slice(0, 8).toUpperCase()}
+ payerName={contract?.client}
+ onClose={() => setReceiptChargeId(null)}
+ />
+ );
+ })()}
 
  {/* Nova Cobranca Modal */}
  {showNovaCobranca && (
