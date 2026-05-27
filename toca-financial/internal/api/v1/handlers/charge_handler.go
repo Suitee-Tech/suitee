@@ -718,6 +718,58 @@ func (h *ChargeHandler) ReconcileManual(c *gin.Context) {
 	response.Success(c, "Charge reconciled successfully", updated)
 }
 
+type CancelChargeRequest struct {
+	Reason string `json:"reason" binding:"required"`
+}
+
+// CancelCharge godoc
+// @Summary      Cancel a charge
+// @Description  Cancela uma cobrança PENDING/OVERDUE. Bloqueia PAID/CANCELLED com 409. Reason vai para o audit.
+// @Tags         charges
+// @Accept       json
+// @Produce      json
+// @Security     BearerAuth
+// @Param        id path string true "Charge ID"
+// @Param        request body handlers.CancelChargeRequest true "Cancel"
+// @Success      200 {object} response.Response{data=charge.Charge}
+// @Failure      400 {object} response.Response "reason vazio"
+// @Failure      404 {object} response.Response "charge não existe"
+// @Failure      409 {object} response.Response "já paga ou já cancelada"
+// @Router       /charges/{id}/cancel [post]
+func (h *ChargeHandler) CancelCharge(c *gin.Context) {
+	ctx := c.Request.Context()
+	log := logger.FromContext(ctx).With("handler", "ChargeHandler.CancelCharge", "charge_id", c.Param("id"))
+	tenantID, err := context.GetTenantID(ctx)
+	if err != nil {
+		response.Forbidden(c, "tenant context required")
+		return
+	}
+	var req CancelChargeRequest
+	if !validation.BindJSON(c, &req) {
+		return
+	}
+	if strings.TrimSpace(req.Reason) == "" {
+		response.ValidationError(c, "reason is required")
+		return
+	}
+	updated, err := h.service.Cancel(ctx, tenantID, c.Param("id"), strings.TrimSpace(req.Reason))
+	if err != nil {
+		switch {
+		case errors.Is(err, charge.ErrChargeNotFound):
+			response.NotFound(c, "charge not found")
+		case errors.Is(err, charge.ErrChargeAlreadyPaid):
+			response.Conflict(c, "cannot cancel a paid charge")
+		case errors.Is(err, charge.ErrChargeAlreadyCancelled):
+			response.Conflict(c, "charge is already cancelled")
+		default:
+			log.Error("cancel charge failed", "error", err)
+			response.InternalServerError(c, err.Error())
+		}
+		return
+	}
+	response.Success(c, "Charge cancelled successfully", updated)
+}
+
 // Force usage of valueobjects package (already imported by other handlers; keeps
 // the swagger generator happy when this file is the only consumer in a build
 // variant).
