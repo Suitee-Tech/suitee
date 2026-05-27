@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
-import { useNavigate } from "react-router";
-import { AlertTriangle, RefreshCw, Inbox as InboxIcon } from "lucide-react";
+import { useNavigate, useSearchParams } from "react-router";
+import { AlertTriangle, RefreshCw, Inbox as InboxIcon, X } from "lucide-react";
 import { toast } from "sonner";
 
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "../components/ui/tabs";
@@ -18,7 +18,11 @@ import {
   groupByKind,
   type LancamentosFilters as FiltersState,
 } from "../queries/lancamentos";
-import type { Lancamento, LancamentoKind } from "../lib/lancamentos/types";
+import type {
+  CounterpartyKind,
+  Lancamento,
+  LancamentoKind,
+} from "../lib/lancamentos/types";
 import type { Charge as ChargeDTO } from "../services/charge.service";
 import type { Commission as CommissionDTO } from "../services/commission.service";
 import { formatCurrencyBRL0 } from "../utils/format";
@@ -42,12 +46,43 @@ const TAB_LABEL: Record<TabKey, string> = {
   royalty: "Royalties",
 };
 
+const VALID_COUNTERPARTY_KINDS: CounterpartyKind[] = [
+  "tenant",
+  "owner",
+  "broker",
+  "partner",
+  "external",
+  "desconhecido",
+];
+
+function initialFiltersFromUrl(
+  params: URLSearchParams,
+): FiltersState {
+  const initial: FiltersState = {};
+  const search = params.get("search");
+  if (search) initial.search = search;
+  const cpId = params.get("counterparty_id");
+  const cpKindRaw = params.get("counterparty_kind") || undefined;
+  const cpKind = cpKindRaw && (VALID_COUNTERPARTY_KINDS as string[]).includes(cpKindRaw)
+    ? (cpKindRaw as CounterpartyKind)
+    : undefined;
+  if (cpId) initial.counterparty = { id: cpId, kind: cpKind };
+  return initial;
+}
+
 export function LancamentosInbox() {
   const navigate = useNavigate();
   const { can } = usePermissionsContext();
   const canSeeRoyalties = can("partnerships:read");
 
-  const [filters, setFilters] = useState<FiltersState>({});
+  // Inicializa os filtros a partir da URL apenas no primeiro render —
+  // o usuário pode mexer livremente depois sem que a URL "force"
+  // o estado de volta. Deep link via CounterpartyLancamentosLink
+  // (Fase 4) cai aqui.
+  const [searchParams] = useSearchParams();
+  const [filters, setFilters] = useState<FiltersState>(() =>
+    initialFiltersFromUrl(searchParams),
+  );
   const [tab, setTab] = useState<TabKey>("todos");
   const [selected, setSelected] = useState<Lancamento | null>(null);
 
@@ -116,6 +151,27 @@ export function LancamentosInbox() {
         <div className="rounded-xl border border-status-warning/30 bg-status-warning-soft text-status-warning px-4 py-3 text-sm flex items-center gap-2">
           <AlertTriangle className="w-4 h-4" />
           Falha parcial — não foi possível carregar: {partialFailures.join(", ")}.
+        </div>
+      )}
+
+      {filters.counterparty?.id && (
+        <div className="rounded-xl border border-primary/40 bg-primary-50 text-primary-800 px-4 py-2.5 text-sm flex items-center justify-between gap-2">
+          <span>
+            Filtrando por contraparte{" "}
+            <strong>
+              {filters.counterparty.kind ?? "—"} · {filters.counterparty.id}
+            </strong>
+            . Os lançamentos abaixo correspondem apenas a este ID.
+          </span>
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() =>
+              setFilters((curr) => ({ ...curr, counterparty: undefined }))
+            }
+          >
+            <X className="w-3.5 h-3.5" /> Limpar
+          </Button>
         </div>
       )}
 

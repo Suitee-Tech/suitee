@@ -3,6 +3,7 @@ import type { Commission } from "../../services/commission.service";
 import type { OwnerTransfer } from "../../services/transfer.service";
 import type { PayoutOrder } from "../../services/payoutOrder.service";
 
+import { hasDivergence } from "./divergence";
 import { normalizeStatusOrDefault } from "./status";
 import type {
   ChargeLancamento,
@@ -19,7 +20,7 @@ import type {
 
 export function chargeToLancamento(charge: Charge): ChargeLancamento {
   const status = normalizeStatusOrDefault("charge", charge.status);
-  return {
+  const lancamento: ChargeLancamento = {
     id: charge.id,
     kind: "charge",
     status,
@@ -43,6 +44,9 @@ export function chargeToLancamento(charge: Charge): ChargeLancamento {
     timeline_summary: {
       last_event_at: charge.updated_at,
       last_event_label: status === "pago" ? "Paga" : undefined,
+      // divergence_flag preenchido abaixo, depois que o objeto está
+      // formado — `hasDivergence` precisa do Lancamento (não do DTO
+      // bruto), porque consulta status normalizado + kind_data.
     },
     permissions_required: ["finance:read"],
     created_at: charge.created_at,
@@ -62,6 +66,8 @@ export function chargeToLancamento(charge: Charge): ChargeLancamento {
     },
     source: charge,
   };
+  lancamento.timeline_summary.divergence_flag = hasDivergence(lancamento);
+  return lancamento;
 }
 
 export function commissionToLancamento(
