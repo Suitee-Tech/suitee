@@ -16,9 +16,17 @@ import {
   saleBillingPlanService,
   CreateSaleBillingPlanInput,
   SaleBillingPlanMode,
+  UpsertDraftInput,
 } from '../services/saleBillingPlan.service';
 
 type ContractType = 'RENT' | 'SALE';
+
+// 'commit' (default) cria o SaleBillingPlan/RentalChargeConfig de
+// verdade. 'draft' grava só a escolha do operador num holding
+// pré-assinatura (sale_billing_plan_drafts) — usado na esteira antes
+// do contract.signed. Em 'draft', dealId é obrigatório e contractId é
+// ignorado (pode ser "").
+type WizardMode = 'commit' | 'draft';
 
 interface BillingPlanWizardProps {
   contractId: string;
@@ -27,6 +35,12 @@ interface BillingPlanWizardProps {
   defaultTotalAmount?: number;
   onClose: () => void;
   onSaved: () => void;
+  // Optional draft-mode props. When mode='draft' the wizard:
+  //  - exibe SALE-only (RENT ainda usa contract direto, sem draft)
+  //  - chama upsertDraft(dealId, ...) em vez de create(contractId, ...)
+  //  - pré-carrega draft ativo do deal se houver
+  mode?: WizardMode;
+  dealId?: string;
 }
 
 // Well-known bundled-item slots the operator can toggle in two clicks
@@ -46,7 +60,10 @@ export function BillingPlanWizard({
   defaultTotalAmount,
   onClose,
   onSaved,
+  mode = 'commit',
+  dealId,
 }: BillingPlanWizardProps) {
+  const isDraftMode = mode === 'draft';
   const [saving, setSaving] = useState(false);
 
   // RENT state — bundled items only (the base rent + dates come from the
@@ -80,7 +97,7 @@ export function BillingPlanWizard({
   // Bootstrap: for RENT, fetch the existing config so we can show the
   // current bundled items the user is editing.
   useEffect(() => {
-    if (contractType !== 'RENT') return;
+    if (contractType !== 'RENT' || isDraftMode) return;
     rentalChargeConfigService
       .getByContractId(contractId)
       .then((cfg) => {
@@ -93,7 +110,36 @@ export function BillingPlanWizard({
         // Not configured yet: leave empty. The wizard then acts as
         // first-time setup once the user enables an item.
       });
-  }, [contractType, contractId]);
+  }, [contractType, contractId, isDraftMode]);
+
+  // Bootstrap draft mode (SALE only): pré-carrega o draft ativo
+  // anteriormente gravado para o deal, para que o operador continue de
+  // onde parou em vez de re-preencher tudo.
+  useEffect(() => {
+    if (!isDraftMode || !dealId || contractType !== 'SALE') return;
+    saleBillingPlanService
+      .getDraft(dealId)
+      .then((d) => {
+        if (!d) return;
+        setSaleMode(d.mode);
+        setInstallmentCount(d.installment_count);
+        setDownPayment(formatMoneyBR(d.down_payment_cents / 100));
+        setInstallmentAmount(formatMoneyBR(d.installment_amount_cents / 100));
+        setTotalAmount(formatMoneyBR(d.total_amount_cents / 100));
+        setFirstDueDate((d.first_due_date || '').slice(0, 10));
+        const c = d.composite || {};
+        setDacaoAmount(formatMoneyBR((c.dacao_amount_cents ?? 0) / 100));
+        setDacaoDescription(c.dacao_description ?? '');
+        setTrocaAmount(formatMoneyBR((c.troca_amount_cents ?? 0) / 100));
+        setTrocaDescription(c.troca_description ?? '');
+        setSaldoAmount(formatMoneyBR((c.saldo_amount_cents ?? 0) / 100));
+        setSaldoDueDate((c.saldo_due_date || '').slice(0, 10));
+        setSaldoDescription(c.saldo_description ?? '');
+      })
+      .catch(() => {
+        // Sem draft ainda — wizard abre com defaults.
+      });
+  }, [isDraftMode, dealId, contractType]);
 
   const enableSlot = (key: string, label: string) => {
     setBundledItems((prev) => {
@@ -193,12 +239,22 @@ export function BillingPlanWizard({
     };
     setSaving(true);
     try {
-      const result = await saleBillingPlanService.create(contractId, input);
-      toast.success(`Plano criado. ${result.charges_created} cobranças geradas.`);
+      if (isDraftMode) {
+        if (!dealId) {
+          toast.error('Deal não identificado para gravar a forma de pagamento.');
+          return;
+        }
+        const draftInput: UpsertDraftInput = { ...input };
+        await saleBillingPlanService.upsertDraft(dealId, draftInput);
+        toast.success('Forma de pagamento configurada. Será aplicada quando o contrato for assinado.');
+      } else {
+        const result = await saleBillingPlanService.create(contractId, input);
+        toast.success(`Plano criado. ${result.charges_created} cobranças geradas.`);
+      }
       onSaved();
       onClose();
     } catch (err: any) {
-      const msg = err?.response?.data?.message ?? 'Falha ao criar plano de venda.';
+      const msg = err?.response?.data?.message ?? (isDraftMode ? 'Falha ao salvar forma de pagamento.' : 'Falha ao criar plano de venda.');
       toast.error(msg);
       console.error(err);
     } finally {

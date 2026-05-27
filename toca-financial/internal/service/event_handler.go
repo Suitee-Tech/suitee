@@ -175,7 +175,6 @@ func NewContractSignedEventHandler(pgDB *database.PostgresDB, chargeService *Cha
 
 func executeContractLogic(txCtx context.Context, chargeService *ChargeService, transferService *TransferService, txService *TransactionService, rentalConfigService *RentalChargeConfigService, rentalService *RentalService, commissionService *CommissionService, crossRepo CrossCompanyLookup, partnerRoyaltyService *PartnerRoyaltyService, saleBillingPlanService *SaleBillingPlanService, commissionRulesService *CommissionRulesService, payload *contracts.ContractSignedEventPayload, contractID, dealID, dealType string, value, commissionPct float64, tenantID, customerID, ownerID, propertyID string, startDate, endDate time.Time) error {
 	refMonth := time.Now().Format("2006-01")
-	var err error
 
 	if isRentalDealType(dealType) {
 		if rentalConfigService != nil {
@@ -227,17 +226,29 @@ func executeContractLogic(txCtx context.Context, chargeService *ChargeService, t
 		// Inicial / Sinal" single charge so handlers built before the
 		// feature continue to work end-to-end with no rewiring.
 		if saleBillingPlanService != nil && isSaleDealType(dealType) {
-			totalCents := int64(math.Round(value * 100))
-			dueDate := time.Now().Add(5 * 24 * time.Hour)
-			// Default to SINGLE (à vista) — operators configure
-			// INSTALLMENTS post-signing via PUT /contracts/:id/billing-plan
-			// before the buyer pays.
-			if _, _, err := saleBillingPlanService.CreateAndGenerateCharges(
+			// FASE C — operador grava forma de pagamento na esteira
+			// via UpsertDraft antes da assinatura. Se houver draft
+			// ativo, materializamos a partir dele; caso contrário cai
+			// no fallback SINGLE (à vista) com warning visual no log
+			// para o frontend exibir "Sem plano configurado, gerada
+			// cobrança à vista".
+			plan, _, draftErr := saleBillingPlanService.CreateFromDraft(
 				txCtx, tenantID, contractID, dealID, customerID, ownerID, propertyID,
-				sale_billing_plan.ModeSingle, totalCents, 0, totalCents, 1, dueDate, 30,
-				sale_billing_plan.CompositeInput{},
-			); err != nil {
-				return fmt.Errorf("failed to generate sale charges: %v", err)
+			)
+			if draftErr != nil {
+				return fmt.Errorf("failed to materialize SALE plan from draft: %v", draftErr)
+			}
+			if plan == nil {
+				log.Printf("[WARN] SALE contract %s sem billing plan draft — caindo no fallback SINGLE à vista. Operador pode editar via Finance modal antes da primeira cobrança.", contractID)
+				totalCents := int64(math.Round(value * 100))
+				dueDate := time.Now().Add(5 * 24 * time.Hour)
+				if _, _, err := saleBillingPlanService.CreateAndGenerateCharges(
+					txCtx, tenantID, contractID, dealID, customerID, ownerID, propertyID,
+					sale_billing_plan.ModeSingle, totalCents, 0, totalCents, 1, dueDate, 30,
+					sale_billing_plan.CompositeInput{},
+				); err != nil {
+					return fmt.Errorf("failed to generate sale charges: %v", err)
+				}
 			}
 		} else {
 			// Legacy fallback: single charge, no SaleBillingPlan wired.
@@ -254,12 +265,19 @@ func executeContractLogic(txCtx context.Context, chargeService *ChargeService, t
 		}
 	}
 
-	// 2. Generate Owner Transfer
+	// 2. Owner Transfer — FASE D: NÃO mais criado aqui de forma
+	// monolítica. Agora é gerado por charge paga via
+	// ChargeService.MarkPaid → TransferChargeHook
+	// .EnsureMonthlyForChargePaid, idempotente em
+	// (tenant, contract, reference_month). Isso elimina a
+	// confusão histórica que misturava commission_pct com
+	// admin_fee_pct na linha do Transfer; a partir daqui o Transfer
+	// usa tenant_financial_settings.AdminFeePct e o
+	// contract.commission_pct fica exclusivo de comissão de broker
+	// (próxima seção). transferService é mantido no parâmetro para
+	// não quebrar tests/handlers que dependem da assinatura.
+	_ = transferService
 	commissionAmount := value * (commissionPct / 100)
-	_, err = transferService.Create(txCtx, contractID, ownerID, propertyID, tenantID, refMonth, value, commissionPct, 0, 0, nil, "Repasse gerado automaticamente pelo contrato")
-	if err != nil {
-		return fmt.Errorf("failed to create transfer: %v", err)
-	}
 
 	// 3. Generate Broker Commissions.
 	//
@@ -287,7 +305,7 @@ func executeContractLogic(txCtx context.Context, chargeService *ChargeService, t
 				log.Printf("[WARN] commission rules lookup failed for tenant %s: %v (falling back to defaults)", tenantID, err)
 			}
 		}
-		shares := resolveBrokerCommissionShares(payload.BrokerParticipations, commissionAmount, rules)
+		shares := ResolveBrokerCommissionShares(payload.BrokerParticipations, commissionAmount, rules)
 		for _, share := range shares {
 			desc := fmt.Sprintf("Comissão - %s (%.1f%%)", share.Role, share.Percentage)
 			tx := transaction.New(contractID, transaction.TypeComissao, desc, share.Amount, time.Now(), tenantID)
@@ -488,18 +506,19 @@ func royaltyBaseAmount(base string, dealValue, commissionAmount, totalDeductions
 	}
 }
 
-// brokerCommissionShare carries the resolved (Percentage, Amount) tuple per
+// BrokerCommissionShare carries the resolved (Percentage, Amount) tuple per
 // broker so the Transaction-ledger loop and the Commission-entity loop
-// agree on the numbers. Exists as a tiny struct (not a tuple) so adding
-// future fields — ex.: SourceRule for audit — doesn't ripple through.
-type brokerCommissionShare struct {
+// agree on the numbers. Exposed (uppercase) so FinancialPreviewService
+// can render the same projection without duplicating the resolution
+// rules.
+type BrokerCommissionShare struct {
 	BrokerID   string
 	Role       string
 	Percentage float64
 	Amount     float64
 }
 
-// resolveBrokerCommissionShares maps the event payload's BrokerParticipations
+// ResolveBrokerCommissionShares maps the event payload's BrokerParticipations
 // into a slice of fully-resolved shares. When the payload omits or zeroes
 // the percentage for a role, `rules` (per-tenant overrides resolved by
 // commissionRulesService, may be nil/empty for tenants ainda sem custom)
@@ -507,14 +526,17 @@ type brokerCommissionShare struct {
 // commission.PercentageFor já encapsula a cadeia override → default → 0.
 // The function is total — every input participation produces one output
 // share, even when the resolved percentage is 0 (visible in audit / logs).
-func resolveBrokerCommissionShares(bps []contracts.BrokerParticipation, totalCommission float64, rules []commission.Rule) []brokerCommissionShare {
-	out := make([]brokerCommissionShare, 0, len(bps))
+//
+// Exposed (uppercase) so the FinancialPreviewService can compute the
+// exact same projection the contract.signed handler will materialize.
+func ResolveBrokerCommissionShares(bps []contracts.BrokerParticipation, totalCommission float64, rules []commission.Rule) []BrokerCommissionShare {
+	out := make([]BrokerCommissionShare, 0, len(bps))
 	for _, bp := range bps {
 		pct := bp.Percentage
 		if pct == 0 {
 			pct = commission.PercentageFor(rules, commission.Role(strings.ToLower(strings.TrimSpace(bp.Role))))
 		}
-		out = append(out, brokerCommissionShare{
+		out = append(out, BrokerCommissionShare{
 			BrokerID:   bp.BrokerID,
 			Role:       bp.Role,
 			Percentage: pct,

@@ -2,11 +2,14 @@ package repository
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/toca-financial/internal/domain/transfer"
 )
@@ -23,7 +26,53 @@ func (r *transferPostgresRepository) Create(ctx context.Context, t *transfer.Own
 	t.CreatedAt = time.Now()
 	metadata, _ := json.Marshal(t)
 	query := `INSERT INTO financial.transfers (id, tenant_id, metadata) VALUES ($1, $2, $3) RETURNING created_at`
-	return r.db.QueryRowContext(ctx, query, t.ID, t.TenantID, string(metadata)).Scan(&t.CreatedAt)
+	if err := r.db.QueryRowContext(ctx, query, t.ID, t.TenantID, string(metadata)).Scan(&t.CreatedAt); err != nil {
+		// Mapeia a violação do unique partial index
+		// uq_finance_transfers_monthly para o sentinel do domain, para
+		// que o hook (EnsureMonthlyForChargePaid) trate como caso
+		// idempotente e re-busque a row existente.
+		if isUniqueMonthlyViolation(err) {
+			return transfer.ErrTransferAlreadyExists
+		}
+		return err
+	}
+	return nil
+}
+
+// GetByContractMonth devolve a (única) row para (tenant, contract,
+// reference_month), ou nil quando ausente.
+func (r *transferPostgresRepository) GetByContractMonth(ctx context.Context, tenantID, contractID, referenceMonth string) (*transfer.OwnerTransfer, error) {
+	var metadata []byte
+	err := r.db.QueryRowContext(ctx, `
+		SELECT metadata
+		FROM financial.transfers
+		WHERE tenant_id = $1
+		  AND deleted_at IS NULL
+		  AND (metadata->>'contract_id') = $2
+		  AND (metadata->>'reference_month') = $3
+		LIMIT 1
+	`, tenantID, contractID, referenceMonth).Scan(&metadata)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	var t transfer.OwnerTransfer
+	if err := json.Unmarshal(metadata, &t); err != nil {
+		return nil, err
+	}
+	return &t, nil
+}
+
+// isUniqueMonthlyViolation detecta a violação do unique partial index
+// uq_finance_transfers_monthly. SQLSTATE 23505 = unique_violation.
+func isUniqueMonthlyViolation(err error) bool {
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) {
+		return pgErr.Code == "23505" && (pgErr.ConstraintName == "uq_finance_transfers_monthly" || strings.Contains(pgErr.Message, "uq_finance_transfers_monthly"))
+	}
+	return false
 }
 
 func (r *transferPostgresRepository) GetByID(ctx context.Context, tenantID, id string) (*transfer.OwnerTransfer, error) {

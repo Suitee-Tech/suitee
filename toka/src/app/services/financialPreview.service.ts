@@ -1,0 +1,55 @@
+import api from './api';
+
+export interface ChargePreview {
+ source_event_id: string;
+ type: string;
+ description: string;
+ amount_cents: number;
+ due_date: string;
+ reference_month: string;
+}
+
+export interface CommissionPreview {
+ broker_id: string;
+ role: string;
+ percentage: number;
+ amount_cents: number;
+}
+
+export interface TransferPreview {
+ reference_month: string;
+ gross_cents: number;
+ admin_fee_pct: number;
+ admin_fee_cents: number;
+ net_cents: number;
+}
+
+export interface FinancialPreview {
+ deal_id: string;
+ contract_id?: string;
+ deal_type: string;
+ charges: ChargePreview[];
+ commissions: CommissionPreview[];
+ transfers?: TransferPreview[];
+ total_charges_cents: number;
+ total_commission_cents: number;
+ total_transfers_cents: number;
+ gateway_disabled: boolean;
+ notes?: string[];
+}
+
+class FinancialPreviewService {
+ private readonly baseUrl = '/financial-preview';
+
+ async getByDeal(dealId: string): Promise<FinancialPreview> {
+ const response = await api.get<{ data: FinancialPreview }>(`${this.baseUrl}/deals/${dealId}`);
+ return response.data.data;
+ }
+
+ async getByContract(contractId: string): Promise<FinancialPreview> {
+ const response = await api.get<{ data: FinancialPreview }>(`${this.baseUrl}/contracts/${contractId}`);
+ return response.data.data;
+ }
+}
+
+export const financialPreviewService = new FinancialPreviewService();

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import { AnimatePresence, motion } from "motion/react";
-import { AlertCircle, Check, CheckCircle2, ChevronsUpDown, Clock, Download, Eye, ExternalLink, FileCheck, FileSignature, FileText, Loader2, Lock, Maximize2, Minimize2, Plus, Send, User, UserPlus, X } from "lucide-react";
+import { AlertCircle, Check, CheckCircle2, ChevronsUpDown, Clock, CreditCard, Download, Eye, ExternalLink, FileCheck, FileSignature, FileText, Loader2, Lock, Maximize2, Minimize2, Plus, Send, User, UserPlus, X } from "lucide-react";
 import { clsx } from "clsx";
 import { toast } from "sonner";
 import { Popover, PopoverContent, PopoverTrigger } from "../ui/popover";
@@ -20,6 +20,8 @@ import { SendForSignatureModal, type SignerPatch } from "../signature/SendForSig
 import { SigningGroupBadge } from "../signature/SigningGroupBadge";
 import { useWsSubscription } from "../../hooks/useWsSubscription";
 import { rentalChargeConfigService } from "../../services/rentalChargeConfig.service";
+import { saleBillingPlanService, SaleBillingPlanDraft } from "../../services/saleBillingPlan.service";
+import { BillingPlanWizard } from "../BillingPlanWizard";
 import { propertyService, PropertyDTO } from "../../services/property.service";
 import { brokerService, BrokerDTO } from "../../services/broker.service";
 import { templateService, ContractTemplate } from "../../services/template.service";
@@ -130,6 +132,33 @@ export function ContractTab({
   const [property, setProperty] = useState<PropertyDTO | null>(null);
   const [sendingForSignature, setSendingForSignature] = useState(false);
   const [sendForSignatureOpen, setSendForSignatureOpen] = useState(false);
+
+  // FASE C — billing plan draft (SALE pré-assinatura). O draft é
+  // gravado pelo BillingPlanWizard em mode='draft' e consumido pelo
+  // handler contract.signed para materializar o SaleBillingPlan real.
+  // Quando ausente, o handler cai no fallback SINGLE (à vista) com
+  // warning no log + aviso visual aqui.
+  const [showBillingDraftWizard, setShowBillingDraftWizard] = useState(false);
+  const [billingDraft, setBillingDraft] = useState<SaleBillingPlanDraft | null>(null);
+
+  // Carrega o draft ativo do deal (somente SALE). Re-busca sempre que o
+  // deal muda ou após o wizard salvar (via refreshBillingDraft).
+  const refreshBillingDraft = useMemo(() => {
+    return () => {
+      if (!dealDetails?.id || dealDetails?.type !== "SALE") {
+        setBillingDraft(null);
+        return;
+      }
+      saleBillingPlanService
+        .getDraft(dealDetails.id)
+        .then((d) => setBillingDraft(d))
+        .catch(() => setBillingDraft(null));
+    };
+  }, [dealDetails?.id, dealDetails?.type]);
+
+  useEffect(() => {
+    refreshBillingDraft();
+  }, [refreshBillingDraft]);
   const todayDate = new Date().toISOString().split("T")[0];
   const addMonthsToDate = (dateStr: string, months: number): string => {
     const d = new Date(`${dateStr}T00:00:00Z`);
@@ -1523,6 +1552,20 @@ export function ContractTab({
                 >
                   <Download className="w-3.5 h-3.5" /> Baixar DOCX
                 </Button>
+                {contract.status === "DRAFT" && dealDetails?.type === "SALE" && (
+                  <Button
+                    variant={billingDraft ? "secondary" : "outline"}
+                    size="sm"
+                    onClick={() => setShowBillingDraftWizard(true)}
+                    className="gap-1.5 text-xs font-bold"
+                    title={billingDraft
+                      ? `Configurada: ${billingDraft.mode === "INSTALLMENTS" ? `${billingDraft.installment_count}x` : "à vista"}`
+                      : "Sem forma de pagamento configurada — será gerada 1 cobrança à vista ao assinar"}
+                  >
+                    <CreditCard className="w-3.5 h-3.5" />
+                    {billingDraft ? "Editar forma de pagamento" : "Configurar forma de pagamento"}
+                  </Button>
+                )}
                 {contract.status === "DRAFT" && (
                   <Button
                     variant="success"
@@ -1537,6 +1580,15 @@ export function ContractTab({
                   </Button>
                 )}
               </div>
+              )}
+              {contract.status === "DRAFT" && dealDetails?.type === "SALE" && !billingDraft && (
+                <div className="mt-2 flex items-start gap-2 rounded-lg border border-status-warning/30 bg-status-warning-soft px-3 py-2 text-xs text-status-warning">
+                  <AlertCircle className="w-3.5 h-3.5 flex-shrink-0 mt-0.5" />
+                  <p>
+                    Sem forma de pagamento configurada — ao assinar, será gerada <strong>1 cobrança à vista</strong>{" "}
+                    no valor total do contrato. Configure parcelamento, entrada, saldo ou dação antes de assinar.
+                  </p>
+                </div>
               )}
             </div>
           </div>
@@ -2063,6 +2115,20 @@ export function ContractTab({
           onClose={() => setSendForSignatureOpen(false)}
           contract={contract}
           onSubmit={handleSendForSignature}
+        />
+      )}
+      {showBillingDraftWizard && dealDetails?.type === "SALE" && dealDetails?.id && (
+        <BillingPlanWizard
+          mode="draft"
+          dealId={dealDetails.id}
+          contractId=""
+          contractType="SALE"
+          defaultTotalAmount={dealDetails.value}
+          onClose={() => setShowBillingDraftWizard(false)}
+          onSaved={() => {
+            refreshBillingDraft();
+            setShowBillingDraftWizard(false);
+          }}
         />
       )}
     </div>

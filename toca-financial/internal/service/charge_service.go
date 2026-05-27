@@ -4,15 +4,30 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 	"time"
 
 	"github.com/oginoino/toca/pkg/audit"
 	"github.com/oginoino/toca/pkg/clients"
 	"github.com/oginoino/toca/pkg/domain/valueobjects"
+	"github.com/oginoino/toca/pkg/events"
+	"github.com/oginoino/toca/pkg/events/contracts"
 	"github.com/oginoino/toca/toca-financial/internal/domain/charge"
 	"github.com/oginoino/toca/toca-financial/internal/domain/rental_charge_config"
 )
+
+// chargeTransferHook é a interface mínima consumida pelo
+// ChargeService para disparar a criação do OwnerTransfer mensal
+// quando uma charge transita para PAID. Implementação concreta:
+// TransferChargeHook em transfer_charge_hook.go.
+//
+// Mantida como interface local para preservar a testabilidade do
+// ChargeService — testes injetam um stub sem precisar do
+// TransferService real.
+type chargeTransferHook interface {
+	EnsureMonthlyForChargePaid(ctx context.Context, c *charge.Charge) error
+}
 
 type ChargeService struct {
 	repo             charge.RepositoryInterface
@@ -20,6 +35,15 @@ type ChargeService struct {
 	rentalConfigRepo rental_charge_config.Repository
 	commClient       chargeNotifier
 	crmClient        chargePartyLookup
+	// eventBus (opcional) é usado pelo MarkPaid para publicar
+	// invoice.paid quando o pagamento é registrado manualmente — fecha
+	// o ciclo downstream (NewInvoicePaidEventHandler → commission paid
+	// + payout orchestration) sem depender do webhook do gateway.
+	eventBus events.EventBus
+	// transferHook (opcional) é chamado em MarkPaid para criar o
+	// OwnerTransfer mensal idempotente. Nil-safe: sem ele, repasse não
+	// é gerado automaticamente.
+	transferHook chargeTransferHook
 }
 
 // chargeNotifier and chargePartyLookup are narrow surfaces of the comm and
@@ -46,6 +70,22 @@ func (s *ChargeService) SetCommClient(c chargeNotifier) { s.commClient = c }
 // SetCrmClient wires the lead lookup used to resolve the payer's contact
 // info (name/email/phone/account_id) when sending reminders. Nil-safe.
 func (s *ChargeService) SetCrmClient(c chargePartyLookup) { s.crmClient = c }
+
+// WithEventBus wires the event bus used by MarkPaid to publish
+// invoice.paid downstream. Fluent setter para permitir wire-up no
+// main.go depois do construtor (assim como o transferService já faz).
+// Sem chamada, MarkPaid não publica — preserva compat para testes.
+func (s *ChargeService) WithEventBus(bus events.EventBus) *ChargeService {
+	s.eventBus = bus
+	return s
+}
+
+// SetTransferHook wires o hook que cria o OwnerTransfer mensal quando
+// uma charge é paga. Setter (não fluent) para permitir injeção do hook
+// que pode ser construído depois do ChargeService (dependência circular
+// implícita: TransferChargeHook depende do TransferService que vive
+// no mesmo wire-up).
+func (s *ChargeService) SetTransferHook(h chargeTransferHook) { s.transferHook = h }
 
 func (s *ChargeService) Create(ctx context.Context, contractID, tenantPartyID, ownerID, propertyID, tenantID string, chargeType charge.ChargeType, description, referenceMonth string, amount float64, dueDate time.Time) (*charge.Charge, error) {
 	return s.CreateWithRefs(ctx, contractID, "", "", tenantPartyID, ownerID, propertyID, tenantID, chargeType, description, referenceMonth, amount, dueDate)
@@ -265,6 +305,49 @@ func (s *ChargeService) MarkPaid(ctx context.Context, tenantID, id, paymentMetho
 			if ay == by && am == bm && ad == bd {
 				cfg.FirstChargePaid = true
 				_ = s.rentalConfigRepo.Update(ctx, cfg)
+			}
+		}
+	}
+
+	// FASE D — fechar o ciclo downstream do pagamento manual.
+	//
+	// 1. Publica invoice.paid pelo eventBus. EventID determinístico
+	//    via DeriveNotificationID garante idempotência: re-cliques
+	//    no MarkPaid (raros pois o status já vira PAID) colapsam no
+	//    outbox; o NewInvoicePaidEventHandler (event_handler.go:618)
+	//    marca Commission PAID + dispara PayoutOrchestration.
+	//
+	// 2. Chama o transferHook para criar 1 OwnerTransfer mensal
+	//    idempotente em (tenant, contract, reference_month) — vale
+	//    para RENT e SALE (decisão do usuário na FASE de plano).
+	//
+	// Ambos são best-effort: erros logam mas não invalidam o status
+	// PAID já gravado. Failure recovery via CLI/dashboard.
+	if c.Status == charge.StatusPaid {
+		if s.eventBus != nil {
+			paidAtIso := time.Now().UTC().Format(time.RFC3339)
+			if c.PaidAt != nil {
+				paidAtIso = c.PaidAt.UTC().Format(time.RFC3339)
+			}
+			evt := contracts.InvoicePaidEvent{
+				EventIDVal: events.DeriveNotificationID("charge.paid", c.TenantID, c.ID),
+				Data: contracts.InvoicePaidEventPayload{
+					InvoiceID:   c.ID,
+					TenantID:    c.TenantID,
+					ReferenceID: c.DealID,
+					Type:        string(c.Type),
+					Amount:      paidAmount,
+					Currency:    "BRL",
+					PaidAt:      paidAtIso,
+				},
+			}
+			if pubErr := s.eventBus.PublishReliable(ctx, evt); pubErr != nil {
+				slog.Warn("MarkPaid: failed to publish invoice.paid", "charge_id", c.ID, "error", pubErr)
+			}
+		}
+		if s.transferHook != nil {
+			if hookErr := s.transferHook.EnsureMonthlyForChargePaid(ctx, c); hookErr != nil {
+				slog.Warn("MarkPaid: transfer hook failed", "charge_id", c.ID, "error", hookErr)
 			}
 		}
 	}
