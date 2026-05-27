@@ -16,6 +16,7 @@ import (
 	"github.com/oginoino/toca/pkg/exports"
 	"github.com/oginoino/toca/pkg/logger"
 	"github.com/oginoino/toca/pkg/metrics"
+	pkgmw "github.com/oginoino/toca/pkg/middleware"
 	"github.com/oginoino/toca/pkg/storage"
 	"github.com/oginoino/toca/pkg/validation"
 	_ "github.com/oginoino/toca/toca-crm/docs"
@@ -39,8 +40,11 @@ func SetupRouter(workerCtx context.Context, cfg config.BaseConfig, pgDB *databas
 	_ = validation.InitGin()
 
 	r := gin.New()
-	r.Use(gin.Recovery())
-	r.Use(gin.Logger())
+	// Base middleware stack (request id, structured logger, request
+	// timeout, panic recovery) consolidated in pkg/middleware. CORS is
+	// intentionally NOT applied here — the gateway terminates CORS for
+	// the whole platform.
+	r.Use(pkgmw.Setup(pkgmw.StackConfig{})...)
 	r.Use(metrics.GinMiddleware("toca-crm"))
 
 	r.GET("/metrics", metrics.Handler())
