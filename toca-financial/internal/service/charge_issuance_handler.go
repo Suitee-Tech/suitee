@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"fmt"
+	"log"
 	"math"
 	"time"
 
@@ -127,11 +128,23 @@ func (h *ChargeIssuanceHandler) issueSaleCharges(ctx context.Context, in Contrac
 	// bill thanks to the partial unique index on source_event_id from
 	// migration 20260518120000.
 	if h.saleBillingPlanService != nil && isSaleDealType(p.Type) {
+		// FASE C — operador grava forma de pagamento na esteira via
+		// UpsertDraft antes da assinatura. Se houver draft ativo,
+		// materializamos a partir dele; caso contrário cai no fallback
+		// SINGLE (à vista) com warning visual no log para o frontend
+		// exibir "Sem plano configurado, gerada cobrança à vista".
+		plan, _, draftErr := h.saleBillingPlanService.CreateFromDraft(
+			ctx, p.TenantID, p.ContractID, p.DealID, p.CustomerID, p.OwnerID, p.PropertyID,
+		)
+		if draftErr != nil {
+			return fmt.Errorf("failed to materialize SALE plan from draft: %v", draftErr)
+		}
+		if plan != nil {
+			return nil
+		}
+		log.Printf("[WARN] SALE contract %s sem billing plan draft — caindo no fallback SINGLE à vista. Operador pode editar via Finance modal antes da primeira cobrança.", p.ContractID)
 		totalCents := int64(math.Round(p.Value * 100))
 		dueDate := time.Now().Add(5 * 24 * time.Hour)
-		// Default to SINGLE (à vista) — operators configure INSTALLMENTS
-		// post-signing via PUT /contracts/:id/billing-plan before the
-		// buyer pays.
 		if _, _, err := h.saleBillingPlanService.CreateAndGenerateCharges(
 			ctx, p.TenantID, p.ContractID, p.DealID, p.CustomerID, p.OwnerID, p.PropertyID,
 			sale_billing_plan.ModeSingle, totalCents, 0, totalCents, 1, dueDate, 30,

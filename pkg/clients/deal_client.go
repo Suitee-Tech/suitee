@@ -55,6 +55,36 @@ type ContractDTO struct {
 	MonthlyInterestPct float64 `json:"monthly_interest_pct,omitempty"`
 }
 
+// DealBrokerParticipationDTO mirrors the subset of
+// toca-deal/internal/domain/deal.BrokerParticipation that
+// toca-financial consumes when projecting commissions in the preview.
+type DealBrokerParticipationDTO struct {
+	BrokerID   string  `json:"broker_id"`
+	Role       string  `json:"role"`
+	Percentage float64 `json:"percentage"`
+}
+
+// DealDTO is the read-only snapshot of a Deal consumed by
+// toca-financial's FinancialPreviewService. Only fields actually
+// required to project charges + commissions + transfers are listed;
+// extra fields in the JSON payload are ignored. The shape mirrors the
+// canonical deal.Deal struct exposed at
+// GET /api/v1/deal/internal/deals/:id.
+type DealDTO struct {
+	ID                   string                       `json:"id"`
+	TenantID             string                       `json:"tenant_id"`
+	Type                 string                       `json:"type"`
+	Status               string                       `json:"status,omitempty"`
+	Value                float64                      `json:"value"`
+	CommissionPct        float64                      `json:"commission_pct,omitempty"`
+	CustomerID           string                       `json:"customer_id"`
+	OwnerID              string                       `json:"owner_id"`
+	PropertyID           string                       `json:"property_id"`
+	StartDate            *time.Time                   `json:"start_date,omitempty"`
+	EndDate              *time.Time                   `json:"end_date,omitempty"`
+	BrokerParticipations []DealBrokerParticipationDTO `json:"broker_participations,omitempty"`
+}
+
 type DealClient struct {
 	BaseClient *BaseClient
 }
@@ -63,6 +93,31 @@ func NewDealClient() *DealClient {
 	return &DealClient{
 		BaseClient: NewBaseClient(os.Getenv("DEAL_SERVICE_URL")),
 	}
+}
+
+// GetDeal fetches a Deal via the internal endpoint
+// GET /api/v1/deal/internal/deals/:id. Bypassa broker scope; usado
+// pelo FinancialPreviewService (toca-financial) para projetar charges
+// + comissões + repasses antes da assinatura.
+func (c *DealClient) GetDeal(ctx context.Context, tenantID, dealID string) (*DealDTO, error) {
+	path := fmt.Sprintf("/api/v1/deal/internal/deals/%s?tenant_id=%s", dealID, tenantID)
+	resp, err := c.BaseClient.Do(ctx, http.MethodGet, path, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer drainAndClose(resp.Body)
+
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("deal service returned status: %d", resp.StatusCode)
+	}
+
+	var response struct {
+		Data DealDTO `json:"data"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&response); err != nil {
+		return nil, err
+	}
+	return &response.Data, nil
 }
 
 func (c *DealClient) GetContract(ctx context.Context, tenantID, contractID string) (*ContractDTO, error) {

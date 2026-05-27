@@ -572,6 +572,27 @@ func (h *DealHandler) GetByID(c *gin.Context) {
 	response.Success(c, "Deal retrieved successfully", d)
 }
 
+// GetByIDInternal is the internal-API variant of GetByID consumed by
+// other Toca services (notably toca-financial's FinancialPreviewService).
+// It bypasses the broker scope check because internal callers don't
+// carry user context — authorization is enforced upstream by the
+// internal API key middleware. tenant_id is required as a query string.
+func (h *DealHandler) GetByIDInternal(c *gin.Context) {
+	id := c.Param("id")
+	tenantID := c.Query("tenant_id")
+	if tenantID == "" {
+		response.ValidationError(c, "tenant_id is required")
+		return
+	}
+	d, err := h.service.GetByID(c.Request.Context(), tenantID, id, "")
+	if err != nil {
+		response.NotFound(c, err.Error())
+		return
+	}
+	d.PopulateChecklistStats()
+	response.Success(c, "Deal retrieved successfully", d)
+}
+
 // GetAuditLog godoc
 // @Summary      Get audit trail for a deal
 // @Description  Return the audit.events entries for this deal, newest first.

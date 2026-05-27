@@ -2,12 +2,14 @@ package service
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"time"
 
 	"github.com/oginoino/toca/pkg/audit"
 	"github.com/oginoino/toca/pkg/events"
+	"github.com/oginoino/toca/toca-financial/internal/domain/charge"
 	"github.com/oginoino/toca/toca-financial/internal/domain/transfer"
 )
 
@@ -58,6 +60,63 @@ func (e TransferProcessedEvent) Payload() interface{} { return e }
 
 // Compile-time check de aderência ao contrato events.Event.
 var _ events.Event = TransferProcessedEvent{}
+
+// EnsureMonthlyForChargePaid cria — ou retorna o existente — um
+// OwnerTransfer mensal para a charge paga. Idempotente por
+// (tenant, contract, reference_month) via unique partial index
+// uq_finance_transfers_monthly (migration 20260528120100).
+//
+// Aplicado para RENT e SALE: cada charge paga gera 1 Transfer
+// mensal proporcional ao valor pago (gross = c.PaidAmount, ou
+// c.TotalAmount como fallback). adminFeePct vem do
+// tenant_financial_settings.AdminFeePct via TransferChargeHook
+// (FASE D).
+//
+// Race-safe: em colisão (ErrTransferAlreadyExists), re-busca e
+// devolve a row existente — o caller pode tratar como caso
+// idempotente sem propagar erro. Retorna o transfer + booleano
+// indicando se foi criado (true) ou já existia (false).
+func (s *TransferService) EnsureMonthlyForChargePaid(ctx context.Context, c *charge.Charge, adminFeePct float64) (*transfer.OwnerTransfer, bool, error) {
+	if c == nil {
+		return nil, false, fmt.Errorf("charge is nil")
+	}
+	if c.OwnerID == "" {
+		return nil, false, fmt.Errorf("charge has empty owner_id; cannot create transfer")
+	}
+	if c.ReferenceMonth == "" {
+		return nil, false, fmt.Errorf("charge has empty reference_month")
+	}
+	existing, err := s.repo.GetByContractMonth(ctx, c.TenantID, c.ContractID, c.ReferenceMonth)
+	if err != nil {
+		return nil, false, err
+	}
+	if existing != nil {
+		return existing, false, nil
+	}
+	gross := c.TotalAmount.Float()
+	if c.PaidAmount != nil {
+		gross = c.PaidAmount.Float()
+	}
+	if gross <= 0 {
+		return nil, false, fmt.Errorf("charge has non-positive paid amount")
+	}
+	notes := fmt.Sprintf("Repasse automático originado pela charge %s (%s)", c.ID, c.Type)
+	t, err := s.Create(ctx, c.ContractID, c.OwnerID, c.PropertyID, c.TenantID, c.ReferenceMonth, gross, adminFeePct, 0, 0, nil, notes)
+	if err != nil {
+		// Race condition: outro caller venceu o INSERT entre o
+		// GetByContractMonth acima e o Create. Re-busca para
+		// devolver a row vencedora — caso idempotente.
+		if errors.Is(err, transfer.ErrTransferAlreadyExists) {
+			again, gerr := s.repo.GetByContractMonth(ctx, c.TenantID, c.ContractID, c.ReferenceMonth)
+			if gerr != nil {
+				return nil, false, gerr
+			}
+			return again, false, nil
+		}
+		return nil, false, err
+	}
+	return t, true, nil
+}
 
 func (s *TransferService) Create(ctx context.Context, contractID, ownerID, propertyID, tenantID, referenceMonth string, grossRent, adminFeePercent, maintenanceDeductions, otherDeductions float64, deductionDetails []transfer.Deduction, notes string) (*transfer.OwnerTransfer, error) {
 	t := transfer.New(contractID, ownerID, propertyID, tenantID, referenceMonth, grossRent, adminFeePercent, maintenanceDeductions, otherDeductions, deductionDetails, notes)

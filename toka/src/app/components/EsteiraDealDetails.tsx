@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router";
 import { getMediaUrl } from "../lib/media";
 import { motion, AnimatePresence } from "motion/react";
-import { Building, FileCheck, Loader2, PenTool, ShieldCheck, UploadCloud, UserPlus, Settings2, ExternalLink, Award } from "lucide-react";
+import { Building, DollarSign, FileCheck, Loader2, PenTool, ShieldCheck, UploadCloud, UserPlus, Settings2, ExternalLink, Award } from "lucide-react";
 import { clsx } from "clsx";
 import { EsteiraDeal, useCRM } from "../context/CRMContext";
 import { ExpandableSidePanel } from "./ExpandableSidePanel";
@@ -16,6 +16,7 @@ import { ProposalTab } from "./esteira/ProposalTab";
 import { DocumentationTab } from "./esteira/DocumentationTab";
 import { AnalysisTab } from "./esteira/AnalysisTab";
 import { ContractTab } from "./esteira/ContractTab";
+import { FinanceiroTab } from "./esteira/FinanceiroTab";
 import { ProposalSettingsDrawer } from "./esteira/ProposalSettingsDrawer";
 import { DealPanelSkeleton, PanelError } from "./esteira/PanelPrimitives";
 import { dealQueryKey, fetchDeal } from "../queries/deals";
@@ -26,7 +27,7 @@ interface EsteiraDealDetailsProps {
   onClose: () => void;
 }
 
-type TabType = 'proposta' | 'partes' | 'documentacao' | 'analise' | 'contrato';
+type TabType = 'proposta' | 'partes' | 'documentacao' | 'analise' | 'contrato' | 'financeiro';
 
 export function EsteiraDealDetails({ contract, onClose }: EsteiraDealDetailsProps) {
   const [activeTab, setActiveTab] = useState<TabType>('proposta');
@@ -227,7 +228,12 @@ export function EsteiraDealDetails({ contract, onClose }: EsteiraDealDetailsProp
               ...(flags.multiPartyUI ? [{ id: 'partes', label: 'Partes', icon: UserPlus, badge: partiesCount, warn: hasPrimaryGap }] : []),
               { id: 'documentacao', label: 'Documentos', icon: UploadCloud, badge: checklist.length, warn: hasPendingDocs },
               { id: 'analise', label: 'Análise', icon: ShieldCheck, badge: null as any, warn: false },
-              { id: 'contrato', label: 'Assinatura', icon: PenTool, badge: signersCount ? `${signedRequiredCount}/${requiredSignersCount || signersCount}` : null, warn: hasPendingSigners }
+              { id: 'contrato', label: 'Assinatura', icon: PenTool, badge: signersCount ? `${signedRequiredCount}/${requiredSignersCount || signersCount}` : null, warn: hasPendingSigners },
+              // Financeiro — antes do CONVERTED mostra prévia
+              // (FinancialPreviewCard projeta charges/commissions/transfers
+              // sem persistir). Após CONVERTED, lista charges reais e
+              // permite marcar pagas inline, fechando o ciclo downstream.
+              { id: 'financeiro', label: 'Financeiro', icon: DollarSign, badge: dealDetails?.status === 'CONVERTED' ? null : 'Prévia', warn: false }
             ].map(tab => (
               <button
                 key={tab.id}
@@ -285,6 +291,7 @@ export function EsteiraDealDetails({ contract, onClose }: EsteiraDealDetailsProp
               {activeTab === 'documentacao' && <DocumentationTab dealDetails={dealDetails} latestContract={latestContract} />}
               {activeTab === 'analise' && <AnalysisTab dealDetails={dealDetails} onRefresh={refreshDetails} />}
               {activeTab === 'contrato' && <ContractTab dealDetails={dealDetails} onRefresh={refreshDetails} onGoToTab={setActiveTab} />}
+              {activeTab === 'financeiro' && <FinanceiroTab dealDetails={dealDetails} onRefresh={refreshDetails} />}
             </motion.div>
           </AnimatePresence>
         )}
