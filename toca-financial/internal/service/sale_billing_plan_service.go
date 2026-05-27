@@ -9,6 +9,7 @@ import (
 	"github.com/oginoino/toca/toca-financial/internal/abacate"
 	"github.com/oginoino/toca/toca-financial/internal/domain/charge"
 	"github.com/oginoino/toca/toca-financial/internal/domain/sale_billing_plan"
+	"github.com/oginoino/toca/toca-financial/internal/domain/sale_billing_plan_draft"
 )
 
 // SaleBillingPlanService is the SALE sibling of RentalChargeConfigService.
@@ -22,10 +23,25 @@ type SaleBillingPlanService struct {
 	repo          sale_billing_plan.Repository
 	chargeService *ChargeService
 	gateway       AbacatePayGateway
+	// draftRepo (opcional) habilita o caminho pré-assinatura: operador
+	// grava a forma de pagamento na esteira via UpsertDraft; o
+	// contract.signed handler depois chama CreateFromDraft para
+	// materializar. Nil-safe: sem ele, CreateFromDraft devolve
+	// (nil, 0, nil) e o handler cai no fallback SINGLE atual.
+	draftRepo sale_billing_plan_draft.Repository
 }
 
 func NewSaleBillingPlanService(repo sale_billing_plan.Repository, chargeService *ChargeService, gateway AbacatePayGateway) *SaleBillingPlanService {
 	return &SaleBillingPlanService{repo: repo, chargeService: chargeService, gateway: gateway}
+}
+
+// WithDraftRepo wires o repositório de drafts. Padrão fluent para
+// permitir construção em main.go/routes.go sem mudar a assinatura
+// existente de New. Sem chamada → service segue compatível com testes
+// e ambientes sem o draft.
+func (s *SaleBillingPlanService) WithDraftRepo(r sale_billing_plan_draft.Repository) *SaleBillingPlanService {
+	s.draftRepo = r
+	return s
 }
 
 // CreateAndGenerateCharges is the one entry point used by the SALE branch
@@ -88,6 +104,97 @@ func (s *SaleBillingPlanService) CreateAndGenerateCharges(
 
 func (s *SaleBillingPlanService) GetByContractID(ctx context.Context, tenantID, contractID string) (*sale_billing_plan.SaleBillingPlan, error) {
 	return s.repo.GetByContractID(ctx, tenantID, contractID)
+}
+
+// UpsertDraft grava (ou substitui) a escolha de forma de pagamento
+// SALE feita pelo operador na esteira ANTES da assinatura. Idempotente
+// por (tenant_id, deal_id) via partial unique index — re-submit
+// substitui o draft anterior preservando o row id.
+//
+// O draft fica disponível para CreateFromDraft consumir quando o
+// contract.signed dispara. UI também pode buscar via GetActiveDraft
+// para popular o wizard ao reabrir.
+func (s *SaleBillingPlanService) UpsertDraft(ctx context.Context, d *sale_billing_plan_draft.Draft) error {
+	if s.draftRepo == nil {
+		return fmt.Errorf("draft repository not configured")
+	}
+	return s.draftRepo.Upsert(ctx, d)
+}
+
+// GetActiveDraft devolve o draft ativo para o deal (consumed_at IS NULL),
+// ou nil quando não há um. Nil-safe: sem draftRepo wired retorna
+// (nil, nil) para preservar compat.
+func (s *SaleBillingPlanService) GetActiveDraft(ctx context.Context, tenantID, dealID string) (*sale_billing_plan_draft.Draft, error) {
+	if s.draftRepo == nil {
+		return nil, nil
+	}
+	return s.draftRepo.GetActiveByDeal(ctx, tenantID, dealID)
+}
+
+// CreateFromDraft é chamado pelo NewContractSignedEventHandler na
+// branch SALE: lê o draft ativo do deal, materializa o SaleBillingPlan
+// real via CreateAndGenerateCharges, e marca o draft como consumed.
+//
+// Retorna (nil, 0, nil) — sem erro — quando não há draft. Isso é o
+// sinal para o handler cair no fallback SINGLE atual com warning
+// visual no log (FE escuta esse log para mostrar aviso "Sem plano
+// configurado, gerada cobrança à vista").
+//
+// Idempotente: re-delivery do contract.signed após o draft consumido
+// não recria charges — o early return de CreateAndGenerateCharges
+// (existing plan != nil) cuida disso; o MarkConsumed é no-op em draft
+// já consumido.
+func (s *SaleBillingPlanService) CreateFromDraft(ctx context.Context, tenantID, contractID, dealID, buyerPartyID, ownerID, propertyID string) (*sale_billing_plan.SaleBillingPlan, int, error) {
+	if s.draftRepo == nil {
+		return nil, 0, nil
+	}
+	draft, err := s.draftRepo.GetActiveByDeal(ctx, tenantID, dealID)
+	if err != nil {
+		return nil, 0, fmt.Errorf("draft lookup failed: %w", err)
+	}
+	if draft == nil {
+		return nil, 0, nil
+	}
+	plan, created, err := s.CreateAndGenerateCharges(
+		ctx, tenantID, contractID, dealID, buyerPartyID, ownerID, propertyID,
+		draft.Mode,
+		draft.TotalAmountCents,
+		draft.DownPaymentCents,
+		draft.InstallmentAmountCents,
+		draft.InstallmentCount,
+		draft.FirstDueDate,
+		draft.RecurrenceIntervalDays,
+		draft.Composite,
+	)
+	if err != nil {
+		return nil, 0, fmt.Errorf("draft materialization failed: %w", err)
+	}
+	// Best-effort: falha em marcar consumed não inválida a
+	// materialização. A próxima re-delivery do contract.signed vai
+	// re-ler o draft e cair no early-return de
+	// CreateAndGenerateCharges (plan já existe → 0 created).
+	if consumeErr := s.draftRepo.MarkConsumed(ctx, tenantID, dealID); consumeErr != nil {
+		logger.FromContext(ctx).Warn("draft mark-consumed failed", "error", consumeErr, "deal_id", dealID)
+	}
+	return plan, created, nil
+}
+
+// BuildChargesPreview produces, in memory, the exact list of charges
+// that would be created by CreateAndGenerateCharges for the given plan
+// — but without persisting, without contacting the gateway, and without
+// touching the repository. Reused by FinancialPreviewService to render
+// the SALE side of the "Financeiro (Prévia)" tab in the esteira.
+//
+// The plan must be a fully-constructed *SaleBillingPlan (typically
+// built via sale_billing_plan.New). Each returned charge carries the
+// same SourceEventID it would receive in production
+// (sale.<plan.ID>.downpayment / sale.<plan.ID>.installment.<i> /
+// sale.<plan.ID>.saldo) so the preview matches the materialization 1:1.
+func (s *SaleBillingPlanService) BuildChargesPreview(plan *sale_billing_plan.SaleBillingPlan) []*charge.Charge {
+	if plan == nil {
+		return nil
+	}
+	return s.buildCharges(plan)
 }
 
 func (s *SaleBillingPlanService) GetByID(ctx context.Context, tenantID, id string) (*sale_billing_plan.SaleBillingPlan, error) {

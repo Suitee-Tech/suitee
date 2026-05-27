@@ -3,6 +3,7 @@ package routes
 import (
 	"net/http"
 	"os"
+	"strings"
 
 	"github.com/gin-gonic/gin"
 	"github.com/oginoino/toca/pkg/auth"
@@ -65,20 +66,31 @@ func SetupRouter(
 	txHandler := handlers.NewTransactionHandler(txService)
 
 	paymentRepo := repository.NewPaymentPostgresRepository(pgDB)
-	abacateClient, abacateErr := abacate.New(os.Getenv("PAYMENT_GATEWAY_API_KEY"))
-	if abacateErr != nil {
-		logger.Error("Failed to initialize Abacate Pay client", map[string]interface{}{"error": abacateErr.Error()})
-	}
-	// A typed-nil *abacate.Client would defeat the gateway nil-checks inside
-	// the services, so only assign the interfaces when the client is real.
+	// Feature flag mirroring main.go: FINANCIAL_GATEWAY_DISABLED=true força
+	// MANUAL mode. Skipamos a inicialização do abacateClient para evitar
+	// custos (1 conexão extra) e logs ruidosos sobre API key ausente.
+	gatewayDisabled := strings.EqualFold(os.Getenv("FINANCIAL_GATEWAY_DISABLED"), "true")
+
 	var paymentGateway service.AbacatePayGateway
 	var payoutGateway service.PayoutGateway
 	var subscriptionGateway service.SubscriptionGateway
-	if abacateClient != nil {
-		paymentGateway = abacateClient
-		payoutGateway = abacateClient
-		subscriptionGateway = abacateClient
+	gatewayConfigured := false
+	if !gatewayDisabled {
+		abacateClient, abacateErr := abacate.New(os.Getenv("PAYMENT_GATEWAY_API_KEY"))
+		if abacateErr != nil {
+			logger.Error("Failed to initialize Abacate Pay client", map[string]interface{}{"error": abacateErr.Error()})
+		}
+		// A typed-nil *abacate.Client would defeat the gateway nil-checks inside
+		// the services, so only assign the interfaces when the client is real.
+		if abacateClient != nil {
+			paymentGateway = abacateClient
+			payoutGateway = abacateClient
+			subscriptionGateway = abacateClient
+			gatewayConfigured = true
+		}
 	}
+	gatewayStatusService := service.NewGatewayStatusService(gatewayDisabled, gatewayConfigured)
+	gatewayStatusHandler := handlers.NewGatewayStatusHandler(gatewayStatusService)
 	paymentService := service.NewPaymentService(paymentRepo, paymentGateway)
 	paymentHandler := handlers.NewPaymentHandler(paymentService)
 
@@ -114,7 +126,8 @@ func SetupRouter(
 	rentalConfigService.SetCrmClient(clients.NewCrmClient())
 	rentalConfigHandler := handlers.NewRentalChargeConfigHandler(rentalConfigService)
 
-	chargeService := service.NewChargeService(chargeRepo, paymentGateway, rentalConfigRepo)
+	chargeService := service.NewChargeService(chargeRepo, paymentGateway, rentalConfigRepo).
+		WithEventBus(eventBus)
 	// Wire downstream clients for the Notify flow. Both are nil-safe inside
 	// the service, so missing envs degrade gracefully instead of crashing.
 	chargeService.SetCommClient(clients.NewCommClient())
@@ -181,7 +194,9 @@ func SetupRouter(
 
 	// End-to-end billing feature handlers.
 	saleBillingPlanRepo := repository.NewSaleBillingPlanPostgresRepository(pgDB)
-	saleBillingPlanService := service.NewSaleBillingPlanService(saleBillingPlanRepo, chargeService, paymentGateway)
+	saleBillingPlanDraftRepo := repository.NewSaleBillingPlanDraftPostgresRepository(pgDB)
+	saleBillingPlanService := service.NewSaleBillingPlanService(saleBillingPlanRepo, chargeService, paymentGateway).
+		WithDraftRepo(saleBillingPlanDraftRepo)
 	saleBillingPlanHandler := handlers.NewSaleBillingPlanHandler(saleBillingPlanService)
 
 	payoutOrderRepo := repository.NewPayoutOrderPostgresRepository(pgDB)
@@ -207,12 +222,34 @@ func SetupRouter(
 	tenantSettingsService := service.NewTenantFinancialSettingsService(tenantSettingsRepo)
 	tenantSettingsHandler := handlers.NewTenantFinancialSettingsHandler(tenantSettingsService)
 
+	// FASE D — TransferChargeHook: cada charge marcada paga dispara
+	// a criação do OwnerTransfer mensal idempotente em
+	// (tenant, contract, reference_month), fechando o ciclo
+	// end-to-end sem depender do webhook do gateway. tenantSettings
+	// é o source-of-truth do AdminFeePct (default 10%).
+	transferChargeHook := service.NewTransferChargeHook(transferService, tenantSettingsService)
+	chargeService.SetTransferHook(transferChargeHook)
+
 	commissionRulesRepo := repository.NewTenantCommissionRulesPostgresRepository(pgDB)
 	commissionRulesService := service.NewCommissionRulesService(commissionRulesRepo)
 	commissionRulesHandler := handlers.NewCommissionRulesHandler(commissionRulesService)
 
 	ownerStatementService := service.NewOwnerStatementService(transferRepo)
 	ownerStatementHandler := handlers.NewOwnerStatementHandler(ownerStatementService, crossRepo)
+
+	// Financial preview engine — read-only, projeta o ciclo financeiro
+	// (charges + commissions + transfers) antes da assinatura. Sem
+	// efeito colateral; reusa BuildChargesPreview dos services já
+	// construídos acima e ResolveBrokerCommissionShares do event_handler.
+	financialPreviewService := service.NewFinancialPreviewService(
+		clients.NewDealClient(),
+		rentalConfigService,
+		saleBillingPlanService,
+		commissionRulesService,
+		tenantSettingsService,
+		gatewayDisabled,
+	)
+	financialPreviewHandler := handlers.NewFinancialPreviewHandler(financialPreviewService)
 
 	// Optional: Supabase storage para proofs. Quando as envs não estão
 	// configuradas, registra o handler com storage=nil e o endpoint
@@ -281,6 +318,24 @@ func SetupRouter(
 
 	secured := v1.Group("")
 	secured.Use(auth.InternalOrMiddleware(auth.Config{SupabaseJWKSURL: cfg.JWT.SupabaseJWKSURL}), auth.RejectFunctionalRole("cliente"))
+
+	// Gateway status — alimenta o banner "Modo manual ativo" do frontend.
+	// Não exige permissão específica: qualquer operador autenticado precisa
+	// saber se o sistema está em GATEWAY ou MANUAL mode antes de emitir
+	// cobranças (a UX da emissão muda de acordo).
+	financial := secured.Group("/financial")
+	{
+		financial.GET("/gateway-status", gatewayStatusHandler.Get)
+	}
+
+	// Financial preview — projeção do ciclo financeiro (charges +
+	// commissions + transfers) sem persistir nada. Alimenta a aba
+	// "Financeiro (Prévia)" da esteira antes do contract.signed.
+	financialPreview := secured.Group("/financial-preview")
+	{
+		financialPreview.GET("/deals/:id", auth.RequirePermission(permissionProvider, "finance:read"), financialPreviewHandler.PreviewByDeal)
+		financialPreview.GET("/contracts/:id", auth.RequirePermission(permissionProvider, "finance:read"), financialPreviewHandler.PreviewByContract)
+	}
 
 	commissions := secured.Group("/commissions")
 	{
@@ -410,6 +465,10 @@ func SetupRouter(
 	{
 		saleBillingPlans.POST("/contracts/:id", auth.RequirePermission(permissionProvider, "charges:write"), saleBillingPlanHandler.Create)
 		saleBillingPlans.GET("/contracts/:id", auth.RequirePermission(permissionProvider, "charges:read"), saleBillingPlanHandler.GetByContract)
+		// Drafts pré-assinatura: gravados pelo operador na esteira;
+		// consumidos pelo contract.signed handler via CreateFromDraft.
+		saleBillingPlans.POST("/drafts/deals/:id", auth.RequirePermission(permissionProvider, "charges:write"), saleBillingPlanHandler.UpsertDraft)
+		saleBillingPlans.GET("/drafts/deals/:id", auth.RequirePermission(permissionProvider, "charges:read"), saleBillingPlanHandler.GetDraft)
 	}
 
 	payoutOrders := secured.Group("/payout-orders")
