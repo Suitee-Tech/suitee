@@ -89,6 +89,136 @@ func (m *mockChargeRepo) TouchReconciledAt(ctx context.Context, tenantID, charge
 	return nil
 }
 
+// seedCharge inserts a charge with the given status into the mock repo. Used
+// by Cancel tests to set up fixtures without going through the Create flow.
+func seedCharge(repo *mockChargeRepo, tenantID, id string, status charge.Status) *charge.Charge {
+	c, _ := charge.New("c-1", "t-1", "o-1", "p-1", tenantID, charge.TypeRent, "Aluguel", "2024-01", 1000.0, time.Now().Add(24*time.Hour))
+	c.ID = id
+	c.Status = status
+	repo.charges[id] = c
+	return c
+}
+
+func setupCancelRouter(repo *mockChargeRepo) *gin.Engine {
+	gin.SetMode(gin.TestMode)
+	svc := service.NewChargeService(repo, nil, nil)
+	handler := NewChargeHandler(svc)
+	r := gin.Default()
+	r.Use(func(c *gin.Context) {
+		ctx := pkgcontext.WithTenantID(c.Request.Context(), "tenant-123")
+		c.Request = c.Request.WithContext(ctx)
+		c.Next()
+	})
+	r.POST("/charges/:id/cancel", handler.CancelCharge)
+	return r
+}
+
+func TestChargeHandler_Cancel_Success_Pending(t *testing.T) {
+	repo := &mockChargeRepo{charges: make(map[string]*charge.Charge)}
+	seedCharge(repo, "tenant-123", "ch-pending", charge.StatusPending)
+	r := setupCancelRouter(repo)
+
+	body, _ := json.Marshal(CancelChargeRequest{Reason: "Erro de digitação no valor"})
+	req, _ := http.NewRequest("POST", "/charges/ch-pending/cancel", bytes.NewBuffer(body))
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d. Body: %s", w.Code, w.Body.String())
+	}
+	if got := repo.charges["ch-pending"].Status; got != charge.StatusCancelled {
+		t.Fatalf("expected status CANCELLED, got %s", got)
+	}
+}
+
+func TestChargeHandler_Cancel_Success_Overdue(t *testing.T) {
+	repo := &mockChargeRepo{charges: make(map[string]*charge.Charge)}
+	seedCharge(repo, "tenant-123", "ch-overdue", charge.StatusOverdue)
+	r := setupCancelRouter(repo)
+
+	body, _ := json.Marshal(CancelChargeRequest{Reason: "Renegociação acordada"})
+	req, _ := http.NewRequest("POST", "/charges/ch-overdue/cancel", bytes.NewBuffer(body))
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d. Body: %s", w.Code, w.Body.String())
+	}
+	if got := repo.charges["ch-overdue"].Status; got != charge.StatusCancelled {
+		t.Fatalf("expected status CANCELLED, got %s", got)
+	}
+}
+
+func TestChargeHandler_Cancel_AlreadyPaid_Returns409(t *testing.T) {
+	repo := &mockChargeRepo{charges: make(map[string]*charge.Charge)}
+	seedCharge(repo, "tenant-123", "ch-paid", charge.StatusPaid)
+	r := setupCancelRouter(repo)
+
+	body, _ := json.Marshal(CancelChargeRequest{Reason: "tentativa indevida"})
+	req, _ := http.NewRequest("POST", "/charges/ch-paid/cancel", bytes.NewBuffer(body))
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+
+	if w.Code != http.StatusConflict {
+		t.Fatalf("expected 409 for paid charge, got %d. Body: %s", w.Code, w.Body.String())
+	}
+	if got := repo.charges["ch-paid"].Status; got != charge.StatusPaid {
+		t.Fatalf("status should remain PAID, got %s", got)
+	}
+}
+
+func TestChargeHandler_Cancel_AlreadyCancelled_Returns409(t *testing.T) {
+	repo := &mockChargeRepo{charges: make(map[string]*charge.Charge)}
+	seedCharge(repo, "tenant-123", "ch-cancelled", charge.StatusCancelled)
+	r := setupCancelRouter(repo)
+
+	body, _ := json.Marshal(CancelChargeRequest{Reason: "duplicado"})
+	req, _ := http.NewRequest("POST", "/charges/ch-cancelled/cancel", bytes.NewBuffer(body))
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+
+	if w.Code != http.StatusConflict {
+		t.Fatalf("expected 409 for cancelled charge, got %d. Body: %s", w.Code, w.Body.String())
+	}
+}
+
+func TestChargeHandler_Cancel_MissingReason_Returns400(t *testing.T) {
+	repo := &mockChargeRepo{charges: make(map[string]*charge.Charge)}
+	seedCharge(repo, "tenant-123", "ch-pending", charge.StatusPending)
+	r := setupCancelRouter(repo)
+
+	// binding:"required" cobre o campo ausente; o handler também recusa
+	// reason só com whitespace (regra adicional sobre o binding).
+	body := []byte(`{"reason":"   "}`)
+	req, _ := http.NewRequest("POST", "/charges/ch-pending/cancel", bytes.NewBuffer(body))
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for empty reason, got %d. Body: %s", w.Code, w.Body.String())
+	}
+}
+
+func TestChargeHandler_Cancel_NotFound_Returns404(t *testing.T) {
+	repo := &mockChargeRepo{charges: make(map[string]*charge.Charge)}
+	r := setupCancelRouter(repo)
+
+	body, _ := json.Marshal(CancelChargeRequest{Reason: "qualquer"})
+	req, _ := http.NewRequest("POST", "/charges/does-not-exist/cancel", bytes.NewBuffer(body))
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+
+	if w.Code != http.StatusNotFound {
+		t.Fatalf("expected 404 for missing charge, got %d. Body: %s", w.Code, w.Body.String())
+	}
+}
+
 func TestChargeHandler_Create(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
