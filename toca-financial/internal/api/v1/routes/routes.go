@@ -430,6 +430,7 @@ func SetupRouter(
 		charges.GET("/:id/receipt", auth.RequirePermission(permissionProvider, "charges:read"), chargeHandler.GetReceipt)
 		charges.GET("/:id/qr", auth.RequirePermission(permissionProvider, "charges:read"), chargeHandler.GetQR)
 		charges.POST("/:id/reconcile-manual", auth.RequirePermission(permissionProvider, "finance:write"), chargeHandler.ReconcileManual)
+		charges.POST("/:id/cancel", auth.RequirePermission(permissionProvider, "finance:write"), chargeHandler.CancelCharge)
 	}
 
 	// FASE 4 (integração total) — security-deposit acerto. The front office
