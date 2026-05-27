@@ -15,7 +15,7 @@ import { useLeadsContext } from "./LeadsContext";
 import { usePropertiesContext } from "./PropertiesContext";
 import { useDealsContext } from "./DealsContext";
 import { type AddProposalDTO, type AddSignerDTO, type ChecklistItemDTO, type CreateDealDTO, type CreatePartyDTO, type DealDTO, type DealStatus, type PartyRole, type UpdateDueDiligenceDTO, type UpdateSignerDTO } from "../services/deal.service";
-import { chargeService, Charge, CreateChargeDTO, MarkPaidDTO } from "../services/charge.service";
+import { chargeService, Charge, CreateChargeDTO, MarkPaidDTO, UpdateChargeDTO } from "../services/charge.service";
 import { transferService, OwnerTransfer, CreateTransferDTO } from "../services/transfer.service";
 import { collectionService, Collection, CreateCollectionDTO, UpdateCollectionDTO, AddActionDTO } from "../services/collection.service";
 import { keyService, Key, CreateKeyDTO } from "../services/key.service";
@@ -304,6 +304,9 @@ interface CRMContextType {
  charges: Charge[];
  addCharge: (data: CreateChargeDTO) => Promise<void>;
  markChargePaid: (id: string, data: MarkPaidDTO) => Promise<void>;
+ updateCharge: (id: string, data: UpdateChargeDTO) => Promise<void>;
+ cancelCharge: (id: string, reason: string) => Promise<void>;
+ notifyCharge: (id: string) => Promise<void>;
  overdueCharges: Charge[];
 
  // Transfers (Repasses)
@@ -407,6 +410,9 @@ const defaultContextValue: CRMContextType = {
  charges: [],
  addCharge: async () => { },
  markChargePaid: async () => { },
+ updateCharge: async () => { },
+ cancelCharge: async () => { },
+ notifyCharge: async () => { },
  overdueCharges: [],
  transfers: [],
  addTransfer: async () => { },
@@ -2071,6 +2077,64 @@ export function CRMProvider({ children }: { children: ReactNode }) {
  } catch (error) {
  console.error("Erro ao registrar pagamento:", error);
  toast.error("Erro ao registrar pagamento.");
+ throw error;
+ }
+ };
+
+ const updateCharge = async (id: string, data: UpdateChargeDTO) => {
+ try {
+ const normalized: UpdateChargeDTO = {
+   ...data,
+   amount: data.amount !== undefined ? coerceMoneyBR((data as any).amount) : undefined,
+   discount: data.discount !== undefined ? coerceMoneyBR((data as any).discount) : undefined,
+   late_fee: data.late_fee !== undefined ? coerceMoneyBR((data as any).late_fee) : undefined,
+   interest: data.interest !== undefined ? coerceMoneyBR((data as any).interest) : undefined,
+ };
+ const response = await chargeService.update(id, normalized);
+ const updated = unwrapApiData<Charge>(response);
+ setCharges(prev => prev.map(c => c.id === id ? updated : c));
+ toast.success("Cobrança atualizada!");
+ } catch (error) {
+ console.error("Erro ao atualizar cobrança:", error);
+ toast.error("Erro ao atualizar cobrança.");
+ throw error;
+ }
+ };
+
+ const cancelCharge = async (id: string, reason: string) => {
+ try {
+ const response = await chargeService.cancel(id, reason);
+ const updated = unwrapApiData<Charge>(response);
+ // Optimistic-ish: refletimos o status retornado em vez de remover da
+ // lista — usuário deve continuar vendo a cobrança cancelada para fins
+ // de auditoria/comprovação. O filtro de status na UI esconde-a quando
+ // o operador não quer ver canceladas.
+ setCharges(prev => prev.map(c => c.id === id ? updated : c));
+ setOverdueCharges(prev => prev.filter(c => c.id !== id));
+ toast.success("Cobrança cancelada.");
+ } catch (error: any) {
+ console.error("Erro ao cancelar cobrança:", error);
+ const status = error?.response?.status;
+ const message = error?.response?.data?.message || "Erro ao cancelar cobrança.";
+ if (status === 409) {
+   toast.error(message); // já paga / já cancelada
+ } else {
+   toast.error(message);
+ }
+ throw error;
+ }
+ };
+
+ const notifyCharge = async (id: string) => {
+ try {
+ const response = await chargeService.notify(id);
+ const result = unwrapApiData<{ channels_sent?: string[] }>(response);
+ const channels = result?.channels_sent?.join(", ") || "lembrete";
+ toast.success(`Lembrete enviado (${channels}).`);
+ } catch (error) {
+ console.error("Erro ao notificar cobrança:", error);
+ toast.error("Erro ao enviar lembrete.");
+ throw error;
  }
  };
 
@@ -2417,7 +2481,7 @@ export function CRMProvider({ children }: { children: ReactNode }) {
  documents, addDocument, updateDocument, deleteDocument, fetchDocumentsByContract, fetchDocuments,
  auditLog, getAuditLog,
  appointments, addAppointment, updateAppointment, deleteAppointment,
- charges, addCharge, markChargePaid, overdueCharges,
+ charges, addCharge, markChargePaid, updateCharge, cancelCharge, notifyCharge, overdueCharges,
  transfers, addTransfer, approveTransfer, processTransfer,
  collections, addCollection, updateCollection: updateCollectionFn, addCollectionAction, processDelinquency,
  keys, addKey, deleteKey: deleteKeyFn, checkoutKey, checkinKey,

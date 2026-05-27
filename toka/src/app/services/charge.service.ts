@@ -68,6 +68,11 @@ export interface MarkPaidDTO {
  payment_method: string;
  paid_amount: number;
  paid_at?: string;
+ // Evidence — when present, o frontend roteia para /reconcile-manual (que
+ // grava `charge.reconciled` no audit com proof_url/note/operator_paid_at).
+ // Sem esses campos, o caminho /pay segue como antes (webhook-style).
+ proof_url?: string;
+ note?: string;
 }
 
 export interface SecurityDepositBalance {
@@ -103,7 +108,32 @@ class ChargeService {
  }
 
  async markPaid(id: string, data: MarkPaidDTO) {
+ // Roteia para /reconcile-manual quando o operador anexa evidência
+ // (proof_url, note ou paid_at). Esse endpoint grava audit completo
+ // (charge.reconciled com metadata) — é o caminho "blessed" para
+ // pagamento off-platform. Sem evidência, mantém /pay simples.
+ const hasEvidence = !!(data.proof_url || data.note || data.paid_at);
+ if (hasEvidence) {
+   return this.reconcileManual(id, data);
+ }
  const response = await api.post<{ data: Charge }>(`${this.baseUrl}/${id}/pay`, data);
+ return response.data;
+ }
+
+ async reconcileManual(id: string, data: MarkPaidDTO) {
+ const body = {
+   paid_at: data.paid_at || new Date().toISOString(),
+   paid_amount: data.paid_amount,
+   payment_method: data.payment_method,
+   proof_url: data.proof_url || undefined,
+   note: data.note || undefined,
+ };
+ const response = await api.post<{ data: Charge }>(`${this.baseUrl}/${id}/reconcile-manual`, body);
+ return response.data;
+ }
+
+ async cancel(id: string, reason: string) {
+ const response = await api.post<{ data: Charge }>(`${this.baseUrl}/${id}/cancel`, { reason });
  return response.data;
  }
 

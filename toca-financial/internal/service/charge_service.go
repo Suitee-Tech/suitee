@@ -268,6 +268,47 @@ func (s *ChargeService) Update(ctx context.Context, c *charge.Charge) error {
 	return nil
 }
 
+// Cancel marca a charge como CANCELLED preservando o motivo no audit.
+// Diferente de Update, NÃO chama o caminho genérico de audit — gravamos um
+// único evento "charge.cancelled" com o reason em metadata para evitar
+// duplicação (Update também emite "charge.cancelled" quando detecta a
+// transição de status, mas sem reason; ver Update acima). actor_id e
+// tenant_id são resolvidos automaticamente pelo audit.Record via ctx.
+//
+// Refund/estorno de já PAID é fora de escopo aqui — o gateway de pagamento
+// precisa cooperar e a primitiva ainda não existe. Mantemos PAID terminal.
+func (s *ChargeService) Cancel(ctx context.Context, tenantID, id, reason string) (*charge.Charge, error) {
+	c, err := s.repo.GetByID(ctx, tenantID, id)
+	if err != nil {
+		return nil, err
+	}
+	if c == nil {
+		return nil, charge.ErrChargeNotFound
+	}
+	if c.Status == charge.StatusPaid {
+		return nil, charge.ErrChargeAlreadyPaid
+	}
+	if c.Status == charge.StatusCancelled {
+		return nil, charge.ErrChargeAlreadyCancelled
+	}
+	beforeStatus := c.Status
+	if err := c.Cancel(); err != nil {
+		return nil, err
+	}
+	if err := s.repo.Update(ctx, c); err != nil {
+		return nil, err
+	}
+	audit.Record(ctx, audit.Entry{
+		Action:     "charge.cancelled",
+		EntityType: "Charge",
+		EntityID:   c.ID,
+		Before:     map[string]any{"status": string(beforeStatus)},
+		After:      map[string]any{"status": string(c.Status)},
+		Metadata:   map[string]any{"path": "Cancel", "reason": reason},
+	})
+	return c, nil
+}
+
 func (s *ChargeService) MarkPaid(ctx context.Context, tenantID, id, paymentMethod string, paidAmount float64) (*charge.Charge, error) {
 	c, err := s.repo.GetByID(ctx, tenantID, id)
 	if err != nil {
