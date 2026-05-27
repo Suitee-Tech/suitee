@@ -10,6 +10,7 @@ import (
 	"github.com/oginoino/toca/pkg/response"
 	"github.com/oginoino/toca/pkg/validation"
 	"github.com/oginoino/toca/toca-financial/internal/domain/sale_billing_plan"
+	"github.com/oginoino/toca/toca-financial/internal/domain/sale_billing_plan_draft"
 	"github.com/oginoino/toca/toca-financial/internal/service"
 )
 
@@ -113,4 +114,116 @@ func (h *SaleBillingPlanHandler) GetByContract(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"data": plan})
+}
+
+// UpsertDraftRequest é o JSON body do POST
+// /sale-billing-plans/drafts/deals/:id. Mesmos campos do Create, mas
+// sem contract_id (o draft é amarrado ao deal, não ao contract — o
+// contract ainda não existe nesse momento).
+type UpsertDraftRequest struct {
+	Mode                   string     `json:"mode" binding:"required,oneof=SINGLE INSTALLMENTS"`
+	TotalAmount            float64    `json:"total_amount" binding:"required,gt=0"`
+	DownPaymentAmount      float64    `json:"down_payment_amount"`
+	InstallmentAmount      float64    `json:"installment_amount"`
+	InstallmentCount       int        `json:"installment_count" binding:"required,min=1"`
+	FirstDueDate           time.Time  `json:"first_due_date" binding:"required"`
+	RecurrenceIntervalDays int        `json:"recurrence_interval_days"`
+	DacaoAmount            float64    `json:"dacao_amount,omitempty"`
+	DacaoDescription       string     `json:"dacao_description,omitempty"`
+	TrocaAmount            float64    `json:"troca_amount,omitempty"`
+	TrocaDescription       string     `json:"troca_description,omitempty"`
+	SaldoAmount            float64    `json:"saldo_amount,omitempty"`
+	SaldoDueDate           *time.Time `json:"saldo_due_date,omitempty"`
+	SaldoDescription       string     `json:"saldo_description,omitempty"`
+}
+
+// UpsertDraft godoc
+// @Summary      Save or replace the SALE billing plan draft for a deal
+// @Description  Operator gravam a forma de pagamento ANTES da assinatura. Idempotente por (tenant, deal). Consumido no contract.signed.
+// @Tags         sale-billing-plans
+// @Accept       json
+// @Produce      json
+// @Security     BearerAuth
+// @Param        id path string true "Deal ID"
+// @Param        request body handlers.UpsertDraftRequest true "Draft payload"
+// @Success      200 {object} response.Response{data=sale_billing_plan_draft.Draft}
+// @Router       /sale-billing-plans/drafts/deals/{id} [post]
+func (h *SaleBillingPlanHandler) UpsertDraft(c *gin.Context) {
+	ctx := c.Request.Context()
+	dealID := c.Param("id")
+	if dealID == "" {
+		response.ValidationError(c, "deal id is required")
+		return
+	}
+	tenantID, err := context.GetTenantID(ctx)
+	if err != nil {
+		response.Forbidden(c, "tenant context required")
+		return
+	}
+	var req UpsertDraftRequest
+	if !validation.BindJSON(c, &req) {
+		return
+	}
+	accountID, _ := context.GetAccountID(ctx)
+	composite := sale_billing_plan.CompositeInput{
+		DacaoAmountCents: int64(math.Round(req.DacaoAmount * 100)),
+		DacaoDescription: req.DacaoDescription,
+		TrocaAmountCents: int64(math.Round(req.TrocaAmount * 100)),
+		TrocaDescription: req.TrocaDescription,
+		SaldoAmountCents: int64(math.Round(req.SaldoAmount * 100)),
+		SaldoDueDate:     req.SaldoDueDate,
+		SaldoDescription: req.SaldoDescription,
+	}
+	draft, err := sale_billing_plan_draft.New(
+		tenantID, dealID,
+		sale_billing_plan.Mode(req.Mode),
+		int64(math.Round(req.TotalAmount*100)),
+		int64(math.Round(req.DownPaymentAmount*100)),
+		int64(math.Round(req.InstallmentAmount*100)),
+		req.InstallmentCount, req.FirstDueDate, req.RecurrenceIntervalDays,
+		composite, accountID,
+	)
+	if err != nil {
+		response.ValidationError(c, err.Error())
+		return
+	}
+	if err := h.service.UpsertDraft(ctx, draft); err != nil {
+		response.InternalServerError(c, err.Error())
+		return
+	}
+	response.Success(c, "Draft saved successfully", draft)
+}
+
+// GetDraft godoc
+// @Summary      Get the active SALE billing plan draft for a deal
+// @Description  Devolve o draft pré-assinatura ativo. 404 quando ausente — não significa erro, só significa "operador ainda não configurou".
+// @Tags         sale-billing-plans
+// @Produce      json
+// @Security     BearerAuth
+// @Param        id path string true "Deal ID"
+// @Success      200 {object} response.Response{data=sale_billing_plan_draft.Draft}
+// @Failure      404 {object} response.Response
+// @Router       /sale-billing-plans/drafts/deals/{id} [get]
+func (h *SaleBillingPlanHandler) GetDraft(c *gin.Context) {
+	ctx := c.Request.Context()
+	dealID := c.Param("id")
+	if dealID == "" {
+		response.ValidationError(c, "deal id is required")
+		return
+	}
+	tenantID, err := context.GetTenantID(ctx)
+	if err != nil {
+		response.Forbidden(c, "tenant context required")
+		return
+	}
+	draft, err := h.service.GetActiveDraft(ctx, tenantID, dealID)
+	if err != nil {
+		response.InternalServerError(c, err.Error())
+		return
+	}
+	if draft == nil {
+		response.NotFound(c, "draft not found")
+		return
+	}
+	response.Success(c, "Draft retrieved successfully", draft)
 }

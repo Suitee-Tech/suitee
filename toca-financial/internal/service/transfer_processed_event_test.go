@@ -81,6 +81,14 @@ func (r *captureRepo) Search(ctx context.Context, tenantID string, filter transf
 func (r *captureRepo) ListByOwnerLeadIDs(ctx context.Context, tenantID string, ownerLeadIDs []string, filter transfer.PortalListFilter) ([]*transfer.OwnerTransfer, int64, error) {
 	return nil, 0, nil
 }
+func (r *captureRepo) GetByContractMonth(ctx context.Context, tenantID, contractID, referenceMonth string) (*transfer.OwnerTransfer, error) {
+	for _, t := range r.store {
+		if t.TenantID == tenantID && t.ContractID == contractID && t.ReferenceMonth == referenceMonth {
+			return t, nil
+		}
+	}
+	return nil, nil
+}
 
 func TestTransferService_Process_PublishesEvent(t *testing.T) {
 	ctx := context.Background()

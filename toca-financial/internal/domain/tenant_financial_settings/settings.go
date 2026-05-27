@@ -31,6 +31,14 @@ const (
 	DefaultCommissionPctSale = 6.0
 	DefaultCurrency          = "BRL"
 	DefaultPayoutProofReqd   = true
+	// DefaultAdminFeePct alinha o default ao mercado brasileiro (10%
+	// retido pela imobiliária no aluguel). Consumido pelo
+	// TransferChargeHook.EnsureMonthlyForChargePaid para descontar a
+	// taxa de administração do gross_rent antes do net_amount
+	// repassado ao proprietário. Substitui a confusão histórica com
+	// contract.commission_pct (que segue exclusivo de comissão de
+	// broker — vide event_handler.go).
+	DefaultAdminFeePct = 10.0
 )
 
 // DefaultAbacateMethods is the most permissive checkout combo we can ship
@@ -51,8 +59,13 @@ type Settings struct {
 	DefaultCurrency           string    `json:"default_currency"`
 	PayoutProofRequired       bool      `json:"payout_proof_required"`
 	AbacateMethodsDefault     []string  `json:"abacate_methods_default"`
-	UpdatedBy                 string    `json:"updated_by,omitempty"`
-	UpdatedAt                 time.Time `json:"updated_at"`
+	// AdminFeePct é o % do aluguel bruto retido pela imobiliária como
+	// taxa de administração antes do repasse ao proprietário.
+	// Consumido pelo TransferChargeHook.EnsureMonthlyForChargePaid
+	// (RENT e SALE). Default DefaultAdminFeePct (10%).
+	AdminFeePct float64   `json:"admin_fee_pct"`
+	UpdatedBy   string    `json:"updated_by,omitempty"`
+	UpdatedAt   time.Time `json:"updated_at"`
 }
 
 // New builds a Settings instance populated com os defaults globais. Used
@@ -68,6 +81,7 @@ func New(tenantID string) *Settings {
 		DefaultCurrency:           DefaultCurrency,
 		PayoutProofRequired:       DefaultPayoutProofReqd,
 		AbacateMethodsDefault:     append([]string(nil), DefaultAbacateMethods...),
+		AdminFeePct:               DefaultAdminFeePct,
 		UpdatedAt:                 time.Now().UTC(),
 	}
 }
@@ -97,6 +111,9 @@ func (s *Settings) Validate() error {
 	}
 	if s.DefaultCommissionPctSale < 0 || s.DefaultCommissionPctSale > 100 {
 		return errors.New("default_commission_pct_sale must be between 0 and 100")
+	}
+	if s.AdminFeePct < 0 || s.AdminFeePct > 100 {
+		return errors.New("admin_fee_pct must be between 0 and 100")
 	}
 	if strings.TrimSpace(s.DefaultCurrency) == "" {
 		return errors.New("default_currency is required")

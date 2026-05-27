@@ -134,6 +134,10 @@ func SetupRouter(cfg config.BaseConfig, pgDB *database.PostgresDB, eventBus even
 	{
 		internal.GET("/contracts/:id", contractHandler.GetByIDInternal)
 		internal.GET("/documents/:id/content", docHandler.GetContentInternal)
+		// Consumido por toca-financial.FinancialPreviewService para
+		// projetar charges/comissões/repasses antes da assinatura.
+		// Bypassa broker scope; auth via internal API key.
+		internal.GET("/deals/:id", dealHandler.GetByIDInternal)
 	}
 
 	// Swagger

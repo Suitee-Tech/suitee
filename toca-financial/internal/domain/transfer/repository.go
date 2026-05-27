@@ -2,8 +2,16 @@ package transfer
 
 import (
 	"context"
+	"errors"
 	"time"
 )
+
+// ErrTransferAlreadyExists é devolvido pelo Create quando uma row já
+// existe para o mesmo (tenant, contract, reference_month) — garantido
+// pelo unique partial index uq_finance_transfers_monthly (migration
+// 20260528120100). O caller pode tratar como caso idempotente e
+// re-buscar via GetByContractMonth.
+var ErrTransferAlreadyExists = errors.New("transfer already exists for the reference month")
 
 //go:generate mockgen -source=repository.go -destination=mocks/repository_mock.go
 
@@ -33,6 +41,12 @@ type PortalListFilter struct {
 type RepositoryInterface interface {
 	Create(ctx context.Context, t *OwnerTransfer) error
 	GetByID(ctx context.Context, tenantID, id string) (*OwnerTransfer, error)
+	// GetByContractMonth devolve a row (caso exista) para o triplo
+	// (tenant, contract, reference_month). Usado pelo
+	// TransferChargeHook.EnsureMonthlyForChargePaid para checar
+	// idempotência antes do Create — quando existir, o hook não
+	// re-emite o repasse. Retorna (nil, nil) quando ausente.
+	GetByContractMonth(ctx context.Context, tenantID, contractID, referenceMonth string) (*OwnerTransfer, error)
 	Update(ctx context.Context, t *OwnerTransfer) error
 	List(ctx context.Context, tenantID, contractID, ownerID, status, referenceMonth string, limit, offset int64) ([]*OwnerTransfer, int64, error)
 	// ListByOwnerLeadIDs lista repasses cujo owner_id ∈ ownerLeadIDs.

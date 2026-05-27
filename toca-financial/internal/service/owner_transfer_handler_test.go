@@ -48,7 +48,13 @@ func newSaleInput(_ *testing.T) service.ContractFinancialsInput {
 	}
 }
 
-func TestOwnerTransferHandler_CreatesTransferForRent(t *testing.T) {
+// FASE D — OwnerTransferHandler é no-op desde que o Transfer mensal
+// passou a ser criado por charge paga via ChargeService.MarkPaid →
+// TransferChargeHook.EnsureMonthlyForChargePaid (idempotente em
+// (tenant, contract, reference_month)). Cobertura específica do hook
+// vive em charge_service_test.go / transfer_service_test.go.
+
+func TestOwnerTransferHandler_NoOpForRent(t *testing.T) {
 	tRepo := &mockTransferRepo{}
 	tService := service.NewTransferService(tRepo)
 
@@ -56,15 +62,10 @@ func TestOwnerTransferHandler_CreatesTransferForRent(t *testing.T) {
 	err := h.Handle(context.Background(), newRentInput(t))
 
 	assert.NoError(t, err)
-	assert.NotNil(t, tRepo.created)
-	assert.Equal(t, "cont-rent-1", tRepo.created.ContractID)
-	assert.Equal(t, 3000.0, tRepo.created.GrossRent)
-	assert.Equal(t, 10.0, tRepo.created.AdminFeePercent)
-	assert.Equal(t, 300.0, tRepo.created.AdminFeeAmount)
-	assert.Equal(t, 2700.0, tRepo.created.NetAmount)
+	assert.Nil(t, tRepo.created, "Transfer NÃO deve mais ser criado no contract.signed; aguarda MarkPaid via TransferChargeHook")
 }
 
-func TestOwnerTransferHandler_CreatesTransferForSale(t *testing.T) {
+func TestOwnerTransferHandler_NoOpForSale(t *testing.T) {
 	tRepo := &mockTransferRepo{}
 	tService := service.NewTransferService(tRepo)
 
@@ -72,13 +73,11 @@ func TestOwnerTransferHandler_CreatesTransferForSale(t *testing.T) {
 	err := h.Handle(context.Background(), newSaleInput(t))
 
 	assert.NoError(t, err)
-	assert.NotNil(t, tRepo.created)
-	assert.Equal(t, "cont-sale-1", tRepo.created.ContractID)
-	assert.Equal(t, 2000.0, tRepo.created.GrossRent)
+	assert.Nil(t, tRepo.created, "Transfer NÃO deve mais ser criado no contract.signed; aguarda MarkPaid via TransferChargeHook")
 }
 
-func TestOwnerTransferHandler_FailsWhenServiceMissing(t *testing.T) {
+func TestOwnerTransferHandler_NoOpWithoutService(t *testing.T) {
 	h := service.NewOwnerTransferHandler(nil)
 	err := h.Handle(context.Background(), newSaleInput(t))
-	assert.ErrorContains(t, err, "requires a TransferService")
+	assert.NoError(t, err, "handler virou no-op; nil service não é mais erro")
 }
