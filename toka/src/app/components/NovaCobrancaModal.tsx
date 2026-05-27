@@ -1,9 +1,11 @@
 import { useMemo, useState, type FormEvent } from 'react';
-import { DollarSign, AlertCircle } from 'lucide-react';
+import { DollarSign, AlertCircle, ArrowUpRight } from 'lucide-react';
+import { useNavigate } from 'react-router';
 import { CreateChargeDTO } from '../services/charge.service';
 import { toast } from 'sonner';
 import { formatMoneyBR, parseMoneyBR } from '../utils/format';
 import { useCRM } from '../context/CRMContext';
+import { buildContractIssues, showContractIssueToasts } from '../utils/contractIssues';
 import {
   Dialog,
   DialogContent,
@@ -33,6 +35,7 @@ export function NovaCobrancaModal({ onClose, onSave, contracts }: NovaCobrancaMo
  // backend exige no POST /charges. Pegamos via context em vez de prop pra
  // manter a assinatura compatível com o uso atual em Finance.tsx.
  const { properties } = useCRM();
+ const navigate = useNavigate();
  const [form, setForm] = useState<Partial<CreateChargeDTO>>({
  type: 'RENT',
  reference_month: defaultReferenceMonth(),
@@ -41,7 +44,7 @@ export function NovaCobrancaModal({ onClose, onSave, contracts }: NovaCobrancaMo
 
  // Resolve o contrato selecionado + party IDs derivados. Quando faltam dados
  // críticos (imóvel sem proprietário, contrato sem inquilino), expomos um
- // aviso inline em vez de deixar o submit virar 400 silencioso.
+ // aviso inline com CTAs em vez de deixar o submit virar 400 silencioso.
  const selectedContract = useMemo(
  () => (form.contract_id ? contracts.find((c) => c.id === form.contract_id) : undefined),
  [form.contract_id, contracts],
@@ -56,12 +59,10 @@ export function NovaCobrancaModal({ onClose, onSave, contracts }: NovaCobrancaMo
  const resolvedTenantPartyId = selectedContract?.customer_id ?? '';
  const resolvedPropertyId = selectedContract?.property_id ?? '';
 
- const missingRefs: string[] = [];
- if (selectedContract) {
- if (!resolvedPropertyId) missingRefs.push('imóvel');
- if (!resolvedOwnerId) missingRefs.push('proprietário');
- if (!resolvedTenantPartyId) missingRefs.push('inquilino');
- }
+ const issues = useMemo(
+ () => (selectedContract ? buildContractIssues(selectedContract, resolvedProperty, navigate) : []),
+ [selectedContract, resolvedProperty, navigate],
+ );
 
  const handleSubmit = async (e: FormEvent) => {
  e.preventDefault();
@@ -73,8 +74,8 @@ export function NovaCobrancaModal({ onClose, onSave, contracts }: NovaCobrancaMo
  toast.error('Contrato selecionado não encontrado.');
  return;
  }
- if (missingRefs.length > 0) {
- toast.error(`Contrato incompleto: requer ${missingRefs.join(', ')}.`);
+ if (issues.length > 0) {
+ showContractIssueToasts(issues);
  return;
  }
  setSaving(true);
@@ -131,12 +132,27 @@ export function NovaCobrancaModal({ onClose, onSave, contracts }: NovaCobrancaMo
  <option key={c.id} value={c.id}>{c.property_title || 'Imóvel sem título'} - {c.client || 'Sem cliente'}</option>
  ))}
  </select>
- {selectedContract && missingRefs.length > 0 && (
- <div className="mt-2 p-3 bg-status-critical-soft border border-status-critical/30 rounded-xl text-xs text-status-critical flex gap-2">
+ {selectedContract && issues.length > 0 && (
+ <div className="mt-2 p-3 bg-status-critical-soft border border-status-critical/30 rounded-xl text-xs text-status-critical">
+ <div className="flex items-start gap-2 mb-2">
  <AlertCircle className="w-4 h-4 flex-shrink-0 mt-0.5" />
- <p>
- Contrato incompleto: faltam dados de <strong>{missingRefs.join(', ')}</strong>. Conclua o cadastro do contrato/imóvel antes de emitir cobranças manuais.
- </p>
+ <p className="font-bold">Contrato incompleto — resolva antes de emitir:</p>
+ </div>
+ <ul className="space-y-1.5 ml-6">
+ {issues.map((issue) => (
+ <li key={issue.ref} className="flex items-center justify-between gap-3">
+ <span>{issue.message}</span>
+ <button
+ type="button"
+ onClick={issue.onCtaClick}
+ className="inline-flex items-center gap-1 font-bold underline hover:no-underline whitespace-nowrap"
+ >
+ {issue.ctaLabel}
+ <ArrowUpRight className="w-3 h-3" />
+ </button>
+ </li>
+ ))}
+ </ul>
  </div>
  )}
  </div>
@@ -211,7 +227,7 @@ export function NovaCobrancaModal({ onClose, onSave, contracts }: NovaCobrancaMo
  <Button type="button" variant="outline" onClick={onClose}>
  Cancelar
  </Button>
- <Button type="submit" loading={saving} loadingText="Salvando..." disabled={!!selectedContract && missingRefs.length > 0}>
+ <Button type="submit" loading={saving} loadingText="Salvando..." disabled={!!selectedContract && issues.length > 0}>
  Criar Cobrança
  </Button>
  </DialogFooter>

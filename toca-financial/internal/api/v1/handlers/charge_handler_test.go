@@ -82,6 +82,12 @@ func (m *mockChargeRepo) AgingReport(ctx context.Context, tenantID string) ([]ch
 func (m *mockChargeRepo) GetDelinquencyStats(ctx context.Context, tenantID string) (*charge.DelinquencyStats, error) {
 	return nil, nil
 }
+func (m *mockChargeRepo) ListPendingNeedsReconcile(ctx context.Context, tenantID string, sinceMinutes int, batchLimit int64) ([]*charge.Charge, error) {
+	return nil, nil
+}
+func (m *mockChargeRepo) TouchReconciledAt(ctx context.Context, tenantID, chargeID string) error {
+	return nil
+}
 
 func TestChargeHandler_Create(t *testing.T) {
 	gin.SetMode(gin.TestMode)
@@ -120,5 +126,33 @@ func TestChargeHandler_Create(t *testing.T) {
 
 	if w.Code != http.StatusCreated {
 		t.Fatalf("expected 201, got %d. Body: %s", w.Code, w.Body.String())
+	}
+}
+
+// TestChargeHandler_GetByID_NotFound exercises the sentinel-error mapping:
+// when the service returns charge.ErrNotFound, the handler must respond 404
+// regardless of any wrapping the service applies to the message. Guards
+// against the previous string-literal comparison silently flipping to 500.
+func TestChargeHandler_GetByID_NotFound(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	repo := &mockChargeRepo{charges: make(map[string]*charge.Charge)}
+	svc := service.NewChargeService(repo, nil, nil)
+	handler := NewChargeHandler(svc)
+
+	r := gin.Default()
+	r.Use(func(c *gin.Context) {
+		ctx := pkgcontext.WithTenantID(c.Request.Context(), "tenant-123")
+		c.Request = c.Request.WithContext(ctx)
+		c.Next()
+	})
+	r.GET("/charges/:id", handler.GetByID)
+
+	req, _ := http.NewRequest("GET", "/charges/does-not-exist", nil)
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+
+	if w.Code != http.StatusNotFound {
+		t.Fatalf("expected 404, got %d. Body: %s", w.Code, w.Body.String())
 	}
 }

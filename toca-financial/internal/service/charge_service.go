@@ -17,14 +17,21 @@ import (
 	"github.com/oginoino/toca/toca-financial/internal/domain/rental_charge_config"
 )
 
-// chargeTransferHook é a interface mínima consumida pelo
-// ChargeService para disparar a criação do OwnerTransfer mensal
-// quando uma charge transita para PAID. Implementação concreta:
-// TransferChargeHook em transfer_charge_hook.go.
-//
-// Mantida como interface local para preservar a testabilidade do
-// ChargeService — testes injetam um stub sem precisar do
-// TransferService real.
+// Service-level sentinels for infrastructure / configuration errors. Handlers
+// match against these via errors.Is so the HTTP status mapping survives
+// rewording at the service layer. Domain-level sentinels (charge not found,
+// invalid state) live next to the entity in domain/charge/errors.go.
+var (
+	ErrCommClientNotConfigured = errors.New("comm client not configured")
+	ErrCrmClientNotConfigured  = errors.New("crm client not configured")
+)
+
+// chargeTransferHook é a interface mínima consumida pelo ChargeService
+// para disparar a criação do OwnerTransfer mensal quando uma charge
+// transita para PAID. Implementação concreta: TransferChargeHook em
+// transfer_charge_hook.go. Mantida como interface local para preservar
+// a testabilidade do ChargeService — testes injetam um stub sem
+// precisar do TransferService real.
 type chargeTransferHook interface {
 	EnsureMonthlyForChargePaid(ctx context.Context, c *charge.Charge) error
 }
@@ -52,6 +59,15 @@ type ChargeService struct {
 type chargeNotifier interface {
 	SendNotification(ctx context.Context, req clients.SendNotificationRequest) error
 	PushInAppNotification(ctx context.Context, accountID string, req clients.PushNotificationRequest) error
+}
+
+// chargeLockingRepo is the optional surface implemented by the Postgres repo
+// (and any future locking-aware backend) that exposes the SELECT ... FOR
+// UPDATE settlement path used by MarkPaidByGateway. Defined locally so the
+// existing mock repos in tests do not need to grow a new method just to
+// satisfy the interface — callers type-assert at the call site.
+type chargeLockingRepo interface {
+	MarkPaidWithLock(ctx context.Context, tenantID, chargeID string, paidAt time.Time, paidAmount float64, paymentMethod, externalRef string) (bool, *charge.Charge, error)
 }
 
 type chargePartyLookup interface {
@@ -221,7 +237,7 @@ func (s *ChargeService) GetByID(ctx context.Context, tenantID, id string) (*char
 		return nil, err
 	}
 	if c == nil {
-		return nil, fmt.Errorf("charge not found")
+		return nil, charge.ErrNotFound
 	}
 	return c, nil
 }
@@ -258,13 +274,13 @@ func (s *ChargeService) MarkPaid(ctx context.Context, tenantID, id, paymentMetho
 		return nil, err
 	}
 	if c == nil {
-		return nil, fmt.Errorf("charge not found")
+		return nil, charge.ErrNotFound
 	}
 	if c.Status == charge.StatusPaid {
-		return nil, fmt.Errorf("charge already paid")
+		return nil, fmt.Errorf("charge already paid: %w", charge.ErrInvalidState)
 	}
 	if c.Status == charge.StatusCancelled {
-		return nil, fmt.Errorf("cannot pay cancelled charge")
+		return nil, fmt.Errorf("cannot pay cancelled charge: %w", charge.ErrInvalidState)
 	}
 	beforeStatus := c.Status
 
@@ -352,6 +368,63 @@ func (s *ChargeService) MarkPaid(ctx context.Context, tenantID, id, paymentMetho
 		}
 	}
 
+	return c, nil
+}
+
+// MarkPaidByGateway is the safe settlement entry point for gateway-driven
+// flows (charge reconciliation poller, billing.paid webhook) where multiple
+// processes may try to settle the same charge in parallel. It delegates to
+// the repository's MarkPaidWithLock which performs the transition inside a
+// SELECT ... FOR UPDATE transaction, so only the first caller emits the
+// "charge.paid" audit / runs the rental-config first-charge update; peers
+// observe the already-PAID row and short-circuit.
+//
+// externalRef carries the PSP-side identifier (e.g. Abacate Pay checkout id
+// confirmed at settlement) so the CNAB remessa and operator UI can trace the
+// transaction. When the underlying repo does not implement the locking
+// surface (e.g. legacy mocks) MarkPaidByGateway falls back to the unlocked
+// MarkPaid path so tests and degraded environments keep working.
+func (s *ChargeService) MarkPaidByGateway(ctx context.Context, tenantID, chargeID, paymentMethod, externalRef string, paidAt time.Time, paidAmount float64) (*charge.Charge, error) {
+	locking, ok := s.repo.(chargeLockingRepo)
+	if !ok {
+		return s.MarkPaid(ctx, tenantID, chargeID, paymentMethod, paidAmount)
+	}
+	applied, c, err := locking.MarkPaidWithLock(ctx, tenantID, chargeID, paidAt, paidAmount, paymentMethod, externalRef)
+	if err != nil {
+		return nil, err
+	}
+	if !applied {
+		// Peer already settled — the lock-guarded read returned the post-PAID
+		// row. No audit, no rental-config side effect: those fired on the
+		// winning caller's path.
+		return c, nil
+	}
+
+	audit.Record(ctx, audit.Entry{
+		Action:     "charge.paid",
+		EntityType: "Charge",
+		EntityID:   c.ID,
+		Before:     map[string]any{"status": string(charge.StatusPending)},
+		After: map[string]any{
+			"status":         string(c.Status),
+			"paid_amount":    paidAmount,
+			"payment_method": paymentMethod,
+			"external_ref":   externalRef,
+		},
+		Metadata: map[string]any{"path": "MarkPaidByGateway"},
+	})
+
+	if s.rentalConfigRepo != nil && c.Status == charge.StatusPaid {
+		cfg, err := s.rentalConfigRepo.GetByContractID(ctx, tenantID, c.ContractID)
+		if err == nil && cfg != nil && !cfg.FirstChargePaid {
+			ay, am, ad := c.DueDate.Date()
+			by, bm, bd := cfg.FirstChargeDate.Date()
+			if ay == by && am == bm && ad == bd {
+				cfg.FirstChargePaid = true
+				_ = s.rentalConfigRepo.Update(ctx, cfg)
+			}
+		}
+	}
 	return c, nil
 }
 
@@ -444,23 +517,23 @@ func (s *ChargeService) NotifyWithOptions(ctx context.Context, tenantID, chargeI
 		return nil, err
 	}
 	if c == nil {
-		return nil, errors.New("charge not found")
+		return nil, charge.ErrNotFound
 	}
 	if c.Status == charge.StatusPaid || c.Status == charge.StatusCancelled {
-		return nil, fmt.Errorf("cannot notify a %s charge", strings.ToLower(string(c.Status)))
+		return nil, fmt.Errorf("cannot notify a %s charge: %w", strings.ToLower(string(c.Status)), charge.ErrInvalidState)
 	}
 
 	result := &NotifyResult{ChargeID: c.ID}
 
 	if s.commClient == nil {
-		return result, errors.New("comm client not configured")
+		return result, ErrCommClientNotConfigured
 	}
 
 	// Resolve the payer (lead). Without a CRM client we can still try to send
 	// to a fallback contact via a notes field, but that's brittle — for now
 	// we bail out with a helpful error so the operator knows why.
 	if s.crmClient == nil {
-		return result, errors.New("crm client not configured")
+		return result, ErrCrmClientNotConfigured
 	}
 	if c.TenantPartyID == "" {
 		return result, errors.New("charge has no tenant_party_id; cannot resolve payer")
