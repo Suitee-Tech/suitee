@@ -149,6 +149,12 @@ func (m *mockTransferRepo) Search(ctx context.Context, tenantID string, filter t
 func (m *mockTransferRepo) ListByOwnerLeadIDs(ctx context.Context, tenantID string, ownerLeadIDs []string, filter transfer.PortalListFilter) ([]*transfer.OwnerTransfer, int64, error) {
 	return nil, 0, nil
 }
+func (m *mockTransferRepo) GetByContractMonth(ctx context.Context, tenantID, contractID, referenceMonth string) (*transfer.OwnerTransfer, error) {
+	if m.created != nil && m.created.TenantID == tenantID && m.created.ContractID == contractID && m.created.ReferenceMonth == referenceMonth {
+		return m.created, nil
+	}
+	return nil, nil
+}
 
 type mockTxRepo struct {
 	created []*transaction.Transaction
@@ -232,13 +238,13 @@ func TestContractSignedEventHandler(t *testing.T) {
 	assert.Equal(t, 2000.0, cRepo.created.Amount.Float())
 	assert.Equal(t, charge.TypeSale, cRepo.created.Type)
 
-	// Verify Transfer
-	assert.NotNil(t, tRepo.created)
-	assert.Equal(t, "cont-1", tRepo.created.ContractID)
-	assert.Equal(t, 2000.0, tRepo.created.GrossRent)
-	assert.Equal(t, 10.0, tRepo.created.AdminFeePercent)
-	assert.Equal(t, 200.0, tRepo.created.AdminFeeAmount)
-	assert.Equal(t, 1800.0, tRepo.created.NetAmount)
+	// FASE D — Transfer NÃO é mais criado no contract.signed.
+	// Agora é gerado por charge paga via
+	// ChargeService.MarkPaid → TransferChargeHook
+	// .EnsureMonthlyForChargePaid (testado separadamente em
+	// charge_service_test.go). O contract.signed apenas pré-gera
+	// as charges; o repasse só nasce quando a primeira é paga.
+	assert.Nil(t, tRepo.created, "Transfer NÃO deve ser criado no contract.signed; aguarda MarkPaid")
 
 	// Verify Commission TXs (ledger view)
 	assert.Len(t, txRepo.created, 2)

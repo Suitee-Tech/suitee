@@ -33,6 +33,7 @@ type UpdateTenantFinancialSettingsRequest struct {
 	DefaultCurrency           *string  `json:"default_currency"`
 	PayoutProofRequired       *bool    `json:"payout_proof_required"`
 	AbacateMethodsDefault     []string `json:"abacate_methods_default"`
+	AdminFeePct               *float64 `json:"admin_fee_pct"`
 }
 
 // Get godoc
@@ -116,6 +117,9 @@ func (h *TenantFinancialSettingsHandler) Update(c *gin.Context) {
 	}
 	if req.AbacateMethodsDefault != nil {
 		current.AbacateMethodsDefault = req.AbacateMethodsDefault
+	}
+	if req.AdminFeePct != nil {
+		current.AdminFeePct = *req.AdminFeePct
 	}
 	accountID, _ := context.GetAccountID(ctx)
 	current.UpdatedBy = accountID

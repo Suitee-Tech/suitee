@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -82,13 +83,23 @@ func main() {
 	commRepo := repository.NewCommissionPostgresRepository(pgDB)
 	commService := service.NewCommissionService(commRepo)
 
-	abacateClient, abacateErr := abacate.New(os.Getenv("PAYMENT_GATEWAY_API_KEY"))
-	if abacateErr != nil {
-		logger.Error("Failed to initialize Abacate Pay client", "error", abacateErr.Error())
-	}
+	// Feature flag: FINANCIAL_GATEWAY_DISABLED=true desliga o gateway
+	// (Abacate Pay). Nenhum checkout é criado, o reconciliation engine
+	// não inicia e o GET /financial/gateway-status reporta MANUAL —
+	// alimenta o banner do frontend. Default false preserva produção.
+	gatewayDisabled := strings.EqualFold(os.Getenv("FINANCIAL_GATEWAY_DISABLED"), "true")
+
 	var paymentGateway service.AbacatePayGateway
-	if abacateClient != nil {
-		paymentGateway = abacateClient
+	if !gatewayDisabled {
+		abacateClient, abacateErr := abacate.New(os.Getenv("PAYMENT_GATEWAY_API_KEY"))
+		if abacateErr != nil {
+			logger.Error("Failed to initialize Abacate Pay client", "error", abacateErr.Error())
+		}
+		if abacateClient != nil {
+			paymentGateway = abacateClient
+		}
+	} else {
+		logger.Info("Payment gateway disabled by FINANCIAL_GATEWAY_DISABLED=true; running in MANUAL mode")
 	}
 
 	chargeRepo := repository.NewChargePostgresRepository(pgDB)
@@ -113,7 +124,9 @@ func main() {
 	//   - PayoutOrchestrationService materializes payout_orders when a
 	//     charge transitions to PAID (wired into the invoice.paid handler).
 	saleBillingPlanRepo := repository.NewSaleBillingPlanPostgresRepository(pgDB)
-	saleBillingPlanService := service.NewSaleBillingPlanService(saleBillingPlanRepo, chargeService, paymentGateway)
+	saleBillingPlanDraftRepo := repository.NewSaleBillingPlanDraftPostgresRepository(pgDB)
+	saleBillingPlanService := service.NewSaleBillingPlanService(saleBillingPlanRepo, chargeService, paymentGateway).
+		WithDraftRepo(saleBillingPlanDraftRepo)
 	payoutOrderRepo := repository.NewPayoutOrderPostgresRepository(pgDB)
 	// PayoutOrderService is consumed by the HTTP layer (built in
 	// routes.go) — referenced here in main only via the orchestration
@@ -147,6 +160,10 @@ func main() {
 	// e crossRepo) — não precisa de wire global aqui.
 	_ = transferRepo
 
+	// FASE D — Hook que cria o OwnerTransfer mensal ao pagar uma
+	// charge. Sem ele, repasse continua manual via Finance modal.
+	chargeService.SetTransferHook(service.NewTransferChargeHook(transferService, tenantSettingsService))
+
 	// RabbitMQ & Events
 	var eventBus events.EventBus
 	var rb *events.RabbitMQEventBus
@@ -158,6 +175,13 @@ func main() {
 			defer rb.Close()
 			logger.Info("Connected to RabbitMQ")
 			eventBus = rb
+
+			// FASE D — fecha o ciclo do MarkPaid: o handler publica
+			// invoice.paid no rb, que o NewInvoicePaidEventHandler
+			// (abaixo) consome para marcar Commission PAID + criar
+			// PayoutOrders, fechando o downstream sem depender do
+			// webhook do gateway.
+			chargeService.WithEventBus(rb)
 
 			// Register Handlers
 			dealHandler := service.NewDealEventHandler(commService)
@@ -288,10 +312,15 @@ func main() {
 	// billing.paid webhooks. Polls GetCheckout every 30 minutes for PENDING
 	// charges within a 7-day window and applies MarkPaid when the gateway
 	// reports the checkout PAID. Distributed-lock guarded so only one pod
-	// runs each tick.
-	reconciliationService := service.NewChargeReconciliationService(chargeRepo, chargeService, paymentGateway).WithDB(pgDB)
-	reconciliationService.Start()
-	defer reconciliationService.Stop()
+	// runs each tick. Skipped when gatewayDisabled (sem checkout pra
+	// reconciliar, ticks seriam puro custo).
+	if !gatewayDisabled && paymentGateway != nil {
+		reconciliationService := service.NewChargeReconciliationService(chargeRepo, chargeService, paymentGateway).WithDB(pgDB)
+		reconciliationService.Start()
+		defer reconciliationService.Stop()
+	} else {
+		logger.Info("Charge reconciliation engine skipped (gateway disabled or not configured)")
+	}
 
 	// Setup Router
 	r := routes.SetupRouter(cfg, pgDB, eventBus, delinquencyService)

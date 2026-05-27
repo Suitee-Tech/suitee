@@ -2,18 +2,25 @@ package service
 
 import (
 	"context"
-	"fmt"
-	"time"
 )
 
-// OwnerTransferHandler is the second step of the contract.signed
-// pipeline. It records the OwnerTransfer (locador) row that drives the
-// monthly admin fee + net amount the property owner is owed.
+// OwnerTransferHandler é o segundo passo da pipeline contract.signed.
 //
-// Always fail-fast: a failed transfer leaves the pipeline in an
-// inconsistent state (charges issued, but the owner-side ledger row
-// missing), so the upstream broker pump should not run until this is
-// fixed.
+// FASE D — Histórico vs comportamento atual:
+//   - HISTÓRICO: criava 1 OwnerTransfer monolítico no contract.signed
+//     usando p.CommissionPct como admin_fee_pct (bug semântico: misturava
+//     comissão de broker com taxa de administração da imobiliária).
+//   - ATUAL: o Transfer agora é gerado **por charge paga** via
+//     TransferChargeHook.EnsureMonthlyForChargePaid, idempotente por
+//     (tenant, contract, reference_month) e aplicando AdminFeePct do
+//     tenant_financial_settings (default 10%). Vide
+//     transfer_charge_hook.go + charge_service.MarkPaid.
+//
+// O handler é mantido na chain (assinatura compatível com
+// NewChainedContractHandler) mas é um no-op: a issuance da charge é
+// suficiente para que o Transfer seja gerado quando o operador marcar
+// pagamento. transferService é preservado no struct para que callers
+// existentes (rota / wiring) não quebrem.
 type OwnerTransferHandler struct {
 	transferService *TransferService
 }
@@ -23,19 +30,9 @@ func NewOwnerTransferHandler(transferService *TransferService) *OwnerTransferHan
 	return &OwnerTransferHandler{transferService: transferService}
 }
 
-// Handle creates the OwnerTransfer row scoped to the deal's tenant.
-func (h *OwnerTransferHandler) Handle(ctx context.Context, in ContractFinancialsInput) error {
-	if h.transferService == nil {
-		return fmt.Errorf("owner transfer handler requires a TransferService")
-	}
-	p := in.Payload
-	refMonth := time.Now().Format("2006-01")
-	if _, err := h.transferService.Create(
-		ctx, p.ContractID, p.OwnerID, p.PropertyID, p.TenantID, refMonth,
-		p.Value, p.CommissionPct, 0, 0, nil,
-		"Repasse gerado automaticamente pelo contrato",
-	); err != nil {
-		return fmt.Errorf("failed to create transfer: %v", err)
-	}
+// Handle é no-op desde a FASE D. Preserva a interface da chain para
+// compatibilidade — Transfer agora vem do ChargeService.MarkPaid →
+// TransferChargeHook.
+func (h *OwnerTransferHandler) Handle(_ context.Context, _ ContractFinancialsInput) error {
 	return nil
 }
