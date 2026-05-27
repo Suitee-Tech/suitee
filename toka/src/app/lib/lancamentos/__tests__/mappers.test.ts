@@ -76,6 +76,36 @@ describe("chargeToLancamento", () => {
     };
     expect(chargeToLancamento(c).counterparty.kind).toBe("desconhecido");
   });
+
+  it("does not flag divergence on a pending charge", () => {
+    expect(
+      chargeToLancamento(baseCharge).timeline_summary.divergence_flag,
+    ).toBe(false);
+  });
+
+  it("flags divergence when a paid charge has paid_amount != total_amount", () => {
+    const overpaid: Charge = {
+      ...baseCharge,
+      status: "PAID",
+      paid_amount: 2050,
+      paid_at: "2026-05-12T00:00:00Z",
+    };
+    const l = chargeToLancamento(overpaid);
+    expect(l.status).toBe("pago");
+    expect(l.timeline_summary.divergence_flag).toBe(true);
+  });
+
+  it("does not flag divergence on an exact match", () => {
+    const exact: Charge = {
+      ...baseCharge,
+      status: "PAID",
+      paid_amount: 2000,
+      paid_at: "2026-05-12T00:00:00Z",
+    };
+    expect(
+      chargeToLancamento(exact).timeline_summary.divergence_flag,
+    ).toBe(false);
+  });
 });
 
 const baseCommission: Commission = {
