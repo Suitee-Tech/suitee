@@ -17,7 +17,8 @@ export type FinanceModule =
   | "contas"
   | "conciliacao"
   | "lancamentos"
-  | "split_payouts";
+  | "split_payouts"
+  | "comissoes";
 
 export type FilteredTab = "cobranca" | "repasse" | "conciliacao";
 

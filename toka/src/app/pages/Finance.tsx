@@ -42,7 +42,7 @@ import {
 import { motion, AnimatePresence } from "motion/react";
 import { PayoutOrderTable } from "../components/PayoutOrderTable";
 import { ChargeReceiptModal } from "../components/ChargeReceiptModal";
-import { Receipt } from "lucide-react";
+import { Receipt, MoreHorizontal, Send, XCircle, QrCode } from "lucide-react";
 import { useCRM, Transaction } from "../context/CRMContext";
 import { ContractStatus } from "../types";
 import { clsx } from "clsx";
@@ -52,6 +52,22 @@ import { NovaCobrancaModal } from "../components/NovaCobrancaModal";
 import { GatewayStatusBanner } from "../components/finance/GatewayStatusBanner";
 import { NovoRepasseModal } from "../components/NovoRepasseModal";
 import { MarkPaidModal } from "../components/MarkPaidModal";
+import { ChargeDetailDrawer } from "../components/ChargeDetailDrawer";
+import { CancelarCobrancaDialog } from "../components/CancelarCobrancaDialog";
+import { ComissoesTab } from "./Finance/ComissoesTab";
+import {
+  Dialog as QrDialog,
+  DialogContent as QrDialogContent,
+  DialogDescription as QrDialogDescription,
+  DialogTitle as QrDialogTitle,
+} from "../components/ui/dialog";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "../components/ui/dropdown-menu";
 import { ExportReportModal, ExportConfig } from "../components/ExportReportModal";
 import { AuditTrailPanel } from "../components/AuditTrailPanel";
 import { ConfirmDialog } from "../components/ConfirmDialog";
@@ -62,6 +78,7 @@ import { commissionRulesService } from "../services/commissionRules.service";
 import { commissionService } from "../services/commission.service";
 import { Invoice, InvoiceStatus } from "../types";
 import { Charge, CreateChargeDTO, MarkPaidDTO } from "../services/charge.service";
+import { mapChargeStatus, availableChargeActions, canEditCharge } from "../utils/charge";
 import { OwnerTransfer, CreateTransferDTO } from "../services/transfer.service";
 import { EmptyState } from "../components/ui/EmptyState";
 import { SkeletonRow } from "../components/finance/SkeletonRow";
@@ -110,7 +127,7 @@ const StatusBadge = ({ status, isVia }: { status: string, isVia?: string }) => {
 
 export function Finance() {
  const { contracts, deals, addTransaction, transactions: contextTransactions, updateTransaction: contextUpdateTx, deleteTransaction,
- charges, overdueCharges, addCharge, markChargePaid,
+ charges, overdueCharges, addCharge, markChargePaid, updateCharge, cancelCharge, notifyCharge, properties,
  transfers, addTransfer, approveTransfer, processTransfer
  } = useCRM();
  const { focusMode } = useFocusMode();
@@ -265,6 +282,14 @@ export function Finance() {
  // Mark Charge Paid Modal — id + form sempre abertos juntos.
  const [markingPaid, setMarkingPaid] = useState<{ chargeId: string; defaultAmount: number } | null>(null);
 
+ // Novos: drawer/edit/cancel/QR dirigidos por id contra a lista live de
+ // charges. Manter id (não objeto) evita estado obsoleto após optimistic
+ // update — o lookup contra `charges` reflete sempre o estado mais novo.
+ const [selectedChargeId, setSelectedChargeId] = useState<string | null>(null);
+ const [editingChargeId, setEditingChargeId] = useState<string | null>(null);
+ const [cancellingChargeId, setCancellingChargeId] = useState<string | null>(null);
+ const [qrChargeId, setQrChargeId] = useState<string | null>(null);
+
  // Export Modal
  const [exportConfig, setExportConfig] = useState<ExportConfig | null>(null);
 
@@ -304,6 +329,38 @@ export function Finance() {
  description: '',
  onConfirm: () => { },
  });
+
+ // Despachante central de ações sobre uma cobrança. Compartilhado entre row
+ // actions, drawer e atalhos de tecla — fonte única evita divergência (e.g.
+ // um lugar mostrar "Cancelar" para PAID e outro não). availableChargeActions
+ // já filtra por status; este handler aqui é só roteamento.
+ const handleChargeAction = useCallback(async (action: 'pay' | 'edit' | 'cancel' | 'notify' | 'receipt' | 'qr', charge: Charge) => {
+ switch (action) {
+   case 'pay':
+     setMarkingPaidChargeId(charge.id);
+     setMarkPaidForm({ payment_method: 'pix', paid_amount: charge.total_amount });
+     break;
+   case 'edit':
+     setEditingChargeId(charge.id);
+     break;
+   case 'cancel':
+     setCancellingChargeId(charge.id);
+     break;
+   case 'notify':
+     try {
+       await notifyCharge(charge.id);
+     } catch {
+       // toast já tratado em CRMContext
+     }
+     break;
+   case 'receipt':
+     setReceiptChargeId(charge.id);
+     break;
+   case 'qr':
+     setQrChargeId(charge.id);
+     break;
+ }
+ }, [notifyCharge]);
 
  // localStorage persistence for lancamento form — envelope versionado
  // valida o payload com Zod no restore. Drafts incompatíveis (mudou
@@ -1408,15 +1465,8 @@ export function Finance() {
  };
  */
 
- // Backend devolve status em UPPER ("PENDING", "PAID", "OVERDUE",
- // "PARTIALLY_PAID", "CANCELLED"). Normalizamos pra rotular a tabela
- // unificada de movimentações com as 3 categorias da UI.
- const mapChargeStatus = (status: string): 'Pendente' | 'Pago' | 'Em Atraso' => {
- const s = (status || '').toUpperCase();
- if (s === 'PAID' || s === 'PARTIALLY_PAID') return 'Pago';
- if (s === 'OVERDUE') return 'Em Atraso';
- return 'Pendente';
- };
+ // mapChargeStatus extraído para utils/charge.ts (compartilhado com drawer,
+ // row actions e ComissoesTab — fonte única para o rótulo do status).
 
  const renderCobrancas = () => {
  // Map charges from backend
@@ -1795,20 +1845,79 @@ export function Finance() {
  <Pencil className="w-3.5 h-3.5" /> Editar
  </Button>
  )}
- <Button variant="ghost" size="sm" onClick={() => setSelectedTransaction(tx)} className="text-muted-foreground hover:text-primary-600 hover:bg-primary-50">
- <Eye className="w-4 h-4" /> Detalhes
- </Button>
- {tx._source === 'charge' && tx._chargeId && (
  <Button
    variant="ghost"
    size="sm"
-   onClick={() => setReceiptChargeId(tx._chargeId as string)}
+   onClick={() => {
+     // Para charges, abre o drawer especializado (audit/line items/ações
+     // condicionais por status). Caso contrário, mantém o painel legado
+     // de Transaction, que ainda atende outras origens.
+     if (tx._source === 'charge' && tx._chargeId) {
+       setSelectedChargeId(tx._chargeId as string);
+     } else {
+       setSelectedTransaction(tx);
+     }
+   }}
    className="text-muted-foreground hover:text-primary-600 hover:bg-primary-50"
-   title="Recibo da cobrança"
  >
- <Receipt className="w-4 h-4" /> Recibo
+   <Eye className="w-4 h-4" /> Detalhes
  </Button>
- )}
+ {tx._source === 'charge' && tx._chargeId && (() => {
+   const liveCharge = charges.find((c: Charge) => c.id === tx._chargeId);
+   if (!liveCharge) return null;
+   const acts = availableChargeActions(liveCharge.status);
+   if (acts.length === 0) return null;
+   return (
+     <DropdownMenu>
+       <DropdownMenuTrigger
+         type="button"
+         className="inline-flex items-center justify-center h-8 w-8 rounded-md text-muted-foreground hover:bg-muted hover:text-foreground transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+         aria-label="Mais ações"
+         title="Mais ações"
+       >
+         <MoreHorizontal className="w-4 h-4" />
+       </DropdownMenuTrigger>
+       <DropdownMenuContent align="end" className="w-52">
+         {acts.includes('pay') && (
+           <DropdownMenuItem onSelect={() => handleChargeAction('pay', liveCharge)}>
+             <DollarSign className="w-4 h-4 mr-2" /> Marcar Pago
+           </DropdownMenuItem>
+         )}
+         {acts.includes('edit') && (
+           <DropdownMenuItem onSelect={() => handleChargeAction('edit', liveCharge)}>
+             <Pencil className="w-4 h-4 mr-2" /> Editar
+           </DropdownMenuItem>
+         )}
+         {acts.includes('notify') && (
+           <DropdownMenuItem onSelect={() => handleChargeAction('notify', liveCharge)}>
+             <Send className="w-4 h-4 mr-2" /> Notificar
+           </DropdownMenuItem>
+         )}
+         {acts.includes('receipt') && (
+           <DropdownMenuItem onSelect={() => handleChargeAction('receipt', liveCharge)}>
+             <Receipt className="w-4 h-4 mr-2" /> Recibo
+           </DropdownMenuItem>
+         )}
+         {acts.includes('qr') && (
+           <DropdownMenuItem onSelect={() => handleChargeAction('qr', liveCharge)}>
+             <QrCode className="w-4 h-4 mr-2" /> QR Code
+           </DropdownMenuItem>
+         )}
+         {acts.includes('cancel') && (
+           <>
+             <DropdownMenuSeparator />
+             <DropdownMenuItem
+               onSelect={() => handleChargeAction('cancel', liveCharge)}
+               className="text-status-critical focus:bg-status-critical-soft focus:text-status-critical"
+             >
+               <XCircle className="w-4 h-4 mr-2" /> Cancelar Cobrança
+             </DropdownMenuItem>
+           </>
+         )}
+       </DropdownMenuContent>
+     </DropdownMenu>
+   );
+ })()}
  <Button
  variant="ghost"
  size="icon"
@@ -2811,8 +2920,9 @@ export function Finance() {
  </div>
  <div className="flex bg-muted p-1.5 rounded-xl border border-border overflow-x-auto max-w-full">
  {[
- { id: 'lancamentos', label: 'Lançamentos & Comissões' },
+ { id: 'lancamentos', label: 'Lançamentos' },
  { id: 'cobrancas', label: 'Cobranças' },
+ { id: 'comissoes', label: 'Comissões' },
  { id: 'repasses', label: 'Repasses' },
  { id: 'split_payouts', label: 'Split de Comissões' },
  { id: 'contas', label: 'Contas de Consumo' },
@@ -2847,6 +2957,17 @@ export function Finance() {
  >
  {activeModule === 'lancamentos' && renderLancamentos()}
  {activeModule === 'cobrancas' && renderCobrancas()}
+ {activeModule === 'comissoes' && (
+   <div className="space-y-4">
+     <div>
+       <h2 className="text-xl font-bold text-foreground">Comissões</h2>
+       <p className="text-sm text-muted-foreground">
+         Gestão de comissões dos corretores — aprovação, pagamento com comprovante, deduções e cancelamento.
+       </p>
+     </div>
+     <ComissoesTab />
+   </div>
+ )}
  {activeModule === 'repasses' && renderRepasses()}
  {activeModule === 'split_payouts' && (
    <div className="space-y-2">
@@ -3080,9 +3201,116 @@ export function Finance() {
  onClose={() => setMarkingPaid(null)}
  onSave={async (chargeId, data) => {
  await markChargePaid(chargeId, data);
- toast.success('Pagamento registrado com sucesso');
+ // Sem toast aqui — CRMContext.markChargePaid já dispara o toast.
  }}
  />
+ )}
+
+ {/* === Charge management surface (Phase 7) === */}
+ {/* Charge Detail Drawer — abre ao clicar em "Detalhes" de uma linha
+     cuja origem é 'charge'. Resolve a charge live da lista para refletir
+     status pós-ação sem precisar reabrir. */}
+ {(() => {
+   const live = selectedChargeId ? charges.find((c: Charge) => c.id === selectedChargeId) : null;
+   const contract = live ? contracts.find((c) => c.id === live.contract_id) : undefined;
+   const property = live ? properties.find((p) => p.id === live.property_id) : undefined;
+   return (
+     <ChargeDetailDrawer
+       charge={live ?? null}
+       contract={contract ? { id: contract.id, property_title: contract.property_title, client: contract.client } : undefined}
+       propertyLabel={property?.title || property?.address}
+       tenantLabel={contract?.client}
+       ownerLabel={property?.owners?.[0]?.name || property?.owners?.[0]?.id}
+       onClose={() => setSelectedChargeId(null)}
+       onAction={(action, charge) => {
+         // Fecha o drawer ao despachar ação que abre outro modal — evita
+         // sobreposição visual (modal por trás do drawer).
+         if (action !== 'notify' && action !== 'receipt' && action !== 'qr') {
+           setSelectedChargeId(null);
+         }
+         handleChargeAction(action, charge);
+       }}
+     />
+   );
+ })()}
+
+ {/* Editar Cobrança Modal — modo dual do NovaCobrancaModal */}
+ {editingChargeId && (() => {
+   const live = charges.find((c: Charge) => c.id === editingChargeId);
+   if (!live) return null;
+   return (
+     <NovaCobrancaModal
+       mode="edit"
+       initial={{
+         id: live.id,
+         status: live.status,
+         contract_id: live.contract_id,
+         type: live.type,
+         description: live.description,
+         reference_month: live.reference_month,
+         amount: live.amount,
+         due_date: live.due_date,
+         discount: live.discount,
+       }}
+       contracts={contracts}
+       onClose={() => setEditingChargeId(null)}
+       onSave={async (data, id) => {
+         if (!id) return;
+         await updateCharge(id, data as any);
+       }}
+     />
+   );
+ })()}
+
+ {/* Cancelar Cobrança Dialog */}
+ {cancellingChargeId && (() => {
+   const live = charges.find((c: Charge) => c.id === cancellingChargeId);
+   if (!live) return null;
+   return (
+     <CancelarCobrancaDialog
+       open={!!cancellingChargeId}
+       contextLine={live.description}
+       onCancel={() => setCancellingChargeId(null)}
+       onConfirm={async (reason) => {
+         try {
+           await cancelCharge(live.id, reason);
+           setCancellingChargeId(null);
+         } catch {
+           // toast já tratado em CRMContext.cancelCharge; mantém o dialog
+           // aberto para o operador ajustar e reenviar.
+         }
+       }}
+     />
+   );
+ })()}
+
+ {/* QR Code Modal — imagem servida por GET /charges/:id/qr (PNG) */}
+ {qrChargeId && (
+   <QrDialog open onOpenChange={(next) => { if (!next) setQrChargeId(null); }}>
+     <QrDialogContent className="sm:max-w-sm gap-4">
+       <QrDialogTitle className="text-lg font-bold">QR Code PIX</QrDialogTitle>
+       <QrDialogDescription className="text-xs text-muted-foreground">
+         Escaneie com o app do seu banco. O código está vinculado ao link de pagamento atual da cobrança.
+       </QrDialogDescription>
+       <div className="flex justify-center bg-muted/40 rounded-xl p-4">
+         {/* Token via cookie/Authorization no axios; img usa endpoint relativo. */}
+         <img
+           alt="QR Code de pagamento"
+           src={`/api/charges/${qrChargeId}/qr`}
+           className="max-w-full max-h-72 rounded-lg bg-white p-2"
+           onError={(e) => {
+             const target = e.currentTarget;
+             target.style.display = 'none';
+             const next = target.nextElementSibling as HTMLElement | null;
+             if (next) next.style.display = 'block';
+           }}
+         />
+         <p style={{ display: 'none' }} className="text-sm text-status-critical text-center">
+           Não foi possível carregar o QR. A cobrança pode não ter link PIX ativo.
+         </p>
+       </div>
+     </QrDialogContent>
+   </QrDialog>
  )}
 
  {/* Export Report Modal */}

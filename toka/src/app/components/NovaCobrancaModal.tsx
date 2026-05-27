@@ -1,11 +1,12 @@
-import { useMemo, useState, type FormEvent } from 'react';
-import { DollarSign, AlertCircle, ArrowUpRight } from 'lucide-react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { DollarSign, AlertCircle, ArrowUpRight, Pencil, AlertTriangle } from 'lucide-react';
 import { useNavigate } from 'react-router';
-import { CreateChargeDTO } from '../services/charge.service';
+import { CreateChargeDTO, UpdateChargeDTO, Charge } from '../services/charge.service';
 import { toast } from 'sonner';
 import { formatMoneyBR, parseMoneyBR } from '../utils/format';
 import { useCRM } from '../context/CRMContext';
 import { buildContractIssues, showContractIssueToasts } from '../utils/contractIssues';
+import { canEditCharge } from '../utils/charge';
 import {
   Dialog,
   DialogContent,
@@ -15,9 +16,16 @@ import {
 } from './ui/dialog';
 import { Button } from './ui/button';
 
+type Mode = 'create' | 'edit';
+
 interface NovaCobrancaModalProps {
+ mode?: Mode;
+ // Quando mode='edit', initial contém o snapshot da cobrança a editar.
+ // O contrato/tenant/owner/property são tratados como imutáveis no edit
+ // (mudar contraparte equivale a outra cobrança — cancele e crie outra).
+ initial?: Partial<CreateChargeDTO> & { id?: string; status?: string };
  onClose: () => void;
- onSave: (data: CreateChargeDTO) => Promise<void>;
+ onSave: (data: CreateChargeDTO | UpdateChargeDTO, id?: string) => Promise<void>;
  contracts: any[];
 }
 
@@ -30,17 +38,56 @@ const defaultReferenceMonth = () => {
  return `${d.getFullYear()}-${month}`;
 };
 
-export function NovaCobrancaModal({ onClose, onSave, contracts }: NovaCobrancaModalProps) {
+export function NovaCobrancaModal({ mode = 'create', initial, onClose, onSave, contracts }: NovaCobrancaModalProps) {
+ const isEdit = mode === 'edit';
  // Properties são necessárias para resolver o owner_id (proprietário) que o
  // backend exige no POST /charges. Pegamos via context em vez de prop pra
  // manter a assinatura compatível com o uso atual em Finance.tsx.
  const { properties } = useCRM();
  const navigate = useNavigate();
- const [form, setForm] = useState<Partial<CreateChargeDTO>>({
- type: 'RENT',
- reference_month: defaultReferenceMonth(),
- });
+
+ // Estado defensivo: se mode='edit' mas a cobrança não é editável (PAID/
+ // CANCELLED), bloqueamos o submit. O caller deveria checar antes de abrir,
+ // mas mantemos essa porta como cinto de segurança.
+ const blockedReason = useMemo(() => {
+   if (!isEdit) return null;
+   if (initial && initial.status && !canEditCharge({ status: initial.status } as Charge)) {
+     return `Cobrança ${initial.status} não pode ser editada. Cancele e crie uma nova se for o caso.`;
+   }
+   return null;
+ }, [isEdit, initial]);
+
+ const [form, setForm] = useState<Partial<CreateChargeDTO>>(() => ({
+   type: initial?.type || 'RENT',
+   reference_month: initial?.reference_month || defaultReferenceMonth(),
+   contract_id: initial?.contract_id,
+   amount: initial?.amount,
+   due_date: initial?.due_date,
+   description: initial?.description,
+   discount: initial?.discount,
+ }));
  const [saving, setSaving] = useState(false);
+
+ // Diff vs. initial para destacar campos sensíveis no edit (amount/due_date
+ // reemitem o link de pagamento no backend).
+ const amountChanged = isEdit && initial?.amount !== undefined && form.amount !== initial.amount;
+ const dueDateChanged = isEdit && initial?.due_date !== undefined && form.due_date !== initial.due_date;
+ const willReissueCheckout = amountChanged || dueDateChanged;
+
+ // Reset form se trocar initial enquanto o modal estiver aberto (caso o
+ // operador alterne entre cobranças via teclado, sem fechar e reabrir).
+ useEffect(() => {
+   if (!isEdit) return;
+   setForm({
+     type: initial?.type || 'RENT',
+     reference_month: initial?.reference_month || defaultReferenceMonth(),
+     contract_id: initial?.contract_id,
+     amount: initial?.amount,
+     due_date: initial?.due_date,
+     description: initial?.description,
+     discount: initial?.discount,
+   });
+ }, [initial?.id, isEdit, initial?.amount, initial?.due_date, initial?.description, initial?.discount, initial?.contract_id, initial?.reference_month, initial?.type]);
 
  // Resolve o contrato selecionado + party IDs derivados. Quando faltam dados
  // críticos (imóvel sem proprietário, contrato sem inquilino), expomos um
@@ -59,44 +106,65 @@ export function NovaCobrancaModal({ onClose, onSave, contracts }: NovaCobrancaMo
  const resolvedTenantPartyId = selectedContract?.customer_id ?? '';
  const resolvedPropertyId = selectedContract?.property_id ?? '';
 
+ // Em create, usamos o pipeline `issues` upstream — cada item já vem com
+ // CTA navegável (corrigir contrato/imóvel). Em edit, contraparte é imutável
+ // (mudar pessoa equivale a outra cobrança), então não rodamos a validação.
  const issues = useMemo(
- () => (selectedContract ? buildContractIssues(selectedContract, resolvedProperty, navigate) : []),
- [selectedContract, resolvedProperty, navigate],
+ () => (!isEdit && selectedContract ? buildContractIssues(selectedContract, resolvedProperty, navigate) : []),
+ [isEdit, selectedContract, resolvedProperty, navigate],
  );
 
  const handleSubmit = async (e: FormEvent) => {
  e.preventDefault();
+ if (blockedReason) {
+   toast.error(blockedReason);
+   return;
+ }
  if (!form.contract_id || !form.amount || !form.due_date) {
  toast.error('Preencha contrato, valor e vencimento.');
  return;
  }
- if (!selectedContract) {
+ if (!isEdit && !selectedContract) {
  toast.error('Contrato selecionado não encontrado.');
  return;
  }
- if (issues.length > 0) {
+ if (!isEdit && issues.length > 0) {
  showContractIssueToasts(issues);
  return;
  }
  setSaving(true);
  try {
- const payload: CreateChargeDTO = {
- contract_id: form.contract_id,
- tenant_party_id: resolvedTenantPartyId,
- owner_id: resolvedOwnerId,
- property_id: resolvedPropertyId,
- type: form.type || 'RENT',
- // Backend marca description e reference_month como obrigatórios.
- // Quando o operador deixa em branco, derivamos um default sensato
- // (categoria + mês de referência) em vez de propagar erro 400.
- description: form.description?.trim() || `Cobrança ${form.type || 'RENT'} ${form.reference_month || defaultReferenceMonth()}`,
- reference_month: form.reference_month || defaultReferenceMonth(),
- amount: form.amount,
- due_date: form.due_date,
- discount: form.discount,
- };
- await onSave(payload);
- onClose();
+   if (isEdit) {
+     // Edit: enviamos apenas o subset mutável. Contrato/partes são imutáveis;
+     // o backend Update aceita description/type/amount/dueDate/discount/etc.
+     const payload: UpdateChargeDTO = {
+       type: form.type,
+       description: form.description?.trim() || undefined,
+       reference_month: form.reference_month || undefined,
+       amount: form.amount,
+       due_date: form.due_date,
+       discount: form.discount,
+     };
+     await onSave(payload, initial?.id);
+   } else {
+     const payload: CreateChargeDTO = {
+       contract_id: form.contract_id!,
+       tenant_party_id: resolvedTenantPartyId,
+       owner_id: resolvedOwnerId,
+       property_id: resolvedPropertyId,
+       type: form.type || 'RENT',
+       // Backend marca description e reference_month como obrigatórios.
+       // Quando o operador deixa em branco, derivamos um default sensato
+       // (categoria + mês de referência) em vez de propagar erro 400.
+       description: form.description?.trim() || `Cobrança ${form.type || 'RENT'} ${form.reference_month || defaultReferenceMonth()}`,
+       reference_month: form.reference_month || defaultReferenceMonth(),
+       amount: form.amount!,
+       due_date: form.due_date!,
+       discount: form.discount,
+     };
+     await onSave(payload);
+   }
+   onClose();
  } catch (err) {
  console.error(err);
  } finally {
@@ -104,23 +172,42 @@ export function NovaCobrancaModal({ onClose, onSave, contracts }: NovaCobrancaMo
  }
  };
 
+ const title = isEdit ? 'Editar Cobrança' : 'Nova Cobrança';
+ const description = isEdit
+   ? 'Ajuste os termos. Mudar valor ou vencimento reemitirá o link de pagamento.'
+   : 'Crie uma cobrança manual vinculada a um contrato';
+ const Icon = isEdit ? Pencil : DollarSign;
+ const submitLabel = isEdit ? 'Salvar Alterações' : 'Criar Cobrança';
+
  return (
  <Dialog open onOpenChange={(next) => { if (!next) onClose(); }}>
  <DialogContent className="flex max-h-[90vh] flex-col gap-0 overflow-hidden p-0 sm:max-w-lg">
  <div className="flex items-center gap-3 border-b border-border bg-muted/50 px-6 py-4 pr-12">
  <div className="p-2 bg-primary-100 rounded-xl">
- <DollarSign className="w-5 h-5 text-primary-600" />
+ <Icon className="w-5 h-5 text-primary-600" />
  </div>
  <div>
- <DialogTitle className="text-lg font-bold text-foreground">Nova Cobrança</DialogTitle>
- <DialogDescription className="text-xs">Crie uma cobrança manual vinculada a um contrato</DialogDescription>
+ <DialogTitle className="text-lg font-bold text-foreground">{title}</DialogTitle>
+ <DialogDescription className="text-xs">{description}</DialogDescription>
  </div>
  </div>
 
  <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto p-6 space-y-6">
+ {blockedReason && (
+   <div className="p-3 bg-status-critical-soft border border-status-critical/30 rounded-xl text-xs text-status-critical flex gap-2">
+     <AlertCircle className="w-4 h-4 flex-shrink-0 mt-0.5" />
+     <p>{blockedReason}</p>
+   </div>
+ )}
  <div className="space-y-4">
  <div>
- <label className="block text-sm font-bold text-foreground mb-1">Contrato *</label>
+ <label className="block text-sm font-bold text-foreground mb-1">Contrato {!isEdit && '*'}</label>
+ {isEdit ? (
+   <div className="px-4 py-2.5 rounded-xl border border-border bg-muted/40 text-sm text-foreground/80">
+     {selectedContract ? `${selectedContract.property_title || 'Imóvel'} — ${selectedContract.client || 'Cliente'}` : (form.contract_id || '—')}
+     <span className="ml-2 text-xs text-muted-foreground">(imutável)</span>
+   </div>
+ ) : (
  <select
  required
  value={form.contract_id || ''}
@@ -132,7 +219,8 @@ export function NovaCobrancaModal({ onClose, onSave, contracts }: NovaCobrancaMo
  <option key={c.id} value={c.id}>{c.property_title || 'Imóvel sem título'} - {c.client || 'Sem cliente'}</option>
  ))}
  </select>
- {selectedContract && issues.length > 0 && (
+ )}
+ {!isEdit && selectedContract && issues.length > 0 && (
  <div className="mt-2 p-3 bg-status-critical-soft border border-status-critical/30 rounded-xl text-xs text-status-critical">
  <div className="flex items-start gap-2 mb-2">
  <AlertCircle className="w-4 h-4 flex-shrink-0 mt-0.5" />
@@ -185,6 +273,15 @@ export function NovaCobrancaModal({ onClose, onSave, contracts }: NovaCobrancaMo
  </div>
  </div>
 
+ {willReissueCheckout && (
+   <div className="p-3 bg-status-warning-soft border border-status-warning/30 rounded-xl text-xs text-status-warning flex gap-2">
+     <AlertTriangle className="w-4 h-4 flex-shrink-0 mt-0.5" />
+     <p>
+       Mudança em <strong>{amountChanged && 'valor'}{amountChanged && dueDateChanged && ' e '}{dueDateChanged && 'vencimento'}</strong> reemitirá o link de pagamento — o anterior fica inválido.
+     </p>
+   </div>
+ )}
+
  <div>
  <label className="block text-sm font-bold text-foreground mb-1">Tipo de Cobrança</label>
  <select
@@ -227,8 +324,8 @@ export function NovaCobrancaModal({ onClose, onSave, contracts }: NovaCobrancaMo
  <Button type="button" variant="outline" onClick={onClose}>
  Cancelar
  </Button>
- <Button type="submit" loading={saving} loadingText="Salvando..." disabled={!!selectedContract && issues.length > 0}>
- Criar Cobrança
+ <Button type="submit" loading={saving} loadingText="Salvando..." disabled={!!blockedReason || (!isEdit && !!selectedContract && issues.length > 0)}>
+ {submitLabel}
  </Button>
  </DialogFooter>
  </form>
