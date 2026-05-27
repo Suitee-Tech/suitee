@@ -18,6 +18,21 @@ var ErrChargeAlreadyExists = errors.New("charge already exists for this source_e
 // intervention before any further automated settlement attempt.
 var ErrChargeInvalidTransition = errors.New("charge cannot transition to PAID from current status")
 
+// ErrChargeAlreadyPaid is returned by service operations that cannot run
+// on a paid charge (e.g. Cancel). Handlers map this to 409 Conflict — the
+// caller's intent is well-formed but the current state forbids it.
+var ErrChargeAlreadyPaid = errors.New("charge is already paid")
+
+// ErrChargeAlreadyCancelled is returned by service operations that would
+// be a no-op on an already-cancelled charge (e.g. Cancel). Handlers map
+// this to 409 Conflict.
+var ErrChargeAlreadyCancelled = errors.New("charge is already cancelled")
+
+// ErrChargeNotFound is returned by service Get/Update paths when the
+// repository finds no row for the given id under the tenant. Handlers
+// map this to 404.
+var ErrChargeNotFound = errors.New("charge not found")
+
 //go:generate mockgen -source=repository.go -destination=mocks/repository_mock.go
 
 type SearchFilter struct {
