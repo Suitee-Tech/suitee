@@ -4,6 +4,9 @@ import { toast } from "sonner";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { contractService } from "../services/contract.service";
 import { transferService } from "../services/transfer.service";
+import { propertyService, type PropertyDTO } from "../services/property.service";
+import { unwrapApiData } from "../services/api";
+import { mapPropertyDtoToProperty } from "../lib/properties/mappers";
 import { contractsKeys } from "../queries/contracts";
 import {
  Search,
@@ -154,7 +157,7 @@ const DETAIL_TABS: { id: DetailTab; label: string; icon: React.ReactNode }[] = [
 ];
 
 export function Rentals() {
- const { leads, properties, transactions, updateTransaction, agents } = useCRM();
+ const { leads, properties, transactions, updateTransaction, agents, refreshProperties } = useCRM();
  const { focusMode } = useFocusMode();
  const isMobile = useIsMobile();
  const navigate = useNavigate();
@@ -784,7 +787,7 @@ export function Rentals() {
    updateContractRatesMutation.mutate({ id: selectedContract.id, data: payload });
  };
 
- const handleSaveChargeConfig = () => {
+ const handleSaveChargeConfig = async () => {
    if (!selectedContract) return;
    const dueDay = parseInt(chargeConfigForm.defaultDueDay, 10);
    if (!dueDay || dueDay < 1 || dueDay > 31) {
@@ -809,9 +812,24 @@ export function Rentals() {
 
    // Create flow: resolve owner_id and tenant_party_id the same way the
    // modals do, so the backend has everything it needs to issue charges.
-   const property = selectedContract.property_id
+   // PropertiesContext loads once per session; if an owner was attached
+   // mid-session (captação on existing property, PropertyDetails edit), the
+   // cached entry may be stale. Mirror PropertyDetails' fallback: when the
+   // cached copy has no owner, refetch by id and update the global cache.
+   let property = selectedContract.property_id
      ? properties.find((p) => p.id === selectedContract.property_id)
      : undefined;
+   const cachedOwnerId = property?.ownerId ?? property?.owners?.[0]?.id ?? "";
+   if (selectedContract.property_id && !cachedOwnerId) {
+     try {
+       const res = await propertyService.getById(selectedContract.property_id);
+       const dto = unwrapApiData<PropertyDTO>(res);
+       property = mapPropertyDtoToProperty(dto);
+       refreshProperties().catch(() => { /* non-blocking cache sync */ });
+     } catch (err) {
+       console.warn("charge config: property refetch failed", err);
+     }
+   }
    const ownerId = property?.ownerId ?? property?.owners?.[0]?.id ?? "";
    const chargeConfigIssues = buildContractIssues(selectedContract, property, navigate);
    if (chargeConfigIssues.length > 0) {
