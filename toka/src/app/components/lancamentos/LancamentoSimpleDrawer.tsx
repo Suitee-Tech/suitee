@@ -1,0 +1,415 @@
+import { useState } from "react";
+import { motion, AnimatePresence } from "motion/react";
+import {
+  X,
+  Maximize2,
+  Minimize2,
+  Copy,
+  Calendar,
+  DollarSign,
+  User,
+  Briefcase,
+  FileText,
+  ExternalLink,
+  Home,
+  Crown,
+} from "lucide-react";
+import { clsx } from "clsx";
+import { toast } from "sonner";
+
+import { Button } from "../ui/button";
+import { formatCurrencyBRL0 } from "../../utils/format";
+import { statusBadgeVariant, statusLabel } from "../../lib/lancamentos/status";
+import type {
+  Lancamento,
+  RoyaltyLancamento,
+  TransferLancamento,
+} from "../../lib/lancamentos/types";
+
+// Drawer "simples" para os kinds que ainda não têm drawer especializado
+// (transfer, royalty). Reusa o shell visual de `ChargeDetailDrawer` —
+// header com ID copiável, status pill, body com facts + sections,
+// footer com ação primária ("Ir para tela específica"). A versão
+// completa com ações inline chega na Fase 2 unificada (drawer único).
+
+interface LancamentoSimpleDrawerProps {
+  lancamento: Lancamento | null;
+  onClose: () => void;
+  onNavigate?: (l: Lancamento) => void;
+}
+
+const formatDateTime = (iso?: string) => {
+  if (!iso) return "—";
+  try {
+    return new Date(iso).toLocaleString("pt-BR", {
+      day: "2-digit",
+      month: "2-digit",
+      year: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+  } catch {
+    return iso;
+  }
+};
+
+const KIND_HEADER: Record<
+  Lancamento["kind"],
+  { title: string; icon: typeof FileText }
+> = {
+  charge: { title: "Detalhes do Lançamento", icon: FileText },
+  commission: { title: "Detalhes do Lançamento", icon: Briefcase },
+  transfer: { title: "Detalhes do Repasse", icon: Home },
+  royalty: { title: "Detalhes do Royalty", icon: Crown },
+};
+
+export function LancamentoSimpleDrawer({
+  lancamento,
+  onClose,
+  onNavigate,
+}: LancamentoSimpleDrawerProps) {
+  const [isExpanded, setIsExpanded] = useState(false);
+
+  const copyId = () => {
+    if (!lancamento?.id) return;
+    navigator.clipboard
+      .writeText(lancamento.id)
+      .then(() => toast.success("ID copiado"));
+  };
+
+  return (
+    <AnimatePresence>
+      {lancamento && (
+        <>
+          <motion.div
+            key="lanc-simple-overlay"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            onClick={onClose}
+            className="fixed inset-0 bg-foreground/50 backdrop-blur-sm z-40"
+          />
+          <motion.div
+            key="lanc-simple-panel"
+            initial={{ x: "100%" }}
+            animate={{ x: 0 }}
+            exit={{ x: "100%" }}
+            transition={{ type: "spring", damping: 25, stiffness: 200 }}
+            className={clsx(
+              "fixed inset-y-0 right-0 bg-card shadow-2xl z-50 flex flex-col border-l border-border transition-[max-width] duration-300 ease-in-out",
+              isExpanded ? "w-full max-w-full" : "w-full max-w-lg",
+            )}
+          >
+            <Header
+              lancamento={lancamento}
+              isExpanded={isExpanded}
+              onToggleExpand={() => setIsExpanded((v) => !v)}
+              onClose={onClose}
+              onCopyId={copyId}
+            />
+
+            <div className="flex-1 overflow-y-auto p-6 space-y-6">
+              <StatusBlock lancamento={lancamento} />
+              <FactsBlock lancamento={lancamento} />
+              {lancamento.kind === "transfer" && (
+                <TransferSection l={lancamento} />
+              )}
+              {lancamento.kind === "royalty" && (
+                <RoyaltySection l={lancamento} />
+              )}
+              <MetadataBlock lancamento={lancamento} />
+            </div>
+
+            <Footer
+              lancamento={lancamento}
+              onClose={onClose}
+              onNavigate={onNavigate}
+            />
+          </motion.div>
+        </>
+      )}
+    </AnimatePresence>
+  );
+}
+
+function Header({
+  lancamento,
+  isExpanded,
+  onToggleExpand,
+  onClose,
+  onCopyId,
+}: {
+  lancamento: Lancamento;
+  isExpanded: boolean;
+  onToggleExpand: () => void;
+  onClose: () => void;
+  onCopyId: () => void;
+}) {
+  const meta = KIND_HEADER[lancamento.kind];
+  const Icon = meta.icon;
+  return (
+    <div className="px-6 py-4 border-b border-border flex items-start justify-between gap-3">
+      <div className="min-w-0">
+        <h2 className="text-xl font-bold text-foreground flex items-center gap-2">
+          <Icon className="w-5 h-5 text-primary-600" /> {meta.title}
+        </h2>
+        <button
+          type="button"
+          onClick={onCopyId}
+          className="mt-1 inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground transition-colors group"
+          title="Copiar ID"
+        >
+          <span className="font-mono truncate max-w-[260px]">{lancamento.id}</span>
+          <Copy className="w-3 h-3 opacity-50 group-hover:opacity-100" />
+        </button>
+      </div>
+      <div className="flex items-center gap-2 shrink-0">
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={onToggleExpand}
+          title={isExpanded ? "Recolher" : "Expandir"}
+        >
+          {isExpanded ? (
+            <Minimize2 className="w-4 h-4" />
+          ) : (
+            <Maximize2 className="w-4 h-4" />
+          )}
+          <span className="hidden sm:inline">
+            {isExpanded ? "Recolher" : "Expandir"}
+          </span>
+        </Button>
+        <Button variant="ghost" size="icon" onClick={onClose} aria-label="Fechar">
+          <X className="w-5 h-5" />
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+function StatusBlock({ lancamento }: { lancamento: Lancamento }) {
+  const variant = statusBadgeVariant(lancamento.status);
+  return (
+    <div className="flex items-start justify-between gap-4 flex-wrap">
+      <div className="min-w-0">
+        <p className="text-xs font-bold text-muted-foreground mb-1">Contraparte</p>
+        <p className="text-base font-bold text-foreground break-words">
+          {lancamento.counterparty.label}
+        </p>
+      </div>
+      <span
+        className={clsx(
+          "inline-flex items-center px-3 py-1 rounded-full text-xs font-bold border",
+          variant.bg,
+          variant.text,
+          variant.border,
+        )}
+      >
+        {statusLabel(lancamento.status)}
+      </span>
+    </div>
+  );
+}
+
+function FactsBlock({ lancamento }: { lancamento: Lancamento }) {
+  return (
+    <div className="grid grid-cols-2 gap-4">
+      <Fact
+        icon={DollarSign}
+        label="Valor"
+        value={formatCurrencyBRL0(lancamento.amount)}
+      />
+      {lancamento.net_amount !== undefined && (
+        <Fact
+          icon={DollarSign}
+          label="Líquido"
+          value={formatCurrencyBRL0(lancamento.net_amount)}
+        />
+      )}
+      {lancamento.due_at && (
+        <Fact
+          icon={Calendar}
+          label="Vencimento"
+          value={formatDateTime(lancamento.due_at)}
+        />
+      )}
+      {lancamento.settled_at && (
+        <Fact
+          icon={Calendar}
+          label="Liquidado em"
+          value={formatDateTime(lancamento.settled_at)}
+          accent="ok"
+        />
+      )}
+      <Fact
+        icon={FileText}
+        label="Origem"
+        value={lancamento.origin.label ?? lancamento.origin.entity_kind}
+      />
+    </div>
+  );
+}
+
+function TransferSection({ l }: { l: TransferLancamento }) {
+  return (
+    <Section title="Detalhes do Repasse">
+      <Fact
+        icon={DollarSign}
+        label="Aluguel Bruto"
+        value={formatCurrencyBRL0(l.kind_data.gross_rent)}
+      />
+      <Fact
+        icon={DollarSign}
+        label={`Taxa Admin (${l.kind_data.admin_fee_percent}%)`}
+        value={formatCurrencyBRL0(l.kind_data.admin_fee_amount)}
+      />
+      <Fact
+        icon={DollarSign}
+        label="Manutenção"
+        value={formatCurrencyBRL0(l.kind_data.maintenance_deductions)}
+      />
+      <Fact
+        icon={DollarSign}
+        label="Outras Deduções"
+        value={formatCurrencyBRL0(l.kind_data.other_deductions)}
+      />
+      {l.kind_data.approved_at && (
+        <Fact
+          icon={Calendar}
+          label="Aprovado em"
+          value={formatDateTime(l.kind_data.approved_at)}
+          accent="ok"
+        />
+      )}
+      {l.kind_data.processed_at && (
+        <Fact
+          icon={Calendar}
+          label="Processado em"
+          value={formatDateTime(l.kind_data.processed_at)}
+          accent="ok"
+        />
+      )}
+    </Section>
+  );
+}
+
+function RoyaltySection({ l }: { l: RoyaltyLancamento }) {
+  return (
+    <Section title="Royalty">
+      {l.kind_data.royalty_base && (
+        <Fact
+          icon={DollarSign}
+          label="Base de cálculo"
+          value={l.kind_data.royalty_base}
+        />
+      )}
+      {l.kind_data.recipient_label && (
+        <Fact icon={User} label="Recebedor" value={l.kind_data.recipient_label} />
+      )}
+      {l.kind_data.source_deal_id && (
+        <Fact icon={FileText} label="Negócio origem" value={l.kind_data.source_deal_id} />
+      )}
+      {l.kind_data.proof_url && (
+        <a
+          href={l.kind_data.proof_url}
+          target="_blank"
+          rel="noreferrer noopener"
+          className="col-span-2 inline-flex items-center gap-1 text-sm text-primary-600 hover:underline truncate"
+        >
+          <ExternalLink className="w-3.5 h-3.5" /> Comprovante
+        </a>
+      )}
+    </Section>
+  );
+}
+
+function MetadataBlock({ lancamento }: { lancamento: Lancamento }) {
+  return (
+    <Section title="Metadados">
+      <Fact
+        icon={Calendar}
+        label="Criado em"
+        value={formatDateTime(lancamento.created_at)}
+      />
+      <Fact
+        icon={Calendar}
+        label="Atualizado em"
+        value={formatDateTime(lancamento.updated_at)}
+      />
+    </Section>
+  );
+}
+
+function Footer({
+  lancamento,
+  onClose,
+  onNavigate,
+}: {
+  lancamento: Lancamento;
+  onClose: () => void;
+  onNavigate?: (l: Lancamento) => void;
+}) {
+  return (
+    <div className="px-6 py-4 border-t border-border bg-muted/30 flex items-center justify-between flex-wrap gap-2">
+      <Button variant="ghost" onClick={onClose}>
+        Fechar
+      </Button>
+      {onNavigate && (
+        <Button
+          variant="default"
+          size="sm"
+          onClick={() => onNavigate(lancamento)}
+        >
+          <ExternalLink className="w-4 h-4" /> Ir para tela específica
+        </Button>
+      )}
+    </div>
+  );
+}
+
+function Fact({
+  icon: Icon,
+  label,
+  value,
+  accent,
+}: {
+  icon: typeof DollarSign;
+  label: string;
+  value: React.ReactNode;
+  accent?: "ok" | "critical";
+}) {
+  const color =
+    accent === "ok"
+      ? "text-status-ok"
+      : accent === "critical"
+        ? "text-status-critical"
+        : "text-foreground";
+  return (
+    <div>
+      <p className="text-xs font-bold text-muted-foreground mb-1">{label}</p>
+      <div className={clsx("flex items-center gap-2 text-sm font-bold", color)}>
+        <Icon
+          className={clsx("w-4 h-4 shrink-0", accent ? color : "text-primary-600")}
+        />
+        <span className="truncate">{value || "—"}</span>
+      </div>
+    </div>
+  );
+}
+
+function Section({
+  title,
+  children,
+}: {
+  title: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <div>
+      <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground mb-2">
+        {title}
+      </h3>
+      <div className="grid grid-cols-2 gap-4">{children}</div>
+    </div>
+  );
+}
