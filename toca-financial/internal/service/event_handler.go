@@ -233,6 +233,35 @@ func resolveBrokerCommissionShares(bps []contracts.BrokerParticipation, totalCom
 	return out
 }
 
+// BrokerCommissionShare é a versão exportada de brokerCommissionShare
+// — consumida pelo FinancialPreviewService para projetar comissões
+// sem duplicar a resolução de percentage chain (override → default).
+type BrokerCommissionShare struct {
+	BrokerID   string
+	Role       string
+	Percentage float64
+	Amount     float64
+}
+
+// ResolveBrokerCommissionShares é a versão exportada de
+// resolveBrokerCommissionShares — delega para a função privada e
+// converte o resultado para o tipo público. Mesmo resultado, mesmas
+// regras de override/default; sem efeito colateral. Vide
+// FinancialPreviewService.appendCommissionPreview.
+func ResolveBrokerCommissionShares(bps []contracts.BrokerParticipation, totalCommission float64, rules []commission.Rule) []BrokerCommissionShare {
+	shares := resolveBrokerCommissionShares(bps, totalCommission, rules)
+	out := make([]BrokerCommissionShare, len(shares))
+	for i, s := range shares {
+		out[i] = BrokerCommissionShare{
+			BrokerID:   s.BrokerID,
+			Role:       s.Role,
+			Percentage: s.Percentage,
+			Amount:     s.Amount,
+		}
+	}
+	return out
+}
+
 // isSaleDealType accepts both English ("SALE") and Portuguese ("venda")
 // variants emitted by upstream services.
 func isSaleDealType(t string) bool {

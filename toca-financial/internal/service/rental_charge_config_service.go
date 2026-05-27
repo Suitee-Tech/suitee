@@ -249,6 +249,44 @@ func (s *RentalChargeConfigService) GetByContractID(ctx context.Context, tenantI
 	return s.repo.GetByContractID(ctx, tenantID, contractID)
 }
 
+// BuildChargesPreview produces, in memory, the exact list of charges that
+// would be created by CreateAndGenerateCharges for the given inputs — but
+// without persisting, without contacting the gateway, and without
+// touching the repository. Reused by FinancialPreviewService to render
+// the "Financeiro (Prévia)" tab in the esteira.
+//
+// Each returned *charge.Charge carries the same SourceEventID it would
+// receive in production (rental.<previewID>.first.r0 /
+// rental.<previewID>.month.<YYYY-MM>.r0) so the preview matches the
+// materialization 1:1 — useful for tests and for the UI to display a
+// stable identifier per row across re-renders.
+func (s *RentalChargeConfigService) BuildChargesPreview(
+	contractID, tenantID, tenantPartyID, ownerID, propertyID string,
+	startDate, endDate time.Time,
+	firstChargeDate time.Time,
+	firstChargeType rental_charge_config.FirstChargeType,
+	defaultDueDay int,
+	monthlyCents int64,
+	bundledItems []rental_charge_config.BundledItem,
+) ([]*charge.Charge, error) {
+	cfg := &rental_charge_config.RentalChargeConfig{
+		ID:              "preview",
+		TenantID:        tenantID,
+		PropertyID:      propertyID,
+		ContractID:      contractID,
+		TenantPartyID:   tenantPartyID,
+		OwnerID:         ownerID,
+		StartDate:       startDate,
+		EndDate:         endDate,
+		FirstChargeDate: firstChargeDate,
+		FirstChargeType: firstChargeType,
+		DefaultDueDay:   defaultDueDay,
+		MonthlyAmount:   monthlyCents,
+		BundledItems:    bundledItems,
+	}
+	return s.buildCharges(cfg)
+}
+
 func (s *RentalChargeConfigService) GenerateChargesByID(ctx context.Context, tenantID, configID string) (int, error) {
 	cfg, err := s.repo.GetByID(ctx, tenantID, configID)
 	if err != nil {

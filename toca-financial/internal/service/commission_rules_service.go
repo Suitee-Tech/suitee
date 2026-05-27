@@ -13,7 +13,7 @@ import (
 // CommissionRulesService combina o repo (overrides por tenant) com o
 // fallback de commission.DefaultPercentages. Consumido por:
 //   - commission_rules_handler (GET/PUT /commission-rules)
-//   - event_handler.resolveBrokerCommissionShares (substitui o
+//   - event_handler.ResolveBrokerCommissionShares (substitui o
 //     PercentageFor(nil, ...) hardcoded — fecha o TODO #420).
 type CommissionRulesService struct {
 	repo repository.TenantCommissionRulesRepository

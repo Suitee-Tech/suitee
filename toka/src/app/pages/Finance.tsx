@@ -49,6 +49,7 @@ import { clsx } from "clsx";
 import { toast } from "sonner";
 import { TransactionEditModal } from "../components/TransactionEditModal";
 import { NovaCobrancaModal } from "../components/NovaCobrancaModal";
+import { GatewayStatusBanner } from "../components/finance/GatewayStatusBanner";
 import { NovoRepasseModal } from "../components/NovoRepasseModal";
 import { MarkPaidModal } from "../components/MarkPaidModal";
 import { ExportReportModal, ExportConfig } from "../components/ExportReportModal";
@@ -2834,7 +2835,8 @@ export function Finance() {
  </div>
  </div>
 
- <div className="flex-1 p-6 lg:p-8">
+ <div className="flex-1 p-6 lg:p-8 space-y-4">
+ <GatewayStatusBanner />
  <AnimatePresence mode="wait">
  <motion.div
  key={activeModule}
