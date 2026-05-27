@@ -86,28 +86,29 @@ import { Button } from "../components/ui/button";
 import { useFocusMode } from "../context/FocusModeContext";
 import { Can } from "../../lib/permissions/Can";
 import { formatMoneyBR, parseMoneyBR } from "../utils/format";
+import {
+ normalizeStatus,
+ statusBadgeVariant,
+} from "../lib/lancamentos/status";
 
 const StatusBadge = ({ status, isVia }: { status: string, isVia?: string }) => {
- let bg = "bg-muted";
- let text = "text-muted-foreground";
- let border = "border-border";
+ // Fonte única: o util resolve UPPER do backend (PENDING/PAID/OVERDUE),
+ // os labels PT-BR do legado ('Pendente'/'Pago'/'Em Atraso'/'Concluído')
+ // e InvoiceStatus.* em um status canônico, e devolve os tokens do
+ // design system. Visualmente idêntico ao branch if/else anterior;
+ // qualquer extensão futura (parcial, processado, aprovado, cancelado)
+ // ganha estilo automaticamente.
+ const canonical = normalizeStatus("charge", status);
+ const variant = canonical ? statusBadgeVariant(canonical) : null;
+ const bg = variant?.bg ?? "bg-muted";
+ const text = variant?.text ?? "text-muted-foreground";
+ const border = variant?.border ?? "border-border";
+ // Mantém o conjunto de ícones original do Finance: clock para
+ // pendente, check para pago. Outros estados ficam sem ícone (vencido
+ // depende da cor crítica, cancelado é mudo).
  let icon = null;
-
- if (status === 'Pendente' || status === InvoiceStatus.ISSUED) {
- bg = "bg-status-warning-soft";
- text = "text-status-warning";
- border = "border-status-warning/30";
- icon = <Clock className="w-3 h-3 mr-1" />;
- } else if (status === 'Pago' || status === 'Concluído' || status === InvoiceStatus.PAID) {
- bg = "bg-status-ok-soft";
- text = "text-status-ok";
- border = "border-status-ok/30";
- icon = <CheckCircle2 className="w-3 h-3 mr-1" />;
- } else if (status === 'Em Atraso' || status === InvoiceStatus.OVERDUE) {
- bg = "bg-status-critical-soft";
- text = "text-status-critical";
- border = "border-status-critical/30";
- }
+ if (variant?.iconName === "clock") icon = <Clock className="w-3 h-3 mr-1" />;
+ else if (variant?.iconName === "check") icon = <CheckCircle2 className="w-3 h-3 mr-1" />;
 
  return (
  <div className="flex items-center gap-2">
