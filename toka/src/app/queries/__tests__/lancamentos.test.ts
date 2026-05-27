@@ -124,6 +124,30 @@ describe("applyFilters", () => {
       applyFilters(lancamentos, { search: "string-improvavel-de-existir" }),
     ).toEqual([]);
   });
+
+  it("filters by counterparty.id (deep link from CounterpartyLancamentosLink)", () => {
+    const out = applyFilters(lancamentos, {
+      counterparty: { id: "p-1" },
+    });
+    // both charges share tenant_party_id p-1; commission has broker_id b-1,
+    // transfer has owner_id o-1
+    expect(out.map((l) => l.id).sort()).toEqual(["ch-1", "ch-2"]);
+  });
+
+  it("filters by counterparty.id + kind narrows further", () => {
+    const out = applyFilters(lancamentos, {
+      counterparty: { id: "b-1", kind: "broker" },
+    });
+    expect(out).toHaveLength(1);
+    expect(out[0].kind).toBe("commission");
+  });
+
+  it("returns empty when counterparty.id matches but kind mismatch", () => {
+    const out = applyFilters(lancamentos, {
+      counterparty: { id: "p-1", kind: "owner" },
+    });
+    expect(out).toEqual([]);
+  });
 });
 
 describe("groupByKind", () => {
