@@ -4,6 +4,7 @@ import {
   Home,
   Crown,
   ChevronRight,
+  AlertTriangle,
 } from "lucide-react";
 import { clsx } from "clsx";
 
@@ -12,6 +13,10 @@ import {
   statusBadgeVariant,
   statusLabel,
 } from "../../lib/lancamentos/status";
+import {
+  computeDivergence,
+  describeDivergence,
+} from "../../lib/lancamentos/divergence";
 import type {
   Lancamento,
   LancamentoKind,
@@ -165,7 +170,7 @@ export function LancamentosTable({
                     </p>
                   </div>
                 </div>
-                <div className="mt-2">
+                <div className="mt-2 flex items-center gap-1.5 flex-wrap">
                   <span
                     className={clsx(
                       "inline-flex items-center px-2 py-0.5 rounded-md text-xs font-semibold border",
@@ -176,6 +181,7 @@ export function LancamentosTable({
                   >
                     {statusLabel(l.status)}
                   </span>
+                  <DivergenceBadge lancamento={l} />
                 </div>
               </button>
             </li>
@@ -242,16 +248,19 @@ function Row({
         {formatDate(l.due_at)}
       </td>
       <td className="px-4 py-3">
-        <span
-          className={clsx(
-            "inline-flex items-center px-2 py-0.5 rounded-md text-xs font-semibold border",
-            variant.bg,
-            variant.text,
-            variant.border,
-          )}
-        >
-          {statusLabel(l.status)}
-        </span>
+        <div className="flex items-center gap-1.5 flex-wrap">
+          <span
+            className={clsx(
+              "inline-flex items-center px-2 py-0.5 rounded-md text-xs font-semibold border",
+              variant.bg,
+              variant.text,
+              variant.border,
+            )}
+          >
+            {statusLabel(l.status)}
+          </span>
+          <DivergenceBadge lancamento={l} />
+        </div>
       </td>
       {extension !== undefined && (
         <td className="px-4 py-3 text-sm">{extension}</td>
@@ -276,6 +285,26 @@ function KindBadge({ kind }: { kind: LancamentoKind }) {
     >
       <Icon className="w-3 h-3" aria-hidden="true" />
       {meta.label}
+    </span>
+  );
+}
+
+function DivergenceBadge({ lancamento }: { lancamento: Lancamento }) {
+  // Render somente quando há divergência real. O click é absorvido
+  // (stopPropagation) para que clicar no badge não dispare o
+  // onSelect da row — o usuário vê a explicação no title sem
+  // perder o foco da tabela.
+  const info = computeDivergence(lancamento);
+  if (!info) return null;
+  const description = describeDivergence(info);
+  return (
+    <span
+      title={description}
+      onClick={(e) => e.stopPropagation()}
+      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-xs font-bold bg-status-critical-soft text-status-critical border border-status-critical/30"
+    >
+      <AlertTriangle className="w-3 h-3" aria-hidden="true" />
+      Divergente
     </span>
   );
 }

@@ -17,6 +17,7 @@ import {
 
 import { mapLancamentos } from "../lib/lancamentos/mappers";
 import type {
+  CounterpartyKind,
   Lancamento,
   LancamentoKind,
   LancamentoStatus,
@@ -49,6 +50,15 @@ export interface LancamentosFilters {
   /** Intervalo de data — compara contra due_at quando presente, senão created_at. */
   from?: string;
   to?: string;
+  /**
+   * Filtro de contraparte — usado pelo deep link do
+   * CounterpartyLancamentosLink (LeadDetails, Esteira, Partners).
+   * Compara `id` exato e, quando `kind` está presente, também o tipo.
+   */
+  counterparty?: {
+    kind?: CounterpartyKind;
+    id: string;
+  };
 }
 
 export interface UseLancamentosListResult {
@@ -148,7 +158,7 @@ export function applyFilters(
   lancamentos: Lancamento[],
   filters: LancamentosFilters,
 ): Lancamento[] {
-  const { search, kinds, statuses, from, to } = filters;
+  const { search, kinds, statuses, from, to, counterparty } = filters;
   const needle = search?.trim().toLowerCase();
   const kindSet = kinds && kinds.length > 0 ? new Set(kinds) : null;
   const statusSet =
@@ -159,6 +169,10 @@ export function applyFilters(
   return lancamentos.filter((l) => {
     if (kindSet && !kindSet.has(l.kind)) return false;
     if (statusSet && !statusSet.has(l.status)) return false;
+    if (counterparty?.id) {
+      if (l.counterparty.id !== counterparty.id) return false;
+      if (counterparty.kind && l.counterparty.kind !== counterparty.kind) return false;
+    }
     if (fromTime || toTime) {
       const refDate = l.due_at || l.created_at;
       const refTime = refDate ? Date.parse(refDate) : NaN;
