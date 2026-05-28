@@ -18,6 +18,7 @@ import { AnalysisTab } from "./esteira/AnalysisTab";
 import { ContractTab } from "./esteira/ContractTab";
 import { FinanceiroTab } from "./esteira/FinanceiroTab";
 import { ProposalSettingsDrawer } from "./esteira/ProposalSettingsDrawer";
+import { CounterpartyLancamentosLink } from "./lancamentos/CounterpartyLancamentosLink";
 import { DealPanelSkeleton, PanelError } from "./esteira/PanelPrimitives";
 import { dealQueryKey, fetchDeal } from "../queries/deals";
 import { contractsKeys, fetchContractsByDeal } from "../queries/contracts";
@@ -199,6 +200,17 @@ export function EsteiraDealDetails({ contract, onClose }: EsteiraDealDetailsProp
                       <Award className="w-3 h-3" />
                       Captador
                     </span>
+                  )}
+                  {/* Atalho para a Inbox de Lançamentos filtrada pelo cliente */}
+                  {/* deste deal. Usa o nome do cliente como search por não    */}
+                  {/* ter party_id direto exposto no Contract aqui — o termo   */}
+                  {/* bate contra counterparty.label de charges/commissions.    */}
+                  {contract.client && (
+                    <CounterpartyLancamentosLink
+                      counterpartyKind="tenant"
+                      searchTerm={contract.client}
+                      label="Lançamentos"
+                    />
                   )}
                 </p>
               </div>
