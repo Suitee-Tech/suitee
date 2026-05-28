@@ -18,9 +18,9 @@ const (
 // (condomínio, IPTU, taxa de administração or any tenant-defined custom
 // item). The total billed each month is MonthlyAmount + Σ enabled bundled
 // items; each appears as a charge.LineItem so the customer sees the
-// breakdown, while the gateway only sees the consolidated amount. For
-// variable utility costs (água, luz por consumo) use UtilityAccount in
-// VARIABLE_SEPARATE mode instead — those flow as separate charges.
+// breakdown on a single consolidated amount. For variable utility costs
+// (água, luz por consumo) use UtilityAccount in VARIABLE_SEPARATE mode
+// instead — those flow as separate charges.
 type BundledItem struct {
 	// Key identifies the bundle slot (well-known: condominio, iptu,
 	// admin_fee, seguro_fianca; or "custom" for user-defined items).
@@ -44,22 +44,15 @@ type RentalChargeConfig struct {
 	DefaultDueDay   int
 	MonthlyAmount   int64
 	FirstChargePaid bool
-	// AbacateMonthlyProductID is the shared Abacate Pay product backing every
-	// recurring monthly rent charge of this config.
-	AbacateMonthlyProductID string
-	// AbacateFirstProductID is the Abacate Pay product backing the (pro-rata)
-	// first rent charge.
-	AbacateFirstProductID string
-	// MonthlyProductRevision bumps when the rent is readjusted so a freshly
-	// created product gets a unique externalId.
+	// MonthlyProductRevision bumps when the rent is readjusted or bundled
+	// items change. It's a plain counter that flows into the source_event_id
+	// of regenerated charges so they don't collide on the unique index.
 	MonthlyProductRevision int
 	// BundledItems are fixed extras inlined into the monthly charge. Empty
 	// preserves the legacy behavior of a single "Aluguel + Encargos" line.
 	// When non-empty, the buildCharges path:
 	//   1. computes the monthly total as MonthlyAmount + Σ enabled items,
-	//   2. emits each charge with LineItems = [base, ...enabled items],
-	//   3. re-issues the Abacate Pay product on revision bump so the
-	//      checkout reflects the new total.
+	//   2. emits each charge with LineItems = [base, ...enabled items].
 	BundledItems []BundledItem `json:"bundled_items,omitempty"`
 	CreatedAt    time.Time
 	UpdatedAt    time.Time

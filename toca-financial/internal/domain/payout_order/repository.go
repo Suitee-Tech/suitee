@@ -19,7 +19,6 @@ type ListFilter struct {
 type Repository interface {
 	Create(ctx context.Context, order *PayoutOrder) error
 	GetByID(ctx context.Context, tenantID, id string) (*PayoutOrder, error)
-	GetByExternalID(ctx context.Context, externalID string) (*PayoutOrder, error)
 	List(ctx context.Context, tenantID string, filter ListFilter) ([]*PayoutOrder, int64, error)
 	ListByIDs(ctx context.Context, tenantID string, ids []string) ([]*PayoutOrder, error)
 	Update(ctx context.Context, order *PayoutOrder) error

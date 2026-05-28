@@ -34,8 +34,6 @@ export interface Charge {
  reminders_sent?: ChargeReminderEntry[];
  created_at: string;
  updated_at: string;
- payment_url?: string;
- payment_id?: string;
 }
 
 export interface ChargeReminderEntry {
@@ -57,6 +55,13 @@ export interface CreateChargeDTO {
  amount: number;
  due_date: string;
  discount?: number;
+ // Composição opcional: quando presente, o backend deriva o amount da soma
+ // dos itens (Σ amount_cents). O frontend ainda envia `amount` = Σ itens
+ // porque o binding `gt=0` continua valendo no campo amount.
+ line_items?: ChargeLineItem[];
+ // Vínculos opcionais com o pipeline comercial (cobrança avulsa de deal/lead).
+ deal_id?: string;
+ lead_id?: string;
 }
 
 export interface UpdateChargeDTO extends Partial<CreateChargeDTO> {

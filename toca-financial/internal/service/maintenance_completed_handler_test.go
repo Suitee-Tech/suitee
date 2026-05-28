@@ -17,7 +17,7 @@ import (
 func TestMaintenanceCompletedHandler_NoDiff_NoOp(t *testing.T) {
 	cRepo := &mockChargeRepo{}
 	txRepo := &mockTxRepo{}
-	cService := service.NewChargeService(cRepo, nil, nil)
+	cService := service.NewChargeService(cRepo, nil)
 	txService := service.NewTransactionService(txRepo)
 	handler := service.NewMaintenanceCompletedEventHandler(cService, cRepo, txService)
 
@@ -41,7 +41,7 @@ func TestMaintenanceCompletedHandler_NoDiff_NoOp(t *testing.T) {
 func TestMaintenanceCompletedHandler_NoPayerRole_NoOp(t *testing.T) {
 	cRepo := &mockChargeRepo{}
 	txRepo := &mockTxRepo{}
-	cService := service.NewChargeService(cRepo, nil, nil)
+	cService := service.NewChargeService(cRepo, nil)
 	txService := service.NewTransactionService(txRepo)
 	handler := service.NewMaintenanceCompletedEventHandler(cService, cRepo, txService)
 
@@ -75,7 +75,7 @@ func TestMaintenanceCompletedHandler_Overrun_CreatesDiffCharge(t *testing.T) {
 	}
 	cRepo := &mockChargeRepo{created: existing}
 	txRepo := &mockTxRepo{}
-	cService := service.NewChargeService(cRepo, nil, nil)
+	cService := service.NewChargeService(cRepo, nil)
 	txService := service.NewTransactionService(txRepo)
 	handler := service.NewMaintenanceCompletedEventHandler(cService, cRepo, txService)
 
@@ -115,7 +115,7 @@ func TestMaintenanceCompletedHandler_Underrun_PendingChargeGetsDiscount(t *testi
 	}
 	cRepo := &mockChargeRepo{created: existing}
 	txRepo := &mockTxRepo{}
-	cService := service.NewChargeService(cRepo, nil, nil)
+	cService := service.NewChargeService(cRepo, nil)
 	txService := service.NewTransactionService(txRepo)
 	handler := service.NewMaintenanceCompletedEventHandler(cService, cRepo, txService)
 
@@ -149,7 +149,7 @@ func TestMaintenanceCompletedHandler_Underrun_PaidChargeGetsCreditTransaction(t 
 	}
 	cRepo := &mockChargeRepo{created: existing}
 	txRepo := &mockTxRepo{}
-	cService := service.NewChargeService(cRepo, nil, nil)
+	cService := service.NewChargeService(cRepo, nil)
 	txService := service.NewTransactionService(txRepo)
 	handler := service.NewMaintenanceCompletedEventHandler(cService, cRepo, txService)
 

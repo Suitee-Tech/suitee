@@ -56,43 +56,10 @@ type Charge struct {
 	Discount       valueobjects.Money `json:"discount"`
 	TotalAmount    valueobjects.Money `json:"total_amount"`
 	DueDate        time.Time          `json:"due_date"`
-	PaymentURL     string             `json:"payment_url,omitempty"`
-	PaymentID      string             `json:"payment_id,omitempty"`
-	// AbacateCheckoutID is the Abacate Pay v2 checkout currently backing this charge.
-	AbacateCheckoutID string `json:"abacate_checkout_id,omitempty"`
-	// AbacateProductID is the ephemeral Abacate Pay product the checkout charges.
-	AbacateProductID string `json:"abacate_product_id,omitempty"`
-	// PaymentMethods restricts the checkout to specific methods ("PIX", "CARD").
-	// Empty offers every method Abacate Pay supports.
-	PaymentMethods []string `json:"payment_methods,omitempty"`
-	// MaxInstallments caps card installments (reserved; not yet sent to v2).
-	MaxInstallments int `json:"max_installments,omitempty"`
-	// CheckoutRevision counts how many times the checkout has been reissued.
-	CheckoutRevision int `json:"checkout_revision,omitempty"`
-	// PriorCheckoutIDs are superseded checkout ids, kept so a payment on an old
-	// link still reconciles to this charge.
-	PriorCheckoutIDs []string `json:"prior_checkout_ids,omitempty"`
-	// PaymentError records the last gateway failure for the UI to surface.
-	PaymentError  string              `json:"payment_error,omitempty"`
 	PaidAt        *time.Time          `json:"paid_at,omitempty"`
 	PaidAmount    *valueobjects.Money `json:"paid_amount,omitempty"`
 	PaymentMethod string              `json:"payment_method,omitempty"`
-	// PaymentExternalRef carries the PSP-side identifier captured at settlement
-	// time (e.g. Abacate Pay checkout id confirmed by the billing.paid webhook
-	// or by the reconciliation poller). Distinct from PaymentID, which is set
-	// at checkout-issue time and may be reissued; the external ref pins the
-	// transaction that actually paid. Persisted by MarkPaidWithLock so the
-	// CNAB remessa and operator UI can trace which PSP record settled the row.
-	PaymentExternalRef string `json:"payment_external_ref,omitempty"`
-	Status             Status `json:"status"`
-	// LastReconciledAt is the last time either the Abacate billing.paid
-	// webhook or the polling ChargeReconciliationService confirmed the
-	// state of this charge with Abacate Pay. Persisted in the dedicated
-	// last_reconciled_at column (migration 20260527120200) rather than the
-	// JSONB metadata so the polling selector can filter on it efficiently.
-	// json:"-" because the column is the source of truth — round-tripping
-	// it through metadata would create two copies that could drift.
-	LastReconciledAt *time.Time `json:"-"`
+	Status        Status              `json:"status"`
 	// RemindersSent is an append-only log of notification dispatches for this
 	// charge. Populated by ChargeService.Notify after a successful send. UI
 	// uses the count + last timestamp to badge the row and warn operators
@@ -112,8 +79,7 @@ type Charge struct {
 	// administração). When set, Σ LineItems.AmountCents must equal
 	// Amount.Cents(); enforced by ValidateLineItems. The frontend renders
 	// the breakdown so the customer sees "Aluguel R$ 2.500 + Condomínio
-	// R$ 800" on a single PIX/boleto, while the gateway only sees one
-	// Amount. Empty for charges that are not bundles.
+	// R$ 800" on a single charge. Empty for charges that are not bundles.
 	LineItems []LineItem `json:"line_items,omitempty"`
 	CreatedAt time.Time  `json:"created_at"`
 	UpdatedAt time.Time  `json:"updated_at"`

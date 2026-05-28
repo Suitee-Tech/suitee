@@ -1,4 +1,4 @@
-import { Search, X } from "lucide-react";
+import { AlertOctagon, Search, X } from "lucide-react";
 import { useId } from "react";
 
 import { Button } from "../ui/button";
@@ -42,6 +42,7 @@ export function LancamentosFilters({
     Boolean(value.search) ||
     Boolean(value.from) ||
     Boolean(value.to) ||
+    Boolean(value.divergentOnly) ||
     (value.statuses && value.statuses.length > 0);
 
   const update = (patch: Partial<FiltersState>) => {
@@ -132,6 +133,20 @@ export function LancamentosFilters({
             </button>
           );
         })}
+        <span className="mx-1 h-4 w-px bg-border" aria-hidden="true" />
+        <button
+          type="button"
+          onClick={() => update({ divergentOnly: !value.divergentOnly })}
+          aria-pressed={Boolean(value.divergentOnly)}
+          className={
+            value.divergentOnly
+              ? "inline-flex items-center gap-1 px-3 py-1 rounded-full text-xs font-semibold border bg-status-warning text-status-warning-foreground border-status-warning"
+              : "inline-flex items-center gap-1 px-3 py-1 rounded-full text-xs font-semibold border bg-background text-status-warning border-status-warning/40 hover:border-status-warning"
+          }
+          title="Mostrar apenas lançamentos em divergência (precisam de conciliação)"
+        >
+          <AlertOctagon className="w-3.5 h-3.5" /> Em divergência
+        </button>
         {hasAny && (
           <Button
             type="button"
@@ -144,6 +159,7 @@ export function LancamentosFilters({
                 from: undefined,
                 to: undefined,
                 statuses: [],
+                divergentOnly: undefined,
                 kinds: value.kinds,
               })
             }

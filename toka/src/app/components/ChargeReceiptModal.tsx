@@ -283,9 +283,6 @@ export function ChargeReceiptModal({
                 {charge.paid_amount !== undefined && (
                   <KeyValue label="Valor pago" value={formatMoneyBR(charge.paid_amount)} />
                 )}
-                {charge.payment_id && (
-                  <KeyValue label="Comprovante" value={charge.payment_id.slice(0, 16).toUpperCase()} />
-                )}
               </div>
             </>
           )}

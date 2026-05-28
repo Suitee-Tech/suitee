@@ -53,7 +53,6 @@ export function chargeToLancamento(charge: Charge): ChargeLancamento {
     updated_at: charge.updated_at,
     kind_data: {
       payment_method: charge.payment_method,
-      payment_url: charge.payment_url,
       late_fee: charge.late_fee,
       interest: charge.interest,
       discount: charge.discount,

@@ -59,6 +59,13 @@ export interface LancamentosFilters {
     kind?: CounterpartyKind;
     id: string;
   };
+  /**
+   * Quando `true`, mantém apenas lançamentos com
+   * `timeline_summary.divergence_flag === true` — usado pelo toggle
+   * "Em divergência" da Inbox para isolar itens que precisam de
+   * conciliação (pago sem comprovante, valor divergente, etc.).
+   */
+  divergentOnly?: boolean;
 }
 
 export interface UseLancamentosListResult {
@@ -158,7 +165,7 @@ export function applyFilters(
   lancamentos: Lancamento[],
   filters: LancamentosFilters,
 ): Lancamento[] {
-  const { search, kinds, statuses, from, to, counterparty } = filters;
+  const { search, kinds, statuses, from, to, counterparty, divergentOnly } = filters;
   const needle = search?.trim().toLowerCase();
   const kindSet = kinds && kinds.length > 0 ? new Set(kinds) : null;
   const statusSet =
@@ -169,6 +176,7 @@ export function applyFilters(
   return lancamentos.filter((l) => {
     if (kindSet && !kindSet.has(l.kind)) return false;
     if (statusSet && !statusSet.has(l.status)) return false;
+    if (divergentOnly && !l.timeline_summary.divergence_flag) return false;
     if (counterparty?.id) {
       if (l.counterparty.id !== counterparty.id) return false;
       if (counterparty.kind && l.counterparty.kind !== counterparty.kind) return false;
