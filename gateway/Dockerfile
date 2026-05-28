@@ -26,7 +26,7 @@ RUN --mount=type=cache,target=/go/pkg/mod \
     go mod tidy && \
     CGO_ENABLED=0 GOOS=linux go build \
     -ldflags="-w -s" \
-    -o /server ./cmd/server
+    -o /server ./cmd/gateway
 
 # Runtime stage - minimal scratch image for true minimal size
 FROM alpine:latest
