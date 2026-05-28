@@ -45,6 +45,7 @@ import { ChargeReceiptModal } from "../components/ChargeReceiptModal";
 import { Receipt, MoreHorizontal, Send, XCircle, QrCode } from "lucide-react";
 import { useCRM, Transaction } from "../context/CRMContext";
 import { ContractStatus } from "../types";
+import { formatPropertyAddress } from "../data";
 import { clsx } from "clsx";
 import { toast } from "sonner";
 import { TransactionEditModal } from "../components/TransactionEditModal";
@@ -338,8 +339,11 @@ export function Finance() {
  const handleChargeAction = useCallback(async (action: 'pay' | 'edit' | 'cancel' | 'notify' | 'receipt' | 'qr', charge: Charge) => {
  switch (action) {
    case 'pay':
-     setMarkingPaidChargeId(charge.id);
-     setMarkPaidForm({ payment_method: 'pix', paid_amount: charge.total_amount });
+     // Estado renomeado num refactor anterior (markingPaidChargeId/markPaidForm
+     // → markingPaid { chargeId, defaultAmount }) sem atualizar este handler.
+     // O MarkPaidModal gerencia o próprio form internamente; só precisamos
+     // passar o chargeId e o defaultAmount inicial.
+     setMarkingPaid({ chargeId: charge.id, defaultAmount: charge.total_amount });
      break;
    case 'edit':
      setEditingChargeId(charge.id);
@@ -3219,9 +3223,18 @@ export function Finance() {
      <ChargeDetailDrawer
        charge={live ?? null}
        contract={contract ? { id: contract.id, property_title: contract.property_title, client: contract.client } : undefined}
-       propertyLabel={property?.title || property?.address}
+       propertyLabel={
+         // property.address é um objeto PropertyAddress — usar o formatter
+         // dedicado em vez de passar o objeto cru ao drawer.
+         property?.title ||
+         (property?.address ? formatPropertyAddress(property.address) : undefined)
+       }
        tenantLabel={contract?.client}
-       ownerLabel={property?.owners?.[0]?.name || property?.owners?.[0]?.id}
+       // OwnerRef no PropertyDTO atual tem apenas { id, type, percentage?, since? }
+       // — sem `.name`. Mostrar o id é melhor que quebrar a UI; a resolução
+       // por nome via partyService fica como follow-up quando houver lookup
+       // disponível neste contexto.
+       ownerLabel={property?.owners?.[0]?.id}
        onClose={() => setSelectedChargeId(null)}
        onAction={(action, charge) => {
          // Fecha o drawer ao despachar ação que abre outro modal — evita
