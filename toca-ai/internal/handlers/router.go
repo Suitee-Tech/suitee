@@ -1,4 +1,4 @@
-package routes
+package handlers
 
 import (
 	"net/http"
@@ -12,10 +12,9 @@ import (
 	"github.com/oginoino/toca/pkg/logger"
 	"github.com/oginoino/toca/pkg/metrics"
 	"github.com/oginoino/toca/pkg/validation"
-	"github.com/oginoino/toca/toca-ai/internal/api/v1/handlers"
 )
 
-func SetupRouter(cfg config.BaseConfig, chatHandler *handlers.ChatHandler, convHandler *handlers.ConversationHandler, suggestionsHandler *handlers.SuggestionsHandler) *gin.Engine {
+func SetupRouter(cfg config.BaseConfig, chatHandler *ChatHandler, convHandler *ConversationHandler, suggestionsHandler *SuggestionsHandler) *gin.Engine {
 	if err := pkgauth.InitJWKS(cfg.JWT.SupabaseJWKSURL); err != nil {
 		logger.Error("Failed to initialize JWKS", map[string]interface{}{"error": err.Error()})
 	}

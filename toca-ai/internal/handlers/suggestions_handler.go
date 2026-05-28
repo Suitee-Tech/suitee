@@ -10,7 +10,7 @@ import (
 	"github.com/gin-gonic/gin"
 	appCtx "github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/response"
-	"github.com/oginoino/toca/toca-ai/internal/service"
+	"github.com/oginoino/toca/toca-ai/internal/services"
 )
 
 type Suggestion struct {
@@ -19,8 +19,8 @@ type Suggestion struct {
 }
 
 type SuggestionsHandler struct {
-	deepseek *service.DeepseekClient
-	mcp      *service.MCPClient
+	deepseek *services.DeepseekClient
+	mcp      *services.MCPClient
 	cache    *suggestionsCache
 }
 
@@ -38,7 +38,7 @@ func newSuggestionsCache() *suggestionsCache {
 	return &suggestionsCache{m: map[string]suggestionsCacheEntry{}}
 }
 
-func NewSuggestionsHandler(deepseek *service.DeepseekClient, mcp *service.MCPClient) *SuggestionsHandler {
+func NewSuggestionsHandler(deepseek *services.DeepseekClient, mcp *services.MCPClient) *SuggestionsHandler {
 	return &SuggestionsHandler{
 		deepseek: deepseek,
 		mcp:      mcp,
@@ -70,7 +70,7 @@ func (h *SuggestionsHandler) Suggestions(c *gin.Context) {
 		return
 	}
 
-	tools := []service.DeepseekTool{}
+	tools := []services.DeepseekTool{}
 	if h.mcp != nil && authToken != "" {
 		session, err := h.mcp.Connect(ctx, tenantID, authToken)
 		if err == nil {
@@ -120,7 +120,7 @@ func (h *SuggestionsHandler) generateSuggestions(
 	screenPath string,
 	role string,
 	permission string,
-	tools []service.DeepseekTool,
+	tools []services.DeepseekTool,
 ) ([]Suggestion, error) {
 	var toolLines []string
 	for _, t := range tools {
@@ -136,7 +136,7 @@ func (h *SuggestionsHandler) generateSuggestions(
 		toolText = "Ferramentas disponíveis:\n" + strings.Join(toolLines, "\n")
 	}
 
-	system := service.DeepseekMessage{
+	system := services.DeepseekMessage{
 		Role: "system",
 		Content: "Você gera sugestões curtas e acionáveis para a Suitee Intelligence.\n" +
 			"Retorne somente um JSON válido no formato:\n" +
@@ -146,7 +146,7 @@ func (h *SuggestionsHandler) generateSuggestions(
 			"- label curto (2-4 palavras).\n" +
 			"- prompt em pt-BR, sem emojis, sem cumprimentos.\n",
 	}
-	user := service.DeepseekMessage{
+	user := services.DeepseekMessage{
 		Role: "user",
 		Content: "Tela: " + screenLabel + "\nPath: " + strings.TrimSpace(screenPath) + "\n" +
 			"Contexto de usuário:\n" +
@@ -161,15 +161,12 @@ func (h *SuggestionsHandler) generateSuggestions(
 			"- Cada prompt deve ser uma instrução direta e específica (ex.: listar/filtrar/analisar/comparar/atualizar).\n",
 	}
 
-	msg, _, err := h.deepseek.ChatNoTools(ctx, []service.DeepseekMessage{system, user}, 220)
+	msg, _, err := h.deepseek.ChatNoTools(ctx, []services.DeepseekMessage{system, user}, 220)
 	if err != nil {
 		return nil, err
 	}
 
 	raw := strings.TrimSpace(msg.Content)
-	// strings.Trim takes a cutset (set of chars), so passing "```" was equivalent
-	// to "`" — but the intent is to strip a code-fence wrapper, so we use
-	// TrimPrefix/TrimSuffix instead and then drop a remaining "```" pair.
 	raw = strings.TrimPrefix(raw, "```")
 	raw = strings.TrimSuffix(raw, "```")
 	raw = strings.TrimSpace(raw)
