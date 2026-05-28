@@ -98,6 +98,10 @@ export interface CommissionKindData {
   participant_id: string;
   split_origin: "modelo" | "legado" | "desconhecido";
   cancelled_at?: string;
+  /** URL do comprovante de pagamento — necessário para auditoria quando
+   *  o status é `pago`. Sua ausência dispara divergência (regra Fase 4
+   *  extension). */
+  proof_url?: string;
 }
 
 export interface TransferKindData {
