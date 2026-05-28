@@ -18,16 +18,31 @@ import { Button } from './ui/button';
 
 type Mode = 'create' | 'edit';
 
-interface NovaCobrancaModalProps {
- mode?: Mode;
+interface CommonProps {
  // Quando mode='edit', initial contém o snapshot da cobrança a editar.
  // O contrato/tenant/owner/property são tratados como imutáveis no edit
  // (mudar contraparte equivale a outra cobrança — cancele e crie outra).
  initial?: Partial<CreateChargeDTO> & { id?: string; status?: string };
  onClose: () => void;
- onSave: (data: CreateChargeDTO | UpdateChargeDTO, id?: string) => Promise<void>;
  contracts: any[];
 }
+
+// Discriminated union por `mode` — TS narrow garante que o caller de
+// create recebe `(data: CreateChargeDTO) => Promise<void>` e o caller
+// de edit recebe `(data: UpdateChargeDTO, id: string) => Promise<void>`.
+// Elimina o cast `as CreateChargeDTO`/`as any` que os call sites
+// precisavam quando a assinatura era a união solta.
+interface CreateProps extends CommonProps {
+ mode?: 'create';
+ onSave: (data: CreateChargeDTO) => Promise<void>;
+}
+interface EditProps extends CommonProps {
+ mode: 'edit';
+ onSave: (data: UpdateChargeDTO, id: string) => Promise<void>;
+ initial: Partial<CreateChargeDTO> & { id: string; status?: string };
+}
+
+type NovaCobrancaModalProps = CreateProps | EditProps;
 
 // Today as YYYY-MM for the reference month default. Mantém o reference_month
 // alinhado ao mês atual quando o operador não preenche — evita rejeição do
@@ -38,8 +53,9 @@ const defaultReferenceMonth = () => {
  return `${d.getFullYear()}-${month}`;
 };
 
-export function NovaCobrancaModal({ mode = 'create', initial, onClose, onSave, contracts }: NovaCobrancaModalProps) {
- const isEdit = mode === 'edit';
+export function NovaCobrancaModal(props: NovaCobrancaModalProps) {
+ const { initial, onClose, contracts } = props;
+ const isEdit = props.mode === 'edit';
  // Properties são necessárias para resolver o owner_id (proprietário) que o
  // backend exige no POST /charges. Pegamos via context em vez de prop pra
  // manter a assinatura compatível com o uso atual em Finance.tsx.
@@ -134,7 +150,7 @@ export function NovaCobrancaModal({ mode = 'create', initial, onClose, onSave, c
  }
  setSaving(true);
  try {
-   if (isEdit) {
+   if (props.mode === 'edit') {
      // Edit: enviamos apenas o subset mutável. Contrato/partes são imutáveis;
      // o backend Update aceita description/type/amount/dueDate/discount/etc.
      const payload: UpdateChargeDTO = {
@@ -145,7 +161,7 @@ export function NovaCobrancaModal({ mode = 'create', initial, onClose, onSave, c
        due_date: form.due_date,
        discount: form.discount,
      };
-     await onSave(payload, initial?.id);
+     await props.onSave(payload, props.initial.id);
    } else {
      const payload: CreateChargeDTO = {
        contract_id: form.contract_id!,
@@ -162,7 +178,7 @@ export function NovaCobrancaModal({ mode = 'create', initial, onClose, onSave, c
        due_date: form.due_date!,
        discount: form.discount,
      };
-     await onSave(payload);
+     await props.onSave(payload);
    }
    onClose();
  } catch (err) {
