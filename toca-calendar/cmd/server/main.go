@@ -16,9 +16,9 @@ import (
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/health"
 	pkgmw "github.com/oginoino/toca/pkg/middleware"
-	"github.com/oginoino/toca/toca-calendar/internal/api/v1/routes"
-	"github.com/oginoino/toca/toca-calendar/internal/repository"
-	"github.com/oginoino/toca/toca-calendar/internal/service"
+	"github.com/oginoino/toca/toca-calendar/internal/handlers"
+	"github.com/oginoino/toca/toca-calendar/internal/repositories"
+	"github.com/oginoino/toca/toca-calendar/internal/services"
 )
 
 func main() {
@@ -41,7 +41,7 @@ func main() {
 	log.Printf("Connected to Postgres database: %s", cfg.Database.Name)
 
 	// Setup repositories
-	apptRepo := repository.NewAppointmentPostgresRepository(pgDB)
+	apptRepo := repositories.NewAppointmentPostgresRepository(pgDB)
 
 	// Setup optional event bus
 	var eventBus events.EventBus
@@ -58,10 +58,10 @@ func main() {
 	}
 
 	// Setup services
-	apptService := service.NewAppointmentService(apptRepo, eventBus)
+	apptService := services.NewAppointmentService(apptRepo, eventBus)
 
 	// Setup Router
-	r := routes.SetupRouter(cfg, apptService)
+	r := handlers.SetupRouter(cfg, apptService)
 	r.Use(pkgmw.RequestID())
 	r.Use(tracing.Middleware("toca-calendar"))
 	r.Use(pkgmw.RequestTimeout(0))
