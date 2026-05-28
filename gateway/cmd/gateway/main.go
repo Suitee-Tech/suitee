@@ -3,16 +3,14 @@ package main
 import (
 	"context"
 	"log"
-	"net/http"
-	"net/http/httputil"
-	"net/url"
-	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
 	gwconfig "github.com/oginoino/toca/gateway/internal/config"
+	"github.com/oginoino/toca/gateway/internal/handlers"
 	gwmiddleware "github.com/oginoino/toca/gateway/internal/middleware"
 	"github.com/oginoino/toca/gateway/internal/repositories"
+	"github.com/oginoino/toca/gateway/internal/services/proxy"
 	pkgconfig "github.com/oginoino/toca/pkg/config"
 	"github.com/oginoino/toca/pkg/health"
 	"github.com/oginoino/toca/pkg/metrics"
@@ -50,8 +48,6 @@ func main() {
 	}
 	health.RegisterDeepGin(r, "gateway", deep)
 
-	r.GET("/metrics", metrics.Handler())
-
 	origins, err := gwmiddleware.AllowedCORSOrigins(cfg.AppEnv, cfg.AppMode, cfg.CORSAllowedOrigins, cfg.FrontendCORSURL)
 	if err != nil {
 		log.Fatalf("%s", err.Error())
@@ -71,166 +67,21 @@ func main() {
 	rateLimiter := gwmiddleware.NewIPRateLimiter()
 	r.Use(rateLimiter.Middleware())
 
-	r.Any("/portal", reverseProxy(cfg.FrontendURL))
-	r.Any("/portal/*path", reverseProxy(cfg.FrontendURL))
-	r.Any("/assets/*path", reverseProxy(cfg.FrontendURL))
+	pxy := proxy.New()
 
-	r.Any("/api/v1/auth", reverseProxy(cfg.AuthServiceURL))
-	r.Any("/api/v1/auth/*path", reverseProxy(cfg.AuthServiceURL))
-	r.Any("/api/v1/companies", reverseProxy(cfg.AuthServiceURL))
-	r.Any("/api/v1/companies/*path", reverseProxy(cfg.AuthServiceURL))
-	r.Any("/api/v1/settings", reverseProxy(cfg.AuthServiceURL))
-	r.Any("/api/v1/settings/*path", reverseProxy(cfg.AuthServiceURL))
-	r.Any("/api/v1/lgpd", reverseProxy(cfg.AuthServiceURL))
-	r.Any("/api/v1/lgpd/*path", reverseProxy(cfg.AuthServiceURL))
-	r.Any("/api/v1/audit-trail", reverseProxy(cfg.AuthServiceURL))
-	r.Any("/api/v1/audit-trail/*path", reverseProxy(cfg.AuthServiceURL))
-
-	r.Any("/api/v1/commissions", reverseProxy(cfg.FinancialServiceURL))
-	r.Any("/api/v1/commissions/*path", reverseProxy(cfg.FinancialServiceURL))
-	r.Any("/api/v1/invoices", reverseProxy(cfg.FinancialServiceURL))
-	r.Any("/api/v1/invoices/*path", reverseProxy(cfg.FinancialServiceURL))
-	r.Any("/api/v1/transactions", reverseProxy(cfg.FinancialServiceURL))
-	r.Any("/api/v1/transactions/*path", reverseProxy(cfg.FinancialServiceURL))
-	r.Any("/api/v1/charges", reverseProxy(cfg.FinancialServiceURL))
-	r.Any("/api/v1/charges/*path", reverseProxy(cfg.FinancialServiceURL))
-	r.Any("/api/v1/rental-charge-configs", reverseProxy(cfg.FinancialServiceURL))
-	r.Any("/api/v1/rental-charge-configs/*path", reverseProxy(cfg.FinancialServiceURL))
-	r.Any("/api/v1/rentals", reverseProxy(cfg.FinancialServiceURL))
-	r.Any("/api/v1/rentals/*path", reverseProxy(cfg.FinancialServiceURL))
-	r.Any("/api/v1/transfers", reverseProxy(cfg.FinancialServiceURL))
-	r.Any("/api/v1/transfers/*path", reverseProxy(cfg.FinancialServiceURL))
-	r.Any("/api/v1/collections", reverseProxy(cfg.FinancialServiceURL))
-	r.Any("/api/v1/collections/*path", reverseProxy(cfg.FinancialServiceURL))
-	r.Any("/api/v1/delinquency", reverseProxy(cfg.FinancialServiceURL))
-	r.Any("/api/v1/delinquency/*path", reverseProxy(cfg.FinancialServiceURL))
-	r.Any("/api/v1/payments", reverseProxy(cfg.FinancialServiceURL))
-	r.Any("/api/v1/payments/*path", reverseProxy(cfg.FinancialServiceURL))
-	r.Any("/api/v1/webhooks", reverseProxy(cfg.FinancialServiceURL))
-	r.Any("/api/v1/webhooks/*path", reverseProxy(cfg.FinancialServiceURL))
-	r.Any("/api/v1/fiscal", reverseProxy(cfg.FinancialServiceURL))
-	r.Any("/api/v1/fiscal/*path", reverseProxy(cfg.FinancialServiceURL))
-	r.Any("/api/v1/reminder-rules", reverseProxy(cfg.FinancialServiceURL))
-	r.Any("/api/v1/reminder-rules/*path", reverseProxy(cfg.FinancialServiceURL))
-	r.Any("/api/v1/sale-billing-plans", reverseProxy(cfg.FinancialServiceURL))
-	r.Any("/api/v1/sale-billing-plans/*path", reverseProxy(cfg.FinancialServiceURL))
-	r.Any("/api/v1/payout-orders", reverseProxy(cfg.FinancialServiceURL))
-	r.Any("/api/v1/payout-orders/*path", reverseProxy(cfg.FinancialServiceURL))
-	r.Any("/api/v1/utility-accounts", reverseProxy(cfg.FinancialServiceURL))
-	r.Any("/api/v1/utility-accounts/*path", reverseProxy(cfg.FinancialServiceURL))
-	r.Any("/api/v1/withdrawals", reverseProxy(cfg.FinancialServiceURL))
-	r.Any("/api/v1/withdrawals/*path", reverseProxy(cfg.FinancialServiceURL))
-	r.Any("/api/v1/reports", reverseProxy(cfg.FinancialServiceURL))
-	r.Any("/api/v1/reports/*path", reverseProxy(cfg.FinancialServiceURL))
-	r.Any("/api/v1/platform-subscription", reverseProxy(cfg.FinancialServiceURL))
-	r.Any("/api/v1/platform-subscription/*path", reverseProxy(cfg.FinancialServiceURL))
-	r.Any("/api/v1/financial-settings", reverseProxy(cfg.FinancialServiceURL))
-	r.Any("/api/v1/financial-settings/*path", reverseProxy(cfg.FinancialServiceURL))
-	r.Any("/api/v1/commission-rules", reverseProxy(cfg.FinancialServiceURL))
-	r.Any("/api/v1/commission-rules/*path", reverseProxy(cfg.FinancialServiceURL))
-	r.Any("/api/v1/proofs", reverseProxy(cfg.FinancialServiceURL))
-	r.Any("/api/v1/owner-statements", reverseProxy(cfg.FinancialServiceURL))
-	r.Any("/api/v1/owner-statements/*path", reverseProxy(cfg.FinancialServiceURL))
-
-	r.Any("/api/v1/leads", reverseProxy(cfg.CRMServiceURL))
-	r.Any("/api/v1/leads/*path", reverseProxy(cfg.CRMServiceURL))
-	r.Any("/api/v1/brokers", reverseProxy(cfg.CRMServiceURL))
-	r.Any("/api/v1/brokers/*path", reverseProxy(cfg.CRMServiceURL))
-	r.Any("/api/v1/customers", reverseProxy(cfg.CRMServiceURL))
-	r.Any("/api/v1/customers/*path", reverseProxy(cfg.CRMServiceURL))
-	r.Any("/api/v1/exports", reverseProxy(cfg.CRMServiceURL))
-	r.Any("/api/v1/exports/*path", reverseProxy(cfg.CRMServiceURL))
-
-	r.Any("/api/v1/deals", reverseProxy(cfg.DealServiceURL))
-	r.Any("/api/v1/deals/*path", reverseProxy(cfg.DealServiceURL))
-	r.Any("/api/v1/contracts", reverseProxy(cfg.DealServiceURL))
-	r.Any("/api/v1/contracts/*path", reverseProxy(cfg.DealServiceURL))
-	r.Any("/api/v1/deal/internal", reverseProxy(cfg.DealServiceURL))
-	r.Any("/api/v1/deal/internal/*path", reverseProxy(cfg.DealServiceURL))
-	r.Any("/api/v1/contract-templates", reverseProxy(cfg.DealServiceURL))
-	r.Any("/api/v1/contract-templates/*path", reverseProxy(cfg.DealServiceURL))
-	r.Any("/api/v1/documents", reverseProxy(cfg.DealServiceURL))
-	r.Any("/api/v1/documents/*path", reverseProxy(cfg.DealServiceURL))
-	r.Any("/api/v1/portal", reverseProxy(cfg.DealServiceURL))
-	r.Any("/api/v1/portal/*path", reverseProxy(cfg.DealServiceURL))
-
-	clientPortalRouter := func(c *gin.Context) {
-		path := c.Param("path")
-		switch {
-		case strings.HasPrefix(path, "/rentals"),
-			strings.HasPrefix(path, "/transfers"),
-			strings.HasPrefix(path, "/charges"),
-			strings.HasPrefix(path, "/informes"),
-			strings.HasPrefix(path, "/owner-statements"):
-			reverseProxy(cfg.FinancialServiceURL)(c)
-			return
-		}
-		reverseProxy(cfg.DealServiceURL)(c)
-	}
-	r.Any("/api/v1/client-portal", reverseProxy(cfg.DealServiceURL))
-	r.Any("/api/v1/client-portal/*path", clientPortalRouter)
-
-	r.Any("/api/v1/messages", reverseProxy(cfg.CommServiceURL))
-	r.Any("/api/v1/messages/*path", reverseProxy(cfg.CommServiceURL))
-	r.Any("/api/v1/channels", reverseProxy(cfg.CommServiceURL))
-	r.Any("/api/v1/channels/*path", reverseProxy(cfg.CommServiceURL))
-	r.Any("/api/v1/templates", reverseProxy(cfg.CommServiceURL))
-	r.Any("/api/v1/templates/*path", reverseProxy(cfg.CommServiceURL))
-	r.Any("/api/v1/metrics", reverseProxy(cfg.CommServiceURL))
-	r.Any("/api/v1/metrics/*path", reverseProxy(cfg.CommServiceURL))
-	r.Any("/api/v1/notifications", reverseProxy(cfg.CommServiceURL))
-	r.Any("/api/v1/notifications/*path", reverseProxy(cfg.CommServiceURL))
-	r.Any("/api/v1/ws", reverseProxy(cfg.CommServiceURL))
-	r.Any("/uploads/*path", reverseProxy(cfg.CommServiceURL))
-
-	r.Any("/api/v1/maintenance", reverseProxy(cfg.OpsServiceURL))
-	r.Any("/api/v1/maintenance/*path", reverseProxy(cfg.OpsServiceURL))
-	r.Any("/api/v1/tickets", reverseProxy(cfg.OpsServiceURL))
-	r.Any("/api/v1/tickets/*path", reverseProxy(cfg.OpsServiceURL))
-	r.Any("/api/v1/keys", reverseProxy(cfg.OpsServiceURL))
-	r.Any("/api/v1/keys/*path", reverseProxy(cfg.OpsServiceURL))
-	r.Any("/api/v1/inspections", reverseProxy(cfg.OpsServiceURL))
-	r.Any("/api/v1/inspections/*path", reverseProxy(cfg.OpsServiceURL))
-
-	r.Any("/api/v1/appointments", reverseProxy(cfg.CalendarServiceURL))
-	r.Any("/api/v1/appointments/*path", reverseProxy(cfg.CalendarServiceURL))
-
-	r.Any("/api/v1/portals", reverseProxy(cfg.PortalServiceURL))
-	r.Any("/api/v1/portals/*path", reverseProxy(cfg.PortalServiceURL))
-	r.Any("/api/v1/integrations", reverseProxy(cfg.PortalServiceURL))
-	r.Any("/api/v1/integrations/*path", reverseProxy(cfg.PortalServiceURL))
-	r.Any("/api/v1/portal-stats", reverseProxy(cfg.PortalServiceURL))
-	r.Any("/api/v1/portal-stats/*path", reverseProxy(cfg.PortalServiceURL))
-
-	r.Any("/api/v1/ai/chat", streamingReverseProxy(cfg.AIServiceURL))
-	r.Any("/api/v1/ai/conversations", reverseProxy(cfg.AIServiceURL))
-	r.Any("/api/v1/ai/conversations/*path", reverseProxy(cfg.AIServiceURL))
-	r.Any("/api/v1/ai/suggestions", reverseProxy(cfg.AIServiceURL))
-	r.Any("/api/v1/ai/health", reverseProxy(cfg.AIServiceURL))
-	r.Any("/api/v1/ai/tools", reverseProxy(cfg.AIServiceURL))
-
-	r.Any("/api/v1/signature", reverseProxy(cfg.SignatureServiceURL))
-	r.Any("/api/v1/signature/*path", reverseProxy(cfg.SignatureServiceURL))
-	r.Any("/webhooks/clicksign", reverseProxy(cfg.SignatureServiceURL))
-
-	r.Any("/api/v1/properties", reverseProxy(cfg.CoreServiceURL))
-	r.Any("/api/v1/properties/*path", reverseProxy(cfg.CoreServiceURL))
-	r.Any("/api/v1/captacao", reverseProxy(cfg.CoreServiceURL))
-	r.Any("/api/v1/captacao/*path", reverseProxy(cfg.CoreServiceURL))
-	r.Any("/api/v1/partnerships", reverseProxy(cfg.CoreServiceURL))
-	r.Any("/api/v1/partnerships/*path", reverseProxy(cfg.CoreServiceURL))
-	r.Any("/api/v1/company-settings", reverseProxy(cfg.CoreServiceURL))
-	r.Any("/api/v1/company-settings/*path", reverseProxy(cfg.CoreServiceURL))
-	r.Any("/api/v1/me/permissions", reverseProxy(cfg.CoreServiceURL))
-	r.Any("/api/v1/me/permissions/*path", reverseProxy(cfg.CoreServiceURL))
-	r.Any("/api/v1/health", reverseProxy(cfg.CoreServiceURL))
-
-	r.Any("/health", func(c *gin.Context) {
-		c.JSON(http.StatusOK, gin.H{
-			"status":  "ok",
-			"service": "gateway",
-		})
-	})
+	handlers.RegisterInfra(r)
+	handlers.RegisterFrontend(r, cfg, pxy)
+	handlers.RegisterAuth(r, cfg, pxy)
+	handlers.RegisterFinancial(r, cfg, pxy)
+	handlers.RegisterCRM(r, cfg, pxy)
+	handlers.RegisterDeal(r, cfg, pxy)
+	handlers.RegisterComm(r, cfg, pxy)
+	handlers.RegisterOps(r, cfg, pxy)
+	handlers.RegisterCalendar(r, cfg, pxy)
+	handlers.RegisterPortal(r, cfg, pxy)
+	handlers.RegisterAI(r, cfg, pxy)
+	handlers.RegisterSignature(r, cfg, pxy)
+	handlers.RegisterCore(r, cfg, pxy)
 
 	log.Printf("Gateway running on port %s", cfg.Port)
 	log.Printf("Auth Service: %s", cfg.AuthServiceURL)
@@ -247,62 +98,5 @@ func main() {
 
 	if err := r.Run(":" + cfg.Port); err != nil {
 		panic(err)
-	}
-}
-
-func reverseProxy(target string) gin.HandlerFunc {
-	targetURL, err := url.Parse(target)
-	if err != nil {
-		log.Fatalf("Error parsing target URL %s: %v", target, err)
-	}
-
-	proxy := httputil.NewSingleHostReverseProxy(targetURL)
-	proxy.Transport = &http.Transport{
-		ResponseHeaderTimeout: 30 * time.Second,
-		IdleConnTimeout:       90 * time.Second,
-		TLSHandshakeTimeout:   10 * time.Second,
-	}
-	proxy.ErrorHandler = func(w http.ResponseWriter, r *http.Request, e error) {
-		log.Printf("Reverse proxy error target=%s method=%s path=%s err=%v", targetURL.String(), r.Method, r.URL.Path, e)
-		w.Header().Set("Content-Type", "application/json; charset=utf-8")
-		w.WriteHeader(http.StatusBadGateway)
-		_, _ = w.Write([]byte(`{"success":false,"message":"Bad Gateway","statusCode":502,"data":null}`))
-	}
-
-	return func(c *gin.Context) {
-		c.Request.Header.Set("X-Forwarded-Host", c.Request.Header.Get("Host"))
-
-		if c.GetHeader("Upgrade") == "websocket" {
-			c.Request.Header.Set("Connection", "Upgrade")
-			c.Request.Header.Set("Upgrade", "websocket")
-		}
-
-		proxy.ServeHTTP(c.Writer, c.Request)
-	}
-}
-
-func streamingReverseProxy(target string) gin.HandlerFunc {
-	targetURL, err := url.Parse(target)
-	if err != nil {
-		log.Fatalf("Error parsing target URL %s: %v", target, err)
-	}
-
-	proxy := httputil.NewSingleHostReverseProxy(targetURL)
-	proxy.Transport = &http.Transport{
-		ResponseHeaderTimeout: 2 * time.Minute,
-		IdleConnTimeout:       90 * time.Second,
-		TLSHandshakeTimeout:   10 * time.Second,
-	}
-	proxy.FlushInterval = -1
-	proxy.ErrorHandler = func(w http.ResponseWriter, r *http.Request, e error) {
-		log.Printf("Reverse proxy error target=%s method=%s path=%s err=%v", targetURL.String(), r.Method, r.URL.Path, e)
-		w.Header().Set("Content-Type", "application/json; charset=utf-8")
-		w.WriteHeader(http.StatusBadGateway)
-		_, _ = w.Write([]byte(`{"success":false,"message":"Bad Gateway","statusCode":502,"data":null}`))
-	}
-
-	return func(c *gin.Context) {
-		c.Request.Header.Set("X-Forwarded-Host", c.Request.Header.Get("Host"))
-		proxy.ServeHTTP(c.Writer, c.Request)
 	}
 }
