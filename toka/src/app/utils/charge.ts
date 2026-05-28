@@ -27,7 +27,7 @@ export const normalizeChargeStatus = (status: string): ChargeRawStatus => {
   return 'PENDING';
 };
 
-export type ChargeAction = 'pay' | 'edit' | 'cancel' | 'notify' | 'receipt' | 'qr';
+export type ChargeAction = 'pay' | 'edit' | 'cancel' | 'notify' | 'receipt';
 
 // Regra de transição compartilhada entre row actions, drawer e edit modal.
 // Mantém a UX consistente — nenhum lugar pode oferecer uma ação inválida pro
@@ -37,10 +37,10 @@ export const availableChargeActions = (status: string): ChargeAction[] => {
   switch (s) {
     case 'PENDING':
     case 'OVERDUE':
-      return ['pay', 'edit', 'cancel', 'notify', 'receipt', 'qr'];
+      return ['pay', 'edit', 'cancel', 'notify', 'receipt'];
     case 'PAID':
     case 'PARTIALLY_PAID':
-      return ['receipt', 'qr'];
+      return ['receipt'];
     case 'CANCELLED':
       return [];
     default:

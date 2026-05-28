@@ -82,7 +82,6 @@ interface LancamentoBase<K extends LancamentoKind, D> {
 
 export interface ChargeKindData {
   payment_method?: string;
-  payment_url?: string;
   late_fee?: number;
   interest?: number;
   discount?: number;
@@ -146,5 +145,4 @@ export type LancamentoAction =
   | "processTransfer"
   | "editDeductions"
   | "notify"
-  | "viewReceipt"
-  | "viewQRCode";
+  | "viewReceipt";

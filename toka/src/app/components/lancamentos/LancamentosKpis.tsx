@@ -29,8 +29,8 @@ function emptyBucket(): KpiBucket {
  * commissions ainda não pagas para o usuário (entrada futura).
  * "A pagar"   = transfers + royalties ainda não settled.
  * "Vencidos"  = qualquer lançamento com status vencido.
- * "Em divergência" — placeholder p/ Fase 4 (regra real virá do audit
- * de reconciliação). Mantemos a tile no layout para evitar shift.
+ * "Em divergência" = lançamentos com `divergence_flag` (pago sem
+ * comprovante, valor divergente, status terminal sem timestamp).
  */
 function classify(lancamentos: Lancamento[]) {
   const aReceber = emptyBucket();
@@ -100,7 +100,7 @@ export function LancamentosKpis({ lancamentos }: LancamentosKpisProps) {
         label="Em divergência"
         bucket={divergencias}
         tone="warning"
-        hint="Sinalização completa chega na Fase 4 (conciliação visível)."
+        hint="Pago sem comprovante, valor divergente ou status terminal sem timestamp."
       />
     </div>
   );

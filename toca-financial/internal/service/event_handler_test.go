@@ -118,12 +118,6 @@ func (m *mockChargeRepo) ListByDealAndCustomer(ctx context.Context, dealID, acco
 func (m *mockChargeRepo) UpdateStatus(ctx context.Context, id string, status charge.Status, paidAt *time.Time, paidAmount *float64, paymentMethod string) error {
 	return nil
 }
-func (m *mockChargeRepo) ListPendingNeedsReconcile(ctx context.Context, tenantID string, sinceMinutes int, batchLimit int64) ([]*charge.Charge, error) {
-	return nil, nil
-}
-func (m *mockChargeRepo) TouchReconciledAt(ctx context.Context, tenantID, chargeID string) error {
-	return nil
-}
 
 type mockTransferRepo struct {
 	created *transfer.OwnerTransfer
@@ -193,7 +187,7 @@ func TestContractSignedEventHandler(t *testing.T) {
 	txRepo := &mockTxRepo{}
 	commRepo := &mockCommissionRepo{}
 
-	cService := service.NewChargeService(cRepo, nil, nil)
+	cService := service.NewChargeService(cRepo, nil)
 	tService := service.NewTransferService(tRepo)
 	txService := service.NewTransactionService(txRepo)
 	commService := service.NewCommissionService(commRepo)
@@ -273,7 +267,7 @@ func TestContractSignedEventHandler_SALE_appliesDefaultPercentagesWhenBPPercenta
 	txRepo := &mockTxRepo{}
 	commRepo := &mockCommissionRepo{}
 
-	cService := service.NewChargeService(cRepo, nil, nil)
+	cService := service.NewChargeService(cRepo, nil)
 	tService := service.NewTransferService(tRepo)
 	txService := service.NewTransactionService(txRepo)
 	commService := service.NewCommissionService(commRepo)
@@ -318,7 +312,7 @@ func TestContractSignedEventHandler_RENT_skipsCommissionEntities(t *testing.T) {
 	txRepo := &mockTxRepo{}
 	commRepo := &mockCommissionRepo{}
 
-	cService := service.NewChargeService(cRepo, nil, nil)
+	cService := service.NewChargeService(cRepo, nil)
 	tService := service.NewTransferService(tRepo)
 	txService := service.NewTransactionService(txRepo)
 	commService := service.NewCommissionService(commRepo)
@@ -359,7 +353,7 @@ func TestContractSignedEventHandler_SALE_noParticipationsDoesNotFail(t *testing.
 	txRepo := &mockTxRepo{}
 	commRepo := &mockCommissionRepo{}
 
-	cService := service.NewChargeService(cRepo, nil, nil)
+	cService := service.NewChargeService(cRepo, nil)
 	tService := service.NewTransferService(tRepo)
 	txService := service.NewTransactionService(txRepo)
 	commService := service.NewCommissionService(commRepo)
@@ -392,7 +386,7 @@ func TestContractSignedEventHandler_SALE_nilCommissionServiceFallsBackToLedger(t
 	tRepo := &mockTransferRepo{}
 	txRepo := &mockTxRepo{}
 
-	cService := service.NewChargeService(cRepo, nil, nil)
+	cService := service.NewChargeService(cRepo, nil)
 	tService := service.NewTransferService(tRepo)
 	txService := service.NewTransactionService(txRepo)
 
@@ -420,7 +414,7 @@ func TestContractSignedEventHandler_SALE_nilCommissionServiceFallsBackToLedger(t
 }
 
 func TestContractSignedEventHandler_Validation(t *testing.T) {
-	cService := service.NewChargeService(&mockChargeRepo{}, nil, nil)
+	cService := service.NewChargeService(&mockChargeRepo{}, nil)
 	tService := service.NewTransferService(&mockTransferRepo{})
 	txService := service.NewTransactionService(&mockTxRepo{})
 

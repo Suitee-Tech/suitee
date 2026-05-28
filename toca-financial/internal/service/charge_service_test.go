@@ -75,16 +75,10 @@ func (m *mockChargeRepo) AgingReport(ctx context.Context, tenantID string) ([]ch
 func (m *mockChargeRepo) GetDelinquencyStats(ctx context.Context, tenantID string) (*charge.DelinquencyStats, error) {
 	return nil, nil
 }
-func (m *mockChargeRepo) ListPendingNeedsReconcile(ctx context.Context, tenantID string, sinceMinutes int, batchLimit int64) ([]*charge.Charge, error) {
-	return nil, nil
-}
-func (m *mockChargeRepo) TouchReconciledAt(ctx context.Context, tenantID, chargeID string) error {
-	return nil
-}
 
 func TestChargeService_Create(t *testing.T) {
 	repo := &mockChargeRepo{}
-	svc := NewChargeService(repo, nil, nil)
+	svc := NewChargeService(repo, nil)
 	ctx := context.Background()
 
 	t.Run("success", func(t *testing.T) {
@@ -108,10 +102,63 @@ func TestChargeService_Create(t *testing.T) {
 	})
 }
 
+func TestChargeService_CreateWithComposition(t *testing.T) {
+	repo := &mockChargeRepo{}
+	svc := NewChargeService(repo, nil)
+	ctx := context.Background()
+	due := time.Now().Add(24 * time.Hour)
+	items := []charge.LineItem{
+		{Description: "Aluguel", AmountCents: 250000},
+		{Description: "Condomínio", AmountCents: 80000},
+		{Description: "IPTU", AmountCents: 20000},
+	}
+
+	t.Run("line items derive amount and discount applies to total", func(t *testing.T) {
+		// amount arg (1.0) is intentionally wrong — service must override it
+		// with Σ items (R$ 3.500,00) so ValidateLineItems holds.
+		ch, err := svc.CreateWithComposition(ctx, "c-1", "d-1", "l-1", "t-1", "o-1", "p-1", "tenant-1", charge.TypeRent, "Aluguel jan", "2026-01", 1.0, 350.0, due, items)
+		if err != nil {
+			t.Fatalf("expected no error, got %v", err)
+		}
+		if ch.Amount.Cents() != 350000 {
+			t.Errorf("expected amount 350000 cents, got %d", ch.Amount.Cents())
+		}
+		if ch.TotalAmount.Cents() != 315000 { // 3500 - 350 desconto
+			t.Errorf("expected total 315000 cents, got %d", ch.TotalAmount.Cents())
+		}
+		if len(ch.LineItems) != 3 {
+			t.Errorf("expected 3 line items, got %d", len(ch.LineItems))
+		}
+		if ch.DealID != "d-1" || ch.LeadID != "l-1" {
+			t.Errorf("expected deal/lead refs to be set, got %q/%q", ch.DealID, ch.LeadID)
+		}
+	})
+
+	t.Run("discount cannot exceed amount", func(t *testing.T) {
+		_, err := svc.CreateWithComposition(ctx, "c-1", "", "", "t-1", "o-1", "p-1", "tenant-1", charge.TypeRent, "desc", "2026-01", 0, 4000.0, due, items)
+		if err == nil {
+			t.Fatal("expected error when discount exceeds amount")
+		}
+	})
+
+	t.Run("no items falls back to plain amount", func(t *testing.T) {
+		ch, err := svc.CreateWithComposition(ctx, "c-1", "", "", "t-1", "o-1", "p-1", "tenant-1", charge.TypeRent, "desc", "2026-01", 1000.0, 0, due, nil)
+		if err != nil {
+			t.Fatalf("expected no error, got %v", err)
+		}
+		if ch.Amount.Cents() != 100000 || ch.TotalAmount.Cents() != 100000 {
+			t.Errorf("expected 100000/100000 cents, got %d/%d", ch.Amount.Cents(), ch.TotalAmount.Cents())
+		}
+		if len(ch.LineItems) != 0 {
+			t.Errorf("expected no line items, got %d", len(ch.LineItems))
+		}
+	})
+}
+
 func TestChargeService_GetByID(t *testing.T) {
 	ch, _ := charge.New("c-1", "t-1", "o-1", "p-1", "tenant-1", charge.TypeRent, "desc", "2024-01", 1000.0, time.Now())
 	repo := &mockChargeRepo{ch: ch}
-	svc := NewChargeService(repo, nil, nil)
+	svc := NewChargeService(repo, nil)
 	ctx := context.Background()
 
 	t.Run("success", func(t *testing.T) {
@@ -140,7 +187,7 @@ func TestChargeService_GetByID(t *testing.T) {
 func TestChargeService_Update(t *testing.T) {
 	ch, _ := charge.New("c-1", "t-1", "o-1", "p-1", "tenant-1", charge.TypeRent, "desc", "2024-01", 1000.0, time.Now())
 	repo := &mockChargeRepo{ch: ch}
-	svc := NewChargeService(repo, nil, nil)
+	svc := NewChargeService(repo, nil)
 	ctx := context.Background()
 
 	t.Run("success", func(t *testing.T) {

@@ -39,6 +39,23 @@ export interface CreateCommissionInput {
   amount: number;
 }
 
+// Um split de comissão dentro de um lote. `amount` em reais (não centavos);
+// `percentage` é opcional (informativo). `role` mapeia para CommissionRole.
+export interface CommissionSplitInput {
+  broker_id: string;
+  role?: string;
+  percentage?: number;
+  amount: number;
+}
+
+// Cria uma comissão por split via POST /commissions/batch. `contract_id`
+// é opcional — quando ausente, o backend resolve a partir do deal.
+export interface CreateCommissionBatchInput {
+  deal_id: string;
+  contract_id?: string;
+  splits: CommissionSplitInput[];
+}
+
 class CommissionService {
   private readonly baseUrl = '/commissions';
 
@@ -60,6 +77,13 @@ class CommissionService {
   async create(input: CreateCommissionInput): Promise<Commission> {
     const res = await api.post<{ data: Commission }>(this.baseUrl, input);
     return res.data?.data;
+  }
+
+  // Cria N comissões num único request (uma por split). Retorna a lista
+  // criada — o backend responde `{ data: Commission[] }`.
+  async createBatch(input: CreateCommissionBatchInput): Promise<Commission[]> {
+    const res = await api.post<{ data: Commission[] }>(`${this.baseUrl}/batch`, input);
+    return res.data?.data || [];
   }
 
   async listByDeal(dealId: string): Promise<Commission[]> {

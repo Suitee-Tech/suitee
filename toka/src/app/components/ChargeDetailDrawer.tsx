@@ -12,7 +12,6 @@ import {
   XCircle,
   Pencil,
   Send,
-  QrCode,
   Receipt,
   DollarSign,
   Home,
@@ -109,7 +108,6 @@ const ACTION_META: Record<ChargeAction, { label: string; icon: typeof DollarSign
   cancel: { label: "Cancelar", icon: XCircle, variant: "destructive" },
   notify: { label: "Notificar", icon: Send, variant: "outline" },
   receipt: { label: "Recibo", icon: Receipt, variant: "outline" },
-  qr: { label: "QR Code", icon: QrCode, variant: "outline" },
 };
 
 export function ChargeDetailDrawer({ charge, contract, ownerLabel, tenantLabel, propertyLabel, onClose, onAction }: ChargeDetailDrawerProps) {
