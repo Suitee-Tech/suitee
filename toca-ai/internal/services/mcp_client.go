@@ -1,4 +1,4 @@
-package service
+package services
 
 import (
 	"context"
@@ -18,19 +18,19 @@ type MCPSession struct {
 	c *client.Client
 }
 
-func (s *MCPSession) Close() error {
-	if s == nil || s.c == nil {
-		return nil
-	}
-	return s.c.Close()
+func NewMCPClient(serverURL string) *MCPClient {
+	return &MCPClient{serverURL: normalizeMCPServerURL(serverURL)}
 }
 
 type MCPClient struct {
 	serverURL string
 }
 
-func NewMCPClient(serverURL string) *MCPClient {
-	return &MCPClient{serverURL: normalizeMCPServerURL(serverURL)}
+func (s *MCPSession) Close() error {
+	if s == nil || s.c == nil {
+		return nil
+	}
+	return s.c.Close()
 }
 
 func normalizeMCPServerURL(in string) string {

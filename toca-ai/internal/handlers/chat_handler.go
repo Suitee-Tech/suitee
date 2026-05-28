@@ -9,16 +9,16 @@ import (
 	"github.com/gin-gonic/gin"
 	appCtx "github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/logger"
-	"github.com/oginoino/toca/toca-ai/internal/domain"
-	"github.com/oginoino/toca/toca-ai/internal/service"
+	domain "github.com/oginoino/toca/toca-ai/internal/domain"
+	"github.com/oginoino/toca/toca-ai/internal/services"
 )
 
 type ChatHandler struct {
-	chat *service.ChatService
-	mcp  *service.MCPClient
+	chat *services.ChatService
+	mcp  *services.MCPClient
 }
 
-func NewChatHandler(chat *service.ChatService, mcp *service.MCPClient) *ChatHandler {
+func NewChatHandler(chat *services.ChatService, mcp *services.MCPClient) *ChatHandler {
 	return &ChatHandler{chat: chat, mcp: mcp}
 }
 
@@ -111,7 +111,7 @@ func (h *ChatHandler) Chat(c *gin.Context) {
 		}
 		userMessage := "Não consegui salvar ou processar esta conversa. Tente novamente."
 		debugMessage := ""
-		if sseErr, ok := err.(*service.SSEError); ok && sseErr != nil {
+		if sseErr, ok := err.(*services.SSEError); ok && sseErr != nil {
 			if strings.TrimSpace(sseErr.Message) != "" {
 				userMessage = sseErr.Message
 			}

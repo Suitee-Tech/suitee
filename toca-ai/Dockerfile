@@ -21,7 +21,7 @@ RUN --mount=type=cache,target=/go/pkg/mod \
     cd /app/toca-ai && \
     CGO_ENABLED=0 GOOS=linux go build \
     -ldflags="-w -s" \
-    -o /server ./cmd/server
+    -o /server ./cmd/toca-ai
 
 FROM alpine:latest
 

@@ -8,14 +8,14 @@ import (
 	"github.com/gin-gonic/gin"
 	appCtx "github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/response"
-	"github.com/oginoino/toca/toca-ai/internal/repository"
+	"github.com/oginoino/toca/toca-ai/internal/repositories"
 )
 
 type ConversationHandler struct {
-	repo repository.ConversationRepository
+	repo repositories.ConversationRepository
 }
 
-func NewConversationHandler(repo repository.ConversationRepository) *ConversationHandler {
+func NewConversationHandler(repo repositories.ConversationRepository) *ConversationHandler {
 	return &ConversationHandler{repo: repo}
 }
 
