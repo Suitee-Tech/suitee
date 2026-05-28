@@ -17,10 +17,11 @@ RUN --mount=type=cache,target=/go/pkg/mod go mod download
 
 # Copy source code
 WORKDIR /app
-COPY pkg/ ../pkg/
-COPY gateway/ .
+COPY pkg/ ./pkg/
+COPY gateway/ ./gateway/
 
 # Build with optimizations (static binary, no cgo)
+WORKDIR /app/gateway
 RUN --mount=type=cache,target=/go/pkg/mod \
     --mount=type=cache,target=/root/.cache/go-build \
     go mod tidy && \
