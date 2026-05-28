@@ -1,0 +1,66 @@
+package services
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/oginoino/toca/pkg/events/contracts"
+)
+
+// ContractFinancialsInput is the resolved input passed across the
+// chained contract.signed sub-handlers. The raw event payload is parsed
+// once at the entry point and the dates are normalised so each handler
+// can stay focused on its own write side-effects.
+type ContractFinancialsInput struct {
+	Payload   *contracts.ContractSignedEventPayload
+	StartDate time.Time
+	EndDate   time.Time
+}
+
+// ContractFinancialsHandler is the per-step interface the chained
+// contract.signed pipeline composes. Each implementation MUST be
+// self-contained on its own dependency surface so a unit test can mock
+// just the relevant repositories.
+type ContractFinancialsHandler interface {
+	Handle(ctx context.Context, in ContractFinancialsInput) error
+}
+
+// BestEffortError marks an error returned by a sub-handler step that the
+// caller MUST NOT treat as fail-fast. The chained handler unwraps these
+// and routes them to audit/metrics so operators can backfill, instead of
+// silently swallowing log.Warn entries (the failure mode behind #697).
+//
+// Phase identifies the sub-handler step that failed (e.g.
+// "rental_aggregate", "commission_entity", "cross_company") so the
+// downstream alerting can route accordingly.
+type BestEffortError struct {
+	Phase string
+	Err   error
+}
+
+func (e *BestEffortError) Error() string {
+	if e == nil {
+		return ""
+	}
+	return fmt.Sprintf("best-effort failure in %s: %v", e.Phase, e.Err)
+}
+
+func (e *BestEffortError) Unwrap() error {
+	if e == nil {
+		return nil
+	}
+	return e.Err
+}
+
+// AsBestEffort returns the typed BestEffortError if err is or wraps one.
+// Mirrors errors.As ergonomics without forcing callers to declare a
+// temporary variable.
+func AsBestEffort(err error) (*BestEffortError, bool) {
+	var be *BestEffortError
+	if errors.As(err, &be) {
+		return be, true
+	}
+	return nil, false
+}

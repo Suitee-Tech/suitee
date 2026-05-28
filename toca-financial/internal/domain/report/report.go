@@ -74,10 +74,10 @@ const (
 type CashFlowEntry struct {
 	// Period é o início do bucket (YYYY-MM-DD para day, YYYY-MM para month,
 	// "YYYY-Www" para week — formato ISO).
-	Period      string `json:"period"`
-	InflowCents int64  `json:"inflow_cents"`  // charges PAID + invoices PAID
-	OutflowCents int64 `json:"outflow_cents"` // transfers PROCESSED + withdrawals COMPLETED
-	NetCents    int64  `json:"net_cents"`
+	Period       string `json:"period"`
+	InflowCents  int64  `json:"inflow_cents"`  // charges PAID + invoices PAID
+	OutflowCents int64  `json:"outflow_cents"` // transfers PROCESSED + withdrawals COMPLETED
+	NetCents     int64  `json:"net_cents"`
 }
 
 // CashFlowReport é a série temporal usada pelo gráfico de fluxo de caixa.
