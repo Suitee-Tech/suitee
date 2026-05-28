@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/oginoino/toca/toca-ops/internal/domain/inspection"
+	"github.com/oginoino/toca/toca-ops/internal/models/inspection"
 )
 
 // ─────────────────────────── test doubles ───────────────────────────

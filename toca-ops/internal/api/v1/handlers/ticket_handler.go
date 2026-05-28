@@ -7,15 +7,15 @@ import (
 	"github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/response"
 	"github.com/oginoino/toca/pkg/validation"
-	"github.com/oginoino/toca/toca-ops/internal/domain/ticket"
-	"github.com/oginoino/toca/toca-ops/internal/service"
+	"github.com/oginoino/toca/toca-ops/internal/models/ticket"
+	"github.com/oginoino/toca/toca-ops/internal/services"
 )
 
 type TicketHandler struct {
-	service *service.TicketService
+	service *services.TicketService
 }
 
-func NewTicketHandler(svc *service.TicketService) *TicketHandler {
+func NewTicketHandler(svc *services.TicketService) *TicketHandler {
 	return &TicketHandler{service: svc}
 }
 
@@ -74,7 +74,7 @@ func (h *TicketHandler) Create(c *gin.Context) {
 		return
 	}
 
-	t, err := h.service.Create(c.Request.Context(), service.CreateTicketRequest{
+	t, err := h.service.Create(c.Request.Context(), services.CreateTicketRequest{
 		TenantID:           tenantID,
 		DealID:             req.DealID,
 		PropertyID:         req.PropertyID,
@@ -231,7 +231,7 @@ func (h *TicketHandler) AddComment(c *gin.Context) {
 		return
 	}
 
-	comment, err := h.service.AddComment(c.Request.Context(), tenantID, id, service.AddCommentRequest{
+	comment, err := h.service.AddComment(c.Request.Context(), tenantID, id, services.AddCommentRequest{
 		AuthorID:        req.AuthorID,
 		AuthorName:      req.AuthorName,
 		AuthorType:      req.AuthorType,

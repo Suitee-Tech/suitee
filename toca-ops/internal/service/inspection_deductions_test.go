@@ -6,7 +6,7 @@ import (
 	"time"
 
 	"github.com/oginoino/toca/pkg/events/contracts"
-	"github.com/oginoino/toca/toca-ops/internal/domain/inspection"
+	"github.com/oginoino/toca/toca-ops/internal/models/inspection"
 	"github.com/oginoino/toca/toca-ops/internal/service"
 	"github.com/stretchr/testify/assert"
 )

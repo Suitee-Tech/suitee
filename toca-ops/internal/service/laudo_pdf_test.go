@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/oginoino/toca/toca-ops/internal/domain/inspection"
+	"github.com/oginoino/toca/toca-ops/internal/models/inspection"
 )
 
 func sampleInspection() *inspection.Inspection {

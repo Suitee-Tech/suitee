@@ -10,7 +10,7 @@ import (
 	"github.com/oginoino/toca/pkg/audit"
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/events/contracts"
-	"github.com/oginoino/toca/toca-ops/internal/domain/ticket"
+	"github.com/oginoino/toca/toca-ops/internal/models/ticket"
 )
 
 type TicketService struct {

@@ -7,7 +7,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/oginoino/toca/toca-ops/internal/domain/ticket"
+	"github.com/oginoino/toca/toca-ops/internal/models/ticket"
 )
 
 // fakeTicketRepo is an in-memory ticket.Repository for unit-testing TicketService.

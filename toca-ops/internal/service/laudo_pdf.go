@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"github.com/oginoino/toca/pkg/pdf"
-	"github.com/oginoino/toca/toca-ops/internal/domain/inspection"
+	"github.com/oginoino/toca/toca-ops/internal/models/inspection"
 )
 
 // Issue #435 — geração do PDF do Laudo de Vistoria.

@@ -12,8 +12,8 @@ import (
 	"github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/response"
 	"github.com/oginoino/toca/pkg/validation"
-	"github.com/oginoino/toca/toca-ops/internal/domain/inspection"
-	"github.com/oginoino/toca/toca-ops/internal/service"
+	"github.com/oginoino/toca/toca-ops/internal/models/inspection"
+	"github.com/oginoino/toca/toca-ops/internal/services"
 )
 
 // Limites do upload multipart (#440). Conservadores: 5 fotos × 10MB
@@ -26,10 +26,10 @@ const (
 )
 
 type InspectionHandler struct {
-	service *service.InspectionService
+	service *services.InspectionService
 }
 
-func NewInspectionHandler(svc *service.InspectionService) *InspectionHandler {
+func NewInspectionHandler(svc *services.InspectionService) *InspectionHandler {
 	return &InspectionHandler{service: svc}
 }
 
@@ -146,7 +146,7 @@ func (h *InspectionHandler) GenerateLaudo(c *gin.Context) {
 	insp, err := h.service.GenerateAndAttachLaudo(c.Request.Context(), id)
 	if err != nil {
 		switch {
-		case errors.Is(err, service.ErrPDFRendererUnavailable):
+		case errors.Is(err, services.ErrPDFRendererUnavailable):
 			// 503: problema de infra (Gotenberg off), não input do operador.
 			response.Error(c, http.StatusServiceUnavailable,
 				"Geração de PDF temporariamente indisponível. Anexe o laudo manualmente ou tente mais tarde.")
@@ -462,7 +462,7 @@ func (h *InspectionHandler) UploadFindingPhotos(c *gin.Context) {
 		return
 	}
 
-	uploads := make([]service.FindingPhotoUpload, 0, len(files))
+	uploads := make([]services.FindingPhotoUpload, 0, len(files))
 	for _, fh := range files {
 		if fh.Size > maxPhotoBytes {
 			response.ValidationError(c, fmt.Sprintf("file %q exceeds %d bytes", fh.Filename, maxPhotoBytes))
@@ -479,7 +479,7 @@ func (h *InspectionHandler) UploadFindingPhotos(c *gin.Context) {
 			response.InternalServerError(c, "failed to read uploaded file: "+rerr.Error())
 			return
 		}
-		uploads = append(uploads, service.FindingPhotoUpload{
+		uploads = append(uploads, services.FindingPhotoUpload{
 			FileName:    fh.Filename,
 			ContentType: fh.Header.Get("Content-Type"),
 			RawBytes:    buf,
@@ -489,10 +489,10 @@ func (h *InspectionHandler) UploadFindingPhotos(c *gin.Context) {
 	result, err := h.service.UploadFindingPhotos(c.Request.Context(), tenantID, inspectionID, findingID, actorID, actorName, uploads)
 	if err != nil {
 		switch {
-		case errors.Is(err, service.ErrFindingNotFound):
+		case errors.Is(err, services.ErrFindingNotFound):
 			response.NotFound(c, err.Error())
 			return
-		case errors.Is(err, service.ErrTooManyPhotos):
+		case errors.Is(err, services.ErrTooManyPhotos):
 			response.ValidationError(c, err.Error())
 			return
 		case err.Error() == "inspection not found":
