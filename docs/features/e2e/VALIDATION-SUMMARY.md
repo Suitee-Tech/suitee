@@ -1,7 +1,9 @@
 # Validação E2E — Resumo Consolidado
 
-Data: 2026-05-18
-Versão: 1.8 — **FINAL** (todas as 10 jornadas auditadas)
+Data: 2026-05-28
+Versão: 1.9 — atualizado com o estado atual
+
+> **Atualização v1.9**: Jornada 08 (Portal Proprietário) teve evolução significativa: portal agora cobre repasses (UI + endpoints + recibo), demonstrativo mensal e informe anual, com guard por `account_id`.
 
 > **Atualização v1.8**: Auditoria das Jornadas 09 (Multi-tenant) e 10 (Auditoria + LGPD) completa. **Cobertura total: 10/10 jornadas (100%)**. J09 é a jornada **mais madura** (~85% — RLS robusto + defesa em profundidade). J10 tem **infraestrutura excelente** (`pkg/audit`, `pkg/pii`, `pkg/gdpr`, audit.events particionado + RLS) **mas cobertura operacional fraca** (audit.Record() ausente em CRM/Ops/Auth) **e risco LGPD legal alto** (endpoints de direito de acesso/esquecimento não expostos).
 
@@ -71,14 +73,14 @@ Ordenados por impacto e dependência:
 | 31 | **AcceptLeadModal + countdown SLA visual** ausentes no frontend | Frontend | 03 | 1 |
 | 32 | **Botão "Desqualificar" não existe** em LeadDetails | Frontend | 03 | 3 |
 | 33 | **Visualização do matching de especialidade** ausente (debug roteamento) | Frontend | 03 | 4 |
-| 34 | **Isolamento de `transfers` por `account_id` ausente** — owner A pode baixar comprovante de owner B (mesmo tenant) — **RISCO LGPD/PRIVACY** | Backend (toca-financial) | 08 | 0 (1 dia) |
-| 35 | **Download receipt sem validação cross-account** (`transfer.owner_lead.account_id == JWT.account_id`) | Backend (toca-financial) | 08 | 0 (1 dia) |
-| 36 | **Endpoint `GET /client-portal/transfers`** ausente — owner não tem como listar repasses | Backend (toca-financial) | 08 | 1 |
-| 37 | **"Meus Repasses" sem UI** no PortalFinance — owner não vê histórico de repasses | Frontend | 08 | 1 |
-| 38 | **"Declaração para IR" desabilitada** em PortalMenu — item bloqueado no menu | Frontend | 08 | 3 |
-| 39 | **Informe de Rendimentos placeholder** — backend gera entry genérica sem agregação por owner | Backend (toca-financial) | 08, 02 | 3 |
-| 40 | **Endpoint `GET /client-portal/charges`** com filtragem por owner ausente | Backend (toca-financial) | 08 | 1 |
-| 41 | **`transfer.processed` event não publicado** — sem trigger para notificação ao owner | Backend (toca-financial) | 08 | 1 |
+| 34 | ~~**Isolamento de `transfers` por `account_id` ausente** — owner A pode baixar comprovante de owner B (mesmo tenant) — **RISCO LGPD/PRIVACY**~~ | Backend (toca-financial) | 08 | **RESOLVIDO** |
+| 35 | ~~**Download receipt sem validação cross-account** (`transfer.owner_lead.account_id == JWT.account_id`)~~ | Backend (toca-financial) | 08 | **RESOLVIDO** |
+| 36 | ~~**Endpoint `GET /client-portal/transfers`** ausente — owner não tem como listar repasses~~ | Backend (toca-financial) | 08 | **RESOLVIDO** |
+| 37 | ~~**"Meus Repasses" sem UI** no PortalFinance — owner não vê histórico de repasses~~ | Frontend | 08 | **RESOLVIDO** |
+| 38 | ~~**"Declaração para IR" desabilitada** em PortalMenu — item bloqueado no menu~~ | Frontend | 08 | **RESOLVIDO** |
+| 39 | ~~**Informe de Rendimentos placeholder** — backend gera entry genérica sem agregação por owner~~ | Backend (toca-financial) | 08, 02 | **RESOLVIDO** |
+| 40 | ~~**Endpoint `GET /client-portal/charges`** com filtragem por owner ausente~~ | Backend (toca-financial) | 08 | **RESOLVIDO** |
+| 41 | ~~**`transfer.processed` event não publicado** — sem trigger para notificação ao owner~~ | Backend (toca-financial) | 08 | **RESOLVIDO** |
 | 42 | **PortalProfile sem campos bancários** — owner não atualiza dados de PIX/conta | Frontend | 08 | 2 |
 | 43 | **Backend `PATCH /auth/me` não aceita campo `banking`** | Backend (toca-auth) | 08 | 2 |
 | 44 | **Variação A — parceiro investidor sem dashboard KPIs** (receita, inadimplência, vacância) | Frontend + Backend | 08 | 4 |

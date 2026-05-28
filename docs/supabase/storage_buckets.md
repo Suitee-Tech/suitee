@@ -20,6 +20,7 @@ These buckets contain sensitive files and are protected by Row Level Security (R
 | --- | --- | --- |
 | Deal/Contracts | `toca-documents` | `{tenant_id}/{deal_id}/{filename}.{ext}` |
 | Communication | `toca-message-attachments` | `{tenant_id}/{channel_id}/{filename}.{ext}` |
+| Financial (Proofs) | `financial-proofs` | `{tenant_id}/{kind}/{yyyy-mm}/{uuid}.{ext}` |
 
 ## Row Level Security (RLS)
 
@@ -28,11 +29,11 @@ All private buckets have the following RLS policy on `storage.objects`:
 ```sql
 CREATE POLICY "Tenant Isolation on Private Buckets" ON storage.objects FOR ALL
 USING (
-  bucket_id IN ('toca-documents', 'toca-message-attachments') AND 
+  bucket_id IN ('toca-documents', 'toca-message-attachments', 'financial-proofs') AND 
   (storage.foldername(name))[1] = (auth.jwt()->'app_metadata'->>'tenant_id')
 )
 WITH CHECK (
-  bucket_id IN ('toca-documents', 'toca-message-attachments') AND 
+  bucket_id IN ('toca-documents', 'toca-message-attachments', 'financial-proofs') AND 
   (storage.foldername(name))[1] = (auth.jwt()->'app_metadata'->>'tenant_id')
 );
 ```

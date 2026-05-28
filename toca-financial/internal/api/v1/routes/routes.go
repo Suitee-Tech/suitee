@@ -203,7 +203,7 @@ func SetupRouter(
 	// Optional: Supabase storage para proofs. Quando as envs não estão
 	// configuradas, registra o handler com storage=nil e o endpoint
 	// devolve 500 explicativo no upload (feature flag-friendly).
-	var proofUploadHandler *handlers.ProofUploadHandler
+	proofUploadHandler := handlers.NewProofUploadHandler(nil)
 	if supURL, supKey := os.Getenv("SUPABASE_URL"), os.Getenv("SUPABASE_SERVICE_ROLE_KEY"); supURL != "" && supKey != "" {
 		if sup, sErr := storage.NewSupabaseStorage(storage.SupabaseConfig{URL: supURL, ServiceRoleKey: supKey}); sErr == nil {
 			proofUploadHandler = handlers.NewProofUploadHandler(sup)
@@ -307,11 +307,9 @@ func SetupRouter(
 	}
 
 	// Phase 6 — comprovantes financeiros (payout/charge/commission)
-	if proofUploadHandler != nil {
-		proofs := secured.Group("/proofs")
-		{
-			proofs.POST("", auth.RequirePermission(permissionProvider, "finance:write"), proofUploadHandler.Upload)
-		}
+	proofs := secured.Group("/proofs")
+	{
+		proofs.POST("", auth.RequirePermission(permissionProvider, "finance:write"), proofUploadHandler.Upload)
 	}
 
 	// Phase 6 — demonstrativo mensal do proprietário (admin scope)
