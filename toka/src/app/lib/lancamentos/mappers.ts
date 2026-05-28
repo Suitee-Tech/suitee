@@ -76,7 +76,7 @@ export function commissionToLancamento(
   const status = normalizeStatusOrDefault("commission", commission.status);
   const deductionsTotal =
     commission.deductions?.reduce((sum, d) => sum + (d.amount || 0), 0) ?? 0;
-  return {
+  const lancamento: CommissionLancamento = {
     id: commission.id,
     kind: "commission",
     status,
@@ -121,16 +121,19 @@ export function commissionToLancamento(
       // commission_split legado quando o drawer puxar o detalhe.
       split_origin: "desconhecido",
       cancelled_at: commission.cancelled_at,
+      proof_url: commission.proof_url,
     },
     source: commission,
   };
+  lancamento.timeline_summary.divergence_flag = hasDivergence(lancamento);
+  return lancamento;
 }
 
 export function transferToLancamento(
   transfer: OwnerTransfer,
 ): TransferLancamento {
   const status = normalizeStatusOrDefault("transfer", transfer.status);
-  return {
+  const lancamento: TransferLancamento = {
     id: transfer.id,
     kind: "transfer",
     status,
@@ -169,6 +172,8 @@ export function transferToLancamento(
     },
     source: transfer,
   };
+  lancamento.timeline_summary.divergence_flag = hasDivergence(lancamento);
+  return lancamento;
 }
 
 // PayoutOrder vira `royalty` somente quando `source_type` indica
@@ -180,7 +185,7 @@ export function payoutOrderToRoyaltyLancamento(
 ): RoyaltyLancamento | null {
   if (payout.source_type !== "royalty_settlement") return null;
   const status = normalizeStatusOrDefault("royalty", payout.status);
-  return {
+  const lancamento: RoyaltyLancamento = {
     id: payout.id,
     kind: "royalty",
     status,
@@ -214,6 +219,8 @@ export function payoutOrderToRoyaltyLancamento(
     },
     source: payout,
   };
+  lancamento.timeline_summary.divergence_flag = hasDivergence(lancamento);
+  return lancamento;
 }
 
 // Helper de leitura do último evento do history de transfer, para
