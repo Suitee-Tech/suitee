@@ -27,14 +27,14 @@ const (
 // and two non-cash legs that are recorded for accounting/contractual
 // completeness only (no charge is emitted):
 //
-//   Cash legs (generate charges):
-//     - DownPaymentCents     → "Sinal / Entrada" charge on FirstDueDate
-//     - InstallmentAmount × InstallmentCount → "Parcela i/N" charges
-//     - SaldoAmountCents     → "Saldo" charge on SaldoDueDate
+//	Cash legs (generate charges):
+//	  - DownPaymentCents     → "Sinal / Entrada" charge on FirstDueDate
+//	  - InstallmentAmount × InstallmentCount → "Parcela i/N" charges
+//	  - SaldoAmountCents     → "Saldo" charge on SaldoDueDate
 //
-//   Non-cash legs (informational, no charge):
-//     - DacaoAmountCents     → bens/imóvel entregue em dação em pagamento
-//     - TrocaAmountCents     → propriedade(s) trocada(s)
+//	Non-cash legs (informational, no charge):
+//	  - DacaoAmountCents     → bens/imóvel entregue em dação em pagamento
+//	  - TrocaAmountCents     → propriedade(s) trocada(s)
 //
 // Invariant: DownPayment + Installments*Count + Saldo + Dacao + Troca
 // must equal TotalAmount (with a 1-cent-per-installment rounding
@@ -91,7 +91,9 @@ type CompositeInput struct {
 }
 
 // New constructs a plan and validates the composite invariant:
-//   DownPayment + Installments*Count + Saldo + Dacao + Troca = TotalAmount
+//
+//	DownPayment + Installments*Count + Saldo + Dacao + Troca = TotalAmount
+//
 // (with a per-installment cent tolerance for rounding residuals).
 //
 //   - SINGLE: installment_count must be 1; cash legs that aren't the

@@ -43,23 +43,23 @@ type Charge struct {
 	DealID string `json:"deal_id,omitempty"`
 	// LeadID denormalizes the customer lead id for the same reason — we want
 	// to answer "everything this lead owes" without going through deal+contract.
-	LeadID         string             `json:"lead_id,omitempty"`
-	TenantPartyID  string             `json:"tenant_party_id"`
-	OwnerID        string             `json:"owner_id"`
-	PropertyID     string             `json:"property_id"`
-	Type           ChargeType         `json:"type"`
-	Description    string             `json:"description"`
-	ReferenceMonth string             `json:"reference_month"`
-	Amount         valueobjects.Money `json:"amount"`
-	LateFee        valueobjects.Money `json:"late_fee"`
-	Interest       valueobjects.Money `json:"interest"`
-	Discount       valueobjects.Money `json:"discount"`
-	TotalAmount    valueobjects.Money `json:"total_amount"`
-	DueDate        time.Time          `json:"due_date"`
-	PaidAt        *time.Time          `json:"paid_at,omitempty"`
-	PaidAmount    *valueobjects.Money `json:"paid_amount,omitempty"`
-	PaymentMethod string              `json:"payment_method,omitempty"`
-	Status        Status              `json:"status"`
+	LeadID         string              `json:"lead_id,omitempty"`
+	TenantPartyID  string              `json:"tenant_party_id"`
+	OwnerID        string              `json:"owner_id"`
+	PropertyID     string              `json:"property_id"`
+	Type           ChargeType          `json:"type"`
+	Description    string              `json:"description"`
+	ReferenceMonth string              `json:"reference_month"`
+	Amount         valueobjects.Money  `json:"amount"`
+	LateFee        valueobjects.Money  `json:"late_fee"`
+	Interest       valueobjects.Money  `json:"interest"`
+	Discount       valueobjects.Money  `json:"discount"`
+	TotalAmount    valueobjects.Money  `json:"total_amount"`
+	DueDate        time.Time           `json:"due_date"`
+	PaidAt         *time.Time          `json:"paid_at,omitempty"`
+	PaidAmount     *valueobjects.Money `json:"paid_amount,omitempty"`
+	PaymentMethod  string              `json:"payment_method,omitempty"`
+	Status         Status              `json:"status"`
 	// RemindersSent is an append-only log of notification dispatches for this
 	// charge. Populated by ChargeService.Notify after a successful send. UI
 	// uses the count + last timestamp to badge the row and warn operators
