@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"fmt"
+	"net/http"
 	"path/filepath"
 	"strings"
 	"time"
@@ -67,6 +68,11 @@ type ProofUploadResponse struct {
 // @Failure      500 {object} response.Response
 // @Router       /proofs [post]
 func (h *ProofUploadHandler) Upload(c *gin.Context) {
+	if h.storage == nil {
+		response.Error(c, http.StatusServiceUnavailable, "proof upload disabled: storage is not configured")
+		return
+	}
+
 	ctx := c.Request.Context()
 	tenantID, err := context.GetTenantID(ctx)
 	if err != nil {
