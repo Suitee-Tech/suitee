@@ -1,4 +1,4 @@
-package service
+package services
 
 import (
 	"context"
@@ -8,10 +8,9 @@ import (
 
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/events/contracts"
-	"github.com/oginoino/toca/toca-calendar/internal/domain/appointment"
+	"github.com/oginoino/toca/toca-calendar/internal/models/appointment"
 )
 
-// appointmentEvent implements events.Event for local publishing
 type appointmentEvent struct {
 	name    string
 	payload interface{}
@@ -71,12 +70,10 @@ func (s *AppointmentService) Update(ctx context.Context, appt *appointment.Appoi
 		return fmt.Errorf("appointment not found")
 	}
 
-	// Preserve immutable fields
 	appt.TenantID = existing.TenantID
 	appt.CreatedAt = existing.CreatedAt
 	appt.UpdatedAt = time.Now()
 
-	// Re-check conflicts if scheduling fields changed
 	agentChanged := appt.AgentID != existing.AgentID
 	dateChanged := appt.Date != existing.Date
 	timeChanged := appt.Time != existing.Time || appt.EndTime != existing.EndTime
@@ -170,7 +167,6 @@ func (s *AppointmentService) publishEvent(ctx context.Context, name string, payl
 	}
 }
 
-// ErrConflict is returned when an appointment conflicts with an existing one
 var ErrConflict = fmt.Errorf("scheduling conflict: agent already has an appointment at this time")
 
 func (e *appointmentEvent) EventID() string {

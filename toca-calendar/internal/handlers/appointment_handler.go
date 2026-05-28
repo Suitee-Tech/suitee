@@ -9,15 +9,15 @@ import (
 	"github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/response"
 	"github.com/oginoino/toca/pkg/validation"
-	"github.com/oginoino/toca/toca-calendar/internal/domain/appointment"
-	"github.com/oginoino/toca/toca-calendar/internal/service"
+	"github.com/oginoino/toca/toca-calendar/internal/models/appointment"
+	"github.com/oginoino/toca/toca-calendar/internal/services"
 )
 
 type AppointmentHandler struct {
-	service *service.AppointmentService
+	service *services.AppointmentService
 }
 
-func NewAppointmentHandler(svc *service.AppointmentService) *AppointmentHandler {
+func NewAppointmentHandler(svc *services.AppointmentService) *AppointmentHandler {
 	return &AppointmentHandler{service: svc}
 }
 
@@ -87,7 +87,7 @@ func (h *AppointmentHandler) Create(c *gin.Context) {
 	appt.Description = req.Description
 
 	if err := h.service.Create(c.Request.Context(), appt); err != nil {
-		if errors.Is(err, service.ErrConflict) {
+		if errors.Is(err, services.ErrConflict) {
 			response.Error(c, http.StatusConflict, err.Error())
 			return
 		}
@@ -188,7 +188,7 @@ func (h *AppointmentHandler) Update(c *gin.Context) {
 	}
 
 	if err := h.service.Update(c.Request.Context(), existing); err != nil {
-		if errors.Is(err, service.ErrConflict) {
+		if errors.Is(err, services.ErrConflict) {
 			response.Error(c, http.StatusConflict, err.Error())
 			return
 		}
@@ -232,7 +232,6 @@ func (h *AppointmentHandler) List(c *gin.Context) {
 		limit = 50
 	}
 
-	// Accept both camelCase and snake_case query params
 	agentID := c.Query("agent_id")
 	if agentID == "" {
 		agentID = c.Query("agentId")
@@ -289,7 +288,6 @@ func (h *AppointmentHandler) List(c *gin.Context) {
 func (h *AppointmentHandler) ListByDeal(c *gin.Context) {
 	dealID := c.Param("id")
 
-	// Em chamadas cross-tenant (via internal client), o tenant_id pode vir vazio se for do portal de clientes
 	tenantID, _ := context.GetTenantID(c.Request.Context())
 
 	filters := appointment.ListFilters{
