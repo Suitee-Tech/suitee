@@ -1,4 +1,4 @@
-package repository
+package repositories
 
 import (
 	"context"
@@ -9,7 +9,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/oginoino/toca/pkg/database"
-	"github.com/oginoino/toca/toca-calendar/internal/domain/appointment"
+	"github.com/oginoino/toca/toca-calendar/internal/models/appointment"
 )
 
 type appointmentPostgresRepository struct {

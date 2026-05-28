@@ -1,4 +1,4 @@
-package service
+package services
 
 import (
 	"context"
@@ -6,7 +6,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/oginoino/toca/toca-calendar/internal/domain/appointment"
+	"github.com/oginoino/toca/toca-calendar/internal/models/appointment"
 )
 
 type fakeApptRepo struct {
@@ -119,7 +119,6 @@ func TestAppointmentService_Create_SkipsConflictCheckWhenIncomplete(t *testing.T
 	}
 	svc := NewAppointmentService(repo, nil)
 
-	// Missing AgentID — FindConflicts should NOT be called.
 	appt := &appointment.Appointment{
 		ID:       "a1",
 		TenantID: "t1",
@@ -149,7 +148,6 @@ func TestAppointmentService_Update_PreservesTenantIDAndCreatedAt(t *testing.T) {
 	_ = repo.Create(context.Background(), original)
 
 	svc := NewAppointmentService(repo, nil)
-	// Try to spoof the tenant via Update payload.
 	mod := *original
 	mod.TenantID = "t2-evil"
 	mod.Title = "Updated"
