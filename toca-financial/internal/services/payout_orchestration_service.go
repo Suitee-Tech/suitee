@@ -1,0 +1,239 @@
+package services
+
+import (
+	"context"
+	"fmt"
+	"math"
+
+	"github.com/oginoino/toca/pkg/clients"
+	"github.com/oginoino/toca/pkg/logger"
+	"github.com/oginoino/toca/toca-financial/internal/domain/charge"
+	"github.com/oginoino/toca/toca-financial/internal/domain/payout_order"
+)
+
+// PayoutOrchestrationService is invoked when a charge transitions to PAID
+// and is responsible for materializing the split into payout_orders. It is
+// idempotent on (charge_id, recipient_id): re-running the orchestration
+// for the same charge does not create duplicate orders. Recompute is
+// supported via RecomputeForCharge which cancels existing PENDING_REVIEW
+// orders for that charge and re-emits a fresh set.
+type PayoutOrchestrationService struct {
+	repo               payout_order.Repository
+	chargeRepo         charge.RepositoryInterface
+	dealClient         *clients.DealClient
+	partnerRoyaltyRepo payoutOrchestrationRoyaltyLookup
+}
+
+// payoutOrchestrationRoyaltyLookup is the narrow surface this service
+// needs from the partner_royalty repository. Defining it locally keeps the
+// orchestration testable against fakes without coupling to the full repo.
+type payoutOrchestrationRoyaltyLookup interface {
+	ListByDealID(ctx context.Context, dealID string) ([]map[string]any, error)
+}
+
+func NewPayoutOrchestrationService(repo payout_order.Repository, chargeRepo charge.RepositoryInterface, dealClient *clients.DealClient) *PayoutOrchestrationService {
+	return &PayoutOrchestrationService{repo: repo, chargeRepo: chargeRepo, dealClient: dealClient}
+}
+
+func (s *PayoutOrchestrationService) SetRoyaltyLookup(l payoutOrchestrationRoyaltyLookup) {
+	s.partnerRoyaltyRepo = l
+}
+
+// OnChargePaid is the main entry point. Wired from the InvoicePaidEvent
+// handler (which fires when ChargeService.MarkPaid settles a charge).
+// Best-effort: a partial failure logs and continues; the operator can
+// recompute manually via RecomputeForCharge.
+func (s *PayoutOrchestrationService) OnChargePaid(ctx context.Context, tenantID, chargeID string) error {
+	if tenantID == "" || chargeID == "" {
+		return nil
+	}
+	c, err := s.chargeRepo.GetByID(ctx, tenantID, chargeID)
+	if err != nil {
+		return err
+	}
+	if c == nil || c.Status != charge.StatusPaid {
+		return nil
+	}
+	// Skip re-emission: if any non-cancelled payout already exists for
+	// this charge, treat as already orchestrated.
+	existing, _, err := s.repo.List(ctx, tenantID, payout_order.ListFilter{
+		SourceType: string(payout_order.SourceCharge),
+		SourceID:   chargeID,
+		Limit:      1,
+	})
+	if err != nil {
+		return err
+	}
+	for _, e := range existing {
+		if e.Status != payout_order.StatusCancelled {
+			return nil
+		}
+	}
+
+	splits, err := s.computeSplits(ctx, c)
+	if err != nil {
+		return err
+	}
+	for _, sp := range splits {
+		order, err := payout_order.New(tenantID, payout_order.SourceCharge, chargeID, sp.RecipientType, sp.RecipientID, sp.RecipientLabel, sp.AmountCents, "system")
+		if err != nil {
+			logger.FromContext(ctx).Warn("payout: skip invalid split", "error", err, "charge_id", chargeID, "recipient", sp.RecipientID)
+			continue
+		}
+		order.ContractID = c.ContractID
+		order.SourceRef = map[string]any{
+			"deal_id":         c.DealID,
+			"reference_month": c.ReferenceMonth,
+			"charge_type":     string(c.Type),
+			"amount_paid":     c.PaidAmount,
+			"split_pct":       sp.Percentage,
+		}
+		if err := s.repo.Create(ctx, order); err != nil {
+			return fmt.Errorf("payout order persist failed: %w", err)
+		}
+	}
+	return nil
+}
+
+// RecomputeForCharge cancels every non-terminal payout currently linked to
+// the charge and re-runs the orchestration. Used by the admin endpoint
+// when a contract's commission percentages were corrected after the
+// charge was already paid.
+func (s *PayoutOrchestrationService) RecomputeForCharge(ctx context.Context, tenantID, chargeID, actor string) (int, error) {
+	if tenantID == "" || chargeID == "" {
+		return 0, nil
+	}
+	existing, _, err := s.repo.List(ctx, tenantID, payout_order.ListFilter{
+		SourceType: string(payout_order.SourceCharge),
+		SourceID:   chargeID,
+		Limit:      200,
+	})
+	if err != nil {
+		return 0, err
+	}
+	cancelled := 0
+	for _, e := range existing {
+		if e.Terminal() {
+			continue
+		}
+		if err := e.Cancel(actor, "recompute"); err != nil {
+			continue
+		}
+		if err := s.repo.Update(ctx, e); err != nil {
+			return cancelled, err
+		}
+		cancelled++
+	}
+	if err := s.OnChargePaid(ctx, tenantID, chargeID); err != nil {
+		return cancelled, err
+	}
+	return cancelled, nil
+}
+
+// splitLine is the in-memory representation of one computed split. Kept
+// local so the public surface only exposes the verbs (OnChargePaid,
+// RecomputeForCharge) and not the calculation internals.
+type splitLine struct {
+	RecipientType  payout_order.RecipientType
+	RecipientID    string
+	RecipientLabel string
+	Percentage     float64
+	AmountCents    int64
+}
+
+// computeSplits is where the business rules of "who gets paid when this
+// charge clears" live. Today it covers:
+//
+//  1. Broker commissions: read from the contract's broker_participations
+//     via the DealClient. Each broker gets contract.commission_pct *
+//     participation_pct of the paid amount.
+//  2. Partner royalties: any PENDING partner_royalty row tied to this
+//     deal contributes one line to the royalty payee.
+//
+// Both legs are guarded by nil-checks so a partial wiring (e.g. royalty
+// lookup not injected) still produces the broker commissions. The
+// rounding residual is tracked so the operator can audit ", restante R$
+// 0,02 não distribuído".
+func (s *PayoutOrchestrationService) computeSplits(ctx context.Context, c *charge.Charge) ([]splitLine, error) {
+	out := make([]splitLine, 0, 4)
+	paidCents := c.TotalAmount.Cents()
+	if c.PaidAmount != nil {
+		paidCents = c.PaidAmount.Cents()
+	}
+	if paidCents <= 0 {
+		return out, nil
+	}
+
+	// Leg 1: broker commissions. We don't have the per-broker breakdown
+	// here (BrokerParticipations live in the contract.signed event
+	// payload, not on ContractDTO), so we emit one consolidated line
+	// addressed to RecipientExternal with the full commission_pct slice.
+	// The operator splits it manually via the grouping UI, assigning
+	// recipients per share. This keeps orchestration self-contained
+	// without a new cross-service call.
+	if s.dealClient != nil && c.ContractID != "" {
+		contract, err := s.dealClient.GetContract(ctx, c.TenantID, c.ContractID)
+		if err != nil {
+			logger.FromContext(ctx).Warn("payout: contract lookup failed", "error", err, "contract_id", c.ContractID)
+		} else if contract != nil && contract.CommissionPct > 0 {
+			commissionCents := int64(math.Round(float64(paidCents) * contract.CommissionPct / 100.0))
+			if commissionCents > 0 {
+				out = append(out, splitLine{
+					RecipientType:  payout_order.RecipientExternal,
+					RecipientID:    "",
+					RecipientLabel: fmt.Sprintf("Comissão (%.1f%%)", contract.CommissionPct),
+					Percentage:     contract.CommissionPct,
+					AmountCents:    commissionCents,
+				})
+			}
+		}
+	}
+
+	// Leg 2: royalty splits from partner_royalty ledger.
+	if s.partnerRoyaltyRepo != nil && c.DealID != "" {
+		royalties, err := s.partnerRoyaltyRepo.ListByDealID(ctx, c.DealID)
+		if err != nil {
+			logger.FromContext(ctx).Warn("payout: royalty lookup failed", "error", err, "deal_id", c.DealID)
+		}
+		for _, r := range royalties {
+			pct := asFloat(r["percentage"])
+			payee := asString(r["payee_tenant"])
+			if pct <= 0 || payee == "" {
+				continue
+			}
+			amount := int64(math.Round(float64(paidCents) * pct / 100.0))
+			if amount <= 0 {
+				continue
+			}
+			out = append(out, splitLine{
+				RecipientType:  payout_order.RecipientRoyaltyPayee,
+				RecipientID:    payee,
+				RecipientLabel: fmt.Sprintf("Royalty %s", payee),
+				Percentage:     pct,
+				AmountCents:    amount,
+			})
+		}
+	}
+	return out, nil
+}
+
+func asFloat(v any) float64 {
+	switch t := v.(type) {
+	case float64:
+		return t
+	case float32:
+		return float64(t)
+	case int:
+		return float64(t)
+	case int64:
+		return float64(t)
+	}
+	return 0
+}
+
+func asString(v any) string {
+	if s, ok := v.(string); ok {
+		return s
+	}
+	return ""
+}

@@ -74,33 +74,33 @@ func ValidateBillingMode(m BillingMode) error {
 // cents (int64) to avoid float drift over a contract lifetime — same
 // convention as Charge/RentalChargeConfig.
 type UtilityAccount struct {
-	ID                string           `json:"id"`
-	TenantID          string           `json:"tenant_id"`
-	ContractID        string           `json:"contract_id"`
-	PropertyID        string           `json:"property_id"`
-	Type              Type             `json:"type"`
-	Provider          string           `json:"provider"`
-	AccountNumber     string           `json:"account_number"`
-	ResponsibleParty  ResponsibleParty `json:"responsible_party"`
-	EstimatedAmount   int64            `json:"estimated_amount_cents"`
-	PaymentMethod     string           `json:"payment_method,omitempty"`
-	AutoPayEnabled    bool             `json:"auto_pay_enabled"`
-	DueDay            int              `json:"due_day,omitempty"`
-	LastPaymentDate   *time.Time       `json:"last_payment_date,omitempty"`
-	NextDueDate       *time.Time       `json:"next_due_date,omitempty"`
-	Status            Status           `json:"status"`
-	Notes             string           `json:"notes,omitempty"`
+	ID               string           `json:"id"`
+	TenantID         string           `json:"tenant_id"`
+	ContractID       string           `json:"contract_id"`
+	PropertyID       string           `json:"property_id"`
+	Type             Type             `json:"type"`
+	Provider         string           `json:"provider"`
+	AccountNumber    string           `json:"account_number"`
+	ResponsibleParty ResponsibleParty `json:"responsible_party"`
+	EstimatedAmount  int64            `json:"estimated_amount_cents"`
+	PaymentMethod    string           `json:"payment_method,omitempty"`
+	AutoPayEnabled   bool             `json:"auto_pay_enabled"`
+	DueDay           int              `json:"due_day,omitempty"`
+	LastPaymentDate  *time.Time       `json:"last_payment_date,omitempty"`
+	NextDueDate      *time.Time       `json:"next_due_date,omitempty"`
+	Status           Status           `json:"status"`
+	Notes            string           `json:"notes,omitempty"`
 	// BillingMode determines whether this account drives charge emission
 	// (VARIABLE_SEPARATE), is folded into the parent rent charge as a
 	// bundled item reference (BUNDLED) or is purely informational
 	// (INFORMATIONAL — the historical default). Empty == INFORMATIONAL.
-	BillingMode       BillingMode      `json:"billing_mode,omitempty"`
+	BillingMode BillingMode `json:"billing_mode,omitempty"`
 	// BundledItemKey ties this account to the matching entry in
 	// RentalChargeConfig.BundledItems when BillingMode=BUNDLED. The actual
 	// monthly value lives on the bundled item; this is just a cross-ref.
-	BundledItemKey    string           `json:"bundled_item_key,omitempty"`
-	CreatedAt         time.Time        `json:"created_at"`
-	UpdatedAt         time.Time        `json:"updated_at"`
+	BundledItemKey string    `json:"bundled_item_key,omitempty"`
+	CreatedAt      time.Time `json:"created_at"`
+	UpdatedAt      time.Time `json:"updated_at"`
 }
 
 func New(tenantID, contractID, propertyID string, t Type, provider, accountNumber string, responsible ResponsibleParty, estimatedAmount int64) (*UtilityAccount, error) {

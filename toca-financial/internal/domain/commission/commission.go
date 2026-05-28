@@ -64,26 +64,26 @@ type Deduction struct {
 // Amount permanece como total bruto pré-deduções (para não quebrar quem
 // já lê esse campo); NetAmount é a fonte da verdade depois de deductions.
 type Commission struct {
-	ID            string     `json:"id" bson:"_id"`
-	DealID        string     `json:"deal_id" bson:"deal_id"`
-	BrokerID      string     `json:"broker_id" bson:"broker_id"`
-	Role          string     `json:"role,omitempty"`
-	Percentage    float64    `json:"percentage,omitempty"`
-	Amount        float64    `json:"amount" bson:"amount"`
-	GrossAmount   float64    `json:"gross_amount,omitempty"`
+	ID            string      `json:"id" bson:"_id"`
+	DealID        string      `json:"deal_id" bson:"deal_id"`
+	BrokerID      string      `json:"broker_id" bson:"broker_id"`
+	Role          string      `json:"role,omitempty"`
+	Percentage    float64     `json:"percentage,omitempty"`
+	Amount        float64     `json:"amount" bson:"amount"`
+	GrossAmount   float64     `json:"gross_amount,omitempty"`
 	Deductions    []Deduction `json:"deductions,omitempty"`
-	NetAmount     float64    `json:"net_amount,omitempty"`
-	Currency      string     `json:"currency" bson:"currency"`
-	Status        Status     `json:"status" bson:"status"`
-	ContractID    string     `json:"contract_id,omitempty"`
-	PayoutOrderID string     `json:"payout_order_id,omitempty"`
-	ProofURL      string     `json:"proof_url,omitempty"`
-	Note          string     `json:"note,omitempty"`
-	CreatedAt     time.Time  `json:"created_at" bson:"created_at"`
-	UpdatedAt     time.Time  `json:"updated_at" bson:"updated_at"`
-	PaidAt        *time.Time `json:"paid_at,omitempty" bson:"paid_at,omitempty"`
-	CancelledAt   *time.Time `json:"cancelled_at,omitempty"`
-	TenantID      string     `json:"tenant_id" bson:"tenant_id"`
+	NetAmount     float64     `json:"net_amount,omitempty"`
+	Currency      string      `json:"currency" bson:"currency"`
+	Status        Status      `json:"status" bson:"status"`
+	ContractID    string      `json:"contract_id,omitempty"`
+	PayoutOrderID string      `json:"payout_order_id,omitempty"`
+	ProofURL      string      `json:"proof_url,omitempty"`
+	Note          string      `json:"note,omitempty"`
+	CreatedAt     time.Time   `json:"created_at" bson:"created_at"`
+	UpdatedAt     time.Time   `json:"updated_at" bson:"updated_at"`
+	PaidAt        *time.Time  `json:"paid_at,omitempty" bson:"paid_at,omitempty"`
+	CancelledAt   *time.Time  `json:"cancelled_at,omitempty"`
+	TenantID      string      `json:"tenant_id" bson:"tenant_id"`
 }
 
 // New cria uma commission "bruta" com role/percentage vazios — caller
