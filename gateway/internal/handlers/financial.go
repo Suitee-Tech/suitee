@@ -1,0 +1,56 @@
+package handlers
+
+import (
+	gwconfig "github.com/oginoino/toca/gateway/internal/config"
+	"github.com/oginoino/toca/gateway/internal/services/proxy"
+
+	"github.com/gin-gonic/gin"
+)
+
+func RegisterFinancial(r *gin.Engine, cfg gwconfig.Config, pxy *proxy.Service) {
+	r.Any("/api/v1/commissions", pxy.ReverseProxy(cfg.FinancialServiceURL))
+	r.Any("/api/v1/commissions/*path", pxy.ReverseProxy(cfg.FinancialServiceURL))
+	r.Any("/api/v1/invoices", pxy.ReverseProxy(cfg.FinancialServiceURL))
+	r.Any("/api/v1/invoices/*path", pxy.ReverseProxy(cfg.FinancialServiceURL))
+	r.Any("/api/v1/transactions", pxy.ReverseProxy(cfg.FinancialServiceURL))
+	r.Any("/api/v1/transactions/*path", pxy.ReverseProxy(cfg.FinancialServiceURL))
+	r.Any("/api/v1/charges", pxy.ReverseProxy(cfg.FinancialServiceURL))
+	r.Any("/api/v1/charges/*path", pxy.ReverseProxy(cfg.FinancialServiceURL))
+	r.Any("/api/v1/rental-charge-configs", pxy.ReverseProxy(cfg.FinancialServiceURL))
+	r.Any("/api/v1/rental-charge-configs/*path", pxy.ReverseProxy(cfg.FinancialServiceURL))
+	r.Any("/api/v1/rentals", pxy.ReverseProxy(cfg.FinancialServiceURL))
+	r.Any("/api/v1/rentals/*path", pxy.ReverseProxy(cfg.FinancialServiceURL))
+	r.Any("/api/v1/transfers", pxy.ReverseProxy(cfg.FinancialServiceURL))
+	r.Any("/api/v1/transfers/*path", pxy.ReverseProxy(cfg.FinancialServiceURL))
+	r.Any("/api/v1/collections", pxy.ReverseProxy(cfg.FinancialServiceURL))
+	r.Any("/api/v1/collections/*path", pxy.ReverseProxy(cfg.FinancialServiceURL))
+	r.Any("/api/v1/delinquency", pxy.ReverseProxy(cfg.FinancialServiceURL))
+	r.Any("/api/v1/delinquency/*path", pxy.ReverseProxy(cfg.FinancialServiceURL))
+	r.Any("/api/v1/payments", pxy.ReverseProxy(cfg.FinancialServiceURL))
+	r.Any("/api/v1/payments/*path", pxy.ReverseProxy(cfg.FinancialServiceURL))
+	r.Any("/api/v1/webhooks", pxy.ReverseProxy(cfg.FinancialServiceURL))
+	r.Any("/api/v1/webhooks/*path", pxy.ReverseProxy(cfg.FinancialServiceURL))
+	r.Any("/api/v1/fiscal", pxy.ReverseProxy(cfg.FinancialServiceURL))
+	r.Any("/api/v1/fiscal/*path", pxy.ReverseProxy(cfg.FinancialServiceURL))
+	r.Any("/api/v1/reminder-rules", pxy.ReverseProxy(cfg.FinancialServiceURL))
+	r.Any("/api/v1/reminder-rules/*path", pxy.ReverseProxy(cfg.FinancialServiceURL))
+	r.Any("/api/v1/sale-billing-plans", pxy.ReverseProxy(cfg.FinancialServiceURL))
+	r.Any("/api/v1/sale-billing-plans/*path", pxy.ReverseProxy(cfg.FinancialServiceURL))
+	r.Any("/api/v1/payout-orders", pxy.ReverseProxy(cfg.FinancialServiceURL))
+	r.Any("/api/v1/payout-orders/*path", pxy.ReverseProxy(cfg.FinancialServiceURL))
+	r.Any("/api/v1/utility-accounts", pxy.ReverseProxy(cfg.FinancialServiceURL))
+	r.Any("/api/v1/utility-accounts/*path", pxy.ReverseProxy(cfg.FinancialServiceURL))
+	r.Any("/api/v1/withdrawals", pxy.ReverseProxy(cfg.FinancialServiceURL))
+	r.Any("/api/v1/withdrawals/*path", pxy.ReverseProxy(cfg.FinancialServiceURL))
+	r.Any("/api/v1/reports", pxy.ReverseProxy(cfg.FinancialServiceURL))
+	r.Any("/api/v1/reports/*path", pxy.ReverseProxy(cfg.FinancialServiceURL))
+	r.Any("/api/v1/platform-subscription", pxy.ReverseProxy(cfg.FinancialServiceURL))
+	r.Any("/api/v1/platform-subscription/*path", pxy.ReverseProxy(cfg.FinancialServiceURL))
+	r.Any("/api/v1/financial-settings", pxy.ReverseProxy(cfg.FinancialServiceURL))
+	r.Any("/api/v1/financial-settings/*path", pxy.ReverseProxy(cfg.FinancialServiceURL))
+	r.Any("/api/v1/commission-rules", pxy.ReverseProxy(cfg.FinancialServiceURL))
+	r.Any("/api/v1/commission-rules/*path", pxy.ReverseProxy(cfg.FinancialServiceURL))
+	r.Any("/api/v1/proofs", pxy.ReverseProxy(cfg.FinancialServiceURL))
+	r.Any("/api/v1/owner-statements", pxy.ReverseProxy(cfg.FinancialServiceURL))
+	r.Any("/api/v1/owner-statements/*path", pxy.ReverseProxy(cfg.FinancialServiceURL))
+}
