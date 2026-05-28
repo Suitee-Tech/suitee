@@ -38,6 +38,12 @@ layout mobile-first e fluxos restritos ao que faz sentido para o usuário extern
 - **WebSocket** dedicado a chamados e mensagens.
 - **Clicksign** — assinatura de contratos a partir do portal.
 - **Notificações push / email** para eventos relevantes.
+- **Financeiro (toca-financial)** — endpoints dedicados do portal em `/api/v1/client-portal/*`:
+  - Cobranças do deal (locatário): `GET /client-portal/deals/:id/charges` e recibo `GET /client-portal/charges/:id/receipt`
+  - Repasses do proprietário: `GET /client-portal/transfers` e recibo `GET /client-portal/transfers/:id/receipt`
+  - Demonstrativo mensal consolidado: `GET /client-portal/owner-statements?year=YYYY&month=M&format=pdf`
+  - Declaração para IR: `GET /client-portal/informes` e PDF `GET /client-portal/informes/:id/pdf`
+- **Downloads (PDF)** — o portal usa autenticação própria (token em memória/sessionStorage + refresh via cookie HTTP-only). Downloads devem usar o token do portal (não o token admin) para evitar `401` ao baixar recibos/relatórios.
 
 ## Pendências para drill-down (próxima rodada)
 
