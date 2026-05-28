@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
-import { AlertTriangle, RefreshCw, Inbox as InboxIcon, X } from "lucide-react";
+import { AlertTriangle, RefreshCw, Inbox as InboxIcon, X, Plus } from "lucide-react";
 import { toast } from "sonner";
 
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "../components/ui/tabs";
@@ -12,6 +12,16 @@ import { LancamentosTable } from "../components/lancamentos/LancamentosTable";
 import { LancamentoSimpleDrawer } from "../components/lancamentos/LancamentoSimpleDrawer";
 import { ChargeDetailDrawer } from "../components/ChargeDetailDrawer";
 import { CommissionDetailDrawer } from "../components/CommissionDetailDrawer";
+import { NovaCobrancaModal } from "../components/NovaCobrancaModal";
+import { NovoRepasseModal } from "../components/NovoRepasseModal";
+import { MarkPaidModal } from "../components/MarkPaidModal";
+import { MarkPaidCommissionModal } from "../components/MarkPaidCommissionModal";
+import { CancelarCobrancaDialog } from "../components/CancelarCobrancaDialog";
+import {
+  NovoLancamentoModal,
+  type NovoLancamentoKind,
+} from "../components/lancamentos/NovoLancamentoModal";
+import { NovaComissaoModal } from "../components/lancamentos/NovaComissaoModal";
 
 import {
   useLancamentosList,
@@ -23,9 +33,22 @@ import type {
   Lancamento,
   LancamentoKind,
 } from "../lib/lancamentos/types";
-import type { Charge as ChargeDTO } from "../services/charge.service";
-import type { Commission as CommissionDTO } from "../services/commission.service";
+import {
+  chargeService,
+  type Charge as ChargeDTO,
+} from "../services/charge.service";
+import {
+  commissionService,
+  type Commission as CommissionDTO,
+} from "../services/commission.service";
+import {
+  transferService,
+  type CreateTransferDTO,
+} from "../services/transfer.service";
 import { formatCurrencyBRL0 } from "../utils/format";
+import type { ChargeAction } from "../utils/charge";
+import type { CommissionDrawerAction } from "../components/CommissionDetailDrawer";
+import { useCRM } from "../context/CRMContext";
 import { usePermissionsContext } from "../../lib/permissions/PermissionsContext";
 
 type TabKey = "todos" | LancamentoKind;
@@ -73,7 +96,9 @@ function initialFiltersFromUrl(
 export function LancamentosInbox() {
   const navigate = useNavigate();
   const { can } = usePermissionsContext();
+  const { contracts, properties } = useCRM();
   const canSeeRoyalties = can("partnerships:read");
+  const canWrite = can("finance:write");
 
   // Inicializa os filtros a partir da URL apenas no primeiro render —
   // o usuário pode mexer livremente depois sem que a URL "force"
@@ -85,6 +110,16 @@ export function LancamentosInbox() {
   );
   const [tab, setTab] = useState<TabKey>("todos");
   const [selected, setSelected] = useState<Lancamento | null>(null);
+
+  // Criação: seletor de tipo + qual modal de criação está aberto.
+  const [showKindSelector, setShowKindSelector] = useState(false);
+  const [createKind, setCreateKind] = useState<NovoLancamentoKind | null>(null);
+
+  // Ações in-place sobre o item selecionado (substituem o redirect para
+  // /financeiro). Guardamos o objeto cru (source) já narrow-ado.
+  const [payingCharge, setPayingCharge] = useState<ChargeDTO | null>(null);
+  const [cancellingCharge, setCancellingCharge] = useState<ChargeDTO | null>(null);
+  const [payingCommission, setPayingCommission] = useState<CommissionDTO | null>(null);
 
   const queryFilters = useMemo<FiltersState>(() => {
     if (tab === "todos") return filters;
@@ -113,10 +148,163 @@ export function LancamentosInbox() {
 
   const openDrawer = (l: Lancamento) => setSelected(l);
   const closeDrawer = () => setSelected(null);
-  const goToFinance = (note?: string) => {
-    if (note) toast.info(note);
-    navigate("/financeiro");
-    closeDrawer();
+
+  // ── Criação ──────────────────────────────────────────────────────────
+  const handleSelectKind = (kind: NovoLancamentoKind) => {
+    setShowKindSelector(false);
+    setCreateKind(kind);
+  };
+  const closeCreate = () => setCreateKind(null);
+  const afterCreate = () => {
+    refetchAll();
+    closeCreate();
+  };
+
+  // Mapeia o form (loose) do NovoRepasseModal para um CreateTransferDTO
+  // válido, resolvendo owner_id/property_id a partir do contrato e o
+  // reference_month do campo `month`. O modal coleta deduções em R$;
+  // convertemos admin_fee (R$) para admin_fee_percent quando há bruto e
+  // dobramos irrf + other_discounts em other_deductions. O backend
+  // revalida e recalcula o net.
+  const buildTransferDTO = (
+    data: Partial<CreateTransferDTO> & {
+      admin_fee?: number;
+      irrf?: number;
+      other_discounts?: number;
+      month?: string;
+      description?: string;
+    },
+  ): CreateTransferDTO | null => {
+    const contract = contracts.find((c) => c.id === data.contract_id);
+    if (!contract) {
+      toast.error("Contrato do repasse não encontrado.");
+      return null;
+    }
+    const property = contract.property_id
+      ? properties.find((p) => p.id === contract.property_id)
+      : undefined;
+    const ownerId = property?.ownerId ?? property?.owners?.[0]?.id ?? "";
+    const propertyId = contract.property_id ?? "";
+    if (!ownerId || !propertyId) {
+      toast.error("Imóvel sem proprietário vinculado — corrija o contrato antes.");
+      return null;
+    }
+    const referenceMonth = data.month || "";
+    if (!referenceMonth) {
+      toast.error("Informe o mês de referência do repasse.");
+      return null;
+    }
+    const grossRent = data.gross_rent ?? 0;
+    const adminFeeBRL = data.admin_fee ?? 0;
+    const adminFeePercent =
+      grossRent > 0 ? Number(((adminFeeBRL / grossRent) * 100).toFixed(4)) : 0;
+    const otherDeductions = (data.irrf ?? 0) + (data.other_discounts ?? 0);
+    return {
+      contract_id: contract.id,
+      owner_id: ownerId,
+      property_id: propertyId,
+      reference_month: referenceMonth,
+      gross_rent: grossRent,
+      admin_fee_percent: adminFeePercent,
+      other_deductions: otherDeductions > 0 ? otherDeductions : undefined,
+      notes: data.description?.trim() || undefined,
+    };
+  };
+
+  // ── Ações de cobrança (drawer) ───────────────────────────────────────
+  const handleChargeAction = (action: ChargeAction, charge: ChargeDTO) => {
+    switch (action) {
+      case "pay":
+        closeDrawer();
+        setPayingCharge(charge);
+        break;
+      case "cancel":
+        closeDrawer();
+        setCancellingCharge(charge);
+        break;
+      case "edit":
+        // Edição mora em /financeiro (modal dual). A Inbox foca em criar +
+        // liquidar; redirecionamos só nesse caso.
+        toast.info("Edição de cobrança fica em /financeiro. Levando você para lá.");
+        navigate("/financeiro");
+        closeDrawer();
+        break;
+      case "notify":
+        chargeService
+          .notify(charge.id)
+          .then(() => toast.success("Lembrete enviado."))
+          .catch(() => toast.error("Não foi possível enviar o lembrete."));
+        break;
+      case "receipt":
+        toast.info("Recibo disponível em /financeiro.");
+        break;
+    }
+  };
+
+  // ── Ações de comissão (drawer) ───────────────────────────────────────
+  const handleCommissionAction = async (
+    action: CommissionDrawerAction,
+    commission: CommissionDTO,
+  ) => {
+    if (action === "approve") {
+      try {
+        await commissionService.approve(commission.id);
+        toast.success("Comissão aprovada.");
+        refetchAll();
+        closeDrawer();
+      } catch {
+        toast.error("Não foi possível aprovar a comissão.");
+      }
+      return;
+    }
+    if (action === "pay") {
+      closeDrawer();
+      setPayingCommission(commission);
+      return;
+    }
+    if (action === "cancel") {
+      try {
+        await commissionService.cancel(commission.id);
+        toast.success("Comissão cancelada.");
+        refetchAll();
+        closeDrawer();
+      } catch {
+        toast.error("Não foi possível cancelar a comissão.");
+      }
+    }
+  };
+
+  // ── Ações de repasse / royalty (drawer simples) ──────────────────────
+  const handleTransferAction = async (action: "approve" | "process", l: Lancamento) => {
+    try {
+      if (action === "approve") {
+        await transferService.approve(l.id);
+        toast.success("Repasse aprovado.");
+      } else {
+        await transferService.process(l.id);
+        toast.success("Repasse processado.");
+      }
+      refetchAll();
+      closeDrawer();
+    } catch {
+      toast.error("Não foi possível atualizar o repasse.");
+    }
+  };
+
+  const handleDownloadReceipt = async (l: Lancamento) => {
+    try {
+      const blob = await transferService.downloadReceipt(l.id);
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `recibo-repasse-${l.id}.pdf`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    } catch {
+      toast.error("Não foi possível baixar o recibo.");
+    }
   };
 
   return (
@@ -136,9 +324,16 @@ export function LancamentosInbox() {
             </span>
           </p>
         </div>
-        <Button variant="outline" size="sm" onClick={refetchAll}>
-          <RefreshCw className="w-4 h-4" /> Atualizar
-        </Button>
+        <div className="flex items-center gap-2">
+          <Button variant="outline" size="sm" onClick={refetchAll}>
+            <RefreshCw className="w-4 h-4" /> Atualizar
+          </Button>
+          {canWrite && (
+            <Button size="sm" onClick={() => setShowKindSelector(true)}>
+              <Plus className="w-4 h-4" /> Novo Lançamento
+            </Button>
+          )}
+        </div>
       </header>
 
       {isError && (
@@ -212,37 +407,137 @@ export function LancamentosInbox() {
         <ChargeDetailDrawer
           charge={selected.source as ChargeDTO}
           onClose={closeDrawer}
-          onAction={() =>
-            goToFinance(
-              "Ações de cobrança ficam em /financeiro. Levando você para lá.",
-            )
-          }
+          onAction={handleChargeAction}
         />
       )}
       {selected?.kind === "commission" && (
         <CommissionDetailDrawer
           commission={selected.source as CommissionDTO}
           onClose={closeDrawer}
-          onAction={() =>
-            goToFinance(
-              "Ações de comissão ficam em /financeiro. Levando você para lá.",
-            )
-          }
+          onAction={handleCommissionAction}
+          onCommissionChange={() => refetchAll()}
         />
       )}
       {(selected?.kind === "transfer" || selected?.kind === "royalty") && (
         <LancamentoSimpleDrawer
           lancamento={selected}
           onClose={closeDrawer}
-          onNavigate={() =>
-            goToFinance(
-              selected.kind === "transfer"
-                ? "Repasse será gerenciado em /financeiro."
-                : "Royalty será gerenciado em /financeiro.",
-            )
+          // Repasse ganha ações reais (aprovar/processar/recibo); royalty
+          // segue read-only por enquanto (gerenciado em /financeiro).
+          actions={
+            selected.kind === "transfer"
+              ? {
+                  canApprove:
+                    canWrite && selected.status === "pendente",
+                  canProcess:
+                    canWrite && selected.status === "aprovado",
+                  canDownloadReceipt: selected.status === "processado",
+                  onApprove: () => handleTransferAction("approve", selected),
+                  onProcess: () => handleTransferAction("process", selected),
+                  onDownloadReceipt: () => handleDownloadReceipt(selected),
+                }
+              : undefined
+          }
+          onNavigate={
+            selected.kind === "royalty"
+              ? () => {
+                  toast.info("Royalty será gerenciado em /financeiro.");
+                  navigate("/financeiro");
+                  closeDrawer();
+                }
+              : undefined
           }
         />
       )}
+
+      {/* Seletor de tipo de lançamento */}
+      {showKindSelector && (
+        <NovoLancamentoModal
+          onClose={() => setShowKindSelector(false)}
+          onSelect={handleSelectKind}
+        />
+      )}
+
+      {/* Criar Cobrança */}
+      {createKind === "charge" && (
+        <NovaCobrancaModal
+          contracts={contracts}
+          onClose={closeCreate}
+          onSave={async (dto) => {
+            await chargeService.create(dto);
+            toast.success("Cobrança criada.");
+            afterCreate();
+          }}
+        />
+      )}
+
+      {/* Criar Comissão */}
+      {createKind === "commission" && (
+        <NovaComissaoModal onClose={closeCreate} onCreated={afterCreate} />
+      )}
+
+      {/* Criar Repasse */}
+      {createKind === "transfer" && (
+        <NovoRepasseModal
+          contracts={contracts}
+          onClose={closeCreate}
+          onSave={async (data) => {
+            const dto = buildTransferDTO(data);
+            if (!dto) throw new Error("Dados do repasse incompletos.");
+            await transferService.create(dto);
+            toast.success("Repasse agendado.");
+            afterCreate();
+          }}
+        />
+      )}
+
+      {/* Marcar cobrança paga (conciliação manual quando há comprovante) */}
+      {payingCharge && (
+        <MarkPaidModal
+          chargeId={payingCharge.id}
+          defaultAmount={payingCharge.total_amount}
+          onClose={() => setPayingCharge(null)}
+          onSave={async (chargeId, data) => {
+            await chargeService.markPaid(chargeId, data);
+            toast.success("Cobrança marcada como paga. Ciclo financeiro disparado.");
+            refetchAll();
+            setPayingCharge(null);
+          }}
+        />
+      )}
+
+      {/* Marcar comissão paga */}
+      {payingCommission && (
+        <MarkPaidCommissionModal
+          commissionId={payingCommission.id}
+          netAmount={payingCommission.net_amount ?? payingCommission.amount}
+          onClose={() => setPayingCommission(null)}
+          onSave={async (commissionId, data) => {
+            await commissionService.pay(commissionId, data);
+            toast.success("Comissão marcada como paga.");
+            refetchAll();
+            setPayingCommission(null);
+          }}
+        />
+      )}
+
+      {/* Cancelar cobrança */}
+      <CancelarCobrancaDialog
+        open={!!cancellingCharge}
+        contextLine={cancellingCharge?.description}
+        onCancel={() => setCancellingCharge(null)}
+        onConfirm={async (reason) => {
+          if (!cancellingCharge) return;
+          try {
+            await chargeService.cancel(cancellingCharge.id, reason);
+            toast.success("Cobrança cancelada.");
+            refetchAll();
+            setCancellingCharge(null);
+          } catch {
+            toast.error("Não foi possível cancelar a cobrança.");
+          }
+        }}
+      />
     </div>
   );
 }

@@ -95,7 +95,7 @@ func (h *PayoutOrderHandler) Approve(c *gin.Context) {
 // is required — the file upload itself is handled separately (the front
 // uploads to storage and the URL lands here).
 type MarkPaidRequest struct {
-	Method        string `json:"method" binding:"required,oneof=MANUAL_PIX MANUAL_TED ABACATE_PAYOUT OTHER"`
+	Method        string `json:"method" binding:"required,oneof=MANUAL_PIX MANUAL_TED OTHER"`
 	ProofURL      string `json:"proof_url" binding:"required"`
 	ProofFilename string `json:"proof_filename"`
 	Note          string `json:"note"`

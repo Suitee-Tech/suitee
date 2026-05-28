@@ -124,7 +124,6 @@ export interface PortalCharge {
   amount: number;
   total_amount: number;
   status: string;
-  payment_url?: string;
   paid_at?: string | null;
   reference_month?: string;
 }

@@ -47,31 +47,6 @@ func (r *payoutOrderPostgresRepository) GetByID(ctx context.Context, tenantID, i
 	return &p, nil
 }
 
-// GetByExternalID is the webhook resolver: a payout.done event from
-// Abacate Pay carries no tenant context but echoes our externalId.
-// Globally unique by construction (uuid).
-func (r *payoutOrderPostgresRepository) GetByExternalID(ctx context.Context, externalID string) (*payout_order.PayoutOrder, error) {
-	if externalID == "" {
-		return nil, nil
-	}
-	var metadata []byte
-	err := r.db.QueryRowContext(ctx,
-		"SELECT metadata FROM financial.payout_orders WHERE (metadata->>'external_id') = $1 AND deleted_at IS NULL LIMIT 1",
-		externalID,
-	).Scan(&metadata)
-	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return nil, nil
-		}
-		return nil, fmt.Errorf("payout_order lookup by external_id failed: %w", err)
-	}
-	var p payout_order.PayoutOrder
-	if err := json.Unmarshal(metadata, &p); err != nil {
-		return nil, err
-	}
-	return &p, nil
-}
-
 func (r *payoutOrderPostgresRepository) List(ctx context.Context, tenantID string, filter payout_order.ListFilter) ([]*payout_order.PayoutOrder, int64, error) {
 	limit := filter.Limit
 	if limit <= 0 {

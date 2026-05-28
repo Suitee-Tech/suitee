@@ -4,25 +4,20 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/oginoino/toca/toca-financial/internal/abacate"
 	"github.com/oginoino/toca/toca-financial/internal/domain/withdrawal"
 )
 
-// PayoutGateway is the slice of the Abacate Pay client used to move money out.
-// *abacate.Client satisfies it.
-type PayoutGateway interface {
-	CreatePayout(ctx context.Context, in abacate.PayoutInput) (*abacate.Payout, error)
-}
-
 // WithdrawalService runs the agency-withdrawal flow: request → approve →
-// submit (Abacate Pay payout) → settle (payout webhook).
+// settle MANUALLY. With no payment gateway, settlement is an operator
+// action: the money is moved off-platform (PIX, TED) and the operator
+// records a manual external reference + optional proof when marking the
+// withdrawal processed.
 type WithdrawalService struct {
-	repo    withdrawal.Repository
-	gateway PayoutGateway
+	repo withdrawal.Repository
 }
 
-func NewWithdrawalService(repo withdrawal.Repository, gateway PayoutGateway) *WithdrawalService {
-	return &WithdrawalService{repo: repo, gateway: gateway}
+func NewWithdrawalService(repo withdrawal.Repository) *WithdrawalService {
+	return &WithdrawalService{repo: repo}
 }
 
 // Request creates a PENDING withdrawal awaiting approval.
@@ -52,9 +47,8 @@ func (s *WithdrawalService) List(ctx context.Context, tenantID, status string, l
 	return s.repo.List(ctx, tenantID, status, limit, offset)
 }
 
-// Approve approves a PENDING withdrawal and immediately attempts to submit the
-// Abacate Pay payout. A submission failure (including rate limiting) leaves the
-// withdrawal APPROVED with LastError set, to be retried via Submit.
+// Approve approves a PENDING withdrawal, moving it to APPROVED so an
+// operator can settle it manually.
 func (s *WithdrawalService) Approve(ctx context.Context, tenantID, id, actor string) (*withdrawal.Withdrawal, error) {
 	w, err := s.repo.GetByID(ctx, tenantID, id)
 	if err != nil {
@@ -66,16 +60,17 @@ func (s *WithdrawalService) Approve(ctx context.Context, tenantID, id, actor str
 	if err := w.Approve(actor); err != nil {
 		return nil, err
 	}
-	s.trySubmit(ctx, w)
 	if err := s.repo.Update(ctx, w); err != nil {
 		return nil, err
 	}
 	return w, nil
 }
 
-// Submit retries the Abacate Pay payout for an APPROVED withdrawal whose first
-// submission did not go through (e.g. it was rate-limited).
-func (s *WithdrawalService) Submit(ctx context.Context, tenantID, id string) (*withdrawal.Withdrawal, error) {
+// Settle records the MANUAL settlement of an APPROVED withdrawal: the
+// operator moved the money off-platform and supplies an optional external
+// reference (PIX/TED end-to-end id) and proof URL (comprovante). The
+// withdrawal transitions to its terminal COMPLETE state.
+func (s *WithdrawalService) Settle(ctx context.Context, tenantID, id, actor, externalRef, proofURL string) (*withdrawal.Withdrawal, error) {
 	w, err := s.repo.GetByID(ctx, tenantID, id)
 	if err != nil {
 		return nil, err
@@ -86,14 +81,16 @@ func (s *WithdrawalService) Submit(ctx context.Context, tenantID, id string) (*w
 	if w.Status != withdrawal.StatusApproved {
 		return nil, withdrawal.ErrNotApproved
 	}
-	s.trySubmit(ctx, w)
+	if err := w.MarkSettledManually(actor, externalRef, proofURL); err != nil {
+		return nil, err
+	}
 	if err := s.repo.Update(ctx, w); err != nil {
 		return nil, err
 	}
 	return w, nil
 }
 
-// Cancel aborts a withdrawal that has not been submitted yet.
+// Cancel aborts a withdrawal that has not been settled yet.
 func (s *WithdrawalService) Cancel(ctx context.Context, tenantID, id, actor string) (*withdrawal.Withdrawal, error) {
 	w, err := s.repo.GetByID(ctx, tenantID, id)
 	if err != nil {
@@ -109,51 +106,4 @@ func (s *WithdrawalService) Cancel(ctx context.Context, tenantID, id, actor stri
 		return nil, err
 	}
 	return w, nil
-}
-
-// SettleByPayout settles the withdrawal behind an Abacate Pay payout webhook.
-// The bool reports whether a withdrawal matched the external id.
-func (s *WithdrawalService) SettleByPayout(ctx context.Context, externalID string, completed bool, receiptURL string, feeCents int64) (bool, error) {
-	w, err := s.repo.GetByExternalID(ctx, externalID)
-	if err != nil {
-		return false, err
-	}
-	if w == nil {
-		return false, nil
-	}
-	if completed {
-		w.MarkComplete(receiptURL, feeCents)
-	} else {
-		w.MarkFailed("Abacate Pay reported the payout as failed")
-	}
-	if err := s.repo.Update(ctx, w); err != nil {
-		return true, err
-	}
-	return true, nil
-}
-
-// trySubmit attempts the Abacate Pay payout, mutating w with the outcome. A
-// failure is recorded on the withdrawal (it stays APPROVED) rather than
-// returned, so the caller persists w either way.
-func (s *WithdrawalService) trySubmit(ctx context.Context, w *withdrawal.Withdrawal) {
-	if s.gateway == nil {
-		w.RecordSubmitFailure("payout gateway not configured")
-		return
-	}
-	description := w.Description
-	if description == "" {
-		description = "Saque da imobiliária"
-	}
-	payout, err := s.gateway.CreatePayout(ctx, abacate.PayoutInput{
-		ExternalID:  w.ExternalID,
-		AmountCents: w.AmountCents,
-		Description: description,
-	})
-	if err != nil {
-		w.RecordSubmitFailure(err.Error())
-		return
-	}
-	if err := w.MarkSubmitted(payout.ID); err != nil {
-		w.RecordSubmitFailure(err.Error())
-	}
 }

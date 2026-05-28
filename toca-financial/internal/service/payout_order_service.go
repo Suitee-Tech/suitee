@@ -127,9 +127,3 @@ func (s *PayoutOrderService) Group(ctx context.Context, tenantID string, ids []s
 	}
 	return groupID, updated, nil
 }
-
-// ResolveByExternalID is used by the webhook resolver — Abacate Pay echoes
-// our external_id on payout.done/failed. Returns (nil, nil) when unknown.
-func (s *PayoutOrderService) ResolveByExternalID(ctx context.Context, externalID string) (*payout_order.PayoutOrder, error) {
-	return s.repo.GetByExternalID(ctx, externalID)
-}

@@ -25,7 +25,7 @@ const (
 // SaleBillingPlan is the persisted aggregate. The total sale value is
 // composed of up to five legs — three cash legs that materialize charges
 // and two non-cash legs that are recorded for accounting/contractual
-// completeness only (no Abacate Pay charge is emitted):
+// completeness only (no charge is emitted):
 //
 //   Cash legs (generate charges):
 //     - DownPaymentCents     → "Sinal / Entrada" charge on FirstDueDate
@@ -41,9 +41,7 @@ const (
 // tolerance). Mode SINGLE means InstallmentCount=1 and only one of the
 // legs is actually populated; INSTALLMENTS is the general N-parcela case.
 //
-// AbacateProductID is the shared Abacate Pay product backing every
-// installment checkout. RecurrenceIntervalDays defaults to 30 — monthly —
-// but is configurable.
+// RecurrenceIntervalDays defaults to 30 — monthly — but is configurable.
 type SaleBillingPlan struct {
 	ID                     string    `json:"id"`
 	TenantID               string    `json:"tenant_id"`
@@ -74,8 +72,6 @@ type SaleBillingPlan struct {
 	SaldoAmountCents int64      `json:"saldo_amount_cents,omitempty"`
 	SaldoDueDate     *time.Time `json:"saldo_due_date,omitempty"`
 	SaldoDescription string     `json:"saldo_description,omitempty"`
-	AbacateProductID string     `json:"abacate_product_id,omitempty"`
-	ProductRevision  int        `json:"product_revision"`
 	CreatedAt        time.Time  `json:"created_at"`
 	UpdatedAt        time.Time  `json:"updated_at"`
 }

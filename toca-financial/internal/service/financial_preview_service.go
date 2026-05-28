@@ -35,7 +35,6 @@ type FinancialPreviewService struct {
 	saleBillingPlanService *SaleBillingPlanService
 	commissionRulesService *CommissionRulesService
 	tenantSettings         *TenantFinancialSettingsService
-	gatewayDisabled        bool
 }
 
 func NewFinancialPreviewService(
@@ -44,7 +43,6 @@ func NewFinancialPreviewService(
 	saleBillingPlanService *SaleBillingPlanService,
 	commissionRulesService *CommissionRulesService,
 	tenantSettings *TenantFinancialSettingsService,
-	gatewayDisabled bool,
 ) *FinancialPreviewService {
 	return &FinancialPreviewService{
 		dealClient:             dealClient,
@@ -52,7 +50,6 @@ func NewFinancialPreviewService(
 		saleBillingPlanService: saleBillingPlanService,
 		commissionRulesService: commissionRulesService,
 		tenantSettings:         tenantSettings,
-		gatewayDisabled:        gatewayDisabled,
 	}
 }
 
@@ -159,10 +156,11 @@ func (s *FinancialPreviewService) PreviewByContract(ctx context.Context, tenantI
 
 func (s *FinancialPreviewService) previewFromDeal(ctx context.Context, tenantID string, d *clients.DealDTO, contractID string) (*FinancialPreviewDTO, error) {
 	out := &FinancialPreviewDTO{
-		DealID:          d.ID,
-		ContractID:      contractID,
-		DealType:        d.Type,
-		GatewayDisabled: s.gatewayDisabled,
+		DealID:     d.ID,
+		ContractID: contractID,
+		DealType:   d.Type,
+		// No payment gateway exists anymore — settlement is always manual.
+		GatewayDisabled: true,
 	}
 
 	startDate, endDate := s.normalizeDates(d)
@@ -196,9 +194,7 @@ func (s *FinancialPreviewService) previewFromDeal(ctx context.Context, tenantID 
 
 	s.appendCommissionPreview(out, d, rules)
 	s.computeTotals(out)
-	if s.gatewayDisabled {
-		out.Notes = append(out.Notes, "Gateway de pagamento desligado (FINANCIAL_GATEWAY_DISABLED=true) — pagamentos serão registrados manualmente.")
-	}
+	out.Notes = append(out.Notes, "Sem gateway de pagamento — cobranças são criadas em PENDING e quitadas manualmente.")
 	return out, nil
 }
 
