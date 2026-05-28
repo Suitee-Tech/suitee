@@ -1,0 +1,209 @@
+package services_test
+
+import (
+	"context"
+	"sync"
+	"testing"
+
+	pkgevents "github.com/oginoino/toca/pkg/events"
+	"github.com/oginoino/toca/pkg/events/contracts"
+	"github.com/oginoino/toca/toca-ops/internal/models/maintenance"
+	"github.com/oginoino/toca/toca-ops/internal/services"
+	"github.com/stretchr/testify/assert"
+)
+
+type inMemoryMaintenanceRepo struct {
+	mu      sync.Mutex
+	tickets map[string]*maintenance.MaintenanceTicket
+}
+
+func newInMemoryMaintenanceRepo() *inMemoryMaintenanceRepo {
+	return &inMemoryMaintenanceRepo{tickets: make(map[string]*maintenance.MaintenanceTicket)}
+}
+
+func (r *inMemoryMaintenanceRepo) Create(ctx context.Context, t *maintenance.MaintenanceTicket) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	cp := *t
+	r.tickets[t.ID] = &cp
+	return nil
+}
+
+func (r *inMemoryMaintenanceRepo) GetByID(ctx context.Context, id string) (*maintenance.MaintenanceTicket, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	t, ok := r.tickets[id]
+	if !ok {
+		return nil, nil
+	}
+	cp := *t
+	return &cp, nil
+}
+
+func (r *inMemoryMaintenanceRepo) Update(ctx context.Context, t *maintenance.MaintenanceTicket) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	cp := *t
+	r.tickets[t.ID] = &cp
+	return nil
+}
+
+func (r *inMemoryMaintenanceRepo) Delete(ctx context.Context, id string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	delete(r.tickets, id)
+	return nil
+}
+
+func (r *inMemoryMaintenanceRepo) List(ctx context.Context, tenantID, status string, limit, offset int64) ([]*maintenance.MaintenanceTicket, int64, error) {
+	return nil, 0, nil
+}
+
+func (r *inMemoryMaintenanceRepo) ListByProperty(ctx context.Context, tenantID, propertyID string, limit, offset int64) ([]*maintenance.MaintenanceTicket, int64, error) {
+	return nil, 0, nil
+}
+
+type captureEventBus struct {
+	mu     sync.Mutex
+	events []pkgevents.Event
+}
+
+func (b *captureEventBus) Publish(ctx context.Context, e pkgevents.Event) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.events = append(b.events, e)
+	return nil
+}
+
+func (b *captureEventBus) PublishReliable(ctx context.Context, e pkgevents.Event) error {
+	return b.Publish(ctx, e)
+}
+
+func (b *captureEventBus) Subscribe(name string, h pkgevents.EventHandler) error { return nil }
+
+func (b *captureEventBus) SubscribeWithQueue(queue, name string, h pkgevents.EventHandler) error {
+	return nil
+}
+
+func (b *captureEventBus) byName(name string) []pkgevents.Event {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	out := make([]pkgevents.Event, 0)
+	for _, e := range b.events {
+		if e.Name() == name {
+			out = append(out, e)
+		}
+	}
+	return out
+}
+
+func TestMaintenanceService_Create_PublishesRequestedEventWithPayerRole(t *testing.T) {
+	repo := newInMemoryMaintenanceRepo()
+	bus := &captureEventBus{}
+	svc := services.NewMaintenanceService(repo, bus)
+
+	ticket := maintenance.New(
+		"hidraulica", "Reparo", "prop-1", "contract-1",
+		"Casa do Joao", "Joao Inquilino", "tenant", "alta",
+		"Vazamento no banheiro", "tenant-1",
+	)
+	ticket.RequesterLeadID = "lead-1"
+	ticket.EstimatedCost = 500.0
+	ticket.PayerRole = "tenant"
+
+	assert.NoError(t, svc.Create(context.Background(), ticket))
+
+	requested := bus.byName("maintenance.requested")
+	if assert.Len(t, requested, 1, "should publish exactly one maintenance.requested event") {
+		payload, ok := requested[0].Payload().(contracts.MaintenanceRequestedEventPayload)
+		assert.True(t, ok, "payload should be the typed contracts.MaintenanceRequestedEventPayload")
+		assert.Equal(t, "tenant", payload.PayerRole)
+		assert.Equal(t, ticket.ID, payload.TicketID)
+		assert.InDelta(t, 500.0, payload.EstimatedCost, 0.001)
+		assert.Equal(t, "lead-1", payload.RequesterLeadID)
+		assert.Equal(t, "contract-1", payload.ContractID)
+	}
+	assert.Empty(t, bus.byName("maintenance.completed"))
+}
+
+func TestMaintenanceService_Create_QuickChargeTicketAlsoPublishesCompleted(t *testing.T) {
+	repo := newInMemoryMaintenanceRepo()
+	bus := &captureEventBus{}
+	svc := services.NewMaintenanceService(repo, bus)
+
+	ticket := maintenance.New(
+		"avulsa", "Cobrança avulsa", "prop-1", "contract-1",
+		"", "Operator", "admin", "media",
+		"Cobrança avulsa via UI", "tenant-1",
+	)
+	ticket.EstimatedCost = 200.0
+	ticket.ActualCost = 200.0
+	ticket.PayerRole = "owner"
+	ticket.Status = maintenance.StatusConcluido
+
+	assert.NoError(t, svc.Create(context.Background(), ticket))
+
+	assert.Len(t, bus.byName("maintenance.requested"), 1)
+	completed := bus.byName("maintenance.completed")
+	if assert.Len(t, completed, 1) {
+		p := completed[0].Payload().(contracts.MaintenanceCompletedEventPayload)
+		assert.Equal(t, "owner", p.PayerRole)
+		assert.InDelta(t, 200.0, p.ActualCost, 0.001)
+		assert.InDelta(t, 200.0, p.EstimatedCost, 0.001)
+	}
+}
+
+func TestMaintenanceService_ChangeStatus_ToConcluidoPublishesCompletedEvent(t *testing.T) {
+	repo := newInMemoryMaintenanceRepo()
+	bus := &captureEventBus{}
+	svc := services.NewMaintenanceService(repo, bus)
+
+	ticket := maintenance.New(
+		"eletrica", "Reparo", "prop-1", "contract-1",
+		"", "Joao", "tenant", "alta",
+		"", "tenant-1",
+	)
+	ticket.PayerRole = "tenant"
+	ticket.EstimatedCost = 500.0
+	assert.NoError(t, svc.Create(context.Background(), ticket))
+
+	mid, err := svc.ChangeStatus(context.Background(), ticket.ID, maintenance.StatusEmAndamento)
+	assert.NoError(t, err)
+	mid.ActualCost = 620.0
+	assert.NoError(t, svc.Update(context.Background(), mid))
+
+	final, err := svc.ChangeStatus(context.Background(), ticket.ID, maintenance.StatusConcluido)
+	assert.NoError(t, err)
+	assert.NotNil(t, final.CompletedAt)
+	assert.InDelta(t, 620.0, final.ActualCost, 0.001)
+
+	completed := bus.byName("maintenance.completed")
+	if assert.Len(t, completed, 1) {
+		p := completed[0].Payload().(contracts.MaintenanceCompletedEventPayload)
+		assert.InDelta(t, 620.0, p.ActualCost, 0.001)
+		assert.Equal(t, "tenant", p.PayerRole)
+	}
+}
+
+func TestMaintenanceService_Update_ImplicitTransitionPublishesCompleted(t *testing.T) {
+	repo := newInMemoryMaintenanceRepo()
+	bus := &captureEventBus{}
+	svc := services.NewMaintenanceService(repo, bus)
+
+	ticket := maintenance.New(
+		"pintura", "Reparo", "prop-1", "contract-1",
+		"", "Joao", "tenant", "media",
+		"", "tenant-1",
+	)
+	ticket.PayerRole = "owner"
+	ticket.EstimatedCost = 800.0
+	assert.NoError(t, svc.Create(context.Background(), ticket))
+	bus.events = nil
+
+	ticket.Status = maintenance.StatusConcluido
+	ticket.ActualCost = 800.0
+	assert.NoError(t, svc.Update(context.Background(), ticket))
+
+	completed := bus.byName("maintenance.completed")
+	assert.Len(t, completed, 1)
+}

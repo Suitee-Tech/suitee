@@ -1,0 +1,120 @@
+package postgres
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/oginoino/toca/pkg/database"
+	"github.com/oginoino/toca/toca-ops/internal/models/inspection"
+)
+
+type inspectionRepository struct {
+	db *database.PostgresDB
+}
+
+func NewInspectionRepository(db *database.PostgresDB) inspection.Repository {
+	return &inspectionRepository{db: db}
+}
+
+func (r *inspectionRepository) Create(ctx context.Context, i *inspection.Inspection) error {
+	if i.ID == "" {
+		i.ID = uuid.NewString()
+	}
+	i.CreatedAt = time.Now()
+	metadata, _ := json.Marshal(i)
+	query := `INSERT INTO ops.inspections (id, tenant_id, metadata) VALUES ($1, $2, $3) RETURNING created_at`
+	return r.db.QueryRowContext(ctx, query, i.ID, i.TenantID, string(metadata)).Scan(&i.CreatedAt)
+}
+
+func (r *inspectionRepository) GetByID(ctx context.Context, id string) (*inspection.Inspection, error) {
+	var metadata []byte
+	err := r.db.QueryRowContext(ctx, "SELECT metadata FROM ops.inspections WHERE id = $1 AND deleted_at IS NULL", id).Scan(&metadata)
+	if err != nil {
+		return nil, fmt.Errorf("inspection not found: %w", err)
+	}
+	var i inspection.Inspection
+	_ = json.Unmarshal(metadata, &i)
+	return &i, nil
+}
+
+func (r *inspectionRepository) Update(ctx context.Context, i *inspection.Inspection) error {
+	i.UpdatedAt = time.Now()
+	metadata, _ := json.Marshal(i)
+	_, err := r.db.ExecContext(ctx, "UPDATE ops.inspections SET metadata = $1, updated_at = NOW() WHERE id = $2 AND tenant_id = $3 AND deleted_at IS NULL", string(metadata), i.ID, i.TenantID)
+	return err
+}
+
+func (r *inspectionRepository) List(ctx context.Context, f inspection.ListFilter) ([]*inspection.Inspection, int64, error) {
+	limit := f.Limit
+	offset := f.Offset
+	if limit <= 0 {
+		limit = 10
+	}
+	if offset < 0 {
+		offset = 0
+	}
+
+	where := []string{"tenant_id = $1", "deleted_at IS NULL"}
+	args := []any{f.TenantID}
+	argN := 2
+	if f.PropertyID != "" {
+		where = append(where, fmt.Sprintf("(metadata->>'property_id') = $%d", argN))
+		args = append(args, f.PropertyID)
+		argN++
+	}
+	if f.ContractID != "" {
+		where = append(where, fmt.Sprintf("(metadata->>'contract_id') = $%d", argN))
+		args = append(args, f.ContractID)
+		argN++
+	}
+	if f.Status != "" {
+		where = append(where, fmt.Sprintf("(metadata->>'status') = $%d", argN))
+		args = append(args, f.Status)
+		argN++
+	}
+	if f.Type != "" {
+		where = append(where, fmt.Sprintf("(metadata->>'type') = $%d", argN))
+		args = append(args, inspection.NormalizeType(f.Type))
+		argN++
+	}
+	whereSQL := "WHERE " + strings.Join(where, " AND ")
+
+	var total int64
+	if err := r.db.QueryRowContext(ctx, "SELECT COUNT(1) FROM ops.inspections "+whereSQL, args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+
+	args = append(args, limit, offset)
+	query := fmt.Sprintf("SELECT metadata FROM ops.inspections %s ORDER BY created_at DESC LIMIT $%d OFFSET $%d", whereSQL, argN, argN+1)
+	rows, err := r.db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+
+	out := make([]*inspection.Inspection, 0)
+	for rows.Next() {
+		var metadata []byte
+		if err := rows.Scan(&metadata); err != nil {
+			return nil, 0, err
+		}
+		var i inspection.Inspection
+		if err := json.Unmarshal(metadata, &i); err != nil {
+			return nil, 0, err
+		}
+		out = append(out, &i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, 0, err
+	}
+	return out, total, nil
+}
+
+func (r *inspectionRepository) Delete(ctx context.Context, id string) error {
+	_, err := r.db.ExecContext(ctx, "UPDATE ops.inspections SET deleted_at = NOW() WHERE id = $1 AND deleted_at IS NULL", id)
+	return err
+}
