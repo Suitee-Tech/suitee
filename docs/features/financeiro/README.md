@@ -28,7 +28,12 @@ valor pós-fechamento de negócios.
 - **Bancos / boleto / Pix** — emissão e conciliação de cobranças.
 - **toca-financial** (serviço Go) — outbox de eventos para cobrança e repasse.
 - **Receita / NFS-e** — emissão fiscal por município.
-- **Supabase Storage** — comprovantes, boletos, recibos.
+- **Supabase Storage** — comprovantes (proofs), boletos e recibos.
+  - Bucket privado: `financial-proofs`
+  - Upload: `POST /api/v1/proofs` (`kind=payout|charge|commission`, máx. 20MB)
+  - Resposta: URL assinada (TTL ~24h) + `filename` (object path) para persistir no registro financeiro
+  - Layout do objeto: `{tenant_id}/{kind}/{yyyy-mm}/{uuid}.{ext}`
+  - Degradação segura: quando `SUPABASE_URL` / `SUPABASE_SERVICE_ROLE_KEY` não estão configuradas, o endpoint responde `503` com mensagem explícita (feature flag por configuração).
 
 ## Pendências para drill-down (próxima rodada)
 
