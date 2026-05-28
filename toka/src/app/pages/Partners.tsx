@@ -26,6 +26,7 @@ import { getCompany } from "../services/auth.service";
 import { usePermissionsContext } from "../../lib/permissions/PermissionsContext";
 import { NovoParceiroModal, GerenciarAcordoModal } from "../components/PartnerModals";
 import { SharedPortfolioModal } from "../components/SharedPortfolioModal";
+import { CounterpartyLancamentosLink } from "../components/lancamentos/CounterpartyLancamentosLink";
 
 interface PartnerUI extends Partnership {
  name: string;
@@ -483,7 +484,8 @@ export function Partners() {
  </div>
  </div>
 
- <div className="mt-auto p-4 bg-muted border-t border-border flex gap-3">
+ <div className="mt-auto p-4 bg-muted border-t border-border space-y-2">
+ <div className="flex gap-3">
  <Button
  variant="outline"
  className="flex-1"
@@ -497,6 +499,19 @@ export function Partners() {
  <Button className="flex-1" onClick={() => setAcordoPartner(partner)}>
  Gerenciar Acordo
  </Button>
+ )}
+ </div>
+ {/* Atalho para a Inbox de Lançamentos filtrada pelo parceiro.    */}
+ {/* Usa searchTerm com o nome porque o partner.id é o id da       */}
+ {/* Partnership (não o recipient_id dos PayoutOrders/royalties).  */}
+ {/* O search bate contra counterparty.label do royalty Lancamento. */}
+ {partner.status === 'active' && (
+ <CounterpartyLancamentosLink
+ counterpartyKind="partner"
+ searchTerm={partner.name}
+ label="Ver lançamentos & royalties"
+ className="w-full justify-center"
+ />
  )}
  </div>
  </div>
