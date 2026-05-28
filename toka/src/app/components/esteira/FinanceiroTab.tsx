@@ -3,11 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Calendar, CheckCircle2, CircleDot, Coins, FileText, Plus } from "lucide-react";
 import { DealDTO } from "../../services/deal.service";
-import {
- Charge,
- chargeService,
- type CreateChargeDTO,
-} from "../../services/charge.service";
+import { Charge, chargeService } from "../../services/charge.service";
 import { Button } from "../ui/button";
 import { formatMoneyBR } from "../../utils/format";
 import { FinancialPreviewCard } from "./FinancialPreviewCard";
@@ -148,12 +144,9 @@ export function FinanceiroTab({ dealDetails, onRefresh }: FinanceiroTabProps) {
  contracts={crmContracts.filter((c: any) => c.id === contractId)}
  onClose={() => setShowNovaCobranca(false)}
  onSave={async (data) => {
- // FinanceiroTab abre o modal apenas no modo create (default) —
- // o onSave recebe `CreateChargeDTO | UpdateChargeDTO` na
- // assinatura genérica, mas aqui é sempre create. Narrow
- // explícito para evitar o erro de contract_id opcional do
- // tipo Update.
- await chargeService.create(data as CreateChargeDTO);
+ // mode default = 'create' → `data` é CreateChargeDTO via
+ // discriminated union de NovaCobrancaModalProps. Sem cast.
+ await chargeService.create(data);
  toast.success("Cobrança criada.");
  await queryClient.invalidateQueries({ queryKey: ["charges"] });
  }}
