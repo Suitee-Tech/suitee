@@ -1,4 +1,4 @@
-package service
+package services
 
 import (
 	"context"
@@ -105,7 +105,7 @@ func TestTicketService_Create_RequiresSubject(t *testing.T) {
 	_, err := svc.Create(context.Background(), CreateTicketRequest{
 		TenantID:           "t1",
 		RequesterAccountID: "u1",
-		Subject:            "   ", // whitespace-only counts as empty
+		Subject:            "   ",
 	})
 	if err == nil || !strings.Contains(err.Error(), "subject") {
 		t.Errorf("expected subject error, got %v", err)
@@ -119,7 +119,6 @@ func TestTicketService_Create_AppliesDefaults(t *testing.T) {
 		TenantID:           "t1",
 		RequesterAccountID: "u1",
 		Subject:            "Air conditioner broken",
-		// Type, Priority, Category omitted — should fall back to defaults.
 	})
 	if err != nil {
 		t.Fatalf("Create returned error: %v", err)
@@ -238,7 +237,6 @@ func TestTicketService_Assign_KeepsExistingStatus(t *testing.T) {
 		RequesterAccountID: "u1",
 		Subject:            "x",
 	})
-	// Manually advance status past "open" first.
 	created.Status = ticket.TicketStatusInProgress
 	_ = repo.Update(context.Background(), created)
 
@@ -263,7 +261,7 @@ func TestTicketService_AddComment_RequiresContent(t *testing.T) {
 	_, err := svc.AddComment(context.Background(), "t1", created.ID, AddCommentRequest{
 		AuthorID:   "u1",
 		AuthorType: "client",
-		Content:    "  ", // empty content
+		Content:    "  ",
 	})
 	if err == nil || !strings.Contains(err.Error(), "content") {
 		t.Errorf("expected content error, got %v", err)
@@ -324,8 +322,6 @@ func TestTicketService_AddComment_AppendsToTicket(t *testing.T) {
 }
 
 func TestTicketService_AddComment_IdempotentWithSameClientRequestID(t *testing.T) {
-	// Issue #453: dois POSTs com o mesmo crid (cenário de retry de rede
-	// do frontend) devem retornar o MESMO comment e NÃO duplicar.
 	repo := newFakeTicketRepo()
 	svc := NewTicketService(repo, nil)
 	created, _ := svc.Create(context.Background(), CreateTicketRequest{
@@ -352,7 +348,7 @@ func TestTicketService_AddComment_IdempotentWithSameClientRequestID(t *testing.T
 	second, err := svc.AddComment(context.Background(), "t1", created.ID, AddCommentRequest{
 		AuthorID:        "u1",
 		AuthorType:      "client",
-		Content:         "Olá, alguma novidade?", // mesmo content (retry literal)
+		Content:         "Olá, alguma novidade?",
 		ClientRequestID: crid,
 	})
 	if err != nil {
@@ -369,8 +365,6 @@ func TestTicketService_AddComment_IdempotentWithSameClientRequestID(t *testing.T
 }
 
 func TestTicketService_AddComment_DifferentClientRequestIDs_CreateBoth(t *testing.T) {
-	// crids diferentes = intenções diferentes do usuário → ambos devem
-	// virar comments separados, mesmo que o content seja idêntico.
 	repo := newFakeTicketRepo()
 	svc := NewTicketService(repo, nil)
 	created, _ := svc.Create(context.Background(), CreateTicketRequest{
@@ -391,8 +385,8 @@ func TestTicketService_AddComment_DifferentClientRequestIDs_CreateBoth(t *testin
 	_, err = svc.AddComment(context.Background(), "t1", created.ID, AddCommentRequest{
 		AuthorID:        "u1",
 		AuthorType:      "client",
-		Content:         "Mensagem A", // mesmo content
-		ClientRequestID: "req-2",      // crid diferente
+		Content:         "Mensagem A",
+		ClientRequestID: "req-2",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -405,9 +399,6 @@ func TestTicketService_AddComment_DifferentClientRequestIDs_CreateBoth(t *testin
 }
 
 func TestTicketService_AddComment_EmptyClientRequestID_DoesNotDedup(t *testing.T) {
-	// Caller sem crid (compat com clients legacy) NÃO deve ativar dedup
-	// — comments sem crid são sempre criados normalmente. Garantir que
-	// dois POSTs sem crid criam dois comments mesmo com content idêntico.
 	repo := newFakeTicketRepo()
 	svc := NewTicketService(repo, nil)
 	created, _ := svc.Create(context.Background(), CreateTicketRequest{
@@ -435,7 +426,6 @@ func TestTicketService_AddComment_EmptyClientRequestID_DoesNotDedup(t *testing.T
 }
 
 func TestTicketService_AddComment_WhitespaceCRID_TreatedAsEmpty(t *testing.T) {
-	// crid="   " deve ser tratado como vazio (trim) — não ativa dedup.
 	repo := newFakeTicketRepo()
 	svc := NewTicketService(repo, nil)
 	created, _ := svc.Create(context.Background(), CreateTicketRequest{
@@ -443,14 +433,18 @@ func TestTicketService_AddComment_WhitespaceCRID_TreatedAsEmpty(t *testing.T) {
 	})
 
 	_, err := svc.AddComment(context.Background(), "t1", created.ID, AddCommentRequest{
-		AuthorID: "u1", AuthorType: "client", Content: "a",
+		AuthorID:        "u1",
+		AuthorType:      "client",
+		Content:         "a",
 		ClientRequestID: "   ",
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	_, err = svc.AddComment(context.Background(), "t1", created.ID, AddCommentRequest{
-		AuthorID: "u1", AuthorType: "client", Content: "b",
+		AuthorID:        "u1",
+		AuthorType:      "client",
+		Content:         "b",
 		ClientRequestID: "   ",
 	})
 	if err != nil {

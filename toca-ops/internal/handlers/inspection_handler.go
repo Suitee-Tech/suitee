@@ -20,9 +20,9 @@ import (
 // cada = 50MB max no parse. Compressão JPEG no client antes do upload
 // é encorajada, mas o backend tolera bytes maiores até esse teto.
 const (
-	maxPhotosPerUpload       = 5
-	maxPhotoBytes            = 10 << 20 // 10 MiB por foto
-	maxMultipartMemoryBytes  = 5 * 10 << 20
+	maxPhotosPerUpload      = 5
+	maxPhotoBytes           = 10 << 20 // 10 MiB por foto
+	maxMultipartMemoryBytes = 5 * 10 << 20
 )
 
 type InspectionHandler struct {
@@ -147,7 +147,6 @@ func (h *InspectionHandler) GenerateLaudo(c *gin.Context) {
 	if err != nil {
 		switch {
 		case errors.Is(err, services.ErrPDFRendererUnavailable):
-			// 503: problema de infra (Gotenberg off), não input do operador.
 			response.Error(c, http.StatusServiceUnavailable,
 				"Geração de PDF temporariamente indisponível. Anexe o laudo manualmente ou tente mais tarde.")
 		case err.Error() == "inspection not found":
@@ -355,10 +354,6 @@ func (h *InspectionHandler) GetTemplate(c *gin.Context) {
 		response.Forbidden(c, "tenant context required")
 		return
 	}
-	// Próximo PR: lookup em inspection_template_overrides por tenant_id
-	// e fallback para defaultResidentialTemplate quando ausente. Para
-	// agora servimos só o default — a arquitetura está pronta, basta o
-	// repo + seed na próxima iteração quando admin pedir custom.
 	response.Success(c, "Inspection template retrieved", defaultResidentialTemplate)
 }
 
@@ -433,8 +428,6 @@ func (h *InspectionHandler) UploadFindingPhotos(c *gin.Context) {
 	actorID, _ := context.GetAccountID(c.Request.Context())
 	actorName, _ := context.GetUserName(c.Request.Context())
 
-	// ParseMultipartForm com teto explícito — sem isso o Gin default
-	// (32MB) pode ser estourado por um upload mal-comportado.
 	if err := c.Request.ParseMultipartForm(maxMultipartMemoryBytes); err != nil {
 		response.ValidationError(c, "invalid multipart form: "+err.Error())
 		return
@@ -447,8 +440,6 @@ func (h *InspectionHandler) UploadFindingPhotos(c *gin.Context) {
 	}
 	files := form.File["files"]
 	if len(files) == 0 {
-		// Compatibilidade: aceita também "file" singular para apps
-		// antigos que mandam um por vez.
 		if single, ok := form.File["file"]; ok && len(single) > 0 {
 			files = single
 		}
@@ -514,10 +505,7 @@ func (h *InspectionHandler) UploadFindingPhotos(c *gin.Context) {
 		"inspection_id": inspectionID,
 		"finding_id":    findingID,
 		"urls":          urls,
-		// Issue #440 follow-up: thumb_urls é parallel array de urls.
-		// Quando o thumb falhou na geração/upload, vem "" no slot —
-		// frontend faz fallback para urls[i].
-		"thumb_urls": result.Thumbnails,
-		"uploaded":   len(urls),
+		"thumb_urls":    result.Thumbnails,
+		"uploaded":      len(urls),
 	})
 }

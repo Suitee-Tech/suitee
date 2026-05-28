@@ -1,4 +1,4 @@
-package service
+package services
 
 import (
 	"bytes"
@@ -15,10 +15,6 @@ import (
 	"github.com/oginoino/toca/toca-ops/internal/models/inspection"
 )
 
-// ─────────────────────────── test doubles ───────────────────────────
-
-// stubInspectionRepo implementa apenas o subset que UploadFindingPhotos
-// usa (GetByID + Update). Outros métodos retornam zero.
 type stubInspectionRepo struct {
 	inspection.Repository
 	store map[string]*inspection.Inspection
@@ -41,13 +37,11 @@ func (r *stubInspectionRepo) Update(_ context.Context, insp *inspection.Inspecti
 	return nil
 }
 
-// stubStorage: captura uploads em memória. Pode forçar erro para
-// testar fallbacks parciais.
 type stubStorage struct {
-	uploads      []capturedUpload
-	uploadError  error
-	failNthCall  int // se >0, retorna erro na N-ésima chamada (1-indexed)
-	callCount    int
+	uploads     []capturedUpload
+	uploadError error
+	failNthCall int
+	callCount   int
 }
 
 type capturedUpload struct {
@@ -70,8 +64,8 @@ func (s *stubStorage) Upload(_ context.Context, bucket, filename, contentType st
 	return "https://storage.example/" + bucket + "/" + filename, nil
 }
 
-func (s *stubStorage) Delete(_ context.Context, _, _ string) error    { return nil }
-func (s *stubStorage) GetURL(_, _ string) string                       { return "" }
+func (s *stubStorage) Delete(_ context.Context, _, _ string) error { return nil }
+func (s *stubStorage) GetURL(_, _ string) string                   { return "" }
 func (s *stubStorage) GetPresignedURL(_ context.Context, _, _ string, _ time.Duration) (string, error) {
 	return "", nil
 }
@@ -79,8 +73,6 @@ func (s *stubStorage) GetPresignedPutURL(_ context.Context, _, _ string, _ time.
 	return "", nil
 }
 func (s *stubStorage) IsPrivate(_ string) bool { return true }
-
-// ─────────────────────────── helpers ───────────────────────────
 
 func makeJPEGBytes(t *testing.T, w, h int) []byte {
 	t.Helper()
@@ -118,8 +110,6 @@ func makeInspection(findingID string) *inspection.Inspection {
 	}
 }
 
-// ─────────────────────────── tests ───────────────────────────
-
 func TestUploadFindingPhotos_HappyPath(t *testing.T) {
 	insp := makeInspection("finding-1")
 	repo := newStubRepo(insp)
@@ -136,15 +126,12 @@ func TestUploadFindingPhotos_HappyPath(t *testing.T) {
 	if len(urls.URLs) != 2 {
 		t.Fatalf("expected 2 urls, got %d", len(urls.URLs))
 	}
-	// Issue #440 follow-up: cada foto agora gera DOIS uploads (foto
-	// 1920px + thumbnail 320px) — total 4 com 2 fotos.
 	if len(store.uploads) != 4 {
 		t.Errorf("expected 4 uploads to storage (2 photos × {main, thumb}), got %d", len(store.uploads))
 	}
 	if store.uploads[0].ContentType != "image/jpeg" {
 		t.Errorf("expected JPEG content-type after processing, got %q", store.uploads[0].ContentType)
 	}
-	// Path naming: tenants/{tid}/inspections/{id}/{finding_id}/{uuid}.jpg
 	if !strings.HasPrefix(store.uploads[0].Filename, "tenants/tenant-A/inspections/insp-1/finding-1/") {
 		t.Errorf("unexpected storage path: %s", store.uploads[0].Filename)
 	}
@@ -152,7 +139,6 @@ func TestUploadFindingPhotos_HappyPath(t *testing.T) {
 		t.Errorf("expected .jpg extension, got %s", store.uploads[0].Filename)
 	}
 
-	// Repo update — Finding.Photos contém as URLs.
 	stored, _ := repo.GetByID(context.Background(), "insp-1")
 	if got := len(stored.Findings[0].Photos); got != 2 {
 		t.Errorf("expected 2 photos persisted in Finding, got %d", got)
@@ -185,7 +171,7 @@ func TestUploadFindingPhotos_TooMany(t *testing.T) {
 }
 
 func TestUploadFindingPhotos_InspectionNotFound(t *testing.T) {
-	repo := newStubRepo(nil) // empty store
+	repo := newStubRepo(nil)
 	svc := NewInspectionService(repo, nil).WithStorage(&stubStorage{})
 	_, err := svc.UploadFindingPhotos(context.Background(), "t", "missing", "f", "a", "n", []FindingPhotoUpload{
 		{FileName: "x.jpg", ContentType: "image/jpeg", RawBytes: makeJPEGBytes(t, 100, 100)},
@@ -223,23 +209,16 @@ func TestUploadFindingPhotos_FindingNotFound(t *testing.T) {
 }
 
 func TestUploadFindingPhotos_BackfillFindingID(t *testing.T) {
-	// Finding legada SEM ID — EnsureIDs deve preencher antes do lookup.
-	// O caller passa o ID gerado (capturado lendo o repo após o backfill).
 	insp := makeInspection("")
-	insp.Findings[0].ID = "" // explícito: sem ID
+	insp.Findings[0].ID = ""
 	repo := newStubRepo(insp)
 	svc := NewInspectionService(repo, nil).WithStorage(&stubStorage{})
 
-	// Backfill manualmente para descobrir o ID que será assignado e
-	// passá-lo ao Upload. Em produção, o cliente vê o ID via GetByID
-	// e usa esse mesmo ID no upload.
 	backfilled := inspection.EnsureIDs(insp.Findings)
 	expectedID := backfilled[0].ID
 	if expectedID == "" {
 		t.Fatal("EnsureIDs should have assigned an ID")
 	}
-	// Persiste o backfill antes do upload (caller-side: a UI fez um
-	// GetByID e mostrou o ID).
 	insp.Findings = backfilled
 	_ = repo.Update(context.Background(), insp)
 
@@ -257,7 +236,6 @@ func TestUploadFindingPhotos_RejectsBadContentTypes(t *testing.T) {
 	store := &stubStorage{}
 	svc := NewInspectionService(repo, nil).WithStorage(store)
 
-	// PDF é content-type não-imagem → skip.
 	_, err := svc.UploadFindingPhotos(context.Background(), "tenant-A", "insp-1", "finding-1", "a", "n", []FindingPhotoUpload{
 		{FileName: "doc.pdf", ContentType: "application/pdf", RawBytes: []byte("%PDF-")},
 	})
@@ -270,13 +248,6 @@ func TestUploadFindingPhotos_RejectsBadContentTypes(t *testing.T) {
 }
 
 func TestUploadFindingPhotos_PartialFailure_KeepsOthers(t *testing.T) {
-	// 3 fotos: 2ª falha no storage (main upload); 1ª e 3ª seguem.
-	// Resultado: 2 URLs devolvidas, finding tem 2 photos novas.
-	//
-	// Sequência de uploads no stub (com thumbnails, issue #440):
-	//   1 photo[0]   2 thumb[0]   3 photo[1]   4 thumb[1]   5 photo[2]   6 thumb[2]
-	// failNthCall=3 = photo[1] (2ª foto) → main upload falha; thumb[1]
-	// é pulado pelo `continue` no service.
 	insp := makeInspection("finding-1")
 	repo := newStubRepo(insp)
 	store := &stubStorage{failNthCall: 3}
@@ -297,20 +268,14 @@ func TestUploadFindingPhotos_PartialFailure_KeepsOthers(t *testing.T) {
 	if got := len(stored.Findings[0].Photos); got != 2 {
 		t.Errorf("expected 2 photos persisted, got %d", got)
 	}
-	// Thumbnails é parallel array de Photos — também 2 entries.
 	if got := len(stored.Findings[0].Thumbnails); got != 2 {
 		t.Errorf("expected 2 thumbnails (parallel a Photos), got %d", got)
 	}
 }
 
-// Issue #440 follow-up — thumbnail upload falha mas main upload OK:
-// a foto principal é persistida e Thumbnails[i] vira "" para sinalizar
-// fallback no frontend.
 func TestUploadFindingPhotos_ThumbnailFailure_PhotoStillPersists(t *testing.T) {
 	insp := makeInspection("finding-1")
 	repo := newStubRepo(insp)
-	// failNthCall=2 = thumb[0] na sequência (photo[0]=1, thumb[0]=2).
-	// Foto principal já subiu OK; só o thumb falha.
 	store := &stubStorage{failNthCall: 2}
 	svc := NewInspectionService(repo, nil).WithStorage(store)
 
@@ -335,7 +300,6 @@ func TestUploadFindingPhotos_ThumbnailFailure_PhotoStillPersists(t *testing.T) {
 	}
 }
 
-// Issue #440 follow-up — happy path: foto + thumbnail ambos persistem.
 func TestUploadFindingPhotos_ThumbnailsPersistAlongsidePhotos(t *testing.T) {
 	insp := makeInspection("finding-1")
 	repo := newStubRepo(insp)
@@ -360,19 +324,16 @@ func TestUploadFindingPhotos_ThumbnailsPersistAlongsidePhotos(t *testing.T) {
 		if thumb == "" {
 			t.Errorf("Thumbnails[%d] should be populated (no failure forced), got empty", i)
 		}
-		// Path convention: <photo_uuid>_thumb.jpg no mesmo diretório.
 		if !strings.Contains(thumb, "_thumb.jpg") {
 			t.Errorf("Thumbnails[%d] should follow _thumb.jpg naming, got %q", i, thumb)
 		}
 	}
-	// Total de uploads no storage: 2 photos + 2 thumbs = 4.
 	if len(store.uploads) != 4 {
 		t.Errorf("expected 4 storage uploads (2 photos + 2 thumbs), got %d", len(store.uploads))
 	}
 }
 
 func TestUploadFindingPhotos_AllFailButOne_StillSucceeds(t *testing.T) {
-	// 2 fotos: 1ª falha (bad content-type) e 2ª passa. Resultado: 1 URL.
 	insp := makeInspection("finding-1")
 	repo := newStubRepo(insp)
 	svc := NewInspectionService(repo, nil).WithStorage(&stubStorage{})

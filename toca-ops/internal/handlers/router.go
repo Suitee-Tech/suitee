@@ -8,7 +8,6 @@ import (
 	"github.com/oginoino/toca/pkg/logger"
 	"github.com/oginoino/toca/pkg/metrics"
 	"github.com/oginoino/toca/pkg/validation"
-	apihandlers "github.com/oginoino/toca/toca-ops/internal/api/v1/handlers"
 	"github.com/oginoino/toca/toca-ops/internal/services"
 )
 
@@ -26,10 +25,10 @@ func SetupRouter(cfg config.BaseConfig, maintenanceService *services.Maintenance
 
 	r.GET("/metrics", metrics.Handler())
 
-	maintenanceHandler := apihandlers.NewMaintenanceHandler(maintenanceService)
-	keyHandler := apihandlers.NewKeyHandler(keyService)
-	inspectionHandler := apihandlers.NewInspectionHandler(inspectionService)
-	ticketHandler := apihandlers.NewTicketHandler(ticketService)
+	maintenanceHandler := NewMaintenanceHandler(maintenanceService)
+	keyHandler := NewKeyHandler(keyService)
+	inspectionHandler := NewInspectionHandler(inspectionService)
+	ticketHandler := NewTicketHandler(ticketService)
 	permissionProvider := auth.NewCorePermissionProvider(clients.NewCoreClient())
 
 	r.Any("/health", func(c *gin.Context) {

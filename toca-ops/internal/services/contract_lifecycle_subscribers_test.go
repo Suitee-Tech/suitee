@@ -1,4 +1,4 @@
-package service_test
+package services_test
 
 import (
 	"context"
@@ -7,15 +7,15 @@ import (
 	pkgevents "github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/events/contracts"
 	"github.com/oginoino/toca/toca-ops/internal/models/inspection"
-	"github.com/oginoino/toca/toca-ops/internal/service"
+	"github.com/oginoino/toca/toca-ops/internal/services"
 	"github.com/stretchr/testify/assert"
 )
 
 func TestContractSignedInspectionHandler_CreatesEntryInspection(t *testing.T) {
 	repo := newInMemoryInspectionRepo()
 	bus := &captureEventBus{}
-	svc := service.NewInspectionService(repo, bus)
-	handler := service.NewContractSignedInspectionHandler(svc)
+	svc := services.NewInspectionService(repo, bus)
+	handler := services.NewContractSignedInspectionHandler(svc)
 
 	evt := contracts.ContractSignedEvent{
 		EventIDVal: "evt-1",
@@ -33,7 +33,6 @@ func TestContractSignedInspectionHandler_CreatesEntryInspection(t *testing.T) {
 	}
 	assert.NoError(t, handler(context.Background(), evt))
 
-	// Verify the inspection was created with the derived id.
 	derivedID := pkgevents.DeriveNotificationID("contract-1", "inspection.entry")
 	stored, err := repo.GetByID(context.Background(), derivedID)
 	assert.NoError(t, err)
@@ -43,15 +42,14 @@ func TestContractSignedInspectionHandler_CreatesEntryInspection(t *testing.T) {
 		assert.Equal(t, "contract-1", stored.ContractID)
 		assert.Equal(t, "prop-1", stored.PropertyID)
 	}
-	// Scheduled event must be published.
 	assert.Len(t, bus.byName("inspection.scheduled"), 1)
 }
 
 func TestContractSignedInspectionHandler_Idempotent(t *testing.T) {
 	repo := newInMemoryInspectionRepo()
 	bus := &captureEventBus{}
-	svc := service.NewInspectionService(repo, bus)
-	handler := service.NewContractSignedInspectionHandler(svc)
+	svc := services.NewInspectionService(repo, bus)
+	handler := services.NewContractSignedInspectionHandler(svc)
 
 	evt := contracts.ContractSignedEvent{
 		EventIDVal: "evt-1",
@@ -71,8 +69,8 @@ func TestContractSignedInspectionHandler_Idempotent(t *testing.T) {
 func TestContractSignedInspectionHandler_SkipsSaleContracts(t *testing.T) {
 	repo := newInMemoryInspectionRepo()
 	bus := &captureEventBus{}
-	svc := service.NewInspectionService(repo, bus)
-	handler := service.NewContractSignedInspectionHandler(svc)
+	svc := services.NewInspectionService(repo, bus)
+	handler := services.NewContractSignedInspectionHandler(svc)
 
 	evt := contracts.ContractSignedEvent{
 		Data: contracts.ContractSignedEventPayload{
@@ -90,10 +88,9 @@ func TestContractSignedInspectionHandler_SkipsSaleContracts(t *testing.T) {
 func TestContractSignedInspectionHandler_AcceptsMapPayload(t *testing.T) {
 	repo := newInMemoryInspectionRepo()
 	bus := &captureEventBus{}
-	svc := service.NewInspectionService(repo, bus)
-	handler := service.NewContractSignedInspectionHandler(svc)
+	svc := services.NewInspectionService(repo, bus)
+	handler := services.NewContractSignedInspectionHandler(svc)
 
-	// Legacy publishers serialize through map[string]interface{}.
 	rawPayload := map[string]interface{}{
 		"contract_id": "contract-raw",
 		"tenant_id":   "tenant-1",
@@ -109,13 +106,13 @@ func TestContractSignedInspectionHandler_AcceptsMapPayload(t *testing.T) {
 	assert.NotNil(t, stored)
 }
 
-// mockEvent is a local minimal Event for tests in this package.
 type mockEvent struct {
 	name    string
 	payload interface{}
 }
 
-func (m mockEvent) EventID() string       { return "" }
-func (m mockEvent) Name() string          { return m.name }
-func (m mockEvent) Payload() interface{}  { return m.payload }
+func (m mockEvent) EventID() string      { return "" }
+func (m mockEvent) Name() string         { return m.name }
+func (m mockEvent) Payload() interface{} { return m.payload }
+
 var _ pkgevents.Event = mockEvent{}

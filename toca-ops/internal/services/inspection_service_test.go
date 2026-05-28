@@ -1,4 +1,4 @@
-package service_test
+package services_test
 
 import (
 	"context"
@@ -9,7 +9,7 @@ import (
 	pkgevents "github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/events/contracts"
 	"github.com/oginoino/toca/toca-ops/internal/models/inspection"
-	"github.com/oginoino/toca/toca-ops/internal/service"
+	"github.com/oginoino/toca/toca-ops/internal/services"
 	"github.com/stretchr/testify/assert"
 )
 
@@ -82,7 +82,7 @@ func (r *inMemoryInspectionRepo) List(ctx context.Context, f inspection.ListFilt
 func TestInspectionService_Create_PublishesScheduledEvent(t *testing.T) {
 	repo := newInMemoryInspectionRepo()
 	bus := &captureEventBus{}
-	svc := service.NewInspectionService(repo, bus)
+	svc := services.NewInspectionService(repo, bus)
 
 	scheduled := time.Date(2026, 6, 1, 10, 0, 0, 0, time.UTC)
 	insp := inspection.New("prop-1", "contract-1", inspection.TypeEntry, "ins-1", "Maria", "tenant-1", scheduled)
@@ -102,13 +102,12 @@ func TestInspectionService_Create_PublishesScheduledEvent(t *testing.T) {
 func TestInspectionService_CreateScheduled_DeterministicIDAndIdempotent(t *testing.T) {
 	repo := newInMemoryInspectionRepo()
 	bus := &captureEventBus{}
-	svc := service.NewInspectionService(repo, bus)
+	svc := services.NewInspectionService(repo, bus)
 
 	derivedID := pkgevents.DeriveNotificationID("contract-99", "inspection.entry")
 	insp := inspection.New("prop-1", "contract-99", inspection.TypeEntry, "", "", "tenant-1", time.Now())
 	assert.NoError(t, svc.CreateScheduled(context.Background(), derivedID, insp))
 
-	// Re-run with same id → must no-op.
 	insp2 := inspection.New("prop-1", "contract-99", inspection.TypeEntry, "", "", "tenant-1", time.Now())
 	assert.NoError(t, svc.CreateScheduled(context.Background(), derivedID, insp2))
 
@@ -121,13 +120,12 @@ func TestInspectionService_CreateScheduled_DeterministicIDAndIdempotent(t *testi
 func TestInspectionService_Update_ToConcluidaPublishesCompleted(t *testing.T) {
 	repo := newInMemoryInspectionRepo()
 	bus := &captureEventBus{}
-	svc := service.NewInspectionService(repo, bus)
+	svc := services.NewInspectionService(repo, bus)
 
 	insp := inspection.New("prop-1", "contract-1", inspection.TypeExit, "ins-1", "Maria", "tenant-1", time.Now())
 	assert.NoError(t, svc.Create(context.Background(), insp))
-	bus.events = nil // forget the scheduled event
+	bus.events = nil
 
-	// Mutate via a fresh copy so the in-memory repo can detect transition.
 	updated := *insp
 	updated.Status = inspection.StatusConcluida
 	updated.ReportURL = "https://docs.example/laudo-saida.pdf"
@@ -150,7 +148,7 @@ func TestInspectionService_Update_ToConcluidaPublishesCompleted(t *testing.T) {
 func TestInspectionService_Update_NoReportURL_NoCompletedEvent(t *testing.T) {
 	repo := newInMemoryInspectionRepo()
 	bus := &captureEventBus{}
-	svc := service.NewInspectionService(repo, bus)
+	svc := services.NewInspectionService(repo, bus)
 
 	insp := inspection.New("prop-1", "contract-1", inspection.TypeEntry, "", "", "tenant-1", time.Now())
 	assert.NoError(t, svc.Create(context.Background(), insp))
@@ -158,7 +156,6 @@ func TestInspectionService_Update_NoReportURL_NoCompletedEvent(t *testing.T) {
 
 	updated := *insp
 	updated.Status = inspection.StatusConcluida
-	// no ReportURL — should NOT fire completed (gates downstream Document creation).
 	assert.NoError(t, svc.Update(context.Background(), &updated))
 
 	assert.Empty(t, bus.byName("inspection.completed"))

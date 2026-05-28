@@ -1,4 +1,4 @@
-package service_test
+package services_test
 
 import (
 	"context"
@@ -8,13 +8,10 @@ import (
 	pkgevents "github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/events/contracts"
 	"github.com/oginoino/toca/toca-ops/internal/models/maintenance"
-	"github.com/oginoino/toca/toca-ops/internal/service"
+	"github.com/oginoino/toca/toca-ops/internal/services"
 	"github.com/stretchr/testify/assert"
 )
 
-// inMemoryMaintenanceRepo is a minimal Repository stub. Only the methods
-// exercised by the service tests are implemented; everything else returns
-// zero values so the interface is still satisfied.
 type inMemoryMaintenanceRepo struct {
 	mu      sync.Mutex
 	tickets map[string]*maintenance.MaintenanceTicket
@@ -39,9 +36,6 @@ func (r *inMemoryMaintenanceRepo) GetByID(ctx context.Context, id string) (*main
 	if !ok {
 		return nil, nil
 	}
-	// Return a copy so callers that mutate the result (e.g. service.Update)
-	// don't accidentally corrupt the in-memory state. Mirrors what a real
-	// Mongo/Postgres repo does — the unmarshalled doc is always a fresh copy.
 	cp := *t
 	return &cp, nil
 }
@@ -69,8 +63,6 @@ func (r *inMemoryMaintenanceRepo) ListByProperty(ctx context.Context, tenantID, 
 	return nil, 0, nil
 }
 
-// captureEventBus collects every published event for inspection. Uses
-// PublishReliable directly — the handler doesn't subscribe in these tests.
 type captureEventBus struct {
 	mu     sync.Mutex
 	events []pkgevents.Event
@@ -108,7 +100,7 @@ func (b *captureEventBus) byName(name string) []pkgevents.Event {
 func TestMaintenanceService_Create_PublishesRequestedEventWithPayerRole(t *testing.T) {
 	repo := newInMemoryMaintenanceRepo()
 	bus := &captureEventBus{}
-	svc := service.NewMaintenanceService(repo, bus)
+	svc := services.NewMaintenanceService(repo, bus)
 
 	ticket := maintenance.New(
 		"hidraulica", "Reparo", "prop-1", "contract-1",
@@ -131,16 +123,13 @@ func TestMaintenanceService_Create_PublishesRequestedEventWithPayerRole(t *testi
 		assert.Equal(t, "lead-1", payload.RequesterLeadID)
 		assert.Equal(t, "contract-1", payload.ContractID)
 	}
-	// Not at Concluído — no completed event should fire on Create.
 	assert.Empty(t, bus.byName("maintenance.completed"))
 }
 
 func TestMaintenanceService_Create_QuickChargeTicketAlsoPublishesCompleted(t *testing.T) {
-	// "Cobrança Avulsa" path: frontend creates a ticket already at
-	// Concluído with actual_cost; both requested and completed fire.
 	repo := newInMemoryMaintenanceRepo()
 	bus := &captureEventBus{}
-	svc := service.NewMaintenanceService(repo, bus)
+	svc := services.NewMaintenanceService(repo, bus)
 
 	ticket := maintenance.New(
 		"avulsa", "Cobrança avulsa", "prop-1", "contract-1",
@@ -167,7 +156,7 @@ func TestMaintenanceService_Create_QuickChargeTicketAlsoPublishesCompleted(t *te
 func TestMaintenanceService_ChangeStatus_ToConcluidoPublishesCompletedEvent(t *testing.T) {
 	repo := newInMemoryMaintenanceRepo()
 	bus := &captureEventBus{}
-	svc := service.NewMaintenanceService(repo, bus)
+	svc := services.NewMaintenanceService(repo, bus)
 
 	ticket := maintenance.New(
 		"eletrica", "Reparo", "prop-1", "contract-1",
@@ -178,12 +167,8 @@ func TestMaintenanceService_ChangeStatus_ToConcluidoPublishesCompletedEvent(t *t
 	ticket.EstimatedCost = 500.0
 	assert.NoError(t, svc.Create(context.Background(), ticket))
 
-	// Move to Em Andamento (allowed by validTransitions).
 	mid, err := svc.ChangeStatus(context.Background(), ticket.ID, maintenance.StatusEmAndamento)
 	assert.NoError(t, err)
-	// Update actual_cost first, then change status to Concluído. Mirrors
-	// the real flow where the operator fills the cost field and then hits
-	// the "Concluir" button.
 	mid.ActualCost = 620.0
 	assert.NoError(t, svc.Update(context.Background(), mid))
 
@@ -201,12 +186,9 @@ func TestMaintenanceService_ChangeStatus_ToConcluidoPublishesCompletedEvent(t *t
 }
 
 func TestMaintenanceService_Update_ImplicitTransitionPublishesCompleted(t *testing.T) {
-	// Some flows (PUT /maintenance/:id with new status + actual_cost) drive
-	// the close through Update, not ChangeStatus. Confirm the event still
-	// fires once.
 	repo := newInMemoryMaintenanceRepo()
 	bus := &captureEventBus{}
-	svc := service.NewMaintenanceService(repo, bus)
+	svc := services.NewMaintenanceService(repo, bus)
 
 	ticket := maintenance.New(
 		"pintura", "Reparo", "prop-1", "contract-1",
@@ -216,7 +198,6 @@ func TestMaintenanceService_Update_ImplicitTransitionPublishesCompleted(t *testi
 	ticket.PayerRole = "owner"
 	ticket.EstimatedCost = 800.0
 	assert.NoError(t, svc.Create(context.Background(), ticket))
-	// Clear the requested event so we count completed alone.
 	bus.events = nil
 
 	ticket.Status = maintenance.StatusConcluido
