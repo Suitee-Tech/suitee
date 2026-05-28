@@ -11,9 +11,6 @@ import (
 	"github.com/oginoino/toca/toca-ops/internal/services"
 )
 
-// validPayerRoles enumerates the accepted values for MaintenanceTicket.PayerRole.
-// Empty string is also valid (no decision yet) and lets the financial subscriber
-// skip charge creation.
 var validPayerRoles = map[string]bool{
 	"":       true,
 	"tenant": true,
@@ -46,9 +43,7 @@ type CreateMaintenanceRequest struct {
 	Attachments     []string `json:"attachments"`
 	AssignedTo      string   `json:"assigned_to"`
 	EstimatedCost   float64  `json:"estimated_cost"`
-	// PayerRole — "tenant" | "owner" | "shared" | "". Drives the financial
-	// subscriber that auto-charges the matching party.
-	PayerRole string `json:"payer_role"`
+	PayerRole       string   `json:"payer_role"`
 }
 
 type UpdateMaintenanceRequest struct {

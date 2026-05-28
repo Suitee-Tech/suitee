@@ -77,14 +77,14 @@ func (v CommentVisibility) IsValid() bool {
 }
 
 type Comment struct {
-	ID         string `json:"id" bson:"id"`
-	AuthorID   string `json:"author_id" bson:"author_id"`
-	AuthorName string `json:"author_name,omitempty" bson:"author_name,omitempty"`
-	AuthorType string `json:"author_type" bson:"author_type"`
+	ID         string            `json:"id" bson:"id"`
+	AuthorID   string            `json:"author_id" bson:"author_id"`
+	AuthorName string            `json:"author_name,omitempty" bson:"author_name,omitempty"`
+	AuthorType string            `json:"author_type" bson:"author_type"`
 	Visibility CommentVisibility `json:"visibility,omitempty" bson:"visibility,omitempty"`
 	Content    string            `json:"content" bson:"content"`
 
-	Attachments []string `json:"attachments,omitempty" bson:"attachments,omitempty"`
+	Attachments []string  `json:"attachments,omitempty" bson:"attachments,omitempty"`
 	CreatedAt   time.Time `json:"created_at" bson:"created_at"`
 
 	ClientRequestID string `json:"client_request_id,omitempty" bson:"client_request_id,omitempty"`

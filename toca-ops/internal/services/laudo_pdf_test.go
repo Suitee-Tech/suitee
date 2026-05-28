@@ -1,4 +1,4 @@
-package service
+package services
 
 import (
 	"strings"
@@ -45,16 +45,16 @@ func TestBuildLaudoHTML_IncludesCoreData(t *testing.T) {
 	h := BuildLaudoHTML(sampleInspection())
 
 	mustContain := []string{
-		"Vistoria de Saída",        // type label
-		"prop-9",                   // property
-		"contract-7",               // contract
-		"Ana Vistoriadora",         // inspector
-		"Imóvel em bom estado",     // notes
-		"Cozinha",                  // finding 1 room
-		"Banheiro",                 // finding 2 room
-		"Pia e armários",           // finding 1 desc
-		"Azulejo trincado",         // finding 2 notes
-		"insp-123",                 // footer id
+		"Vistoria de Saída",
+		"prop-9",
+		"contract-7",
+		"Ana Vistoriadora",
+		"Imóvel em bom estado",
+		"Cozinha",
+		"Banheiro",
+		"Pia e armários",
+		"Azulejo trincado",
+		"insp-123",
 	}
 	for _, s := range mustContain {
 		if !strings.Contains(h, s) {
@@ -71,7 +71,6 @@ func TestBuildLaudoHTML_RendersPhotos(t *testing.T) {
 	if !strings.Contains(h, `<img src="https://storage/photo2.jpg"`) {
 		t.Error("photo 2 should be rendered as img tag")
 	}
-	// Finding sem fotos mostra placeholder.
 	if !strings.Contains(h, "Sem fotos anexadas") {
 		t.Error("finding without photos should show placeholder")
 	}
@@ -79,7 +78,6 @@ func TestBuildLaudoHTML_RendersPhotos(t *testing.T) {
 
 func TestBuildLaudoHTML_ConditionBadgeColors(t *testing.T) {
 	h := BuildLaudoHTML(sampleInspection())
-	// Bom = verde, Ruim = vermelho.
 	if !strings.Contains(h, "#16a34a") {
 		t.Error("Condition Bom should use green badge")
 	}
@@ -89,8 +87,6 @@ func TestBuildLaudoHTML_ConditionBadgeColors(t *testing.T) {
 }
 
 func TestBuildLaudoHTML_EscapesHTML(t *testing.T) {
-	// PII / user input com caracteres HTML não deve quebrar o markup
-	// nem permitir injeção.
 	insp := sampleInspection()
 	insp.Notes = `<script>alert('xss')</script>`
 	insp.Findings[0].Room = `Sala & "varanda"`
@@ -125,7 +121,6 @@ func TestBuildLaudoHTML_MissingFieldsUseEmDash(t *testing.T) {
 		Type:          inspection.TypeEntry,
 		Status:        inspection.StatusEmAndamento,
 		ScheduledDate: time.Now(),
-		// PropertyID, ContractID, InspectorName vazios
 	}
 	h := BuildLaudoHTML(insp)
 	if !strings.Contains(h, "—") {
@@ -161,7 +156,6 @@ func TestBuildLaudoHTML_IsWellFormed(t *testing.T) {
 	if !strings.HasSuffix(h, "</html>") {
 		t.Error("should end with closing html tag")
 	}
-	// Balanço grosseiro de body.
 	if strings.Count(h, "<body>") != 1 || strings.Count(h, "</body>") != 1 {
 		t.Error("should have exactly one body open/close")
 	}

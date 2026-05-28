@@ -43,20 +43,13 @@ type AssignRequest struct {
 }
 
 type AddCommentRequest struct {
-	AuthorID   string `json:"author_id" binding:"required"`
-	AuthorName string `json:"author_name,omitempty"`
-	AuthorType string `json:"author_type" binding:"required"`
-	// Visibility: "public" (default) ou "internal". Notas internas só
-	// aparecem para operadores/admins; o portal cliente filtra elas no
-	// caller (toca-deal client-portal handler).
-	Visibility  string   `json:"visibility,omitempty"`
-	Content     string   `json:"content" binding:"required"`
-	Attachments []string `json:"attachments,omitempty"`
-	// ClientRequestID: idempotency token opcional. Quando enviado, um
-	// POST duplicado (retry de rede no frontend, redelivery em uma
-	// integração) com o mesmo valor retorna o comment já criado sem
-	// duplicar. Issue #453.
-	ClientRequestID string `json:"client_request_id,omitempty"`
+	AuthorID        string   `json:"author_id" binding:"required"`
+	AuthorName      string   `json:"author_name,omitempty"`
+	AuthorType      string   `json:"author_type" binding:"required"`
+	Visibility      string   `json:"visibility,omitempty"`
+	Content         string   `json:"content" binding:"required"`
+	Attachments     []string `json:"attachments,omitempty"`
+	ClientRequestID string   `json:"client_request_id,omitempty"`
 }
 
 func (h *TicketHandler) Create(c *gin.Context) {
