@@ -1,4 +1,4 @@
-package main
+package app
 
 import (
 	"context"
@@ -15,13 +15,12 @@ import (
 	"github.com/oginoino/toca/pkg/logger"
 	pkgmw "github.com/oginoino/toca/pkg/middleware"
 	"github.com/oginoino/toca/pkg/tracing"
-	"github.com/oginoino/toca/toca-ai/internal/api/v1/handlers"
-	"github.com/oginoino/toca/toca-ai/internal/api/v1/routes"
-	"github.com/oginoino/toca/toca-ai/internal/repository"
-	"github.com/oginoino/toca/toca-ai/internal/service"
+	"github.com/oginoino/toca/toca-ai/internal/handlers"
+	"github.com/oginoino/toca/toca-ai/internal/repositories"
+	"github.com/oginoino/toca/toca-ai/internal/services"
 )
 
-func main() {
+func Run() {
 	shutdown, err := tracing.InitProvider("toca-ai")
 	if err == nil {
 		defer func() { _ = shutdown(context.Background()) }()
@@ -61,17 +60,17 @@ func main() {
 	}
 
 	timeout := time.Duration(timeoutSeconds) * time.Second
-	deepseek := service.NewDeepseekClient(deepseekAPIKey, deepseekBaseURL, deepseekModel, timeout)
-	mcpClient := service.NewMCPClient(mcpServerURL)
-	prompts := service.NewPromptBuilder()
-	repo := repository.NewConversationPostgresRepository(pgDB)
-	toolInvRepo := repository.NewToolInvocationPostgresRepository(pgDB)
-	chatSvc := service.NewChatService(deepseek, mcpClient, prompts, repo, toolInvRepo, maxIterations, 2048)
+	deepseek := services.NewDeepseekClient(deepseekAPIKey, deepseekBaseURL, deepseekModel, timeout)
+	mcpClient := services.NewMCPClient(mcpServerURL)
+	prompts := services.NewPromptBuilder()
+	repo := repositories.NewConversationPostgresRepository(pgDB)
+	toolInvRepo := repositories.NewToolInvocationPostgresRepository(pgDB)
+	chatSvc := services.NewChatService(deepseek, mcpClient, prompts, repo, toolInvRepo, maxIterations, 2048)
 
 	chatHandler := handlers.NewChatHandler(chatSvc, mcpClient)
 	convHandler := handlers.NewConversationHandler(repo)
 	suggestionsHandler := handlers.NewSuggestionsHandler(deepseek, mcpClient)
-	r := routes.SetupRouter(cfg, chatHandler, convHandler, suggestionsHandler)
+	r := handlers.SetupRouter(cfg, chatHandler, convHandler, suggestionsHandler)
 	r.Use(pkgmw.RequestID())
 	r.Use(tracing.Middleware("toca-ai"))
 	r.Use(pkgmw.RequestTimeout(0))
