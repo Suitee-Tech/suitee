@@ -16,7 +16,7 @@ import (
 	"github.com/oginoino/toca/pkg/events/contracts"
 	"github.com/oginoino/toca/pkg/pdf"
 	"github.com/oginoino/toca/pkg/storage"
-	"github.com/oginoino/toca/toca-ops/internal/domain/inspection"
+	"github.com/oginoino/toca/toca-ops/internal/models/inspection"
 )
 
 // Bucket dedicado para uploads de vistoria. Configurável via env quando

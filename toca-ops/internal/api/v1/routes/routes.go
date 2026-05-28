@@ -9,10 +9,10 @@ import (
 	"github.com/oginoino/toca/pkg/metrics"
 	"github.com/oginoino/toca/pkg/validation"
 	"github.com/oginoino/toca/toca-ops/internal/api/v1/handlers"
-	"github.com/oginoino/toca/toca-ops/internal/service"
+	"github.com/oginoino/toca/toca-ops/internal/services"
 )
 
-func SetupRouter(cfg config.BaseConfig, maintenanceService *service.MaintenanceService, keyService *service.KeyService, inspectionService *service.InspectionService, ticketService *service.TicketService) *gin.Engine {
+func SetupRouter(cfg config.BaseConfig, maintenanceService *services.MaintenanceService, keyService *services.KeyService, inspectionService *services.InspectionService, ticketService *services.TicketService) *gin.Engine {
 	// Initialize JWKS for Supabase JWT validation
 	if err := auth.InitJWKS(cfg.JWT.SupabaseJWKSURL); err != nil {
 		logger.Error("Failed to initialize JWKS", map[string]interface{}{"error": err.Error()})

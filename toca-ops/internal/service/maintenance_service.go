@@ -9,7 +9,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/events/contracts"
-	"github.com/oginoino/toca/toca-ops/internal/domain/maintenance"
+	"github.com/oginoino/toca/toca-ops/internal/models/maintenance"
 )
 
 type MaintenanceService struct {

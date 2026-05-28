@@ -7,15 +7,15 @@ import (
 	"github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/response"
 	"github.com/oginoino/toca/pkg/validation"
-	"github.com/oginoino/toca/toca-ops/internal/domain/key"
-	"github.com/oginoino/toca/toca-ops/internal/service"
+	"github.com/oginoino/toca/toca-ops/internal/models/key"
+	"github.com/oginoino/toca/toca-ops/internal/services"
 )
 
 type KeyHandler struct {
-	service *service.KeyService
+	service *services.KeyService
 }
 
-func NewKeyHandler(svc *service.KeyService) *KeyHandler {
+func NewKeyHandler(svc *services.KeyService) *KeyHandler {
 	return &KeyHandler{service: svc}
 }
 

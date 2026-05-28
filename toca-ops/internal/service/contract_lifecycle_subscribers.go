@@ -8,7 +8,7 @@ import (
 
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/events/contracts"
-	"github.com/oginoino/toca/toca-ops/internal/domain/inspection"
+	"github.com/oginoino/toca/toca-ops/internal/models/inspection"
 )
 
 // NewContractSignedInspectionHandler reacts to deal.contract.signed events

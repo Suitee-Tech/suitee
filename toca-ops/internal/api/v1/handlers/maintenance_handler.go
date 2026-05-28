@@ -7,8 +7,8 @@ import (
 	"github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/response"
 	"github.com/oginoino/toca/pkg/validation"
-	"github.com/oginoino/toca/toca-ops/internal/domain/maintenance"
-	"github.com/oginoino/toca/toca-ops/internal/service"
+	"github.com/oginoino/toca/toca-ops/internal/models/maintenance"
+	"github.com/oginoino/toca/toca-ops/internal/services"
 )
 
 // validPayerRoles enumerates the accepted values for MaintenanceTicket.PayerRole.
@@ -22,10 +22,10 @@ var validPayerRoles = map[string]bool{
 }
 
 type MaintenanceHandler struct {
-	service *service.MaintenanceService
+	service *services.MaintenanceService
 }
 
-func NewMaintenanceHandler(svc *service.MaintenanceService) *MaintenanceHandler {
+func NewMaintenanceHandler(svc *services.MaintenanceService) *MaintenanceHandler {
 	return &MaintenanceHandler{service: svc}
 }
 

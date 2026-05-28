@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/oginoino/toca/toca-ops/internal/domain/key"
+	"github.com/oginoino/toca/toca-ops/internal/models/key"
 )
 
 type KeyService struct {

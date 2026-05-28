@@ -19,9 +19,9 @@ import (
 	pkgmw "github.com/oginoino/toca/pkg/middleware"
 	"github.com/oginoino/toca/pkg/pdf"
 	"github.com/oginoino/toca/pkg/storage"
-	"github.com/oginoino/toca/toca-ops/internal/api/v1/routes"
-	"github.com/oginoino/toca/toca-ops/internal/repository"
-	"github.com/oginoino/toca/toca-ops/internal/service"
+	"github.com/oginoino/toca/toca-ops/internal/handlers"
+	"github.com/oginoino/toca/toca-ops/internal/repositories/postgres"
+	"github.com/oginoino/toca/toca-ops/internal/services"
 )
 
 func main() {
@@ -49,10 +49,10 @@ func main() {
 	audit.SetDefault(audit.NewRecorder(pgDB))
 
 	// Repositories
-	maintenanceRepo := repository.NewMaintenancePostgresRepository(pgDB)
-	keyRepo := repository.NewKeyPostgresRepository(pgDB)
-	inspectionRepo := repository.NewInspectionPostgresRepository(pgDB)
-	ticketRepo := repository.NewTicketPostgresRepository(pgDB)
+	maintenanceRepo := postgres.NewMaintenanceRepository(pgDB)
+	keyRepo := postgres.NewKeyRepository(pgDB)
+	inspectionRepo := postgres.NewInspectionRepository(pgDB)
+	ticketRepo := postgres.NewTicketRepository(pgDB)
 
 	// Optional EventBus
 	var eventBus events.EventBus
@@ -69,9 +69,9 @@ func main() {
 	}
 
 	// Services
-	maintenanceService := service.NewMaintenanceService(maintenanceRepo, eventBus)
-	keyService := service.NewKeyService(keyRepo)
-	inspectionService := service.NewInspectionService(inspectionRepo, eventBus)
+	maintenanceService := services.NewMaintenanceService(maintenanceRepo, eventBus)
+	keyService := services.NewKeyService(keyRepo)
+	inspectionService := services.NewInspectionService(inspectionRepo, eventBus)
 	// Issue #440 — wire storage for inspection photo uploads. Quando o
 	// ambiente não configurou storage (dev local), o serviço continua
 	// funcionando para tudo exceto upload, que devolve 500 com mensagem
@@ -93,14 +93,14 @@ func main() {
 	} else {
 		log.Println("GOTENBERG_URL not set; laudo PDF generation disabled (manual ReportURL still works)")
 	}
-	ticketService := service.NewTicketService(ticketRepo, eventBus)
+	ticketService := services.NewTicketService(ticketRepo, eventBus)
 
 	// FASE 2 (integração total) — react to deal.contract.signed by
 	// scheduling an ENTRY inspection on the contract's StartDate. The
 	// inspection id is derived from the contract id so broker reentries
 	// no-op via CreateScheduled.
 	if rb != nil {
-		entryInspectionHandler := service.NewContractSignedInspectionHandler(inspectionService)
+		entryInspectionHandler := services.NewContractSignedInspectionHandler(inspectionService)
 		if err := rb.SubscribeWithQueue("toca-ops.deal.contract.signed", "deal.contract.signed", entryInspectionHandler); err != nil {
 			log.Printf("Failed to subscribe to deal.contract.signed events: %v", err)
 		} else {
@@ -109,7 +109,7 @@ func main() {
 	}
 
 	// Setup Router
-	r := routes.SetupRouter(cfg, maintenanceService, keyService, inspectionService, ticketService)
+	r := handlers.SetupRouter(cfg, maintenanceService, keyService, inspectionService, ticketService)
 	r.Use(pkgmw.RequestID())
 	r.Use(tracing.Middleware("toca-ops"))
 	r.Use(pkgmw.RequestTimeout(0))

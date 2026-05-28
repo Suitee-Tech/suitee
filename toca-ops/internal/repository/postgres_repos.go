@@ -9,10 +9,10 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/oginoino/toca/pkg/database"
-	"github.com/oginoino/toca/toca-ops/internal/domain/inspection"
-	"github.com/oginoino/toca/toca-ops/internal/domain/key"
-	"github.com/oginoino/toca/toca-ops/internal/domain/maintenance"
-	"github.com/oginoino/toca/toca-ops/internal/domain/ticket"
+	"github.com/oginoino/toca/toca-ops/internal/models/inspection"
+	"github.com/oginoino/toca/toca-ops/internal/models/key"
+	"github.com/oginoino/toca/toca-ops/internal/models/maintenance"
+	"github.com/oginoino/toca/toca-ops/internal/models/ticket"
 )
 
 type maintenancePostgresRepository struct {
