@@ -130,7 +130,11 @@ const StatusBadge = ({ status, isVia }: { status: string, isVia?: string }) => {
 export function Finance() {
  const { contracts, deals, addTransaction, transactions: contextTransactions, updateTransaction: contextUpdateTx, deleteTransaction,
  charges, overdueCharges, addCharge, markChargePaid, updateCharge, cancelCharge, notifyCharge, properties,
- transfers, addTransfer, approveTransfer, processTransfer
+ transfers, addTransfer, approveTransfer, processTransfer,
+ // leads: owner_id em PropertyDTO.owners[] é, hoje, um lead.id — o
+ // mesmo pattern de resolução usado em PropertyDetails.tsx para
+ // traduzir id → nome amigável.
+ leads
  } = useCRM();
  const { focusMode } = useFocusMode();
  const navigate = useNavigate();
@@ -3230,11 +3234,16 @@ export function Finance() {
          (property?.address ? formatPropertyAddress(property.address) : undefined)
        }
        tenantLabel={contract?.client}
-       // OwnerRef no PropertyDTO atual tem apenas { id, type, percentage?, since? }
-       // — sem `.name`. Mostrar o id é melhor que quebrar a UI; a resolução
-       // por nome via partyService fica como follow-up quando houver lookup
-       // disponível neste contexto.
-       ownerLabel={property?.owners?.[0]?.id}
+       // OwnerRef em PropertyDTO carrega apenas { id, type, percentage?, since? }
+       // — sem `.name`. Mesma estratégia de PropertyDetails.tsx
+       // (linhas ~1090): owner_id casa com lead.id no CRM. Fallback
+       // para o id cru quando o lead ainda não foi carregado.
+       ownerLabel={(() => {
+         const ownerId = property?.owners?.[0]?.id;
+         if (!ownerId) return undefined;
+         const ownerLead = leads.find((l) => l.id === ownerId);
+         return ownerLead?.name ?? ownerId;
+       })()}
        onClose={() => setSelectedChargeId(null)}
        onAction={(action, charge) => {
          // Fecha o drawer ao despachar ação que abre outro modal — evita
@@ -3269,8 +3278,9 @@ export function Finance() {
        contracts={contracts}
        onClose={() => setEditingChargeId(null)}
        onSave={async (data, id) => {
-         if (!id) return;
-         await updateCharge(id, data as any);
+         // mode='edit' → discriminated union garante data é UpdateChargeDTO
+         // e id é string (não opcional). Sem cast.
+         await updateCharge(id, data);
        }}
      />
    );
