@@ -9,10 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jmoiron/sqlx"
-
 	"github.com/oginoino/toca/pkg/database"
-	"github.com/oginoino/toca/pkg/domain/valueobjects"
 	"github.com/oginoino/toca/toca-financial/internal/domain/charge"
 )
 
@@ -78,38 +75,6 @@ func (r *chargePostgresRepository) GetBySourceEventID(ctx context.Context, tenan
 			return nil, nil
 		}
 		return nil, fmt.Errorf("charge lookup by source_event_id failed: %w", err)
-	}
-	var c charge.Charge
-	if err := json.Unmarshal(metadata, &c); err != nil {
-		return nil, err
-	}
-	return &c, nil
-}
-
-// GetByAbacateCheckoutID resolves the charge whose Abacate Pay checkout — the
-// current one or a superseded (reissued) one — matches checkoutID. Used by the
-// payment webhook, which carries no tenant context: an Abacate checkout id is
-// globally unique. Returns (nil, nil) when nothing matches.
-//
-// This method is intentionally not on charge.RepositoryInterface; callers reach
-// it via an optional interface assertion so existing repository mocks are
-// unaffected.
-func (r *chargePostgresRepository) GetByAbacateCheckoutID(ctx context.Context, checkoutID string) (*charge.Charge, error) {
-	if checkoutID == "" {
-		return nil, nil
-	}
-	var metadata []byte
-	err := r.db.QueryRowContext(ctx, `
-		SELECT metadata FROM financial.charges
-		WHERE deleted_at IS NULL
-		  AND ( (metadata->>'abacate_checkout_id') = $1
-		        OR (metadata->'prior_checkout_ids') @> to_jsonb($1::text) )
-		LIMIT 1`, checkoutID).Scan(&metadata)
-	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return nil, nil
-		}
-		return nil, fmt.Errorf("charge lookup by abacate_checkout_id failed: %w", err)
 	}
 	var c charge.Charge
 	if err := json.Unmarshal(metadata, &c); err != nil {
@@ -564,72 +529,6 @@ func (r *chargePostgresRepository) ListPendingPastDue(ctx context.Context, tenan
 	return out, nil
 }
 
-// ListPendingNeedsReconcile returns PENDING charges that haven't been touched
-// by either the billing.paid webhook or a previous reconcile tick within the
-// last sinceMinutes window. The partial index
-// idx_finance_charges_pending_needs_reconcile (migration 20260527120200)
-// covers the predicate. NULLS FIRST in the index puts never-reconciled
-// charges at the front of the queue.
-func (r *chargePostgresRepository) ListPendingNeedsReconcile(ctx context.Context, tenantID string, sinceMinutes int, batchLimit int64) ([]*charge.Charge, error) {
-	if sinceMinutes <= 0 {
-		sinceMinutes = 60
-	}
-	if batchLimit <= 0 {
-		batchLimit = 200
-	}
-	// $3 is a minutes count cast to an interval inside SQL — keeps the query
-	// plan stable instead of injecting an INTERVAL literal per call.
-	rows, err := r.db.QueryContext(ctx, `
-		SELECT metadata, last_reconciled_at
-		FROM financial.charges
-		WHERE tenant_id = $1
-		  AND deleted_at IS NULL
-		  AND (metadata->>'status') = 'PENDING'
-		  AND (last_reconciled_at IS NULL OR last_reconciled_at < NOW() - ($3 || ' minutes')::interval)
-		ORDER BY last_reconciled_at NULLS FIRST, created_at ASC
-		LIMIT $2
-	`, tenantID, batchLimit, sinceMinutes)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-
-	out := make([]*charge.Charge, 0)
-	for rows.Next() {
-		var metadata []byte
-		var lastReconciledAt sql.NullTime
-		if err := rows.Scan(&metadata, &lastReconciledAt); err != nil {
-			return nil, err
-		}
-		var c charge.Charge
-		if err := json.Unmarshal(metadata, &c); err != nil {
-			return nil, err
-		}
-		if lastReconciledAt.Valid {
-			t := lastReconciledAt.Time
-			c.LastReconciledAt = &t
-		}
-		out = append(out, &c)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return out, nil
-}
-
-// TouchReconciledAt stamps last_reconciled_at = NOW() on the charge so the
-// next polling tick within the sinceMinutes window skips it. Only touches
-// the column — metadata is left alone so this is a cheap write and can't
-// race with concurrent jsonb edits.
-func (r *chargePostgresRepository) TouchReconciledAt(ctx context.Context, tenantID, chargeID string) error {
-	_, err := r.db.ExecContext(ctx, `
-		UPDATE financial.charges
-		SET last_reconciled_at = NOW()
-		WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL
-	`, chargeID, tenantID)
-	return err
-}
-
 func (r *chargePostgresRepository) ListDistinctTenantIDs(ctx context.Context) ([]string, error) {
 	rows, err := r.db.QueryServiceRows(ctx, `
 		SELECT DISTINCT tenant_id::text
@@ -782,85 +681,4 @@ func (r *chargePostgresRepository) GetDelinquencyStats(ctx context.Context, tena
 	stats.ActiveCollections = 0
 	stats.RecoveryRate = 0
 	return &stats, nil
-}
-
-// MarkPaidWithLock atomically settles a charge using SELECT ... FOR UPDATE so
-// concurrent callers — multi-pod reconciliation, the billing.paid webhook,
-// retries from the PSP — can race on the same row without ever producing a
-// second "charge.paid" audit / commission / payout. The first transaction to
-// acquire the row lock observes status='PENDING' (or PARTIALLY_PAID / OVERDUE)
-// and flips it; any peer that arrives afterwards sees status='PAID' and exits
-// idempotently with applied=false.
-//
-// Returns:
-//   - (applied=true, charge, nil)  — this caller performed the transition.
-//   - (applied=false, charge, nil) — peer already settled the row; safe to
-//     short-circuit downstream side-effects (audit, payout orchestration).
-//   - (false, nil, ErrChargeInvalidTransition) — row is in a terminal non-PAID
-//     state (CANCELLED). Operator must resolve before retry.
-func (r *chargePostgresRepository) MarkPaidWithLock(ctx context.Context, tenantID, chargeID string, paidAt time.Time, paidAmount float64, paymentMethod, externalRef string) (bool, *charge.Charge, error) {
-	var applied bool
-	var result charge.Charge
-	err := r.db.RunInTx(ctx, func(tx *sqlx.Tx) error {
-		var metadata []byte
-		row := tx.QueryRowContext(ctx, `
-			SELECT metadata
-			FROM financial.charges
-			WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL
-			FOR UPDATE
-		`, chargeID, tenantID)
-		if err := row.Scan(&metadata); err != nil {
-			if errors.Is(err, sql.ErrNoRows) {
-				return fmt.Errorf("charge not found: %s", chargeID)
-			}
-			return err
-		}
-		if err := json.Unmarshal(metadata, &result); err != nil {
-			return fmt.Errorf("decode charge metadata: %w", err)
-		}
-
-		switch result.Status {
-		case charge.StatusPaid:
-			// Peer pod already settled the row. Leave applied=false so the
-			// caller skips audit and downstream orchestration.
-			return nil
-		case charge.StatusPending, charge.StatusPartiallyPaid, charge.StatusOverdue:
-			// Allowed source states.
-		default:
-			return fmt.Errorf("%w: current status %q", charge.ErrChargeInvalidTransition, result.Status)
-		}
-
-		paid := paidAt
-		money := valueobjects.NewMoneyFromFloat(paidAmount)
-		result.PaidAt = &paid
-		result.PaidAmount = &money
-		result.PaymentMethod = paymentMethod
-		if externalRef != "" {
-			result.PaymentExternalRef = externalRef
-		}
-		result.UpdatedAt = time.Now()
-		if paidAmount >= result.TotalAmount.Float() {
-			result.Status = charge.StatusPaid
-		} else {
-			result.Status = charge.StatusPartiallyPaid
-		}
-
-		newMeta, err := json.Marshal(&result)
-		if err != nil {
-			return fmt.Errorf("encode charge metadata: %w", err)
-		}
-		if _, err := tx.ExecContext(ctx, `
-			UPDATE financial.charges
-			SET metadata = $1, updated_at = NOW()
-			WHERE id = $2 AND tenant_id = $3
-		`, string(newMeta), chargeID, tenantID); err != nil {
-			return err
-		}
-		applied = true
-		return nil
-	})
-	if err != nil {
-		return false, nil, err
-	}
-	return applied, &result, nil
 }

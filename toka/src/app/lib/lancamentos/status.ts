@@ -189,7 +189,6 @@ export function availableActions(
       if (has("finance:write")) {
         actions.push("markPaid", "notify", "cancel");
       }
-      actions.push("viewQRCode");
     }
     if (status === "pago" || status === "parcial") {
       actions.push("viewReceipt");

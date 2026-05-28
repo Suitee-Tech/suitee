@@ -1,6 +1,6 @@
 import { useState, useMemo } from "react";
 import { useNavigate } from "react-router";
-import { ArrowLeft, QrCode, FileText, Receipt } from "lucide-react";
+import { ArrowLeft, Receipt } from "lucide-react";
 import { clsx } from "clsx";
 import { PortalCharge } from "../services/portal.service";
 import { format, differenceInDays } from "date-fns";
@@ -11,7 +11,6 @@ import { DealSwitcher } from "../components/portal/DealSwitcher";
 import { usePortalDealCharges } from "../hooks/portal/useDealResources";
 import { Button } from "../components/ui/button";
 import { PortalRepassesView } from "../components/portal/PortalRepassesView";
-import { ChargePaymentSheet } from "../components/ChargePaymentSheet";
 import { PDFDownloadButton } from "../components/PDFDownloadButton";
 
 function formatCurrencyBRL(value: number) {
@@ -56,14 +55,6 @@ export function PortalFinance() {
       new Date(prev.due_date) < new Date(curr.due_date) ? prev : curr
     );
   }, [charges]);
-
-  const [paymentCharge, setPaymentCharge] = useState<PortalCharge | null>(null);
-
-  const openPayment = (charge: PortalCharge) => {
-    if (!charge.payment_url) return;
-    // Phase 6 — substitui window.open por bottom-sheet com QR PIX inline.
-    setPaymentCharge(charge);
-  };
 
   if (isLoading || isChargesLoading) {
     return (
@@ -115,28 +106,13 @@ export function PortalFinance() {
           <div className="bg-[#1f232b] rounded-3xl p-6 shadow-md text-white">
             <p className="text-label text-muted-foreground/70 font-medium mb-1">Próximo vencimento</p>
             <h2 className="text-[36px] font-bold tracking-tight leading-tight mb-1">{formatCurrencyBRL(nextDue.total_amount || nextDue.amount)}</h2>
-            <p className="text-sm text-muted-foreground/70 mb-6">
+            <p className="text-sm text-muted-foreground/70 mb-4">
               Vence em {differenceInDays(new Date(nextDue.due_date), new Date())} dias — {format(new Date(nextDue.due_date), "dd/MM/yyyy")}
             </p>
-            
-            <div className="flex gap-3">
-              <button
-                onClick={() => openPayment(nextDue)}
-                disabled={!nextDue.payment_url}
-                className="flex-1 flex items-center justify-center gap-2 py-3 bg-card/10 hover:bg-card/20 rounded-xl text-sm font-semibold transition-colors disabled:opacity-50 disabled:hover:bg-card/10"
-              >
-                <QrCode className="w-4 h-4" />
-                Pagar via PIX
-              </button>
-              <button
-                onClick={() => openPayment(nextDue)}
-                disabled={!nextDue.payment_url}
-                className="flex-1 flex items-center justify-center gap-2 py-3 bg-card/10 hover:bg-card/20 rounded-xl text-sm font-semibold transition-colors disabled:opacity-50 disabled:hover:bg-card/10"
-              >
-                <FileText className="w-4 h-4" />
-                Ver boleto
-              </button>
-            </div>
+
+            <p className="text-xs text-muted-foreground/70 leading-relaxed">
+              Realize o pagamento conforme as instruções enviadas pela sua imobiliária. O recibo fica disponível aqui assim que o pagamento for confirmado.
+            </p>
           </div>
         </section>
       ) : (
@@ -205,13 +181,9 @@ export function PortalFinance() {
             
             <div className="flex items-center gap-4 flex-wrap">
               {(bill.status === "PENDING" || bill.status === "OVERDUE") && (
-                <button
-                  onClick={() => openPayment(bill)}
-                  disabled={!bill.payment_url}
-                  className="text-label font-bold text-status-ok hover:text-status-ok disabled:text-muted-foreground/60 disabled:hover:text-muted-foreground/60"
-                >
-                  Pagar via PIX
-                </button>
+                <span className="text-label text-muted-foreground">
+                  Pague conforme as instruções da imobiliária.
+                </span>
               )}
               {bill.status === "PAID" && (
                 <PDFDownloadButton
@@ -237,12 +209,6 @@ export function PortalFinance() {
       </section>
 
       <div className="h-4" />
-
-      <ChargePaymentSheet
-        charge={paymentCharge as any}
-        open={paymentCharge !== null}
-        onClose={() => setPaymentCharge(null)}
-      />
     </div>
   );
 }

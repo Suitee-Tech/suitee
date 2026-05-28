@@ -12,12 +12,6 @@ import (
 // from a previous broker delivery.
 var ErrChargeAlreadyExists = errors.New("charge already exists for this source_event_id")
 
-// ErrChargeInvalidTransition is returned by MarkPaidWithLock when the row is
-// in a terminal non-PAID state (CANCELLED, etc.) and cannot be settled.
-// Callers should log and surface to the operator — the row needs manual
-// intervention before any further automated settlement attempt.
-var ErrChargeInvalidTransition = errors.New("charge cannot transition to PAID from current status")
-
 // ErrChargeAlreadyPaid is returned by service operations that cannot run
 // on a paid charge (e.g. Cancel). Handlers map this to 409 Conflict — the
 // caller's intent is well-formed but the current state forbids it.
@@ -85,19 +79,6 @@ type RepositoryInterface interface {
 	ListByDealAndCustomer(ctx context.Context, dealID, accountID, role string) ([]*Charge, error)
 	AgingReport(ctx context.Context, tenantID string) ([]AgingBucket, error)
 	GetDelinquencyStats(ctx context.Context, tenantID string) (*DelinquencyStats, error)
-	// ListPendingNeedsReconcile returns PENDING charges that have not been
-	// reconciled with Abacate Pay inside the last sinceMinutes window.
-	// Implements the polling-side half of cross-path idempotency with the
-	// billing.paid webhook: when the webhook touches a charge, the next
-	// reconcile tick skips it instead of double-applying MarkPaid.
-	// sinceMinutes <= 0 falls back to a 60-minute default at the SQL layer.
-	// Limits to batchLimit rows so a single tick can't fan out unboundedly.
-	ListPendingNeedsReconcile(ctx context.Context, tenantID string, sinceMinutes int, batchLimit int64) ([]*Charge, error)
-	// TouchReconciledAt stamps last_reconciled_at = NOW() on the charge.
-	// Called by both the webhook path (after MarkPaid via checkout id) and
-	// the polling path (at the end of each charge iteration) to declare
-	// "this charge's state was just verified against Abacate".
-	TouchReconciledAt(ctx context.Context, tenantID, chargeID string) error
 }
 
 // AgingBucket represents a group of overdue charges by age range

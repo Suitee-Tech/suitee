@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
-import { DollarSign, AlertCircle, ArrowUpRight, Pencil, AlertTriangle } from 'lucide-react';
+import { DollarSign, AlertCircle, ArrowUpRight, Pencil, Plus, Trash2 } from 'lucide-react';
 import { useNavigate } from 'react-router';
 import { CreateChargeDTO, UpdateChargeDTO, Charge } from '../services/charge.service';
 import { toast } from 'sonner';
@@ -82,13 +82,16 @@ export function NovaCobrancaModal(props: NovaCobrancaModalProps) {
    description: initial?.description,
    discount: initial?.discount,
  }));
+ // Composição opcional da cobrança: linhas { description, amount (R$) }.
+ // Mantido fora de `form` porque o DTO usa amount_cents — convertemos só
+ // no submit. Quando há ≥1 item, o Valor passa a ser derivado (Σ itens).
+ const [lineItems, setLineItems] = useState<Array<{ description: string; amount?: number }>>(() =>
+   (initial?.line_items ?? []).map((li) => ({
+     description: li.description,
+     amount: li.amount_cents / 100,
+   })),
+ );
  const [saving, setSaving] = useState(false);
-
- // Diff vs. initial para destacar campos sensíveis no edit (amount/due_date
- // reemitem o link de pagamento no backend).
- const amountChanged = isEdit && initial?.amount !== undefined && form.amount !== initial.amount;
- const dueDateChanged = isEdit && initial?.due_date !== undefined && form.due_date !== initial.due_date;
- const willReissueCheckout = amountChanged || dueDateChanged;
 
  // Reset form se trocar initial enquanto o modal estiver aberto (caso o
  // operador alterne entre cobranças via teclado, sem fechar e reabrir).
@@ -103,7 +106,13 @@ export function NovaCobrancaModal(props: NovaCobrancaModalProps) {
      description: initial?.description,
      discount: initial?.discount,
    });
- }, [initial?.id, isEdit, initial?.amount, initial?.due_date, initial?.description, initial?.discount, initial?.contract_id, initial?.reference_month, initial?.type]);
+   setLineItems(
+     (initial?.line_items ?? []).map((li) => ({
+       description: li.description,
+       amount: li.amount_cents / 100,
+     })),
+   );
+ }, [initial?.id, isEdit, initial?.amount, initial?.due_date, initial?.description, initial?.discount, initial?.contract_id, initial?.reference_month, initial?.type, initial?.line_items]);
 
  // Resolve o contrato selecionado + party IDs derivados. Quando faltam dados
  // críticos (imóvel sem proprietário, contrato sem inquilino), expomos um
@@ -130,13 +139,40 @@ export function NovaCobrancaModal(props: NovaCobrancaModalProps) {
  [isEdit, selectedContract, resolvedProperty, navigate],
  );
 
+ // Quando há ≥1 item de composição, o Valor é derivado da soma e o input
+ // fica read-only. Itens sem valor contam como 0 na soma (mas reprovam no
+ // submit, ver validação abaixo).
+ const hasLineItems = lineItems.length > 0;
+ const lineItemsTotal = useMemo(
+   () => lineItems.reduce((sum, li) => sum + (li.amount ?? 0), 0),
+   [lineItems],
+ );
+ const effectiveAmount = hasLineItems ? lineItemsTotal : form.amount;
+
+ const addLineItem = () =>
+   setLineItems((prev) => [...prev, { description: '', amount: undefined }]);
+ const removeLineItem = (idx: number) =>
+   setLineItems((prev) => prev.filter((_, i) => i !== idx));
+ const updateLineItem = (idx: number, patch: Partial<{ description: string; amount?: number }>) =>
+   setLineItems((prev) => prev.map((li, i) => (i === idx ? { ...li, ...patch } : li)));
+
  const handleSubmit = async (e: FormEvent) => {
  e.preventDefault();
  if (blockedReason) {
    toast.error(blockedReason);
    return;
  }
- if (!form.contract_id || !form.amount || !form.due_date) {
+ // Validação da composição: se há itens, cada um precisa de descrição e
+ // valor > 0 (o backend deriva o amount da soma, mas exigimos itens bem
+ // formados para não enviar linhas vazias).
+ if (hasLineItems) {
+   const invalid = lineItems.some((li) => !li.description.trim() || !li.amount || li.amount <= 0);
+   if (invalid) {
+     toast.error('Cada item da composição precisa de descrição e valor maior que zero.');
+     return;
+   }
+ }
+ if (!form.contract_id || !effectiveAmount || effectiveAmount <= 0 || !form.due_date) {
  toast.error('Preencha contrato, valor e vencimento.');
  return;
  }
@@ -148,6 +184,13 @@ export function NovaCobrancaModal(props: NovaCobrancaModalProps) {
  showContractIssueToasts(issues);
  return;
  }
+ // line_items para o backend: amount_cents derivado de cada linha.
+ const lineItemsPayload = hasLineItems
+   ? lineItems.map((li) => ({
+       description: li.description.trim(),
+       amount_cents: Math.round((li.amount ?? 0) * 100),
+     }))
+   : undefined;
  setSaving(true);
  try {
    if (props.mode === 'edit') {
@@ -157,9 +200,10 @@ export function NovaCobrancaModal(props: NovaCobrancaModalProps) {
        type: form.type,
        description: form.description?.trim() || undefined,
        reference_month: form.reference_month || undefined,
-       amount: form.amount,
+       amount: effectiveAmount,
        due_date: form.due_date,
        discount: form.discount,
+       line_items: lineItemsPayload,
      };
      await props.onSave(payload, props.initial.id);
    } else {
@@ -174,9 +218,11 @@ export function NovaCobrancaModal(props: NovaCobrancaModalProps) {
        // (categoria + mês de referência) em vez de propagar erro 400.
        description: form.description?.trim() || `Cobrança ${form.type || 'RENT'} ${form.reference_month || defaultReferenceMonth()}`,
        reference_month: form.reference_month || defaultReferenceMonth(),
-       amount: form.amount!,
+       // Com composição, amount = Σ itens (o backend revalida); sem, usa o input.
+       amount: effectiveAmount!,
        due_date: form.due_date!,
        discount: form.discount,
+       line_items: lineItemsPayload,
      };
      await props.onSave(payload);
    }
@@ -190,7 +236,7 @@ export function NovaCobrancaModal(props: NovaCobrancaModalProps) {
 
  const title = isEdit ? 'Editar Cobrança' : 'Nova Cobrança';
  const description = isEdit
-   ? 'Ajuste os termos. Mudar valor ou vencimento reemitirá o link de pagamento.'
+   ? 'Ajuste os termos da cobrança.'
    : 'Crie uma cobrança manual vinculada a um contrato';
  const Icon = isEdit ? Pencil : DollarSign;
  const submitLabel = isEdit ? 'Salvar Alterações' : 'Criar Cobrança';
@@ -267,15 +313,20 @@ export function NovaCobrancaModal(props: NovaCobrancaModalProps) {
  <input
  type="text"
  inputMode="decimal"
- required
- value={typeof form.amount === "number" ? formatMoneyBR(form.amount, { withSymbol: false, fractionDigits: 2 }) : ''}
+ required={!hasLineItems}
+ readOnly={hasLineItems}
+ value={typeof effectiveAmount === "number" ? formatMoneyBR(effectiveAmount, { withSymbol: false, fractionDigits: 2 }) : ''}
  onChange={e => {
+  if (hasLineItems) return;
   const parsed = parseMoneyBR(e.target.value);
   setForm({ ...form, amount: parsed === null ? undefined : parsed });
  }}
- className="w-full px-4 py-2.5 rounded-xl border border-border bg-muted focus:bg-card focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-all outline-none"
+ className={`w-full px-4 py-2.5 rounded-xl border border-border transition-all outline-none ${hasLineItems ? 'bg-muted/40 text-foreground/80 cursor-not-allowed' : 'bg-muted focus:bg-card focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500'}`}
  placeholder="0.00"
  />
+ {hasLineItems && (
+   <p className="mt-1 text-xs text-muted-foreground">Calculado pela soma dos itens da composição.</p>
+ )}
  </div>
  <div>
  <label className="block text-sm font-bold text-foreground mb-1">Vencimento *</label>
@@ -289,14 +340,75 @@ export function NovaCobrancaModal(props: NovaCobrancaModalProps) {
  </div>
  </div>
 
- {willReissueCheckout && (
-   <div className="p-3 bg-status-warning-soft border border-status-warning/30 rounded-xl text-xs text-status-warning flex gap-2">
-     <AlertTriangle className="w-4 h-4 flex-shrink-0 mt-0.5" />
-     <p>
-       Mudança em <strong>{amountChanged && 'valor'}{amountChanged && dueDateChanged && ' e '}{dueDateChanged && 'vencimento'}</strong> reemitirá o link de pagamento — o anterior fica inválido.
-     </p>
-   </div>
+ <div>
+ <label className="block text-sm font-bold text-foreground mb-1">Desconto (R$)</label>
+ <input
+ type="text"
+ inputMode="decimal"
+ value={typeof form.discount === "number" ? formatMoneyBR(form.discount, { withSymbol: false, fractionDigits: 2 }) : ''}
+ onChange={e => {
+  const parsed = parseMoneyBR(e.target.value);
+  setForm({ ...form, discount: parsed === null ? undefined : parsed });
+ }}
+ className="w-full px-4 py-2.5 rounded-xl border border-border bg-muted focus:bg-card focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-all outline-none"
+ placeholder="0.00"
+ />
+ <p className="mt-1 text-xs text-muted-foreground">Total cobrado = valor − desconto.</p>
+ </div>
+
+ {/* Composição da cobrança — itens inclusos (line items). Quando há ≥1
+     item, o Valor acima vira read-only e passa a ser Σ itens. */}
+ <div className="rounded-xl border border-border bg-muted/30 p-3 space-y-3">
+ <div className="flex items-center justify-between">
+ <div>
+ <p className="text-sm font-bold text-foreground">Composição da cobrança (itens inclusos)</p>
+ <p className="text-xs text-muted-foreground">Opcional. Detalhe o que compõe o valor (ex.: Aluguel + Condomínio + IPTU).</p>
+ </div>
+ <Button type="button" variant="outline" size="sm" onClick={addLineItem}>
+ <Plus className="w-3.5 h-3.5" /> Item
+ </Button>
+ </div>
+ {lineItems.length > 0 && (
+ <div className="space-y-2">
+ {lineItems.map((li, idx) => (
+ <div key={idx} className="flex items-start gap-2">
+ <input
+ type="text"
+ value={li.description}
+ onChange={e => updateLineItem(idx, { description: e.target.value })}
+ placeholder="Descrição (ex.: Condomínio)"
+ className="flex-1 min-w-0 px-3 py-2 rounded-lg border border-border bg-card focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-all outline-none text-sm"
+ />
+ <input
+ type="text"
+ inputMode="decimal"
+ value={typeof li.amount === "number" ? formatMoneyBR(li.amount, { withSymbol: false, fractionDigits: 2 }) : ''}
+ onChange={e => {
+  const parsed = parseMoneyBR(e.target.value);
+  updateLineItem(idx, { amount: parsed === null ? undefined : parsed });
+ }}
+ placeholder="0,00"
+ className="w-28 shrink-0 px-3 py-2 rounded-lg border border-border bg-card focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-all outline-none text-sm text-right"
+ />
+ <Button
+ type="button"
+ variant="ghost"
+ size="icon"
+ className="h-9 w-9 shrink-0 text-status-critical"
+ onClick={() => removeLineItem(idx)}
+ title="Remover item"
+ >
+ <Trash2 className="w-3.5 h-3.5" />
+ </Button>
+ </div>
+ ))}
+ <div className="flex items-center justify-between pt-1 text-sm border-t border-border">
+ <span className="text-muted-foreground">Soma dos itens</span>
+ <span className="font-bold text-foreground tabular-nums">{formatMoneyBR(lineItemsTotal, { withSymbol: true, fractionDigits: 2 })}</span>
+ </div>
+ </div>
  )}
+ </div>
 
  <div>
  <label className="block text-sm font-bold text-foreground mb-1">Tipo de Cobrança</label>

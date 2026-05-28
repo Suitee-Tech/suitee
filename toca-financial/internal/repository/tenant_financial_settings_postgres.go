@@ -97,7 +97,4 @@ func fillDefaults(s *tenant_financial_settings.Settings) {
 	if s.DefaultCurrency == "" {
 		s.DefaultCurrency = def.DefaultCurrency
 	}
-	if len(s.AbacateMethodsDefault) == 0 {
-		s.AbacateMethodsDefault = def.AbacateMethodsDefault
-	}
 }

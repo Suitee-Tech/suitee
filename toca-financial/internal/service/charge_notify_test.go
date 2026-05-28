@@ -51,7 +51,7 @@ func newPendingCharge(t *testing.T) *charge.Charge {
 func TestChargeService_Notify_emailAndInApp(t *testing.T) {
 	c := newPendingCharge(t)
 	repo := &mockChargeRepo{ch: c}
-	svc := NewChargeService(repo, nil, nil)
+	svc := NewChargeService(repo, nil)
 	comm := &stubCommClient{}
 	crm := &stubCrmClient{lead: &clients.LeadDTO{ID: "tenant-party-1", Name: "Maria Souza", Email: "maria@example.com", AccountID: "account-99"}}
 	svc.SetCommClient(comm)
@@ -86,7 +86,7 @@ func TestChargeService_Notify_emailAndInApp(t *testing.T) {
 func TestChargeService_Notify_appendsOnEachCall(t *testing.T) {
 	c := newPendingCharge(t)
 	repo := &mockChargeRepo{ch: c}
-	svc := NewChargeService(repo, nil, nil)
+	svc := NewChargeService(repo, nil)
 	svc.SetCommClient(&stubCommClient{})
 	svc.SetCrmClient(&stubCrmClient{lead: &clients.LeadDTO{Email: "x@y.com"}})
 
@@ -103,7 +103,7 @@ func TestChargeService_Notify_appendsOnEachCall(t *testing.T) {
 func TestChargeService_Notify_skipsEmailWhenMissing(t *testing.T) {
 	c := newPendingCharge(t)
 	repo := &mockChargeRepo{ch: c}
-	svc := NewChargeService(repo, nil, nil)
+	svc := NewChargeService(repo, nil)
 	comm := &stubCommClient{}
 	svc.SetCommClient(comm)
 	svc.SetCrmClient(&stubCrmClient{lead: &clients.LeadDTO{ID: "tenant-party-1", Name: "WhatsApp Only"}})
@@ -123,7 +123,7 @@ func TestChargeService_Notify_skipsEmailWhenMissing(t *testing.T) {
 func TestChargeService_Notify_partialFailure(t *testing.T) {
 	c := newPendingCharge(t)
 	repo := &mockChargeRepo{ch: c}
-	svc := NewChargeService(repo, nil, nil)
+	svc := NewChargeService(repo, nil)
 	comm := &stubCommClient{pushErr: errors.New("upstream timeout")}
 	svc.SetCommClient(comm)
 	svc.SetCrmClient(&stubCrmClient{lead: &clients.LeadDTO{ID: "tenant-party-1", Email: "maria@example.com", AccountID: "account-99"}})
@@ -144,7 +144,7 @@ func TestChargeService_Notify_paidChargeRejected(t *testing.T) {
 	c := newPendingCharge(t)
 	c.Status = charge.StatusPaid
 	repo := &mockChargeRepo{ch: c}
-	svc := NewChargeService(repo, nil, nil)
+	svc := NewChargeService(repo, nil)
 	svc.SetCommClient(&stubCommClient{})
 	svc.SetCrmClient(&stubCrmClient{lead: &clients.LeadDTO{Email: "x@y"}})
 
@@ -156,7 +156,7 @@ func TestChargeService_Notify_paidChargeRejected(t *testing.T) {
 func TestChargeService_Notify_missingClients(t *testing.T) {
 	c := newPendingCharge(t)
 	repo := &mockChargeRepo{ch: c}
-	svc := NewChargeService(repo, nil, nil)
+	svc := NewChargeService(repo, nil)
 
 	if _, err := svc.Notify(context.Background(), "tenant-1", c.ID); err == nil {
 		t.Fatal("expected error when comm client is not configured")
@@ -168,7 +168,7 @@ func TestChargeService_Notify_missingClients(t *testing.T) {
 func TestChargeService_Notify_dispatchesWhatsAppWhenLeadHasPhone(t *testing.T) {
 	c := newPendingCharge(t)
 	repo := &mockChargeRepo{ch: c}
-	svc := NewChargeService(repo, nil, nil)
+	svc := NewChargeService(repo, nil)
 	comm := &stubCommClient{}
 	crm := &stubCrmClient{lead: &clients.LeadDTO{
 		ID:        "tenant-party-1",
@@ -244,7 +244,7 @@ func TestChargeService_Notify_dispatchesWhatsAppWhenLeadHasPhone(t *testing.T) {
 func TestChargeService_Notify_skipsWhatsAppWhenLeadHasNoPhone(t *testing.T) {
 	c := newPendingCharge(t)
 	repo := &mockChargeRepo{ch: c}
-	svc := NewChargeService(repo, nil, nil)
+	svc := NewChargeService(repo, nil)
 	comm := &stubCommClient{}
 	crm := &stubCrmClient{lead: &clients.LeadDTO{
 		ID:    "tenant-party-1",
@@ -283,7 +283,7 @@ func TestChargeService_Notify_whatsappFailureFallsBackToSkippedNote(t *testing.T
 	// deve quebrar o pipeline; email + in_app ainda devem sair.
 	c := newPendingCharge(t)
 	repo := &mockChargeRepo{ch: c}
-	svc := NewChargeService(repo, nil, nil)
+	svc := NewChargeService(repo, nil)
 	comm := &stubCommClient{emailErr: errors.New("whatsapp meta api error: status=401")}
 	crm := &stubCrmClient{lead: &clients.LeadDTO{
 		ID:        "tenant-party-1",
@@ -323,7 +323,7 @@ func TestChargeService_Notify_whatsappChannelExplicit(t *testing.T) {
 	// allowChannel respeita isso.
 	c := newPendingCharge(t)
 	repo := &mockChargeRepo{ch: c}
-	svc := NewChargeService(repo, nil, nil)
+	svc := NewChargeService(repo, nil)
 	comm := &stubCommClient{}
 	crm := &stubCrmClient{lead: &clients.LeadDTO{
 		ID:        "tenant-party-1",

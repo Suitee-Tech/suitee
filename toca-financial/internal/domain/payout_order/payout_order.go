@@ -1,11 +1,9 @@
 // Package payout_order models the split / commission payment that the
 // agency owes to a third party (broker, partner agency, royalty payee)
-// after one of its charges is paid. Abacate Pay v2 has no native split:
-// CreatePayout settles into the merchant's own bank account. So the
-// "repasse" to third parties is modeled here as a state machine that the
-// operator drives manually — PENDING_REVIEW → APPROVED → PAID — and the
-// actual settlement happens off-platform (PIX, TED) with a proof captured
-// in proof_url.
+// after one of its charges is paid. The "repasse" to third parties is
+// modeled here as a state machine that the operator drives manually —
+// PENDING_REVIEW → APPROVED → PAID — and the actual settlement happens
+// off-platform (PIX, TED) with a proof captured in proof_url.
 //
 // Sibling of withdrawal/withdrawal.go but with a richer recipient model
 // and a `group_id` slot so operators can consolidate several orders into
@@ -50,16 +48,14 @@ const (
 	RecipientExternal      RecipientType = "external"       // ad-hoc external party
 )
 
-// SettlementMethod records how the operator actually moved the money.
-// ABACATE_PAYOUT is only valid when the recipient is the agency itself (a
-// Withdrawal would be a better fit, but we keep the option for symmetry).
+// SettlementMethod records how the operator actually moved the money
+// off-platform.
 type SettlementMethod string
 
 const (
-	SettlementManualPIX    SettlementMethod = "MANUAL_PIX"
-	SettlementManualTED    SettlementMethod = "MANUAL_TED"
-	SettlementAbacatePayout SettlementMethod = "ABACATE_PAYOUT"
-	SettlementOther        SettlementMethod = "OTHER"
+	SettlementManualPIX SettlementMethod = "MANUAL_PIX"
+	SettlementManualTED SettlementMethod = "MANUAL_TED"
+	SettlementOther     SettlementMethod = "OTHER"
 )
 
 // HistoryEntry — same shape as Withdrawal.HistoryEntry for cross-tool
@@ -90,7 +86,6 @@ type PayoutOrder struct {
 	Currency         string         `json:"currency"`
 	Status           Status         `json:"status"`
 	SettlementMethod SettlementMethod `json:"settlement_method,omitempty"`
-	AbacatePayoutID  string         `json:"abacate_payout_id,omitempty"`
 	ExternalID       string         `json:"external_id,omitempty"`
 	ProofURL         string         `json:"proof_url,omitempty"`
 	ProofFilename    string         `json:"proof_filename,omitempty"`
@@ -172,7 +167,7 @@ func ValidateRecipientType(t RecipientType) error {
 
 func ValidateSettlementMethod(m SettlementMethod) error {
 	switch m {
-	case SettlementManualPIX, SettlementManualTED, SettlementAbacatePayout, SettlementOther, "":
+	case SettlementManualPIX, SettlementManualTED, SettlementOther, "":
 		return nil
 	}
 	return ErrInvalidSettlement
