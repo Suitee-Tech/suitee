@@ -38,7 +38,6 @@ type chargeTransferHook interface {
 
 type ChargeService struct {
 	repo             charge.RepositoryInterface
-	gateway          AbacatePayGateway
 	rentalConfigRepo rental_charge_config.Repository
 	commClient       chargeNotifier
 	crmClient        chargePartyLookup
@@ -61,21 +60,12 @@ type chargeNotifier interface {
 	PushInAppNotification(ctx context.Context, accountID string, req clients.PushNotificationRequest) error
 }
 
-// chargeLockingRepo is the optional surface implemented by the Postgres repo
-// (and any future locking-aware backend) that exposes the SELECT ... FOR
-// UPDATE settlement path used by MarkPaidByGateway. Defined locally so the
-// existing mock repos in tests do not need to grow a new method just to
-// satisfy the interface — callers type-assert at the call site.
-type chargeLockingRepo interface {
-	MarkPaidWithLock(ctx context.Context, tenantID, chargeID string, paidAt time.Time, paidAmount float64, paymentMethod, externalRef string) (bool, *charge.Charge, error)
-}
-
 type chargePartyLookup interface {
 	GetLead(ctx context.Context, tenantID, leadID string) (*clients.LeadDTO, error)
 }
 
-func NewChargeService(repo charge.RepositoryInterface, gateway AbacatePayGateway, rentalConfigRepo rental_charge_config.Repository) *ChargeService {
-	return &ChargeService{repo: repo, gateway: gateway, rentalConfigRepo: rentalConfigRepo}
+func NewChargeService(repo charge.RepositoryInterface, rentalConfigRepo rental_charge_config.Repository) *ChargeService {
+	return &ChargeService{repo: repo, rentalConfigRepo: rentalConfigRepo}
 }
 
 // SetCommClient wires the messaging service used by Notify. Nil-safe: when
@@ -124,10 +114,6 @@ func (s *ChargeService) CreateWithSourceEventID(ctx context.Context, sourceEvent
 	c.LeadID = leadID
 	c.SourceEventID = sourceEventID
 
-	// Best-effort Abacate Pay checkout — a failure is recorded on
-	// charge.PaymentError so the charge still persists for a later retry.
-	_ = s.issueCheckoutForCharge(ctx, c)
-
 	if err := s.repo.Create(ctx, c); err != nil {
 		if errors.Is(err, charge.ErrChargeAlreadyExists) {
 			// Idempotent path — fetch the row that won the race and return it.
@@ -175,10 +161,6 @@ func (s *ChargeService) CreateWithRefs(ctx context.Context, contractID, dealID, 
 	c.DealID = dealID
 	c.LeadID = leadID
 
-	// Best-effort Abacate Pay checkout — a failure is recorded on
-	// charge.PaymentError so the charge still persists for a later retry.
-	_ = s.issueCheckoutForCharge(ctx, c)
-
 	if err := s.repo.Create(ctx, c); err != nil {
 		return nil, err
 	}
@@ -200,15 +182,69 @@ func (s *ChargeService) CreateWithRefs(ctx context.Context, contractID, dealID, 
 	return c, nil
 }
 
+// CreateWithComposition is the manual-posting entry point used by the UI to
+// launch a charge with a line-item breakdown ("valores inclusos na cobrança")
+// and/or a discount. When items are present, the authoritative amount is the
+// sum of their cents so charge.ValidateLineItems (Σ items == amount, ±1¢)
+// always holds — the caller's amount is overridden. The discount is applied
+// via CalculateTotal (TotalAmount = amount + lateFee + interest - discount).
+func (s *ChargeService) CreateWithComposition(ctx context.Context, contractID, dealID, leadID, tenantPartyID, ownerID, propertyID, tenantID string, chargeType charge.ChargeType, description, referenceMonth string, amount, discount float64, dueDate time.Time, items []charge.LineItem) (*charge.Charge, error) {
+	if len(items) > 0 {
+		var sumCents int64
+		for _, it := range items {
+			sumCents += it.AmountCents
+		}
+		amount = float64(sumCents) / 100.0
+	}
+
+	var c *charge.Charge
+	var err error
+	if len(items) > 0 {
+		c, err = charge.NewWithLineItems(contractID, tenantPartyID, ownerID, propertyID, tenantID, chargeType, description, referenceMonth, amount, dueDate, items)
+	} else {
+		c, err = charge.New(contractID, tenantPartyID, ownerID, propertyID, tenantID, chargeType, description, referenceMonth, amount, dueDate)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("failed to create charge entity: %w", err)
+	}
+	c.DealID = dealID
+	c.LeadID = leadID
+
+	if discount > 0 {
+		if discount > amount {
+			return nil, fmt.Errorf("discount (%.2f) cannot exceed amount (%.2f)", discount, amount)
+		}
+		c.Discount = valueobjects.NewMoneyFromFloat(discount)
+		c.CalculateTotal()
+	}
+
+	if err := s.repo.Create(ctx, c); err != nil {
+		return nil, err
+	}
+
+	audit.Record(ctx, audit.Entry{
+		Action:     "charge.created",
+		EntityType: "Charge",
+		EntityID:   c.ID,
+		After: map[string]any{
+			"status":          string(c.Status),
+			"charge_type":     string(c.Type),
+			"amount":          c.Amount.Float(),
+			"discount":        c.Discount.Float(),
+			"total_amount":    c.TotalAmount.Float(),
+			"contract_id":     c.ContractID,
+			"reference_month": c.ReferenceMonth,
+			"line_items":      len(items),
+		},
+		Metadata: map[string]any{"path": "CreateWithComposition"},
+	})
+	return c, nil
+}
+
 func (s *ChargeService) CreateBatch(ctx context.Context, charges []*charge.Charge) error {
 	for _, c := range charges {
 		if c == nil {
 			continue
-		}
-
-		if c.PaymentID == "" {
-			// Best-effort Abacate Pay checkout; PaymentError captures failures.
-			_ = s.issueCheckoutForCharge(ctx, c)
 		}
 
 		if err := s.repo.Create(ctx, c); err != nil {
@@ -275,8 +311,8 @@ func (s *ChargeService) Update(ctx context.Context, c *charge.Charge) error {
 // transição de status, mas sem reason; ver Update acima). actor_id e
 // tenant_id são resolvidos automaticamente pelo audit.Record via ctx.
 //
-// Refund/estorno de já PAID é fora de escopo aqui — o gateway de pagamento
-// precisa cooperar e a primitiva ainda não existe. Mantemos PAID terminal.
+// Refund/estorno de já PAID é fora de escopo aqui — a primitiva ainda não
+// existe. Mantemos PAID terminal.
 func (s *ChargeService) Cancel(ctx context.Context, tenantID, id, reason string) (*charge.Charge, error) {
 	c, err := s.repo.GetByID(ctx, tenantID, id)
 	if err != nil {
@@ -412,63 +448,6 @@ func (s *ChargeService) MarkPaid(ctx context.Context, tenantID, id, paymentMetho
 	return c, nil
 }
 
-// MarkPaidByGateway is the safe settlement entry point for gateway-driven
-// flows (charge reconciliation poller, billing.paid webhook) where multiple
-// processes may try to settle the same charge in parallel. It delegates to
-// the repository's MarkPaidWithLock which performs the transition inside a
-// SELECT ... FOR UPDATE transaction, so only the first caller emits the
-// "charge.paid" audit / runs the rental-config first-charge update; peers
-// observe the already-PAID row and short-circuit.
-//
-// externalRef carries the PSP-side identifier (e.g. Abacate Pay checkout id
-// confirmed at settlement) so the CNAB remessa and operator UI can trace the
-// transaction. When the underlying repo does not implement the locking
-// surface (e.g. legacy mocks) MarkPaidByGateway falls back to the unlocked
-// MarkPaid path so tests and degraded environments keep working.
-func (s *ChargeService) MarkPaidByGateway(ctx context.Context, tenantID, chargeID, paymentMethod, externalRef string, paidAt time.Time, paidAmount float64) (*charge.Charge, error) {
-	locking, ok := s.repo.(chargeLockingRepo)
-	if !ok {
-		return s.MarkPaid(ctx, tenantID, chargeID, paymentMethod, paidAmount)
-	}
-	applied, c, err := locking.MarkPaidWithLock(ctx, tenantID, chargeID, paidAt, paidAmount, paymentMethod, externalRef)
-	if err != nil {
-		return nil, err
-	}
-	if !applied {
-		// Peer already settled — the lock-guarded read returned the post-PAID
-		// row. No audit, no rental-config side effect: those fired on the
-		// winning caller's path.
-		return c, nil
-	}
-
-	audit.Record(ctx, audit.Entry{
-		Action:     "charge.paid",
-		EntityType: "Charge",
-		EntityID:   c.ID,
-		Before:     map[string]any{"status": string(charge.StatusPending)},
-		After: map[string]any{
-			"status":         string(c.Status),
-			"paid_amount":    paidAmount,
-			"payment_method": paymentMethod,
-			"external_ref":   externalRef,
-		},
-		Metadata: map[string]any{"path": "MarkPaidByGateway"},
-	})
-
-	if s.rentalConfigRepo != nil && c.Status == charge.StatusPaid {
-		cfg, err := s.rentalConfigRepo.GetByContractID(ctx, tenantID, c.ContractID)
-		if err == nil && cfg != nil && !cfg.FirstChargePaid {
-			ay, am, ad := c.DueDate.Date()
-			by, bm, bd := cfg.FirstChargeDate.Date()
-			if ay == by && am == bm && ad == bd {
-				cfg.FirstChargePaid = true
-				_ = s.rentalConfigRepo.Update(ctx, cfg)
-			}
-		}
-	}
-	return c, nil
-}
-
 func (s *ChargeService) List(ctx context.Context, tenantID, contractID, status, referenceMonth string, limit, offset int64) ([]*charge.Charge, int64, error) {
 	return s.repo.List(ctx, tenantID, contractID, status, referenceMonth, limit, offset)
 }
@@ -515,7 +494,7 @@ type NotifyResult struct {
 type NotifyOptions struct {
 	// Template, when set, overrides the built-in body. Supports the
 	// placeholders documented on renderChargeTemplate (e.g. {tenant_name},
-	// {amount}, {due_date}, {total_amount}, {payment_url}, {days_overdue},
+	// {amount}, {due_date}, {total_amount}, {days_overdue},
 	// {description}). Unknown placeholders are left as-is so operators see
 	// their typo verbatim.
 	Template string
@@ -726,9 +705,6 @@ func buildChargeNotifyBody(c *charge.Charge, payerName string) string {
 		statusText = "venceu em " + c.DueDate.Format("02/01/2006")
 	}
 	body := fmt.Sprintf("%s, sua cobrança de %s %s.", greeting, amount, statusText)
-	if strings.TrimSpace(c.PaymentURL) != "" {
-		body += " Pague online: " + c.PaymentURL
-	}
 	if strings.TrimSpace(c.Description) != "" {
 		body += " Referência: " + c.Description + "."
 	}
@@ -747,7 +723,6 @@ func buildChargeNotifyBody(c *charge.Charge, payerName string) string {
 //   - {total_amount}   amount + late_fee + interest - discount in R$
 //   - {due_date}       due date formatted DD/MM/YYYY
 //   - {description}    description set on the charge
-//   - {payment_url}    AbacatePay/PIX link when present
 //   - {days_overdue}   integer days past due (negative or 0 if not yet due)
 func renderChargeTemplate(template string, c *charge.Charge, lead *clients.LeadDTO) string {
 	now := time.Now()
@@ -758,7 +733,6 @@ func renderChargeTemplate(template string, c *charge.Charge, lead *clients.LeadD
 		"{total_amount}": fmt.Sprintf("R$ %.2f", c.TotalAmount.Float()),
 		"{due_date}":     c.DueDate.Format("02/01/2006"),
 		"{description}":  c.Description,
-		"{payment_url}":  c.PaymentURL,
 		"{days_overdue}": fmt.Sprintf("%d", days),
 	}
 	out := template

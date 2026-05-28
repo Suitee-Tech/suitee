@@ -9,8 +9,6 @@
 //   - "payout_proof_required" controla o guard da UI de payouts
 //     (/financeiro/payouts) — quando true, marcar-pago exige upload de
 //     comprovante via /proofs.
-//   - "abacate_methods_default" alimenta o checkout do gateway quando o
-//     usuário não restringe métodos no momento de criar a charge.
 //
 // Defaults aplicados em runtime quando a row é ausente (o service Get
 // devolve um Settings populado sempre). Não há seed na migration —
@@ -41,11 +39,6 @@ const (
 	DefaultAdminFeePct = 10.0
 )
 
-// DefaultAbacateMethods is the most permissive checkout combo we can ship
-// safely — Abacate Pay v2 accepts these by default. Operadores que querem
-// só PIX ajustam por tenant.
-var DefaultAbacateMethods = []string{"PIX", "CARD"}
-
 // Settings represents one tenant's financial defaults. Carry-all struct;
 // adding a field here means: (a) update repo scanner, (b) update handler
 // PUT body, (c) update FE settings page form.
@@ -58,7 +51,6 @@ type Settings struct {
 	DefaultCommissionPctSale  float64   `json:"default_commission_pct_sale"`
 	DefaultCurrency           string    `json:"default_currency"`
 	PayoutProofRequired       bool      `json:"payout_proof_required"`
-	AbacateMethodsDefault     []string  `json:"abacate_methods_default"`
 	// AdminFeePct é o % do aluguel bruto retido pela imobiliária como
 	// taxa de administração antes do repasse ao proprietário.
 	// Consumido pelo TransferChargeHook.EnsureMonthlyForChargePaid
@@ -80,7 +72,6 @@ func New(tenantID string) *Settings {
 		DefaultCommissionPctSale:  DefaultCommissionPctSale,
 		DefaultCurrency:           DefaultCurrency,
 		PayoutProofRequired:       DefaultPayoutProofReqd,
-		AbacateMethodsDefault:     append([]string(nil), DefaultAbacateMethods...),
 		AdminFeePct:               DefaultAdminFeePct,
 		UpdatedAt:                 time.Now().UTC(),
 	}
@@ -102,8 +93,8 @@ func (s *Settings) Validate() error {
 		return errors.New("default_monthly_interest_pct must be between 0 and 100")
 	}
 	if s.DefaultDueDay < 1 || s.DefaultDueDay > 28 {
-		// Abacate Pay v2 só aceita day_of_processing 1-28 (mês mais curto:
-		// fevereiro), então mantemos o mesmo limite global.
+		// Limite 1-28 cobre o mês mais curto (fevereiro), evitando
+		// vencimentos que "escorregam" em meses sem o dia escolhido.
 		return errors.New("default_due_day must be between 1 and 28")
 	}
 	if s.DefaultCommissionPctRent < 0 || s.DefaultCommissionPctRent > 100 {
@@ -117,13 +108,6 @@ func (s *Settings) Validate() error {
 	}
 	if strings.TrimSpace(s.DefaultCurrency) == "" {
 		return errors.New("default_currency is required")
-	}
-	for _, m := range s.AbacateMethodsDefault {
-		switch strings.ToUpper(strings.TrimSpace(m)) {
-		case "PIX", "CARD", "BOLETO":
-		default:
-			return errors.New("invalid abacate method: " + m)
-		}
 	}
 	return nil
 }

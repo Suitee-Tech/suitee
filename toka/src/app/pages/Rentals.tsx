@@ -306,7 +306,6 @@ export function Rentals() {
        lastReminderAt: lastReminder?.sent_at ?? null,
        remindersSent: reminders,
        referenceMonth: c.reference_month,
-       paymentUrl: c.payment_url ?? null,
        _source: 'charge' as const,
      };
    });
@@ -326,7 +325,6 @@ export function Rentals() {
        lastReminderAt: null,
        remindersSent: [] as { sent_at: string; channels: string[]; recipient?: string; sent_by?: string; sent_by_label?: string }[],
        referenceMonth: t.month ?? '',
-       paymentUrl: null,
        _source: 'transaction' as const,
      }));
 
@@ -2848,14 +2846,6 @@ export function Rentals() {
  className="text-status-ok hover:text-status-ok bg-status-ok-soft hover:bg-status-ok/20 border-status-ok/30"
  ><CheckCircle2 className="w-3.5 h-3.5" /> Dar Baixa</Button>
  </>
- )}
- {auditCharge.paymentUrl && (
- <a
- href={auditCharge.paymentUrl}
- target="_blank"
- rel="noopener noreferrer"
- className="px-3 py-1.5 text-xs font-bold text-foreground bg-card border border-border rounded-lg hover:bg-muted transition-colors flex items-center gap-1.5"
- ><ExternalLink className="w-3.5 h-3.5" /> Link de Pagamento</a>
  )}
  </div>
 

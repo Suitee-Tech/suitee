@@ -11,11 +11,10 @@ import (
 func TestRenderChargeTemplate_substitutesAllPlaceholders(t *testing.T) {
 	c := newPendingCharge(t)
 	c.Description = "Aluguel mar/2026"
-	c.PaymentURL = "https://pay.example.com/abc"
 	lead := &clients.LeadDTO{Name: "Maria Souza"}
 
 	out := renderChargeTemplate(
-		"Olá {tenant_name}, sua cobrança de {amount} vence em {due_date}. Total atualizado: {total_amount}. Ref: {description}. Pague: {payment_url}.",
+		"Olá {tenant_name}, sua cobrança de {amount} vence em {due_date}. Total atualizado: {total_amount}. Ref: {description}.",
 		c,
 		lead,
 	)
@@ -27,9 +26,6 @@ func TestRenderChargeTemplate_substitutesAllPlaceholders(t *testing.T) {
 	}
 	if !strings.Contains(out, "Aluguel mar/2026") {
 		t.Errorf("expected description substituted, got: %s", out)
-	}
-	if !strings.Contains(out, "https://pay.example.com/abc") {
-		t.Errorf("expected payment_url substituted, got: %s", out)
 	}
 	if strings.Contains(out, "{") {
 		t.Errorf("no curly braces should remain when all keys are known, got: %s", out)
@@ -58,7 +54,7 @@ func TestNotifyWithOptions_usesRuleTemplate(t *testing.T) {
 	c := newPendingCharge(t)
 	c.Description = "Aluguel mar/2026"
 	repo := &mockChargeRepo{ch: c}
-	svc := NewChargeService(repo, nil, nil)
+	svc := NewChargeService(repo, nil)
 	comm := &stubCommClient{}
 	crm := &stubCrmClient{lead: &clients.LeadDTO{Name: "Maria", Email: "m@x.com"}}
 	svc.SetCommClient(comm)
@@ -96,7 +92,7 @@ func TestNotifyWithOptions_usesRuleTemplate(t *testing.T) {
 func TestNotifyWithOptions_channelFilterDropsOthers(t *testing.T) {
 	c := newPendingCharge(t)
 	repo := &mockChargeRepo{ch: c}
-	svc := NewChargeService(repo, nil, nil)
+	svc := NewChargeService(repo, nil)
 	comm := &stubCommClient{}
 	crm := &stubCrmClient{lead: &clients.LeadDTO{Email: "x@y.com", AccountID: "acc"}}
 	svc.SetCommClient(comm)
@@ -118,7 +114,7 @@ func TestNotifyWithOptions_channelFilterDropsOthers(t *testing.T) {
 func TestNotifyWithOptions_channelFilterAllowsOnlyEmail(t *testing.T) {
 	c := newPendingCharge(t)
 	repo := &mockChargeRepo{ch: c}
-	svc := NewChargeService(repo, nil, nil)
+	svc := NewChargeService(repo, nil)
 	comm := &stubCommClient{}
 	crm := &stubCrmClient{lead: &clients.LeadDTO{Email: "x@y.com", AccountID: "acc"}}
 	svc.SetCommClient(comm)
@@ -143,7 +139,7 @@ func TestNotifyWithOptions_channelFilterAllowsOnlyEmail(t *testing.T) {
 func TestNotify_legacySignatureStillWorks(t *testing.T) {
 	c := newPendingCharge(t)
 	repo := &mockChargeRepo{ch: c}
-	svc := NewChargeService(repo, nil, nil)
+	svc := NewChargeService(repo, nil)
 	svc.SetCommClient(&stubCommClient{})
 	svc.SetCrmClient(&stubCrmClient{lead: &clients.LeadDTO{Email: "x@y.com"}})
 

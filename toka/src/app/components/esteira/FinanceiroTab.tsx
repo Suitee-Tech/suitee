@@ -7,7 +7,6 @@ import { Charge, chargeService } from "../../services/charge.service";
 import { Button } from "../ui/button";
 import { formatMoneyBR } from "../../utils/format";
 import { FinancialPreviewCard } from "./FinancialPreviewCard";
-import { GatewayStatusBanner } from "../finance/GatewayStatusBanner";
 import { MarkPaidModal } from "../MarkPaidModal";
 import { NovaCobrancaModal } from "../NovaCobrancaModal";
 import { useCRM } from "../../context/CRMContext";
@@ -30,8 +29,8 @@ interface FinanceiroTabProps {
  *     (dispara o ciclo downstream via MarkPaid → invoice.paid +
  *     Transfer mensal idempotente) e "Cobrança Extra".
  *
- * Banner GatewayStatusBanner sempre visível para que o operador saiba
- * antecipadamente que pagamentos serão registrados manualmente.
+ * Pagamentos são sempre registrados manualmente (sem gateway) via
+ * "Marcar Paga" / reconciliação.
  */
 export function FinanceiroTab({ dealDetails, onRefresh }: FinanceiroTabProps) {
  const queryClient = useQueryClient();
@@ -85,8 +84,6 @@ export function FinanceiroTab({ dealDetails, onRefresh }: FinanceiroTabProps) {
 
  return (
  <div className="space-y-4">
- <GatewayStatusBanner />
-
  {!isConverted ? (
  // Pré-CONVERTED → projeção
  <FinancialPreviewCard dealId={dealDetails.id} contractId={contractId} />

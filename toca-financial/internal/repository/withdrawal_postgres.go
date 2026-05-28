@@ -103,24 +103,3 @@ func (r *withdrawalPostgresRepository) List(ctx context.Context, tenantID, statu
 	}
 	return out, total, nil
 }
-
-func (r *withdrawalPostgresRepository) GetByExternalID(ctx context.Context, externalID string) (*withdrawal.Withdrawal, error) {
-	if externalID == "" {
-		return nil, nil
-	}
-	var metadata []byte
-	err := r.db.QueryRowContext(ctx,
-		"SELECT metadata FROM financial.withdrawals WHERE (metadata->>'external_id') = $1 AND deleted_at IS NULL LIMIT 1",
-		externalID).Scan(&metadata)
-	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return nil, nil
-		}
-		return nil, fmt.Errorf("withdrawal lookup by external_id failed: %w", err)
-	}
-	var w withdrawal.Withdrawal
-	if err := json.Unmarshal(metadata, &w); err != nil {
-		return nil, err
-	}
-	return &w, nil
-}

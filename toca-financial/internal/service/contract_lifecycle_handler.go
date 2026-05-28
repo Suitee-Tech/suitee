@@ -142,13 +142,10 @@ func NewContractReadjustedEventHandler(rentalConfigService *RentalChargeConfigSe
 		previous := cfg.MonthlyAmount
 		cfg.MonthlyAmount = newCents
 		cfg.UpdatedAt = time.Now()
-		// The shared Abacate Pay products were priced at the previous amount
-		// and Abacate products are immutable — drop the ids and bump the
-		// revision so the next charge generation creates products at the new
-		// price under a fresh externalId.
+		// Bump the revision counter so charges regenerated at the new amount
+		// get fresh source_event_ids and don't collide with the previously
+		// emitted rows on the unique index.
 		cfg.MonthlyProductRevision++
-		cfg.AbacateMonthlyProductID = ""
-		cfg.AbacateFirstProductID = ""
 		if err := rentalConfigService.repo.Update(ctx, cfg); err != nil {
 			return err
 		}

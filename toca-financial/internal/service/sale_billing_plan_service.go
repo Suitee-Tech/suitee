@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"github.com/oginoino/toca/pkg/logger"
-	"github.com/oginoino/toca/toca-financial/internal/abacate"
 	"github.com/oginoino/toca/toca-financial/internal/domain/charge"
 	"github.com/oginoino/toca/toca-financial/internal/domain/sale_billing_plan"
 	"github.com/oginoino/toca/toca-financial/internal/domain/sale_billing_plan_draft"
@@ -22,7 +21,6 @@ import (
 type SaleBillingPlanService struct {
 	repo          sale_billing_plan.Repository
 	chargeService *ChargeService
-	gateway       AbacatePayGateway
 	// draftRepo (opcional) habilita o caminho pré-assinatura: operador
 	// grava a forma de pagamento na esteira via UpsertDraft; o
 	// contract.signed handler depois chama CreateFromDraft para
@@ -31,8 +29,8 @@ type SaleBillingPlanService struct {
 	draftRepo sale_billing_plan_draft.Repository
 }
 
-func NewSaleBillingPlanService(repo sale_billing_plan.Repository, chargeService *ChargeService, gateway AbacatePayGateway) *SaleBillingPlanService {
-	return &SaleBillingPlanService{repo: repo, chargeService: chargeService, gateway: gateway}
+func NewSaleBillingPlanService(repo sale_billing_plan.Repository, chargeService *ChargeService) *SaleBillingPlanService {
+	return &SaleBillingPlanService{repo: repo, chargeService: chargeService}
 }
 
 // WithDraftRepo wires o repositório de drafts. Padrão fluent para
@@ -83,12 +81,6 @@ func (s *SaleBillingPlanService) CreateAndGenerateCharges(
 	}
 	if err := s.repo.Create(ctx, plan); err != nil {
 		return nil, 0, err
-	}
-
-	if err := s.ensureSaleProduct(ctx, plan); err != nil {
-		// Best-effort: a missing product just means each charge generates an
-		// ephemeral one via issueChargeCheckout. Log and continue.
-		logger.FromContext(ctx).Warn("sale product not ensured", "error", err, "plan_id", plan.ID)
 	}
 
 	charges := s.buildCharges(plan)
@@ -201,35 +193,9 @@ func (s *SaleBillingPlanService) GetByID(ctx context.Context, tenantID, id strin
 	return s.repo.GetByID(ctx, tenantID, id)
 }
 
-// ensureSaleProduct registers one Abacate Pay product the installment
-// checkouts can share. We pick the installment value as the product price
-// because that's the most common amount across charges; SINGLE plans use
-// totalCents - downPaymentCents (same value held in InstallmentAmountCents
-// thanks to the domain normalization).
-func (s *SaleBillingPlanService) ensureSaleProduct(ctx context.Context, plan *sale_billing_plan.SaleBillingPlan) error {
-	if s.gateway == nil || plan.AbacateProductID != "" {
-		return nil
-	}
-	priceCents := plan.InstallmentAmountCents
-	if priceCents <= 0 {
-		priceCents = plan.TotalAmountCents
-	}
-	p, err := s.gateway.CreateProduct(ctx, abacate.ProductInput{
-		ExternalID: fmt.Sprintf("sale-plan-%s-r%d", plan.ID, plan.ProductRevision),
-		Name:       fmt.Sprintf("Venda %s", plan.ContractID),
-		PriceCents: priceCents,
-		Currency:   "BRL",
-	})
-	if err != nil {
-		return err
-	}
-	plan.AbacateProductID = p.ID
-	return s.repo.Update(ctx, plan)
-}
-
 // buildCharges produces the in-memory list of charges to emit (cash legs
 // only — non-cash legs like dação/troca are recorded on the plan but
-// don't trigger an Abacate Pay charge). They are not persisted here; the
+// don't trigger a charge). They are not persisted here; the
 // caller hands each one off to ChargeService.CreateWithSourceEventID so
 // the shared idempotency/audit path applies.
 //
@@ -251,7 +217,6 @@ func (s *SaleBillingPlanService) buildCharges(plan *sale_billing_plan.SaleBillin
 			return
 		}
 		ch.SourceEventID = fmt.Sprintf("sale.%s.%s", plan.ID, eventSuffix)
-		ch.AbacateProductID = plan.AbacateProductID
 		out = append(out, ch)
 	}
 

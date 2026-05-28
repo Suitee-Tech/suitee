@@ -96,8 +96,8 @@ const navGroups: { title: string; permission?: string; items: { icon: any; label
  title: "Financeiro",
  permission: "module:finance",
  items: [
- { icon: Wallet, label: "Financeiro", to: "/financeiro", permission: "finance:read" },
  { icon: Inbox, label: "Lançamentos", to: "/financeiro/lancamentos", permission: "finance:read" },
+ { icon: Wallet, label: "Financeiro", to: "/financeiro", permission: "finance:read" },
  { icon: Receipt, label: "Fiscal", to: "/fiscal", permission: "fiscal:read" },
  { icon: AlertCircle, label: "Recuperação", to: "/inadimplencia", permission: "charges:read" },
  ]

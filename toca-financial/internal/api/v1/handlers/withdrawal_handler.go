@@ -30,7 +30,7 @@ type RequestWithdrawalRequest struct {
 
 // Request godoc
 // @Summary      Request an agency withdrawal
-// @Description  Requests a withdrawal of the agency's Abacate Pay balance ("saque da imobiliária"). Created PENDING; an approver must approve it.
+// @Description  Requests a withdrawal of the agency's balance ("saque da imobiliária"). Created PENDING; an approver must approve it.
 // @Tags         withdrawals
 // @Accept       json
 // @Produce      json
@@ -114,7 +114,7 @@ func (h *WithdrawalHandler) GetByID(c *gin.Context) {
 
 // Approve godoc
 // @Summary      Approve a withdrawal
-// @Description  Approves a PENDING withdrawal and submits the Abacate Pay payout. If submission is rate-limited the withdrawal stays APPROVED — retry via /submit.
+// @Description  Approves a PENDING withdrawal, moving it to APPROVED so an operator can settle it manually via /submit.
 // @Tags         withdrawals
 // @Produce      json
 // @Security     BearerAuth
@@ -138,12 +138,24 @@ func (h *WithdrawalHandler) Approve(c *gin.Context) {
 	response.Success(c, "Withdrawal approved", w)
 }
 
+// SettleWithdrawalRequest carries the operator-supplied evidence of the
+// off-platform transfer. Both fields are optional: external_ref is the
+// PIX/TED reference (overwrites the auto-generated id) and proof_url is the
+// comprovante.
+type SettleWithdrawalRequest struct {
+	ExternalRef string `json:"external_ref"`
+	ProofURL    string `json:"proof_url"`
+}
+
 // Submit godoc
-// @Summary      Retry submitting an approved withdrawal
+// @Summary      Settle an approved withdrawal manually
+// @Description  Marks an APPROVED withdrawal as settled off-platform (PIX/TED). Records an optional external reference + proof URL. No payment gateway is involved.
 // @Tags         withdrawals
+// @Accept       json
 // @Produce      json
 // @Security     BearerAuth
 // @Param        id path string true "Withdrawal ID"
+// @Param        request body handlers.SettleWithdrawalRequest false "Manual settlement evidence"
 // @Success      200  {object}  response.Response{data=withdrawal.Withdrawal}
 // @Failure      400  {object}  response.Response
 // @Failure      404  {object}  response.Response
@@ -154,12 +166,14 @@ func (h *WithdrawalHandler) Submit(c *gin.Context) {
 		response.Forbidden(c, "tenant context required")
 		return
 	}
-	w, err := h.service.Submit(c.Request.Context(), tenantID, c.Param("id"))
+	var req SettleWithdrawalRequest
+	_ = c.ShouldBindJSON(&req) // both fields optional
+	w, err := h.service.Settle(c.Request.Context(), tenantID, c.Param("id"), h.actor(c), req.ExternalRef, req.ProofURL)
 	if err != nil {
 		h.writeErr(c, err)
 		return
 	}
-	response.Success(c, "Withdrawal submission attempted", w)
+	response.Success(c, "Withdrawal settled", w)
 }
 
 // Cancel godoc

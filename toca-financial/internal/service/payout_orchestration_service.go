@@ -40,9 +40,9 @@ func (s *PayoutOrchestrationService) SetRoyaltyLookup(l payoutOrchestrationRoyal
 }
 
 // OnChargePaid is the main entry point. Wired from the InvoicePaidEvent
-// handler (which fires when ChargeService.MarkPaid or the Abacate webhook
-// settles a charge). Best-effort: a partial failure logs and continues;
-// the operator can recompute manually via RecomputeForCharge.
+// handler (which fires when ChargeService.MarkPaid settles a charge).
+// Best-effort: a partial failure logs and continues; the operator can
+// recompute manually via RecomputeForCharge.
 func (s *PayoutOrchestrationService) OnChargePaid(ctx context.Context, tenantID, chargeID string) error {
 	if tenantID == "" || chargeID == "" {
 		return nil

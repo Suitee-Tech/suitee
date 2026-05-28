@@ -68,6 +68,16 @@ type CreateChargeRequest struct {
 	ReferenceMonth string            `json:"reference_month" binding:"required"`
 	Amount         float64           `json:"amount" binding:"required,gt=0"`
 	DueDate        time.Time         `json:"due_date" binding:"required"`
+	// Discount is an optional reduction applied to the total
+	// (TotalAmount = Amount + LateFee + Interest - Discount).
+	Discount float64 `json:"discount,omitempty"`
+	// LineItems is the optional composition breakdown ("valores inclusos
+	// na cobrança": aluguel, condomínio, IPTU, utilidades). When present,
+	// Amount is derived from their sum (Σ items == Amount, enforced by
+	// charge.ValidateLineItems).
+	LineItems []charge.LineItem `json:"line_items,omitempty"`
+	DealID    string            `json:"deal_id,omitempty"`
+	LeadID    string            `json:"lead_id,omitempty"`
 }
 
 type UpdateChargeRequest struct {
@@ -115,10 +125,10 @@ func (h *ChargeHandler) Create(c *gin.Context) {
 		return
 	}
 
-	ch, err := h.service.Create(ctx, req.ContractID, req.TenantPartyID, req.OwnerID, req.PropertyID, tenantID, req.Type, req.Description, req.ReferenceMonth, req.Amount, req.DueDate)
+	ch, err := h.service.CreateWithComposition(ctx, req.ContractID, req.DealID, req.LeadID, req.TenantPartyID, req.OwnerID, req.PropertyID, tenantID, req.Type, req.Description, req.ReferenceMonth, req.Amount, req.Discount, req.DueDate, req.LineItems)
 	if err != nil {
 		log.Error("failed to create charge", "error", err)
-		response.InternalServerError(c, err.Error())
+		response.ValidationError(c, err.Error())
 		return
 	}
 
@@ -363,11 +373,6 @@ func (h *ChargeHandler) Update(c *gin.Context) {
 		return
 	}
 
-	// Capture pre-edit values to decide whether the hosted checkout must be
-	// reissued (amount and due date are what the payment link encodes).
-	oldAmountCents := existing.Amount.Cents()
-	oldDueDate := existing.DueDate
-
 	if req.Description != "" {
 		existing.Description = req.Description
 	}
@@ -399,19 +404,6 @@ func (h *ChargeHandler) Update(c *gin.Context) {
 		log.Error("failed to update charge", "error", err)
 		response.InternalServerError(c, err.Error())
 		return
-	}
-
-	// When an unpaid charge's amount or due date changed, the hosted checkout
-	// no longer matches — reissue it so the payer gets a correct payment link.
-	amountChanged := existing.Amount.Cents() != oldAmountCents
-	dueChanged := req.DueDate != nil && !existing.DueDate.Equal(oldDueDate)
-	reissuable := existing.Status == charge.StatusPending || existing.Status == charge.StatusOverdue
-	if reissuable && (amountChanged || dueChanged) {
-		if updated, rerr := h.service.ReissueCheckout(ctx, tenantID, id); rerr != nil {
-			log.Warn("charge updated but checkout reissue failed", "error", rerr)
-		} else if updated != nil {
-			existing = updated
-		}
 	}
 
 	log.Info("charge updated successfully")
@@ -613,39 +605,6 @@ func (h *ChargeHandler) GetReceipt(c *gin.Context) {
 	c.Data(200, "application/pdf", pdf)
 }
 
-// GetQR godoc
-// @Summary      Get PIX QR PNG for a charge
-// @Description  Gera PNG escaneável da URL de pagamento Abacate. 404 quando a charge ainda não tem payment_url.
-// @Tags         charges
-// @Produce      image/png
-// @Security     BearerAuth
-// @Param        id path string true "Charge ID"
-// @Success      200 {file} binary
-// @Failure      403 {object} response.Response
-// @Failure      404 {object} response.Response
-// @Failure      500 {object} response.Response
-// @Router       /charges/{id}/qr [get]
-func (h *ChargeHandler) GetQR(c *gin.Context) {
-	ctx := c.Request.Context()
-	tenantID, err := context.GetTenantID(ctx)
-	if err != nil {
-		response.Forbidden(c, "tenant context required")
-		return
-	}
-	ch, err := h.service.GetByID(ctx, tenantID, c.Param("id"))
-	if err != nil || ch == nil {
-		response.NotFound(c, "charge not found")
-		return
-	}
-	png, err := service.RenderChargeQRPNG(ch)
-	if err != nil {
-		response.NotFound(c, err.Error())
-		return
-	}
-	c.Header("Cache-Control", "private, max-age=300")
-	c.Data(200, "image/png", png)
-}
-
 type ReconcileManualRequest struct {
 	PaidAt        time.Time `json:"paid_at" binding:"required"`
 	PaidAmount    float64   `json:"paid_amount" binding:"required,gt=0"`
@@ -656,7 +615,7 @@ type ReconcileManualRequest struct {
 
 // ReconcileManual godoc
 // @Summary      Reconcile a charge off-platform (manual)
-// @Description  Marca a charge como paga sem passar pelo webhook Abacate. Audita operador + proof.
+// @Description  Marca a charge como paga manualmente (sem gateway). Audita operador + proof.
 // @Tags         charges
 // @Accept       json
 // @Produce      json

@@ -172,7 +172,7 @@ func canOwnerAccessCharge(ch *charge.Charge, accountLeadIDs []string) bool {
 	return false
 }
 
-// resolveChargeForPortal é o helper compartilhado entre GetMine, GetQRMine
+// resolveChargeForPortal é o helper compartilhado entre GetMine
 // e GetReceiptMine — devolve a charge (ou nil + status) já validada
 // pela cadeia tenant_id → account_id → lead_ids → ownership da charge.
 // Centraliza o LGPD guard: qualquer 404 sai por aqui.
@@ -207,28 +207,6 @@ func (h *PortalChargeHandler) resolveChargeForPortal(c *gin.Context) *charge.Cha
 		return nil
 	}
 	return ch
-}
-
-// GetQRMine godoc
-// @Summary      [Portal] QR PIX da charge
-// @Tags         client-portal
-// @Produce      image/png
-// @Security     BearerAuth
-// @Param        id path string true "Charge ID"
-// @Success      200 {file} binary
-// @Router       /client-portal/charges/{id}/qr [get]
-func (h *PortalChargeHandler) GetQRMine(c *gin.Context) {
-	ch := h.resolveChargeForPortal(c)
-	if ch == nil {
-		return
-	}
-	png, err := service.RenderChargeQRPNG(ch)
-	if err != nil {
-		response.NotFound(c, err.Error())
-		return
-	}
-	c.Header("Cache-Control", "private, max-age=300")
-	c.Data(200, "image/png", png)
 }
 
 // GetReceiptMine godoc

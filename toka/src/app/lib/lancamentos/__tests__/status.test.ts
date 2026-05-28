@@ -190,14 +190,13 @@ describe("availableActions — charge", () => {
     expect(actions).toContain("markPaid");
     expect(actions).toContain("notify");
     expect(actions).toContain("cancel");
-    expect(actions).toContain("viewQRCode");
   });
 
-  it("hides write actions without finance:write but keeps viewQRCode", () => {
+  it("hides write actions without finance:write", () => {
     const actions = availableActions(fakeCharge("pendente"), new Set());
     expect(actions).not.toContain("markPaid");
     expect(actions).not.toContain("cancel");
-    expect(actions).toContain("viewQRCode");
+    expect(actions).not.toContain("notify");
   });
 
   it("only offers viewReceipt for pago", () => {
