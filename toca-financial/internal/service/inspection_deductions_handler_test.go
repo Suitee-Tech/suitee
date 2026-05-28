@@ -83,16 +83,10 @@ func (m *chargeListMockRepo) AgingReport(_ context.Context, _ string) ([]charge.
 func (m *chargeListMockRepo) GetDelinquencyStats(_ context.Context, _ string) (*charge.DelinquencyStats, error) {
 	return nil, nil
 }
-func (m *chargeListMockRepo) ListPendingNeedsReconcile(_ context.Context, _ string, _ int, _ int64) ([]*charge.Charge, error) {
-	return nil, nil
-}
-func (m *chargeListMockRepo) TouchReconciledAt(_ context.Context, _, _ string) error {
-	return nil
-}
 
 func TestInspectionDeductionsHandler_CreatesOneChargePerLine(t *testing.T) {
 	repo := &mockChargeRepo{}
-	cs := service.NewChargeService(repo, nil, nil)
+	cs := service.NewChargeService(repo, nil)
 	handler := service.NewInspectionDeductionsHandler(cs)
 
 	evt := contracts.InspectionDeductionsRecordedEvent{
@@ -121,7 +115,7 @@ func TestInspectionDeductionsHandler_CreatesOneChargePerLine(t *testing.T) {
 
 func TestInspectionDeductionsHandler_IgnoresZeroAmounts(t *testing.T) {
 	repo := &mockChargeRepo{}
-	cs := service.NewChargeService(repo, nil, nil)
+	cs := service.NewChargeService(repo, nil)
 	handler := service.NewInspectionDeductionsHandler(cs)
 
 	evt := contracts.InspectionDeductionsRecordedEvent{
@@ -140,7 +134,7 @@ func TestInspectionDeductionsHandler_IgnoresZeroAmounts(t *testing.T) {
 
 func TestInspectionDeductionsHandler_AcceptsMapPayload(t *testing.T) {
 	repo := &mockChargeRepo{}
-	cs := service.NewChargeService(repo, nil, nil)
+	cs := service.NewChargeService(repo, nil)
 	handler := service.NewInspectionDeductionsHandler(cs)
 
 	raw := map[string]interface{}{
@@ -183,7 +177,7 @@ func TestComputeSecurityDepositBalance(t *testing.T) {
 		c.Status = it.status
 		repo.charges = append(repo.charges, c)
 	}
-	cs := service.NewChargeService(repo, nil, nil)
+	cs := service.NewChargeService(repo, nil)
 
 	bal, err := cs.ComputeSecurityDepositBalance(context.Background(), "tenant-1", "contract-1", 1500.0)
 	assert.NoError(t, err)

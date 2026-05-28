@@ -13,6 +13,9 @@ import {
   ExternalLink,
   Home,
   Crown,
+  CheckCircle2,
+  PlayCircle,
+  Download,
 } from "lucide-react";
 import { clsx } from "clsx";
 import { toast } from "sonner";
@@ -32,10 +35,24 @@ import type {
 // footer com ação primária ("Ir para tela específica"). A versão
 // completa com ações inline chega na Fase 2 unificada (drawer único).
 
+// Ações inline opcionais (hoje só usadas por transfer na Inbox). Quando
+// ausentes, o drawer mantém o comportamento "simples" (só Fechar +
+// onNavigate). Mantido minimalista de propósito — o caller decide quais
+// botões habilitar via flags can*.
+export interface LancamentoSimpleDrawerActions {
+  canApprove?: boolean;
+  canProcess?: boolean;
+  canDownloadReceipt?: boolean;
+  onApprove?: () => void;
+  onProcess?: () => void;
+  onDownloadReceipt?: () => void;
+}
+
 interface LancamentoSimpleDrawerProps {
   lancamento: Lancamento | null;
   onClose: () => void;
   onNavigate?: (l: Lancamento) => void;
+  actions?: LancamentoSimpleDrawerActions;
 }
 
 const formatDateTime = (iso?: string) => {
@@ -67,6 +84,7 @@ export function LancamentoSimpleDrawer({
   lancamento,
   onClose,
   onNavigate,
+  actions,
 }: LancamentoSimpleDrawerProps) {
   const [isExpanded, setIsExpanded] = useState(false);
 
@@ -124,6 +142,7 @@ export function LancamentoSimpleDrawer({
               lancamento={lancamento}
               onClose={onClose}
               onNavigate={onNavigate}
+              actions={actions}
             />
           </motion.div>
         </>
@@ -344,25 +363,47 @@ function Footer({
   lancamento,
   onClose,
   onNavigate,
+  actions,
 }: {
   lancamento: Lancamento;
   onClose: () => void;
   onNavigate?: (l: Lancamento) => void;
+  actions?: LancamentoSimpleDrawerActions;
 }) {
+  const hasInlineActions =
+    !!actions &&
+    (actions.canApprove || actions.canProcess || actions.canDownloadReceipt);
   return (
     <div className="px-6 py-4 border-t border-border bg-muted/30 flex items-center justify-between flex-wrap gap-2">
       <Button variant="ghost" onClick={onClose}>
         Fechar
       </Button>
-      {onNavigate && (
-        <Button
-          variant="default"
-          size="sm"
-          onClick={() => onNavigate(lancamento)}
-        >
-          <ExternalLink className="w-4 h-4" /> Ir para tela específica
-        </Button>
-      )}
+      <div className="flex items-center gap-2 flex-wrap justify-end">
+        {actions?.canDownloadReceipt && (
+          <Button variant="outline" size="sm" onClick={actions.onDownloadReceipt}>
+            <Download className="w-4 h-4" /> Baixar recibo
+          </Button>
+        )}
+        {actions?.canApprove && (
+          <Button variant="outline" size="sm" onClick={actions.onApprove}>
+            <CheckCircle2 className="w-4 h-4" /> Aprovar
+          </Button>
+        )}
+        {actions?.canProcess && (
+          <Button variant="default" size="sm" onClick={actions.onProcess}>
+            <PlayCircle className="w-4 h-4" /> Processar
+          </Button>
+        )}
+        {!hasInlineActions && onNavigate && (
+          <Button
+            variant="default"
+            size="sm"
+            onClick={() => onNavigate(lancamento)}
+          >
+            <ExternalLink className="w-4 h-4" /> Ir para tela específica
+          </Button>
+        )}
+      </div>
     </div>
   );
 }

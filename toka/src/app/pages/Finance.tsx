@@ -36,13 +36,12 @@ import {
  Users,
  Pencil,
  Download,
- History,
- Wallet
+ History
 } from "lucide-react";
 import { motion, AnimatePresence } from "motion/react";
 import { PayoutOrderTable } from "../components/PayoutOrderTable";
 import { ChargeReceiptModal } from "../components/ChargeReceiptModal";
-import { Receipt, MoreHorizontal, Send, XCircle, QrCode } from "lucide-react";
+import { Receipt, MoreHorizontal, Send, XCircle } from "lucide-react";
 import { useCRM, Transaction } from "../context/CRMContext";
 import { ContractStatus } from "../types";
 import { formatPropertyAddress } from "../data";
@@ -50,18 +49,11 @@ import { clsx } from "clsx";
 import { toast } from "sonner";
 import { TransactionEditModal } from "../components/TransactionEditModal";
 import { NovaCobrancaModal } from "../components/NovaCobrancaModal";
-import { GatewayStatusBanner } from "../components/finance/GatewayStatusBanner";
 import { NovoRepasseModal } from "../components/NovoRepasseModal";
 import { MarkPaidModal } from "../components/MarkPaidModal";
 import { ChargeDetailDrawer } from "../components/ChargeDetailDrawer";
 import { CancelarCobrancaDialog } from "../components/CancelarCobrancaDialog";
 import { ComissoesTab } from "./Finance/ComissoesTab";
-import {
-  Dialog as QrDialog,
-  DialogContent as QrDialogContent,
-  DialogDescription as QrDialogDescription,
-  DialogTitle as QrDialogTitle,
-} from "../components/ui/dialog";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -294,7 +286,6 @@ export function Finance() {
  const [selectedChargeId, setSelectedChargeId] = useState<string | null>(null);
  const [editingChargeId, setEditingChargeId] = useState<string | null>(null);
  const [cancellingChargeId, setCancellingChargeId] = useState<string | null>(null);
- const [qrChargeId, setQrChargeId] = useState<string | null>(null);
 
  // Export Modal
  const [exportConfig, setExportConfig] = useState<ExportConfig | null>(null);
@@ -340,7 +331,7 @@ export function Finance() {
  // actions, drawer e atalhos de tecla — fonte única evita divergência (e.g.
  // um lugar mostrar "Cancelar" para PAID e outro não). availableChargeActions
  // já filtra por status; este handler aqui é só roteamento.
- const handleChargeAction = useCallback(async (action: 'pay' | 'edit' | 'cancel' | 'notify' | 'receipt' | 'qr', charge: Charge) => {
+ const handleChargeAction = useCallback(async (action: 'pay' | 'edit' | 'cancel' | 'notify' | 'receipt', charge: Charge) => {
  switch (action) {
    case 'pay':
      // Estado renomeado num refactor anterior (markingPaidChargeId/markPaidForm
@@ -364,9 +355,6 @@ export function Finance() {
      break;
    case 'receipt':
      setReceiptChargeId(charge.id);
-     break;
-   case 'qr':
-     setQrChargeId(charge.id);
      break;
  }
  }, [notifyCharge]);
@@ -1495,7 +1483,6 @@ export function Finance() {
  contractId: ch.contract_id,
  _source: 'charge' as const,
  _chargeId: ch.id,
- _paymentUrl: ch.payment_url,
  };
  });
 
@@ -1793,17 +1780,6 @@ export function Finance() {
  </td>
  <td className="py-4 px-4 text-right">
  <div className="flex items-center justify-end gap-2 relative">
- {tx._source === 'charge' && tx._paymentUrl && (
- <a
- href={tx._paymentUrl}
- target="_blank"
- rel="noreferrer"
- className="p-1.5 text-muted-foreground hover:text-primary-600 hover:bg-primary-50 rounded-lg transition-colors"
- title="Pagar / Ver Link"
- >
- <Wallet className="w-4 h-4" />
- </a>
- )}
  {tx.status === 'Pendente' && (
  <Button
  variant="outline"
@@ -1905,11 +1881,6 @@ export function Finance() {
          {acts.includes('receipt') && (
            <DropdownMenuItem onSelect={() => handleChargeAction('receipt', liveCharge)}>
              <Receipt className="w-4 h-4 mr-2" /> Recibo
-           </DropdownMenuItem>
-         )}
-         {acts.includes('qr') && (
-           <DropdownMenuItem onSelect={() => handleChargeAction('qr', liveCharge)}>
-             <QrCode className="w-4 h-4 mr-2" /> QR Code
            </DropdownMenuItem>
          )}
          {acts.includes('cancel') && (
@@ -2955,7 +2926,6 @@ export function Finance() {
  </div>
 
  <div className="flex-1 p-6 lg:p-8 space-y-4">
- <GatewayStatusBanner />
  <AnimatePresence mode="wait">
  <motion.div
  key={activeModule}
@@ -3248,7 +3218,7 @@ export function Finance() {
        onAction={(action, charge) => {
          // Fecha o drawer ao despachar ação que abre outro modal — evita
          // sobreposição visual (modal por trás do drawer).
-         if (action !== 'notify' && action !== 'receipt' && action !== 'qr') {
+         if (action !== 'notify' && action !== 'receipt') {
            setSelectedChargeId(null);
          }
          handleChargeAction(action, charge);
@@ -3307,35 +3277,6 @@ export function Finance() {
      />
    );
  })()}
-
- {/* QR Code Modal — imagem servida por GET /charges/:id/qr (PNG) */}
- {qrChargeId && (
-   <QrDialog open onOpenChange={(next) => { if (!next) setQrChargeId(null); }}>
-     <QrDialogContent className="sm:max-w-sm gap-4">
-       <QrDialogTitle className="text-lg font-bold">QR Code PIX</QrDialogTitle>
-       <QrDialogDescription className="text-xs text-muted-foreground">
-         Escaneie com o app do seu banco. O código está vinculado ao link de pagamento atual da cobrança.
-       </QrDialogDescription>
-       <div className="flex justify-center bg-muted/40 rounded-xl p-4">
-         {/* Token via cookie/Authorization no axios; img usa endpoint relativo. */}
-         <img
-           alt="QR Code de pagamento"
-           src={`/api/charges/${qrChargeId}/qr`}
-           className="max-w-full max-h-72 rounded-lg bg-white p-2"
-           onError={(e) => {
-             const target = e.currentTarget;
-             target.style.display = 'none';
-             const next = target.nextElementSibling as HTMLElement | null;
-             if (next) next.style.display = 'block';
-           }}
-         />
-         <p style={{ display: 'none' }} className="text-sm text-status-critical text-center">
-           Não foi possível carregar o QR. A cobrança pode não ter link PIX ativo.
-         </p>
-       </div>
-     </QrDialogContent>
-   </QrDialog>
- )}
 
  {/* Export Report Modal */}
  {exportConfig && (

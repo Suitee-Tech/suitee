@@ -82,12 +82,6 @@ func (m *mockChargeRepo) AgingReport(ctx context.Context, tenantID string) ([]ch
 func (m *mockChargeRepo) GetDelinquencyStats(ctx context.Context, tenantID string) (*charge.DelinquencyStats, error) {
 	return nil, nil
 }
-func (m *mockChargeRepo) ListPendingNeedsReconcile(ctx context.Context, tenantID string, sinceMinutes int, batchLimit int64) ([]*charge.Charge, error) {
-	return nil, nil
-}
-func (m *mockChargeRepo) TouchReconciledAt(ctx context.Context, tenantID, chargeID string) error {
-	return nil
-}
 
 // seedCharge inserts a charge with the given status into the mock repo. Used
 // by Cancel tests to set up fixtures without going through the Create flow.
@@ -101,7 +95,7 @@ func seedCharge(repo *mockChargeRepo, tenantID, id string, status charge.Status)
 
 func setupCancelRouter(repo *mockChargeRepo) *gin.Engine {
 	gin.SetMode(gin.TestMode)
-	svc := service.NewChargeService(repo, nil, nil)
+	svc := service.NewChargeService(repo, nil)
 	handler := NewChargeHandler(svc)
 	r := gin.Default()
 	r.Use(func(c *gin.Context) {
@@ -223,7 +217,7 @@ func TestChargeHandler_Create(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
 	repo := &mockChargeRepo{charges: make(map[string]*charge.Charge)}
-	svc := service.NewChargeService(repo, nil, nil)
+	svc := service.NewChargeService(repo, nil)
 	handler := NewChargeHandler(svc)
 
 	r := gin.Default()
@@ -267,7 +261,7 @@ func TestChargeHandler_GetByID_NotFound(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
 	repo := &mockChargeRepo{charges: make(map[string]*charge.Charge)}
-	svc := service.NewChargeService(repo, nil, nil)
+	svc := service.NewChargeService(repo, nil)
 	handler := NewChargeHandler(svc)
 
 	r := gin.Default()

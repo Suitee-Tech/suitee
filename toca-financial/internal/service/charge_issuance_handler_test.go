@@ -11,7 +11,7 @@ import (
 
 func TestChargeIssuanceHandler_SALE_legacyFallbackCreatesSinaalCharge(t *testing.T) {
 	cRepo := &mockChargeRepo{}
-	cService := service.NewChargeService(cRepo, nil, nil)
+	cService := service.NewChargeService(cRepo, nil)
 
 	// No SaleBillingPlanService → exercises the legacy "Parcela Inicial /
 	// Sinal" fallback.
@@ -28,7 +28,7 @@ func TestChargeIssuanceHandler_SALE_legacyFallbackCreatesSinaalCharge(t *testing
 
 func TestChargeIssuanceHandler_RENT_legacyFallbackCreatesRentCharge(t *testing.T) {
 	cRepo := &mockChargeRepo{}
-	cService := service.NewChargeService(cRepo, nil, nil)
+	cService := service.NewChargeService(cRepo, nil)
 
 	// No rentalConfigService and no rentalService → engine falls through
 	// without errors (legacy callers built before Phase 2 used this shape).
@@ -45,7 +45,7 @@ func TestChargeIssuanceHandler_RENT_legacyFallbackCreatesRentCharge(t *testing.T
 
 func TestChargeIssuanceHandler_NilRentalServiceSkipsAggregate(t *testing.T) {
 	cRepo := &mockChargeRepo{}
-	cService := service.NewChargeService(cRepo, nil, nil)
+	cService := service.NewChargeService(cRepo, nil)
 
 	// rentalService nil — aggregate creation is skipped without error.
 	h := service.NewChargeIssuanceHandler(cService, nil, nil, nil)

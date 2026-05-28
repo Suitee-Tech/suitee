@@ -64,6 +64,62 @@ func (h *CommissionHandler) Create(c *gin.Context) {
 	response.Created(c, "Commission created successfully", comm)
 }
 
+// CommissionSplitInput is one broker's slice in a manual commission posting.
+type CommissionSplitInput struct {
+	BrokerID   string  `json:"broker_id" binding:"required"`
+	Role       string  `json:"role"`
+	Percentage float64 `json:"percentage"`
+	Amount     float64 `json:"amount" binding:"required,gt=0"`
+}
+
+type CreateCommissionBatchRequest struct {
+	DealID     string                 `json:"deal_id" binding:"required"`
+	ContractID string                 `json:"contract_id"`
+	Splits     []CommissionSplitInput `json:"splits" binding:"required,min=1,dive"`
+}
+
+// CreateBatch godoc
+// @Summary      Create commissions in batch (manual broker splits)
+// @Description  Post one commission per broker split for a deal in a single call
+// @Tags         commissions
+// @Accept       json
+// @Produce      json
+// @Security     BearerAuth
+// @Param        request body handlers.CreateCommissionBatchRequest true "Batch Request"
+// @Success      201  {object}  response.Response{data=[]commission.Commission}
+// @Failure      400  {object}  response.Response
+// @Failure      403  {object}  response.Response
+// @Failure      500  {object}  response.Response
+// @Router       /commissions/batch [post]
+func (h *CommissionHandler) CreateBatch(c *gin.Context) {
+	var req CreateCommissionBatchRequest
+	if !validation.BindJSON(c, &req) {
+		return
+	}
+
+	tenantID, err := context.GetTenantID(c.Request.Context())
+	if err != nil {
+		response.Forbidden(c, "tenant context required")
+		return
+	}
+
+	// All splits are validated by binding (dive) before any write. The loop
+	// is not transactional; a mid-loop repo failure leaves earlier splits
+	// persisted — acceptable for an operator action that can be re-run, and
+	// each commission is independently editable/cancellable afterwards.
+	out := make([]*commission.Commission, 0, len(req.Splits))
+	for _, sp := range req.Splits {
+		comm, err := h.service.CreateWithRole(c.Request.Context(), req.DealID, sp.BrokerID, req.ContractID, sp.Role, sp.Percentage, sp.Amount, tenantID)
+		if err != nil {
+			response.InternalServerError(c, err.Error())
+			return
+		}
+		out = append(out, comm)
+	}
+
+	response.Created(c, "Commissions created successfully", out)
+}
+
 // List godoc
 // @Summary      List commissions
 // @Description  List commissions with pagination
