@@ -35,27 +35,27 @@ type HistoryEntry struct {
 
 // Withdrawal is a request to withdraw the agency's balance, settled manually.
 type Withdrawal struct {
-	ID               string         `json:"id"`
-	TenantID         string         `json:"tenant_id"`
-	AmountCents      int64          `json:"amount_cents"`
-	Description      string         `json:"description,omitempty"`
+	ID          string `json:"id"`
+	TenantID    string `json:"tenant_id"`
+	AmountCents int64  `json:"amount_cents"`
+	Description string `json:"description,omitempty"`
 	// ExternalID is generated at request time and doubles as the manual
 	// settlement reference an operator can overwrite (e.g. the PIX/TED
 	// end-to-end id) when marking the withdrawal processed.
-	ExternalID       string         `json:"external_id"`
-	Status           Status         `json:"status"`
-	PlatformFeeCents int64          `json:"platform_fee_cents,omitempty"`
+	ExternalID       string `json:"external_id"`
+	Status           Status `json:"status"`
+	PlatformFeeCents int64  `json:"platform_fee_cents,omitempty"`
 	// ReceiptURL holds the operator-supplied proof of the off-platform
 	// transfer (comprovante PIX/TED).
-	ReceiptURL       string         `json:"receipt_url,omitempty"`
-	RequestedBy      string         `json:"requested_by,omitempty"`
-	ApprovedBy       string         `json:"approved_by,omitempty"`
-	ApprovedAt       *time.Time     `json:"approved_at,omitempty"`
-	SettledAt        *time.Time     `json:"settled_at,omitempty"`
-	LastError        string         `json:"last_error,omitempty"`
-	History          []HistoryEntry `json:"history,omitempty"`
-	CreatedAt        time.Time      `json:"created_at"`
-	UpdatedAt        time.Time      `json:"updated_at"`
+	ReceiptURL  string         `json:"receipt_url,omitempty"`
+	RequestedBy string         `json:"requested_by,omitempty"`
+	ApprovedBy  string         `json:"approved_by,omitempty"`
+	ApprovedAt  *time.Time     `json:"approved_at,omitempty"`
+	SettledAt   *time.Time     `json:"settled_at,omitempty"`
+	LastError   string         `json:"last_error,omitempty"`
+	History     []HistoryEntry `json:"history,omitempty"`
+	CreatedAt   time.Time      `json:"created_at"`
+	UpdatedAt   time.Time      `json:"updated_at"`
 }
 
 // Sentinel errors so the service can branch on cause without string-matching.

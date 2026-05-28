@@ -27,21 +27,21 @@ import (
 // é hidratar exatamente o input de sale_billing_plan.New no momento
 // do consumo.
 type Draft struct {
-	ID                     string                            `json:"id"`
-	TenantID               string                            `json:"tenant_id"`
-	DealID                 string                            `json:"deal_id"`
-	Mode                   sale_billing_plan.Mode            `json:"mode"`
-	TotalAmountCents       int64                             `json:"total_amount_cents"`
-	DownPaymentCents       int64                             `json:"down_payment_cents"`
-	InstallmentAmountCents int64                             `json:"installment_amount_cents"`
-	InstallmentCount       int                               `json:"installment_count"`
-	FirstDueDate           time.Time                         `json:"first_due_date"`
-	RecurrenceIntervalDays int                               `json:"recurrence_interval_days"`
-	Composite              sale_billing_plan.CompositeInput  `json:"composite"`
-	CreatedBy              string                            `json:"created_by,omitempty"`
-	ConsumedAt             *time.Time                        `json:"consumed_at,omitempty"`
-	CreatedAt              time.Time                         `json:"created_at"`
-	UpdatedAt              time.Time                         `json:"updated_at"`
+	ID                     string                           `json:"id"`
+	TenantID               string                           `json:"tenant_id"`
+	DealID                 string                           `json:"deal_id"`
+	Mode                   sale_billing_plan.Mode           `json:"mode"`
+	TotalAmountCents       int64                            `json:"total_amount_cents"`
+	DownPaymentCents       int64                            `json:"down_payment_cents"`
+	InstallmentAmountCents int64                            `json:"installment_amount_cents"`
+	InstallmentCount       int                              `json:"installment_count"`
+	FirstDueDate           time.Time                        `json:"first_due_date"`
+	RecurrenceIntervalDays int                              `json:"recurrence_interval_days"`
+	Composite              sale_billing_plan.CompositeInput `json:"composite"`
+	CreatedBy              string                           `json:"created_by,omitempty"`
+	ConsumedAt             *time.Time                       `json:"consumed_at,omitempty"`
+	CreatedAt              time.Time                        `json:"created_at"`
+	UpdatedAt              time.Time                        `json:"updated_at"`
 }
 
 // New valida e constrói o draft. Reaproveita as mesmas regras de

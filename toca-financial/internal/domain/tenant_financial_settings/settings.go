@@ -43,14 +43,14 @@ const (
 // adding a field here means: (a) update repo scanner, (b) update handler
 // PUT body, (c) update FE settings page form.
 type Settings struct {
-	TenantID                  string    `json:"tenant_id"`
-	DefaultLateFeePct         float64   `json:"default_late_fee_pct"`
-	DefaultMonthlyInterestPct float64   `json:"default_monthly_interest_pct"`
-	DefaultDueDay             int       `json:"default_due_day"`
-	DefaultCommissionPctRent  float64   `json:"default_commission_pct_rent"`
-	DefaultCommissionPctSale  float64   `json:"default_commission_pct_sale"`
-	DefaultCurrency           string    `json:"default_currency"`
-	PayoutProofRequired       bool      `json:"payout_proof_required"`
+	TenantID                  string  `json:"tenant_id"`
+	DefaultLateFeePct         float64 `json:"default_late_fee_pct"`
+	DefaultMonthlyInterestPct float64 `json:"default_monthly_interest_pct"`
+	DefaultDueDay             int     `json:"default_due_day"`
+	DefaultCommissionPctRent  float64 `json:"default_commission_pct_rent"`
+	DefaultCommissionPctSale  float64 `json:"default_commission_pct_sale"`
+	DefaultCurrency           string  `json:"default_currency"`
+	PayoutProofRequired       bool    `json:"payout_proof_required"`
 	// AdminFeePct é o % do aluguel bruto retido pela imobiliária como
 	// taxa de administração antes do repasse ao proprietário.
 	// Consumido pelo TransferChargeHook.EnsureMonthlyForChargePaid

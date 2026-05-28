@@ -72,43 +72,43 @@ type HistoryEntry struct {
 // royalty ledger row) so the UI can render context even if the source row
 // is later edited.
 type PayoutOrder struct {
-	ID               string         `json:"id"`
-	TenantID         string         `json:"tenant_id"`
-	SourceType       SourceType     `json:"source_type"`
-	SourceID         string         `json:"source_id,omitempty"`
-	SourceRef        map[string]any `json:"source_ref,omitempty"`
-	ContractID       string         `json:"contract_id,omitempty"`
-	RecipientType    RecipientType  `json:"recipient_type"`
-	RecipientID      string         `json:"recipient_id,omitempty"`
-	RecipientLabel   string         `json:"recipient_label,omitempty"`
-	RecipientPixKey  string         `json:"recipient_pix_key,omitempty"`
-	AmountCents      int64          `json:"amount_cents"`
-	Currency         string         `json:"currency"`
-	Status           Status         `json:"status"`
+	ID               string           `json:"id"`
+	TenantID         string           `json:"tenant_id"`
+	SourceType       SourceType       `json:"source_type"`
+	SourceID         string           `json:"source_id,omitempty"`
+	SourceRef        map[string]any   `json:"source_ref,omitempty"`
+	ContractID       string           `json:"contract_id,omitempty"`
+	RecipientType    RecipientType    `json:"recipient_type"`
+	RecipientID      string           `json:"recipient_id,omitempty"`
+	RecipientLabel   string           `json:"recipient_label,omitempty"`
+	RecipientPixKey  string           `json:"recipient_pix_key,omitempty"`
+	AmountCents      int64            `json:"amount_cents"`
+	Currency         string           `json:"currency"`
+	Status           Status           `json:"status"`
 	SettlementMethod SettlementMethod `json:"settlement_method,omitempty"`
-	ExternalID       string         `json:"external_id,omitempty"`
-	ProofURL         string         `json:"proof_url,omitempty"`
-	ProofFilename    string         `json:"proof_filename,omitempty"`
-	GroupID          string         `json:"group_id,omitempty"`
-	RequestedBy      string         `json:"requested_by,omitempty"`
-	ApprovedBy       string         `json:"approved_by,omitempty"`
-	ApprovedAt       *time.Time     `json:"approved_at,omitempty"`
-	SettledAt        *time.Time     `json:"settled_at,omitempty"`
-	History          []HistoryEntry `json:"history,omitempty"`
-	Metadata         map[string]any `json:"metadata,omitempty"`
-	CreatedAt        time.Time      `json:"created_at"`
-	UpdatedAt        time.Time      `json:"updated_at"`
+	ExternalID       string           `json:"external_id,omitempty"`
+	ProofURL         string           `json:"proof_url,omitempty"`
+	ProofFilename    string           `json:"proof_filename,omitempty"`
+	GroupID          string           `json:"group_id,omitempty"`
+	RequestedBy      string           `json:"requested_by,omitempty"`
+	ApprovedBy       string           `json:"approved_by,omitempty"`
+	ApprovedAt       *time.Time       `json:"approved_at,omitempty"`
+	SettledAt        *time.Time       `json:"settled_at,omitempty"`
+	History          []HistoryEntry   `json:"history,omitempty"`
+	Metadata         map[string]any   `json:"metadata,omitempty"`
+	CreatedAt        time.Time        `json:"created_at"`
+	UpdatedAt        time.Time        `json:"updated_at"`
 }
 
 // Sentinel errors — service layer branches on these instead of string
 // matching.
 var (
-	ErrAmountTooLow         = errors.New("payout amount must be > 0")
-	ErrInvalidStatus        = errors.New("payout is not in a status that allows this transition")
-	ErrInvalidRecipient     = errors.New("invalid recipient_type")
-	ErrInvalidSource        = errors.New("invalid source_type")
-	ErrInvalidSettlement    = errors.New("invalid settlement_method")
-	ErrProofRequired        = errors.New("proof is required when marking the order paid")
+	ErrAmountTooLow      = errors.New("payout amount must be > 0")
+	ErrInvalidStatus     = errors.New("payout is not in a status that allows this transition")
+	ErrInvalidRecipient  = errors.New("invalid recipient_type")
+	ErrInvalidSource     = errors.New("invalid source_type")
+	ErrInvalidSettlement = errors.New("invalid settlement_method")
+	ErrProofRequired     = errors.New("proof is required when marking the order paid")
 )
 
 // New builds a payout order in PENDING_REVIEW state — the default starting
