@@ -1,4 +1,4 @@
-package service
+package services
 
 import (
 	"context"
@@ -17,7 +17,7 @@ import (
 	appCtx "github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/logger"
 	"github.com/oginoino/toca/toca-ai/internal/domain"
-	"github.com/oginoino/toca/toca-ai/internal/repository"
+	"github.com/oginoino/toca/toca-ai/internal/repositories"
 )
 
 type SSEEmitter func(eventType string, payload any) error
@@ -26,14 +26,14 @@ type ChatService struct {
 	deepseek      *DeepseekClient
 	mcp           *MCPClient
 	prompts       *PromptBuilder
-	repo          repository.ConversationRepository
-	toolInvRepo   repository.ToolInvocationRepository
+	repo          repositories.ConversationRepository
+	toolInvRepo   repositories.ToolInvocationRepository
 	maxIterations int
 	maxTokens     int
 	build         string
 }
 
-func NewChatService(deepseek *DeepseekClient, mcp *MCPClient, prompts *PromptBuilder, repo repository.ConversationRepository, toolInvRepo repository.ToolInvocationRepository, maxIterations int, maxTokens int) *ChatService {
+func NewChatService(deepseek *DeepseekClient, mcp *MCPClient, prompts *PromptBuilder, repo repositories.ConversationRepository, toolInvRepo repositories.ToolInvocationRepository, maxIterations int, maxTokens int) *ChatService {
 	if maxIterations <= 0 {
 		maxIterations = 5
 	}
