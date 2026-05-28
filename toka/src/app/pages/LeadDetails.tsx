@@ -52,6 +52,7 @@ import { useCRM, EsteiraDeal } from "../context/CRMContext";
 import { EsteiraDealModal } from "../components/EsteiraDealModal";
 import { CaptacaoWizard } from "../components/CaptacaoWizard";
 import { SharedBadge } from "../components/SharedBadge";
+import { CounterpartyLancamentosLink } from "../components/lancamentos/CounterpartyLancamentosLink";
 import { EmptyState } from "../components/ui/EmptyState";
 import { toast } from "sonner";
 import { ContractStatus } from "../types";
@@ -493,6 +494,20 @@ export function LeadDetails() {
                         <Tag className="w-3 h-3" /> {SOURCE_LABELS[lead.source] || lead.source}
                       </span>
                     </>
+                  )}
+                  {/* Chip de atalho para a Inbox de Lançamentos. Usamos */}
+                  {/* searchTerm em vez de counterpartyId porque o Lead   */}
+                  {/* não expõe party_id direto — o `applyFilters` da    */}
+                  {/* Inbox bate o termo contra label da contraparte e   */}
+                  {/* origem (lossy mas útil neste contexto).            */}
+                  {isClient && (
+                    <CounterpartyLancamentosLink
+                      counterpartyKind={
+                        lead.leadType === "captacao" ? "owner" : "tenant"
+                      }
+                      searchTerm={lead.name}
+                      label="Ver lançamentos"
+                    />
                   )}
                 </div>
               </div>

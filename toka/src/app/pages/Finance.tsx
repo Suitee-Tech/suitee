@@ -45,6 +45,7 @@ import { ChargeReceiptModal } from "../components/ChargeReceiptModal";
 import { Receipt, MoreHorizontal, Send, XCircle, QrCode } from "lucide-react";
 import { useCRM, Transaction } from "../context/CRMContext";
 import { ContractStatus } from "../types";
+import { formatPropertyAddress } from "../data";
 import { clsx } from "clsx";
 import { toast } from "sonner";
 import { TransactionEditModal } from "../components/TransactionEditModal";
@@ -86,28 +87,29 @@ import { Button } from "../components/ui/button";
 import { useFocusMode } from "../context/FocusModeContext";
 import { Can } from "../../lib/permissions/Can";
 import { formatMoneyBR, parseMoneyBR } from "../utils/format";
+import {
+ normalizeStatus,
+ statusBadgeVariant,
+} from "../lib/lancamentos/status";
 
 const StatusBadge = ({ status, isVia }: { status: string, isVia?: string }) => {
- let bg = "bg-muted";
- let text = "text-muted-foreground";
- let border = "border-border";
+ // Fonte única: o util resolve UPPER do backend (PENDING/PAID/OVERDUE),
+ // os labels PT-BR do legado ('Pendente'/'Pago'/'Em Atraso'/'Concluído')
+ // e InvoiceStatus.* em um status canônico, e devolve os tokens do
+ // design system. Visualmente idêntico ao branch if/else anterior;
+ // qualquer extensão futura (parcial, processado, aprovado, cancelado)
+ // ganha estilo automaticamente.
+ const canonical = normalizeStatus("charge", status);
+ const variant = canonical ? statusBadgeVariant(canonical) : null;
+ const bg = variant?.bg ?? "bg-muted";
+ const text = variant?.text ?? "text-muted-foreground";
+ const border = variant?.border ?? "border-border";
+ // Mantém o conjunto de ícones original do Finance: clock para
+ // pendente, check para pago. Outros estados ficam sem ícone (vencido
+ // depende da cor crítica, cancelado é mudo).
  let icon = null;
-
- if (status === 'Pendente' || status === InvoiceStatus.ISSUED) {
- bg = "bg-status-warning-soft";
- text = "text-status-warning";
- border = "border-status-warning/30";
- icon = <Clock className="w-3 h-3 mr-1" />;
- } else if (status === 'Pago' || status === 'Concluído' || status === InvoiceStatus.PAID) {
- bg = "bg-status-ok-soft";
- text = "text-status-ok";
- border = "border-status-ok/30";
- icon = <CheckCircle2 className="w-3 h-3 mr-1" />;
- } else if (status === 'Em Atraso' || status === InvoiceStatus.OVERDUE) {
- bg = "bg-status-critical-soft";
- text = "text-status-critical";
- border = "border-status-critical/30";
- }
+ if (variant?.iconName === "clock") icon = <Clock className="w-3 h-3 mr-1" />;
+ else if (variant?.iconName === "check") icon = <CheckCircle2 className="w-3 h-3 mr-1" />;
 
  return (
  <div className="flex items-center gap-2">
@@ -128,7 +130,11 @@ const StatusBadge = ({ status, isVia }: { status: string, isVia?: string }) => {
 export function Finance() {
  const { contracts, deals, addTransaction, transactions: contextTransactions, updateTransaction: contextUpdateTx, deleteTransaction,
  charges, overdueCharges, addCharge, markChargePaid, updateCharge, cancelCharge, notifyCharge, properties,
- transfers, addTransfer, approveTransfer, processTransfer
+ transfers, addTransfer, approveTransfer, processTransfer,
+ // leads: owner_id em PropertyDTO.owners[] é, hoje, um lead.id — o
+ // mesmo pattern de resolução usado em PropertyDetails.tsx para
+ // traduzir id → nome amigável.
+ leads
  } = useCRM();
  const { focusMode } = useFocusMode();
  const navigate = useNavigate();
@@ -337,8 +343,11 @@ export function Finance() {
  const handleChargeAction = useCallback(async (action: 'pay' | 'edit' | 'cancel' | 'notify' | 'receipt' | 'qr', charge: Charge) => {
  switch (action) {
    case 'pay':
-     setMarkingPaidChargeId(charge.id);
-     setMarkPaidForm({ payment_method: 'pix', paid_amount: charge.total_amount });
+     // Estado renomeado num refactor anterior (markingPaidChargeId/markPaidForm
+     // → markingPaid { chargeId, defaultAmount }) sem atualizar este handler.
+     // O MarkPaidModal gerencia o próprio form internamente; só precisamos
+     // passar o chargeId e o defaultAmount inicial.
+     setMarkingPaid({ chargeId: charge.id, defaultAmount: charge.total_amount });
      break;
    case 'edit':
      setEditingChargeId(charge.id);
@@ -3218,9 +3227,23 @@ export function Finance() {
      <ChargeDetailDrawer
        charge={live ?? null}
        contract={contract ? { id: contract.id, property_title: contract.property_title, client: contract.client } : undefined}
-       propertyLabel={property?.title || property?.address}
+       propertyLabel={
+         // property.address é um objeto PropertyAddress — usar o formatter
+         // dedicado em vez de passar o objeto cru ao drawer.
+         property?.title ||
+         (property?.address ? formatPropertyAddress(property.address) : undefined)
+       }
        tenantLabel={contract?.client}
-       ownerLabel={property?.owners?.[0]?.name || property?.owners?.[0]?.id}
+       // OwnerRef em PropertyDTO carrega apenas { id, type, percentage?, since? }
+       // — sem `.name`. Mesma estratégia de PropertyDetails.tsx
+       // (linhas ~1090): owner_id casa com lead.id no CRM. Fallback
+       // para o id cru quando o lead ainda não foi carregado.
+       ownerLabel={(() => {
+         const ownerId = property?.owners?.[0]?.id;
+         if (!ownerId) return undefined;
+         const ownerLead = leads.find((l) => l.id === ownerId);
+         return ownerLead?.name ?? ownerId;
+       })()}
        onClose={() => setSelectedChargeId(null)}
        onAction={(action, charge) => {
          // Fecha o drawer ao despachar ação que abre outro modal — evita
@@ -3255,8 +3278,9 @@ export function Finance() {
        contracts={contracts}
        onClose={() => setEditingChargeId(null)}
        onSave={async (data, id) => {
-         if (!id) return;
-         await updateCharge(id, data as any);
+         // mode='edit' → discriminated union garante data é UpdateChargeDTO
+         // e id é string (não opcional). Sem cast.
+         await updateCharge(id, data);
        }}
      />
    );

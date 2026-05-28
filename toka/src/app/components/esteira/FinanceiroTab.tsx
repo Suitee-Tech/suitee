@@ -144,6 +144,8 @@ export function FinanceiroTab({ dealDetails, onRefresh }: FinanceiroTabProps) {
  contracts={crmContracts.filter((c: any) => c.id === contractId)}
  onClose={() => setShowNovaCobranca(false)}
  onSave={async (data) => {
+ // mode default = 'create' → `data` é CreateChargeDTO via
+ // discriminated union de NovaCobrancaModalProps. Sem cast.
  await chargeService.create(data);
  toast.success("Cobrança criada.");
  await queryClient.invalidateQueries({ queryKey: ["charges"] });
