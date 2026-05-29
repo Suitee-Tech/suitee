@@ -907,9 +907,10 @@ func (s *LeadService) InviteClient(ctx context.Context, id string) error {
 	authURL := authBaseURL + "/api/v1/auth/internal/accounts/ensure-client"
 
 	payload := map[string]string{
-		"email": l.Email,
-		"name":  l.Name,
-		"phone": l.Phone,
+		"email":     l.Email,
+		"name":      l.Name,
+		"phone":     l.Phone,
+		"tenant_id": l.TenantID,
 	}
 	payloadBytes, err := json.Marshal(payload)
 	if err != nil {

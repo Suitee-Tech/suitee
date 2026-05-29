@@ -55,7 +55,7 @@ func (r *inMemoryMaintenanceRepo) Delete(ctx context.Context, id string) error {
 	return nil
 }
 
-func (r *inMemoryMaintenanceRepo) List(ctx context.Context, tenantID, status string, limit, offset int64) ([]*maintenance.MaintenanceTicket, int64, error) {
+func (r *inMemoryMaintenanceRepo) List(ctx context.Context, tenantID, status string, requesterLeadID string, rentalID string, limit, offset int64) ([]*maintenance.MaintenanceTicket, int64, error) {
 	return nil, 0, nil
 }
 
