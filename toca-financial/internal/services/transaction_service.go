@@ -35,6 +35,38 @@ func (s *TransactionService) CreateWithSourceEventID(ctx context.Context, source
 	return err
 }
 
+func (s *TransactionService) CreateFromRequest(ctx context.Context, sourceEventID string, t *transaction.Transaction) (*transaction.Transaction, error) {
+	sourceEventID = strings.TrimSpace(sourceEventID)
+	if sourceEventID == "" {
+		if err := s.Create(ctx, t); err != nil {
+			return nil, err
+		}
+		return t, nil
+	}
+	if t != nil {
+		t.SourceEventID = sourceEventID
+	}
+	err := s.Create(ctx, t)
+	if errors.Is(err, transaction.ErrTransactionAlreadyExists) {
+		tenantID := ""
+		if t != nil {
+			tenantID = t.TenantID
+		}
+		existing, gerr := s.repo.GetBySourceEventID(ctx, tenantID, sourceEventID)
+		if gerr != nil {
+			return nil, gerr
+		}
+		if existing != nil {
+			return existing, nil
+		}
+		return t, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return t, nil
+}
+
 func (s *TransactionService) GetByID(ctx context.Context, id string) (*transaction.Transaction, error) {
 	t, err := s.repo.GetByID(ctx, id)
 	if err != nil {

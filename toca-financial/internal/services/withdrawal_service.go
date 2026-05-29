@@ -2,8 +2,12 @@ package services
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"strconv"
+	"strings"
 
+	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/toca-financial/internal/domain/withdrawal"
 )
 
@@ -27,6 +31,43 @@ func (s *WithdrawalService) Request(ctx context.Context, tenantID string, amount
 		return nil, err
 	}
 	if err := s.repo.Create(ctx, w); err != nil {
+		return nil, err
+	}
+	return w, nil
+}
+
+func (s *WithdrawalService) RequestIdempotent(ctx context.Context, tenantID string, amountCents int64, description, requestedBy, idempotencyKey string) (*withdrawal.Withdrawal, error) {
+	idempotencyKey = strings.TrimSpace(idempotencyKey)
+	if idempotencyKey == "" {
+		return s.Request(ctx, tenantID, amountCents, description, requestedBy)
+	}
+	externalID := "toca-withdrawal-" + events.DeriveNotificationID(
+		idempotencyKey,
+		"withdrawal.request",
+		tenantID,
+		strconv.FormatInt(amountCents, 10),
+		strings.TrimSpace(description),
+	)
+	existing, err := s.repo.GetByExternalID(ctx, tenantID, externalID)
+	if err != nil {
+		return nil, err
+	}
+	if existing != nil {
+		return existing, nil
+	}
+	w, err := withdrawal.New(tenantID, amountCents, description, requestedBy)
+	if err != nil {
+		return nil, err
+	}
+	w.ExternalID = externalID
+	if err := s.repo.Create(ctx, w); err != nil {
+		if errors.Is(err, withdrawal.ErrWithdrawalAlreadyExists) {
+			again, gerr := s.repo.GetByExternalID(ctx, tenantID, externalID)
+			if gerr != nil {
+				return nil, gerr
+			}
+			return again, nil
+		}
 		return nil, err
 	}
 	return w, nil
@@ -66,6 +107,20 @@ func (s *WithdrawalService) Approve(ctx context.Context, tenantID, id, actor str
 	return w, nil
 }
 
+func (s *WithdrawalService) ApproveIdempotent(ctx context.Context, tenantID, id, actor string) (*withdrawal.Withdrawal, error) {
+	w, err := s.repo.GetByID(ctx, tenantID, id)
+	if err != nil {
+		return nil, err
+	}
+	if w == nil {
+		return nil, fmt.Errorf("withdrawal not found")
+	}
+	if w.Status == withdrawal.StatusApproved || w.Status == withdrawal.StatusComplete {
+		return w, nil
+	}
+	return s.Approve(ctx, tenantID, id, actor)
+}
+
 // Settle records the MANUAL settlement of an APPROVED withdrawal: the
 // operator moved the money off-platform and supplies an optional external
 // reference (PIX/TED end-to-end id) and proof URL (comprovante). The
@@ -90,6 +145,20 @@ func (s *WithdrawalService) Settle(ctx context.Context, tenantID, id, actor, ext
 	return w, nil
 }
 
+func (s *WithdrawalService) SettleIdempotent(ctx context.Context, tenantID, id, actor, externalRef, proofURL string) (*withdrawal.Withdrawal, error) {
+	w, err := s.repo.GetByID(ctx, tenantID, id)
+	if err != nil {
+		return nil, err
+	}
+	if w == nil {
+		return nil, fmt.Errorf("withdrawal not found")
+	}
+	if w.Status == withdrawal.StatusComplete {
+		return w, nil
+	}
+	return s.Settle(ctx, tenantID, id, actor, externalRef, proofURL)
+}
+
 // Cancel aborts a withdrawal that has not been settled yet.
 func (s *WithdrawalService) Cancel(ctx context.Context, tenantID, id, actor string) (*withdrawal.Withdrawal, error) {
 	w, err := s.repo.GetByID(ctx, tenantID, id)
@@ -106,4 +175,18 @@ func (s *WithdrawalService) Cancel(ctx context.Context, tenantID, id, actor stri
 		return nil, err
 	}
 	return w, nil
+}
+
+func (s *WithdrawalService) CancelIdempotent(ctx context.Context, tenantID, id, actor string) (*withdrawal.Withdrawal, error) {
+	w, err := s.repo.GetByID(ctx, tenantID, id)
+	if err != nil {
+		return nil, err
+	}
+	if w == nil {
+		return nil, fmt.Errorf("withdrawal not found")
+	}
+	if w.Status == withdrawal.StatusCancelled {
+		return w, nil
+	}
+	return s.Cancel(ctx, tenantID, id, actor)
 }
