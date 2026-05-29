@@ -5,14 +5,14 @@ flowchart TD
 %% =====================================================
 subgraph Entrada["Entrada / Clientes"]
     User["Usuário / Cliente"]
-    Frontend["toca-frontend<br/>Profile: frontend<br/>host 3000 → container 80"]
+    Frontend["fas:fa-desktop toca-frontend<br/>Profile: frontend<br/>host 3000 → container 80"]
 end
 
 %% =====================================================
 %% API GATEWAY
 %% =====================================================
 subgraph GatewayLayer["API Gateway"]
-    Gateway["gateway<br/>toca-gateway<br/>8080"]
+    Gateway["fas:fa-sitemap gateway<br/>toca-gateway<br/>8080"]
 end
 
 User --> Frontend
@@ -23,16 +23,16 @@ Frontend --> Gateway
 %% SERVIÇOS DE DOMÍNIO
 %% =====================================================
 subgraph BusinessServices["Serviços de Negócio"]
-    Auth["toca-auth<br/>Auth<br/>8081"]
-    Core["toca-core<br/>Core<br/>8082"]
-    Financial["toca-financial<br/>Financial<br/>8083"]
-    CRM["toca-crm<br/>CRM<br/>8084"]
-    Deal["toca-deal<br/>Deal (Orchestrator/Saga)<br/>8085"]
-    Comm["toca-comm<br/>Communication<br/>8086"]
-    Ops["toca-ops<br/>Operations<br/>8087"]
-    Calendar["toca-calendar<br/>Calendar<br/>8088"]
-    Portal["toca-portal<br/>Portal<br/>8089"]
-    Signature["toca-signature<br/>Signature<br/>8093"]
+    Auth["fas:fa-shield-alt toca-auth<br/>Auth<br/>8081"]
+    Core["fas:fa-cube toca-core<br/>Core<br/>8082"]
+    Financial["fas:fa-dollar-sign toca-financial<br/>Financial<br/>8083"]
+    CRM["fas:fa-users toca-crm<br/>CRM<br/>8084"]
+    Deal["fas:fa-handshake toca-deal<br/>Deal (Orchestrator/Saga)<br/>8085"]
+    Comm["fas:fa-comments toca-comm<br/>Communication<br/>8086"]
+    Ops["fas:fa-cogs toca-ops<br/>Operations<br/>8087"]
+    Calendar["fas:fa-calendar-alt toca-calendar<br/>Calendar<br/>8088"]
+    Portal["fas:fa-globe toca-portal<br/>Portal<br/>8089"]
+    Signature["fas:fa-file-signature toca-signature<br/>Signature<br/>8093"]
 end
 
 Gateway --> Auth
@@ -73,8 +73,8 @@ end
 %% IA / MCP
 %% =====================================================
 subgraph AIStack["IA / MCP"]
-    MCP["toca-mcp<br/>MCP Server<br/>8090"]
-    AI["toca-ai<br/>AI Service<br/>8092"]
+    MCP["fas:fa-plug toca-mcp<br/>MCP Server<br/>8090"]
+    AI["fas:fa-brain toca-ai<br/>AI Service<br/>8092"]
 end
 
 Gateway --> MCP
