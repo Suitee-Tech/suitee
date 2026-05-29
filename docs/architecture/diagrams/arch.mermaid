@@ -1,0 +1,200 @@
+flowchart TD
+
+  %% =========================
+  %% Entrada / Cliente
+  %% =========================
+  User[Usuário / Cliente]
+  Frontend[toka-frontend<br/>Profile: frontend<br/>Porta 3000]
+  Gateway[gateway<br/>API Gateway<br/>Porta 8080]
+
+  User --> Frontend
+  User --> Gateway
+  Frontend --> Gateway
+
+  %% =========================
+  %% Serviços de negócio
+  %% =========================
+  Auth[toca-auth<br/>Auth Service<br/>Porta 8081]
+  Core[toca-core<br/>Core Service<br/>Porta 8082]
+  Financial[toca-financial<br/>Financial Service<br/>Porta 8083]
+  CRM[toca-crm<br/>CRM Service<br/>Porta 8084]
+  Deal[toca-deal<br/>Deal Service<br/>Porta 8085]
+  Comm[toca-comm<br/>Communication Service<br/>Porta 8086]
+  Ops[toca-ops<br/>Ops Service<br/>Porta 8087]
+  Calendar[toca-calendar<br/>Calendar Service<br/>Porta 8088]
+  Portal[toca-portal<br/>Portal Service<br/>Porta 8089]
+  Signature[toca-signature<br/>Signature Service<br/>Porta 8093]
+
+  Gateway --> Auth
+  Gateway --> Core
+  Gateway --> Financial
+  Gateway --> CRM
+  Gateway --> Deal
+  Gateway --> Comm
+  Gateway --> Ops
+  Gateway --> Calendar
+  Gateway --> Portal
+  Gateway --> Signature
+
+  %% =========================
+  %% Relações internas entre serviços
+  %% =========================
+  Financial --> Core
+  CRM --> Auth
+  CRM --> Core
+  Deal --> Auth
+  Deal --> Core
+  Deal --> Financial
+  Deal --> Comm
+  Deal --> Ops
+  Deal --> Calendar
+  Deal --> Signature
+  Signature --> Deal
+  Signature --> Core
+  Portal --> Core
+  Portal --> CRM
+
+  %% =========================
+  %% IA / MCP
+  %% =========================
+  MCP[toca-mcp<br/>MCP Server<br/>Porta 8090]
+  AI[toca-ai<br/>AI Service<br/>Porta 8092]
+
+  MCP --> Gateway
+  AI --> MCP
+  AI --> Gateway
+
+  %% =========================
+  %% Infraestrutura
+  %% =========================
+  Postgres[(postgres<br/>PostgreSQL<br/>Porta 5432)]
+  Redis[(redis<br/>Cache<br/>Porta 6379)]
+  RabbitMQ[(rabbitmq<br/>Message Broker<br/>Portas 5672 / 15672)]
+  Minio[(minio<br/>Object Storage<br/>Portas 9000 / 9001)]
+  Imgproxy[imgproxy<br/>Image Proxy<br/>Porta 8091]
+  Gotenberg[gotenberg<br/>HTML to PDF<br/>Porta interna 3000]
+
+  Auth --> Redis
+  Auth --> Postgres
+  Auth --> RabbitMQ
+
+  Core --> Postgres
+  Core --> RabbitMQ
+  Core --> Minio
+  Core --> Signature
+
+  Financial --> Postgres
+  Financial --> RabbitMQ
+  Financial --> Redis
+
+  CRM --> Postgres
+  CRM --> RabbitMQ
+  CRM --> Redis
+
+  Deal --> Postgres
+  Deal --> RabbitMQ
+  Deal --> Redis
+  Deal --> Minio
+
+  Comm --> Postgres
+  Comm --> RabbitMQ
+  Comm --> Minio
+
+  Ops --> Postgres
+  Ops --> RabbitMQ
+
+  Calendar --> Postgres
+  Calendar --> RabbitMQ
+
+  Portal --> Postgres
+  Portal --> RabbitMQ
+
+  Signature --> Postgres
+  Signature --> RabbitMQ
+  Signature --> Gotenberg
+
+  AI --> Postgres
+
+  Imgproxy --> Minio
+
+  %% =========================
+  %% Observabilidade
+  %% =========================
+  Jaeger[jaeger<br/>Tracing<br/>Portas 16686 / 4317]
+  Prometheus[prometheus<br/>Metrics<br/>Porta 9090]
+  Loki[loki<br/>Logs<br/>Porta 3100]
+  Promtail[promtail<br/>Log Collector]
+  Grafana[grafana<br/>Dashboards<br/>Porta 3000]
+
+  Auth -. OTEL .-> Jaeger
+  Core -. OTEL .-> Jaeger
+  Financial -. OTEL .-> Jaeger
+  CRM -. OTEL .-> Jaeger
+  Deal -. OTEL .-> Jaeger
+  Comm -. OTEL .-> Jaeger
+  Ops -. OTEL .-> Jaeger
+  Calendar -. OTEL .-> Jaeger
+  Portal -. OTEL .-> Jaeger
+  Signature -. OTEL .-> Jaeger
+  Gateway -. OTEL .-> Jaeger
+  MCP -. OTEL .-> Jaeger
+  AI -. OTEL .-> Jaeger
+
+  Promtail --> Loki
+  Grafana --> Prometheus
+  Grafana --> Loki
+
+  %% =========================
+  %% Serviços externos
+  %% =========================
+  Supabase[(Supabase<br/>Auth / DB / Storage externo)]
+  Clicksign[Clicksign<br/>Assinatura digital]
+  Deepseek[DeepSeek API<br/>LLM]
+  Resend[Resend / Email API]
+  PaymentGateway[Payment Gateway<br/>AbacatePay / Outro]
+
+  Auth --> Supabase
+  Core --> Supabase
+  Financial --> Supabase
+  CRM --> Supabase
+  Deal --> Supabase
+  Comm --> Supabase
+  Ops --> Supabase
+  Calendar --> Supabase
+  Portal --> Supabase
+  Signature --> Supabase
+
+  Signature --> Clicksign
+  AI --> Deepseek
+  Comm --> Resend
+  Financial --> PaymentGateway
+
+  %% =========================
+  %% Rede Docker
+  %% =========================
+  subgraph Network[toca-network]
+    Gateway
+    Auth
+    Core
+    Financial
+    CRM
+    Deal
+    Comm
+    Ops
+    Calendar
+    Portal
+    Signature
+    MCP
+    AI
+    Postgres
+    Redis
+    RabbitMQ
+    Minio
+    Imgproxy
+    Gotenberg
+    Jaeger
+    Prometheus
+    Loki
+    Promtail
+    Grafana
+  end
