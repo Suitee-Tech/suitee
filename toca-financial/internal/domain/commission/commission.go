@@ -77,6 +77,7 @@ type Commission struct {
 	Status        Status      `json:"status" bson:"status"`
 	ContractID    string      `json:"contract_id,omitempty"`
 	PayoutOrderID string      `json:"payout_order_id,omitempty"`
+	SourceEventID string      `json:"source_event_id,omitempty"`
 	ProofURL      string      `json:"proof_url,omitempty"`
 	Note          string      `json:"note,omitempty"`
 	CreatedAt     time.Time   `json:"created_at" bson:"created_at"`

@@ -2,7 +2,9 @@ package repositories
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -22,6 +24,19 @@ func NewTransactionPostgresRepository(db *database.PostgresDB) transaction.Repos
 func (r *transactionPostgresRepository) Create(ctx context.Context, t *transaction.Transaction) error {
 	t.CreatedAt = time.Now()
 	metadata, _ := json.Marshal(t)
+	if t.SourceEventID != "" {
+		query := `INSERT INTO financial.transactions (id, tenant_id, metadata) VALUES ($1, $2, $3)
+		          ON CONFLICT ON CONSTRAINT uq_finance_transactions_source_event_id DO NOTHING
+		          RETURNING created_at`
+		row := r.db.QueryRowContext(ctx, query, t.ID, t.TenantID, string(metadata))
+		if err := row.Scan(&t.CreatedAt); err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				return transaction.ErrTransactionAlreadyExists
+			}
+			return err
+		}
+		return nil
+	}
 	query := `INSERT INTO financial.transactions (id, tenant_id, metadata) VALUES ($1, $2, $3) RETURNING created_at`
 	return r.db.QueryRowContext(ctx, query, t.ID, t.TenantID, string(metadata)).Scan(&t.CreatedAt)
 }
@@ -31,6 +46,28 @@ func (r *transactionPostgresRepository) GetByID(ctx context.Context, id string) 
 	err := r.db.QueryRowContext(ctx, "SELECT metadata FROM financial.transactions WHERE id = $1 AND deleted_at IS NULL", id).Scan(&metadata)
 	if err != nil {
 		return nil, fmt.Errorf("transaction not found: %w", err)
+	}
+	var t transaction.Transaction
+	_ = json.Unmarshal(metadata, &t)
+	return &t, nil
+}
+
+func (r *transactionPostgresRepository) GetBySourceEventID(ctx context.Context, tenantID, sourceEventID string) (*transaction.Transaction, error) {
+	if sourceEventID == "" || tenantID == "" {
+		return nil, nil
+	}
+	var metadata []byte
+	err := r.db.QueryRowContext(
+		ctx,
+		"SELECT metadata FROM financial.transactions WHERE tenant_id = $1 AND (metadata->>'source_event_id') = $2 AND deleted_at IS NULL LIMIT 1",
+		tenantID,
+		sourceEventID,
+	).Scan(&metadata)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("transaction lookup by source_event_id failed: %w", err)
 	}
 	var t transaction.Transaction
 	_ = json.Unmarshal(metadata, &t)

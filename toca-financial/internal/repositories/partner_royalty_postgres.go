@@ -2,7 +2,9 @@ package repositories
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
 
@@ -28,6 +30,28 @@ func (r *partnerRoyaltyPostgresRepository) Create(ctx context.Context, pr *partn
 	}
 	pr.UpdatedAt = time.Now()
 	metadata, _ := json.Marshal(pr)
+	if pr.SourceEventID != "" {
+		query := `
+			INSERT INTO financial.partner_royalties
+				(id, tenant_id, partnership_id, deal_id, contract_id, payer_tenant, payee_tenant,
+				 base_amount, percentage, amount, status, metadata, updated_at)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, NOW())
+			ON CONFLICT ON CONSTRAINT uq_finance_partner_royalties_source_event_id DO NOTHING
+			RETURNING created_at
+		`
+		row := r.db.QueryRowContext(ctx, query,
+			pr.ID, pr.TenantID, pr.PartnershipID, pr.DealID, pr.ContractID,
+			pr.PayerTenant, pr.PayeeTenant, pr.BaseAmount, pr.Percentage, pr.Amount,
+			string(pr.Status), string(metadata),
+		)
+		if err := row.Scan(&pr.CreatedAt); err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				return partner_royalty.ErrPartnerRoyaltyAlreadyExists
+			}
+			return err
+		}
+		return nil
+	}
 	query := `
 		INSERT INTO financial.partner_royalties
 			(id, tenant_id, partnership_id, deal_id, contract_id, payer_tenant, payee_tenant,
@@ -50,6 +74,26 @@ func (r *partnerRoyaltyPostgresRepository) GetByID(ctx context.Context, tenantID
 	).Scan(&metadata)
 	if err != nil {
 		return nil, fmt.Errorf("partner royalty not found: %w", err)
+	}
+	var pr partner_royalty.PartnerRoyalty
+	_ = json.Unmarshal(metadata, &pr)
+	return &pr, nil
+}
+
+func (r *partnerRoyaltyPostgresRepository) GetBySourceEventID(ctx context.Context, tenantID, sourceEventID string) (*partner_royalty.PartnerRoyalty, error) {
+	if tenantID == "" || sourceEventID == "" {
+		return nil, nil
+	}
+	var metadata []byte
+	err := r.db.QueryRowContext(ctx,
+		"SELECT metadata FROM financial.partner_royalties WHERE tenant_id = $1 AND (metadata->>'source_event_id') = $2 AND deleted_at IS NULL LIMIT 1",
+		tenantID, sourceEventID,
+	).Scan(&metadata)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("partner royalty lookup by source_event_id failed: %w", err)
 	}
 	var pr partner_royalty.PartnerRoyalty
 	_ = json.Unmarshal(metadata, &pr)

@@ -33,6 +33,9 @@ func (m *mockCommissionRepo) Create(_ context.Context, c *commission.Commission)
 func (m *mockCommissionRepo) GetByID(_ context.Context, _, _ string) (*commission.Commission, error) {
 	return nil, nil
 }
+func (m *mockCommissionRepo) GetBySourceEventID(_ context.Context, _, _ string) (*commission.Commission, error) {
+	return nil, nil
+}
 func (m *mockCommissionRepo) List(_ context.Context, _ string, _, _ int64) ([]*commission.Commission, int64, error) {
 	return nil, 0, nil
 }
@@ -159,6 +162,9 @@ func (m *mockTxRepo) Create(ctx context.Context, t *transaction.Transaction) err
 	return nil
 }
 func (m *mockTxRepo) GetByID(ctx context.Context, id string) (*transaction.Transaction, error) {
+	return nil, nil
+}
+func (m *mockTxRepo) GetBySourceEventID(ctx context.Context, tenantID, sourceEventID string) (*transaction.Transaction, error) {
 	return nil, nil
 }
 func (m *mockTxRepo) Update(ctx context.Context, t *transaction.Transaction) error { return nil }
