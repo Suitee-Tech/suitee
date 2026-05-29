@@ -599,21 +599,44 @@ func (c *EventConsumer) Start(ctx context.Context) error {
 			TenantID          string `json:"tenant_id"`
 			Date              string `json:"date"`
 			CustomerAccountID string `json:"customer_account_id"`
+			BrokerID          string `json:"broker_id"`
 		}
 		b, _ := json.Marshal(evt.Payload())
 		_ = json.Unmarshal(b, &payload)
 
+		targets := map[string]struct{}{}
+		if payload.BrokerID != "" && payload.BrokerID != payload.CustomerAccountID {
+			targets[payload.BrokerID] = struct{}{}
+		}
+
 		channels, _ := c.msgService.repo.ListChannels(ctx, payload.TenantID, "", payload.DealID)
 		for _, ch := range channels {
-			if ch.Type == message.ChannelTypeDeal {
-				for _, p := range ch.Participants {
-					if p != payload.CustomerAccountID {
-						data := map[string]interface{}{"tenant_id": payload.TenantID, "deal_id": payload.DealID}
-						dedupID := events.DeriveNotificationID(evt.EventID(), p, "appointment_requested", payload.AppointmentID)
-						_, _ = c.inAppService.CreateIdempotent(ctx, dedupID, payload.TenantID, p, notification.InAppTypeSystem, notification.PriorityNormal, "Visita Solicitada", fmt.Sprintf("Visita solicitada para %s", payload.Date), "/agenda", data)
-					}
-				}
+			if ch.Type != message.ChannelTypeDeal {
+				continue
 			}
+			for _, p := range ch.Participants {
+				if p == "" || p == payload.CustomerAccountID {
+					continue
+				}
+				targets[p] = struct{}{}
+			}
+		}
+
+		for p := range targets {
+			data := map[string]interface{}{"tenant_id": payload.TenantID, "deal_id": payload.DealID, "appointment_id": payload.AppointmentID}
+			dedupID := events.DeriveNotificationID(evt.EventID(), p, "appointment_requested", payload.AppointmentID)
+			_, _ = c.inAppService.CreateIdempotent(
+				ctx,
+				dedupID,
+				payload.TenantID,
+				p,
+				notification.InAppTypeSystem,
+				notification.PriorityNormal,
+				"Visita Solicitada",
+				fmt.Sprintf("Visita solicitada para %s", payload.Date),
+				fmt.Sprintf("/agenda?apt=%s", payload.AppointmentID),
+				data,
+			)
 		}
 
 		return nil
