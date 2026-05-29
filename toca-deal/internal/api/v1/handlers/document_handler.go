@@ -1,8 +1,8 @@
 package handlers
 
 import (
-	stdcontext "context"
 	"bytes"
+	stdcontext "context"
 	"io"
 	"net/http"
 	"os"
@@ -18,7 +18,7 @@ import (
 	"github.com/oginoino/toca/pkg/validation"
 	"github.com/oginoino/toca/toca-deal/internal/domain/deal"
 	"github.com/oginoino/toca/toca-deal/internal/domain/document"
-	"github.com/oginoino/toca/toca-deal/internal/service"
+	service "github.com/oginoino/toca/toca-deal/internal/services"
 )
 
 // DealAccessChecker is the minimal surface DocumentHandler needs to validate
@@ -340,7 +340,7 @@ func (h *DocumentHandler) GetContentInternal(c *gin.Context) {
 	}
 	if doc.FileType != "" && doc.FileType != "application/pdf" {
 		c.JSON(http.StatusUnsupportedMediaType, gin.H{
-			"error":   "document is not a PDF",
+			"error":     "document is not a PDF",
 			"file_type": doc.FileType,
 		})
 		return
@@ -802,8 +802,10 @@ func (h *DocumentHandler) ListByEntity(c *gin.Context) {
 // BackfillSignedPDFs godoc
 // @Summary      Re-run the signed-PDF persistence pipeline for stuck rows
 // @Description  Targets contract-linked documents in `status=assinado` whose
-//               bytes aren't durably stored (pending/failed). Idempotent —
-//               successful rows stop matching on the next run.
+//
+//	bytes aren't durably stored (pending/failed). Idempotent —
+//	successful rows stop matching on the next run.
+//
 // @Tags         documents
 // @Produce      json
 // @Security     BearerAuth

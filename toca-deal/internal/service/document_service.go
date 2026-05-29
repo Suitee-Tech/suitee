@@ -667,12 +667,12 @@ func (s *DocumentService) PersistSignedContractPDF(ctx context.Context, tenantID
 // Surfaced via the admin endpoint so operators can confirm the queue is
 // draining (or see exactly which docs are still stuck).
 type BackfillStats struct {
-	Scanned       int      `json:"scanned"`
-	Reattempted   int      `json:"reattempted"`
-	Succeeded     int      `json:"succeeded"`
-	Failed        int      `json:"failed"`
-	SkippedNoURL  int      `json:"skipped_no_url"`
-	FailedDocIDs  []string `json:"failed_doc_ids,omitempty"`
+	Scanned      int      `json:"scanned"`
+	Reattempted  int      `json:"reattempted"`
+	Succeeded    int      `json:"succeeded"`
+	Failed       int      `json:"failed"`
+	SkippedNoURL int      `json:"skipped_no_url"`
+	FailedDocIDs []string `json:"failed_doc_ids,omitempty"`
 }
 
 // BackfillUnstoredSignedPDFs walks every contract-linked document in
@@ -684,8 +684,8 @@ type BackfillStats struct {
 //
 // Targeted at incidents where the webhook subscriber crashed or
 // Supabase was briefly unreachable. Intended to be called from:
-//   • the admin endpoint POST /admin/documents/backfill-signed
-//   • a future cron (see roadmap §3 S6)
+//   - the admin endpoint POST /admin/documents/backfill-signed
+//   - a future cron (see roadmap §3 S6)
 //
 // Returns BackfillStats with per-outcome counts plus the IDs of docs
 // that still failed (useful for the operator to triage individually).

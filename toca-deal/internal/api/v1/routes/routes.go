@@ -18,8 +18,8 @@ import (
 	"github.com/oginoino/toca/toca-deal/internal/api/v1/handlers"
 	"github.com/oginoino/toca/toca-deal/internal/domain/contract"
 	"github.com/oginoino/toca/toca-deal/internal/domain/deal"
-	"github.com/oginoino/toca/toca-deal/internal/repository"
-	"github.com/oginoino/toca/toca-deal/internal/service"
+	repository "github.com/oginoino/toca/toca-deal/internal/repositories"
+	service "github.com/oginoino/toca/toca-deal/internal/services"
 	swaggerFiles "github.com/swaggo/files"
 	ginSwagger "github.com/swaggo/gin-swagger"
 )

@@ -9,12 +9,12 @@ import (
 	"github.com/oginoino/toca/pkg/response"
 	"github.com/oginoino/toca/pkg/validation"
 	"github.com/oginoino/toca/toca-deal/internal/domain/contract"
-	"github.com/oginoino/toca/toca-deal/internal/service"
+	service "github.com/oginoino/toca/toca-deal/internal/services"
 )
 
 type ContractHandler struct {
-	service  *service.ContractService
-	docs     *service.DocumentService
+	service *service.ContractService
+	docs    *service.DocumentService
 }
 
 func NewContractHandler(service *service.ContractService) *ContractHandler {
@@ -583,17 +583,17 @@ func (h *ContractHandler) PreviewTerminationFee(c *gin.Context) {
 // from the original contract. The amendment is returned in DRAFT status;
 // the operator runs the signature flow on the new contract as usual.
 type AmendContractRequest struct {
-	Reason             string             `json:"reason" binding:"required"`
-	StartDate          *time.Time         `json:"start_date,omitempty"`
-	EndDate            *time.Time         `json:"end_date,omitempty"`
-	Value              float64            `json:"value,omitempty"`
-	LateFeePct         float64            `json:"late_fee_pct,omitempty"`
-	MonthlyInterestPct float64            `json:"monthly_interest_pct,omitempty"`
-	AdjustIndex        string             `json:"adjust_index,omitempty"`
-	AutoAdjust         *bool              `json:"auto_adjust,omitempty"`
-	NextAdjustment     string             `json:"next_adjustment,omitempty"`
-	SecurityDeposit    float64            `json:"security_deposit,omitempty"`
-	Content            string             `json:"content,omitempty"`
+	Reason             string               `json:"reason" binding:"required"`
+	StartDate          *time.Time           `json:"start_date,omitempty"`
+	EndDate            *time.Time           `json:"end_date,omitempty"`
+	Value              float64              `json:"value,omitempty"`
+	LateFeePct         float64              `json:"late_fee_pct,omitempty"`
+	MonthlyInterestPct float64              `json:"monthly_interest_pct,omitempty"`
+	AdjustIndex        string               `json:"adjust_index,omitempty"`
+	AutoAdjust         *bool                `json:"auto_adjust,omitempty"`
+	NextAdjustment     string               `json:"next_adjustment,omitempty"`
+	SecurityDeposit    float64              `json:"security_deposit,omitempty"`
+	Content            string               `json:"content,omitempty"`
 	Signatories        []contract.Signatory `json:"signatories,omitempty"`
 }
 
@@ -728,4 +728,3 @@ func (h *ContractHandler) Readjust(c *gin.Context) {
 
 	response.Success(c, "Contract readjusted", updated)
 }
-

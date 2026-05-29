@@ -107,9 +107,9 @@ func dealReadyForContract() *deal.Deal {
 		BrokerID:   "broker-1",
 		Proposals: []deal.Proposal{
 			{
-				ID:     "prop-1",
-				Value:  1000,
-				Status: deal.ProposalStatusAccepted,
+				ID:        "prop-1",
+				Value:     1000,
+				Status:    deal.ProposalStatusAccepted,
 				CreatedAt: time.Now(),
 			},
 		},

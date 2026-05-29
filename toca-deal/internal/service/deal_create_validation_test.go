@@ -8,8 +8,8 @@ import (
 
 	"github.com/oginoino/toca/toca-deal/internal/domain/deal"
 	"github.com/oginoino/toca/toca-deal/internal/domain/portal"
-	"github.com/oginoino/toca/toca-deal/internal/repository"
-	"github.com/oginoino/toca/toca-deal/internal/service"
+	repository "github.com/oginoino/toca/toca-deal/internal/repositories"
+	service "github.com/oginoino/toca/toca-deal/internal/services"
 )
 
 // stubLeadRepo lets each test control which lead IDs the repo "knows" within

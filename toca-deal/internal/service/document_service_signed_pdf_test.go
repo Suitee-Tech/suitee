@@ -14,7 +14,7 @@ import (
 	"time"
 
 	"github.com/oginoino/toca/toca-deal/internal/domain/document"
-	"github.com/oginoino/toca/toca-deal/internal/service"
+	service "github.com/oginoino/toca/toca-deal/internal/services"
 )
 
 // fakeDocumentRepo collects the documents passed to Update so tests can
@@ -686,8 +686,8 @@ func TestListByDealIncludingContracts_NoContractLookupReturnsDealOnly(t *testing
 // fixed signed-URL map per contract — used by BackfillUnstoredSignedPDFs
 // tests where the lookup needs to return a real httptest URL.
 type fakeContractLookupSigned struct {
-	signedURLByContract        map[string]string
-	contractIDsByDeal          map[string][]string
+	signedURLByContract map[string]string
+	contractIDsByDeal   map[string][]string
 	// refreshedSignedURLByContract is what RefreshSignedDocumentURLFromRemote
 	// returns — the live Clicksign lookup. The backfill always uses this:
 	// the cached signedURLByContract would be a stale ~5 min S3 link.
