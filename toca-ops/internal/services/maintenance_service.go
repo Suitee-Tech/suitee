@@ -77,8 +77,8 @@ func (s *MaintenanceService) ListByProperty(ctx context.Context, tenantID, prope
 	return s.repo.ListByProperty(ctx, tenantID, propertyID, limit, offset)
 }
 
-func (s *MaintenanceService) List(ctx context.Context, tenantID, status string, limit, offset int64) ([]*maintenance.MaintenanceTicket, int64, error) {
-	return s.repo.List(ctx, tenantID, status, limit, offset)
+func (s *MaintenanceService) List(ctx context.Context, tenantID, status string, requesterLeadID string, rentalID string, limit, offset int64) ([]*maintenance.MaintenanceTicket, int64, error) {
+	return s.repo.List(ctx, tenantID, status, requesterLeadID, rentalID, limit, offset)
 }
 
 var validTransitions = map[string][]string{

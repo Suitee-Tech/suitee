@@ -133,6 +133,7 @@ export function LeadDetails() {
   const [disqualifyReason, setDisqualifyReason] = useState("Sem renda comprovada");
   const [disqualifyNote, setDisqualifyNote] = useState("");
   const [isDisqualifying, setIsDisqualifying] = useState(false);
+  const [isInvitingClient, setIsInvitingClient] = useState(false);
 
   // Editable structured interest (from ApiLead)
   const [editInterest, setEditInterest] = useState<LeadPropertyInterest>({});
@@ -411,6 +412,15 @@ export function LeadDetails() {
 
   const handleInviteClient = async () => {
     if (!id || !lead) return;
+    if (!can("leads:write")) {
+      toast.error("Sem permissão para enviar convites.");
+      return;
+    }
+    if (!lead.email?.trim()) {
+      toast.error("Preencha o e-mail do lead para enviar o convite.");
+      return;
+    }
+    setIsInvitingClient(true);
     try {
       await leadService.inviteClient(id);
       toast.success("Convite enviado com sucesso para o portal do cliente!");
@@ -418,9 +428,12 @@ export function LeadDetails() {
       const message =
         error.response?.data?.message ||
         error.response?.data?.error ||
+        error.response?.data?.details ||
         error.message ||
         "Erro ao enviar convite.";
       toast.error(message);
+    } finally {
+      setIsInvitingClient(false);
     }
   };
 
@@ -441,7 +454,7 @@ export function LeadDetails() {
 
   // ── Render ───────────────────────────────────────────────────────
   return (
-    <div className="flex flex-col h-full bg-muted overflow-auto">
+    <div className="flex flex-col h-full bg-muted overflow-x-hidden overflow-y-auto">
 
       {/* ── Header ────────────────────────────────────────────── */}
       <div className="flex-none px-6 py-4 lg:px-8 border-b border-border bg-card sticky top-0 z-20">
@@ -449,13 +462,13 @@ export function LeadDetails() {
           <Button variant="ghost" size="icon" onClick={() => navigate(-1)}>
             <ArrowLeft className="w-5 h-5" />
           </Button>
-          <div className="flex-1 flex items-center justify-between">
-            <div className="flex items-center gap-4">
+          <div className="flex-1 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 min-w-0">
+            <div className="flex items-center gap-4 min-w-0">
               <Avatar className="w-12 h-12 border border-border">
                 {lead.avatar ? <AvatarImage src={getAvatarThumbUrl(lead.avatar, 96)} alt={lead.name} /> : null}
                 <AvatarFallback>{lead.name.charAt(0).toUpperCase()}</AvatarFallback>
               </Avatar>
-              <div>
+              <div className="min-w-0">
                 {isEditing ? (
                   <input
                     type="text"
@@ -464,9 +477,9 @@ export function LeadDetails() {
                     className="text-2xl font-bold text-foreground leading-tight bg-muted border border-border rounded px-2 py-0.5 outline-none focus:ring-2 focus:ring-primary-500"
                   />
                 ) : (
-                  <h1 className="text-2xl font-bold text-foreground leading-tight">{lead.name}</h1>
+                  <h1 className="text-2xl font-bold text-foreground leading-tight truncate">{lead.name}</h1>
                 )}
-                <div className="flex items-center gap-2 mt-1">
+                <div className="flex items-center gap-2 mt-1 flex-wrap">
                   <span className="text-xs text-muted-foreground">Ref: {lead.displayId || lead.id.substring(0, 8)}</span>
                   <span className="text-muted-foreground/60">|</span>
                   <span className="text-xs text-muted-foreground">{fmtDate(lead.date)}</span>
@@ -514,7 +527,7 @@ export function LeadDetails() {
             </div>
 
             {/* Action buttons */}
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 flex-wrap justify-end">
               {isEditing ? (
                 <>
                   <Button variant="outline" onClick={handleCancel}>
@@ -530,7 +543,7 @@ export function LeadDetails() {
                     <Edit className="w-4 h-4" /> Editar
                   </Button>
                   {/* CTAs primários — "Novo Negócio" sempre visível para permitir múltiplos deals por lead. */}
-                  <div className="flex gap-2">
+                  <div className="flex flex-wrap items-center justify-end gap-2">
                     {isClient && can('customers:read') && (
                       <Button
                         variant="outline"
@@ -543,6 +556,9 @@ export function LeadDetails() {
                     <Button
                       variant="outline"
                       onClick={handleInviteClient}
+                      loading={isInvitingClient}
+                      loadingText="Enviando..."
+                      disabled={!can("leads:write") || !lead.email?.trim()}
                       className="bg-status-info-soft text-status-info border-status-info/30 hover:bg-status-info-soft hover:text-status-info"
                     >
                       <Mail className="w-4 h-4" /> Convidar para Portal
@@ -649,7 +665,7 @@ export function LeadDetails() {
         </div>
 
         {/* ── Tabs ──────────────────────────────────────────────── */}
-        <div className="mt-10 flex gap-1 border-b border-border -mb-[1px]">
+        <div className="mt-10 flex gap-1 border-b border-border -mb-[1px] overflow-x-auto">
           {([
             { key: 'info' as Tab, label: 'Informações', icon: User },
             { key: 'negocios' as Tab, label: `Negócios (${relatedDeals.length})`, icon: Briefcase },
@@ -665,7 +681,7 @@ export function LeadDetails() {
               key={tab.key}
               onClick={() => setActiveTab(tab.key)}
               className={clsx(
-                "flex items-center gap-2 px-4 py-2.5 text-sm font-bold transition-colors border-b-2 -mb-[2px]",
+                "flex items-center gap-2 px-4 py-2.5 text-sm font-bold transition-colors border-b-2 -mb-[2px] whitespace-nowrap",
                 activeTab === tab.key
                   ? "text-primary-700 border-primary-600"
                   : "text-muted-foreground border-transparent hover:text-foreground hover:border-border"

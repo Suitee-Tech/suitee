@@ -219,6 +219,8 @@ func (h *MaintenanceHandler) List(c *gin.Context) {
 	limit, _ := strconv.ParseInt(c.DefaultQuery("limit", "50"), 10, 64)
 	offset, _ := strconv.ParseInt(c.DefaultQuery("offset", "0"), 10, 64)
 	status := c.Query("status")
+	requesterLeadID := c.Query("requester_lead_id")
+	rentalID := c.Query("rental_id")
 
 	tenantID, err := context.GetTenantID(c.Request.Context())
 	if err != nil {
@@ -228,7 +230,7 @@ func (h *MaintenanceHandler) List(c *gin.Context) {
 		tenantID = ""
 	}
 
-	tickets, total, err := h.service.List(c.Request.Context(), tenantID, status, limit, offset)
+	tickets, total, err := h.service.List(c.Request.Context(), tenantID, status, requesterLeadID, rentalID, limit, offset)
 	if err != nil {
 		if isNotImplemented(err) {
 			page := int((offset / limit) + 1)
