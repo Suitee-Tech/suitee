@@ -289,7 +289,7 @@ export function PortalDealDetail() {
       const dateStr = formatDateFns(data.date, "yyyy-MM-dd");
       await portalService.createDealAppointment(id, {
         title: "Visita",
-        type: "VISIT",
+        type: "Visita",
         date: dateStr,
         time: data.startTime,
         end_time: data.endTime,
