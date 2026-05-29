@@ -1102,11 +1102,11 @@ type PortalSignatureView struct {
 }
 
 type PortalSignerView struct {
-	SignerID            string
-	Name                string
-	Role                string
-	Status              string
-	SignedAt            string
+	SignerID string
+	Name     string
+	Role     string
+	Status   string
+	SignedAt string
 	// RequestSignatureKey is the Clicksign per-signer URL token the widget
 	// uses. Only populated for the calling user (MySigner) — never leaks
 	// for other signers (would let one signer hijack another's flow).

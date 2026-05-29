@@ -11,13 +11,13 @@ import (
 type Status string
 
 const (
-	StatusDraft            Status = "DRAFT"
-	StatusPending          Status = "PENDING_SIGNATURE"
-	StatusPartiallySigned  Status = "PARTIALLY_SIGNED"
-	StatusSigned           Status = "SIGNED"
-	StatusActive           Status = "ACTIVE"
-	StatusExpired          Status = "EXPIRED"
-	StatusTerminated       Status = "TERMINATED"
+	StatusDraft           Status = "DRAFT"
+	StatusPending         Status = "PENDING_SIGNATURE"
+	StatusPartiallySigned Status = "PARTIALLY_SIGNED"
+	StatusSigned          Status = "SIGNED"
+	StatusActive          Status = "ACTIVE"
+	StatusExpired         Status = "EXPIRED"
+	StatusTerminated      Status = "TERMINATED"
 )
 
 // SignatoryStatus mirrors toca-signature/internal/domain/envelope.SignerStatus.
@@ -109,17 +109,17 @@ type Contract struct {
 	EndDate     *time.Time  `json:"end_date,omitempty" bson:"end_date,omitempty"`
 
 	// CRM contract fields
-	Type           ContractType `json:"type,omitempty" bson:"type,omitempty"`
-	PropertyID     string       `json:"property_id,omitempty" bson:"property_id,omitempty"`
-	PropertyTitle  string       `json:"property_title,omitempty" bson:"property_title,omitempty"`
+	Type          ContractType `json:"type,omitempty" bson:"type,omitempty"`
+	PropertyID    string       `json:"property_id,omitempty" bson:"property_id,omitempty"`
+	PropertyTitle string       `json:"property_title,omitempty" bson:"property_title,omitempty"`
 	// CustomerID mirrors Deal.CustomerID (the lead/customer party UUID) so
 	// the listing UI can fall back to a CRM lookup when Client (the cached
 	// display name) drifts after a lead rename. Snapshot-derived from the
 	// Deal at CreateContract time.
-	CustomerID     string       `json:"customer_id,omitempty" bson:"customer_id,omitempty"`
-	Client         string       `json:"client,omitempty" bson:"client,omitempty"`
-	Value          float64      `json:"value,omitempty" bson:"value,omitempty"`
-	CommissionPct  float64      `json:"commission_pct,omitempty" bson:"commission_pct,omitempty"`
+	CustomerID    string  `json:"customer_id,omitempty" bson:"customer_id,omitempty"`
+	Client        string  `json:"client,omitempty" bson:"client,omitempty"`
+	Value         float64 `json:"value,omitempty" bson:"value,omitempty"`
+	CommissionPct float64 `json:"commission_pct,omitempty" bson:"commission_pct,omitempty"`
 	// Per-contract financial rules. When set, override the global delinquency
 	// defaults (2% multa / 1% juros mês) so the admin UI can tune them per
 	// contract. Stored on the contract itself rather than on a separate config
@@ -185,15 +185,15 @@ type CreateContractRequest struct {
 	Status      Status      `json:"status"`
 
 	// CRM fields
-	Type           ContractType `json:"type"`
-	PropertyID     string       `json:"property_id"`
-	PropertyTitle  string       `json:"property_title"`
+	Type          ContractType `json:"type"`
+	PropertyID    string       `json:"property_id"`
+	PropertyTitle string       `json:"property_title"`
 	// CustomerID is accepted but optional — CreateContract overrides it from
 	// the linked Deal (authoritative source) so a stale/missing value from
 	// the caller cannot poison the snapshot.
-	CustomerID     string       `json:"customer_id"`
-	Client         string       `json:"client"`
-	Value          float64      `json:"value"`
+	CustomerID         string  `json:"customer_id"`
+	Client             string  `json:"client"`
+	Value              float64 `json:"value"`
 	CommissionPct      float64 `json:"commission_pct"`
 	LateFeePct         float64 `json:"late_fee_pct"`
 	MonthlyInterestPct float64 `json:"monthly_interest_pct"`
@@ -206,9 +206,9 @@ type Signatory struct {
 	ID        string          `json:"id" bson:"_id"`
 	Name      string          `json:"name" bson:"name"`
 	Email     string          `json:"email" bson:"email"`
-	Role      SignatoryRole   `json:"role" bson:"role"`                                       // Buyer, Seller, Witness
-	Status    SignatoryStatus `json:"status,omitempty" bson:"status,omitempty"`               // Mirrors envelope SignerStatus — written by signature_subscribers
-	ViewedAt  *time.Time      `json:"viewed_at,omitempty" bson:"viewed_at,omitempty"`         // First time the signer opened the signing link
+	Role      SignatoryRole   `json:"role" bson:"role"`                               // Buyer, Seller, Witness
+	Status    SignatoryStatus `json:"status,omitempty" bson:"status,omitempty"`       // Mirrors envelope SignerStatus — written by signature_subscribers
+	ViewedAt  *time.Time      `json:"viewed_at,omitempty" bson:"viewed_at,omitempty"` // First time the signer opened the signing link
 	SignedAt  *time.Time      `json:"signed_at,omitempty" bson:"signed_at,omitempty"`
 	Signature string          `json:"signature,omitempty" bson:"signature,omitempty"` // Digital signature hash
 
