@@ -6,7 +6,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/oginoino/toca-core/internal/domain/core/property"
-	"github.com/oginoino/toca-core/internal/service"
+	service "github.com/oginoino/toca-core/internal/services"
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/events/contracts"
 	"github.com/oginoino/toca/pkg/response"
@@ -15,10 +15,10 @@ import (
 
 // CaptacaoHandler is the convenience entrypoint that performs every step of
 // the captação flow in a single call:
-//   1. Persist the Property (status=`prospecting`).
-//   2. Append `owners[]` provided in the body.
-//   3. Append `capturing_brokers[]` provided in the body.
-//   4. Emit `property.captured` so toca-comm can notify the owner-lead.
+//  1. Persist the Property (status=`prospecting`).
+//  2. Append `owners[]` provided in the body.
+//  3. Append `capturing_brokers[]` provided in the body.
+//  4. Emit `property.captured` so toca-comm can notify the owner-lead.
 //
 // Why aggregator instead of letting the front make 3 calls: the Phase 1
 // validation already rejects malformed combinations, but the front would
@@ -46,9 +46,9 @@ func NewCaptacaoHandler(svc service.PropertyService, eventBus events.EventBus) *
 // broker arrays. Required fields are the bare minimum for a captação; the
 // rest comes from PropertyModal-style optional fields.
 type CaptacaoRequest struct {
-	Property         CreatePropertyRequest         `json:"property" binding:"required"`
-	Owners           []AddOwnerRequest             `json:"owners" binding:"required,min=1,dive"`
-	CapturingBrokers []AddCapturingBrokerRequest   `json:"capturing_brokers" binding:"required,min=1,dive"`
+	Property         CreatePropertyRequest       `json:"property" binding:"required"`
+	Owners           []AddOwnerRequest           `json:"owners" binding:"required,min=1,dive"`
+	CapturingBrokers []AddCapturingBrokerRequest `json:"capturing_brokers" binding:"required,min=1,dive"`
 }
 
 // Capturar godoc

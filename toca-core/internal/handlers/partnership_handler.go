@@ -5,7 +5,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/oginoino/toca-core/internal/domain/core/partnership"
-	"github.com/oginoino/toca-core/internal/service"
+	service "github.com/oginoino/toca-core/internal/services"
 	"github.com/oginoino/toca/pkg/response"
 	"github.com/oginoino/toca/pkg/validation"
 )
