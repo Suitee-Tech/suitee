@@ -5,11 +5,11 @@ flowchart LR
 %% =====================================================
 subgraph A["Entrada"]
     User["Usuário"]
-    Frontend["toca-frontend<br/>opcional"]
+    Frontend["fas:fa-desktop toca-frontend<br/>opcional"]
 end
 
 subgraph B["Gateway"]
-    Gateway["toca-gateway<br/>API Gateway<br/>8080"]
+    Gateway["fas:fa-sitemap toca-gateway<br/>API Gateway<br/>8080"]
 end
 
 User --> Frontend
@@ -20,16 +20,16 @@ Frontend --> Gateway
 %% DOMÍNIOS
 %% =====================================================
 subgraph C["Serviços de Negócio"]
-    Auth["Auth"]
-    Core["Core"]
-    Financial["Financial"]
-    CRM["CRM"]
-    Deal["Deal (Orchestrator/Saga)"]
-    Comm["Comm"]
-    Ops["Ops"]
-    Calendar["Calendar"]
-    Portal["Portal"]
-    Signature["Signature"]
+    Auth["fas:fa-shield-alt Auth"]
+    Core["fas:fa-cube Core"]
+    Financial["fas:fa-dollar-sign Financial"]
+    CRM["fas:fa-users CRM"]
+    Deal["fas:fa-handshake Deal (Orchestrator/Saga)"]
+    Comm["fas:fa-comments Comm"]
+    Ops["fas:fa-cogs Ops"]
+    Calendar["fas:fa-calendar-alt Calendar"]
+    Portal["fas:fa-globe Portal"]
+    Signature["fas:fa-file-signature Signature"]
 end
 
 Gateway --> Auth
@@ -65,8 +65,8 @@ Signature --> Core
 %% IA
 %% =====================================================
 subgraph D["IA / MCP"]
-    MCP["toca-mcp"]
-    AI["toca-ai"]
+    MCP["fas:fa-plug toca-mcp"]
+    AI["fas:fa-brain toca-ai"]
 end
 
 AI --> MCP
