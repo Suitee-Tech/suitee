@@ -5,7 +5,7 @@ Este documento é a referência canônica para configurar o projeto com Supabase
 ## Visão Geral
 
 - **Auth**: validação de JWT via JWKS do Supabase (RS256/ES256). O middleware rejeita tokens HS256.
-- **Banco**: Postgres (Supabase) com JSONB + RLS (isolamento por `tenant_id`).
+- **Banco**: Supabase Postgres com JSONB + RLS (isolamento por `tenant_id`).
 - **Storage**: Supabase Storage (ativado por `STORAGE_PROVIDER=supabase`).
 
 ## Variáveis de ambiente

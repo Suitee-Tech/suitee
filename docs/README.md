@@ -11,7 +11,7 @@ Esta seção descreve como a plataforma foi desenhada, as escolhas tecnológicas
 
 - **[Visão Geral do Sistema](./architecture/system-overview.md)**: Entenda a topologia dos microsserviços, gateway e fluxo de dados.
 - **[Auditoria de Consistência e Confiabilidade Enterprise](./architecture/data-consistency-audit.md)**: Mapa de projeções cross-service, eventos, RLS e riscos priorizados (P0/P1/P2) para hardening.
-- **[Arquitetura de Storage e Banco de Dados](./architecture/storage.md)**: Postgres (Supabase) com JSONB + RLS e armazenamento via Supabase Storage (MinIO opcional em dev/local).
+- **[Arquitetura de Storage e Banco de Dados](./architecture/storage.md)**: Postgres (local ou Supabase Postgres) com JSONB + RLS (quando aplicável) e armazenamento via provider (Supabase Storage opcional, MinIO em dev/local).
 - **[Permissões (RBAC)](./architecture/permissions.md)**: Como o catálogo de permissões e o middleware se conectam.
 - **[Code Wiki (Glossário)](./architecture/code-wiki.md)**: Dicionário de termos técnicos e de negócio utilizados no código.
 - **[Plano de Refatoração Frontend](./architecture/frontend-refactoring-plan.md)**: Guias de padronização e estruturação do frontend.

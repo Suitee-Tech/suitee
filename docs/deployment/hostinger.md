@@ -15,7 +15,7 @@ A plataforma foi migrada de uma arquitetura complexa na AWS (VPC, ALB, ECS, Docu
 - **IP**: `<IP_DA_SUA_VPS>`
 - **Domínio**: `suitee.com.br`
 
-Os 16 GB de RAM e 4 CPUs são suficientes para rodar confortavelmente frontend, API gateway, 10 microsserviços Go, Redis e RabbitMQ em um único host, usando **Supabase Postgres + Supabase Storage** como infraestrutura gerenciada.
+Os 16 GB de RAM e 4 CPUs são suficientes para rodar confortavelmente frontend, API gateway, microsserviços Go, Redis e RabbitMQ em um único host, usando **Supabase Auth + Supabase Postgres + Supabase Storage** como infraestrutura gerenciada (externa ao VPS).
 
 ---
 
@@ -26,7 +26,8 @@ Os 16 GB de RAM e 4 CPUs são suficientes para rodar confortavelmente frontend, 
 - **Frontend (React/Vite):** container Nginx, servido no subdomínio `app.*`.
 - **API Gateway (Go):** recebe requisições de `api.*` e roteia internamente para microsserviços.
 - **Microsserviços (Go):** 10 serviços isolados (`toca-auth`, `toca-core`, `toca-financial`, `toca-mcp`, etc.) comunicando-se apenas pela rede interna Docker, sem exposição pública.
-- **Bancos, Storage e Filas:** Supabase Postgres + Supabase Storage (externos), Redis e RabbitMQ em containers na rede interna.
+- **Bancos e Storage (externos):** Supabase Auth, Supabase Postgres e Supabase Storage.
+- **Cache e Filas (no VPS):** Redis e RabbitMQ em containers na rede interna.
 
 ### Vantagens vs. Arquitetura AWS anterior
 - **Sem overhead de VPC:** todos os serviços em um único host via Docker bridge interna. Elimina latência de NAT Gateway e ALB.

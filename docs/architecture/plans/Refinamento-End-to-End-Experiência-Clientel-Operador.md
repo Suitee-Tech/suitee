@@ -2,11 +2,11 @@
 
 ## Status
 
-Este documento é um plano e pode não refletir a implementação atual em todos os pontos. O projeto atualmente usa Postgres (Supabase) como banco e Supabase Storage como padrão.
+Este documento é um plano e pode não refletir a implementação atual em todos os pontos. O projeto atualmente usa Postgres (frequentemente Supabase Postgres) como banco e Supabase Storage como padrão.
 
 ## Contexto
 
-A **Suitee Platform** é um SaaS B2B de gestão imobiliária em microsserviços Go (gateway + 10 serviços) + SPA React (`toka`) que abriga **dois frontends isolados na mesma aplicação**:
+A **Suitee Platform** é um SaaS B2B de gestão imobiliária em microsserviços Go (gateway + serviços de domínio) + SPA React (`toka`) que abriga **dois frontends isolados na mesma aplicação**:
 
 - **Operador** (imobiliária): rotas `/leads`, `/esteira`, `/financeiro`, `/mensagens`, `/agenda` com RBAC via `lib/permissions/catalog.ts` (126 permissions, 9 roles); auth por senha.
 - **Cliente** (inquilino/comprador/fiador): rotas `/portal/*` com auth passwordless (OTP email/whatsapp) e layout mobile-first (`PortalLayout`).

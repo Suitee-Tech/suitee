@@ -7,7 +7,7 @@ Suitee is a robust real estate management platform built upon a microservices ar
 - **Microservices (Go):** The backend consists of multiple Go (Golang 1.25+) microservices, using the Gin framework for HTTP routing. Each service manages its own domain and data in Postgres (schemas/tables with JSONB).
 - **API Gateway (`gateway`):** A single entry point that reverse-proxies requests to the respective microservices based on the URL path, handles CORS, and implements basic rate limiting.
 - **Frontend (`toka`):** A modern Single Page Application built with React 18, TypeScript, and Vite. It utilizes Tailwind CSS and Radix UI for its component system.
-- **Databases & Cache:** Postgres (Supabase) is the system of record, and Redis is used for caching and ephemeral state.
+- **Databases & Cache:** Postgres (optionally Supabase Postgres) is the system of record, and Redis is used for caching and ephemeral state.
 - **Event-Driven Communication:** RabbitMQ is employed to handle asynchronous inter-service communication via events (e.g., a lead converted in CRM triggers a notification in Comm).
 - **Containerization:** The entire stack is orchestrated using Docker Compose, facilitating easy deployment and local development.
 
@@ -19,11 +19,11 @@ Suitee is a robust real estate management platform built upon a microservices ar
 - **`toca-core` (Port 8082):** The central domain service for real estate. Manages `Property`, `Address`, `Partnership`, and company-wide `Settings`.
 - **`toca-financial` (Port 8083):** Manages financial operations including `Transaction`, `Charge`, `Invoice`, `Commission`, `Collection`, and `Delinquency`.
 - **`toca-crm` (Port 8084):** Handles Customer Relationship Management. Deals with `Lead`, broker assignments, and the lead distribution `Roulette`.
-- **`toca-deal` (Port 8085):** Manages the business pipeline. Tracks `Deal` (negotiations), `Contract`, contract `Template`, and document compliance (`Esteira`).
+- **`toca-deal` (Port 8085):** Deal/Contract orchestrator (Saga). Tracks `Deal` (negotiations), `Contract`, contract `Template`, and emits downstream events (financial, comm, calendar, signature).
 - **`toca-comm` (Port 8086):** Communication service handling emails, internal notifications, and real-time WebSocket connections.
 - **`toca-ops` (Port 8087):** Operations service managing physical interactions like `Key` tracking, `Maintenance` requests, and `Inspection`.
 - **`toca-calendar` (Port 8088):** Handles scheduling and `Appointment` management.
-- **`toca-portal` (Port 8089):** Integrates the platform with external real estate portals (e.g., ZAP Imóveis), handling feeds, syncing, and webhooks.
+- **`toca-portal` (Port 8089):** Backend for the Client Portal experience (tenants/owners).
 - **`pkg`:** A shared library package containing cross-cutting concerns like database connection utilities, centralized logging, standard HTTP responses, auth middlewares, and RabbitMQ event publishers/consumers.
 
 ### Frontend Application

@@ -2,7 +2,7 @@
 
 ## Status
 
-Este documento é um plano de reestruturação. O projeto atualmente usa Postgres (Supabase) como banco; referências históricas ao banco anterior (ou paths `*/mongodb/*`) devem ser adaptadas para o layer Postgres/JSONB.
+Este documento é um plano de reestruturação. O projeto atualmente usa Postgres (frequentemente Supabase Postgres) como banco; referências históricas ao banco anterior (ou paths `*/mongodb/*`) devem ser adaptadas para o layer Postgres/JSONB.
 
 ## Contexto
 

@@ -2,7 +2,7 @@
 
 ## Status
 
-Este documento descreve um plano. O repositório atualmente usa Postgres (Supabase) como banco; referências ao banco anterior devem ser consideradas históricas e adaptadas para Postgres/JSONB.
+Este documento descreve um plano. O repositório atualmente usa Postgres (frequentemente Supabase Postgres) como banco; referências ao banco anterior devem ser consideradas históricas e adaptadas para Postgres/JSONB.
 
 ## Context
 
