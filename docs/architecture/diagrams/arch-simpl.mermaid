@@ -1,0 +1,48 @@
+flowchart LR
+
+  User[Usuário] --> Frontend[toka-frontend]
+  User --> Gateway[gateway<br/>API Gateway]
+  Frontend --> Gateway
+
+  Gateway --> Auth[toca-auth]
+  Gateway --> Core[toca-core]
+  Gateway --> Financial[toca-financial]
+  Gateway --> CRM[toca-crm]
+  Gateway --> Deal[toca-deal]
+  Gateway --> Comm[toca-comm]
+  Gateway --> Ops[toca-ops]
+  Gateway --> Calendar[toca-calendar]
+  Gateway --> Portal[toca-portal]
+  Gateway --> Signature[toca-signature]
+
+  Deal --> Core
+  Deal --> Financial
+  Deal --> Comm
+  Deal --> Ops
+  Deal --> Calendar
+  Deal --> Signature
+
+  CRM --> Auth
+  CRM --> Core
+  Portal --> Core
+  Portal --> CRM
+  Signature --> Core
+  Signature --> Deal
+
+  AI[toca-ai] --> MCP[toca-mcp]
+  AI --> Gateway
+  MCP --> Gateway
+
+  Services[Serviços de negócio] --> Infra[Postgres / Redis / RabbitMQ / MinIO]
+  Gateway --> Services
+
+  Signature --> Gotenberg[Gotenberg]
+  Signature --> Clicksign[Clicksign]
+  AI --> DeepSeek[DeepSeek API]
+  Comm --> Email[Email API]
+  Financial --> Payment[Payment Gateway]
+
+  Observability[Prometheus / Loki / Grafana / Jaeger]
+  Services -. métricas, logs e traces .-> Observability
+  Gateway -. traces .-> Observability
+  AI -. traces .-> Observability
