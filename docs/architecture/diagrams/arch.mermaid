@@ -5,7 +5,7 @@ flowchart TD
 %% =====================================================
 subgraph Entrada["Entrada / Clientes"]
     User["Usuário / Cliente"]
-    Frontend["toka-frontend<br/>Profile: frontend<br/>3000 → 80"]
+    Frontend["toca-frontend<br/>Profile: frontend<br/>host 3000 → container 80"]
 end
 
 %% =====================================================
@@ -27,7 +27,7 @@ subgraph BusinessServices["Serviços de Negócio"]
     Core["toca-core<br/>Core<br/>8082"]
     Financial["toca-financial<br/>Financial<br/>8083"]
     CRM["toca-crm<br/>CRM<br/>8084"]
-    Deal["toca-deal<br/>Deal<br/>8085"]
+    Deal["toca-deal<br/>Deal (Orchestrator/Saga)<br/>8085"]
     Comm["toca-comm<br/>Communication<br/>8086"]
     Ops["toca-ops<br/>Operations<br/>8087"]
     Calendar["toca-calendar<br/>Calendar<br/>8088"]
@@ -52,10 +52,11 @@ Gateway --> Signature
 subgraph InternalDependencies["Dependências internas entre serviços"]
     Deal --> Core
     Deal --> Financial
-    Deal --> Comm
-    Deal --> Ops
-    Deal --> Calendar
-    Deal --> Signature
+    Deal -->|events| RabbitMQ
+    RabbitMQ -->|events| Comm
+    RabbitMQ -->|events| Ops
+    RabbitMQ -->|events| Calendar
+    RabbitMQ -->|events| Signature
 
     CRM --> Auth
     CRM --> Core
@@ -66,7 +67,6 @@ subgraph InternalDependencies["Dependências internas entre serviços"]
     Portal --> CRM
 
     Signature --> Core
-    Signature --> Deal
 end
 
 %% =====================================================
@@ -91,7 +91,7 @@ subgraph Infra["Infraestrutura Base"]
     RabbitMQ[("rabbitmq<br/>Broker<br/>5672 / 15672")]
     Minio[("minio<br/>Object Storage<br/>9000 / 9001")]
     Imgproxy["imgproxy<br/>Image Proxy<br/>8091"]
-    Gotenberg["gotenberg<br/>HTML → PDF<br/>3000 interno"]
+    Gotenberg["gotenberg<br/>HTML → PDF<br/>container 3000 (interno)"]
 end
 
 Imgproxy --> Minio
@@ -117,16 +117,16 @@ CRM --> Redis
 Deal --> Redis
 
 %% Mensageria RabbitMQ
-Auth --> RabbitMQ
-Core --> RabbitMQ
-Financial --> RabbitMQ
-CRM --> RabbitMQ
-Deal --> RabbitMQ
-Comm --> RabbitMQ
-Ops --> RabbitMQ
-Calendar --> RabbitMQ
-Portal --> RabbitMQ
-Signature --> RabbitMQ
+Auth -->|events| RabbitMQ
+Core -->|events| RabbitMQ
+Financial -->|events| RabbitMQ
+CRM -->|events| RabbitMQ
+Deal -->|events| RabbitMQ
+Comm -->|events| RabbitMQ
+Ops -->|events| RabbitMQ
+Calendar -->|events| RabbitMQ
+Portal -->|events| RabbitMQ
+Signature -->|events| RabbitMQ
 
 %% Storage MinIO
 Core --> Minio
@@ -166,23 +166,19 @@ AI -. OTEL .-> Jaeger
 %% SERVIÇOS EXTERNOS
 %% =====================================================
 subgraph ExternalServices["Serviços Externos"]
-    Supabase["Supabase<br/>Auth / DB / Storage"]
+    SupabaseAuth["Supabase Auth<br/>JWT/JWKS + Admin"]
+    SupabaseDB["Supabase Postgres<br/>DB (opcional)"]
+    SupabaseStorage["Supabase Storage<br/>Object Storage (opcional)"]
     Clicksign["Clicksign<br/>Assinatura digital"]
     Deepseek["DeepSeek API<br/>LLM"]
     Resend["Resend / Email API"]
     PaymentGateway["Payment Gateway<br/>AbacatePay / outro"]
 end
 
-Auth --> Supabase
-Core --> Supabase
-Financial --> Supabase
-CRM --> Supabase
-Deal --> Supabase
-Comm --> Supabase
-Ops --> Supabase
-Calendar --> Supabase
-Portal --> Supabase
-Signature --> Supabase
+Auth -->|Auth API| SupabaseAuth
+Gateway -->|JWKS| SupabaseAuth
+Postgres ---|opcional| SupabaseDB
+Minio ---|opcional| SupabaseStorage
 
 Signature --> Clicksign
 AI --> Deepseek
@@ -192,6 +188,8 @@ Financial --> PaymentGateway
 %% =====================================================
 %% ESTILOS
 %% =====================================================
+linkStyle 15,16,17,18,19,47,48,49,50,51,52,53,54,55,56 stroke-dasharray: 6 4;
+
 classDef entry fill:#eef6ff,stroke:#2563eb,stroke-width:1px,color:#111827;
 classDef gateway fill:#fff7ed,stroke:#ea580c,stroke-width:2px,color:#111827;
 classDef business fill:#f0fdf4,stroke:#16a34a,stroke-width:1px,color:#111827;
@@ -205,5 +203,5 @@ class Gateway gateway;
 class Auth,Core,Financial,CRM,Deal,Comm,Ops,Calendar,Portal,Signature business;
 class Postgres,Redis,RabbitMQ,Minio,Imgproxy,Gotenberg infra;
 class Jaeger,Prometheus,Loki,Promtail,Grafana obs;
-class Supabase,Clicksign,Deepseek,Resend,PaymentGateway external;
+class SupabaseAuth,SupabaseDB,SupabaseStorage,Clicksign,Deepseek,Resend,PaymentGateway external;
 class MCP,AI ai;

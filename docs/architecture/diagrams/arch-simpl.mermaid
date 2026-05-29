@@ -5,7 +5,7 @@ flowchart LR
 %% =====================================================
 subgraph A["Entrada"]
     User["Usuário"]
-    Frontend["toka-frontend<br/>opcional"]
+    Frontend["toca-frontend<br/>opcional"]
 end
 
 subgraph B["Gateway"]
@@ -24,7 +24,7 @@ subgraph C["Serviços de Negócio"]
     Core["Core"]
     Financial["Financial"]
     CRM["CRM"]
-    Deal["Deal"]
+    Deal["Deal (Orchestrator/Saga)"]
     Comm["Comm"]
     Ops["Ops"]
     Calendar["Calendar"]
@@ -48,10 +48,11 @@ Gateway --> Signature
 %% =====================================================
 Deal --> Core
 Deal --> Financial
-Deal --> Comm
-Deal --> Ops
-Deal --> Calendar
-Deal --> Signature
+Deal -->|events| Broker
+Broker -->|events| Comm
+Broker -->|events| Ops
+Broker -->|events| Calendar
+Broker -->|events| Signature
 
 CRM --> Auth
 CRM --> Core
@@ -59,7 +60,6 @@ Portal --> Core
 Portal --> CRM
 Financial --> Core
 Signature --> Core
-Signature --> Deal
 
 %% =====================================================
 %% IA
@@ -86,7 +86,7 @@ subgraph E["Infraestrutura"]
 end
 
 C --> DB
-C --> Broker
+C -->|events| Broker
 Auth --> Cache
 Financial --> Cache
 CRM --> Cache
@@ -122,15 +122,22 @@ Grafana --> Loki
 %% EXTERNOS
 %% =====================================================
 subgraph G["Serviços Externos"]
-    Supabase["Supabase"]
+    SupabaseAuth["Supabase Auth<br/>JWT/JWKS + Admin"]
+    SupabaseDB["Supabase Postgres<br/>DB (opcional)"]
+    SupabaseStorage["Supabase Storage<br/>Object Storage (opcional)"]
     Clicksign["Clicksign"]
     Deepseek["DeepSeek"]
     Email["Email API"]
     Payment["Payment Gateway"]
 end
 
-C --> Supabase
+Auth -->|Auth API| SupabaseAuth
+Gateway -->|JWKS| SupabaseAuth
+DB ---|opcional| SupabaseDB
+Storage ---|opcional| SupabaseStorage
 Signature --> Clicksign
 AI --> Deepseek
 Comm --> Email
 Financial --> Payment
+
+linkStyle 15,16,17,18,19,30 stroke-dasharray: 6 4;
