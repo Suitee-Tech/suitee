@@ -22,6 +22,16 @@ func NewInvoiceHandler(service *service.InvoiceService) *InvoiceHandler {
 	return &InvoiceHandler{service: service}
 }
 
+func getInvoiceIdempotencyKey(c *gin.Context) string {
+	if c == nil {
+		return ""
+	}
+	if v := strings.TrimSpace(c.GetHeader("Idempotency-Key")); v != "" {
+		return v
+	}
+	return strings.TrimSpace(c.GetHeader("X-Idempotency-Key"))
+}
+
 type CreateInvoiceRequest struct {
 	ReferenceID string       `json:"reference_id" binding:"required"`
 	PayerID     string       `json:"payer_id" binding:"required"`
@@ -236,7 +246,13 @@ func (h *InvoiceHandler) Pay(c *gin.Context) {
 		return
 	}
 
-	inv, err := h.service.Pay(ctx, tenantID, id)
+	idempotencyKey := getInvoiceIdempotencyKey(c)
+	var inv *invoice.Invoice
+	if idempotencyKey != "" {
+		inv, err = h.service.PayIdempotent(ctx, tenantID, id)
+	} else {
+		inv, err = h.service.Pay(ctx, tenantID, id)
+	}
 	if err != nil {
 		log.Warn("failed to pay invoice", "error", err)
 		if err.Error() == "invoice not found" {

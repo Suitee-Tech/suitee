@@ -3,6 +3,7 @@ package handlers
 import (
 	"errors"
 	"strconv"
+	"strings"
 
 	"github.com/gin-gonic/gin"
 	"github.com/oginoino/toca/pkg/context"
@@ -21,6 +22,16 @@ type WithdrawalHandler struct {
 
 func NewWithdrawalHandler(svc *service.WithdrawalService) *WithdrawalHandler {
 	return &WithdrawalHandler{service: svc}
+}
+
+func getWithdrawalIdempotencyKey(c *gin.Context) string {
+	if c == nil {
+		return ""
+	}
+	if v := strings.TrimSpace(c.GetHeader("Idempotency-Key")); v != "" {
+		return v
+	}
+	return strings.TrimSpace(c.GetHeader("X-Idempotency-Key"))
 }
 
 type RequestWithdrawalRequest struct {
@@ -51,7 +62,13 @@ func (h *WithdrawalHandler) Request(c *gin.Context) {
 		return
 	}
 	actor, _ := context.GetAccountID(c.Request.Context())
-	w, err := h.service.Request(c.Request.Context(), tenantID, req.AmountCents, req.Description, actor)
+	idempotencyKey := getWithdrawalIdempotencyKey(c)
+	var w *withdrawal.Withdrawal
+	if idempotencyKey != "" {
+		w, err = h.service.RequestIdempotent(c.Request.Context(), tenantID, req.AmountCents, req.Description, actor, idempotencyKey)
+	} else {
+		w, err = h.service.Request(c.Request.Context(), tenantID, req.AmountCents, req.Description, actor)
+	}
 	if err != nil {
 		h.writeErr(c, err)
 		return
@@ -130,7 +147,13 @@ func (h *WithdrawalHandler) Approve(c *gin.Context) {
 		return
 	}
 	actor := h.actor(c)
-	w, err := h.service.Approve(c.Request.Context(), tenantID, c.Param("id"), actor)
+	idempotencyKey := getWithdrawalIdempotencyKey(c)
+	var w *withdrawal.Withdrawal
+	if idempotencyKey != "" {
+		w, err = h.service.ApproveIdempotent(c.Request.Context(), tenantID, c.Param("id"), actor)
+	} else {
+		w, err = h.service.Approve(c.Request.Context(), tenantID, c.Param("id"), actor)
+	}
 	if err != nil {
 		h.writeErr(c, err)
 		return
@@ -168,7 +191,13 @@ func (h *WithdrawalHandler) Submit(c *gin.Context) {
 	}
 	var req SettleWithdrawalRequest
 	_ = c.ShouldBindJSON(&req) // both fields optional
-	w, err := h.service.Settle(c.Request.Context(), tenantID, c.Param("id"), h.actor(c), req.ExternalRef, req.ProofURL)
+	idempotencyKey := getWithdrawalIdempotencyKey(c)
+	var w *withdrawal.Withdrawal
+	if idempotencyKey != "" {
+		w, err = h.service.SettleIdempotent(c.Request.Context(), tenantID, c.Param("id"), h.actor(c), req.ExternalRef, req.ProofURL)
+	} else {
+		w, err = h.service.Settle(c.Request.Context(), tenantID, c.Param("id"), h.actor(c), req.ExternalRef, req.ProofURL)
+	}
 	if err != nil {
 		h.writeErr(c, err)
 		return
@@ -192,7 +221,13 @@ func (h *WithdrawalHandler) Cancel(c *gin.Context) {
 		response.Forbidden(c, "tenant context required")
 		return
 	}
-	w, err := h.service.Cancel(c.Request.Context(), tenantID, c.Param("id"), h.actor(c))
+	idempotencyKey := getWithdrawalIdempotencyKey(c)
+	var w *withdrawal.Withdrawal
+	if idempotencyKey != "" {
+		w, err = h.service.CancelIdempotent(c.Request.Context(), tenantID, c.Param("id"), h.actor(c))
+	} else {
+		w, err = h.service.Cancel(c.Request.Context(), tenantID, c.Param("id"), h.actor(c))
+	}
 	if err != nil {
 		h.writeErr(c, err)
 		return

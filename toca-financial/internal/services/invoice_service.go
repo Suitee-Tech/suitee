@@ -120,3 +120,46 @@ func (s *InvoiceService) Pay(ctx context.Context, tenantID, id string) (*invoice
 
 	return inv, nil
 }
+
+func (s *InvoiceService) PayIdempotent(ctx context.Context, tenantID, id string) (*invoice.Invoice, error) {
+	log := logger.FromContext(ctx).With("operation", "invoice.pay_idempotent", "tenantID", tenantID, "invoiceID", id)
+	inv, err := s.GetByID(ctx, tenantID, id)
+	if err != nil {
+		return nil, err
+	}
+	if inv.Status == invoice.StatusPaid {
+		return inv, nil
+	}
+	if err := inv.Pay(); err != nil {
+		log.Error("failed to pay invoice", "error", err)
+		return nil, err
+	}
+	if err := s.repo.Update(ctx, inv); err != nil {
+		log.Error("failed to update invoice after payment", "error", err)
+		return nil, err
+	}
+	log.Info("invoice paid successfully")
+	if s.eventBus != nil {
+		paidAt := ""
+		if inv.PaidAt != nil {
+			paidAt = inv.PaidAt.UTC().Format(time.RFC3339)
+		}
+		evt := contracts.InvoicePaidEvent{
+			EventIDVal: events.DeriveNotificationID("invoice.paid", inv.TenantID, inv.ID),
+			Data: contracts.InvoicePaidEventPayload{
+				InvoiceID:   inv.ID,
+				TenantID:    inv.TenantID,
+				ReferenceID: inv.ReferenceID,
+				Type:        string(inv.Type),
+				Amount:      inv.Amount,
+				Currency:    inv.Currency,
+				PaidAt:      paidAt,
+			},
+		}
+		if err := s.eventBus.PublishReliable(ctx, evt); err != nil {
+			log.Error("failed to enqueue invoice.paid event", "error", err, "invoiceID", inv.ID)
+		}
+	}
+	metrics.IncInvoicePaid(string(inv.Type))
+	return inv, nil
+}
