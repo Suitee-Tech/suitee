@@ -1716,6 +1716,139 @@ func (s *DealService) UploadMyChecklistItem(ctx context.Context, accountID, emai
 	return d, nil
 }
 
+func (s *DealService) UpdateMyChecklistPartyFields(ctx context.Context, accountID, email, dealID, itemID string, name string, document string, birthDate string, customFields map[string]string) (*deal.Deal, error) {
+	foundDeal, err := s.findMyDeal(ctx, accountID, email, dealID)
+	if err != nil {
+		return nil, err
+	}
+
+	d, err := s.repo.GetByID(ctx, foundDeal.TenantID, foundDeal.ID)
+	if err != nil {
+		return nil, err
+	}
+
+	resolveMyPartyID := func() string {
+		if accountID != "" {
+			for i := range d.Parties {
+				if d.Parties[i].AccountID == accountID {
+					return d.Parties[i].ID
+				}
+			}
+		}
+		if email != "" {
+			for i := range d.Parties {
+				if strings.EqualFold(d.Parties[i].Email, email) {
+					return d.Parties[i].ID
+				}
+			}
+		}
+		if accountID != "" || email != "" {
+			for _, s := range d.Signers {
+				if accountID != "" && s.AccountID == accountID {
+					return s.ID
+				}
+				if email != "" && strings.EqualFold(s.Email, email) {
+					return s.ID
+				}
+			}
+		}
+		return ""
+	}
+
+	myPartyID := resolveMyPartyID()
+	if myPartyID == "" {
+		return nil, errors.New("party not found or access denied")
+	}
+
+	var item *deal.ChecklistItem
+	for i := range d.Checklist {
+		if d.Checklist[i].ID == itemID {
+			item = &d.Checklist[i]
+			break
+		}
+	}
+	if item == nil {
+		return nil, errors.New("checklist item not found")
+	}
+	if item.PartyID == "" || item.PartyID != myPartyID {
+		return nil, errors.New("access denied")
+	}
+
+	partyIdx := -1
+	for i := range d.Parties {
+		if d.Parties[i].ID == myPartyID {
+			partyIdx = i
+			break
+		}
+	}
+	if partyIdx == -1 {
+		return nil, errors.New("party not found")
+	}
+
+	if strings.TrimSpace(name) != "" {
+		d.Parties[partyIdx].Name = strings.TrimSpace(name)
+	}
+	if strings.TrimSpace(document) != "" {
+		d.Parties[partyIdx].Document = strings.TrimSpace(document)
+	}
+	if strings.TrimSpace(birthDate) != "" {
+		d.Parties[partyIdx].BirthDate = strings.TrimSpace(birthDate)
+	}
+	if customFields != nil && len(customFields) > 0 {
+		if d.Parties[partyIdx].CustomFields == nil {
+			d.Parties[partyIdx].CustomFields = map[string]string{}
+		}
+		for k, v := range customFields {
+			key := strings.TrimSpace(k)
+			val := strings.TrimSpace(v)
+			if key == "" {
+				continue
+			}
+			d.Parties[partyIdx].CustomFields[key] = val
+		}
+	}
+
+	hasField := func(key string) bool {
+		switch key {
+		case "full_name":
+			return strings.TrimSpace(d.Parties[partyIdx].Name) != ""
+		case "cpf":
+			return strings.TrimSpace(d.Parties[partyIdx].Document) != ""
+		case "birth_date":
+			return strings.TrimSpace(d.Parties[partyIdx].BirthDate) != ""
+		default:
+			if d.Parties[partyIdx].CustomFields == nil {
+				return false
+			}
+			return strings.TrimSpace(d.Parties[partyIdx].CustomFields[key]) != ""
+		}
+	}
+
+	for _, f := range item.RequestedFields {
+		if f.Required && strings.TrimSpace(f.Key) != "" && !hasField(strings.TrimSpace(f.Key)) {
+			return nil, fmt.Errorf("field '%s' is required", f.Key)
+		}
+	}
+
+	d.UpdatedAt = time.Now()
+	if err := s.repo.Update(ctx, d); err != nil {
+		return nil, err
+	}
+
+	audit.Record(ctx, audit.Entry{
+		Action:     "party.fields_updated",
+		EntityType: "ChecklistItem",
+		EntityID:   itemID,
+		Metadata: map[string]any{
+			"deal_id":  d.ID,
+			"party_id": myPartyID,
+			"source":   "client_portal",
+		},
+	})
+
+	return d, nil
+}
+
 type ChecklistItemUploadURL struct {
 	UploadURL   string    `json:"upload_url"`
 	Bucket      string    `json:"bucket"`
@@ -3329,7 +3462,7 @@ func (s *DealService) UpdateChecklistItemStatus(ctx context.Context, tenantID, d
 	return d, nil
 }
 
-func (s *DealService) SolicitChecklistItem(ctx context.Context, tenantID, dealID, brokerID, itemID, partyID, userID string) (*deal.Deal, error) {
+func (s *DealService) SolicitChecklistItem(ctx context.Context, tenantID, dealID, brokerID, itemID, partyID string, requestedFields []deal.ChecklistRequestedField, userID string) (*deal.Deal, error) {
 	d, err := s.getDealByScope(ctx, tenantID, dealID, brokerID)
 	if err != nil {
 		return nil, err
@@ -3343,7 +3476,10 @@ func (s *DealService) SolicitChecklistItem(ctx context.Context, tenantID, dealID
 		}
 	}
 
-	d.SolicitChecklistItemScoped(itemID, partyID)
+	if requestedFields != nil && len(requestedFields) > 0 && partyID == "" {
+		return nil, errors.New("party_id is required when requesting fields")
+	}
+	d.SolicitChecklistItemScoped(itemID, partyID, requestedFields)
 	d.AddHistory(d.Status, userID, "Checklist item solicited")
 	if err := s.repo.Update(ctx, d); err != nil {
 		return nil, err

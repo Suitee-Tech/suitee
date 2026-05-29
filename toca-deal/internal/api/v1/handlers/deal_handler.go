@@ -1473,7 +1473,8 @@ func (h *DealHandler) SolicitChecklistItem(c *gin.Context) {
 	id := c.Param("id")
 	itemID := c.Param("itemId")
 	var req struct {
-		PartyID string `json:"party_id,omitempty"`
+		PartyID         string                         `json:"party_id,omitempty"`
+		RequestedFields []deal.ChecklistRequestedField `json:"requested_fields,omitempty"`
 	}
 	if !validation.BindJSONOptional(c, &req) {
 		return
@@ -1488,7 +1489,7 @@ func (h *DealHandler) SolicitChecklistItem(c *gin.Context) {
 		response.Unauthorized(c, "unauthorized")
 		return
 	}
-	d, err := h.service.SolicitChecklistItem(c.Request.Context(), tenantID, id, brokerID, itemID, req.PartyID, userID)
+	d, err := h.service.SolicitChecklistItem(c.Request.Context(), tenantID, id, brokerID, itemID, req.PartyID, req.RequestedFields, userID)
 	if err != nil {
 		response.InternalServerError(c, err.Error())
 		return

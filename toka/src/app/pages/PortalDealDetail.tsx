@@ -1,6 +1,6 @@
 import { useEffect, useState, useCallback, useMemo, useRef } from "react";
 import { useParams, useNavigate } from "react-router";
-import { portalService, PortalAppointment, PortalPropertySummary, PortalSignatureView } from "../services/portal.service";
+import { portalService, PortalAppointment, PortalPartyFieldsUpdateRequest, PortalPropertySummary, PortalSignatureView } from "../services/portal.service";
 import { DealDTO, DealStatus, DealHistory, ChecklistItemDTO } from "../services/deal.service";
 import { ClicksignWidget } from "../components/signature/ClicksignWidget";
 import { SignatureStatusBadge } from "../components/signature/SignatureStatusBadge";
@@ -175,6 +175,18 @@ export function PortalDealDetail() {
       cancelled = true;
     };
   }, [id, signatureRealtimeNonce]);
+
+  const updateChecklistPartyFields = useCallback(
+    async (itemId: string, req: PortalPartyFieldsUpdateRequest) => {
+      if (!id) return;
+      const updatedDeal = await portalService.updateChecklistPartyFields(id, itemId, req);
+      updateDeal(id, (prev) => ({ ...prev, parties: updatedDeal.parties, checklist: updatedDeal.checklist }));
+      if (Array.isArray(updatedDeal.checklist)) {
+        setChecklist(updatedDeal.checklist);
+      }
+    },
+    [id, updateDeal]
+  );
 
   const handleUpload = useCallback(
     async (itemId: string, file: File) => {
@@ -481,6 +493,7 @@ export function PortalDealDetail() {
                       checklist={checklist}
                       appointments={appointments}
                       onUpload={handleUpload}
+                      onUpdatePartyFields={updateChecklistPartyFields}
                       onCreateAppointment={() => setScheduleModalOpen(true)}
                       onAcceptProposal={handleAcceptProposal}
                       onRejectProposal={handleRejectClick}
@@ -560,6 +573,7 @@ function StageDetails({
   checklist,
   appointments,
   onUpload,
+  onUpdatePartyFields,
   onCreateAppointment,
   onAcceptProposal,
   onRejectProposal,
@@ -574,6 +588,7 @@ function StageDetails({
   checklist: ChecklistItemDTO[];
   appointments: PortalAppointment[];
   onUpload: (id: string, file: File) => void;
+  onUpdatePartyFields: (id: string, req: PortalPartyFieldsUpdateRequest) => Promise<void>;
   onCreateAppointment: () => void;
   onAcceptProposal: (id: string) => void;
   onRejectProposal: (id: string) => void;
@@ -770,9 +785,10 @@ function StageDetails({
   }
 
   if (stageKey === "ANALYSIS") {
-    const relevantItems = checklist.filter(
-      (c) => c.category === "financeiro" || c.category === "pessoal" || c.category === "imovel" || c.category === "juridico" || c.category === "outros"
-    );
+    const myPartyId = deal.my_party_id;
+    const relevantItems = checklist
+      .filter((c) => c.category === "financeiro" || c.category === "pessoal" || c.category === "imovel" || c.category === "juridico" || c.category === "outros")
+      .filter((c) => !c.party_id || !myPartyId || c.party_id === myPartyId);
     if (relevantItems.length === 0) {
       return (
         <div className="mt-3 p-3 bg-muted/50 rounded-2xl">
@@ -789,7 +805,7 @@ function StageDetails({
     return (
       <div className="mt-3 space-y-2">
         {relevantItems.map((item) => (
-          <ChecklistRow key={item.id} item={item} onUpload={onUpload} />
+          <ChecklistRow key={item.id} item={item} onUpload={onUpload} onUpdatePartyFields={onUpdatePartyFields} dealParties={deal.parties} />
         ))}
       </div>
     );
@@ -847,15 +863,107 @@ function StageDetails({
 function ChecklistRow({
   item,
   onUpload,
+  onUpdatePartyFields,
+  dealParties,
 }: {
   item: ChecklistItemDTO;
   onUpload: (id: string, file: File) => void;
+  onUpdatePartyFields: (id: string, req: PortalPartyFieldsUpdateRequest) => Promise<void>;
+  dealParties?: DealDTO["parties"];
 }) {
   const [viewerOpen, setViewerOpen] = useState(false);
+  const [isSavingFields, setIsSavingFields] = useState(false);
+  const [fieldError, setFieldError] = useState("");
   const viewerUrl = useMemo(() => {
     if (!item.file_url) return "";
     return withGatewayToken(toGatewayUrl(item.file_url), getPortalAccessToken());
   }, [item.file_url]);
+
+  const partyId = item.party_id;
+  const myParty = useMemo(() => (dealParties || []).find((p) => p.id === partyId), [dealParties, partyId]);
+  const requestedFields = item.requested_fields ?? [];
+  const baseField = (key: string) => requestedFields.find((f) => (f.key ?? "").trim() === key);
+  const fullNameField = baseField("full_name");
+  const cpfField = baseField("cpf");
+  const birthField = baseField("birth_date");
+  const customFields = useMemo(
+    () =>
+      requestedFields.filter((f) => {
+        const k = (f.key ?? "").trim();
+        return k !== "full_name" && k !== "cpf" && k !== "birth_date";
+      }),
+    [requestedFields],
+  );
+
+  const [fullName, setFullName] = useState("");
+  const [cpf, setCpf] = useState("");
+  const [birthDate, setBirthDate] = useState("");
+  const [customValues, setCustomValues] = useState<Record<string, string>>({});
+
+  useEffect(() => {
+    setFullName(myParty?.name ?? "");
+    setCpf(myParty?.document ?? "");
+    setBirthDate(myParty?.birth_date ?? "");
+    const seed: Record<string, string> = {};
+    for (const f of customFields) {
+      const key = (f.key ?? "").trim();
+      if (!key) continue;
+      seed[key] = myParty?.custom_fields?.[key] ?? "";
+    }
+    setCustomValues(seed);
+  }, [myParty?.name, myParty?.document, myParty?.birth_date, myParty?.custom_fields, customFields]);
+
+  const requiresField = (f?: { required?: boolean }) => !!f?.required;
+  const isFilled = (v: string) => v.trim() !== "";
+  const missingRequiredPersisted = () => {
+    if (fullNameField && requiresField(fullNameField) && !isFilled(myParty?.name ?? "")) return true;
+    if (cpfField && requiresField(cpfField) && !isFilled(myParty?.document ?? "")) return true;
+    if (birthField && requiresField(birthField) && !isFilled(myParty?.birth_date ?? "")) return true;
+    for (const f of customFields) {
+      const key = (f.key ?? "").trim();
+      if (!key) continue;
+      if (requiresField(f) && !isFilled(myParty?.custom_fields?.[key] ?? "")) return true;
+    }
+    return false;
+  };
+
+  const missingRequiredForm = () => {
+    if (fullNameField && requiresField(fullNameField) && !isFilled(fullName)) return true;
+    if (cpfField && requiresField(cpfField) && !isFilled(cpf)) return true;
+    if (birthField && requiresField(birthField) && !isFilled(birthDate)) return true;
+    for (const f of customFields) {
+      const key = (f.key ?? "").trim();
+      if (!key) continue;
+      if (requiresField(f) && !isFilled(customValues[key] ?? "")) return true;
+    }
+    return false;
+  };
+
+  const canUpload = requestedFields.length === 0 || !missingRequiredPersisted();
+  const showFields = requestedFields.length > 0 && item.party_id;
+
+  const handleSaveFields = async () => {
+    setFieldError("");
+    if (!item.party_id) return;
+    if (missingRequiredForm()) {
+      setFieldError("Preencha os campos obrigatórios para continuar.");
+      return;
+    }
+    setIsSavingFields(true);
+    try {
+      await onUpdatePartyFields(item.id, {
+        name: fullName.trim() || undefined,
+        document: cpf.trim() || undefined,
+        birth_date: birthDate.trim() || undefined,
+        custom_fields: customValues,
+      });
+      toast.success("Dados atualizados.");
+    } catch {
+      toast.error("Não foi possível salvar os dados.");
+    } finally {
+      setIsSavingFields(false);
+    }
+  };
 
   return (
     <div className="bg-card border border-border rounded-2xl p-4 flex flex-col gap-3">
@@ -901,6 +1009,73 @@ function ChecklistRow({
         </div>
       </div>
 
+      {showFields && (
+        <div className="space-y-3 rounded-xl border border-border bg-muted/40 p-3">
+          <p className="text-xs font-bold text-foreground/80">Preencha os dados antes de enviar</p>
+          {fullNameField && (
+            <div className="space-y-1">
+              <label className="text-xs font-bold text-foreground">Nome completo</label>
+              <input
+                value={fullName}
+                onChange={(e) => setFullName(e.target.value)}
+                className="w-full px-3 py-2 bg-card border border-border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary"
+                placeholder="Digite o nome completo"
+              />
+            </div>
+          )}
+          {cpfField && (
+            <div className="space-y-1">
+              <label className="text-xs font-bold text-foreground">CPF</label>
+              <input
+                value={cpf}
+                onChange={(e) => setCpf(e.target.value)}
+                className="w-full px-3 py-2 bg-card border border-border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary"
+                placeholder="Digite o CPF"
+              />
+            </div>
+          )}
+          {birthField && (
+            <div className="space-y-1">
+              <label className="text-xs font-bold text-foreground">Data de nascimento</label>
+              <input
+                type="date"
+                value={birthDate}
+                onChange={(e) => setBirthDate(e.target.value)}
+                className="w-full px-3 py-2 bg-card border border-border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary"
+              />
+            </div>
+          )}
+          {customFields.map((f) => {
+            const key = (f.key ?? "").trim();
+            if (!key) return null;
+            const inputType = (f.type ?? "text").trim() === "date" ? "date" : (f.type ?? "text").trim() === "number" ? "number" : "text";
+            return (
+              <div key={key} className="space-y-1">
+                <label className="text-xs font-bold text-foreground">{f.label || key}</label>
+                <input
+                  type={inputType}
+                  value={customValues[key] ?? ""}
+                  onChange={(e) => setCustomValues((prev) => ({ ...prev, [key]: e.target.value }))}
+                  className="w-full px-3 py-2 bg-card border border-border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary"
+                  placeholder={`Digite ${f.label || key}`}
+                />
+              </div>
+            );
+          })}
+          {fieldError && <p className="text-xs text-status-critical font-medium">{fieldError}</p>}
+          <div className="flex justify-end">
+            <Button
+              type="button"
+              size="sm"
+              onClick={handleSaveFields}
+              disabled={isSavingFields || !item.party_id}
+            >
+              {isSavingFields ? "Salvando..." : "Salvar dados"}
+            </Button>
+          </div>
+        </div>
+      )}
+
       {(item.status === "PENDING" || item.status === "REJECTED" || item.status === "UPLOADED") && (
         <FileDropzone
           className="mt-1"
@@ -909,7 +1084,7 @@ function ChecklistRow({
               ? { name: item.name, url: toGatewayUrl(item.file_url) }
               : null
           }
-          disabled={false}
+          disabled={!canUpload}
           onUpload={async (file) => onUpload(item.id, file)}
         />
       )}

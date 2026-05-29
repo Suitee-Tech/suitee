@@ -92,6 +92,8 @@ type Party struct {
 	Email            string               `json:"email" bson:"email" pii:"email"`
 	Phone            string               `json:"phone,omitempty" bson:"phone,omitempty" pii:"phone"`
 	Document         string               `json:"document,omitempty" bson:"document,omitempty" pii:"document"`
+	BirthDate        string               `json:"birth_date,omitempty" bson:"birth_date,omitempty" pii:"birth_date"`
+	CustomFields     map[string]string    `json:"custom_fields,omitempty" bson:"custom_fields,omitempty"`
 	Kind             PartyKind            `json:"kind,omitempty" bson:"kind,omitempty"`
 	Role             PartyRole            `json:"role" bson:"role"`
 	SpouseOfPartyID  string               `json:"spouse_of_party_id,omitempty" bson:"spouse_of_party_id,omitempty"`
@@ -927,6 +929,7 @@ type ChecklistItem struct {
 	Status          ChecklistItemStatus   `json:"status" bson:"status"`
 	Required        bool                  `json:"required" bson:"required"`
 	Description     string                `json:"description,omitempty" bson:"description,omitempty"`
+	RequestedFields []ChecklistRequestedField `json:"requested_fields,omitempty" bson:"requested_fields,omitempty"`
 	RejectionReason string                `json:"rejection_reason,omitempty" bson:"rejection_reason,omitempty"`
 	FileURL         string                `json:"file_url,omitempty" bson:"file_url,omitempty"`
 	StorageKey      string                `json:"storage_key,omitempty" bson:"storage_key,omitempty"`
@@ -938,6 +941,13 @@ type ChecklistItem struct {
 	ReviewedAt      *time.Time            `json:"reviewed_at,omitempty" bson:"reviewed_at,omitempty"`
 	Solicited       bool                  `json:"solicited" bson:"solicited"`
 	SolicitedAt     *time.Time            `json:"solicited_at,omitempty" bson:"solicited_at,omitempty"`
+}
+
+type ChecklistRequestedField struct {
+	Key      string `json:"key" bson:"key"`
+	Label    string `json:"label" bson:"label"`
+	Type     string `json:"type" bson:"type"`
+	Required bool   `json:"required" bson:"required"`
 }
 
 // InitChecklist replaces the entire checklist (used when applying a template).
@@ -1070,15 +1080,18 @@ func (d *Deal) PopulateChecklistStats() {
 
 // SolicitChecklistItem marks an item as solicited (requested from client).
 func (d *Deal) SolicitChecklistItem(itemID string) {
-	d.SolicitChecklistItemScoped(itemID, "")
+	d.SolicitChecklistItemScoped(itemID, "", nil)
 }
 
-func (d *Deal) SolicitChecklistItemScoped(itemID string, partyID string) {
+func (d *Deal) SolicitChecklistItemScoped(itemID string, partyID string, requestedFields []ChecklistRequestedField) {
 	now := time.Now()
 	for i, item := range d.Checklist {
 		if item.ID == itemID {
 			if partyID != "" {
 				d.Checklist[i].PartyID = partyID
+			}
+			if requestedFields != nil {
+				d.Checklist[i].RequestedFields = requestedFields
 			}
 			d.Checklist[i].Solicited = true
 			d.Checklist[i].SolicitedAt = &now
