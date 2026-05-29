@@ -504,7 +504,7 @@ export function CaptacaoWizard({ open, onClose, initialOwnerLeadId }: CaptacaoWi
         </div>
       )}
     >
-      <form onSubmit={form.handleSubmit(onSubmit)} className="flex flex-col h-full">
+      <form onSubmit={form.handleSubmit(onSubmit)} className="flex flex-col flex-1 min-h-0">
         {/* Stepper */}
         <div className="flex-none px-6 pt-4 pb-2 border-b border-border bg-muted/40">
           <div className="flex items-center gap-1.5">
@@ -533,7 +533,7 @@ export function CaptacaoWizard({ open, onClose, initialOwnerLeadId }: CaptacaoWi
         </div>
 
         {/* Body — scrollable */}
-        <div className="flex-1 overflow-y-auto px-6 py-5 space-y-5">
+        <div className="flex-1 min-h-0 overflow-y-auto px-6 py-5 space-y-5">
           {step === 1 && (
             <section className="space-y-3">
               <SectionTitle icon={Briefcase} title="Origem do imóvel" subtitle="Você está captando um imóvel novo ou anexando proprietário a um já cadastrado?" />
