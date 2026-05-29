@@ -6,6 +6,7 @@ import (
 	"log"
 	"time"
 
+	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/toca-financial/internal/domain/transaction"
 	repository "github.com/oginoino/toca/toca-financial/internal/repositories"
 )
@@ -79,7 +80,7 @@ func (h *CrossCompanyHandler) Handle(ctx context.Context, in ContractFinancialsI
 	ownerPct, _ := pf.EffectiveCommissionModel()
 
 	var firstErr error
-	if err := h.writeOwnerShare(ctx, p.ContractID, p.DealID, ownerTenant, commissionAmount, ownerPct); err != nil {
+	if err := h.writeOwnerShare(ctx, in.EventID, p.ContractID, p.DealID, ownerTenant, commissionAmount, ownerPct); err != nil {
 		firstErr = err
 	}
 	if pf.IsFranchise() && h.partnerRoyaltyService != nil {
@@ -94,7 +95,7 @@ func (h *CrossCompanyHandler) Handle(ctx context.Context, in ContractFinancialsI
 	return nil
 }
 
-func (h *CrossCompanyHandler) writeOwnerShare(ctx context.Context, contractID, dealID, ownerTenant string, commissionAmount, ownerPct float64) error {
+func (h *CrossCompanyHandler) writeOwnerShare(ctx context.Context, eventID, contractID, dealID, ownerTenant string, commissionAmount, ownerPct float64) error {
 	if h.txService == nil {
 		return nil
 	}
@@ -105,7 +106,8 @@ func (h *CrossCompanyHandler) writeOwnerShare(ctx context.Context, contractID, d
 	desc := fmt.Sprintf("Comissão parceria (empresa captadora — %.1f%%)", ownerPct)
 	tx := transaction.New(contractID, transaction.TypeComissao, desc, ownerShare, time.Now(), ownerTenant)
 	tx.Category = "Comissão Parceria"
-	if err := h.txService.Create(ctx, tx); err != nil {
+	sourceEventID := events.DeriveNotificationID(eventID, "cross_company_owner_share", contractID, dealID, ownerTenant)
+	if err := h.txService.CreateWithSourceEventID(ctx, sourceEventID, tx); err != nil {
 		log.Printf("[WARN] cross-company: failed to record owner-company commission share for deal %s tenant %s: %v", dealID, ownerTenant, err)
 		return err
 	}
@@ -128,7 +130,8 @@ func (h *CrossCompanyHandler) writeFranchiseRoyalty(ctx context.Context, in Cont
 	if pf.RoyaltyPercentage <= 0 || base <= 0 {
 		return nil
 	}
-	if _, err := h.partnerRoyaltyService.Create(ctx, pf.ID, p.DealID, p.ContractID, p.TenantID, ownerTenant, base, pf.RoyaltyPercentage); err != nil {
+	sourceEventID := events.DeriveNotificationID(in.EventID, "partner_royalty", pf.ID, p.DealID, p.ContractID, p.TenantID, ownerTenant)
+	if _, err := h.partnerRoyaltyService.CreateFromEvent(ctx, sourceEventID, pf.ID, p.DealID, p.ContractID, p.TenantID, ownerTenant, base, pf.RoyaltyPercentage); err != nil {
 		log.Printf("[WARN] cross-company: failed to record franchise royalty for deal %s partnership %s: %v", p.DealID, pf.ID, err)
 		return err
 	}

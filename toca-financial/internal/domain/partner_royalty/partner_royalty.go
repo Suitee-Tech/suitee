@@ -35,6 +35,7 @@ type PartnerRoyalty struct {
 	Amount        float64    `json:"amount" bson:"amount"`
 	Currency      string     `json:"currency" bson:"currency"`
 	Status        Status     `json:"status" bson:"status"`
+	SourceEventID string     `json:"source_event_id,omitempty"`
 	CreatedAt     time.Time  `json:"created_at" bson:"created_at"`
 	UpdatedAt     time.Time  `json:"updated_at" bson:"updated_at"`
 	PaidAt        *time.Time `json:"paid_at,omitempty" bson:"paid_at,omitempty"`

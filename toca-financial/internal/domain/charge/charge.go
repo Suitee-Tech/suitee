@@ -65,6 +65,7 @@ type Charge struct {
 	// uses the count + last timestamp to badge the row and warn operators
 	// before triggering duplicates within a short window.
 	RemindersSent []ReminderEntry `json:"reminders_sent,omitempty"`
+	AppliedEventIDs []string `json:"applied_event_ids,omitempty"`
 	// SourceEventID is a deterministic identifier for the upstream event
 	// that produced this charge — set by handlers that consume cross-service
 	// events (maintenance.requested, inspection.deductions_recorded, etc.).

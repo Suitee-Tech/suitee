@@ -67,7 +67,7 @@ func NewMaintenanceCompletedEventHandler(chargeService *ChargeService, chargeRep
 		case charge.StatusPaid:
 			return creditViaTransaction(ctx, txService, payload, -diff)
 		case charge.StatusPending, charge.StatusOverdue, charge.StatusPartiallyPaid:
-			return applyDiscount(ctx, chargeRepo, original, -diff)
+			return applyDiscount(ctx, chargeRepo, original, payload.TicketID, -diff)
 		default:
 			// CANCELLED ou estado desconhecido — apenas registra e ack.
 			log.Printf("[INFO] maintenance.completed: original charge=%s in status=%s, skipping credit", original.ID, original.Status)
@@ -123,9 +123,17 @@ func createDiffCharge(ctx context.Context, chargeService *ChargeService, p contr
 	return nil
 }
 
-func applyDiscount(ctx context.Context, chargeRepo charge.RepositoryInterface, c *charge.Charge, amount float64) error {
-	// Acumula com qualquer desconto preexistente — handler é idempotente:
-	// na reentrega, original já foi descontado e o diff vira ~0 acima.
+func applyDiscount(ctx context.Context, chargeRepo charge.RepositoryInterface, c *charge.Charge, ticketID string, amount float64) error {
+	if c == nil || amount <= 0 {
+		return nil
+	}
+	discountEventID := events.DeriveNotificationID(ticketID, "maintenance.completed.discount")
+	for _, seen := range c.AppliedEventIDs {
+		if seen == discountEventID {
+			return nil
+		}
+	}
+	c.AppliedEventIDs = append(c.AppliedEventIDs, discountEventID)
 	c.Discount = valueobjects.NewMoneyFromFloat(c.Discount.Float() + amount)
 	c.CalculateTotal()
 	if err := chargeRepo.Update(ctx, c); err != nil {
@@ -142,7 +150,8 @@ func creditViaTransaction(ctx context.Context, txService *TransactionService, p 
 	desc := fmt.Sprintf("Acerto manutenção (crédito): %s (#%s)", p.Category, p.TicketID)
 	tx := transaction.New(p.ContractID, transaction.TypeReceita, desc, amount, time.Now(), p.TenantID)
 	tx.Category = "Manutenção"
-	if err := txService.Create(ctx, tx); err != nil {
+	sourceEventID := events.DeriveNotificationID(p.TicketID, "maintenance.completed.credit")
+	if err := txService.CreateWithSourceEventID(ctx, sourceEventID, tx); err != nil {
 		return fmt.Errorf("create credit transaction for ticket %s: %w", p.TicketID, err)
 	}
 	return nil

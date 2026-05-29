@@ -87,6 +87,7 @@ type PayoutOrder struct {
 	Status           Status           `json:"status"`
 	SettlementMethod SettlementMethod `json:"settlement_method,omitempty"`
 	ExternalID       string           `json:"external_id,omitempty"`
+	SourceEventID    string           `json:"source_event_id,omitempty"`
 	ProofURL         string           `json:"proof_url,omitempty"`
 	ProofFilename    string           `json:"proof_filename,omitempty"`
 	GroupID          string           `json:"group_id,omitempty"`
