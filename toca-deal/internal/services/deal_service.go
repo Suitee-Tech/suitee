@@ -1491,6 +1491,31 @@ func (s *DealService) CreateMyDealAppointment(ctx context.Context, accountID, em
 		return nil, errors.New("date, time and end_time are required")
 	}
 
+	normalizeAppointmentType := func(raw string) string {
+		v := strings.TrimSpace(raw)
+		if v == "" {
+			return ""
+		}
+		switch strings.ToUpper(v) {
+		case "VISIT", "VISITA":
+			return "Visita"
+		case "MEETING", "REUNIAO", "REUNIÃO":
+			return "Reuniao"
+		case "INSPECTION", "VISTORIA":
+			return "Vistoria"
+		case "SIGNATURE", "ASSINATURA":
+			return "Assinatura"
+		case "CALL", "LIGACAO", "LIGAÇÃO":
+			return "Ligacao"
+		case "REMINDER", "LEMBRETE":
+			return "Lembrete"
+		case "OTHER", "OUTRO":
+			return "Outro"
+		default:
+			return v
+		}
+	}
+
 	tenantID, err := domain.NewTenantID(foundDeal.TenantID)
 	if err != nil {
 		return nil, fmt.Errorf("deal %s has invalid tenant_id: %w", foundDeal.ID, err)
@@ -1502,13 +1527,15 @@ func (s *DealService) CreateMyDealAppointment(ctx context.Context, accountID, em
 		Date:              strings.TrimSpace(req.Date),
 		Time:              strings.TrimSpace(req.Time),
 		EndTime:           strings.TrimSpace(req.EndTime),
-		Type:              strings.TrimSpace(req.Type),
+		Type:              normalizeAppointmentType(req.Type),
 		Priority:          "Media",
 		Client:            strings.TrimSpace(name),
+		LeadID:            foundDeal.CustomerID,
 		CustomerAccountID: accountID,
 		DealID:            foundDeal.ID,
 		PropertyID:        foundDeal.PropertyID,
 		Agent:             "Portal",
+		AgentID:           foundDeal.BrokerID,
 		Status:            "Agendado",
 		Description:       strings.TrimSpace(req.Description),
 	}
@@ -1536,6 +1563,7 @@ func (s *DealService) CreateMyDealAppointment(ctx context.Context, accountID, em
 			Date:              clientReq.Date,
 			PropertyID:        foundDeal.PropertyID,
 			CustomerAccountID: accountID,
+			BrokerID:          foundDeal.BrokerID,
 			Timestamp:         time.Now(),
 		}
 		if err := s.eventBus.PublishReliable(ctx, evt); err != nil {
@@ -3475,6 +3503,7 @@ type ClientAppointmentRequestedEvent struct {
 	Date              string    `json:"date"`
 	PropertyID        string    `json:"property_id"`
 	CustomerAccountID string    `json:"customer_account_id"`
+	BrokerID          string    `json:"broker_id"`
 	Timestamp         time.Time `json:"timestamp"`
 }
 
