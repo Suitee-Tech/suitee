@@ -426,20 +426,20 @@ func (b *RabbitMQEventBus) setupSubscription(queueName string, eventName string,
 			// Postgres implementation needed here for deduplication
 			if msgID != "" && b.pgDB != nil {
 				query := `
-					INSERT INTO events.processed_events (message_id) 
-					VALUES ($1) 
-					ON CONFLICT (message_id) DO NOTHING
+					INSERT INTO events.processed_events (consumer, message_id)
+					VALUES ($1, $2)
+					ON CONFLICT (consumer, message_id) DO NOTHING
 				`
-				res, err := b.pgDB.ExecContext(context.Background(), query, msgID)
+				res, err := b.pgDB.ExecContext(context.Background(), query, queueName, msgID)
 				if err != nil {
-					log.Printf("Error checking deduplication for event %s (ID: %s): %v", eventName, msgID, err)
+					log.Printf("Error checking deduplication for event %s (consumer=%s, ID: %s): %v", eventName, queueName, msgID, err)
 					_ = d.Nack(false, true) // Requeue to try again
 					continue
 				}
 
 				rowsAffected, _ := res.RowsAffected()
 				if rowsAffected == 0 {
-					log.Printf("Event %s (ID: %s) already processed, skipping", eventName, msgID)
+					log.Printf("Event %s (consumer=%s, ID: %s) already processed, skipping", eventName, queueName, msgID)
 					_ = d.Ack(false)
 					continue
 				}
