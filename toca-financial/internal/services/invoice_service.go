@@ -101,6 +101,7 @@ func (s *InvoiceService) Pay(ctx context.Context, tenantID, id string) (*invoice
 			paidAt = inv.PaidAt.UTC().Format(time.RFC3339)
 		}
 		evt := contracts.InvoicePaidEvent{
+			EventIDVal: events.DeriveNotificationID("invoice.paid", inv.TenantID, inv.ID),
 			Data: contracts.InvoicePaidEventPayload{
 				InvoiceID:   inv.ID,
 				TenantID:    inv.TenantID,

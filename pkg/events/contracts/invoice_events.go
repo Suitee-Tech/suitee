@@ -8,6 +8,7 @@ import (
 
 type InvoicePaidEventPayload struct {
 	InvoiceID   string  `json:"invoice_id"`
+	ChargeID    string  `json:"charge_id,omitempty"`
 	TenantID    string  `json:"tenant_id"`
 	ReferenceID string  `json:"reference_id"`
 	Type        string  `json:"type"`

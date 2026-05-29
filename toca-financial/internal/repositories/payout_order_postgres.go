@@ -24,6 +24,19 @@ func NewPayoutOrderPostgresRepository(db *database.PostgresDB) payout_order.Repo
 func (r *payoutOrderPostgresRepository) Create(ctx context.Context, order *payout_order.PayoutOrder) error {
 	order.CreatedAt = time.Now()
 	metadata, _ := json.Marshal(order)
+	if order.SourceEventID != "" {
+		query := `INSERT INTO financial.payout_orders (id, tenant_id, metadata) VALUES ($1, $2, $3)
+		          ON CONFLICT ON CONSTRAINT uq_finance_payout_orders_source_event_id DO NOTHING
+		          RETURNING created_at`
+		row := r.db.QueryRowContext(ctx, query, order.ID, order.TenantID, string(metadata))
+		if err := row.Scan(&order.CreatedAt); err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				return payout_order.ErrPayoutOrderAlreadyExists
+			}
+			return err
+		}
+		return nil
+	}
 	query := `INSERT INTO financial.payout_orders (id, tenant_id, metadata) VALUES ($1, $2, $3) RETURNING created_at`
 	return r.db.QueryRowContext(ctx, query, order.ID, order.TenantID, string(metadata)).Scan(&order.CreatedAt)
 }
@@ -39,6 +52,30 @@ func (r *payoutOrderPostgresRepository) GetByID(ctx context.Context, tenantID, i
 			return nil, nil
 		}
 		return nil, fmt.Errorf("payout_order not found: %w", err)
+	}
+	var p payout_order.PayoutOrder
+	if err := json.Unmarshal(metadata, &p); err != nil {
+		return nil, err
+	}
+	return &p, nil
+}
+
+func (r *payoutOrderPostgresRepository) GetBySourceEventID(ctx context.Context, tenantID, sourceEventID string) (*payout_order.PayoutOrder, error) {
+	if tenantID == "" || sourceEventID == "" {
+		return nil, nil
+	}
+	var metadata []byte
+	err := r.db.QueryRowContext(
+		ctx,
+		"SELECT metadata FROM financial.payout_orders WHERE tenant_id = $1 AND (metadata->>'source_event_id') = $2 AND deleted_at IS NULL LIMIT 1",
+		tenantID,
+		sourceEventID,
+	).Scan(&metadata)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("payout_order lookup by source_event_id failed: %w", err)
 	}
 	var p payout_order.PayoutOrder
 	if err := json.Unmarshal(metadata, &p); err != nil {

@@ -14,6 +14,7 @@ import (
 // once at the entry point and the dates are normalised so each handler
 // can stay focused on its own write side-effects.
 type ContractFinancialsInput struct {
+	EventID   string
 	Payload   *contracts.ContractSignedEventPayload
 	StartDate time.Time
 	EndDate   time.Time

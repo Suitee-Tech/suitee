@@ -7,6 +7,7 @@ import (
 	"math"
 	"time"
 
+	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/toca-financial/internal/domain/charge"
 	"github.com/oginoino/toca/toca-financial/internal/domain/rental_charge_config"
 	"github.com/oginoino/toca/toca-financial/internal/domain/sale_billing_plan"
@@ -165,8 +166,15 @@ func (h *ChargeIssuanceHandler) issueSaleCharges(ctx context.Context, in Contrac
 		desc = "Parcela Inicial / Sinal"
 	}
 	refMonth := time.Now().Format("2006-01")
-	if _, err := h.chargeService.CreateWithRefs(
-		ctx, p.ContractID, p.DealID, p.CustomerID, p.CustomerID, p.OwnerID, p.PropertyID, p.TenantID,
+	sourceEventSeed := in.EventID
+	if sourceEventSeed == "" {
+		sourceEventSeed = events.DeriveNotificationID(p.TenantID, p.ContractID, "contract.signed")
+	}
+	sourceEventID := events.DeriveNotificationID(sourceEventSeed, "charge_issuance_legacy", p.ContractID, string(chargeType), refMonth)
+	if _, err := h.chargeService.CreateWithSourceEventID(
+		ctx, sourceEventID,
+		p.ContractID, p.DealID, p.CustomerID,
+		p.CustomerID, p.OwnerID, p.PropertyID, p.TenantID,
 		chargeType, desc, refMonth, p.Value, dueDate,
 	); err != nil {
 		return fmt.Errorf("failed to create charge: %v", err)

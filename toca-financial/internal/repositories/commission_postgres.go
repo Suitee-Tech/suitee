@@ -2,7 +2,9 @@ package repositories
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
 
@@ -24,6 +26,19 @@ func NewCommissionPostgresRepository(db *database.PostgresDB) *commissionPostgre
 func (r *commissionPostgresRepository) Create(ctx context.Context, c *commission.Commission) error {
 	c.CreatedAt = time.Now()
 	metadata, _ := json.Marshal(c)
+	if c.SourceEventID != "" {
+		query := `INSERT INTO financial.commissions (id, tenant_id, metadata) VALUES ($1, $2, $3)
+		          ON CONFLICT ON CONSTRAINT uq_finance_commissions_source_event_id DO NOTHING
+		          RETURNING created_at`
+		row := r.db.QueryRowContext(ctx, query, c.ID, c.TenantID, string(metadata))
+		if err := row.Scan(&c.CreatedAt); err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				return commission.ErrCommissionAlreadyExists
+			}
+			return err
+		}
+		return nil
+	}
 	query := `INSERT INTO financial.commissions (id, tenant_id, metadata) VALUES ($1, $2, $3) RETURNING created_at`
 	return r.db.QueryRowContext(ctx, query, c.ID, c.TenantID, string(metadata)).Scan(&c.CreatedAt)
 }
@@ -33,6 +48,28 @@ func (r *commissionPostgresRepository) GetByID(ctx context.Context, tenantID, id
 	err := r.db.QueryRowContext(ctx, "SELECT metadata FROM financial.commissions WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL", id, tenantID).Scan(&metadata)
 	if err != nil {
 		return nil, fmt.Errorf("commission not found: %w", err)
+	}
+	var c commission.Commission
+	_ = json.Unmarshal(metadata, &c)
+	return &c, nil
+}
+
+func (r *commissionPostgresRepository) GetBySourceEventID(ctx context.Context, tenantID, sourceEventID string) (*commission.Commission, error) {
+	if tenantID == "" || sourceEventID == "" {
+		return nil, nil
+	}
+	var metadata []byte
+	err := r.db.QueryRowContext(
+		ctx,
+		"SELECT metadata FROM financial.commissions WHERE tenant_id = $1 AND (metadata->>'source_event_id') = $2 AND deleted_at IS NULL LIMIT 1",
+		tenantID,
+		sourceEventID,
+	).Scan(&metadata)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("commission lookup by source_event_id failed: %w", err)
 	}
 	var c commission.Commission
 	_ = json.Unmarshal(metadata, &c)

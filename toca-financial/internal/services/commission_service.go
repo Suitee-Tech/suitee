@@ -13,6 +13,7 @@ import (
 type CommissionRepository interface {
 	Create(ctx context.Context, c *commission.Commission) error
 	GetByID(ctx context.Context, tenantID, id string) (*commission.Commission, error)
+	GetBySourceEventID(ctx context.Context, tenantID, sourceEventID string) (*commission.Commission, error)
 	List(ctx context.Context, tenantID string, limit, offset int64) ([]*commission.Commission, int64, error)
 	UpdateStatus(ctx context.Context, tenantID, id string, status commission.Status) error
 	UpdateStatusByDealID(ctx context.Context, tenantID, dealID string, status commission.Status) error
@@ -69,6 +70,38 @@ func (s *CommissionService) CreateWithRole(ctx context.Context, dealID, brokerID
 			"role":        role,
 			"percentage":  percentage,
 			"amount":      amount,
+		},
+	})
+	return c, nil
+}
+
+func (s *CommissionService) CreateWithRoleFromEvent(ctx context.Context, sourceEventID, dealID, brokerID, contractID, role string, percentage, amount float64, tenantID string) (*commission.Commission, error) {
+	c := commission.NewWithRole(dealID, brokerID, contractID, role, percentage, amount, tenantID)
+	c.SourceEventID = strings.TrimSpace(sourceEventID)
+	if err := s.repo.Create(ctx, c); err != nil {
+		if errors.Is(err, commission.ErrCommissionAlreadyExists) && c.SourceEventID != "" {
+			existing, gerr := s.repo.GetBySourceEventID(ctx, tenantID, c.SourceEventID)
+			if gerr != nil {
+				return nil, gerr
+			}
+			if existing != nil {
+				return existing, nil
+			}
+		}
+		return nil, err
+	}
+	audit.Record(ctx, audit.Entry{
+		Action:     "create",
+		EntityType: "Commission",
+		EntityID:   c.ID,
+		After: map[string]any{
+			"deal_id":        dealID,
+			"broker_id":      brokerID,
+			"contract_id":    contractID,
+			"role":           role,
+			"percentage":     percentage,
+			"amount":         amount,
+			"source_event_id": c.SourceEventID,
 		},
 	})
 	return c, nil

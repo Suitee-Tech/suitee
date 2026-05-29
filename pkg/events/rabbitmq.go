@@ -2,7 +2,9 @@ package events
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"sync"
@@ -423,24 +425,22 @@ func (b *RabbitMQEventBus) setupSubscription(queueName string, eventName string,
 		for d := range msgs {
 			msgID := d.MessageId
 
-			// Postgres implementation needed here for deduplication
 			if msgID != "" && b.pgDB != nil {
-				query := `
-					INSERT INTO events.processed_events (consumer, message_id)
-					VALUES ($1, $2)
-					ON CONFLICT (consumer, message_id) DO NOTHING
-				`
-				res, err := b.pgDB.ExecContext(context.Background(), query, queueName, msgID)
-				if err != nil {
-					log.Printf("Error checking deduplication for event %s (consumer=%s, ID: %s): %v", eventName, queueName, msgID, err)
-					_ = d.Nack(false, true) // Requeue to try again
-					continue
-				}
-
-				rowsAffected, _ := res.RowsAffected()
-				if rowsAffected == 0 {
+				var exists int
+				err := b.pgDB.QueryRowContext(
+					context.Background(),
+					"SELECT 1 FROM events.processed_events WHERE consumer = $1 AND message_id = $2",
+					queueName,
+					msgID,
+				).Scan(&exists)
+				if err == nil {
 					log.Printf("Event %s (consumer=%s, ID: %s) already processed, skipping", eventName, queueName, msgID)
 					_ = d.Ack(false)
+					continue
+				}
+				if err != nil && !errors.Is(err, sql.ErrNoRows) {
+					log.Printf("Error checking processed event %s (consumer=%s, ID: %s): %v", eventName, queueName, msgID, err)
+					_ = d.Nack(false, true)
 					continue
 				}
 			}
@@ -477,7 +477,25 @@ func (b *RabbitMQEventBus) setupSubscription(queueName string, eventName string,
 				continue
 			}
 
-			// Acknowledge successful processing
+			if msgID != "" && b.pgDB != nil {
+				res, err := b.pgDB.ExecContext(
+					context.Background(),
+					"INSERT INTO events.processed_events (consumer, message_id) VALUES ($1, $2) ON CONFLICT (consumer, message_id) DO NOTHING",
+					queueName,
+					msgID,
+				)
+				if err != nil {
+					log.Printf("Error recording processed event %s (consumer=%s, ID: %s): %v", eventName, queueName, msgID, err)
+					_ = d.Nack(false, true)
+					continue
+				}
+				rowsAffected, _ := res.RowsAffected()
+				if rowsAffected == 0 {
+					_ = d.Ack(false)
+					continue
+				}
+			}
+
 			_ = d.Ack(false)
 		}
 	}()

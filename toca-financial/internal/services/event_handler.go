@@ -161,6 +161,7 @@ func parseContractSignedEvent(event events.Event) (ContractFinancialsInput, erro
 	}
 
 	return ContractFinancialsInput{
+		EventID:   event.EventID(),
 		Payload:   payload,
 		StartDate: startDate,
 		EndDate:   endDate,
@@ -359,6 +360,9 @@ func NewInvoicePaidEventHandler(commService *CommissionService, payoutOrchestrat
 		tenantID := getString(payloadMap, "tenant_id")
 		referenceID := getString(payloadMap, "reference_id")
 		chargeID := getString(payloadMap, "charge_id")
+		if chargeID == "" {
+			chargeID = getString(payloadMap, "invoice_id")
+		}
 		if tenantID == "" {
 			return nil
 		}

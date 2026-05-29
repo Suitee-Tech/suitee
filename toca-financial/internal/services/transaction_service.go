@@ -2,7 +2,9 @@ package services
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/oginoino/toca/toca-financial/internal/domain/transaction"
 )
@@ -20,6 +22,17 @@ func (s *TransactionService) Create(ctx context.Context, t *transaction.Transact
 		return fmt.Errorf("contract_id is required")
 	}
 	return s.repo.Create(ctx, t)
+}
+
+func (s *TransactionService) CreateWithSourceEventID(ctx context.Context, sourceEventID string, t *transaction.Transaction) error {
+	if strings.TrimSpace(sourceEventID) != "" && t != nil {
+		t.SourceEventID = sourceEventID
+	}
+	err := s.Create(ctx, t)
+	if errors.Is(err, transaction.ErrTransactionAlreadyExists) {
+		return nil
+	}
+	return err
 }
 
 func (s *TransactionService) GetByID(ctx context.Context, id string) (*transaction.Transaction, error) {

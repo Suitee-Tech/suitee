@@ -38,6 +38,9 @@ func (m *mockPartnerRoyaltyRepo) Create(_ context.Context, pr *partner_royalty.P
 func (m *mockPartnerRoyaltyRepo) GetByID(_ context.Context, _, _ string) (*partner_royalty.PartnerRoyalty, error) {
 	return nil, nil
 }
+func (m *mockPartnerRoyaltyRepo) GetBySourceEventID(_ context.Context, _, _ string) (*partner_royalty.PartnerRoyalty, error) {
+	return nil, nil
+}
 func (m *mockPartnerRoyaltyRepo) List(_ context.Context, _ string, _, _ int64) ([]*partner_royalty.PartnerRoyalty, int64, error) {
 	return nil, 0, nil
 }
