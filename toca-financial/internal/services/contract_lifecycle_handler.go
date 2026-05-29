@@ -79,7 +79,8 @@ func NewContractTerminatedEventHandler(
 			if reason != "" {
 				desc = desc + " — " + reason
 			}
-			if _, err := chargeService.CreateWithRefs(ctx, contractID, dealID, customerID, customerID, ownerID, propertyID, tenantID, charge.TypeOther, desc, ref, fee, due); err != nil {
+			sourceEventID := events.DeriveNotificationID(event.EventID(), "contract.terminated", contractID, "early_termination_fee")
+			if _, err := chargeService.CreateWithSourceEventID(ctx, sourceEventID, contractID, dealID, customerID, customerID, ownerID, propertyID, tenantID, charge.TypeOther, desc, ref, fee, due); err != nil {
 				log.Printf("[WARN] contract.terminated: early termination fee charge failed: %v", err)
 			}
 		}
@@ -100,7 +101,8 @@ func NewContractTerminatedEventHandler(
 				parts = append(parts, fmt.Sprintf("devolução R$ %.2f", net))
 			}
 			desc := strings.Join(parts, " — ")
-			if err := createTerminationTransaction(ctx, txService, contractID, tenantID, desc, math.Abs(net)); err != nil {
+			sourceEventID := events.DeriveNotificationID(event.EventID(), "contract.terminated", contractID, "security_deposit_settlement")
+			if err := createTerminationTransaction(ctx, txService, sourceEventID, contractID, tenantID, desc, math.Abs(net)); err != nil {
 				log.Printf("[WARN] contract.terminated: deposit acerto failed: %v", err)
 			}
 		}
@@ -158,13 +160,13 @@ func NewContractReadjustedEventHandler(rentalConfigService *RentalChargeConfigSe
 // createTerminationTransaction registra um lançamento de caução como Transaction
 // (categoria "Caução") para o acerto contábil. value é o módulo do valor a
 // devolver — o tipo é "despesa" do ponto de vista da administradora.
-func createTerminationTransaction(ctx context.Context, txService *TransactionService, contractID, tenantID, description string, value float64) error {
+func createTerminationTransaction(ctx context.Context, txService *TransactionService, sourceEventID, contractID, tenantID, description string, value float64) error {
 	if value <= 0 {
 		return nil
 	}
 	tx := transaction.New(contractID, transaction.TypeDespesa, description, value, time.Now(), tenantID)
 	tx.Category = "Caução"
-	return txService.Create(ctx, tx)
+	return txService.CreateWithSourceEventID(ctx, sourceEventID, tx)
 }
 
 // cancelFutureCharges marca como CANCELLED todas as charges PENDING/OVERDUE

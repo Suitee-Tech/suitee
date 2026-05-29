@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/oginoino/toca/pkg/audit"
+	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/toca-financial/internal/domain/commission"
 	"github.com/oginoino/toca/toca-financial/internal/domain/transaction"
 )
@@ -58,7 +59,7 @@ func (h *BrokerCommissionHandler) Handle(ctx context.Context, in ContractFinanci
 	isSale := isSaleDealType(p.Type)
 
 	if len(p.BrokerParticipations) == 0 {
-		if err := h.emitFallbackLedger(ctx, p.ContractID, p.TenantID, p.CommissionPct, commissionAmount); err != nil {
+		if err := h.emitFallbackLedger(ctx, in.EventID, p.ContractID, p.TenantID, p.CommissionPct, commissionAmount); err != nil {
 			return err
 		}
 		if isSale && h.commissionService != nil {
@@ -68,7 +69,7 @@ func (h *BrokerCommissionHandler) Handle(ctx context.Context, in ContractFinanci
 	}
 
 	shares := h.resolveShares(ctx, in, commissionAmount)
-	if err := h.emitLedgerForShares(ctx, p.ContractID, p.TenantID, shares); err != nil {
+	if err := h.emitLedgerForShares(ctx, in.EventID, p.ContractID, p.TenantID, shares); err != nil {
 		return err
 	}
 	if isSale && h.commissionService != nil {
@@ -98,12 +99,13 @@ func (h *BrokerCommissionHandler) resolveShares(ctx context.Context, in Contract
 
 // emitLedgerForShares writes one Transaction.TypeComissao row per
 // broker share. Fail-fast: a missing ledger row corrupts the report.
-func (h *BrokerCommissionHandler) emitLedgerForShares(ctx context.Context, contractID, tenantID string, shares []brokerCommissionShare) error {
+func (h *BrokerCommissionHandler) emitLedgerForShares(ctx context.Context, eventID, contractID, tenantID string, shares []brokerCommissionShare) error {
 	for _, share := range shares {
 		desc := fmt.Sprintf("Comissão - %s (%.1f%%)", share.Role, share.Percentage)
 		tx := transaction.New(contractID, transaction.TypeComissao, desc, share.Amount, time.Now(), tenantID)
 		tx.Category = "Comissão"
-		if err := h.txService.Create(ctx, tx); err != nil {
+		sourceEventID := events.DeriveNotificationID(eventID, "commission_tx", contractID, share.BrokerID, share.Role)
+		if err := h.txService.CreateWithSourceEventID(ctx, sourceEventID, tx); err != nil {
 			return fmt.Errorf("failed to create commission tx for broker %s: %v", share.BrokerID, err)
 		}
 	}
@@ -113,11 +115,12 @@ func (h *BrokerCommissionHandler) emitLedgerForShares(ctx context.Context, contr
 // emitFallbackLedger writes the catch-all "Comissão Total" Transaction
 // when the payload omits broker_participations. No Commission entity is
 // created (no broker_id to attach a status to).
-func (h *BrokerCommissionHandler) emitFallbackLedger(ctx context.Context, contractID, tenantID string, commissionPct, commissionAmount float64) error {
+func (h *BrokerCommissionHandler) emitFallbackLedger(ctx context.Context, eventID, contractID, tenantID string, commissionPct, commissionAmount float64) error {
 	desc := fmt.Sprintf("Comissão Total (%.1f%%)", commissionPct)
 	tx := transaction.New(contractID, transaction.TypeComissao, desc, commissionAmount, time.Now(), tenantID)
 	tx.Category = "Comissão"
-	if err := h.txService.Create(ctx, tx); err != nil {
+	sourceEventID := events.DeriveNotificationID(eventID, "commission_tx", contractID, "fallback")
+	if err := h.txService.CreateWithSourceEventID(ctx, sourceEventID, tx); err != nil {
 		return fmt.Errorf("failed to create fallback commission tx: %v", err)
 	}
 	return nil
@@ -136,7 +139,8 @@ func (h *BrokerCommissionHandler) persistCommissionEntities(ctx context.Context,
 			log.Printf("[WARN] SALE commission skipped (empty broker_id) for deal %s role=%s", p.DealID, share.Role)
 			continue
 		}
-		c, err := h.commissionService.CreateWithRole(ctx, p.DealID, share.BrokerID, p.ContractID, share.Role, share.Percentage, share.Amount, p.TenantID)
+		sourceEventID := events.DeriveNotificationID(in.EventID, "commission", p.ContractID, share.BrokerID, share.Role)
+		c, err := h.commissionService.CreateWithRoleFromEvent(ctx, sourceEventID, p.DealID, share.BrokerID, p.ContractID, share.Role, share.Percentage, share.Amount, p.TenantID)
 		if err != nil {
 			log.Printf("[WARN] failed to persist Commission for broker %s deal %s: %v", share.BrokerID, p.DealID, err)
 			if firstErr == nil {

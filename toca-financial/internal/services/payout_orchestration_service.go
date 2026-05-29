@@ -2,10 +2,13 @@ package services
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"fmt"
 	"math"
 
 	"github.com/oginoino/toca/pkg/clients"
+	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/logger"
 	"github.com/oginoino/toca/toca-financial/internal/domain/charge"
 	"github.com/oginoino/toca/toca-financial/internal/domain/payout_order"
@@ -49,25 +52,13 @@ func (s *PayoutOrchestrationService) OnChargePaid(ctx context.Context, tenantID,
 	}
 	c, err := s.chargeRepo.GetByID(ctx, tenantID, chargeID)
 	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil
+		}
 		return err
 	}
 	if c == nil || c.Status != charge.StatusPaid {
 		return nil
-	}
-	// Skip re-emission: if any non-cancelled payout already exists for
-	// this charge, treat as already orchestrated.
-	existing, _, err := s.repo.List(ctx, tenantID, payout_order.ListFilter{
-		SourceType: string(payout_order.SourceCharge),
-		SourceID:   chargeID,
-		Limit:      1,
-	})
-	if err != nil {
-		return err
-	}
-	for _, e := range existing {
-		if e.Status != payout_order.StatusCancelled {
-			return nil
-		}
 	}
 
 	splits, err := s.computeSplits(ctx, c)
@@ -88,7 +79,11 @@ func (s *PayoutOrchestrationService) OnChargePaid(ctx context.Context, tenantID,
 			"amount_paid":     c.PaidAmount,
 			"split_pct":       sp.Percentage,
 		}
+		order.SourceEventID = events.DeriveNotificationID("payout_order", tenantID, chargeID, string(sp.RecipientType), sp.RecipientID, sp.RecipientLabel)
 		if err := s.repo.Create(ctx, order); err != nil {
+			if errors.Is(err, payout_order.ErrPayoutOrderAlreadyExists) {
+				continue
+			}
 			return fmt.Errorf("payout order persist failed: %w", err)
 		}
 	}

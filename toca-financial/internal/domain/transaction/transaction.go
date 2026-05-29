@@ -40,6 +40,7 @@ type Transaction struct {
 	AdminFee              *float64   `json:"admin_fee,omitempty" bson:"admin_fee,omitempty"`
 	MaintenanceDeductions *float64   `json:"maintenance_deductions,omitempty" bson:"maintenance_deductions,omitempty"`
 	UtilityDeductions     *float64   `json:"utility_deductions,omitempty" bson:"utility_deductions,omitempty"`
+	SourceEventID         string     `json:"source_event_id,omitempty" bson:"source_event_id,omitempty"`
 	TenantID              string     `json:"tenant_id" bson:"tenant_id"`
 	CreatedAt             time.Time  `json:"created_at" bson:"created_at"`
 	UpdatedAt             time.Time  `json:"updated_at" bson:"updated_at"`
