@@ -309,6 +309,18 @@ func (s *LeadService) Create(ctx context.Context, l *lead.Lead) error {
 		}
 		l.Phone = normalized
 	}
+	assignedChannels := []string{}
+	if l.AssignedBrokerID != "" && s.rouletteRepo != nil && l.TenantID != "" {
+		cfgCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+		defer cancel()
+		if cfg, _ := s.rouletteRepo.GetConfig(cfgCtx, l.TenantID); cfg != nil {
+			for _, ch := range cfg.NotifChannels {
+				if ch.Enabled {
+					assignedChannels = append(assignedChannels, ch.Name)
+				}
+			}
+		}
+	}
 	// recordLeadCreatedAudit é fechado por path do método (outbox vs direto).
 	// Mantém o audit fora da TX para não bloquear o commit caso o INSERT em
 	// audit.events demore — Record() é fire-and-forget e a falha é loggada.
@@ -374,20 +386,12 @@ func (s *LeadService) Create(ctx context.Context, l *lead.Lead) error {
 			}
 
 			if l.AssignedBrokerID != "" {
-				channels := []string{}
-				if cfg, _ := s.rouletteRepo.GetConfig(ctx, l.TenantID); cfg != nil {
-					for _, ch := range cfg.NotifChannels {
-						if ch.Enabled {
-							channels = append(channels, ch.Name)
-						}
-					}
-				}
-				if len(channels) > 0 {
+				if len(assignedChannels) > 0 {
 					assignedEvt := LeadAssignedEvent{
 						LeadID:   l.ID,
 						TenantID: l.TenantID,
 						BrokerID: l.AssignedBrokerID,
-						Channels: channels,
+						Channels: assignedChannels,
 					}
 					assignedPayload, err := json.Marshal(assignedEvt.Payload())
 					if err != nil {
