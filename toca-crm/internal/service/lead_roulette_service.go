@@ -680,6 +680,9 @@ func (s *LeadRouletteService) AssignByRoulette(ctx context.Context, l *lead.Lead
 	if l == nil || l.ID == "" || l.TenantID == "" {
 		return false, nil
 	}
+	if strings.TrimSpace(l.AssignedBrokerID) != "" {
+		return false, nil
+	}
 
 	cfg, err := s.rouletteRepo.GetConfig(ctx, l.TenantID)
 	if err != nil {

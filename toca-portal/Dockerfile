@@ -16,6 +16,7 @@ WORKDIR /app/toca-portal
 RUN --mount=type=cache,target=/go/pkg/mod go mod download
 
 # Copy source code
+WORKDIR /app
 COPY pkg/ ./pkg/
 COPY toca-portal/ ./toca-portal/
 
