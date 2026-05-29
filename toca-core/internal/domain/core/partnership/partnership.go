@@ -53,7 +53,7 @@ type FinancialConfig struct {
 	AdminFee          float64 `json:"admin_fee" bson:"admin_fee" validate:"gte=0"`
 	// CommissionSplit is the legacy "X/Y" string. No longer required — kept
 	// only so old rows keep deserialising. Prefer CommissionModel.
-	CommissionSplit string `json:"commission_split,omitempty" bson:"commission_split,omitempty"`
+	CommissionSplit string  `json:"commission_split,omitempty" bson:"commission_split,omitempty"`
 	TransactionFee  float64 `json:"transaction_fee" bson:"transaction_fee" validate:"gte=0"`
 
 	// CommissionModel is the structured cross-company commission split.

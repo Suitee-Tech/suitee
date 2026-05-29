@@ -1,4 +1,4 @@
-package service
+package services
 
 import (
 	"context"
@@ -9,7 +9,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/oginoino/toca-core/internal/domain/core/partnership"
 	"github.com/oginoino/toca-core/internal/domain/core/property"
-	"github.com/oginoino/toca-core/internal/repository"
+	repository "github.com/oginoino/toca-core/internal/repositories"
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/events/contracts"
 )
