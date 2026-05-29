@@ -11,6 +11,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/oginoino/toca/pkg/audit"
 	"github.com/oginoino/toca/pkg/context"
+	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/logger"
 	"github.com/oginoino/toca/pkg/response"
 	"github.com/oginoino/toca/pkg/validation"
@@ -27,6 +28,16 @@ type ChargeHandler struct {
 
 func NewChargeHandler(service *service.ChargeService) *ChargeHandler {
 	return &ChargeHandler{service: service}
+}
+
+func getChargeIdempotencyKey(c *gin.Context) string {
+	if c == nil {
+		return ""
+	}
+	if v := c.GetHeader("Idempotency-Key"); v != "" {
+		return v
+	}
+	return c.GetHeader("X-Idempotency-Key")
 }
 
 // SecurityDepositBalance handles GET /contracts/:id/security-deposit-balance.
@@ -125,7 +136,22 @@ func (h *ChargeHandler) Create(c *gin.Context) {
 		return
 	}
 
-	ch, err := h.service.CreateWithComposition(ctx, req.ContractID, req.DealID, req.LeadID, req.TenantPartyID, req.OwnerID, req.PropertyID, tenantID, req.Type, req.Description, req.ReferenceMonth, req.Amount, req.Discount, req.DueDate, req.LineItems)
+	idempotencyKey := getChargeIdempotencyKey(c)
+	var ch *charge.Charge
+	if idempotencyKey != "" {
+		sourceEventID := events.DeriveNotificationID(
+			idempotencyKey,
+			"charge.create",
+			req.ContractID,
+			string(req.Type),
+			req.ReferenceMonth,
+			strconv.FormatFloat(req.Amount, 'f', 2, 64),
+			req.DueDate.UTC().Format(time.RFC3339),
+		)
+		ch, err = h.service.CreateWithCompositionFromRequest(ctx, sourceEventID, req.ContractID, req.DealID, req.LeadID, req.TenantPartyID, req.OwnerID, req.PropertyID, tenantID, req.Type, req.Description, req.ReferenceMonth, req.Amount, req.Discount, req.DueDate, req.LineItems)
+	} else {
+		ch, err = h.service.CreateWithComposition(ctx, req.ContractID, req.DealID, req.LeadID, req.TenantPartyID, req.OwnerID, req.PropertyID, tenantID, req.Type, req.Description, req.ReferenceMonth, req.Amount, req.Discount, req.DueDate, req.LineItems)
+	}
 	if err != nil {
 		log.Error("failed to create charge", "error", err)
 		response.ValidationError(c, err.Error())

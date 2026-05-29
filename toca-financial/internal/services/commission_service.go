@@ -51,6 +51,38 @@ func (s *CommissionService) Create(ctx context.Context, dealID, brokerID string,
 	return c, nil
 }
 
+func (s *CommissionService) CreateFromRequest(ctx context.Context, sourceEventID, dealID, brokerID string, amount float64, tenantID string) (*commission.Commission, error) {
+	c := commission.New(dealID, brokerID, amount, tenantID)
+	c.SourceEventID = strings.TrimSpace(sourceEventID)
+	if c.SourceEventID == "" {
+		return s.Create(ctx, dealID, brokerID, amount, tenantID)
+	}
+	if err := s.repo.Create(ctx, c); err != nil {
+		if errors.Is(err, commission.ErrCommissionAlreadyExists) {
+			existing, gerr := s.repo.GetBySourceEventID(ctx, tenantID, c.SourceEventID)
+			if gerr != nil {
+				return nil, gerr
+			}
+			if existing != nil {
+				return existing, nil
+			}
+		}
+		return nil, err
+	}
+	audit.Record(ctx, audit.Entry{
+		Action:     "create",
+		EntityType: "Commission",
+		EntityID:   c.ID,
+		After: map[string]any{
+			"deal_id":        dealID,
+			"broker_id":      brokerID,
+			"amount":         amount,
+			"source_event_id": c.SourceEventID,
+		},
+	})
+	return c, nil
+}
+
 // CreateWithRole é o construtor preferido pelo event_handler — já carrega
 // role, percentage e contract_id, e calcula NetAmount via RecomputeNet
 // (sem deductions iniciais NetAmount == GrossAmount == amount).
