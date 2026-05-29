@@ -149,7 +149,7 @@ func (h *LeadHandler) Create(c *gin.Context) {
 		return
 	}
 
-	if h.rouletteService != nil {
+	if h.rouletteService != nil && strings.TrimSpace(l.AssignedBrokerID) == "" {
 		_, _ = h.rouletteService.AssignByRoulette(c.Request.Context(), l, "")
 	}
 
