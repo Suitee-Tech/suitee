@@ -126,6 +126,28 @@ func (s *TransferService) Create(ctx context.Context, contractID, ownerID, prope
 	return t, nil
 }
 
+func (s *TransferService) CreateIdempotent(ctx context.Context, contractID, ownerID, propertyID, tenantID, referenceMonth string, grossRent, adminFeePercent, maintenanceDeductions, otherDeductions float64, deductionDetails []transfer.Deduction, notes string) (*transfer.OwnerTransfer, error) {
+	existing, err := s.repo.GetByContractMonth(ctx, tenantID, contractID, referenceMonth)
+	if err != nil {
+		return nil, err
+	}
+	if existing != nil {
+		return existing, nil
+	}
+	t, err := s.Create(ctx, contractID, ownerID, propertyID, tenantID, referenceMonth, grossRent, adminFeePercent, maintenanceDeductions, otherDeductions, deductionDetails, notes)
+	if err != nil {
+		if errors.Is(err, transfer.ErrTransferAlreadyExists) {
+			again, gerr := s.repo.GetByContractMonth(ctx, tenantID, contractID, referenceMonth)
+			if gerr != nil {
+				return nil, gerr
+			}
+			return again, nil
+		}
+		return nil, err
+	}
+	return t, nil
+}
+
 func (s *TransferService) GetByID(ctx context.Context, tenantID, id string) (*transfer.OwnerTransfer, error) {
 	t, err := s.repo.GetByID(ctx, tenantID, id)
 	if err != nil {
