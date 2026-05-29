@@ -976,7 +976,7 @@ export function CRMProvider({ children }: { children: ReactNode }) {
  date: apiApt.date || fallback?.date || new Date().toISOString().split("T")[0],
  time,
  endTime,
- location: fallback?.location || "",
+    location: apiApt.property || fallback?.location || "",
  status,
  priority: (apiApt.priority as AppointmentPriority) || fallback?.priority || defaultPriority,
  description: apiApt.description ?? fallback?.description,
