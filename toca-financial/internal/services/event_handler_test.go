@@ -2,11 +2,13 @@ package services_test
 
 import (
 	"context"
+	"database/sql"
 	"testing"
 	"time"
 
 	"github.com/oginoino/toca/toca-financial/internal/domain/charge"
 	"github.com/oginoino/toca/toca-financial/internal/domain/commission"
+	"github.com/oginoino/toca/toca-financial/internal/domain/payout_order"
 	"github.com/oginoino/toca/toca-financial/internal/domain/transaction"
 	"github.com/oginoino/toca/toca-financial/internal/domain/transfer"
 	service "github.com/oginoino/toca/toca-financial/internal/services"
@@ -20,6 +22,7 @@ import (
 type mockCommissionRepo struct {
 	created []*commission.Commission
 	err     error
+	paidDealID string
 }
 
 func (m *mockCommissionRepo) Create(_ context.Context, c *commission.Commission) error {
@@ -42,7 +45,8 @@ func (m *mockCommissionRepo) List(_ context.Context, _ string, _, _ int64) ([]*c
 func (m *mockCommissionRepo) UpdateStatus(_ context.Context, _, _ string, _ commission.Status) error {
 	return nil
 }
-func (m *mockCommissionRepo) UpdateStatusByDealID(_ context.Context, _, _ string, _ commission.Status) error {
+func (m *mockCommissionRepo) UpdateStatusByDealID(_ context.Context, _, dealID string, _ commission.Status) error {
+	m.paidDealID = dealID
 	return nil
 }
 
@@ -186,6 +190,71 @@ type mockEvent struct {
 
 func (m mockEvent) Name() string         { return m.name }
 func (m mockEvent) Payload() interface{} { return m.payload }
+
+type recordingChargeRepo struct {
+	lastTenantID string
+	lastID       string
+	err          error
+}
+
+func (r *recordingChargeRepo) Create(_ context.Context, _ *charge.Charge) error { return nil }
+func (r *recordingChargeRepo) GetByID(_ context.Context, tenantID, id string) (*charge.Charge, error) {
+	r.lastTenantID = tenantID
+	r.lastID = id
+	return nil, r.err
+}
+func (r *recordingChargeRepo) GetBySourceEventID(_ context.Context, _ string, _ string) (*charge.Charge, error) {
+	return nil, nil
+}
+func (r *recordingChargeRepo) Update(_ context.Context, _ *charge.Charge) error { return nil }
+func (r *recordingChargeRepo) Delete(_ context.Context, _ string) error        { return nil }
+func (r *recordingChargeRepo) List(_ context.Context, _ string, _ string, _ string, _ string, _ int64, _ int64) ([]*charge.Charge, int64, error) {
+	return nil, 0, nil
+}
+func (r *recordingChargeRepo) ListByPartyIDs(_ context.Context, _ string, _ []string, _ string, _ string, _ int64, _ int64) ([]*charge.Charge, int64, error) {
+	return nil, 0, nil
+}
+func (r *recordingChargeRepo) ListByLeadIDs(_ context.Context, _ string, _ []string, _ string, _ string, _ int64, _ int64) ([]*charge.Charge, int64, error) {
+	return nil, 0, nil
+}
+func (r *recordingChargeRepo) Search(_ context.Context, _ string, _ charge.SearchFilter) ([]*charge.Charge, int64, error) {
+	return nil, 0, nil
+}
+func (r *recordingChargeRepo) ListOverdue(_ context.Context, _ string) ([]*charge.Charge, error) { return nil, nil }
+func (r *recordingChargeRepo) AgingReport(_ context.Context, _ string) ([]charge.AgingBucket, error) {
+	return nil, nil
+}
+func (r *recordingChargeRepo) GetDelinquencyStats(_ context.Context, _ string) (*charge.DelinquencyStats, error) {
+	return nil, nil
+}
+func (r *recordingChargeRepo) BulkUpdateStatus(_ context.Context, _ string, _ []string, _ charge.Status) error { return nil }
+func (r *recordingChargeRepo) ListByIDs(_ context.Context, _ string, _ []string) ([]*charge.Charge, error)      { return nil, nil }
+func (r *recordingChargeRepo) ListPendingPastDue(_ context.Context, _ string) ([]*charge.Charge, error)         { return nil, nil }
+func (r *recordingChargeRepo) ListDistinctTenantIDs(_ context.Context) ([]string, error)                        { return nil, nil }
+func (r *recordingChargeRepo) ListByDealAndCustomer(_ context.Context, _ string, _ string, _ string) ([]*charge.Charge, error) {
+	return nil, nil
+}
+func (r *recordingChargeRepo) UpdateStatus(_ context.Context, _ string, _ charge.Status, _ *time.Time, _ *float64, _ string) error {
+	return nil
+}
+
+type noopPayoutOrderRepo struct{}
+
+func (r *noopPayoutOrderRepo) Create(_ context.Context, _ *payout_order.PayoutOrder) error { return nil }
+func (r *noopPayoutOrderRepo) GetByID(_ context.Context, _ string, _ string) (*payout_order.PayoutOrder, error) {
+	return nil, nil
+}
+func (r *noopPayoutOrderRepo) GetBySourceEventID(_ context.Context, _ string, _ string) (*payout_order.PayoutOrder, error) {
+	return nil, nil
+}
+func (r *noopPayoutOrderRepo) List(_ context.Context, _ string, _ payout_order.ListFilter) ([]*payout_order.PayoutOrder, int64, error) {
+	return nil, 0, nil
+}
+func (r *noopPayoutOrderRepo) ListByIDs(_ context.Context, _ string, _ []string) ([]*payout_order.PayoutOrder, error) {
+	return nil, nil
+}
+func (r *noopPayoutOrderRepo) Update(_ context.Context, _ *payout_order.PayoutOrder) error { return nil }
+func (r *noopPayoutOrderRepo) Delete(_ context.Context, _ string, _ string) error          { return nil }
 
 func TestContractSignedEventHandler(t *testing.T) {
 	cRepo := &mockChargeRepo{}
@@ -453,6 +522,31 @@ func TestContractSignedEventHandler_Validation(t *testing.T) {
 		err := handler(context.Background(), event)
 		assert.ErrorContains(t, err, "invalid contract parties")
 	})
+}
+
+func TestInvoicePaidEventHandler_UsesInvoiceIDAsChargeIDFallback(t *testing.T) {
+	commRepo := &mockCommissionRepo{}
+	commService := service.NewCommissionService(commRepo)
+
+	chargeRepo := &recordingChargeRepo{err: sql.ErrNoRows}
+	payoutRepo := &noopPayoutOrderRepo{}
+	payoutService := service.NewPayoutOrchestrationService(payoutRepo, chargeRepo, nil)
+
+	h := service.NewInvoicePaidEventHandler(commService, payoutService)
+	err := h(context.Background(), mockEvent{
+		name: "invoice.paid",
+		payload: map[string]interface{}{
+			"tenant_id":    "tenant-1",
+			"reference_id": "deal-1",
+			"invoice_id":   "charge-123",
+			"type":         "RENT",
+			"amount":       100.0,
+		},
+	})
+	assert.NoError(t, err)
+	assert.Equal(t, "deal-1", commRepo.paidDealID)
+	assert.Equal(t, "tenant-1", chargeRepo.lastTenantID)
+	assert.Equal(t, "charge-123", chargeRepo.lastID)
 }
 func (m mockEvent) EventID() string {
 	return ""
