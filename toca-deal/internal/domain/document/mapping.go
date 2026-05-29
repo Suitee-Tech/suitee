@@ -47,11 +47,11 @@ func StatusFromContractStatus(s contract.Status) DocumentStatus {
 //
 // Mapping rationale:
 //
-//   • pessoal   → identidade — RG/CNH/CPF are personal identification
-//   • financeiro→ financeiro
-//   • imovel    → juridico   — escritura/matrícula/IPTU are legal-adjacent
-//   • juridico  → juridico
-//   • outros    → outros
+//   - pessoal   → identidade — RG/CNH/CPF are personal identification
+//   - financeiro→ financeiro
+//   - imovel    → juridico   — escritura/matrícula/IPTU are legal-adjacent
+//   - juridico  → juridico
+//   - outros    → outros
 //
 // When the checklist taxonomy gains a new value, add the matching case
 // here and a test row in `mapping_test.go`.

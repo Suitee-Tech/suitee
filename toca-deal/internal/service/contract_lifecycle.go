@@ -111,12 +111,12 @@ func (s *ContractService) TerminateContract(ctx context.Context, tenantID, contr
 		EntityType: "Contract",
 		EntityID:   c.ID,
 		After: map[string]any{
-			"status":                       string(c.Status),
-			"reason":                       req.Reason,
-			"early_termination_fee":        req.EarlyTerminationFee,
-			"security_deposit_return":      req.SecurityDepositReturn,
-			"security_deposit_deductions":  req.SecurityDepositDeductions,
-			"exit_inspection_id":           req.ExitInspectionID,
+			"status":                      string(c.Status),
+			"reason":                      req.Reason,
+			"early_termination_fee":       req.EarlyTerminationFee,
+			"security_deposit_return":     req.SecurityDepositReturn,
+			"security_deposit_deductions": req.SecurityDepositDeductions,
+			"exit_inspection_id":          req.ExitInspectionID,
 		},
 		Metadata: map[string]any{"path": "TerminateContract"},
 	})

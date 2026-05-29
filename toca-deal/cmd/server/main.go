@@ -20,7 +20,7 @@ import (
 	pkgmw "github.com/oginoino/toca/pkg/middleware"
 	"github.com/oginoino/toca/pkg/storage"
 	"github.com/oginoino/toca/toca-deal/internal/api/v1/routes"
-	"github.com/oginoino/toca/toca-deal/internal/service"
+	service "github.com/oginoino/toca/toca-deal/internal/services"
 )
 
 // reconciliationInterval reads RECONCILIATION_INTERVAL_MINUTES from env and
@@ -369,4 +369,3 @@ func main() {
 
 	log.Println("Server exiting")
 }
-

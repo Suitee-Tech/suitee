@@ -5,7 +5,7 @@ import (
 	"testing"
 
 	"github.com/oginoino/toca/pkg/events/contracts"
-	"github.com/oginoino/toca/toca-deal/internal/service"
+	service "github.com/oginoino/toca/toca-deal/internal/services"
 	"github.com/stretchr/testify/assert"
 )
 

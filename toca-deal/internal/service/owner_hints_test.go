@@ -5,7 +5,7 @@ import (
 	"testing"
 
 	"github.com/oginoino/toca/toca-deal/internal/domain/deal"
-	"github.com/oginoino/toca/toca-deal/internal/service"
+	service "github.com/oginoino/toca/toca-deal/internal/services"
 )
 
 // Production scenario the user reported: property has an owner registered as

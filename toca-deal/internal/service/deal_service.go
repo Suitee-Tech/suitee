@@ -25,7 +25,7 @@ import (
 	"github.com/oginoino/toca/pkg/storage"
 	"github.com/oginoino/toca/toca-deal/internal/domain/deal"
 	"github.com/oginoino/toca/toca-deal/internal/domain/portal"
-	"github.com/oginoino/toca/toca-deal/internal/repository"
+	repository "github.com/oginoino/toca/toca-deal/internal/repositories"
 )
 
 type LeadRepository interface {
@@ -1625,12 +1625,12 @@ func (s *DealService) UploadMyChecklistItem(ctx context.Context, accountID, emai
 		EntityID:   itemID,
 		After:      map[string]any{"status": string(deal.ChecklistUploaded)},
 		Metadata: map[string]any{
-			"deal_id":     d.ID,
-			"file_name":   filename,
+			"deal_id":      d.ID,
+			"file_name":    filename,
 			"content_type": contentType,
-			"file_size":   size,
-			"source":      "client_portal",
-			"uploaded_by": uploadedBy,
+			"file_size":    size,
+			"source":       "client_portal",
+			"uploaded_by":  uploadedBy,
 		},
 	})
 
@@ -2111,12 +2111,12 @@ func (s *DealService) AcceptMyDealProposal(ctx context.Context, accountID, email
 			EntityType: "Deal",
 			EntityID:   d.ID,
 			Before: map[string]any{
-				"proposal_status":     string(beforeProposalStatus),
-				"accepted_by_count":   beforeAcceptedByCount,
+				"proposal_status":   string(beforeProposalStatus),
+				"accepted_by_count": beforeAcceptedByCount,
 			},
 			After: map[string]any{
-				"proposal_status":     string(acceptedProposal.Status),
-				"accepted_by_count":   len(acceptedProposal.AcceptedBy),
+				"proposal_status":   string(acceptedProposal.Status),
+				"accepted_by_count": len(acceptedProposal.AcceptedBy),
 			},
 			Metadata: map[string]any{
 				"proposal_id":   proposalID,

@@ -6,7 +6,7 @@ import (
 	"time"
 
 	"github.com/oginoino/toca/toca-portal/internal/domain/integration"
-	"github.com/oginoino/toca/toca-portal/internal/service"
+	service "github.com/oginoino/toca/toca-portal/internal/services"
 )
 
 // Scheduler handles periodic sync operations for active integrations

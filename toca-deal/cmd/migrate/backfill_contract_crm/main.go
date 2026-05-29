@@ -14,11 +14,11 @@ import (
 	"flag"
 	"log"
 
-	pkgctx "github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/config"
+	pkgctx "github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/database"
-	"github.com/oginoino/toca/toca-deal/internal/repository"
-	"github.com/oginoino/toca/toca-deal/internal/service"
+	repository "github.com/oginoino/toca/toca-deal/internal/repositories"
+	service "github.com/oginoino/toca/toca-deal/internal/services"
 )
 
 func main() {
