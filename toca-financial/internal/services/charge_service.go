@@ -241,6 +241,67 @@ func (s *ChargeService) CreateWithComposition(ctx context.Context, contractID, d
 	return c, nil
 }
 
+func (s *ChargeService) CreateWithCompositionFromRequest(ctx context.Context, sourceEventID, contractID, dealID, leadID, tenantPartyID, ownerID, propertyID, tenantID string, chargeType charge.ChargeType, description, referenceMonth string, amount, discount float64, dueDate time.Time, items []charge.LineItem) (*charge.Charge, error) {
+	sourceEventID = strings.TrimSpace(sourceEventID)
+	if sourceEventID == "" {
+		return s.CreateWithComposition(ctx, contractID, dealID, leadID, tenantPartyID, ownerID, propertyID, tenantID, chargeType, description, referenceMonth, amount, discount, dueDate, items)
+	}
+	if len(items) > 0 {
+		var sumCents int64
+		for _, it := range items {
+			sumCents += it.AmountCents
+		}
+		amount = float64(sumCents) / 100.0
+	}
+	var c *charge.Charge
+	var err error
+	if len(items) > 0 {
+		c, err = charge.NewWithLineItems(contractID, tenantPartyID, ownerID, propertyID, tenantID, chargeType, description, referenceMonth, amount, dueDate, items)
+	} else {
+		c, err = charge.New(contractID, tenantPartyID, ownerID, propertyID, tenantID, chargeType, description, referenceMonth, amount, dueDate)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("failed to create charge entity: %w", err)
+	}
+	c.DealID = dealID
+	c.LeadID = leadID
+	c.SourceEventID = sourceEventID
+	if discount > 0 {
+		if discount > amount {
+			return nil, fmt.Errorf("discount (%.2f) cannot exceed amount (%.2f)", discount, amount)
+		}
+		c.Discount = valueobjects.NewMoneyFromFloat(discount)
+		c.CalculateTotal()
+	}
+	if err := s.repo.Create(ctx, c); err != nil {
+		if errors.Is(err, charge.ErrChargeAlreadyExists) {
+			existing, gerr := s.repo.GetBySourceEventID(ctx, tenantID, sourceEventID)
+			if gerr != nil {
+				return nil, gerr
+			}
+			return existing, nil
+		}
+		return nil, err
+	}
+	audit.Record(ctx, audit.Entry{
+		Action:     "charge.created",
+		EntityType: "Charge",
+		EntityID:   c.ID,
+		After: map[string]any{
+			"status":          string(c.Status),
+			"charge_type":     string(c.Type),
+			"amount":          c.Amount.Float(),
+			"discount":        c.Discount.Float(),
+			"total_amount":    c.TotalAmount.Float(),
+			"contract_id":     c.ContractID,
+			"reference_month": c.ReferenceMonth,
+			"line_items":      len(items),
+		},
+		Metadata: map[string]any{"path": "CreateWithCompositionFromRequest", "source_event_id": sourceEventID},
+	})
+	return c, nil
+}
+
 func (s *ChargeService) CreateBatch(ctx context.Context, charges []*charge.Charge) error {
 	for _, c := range charges {
 		if c == nil {

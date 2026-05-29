@@ -5,6 +5,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/oginoino/toca/pkg/context"
+	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/response"
 	"github.com/oginoino/toca/pkg/validation"
 	"github.com/oginoino/toca/toca-financial/internal/domain/commission"
@@ -20,6 +21,16 @@ type CommissionHandler struct {
 
 func NewCommissionHandler(service *service.CommissionService) *CommissionHandler {
 	return &CommissionHandler{service: service}
+}
+
+func getIdempotencyKey(c *gin.Context) string {
+	if c == nil {
+		return ""
+	}
+	if v := c.GetHeader("Idempotency-Key"); v != "" {
+		return v
+	}
+	return c.GetHeader("X-Idempotency-Key")
 }
 
 type CreateCommissionRequest struct {
@@ -55,7 +66,14 @@ func (h *CommissionHandler) Create(c *gin.Context) {
 		return
 	}
 
-	comm, err := h.service.Create(c.Request.Context(), req.DealID, req.BrokerID, req.Amount, tenantID)
+	idempotencyKey := getIdempotencyKey(c)
+	var comm *commission.Commission
+	if idempotencyKey != "" {
+		sourceEventID := events.DeriveNotificationID(idempotencyKey, "commission.create", req.DealID, req.BrokerID, strconv.FormatFloat(req.Amount, 'f', 2, 64))
+		comm, err = h.service.CreateFromRequest(c.Request.Context(), sourceEventID, req.DealID, req.BrokerID, req.Amount, tenantID)
+	} else {
+		comm, err = h.service.Create(c.Request.Context(), req.DealID, req.BrokerID, req.Amount, tenantID)
+	}
 	if err != nil {
 		response.InternalServerError(c, err.Error())
 		return
@@ -108,8 +126,25 @@ func (h *CommissionHandler) CreateBatch(c *gin.Context) {
 	// persisted — acceptable for an operator action that can be re-run, and
 	// each commission is independently editable/cancellable afterwards.
 	out := make([]*commission.Commission, 0, len(req.Splits))
+	idempotencyKey := getIdempotencyKey(c)
 	for _, sp := range req.Splits {
-		comm, err := h.service.CreateWithRole(c.Request.Context(), req.DealID, sp.BrokerID, req.ContractID, sp.Role, sp.Percentage, sp.Amount, tenantID)
+		var comm *commission.Commission
+		var err error
+		if idempotencyKey != "" {
+			sourceEventID := events.DeriveNotificationID(
+				idempotencyKey,
+				"commission.batch",
+				req.DealID,
+				req.ContractID,
+				sp.BrokerID,
+				sp.Role,
+				strconv.FormatFloat(sp.Percentage, 'f', 4, 64),
+				strconv.FormatFloat(sp.Amount, 'f', 2, 64),
+			)
+			comm, err = h.service.CreateWithRoleFromEvent(c.Request.Context(), sourceEventID, req.DealID, sp.BrokerID, req.ContractID, sp.Role, sp.Percentage, sp.Amount, tenantID)
+		} else {
+			comm, err = h.service.CreateWithRole(c.Request.Context(), req.DealID, sp.BrokerID, req.ContractID, sp.Role, sp.Percentage, sp.Amount, tenantID)
+		}
 		if err != nil {
 			response.InternalServerError(c, err.Error())
 			return
