@@ -4,7 +4,7 @@ import (
 	"net/http"
 
 	"github.com/gin-gonic/gin"
-	"github.com/oginoino/toca-core/internal/service"
+	service "github.com/oginoino/toca-core/internal/services"
 	appCtx "github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/response"
 )

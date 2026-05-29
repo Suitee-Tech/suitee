@@ -1,11 +1,10 @@
-package routes
+package handlers
 
 import (
 	"github.com/gin-gonic/gin"
-	"github.com/oginoino/toca-core/internal/api/v1/handlers"
-	"github.com/oginoino/toca-core/internal/api/v1/middleware"
 	"github.com/oginoino/toca-core/internal/app"
-	"github.com/oginoino/toca-core/internal/service"
+	"github.com/oginoino/toca-core/internal/middleware"
+	service "github.com/oginoino/toca-core/internal/services"
 	pkgAuth "github.com/oginoino/toca/pkg/auth"
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/logger"
@@ -58,12 +57,12 @@ func SetupRouter(
 	r.Use(pkgAuth.InternalOrMiddleware(pkgAuth.Config{SupabaseJWKSURL: cfg.JWT.SupabaseJWKSURL}), pkgAuth.RejectFunctionalRole("cliente"))
 
 	// Dependencies
-	propertyHandler := handlers.NewPropertyHandler(propertyService, storageSvc, eventBus)
-	partnershipHandler := handlers.NewPartnershipHandler(partnershipService)
-	healthHandler := handlers.NewHealthHandler()
-	settingsHandler := handlers.NewSettingsHandler(settingsService)
-	permissionsHandler := handlers.NewPermissionsHandler(settingsService)
-	captacaoHandler := handlers.NewCaptacaoHandler(propertyService, eventBus)
+	propertyHandler := NewPropertyHandler(propertyService, storageSvc, eventBus)
+	partnershipHandler := NewPartnershipHandler(partnershipService)
+	healthHandler := NewHealthHandler()
+	settingsHandler := NewSettingsHandler(settingsService)
+	permissionsHandler := NewPermissionsHandler(settingsService)
+	captacaoHandler := NewCaptacaoHandler(propertyService, eventBus)
 
 	permissionAdapter := middleware.NewPermissionAdapter(settingsService)
 
