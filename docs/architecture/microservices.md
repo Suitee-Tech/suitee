@@ -2,6 +2,8 @@
 
 Este documento descreve cada microsserviço do monorepo Suitee, seu papel na arquitetura e como ele se relaciona com os demais via HTTP (Gateway e clients internos) e eventos (RabbitMQ).
 
+👉 Documentação detalhada por serviço: [services/README.md](./services/README.md)
+
 ## Convenções
 
 - **HTTP público**: Frontend → `toca-gateway` → serviço (rota `/api/v1/*`).
