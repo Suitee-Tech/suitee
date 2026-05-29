@@ -53,7 +53,7 @@ func (r *maintenanceRepository) Delete(ctx context.Context, id string) error {
 	return err
 }
 
-func (r *maintenanceRepository) List(ctx context.Context, tenantID, status string, limit, offset int64) ([]*maintenance.MaintenanceTicket, int64, error) {
+func (r *maintenanceRepository) List(ctx context.Context, tenantID, status string, requesterLeadID string, rentalID string, limit, offset int64) ([]*maintenance.MaintenanceTicket, int64, error) {
 	if limit <= 0 {
 		limit = 10
 	}
@@ -67,6 +67,16 @@ func (r *maintenanceRepository) List(ctx context.Context, tenantID, status strin
 	if status != "" {
 		where = append(where, fmt.Sprintf("(metadata->>'status') = $%d", argN))
 		args = append(args, status)
+		argN++
+	}
+	if requesterLeadID != "" {
+		where = append(where, fmt.Sprintf("(metadata->>'requester_lead_id') = $%d", argN))
+		args = append(args, requesterLeadID)
+		argN++
+	}
+	if rentalID != "" {
+		where = append(where, fmt.Sprintf("(metadata->>'rental_id') = $%d", argN))
+		args = append(args, rentalID)
 		argN++
 	}
 	whereSQL := "WHERE " + strings.Join(where, " AND ")
