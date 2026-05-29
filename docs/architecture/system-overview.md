@@ -37,6 +37,8 @@ A plataforma adota um modelo de arquitetura em **Microsserviços**, permitindo e
 
 O ecossistema backend é fragmentado em serviços especialistas e um Gateway, divididos por contexto de negócio (Domain-Driven Design).
 
+👉 Referência detalhada de papéis e relacionamentos: **[Microsserviços (Papéis e Relacionamentos)](./microservices.md)**
+
 | Serviço | Porta Interna | Responsabilidade Principal |
 |---------|---------------|----------------------------|
 | **Gateway** | `:8080` | Proxy Reverso, Rate Limiting, Roteamento, Validação de CORS e Centralização de Logs. |
