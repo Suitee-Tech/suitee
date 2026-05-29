@@ -8,11 +8,12 @@ import { PartyChecklistSection } from "../PartyChecklistSection";
 import { ConfirmDialog } from "../ConfirmDialog";
 import { DocumentViewerDialog } from "../DocumentViewerDialog";
 import { SignedDocumentsSection } from "../signature/SignedDocumentsSection";
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../ui/dialog";
 import { useCRM } from "../../context/CRMContext";
 import { DocumentChecklistItem, ChecklistTemplateId, ChecklistItemCategory, DEFAULT_CHECKLIST_TEMPLATES, CHECKLIST_CATEGORY_LABELS } from "../../data";
 import { flags } from "../../config/flags";
 import type { Contract } from "../../types";
-import type { ChecklistStatsDTO, ChecklistTemplateDTO, DealDTO } from "../../services/deal.service";
+import type { ChecklistRequestedFieldDTO, ChecklistStatsDTO, ChecklistTemplateDTO, DealDTO } from "../../services/deal.service";
 import { dealService } from "../../services/deal.service";
 import { documentService, type DocumentDTO } from "../../services/document.service";
 import { getCategoryMeta, getStatusMeta, normalizeBackendStatus } from "../../lib/documents";
@@ -29,6 +30,13 @@ export function DocumentationTab({ dealDetails, latestContract }: { dealDetails:
   const [rejectingId, setRejectingId] = useState<string | null>(null);
   const [rejectReason, setRejectReason] = useState("");
   const [viewer, setViewer] = useState<{ url: string; title?: string } | null>(null);
+  const [requesting, setRequesting] = useState<{ itemId: string; partyId?: string } | null>(null);
+  const [requestedBase, setRequestedBase] = useState({
+    full_name: { enabled: false, required: true },
+    cpf: { enabled: false, required: true },
+    birth_date: { enabled: false, required: true },
+  });
+  const [requestedCustom, setRequestedCustom] = useState<ChecklistRequestedFieldDTO[]>([]);
   const [openPicker, setOpenPicker] = useState(false);
   const [pickerQuery, setPickerQuery] = useState("");
   const [pickerSelected, setPickerSelected] = useState<Record<string, boolean>>({});
@@ -78,6 +86,44 @@ export function DocumentationTab({ dealDetails, latestContract }: { dealDetails:
   const checklist = dealChecklists[dealId] || [];
   const approvedCount = checklist.filter((i) => i.status === "approved").length;
   const isMultiParty = flags.multiPartyUI && parties.length > 0;
+
+  const openSolicitDialog = (item: DocumentChecklistItem) => {
+    const base = {
+      full_name: { enabled: false, required: true },
+      cpf: { enabled: false, required: true },
+      birth_date: { enabled: false, required: true },
+    };
+    const custom: ChecklistRequestedFieldDTO[] = [];
+    for (const f of item.requestedFields ?? []) {
+      const k = (f?.key ?? "").trim();
+      if (k === "full_name") base.full_name = { enabled: true, required: !!f.required };
+      else if (k === "cpf") base.cpf = { enabled: true, required: !!f.required };
+      else if (k === "birth_date") base.birth_date = { enabled: true, required: !!f.required };
+      else if (k) custom.push({ key: k, label: (f.label ?? k).trim() || k, type: (f.type ?? "text").trim() || "text", required: !!f.required });
+    }
+    setRequestedBase(base);
+    setRequestedCustom(custom);
+    setRequesting({ itemId: item.id, partyId: item.partyId });
+  };
+
+  const confirmSolicit = async () => {
+    if (!dealId || !requesting) return;
+    const slug = (v: string) => v.trim().toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "");
+    const fields: ChecklistRequestedFieldDTO[] = [];
+    if (requesting.partyId) {
+      if (requestedBase.full_name.enabled) fields.push({ key: "full_name", label: "Nome completo", type: "text", required: requestedBase.full_name.required });
+      if (requestedBase.cpf.enabled) fields.push({ key: "cpf", label: "CPF", type: "text", required: requestedBase.cpf.required });
+      if (requestedBase.birth_date.enabled) fields.push({ key: "birth_date", label: "Data de nascimento", type: "date", required: requestedBase.birth_date.required });
+      for (const f of requestedCustom) {
+        const label = (f.label ?? "").trim();
+        const key = (f.key ?? "").trim() || slug(label);
+        if (!label || !key) continue;
+        fields.push({ key, label, type: (f.type ?? "text").trim() || "text", required: !!f.required });
+      }
+    }
+    await solicitChecklistItem(dealId, requesting.itemId, requesting.partyId || undefined, fields.length ? fields : undefined);
+    setRequesting(null);
+  };
 
   const handleAddItem = () => {
     if (!newItemName.trim() || !dealId) return;
@@ -264,7 +310,7 @@ export function DocumentationTab({ dealDetails, latestContract }: { dealDetails:
           <Button
             variant="ghost"
             size="icon"
-            onClick={() => solicitChecklistItem(dealId, item.id, item.partyId || undefined)}
+            onClick={() => openSolicitDialog(item)}
             className="size-8 text-muted-foreground opacity-0 transition-colors hover:text-primary hover:bg-primary/10 group-hover:opacity-100"
             title="Solicitar ao cliente"
           >
@@ -696,6 +742,170 @@ export function DocumentationTab({ dealDetails, latestContract }: { dealDetails:
                 </div>
               </div>
             )}
+
+            <Dialog open={!!requesting} onOpenChange={(o) => !o && setRequesting(null)}>
+              <DialogContent className="max-w-lg">
+                <DialogHeader>
+                  <DialogTitle>Solicitar dados antes do upload</DialogTitle>
+                </DialogHeader>
+
+                <div className="space-y-4">
+                  {!requesting?.partyId && (
+                    <div className="rounded-xl border border-status-warning/30 bg-status-warning-soft p-3">
+                      <p className="text-xs text-status-warning font-medium">
+                        Para solicitar dados, associe este documento a uma parte do negócio.
+                      </p>
+                    </div>
+                  )}
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between gap-3">
+                      <label className="flex items-center gap-2 text-sm font-medium text-foreground cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={requestedBase.full_name.enabled}
+                          disabled={!requesting?.partyId}
+                          onChange={(e) => setRequestedBase((p) => ({ ...p, full_name: { ...p.full_name, enabled: e.target.checked } }))}
+                          className="rounded border-border text-primary focus:ring-primary"
+                        />
+                        Nome completo
+                      </label>
+                      <label className={clsx("flex items-center gap-2 text-xs font-bold", requestedBase.full_name.enabled ? "text-foreground" : "text-muted-foreground")}>
+                        <input
+                          type="checkbox"
+                          disabled={!requesting?.partyId || !requestedBase.full_name.enabled}
+                          checked={requestedBase.full_name.required}
+                          onChange={(e) => setRequestedBase((p) => ({ ...p, full_name: { ...p.full_name, required: e.target.checked } }))}
+                          className="rounded border-border text-primary focus:ring-primary"
+                        />
+                        Obrigatório
+                      </label>
+                    </div>
+
+                    <div className="flex items-center justify-between gap-3">
+                      <label className="flex items-center gap-2 text-sm font-medium text-foreground cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={requestedBase.cpf.enabled}
+                          disabled={!requesting?.partyId}
+                          onChange={(e) => setRequestedBase((p) => ({ ...p, cpf: { ...p.cpf, enabled: e.target.checked } }))}
+                          className="rounded border-border text-primary focus:ring-primary"
+                        />
+                        CPF
+                      </label>
+                      <label className={clsx("flex items-center gap-2 text-xs font-bold", requestedBase.cpf.enabled ? "text-foreground" : "text-muted-foreground")}>
+                        <input
+                          type="checkbox"
+                          disabled={!requesting?.partyId || !requestedBase.cpf.enabled}
+                          checked={requestedBase.cpf.required}
+                          onChange={(e) => setRequestedBase((p) => ({ ...p, cpf: { ...p.cpf, required: e.target.checked } }))}
+                          className="rounded border-border text-primary focus:ring-primary"
+                        />
+                        Obrigatório
+                      </label>
+                    </div>
+
+                    <div className="flex items-center justify-between gap-3">
+                      <label className="flex items-center gap-2 text-sm font-medium text-foreground cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={requestedBase.birth_date.enabled}
+                          disabled={!requesting?.partyId}
+                          onChange={(e) => setRequestedBase((p) => ({ ...p, birth_date: { ...p.birth_date, enabled: e.target.checked } }))}
+                          className="rounded border-border text-primary focus:ring-primary"
+                        />
+                        Data de nascimento
+                      </label>
+                      <label className={clsx("flex items-center gap-2 text-xs font-bold", requestedBase.birth_date.enabled ? "text-foreground" : "text-muted-foreground")}>
+                        <input
+                          type="checkbox"
+                          disabled={!requesting?.partyId || !requestedBase.birth_date.enabled}
+                          checked={requestedBase.birth_date.required}
+                          onChange={(e) => setRequestedBase((p) => ({ ...p, birth_date: { ...p.birth_date, required: e.target.checked } }))}
+                          className="rounded border-border text-primary focus:ring-primary"
+                        />
+                        Obrigatório
+                      </label>
+                    </div>
+                  </div>
+
+                  <div className="pt-4 border-t border-border">
+                    <div className="flex items-center justify-between gap-3 mb-2">
+                      <p className="text-xs font-bold text-foreground/80">Campos personalizados</p>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        disabled={!requesting?.partyId}
+                        onClick={() => setRequestedCustom((prev) => [...prev, { key: "", label: "", type: "text", required: true }])}
+                        className="text-xs font-bold"
+                      >
+                        Adicionar campo
+                      </Button>
+                    </div>
+                    <div className="space-y-2">
+                      {requestedCustom.map((f, idx) => (
+                        <div key={`${f.key}-${idx}`} className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center">
+                          <input
+                            value={f.label}
+                            onChange={(e) => setRequestedCustom((p) => p.map((x, i) => (i === idx ? { ...x, label: e.target.value } : x)))}
+                            disabled={!requesting?.partyId}
+                            placeholder="Label (ex: Profissão)"
+                            className="sm:col-span-5 w-full px-3 py-2 bg-card border border-border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary"
+                          />
+                          <input
+                            value={f.key}
+                            onChange={(e) => setRequestedCustom((p) => p.map((x, i) => (i === idx ? { ...x, key: e.target.value } : x)))}
+                            disabled={!requesting?.partyId}
+                            placeholder="Key (opcional)"
+                            className="sm:col-span-3 w-full px-3 py-2 bg-card border border-border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary"
+                          />
+                          <select
+                            value={f.type}
+                            onChange={(e) => setRequestedCustom((p) => p.map((x, i) => (i === idx ? { ...x, type: e.target.value } : x)))}
+                            disabled={!requesting?.partyId}
+                            className="sm:col-span-2 h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                          >
+                            <option value="text">Texto</option>
+                            <option value="date">Data</option>
+                            <option value="number">Número</option>
+                          </select>
+                          <label className="sm:col-span-1 flex items-center gap-2 text-xs font-bold text-foreground justify-start sm:justify-center">
+                            <input
+                              type="checkbox"
+                              checked={!!f.required}
+                              onChange={(e) => setRequestedCustom((p) => p.map((x, i) => (i === idx ? { ...x, required: e.target.checked } : x)))}
+                              disabled={!requesting?.partyId}
+                              className="rounded border-border text-primary focus:ring-primary"
+                            />
+                            Req.
+                          </label>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon"
+                            onClick={() => setRequestedCustom((p) => p.filter((_, i) => i !== idx))}
+                            disabled={!requesting?.partyId}
+                            className="sm:col-span-1 size-10 text-muted-foreground hover:text-status-critical hover:bg-status-critical-soft"
+                            title="Remover campo"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </Button>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+
+                <DialogFooter className="gap-2 sm:gap-2">
+                  <Button type="button" variant="outline" onClick={() => setRequesting(null)}>
+                    Cancelar
+                  </Button>
+                  <Button type="button" onClick={confirmSolicit}>
+                    Solicitar
+                  </Button>
+                </DialogFooter>
+              </DialogContent>
+            </Dialog>
           </>
         )}
 

@@ -10,6 +10,7 @@ import {
   type AddProposalDTO,
   type AddSignerDTO,
   type ChecklistItemDTO,
+  type ChecklistRequestedFieldDTO,
   type CreateDealDTO,
   type CreatePartyDTO,
   type DealDTO,
@@ -47,7 +48,7 @@ type DealsContextValue = {
   addChecklistItem: (dealId: string, dto: AddChecklistItemDTO) => Promise<DealDTO | null>;
   removeChecklistItem: (dealId: string, itemId: string) => Promise<DealDTO | null>;
   updateChecklistItemStatus: (dealId: string, itemId: string, dto: UpdateChecklistItemStatusDTO) => Promise<DealDTO | null>;
-  solicitChecklistItem: (dealId: string, itemId: string, partyId?: string) => Promise<DealDTO | null>;
+  solicitChecklistItem: (dealId: string, itemId: string, partyId?: string, requestedFields?: ChecklistRequestedFieldDTO[]) => Promise<DealDTO | null>;
 };
 
 const DealsContext = createContext<DealsContextValue | null>(null);
@@ -330,8 +331,8 @@ export function DealsProvider({ children }: { children: ReactNode }) {
   );
 
   const solicitChecklistItem = useCallback(
-    async (dealId: string, itemId: string, partyId?: string) => {
-      const res = await dealService.solicitChecklistItem(dealId, itemId, partyId);
+    async (dealId: string, itemId: string, partyId?: string, requestedFields?: ChecklistRequestedFieldDTO[]) => {
+      const res = await dealService.solicitChecklistItem(dealId, itemId, partyId, requestedFields);
       const deal = unwrapApiData<DealDTO>(res);
       upsertDeal(deal);
       await invalidateDeal(dealId);
@@ -405,4 +406,3 @@ export function useDealsContext() {
   }
   return ctx;
 }
-

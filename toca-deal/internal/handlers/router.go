@@ -174,6 +174,7 @@ func SetupRouter(cfg config.BaseConfig, pgDB *database.PostgresDB, eventBus even
 		clientPortal.POST("/deals/:id/checklist/:itemId/upload-url", dealHandler.GetMyChecklistItemUploadURL)
 		clientPortal.POST("/deals/:id/checklist/:itemId/upload-complete", dealHandler.CompleteMyChecklistItemUpload)
 		clientPortal.POST("/deals/:id/checklist/:itemId/upload", dealHandler.UploadMyChecklistItem)
+		clientPortal.PATCH("/deals/:id/checklist/:itemId/party-fields", dealHandler.UpdateMyChecklistPartyFields)
 		clientPortal.GET("/deals/:id/checklist/:itemId/download", dealHandler.DownloadMyChecklistItem)
 		clientPortal.GET("/deals/:id/appointments", dealHandler.GetMyDealAppointments)
 		clientPortal.POST("/deals/:id/appointments", dealHandler.CreateMyDealAppointment)

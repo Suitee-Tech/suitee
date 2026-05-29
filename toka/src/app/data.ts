@@ -217,6 +217,7 @@ export interface DocumentChecklistItem {
  status: ChecklistItemStatus;
  required: boolean;
  description?: string;
+ requestedFields?: Array<{ key: string; label: string; type: string; required: boolean }>;
  rejectionReason?: string;
  uploadedAt?: string;
  reviewedAt?: string;
