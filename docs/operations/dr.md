@@ -13,7 +13,7 @@
 
 ## Estratégia de backup
 
-### 1. Postgres (Supabase)
+### 1. Postgres (Supabase Postgres)
 - Point-in-time recovery (PITR) ligado em produção, retenção de 7 dias inclusos no plano Supabase Pro.
 - Snapshot diário S3 retido por 30 dias — feito por job cron Hostinger documentado em `.github/workflows/db-snapshot.yml` (a criar).
 - Cópia mensal off-site (S3 região alternativa) retida por 12 meses para compliance fiscal.

@@ -19,10 +19,11 @@ A plataforma adota um modelo de arquitetura em **Microsserviços**, permitindo e
 ### Backend (Microsserviços)
 - **Linguagem:** Go (Golang) 1.25+
 - **Framework Web:** Gin Web Framework
-- **Banco de Dados:** Postgres (Supabase) com JSONB + RLS (isolamento multi-tenant)
+- **Banco de Dados:** Postgres com JSONB + RLS (quando usando Supabase Postgres)
 - **Mensageria/Eventos:** RabbitMQ (Comunicação assíncrona entre serviços)
 - **Cache & Sessão:** Redis
-- **Storage (Arquivos):** Supabase Storage (MinIO opcional em dev/local)
+- **Autenticação Gerenciada:** Supabase Auth (JWT/JWKS + Admin)
+- **Storage (Arquivos):** Supabase Storage (opcional) ou MinIO (dev/local)
 - **Formatos:** JSON (HTTP) e JSONB (Postgres)
 
 ### Infraestrutura & Deploy
@@ -34,7 +35,9 @@ A plataforma adota um modelo de arquitetura em **Microsserviços**, permitindo e
 
 ## 3. Mapa de Microsserviços
 
-O ecossistema backend é fragmentado em 11 serviços especialistas e um Gateway, divididos por contexto de negócio (Domain-Driven Design).
+O ecossistema backend é fragmentado em serviços especialistas e um Gateway, divididos por contexto de negócio (Domain-Driven Design).
+
+👉 Referência detalhada de papéis e relacionamentos: **[Microsserviços (Papéis e Relacionamentos)](./microservices.md)**
 
 | Serviço | Porta Interna | Responsabilidade Principal |
 |---------|---------------|----------------------------|
@@ -43,36 +46,39 @@ O ecossistema backend é fragmentado em 11 serviços especialistas e um Gateway,
 | **toca-core** | `:8082` | Catálogo de Imóveis (Estoque), Integrações de portais, Empresas parceiras. |
 | **toca-financial** | `:8083` | Gestão financeira, faturamento, repasses, comissões, boletos, PIX e histórico de transações. |
 | **toca-crm** | `:8084` | Gestão de Leads, Funil de Vendas (Kanban), Roleta de Distribuição, Histórico de interações. |
-| **toca-deal** | `:8085` | Propostas, Contratos (Locação/Venda), Assinaturas Digitais, Documentos (Checklists). |
+| **toca-deal** | `:8085` | Orquestrador (Saga) de Propostas/Contratos e eventos de downstream (financeiro, comunicação, agenda, assinatura). |
 | **toca-comm** | `:8086` | Comunicações omnicanal, Mensagens internas, Notificações, Disparos de E-mail (Resend) e SMS. |
 | **toca-ops** | `:8087` | Operações de manutenção, Tickets de reparo, Laudos de Vistoria (Entrada/Saída). |
 | **toca-calendar**| `:8088` | Agendamento de visitas, Compromissos, Gestão de Agenda e Integração com calendários externos. |
 | **toca-portal** | `:8089` | Backend específico para a visão do "Portal do Cliente" (Inquilinos/Proprietários). |
 | **toca-mcp** | `:8090` | Model Context Protocol (Integrações com IA, automações e agentes). |
+| **toca-ai** | `:8092` | Serviço de IA (LLM, contextos, automações) conectado ao MCP e ao Gateway. |
+| **toca-signature** | `:8093` | Assinatura digital (integração Clicksign) e geração de PDF (Gotenberg). |
 
 ---
 
 ## 4. Padrões de Comunicação e Fluxo de Dados
 
-### 4.1. Comunicação Síncrona (Frontend -> Gateway -> Serviços)
+### 4.1. Comunicação Síncrona (HTTP/gRPC)
 - Todas as chamadas do cliente web batem no **Gateway** (`/api/v1/*`).
 - O Gateway repassa a requisição ao serviço correspondente baseado na rota (Ex: `/api/v1/leads` -> `toca-crm`).
 - **Autenticação:** O Gateway (ou os middlewares dos serviços) validam o JWT no header `Authorization`. Tokens de renovação trafegam em cookies `HttpOnly`.
+- Quando necessário, um serviço pode chamar outro de forma síncrona via HTTP interno (clientes tipados em `pkg/clients`), mas o padrão preferido para integrações entre domínios é eventos.
 
-### 4.2. Comunicação Assíncrona (Serviço <-> Serviço)
+### 4.2. Comunicação Assíncrona (Eventos)
 - Quando um serviço precisa notificar outro sem travar a requisição, ele publica um evento no **RabbitMQ**.
-  - *Exemplo:* Quando um "Contrato é Assinado" no `toca-deal`, ele publica o evento `contract.signed`. O `toca-financial` escuta este evento para gerar as cobranças e comissões automaticamente, e o `toca-comm` escuta para enviar um email de confirmação.
+  - *Exemplo:* quando um "Contrato é Assinado" no `toca-deal` (orquestrador), ele publica `contract.signed`. O `toca-financial` consome para gerar cobranças e o `toca-comm` consome para notificar o cliente.
 
 ### 4.3. Upload de Arquivos (Storage)
 - O upload de imagens, avatares e PDFs vai do Frontend (Multipart/Form-Data) pelo Gateway até o serviço de destino (Ex: `toca-auth` para avatares, `toca-deal` para documentos).
-- O serviço valida a integridade/tipo do arquivo e o envia ao provider configurado (`STORAGE_PROVIDER=supabase`), persistindo apenas a referência no Postgres (JSONB).
+- O serviço valida a integridade/tipo do arquivo e o envia ao provider configurado (`STORAGE_PROVIDER=supabase|s3|local`), persistindo apenas a referência no Postgres (JSONB).
 
 ---
 
 ## 5. Arquitetura de Banco de Dados
 
-- **Fonte de verdade:** Postgres (Supabase). Cada domínio usa schemas (ex.: `auth`, `core`, `crm`, `deal`, `financial`) com tabelas padronizadas em JSONB.
-- **Multitenancy (Multi-Inquilino):** O SaaS atende múltiplas imobiliárias. O isolamento é aplicado via RLS (Row Level Security) no Supabase e reforçado pelo middleware, que injeta `tenant_id` no contexto da requisição.
+- **Fonte de verdade:** Postgres. Cada domínio usa schemas (ex.: `auth`, `core`, `crm`, `deal`, `financial`) com tabelas padronizadas em JSONB.
+- **Multitenancy (Multi-Inquilino):** o isolamento é aplicado via RLS (Row Level Security) quando usando Supabase Postgres, e reforçado pelo middleware (claim `app_metadata.tenant_id`) que propaga `tenant_id` no contexto da requisição.
 
 ---
 
