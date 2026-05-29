@@ -339,6 +339,13 @@ export function PortalDealDetail() {
     ? `${property.neighborhood || ""}${property.neighborhood ? ", " : ""}${property.city || ""}${property.city ? ", " : ""}${property.state || ""}`
     : "";
   const cta = getCTA(deal.status);
+  const appointmentPropertyLabel = property
+    ? [
+      property.title,
+      property.address,
+      [property.neighborhood, property.city, property.state].filter(Boolean).join(", "),
+    ].filter(Boolean).join(" · ")
+    : "";
 
   return (
     <div className="max-w-lg mx-auto bg-[#fafafa] min-h-screen pb-20">
@@ -481,6 +488,7 @@ export function PortalDealDetail() {
                       isSubmittingProposal={isSubmittingProposal}
                       signatureRealtimeNonce={signatureRealtimeNonce}
                       signatureView={signatureView}
+                      appointmentPropertyLabel={appointmentPropertyLabel}
                     />
                   )}
                 </div>
@@ -559,6 +567,7 @@ function StageDetails({
   isSubmittingProposal,
   signatureRealtimeNonce,
   signatureView,
+  appointmentPropertyLabel,
 }: {
   stageKey: DealStatus;
   deal: DealDTO;
@@ -577,8 +586,18 @@ function StageDetails({
   /** Lifted envelope snapshot — see PortalDealDetail for the fetch. Passed
    *  down so DealSignersList can show source-of-truth statuses. */
   signatureView?: PortalSignatureView | null;
+  appointmentPropertyLabel?: string;
 }) {
   if (stageKey === "NEGOTIATION") {
+    const statusConfig: Record<string, string> = {
+      Agendado: "bg-muted text-muted-foreground",
+      Confirmado: "bg-status-ok-soft text-status-ok",
+      Concluido: "bg-status-info-soft text-status-info",
+      "Concluído": "bg-status-info-soft text-status-info",
+      Cancelado: "bg-status-critical-soft text-status-critical",
+      Reagendado: "bg-status-warning-soft text-status-warning",
+      Pendente: "bg-muted text-muted-foreground",
+    };
     return (
       <div className="mt-3 p-4 bg-muted/50 border border-border rounded-2xl">
         <p className="text-label text-muted-foreground mb-3">
@@ -593,16 +612,24 @@ function StageDetails({
         {appointments && appointments.length > 0 ? (
           <div className="space-y-2">
             {appointments.map((appt) => (
-              <div key={appt.id} className="flex items-center gap-3 p-3 bg-card border border-border rounded-xl shadow-sm">
+              <div key={appt.id} className="flex items-start gap-3 p-3 bg-card border border-border rounded-xl shadow-sm">
                 <div className="w-10 h-10 rounded-full bg-status-ok-soft flex items-center justify-center text-status-ok flex-shrink-0">
                   <Clock className="w-5 h-5" />
                 </div>
-                <div>
+                <div className="flex-1 min-w-0">
                   <p className="text-sm font-bold text-foreground">{appt.title || "Visita Agendada"}</p>
                   <p className="text-xs text-muted-foreground">
-                    {appt.date} · {appt.time} — {appt.status}
+                    {appt.date} · {appt.time}
                   </p>
+                  {(appt.property || appointmentPropertyLabel) && (
+                    <p className="text-xs text-muted-foreground mt-1 truncate">
+                      {appt.property || appointmentPropertyLabel}
+                    </p>
+                  )}
                 </div>
+                <span className={clsx("px-2 py-1 rounded-lg text-[11px] font-bold whitespace-nowrap", statusConfig[appt.status] || "bg-muted text-muted-foreground")}>
+                  {appt.status}
+                </span>
               </div>
             ))}
           </div>
