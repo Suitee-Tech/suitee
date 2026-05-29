@@ -3264,7 +3264,7 @@ func (s *DealService) UpdateChecklistItemStatus(ctx context.Context, tenantID, d
 	return d, nil
 }
 
-func (s *DealService) SolicitChecklistItem(ctx context.Context, tenantID, dealID, brokerID, itemID, partyID, userID string) (*deal.Deal, error) {
+func (s *DealService) SolicitChecklistItem(ctx context.Context, tenantID, dealID, brokerID, itemID, partyID string, requestedFields []deal.ChecklistRequestedField, userID string) (*deal.Deal, error) {
 	d, err := s.getDealByScope(ctx, tenantID, dealID, brokerID)
 	if err != nil {
 		return nil, err
@@ -3278,7 +3278,10 @@ func (s *DealService) SolicitChecklistItem(ctx context.Context, tenantID, dealID
 		}
 	}
 
-	d.SolicitChecklistItemScoped(itemID, partyID)
+	if requestedFields != nil && len(requestedFields) > 0 && partyID == "" {
+		return nil, errors.New("party_id is required when requesting fields")
+	}
+	d.SolicitChecklistItemScoped(itemID, partyID, requestedFields)
 	d.AddHistory(d.Status, userID, "Checklist item solicited")
 	if err := s.repo.Update(ctx, d); err != nil {
 		return nil, err

@@ -77,6 +77,8 @@ export interface PartyDTO {
   email: string;
   phone?: string;
   document?: string;
+  birth_date?: string;
+  custom_fields?: Record<string, string>;
   kind?: PartyKind;
   role: PartyRole;
   spouse_of_party_id?: string;
@@ -123,6 +125,13 @@ export interface Signer {
 export type ChecklistItemStatusDTO = 'PENDING' | 'UPLOADED' | 'APPROVED' | 'REJECTED';
 export type ChecklistItemCategoryDTO = 'pessoal' | 'financeiro' | 'imovel' | 'juridico' | 'outros';
 
+export interface ChecklistRequestedFieldDTO {
+  key: string;
+  label: string;
+  type: string;
+  required: boolean;
+}
+
 export interface ChecklistItemDTO {
   storage_key: string;
   id: string;
@@ -132,6 +141,7 @@ export interface ChecklistItemDTO {
   status: ChecklistItemStatusDTO;
   required: boolean;
   description?: string;
+  requested_fields?: ChecklistRequestedFieldDTO[];
   rejection_reason?: string;
   file_url?: string;
   file_name?: string;
@@ -535,8 +545,11 @@ class DealService {
     return api.patch<{ data: DealDTO }>(`${this.baseUrl}/${id}/checklist/${itemId}`, data);
   }
 
-  async solicitChecklistItem(id: string, itemId: string, partyId?: string) {
-    return api.post<{ data: DealDTO }>(`${this.baseUrl}/${id}/checklist/${itemId}/solicit`, partyId ? { party_id: partyId } : {});
+  async solicitChecklistItem(id: string, itemId: string, partyId?: string, requestedFields?: ChecklistRequestedFieldDTO[]) {
+    return api.post<{ data: DealDTO }>(`${this.baseUrl}/${id}/checklist/${itemId}/solicit`, {
+      ...(partyId ? { party_id: partyId } : {}),
+      ...(requestedFields ? { requested_fields: requestedFields } : {}),
+    });
   }
 
   // ── Portal (public, no auth) ──
