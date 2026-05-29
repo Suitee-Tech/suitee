@@ -1,4 +1,5 @@
 import portalApi, { unwrapPortalData } from './portal-api';
+import type { DealDTO } from './deal.service';
 
 export interface PortalAuthResponse {
   access_token: string;
@@ -58,6 +59,13 @@ export interface PortalBankingInfo {
   pix_key?: string;
   holder_name?: string;
   holder_document?: string;
+}
+
+export interface PortalPartyFieldsUpdateRequest {
+  name?: string;
+  document?: string;
+  birth_date?: string;
+  custom_fields?: Record<string, string>;
 }
 
 const FUNCTIONAL_ROLE_LABELS: Record<string, string> = {
@@ -423,6 +431,11 @@ export const portalService = {
   getDealChecklist: async (id: string) => {
     const response = await portalApi.get(`/client-portal/deals/${id}/checklist`);
     return unwrapPortalData(response);
+  },
+
+  updateChecklistPartyFields: async (dealId: string, itemId: string, req: PortalPartyFieldsUpdateRequest): Promise<DealDTO> => {
+    const response = await portalApi.patch(`/client-portal/deals/${dealId}/checklist/${itemId}/party-fields`, req);
+    return unwrapPortalData<DealDTO>(response);
   },
 
   getDealAppointments: async (id: string) => {

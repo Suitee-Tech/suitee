@@ -14,7 +14,7 @@ import { useAuth } from "./AuthContext";
 import { useLeadsContext } from "./LeadsContext";
 import { usePropertiesContext } from "./PropertiesContext";
 import { useDealsContext } from "./DealsContext";
-import { type AddProposalDTO, type AddSignerDTO, type ChecklistItemDTO, type CreateDealDTO, type CreatePartyDTO, type DealDTO, type DealStatus, type PartyRole, type UpdateDueDiligenceDTO, type UpdateSignerDTO } from "../services/deal.service";
+import { type AddProposalDTO, type AddSignerDTO, type ChecklistItemDTO, type ChecklistRequestedFieldDTO, type CreateDealDTO, type CreatePartyDTO, type DealDTO, type DealStatus, type PartyRole, type UpdateDueDiligenceDTO, type UpdateSignerDTO } from "../services/deal.service";
 import { chargeService, Charge, CreateChargeDTO, MarkPaidDTO, UpdateChargeDTO } from "../services/charge.service";
 import { transferService, OwnerTransfer, CreateTransferDTO } from "../services/transfer.service";
 import { collectionService, Collection, CreateCollectionDTO, UpdateCollectionDTO, AddActionDTO } from "../services/collection.service";
@@ -339,7 +339,7 @@ interface CRMContextType {
  addChecklistItem: (dealId: string, item: { name: string; category: DocumentChecklistItem['category']; required: boolean; description?: string; partyId?: string }) => void;
  removeChecklistItem: (dealId: string, itemId: string) => void;
  updateChecklistItemStatus: (dealId: string, itemId: string, status: ChecklistItemStatus, reason?: string) => void;
- solicitChecklistItem: (dealId: string, itemId: string, partyId?: string) => void;
+ solicitChecklistItem: (dealId: string, itemId: string, partyId?: string, requestedFields?: ChecklistRequestedFieldDTO[]) => void;
  solicitAllPending: (dealId: string, partyId?: string) => void;
  updateChecklistFromDeal: (dealId: string, dealData: any) => void;
 }
@@ -437,7 +437,7 @@ const defaultContextValue: CRMContextType = {
  addChecklistItem: noop,
  removeChecklistItem: noop,
  updateChecklistItemStatus: noop,
- solicitChecklistItem: noop,
+ solicitChecklistItem: noop as any,
  solicitAllPending: noop,
  updateChecklistFromDeal: noop,
  addProposal: async () => {},
@@ -645,6 +645,7 @@ export function CRMProvider({ children }: { children: ReactNode }) {
  status: dto.status.toLowerCase() as ChecklistItemStatus,
  required: dto.required,
  description: dto.description,
+ requestedFields: dto.requested_fields,
  rejectionReason: dto.rejection_reason,
  uploadedAt: dto.uploaded_at,
  reviewedAt: dto.reviewed_at,
@@ -761,9 +762,9 @@ export function CRMProvider({ children }: { children: ReactNode }) {
  }
  };
 
- const solicitChecklistItem = async (dealId: string, itemId: string, partyId?: string) => {
+ const solicitChecklistItem = async (dealId: string, itemId: string, partyId?: string, requestedFields?: ChecklistRequestedFieldDTO[]) => {
  try {
- const deal = await solicitChecklistItemDTO(dealId, itemId, partyId);
+ const deal = await solicitChecklistItemDTO(dealId, itemId, partyId, requestedFields);
  if (deal) updateChecklistFromDeal(dealId, deal);
  toast.success("Solicitação enviada ao cliente via Portal.");
  } catch (error) {
