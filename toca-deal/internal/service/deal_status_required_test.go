@@ -6,7 +6,7 @@ import (
 	"time"
 
 	"github.com/oginoino/toca/toca-deal/internal/domain/deal"
-	"github.com/oginoino/toca/toca-deal/internal/service"
+	service "github.com/oginoino/toca/toca-deal/internal/services"
 )
 
 // boolPtr returns a pointer to the given bool literal — used to set the

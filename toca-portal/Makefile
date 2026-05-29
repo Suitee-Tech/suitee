@@ -1,10 +1,10 @@
 .PHONY: build run swagger
 
 build:
-	go build -o bin/server cmd/server/main.go
+	go build -o bin/server cmd/toca-portal/main.go
 
 run:
-	go run cmd/server/main.go
+	go run cmd/toca-portal/main.go
 
 swagger:
-	$(shell go env GOPATH)/bin/swag init --parseDependency --parseInternal -g cmd/server/main.go --dir ./,./internal
+	$(shell go env GOPATH)/bin/swag init --parseDependency --parseInternal -g cmd/toca-portal/main.go --dir ./,./internal

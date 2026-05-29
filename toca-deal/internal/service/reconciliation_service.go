@@ -198,10 +198,10 @@ func (s *ReconciliationService) ReconcileStaleSignerProjections(ctx context.Cont
 // DanglingLeadRef is a single deal whose owner_id or customer_id no longer
 // resolves to an active row in crm.leads.
 type DanglingLeadRef struct {
-	DealID     string
-	TenantID   string
-	OwnerID    string
-	CustomerID string
+	DealID          string
+	TenantID        string
+	OwnerID         string
+	CustomerID      string
 	OwnerMissing    bool
 	CustomerMissing bool
 }

@@ -20,8 +20,8 @@ import (
 	"github.com/oginoino/toca/pkg/validation"
 	"github.com/oginoino/toca/toca-deal/internal/domain/deal"
 	"github.com/oginoino/toca/toca-deal/internal/domain/portal"
-	"github.com/oginoino/toca/toca-deal/internal/repository"
-	"github.com/oginoino/toca/toca-deal/internal/service"
+	repository "github.com/oginoino/toca/toca-deal/internal/repositories"
+	service "github.com/oginoino/toca/toca-deal/internal/services"
 )
 
 // Force usage of deal package for Swagger
@@ -161,27 +161,27 @@ func (h *DealHandler) scopedBrokerID(c *gin.Context) (string, string, error) {
 }
 
 type CreateDealRequest struct {
-	Type              deal.Type            `json:"type" binding:"required"`
-	PropertyID        string               `json:"property_id" binding:"required"`
-	OwnerID           string               `json:"owner_id" binding:"required"`
-	CustomerID        string               `json:"customer_id" binding:"required"` // Lead/Client ID (buyer or tenant)
-	LeadID            string               `json:"lead_id,omitempty"`              // Explicit lead reference (optional, defaults to CustomerID)
-	BrokerID          string               `json:"broker_id" binding:"required"`
-	Value             float64              `json:"value" binding:"required,gt=0"`
-	CustomerName      string               `json:"customer_name,omitempty"`
-	CustomerEmail     string               `json:"customer_email,omitempty"`
-	CustomerAccountID string               `json:"customer_account_id,omitempty"`
-	CustomerRole      string               `json:"customer_role,omitempty"` // e.g., "comprador", "locatario", "inquilino"
+	Type              deal.Type `json:"type" binding:"required"`
+	PropertyID        string    `json:"property_id" binding:"required"`
+	OwnerID           string    `json:"owner_id" binding:"required"`
+	CustomerID        string    `json:"customer_id" binding:"required"` // Lead/Client ID (buyer or tenant)
+	LeadID            string    `json:"lead_id,omitempty"`              // Explicit lead reference (optional, defaults to CustomerID)
+	BrokerID          string    `json:"broker_id" binding:"required"`
+	Value             float64   `json:"value" binding:"required,gt=0"`
+	CustomerName      string    `json:"customer_name,omitempty"`
+	CustomerEmail     string    `json:"customer_email,omitempty"`
+	CustomerAccountID string    `json:"customer_account_id,omitempty"`
+	CustomerRole      string    `json:"customer_role,omitempty"` // e.g., "comprador", "locatario", "inquilino"
 	// Owner identity hints — when the caller already has the property owner's
 	// lead profile loaded (e.g. the captação leads list in the CRM), passing
 	// these fields lets us populate the owner Party directly instead of relying
 	// on a service-to-service CRM lookup that may fail silently (missing
 	// INTERNAL_API_KEY, CRM_SERVICE_URL, network).
-	OwnerName      string `json:"owner_name,omitempty"`
-	OwnerEmail     string `json:"owner_email,omitempty"`
-	OwnerPhone     string `json:"owner_phone,omitempty"`
-	OwnerDocument  string `json:"owner_document,omitempty"`
-	OwnerAccountID string `json:"owner_account_id,omitempty"`
+	OwnerName      string               `json:"owner_name,omitempty"`
+	OwnerEmail     string               `json:"owner_email,omitempty"`
+	OwnerPhone     string               `json:"owner_phone,omitempty"`
+	OwnerDocument  string               `json:"owner_document,omitempty"`
+	OwnerAccountID string               `json:"owner_account_id,omitempty"`
 	Parties        []CreatePartyRequest `json:"parties,omitempty"`
 }
 
@@ -2099,11 +2099,11 @@ func (h *DealHandler) GetMyDealProperty(c *gin.Context) {
 // shown to the portal client. Other signers are PII-filtered (name + role
 // + status only) — email/phone/document never leak through this endpoint.
 type ClientPortalSignerDTO struct {
-	SignerID            string `json:"signer_id"`
-	Name                string `json:"name"`
-	Role                string `json:"role"`
-	Status              string `json:"status"`
-	SignedAt            string `json:"signed_at,omitempty"`
+	SignerID string `json:"signer_id"`
+	Name     string `json:"name"`
+	Role     string `json:"role"`
+	Status   string `json:"status"`
+	SignedAt string `json:"signed_at,omitempty"`
 	// RequestSignatureKey is the per-signer Clicksign widget token. Only
 	// populated for the calling user's record (MySigner) — never leaks
 	// for OtherSigners.
@@ -2963,10 +2963,12 @@ func (h *DealHandler) CreateMyDealAppointment(c *gin.Context) {
 // ListChecklistTemplates godoc
 // @Summary      List checklist templates available for deals
 // @Description  Returns the built-in templates bundled with the platform.
-//               Per-tenant custom templates ride on top once persistent
-//               storage lands (roadmap §4/W4 follow-up). The FE consumes
-//               this endpoint with a hardcoded fallback so the experience
-//               degrades gracefully if the BE is unreachable.
+//
+//	Per-tenant custom templates ride on top once persistent
+//	storage lands (roadmap §4/W4 follow-up). The FE consumes
+//	this endpoint with a hardcoded fallback so the experience
+//	degrades gracefully if the BE is unreachable.
+//
 // @Tags         checklist
 // @Produce      json
 // @Security     BearerAuth

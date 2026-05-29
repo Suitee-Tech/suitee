@@ -35,7 +35,7 @@ func TestComputeChecklistStats_MixedStatuses(t *testing.T) {
 	}{
 		{"Total", stats.Total, 5},
 		{"Required", stats.Required, 4},
-		{"Approved", stats.Approved, 2},          // RG + Foto
+		{"Approved", stats.Approved, 2},                 // RG + Foto
 		{"RequiredApproved", stats.RequiredApproved, 1}, // only RG
 		{"Pending", stats.Pending, 1},
 		{"Uploaded", stats.Uploaded, 1},
@@ -61,7 +61,7 @@ func TestComputeChecklistStats_AllRequiredApproved(t *testing.T) {
 	}
 	stats := d.ComputeChecklistStats()
 	if !stats.RequiredComplete {
-		t.Errorf("RequiredComplete = false, want true (all required approved; "+
+		t.Errorf("RequiredComplete = false, want true (all required approved; " +
 			"optional pending should not block)")
 	}
 	if stats.RequiredApproved != 2 {
