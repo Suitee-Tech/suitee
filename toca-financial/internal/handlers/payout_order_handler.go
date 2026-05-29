@@ -3,9 +3,12 @@ package handlers
 import (
 	"net/http"
 	"strconv"
+	"strings"
+	"sort"
 
 	"github.com/gin-gonic/gin"
 	"github.com/oginoino/toca/pkg/context"
+	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/response"
 	"github.com/oginoino/toca/pkg/validation"
 	"github.com/oginoino/toca/toca-financial/internal/domain/payout_order"
@@ -19,6 +22,16 @@ type PayoutOrderHandler struct {
 
 func NewPayoutOrderHandler(s *service.PayoutOrderService, orch *service.PayoutOrchestrationService) *PayoutOrderHandler {
 	return &PayoutOrderHandler{service: s, orchestration: orch}
+}
+
+func getPayoutOrderIdempotencyKey(c *gin.Context) string {
+	if c == nil {
+		return ""
+	}
+	if v := c.GetHeader("Idempotency-Key"); v != "" {
+		return v
+	}
+	return c.GetHeader("X-Idempotency-Key")
 }
 
 // List returns payout_orders for the caller's tenant. Filters are optional
@@ -83,7 +96,13 @@ func (h *PayoutOrderHandler) Approve(c *gin.Context) {
 		return
 	}
 	actor, _ := context.GetAccountID(ctx)
-	order, err := h.service.Approve(ctx, tenantID, c.Param("id"), actor)
+	idempotencyKey := getPayoutOrderIdempotencyKey(c)
+	var order *payout_order.PayoutOrder
+	if idempotencyKey != "" {
+		order, err = h.service.ApproveIdempotent(ctx, tenantID, c.Param("id"), actor)
+	} else {
+		order, err = h.service.Approve(ctx, tenantID, c.Param("id"), actor)
+	}
 	if err != nil {
 		response.ValidationError(c, err.Error())
 		return
@@ -113,12 +132,19 @@ func (h *PayoutOrderHandler) MarkPaid(c *gin.Context) {
 		return
 	}
 	actor, _ := context.GetAccountID(ctx)
-	order, err := h.service.MarkPaid(ctx, tenantID, c.Param("id"), actor, service.MarkPaidInput{
+	idempotencyKey := getPayoutOrderIdempotencyKey(c)
+	in := service.MarkPaidInput{
 		Method:        req.Method,
 		ProofURL:      req.ProofURL,
 		ProofFilename: req.ProofFilename,
 		Note:          req.Note,
-	})
+	}
+	var order *payout_order.PayoutOrder
+	if idempotencyKey != "" {
+		order, err = h.service.MarkPaidIdempotent(ctx, tenantID, c.Param("id"), actor, in)
+	} else {
+		order, err = h.service.MarkPaid(ctx, tenantID, c.Param("id"), actor, in)
+	}
 	if err != nil {
 		response.ValidationError(c, err.Error())
 		return
@@ -140,7 +166,13 @@ func (h *PayoutOrderHandler) Cancel(c *gin.Context) {
 	var req CancelRequest
 	_ = c.ShouldBindJSON(&req) // reason is optional
 	actor, _ := context.GetAccountID(ctx)
-	order, err := h.service.Cancel(ctx, tenantID, c.Param("id"), actor, req.Reason)
+	idempotencyKey := getPayoutOrderIdempotencyKey(c)
+	var order *payout_order.PayoutOrder
+	if idempotencyKey != "" {
+		order, err = h.service.CancelIdempotent(ctx, tenantID, c.Param("id"), actor, req.Reason)
+	} else {
+		order, err = h.service.Cancel(ctx, tenantID, c.Param("id"), actor, req.Reason)
+	}
 	if err != nil {
 		response.ValidationError(c, err.Error())
 		return
@@ -169,7 +201,17 @@ func (h *PayoutOrderHandler) Group(c *gin.Context) {
 		return
 	}
 	actor, _ := context.GetAccountID(ctx)
-	groupID, updated, err := h.service.Group(ctx, tenantID, req.IDs, actor)
+	idempotencyKey := getPayoutOrderIdempotencyKey(c)
+	var groupID string
+	var updated []*payout_order.PayoutOrder
+	if idempotencyKey != "" {
+		ids := append([]string(nil), req.IDs...)
+		sort.Strings(ids)
+		groupID = events.DeriveNotificationID(idempotencyKey, "payout_order.group", tenantID, strings.Join(ids, ","))
+		groupID, updated, err = h.service.GroupWithID(ctx, tenantID, req.IDs, actor, groupID)
+	} else {
+		groupID, updated, err = h.service.Group(ctx, tenantID, req.IDs, actor)
+	}
 	if err != nil {
 		response.ValidationError(c, err.Error())
 		return
