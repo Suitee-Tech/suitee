@@ -16,9 +16,10 @@ WORKDIR /app/toca-portal
 RUN --mount=type=cache,target=/go/pkg/mod go mod download
 
 # Copy source code
-WORKDIR /app
-COPY pkg/ ../pkg/
-COPY toca-portal/ .
+COPY pkg/ ./pkg/
+COPY toca-portal/ ./toca-portal/
+
+WORKDIR /app/toca-portal
 
 # Build with optimizations
 RUN --mount=type=cache,target=/go/pkg/mod \
@@ -34,7 +35,7 @@ FROM alpine:latest
 WORKDIR /app
 
 COPY --from=builder /server ./server
-COPY --from=builder /app/migrations ./migrations
+COPY --from=builder /app/toca-portal/migrations ./migrations
 
 EXPOSE 8089
 

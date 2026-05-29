@@ -1,4 +1,4 @@
-package service
+package services
 
 import (
 	"context"
@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"github.com/oginoino/toca-core/internal/domain/core/property"
-	"github.com/oginoino/toca-core/internal/repository"
+	repository "github.com/oginoino/toca-core/internal/repositories"
 	appCtx "github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/events/contracts"

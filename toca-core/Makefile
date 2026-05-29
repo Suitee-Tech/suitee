@@ -2,7 +2,7 @@
 
 # Application configuration
 APP_NAME=toca-core
-MAIN_FILE=cmd/server/main.go
+MAIN_FILE=cmd/toca-core/main.go
 BIN_DIR=bin
 
 # Database configuration
@@ -56,7 +56,7 @@ deps:
 	go mod tidy
 
 swagger:
-	$(shell go env GOPATH)/bin/swag init --parseDependency -g cmd/server/main.go
+	$(shell go env GOPATH)/bin/swag init --parseDependency -g cmd/toca-core/main.go
 
 init-env:
 	@if [ ! -f .env ]; then \

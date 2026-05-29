@@ -13,7 +13,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 	"github.com/oginoino/toca-core/internal/domain/core/property"
-	"github.com/oginoino/toca-core/internal/service"
+	service "github.com/oginoino/toca-core/internal/services"
 	pkgctx "github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/events/contracts"
