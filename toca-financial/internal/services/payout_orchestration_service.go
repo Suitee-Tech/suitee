@@ -2,6 +2,7 @@ package services
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"math"
@@ -51,6 +52,9 @@ func (s *PayoutOrchestrationService) OnChargePaid(ctx context.Context, tenantID,
 	}
 	c, err := s.chargeRepo.GetByID(ctx, tenantID, chargeID)
 	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil
+		}
 		return err
 	}
 	if c == nil || c.Status != charge.StatusPaid {

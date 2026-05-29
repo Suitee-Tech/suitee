@@ -426,6 +426,7 @@ func (s *ChargeService) MarkPaid(ctx context.Context, tenantID, id, paymentMetho
 				EventIDVal: events.DeriveNotificationID("charge.paid", c.TenantID, c.ID),
 				Data: contracts.InvoicePaidEventPayload{
 					InvoiceID:   c.ID,
+					ChargeID:    c.ID,
 					TenantID:    c.TenantID,
 					ReferenceID: c.DealID,
 					Type:        string(c.Type),
