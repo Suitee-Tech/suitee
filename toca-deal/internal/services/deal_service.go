@@ -1516,9 +1516,45 @@ func (s *DealService) CreateMyDealAppointment(ctx context.Context, accountID, em
 		}
 	}
 
+	formatPropertyLabel := func(p *portal.PropertySummary) string {
+		if p == nil {
+			return ""
+		}
+		parts := make([]string, 0, 3)
+		title := strings.TrimSpace(p.Title)
+		if title != "" {
+			parts = append(parts, title)
+		}
+		address := strings.TrimSpace(p.Address)
+		if address != "" {
+			parts = append(parts, address)
+		}
+		location := make([]string, 0, 3)
+		if strings.TrimSpace(p.Neighborhood) != "" {
+			location = append(location, strings.TrimSpace(p.Neighborhood))
+		}
+		if strings.TrimSpace(p.City) != "" {
+			location = append(location, strings.TrimSpace(p.City))
+		}
+		if strings.TrimSpace(p.State) != "" {
+			location = append(location, strings.TrimSpace(p.State))
+		}
+		if len(location) > 0 {
+			parts = append(parts, strings.Join(location, ", "))
+		}
+		return strings.Join(parts, " · ")
+	}
+
 	tenantID, err := domain.NewTenantID(foundDeal.TenantID)
 	if err != nil {
 		return nil, fmt.Errorf("deal %s has invalid tenant_id: %w", foundDeal.ID, err)
+	}
+
+	propertyLabel := ""
+	if s.propertyRepo != nil && foundDeal.PropertyID != "" {
+		if summary, err := s.propertyRepo.GetSummaryByID(ctx, foundDeal.TenantID, foundDeal.PropertyID, foundDeal.Type); err == nil && summary != nil {
+			propertyLabel = formatPropertyLabel(summary)
+		}
 	}
 
 	clientReq := clients.CreateAppointmentRequest{
@@ -1534,6 +1570,7 @@ func (s *DealService) CreateMyDealAppointment(ctx context.Context, accountID, em
 		CustomerAccountID: accountID,
 		DealID:            foundDeal.ID,
 		PropertyID:        foundDeal.PropertyID,
+		Property:          propertyLabel,
 		Agent:             "Portal",
 		AgentID:           foundDeal.BrokerID,
 		Status:            "Agendado",
