@@ -7,8 +7,9 @@
 - **Topic**: nome canônico do evento (string), tal qual aparece no `Name()` do contrato.
 - **Contrato**: arquivo em `pkg/events/contracts/` (importável por qualquer módulo, sem acoplar serviços).
 - **Publicador**: módulo que emite o evento via `eventBus.Publish`.
-- **Consumidores**: módulos que assinam via `SubscribeWithQueue` (queue durável) — cada queue rebebe a mensagem 1×.
+- **Consumidores**: módulos que assinam via `SubscribeWithQueue` (queue durável) — cada queue recebe a mensagem 1×.
 - **Efeito**: o que o consumidor faz ao receber.
+- **Orquestrador**: por padrão, `toca-deal` atua como orquestrador (Saga) dos fluxos de contratos/propostas, disparando eventos de downstream.
 
 Eventos não listados aqui ainda existem **localmente** no módulo emissor (não foram movidos para `pkg/events/contracts/`); ver issue de tracking quando sair desse estado.
 

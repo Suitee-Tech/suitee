@@ -77,6 +77,6 @@ strategy:
 
 ## 3. Boas Práticas
 
-- **Isolamento de Banco de Dados**: Seu serviço deve persistir seus dados no schema/tabelas do seu domínio (ex.: `marketing.*`) e respeitar o isolamento por `tenant_id` (RLS no Supabase). Evite acessar tabelas de outros domínios diretamente.
-- **Comunicação Assíncrona**: Se precisar de dados de outro serviço (ex: listar usuários), use mensageria via **RabbitMQ** ou chame o serviço via requisição HTTP interna.
-- **Autenticação**: Utilize o middleware de validação de JWT (JWKS do Supabase) para proteger as rotas do seu serviço e obter `tenant_id` via claims.
+- **Isolamento de Banco de Dados**: seu serviço deve persistir seus dados no schema/tabelas do seu domínio (ex.: `marketing.*`) e respeitar o isolamento por `tenant_id` (RLS quando usando Supabase Postgres). Evite acessar tabelas de outros domínios diretamente.
+- **Comunicação entre serviços**: prefira eventos via **RabbitMQ** para integrações entre domínios; use HTTP interno (clientes tipados em `pkg/clients`) apenas quando houver necessidade real de resposta síncrona.
+- **Autenticação**: utilize o middleware de validação de JWT (JWKS do Supabase Auth) para proteger as rotas do seu serviço e obter `tenant_id` via claims.

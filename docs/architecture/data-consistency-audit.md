@@ -1,7 +1,7 @@
 # Auditoria de Consistência e Confiabilidade Enterprise — Suitee
 
 > Status: **Auditoria inicial — 2026-05-14**
-> Escopo: backend Go (12 microsserviços + Gateway), Postgres (Supabase) com RLS, RabbitMQ.
+> Escopo: backend Go (12 microsserviços + Gateway), Postgres (Supabase Postgres) com RLS, RabbitMQ.
 > Foco: **consistência de dados cross-service**, **confiabilidade transacional**, **isolamento multi-tenant**.
 
 Esta auditoria é o produto da Passada 1 do plano de hardening enterprise. Mapeia o estado atual das projeções, dos eventos, do isolamento por tenant e da resiliência de mensageria, classifica riscos por blast radius e detectabilidade, e propõe um plano de remediação em ondas. **Não modifica código** — implementação dos fixes vem em PRs separados escopados a partir desta lista.
@@ -10,7 +10,7 @@ Esta auditoria é o produto da Passada 1 do plano de hardening enterprise. Mapei
 
 ## 1. Contexto e escopo
 
-A plataforma Suitee é um SaaS B2B de gestão imobiliária dividido em 12 microsserviços Go que se comunicam **assincronamente via RabbitMQ** e **sincronamente via clientes HTTP tipados** ([`pkg/clients/`](../../pkg/clients/)). Os dados moram em Postgres (Supabase) multi-tenant via Row-Level Security ativada por `SET LOCAL request.jwt.claims`.
+A plataforma Suitee é um SaaS B2B de gestão imobiliária dividido em 12 microsserviços Go que se comunicam **assincronamente via RabbitMQ** e **sincronamente via clientes HTTP tipados** ([`pkg/clients/`](../../pkg/clients/)). Os dados moram em Postgres (Supabase Postgres) multi-tenant via Row-Level Security ativada por `SET LOCAL request.jwt.claims`.
 
 Os 5 últimos commits ([`262c7e0` → `49e1a24`](https://github.com/)) corrigiram um drift de status de signers entre `toca-deal` e `toca-signature` — com `syncAllDealSignersFromContract`, email fallback e snapshot caching. Esses fixes são **sintomáticos**: revelam classes inteiras de risco ainda não auditadas em outras projeções (idempotência de eventos, ordering, eventos perdidos silenciosamente, FKs lógicas que podem quebrar, propagação correta de `tenant_id`).
 
