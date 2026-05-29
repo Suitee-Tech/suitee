@@ -53,6 +53,26 @@ func (s *PayoutOrderService) Approve(ctx context.Context, tenantID, id, actor st
 	return order, nil
 }
 
+func (s *PayoutOrderService) ApproveIdempotent(ctx context.Context, tenantID, id, actor string) (*payout_order.PayoutOrder, error) {
+	order, err := s.repo.GetByID(ctx, tenantID, id)
+	if err != nil {
+		return nil, err
+	}
+	if order == nil {
+		return nil, fmt.Errorf("payout_order not found")
+	}
+	if order.Status == payout_order.StatusApproved || order.Status == payout_order.StatusPaid {
+		return order, nil
+	}
+	if err := order.Approve(actor); err != nil {
+		return nil, err
+	}
+	if err := s.repo.Update(ctx, order); err != nil {
+		return nil, err
+	}
+	return order, nil
+}
+
 // MarkPaid records that the operator settled the payout off-platform.
 // Requires a proof URL (the settlement happened outside our system, the
 // proof is our audit trail).
@@ -80,6 +100,26 @@ func (s *PayoutOrderService) MarkPaid(ctx context.Context, tenantID, id, actor s
 	return order, nil
 }
 
+func (s *PayoutOrderService) MarkPaidIdempotent(ctx context.Context, tenantID, id, actor string, in MarkPaidInput) (*payout_order.PayoutOrder, error) {
+	order, err := s.repo.GetByID(ctx, tenantID, id)
+	if err != nil {
+		return nil, err
+	}
+	if order == nil {
+		return nil, fmt.Errorf("payout_order not found")
+	}
+	if order.Status == payout_order.StatusPaid {
+		return order, nil
+	}
+	if err := order.MarkPaid(actor, in.Method, in.ProofURL, in.ProofFilename, in.Note); err != nil {
+		return nil, err
+	}
+	if err := s.repo.Update(ctx, order); err != nil {
+		return nil, err
+	}
+	return order, nil
+}
+
 func (s *PayoutOrderService) Cancel(ctx context.Context, tenantID, id, actor, reason string) (*payout_order.PayoutOrder, error) {
 	order, err := s.repo.GetByID(ctx, tenantID, id)
 	if err != nil {
@@ -97,11 +137,35 @@ func (s *PayoutOrderService) Cancel(ctx context.Context, tenantID, id, actor, re
 	return order, nil
 }
 
+func (s *PayoutOrderService) CancelIdempotent(ctx context.Context, tenantID, id, actor, reason string) (*payout_order.PayoutOrder, error) {
+	order, err := s.repo.GetByID(ctx, tenantID, id)
+	if err != nil {
+		return nil, err
+	}
+	if order == nil {
+		return nil, fmt.Errorf("payout_order not found")
+	}
+	if order.Status == payout_order.StatusCancelled {
+		return order, nil
+	}
+	if err := order.Cancel(actor, reason); err != nil {
+		return nil, err
+	}
+	if err := s.repo.Update(ctx, order); err != nil {
+		return nil, err
+	}
+	return order, nil
+}
+
 // Group attaches a fresh group_id to a list of orders. The group_id is
 // generated server-side (uuid). Each order goes through AssignGroup which
 // validates the status; orders not in PENDING_REVIEW or APPROVED are
 // skipped silently — the operator sees the unchanged status in the response.
 func (s *PayoutOrderService) Group(ctx context.Context, tenantID string, ids []string, actor string) (string, []*payout_order.PayoutOrder, error) {
+	return s.GroupWithID(ctx, tenantID, ids, actor, uuid.New().String())
+}
+
+func (s *PayoutOrderService) GroupWithID(ctx context.Context, tenantID string, ids []string, actor string, groupID string) (string, []*payout_order.PayoutOrder, error) {
 	if len(ids) == 0 {
 		return "", nil, fmt.Errorf("at least one order id is required")
 	}
@@ -109,7 +173,9 @@ func (s *PayoutOrderService) Group(ctx context.Context, tenantID string, ids []s
 	if err != nil {
 		return "", nil, err
 	}
-	groupID := uuid.New().String()
+	if groupID == "" {
+		return "", nil, fmt.Errorf("group_id is required")
+	}
 	updated := make([]*payout_order.PayoutOrder, 0, len(orders))
 	for _, o := range orders {
 		if err := o.AssignGroup(groupID, actor); err != nil {

@@ -64,6 +64,7 @@ var (
 	ErrNotPending    = errors.New("withdrawal is not pending approval")
 	ErrNotApproved   = errors.New("withdrawal is not approved for settlement")
 	ErrNotCancelable = errors.New("withdrawal can no longer be cancelled")
+	ErrWithdrawalAlreadyExists = errors.New("withdrawal already exists")
 )
 
 // New builds a PENDING withdrawal. Amount is in cents and must meet the

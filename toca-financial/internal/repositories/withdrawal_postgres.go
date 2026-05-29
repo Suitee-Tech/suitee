@@ -24,6 +24,19 @@ func NewWithdrawalPostgresRepository(db *database.PostgresDB) withdrawal.Reposit
 func (r *withdrawalPostgresRepository) Create(ctx context.Context, w *withdrawal.Withdrawal) error {
 	w.CreatedAt = time.Now()
 	metadata, _ := json.Marshal(w)
+	if strings.TrimSpace(w.ExternalID) != "" {
+		query := `INSERT INTO financial.withdrawals (id, tenant_id, metadata) VALUES ($1, $2, $3)
+		          ON CONFLICT ON CONSTRAINT uq_finance_withdrawals_external_id DO NOTHING
+		          RETURNING created_at`
+		row := r.db.QueryRowContext(ctx, query, w.ID, w.TenantID, string(metadata))
+		if err := row.Scan(&w.CreatedAt); err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				return withdrawal.ErrWithdrawalAlreadyExists
+			}
+			return err
+		}
+		return nil
+	}
 	query := `INSERT INTO financial.withdrawals (id, tenant_id, metadata) VALUES ($1, $2, $3) RETURNING created_at`
 	return r.db.QueryRowContext(ctx, query, w.ID, w.TenantID, string(metadata)).Scan(&w.CreatedAt)
 }
@@ -38,6 +51,28 @@ func (r *withdrawalPostgresRepository) GetByID(ctx context.Context, tenantID, id
 			return nil, nil
 		}
 		return nil, fmt.Errorf("withdrawal lookup failed: %w", err)
+	}
+	var w withdrawal.Withdrawal
+	if err := json.Unmarshal(metadata, &w); err != nil {
+		return nil, err
+	}
+	return &w, nil
+}
+
+func (r *withdrawalPostgresRepository) GetByExternalID(ctx context.Context, tenantID, externalID string) (*withdrawal.Withdrawal, error) {
+	externalID = strings.TrimSpace(externalID)
+	if externalID == "" {
+		return nil, nil
+	}
+	var metadata []byte
+	err := r.db.QueryRowContext(ctx,
+		"SELECT metadata FROM financial.withdrawals WHERE tenant_id = $1 AND deleted_at IS NULL AND (metadata->>'external_id') = $2 LIMIT 1",
+		tenantID, externalID).Scan(&metadata)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("withdrawal lookup by external_id failed: %w", err)
 	}
 	var w withdrawal.Withdrawal
 	if err := json.Unmarshal(metadata, &w); err != nil {

@@ -29,6 +29,16 @@ func NewTransferHandler(svc *service.TransferService) *TransferHandler {
 	return &TransferHandler{service: svc}
 }
 
+func getTransferIdempotencyKey(c *gin.Context) string {
+	if c == nil {
+		return ""
+	}
+	if v := c.GetHeader("Idempotency-Key"); v != "" {
+		return v
+	}
+	return c.GetHeader("X-Idempotency-Key")
+}
+
 // SetDealClient wires an optional deal client so the receipt PDF can include
 // real owner/tenant names and the contract's denormalised data. Nil-safe:
 // without it the PDF still renders, just with raw IDs.
@@ -80,20 +90,39 @@ func (h *TransferHandler) Create(c *gin.Context) {
 		return
 	}
 
-	t, err := h.service.Create(
-		c.Request.Context(),
-		req.ContractID,
-		req.OwnerID,
-		req.PropertyID,
-		tenantID,
-		req.ReferenceMonth,
-		req.GrossRent,
-		req.AdminFeePercent,
-		req.MaintenanceDeductions,
-		req.OtherDeductions,
-		req.DeductionDetails,
-		req.Notes,
-	)
+	idempotencyKey := getTransferIdempotencyKey(c)
+	var t *transfer.OwnerTransfer
+	if idempotencyKey != "" {
+		t, err = h.service.CreateIdempotent(
+			c.Request.Context(),
+			req.ContractID,
+			req.OwnerID,
+			req.PropertyID,
+			tenantID,
+			req.ReferenceMonth,
+			req.GrossRent,
+			req.AdminFeePercent,
+			req.MaintenanceDeductions,
+			req.OtherDeductions,
+			req.DeductionDetails,
+			req.Notes,
+		)
+	} else {
+		t, err = h.service.Create(
+			c.Request.Context(),
+			req.ContractID,
+			req.OwnerID,
+			req.PropertyID,
+			tenantID,
+			req.ReferenceMonth,
+			req.GrossRent,
+			req.AdminFeePercent,
+			req.MaintenanceDeductions,
+			req.OtherDeductions,
+			req.DeductionDetails,
+			req.Notes,
+		)
+	}
 	if err != nil {
 		response.InternalServerError(c, err.Error())
 		return

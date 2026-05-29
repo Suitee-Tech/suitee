@@ -8,6 +8,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/oginoino/toca/pkg/context"
+	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/response"
 	"github.com/oginoino/toca/pkg/validation"
 	"github.com/oginoino/toca/toca-financial/internal/domain/transaction"
@@ -20,6 +21,16 @@ type TransactionHandler struct {
 
 func NewTransactionHandler(svc *service.TransactionService) *TransactionHandler {
 	return &TransactionHandler{service: svc}
+}
+
+func getTransactionIdempotencyKey(c *gin.Context) string {
+	if c == nil {
+		return ""
+	}
+	if v := c.GetHeader("Idempotency-Key"); v != "" {
+		return v
+	}
+	return c.GetHeader("X-Idempotency-Key")
 }
 
 type CreateTransactionRequest struct {
@@ -83,9 +94,29 @@ func (h *TransactionHandler) Create(c *gin.Context) {
 	t.MaintenanceDeductions = req.MaintenanceDeductions
 	t.UtilityDeductions = req.UtilityDeductions
 
-	if err := h.service.Create(c.Request.Context(), t); err != nil {
-		response.InternalServerError(c, err.Error())
-		return
+	idempotencyKey := getTransactionIdempotencyKey(c)
+	if idempotencyKey != "" {
+		sourceEventID := events.DeriveNotificationID(
+			idempotencyKey,
+			"transaction.create",
+			tenantID,
+			req.ContractID,
+			string(req.Type),
+			req.Date.UTC().Format(time.RFC3339),
+			strconv.FormatFloat(req.Value, 'f', 2, 64),
+			req.Description,
+		)
+		created, err := h.service.CreateFromRequest(c.Request.Context(), sourceEventID, t)
+		if err != nil {
+			response.InternalServerError(c, err.Error())
+			return
+		}
+		t = created
+	} else {
+		if err := h.service.Create(c.Request.Context(), t); err != nil {
+			response.InternalServerError(c, err.Error())
+			return
+		}
 	}
 
 	response.Created(c, "Transaction created successfully", t)
