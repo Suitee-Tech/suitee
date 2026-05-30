@@ -11,7 +11,7 @@ import { clsx } from "clsx";
 import { toast } from "sonner";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { FUNCTIONAL_ROLES, ROLE_LABELS, PERMISSION_CATALOG, DEFAULT_MATRIX, type FunctionalRole } from "../../../lib/permissions/catalog";
-import { useCRM } from "../../context/CRMContext";
+import { useAgentsContext } from "../../context/AgentsContext";
 import { useIsMobile } from "../../components/ui/use-mobile";
 import { Button } from "../../components/ui/button";
 import { settingsService, type CustomRole } from "../../services/settings.service";
@@ -20,7 +20,7 @@ import { COLOR_PRESETS } from "./_constants";
 
 export const PermissionsTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }, ref) => {
   const isMobile = useIsMobile();
-  const { refreshBrokers } = useCRM();
+  const { refreshBrokers } = useAgentsContext();
   const [permissions, setPermissions] = useState<Record<string, Record<FunctionalRole, boolean>>>(DEFAULT_MATRIX);
   const [defaultRole, setDefaultRole] = useState<string>("corretor");
   const [mobileRole, setMobileRole] = useState<FunctionalRole>("corretor");
