@@ -26,3 +26,4 @@ numerado sequencialmente. Aceitas mudam de status mas não de número.
 - [002 — Optimistic locking via CAS para pointer de roleta](0002-roulette-pointer-cas.md)
 - [003 — SLA worker in-process via ticker vs cron externo](0003-sla-worker-in-process-ticker.md)
 - [004 — Default de 3 escalations antes de marcar LOST](0004-escalation-cap-default.md)
+- [005 — Modularização do frontend e estratégia de estado](0005-frontend-modularization-state-management.md)
