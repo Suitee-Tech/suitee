@@ -9,7 +9,7 @@ import { formatMoneyBR } from "../../utils/format";
 import { FinancialPreviewCard } from "./FinancialPreviewCard";
 import { MarkPaidModal } from "../MarkPaidModal";
 import { NovaCobrancaModal } from "../NovaCobrancaModal";
-import { useCRM } from "../../context/CRMContext";
+import { useContractsContext } from "../../context/ContractsContext";
 
 interface FinanceiroTabProps {
  dealDetails: DealDTO | null;
@@ -37,7 +37,7 @@ export function FinanceiroTab({ dealDetails, onRefresh }: FinanceiroTabProps) {
  const isConverted = dealDetails?.status === "CONVERTED";
  const [showMarkPaid, setShowMarkPaid] = useState<Charge | null>(null);
  const [showNovaCobranca, setShowNovaCobranca] = useState(false);
- const { contracts: crmContracts } = useCRM();
+ const { contracts: crmContracts } = useContractsContext();
 
  // Procura o contract id (a partir do CRM context que indexa por dealId).
  // Quando ausente (deal sem contrato ainda) usamos só dealId para o preview.
