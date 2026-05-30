@@ -4,7 +4,7 @@ import { useNavigate } from 'react-router';
 import { CreateChargeDTO, UpdateChargeDTO, Charge } from '../services/charge.service';
 import { toast } from 'sonner';
 import { formatMoneyBR, parseMoneyBR } from '../utils/format';
-import { useCRM } from '../context/CRMContext';
+import { usePropertiesContext } from '../context/PropertiesContext';
 import { buildContractIssues, showContractIssueToasts } from '../utils/contractIssues';
 import { canEditCharge } from '../utils/charge';
 import {
@@ -59,7 +59,7 @@ export function NovaCobrancaModal(props: NovaCobrancaModalProps) {
  // Properties são necessárias para resolver o owner_id (proprietário) que o
  // backend exige no POST /charges. Pegamos via context em vez de prop pra
  // manter a assinatura compatível com o uso atual em Finance.tsx.
- const { properties } = useCRM();
+ const { properties } = usePropertiesContext();
  const navigate = useNavigate();
 
  // Estado defensivo: se mode='edit' mas a cobrança não é editável (PAID/
