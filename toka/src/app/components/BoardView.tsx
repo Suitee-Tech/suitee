@@ -15,7 +15,8 @@ import {
  User,
 } from "lucide-react";
 import { Lead, LeadStatus, resolvePropertyDisplay } from "../data";
-import { Agent, useCRM } from "../context/CRMContext";
+import { Agent } from "../context/CRMContext";
+import { usePropertiesContext } from "../context/PropertiesContext";
 import { Avatar, AvatarImage, AvatarFallback } from "./ui/avatar";
 import { Button } from "./ui/button";
 import { getAvatarThumbUrl } from "../lib/media";
@@ -111,6 +112,7 @@ function Column({
  canAssign?: boolean;
  onAssignLead: (leadId: string, agentId: string) => void;
 }) {
+ const { properties } = usePropertiesContext();
  const [{ isOver }, dropRef] = useDrop(() => ({
  accept: ItemTypes.CARD,
  drop: (item: { id: string }) => onDropCard(item.id),
@@ -176,7 +178,7 @@ function Card({
  onAssignLead: (leadId: string, agentId: string) => void;
 }) {
  const navigate = useNavigate();
- const { properties } = useCRM();
+ const { properties } = usePropertiesContext();
  const [{ isDragging }, dragRef] = useDrag(() => ({
  type: ItemTypes.CARD,
  item: { id: lead.id },
