@@ -24,7 +24,8 @@ import { motion, AnimatePresence } from "motion/react";
 import { clsx } from "clsx";
 import { EmptyState } from "../components/ui/EmptyState";
 import { Button } from "../components/ui/button";
-import { useCRM, AuditLogEntry } from "../context/CRMContext";
+import { AuditLogEntry } from "../context/CRMContext";
+import { useAuditLogContext } from "../context/AuditLogContext";
 import { useFocusMode } from "../context/FocusModeContext";
 import { maskAuditValue } from "../utils/pii-mask";
 
@@ -88,7 +89,7 @@ function formatTimestamp(ts: string): { date: string; time: string; relative: st
 }
 
 export function AuditTrail() {
- const { getAuditLog } = useCRM();
+ const { getAuditLog } = useAuditLogContext();
  const { focusMode } = useFocusMode();
  const [expandedEntry, setExpandedEntry] = useState<string | null>(null);
  const [actionFilter, setActionFilter] = useState<string>("Todos");

@@ -20,7 +20,8 @@ import {
 } from "lucide-react";
 import { motion, AnimatePresence } from "motion/react";
 import { clsx } from "clsx";
-import { useCRM, AuditLogEntry } from "../context/CRMContext";
+import { AuditLogEntry } from "../context/CRMContext";
+import { useAuditLogContext } from "../context/AuditLogContext";
 import { ExpandableSidePanel } from "./ExpandableSidePanel";
 import { Button } from "./ui/button";
 import { apiLeadStatusToLeadStatus } from "../lib/leads/mappers";
@@ -173,7 +174,7 @@ function formatTimestamp(ts: string): { date: string; time: string; relative: st
 }
 
 export function AuditTrailPanel({ entityId, entityLabel, entityType, onClose }: AuditTrailPanelProps) {
- const { getAuditLog } = useCRM();
+ const { getAuditLog } = useAuditLogContext();
  const [expandedEntry, setExpandedEntry] = useState<string | null>(null);
  const [actionFilter, setActionFilter] = useState<string>("Todos");
  const [entityTypeFilter, setEntityTypeFilter] = useState<string>(entityType || "Todos");

@@ -22,6 +22,7 @@ import { EsteiraDealsProvider } from "./EsteiraDealsContext";
 import { CalendarProvider } from "./CalendarContext";
 import { MaintenanceProvider } from "./MaintenanceContext";
 import { DocumentsProvider } from "./DocumentsContext";
+import { AuditLogProvider, useAuditLogContext } from "./AuditLogContext";
 import { type AddProposalDTO, type AddSignerDTO, type ChecklistItemDTO, type ChecklistRequestedFieldDTO, type CreateDealDTO, type CreatePartyDTO, type DealDTO, type DealStatus, type PartyRole, type UpdateDueDiligenceDTO, type UpdateSignerDTO } from "../services/deal.service";
 import { chargeService, Charge, CreateChargeDTO, MarkPaidDTO, UpdateChargeDTO } from "../services/charge.service";
 import { transferService, OwnerTransfer, CreateTransferDTO } from "../services/transfer.service";
@@ -298,10 +299,6 @@ interface CRMContextType {
  fetchDocumentsByContract: (contractId: string) => Promise<ContractDocument[]>;
  fetchDocuments: () => Promise<void>;
 
- // Audit Trail
- auditLog: AuditLogEntry[];
- getAuditLog: (entityId?: string, entityType?: AuditLogEntry['entityType']) => AuditLogEntry[];
-
  // Appointments / Agenda
  appointments: Appointment[];
  addAppointment: (apt: Omit<Appointment, 'id' | 'createdAt'>) => void;
@@ -409,8 +406,6 @@ const defaultContextValue: CRMContextType = {
  deleteDocument: async () => { },
  fetchDocumentsByContract: async () => [],
  fetchDocuments: async () => { },
- auditLog: [],
- getAuditLog: () => [],
  appointments: [],
  addAppointment: noop,
  updateAppointment: noop,
@@ -572,7 +567,16 @@ const mapDealToEsteiraDeal = (deal: any, properties: Property[], leads: Lead[]):
 };
 
 export function CRMProvider({ children }: { children: ReactNode }) {
+ return (
+  <AuditLogProvider>
+   <CRMProviderInner>{children}</CRMProviderInner>
+  </AuditLogProvider>
+ );
+}
+
+function CRMProviderInner({ children }: { children: ReactNode }) {
  const { isAuthenticated, user } = useAuth();
+ const { appendAuditLogEntry } = useAuditLogContext();
  const queryClient = useQueryClient();
  const {
   leads,
@@ -1351,9 +1355,6 @@ export function CRMProvider({ children }: { children: ReactNode }) {
  const [transactions, setTransactions] = useState<Transaction[]>([]);
  const [documents, setDocuments] = useState<ContractDocument[]>([]);
 
- // Audit Trail State
- const [auditLog, setAuditLog] = useState<AuditLogEntry[]>([]);
-
  const addTransaction = useCallback(async (t: Transaction) => {
  try {
  const dto: CreateTransactionDTO = {
@@ -1378,7 +1379,7 @@ export function CRMProvider({ children }: { children: ReactNode }) {
  const mapped = mapTransactionDtoToTransaction(created);
  setTransactions(prev => [...prev, mapped]);
  // Log creation
- setAuditLog(prev => [...prev, {
+ appendAuditLogEntry({
  id: `AUD-${Date.now()}`,
  entityType: 'transaction',
  entityId: mapped.id,
@@ -1386,12 +1387,12 @@ export function CRMProvider({ children }: { children: ReactNode }) {
  changes: [{ field: 'status', oldValue: '', newValue: mapped.status }],
  timestamp: new Date().toISOString(),
  user: 'Usuario Atual',
- }]);
+ });
  } catch (error) {
  console.error("Erro ao criar transação:", error);
  toast.error("Erro ao criar transação.");
  }
- }, [mapTransactionDtoToTransaction]);
+ }, [appendAuditLogEntry, mapTransactionDtoToTransaction]);
 
  const updateTransaction = useCallback(async (id: string, updates: Partial<Transaction>) => {
  // Optimistic update
@@ -1430,7 +1431,7 @@ export function CRMProvider({ children }: { children: ReactNode }) {
  }
  }
  if (changes.length > 0) {
- setAuditLog(prevLog => [...prevLog, {
+ appendAuditLogEntry({
  id: `AUD-${Date.now()}-${crypto.getRandomValues(new Uint32Array(1))[0].toString(36).substring(0, 6)}`,
  entityType: 'transaction',
  entityId: id,
@@ -1438,7 +1439,7 @@ export function CRMProvider({ children }: { children: ReactNode }) {
  changes,
  timestamp: new Date().toISOString(),
  user: 'Usuario Atual',
- }]);
+ });
  }
  }
  } catch (error) {
@@ -1447,14 +1448,14 @@ export function CRMProvider({ children }: { children: ReactNode }) {
  fetchTransactions();
  toast.error("Erro ao atualizar transação.");
  }
- }, [fetchTransactions, transactions]);
+ }, [appendAuditLogEntry, fetchTransactions, transactions]);
 
  const deleteTransaction = useCallback(async (id: string) => {
  // Optimistic update
  setTransactions(prev => prev.filter(t => t.id !== id));
  try {
  await transactionService.delete(id);
- setAuditLog(prev => [...prev, {
+ appendAuditLogEntry({
  id: `AUD-${Date.now()}-${crypto.getRandomValues(new Uint32Array(1))[0].toString(36).substring(0, 6)}`,
  entityType: 'transaction',
  entityId: id,
@@ -1462,13 +1463,13 @@ export function CRMProvider({ children }: { children: ReactNode }) {
  changes: [{ field: 'Transacao', oldValue: id, newValue: 'Removida' }],
  timestamp: new Date().toISOString(),
  user: 'Usuario Atual',
- }]);
+ });
  } catch (error) {
  console.error("Erro ao excluir transação:", error);
  fetchTransactions(); // Revert
  toast.error("Erro ao excluir transação.");
  }
- }, [fetchTransactions]);
+ }, [appendAuditLogEntry, fetchTransactions]);
 
  const createContract = useCallback(async (contractData: CreateContractRequest) => {
  try {
@@ -1937,7 +1938,7 @@ export function CRMProvider({ children }: { children: ReactNode }) {
  if (created) {
  const doc = mapDocDTO(created);
  setDocuments(prev => [...prev, doc]);
- setAuditLog(prev => [...prev, {
+ appendAuditLogEntry({
  id: `AUD-${Date.now()}-d`,
  entityType: 'document',
  entityId: doc.id,
@@ -1948,14 +1949,14 @@ export function CRMProvider({ children }: { children: ReactNode }) {
  ],
  timestamp: new Date().toISOString(),
  user: 'Usuario Atual',
- }]);
+ });
  toast.success("Documento adicionado com sucesso!");
  }
  } catch (error) {
  console.error("Erro ao criar documento:", error);
  toast.error("Erro ao adicionar documento.");
  }
- }, [mapDocDTO]);
+ }, [appendAuditLogEntry, mapDocDTO]);
 
  const updateDocument = useCallback(async (id: string, updates: UpdateDocumentDTO) => {
  const oldDoc = documents.find(d => d.id === id);
@@ -1971,7 +1972,7 @@ export function CRMProvider({ children }: { children: ReactNode }) {
  if (updates.status && updates.status !== oldDoc.status) changes.push({ field: 'Status', oldValue: oldDoc.status, newValue: updates.status });
  if (updates.category && updates.category !== oldDoc.category) changes.push({ field: 'Categoria', oldValue: oldDoc.category, newValue: updates.category });
  if (changes.length > 0) {
- setAuditLog(prev => [...prev, {
+ appendAuditLogEntry({
  id: `AUD-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
  entityType: 'document',
  entityId: id,
@@ -1979,7 +1980,7 @@ export function CRMProvider({ children }: { children: ReactNode }) {
  changes,
  timestamp: new Date().toISOString(),
  user: 'Usuario Atual',
- }]);
+ });
  }
  }
  }
@@ -1987,7 +1988,7 @@ export function CRMProvider({ children }: { children: ReactNode }) {
  console.error("Erro ao atualizar documento:", error);
  toast.error("Erro ao atualizar documento.");
  }
- }, [documents, mapDocDTO]);
+ }, [appendAuditLogEntry, documents, mapDocDTO]);
 
  const deleteDocument = useCallback(async (id: string) => {
  const doc = documents.find(d => d.id === id);
@@ -1995,7 +1996,7 @@ export function CRMProvider({ children }: { children: ReactNode }) {
  await documentService.delete(id);
  setDocuments(prev => prev.filter(d => d.id !== id));
  if (doc) {
- setAuditLog(prev => [...prev, {
+ appendAuditLogEntry({
  id: `AUD-${Date.now()}-dd`,
  entityType: 'document',
  entityId: id,
@@ -2006,21 +2007,14 @@ export function CRMProvider({ children }: { children: ReactNode }) {
  ],
  timestamp: new Date().toISOString(),
  user: 'Usuario Atual',
- }]);
+ });
  toast.success("Documento removido.");
  }
  } catch (error) {
  console.error("Erro ao excluir documento:", error);
  toast.error("Erro ao excluir documento.");
  }
- }, [documents]);
-
- const getAuditLog = useCallback((entityId?: string, entityType?: AuditLogEntry['entityType']): AuditLogEntry[] => {
- if (!entityId && !entityType) return [...auditLog].sort((a, b) => b.timestamp.localeCompare(a.timestamp));
- return auditLog
- .filter(e => (!entityId || e.entityId === entityId) && (!entityType || e.entityType === entityType))
- .sort((a, b) => b.timestamp.localeCompare(a.timestamp));
- }, [auditLog]);
+ }, [appendAuditLogEntry, documents]);
 
  // === Charges (Cobranças) ===
  const fetchCharges = async () => {
@@ -2511,8 +2505,6 @@ export function CRMProvider({ children }: { children: ReactNode }) {
    deleteDocument,
    fetchDocumentsByContract,
    fetchDocuments,
-   auditLog,
-   getAuditLog,
    appointments,
    addAppointment,
    updateAppointment,
@@ -2572,7 +2564,6 @@ export function CRMProvider({ children }: { children: ReactNode }) {
    agents,
    appointments,
    approveTransfer,
-   auditLog,
    cancelCharge,
    charges,
    checkinKey,
@@ -2595,7 +2586,6 @@ export function CRMProvider({ children }: { children: ReactNode }) {
    fetchDocumentsByContract,
    fetchProperties,
    fetchTickets,
-   getAuditLog,
    initDealChecklist,
    inspections,
    inviteClient,
