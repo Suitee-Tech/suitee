@@ -1126,13 +1126,6 @@ export function CRMProvider({ children }: { children: ReactNode }) {
  }
  };
 
- // Re-map deals when properties or leads change
-  useEffect(() => {
-    if (isAuthenticated && can('deals:read') && (properties.length > 0 || leads.length > 0)) {
-      fetchDeals();
-    }
-  }, [properties.length, leads.length]); // Simple dependency check
-
  const fetchContracts = async () => {
  try {
  const apiContracts = await contractService.getAll();
