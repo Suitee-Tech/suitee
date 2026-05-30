@@ -21,7 +21,7 @@ export function ContractsProvider({
       setContracts,
       refreshContracts,
     }),
-    [contracts, refreshContracts],
+    [contracts, refreshContracts, setContracts],
   );
 
   return <ContractsContext.Provider value={value}>{children}</ContractsContext.Provider>;
@@ -32,4 +32,3 @@ export function useContractsContext() {
   if (!ctx) throw new Error("useContractsContext must be used within ContractsProvider");
   return ctx;
 }
-
