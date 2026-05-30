@@ -15,6 +15,7 @@ import { useLeadsContext } from "./LeadsContext";
 import { usePropertiesContext } from "./PropertiesContext";
 import { useDealsContext } from "./DealsContext";
 import { AgentsProvider } from "./AgentsContext";
+import { DealChecklistsProvider } from "./DealChecklistsContext";
 import { type AddProposalDTO, type AddSignerDTO, type ChecklistItemDTO, type ChecklistRequestedFieldDTO, type CreateDealDTO, type CreatePartyDTO, type DealDTO, type DealStatus, type PartyRole, type UpdateDueDiligenceDTO, type UpdateSignerDTO } from "../services/deal.service";
 import { chargeService, Charge, CreateChargeDTO, MarkPaidDTO, UpdateChargeDTO } from "../services/charge.service";
 import { transferService, OwnerTransfer, CreateTransferDTO } from "../services/transfer.service";
@@ -2643,7 +2644,18 @@ export function CRMProvider({ children }: { children: ReactNode }) {
 
  return (
   <AgentsProvider agents={agents} refreshBrokers={fetchBrokers}>
-   <CRMContext.Provider value={value}>{children}</CRMContext.Provider>
+   <DealChecklistsProvider
+    dealChecklists={dealChecklists}
+    updateChecklistFromDeal={updateChecklistFromDeal}
+    initDealChecklist={initDealChecklist}
+    addChecklistItem={addChecklistItem}
+    removeChecklistItem={removeChecklistItem}
+    updateChecklistItemStatus={updateChecklistItemStatus}
+    solicitChecklistItem={solicitChecklistItem}
+    solicitAllPending={solicitAllPending}
+   >
+    <CRMContext.Provider value={value}>{children}</CRMContext.Provider>
+   </DealChecklistsProvider>
   </AgentsProvider>
  );
 }
