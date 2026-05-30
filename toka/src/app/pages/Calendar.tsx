@@ -53,7 +53,11 @@ import { motion, AnimatePresence } from "motion/react";
 import { toast } from "sonner";
 import { EmptyState } from "../components/ui/EmptyState";
 import { Button } from "../components/ui/button";
-import { useCRM } from "../context/CRMContext";
+import { useAgentsContext } from "../context/AgentsContext";
+import { useCalendarContext } from "../context/CalendarContext";
+import { useEsteiraDealsContext } from "../context/EsteiraDealsContext";
+import { useLeadsContext } from "../context/LeadsContext";
+import { usePropertiesContext } from "../context/PropertiesContext";
 import { useViewPreferences } from "../context/ViewPreferencesContext";
 import { Appointment, AppointmentType, AppointmentStatus, AppointmentPriority } from "../data";
 import { ExpandableSidePanel } from "../components/ExpandableSidePanel";
@@ -109,7 +113,11 @@ const EMPTY_FORM = {
 };
 
 export function Calendar() {
- const { appointments, addAppointment, updateAppointment, deleteAppointment, agents, properties, leads, deals } = useCRM();
+ const { appointments, addAppointment, updateAppointment, deleteAppointment } = useCalendarContext();
+ const { agents } = useAgentsContext();
+ const { properties } = usePropertiesContext();
+ const { leads } = useLeadsContext();
+ const { deals } = useEsteiraDealsContext();
  const [searchParams, setSearchParams] = useSearchParams();
 
  // === State ===
@@ -1011,7 +1019,9 @@ function DetailContent({ apt, agents, onEdit, onDelete, onStatusChange }: {
  apt: Appointment; agents: any[]; onEdit: () => void; onDelete: () => void;
  onStatusChange: (s: AppointmentStatus) => void;
 }) {
- const { deals, properties, leads } = useCRM();
+ const { deals } = useEsteiraDealsContext();
+ const { properties } = usePropertiesContext();
+ const { leads } = useLeadsContext();
  const cfg = TYPE_CONFIG[apt.type] || DEFAULT_TYPE_CONFIG;
  const Icon = cfg.icon;
  const agent = agents.find(a => a.id === apt.agentId);
