@@ -29,7 +29,11 @@ import { EmptyState } from "../components/ui/EmptyState";
 import { Button } from "../components/ui/button";
 import { Skeleton } from "../components/ui/skeleton";
 import { useIsMobile } from "../components/ui/use-mobile";
-import { useCRM } from "../context/CRMContext";
+import { useContractsContext } from "../context/ContractsContext";
+import { useFinanceContext } from "../context/FinanceContext";
+import { useLeadsContext } from "../context/LeadsContext";
+import { useMaintenanceContext } from "../context/MaintenanceContext";
+import { usePropertiesContext } from "../context/PropertiesContext";
 import type { MaintenanceTicket, PayerRole } from "../services/maintenance.service";
 import { maintenanceService } from "../services/maintenance.service";
 import { AuditTrailPanel } from "../components/AuditTrailPanel";
@@ -42,7 +46,11 @@ import { formatMoneyBR, parseMoneyBR } from "../utils/format";
 type ModalState = 'none' | 'chat' | 'cobranca' | 'agendamento' | 'nova';
 
 export function Maintenance() {
- const { tickets, isTicketsLoading, ticketsError, reloadTickets, addTicket, updateTicket, addTransaction, properties, contracts, leads } = useCRM();
+ const { tickets, isTicketsLoading, ticketsError, reloadTickets, addTicket, updateTicket } = useMaintenanceContext();
+ const { addTransaction } = useFinanceContext();
+ const { properties } = usePropertiesContext();
+ const { contracts } = useContractsContext();
+ const { leads } = useLeadsContext();
  const { focusMode } = useFocusMode();
  const isMobile = useIsMobile();
  const navigate = useNavigate();
