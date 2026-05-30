@@ -21,11 +21,12 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { EmptyState } from "../components/ui/EmptyState";
 import { Button } from "../components/ui/button";
 import {
- useCRM,
  ContractDocument,
  DocumentCategory,
  DocumentStatus,
 } from "../context/CRMContext";
+import { useContractsContext } from "../context/ContractsContext";
+import { useDocumentsContext } from "../context/DocumentsContext";
 import { AuditTrailPanel } from "../components/AuditTrailPanel";
 import { ExpandableSidePanel } from "../components/ExpandableSidePanel";
 import { useFocusMode } from "../context/FocusModeContext";
@@ -91,7 +92,8 @@ const DEFAULT_VIEW_PREFS: DocumentsViewPreferences = {
 // ── Component ──
 
 export function Documents() {
- const { contracts, deleteDocument: deleteDocFromCrm } = useCRM();
+ const { deleteDocument: deleteDocFromCrm } = useDocumentsContext();
+ const { contracts } = useContractsContext();
  const { focusMode } = useFocusMode();
  const queryClient = useQueryClient();
 
