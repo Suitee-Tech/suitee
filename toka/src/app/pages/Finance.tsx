@@ -43,6 +43,7 @@ import { PayoutOrderTable } from "../components/PayoutOrderTable";
 import { ChargeReceiptModal } from "../components/ChargeReceiptModal";
 import { Receipt, MoreHorizontal, Send, XCircle } from "lucide-react";
 import { useCRM, Transaction } from "../context/CRMContext";
+import { useFinanceContext } from "../context/FinanceContext";
 import { ContractStatus } from "../types";
 import { formatPropertyAddress } from "../data";
 import { clsx } from "clsx";
@@ -120,14 +121,24 @@ const StatusBadge = ({ status, isVia }: { status: string, isVia?: string }) => {
 };
 
 export function Finance() {
- const { contracts, deals, addTransaction, transactions: contextTransactions, updateTransaction: contextUpdateTx, deleteTransaction,
- charges, overdueCharges, addCharge, markChargePaid, updateCharge, cancelCharge, notifyCharge, properties,
- transfers, addTransfer, approveTransfer, processTransfer,
- // leads: owner_id em PropertyDTO.owners[] é, hoje, um lead.id — o
- // mesmo pattern de resolução usado em PropertyDetails.tsx para
- // traduzir id → nome amigável.
- leads
- } = useCRM();
+ const { contracts, deals, properties, leads } = useCRM();
+ const {
+  addTransaction,
+  transactions: contextTransactions,
+  updateTransaction: contextUpdateTx,
+  deleteTransaction,
+  charges,
+  overdueCharges,
+  addCharge,
+  markChargePaid,
+  updateCharge,
+  cancelCharge,
+  notifyCharge,
+  transfers,
+  addTransfer,
+  approveTransfer,
+  processTransfer,
+ } = useFinanceContext();
  const { focusMode } = useFocusMode();
  const navigate = useNavigate();
  // Phase 6 — real-data sources que substituem o hardcoded em participantes:
