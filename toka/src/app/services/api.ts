@@ -1,5 +1,5 @@
-import axios from 'axios';
 import { getEnv } from '../../lib/runtime-env';
+import { createHttpClient, unwrapData, type RetryableAxiosRequestConfig } from './httpClient';
 
 export const API_URL = getEnv('VITE_API_URL') || 'http://localhost:8080/api/v1';
 
@@ -56,15 +56,7 @@ export const withGatewayToken = (resourceUrl: string, token: string | null): str
  }
 };
 
-export const unwrapApiData = <T>(input: any): T => {
- if (input && typeof input === 'object' && 'data' in input) {
- if (input.data && typeof input.data === 'object' && 'data' in input.data) {
- return input.data.data;
- }
- return input.data;
- }
- return input;
-};
+export const unwrapApiData = unwrapData;
 
 let cachedAccessToken: string | null = null
 
@@ -115,95 +107,71 @@ const isAuthEndpoint = (url: string | undefined): boolean => {
   return /\/auth\/(login|register|refresh|otp|forgot-password|reset-password|invitations)\b/i.test(u)
 }
 
-const api = axios.create({
- baseURL: API_URL,
- withCredentials: true,
- timeout: 20000,
+const api = createHttpClient({
+  baseURL: API_URL,
+  withCredentials: true,
+  timeout: 20000,
+  getAccessToken,
+  setAccessToken,
+  shouldAttachToken: (config) => !isAuthEndpoint(String(config.url ?? "")),
+  getExtraHeaders: () => {
+    const out: Record<string, string | undefined> = {};
+    try {
+      const tenantId = localStorage.getItem("current_company_id");
+      if (tenantId) out["X-Tenant-Id"] = tenantId;
+    } catch {
+    }
+    if (import.meta.env.DEV && getEnv("VITE_API_DEBUG") === "true") {
+      out["X-Debug"] = "true";
+    }
+    return out;
+  },
+  shouldRefresh: ({ error, originalRequest }) => {
+    if (error.response?.status !== 401) return false;
+    if (originalRequest._retry) return false;
+    if (isAuthEndpoint(originalRequest.url)) return false;
+
+    const isPortalRoute = typeof window !== "undefined" && window.location.pathname.startsWith("/portal");
+    if (isPortalRoute) return false;
+
+    if (!hasSessionHint()) return false;
+
+    return true;
+  },
+  refreshAccessToken: async ({ client }) => {
+    const refreshResponse = await client.post<any>("/auth/refresh", {});
+    const refreshData = refreshResponse.data?.data || refreshResponse.data;
+    const newToken = refreshData?.access_token;
+    if (!newToken) {
+      throw new Error("No access token");
+    }
+    return newToken as string;
+  },
+  onRefreshFailure: () => {
+    setAccessToken(null);
+    try {
+      localStorage.removeItem("current_company_id");
+    } catch {
+    }
+    window.location.href = "/login";
+  },
 });
 
-api.interceptors.request.use(
- async (config) => {
- const url = String(config.url ?? '')
- const skipAuthHeader = isAuthEndpoint(url)
- if (!skipAuthHeader) {
-   const token = cachedAccessToken
-   if (token) {
-     config.headers.Authorization = `Bearer ${token}`
-   }
- }
-  try {
-    const tenantId = localStorage.getItem('current_company_id')
-    if (tenantId) {
-      config.headers['X-Tenant-Id'] = tenantId
-    }
-  } catch {
-  }
- if (import.meta.env.DEV && getEnv('VITE_API_DEBUG') === 'true') {
-   config.headers['X-Debug'] = 'true';
- }
- return config;
- },
- (error) => {
+api.interceptors.response.use(
+  (response) => response,
+  async (error) => {
+    const originalRequest = error.config as RetryableAxiosRequestConfig | undefined;
+    if (!originalRequest) return Promise.reject(error);
+
     const status = error?.response?.status;
-    if (typeof status === "number" && status >= 400 && status !== 401) {
-      console.error("API Error:", status, error?.response?.config?.url);
+    const url = String(error?.response?.config?.url ?? "");
+    const shouldLog = !(status === 400 && /\/auth\/refresh\b/i.test(url));
+    if (shouldLog && typeof status === "number" && status >= 400 && status !== 401) {
+      console.error("API Error:", status, url);
     }
+
     return Promise.reject(error);
   }
-);
-
-api.interceptors.response.use(
- (response) => response,
- async (error) => {
- const originalRequest = error.config as (typeof error.config & { _retry?: boolean }) | undefined;
- if (!originalRequest) return Promise.reject(error);
- const status = error?.response?.status;
-  const url = String(error?.response?.config?.url ?? "");
-  const shouldLog = !(status === 400 && /\/auth\/refresh\b/i.test(url));
-  if (shouldLog && typeof status === "number" && status >= 400 && status !== 401) {
-    console.error("API Error:", status, url);
-  }
-
- const isPortalRoute =
-   typeof window !== 'undefined' && window.location.pathname.startsWith('/portal');
-
- if (isPortalRoute) {
-   return Promise.reject(error);
- }
-
- if (error.response?.status === 401 && !originalRequest._retry && !isAuthEndpoint(originalRequest.url)) {
-   originalRequest._retry = true;
-
-   // Skip the refresh attempt entirely if we have no reason to believe a
-   // session exists — fresh tab, post-logout, etc. The backend would
-   // respond 400 "refresh token is required" which is harmless but burns
-   // a round-trip and spams the console.
-   if (!hasSessionHint()) {
-     return Promise.reject(error);
-   }
-
-   try {
-     const refreshResponse = await api.post<any>('/auth/refresh', {});
-     const refreshData = refreshResponse.data?.data || refreshResponse.data;
-     const newToken = refreshData?.access_token;
-     if (!newToken) {
-       throw new Error("No access token");
-     }
-
-     setAccessToken(newToken);
-     originalRequest.headers = originalRequest.headers ?? {};
-     originalRequest.headers.Authorization = `Bearer ${newToken}`;
-     return api(originalRequest);
-   } catch (err) {
-     setAccessToken(null);
-     localStorage.removeItem('current_company_id');
-     window.location.href = '/login';
-     return Promise.reject(err);
-   }
- }
-
- return Promise.reject(error);
- }
 );
 
 export default api;
