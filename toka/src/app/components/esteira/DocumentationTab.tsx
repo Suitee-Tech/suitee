@@ -9,7 +9,7 @@ import { ConfirmDialog } from "../ConfirmDialog";
 import { DocumentViewerDialog } from "../DocumentViewerDialog";
 import { SignedDocumentsSection } from "../signature/SignedDocumentsSection";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../ui/dialog";
-import { useCRM } from "../../context/CRMContext";
+import { useDealChecklistsContext } from "../../context/DealChecklistsContext";
 import { DocumentChecklistItem, ChecklistTemplateId, ChecklistItemCategory, DEFAULT_CHECKLIST_TEMPLATES, CHECKLIST_CATEGORY_LABELS } from "../../data";
 import { flags } from "../../config/flags";
 import type { Contract } from "../../types";
@@ -21,7 +21,7 @@ import { toGatewayUrl, getAccessToken, withGatewayToken } from "../../services/a
 import { useQuery } from "@tanstack/react-query";
 
 export function DocumentationTab({ dealDetails, latestContract }: { dealDetails: DealDTO | null; latestContract?: Contract | null }) {
-  const { dealChecklists, initDealChecklist, addChecklistItem, removeChecklistItem, updateChecklistItemStatus, solicitChecklistItem, solicitAllPending } = useCRM();
+  const { dealChecklists, initDealChecklist, addChecklistItem, removeChecklistItem, updateChecklistItemStatus, solicitChecklistItem, solicitAllPending } = useDealChecklistsContext();
   const [isAddingItem, setIsAddingItem] = useState(false);
   const [newItemName, setNewItemName] = useState("");
   const [newItemCategory, setNewItemCategory] = useState<ChecklistItemCategory>("pessoal");

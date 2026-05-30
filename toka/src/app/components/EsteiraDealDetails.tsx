@@ -5,7 +5,8 @@ import { getMediaUrl } from "../lib/media";
 import { motion, AnimatePresence } from "motion/react";
 import { Building, DollarSign, FileCheck, Loader2, PenTool, ShieldCheck, UploadCloud, UserPlus, Settings2, ExternalLink, Award } from "lucide-react";
 import { clsx } from "clsx";
-import { EsteiraDeal, useCRM } from "../context/CRMContext";
+import { EsteiraDeal } from "../context/CRMContext";
+import { useDealChecklistsContext } from "../context/DealChecklistsContext";
 import { ExpandableSidePanel } from "./ExpandableSidePanel";
 import { DealDTO } from "../services/deal.service";
 import { flags } from "../config/flags";
@@ -33,7 +34,7 @@ type TabType = 'proposta' | 'partes' | 'documentacao' | 'analise' | 'contrato' |
 export function EsteiraDealDetails({ contract, onClose }: EsteiraDealDetailsProps) {
   const [activeTab, setActiveTab] = useState<TabType>('proposta');
   const [showSettings, setShowSettings] = useState(false);
-  const { dealChecklists } = useCRM();
+  const { dealChecklists } = useDealChecklistsContext();
   const queryClient = useQueryClient();
 
   // Mock IDs (created locally via the new-deal wizard before a backend ID is

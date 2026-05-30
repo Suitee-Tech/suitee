@@ -8,6 +8,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "../ui/popover";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList, CommandSeparator } from "../ui/command";
 import { PreviewVariableForm } from "../contract-editor/PreviewVariableForm";
 import { useCRM } from "../../context/CRMContext";
+import { useDealChecklistsContext } from "../../context/DealChecklistsContext";
 import { dealService, DealDTO, Proposal } from "../../services/deal.service";
 import { leadService, ApiLead } from "../../services/lead.service";
 import { contractService } from "../../services/contract.service";
@@ -115,7 +116,8 @@ export function ContractTab({
   onRefresh: () => void;
   onGoToTab: (t: TabType) => void;
 }) {
-  const { createContractFromDeal, inviteSigner, dealChecklists } = useCRM();
+  const { createContractFromDeal, inviteSigner } = useCRM();
+  const { dealChecklists } = useDealChecklistsContext();
   const navigate = useNavigate();
   const [isAdding, setIsAdding] = useState(false);
   const [name, setName] = useState("");
