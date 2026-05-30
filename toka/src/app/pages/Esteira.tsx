@@ -39,6 +39,7 @@ import { EsteiraDealModal } from "../components/EsteiraDealModal";
 import { AuditTrailPanel } from "../components/AuditTrailPanel";
 import { useCRM } from "../context/CRMContext";
 import { DealStage, EsteiraDeal } from "../context/CRMContext";
+import { useEsteiraDealsContext } from "../context/EsteiraDealsContext";
 import { useViewPreferences } from "../context/ViewPreferencesContext";
 import { EmptyState } from "../components/ui/EmptyState";
 import { Badge } from "../components/ui/badge";
@@ -71,7 +72,8 @@ const ALL_STAGES: EsteiraStageDescriptor[] = ALL_STAGE_METAS.map(toEsteiraStage)
 const ITEM_TYPE = 'CONTRACT_CARD';
 
 function EsteiraBoard() {
- const { deals, moveDeal, deleteDeal } = useCRM();
+ const { moveDeal, deleteDeal } = useCRM();
+ const { deals } = useEsteiraDealsContext();
  const isAtLeastMd = useIsAtLeastMd();
  const wsConnected = useWsConnectionState();
  useEsteiraRealtimeSync();

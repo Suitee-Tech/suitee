@@ -3,7 +3,8 @@ import { useNavigate, useParams } from "react-router";
 import { toast } from "sonner";
 import { EsteiraDealDetails } from "../components/EsteiraDealDetails";
 import { Button } from "../components/ui/button";
-import { useCRM, DealStage, EsteiraDeal } from "../context/CRMContext";
+import { DealStage, EsteiraDeal } from "../context/CRMContext";
+import { useEsteiraDealsContext } from "../context/EsteiraDealsContext";
 import { DealDTO } from "../services/deal.service";
 import { propertyService, PropertyDTO } from "../services/property.service";
 import { unwrapApiData } from "../services/api";
@@ -23,7 +24,7 @@ const dealStatusToStage: Record<string, DealStage> = {
 export function EsteiraDealDetail() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
-  const { deals } = useCRM();
+  const { deals } = useEsteiraDealsContext();
 
   const [property, setProperty] = useState<PropertyDTO | null>(null);
   const [leadId, setLeadId] = useState<string | undefined>(undefined);
