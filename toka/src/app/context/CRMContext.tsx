@@ -21,6 +21,7 @@ import { ContractsProvider } from "./ContractsContext";
 import { EsteiraDealsProvider } from "./EsteiraDealsContext";
 import { CalendarProvider } from "./CalendarContext";
 import { MaintenanceProvider } from "./MaintenanceContext";
+import { DocumentsProvider } from "./DocumentsContext";
 import { type AddProposalDTO, type AddSignerDTO, type ChecklistItemDTO, type ChecklistRequestedFieldDTO, type CreateDealDTO, type CreatePartyDTO, type DealDTO, type DealStatus, type PartyRole, type UpdateDueDiligenceDTO, type UpdateSignerDTO } from "../services/deal.service";
 import { chargeService, Charge, CreateChargeDTO, MarkPaidDTO, UpdateChargeDTO } from "../services/charge.service";
 import { transferService, OwnerTransfer, CreateTransferDTO } from "../services/transfer.service";
@@ -2696,9 +2697,18 @@ export function CRMProvider({ children }: { children: ReactNode }) {
         addTicket={addTicket}
         updateTicket={updateTicket}
        >
-        <EsteiraDealsProvider deals={deals}>
-         <CRMContext.Provider value={value}>{children}</CRMContext.Provider>
-        </EsteiraDealsProvider>
+        <DocumentsProvider
+         documents={documents}
+         addDocument={addDocument}
+         updateDocument={updateDocument}
+         deleteDocument={deleteDocument}
+         fetchDocumentsByContract={fetchDocumentsByContract}
+         fetchDocuments={fetchDocuments}
+        >
+         <EsteiraDealsProvider deals={deals}>
+          <CRMContext.Provider value={value}>{children}</CRMContext.Provider>
+         </EsteiraDealsProvider>
+        </DocumentsProvider>
        </MaintenanceProvider>
       </CalendarProvider>
      </FinanceProvider>

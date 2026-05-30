@@ -38,13 +38,13 @@ import { clsx } from "clsx";
 import { motion, AnimatePresence } from "motion/react";
 import { toast } from "sonner";
 import {
- useCRM,
  ContractDocument,
  DocumentCategory,
  DocumentStatus,
  DocumentSigner,
  Contract,
 } from "../context/CRMContext";
+import { useDocumentsContext } from "../context/DocumentsContext";
 import { AuditTrailPanel } from "./AuditTrailPanel";
 import { ExpandableSidePanel } from "./ExpandableSidePanel";
 import { Button } from "./ui/button";
@@ -228,7 +228,7 @@ interface DocumentsTabProps {
 }
 
 export function DocumentsTab({ contract }: DocumentsTabProps) {
- const { documents, addDocument, updateDocument, deleteDocument } = useCRM();
+ const { documents, addDocument, updateDocument, deleteDocument } = useDocumentsContext();
  const [filter, setFilter] = useState<string>("Todos");
  const [searchTerm, setSearchTerm] = useState("");
  const [showUploadModal, setShowUploadModal] = useState(false);
