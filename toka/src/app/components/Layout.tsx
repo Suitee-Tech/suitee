@@ -1,31 +1,14 @@
 import { NavLink, Outlet, useNavigate } from "react-router";
 import {
- LayoutDashboard,
- Users,
  Building2,
- CalendarDays,
- Settings,
  Search,
  Bell,
  Menu,
- MessageSquare,
- FileCheck,
- FileSignature,
- FileText,
- Wallet,
- Key,
- Handshake,
+  Users,
+  Handshake,
  LogOut,
- AlertCircle,
- FileBarChart,
- Wrench,
- Shuffle,
  PanelLeftClose,
  PanelLeft,
- Crown,
- History,
- Receipt,
- Inbox,
  Eye,
  EyeOff,
  Focus,
@@ -53,73 +36,8 @@ import { AcceptLeadModal } from "./AcceptLeadModal";
 import { TermsAcceptanceModal } from "./TermsAcceptanceModal";
 import { usePermissionsContext } from "../../lib/permissions/PermissionsContext";
 import { getEnv } from "../../lib/runtime-env";
+import { getVisibleAdminNavGroups } from "../../apps/admin/adminRouteRegistry";
 export { getMediaUrl } from "../lib/media";
-
-const navGroups: { title: string; permission?: string; items: { icon: any; label: string; to: string; permission?: string }[] }[] = [
- {
- title: "",
- items: [
- { icon: LayoutDashboard, label: "Painel", to: "/" },
- ]
- },
- {
- title: "CRM & Relacionamento",
- permission: "module:crm",
- items: [
- { icon: Users, label: "Leads (CRM)", to: "/leads", permission: "leads:read" },
- { icon: Shuffle, label: "Roleta de Leads", to: "/roleta", permission: "leads:configure_roulette" },
- { icon: MessageSquare, label: "Mensagens", to: "/mensagens" },
- { icon: CalendarDays, label: "Agenda", to: "/agenda" },
- ]
- },
- {
- title: "Portfólio & Negócios",
- permission: "module:portfolio",
- items: [
- { icon: Building2, label: "Imóveis", to: "/imoveis", permission: "properties:read" },
- { icon: FileCheck, label: "Esteira Digital", to: "/esteira", permission: "deals:read" },
- { icon: FileSignature, label: "Contratos", to: "/contratos", permission: "contracts:read" },
- { icon: FileText, label: "Modelos de Contrato", to: "/modelos-contrato", permission: "templates:read" },
- { icon: FileText, label: "Documentos", to: "/documentos", permission: "documents:read" },
- ]
- },
- {
- title: "Gestão de Locação",
- permission: "module:rentals",
- items: [
- { icon: Key, label: "Locação", to: "/locacao", permission: "rentals:read" },
- { icon: Wrench, label: "Manutenção", to: "/manutencao", permission: "rentals:inspect" },
- { icon: MessageSquare, label: "Chamados (Portal)", to: "/chamados", permission: "tickets:read" },
- ]
- },
- {
- title: "Financeiro",
- permission: "module:finance",
- items: [
- { icon: Inbox, label: "Lançamentos", to: "/financeiro/lancamentos", permission: "finance:read" },
- { icon: Wallet, label: "Financeiro", to: "/financeiro", permission: "finance:read" },
- { icon: Receipt, label: "Fiscal", to: "/fiscal", permission: "fiscal:read" },
- { icon: AlertCircle, label: "Recuperação", to: "/inadimplencia", permission: "charges:read" },
- ]
- },
- {
- title: "Inteligência & Expansão",
- permission: "module:intelligence",
- items: [
- { icon: FileBarChart, label: "Relatórios", to: "/relatorios", permission: "reports:read" },
- { icon: Handshake, label: "Parceiros & Franquias", to: "/parceiros" },
- ]
- },
- {
-    title: "Administração",
-    items: [
-      { icon: Building2, label: "Empresas", to: "/empresas", permission: "company:read_members" },
-      { icon: Crown, label: "Assinatura & Consumo", to: "/assinatura", permission: "module:admin" },
-      { icon: History, label: "Audit Trail", to: "/audit-trail", permission: "system:view_audit_trail" },
-      { icon: Settings, label: "Configurações", to: "/configuracoes" },
-    ]
-  }
-];
 
 export function Layout() {
  const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -197,34 +115,7 @@ export function Layout() {
     }
   };
 
- const filteredNavGroups = navGroups.map(group => {
-   // Se o usuário for owner/admin, ele vê tudo.
-   if (user?.permission === 'owner' || user?.permission === 'admin' || (user as any)?.functional_role === 'admin') {
-     return group;
-   }
-
-   // Se o usuário NÃO for admin, checar a permissão de grupo (module:*).
-   // Se ele não tiver permissão para o grupo E NÃO tiver nenhuma permissão filha, retorna vazio
-   let hasModulePermission = false;
-   if (group.permission) {
-     hasModulePermission = can(group.permission);
-   } else {
-     hasModulePermission = true; // Se o grupo não tiver permissão definida, é liberado
-   }
-
-   if (!hasModulePermission) {
-      return { ...group, items: [] };
-   }
-
-   return {
-     ...group,
-     items: group.items.filter(item => {
-       // Itens sem permissão específica (ex: Mensagens, Agenda) aparecem se o módulo estiver liberado
-       if (!item.permission) return true;
-       return can(item.permission);
-     })
-   };
- }).filter(group => group.items.length > 0);
+ const filteredNavGroups = getVisibleAdminNavGroups({ user, can });
 
  return (
  <div className="flex h-screen w-full overflow-hidden bg-muted text-foreground">
