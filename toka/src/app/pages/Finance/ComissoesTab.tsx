@@ -25,7 +25,7 @@ import {
   DropdownMenuTrigger,
 } from "../../components/ui/dropdown-menu";
 import { clsx } from "clsx";
-import { useCRM } from "../../context/CRMContext";
+import { useDealsContext } from "../../context/DealsContext";
 
 const STATUS_OPTIONS: { value: CommissionStatus | "ALL"; label: string }[] = [
   { value: "ALL", label: "Todos status" },
@@ -64,7 +64,7 @@ const formatDate = (iso?: string) => {
 };
 
 export function ComissoesTab() {
-  const { deals } = useCRM();
+  const { dealDTOs } = useDealsContext();
   const [items, setItems] = useState<Commission[]>([]);
   const [loading, setLoading] = useState(true);
   const [brokerOptions, setBrokerOptions] = useState<Array<{ id: string; label: string }>>([]);
@@ -115,10 +115,10 @@ export function ComissoesTab() {
   const dealLabel = useCallback(
     (dealId?: string) => {
       if (!dealId) return "—";
-      const d = (deals as any[]).find((x) => x.id === dealId);
+      const d = (dealDTOs as any[]).find((x) => x.id === dealId);
       return d?.title || d?.property_title || dealId.slice(0, 8);
     },
-    [deals]
+    [dealDTOs]
   );
 
   const filtered = useMemo(() => {

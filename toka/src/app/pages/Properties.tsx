@@ -41,7 +41,7 @@ const getStatusColor = (status: PropertyStatus) => {
  }
 };
 
-import { useCRM } from "../context/CRMContext";
+import { usePropertiesContext } from "../context/PropertiesContext";
 import { PropertyModal } from "../components/PropertyModal";
 import { EmptyState } from "../components/ui/EmptyState";
 import { Button } from "../components/ui/button";
@@ -51,7 +51,7 @@ import { Can } from "../../lib/permissions/Can";
 import { usePermissionsContext } from "../../lib/permissions/PermissionsContext";
 
 export function Properties() {
- const { properties } = useCRM();
+ const { properties } = usePropertiesContext();
  const { can } = usePermissionsContext();
  const canSeeShared = can('shared_content:read');
  const [activeTab, setActiveTab] = useState<string>('Todos');

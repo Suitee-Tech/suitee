@@ -2,7 +2,8 @@ import { useMemo } from "react";
 import { MoreVertical, Mail, Phone, ExternalLink, Calendar, User } from "lucide-react";
 import { useNavigate } from "react-router";
 import { Lead, resolvePropertyDisplay } from "../data";
-import { Agent, useCRM } from "../context/CRMContext";
+import { Agent } from "../context/CRMContext";
+import { usePropertiesContext } from "../context/PropertiesContext";
 import { Avatar, AvatarImage, AvatarFallback } from "./ui/avatar";
 import { Button } from "./ui/button";
 import { getAvatarThumbUrl } from "../lib/media";
@@ -22,7 +23,7 @@ interface ListViewProps {
 
 export function ListView({ leads, agents, user, canAssign, onAssignLead }: ListViewProps) {
  const navigate = useNavigate();
- const { properties } = useCRM();
+ const { properties } = usePropertiesContext();
  const agentById = useMemo(() => {
   const m: Record<string, Agent> = {};
   for (const a of agents) {
