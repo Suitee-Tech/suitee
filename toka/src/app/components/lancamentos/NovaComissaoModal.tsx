@@ -3,6 +3,7 @@ import { Briefcase, Plus, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 
 import { useCRM } from '../../context/CRMContext';
+import { useAgentsContext } from '../../context/AgentsContext';
 import {
   commissionService,
   type CommissionSplitInput,
@@ -46,7 +47,8 @@ export function NovaComissaoModal({ onClose, onCreated }: NovaComissaoModalProps
   // deals para o seletor; o contract_id é derivado do contrato vinculado ao
   // deal (quando existir). Fallback: input livre de deal_id quando não há
   // deals carregados (ex.: usuário sem permissão deals:read).
-  const { deals, contracts, agents } = useCRM();
+  const { deals, contracts } = useCRM();
+  const { agents } = useAgentsContext();
   const hasDeals = deals.length > 0;
 
   const [dealId, setDealId] = useState('');

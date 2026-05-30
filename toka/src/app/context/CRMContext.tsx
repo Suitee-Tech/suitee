@@ -16,6 +16,7 @@ import { usePropertiesContext } from "./PropertiesContext";
 import { useDealsContext } from "./DealsContext";
 import { AgentsProvider } from "./AgentsContext";
 import { DealChecklistsProvider } from "./DealChecklistsContext";
+import { FinanceProvider } from "./FinanceContext";
 import { type AddProposalDTO, type AddSignerDTO, type ChecklistItemDTO, type ChecklistRequestedFieldDTO, type CreateDealDTO, type CreatePartyDTO, type DealDTO, type DealStatus, type PartyRole, type UpdateDueDiligenceDTO, type UpdateSignerDTO } from "../services/deal.service";
 import { chargeService, Charge, CreateChargeDTO, MarkPaidDTO, UpdateChargeDTO } from "../services/charge.service";
 import { transferService, OwnerTransfer, CreateTransferDTO } from "../services/transfer.service";
@@ -2654,7 +2655,30 @@ export function CRMProvider({ children }: { children: ReactNode }) {
     solicitChecklistItem={solicitChecklistItem}
     solicitAllPending={solicitAllPending}
    >
-    <CRMContext.Provider value={value}>{children}</CRMContext.Provider>
+    <FinanceProvider
+     transactions={transactions}
+     addTransaction={addTransaction}
+     updateTransaction={updateTransaction}
+     deleteTransaction={deleteTransaction}
+     charges={charges}
+     overdueCharges={overdueCharges}
+     addCharge={addCharge}
+     markChargePaid={markChargePaid}
+     updateCharge={updateCharge}
+     cancelCharge={cancelCharge}
+     notifyCharge={notifyCharge}
+     transfers={transfers}
+     addTransfer={addTransfer}
+     approveTransfer={approveTransfer}
+     processTransfer={processTransfer}
+     collections={collections}
+     addCollection={addCollection}
+     updateCollection={updateCollectionFn}
+     addCollectionAction={addCollectionAction}
+     processDelinquency={processDelinquency}
+    >
+     <CRMContext.Provider value={value}>{children}</CRMContext.Provider>
+    </FinanceProvider>
    </DealChecklistsProvider>
   </AgentsProvider>
  );
