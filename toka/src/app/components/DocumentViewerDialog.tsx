@@ -11,9 +11,6 @@ import {
   ZoomIn,
   ZoomOut,
 } from "lucide-react";
-import { Document, Page, pdfjs } from "react-pdf";
-import { SuperDocEditor } from "@superdoc-dev/react";
-import "@superdoc-dev/react/style.css";
 import { Button } from "./ui/button";
 import { cn } from "./ui/utils";
 import { getGatewayOrigin } from "../services/api";
@@ -26,7 +23,62 @@ import {
   PdfPageSkeleton,
 } from "./DocumentViewerStates";
 
-pdfjs.GlobalWorkerOptions.workerSrc = new URL("pdfjs-dist/build/pdf.worker.min.mjs", import.meta.url).toString();
+type ReactPdfModule = typeof import("react-pdf");
+
+let reactPdfWorkerConfigured = false;
+
+function useReactPdf(enabled: boolean) {
+  const [mod, setMod] = useState<ReactPdfModule | null>(null);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    if (!enabled || mod || failed) return;
+    let cancelled = false;
+    import("react-pdf")
+      .then((m) => {
+        if (!reactPdfWorkerConfigured) {
+          m.pdfjs.GlobalWorkerOptions.workerSrc = new URL("pdfjs-dist/build/pdf.worker.min.mjs", import.meta.url).toString();
+          reactPdfWorkerConfigured = true;
+        }
+        if (!cancelled) setMod(m);
+      })
+      .catch(() => {
+        if (!cancelled) setFailed(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [enabled, mod, failed]);
+
+  return { mod, failed };
+}
+
+function useSuperDocEditor(enabled: boolean) {
+  const [superDoc, setSuperDoc] = useState<{
+    Editor: React.ElementType;
+  } | null>(null);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    const Editor = superDoc?.Editor;
+    if (!enabled || Editor || failed) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        await import("@superdoc-dev/react/style.css");
+        const m = await import("@superdoc-dev/react");
+        if (!cancelled) setSuperDoc({ Editor: m.SuperDocEditor as unknown as React.ElementType });
+      } catch {
+        if (!cancelled) setFailed(true);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [enabled, superDoc, failed]);
+
+  return { Editor: superDoc?.Editor ?? null, failed };
+}
 
 type FileKind = "pdf" | "image" | "docx" | "unknown";
 
@@ -189,6 +241,10 @@ export function DocumentViewerDialog({ open, onOpenChange, url, title, contentTy
   const [pdfLoaded, setPdfLoaded] = useState(false);
   const [retryNonce, setRetryNonce] = useState(0);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
+
+  const { mod: reactPdf, failed: reactPdfFailed } = useReactPdf(open && kind === "pdf");
+  const PdfDocument = reactPdf?.Document;
+  const PdfPage = reactPdf?.Page;
 
   const pdfFile = useMemo(() => `${effectiveUrl}${effectiveUrl.includes("?") ? "&" : "?"}__retry=${retryNonce}`, [effectiveUrl, retryNonce]);
   const pdfOptions = useMemo(() => {
@@ -564,14 +620,22 @@ export function DocumentViewerDialog({ open, onOpenChange, url, title, contentTy
             onWheel={handleWheelZoom}
           >
             <div className="min-h-full w-full flex flex-col items-center gap-4 px-4 py-6">
-              {pdfErrored ? (
+              {reactPdfFailed ? (
+                <DocumentErrorState
+                  description="O visualizador de PDF não pôde ser carregado neste navegador. Você pode abrir o arquivo externamente."
+                  url={effectiveUrl}
+                  onRetry={retry}
+                />
+              ) : !PdfDocument || !PdfPage ? (
+                <PdfPageSkeleton pages={1} />
+              ) : pdfErrored ? (
                 <DocumentErrorState
                   description="O PDF não pôde ser renderizado neste navegador. Você pode tentar novamente ou abrir o arquivo externamente."
                   url={effectiveUrl}
                   onRetry={retry}
                 />
               ) : (
-                <Document
+                <PdfDocument
                   file={pdfFile}
                   options={pdfOptions}
                   onLoadSuccess={(info) => {
@@ -608,7 +672,7 @@ export function DocumentViewerDialog({ open, onOpenChange, url, title, contentTy
                           // to a heavy "page card" look.
                           className="shadow-sm"
                         >
-                          <Page
+                          <PdfPage
                             pageNumber={i + 1}
                             scale={zoom}
                             rotate={rotate}
@@ -618,7 +682,7 @@ export function DocumentViewerDialog({ open, onOpenChange, url, title, contentTy
                         </div>
                       ))
                     : null}
-                </Document>
+                </PdfDocument>
               )}
             </div>
           </div>
@@ -698,6 +762,7 @@ function DocxBody({
   const [file, setFile] = useState<File | null>(null);
   const [errored, setErrored] = useState(false);
   const { user } = useAuth();
+  const { Editor: SuperDocEditor, failed: superDocFailed } = useSuperDocEditor(true);
 
   // SuperDoc uses the user identity for cursor/selection attribution in
   // collaborative mode and to stamp comments. Pull it from AuthContext
@@ -751,6 +816,24 @@ function DocxBody({
     );
   }
   if (!file) {
+    return (
+      <div className="h-full w-full">
+        <ImageDocumentSkeleton />
+      </div>
+    );
+  }
+  if (superDocFailed) {
+    return (
+      <div className="h-full w-full flex items-center justify-center">
+        <DocumentErrorState
+          description="O visualizador de DOCX não pôde ser carregado neste navegador. Você pode abrir o arquivo externamente."
+          url={url}
+          onRetry={onRetry}
+        />
+      </div>
+    );
+  }
+  if (!SuperDocEditor) {
     return (
       <div className="h-full w-full">
         <ImageDocumentSkeleton />

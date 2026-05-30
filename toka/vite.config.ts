@@ -40,9 +40,16 @@ export default defineConfig({
     // Ensure clean builds
     rollupOptions: {
       output: {
-        manualChunks: {
-          react: ['react', 'react-dom'],
-          vendor: ['yjs', 'recharts']
+        manualChunks(id) {
+          if (!id.includes('node_modules')) return
+
+          if (id.includes('/node_modules/react/') || id.includes('/node_modules/react-dom/')) return 'react'
+          if (id.includes('/node_modules/react-pdf/') || id.includes('/node_modules/pdfjs-dist/')) return 'pdf'
+          if (id.includes('/node_modules/leaflet/') || id.includes('/node_modules/react-leaflet/')) return 'maps'
+          if (id.includes('/node_modules/@superdoc-dev/') || id.includes('/node_modules/superdoc/')) return 'editor'
+          if (id.includes('/node_modules/@mui/') || id.includes('/node_modules/@emotion/')) return 'mui'
+          if (id.includes('/node_modules/recharts/')) return 'charts'
+          if (id.includes('/node_modules/yjs/')) return 'collab'
         },
       },
     },
