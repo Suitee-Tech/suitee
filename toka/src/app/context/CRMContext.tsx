@@ -1,4 +1,4 @@
-import { useMemo, useState, useEffect, useCallback, type ReactNode } from "react";
+import { useMemo, useEffect, useCallback, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Property, Lead, LeadStatus } from "../data";
@@ -163,29 +163,6 @@ function CRMProviderInner({ children }: { children: ReactNode }) {
  );
  const { can, isLoading: permissionsLoading } = usePermissionsContext();
 
- useEffect(() => {
-    let isMounted = true;
-    if (isAuthenticated && user?.current_company_id && !permissionsLoading) {
-      const loadInitialData = async () => {
-        try {
-          if (!isMounted) return;
-          if (can("deals:read")) await fetchDeals();
-        } catch (e) {
-          console.error("Error loading CRM data batches", e);
-        }
-      };
-      
-      loadInitialData();
-    } else {
-      setLeads([]);
- setProperties([]);
-    }
-    
-    return () => {
-      isMounted = false;
-    };
-  }, [can, fetchDeals, isAuthenticated, permissionsLoading, setLeads, setProperties, user?.current_company_id]);
-
  const fetchDeals = useCallback(async () => {
  try {
  const dealsData = await fetchDealDTOs();
@@ -260,6 +237,29 @@ function CRMProviderInner({ children }: { children: ReactNode }) {
  console.error("Erro ao buscar deals:", error);
  }
  }, [fetchDealDTOs, leads, properties, queryClient, setLeads, setProperties]);
+
+ useEffect(() => {
+    let isMounted = true;
+    if (isAuthenticated && user?.current_company_id && !permissionsLoading) {
+      const loadInitialData = async () => {
+        try {
+          if (!isMounted) return;
+          if (can("deals:read")) await fetchDeals();
+        } catch (e) {
+          console.error("Error loading CRM data batches", e);
+        }
+      };
+      
+      loadInitialData();
+    } else {
+      setLeads([]);
+ setProperties([]);
+    }
+    
+    return () => {
+      isMounted = false;
+    };
+  }, [can, fetchDeals, isAuthenticated, permissionsLoading, setLeads, setProperties, user?.current_company_id]);
 
  const addDeal = useCallback(async (deal: Omit<EsteiraDeal, 'id' | 'date'> & { parties?: CreatePartyDTO[] }) => {
  // Find IDs (try by ID first, then by Name/Title for backward compatibility)
