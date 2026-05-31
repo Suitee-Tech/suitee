@@ -1,5 +1,5 @@
 import { createContext, useContext, useMemo, type ReactNode } from "react";
-import type { EsteiraDeal } from "./CRMContext";
+import type { EsteiraDeal } from "../types/esteiraDeal";
 
 type EsteiraDealsContextValue = {
   deals: EsteiraDeal[];
@@ -23,4 +23,3 @@ export function useEsteiraDealsContext() {
   if (!ctx) throw new Error("useEsteiraDealsContext must be used within EsteiraDealsProvider");
   return ctx;
 }
-

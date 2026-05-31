@@ -24,7 +24,7 @@ import { motion, AnimatePresence } from "motion/react";
 import { clsx } from "clsx";
 import { EmptyState } from "../components/ui/EmptyState";
 import { Button } from "../components/ui/button";
-import { AuditLogEntry } from "../context/CRMContext";
+import type { AuditLogEntry } from "../types/auditLog";
 import { useAuditLogContext } from "../context/AuditLogContext";
 import { useFocusMode } from "../context/FocusModeContext";
 import { maskAuditValue } from "../utils/pii-mask";

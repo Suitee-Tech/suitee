@@ -1,5 +1,5 @@
 import { createContext, useContext, useMemo, type ReactNode } from "react";
-import type { Transaction } from "./CRMContext";
+import type { Transaction } from "../types/transaction";
 import type { Charge, CreateChargeDTO, MarkPaidDTO, UpdateChargeDTO } from "../services/charge.service";
 import type { OwnerTransfer, CreateTransferDTO } from "../services/transfer.service";
 import type { Collection, CreateCollectionDTO, UpdateCollectionDTO, AddActionDTO } from "../services/collection.service";
@@ -110,4 +110,3 @@ export function useFinanceContext() {
   if (!ctx) throw new Error("useFinanceContext must be used within FinanceProvider");
   return ctx;
 }
-

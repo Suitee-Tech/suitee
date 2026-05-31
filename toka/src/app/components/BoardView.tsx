@@ -15,7 +15,7 @@ import {
  User,
 } from "lucide-react";
 import { Lead, LeadStatus, resolvePropertyDisplay } from "../data";
-import { Agent } from "../context/CRMContext";
+import type { Agent } from "../types/agent";
 import { usePropertiesContext } from "../context/PropertiesContext";
 import { Avatar, AvatarImage, AvatarFallback } from "./ui/avatar";
 import { Button } from "./ui/button";

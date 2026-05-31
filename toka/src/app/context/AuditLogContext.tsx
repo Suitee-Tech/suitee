@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from "react";
-import type { AuditLogEntry } from "./CRMContext";
+import type { AuditLogEntry } from "../types/auditLog";
 
 type AuditLogContextValue = {
   auditLog: AuditLogEntry[];

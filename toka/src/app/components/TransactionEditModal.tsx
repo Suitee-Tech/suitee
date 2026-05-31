@@ -12,7 +12,7 @@ import {
 } from "lucide-react";
 import { motion, AnimatePresence } from "motion/react";
 import { clsx } from "clsx";
-import type { Transaction } from "../context/CRMContext";
+import type { Transaction } from "../types/transaction";
 import { useContractsContext } from "../context/ContractsContext";
 import { useFinanceContext } from "../context/FinanceContext";
 import { toast } from "sonner";

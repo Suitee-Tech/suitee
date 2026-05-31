@@ -5,7 +5,7 @@ import { getMediaUrl } from "../lib/media";
 import { motion, AnimatePresence } from "motion/react";
 import { Building, DollarSign, FileCheck, Loader2, PenTool, ShieldCheck, UploadCloud, UserPlus, Settings2, ExternalLink, Award } from "lucide-react";
 import { clsx } from "clsx";
-import { EsteiraDeal } from "../context/CRMContext";
+import type { EsteiraDeal } from "../types/esteiraDeal";
 import { useDealChecklistsContext } from "../context/DealChecklistsContext";
 import { ExpandableSidePanel } from "./ExpandableSidePanel";
 import { DealDTO } from "../services/deal.service";

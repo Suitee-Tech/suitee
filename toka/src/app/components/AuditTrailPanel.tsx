@@ -20,7 +20,7 @@ import {
 } from "lucide-react";
 import { motion, AnimatePresence } from "motion/react";
 import { clsx } from "clsx";
-import { AuditLogEntry } from "../context/CRMContext";
+import type { AuditLogEntry } from "../types/auditLog";
 import { useAuditLogContext } from "../context/AuditLogContext";
 import { ExpandableSidePanel } from "./ExpandableSidePanel";
 import { Button } from "./ui/button";

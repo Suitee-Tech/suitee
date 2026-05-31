@@ -4,7 +4,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "./ui/command";
 import { Avatar, AvatarFallback, AvatarImage } from "./ui/avatar";
 import { clsx } from "clsx";
-import type { Agent } from "../context/CRMContext";
+import type { Agent } from "../types/agent";
 import { getAvatarThumbUrl } from "../lib/media";
 
 export function LeadAssigneePicker({

@@ -1,5 +1,5 @@
 import { createContext, useContext, useMemo, type ReactNode } from "react";
-import type { DealStage } from "./CRMContext";
+import type { DealStage } from "../types/esteiraDeal";
 
 type EsteiraDealPipelineContextValue = {
   moveDeal: (id: string, toStage: DealStage) => Promise<void>;
@@ -22,4 +22,3 @@ export function useEsteiraDealPipelineContext() {
   if (!ctx) throw new Error("useEsteiraDealPipelineContext must be used within EsteiraDealPipelineProvider");
   return ctx;
 }
-

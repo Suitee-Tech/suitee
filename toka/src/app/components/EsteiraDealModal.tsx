@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useForm } from "react-hook-form";
 import { Share2 } from "lucide-react";
-import type { DealStage, EsteiraDeal } from "../context/CRMContext";
+import type { DealStage, EsteiraDeal } from "../types/esteiraDeal";
 import { useEsteiraDealMutationsContext } from "../context/EsteiraDealMutationsContext";
 import { useEsteiraDealsContext } from "../context/EsteiraDealsContext";
 import { useLeadsContext } from "../context/LeadsContext";

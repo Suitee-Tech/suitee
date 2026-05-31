@@ -3,7 +3,7 @@ import { useNavigate, useParams } from "react-router";
 import { toast } from "sonner";
 import { EsteiraDealDetails } from "../components/EsteiraDealDetails";
 import { Button } from "../components/ui/button";
-import { DealStage, EsteiraDeal } from "../context/CRMContext";
+import type { DealStage, EsteiraDeal } from "../types/esteiraDeal";
 import { useEsteiraDealsContext } from "../context/EsteiraDealsContext";
 import { DealDTO } from "../services/deal.service";
 import { propertyService, PropertyDTO } from "../services/property.service";
