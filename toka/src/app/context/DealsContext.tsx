@@ -1,5 +1,5 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { useQueryClient } from "@tanstack/react-query";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, type ReactNode } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { unwrapApiData } from "../services/api";
 import { notifyApiError } from "../services/errorToast";
 import { useAuth } from "./AuthContext";
@@ -26,8 +26,6 @@ import { dealQueryKey, dealsListQueryKey, fetchDeal, fetchDealsList } from "../q
 
 type DealsContextValue = {
   dealDTOs: DealDTO[];
-  setDealDTOs: React.Dispatch<React.SetStateAction<DealDTO[]>>;
-  fetchDeals: (limit?: number, offset?: number) => Promise<DealDTO[]>;
   fetchDealById: (id: string) => Promise<DealDTO>;
   createDeal: (dto: CreateDealDTO) => Promise<DealDTO>;
   deleteDeal: (id: string) => Promise<void>;
@@ -58,19 +56,13 @@ export function DealsProvider({ children }: { children: ReactNode }) {
   const { isAuthenticated, user } = useAuth();
   const { can, isLoading: permissionsLoading } = usePermissionsContext();
 
-  const [dealDTOs, setDealDTOs] = useState<DealDTO[]>([]);
+  const dealsQuery = useQuery({
+    queryKey: dealsListQueryKey(),
+    queryFn: () => fetchDealsList(),
+    enabled: isAuthenticated && !!user?.current_company_id && !permissionsLoading && can("deals:read"),
+  });
 
-  const fetchDeals = useCallback(
-    async (limit = 100, offset = 0) => {
-      const data = await queryClient.fetchQuery({
-        queryKey: dealsListQueryKey(limit, offset),
-        queryFn: () => fetchDealsList(limit, offset),
-      });
-      setDealDTOs(Array.isArray(data) ? data : []);
-      return Array.isArray(data) ? data : [];
-    },
-    [queryClient],
-  );
+  const dealDTOs = useMemo(() => dealsQuery.data ?? [], [dealsQuery.data]);
 
   const fetchDealById = useCallback(
     async (id: string) => {
@@ -82,6 +74,12 @@ export function DealsProvider({ children }: { children: ReactNode }) {
     [queryClient],
   );
 
+  useEffect(() => {
+    if (dealsQuery.isError && dealsQuery.error) {
+      notifyApiError(dealsQuery.error, { context: "Carregar negócios" });
+    }
+  }, [dealsQuery.error, dealsQuery.isError]);
+
   // Reset cached deals state when the active company changes so leads/deals from
   // the previous tenant are not visible while the next fetch is in flight.
   const previousCompanyId = useRef<string | undefined>(user?.current_company_id);
@@ -89,7 +87,6 @@ export function DealsProvider({ children }: { children: ReactNode }) {
     const next = user?.current_company_id;
     const prev = previousCompanyId.current;
     if (prev && next && prev !== next) {
-      setDealDTOs([]);
       queryClient.removeQueries({ queryKey: ["deals"] });
       queryClient.removeQueries({ queryKey: ["deal"] });
     }
@@ -97,25 +94,25 @@ export function DealsProvider({ children }: { children: ReactNode }) {
   }, [queryClient, user?.current_company_id]);
 
   useEffect(() => {
-    if (!isAuthenticated) {
-      setDealDTOs([]);
-      return;
-    }
-    if (!user?.current_company_id || permissionsLoading) return;
-    if (can("deals:read")) {
-      fetchDeals().catch((e) => notifyApiError(e, { context: 'Carregar negócios' }));
-    }
-  }, [can, fetchDeals, isAuthenticated, permissionsLoading, user?.current_company_id]);
+    if (isAuthenticated) return;
+    queryClient.removeQueries({ queryKey: ["deals"] });
+    queryClient.removeQueries({ queryKey: ["deal"] });
+  }, [isAuthenticated, queryClient]);
 
-  const upsertDeal = useCallback((next: DealDTO) => {
-    setDealDTOs((prev) => {
-      const idx = prev.findIndex((d) => d.id === next.id);
-      if (idx === -1) return [next, ...prev];
-      const copy = prev.slice();
-      copy[idx] = next;
-      return copy;
-    });
-  }, []);
+  const upsertDeal = useCallback(
+    (next: DealDTO) => {
+      queryClient.setQueryData<DealDTO>(dealQueryKey(next.id), next);
+      queryClient.setQueriesData<DealDTO[]>({ queryKey: ["deals"] }, (prev) => {
+        if (!Array.isArray(prev)) return prev;
+        const idx = prev.findIndex((d) => d.id === next.id);
+        if (idx === -1) return [next, ...prev];
+        const copy = prev.slice();
+        copy[idx] = next;
+        return copy;
+      });
+    },
+    [queryClient],
+  );
 
   const invalidateDeal = useCallback(
     async (dealId: string) => {
@@ -141,7 +138,11 @@ export function DealsProvider({ children }: { children: ReactNode }) {
   const deleteDeal = useCallback(
     async (id: string) => {
       await dealService.delete(id);
-      setDealDTOs((prev) => prev.filter((d) => d.id !== id));
+      queryClient.removeQueries({ queryKey: dealQueryKey(id) });
+      queryClient.setQueriesData<DealDTO[]>({ queryKey: ["deals"] }, (prev) => {
+        if (!Array.isArray(prev)) return prev;
+        return prev.filter((d) => d.id !== id);
+      });
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: dealQueryKey(id) }),
         queryClient.invalidateQueries({ queryKey: dealsListQueryKey() }),
@@ -344,8 +345,6 @@ export function DealsProvider({ children }: { children: ReactNode }) {
   const value = useMemo<DealsContextValue>(
     () => ({
       dealDTOs,
-      setDealDTOs,
-      fetchDeals,
       fetchDealById,
       createDeal,
       deleteDeal,
@@ -377,11 +376,9 @@ export function DealsProvider({ children }: { children: ReactNode }) {
       dealDTOs,
       deleteDeal,
       fetchDealById,
-      fetchDeals,
       initChecklist,
       removeChecklistItem,
       removeParty,
-      setDealDTOs,
       setPartyPrimary,
       solicitChecklistItem,
       updateChecklistItemStatus,
