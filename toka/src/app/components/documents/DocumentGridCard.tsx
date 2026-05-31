@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { clsx } from "clsx";
 import { Document, Page, pdfjs } from "react-pdf";
 import { FileText, FileSignature, File as FileIcon } from "lucide-react";
-import type { ContractDocument } from "../../context/CRMContext";
+import type { ContractDocument } from "../../types/contractDocument";
 import { getCategoryMeta, getStatusMeta } from "../../lib/documents";
 
 pdfjs.GlobalWorkerOptions.workerSrc = new URL(

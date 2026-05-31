@@ -34,7 +34,6 @@ import { transferService, OwnerTransfer, CreateTransferDTO } from "../services/t
 import { collectionService, Collection, CreateCollectionDTO, UpdateCollectionDTO, AddActionDTO } from "../services/collection.service";
 import { keyService, Key, CreateKeyDTO } from "../services/key.service";
 import { inspectionService, Inspection, CreateInspectionDTO, UpdateInspectionDTO } from "../services/inspection.service";
-import { documentService, DocumentDTO, CreateDocumentDTO, UpdateDocumentDTO } from "../services/document.service";
 
 import { contractService } from "../services/contract.service";
 import { Contract, ContractStatus, CreateContractRequest } from "../types";
@@ -144,90 +143,6 @@ export interface AuditLogEntry {
  changes: { field: string; oldValue: string; newValue: string }[];
  timestamp: string;
  user: string;
-}
-
-// Re-exported from lib/documents.ts so the FE has a single source of
-// truth aligned with the backend enums in
-// `toca-deal/internal/domain/document/document.go`. Add new categories /
-// statuses in lib/documents.ts, not here.
-import type {
- DocumentCategory,
- DocumentStatus,
- SignerStatus,
- EntityType,
- DocumentSource,
- DocumentPersistenceStatus,
-} from "../lib/documents";
-import { normalizeBackendStatus } from "../lib/documents";
-export type { DocumentCategory, DocumentStatus, SignerStatus, EntityType, DocumentSource, DocumentPersistenceStatus };
-
-export interface DocumentSigner {
- id: string;
- name: string;
- email: string;
- role: string;
- status: SignerStatus;
- signedAt?: string;
-}
-
-export interface ContractDocument {
- id: string;
- contractId: string;
- name: string;
- category: DocumentCategory;
- fileType: string;
- fileSize: number;
- uploadDate: string;
- uploadedBy: string;
- status: DocumentStatus;
- signers: DocumentSigner[];
- expiresAt?: string;
- notes?: string;
- // Free-form tag values surfaced from Document.tags. Drives the autocomplete
- // chip filter in the Central de Documentos and the pinned/relevant
- // folder list in the documents sidebar.
- tags?: string[];
- // Populated once a file is actually attached (operator upload OR signed
- // PDF persisted from Clicksign). The Central de Documentos uses its
- // presence to decide whether to enable the download CTA.
- fileUrl?: string;
- // Bookkeeping fields used by auto-save and audit views.
- createdAt?: string;
- updatedAt?: string;
- // ── Aligned with backend Document struct (Fase 2/C4) ──
- // Tenant scoping — used by audit panels and cross-tenant guards in
- // multi-org views (today identical to the operator's tenant).
- tenantId?: string;
- // Entity linking (replaces contractId for non-contract scopes — deals,
- // properties, leads, inspections, …). When `entityType === 'contract'`
- // and `contractId` exists, they point to the same id.
- entityId?: string;
- entityType?: EntityType;
- // Internal storage path inside `toca-documents` Supabase bucket. UI
- // doesn't normally need it but the AuditTrailPanel surfaces it so
- // operators can grep MinIO logs when investigating a stuck upload.
- storageKey?: string;
- // SHA-256 of the stored bytes — added in Fase 1/S2 so the UI can flag
- // signed PDFs whose hash drifts between Clicksign payload and Supabase
- // copy. Empty for legacy rows uploaded before the field existed.
- fileHash?: string;
- // Which microservice (toca-deal/toca-core/portal/…) originated the
- // document. Drives the "Origem" chip in the detail panel.
- source?: DocumentSource;
- // Version chain — Document.Version + Document.ParentID let the UI
- // render a history of replacements (createVersion endpoint creates a
- // new row pointing back to the original).
- version?: number;
- parentId?: string;
- // ── Persistence pipeline (Fase 3/S1) ──
- // Whether the bytes referenced by storageKey are actually present.
- // The UI uses `pending` to surface "Aguardando download da Clicksign"
- // during the brief race between envelope_finished and the persist
- // subscriber catching up. `failed` flags rows the backfill job will
- // retry — see `last_persist_error` for the reason.
- persistenceStatus?: DocumentPersistenceStatus;
- lastPersistError?: string;
- persistAttemptedAt?: string;
 }
 
 import { usePermissionsContext } from "../../lib/permissions/PermissionsContext";
@@ -670,7 +585,6 @@ function CRMProviderInner({ children }: { children: ReactNode }) {
             await fetchKeys();
             await fetchInspections();
           }
-          if (can('documents:read')) await fetchDocuments();
         } catch (e) {
           console.error("Error loading CRM data batches", e);
         }
@@ -1137,7 +1051,6 @@ function CRMProviderInner({ children }: { children: ReactNode }) {
  };
 
  const [transactions, setTransactions] = useState<Transaction[]>([]);
- const [documents, setDocuments] = useState<ContractDocument[]>([]);
 
  const addTransaction = useCallback(async (t: Transaction) => {
  try {
@@ -1648,158 +1561,6 @@ function CRMProviderInner({ children }: { children: ReactNode }) {
  }
  }, [fetchTickets]);
 
- // Keep in lockstep with `mapDtoToDocument` in pages/Documents.tsx —
- // both build ContractDocument from the same DocumentDTO and must
- // populate every field the UI reads (the AuditTrailPanel and the
- // detail panel both rely on entityId/storageKey/fileHash/source/
- // version being present).
- const mapDocDTO = useCallback((d: DocumentDTO): ContractDocument => ({
- id: d.id,
- contractId: d.contract_id || '',
- name: d.name,
- category: d.category as DocumentCategory,
- fileType: d.file_type,
- fileSize: d.file_size,
- uploadDate: d.upload_date,
- uploadedBy: d.uploaded_by,
- status: normalizeBackendStatus(d.status),
- signers: (d.signers || []).map(s => ({ ...s, signedAt: s.signed_at })),
- expiresAt: d.expires_at,
- notes: d.notes,
- tags: d.tags ?? [],
- fileUrl: d.file_url,
- createdAt: d.created_at,
- updatedAt: d.updated_at,
- tenantId: d.tenant_id,
- entityId: d.entity_id,
- entityType: d.entity_type,
- storageKey: d.storage_key,
- fileHash: d.file_hash,
- source: d.source,
- version: d.version,
- parentId: d.parent_id,
- persistenceStatus: d.persistence_status,
- lastPersistError: d.last_persist_error,
- persistAttemptedAt: d.persist_attempted_at,
- }), []);
-
- const fetchDocumentsByContract = useCallback(async (contractId: string): Promise<ContractDocument[]> => {
- try {
- const res = await documentService.getByContract(contractId);
- const raw = unwrapApiData<DocumentDTO[]>(res) ?? [];
- const mapped = raw.map(mapDocDTO);
- setDocuments(prev => {
- const otherDocs = prev.filter(d => d.contractId !== contractId);
- return [...otherDocs, ...mapped];
- });
- return mapped;
- } catch (error) {
- console.error("Erro ao buscar documentos:", error);
- return [];
- }
- }, [mapDocDTO]);
-
- const fetchDocuments = useCallback(async () => {
- try {
- const res = await documentService.getAll();
- const raw = unwrapApiData<DocumentDTO[]>(res);
- if (Array.isArray(raw)) {
- const mapped = raw.map(mapDocDTO);
- setDocuments(mapped);
- } else {
- setDocuments([]);
- }
- } catch (error) {
- console.error("Erro ao buscar documentos:", error);
- setDocuments([]);
- }
- }, [mapDocDTO]);
-
- const addDocument = useCallback(async (dto: CreateDocumentDTO) => {
- try {
- const res = await documentService.create(dto);
- const created = unwrapApiData<DocumentDTO>(res);
- if (created) {
- const doc = mapDocDTO(created);
- setDocuments(prev => [...prev, doc]);
- appendAuditLogEntry({
- id: `AUD-${Date.now()}-d`,
- entityType: 'document',
- entityId: doc.id,
- action: 'criacao',
- changes: [
- { field: 'Nome', oldValue: '', newValue: doc.name },
- { field: 'Categoria', oldValue: '', newValue: doc.category },
- ],
- timestamp: new Date().toISOString(),
- user: 'Usuario Atual',
- });
- toast.success("Documento adicionado com sucesso!");
- }
- } catch (error) {
- console.error("Erro ao criar documento:", error);
- toast.error("Erro ao adicionar documento.");
- }
- }, [appendAuditLogEntry, mapDocDTO]);
-
- const updateDocument = useCallback(async (id: string, updates: UpdateDocumentDTO) => {
- const oldDoc = documents.find(d => d.id === id);
- try {
- const res = await documentService.update(id, updates);
- const updated = unwrapApiData<DocumentDTO>(res);
- if (updated) {
- const mapped = mapDocDTO(updated);
- setDocuments(prev => prev.map(d => d.id === id ? mapped : d));
- if (oldDoc) {
- const changes: { field: string; oldValue: string; newValue: string }[] = [];
- if (updates.name && updates.name !== oldDoc.name) changes.push({ field: 'Nome', oldValue: oldDoc.name, newValue: updates.name });
- if (updates.status && updates.status !== oldDoc.status) changes.push({ field: 'Status', oldValue: oldDoc.status, newValue: updates.status });
- if (updates.category && updates.category !== oldDoc.category) changes.push({ field: 'Categoria', oldValue: oldDoc.category, newValue: updates.category });
- if (changes.length > 0) {
- appendAuditLogEntry({
- id: `AUD-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
- entityType: 'document',
- entityId: id,
- action: updates.status ? 'status_change' : 'edicao',
- changes,
- timestamp: new Date().toISOString(),
- user: 'Usuario Atual',
- });
- }
- }
- }
- } catch (error) {
- console.error("Erro ao atualizar documento:", error);
- toast.error("Erro ao atualizar documento.");
- }
- }, [appendAuditLogEntry, documents, mapDocDTO]);
-
- const deleteDocument = useCallback(async (id: string) => {
- const doc = documents.find(d => d.id === id);
- try {
- await documentService.delete(id);
- setDocuments(prev => prev.filter(d => d.id !== id));
- if (doc) {
- appendAuditLogEntry({
- id: `AUD-${Date.now()}-dd`,
- entityType: 'document',
- entityId: id,
- action: 'exclusao',
- changes: [
- { field: 'Nome', oldValue: doc.name, newValue: '' },
- { field: 'Categoria', oldValue: doc.category, newValue: '' },
- ],
- timestamp: new Date().toISOString(),
- user: 'Usuario Atual',
- });
- toast.success("Documento removido.");
- }
- } catch (error) {
- console.error("Erro ao excluir documento:", error);
- toast.error("Erro ao excluir documento.");
- }
- }, [appendAuditLogEntry, documents]);
-
  // === Charges (Cobranças) ===
  const fetchCharges = async () => {
  try {
@@ -2294,14 +2055,7 @@ function CRMProviderInner({ children }: { children: ReactNode }) {
           checkoutKey={checkoutKey}
           checkinKey={checkinKey}
          >
-          <DocumentsProvider
-           documents={documents}
-           addDocument={addDocument}
-           updateDocument={updateDocument}
-           deleteDocument={deleteDocument}
-           fetchDocumentsByContract={fetchDocumentsByContract}
-           fetchDocuments={fetchDocuments}
-          >
+          <DocumentsProvider>
            <EsteiraDealPipelineProvider moveDeal={moveDeal} deleteDeal={deleteDeal}>
             <DealContractMutationsProvider createContractFromDeal={createContractFromDeal}>
              <EsteiraDealMutationsProvider addDeal={addDeal} updateDeal={updateDeal}>

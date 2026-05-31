@@ -38,12 +38,9 @@ import { clsx } from "clsx";
 import { motion, AnimatePresence } from "motion/react";
 import { toast } from "sonner";
 import {
- ContractDocument,
- DocumentCategory,
- DocumentStatus,
- DocumentSigner,
- Contract,
-} from "../context/CRMContext";
+  type Contract,
+} from "../types";
+import type { ContractDocument, DocumentCategory, DocumentStatus, DocumentSigner } from "../types/contractDocument";
 import { useDocumentsContext } from "../context/DocumentsContext";
 import { AuditTrailPanel } from "./AuditTrailPanel";
 import { ExpandableSidePanel } from "./ExpandableSidePanel";
