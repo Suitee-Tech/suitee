@@ -3170,6 +3170,7 @@ export function Finance() {
  {showNovaCobranca && (
  <NovaCobrancaModal
  contracts={contracts}
+  properties={properties}
  onClose={() => setShowNovaCobranca(false)}
  onSave={async (data) => {
  await addCharge(data as any);
@@ -3264,6 +3265,7 @@ export function Finance() {
          discount: live.discount,
        }}
        contracts={contracts}
+       properties={properties}
        onClose={() => setEditingChargeId(null)}
        onSave={async (data, id) => {
          // mode='edit' → discriminated union garante data é UpdateChargeDTO

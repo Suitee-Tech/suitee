@@ -8,8 +8,9 @@ import { Button } from "../../../../shared/ui/button";
 import { formatMoneyBR } from "../../../../shared/utils/format";
 import { FinancialPreviewCard } from "./FinancialPreviewCard";
 import { MarkPaidModal } from "../../../../shared/components/MarkPaidModal";
-import { NovaCobrancaModal } from "../../../../app/components/NovaCobrancaModal";
+import { NovaCobrancaModal } from "../../../../shared/components/NovaCobrancaModal";
 import { useContractsContext } from "../../../../app/context/ContractsContext";
+import { usePropertiesContext } from "../../../../app/context/PropertiesContext";
 
 interface FinanceiroTabProps {
  dealDetails: DealDTO | null;
@@ -38,6 +39,7 @@ export function FinanceiroTab({ dealDetails, onRefresh }: FinanceiroTabProps) {
  const [showMarkPaid, setShowMarkPaid] = useState<Charge | null>(null);
  const [showNovaCobranca, setShowNovaCobranca] = useState(false);
  const { contracts: crmContracts } = useContractsContext();
+ const { properties } = usePropertiesContext();
 
  // Procura o contract id (a partir do CRM context que indexa por dealId).
  // Quando ausente (deal sem contrato ainda) usamos só dealId para o preview.
@@ -139,6 +141,7 @@ export function FinanceiroTab({ dealDetails, onRefresh }: FinanceiroTabProps) {
  {showNovaCobranca && contractId && (
  <NovaCobrancaModal
  contracts={crmContracts.filter((c: any) => c.id === contractId)}
+  properties={properties}
  onClose={() => setShowNovaCobranca(false)}
  onSave={async (data) => {
  // mode default = 'create' → `data` é CreateChargeDTO via
