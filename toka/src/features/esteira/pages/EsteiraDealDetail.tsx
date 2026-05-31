@@ -4,7 +4,7 @@ import { toast } from "sonner";
 import { Loader2 } from "lucide-react";
 import { EsteiraDealDetails } from "../components/EsteiraDealDetails";
 import { Button } from "../../../app/components/ui/button";
-import type { DealStage, EsteiraDeal } from "../../../app/types/esteiraDeal";
+import type { DealStage, EsteiraDeal } from "../../../shared/deals/types";
 import { useEsteiraDeals } from "../hooks/useEsteiraDeals";
 import { propertyService, type PropertyDTO } from "../../../app/services/property.service";
 import { unwrapApiData } from "../../../app/services/api";

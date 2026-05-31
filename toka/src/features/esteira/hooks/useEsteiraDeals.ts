@@ -3,7 +3,7 @@ import type { Lead, Property } from "../../../app/data";
 import { useDealsContext } from "../../../app/context/DealsContext";
 import { useLeadsContext } from "../../../app/context/LeadsContext";
 import { usePropertiesContext } from "../../../app/context/PropertiesContext";
-import type { DealStage, EsteiraDeal } from "../../../app/types/esteiraDeal";
+import type { DealStage, EsteiraDeal } from "../../../shared/deals/types";
 
 const dealStatusReverseMap: Record<string, DealStage> = {
   NEGOTIATION: "Em Negociação",

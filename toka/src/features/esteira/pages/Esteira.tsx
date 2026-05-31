@@ -37,7 +37,7 @@ import { motion, AnimatePresence } from "motion/react";
 import { EsteiraDealDetails } from "../components/EsteiraDealDetails";
 import { EsteiraDealModal } from "../components/EsteiraDealModal";
 import { AuditTrailPanel } from "../../../app/components/AuditTrailPanel";
-import { type DealStage, type EsteiraDeal } from "../../../app/types/esteiraDeal";
+import { type DealStage, type EsteiraDeal } from "../../../shared/deals/types";
 import { useEsteiraDealPipelineContext } from "../context/EsteiraDealPipelineContext";
 import { useEsteiraDeals } from "../hooks/useEsteiraDeals";
 import { useViewPreferences } from "../../../app/context/ViewPreferencesContext";
@@ -48,7 +48,7 @@ import { Can } from "../../../lib/permissions/Can";
 import { useIsAtLeastMd } from "../../../app/hooks/useMediaQuery";
 import { useEsteiraRealtimeSync } from "../hooks/esteira/useEsteiraRealtimeSync";
 import { useWsConnectionState } from "../../../app/hooks/useWsConnectionState";
-import { ALL_STAGE_METAS, MAIN_STAGE_METAS, type StageMeta } from "../../../app/lib/dealStages";
+import { ALL_STAGE_METAS, MAIN_STAGE_METAS, type StageMeta } from "../../../shared/deals/dealStages";
 
 type EsteiraStageDescriptor = { id: DealStage; label: string; icon: StageMeta['icon']; colorClass: string; bgClass: string };
 
