@@ -45,7 +45,7 @@ import { EmptyState } from "../../../shared/ui/EmptyState";
 import { Badge } from "../../../shared/ui/badge";
 import { Button } from "../../../shared/ui/button";
 import { Can } from "../../../lib/permissions/Can";
-import { useIsAtLeastMd } from "../../../app/hooks/useMediaQuery";
+import { useIsAtLeastMd } from "../../../shared/hooks/useMediaQuery";
 import { useEsteiraRealtimeSync } from "../hooks/esteira/useEsteiraRealtimeSync";
 import { useWsConnectionState } from "../../../shared/ws/useWsConnectionState";
 import { ALL_STAGE_METAS, MAIN_STAGE_METAS, type StageMeta } from "../../../shared/deals/dealStages";
