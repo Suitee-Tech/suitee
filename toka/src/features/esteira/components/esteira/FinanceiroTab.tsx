@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Calendar, CheckCircle2, CircleDot, Coins, FileText, Plus } from "lucide-react";
 import { DealDTO } from "../../../../shared/services/deal.service";
-import { Charge, chargeService } from "../../../../app/services/charge.service";
+import { Charge, chargeService } from "../../../../shared/services/charge.service";
 import { Button } from "../../../../app/components/ui/button";
 import { formatMoneyBR } from "../../../../app/utils/format";
 import { FinancialPreviewCard } from "./FinancialPreviewCard";

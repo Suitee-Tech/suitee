@@ -6,7 +6,7 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "
 import { Button } from "../../../../app/components/ui/button";
 import { formatCurrencyBRL0 } from "../../../../app/utils/format";
 import { dealService, type BrokerParticipation, type DealDTO } from "../../../../shared/services/deal.service";
-import { brokerService, type BrokerDTO } from "../../../../app/services/broker.service";
+import { brokerService, type BrokerDTO } from "../../../../shared/services/broker.service";
 import { usePermissionsContext } from "../../../../lib/permissions/PermissionsContext";
 
 // CommissionSplitCard — surfaces the broker_participations split alongside
