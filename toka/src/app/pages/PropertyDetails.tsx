@@ -74,8 +74,11 @@ const statuses: PropertyStatus[] = [
  'Disponível', 'Inativo'
 ];
 
-import { useCRM } from "../context/CRMContext";
 import { useAuditLogContext } from "../context/AuditLogContext";
+import { useAgentsContext } from "../context/AgentsContext";
+import { useEsteiraDealsContext } from "../context/EsteiraDealsContext";
+import { useLeadsContext } from "../context/LeadsContext";
+import { usePropertiesContext } from "../context/PropertiesContext";
 import { formatCurrencyBRL0, formatMoneyBR0, parseMoneyBR0 } from "../utils/format";
 import { formatCep, parseCep } from "../utils/masks";
 import { useQuery } from "@tanstack/react-query";
@@ -90,7 +93,10 @@ import { toast } from "sonner";
 export function PropertyDetails() {
  const { id } = useParams();
  const navigate = useNavigate();
- const { properties, leads, deals, updatePropertyStatus, updateProperty, agents } = useCRM();
+ const { properties, updateProperty, updatePropertyStatus } = usePropertiesContext();
+ const { leads } = useLeadsContext();
+ const { deals } = useEsteiraDealsContext();
+ const { agents } = useAgentsContext();
  const { auditLog } = useAuditLogContext();
  const { user } = useAuth();
  const { can } = usePermissionsContext();

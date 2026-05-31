@@ -1,9 +1,10 @@
 import { useMemo, useState } from "react";
 import { Link } from "react-router";
-import { Briefcase, Building2, Filter, LayoutGrid, List as ListIcon, Plus, Search, User } from "lucide-react";
+import { Briefcase, Building2, LayoutGrid, List as ListIcon, Plus, Search, User } from "lucide-react";
 import { clsx } from "clsx";
-import { useCRM } from "../context/CRMContext";
-import { useAuth } from "../context/AuthContext";
+import { usePropertiesContext } from "../context/PropertiesContext";
+import { useLeadsContext } from "../context/LeadsContext";
+import { useAgentsContext } from "../context/AgentsContext";
 import { CaptacaoWizard } from "../components/CaptacaoWizard";
 import { Can } from "../../lib/permissions/Can";
 import { EmptyState } from "../components/ui/EmptyState";
@@ -18,7 +19,7 @@ import { Button } from "../components/ui/button";
  *  - List (default): table-like layout with filters by status + captador.
  *  - Kanban: column per status so the team can see capacity at a glance.
  *
- * Source: `useCRM().properties` already loads all properties for the
+ * Source: `usePropertiesContext().properties` already loads all properties for the
  * tenant; we filter in-memory to keep this view zero-cost relative to
  * the existing properties listing.
  */
@@ -32,8 +33,9 @@ const CAPTURE_STAGES = [
 type CaptureStageId = typeof CAPTURE_STAGES[number]["id"];
 
 export function CaptacoesPage() {
-  const { properties, leads, agents } = useCRM();
-  const { user } = useAuth();
+  const { properties } = usePropertiesContext();
+  const { leads } = useLeadsContext();
+  const { agents } = useAgentsContext();
   const [view, setView] = useState<"list" | "kanban">("list");
   const [stageFilter, setStageFilter] = useState<CaptureStageId | "all">("all");
   const [search, setSearch] = useState("");
