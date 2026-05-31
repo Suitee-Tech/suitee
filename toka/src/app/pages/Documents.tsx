@@ -20,11 +20,7 @@ import { toast } from "sonner";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { EmptyState } from "../components/ui/EmptyState";
 import { Button } from "../components/ui/button";
-import {
- ContractDocument,
- DocumentCategory,
- DocumentStatus,
-} from "../context/CRMContext";
+import type { ContractDocument, DocumentCategory, DocumentStatus } from "../types/contractDocument";
 import { useContractsContext } from "../context/ContractsContext";
 import { useDocumentsContext } from "../context/DocumentsContext";
 import { AuditTrailPanel } from "../components/AuditTrailPanel";

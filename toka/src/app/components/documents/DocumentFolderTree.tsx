@@ -17,7 +17,7 @@ import {
   Files,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
-import type { ContractDocument, DocumentCategory } from "../../context/CRMContext";
+import type { ContractDocument, DocumentCategory } from "../../types/contractDocument";
 
 export type FolderKey =
   | { kind: "all" }
