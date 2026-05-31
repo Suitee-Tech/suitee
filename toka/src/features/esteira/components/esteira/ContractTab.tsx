@@ -6,7 +6,7 @@ import { clsx } from "clsx";
 import { toast } from "sonner";
 import { Popover, PopoverContent, PopoverTrigger } from "../../../../shared/ui/popover";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList, CommandSeparator } from "../../../../shared/ui/command";
-import { PreviewVariableForm } from "../../../../app/components/contract-editor/PreviewVariableForm";
+import { PreviewVariableForm } from "../../../../shared/components/contract-editor/PreviewVariableForm";
 import { useDealsContext } from "../../../../app/context/DealsContext";
 import { useDealContractMutationsContext } from "../../../../app/context/DealContractMutationsContext";
 import { useDealChecklistsContext } from "../../../../app/context/DealChecklistsContext";
