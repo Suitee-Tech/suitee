@@ -37,7 +37,8 @@ import { motion, AnimatePresence } from "motion/react";
 import { EsteiraDealDetails } from "../components/EsteiraDealDetails";
 import { EsteiraDealModal } from "../components/EsteiraDealModal";
 import { AuditTrailPanel } from "../components/AuditTrailPanel";
-import { useDealsDomain, type DealStage, type EsteiraDeal } from "../context/CRMContext";
+import { type DealStage, type EsteiraDeal } from "../context/CRMContext";
+import { useEsteiraDealPipelineContext } from "../context/EsteiraDealPipelineContext";
 import { useEsteiraDealsContext } from "../context/EsteiraDealsContext";
 import { useViewPreferences } from "../context/ViewPreferencesContext";
 import { EmptyState } from "../components/ui/EmptyState";
@@ -71,7 +72,7 @@ const ALL_STAGES: EsteiraStageDescriptor[] = ALL_STAGE_METAS.map(toEsteiraStage)
 const ITEM_TYPE = 'CONTRACT_CARD';
 
 function EsteiraBoard() {
- const { moveDeal, deleteDeal } = useDealsDomain();
+ const { moveDeal, deleteDeal } = useEsteiraDealPipelineContext();
  const { deals } = useEsteiraDealsContext();
  const isAtLeastMd = useIsAtLeastMd();
  const wsConnected = useWsConnectionState();
