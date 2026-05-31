@@ -1,7 +1,7 @@
 import { lazy, Suspense, type ComponentType } from "react";
 import type { RouteObject } from "react-router";
 import { Layout } from "../../app/components/Layout";
-import { RequirePermission } from "../../app/components/RequirePermission";
+import { RequirePermission } from "../../shared/components/RequirePermission";
 import { RouteErrorFallback } from "../../app/components/RouteErrorFallback";
 import { RouteLoading } from "../../app/components/RouteLoading";
 import { EsteiraRouteProviders } from "./EsteiraRouteProviders";
