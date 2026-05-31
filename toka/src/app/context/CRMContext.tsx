@@ -1,10 +1,8 @@
-import { useMemo, useEffect, useCallback, type ReactNode } from "react";
+import { useMemo, useCallback, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Property, Lead, LeadStatus } from "../data";
 import { type UpdateLeadDTO } from "../services/lead.service";
-import { propertyService, PropertyDTO } from "../services/property.service";
-import { unwrapApiData } from "../services/api";
 import { notifyApiError } from "../services/errorToast";
 import { useAuth } from "./AuthContext";
 import { useLeadsContext } from "./LeadsContext";
@@ -24,21 +22,16 @@ import { DocumentsProvider } from "./DocumentsContext";
 import { AuditLogProvider } from "./AuditLogContext";
 import { KeysProvider } from "./KeysContext";
 import { InspectionsProvider } from "./InspectionsContext";
+import { DealsBootstrapProvider } from "./DealsBootstrapContext";
 import { type AddProposalDTO, type AddSignerDTO, type CreateDealDTO, type CreatePartyDTO, type DealDTO, type DealStatus, type PartyRole, type UpdateDueDiligenceDTO, type UpdateSignerDTO } from "../services/deal.service";
 
-import { fetchLead, leadQueryKey } from "../queries/leads";
 import { dealQueryKey, dealsListQueryKey } from "../queries/deals";
-import { mapApiLeadToLead } from "../lib/leads/mappers";
-import { mapPropertyDtoToProperty } from "../lib/properties/mappers";
 import type { DealStage, EsteiraDeal } from "../types/esteiraDeal";
 
-export type { Agent } from "../types/agent";
 export type { DealStage, EsteiraDeal } from "../types/esteiraDeal";
 export type { Transaction } from "../types/transaction";
 export type { AuditLogEntry } from "../types/auditLog";
 export type { Contract } from "../types";
-
-import { usePermissionsContext } from "../../lib/permissions/PermissionsContext";
 
 
 const dealStatusMap: Record<string, DealStatus> = {
@@ -115,7 +108,6 @@ function CRMProviderInner({ children }: { children: ReactNode }) {
  const queryClient = useQueryClient();
  const {
   leads,
-  setLeads,
   addLead,
   updateLead,
   updateLeadStatus,
@@ -127,7 +119,6 @@ function CRMProviderInner({ children }: { children: ReactNode }) {
  } = useLeadsContext();
  const {
   properties,
-  setProperties,
   addProperty,
   updateProperty,
   updatePropertyStatus,
@@ -135,7 +126,6 @@ function CRMProviderInner({ children }: { children: ReactNode }) {
  } = usePropertiesContext();
  const {
   dealDTOs,
-  fetchDeals: fetchDealDTOs,
   fetchDealById,
   createDeal: createDealDTO,
   deleteDeal: deleteDealDTO,
@@ -161,105 +151,6 @@ function CRMProviderInner({ children }: { children: ReactNode }) {
    () => dealDTOs.map((d) => mapDealToEsteiraDeal(d, properties, leads)),
    [dealDTOs, properties, leads],
  );
- const { can, isLoading: permissionsLoading } = usePermissionsContext();
-
- const fetchDeals = useCallback(async () => {
- try {
- const dealsData = await fetchDealDTOs();
- if (Array.isArray(dealsData)) {
-     const dealPropertyIds = Array.from(new Set(dealsData.map(d => d?.property_id).filter(Boolean)));
-     const dealLeadIds = Array.from(new Set(dealsData.map(d => d?.customer_id).filter(Boolean)));
-
-     const missingPropertyIds = dealPropertyIds.filter(id => !properties.some(p => p.id === id));
-     const missingLeadIds = dealLeadIds.filter(id => !leads.some(l => l.id === id));
-
-     let propertiesForMap = properties;
-     let leadsForMap = leads;
-
-     if (missingPropertyIds.length > 0) {
-       const fetchedProperties: Property[] = [];
-       for (const id of missingPropertyIds) {
-         try {
-           const res = await propertyService.getById(id);
-           const dto = unwrapApiData<PropertyDTO>(res);
-           if (dto?.id) fetchedProperties.push(mapPropertyDtoToProperty(dto));
-         } catch (e) {
-           notifyApiError(e, { context: "Carregar imóvel relacionado", silent: true });
-         }
-       }
-       if (fetchedProperties.length > 0) {
-         const existing = new Set(properties.map(p => p.id));
-         const toAdd = fetchedProperties.filter(p => !existing.has(p.id));
-         if (toAdd.length > 0) {
-           setProperties(prev => {
-             const prevIds = new Set(prev.map(p => p.id));
-             const uniqueToAdd = toAdd.filter(p => !prevIds.has(p.id));
-             return uniqueToAdd.length > 0 ? [...prev, ...uniqueToAdd] : prev;
-           });
-           propertiesForMap = [...properties, ...toAdd];
-         }
-       }
-     }
-
-     if (missingLeadIds.length > 0) {
-       const fetchedLeads: Lead[] = [];
-       for (const id of missingLeadIds) {
-         try {
-           const apiLead = await queryClient.fetchQuery({
-            queryKey: leadQueryKey(id),
-            queryFn: () => fetchLead(id),
-           });
-           if (apiLead?.id) fetchedLeads.push(mapApiLeadToLead(apiLead));
-         } catch (e) {
-           notifyApiError(e, { context: "Carregar lead relacionado", silent: true });
-         }
-       }
-       if (fetchedLeads.length > 0) {
-         const existing = new Set(leads.map(l => l.id));
-         const toAdd = fetchedLeads.filter(l => !existing.has(l.id));
-         if (toAdd.length > 0) {
-           setLeads(prev => {
-             const prevIds = new Set(prev.map(l => l.id));
-             const uniqueToAdd = toAdd.filter(l => !prevIds.has(l.id));
-             return uniqueToAdd.length > 0 ? [...prev, ...uniqueToAdd] : prev;
-           });
-           leadsForMap = [...leads, ...toAdd];
-         }
-       }
-     }
-
- // `deals` is derived from DealsContext.dealDTOs via useMemo. The backfill
- // above ensures properties/leads exist locally before the memo re-runs so
- // labels like "Cliente Desconhecido" / "Imóvel Desconhecido" are avoided.
-
- }
- } catch (error) {
- console.error("Erro ao buscar deals:", error);
- }
- }, [fetchDealDTOs, leads, properties, queryClient, setLeads, setProperties]);
-
- useEffect(() => {
-    let isMounted = true;
-    if (isAuthenticated && user?.current_company_id && !permissionsLoading) {
-      const loadInitialData = async () => {
-        try {
-          if (!isMounted) return;
-          if (can("deals:read")) await fetchDeals();
-        } catch (e) {
-          console.error("Error loading CRM data batches", e);
-        }
-      };
-      
-      loadInitialData();
-    } else {
-      setLeads([]);
- setProperties([]);
-    }
-    
-    return () => {
-      isMounted = false;
-    };
-  }, [can, fetchDeals, isAuthenticated, permissionsLoading, setLeads, setProperties, user?.current_company_id]);
 
  const addDeal = useCallback(async (deal: Omit<EsteiraDeal, 'id' | 'date'> & { parties?: CreatePartyDTO[] }) => {
  // Find IDs (try by ID first, then by Name/Title for backward compatibility)
@@ -312,7 +203,6 @@ function CRMProviderInner({ children }: { children: ReactNode }) {
     }
 
  await createDealDTO(dto);
- fetchDeals();
  toast.success("Negócio criado com sucesso!");
  } catch (error: any) {
  console.error("Erro ao criar negócio:", error);
@@ -340,7 +230,7 @@ function CRMProviderInner({ children }: { children: ReactNode }) {
  }
  toast.error(raw);
  }
- }, [createDealDTO, fetchDeals, leads, properties, user?.id]);
+ }, [createDealDTO, leads, properties, user?.id]);
 
  const moveDeal = useCallback(async (id: string, toStage: DealStage) => {
   const status = dealStatusMap[toStage];
@@ -547,32 +437,34 @@ function CRMProviderInner({ children }: { children: ReactNode }) {
  }, [updateParty]);
 
  return (
-  <AgentsProvider>
-   <DealChecklistsProvider>
-    <ContractsProvider>
-     <FinanceProvider>
-      <CalendarProvider>
-       <MaintenanceProvider>
-        <InspectionsProvider>
-         <KeysProvider>
-          <DocumentsProvider>
-           <EsteiraDealPipelineProvider moveDeal={moveDeal} deleteDeal={deleteDeal}>
-            <DealContractMutationsProvider>
-             <EsteiraDealMutationsProvider addDeal={addDeal} updateDeal={updateDeal}>
-              <EsteiraDealsProvider deals={deals}>
-               {children}
-              </EsteiraDealsProvider>
-             </EsteiraDealMutationsProvider>
-            </DealContractMutationsProvider>
-           </EsteiraDealPipelineProvider>
-          </DocumentsProvider>
-         </KeysProvider>
-        </InspectionsProvider>
-       </MaintenanceProvider>
-      </CalendarProvider>
-     </FinanceProvider>
-    </ContractsProvider>
-   </DealChecklistsProvider>
-  </AgentsProvider>
+  <DealsBootstrapProvider>
+   <AgentsProvider>
+    <DealChecklistsProvider>
+     <ContractsProvider>
+      <FinanceProvider>
+       <CalendarProvider>
+        <MaintenanceProvider>
+         <InspectionsProvider>
+          <KeysProvider>
+           <DocumentsProvider>
+            <EsteiraDealPipelineProvider moveDeal={moveDeal} deleteDeal={deleteDeal}>
+             <DealContractMutationsProvider>
+              <EsteiraDealMutationsProvider addDeal={addDeal} updateDeal={updateDeal}>
+               <EsteiraDealsProvider deals={deals}>
+                {children}
+               </EsteiraDealsProvider>
+              </EsteiraDealMutationsProvider>
+             </DealContractMutationsProvider>
+            </EsteiraDealPipelineProvider>
+           </DocumentsProvider>
+          </KeysProvider>
+         </InspectionsProvider>
+        </MaintenanceProvider>
+       </CalendarProvider>
+      </FinanceProvider>
+     </ContractsProvider>
+    </DealChecklistsProvider>
+   </AgentsProvider>
+  </DealsBootstrapProvider>
  );
 }
