@@ -16,7 +16,7 @@ import { Input } from "../../../shared/ui/input";
 import { Label } from "../../../shared/ui/label";
 import { Command, CommandEmpty, CommandInput, CommandItem, CommandList } from "../../../shared/ui/command";
 import { formatCurrencyBRL0, parseMoneyBR0 } from "../../../shared/utils/format";
-import { PropertyPicker } from "../../../app/components/PropertyPicker";
+import { PropertyPicker } from "../../../shared/components/PropertyPicker";
 import { partnershipService, type Partnership } from "../../../shared/services/partnership.service";
 import { getStageMetaByLabel } from "../../../shared/deals/dealStages";
 import type { CreateDealDTO, CreatePartyDTO } from "../../../shared/services/deal.service";

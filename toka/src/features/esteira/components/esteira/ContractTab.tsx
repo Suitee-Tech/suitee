@@ -15,11 +15,11 @@ import { leadService, ApiLead } from "../../../../shared/services/lead.service";
 import { contractService } from "../../../../shared/services/contract.service";
 import { signatureService } from "../../../../shared/services/signature.service";
 import type { Contract, CreateContractRequest, SendForSignatureRequest, SignatureEnvelope, SignatureEnvelopeSigner, SignerAuthMethod } from "../../../../shared/contracts/types";
-import { SignatureStatusBadge } from "../../../../app/components/signature/SignatureStatusBadge";
-import { SignedDocumentsSection } from "../../../../app/components/signature/SignedDocumentsSection";
-import { SignerFormModal, type SignerFormValues } from "../../../../app/components/signature/SignerFormModal";
-import { SendForSignatureModal, type SignerPatch } from "../../../../app/components/signature/SendForSignatureModal";
-import { SigningGroupBadge } from "../../../../app/components/signature/SigningGroupBadge";
+import { SignatureStatusBadge } from "../../../../shared/components/signature/SignatureStatusBadge";
+import { SignedDocumentsSection } from "../../../../shared/components/signature/SignedDocumentsSection";
+import { SignerFormModal, type SignerFormValues } from "../../../../shared/components/signature/SignerFormModal";
+import { SendForSignatureModal, type SignerPatch } from "../../../../shared/components/signature/SendForSignatureModal";
+import { SigningGroupBadge } from "../../../../shared/components/signature/SigningGroupBadge";
 import { useWsSubscription } from "../../../../shared/ws/useWsSubscription";
 import { rentalChargeConfigService } from "../../../../shared/services/rentalChargeConfig.service";
 import { saleBillingPlanService, SaleBillingPlanDraft } from "../../../../shared/services/saleBillingPlan.service";
@@ -106,7 +106,7 @@ const ROLE_LABEL: Record<string, string> = {
 
 // Contract status badge config moved to SignatureStatusBadge (single source
 // of truth shared with portal + DealPartiesSection). See the canonical
-// mapping in toka/src/app/components/signature/SignatureStatusBadge.tsx.
+// mapping in toka/src/shared/components/signature/SignatureStatusBadge.tsx.
 
 export function ContractTab({
   dealDetails,
