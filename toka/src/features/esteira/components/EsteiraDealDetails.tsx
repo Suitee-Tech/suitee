@@ -7,7 +7,7 @@ import { Building, DollarSign, FileCheck, Loader2, PenTool, ShieldCheck, UploadC
 import { clsx } from "clsx";
 import type { EsteiraDeal } from "../../../shared/deals/types";
 import { useDealChecklistsContext } from "../../../app/context/DealChecklistsContext";
-import { ExpandableSidePanel } from "../../../app/components/ExpandableSidePanel";
+import { ExpandableSidePanel } from "../../../shared/components/ExpandableSidePanel";
 import type { DealDTO } from "../../../shared/services/deal.service";
 import { flags } from "../../../shared/config/flags";
 import { PartiesPanel } from "./PartiesPanel";
