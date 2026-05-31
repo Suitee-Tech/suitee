@@ -1,7 +1,7 @@
-import { unwrapApiData } from "../../app/services/api";
-import { propertyService, type PropertyDTO, type PropertyFilter } from "../../app/services/property.service";
+import { unwrapApiData } from "../services/api";
+import { propertyService, type PropertyDTO, type PropertyFilter } from "../services/property.service";
 
-export type { PropertyDTO, PropertyFilter } from "../../app/services/property.service";
+export type { PropertyDTO, PropertyFilter } from "../services/property.service";
 
 export const propertiesListQueryKey = (filter: PropertyFilter = {}) => ["properties", filter] as const;
 export const propertyQueryKey = (id: string) => ["property", id] as const;
