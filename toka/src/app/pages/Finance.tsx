@@ -45,7 +45,7 @@ import { Receipt, MoreHorizontal, Send, XCircle } from "lucide-react";
 import type { Transaction } from "../types/transaction";
 import { useFinanceContext } from "../context/FinanceContext";
 import { useContractsContext } from "../context/ContractsContext";
-import { useEsteiraDealsContext } from "../context/EsteiraDealsContext";
+import { useEsteiraDeals } from "../context/EsteiraDealsContext";
 import { usePropertiesContext } from "../context/PropertiesContext";
 import { useLeadsContext } from "../context/LeadsContext";
 import { ContractStatus } from "../types";
@@ -126,7 +126,7 @@ const StatusBadge = ({ status, isVia }: { status: string, isVia?: string }) => {
 
 export function Finance() {
  const { contracts } = useContractsContext();
- const { deals } = useEsteiraDealsContext();
+ const { deals } = useEsteiraDeals();
  const { properties } = usePropertiesContext();
  const { leads } = useLeadsContext();
  const {

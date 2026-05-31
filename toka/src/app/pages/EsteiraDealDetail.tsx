@@ -4,7 +4,7 @@ import { toast } from "sonner";
 import { EsteiraDealDetails } from "../components/EsteiraDealDetails";
 import { Button } from "../components/ui/button";
 import type { DealStage, EsteiraDeal } from "../types/esteiraDeal";
-import { useEsteiraDealsContext } from "../context/EsteiraDealsContext";
+import { useEsteiraDeals } from "../context/EsteiraDealsContext";
 import { DealDTO } from "../services/deal.service";
 import { propertyService, PropertyDTO } from "../services/property.service";
 import { unwrapApiData } from "../services/api";
@@ -24,7 +24,7 @@ const dealStatusToStage: Record<string, DealStage> = {
 export function EsteiraDealDetail() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
-  const { deals } = useEsteiraDealsContext();
+  const { deals } = useEsteiraDeals();
 
   const [property, setProperty] = useState<PropertyDTO | null>(null);
   const [leadId, setLeadId] = useState<string | undefined>(undefined);

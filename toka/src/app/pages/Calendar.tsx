@@ -55,7 +55,7 @@ import { EmptyState } from "../components/ui/EmptyState";
 import { Button } from "../components/ui/button";
 import { useAgentsContext } from "../context/AgentsContext";
 import { useCalendarContext } from "../context/CalendarContext";
-import { useEsteiraDealsContext } from "../context/EsteiraDealsContext";
+import { useEsteiraDeals } from "../context/EsteiraDealsContext";
 import { useLeadsContext } from "../context/LeadsContext";
 import { usePropertiesContext } from "../context/PropertiesContext";
 import { useViewPreferences } from "../context/ViewPreferencesContext";
@@ -117,7 +117,7 @@ export function Calendar() {
  const { agents } = useAgentsContext();
  const { properties } = usePropertiesContext();
  const { leads } = useLeadsContext();
- const { deals } = useEsteiraDealsContext();
+ const { deals } = useEsteiraDeals();
  const [searchParams, setSearchParams] = useSearchParams();
 
  // === State ===
@@ -1019,7 +1019,7 @@ function DetailContent({ apt, agents, onEdit, onDelete, onStatusChange }: {
  apt: Appointment; agents: any[]; onEdit: () => void; onDelete: () => void;
  onStatusChange: (s: AppointmentStatus) => void;
 }) {
- const { deals } = useEsteiraDealsContext();
+ const { deals } = useEsteiraDeals();
  const { properties } = usePropertiesContext();
  const { leads } = useLeadsContext();
  const cfg = TYPE_CONFIG[apt.type] || DEFAULT_TYPE_CONFIG;

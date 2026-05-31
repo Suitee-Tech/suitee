@@ -57,15 +57,24 @@ const mapDealToEsteiraDeal = (deal: any, properties: Property[], leads: Lead[]):
   };
 };
 
-export function EsteiraDealsProvider({ children }: { children: ReactNode }) {
+function useEsteiraDealsData(): EsteiraDeal[] {
   const { dealDTOs } = useDealsContext();
   const { leads } = useLeadsContext();
   const { properties } = usePropertiesContext();
 
-  const deals = useMemo<EsteiraDeal[]>(
+  return useMemo<EsteiraDeal[]>(
     () => (dealDTOs || []).map((d) => mapDealToEsteiraDeal(d, properties, leads)),
     [dealDTOs, leads, properties],
   );
+}
+
+export function useEsteiraDeals(): { deals: EsteiraDeal[] } {
+  const deals = useEsteiraDealsData();
+  return useMemo(() => ({ deals }), [deals]);
+}
+
+export function EsteiraDealsProvider({ children }: { children: ReactNode }) {
+  const deals = useEsteiraDealsData();
 
   const value = useMemo<EsteiraDealsContextValue>(() => ({ deals }), [deals]);
   return <EsteiraDealsContext.Provider value={value}>{children}</EsteiraDealsContext.Provider>;

@@ -51,7 +51,7 @@ import { useAuth } from "../context/AuthContext";
 import type { EsteiraDeal } from "../types/esteiraDeal";
 import { useLeadsContext } from "../context/LeadsContext";
 import { useAgentsContext } from "../context/AgentsContext";
-import { useEsteiraDealsContext } from "../context/EsteiraDealsContext";
+import { useEsteiraDeals } from "../context/EsteiraDealsContext";
 import { usePropertiesContext } from "../context/PropertiesContext";
 import { useContractsContext } from "../context/ContractsContext";
 import { useCalendarContext } from "../context/CalendarContext";
@@ -115,7 +115,7 @@ export function LeadDetails() {
   const { user } = useAuth();
   const { leads, updateLead, updateLeadStatus } = useLeadsContext();
   const { agents } = useAgentsContext();
-  const { deals } = useEsteiraDealsContext();
+  const { deals } = useEsteiraDeals();
   const { properties } = usePropertiesContext();
   const { contracts } = useContractsContext();
   const { appointments } = useCalendarContext();

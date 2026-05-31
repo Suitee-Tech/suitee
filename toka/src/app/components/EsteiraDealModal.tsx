@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useState } from "react";
 import { useForm } from "react-hook-form";
 import { Share2 } from "lucide-react";
+import { toast } from "sonner";
 import type { DealStage, EsteiraDeal } from "../types/esteiraDeal";
-import { useEsteiraDealMutationsContext } from "../context/EsteiraDealMutationsContext";
-import { useEsteiraDealsContext } from "../context/EsteiraDealsContext";
+import { useEsteiraDeals } from "../context/EsteiraDealsContext";
+import { useAuth } from "../context/AuthContext";
+import { useDealsContext } from "../context/DealsContext";
 import { useLeadsContext } from "../context/LeadsContext";
 import { usePropertiesContext } from "../context/PropertiesContext";
 import { flags } from "../config/flags";
@@ -16,6 +18,8 @@ import { Command, CommandEmpty, CommandInput, CommandItem, CommandList } from ".
 import { formatCurrencyBRL0, parseMoneyBR0 } from "../utils/format";
 import { PropertyPicker } from "./PropertyPicker";
 import { partnershipService, type Partnership } from "../services/partnership.service";
+import { getStageMetaByLabel } from "../lib/dealStages";
+import type { CreateDealDTO, CreatePartyDTO } from "../services/deal.service";
 
 interface EsteiraDealModalProps {
  open: boolean;
@@ -49,10 +53,11 @@ const ACTIVE_DEAL_STAGES: ReadonlySet<DealStage> = new Set<DealStage>([
 ]);
 
 export function EsteiraDealModal({ open, onClose, onSuccess, dealToEdit, initialLeadId, initialPropertyTitle, initialPropertyId }: EsteiraDealModalProps) {
- const { addDeal, updateDeal } = useEsteiraDealMutationsContext();
+ const { user } = useAuth();
+ const { createDeal, updateDealStatus } = useDealsContext();
  const { leads } = useLeadsContext();
  const { properties } = usePropertiesContext();
- const { deals } = useEsteiraDealsContext();
+ const { deals } = useEsteiraDeals();
 
  // Resolve the pre-selected property id. An explicit `initialPropertyId`
  // wins; otherwise fall back to matching `initialPropertyTitle`.
@@ -172,8 +177,46 @@ export function EsteiraDealModal({ open, onClose, onSuccess, dealToEdit, initial
  
  const onSubmit = async (data: FormData) => {
   if (dealToEdit) {
-   await updateDeal(dealToEdit.id, data);
+   const status = getStageMetaByLabel(data.stage)?.key;
+   if (status) {
+    await updateDealStatus(dealToEdit.id, { status });
+   }
   } else {
+   const property = properties.find((p) => p.id === data.property || p.title === data.property);
+   const client = leads.find((l) => l.id === data.client || l.name === data.client);
+   if (!property || !client) {
+    toast.error("Imóvel ou Cliente não encontrado para criar o negócio.");
+    return;
+   }
+
+   const isCoBrokering = !!property.sharedFrom || !!client.sharedFrom;
+   const ownerId = property.ownerId || property.owners?.[0]?.id;
+   if (!ownerId && !isCoBrokering) {
+    toast.error("Imóvel sem proprietário vinculado. Cadastre um proprietário antes de criar o negócio.");
+    return;
+   }
+   if (!data.value || data.value <= 0) {
+    toast.error("O valor do negócio precisa ser maior que zero.");
+    return;
+   }
+   const ownerLead = ownerId ? leads.find((l) => l.id === ownerId) : undefined;
+   const dto: CreateDealDTO = {
+    type: data.type === "Venda" ? "SALE" : "RENT",
+    property_id: property.id,
+    owner_id: ownerId || "",
+    customer_id: client.id,
+    broker_id: user?.id || "unknown",
+    value: data.value,
+    customer_name: client.name,
+    customer_email: client.email,
+    customer_account_id: client.accountId,
+    customer_role: client.role === "buyer" ? "comprador" : client.role === "tenant" ? "locatario" : undefined,
+    owner_name: ownerLead?.name || undefined,
+    owner_email: ownerLead?.email || undefined,
+    owner_phone: ownerLead?.phone || undefined,
+    owner_account_id: ownerLead?.accountId || undefined,
+   };
+
    const parties = flags.multiPartyUI
     ? selectedParties.map((sp) => {
       const lead = leads.find((l) => l.id === sp.leadId);
@@ -188,7 +231,36 @@ export function EsteiraDealModal({ open, onClose, onSuccess, dealToEdit, initial
       };
      })
     : undefined;
-   await addDeal({ ...data, parties } as any);
+   if (parties && parties.length > 0) {
+    dto.parties = parties as unknown as CreatePartyDTO[];
+   }
+   try {
+    await createDeal(dto);
+    toast.success("Negócio criado com sucesso!");
+   } catch (error: any) {
+    console.error("Erro ao criar negócio:", error);
+    const raw =
+     error.response?.data?.message ||
+     error.response?.data?.error ||
+     error.message ||
+     "Erro ao criar negócio.";
+    if (error.response?.status === 403) {
+     toast.error(
+      "Você não tem permissão para iniciar este negócio. A parceria de co-corretagem com a imobiliária dona não está ativa.",
+     );
+     return;
+    }
+    if (typeof raw === "string" && raw.includes("CreateDealRequest.Value") && raw.includes("required")) {
+     toast.error("Informe o valor do negócio para criar a proposta.");
+     return;
+    }
+    if (typeof raw === "string" && raw.includes("CreateDealRequest.Value") && raw.includes("gt=0")) {
+     toast.error("O valor do negócio precisa ser maior que zero.");
+     return;
+    }
+    toast.error(raw);
+    return;
+   }
   }
   if (onSuccess) {
    await onSuccess(data);

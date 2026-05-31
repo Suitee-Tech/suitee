@@ -39,7 +39,7 @@ import { EsteiraDealModal } from "../components/EsteiraDealModal";
 import { AuditTrailPanel } from "../components/AuditTrailPanel";
 import { type DealStage, type EsteiraDeal } from "../types/esteiraDeal";
 import { useEsteiraDealPipelineContext } from "../context/EsteiraDealPipelineContext";
-import { useEsteiraDealsContext } from "../context/EsteiraDealsContext";
+import { useEsteiraDeals } from "../context/EsteiraDealsContext";
 import { useViewPreferences } from "../context/ViewPreferencesContext";
 import { EmptyState } from "../components/ui/EmptyState";
 import { Badge } from "../components/ui/badge";
@@ -73,7 +73,7 @@ const ITEM_TYPE = 'CONTRACT_CARD';
 
 function EsteiraBoard() {
  const { moveDeal, deleteDeal } = useEsteiraDealPipelineContext();
- const { deals } = useEsteiraDealsContext();
+ const { deals } = useEsteiraDeals();
  const isAtLeastMd = useIsAtLeastMd();
  const wsConnected = useWsConnectionState();
  useEsteiraRealtimeSync();
