@@ -7,7 +7,7 @@ import { CurrentUserProvider } from "../../app/context/CurrentUserContext";
 import { FocusModeProvider } from "../../app/context/FocusModeContext";
 import { ViewPreferencesProvider } from "../../app/context/ViewPreferencesContext";
 import { AuthProvider } from "../../app/context/AuthContext";
-import { PermissionsProvider } from "../../lib/permissions/PermissionsContext";
+import { PermissionsProvider } from "../../app/context/PermissionsContext";
 
 export function AdminProviders({ children }: { children: ReactNode }) {
   return (

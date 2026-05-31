@@ -36,7 +36,7 @@ import { AcceptLeadModal } from "./AcceptLeadModal";
 import { TermsAcceptanceModal } from "./TermsAcceptanceModal";
 import { usePermissionsContext } from "../../lib/permissions/PermissionsContext";
 import { getEnv } from "../../lib/runtime-env";
-import { getVisibleAdminNavGroups } from "../../apps/admin/adminRouteRegistry";
+import { getVisibleAdminNavGroups } from "../../shared/admin/nav";
 export { getMediaUrl } from "../lib/media";
 
 export function Layout() {
