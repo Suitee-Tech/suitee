@@ -254,7 +254,6 @@ interface CRMContextType {
  addProperty: (property: Omit<Property, 'id'>) => Promise<Property | null>;
  updateProperty: (id: string, property: Partial<Property>) => Promise<void>;
  createContract: (data: CreateContractRequest) => Promise<void>;
- createContractFromDeal: (dealId: string, data: any) => Promise<Contract | void>;
 
  // Lead Roulette
  isRouletteEnabled: boolean;
@@ -268,8 +267,6 @@ interface CRMContextType {
 
  // Esteira Digital
  deals: EsteiraDeal[];
- addDeal: (deal: Omit<EsteiraDeal, 'id' | 'date'> & { parties?: CreatePartyDTO[] }) => Promise<void>;
- updateDeal: (id: string, updates: Partial<EsteiraDeal>) => Promise<void>;
  deleteDeal: (id: string) => Promise<void>;
  moveDeal: (id: string, toStage: DealStage) => Promise<void>;
 
@@ -362,7 +359,6 @@ const defaultContextValue: CRMContextType = {
  addProperty: async () => null,
  updateProperty: async () => {},
  createContract: async () => { },
- createContractFromDeal: async () => { },
  isRouletteEnabled: false,
  setIsRouletteEnabled: async () => {},
  activeRouletteAgents: [],
@@ -372,8 +368,6 @@ const defaultContextValue: CRMContextType = {
  updateLeadStatus: noop,
  inviteClient: async () => { },
  deals: [],
- addDeal: async () => { },
- updateDeal: async () => { },
  deleteDeal: async () => { },
  moveDeal: async () => { },
  updateDueDiligence: async () => { },
@@ -2449,7 +2443,6 @@ function CRMProviderInner({ children }: { children: ReactNode }) {
    deleteTransaction,
    updatePropertyStatus,
    createContract,
-   createContractFromDeal,
    addProperty,
    updateProperty,
    isRouletteEnabled,
@@ -2461,8 +2454,6 @@ function CRMProviderInner({ children }: { children: ReactNode }) {
    updateLeadStatus,
    inviteClient,
    deals,
-   addDeal,
-   updateDeal,
    deleteDeal,
    moveDeal,
    addProposal,
@@ -2524,7 +2515,6 @@ function CRMProviderInner({ children }: { children: ReactNode }) {
    addCharge,
    addCollection,
    addCollectionAction,
-   addDeal,
    addDocument,
    addLead,
    addPartyToDeal,
@@ -2542,7 +2532,6 @@ function CRMProviderInner({ children }: { children: ReactNode }) {
    collections,
    contracts,
    createContract,
-   createContractFromDeal,
    deals,
    dealChecklists,
    deleteAppointment,
@@ -2587,7 +2576,6 @@ function CRMProviderInner({ children }: { children: ReactNode }) {
    updateChecklistFromDeal,
    updateChecklistItemStatus,
    updateCollectionFn,
-   updateDeal,
    updateDocument,
    updateDueDiligence,
    updateLead,
@@ -2752,8 +2740,6 @@ export function usePropertiesDomain(): PropertiesDomain {
 export type DealsDomain = Pick<
  CRMContextType,
  | "deals"
- | "addDeal"
- | "updateDeal"
  | "deleteDeal"
  | "moveDeal"
  | "addProposal"
@@ -2766,8 +2752,6 @@ export type DealsDomain = Pick<
 export function useDealsDomain(): DealsDomain {
  const {
  deals,
- addDeal,
- updateDeal,
  deleteDeal,
  moveDeal,
  addProposal,
@@ -2778,8 +2762,6 @@ export function useDealsDomain(): DealsDomain {
  } = useCRM();
  return {
  deals,
- addDeal,
- updateDeal,
  deleteDeal,
  moveDeal,
  addProposal,
