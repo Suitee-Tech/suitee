@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Briefcase, CheckCircle, CheckCircle2, Clock, ShieldCheck, UserCheck } from "lucide-react";
 import { toast } from "sonner";
-import { flags } from "../../../../app/config/flags";
+import { flags } from "../../../../shared/config/flags";
 import { PartyDueDiligenceCard } from "../../../../app/components/PartyDueDiligenceCard";
 import { dealService, DealDTO } from "../../../../shared/services/deal.service";
 import { Button } from "../../../../app/components/ui/button";

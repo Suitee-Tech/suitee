@@ -20,7 +20,7 @@ import { SignedDocumentsSection } from "../../../../app/components/signature/Sig
 import { SignerFormModal, type SignerFormValues } from "../../../../app/components/signature/SignerFormModal";
 import { SendForSignatureModal, type SignerPatch } from "../../../../app/components/signature/SendForSignatureModal";
 import { SigningGroupBadge } from "../../../../app/components/signature/SigningGroupBadge";
-import { useWsSubscription } from "../../../../app/hooks/useWsSubscription";
+import { useWsSubscription } from "../../../../shared/ws/useWsSubscription";
 import { rentalChargeConfigService } from "../../../../app/services/rentalChargeConfig.service";
 import { saleBillingPlanService, SaleBillingPlanDraft } from "../../../../app/services/saleBillingPlan.service";
 import { BillingPlanWizard } from "../../../../app/components/BillingPlanWizard";
@@ -36,7 +36,7 @@ import { formatPhoneBR } from "../../../../app/utils/masks";
 import { logger } from "../../../../lib/logger";
 import { SuperDocEditor, SuperDocRef } from "@superdoc-dev/react";
 import "@superdoc-dev/react/style.css";
-import { flags } from "../../../../app/config/flags";
+import { flags } from "../../../../shared/config/flags";
 import { Button } from "../../../../app/components/ui/button";
 import { StatusDot, StatusPill, type StatusTone } from "./PanelPrimitives";
 

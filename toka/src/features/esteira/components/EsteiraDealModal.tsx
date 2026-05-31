@@ -8,7 +8,7 @@ import { useAuth } from "../../../app/context/AuthContext";
 import { useDealsContext } from "../../../app/context/DealsContext";
 import { useLeadsContext } from "../../../app/context/LeadsContext";
 import { usePropertiesContext } from "../../../app/context/PropertiesContext";
-import { flags } from "../../../app/config/flags";
+import { flags } from "../../../shared/config/flags";
 import { ExpandableSidePanel } from "../../../app/components/ExpandableSidePanel";
 import { Button } from "../../../app/components/ui/button";
 import { Checkbox } from "../../../app/components/ui/checkbox";
