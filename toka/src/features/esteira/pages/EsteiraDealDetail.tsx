@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo } from "react";
 import { useNavigate, useParams } from "react-router";
 import { toast } from "sonner";
 import { Loader2 } from "lucide-react";
@@ -6,10 +6,9 @@ import { EsteiraDealDetails } from "../components/EsteiraDealDetails";
 import { Button } from "../../../app/components/ui/button";
 import type { DealStage, EsteiraDeal } from "../../../shared/deals/types";
 import { useEsteiraDeals } from "../hooks/useEsteiraDeals";
-import { propertyService, type PropertyDTO } from "../../../app/services/property.service";
-import { unwrapApiData } from "../../../app/services/api";
-import { useDealQuery } from "../../../app/hooks/useDealQuery";
-import { useLeadQuery } from "../../../app/hooks/useLeadQuery";
+import { useDealQuery } from "../../../shared/deals/hooks";
+import { useLeadQuery } from "../../../shared/leads/hooks";
+import { usePropertyQuery } from "../../../shared/properties/hooks";
 
 const dealStatusToStage: Record<string, DealStage> = {
   NEGOTIATION: "Em Negociação",
@@ -25,24 +24,16 @@ export function EsteiraDealDetail() {
   const navigate = useNavigate();
   const { deals } = useEsteiraDeals();
 
-  const [property, setProperty] = useState<PropertyDTO | null>(null);
-  const [leadId, setLeadId] = useState<string | undefined>(undefined);
-
   const { data: dealDto, isLoading: dealLoading } = useDealQuery(id);
-  const { data: lead } = useLeadQuery(leadId);
+  const { data: lead } = useLeadQuery(dealDto?.customer_id);
+  const { data: property, isError: propertyError } = usePropertyQuery(dealDto?.property_id);
 
   const dealFromContext = useMemo(() => deals.find((d) => d.id === id) ?? null, [deals, id]);
 
   useEffect(() => {
-    if (!dealDto) return;
-    setLeadId(dealDto.customer_id);
-    propertyService
-      .getById(dealDto.property_id)
-      .then((res) => setProperty(unwrapApiData<PropertyDTO>(res)))
-      .catch(() => {
-        toast.error("Não foi possível carregar o imóvel do negócio.");
-      });
-  }, [dealDto]);
+    if (!propertyError) return;
+    toast.error("Não foi possível carregar o imóvel do negócio.");
+  }, [propertyError]);
 
   const contract = useMemo<EsteiraDeal | null>(() => {
     if (dealFromContext) return dealFromContext;
