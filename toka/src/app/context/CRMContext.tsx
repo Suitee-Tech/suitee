@@ -4,7 +4,6 @@ import { toast } from "sonner";
 import { Property, Lead, LeadStatus } from "../data";
 import { type UpdateLeadDTO } from "../services/lead.service";
 import { propertyService, PropertyDTO } from "../services/property.service";
-import { maintenanceService, MaintenanceTicket, CreateMaintenanceTicketDTO, UpdateMaintenanceTicketDTO } from "../services/maintenance.service";
 import { brokerService, BrokerDTO } from "../services/broker.service";
 import settingsService from "../services/settings.service";
 import { unwrapApiData } from "../services/api";
@@ -28,8 +27,6 @@ import { AuditLogProvider } from "./AuditLogContext";
 import { KeysProvider } from "./KeysContext";
 import { InspectionsProvider } from "./InspectionsContext";
 import { type AddProposalDTO, type AddSignerDTO, type CreateDealDTO, type CreatePartyDTO, type DealDTO, type DealStatus, type PartyRole, type UpdateDueDiligenceDTO, type UpdateSignerDTO } from "../services/deal.service";
-import { keyService, Key, CreateKeyDTO } from "../services/key.service";
-import { inspectionService, Inspection, CreateInspectionDTO, UpdateInspectionDTO } from "../services/inspection.service";
 
 import { useWsSubscription } from "../hooks/useWsSubscription";
 import { fetchLead, leadQueryKey } from "../queries/leads";
@@ -172,12 +169,7 @@ function CRMProviderInner({ children }: { children: ReactNode }) {
    () => dealDTOs.map((d) => mapDealToEsteiraDeal(d, properties, leads)),
    [dealDTOs, properties, leads],
  );
- const [tickets, setTickets] = useState<MaintenanceTicket[]>([]);
- const [isTicketsLoading, setIsTicketsLoading] = useState(false);
- const [ticketsError, setTicketsError] = useState<string | null>(null);
  const [agents, setAgents] = useState<Agent[]>([]);
- const [keys, setKeys] = useState<Key[]>([]);
- const [inspections, setInspections] = useState<Inspection[]>([]);
  const { can, isLoading: permissionsLoading } = usePermissionsContext();
 
  useEffect(() => {
@@ -187,12 +179,7 @@ function CRMProviderInner({ children }: { children: ReactNode }) {
       // companies never shows stale data from the previous tenant. Lead/property/
       // deal collections are owned by their own contexts which clear themselves.
       // `deals` is derived from DealsContext.dealDTOs and rebuilds automatically.
-      setTickets([]);
-      setIsTicketsLoading(false);
-      setTicketsError(null);
       setAgents([]);
-      setKeys([]);
-      setInspections([]);
 
       // Execute in batches to prevent overwhelming the API (HTTP 429 Too Many Requests)
       const loadInitialData = async () => {
@@ -206,7 +193,6 @@ function CRMProviderInner({ children }: { children: ReactNode }) {
           await new Promise(resolve => setTimeout(resolve, 100));
           
           // Batch 2: Secondary data
-          if (can('rentals:inspect')) await fetchTickets();
           if (can('brokers:read')) await fetchBrokers();
           
           if (!isMounted) return;
@@ -214,8 +200,6 @@ function CRMProviderInner({ children }: { children: ReactNode }) {
           
           // Batch 3: Financial and Operational
           if (can('rentals:inspect')) {
-            await fetchKeys();
-            await fetchInspections();
           }
         } catch (e) {
           console.error("Error loading CRM data batches", e);
@@ -226,12 +210,7 @@ function CRMProviderInner({ children }: { children: ReactNode }) {
     } else {
       setLeads([]);
  setProperties([]);
- setTickets([]);
- setIsTicketsLoading(false);
- setTicketsError(null);
  setAgents([]);
- setKeys([]);
-    setInspections([]);
     }
     
     return () => {
@@ -281,20 +260,6 @@ function CRMProviderInner({ children }: { children: ReactNode }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isAuthenticated, user?.current_company_id, permissionsLoading, can]);
   useWsSubscription('broker_changed', handleBrokerChanged);
-
- const fetchTickets = useCallback(async () => {
- setIsTicketsLoading(true);
- setTicketsError(null);
- try {
- const response = await maintenanceService.getAll();
- const ticketsData = unwrapApiData<MaintenanceTicket[]>(response);
- if (Array.isArray(ticketsData)) setTickets(ticketsData);
- } catch {
- setTicketsError("Não foi possível carregar as solicitações de manutenção.");
- } finally {
- setIsTicketsLoading(false);
- }
- }, []);
 
  const fetchDeals = useCallback(async () => {
  try {
@@ -817,183 +782,15 @@ function CRMProviderInner({ children }: { children: ReactNode }) {
   await updateParty(dealId, partyId, { role });
  }, [updateParty]);
 
- const addTicket = useCallback(async (ticket: Omit<MaintenanceTicket, 'id' | 'date'>) => {
- try {
- // Map frontend model to backend DTO
- const dto: CreateMaintenanceTicketDTO = {
- type: ticket.type,
- category: ticket.category,
- property_id: ticket.property_id,
- contract_id: ticket.contract_id,
- property_title: ticket.property_title,
- requester: ticket.requester,
- profile: ticket.profile,
- priority: ticket.priority,
- description: ticket.description
- };
-
- const response = await maintenanceService.create(dto);
- const newTicket = unwrapApiData<MaintenanceTicket>(response);
-
- setTickets(prev => [newTicket, ...prev]);
-
- toast.success("Ticket criado com sucesso!");
- } catch (error) {
- console.error("Erro ao criar ticket:", error);
- toast.error("Erro ao criar ticket.");
- }
- }, []);
-
- const updateTicket = useCallback(async (id: string, updates: Partial<MaintenanceTicket>) => {
- setTickets(prev => prev.map(t => t.id === id ? { ...t, ...updates } : t));
-
- try {
- const { status, ...rest } = updates as Partial<MaintenanceTicket> & { status?: string };
- if (status) {
- await maintenanceService.changeStatus(id, status);
- }
- if (Object.keys(rest).length > 0) {
- const dto: UpdateMaintenanceTicketDTO = { ...rest };
- await maintenanceService.update(id, dto);
- }
- } catch (error) {
- console.error("Erro ao atualizar ticket:", error);
- fetchTickets();
- toast.error("Erro ao atualizar ticket.");
- }
- }, [fetchTickets]);
-
- // === Keys (Chaves) ===
- const fetchKeys = async () => {
- try {
- const response = await keyService.getAll();
- const data = unwrapApiData<Key[]>(response);
- if (Array.isArray(data)) setKeys(data);
- } catch (error) {
- console.error("Erro ao buscar chaves:", error);
- }
- };
-
- const addKey = useCallback(async (data: CreateKeyDTO) => {
- try {
- const response = await keyService.create(data);
- const newKey = unwrapApiData<Key>(response);
- setKeys(prev => [newKey, ...prev]);
- toast.success("Chave cadastrada!");
- } catch (error) {
- console.error("Erro ao cadastrar chave:", error);
- toast.error("Erro ao cadastrar chave.");
- }
- }, []);
-
- const deleteKeyFn = useCallback(async (id: string) => {
- try {
- await keyService.delete(id);
- setKeys(prev => prev.filter(k => k.id !== id));
- toast.success("Chave removida.");
- } catch (error) {
- console.error("Erro ao remover chave:", error);
- toast.error("Erro ao remover chave.");
- }
- }, []);
-
- const checkoutKey = useCallback(async (id: string, person: string) => {
- try {
- const response = await keyService.checkout(id, person);
- const updated = unwrapApiData<Key>(response);
- setKeys(prev => prev.map(k => k.id === id ? updated : k));
- toast.success("Chave retirada!");
- } catch (error) {
- console.error("Erro ao retirar chave:", error);
- toast.error("Erro ao retirar chave.");
- }
- }, []);
-
- const checkinKey = useCallback(async (id: string) => {
- try {
- const response = await keyService.checkin(id);
- const updated = unwrapApiData<Key>(response);
- setKeys(prev => prev.map(k => k.id === id ? updated : k));
- toast.success("Chave devolvida!");
- } catch (error) {
- console.error("Erro ao devolver chave:", error);
- toast.error("Erro ao devolver chave.");
- }
- }, []);
-
- // === Inspections (Vistorias) ===
- const fetchInspections = async () => {
- try {
- const response = await inspectionService.getAll();
- const data = unwrapApiData<Inspection[]>(response);
- if (Array.isArray(data)) setInspections(data);
- } catch (error) {
- console.error("Erro ao buscar vistorias:", error);
- }
- };
-
- const addInspection = useCallback(async (data: CreateInspectionDTO) => {
- try {
- const response = await inspectionService.create(data);
- const newInspection = unwrapApiData<Inspection>(response);
- setInspections(prev => [newInspection, ...prev]);
- toast.success("Vistoria criada!");
- } catch (error) {
- console.error("Erro ao criar vistoria:", error);
- toast.error("Erro ao criar vistoria.");
- }
- }, []);
-
- const updateInspectionFn = useCallback(async (id: string, data: UpdateInspectionDTO) => {
- try {
- const response = await inspectionService.update(id, data);
- const updated = unwrapApiData<Inspection>(response);
- setInspections(prev => prev.map(i => i.id === id ? updated : i));
- toast.success("Vistoria atualizada!");
- } catch (error) {
- console.error("Erro ao atualizar vistoria:", error);
- toast.error("Erro ao atualizar vistoria.");
- }
- }, []);
-
- const deleteInspectionFn = useCallback(async (id: string) => {
- try {
- await inspectionService.delete(id);
- setInspections(prev => prev.filter(i => i.id !== id));
- toast.success("Vistoria removida.");
- } catch (error) {
- console.error("Erro ao remover vistoria:", error);
- toast.error("Erro ao remover vistoria.");
- }
- }, []);
-
  return (
   <AgentsProvider agents={agents} refreshBrokers={fetchBrokers}>
    <DealChecklistsProvider>
     <ContractsProvider>
      <FinanceProvider>
       <CalendarProvider>
-       <MaintenanceProvider
-        tickets={tickets}
-        isTicketsLoading={isTicketsLoading}
-        ticketsError={ticketsError}
-        reloadTickets={fetchTickets}
-        addTicket={addTicket}
-        updateTicket={updateTicket}
-       >
-        <InspectionsProvider
-         inspections={inspections}
-         addInspection={addInspection}
-         updateInspection={updateInspectionFn}
-         deleteInspection={deleteInspectionFn}
-        >
-         <KeysProvider
-          keys={keys}
-          addKey={addKey}
-          deleteKey={deleteKeyFn}
-          checkoutKey={checkoutKey}
-          checkinKey={checkinKey}
-         >
+       <MaintenanceProvider>
+        <InspectionsProvider>
+         <KeysProvider>
           <DocumentsProvider>
            <EsteiraDealPipelineProvider moveDeal={moveDeal} deleteDeal={deleteDeal}>
             <DealContractMutationsProvider>
