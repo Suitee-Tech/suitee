@@ -10,7 +10,7 @@ import { FinancialPreviewCard } from "./FinancialPreviewCard";
 import { MarkPaidModal } from "../../../../shared/components/MarkPaidModal";
 import { NovaCobrancaModal } from "../../../../shared/components/NovaCobrancaModal";
 import { useContractsContext } from "../../../../shared/context/ContractsContext";
-import { usePropertiesContext } from "../../../../app/context/PropertiesContext";
+import { usePropertiesContext } from "../../../../shared/context/PropertiesContext";
 
 interface FinanceiroTabProps {
  dealDetails: DealDTO | null;

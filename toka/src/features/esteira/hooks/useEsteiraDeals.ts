@@ -2,7 +2,7 @@ import { useMemo } from "react";
 import type { Lead, Property } from "../../../shared/data";
 import { useDealsContext } from "../../../app/context/DealsContext";
 import { useLeadsContext } from "../../../app/context/LeadsContext";
-import { usePropertiesContext } from "../../../app/context/PropertiesContext";
+import { usePropertiesContext } from "../../../shared/context/PropertiesContext";
 import type { DealStage, EsteiraDeal } from "../../../shared/deals/types";
 
 const dealStatusReverseMap: Record<string, DealStage> = {
