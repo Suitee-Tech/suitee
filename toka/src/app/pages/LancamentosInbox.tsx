@@ -48,7 +48,8 @@ import {
 import { formatCurrencyBRL0 } from "../utils/format";
 import type { ChargeAction } from "../utils/charge";
 import type { CommissionDrawerAction } from "../components/CommissionDetailDrawer";
-import { useCRM } from "../context/CRMContext";
+import { useContractsContext } from "../context/ContractsContext";
+import { usePropertiesContext } from "../context/PropertiesContext";
 import { usePermissionsContext } from "../../lib/permissions/PermissionsContext";
 
 type TabKey = "todos" | LancamentoKind;
@@ -96,7 +97,8 @@ function initialFiltersFromUrl(
 export function LancamentosInbox() {
   const navigate = useNavigate();
   const { can } = usePermissionsContext();
-  const { contracts, properties } = useCRM();
+  const { contracts } = useContractsContext();
+  const { properties } = usePropertiesContext();
   const canSeeRoyalties = can("partnerships:read");
   const canWrite = can("finance:write");
 
