@@ -48,102 +48,16 @@ import { retry } from "../lib/retry";
 import { readAgentsCache, writeAgentsCache } from "../lib/agentsCache";
 import { coerceMoneyBR } from "../utils/format";
 
-export interface Agent {
- id: string;
- name: string;
- role: string;
- avatar?: string;
-}
+import type { Agent } from "../types/agent";
+import type { DealStage, EsteiraDeal } from "../types/esteiraDeal";
+import type { Transaction } from "../types/transaction";
+import type { AuditLogEntry } from "../types/auditLog";
 
+export type { Agent } from "../types/agent";
+export type { DealStage, EsteiraDeal } from "../types/esteiraDeal";
+export type { Transaction } from "../types/transaction";
+export type { AuditLogEntry } from "../types/auditLog";
 export type { Contract } from "../types";
-
-export type DealStage = 'Em Negociação' | 'Proposta' | 'Análise' | 'Contrato' | 'Concluído' | 'Perdido';
-
-export interface EsteiraDeal {
- id: string;
- displayId?: string;
- client: string;
- client_email?: string;
- client_phone?: string;
- client_doc?: string;
- clientId?: string;
- ownerId?: string;
- property: string;
- propertyId?: string;
- type: 'Venda' | 'Locação';
- value: number;
- stage: DealStage;
- date: string;
- created_at?: string;
- alerts?: string[];
- avatarUrl: string;
- brokerId?: string;
- /**
-  * Issue #421 — denormalized from `deal.proposals[*].status === 'COUNTER_OFFER'`
-  * by the mapper so the Kanban card pode mostrar o alerta visual sem ter
-  * que abrir o painel/buscar o DealDTO completo. `latestCounterValue` é
-  * o `counter_value` da proposta em COUNTER_OFFER mais recente — usado no
-  * badge do card pra contextualizar o ajuste sem clicar.
-  */
- hasCounterOffer?: boolean;
- latestCounterValue?: number;
- /**
-  * ID da proposta em COUNTER_OFFER (a mais recente quando há várias) —
-  * passa adiante para o endpoint POST /deals/:id/accept-counter-offer
-  * dispará-lo do botão do card ou da aba Proposta sem segundo round-trip.
-  */
- latestCounterProposalId?: string;
-}
-
-export interface Transaction {
- id: string;
- contractId: string;
- type: 'receita' | 'despesa' | 'repasse' | 'comissao';
- description: string;
- value: number;
- date: string;
- status: 'Pendente' | 'Pago' | 'Em Atraso';
- // Charge-specific fields
- dueDate?: string;
- paymentDate?: string | null;
- paymentMethod?: string | null;
- category?: string;
- // Repasse-specific fields
- month?: string;
- grossValue?: number;
- adminFee?: number;
- maintenanceDeductions?: number;
- utilityDeductions?: number;
-}
-
-// Audit Trail
-export interface AuditLogEntry {
- id: string;
- // Tipos refletem as entidades que os microsserviços auditam via pkg/audit:
- //  - lead/roulette_config: toca-crm (PR #491)
- //  - ticket: toca-ops (PR #492)
- //  - auth: toca-auth login/profile/switch (PR #493)
- //  - setting: futuro endpoint de permissões (Sprint 3)
- //  - contract/deal/document: toca-deal
- //  - property: toca-core
- //  - transaction: toca-financial
- entityType:
- | 'transaction'
- | 'contract'
- | 'property'
- | 'document'
- | 'ticket'
- | 'deal'
- | 'lead'
- | 'roulette_config'
- | 'auth'
- | 'setting';
- entityId: string;
- action: 'criacao' | 'edicao' | 'exclusao' | 'status_change';
- changes: { field: string; oldValue: string; newValue: string }[];
- timestamp: string;
- user: string;
-}
 
 import { usePermissionsContext } from "../../lib/permissions/PermissionsContext";
 

@@ -1,6 +1,6 @@
 import { createContext, useContext, useMemo, type ReactNode } from "react";
 import type { CreatePartyDTO } from "../services/deal.service";
-import type { EsteiraDeal } from "./CRMContext";
+import type { EsteiraDeal } from "../types/esteiraDeal";
 
 type EsteiraDealMutationsContextValue = {
   addDeal: (deal: Omit<EsteiraDeal, "id" | "date"> & { parties?: CreatePartyDTO[] }) => Promise<void>;
@@ -23,4 +23,3 @@ export function useEsteiraDealMutationsContext() {
   if (!ctx) throw new Error("useEsteiraDealMutationsContext must be used within EsteiraDealMutationsProvider");
   return ctx;
 }
-

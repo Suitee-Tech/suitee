@@ -48,7 +48,7 @@ import { LeadStatus, Lead, LeadType, LeadSource, resolvePropertyDisplay } from "
 import { clsx } from "clsx";
 import { useState, useEffect, useMemo, useCallback } from "react";
 import { useAuth } from "../context/AuthContext";
-import type { EsteiraDeal } from "../context/CRMContext";
+import type { EsteiraDeal } from "../types/esteiraDeal";
 import { useLeadsContext } from "../context/LeadsContext";
 import { useAgentsContext } from "../context/AgentsContext";
 import { useEsteiraDealsContext } from "../context/EsteiraDealsContext";

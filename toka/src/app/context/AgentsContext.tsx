@@ -1,5 +1,5 @@
 import { createContext, useContext, useMemo, type ReactNode } from "react";
-import type { Agent } from "./CRMContext";
+import type { Agent } from "../types/agent";
 
 type AgentsContextValue = {
   agents: Agent[];
@@ -33,4 +33,3 @@ export function useAgentsContext() {
   if (!ctx) throw new Error("useAgentsContext must be used within AgentsProvider");
   return ctx;
 }
-

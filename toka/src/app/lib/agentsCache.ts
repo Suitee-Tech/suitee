@@ -10,7 +10,7 @@
  * - Falha silenciosa: ambientes sem `sessionStorage` (SSR, modo privado) caem para no-op.
  */
 
-import type { Agent } from "../context/CRMContext";
+import type { Agent } from "../types/agent";
 
 const TTL_MS = 24 * 60 * 60 * 1000; // 24h
 const KEY_PREFIX = "crm:agents:";

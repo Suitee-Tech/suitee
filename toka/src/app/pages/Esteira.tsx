@@ -37,7 +37,7 @@ import { motion, AnimatePresence } from "motion/react";
 import { EsteiraDealDetails } from "../components/EsteiraDealDetails";
 import { EsteiraDealModal } from "../components/EsteiraDealModal";
 import { AuditTrailPanel } from "../components/AuditTrailPanel";
-import { type DealStage, type EsteiraDeal } from "../context/CRMContext";
+import { type DealStage, type EsteiraDeal } from "../types/esteiraDeal";
 import { useEsteiraDealPipelineContext } from "../context/EsteiraDealPipelineContext";
 import { useEsteiraDealsContext } from "../context/EsteiraDealsContext";
 import { useViewPreferences } from "../context/ViewPreferencesContext";

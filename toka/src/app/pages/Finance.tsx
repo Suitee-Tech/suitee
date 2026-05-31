@@ -42,7 +42,7 @@ import { motion, AnimatePresence } from "motion/react";
 import { PayoutOrderTable } from "../components/PayoutOrderTable";
 import { ChargeReceiptModal } from "../components/ChargeReceiptModal";
 import { Receipt, MoreHorizontal, Send, XCircle } from "lucide-react";
-import type { Transaction } from "../context/CRMContext";
+import type { Transaction } from "../types/transaction";
 import { useFinanceContext } from "../context/FinanceContext";
 import { useContractsContext } from "../context/ContractsContext";
 import { useEsteiraDealsContext } from "../context/EsteiraDealsContext";

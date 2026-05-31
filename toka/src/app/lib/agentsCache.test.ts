@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { clearAgentsCache, readAgentsCache, writeAgentsCache } from "./agentsCache";
-import type { Agent } from "../context/CRMContext";
+import type { Agent } from "../types/agent";
 
 const SAMPLE: Agent[] = [
   { id: "a1", name: "Alice", role: "corretor", avatar: "https://cdn/img/a1.png" },

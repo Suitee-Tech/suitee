@@ -3,7 +3,7 @@ import { ArrowLeftRight, CheckCircle2, Clock, FileCheck, History, Loader2, Plus,
 import { clsx } from "clsx";
 import { toast } from "sonner";
 import { useWsSubscription } from "../../hooks/useWsSubscription";
-import type { EsteiraDeal } from "../../context/CRMContext";
+import type { EsteiraDeal } from "../../types/esteiraDeal";
 import { dealService, type DealDTO } from "../../services/deal.service";
 import { useDealsContext } from "../../context/DealsContext";
 import { formatCurrencyBRL0, parseMoneyBR0 } from "../../utils/format";
