@@ -64,8 +64,8 @@ const ContractsPage = withSuspense(lazy(() => import("../../app/pages/Contracts"
 const ContractDetailsPage = withSuspense(lazy(() => import("../../app/pages/ContractDetails").then((m) => ({ default: m.ContractDetails }))));
 const ContractTemplatesPage = withSuspense(lazy(() => import("../../app/pages/ContractTemplates").then((m) => ({ default: m.ContractTemplates }))));
 const DocumentsPage = withSuspense(lazy(() => import("../../app/pages/Documents").then((m) => ({ default: m.Documents }))));
-const EsteiraPage = withSuspense(lazy(() => import("../../app/pages/Esteira").then((m) => ({ default: m.Esteira }))));
-const EsteiraDealDetailPage = withSuspense(lazy(() => import("../../app/pages/EsteiraDealDetail").then((m) => ({ default: m.EsteiraDealDetail }))));
+const EsteiraPage = withSuspense(lazy(() => import("../../features/esteira/pages/Esteira").then((m) => ({ default: m.Esteira }))));
+const EsteiraDealDetailPage = withSuspense(lazy(() => import("../../features/esteira/pages/EsteiraDealDetail").then((m) => ({ default: m.EsteiraDealDetail }))));
 const FinancePage = withSuspense(lazy(() => import("../../app/pages/Finance").then((m) => ({ default: m.Finance }))));
 const LancamentosInboxPage = withSuspense(lazy(() => import("../../app/pages/LancamentosInbox").then((m) => ({ default: m.LancamentosInbox }))));
 const FinanceDashboardPage = withSuspense(lazy(() => import("../../app/pages/FinanceDashboard")));
