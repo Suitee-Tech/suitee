@@ -4,7 +4,7 @@ import { clsx } from "clsx";
 import { toast } from "sonner";
 import { useWsSubscription } from "../../../../app/hooks/useWsSubscription";
 import type { EsteiraDeal } from "../../../../shared/deals/types";
-import { dealService, type DealDTO } from "../../../../app/services/deal.service";
+import { dealService, type DealDTO } from "../../../../shared/services/deal.service";
 import { useDealsContext } from "../../../../app/context/DealsContext";
 import { formatCurrencyBRL0, parseMoneyBR0 } from "../../../../app/utils/format";
 import { Button } from "../../../../app/components/ui/button";

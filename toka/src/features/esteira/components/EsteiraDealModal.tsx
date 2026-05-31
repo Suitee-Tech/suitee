@@ -19,7 +19,7 @@ import { formatCurrencyBRL0, parseMoneyBR0 } from "../../../app/utils/format";
 import { PropertyPicker } from "../../../app/components/PropertyPicker";
 import { partnershipService, type Partnership } from "../../../app/services/partnership.service";
 import { getStageMetaByLabel } from "../../../shared/deals/dealStages";
-import type { CreateDealDTO, CreatePartyDTO } from "../../../app/services/deal.service";
+import type { CreateDealDTO, CreatePartyDTO } from "../../../shared/services/deal.service";
 
 interface EsteiraDealModalProps {
  open: boolean;

@@ -13,11 +13,11 @@ import { useDealChecklistsContext } from "../../../../app/context/DealChecklists
 import { DocumentChecklistItem, ChecklistTemplateId, ChecklistItemCategory, DEFAULT_CHECKLIST_TEMPLATES, CHECKLIST_CATEGORY_LABELS } from "../../../../app/data";
 import { flags } from "../../../../app/config/flags";
 import type { Contract } from "../../../../app/types";
-import type { ChecklistRequestedFieldDTO, ChecklistStatsDTO, ChecklistTemplateDTO, DealDTO } from "../../../../app/services/deal.service";
-import { dealService } from "../../../../app/services/deal.service";
+import type { ChecklistRequestedFieldDTO, ChecklistStatsDTO, ChecklistTemplateDTO, DealDTO } from "../../../../shared/services/deal.service";
+import { dealService } from "../../../../shared/services/deal.service";
 import { documentService, type DocumentDTO } from "../../../../app/services/document.service";
 import { getCategoryMeta, getStatusMeta, normalizeBackendStatus } from "../../../../app/lib/documents";
-import { toGatewayUrl, getAccessToken, withGatewayToken } from "../../../../app/services/api";
+import { toGatewayUrl, getAccessToken, withGatewayToken } from "../../../../shared/services/api";
 import { useQuery } from "@tanstack/react-query";
 
 export function DocumentationTab({ dealDetails, latestContract }: { dealDetails: DealDTO | null; latestContract?: Contract | null }) {

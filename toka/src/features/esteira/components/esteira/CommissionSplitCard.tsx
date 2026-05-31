@@ -5,7 +5,7 @@ import { toast } from "sonner";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../../../../app/components/ui/dialog";
 import { Button } from "../../../../app/components/ui/button";
 import { formatCurrencyBRL0 } from "../../../../app/utils/format";
-import { dealService, type BrokerParticipation, type DealDTO } from "../../../../app/services/deal.service";
+import { dealService, type BrokerParticipation, type DealDTO } from "../../../../shared/services/deal.service";
 import { brokerService, type BrokerDTO } from "../../../../app/services/broker.service";
 import { usePermissionsContext } from "../../../../lib/permissions/PermissionsContext";
 

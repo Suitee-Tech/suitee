@@ -1,12 +1,12 @@
 import { useCallback } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { dealQueryKey, dealsListQueryKey } from "../../../../app/queries/deals";
+import { dealQueryKey, dealsListQueryKey } from "../../../../shared/deals/queries";
 import { useWsSubscription } from "../../../../app/hooks/useWsSubscription";
 import type { WSEvent } from "../../../../app/lib/ws/wsManager";
 import { useAuth } from "../../../../app/context/AuthContext";
 import { getStageMeta } from "../../../../shared/deals/dealStages";
-import type { DealStatus } from "../../../../app/services/deal.service";
+import type { DealStatus } from "../../../../shared/services/deal.service";
 
 /**
  * Translates operator-side websocket events into React Query cache
