@@ -23,7 +23,9 @@ import { toast } from "sonner";
 import { ExpandableSidePanel } from "./ExpandableSidePanel";
 import { PropertyPicker } from "./PropertyPicker";
 import { DeferredMediaSection } from "./DeferredMediaSection";
-import { useCRM } from "../context/CRMContext";
+import { useAgentsContext } from "../context/AgentsContext";
+import { useLeadsContext } from "../context/LeadsContext";
+import { usePropertiesContext } from "../context/PropertiesContext";
 import {
   captacaoService,
   type CaptacaoCapturingBrokerInput,
@@ -202,7 +204,9 @@ interface CaptacaoWizardProps {
 
 export function CaptacaoWizard({ open, onClose, initialOwnerLeadId }: CaptacaoWizardProps) {
   const navigate = useNavigate();
-  const { leads, agents, properties, refreshProperties, updateLeadStatus } = useCRM();
+  const { leads, updateLeadStatus } = useLeadsContext();
+  const { agents } = useAgentsContext();
+  const { properties, fetchProperties } = usePropertiesContext();
   const [step, setStep] = useState<Step>(1);
   const [submitting, setSubmitting] = useState(false);
 
@@ -456,7 +460,7 @@ export function CaptacaoWizard({ open, onClose, initialOwnerLeadId }: CaptacaoWi
       }
 
       // Phase 7.0 — refresh CRM context so PropertyDetails finds the new id.
-      await refreshProperties();
+      await fetchProperties();
 
       toast.success("Captação registrada com sucesso");
       handleClose();

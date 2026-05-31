@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { AlertTriangle, Settings2, FileSignature, UserCheck } from "lucide-react";
 import { clsx } from "clsx";
 import { ExpandableSidePanel } from "../ExpandableSidePanel";
-import { useCRM } from "../../context/CRMContext";
+import { useDealsContext } from "../../context/DealsContext";
 import type { DealDTO, PartyDTO, Signer } from "../../services/deal.service";
 import { notifyApiError } from "../../services/errorToast";
 import { toast } from "sonner";
@@ -50,7 +50,7 @@ function isSignerRequired(s: Signer): boolean {
 }
 
 export function ProposalSettingsDrawer({ open, onClose, deal }: ProposalSettingsDrawerProps) {
- const { updateParty, updateSigner } = useCRM();
+ const { updateParty, updateSigner } = useDealsContext();
  const [savingPartyId, setSavingPartyId] = useState<string | null>(null);
  const [savingSignerId, setSavingSignerId] = useState<string | null>(null);
 
@@ -82,8 +82,8 @@ export function ProposalSettingsDrawer({ open, onClose, deal }: ProposalSettings
  try {
  await updateSigner(deal.id, signer.id, { is_required: next });
  toast.success(next ? "Assinatura marcada como obrigatória." : "Assinatura marcada como opcional.");
- } catch {
- // notifyApiError already called inside the context
+ } catch (err) {
+ notifyApiError(err, { context: "Atualizar assinatura" });
  } finally {
  setSavingSignerId(null);
  }
