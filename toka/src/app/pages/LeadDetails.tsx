@@ -48,7 +48,13 @@ import { LeadStatus, Lead, LeadType, LeadSource, resolvePropertyDisplay } from "
 import { clsx } from "clsx";
 import { useState, useEffect, useMemo, useCallback } from "react";
 import { useAuth } from "../context/AuthContext";
-import { useCRM, EsteiraDeal } from "../context/CRMContext";
+import type { EsteiraDeal } from "../context/CRMContext";
+import { useLeadsContext } from "../context/LeadsContext";
+import { useAgentsContext } from "../context/AgentsContext";
+import { useEsteiraDealsContext } from "../context/EsteiraDealsContext";
+import { usePropertiesContext } from "../context/PropertiesContext";
+import { useContractsContext } from "../context/ContractsContext";
+import { useCalendarContext } from "../context/CalendarContext";
 import { EsteiraDealModal } from "../components/EsteiraDealModal";
 import { CaptacaoWizard } from "../components/CaptacaoWizard";
 import { SharedBadge } from "../components/SharedBadge";
@@ -107,7 +113,12 @@ export function LeadDetails() {
   const { id } = useParams();
   const navigate = useNavigate();
   const { user } = useAuth();
-  const { leads, updateLead, updateLeadStatus, agents, deals, properties, contracts, appointments } = useCRM();
+  const { leads, updateLead, updateLeadStatus } = useLeadsContext();
+  const { agents } = useAgentsContext();
+  const { deals } = useEsteiraDealsContext();
+  const { properties } = usePropertiesContext();
+  const { contracts } = useContractsContext();
+  const { appointments } = useCalendarContext();
   const { can } = usePermissionsContext();
 
   const originalLead = leads.find(l => l.id === id);

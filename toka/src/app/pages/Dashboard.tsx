@@ -18,12 +18,15 @@ import { EmptyState } from "../components/ui/EmptyState";
 import { Link, useNavigate } from "react-router";
 import { clsx } from "clsx";
 import { motion, AnimatePresence } from "motion/react";
-import { useCRM } from "../context/CRMContext";
 import { useAuth } from "../context/AuthContext";
 import { useFocusMode } from "../context/FocusModeContext";
 import { usePermissionsContext } from "../../lib/permissions/PermissionsContext";
 import { useEffect, useState } from "react";
 import { resolvePropertyDisplay } from "../data";
+import { useLeadsContext } from "../context/LeadsContext";
+import { usePropertiesContext } from "../context/PropertiesContext";
+import { useCalendarContext } from "../context/CalendarContext";
+import { useEsteiraDealsContext } from "../context/EsteiraDealsContext";
 import { leadService } from "../services/lead.service";
 import { dealService } from "../services/deal.service";
 import { brokerService } from "../services/broker.service";
@@ -35,7 +38,10 @@ import { getAvatarThumbUrl } from "../lib/media";
 
 export function Dashboard() {
  const navigate = useNavigate();
- const { leads, deals, appointments, properties } = useCRM();
+ const { leads } = useLeadsContext();
+ const { deals } = useEsteiraDealsContext();
+ const { appointments } = useCalendarContext();
+ const { properties } = usePropertiesContext();
  const { user, companies, isLoading } = useAuth();
   const { focusMode } = useFocusMode();
   const { can } = usePermissionsContext();

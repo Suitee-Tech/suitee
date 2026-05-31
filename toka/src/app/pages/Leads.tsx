@@ -7,7 +7,9 @@ import { clsx } from "clsx";
 import { DndProvider } from "react-dnd";
 import { HTML5Backend } from "react-dnd-html5-backend";
 import { Lead, LeadStatus, LeadType, LeadSource } from "../data";
-import { useCRM } from "../context/CRMContext";
+import { useLeadsContext } from "../context/LeadsContext";
+import { useAgentsContext } from "../context/AgentsContext";
+import { usePropertiesContext } from "../context/PropertiesContext";
 import { BoardView } from "../components/BoardView";
 import { ListView } from "../components/ListView";
 import { motion, AnimatePresence } from "motion/react";
@@ -38,7 +40,8 @@ import { notifyApiError } from "../services/errorToast";
 type ViewMode = "board" | "list";
 
 export function Leads() {
-  const { leads, addLead, updateLead, agents, isRouletteEnabled, setIsRouletteEnabled, activeRouletteAgents, setActiveRouletteAgents, updateLeadStatus } = useCRM();
+  const { leads, addLead, updateLead, updateLeadStatus } = useLeadsContext();
+  const { agents } = useAgentsContext();
   const { user } = useAuth();
   const { can, isLoading: permissionsLoading } = usePermissionsContext();
 
@@ -506,7 +509,8 @@ const leadSchema: z.ZodType<LeadFormData> = z.object({
 
 // Subcomponent: Roulette Configuration Modal
 function RouletteModal({ onClose }: { onClose: () => void }) {
-  const { isRouletteEnabled, setIsRouletteEnabled, agents, activeRouletteAgents, setActiveRouletteAgents } = useCRM();
+  const { isRouletteEnabled, setIsRouletteEnabled, activeRouletteAgents, setActiveRouletteAgents } = useLeadsContext();
+  const { agents } = useAgentsContext();
   const [unassignedDialogOpen, setUnassignedDialogOpen] = useState(false);
   const [unassignedCount, setUnassignedCount] = useState(0);
   const [unassignedDialogLoading, setUnassignedDialogLoading] = useState(false);
@@ -695,7 +699,9 @@ function NewLeadPanel({
   onCreate: (lead: Lead) => Promise<void>;
   onUpdate: (id: string, updates: Partial<Lead>) => Promise<void>;
 }) {
-  const { properties, agents, isRouletteEnabled } = useCRM();
+  const { properties } = usePropertiesContext();
+  const { agents } = useAgentsContext();
+  const { isRouletteEnabled } = useLeadsContext();
   const { user } = useAuth();
   const [selectedLeadType, setSelectedLeadType] = useState<LeadType | null>(null);
   const [leadMode, setLeadMode] = useState<"new" | "existing">("new");
