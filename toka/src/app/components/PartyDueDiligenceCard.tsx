@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { PartyDTO, DealType, UpdateDueDiligenceDTO } from "../services/deal.service";
-import { useCRM } from "../context/CRMContext";
+import { useDealsContext } from "../context/DealsContext";
 import { Button } from "./ui/button";
 import { Input } from "./ui/input";
 import { Textarea } from "./ui/textarea";
@@ -24,7 +24,7 @@ export function PartyDueDiligenceCard({
   party: PartyDTO;
   onRefresh: () => Promise<void> | void;
 }) {
-  const { updatePartyDueDiligence } = useCRM();
+  const { updatePartyDueDiligence } = useDealsContext();
   const [loading, setLoading] = useState(false);
   const [editing, setEditing] = useState(false);
 

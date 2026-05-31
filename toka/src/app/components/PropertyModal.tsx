@@ -1,7 +1,9 @@
 import { useForm, useFieldArray } from "react-hook-form";
 import { X, Building2, MapPin, DollarSign, Home, Bed, Bath, Square, User, Briefcase, Plus, Trash2, ChevronsUpDown, Check } from "lucide-react";
 import { Property, PropertyStatus, PropertyAddress } from "../data";
-import { useCRM } from "../context/CRMContext";
+import { useAgentsContext } from "../context/AgentsContext";
+import { useLeadsContext } from "../context/LeadsContext";
+import { usePropertiesContext } from "../context/PropertiesContext";
 import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "./ui/command";
 import { Can } from "../../lib/permissions/Can";
@@ -35,7 +37,9 @@ const PROPERTY_STATUSES: PropertyStatus[] = [
 const PROPERTY_TYPES = ['Apartamento', 'Casa', 'Cobertura', 'Terreno', 'Comercial', 'Sítio/Fazenda', 'Studio', 'Loft'];
 
 export function PropertyModal({ isOpen, onClose, property }: PropertyModalProps) {
- const { addProperty, updateProperty, leads, agents } = useCRM();
+ const { addProperty, updateProperty } = usePropertiesContext();
+ const { leads } = useLeadsContext();
+ const { agents } = useAgentsContext();
  const { user } = useAuth();
 
  const displayAgents = useMemo(() => {

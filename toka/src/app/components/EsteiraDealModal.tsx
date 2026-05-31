@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useState } from "react";
 import { useForm } from "react-hook-form";
 import { Share2 } from "lucide-react";
-import { useCRM } from "../context/CRMContext";
-import { EsteiraDeal, DealStage } from "../context/CRMContext";
+import type { DealStage, EsteiraDeal } from "../context/CRMContext";
+import { useEsteiraDealMutationsContext } from "../context/EsteiraDealMutationsContext";
 import { useEsteiraDealsContext } from "../context/EsteiraDealsContext";
+import { useLeadsContext } from "../context/LeadsContext";
+import { usePropertiesContext } from "../context/PropertiesContext";
 import { flags } from "../config/flags";
 import { ExpandableSidePanel } from "./ExpandableSidePanel";
 import { Button } from "./ui/button";
@@ -47,7 +49,9 @@ const ACTIVE_DEAL_STAGES: ReadonlySet<DealStage> = new Set<DealStage>([
 ]);
 
 export function EsteiraDealModal({ open, onClose, onSuccess, dealToEdit, initialLeadId, initialPropertyTitle, initialPropertyId }: EsteiraDealModalProps) {
- const { addDeal, updateDeal, leads, properties } = useCRM();
+ const { addDeal, updateDeal } = useEsteiraDealMutationsContext();
+ const { leads } = useLeadsContext();
+ const { properties } = usePropertiesContext();
  const { deals } = useEsteiraDealsContext();
 
  // Resolve the pre-selected property id. An explicit `initialPropertyId`

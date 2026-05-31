@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import type { DealDTO, PartyDTO } from "../services/deal.service";
-import { useCRM } from "../context/CRMContext";
+import { useDealsContext } from "../context/DealsContext";
+import { useLeadsContext } from "../context/LeadsContext";
 import { AddPartyDialog } from "./AddPartyDialog";
 import { EditPartyDialog } from "./EditPartyDialog";
 import { PartyRepresentationPanel } from "./PartyRepresentationPanel";
@@ -90,7 +91,8 @@ export function PartiesPanel({
   deal: DealDTO;
   onRefresh: () => Promise<void> | void;
 }) {
-  const { leads, addPartyToDeal, removePartyFromDeal, setPartyPrimary, updatePartyRole, updateParty, inviteSigner, addChecklistItem } = useCRM();
+  const { leads } = useLeadsContext();
+  const { addParty, removeParty, setPartyPrimary, updatePartyRole, updateParty, inviteSigner, addChecklistItem } = useDealsContext();
   const [openAdd, setOpenAdd] = useState(false);
   const [spouseFor, setSpouseFor] = useState<{ partyId: string; label: string } | null>(null);
   const [removing, setRemoving] = useState<{ id: string; label: string } | null>(null);
@@ -161,7 +163,7 @@ export function PartiesPanel({
         dealType={deal.type}
         leads={leads}
         onAdd={async (party) => {
-          await addPartyToDeal(deal.id, party);
+          await addParty(deal.id, party);
           await onRefresh();
         }}
       />
@@ -177,7 +179,7 @@ export function PartiesPanel({
         defaultIsPrimary={addingRole?.isPrimary}
         lockPrimary={addingRole?.isPrimary}
         onAdd={async (party) => {
-          await addPartyToDeal(deal.id, party);
+          await addParty(deal.id, party);
           await onRefresh();
           setAddingRole(null);
         }}
@@ -195,7 +197,7 @@ export function PartiesPanel({
         spouseOfPartyId={spouseFor?.partyId}
         onAdd={async (party) => {
           if (!spouseFor) return;
-          await addPartyToDeal(deal.id, party);
+          await addParty(deal.id, party);
           await updateParty(deal.id, spouseFor.partyId, { no_spouse_declared: false });
           await onRefresh();
           setSpouseFor(null);
@@ -253,7 +255,7 @@ export function PartiesPanel({
           if (!removing) return;
           const id = removing.id;
           setRemoving(null);
-          await removePartyFromDeal(deal.id, id);
+          await removeParty(deal.id, id);
           await onRefresh();
         }}
       />

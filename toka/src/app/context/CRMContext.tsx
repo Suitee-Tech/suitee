@@ -19,6 +19,8 @@ import { DealChecklistsProvider } from "./DealChecklistsContext";
 import { FinanceProvider } from "./FinanceContext";
 import { ContractsProvider } from "./ContractsContext";
 import { EsteiraDealsProvider } from "./EsteiraDealsContext";
+import { EsteiraDealMutationsProvider } from "./EsteiraDealMutationsContext";
+import { DealContractMutationsProvider } from "./DealContractMutationsContext";
 import { CalendarProvider } from "./CalendarContext";
 import { MaintenanceProvider } from "./MaintenanceContext";
 import { DocumentsProvider } from "./DocumentsContext";
@@ -2672,9 +2674,13 @@ function CRMProviderInner({ children }: { children: ReactNode }) {
            fetchDocumentsByContract={fetchDocumentsByContract}
            fetchDocuments={fetchDocuments}
           >
-           <EsteiraDealsProvider deals={deals}>
-            <CRMContext.Provider value={value}>{children}</CRMContext.Provider>
-           </EsteiraDealsProvider>
+           <DealContractMutationsProvider createContractFromDeal={createContractFromDeal}>
+            <EsteiraDealMutationsProvider addDeal={addDeal} updateDeal={updateDeal}>
+             <EsteiraDealsProvider deals={deals}>
+              <CRMContext.Provider value={value}>{children}</CRMContext.Provider>
+             </EsteiraDealsProvider>
+            </EsteiraDealMutationsProvider>
+           </DealContractMutationsProvider>
           </DocumentsProvider>
          </KeysProvider>
         </InspectionsProvider>
