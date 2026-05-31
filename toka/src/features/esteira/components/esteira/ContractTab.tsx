@@ -4,8 +4,8 @@ import { AnimatePresence, motion } from "motion/react";
 import { AlertCircle, Check, CheckCircle2, ChevronsUpDown, Clock, CreditCard, Download, Eye, ExternalLink, FileCheck, FileSignature, FileText, Loader2, Lock, Maximize2, Minimize2, Plus, Send, User, UserPlus, X } from "lucide-react";
 import { clsx } from "clsx";
 import { toast } from "sonner";
-import { Popover, PopoverContent, PopoverTrigger } from "../../../../app/components/ui/popover";
-import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList, CommandSeparator } from "../../../../app/components/ui/command";
+import { Popover, PopoverContent, PopoverTrigger } from "../../../../shared/ui/popover";
+import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList, CommandSeparator } from "../../../../shared/ui/command";
 import { PreviewVariableForm } from "../../../../app/components/contract-editor/PreviewVariableForm";
 import { useDealsContext } from "../../../../app/context/DealsContext";
 import { useDealContractMutationsContext } from "../../../../app/context/DealContractMutationsContext";
@@ -14,7 +14,7 @@ import { dealService, DealDTO, Proposal } from "../../../../shared/services/deal
 import { leadService, ApiLead } from "../../../../shared/services/lead.service";
 import { contractService } from "../../../../shared/services/contract.service";
 import { signatureService } from "../../../../shared/services/signature.service";
-import type { SignatureEnvelope, SignatureEnvelopeSigner } from "../../../../app/types";
+import type { Contract, CreateContractRequest, SendForSignatureRequest, SignatureEnvelope, SignatureEnvelopeSigner, SignerAuthMethod } from "../../../../shared/contracts/types";
 import { SignatureStatusBadge } from "../../../../app/components/signature/SignatureStatusBadge";
 import { SignedDocumentsSection } from "../../../../app/components/signature/SignedDocumentsSection";
 import { SignerFormModal, type SignerFormValues } from "../../../../app/components/signature/SignerFormModal";
@@ -27,17 +27,17 @@ import { BillingPlanWizard } from "../../../../app/components/BillingPlanWizard"
 import { propertyService, PropertyDTO } from "../../../../shared/services/property.service";
 import { brokerService, BrokerDTO } from "../../../../shared/services/broker.service";
 import { templateService, ContractTemplate } from "../../../../shared/services/template.service";
-import { Contract, CreateContractRequest, FirstChargeType, SendForSignatureRequest, SignerAuthMethod } from "../../../../app/types";
+import type { FirstChargeType } from "../../../../shared/rentals/types";
 import { unwrapApiData } from "../../../../shared/services/api";
-import { fillDocxTemplate, base64ToFile } from "../../../../app/utils/docx";
-import { buildRoleLegacy as buildRoleLegacyUtil, toPartyLoopItem as toPartyLoopItemUtil } from "../../../../app/utils/contractParties";
-import { capitalizeFirst, currencyToWordsBRL, formatCurrencyBRL, formatISODateBR } from "../../../../app/utils/format";
-import { formatPhoneBR } from "../../../../app/utils/masks";
+import { fillDocxTemplate, base64ToFile } from "../../../../shared/utils/docx";
+import { buildRoleLegacy as buildRoleLegacyUtil, toPartyLoopItem as toPartyLoopItemUtil } from "../../../../shared/utils/contractParties";
+import { capitalizeFirst, currencyToWordsBRL, formatCurrencyBRL, formatISODateBR } from "../../../../shared/utils/format";
+import { formatPhoneBR } from "../../../../shared/utils/masks";
 import { logger } from "../../../../lib/logger";
 import { SuperDocEditor, SuperDocRef } from "@superdoc-dev/react";
 import "@superdoc-dev/react/style.css";
 import { flags } from "../../../../shared/config/flags";
-import { Button } from "../../../../app/components/ui/button";
+import { Button } from "../../../../shared/ui/button";
 import { StatusDot, StatusPill, type StatusTone } from "./PanelPrimitives";
 
 /**

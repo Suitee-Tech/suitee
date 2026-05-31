@@ -2,7 +2,7 @@ import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { AlertCircle, Calendar, Coins, Receipt, TrendingUp, Users } from "lucide-react";
 import { financialPreviewService, FinancialPreview } from "../../../../shared/services/financialPreview.service";
-import { formatMoneyBR } from "../../../../app/utils/format";
+import { formatMoneyBR } from "../../../../shared/utils/format";
 
 interface FinancialPreviewCardProps {
  dealId: string;

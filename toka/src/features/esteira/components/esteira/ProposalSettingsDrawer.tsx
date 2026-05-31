@@ -4,7 +4,7 @@ import { clsx } from "clsx";
 import { ExpandableSidePanel } from "../../../../app/components/ExpandableSidePanel";
 import { useDealsContext } from "../../../../app/context/DealsContext";
 import type { DealDTO, PartyDTO, Signer } from "../../../../shared/services/deal.service";
-import { notifyApiError } from "../../../../app/services/errorToast";
+import { notifyApiError } from "../../../../shared/services/errorToast";
 import { toast } from "sonner";
 
 interface ProposalSettingsDrawerProps {

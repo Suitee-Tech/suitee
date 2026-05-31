@@ -1,9 +1,9 @@
 import { ReactNode } from "react";
 import { AlertCircle, RotateCw } from "lucide-react";
 import { clsx } from "clsx";
-import { Skeleton } from "../../../../app/components/ui/skeleton";
-import { Button } from "../../../../app/components/ui/button";
-import type { StatusTone } from "../../../../app/tokens/types";
+import { Skeleton } from "../../../../shared/ui/skeleton";
+import { Button } from "../../../../shared/ui/button";
+import type { StatusTone } from "../../../../shared/tokens/types";
 
 /**
  * Shared primitives for the esteira side panels. Goals:
