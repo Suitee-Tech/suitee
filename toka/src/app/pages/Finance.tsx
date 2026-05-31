@@ -42,8 +42,12 @@ import { motion, AnimatePresence } from "motion/react";
 import { PayoutOrderTable } from "../components/PayoutOrderTable";
 import { ChargeReceiptModal } from "../components/ChargeReceiptModal";
 import { Receipt, MoreHorizontal, Send, XCircle } from "lucide-react";
-import { useCRM, Transaction } from "../context/CRMContext";
+import type { Transaction } from "../context/CRMContext";
 import { useFinanceContext } from "../context/FinanceContext";
+import { useContractsContext } from "../context/ContractsContext";
+import { useEsteiraDealsContext } from "../context/EsteiraDealsContext";
+import { usePropertiesContext } from "../context/PropertiesContext";
+import { useLeadsContext } from "../context/LeadsContext";
 import { ContractStatus } from "../types";
 import { formatPropertyAddress } from "../data";
 import { clsx } from "clsx";
@@ -121,7 +125,10 @@ const StatusBadge = ({ status, isVia }: { status: string, isVia?: string }) => {
 };
 
 export function Finance() {
- const { contracts, deals, properties, leads } = useCRM();
+ const { contracts } = useContractsContext();
+ const { deals } = useEsteiraDealsContext();
+ const { properties } = usePropertiesContext();
+ const { leads } = useLeadsContext();
  const {
   addTransaction,
   transactions: contextTransactions,
