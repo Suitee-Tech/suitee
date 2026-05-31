@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { CRMProvider } from "../../app/context/CRMContext";
+import { CRMProviders } from "./CRMProviders";
 import { LeadsProvider } from "../../app/context/LeadsContext";
 import { PropertiesProvider } from "../../app/context/PropertiesContext";
 import { DealsProvider } from "../../app/context/DealsContext";
@@ -17,7 +17,7 @@ export function AdminProviders({ children }: { children: ReactNode }) {
             <LeadsProvider>
               <PropertiesProvider>
                 <DealsProvider>
-                  <CRMProvider>{children}</CRMProvider>
+                  <CRMProviders>{children}</CRMProviders>
                 </DealsProvider>
               </PropertiesProvider>
             </LeadsProvider>
@@ -27,4 +27,3 @@ export function AdminProviders({ children }: { children: ReactNode }) {
     </AuthProvider>
   );
 }
-
