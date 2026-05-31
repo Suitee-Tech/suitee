@@ -76,6 +76,13 @@ export function PropertiesProvider({ children }: { children: ReactNode }) {
   }, [queryClient, user?.current_company_id]);
 
   useEffect(() => {
+    if (isAuthenticated) return;
+    setProperties([]);
+    queryClient.removeQueries({ queryKey: ["properties"] });
+    queryClient.removeQueries({ queryKey: ["property"] });
+  }, [isAuthenticated, queryClient]);
+
+  useEffect(() => {
     if (!isAuthenticated || !user?.current_company_id || permissionsLoading) return;
     const shouldFetch =
       can("properties:read") || can("deals:read") || can("deals:write") || can("shared_content:read");
