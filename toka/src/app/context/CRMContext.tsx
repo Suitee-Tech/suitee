@@ -23,6 +23,8 @@ import { CalendarProvider } from "./CalendarContext";
 import { MaintenanceProvider } from "./MaintenanceContext";
 import { DocumentsProvider } from "./DocumentsContext";
 import { AuditLogProvider, useAuditLogContext } from "./AuditLogContext";
+import { KeysProvider } from "./KeysContext";
+import { InspectionsProvider } from "./InspectionsContext";
 import { type AddProposalDTO, type AddSignerDTO, type ChecklistItemDTO, type ChecklistRequestedFieldDTO, type CreateDealDTO, type CreatePartyDTO, type DealDTO, type DealStatus, type PartyRole, type UpdateDueDiligenceDTO, type UpdateSignerDTO } from "../services/deal.service";
 import { chargeService, Charge, CreateChargeDTO, MarkPaidDTO, UpdateChargeDTO } from "../services/charge.service";
 import { transferService, OwnerTransfer, CreateTransferDTO } from "../services/transfer.service";
@@ -326,17 +328,6 @@ interface CRMContextType {
  updateCollection: (id: string, data: UpdateCollectionDTO) => Promise<void>;
  addCollectionAction: (id: string, data: AddActionDTO) => Promise<void>;
  processDelinquency: () => Promise<any>;
- keys: Key[];
- addKey: (data: CreateKeyDTO) => Promise<void>;
- deleteKey: (id: string) => Promise<void>;
- checkoutKey: (id: string, person: string) => Promise<void>;
- checkinKey: (id: string) => Promise<void>;
-
- // Inspections (Vistorias)
- inspections: Inspection[];
- addInspection: (data: CreateInspectionDTO) => Promise<void>;
- updateInspection: (id: string, data: UpdateInspectionDTO) => Promise<void>;
- deleteInspection: (id: string) => Promise<void>;
 
  // Document Checklists (per deal, backed by API)
  dealChecklists: Record<string, DocumentChecklistItem[]>;
@@ -426,15 +417,6 @@ const defaultContextValue: CRMContextType = {
  updateCollection: async () => { },
  addCollectionAction: async () => { },
  processDelinquency: async () => { return {}; },
- keys: [],
- addKey: async () => { },
- deleteKey: async () => { },
- checkoutKey: async () => { },
- checkinKey: async () => { },
- inspections: [],
- addInspection: async () => { },
- updateInspection: async () => { },
- deleteInspection: async () => { },
  dealChecklists: {},
  initDealChecklist: noop,
  addChecklistItem: noop,
@@ -2525,15 +2507,6 @@ function CRMProviderInner({ children }: { children: ReactNode }) {
    updateCollection: updateCollectionFn,
    addCollectionAction,
    processDelinquency,
-   keys,
-   addKey,
-   deleteKey: deleteKeyFn,
-   checkoutKey,
-   checkinKey,
-   inspections,
-   addInspection,
-   updateInspection: updateInspectionFn,
-   deleteInspection: deleteInspectionFn,
    dealChecklists,
    initDealChecklist,
    addChecklistItem,
@@ -2551,8 +2524,6 @@ function CRMProviderInner({ children }: { children: ReactNode }) {
    addCollectionAction,
    addDeal,
    addDocument,
-   addInspection,
-   addKey,
    addLead,
    addPartyToDeal,
    addProposal,
@@ -2566,8 +2537,6 @@ function CRMProviderInner({ children }: { children: ReactNode }) {
    approveTransfer,
    cancelCharge,
    charges,
-   checkinKey,
-   checkoutKey,
    collections,
    contracts,
    createContract,
@@ -2577,8 +2546,6 @@ function CRMProviderInner({ children }: { children: ReactNode }) {
    deleteAppointment,
    deleteDeal,
    deleteDocument,
-   deleteInspectionFn,
-   deleteKeyFn,
    deleteTransaction,
    documents,
    fetchBrokers,
@@ -2587,12 +2554,10 @@ function CRMProviderInner({ children }: { children: ReactNode }) {
    fetchProperties,
    fetchTickets,
    initDealChecklist,
-   inspections,
    inviteClient,
    inviteSigner,
    isRouletteEnabled,
    isTicketsLoading,
-   keys,
    leads,
    markChargePaid,
    moveDeal,
@@ -2623,7 +2588,6 @@ function CRMProviderInner({ children }: { children: ReactNode }) {
    updateDeal,
    updateDocument,
    updateDueDiligence,
-   updateInspectionFn,
    updateLead,
    updateLeadStatus,
    updateParty,
@@ -2687,18 +2651,33 @@ function CRMProviderInner({ children }: { children: ReactNode }) {
         addTicket={addTicket}
         updateTicket={updateTicket}
        >
-        <DocumentsProvider
-         documents={documents}
-         addDocument={addDocument}
-         updateDocument={updateDocument}
-         deleteDocument={deleteDocument}
-         fetchDocumentsByContract={fetchDocumentsByContract}
-         fetchDocuments={fetchDocuments}
+        <InspectionsProvider
+         inspections={inspections}
+         addInspection={addInspection}
+         updateInspection={updateInspectionFn}
+         deleteInspection={deleteInspectionFn}
         >
-         <EsteiraDealsProvider deals={deals}>
-          <CRMContext.Provider value={value}>{children}</CRMContext.Provider>
-         </EsteiraDealsProvider>
-        </DocumentsProvider>
+         <KeysProvider
+          keys={keys}
+          addKey={addKey}
+          deleteKey={deleteKeyFn}
+          checkoutKey={checkoutKey}
+          checkinKey={checkinKey}
+         >
+          <DocumentsProvider
+           documents={documents}
+           addDocument={addDocument}
+           updateDocument={updateDocument}
+           deleteDocument={deleteDocument}
+           fetchDocumentsByContract={fetchDocumentsByContract}
+           fetchDocuments={fetchDocuments}
+          >
+           <EsteiraDealsProvider deals={deals}>
+            <CRMContext.Provider value={value}>{children}</CRMContext.Provider>
+           </EsteiraDealsProvider>
+          </DocumentsProvider>
+         </KeysProvider>
+        </InspectionsProvider>
        </MaintenanceProvider>
       </CalendarProvider>
      </FinanceProvider>
