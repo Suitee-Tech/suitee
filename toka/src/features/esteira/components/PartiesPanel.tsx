@@ -16,7 +16,7 @@ import {
   DropdownMenuTrigger,
 } from "../../../app/components/ui/dropdown-menu";
 import { MoreHorizontal, Pencil, Scale, Send, Star, Trash2, Undo2, UserPlus, UserX, Users } from "lucide-react";
-import { StatusDot, StatusPill, type StatusTone } from "../../../app/components/esteira/PanelPrimitives";
+import { StatusDot, StatusPill, type StatusTone } from "./esteira/PanelPrimitives";
 import { formatCpfCnpj } from "../../../app/utils/masks";
 
 function partyInitials(name: string, email?: string): string {
