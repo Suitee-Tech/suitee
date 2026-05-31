@@ -9,7 +9,7 @@ import { ConfirmDialog } from "../../../../shared/components/ConfirmDialog";
 import { DocumentViewerDialog } from "../../../../shared/components/DocumentViewerDialog";
 import { SignedDocumentsSection } from "../../../../shared/components/signature/SignedDocumentsSection";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../../../../shared/ui/dialog";
-import { useDealChecklistsContext } from "../../../../app/context/DealChecklistsContext";
+import { useDealChecklistsContext } from "../../../../shared/context/DealChecklistsContext";
 import { DocumentChecklistItem, ChecklistTemplateId, ChecklistItemCategory, DEFAULT_CHECKLIST_TEMPLATES, CHECKLIST_CATEGORY_LABELS } from "../../../../shared/data";
 import { flags } from "../../../../shared/config/flags";
 import type { Contract } from "../../../../shared/contracts/types";

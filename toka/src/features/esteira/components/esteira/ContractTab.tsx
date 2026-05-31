@@ -9,7 +9,7 @@ import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, Command
 import { PreviewVariableForm } from "../../../../shared/components/contract-editor/PreviewVariableForm";
 import { useDealsContext } from "../../../../app/context/DealsContext";
 import { useDealContractMutationsContext } from "../../../../app/context/DealContractMutationsContext";
-import { useDealChecklistsContext } from "../../../../app/context/DealChecklistsContext";
+import { useDealChecklistsContext } from "../../../../shared/context/DealChecklistsContext";
 import { dealService, DealDTO, Proposal } from "../../../../shared/services/deal.service";
 import { leadService, ApiLead } from "../../../../shared/services/lead.service";
 import { contractService } from "../../../../shared/services/contract.service";
