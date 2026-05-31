@@ -1,5 +1,5 @@
 import { useState, useMemo, useRef, useEffect } from "react";
-import { getMediaUrl } from "../../../app/lib/media";
+import { getMediaUrl } from "../../../shared/media";
 import {
  FileCheck,
  UploadCloud,

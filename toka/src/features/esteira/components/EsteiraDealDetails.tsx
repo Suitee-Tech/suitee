@@ -1,18 +1,18 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router";
-import { getMediaUrl } from "../../../app/lib/media";
+import { getMediaUrl } from "../../../shared/media";
 import { motion, AnimatePresence } from "motion/react";
 import { Building, DollarSign, FileCheck, Loader2, PenTool, ShieldCheck, UploadCloud, UserPlus, Settings2, ExternalLink, Award } from "lucide-react";
 import { clsx } from "clsx";
 import type { EsteiraDeal } from "../../../shared/deals/types";
 import { useDealChecklistsContext } from "../../../app/context/DealChecklistsContext";
 import { ExpandableSidePanel } from "../../../app/components/ExpandableSidePanel";
-import type { DealDTO } from "../../../app/services/deal.service";
+import type { DealDTO } from "../../../shared/services/deal.service";
 import { flags } from "../../../app/config/flags";
 import { PartiesPanel } from "./PartiesPanel";
 import { toast } from "sonner";
-import { getImgproxyUrl } from "../../../app/services/imgproxy";
+import { getImgproxyUrl } from "../../../shared/imgproxy";
 import { ProposalTab } from "./esteira/ProposalTab";
 import { DocumentationTab } from "./esteira/DocumentationTab";
 import { AnalysisTab } from "./esteira/AnalysisTab";
@@ -21,7 +21,7 @@ import { FinanceiroTab } from "./esteira/FinanceiroTab";
 import { ProposalSettingsDrawer } from "./esteira/ProposalSettingsDrawer";
 import { CounterpartyLancamentosLink } from "../../../app/components/lancamentos/CounterpartyLancamentosLink";
 import { DealPanelSkeleton, PanelError } from "./esteira/PanelPrimitives";
-import { dealQueryKey, fetchDeal } from "../../../app/queries/deals";
+import { dealQueryKey, fetchDeal } from "../../../shared/deals/queries";
 import { contractsKeys, fetchContractsByDeal } from "../../../app/queries/contracts";
 
 interface EsteiraDealDetailsProps {

@@ -1,9 +1,9 @@
 import { createContext, useCallback, useContext, useMemo, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { dealQueryKey, dealsListQueryKey } from "../../../app/queries/deals";
+import { dealQueryKey, dealsListQueryKey } from "../../../shared/deals/queries";
 import { useDealsContext } from "../../../app/context/DealsContext";
-import type { DealDTO, DealStatus } from "../../../app/services/deal.service";
+import type { DealDTO, DealStatus } from "../../../shared/services/deal.service";
 import type { DealStage } from "../../../shared/deals/types";
 
 type EsteiraDealPipelineContextValue = {

@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import type { DealDTO, PartyDTO } from "../../../app/services/deal.service";
+import type { DealDTO, PartyDTO } from "../../../shared/services/deal.service";
 import { useDealsContext } from "../../../app/context/DealsContext";
 import { useLeadsContext } from "../../../app/context/LeadsContext";
 import { AddPartyDialog } from "../../../app/components/AddPartyDialog";
