@@ -21,6 +21,7 @@ import { ContractsProvider } from "./ContractsContext";
 import { EsteiraDealsProvider } from "./EsteiraDealsContext";
 import { EsteiraDealMutationsProvider } from "./EsteiraDealMutationsContext";
 import { DealContractMutationsProvider } from "./DealContractMutationsContext";
+import { EsteiraDealPipelineProvider } from "./EsteiraDealPipelineContext";
 import { CalendarProvider } from "./CalendarContext";
 import { MaintenanceProvider } from "./MaintenanceContext";
 import { DocumentsProvider } from "./DocumentsContext";
@@ -265,25 +266,6 @@ interface CRMContextType {
  updateLeadStatus: (id: string, status: LeadStatus) => void;
  inviteClient: (id: string) => Promise<void>;
 
- // Esteira Digital
- deals: EsteiraDeal[];
- deleteDeal: (id: string) => Promise<void>;
- moveDeal: (id: string, toStage: DealStage) => Promise<void>;
-
- // Deal Details
- addProposal: (dealId: string, proposal: AddProposalDTO) => Promise<void>;
- updateDueDiligence: (dealId: string, data: UpdateDueDiligenceDTO) => Promise<void>;
- updatePartyDueDiligence: (dealId: string, partyId: string, data: UpdateDueDiligenceDTO) => Promise<void>;
- addSigner: (dealId: string, signer: AddSignerDTO) => Promise<void>;
- updateSignerStatus: (dealId: string, signerId: string, status: 'PENDING' | 'SIGNED' | 'REJECTED') => Promise<void>;
- updateSigner: (dealId: string, signerId: string, dto: UpdateSignerDTO) => Promise<void>;
- inviteSigner: (dealId: string, signerId: string) => Promise<void>;
- addPartyToDeal: (dealId: string, party: CreatePartyDTO) => Promise<void>;
- removePartyFromDeal: (dealId: string, partyId: string) => Promise<void>;
- setPartyPrimary: (dealId: string, partyId: string) => Promise<void>;
- updatePartyRole: (dealId: string, partyId: string, role: PartyRole) => Promise<void>;
- updateParty: (dealId: string, partyId: string, data: any) => Promise<void>;
-
  // Manutenções & Vistorias
  tickets: MaintenanceTicket[];
  isTicketsLoading: boolean;
@@ -327,16 +309,6 @@ interface CRMContextType {
  updateCollection: (id: string, data: UpdateCollectionDTO) => Promise<void>;
  addCollectionAction: (id: string, data: AddActionDTO) => Promise<void>;
  processDelinquency: () => Promise<any>;
-
- // Document Checklists (per deal, backed by API)
- dealChecklists: Record<string, DocumentChecklistItem[]>;
- initDealChecklist: (dealId: string, templateId: ChecklistTemplateId) => void;
- addChecklistItem: (dealId: string, item: { name: string; category: DocumentChecklistItem['category']; required: boolean; description?: string; partyId?: string }) => void;
- removeChecklistItem: (dealId: string, itemId: string) => void;
- updateChecklistItemStatus: (dealId: string, itemId: string, status: ChecklistItemStatus, reason?: string) => void;
- solicitChecklistItem: (dealId: string, itemId: string, partyId?: string, requestedFields?: ChecklistRequestedFieldDTO[]) => void;
- solicitAllPending: (dealId: string, partyId?: string) => void;
- updateChecklistFromDeal: (dealId: string, dealData: any) => void;
 }
 
 const noop = () => { };
@@ -367,20 +339,6 @@ const defaultContextValue: CRMContextType = {
  updateLead: noop,
  updateLeadStatus: noop,
  inviteClient: async () => { },
- deals: [],
- deleteDeal: async () => { },
- moveDeal: async () => { },
- updateDueDiligence: async () => { },
- updatePartyDueDiligence: async () => { },
- addSigner: async () => { },
- updateSignerStatus: async () => { },
- updateSigner: async () => { },
- inviteSigner: async () => { },
- addPartyToDeal: async () => { },
- removePartyFromDeal: async () => { },
- setPartyPrimary: async () => { },
- updatePartyRole: async () => { },
- updateParty: async () => { },
  tickets: [],
  isTicketsLoading: false,
  ticketsError: null,
@@ -413,15 +371,6 @@ const defaultContextValue: CRMContextType = {
  updateCollection: async () => { },
  addCollectionAction: async () => { },
  processDelinquency: async () => { return {}; },
- dealChecklists: {},
- initDealChecklist: noop,
- addChecklistItem: noop,
- removeChecklistItem: noop,
- updateChecklistItemStatus: noop,
- solicitChecklistItem: noop as any,
- solicitAllPending: noop,
- updateChecklistFromDeal: noop,
- addProposal: async () => {},
 };
 
 const CRMContext = createContext<CRMContextType>(defaultContextValue);
@@ -2453,21 +2402,6 @@ function CRMProviderInner({ children }: { children: ReactNode }) {
    updateLead,
    updateLeadStatus,
    inviteClient,
-   deals,
-   deleteDeal,
-   moveDeal,
-   addProposal,
-   updateDueDiligence,
-   updatePartyDueDiligence,
-   addSigner,
-   updateSignerStatus,
-   updateSigner,
-   inviteSigner,
-   addPartyToDeal,
-   removePartyFromDeal,
-   setPartyPrimary,
-   updatePartyRole,
-   updateParty,
    tickets,
    isTicketsLoading,
    ticketsError,
@@ -2500,26 +2434,14 @@ function CRMProviderInner({ children }: { children: ReactNode }) {
    updateCollection: updateCollectionFn,
    addCollectionAction,
    processDelinquency,
-   dealChecklists,
-   initDealChecklist,
-   addChecklistItem,
-   removeChecklistItem,
-   updateChecklistItemStatus,
-   solicitChecklistItem,
-   solicitAllPending,
-   updateChecklistFromDeal,
   }),
   [
    activeRouletteAgents,
-   addChecklistItem,
    addCharge,
    addCollection,
    addCollectionAction,
    addDocument,
    addLead,
-   addPartyToDeal,
-   addProposal,
-   addSigner,
    addTicket,
    addTransaction,
    addTransfer,
@@ -2532,10 +2454,7 @@ function CRMProviderInner({ children }: { children: ReactNode }) {
    collections,
    contracts,
    createContract,
-   deals,
-   dealChecklists,
    deleteAppointment,
-   deleteDeal,
    deleteDocument,
    deleteTransaction,
    documents,
@@ -2544,49 +2463,33 @@ function CRMProviderInner({ children }: { children: ReactNode }) {
    fetchDocumentsByContract,
    fetchProperties,
    fetchTickets,
-   initDealChecklist,
    inviteClient,
-   inviteSigner,
    isRouletteEnabled,
    isTicketsLoading,
    leads,
    markChargePaid,
-   moveDeal,
    notifyCharge,
    overdueCharges,
    processDelinquency,
    processTransfer,
    properties,
-   removeChecklistItem,
-   removePartyFromDeal,
    setActiveRouletteAgents,
    setContracts,
    setIsRouletteEnabled,
    setLeads,
-   setPartyPrimary,
    setProperties,
-   solicitAllPending,
-   solicitChecklistItem,
    tickets,
    ticketsError,
    transactions,
    transfers,
    updateAppointment,
    updateCharge,
-   updateChecklistFromDeal,
-   updateChecklistItemStatus,
    updateCollectionFn,
    updateDocument,
-   updateDueDiligence,
    updateLead,
    updateLeadStatus,
-   updateParty,
-   updatePartyDueDiligence,
-   updatePartyRole,
    updateProperty,
    updatePropertyStatus,
-   updateSigner,
-   updateSignerStatus,
    updateTicket,
    updateTransaction,
   ],
@@ -2662,13 +2565,15 @@ function CRMProviderInner({ children }: { children: ReactNode }) {
            fetchDocumentsByContract={fetchDocumentsByContract}
            fetchDocuments={fetchDocuments}
           >
-           <DealContractMutationsProvider createContractFromDeal={createContractFromDeal}>
-            <EsteiraDealMutationsProvider addDeal={addDeal} updateDeal={updateDeal}>
-             <EsteiraDealsProvider deals={deals}>
-              <CRMContext.Provider value={value}>{children}</CRMContext.Provider>
-             </EsteiraDealsProvider>
-            </EsteiraDealMutationsProvider>
-           </DealContractMutationsProvider>
+           <EsteiraDealPipelineProvider moveDeal={moveDeal} deleteDeal={deleteDeal}>
+            <DealContractMutationsProvider createContractFromDeal={createContractFromDeal}>
+             <EsteiraDealMutationsProvider addDeal={addDeal} updateDeal={updateDeal}>
+              <EsteiraDealsProvider deals={deals}>
+               <CRMContext.Provider value={value}>{children}</CRMContext.Provider>
+              </EsteiraDealsProvider>
+             </EsteiraDealMutationsProvider>
+            </DealContractMutationsProvider>
+           </EsteiraDealPipelineProvider>
           </DocumentsProvider>
          </KeysProvider>
         </InspectionsProvider>
@@ -2735,41 +2640,6 @@ export type PropertiesDomain = Pick<
 export function usePropertiesDomain(): PropertiesDomain {
  const { properties, setProperties, addProperty, updateProperty, updatePropertyStatus } = useCRM();
  return { properties, setProperties, addProperty, updateProperty, updatePropertyStatus };
-}
-
-export type DealsDomain = Pick<
- CRMContextType,
- | "deals"
- | "deleteDeal"
- | "moveDeal"
- | "addProposal"
- | "updateDueDiligence"
- | "addSigner"
- | "updateSignerStatus"
- | "inviteSigner"
->;
-
-export function useDealsDomain(): DealsDomain {
- const {
- deals,
- deleteDeal,
- moveDeal,
- addProposal,
- updateDueDiligence,
- addSigner,
- updateSignerStatus,
- inviteSigner,
- } = useCRM();
- return {
- deals,
- deleteDeal,
- moveDeal,
- addProposal,
- updateDueDiligence,
- addSigner,
- updateSignerStatus,
- inviteSigner,
- };
 }
 
 export type CalendarDomain = Pick<
