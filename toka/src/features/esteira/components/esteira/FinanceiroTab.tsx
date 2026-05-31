@@ -9,7 +9,7 @@ import { formatMoneyBR } from "../../../../shared/utils/format";
 import { FinancialPreviewCard } from "./FinancialPreviewCard";
 import { MarkPaidModal } from "../../../../shared/components/MarkPaidModal";
 import { NovaCobrancaModal } from "../../../../shared/components/NovaCobrancaModal";
-import { useContractsContext } from "../../../../app/context/ContractsContext";
+import { useContractsContext } from "../../../../shared/context/ContractsContext";
 import { usePropertiesContext } from "../../../../app/context/PropertiesContext";
 
 interface FinanceiroTabProps {

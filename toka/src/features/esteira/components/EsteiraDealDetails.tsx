@@ -6,7 +6,7 @@ import { motion, AnimatePresence } from "motion/react";
 import { Building, DollarSign, FileCheck, Loader2, PenTool, ShieldCheck, UploadCloud, UserPlus, Settings2, ExternalLink, Award } from "lucide-react";
 import { clsx } from "clsx";
 import type { EsteiraDeal } from "../../../shared/deals/types";
-import { useDealChecklistsContext } from "../../../app/context/DealChecklistsContext";
+import { useDealChecklistsContext } from "../../../shared/context/DealChecklistsContext";
 import { ExpandableSidePanel } from "../../../shared/components/ExpandableSidePanel";
 import type { DealDTO } from "../../../shared/services/deal.service";
 import { flags } from "../../../shared/config/flags";
