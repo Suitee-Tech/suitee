@@ -21,12 +21,12 @@ import { SignerFormModal, type SignerFormValues } from "../../../../app/componen
 import { SendForSignatureModal, type SignerPatch } from "../../../../app/components/signature/SendForSignatureModal";
 import { SigningGroupBadge } from "../../../../app/components/signature/SigningGroupBadge";
 import { useWsSubscription } from "../../../../shared/ws/useWsSubscription";
-import { rentalChargeConfigService } from "../../../../app/services/rentalChargeConfig.service";
-import { saleBillingPlanService, SaleBillingPlanDraft } from "../../../../app/services/saleBillingPlan.service";
+import { rentalChargeConfigService } from "../../../../shared/services/rentalChargeConfig.service";
+import { saleBillingPlanService, SaleBillingPlanDraft } from "../../../../shared/services/saleBillingPlan.service";
 import { BillingPlanWizard } from "../../../../app/components/BillingPlanWizard";
 import { propertyService, PropertyDTO } from "../../../../shared/services/property.service";
-import { brokerService, BrokerDTO } from "../../../../app/services/broker.service";
-import { templateService, ContractTemplate } from "../../../../app/services/template.service";
+import { brokerService, BrokerDTO } from "../../../../shared/services/broker.service";
+import { templateService, ContractTemplate } from "../../../../shared/services/template.service";
 import { Contract, CreateContractRequest, FirstChargeType, SendForSignatureRequest, SignerAuthMethod } from "../../../../app/types";
 import { unwrapApiData } from "../../../../shared/services/api";
 import { fillDocxTemplate, base64ToFile } from "../../../../app/utils/docx";

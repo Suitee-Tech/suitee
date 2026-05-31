@@ -1,100 +1,19 @@
 import type { LucideIcon } from "lucide-react";
 import { AlertCircle, CheckCircle2, Clock, File as FileIcon, PenTool, X } from "lucide-react";
 import { t } from "./i18n";
+import {
+  DOCUMENT_CATEGORIES,
+  DOCUMENT_STATUSES,
+  type DocumentCategory,
+  type DocumentPersistenceStatus,
+  type DocumentSource,
+  type DocumentStatus,
+  type EntityType,
+  type SignerStatus,
+} from "../../shared/documents/types";
 
-/**
- * Canonical document enums + presentation metadata for Documentos /
- * Esteira / Portal. Mirrors the backend at
- * `toca-deal/internal/domain/document/document.go`. When the backend adds
- * a category or status, add the matching entry here — this is the only
- * place the FE should declare these enums.
- *
- * Components should consume helpers (`getCategoryMeta`, `getStatusMeta`)
- * instead of indexing internal maps so missing values fall back cleanly.
- */
-
-export type DocumentCategory =
-  | "contrato"
-  | "aditivo"
-  | "laudo"
-  | "vistoria"
-  | "procuracao"
-  | "recibo"
-  | "notificacao"
-  | "financeiro"
-  | "juridico"
-  | "fiscal"
-  | "identidade"
-  | "comprovante"
-  | "foto"
-  | "outros";
-
-export type DocumentStatus =
-  | "rascunho"
-  | "pendente"
-  | "pendente_assinatura"
-  | "parcialmente_assinado"
-  | "assinado"
-  | "expirado"
-  | "cancelado";
-
-export type SignerStatus = "pendente" | "assinado" | "recusado";
-
-export type EntityType =
-  | "contract"
-  | "deal"
-  | "property"
-  | "lead"
-  | "inspection"
-  | "fiscal"
-  | "checklist"
-  | "general";
-
-export type DocumentSource =
-  | "toca-deal"
-  | "toca-core"
-  | "toca-financial"
-  | "toca-ops"
-  | "toca-comm"
-  | "portal"
-  | "manual";
-
-/**
- * PersistenceStatus tracks where the document's bytes physically live.
- * Orthogonal to DocumentStatus — a document can be `assinado` (legally
- * signed via Clicksign) while still `pending` here during the brief
- * window between envelope_finished and PersistSignedContractPDF
- * completing. Mirrors `document.PersistenceStatus` in
- * toca-deal/internal/domain/document/document.go (Fase 3/S1).
- */
-export type DocumentPersistenceStatus = "pending" | "stored" | "failed";
-
-export const DOCUMENT_CATEGORIES: readonly DocumentCategory[] = [
-  "contrato",
-  "aditivo",
-  "laudo",
-  "vistoria",
-  "procuracao",
-  "recibo",
-  "notificacao",
-  "financeiro",
-  "juridico",
-  "fiscal",
-  "identidade",
-  "comprovante",
-  "foto",
-  "outros",
-] as const;
-
-export const DOCUMENT_STATUSES: readonly DocumentStatus[] = [
-  "rascunho",
-  "pendente",
-  "pendente_assinatura",
-  "parcialmente_assinado",
-  "assinado",
-  "expirado",
-  "cancelado",
-] as const;
+export type { DocumentCategory, DocumentPersistenceStatus, DocumentSource, DocumentStatus, EntityType, SignerStatus };
+export { DOCUMENT_CATEGORIES, DOCUMENT_STATUSES };
 
 export interface CategoryMeta {
   key: DocumentCategory;
