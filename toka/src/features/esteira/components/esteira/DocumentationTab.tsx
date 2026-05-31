@@ -11,7 +11,7 @@ import { SignedDocumentsSection } from "../../../../app/components/signature/Sig
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../../../../app/components/ui/dialog";
 import { useDealChecklistsContext } from "../../../../app/context/DealChecklistsContext";
 import { DocumentChecklistItem, ChecklistTemplateId, ChecklistItemCategory, DEFAULT_CHECKLIST_TEMPLATES, CHECKLIST_CATEGORY_LABELS } from "../../../../app/data";
-import { flags } from "../../../../app/config/flags";
+import { flags } from "../../../../shared/config/flags";
 import type { Contract } from "../../../../app/types";
 import type { ChecklistRequestedFieldDTO, ChecklistStatsDTO, ChecklistTemplateDTO, DealDTO } from "../../../../shared/services/deal.service";
 import { dealService } from "../../../../shared/services/deal.service";

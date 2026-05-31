@@ -47,7 +47,7 @@ import { Button } from "../../../app/components/ui/button";
 import { Can } from "../../../lib/permissions/Can";
 import { useIsAtLeastMd } from "../../../app/hooks/useMediaQuery";
 import { useEsteiraRealtimeSync } from "../hooks/esteira/useEsteiraRealtimeSync";
-import { useWsConnectionState } from "../../../app/hooks/useWsConnectionState";
+import { useWsConnectionState } from "../../../shared/ws/useWsConnectionState";
 import { ALL_STAGE_METAS, MAIN_STAGE_METAS, type StageMeta } from "../../../shared/deals/dealStages";
 
 type EsteiraStageDescriptor = { id: DealStage; label: string; icon: StageMeta['icon']; colorClass: string; bgClass: string };
