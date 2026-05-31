@@ -1,5 +1,7 @@
-import { useState, useRef, useEffect } from "react";
-import { useCRM } from "../context/CRMContext";
+import { useState, useRef, useEffect, type ReactElement } from "react";
+import { useLeadsContext } from "../context/LeadsContext";
+import { usePropertiesContext } from "../context/PropertiesContext";
+import { useAgentsContext } from "../context/AgentsContext";
 import { motion } from "motion/react";
 import {
  CheckCircle2,
@@ -9,7 +11,6 @@ import {
  AlertCircle,
  TrendingUp,
  Zap,
- Info,
  Check
 } from "lucide-react";
 import {
@@ -20,11 +21,10 @@ import {
  CartesianGrid,
  Tooltip,
 } from "recharts";
-import React from "react";
 import { Button } from "../components/ui/button";
 
 // RC: ResizeObserver-based chart wrapper (replaces ResponsiveContainer)
-function RC({ height, children }: { height: number; children: React.ReactElement }) {
+function RC({ height, children }: { height: number; children: ReactElement }) {
  const ref = useRef<HTMLDivElement>(null);
  const [dims, setDims] = useState<{ w: number; h: number } | null>(null);
  useEffect(() => {
@@ -150,7 +150,9 @@ const INVOICES = [
 ];
 
 export function Subscription() {
- const { leads, properties, agents } = useCRM();
+ const { leads } = useLeadsContext();
+ const { properties } = usePropertiesContext();
+ const { agents } = useAgentsContext();
  const [billingCycle, setBillingCycle] = useState<"mensal" | "anual">("mensal");
 
  const currentPlan = PLANS.find(p => p.current) || PLANS[0];
