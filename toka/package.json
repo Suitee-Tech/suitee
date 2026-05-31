@@ -11,7 +11,7 @@
     "dev": "vite",
     "lint": "pnpm lint:types && pnpm lint:boundaries",
     "lint:types": "tsc --build --noEmit",
-    "lint:boundaries": "node scripts/check-feature-boundaries.mjs",
+    "lint:boundaries": "node scripts/check-feature-boundaries.mjs --all",
     "test": "vitest run"
   },
   "dependencies": {
