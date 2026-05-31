@@ -2,12 +2,14 @@ import { useState } from "react";
 import { Briefcase, CheckCircle, CheckCircle2, Clock, ShieldCheck, UserCheck } from "lucide-react";
 import { toast } from "sonner";
 import { flags } from "../../../../shared/config/flags";
-import { PartyDueDiligenceCard } from "../../../../app/components/PartyDueDiligenceCard";
+import { PartyDueDiligenceCard } from "../../../../shared/components/PartyDueDiligenceCard";
+import { useDealsContext } from "../../../../app/context/DealsContext";
 import { dealService, DealDTO } from "../../../../shared/services/deal.service";
 import { Button } from "../../../../shared/ui/button";
 import { StatusDot, StatusPill, type StatusTone } from "./PanelPrimitives";
 
 export function AnalysisTab({ dealDetails, onRefresh }: { dealDetails: DealDTO | null; onRefresh: () => void }) {
+  const { updatePartyDueDiligence } = useDealsContext();
   const dd = dealDetails?.due_diligence;
   const parties = dealDetails?.parties ?? [];
 
@@ -70,7 +72,14 @@ export function AnalysisTab({ dealDetails, onRefresh }: { dealDetails: DealDTO |
                 </header>
                 <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
                   {items.map((p) => (
-                    <PartyDueDiligenceCard key={p.id} dealId={dealDetails.id} dealType={dealDetails.type} party={p} onRefresh={onRefresh} />
+                    <PartyDueDiligenceCard
+                      key={p.id}
+                      dealId={dealDetails.id}
+                      dealType={dealDetails.type}
+                      party={p}
+                      onRefresh={onRefresh}
+                      onUpdatePartyDueDiligence={updatePartyDueDiligence}
+                    />
                   ))}
                 </div>
               </section>

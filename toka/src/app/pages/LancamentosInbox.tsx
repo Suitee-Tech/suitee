@@ -464,6 +464,7 @@ export function LancamentosInbox() {
       {createKind === "charge" && (
         <NovaCobrancaModal
           contracts={contracts}
+          properties={properties}
           onClose={closeCreate}
           onSave={async (dto) => {
             await chargeService.create(dto);
