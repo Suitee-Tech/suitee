@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { AlertTriangle, Settings2, FileSignature, UserCheck } from "lucide-react";
 import { clsx } from "clsx";
 import { ExpandableSidePanel } from "../../../../shared/components/ExpandableSidePanel";
-import { useDealsContext } from "../../../../app/context/DealsContext";
+import { useDealsContext } from "../../../../shared/context/DealsContext";
 import type { DealDTO, PartyDTO, Signer } from "../../../../shared/services/deal.service";
 import { notifyApiError } from "../../../../shared/services/errorToast";
 import { toast } from "sonner";

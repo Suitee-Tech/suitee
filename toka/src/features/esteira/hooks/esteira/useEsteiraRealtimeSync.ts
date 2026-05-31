@@ -4,7 +4,7 @@ import { toast } from "sonner";
 import { dealQueryKey, dealsListQueryKey } from "../../../../shared/deals/queries";
 import { useWsSubscription } from "../../../../shared/ws/useWsSubscription";
 import type { WSEvent } from "../../../../shared/ws/wsManager";
-import { useAuth } from "../../../../app/context/AuthContext";
+import { useCurrentUser } from "../../../../shared/context/CurrentUserContext";
 import { getStageMeta } from "../../../../shared/deals/dealStages";
 import type { DealStatus } from "../../../../shared/services/deal.service";
 
@@ -27,8 +27,7 @@ import type { DealStatus } from "../../../../shared/services/deal.service";
  */
 export function useEsteiraRealtimeSync() {
   const queryClient = useQueryClient();
-  const { user } = useAuth();
-  const currentUserId = user?.id;
+  const { userId: currentUserId } = useCurrentUser();
 
   const extractDealId = (payload: unknown): string | undefined => {
     if (!payload || typeof payload !== "object") return undefined;

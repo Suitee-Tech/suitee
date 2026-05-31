@@ -4,10 +4,10 @@ import { Share2 } from "lucide-react";
 import { toast } from "sonner";
 import type { DealStage, EsteiraDeal } from "../../../shared/deals/types";
 import { useEsteiraDeals } from "../hooks/useEsteiraDeals";
-import { useAuth } from "../../../app/context/AuthContext";
-import { useDealsContext } from "../../../app/context/DealsContext";
+import { useDealsContext } from "../../../shared/context/DealsContext";
 import { useLeadsContext } from "../../../shared/context/LeadsContext";
 import { usePropertiesContext } from "../../../shared/context/PropertiesContext";
+import { useCurrentUser } from "../../../shared/context/CurrentUserContext";
 import { flags } from "../../../shared/config/flags";
 import { ExpandableSidePanel } from "../../../shared/components/ExpandableSidePanel";
 import { Button } from "../../../shared/ui/button";
@@ -53,7 +53,7 @@ const ACTIVE_DEAL_STAGES: ReadonlySet<DealStage> = new Set<DealStage>([
 ]);
 
 export function EsteiraDealModal({ open, onClose, onSuccess, dealToEdit, initialLeadId, initialPropertyTitle, initialPropertyId }: EsteiraDealModalProps) {
- const { user } = useAuth();
+ const { userId } = useCurrentUser();
  const { createDeal, updateDealStatus } = useDealsContext();
  const { leads } = useLeadsContext();
  const { properties } = usePropertiesContext();
@@ -205,7 +205,7 @@ export function EsteiraDealModal({ open, onClose, onSuccess, dealToEdit, initial
     property_id: property.id,
     owner_id: ownerId || "",
     customer_id: client.id,
-    broker_id: user?.id || "unknown",
+    broker_id: userId || "unknown",
     value: data.value,
     customer_name: client.name,
     customer_email: client.email,

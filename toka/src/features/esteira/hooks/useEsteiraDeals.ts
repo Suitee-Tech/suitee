@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 import type { Lead, Property } from "../../../shared/data";
-import { useDealsContext } from "../../../app/context/DealsContext";
+import { useDealsContext } from "../../../shared/context/DealsContext";
 import { useLeadsContext } from "../../../shared/context/LeadsContext";
 import { usePropertiesContext } from "../../../shared/context/PropertiesContext";
 import type { DealStage, EsteiraDeal } from "../../../shared/deals/types";

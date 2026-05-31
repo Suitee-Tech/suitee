@@ -5,7 +5,7 @@ import { toast } from "sonner";
 import { useWsSubscription } from "../../../../shared/ws/useWsSubscription";
 import type { EsteiraDeal } from "../../../../shared/deals/types";
 import { dealService, type DealDTO } from "../../../../shared/services/deal.service";
-import { useDealsContext } from "../../../../app/context/DealsContext";
+import { useDealsContext } from "../../../../shared/context/DealsContext";
 import { formatCurrencyBRL0, parseMoneyBR0 } from "../../../../shared/utils/format";
 import { Button } from "../../../../shared/ui/button";
 import { StatusDot, StatusPill, type StatusTone } from "./PanelPrimitives";
