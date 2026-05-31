@@ -5,19 +5,19 @@ import { useLeadsContext } from "../../../app/context/LeadsContext";
 import { AddPartyDialog } from "../../../app/components/AddPartyDialog";
 import { EditPartyDialog } from "../../../app/components/EditPartyDialog";
 import { PartyRepresentationPanel } from "../../../app/components/PartyRepresentationPanel";
-import { Button } from "../../../app/components/ui/button";
+import { Button } from "../../../shared/ui/button";
 import { ConfirmDialog } from "../../../app/components/ConfirmDialog";
-import { Avatar, AvatarFallback } from "../../../app/components/ui/avatar";
+import { Avatar, AvatarFallback } from "../../../shared/ui/avatar";
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
-} from "../../../app/components/ui/dropdown-menu";
+} from "../../../shared/ui/dropdown-menu";
 import { MoreHorizontal, Pencil, Scale, Send, Star, Trash2, Undo2, UserPlus, UserX, Users } from "lucide-react";
 import { StatusDot, StatusPill, type StatusTone } from "./esteira/PanelPrimitives";
-import { formatCpfCnpj } from "../../../app/utils/masks";
+import { formatCpfCnpj } from "../../../shared/utils/masks";
 
 function partyInitials(name: string, email?: string): string {
   const source = (name && name.trim()) || (email && email.trim()) || "?";

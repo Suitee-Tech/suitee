@@ -22,7 +22,7 @@ import { ProposalSettingsDrawer } from "./esteira/ProposalSettingsDrawer";
 import { CounterpartyLancamentosLink } from "../../../app/components/lancamentos/CounterpartyLancamentosLink";
 import { DealPanelSkeleton, PanelError } from "./esteira/PanelPrimitives";
 import { dealQueryKey, fetchDeal } from "../../../shared/deals/queries";
-import { contractsKeys, fetchContractsByDeal } from "../../../app/queries/contracts";
+import { contractsKeys, fetchContractsByDeal } from "../../../shared/contracts/queries";
 
 interface EsteiraDealDetailsProps {
   contract: EsteiraDeal;
