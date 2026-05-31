@@ -19,7 +19,7 @@ import { AnalysisTab } from "./esteira/AnalysisTab";
 import { ContractTab } from "./esteira/ContractTab";
 import { FinanceiroTab } from "./esteira/FinanceiroTab";
 import { ProposalSettingsDrawer } from "./esteira/ProposalSettingsDrawer";
-import { CounterpartyLancamentosLink } from "../../../app/components/lancamentos/CounterpartyLancamentosLink";
+import { CounterpartyLancamentosLink } from "../../../shared/components/lancamentos/CounterpartyLancamentosLink";
 import { DealPanelSkeleton, PanelError } from "./esteira/PanelPrimitives";
 import { dealQueryKey, fetchDeal } from "../../../shared/deals/queries";
 import { contractsKeys, fetchContractsByDeal } from "../../../shared/contracts/queries";
