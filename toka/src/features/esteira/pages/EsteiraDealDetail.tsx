@@ -5,7 +5,7 @@ import { Loader2 } from "lucide-react";
 import { EsteiraDealDetails } from "../components/EsteiraDealDetails";
 import { Button } from "../../../app/components/ui/button";
 import type { DealStage, EsteiraDeal } from "../../../app/types/esteiraDeal";
-import { useEsteiraDeals } from "../../../app/context/EsteiraDealsContext";
+import { useEsteiraDeals } from "../hooks/useEsteiraDeals";
 import { propertyService, type PropertyDTO } from "../../../app/services/property.service";
 import { unwrapApiData } from "../../../app/services/api";
 import { useDealQuery } from "../../../app/hooks/useDealQuery";

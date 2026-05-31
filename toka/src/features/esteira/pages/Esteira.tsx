@@ -38,15 +38,15 @@ import { EsteiraDealDetails } from "../components/EsteiraDealDetails";
 import { EsteiraDealModal } from "../components/EsteiraDealModal";
 import { AuditTrailPanel } from "../../../app/components/AuditTrailPanel";
 import { type DealStage, type EsteiraDeal } from "../../../app/types/esteiraDeal";
-import { useEsteiraDealPipelineContext } from "../../../app/context/EsteiraDealPipelineContext";
-import { useEsteiraDeals } from "../../../app/context/EsteiraDealsContext";
+import { useEsteiraDealPipelineContext } from "../context/EsteiraDealPipelineContext";
+import { useEsteiraDeals } from "../hooks/useEsteiraDeals";
 import { useViewPreferences } from "../../../app/context/ViewPreferencesContext";
 import { EmptyState } from "../../../app/components/ui/EmptyState";
 import { Badge } from "../../../app/components/ui/badge";
 import { Button } from "../../../app/components/ui/button";
 import { Can } from "../../../lib/permissions/Can";
 import { useIsAtLeastMd } from "../../../app/hooks/useMediaQuery";
-import { useEsteiraRealtimeSync } from "../../../app/hooks/esteira/useEsteiraRealtimeSync";
+import { useEsteiraRealtimeSync } from "../hooks/esteira/useEsteiraRealtimeSync";
 import { useWsConnectionState } from "../../../app/hooks/useWsConnectionState";
 import { ALL_STAGE_METAS, MAIN_STAGE_METAS, type StageMeta } from "../../../app/lib/dealStages";
 

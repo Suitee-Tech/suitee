@@ -3,7 +3,7 @@ import { useForm } from "react-hook-form";
 import { Share2 } from "lucide-react";
 import { toast } from "sonner";
 import type { DealStage, EsteiraDeal } from "../../../app/types/esteiraDeal";
-import { useEsteiraDeals } from "../../../app/context/EsteiraDealsContext";
+import { useEsteiraDeals } from "../hooks/useEsteiraDeals";
 import { useAuth } from "../../../app/context/AuthContext";
 import { useDealsContext } from "../../../app/context/DealsContext";
 import { useLeadsContext } from "../../../app/context/LeadsContext";
