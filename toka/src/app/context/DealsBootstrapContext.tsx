@@ -6,10 +6,9 @@ import { useDealsContext } from "./DealsContext";
 import { useLeadsContext } from "./LeadsContext";
 import { usePropertiesContext } from "./PropertiesContext";
 import { usePermissionsContext } from "../../lib/permissions/PermissionsContext";
-import { propertyService, type PropertyDTO } from "../services/property.service";
-import { unwrapApiData } from "../services/api";
 import { notifyApiError } from "../services/errorToast";
 import { fetchLead, leadQueryKey } from "../queries/leads";
+import { fetchProperty, propertyQueryKey } from "../queries/properties";
 import { mapApiLeadToLead } from "../lib/leads/mappers";
 import { mapPropertyDtoToProperty } from "../lib/properties/mappers";
 
@@ -24,17 +23,16 @@ export function DealsBootstrapProvider({ children }: { children: ReactNode }) {
   const lastProcessedDealIdsRef = useRef<string>("");
 
   useEffect(() => {
-    if (!isAuthenticated || !user?.current_company_id) {
-      setLeads([]);
-      setProperties([]);
-    }
-  }, [isAuthenticated, setLeads, setProperties, user?.current_company_id]);
-
-  useEffect(() => {
     if (!isAuthenticated || !user?.current_company_id || permissionsLoading) return;
     if (!can("deals:read")) return;
 
-    const dealIds = Array.isArray(dealDTOs) ? dealDTOs.map((d) => d.id).join(",") : "";
+    const dealIds = Array.isArray(dealDTOs)
+      ? dealDTOs
+          .map((d) => d.id)
+          .slice()
+          .sort()
+          .join(",")
+      : "";
     if (dealIds === lastProcessedDealIdsRef.current) return;
     lastProcessedDealIdsRef.current = dealIds;
 
@@ -57,8 +55,10 @@ export function DealsBootstrapProvider({ children }: { children: ReactNode }) {
         const fetchedProperties: Property[] = [];
         for (const id of missingPropertyIds) {
           try {
-            const res = await propertyService.getById(id);
-            const dto = unwrapApiData<PropertyDTO>(res);
+            const dto = await queryClient.fetchQuery({
+              queryKey: propertyQueryKey(id),
+              queryFn: () => fetchProperty(id),
+            });
             if (dto?.id) fetchedProperties.push(mapPropertyDtoToProperty(dto));
           } catch (e) {
             notifyApiError(e, { context: "Carregar imóvel relacionado", silent: true });
@@ -115,4 +115,3 @@ export function DealsBootstrapProvider({ children }: { children: ReactNode }) {
 
   return children;
 }
-

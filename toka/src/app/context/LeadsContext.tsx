@@ -165,6 +165,18 @@ export function LeadsProvider({ children }: { children: ReactNode }) {
   }, [clearPendingRefresh, queryClient, user?.current_company_id]);
 
   useEffect(() => {
+    if (isAuthenticated) return;
+    setLeads([]);
+    setIsRouletteEnabledState(true);
+    setActiveRouletteAgentsState([]);
+    for (const [leadId] of pendingLeadRefreshes.current.entries()) {
+      clearPendingRefresh(leadId);
+    }
+    queryClient.removeQueries({ queryKey: ["leads"] });
+    queryClient.removeQueries({ queryKey: ["lead"] });
+  }, [clearPendingRefresh, isAuthenticated, queryClient]);
+
+  useEffect(() => {
     if (!isAuthenticated || permissionsLoading) return;
     const prevConnected = { current: wsManager.getIsConnected() };
     const id = wsManager.subscribeStatus((connected) => {
