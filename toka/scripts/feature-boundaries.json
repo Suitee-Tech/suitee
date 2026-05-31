@@ -1,0 +1,4 @@
+{
+  "enforced_features": ["esteira"],
+  "forbidden_roots": ["app"]
+}
