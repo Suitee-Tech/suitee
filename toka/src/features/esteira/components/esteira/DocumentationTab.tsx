@@ -4,7 +4,7 @@ import { clsx } from "clsx";
 import { toast } from "sonner";
 import { ExpandableSidePanel } from "../../../../shared/components/ExpandableSidePanel";
 import { Button } from "../../../../shared/ui/button";
-import { PartyChecklistSection } from "../../../../app/components/PartyChecklistSection";
+import { PartyChecklistSection } from "../../../../shared/components/PartyChecklistSection";
 import { ConfirmDialog } from "../../../../shared/components/ConfirmDialog";
 import { DocumentViewerDialog } from "../../../../shared/components/DocumentViewerDialog";
 import { SignedDocumentsSection } from "../../../../shared/components/signature/SignedDocumentsSection";

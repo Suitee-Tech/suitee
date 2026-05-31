@@ -7,7 +7,7 @@ import { Charge, chargeService } from "../../../../shared/services/charge.servic
 import { Button } from "../../../../shared/ui/button";
 import { formatMoneyBR } from "../../../../shared/utils/format";
 import { FinancialPreviewCard } from "./FinancialPreviewCard";
-import { MarkPaidModal } from "../../../../app/components/MarkPaidModal";
+import { MarkPaidModal } from "../../../../shared/components/MarkPaidModal";
 import { NovaCobrancaModal } from "../../../../app/components/NovaCobrancaModal";
 import { useContractsContext } from "../../../../app/context/ContractsContext";
 

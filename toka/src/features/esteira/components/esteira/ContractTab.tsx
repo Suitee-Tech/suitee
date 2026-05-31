@@ -23,7 +23,7 @@ import { SigningGroupBadge } from "../../../../shared/components/signature/Signi
 import { useWsSubscription } from "../../../../shared/ws/useWsSubscription";
 import { rentalChargeConfigService } from "../../../../shared/services/rentalChargeConfig.service";
 import { saleBillingPlanService, SaleBillingPlanDraft } from "../../../../shared/services/saleBillingPlan.service";
-import { BillingPlanWizard } from "../../../../app/components/BillingPlanWizard";
+import { BillingPlanWizard } from "../../../../shared/components/BillingPlanWizard";
 import { propertyService, PropertyDTO } from "../../../../shared/services/property.service";
 import { brokerService, BrokerDTO } from "../../../../shared/services/broker.service";
 import { templateService, ContractTemplate } from "../../../../shared/services/template.service";

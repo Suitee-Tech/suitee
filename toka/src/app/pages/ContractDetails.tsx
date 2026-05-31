@@ -57,7 +57,7 @@ import {
  AmendContractModal,
 } from "../components/ContractLifecycleModals";
 import { ContractRentalTab } from "../components/ContractRentalTab";
-import { BillingPlanWizard } from "../components/BillingPlanWizard";
+import { BillingPlanWizard } from "../../shared/components/BillingPlanWizard";
 
 export function ContractDetails() {
  const { id } = useParams<{ id: string }>();
