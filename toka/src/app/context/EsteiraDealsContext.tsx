@@ -1,15 +1,9 @@
-import { createContext, useContext, useMemo, type ReactNode } from "react";
+import { useMemo } from "react";
 import type { Lead, Property } from "../data";
 import { useDealsContext } from "./DealsContext";
 import { useLeadsContext } from "./LeadsContext";
 import { usePropertiesContext } from "./PropertiesContext";
 import type { DealStage, EsteiraDeal } from "../types/esteiraDeal";
-
-type EsteiraDealsContextValue = {
-  deals: EsteiraDeal[];
-};
-
-const EsteiraDealsContext = createContext<EsteiraDealsContextValue | null>(null);
 
 const dealStatusReverseMap: Record<string, DealStage> = {
   NEGOTIATION: "Em Negociação",
@@ -71,17 +65,4 @@ function useEsteiraDealsData(): EsteiraDeal[] {
 export function useEsteiraDeals(): { deals: EsteiraDeal[] } {
   const deals = useEsteiraDealsData();
   return useMemo(() => ({ deals }), [deals]);
-}
-
-export function EsteiraDealsProvider({ children }: { children: ReactNode }) {
-  const deals = useEsteiraDealsData();
-
-  const value = useMemo<EsteiraDealsContextValue>(() => ({ deals }), [deals]);
-  return <EsteiraDealsContext.Provider value={value}>{children}</EsteiraDealsContext.Provider>;
-}
-
-export function useEsteiraDealsContext() {
-  const ctx = useContext(EsteiraDealsContext);
-  if (!ctx) throw new Error("useEsteiraDealsContext must be used within EsteiraDealsProvider");
-  return ctx;
 }
