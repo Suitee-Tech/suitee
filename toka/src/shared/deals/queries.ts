@@ -1,5 +1,5 @@
-import { dealService, type DealAuditLogEntry, type DealDTO } from "../../app/services/deal.service";
-import { unwrapApiData } from "../../app/services/api";
+import { dealService, type DealAuditLogEntry, type DealDTO } from "../services/deal.service";
+import { unwrapApiData } from "../services/api";
 
 export const dealsListQueryKey = (limit = 100, offset = 0) => ["deals", limit, offset] as const;
 export const dealQueryKey = (id: string) => ["deal", id] as const;
@@ -19,4 +19,3 @@ export const fetchDealAuditLog = async (id: string, limit = 100): Promise<DealAu
   const res = await dealService.getAuditLog(id, limit);
   return unwrapApiData<DealAuditLogEntry[]>(res);
 };
-

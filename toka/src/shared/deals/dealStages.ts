@@ -1,6 +1,6 @@
 import type { LucideIcon } from "lucide-react";
 import { ArrowRightLeft, CheckCircle2, FileCheck, PenTool, UploadCloud, XCircle } from "lucide-react";
-import type { DealStatus } from "../../app/services/deal.service";
+import type { DealStatus } from "../services/deal.service";
 
 export const MAIN_STAGES: readonly DealStatus[] = [
   "NEGOTIATION",
@@ -101,4 +101,3 @@ export function getStageMetaByLabel(label: string): StageMeta | undefined {
 
 export const MAIN_STAGE_METAS: readonly StageMeta[] = MAIN_STAGES.map(getStageMeta);
 export const ALL_STAGE_METAS: readonly StageMeta[] = [...MAIN_STAGE_METAS, STAGE_META.CANCELLED];
-

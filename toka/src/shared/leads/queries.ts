@@ -1,4 +1,4 @@
-import { leadService, type ApiLead } from "../../app/services/lead.service";
+import { leadService, type ApiLead } from "../services/lead.service";
 
 export type LeadsListParams = {
   limit?: number;
@@ -38,4 +38,3 @@ export const fetchLeadsList = async (params: LeadsListParams = {}): Promise<Lead
 export const fetchLead = async (id: string): Promise<ApiLead> => {
   return leadService.getById(id);
 };
-
