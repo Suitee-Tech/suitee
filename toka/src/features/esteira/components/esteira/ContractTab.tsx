@@ -12,8 +12,8 @@ import { useDealContractMutationsContext } from "../../../../app/context/DealCon
 import { useDealChecklistsContext } from "../../../../app/context/DealChecklistsContext";
 import { dealService, DealDTO, Proposal } from "../../../../shared/services/deal.service";
 import { leadService, ApiLead } from "../../../../shared/services/lead.service";
-import { contractService } from "../../../../app/services/contract.service";
-import { signatureService } from "../../../../app/services/signature.service";
+import { contractService } from "../../../../shared/services/contract.service";
+import { signatureService } from "../../../../shared/services/signature.service";
 import type { SignatureEnvelope, SignatureEnvelopeSigner } from "../../../../app/types";
 import { SignatureStatusBadge } from "../../../../app/components/signature/SignatureStatusBadge";
 import { SignedDocumentsSection } from "../../../../app/components/signature/SignedDocumentsSection";
