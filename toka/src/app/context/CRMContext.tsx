@@ -31,8 +31,6 @@ import { type AddProposalDTO, type AddSignerDTO, type CreateDealDTO, type Create
 import { keyService, Key, CreateKeyDTO } from "../services/key.service";
 import { inspectionService, Inspection, CreateInspectionDTO, UpdateInspectionDTO } from "../services/inspection.service";
 
-import { contractService } from "../services/contract.service";
-import { Contract, ContractStatus, CreateContractRequest } from "../types";
 import { useWsSubscription } from "../hooks/useWsSubscription";
 import { fetchLead, leadQueryKey } from "../queries/leads";
 import { dealQueryKey, dealsListQueryKey } from "../queries/deals";
@@ -165,8 +163,6 @@ function CRMProviderInner({ children }: { children: ReactNode }) {
   setPartyPrimary: setPartyPrimaryDTO,
   updateParty: updatePartyDTO,
  } = useDealsContext();
-
- const [contracts, setContracts] = useState<Contract[]>([]);
  // `deals` is derived from `dealDTOs` so the Esteira always reflects the
  // canonical React Query cache (mutations + WS invalidations both target it).
  // Previously kept as a separate useState; that caused drift when other paths
@@ -195,7 +191,6 @@ function CRMProviderInner({ children }: { children: ReactNode }) {
       setIsTicketsLoading(false);
       setTicketsError(null);
       setAgents([]);
-      setContracts([]);
       setKeys([]);
       setInspections([]);
 
@@ -213,7 +208,6 @@ function CRMProviderInner({ children }: { children: ReactNode }) {
           // Batch 2: Secondary data
           if (can('rentals:inspect')) await fetchTickets();
           if (can('brokers:read')) await fetchBrokers();
-          if (can('contracts:read')) await fetchContracts();
           
           if (!isMounted) return;
           await new Promise(resolve => setTimeout(resolve, 100));
@@ -236,7 +230,6 @@ function CRMProviderInner({ children }: { children: ReactNode }) {
  setIsTicketsLoading(false);
  setTicketsError(null);
  setAgents([]);
- setContracts([]);
  setKeys([]);
     setInspections([]);
     }
@@ -377,20 +370,6 @@ function CRMProviderInner({ children }: { children: ReactNode }) {
  console.error("Erro ao buscar deals:", error);
  }
  }, [fetchDealDTOs, leads, properties, queryClient, setLeads, setProperties]);
-
- const fetchContracts = useCallback(async () => {
- try {
- const apiContracts = await contractService.getAll();
- if (Array.isArray(apiContracts)) {
- setContracts(apiContracts);
- } else {
- setContracts([]);
- }
- } catch (error) {
- console.error("Erro ao buscar contratos:", error);
- setContracts([]);
- }
- }, []);
 
  /**
   * Carrega a lista de corretores em 3 estágios, projetada para minimizar o tempo até
@@ -553,26 +532,6 @@ function CRMProviderInner({ children }: { children: ReactNode }) {
    }
  };
 
- const createContract = useCallback(async (contractData: CreateContractRequest) => {
- try {
- const newApiContract = await contractService.create(contractData);
- setContracts(prev => [...prev, newApiContract]);
-
- // Update property status
- if (contractData.property_id) {
- updatePropertyStatus(
- contractData.property_id,
- contractData.type === 'venda' || contractData.type === 'SALE' ? 'Vendido' : 'Alugado'
- );
- }
-
- toast.success("Contrato criado com sucesso!");
- } catch (error) {
- console.error("Erro ao criar contrato:", error);
- toast.error("Erro ao criar contrato.");
- }
- }, [updatePropertyStatus]);
-
  const addDeal = useCallback(async (deal: Omit<EsteiraDeal, 'id' | 'date'> & { parties?: CreatePartyDTO[] }) => {
  // Find IDs (try by ID first, then by Name/Title for backward compatibility)
  const property = properties.find(p => p.id === deal.property || p.title === deal.property);
@@ -716,48 +675,6 @@ function CRMProviderInner({ children }: { children: ReactNode }) {
    toast.error("Erro ao remover negócio.");
   }
  }, [deleteDealDTO]);
-
- const createContractFromDeal = useCallback(async (dealId: string, data: any) => {
-  try {
-   const deal = await fetchDealById(dealId);
-   if (!deal) throw new Error("Deal not found");
-
-   const signers = deal.signers || [];
-
-   const contractData = data || {
-    deal_id: dealId,
-    type: deal.type === 'SALE' ? 'venda' : 'locacao',
-    signatories: signers.map((s: any) => ({
-     id: s.id,
-     name: s.name,
-     email: s.email,
-     role: s.role.toLowerCase(),
-     status: 'PENDING'
-    })),
-    content: `Contrato de ${deal.type === 'SALE' ? 'Venda e Compra' : 'Locação'} referente ao imóvel...`,
-    start_date: new Date().toISOString(),
-    status: 'ACTIVE'
-   };
-
-   const newApiContract = await contractService.create(contractData as any);
-   setContracts(prev => [...prev, newApiContract]);
-
-   await moveDeal(dealId, 'Concluído');
-
-   if (deal.property_id) {
-    updatePropertyStatus(
-     deal.property_id,
-     deal.type === 'SALE' ? 'Vendido' : 'Alugado'
-    );
-   }
-
-   toast.success("Contrato gerado com sucesso! Financeiro será gerado automaticamente ao assinar.");
-   return newApiContract;
-  } catch (error) {
-   console.error("Erro ao gerar contrato:", error);
-   toast.error("Erro ao gerar contrato.");
-  }
- }, [fetchDealById, moveDeal, updatePropertyStatus]);
 
  const addProposal = useCallback(async (dealId: string, proposal: AddProposalDTO) => {
  try {
@@ -1053,7 +970,7 @@ function CRMProviderInner({ children }: { children: ReactNode }) {
  return (
   <AgentsProvider agents={agents} refreshBrokers={fetchBrokers}>
    <DealChecklistsProvider>
-    <ContractsProvider contracts={contracts} setContracts={setContracts} refreshContracts={fetchContracts}>
+    <ContractsProvider>
      <FinanceProvider>
       <CalendarProvider>
        <MaintenanceProvider
@@ -1079,7 +996,7 @@ function CRMProviderInner({ children }: { children: ReactNode }) {
          >
           <DocumentsProvider>
            <EsteiraDealPipelineProvider moveDeal={moveDeal} deleteDeal={deleteDeal}>
-            <DealContractMutationsProvider createContractFromDeal={createContractFromDeal}>
+            <DealContractMutationsProvider>
              <EsteiraDealMutationsProvider addDeal={addDeal} updateDeal={updateDeal}>
               <EsteiraDealsProvider deals={deals}>
                {children}
