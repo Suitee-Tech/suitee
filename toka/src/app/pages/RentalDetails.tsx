@@ -40,7 +40,8 @@ import { transferService } from "../services/transfer.service";
 import type { UtilityAccount, UtilityAccountType } from "../services/utilityAccount.service";
 import type { ReminderRule } from "../services/reminderRule.service";
 import { unwrapApiData } from "../services/api";
-import { useCRM } from "../context/CRMContext";
+import { useLeadsContext } from "../context/LeadsContext";
+import { usePropertiesContext } from "../context/PropertiesContext";
 import {
   useUtilityAccountsQuery,
   useDeleteUtilityAccountMutation,
@@ -78,7 +79,8 @@ import { formatCurrencyBRL, formatCurrencyBRL0 } from "../utils/format";
 export function RentalDetails() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
-  const { leads, properties } = useCRM();
+  const { leads } = useLeadsContext();
+  const { properties } = usePropertiesContext();
   const { can } = usePermissionsContext();
 
   const [utilityModalOpen, setUtilityModalOpen] = useState(false);
