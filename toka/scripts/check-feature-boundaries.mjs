@@ -9,14 +9,16 @@ async function readConfig() {
   try {
     const raw = await readFile(CONFIG_PATH, "utf8");
     const parsed = JSON.parse(raw);
+    const enforcedPaths = Array.isArray(parsed?.enforced_paths) ? parsed.enforced_paths.filter(Boolean) : [];
     const enforced = Array.isArray(parsed?.enforced_features) ? parsed.enforced_features.filter(Boolean) : [];
     const forbidden = Array.isArray(parsed?.forbidden_roots) ? parsed.forbidden_roots.filter(Boolean) : [];
     return {
+      enforced_paths: enforcedPaths,
       enforced_features: enforced.length > 0 ? enforced : ["esteira"],
       forbidden_roots: forbidden.length > 0 ? forbidden : ["app"],
     };
   } catch {
-    return { enforced_features: ["esteira"], forbidden_roots: ["app"] };
+    return { enforced_paths: [], enforced_features: ["esteira"], forbidden_roots: ["app"] };
   }
 }
 
@@ -75,12 +77,21 @@ const forbiddenRoots = config.forbidden_roots;
 
 const args = new Set(process.argv.slice(2));
 const enforcedFeatures = args.has("--all") ? await listFeatureDirs() : config.enforced_features;
+const enforcedPaths = (() => {
+  if (args.has("--all")) {
+    return ["src/shared", ...enforcedFeatures.map((f) => path.join("src", "features", f))];
+  }
+  if (Array.isArray(config.enforced_paths) && config.enforced_paths.length > 0) {
+    return config.enforced_paths;
+  }
+  return enforcedFeatures.map((f) => path.join("src", "features", f));
+})();
 
 const failures = [];
 
-for (const feature of enforcedFeatures) {
-  const featureDir = path.join(FEATURES_DIR, feature);
-  const files = await listFiles(featureDir);
+for (const relPath of enforcedPaths) {
+  const targetDir = path.join(ROOT, relPath);
+  const files = await listFiles(targetDir);
   for (const file of files) {
     const content = await readFile(file, "utf8");
     const violations = findViolations(content);
