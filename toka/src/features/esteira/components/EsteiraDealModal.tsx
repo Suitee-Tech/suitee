@@ -6,7 +6,7 @@ import type { DealStage, EsteiraDeal } from "../../../shared/deals/types";
 import { useEsteiraDeals } from "../hooks/useEsteiraDeals";
 import { useAuth } from "../../../app/context/AuthContext";
 import { useDealsContext } from "../../../app/context/DealsContext";
-import { useLeadsContext } from "../../../app/context/LeadsContext";
+import { useLeadsContext } from "../../../shared/context/LeadsContext";
 import { usePropertiesContext } from "../../../shared/context/PropertiesContext";
 import { flags } from "../../../shared/config/flags";
 import { ExpandableSidePanel } from "../../../shared/components/ExpandableSidePanel";
