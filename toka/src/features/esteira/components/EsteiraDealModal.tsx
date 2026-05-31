@@ -9,7 +9,7 @@ import { useDealsContext } from "../../../app/context/DealsContext";
 import { useLeadsContext } from "../../../app/context/LeadsContext";
 import { usePropertiesContext } from "../../../app/context/PropertiesContext";
 import { flags } from "../../../shared/config/flags";
-import { ExpandableSidePanel } from "../../../app/components/ExpandableSidePanel";
+import { ExpandableSidePanel } from "../../../shared/components/ExpandableSidePanel";
 import { Button } from "../../../shared/ui/button";
 import { Checkbox } from "../../../shared/ui/checkbox";
 import { Input } from "../../../shared/ui/input";

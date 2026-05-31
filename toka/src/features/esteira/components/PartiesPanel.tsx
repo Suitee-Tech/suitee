@@ -6,7 +6,7 @@ import { AddPartyDialog } from "../../../app/components/AddPartyDialog";
 import { EditPartyDialog } from "../../../app/components/EditPartyDialog";
 import { PartyRepresentationPanel } from "../../../app/components/PartyRepresentationPanel";
 import { Button } from "../../../shared/ui/button";
-import { ConfirmDialog } from "../../../app/components/ConfirmDialog";
+import { ConfirmDialog } from "../../../shared/components/ConfirmDialog";
 import { Avatar, AvatarFallback } from "../../../shared/ui/avatar";
 import {
   DropdownMenu,
