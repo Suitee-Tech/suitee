@@ -1,7 +1,7 @@
 import { Check, X } from "lucide-react";
 import { clsx } from "clsx";
 import type { DealStatus } from "../../services/deal.service";
-import { MAIN_STAGES, getStageIndex, getStageMeta, isCancelled, type StageMeta } from "../../lib/dealStages";
+import { MAIN_STAGES, getStageIndex, getStageMeta, isCancelled, type StageMeta } from "../../../shared/deals/dealStages";
 
 // Map each accent name to centralized stage tokens. The stage tokens are
 // fixed across tenants — pipeline semantics shouldn't shift with branding.

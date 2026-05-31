@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useForm } from "react-hook-form";
 import { Share2 } from "lucide-react";
 import { toast } from "sonner";
-import type { DealStage, EsteiraDeal } from "../../../app/types/esteiraDeal";
+import type { DealStage, EsteiraDeal } from "../../../shared/deals/types";
 import { useEsteiraDeals } from "../hooks/useEsteiraDeals";
 import { useAuth } from "../../../app/context/AuthContext";
 import { useDealsContext } from "../../../app/context/DealsContext";
@@ -18,7 +18,7 @@ import { Command, CommandEmpty, CommandInput, CommandItem, CommandList } from ".
 import { formatCurrencyBRL0, parseMoneyBR0 } from "../../../app/utils/format";
 import { PropertyPicker } from "../../../app/components/PropertyPicker";
 import { partnershipService, type Partnership } from "../../../app/services/partnership.service";
-import { getStageMetaByLabel } from "../../../app/lib/dealStages";
+import { getStageMetaByLabel } from "../../../shared/deals/dealStages";
 import type { CreateDealDTO, CreatePartyDTO } from "../../../app/services/deal.service";
 
 interface EsteiraDealModalProps {

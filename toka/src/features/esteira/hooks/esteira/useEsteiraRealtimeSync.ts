@@ -5,7 +5,7 @@ import { dealQueryKey, dealsListQueryKey } from "../../../../app/queries/deals";
 import { useWsSubscription } from "../../../../app/hooks/useWsSubscription";
 import type { WSEvent } from "../../../../app/lib/ws/wsManager";
 import { useAuth } from "../../../../app/context/AuthContext";
-import { getStageMeta } from "../../../../app/lib/dealStages";
+import { getStageMeta } from "../../../../shared/deals/dealStages";
 import type { DealStatus } from "../../../../app/services/deal.service";
 
 /**

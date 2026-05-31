@@ -4,7 +4,7 @@ import { toast } from "sonner";
 import { dealQueryKey, dealsListQueryKey } from "../../../app/queries/deals";
 import { useDealsContext } from "../../../app/context/DealsContext";
 import type { DealDTO, DealStatus } from "../../../app/services/deal.service";
-import type { DealStage } from "../../../app/types/esteiraDeal";
+import type { DealStage } from "../../../shared/deals/types";
 
 type EsteiraDealPipelineContextValue = {
   moveDeal: (id: string, toStage: DealStage) => Promise<void>;
