@@ -19,7 +19,7 @@ import {
 import { clsx } from "clsx";
 import { motion, AnimatePresence } from "motion/react";
 import { toast } from "sonner";
-import { useCRM } from "../context/CRMContext";
+import { useFinanceContext } from "../context/FinanceContext";
 import { useFocusMode } from "../context/FocusModeContext";
 import { useIsMobile } from "../components/ui/use-mobile";
 import { Button } from "../components/ui/button";
@@ -46,7 +46,7 @@ type DisplayItem = {
 type ModalState = 'none' | 'procedimento' | 'negociacao' | 'garantia' | 'rescisao' | 'judicial';
 
 export function Inadimplencia() {
- const { collections, addCollectionAction, updateCollection, processDelinquency } = useCRM();
+ const { collections, addCollectionAction, updateCollection, processDelinquency } = useFinanceContext();
  const { focusMode } = useFocusMode();
  const isMobile = useIsMobile();
  const [activeModal, setActiveModal] = useState<ModalState>('none');
