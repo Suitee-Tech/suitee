@@ -1,6 +1,6 @@
 import type { LucideIcon } from "lucide-react";
 import { AlertCircle, CheckCircle2, Clock, File as FileIcon, PenTool, X } from "lucide-react";
-import { t } from "../../app/lib/i18n";
+import { t } from "./i18n";
 import {
   DOCUMENT_CATEGORIES,
   DOCUMENT_STATUSES,
