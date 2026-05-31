@@ -16,7 +16,7 @@ import type { Contract } from "../../../../shared/contracts/types";
 import type { ChecklistRequestedFieldDTO, ChecklistStatsDTO, ChecklistTemplateDTO, DealDTO } from "../../../../shared/services/deal.service";
 import { dealService } from "../../../../shared/services/deal.service";
 import { documentService, type DocumentDTO } from "../../../../shared/services/document.service";
-import { getCategoryMeta, getStatusMeta, normalizeBackendStatus } from "../../../../app/lib/documents";
+import { getCategoryMeta, getStatusMeta, normalizeBackendStatus } from "../../../../shared/lib/documents";
 import { toGatewayUrl, getAccessToken, withGatewayToken } from "../../../../shared/services/api";
 import { useQuery } from "@tanstack/react-query";
 
