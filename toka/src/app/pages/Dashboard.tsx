@@ -26,7 +26,7 @@ import { resolvePropertyDisplay } from "../data";
 import { useLeadsContext } from "../context/LeadsContext";
 import { usePropertiesContext } from "../context/PropertiesContext";
 import { useCalendarContext } from "../context/CalendarContext";
-import { useEsteiraDealsContext } from "../context/EsteiraDealsContext";
+import { useEsteiraDeals } from "../context/EsteiraDealsContext";
 import { leadService } from "../services/lead.service";
 import { dealService } from "../services/deal.service";
 import { brokerService } from "../services/broker.service";
@@ -39,7 +39,7 @@ import { getAvatarThumbUrl } from "../lib/media";
 export function Dashboard() {
  const navigate = useNavigate();
  const { leads } = useLeadsContext();
- const { deals } = useEsteiraDealsContext();
+ const { deals } = useEsteiraDeals();
  const { appointments } = useCalendarContext();
  const { properties } = usePropertiesContext();
  const { user, companies, isLoading } = useAuth();

@@ -55,7 +55,7 @@ import { useContractsContext } from "../context/ContractsContext";
 import { useLeadsContext } from "../context/LeadsContext";
 import { useAgentsContext } from "../context/AgentsContext";
 import { useFinanceContext } from "../context/FinanceContext";
-import { useEsteiraDealsContext } from "../context/EsteiraDealsContext";
+import { useEsteiraDeals } from "../context/EsteiraDealsContext";
 import { useMaintenanceContext } from "../context/MaintenanceContext";
 import { useCalendarContext } from "../context/CalendarContext";
 import { ContractStatus } from "../types";
@@ -195,7 +195,7 @@ export function Reports() {
  const { leads } = useLeadsContext();
  const { agents } = useAgentsContext();
  const { transactions } = useFinanceContext();
- const { deals } = useEsteiraDealsContext();
+ const { deals } = useEsteiraDeals();
  const { tickets } = useMaintenanceContext();
  const { appointments } = useCalendarContext();
 

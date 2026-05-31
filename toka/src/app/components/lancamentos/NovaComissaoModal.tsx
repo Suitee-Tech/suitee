@@ -4,7 +4,7 @@ import { toast } from 'sonner';
 
 import { useAgentsContext } from '../../context/AgentsContext';
 import { useContractsContext } from '../../context/ContractsContext';
-import { useEsteiraDealsContext } from '../../context/EsteiraDealsContext';
+import { useEsteiraDeals } from '../../context/EsteiraDealsContext';
 import {
   commissionService,
   type CommissionSplitInput,
@@ -48,7 +48,7 @@ export function NovaComissaoModal({ onClose, onCreated }: NovaComissaoModalProps
   // deals para o seletor; o contract_id é derivado do contrato vinculado ao
   // deal (quando existir). Fallback: input livre de deal_id quando não há
   // deals carregados (ex.: usuário sem permissão deals:read).
-  const { deals } = useEsteiraDealsContext();
+  const { deals } = useEsteiraDeals();
   const { contracts } = useContractsContext();
   const { agents } = useAgentsContext();
   const hasDeals = deals.length > 0;

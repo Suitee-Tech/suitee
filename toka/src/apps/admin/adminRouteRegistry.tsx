@@ -26,6 +26,7 @@ import { Layout } from "../../app/components/Layout";
 import { RequirePermission } from "../../app/components/RequirePermission";
 import { RouteErrorFallback } from "../../app/components/RouteErrorFallback";
 import { RouteLoading } from "../../app/components/RouteLoading";
+import { EsteiraRouteProviders } from "./EsteiraRouteProviders";
 
 type UserLike = { permission?: string; functional_role?: string } | null | undefined;
 const routeError = <RouteErrorFallback />;
@@ -236,8 +237,17 @@ export function getAdminLayoutRoutes(): RouteObject[] {
         element: r.permissions ? withPermissions(<r.Component />, r.permissions) : <r.Component />,
       };
     }
+    const isEsteiraRoute = r.path === "esteira" || r.path === "esteira/deals/:id";
+    const element = isEsteiraRoute ? (
+      <EsteiraRouteProviders>
+        <r.Component />
+      </EsteiraRouteProviders>
+    ) : (
+      <r.Component />
+    );
+
     if (!r.permissions) return { path: r.path, Component: r.Component, errorElement: routeError };
-    return { path: r.path, errorElement: routeError, element: withPermissions(<r.Component />, r.permissions) };
+    return { path: r.path, errorElement: routeError, element: withPermissions(element, r.permissions) };
   });
 }
 
