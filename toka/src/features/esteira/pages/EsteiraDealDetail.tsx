@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router";
 import { toast } from "sonner";
 import { Loader2 } from "lucide-react";
-import { EsteiraDealDetails } from "../../../app/components/EsteiraDealDetails";
+import { EsteiraDealDetails } from "../components/EsteiraDealDetails";
 import { Button } from "../../../app/components/ui/button";
 import type { DealStage, EsteiraDeal } from "../../../app/types/esteiraDeal";
 import { useEsteiraDeals } from "../../../app/context/EsteiraDealsContext";
