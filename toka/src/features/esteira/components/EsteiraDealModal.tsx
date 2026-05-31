@@ -7,7 +7,7 @@ import { useEsteiraDeals } from "../hooks/useEsteiraDeals";
 import { useAuth } from "../../../app/context/AuthContext";
 import { useDealsContext } from "../../../app/context/DealsContext";
 import { useLeadsContext } from "../../../app/context/LeadsContext";
-import { usePropertiesContext } from "../../../app/context/PropertiesContext";
+import { usePropertiesContext } from "../../../shared/context/PropertiesContext";
 import { flags } from "../../../shared/config/flags";
 import { ExpandableSidePanel } from "../../../shared/components/ExpandableSidePanel";
 import { Button } from "../../../shared/ui/button";

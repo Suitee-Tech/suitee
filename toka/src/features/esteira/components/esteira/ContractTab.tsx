@@ -8,7 +8,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "../../../../shared/ui/p
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList, CommandSeparator } from "../../../../shared/ui/command";
 import { PreviewVariableForm } from "../../../../shared/components/contract-editor/PreviewVariableForm";
 import { useDealsContext } from "../../../../app/context/DealsContext";
-import { useDealContractMutationsContext } from "../../../../app/context/DealContractMutationsContext";
+import { useDealContractMutationsContext } from "../../../../shared/context/DealContractMutationsContext";
 import { useDealChecklistsContext } from "../../../../shared/context/DealChecklistsContext";
 import { dealService, DealDTO, Proposal } from "../../../../shared/services/deal.service";
 import { leadService, ApiLead } from "../../../../shared/services/lead.service";
