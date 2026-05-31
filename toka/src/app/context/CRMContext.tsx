@@ -4,8 +4,6 @@ import { toast } from "sonner";
 import { Property, Lead, LeadStatus } from "../data";
 import { type UpdateLeadDTO } from "../services/lead.service";
 import { propertyService, PropertyDTO } from "../services/property.service";
-import { brokerService, BrokerDTO } from "../services/broker.service";
-import settingsService from "../services/settings.service";
 import { unwrapApiData } from "../services/api";
 import { notifyApiError } from "../services/errorToast";
 import { useAuth } from "./AuthContext";
@@ -28,16 +26,10 @@ import { KeysProvider } from "./KeysContext";
 import { InspectionsProvider } from "./InspectionsContext";
 import { type AddProposalDTO, type AddSignerDTO, type CreateDealDTO, type CreatePartyDTO, type DealDTO, type DealStatus, type PartyRole, type UpdateDueDiligenceDTO, type UpdateSignerDTO } from "../services/deal.service";
 
-import { useWsSubscription } from "../hooks/useWsSubscription";
 import { fetchLead, leadQueryKey } from "../queries/leads";
 import { dealQueryKey, dealsListQueryKey } from "../queries/deals";
 import { mapApiLeadToLead } from "../lib/leads/mappers";
 import { mapPropertyDtoToProperty } from "../lib/properties/mappers";
-import { getAvatarThumbUrl } from "../lib/media";
-import { retry } from "../lib/retry";
-import { readAgentsCache, writeAgentsCache } from "../lib/agentsCache";
-
-import type { Agent } from "../types/agent";
 import type { DealStage, EsteiraDeal } from "../types/esteiraDeal";
 
 export type { Agent } from "../types/agent";
@@ -169,38 +161,15 @@ function CRMProviderInner({ children }: { children: ReactNode }) {
    () => dealDTOs.map((d) => mapDealToEsteiraDeal(d, properties, leads)),
    [dealDTOs, properties, leads],
  );
- const [agents, setAgents] = useState<Agent[]>([]);
  const { can, isLoading: permissionsLoading } = usePermissionsContext();
 
  useEffect(() => {
     let isMounted = true;
     if (isAuthenticated && user?.current_company_id && !permissionsLoading) {
-      // Reset all per-company derived state before refetching so that switching
-      // companies never shows stale data from the previous tenant. Lead/property/
-      // deal collections are owned by their own contexts which clear themselves.
-      // `deals` is derived from DealsContext.dealDTOs and rebuilds automatically.
-      setAgents([]);
-
-      // Execute in batches to prevent overwhelming the API (HTTP 429 Too Many Requests)
       const loadInitialData = async () => {
         try {
           if (!isMounted) return;
-          // Batch 1: Core CRM data
-          if (can('deals:read')) await fetchDeals();
-          
-          if (!isMounted) return;
-          // Wait briefly between batches to allow API rate limits to reset
-          await new Promise(resolve => setTimeout(resolve, 100));
-          
-          // Batch 2: Secondary data
-          if (can('brokers:read')) await fetchBrokers();
-          
-          if (!isMounted) return;
-          await new Promise(resolve => setTimeout(resolve, 100));
-          
-          // Batch 3: Financial and Operational
-          if (can('rentals:inspect')) {
-          }
+          if (can("deals:read")) await fetchDeals();
         } catch (e) {
           console.error("Error loading CRM data batches", e);
         }
@@ -210,56 +179,12 @@ function CRMProviderInner({ children }: { children: ReactNode }) {
     } else {
       setLeads([]);
  setProperties([]);
- setAgents([]);
     }
     
     return () => {
       isMounted = false;
     };
-  }, [isAuthenticated, user?.current_company_id, permissionsLoading]);
-
-  // Revalida a lista de corretores quando a aba volta a ficar visível (padrão SWR-lite).
-  // Cobre o caso em que o usuário edita membros em outra aba (ou em /configuracoes) e volta
-  // para /leads — sem precisar reload manual. Throttle de 30s evita refetch excessivo quando
-  // o usuário fica alternando rapidamente entre janelas.
-  useEffect(() => {
-    if (!isAuthenticated || !user?.current_company_id || permissionsLoading) return;
-    if (!can('brokers:read')) return;
-
-    let lastRefetchAt = Date.now();
-    const MIN_INTERVAL_MS = 30 * 1000;
-
-    const onVisibilityChange = () => {
-      if (typeof document === 'undefined' || document.visibilityState !== 'visible') return;
-      const now = Date.now();
-      if (now - lastRefetchAt < MIN_INTERVAL_MS) return;
-      lastRefetchAt = now;
-      fetchBrokers().catch(() => {
-        // fetchBrokers já trata seus próprios erros — só ignoramos aqui.
-      });
-    };
-
-    document.addEventListener('visibilitychange', onVisibilityChange);
-    window.addEventListener('focus', onVisibilityChange);
-    return () => {
-      document.removeEventListener('visibilitychange', onVisibilityChange);
-      window.removeEventListener('focus', onVisibilityChange);
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isAuthenticated, user?.current_company_id, permissionsLoading, can]);
-
-  // WebSocket: o backend publica `broker_changed` (mapeado de `broker.updated` em toca-comm)
-  // sempre que um corretor é criado/editado/removido. Reagimos chamando `fetchBrokers()`
-  // diretamente — o próprio fetchBrokers já é tolerante a re-entrância (cache + retry) e
-  // bursts curtos são absorvidos pelo navegador. Fecha a janela de inconsistência que
-  // restava entre o revalidate-on-focus (30s).
-  const handleBrokerChanged = useCallback(() => {
-    if (!isAuthenticated || !user?.current_company_id || permissionsLoading) return;
-    if (!can('brokers:read')) return;
-    fetchBrokers().catch(() => {});
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isAuthenticated, user?.current_company_id, permissionsLoading, can]);
-  useWsSubscription('broker_changed', handleBrokerChanged);
+  }, [can, fetchDeals, isAuthenticated, permissionsLoading, setLeads, setProperties, user?.current_company_id]);
 
  const fetchDeals = useCallback(async () => {
  try {
@@ -335,167 +260,6 @@ function CRMProviderInner({ children }: { children: ReactNode }) {
  console.error("Erro ao buscar deals:", error);
  }
  }, [fetchDealDTOs, leads, properties, queryClient, setLeads, setProperties]);
-
- /**
-  * Carrega a lista de corretores em 3 estágios, projetada para minimizar o tempo até
-  * o primeiro pixel útil (avatar do corretor no card) e degradar com graça em caso de
-  * falha parcial:
-  *
-  *   Stage 1 — warm start: hidrata `agents` a partir do sessionStorage (instantâneo).
-  *   Stage 2 — fetch principal: GET /brokers com retry exponencial; substitui o cache.
-  *   Stage 3 — sync com membros: roda em background; um erro aqui NÃO zera os agents.
-  *
-  * A roleta de leads (`assignLead`) e o `LeadAssigneePicker` continuam funcionando
-  * desde que pelo menos o Stage 1 ou Stage 2 tenha populado `agents`.
-  */
- const fetchBrokers = useCallback(async () => {
-   const companyId = user?.current_company_id || user?.companies?.[0]?.id || "";
-
-   // --- Stage 1: warm start a partir do cache (não bloqueia) ---
-   if (companyId) {
-     const cached = readAgentsCache(companyId);
-     if (cached && cached.length > 0) {
-       setAgents(cached);
-     }
-   }
-
-   // --- Stage 2: GET /brokers com retry; é o source-of-truth público ---
-   let brokersData: BrokerDTO[] = [];
-   try {
-     const response = await retry(
-       () => brokerService.getAll(),
-       {
-         attempts: 3,
-         baseDelayMs: 500,
-         onRetry: (attempt, err) => {
-           console.warn(`[brokers] tentativa ${attempt} falhou, retentando...`, err);
-         },
-       },
-     );
-     brokersData = response.data?.data || [];
-
-     const mappedAgents = mapBrokersToAgents(brokersData);
-     setAgents(mappedAgents);
-     if (companyId) writeAgentsCache(companyId, mappedAgents);
-   } catch (error) {
-     // Falha definitiva no /brokers — mantém o cache hidratado (se houver) e segue.
-     console.error("Erro ao buscar corretores após retries:", error);
-     // Se nem cache nem fetch deu certo, agents permanece como estava (provavelmente []).
-     // O LeadAssigneePicker mostra "Sem responsável" mas o assign segue funcionando
-     // (a request PATCH /leads/:id sai independentemente do estado local).
-   }
-
-   // --- Stage 3: sincronização com membros da empresa (fire-and-forget) ---
-   if (!companyId) return;
-   void syncBrokersWithMembers(companyId, brokersData);
- }, [user]);
-
- /** Mapeia BrokerDTO[] para Agent[] já com avatar thumb URL resolvida e dedup. */
- const mapBrokersToAgents = (brokers: BrokerDTO[]): Agent[] => {
-   const filtered = brokers.filter((b) => b.active !== false);
-   const mapped: Agent[] = filtered.map((b) => ({
-     id: b.id,
-     name: b.name,
-     role: b.role,
-     avatar: b.avatar ? getAvatarThumbUrl(b.avatar, 64) : undefined,
-   }));
-   // Deduplica por id ou por nome (cobre o caso de email duplicado em registros antigos).
-   return mapped.filter(
-     (agent, index, self) =>
-       index === self.findIndex((t) => t.id === agent.id || (t.name === agent.name && !!t.name)),
-   );
- };
-
- /**
-  * Stage 3 — Reconcilia a tabela `brokers` do toca-crm com o que o toca-auth conhece como
-  * membros da empresa (criar novos, atualizar role/avatar, marcar removidos). Roda em
-  * background; qualquer erro aqui é logado mas NÃO afeta os `agents` já setados.
-  */
- const syncBrokersWithMembers = async (companyId: string, initialBrokers: BrokerDTO[]) => {
-   try {
-     const members = await settingsService.listCompanyMembers(companyId);
-
-     // Permissões de roleta (best-effort). Usado para futura filtragem por role.
-     try {
-       await settingsService.getPermissions();
-     } catch (e) {
-       console.warn("[brokers] permissões não disponíveis para sync de roleta", e);
-     }
-
-     let needsRefetch = false;
-     // Cada operação rodada com try/catch individual: uma falha não interrompe o resto.
-     for (const m of members) {
-       const existingBroker = initialBrokers.find(
-         (b) => b.id === m.account_id || b.email === m.email,
-       );
-       try {
-         if (existingBroker) {
-           const incomingRole = m.functional_role || m.profile;
-           const expectedActive = m.profile !== 'removed';
-           if (
-             existingBroker.role !== incomingRole ||
-             existingBroker.name !== (m.name || m.email) ||
-             existingBroker.active !== expectedActive ||
-             existingBroker.avatar !== m.avatar_url
-           ) {
-             await brokerService.update(existingBroker.id, {
-               name: m.name || m.email,
-               role: incomingRole,
-               active: expectedActive,
-               avatar: m.avatar_url,
-             });
-             needsRefetch = true;
-           }
-         } else if (m.profile !== 'removed') {
-           await brokerService.create({
-             id: m.account_id,
-             name: m.name || m.email,
-             role: m.functional_role || m.profile || 'corretor',
-             email: m.email,
-             avatar: m.avatar_url,
-             active: true,
-           });
-           needsRefetch = true;
-         }
-       } catch (memberErr) {
-         console.warn(`[brokers] falha ao sincronizar membro ${m.account_id}`, memberErr);
-       }
-     }
-
-     // Marca brokers que não estão mais entre os membros como removidos.
-     for (const b of initialBrokers) {
-       const stillInCompany = members.find(
-         (m) => m.account_id === b.id || m.email === b.email,
-       );
-       if (!stillInCompany && b.active !== false && b.role !== 'removed') {
-         try {
-           await brokerService.update(b.id, { role: 'removed', active: false });
-           needsRefetch = true;
-         } catch {
-           // ignora — sync best-effort
-         }
-       }
-     }
-
-     // Se houve mudanças, refaz o GET /brokers para refletir o estado pós-sync.
-     if (needsRefetch) {
-       try {
-         const newRes = await retry(() => brokerService.getAll(), {
-           attempts: 2,
-           baseDelayMs: 500,
-         });
-         const newBrokersData: BrokerDTO[] = newRes.data?.data || [];
-         const mapped = mapBrokersToAgents(newBrokersData);
-         setAgents(mapped);
-         writeAgentsCache(companyId, mapped);
-       } catch (e) {
-         console.warn("[brokers] refetch pós-sync falhou; mantendo agents anteriores", e);
-       }
-     }
-   } catch (e) {
-     console.warn("[brokers] sync com membros da empresa falhou (silencioso)", e);
-   }
- };
 
  const addDeal = useCallback(async (deal: Omit<EsteiraDeal, 'id' | 'date'> & { parties?: CreatePartyDTO[] }) => {
  // Find IDs (try by ID first, then by Name/Title for backward compatibility)
@@ -783,7 +547,7 @@ function CRMProviderInner({ children }: { children: ReactNode }) {
  }, [updateParty]);
 
  return (
-  <AgentsProvider agents={agents} refreshBrokers={fetchBrokers}>
+  <AgentsProvider>
    <DealChecklistsProvider>
     <ContractsProvider>
      <FinanceProvider>
