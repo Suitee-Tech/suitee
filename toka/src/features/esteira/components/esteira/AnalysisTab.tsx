@@ -3,7 +3,7 @@ import { Briefcase, CheckCircle, CheckCircle2, Clock, ShieldCheck, UserCheck } f
 import { toast } from "sonner";
 import { flags } from "../../../../shared/config/flags";
 import { PartyDueDiligenceCard } from "../../../../shared/components/PartyDueDiligenceCard";
-import { useDealsContext } from "../../../../app/context/DealsContext";
+import { useDealsContext } from "../../../../shared/context/DealsContext";
 import { dealService, DealDTO } from "../../../../shared/services/deal.service";
 import { Button } from "../../../../shared/ui/button";
 import { StatusDot, StatusPill, type StatusTone } from "./PanelPrimitives";

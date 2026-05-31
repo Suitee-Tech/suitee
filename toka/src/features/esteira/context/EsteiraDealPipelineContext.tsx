@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useMemo, type ReactNode } from 
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { dealQueryKey, dealsListQueryKey } from "../../../shared/deals/queries";
-import { useDealsContext } from "../../../app/context/DealsContext";
+import { useDealsContext } from "../../../shared/context/DealsContext";
 import type { DealDTO, DealStatus } from "../../../shared/services/deal.service";
 import type { DealStage } from "../../../shared/deals/types";
 

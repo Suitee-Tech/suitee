@@ -7,7 +7,7 @@ import { toast } from "sonner";
 import { Popover, PopoverContent, PopoverTrigger } from "../../../../shared/ui/popover";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList, CommandSeparator } from "../../../../shared/ui/command";
 import { PreviewVariableForm } from "../../../../shared/components/contract-editor/PreviewVariableForm";
-import { useDealsContext } from "../../../../app/context/DealsContext";
+import { useDealsContext } from "../../../../shared/context/DealsContext";
 import { useDealContractMutationsContext } from "../../../../shared/context/DealContractMutationsContext";
 import { useDealChecklistsContext } from "../../../../shared/context/DealChecklistsContext";
 import { dealService, DealDTO, Proposal } from "../../../../shared/services/deal.service";
