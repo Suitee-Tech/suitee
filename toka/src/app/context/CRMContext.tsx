@@ -240,8 +240,6 @@ interface CRMContextType {
  // Re-fetches the full list so PropertyDetails finds the new id without
  // a hard reload.
  refreshProperties: () => Promise<void>;
- contracts: Contract[];
- setContracts: React.Dispatch<React.SetStateAction<Contract[]>>;
  leads: Lead[];
   setLeads: React.Dispatch<React.SetStateAction<Lead[]>>;
   agents: Agent[];
@@ -254,7 +252,6 @@ interface CRMContextType {
  // Phase 8 fix — retorna a property criada para upload deferred de imagens.
  addProperty: (property: Omit<Property, 'id'>) => Promise<Property | null>;
  updateProperty: (id: string, property: Partial<Property>) => Promise<void>;
- createContract: (data: CreateContractRequest) => Promise<void>;
 
  // Lead Roulette
  isRouletteEnabled: boolean;
@@ -273,14 +270,6 @@ interface CRMContextType {
  reloadTickets: () => Promise<void>;
  addTicket: (ticket: Omit<MaintenanceTicket, 'id' | 'date'>) => void;
  updateTicket: (id: string, updates: Partial<MaintenanceTicket>) => void;
-
- // Documentos
- documents: ContractDocument[];
- addDocument: (doc: CreateDocumentDTO) => Promise<void>;
- updateDocument: (id: string, updates: UpdateDocumentDTO) => Promise<void>;
- deleteDocument: (id: string) => Promise<void>;
- fetchDocumentsByContract: (contractId: string) => Promise<ContractDocument[]>;
- fetchDocuments: () => Promise<void>;
 
  // Appointments / Agenda
  appointments: Appointment[];
@@ -317,8 +306,6 @@ const defaultContextValue: CRMContextType = {
  properties: [],
  setProperties: noop as any,
  refreshProperties: async () => {},
- contracts: [],
- setContracts: noop as any,
  leads: [],
  setLeads: noop as any,
  agents: [],
@@ -330,7 +317,6 @@ const defaultContextValue: CRMContextType = {
  updatePropertyStatus: noop,
  addProperty: async () => null,
  updateProperty: async () => {},
- createContract: async () => { },
  isRouletteEnabled: false,
  setIsRouletteEnabled: async () => {},
  activeRouletteAgents: [],
@@ -345,12 +331,6 @@ const defaultContextValue: CRMContextType = {
  reloadTickets: async () => {},
  addTicket: noop,
  updateTicket: noop,
- documents: [],
- addDocument: async () => { },
- updateDocument: async () => { },
- deleteDocument: async () => { },
- fetchDocumentsByContract: async () => [],
- fetchDocuments: async () => { },
  appointments: [],
  addAppointment: noop,
  updateAppointment: noop,
@@ -2380,8 +2360,6 @@ function CRMProviderInner({ children }: { children: ReactNode }) {
    properties,
    setProperties,
    refreshProperties: fetchProperties,
-   contracts,
-   setContracts,
    leads,
    setLeads,
    agents,
@@ -2391,7 +2369,6 @@ function CRMProviderInner({ children }: { children: ReactNode }) {
    updateTransaction,
    deleteTransaction,
    updatePropertyStatus,
-   createContract,
    addProperty,
    updateProperty,
    isRouletteEnabled,
@@ -2408,12 +2385,6 @@ function CRMProviderInner({ children }: { children: ReactNode }) {
    reloadTickets: fetchTickets,
    addTicket,
    updateTicket,
-   documents,
-   addDocument,
-   updateDocument,
-   deleteDocument,
-   fetchDocumentsByContract,
-   fetchDocuments,
    appointments,
    addAppointment,
    updateAppointment,
@@ -2440,7 +2411,6 @@ function CRMProviderInner({ children }: { children: ReactNode }) {
    addCharge,
    addCollection,
    addCollectionAction,
-   addDocument,
    addLead,
    addTicket,
    addTransaction,
@@ -2452,15 +2422,9 @@ function CRMProviderInner({ children }: { children: ReactNode }) {
    cancelCharge,
    charges,
    collections,
-   contracts,
-   createContract,
    deleteAppointment,
-   deleteDocument,
    deleteTransaction,
-   documents,
    fetchBrokers,
-   fetchDocuments,
-   fetchDocumentsByContract,
    fetchProperties,
    fetchTickets,
    inviteClient,
@@ -2474,7 +2438,6 @@ function CRMProviderInner({ children }: { children: ReactNode }) {
    processTransfer,
    properties,
    setActiveRouletteAgents,
-   setContracts,
    setIsRouletteEnabled,
    setLeads,
    setProperties,
@@ -2485,7 +2448,6 @@ function CRMProviderInner({ children }: { children: ReactNode }) {
    updateAppointment,
    updateCharge,
    updateCollectionFn,
-   updateDocument,
    updateLead,
    updateLeadStatus,
    updateProperty,
