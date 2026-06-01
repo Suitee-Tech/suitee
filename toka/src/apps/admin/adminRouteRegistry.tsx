@@ -18,7 +18,7 @@ const withSuspense = <P extends object>(Component: ComponentType<P>) => {
   };
 };
 
-const DashboardPage = withSuspense(lazy(() => import("../../app/pages/Dashboard").then((m) => ({ default: m.Dashboard }))));
+const DashboardPage = withSuspense(lazy(() => import("./Dashboard").then((m) => ({ default: m.Dashboard }))));
 const LeadsPage = withSuspense(lazy(() => import("../../app/pages/Leads").then((m) => ({ default: m.Leads }))));
 const LeadDetailsPage = withSuspense(lazy(() => import("../../app/pages/LeadDetails").then((m) => ({ default: m.LeadDetails }))));
 const LeadRoulettePage = withSuspense(lazy(() => import("../../app/pages/LeadRoulette").then((m) => ({ default: m.LeadRoulette }))));
