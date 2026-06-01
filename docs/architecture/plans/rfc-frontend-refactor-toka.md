@@ -17,6 +17,40 @@ O frontend `toka` cresceu com acoplamento elevado entre rotas, layout, permissõ
 - `src/app/pages/*` correspondente atua como camada de compatibilidade (stubs/re-exports), mantendo o legado quando necessário.
 - Guardrails verificados: `pnpm -C toka lint` (inclui boundaries) e `pnpm -C toka test` verdes.
 
+### Páginas do admin migradas (30/30)
+- AccessDenied
+- AuditTrail
+- Calendar
+- CaptacoesPage
+- Chamados
+- ContractDetails
+- ContractTemplates
+- Contracts
+- Documents
+- Empresas
+- Finance
+- FinanceDashboard
+- FinancialSettings
+- FiscalReports
+- Inadimplencia
+- LancamentosInbox
+- LeadRoulette
+- Maintenance
+- Messages
+- Notifications
+- Partners
+- Payouts
+- Properties
+- PropertyDetails
+- Regua
+- RentalDetails
+- Rentals
+- Reports
+- Settings
+- Subscription
+
+### Páginas do admin restantes (0)
+
 ## Motivação
 O código atual concentra responsabilidades em poucos pontos:
 
