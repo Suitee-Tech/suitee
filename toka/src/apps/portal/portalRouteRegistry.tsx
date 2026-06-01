@@ -27,7 +27,7 @@ const PortalBuscarPage = withSuspense(lazy(() => import("./pages/PortalBuscar").
 const PortalMessagesPage = withSuspense(lazy(() => import("./pages/PortalMessages").then((m) => ({ default: m.PortalMessages }))));
 const PortalChamadosPage = withSuspense(lazy(() => import("./pages/PortalChamados").then((m) => ({ default: m.PortalChamados }))));
 const PortalProfilePage = withSuspense(lazy(() => import("./pages/PortalProfile").then((m) => ({ default: m.PortalProfile }))));
-const PortalLeadsPage = withSuspense(lazy(() => import("../../app/pages/PortalLeads").then((m) => ({ default: m.PortalLeads }))));
+const PortalLeadsPage = withSuspense(lazy(() => import("./pages/PortalLeads").then((m) => ({ default: m.PortalLeads }))));
 const PortalNotificationsPage = withSuspense(lazy(() => import("./pages/PortalNotifications").then((m) => ({ default: m.PortalNotifications }))));
 const PortalSupportPage = withSuspense(lazy(() => import("../../app/pages/PortalSupport").then((m) => ({ default: m.PortalSupport }))));
 const PortalInformeRendimentosPage = withSuspense(
