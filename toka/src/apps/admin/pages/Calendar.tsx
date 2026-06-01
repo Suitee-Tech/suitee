@@ -1,1 +1,1 @@
-export { Calendar } from "../../../app/pages/Calendar";
+export { Calendar } from "../../../shared/pages/Calendar";
