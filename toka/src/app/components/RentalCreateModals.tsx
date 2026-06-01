@@ -1,3 +1,5 @@
+export { NovaCobrancaModal, NovoRepasseModal } from "../../shared/components/RentalCreateModals";
+
 import React, { useMemo, useState } from "react";
 import { useNavigate } from "react-router";
 import {
@@ -112,7 +114,7 @@ interface NovaCobrancaModalProps {
  onClose: () => void;
 }
 
-export function NovaCobrancaModal({ contract, onClose }: NovaCobrancaModalProps) {
+function NovaCobrancaModalApp({ contract, onClose }: NovaCobrancaModalProps) {
  const { properties } = usePropertiesContext();
  const navigate = useNavigate();
  const createChargeMutation = useCreateChargeMutation();
@@ -785,7 +787,7 @@ interface NovoRepasseModalProps {
  onClose: () => void;
 }
 
-export function NovoRepasseModal({ contract, onClose }: NovoRepasseModalProps) {
+function NovoRepasseModalApp({ contract, onClose }: NovoRepasseModalProps) {
  const { properties } = usePropertiesContext();
  const navigate = useNavigate();
  const createTransferMutation = useCreateTransferMutation();
@@ -1232,3 +1234,6 @@ export function NovoRepasseModal({ contract, onClose }: NovoRepasseModalProps) {
  </ExpandableSidePanel>
  );
 }
+
+void NovaCobrancaModalApp;
+void NovoRepasseModalApp;

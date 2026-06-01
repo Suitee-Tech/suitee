@@ -1,3 +1,5 @@
+export { Rentals } from "../../shared/pages/Rentals";
+
 import React, { useState, useMemo, useRef, useEffect, useDeferredValue } from "react";
 import { Link, useNavigate } from "react-router";
 import { toast } from "sonner";
@@ -159,7 +161,7 @@ const DETAIL_TABS: { id: DetailTab; label: string; icon: React.ReactNode }[] = [
  { id: 'documentos', label: 'Documentos', icon: <FileText className="w-4 h-4" /> },
 ];
 
-export function Rentals() {
+function RentalsApp() {
  const { leads } = useLeadsContext();
  const { properties, fetchProperties } = usePropertiesContext();
  const { transactions, updateTransaction } = useFinanceContext();
@@ -3184,3 +3186,5 @@ export function Rentals() {
  </div>
  );
 }
+
+void RentalsApp;
