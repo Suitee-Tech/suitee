@@ -1,1 +1,1 @@
-export { Partners } from "../../../app/pages/Partners";
+export { Partners } from "../../../shared/pages/Partners";
