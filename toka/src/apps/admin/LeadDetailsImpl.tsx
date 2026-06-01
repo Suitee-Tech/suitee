@@ -47,7 +47,7 @@ import { leadService, ApiLead, LeadPropertyInterest, ClientRole, UpdateLeadDTO }
 import { LeadStatus, Lead, LeadType, LeadSource, resolvePropertyDisplay } from "../../shared/data";
 import { clsx } from "clsx";
 import { useState, useEffect, useMemo, useCallback } from "react";
-import { useAuth } from "../../app/context/AuthContext";
+import { useAuthUser } from "../../shared/context/AuthUserContext";
 import type { EsteiraDeal } from "../../shared/deals/types";
 import { useLeadsContext } from "../../shared/context/LeadsContext";
 import { useAgentsContext } from "../../shared/context/AgentsContext";
@@ -114,7 +114,7 @@ const fmtDate = (d: string) => formatLeadDate(d, "numeric");
 export function LeadDetails() {
   const { id } = useParams();
   const navigate = useNavigate();
-  const { user } = useAuth();
+  const { user } = useAuthUser();
   const { leads, updateLead, updateLeadStatus } = useLeadsContext();
   const { agents } = useAgentsContext();
   const { deals } = useEsteiraDeals();
@@ -697,7 +697,7 @@ export function LeadDetails() {
                                   const agent = agents.find((a) => a.id === lead.agentId);
                                   const agentToDisplay =
                                     agent ||
-                                    (lead.agentId === user?.id
+                                    (lead.agentId === user?.id && user
                                       ? { id: user.id, name: user.fullname || `${user.firstname || ""} ${user.lastname || ""}`.trim() || "Você", role: user.role || "Corretor", avatar: user.avatar_url || "" }
                                       : undefined);
                                   return agentToDisplay ? (
@@ -716,7 +716,7 @@ export function LeadDetails() {
                                     const agent = agents.find((a) => a.id === lead.agentId);
                                     const agentToDisplay =
                                       agent ||
-                                      (lead.agentId === user?.id
+                                      (lead.agentId === user?.id && user
                                         ? { id: user.id, name: user.fullname || `${user.firstname || ""} ${user.lastname || ""}`.trim() || "Você", role: user.role || "Corretor", avatar: user.avatar_url || "" }
                                         : undefined);
                                     return agentToDisplay?.name || "Corretor desconhecido";
@@ -1227,7 +1227,11 @@ function Label({ children }: { children: React.ReactNode }) {
 
 function AgentDisplay({ agentId, agents, user }: { agentId?: string; agents: { id: string; name: string; role: string; avatar?: string }[]; user?: any }) {
   const agent = agents.find((a) => a.id === agentId);
-  const agentToDisplay = agent || (agentId === user?.id ? { id: user.id, name: user.fullname || `${user.firstname || ""} ${user.lastname || ""}`.trim() || "Você", role: user.role || "Corretor", avatar: user.avatar_url || "" } : undefined);
+  const agentToDisplay =
+    agent ||
+    (agentId === user?.id && user
+      ? { id: user.id, name: user.fullname || `${user.firstname || ""} ${user.lastname || ""}`.trim() || "Você", role: user.role || "Corretor", avatar: user.avatar_url || "" }
+      : undefined);
   if (!agentToDisplay) return <div className="text-sm font-medium text-muted-foreground italic">Nao atribuido</div>;
   return (
     <div className="flex items-center gap-3">
