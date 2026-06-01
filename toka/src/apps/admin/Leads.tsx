@@ -673,7 +673,7 @@ function NewLeadPanel({
   const { properties } = usePropertiesContext();
   const { agents } = useAgentsContext();
   const { isRouletteEnabled } = useLeadsContext();
-  const { user } = useAuth();
+  const { user } = useAuthUser();
   const [selectedLeadType, setSelectedLeadType] = useState<LeadType | null>(null);
   const [leadMode, setLeadMode] = useState<"new" | "existing">("new");
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -691,7 +691,7 @@ function NewLeadPanel({
 
   const displayAgents = useMemo(() => {
     const currentAgents = Array.isArray(agents) ? [...agents] : [];
-    if (user && !currentAgents.some((a) => a.id === user.id || (a as any).email === user.email)) {
+    if (user?.id && !currentAgents.some((a) => a.id === user.id || (a as any).email === user.email)) {
       currentAgents.push({
         id: user.id,
         name: user.fullname || `${user.firstname || ""} ${user.lastname || ""}`.trim() || "Você",
@@ -724,9 +724,9 @@ function NewLeadPanel({
       if (isRouletteEnabled && isAdmin) {
         setValue("agentId", "", { shouldDirty: true, shouldValidate: true });
       } else if (!isAdmin) {
-        setValue("agentId", user.id, { shouldDirty: true, shouldValidate: true });
+        setValue("agentId", user.id ?? "", { shouldDirty: true, shouldValidate: true });
       } else {
-        setValue("agentId", user.id, { shouldDirty: true, shouldValidate: true });
+        setValue("agentId", user.id ?? "", { shouldDirty: true, shouldValidate: true });
       }
 
       hasPreSelected.current = true;
@@ -736,7 +736,7 @@ function NewLeadPanel({
   const selectedBrokerId = watch("agentId");
   const selectedBroker =
     displayAgents.find((a) => a.id === selectedBrokerId) ||
-    (user && selectedBrokerId === user.id
+    (user?.id && selectedBrokerId === user.id
       ? {
           id: user.id,
           name: user.fullname || `${user.firstname || ""} ${user.lastname || ""}`.trim() || "Você",
