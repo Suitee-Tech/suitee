@@ -1,1 +1,1 @@
-export { Subscription } from "../../../app/pages/Subscription";
+export { Subscription } from "../../../shared/pages/Subscription";
