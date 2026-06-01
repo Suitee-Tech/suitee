@@ -1,3 +1,5 @@
+export { Documents } from "../../shared/pages/Documents";
+
 import React, { useCallback, useDeferredValue, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router";
 import {
@@ -87,7 +89,7 @@ const DEFAULT_VIEW_PREFS: DocumentsViewPreferences = {
 
 // ── Component ──
 
-export function Documents() {
+function DocumentsApp() {
  const { deleteDocument: deleteDocFromCrm } = useDocumentsContext();
  const { contracts } = useContractsContext();
  const { focusMode } = useFocusMode();
@@ -825,3 +827,5 @@ function mapDtoToDocument(d: DocumentDTO): ContractDocument {
  persistAttemptedAt: d.persist_attempted_at,
  };
 }
+
+void DocumentsApp;

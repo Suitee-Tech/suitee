@@ -1,1 +1,1 @@
-export { Documents } from "../../../app/pages/Documents";
+export { Documents } from "../../../shared/pages/Documents";
