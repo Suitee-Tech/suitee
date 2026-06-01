@@ -1,1 +1,1 @@
-export { CaptacoesPage } from "../../../app/pages/CaptacoesPage";
+export { CaptacoesPage } from "../../../shared/pages/CaptacoesPage";
