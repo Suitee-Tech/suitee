@@ -1,3 +1,5 @@
+export { FiscalReports } from "../../shared/pages/FiscalReports";
+
 import { useState, useEffect, useCallback } from "react";
 import {
  FileText,
@@ -50,7 +52,7 @@ function formatDate(iso: string): string {
 
 import { Can } from "../../lib/permissions/Can";
 
-export function FiscalReports() {
+function FiscalReports() {
  const [deadlines, setDeadlines] = useState<FiscalDeadlineDTO[]>([]);
  const [reportHistory, setReportHistory] = useState<FiscalReportHistoryDTO[]>([]);
  const [dimobStatus, setDimobStatus] = useState<DimobReportDTO | null>(null);
