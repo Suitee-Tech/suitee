@@ -19,12 +19,12 @@ import { Tooltip, TooltipTrigger, TooltipContent, TooltipProvider } from "../../
 import { Button } from "../../shared/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "../../shared/ui/dialog";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList, CommandShortcut } from "../../shared/ui/command";
+import { UserAvatar } from "../../shared/components/UserAvatar";
 import {
   useTheme,
   useAuth,
   useFocusMode,
   CompanyLogo,
-  UserAvatar,
   useGlobalSearch,
   AIChat,
   NotificationBell,
