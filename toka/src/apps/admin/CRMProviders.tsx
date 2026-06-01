@@ -1,10 +1,10 @@
 import type { ReactNode } from "react";
-import { FinanceProvider } from "../../app/context/FinanceContext";
+import { FinanceProvider } from "../../shared/context/FinanceContext";
 import { MaintenanceProvider } from "../../shared/context/MaintenanceContext";
-import { DocumentsProvider } from "../../app/context/DocumentsContext";
+import { DocumentsProvider } from "../../shared/context/DocumentsContext";
 import { AuditLogProvider } from "../../shared/context/AuditLogContext";
 import { KeysProvider } from "../../shared/context/KeysContext";
-import { InspectionsProvider } from "../../app/context/InspectionsContext";
+import { InspectionsProvider } from "../../shared/context/InspectionsContext";
 import { useAuth } from "../../shared/context/AuthContext";
 import { settingsService } from "../../shared/services/settings.service";
 import { AgentsProvider as SharedAgentsProvider } from "../../shared/context/AgentsContext";
