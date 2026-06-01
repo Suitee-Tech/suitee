@@ -1,1 +1,1 @@
-export { Settings } from "../../../app/pages/Settings";
+export { Settings } from "../../../shared/pages/Settings";
