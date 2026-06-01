@@ -19,7 +19,7 @@ const withSuspense = <P extends object>(Component: ComponentType<P>) => {
 };
 
 const PortalLoginPage = withSuspense(lazy(() => import("./pages/PortalLogin").then((m) => ({ default: m.PortalLogin }))));
-const PortalDashboardPage = withSuspense(lazy(() => import("../../app/pages/PortalDashboard").then((m) => ({ default: m.PortalDashboard }))));
+const PortalDashboardPage = withSuspense(lazy(() => import("./pages/PortalDashboard").then((m) => ({ default: m.PortalDashboard }))));
 const PortalDealDetailPage = withSuspense(lazy(() => import("../../app/pages/PortalDealDetail").then((m) => ({ default: m.PortalDealDetail }))));
 const PortalMenuPage = withSuspense(lazy(() => import("./pages/PortalMenu").then((m) => ({ default: m.PortalMenu }))));
 const PortalFinancePage = withSuspense(lazy(() => import("../../app/pages/PortalFinance").then((m) => ({ default: m.PortalFinance }))));
