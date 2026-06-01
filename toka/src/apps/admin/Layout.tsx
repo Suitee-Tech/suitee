@@ -15,20 +15,22 @@ import {
 } from "lucide-react";
 import { useState, useEffect, useCallback } from "react";
 import { clsx } from "clsx";
-import { useTheme } from "../../app/context/ThemeContext";
-import { useAuth } from "../../app/context/AuthContext";
-import { useFocusMode } from "../../app/context/FocusModeContext";
-import { CompanyLogo } from "../../app/components/CompanyLogo";
-import { UserAvatar } from "../../app/components/UserAvatar";
 import { Tooltip, TooltipTrigger, TooltipContent, TooltipProvider } from "../../shared/ui/tooltip";
 import { Button } from "../../shared/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "../../shared/ui/dialog";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList, CommandShortcut } from "../../shared/ui/command";
-import { useGlobalSearch } from "../../app/hooks/useGlobalSearch";
-import { AIChat } from "../../app/components/ai/AIChat";
-import { NotificationBell } from "../../app/components/NotificationBell";
-import { AcceptLeadModal } from "../../app/components/AcceptLeadModal";
-import { TermsAcceptanceModal } from "../../app/components/TermsAcceptanceModal";
+import {
+  useTheme,
+  useAuth,
+  useFocusMode,
+  CompanyLogo,
+  UserAvatar,
+  useGlobalSearch,
+  AIChat,
+  NotificationBell,
+  AcceptLeadModal,
+  TermsAcceptanceModal,
+} from "./appCompat";
 import { usePermissionsContext } from "../../lib/permissions/PermissionsContext";
 import { getVisibleAdminNavGroups } from "../../shared/admin/nav";
 
