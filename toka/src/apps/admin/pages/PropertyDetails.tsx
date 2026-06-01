@@ -1,1 +1,1 @@
-export { PropertyDetails } from "../../../app/pages/PropertyDetails";
+export { PropertyDetails } from "../../../shared/pages/PropertyDetails";
