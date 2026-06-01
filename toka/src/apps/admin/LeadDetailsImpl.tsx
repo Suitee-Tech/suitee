@@ -41,10 +41,10 @@ import {
   Check,
   Wrench,
 } from "lucide-react";
-import { Popover, PopoverContent, PopoverTrigger } from "../../app/components/ui/popover";
-import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "../../app/components/ui/command";
-import { leadService, ApiLead, LeadPropertyInterest, ClientRole, UpdateLeadDTO } from "../../app/services/lead.service";
-import { LeadStatus, Lead, LeadType, LeadSource, resolvePropertyDisplay } from "../../app/data";
+import { Popover, PopoverContent, PopoverTrigger } from "../../shared/ui/popover";
+import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "../../shared/ui/command";
+import { leadService, ApiLead, LeadPropertyInterest, ClientRole, UpdateLeadDTO } from "../../shared/services/lead.service";
+import { LeadStatus, Lead, LeadType, LeadSource, resolvePropertyDisplay } from "../../shared/data";
 import { clsx } from "clsx";
 import { useState, useEffect, useMemo, useCallback } from "react";
 import { useAuth } from "../../app/context/AuthContext";
@@ -59,24 +59,24 @@ import { EsteiraDealModal } from "../../app/components/EsteiraDealModal";
 import { CaptacaoWizard } from "../../app/components/CaptacaoWizard";
 import { SharedBadge } from "../../app/components/SharedBadge";
 import { CounterpartyLancamentosLink } from "../../app/components/lancamentos/CounterpartyLancamentosLink";
-import { EmptyState } from "../../app/components/ui/EmptyState";
+import { EmptyState } from "../../shared/ui/EmptyState";
 import { toast } from "sonner";
-import { ContractStatus } from "../../app/types";
-import { Avatar, AvatarImage, AvatarFallback } from "../../app/components/ui/avatar";
-import { Button } from "../../app/components/ui/button";
+import { ContractStatus } from "../../shared/contracts/types";
+import { Avatar, AvatarImage, AvatarFallback } from "../../shared/ui/avatar";
+import { Button } from "../../shared/ui/button";
 import { ClientContextDrawer } from "../../app/components/ClientContextDrawer";
 import { MatchedPropertiesCard } from "../../app/components/MatchedPropertiesCard";
-import { usePermissionsContext } from "../../lib/permissions/PermissionsContext";
+import { usePermissionsContext } from "../../shared/context/PermissionsContext";
 import { formatPhoneBR, parsePhoneBR } from "../../app/utils/masks";
 import { formatCurrencyBRL0, parseMoneyBR0 } from "../../app/utils/format";
-import { getAvatarThumbUrl } from "../../app/lib/media";
+import { getAvatarThumbUrl } from "../../shared/media";
 import { useQuery } from "@tanstack/react-query";
 import { fetchRentalsList, rentalsListQueryKey } from "../../app/queries/rentals";
 import { chargeService, type Charge } from "../../app/services/charge.service";
 import { maintenanceService, type MaintenanceTicket } from "../../app/services/maintenance.service";
 import { unwrapApiData } from "../../app/services/api";
-import { formatBRL, formatLeadDate } from "../../app/lib/leads/format";
-import { leadStatusLabel } from "../../app/lib/leads/labels";
+import { formatBRL, formatLeadDate } from "../../shared/lib/leads/format";
+import { leadStatusLabel } from "../../shared/lib/leads/labels";
 
 const PIPELINE_STAGES: LeadStatus[] = [
   "Novo",
@@ -1293,4 +1293,3 @@ function DealCard({ deal, properties, roleOfLead, isDuplicate }: { deal: Esteira
     </Link>
   );
 }
-
