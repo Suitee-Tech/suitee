@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef, forwardRef, useImperativeHandle } f
 import { Upload, Phone, Key } from "lucide-react";
 import { toast } from "sonner";
 import { useAuth } from "../../context/AuthContext";
-import { useCRM } from "../../context/CRMContext";
+import { useAgentsContext } from "../../context/AgentsContext";
 import { usePermissionsContext } from "../../../lib/permissions/PermissionsContext";
 import { Button } from "../../components/ui/button";
 import {
@@ -23,7 +23,7 @@ import { SectionCard, SettingsInput, type TabRef } from "./_shared";
 
 export const ProfileTab = forwardRef<TabRef, { onChange: () => void }>(({ onChange }, ref) => {
   const { user, refreshUserData } = useAuth();
-  const { refreshBrokers } = useCRM();
+  const { refreshBrokers } = useAgentsContext();
   const { can } = usePermissionsContext();
   const [profile, setProfile] = useState({
     name: user?.fullname || (user as any)?.name || "",

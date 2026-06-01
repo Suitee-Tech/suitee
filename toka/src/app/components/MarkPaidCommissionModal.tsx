@@ -10,6 +10,8 @@ import {
 } from './ui/dialog';
 import { Button } from './ui/button';
 
+export { MarkPaidCommissionModal } from "../../shared/components/MarkPaidCommissionModal";
+
 interface MarkPaidCommissionPayload {
   proof_url?: string;
   note?: string;
@@ -33,7 +35,7 @@ const isLikelyURL = (s: string) => {
   }
 };
 
-export function MarkPaidCommissionModal({ commissionId, brokerLabel, netAmount, onClose, onSave }: MarkPaidCommissionModalProps) {
+function MarkPaidCommissionModalApp({ commissionId, brokerLabel, netAmount, onClose, onSave }: MarkPaidCommissionModalProps) {
   const [form, setForm] = useState<{ proof_url: string; note: string }>({ proof_url: '', note: '' });
   const [saving, setSaving] = useState(false);
   const [touched, setTouched] = useState<Record<string, boolean>>({});
@@ -129,3 +131,5 @@ export function MarkPaidCommissionModal({ commissionId, brokerLabel, netAmount, 
     </Dialog>
   );
 }
+
+void MarkPaidCommissionModalApp;

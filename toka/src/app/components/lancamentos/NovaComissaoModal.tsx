@@ -2,7 +2,9 @@ import { useMemo, useState, type FormEvent } from 'react';
 import { Briefcase, Plus, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 
-import { useCRM } from '../../context/CRMContext';
+import { useAgentsContext } from '../../context/AgentsContext';
+import { useContractsContext } from '../../context/ContractsContext';
+import { useEsteiraDeals } from '../../context/EsteiraDealsContext';
 import {
   commissionService,
   type CommissionSplitInput,
@@ -16,6 +18,8 @@ import {
   DialogTitle,
 } from '../ui/dialog';
 import { Button } from '../ui/button';
+
+export { NovaComissaoModal } from "../../../shared/components/lancamentos/NovaComissaoModal";
 
 interface NovaComissaoModalProps {
   onClose: () => void;
@@ -41,12 +45,14 @@ const ROLE_OPTIONS: { value: string; label: string }[] = [
 
 const emptyRow = (): SplitRow => ({ broker_id: '', role: 'fechamento', percentage: undefined, amount: undefined });
 
-export function NovaComissaoModal({ onClose, onCreated }: NovaComissaoModalProps) {
+function NovaComissaoModalApp({ onClose, onCreated }: NovaComissaoModalProps) {
   // deals (EsteiraDeal[]) e contracts vêm do CRMContext. Usamos a lista de
   // deals para o seletor; o contract_id é derivado do contrato vinculado ao
   // deal (quando existir). Fallback: input livre de deal_id quando não há
   // deals carregados (ex.: usuário sem permissão deals:read).
-  const { deals, contracts, agents } = useCRM();
+  const { deals } = useEsteiraDeals();
+  const { contracts } = useContractsContext();
+  const { agents } = useAgentsContext();
   const hasDeals = deals.length > 0;
 
   const [dealId, setDealId] = useState('');
@@ -278,3 +284,5 @@ export function NovaComissaoModal({ onClose, onCreated }: NovaComissaoModalProps
     </Dialog>
   );
 }
+
+void NovaComissaoModalApp;

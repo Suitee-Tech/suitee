@@ -1,3 +1,5 @@
+export { Rentals } from "../../shared/pages/Rentals";
+
 import React, { useState, useMemo, useRef, useEffect, useDeferredValue } from "react";
 import { Link, useNavigate } from "react-router";
 import { toast } from "sonner";
@@ -56,7 +58,6 @@ import { motion, AnimatePresence } from "motion/react";
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend } from "recharts";
 import { EmptyState } from "../components/ui/EmptyState";
 import { Button } from "../components/ui/button";
-import { useCRM } from "../context/CRMContext";
 import { Contract, ContractStatus } from "../types";
 import { NovaCobrancaModal, NovoRepasseModal } from "../components/RentalCreateModals";
 import { DocumentsTab } from "../components/DocumentsTab";
@@ -64,6 +65,10 @@ import { AuditTrailPanel } from "../components/AuditTrailPanel";
 import { ExpandableSidePanel } from "../components/ExpandableSidePanel";
 import { useFocusMode } from "../context/FocusModeContext";
 import { useIsMobile } from "../components/ui/use-mobile";
+import { useLeadsContext } from "../context/LeadsContext";
+import { usePropertiesContext } from "../context/PropertiesContext";
+import { useFinanceContext } from "../context/FinanceContext";
+import { useAgentsContext } from "../context/AgentsContext";
 import {
   useContractsListQuery,
   useContractChargesQuery,
@@ -156,8 +161,11 @@ const DETAIL_TABS: { id: DetailTab; label: string; icon: React.ReactNode }[] = [
  { id: 'documentos', label: 'Documentos', icon: <FileText className="w-4 h-4" /> },
 ];
 
-export function Rentals() {
- const { leads, properties, transactions, updateTransaction, agents, refreshProperties } = useCRM();
+function RentalsApp() {
+ const { leads } = useLeadsContext();
+ const { properties, fetchProperties } = usePropertiesContext();
+ const { transactions, updateTransaction } = useFinanceContext();
+ const { agents } = useAgentsContext();
  const { focusMode } = useFocusMode();
  const isMobile = useIsMobile();
  const navigate = useNavigate();
@@ -823,7 +831,7 @@ export function Rentals() {
        const res = await propertyService.getById(selectedContract.property_id);
        const dto = unwrapApiData<PropertyDTO>(res);
        property = mapPropertyDtoToProperty(dto);
-       refreshProperties().catch(() => { /* non-blocking cache sync */ });
+       fetchProperties().catch(() => { /* non-blocking cache sync */ });
      } catch (err) {
        console.warn("charge config: property refetch failed", err);
      }
@@ -3178,3 +3186,5 @@ export function Rentals() {
  </div>
  );
 }
+
+void RentalsApp;

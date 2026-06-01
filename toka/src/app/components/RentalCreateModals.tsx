@@ -1,3 +1,5 @@
+export { NovaCobrancaModal, NovoRepasseModal } from "../../shared/components/RentalCreateModals";
+
 import React, { useMemo, useState } from "react";
 import { useNavigate } from "react-router";
 import {
@@ -20,7 +22,7 @@ import {
 } from "lucide-react";
 import { clsx } from "clsx";
 import { motion, AnimatePresence } from "motion/react";
-import { useCRM } from "../context/CRMContext";
+import { usePropertiesContext } from "../context/PropertiesContext";
 import { Contract } from "../types";
 import { ExpandableSidePanel } from "./ExpandableSidePanel";
 import { formatMoneyBR, parseMoneyBR } from "../utils/format";
@@ -112,8 +114,8 @@ interface NovaCobrancaModalProps {
  onClose: () => void;
 }
 
-export function NovaCobrancaModal({ contract, onClose }: NovaCobrancaModalProps) {
- const { properties } = useCRM();
+function NovaCobrancaModalApp({ contract, onClose }: NovaCobrancaModalProps) {
+ const { properties } = usePropertiesContext();
  const navigate = useNavigate();
  const createChargeMutation = useCreateChargeMutation();
  const [step, setStep] = useState<1 | 2>(1);
@@ -785,8 +787,8 @@ interface NovoRepasseModalProps {
  onClose: () => void;
 }
 
-export function NovoRepasseModal({ contract, onClose }: NovoRepasseModalProps) {
- const { properties } = useCRM();
+function NovoRepasseModalApp({ contract, onClose }: NovoRepasseModalProps) {
+ const { properties } = usePropertiesContext();
  const navigate = useNavigate();
  const createTransferMutation = useCreateTransferMutation();
  const [submitted, setSubmitted] = useState(false);
@@ -1232,3 +1234,6 @@ export function NovoRepasseModal({ contract, onClose }: NovoRepasseModalProps) {
  </ExpandableSidePanel>
  );
 }
+
+void NovaCobrancaModalApp;
+void NovoRepasseModalApp;

@@ -1,0 +1,157 @@
+import { useCallback, type ReactNode } from "react";
+import { CRMProviders } from "./CRMProviders";
+import { FocusModeProvider } from "../../shared/context/FocusModeContext";
+import { AuthProvider, useAuth } from "../../shared/context/AuthContext";
+import { ThemeProvider } from "../../shared/context/ThemeContext";
+import { getCompany } from "../../shared/services/auth.service";
+import { settingsService } from "../../shared/services/settings.service";
+import type { Property } from "../../shared/data";
+import { AuthUserProvider as SharedAuthUserProvider } from "../../shared/context/AuthUserContext";
+import { CurrentUserProvider as SharedCurrentUserProvider } from "../../shared/context/CurrentUserContext";
+import { DealsProvider as SharedDealsProvider } from "../../shared/context/DealsContext";
+import { LeadsProvider as SharedLeadsProvider, useLeadsContext } from "../../shared/context/LeadsContext";
+import { PermissionsProvider as SharedPermissionsProvider, usePermissionsContext } from "../../shared/context/PermissionsContext";
+import { PropertiesProvider as SharedPropertiesProvider } from "../../shared/context/PropertiesContext";
+import { ViewPreferencesProvider as SharedViewPreferencesProvider } from "../../shared/context/ViewPreferencesContext";
+
+export function AdminProviders({ children }: { children: ReactNode }) {
+  return (
+    <AuthProvider>
+      <ThemeProvider>
+        <AdminProvidersInner>{children}</AdminProvidersInner>
+      </ThemeProvider>
+    </AuthProvider>
+  );
+}
+
+function AdminProvidersInner({ children }: { children: ReactNode }) {
+  const { isAuthenticated, user } = useAuth();
+  const companyId = user?.current_company_id || user?.companies?.[0]?.id;
+
+  return (
+    <SharedAuthUserProvider user={user}>
+      <SharedCurrentUserProvider userId={user?.id}>
+        <SharedPermissionsProvider user={user} getMyPermissions={settingsService.getMyPermissions}>
+          <FocusModeProvider>
+            <SharedViewPreferencesProvider
+              userId={user?.id}
+              remoteClient={{
+                getPreferences: settingsService.getPreferences,
+                updatePreferences: settingsService.updatePreferences,
+              }}
+            >
+              <AdminDomainProviders isAuthenticated={isAuthenticated} companyId={companyId}>
+                <CRMProviders>{children}</CRMProviders>
+              </AdminDomainProviders>
+            </SharedViewPreferencesProvider>
+          </FocusModeProvider>
+        </SharedPermissionsProvider>
+      </SharedCurrentUserProvider>
+    </SharedAuthUserProvider>
+  );
+}
+
+function AdminDomainProviders({
+  children,
+  isAuthenticated,
+  companyId,
+}: {
+  children: ReactNode;
+  isAuthenticated: boolean;
+  companyId?: string;
+}) {
+  const { user } = useAuth();
+  const { can, isLoading: permissionsLoading } = usePermissionsContext();
+
+  const role = (user?.permission ?? user?.role ?? "").toLowerCase();
+
+  const resolveSharedCompanyName = useCallback(async (id: string) => {
+    const company = await getCompany(id);
+    return company.name || "Empresa parceira";
+  }, []);
+
+  const canReadSharedContent = can("shared_content:read");
+  const shouldFetchProperties =
+    can("properties:read") || can("deals:read") || can("deals:write") || canReadSharedContent;
+
+  return (
+    <SharedLeadsProvider
+      isAuthenticated={isAuthenticated}
+      companyId={companyId}
+      userId={user?.id}
+      role={role}
+      permissionsLoading={permissionsLoading}
+      canReadLeads={can("leads:read")}
+      canReadSharedContent={canReadSharedContent}
+      canConfigureRoulette={can("leads:configure_roulette")}
+      resolveSharedCompanyName={resolveSharedCompanyName}
+    >
+      <PropertiesProviderBridge
+        isAuthenticated={isAuthenticated}
+        companyId={companyId}
+        permissionsLoading={permissionsLoading}
+        shouldFetch={shouldFetchProperties}
+        canReadSharedContent={canReadSharedContent}
+        resolveSharedCompanyName={resolveSharedCompanyName}
+      >
+        <SharedDealsProvider
+          isAuthenticated={isAuthenticated}
+          companyId={companyId}
+          permissionsLoading={permissionsLoading}
+          canReadDeals={can("deals:read")}
+        >
+          {children}
+        </SharedDealsProvider>
+      </PropertiesProviderBridge>
+    </SharedLeadsProvider>
+  );
+}
+
+function PropertiesProviderBridge({
+  children,
+  isAuthenticated,
+  companyId,
+  permissionsLoading,
+  shouldFetch,
+  canReadSharedContent,
+  resolveSharedCompanyName,
+}: {
+  children: ReactNode;
+  isAuthenticated: boolean;
+  companyId?: string;
+  permissionsLoading: boolean;
+  shouldFetch: boolean;
+  canReadSharedContent: boolean;
+  resolveSharedCompanyName: (companyId: string) => Promise<string>;
+}) {
+  const { leads, updateLead } = useLeadsContext();
+
+  const onPropertyCreated = useCallback(
+    async (created: Property, draft: Omit<Property, "id">) => {
+      const owners = draft.owners || [];
+      if (owners.length === 0) return;
+
+      for (const owner of owners) {
+        const ownerLead = leads.find((l) => l.id === owner.id);
+        if (ownerLead && ownerLead.property !== created.id) {
+          await updateLead(owner.id, { property: created.id, leadType: "captacao" });
+        }
+      }
+    },
+    [leads, updateLead],
+  );
+
+  return (
+    <SharedPropertiesProvider
+      isAuthenticated={isAuthenticated}
+      companyId={companyId}
+      permissionsLoading={permissionsLoading}
+      shouldFetch={shouldFetch}
+      canReadSharedContent={canReadSharedContent}
+      resolveSharedCompanyName={resolveSharedCompanyName}
+      onPropertyCreated={onPropertyCreated}
+    >
+      {children}
+    </SharedPropertiesProvider>
+  );
+}

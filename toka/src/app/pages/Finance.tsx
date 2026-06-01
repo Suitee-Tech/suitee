@@ -42,7 +42,12 @@ import { motion, AnimatePresence } from "motion/react";
 import { PayoutOrderTable } from "../components/PayoutOrderTable";
 import { ChargeReceiptModal } from "../components/ChargeReceiptModal";
 import { Receipt, MoreHorizontal, Send, XCircle } from "lucide-react";
-import { useCRM, Transaction } from "../context/CRMContext";
+import type { Transaction } from "../types/transaction";
+import { useFinanceContext } from "../context/FinanceContext";
+import { useContractsContext } from "../context/ContractsContext";
+import { useEsteiraDeals } from "../context/EsteiraDealsContext";
+import { usePropertiesContext } from "../context/PropertiesContext";
+import { useLeadsContext } from "../context/LeadsContext";
 import { ContractStatus } from "../types";
 import { formatPropertyAddress } from "../data";
 import { clsx } from "clsx";
@@ -120,14 +125,27 @@ const StatusBadge = ({ status, isVia }: { status: string, isVia?: string }) => {
 };
 
 export function Finance() {
- const { contracts, deals, addTransaction, transactions: contextTransactions, updateTransaction: contextUpdateTx, deleteTransaction,
- charges, overdueCharges, addCharge, markChargePaid, updateCharge, cancelCharge, notifyCharge, properties,
- transfers, addTransfer, approveTransfer, processTransfer,
- // leads: owner_id em PropertyDTO.owners[] é, hoje, um lead.id — o
- // mesmo pattern de resolução usado em PropertyDetails.tsx para
- // traduzir id → nome amigável.
- leads
- } = useCRM();
+ const { contracts } = useContractsContext();
+ const { deals } = useEsteiraDeals();
+ const { properties } = usePropertiesContext();
+ const { leads } = useLeadsContext();
+ const {
+  addTransaction,
+  transactions: contextTransactions,
+  updateTransaction: contextUpdateTx,
+  deleteTransaction,
+  charges,
+  overdueCharges,
+  addCharge,
+  markChargePaid,
+  updateCharge,
+  cancelCharge,
+  notifyCharge,
+  transfers,
+  addTransfer,
+  approveTransfer,
+  processTransfer,
+ } = useFinanceContext();
  const { focusMode } = useFocusMode();
  const navigate = useNavigate();
  // Phase 6 — real-data sources que substituem o hardcoded em participantes:
@@ -3152,6 +3170,7 @@ export function Finance() {
  {showNovaCobranca && (
  <NovaCobrancaModal
  contracts={contracts}
+  properties={properties}
  onClose={() => setShowNovaCobranca(false)}
  onSave={async (data) => {
  await addCharge(data as any);
@@ -3246,6 +3265,7 @@ export function Finance() {
          discount: live.discount,
        }}
        contracts={contracts}
+       properties={properties}
        onClose={() => setEditingChargeId(null)}
        onSave={async (data, id) => {
          // mode='edit' → discriminated union garante data é UpdateChargeDTO

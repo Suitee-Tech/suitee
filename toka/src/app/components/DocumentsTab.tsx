@@ -1,3 +1,5 @@
+export { DocumentsTab } from "../../shared/components/DocumentsTab";
+
 import React, { useState, useMemo, useRef, useEffect, useCallback } from "react";
 import {
  Plus,
@@ -38,13 +40,10 @@ import { clsx } from "clsx";
 import { motion, AnimatePresence } from "motion/react";
 import { toast } from "sonner";
 import {
- useCRM,
- ContractDocument,
- DocumentCategory,
- DocumentStatus,
- DocumentSigner,
- Contract,
-} from "../context/CRMContext";
+  type Contract,
+} from "../types";
+import type { ContractDocument, DocumentCategory, DocumentStatus, DocumentSigner } from "../types/contractDocument";
+import { useDocumentsContext } from "../context/DocumentsContext";
 import { AuditTrailPanel } from "./AuditTrailPanel";
 import { ExpandableSidePanel } from "./ExpandableSidePanel";
 import { Button } from "./ui/button";
@@ -227,8 +226,8 @@ interface DocumentsTabProps {
  contract: Contract;
 }
 
-export function DocumentsTab({ contract }: DocumentsTabProps) {
- const { documents, addDocument, updateDocument, deleteDocument } = useCRM();
+function DocumentsTabApp({ contract }: DocumentsTabProps) {
+ const { documents, addDocument, updateDocument, deleteDocument } = useDocumentsContext();
  const [filter, setFilter] = useState<string>("Todos");
  const [searchTerm, setSearchTerm] = useState("");
  const [showUploadModal, setShowUploadModal] = useState(false);
@@ -1964,3 +1963,5 @@ export function DocumentsTab({ contract }: DocumentsTabProps) {
  </>
  );
 }
+
+void DocumentsTabApp;

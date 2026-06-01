@@ -1,3 +1,5 @@
+export { LeadRoulette } from "../../shared/pages/LeadRoulette";
+
 import React, { useState, useRef, useEffect, useMemo, useCallback } from "react";
 import { brokerService } from "../services/broker.service";
 import { leadService, type QualField, type QualRoutingConfig, type RouletteConfig } from "../services/lead.service";
@@ -36,11 +38,12 @@ import { motion, AnimatePresence } from "motion/react";
 import { DEFAULT_QUAL_FIELDS, QualificationFormBuilder } from "../components/QualificationFormBuilder";
 import { SLARulesConfig } from "../components/SLARulesConfig";
 import { BrokerCapabilitiesPanel } from "../components/BrokerCapabilitiesPanel";
-import { useCRM } from "../context/CRMContext";
+import { useLeadsContext } from "../context/LeadsContext";
+import { useAgentsContext } from "../context/AgentsContext";
+import { usePropertiesContext } from "../context/PropertiesContext";
 import { useFocusMode } from "../context/FocusModeContext";
 import { useWsSubscription } from "../hooks/useWsSubscription";
 import { useWsConnectionState } from "../hooks/useWsConnectionState";
-import settingsService from "../services/settings.service";
 import { RouletteUnassignedAlertDialog } from "../components/RouletteUnassignedAlertDialog";
 import { useRouletteAudit, useRouletteConfig, useRouletteConfigWatcher } from "../hooks/useRouletteConfig";
 import { useCan } from "../../lib/permissions/usePermission";
@@ -85,8 +88,10 @@ const LEAD_STAGES = [
   { value: "LOST", label: "Perdido" },
 ];
 
-export function LeadRoulette() {
-  const { isRouletteEnabled, setIsRouletteEnabled, activeRouletteAgents, setActiveRouletteAgents, leads, agents, refreshBrokers, properties } = useCRM();
+function LeadRouletteApp() {
+  const { isRouletteEnabled, setIsRouletteEnabled, activeRouletteAgents, setActiveRouletteAgents, leads } = useLeadsContext();
+  const { agents, refreshBrokers } = useAgentsContext();
+  const { properties } = usePropertiesContext();
   const { focusMode } = useFocusMode();
   const [activeTab, setActiveTab] = useState<TabState>('aovivo');
   const [configTab, setConfigTab] = useState<'regras' | 'pools'>('regras');
@@ -451,7 +456,7 @@ const [simSeed, setSimSeed] = useState<number>(0);
 
   useEffect(() => {
     refreshBrokers(); // Sync auth users into broker users when visiting the roulette page
-  }, []);
+  }, [refreshBrokers]);
 
   useEffect(() => {
     leadService.getRouletteConfig()
@@ -1995,3 +2000,5 @@ const [simSeed, setSimSeed] = useState<number>(0);
  </div>
  );
 }
+
+void LeadRouletteApp;
