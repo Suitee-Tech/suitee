@@ -1,1 +1,1 @@
-export { ContractDetails } from "../../../app/pages/ContractDetails";
+export { ContractDetails } from "../../../shared/pages/ContractDetails";
