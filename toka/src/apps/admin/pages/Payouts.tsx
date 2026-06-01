@@ -1,1 +1,1 @@
-export { default } from "../../../app/pages/Payouts";
+export { default } from "../../../shared/pages/Payouts";
