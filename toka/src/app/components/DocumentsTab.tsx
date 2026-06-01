@@ -1,3 +1,5 @@
+export { DocumentsTab } from "../../shared/components/DocumentsTab";
+
 import React, { useState, useMemo, useRef, useEffect, useCallback } from "react";
 import {
  Plus,
@@ -224,7 +226,7 @@ interface DocumentsTabProps {
  contract: Contract;
 }
 
-export function DocumentsTab({ contract }: DocumentsTabProps) {
+function DocumentsTabApp({ contract }: DocumentsTabProps) {
  const { documents, addDocument, updateDocument, deleteDocument } = useDocumentsContext();
  const [filter, setFilter] = useState<string>("Todos");
  const [searchTerm, setSearchTerm] = useState("");
@@ -1961,3 +1963,5 @@ export function DocumentsTab({ contract }: DocumentsTabProps) {
  </>
  );
 }
+
+void DocumentsTabApp;
