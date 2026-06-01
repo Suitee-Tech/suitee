@@ -1,3 +1,5 @@
+export { PortalDealDetail } from "../../apps/portal/pages/PortalDealDetail";
+
 import { useEffect, useState, useCallback, useMemo, useRef } from "react";
 import { useParams, useNavigate } from "react-router";
 import { portalService, PortalAppointment, PortalPartyFieldsUpdateRequest, PortalPropertySummary, PortalSignatureView } from "../services/portal.service";
@@ -72,7 +74,7 @@ function getCTA(status: DealStatus): { label: string; description: string } | nu
   }
 }
 
-export function PortalDealDetail() {
+function PortalDealDetailApp() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
 
@@ -564,6 +566,8 @@ export function PortalDealDetail() {
     </div>
   );
 }
+
+void PortalDealDetailApp;
 
 // ── Expanded stage content ──
 
