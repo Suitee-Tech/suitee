@@ -12,7 +12,9 @@ import {
 } from "lucide-react";
 import { motion, AnimatePresence } from "motion/react";
 import { clsx } from "clsx";
-import { useCRM, Transaction } from "../context/CRMContext";
+import type { Transaction } from "../types/transaction";
+import { useContractsContext } from "../context/ContractsContext";
+import { useFinanceContext } from "../context/FinanceContext";
 import { toast } from "sonner";
 import { ExpandableSidePanel } from "./ExpandableSidePanel";
 import { formatMoneyBR, parseMoneyBR } from "../utils/format";
@@ -51,7 +53,8 @@ interface TransactionEditModalProps {
 }
 
 export function TransactionEditModal({ transaction, mode, onClose }: TransactionEditModalProps) {
- const { updateTransaction, contracts } = useCRM();
+ const { updateTransaction } = useFinanceContext();
+ const { contracts } = useContractsContext();
 
  const [description, setDescription] = useState("");
  const [value, setValue] = useState("");

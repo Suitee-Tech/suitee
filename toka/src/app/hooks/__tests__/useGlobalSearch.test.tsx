@@ -3,16 +3,16 @@ import { renderHook, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { useGlobalSearch } from "../useGlobalSearch";
-import type { SearchResult } from "../../api/search";
+import type { SearchResult } from "../../../shared/api/search";
 
-vi.mock("../../api/search", () => ({
+vi.mock("../../../shared/api/search", () => ({
   searchLeads: vi.fn<(q: string) => Promise<SearchResult[]>>(),
   searchProperties: vi.fn<(q: string) => Promise<SearchResult[]>>(),
   searchBrokers: vi.fn<(q: string) => Promise<SearchResult[]>>(),
   searchDeals: vi.fn<(q: string) => Promise<SearchResult[]>>(),
 }));
 
-import * as searchApi from "../../api/search";
+import * as searchApi from "../../../shared/api/search";
 
 const wrapperFactory = () => {
   const client = new QueryClient({

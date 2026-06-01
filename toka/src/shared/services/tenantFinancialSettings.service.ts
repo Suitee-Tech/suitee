@@ -1,0 +1,35 @@
+import api from "./api";
+
+export interface TenantFinancialSettings {
+  tenant_id: string;
+  default_late_fee_pct: number;
+  default_monthly_interest_pct: number;
+  default_due_day: number;
+  default_commission_pct_rent: number;
+  default_commission_pct_sale: number;
+  default_currency: string;
+  payout_proof_required: boolean;
+  abacate_methods_default: string[];
+  updated_by?: string;
+  updated_at: string;
+}
+
+export type UpdateTenantFinancialSettingsInput = Partial<
+  Omit<TenantFinancialSettings, "tenant_id" | "updated_by" | "updated_at">
+>;
+
+class TenantFinancialSettingsService {
+  private readonly baseUrl = "/financial-settings";
+
+  async get(): Promise<TenantFinancialSettings> {
+    const res = await api.get<{ data: TenantFinancialSettings }>(this.baseUrl);
+    return res.data?.data;
+  }
+
+  async update(input: UpdateTenantFinancialSettingsInput): Promise<TenantFinancialSettings> {
+    const res = await api.put<{ data: TenantFinancialSettings }>(this.baseUrl, input);
+    return res.data?.data;
+  }
+}
+
+export const tenantFinancialSettingsService = new TenantFinancialSettingsService();

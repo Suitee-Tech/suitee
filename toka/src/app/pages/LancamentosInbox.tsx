@@ -3,6 +3,8 @@ import { useNavigate, useSearchParams } from "react-router";
 import { AlertTriangle, RefreshCw, Inbox as InboxIcon, X, Plus } from "lucide-react";
 import { toast } from "sonner";
 
+export { LancamentosInbox } from "../../shared/pages/LancamentosInbox";
+
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "../components/ui/tabs";
 import { Button } from "../components/ui/button";
 
@@ -48,7 +50,8 @@ import {
 import { formatCurrencyBRL0 } from "../utils/format";
 import type { ChargeAction } from "../utils/charge";
 import type { CommissionDrawerAction } from "../components/CommissionDetailDrawer";
-import { useCRM } from "../context/CRMContext";
+import { useContractsContext } from "../context/ContractsContext";
+import { usePropertiesContext } from "../context/PropertiesContext";
 import { usePermissionsContext } from "../../lib/permissions/PermissionsContext";
 
 type TabKey = "todos" | LancamentoKind;
@@ -93,10 +96,11 @@ function initialFiltersFromUrl(
   return initial;
 }
 
-export function LancamentosInbox() {
+function LancamentosInboxApp() {
   const navigate = useNavigate();
   const { can } = usePermissionsContext();
-  const { contracts, properties } = useCRM();
+  const { contracts } = useContractsContext();
+  const { properties } = usePropertiesContext();
   const canSeeRoyalties = can("partnerships:read");
   const canWrite = can("finance:write");
 
@@ -462,6 +466,7 @@ export function LancamentosInbox() {
       {createKind === "charge" && (
         <NovaCobrancaModal
           contracts={contracts}
+          properties={properties}
           onClose={closeCreate}
           onSave={async (dto) => {
             await chargeService.create(dto);
@@ -541,6 +546,8 @@ export function LancamentosInbox() {
     </div>
   );
 }
+
+void LancamentosInboxApp;
 
 function extensionColumnFor(tab: TabKey) {
   if (tab === "commission") {

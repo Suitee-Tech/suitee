@@ -1,0 +1,118 @@
+import { useEffect, useState } from "react";
+import { Link } from "react-router";
+import { Loader2, Shield, ExternalLink } from "lucide-react";
+import { toast } from "sonner";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "../ui/dialog";
+import { Button } from "../ui/button";
+import { settingsService, type UserConsent } from "../services/settings.service";
+import { CURRENT_TERMS_VERSION, TERMS_SUMMARY } from "../config/lgpd";
+
+interface TermsAcceptanceModalProps {
+  policyPath: string;
+  onLogout?: () => void | Promise<void>;
+}
+
+export function TermsAcceptanceModal({ policyPath, onLogout }: TermsAcceptanceModalProps) {
+  const [needsAccept, setNeedsAccept] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    settingsService
+      .getPreferences()
+      .then((prefs) => {
+        if (cancelled) return;
+        const accepted = prefs.consent?.terms_version ?? "";
+        if (accepted !== CURRENT_TERMS_VERSION) {
+          setNeedsAccept(true);
+        }
+      })
+      .catch(() => {
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const handleAccept = async () => {
+    setSubmitting(true);
+    try {
+      const consent: Partial<UserConsent> = {
+        terms_version: CURRENT_TERMS_VERSION,
+      };
+      await settingsService.patchPreferences({ consent: consent as UserConsent });
+      setNeedsAccept(false);
+      toast.success("Política aceita. Obrigado.");
+    } catch {
+      toast.error("Não foi possível registrar o aceite. Tente novamente.");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleLogout = async () => {
+    if (onLogout) await onLogout();
+  };
+
+  return (
+    <Dialog open={needsAccept}>
+      <DialogContent
+        className="max-w-md"
+        onPointerDownOutside={(e) => e.preventDefault()}
+        onEscapeKeyDown={(e) => e.preventDefault()}
+      >
+        <DialogHeader>
+          <DialogTitle className="flex items-center gap-2">
+            <Shield className="w-5 h-5 text-primary-600" />
+            Atualização da nossa Política de Privacidade
+          </DialogTitle>
+          <DialogDescription>
+            Atualizamos como tratamos seus dados. Para continuar usando a Suitee, leia o resumo abaixo e aceite a nova
+            versão.
+          </DialogDescription>
+        </DialogHeader>
+
+        <div className="space-y-3">
+          <div className="bg-muted/40 rounded-xl p-3">
+            <p className="text-xs font-bold text-foreground uppercase tracking-wider mb-2">Resumo (TL;DR)</p>
+            <ul className="space-y-1.5">
+              {TERMS_SUMMARY.map((line) => (
+                <li key={line} className="text-sm text-foreground/90 flex gap-2">
+                  <span className="text-primary-600">•</span>
+                  <span>{line}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+
+          <Link
+            to={policyPath}
+            target="_blank"
+            rel="noreferrer"
+            className="inline-flex items-center gap-1 text-sm text-primary-600 hover:text-primary-700"
+          >
+            Ler política completa
+            <ExternalLink className="w-3.5 h-3.5" />
+          </Link>
+
+          <p className="text-[11px] text-muted-foreground border-t border-border pt-3">
+            Ao clicar em <span className="font-bold">"Li e concordo"</span>, você confirma que leu esta política (versão{" "}
+            {CURRENT_TERMS_VERSION}) e aceita as condições. Pode ser revogado a qualquer momento via Meu Perfil → Excluir
+            minha conta.
+          </p>
+        </div>
+
+        <DialogFooter className="flex flex-col sm:flex-row gap-2">
+          {onLogout && (
+            <Button variant="outline" onClick={handleLogout} disabled={submitting}>
+              Sair sem aceitar
+            </Button>
+          )}
+          <Button onClick={handleAccept} disabled={submitting}>
+            {submitting ? <Loader2 className="w-4 h-4 animate-spin" /> : "Li e concordo"}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}

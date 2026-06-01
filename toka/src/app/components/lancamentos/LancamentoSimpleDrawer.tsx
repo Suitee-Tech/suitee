@@ -29,6 +29,9 @@ import type {
   TransferLancamento,
 } from "../../lib/lancamentos/types";
 
+export { LancamentoSimpleDrawer } from "../../../shared/components/lancamentos/LancamentoSimpleDrawer";
+export type { LancamentoSimpleDrawerActions } from "../../../shared/components/lancamentos/LancamentoSimpleDrawer";
+
 // Drawer "simples" para os kinds que ainda não têm drawer especializado
 // (transfer, royalty). Reusa o shell visual de `ChargeDetailDrawer` —
 // header com ID copiável, status pill, body com facts + sections,
@@ -39,7 +42,7 @@ import type {
 // ausentes, o drawer mantém o comportamento "simples" (só Fechar +
 // onNavigate). Mantido minimalista de propósito — o caller decide quais
 // botões habilitar via flags can*.
-export interface LancamentoSimpleDrawerActions {
+interface LancamentoSimpleDrawerActionsApp {
   canApprove?: boolean;
   canProcess?: boolean;
   canDownloadReceipt?: boolean;
@@ -52,7 +55,7 @@ interface LancamentoSimpleDrawerProps {
   lancamento: Lancamento | null;
   onClose: () => void;
   onNavigate?: (l: Lancamento) => void;
-  actions?: LancamentoSimpleDrawerActions;
+  actions?: LancamentoSimpleDrawerActionsApp;
 }
 
 const formatDateTime = (iso?: string) => {
@@ -80,7 +83,7 @@ const KIND_HEADER: Record<
   royalty: { title: "Detalhes do Royalty", icon: Crown },
 };
 
-export function LancamentoSimpleDrawer({
+function LancamentoSimpleDrawerApp({
   lancamento,
   onClose,
   onNavigate,
@@ -150,6 +153,8 @@ export function LancamentoSimpleDrawer({
     </AnimatePresence>
   );
 }
+
+void LancamentoSimpleDrawerApp;
 
 function Header({
   lancamento,
@@ -368,7 +373,7 @@ function Footer({
   lancamento: Lancamento;
   onClose: () => void;
   onNavigate?: (l: Lancamento) => void;
-  actions?: LancamentoSimpleDrawerActions;
+  actions?: LancamentoSimpleDrawerActionsApp;
 }) {
   const hasInlineActions =
     !!actions &&

@@ -17,4 +17,4 @@ Esta pasta concentra documentos de planejamento e especificação (RFCs, anális
 - [media-for-property.md](./media-for-property.md)
 - [img-optimizer.md](./img-optimizer.md)
 - [rental-charge.md](./rental-charge.md)
-
+- [rfc-frontend-refactor-toka.md](./rfc-frontend-refactor-toka.md)

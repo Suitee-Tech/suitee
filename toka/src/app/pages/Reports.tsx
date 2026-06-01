@@ -49,8 +49,15 @@ import {
 import { clsx } from "clsx";
 import { motion, AnimatePresence } from "motion/react";
 import { toast } from "sonner";
-import { useCRM } from "../context/CRMContext";
 import { useFocusMode } from "../context/FocusModeContext";
+import { usePropertiesContext } from "../context/PropertiesContext";
+import { useContractsContext } from "../context/ContractsContext";
+import { useLeadsContext } from "../context/LeadsContext";
+import { useAgentsContext } from "../context/AgentsContext";
+import { useFinanceContext } from "../context/FinanceContext";
+import { useEsteiraDeals } from "../context/EsteiraDealsContext";
+import { useMaintenanceContext } from "../context/MaintenanceContext";
+import { useCalendarContext } from "../context/CalendarContext";
 import { ContractStatus } from "../types";
 import { formatPropertyAddress, resolvePropertyDisplay } from "../data";
 import { ReportKPICard } from "../components/reports/ReportKPICard";
@@ -60,6 +67,8 @@ import { ReportFilters, EMPTY_FILTERS, hasActiveFilters, type ReportFilterState 
 import { DrillDownPanel, type DrillDownData } from "../components/reports/DrillDownPanel";
 import { ComparisonIndicator } from "../components/reports/ComparisonIndicator";
 import { Button } from "../components/ui/button";
+
+export { Reports } from "../../shared/pages/Reports";
 
 // ============================================================
 // TYPES & CONSTANTS
@@ -174,7 +183,7 @@ function pct(v: number): string {
 // MAIN COMPONENT
 // ============================================================
 
-export function Reports() {
+function ReportsApp() {
  const [activeTab, setActiveTab] = useState<ReportTab>("overview");
  const [period, setPeriod] = useState("12m");
  const [showPeriod, setShowPeriod] = useState(false);
@@ -183,7 +192,14 @@ export function Reports() {
  const [drillDown, setDrillDown] = useState<DrillDownData | null>(null);
  const [showComparison, setShowComparison] = useState(false);
 
- const { properties, contracts, leads, agents, transactions, deals, tickets, appointments } = useCRM();
+ const { properties } = usePropertiesContext();
+ const { contracts } = useContractsContext();
+ const { leads } = useLeadsContext();
+ const { agents } = useAgentsContext();
+ const { transactions } = useFinanceContext();
+ const { deals } = useEsteiraDeals();
+ const { tickets } = useMaintenanceContext();
+ const { appointments } = useCalendarContext();
 
  // ---- Filtered data based on interactive filters ----
  const filteredData = useMemo(() => {
@@ -944,6 +960,8 @@ export function Reports() {
  </div>
  );
 }
+
+void ReportsApp;
 
 // ============================================================
 // OVERVIEW TAB

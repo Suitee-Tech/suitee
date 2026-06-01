@@ -1,0 +1,405 @@
+import api, { unwrapApiData } from './api';
+
+// --- User & Profile Types ---
+
+// Per-scope view state set by the UI (e.g. selected viewMode, filter values,
+// sort key). Free-form because each scope owns its own keys.
+export type ViewPreference = Record<string, unknown>;
+
+/**
+ * LGPD-Art.7 consents. Issue #478. Cada timestamp marca quando o
+ * consent foi dado OU revogado pela última vez — auditoria distingue
+ * via before/after no log.
+ */
+export interface UserConsent {
+  marketing_emails: boolean;
+  marketing_emails_at?: string;
+  marketing_sms: boolean;
+  marketing_sms_at?: string;
+  marketing_whatsapp: boolean;
+  marketing_whatsapp_at?: string;
+  /** Versão dos Termos/Política aceita. Empty = nunca aceitou explicitamente. */
+  terms_version?: string;
+  terms_accepted_at?: string;
+}
+
+export interface UserPreferences {
+  id?: string;
+  account_id: string;
+  language: string;
+  timezone: string;
+  date_format: string;
+  session_timeout: number;
+  two_factor_enabled: boolean;
+  focus_mode: boolean;
+  last_company_id?: string;
+  view_preferences?: Record<string, ViewPreference>;
+  /** LGPD consents (#478). */
+  consent?: UserConsent;
+}
+
+export interface UpdateProfileDTO {
+  firstname: string;
+  lastname: string;
+  phone?: string;
+  bio?: string;
+  avatar_url?: string;
+}
+
+export interface ChangePasswordDTO {
+  current_password?: string; // made optional for standard matching if empty
+  new_password?: string;
+}
+
+// --- Company Settings Types ---
+
+export interface CompanyBusinessHours {
+  timezone?: string;
+  windows?: Record<string, { start: string; end: string }>;
+}
+
+export interface CompanySettings {
+  id?: string;
+  tenant_id: string;
+  creci: string;
+  website: string;
+  horarioAbertura: string;
+  horarioFechamento: string;
+  diasOperacao: string[];
+  businessHours?: CompanyBusinessHours;
+  logoPreview?: string;
+  currency: string;
+  autoSave: boolean;
+  compactTables: boolean;
+}
+
+export interface AppearanceSettings {
+  id?: string;
+  tenant_id: string;
+  primaryColor: string;
+  accentColor: string;
+  sidebarStyle: string;
+  theme: string;
+  fontFamily: string;
+  showLogoLogin: boolean;
+  darkModeEnabled: boolean;
+  customDomain: string;
+  domainVerified: boolean;
+  loginTagline: string;
+  emailFooter: string;
+}
+
+export interface Permission {
+  id: string;
+  label: string;
+  module: string;
+  roles: Record<string, boolean>; // Keys will be FunctionalRole
+}
+
+export interface CustomRole {
+  id: string;
+  name: string;
+  baseRole: string;
+  color: string;
+}
+
+export interface RolePermissions {
+  id?: string;
+  tenant_id: string;
+  defaultRole: string;
+  permissions: Permission[];
+  customRoles: CustomRole[];
+}
+
+export interface NotificationChannel {
+  id: string;
+  label: string;
+  email: boolean;
+  whatsapp: boolean;
+  inApp: boolean;
+  category: string;
+}
+
+export interface NotificationSettings {
+  id?: string;
+  tenant_id: string;
+  channels: NotificationChannel[];
+  deliveryFreq: string;
+  quietHoursStart: string;
+  quietHoursEnd: string;
+}
+
+export interface WebhookEndpoint {
+  id?: string;
+  tenant_id?: string;
+  url: string;
+  events: string[];
+  active: boolean;
+  secret?: string;
+  lastTriggered?: string;
+}
+
+export interface APIKey {
+  id?: string;
+  tenant_id?: string;
+  name: string;
+  keyPrefix?: string;
+  scopes: string[];
+  isActive?: boolean;
+  lastUsed?: string;
+  expiresAt?: string;
+}
+
+export interface CreateAPIKeyResponse {
+  api_key: APIKey;
+  raw_key: string;
+}
+
+export interface CompanyMember {
+  account_id: string;
+  name: string;
+  email: string;
+  profile: string;
+  functional_role?: string;
+  status: string;
+  avatar_url?: string;
+}
+
+export interface GroupMember {
+  account_id: string;
+  added_at: string;
+  added_by: string;
+  name: string;
+  email: string;
+  avatar_url: string;
+}
+
+export interface Group {
+  id: string;
+  company_id: string;
+  name: string;
+  description: string;
+  role_id: string;
+  members: GroupMember[];
+  created_by: string;
+  created_at: string;
+  updated_at: string;
+}
+
+// API methods
+export const settingsService = {
+  // User Profile
+  updateProfile: async (data: UpdateProfileDTO): Promise<void> => {
+    await api.put('/settings/profile', data);
+  },
+
+  uploadAvatar: async (file: File): Promise<{ avatar_url: string }> => {
+    const formData = new FormData();
+    formData.append('avatar', file);
+    const res = await api.post('/settings/profile/avatar', formData);
+    return unwrapApiData(res);
+  },
+
+  changePassword: async (data: ChangePasswordDTO): Promise<void> => {
+    await api.post('/settings/change-password', data);
+  },
+
+  // User Preferences
+  getPreferences: async (): Promise<UserPreferences> => {
+    const response = await api.get('/settings/preferences');
+    return unwrapApiData<UserPreferences>(response);
+  },
+
+  updatePreferences: async (data: Partial<UserPreferences>): Promise<void> => {
+    await api.put('/settings/preferences', data);
+  },
+
+  /**
+   * Patch parcial (merge). Use quando você quer mudar 1-2 campos sem
+   * sobrescrever os outros. O backend faz merge por chave; consent é
+   * merge granular (por canal). LGPD #478.
+   */
+  patchPreferences: async (data: Partial<UserPreferences>): Promise<void> => {
+    await api.patch('/settings/preferences', data);
+  },
+
+  /**
+   * LGPD Art. 9 — baixar JSON com todos os dados pessoais que a Suitee
+   * tem sobre o usuário corrente. Issue #475. Side-effect: registra
+   * audit "lgpd.data_export_requested" no backend (demonstrabilidade).
+   */
+  getMyLGPDData: async (): Promise<unknown> => {
+    const res = await api.get('/lgpd/me/data');
+    return unwrapApiData(res);
+  },
+
+  /**
+   * LGPD Art. 18 — solicita esquecimento. Issue #476. Anonimiza PII
+   * em todos os domains registrados (auth.account, crm.lead, etc.).
+   * Irreversível. Backend exige confirm="EXCLUIR MINHA CONTA" no
+   * body — UI deve pedir o usuário digitar literal antes de chamar.
+   *
+   * Após sucesso, o usuário está deslogado de fato (todas as
+   * sessões/tokens param de funcionar quando o auth.account é marcado
+   * inativo). Cabe à UI redirecionar pra tela de login + clear store.
+   */
+  deleteMyAccount: async (confirm: string, reason?: string): Promise<unknown> => {
+    const res = await api.delete('/lgpd/me/account', { data: { confirm, reason } });
+    return unwrapApiData(res);
+  },
+
+  // Company Information (Basic)
+  updateCompanyAccount: async (companyId: string, data: any): Promise<void> => {
+    await api.put(`/companies/${companyId}`, data);
+  },
+
+  createInvitation: async (companyId: string, email: string, role: string): Promise<void> => {
+    await api.post(`/companies/${companyId}/invite`, { email, role });
+  },
+
+  listInvitations: async (companyId: string): Promise<any[]> => {
+    const response = await api.get(`/companies/${companyId}/invitations`);
+    return unwrapApiData<any[]>(response);
+  },
+
+  listCompanyMembers: async (companyId: string): Promise<CompanyMember[]> => {
+    const response = await api.get(`/companies/${companyId}/members`);
+    return unwrapApiData<CompanyMember[]>(response);
+  },
+
+  removeCompanyMember: async (companyId: string, memberId: string): Promise<void> => {
+    await api.delete(`/companies/${companyId}/members/${memberId}`);
+  },
+
+  resendInvitation: async (companyId: string, invitationId: string): Promise<void> => {
+    await api.post(`/companies/${companyId}/invitations/${invitationId}/resend`, {});
+  },
+
+  cancelInvitation: async (companyId: string, invitationId: string): Promise<void> => {
+    await api.post(`/companies/${companyId}/invitations/${invitationId}/cancel`, {});
+  },
+
+  // Groups
+  createGroup: async (companyId: string, data: { name: string; description?: string }): Promise<any> => {
+    const res = await api.post(`/companies/${companyId}/groups`, data);
+    return unwrapApiData(res);
+  },
+
+  listGroups: async (companyId: string): Promise<Group[]> => {
+    const res = await api.get(`/companies/${companyId}/groups`);
+    return unwrapApiData(res);
+  },
+
+  getGroup: async (companyId: string, groupId: string): Promise<Group> => {
+    const res = await api.get(`/companies/${companyId}/groups/${groupId}`);
+    return unwrapApiData(res);
+  },
+
+  updateGroup: async (companyId: string, groupId: string, data: { name: string; description?: string }): Promise<void> => {
+    await api.put(`/companies/${companyId}/groups/${groupId}`, data);
+  },
+
+  deleteGroup: async (companyId: string, groupId: string): Promise<void> => {
+    await api.delete(`/companies/${companyId}/groups/${groupId}`);
+  },
+
+  addGroupMember: async (companyId: string, groupId: string, accountId: string): Promise<void> => {
+    await api.post(`/companies/${companyId}/groups/${groupId}/members`, { account_id: accountId });
+  },
+
+  removeGroupMember: async (companyId: string, groupId: string, accountId: string): Promise<void> => {
+    await api.delete(`/companies/${companyId}/groups/${groupId}/members/${accountId}`);
+  },
+
+  moveMember: async (companyId: string, groupId: string, accountId: string, targetGroupId: string): Promise<void> => {
+    await api.post(`/companies/${companyId}/groups/${groupId}/members/${accountId}/move`, { target_group_id: targetGroupId });
+  },
+
+  // Company Settings
+  getCompanySettings: async (): Promise<CompanySettings> => {
+    const response = await api.get('/company-settings');
+    return unwrapApiData<CompanySettings>(response);
+  },
+
+  updateCompanySettings: async (data: Partial<CompanySettings>): Promise<void> => {
+    await api.put('/company-settings', data);
+  },
+
+  uploadCompanyLogo: async (file: File): Promise<{ logo_url: string }> => {
+    const formData = new FormData();
+    formData.append('logo', file);
+    const res = await api.post('/company-settings/logo', formData);
+    return unwrapApiData(res);
+  },
+
+  // Appearance
+  getAppearance: async (): Promise<AppearanceSettings> => {
+    const response = await api.get('/company-settings/appearance');
+    return unwrapApiData<AppearanceSettings>(response);
+  },
+
+  updateAppearance: async (data: Partial<AppearanceSettings>): Promise<void> => {
+    await api.put('/company-settings/appearance', data);
+  },
+
+  // Permissions
+  getPermissions: async (): Promise<RolePermissions> => {
+    const response = await api.get('/company-settings/permissions');
+    return unwrapApiData<RolePermissions>(response);
+  },
+
+  updatePermissions: async (data: Partial<RolePermissions>): Promise<void> => {
+    await api.put('/company-settings/permissions', data);
+  },
+
+  getMyPermissions: async (): Promise<{ functional_role: string; profile: string; permissions: string[] }> => {
+    const response = await api.get('/me/permissions');
+    return unwrapApiData(response);
+  },
+
+  // Notifications
+  getNotifications: async (): Promise<NotificationSettings> => {
+    const response = await api.get('/company-settings/notifications');
+    return unwrapApiData<NotificationSettings>(response);
+  },
+
+  updateNotifications: async (data: Partial<NotificationSettings>): Promise<void> => {
+    await api.put('/company-settings/notifications', data);
+  },
+
+  // Webhooks
+  listWebhooks: async (): Promise<WebhookEndpoint[]> => {
+    const response = await api.get('/company-settings/webhooks');
+    return unwrapApiData<WebhookEndpoint[]>(response) || [];
+  },
+
+  createWebhook: async (data: WebhookEndpoint): Promise<WebhookEndpoint> => {
+    const response = await api.post('/company-settings/webhooks', data);
+    return unwrapApiData<WebhookEndpoint>(response);
+  },
+
+  updateWebhook: async (id: string, data: Partial<WebhookEndpoint>): Promise<void> => {
+    await api.put(`/company-settings/webhooks/${id}`, data);
+  },
+
+  deleteWebhook: async (id: string): Promise<void> => {
+    await api.delete(`/company-settings/webhooks/${id}`);
+  },
+
+  // API Keys
+  listAPIKeys: async (): Promise<APIKey[]> => {
+    const response = await api.get('/company-settings/api-keys');
+    return unwrapApiData<APIKey[]>(response) || [];
+  },
+
+  createAPIKey: async (data: APIKey): Promise<CreateAPIKeyResponse> => {
+    const response = await api.post('/company-settings/api-keys', data);
+    return unwrapApiData<CreateAPIKeyResponse>(response);
+  },
+
+  revokeAPIKey: async (id: string): Promise<void> => {
+    await api.delete(`/company-settings/api-keys/${id}`);
+  },
+};
+
+export default settingsService;

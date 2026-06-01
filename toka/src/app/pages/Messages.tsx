@@ -1,3 +1,5 @@
+export { Messages } from "../../shared/pages/Messages";
+
 import { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import { useLocation } from "react-router";
 import {
@@ -65,7 +67,8 @@ import { leadService } from "../services/lead.service";
 import { brokerService } from "../services/broker.service";
 import { settingsService, type CompanyMember } from "../services/settings.service";
 import { useAuth } from "../context/AuthContext";
-import { useCRM } from "../context/CRMContext";
+import { useLeadsContext } from "../context/LeadsContext";
+import { useAgentsContext } from "../context/AgentsContext";
 import { toast } from "sonner";
 import { useWsSubscription } from "../hooks/useWsSubscription";
 import { getAccessToken, toGatewayUrl, withGatewayToken } from "../services/api";
@@ -174,9 +177,10 @@ function avatarColor(id: string): string {
 
 // ── Main Component ──
 
-export function Messages() {
+function MessagesApp() {
   const { user } = useAuth();
-  const { leads, agents } = useCRM();
+  const { leads } = useLeadsContext();
+  const { agents } = useAgentsContext();
   const userId = user?.id || "";
 
   const [companyMembers, setCompanyMembers] = useState<CompanyMember[]>([]);
@@ -2630,3 +2634,5 @@ export function Messages() {
     </div>
   );
 }
+
+void MessagesApp;

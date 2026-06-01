@@ -1,3 +1,5 @@
+export { SLARulesConfig } from "../../shared/components/SLARulesConfig";
+
 import { useState, useEffect } from "react";
 import { motion, AnimatePresence } from "motion/react";
 import {
@@ -169,7 +171,7 @@ const normalizeSlaTiers = (input: any): SLATier[] => {
 };
 
 // ─── Component ──────────────────────────────────────────────────
-export function SLARulesConfig() {
+function SLARulesConfigApp() {
  const [distMethod, setDistMethod] = useState<DistMethod>("sequential");
  const [respectSpecialty, setRespectSpecialty] = useState(true);
  const [respectRegion, setRespectRegion] = useState(true);
@@ -944,3 +946,5 @@ export function SLARulesConfig() {
  </div>
  );
 }
+
+void SLARulesConfigApp;

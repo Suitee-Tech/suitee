@@ -26,7 +26,9 @@ import { Button } from "./ui/button";
 import { Charge } from "../services/charge.service";
 import { mapChargeStatus, availableChargeActions, ChargeAction } from "../utils/charge";
 
-export interface ChargeDetailContractInfo {
+export { ChargeDetailDrawer, type ChargeDetailContractInfo } from "../../shared/components/ChargeDetailDrawer";
+
+interface ChargeDetailContractInfoApp {
   id?: string;
   property_title?: string;
   client?: string;
@@ -34,7 +36,7 @@ export interface ChargeDetailContractInfo {
 
 interface ChargeDetailDrawerProps {
   charge: Charge | null;
-  contract?: ChargeDetailContractInfo;
+  contract?: ChargeDetailContractInfoApp;
   // Resolvers opcionais — quando a UI tem CRMContext disponível, evita
   // exibir UUIDs crus na seção "Contraparte".
   ownerLabel?: string;
@@ -110,7 +112,7 @@ const ACTION_META: Record<ChargeAction, { label: string; icon: typeof DollarSign
   receipt: { label: "Recibo", icon: Receipt, variant: "outline" },
 };
 
-export function ChargeDetailDrawer({ charge, contract, ownerLabel, tenantLabel, propertyLabel, onClose, onAction }: ChargeDetailDrawerProps) {
+function ChargeDetailDrawerApp({ charge, contract, ownerLabel, tenantLabel, propertyLabel, onClose, onAction }: ChargeDetailDrawerProps) {
   const [isExpanded, setIsExpanded] = useState(false);
 
   const copyId = () => {
@@ -322,6 +324,8 @@ export function ChargeDetailDrawer({ charge, contract, ownerLabel, tenantLabel, 
     </AnimatePresence>
   );
 }
+
+void ChargeDetailDrawerApp;
 
 function FactCell({
   icon: Icon,

@@ -1,3 +1,5 @@
+export { ContractDetails } from "../../shared/pages/ContractDetails";
+
 import { useParams, useNavigate } from "react-router";
 import { motion, AnimatePresence } from "motion/react";
 import {
@@ -57,9 +59,9 @@ import {
  AmendContractModal,
 } from "../components/ContractLifecycleModals";
 import { ContractRentalTab } from "../components/ContractRentalTab";
-import { BillingPlanWizard } from "../components/BillingPlanWizard";
+import { BillingPlanWizard } from "../../shared/components/BillingPlanWizard";
 
-export function ContractDetails() {
+function ContractDetailsApp() {
  const { id } = useParams<{ id: string }>();
  const navigate = useNavigate();
  const { focusMode } = useFocusMode();
@@ -968,3 +970,5 @@ export function ContractDetails() {
  </div>
  );
 }
+
+void ContractDetailsApp;

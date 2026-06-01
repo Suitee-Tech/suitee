@@ -1,15 +1,12 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import type { AxiosError } from 'axios';
 
-// Mock the api module BEFORE importing the service so the service picks up
-// the stub. The shape returned by api.get must match what the production
-// instance returns (an AxiosResponse-ish object with .data).
-vi.mock('./api', () => ({
+vi.mock('../../shared/services/api', () => ({
   default: { get: vi.fn() },
   unwrapApiData: (r: any) => r?.data?.data ?? r?.data,
 }));
 
-import api from './api';
+import api from '../../shared/services/api';
 import { leadService, type ApiLead } from './lead.service';
 
 const stubLead = (id: string): ApiLead => ({

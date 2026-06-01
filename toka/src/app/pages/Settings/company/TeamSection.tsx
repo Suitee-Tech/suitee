@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Trash2, RefreshCw, Send, Settings2, User, UserPlus } from "lucide-react";
 import { toast } from "sonner";
-import { useCRM } from "../../../context/CRMContext";
+import { useAgentsContext } from "../../../context/AgentsContext";
 import { FUNCTIONAL_ROLES, ROLE_LABELS } from "../../../../lib/permissions/catalog";
 import { Button } from "../../../components/ui/button";
 import {
@@ -25,7 +25,7 @@ interface Props {
 }
 
 export function TeamSection({ companyId, user, teamMembers, invitations, groups, canManageGroupMembers, onReload }: Props) {
-  const { refreshBrokers } = useCRM();
+  const { refreshBrokers } = useAgentsContext();
   const [showInviteModal, setShowInviteModal] = useState(false);
   const [inviteEmail, setInviteEmail] = useState("");
   const [inviteRole, setInviteRole] = useState("corretor");
