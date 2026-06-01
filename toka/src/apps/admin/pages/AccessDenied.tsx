@@ -1,1 +1,1 @@
-export { default } from "../../../app/pages/AccessDenied";
+export { default } from "../../../shared/pages/AccessDenied";
