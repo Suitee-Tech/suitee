@@ -68,6 +68,8 @@ import { DrillDownPanel, type DrillDownData } from "../components/reports/DrillD
 import { ComparisonIndicator } from "../components/reports/ComparisonIndicator";
 import { Button } from "../components/ui/button";
 
+export { Reports } from "../../shared/pages/Reports";
+
 // ============================================================
 // TYPES & CONSTANTS
 // ============================================================
@@ -181,7 +183,7 @@ function pct(v: number): string {
 // MAIN COMPONENT
 // ============================================================
 
-export function Reports() {
+function ReportsApp() {
  const [activeTab, setActiveTab] = useState<ReportTab>("overview");
  const [period, setPeriod] = useState("12m");
  const [showPeriod, setShowPeriod] = useState(false);
@@ -958,6 +960,8 @@ export function Reports() {
  </div>
  );
 }
+
+void ReportsApp;
 
 // ============================================================
 // OVERVIEW TAB

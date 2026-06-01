@@ -1,3 +1,5 @@
+export * from "../../shared/components/ExportReportModal";
+
 import { useState, useMemo } from "react";
 import {
  X,
@@ -24,14 +26,14 @@ import {
 } from "./ui/dialog";
 import { Button } from "./ui/button";
 
-export interface ExportColumn {
+interface ExportColumn {
  key: string;
  label: string;
  align?: "left" | "center" | "right";
  format?: (value: any) => string;
 }
 
-export interface ExportConfig {
+interface ExportConfig {
  title: string;
  subtitle?: string;
  columns: ExportColumn[];
@@ -220,7 +222,7 @@ function generatePDFHTML(config: ExportConfig): string {
 </html>`;
 }
 
-export function ExportReportModal({ config, onClose }: ExportReportModalProps) {
+function ExportReportModalApp({ config, onClose }: ExportReportModalProps) {
  const [format, setFormat] = useState<ExportFormat>("csv");
  const [exporting, setExporting] = useState(false);
  const [exported, setExported] = useState(false);
@@ -663,3 +665,5 @@ export function ExportReportModal({ config, onClose }: ExportReportModalProps) {
  </Dialog>
  );
 }
+
+void ExportReportModalApp;
