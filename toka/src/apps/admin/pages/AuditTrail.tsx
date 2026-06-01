@@ -1,1 +1,1 @@
-export { AuditTrail } from "../../../app/pages/AuditTrail";
+export { AuditTrail } from "../../../shared/pages/AuditTrail";
