@@ -19,6 +19,8 @@ import {
 } from '../ui/dialog';
 import { Button } from '../ui/button';
 
+export { NovaComissaoModal } from "../../../shared/components/lancamentos/NovaComissaoModal";
+
 interface NovaComissaoModalProps {
   onClose: () => void;
   // Disparado após o lote ser criado com sucesso (refetch + toast no caller).
@@ -43,7 +45,7 @@ const ROLE_OPTIONS: { value: string; label: string }[] = [
 
 const emptyRow = (): SplitRow => ({ broker_id: '', role: 'fechamento', percentage: undefined, amount: undefined });
 
-export function NovaComissaoModal({ onClose, onCreated }: NovaComissaoModalProps) {
+function NovaComissaoModalApp({ onClose, onCreated }: NovaComissaoModalProps) {
   // deals (EsteiraDeal[]) e contracts vêm do CRMContext. Usamos a lista de
   // deals para o seletor; o contract_id é derivado do contrato vinculado ao
   // deal (quando existir). Fallback: input livre de deal_id quando não há
@@ -282,3 +284,5 @@ export function NovaComissaoModal({ onClose, onCreated }: NovaComissaoModalProps
     </Dialog>
   );
 }
+
+void NovaComissaoModalApp;

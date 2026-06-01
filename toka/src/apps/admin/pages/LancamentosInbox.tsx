@@ -1,1 +1,1 @@
-export { LancamentosInbox } from "../../../app/pages/LancamentosInbox";
+export { LancamentosInbox } from "../../../shared/pages/LancamentosInbox";

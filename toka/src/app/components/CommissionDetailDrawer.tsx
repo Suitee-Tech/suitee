@@ -21,14 +21,16 @@ import { Button } from "./ui/button";
 import { CommissionDeductionsEditor } from "./CommissionDeductionsEditor";
 import type { Commission, CommissionStatus } from "../services/commission.service";
 
-export type CommissionDrawerAction = 'approve' | 'pay' | 'cancel';
+export { CommissionDetailDrawer, type CommissionDrawerAction } from "../../shared/components/CommissionDetailDrawer";
+
+type CommissionDrawerActionApp = "approve" | "pay" | "cancel";
 
 interface CommissionDetailDrawerProps {
   commission: Commission | null;
   brokerLabel?: string;
   contractLabel?: string;
   onClose: () => void;
-  onAction: (action: CommissionDrawerAction, commission: Commission) => void;
+  onAction: (action: CommissionDrawerActionApp, commission: Commission) => void;
   onCommissionChange?: (updated: Commission) => void;
 }
 
@@ -60,7 +62,7 @@ const ROLE_LABEL: Record<string, string> = {
   fechamento: "Fechamento",
 };
 
-const availableCommissionActions = (status: CommissionStatus): CommissionDrawerAction[] => {
+const availableCommissionActions = (status: CommissionStatus): CommissionDrawerActionApp[] => {
   switch (status) {
     case "PENDING":
       return ["approve", "pay", "cancel"];
@@ -72,7 +74,7 @@ const availableCommissionActions = (status: CommissionStatus): CommissionDrawerA
   }
 };
 
-export function CommissionDetailDrawer({ commission, brokerLabel, contractLabel, onClose, onAction, onCommissionChange }: CommissionDetailDrawerProps) {
+function CommissionDetailDrawerApp({ commission, brokerLabel, contractLabel, onClose, onAction, onCommissionChange }: CommissionDetailDrawerProps) {
   const [isExpanded, setIsExpanded] = useState(false);
   const status: CommissionStatus | undefined = commission?.status;
   const statusMeta = status ? STATUS_META[status] : null;
@@ -223,6 +225,8 @@ export function CommissionDetailDrawer({ commission, brokerLabel, contractLabel,
     </AnimatePresence>
   );
 }
+
+void CommissionDetailDrawerApp;
 
 function Fact({ icon: Icon, label, value, accent }: { icon: typeof DollarSign; label: string; value: React.ReactNode; accent?: "ok" | "critical" }) {
   const color = accent === "ok" ? "text-status-ok" : accent === "critical" ? "text-status-critical" : "text-foreground";

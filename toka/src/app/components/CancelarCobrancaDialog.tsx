@@ -9,6 +9,8 @@ import {
 } from "./ui/alert-dialog";
 import { Button } from "./ui/button";
 
+export { CancelarCobrancaDialog } from "../../shared/components/CancelarCobrancaDialog";
+
 interface CancelarCobrancaDialogProps {
   open: boolean;
   title?: string;
@@ -26,7 +28,7 @@ interface CancelarCobrancaDialogProps {
 // valida — esta é a primeira linha de defesa, não a única.
 const MIN_REASON_LENGTH = 5;
 
-export function CancelarCobrancaDialog({
+function CancelarCobrancaDialogApp({
   open,
   title = "Cancelar Cobrança",
   description = "Esta ação não pode ser desfeita. O link de pagamento será desativado e o lançamento ficará registrado como CANCELADO no histórico.",
@@ -137,3 +139,5 @@ export function CancelarCobrancaDialog({
     </AlertDialog>
   );
 }
+
+void CancelarCobrancaDialogApp;

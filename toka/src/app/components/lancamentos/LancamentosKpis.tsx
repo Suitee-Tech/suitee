@@ -5,6 +5,8 @@ import { clsx } from "clsx";
 import { formatCurrencyBRL0 } from "../../utils/format";
 import type { Lancamento } from "../../lib/lancamentos/types";
 
+export { LancamentosKpis } from "../../../shared/components/lancamentos/LancamentosKpis";
+
 // KPIs cross-kind da Inbox de Lançamentos. Trabalham sobre a coleção
 // já filtrada (mesma fonte da tabela) para que mudanças nos filtros
 // reflitam imediatamente nos números. Mantém a lógica de classificação
@@ -69,7 +71,7 @@ function classify(lancamentos: Lancamento[]) {
   return { aReceber, aPagar, vencidos, divergencias };
 }
 
-export function LancamentosKpis({ lancamentos }: LancamentosKpisProps) {
+function LancamentosKpisApp({ lancamentos }: LancamentosKpisProps) {
   const { aReceber, aPagar, vencidos, divergencias } = useMemo(
     () => classify(lancamentos),
     [lancamentos],
@@ -105,6 +107,8 @@ export function LancamentosKpis({ lancamentos }: LancamentosKpisProps) {
     </div>
   );
 }
+
+void LancamentosKpisApp;
 
 interface KpiCardProps {
   icon: typeof ArrowDownCircle;
