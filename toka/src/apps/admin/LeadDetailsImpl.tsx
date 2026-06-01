@@ -64,7 +64,7 @@ import { toast } from "sonner";
 import { ContractStatus } from "../../shared/contracts/types";
 import { Avatar, AvatarImage, AvatarFallback } from "../../shared/ui/avatar";
 import { Button } from "../../shared/ui/button";
-import { ClientContextDrawer } from "../../app/components/ClientContextDrawer";
+import { ClientContextDrawer } from "../../shared/components/ClientContextDrawer";
 import { MatchedPropertiesCard } from "../../shared/components/MatchedPropertiesCard";
 import { usePermissionsContext } from "../../shared/context/PermissionsContext";
 import { formatPhoneBR, parsePhoneBR } from "../../shared/utils/masks";
