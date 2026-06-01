@@ -1,1 +1,1 @@
-export { Notifications } from "../../../app/pages/Notifications";
+export { Notifications } from "../../../shared/pages/Notifications";
