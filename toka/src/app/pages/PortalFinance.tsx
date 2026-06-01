@@ -1,3 +1,5 @@
+export { PortalFinance } from "../../apps/portal/pages/PortalFinance";
+
 import { useState, useMemo } from "react";
 import { useNavigate } from "react-router";
 import { ArrowLeft, Receipt } from "lucide-react";
@@ -18,7 +20,7 @@ function formatCurrencyBRL(value: number) {
   return value.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 }
 
-export function PortalFinance() {
+function PortalFinanceApp() {
   const navigate = useNavigate();
   const [filter, setFilter] = useState<"ALL" | "OPEN" | "PAID">("ALL");
   const { deals, activeDeal, activeDealId, isLoading, error, retry, setActiveDealId } = usePortalDeals();
@@ -212,3 +214,5 @@ export function PortalFinance() {
     </div>
   );
 }
+
+void PortalFinanceApp;
