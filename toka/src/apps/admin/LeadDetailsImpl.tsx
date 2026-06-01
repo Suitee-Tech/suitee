@@ -57,7 +57,7 @@ import { useContractsContext } from "../../shared/context/ContractsContext";
 import { useCalendarContext } from "../../app/context/CalendarContext";
 import { EsteiraDealModal } from "../../app/components/EsteiraDealModal";
 import { CaptacaoWizard } from "../../app/components/CaptacaoWizard";
-import { SharedBadge } from "../../app/components/SharedBadge";
+import { SharedBadge } from "../../shared/components/SharedBadge";
 import { CounterpartyLancamentosLink } from "../../shared/components/lancamentos/CounterpartyLancamentosLink";
 import { EmptyState } from "../../shared/ui/EmptyState";
 import { toast } from "sonner";
