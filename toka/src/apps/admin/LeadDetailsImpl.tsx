@@ -55,7 +55,7 @@ import { useEsteiraDeals } from "../../shared/hooks/useEsteiraDeals";
 import { usePropertiesContext } from "../../shared/context/PropertiesContext";
 import { useContractsContext } from "../../shared/context/ContractsContext";
 import { useCalendarContext } from "../../shared/context/CalendarContext";
-import { EsteiraDealModal } from "../../app/components/EsteiraDealModal";
+import { EsteiraDealModal } from "../../shared/components/EsteiraDealModal";
 import { CaptacaoWizard } from "../../app/components/CaptacaoWizard";
 import { SharedBadge } from "../../shared/components/SharedBadge";
 import { CounterpartyLancamentosLink } from "../../shared/components/lancamentos/CounterpartyLancamentosLink";
