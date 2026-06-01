@@ -1,0 +1,246 @@
+import { useEffect, useMemo, useState } from 'react';
+import { Loader2, CheckCircle2, Wallet, Filter } from 'lucide-react';
+import { toast } from 'sonner';
+import { Card } from '../ui/card';
+import { Button } from '../ui/button';
+import { PayoutMarkPaidModal } from '../components/PayoutMarkPaidModal';
+import { formatMoneyBR } from '../utils/format';
+import {
+  payoutOrderService,
+  type PayoutOrder,
+  type PayoutStatus,
+} from '../services/payoutOrder.service';
+
+const STATUS_LABEL: Record<PayoutStatus | string, string> = {
+  DRAFT: 'Rascunho',
+  PENDING_REVIEW: 'Aguardando aprovação',
+  APPROVED: 'Aprovado',
+  PAID: 'Pago',
+  FAILED: 'Falhou',
+  CANCELLED: 'Cancelado',
+};
+
+const STATUS_TONE: Record<string, string> = {
+  PENDING_REVIEW: 'bg-status-warning-soft text-status-warning',
+  APPROVED: 'bg-status-info-soft text-status-info',
+  PAID: 'bg-status-success-soft text-status-success',
+  FAILED: 'bg-status-critical-soft text-status-critical',
+  CANCELLED: 'bg-muted text-muted-foreground',
+  DRAFT: 'bg-muted text-muted-foreground',
+};
+
+const FILTERS: Array<{ value: PayoutStatus | ''; label: string }> = [
+  { value: '', label: 'Todos abertos' },
+  { value: 'PENDING_REVIEW', label: 'Aguardando aprovação' },
+  { value: 'APPROVED', label: 'Aprovados' },
+  { value: 'PAID', label: 'Pagos' },
+  { value: 'CANCELLED', label: 'Cancelados' },
+];
+
+const centsToReais = (v: number) => (typeof v === 'number' ? v / 100 : 0);
+
+export default function Payouts() {
+  const [items, setItems] = useState<PayoutOrder[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [statusFilter, setStatusFilter] = useState<PayoutStatus | ''>('PENDING_REVIEW');
+  const [markPaidOpen, setMarkPaidOpen] = useState(false);
+  const [selected, setSelected] = useState<PayoutOrder | null>(null);
+  const [busyId, setBusyId] = useState<string | null>(null);
+
+  const refresh = async () => {
+    setLoading(true);
+    try {
+      const res = await payoutOrderService.list({
+        status: statusFilter || undefined,
+        limit: 200,
+      });
+      setItems(res.items);
+    } catch (err) {
+      console.error(err);
+      toast.error('Não foi possível carregar os payouts.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    refresh();
+  }, [statusFilter]);
+
+  const handleApprove = async (p: PayoutOrder) => {
+    setBusyId(p.id);
+    try {
+      await payoutOrderService.approve(p.id);
+      toast.success('Payout aprovado');
+      refresh();
+    } catch (err) {
+      console.error(err);
+      toast.error('Erro ao aprovar payout.');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleOpenMarkPaid = (p: PayoutOrder) => {
+    setSelected(p);
+    setMarkPaidOpen(true);
+  };
+
+  const handleConfirmMarkPaid = async ({
+    method,
+    proofUrl,
+    proofFilename,
+    note,
+  }: {
+    method: string;
+    proofUrl: string;
+    proofFilename: string;
+    note?: string;
+  }) => {
+    if (!selected) return;
+    try {
+      await payoutOrderService.markPaid(selected.id, {
+        method: method as PayoutOrder['settlement_method'] & string,
+        proof_url: proofUrl,
+        proof_filename: proofFilename,
+        note,
+      });
+      toast.success('Payout marcado como pago');
+      refresh();
+    } catch (err) {
+      console.error(err);
+      toast.error('Não foi possível marcar como pago.');
+    }
+  };
+
+  const total = useMemo(
+    () => items.reduce((acc, p) => acc + (p.amount_cents || 0), 0),
+    [items],
+  );
+
+  return (
+    <div className="p-6 max-w-6xl mx-auto space-y-6">
+      <div className="flex items-start justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-bold flex items-center gap-2">
+            <Wallet className="w-6 h-6 text-primary-600" />
+            Payouts
+          </h1>
+          <p className="text-sm text-muted-foreground mt-1">
+            Pagamentos de comissões, repasses e royalties que liquidam off-platform (PIX, TED).
+          </p>
+        </div>
+      </div>
+
+      <Card className="p-4">
+        <div className="flex items-center gap-2 flex-wrap">
+          <Filter className="w-4 h-4 text-muted-foreground" />
+          {FILTERS.map((f) => (
+            <button
+              key={f.value}
+              type="button"
+              onClick={() => setStatusFilter(f.value)}
+              className={`px-3 py-1.5 rounded-full text-xs font-medium transition-colors ${
+                statusFilter === f.value
+                  ? 'bg-primary-600 text-white'
+                  : 'bg-muted text-muted-foreground hover:bg-muted/80'
+              }`}
+            >
+              {f.label}
+            </button>
+          ))}
+          <div className="flex-1" />
+          <span className="text-xs text-muted-foreground">
+            {items.length} resultado{items.length === 1 ? '' : 's'} • Total{' '}
+            {formatMoneyBR(centsToReais(total))}
+          </span>
+        </div>
+      </Card>
+
+      {loading ? (
+        <div className="flex justify-center py-12">
+          <Loader2 className="w-6 h-6 animate-spin text-muted-foreground" />
+        </div>
+      ) : items.length === 0 ? (
+        <Card className="p-12 text-center">
+          <Wallet className="w-12 h-12 mx-auto text-muted-foreground mb-3" />
+          <p className="text-sm text-muted-foreground">Nenhum payout encontrado neste filtro.</p>
+        </Card>
+      ) : (
+        <div className="space-y-2">
+          {items.map((p) => (
+            <Card key={p.id} className="p-4">
+              <div className="flex items-center gap-4">
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-center gap-2 mb-1">
+                    <span
+                      className={`px-2 py-0.5 rounded-full text-[10px] font-semibold uppercase ${STATUS_TONE[p.status] || ''}`}
+                    >
+                      {STATUS_LABEL[p.status] || p.status}
+                    </span>
+                    <span className="text-xs text-muted-foreground">
+                      {new Date(p.created_at).toLocaleDateString('pt-BR')}
+                    </span>
+                  </div>
+                  <p className="font-semibold text-foreground truncate">
+                    {p.recipient_label || p.recipient_id || '—'}
+                  </p>
+                  <p className="text-xs text-muted-foreground truncate">
+                    {p.source_type} {p.source_id ? `• ${p.source_id}` : ''}
+                    {p.contract_id ? ` • Contrato ${p.contract_id.slice(0, 8)}` : ''}
+                  </p>
+                </div>
+                <div className="text-right">
+                  <p className="font-bold text-lg">
+                    {formatMoneyBR(centsToReais(p.amount_cents))}
+                  </p>
+                  {p.recipient_pix_key && (
+                    <p className="text-xs text-muted-foreground">PIX: {p.recipient_pix_key}</p>
+                  )}
+                </div>
+                <div className="flex gap-2 shrink-0">
+                  {p.status === 'PENDING_REVIEW' && (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => handleApprove(p)}
+                      disabled={busyId === p.id}
+                    >
+                      {busyId === p.id ? (
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                      ) : (
+                        <CheckCircle2 className="w-4 h-4" />
+                      )}
+                      <span className="ml-2">Aprovar</span>
+                    </Button>
+                  )}
+                  {(p.status === 'PENDING_REVIEW' || p.status === 'APPROVED') && (
+                    <Button
+                      size="sm"
+                      onClick={() => handleOpenMarkPaid(p)}
+                      disabled={busyId === p.id}
+                    >
+                      Marcar pago
+                    </Button>
+                  )}
+                </div>
+              </div>
+            </Card>
+          ))}
+        </div>
+      )}
+
+      <PayoutMarkPaidModal
+        open={markPaidOpen}
+        payoutId={selected?.id || null}
+        payoutLabel={selected?.recipient_label}
+        onClose={() => {
+          setMarkPaidOpen(false);
+          setSelected(null);
+        }}
+        onConfirm={handleConfirmMarkPaid}
+      />
+    </div>
+  );
+}
+
