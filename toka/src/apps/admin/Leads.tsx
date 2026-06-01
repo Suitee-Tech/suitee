@@ -29,8 +29,8 @@ import { type Lead, type LeadStatus, type LeadType, type LeadSource } from "../.
 import { useLeadsContext } from "../../shared/context/LeadsContext";
 import { useAgentsContext } from "../../shared/context/AgentsContext";
 import { usePropertiesContext } from "../../shared/context/PropertiesContext";
-import { BoardView } from "../../app/components/BoardView";
-import { ListView } from "../../app/components/ListView";
+import { BoardView } from "../../shared/components/BoardView";
+import { ListView } from "../../shared/components/ListView";
 import { motion, AnimatePresence } from "motion/react";
 import { ExpandableSidePanel } from "../../shared/components/ExpandableSidePanel";
 import { Popover, PopoverContent, PopoverTrigger } from "../../shared/ui/popover";
@@ -45,7 +45,7 @@ import { RouletteUnassignedAlertDialog } from "../../shared/components/RouletteU
 import { PropertyPicker } from "../../shared/components/PropertyPicker";
 import { CaptacaoWizard } from "../../shared/components/CaptacaoWizard";
 
-import { useAuth } from "../../app/context/AuthContext";
+import { useAuthUser } from "../../shared/context/AuthUserContext";
 import { useViewPreferences } from "../../shared/context/ViewPreferencesContext";
 import { Can } from "../../lib/permissions/Can";
 import { usePermissionsContext } from "../../shared/context/PermissionsContext";
@@ -60,7 +60,7 @@ type ViewMode = "board" | "list";
 export function Leads() {
   const { leads, addLead, updateLead, updateLeadStatus } = useLeadsContext();
   const { agents } = useAgentsContext();
-  const { user } = useAuth();
+  const { user } = useAuthUser();
   const { can, isLoading: permissionsLoading } = usePermissionsContext();
 
   const [leadsView, setLeadsView] = useViewPreferences<{
