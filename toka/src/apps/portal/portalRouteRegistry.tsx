@@ -1,8 +1,8 @@
 import { lazy, Suspense, type ComponentType } from "react";
 import type { RouteObject } from "react-router";
-import { PortalProtectedRoute } from "../../app/components/PortalProtectedRoute";
 import { RouteErrorFallback } from "../../shared/components/RouteErrorFallback";
 import { RouteLoading } from "../../shared/components/RouteLoading";
+import { PortalProtectedRoute } from "./components/PortalProtectedRoute";
 import { PortalRoot } from "./PortalRoot";
 import { PortalLayout } from "./shell/PortalLayout";
 
@@ -18,10 +18,10 @@ const withSuspense = <P extends object>(Component: ComponentType<P>) => {
   };
 };
 
-const PortalLoginPage = withSuspense(lazy(() => import("../../app/pages/PortalLogin").then((m) => ({ default: m.PortalLogin }))));
+const PortalLoginPage = withSuspense(lazy(() => import("./pages/PortalLogin").then((m) => ({ default: m.PortalLogin }))));
 const PortalDashboardPage = withSuspense(lazy(() => import("../../app/pages/PortalDashboard").then((m) => ({ default: m.PortalDashboard }))));
 const PortalDealDetailPage = withSuspense(lazy(() => import("../../app/pages/PortalDealDetail").then((m) => ({ default: m.PortalDealDetail }))));
-const PortalMenuPage = withSuspense(lazy(() => import("../../app/pages/PortalMenu").then((m) => ({ default: m.PortalMenu }))));
+const PortalMenuPage = withSuspense(lazy(() => import("./pages/PortalMenu").then((m) => ({ default: m.PortalMenu }))));
 const PortalFinancePage = withSuspense(lazy(() => import("../../app/pages/PortalFinance").then((m) => ({ default: m.PortalFinance }))));
 const PortalBuscarPage = withSuspense(lazy(() => import("../../app/pages/PortalBuscar").then((m) => ({ default: m.PortalBuscar }))));
 const PortalMessagesPage = withSuspense(lazy(() => import("../../app/pages/PortalMessages").then((m) => ({ default: m.PortalMessages }))));

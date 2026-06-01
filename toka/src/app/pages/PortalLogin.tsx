@@ -1,3 +1,5 @@
+export { PortalLogin } from "../../apps/portal/pages/PortalLogin";
+
 import React, { useState, useEffect } from "react";
 import { ShieldCheck, Mail, Smartphone, ArrowRight } from "lucide-react";
 import { clsx } from "clsx";
@@ -9,7 +11,7 @@ import { Button } from "../components/ui/button";
 type VerificationMethod = "email" | "whatsapp";
 type PortalStep = "identify" | "verify";
 
-export function PortalLogin() {
+function PortalLoginApp() {
   const { isAuthenticated, requestOtp, verifyOtp } = usePortalAuth();
   const location = useLocation();
   const navigate = useNavigate();
@@ -281,3 +283,5 @@ export function PortalLogin() {
     </div>
   );
 }
+
+void PortalLoginApp;

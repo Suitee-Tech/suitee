@@ -1,7 +1,7 @@
 import { type ReactNode } from "react";
-import { PortalAuthProvider } from "../../app/context/PortalAuthContext";
-import { PortalDealsProvider } from "../../app/context/PortalDealsContext";
-import { usePortalRealtimeSync } from "../../app/hooks/portal/usePortalRealtimeSync";
+import { PortalAuthProvider } from "./context/PortalAuthContext";
+import { PortalDealsProvider } from "./context/PortalDealsContext";
+import { usePortalRealtimeSync } from "./hooks/usePortalRealtimeSync";
 
 export function PortalProviders({ children }: { children: ReactNode }) {
   return (
