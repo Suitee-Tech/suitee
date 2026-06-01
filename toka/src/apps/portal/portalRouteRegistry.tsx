@@ -23,12 +23,12 @@ const PortalDashboardPage = withSuspense(lazy(() => import("./pages/PortalDashbo
 const PortalDealDetailPage = withSuspense(lazy(() => import("./pages/PortalDealDetail").then((m) => ({ default: m.PortalDealDetail }))));
 const PortalMenuPage = withSuspense(lazy(() => import("./pages/PortalMenu").then((m) => ({ default: m.PortalMenu }))));
 const PortalFinancePage = withSuspense(lazy(() => import("./pages/PortalFinance").then((m) => ({ default: m.PortalFinance }))));
-const PortalBuscarPage = withSuspense(lazy(() => import("../../app/pages/PortalBuscar").then((m) => ({ default: m.PortalBuscar }))));
+const PortalBuscarPage = withSuspense(lazy(() => import("./pages/PortalBuscar").then((m) => ({ default: m.PortalBuscar }))));
 const PortalMessagesPage = withSuspense(lazy(() => import("./pages/PortalMessages").then((m) => ({ default: m.PortalMessages }))));
 const PortalChamadosPage = withSuspense(lazy(() => import("../../app/pages/PortalChamados").then((m) => ({ default: m.PortalChamados }))));
 const PortalProfilePage = withSuspense(lazy(() => import("../../app/pages/PortalProfile").then((m) => ({ default: m.PortalProfile }))));
 const PortalLeadsPage = withSuspense(lazy(() => import("../../app/pages/PortalLeads").then((m) => ({ default: m.PortalLeads }))));
-const PortalNotificationsPage = withSuspense(lazy(() => import("../../app/pages/PortalNotifications").then((m) => ({ default: m.PortalNotifications }))));
+const PortalNotificationsPage = withSuspense(lazy(() => import("./pages/PortalNotifications").then((m) => ({ default: m.PortalNotifications }))));
 const PortalSupportPage = withSuspense(lazy(() => import("../../app/pages/PortalSupport").then((m) => ({ default: m.PortalSupport }))));
 const PortalInformeRendimentosPage = withSuspense(
   lazy(() => import("../../app/pages/PortalInformeRendimentos").then((m) => ({ default: m.PortalInformeRendimentos }))),
