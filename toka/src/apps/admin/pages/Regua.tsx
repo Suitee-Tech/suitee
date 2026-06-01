@@ -1,1 +1,1 @@
-export { default } from "../../../app/pages/Regua";
+export { default } from "../../../shared/pages/Regua";
