@@ -1,1 +1,1 @@
-export { EsteiraDealModal } from "../../features/esteira/components/EsteiraDealModal";
+export * from "../../shared/components/EsteiraDealModal";
