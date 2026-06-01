@@ -1,3 +1,4 @@
+export { PortalChamados } from "../../apps/portal/pages/PortalChamados";
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router";
 import { useLocation } from "react-router";
@@ -30,7 +31,7 @@ function formatDateBR(dateStr: string) {
   }
 }
 
-export function PortalChamados() {
+function PortalChamadosApp() {
   const navigate = useNavigate();
   const location = useLocation();
   const [createOpen, setCreateOpen] = useState(false);
@@ -754,3 +755,5 @@ export function PortalChamados() {
     </div>
   );
 }
+
+void PortalChamadosApp;
