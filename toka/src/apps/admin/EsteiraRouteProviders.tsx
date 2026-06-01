@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { DealsBootstrapProvider } from "../../app/context/DealsBootstrapContext";
+import { DealsBootstrapProvider } from "../../shared/context/DealsBootstrapContext";
 import { EsteiraDealPipelineProvider } from "../../app/context/EsteiraDealPipelineContext";
 import { useEsteiraDealPipelineContext } from "../../app/context/EsteiraDealPipelineContext";
 import { DealContractMutationsProvider as SharedDealContractMutationsProvider } from "../../shared/context/DealContractMutationsContext";
