@@ -5,7 +5,9 @@ export type AuthUserLike = {
   firstname?: string;
   lastname?: string;
   fullname?: string;
+  email?: string;
   role?: string;
+  permission?: string;
   avatar_url?: string;
   current_company_id?: string;
   companies?: Array<{ id: string }>;

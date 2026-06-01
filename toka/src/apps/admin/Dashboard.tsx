@@ -25,12 +25,12 @@ import { useEffect, useState } from "react";
 import { resolvePropertyDisplay } from "../../shared/data";
 import { useLeadsContext } from "../../shared/context/LeadsContext";
 import { usePropertiesContext } from "../../shared/context/PropertiesContext";
-import { useCalendarContext } from "../../app/context/CalendarContext";
-import { useEsteiraDeals } from "../../app/context/EsteiraDealsContext";
+import { useCalendarContext } from "../../shared/context/CalendarContext";
+import { useEsteiraDeals } from "../../shared/hooks/useEsteiraDeals";
 import { leadService } from "../../shared/services/lead.service";
 import { dealService } from "../../shared/services/deal.service";
 import { brokerService } from "../../shared/services/broker.service";
-import { commissionService } from "../../app/services/commission.service";
+import { commissionService } from "../../shared/services/commission.service";
 
 import { Button } from "../../shared/ui/button";
 import { Avatar, AvatarFallback, AvatarImage } from "../../shared/ui/avatar";
