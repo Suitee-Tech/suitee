@@ -1,1 +1,1 @@
-export { LeadRoulette } from "../../../app/pages/LeadRoulette";
+export { LeadRoulette } from "../../../shared/pages/LeadRoulette";

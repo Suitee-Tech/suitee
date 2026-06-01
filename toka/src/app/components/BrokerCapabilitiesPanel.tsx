@@ -1,3 +1,5 @@
+export { BrokerCapabilitiesPanel } from "../../shared/components/BrokerCapabilitiesPanel";
+
 import { useEffect, useMemo, useState } from "react";
 import { Settings, User, Activity, ShieldAlert, Clock } from "lucide-react";
 import { toast } from "sonner";
@@ -11,7 +13,7 @@ import { MultiSelectTagPicker } from "./MultiSelectTagPicker";
 import { brokerService, type BrokerDTO, type BusinessHoursDTO } from "../services/broker.service";
 import { ConfirmDialog } from "./ConfirmDialog";
 
-export function BrokerCapabilitiesPanel(props: {
+function BrokerCapabilitiesPanelApp(props: {
   open: boolean;
   onClose: () => void;
   broker: BrokerDTO | null;
@@ -404,3 +406,5 @@ export function BrokerCapabilitiesPanel(props: {
     </>
   );
 }
+
+void BrokerCapabilitiesPanelApp;

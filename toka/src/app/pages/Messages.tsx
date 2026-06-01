@@ -1,3 +1,5 @@
+export { Messages } from "../../shared/pages/Messages";
+
 import { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import { useLocation } from "react-router";
 import {
@@ -175,7 +177,7 @@ function avatarColor(id: string): string {
 
 // ── Main Component ──
 
-export function Messages() {
+function MessagesApp() {
   const { user } = useAuth();
   const { leads } = useLeadsContext();
   const { agents } = useAgentsContext();
@@ -2632,3 +2634,5 @@ export function Messages() {
     </div>
   );
 }
+
+void MessagesApp;
