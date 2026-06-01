@@ -29,7 +29,7 @@ const PortalChamadosPage = withSuspense(lazy(() => import("./pages/PortalChamado
 const PortalProfilePage = withSuspense(lazy(() => import("./pages/PortalProfile").then((m) => ({ default: m.PortalProfile }))));
 const PortalLeadsPage = withSuspense(lazy(() => import("./pages/PortalLeads").then((m) => ({ default: m.PortalLeads }))));
 const PortalNotificationsPage = withSuspense(lazy(() => import("./pages/PortalNotifications").then((m) => ({ default: m.PortalNotifications }))));
-const PortalSupportPage = withSuspense(lazy(() => import("../../app/pages/PortalSupport").then((m) => ({ default: m.PortalSupport }))));
+const PortalSupportPage = withSuspense(lazy(() => import("./pages/PortalSupport").then((m) => ({ default: m.PortalSupport }))));
 const PortalInformeRendimentosPage = withSuspense(
   lazy(() => import("../../app/pages/PortalInformeRendimentos").then((m) => ({ default: m.PortalInformeRendimentos }))),
 );
