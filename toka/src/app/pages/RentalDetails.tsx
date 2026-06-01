@@ -1,3 +1,5 @@
+export { RentalDetails } from "../../shared/pages/RentalDetails";
+
 import { useState, type ReactNode } from "react";
 import { useParams, useNavigate, Link } from "react-router";
 import { useQuery } from "@tanstack/react-query";
@@ -76,7 +78,7 @@ import { formatCurrencyBRL, formatCurrencyBRL0 } from "../utils/format";
  *  - GET /transfers?contract_id=...
  *  - GET /reminder-rules            (tenant-wide reminder ruler)
  */
-export function RentalDetails() {
+function RentalDetailsApp() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const { leads } = useLeadsContext();
@@ -712,3 +714,5 @@ function reminderTriggerLabel(rule: ReminderRule): string {
     default: return 'No vencimento';
   }
 }
+
+void RentalDetailsApp;
