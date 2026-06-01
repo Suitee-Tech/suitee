@@ -1,8 +1,8 @@
 import { Outlet } from "react-router";
 import { Toaster } from "sonner";
 import { TermsAcceptanceModal } from "../../../shared/components/TermsAcceptanceModal";
-import { usePortalAuth } from "../../../app/context/PortalAuthContext";
-import { PortalBottomNav } from "../../../app/components/portal/BottomNav";
+import { usePortalAuth } from "../context/PortalAuthContext";
+import { PortalBottomNav } from "./PortalBottomNav";
 
 export function PortalLayout() {
   const { logout } = usePortalAuth();

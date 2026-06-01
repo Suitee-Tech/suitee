@@ -1,3 +1,5 @@
+export { PortalMenu } from "../../apps/portal/pages/PortalMenu";
+
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { usePortalAuth } from "../context/PortalAuthContext";
 import { useNavigate } from "react-router";
@@ -41,7 +43,7 @@ interface MenuSection {
   items: MenuItem[];
 }
 
-export function PortalMenu() {
+function PortalMenuApp() {
   const { user, logout } = usePortalAuth();
   const navigate = useNavigate();
   const [activeDeal, setActiveDeal] = useState<DealDTO | null>(null);
@@ -221,3 +223,5 @@ export function PortalMenu() {
     </div>
   );
 }
+
+void PortalMenuApp;
