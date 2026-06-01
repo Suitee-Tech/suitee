@@ -1,0 +1,1591 @@
+import { useState, useMemo, useCallback, useEffect, useRef } from "react";
+import { useSearchParams } from "react-router";
+import {
+  ChevronLeft,
+  ChevronRight,
+  Plus,
+  Calendar as CalendarIcon,
+  Clock,
+  MapPin,
+  User,
+  Phone,
+  Video,
+  Home,
+  Search,
+  Filter,
+  LayoutGrid,
+  List,
+  Columns3,
+  CalendarDays,
+  CheckCircle2,
+  XCircle,
+  RotateCcw,
+  Edit3,
+  Trash2,
+  Bell,
+  FileText,
+  ClipboardCheck,
+  ChevronDown,
+  Loader2,
+  UserPlus,
+  ChevronsUpDown,
+  Check,
+  X,
+} from "lucide-react";
+import {
+  format,
+  addDays,
+  addMonths,
+  subMonths,
+  startOfWeek,
+  endOfWeek,
+  startOfMonth,
+  endOfMonth,
+  eachDayOfInterval,
+  isSameDay,
+  isSameMonth,
+  isToday,
+  parseISO,
+} from "date-fns";
+import { ptBR } from "date-fns/locale";
+import { clsx } from "clsx";
+import { motion, AnimatePresence } from "motion/react";
+import { toast } from "sonner";
+import { EmptyState } from "../ui/EmptyState";
+import { Button } from "../ui/button";
+import { useAgentsContext } from "../context/AgentsContext";
+import { useCalendarContext } from "../context/CalendarContext";
+import { useEsteiraDeals } from "../hooks/useEsteiraDeals";
+import { useLeadsContext } from "../context/LeadsContext";
+import { usePropertiesContext } from "../context/PropertiesContext";
+import { useViewPreferences } from "../context/ViewPreferencesContext";
+import { Appointment, AppointmentType, AppointmentStatus, AppointmentPriority } from "../data";
+import { ExpandableSidePanel } from "../components/ExpandableSidePanel";
+import { ConfirmDialog } from "../components/ConfirmDialog";
+import { Popover, PopoverContent, PopoverTrigger } from "../ui/popover";
+import {
+  Command,
+  CommandEmpty,
+  CommandGroup,
+  CommandInput,
+  CommandItem,
+  CommandList,
+  CommandSeparator,
+} from "../ui/command";
+import { PropertyPicker } from "../components/PropertyPicker";
+import { leadService, ApiLead } from "../services/lead.service";
+import { propertyService } from "../services/property.service";
+import { dealService, DealDTO } from "../services/deal.service";
+import { PropertyDTO } from "../services/property.service";
+import { formatPhoneBR } from "../utils/masks";
+
+type ViewMode = "mes" | "semana" | "dia" | "lista";
+
+const TYPE_CONFIG: Record<
+  AppointmentType,
+  { color: string; bg: string; border: string; icon: any; label: string }
+> = {
+  Visita: {
+    color: "text-stage-contract",
+    bg: "bg-stage-contract/15",
+    border: "border-stage-contract/30",
+    icon: Home,
+    label: "Visita",
+  },
+  Reuniao: {
+    color: "text-primary-700",
+    bg: "bg-primary-100",
+    border: "border-primary-200",
+    icon: Video,
+    label: "Reunião",
+  },
+  Reunião: {
+    color: "text-primary-700",
+    bg: "bg-primary-100",
+    border: "border-primary-200",
+    icon: Video,
+    label: "Reunião",
+  },
+  Ligacao: {
+    color: "text-status-warning",
+    bg: "bg-status-warning-soft",
+    border: "border-status-warning/30",
+    icon: Phone,
+    label: "Ligação",
+  },
+  Assinatura: {
+    color: "text-status-ok",
+    bg: "bg-status-ok-soft",
+    border: "border-status-ok/30",
+    icon: FileText,
+    label: "Assinatura",
+  },
+  Vistoria: {
+    color: "text-status-info",
+    bg: "bg-cyan-100",
+    border: "border-cyan-200",
+    icon: ClipboardCheck,
+    label: "Vistoria",
+  },
+  Lembrete: {
+    color: "text-status-critical",
+    bg: "bg-status-critical-soft",
+    border: "border-status-critical/30",
+    icon: Bell,
+    label: "Lembrete",
+  },
+  Outro: {
+    color: "text-foreground",
+    bg: "bg-muted",
+    border: "border-border",
+    icon: CalendarIcon,
+    label: "Outro",
+  },
+};
+
+const DEFAULT_TYPE_CONFIG = {
+  color: "text-foreground",
+  bg: "bg-muted",
+  border: "border-border",
+  icon: CalendarIcon,
+  label: "Outro",
+};
+
+const STATUS_CONFIG: Record<AppointmentStatus, { color: string; bg: string; label: string }> = {
+  Pendente: { color: "text-muted-foreground", bg: "bg-muted", label: "Pendente" },
+  Confirmado: { color: "text-status-ok", bg: "bg-status-ok-soft", label: "Confirmado" },
+  Concluido: { color: "text-status-info", bg: "bg-status-info-soft", label: "Concluído" },
+  Cancelado: { color: "text-status-critical", bg: "bg-status-critical-soft", label: "Cancelado" },
+  Reagendado: { color: "text-orange-700", bg: "bg-orange-50", label: "Reagendado" },
+  Agendado: { color: "text-muted-foreground", bg: "bg-muted", label: "Agendado" },
+};
+
+const PRIORITY_CONFIG: Record<AppointmentPriority, { color: string; bg: string; dot: string }> =
+  {
+    Alta: {
+      color: "text-status-critical",
+      bg: "bg-status-critical-soft",
+      dot: "bg-status-critical",
+    },
+    Media: {
+      color: "text-status-warning",
+      bg: "bg-status-warning-soft",
+      dot: "bg-status-warning",
+    },
+    Baixa: {
+      color: "text-muted-foreground",
+      bg: "bg-muted",
+      dot: "bg-muted-foreground/30",
+    },
+  };
+
+const ALL_TYPES: AppointmentType[] = [
+  "Visita",
+  "Reuniao",
+  "Reunião",
+  "Ligacao",
+  "Assinatura",
+  "Vistoria",
+  "Lembrete",
+  "Outro",
+];
+const HOURS = Array.from({ length: 14 }, (_, i) => i + 7);
+
+const EMPTY_FORM = {
+  title: "",
+  client: "",
+  type: "Visita" as AppointmentType,
+  date: "",
+  time: "09:00",
+  endTime: "10:00",
+  location: "",
+  status: "Pendente" as AppointmentStatus,
+  priority: "Media" as AppointmentPriority,
+  description: "",
+  notes: "",
+  agentId: "",
+  propertyId: "",
+  contractId: "",
+  leadId: "",
+  isAllDay: false,
+  reminder: 30,
+};
+
+export function Calendar() {
+  const { appointments, addAppointment, updateAppointment, deleteAppointment } = useCalendarContext();
+  const { agents } = useAgentsContext();
+  const { properties } = usePropertiesContext();
+  const { leads } = useLeadsContext();
+  const { deals } = useEsteiraDeals();
+  const [searchParams, setSearchParams] = useSearchParams();
+
+  const [currentDate, setCurrentDate] = useState(new Date());
+  const [selectedDate, setSelectedDate] = useState(new Date());
+  const [calendarView, setCalendarView] = useViewPreferences<{ viewMode: ViewMode }>("calendar", {
+    viewMode: "semana",
+  });
+  const { viewMode } = calendarView;
+  const setViewMode = (v: ViewMode) => setCalendarView({ viewMode: v });
+  const [search, setSearch] = useState("");
+  const [activeTypes, setActiveTypes] = useState<Set<AppointmentType>>(new Set(ALL_TYPES));
+  const [activeStatuses, setActiveStatuses] = useState<Set<AppointmentStatus>>(
+    new Set(["Pendente", "Confirmado", "Concluido", "Cancelado", "Reagendado", "Agendado"]),
+  );
+  const [showFilters, setShowFilters] = useState(false);
+
+  const [detailApt, setDetailApt] = useState<Appointment | null>(null);
+  const [editMode, setEditMode] = useState(false);
+  const [showCreatePanel, setShowCreatePanel] = useState(false);
+  const [form, setForm] = useState(EMPTY_FORM);
+  const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
+
+  useEffect(() => {
+    const aptId = searchParams.get("apt");
+    if (!aptId) return;
+    const target = appointments.find((a) => a.id === aptId);
+    if (target) {
+      setDetailApt(target);
+      setCurrentDate(new Date(`${target.date}T00:00:00`));
+      const next = new URLSearchParams(searchParams);
+      next.delete("apt");
+      setSearchParams(next, { replace: true });
+    }
+  }, [appointments]);
+
+  const filteredAppointments = useMemo(() => {
+    return appointments.filter((a) => {
+      if (!activeTypes.has(a.type)) return false;
+      if (!activeStatuses.has(a.status)) return false;
+      if (search) {
+        const q = search.toLowerCase();
+        return (
+          a.title.toLowerCase().includes(q) ||
+          a.client.toLowerCase().includes(q) ||
+          (a.location || "").toLowerCase().includes(q)
+        );
+      }
+      return true;
+    });
+  }, [appointments, activeTypes, activeStatuses, search]);
+
+  const getAppointmentsForDate = useCallback(
+    (date: Date) => {
+      const ds = date.toISOString().split("T")[0];
+      return filteredAppointments
+        .filter((a) => a.date === ds)
+        .sort((a, b) => a.time.localeCompare(b.time));
+    },
+    [filteredAppointments],
+  );
+
+  const navigateBack = () => {
+    if (viewMode === "mes") setCurrentDate(subMonths(currentDate, 1));
+    else if (viewMode === "semana") setCurrentDate(addDays(currentDate, -7));
+    else setCurrentDate(addDays(currentDate, -1));
+  };
+  const navigateForward = () => {
+    if (viewMode === "mes") setCurrentDate(addMonths(currentDate, 1));
+    else if (viewMode === "semana") setCurrentDate(addDays(currentDate, 7));
+    else setCurrentDate(addDays(currentDate, 1));
+  };
+  const goToday = () => {
+    setCurrentDate(new Date());
+    setSelectedDate(new Date());
+  };
+
+  const toggleType = (t: AppointmentType) => {
+    setActiveTypes((prev) => {
+      const n = new Set(prev);
+      n.has(t) ? n.delete(t) : n.add(t);
+      return n;
+    });
+  };
+
+  const openCreate = (date?: Date) => {
+    setForm({ ...EMPTY_FORM, date: (date || selectedDate).toISOString().split("T")[0] });
+    setEditMode(false);
+    setShowCreatePanel(true);
+  };
+
+  const openEdit = (apt: Appointment) => {
+    setForm({
+      title: apt.title,
+      client: apt.client,
+      type: apt.type,
+      date: apt.date,
+      time: apt.time,
+      endTime: apt.endTime,
+      location: apt.location,
+      status: apt.status,
+      priority: apt.priority,
+      description: apt.description || "",
+      notes: apt.notes || "",
+      agentId: apt.agentId || "",
+      propertyId: apt.propertyId || "",
+      contractId: apt.contractId || "",
+      leadId: apt.leadId || "",
+      isAllDay: apt.isAllDay || false,
+      reminder: apt.reminder ?? 30,
+    });
+    setEditMode(true);
+    setShowCreatePanel(true);
+  };
+
+  const handleSave = () => {
+    const errors: string[] = [];
+    if (!form.title.trim()) errors.push("Título");
+    if (!form.client.trim()) errors.push("Cliente");
+    if (!form.date) errors.push("Data");
+    if (!form.time) errors.push("Hora");
+    if (errors.length) {
+      toast.error(`Campos obrigatórios: ${errors.join(", ")}`);
+      return;
+    }
+
+    const payload = {
+      ...form,
+      id: editMode && detailApt ? detailApt.id : `APT-${Math.floor(Math.random() * 10000).toString().padStart(4, "0")}`,
+    } as Appointment;
+
+    if (editMode && detailApt) {
+      updateAppointment(detailApt.id, payload);
+      toast.success("Compromisso atualizado");
+    } else {
+      addAppointment(payload);
+      toast.success("Compromisso criado");
+    }
+    setShowCreatePanel(false);
+    setEditMode(false);
+    setDetailApt(payload);
+  };
+
+  const handleDelete = (id: string) => {
+    setConfirmDelete(id);
+  };
+
+  const confirmDeleteNow = () => {
+    if (!confirmDelete) return;
+    deleteAppointment(confirmDelete);
+    toast.success("Compromisso removido");
+    if (detailApt?.id === confirmDelete) setDetailApt(null);
+    setConfirmDelete(null);
+  };
+
+  const daysForMonth = useMemo(() => {
+    const start = startOfWeek(startOfMonth(currentDate), { weekStartsOn: 0 });
+    const end = endOfWeek(endOfMonth(currentDate), { weekStartsOn: 0 });
+    return eachDayOfInterval({ start, end });
+  }, [currentDate]);
+
+  const weekRange = useMemo(() => {
+    const start = startOfWeek(currentDate, { weekStartsOn: 0 });
+    const end = endOfWeek(currentDate, { weekStartsOn: 0 });
+    return { start, end };
+  }, [currentDate]);
+
+  const daysForWeek = useMemo(() => {
+    return eachDayOfInterval({ start: weekRange.start, end: weekRange.end });
+  }, [weekRange]);
+
+  const dayLabel = useMemo(() => format(currentDate, "PPPP", { locale: ptBR }), [currentDate]);
+
+  const headerLabel = useMemo(() => {
+    if (viewMode === "mes") return format(currentDate, "MMMM yyyy", { locale: ptBR });
+    if (viewMode === "semana")
+      return `${format(weekRange.start, "dd MMM", { locale: ptBR })} - ${format(weekRange.end, "dd MMM yyyy", { locale: ptBR })}`;
+    return format(currentDate, "dd MMM yyyy", { locale: ptBR });
+  }, [currentDate, viewMode, weekRange]);
+
+  const updateField = (field: string, value: any) => setForm((prev) => ({ ...prev, [field]: value }));
+
+  const viewButtons = [
+    { id: "mes" as const, label: "Mês", icon: CalendarDays },
+    { id: "semana" as const, label: "Semana", icon: Columns3 },
+    { id: "dia" as const, label: "Dia", icon: LayoutGrid },
+    { id: "lista" as const, label: "Lista", icon: List },
+  ];
+
+  return (
+    <div className="flex flex-col h-full bg-muted overflow-auto">
+      <div className="flex-none px-6 py-4 lg:px-8 border-b border-border bg-card sticky top-0 z-10">
+        <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
+          <div>
+            <h1 className="text-2xl font-bold text-foreground tracking-tight">Agenda</h1>
+            <p className="text-sm text-muted-foreground mt-1">
+              Organize visitas, ligações, vistorias e lembretes com o time.
+            </p>
+          </div>
+
+          <div className="flex items-center gap-3 w-full sm:w-auto">
+            <div className="relative w-full sm:w-72">
+              <Search className="w-4 h-4 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Buscar compromissos..."
+                className="w-full pl-9 pr-4 py-2 bg-muted border-transparent rounded-lg text-sm focus:bg-card focus:border-primary-500 focus:ring-2 focus:ring-primary-200 outline-none transition-all"
+              />
+            </div>
+            <Button
+              variant="outline"
+              onClick={() => setShowFilters((v) => !v)}
+              className={clsx(
+                "whitespace-nowrap",
+                showFilters &&
+                  "bg-primary-50 border-primary-300 text-primary-700 hover:bg-primary-100 hover:text-primary-700",
+              )}
+            >
+              <Filter className="w-4 h-4" />
+              <span className="hidden sm:inline">Filtros</span>
+            </Button>
+            <Button onClick={() => openCreate()}>
+              <Plus className="w-4 h-4" /> Novo
+            </Button>
+          </div>
+        </div>
+
+        <AnimatePresence>
+          {showFilters && (
+            <motion.div
+              initial={{ height: 0, opacity: 0 }}
+              animate={{ height: "auto", opacity: 1 }}
+              exit={{ height: 0, opacity: 0 }}
+              transition={{ duration: 0.2 }}
+              className="overflow-hidden"
+            >
+              <div className="pt-3 mt-3 border-t border-border">
+                <p className="text-xs font-bold text-muted-foreground uppercase tracking-wider mb-2">
+                  Tipos
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  {ALL_TYPES.map((t) => {
+                    const cfg = TYPE_CONFIG[t] ?? DEFAULT_TYPE_CONFIG;
+                    const active = activeTypes.has(t);
+                    return (
+                      <button
+                        key={t}
+                        type="button"
+                        onClick={() => toggleType(t)}
+                        className={clsx(
+                          "px-2.5 py-1 rounded-lg text-xs font-medium border transition-all",
+                          active
+                            ? `${cfg.bg} ${cfg.border} ${cfg.color}`
+                            : "bg-muted text-muted-foreground border-border line-through",
+                        )}
+                      >
+                        {cfg.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        <div className="mt-4 flex items-center justify-between gap-3 flex-wrap">
+          <div className="flex items-center gap-2">
+            <Button variant="outline" size="icon" onClick={navigateBack}>
+              <ChevronLeft className="w-4 h-4" />
+            </Button>
+            <Button variant="outline" size="icon" onClick={goToday}>
+              <RotateCcw className="w-4 h-4" />
+            </Button>
+            <Button variant="outline" size="icon" onClick={navigateForward}>
+              <ChevronRight className="w-4 h-4" />
+            </Button>
+            <div className="ml-1">
+              <p className="text-sm font-bold text-foreground capitalize">{headerLabel}</p>
+              {viewMode === "dia" ? (
+                <p className="text-xs text-muted-foreground">{dayLabel}</p>
+              ) : null}
+            </div>
+          </div>
+
+          <div className="flex items-center gap-1.5 bg-muted rounded-lg border border-border p-1">
+            {viewButtons.map((b) => (
+              <button
+                key={b.id}
+                type="button"
+                onClick={() => setViewMode(b.id)}
+                className={clsx(
+                  "px-3 py-2 rounded-md text-xs font-bold flex items-center gap-2 transition-colors",
+                  viewMode === b.id ? "bg-card text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground",
+                )}
+              >
+                <b.icon className="w-4 h-4" />
+                <span className="hidden sm:inline">{b.label}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      <div className="flex-1 p-6 lg:p-8">
+        {appointments.length === 0 ? (
+          <EmptyState
+            icon={CalendarIcon}
+            title="Nenhum compromisso"
+            message="Crie o primeiro compromisso para começar a organizar sua agenda."
+            className="border-none bg-transparent"
+            action={
+              <Button onClick={() => openCreate()}>
+                <Plus className="w-4 h-4" /> Criar compromisso
+              </Button>
+            }
+          />
+        ) : viewMode === "mes" ? (
+          <MonthView
+            days={daysForMonth}
+            currentDate={currentDate}
+            selectedDate={selectedDate}
+            onSelectDate={(d) => {
+              setSelectedDate(d);
+              setCurrentDate(d);
+            }}
+            getAppointmentsForDate={getAppointmentsForDate}
+            onOpenCreate={(d) => openCreate(d)}
+            onOpenDetail={(apt) => setDetailApt(apt)}
+          />
+        ) : viewMode === "semana" ? (
+          <WeekView
+            days={daysForWeek}
+            selectedDate={selectedDate}
+            setSelectedDate={setSelectedDate}
+            hours={HOURS}
+            getAppointmentsForDate={getAppointmentsForDate}
+            onOpenCreate={(d) => openCreate(d)}
+            onOpenDetail={(apt) => setDetailApt(apt)}
+          />
+        ) : viewMode === "dia" ? (
+          <DayView
+            date={selectedDate}
+            hours={HOURS}
+            getAppointmentsForDate={getAppointmentsForDate}
+            onOpenCreate={() => openCreate(selectedDate)}
+            onOpenDetail={(apt) => setDetailApt(apt)}
+          />
+        ) : (
+          <ListView
+            appointments={filteredAppointments}
+            onOpenDetail={(apt) => setDetailApt(apt)}
+            onOpenCreate={() => openCreate()}
+          />
+        )}
+      </div>
+
+      <ExpandableSidePanel
+        open={!!detailApt}
+        onClose={() => {
+          setDetailApt(null);
+          setEditMode(false);
+        }}
+        renderHeader={({ expandButton, closeButton }) => (
+          <div className="px-6 py-4 border-b border-border bg-muted/50 flex items-center justify-between flex-shrink-0">
+            <h3 className="text-base font-bold text-foreground tracking-tight">Detalhes</h3>
+            <div className="flex items-center gap-2">
+              {expandButton}
+              {closeButton}
+            </div>
+          </div>
+        )}
+      >
+        {detailApt ? (
+          <EventDetail
+            apt={detailApt}
+            agents={agents}
+            properties={properties}
+            leads={leads}
+            deals={deals}
+            onEdit={() => openEdit(detailApt)}
+            onDelete={() => handleDelete(detailApt.id)}
+          />
+        ) : null}
+      </ExpandableSidePanel>
+
+      <ExpandableSidePanel
+        open={showCreatePanel}
+        onClose={() => {
+          setShowCreatePanel(false);
+          setEditMode(false);
+        }}
+        renderHeader={({ expandButton, closeButton }) => (
+          <div className="px-6 py-4 border-b border-border bg-muted/50 flex items-center justify-between flex-shrink-0">
+            <h3 className="text-base font-bold text-foreground tracking-tight">
+              {editMode ? "Editar compromisso" : "Novo compromisso"}
+            </h3>
+            <div className="flex items-center gap-2">
+              {expandButton}
+              {closeButton}
+            </div>
+          </div>
+        )}
+      >
+        <EventForm
+          form={form}
+          updateField={updateField}
+          agents={agents}
+          properties={properties}
+          leads={leads}
+        />
+        <div className="px-6 py-4 border-t border-border flex items-center justify-end gap-2 flex-shrink-0">
+          <Button variant="outline" onClick={() => setShowCreatePanel(false)}>
+            Cancelar
+          </Button>
+          <Button onClick={handleSave}>
+            <CheckCircle2 className="w-4 h-4" /> Salvar
+          </Button>
+        </div>
+      </ExpandableSidePanel>
+
+      <ConfirmDialog
+        open={!!confirmDelete}
+        title="Remover compromisso"
+        description="Esta ação não pode ser desfeita."
+        confirmLabel="Remover"
+        variant="danger"
+        onCancel={() => setConfirmDelete(null)}
+        onConfirm={confirmDeleteNow}
+      />
+    </div>
+  );
+}
+
+function MonthView({
+  days,
+  currentDate,
+  selectedDate,
+  onSelectDate,
+  getAppointmentsForDate,
+  onOpenCreate,
+  onOpenDetail,
+}: {
+  days: Date[];
+  currentDate: Date;
+  selectedDate: Date;
+  onSelectDate: (d: Date) => void;
+  getAppointmentsForDate: (d: Date) => Appointment[];
+  onOpenCreate: (d: Date) => void;
+  onOpenDetail: (apt: Appointment) => void;
+}) {
+  return (
+    <div className="grid grid-cols-7 gap-px bg-border rounded-2xl overflow-hidden border border-border">
+      {["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"].map((d) => (
+        <div key={d} className="bg-card px-3 py-2 text-xs font-bold text-muted-foreground">
+          {d}
+        </div>
+      ))}
+      {days.map((day) => {
+        const dayApts = getAppointmentsForDate(day);
+        const inMonth = isSameMonth(day, currentDate);
+        const selected = isSameDay(day, selectedDate);
+        const today = isToday(day);
+        return (
+          <button
+            key={day.toISOString()}
+            type="button"
+            onClick={() => onSelectDate(day)}
+            onDoubleClick={() => onOpenCreate(day)}
+            className={clsx(
+              "bg-card p-2 text-left min-h-[96px] hover:bg-muted/40 transition-colors relative",
+              !inMonth && "opacity-40",
+              selected && "ring-2 ring-primary-600 ring-inset",
+            )}
+          >
+            <div className="flex items-center justify-between">
+              <span
+                className={clsx(
+                  "text-xs font-bold",
+                  today ? "text-primary-700" : "text-foreground",
+                )}
+              >
+                {format(day, "d")}
+              </span>
+              <span className="text-[10px] text-muted-foreground">{dayApts.length || ""}</span>
+            </div>
+            <div className="mt-1 space-y-1">
+              {dayApts.slice(0, 3).map((apt) => {
+                const cfg = TYPE_CONFIG[apt.type] ?? DEFAULT_TYPE_CONFIG;
+                return (
+                  <button
+                    key={apt.id}
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onOpenDetail(apt);
+                    }}
+                    className={clsx(
+                      "w-full text-left px-2 py-1 rounded-md text-[10px] font-bold truncate border",
+                      cfg.bg,
+                      cfg.border,
+                      cfg.color,
+                    )}
+                  >
+                    {apt.time} {apt.title}
+                  </button>
+                );
+              })}
+              {dayApts.length > 3 ? (
+                <div className="text-[10px] text-muted-foreground font-medium">
+                  +{dayApts.length - 3} mais
+                </div>
+              ) : null}
+            </div>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+function WeekView({
+  days,
+  selectedDate,
+  setSelectedDate,
+  hours,
+  getAppointmentsForDate,
+  onOpenCreate,
+  onOpenDetail,
+}: {
+  days: Date[];
+  selectedDate: Date;
+  setSelectedDate: (d: Date) => void;
+  hours: number[];
+  getAppointmentsForDate: (d: Date) => Appointment[];
+  onOpenCreate: (d: Date) => void;
+  onOpenDetail: (apt: Appointment) => void;
+}) {
+  return (
+    <div className="bg-card rounded-2xl border border-border overflow-hidden">
+      <div className="grid grid-cols-8 border-b border-border">
+        <div className="p-3 text-xs font-bold text-muted-foreground">Hora</div>
+        {days.map((d) => (
+          <button
+            key={d.toISOString()}
+            type="button"
+            onClick={() => setSelectedDate(d)}
+            className={clsx(
+              "p-3 text-left border-l border-border hover:bg-muted/40 transition-colors",
+              isSameDay(d, selectedDate) && "bg-primary-50",
+            )}
+          >
+            <div className="text-xs font-bold text-foreground capitalize">
+              {format(d, "EEE", { locale: ptBR })}
+            </div>
+            <div className="text-xs text-muted-foreground">{format(d, "d MMM", { locale: ptBR })}</div>
+          </button>
+        ))}
+      </div>
+      <div className="max-h-[680px] overflow-auto">
+        <div className="grid grid-cols-8">
+          {hours.map((h) => (
+            <div key={h} className="contents">
+              <div className="p-3 text-xs font-bold text-muted-foreground border-b border-border">
+                {String(h).padStart(2, "0")}:00
+              </div>
+              {days.map((d) => {
+                const ds = d.toISOString().split("T")[0];
+                const slots = getAppointmentsForDate(d).filter((a) => a.time.startsWith(String(h).padStart(2, "0")));
+                return (
+                  <div
+                    key={`${ds}-${h}`}
+                    className="p-2 border-b border-l border-border hover:bg-muted/30 transition-colors relative"
+                    onDoubleClick={() => onOpenCreate(d)}
+                  >
+                    {slots.map((apt) => {
+                      const cfg = TYPE_CONFIG[apt.type] ?? DEFAULT_TYPE_CONFIG;
+                      return (
+                        <button
+                          key={apt.id}
+                          type="button"
+                          onClick={() => onOpenDetail(apt)}
+                          className={clsx(
+                            "w-full text-left px-2 py-1 rounded-lg text-xs font-bold truncate border",
+                            cfg.bg,
+                            cfg.border,
+                            cfg.color,
+                          )}
+                        >
+                          {apt.time} {apt.title}
+                        </button>
+                      );
+                    })}
+                  </div>
+                );
+              })}
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function DayView({
+  date,
+  hours,
+  getAppointmentsForDate,
+  onOpenCreate,
+  onOpenDetail,
+}: {
+  date: Date;
+  hours: number[];
+  getAppointmentsForDate: (d: Date) => Appointment[];
+  onOpenCreate: () => void;
+  onOpenDetail: (apt: Appointment) => void;
+}) {
+  const dayApts = getAppointmentsForDate(date);
+  return (
+    <div className="bg-card rounded-2xl border border-border overflow-hidden">
+      <div className="p-4 border-b border-border flex items-center justify-between">
+        <div className="text-sm font-bold text-foreground capitalize">
+          {format(date, "PPPP", { locale: ptBR })}
+        </div>
+        <Button variant="outline" size="sm" onClick={onOpenCreate}>
+          <Plus className="w-4 h-4" /> Novo
+        </Button>
+      </div>
+      <div className="max-h-[720px] overflow-auto">
+        {hours.map((h) => {
+          const hh = String(h).padStart(2, "0");
+          const slots = dayApts.filter((a) => a.time.startsWith(hh));
+          return (
+            <div key={h} className="border-b border-border grid grid-cols-12">
+              <div className="col-span-2 p-3 text-xs font-bold text-muted-foreground">
+                {hh}:00
+              </div>
+              <div className="col-span-10 p-2">
+                {slots.length === 0 ? (
+                  <div className="h-10 rounded-lg bg-muted/30" />
+                ) : (
+                  <div className="space-y-2">
+                    {slots.map((apt) => {
+                      const cfg = TYPE_CONFIG[apt.type] ?? DEFAULT_TYPE_CONFIG;
+                      return (
+                        <button
+                          key={apt.id}
+                          type="button"
+                          onClick={() => onOpenDetail(apt)}
+                          className={clsx(
+                            "w-full text-left px-3 py-2 rounded-xl text-sm font-bold truncate border",
+                            cfg.bg,
+                            cfg.border,
+                            cfg.color,
+                          )}
+                        >
+                          {apt.time} {apt.title} • {apt.client}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+function ListView({
+  appointments,
+  onOpenDetail,
+  onOpenCreate,
+}: {
+  appointments: Appointment[];
+  onOpenDetail: (apt: Appointment) => void;
+  onOpenCreate: () => void;
+}) {
+  return (
+    <div className="bg-card rounded-2xl border border-border overflow-hidden">
+      <div className="p-4 border-b border-border flex items-center justify-between">
+        <div className="text-sm font-bold text-foreground">Todos os compromissos</div>
+        <Button variant="outline" size="sm" onClick={onOpenCreate}>
+          <Plus className="w-4 h-4" /> Novo
+        </Button>
+      </div>
+      <div className="divide-y divide-border">
+        {appointments
+          .slice()
+          .sort((a, b) => `${a.date}T${a.time}`.localeCompare(`${b.date}T${b.time}`))
+          .map((apt) => {
+            const cfg = TYPE_CONFIG[apt.type] ?? DEFAULT_TYPE_CONFIG;
+            const statusCfg = STATUS_CONFIG[apt.status] ?? STATUS_CONFIG.Pendente;
+            return (
+              <button
+                key={apt.id}
+                type="button"
+                onClick={() => onOpenDetail(apt)}
+                className="w-full text-left p-4 hover:bg-muted/40 transition-colors"
+              >
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                      <span className={clsx("px-2 py-0.5 rounded-md border text-[10px] font-bold", cfg.bg, cfg.border, cfg.color)}>
+                        {cfg.label}
+                      </span>
+                      <span className={clsx("px-2 py-0.5 rounded-md text-[10px] font-bold", statusCfg.bg, statusCfg.color)}>
+                        {statusCfg.label}
+                      </span>
+                    </div>
+                    <p className="mt-2 text-sm font-bold text-foreground truncate">{apt.title}</p>
+                    <p className="text-xs text-muted-foreground truncate">{apt.client}</p>
+                  </div>
+                  <div className="text-right shrink-0">
+                    <p className="text-xs font-bold text-foreground">
+                      {format(parseISO(`${apt.date}T${apt.time}`), "dd/MM/yyyy HH:mm")}
+                    </p>
+                    {apt.location ? (
+                      <p className="text-xs text-muted-foreground truncate max-w-[160px]">
+                        {apt.location}
+                      </p>
+                    ) : null}
+                  </div>
+                </div>
+              </button>
+            );
+          })}
+        {appointments.length === 0 ? (
+          <div className="p-6">
+            <EmptyState
+              icon={CalendarIcon}
+              message="Nenhum compromisso encontrado."
+              className="border-none bg-transparent"
+            />
+          </div>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
+function EventDetail({
+  apt,
+  agents,
+  properties,
+  leads,
+  deals,
+  onEdit,
+  onDelete,
+}: {
+  apt: Appointment;
+  agents: any[];
+  properties: any[];
+  leads: any[];
+  deals: any[];
+  onEdit: () => void;
+  onDelete: () => void;
+}) {
+  const typeCfg = TYPE_CONFIG[apt.type] ?? DEFAULT_TYPE_CONFIG;
+  const statusCfg = STATUS_CONFIG[apt.status] ?? STATUS_CONFIG.Pendente;
+  const prioCfg = PRIORITY_CONFIG[apt.priority];
+
+  const agent = agents?.find((a: any) => a.id === apt.agentId);
+  const lead = leads?.find((l: any) => l.id === apt.leadId);
+  const property = properties?.find((p: any) => p.id === apt.propertyId);
+  const deal = deals?.find((d: any) => d.id === apt.contractId);
+
+  return (
+    <div className="flex flex-col h-full">
+      <div className="px-6 py-5 space-y-4">
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <p className="text-sm font-bold text-foreground">{apt.title}</p>
+            <p className="text-xs text-muted-foreground">{apt.client}</p>
+          </div>
+          <button type="button" onClick={onEdit} className="text-primary-600 hover:text-primary-700">
+            <Edit3 className="w-4 h-4" />
+          </button>
+        </div>
+
+        <div className="flex flex-wrap gap-2">
+          <span className={clsx("px-2.5 py-1 rounded-md border text-[10px] font-bold uppercase tracking-wider", typeCfg.bg, typeCfg.border, typeCfg.color)}>
+            {typeCfg.label}
+          </span>
+          <span className={clsx("px-2.5 py-1 rounded-md text-[10px] font-bold uppercase tracking-wider", statusCfg.bg, statusCfg.color)}>
+            {statusCfg.label}
+          </span>
+          <span className={clsx("px-2.5 py-1 rounded-md text-[10px] font-bold uppercase tracking-wider", prioCfg.bg, prioCfg.color)}>
+            <span className={clsx("inline-block w-2 h-2 rounded-full mr-1", prioCfg.dot)} />
+            {apt.priority === "Media" ? "Média" : apt.priority}
+          </span>
+        </div>
+
+        <div className="space-y-2">
+          <div className="flex items-center gap-2 text-sm text-muted-foreground">
+            <Clock className="w-4 h-4" />
+            <span>
+              {apt.isAllDay
+                ? `${format(parseISO(`${apt.date}T00:00:00`), "dd/MM/yyyy")} (dia inteiro)`
+                : `${format(parseISO(`${apt.date}T${apt.time}`), "dd/MM/yyyy HH:mm")} - ${apt.endTime}`}
+            </span>
+          </div>
+          {apt.location ? (
+            <div className="flex items-center gap-2 text-sm text-muted-foreground">
+              <MapPin className="w-4 h-4" />
+              <span>{apt.location}</span>
+            </div>
+          ) : null}
+          {agent ? (
+            <div className="flex items-center gap-2 text-sm text-muted-foreground">
+              <User className="w-4 h-4" />
+              <span>{agent.name || agent.fullname || agent.email}</span>
+            </div>
+          ) : null}
+          {lead?.phone ? (
+            <div className="flex items-center gap-2 text-sm text-muted-foreground">
+              <Phone className="w-4 h-4" />
+              <span>{formatPhoneBR(lead.phone)}</span>
+            </div>
+          ) : null}
+        </div>
+
+        {property ? (
+          <div className="p-3 rounded-xl border border-border bg-muted/30">
+            <p className="text-xs font-bold text-muted-foreground uppercase tracking-wider mb-1">
+              Imóvel
+            </p>
+            <p className="text-sm font-bold text-foreground truncate">
+              {property.displayId ? `${property.displayId} - ${property.title}` : property.title}
+            </p>
+          </div>
+        ) : null}
+
+        {deal ? (
+          <div className="p-3 rounded-xl border border-border bg-muted/30">
+            <p className="text-xs font-bold text-muted-foreground uppercase tracking-wider mb-1">
+              Negócio
+            </p>
+            <p className="text-sm font-bold text-foreground truncate">
+              {deal.display_id || deal.id} • {deal.type}
+            </p>
+          </div>
+        ) : null}
+
+        {apt.description ? (
+          <div className="p-3 rounded-xl border border-border bg-card">
+            <p className="text-xs font-bold text-muted-foreground uppercase tracking-wider mb-1">
+              Descrição
+            </p>
+            <p className="text-sm text-muted-foreground whitespace-pre-wrap">{apt.description}</p>
+          </div>
+        ) : null}
+      </div>
+
+      <div className="mt-auto px-6 py-4 border-t border-border flex items-center justify-end gap-2 flex-shrink-0">
+        <Button
+          variant="outline"
+          size="icon"
+          onClick={onDelete}
+          className="border-status-critical/30 text-status-critical hover:bg-status-critical-soft hover:text-status-critical"
+        >
+          <Trash2 className="w-4 h-4" />
+        </Button>
+        <Button onClick={onEdit}>
+          <Edit3 className="w-4 h-4" /> Editar
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+function EventForm({
+  form,
+  updateField,
+  agents,
+  properties,
+  leads,
+}: {
+  form: typeof EMPTY_FORM;
+  updateField: (f: string, v: any) => void;
+  agents: any[];
+  properties: any[];
+  leads: any[];
+}) {
+  const [searchLeadTerm, setSearchLeadTerm] = useState("");
+  const [suggestedLeads, setSuggestedLeads] = useState<ApiLead[]>([]);
+  const [searchingLeads, setSearchingLeads] = useState(false);
+  const [manualEntryMode, setManualEntryMode] = useState(false);
+  const [selectedLead, setSelectedLead] = useState<ApiLead | any | null>(null);
+  const [leadComboOpen, setLeadComboOpen] = useState(false);
+
+  const [selectedProperty, setSelectedProperty] = useState<PropertyDTO | null>(null);
+
+  const [searchDealTerm, setSearchDealTerm] = useState("");
+  const [suggestedDeals, setSuggestedDeals] = useState<DealDTO[]>([]);
+  const [searchingDeals, setSearchingDeals] = useState(false);
+  const [dealComboOpen, setDealComboOpen] = useState(false);
+  const [selectedDeal, setSelectedDeal] = useState<DealDTO | null>(null);
+
+  const propertyOptions = useMemo(
+    () =>
+      (Array.isArray(properties) ? properties : []).map((p: any) => ({
+        id: p.id,
+        title: p.title,
+        displayId: p.displayId || p.display_id,
+        address: p.address,
+      })),
+    [properties],
+  );
+
+  useEffect(() => {
+    if (form.propertyId && !selectedProperty) {
+      propertyService
+        .getById(form.propertyId)
+        .then((p) => {
+          if (p.data) setSelectedProperty(p.data as any);
+        })
+        .catch((err) => console.error("Error loading property:", err));
+    }
+    if (form.contractId && !selectedDeal) {
+      dealService
+        .getById(form.contractId)
+        .then((d) => {
+          if (d.data) setSelectedDeal(d.data as any);
+        })
+        .catch((err) => console.error("Error loading deal:", err));
+    }
+  }, []);
+
+  useEffect(() => {
+    if (form.client && !selectedLead && !manualEntryMode) {
+      setManualEntryMode(true);
+    }
+  }, [form.client]);
+
+  useEffect(() => {
+    if (!leadComboOpen) return;
+
+    if (!searchLeadTerm || searchLeadTerm.length < 2) {
+      if (suggestedLeads.length === 0) {
+        setSearchingLeads(true);
+        leadService
+          .getAll({ limit: 10 })
+          .then((data) => setSuggestedLeads(data.data || []))
+          .catch((err) => console.error("Error loading leads:", err))
+          .finally(() => setSearchingLeads(false));
+      }
+      return;
+    }
+
+    const timer = setTimeout(() => {
+      setSearchingLeads(true);
+      leadService
+        .getAll({ search: searchLeadTerm, limit: 10 })
+        .then((data) => setSuggestedLeads(data.data || []))
+        .catch((err) => console.error("Error searching leads:", err))
+        .finally(() => setSearchingLeads(false));
+    }, 300);
+
+    return () => clearTimeout(timer);
+  }, [searchLeadTerm, leadComboOpen]);
+
+  useEffect(() => {
+    if (!dealComboOpen) return;
+
+    if (!searchDealTerm || searchDealTerm.length < 2) {
+      if (suggestedDeals.length === 0) {
+        setSearchingDeals(true);
+        dealService
+          .getAll()
+          .then((data) => setSuggestedDeals(data.data.data || []))
+          .catch((err) => console.error("Error loading deals:", err))
+          .finally(() => setSearchingDeals(false));
+      }
+      return;
+    }
+
+    const timer = setTimeout(() => {
+      setSearchingDeals(true);
+      dealService
+        .getAll()
+        .then((data) => {
+          const deals = data.data.data || [];
+          const term = searchDealTerm.toLowerCase();
+          const filtered = deals.filter(
+            (d: any) =>
+              d.display_id?.toLowerCase().includes(term) || d.type.toLowerCase().includes(term),
+          );
+          setSuggestedDeals(filtered);
+        })
+        .catch((err) => console.error("Error searching deals:", err))
+        .finally(() => setSearchingDeals(false));
+    }, 300);
+
+    return () => clearTimeout(timer);
+  }, [searchDealTerm, dealComboOpen]);
+
+  const handleSelectLead = (lead: ApiLead) => {
+    setSelectedLead(lead);
+    updateField("client", lead.name);
+    updateField("leadId", lead.id);
+    setLeadComboOpen(false);
+  };
+
+  const handleClearSelection = () => {
+    setSelectedLead(null);
+    updateField("client", "");
+    updateField("leadId", "");
+    setManualEntryMode(false);
+  };
+
+  const handleEnterManualMode = () => {
+    setManualEntryMode(true);
+    setSelectedLead(null);
+    updateField("leadId", "");
+    setLeadComboOpen(false);
+  };
+
+  const handleClearProperty = () => {
+    setSelectedProperty(null);
+    updateField("propertyId", "");
+  };
+
+  const handleSelectDeal = (deal: DealDTO) => {
+    setSelectedDeal(deal);
+    updateField("contractId", deal.id);
+    updateField("propertyTitle", deal.property_id || deal.display_id);
+    setDealComboOpen(false);
+  };
+
+  const handleClearDeal = () => {
+    setSelectedDeal(null);
+    updateField("contractId", "");
+  };
+
+  const leadRoleToBadgeColor = (role?: string): string => {
+    switch (role) {
+      case "owner":
+        return "bg-stage-contract/10 text-stage-contract";
+      case "tenant":
+        return "bg-status-info-soft text-status-info";
+      case "buyer":
+        return "bg-status-ok-soft text-status-ok";
+      default:
+        return "bg-muted text-muted-foreground";
+    }
+  };
+
+  const selectedLeadLabel = selectedLead?.name || form.client || "";
+
+  const selectedDealLabel = selectedDeal
+    ? `${selectedDeal.display_id || selectedDeal.id} • ${selectedDeal.type}`
+    : form.contractId
+      ? form.contractId
+      : "";
+
+  const selectedPropertyLabel = selectedProperty
+    ? selectedProperty.display_id
+      ? `${selectedProperty.display_id} - ${selectedProperty.title}`
+      : selectedProperty.title
+    : form.propertyId
+      ? form.propertyId
+      : "";
+
+  const selectedAgent = agents?.find((a: any) => a.id === form.agentId);
+
+  return (
+    <div className="px-6 py-5 space-y-6">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <div className="sm:col-span-2">
+          <label className="block text-xs font-bold text-muted-foreground uppercase tracking-wider mb-1">
+            Título *
+          </label>
+          <input
+            value={form.title}
+            onChange={(e) => updateField("title", e.target.value)}
+            className="w-full px-4 py-3 bg-muted border border-border rounded-xl text-sm focus:bg-card focus:ring-2 focus:ring-primary-500 outline-none"
+            placeholder="Ex: Visita ao imóvel"
+          />
+        </div>
+
+        <div>
+          <label className="block text-xs font-bold text-muted-foreground uppercase tracking-wider mb-1">
+            Data *
+          </label>
+          <input
+            type="date"
+            value={form.date}
+            onChange={(e) => updateField("date", e.target.value)}
+            className="w-full px-4 py-3 bg-muted border border-border rounded-xl text-sm focus:bg-card focus:ring-2 focus:ring-primary-500 outline-none"
+          />
+        </div>
+
+        <div className="grid grid-cols-2 gap-2">
+          <div>
+            <label className="block text-xs font-bold text-muted-foreground uppercase tracking-wider mb-1">
+              Início *
+            </label>
+            <input
+              type="time"
+              value={form.time}
+              onChange={(e) => updateField("time", e.target.value)}
+              className="w-full px-4 py-3 bg-muted border border-border rounded-xl text-sm focus:bg-card focus:ring-2 focus:ring-primary-500 outline-none"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-bold text-muted-foreground uppercase tracking-wider mb-1">
+              Fim
+            </label>
+            <input
+              type="time"
+              value={form.endTime}
+              onChange={(e) => updateField("endTime", e.target.value)}
+              className="w-full px-4 py-3 bg-muted border border-border rounded-xl text-sm focus:bg-card focus:ring-2 focus:ring-primary-500 outline-none"
+            />
+          </div>
+        </div>
+
+        <div className="sm:col-span-2">
+          <label className="block text-xs font-bold text-muted-foreground uppercase tracking-wider mb-1">
+            Cliente *
+          </label>
+          <div className="space-y-2">
+            <Popover open={leadComboOpen} onOpenChange={setLeadComboOpen}>
+              <PopoverTrigger asChild>
+                <button
+                  type="button"
+                  className="w-full px-4 py-3 bg-muted border border-border rounded-xl text-sm flex items-center justify-between focus:bg-card focus:ring-2 focus:ring-primary-500 outline-none"
+                >
+                  <span className={clsx("truncate", !selectedLeadLabel && "text-muted-foreground")}>
+                    {selectedLeadLabel || "Selecione um lead/cliente"}
+                  </span>
+                  <ChevronsUpDown className="w-4 h-4 text-muted-foreground opacity-60" />
+                </button>
+              </PopoverTrigger>
+              <PopoverContent
+                className="w-[var(--radix-popover-trigger-width)] p-0 bg-card border border-border shadow-xl rounded-lg z-50"
+                align="start"
+              >
+                <Command>
+                  <CommandInput
+                    placeholder="Buscar lead/cliente..."
+                    value={searchLeadTerm}
+                    onValueChange={setSearchLeadTerm}
+                  />
+                  <CommandList className="max-h-[240px] overflow-y-auto">
+                    <CommandEmpty className="py-3 text-sm text-muted-foreground text-center">
+                      Nenhum lead encontrado.
+                    </CommandEmpty>
+                    <CommandGroup heading="Sugestões">
+                      {searchingLeads ? (
+                        <div className="p-3 text-sm text-muted-foreground flex items-center gap-2">
+                          <Loader2 className="w-4 h-4 animate-spin" /> Buscando...
+                        </div>
+                      ) : (
+                        suggestedLeads.map((lead) => (
+                          <CommandItem
+                            key={lead.id}
+                            value={lead.name}
+                            onSelect={() => handleSelectLead(lead)}
+                            className="cursor-pointer flex items-center justify-between"
+                          >
+                            <span className="truncate">{lead.name}</span>
+                            <span
+                              className={clsx(
+                                "text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded",
+                                leadRoleToBadgeColor((lead as any).role),
+                              )}
+                            >
+                              {(lead as any).role || "Lead"}
+                            </span>
+                          </CommandItem>
+                        ))
+                      )}
+                    </CommandGroup>
+                    <CommandSeparator />
+                    <CommandGroup heading="Ações">
+                      <CommandItem onSelect={handleEnterManualMode} className="cursor-pointer">
+                        <UserPlus className="w-4 h-4 mr-2" /> Digitar manualmente
+                      </CommandItem>
+                      {selectedLeadLabel ? (
+                        <CommandItem onSelect={handleClearSelection} className="cursor-pointer">
+                          <X className="w-4 h-4 mr-2" /> Limpar seleção
+                        </CommandItem>
+                      ) : null}
+                    </CommandGroup>
+                  </CommandList>
+                </Command>
+              </PopoverContent>
+            </Popover>
+
+            {manualEntryMode ? (
+              <input
+                value={form.client}
+                onChange={(e) => updateField("client", e.target.value)}
+                className="w-full px-4 py-3 bg-muted border border-border rounded-xl text-sm focus:bg-card focus:ring-2 focus:ring-primary-500 outline-none"
+                placeholder="Nome do cliente"
+              />
+            ) : null}
+          </div>
+        </div>
+
+        <div>
+          <label className="block text-xs font-bold text-muted-foreground uppercase tracking-wider mb-1">
+            Tipo
+          </label>
+          <select
+            value={form.type}
+            onChange={(e) => updateField("type", e.target.value)}
+            className="w-full px-4 py-3 bg-muted border border-border rounded-xl text-sm focus:bg-card focus:ring-2 focus:ring-primary-500 outline-none"
+          >
+            {ALL_TYPES.map((t) => (
+              <option key={t} value={t}>
+                {TYPE_CONFIG[t]?.label ?? t}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div>
+          <label className="block text-xs font-bold text-muted-foreground uppercase tracking-wider mb-1">
+            Status
+          </label>
+          <select
+            value={form.status}
+            onChange={(e) => updateField("status", e.target.value)}
+            className="w-full px-4 py-3 bg-muted border border-border rounded-xl text-sm focus:bg-card focus:ring-2 focus:ring-primary-500 outline-none"
+          >
+            {Object.keys(STATUS_CONFIG).map((s) => (
+              <option key={s} value={s}>
+                {STATUS_CONFIG[s as AppointmentStatus].label}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div className="sm:col-span-2">
+          <label className="block text-xs font-bold text-muted-foreground uppercase tracking-wider mb-1">
+            Corretor
+          </label>
+          <Popover>
+            <PopoverTrigger asChild>
+              <button
+                type="button"
+                className="w-full px-4 py-3 bg-muted border border-border rounded-xl text-sm flex items-center justify-between focus:bg-card focus:ring-2 focus:ring-primary-500 outline-none"
+              >
+                <span className={clsx("truncate", !selectedAgent && "text-muted-foreground")}>
+                  {selectedAgent ? selectedAgent.name || selectedAgent.fullname || selectedAgent.email : "Selecione um corretor"}
+                </span>
+                <ChevronDown className="w-4 h-4 text-muted-foreground opacity-60" />
+              </button>
+            </PopoverTrigger>
+            <PopoverContent className="w-[var(--radix-popover-trigger-width)] p-0 bg-card border border-border shadow-xl rounded-lg z-50" align="start">
+              <Command>
+                <CommandInput placeholder="Buscar corretor..." />
+                <CommandList className="max-h-[240px] overflow-y-auto">
+                  <CommandEmpty className="py-3 text-sm text-muted-foreground text-center">
+                    Nenhum corretor encontrado.
+                  </CommandEmpty>
+                  <CommandGroup heading="Corretores">
+                    {(agents || []).map((a: any) => (
+                      <CommandItem
+                        key={a.id}
+                        value={a.name || a.fullname || a.email}
+                        onSelect={() => updateField("agentId", a.id)}
+                        className="cursor-pointer"
+                      >
+                        <span className="truncate">{a.name || a.fullname || a.email}</span>
+                      </CommandItem>
+                    ))}
+                  </CommandGroup>
+                </CommandList>
+              </Command>
+            </PopoverContent>
+          </Popover>
+        </div>
+
+        <div className="sm:col-span-2">
+          <label className="block text-xs font-bold text-muted-foreground uppercase tracking-wider mb-1">
+            Imóvel (opcional)
+          </label>
+          <div className="flex items-center gap-2">
+            <div className="flex-1">
+              <PropertyPicker
+                properties={propertyOptions}
+                value={form.propertyId}
+                includeNone
+                placeholder="Selecione um imóvel..."
+                inputPlaceholder="Buscar por código ou título..."
+                onChange={(id) => updateField("propertyId", id)}
+              />
+            </div>
+            {selectedPropertyLabel ? (
+              <button
+                type="button"
+                onClick={handleClearProperty}
+                className="p-2 rounded-lg border border-border bg-card text-muted-foreground hover:bg-muted"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            ) : null}
+          </div>
+        </div>
+
+        <div className="sm:col-span-2">
+          <label className="block text-xs font-bold text-muted-foreground uppercase tracking-wider mb-1">
+            Negócio (opcional)
+          </label>
+          <Popover open={dealComboOpen} onOpenChange={setDealComboOpen}>
+            <PopoverTrigger asChild>
+              <button
+                type="button"
+                className="w-full px-4 py-3 bg-muted border border-border rounded-xl text-sm flex items-center justify-between focus:bg-card focus:ring-2 focus:ring-primary-500 outline-none"
+              >
+                <span className={clsx("truncate", !selectedDealLabel && "text-muted-foreground")}>
+                  {selectedDealLabel || "Selecione um negócio"}
+                </span>
+                <ChevronsUpDown className="w-4 h-4 text-muted-foreground opacity-60" />
+              </button>
+            </PopoverTrigger>
+            <PopoverContent className="w-[var(--radix-popover-trigger-width)] p-0 bg-card border border-border shadow-xl rounded-lg z-50" align="start">
+              <Command>
+                <CommandInput
+                  placeholder="Buscar negócio..."
+                  value={searchDealTerm}
+                  onValueChange={setSearchDealTerm}
+                />
+                <CommandList className="max-h-[240px] overflow-y-auto">
+                  <CommandEmpty className="py-3 text-sm text-muted-foreground text-center">
+                    Nenhum negócio encontrado.
+                  </CommandEmpty>
+                  <CommandGroup heading="Sugestões">
+                    {searchingDeals ? (
+                      <div className="p-3 text-sm text-muted-foreground flex items-center gap-2">
+                        <Loader2 className="w-4 h-4 animate-spin" /> Buscando...
+                      </div>
+                    ) : (
+                      suggestedDeals.map((d) => (
+                        <CommandItem
+                          key={d.id}
+                          value={`${d.display_id || d.id}`}
+                          onSelect={() => handleSelectDeal(d)}
+                          className="cursor-pointer"
+                        >
+                          <span className="truncate">{d.display_id || d.id}</span>
+                          <span className="ml-auto text-xs text-muted-foreground">{d.type}</span>
+                        </CommandItem>
+                      ))
+                    )}
+                  </CommandGroup>
+                  {selectedDealLabel ? (
+                    <>
+                      <CommandSeparator />
+                      <CommandGroup heading="Ações">
+                        <CommandItem onSelect={handleClearDeal} className="cursor-pointer">
+                          <X className="w-4 h-4 mr-2" /> Limpar seleção
+                        </CommandItem>
+                      </CommandGroup>
+                    </>
+                  ) : null}
+                </CommandList>
+              </Command>
+            </PopoverContent>
+          </Popover>
+        </div>
+      </div>
+    </div>
+  );
+}
