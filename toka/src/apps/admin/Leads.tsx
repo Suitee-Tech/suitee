@@ -928,13 +928,12 @@ function NewLeadPanel({
           assigned_broker_id: data.agentId,
           source: data.source as any,
           role: selectedLeadType === "captacao" ? "owner" : selectedLeadType === "locacao" ? "tenant" : "buyer",
-          property_ids: data.property ? [data.property] : [],
-          property_interest: { price_range: { max: data.budget || 0 } },
+          property_interest: { price_range: { min: 0, max: data.budget || 0 } },
         });
 
         newLead.id = apiLead.id;
       } catch (error: any) {
-        notifyApiError({ action: "Salvar lead", error });
+        notifyApiError(error, { context: "Salvar lead" });
       }
 
       await onCreate(newLead);
@@ -1007,7 +1006,7 @@ function NewLeadPanel({
                           <CommandItem key={l.id} value={l.name} onSelect={() => applyExistingLeadToForm(l)}>
                             <div className="flex items-center gap-2 min-w-0">
                               <Avatar className="w-6 h-6 border border-border">
-                                {l.avatar_url ? <AvatarImage src={getAvatarThumbUrl(l.avatar_url, 48)} alt={l.name} /> : null}
+                                {l.avatar ? <AvatarImage src={getAvatarThumbUrl(l.avatar, 48)} alt={l.name} /> : null}
                                 <AvatarFallback className="text-xs font-bold">{l.name?.charAt(0)?.toUpperCase() || "L"}</AvatarFallback>
                               </Avatar>
                               <div className="min-w-0">
@@ -1166,6 +1165,7 @@ function NewLeadPanel({
             <div>
               <label className="text-sm font-bold text-foreground">Imóvel de interesse</label>
               <PropertyPicker
+                properties={propertyOptions}
                 value={selectedPropertyId || ""}
                 onChange={(id) => setValue("property", id, { shouldDirty: true, shouldValidate: true })}
               />
