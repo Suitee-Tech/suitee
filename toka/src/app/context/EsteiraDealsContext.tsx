@@ -1,1 +1,1 @@
-export { useEsteiraDeals } from "../../features/esteira/hooks/useEsteiraDeals";
+export * from "../../shared/hooks/useEsteiraDeals";
