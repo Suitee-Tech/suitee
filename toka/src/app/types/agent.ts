@@ -1,7 +1,1 @@
-export interface Agent {
-  id: string;
-  name: string;
-  role: string;
-  avatar?: string;
-}
-
+export * from "../../shared/types/agent";
