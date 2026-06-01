@@ -1,3 +1,5 @@
+export { PayoutOrderDetailModal } from "../../shared/components/PayoutOrderDetailModal";
+
 import { useState, type FormEvent } from 'react';
 import { toast } from 'sonner';
 import {
@@ -29,7 +31,7 @@ interface PayoutOrderDetailModalProps {
 // office can paste a Drive/Dropbox link of the receipt. A later iteration
 // can swap it for a multipart upload that lands the file in the project's
 // existing storage and pre-fills the URL.
-export function PayoutOrderDetailModal({ order, onClose, onUpdated }: PayoutOrderDetailModalProps) {
+function PayoutOrderDetailModalApp({ order, onClose, onUpdated }: PayoutOrderDetailModalProps) {
   const [saving, setSaving] = useState(false);
   const [method, setMethod] = useState<PayoutSettlementMethod>('MANUAL_PIX');
   const [proofURL, setProofURL] = useState('');
@@ -226,3 +228,5 @@ export function PayoutOrderDetailModal({ order, onClose, onUpdated }: PayoutOrde
     </Dialog>
   );
 }
+
+void PayoutOrderDetailModalApp;

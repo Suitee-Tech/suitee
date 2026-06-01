@@ -1,7 +1,8 @@
 # RFC — Refatoração estrutural do frontend (toka)
 
-- **Status**: Draft
+- **Status**: In progress
 - **Data**: 2026-05-30
+- **Última atualização**: 2026-06-01
 - **Autor(es)**: (a definir)
 - **Stakeholders**: (a definir)
 - **Sistemas impactados**: Frontend `toka` (Vite/React)
@@ -9,6 +10,12 @@
 
 ## Resumo
 O frontend `toka` cresceu com acoplamento elevado entre rotas, layout, permissões, estado global via Context e camada de dados, gerando manutenção difícil e riscos de regressão. Este RFC propõe uma refatoração incremental para modularizar por feature/domínio, reduzir re-renders globais, padronizar a camada de dados e melhorar performance de bundle sem perder funcionalidades atuais.
+
+## Progresso (até 2026-06-01)
+- `src/shared/*` consolidado como fonte da verdade para as páginas do app admin.
+- `src/apps/admin/pages/*` re-exporta exclusivamente de `src/shared/pages/*` (sem dependências em `src/app/pages/*`).
+- `src/app/pages/*` correspondente atua como camada de compatibilidade (stubs/re-exports), mantendo o legado quando necessário.
+- Guardrails verificados: `pnpm -C toka lint` (inclui boundaries) e `pnpm -C toka test` verdes.
 
 ## Motivação
 O código atual concentra responsabilidades em poucos pontos:
