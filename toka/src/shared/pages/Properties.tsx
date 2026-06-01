@@ -1,0 +1,253 @@
+import { useEffect, useMemo, useState } from "react";
+import { useNavigate } from "react-router";
+import {
+  Building2,
+  LayoutGrid,
+  List,
+  Map as MapIcon,
+  Plus,
+  RefreshCw,
+  Search,
+} from "lucide-react";
+import { clsx } from "clsx";
+import { Property, formatPropertyAddress, PropertyStatus } from "../data";
+import { usePropertiesContext } from "../context/PropertiesContext";
+import { PropertyMap } from "../components/PropertyMap";
+import { PropertyModal } from "../components/PropertyModal";
+import { SharedBadge } from "../components/SharedBadge";
+import { EmptyState } from "../ui/EmptyState";
+import { Button } from "../ui/button";
+import { Can } from "../../lib/permissions/Can";
+
+type ViewMode = "list" | "map";
+
+export function Properties() {
+  const navigate = useNavigate();
+  const { properties, fetchProperties } = usePropertiesContext();
+
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [search, setSearch] = useState("");
+  const [status, setStatus] = useState<PropertyStatus | "all">("all");
+  const [viewMode, setViewMode] = useState<ViewMode>("list");
+  const [createOpen, setCreateOpen] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    setLoading(true);
+    setError(null);
+    fetchProperties()
+      .catch(() => {
+        if (!cancelled) setError("Não foi possível carregar os imóveis.");
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [fetchProperties]);
+
+  const statusOptions = useMemo(() => {
+    const s = new Set<PropertyStatus>();
+    for (const p of properties) s.add(p.status);
+    return Array.from(s);
+  }, [properties]);
+
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return properties.filter((p) => {
+      if (status !== "all" && p.status !== status) return false;
+      if (!q) return true;
+      const hay = `${p.title} ${formatPropertyAddress(p.address)} ${p.type}`.toLowerCase();
+      return hay.includes(q);
+    });
+  }, [properties, search, status]);
+
+  const handleReload = async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      await fetchProperties();
+    } catch {
+      setError("Não foi possível carregar os imóveis.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <div className="flex flex-col h-full bg-muted overflow-auto">
+      <div className="flex-none px-6 py-4 lg:px-8 border-b border-border bg-card sticky top-0 z-10">
+        <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
+          <div>
+            <h1 className="text-2xl font-bold text-foreground tracking-tight">Imóveis</h1>
+            <p className="text-sm text-muted-foreground mt-1">
+              Catálogo e gestão do portfólio de imóveis.
+            </p>
+          </div>
+
+          <div className="flex items-center gap-3 w-full sm:w-auto">
+            <div className="relative w-full sm:w-72">
+              <Search className="w-4 h-4 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Buscar imóveis..."
+                className="w-full pl-9 pr-4 py-2 bg-muted border-transparent rounded-lg text-sm focus:bg-card focus:border-primary-500 focus:ring-2 focus:ring-primary-200 outline-none transition-all"
+              />
+            </div>
+
+            <div className="hidden sm:flex items-center rounded-lg border border-border overflow-hidden bg-muted">
+              <button
+                type="button"
+                onClick={() => setViewMode("list")}
+                className={clsx(
+                  "px-3 py-2 text-sm font-medium flex items-center gap-2",
+                  viewMode === "list"
+                    ? "bg-card text-foreground"
+                    : "text-muted-foreground hover:text-foreground",
+                )}
+              >
+                <List className="w-4 h-4" /> Lista
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode("map")}
+                className={clsx(
+                  "px-3 py-2 text-sm font-medium flex items-center gap-2 border-l border-border",
+                  viewMode === "map"
+                    ? "bg-card text-foreground"
+                    : "text-muted-foreground hover:text-foreground",
+                )}
+              >
+                <MapIcon className="w-4 h-4" /> Mapa
+              </button>
+            </div>
+
+            <Button variant="outline" onClick={handleReload} disabled={loading}>
+              <RefreshCw className="w-4 h-4" />
+              <span className="hidden sm:inline">Recarregar</span>
+            </Button>
+
+            <Can permission="properties:create">
+              <Button onClick={() => setCreateOpen(true)}>
+                <Plus className="w-4 h-4" />
+                <span className="hidden sm:inline">Novo imóvel</span>
+              </Button>
+            </Can>
+          </div>
+        </div>
+
+        <div className="mt-4 flex flex-wrap items-center gap-2">
+          <span className="text-xs font-bold text-muted-foreground uppercase tracking-wider mr-1">
+            Status:
+          </span>
+          <button
+            type="button"
+            onClick={() => setStatus("all")}
+            className={clsx(
+              "px-2.5 py-1 rounded-lg text-xs font-medium border transition-all",
+              status === "all"
+                ? "bg-primary-50 text-primary-700 border-primary-200"
+                : "bg-muted text-muted-foreground border-border",
+            )}
+          >
+            Todos
+          </button>
+          {statusOptions.map((s) => (
+            <button
+              key={s}
+              type="button"
+              onClick={() => setStatus(s)}
+              className={clsx(
+                "px-2.5 py-1 rounded-lg text-xs font-medium border transition-all",
+                status === s
+                  ? "bg-primary-50 text-primary-700 border-primary-200"
+                  : "bg-muted text-muted-foreground border-border",
+              )}
+            >
+              {s}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="flex-1 p-6 lg:p-8">
+        {loading ? (
+          <div className="text-center py-10 text-muted-foreground">Carregando imóveis...</div>
+        ) : error ? (
+          <EmptyState
+            icon={Building2}
+            title="Não foi possível carregar"
+            message={error}
+            className="border-none bg-transparent"
+            action={
+              <Button onClick={handleReload}>
+                <RefreshCw className="w-4 h-4" /> Tentar novamente
+              </Button>
+            }
+          />
+        ) : filtered.length === 0 ? (
+          <EmptyState
+            icon={LayoutGrid}
+            title="Nenhum imóvel encontrado"
+            message="Tente ajustar os filtros ou criar um novo imóvel."
+            className="border-none bg-transparent"
+          />
+        ) : viewMode === "map" ? (
+          <PropertyMap
+            properties={filtered}
+            height={520}
+            onSelectProperty={(p) => navigate(`/properties/${p.id}`)}
+          />
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6">
+            {filtered.map((p) => (
+              <button
+                key={p.id}
+                type="button"
+                onClick={() => navigate(`/properties/${p.id}`)}
+                className="text-left bg-card rounded-2xl border border-border shadow-sm overflow-hidden hover:shadow-md transition-shadow group"
+              >
+                <div className="aspect-[16/10] bg-muted overflow-hidden">
+                  {p.image ? (
+                    <img src={p.image} alt={p.title} className="w-full h-full object-cover" />
+                  ) : (
+                    <div className="w-full h-full flex items-center justify-center text-muted-foreground/60">
+                      <Building2 className="w-8 h-8" />
+                    </div>
+                  )}
+                </div>
+                <div className="p-5 space-y-2">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="text-base font-bold text-foreground truncate group-hover:text-primary-600 transition-colors">
+                        {p.title}
+                      </p>
+                      <p className="text-xs text-muted-foreground truncate">
+                        {formatPropertyAddress(p.address)}
+                      </p>
+                    </div>
+                    {p.sharedFrom?.companyName ? (
+                      <SharedBadge companyName={p.sharedFrom.companyName} />
+                    ) : null}
+                  </div>
+                  <div className="flex items-center justify-between gap-3">
+                    <span className="text-xs text-muted-foreground">{p.type}</span>
+                    <span className="text-xs font-bold text-foreground">{p.status}</span>
+                  </div>
+                </div>
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {createOpen && (
+        <PropertyModal isOpen={createOpen} onClose={() => setCreateOpen(false)} />
+      )}
+    </div>
+  );
+}
