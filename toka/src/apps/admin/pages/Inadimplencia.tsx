@@ -1,1 +1,1 @@
-export { Inadimplencia } from "../../../app/pages/Inadimplencia";
+export { Inadimplencia } from "../../../shared/pages/Inadimplencia";
