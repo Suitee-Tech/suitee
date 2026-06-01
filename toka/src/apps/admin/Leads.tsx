@@ -27,7 +27,7 @@ import { DndProvider } from "react-dnd";
 import { HTML5Backend } from "react-dnd-html5-backend";
 import { type Lead, type LeadStatus, type LeadType, type LeadSource } from "../../shared/data";
 import { useLeadsContext } from "../../shared/context/LeadsContext";
-import { useAgentsContext } from "../../app/context/AgentsContext";
+import { useAgentsContext } from "../../shared/context/AgentsContext";
 import { usePropertiesContext } from "../../shared/context/PropertiesContext";
 import { BoardView } from "../../app/components/BoardView";
 import { ListView } from "../../app/components/ListView";
@@ -41,19 +41,19 @@ import { Button } from "../../shared/ui/button";
 import { Avatar, AvatarImage, AvatarFallback } from "../../shared/ui/avatar";
 import { getAvatarThumbUrl } from "../../shared/media";
 import { leadService, type ApiLead } from "../../shared/services/lead.service";
-import { RouletteUnassignedAlertDialog } from "../../app/components/RouletteUnassignedAlertDialog";
+import { RouletteUnassignedAlertDialog } from "../../shared/components/RouletteUnassignedAlertDialog";
 import { PropertyPicker } from "../../shared/components/PropertyPicker";
-import { CaptacaoWizard } from "../../app/components/CaptacaoWizard";
+import { CaptacaoWizard } from "../../shared/components/CaptacaoWizard";
 
 import { useAuth } from "../../app/context/AuthContext";
 import { useViewPreferences } from "../../shared/context/ViewPreferencesContext";
 import { Can } from "../../lib/permissions/Can";
 import { usePermissionsContext } from "../../shared/context/PermissionsContext";
 import { toast } from "sonner";
-import { exportsService } from "../../app/services/exports.service";
-import { formatPhoneBR, parsePhoneBR } from "../../app/utils/masks";
-import { formatCurrencyBRL0, parseMoneyBR0 } from "../../app/utils/format";
-import { notifyApiError } from "../../app/services/errorToast";
+import { exportsService } from "../../shared/services/exports.service";
+import { formatPhoneBR, parsePhoneBR } from "../../shared/utils/masks";
+import { formatCurrencyBRL0, parseMoneyBR0 } from "../../shared/utils/format";
+import { notifyApiError } from "../../shared/services/errorToast";
 
 type ViewMode = "board" | "list";
 
