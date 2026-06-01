@@ -23,13 +23,13 @@ import { CompanyLogo } from "../../shared/components/CompanyLogo";
 import { UserAvatar } from "../../shared/components/UserAvatar";
 import { useGlobalSearch } from "../../shared/hooks/useGlobalSearch";
 import { NotificationBell } from "../../shared/components/NotificationBell";
+import { TermsAcceptanceModal } from "../../shared/components/TermsAcceptanceModal";
 import {
   useTheme,
   useAuth,
   useFocusMode,
   AIChat,
   AcceptLeadModal,
-  TermsAcceptanceModal,
 } from "./appCompat";
 import { usePermissionsContext } from "../../lib/permissions/PermissionsContext";
 import { getVisibleAdminNavGroups } from "../../shared/admin/nav";
