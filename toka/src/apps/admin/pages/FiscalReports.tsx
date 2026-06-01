@@ -1,1 +1,1 @@
-export { FiscalReports } from "../../../app/pages/FiscalReports";
+export { FiscalReports } from "../../../shared/pages/FiscalReports";
