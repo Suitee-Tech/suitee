@@ -1,1 +1,1 @@
-export { default } from "../../../app/pages/Chamados";
+export { default } from "../../../shared/pages/Chamados";
