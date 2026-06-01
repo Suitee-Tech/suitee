@@ -1,1 +1,1 @@
-export { Messages } from "../../../app/pages/Messages";
+export { Messages } from "../../../shared/pages/Messages";

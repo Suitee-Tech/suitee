@@ -1,3 +1,5 @@
+export { LeadRoulette } from "../../shared/pages/LeadRoulette";
+
 import React, { useState, useRef, useEffect, useMemo, useCallback } from "react";
 import { brokerService } from "../services/broker.service";
 import { leadService, type QualField, type QualRoutingConfig, type RouletteConfig } from "../services/lead.service";
@@ -86,7 +88,7 @@ const LEAD_STAGES = [
   { value: "LOST", label: "Perdido" },
 ];
 
-export function LeadRoulette() {
+function LeadRouletteApp() {
   const { isRouletteEnabled, setIsRouletteEnabled, activeRouletteAgents, setActiveRouletteAgents, leads } = useLeadsContext();
   const { agents, refreshBrokers } = useAgentsContext();
   const { properties } = usePropertiesContext();
@@ -1998,3 +2000,5 @@ const [simSeed, setSimSeed] = useState<number>(0);
  </div>
  );
 }
+
+void LeadRouletteApp;
