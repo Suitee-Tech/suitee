@@ -1,10 +1,12 @@
+export { PortalMessages } from "../../apps/portal/pages/PortalMessages";
+
 import { useState, useRef, useEffect } from "react";
 import { usePortalChannels } from "../hooks/usePortalChannels";
 import { AlertCircle } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "../components/ui/button";
 
-export function PortalMessages() {
+function PortalMessagesApp() {
   const {
     channels,
     activeChannel,
@@ -133,3 +135,5 @@ export function PortalMessages() {
     </div>
   );
 }
+
+void PortalMessagesApp;
