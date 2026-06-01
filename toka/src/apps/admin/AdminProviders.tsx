@@ -1,10 +1,10 @@
 import { useCallback, type ReactNode } from "react";
 import { CRMProviders } from "./CRMProviders";
-import { FocusModeProvider } from "../../app/context/FocusModeContext";
-import { AuthProvider } from "../../app/context/AuthContext";
-import { useAuth } from "../../app/context/AuthContext";
-import { getCompany } from "../../app/services/auth.service";
-import { settingsService } from "../../app/services/settings.service";
+import { FocusModeProvider } from "../../shared/context/FocusModeContext";
+import { AuthProvider, useAuth } from "../../shared/context/AuthContext";
+import { ThemeProvider } from "../../shared/context/ThemeContext";
+import { getCompany } from "../../shared/services/auth.service";
+import { settingsService } from "../../shared/services/settings.service";
 import type { Property } from "../../shared/data";
 import { AuthUserProvider as SharedAuthUserProvider } from "../../shared/context/AuthUserContext";
 import { CurrentUserProvider as SharedCurrentUserProvider } from "../../shared/context/CurrentUserContext";
@@ -17,7 +17,9 @@ import { ViewPreferencesProvider as SharedViewPreferencesProvider } from "../../
 export function AdminProviders({ children }: { children: ReactNode }) {
   return (
     <AuthProvider>
-      <AdminProvidersInner>{children}</AdminProvidersInner>
+      <ThemeProvider>
+        <AdminProvidersInner>{children}</AdminProvidersInner>
+      </ThemeProvider>
     </AuthProvider>
   );
 }
