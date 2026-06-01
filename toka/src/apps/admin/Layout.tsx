@@ -25,12 +25,10 @@ import { useGlobalSearch } from "../../shared/hooks/useGlobalSearch";
 import { NotificationBell } from "../../shared/components/NotificationBell";
 import { TermsAcceptanceModal } from "../../shared/components/TermsAcceptanceModal";
 import { AcceptLeadModal } from "../../shared/components/AcceptLeadModal";
-import {
-  useTheme,
-  useAuth,
-  useFocusMode,
-  AIChat,
-} from "./appCompat";
+import { useTheme } from "../../shared/context/ThemeContext";
+import { useAuth } from "../../shared/context/AuthContext";
+import { useFocusMode } from "../../shared/context/FocusModeContext";
+import { AIChat } from "./appCompat";
 import { usePermissionsContext } from "../../lib/permissions/PermissionsContext";
 import { getVisibleAdminNavGroups } from "../../shared/admin/nav";
 

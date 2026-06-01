@@ -1,13 +1,13 @@
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { AuthProvider, useAuth } from './AuthContext';
-import * as authService from '../services/auth.service';
-import * as apiModule from '../services/api';
+import * as authService from '../../shared/services/auth.service';
+import * as apiModule from '../../shared/services/api';
 import { vi, describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { useState } from 'react';
 
 // Mock auth service
-vi.mock('../services/auth.service', () => ({
+vi.mock('../../shared/services/auth.service', () => ({
  login: vi.fn(),
  logout: vi.fn(),
  getCurrentUser: vi.fn(),
@@ -18,8 +18,8 @@ vi.mock('../services/auth.service', () => ({
 }));
 
 // Mock api module
-vi.mock('../services/api', async () => {
- const actual = await vi.importActual('../services/api');
+vi.mock('../../shared/services/api', async () => {
+ const actual = await vi.importActual('../../shared/services/api');
  return {
  ...actual,
  setAccessToken: vi.fn(),
