@@ -19,15 +19,15 @@ import { Tooltip, TooltipTrigger, TooltipContent, TooltipProvider } from "../../
 import { Button } from "../../shared/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "../../shared/ui/dialog";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList, CommandShortcut } from "../../shared/ui/command";
+import { CompanyLogo } from "../../shared/components/CompanyLogo";
 import { UserAvatar } from "../../shared/components/UserAvatar";
+import { useGlobalSearch } from "../../shared/hooks/useGlobalSearch";
+import { NotificationBell } from "../../shared/components/NotificationBell";
 import {
   useTheme,
   useAuth,
   useFocusMode,
-  CompanyLogo,
-  useGlobalSearch,
   AIChat,
-  NotificationBell,
   AcceptLeadModal,
   TermsAcceptanceModal,
 } from "./appCompat";
@@ -379,7 +379,7 @@ export function Layout() {
                 </TooltipContent>
               </Tooltip>
             </TooltipProvider>
-            <NotificationBell />
+            <NotificationBell userId={user?.id} />
             <Button onClick={() => navigate("/leads")} className="hidden sm:flex" variant="default">
               <Plus className="w-4 h-4" />
               Novo Lead
