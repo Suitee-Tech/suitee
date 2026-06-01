@@ -12,13 +12,15 @@ import {
 } from './ui/dialog';
 import { Button } from './ui/button';
 
+export { NovoRepasseModal } from "../../shared/components/NovoRepasseModal";
+
 interface NovoRepasseModalProps {
  onClose: () => void;
  onSave: (data: Partial<CreateTransferDTO>) => Promise<void>;
  contracts: any[];
 }
 
-export function NovoRepasseModal({ onClose, onSave, contracts }: NovoRepasseModalProps) {
+function NovoRepasseModalApp({ onClose, onSave, contracts }: NovoRepasseModalProps) {
  const [form, setForm] = useState<
   Partial<CreateTransferDTO> & {
    admin_fee?: number;
@@ -243,3 +245,5 @@ export function NovoRepasseModal({ onClose, onSave, contracts }: NovoRepasseModa
  </Dialog>
  );
 }
+
+void NovoRepasseModalApp;

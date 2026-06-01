@@ -8,15 +8,18 @@ import {
 } from '../ui/dialog';
 
 // Tipos de lançamento que o operador pode criar a partir da Inbox.
-export type NovoLancamentoKind = 'charge' | 'commission' | 'transfer';
+export { NovoLancamentoModal } from "../../../shared/components/lancamentos/NovoLancamentoModal";
+export type { NovoLancamentoKind } from "../../../shared/components/lancamentos/NovoLancamentoModal";
+
+type NovoLancamentoKindApp = "charge" | "commission" | "transfer";
 
 interface NovoLancamentoModalProps {
   onClose: () => void;
-  onSelect: (kind: NovoLancamentoKind) => void;
+  onSelect: (kind: NovoLancamentoKindApp) => void;
 }
 
 const CHOICES: {
-  kind: NovoLancamentoKind;
+  kind: NovoLancamentoKindApp;
   label: string;
   description: string;
   icon: typeof DollarSign;
@@ -43,7 +46,7 @@ const CHOICES: {
 
 // Seletor simples (3 opções) que decide qual modal de criação abrir.
 // Mantido propositalmente enxuto — só dispara onSelect(kind).
-export function NovoLancamentoModal({ onClose, onSelect }: NovoLancamentoModalProps) {
+function NovoLancamentoModalApp({ onClose, onSelect }: NovoLancamentoModalProps) {
   return (
     <Dialog open onOpenChange={(next) => { if (!next) onClose(); }}>
       <DialogContent className="gap-0 overflow-hidden p-0 sm:max-w-md">
@@ -79,3 +82,5 @@ export function NovoLancamentoModal({ onClose, onSelect }: NovoLancamentoModalPr
     </Dialog>
   );
 }
+
+void NovoLancamentoModalApp;

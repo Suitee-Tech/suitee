@@ -7,6 +7,8 @@ import { formatMoneyBR, parseMoneyBR } from '../utils/format';
 import { commissionService } from '../services/commission.service';
 import type { Commission, DeductionKind } from '../services/commission.service';
 
+export { CommissionDeductionsEditor } from "../../shared/components/CommissionDeductionsEditor";
+
 interface CommissionDeductionsEditorProps {
   commission: Commission;
   onChange: (updated: Commission) => void;
@@ -20,7 +22,7 @@ const KIND_OPTIONS: { value: DeductionKind; label: string }[] = [
   { value: 'OUTROS', label: 'Outros' },
 ];
 
-export function CommissionDeductionsEditor({ commission, onChange, readOnly }: CommissionDeductionsEditorProps) {
+function CommissionDeductionsEditorApp({ commission, onChange, readOnly }: CommissionDeductionsEditorProps) {
   const [kind, setKind] = useState<DeductionKind>('IRRF');
   const [description, setDescription] = useState('');
   const [amount, setAmount] = useState('');
@@ -157,3 +159,5 @@ export function CommissionDeductionsEditor({ commission, onChange, readOnly }: C
     </Card>
   );
 }
+
+void CommissionDeductionsEditorApp;

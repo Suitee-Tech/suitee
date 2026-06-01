@@ -3,6 +3,8 @@ import { useNavigate, useSearchParams } from "react-router";
 import { AlertTriangle, RefreshCw, Inbox as InboxIcon, X, Plus } from "lucide-react";
 import { toast } from "sonner";
 
+export { LancamentosInbox } from "../../shared/pages/LancamentosInbox";
+
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "../components/ui/tabs";
 import { Button } from "../components/ui/button";
 
@@ -94,7 +96,7 @@ function initialFiltersFromUrl(
   return initial;
 }
 
-export function LancamentosInbox() {
+function LancamentosInboxApp() {
   const navigate = useNavigate();
   const { can } = usePermissionsContext();
   const { contracts } = useContractsContext();
@@ -544,6 +546,8 @@ export function LancamentosInbox() {
     </div>
   );
 }
+
+void LancamentosInboxApp;
 
 function extensionColumnFor(tab: TabKey) {
   if (tab === "commission") {

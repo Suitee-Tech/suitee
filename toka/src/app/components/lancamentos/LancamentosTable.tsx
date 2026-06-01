@@ -22,6 +22,8 @@ import type {
   LancamentoKind,
 } from "../../lib/lancamentos/types";
 
+export { LancamentosTable } from "../../../shared/components/lancamentos/LancamentosTable";
+
 // Tabela única que renderiza qualquer Lancamento. Colunas comuns
 // resolvem 80% do caso; o slot opcional `extensionColumn` adiciona
 // uma coluna contextual (ex: Deduções na tab Comissões). A tabela
@@ -82,7 +84,7 @@ const formatDate = (iso?: string) => {
   }
 };
 
-export function LancamentosTable({
+function LancamentosTableApp({
   lancamentos,
   onSelect,
   isLoading,
@@ -191,6 +193,8 @@ export function LancamentosTable({
     </div>
   );
 }
+
+void LancamentosTableApp;
 
 function Th({
   children,

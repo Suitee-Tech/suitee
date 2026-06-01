@@ -6,6 +6,8 @@ import { statusLabel } from "../../lib/lancamentos/status";
 import type { LancamentoStatus } from "../../lib/lancamentos/types";
 import type { LancamentosFilters as FiltersState } from "../../queries/lancamentos";
 
+export { LancamentosFilters } from "../../../shared/components/lancamentos/LancamentosFilters";
+
 // Barra sticky de filtros transversais. Versão v1 cobre: busca livre,
 // período (from/to) e seleção de status. Filtro de partner virá com
 // Fase 4 (multi-tenant cross-context). Componente puro — recebe
@@ -28,7 +30,7 @@ const DEFAULT_STATUSES: LancamentoStatus[] = [
   "cancelado",
 ];
 
-export function LancamentosFilters({
+function LancamentosFiltersApp({
   value,
   onChange,
   availableStatuses = DEFAULT_STATUSES,
@@ -171,3 +173,5 @@ export function LancamentosFilters({
     </div>
   );
 }
+
+void LancamentosFiltersApp;
