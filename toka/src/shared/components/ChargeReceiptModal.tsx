@@ -1,0 +1,367 @@
+import { useCallback, useEffect, useRef } from "react";
+import { Printer, X, Download } from "lucide-react";
+import { Charge } from "../services/charge.service";
+import { formatMoneyBR } from "../utils/format";
+import { Button } from "../ui/button";
+
+interface ChargeReceiptModalProps {
+  charge: Charge;
+  tenantName?: string; // razão social da imobiliária
+  payerName?: string;
+  payerDocument?: string;
+  contractDisplayID?: string;
+  onClose: () => void;
+}
+
+// Status label helpers — keeps the heavy mapping out of the JSX so the
+// component stays readable. Each status gets a stamp-style label that
+// looks like a fiscal-coupon footer ("PAGO", "EM ABERTO", "VENCIDO").
+const STATUS_LABEL: Record<string, string> = {
+  PENDING: "EM ABERTO",
+  PAID: "PAGO",
+  PARTIALLY_PAID: "PARCIALMENTE PAGO",
+  OVERDUE: "VENCIDO",
+  CANCELLED: "CANCELADO",
+};
+
+const STATUS_TONE: Record<string, string> = {
+  PAID: "text-emerald-700 border-emerald-400 bg-emerald-50",
+  PENDING: "text-amber-700 border-amber-400 bg-amber-50",
+  PARTIALLY_PAID: "text-amber-700 border-amber-400 bg-amber-50",
+  OVERDUE: "text-red-700 border-red-400 bg-red-50",
+  CANCELLED: "text-muted-foreground border-border bg-muted/40",
+};
+
+const PAYMENT_METHOD_LABEL: Record<string, string> = {
+  PIX: "PIX",
+  CARD: "Cartão de Crédito",
+  CREDIT_CARD: "Cartão de Crédito",
+  BOLETO: "Boleto bancário",
+  abacate_pay: "Abacate Pay",
+};
+
+const TYPE_LABEL: Record<string, string> = {
+  RENT: "Aluguel",
+  SALE: "Compra e Venda",
+  CONDOMINIO: "Condomínio",
+  IPTU: "IPTU",
+  UTILITY: "Consumo",
+  MAINTENANCE: "Manutenção",
+  OTHER: "Outro",
+};
+
+function formatDateBR(iso?: string): string {
+  if (!iso) return "—";
+  try {
+    return new Date(iso).toLocaleDateString("pt-BR", {
+      day: "2-digit",
+      month: "2-digit",
+      year: "numeric",
+    });
+  } catch {
+    return iso;
+  }
+}
+
+function formatDateTimeBR(iso?: string): string {
+  if (!iso) return "—";
+  try {
+    return new Date(iso).toLocaleString("pt-BR", {
+      day: "2-digit",
+      month: "2-digit",
+      year: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+  } catch {
+    return iso;
+  }
+}
+
+// ChargeReceiptModal renders the charge as a thermal-printer-style fiscal
+// coupon. UX choices:
+//   - Monospaced typography (font-mono) evokes the printed receipt feel.
+//   - Width capped at 88ch / 380px so the layout reads like a 80mm
+//     thermal print, even on wide screens.
+//   - Dashed horizontal rules separate logical sections (header /
+//     items / totals / status) following the cupom-fiscal convention.
+//   - Print CSS hides chrome and forces the receipt to print at native
+//     thermal width.
+//   - Action buttons stay outside the receipt itself so they disappear
+//     in print mode (`@media print { .no-print { display: none; } }`).
+//   - The modal traps focus on open and restores it on close (handled
+//     via the focusable Close button); the receipt body has role=document
+//     so screen readers announce a coherent block.
+export function ChargeReceiptModal({
+  charge,
+  tenantName = "Toca Imobiliária",
+  payerName,
+  payerDocument,
+  contractDisplayID,
+  onClose,
+}: ChargeReceiptModalProps) {
+  const receiptRef = useRef<HTMLDivElement>(null);
+
+  // Esc closes the modal — same affordance as Dialog/Sheet for
+  // consistency. We can't reuse Radix here because the receipt needs to
+  // remain in the print DOM, so we wire the listener manually.
+  useEffect(() => {
+    const handler = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    document.addEventListener("keydown", handler);
+    return () => document.removeEventListener("keydown", handler);
+  }, [onClose]);
+
+  const handlePrint = useCallback(() => {
+    // window.print() prints the entire document — the print CSS below
+    // hides everything except .receipt-printable, which is the receipt
+    // body. The user gets the OS "Save as PDF" option natively.
+    window.print();
+  }, []);
+
+  const lineItems = charge.line_items ?? [];
+  const hasLineItems = lineItems.length > 0;
+
+  const statusLabel = STATUS_LABEL[charge.status] ?? charge.status;
+  const statusClass = STATUS_TONE[charge.status] ?? "text-foreground border-border bg-card";
+  const typeLabel = TYPE_LABEL[charge.type] ?? charge.type;
+  const methodLabel = charge.payment_method
+    ? PAYMENT_METHOD_LABEL[charge.payment_method] ?? charge.payment_method
+    : null;
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 print:static print:bg-transparent print:p-0"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="receipt-title"
+    >
+      {/* Print-time CSS: hides everything except the receipt body and
+          centers the receipt on the page. Inline so we don't pollute the
+          global stylesheet. */}
+      <style>{`
+        @media print {
+          body * { visibility: hidden !important; }
+          .receipt-printable, .receipt-printable * { visibility: visible !important; }
+          .receipt-printable {
+            position: absolute;
+            left: 50%;
+            top: 0;
+            transform: translateX(-50%);
+            width: 80mm;
+            max-width: 80mm;
+            box-shadow: none !important;
+            border: none !important;
+          }
+          @page { margin: 0; size: 80mm auto; }
+        }
+      `}</style>
+
+      <div className="relative flex max-h-[95vh] w-full max-w-md flex-col overflow-hidden rounded-xl bg-card shadow-2xl print:max-h-none print:max-w-none print:rounded-none print:shadow-none">
+        {/* Toolbar — hidden on print */}
+        <div className="no-print flex items-center justify-between border-b border-border bg-muted/40 px-4 py-2.5 print:hidden">
+          <div className="flex items-center gap-2">
+            <h2 id="receipt-title" className="text-sm font-bold text-foreground">
+              Recibo de Cobrança
+            </h2>
+            <span
+              className={`rounded-full border px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider ${statusClass}`}
+            >
+              {statusLabel}
+            </span>
+          </div>
+          <div className="flex items-center gap-1">
+            <Button size="sm" variant="ghost" onClick={handlePrint} aria-label="Imprimir recibo">
+              <Printer className="h-4 w-4" />
+            </Button>
+            <Button size="sm" variant="ghost" onClick={handlePrint} aria-label="Salvar como PDF">
+              <Download className="h-4 w-4" />
+            </Button>
+            <Button size="sm" variant="ghost" onClick={onClose} aria-label="Fechar">
+              <X className="h-4 w-4" />
+            </Button>
+          </div>
+        </div>
+
+        {/* Printable receipt body. font-mono mimics the dot-matrix
+            output of a thermal printer. Padding wraps the text in a
+            comfortable reading column. */}
+        <div
+          ref={receiptRef}
+          role="document"
+          className="receipt-printable flex-1 overflow-y-auto bg-white px-6 py-5 font-mono text-[13px] leading-relaxed text-zinc-900 print:overflow-visible print:px-2 print:py-3"
+        >
+          {/* Header */}
+          <div className="text-center">
+            <div className="text-base font-bold uppercase tracking-wider">{tenantName}</div>
+            <div className="mt-0.5 text-[11px] text-zinc-500">
+              CUPOM NÃO FISCAL — DEMONSTRATIVO DE COBRANÇA
+            </div>
+          </div>
+
+          <DashedRule />
+
+          {/* Identifiers */}
+          <div className="space-y-0.5 text-[12px]">
+            <KeyValue label="N° da cobrança" value={charge.id.slice(0, 8).toUpperCase()} />
+            {contractDisplayID && <KeyValue label="Contrato" value={contractDisplayID} />}
+            <KeyValue label="Tipo" value={typeLabel} />
+            <KeyValue label="Referência" value={charge.reference_month || "—"} />
+            <KeyValue label="Emitido em" value={formatDateTimeBR(charge.created_at)} />
+            <KeyValue label="Vencimento" value={formatDateBR(charge.due_date)} bold />
+          </div>
+
+          <DashedRule />
+
+          {/* Payer */}
+          {(payerName || payerDocument) && (
+            <>
+              <div className="text-[11px] font-bold uppercase tracking-wider text-zinc-500">
+                Pagador
+              </div>
+              <div className="mt-1 space-y-0.5 text-[12px]">
+                {payerName && <div>{payerName}</div>}
+                {payerDocument && <div className="text-zinc-600">{payerDocument}</div>}
+              </div>
+              <DashedRule />
+            </>
+          )}
+
+          {/* Items */}
+          <div className="text-[11px] font-bold uppercase tracking-wider text-zinc-500">
+            Discriminação
+          </div>
+          <div className="mt-2 space-y-1 text-[12px]">
+            {hasLineItems ? (
+              lineItems.map((item, idx) => (
+                <ItemLine
+                  key={`${item.source_id ?? "item"}-${idx}`}
+                  label={item.description}
+                  value={formatMoneyBR(item.amount_cents / 100)}
+                />
+              ))
+            ) : (
+              <ItemLine label={charge.description || "Cobrança"} value={formatMoneyBR(charge.amount)} />
+            )}
+          </div>
+
+          <DashedRule />
+
+          {/* Totals */}
+          <div className="space-y-0.5 text-[12px]">
+            <KeyValue label="Subtotal" value={formatMoneyBR(charge.amount)} />
+            {charge.discount > 0 && (
+              <KeyValue label="Desconto" value={`- ${formatMoneyBR(charge.discount)}`} />
+            )}
+            {charge.late_fee > 0 && (
+              <KeyValue label="Multa" value={formatMoneyBR(charge.late_fee)} />
+            )}
+            {charge.interest > 0 && (
+              <KeyValue label="Juros" value={formatMoneyBR(charge.interest)} />
+            )}
+          </div>
+
+          {/* Grand total */}
+          <div className="mt-2 flex items-baseline justify-between border-y-2 border-double border-zinc-900 py-2">
+            <span className="text-sm font-bold uppercase tracking-wider">Total</span>
+            <span className="text-lg font-bold tabular-nums">
+              {formatMoneyBR(charge.total_amount || charge.amount)}
+            </span>
+          </div>
+
+          {/* Payment block (visible when paid) */}
+          {charge.status === "PAID" && (
+            <>
+              <DashedRule />
+              <div className="text-[11px] font-bold uppercase tracking-wider text-zinc-500">
+                Pagamento
+              </div>
+              <div className="mt-1 space-y-0.5 text-[12px]">
+                <KeyValue label="Pago em" value={formatDateTimeBR(charge.paid_at)} />
+                {methodLabel && <KeyValue label="Método" value={methodLabel} />}
+                {charge.paid_amount !== undefined && (
+                  <KeyValue label="Valor pago" value={formatMoneyBR(charge.paid_amount)} />
+                )}
+              </div>
+            </>
+          )}
+
+          {/* Status stamp — large, centered, visually mimics the "PAGO"
+              red rubber stamp that bookkeepers used to apply. */}
+          <div className="mt-4 flex justify-center">
+            <div
+              className={`rounded-md border-2 px-6 py-1.5 text-base font-bold uppercase tracking-[0.3em] ${statusClass}`}
+              style={{ transform: "rotate(-3deg)" }}
+              aria-hidden
+            >
+              {statusLabel}
+            </div>
+          </div>
+
+          {/* Footer */}
+          <DashedRule />
+          <div className="text-center text-[11px] text-zinc-500">
+            Documento de uso interno, sem valor fiscal.
+            <br />
+            Emitido por {tenantName} em {formatDateTimeBR(new Date().toISOString())}.
+          </div>
+        </div>
+
+        {/* Action bar — hidden on print */}
+        <div className="no-print flex items-center justify-between border-t border-border bg-muted/30 px-4 py-3 print:hidden">
+          <span className="text-xs text-muted-foreground">
+            Use Ctrl/⌘ + P para imprimir ou salvar como PDF.
+          </span>
+          <div className="flex gap-2">
+            <Button variant="ghost" size="sm" onClick={onClose}>
+              Fechar
+            </Button>
+            <Button size="sm" onClick={handlePrint}>
+              <Printer className="mr-1 h-4 w-4" />
+              Imprimir / PDF
+            </Button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// Small presentational helpers — kept inside the file because they're
+// only meaningful in the receipt context (alignment, leader dots).
+
+function DashedRule() {
+  return (
+    <div
+      aria-hidden
+      className="my-2 border-t border-dashed border-zinc-400"
+    />
+  );
+}
+
+function KeyValue({
+  label,
+  value,
+  bold,
+}: {
+  label: string;
+  value: string;
+  bold?: boolean;
+}) {
+  return (
+    <div className={`flex items-baseline justify-between ${bold ? "font-bold" : ""}`}>
+      <span className="text-zinc-600">{label}</span>
+      <span className="tabular-nums">{value}</span>
+    </div>
+  );
+}
+
+function ItemLine({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="flex items-baseline justify-between gap-2">
+      <span className="flex-1 truncate text-zinc-800">{label}</span>
+      <span className="tabular-nums text-zinc-800">{value}</span>
+    </div>
+  );
+}

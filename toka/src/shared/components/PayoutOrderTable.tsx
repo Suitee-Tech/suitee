@@ -1,0 +1,216 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Check, Group, Trash2, Upload } from 'lucide-react';
+import { toast } from 'sonner';
+import {
+  PayoutOrder,
+  PayoutStatus,
+  payoutOrderService,
+} from '../services/payoutOrder.service';
+import { formatMoneyBR } from '../utils/format';
+import { Button } from '../ui/button';
+import { PayoutOrderDetailModal } from './PayoutOrderDetailModal';
+
+const STATUS_FILTERS: Array<{ value: PayoutStatus | ''; label: string }> = [
+  { value: '', label: 'Todos' },
+  { value: 'PENDING_REVIEW', label: 'Aguardando revisão' },
+  { value: 'APPROVED', label: 'Aprovados' },
+  { value: 'PAID', label: 'Pagos' },
+  { value: 'CANCELLED', label: 'Cancelados' },
+];
+
+// Surfaces the split_payouts module that the operator works with daily.
+// Two affordances drive the table: status filters (default
+// PENDING_REVIEW) and bulk selection. With selection the toolbar enables
+// Grouping (creates a group_id consolidating several payouts) and bulk
+// Approve. Individual rows expose details + MarkPaid via the slide-over.
+export function PayoutOrderTable() {
+  const [items, setItems] = useState<PayoutOrder[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [status, setStatus] = useState<PayoutStatus | ''>('PENDING_REVIEW');
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [detailOrder, setDetailOrder] = useState<PayoutOrder | null>(null);
+
+  const refresh = useCallback(async () => {
+    setLoading(true);
+    try {
+      const { items } = await payoutOrderService.list({ status, limit: 100 });
+      setItems(items);
+    } catch {
+      toast.error('Falha ao carregar repasses.');
+    } finally {
+      setLoading(false);
+    }
+  }, [status]);
+
+  useEffect(() => {
+    refresh();
+  }, [refresh]);
+
+  const toggleSelect = (id: string) => {
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const selectedItems = useMemo(
+    () => items.filter((i) => selected.has(i.id)),
+    [items, selected]
+  );
+
+  const handleGroup = async () => {
+    if (selected.size < 2) {
+      toast.info('Selecione pelo menos 2 ordens para agrupar.');
+      return;
+    }
+    try {
+      const result = await payoutOrderService.group(Array.from(selected));
+      toast.success(`${result.updated.length} ordens agrupadas (${result.group_id.slice(0, 8)}).`);
+      setSelected(new Set());
+      refresh();
+    } catch {
+      toast.error('Falha ao agrupar.');
+    }
+  };
+
+  const handleBulkApprove = async () => {
+    if (selected.size === 0) return;
+    let ok = 0;
+    let fail = 0;
+    for (const order of selectedItems) {
+      if (order.status !== 'PENDING_REVIEW') {
+        continue;
+      }
+      try {
+        await payoutOrderService.approve(order.id);
+        ok++;
+      } catch {
+        fail++;
+      }
+    }
+    toast.success(`${ok} aprovados${fail ? `, ${fail} falharam` : ''}.`);
+    setSelected(new Set());
+    refresh();
+  };
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap gap-2 items-center">
+        {STATUS_FILTERS.map((opt) => (
+          <Button
+            key={opt.value || 'all'}
+            size="sm"
+            variant={status === opt.value ? 'secondary' : 'outline'}
+            onClick={() => setStatus(opt.value as any)}
+          >
+            {opt.label}
+          </Button>
+        ))}
+        <div className="flex-1" />
+        {selected.size > 0 && (
+          <>
+            <span className="text-sm text-muted-foreground">{selected.size} selecionado(s)</span>
+            <Button size="sm" variant="outline" onClick={handleGroup} disabled={selected.size < 2}>
+              <Group className="w-4 h-4 mr-1" /> Agrupar selecionadas
+            </Button>
+            <Button size="sm" onClick={handleBulkApprove}>
+              <Check className="w-4 h-4 mr-1" /> Aprovar selecionadas
+            </Button>
+          </>
+        )}
+      </div>
+
+      <div className="overflow-x-auto rounded-md border border-border">
+        <table className="w-full text-sm">
+          <thead className="bg-muted/40">
+            <tr className="text-left">
+              <th className="w-10 px-3 py-2"></th>
+              <th className="px-3 py-2">Destinatário</th>
+              <th className="px-3 py-2">Origem</th>
+              <th className="px-3 py-2 text-right">Valor</th>
+              <th className="px-3 py-2">Status</th>
+              <th className="px-3 py-2">Grupo</th>
+              <th className="px-3 py-2">Ações</th>
+            </tr>
+          </thead>
+          <tbody>
+            {loading ? (
+              <tr>
+                <td colSpan={7} className="px-3 py-6 text-center text-muted-foreground">
+                  Carregando...
+                </td>
+              </tr>
+            ) : items.length === 0 ? (
+              <tr>
+                <td colSpan={7} className="px-3 py-6 text-center text-muted-foreground italic">
+                  Nenhum repasse {status ? `em ${status}` : 'cadastrado'}.
+                </td>
+              </tr>
+            ) : (
+              items.map((order) => (
+                <tr key={order.id} className="border-t border-border hover:bg-muted/20">
+                  <td className="px-3 py-2">
+                    <input
+                      type="checkbox"
+                      checked={selected.has(order.id)}
+                      onChange={() => toggleSelect(order.id)}
+                    />
+                  </td>
+                  <td className="px-3 py-2 font-medium">
+                    {order.recipient_label || order.recipient_id || '—'}
+                    <div className="text-xs text-muted-foreground">{order.recipient_type}</div>
+                  </td>
+                  <td className="px-3 py-2 text-muted-foreground">
+                    {order.source_type === 'charge' ? 'Cobrança' : order.source_type}
+                    {order.source_id && (
+                      <div className="text-xs font-mono">{order.source_id.slice(0, 8)}</div>
+                    )}
+                  </td>
+                  <td className="px-3 py-2 text-right font-mono">
+                    {formatMoneyBR(order.amount_cents / 100)}
+                  </td>
+                  <td className="px-3 py-2">
+                    <span
+                      className={`inline-block rounded-full px-2 py-0.5 text-xs font-bold ${
+                        order.status === 'PAID'
+                          ? 'bg-emerald-100 text-emerald-700'
+                          : order.status === 'APPROVED'
+                            ? 'bg-blue-100 text-blue-700'
+                            : order.status === 'CANCELLED'
+                              ? 'bg-red-100 text-red-700'
+                              : 'bg-amber-100 text-amber-700'
+                      }`}
+                    >
+                      {order.status}
+                    </span>
+                  </td>
+                  <td className="px-3 py-2 font-mono text-xs">
+                    {order.group_id ? order.group_id.slice(0, 8) : '—'}
+                  </td>
+                  <td className="px-3 py-2">
+                    <Button size="sm" variant="ghost" onClick={() => setDetailOrder(order)}>
+                      Detalhar
+                    </Button>
+                  </td>
+                </tr>
+              ))
+            )}
+          </tbody>
+        </table>
+      </div>
+
+      {detailOrder && (
+        <PayoutOrderDetailModal
+          order={detailOrder}
+          onClose={() => setDetailOrder(null)}
+          onUpdated={() => {
+            setDetailOrder(null);
+            refresh();
+          }}
+        />
+      )}
+    </div>
+  );
+}
