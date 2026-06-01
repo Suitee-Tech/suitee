@@ -1,1 +1,1 @@
-export { default } from "../../../app/pages/FinanceDashboard";
+export { default } from "../../../shared/pages/FinanceDashboard";
