@@ -1,1 +1,1 @@
-export { Maintenance } from "../../../app/pages/Maintenance";
+export { Maintenance } from "../../../shared/pages/Maintenance";
