@@ -65,7 +65,7 @@ import { ContractStatus } from "../../shared/contracts/types";
 import { Avatar, AvatarImage, AvatarFallback } from "../../shared/ui/avatar";
 import { Button } from "../../shared/ui/button";
 import { ClientContextDrawer } from "../../app/components/ClientContextDrawer";
-import { MatchedPropertiesCard } from "../../app/components/MatchedPropertiesCard";
+import { MatchedPropertiesCard } from "../../shared/components/MatchedPropertiesCard";
 import { usePermissionsContext } from "../../shared/context/PermissionsContext";
 import { formatPhoneBR, parsePhoneBR } from "../../shared/utils/masks";
 import { formatCurrencyBRL0, parseMoneyBR0 } from "../../shared/utils/format";
