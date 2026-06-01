@@ -1,6 +1,6 @@
 import { lazy, Suspense, type ComponentType } from "react";
 import type { RouteObject } from "react-router";
-import { Layout } from "../../app/components/Layout";
+import { Layout } from "./Layout";
 import { RequirePermission } from "../../shared/components/RequirePermission";
 import { RouteErrorFallback } from "../../shared/components/RouteErrorFallback";
 import { RouteLoading } from "../../shared/components/RouteLoading";
