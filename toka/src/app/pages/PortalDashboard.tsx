@@ -1,3 +1,5 @@
+export { PortalDashboard } from "../../apps/portal/pages/PortalDashboard";
+
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router";
 import { usePortalAuth } from "../context/PortalAuthContext";
@@ -87,7 +89,7 @@ function buildPropertyTitle(p: PortalPropertySummary) {
   return parts.join(" • ") || p.title || "Imóvel";
 }
 
-export function PortalDashboard() {
+function PortalDashboardApp() {
   const { user } = usePortalAuth();
   const { deals, activeDeal, activeDealId, isLoading, error, retry, setActiveDealId, updateDeal } = usePortalDeals();
   const [activeProperty, setActiveProperty] = useState<PortalPropertySummary | null>(null);
@@ -434,3 +436,5 @@ export function PortalDashboard() {
     </div>
   );
 }
+
+void PortalDashboardApp;
