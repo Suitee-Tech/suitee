@@ -28,7 +28,7 @@ import { AcceptLeadModal } from "../../shared/components/AcceptLeadModal";
 import { useTheme } from "../../shared/context/ThemeContext";
 import { useAuth } from "../../shared/context/AuthContext";
 import { useFocusMode } from "../../shared/context/FocusModeContext";
-import { AIChat } from "./appCompat";
+import { AIChat } from "../../shared/components/ai/AIChat";
 import { usePermissionsContext } from "../../lib/permissions/PermissionsContext";
 import { getVisibleAdminNavGroups } from "../../shared/admin/nav";
 
