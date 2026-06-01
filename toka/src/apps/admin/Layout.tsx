@@ -24,12 +24,12 @@ import { UserAvatar } from "../../shared/components/UserAvatar";
 import { useGlobalSearch } from "../../shared/hooks/useGlobalSearch";
 import { NotificationBell } from "../../shared/components/NotificationBell";
 import { TermsAcceptanceModal } from "../../shared/components/TermsAcceptanceModal";
+import { AcceptLeadModal } from "../../shared/components/AcceptLeadModal";
 import {
   useTheme,
   useAuth,
   useFocusMode,
   AIChat,
-  AcceptLeadModal,
 } from "./appCompat";
 import { usePermissionsContext } from "../../lib/permissions/PermissionsContext";
 import { getVisibleAdminNavGroups } from "../../shared/admin/nav";
@@ -483,7 +483,7 @@ export function Layout() {
 
         <div className="flex-1 flex overflow-hidden relative">
           <main className="flex-1 overflow-auto relative">
-            <AcceptLeadModal />
+            <AcceptLeadModal userId={user?.id} isAuthenticated />
             <TermsAcceptanceModal policyPath="/privacy" onLogout={logout} />
             <Outlet />
 
