@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router";
 import { usePortalAuth } from "../context/PortalAuthContext";
 import { usePortalDeals } from "../context/PortalDealsContext";
-import { portalService, PortalPropertySummary } from "../../../app/services/portal.service";
+import { portalService, PortalPropertySummary } from "../services/portal.service";
 import { DealStatus, ChecklistItemDTO } from "../../../app/services/deal.service";
 import {
   Briefcase,
@@ -417,4 +417,3 @@ export function PortalDashboard() {
     </div>
   );
 }
-

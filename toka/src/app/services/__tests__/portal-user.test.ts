@@ -1,11 +1,11 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
 
-vi.mock("../portal-api", () => ({
+vi.mock("../../../apps/portal/services/portal-api", () => ({
   default: { get: vi.fn() },
   unwrapPortalData: <T,>(res: any): T => res?.data?.data ?? res?.data ?? res,
 }));
 
-import portalApi from "../portal-api";
+import portalApi from "../../../apps/portal/services/portal-api";
 import { portalService, type PortalUser } from "../portal.service";
 
 describe("portalService.getCurrentUser normalization", () => {

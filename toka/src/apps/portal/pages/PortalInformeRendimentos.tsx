@@ -4,7 +4,7 @@ import { ArrowLeft, Download, FileBarChart, Loader2 } from "lucide-react";
 import { clsx } from "clsx";
 import { EmptyState } from "../../../app/components/ui/EmptyState";
 import { PortalError, PortalLoading } from "../../../app/components/portal/PortalState";
-import { portalService, type PortalInforme } from "../../../app/services/portal.service";
+import { portalService, type PortalInforme } from "../services/portal.service";
 
 function formatCurrencyBRL(value: number): string {
   if (!Number.isFinite(value)) return "—";

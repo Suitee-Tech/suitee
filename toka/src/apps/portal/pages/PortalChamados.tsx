@@ -13,7 +13,7 @@ import { Tabs, TabsList, TabsTrigger } from "../../../app/components/ui/tabs";
 import { Textarea } from "../../../app/components/ui/textarea";
 import { DealSwitcher } from "../../../app/components/portal/DealSwitcher";
 import { PortalError } from "../../../app/components/portal/PortalState";
-import { portalService, type CreateMaintenanceTicketRequest, type CreateTicketRequest, type PortalTicket } from "../../../app/services/portal.service";
+import { portalService, type CreateMaintenanceTicketRequest, type CreateTicketRequest, type PortalTicket } from "../services/portal.service";
 import { portalKeys } from "../../../app/hooks/portal/queryKeys";
 import { usePortalDealMaintenance, usePortalDealTickets } from "../../../app/hooks/portal/useDealResources";
 import { useCreateDealMaintenance, useCreateDealTicket } from "../../../app/hooks/portal/useDealMutations";

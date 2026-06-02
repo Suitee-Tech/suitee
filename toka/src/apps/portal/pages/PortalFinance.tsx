@@ -2,7 +2,7 @@ import { useState, useMemo } from "react";
 import { useNavigate } from "react-router";
 import { ArrowLeft, Receipt } from "lucide-react";
 import { clsx } from "clsx";
-import type { PortalCharge } from "../../../app/services/portal.service";
+import type { PortalCharge } from "../services/portal.service";
 import { format, differenceInDays } from "date-fns";
 import { EmptyState } from "../../../app/components/ui/EmptyState";
 import { PortalError, PortalLoading } from "../../../app/components/portal/PortalState";
@@ -203,4 +203,3 @@ export function PortalFinance() {
     </div>
   );
 }
-

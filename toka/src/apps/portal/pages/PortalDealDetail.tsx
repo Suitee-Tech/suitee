@@ -6,7 +6,7 @@ import {
   PortalPartyFieldsUpdateRequest,
   PortalPropertySummary,
   PortalSignatureView,
-} from "../../../app/services/portal.service";
+} from "../services/portal.service";
 import { DealDTO, DealStatus, DealHistory, ChecklistItemDTO } from "../../../app/services/deal.service";
 import { ClicksignWidget } from "../../../app/components/signature/ClicksignWidget";
 import { SignatureStatusBadge } from "../../../app/components/signature/SignatureStatusBadge";
@@ -16,7 +16,7 @@ import { toast } from "sonner";
 import { format as formatDateFns } from "date-fns";
 import { CHECKLIST_CATEGORY_LABELS } from "../../../shared/data";
 import { PropertyMediaCarousel } from "../../../app/components/portal/PropertyMediaCarousel";
-import { getPortalAccessToken } from "../../../app/services/portal-api";
+import { getPortalAccessToken } from "../services/portal-api";
 import { usePortalWebSocket } from "../hooks/usePortalWebSocket";
 import { toGatewayUrl, withGatewayToken } from "../../../app/services/api";
 import { usePortalAuth } from "../context/PortalAuthContext";

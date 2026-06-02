@@ -5,7 +5,7 @@ import * as z from "zod";
 import { User, Mail, Phone, Shield, MapPin, Bell, Landmark } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "../../../app/components/ui/button";
-import portalApi from "../../../app/services/portal-api";
+import portalApi from "../services/portal-api";
 import { MarketingConsentCard } from "../../../app/components/portal/MarketingConsentCard";
 import { LGPDDataExportCard } from "../../../app/components/portal/LGPDDataExportCard";
 import { DeleteAccountCard } from "../../../app/components/portal/DeleteAccountCard";

@@ -4,7 +4,7 @@ import { ArrowLeft, Calendar, DollarSign, Home, Loader2 } from "lucide-react";
 import { clsx } from "clsx";
 import { Button } from "../../../app/components/ui/button";
 import { PortalEmpty, PortalError } from "../../../app/components/portal/PortalState";
-import { portalService, type PortalRentalDTO } from "../../../app/services/portal.service";
+import { portalService, type PortalRentalDTO } from "../services/portal.service";
 import { formatCurrencyBRL0 } from "../../../shared/utils/format";
 
 export function PortalRentals() {

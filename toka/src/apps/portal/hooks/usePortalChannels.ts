@@ -1,6 +1,5 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
-import portalApi, { getPortalAccessToken } from '../../../app/services/portal-api';
-import { unwrapPortalData } from '../../../app/services/portal-api';
+import portalApi, { getPortalAccessToken, unwrapPortalData } from '../services/portal-api';
 import { usePortalWebSocket } from './usePortalWebSocket';
 
 function parseJwt(token: string) {
@@ -173,4 +172,3 @@ export function usePortalChannels() {
     refreshMessages: () => activeChannel && loadMessages(activeChannel.id),
   };
 }
-

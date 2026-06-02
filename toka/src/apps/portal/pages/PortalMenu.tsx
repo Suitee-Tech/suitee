@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { usePortalAuth } from "../context/PortalAuthContext";
 import { useNavigate } from "react-router";
-import { portalService } from "../../../app/services/portal.service";
+import { portalService } from "../services/portal.service";
 import { DealDTO } from "../../../app/services/deal.service";
 import {
   User,
@@ -224,4 +224,3 @@ export function PortalMenu() {
     </div>
   );
 }
-
