@@ -2,7 +2,7 @@ import { useState, useRef, useEffect } from "react";
 import { usePortalChannels } from "../hooks/usePortalChannels";
 import { AlertCircle } from "lucide-react";
 import { toast } from "sonner";
-import { Button } from "../../../app/components/ui/button";
+import { Button } from "../../../shared/ui/button";
 
 export function PortalMessages() {
   const { channels, activeChannel, setActiveChannel, messages, isLoading, sendMessage, retryMessage, myAccountId } =
@@ -126,4 +126,3 @@ export function PortalMessages() {
     </div>
   );
 }
-

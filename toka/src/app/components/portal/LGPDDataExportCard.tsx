@@ -7,12 +7,15 @@
  * Blob + download via anchor href. Side-effect: backend grava audit
  * "lgpd.data_export_requested".
  */
+
+export { LGPDDataExportCard } from "../../../apps/portal/components/LGPDDataExportCard";
+
 import { useState } from "react";
 import { Download, Loader2, Shield } from "lucide-react";
 import { toast } from "sonner";
 import { settingsService } from "../../services/settings.service";
 
-export function LGPDDataExportCard() {
+function LGPDDataExportCardApp() {
   const [loading, setLoading] = useState(false);
 
   const handleExport = async () => {
@@ -78,3 +81,5 @@ export function LGPDDataExportCard() {
     </div>
   );
 }
+
+void LGPDDataExportCardApp;

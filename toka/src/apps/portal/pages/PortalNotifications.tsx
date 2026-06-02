@@ -9,8 +9,8 @@ import {
   type PortalNotification,
 } from "../services/portal-notification.service";
 import { PortalEmpty, PortalError, PortalLoading } from "../components/PortalState";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "../../../app/components/ui/tabs";
-import { Button } from "../../../app/components/ui/button";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "../../../shared/ui/tabs";
+import { Button } from "../../../shared/ui/button";
 
 export function PortalNotifications() {
   const [notifications, setNotifications] = useState<PortalNotification[]>([]);

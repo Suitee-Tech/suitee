@@ -1,12 +1,14 @@
 "use client";
 
+export * from "../../../shared/ui/input-otp";
+
 import * as React from "react";
 import { OTPInput, OTPInputContext } from "input-otp";
 import { MinusIcon } from "lucide-react";
 
 import { cn } from "./utils";
 
-function InputOTP({
+function InputOTPApp({
  className,
  containerClassName,
  ...props
@@ -26,7 +28,7 @@ function InputOTP({
  );
 }
 
-function InputOTPGroup({ className, ...props }: React.ComponentProps<"div">) {
+function InputOTPGroupApp({ className, ...props }: React.ComponentProps<"div">) {
  return (
  <div
  data-slot="input-otp-group"
@@ -36,7 +38,7 @@ function InputOTPGroup({ className, ...props }: React.ComponentProps<"div">) {
  );
 }
 
-function InputOTPSlot({
+function InputOTPSlotApp({
  index,
  className,
  ...props
@@ -66,7 +68,7 @@ function InputOTPSlot({
  );
 }
 
-function InputOTPSeparator({ ...props }: React.ComponentProps<"div">) {
+function InputOTPSeparatorApp({ ...props }: React.ComponentProps<"div">) {
  return (
  <div data-slot="input-otp-separator" role="separator" {...props}>
  <MinusIcon />
@@ -74,4 +76,7 @@ function InputOTPSeparator({ ...props }: React.ComponentProps<"div">) {
  );
 }
 
-export { InputOTP, InputOTPGroup, InputOTPSlot, InputOTPSeparator };
+void InputOTPApp;
+void InputOTPGroupApp;
+void InputOTPSlotApp;
+void InputOTPSeparatorApp;

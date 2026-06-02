@@ -4,11 +4,11 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import * as z from "zod";
 import { User, Mail, Phone, Shield, MapPin, Bell, Landmark } from "lucide-react";
 import { toast } from "sonner";
-import { Button } from "../../../app/components/ui/button";
+import { Button } from "../../../shared/ui/button";
 import portalApi from "../services/portal-api";
-import { MarketingConsentCard } from "../../../app/components/portal/MarketingConsentCard";
-import { LGPDDataExportCard } from "../../../app/components/portal/LGPDDataExportCard";
-import { DeleteAccountCard } from "../../../app/components/portal/DeleteAccountCard";
+import { MarketingConsentCard } from "../components/MarketingConsentCard";
+import { LGPDDataExportCard } from "../components/LGPDDataExportCard";
+import { DeleteAccountCard } from "../components/DeleteAccountCard";
 import { formatCep, formatCnpj, formatCpf, formatPhoneBR, parseCep, parseCnpj, parseCpf, parsePhoneBR } from "../../../shared/utils/masks";
 import { usePortalAuth } from "../context/PortalAuthContext";
 

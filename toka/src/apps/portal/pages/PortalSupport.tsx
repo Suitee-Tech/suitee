@@ -1,7 +1,7 @@
 import { Link } from "react-router";
 import { ChevronRight, Info, Mail, MessageCircle, Phone } from "lucide-react";
-import { Button } from "../../../app/components/ui/button";
-import { Skeleton } from "../../../app/components/ui/skeleton";
+import { Button } from "../../../shared/ui/button";
+import { Skeleton } from "../../../shared/ui/skeleton";
 import { DealSwitcher } from "../components/DealSwitcher";
 import { usePortalDeals } from "../context/PortalDealsContext";
 

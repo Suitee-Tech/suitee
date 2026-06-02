@@ -9,6 +9,9 @@
  * O backend re-valida o texto (defesa em profundidade). Pós-success
  * o usuário é deslogado (store cleared + redirect /portal/login).
  */
+
+export { DeleteAccountCard } from "../../../apps/portal/components/DeleteAccountCard";
+
 import { useState } from "react";
 import { useNavigate } from "react-router";
 import { AlertTriangle, Loader2, Trash2 } from "lucide-react";
@@ -22,7 +25,7 @@ import { usePortalAuth } from "../../context/PortalAuthContext";
 
 const EXPECTED_CONFIRM = "EXCLUIR MINHA CONTA";
 
-export function DeleteAccountCard() {
+function DeleteAccountCardApp() {
   const navigate = useNavigate();
   const { logout } = usePortalAuth();
   const [open, setOpen] = useState(false);
@@ -140,3 +143,5 @@ export function DeleteAccountCard() {
     </>
   );
 }
+
+void DeleteAccountCardApp;

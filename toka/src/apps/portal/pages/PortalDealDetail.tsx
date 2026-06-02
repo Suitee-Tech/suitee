@@ -8,8 +8,8 @@ import {
   PortalSignatureView,
 } from "../services/portal.service";
 import { DealDTO, DealStatus, DealHistory, ChecklistItemDTO } from "../../../shared/services/deal.service";
-import { ClicksignWidget } from "../../../app/components/signature/ClicksignWidget";
-import { SignatureStatusBadge } from "../../../app/components/signature/SignatureStatusBadge";
+import { ClicksignWidget } from "../../../shared/components/signature/ClicksignWidget";
+import { SignatureStatusBadge } from "../../../shared/components/signature/SignatureStatusBadge";
 import { ArrowLeft, CheckCircle2, ChevronDown, FileText, XCircle, Clock, Check, Download, Eye } from "lucide-react";
 import { clsx } from "clsx";
 import { toast } from "sonner";
@@ -26,9 +26,9 @@ import { PortalEmpty, PortalLoading } from "../components/PortalState";
 import { DealPartiesSection, DealSignersList } from "../components/DealPartiesSection";
 import { DealStageStepper } from "../components/DealStageStepper";
 import { Search as SearchIcon } from "lucide-react";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "../../../app/components/ui/dialog";
-import { Textarea } from "../../../app/components/ui/textarea";
-import { Button } from "../../../app/components/ui/button";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "../../../shared/ui/dialog";
+import { Textarea } from "../../../shared/ui/textarea";
+import { Button } from "../../../shared/ui/button";
 import { FileDropzone } from "../components/FileDropzone";
 import { DocumentViewerDialog } from "../../../shared/components/DocumentViewerDialog";
 import { formatMoneyBR, parseMoneyBR } from "../../../shared/utils/format";

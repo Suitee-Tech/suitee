@@ -4,14 +4,14 @@ import { ArrowLeft, Receipt } from "lucide-react";
 import { clsx } from "clsx";
 import type { PortalCharge } from "../services/portal.service";
 import { format, differenceInDays } from "date-fns";
-import { EmptyState } from "../../../app/components/ui/EmptyState";
+import { EmptyState } from "../../../shared/ui/EmptyState";
 import { PortalError, PortalLoading } from "../components/PortalState";
 import { usePortalDeals } from "../context/PortalDealsContext";
 import { DealSwitcher } from "../components/DealSwitcher";
 import { usePortalDealCharges } from "../hooks/useDealResources";
-import { Button } from "../../../app/components/ui/button";
-import { PortalRepassesView } from "../../../app/components/portal/PortalRepassesView";
-import { PDFDownloadButton } from "../../../app/components/PDFDownloadButton";
+import { Button } from "../../../shared/ui/button";
+import { PortalRepassesView } from "../components/PortalRepassesView";
+import { PDFDownloadButton } from "../components/PDFDownloadButton";
 
 function formatCurrencyBRL(value: number) {
   if (!Number.isFinite(value)) return "—";
