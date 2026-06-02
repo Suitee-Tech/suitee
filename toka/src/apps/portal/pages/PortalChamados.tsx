@@ -15,8 +15,8 @@ import { DealSwitcher } from "../../../app/components/portal/DealSwitcher";
 import { PortalError } from "../../../app/components/portal/PortalState";
 import { portalService, type CreateMaintenanceTicketRequest, type CreateTicketRequest, type PortalTicket } from "../services/portal.service";
 import { portalKeys } from "../../../app/hooks/portal/queryKeys";
-import { usePortalDealMaintenance, usePortalDealTickets } from "../../../app/hooks/portal/useDealResources";
-import { useCreateDealMaintenance, useCreateDealTicket } from "../../../app/hooks/portal/useDealMutations";
+import { usePortalDealMaintenance, usePortalDealTickets } from "../hooks/useDealResources";
+import { useCreateDealMaintenance, useCreateDealTicket } from "../hooks/useDealMutations";
 import { usePortalWebSocket } from "../hooks/usePortalWebSocket";
 import { usePortalDeals } from "../context/PortalDealsContext";
 import {
