@@ -1,3 +1,5 @@
+export * from "../../../apps/portal/components/DealPartiesSection";
+
 import { CheckCircle2, Clock, Mail, Phone, Shield, ShieldCheck, ShieldOff, User, XCircle } from "lucide-react";
 import { clsx } from "clsx";
 import type { PartyDTO, PartyRole, Signer } from "../../services/deal.service";
@@ -48,7 +50,7 @@ function PartyStatusPill({ status }: { status?: PartyDTO["sign_status"] | string
 // view that DealPartiesSection / DealSignersList trust over party.sign_status.
 // Keeping it as a structural type avoids importing the full PortalSignatureView
 // here (and avoids the circular dep with portal.service for this UI module).
-export interface SignatureSnapshot {
+interface SignatureSnapshotApp {
   envelope_status?: string;
   my_signer?: { name?: string; status?: string; signed_at?: string };
   other_signers?: Array<{ name?: string; status?: string; signed_at?: string }>;
@@ -80,12 +82,12 @@ interface DealPartiesSectionProps {
    *  precedence over party.sign_status — the projection on the deal can lag
    *  behind Clicksign and would otherwise show "Pendente" even after the
    *  signature was registered. */
-  signatureSnapshot?: SignatureSnapshot;
+  signatureSnapshot?: SignatureSnapshotApp;
 }
 
-function effectiveSignStatusForParty(
+function effectiveSignStatusForPartyApp(
   party: PartyDTO,
-  snapshot: SignatureSnapshot | undefined,
+  snapshot: SignatureSnapshotApp | undefined,
   myEmail: string | undefined,
 ): PartyDTO["sign_status"] | undefined {
   // Whole-envelope shortcut: if the envelope itself is FINISHED, every party
@@ -110,7 +112,7 @@ function effectiveSignStatusForParty(
   return party.sign_status;
 }
 
-export function DealPartiesSection({ parties, signers, myPartyId, myEmail, signatureSnapshot }: DealPartiesSectionProps) {
+function DealPartiesSectionApp({ parties, signers, myPartyId, myEmail, signatureSnapshot }: DealPartiesSectionProps) {
   if (!parties || parties.length === 0) {
     if (import.meta.env.DEV && parties === undefined) {
       // Dev-only signal: backend should always send `parties[]` to the portal.
@@ -167,7 +169,7 @@ export function DealPartiesSection({ parties, signers, myPartyId, myEmail, signa
               </div>
               <div className="flex items-center gap-2 flex-wrap pl-12">
                 <RequiredSignaturePill required={required} />
-                <PartyStatusPill status={effectiveSignStatusForParty(party, signatureSnapshot, myEmail)} />
+                <PartyStatusPill status={effectiveSignStatusForPartyApp(party, signatureSnapshot, myEmail)} />
                 {associatedSigner && associatedSigner.is_required === false && (
                   <span className="inline-flex items-center gap-1 text-micro font-bold px-2 py-0.5 rounded-full bg-muted text-muted-foreground border border-border">
                     <Shield className="w-3 h-3" aria-hidden="true" />
@@ -186,10 +188,10 @@ export function DealPartiesSection({ parties, signers, myPartyId, myEmail, signa
 interface DealSignersListProps {
   signers?: Signer[];
   myEmail?: string;
-  signatureSnapshot?: SignatureSnapshot;
+  signatureSnapshot?: SignatureSnapshotApp;
 }
 
-export function DealSignersList({ signers, myEmail, signatureSnapshot }: DealSignersListProps) {
+function DealSignersListApp({ signers, myEmail, signatureSnapshot }: DealSignersListProps) {
   if (!signers || signers.length === 0) return null;
   const others = signers.filter((s) => s.email !== myEmail);
   if (others.length === 0) return null;
@@ -225,3 +227,6 @@ export function DealSignersList({ signers, myEmail, signatureSnapshot }: DealSig
     </div>
   );
 }
+
+void DealPartiesSectionApp;
+void DealSignersListApp;
