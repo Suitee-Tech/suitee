@@ -3,7 +3,7 @@ import { Link } from "react-router";
 import { usePortalAuth } from "../context/PortalAuthContext";
 import { usePortalDeals } from "../context/PortalDealsContext";
 import { portalService, PortalPropertySummary } from "../services/portal.service";
-import { DealStatus, ChecklistItemDTO } from "../../shared/services/deal.service";
+import { DealStatus, ChecklistItemDTO } from "../../../shared/services/deal.service";
 import {
   Briefcase,
   Clock,

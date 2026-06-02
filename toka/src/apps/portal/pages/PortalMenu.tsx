@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { usePortalAuth } from "../context/PortalAuthContext";
 import { useNavigate } from "react-router";
 import { portalService } from "../services/portal.service";
-import { DealDTO } from "../../shared/services/deal.service";
+import { DealDTO } from "../../../shared/services/deal.service";
 import {
   User,
   Settings,
