@@ -1,3 +1,5 @@
+export { ComissoesTab } from "../../../shared/pages/Finance/ComissoesTab";
+
 import { useEffect, useMemo, useState, useCallback } from "react";
 import {
   Search,
@@ -63,7 +65,7 @@ const formatDate = (iso?: string) => {
   }
 };
 
-export function ComissoesTab() {
+function ComissoesTabApp() {
   const { dealDTOs } = useDealsContext();
   const [items, setItems] = useState<Commission[]>([]);
   const [loading, setLoading] = useState(true);
@@ -429,8 +431,7 @@ export function ComissoesTab() {
               applyUpdate(updated);
               setCancellingId(null);
               toast.success("Comissão cancelada");
-            } catch (err) {
-              console.error(err);
+            } catch {
               toast.error("Não foi possível cancelar.");
             }
           }}
@@ -439,6 +440,8 @@ export function ComissoesTab() {
     </div>
   );
 }
+
+void ComissoesTabApp;
 
 function KpiCard({ icon: Icon, label, value, tone, sub }: { icon: typeof DollarSign; label: string; value: string; tone: "warning" | "info" | "ok"; sub?: string }) {
   const cls =

@@ -1,3 +1,4 @@
+export { PortalLeads } from "../../apps/portal/pages/PortalLeads";
 import { useEffect } from "react";
 import { Heart } from "lucide-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -13,7 +14,7 @@ async function fetchPortalLeads(): Promise<PortalLead[]> {
   return Array.isArray(data) ? data : [];
 }
 
-export function PortalLeads() {
+function PortalLeadsApp() {
   const { isAuthenticated } = usePortalAuth();
   const { onMessage } = usePortalWebSocket();
   const queryClient = useQueryClient();
@@ -73,3 +74,5 @@ export function PortalLeads() {
     </div>
   );
 }
+
+void PortalLeadsApp;

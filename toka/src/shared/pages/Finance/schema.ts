@@ -1,0 +1,51 @@
+import * as z from "zod";
+
+// Versão do envelope persistido em localStorage. Bump quando qualquer
+// campo de Lancamento mudar de shape — drafts antigos serão descartados
+// no restore em vez de aplicados parcialmente.
+export const LANCAMENTO_DRAFT_VERSION = 1 as const;
+
+export const STORAGE_KEY = "finance_lancamento_draft";
+
+export const ParticipantSchema = z.object({
+  id: z.number(),
+  role: z.string(),
+  name: z.string(),
+  percent: z.number(),
+  brokerId: z.string().optional(),
+});
+
+export type Participant = z.infer<typeof ParticipantSchema>;
+
+export const LancamentoSchema = z.object({
+  lancamentoTipo: z.enum(["recebimento", "comissao"]),
+  lancamentoOrigem: z.enum(["venda", "locacao"]),
+  selectedContractId: z.string(),
+  baseValue: z.number(),
+  commissionPercent: z.number(),
+  distributeCommission: z.boolean(),
+  participants: z.array(ParticipantSchema),
+});
+
+export type LancamentoDraft = z.infer<typeof LancamentoSchema>;
+
+export const LancamentoDraftEnvelopeSchema = z.object({
+  _version: z.literal(LANCAMENTO_DRAFT_VERSION),
+  _savedAt: z.number(),
+  payload: LancamentoSchema,
+});
+
+export type LancamentoDraftEnvelope = z.infer<typeof LancamentoDraftEnvelopeSchema>;
+
+// 24h — drafts mais velhos são considerados abandonados.
+export const DRAFT_TTL_MS = 86_400_000;
+
+export const initialLancamentoDraft = (defaultCommissionPercent: number): LancamentoDraft => ({
+  lancamentoTipo: "recebimento",
+  lancamentoOrigem: "venda",
+  selectedContractId: "",
+  baseValue: 0,
+  commissionPercent: defaultCommissionPercent,
+  distributeCommission: true,
+  participants: [],
+});

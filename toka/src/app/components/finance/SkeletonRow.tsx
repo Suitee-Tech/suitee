@@ -1,10 +1,12 @@
+export { SkeletonRow } from "../../../shared/components/finance/SkeletonRow";
+
 import { Skeleton } from "../ui/skeleton";
 
 interface SkeletonRowProps {
  cols: number;
 }
 
-export function SkeletonRow({ cols }: SkeletonRowProps) {
+function SkeletonRowApp({ cols }: SkeletonRowProps) {
  return (
  <tr className="border-b border-border/40">
  {Array.from({ length: cols }).map((_, i) => (
@@ -15,3 +17,5 @@ export function SkeletonRow({ cols }: SkeletonRowProps) {
  </tr>
  );
 }
+
+void SkeletonRowApp;

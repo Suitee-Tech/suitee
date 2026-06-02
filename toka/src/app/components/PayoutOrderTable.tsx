@@ -1,3 +1,5 @@
+export { PayoutOrderTable } from "../../shared/components/PayoutOrderTable";
+
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Check, Group, Trash2, Upload } from 'lucide-react';
 import { toast } from 'sonner';
@@ -23,7 +25,7 @@ const STATUS_FILTERS: Array<{ value: PayoutStatus | ''; label: string }> = [
 // PENDING_REVIEW) and bulk selection. With selection the toolbar enables
 // Grouping (creates a group_id consolidating several payouts) and bulk
 // Approve. Individual rows expose details + MarkPaid via the slide-over.
-export function PayoutOrderTable() {
+function PayoutOrderTableApp() {
   const [items, setItems] = useState<PayoutOrder[]>([]);
   const [loading, setLoading] = useState(false);
   const [status, setStatus] = useState<PayoutStatus | ''>('PENDING_REVIEW');
@@ -216,3 +218,5 @@ export function PayoutOrderTable() {
     </div>
   );
 }
+
+void PayoutOrderTableApp;
