@@ -8,7 +8,7 @@ import { EmptyState } from "../../../app/components/ui/EmptyState";
 import { PortalError, PortalLoading } from "../../../app/components/portal/PortalState";
 import { usePortalDeals } from "../context/PortalDealsContext";
 import { DealSwitcher } from "../../../app/components/portal/DealSwitcher";
-import { usePortalDealCharges } from "../../../app/hooks/portal/useDealResources";
+import { usePortalDealCharges } from "../hooks/useDealResources";
 import { Button } from "../../../app/components/ui/button";
 import { PortalRepassesView } from "../../../app/components/portal/PortalRepassesView";
 import { PDFDownloadButton } from "../../../app/components/PDFDownloadButton";

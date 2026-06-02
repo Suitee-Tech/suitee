@@ -11,7 +11,7 @@ import { Skeleton } from "../../../app/components/ui/skeleton";
 import { EmptyState } from "../../../app/components/ui/EmptyState";
 import { Button } from "../../../app/components/ui/button";
 import { DealSwitcher } from "../../../app/components/portal/DealSwitcher";
-import { useCreateDealAppointment, useToggleDealFavorite } from "../../../app/hooks/portal/useDealMutations";
+import { useCreateDealAppointment, useToggleDealFavorite } from "../hooks/useDealMutations";
 import { usePortalDeals } from "../context/PortalDealsContext";
 
 function formatCurrencyBRL(value: number) {
