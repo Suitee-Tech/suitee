@@ -34,9 +34,7 @@ const PortalInformeRendimentosPage = withSuspense(
   lazy(() => import("./pages/PortalInformeRendimentos").then((m) => ({ default: m.PortalInformeRendimentos }))),
 );
 const PortalRentalsPage = withSuspense(lazy(() => import("./pages/PortalRentals").then((m) => ({ default: m.PortalRentals }))));
-const PortalRentalDetailsPage = withSuspense(
-  lazy(() => import("../../app/pages/PortalRentalDetails").then((m) => ({ default: m.PortalRentalDetails }))),
-);
+const PortalRentalDetailsPage = withSuspense(lazy(() => import("./pages/PortalRentalDetails").then((m) => ({ default: m.PortalRentalDetails }))));
 const PortalImoveisPage = withSuspense(lazy(() => import("../../app/pages/PortalImoveis").then((m) => ({ default: m.PortalImoveis }))));
 const PrivacyPagePage = withSuspense(lazy(() => import("../../app/pages/PrivacyPage").then((m) => ({ default: m.PrivacyPage }))));
 

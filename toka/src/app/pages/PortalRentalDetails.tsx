@@ -1,3 +1,4 @@
+export { PortalRentalDetails } from "../../apps/portal/pages/PortalRentalDetails";
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { ArrowLeft, Building2, Calendar, DollarSign, Home, Loader2, Wallet, Wrench } from "lucide-react";
@@ -22,7 +23,7 @@ import { Button } from "../components/ui/button";
  * server roundtrip, and it guarantees the user only sees rentals that
  * belong to them (no separate authorization check needed).
  */
-export function PortalRentalDetails() {
+function PortalRentalDetailsApp() {
   const navigate = useNavigate();
   const { id } = useParams<{ id: string }>();
   const [item, setItem] = useState<PortalRentalDTO | null>(null);
@@ -197,3 +198,5 @@ function Field({ icon: Icon, label, value }: { icon: typeof Home; label: string;
     </div>
   );
 }
+
+void PortalRentalDetailsApp;
