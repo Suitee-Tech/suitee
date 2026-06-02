@@ -1,3 +1,5 @@
+export { TransactionEditModal } from "../../shared/components/TransactionEditModal";
+
 import { useState, useEffect } from "react";
 import {
  X,
@@ -52,7 +54,7 @@ interface TransactionEditModalProps {
  onClose: () => void;
 }
 
-export function TransactionEditModal({ transaction, mode, onClose }: TransactionEditModalProps) {
+function TransactionEditModalApp({ transaction, mode, onClose }: TransactionEditModalProps) {
  const { updateTransaction } = useFinanceContext();
  const { contracts } = useContractsContext();
 
@@ -564,3 +566,5 @@ export function TransactionEditModal({ transaction, mode, onClose }: Transaction
  </ExpandableSidePanel>
  );
 }
+
+void TransactionEditModalApp;

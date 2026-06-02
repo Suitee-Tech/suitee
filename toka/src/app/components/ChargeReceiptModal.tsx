@@ -1,3 +1,5 @@
+export { ChargeReceiptModal } from "../../shared/components/ChargeReceiptModal";
+
 import { useCallback, useEffect, useRef } from "react";
 import { Printer, X, Download } from "lucide-react";
 import { Charge } from "../services/charge.service";
@@ -92,7 +94,7 @@ function formatDateTimeBR(iso?: string): string {
 //   - The modal traps focus on open and restores it on close (handled
 //     via the focusable Close button); the receipt body has role=document
 //     so screen readers announce a coherent block.
-export function ChargeReceiptModal({
+function ChargeReceiptModalApp({
   charge,
   tenantName = "Toca Imobiliária",
   payerName,
@@ -327,6 +329,8 @@ export function ChargeReceiptModal({
     </div>
   );
 }
+
+void ChargeReceiptModalApp;
 
 // Small presentational helpers — kept inside the file because they're
 // only meaningful in the receipt context (alignment, leader dots).

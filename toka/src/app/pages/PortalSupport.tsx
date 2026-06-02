@@ -1,3 +1,4 @@
+export { PortalSupport } from "../../apps/portal/pages/PortalSupport";
 import { Link } from "react-router";
 import { Phone, Mail, MessageCircle, Info, ChevronRight } from "lucide-react";
 import { Skeleton } from "../components/ui/skeleton";
@@ -5,7 +6,7 @@ import { Button } from "../components/ui/button";
 import { usePortalDeals } from "../context/PortalDealsContext";
 import { DealSwitcher } from "../components/portal/DealSwitcher";
 
-export function PortalSupport() {
+function PortalSupportApp() {
   const { deals, activeDeal, activeDealId, isLoading, setActiveDealId } = usePortalDeals();
 
   if (isLoading) {
@@ -110,3 +111,5 @@ export function PortalSupport() {
     </div>
   );
 }
+
+void PortalSupportApp;

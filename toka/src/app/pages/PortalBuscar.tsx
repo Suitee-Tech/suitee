@@ -1,3 +1,4 @@
+export { PortalBuscar } from "../../apps/portal/pages/PortalBuscar";
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router";
 import { clsx } from "clsx";
@@ -29,7 +30,7 @@ function buildPropertyTitle(p: PortalPropertySummary) {
   return parts.join(" • ");
 }
 
-export function PortalBuscar() {
+function PortalBuscarApp() {
   const { deals, activeDeal, activeDealId, isLoading, setActiveDealId } = usePortalDeals();
   const createAppointment = useCreateDealAppointment(activeDeal?.id);
   const toggleFavoriteMutation = useToggleDealFavorite(activeDeal?.id);
@@ -270,3 +271,5 @@ export function PortalBuscar() {
       </div>
     );
   }
+
+void PortalBuscarApp;

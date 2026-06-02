@@ -1,3 +1,4 @@
+export { PortalNotifications } from "../../apps/portal/pages/PortalNotifications";
 import { useEffect, useMemo, useState } from "react";
 import { formatDistanceToNow } from "date-fns";
 import { ptBR } from "date-fns/locale";
@@ -8,7 +9,7 @@ import { PortalEmpty, PortalError, PortalLoading } from "../components/portal/Po
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "../components/ui/tabs";
 import { Button } from "../components/ui/button";
 
-export function PortalNotifications() {
+function PortalNotificationsApp() {
   const [notifications, setNotifications] = useState<PortalNotification[]>([]);
   const [loading, setLoading] = useState(true);
   const [hasError, setHasError] = useState(false);
@@ -28,7 +29,7 @@ export function PortalNotifications() {
       setNotifications(listRes.items || []);
       setTotal(listRes.total || 0);
     } catch (err) {
-      console.error(err);
+      void err;
       setHasError(true);
     } finally {
       setLoading(false);
@@ -50,7 +51,7 @@ export function PortalNotifications() {
       setOffset(nextOffset);
       setTotal(listRes.total || total);
     } catch (err) {
-      console.error(err);
+      void err;
     } finally {
       setIsLoadingMore(false);
     }
@@ -66,7 +67,7 @@ export function PortalNotifications() {
       await portalNotificationService.markAsRead(id);
       setNotifications(prev => prev.map(n => n.id === id ? { ...n, is_read: true } : n));
     } catch (err) {
-      console.error(err);
+      void err;
     }
   };
 
@@ -75,7 +76,7 @@ export function PortalNotifications() {
       await portalNotificationService.markAllAsRead();
       setNotifications(prev => prev.map(n => ({ ...n, is_read: true })));
     } catch (err) {
-      console.error(err);
+      void err;
     }
   };
 
@@ -203,3 +204,5 @@ function NotificationList({ notifications, onMarkAsRead }: { notifications: Port
     </div>
   );
 }
+
+void PortalNotificationsApp;

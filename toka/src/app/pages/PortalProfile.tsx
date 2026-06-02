@@ -1,3 +1,4 @@
+export { PortalProfile } from "../../apps/portal/pages/PortalProfile";
 import { usePortalAuth } from "../context/PortalAuthContext";
 import { User, Mail, Phone, Shield, MapPin, Bell, Landmark } from "lucide-react";
 import { Button } from "../components/ui/button";
@@ -61,7 +62,7 @@ const profileSchema = z.object({
 
 type ProfileFormValues = z.infer<typeof profileSchema>;
 
-export function PortalProfile() {
+function PortalProfileApp() {
   const { user, refreshUserData } = usePortalAuth();
   const [isEditing, setIsEditing] = useState(false);
 
@@ -507,3 +508,5 @@ export function PortalProfile() {
     </div>
   );
 }
+
+void PortalProfileApp;

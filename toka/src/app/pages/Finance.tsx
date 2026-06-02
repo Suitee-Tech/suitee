@@ -1,3 +1,5 @@
+export { Finance } from "../../shared/pages/Finance";
+
 import { useState, useEffect, useRef, useCallback } from "react";
 import { useNavigate } from "react-router";
 import {
@@ -124,7 +126,7 @@ const StatusBadge = ({ status, isVia }: { status: string, isVia?: string }) => {
  );
 };
 
-export function Finance() {
+function FinanceApp() {
  const { contracts } = useContractsContext();
  const { deals } = useEsteiraDeals();
  const { properties } = usePropertiesContext();
@@ -3330,3 +3332,5 @@ export function Finance() {
  </div>
  );
 }
+
+void FinanceApp;
