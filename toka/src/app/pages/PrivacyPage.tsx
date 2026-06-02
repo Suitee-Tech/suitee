@@ -1,3 +1,4 @@
+export { PrivacyPage } from "../../apps/portal/pages/PrivacyPage";
 /**
  * PrivacyPage — renderiza o markdown da Política de Privacidade.
  * Issue #477. Rota acessível sem login (admin + portal cliente
@@ -18,7 +19,7 @@ import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { PRIVACY_POLICY_URL, CURRENT_TERMS_VERSION } from "../config/lgpd";
 
-export function PrivacyPage() {
+function PrivacyPageApp() {
   const [markdown, setMarkdown] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -79,3 +80,5 @@ export function PrivacyPage() {
     </div>
   );
 }
+
+void PrivacyPageApp;
