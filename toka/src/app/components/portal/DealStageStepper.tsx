@@ -1,3 +1,5 @@
+export { DealStageStepper } from "../../../apps/portal/components/DealStageStepper";
+
 import { Check, X } from "lucide-react";
 import { clsx } from "clsx";
 import type { DealStatus } from "../../services/deal.service";
@@ -34,7 +36,7 @@ interface DealStageStepperProps {
  * digital"). When the deal is CANCELLED, renders a terminal red state with
  * the last attempted stage marked, instead of the linear progression.
  */
-export function DealStageStepper({ status, className, onStageClick }: DealStageStepperProps) {
+function DealStageStepperApp({ status, className, onStageClick }: DealStageStepperProps) {
   const cancelled = isCancelled(status);
   const currentIdx = cancelled ? -1 : getStageIndex(status);
 
@@ -108,3 +110,5 @@ export function DealStageStepper({ status, className, onStageClick }: DealStageS
     </nav>
   );
 }
+
+void DealStageStepperApp;

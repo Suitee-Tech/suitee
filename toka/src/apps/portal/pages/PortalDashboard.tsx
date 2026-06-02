@@ -20,7 +20,7 @@ import {
 import { toast } from "sonner";
 import { NotificationCenter } from "../components/NotificationCenter";
 import { DealSwitcher } from "../components/DealSwitcher";
-import { PropertyMediaCarousel } from "../../../app/components/portal/PropertyMediaCarousel";
+import { PropertyMediaCarousel } from "../components/PropertyMediaCarousel";
 import { PortalEmpty, PortalError, PortalLoading } from "../components/PortalState";
 import { DealStageStepper } from "../../../app/components/portal/DealStageStepper";
 import { Button } from "../../../app/components/ui/button";

@@ -1,3 +1,5 @@
+export { PropertyMediaCarousel } from "../../../apps/portal/components/PropertyMediaCarousel";
+
 import { Carousel, CarouselContent, CarouselItem, CarouselNext, CarouselPrevious } from "../ui/carousel";
 import { getImgproxyUrl } from "../../services/imgproxy";
 import { toGatewayUrl } from "../../services/api";
@@ -12,7 +14,7 @@ type Props = {
   imgClassName?: string;
 };
 
-export function PropertyMediaCarousel({ images, fallbackUrl, alt, className, imgClassName }: Props) {
+function PropertyMediaCarouselApp({ images, fallbackUrl, alt, className, imgClassName }: Props) {
   const items = (images || []).filter((i) => i?.url);
   const single = items[0]?.url || fallbackUrl;
   const hasCarousel = items.length > 1;
@@ -53,3 +55,4 @@ export function PropertyMediaCarousel({ images, fallbackUrl, alt, className, img
   );
 }
 
+void PropertyMediaCarouselApp;
