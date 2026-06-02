@@ -1,3 +1,5 @@
+export * from "../../../apps/portal/components/PortalState";
+
 import { ReactNode } from "react";
 import { AlertCircle, Loader2, LucideIcon } from "lucide-react";
 import { Skeleton } from "../ui/skeleton";
@@ -20,7 +22,7 @@ interface PortalLoadingProps {
  className?: string;
 }
 
-export function PortalLoading({ rows = 3, header = true, className = "" }: PortalLoadingProps) {
+function PortalLoadingApp({ rows = 3, header = true, className = "" }: PortalLoadingProps) {
  return (
  <div className={`px-4 pt-4 pb-24 space-y-3 ${className}`} aria-busy="true" aria-live="polite">
  {header && (
@@ -44,7 +46,7 @@ interface PortalEmptyProps {
  className?: string;
 }
 
-export function PortalEmpty({ icon: Icon, title, description, action, className = "" }: PortalEmptyProps) {
+function PortalEmptyApp({ icon: Icon, title, description, action, className = "" }: PortalEmptyProps) {
  return (
  <div
  className={`flex flex-col items-center justify-center text-center px-6 py-10 bg-card rounded-2xl border border-border shadow-token-sm ${className}`}
@@ -67,7 +69,7 @@ interface PortalErrorProps {
  className?: string;
 }
 
-export function PortalError({
+function PortalErrorApp({
  title = "Não foi possível carregar",
  description = "Houve um erro ao buscar suas informações. Tente novamente em instantes.",
  onRetry,
@@ -106,7 +108,7 @@ interface PortalSectionProps {
  className?: string;
 }
 
-export function PortalSection({ title, subtitle, action, children, className = "" }: PortalSectionProps) {
+function PortalSectionApp({ title, subtitle, action, children, className = "" }: PortalSectionProps) {
  return (
  <section className={`bg-card rounded-2xl border border-border shadow-token-sm ${className}`}>
  {(title || action) && (
@@ -122,3 +124,8 @@ export function PortalSection({ title, subtitle, action, children, className = "
  </section>
  );
 }
+
+void PortalLoadingApp;
+void PortalEmptyApp;
+void PortalErrorApp;
+void PortalSectionApp;

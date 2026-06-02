@@ -1,3 +1,5 @@
+export { NotificationCenter } from "../../../apps/portal/components/NotificationCenter";
+
 import { useEffect, useState } from "react";
 import { Bell, Check, ExternalLink } from "lucide-react";
 import { Link } from "react-router";
@@ -9,7 +11,7 @@ import { Badge } from "../ui/badge";
 import { getPortalNotificationLink, portalNotificationService, PortalNotification } from "../../services/portal-notification.service";
 import { usePortalWebSocket } from "../../hooks/usePortalWebSocket";
 
-export function NotificationCenter() {
+function NotificationCenterApp() {
   const [notifications, setNotifications] = useState<PortalNotification[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
   const [isOpen, setIsOpen] = useState(false);
@@ -172,3 +174,5 @@ export function NotificationCenter() {
     </Popover>
   );
 }
+
+void NotificationCenterApp;

@@ -3,7 +3,7 @@ import { useNavigate } from "react-router";
 import { ArrowLeft, Download, FileBarChart, Loader2 } from "lucide-react";
 import { clsx } from "clsx";
 import { EmptyState } from "../../../app/components/ui/EmptyState";
-import { PortalError, PortalLoading } from "../../../app/components/portal/PortalState";
+import { PortalError, PortalLoading } from "../components/PortalState";
 import { portalService, type PortalInforme } from "../services/portal.service";
 
 function formatCurrencyBRL(value: number): string {

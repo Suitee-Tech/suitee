@@ -8,7 +8,7 @@ import {
   portalNotificationService,
   type PortalNotification,
 } from "../services/portal-notification.service";
-import { PortalEmpty, PortalError, PortalLoading } from "../../../app/components/portal/PortalState";
+import { PortalEmpty, PortalError, PortalLoading } from "../components/PortalState";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "../../../app/components/ui/tabs";
 import { Button } from "../../../app/components/ui/button";
 
