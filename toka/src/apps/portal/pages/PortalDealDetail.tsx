@@ -24,7 +24,7 @@ import { usePortalDeals } from "../context/PortalDealsContext";
 import { AppointmentPickerDialog } from "../components/AppointmentPickerDialog";
 import { PortalEmpty, PortalLoading } from "../components/PortalState";
 import { DealPartiesSection, DealSignersList } from "../../../app/components/portal/DealPartiesSection";
-import { DealStageStepper } from "../../../app/components/portal/DealStageStepper";
+import { DealStageStepper } from "../components/DealStageStepper";
 import { Search as SearchIcon } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "../../../app/components/ui/dialog";
 import { Textarea } from "../../../app/components/ui/textarea";
