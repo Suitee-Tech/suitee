@@ -1,7 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import type { DealDTO } from "../../../app/services/deal.service";
-import { notifyApiError } from "../../../app/services/errorToast";
+import type { DealDTO } from "../../shared/services/deal.service";
+import { notifyApiError } from "../../shared/services/errorToast";
 import { usePortalAuth } from "./PortalAuthContext";
 import { portalKeys } from "../hooks/queryKeys";
 import { fetchPortalDeal, fetchPortalDeals } from "../hooks/useDeals";

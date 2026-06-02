@@ -8,7 +8,7 @@ import {
   type PortalPropertySummary,
   type PortalTicket,
 } from "../services/portal.service";
-import type { ChecklistItemDTO } from "../../../app/services/deal.service";
+import type { ChecklistItemDTO } from "../../../shared/services/deal.service";
 import { portalKeys } from "./queryKeys";
 
 const enabled = (dealId: string | undefined): dealId is string => Boolean(dealId);

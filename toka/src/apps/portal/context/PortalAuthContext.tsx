@@ -1,7 +1,7 @@
 import React, { createContext, useContext, useEffect, useState, useCallback, useRef } from "react";
 import { portalService, type PortalUser } from "../services/portal.service";
 import { setPortalAccessToken } from "../services/portal-api";
-import { notifyApiError } from "../../../app/services/errorToast";
+import { notifyApiError } from "../../shared/services/errorToast";
 
 export type { PortalUser };
 

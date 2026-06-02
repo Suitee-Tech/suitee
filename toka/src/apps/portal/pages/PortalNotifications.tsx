@@ -7,7 +7,7 @@ import {
   getPortalNotificationLink,
   portalNotificationService,
   type PortalNotification,
-} from "../../../app/services/portal-notification.service";
+} from "../services/portal-notification.service";
 import { PortalEmpty, PortalError, PortalLoading } from "../../../app/components/portal/PortalState";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "../../../app/components/ui/tabs";
 import { Button } from "../../../app/components/ui/button";
@@ -211,4 +211,3 @@ function NotificationList({
     </div>
   );
 }
-
