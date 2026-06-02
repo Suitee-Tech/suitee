@@ -1,3 +1,5 @@
+export { FileDropzone } from "../../../apps/portal/components/FileDropzone";
+
 import { useState, useRef } from "react";
 import { UploadCloud, File as FileIcon, CheckCircle2, Loader2, X } from "lucide-react";
 import { cn } from "../ui/utils";
@@ -11,7 +13,7 @@ interface FileDropzoneProps {
   className?: string;
 }
 
-export function FileDropzone({
+function FileDropzoneApp({
   accept,
   maxSize,
   onUpload,
@@ -142,3 +144,5 @@ export function FileDropzone({
     </div>
   );
 }
+
+void FileDropzoneApp;
