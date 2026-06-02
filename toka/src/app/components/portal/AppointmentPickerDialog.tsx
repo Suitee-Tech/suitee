@@ -1,3 +1,5 @@
+export { AppointmentPickerDialog } from "../../../apps/portal/components/AppointmentPickerDialog";
+
 import { useMemo } from "react";
 import { z } from "zod";
 import { useForm } from "react-hook-form";
@@ -48,7 +50,7 @@ const schema = z
     path: ["endTime"],
   });
 
-export function AppointmentPickerDialog({
+function AppointmentPickerDialogApp({
   open,
   onOpenChange,
   onSubmit,
@@ -159,3 +161,5 @@ export function AppointmentPickerDialog({
     </Dialog>
   );
 }
+
+void AppointmentPickerDialogApp;
