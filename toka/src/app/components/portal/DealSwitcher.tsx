@@ -1,3 +1,5 @@
+export { DealSwitcher } from "../../../apps/portal/components/DealSwitcher";
+
 import { ChevronDown, Check } from "lucide-react";
 import { useMemo, useState } from "react";
 import type { DealDTO, DealStatus } from "../../services/deal.service";
@@ -12,7 +14,7 @@ const STAGE_LABELS: Record<DealStatus, string> = {
   CANCELLED: "Perdido",
 };
 
-export function DealSwitcher({
+function DealSwitcherApp({
   deals,
   activeDealId,
   onSelect,
@@ -103,3 +105,5 @@ export function DealSwitcher({
     </>
   );
 }
+
+void DealSwitcherApp;

@@ -22,7 +22,7 @@ import { toGatewayUrl, withGatewayToken } from "../../../shared/services/api";
 import { usePortalAuth } from "../context/PortalAuthContext";
 import { usePortalDeals } from "../context/PortalDealsContext";
 import { AppointmentPickerDialog } from "../../../app/components/portal/AppointmentPickerDialog";
-import { PortalEmpty, PortalLoading } from "../../../app/components/portal/PortalState";
+import { PortalEmpty, PortalLoading } from "../components/PortalState";
 import { DealPartiesSection, DealSignersList } from "../../../app/components/portal/DealPartiesSection";
 import { DealStageStepper } from "../../../app/components/portal/DealStageStepper";
 import { Search as SearchIcon } from "lucide-react";

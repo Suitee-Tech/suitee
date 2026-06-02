@@ -3,7 +3,7 @@ import { Link, useNavigate, useParams } from "react-router";
 import { ArrowLeft, Building2, Calendar, DollarSign, Home, Loader2, Wallet, Wrench } from "lucide-react";
 import { clsx } from "clsx";
 import { Button } from "../../../app/components/ui/button";
-import { PortalEmpty, PortalError } from "../../../app/components/portal/PortalState";
+import { PortalEmpty, PortalError } from "../components/PortalState";
 import { portalService, type PortalRental, type PortalRentalDTO } from "../services/portal.service";
 import { formatCurrencyBRL0 } from "../../../shared/utils/format";
 

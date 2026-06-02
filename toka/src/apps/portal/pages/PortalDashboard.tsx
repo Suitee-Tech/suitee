@@ -18,10 +18,10 @@ import {
   RefreshCw,
 } from "lucide-react";
 import { toast } from "sonner";
-import { NotificationCenter } from "../../../app/components/portal/NotificationCenter";
-import { DealSwitcher } from "../../../app/components/portal/DealSwitcher";
+import { NotificationCenter } from "../components/NotificationCenter";
+import { DealSwitcher } from "../components/DealSwitcher";
 import { PropertyMediaCarousel } from "../../../app/components/portal/PropertyMediaCarousel";
-import { PortalEmpty, PortalError, PortalLoading } from "../../../app/components/portal/PortalState";
+import { PortalEmpty, PortalError, PortalLoading } from "../components/PortalState";
 import { DealStageStepper } from "../../../app/components/portal/DealStageStepper";
 import { Button } from "../../../app/components/ui/button";
 

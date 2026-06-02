@@ -2,7 +2,7 @@ import { Link } from "react-router";
 import { ChevronRight, Info, Mail, MessageCircle, Phone } from "lucide-react";
 import { Button } from "../../../app/components/ui/button";
 import { Skeleton } from "../../../app/components/ui/skeleton";
-import { DealSwitcher } from "../../../app/components/portal/DealSwitcher";
+import { DealSwitcher } from "../components/DealSwitcher";
 import { usePortalDeals } from "../context/PortalDealsContext";
 
 export function PortalSupport() {
