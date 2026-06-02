@@ -1,0 +1,104 @@
+import { useEffect, useState } from "react";
+import { Link, useNavigate } from "react-router";
+import { ArrowLeft, Building2, DollarSign, Loader2 } from "lucide-react";
+import { clsx } from "clsx";
+import { Button } from "../../../app/components/ui/button";
+import { PortalEmpty, PortalError } from "../../../app/components/portal/PortalState";
+import { portalService, type PortalRentalDTO } from "../../../app/services/portal.service";
+import { formatCurrencyBRL0 } from "../../../shared/utils/format";
+
+export function PortalImoveis() {
+  const navigate = useNavigate();
+  const [items, setItems] = useState<PortalRentalDTO[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    setLoading(true);
+    portalService
+      .getMyRentals()
+      .then((data) => {
+        if (cancelled) return;
+        setItems((data ?? []).filter((d) => d.my_role === "owner" || d.my_role === "both"));
+        setLoading(false);
+      })
+      .catch((e) => {
+        if (!cancelled) {
+          setError(e instanceof Error ? e.message : "Erro ao carregar imóveis");
+          setLoading(false);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  return (
+    <div className="max-w-lg mx-auto bg-[#fafafa] min-h-screen pb-20">
+      <header className="sticky top-0 z-20 bg-card border-b border-border px-5 py-4 flex items-center gap-3">
+        <Button
+          variant="ghost"
+          size="icon"
+          onClick={() => navigate(-1)}
+          className="-ml-2 size-9 text-muted-foreground"
+          aria-label="Voltar"
+        >
+          <ArrowLeft className="w-5 h-5" />
+        </Button>
+        <h1 className="text-lg font-bold text-foreground">Meus Imóveis</h1>
+      </header>
+
+      <div className="px-5 pt-4 space-y-4">
+        {loading && (
+          <div className="flex items-center justify-center py-10 text-muted-foreground">
+            <Loader2 className="w-4 h-4 animate-spin mr-2" /> Carregando…
+          </div>
+        )}
+
+        {error && <PortalError description={error} />}
+
+        {!loading && !error && items.length === 0 && (
+          <PortalEmpty icon={Building2} title="Sem imóveis cadastrados" description="Os imóveis que você captou pelo nosso sistema aparecerão aqui." />
+        )}
+
+        {items.map(({ rental: r }) => (
+          <Link
+            key={r.id}
+            to={`/portal/locacao/${r.id}`}
+            className="block bg-card rounded-2xl border border-border p-4 hover:border-primary-300 hover:shadow-md transition-all"
+          >
+            <div className="flex items-center gap-3 mb-3">
+              <div className="w-12 h-12 rounded-xl bg-primary-50 flex items-center justify-center shrink-0">
+                <Building2 className="w-6 h-6 text-primary-600" />
+              </div>
+              <div className="min-w-0 flex-1">
+                <p className="text-base font-bold text-foreground truncate">Imóvel #{r.property_id.slice(0, 8)}</p>
+                <p className="text-xs text-muted-foreground mt-0.5">
+                  Locação ativa desde {r.start_date ? new Date(r.start_date).toLocaleDateString("pt-BR") : "—"}
+                </p>
+              </div>
+              <span
+                className={clsx(
+                  "px-2.5 py-1 text-xs font-bold rounded-full shrink-0",
+                  r.status === "ACTIVE"
+                    ? "bg-status-ok-soft text-status-ok"
+                    : r.status === "ENDED"
+                      ? "bg-muted text-muted-foreground"
+                      : "bg-status-critical-soft text-status-critical",
+                )}
+              >
+                {r.status === "ACTIVE" ? "Locado" : r.status === "ENDED" ? "Encerrado" : "Rescindido"}
+              </span>
+            </div>
+            <div className="bg-primary-50 rounded-xl px-3 py-2 flex items-center gap-2 text-sm">
+              <DollarSign className="w-4 h-4 text-primary-600" />
+              <span className="text-xs text-muted-foreground">Aluguel mensal:</span>
+              <span className="font-bold text-foreground ml-auto">{formatCurrencyBRL0((r.monthly_value_cents || 0) / 100)}</span>
+            </div>
+          </Link>
+        ))}
+      </div>
+    </div>
+  );
+}

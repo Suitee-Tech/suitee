@@ -1,3 +1,4 @@
+export { PortalImoveis } from "../../apps/portal/pages/PortalImoveis";
 import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { ArrowLeft, Building2, DollarSign, Loader2 } from "lucide-react";
@@ -19,7 +20,7 @@ import { Button } from "../components/ui/button";
  * a hint at the bottom so owners know they're not seeing the full picture
  * if they have un-rented listings.
  */
-export function PortalImoveis() {
+function PortalImoveisApp() {
   const navigate = useNavigate();
   const [items, setItems] = useState<PortalRentalDTO[]>([]);
   const [loading, setLoading] = useState(true);
@@ -114,3 +115,5 @@ export function PortalImoveis() {
     </div>
   );
 }
+
+void PortalImoveisApp;
