@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, useCallback } from "react";
 import { getPortalAccessToken } from "../services/portal-api";
-import { getWsUrl } from "../../shared/services/api";
+import { getWsUrl } from "../../../shared/services/api";
 
 interface WSMessage {
   type: string;

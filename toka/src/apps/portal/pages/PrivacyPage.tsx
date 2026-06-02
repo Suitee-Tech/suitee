@@ -3,7 +3,7 @@ import { Link } from "react-router";
 import { ArrowLeft, Loader2 } from "lucide-react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { PRIVACY_POLICY_URL, CURRENT_TERMS_VERSION } from "../../shared/config/lgpd";
+import { PRIVACY_POLICY_URL, CURRENT_TERMS_VERSION } from "../../../shared/config/lgpd";
 
 export function PrivacyPage() {
   const [markdown, setMarkdown] = useState<string | null>(null);
