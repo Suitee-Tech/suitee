@@ -36,7 +36,7 @@ const PortalInformeRendimentosPage = withSuspense(
 const PortalRentalsPage = withSuspense(lazy(() => import("./pages/PortalRentals").then((m) => ({ default: m.PortalRentals }))));
 const PortalRentalDetailsPage = withSuspense(lazy(() => import("./pages/PortalRentalDetails").then((m) => ({ default: m.PortalRentalDetails }))));
 const PortalImoveisPage = withSuspense(lazy(() => import("./pages/PortalImoveis").then((m) => ({ default: m.PortalImoveis }))));
-const PrivacyPagePage = withSuspense(lazy(() => import("../../app/pages/PrivacyPage").then((m) => ({ default: m.PrivacyPage }))));
+const PrivacyPagePage = withSuspense(lazy(() => import("./pages/PrivacyPage").then((m) => ({ default: m.PrivacyPage }))));
 
 export function getPortalRouteObjects(): RouteObject[] {
   return [
