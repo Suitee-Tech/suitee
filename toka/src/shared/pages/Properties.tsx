@@ -200,7 +200,7 @@ export function Properties() {
           <PropertyMap
             properties={filtered}
             height={520}
-            onSelectProperty={(p) => navigate(`/properties/${p.id}`)}
+            onSelectProperty={(p) => navigate(`/imoveis/${p.id}`)}
           />
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6">
@@ -208,7 +208,7 @@ export function Properties() {
               <button
                 key={p.id}
                 type="button"
-                onClick={() => navigate(`/properties/${p.id}`)}
+                onClick={() => navigate(`/imoveis/${p.id}`)}
                 className="text-left bg-card rounded-2xl border border-border shadow-sm overflow-hidden hover:shadow-md transition-shadow group"
               >
                 <div className="aspect-[16/10] bg-muted overflow-hidden">

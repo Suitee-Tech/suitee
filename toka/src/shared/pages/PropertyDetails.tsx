@@ -128,7 +128,7 @@ export function PropertyDetails() {
               {property.status}
             </span>
             <Can permission="properties:write">
-              <Button variant="outline" onClick={() => navigate(`/properties/${property.id}?edit=1`)}>
+              <Button variant="outline" onClick={() => navigate(`/imoveis/${property.id}?edit=1`)}>
                 <Pencil className="w-4 h-4" /> Editar
               </Button>
             </Can>
