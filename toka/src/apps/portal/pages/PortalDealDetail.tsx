@@ -7,7 +7,7 @@ import {
   PortalPropertySummary,
   PortalSignatureView,
 } from "../services/portal.service";
-import { DealDTO, DealStatus, DealHistory, ChecklistItemDTO } from "../../../app/services/deal.service";
+import { DealDTO, DealStatus, DealHistory, ChecklistItemDTO } from "../../shared/services/deal.service";
 import { ClicksignWidget } from "../../../app/components/signature/ClicksignWidget";
 import { SignatureStatusBadge } from "../../../app/components/signature/SignatureStatusBadge";
 import { ArrowLeft, CheckCircle2, ChevronDown, FileText, XCircle, Clock, Check, Download, Eye } from "lucide-react";
@@ -18,7 +18,7 @@ import { CHECKLIST_CATEGORY_LABELS } from "../../../shared/data";
 import { PropertyMediaCarousel } from "../../../app/components/portal/PropertyMediaCarousel";
 import { getPortalAccessToken } from "../services/portal-api";
 import { usePortalWebSocket } from "../hooks/usePortalWebSocket";
-import { toGatewayUrl, withGatewayToken } from "../../../app/services/api";
+import { toGatewayUrl, withGatewayToken } from "../../shared/services/api";
 import { usePortalAuth } from "../context/PortalAuthContext";
 import { usePortalDeals } from "../context/PortalDealsContext";
 import { AppointmentPickerDialog } from "../../../app/components/portal/AppointmentPickerDialog";

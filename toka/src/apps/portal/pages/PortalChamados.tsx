@@ -14,7 +14,7 @@ import { Textarea } from "../../../app/components/ui/textarea";
 import { DealSwitcher } from "../../../app/components/portal/DealSwitcher";
 import { PortalError } from "../../../app/components/portal/PortalState";
 import { portalService, type CreateMaintenanceTicketRequest, type CreateTicketRequest, type PortalTicket } from "../services/portal.service";
-import { portalKeys } from "../../../app/hooks/portal/queryKeys";
+import { portalKeys } from "../hooks/queryKeys";
 import { usePortalDealMaintenance, usePortalDealTickets } from "../hooks/useDealResources";
 import { useCreateDealMaintenance, useCreateDealTicket } from "../hooks/useDealMutations";
 import { usePortalWebSocket } from "../hooks/usePortalWebSocket";
@@ -26,7 +26,7 @@ import {
   ticketPriorityLabel,
   ticketStatusLabel,
   ticketTypeLabel,
-} from "../../../app/lib/tickets/presentation";
+} from "../../../shared/lib/tickets/presentation";
 
 function formatDateBR(dateStr: string) {
   try {
