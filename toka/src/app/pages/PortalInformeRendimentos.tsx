@@ -1,3 +1,4 @@
+export { PortalInformeRendimentos } from "../../apps/portal/pages/PortalInformeRendimentos";
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router";
 import { ArrowLeft, Download, Loader2, FileBarChart } from "lucide-react";
@@ -28,7 +29,7 @@ const STATUS_LABEL: Record<string, { label: string; tone: "warn" | "ok" | "fail"
   ERROR: { label: "Erro", tone: "fail" },
 };
 
-export function PortalInformeRendimentos() {
+function PortalInformeRendimentosApp() {
   const navigate = useNavigate();
   const [informes, setInformes] = useState<PortalInforme[]>([]);
   const [loading, setLoading] = useState(true);
@@ -244,3 +245,5 @@ function InformeCard({ informe, downloading, onDownload }: InformeCardProps) {
     </div>
   );
 }
+
+void PortalInformeRendimentosApp;
