@@ -24,8 +24,8 @@ import {
 } from "lucide-react";
 import { clsx } from "clsx";
 import { toast } from "sonner";
-import { Badge } from "../../../app/components/ui/badge";
-import { Button } from "../../../app/components/ui/button";
+import { Badge } from "../../../shared/ui/badge";
+import { Button } from "../../../shared/ui/button";
 
 interface MenuItem {
   label: string;

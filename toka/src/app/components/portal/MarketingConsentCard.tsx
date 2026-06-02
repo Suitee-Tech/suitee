@@ -14,6 +14,9 @@
  * UX: card próprio, toggles disparam patch + toast de confirmação
  * inline. Carregamento próprio, sem bloquear o resto do PortalProfile.
  */
+
+export { MarketingConsentCard } from "../../../apps/portal/components/MarketingConsentCard";
+
 import { useEffect, useState } from "react";
 import { Loader2, Mail, MessageCircle, Phone } from "lucide-react";
 import { toast } from "sonner";
@@ -25,7 +28,7 @@ const EMPTY_CONSENT: UserConsent = {
   marketing_whatsapp: false,
 };
 
-export function MarketingConsentCard() {
+function MarketingConsentCardApp() {
   const [consent, setConsent] = useState<UserConsent>(EMPTY_CONSENT);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState<keyof UserConsent | null>(null);
@@ -156,3 +159,5 @@ function ConsentToggle({
     </label>
   );
 }
+
+void MarketingConsentCardApp;

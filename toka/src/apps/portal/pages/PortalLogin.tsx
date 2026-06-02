@@ -4,8 +4,8 @@ import { clsx } from "clsx";
 import { toast } from "sonner";
 import { usePortalAuth } from "../context/PortalAuthContext";
 import { useLocation, useNavigate } from "react-router";
-import { InputOTP, InputOTPGroup, InputOTPSlot } from "../../../app/components/ui/input-otp";
-import { Button } from "../../../app/components/ui/button";
+import { InputOTP, InputOTPGroup, InputOTPSlot } from "../../../shared/ui/input-otp";
+import { Button } from "../../../shared/ui/button";
 
 type VerificationMethod = "email" | "whatsapp";
 type PortalStep = "identify" | "verify";
@@ -263,4 +263,3 @@ export function PortalLogin() {
     </div>
   );
 }
-

@@ -23,7 +23,7 @@ import { DealSwitcher } from "../components/DealSwitcher";
 import { PropertyMediaCarousel } from "../components/PropertyMediaCarousel";
 import { PortalEmpty, PortalError, PortalLoading } from "../components/PortalState";
 import { DealStageStepper } from "../components/DealStageStepper";
-import { Button } from "../../../app/components/ui/button";
+import { Button } from "../../../shared/ui/button";
 
 const STAGE_LABELS: Record<DealStatus, string> = {
   NEGOTIATION: "Em Negociação",

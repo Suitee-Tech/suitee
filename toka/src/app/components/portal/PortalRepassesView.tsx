@@ -7,6 +7,8 @@ import { PortalError, PortalLoading } from "./PortalState";
 import { portalService, type PortalTransfer, type PortalTransferStatus } from "../../services/portal.service";
 import { PDFDownloadButton } from "../PDFDownloadButton";
 
+export { PortalRepassesView } from "../../../apps/portal/components/PortalRepassesView";
+
 // PortalRepassesView — Issue #457. Tela "Repasses Recebidos" do portal
 // do proprietário. Renderizada por PortalFinance quando o usuário tem
 // pelo menos um deal com `my_role === "owner"`.
@@ -39,7 +41,7 @@ const STATUS_LABEL: Record<PortalTransferStatus, { label: string; tone: "warn" |
   CANCELLED: { label: "Cancelado", tone: "fail" },
 };
 
-export function PortalRepassesView() {
+function PortalRepassesViewApp() {
   const navigate = useNavigate();
   const [transfers, setTransfers] = useState<PortalTransfer[]>([]);
   const [loading, setLoading] = useState(true);
@@ -390,3 +392,5 @@ function BreakdownRow({ label, value, positive }: { label: string; value: number
     </>
   );
 }
+
+void PortalRepassesViewApp;
