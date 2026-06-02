@@ -4,7 +4,7 @@ import { clsx } from "clsx";
 import { Heart, Search as SearchIcon } from "lucide-react";
 import { toast } from "sonner";
 import { format as formatDateFns } from "date-fns";
-import { portalService, type PortalPropertySummary } from "../../../app/services/portal.service";
+import { portalService, type PortalPropertySummary } from "../services/portal.service";
 import { PropertyMediaCarousel } from "../../../app/components/portal/PropertyMediaCarousel";
 import { AppointmentPickerDialog } from "../../../app/components/portal/AppointmentPickerDialog";
 import { Skeleton } from "../../../app/components/ui/skeleton";

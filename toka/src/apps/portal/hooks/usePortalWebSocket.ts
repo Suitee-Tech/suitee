@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, useCallback } from "react";
-import { getPortalAccessToken } from "../../../app/services/portal-api";
+import { getPortalAccessToken } from "../services/portal-api";
 import { getWsUrl } from "../../../app/services/api";
 
 interface WSMessage {

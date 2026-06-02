@@ -2,7 +2,7 @@ import { useEffect } from "react";
 import { Heart } from "lucide-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Badge } from "../../../app/components/ui/badge";
-import { portalService, type PortalLead } from "../../../app/services/portal.service";
+import { portalService, type PortalLead } from "../services/portal.service";
 import { PortalEmpty, PortalError, PortalLoading } from "../../../app/components/portal/PortalState";
 import { usePortalAuth } from "../context/PortalAuthContext";
 import { usePortalWebSocket } from "../hooks/usePortalWebSocket";

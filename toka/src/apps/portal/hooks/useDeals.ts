@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { portalService } from "../../../app/services/portal.service";
+import { portalService } from "../services/portal.service";
 import type { DealDTO } from "../../../app/services/deal.service";
 import { usePortalAuth } from "../context/PortalAuthContext";
 import { portalKeys } from "./queryKeys";
