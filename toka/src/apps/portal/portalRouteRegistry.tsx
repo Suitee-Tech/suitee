@@ -33,7 +33,7 @@ const PortalSupportPage = withSuspense(lazy(() => import("./pages/PortalSupport"
 const PortalInformeRendimentosPage = withSuspense(
   lazy(() => import("./pages/PortalInformeRendimentos").then((m) => ({ default: m.PortalInformeRendimentos }))),
 );
-const PortalRentalsPage = withSuspense(lazy(() => import("../../app/pages/PortalRentals").then((m) => ({ default: m.PortalRentals }))));
+const PortalRentalsPage = withSuspense(lazy(() => import("./pages/PortalRentals").then((m) => ({ default: m.PortalRentals }))));
 const PortalRentalDetailsPage = withSuspense(
   lazy(() => import("../../app/pages/PortalRentalDetails").then((m) => ({ default: m.PortalRentalDetails }))),
 );

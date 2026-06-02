@@ -1,3 +1,4 @@
+export { PortalRentals } from "../../apps/portal/pages/PortalRentals";
 import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { ArrowLeft, Calendar, DollarSign, Home, Loader2 } from "lucide-react";
@@ -20,7 +21,7 @@ import { Button } from "../components/ui/button";
  * server-side via the JWT, so the user never sees lead_ids of other
  * clients — the API returns nothing for them.
  */
-export function PortalRentals() {
+function PortalRentalsApp() {
   const navigate = useNavigate();
   const [items, setItems] = useState<PortalRentalDTO[]>([]);
   const [loading, setLoading] = useState(true);
@@ -105,6 +106,8 @@ export function PortalRentals() {
     </div>
   );
 }
+
+void PortalRentalsApp;
 
 function RentalSection({
   title,
