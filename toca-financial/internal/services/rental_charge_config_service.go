@@ -70,6 +70,46 @@ func (s *RentalChargeConfigService) CreateAndGenerateCharges(
 	return s.createAndGenerate(ctx, contractID, tenantID, tenantPartyID, ownerID, propertyID, startDate, endDate, firstChargeDate, firstChargeType, defaultDueDay, monthlyAmount)
 }
 
+// CreateConfigOnly persiste a configuração de cobrança do aluguel
+// (cronograma / base de controle) SEM materializar nenhuma Charge.
+// Usado pelo fluxo de provisionamento manual em contract.signed: a
+// imobiliária registra o que será devido mensalmente mas não emite
+// cobrança ao inquilino (sem gateway). Idempotente por contrato — se já
+// existe config, devolve a existente. A geração de charges segue
+// disponível depois via GenerateChargesByID, caso a cobrança seja
+// reativada.
+func (s *RentalChargeConfigService) CreateConfigOnly(
+	ctx context.Context,
+	contractID, tenantID, tenantPartyID, ownerID, propertyID string,
+	startDate, endDate time.Time,
+	firstChargeDate time.Time,
+	firstChargeType rental_charge_config.FirstChargeType,
+	defaultDueDay int,
+	monthlyAmount int64,
+) (*rental_charge_config.RentalChargeConfig, error) {
+	startDate, endDate = s.normalizeWithContract(ctx, tenantID, contractID, startDate, endDate)
+	if defaultDueDay == 0 && s.tenantSettings != nil {
+		if ts, err := s.tenantSettings.Get(ctx, tenantID); err == nil && ts != nil && ts.DefaultDueDay > 0 {
+			defaultDueDay = ts.DefaultDueDay
+		}
+	}
+	existingCfg, err := s.repo.GetByContractID(ctx, tenantID, contractID)
+	if err != nil {
+		return nil, err
+	}
+	if existingCfg != nil {
+		return existingCfg, nil
+	}
+	cfg, err := rental_charge_config.New(tenantID, propertyID, contractID, tenantPartyID, ownerID, startDate, endDate, firstChargeDate, firstChargeType, defaultDueDay, monthlyAmount)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.repo.Create(ctx, cfg); err != nil {
+		return nil, err
+	}
+	return cfg, nil
+}
+
 func (s *RentalChargeConfigService) UpdateConfig(ctx context.Context, tenantID, configID string, firstChargeDate time.Time, defaultDueDay int) (*rental_charge_config.RentalChargeConfig, error) {
 	cfg, err := s.repo.GetByID(ctx, tenantID, configID)
 	if err != nil {

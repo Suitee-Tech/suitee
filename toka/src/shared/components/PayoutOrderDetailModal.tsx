@@ -158,7 +158,6 @@ export function PayoutOrderDetailModal({ order, onClose, onUpdated }: PayoutOrde
                 >
                   <option value="MANUAL_PIX">PIX manual</option>
                   <option value="MANUAL_TED">TED manual</option>
-                  <option value="ABACATE_PAYOUT">Abacate Payout</option>
                   <option value="OTHER">Outro</option>
                 </select>
               </div>

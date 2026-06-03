@@ -24,7 +24,6 @@ export interface SaleBillingPlan {
   saldo_amount_cents?: number;
   saldo_due_date?: string;
   saldo_description?: string;
-  abacate_product_id?: string;
   product_revision: number;
   created_at: string;
   updated_at: string;
