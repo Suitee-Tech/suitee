@@ -18,7 +18,6 @@ const ROLES: CommissionRole[] = ['captador', 'co_captador', 'visitador', 'fecham
 const TABS = [
   { id: 'defaults', label: 'Defaults' },
   { id: 'rules', label: 'Comissão por papel' },
-  { id: 'collection', label: 'Cobrança' },
   { id: 'payout', label: 'Repasse' },
 ] as const;
 
@@ -90,7 +89,6 @@ export default function FinancialSettings() {
           default_commission_pct_sale: settings.default_commission_pct_sale,
           default_currency: settings.default_currency,
           payout_proof_required: settings.payout_proof_required,
-          abacate_methods_default: settings.abacate_methods_default,
         });
         setSettings(updated);
         toast.success('Configurações salvas');
@@ -164,7 +162,7 @@ export default function FinancialSettings() {
               icon={<Calendar className="w-4 h-4" />}
               value={settings.default_due_day}
               onChange={(v) => updateField('default_due_day', v)}
-              help="1 a 28 (limite do Abacate Pay)"
+              help="1 a 28 (dia do mês)"
               max={28}
               step={1}
             />
@@ -230,37 +228,6 @@ export default function FinancialSettings() {
             {ruleSum > 100 && (
               <p className="text-xs text-status-critical">A soma das porcentagens ativas não pode passar de 100%.</p>
             )}
-          </div>
-        </Card>
-      )}
-
-      {tab === 'collection' && (
-        <Card className="p-6 space-y-4">
-          <div>
-            <p className="text-sm font-semibold mb-2">Métodos de pagamento padrão (Abacate)</p>
-            <div className="flex flex-wrap gap-2">
-              {(['PIX', 'CARD', 'BOLETO'] as const).map((m) => {
-                const checked = settings.abacate_methods_default?.includes(m) ?? false;
-                return (
-                  <label
-                    key={m}
-                    className="flex items-center gap-2 px-3 py-2 border border-border rounded-xl cursor-pointer hover:bg-muted"
-                  >
-                    <input
-                      type="checkbox"
-                      checked={checked}
-                      onChange={(e) => {
-                        const next = checked
-                          ? settings.abacate_methods_default.filter((x) => x !== m)
-                          : [...(settings.abacate_methods_default || []), m];
-                        updateField('abacate_methods_default', next);
-                      }}
-                    />
-                    <span className="text-sm font-medium">{m}</span>
-                  </label>
-                );
-              })}
-            </div>
           </div>
         </Card>
       )}

@@ -18,7 +18,6 @@ export type PayoutRecipientType =
 export type PayoutSettlementMethod =
   | 'MANUAL_PIX'
   | 'MANUAL_TED'
-  | 'ABACATE_PAYOUT'
   | 'OTHER';
 
 export interface PayoutOrder {
@@ -36,7 +35,6 @@ export interface PayoutOrder {
   currency: string;
   status: PayoutStatus;
   settlement_method?: PayoutSettlementMethod;
-  abacate_payout_id?: string;
   external_id?: string;
   proof_url?: string;
   proof_filename?: string;
