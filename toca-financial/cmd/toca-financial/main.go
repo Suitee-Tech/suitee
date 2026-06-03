@@ -108,9 +108,8 @@ func main() {
 		WithDraftRepo(saleBillingPlanDraftRepo)
 	payoutOrderRepo := repository.NewPayoutOrderPostgresRepository(pgDB)
 	// PayoutOrderService is consumed by the HTTP layer (built in
-	// routes.go) — referenced here in main only via the orchestration
-	// service that the event handler uses, so we don't need a local var.
-	_ = service.NewPayoutOrderService(payoutOrderRepo)
+	// routes.go); the orchestration service below is what the event
+	// handlers use to materialize payout_orders.
 	payoutOrchestration := service.NewPayoutOrchestrationService(payoutOrderRepo, chargeRepo, clients.NewDealClient())
 
 	transferRepo := repository.NewTransferPostgresRepository(pgDB)
@@ -184,7 +183,7 @@ func main() {
 			// step: when a deal closes on a property captured by a partner
 			// company, the commission is split per the partnership model and
 			// (for franchises) a royalty payable is recorded.
-			contractSignedHandler := service.NewContractSignedEventHandler(nil, chargeService, transferService, txService, rentalConfigService, rentalService, commService, crossRepo, partnerRoyaltyService, saleBillingPlanService, commissionRulesService)
+			contractSignedHandler := service.NewContractSignedEventHandler(nil, chargeService, transferService, txService, rentalConfigService, rentalService, commService, crossRepo, partnerRoyaltyService, saleBillingPlanService, commissionRulesService, tenantSettingsService, payoutOrchestration)
 			if err := rb.SubscribeWithQueue("toca-financial.contract.signed", "contract.signed", contractSignedHandler); err != nil {
 				logger.Error("Failed to subscribe to contract.signed events", "error", err)
 			} else {

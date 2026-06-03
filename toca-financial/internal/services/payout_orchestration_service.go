@@ -90,6 +90,47 @@ func (s *PayoutOrchestrationService) OnChargePaid(ctx context.Context, tenantID,
 	return nil
 }
 
+// OnContractSigned materializa o payout_order de comissão no momento da
+// assinatura do contrato, para o modelo manual de provisionamento (sem
+// cobrança, sem gateway). Espelha a leg de comissão do OnChargePaid mas
+// usa o valor do contrato (payload contract.signed) em vez de uma charge
+// paga. Idempotente por SourceEventID. SourceType=manual com o contrato
+// como origem — o operador tria como qualquer outro payout e liquida via
+// /payout-orders/:id/approve + /mark-paid.
+func (s *PayoutOrchestrationService) OnContractSigned(ctx context.Context, in ContractFinancialsInput) error {
+	p := in.Payload
+	if p == nil || p.TenantID == "" || p.ContractID == "" {
+		return nil
+	}
+	if p.Value <= 0 || p.CommissionPct <= 0 {
+		return nil
+	}
+	commissionCents := int64(math.Round(p.Value * 100 * p.CommissionPct / 100.0))
+	if commissionCents <= 0 {
+		return nil
+	}
+	label := fmt.Sprintf("Comissão (%.1f%%)", p.CommissionPct)
+	order, err := payout_order.New(p.TenantID, payout_order.SourceManual, p.ContractID, payout_order.RecipientExternal, "", label, commissionCents, "system")
+	if err != nil {
+		return err
+	}
+	order.ContractID = p.ContractID
+	order.SourceRef = map[string]any{
+		"deal_id":     p.DealID,
+		"charge_type": p.Type,
+		"split_pct":   p.CommissionPct,
+		"trigger":     "contract.signed",
+	}
+	order.SourceEventID = events.DeriveNotificationID("payout_order", p.TenantID, p.ContractID, string(payout_order.RecipientExternal), "", label)
+	if err := s.repo.Create(ctx, order); err != nil {
+		if errors.Is(err, payout_order.ErrPayoutOrderAlreadyExists) {
+			return nil
+		}
+		return fmt.Errorf("payout order persist failed: %w", err)
+	}
+	return nil
+}
+
 // RecomputeForCharge cancels every non-terminal payout currently linked to
 // the charge and re-runs the orchestration. Used by the admin endpoint
 // when a contract's commission percentages were corrected after the

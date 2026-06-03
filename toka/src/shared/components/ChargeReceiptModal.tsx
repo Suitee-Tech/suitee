@@ -37,7 +37,6 @@ const PAYMENT_METHOD_LABEL: Record<string, string> = {
   CARD: "Cartão de Crédito",
   CREDIT_CARD: "Cartão de Crédito",
   BOLETO: "Boleto bancário",
-  abacate_pay: "Abacate Pay",
 };
 
 const TYPE_LABEL: Record<string, string> = {

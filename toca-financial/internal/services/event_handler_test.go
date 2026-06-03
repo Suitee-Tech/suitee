@@ -238,9 +238,12 @@ func (r *recordingChargeRepo) UpdateStatus(_ context.Context, _ string, _ charge
 	return nil
 }
 
-type noopPayoutOrderRepo struct{}
+type noopPayoutOrderRepo struct{ created []*payout_order.PayoutOrder }
 
-func (r *noopPayoutOrderRepo) Create(_ context.Context, _ *payout_order.PayoutOrder) error { return nil }
+func (r *noopPayoutOrderRepo) Create(_ context.Context, o *payout_order.PayoutOrder) error {
+	r.created = append(r.created, o)
+	return nil
+}
 func (r *noopPayoutOrderRepo) GetByID(_ context.Context, _ string, _ string) (*payout_order.PayoutOrder, error) {
 	return nil, nil
 }
@@ -261,13 +264,15 @@ func TestContractSignedEventHandler(t *testing.T) {
 	tRepo := &mockTransferRepo{}
 	txRepo := &mockTxRepo{}
 	commRepo := &mockCommissionRepo{}
+	payoutRepo := &noopPayoutOrderRepo{}
 
 	cService := service.NewChargeService(cRepo, nil)
 	tService := service.NewTransferService(tRepo)
 	txService := service.NewTransactionService(txRepo)
 	commService := service.NewCommissionService(commRepo)
+	payoutService := service.NewPayoutOrchestrationService(payoutRepo, nil, nil)
 
-	handler := service.NewContractSignedEventHandler(nil, cService, tService, txService, nil, nil, commService, nil, nil, nil, nil)
+	handler := service.NewContractSignedEventHandler(nil, cService, tService, txService, nil, nil, commService, nil, nil, nil, nil, nil, payoutService)
 
 	payload := map[string]interface{}{
 		"contract_id":    "cont-1",
@@ -301,19 +306,15 @@ func TestContractSignedEventHandler(t *testing.T) {
 	err := handler(context.Background(), event)
 	assert.NoError(t, err)
 
-	// Verify Charge
-	assert.NotNil(t, cRepo.created)
-	assert.Equal(t, "cont-1", cRepo.created.ContractID)
-	assert.Equal(t, 2000.0, cRepo.created.Amount.Float())
-	assert.Equal(t, charge.TypeSale, cRepo.created.Type)
+	// Modelo manual: NENHUMA charge é emitida na assinatura.
+	assert.Nil(t, cRepo.created, "manual: nenhuma cobrança deve ser emitida no contract.signed")
 
-	// FASE D — Transfer NÃO é mais criado no contract.signed.
-	// Agora é gerado por charge paga via
-	// ChargeService.MarkPaid → TransferChargeHook
-	// .EnsureMonthlyForChargePaid (testado separadamente em
-	// charge_service_test.go). O contract.signed apenas pré-gera
-	// as charges; o repasse só nasce quando a primeira é paga.
-	assert.Nil(t, tRepo.created, "Transfer NÃO deve ser criado no contract.signed; aguarda MarkPaid")
+	// SALE não provisiona repasse ao proprietário (só RENT gera Transfer).
+	assert.Nil(t, tRepo.created, "SALE não provisiona OwnerTransfer")
+
+	// Payout de comissão provisionado na assinatura: 10% de 2000 = 200,00.
+	assert.Len(t, payoutRepo.created, 1, "deve provisionar 1 payout de comissão")
+	assert.Equal(t, int64(20000), payoutRepo.created[0].AmountCents)
 
 	// Verify Commission TXs (ledger view)
 	assert.Len(t, txRepo.created, 2)
@@ -347,7 +348,7 @@ func TestContractSignedEventHandler_SALE_appliesDefaultPercentagesWhenBPPercenta
 	txService := service.NewTransactionService(txRepo)
 	commService := service.NewCommissionService(commRepo)
 
-	handler := service.NewContractSignedEventHandler(nil, cService, tService, txService, nil, nil, commService, nil, nil, nil, nil)
+	handler := service.NewContractSignedEventHandler(nil, cService, tService, txService, nil, nil, commService, nil, nil, nil, nil, nil, nil)
 
 	payload := map[string]interface{}{
 		"contract_id":    "cont-2",
@@ -378,10 +379,10 @@ func TestContractSignedEventHandler_SALE_appliesDefaultPercentagesWhenBPPercenta
 	assert.Equal(t, 300.0, commRepo.created[1].Amount)
 }
 
-// RENT contracts should NOT persist Commission entities — monthly per-broker
-// numbers live on the rental_charge_config side. Regression guard so the
-// SALE-only block doesn't leak into RENT.
-func TestContractSignedEventHandler_RENT_skipsCommissionEntities(t *testing.T) {
+// RENT contracts now ALSO provision Commission entities (PENDING) per broker
+// in the manual model — settled manually via /commissions/:id/pay. Regression
+// guard that the entity persistence covers RENT, not just SALE.
+func TestContractSignedEventHandler_RENT_persistsCommissionEntities(t *testing.T) {
 	cRepo := &mockChargeRepo{}
 	tRepo := &mockTransferRepo{}
 	txRepo := &mockTxRepo{}
@@ -395,7 +396,7 @@ func TestContractSignedEventHandler_RENT_skipsCommissionEntities(t *testing.T) {
 	// RENT path also exercises rentalConfigService / rentalService; passing
 	// nil here drops both — the engine logs and proceeds (same behaviour
 	// as pre-#414).
-	handler := service.NewContractSignedEventHandler(nil, cService, tService, txService, nil, nil, commService, nil, nil, nil, nil)
+	handler := service.NewContractSignedEventHandler(nil, cService, tService, txService, nil, nil, commService, nil, nil, nil, nil, nil, nil)
 
 	payload := map[string]interface{}{
 		"contract_id":    "cont-rent",
@@ -414,7 +415,11 @@ func TestContractSignedEventHandler_RENT_skipsCommissionEntities(t *testing.T) {
 
 	err := handler(context.Background(), mockEvent{name: "contract.signed", payload: payload})
 	assert.NoError(t, err)
-	assert.Empty(t, commRepo.created, "RENT must not persist Commission domain entities (uses rental_charge_config instead)")
+	// Modelo manual: RENT agora também provisiona Commission (PENDING) por
+	// broker — 100% de (3000 * 10%) = 300.
+	assert.Len(t, commRepo.created, 1, "RENT deve provisionar Commission por broker")
+	assert.Equal(t, "broker-rent", commRepo.created[0].BrokerID)
+	assert.Equal(t, 300.0, commRepo.created[0].Amount)
 	// The Transaction ledger row still goes out for both RENT and SALE.
 	assert.Len(t, txRepo.created, 1)
 }
@@ -433,7 +438,7 @@ func TestContractSignedEventHandler_SALE_noParticipationsDoesNotFail(t *testing.
 	txService := service.NewTransactionService(txRepo)
 	commService := service.NewCommissionService(commRepo)
 
-	handler := service.NewContractSignedEventHandler(nil, cService, tService, txService, nil, nil, commService, nil, nil, nil, nil)
+	handler := service.NewContractSignedEventHandler(nil, cService, tService, txService, nil, nil, commService, nil, nil, nil, nil, nil, nil)
 
 	payload := map[string]interface{}{
 		"contract_id":    "cont-3",
@@ -465,7 +470,7 @@ func TestContractSignedEventHandler_SALE_nilCommissionServiceFallsBackToLedger(t
 	tService := service.NewTransferService(tRepo)
 	txService := service.NewTransactionService(txRepo)
 
-	handler := service.NewContractSignedEventHandler(nil, cService, tService, txService, nil, nil, nil, nil, nil, nil, nil)
+	handler := service.NewContractSignedEventHandler(nil, cService, tService, txService, nil, nil, nil, nil, nil, nil, nil, nil, nil)
 
 	payload := map[string]interface{}{
 		"contract_id":    "cont-4",
@@ -495,7 +500,7 @@ func TestContractSignedEventHandler_Validation(t *testing.T) {
 
 	// commService nil is fine here — these cases short-circuit before
 	// reaching the commission branch (validation rejects payload).
-	handler := service.NewContractSignedEventHandler(nil, cService, tService, txService, nil, nil, nil, nil, nil, nil, nil)
+	handler := service.NewContractSignedEventHandler(nil, cService, tService, txService, nil, nil, nil, nil, nil, nil, nil, nil, nil)
 
 	t.Run("Zero Value", func(t *testing.T) {
 		event := mockEvent{
