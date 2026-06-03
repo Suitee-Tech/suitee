@@ -1,25 +1,37 @@
-import { useMemo, useState } from "react";
-import { useNavigate, useParams } from "react-router";
+import { useEffect, useMemo, useState } from "react";
+import { useNavigate, useParams, useSearchParams } from "react-router";
 import { useQuery } from "@tanstack/react-query";
 import {
   ArrowLeft,
   Bath,
   Bed,
+  BedDouble,
+  Car,
+  Check,
   Building2,
+  ChevronLeft,
+  ChevronRight,
+  Image as ImageIcon,
   MapPin,
   Pencil,
+  Share2,
   Square,
 } from "lucide-react";
 import { clsx } from "clsx";
 import { Property, PropertyStatus, formatPropertyAddress } from "../data";
 import { usePropertiesContext } from "../context/PropertiesContext";
+import { usePermissionsContext } from "../context/PermissionsContext";
 import { propertyService, type PropertyDTO } from "../services/property.service";
 import { unwrapApiData, toGatewayUrl } from "../services/api";
 import { mapPropertyDtoToProperty } from "../lib/properties/mappers";
 import { getImgproxyUrl } from "../services/imgproxy";
 import { SharedBadge } from "../components/SharedBadge";
 import { Button } from "../ui/button";
+import { Dialog, DialogContent } from "../ui/dialog";
 import { EmptyState } from "../ui/EmptyState";
+import { Popover, PopoverContent, PopoverTrigger } from "../ui/popover";
+import { PropertyModal } from "../components/PropertyModal";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "../ui/tabs";
 import {
   Carousel,
   CarouselContent,
@@ -28,6 +40,25 @@ import {
   CarouselPrevious,
 } from "../ui/carousel";
 import { Can } from "../../lib/permissions/Can";
+import { toast } from "sonner";
+import { formatCurrencyBRL0 } from "../utils/format";
+
+const PROPERTY_STATUSES: PropertyStatus[] = [
+  "Em Captação",
+  "Em Portfólio",
+  "Anunciado",
+  "Em Atendimento",
+  "Em Negociação",
+  "Em Proposta",
+  "Em Análise",
+  "Em Contrato",
+  "Alugado",
+  "Vendido",
+  "Em Administração",
+  "Em Rescisão",
+  "Disponível",
+  "Inativo",
+];
 
 const getStatusPill = (status: PropertyStatus) => {
   switch (status) {
@@ -54,7 +85,10 @@ const getStatusPill = (status: PropertyStatus) => {
 export function PropertyDetails() {
   const navigate = useNavigate();
   const { id } = useParams<{ id: string }>();
-  const { properties } = usePropertiesContext();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const { properties, updatePropertyStatus } = usePropertiesContext();
+  const { can } = usePermissionsContext();
+  const canWrite = can("properties:write");
 
   const fromContext = useMemo(
     () => (id ? properties.find((p) => p.id === id) : null),
@@ -76,6 +110,16 @@ export function PropertyDetails() {
   const property = fromContext ?? fallbackQuery.data ?? null;
 
   const [current, setCurrent] = useState(0);
+  const [editOpen, setEditOpen] = useState(false);
+  const [statusOpen, setStatusOpen] = useState(false);
+  const [photosOpen, setPhotosOpen] = useState(false);
+  const [photoIndex, setPhotoIndex] = useState(0);
+  const [activeTab, setActiveTab] = useState("details");
+
+  useEffect(() => {
+    const edit = searchParams.get("edit");
+    setEditOpen(edit === "1");
+  }, [searchParams]);
 
   if (!property && fallbackQuery.isLoading) {
     return (
@@ -104,6 +148,58 @@ export function PropertyDetails() {
 
   return (
     <div className="flex flex-col h-full bg-muted overflow-auto">
+      {editOpen ? (
+        <Can permission="properties:write">
+          <PropertyModal
+            isOpen={editOpen}
+            property={property}
+            onClose={() => {
+              setEditOpen(false);
+              const next = new URLSearchParams(searchParams);
+              next.delete("edit");
+              setSearchParams(next, { replace: true });
+            }}
+          />
+        </Can>
+      ) : null}
+      <Dialog open={photosOpen} onOpenChange={setPhotosOpen}>
+        <DialogContent className="max-w-5xl p-0 bg-black border-none">
+          <div className="relative">
+            <img
+              src={getImgproxyUrl(toGatewayUrl(gallery[photoIndex]?.url || ""), { width: 1800, height: 1200 })}
+              alt={property.title}
+              className="w-full max-h-[80vh] object-contain bg-black"
+            />
+            {gallery.length > 1 ? (
+              <>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  onClick={() => setPhotoIndex((i) => (i - 1 + gallery.length) % gallery.length)}
+                  className="absolute left-3 top-1/2 -translate-y-1/2 text-white bg-black/40 hover:bg-black/60"
+                  title="Anterior"
+                >
+                  <ChevronLeft className="w-5 h-5" />
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  onClick={() => setPhotoIndex((i) => (i + 1) % gallery.length)}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-white bg-black/40 hover:bg-black/60"
+                  title="Próxima"
+                >
+                  <ChevronRight className="w-5 h-5" />
+                </Button>
+              </>
+            ) : null}
+            <div className="absolute bottom-3 left-1/2 -translate-x-1/2 px-3 py-1 rounded-full bg-black/60 text-white text-xs font-bold">
+              {gallery.length > 0 ? `${photoIndex + 1} / ${gallery.length}` : "—"}
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
       <div className="flex-none px-6 py-4 lg:px-8 border-b border-border bg-card sticky top-0 z-20">
         <div className="flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
@@ -119,19 +215,76 @@ export function PropertyDetails() {
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
-            <span
-              className={clsx(
-                "px-2.5 py-1 rounded-md border text-[10px] font-bold uppercase tracking-wider",
-                getStatusPill(property.status),
-              )}
-            >
-              {property.status}
-            </span>
-            <Can permission="properties:write">
+            {canWrite ? (
+              <Popover open={statusOpen} onOpenChange={setStatusOpen}>
+                <PopoverTrigger asChild>
+                  <button
+                    type="button"
+                    className={clsx(
+                      "px-2.5 py-1 rounded-md border text-[10px] font-bold uppercase tracking-wider",
+                      "hover:opacity-90 transition-opacity",
+                      getStatusPill(property.status),
+                    )}
+                  >
+                    {property.status}
+                  </button>
+                </PopoverTrigger>
+                <PopoverContent align="end" className="w-72 p-2">
+                  <div className="grid gap-1">
+                    {PROPERTY_STATUSES.map((s) => (
+                      <button
+                        key={s}
+                        type="button"
+                        onClick={async () => {
+                          await updatePropertyStatus(property.id, s);
+                          setStatusOpen(false);
+                          toast.success("Status atualizado");
+                        }}
+                        className={clsx(
+                          "w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-md text-xs font-bold transition-colors",
+                          s === property.status
+                            ? "bg-primary-50 text-primary-700"
+                            : "hover:bg-muted text-foreground",
+                        )}
+                      >
+                        <span className="truncate">{s}</span>
+                        {s === property.status ? <Check className="w-4 h-4" /> : null}
+                      </button>
+                    ))}
+                  </div>
+                </PopoverContent>
+              </Popover>
+            ) : (
+              <span
+                className={clsx(
+                  "px-2.5 py-1 rounded-md border text-[10px] font-bold uppercase tracking-wider",
+                  getStatusPill(property.status),
+                )}
+              >
+                {property.status}
+              </span>
+            )}
+            {canWrite ? (
               <Button variant="outline" onClick={() => navigate(`/imoveis/${property.id}?edit=1`)}>
                 <Pencil className="w-4 h-4" /> Editar
               </Button>
-            </Can>
+            ) : null}
+            <Button
+              variant="ghost"
+              size="icon"
+              onClick={async () => {
+                try {
+                  await navigator.clipboard.writeText(window.location.href);
+                  toast.success("Link copiado");
+                } catch {
+                  toast.error("Não foi possível copiar o link");
+                }
+              }}
+              className="text-muted-foreground"
+              title="Copiar link"
+            >
+              <Share2 className="w-4 h-4" />
+            </Button>
           </div>
         </div>
       </div>
@@ -173,12 +326,26 @@ export function PropertyDetails() {
                   <Building2 className="w-10 h-10" />
                 </div>
               )}
-              {hasNav ? (
-                <div className="px-5 py-3 text-xs text-muted-foreground bg-card border-t border-border flex items-center justify-between">
-                  <span>
-                    {current + 1} / {gallery.length}
-                  </span>
-                  <span className="truncate">{property.type}</span>
+              {gallery.length > 0 ? (
+                <div className="px-5 py-3 text-xs text-muted-foreground bg-card border-t border-border flex items-center justify-between gap-3">
+                  <span>{`${current + 1} / ${gallery.length}`}</span>
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="truncate">{property.type}</span>
+                    {gallery.length > 1 ? (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => {
+                          setPhotoIndex(current);
+                          setPhotosOpen(true);
+                        }}
+                        className="text-xs font-bold text-muted-foreground"
+                      >
+                        <ImageIcon className="w-4 h-4" /> Ver fotos ({gallery.length})
+                      </Button>
+                    ) : null}
+                  </div>
                 </div>
               ) : null}
             </div>
@@ -196,12 +363,26 @@ export function PropertyDetails() {
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              <div className="rounded-2xl border border-border bg-card p-4">
+                <p className="text-xs font-bold text-muted-foreground uppercase tracking-wider mb-1">
+                  Valor
+                </p>
+                <p className="text-2xl font-bold text-foreground">{formatCurrencyBRL0(property.price || 0)}</p>
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
                 <div className="p-3 rounded-2xl border border-border bg-muted/60 flex flex-col items-center">
                   <Bed className="w-5 h-5 text-muted-foreground mb-1" />
                   <span className="text-lg font-bold text-foreground">{property.beds}</span>
                   <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
                     Quartos
+                  </span>
+                </div>
+                <div className="p-3 rounded-2xl border border-border bg-muted/60 flex flex-col items-center">
+                  <BedDouble className="w-5 h-5 text-muted-foreground mb-1" />
+                  <span className="text-lg font-bold text-foreground">{property.suites || 0}</span>
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+                    Suítes
                   </span>
                 </div>
                 <div className="p-3 rounded-2xl border border-border bg-muted/60 flex flex-col items-center">
@@ -212,31 +393,148 @@ export function PropertyDetails() {
                   </span>
                 </div>
                 <div className="p-3 rounded-2xl border border-border bg-muted/60 flex flex-col items-center">
+                  <Car className="w-5 h-5 text-muted-foreground mb-1" />
+                  <span className="text-lg font-bold text-foreground">{property.parkingSpaces || 0}</span>
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+                    Vagas
+                  </span>
+                </div>
+                <div className="p-3 rounded-2xl border border-border bg-muted/60 flex flex-col items-center">
                   <Square className="w-5 h-5 text-muted-foreground mb-1" />
                   <span className="text-lg font-bold text-foreground">{property.area}</span>
                   <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
                     m²
                   </span>
                 </div>
-                <div className="p-3 rounded-2xl border border-border bg-muted/60 flex flex-col items-center">
-                  <Building2 className="w-5 h-5 text-muted-foreground mb-1" />
-                  <span className="text-lg font-bold text-foreground">{property.type}</span>
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
-                    Tipo
-                  </span>
-                </div>
-              </div>
-
-              <div className="rounded-2xl border border-border bg-card p-4">
-                <p className="text-xs font-bold text-muted-foreground uppercase tracking-wider mb-1">
-                  Descrição
-                </p>
-                <p className="text-sm text-muted-foreground whitespace-pre-wrap">
-                  {property.description || "Nenhuma descrição cadastrada."}
-                </p>
               </div>
             </div>
           </div>
+
+          <Tabs value={activeTab} onValueChange={setActiveTab}>
+            <TabsList className="grid grid-cols-2 lg:grid-cols-4 w-full">
+              <TabsTrigger value="details">Detalhes & Características</TabsTrigger>
+              <TabsTrigger value="finance">Financeiro & Avaliação</TabsTrigger>
+              <TabsTrigger value="docs">Documentação</TabsTrigger>
+              <TabsTrigger value="history">Histórico & CRM</TabsTrigger>
+            </TabsList>
+
+            <TabsContent value="details" className="mt-6">
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                <div className="rounded-2xl border border-border bg-card p-5">
+                  <p className="text-xs font-bold text-muted-foreground uppercase tracking-wider mb-2">
+                    Descrição
+                  </p>
+                  <p className="text-sm text-muted-foreground whitespace-pre-wrap">
+                    {property.description || "Nenhuma descrição cadastrada."}
+                  </p>
+                </div>
+                <div className="rounded-2xl border border-border bg-card p-5">
+                  <p className="text-xs font-bold text-muted-foreground uppercase tracking-wider mb-2">
+                    Comodidades
+                  </p>
+                  {property.amenities && property.amenities.length > 0 ? (
+                    <div className="flex flex-wrap gap-2">
+                      {property.amenities.map((a) => (
+                        <span
+                          key={a}
+                          className="px-2.5 py-1 rounded-full border border-border bg-muted text-xs font-bold text-foreground"
+                        >
+                          {a}
+                        </span>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="text-sm text-muted-foreground">Nenhuma comodidade cadastrada.</p>
+                  )}
+                </div>
+              </div>
+            </TabsContent>
+
+            <TabsContent value="finance" className="mt-6">
+              <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                <div className="rounded-2xl border border-border bg-card p-5">
+                  <p className="text-xs font-bold text-muted-foreground uppercase tracking-wider mb-1">
+                    Condomínio
+                  </p>
+                  <p className="text-xl font-bold text-foreground">{formatCurrencyBRL0(property.condominiumFee || 0)}/mês</p>
+                </div>
+                <div className="rounded-2xl border border-border bg-card p-5">
+                  <p className="text-xs font-bold text-muted-foreground uppercase tracking-wider mb-1">IPTU</p>
+                  <p className="text-xl font-bold text-foreground">{formatCurrencyBRL0(property.propertyTax || 0)}/ano</p>
+                </div>
+                <div className="rounded-2xl border border-border bg-card p-5">
+                  <p className="text-xs font-bold text-muted-foreground uppercase tracking-wider mb-2">
+                    Comissão (6% total)
+                  </p>
+                  <div className="text-sm font-bold text-foreground">40% imobiliária / 60% corretor</div>
+                  <p className="text-xs text-muted-foreground mt-1">Configuração padrão de referência.</p>
+                </div>
+              </div>
+            </TabsContent>
+
+            <TabsContent value="docs" className="mt-6">
+              <div className="rounded-2xl border border-border bg-card p-6 flex items-start justify-between gap-6">
+                <div className="min-w-0">
+                  <p className="text-sm font-bold text-foreground">Documentos do Imóvel</p>
+                  <p className="text-sm text-muted-foreground mt-1">
+                    A listagem de documentos por imóvel ainda não está integrada nesta tela.
+                  </p>
+                </div>
+                <Button variant="outline" onClick={() => navigate("/documentos")}>
+                  Abrir documentos
+                </Button>
+              </div>
+            </TabsContent>
+
+            <TabsContent value="history" className="mt-6">
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                <div className="rounded-2xl border border-border bg-card p-5">
+                  <p className="text-xs font-bold text-muted-foreground uppercase tracking-wider mb-2">
+                    Corretores captadores
+                  </p>
+                  {property.capturingBrokers && property.capturingBrokers.length > 0 ? (
+                    <div className="space-y-2">
+                      {property.capturingBrokers.map((b) => (
+                        <div
+                          key={`${b.id}-${b.role}`}
+                          className="flex items-center justify-between gap-3 rounded-xl border border-border bg-muted/50 px-3 py-2"
+                        >
+                          <span className="text-sm font-bold text-foreground truncate">{b.id}</span>
+                          <span className="text-xs font-bold text-muted-foreground uppercase tracking-wider">
+                            {b.role}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="text-sm text-muted-foreground">Nenhum captador vinculado.</p>
+                  )}
+                </div>
+                <div className="rounded-2xl border border-border bg-card p-5">
+                  <p className="text-xs font-bold text-muted-foreground uppercase tracking-wider mb-2">
+                    Proprietários
+                  </p>
+                  {property.owners && property.owners.length > 0 ? (
+                    <div className="space-y-2">
+                      {property.owners.map((o) => (
+                        <div
+                          key={o.id}
+                          className="flex items-center justify-between gap-3 rounded-xl border border-border bg-muted/50 px-3 py-2"
+                        >
+                          <span className="text-sm font-bold text-foreground truncate">{o.id}</span>
+                          <span className="text-xs font-bold text-muted-foreground">
+                            {o.percentage !== undefined ? `${o.percentage}%` : "—"}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="text-sm text-muted-foreground">Nenhum proprietário vinculado.</p>
+                  )}
+                </div>
+              </div>
+            </TabsContent>
+          </Tabs>
         </div>
       </div>
     </div>
