@@ -54,9 +54,10 @@ func TestBrokerCommissionHandler_SALE_writesLedgerAndCommissionEntities(t *testi
 	assert.Equal(t, commission.StatusPending, commRepo.created[0].Status)
 }
 
-// RENT does NOT persist Commission entities even when commService is wired —
-// monthly per-broker numbers live on rental_charge_config. Regression guard.
-func TestBrokerCommissionHandler_RENT_skipsCommissionEntities(t *testing.T) {
+// RENT now ALSO persists Commission entities (PENDING) per broker in the
+// manual model — settled manually via /commissions/:id/pay. Regression guard
+// that the entity persistence covers RENT, not just SALE.
+func TestBrokerCommissionHandler_RENT_persistsCommissionEntities(t *testing.T) {
 	txRepo := &mockTxRepo{}
 	commRepo := &mockCommissionRepo{}
 	txService := service.NewTransactionService(txRepo)
@@ -73,7 +74,11 @@ func TestBrokerCommissionHandler_RENT_skipsCommissionEntities(t *testing.T) {
 
 	assert.NoError(t, err)
 	assert.Len(t, txRepo.created, 1)
-	assert.Empty(t, commRepo.created, "RENT must not persist Commission domain entities")
+	// commission amount = 2000 * 10% = 200; broker-rent 100% → 200.
+	assert.Len(t, commRepo.created, 1, "RENT deve provisionar Commission por broker")
+	assert.Equal(t, "broker-rent", commRepo.created[0].BrokerID)
+	assert.Equal(t, 200.0, commRepo.created[0].Amount)
+	assert.Equal(t, commission.StatusPending, commRepo.created[0].Status)
 }
 
 func TestBrokerCommissionHandler_NoParticipations_FallbackTotal(t *testing.T) {
