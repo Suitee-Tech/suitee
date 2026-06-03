@@ -57,13 +57,14 @@ const propertyTypeLabelFromBackend: Record<string, Property["type"]> = {
 };
 
 export const mapPropertyDtoToProperty = (dto: PropertyDTO): Property => {
-  const images =
-    dto.media?.images?.map((img, idx) => ({
-      url: img.url,
-      description: img.description,
-      order: img.order ?? idx,
-      filename: img.filename ?? extractPropertyImageFilename(img.url),
-    })) || [];
+  const images = dto.media
+    ? dto.media.images.map((img, idx) => ({
+        url: img.url,
+        description: img.description,
+        order: img.order ?? idx,
+        filename: img.filename ?? extractPropertyImageFilename(img.url),
+      }))
+    : undefined;
 
   return {
     id: dto.id,
@@ -98,12 +99,14 @@ export const mapPropertyDtoToProperty = (dto: PropertyDTO): Property => {
     parkingSpaces: dto.features.parking_spaces,
     area: dto.areas.total_area_m2,
     amenities: dto.amenities || [],
-    image: images[0]?.url || dto.media?.images?.[0]?.url || "",
+    image: images?.[0]?.url || dto.media?.images?.[0]?.url || "",
     images,
-    videos: dto.media?.videos || [],
+    videos: dto.media ? dto.media.videos || [] : undefined,
     ownerId: dto.owner?.id,
-    owners: dto.owners?.map((o) => ({ id: o.id, percentage: o.percentage })),
-    capturingBrokers: dto.capturing_brokers?.map((b) => ({ id: b.id, role: b.role, creci: b.creci })),
+    owners: dto.owners ? dto.owners.map((o) => ({ id: o.id, percentage: o.percentage })) : undefined,
+    capturingBrokers: dto.capturing_brokers
+      ? dto.capturing_brokers.map((b) => ({ id: b.id, role: b.role, creci: b.creci }))
+      : undefined,
     intermediationContractId: dto.intermediation_contract_id,
     availableFor: dto.available_for,
     interestedLeads: dto.interested_leads?.map((l) => ({ id: l.lead_id, date: l.interested_at, source: l.source })),
