@@ -16,7 +16,6 @@ import { usePropertiesContext } from "../context/PropertiesContext";
 import { usePermissionsContext } from "../context/PermissionsContext";
 import { PropertyMap } from "../components/PropertyMap";
 import { PropertyModal } from "../components/PropertyModal";
-import { CaptacaoWizard } from "../components/CaptacaoWizard";
 import { ExpandableSidePanel } from "../components/ExpandableSidePanel";
 import { SharedBadge } from "../components/SharedBadge";
 import { EmptyState } from "../ui/EmptyState";
@@ -291,7 +290,9 @@ export function Properties() {
         )}
       </div>
 
-      <CaptacaoWizard open={createOpen} onClose={() => setCreateOpen(false)} />
+      <ExpandableSidePanel open={createOpen} onClose={() => setCreateOpen(false)} defaultSize="4xl" expandedSize="full">
+        <PropertyModal isOpen={createOpen} onClose={() => setCreateOpen(false)} />
+      </ExpandableSidePanel>
       <ExpandableSidePanel open={!!editProperty} onClose={() => setEditProperty(null)} defaultSize="4xl" expandedSize="full">
         {editProperty ? (
           <PropertyModal
