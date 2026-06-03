@@ -171,6 +171,45 @@ func (s *SaleBillingPlanService) CreateFromDraft(ctx context.Context, tenantID, 
 	return plan, created, nil
 }
 
+// CreatePlanFromDraftOnly materializa o SaleBillingPlan a partir do
+// draft do operador SEM gerar Charges — o cronograma de parcelas fica
+// registrado como base de controle, mas nada é cobrado do comprador
+// (modelo manual, sem gateway). Sem draft ativo, retorna (nil, nil) sem
+// erro (nenhum fallback de cobrança à vista). Idempotente por contrato.
+func (s *SaleBillingPlanService) CreatePlanFromDraftOnly(ctx context.Context, tenantID, contractID, dealID, buyerPartyID, ownerID, propertyID string) (*sale_billing_plan.SaleBillingPlan, error) {
+	if s.draftRepo == nil {
+		return nil, nil
+	}
+	draft, err := s.draftRepo.GetActiveByDeal(ctx, tenantID, dealID)
+	if err != nil {
+		return nil, fmt.Errorf("draft lookup failed: %w", err)
+	}
+	if draft == nil {
+		return nil, nil
+	}
+	existing, err := s.repo.GetByContractID(ctx, tenantID, contractID)
+	if err != nil {
+		return nil, err
+	}
+	if existing != nil {
+		if consumeErr := s.draftRepo.MarkConsumed(ctx, tenantID, dealID); consumeErr != nil {
+			logger.FromContext(ctx).Warn("draft mark-consumed failed", "error", consumeErr, "deal_id", dealID)
+		}
+		return existing, nil
+	}
+	plan, err := sale_billing_plan.New(tenantID, contractID, dealID, buyerPartyID, ownerID, propertyID, draft.Mode, draft.TotalAmountCents, draft.DownPaymentCents, draft.InstallmentAmountCents, draft.InstallmentCount, draft.FirstDueDate, draft.RecurrenceIntervalDays, draft.Composite)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.repo.Create(ctx, plan); err != nil {
+		return nil, err
+	}
+	if consumeErr := s.draftRepo.MarkConsumed(ctx, tenantID, dealID); consumeErr != nil {
+		logger.FromContext(ctx).Warn("draft mark-consumed failed", "error", consumeErr, "deal_id", dealID)
+	}
+	return plan, nil
+}
+
 // BuildChargesPreview produces, in memory, the exact list of charges
 // that would be created by CreateAndGenerateCharges for the given plan
 // — but without persisting, without contacting the gateway, and without

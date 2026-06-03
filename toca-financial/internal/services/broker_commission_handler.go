@@ -14,7 +14,7 @@ import (
 
 // BrokerCommissionHandler is the broker-distribution step of the
 // contract.signed pipeline. It owns the per-broker Transaction ledger
-// view (always) and the Commission domain entities (SALE only).
+// view (always) and the Commission domain entities (SALE and RENT).
 //
 // Cross-company partnership financials live in CrossCompanyHandler and
 // run as a separate, later step in the chain.
@@ -56,14 +56,13 @@ func (h *BrokerCommissionHandler) Handle(ctx context.Context, in ContractFinanci
 	}
 	p := in.Payload
 	commissionAmount := p.Value * (p.CommissionPct / 100)
-	isSale := isSaleDealType(p.Type)
 
 	if len(p.BrokerParticipations) == 0 {
 		if err := h.emitFallbackLedger(ctx, in.EventID, p.ContractID, p.TenantID, p.CommissionPct, commissionAmount); err != nil {
 			return err
 		}
-		if isSale && h.commissionService != nil {
-			log.Printf("[WARN] SALE contract %s has no broker_participations — Commission entities NOT created. Open them manually if applicable.", p.ContractID)
+		if h.commissionService != nil {
+			log.Printf("[WARN] contract %s has no broker_participations — Commission entities NOT created. Open them manually if applicable.", p.ContractID)
 		}
 		return nil
 	}
@@ -72,7 +71,7 @@ func (h *BrokerCommissionHandler) Handle(ctx context.Context, in ContractFinanci
 	if err := h.emitLedgerForShares(ctx, in.EventID, p.ContractID, p.TenantID, shares); err != nil {
 		return err
 	}
-	if isSale && h.commissionService != nil {
+	if h.commissionService != nil {
 		if be := h.persistCommissionEntities(ctx, in, shares); be != nil {
 			return be
 		}

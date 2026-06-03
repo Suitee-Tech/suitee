@@ -48,36 +48,40 @@ func newSaleInput(_ *testing.T) service.ContractFinancialsInput {
 	}
 }
 
-// FASE D — OwnerTransferHandler é no-op desde que o Transfer mensal
-// passou a ser criado por charge paga via ChargeService.MarkPaid →
-// TransferChargeHook.EnsureMonthlyForChargePaid (idempotente em
-// (tenant, contract, reference_month)). Cobertura específica do hook
-// vive em charge_service_test.go / transfer_service_test.go.
+// Modelo manual de provisionamento: o repasse ao proprietário é
+// PROVISIONADO (PENDING) na assinatura para deals RENT, com gross = valor
+// do aluguel e adminFeePct do tenant_financial_settings (0 quando não
+// wired). A liquidação é manual via /transfers/:id/approve + /process.
 
-func TestOwnerTransferHandler_NoOpForRent(t *testing.T) {
+func TestOwnerTransferHandler_ProvisionsForRent(t *testing.T) {
 	tRepo := &mockTransferRepo{}
 	tService := service.NewTransferService(tRepo)
 
-	h := service.NewOwnerTransferHandler(tService)
-	err := h.Handle(context.Background(), newRentInput(t))
+	h := service.NewOwnerTransferHandler(tService, nil)
+	in := newRentInput(t)
+	err := h.Handle(context.Background(), in)
 
 	assert.NoError(t, err)
-	assert.Nil(t, tRepo.created, "Transfer NÃO deve mais ser criado no contract.signed; aguarda MarkPaid via TransferChargeHook")
+	assert.NotNil(t, tRepo.created, "RENT deve provisionar o OwnerTransfer na assinatura")
+	assert.Equal(t, "cont-rent-1", tRepo.created.ContractID)
+	assert.Equal(t, "owner-1", tRepo.created.OwnerID)
+	assert.Equal(t, "tenant-1", tRepo.created.TenantID)
+	assert.Equal(t, in.StartDate.Format("2006-01"), tRepo.created.ReferenceMonth)
 }
 
-func TestOwnerTransferHandler_NoOpForSale(t *testing.T) {
+func TestOwnerTransferHandler_SkipsForSale(t *testing.T) {
 	tRepo := &mockTransferRepo{}
 	tService := service.NewTransferService(tRepo)
 
-	h := service.NewOwnerTransferHandler(tService)
+	h := service.NewOwnerTransferHandler(tService, nil)
 	err := h.Handle(context.Background(), newSaleInput(t))
 
 	assert.NoError(t, err)
-	assert.Nil(t, tRepo.created, "Transfer NÃO deve mais ser criado no contract.signed; aguarda MarkPaid via TransferChargeHook")
+	assert.Nil(t, tRepo.created, "SALE não provisiona repasse ao proprietário")
 }
 
 func TestOwnerTransferHandler_NoOpWithoutService(t *testing.T) {
-	h := service.NewOwnerTransferHandler(nil)
+	h := service.NewOwnerTransferHandler(nil, nil)
 	err := h.Handle(context.Background(), newSaleInput(t))
-	assert.NoError(t, err, "handler virou no-op; nil service não é mais erro")
+	assert.NoError(t, err, "nil transferService → no-op, sem erro")
 }
