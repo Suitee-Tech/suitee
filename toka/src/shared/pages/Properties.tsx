@@ -5,6 +5,7 @@ import {
   LayoutGrid,
   List,
   Map as MapIcon,
+  MoreVertical,
   Plus,
   RefreshCw,
   Search,
@@ -12,25 +13,54 @@ import {
 import { clsx } from "clsx";
 import { Property, formatPropertyAddress, PropertyStatus } from "../data";
 import { usePropertiesContext } from "../context/PropertiesContext";
+import { usePermissionsContext } from "../context/PermissionsContext";
 import { PropertyMap } from "../components/PropertyMap";
 import { PropertyModal } from "../components/PropertyModal";
 import { SharedBadge } from "../components/SharedBadge";
 import { EmptyState } from "../ui/EmptyState";
 import { Button } from "../ui/button";
 import { Can } from "../../lib/permissions/Can";
+import { Tabs, TabsList, TabsTrigger } from "../ui/tabs";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "../ui/dropdown-menu";
 
 type ViewMode = "list" | "map";
+
+type StatusTab = "all" | "cap_port" | "anunciado" | "negociacao" | "fechados";
+
+const STATUS_TABS: { value: StatusTab; label: string; statuses?: PropertyStatus[] }[] = [
+  { value: "all", label: "Todos" },
+  { value: "cap_port", label: "Captação & Portfólio", statuses: ["Em Captação", "Em Portfólio"] },
+  { value: "anunciado", label: "Anunciado", statuses: ["Anunciado", "Disponível"] },
+  {
+    value: "negociacao",
+    label: "Em Negociação",
+    statuses: ["Em Atendimento", "Em Negociação", "Em Proposta", "Em Análise", "Em Contrato"],
+  },
+  {
+    value: "fechados",
+    label: "Fechados",
+    statuses: ["Alugado", "Vendido", "Em Administração", "Em Rescisão", "Inativo"],
+  },
+];
 
 export function Properties() {
   const navigate = useNavigate();
   const { properties, fetchProperties } = usePropertiesContext();
+  const { can } = usePermissionsContext();
+  const canWrite = can("properties:write") || can("properties:capture") || can("properties:create");
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState("");
-  const [status, setStatus] = useState<PropertyStatus | "all">("all");
+  const [statusTab, setStatusTab] = useState<StatusTab>("all");
   const [viewMode, setViewMode] = useState<ViewMode>("list");
   const [createOpen, setCreateOpen] = useState(false);
+  const [editProperty, setEditProperty] = useState<Property | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -48,21 +78,17 @@ export function Properties() {
     };
   }, [fetchProperties]);
 
-  const statusOptions = useMemo(() => {
-    const s = new Set<PropertyStatus>();
-    for (const p of properties) s.add(p.status);
-    return Array.from(s);
-  }, [properties]);
-
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
+    const tab = STATUS_TABS.find((t) => t.value === statusTab);
+    const allowed = tab?.statuses ? new Set<PropertyStatus>(tab.statuses) : null;
     return properties.filter((p) => {
-      if (status !== "all" && p.status !== status) return false;
+      if (allowed && !allowed.has(p.status)) return false;
       if (!q) return true;
-      const hay = `${p.title} ${formatPropertyAddress(p.address)} ${p.type}`.toLowerCase();
+      const hay = `${p.id} ${p.displayId || ""} ${p.title} ${formatPropertyAddress(p.address)} ${p.type}`.toLowerCase();
       return hay.includes(q);
     });
-  }, [properties, search, status]);
+  }, [properties, search, statusTab]);
 
   const handleReload = async () => {
     setLoading(true);
@@ -81,9 +107,9 @@ export function Properties() {
       <div className="flex-none px-6 py-4 lg:px-8 border-b border-border bg-card sticky top-0 z-10">
         <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
           <div>
-            <h1 className="text-2xl font-bold text-foreground tracking-tight">Imóveis</h1>
+            <h1 className="text-2xl font-bold text-foreground tracking-tight">Estoque de Imóveis</h1>
             <p className="text-sm text-muted-foreground mt-1">
-              Catálogo e gestão do portfólio de imóveis.
+              Busque e gerencie os imóveis do portfólio
             </p>
           </div>
 
@@ -94,7 +120,7 @@ export function Properties() {
                 type="text"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder="Buscar imóveis..."
+                placeholder="Buscar por ID, bairro ou título…"
                 className="w-full pl-9 pr-4 py-2 bg-muted border-transparent rounded-lg text-sm focus:bg-card focus:border-primary-500 focus:ring-2 focus:ring-primary-200 outline-none transition-all"
               />
             </div>
@@ -131,46 +157,25 @@ export function Properties() {
               <span className="hidden sm:inline">Recarregar</span>
             </Button>
 
-            <Can permission="properties:create">
+            <Can anyOf={["properties:write", "properties:create", "properties:capture"]}>
               <Button onClick={() => setCreateOpen(true)}>
                 <Plus className="w-4 h-4" />
-                <span className="hidden sm:inline">Novo imóvel</span>
+                <span className="hidden sm:inline">Novo Cadastro</span>
               </Button>
             </Can>
           </div>
         </div>
 
-        <div className="mt-4 flex flex-wrap items-center gap-2">
-          <span className="text-xs font-bold text-muted-foreground uppercase tracking-wider mr-1">
-            Status:
-          </span>
-          <button
-            type="button"
-            onClick={() => setStatus("all")}
-            className={clsx(
-              "px-2.5 py-1 rounded-lg text-xs font-medium border transition-all",
-              status === "all"
-                ? "bg-primary-50 text-primary-700 border-primary-200"
-                : "bg-muted text-muted-foreground border-border",
-            )}
-          >
-            Todos
-          </button>
-          {statusOptions.map((s) => (
-            <button
-              key={s}
-              type="button"
-              onClick={() => setStatus(s)}
-              className={clsx(
-                "px-2.5 py-1 rounded-lg text-xs font-medium border transition-all",
-                status === s
-                  ? "bg-primary-50 text-primary-700 border-primary-200"
-                  : "bg-muted text-muted-foreground border-border",
-              )}
-            >
-              {s}
-            </button>
-          ))}
+        <div className="mt-4">
+          <Tabs value={statusTab} onValueChange={(v) => setStatusTab(v as StatusTab)}>
+            <TabsList className="grid grid-cols-2 sm:grid-cols-5 w-full">
+              {STATUS_TABS.map((t) => (
+                <TabsTrigger key={t.value} value={t.value}>
+                  {t.label}
+                </TabsTrigger>
+              ))}
+            </TabsList>
+          </Tabs>
         </div>
       </div>
 
@@ -205,11 +210,9 @@ export function Properties() {
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6">
             {filtered.map((p) => (
-              <button
+              <div
                 key={p.id}
-                type="button"
-                onClick={() => navigate(`/imoveis/${p.id}`)}
-                className="text-left bg-card rounded-2xl border border-border shadow-sm overflow-hidden hover:shadow-md transition-shadow group"
+                className="text-left bg-card rounded-2xl border border-border shadow-sm overflow-hidden hover:shadow-md transition-shadow group relative"
               >
                 <div className="aspect-[16/10] bg-muted overflow-hidden">
                   {p.image ? (
@@ -223,9 +226,13 @@ export function Properties() {
                 <div className="p-5 space-y-2">
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
-                      <p className="text-base font-bold text-foreground truncate group-hover:text-primary-600 transition-colors">
+                      <button
+                        type="button"
+                        onClick={() => navigate(`/imoveis/${p.id}`)}
+                        className="text-base font-bold text-foreground truncate group-hover:text-primary-600 transition-colors"
+                      >
                         {p.title}
-                      </p>
+                      </button>
                       <p className="text-xs text-muted-foreground truncate">
                         {formatPropertyAddress(p.address)}
                       </p>
@@ -239,7 +246,30 @@ export function Properties() {
                     <span className="text-xs font-bold text-foreground">{p.status}</span>
                   </div>
                 </div>
-              </button>
+                <div className="absolute top-3 right-3">
+                  <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                      <Button variant="ghost" size="icon" className="bg-black/30 hover:bg-black/40 text-white">
+                        <MoreVertical className="w-4 h-4" />
+                      </Button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end">
+                      <DropdownMenuItem onClick={() => navigate(`/imoveis/${p.id}`)}>
+                        Abrir detalhes
+                      </DropdownMenuItem>
+                      <DropdownMenuItem
+                        onClick={() => {
+                          if (!canWrite) return;
+                          setEditProperty(p);
+                        }}
+                        disabled={!canWrite}
+                      >
+                        Editar
+                      </DropdownMenuItem>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                </div>
+              </div>
             ))}
           </div>
         )}
@@ -248,6 +278,13 @@ export function Properties() {
       {createOpen && (
         <PropertyModal isOpen={createOpen} onClose={() => setCreateOpen(false)} />
       )}
+      {editProperty ? (
+        <PropertyModal
+          isOpen={!!editProperty}
+          property={editProperty}
+          onClose={() => setEditProperty(null)}
+        />
+      ) : null}
     </div>
   );
 }

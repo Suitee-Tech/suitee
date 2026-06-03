@@ -88,7 +88,7 @@ export function PropertyDetails() {
   const [searchParams, setSearchParams] = useSearchParams();
   const { properties, updatePropertyStatus } = usePropertiesContext();
   const { can } = usePermissionsContext();
-  const canWrite = can("properties:write");
+  const canWrite = can("properties:write") || can("properties:capture") || can("properties:create");
 
   const fromContext = useMemo(
     () => (id ? properties.find((p) => p.id === id) : null),
@@ -148,8 +148,7 @@ export function PropertyDetails() {
 
   return (
     <div className="flex flex-col h-full bg-muted overflow-auto">
-      {editOpen ? (
-        <Can permission="properties:write">
+      {editOpen && canWrite ? (
           <PropertyModal
             isOpen={editOpen}
             property={property}
@@ -160,7 +159,6 @@ export function PropertyDetails() {
               setSearchParams(next, { replace: true });
             }}
           />
-        </Can>
       ) : null}
       <Dialog open={photosOpen} onOpenChange={setPhotosOpen}>
         <DialogContent className="max-w-5xl p-0 bg-black border-none">
