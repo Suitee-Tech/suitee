@@ -31,6 +31,7 @@ import { Dialog, DialogContent } from "../ui/dialog";
 import { EmptyState } from "../ui/EmptyState";
 import { Popover, PopoverContent, PopoverTrigger } from "../ui/popover";
 import { PropertyModal } from "../components/PropertyModal";
+import { ExpandableSidePanel } from "../components/ExpandableSidePanel";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "../ui/tabs";
 import {
   Carousel,
@@ -155,18 +156,28 @@ export function PropertyDetails() {
 
   return (
     <div className="flex flex-col h-full bg-muted overflow-auto">
-      {editOpen && canWrite && (!needsHydration || !!fallbackQuery.data) ? (
-          <PropertyModal
-            isOpen={editOpen}
-            property={fallbackQuery.data ?? property}
-            onClose={() => {
-              setEditOpen(false);
-              const next = new URLSearchParams(searchParams);
-              next.delete("edit");
-              setSearchParams(next, { replace: true });
-            }}
-          />
-      ) : null}
+      <ExpandableSidePanel
+        open={editOpen && canWrite && (!needsHydration || !!fallbackQuery.data)}
+        onClose={() => {
+          setEditOpen(false);
+          const next = new URLSearchParams(searchParams);
+          next.delete("edit");
+          setSearchParams(next, { replace: true });
+        }}
+        defaultSize="4xl"
+        expandedSize="full"
+      >
+        <PropertyModal
+          isOpen={editOpen}
+          property={fallbackQuery.data ?? property}
+          onClose={() => {
+            setEditOpen(false);
+            const next = new URLSearchParams(searchParams);
+            next.delete("edit");
+            setSearchParams(next, { replace: true });
+          }}
+        />
+      </ExpandableSidePanel>
       <Dialog open={photosOpen} onOpenChange={setPhotosOpen}>
         <DialogContent className="max-w-5xl p-0 bg-black border-none">
           <div className="relative">
