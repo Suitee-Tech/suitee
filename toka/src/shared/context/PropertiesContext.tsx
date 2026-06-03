@@ -269,6 +269,38 @@ export function PropertiesProvider({
         const condoPrice = coerceMoneyBR((updates as any).condominiumFee ?? (oldProp as any).condominiumFee);
         const taxPrice = coerceMoneyBR((updates as any).propertyTax ?? (oldProp as any).propertyTax);
 
+        const mediaImages =
+          updates.images !== undefined
+            ? updates.images
+                .filter((img) => img.url && !img.url.startsWith("blob:"))
+                .map((img, idx) => ({ url: img.url, description: img.description, order: img.order ?? idx }))
+            : oldProp.images !== undefined
+              ? oldProp.images
+                  .filter((img) => img.url && !img.url.startsWith("blob:"))
+                  .map((img, idx) => ({ url: img.url, description: img.description, order: img.order ?? idx }))
+              : undefined;
+
+        const mediaVideos =
+          updates.videos !== undefined
+            ? updates.videos.filter((v) => v.url)
+            : oldProp.videos !== undefined
+              ? oldProp.videos.filter((v) => v.url)
+              : undefined;
+
+        const owners =
+          updates.owners !== undefined
+            ? updates.owners.map((o) => ({ id: o.id, type: "person", percentage: o.percentage }))
+            : oldProp.owners !== undefined
+              ? oldProp.owners.map((o) => ({ id: o.id, type: "person", percentage: o.percentage }))
+              : undefined;
+
+        const capturing_brokers =
+          updates.capturingBrokers !== undefined
+            ? updates.capturingBrokers.map((b) => ({ id: b.id, role: b.role as any, creci: b.creci }))
+            : oldProp.capturingBrokers !== undefined
+              ? oldProp.capturingBrokers.map((b) => ({ id: b.id, role: b.role as any, creci: b.creci }))
+              : undefined;
+
         const dto: UpdatePropertyDTO = {
           title: updates.title !== undefined ? updates.title : oldProp.title,
           description: updates.description !== undefined ? updates.description : oldProp.description || oldProp.title,
@@ -329,26 +361,9 @@ export function PropertiesProvider({
             parking_spaces: updates.parkingSpaces !== undefined ? updates.parkingSpaces : oldProp.parkingSpaces || 0,
           } as any,
           amenities: updates.amenities !== undefined ? updates.amenities : oldProp.amenities,
-          media: {
-            images:
-              updates.images !== undefined
-                ? updates.images
-                    .filter((img) => img.url && !img.url.startsWith("blob:"))
-                    .map((img, idx) => ({ url: img.url, description: img.description, order: img.order ?? idx }))
-                : (oldProp.images || [])
-                    .filter((img) => img.url && !img.url.startsWith("blob:"))
-                    .map((img, idx) => ({ url: img.url, description: img.description, order: img.order ?? idx })),
-            videos:
-              updates.videos !== undefined ? updates.videos.filter((v) => v.url) : (oldProp.videos || []).filter((v) => v.url),
-          },
-          owners:
-            updates.owners !== undefined
-              ? updates.owners.map((o) => ({ id: o.id, type: "person", percentage: o.percentage }))
-              : oldProp.owners?.map((o) => ({ id: o.id, type: "person", percentage: o.percentage })),
-          capturing_brokers:
-            updates.capturingBrokers !== undefined
-              ? updates.capturingBrokers.map((b) => ({ id: b.id, role: b.role as any, creci: b.creci }))
-              : oldProp.capturingBrokers?.map((b) => ({ id: b.id, role: b.role as any, creci: b.creci })),
+          media: mediaImages !== undefined ? ({ images: mediaImages, videos: mediaVideos } as any) : undefined,
+          owners: owners as any,
+          capturing_brokers: capturing_brokers as any,
           intermediation_contract_id:
             updates.intermediationContractId !== undefined ? updates.intermediationContractId : oldProp.intermediationContractId,
           available_for: updates.availableFor !== undefined ? (updates.availableFor as any) : (oldProp.availableFor as any),

@@ -95,6 +95,13 @@ export function PropertyDetails() {
     [properties, id],
   );
 
+  const needsHydration =
+    !fromContext ||
+    fromContext.images === undefined ||
+    fromContext.videos === undefined ||
+    fromContext.owners === undefined ||
+    fromContext.capturingBrokers === undefined;
+
   const fallbackQuery = useQuery({
     queryKey: ["property-fallback", id],
     queryFn: async () => {
@@ -103,11 +110,11 @@ export function PropertyDetails() {
       const dto = unwrapApiData<PropertyDTO>(res);
       return mapPropertyDtoToProperty(dto);
     },
-    enabled: !!id && !fromContext,
+    enabled: !!id && needsHydration,
     staleTime: 30_000,
   });
 
-  const property = fromContext ?? fallbackQuery.data ?? null;
+  const property = fallbackQuery.data ?? fromContext ?? null;
 
   const [current, setCurrent] = useState(0);
   const [editOpen, setEditOpen] = useState(false);
@@ -148,10 +155,10 @@ export function PropertyDetails() {
 
   return (
     <div className="flex flex-col h-full bg-muted overflow-auto">
-      {editOpen && canWrite ? (
+      {editOpen && canWrite && (!needsHydration || !!fallbackQuery.data) ? (
           <PropertyModal
             isOpen={editOpen}
-            property={property}
+            property={fallbackQuery.data ?? property}
             onClose={() => {
               setEditOpen(false);
               const next = new URLSearchParams(searchParams);

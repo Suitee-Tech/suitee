@@ -19,6 +19,7 @@ import { PropertyModal } from "../components/PropertyModal";
 import { SharedBadge } from "../components/SharedBadge";
 import { EmptyState } from "../ui/EmptyState";
 import { Button } from "../ui/button";
+import { toast } from "sonner";
 import { Can } from "../../lib/permissions/Can";
 import { Tabs, TabsList, TabsTrigger } from "../ui/tabs";
 import {
@@ -27,6 +28,9 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "../ui/dropdown-menu";
+import { propertyService, type PropertyDTO } from "../services/property.service";
+import { unwrapApiData } from "../services/api";
+import { mapPropertyDtoToProperty } from "../lib/properties/mappers";
 
 type ViewMode = "list" | "map";
 
@@ -61,6 +65,7 @@ export function Properties() {
   const [viewMode, setViewMode] = useState<ViewMode>("list");
   const [createOpen, setCreateOpen] = useState(false);
   const [editProperty, setEditProperty] = useState<Property | null>(null);
+  const [editLoadingId, setEditLoadingId] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -258,11 +263,20 @@ export function Properties() {
                         Abrir detalhes
                       </DropdownMenuItem>
                       <DropdownMenuItem
-                        onClick={() => {
+                        onClick={async () => {
                           if (!canWrite) return;
-                          setEditProperty(p);
+                          try {
+                            setEditLoadingId(p.id);
+                            const res = await propertyService.getById(p.id);
+                            const dto = unwrapApiData<PropertyDTO>(res);
+                            setEditProperty(mapPropertyDtoToProperty(dto));
+                          } catch {
+                            toast.error("Não foi possível carregar os detalhes do imóvel.");
+                          } finally {
+                            setEditLoadingId(null);
+                          }
                         }}
-                        disabled={!canWrite}
+                        disabled={!canWrite || editLoadingId === p.id}
                       >
                         Editar
                       </DropdownMenuItem>
