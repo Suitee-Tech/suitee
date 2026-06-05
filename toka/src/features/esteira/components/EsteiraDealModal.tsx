@@ -19,7 +19,10 @@ import { formatCurrencyBRL0, parseMoneyBR0 } from "../../../shared/utils/format"
 import { PropertyPicker } from "../../../shared/components/PropertyPicker";
 import { partnershipService, type Partnership } from "../../../shared/services/partnership.service";
 import { getStageMetaByLabel } from "../../../shared/deals/dealStages";
-import type { CreateDealDTO, CreatePartyDTO } from "../../../shared/services/deal.service";
+import { useQueryClient } from "@tanstack/react-query";
+import { dealQueryKey } from "../../../shared/deals/queries";
+import { moveDealErrorMessage } from "../utils/moveDealError";
+import type { CreateDealDTO, CreatePartyDTO, DealDTO } from "../../../shared/services/deal.service";
 
 interface EsteiraDealModalProps {
  open: boolean;
@@ -55,6 +58,7 @@ const ACTIVE_DEAL_STAGES: ReadonlySet<DealStage> = new Set<DealStage>([
 export function EsteiraDealModal({ open, onClose, onSuccess, dealToEdit, initialLeadId, initialPropertyTitle, initialPropertyId }: EsteiraDealModalProps) {
  const { userId } = useCurrentUser();
  const { createDeal, updateDealStatus } = useDealsContext();
+ const queryClient = useQueryClient();
  const { leads } = useLeadsContext();
  const { properties } = usePropertiesContext();
  const { deals } = useEsteiraDeals();
@@ -200,7 +204,18 @@ export function EsteiraDealModal({ open, onClose, onSuccess, dealToEdit, initial
   if (dealToEdit) {
    const status = getStageMetaByLabel(data.stage)?.key;
    if (status) {
-    await updateDealStatus(dealToEdit.id, { status });
+    try {
+     await updateDealStatus(dealToEdit.id, { status });
+    } catch (error: any) {
+     const raw =
+      error.response?.data?.message ||
+      error.response?.data?.error ||
+      error.message ||
+      "";
+     const cachedDeal = queryClient.getQueryData<DealDTO>(dealQueryKey(dealToEdit.id));
+     toast.error(moveDealErrorMessage(raw, cachedDeal, status));
+     return;
+    }
    }
   } else {
    const property = properties.find((p) => p.id === data.property || p.title === data.property);

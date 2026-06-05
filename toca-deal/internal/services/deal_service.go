@@ -1634,11 +1634,7 @@ func (s *DealService) UploadMyChecklistItem(ctx context.Context, accountID, emai
 			return nil, errors.New("storage service not configured")
 		}
 		ext := filepath.Ext(filename)
-		base := strings.TrimSuffix(filename, ext)
-		base = strings.ReplaceAll(strings.TrimSpace(base), " ", "_")
-		if base == "" {
-			base = "document"
-		}
+		base := storage.SanitizeFilenameBase(strings.TrimSuffix(filename, ext))
 		storageKey := fmt.Sprintf("%s/checklist/%s/%s_%s%s", d.TenantID, d.ID, uuid.New().String()[:8], base, ext)
 		url, err := s.storage.Upload(ctx, "toca-documents", storageKey, contentType, content)
 		if err != nil {
@@ -1883,11 +1879,7 @@ func (s *DealService) GetMyDealMaintenanceAttachmentUploadURL(ctx context.Contex
 	}
 
 	ext := filepath.Ext(filename)
-	base := strings.TrimSuffix(filename, ext)
-	base = strings.ReplaceAll(strings.TrimSpace(base), " ", "_")
-	if base == "" {
-		base = "attachment"
-	}
+	base := storage.SanitizeFilenameBase(strings.TrimSuffix(filename, ext))
 
 	bucket := "toca-documents"
 	storageKey := fmt.Sprintf("%s/maintenance/%s/%s_%s%s", foundDeal.TenantID, foundDeal.ID, uuid.New().String()[:8], base, ext)
@@ -1927,11 +1919,7 @@ func (s *DealService) GetMyTicketAttachmentUploadURL(ctx context.Context, accoun
 	}
 
 	ext := filepath.Ext(filename)
-	base := strings.TrimSuffix(filename, ext)
-	base = strings.ReplaceAll(strings.TrimSpace(base), " ", "_")
-	if base == "" {
-		base = "attachment"
-	}
+	base := storage.SanitizeFilenameBase(strings.TrimSuffix(filename, ext))
 
 	bucket := "toca-documents"
 	storageKey := fmt.Sprintf("%s/tickets/%s/%s_%s%s", t.TenantID, ticketID, uuid.New().String()[:8], base, ext)
@@ -1988,11 +1976,7 @@ func (s *DealService) GetMyChecklistItemUploadURL(ctx context.Context, accountID
 	}
 
 	ext := filepath.Ext(filename)
-	base := strings.TrimSuffix(filename, ext)
-	base = strings.ReplaceAll(strings.TrimSpace(base), " ", "_")
-	if base == "" {
-		base = "document"
-	}
+	base := storage.SanitizeFilenameBase(strings.TrimSuffix(filename, ext))
 
 	bucket := "toca-documents"
 	storageKey := fmt.Sprintf("%s/checklist/%s/%s_%s%s", d.TenantID, d.ID, uuid.New().String()[:8], base, ext)
