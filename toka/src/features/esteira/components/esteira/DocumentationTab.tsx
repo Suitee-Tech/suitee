@@ -15,6 +15,7 @@ import { flags } from "../../../../shared/config/flags";
 import type { Contract } from "../../../../shared/contracts/types";
 import type { ChecklistRequestedFieldDTO, ChecklistStatsDTO, ChecklistTemplateDTO, DealDTO } from "../../../../shared/services/deal.service";
 import { dealService } from "../../../../shared/services/deal.service";
+import { PARTY_ROLE_LABELS } from "../../../../shared/deals/partyLabels";
 import { documentService, type DocumentDTO } from "../../../../shared/services/document.service";
 import { getCategoryMeta, getStatusMeta, normalizeBackendStatus } from "../../../../shared/lib/documents";
 import { toGatewayUrl, getAccessToken, withGatewayToken } from "../../../../shared/services/api";
@@ -37,6 +38,7 @@ export function DocumentationTab({ dealDetails, latestContract }: { dealDetails:
     birth_date: { enabled: false, required: true },
   });
   const [requestedCustom, setRequestedCustom] = useState<ChecklistRequestedFieldDTO[]>([]);
+  const [showAdvancedKey, setShowAdvancedKey] = useState(false);
   const [openPicker, setOpenPicker] = useState(false);
   const [pickerQuery, setPickerQuery] = useState("");
   const [pickerSelected, setPickerSelected] = useState<Record<string, boolean>>({});
@@ -63,18 +65,7 @@ export function DocumentationTab({ dealDetails, latestContract }: { dealDetails:
   const templates: ChecklistTemplateDTO[] = templatesQuery.data && templatesQuery.data.length > 0
     ? templatesQuery.data
     : (DEFAULT_CHECKLIST_TEMPLATES as unknown as ChecklistTemplateDTO[]);
-  const roleOptionLabel: Record<string, string> = {
-    tenant: "Inquilino",
-    buyer: "Comprador",
-    owner: "Proprietário",
-    guarantor: "Fiador/Avalista",
-    witness: "Testemunha",
-    spouse: "Cônjuge",
-    attorney: "Procurador",
-    legal_representative: "Representante legal",
-    guardian: "Tutor",
-    curator: "Curador",
-  };
+  const roleOptionLabel: Record<string, string> = PARTY_ROLE_LABELS;
   const partyNameById = parties.reduce<Record<string, string>>((acc, p) => {
     acc[p.id] = p.name || p.email || p.lead_id || p.id;
     return acc;
@@ -86,6 +77,24 @@ export function DocumentationTab({ dealDetails, latestContract }: { dealDetails:
   const checklist = dealChecklists[dealId] || [];
   const approvedCount = checklist.filter((i) => i.status === "approved").length;
   const isMultiParty = flags.multiPartyUI && parties.length > 0;
+
+  // Parte-alvo da solicitação atual (diálogo "Solicitar dados") e badge de
+  // status de cada campo (já preenchido / faltando) com base no cadastro dela.
+  const solicitParty = useMemo(
+    () => parties.find((p) => p.id === requesting?.partyId),
+    [parties, requesting?.partyId],
+  );
+  const fieldStatusBadge = (filled: boolean) =>
+    solicitParty ? (
+      <span
+        className={clsx(
+          "text-[10px] font-bold px-1.5 py-0.5 rounded-full",
+          filled ? "text-status-ok bg-status-ok-soft" : "text-status-warning bg-status-warning-soft",
+        )}
+      >
+        {filled ? "já preenchido" : "faltando"}
+      </span>
+    ) : null;
 
   const openSolicitDialog = (item: DocumentChecklistItem) => {
     const base = {
@@ -747,28 +756,82 @@ export function DocumentationTab({ dealDetails, latestContract }: { dealDetails:
               <DialogContent className="max-w-lg">
                 <DialogHeader>
                   <DialogTitle>Solicitar dados antes do upload</DialogTitle>
+                  {solicitParty && (
+                    <p className="text-xs text-muted-foreground">
+                      Solicitando para{" "}
+                      <span className="font-semibold text-foreground">{solicitParty.name || solicitParty.email || "parte"}</span>{" "}
+                      ({roleOptionLabel[solicitParty.role] ?? solicitParty.role})
+                    </p>
+                  )}
                 </DialogHeader>
 
                 <div className="space-y-4">
-                  {!requesting?.partyId && (
-                    <div className="rounded-xl border border-status-warning/30 bg-status-warning-soft p-3">
-                      <p className="text-xs text-status-warning font-medium">
-                        Para solicitar dados, associe este documento a uma parte do negócio.
-                      </p>
-                    </div>
-                  )}
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-bold text-foreground">Parte do negócio</label>
+                    {parties.length === 0 ? (
+                      <div className="rounded-xl border border-status-warning/30 bg-status-warning-soft p-3">
+                        <p className="text-xs text-status-warning font-medium">
+                          Este negócio ainda não tem partes cadastradas. Cadastre uma parte no painel de Partes para solicitar dados.
+                        </p>
+                      </div>
+                    ) : (
+                      <>
+                        <select
+                          value={requesting?.partyId ?? ""}
+                          onChange={(e) => setRequesting((r) => (r ? { ...r, partyId: e.target.value || undefined } : r))}
+                          className="h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                        >
+                          <option value="">Selecione a parte…</option>
+                          {parties.map((p) => (
+                            <option key={p.id} value={p.id}>
+                              {(roleOptionLabel[p.role] ?? p.role)} — {p.name || p.email || p.id}
+                            </option>
+                          ))}
+                        </select>
+                        {!requesting?.partyId && (
+                          <p className="text-xs text-status-warning font-medium">
+                            Selecione a parte que vai receber a solicitação no Portal.
+                          </p>
+                        )}
+                      </>
+                    )}
+                  </div>
+
                   <div className="space-y-2">
                     <div className="flex items-center justify-between gap-3">
-                      <label className="flex items-center gap-2 text-sm font-medium text-foreground cursor-pointer">
-                        <input
-                          type="checkbox"
-                          checked={requestedBase.full_name.enabled}
-                          disabled={!requesting?.partyId}
-                          onChange={(e) => setRequestedBase((p) => ({ ...p, full_name: { ...p.full_name, enabled: e.target.checked } }))}
-                          className="rounded border-border text-primary focus:ring-primary"
-                        />
-                        Nome completo
-                      </label>
+                      <p className="text-xs font-bold text-foreground/80">Dados do cliente</p>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        disabled={!requesting?.partyId}
+                        onClick={() =>
+                          setRequestedBase((p) => ({
+                            ...p,
+                            full_name: { enabled: true, required: true },
+                            cpf: { enabled: true, required: true },
+                          }))
+                        }
+                        className="text-xs font-bold"
+                      >
+                        Nome + CPF
+                      </Button>
+                    </div>
+
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <label className="flex items-center gap-2 text-sm font-medium text-foreground cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={requestedBase.full_name.enabled}
+                            disabled={!requesting?.partyId}
+                            onChange={(e) => setRequestedBase((p) => ({ ...p, full_name: { ...p.full_name, enabled: e.target.checked } }))}
+                            className="rounded border-border text-primary focus:ring-primary"
+                          />
+                          Nome completo
+                        </label>
+                        {fieldStatusBadge(!!(solicitParty?.name ?? "").trim())}
+                      </div>
                       <label className={clsx("flex items-center gap-2 text-xs font-bold", requestedBase.full_name.enabled ? "text-foreground" : "text-muted-foreground")}>
                         <input
                           type="checkbox"
@@ -782,16 +845,19 @@ export function DocumentationTab({ dealDetails, latestContract }: { dealDetails:
                     </div>
 
                     <div className="flex items-center justify-between gap-3">
-                      <label className="flex items-center gap-2 text-sm font-medium text-foreground cursor-pointer">
-                        <input
-                          type="checkbox"
-                          checked={requestedBase.cpf.enabled}
-                          disabled={!requesting?.partyId}
-                          onChange={(e) => setRequestedBase((p) => ({ ...p, cpf: { ...p.cpf, enabled: e.target.checked } }))}
-                          className="rounded border-border text-primary focus:ring-primary"
-                        />
-                        CPF
-                      </label>
+                      <div className="flex items-center gap-2 min-w-0">
+                        <label className="flex items-center gap-2 text-sm font-medium text-foreground cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={requestedBase.cpf.enabled}
+                            disabled={!requesting?.partyId}
+                            onChange={(e) => setRequestedBase((p) => ({ ...p, cpf: { ...p.cpf, enabled: e.target.checked } }))}
+                            className="rounded border-border text-primary focus:ring-primary"
+                          />
+                          CPF
+                        </label>
+                        {fieldStatusBadge(!!(solicitParty?.document ?? "").trim())}
+                      </div>
                       <label className={clsx("flex items-center gap-2 text-xs font-bold", requestedBase.cpf.enabled ? "text-foreground" : "text-muted-foreground")}>
                         <input
                           type="checkbox"
@@ -805,16 +871,19 @@ export function DocumentationTab({ dealDetails, latestContract }: { dealDetails:
                     </div>
 
                     <div className="flex items-center justify-between gap-3">
-                      <label className="flex items-center gap-2 text-sm font-medium text-foreground cursor-pointer">
-                        <input
-                          type="checkbox"
-                          checked={requestedBase.birth_date.enabled}
-                          disabled={!requesting?.partyId}
-                          onChange={(e) => setRequestedBase((p) => ({ ...p, birth_date: { ...p.birth_date, enabled: e.target.checked } }))}
-                          className="rounded border-border text-primary focus:ring-primary"
-                        />
-                        Data de nascimento
-                      </label>
+                      <div className="flex items-center gap-2 min-w-0">
+                        <label className="flex items-center gap-2 text-sm font-medium text-foreground cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={requestedBase.birth_date.enabled}
+                            disabled={!requesting?.partyId}
+                            onChange={(e) => setRequestedBase((p) => ({ ...p, birth_date: { ...p.birth_date, enabled: e.target.checked } }))}
+                            className="rounded border-border text-primary focus:ring-primary"
+                          />
+                          Data de nascimento
+                        </label>
+                        {fieldStatusBadge(!!(solicitParty?.birth_date ?? "").trim())}
+                      </div>
                       <label className={clsx("flex items-center gap-2 text-xs font-bold", requestedBase.birth_date.enabled ? "text-foreground" : "text-muted-foreground")}>
                         <input
                           type="checkbox"
@@ -831,16 +900,27 @@ export function DocumentationTab({ dealDetails, latestContract }: { dealDetails:
                   <div className="pt-4 border-t border-border">
                     <div className="flex items-center justify-between gap-3 mb-2">
                       <p className="text-xs font-bold text-foreground/80">Campos personalizados</p>
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        disabled={!requesting?.partyId}
-                        onClick={() => setRequestedCustom((prev) => [...prev, { key: "", label: "", type: "text", required: true }])}
-                        className="text-xs font-bold"
-                      >
-                        Adicionar campo
-                      </Button>
+                      <div className="flex items-center gap-3">
+                        <label className="flex items-center gap-1.5 text-[11px] font-medium text-muted-foreground cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={showAdvancedKey}
+                            onChange={(e) => setShowAdvancedKey(e.target.checked)}
+                            className="rounded border-border text-primary focus:ring-primary"
+                          />
+                          Chave técnica
+                        </label>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          disabled={!requesting?.partyId}
+                          onClick={() => setRequestedCustom((prev) => [...prev, { key: "", label: "", type: "text", required: true }])}
+                          className="text-xs font-bold"
+                        >
+                          Adicionar campo
+                        </Button>
+                      </div>
                     </div>
                     <div className="space-y-2">
                       {requestedCustom.map((f, idx) => (
@@ -850,15 +930,20 @@ export function DocumentationTab({ dealDetails, latestContract }: { dealDetails:
                             onChange={(e) => setRequestedCustom((p) => p.map((x, i) => (i === idx ? { ...x, label: e.target.value } : x)))}
                             disabled={!requesting?.partyId}
                             placeholder="Label (ex: Profissão)"
-                            className="sm:col-span-5 w-full px-3 py-2 bg-card border border-border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary"
+                            className={clsx(
+                              showAdvancedKey ? "sm:col-span-5" : "sm:col-span-8",
+                              "w-full px-3 py-2 bg-card border border-border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary",
+                            )}
                           />
-                          <input
-                            value={f.key}
-                            onChange={(e) => setRequestedCustom((p) => p.map((x, i) => (i === idx ? { ...x, key: e.target.value } : x)))}
-                            disabled={!requesting?.partyId}
-                            placeholder="Key (opcional)"
-                            className="sm:col-span-3 w-full px-3 py-2 bg-card border border-border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary"
-                          />
+                          {showAdvancedKey && (
+                            <input
+                              value={f.key}
+                              onChange={(e) => setRequestedCustom((p) => p.map((x, i) => (i === idx ? { ...x, key: e.target.value } : x)))}
+                              disabled={!requesting?.partyId}
+                              placeholder="Key (opcional)"
+                              className="sm:col-span-3 w-full px-3 py-2 bg-card border border-border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary"
+                            />
+                          )}
                           <select
                             value={f.type}
                             onChange={(e) => setRequestedCustom((p) => p.map((x, i) => (i === idx ? { ...x, type: e.target.value } : x)))}
@@ -893,6 +978,38 @@ export function DocumentationTab({ dealDetails, latestContract }: { dealDetails:
                         </div>
                       ))}
                     </div>
+                  </div>
+
+                  <div className="rounded-xl border border-border bg-muted/40 p-3">
+                    <p className="text-[11px] font-bold text-foreground/70 mb-1">O cliente verá no Portal:</p>
+                    {(() => {
+                      const preview = [
+                        requestedBase.full_name.enabled ? { label: "Nome completo", required: requestedBase.full_name.required } : null,
+                        requestedBase.cpf.enabled ? { label: "CPF", required: requestedBase.cpf.required } : null,
+                        requestedBase.birth_date.enabled ? { label: "Data de nascimento", required: requestedBase.birth_date.required } : null,
+                        ...requestedCustom
+                          .filter((f) => (f.label ?? "").trim())
+                          .map((f) => ({ label: (f.label ?? "").trim(), required: !!f.required })),
+                      ].filter((f): f is { label: string; required: boolean } => f !== null);
+                      if (preview.length === 0) {
+                        return (
+                          <p className="text-xs text-muted-foreground">
+                            Nenhum campo selecionado — o cliente apenas anexará o documento.
+                          </p>
+                        );
+                      }
+                      return (
+                        <p className="text-xs text-foreground">
+                          {preview.map((f, i) => (
+                            <span key={f.label}>
+                              {i > 0 ? ", " : ""}
+                              {f.label}
+                              {f.required && <span className="text-status-critical">*</span>}
+                            </span>
+                          ))}
+                        </p>
+                      );
+                    })()}
                   </div>
                 </div>
 
