@@ -661,6 +661,43 @@ const leadTypeOptions: { value: LeadType; label: string; description: string; ic
   },
 ];
 
+const leadTypeConfig: Record<
+  LeadType,
+  {
+    nameLabel: string;
+    namePlaceholder: string;
+    budgetLabel: string;
+    propertyLabel: string;
+    showOwnerNotice: boolean;
+    listingFilter: "sale" | "rent" | null;
+  }
+> = {
+  captacao: {
+    nameLabel: "Nome do proprietário *",
+    namePlaceholder: "Ex: Maria da Silva (Proprietária)",
+    budgetLabel: "Valor pretendido (R$)",
+    propertyLabel: "Imóvel para captação",
+    showOwnerNotice: true,
+    listingFilter: null,
+  },
+  compra_venda: {
+    nameLabel: "Nome completo *",
+    namePlaceholder: "Ex: João Silva",
+    budgetLabel: "Orçamento (R$)",
+    propertyLabel: "Imóvel de interesse",
+    showOwnerNotice: false,
+    listingFilter: "sale",
+  },
+  locacao: {
+    nameLabel: "Nome completo *",
+    namePlaceholder: "Ex: João Silva",
+    budgetLabel: "Orçamento mensal (R$)",
+    propertyLabel: "Imóvel de interesse",
+    showOwnerNotice: false,
+    listingFilter: "rent",
+  },
+};
+
 function NewLeadPanel({
   onClose,
   onCreate,
@@ -749,7 +786,6 @@ function NewLeadPanel({
   const watchEmail = watch("email");
   const watchPhone = watch("phone");
   const watchBudget = watch("budget");
-  const budgetField = register("budget");
 
   const roleToLeadTypeMap: Record<string, LeadType> = {
     owner: "captacao",
@@ -878,6 +914,15 @@ function NewLeadPanel({
   const { properties: allProperties } = usePropertiesContext();
   const propertyOptions = useMemo(() => (Array.isArray(allProperties) ? allProperties : []), [allProperties]);
 
+  const typeCfg = selectedLeadType ? leadTypeConfig[selectedLeadType] : null;
+  const filteredPropertyOptions = useMemo(() => {
+    const want = typeCfg?.listingFilter;
+    if (!want) return propertyOptions;
+    return propertyOptions.filter(
+      (p) => p.listingType === want || (Array.isArray(p.availableFor) && p.availableFor.includes(want)),
+    );
+  }, [propertyOptions, typeCfg?.listingFilter]);
+
   const onSubmit = handleSubmit(async (data) => {
     if (isSubmitting) return;
     setIsSubmitting(true);
@@ -920,13 +965,14 @@ function NewLeadPanel({
         leadType: selectedLeadType || undefined,
       };
 
-      // Single source of truth for creating a lead: onCreate -> addLead() calls
-      // leadService.create(), updates local state and shows the success toast.
-      // Previously this block also called leadService.create(), which created the
-      // lead twice and produced duplicate cards on the board.
+      // Single create path: onCreate → LeadsContext.addLead POSTs /leads (role derived from
+      // leadType), dedups via upsertLeadFromApi and emits the 'Lead "<nome>" criado com
+      // sucesso!' toast. Previously this block also called leadService.create() directly,
+      // creating the lead twice (duplicate cards). If addLead throws, the panel stays open
+      // and we surface the backend message below.
       await onCreate(newLead);
     } catch (error) {
-      notifyApiError(error, { context: "Salvar lead" });
+      notifyApiError(error, { context: selectedExistingLead ? "Atualizar lead" : "Criar lead" });
       console.error(error);
     } finally {
       setIsSubmitting(false);
@@ -951,7 +997,7 @@ function NewLeadPanel({
                 leadMode === "new" ? "bg-primary-50 border-primary-200 text-primary-700" : "bg-card border-border text-muted-foreground",
               )}
             >
-              Novo
+              Criar do zero
             </button>
             <button
               type="button"
@@ -963,7 +1009,7 @@ function NewLeadPanel({
                   : "bg-card border-border text-muted-foreground",
               )}
             >
-              Já existe
+              Aproveitar existente
             </button>
           </div>
 
@@ -1043,62 +1089,95 @@ function NewLeadPanel({
             </div>
           )}
 
-          <div>
-            <label className="text-sm font-bold text-foreground">Tipo de lead</label>
-            <Popover open={leadTypeComboOpen} onOpenChange={setLeadTypeComboOpen}>
-              <PopoverTrigger asChild>
-                <Button variant="outline" role="combobox" aria-expanded={leadTypeComboOpen} className="w-full justify-between mt-1">
-                  {selectedLeadTypeOption ? (
+          {leadMode === "new" && !selectedLeadType && (
+            <div>
+              <label className="text-sm font-bold text-foreground">Tipo de lead</label>
+              <div className="mt-2 grid grid-cols-1 gap-2">
+                {leadTypeOptions.map((opt) => (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    onClick={() => setSelectedLeadType(opt.value)}
+                    className="flex items-start gap-3 rounded-xl border border-border bg-card p-3 text-left transition-all hover:border-primary-300 hover:bg-muted/50"
+                  >
+                    <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary-50 text-primary-600">
+                      <opt.icon className="h-5 w-5" />
+                    </span>
+                    <span className="min-w-0">
+                      <span className="block text-sm font-bold text-foreground">{opt.label}</span>
+                      <span className="block text-xs text-muted-foreground">{opt.description}</span>
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {selectedLeadType && selectedLeadTypeOption && (
+            <div className="flex items-center gap-2">
+              {leadMode === "new" && (
+                <Button variant="ghost" onClick={() => setSelectedLeadType(null)}>
+                  Voltar
+                </Button>
+              )}
+              <Popover open={leadTypeComboOpen} onOpenChange={setLeadTypeComboOpen}>
+                <PopoverTrigger asChild>
+                  <Button variant="outline" role="combobox" aria-expanded={leadTypeComboOpen} className="flex-1 justify-between">
                     <div className="flex items-center gap-2 min-w-0">
                       <selectedLeadTypeOption.icon className="w-4 h-4 text-muted-foreground" />
                       <span className="truncate">{selectedLeadTypeOption.label}</span>
                     </div>
-                  ) : (
-                    "Selecione..."
-                  )}
-                  <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
-                </Button>
-              </PopoverTrigger>
-              <PopoverContent className="w-[var(--radix-popover-trigger-width)] p-0" align="start">
-                <Command>
-                  <CommandList>
-                    <CommandGroup heading="Tipos">
-                      {leadTypeOptions.map((opt) => (
-                        <CommandItem
-                          key={opt.value}
-                          value={opt.value}
-                          onSelect={() => {
-                            setSelectedLeadType(opt.value);
-                            setLeadTypeComboOpen(false);
-                          }}
-                        >
-                          <div className="flex items-start gap-2">
-                            <opt.icon className="w-4 h-4 mt-0.5 text-muted-foreground" />
-                            <div>
-                              <p className="text-sm font-bold">{opt.label}</p>
-                              <p className="text-xs text-muted-foreground">{opt.description}</p>
+                    <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
+                  </Button>
+                </PopoverTrigger>
+                <PopoverContent className="w-[var(--radix-popover-trigger-width)] p-0" align="start">
+                  <Command>
+                    <CommandList>
+                      <CommandGroup heading="Tipos">
+                        {leadTypeOptions.map((opt) => (
+                          <CommandItem
+                            key={opt.value}
+                            value={opt.value}
+                            onSelect={() => {
+                              setSelectedLeadType(opt.value);
+                              setLeadTypeComboOpen(false);
+                            }}
+                          >
+                            <div className="flex items-start gap-2">
+                              <opt.icon className="w-4 h-4 mt-0.5 text-muted-foreground" />
+                              <div>
+                                <p className="text-sm font-bold">{opt.label}</p>
+                                <p className="text-xs text-muted-foreground">{opt.description}</p>
+                              </div>
                             </div>
-                          </div>
-                          {selectedLeadType === opt.value && <Check className="ml-auto w-4 h-4 text-primary-600" />}
-                        </CommandItem>
-                      ))}
-                    </CommandGroup>
-                  </CommandList>
-                </Command>
-              </PopoverContent>
-            </Popover>
-          </div>
+                            {selectedLeadType === opt.value && <Check className="ml-auto w-4 h-4 text-primary-600" />}
+                          </CommandItem>
+                        ))}
+                      </CommandGroup>
+                    </CommandList>
+                  </Command>
+                </PopoverContent>
+              </Popover>
+            </div>
+          )}
 
+          {typeCfg?.showOwnerNotice && (
+            <div className="rounded-xl border border-primary-200 bg-primary-50/50 p-3">
+              <p className="text-xs text-primary-700">Este lead é um proprietário que deseja cadastrar um imóvel. Preencha os dados do proprietário abaixo.</p>
+            </div>
+          )}
+
+          {selectedLeadType && typeCfg && (
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label className="text-sm font-bold text-foreground">Nome</label>
+              <label className="text-sm font-bold text-foreground">{typeCfg.nameLabel}</label>
               <input
                 {...register("name")}
                 className={clsx(
                   "mt-1 w-full px-3 py-2 bg-card border rounded-md text-sm outline-none focus:ring-1 focus:ring-primary-500",
                   errors.name ? "border-status-critical" : "border-border",
                 )}
-                placeholder="Nome completo"
+                placeholder={typeCfg.namePlaceholder}
               />
               {errors.name && <p className="text-xs text-status-critical mt-1">{errors.name.message}</p>}
             </div>
@@ -1110,34 +1189,32 @@ function NewLeadPanel({
                   "mt-1 w-full px-3 py-2 bg-card border rounded-md text-sm outline-none focus:ring-1 focus:ring-primary-500",
                   errors.email ? "border-status-critical" : "border-border",
                 )}
-                placeholder="email@exemplo.com"
+                placeholder="Ex: joao@email.com"
               />
               {errors.email && <p className="text-xs text-status-critical mt-1">{errors.email.message}</p>}
             </div>
             <div>
-              <label className="text-sm font-bold text-foreground">Telefone</label>
+              <label className="text-sm font-bold text-foreground">Telefone / WhatsApp</label>
               <input
-                {...register("phone", {
-                  setValueAs: (v) => (typeof v === "string" ? formatPhoneBR(v) : v),
-                })}
+                value={formatPhoneBR(watchPhone || "")}
+                onChange={(e) => setValue("phone", parsePhoneBR(e.target.value), { shouldDirty: true, shouldValidate: true })}
+                inputMode="tel"
                 className={clsx(
                   "mt-1 w-full px-3 py-2 bg-card border rounded-md text-sm outline-none focus:ring-1 focus:ring-primary-500",
                   errors.phone ? "border-status-critical" : "border-border",
                 )}
-                placeholder="(11) 99999-9999"
+                placeholder="Ex: (11) 99999-9999"
               />
               {errors.phone && <p className="text-xs text-status-critical mt-1">{errors.phone.message as any}</p>}
             </div>
             <div>
-              <label className="text-sm font-bold text-foreground">Orçamento</label>
+              <label className="text-sm font-bold text-foreground">{typeCfg.budgetLabel}</label>
               <input
-                {...budgetField}
-                value={watchBudget ? formatCurrencyBRL0(watchBudget) : ""}
-                onChange={(e) => {
-                  budgetField.onChange({
-                    target: { value: e.target.value },
-                  });
-                }}
+                value={typeof watchBudget === "number" ? formatCurrencyBRL0(watchBudget) : ""}
+                onChange={(e) =>
+                  setValue("budget", parseMoneyBR0(e.target.value) ?? 0, { shouldDirty: true, shouldValidate: true })
+                }
+                inputMode="numeric"
                 className={clsx(
                   "mt-1 w-full px-3 py-2 bg-card border rounded-md text-sm outline-none focus:ring-1 focus:ring-primary-500",
                   errors.budget ? "border-status-critical" : "border-border",
@@ -1147,12 +1224,14 @@ function NewLeadPanel({
               {errors.budget && <p className="text-xs text-status-critical mt-1">{errors.budget.message as any}</p>}
             </div>
           </div>
+          )}
 
+          {selectedLeadType && typeCfg && (
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label className="text-sm font-bold text-foreground">Imóvel de interesse</label>
+              <label className="text-sm font-bold text-foreground">{typeCfg.propertyLabel}</label>
               <PropertyPicker
-                properties={propertyOptions}
+                properties={filteredPropertyOptions}
                 value={selectedPropertyId || ""}
                 onChange={(id) => setValue("property", id, { shouldDirty: true, shouldValidate: true })}
               />
@@ -1176,7 +1255,9 @@ function NewLeadPanel({
               </select>
             </div>
           </div>
+          )}
 
+          {selectedLeadType && (
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label className="text-sm font-bold text-foreground">Origem</label>
@@ -1197,7 +1278,7 @@ function NewLeadPanel({
             </div>
 
             <div>
-              <label className="text-sm font-bold text-foreground">Responsável</label>
+              <label className="text-sm font-bold text-foreground">Corretor Responsável</label>
               <Popover open={brokerComboOpen} onOpenChange={setBrokerComboOpen}>
                 <PopoverTrigger asChild>
                   <Button variant="outline" role="combobox" aria-expanded={brokerComboOpen} className="w-full justify-between mt-1">
@@ -1210,7 +1291,7 @@ function NewLeadPanel({
                         <span className="truncate">{selectedBroker.name}</span>
                       </div>
                     ) : (
-                      "Selecione..."
+                      "Distribuir automaticamente (Roleta)"
                     )}
                     <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
                   </Button>
@@ -1250,14 +1331,17 @@ function NewLeadPanel({
               </Popover>
             </div>
           </div>
+          )}
 
           <div className="pt-4 border-t border-border flex items-center justify-between">
             <Button variant="ghost" onClick={onClose}>
               Cancelar
             </Button>
-            <Button onClick={onSubmit} loading={isSubmitting} loadingText="Salvando...">
-              Salvar
-            </Button>
+            {selectedLeadType && (
+              <Button onClick={onSubmit} loading={isSubmitting} loadingText="Salvando...">
+                {selectedExistingLead ? "Salvar" : "Criar Lead"}
+              </Button>
+            )}
           </div>
         </div>
       </div>
