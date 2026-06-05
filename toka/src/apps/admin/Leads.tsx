@@ -965,12 +965,15 @@ function NewLeadPanel({
         leadType: selectedLeadType || undefined,
       };
 
-      // Single create path: onCreate → LeadsContext.addLead POSTs /leads (role derived
-      // from leadType) and emits the 'Lead "<nome>" criado com sucesso!' toast. If addLead
-      // throws, the panel stays open and we surface the backend message below.
+      // Single create path: onCreate → LeadsContext.addLead POSTs /leads (role derived from
+      // leadType), dedups via upsertLeadFromApi and emits the 'Lead "<nome>" criado com
+      // sucesso!' toast. Previously this block also called leadService.create() directly,
+      // creating the lead twice (duplicate cards). If addLead throws, the panel stays open
+      // and we surface the backend message below.
       await onCreate(newLead);
     } catch (error) {
       notifyApiError(error, { context: selectedExistingLead ? "Atualizar lead" : "Criar lead" });
+      console.error(error);
     } finally {
       setIsSubmitting(false);
     }

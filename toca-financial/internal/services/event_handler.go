@@ -46,10 +46,10 @@ func getString(m map[string]interface{}, key string) string {
 //
 // `commissionRulesService` is optional — when nil the commission share
 // resolution falls back to commission.DefaultPercentages.
-func NewContractSignedEventHandler(pgDB *database.PostgresDB, chargeService *ChargeService, transferService *TransferService, txService *TransactionService, rentalConfigService *RentalChargeConfigService, rentalService *RentalService, commissionService *CommissionService, crossRepo CrossCompanyLookup, partnerRoyaltyService *PartnerRoyaltyService, saleBillingPlanService *SaleBillingPlanService, commissionRulesService *CommissionRulesService) events.EventHandler {
+func NewContractSignedEventHandler(pgDB *database.PostgresDB, chargeService *ChargeService, transferService *TransferService, txService *TransactionService, rentalConfigService *RentalChargeConfigService, rentalService *RentalService, commissionService *CommissionService, crossRepo CrossCompanyLookup, partnerRoyaltyService *PartnerRoyaltyService, saleBillingPlanService *SaleBillingPlanService, commissionRulesService *CommissionRulesService, tenantSettings *TenantFinancialSettingsService, payoutOrchestration *PayoutOrchestrationService) events.EventHandler {
 	chain := NewChainedContractHandler(
 		NewChargeIssuanceHandler(chargeService, rentalConfigService, rentalService, saleBillingPlanService),
-		NewOwnerTransferHandler(transferService),
+		NewOwnerTransferHandler(transferService, tenantSettings),
 		NewBrokerCommissionHandler(txService, commissionService, commissionRulesService),
 		NewCrossCompanyHandler(crossRepo, txService, commissionService, partnerRoyaltyService),
 	)
@@ -83,7 +83,18 @@ func NewContractSignedEventHandler(pgDB *database.PostgresDB, chargeService *Cha
 		// reference so the wiring in main.go doesn't need to change.
 		_ = pgDB
 
-		return chain.Handle(ctx, in)
+		if err := chain.Handle(ctx, in); err != nil {
+			return err
+		}
+		// Provisiona o payout_order de comissão na assinatura (modelo
+		// manual). Best-effort: a falha não aborta o contract.signed —
+		// comissão/repasse já foram provisionados pela chain.
+		if payoutOrchestration != nil {
+			if err := payoutOrchestration.OnContractSigned(ctx, in); err != nil {
+				log.Printf("[WARN] payout provisioning failed for contract %s: %v", p.ContractID, err)
+			}
+		}
+		return nil
 	}
 }
 
