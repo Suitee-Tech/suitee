@@ -439,9 +439,15 @@ export function LeadsProvider({
     const newApiLead = await leadService.create(dto);
     const leadData = unwrapApiData<ApiLead>(newApiLead);
     const newLead = mapApiLeadToLead(leadData);
-    setLeads((prev) => [newLead, ...prev]);
+    // Use upsertLeadFromApi (dedup-by-id) instead of an unconditional prepend.
+    // When the roleta auto-assigns the lead, the lead_assigned WS event can
+    // upsert it into state during the `await leadService.create()` above, so a
+    // raw [newLead, ...prev] would insert a second copy — the board would then
+    // render two cards for the same id (conflicting framer-motion layoutId).
+    // upsertLeadFromApi also preserves the broker the roleta just assigned.
+    upsertLeadFromApi(leadData);
     toast.success(`Lead "${newLead.name}" criado com sucesso!`);
-  }, []);
+  }, [upsertLeadFromApi]);
 
   const updateLead = useCallback(
     async (id: string, updates: Partial<Lead>, apiDto?: UpdateLeadDTO) => {

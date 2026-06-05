@@ -58,7 +58,13 @@ export function BoardView({ leads, onMoveLead, agents, user, canAssign, onAssign
  const leadsByStatus = useMemo(() => {
   const grouped: Record<string, Lead[]> = {};
   for (const c of COLUMNS) grouped[c.id] = [];
+  // Guard against a transient duplicate id in `leads` (e.g. a real-time upsert
+  // racing a local insert): render each lead once so framer-motion's
+  // layoutId={lead.id} never renders two cards sharing an id.
+  const seen = new Set<string>();
   for (const l of leads) {
+   if (seen.has(l.id)) continue;
+   seen.add(l.id);
    const k = l.status;
    if (!grouped[k]) continue;
    grouped[k].push(l);
