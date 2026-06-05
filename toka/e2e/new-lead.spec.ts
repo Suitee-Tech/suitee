@@ -54,7 +54,9 @@ async function mockAuthBoot(page: Page) {
     r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ success: true, statusCode: 200, data: { access_token: 'fake-tenant' } }) }),
   );
   await page.route(/\/api\/v1\/settings\/preferences\b.*/, (r) =>
-    r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ success: true, statusCode: 200, data: { last_company_id: null } }) }),
+    // consent.terms_version must match CURRENT_TERMS_VERSION (shared/config/lgpd.ts) so the
+    // global TermsAcceptanceModal does not block the page during the lead-panel tests.
+    r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ success: true, statusCode: 200, data: { last_company_id: null, consent: { terms_version: '1.0' } } }) }),
   );
   await page.route(/\/api\/v1\/me\/permissions\b.*/, (r) =>
     r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ success: true, statusCode: 200, data: { functional_role: 'admin', profile: 'owner', permissions: [] } }) }),
@@ -294,8 +296,9 @@ test.describe('Novo Lead — Fluxo Compra e Venda', () => {
   test('atribuir corretor manualmente envia assigned_broker_id no payload', async ({ page }) => {
     const captured = await captureLeadCreate(page, { kind: 'success' });
     await fillRequiredFields(page, { name: 'Manual Assignee' });
-    // Abre o popover de corretor e seleciona Alice
-    await page.getByRole('button', { name: /Distribuir automaticamente|Alice Corretora/ }).click();
+    // Abre o popover de corretor e seleciona Alice. O trigger é um combobox (tem busca),
+    // então localizamos pelo elemento <button> como no seletor de tipo acima.
+    await page.locator('button', { hasText: /Distribuir automaticamente|Alice Corretora/ }).first().click();
     await page.getByRole('option', { name: /Alice Corretora/ }).click();
     await page.getByRole('button', { name: 'Criar Lead' }).click();
     await expect(page.getByText('Lead "Manual Assignee" criado com sucesso!')).toBeVisible();
@@ -413,9 +416,11 @@ test.describe('Novo Lead — Navegação interna', () => {
     await fillRequiredFields(page);
     // Confirma que está no fluxo compra/venda
     await expect(page.getByText('Orçamento (R$)')).toBeVisible();
-    // Abre o popover de tipo (botão com "Compra e venda" no header)
+    // Abre o popover de tipo (botão com "Compra e venda" no header). Usamos o nome completo
+    // da opção (label + descrição) para não colidir com o <option>Locação</option> do filtro
+    // "Filtrar por tipo de lead" que fica na página atrás do painel.
     await page.locator('button', { hasText: /Compra e venda/ }).first().click();
-    await page.getByRole('option', { name: /Locação/ }).click();
+    await page.getByRole('option', { name: /Locação Cliente interessado/ }).click();
     await expect(page.getByText('Orçamento mensal (R$)')).toBeVisible();
     // Nome e email permanecem
     await expect(page.locator('input[placeholder*="Ex:"]').first()).toHaveValue(VALID.name);
