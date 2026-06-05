@@ -177,7 +177,7 @@ func (s *DocumentService) Upload(ctx context.Context, d *document.Document, file
 
 	// Generate a unique storage key: tenant/category/uuid_filename
 	ext := filepath.Ext(filename)
-	sanitized := strings.ReplaceAll(strings.TrimSuffix(filename, ext), " ", "_")
+	sanitized := storage.SanitizeFilenameBase(strings.TrimSuffix(filename, ext))
 	storageKey := fmt.Sprintf("%s/%s/%s_%s%s", d.TenantID, d.Category, uuid.New().String()[:8], sanitized, ext)
 
 	// TeeReader hashes the byte stream while it's being uploaded so we

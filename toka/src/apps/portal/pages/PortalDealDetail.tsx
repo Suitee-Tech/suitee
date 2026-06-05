@@ -32,6 +32,7 @@ import { Button } from "../../../shared/ui/button";
 import { FileDropzone } from "../components/FileDropzone";
 import { DocumentViewerDialog } from "../../../shared/components/DocumentViewerDialog";
 import { formatMoneyBR, parseMoneyBR } from "../../../shared/utils/format";
+import { formatCpfCnpj, parseCpfCnpj, isValidCpfCnpj } from "../../../shared/utils/masks";
 
 const STAGES: Array<{ key: DealStatus; label: string }> = [
   { key: "NEGOTIATION", label: "Em Negociação" },
@@ -816,6 +817,10 @@ function StageDetails({
   return null;
 }
 
+function RequiredMark({ on }: { on?: boolean }) {
+  return on ? <span className="text-status-critical"> *</span> : null;
+}
+
 function ChecklistRow({
   item,
   onUpload,
@@ -829,7 +834,7 @@ function ChecklistRow({
 }) {
   const [viewerOpen, setViewerOpen] = useState(false);
   const [isSavingFields, setIsSavingFields] = useState(false);
-  const [fieldError, setFieldError] = useState("");
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const viewerUrl = useMemo(() => {
     if (!item.file_url) return "";
     return withGatewayToken(toGatewayUrl(item.file_url), getPortalAccessToken());
@@ -858,7 +863,7 @@ function ChecklistRow({
 
   useEffect(() => {
     setFullName(myParty?.name ?? "");
-    setCpf(myParty?.document ?? "");
+    setCpf(formatCpfCnpj(myParty?.document ?? ""));
     setBirthDate(myParty?.birth_date ?? "");
     const seed: Record<string, string> = {};
     for (const f of customFields) {
@@ -867,49 +872,67 @@ function ChecklistRow({
       seed[key] = myParty?.custom_fields?.[key] ?? "";
     }
     setCustomValues(seed);
+    setFieldErrors({});
   }, [myParty?.name, myParty?.document, myParty?.birth_date, myParty?.custom_fields, customFields]);
 
   const requiresField = (f?: { required?: boolean }) => !!f?.required;
   const isFilled = (v: string) => v.trim() !== "";
-  const missingRequiredPersisted = () => {
-    if (fullNameField && requiresField(fullNameField) && !isFilled(myParty?.name ?? "")) return true;
-    if (cpfField && requiresField(cpfField) && !isFilled(myParty?.document ?? "")) return true;
-    if (birthField && requiresField(birthField) && !isFilled(myParty?.birth_date ?? "")) return true;
+
+  // Labels dos campos obrigatórios ainda NÃO salvos na parte. Baseia-se na
+  // parte PERSISTIDA (myParty), não no formulário — preserva a semântica
+  // "salvar antes de enviar" e evita 422 no backend.
+  const missingRequiredPersistedLabels = (): string[] => {
+    const labels: string[] = [];
+    if (fullNameField && requiresField(fullNameField) && !isFilled(myParty?.name ?? "")) labels.push("Nome completo");
+    if (cpfField && requiresField(cpfField) && !isFilled(myParty?.document ?? "")) labels.push(cpfField.label || "CPF");
+    if (birthField && requiresField(birthField) && !isFilled(myParty?.birth_date ?? "")) labels.push("Data de nascimento");
     for (const f of customFields) {
       const key = (f.key ?? "").trim();
       if (!key) continue;
-      if (requiresField(f) && !isFilled(myParty?.custom_fields?.[key] ?? "")) return true;
+      if (requiresField(f) && !isFilled(myParty?.custom_fields?.[key] ?? "")) labels.push(f.label || key);
     }
-    return false;
+    return labels;
   };
 
-  const missingRequiredForm = () => {
-    if (fullNameField && requiresField(fullNameField) && !isFilled(fullName)) return true;
-    if (cpfField && requiresField(cpfField) && !isFilled(cpf)) return true;
-    if (birthField && requiresField(birthField) && !isFilled(birthDate)) return true;
+  // Valida o formulário e devolve erros por campo (chave do campo → mensagem).
+  const validateForm = (): Record<string, string> => {
+    const errs: Record<string, string> = {};
+    if (fullNameField && requiresField(fullNameField) && !isFilled(fullName)) errs.full_name = "Campo obrigatório";
+    if (cpfField) {
+      if (requiresField(cpfField) && !isFilled(cpf)) errs.cpf = "Campo obrigatório";
+      else if (isFilled(cpf) && !isValidCpfCnpj(cpf)) errs.cpf = "CPF/CNPJ inválido";
+    }
+    if (birthField && requiresField(birthField) && !isFilled(birthDate)) errs.birth_date = "Campo obrigatório";
     for (const f of customFields) {
       const key = (f.key ?? "").trim();
       if (!key) continue;
-      if (requiresField(f) && !isFilled(customValues[key] ?? "")) return true;
+      if (requiresField(f) && !isFilled(customValues[key] ?? "")) errs[key] = "Campo obrigatório";
     }
-    return false;
+    return errs;
   };
 
-  const canUpload = requestedFields.length === 0 || !missingRequiredPersisted();
+  const cpfInvalid = !!cpfField && isFilled(cpf) && !isValidCpfCnpj(cpf);
+  const missingLabels = missingRequiredPersistedLabels();
+  const canUpload = requestedFields.length === 0 || missingLabels.length === 0;
   const showFields = requestedFields.length > 0 && item.party_id;
+  const hasRequired = requestedFields.some((f) => requiresField(f));
+
+  const inputClass = (hasError?: boolean) =>
+    clsx(
+      "w-full px-3 py-2 bg-card border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary",
+      hasError ? "border-status-critical" : "border-border",
+    );
 
   const handleSaveFields = async () => {
-    setFieldError("");
     if (!item.party_id) return;
-    if (missingRequiredForm()) {
-      setFieldError("Preencha os campos obrigatórios para continuar.");
-      return;
-    }
+    const errs = validateForm();
+    setFieldErrors(errs);
+    if (Object.keys(errs).length > 0) return;
     setIsSavingFields(true);
     try {
       await onUpdatePartyFields(item.id, {
         name: fullName.trim() || undefined,
-        document: cpf.trim() || undefined,
+        document: parseCpfCnpj(cpf) || undefined,
         birth_date: birthDate.trim() || undefined,
         custom_fields: customValues,
       });
@@ -965,38 +988,61 @@ function ChecklistRow({
 
       {showFields && (
         <div className="space-y-3 rounded-xl border border-border bg-muted/40 p-3">
-          <p className="text-xs font-bold text-foreground/80">Preencha os dados antes de enviar</p>
+          <div>
+            <p className="text-xs font-bold text-foreground/80">Preencha os dados antes de enviar</p>
+            {hasRequired && (
+              <p className="text-[11px] text-muted-foreground mt-0.5">
+                Campos com <span className="text-status-critical">*</span> são obrigatórios.
+              </p>
+            )}
+          </div>
           {fullNameField && (
             <div className="space-y-1">
-              <label className="text-xs font-bold text-foreground">Nome completo</label>
+              <label className="text-xs font-bold text-foreground">
+                Nome completo<RequiredMark on={requiresField(fullNameField)} />
+              </label>
               <input
                 value={fullName}
                 onChange={(e) => setFullName(e.target.value)}
-                className="w-full px-3 py-2 bg-card border border-border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary"
+                className={inputClass(!!fieldErrors.full_name)}
                 placeholder="Digite o nome completo"
               />
+              {fieldErrors.full_name && (
+                <p className="text-xs text-status-critical font-medium">{fieldErrors.full_name}</p>
+              )}
             </div>
           )}
           {cpfField && (
             <div className="space-y-1">
-              <label className="text-xs font-bold text-foreground">CPF</label>
+              <label className="text-xs font-bold text-foreground">
+                {cpfField.label || "CPF"}<RequiredMark on={requiresField(cpfField)} />
+              </label>
               <input
                 value={cpf}
-                onChange={(e) => setCpf(e.target.value)}
-                className="w-full px-3 py-2 bg-card border border-border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary"
-                placeholder="Digite o CPF"
+                inputMode="numeric"
+                onChange={(e) => setCpf(formatCpfCnpj(e.target.value))}
+                className={inputClass(!!fieldErrors.cpf || cpfInvalid)}
+                placeholder="Digite o CPF ou CNPJ"
               />
+              {(fieldErrors.cpf || cpfInvalid) && (
+                <p className="text-xs text-status-critical font-medium">{fieldErrors.cpf || "CPF/CNPJ inválido"}</p>
+              )}
             </div>
           )}
           {birthField && (
             <div className="space-y-1">
-              <label className="text-xs font-bold text-foreground">Data de nascimento</label>
+              <label className="text-xs font-bold text-foreground">
+                Data de nascimento<RequiredMark on={requiresField(birthField)} />
+              </label>
               <input
                 type="date"
                 value={birthDate}
                 onChange={(e) => setBirthDate(e.target.value)}
-                className="w-full px-3 py-2 bg-card border border-border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary"
+                className={inputClass(!!fieldErrors.birth_date)}
               />
+              {fieldErrors.birth_date && (
+                <p className="text-xs text-status-critical font-medium">{fieldErrors.birth_date}</p>
+              )}
             </div>
           )}
           {customFields.map((f) => {
@@ -1010,18 +1056,20 @@ function ChecklistRow({
                   : "text";
             return (
               <div key={key} className="space-y-1">
-                <label className="text-xs font-bold text-foreground">{f.label || key}</label>
+                <label className="text-xs font-bold text-foreground">
+                  {f.label || key}<RequiredMark on={requiresField(f)} />
+                </label>
                 <input
                   type={inputType}
                   value={customValues[key] ?? ""}
                   onChange={(e) => setCustomValues((prev) => ({ ...prev, [key]: e.target.value }))}
-                  className="w-full px-3 py-2 bg-card border border-border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary"
+                  className={inputClass(!!fieldErrors[key])}
                   placeholder={`Digite ${f.label || key}`}
                 />
+                {fieldErrors[key] && <p className="text-xs text-status-critical font-medium">{fieldErrors[key]}</p>}
               </div>
             );
           })}
-          {fieldError && <p className="text-xs text-status-critical font-medium">{fieldError}</p>}
           <div className="flex justify-end">
             <Button type="button" size="sm" onClick={handleSaveFields} disabled={isSavingFields || !item.party_id}>
               {isSavingFields ? "Salvando..." : "Salvar dados"}
@@ -1031,12 +1079,21 @@ function ChecklistRow({
       )}
 
       {(item.status === "PENDING" || item.status === "REJECTED" || item.status === "UPLOADED") && (
-        <FileDropzone
-          className="mt-1"
-          currentFile={item.status === "UPLOADED" && item.file_url ? { name: item.name, url: toGatewayUrl(item.file_url) } : null}
-          disabled={!canUpload}
-          onUpload={async (file) => onUpload(item.id, file)}
-        />
+        <div className="space-y-2">
+          {!canUpload && (
+            <div className="rounded-lg border border-status-warning/30 bg-status-warning-soft px-3 py-2">
+              <p className="text-xs text-status-warning font-medium">
+                Para enviar o arquivo, preencha e salve {missingLabels.length === 1 ? "o campo" : "os campos"}: {missingLabels.join(", ")}.
+              </p>
+            </div>
+          )}
+          <FileDropzone
+            className="mt-1"
+            currentFile={item.status === "UPLOADED" && item.file_url ? { name: item.name, url: toGatewayUrl(item.file_url) } : null}
+            disabled={!canUpload}
+            onUpload={async (file) => onUpload(item.id, file)}
+          />
+        </div>
       )}
     </div>
   );
