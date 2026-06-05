@@ -22,6 +22,7 @@ import { clsx } from "clsx";
 import { toast } from "sonner";
 import { ExpandableSidePanel } from "./ExpandableSidePanel";
 import { PropertyPicker } from "./PropertyPicker";
+import { LeadPicker } from "./LeadPicker";
 import { DeferredMediaSection } from "./DeferredMediaSection";
 import { useAgentsContext } from "../context/AgentsContext";
 import { useLeadsContext } from "../context/LeadsContext";
@@ -34,6 +35,10 @@ import {
 import { propertyService } from "../services/property.service";
 import { leadService } from "../services/lead.service";
 import { unwrapApiData } from "../services/api";
+import { notifyApiError } from "../services/errorToast";
+import { mapApiLeadToLead } from "../lib/leads/mappers";
+import { mergeOwnerOptions, ensureSelectedOwner } from "../lib/leads/ownerOptions";
+import type { Lead } from "../data";
 import type { PropertyDTO } from "../services/property.service";
 import { formatMoneyBR0, parseMoneyBR0, formatCurrencyBRL0 } from "../utils/format";
 import { formatCep, onlyDigits } from "../utils/masks";
@@ -171,6 +176,8 @@ export function CaptacaoWizard({ open, onClose, initialOwnerLeadId }: CaptacaoWi
   const { properties, fetchProperties } = usePropertiesContext();
   const [step, setStep] = useState<Step>(1);
   const [submitting, setSubmitting] = useState(false);
+  const [fetchedOwners, setFetchedOwners] = useState<Lead[]>([]);
+  const [ownersLoading, setOwnersLoading] = useState(false);
 
   const form = useForm<CaptacaoFormValues>({
     resolver: zodResolver(captacaoSchema),
@@ -198,8 +205,19 @@ export function CaptacaoWizard({ open, onClose, initialOwnerLeadId }: CaptacaoWi
   );
 
   const ownerLeads = useMemo(
-    () => leads.filter((l) => l.leadType === "captacao" || (l as any).role === "owner"),
+    () => leads.filter((l) => l.leadType === "captacao" || l.role === "owner"),
     [leads],
+  );
+
+  // Merge the (possibly stale) in-memory owner leads with a fresh server fetch so
+  // the most recently created captação leads always appear (deduped, newest-first).
+  const ownerOptions = useMemo(() => mergeOwnerOptions(ownerLeads, fetchedOwners), [ownerLeads, fetchedOwners]);
+
+  // Guarantee the currently-selected owner stays visible even if it fell outside
+  // the fetched page (e.g. a preset initialOwnerLeadId).
+  const ownerPickerOptions = useMemo(
+    () => ensureSelectedOwner(ownerOptions, ownerLeadId, leads),
+    [ownerOptions, ownerLeadId, leads],
   );
 
   const propertyOptions = useMemo(
@@ -230,6 +248,35 @@ export function CaptacaoWizard({ open, onClose, initialOwnerLeadId }: CaptacaoWi
     }
   }, [open, initialOwnerLeadId, form]);
 
+  // On open, fetch owner leads fresh (server-side role filter) so the latest
+  // captação leads show even when the in-memory context list is stale or the
+  // owner falls outside its unfiltered 1000-row window.
+  useEffect(() => {
+    if (!open) return;
+    let ignore = false;
+    setOwnersLoading(true);
+    leadService
+      .getAll({ role: "owner", limit: 500 })
+      .then((res) => {
+        if (ignore) return;
+        const mapped = (Array.isArray(res.data) ? res.data : [])
+          .map(mapApiLeadToLead)
+          // Defensive: keep only owners in case the backend ignores the role filter.
+          .filter((l) => l.role === "owner" || l.leadType === "captacao");
+        setFetchedOwners(mapped);
+      })
+      .catch((e) => {
+        if (ignore) return;
+        notifyApiError(e, { context: "Carregar proprietários", silent: true });
+      })
+      .finally(() => {
+        if (!ignore) setOwnersLoading(false);
+      });
+    return () => {
+      ignore = true;
+    };
+  }, [open]);
+
   const handleClose = () => {
     setStep(1);
     setSubmitting(false);
@@ -238,7 +285,7 @@ export function CaptacaoWizard({ open, onClose, initialOwnerLeadId }: CaptacaoWi
 
   useEffect(() => {
     if (!ownerLeadId) return;
-    const lead = leads.find((l) => l.id === ownerLeadId);
+    const lead = ownerOptions.find((l) => l.id === ownerLeadId) ?? leads.find((l) => l.id === ownerLeadId);
     const servingBrokerId = lead?.agentId;
     if (!servingBrokerId) return;
     const current = form.getValues("capturing_brokers") ?? [];
@@ -256,7 +303,7 @@ export function CaptacaoWizard({ open, onClose, initialOwnerLeadId }: CaptacaoWi
       creci: "",
     });
     form.setValue("capturing_brokers", next, { shouldValidate: false, shouldDirty: false });
-  }, [ownerLeadId, leads, form]);
+  }, [ownerLeadId, ownerOptions, leads, form]);
 
   const goNext = async () => {
     const fieldsByStep: Record<Step, (keyof CaptacaoFormValues)[]> = {
@@ -507,19 +554,14 @@ export function CaptacaoWizard({ open, onClose, initialOwnerLeadId }: CaptacaoWi
           {step === 2 && (
             <section className="space-y-3">
               <SectionTitle icon={User} title="Proprietário" subtitle="Lead com tipo Captação ou role=owner." />
-              <select
-                {...form.register("owner_lead_id")}
-                className="w-full px-3 py-2.5 rounded-lg border border-border bg-card text-sm focus:ring-2 focus:ring-primary/30 focus:outline-none"
-              >
-                <option value="">Selecione um proprietário…</option>
-                {ownerLeads.length === 0 && <option disabled>Nenhum lead-captação cadastrado</option>}
-                {ownerLeads.map((l) => (
-                  <option key={l.id} value={l.id}>
-                    {l.name}
-                    {l.email ? ` · ${l.email}` : ""}
-                  </option>
-                ))}
-              </select>
+              <LeadPicker
+                leads={ownerPickerOptions}
+                value={ownerLeadId}
+                onChange={(id) => form.setValue("owner_lead_id", id, { shouldValidate: true })}
+                placeholder={ownersLoading ? "Carregando proprietários…" : "Selecione um proprietário…"}
+                inputPlaceholder="Buscar por nome, e-mail ou telefone…"
+                emptyLabel={ownersLoading ? "Carregando…" : "Nenhum lead-captação encontrado."}
+              />
               <FieldError error={form.formState.errors.owner_lead_id?.message} />
               <p className="text-xs text-muted-foreground">Não encontrou? Cadastre antes pelo botão "Novo Lead" (tipo Captação).</p>
             </section>
