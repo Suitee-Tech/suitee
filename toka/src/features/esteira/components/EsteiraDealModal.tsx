@@ -157,6 +157,27 @@ export function EsteiraDealModal({ open, onClose, onSuccess, dealToEdit, initial
   witness: "Testemunha",
  };
 
+ // Quando o Tipo do negócio muda, papéis específicos de um tipo (Comprador ↔
+ // Inquilino) deixam de existir nas opções do novo tipo. Normaliza qualquer
+ // parte com papel agora inválido para o papel padrão do tipo atual, evitando
+ // que o <select> da parte fique preso num valor fora das opções.
+ useEffect(() => {
+  if (!flags.multiPartyUI || dealToEdit) return;
+  setSelectedParties((prev) => {
+   const validRoles = new Set<string>(partyRoleOptions);
+   if (prev.every((p) => validRoles.has(p.role))) return prev;
+   const next = prev.map((p) =>
+    validRoles.has(p.role) ? p : { ...p, role: defaultCustomerRole as typeof partyRoleOptions[number] }
+   );
+   // Mantém a invariante de haver um primário para o papel padrão.
+   if (!next.some((p) => p.role === defaultCustomerRole && p.isPrimary)) {
+    const idx = next.findIndex((p) => p.role === defaultCustomerRole);
+    if (idx !== -1) next[idx] = { ...next[idx], isPrimary: true };
+   }
+   return next;
+  });
+ }, [partyRoleOptions, defaultCustomerRole, dealToEdit]);
+
  useEffect(() => {
   if (!flags.multiPartyUI || dealToEdit) return;
   if (selectedParties.length === 0) {
@@ -296,6 +317,14 @@ export function EsteiraDealModal({ open, onClose, onSuccess, dealToEdit, initial
   >
    <form onSubmit={handleSubmit(onSubmit)} className="flex flex-col flex-1 overflow-hidden">
     <div className="flex-1 overflow-y-auto px-6 py-5 space-y-6">
+     <div className="space-y-1">
+      <Label>Tipo</Label>
+      <select {...register("type")} className="h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm">
+       <option value="Venda">Venda</option>
+       <option value="Locação">Locação</option>
+      </select>
+     </div>
+
      <div className="space-y-2">
       <Label>{flags.multiPartyUI && !dealToEdit ? "Partes" : "Cliente / Lead"}</Label>
       {flags.multiPartyUI && !dealToEdit ? (
@@ -440,30 +469,20 @@ export function EsteiraDealModal({ open, onClose, onSuccess, dealToEdit, initial
       {errors.property && <div className="text-xs text-destructive">{errors.property.message}</div>}
      </div>
 
-     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-      <div className="space-y-1">
-       <Label>Tipo</Label>
-       <select {...register("type")} className="h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm">
-        <option value="Venda">Venda</option>
-        <option value="Locação">Locação</option>
-       </select>
-      </div>
-
-      <div className="space-y-1">
-       <Label>Valor (R$)</Label>
-       <Input
-         {...valueField}
-         type="text"
-         inputMode="numeric"
-         value={typeof watchValue === "number" ? formatCurrencyBRL0(watchValue) : ""}
-         onChange={(e) => setValue("value", (parseMoneyBR0(e.target.value) ?? 0) as any, { shouldValidate: true, shouldDirty: true, shouldTouch: true })}
-         onBlur={(e) => {
-          const parsed = parseMoneyBR0(e.target.value);
-          setValue("value", (parsed ?? 0) as any, { shouldValidate: true, shouldDirty: true, shouldTouch: true });
-         }}
-       />
-       {errors.value && <div className="text-xs text-destructive">{errors.value.message}</div>}
-      </div>
+     <div className="space-y-1">
+      <Label>Valor (R$)</Label>
+      <Input
+        {...valueField}
+        type="text"
+        inputMode="numeric"
+        value={typeof watchValue === "number" ? formatCurrencyBRL0(watchValue) : ""}
+        onChange={(e) => setValue("value", (parseMoneyBR0(e.target.value) ?? 0) as any, { shouldValidate: true, shouldDirty: true, shouldTouch: true })}
+        onBlur={(e) => {
+         const parsed = parseMoneyBR0(e.target.value);
+         setValue("value", (parsed ?? 0) as any, { shouldValidate: true, shouldDirty: true, shouldTouch: true });
+        }}
+      />
+      {errors.value && <div className="text-xs text-destructive">{errors.value.message}</div>}
      </div>
 
      <div className="space-y-1">
