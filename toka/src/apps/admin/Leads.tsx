@@ -920,26 +920,13 @@ function NewLeadPanel({
         leadType: selectedLeadType || undefined,
       };
 
-      try {
-        const apiLead = await leadService.create({
-          name: data.name,
-          email: data.email,
-          phone: phoneDigits,
-          assigned_broker_id: data.agentId,
-          source: data.source as any,
-          role: selectedLeadType === "captacao" ? "owner" : selectedLeadType === "locacao" ? "tenant" : "buyer",
-          property_interest: { price_range: { min: 0, max: data.budget || 0 } },
-        });
-
-        newLead.id = apiLead.id;
-      } catch (error: any) {
-        notifyApiError(error, { context: "Salvar lead" });
-      }
-
+      // Single source of truth for creating a lead: onCreate -> addLead() calls
+      // leadService.create(), updates local state and shows the success toast.
+      // Previously this block also called leadService.create(), which created the
+      // lead twice and produced duplicate cards on the board.
       await onCreate(newLead);
-      toast.success("Lead criado!");
     } catch (error) {
-      toast.error("Erro ao salvar lead.");
+      notifyApiError(error, { context: "Salvar lead" });
       console.error(error);
     } finally {
       setIsSubmitting(false);
