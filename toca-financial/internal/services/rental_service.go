@@ -159,6 +159,13 @@ func (s *RentalService) GetByDealID(ctx context.Context, tenantID, dealID string
 	return s.repo.GetByDealID(ctx, tenantID, dealID)
 }
 
+// GetByContractID resolves a rental by its contract_id. The admin UI links
+// to /locacao/{contract.id}, so /rentals/:id must accept a contract id —
+// see RentalHandler.GetByID for the multi-key resolution.
+func (s *RentalService) GetByContractID(ctx context.Context, tenantID, contractID string) (*rental.Rental, error) {
+	return s.repo.GetByContractID(ctx, tenantID, contractID)
+}
+
 // GetRentalByID returns the Rental by its own id (uuid). Used by the admin
 // /rentals/:id detail endpoint; tenant-scoped at the repo level.
 func (s *RentalService) GetRentalByID(ctx context.Context, tenantID, id string) (*rental.Rental, error) {
