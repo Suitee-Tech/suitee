@@ -1,15 +1,32 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import type { Transaction } from "../types/transaction";
 import { coerceMoneyBR } from "../utils/format";
 import { useAuth } from "./AuthContext";
 import { usePermissionsContext } from "./PermissionsContext";
 import { useAuditLogContext } from "./AuditLogContext";
+import { retry } from "../lib/retry";
 import { unwrapApiData } from "../services/api";
 import { chargeService, type Charge, type CreateChargeDTO, type MarkPaidDTO, type UpdateChargeDTO } from "../services/charge.service";
 import { transferService, type OwnerTransfer, type CreateTransferDTO } from "../services/transfer.service";
 import { collectionService, type Collection, type CreateCollectionDTO, type UpdateCollectionDTO, type AddActionDTO } from "../services/collection.service";
 import { transactionService, type TransactionDTO, type CreateTransactionDTO, type UpdateTransactionDTO } from "../services/transaction.service";
+
+type FinanceLoading = {
+  transactions: boolean;
+  charges: boolean;
+  overdueCharges: boolean;
+  transfers: boolean;
+  collections: boolean;
+};
+
+type FinanceErrors = {
+  transactions: unknown | null;
+  charges: unknown | null;
+  overdueCharges: unknown | null;
+  transfers: unknown | null;
+  collections: unknown | null;
+};
 
 type FinanceContextValue = {
   transactions: Transaction[];
@@ -35,6 +52,14 @@ type FinanceContextValue = {
   updateCollection: (id: string, data: UpdateCollectionDTO) => Promise<void>;
   addCollectionAction: (id: string, data: AddActionDTO) => Promise<void>;
   processDelinquency: () => Promise<any>;
+
+  loading: FinanceLoading;
+  errors: FinanceErrors;
+  refetchTransactions: () => Promise<void>;
+  refetchCharges: () => Promise<void>;
+  refetchOverdueCharges: () => Promise<void>;
+  refetchTransfers: () => Promise<void>;
+  refetchCollections: () => Promise<void>;
 };
 
 const FinanceContext = createContext<FinanceContextValue | null>(null);
@@ -67,6 +92,43 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   const [transfers, setTransfers] = useState<OwnerTransfer[]>([]);
   const [collections, setCollections] = useState<Collection[]>([]);
 
+  const [loading, setLoading] = useState<FinanceLoading>({
+    transactions: false,
+    charges: false,
+    overdueCharges: false,
+    transfers: false,
+    collections: false,
+  });
+
+  const [errors, setErrors] = useState<FinanceErrors>({
+    transactions: null,
+    charges: null,
+    overdueCharges: null,
+    transfers: null,
+    collections: null,
+  });
+
+  const runIdRef = useRef(0);
+
+  const inflightRef = useRef<Record<keyof FinanceLoading, Promise<void> | null>>({
+    transactions: null,
+    charges: null,
+    overdueCharges: null,
+    transfers: null,
+    collections: null,
+  });
+
+  const dedupe = useCallback(<K extends keyof FinanceLoading>(key: K, fn: () => Promise<void>) => {
+    const existing = inflightRef.current[key];
+    if (existing) return existing;
+
+    const p = fn().finally(() => {
+      inflightRef.current[key] = null;
+    });
+    inflightRef.current[key] = p;
+    return p;
+  }, []);
+
   const mapTransactionDtoToTransaction = useCallback(
     (dto: TransactionDTO): Transaction => ({
       id: dto.id,
@@ -89,69 +151,145 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     [],
   );
 
-  const fetchTransactions = useCallback(async () => {
-    try {
-      const response = await transactionService.getAll();
-      const data = unwrapApiData<TransactionDTO[]>(response);
-      if (Array.isArray(data)) {
-        setTransactions(data.map(mapTransactionDtoToTransaction));
-      } else {
-        setTransactions([]);
-      }
-    } catch (error) {
-      console.error("Erro ao buscar transações:", error);
-    }
-  }, [mapTransactionDtoToTransaction]);
+  const fetchTransactions = useCallback(
+    async (runId: number) => {
+      await dedupe("transactions", async () => {
+        setLoading((p) => ({ ...p, transactions: true }));
+        setErrors((p) => ({ ...p, transactions: null }));
+        try {
+          const response = await retry(() => transactionService.getAll(), { attempts: 2, baseDelayMs: 300 });
+          if (runId !== runIdRef.current) return;
+          const data = unwrapApiData<TransactionDTO[]>(response);
+          if (Array.isArray(data)) {
+            setTransactions(data.map(mapTransactionDtoToTransaction));
+          } else {
+            setTransactions([]);
+          }
+        } catch (error) {
+          if (runId !== runIdRef.current) return;
+          setErrors((p) => ({ ...p, transactions: error }));
+          toast.error("Não foi possível carregar transações.");
+        } finally {
+          if (runId !== runIdRef.current) return;
+          setLoading((p) => ({ ...p, transactions: false }));
+        }
+      });
+    },
+    [dedupe, mapTransactionDtoToTransaction],
+  );
 
-  const fetchCharges = useCallback(async () => {
-    try {
-      const response = await chargeService.getAll();
-      const data = unwrapApiData<Charge[]>(response);
-      if (Array.isArray(data)) setCharges(data);
-    } catch (error) {
-      console.error("Erro ao buscar cobranças:", error);
-    }
-  }, []);
+  const fetchCharges = useCallback(
+    async (runId: number) => {
+      await dedupe("charges", async () => {
+        setLoading((p) => ({ ...p, charges: true }));
+        setErrors((p) => ({ ...p, charges: null }));
+        try {
+          const response = await retry(() => chargeService.getAll(), { attempts: 2, baseDelayMs: 300 });
+          if (runId !== runIdRef.current) return;
+          const data = unwrapApiData<Charge[]>(response);
+          if (Array.isArray(data)) setCharges(data);
+        } catch (error) {
+          if (runId !== runIdRef.current) return;
+          setErrors((p) => ({ ...p, charges: error }));
+          toast.error("Financeiro indisponível (cobranças).");
+        } finally {
+          if (runId !== runIdRef.current) return;
+          setLoading((p) => ({ ...p, charges: false }));
+        }
+      });
+    },
+    [dedupe],
+  );
 
-  const fetchOverdueCharges = useCallback(async () => {
-    try {
-      const response = await chargeService.getOverdue();
-      const data = unwrapApiData<Charge[]>(response);
-      if (Array.isArray(data)) setOverdueCharges(data);
-    } catch (error) {
-      console.error("Erro ao buscar cobranças em atraso:", error);
-    }
-  }, []);
+  const fetchOverdueCharges = useCallback(
+    async (runId: number) => {
+      await dedupe("overdueCharges", async () => {
+        setLoading((p) => ({ ...p, overdueCharges: true }));
+        setErrors((p) => ({ ...p, overdueCharges: null }));
+        try {
+          const response = await retry(() => chargeService.getOverdue(), { attempts: 2, baseDelayMs: 300 });
+          if (runId !== runIdRef.current) return;
+          const data = unwrapApiData<Charge[]>(response);
+          if (Array.isArray(data)) setOverdueCharges(data);
+        } catch (error) {
+          if (runId !== runIdRef.current) return;
+          setErrors((p) => ({ ...p, overdueCharges: error }));
+          toast.error("Financeiro indisponível (cobranças em atraso).");
+        } finally {
+          if (runId !== runIdRef.current) return;
+          setLoading((p) => ({ ...p, overdueCharges: false }));
+        }
+      });
+    },
+    [dedupe],
+  );
 
-  const fetchTransfers = useCallback(async () => {
-    try {
-      const response = await transferService.getAll();
-      const data = unwrapApiData<OwnerTransfer[]>(response);
-      if (Array.isArray(data)) setTransfers(data);
-    } catch (error) {
-      console.error("Erro ao buscar repasses:", error);
-    }
-  }, []);
+  const fetchTransfers = useCallback(
+    async (runId: number) => {
+      await dedupe("transfers", async () => {
+        setLoading((p) => ({ ...p, transfers: true }));
+        setErrors((p) => ({ ...p, transfers: null }));
+        try {
+          const response = await retry(() => transferService.getAll(), { attempts: 2, baseDelayMs: 300 });
+          if (runId !== runIdRef.current) return;
+          const data = unwrapApiData<OwnerTransfer[]>(response);
+          if (Array.isArray(data)) setTransfers(data);
+        } catch (error) {
+          if (runId !== runIdRef.current) return;
+          setErrors((p) => ({ ...p, transfers: error }));
+          toast.error("Não foi possível carregar repasses.");
+        } finally {
+          if (runId !== runIdRef.current) return;
+          setLoading((p) => ({ ...p, transfers: false }));
+        }
+      });
+    },
+    [dedupe],
+  );
 
-  const fetchCollections = useCallback(async () => {
-    try {
-      const response = await collectionService.getAll();
-      const data = unwrapApiData<Collection[]>(response);
-      if (Array.isArray(data)) setCollections(data);
-    } catch (error) {
-      console.error("Erro ao buscar inadimplências:", error);
-    }
-  }, []);
+  const fetchCollections = useCallback(
+    async (runId: number) => {
+      await dedupe("collections", async () => {
+        setLoading((p) => ({ ...p, collections: true }));
+        setErrors((p) => ({ ...p, collections: null }));
+        try {
+          const response = await retry(() => collectionService.getAll(), { attempts: 2, baseDelayMs: 300 });
+          if (runId !== runIdRef.current) return;
+          const data = unwrapApiData<Collection[]>(response);
+          if (Array.isArray(data)) setCollections(data);
+        } catch (error) {
+          if (runId !== runIdRef.current) return;
+          setErrors((p) => ({ ...p, collections: error }));
+          toast.error("Não foi possível carregar inadimplências.");
+        } finally {
+          if (runId !== runIdRef.current) return;
+          setLoading((p) => ({ ...p, collections: false }));
+        }
+      });
+    },
+    [dedupe],
+  );
 
   useEffect(() => {
     if (!isAuthenticated || !user?.current_company_id || permissionsLoading) {
+      runIdRef.current += 1;
       setTransactions([]);
       setCharges([]);
       setOverdueCharges([]);
       setTransfers([]);
       setCollections([]);
+      setErrors({
+        transactions: null,
+        charges: null,
+        overdueCharges: null,
+        transfers: null,
+        collections: null,
+      });
       return;
     }
+
+    const runId = runIdRef.current + 1;
+    runIdRef.current = runId;
 
     setTransactions([]);
     setCharges([]);
@@ -161,15 +299,15 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
 
     const load = async () => {
       if (can("finance:read")) {
-        await fetchTransactions();
+        await fetchTransactions(runId);
       }
       if (can("charges:read")) {
-        await fetchCharges();
-        await fetchOverdueCharges();
-        await fetchCollections();
+        await fetchCharges(runId);
+        await fetchOverdueCharges(runId);
+        await fetchCollections(runId);
       }
       if (can("finance:read")) {
-        await fetchTransfers();
+        await fetchTransfers(runId);
       }
     };
 
@@ -280,7 +418,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
         }
       } catch (error) {
         console.error("Erro ao atualizar transação:", error);
-        fetchTransactions();
+        fetchTransactions(runIdRef.current);
         toast.error("Erro ao atualizar transação.");
       }
     },
@@ -303,7 +441,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
         });
       } catch (error) {
         console.error("Erro ao excluir transação:", error);
-        fetchTransactions();
+        fetchTransactions(runIdRef.current);
         toast.error("Erro ao excluir transação.");
       }
     },
@@ -489,7 +627,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       const response = await collectionService.processDelinquency();
       const result = unwrapApiData<any>(response);
       if (result && (result.collections_created > 0 || result.collections_updated > 0)) {
-        await fetchCollections();
+        await fetchCollections(runIdRef.current);
       }
       return result;
     } catch (error) {
@@ -497,6 +635,12 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       throw error;
     }
   }, [fetchCollections]);
+
+  const refetchTransactions = useCallback(() => fetchTransactions(runIdRef.current), [fetchTransactions]);
+  const refetchCharges = useCallback(() => fetchCharges(runIdRef.current), [fetchCharges]);
+  const refetchOverdueCharges = useCallback(() => fetchOverdueCharges(runIdRef.current), [fetchOverdueCharges]);
+  const refetchTransfers = useCallback(() => fetchTransfers(runIdRef.current), [fetchTransfers]);
+  const refetchCollections = useCallback(() => fetchCollections(runIdRef.current), [fetchCollections]);
 
   const value = useMemo<FinanceContextValue>(
     () => ({
@@ -520,6 +664,13 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       updateCollection,
       addCollectionAction,
       processDelinquency,
+      loading,
+      errors,
+      refetchTransactions,
+      refetchCharges,
+      refetchOverdueCharges,
+      refetchTransfers,
+      refetchCollections,
     }),
     [
       addCharge,
@@ -535,7 +686,14 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       markChargePaid,
       notifyCharge,
       overdueCharges,
+      errors,
+      loading,
       processDelinquency,
+      refetchCharges,
+      refetchCollections,
+      refetchOverdueCharges,
+      refetchTransactions,
+      refetchTransfers,
       processTransfer,
       transactions,
       transfers,
@@ -553,4 +711,3 @@ export function useFinanceContext() {
   if (!ctx) throw new Error("useFinanceContext must be used within FinanceProvider");
   return ctx;
 }
-
