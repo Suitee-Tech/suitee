@@ -1,11 +1,14 @@
 package handlers
 
 import (
+	"database/sql"
+	"errors"
 	"math"
 	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/oginoino/toca/pkg/context"
+	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/pkg/logger"
 	"github.com/oginoino/toca/pkg/response"
 	"github.com/oginoino/toca/pkg/validation"
@@ -119,8 +122,14 @@ func (h *RentalChargeConfigHandler) GetByID(c *gin.Context) {
 
 // GetByContractID powers the admin "Configuração de Cobranças" panel which
 // needs to find the existing config (if any) for a given contract before
-// deciding whether to render the create form or the update form. Returns
-// 404 when no config exists for the contract so the caller can branch.
+// deciding whether to render the create form or the update form.
+//
+// "No config for this contract" is an expected, legitimate answer (most
+// contracts have none until a pacote is set up), so it returns 200 with a
+// null data payload rather than 404. A 404 here would be misleading — the
+// endpoint exists — and it made both the browser and the frontend API
+// interceptor log a red "error" for the normal first-time-setup path. The
+// caller branches on data == null exactly as it did on the old 404.
 func (h *RentalChargeConfigHandler) GetByContractID(c *gin.Context) {
 	ctx := c.Request.Context()
 	contractID := c.Param("contract_id")
@@ -134,15 +143,26 @@ func (h *RentalChargeConfigHandler) GetByContractID(c *gin.Context) {
 
 	cfg, err := h.service.GetByContractID(ctx, tenantID, contractID)
 	if err != nil {
-		// The repo returns wrapped sql.ErrNoRows when no row matched; treat that
-		// as 404 so the frontend can render the create form. Any other error is
-		// a real failure.
-		log.Info("rental charge config lookup", "error", err)
-		response.NotFound(c, "rental charge config not found")
+		// The repo wraps sql.ErrNoRows when no row matched — that's the "not
+		// configured yet" case, returned as 200/null above. Everything else is
+		// a genuine failure: surface timeouts as 504 (so "too slow" is
+		// distinguishable from "broken") and anything else as 500. The previous
+		// implementation masked ALL of these as 404, hiding real outages.
+		if errors.Is(err, sql.ErrNoRows) {
+			response.Success(c, "no rental charge config for contract", nil)
+			return
+		}
+		if database.IsTimeout(err) {
+			log.Warn("rental charge config lookup timed out", "error", err)
+			response.GatewayTimeout(c, "request timeout while loading rental charge config")
+			return
+		}
+		log.Error("failed to get rental charge config", "error", err)
+		response.InternalServerError(c, err.Error())
 		return
 	}
 	if cfg == nil {
-		response.NotFound(c, "rental charge config not found")
+		response.Success(c, "no rental charge config for contract", nil)
 		return
 	}
 
