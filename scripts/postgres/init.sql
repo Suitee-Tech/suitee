@@ -528,7 +528,9 @@ CREATE TABLE IF NOT EXISTS events.dlq_events (
   death_count BIGINT NOT NULL DEFAULT 0,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  replayed_at TIMESTAMPTZ NULL,
   PRIMARY KEY (message_id, dlq_name)
 );
 
 CREATE INDEX IF NOT EXISTS idx_events_dlq_events_created_at ON events.dlq_events(created_at);
+CREATE INDEX IF NOT EXISTS idx_events_dlq_events_replayed_at ON events.dlq_events(replayed_at) WHERE replayed_at IS NULL;

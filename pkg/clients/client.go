@@ -105,6 +105,14 @@ func (c *BaseClient) Do(ctx context.Context, method, path string, body interface
 				drainAndClose(resp.Body)
 			}
 
+			// Stop once the caller's deadline is blown — another attempt (plus
+			// its backoff sleep) only piles load on a slow upstream and can't
+			// beat the request deadline anyway. Keeps a slow internal hop (e.g.
+			// financial-preview -> deal) from eating the whole route budget.
+			if ctx.Err() != nil {
+				break
+			}
+
 			backoff := 100 * time.Millisecond
 			for i := 0; i < attempt; i++ {
 				backoff *= 4
