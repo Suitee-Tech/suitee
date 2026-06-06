@@ -101,6 +101,15 @@ func InternalServerError(c *gin.Context, message string) {
 	Error(c, http.StatusInternalServerError, message)
 }
 
+// GatewayTimeout sends a 504 Gateway Timeout response. Use when a request
+// exceeded its deadline (context cancellation or a Postgres statement_timeout
+// / query-canceled, see database.IsTimeout) rather than failing outright —
+// surfacing 504 instead of 500 lets clients and operators tell "too slow"
+// apart from "server broke".
+func GatewayTimeout(c *gin.Context, message string) {
+	Error(c, http.StatusGatewayTimeout, message)
+}
+
 // NotFound sends a 404 Not Found response
 func NotFound(c *gin.Context, message string) {
 	Error(c, http.StatusNotFound, message)

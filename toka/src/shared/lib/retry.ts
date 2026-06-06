@@ -36,6 +36,10 @@ function defaultShouldRetry(err: unknown): boolean {
   const e = err as { response?: { status?: number }; code?: string };
   if (!e?.response) return true;
   const status = e.response.status;
+  // 503/504 mean the backend is already overloaded or timing out — retrying
+  // immediately just piles more load on a struggling service during an
+  // incident, so surface the failure instead of hammering it.
+  if (status === 503 || status === 504) return false;
   if (status === 429) return true;
   if (status && status >= 500 && status < 600) return true;
   return false;
