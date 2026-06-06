@@ -128,7 +128,7 @@
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/internal_api_handlers.CreateChargeRequest"
+                            "$ref": "#/definitions/internal_handlers.CreateChargeRequest"
                         }
                     }
                 ],
@@ -318,7 +318,7 @@
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/internal_api_handlers.UpdateChargeRequest"
+                            "$ref": "#/definitions/internal_handlers.UpdateChargeRequest"
                         }
                     }
                 ],
@@ -362,6 +362,149 @@
                 }
             }
         },
+        "/charges/{id}/cancel": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Cancela uma cobrança PENDING/OVERDUE. Bloqueia PAID/CANCELLED com 409. Reason vai para o audit.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "charges"
+                ],
+                "summary": "Cancel a charge",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Charge ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Cancel",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/internal_handlers.CancelChargeRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_charge.Charge"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "reason vazio",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "404": {
+                        "description": "charge não existe",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "409": {
+                        "description": "já paga ou já cancelada",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/charges/{id}/notify": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Dispatches an email + in-app reminder for the charge to the payer lead.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "charges"
+                ],
+                "summary": "Send reminder for a charge",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Charge ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/github_com_oginoino_toca_toca-financial_internal_services.NotifyResult"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    }
+                }
+            }
+        },
         "/charges/{id}/pay": {
             "post": {
                 "security": [
@@ -394,7 +537,7 @@
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/internal_api_handlers.PayChargeRequest"
+                            "$ref": "#/definitions/internal_handlers.PayChargeRequest"
                         }
                     }
                 ],
@@ -431,6 +574,667 @@
                     },
                     "404": {
                         "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/charges/{id}/receipt": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Devolve o recibo PDF da cobrança paga. 400 se status != PAID.",
+                "produces": [
+                    "application/pdf"
+                ],
+                "tags": [
+                    "charges"
+                ],
+                "summary": "Download charge receipt PDF",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Charge ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "file"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/charges/{id}/reconcile-manual": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Marca a charge como paga manualmente (sem gateway). Audita operador + proof.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "charges"
+                ],
+                "summary": "Reconcile a charge off-platform (manual)",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Charge ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Reconciliation",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/internal_handlers.ReconcileManualRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_charge.Charge"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        "/client-portal/charges": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Cliente lista charges próprias — tenant_lead (cobranças a pagar) ou owner_lead (charges das próprias propriedades).",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "client-portal"
+                ],
+                "summary": "[Portal] List my charges",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Filter by status (PENDING, PAID, OVERDUE, CANCELLED)",
+                        "name": "status",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Filter by reference month (YYYY-MM)",
+                        "name": "reference_month",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Page size (default 20, max 100)",
+                        "name": "limit",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Page offset (default 0)",
+                        "name": "offset",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "type": "array",
+                                            "items": {
+                                                "$ref": "#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_charge.Charge"
+                                            }
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/client-portal/charges/{id}": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Cliente busca uma charge própria (validada por account_id)",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "client-portal"
+                ],
+                "summary": "[Portal] Get my charge by ID",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Charge ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_charge.Charge"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/client-portal/charges/{id}/receipt": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/pdf"
+                ],
+                "tags": [
+                    "client-portal"
+                ],
+                "summary": "[Portal] Recibo PDF da charge paga",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Charge ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "file"
+                        }
+                    }
+                }
+            }
+        },
+        "/client-portal/informes": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Owner lista os próprios Informes de Rendimentos (filtrado por account_id)",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "client-portal"
+                ],
+                "summary": "[Portal] List my income reports",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Filter by year (YYYY)",
+                        "name": "year",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "type": "array",
+                                            "items": {
+                                                "$ref": "#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_fiscal.Informe"
+                                            }
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/client-portal/informes/{id}/pdf": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Owner baixa o PDF do próprio Informe de Rendimentos (validado por account_id)",
+                "produces": [
+                    "application/pdf"
+                ],
+                "tags": [
+                    "client-portal"
+                ],
+                "summary": "[Portal] Download my income report PDF",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Informe ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "file"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/client-portal/owner-statements": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "portal"
+                ],
+                "summary": "Get monthly owner statement (my)",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Year",
+                        "name": "year",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Month (1-12)",
+                        "name": "month",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "json | pdf",
+                        "name": "format",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/github_com_oginoino_toca_toca-financial_internal_services.MonthlyStatement"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/client-portal/transfers": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Owner lista repasses próprios (filtrado por account_id)",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "client-portal"
+                ],
+                "summary": "[Portal] List my transfers",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Filter by status (PENDING, APPROVED, PROCESSED)",
+                        "name": "status",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Filter by reference year (YYYY)",
+                        "name": "year",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Page size (default 20, max 100)",
+                        "name": "limit",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Page offset (default 0)",
+                        "name": "offset",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "type": "array",
+                                            "items": {
+                                                "$ref": "#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_transfer.OwnerTransfer"
+                                            }
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/client-portal/transfers/{id}": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Owner busca um repasse próprio (validado por account_id)",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "client-portal"
+                ],
+                "summary": "[Portal] Get my transfer by ID",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Transfer ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_transfer.OwnerTransfer"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/client-portal/transfers/{id}/receipt": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Owner baixa o comprovante do próprio repasse (validado por account_id)",
+                "produces": [
+                    "application/pdf"
+                ],
+                "tags": [
+                    "client-portal"
+                ],
+                "summary": "[Portal] Download my transfer receipt PDF",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Transfer ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "file"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
                         "schema": {
                             "$ref": "#/definitions/response.Response"
                         }
@@ -536,7 +1340,7 @@
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/internal_api_handlers.CreateCollectionRequest"
+                            "$ref": "#/definitions/internal_handlers.CreateCollectionRequest"
                         }
                     }
                 ],
@@ -665,7 +1469,7 @@
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/internal_api_handlers.UpdateCollectionRequest"
+                            "$ref": "#/definitions/internal_handlers.UpdateCollectionRequest"
                         }
                     }
                 ],
@@ -747,7 +1551,7 @@
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/internal_api_handlers.AddActionRequest"
+                            "$ref": "#/definitions/internal_handlers.AddActionRequest"
                         }
                     }
                 ],
@@ -766,6 +1570,454 @@
                     },
                     "404": {
                         "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/collections/{id}/guarantee": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Returns the guarantee activation record of a collection",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "collections"
+                ],
+                "summary": "Get guarantee activation",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Collection ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_collection.GuaranteeActivation"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    }
+                }
+            },
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Activates the rental guarantee (insurance, guarantor or deposit) of a collection and escalates it to GUARANTEE_ACTIVATED",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "collections"
+                ],
+                "summary": "Activate guarantee",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Collection ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Activate Guarantee Request",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/internal_handlers.ActivateGuaranteeRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_collection.Collection"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/collections/{id}/guarantee/status": {
+            "put": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Records the guarantor/insurer response on an open guarantee activation",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "collections"
+                ],
+                "summary": "Update guarantee activation status",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Collection ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Update Guarantee Status Request",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/internal_handlers.UpdateGuaranteeStatusRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_collection.Collection"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/collections/{id}/judicial": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Returns the judicial process metadata of a collection",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "collections"
+                ],
+                "summary": "Get judicial process",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Collection ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_collection.JudicialProcess"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    }
+                }
+            },
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Registers or updates the judicial process metadata of a collection and escalates it to JUDICIAL",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "collections"
+                ],
+                "summary": "Register judicial process",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Collection ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Judicial Process Request",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/internal_handlers.JudicialProcessRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_collection.Collection"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/commission-rules": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "commission-rules"
+                ],
+                "summary": "Get tenant commission rules",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "type": "array",
+                                            "items": {
+                                                "$ref": "#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_commission.Rule"
+                                            }
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    }
+                }
+            },
+            "put": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "commission-rules"
+                ],
+                "summary": "Update tenant commission rules",
+                "parameters": [
+                    {
+                        "description": "Update Request",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/internal_handlers.UpdateCommissionRulesRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "type": "array",
+                                            "items": {
+                                                "$ref": "#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_commission.Rule"
+                                            }
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
                         "schema": {
                             "$ref": "#/definitions/response.Response"
                         }
@@ -871,7 +2123,7 @@
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/internal_api_handlers.CreateCommissionRequest"
+                            "$ref": "#/definitions/internal_handlers.CreateCommissionRequest"
                         }
                     }
                 ],
@@ -910,6 +2162,186 @@
                         "description": "Internal Server Error",
                         "schema": {
                             "$ref": "#/definitions/response.Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/commissions/batch": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Post one commission per broker split for a deal in a single call",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "commissions"
+                ],
+                "summary": "Create commissions in batch (manual broker splits)",
+                "parameters": [
+                    {
+                        "description": "Batch Request",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/internal_handlers.CreateCommissionBatchRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "description": "Created",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "type": "array",
+                                            "items": {
+                                                "$ref": "#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_commission.Commission"
+                                            }
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/commissions/by-broker/{brokerId}": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "commissions"
+                ],
+                "summary": "List commissions by broker",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Broker ID",
+                        "name": "brokerId",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Limit",
+                        "name": "limit",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Offset",
+                        "name": "offset",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "type": "array",
+                                            "items": {
+                                                "$ref": "#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_commission.Commission"
+                                            }
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        "/commissions/by-deal/{dealId}": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "commissions"
+                ],
+                "summary": "List commissions by deal",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Deal ID",
+                        "name": "dealId",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "type": "array",
+                                            "items": {
+                                                "$ref": "#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_commission.Commission"
+                                            }
+                                        }
+                                    }
+                                }
+                            ]
                         }
                     }
                 }
@@ -965,6 +2397,273 @@
                         "description": "Not Found",
                         "schema": {
                             "$ref": "#/definitions/response.Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/commissions/{id}/approve": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "commissions"
+                ],
+                "summary": "Approve commission (PENDING → APPROVED)",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Commission ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_commission.Commission"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        "/commissions/{id}/cancel": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "commissions"
+                ],
+                "summary": "Cancel commission",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Commission ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Cancel Request",
+                        "name": "request",
+                        "in": "body",
+                        "schema": {
+                            "$ref": "#/definitions/internal_handlers.CommissionCancelRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_commission.Commission"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        "/commissions/{id}/deductions": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "commissions"
+                ],
+                "summary": "Add a deduction to a commission",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Commission ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Deduction",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/internal_handlers.AddDeductionRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_commission.Commission"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        "/commissions/{id}/deductions/{index}": {
+            "delete": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "commissions"
+                ],
+                "summary": "Remove a deduction by index",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Commission ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Deduction index",
+                        "name": "index",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_commission.Commission"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        "/commissions/{id}/pay": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "commissions"
+                ],
+                "summary": "Mark commission as paid (PENDING/APPROVED → PAID)",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Commission ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Pay Request",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/internal_handlers.CommissionPayRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_commission.Commission"
+                                        }
+                                    }
+                                }
+                            ]
                         }
                     }
                 }
@@ -1040,7 +2739,7 @@
                                     "type": "object",
                                     "properties": {
                                         "data": {
-                                            "$ref": "#/definitions/github_com_oginoino_toca_toca-financial_internal_service.DelinquencyDashboard"
+                                            "$ref": "#/definitions/github_com_oginoino_toca_toca-financial_internal_services.DelinquencyDashboard"
                                         }
                                     }
                                 }
@@ -1092,7 +2791,7 @@
                                     "type": "object",
                                     "properties": {
                                         "data": {
-                                            "$ref": "#/definitions/github_com_oginoino_toca_toca-financial_internal_service.ProcessResult"
+                                            "$ref": "#/definitions/github_com_oginoino_toca_toca-financial_internal_services.ProcessResult"
                                         }
                                     }
                                 }
@@ -1135,6 +2834,236 @@
                 "responses": {
                     "200": {
                         "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/financial-preview/contracts/{id}": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Como PreviewByDeal, mas usa o contrato como ponto de partida. Útil quando o operador já tem o contrato criado e quer ver a projeção com datas finais.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "financial-preview"
+                ],
+                "summary": "Projeta o ciclo financeiro do contrato",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Contract ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/github_com_oginoino_toca_toca-financial_internal_services.FinancialPreviewDTO"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/financial-preview/deals/{id}": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Retorna charges + commissions + transfers projetados sem persistir nada nem chamar o gateway. Útil para a aba \"Financeiro (Prévia)\" da esteira antes do contract.signed.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "financial-preview"
+                ],
+                "summary": "Projeta o ciclo financeiro do deal",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Deal ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/github_com_oginoino_toca_toca-financial_internal_services.FinancialPreviewDTO"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/financial-settings": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "financial-settings"
+                ],
+                "summary": "Get tenant financial settings",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_tenant_financial_settings.Settings"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    }
+                }
+            },
+            "put": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "financial-settings"
+                ],
+                "summary": "Update tenant financial settings",
+                "parameters": [
+                    {
+                        "description": "Update Request",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/internal_handlers.UpdateTenantFinancialSettingsRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_tenant_financial_settings.Settings"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
                         "schema": {
                             "$ref": "#/definitions/response.Response"
                         }
@@ -1239,7 +3168,7 @@
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/internal_api_handlers.GenerateDimobRequest"
+                            "$ref": "#/definitions/internal_handlers.GenerateDimobRequest"
                         }
                     }
                 ],
@@ -1324,6 +3253,58 @@
                                     }
                                 }
                             ]
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/fiscal/dimob/{year}/file": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Builds and streams the DIMOB declaration as a pipe-delimited TXT file in the RFB layout",
+                "produces": [
+                    "text/plain"
+                ],
+                "tags": [
+                    "fiscal"
+                ],
+                "summary": "Download DIMOB TXT file",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Year",
+                        "name": "year",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "file"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
                         }
                     },
                     "403": {
@@ -1426,7 +3407,7 @@
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/internal_api_handlers.GenerateInformesRequest"
+                            "$ref": "#/definitions/internal_handlers.GenerateInformesRequest"
                         }
                     }
                 ],
@@ -1460,6 +3441,58 @@
                     },
                     "403": {
                         "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/fiscal/informes/{id}/pdf": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Generates and streams an owner's income report (informe de rendimentos) as a PDF",
+                "produces": [
+                    "application/pdf"
+                ],
+                "tags": [
+                    "fiscal"
+                ],
+                "summary": "Download informe de rendimentos PDF",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Informe ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "file"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
                         "schema": {
                             "$ref": "#/definitions/response.Response"
                         }
@@ -1574,7 +3607,7 @@
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/internal_api_handlers.IssueNfseRequest"
+                            "$ref": "#/definitions/internal_handlers.IssueNfseRequest"
                         }
                     }
                 ],
@@ -1822,7 +3855,7 @@
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/internal_api_handlers.CreateInvoiceRequest"
+                            "$ref": "#/definitions/internal_handlers.CreateInvoiceRequest"
                         }
                     }
                 ],
@@ -1994,33 +4027,121 @@
                 }
             }
         },
-        "/payments": {
+        "/owner-statements/{ownerLeadId}": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "owner-statements"
+                ],
+                "summary": "Get monthly owner statement (admin)",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Owner lead ID",
+                        "name": "ownerLeadId",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Year",
+                        "name": "year",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Month (1-12)",
+                        "name": "month",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "json | pdf (default json)",
+                        "name": "format",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/github_com_oginoino_toca_toca-financial_internal_services.MonthlyStatement"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/proofs": {
             "post": {
                 "security": [
                     {
                         "BearerAuth": []
                     }
                 ],
-                "description": "Creates a new payment via AbacatePay",
+                "description": "Multipart upload de um comprovante (PDF/imagem). Devolve URL assinada com TTL.",
                 "consumes": [
-                    "application/json"
+                    "multipart/form-data"
                 ],
                 "produces": [
                     "application/json"
                 ],
                 "tags": [
-                    "Payments"
+                    "proofs"
                 ],
-                "summary": "Create a new payment",
+                "summary": "Upload financial proof",
                 "parameters": [
                     {
-                        "description": "Payment Request",
-                        "name": "request",
-                        "in": "body",
-                        "required": true,
-                        "schema": {
-                            "$ref": "#/definitions/github_com_oginoino_toca_toca-financial_internal_domain.CreatePaymentRequest"
-                        }
+                        "type": "file",
+                        "description": "Arquivo do comprovante",
+                        "name": "file",
+                        "in": "formData",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "payout | charge | commission",
+                        "name": "kind",
+                        "in": "formData",
+                        "required": true
                     }
                 ],
                 "responses": {
@@ -2035,7 +4156,7 @@
                                     "type": "object",
                                     "properties": {
                                         "data": {
-                                            "$ref": "#/definitions/github_com_oginoino_toca_toca-financial_internal_domain.Payment"
+                                            "$ref": "#/definitions/internal_handlers.ProofUploadResponse"
                                         }
                                     }
                                 }
@@ -2044,6 +4165,12 @@
                     },
                     "400": {
                         "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
                         "schema": {
                             "$ref": "#/definitions/response.Response"
                         }
@@ -2057,28 +4184,234 @@
                 }
             }
         },
-        "/payments/{id}": {
+        "/reports/financial/cashflow": {
             "get": {
                 "security": [
                     {
                         "BearerAuth": []
                     }
                 ],
-                "description": "Retrieves payment by ID and syncs status with gateway if pending",
-                "consumes": [
+                "produces": [
                     "application/json"
+                ],
+                "tags": [
+                    "reports"
+                ],
+                "summary": "Cash flow time series",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Period start",
+                        "name": "from",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Period end",
+                        "name": "to",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "day | week | month (default day)",
+                        "name": "granularity",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_report.CashFlowReport"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        "/reports/financial/dre": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
                 ],
                 "produces": [
                     "application/json"
                 ],
                 "tags": [
-                    "Payments"
+                    "reports"
                 ],
-                "summary": "Get payment status",
+                "summary": "Demonstrativo de resultado (DRE)",
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "Payment ID",
+                        "description": "Period start (RFC3339 or YYYY-MM-DD)",
+                        "name": "from",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Period end (RFC3339 or YYYY-MM-DD)",
+                        "name": "to",
+                        "in": "query",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_report.DREReport"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        "/reports/financial/kpis": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "reports"
+                ],
+                "summary": "Dashboard KPI snapshot",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_report.KPIs"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        "/reports/financial/summary": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Tenant-scoped summary of receivables, withdrawals, distributions and delinquency. Optional from/to window (RFC3339 or YYYY-MM-DD).",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "reports"
+                ],
+                "summary": "Consolidated financial report",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Period start",
+                        "name": "from",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Period end",
+                        "name": "to",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_report.FinancialSummary"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/sale-billing-plans/drafts/deals/{id}": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Devolve o draft pré-assinatura ativo. 404 quando ausente — não significa erro, só significa \"operador ainda não configurou\".",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "sale-billing-plans"
+                ],
+                "summary": "Get the active SALE billing plan draft for a deal",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Deal ID",
                         "name": "id",
                         "in": "path",
                         "required": true
@@ -2096,7 +4429,7 @@
                                     "type": "object",
                                     "properties": {
                                         "data": {
-                                            "$ref": "#/definitions/github_com_oginoino_toca_toca-financial_internal_domain.Payment"
+                                            "$ref": "#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_sale_billing_plan_draft.Draft"
                                         }
                                     }
                                 }
@@ -2108,24 +4441,16 @@
                         "schema": {
                             "$ref": "#/definitions/response.Response"
                         }
-                    },
-                    "500": {
-                        "description": "Internal Server Error",
-                        "schema": {
-                            "$ref": "#/definitions/response.Response"
-                        }
                     }
                 }
-            }
-        },
-        "/payments/{id}/cancel": {
+            },
             "post": {
                 "security": [
                     {
                         "BearerAuth": []
                     }
                 ],
-                "description": "Cancels a pending payment via AbacatePay",
+                "description": "Operator gravam a forma de pagamento ANTES da assinatura. Idempotente por (tenant, deal). Consumido no contract.signed.",
                 "consumes": [
                     "application/json"
                 ],
@@ -2133,38 +4458,44 @@
                     "application/json"
                 ],
                 "tags": [
-                    "Payments"
+                    "sale-billing-plans"
                 ],
-                "summary": "Cancel a payment",
+                "summary": "Save or replace the SALE billing plan draft for a deal",
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "Payment ID",
+                        "description": "Deal ID",
                         "name": "id",
                         "in": "path",
                         "required": true
+                    },
+                    {
+                        "description": "Draft payload",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/internal_handlers.UpsertDraftRequest"
+                        }
                     }
                 ],
                 "responses": {
-                    "204": {
-                        "description": "No Content"
-                    },
-                    "400": {
-                        "description": "Bad Request",
+                    "200": {
+                        "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/response.Response"
-                        }
-                    },
-                    "404": {
-                        "description": "Not Found",
-                        "schema": {
-                            "$ref": "#/definitions/response.Response"
-                        }
-                    },
-                    "500": {
-                        "description": "Internal Server Error",
-                        "schema": {
-                            "$ref": "#/definitions/response.Response"
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_sale_billing_plan_draft.Draft"
+                                        }
+                                    }
+                                }
+                            ]
                         }
                     }
                 }
@@ -2286,7 +4617,7 @@
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/internal_api_handlers.CreateTransferRequest"
+                            "$ref": "#/definitions/internal_handlers.CreateTransferRequest"
                         }
                     }
                 ],
@@ -2495,9 +4826,117 @@
                 }
             }
         },
-        "/webhooks/abacatepay": {
+        "/transfers/{id}/receipt": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Returns the \"Demonstrativo de Repasse\" as a PDF for download.",
+                "produces": [
+                    "application/pdf"
+                ],
+                "tags": [
+                    "transfers"
+                ],
+                "summary": "Download transfer receipt PDF",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Transfer ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "file"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/withdrawals": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "withdrawals"
+                ],
+                "summary": "List withdrawals",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Status filter",
+                        "name": "status",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Limit",
+                        "name": "limit",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Offset",
+                        "name": "offset",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "type": "array",
+                                            "items": {
+                                                "$ref": "#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_withdrawal.Withdrawal"
+                                            }
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                }
+            },
             "post": {
-                "description": "Receives webhook events from AbacatePay",
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Requests a withdrawal of the agency's balance (\"saque da imobiliária\"). Created PENDING; an approver must approve it.",
                 "consumes": [
                     "application/json"
                 ],
@@ -2505,166 +4944,291 @@
                     "application/json"
                 ],
                 "tags": [
-                    "Payments"
+                    "withdrawals"
                 ],
-                "summary": "AbacatePay Webhook",
+                "summary": "Request an agency withdrawal",
                 "parameters": [
                     {
-                        "description": "Webhook Payload",
-                        "name": "payload",
+                        "description": "Withdrawal Request",
+                        "name": "request",
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/github_com_oginoino_toca_toca-financial_internal_domain.WebhookPayload"
+                            "$ref": "#/definitions/internal_handlers.RequestWithdrawalRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "description": "Created",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_withdrawal.Withdrawal"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/withdrawals/{id}": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "withdrawals"
+                ],
+                "summary": "Get a withdrawal by id",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Withdrawal ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_withdrawal.Withdrawal"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/withdrawals/{id}/approve": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Approves a PENDING withdrawal, moving it to APPROVED so an operator can settle it manually via /submit.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "withdrawals"
+                ],
+                "summary": "Approve a withdrawal",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Withdrawal ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_withdrawal.Withdrawal"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/withdrawals/{id}/cancel": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "withdrawals"
+                ],
+                "summary": "Cancel a withdrawal",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Withdrawal ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_withdrawal.Withdrawal"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    }
+                }
+            }
+        },
+        "/withdrawals/{id}/submit": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Marks an APPROVED withdrawal as settled off-platform (PIX/TED). Records an optional external reference + proof URL. No payment gateway is involved.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "withdrawals"
+                ],
+                "summary": "Settle an approved withdrawal manually",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Withdrawal ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Manual settlement evidence",
+                        "name": "request",
+                        "in": "body",
+                        "schema": {
+                            "$ref": "#/definitions/internal_handlers.SettleWithdrawalRequest"
                         }
                     }
                 ],
                 "responses": {
                     "200": {
-                        "description": "OK"
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/response.Response"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_withdrawal.Withdrawal"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/response.Response"
+                        }
                     }
                 }
             }
         }
     },
     "definitions": {
-        "github_com_oginoino_toca_toca-financial_internal_domain.CreatePaymentRequest": {
-            "type": "object",
-            "required": [
-                "amount",
-                "customer",
-                "description",
-                "method"
-            ],
-            "properties": {
-                "amount": {
-                    "type": "integer"
-                },
-                "customer": {
-                    "$ref": "#/definitions/github_com_oginoino_toca_toca-financial_internal_domain.PaymentCustomer"
-                },
-                "description": {
-                    "type": "string"
-                },
-                "method": {
-                    "$ref": "#/definitions/github_com_oginoino_toca_toca-financial_internal_domain.PaymentMethod"
-                }
-            }
-        },
-        "github_com_oginoino_toca_toca-financial_internal_domain.Payment": {
-            "type": "object",
-            "properties": {
-                "amount": {
-                    "description": "In cents",
-                    "type": "integer"
-                },
-                "created_at": {
-                    "type": "string"
-                },
-                "customer": {
-                    "$ref": "#/definitions/github_com_oginoino_toca_toca-financial_internal_domain.PaymentCustomer"
-                },
-                "description": {
-                    "type": "string"
-                },
-                "id": {
-                    "type": "string"
-                },
-                "method": {
-                    "$ref": "#/definitions/github_com_oginoino_toca_toca-financial_internal_domain.PaymentMethod"
-                },
-                "payment_url": {
-                    "type": "string"
-                },
-                "status": {
-                    "$ref": "#/definitions/github_com_oginoino_toca_toca-financial_internal_domain.PaymentStatus"
-                },
-                "tenant_id": {
-                    "type": "string"
-                },
-                "transaction_id": {
-                    "description": "AbacatePay ID",
-                    "type": "string"
-                },
-                "updated_at": {
-                    "type": "string"
-                }
-            }
-        },
-        "github_com_oginoino_toca_toca-financial_internal_domain.PaymentCustomer": {
-            "type": "object",
-            "required": [
-                "email",
-                "name",
-                "tax_id"
-            ],
-            "properties": {
-                "email": {
-                    "type": "string"
-                },
-                "name": {
-                    "type": "string"
-                },
-                "phone": {
-                    "type": "string"
-                },
-                "tax_id": {
-                    "type": "string"
-                }
-            }
-        },
-        "github_com_oginoino_toca_toca-financial_internal_domain.PaymentMethod": {
-            "type": "string",
-            "enum": [
-                "PIX",
-                "BOLETO",
-                "CREDIT_CARD"
-            ],
-            "x-enum-varnames": [
-                "PaymentMethodPix",
-                "PaymentMethodBoleto",
-                "PaymentMethodCredit"
-            ]
-        },
-        "github_com_oginoino_toca_toca-financial_internal_domain.PaymentStatus": {
-            "type": "string",
-            "enum": [
-                "PENDING",
-                "PAID",
-                "CANCELLED",
-                "FAILED",
-                "REFUNDED"
-            ],
-            "x-enum-varnames": [
-                "PaymentStatusPending",
-                "PaymentStatusPaid",
-                "PaymentStatusCanceled",
-                "PaymentStatusFailed",
-                "PaymentStatusRefunded"
-            ]
-        },
-        "github_com_oginoino_toca_toca-financial_internal_domain.WebhookPayload": {
-            "type": "object",
-            "properties": {
-                "data": {
-                    "type": "object",
-                    "properties": {
-                        "amount": {
-                            "type": "integer"
-                        },
-                        "id": {
-                            "type": "string"
-                        },
-                        "status": {
-                            "type": "string"
-                        }
-                    }
-                },
-                "event": {
-                    "type": "string"
-                }
-            }
-        },
         "github_com_oginoino_toca_toca-financial_internal_domain_charge.AgingBucket": {
             "type": "object",
             "properties": {
@@ -2689,7 +5253,13 @@
             "type": "object",
             "properties": {
                 "amount": {
-                    "type": "number"
+                    "$ref": "#/definitions/valueobjects.Money"
+                },
+                "applied_event_ids": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
                 },
                 "contract_id": {
                     "type": "string"
@@ -2697,11 +5267,15 @@
                 "created_at": {
                     "type": "string"
                 },
+                "deal_id": {
+                    "description": "DealID is the upstream deal that originated this charge (when applicable).\nPersisted as `metadata-\u003e\u003e'deal_id'` since the table uses JSONB storage;\nindexed via supabase migration 20260510120000_charge_rental_indexes.sql.\nLets queries like \"all charges of deal X\" or \"lead financial summary\"\ntraverse the chain without joining via contract.",
+                    "type": "string"
+                },
                 "description": {
                     "type": "string"
                 },
                 "discount": {
-                    "type": "number"
+                    "$ref": "#/definitions/valueobjects.Money"
                 },
                 "due_date": {
                     "type": "string"
@@ -2710,33 +5284,49 @@
                     "type": "string"
                 },
                 "interest": {
-                    "type": "number"
+                    "$ref": "#/definitions/valueobjects.Money"
                 },
                 "late_fee": {
-                    "type": "number"
+                    "$ref": "#/definitions/valueobjects.Money"
+                },
+                "lead_id": {
+                    "description": "LeadID denormalizes the customer lead id for the same reason — we want\nto answer \"everything this lead owes\" without going through deal+contract.",
+                    "type": "string"
+                },
+                "line_items": {
+                    "description": "LineItems discriminates the components that make up Amount when a\nsingle charge is a *bundle* of conceptual line items — e.g. rental\ncharges that fold in fixed bundled extras (condomínio, IPTU, taxa de\nadministração). When set, Σ LineItems.AmountCents must equal\nAmount.Cents(); enforced by ValidateLineItems. The frontend renders\nthe breakdown so the customer sees \"Aluguel R$ 2.500 + Condomínio\nR$ 800\" on a single charge. Empty for charges that are not bundles.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_charge.LineItem"
+                    }
                 },
                 "owner_id": {
                     "type": "string"
                 },
                 "paid_amount": {
-                    "type": "number"
+                    "$ref": "#/definitions/valueobjects.Money"
                 },
                 "paid_at": {
                     "type": "string"
                 },
-                "payment_id": {
-                    "type": "string"
-                },
                 "payment_method": {
-                    "type": "string"
-                },
-                "payment_url": {
                     "type": "string"
                 },
                 "property_id": {
                     "type": "string"
                 },
                 "reference_month": {
+                    "type": "string"
+                },
+                "reminders_sent": {
+                    "description": "RemindersSent is an append-only log of notification dispatches for this\ncharge. Populated by ChargeService.Notify after a successful send. UI\nuses the count + last timestamp to badge the row and warn operators\nbefore triggering duplicates within a short window.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_charge.ReminderEntry"
+                    }
+                },
+                "source_event_id": {
+                    "description": "SourceEventID is a deterministic identifier for the upstream event\nthat produced this charge — set by handlers that consume cross-service\nevents (maintenance.requested, inspection.deductions_recorded, etc.).\nEmpty for charges created directly by operators. Backed by a partial\nunique index in supabase (migration 20260518120000) so retries from\nthe broker don't create duplicates. Derived via\nevents.DeriveNotificationID — see pkg/events/dedup.go.",
                     "type": "string"
                 },
                 "status": {
@@ -2749,7 +5339,7 @@
                     "type": "string"
                 },
                 "total_amount": {
-                    "type": "number"
+                    "$ref": "#/definitions/valueobjects.Money"
                 },
                 "type": {
                     "$ref": "#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_charge.ChargeType"
@@ -2800,6 +5390,46 @@
                 },
                 "total_overdue": {
                     "type": "integer"
+                }
+            }
+        },
+        "github_com_oginoino_toca_toca-financial_internal_domain_charge.LineItem": {
+            "type": "object",
+            "properties": {
+                "amount_cents": {
+                    "type": "integer"
+                },
+                "description": {
+                    "type": "string"
+                },
+                "source_id": {
+                    "type": "string"
+                },
+                "source_type": {
+                    "type": "string"
+                }
+            }
+        },
+        "github_com_oginoino_toca_toca-financial_internal_domain_charge.ReminderEntry": {
+            "type": "object",
+            "properties": {
+                "channels": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "recipient": {
+                    "type": "string"
+                },
+                "sent_at": {
+                    "type": "string"
+                },
+                "sent_by": {
+                    "type": "string"
+                },
+                "sent_by_label": {
+                    "type": "string"
                 }
             }
         },
@@ -2867,8 +5497,24 @@
                 "debtor_name": {
                     "type": "string"
                 },
+                "guarantee": {
+                    "description": "Guarantee — registro do acionamento da garantia locatícia,\npresente quando a cobrança escalou para GUARANTEE_ACTIVATED (#447).",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_collection.GuaranteeActivation"
+                        }
+                    ]
+                },
                 "id": {
                     "type": "string"
+                },
+                "judicial": {
+                    "description": "Judicial — metadados do processo judicial, presente quando a\ncobrança escalou para JUDICIAL (#448). Embutido no metadata JSONB.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_collection.JudicialProcess"
+                        }
+                    ]
                 },
                 "negotiated_amount": {
                     "type": "number"
@@ -2919,6 +5565,156 @@
                 }
             }
         },
+        "github_com_oginoino_toca_toca-financial_internal_domain_collection.GuaranteeActivation": {
+            "type": "object",
+            "properties": {
+                "amount": {
+                    "description": "valor acionado",
+                    "type": "number"
+                },
+                "insurer_name": {
+                    "description": "InsurerName / InsurerProtocol / InsurerResponse — preenchidos\nquando a garantia é Seguro Fiança (o adaptador da seguradora\nresponde com protocolo). Para Fiador/Caução ficam vazios.",
+                    "type": "string"
+                },
+                "insurer_protocol": {
+                    "type": "string"
+                },
+                "insurer_response": {
+                    "type": "string"
+                },
+                "reason": {
+                    "type": "string"
+                },
+                "requested_at": {
+                    "type": "string"
+                },
+                "resolved_at": {
+                    "type": "string"
+                },
+                "status": {
+                    "$ref": "#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_collection.GuaranteeActivationStatus"
+                },
+                "type": {
+                    "$ref": "#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_collection.GuaranteeType"
+                },
+                "updated_at": {
+                    "type": "string"
+                }
+            }
+        },
+        "github_com_oginoino_toca_toca-financial_internal_domain_collection.GuaranteeActivationStatus": {
+            "type": "string",
+            "enum": [
+                "REQUESTED",
+                "ACCEPTED",
+                "REJECTED",
+                "PAID",
+                "CANCELLED"
+            ],
+            "x-enum-comments": {
+                "GuaranteeStatusAccepted": "garantidor aceitou",
+                "GuaranteeStatusCancelled": "acionamento cancelado",
+                "GuaranteeStatusPaid": "valor recuperado",
+                "GuaranteeStatusRejected": "acionamento recusado",
+                "GuaranteeStatusRequested": "acionamento aberto"
+            },
+            "x-enum-descriptions": [
+                "acionamento aberto",
+                "garantidor aceitou",
+                "acionamento recusado",
+                "valor recuperado",
+                "acionamento cancelado"
+            ],
+            "x-enum-varnames": [
+                "GuaranteeStatusRequested",
+                "GuaranteeStatusAccepted",
+                "GuaranteeStatusRejected",
+                "GuaranteeStatusPaid",
+                "GuaranteeStatusCancelled"
+            ]
+        },
+        "github_com_oginoino_toca_toca-financial_internal_domain_collection.GuaranteeType": {
+            "type": "string",
+            "enum": [
+                "SEGURO_FIANCA",
+                "FIADOR",
+                "CAUCAO"
+            ],
+            "x-enum-varnames": [
+                "GuaranteeTypeSeguroFianca",
+                "GuaranteeTypeFiador",
+                "GuaranteeTypeCaucao"
+            ]
+        },
+        "github_com_oginoino_toca_toca-financial_internal_domain_collection.JudicialProcess": {
+            "type": "object",
+            "properties": {
+                "case_number": {
+                    "description": "CaseNumber — número único do processo no padrão CNJ\n(NNNNNNN-DD.AAAA.J.TR.OOOO). Validar com ValidateCNJ.",
+                    "type": "string"
+                },
+                "claim_value": {
+                    "description": "valor da causa",
+                    "type": "number"
+                },
+                "court": {
+                    "description": "vara / comarca",
+                    "type": "string"
+                },
+                "created_at": {
+                    "type": "string"
+                },
+                "lawyer": {
+                    "$ref": "#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_collection.Lawyer"
+                },
+                "next_hearing": {
+                    "type": "string"
+                },
+                "notes": {
+                    "type": "string"
+                },
+                "status": {
+                    "$ref": "#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_collection.JudicialStatus"
+                },
+                "updated_at": {
+                    "type": "string"
+                }
+            }
+        },
+        "github_com_oginoino_toca_toca-financial_internal_domain_collection.JudicialStatus": {
+            "type": "string",
+            "enum": [
+                "EM_TRAMITE",
+                "ACORDO",
+                "SENTENCA_PROCEDENTE",
+                "SENTENCA_IMPROCEDENTE",
+                "ARQUIVADO"
+            ],
+            "x-enum-varnames": [
+                "JudicialStatusEmTramite",
+                "JudicialStatusAcordo",
+                "JudicialStatusSentencaProcedente",
+                "JudicialStatusSentencaImprocedente",
+                "JudicialStatusArquivado"
+            ]
+        },
+        "github_com_oginoino_toca_toca-financial_internal_domain_collection.Lawyer": {
+            "type": "object",
+            "properties": {
+                "email": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "oab": {
+                    "type": "string"
+                },
+                "phone": {
+                    "type": "string"
+                }
+            }
+        },
         "github_com_oginoino_toca_toca-financial_internal_domain_collection.Status": {
             "type": "string",
             "enum": [
@@ -2945,6 +5741,12 @@
                 "broker_id": {
                     "type": "string"
                 },
+                "cancelled_at": {
+                    "type": "string"
+                },
+                "contract_id": {
+                    "type": "string"
+                },
                 "created_at": {
                     "type": "string"
                 },
@@ -2954,14 +5756,105 @@
                 "deal_id": {
                     "type": "string"
                 },
+                "deductions": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_commission.Deduction"
+                    }
+                },
+                "gross_amount": {
+                    "type": "number"
+                },
                 "id": {
+                    "type": "string"
+                },
+                "net_amount": {
+                    "type": "number"
+                },
+                "note": {
                     "type": "string"
                 },
                 "paid_at": {
                     "type": "string"
                 },
+                "payout_order_id": {
+                    "type": "string"
+                },
+                "percentage": {
+                    "type": "number"
+                },
+                "proof_url": {
+                    "type": "string"
+                },
+                "role": {
+                    "type": "string"
+                },
+                "source_event_id": {
+                    "type": "string"
+                },
                 "status": {
                     "$ref": "#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_commission.Status"
+                },
+                "tenant_id": {
+                    "type": "string"
+                },
+                "updated_at": {
+                    "type": "string"
+                }
+            }
+        },
+        "github_com_oginoino_toca_toca-financial_internal_domain_commission.Deduction": {
+            "type": "object",
+            "properties": {
+                "amount": {
+                    "type": "number"
+                },
+                "description": {
+                    "type": "string"
+                },
+                "kind": {
+                    "$ref": "#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_commission.DeductionKind"
+                }
+            }
+        },
+        "github_com_oginoino_toca_toca-financial_internal_domain_commission.DeductionKind": {
+            "type": "string",
+            "enum": [
+                "IRRF",
+                "INSS",
+                "ISS",
+                "OUTROS"
+            ],
+            "x-enum-varnames": [
+                "DeductionIRRF",
+                "DeductionINSS",
+                "DeductionISS",
+                "DeductionOutros"
+            ]
+        },
+        "github_com_oginoino_toca_toca-financial_internal_domain_commission.Role": {
+            "type": "string",
+            "enum": [
+                "captador",
+                "co_captador",
+                "visitador",
+                "fechamento"
+            ],
+            "x-enum-varnames": [
+                "RoleCaptador",
+                "RoleCoCaptador",
+                "RoleVisitador",
+                "RoleFechamento"
+            ]
+        },
+        "github_com_oginoino_toca_toca-financial_internal_domain_commission.Rule": {
+            "type": "object",
+            "properties": {
+                "default_percentage": {
+                    "type": "number"
+                },
+                "role": {
+                    "$ref": "#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_commission.Role"
                 },
                 "tenant_id": {
                     "type": "string"
@@ -3005,6 +5898,13 @@
             "type": "object",
             "properties": {
                 "created_at": {
+                    "type": "string"
+                },
+                "declarante_cnpj": {
+                    "description": "DeclaranteCNPJ / DeclaranteNome — dados da pessoa jurídica que\nentrega a DIMOB (a imobiliária). Capturados no GenerateDimob e\nusados no download do TXT (registro R01 do layout RFB). Issue #418.",
+                    "type": "string"
+                },
+                "declarante_nome": {
                     "type": "string"
                 },
                 "file_url": {
@@ -3314,6 +6214,361 @@
                 "TypeOther"
             ]
         },
+        "github_com_oginoino_toca_toca-financial_internal_domain_report.CashFlowEntry": {
+            "type": "object",
+            "properties": {
+                "inflow_cents": {
+                    "description": "charges PAID + invoices PAID",
+                    "type": "integer"
+                },
+                "net_cents": {
+                    "type": "integer"
+                },
+                "outflow_cents": {
+                    "description": "transfers PROCESSED + withdrawals COMPLETED",
+                    "type": "integer"
+                },
+                "period": {
+                    "description": "Period é o início do bucket (YYYY-MM-DD para day, YYYY-MM para month,\n\"YYYY-Www\" para week — formato ISO).",
+                    "type": "string"
+                }
+            }
+        },
+        "github_com_oginoino_toca_toca-financial_internal_domain_report.CashFlowGranularity": {
+            "type": "string",
+            "enum": [
+                "day",
+                "week",
+                "month"
+            ],
+            "x-enum-varnames": [
+                "CashFlowDaily",
+                "CashFlowWeekly",
+                "CashFlowMonthly"
+            ]
+        },
+        "github_com_oginoino_toca_toca-financial_internal_domain_report.CashFlowReport": {
+            "type": "object",
+            "properties": {
+                "entries": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_report.CashFlowEntry"
+                    }
+                },
+                "from": {
+                    "type": "string"
+                },
+                "generated_at": {
+                    "type": "string"
+                },
+                "granularity": {
+                    "$ref": "#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_report.CashFlowGranularity"
+                },
+                "tenant_id": {
+                    "type": "string"
+                },
+                "to": {
+                    "type": "string"
+                }
+            }
+        },
+        "github_com_oginoino_toca_toca-financial_internal_domain_report.CategoryBucket": {
+            "type": "object",
+            "properties": {
+                "category": {
+                    "type": "string"
+                },
+                "count": {
+                    "type": "integer"
+                },
+                "total_cents": {
+                    "type": "integer"
+                }
+            }
+        },
+        "github_com_oginoino_toca_toca-financial_internal_domain_report.DREReport": {
+            "type": "object",
+            "properties": {
+                "expense": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_report.CategoryBucket"
+                    }
+                },
+                "from": {
+                    "type": "string"
+                },
+                "generated_at": {
+                    "type": "string"
+                },
+                "net_cents": {
+                    "type": "integer"
+                },
+                "revenue": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_report.CategoryBucket"
+                    }
+                },
+                "tenant_id": {
+                    "type": "string"
+                },
+                "to": {
+                    "type": "string"
+                }
+            }
+        },
+        "github_com_oginoino_toca_toca-financial_internal_domain_report.DelinquencySnapshot": {
+            "type": "object",
+            "properties": {
+                "average_days_overdue": {
+                    "type": "number"
+                },
+                "overdue_count": {
+                    "type": "integer"
+                },
+                "overdue_total_cents": {
+                    "type": "integer"
+                }
+            }
+        },
+        "github_com_oginoino_toca_toca-financial_internal_domain_report.FinancialSummary": {
+            "type": "object",
+            "properties": {
+                "delinquency": {
+                    "$ref": "#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_report.DelinquencySnapshot"
+                },
+                "from": {
+                    "type": "string"
+                },
+                "generated_at": {
+                    "type": "string"
+                },
+                "receivables": {
+                    "description": "financial.charges",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_report.Section"
+                        }
+                    ]
+                },
+                "tenant_id": {
+                    "type": "string"
+                },
+                "to": {
+                    "type": "string"
+                },
+                "withdrawals": {
+                    "description": "financial.withdrawals",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_report.Section"
+                        }
+                    ]
+                }
+            }
+        },
+        "github_com_oginoino_toca_toca-financial_internal_domain_report.KPIs": {
+            "type": "object",
+            "properties": {
+                "active_contract_count": {
+                    "type": "integer"
+                },
+                "average_ticket_cents": {
+                    "type": "integer"
+                },
+                "commission_paid_month_cents": {
+                    "type": "integer"
+                },
+                "delinquency_pct": {
+                    "description": "overdue / (receivable+paid_month) × 100",
+                    "type": "number"
+                },
+                "generated_at": {
+                    "type": "string"
+                },
+                "overdue_cents": {
+                    "description": "só OVERDUE",
+                    "type": "integer"
+                },
+                "overdue_count": {
+                    "type": "integer"
+                },
+                "receivable_cents": {
+                    "description": "charges PENDING + OVERDUE",
+                    "type": "integer"
+                },
+                "revenue_last_30_cents": {
+                    "description": "janela móvel 30d (proxy MRR)",
+                    "type": "integer"
+                },
+                "revenue_month_cents": {
+                    "description": "charges PAID no mês corrente",
+                    "type": "integer"
+                },
+                "tenant_id": {
+                    "type": "string"
+                }
+            }
+        },
+        "github_com_oginoino_toca_toca-financial_internal_domain_report.Section": {
+            "type": "object",
+            "properties": {
+                "by_status": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_report.StatusBucket"
+                    }
+                },
+                "total_cents": {
+                    "type": "integer"
+                }
+            }
+        },
+        "github_com_oginoino_toca_toca-financial_internal_domain_report.StatusBucket": {
+            "type": "object",
+            "properties": {
+                "count": {
+                    "type": "integer"
+                },
+                "status": {
+                    "type": "string"
+                },
+                "total_cents": {
+                    "type": "integer"
+                }
+            }
+        },
+        "github_com_oginoino_toca_toca-financial_internal_domain_sale_billing_plan.CompositeInput": {
+            "type": "object",
+            "properties": {
+                "dacaoAmountCents": {
+                    "type": "integer",
+                    "format": "int64"
+                },
+                "dacaoDescription": {
+                    "type": "string"
+                },
+                "saldoAmountCents": {
+                    "type": "integer",
+                    "format": "int64"
+                },
+                "saldoDescription": {
+                    "type": "string"
+                },
+                "saldoDueDate": {
+                    "type": "string"
+                },
+                "trocaAmountCents": {
+                    "type": "integer",
+                    "format": "int64"
+                },
+                "trocaDescription": {
+                    "type": "string"
+                }
+            }
+        },
+        "github_com_oginoino_toca_toca-financial_internal_domain_sale_billing_plan.Mode": {
+            "type": "string",
+            "enum": [
+                "SINGLE",
+                "INSTALLMENTS"
+            ],
+            "x-enum-varnames": [
+                "ModeSingle",
+                "ModeInstallments"
+            ]
+        },
+        "github_com_oginoino_toca_toca-financial_internal_domain_sale_billing_plan_draft.Draft": {
+            "type": "object",
+            "properties": {
+                "composite": {
+                    "$ref": "#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_sale_billing_plan.CompositeInput"
+                },
+                "consumed_at": {
+                    "type": "string"
+                },
+                "created_at": {
+                    "type": "string"
+                },
+                "created_by": {
+                    "type": "string"
+                },
+                "deal_id": {
+                    "type": "string"
+                },
+                "down_payment_cents": {
+                    "type": "integer"
+                },
+                "first_due_date": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "installment_amount_cents": {
+                    "type": "integer"
+                },
+                "installment_count": {
+                    "type": "integer"
+                },
+                "mode": {
+                    "$ref": "#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_sale_billing_plan.Mode"
+                },
+                "recurrence_interval_days": {
+                    "type": "integer"
+                },
+                "tenant_id": {
+                    "type": "string"
+                },
+                "total_amount_cents": {
+                    "type": "integer"
+                },
+                "updated_at": {
+                    "type": "string"
+                }
+            }
+        },
+        "github_com_oginoino_toca_toca-financial_internal_domain_tenant_financial_settings.Settings": {
+            "type": "object",
+            "properties": {
+                "admin_fee_pct": {
+                    "description": "AdminFeePct é o % do aluguel bruto retido pela imobiliária como\ntaxa de administração antes do repasse ao proprietário.\nConsumido pelo TransferChargeHook.EnsureMonthlyForChargePaid\n(RENT e SALE). Default DefaultAdminFeePct (10%).",
+                    "type": "number"
+                },
+                "default_commission_pct_rent": {
+                    "type": "number"
+                },
+                "default_commission_pct_sale": {
+                    "type": "number"
+                },
+                "default_currency": {
+                    "type": "string"
+                },
+                "default_due_day": {
+                    "type": "integer"
+                },
+                "default_late_fee_pct": {
+                    "type": "number"
+                },
+                "default_monthly_interest_pct": {
+                    "type": "number"
+                },
+                "payout_proof_required": {
+                    "type": "boolean"
+                },
+                "tenant_id": {
+                    "type": "string"
+                },
+                "updated_at": {
+                    "type": "string"
+                },
+                "updated_by": {
+                    "type": "string"
+                }
+            }
+        },
         "github_com_oginoino_toca_toca-financial_internal_domain_transfer.Deduction": {
             "type": "object",
             "properties": {
@@ -3331,6 +6586,27 @@
                 }
             }
         },
+        "github_com_oginoino_toca_toca-financial_internal_domain_transfer.HistoryEntry": {
+            "type": "object",
+            "properties": {
+                "action": {
+                    "description": "\"created\" | \"approved\" | \"processed\" | \"cancelled\"",
+                    "type": "string"
+                },
+                "actor": {
+                    "type": "string"
+                },
+                "actor_label": {
+                    "type": "string"
+                },
+                "at": {
+                    "type": "string"
+                },
+                "note": {
+                    "type": "string"
+                }
+            }
+        },
         "github_com_oginoino_toca_toca-financial_internal_domain_transfer.OwnerTransfer": {
             "type": "object",
             "properties": {
@@ -3339,6 +6615,12 @@
                 },
                 "admin_fee_percent": {
                     "type": "number"
+                },
+                "approved_at": {
+                    "type": "string"
+                },
+                "approved_by": {
+                    "type": "string"
                 },
                 "bank_account": {
                     "type": "string"
@@ -3357,6 +6639,13 @@
                 },
                 "gross_rent": {
                     "type": "number"
+                },
+                "history": {
+                    "description": "History is the append-only audit trail of state transitions\n(created → approved → processed) plus any future cancel/reopen. UI\nsurfaces this on the repasse detail so operators can see who did what\nand when.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_transfer.HistoryEntry"
+                    }
                 },
                 "id": {
                     "type": "string"
@@ -3377,6 +6666,9 @@
                     "type": "string"
                 },
                 "processed_at": {
+                    "type": "string"
+                },
+                "processed_by": {
                     "type": "string"
                 },
                 "property_id": {
@@ -3411,7 +6703,153 @@
                 "StatusCancelled"
             ]
         },
-        "github_com_oginoino_toca_toca-financial_internal_service.DelinquencyDashboard": {
+        "github_com_oginoino_toca_toca-financial_internal_domain_withdrawal.HistoryEntry": {
+            "type": "object",
+            "properties": {
+                "action": {
+                    "type": "string"
+                },
+                "actor": {
+                    "type": "string"
+                },
+                "at": {
+                    "type": "string"
+                },
+                "note": {
+                    "type": "string"
+                }
+            }
+        },
+        "github_com_oginoino_toca_toca-financial_internal_domain_withdrawal.Status": {
+            "type": "string",
+            "enum": [
+                "PENDING",
+                "APPROVED",
+                "COMPLETE",
+                "FAILED",
+                "CANCELLED"
+            ],
+            "x-enum-comments": {
+                "StatusApproved": "approved, awaiting manual settlement",
+                "StatusCancelled": "cancelled before settlement",
+                "StatusComplete": "operator settled it off-platform",
+                "StatusFailed": "settlement attempt failed (rare)",
+                "StatusPending": "requested, awaiting approval"
+            },
+            "x-enum-descriptions": [
+                "requested, awaiting approval",
+                "approved, awaiting manual settlement",
+                "operator settled it off-platform",
+                "settlement attempt failed (rare)",
+                "cancelled before settlement"
+            ],
+            "x-enum-varnames": [
+                "StatusPending",
+                "StatusApproved",
+                "StatusComplete",
+                "StatusFailed",
+                "StatusCancelled"
+            ]
+        },
+        "github_com_oginoino_toca_toca-financial_internal_domain_withdrawal.Withdrawal": {
+            "type": "object",
+            "properties": {
+                "amount_cents": {
+                    "type": "integer"
+                },
+                "approved_at": {
+                    "type": "string"
+                },
+                "approved_by": {
+                    "type": "string"
+                },
+                "created_at": {
+                    "type": "string"
+                },
+                "description": {
+                    "type": "string"
+                },
+                "external_id": {
+                    "description": "ExternalID is generated at request time and doubles as the manual\nsettlement reference an operator can overwrite (e.g. the PIX/TED\nend-to-end id) when marking the withdrawal processed.",
+                    "type": "string"
+                },
+                "history": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_withdrawal.HistoryEntry"
+                    }
+                },
+                "id": {
+                    "type": "string"
+                },
+                "last_error": {
+                    "type": "string"
+                },
+                "platform_fee_cents": {
+                    "type": "integer"
+                },
+                "receipt_url": {
+                    "description": "ReceiptURL holds the operator-supplied proof of the off-platform\ntransfer (comprovante PIX/TED).",
+                    "type": "string"
+                },
+                "requested_by": {
+                    "type": "string"
+                },
+                "settled_at": {
+                    "type": "string"
+                },
+                "status": {
+                    "$ref": "#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_withdrawal.Status"
+                },
+                "tenant_id": {
+                    "type": "string"
+                },
+                "updated_at": {
+                    "type": "string"
+                }
+            }
+        },
+        "github_com_oginoino_toca_toca-financial_internal_services.ChargePreview": {
+            "type": "object",
+            "properties": {
+                "amount_cents": {
+                    "type": "integer"
+                },
+                "description": {
+                    "type": "string"
+                },
+                "due_date": {
+                    "type": "string"
+                },
+                "reference_month": {
+                    "type": "string"
+                },
+                "source_event_id": {
+                    "type": "string"
+                },
+                "type": {
+                    "type": "string"
+                }
+            }
+        },
+        "github_com_oginoino_toca_toca-financial_internal_services.CommissionPreview": {
+            "type": "object",
+            "properties": {
+                "amount_cents": {
+                    "type": "integer"
+                },
+                "broker_id": {
+                    "type": "string"
+                },
+                "percentage": {
+                    "type": "number"
+                },
+                "role": {
+                    "type": "string"
+                }
+            }
+        },
+        "github_com_oginoino_toca_toca-financial_internal_services.DelinquencyDashboard": {
             "type": "object",
             "properties": {
                 "aging_report": {
@@ -3428,7 +6866,124 @@
                 }
             }
         },
-        "github_com_oginoino_toca_toca-financial_internal_service.ProcessResult": {
+        "github_com_oginoino_toca_toca-financial_internal_services.FinancialPreviewDTO": {
+            "type": "object",
+            "properties": {
+                "charges": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/github_com_oginoino_toca_toca-financial_internal_services.ChargePreview"
+                    }
+                },
+                "commissions": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/github_com_oginoino_toca_toca-financial_internal_services.CommissionPreview"
+                    }
+                },
+                "contract_id": {
+                    "type": "string"
+                },
+                "deal_id": {
+                    "type": "string"
+                },
+                "deal_type": {
+                    "type": "string"
+                },
+                "gateway_disabled": {
+                    "type": "boolean"
+                },
+                "notes": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "total_charges_cents": {
+                    "type": "integer"
+                },
+                "total_commission_cents": {
+                    "type": "integer"
+                },
+                "total_transfers_cents": {
+                    "type": "integer"
+                },
+                "transfers": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/github_com_oginoino_toca_toca-financial_internal_services.TransferPreview"
+                    }
+                }
+            }
+        },
+        "github_com_oginoino_toca_toca-financial_internal_services.MonthlyStatement": {
+            "type": "object",
+            "properties": {
+                "admin_fee_amount": {
+                    "type": "number"
+                },
+                "generated_at": {
+                    "type": "string"
+                },
+                "gross_rent": {
+                    "type": "number"
+                },
+                "maintenance_deductions": {
+                    "type": "number"
+                },
+                "month": {
+                    "type": "integer"
+                },
+                "net_amount": {
+                    "type": "number"
+                },
+                "other_deductions": {
+                    "type": "number"
+                },
+                "owner_lead_id": {
+                    "type": "string"
+                },
+                "reference_month": {
+                    "type": "string"
+                },
+                "tenant_id": {
+                    "type": "string"
+                },
+                "transfers": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_transfer.OwnerTransfer"
+                    }
+                },
+                "year": {
+                    "type": "integer"
+                }
+            }
+        },
+        "github_com_oginoino_toca_toca-financial_internal_services.NotifyResult": {
+            "type": "object",
+            "properties": {
+                "channels_sent": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "charge_id": {
+                    "type": "string"
+                },
+                "recipient": {
+                    "type": "string"
+                },
+                "skipped": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
+        "github_com_oginoino_toca_toca-financial_internal_services.ProcessResult": {
             "type": "object",
             "properties": {
                 "charges_marked_overdue": {
@@ -3448,7 +7003,47 @@
                 }
             }
         },
-        "internal_api_handlers.AddActionRequest": {
+        "github_com_oginoino_toca_toca-financial_internal_services.TransferPreview": {
+            "type": "object",
+            "properties": {
+                "admin_fee_cents": {
+                    "type": "integer"
+                },
+                "admin_fee_pct": {
+                    "type": "number"
+                },
+                "gross_cents": {
+                    "type": "integer"
+                },
+                "net_cents": {
+                    "type": "integer"
+                },
+                "reference_month": {
+                    "type": "string"
+                }
+            }
+        },
+        "internal_handlers.ActivateGuaranteeRequest": {
+            "type": "object",
+            "required": [
+                "amount",
+                "type"
+            ],
+            "properties": {
+                "amount": {
+                    "description": "valor acionado",
+                    "type": "number"
+                },
+                "reason": {
+                    "type": "string"
+                },
+                "type": {
+                    "description": "SEGURO_FIANCA | FIADOR | CAUCAO",
+                    "type": "string"
+                }
+            }
+        },
+        "internal_handlers.AddActionRequest": {
             "type": "object",
             "required": [
                 "description",
@@ -3467,7 +7062,75 @@
                 }
             }
         },
-        "internal_api_handlers.CreateChargeRequest": {
+        "internal_handlers.AddDeductionRequest": {
+            "type": "object",
+            "required": [
+                "kind"
+            ],
+            "properties": {
+                "amount": {
+                    "type": "number"
+                },
+                "description": {
+                    "type": "string"
+                },
+                "kind": {
+                    "type": "string"
+                }
+            }
+        },
+        "internal_handlers.CancelChargeRequest": {
+            "type": "object",
+            "required": [
+                "reason"
+            ],
+            "properties": {
+                "reason": {
+                    "type": "string"
+                }
+            }
+        },
+        "internal_handlers.CommissionCancelRequest": {
+            "type": "object",
+            "properties": {
+                "reason": {
+                    "type": "string"
+                }
+            }
+        },
+        "internal_handlers.CommissionPayRequest": {
+            "type": "object",
+            "properties": {
+                "note": {
+                    "type": "string"
+                },
+                "proof_url": {
+                    "type": "string"
+                }
+            }
+        },
+        "internal_handlers.CommissionSplitInput": {
+            "type": "object",
+            "required": [
+                "amount",
+                "broker_id"
+            ],
+            "properties": {
+                "amount": {
+                    "type": "number"
+                },
+                "broker_id": {
+                    "type": "string"
+                },
+                "percentage": {
+                    "type": "number"
+                },
+                "role": {
+                    "type": "string"
+                }
+            }
+        },
+        "internal_handlers.CreateChargeRequest": {
             "type": "object",
             "required": [
                 "amount",
@@ -3487,11 +7150,28 @@
                 "contract_id": {
                     "type": "string"
                 },
+                "deal_id": {
+                    "type": "string"
+                },
                 "description": {
                     "type": "string"
                 },
+                "discount": {
+                    "description": "Discount is an optional reduction applied to the total\n(TotalAmount = Amount + LateFee + Interest - Discount).",
+                    "type": "number"
+                },
                 "due_date": {
                     "type": "string"
+                },
+                "lead_id": {
+                    "type": "string"
+                },
+                "line_items": {
+                    "description": "LineItems is the optional composition breakdown (\"valores inclusos\nna cobrança\": aluguel, condomínio, IPTU, utilidades). When present,\nAmount is derived from their sum (Σ items == Amount, enforced by\ncharge.ValidateLineItems).",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_charge.LineItem"
+                    }
                 },
                 "owner_id": {
                     "type": "string"
@@ -3510,7 +7190,7 @@
                 }
             }
         },
-        "internal_api_handlers.CreateCollectionRequest": {
+        "internal_handlers.CreateCollectionRequest": {
             "type": "object",
             "required": [
                 "charge_ids",
@@ -3544,7 +7224,29 @@
                 }
             }
         },
-        "internal_api_handlers.CreateCommissionRequest": {
+        "internal_handlers.CreateCommissionBatchRequest": {
+            "type": "object",
+            "required": [
+                "deal_id",
+                "splits"
+            ],
+            "properties": {
+                "contract_id": {
+                    "type": "string"
+                },
+                "deal_id": {
+                    "type": "string"
+                },
+                "splits": {
+                    "type": "array",
+                    "minItems": 1,
+                    "items": {
+                        "$ref": "#/definitions/internal_handlers.CommissionSplitInput"
+                    }
+                }
+            }
+        },
+        "internal_handlers.CreateCommissionRequest": {
             "type": "object",
             "required": [
                 "amount",
@@ -3563,7 +7265,7 @@
                 }
             }
         },
-        "internal_api_handlers.CreateInvoiceRequest": {
+        "internal_handlers.CreateInvoiceRequest": {
             "type": "object",
             "required": [
                 "amount",
@@ -3590,7 +7292,7 @@
                 }
             }
         },
-        "internal_api_handlers.CreateTransferRequest": {
+        "internal_handlers.CreateTransferRequest": {
             "type": "object",
             "required": [
                 "admin_fee_percent",
@@ -3636,7 +7338,25 @@
                 }
             }
         },
-        "internal_api_handlers.GenerateDimobRequest": {
+        "internal_handlers.GenerateDimobRequest": {
+            "type": "object",
+            "required": [
+                "year"
+            ],
+            "properties": {
+                "company_cnpj": {
+                    "description": "CompanyCNPJ / CompanyName identificam a declarante (a imobiliária)\nno registro R01 do TXT da DIMOB (#418). Opcionais no binding para\nnão quebrar callers atuais, mas necessários para baixar o arquivo —\nsem CNPJ, GET /fiscal/dimob/{year}/file responde 400.",
+                    "type": "string"
+                },
+                "company_name": {
+                    "type": "string"
+                },
+                "year": {
+                    "type": "integer"
+                }
+            }
+        },
+        "internal_handlers.GenerateInformesRequest": {
             "type": "object",
             "required": [
                 "year"
@@ -3647,18 +7367,7 @@
                 }
             }
         },
-        "internal_api_handlers.GenerateInformesRequest": {
-            "type": "object",
-            "required": [
-                "year"
-            ],
-            "properties": {
-                "year": {
-                    "type": "integer"
-                }
-            }
-        },
-        "internal_api_handlers.IssueNfseRequest": {
+        "internal_handlers.IssueNfseRequest": {
             "type": "object",
             "required": [
                 "amount",
@@ -3681,7 +7390,49 @@
                 }
             }
         },
-        "internal_api_handlers.PayChargeRequest": {
+        "internal_handlers.JudicialProcessRequest": {
+            "type": "object",
+            "required": [
+                "case_number",
+                "court"
+            ],
+            "properties": {
+                "case_number": {
+                    "description": "número CNJ",
+                    "type": "string"
+                },
+                "claim_value": {
+                    "type": "number"
+                },
+                "court": {
+                    "description": "vara / comarca",
+                    "type": "string"
+                },
+                "lawyer_email": {
+                    "type": "string"
+                },
+                "lawyer_name": {
+                    "type": "string"
+                },
+                "lawyer_oab": {
+                    "type": "string"
+                },
+                "lawyer_phone": {
+                    "type": "string"
+                },
+                "next_hearing": {
+                    "type": "string"
+                },
+                "notes": {
+                    "type": "string"
+                },
+                "status": {
+                    "description": "vazio → EM_TRAMITE",
+                    "type": "string"
+                }
+            }
+        },
+        "internal_handlers.PayChargeRequest": {
             "type": "object",
             "required": [
                 "paid_amount",
@@ -3696,7 +7447,90 @@
                 }
             }
         },
-        "internal_api_handlers.UpdateChargeRequest": {
+        "internal_handlers.ProofUploadResponse": {
+            "type": "object",
+            "properties": {
+                "expires_at": {
+                    "type": "string"
+                },
+                "filename": {
+                    "type": "string"
+                },
+                "size_bytes": {
+                    "type": "integer"
+                },
+                "url": {
+                    "type": "string"
+                }
+            }
+        },
+        "internal_handlers.ReconcileManualRequest": {
+            "type": "object",
+            "required": [
+                "paid_amount",
+                "paid_at",
+                "payment_method"
+            ],
+            "properties": {
+                "note": {
+                    "type": "string"
+                },
+                "paid_amount": {
+                    "type": "number"
+                },
+                "paid_at": {
+                    "type": "string"
+                },
+                "payment_method": {
+                    "type": "string"
+                },
+                "proof_url": {
+                    "type": "string"
+                }
+            }
+        },
+        "internal_handlers.RequestWithdrawalRequest": {
+            "type": "object",
+            "required": [
+                "amount_cents"
+            ],
+            "properties": {
+                "amount_cents": {
+                    "type": "integer"
+                },
+                "description": {
+                    "type": "string"
+                }
+            }
+        },
+        "internal_handlers.RuleDTO": {
+            "type": "object",
+            "required": [
+                "role"
+            ],
+            "properties": {
+                "default_percentage": {
+                    "type": "number",
+                    "maximum": 100,
+                    "minimum": 0
+                },
+                "role": {
+                    "type": "string"
+                }
+            }
+        },
+        "internal_handlers.SettleWithdrawalRequest": {
+            "type": "object",
+            "properties": {
+                "external_ref": {
+                    "type": "string"
+                },
+                "proof_url": {
+                    "type": "string"
+                }
+            }
+        },
+        "internal_handlers.UpdateChargeRequest": {
             "type": "object",
             "properties": {
                 "amount": {
@@ -3725,7 +7559,7 @@
                 }
             }
         },
-        "internal_api_handlers.UpdateCollectionRequest": {
+        "internal_handlers.UpdateCollectionRequest": {
             "type": "object",
             "properties": {
                 "days_overdue": {
@@ -3748,6 +7582,122 @@
                 },
                 "total_debt": {
                     "type": "number"
+                }
+            }
+        },
+        "internal_handlers.UpdateCommissionRulesRequest": {
+            "type": "object",
+            "required": [
+                "rules"
+            ],
+            "properties": {
+                "rules": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/internal_handlers.RuleDTO"
+                    }
+                }
+            }
+        },
+        "internal_handlers.UpdateGuaranteeStatusRequest": {
+            "type": "object",
+            "required": [
+                "status"
+            ],
+            "properties": {
+                "insurer_response": {
+                    "type": "string"
+                },
+                "status": {
+                    "description": "REQUESTED|ACCEPTED|REJECTED|PAID|CANCELLED",
+                    "type": "string"
+                }
+            }
+        },
+        "internal_handlers.UpdateTenantFinancialSettingsRequest": {
+            "type": "object",
+            "properties": {
+                "admin_fee_pct": {
+                    "type": "number"
+                },
+                "default_commission_pct_rent": {
+                    "type": "number"
+                },
+                "default_commission_pct_sale": {
+                    "type": "number"
+                },
+                "default_currency": {
+                    "type": "string"
+                },
+                "default_due_day": {
+                    "type": "integer"
+                },
+                "default_late_fee_pct": {
+                    "type": "number"
+                },
+                "default_monthly_interest_pct": {
+                    "type": "number"
+                },
+                "payout_proof_required": {
+                    "type": "boolean"
+                }
+            }
+        },
+        "internal_handlers.UpsertDraftRequest": {
+            "type": "object",
+            "required": [
+                "first_due_date",
+                "installment_count",
+                "mode",
+                "total_amount"
+            ],
+            "properties": {
+                "dacao_amount": {
+                    "type": "number"
+                },
+                "dacao_description": {
+                    "type": "string"
+                },
+                "down_payment_amount": {
+                    "type": "number"
+                },
+                "first_due_date": {
+                    "type": "string"
+                },
+                "installment_amount": {
+                    "type": "number"
+                },
+                "installment_count": {
+                    "type": "integer",
+                    "minimum": 1
+                },
+                "mode": {
+                    "type": "string",
+                    "enum": [
+                        "SINGLE",
+                        "INSTALLMENTS"
+                    ]
+                },
+                "recurrence_interval_days": {
+                    "type": "integer"
+                },
+                "saldo_amount": {
+                    "type": "number"
+                },
+                "saldo_description": {
+                    "type": "string"
+                },
+                "saldo_due_date": {
+                    "type": "string"
+                },
+                "total_amount": {
+                    "type": "number"
+                },
+                "troca_amount": {
+                    "type": "number"
+                },
+                "troca_description": {
+                    "type": "string"
                 }
             }
         },
@@ -3785,6 +7735,9 @@
                     "type": "boolean"
                 }
             }
+        },
+        "valueobjects.Money": {
+            "type": "object"
         }
     },
     "securityDefinitions": {
