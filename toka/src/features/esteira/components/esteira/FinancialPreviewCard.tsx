@@ -62,6 +62,13 @@ export function FinancialPreviewCard({ dealId, contractId }: FinancialPreviewCar
  );
  }
 
+ // The API serializes empty projection lists as null (a nil Go slice marshals
+ // to JSON null), so coalesce every list to [] before reading .length / .map.
+ const charges = data.charges ?? [];
+ const commissions = data.commissions ?? [];
+ const transfers = data.transfers ?? [];
+ const notes = data.notes ?? [];
+
  return (
  <div className="space-y-4">
  {/* Header com totais */}
@@ -75,13 +82,13 @@ export function FinancialPreviewCard({ dealId, contractId }: FinancialPreviewCar
  </div>
  </div>
  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mt-4">
- <SummaryStat icon={Receipt} label="Cobranças" value={fmt(data.total_charges_cents)} count={data.charges.length} />
- <SummaryStat icon={Users} label="Comissões" value={fmt(data.total_commission_cents)} count={data.commissions.length} />
- <SummaryStat icon={TrendingUp} label="Repasses" value={fmt(data.total_transfers_cents)} count={data.transfers?.length ?? 0} />
+ <SummaryStat icon={Receipt} label="Cobranças" value={fmt(data.total_charges_cents)} count={charges.length} />
+ <SummaryStat icon={Users} label="Comissões" value={fmt(data.total_commission_cents)} count={commissions.length} />
+ <SummaryStat icon={TrendingUp} label="Repasses" value={fmt(data.total_transfers_cents)} count={transfers?.length ?? 0} />
  </div>
- {data.notes && data.notes.length > 0 && (
+ {notes && notes.length > 0 && (
  <div className="mt-4 space-y-2">
- {data.notes.map((note, i) => (
+ {notes.map((note, i) => (
  <div key={i} className="flex items-start gap-2 text-xs text-status-warning bg-status-warning-soft border border-status-warning/30 rounded-lg px-3 py-2">
  <AlertCircle className="w-3.5 h-3.5 flex-shrink-0 mt-0.5" />
  <span>{note}</span>
@@ -92,10 +99,10 @@ export function FinancialPreviewCard({ dealId, contractId }: FinancialPreviewCar
  </div>
 
  {/* Charges */}
- {data.charges.length > 0 && (
- <Section icon={Receipt} title={`Cobranças (${data.charges.length})`}>
+ {charges.length > 0 && (
+ <Section icon={Receipt} title={`Cobranças (${charges.length})`}>
  <div className="divide-y divide-border">
- {data.charges.map((c) => (
+ {charges.map((c) => (
  <div key={c.source_event_id} className="flex items-center justify-between gap-3 py-2 px-3 text-sm">
  <div className="min-w-0 flex-1">
  <p className="font-medium text-foreground truncate">{c.description}</p>
@@ -112,10 +119,10 @@ export function FinancialPreviewCard({ dealId, contractId }: FinancialPreviewCar
  )}
 
  {/* Commissions */}
- {data.commissions.length > 0 && (
- <Section icon={Users} title={`Comissões (${data.commissions.length})`}>
+ {commissions.length > 0 && (
+ <Section icon={Users} title={`Comissões (${commissions.length})`}>
  <div className="divide-y divide-border">
- {data.commissions.map((c, i) => (
+ {commissions.map((c, i) => (
  <div key={`${c.broker_id || "broker"}-${i}`} className="flex items-center justify-between gap-3 py-2 px-3 text-sm">
  <div className="min-w-0 flex-1">
  <p className="font-medium text-foreground">{c.role || c.broker_id || "Broker"}</p>
@@ -129,10 +136,10 @@ export function FinancialPreviewCard({ dealId, contractId }: FinancialPreviewCar
  )}
 
  {/* Transfers (RENT) */}
- {data.transfers && data.transfers.length > 0 && (
- <Section icon={TrendingUp} title={`Repasses mensais ao proprietário (${data.transfers.length})`}>
+ {transfers && transfers.length > 0 && (
+ <Section icon={TrendingUp} title={`Repasses mensais ao proprietário (${transfers.length})`}>
  <div className="divide-y divide-border">
- {data.transfers.slice(0, 6).map((t) => (
+ {transfers.slice(0, 6).map((t) => (
  <div key={t.reference_month} className="flex items-center justify-between gap-3 py-2 px-3 text-sm">
  <div className="min-w-0 flex-1">
  <p className="font-medium text-foreground">Mês {t.reference_month}</p>
@@ -143,9 +150,9 @@ export function FinancialPreviewCard({ dealId, contractId }: FinancialPreviewCar
  <span className="font-bold text-status-ok whitespace-nowrap">{fmt(t.net_cents)}</span>
  </div>
  ))}
- {data.transfers.length > 6 && (
+ {transfers.length > 6 && (
  <p className="text-xs text-muted-foreground px-3 py-2">
- + {data.transfers.length - 6} repasses adicionais até o fim do contrato.
+ + {transfers.length - 6} repasses adicionais até o fim do contrato.
  </p>
  )}
  </div>
