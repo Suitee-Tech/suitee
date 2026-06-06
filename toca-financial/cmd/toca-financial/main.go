@@ -290,7 +290,7 @@ func main() {
 	r := handlers.SetupRouter(cfg, pgDB, eventBus, delinquencyService)
 	r.Use(pkgmw.RequestID())
 	r.Use(tracing.Middleware("toca-financial"))
-	r.Use(pkgmw.RequestTimeout(0))
+	r.Use(pkgmw.RequestTimeout(60 * time.Second))
 	if rb != nil {
 		events.RegisterDLQAdminRoutes(r, rb)
 	}
@@ -307,8 +307,12 @@ func main() {
 
 	// Start Server
 	srv := &http.Server{
-		Addr:    ":" + cfg.Port,
-		Handler: r,
+		Addr:              ":" + cfg.Port,
+		Handler:           r,
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       90 * time.Second,
+		WriteTimeout:      90 * time.Second,
+		IdleTimeout:       90 * time.Second,
 	}
 
 	go func() {

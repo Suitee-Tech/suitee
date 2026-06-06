@@ -3,6 +3,7 @@ package handlers
 import (
 	"net/http"
 	"os"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/oginoino/toca/pkg/auth"
@@ -12,6 +13,7 @@ import (
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/logger"
 	"github.com/oginoino/toca/pkg/metrics"
+	pkgmw "github.com/oginoino/toca/pkg/middleware"
 	"github.com/oginoino/toca/pkg/storage"
 	"github.com/oginoino/toca/pkg/validation"
 	_ "github.com/oginoino/toca/toca-financial/docs"
@@ -223,6 +225,7 @@ func SetupRouter(
 
 	internalFinancial := v1.Group("/financial/internal")
 	internalFinancial.Use(auth.RequireInternalKey())
+	internalFinancial.Use(pkgmw.RequestTimeout(15 * time.Second))
 	{
 		internalFinancial.GET("/deals/:id/charges", chargeHandler.ListInternalCharges)
 	}
@@ -234,51 +237,58 @@ func SetupRouter(
 	// flow (account_id → leads → rentals).
 	clientPortal := v1.Group("/client-portal")
 	clientPortal.Use(auth.InternalOrMiddleware(auth.Config{SupabaseJWKSURL: cfg.JWT.SupabaseJWKSURL}), auth.RequireFunctionalRole("cliente"))
+
+	clientPortalFast := clientPortal.Group("")
+	clientPortalFast.Use(pkgmw.RequestTimeout(15 * time.Second))
 	{
-		clientPortal.GET("/rentals", portalRentalHandler.ListMine)
+		clientPortalFast.GET("/rentals", portalRentalHandler.ListMine)
 
 		// Portal owner — repasses próprios (gate por account_id).
 		// LGPD: cada handler valida que o transfer pertence a um lead
 		// do account do caller antes de retornar dados/PDF.
-		clientPortal.GET("/transfers", portalTransferHandler.ListMine)
-		clientPortal.GET("/transfers/:id", portalTransferHandler.GetMine)
-		clientPortal.GET("/transfers/:id/receipt", portalTransferHandler.ReceiptMine)
+		clientPortalFast.GET("/transfers", portalTransferHandler.ListMine)
+		clientPortalFast.GET("/transfers/:id", portalTransferHandler.GetMine)
 
 		// Portal charges (#460) — tenant/owner consultam charges das próprias
 		// locações. Filtragem por leads do account_id evita vazamento.
-		clientPortal.GET("/charges", portalChargeHandler.ListMine)
-		clientPortal.GET("/charges/:id", portalChargeHandler.GetMine)
+		clientPortalFast.GET("/charges", portalChargeHandler.ListMine)
+		clientPortalFast.GET("/charges/:id", portalChargeHandler.GetMine)
 
 		// Portal informes (#419/#459) — owner consulta e baixa o próprio
 		// Informe de Rendimentos (declaração para IR).
-		clientPortal.GET("/informes", portalInformeHandler.ListMine)
-		clientPortal.GET("/informes/:id/pdf", portalInformeHandler.DownloadMine)
+		clientPortalFast.GET("/informes", portalInformeHandler.ListMine)
 
 		// Phase 6 — demonstrativo mensal portal (proprietário consulta o
 		// próprio mês). LGPD guard interno via crossRepo.LeadIDsForAccount.
-		clientPortal.GET("/owner-statements", ownerStatementHandler.GetMine)
+		clientPortalFast.GET("/owner-statements", ownerStatementHandler.GetMine)
+	}
 
-		// Phase 6 — recibo no portal. Reuso do handler admin com
-		// guard de account_id via portalChargeHandler.
-		clientPortal.GET("/charges/:id/receipt", portalChargeHandler.GetReceiptMine)
+	clientPortalSlow := clientPortal.Group("")
+	clientPortalSlow.Use(pkgmw.RequestTimeout(60 * time.Second))
+	{
+		clientPortalSlow.GET("/transfers/:id/receipt", portalTransferHandler.ReceiptMine)
+		clientPortalSlow.GET("/informes/:id/pdf", portalInformeHandler.DownloadMine)
+		clientPortalSlow.GET("/charges/:id/receipt", portalChargeHandler.GetReceiptMine)
 	}
 
 	secured := v1.Group("")
 	secured.Use(auth.InternalOrMiddleware(auth.Config{SupabaseJWKSURL: cfg.JWT.SupabaseJWKSURL}), auth.RejectFunctionalRole("cliente"))
 
+	securedFast := secured.Group("")
+	securedFast.Use(pkgmw.RequestTimeout(15 * time.Second))
+
 	// Financial preview — projeção do ciclo financeiro (charges +
 	// commissions + transfers) sem persistir nada. Alimenta a aba
 	// "Financeiro (Prévia)" da esteira antes do contract.signed.
-	financialPreview := secured.Group("/financial-preview")
+	financialPreview := securedFast.Group("/financial-preview")
 	{
 		financialPreview.GET("/deals/:id", auth.RequirePermission(permissionProvider, "finance:read"), financialPreviewHandler.PreviewByDeal)
 		financialPreview.GET("/contracts/:id", auth.RequirePermission(permissionProvider, "finance:read"), financialPreviewHandler.PreviewByContract)
 	}
 
-	commissions := secured.Group("/commissions")
+	commissions := securedFast.Group("/commissions")
 	{
 		commissions.POST("", auth.RequirePermission(permissionProvider, "finance:write"), commHandler.Create)
-		commissions.POST("/batch", auth.RequirePermission(permissionProvider, "finance:write"), commHandler.CreateBatch)
 		commissions.GET("", auth.RequirePermission(permissionProvider, "finance:read"), commHandler.List)
 		commissions.GET("/:id", auth.RequirePermission(permissionProvider, "finance:read"), commHandler.GetByID)
 		// Phase 6 — fluxo CRUD completo de commission
@@ -291,15 +301,21 @@ func SetupRouter(
 		commissions.DELETE("/:id/deductions/:index", auth.RequirePermission(permissionProvider, "finance:write"), commHandler.RemoveDeduction)
 	}
 
+	commissionsBatch := secured.Group("/commissions")
+	commissionsBatch.Use(pkgmw.RequestTimeout(60 * time.Second))
+	{
+		commissionsBatch.POST("/batch", auth.RequirePermission(permissionProvider, "finance:write"), commHandler.CreateBatch)
+	}
+
 	// Phase 6 — tenant financial settings (defaults aplicados em runtime)
-	financialSettings := secured.Group("/financial-settings")
+	financialSettings := securedFast.Group("/financial-settings")
 	{
 		financialSettings.GET("", auth.RequirePermission(permissionProvider, "finance:read"), tenantSettingsHandler.Get)
 		financialSettings.PUT("", auth.RequirePermission(permissionProvider, "finance:write"), tenantSettingsHandler.Update)
 	}
 
 	// Phase 6 — tabela de comissão por role (substitui hardcoded 30/20/50)
-	commissionRules := secured.Group("/commission-rules")
+	commissionRules := securedFast.Group("/commission-rules")
 	{
 		commissionRules.GET("", auth.RequirePermission(permissionProvider, "finance:read"), commissionRulesHandler.Get)
 		commissionRules.PUT("", auth.RequirePermission(permissionProvider, "finance:write"), commissionRulesHandler.Update)
@@ -312,7 +328,7 @@ func SetupRouter(
 	}
 
 	// Phase 6 — demonstrativo mensal do proprietário (admin scope)
-	ownerStatements := secured.Group("/owner-statements")
+	ownerStatements := securedFast.Group("/owner-statements")
 	{
 		ownerStatements.GET("/:ownerLeadId", auth.RequirePermission(permissionProvider, "finance:read"), ownerStatementHandler.GetAdmin)
 	}
@@ -326,7 +342,7 @@ func SetupRouter(
 		reports.GET("/financial/kpis", auth.RequirePermission(permissionProvider, "finance:read"), financialReportHandler.KPIs)
 	}
 
-	invoices := secured.Group("/invoices")
+	invoices := securedFast.Group("/invoices")
 	{
 		invoices.POST("", auth.RequirePermission(permissionProvider, "finance:write"), invHandler.Create)
 		invoices.GET("", auth.RequirePermission(permissionProvider, "finance:read"), invHandler.List)
@@ -334,7 +350,7 @@ func SetupRouter(
 		invoices.POST("/:id/pay", auth.RequirePermission(permissionProvider, "finance:write"), invHandler.Pay)
 	}
 
-	transactions := secured.Group("/transactions")
+	transactions := securedFast.Group("/transactions")
 	{
 		transactions.POST("", auth.RequirePermission(permissionProvider, "finance:write"), txHandler.Create)
 		transactions.GET("", auth.RequirePermission(permissionProvider, "finance:read"), txHandler.List)
@@ -343,7 +359,7 @@ func SetupRouter(
 		transactions.DELETE("/:id", auth.RequirePermission(permissionProvider, "finance:delete"), txHandler.Delete)
 	}
 
-	charges := secured.Group("/charges")
+	charges := securedFast.Group("/charges")
 	{
 		charges.POST("", auth.RequirePermission(permissionProvider, "charges:write"), chargeHandler.Create)
 		charges.GET("", auth.RequirePermission(permissionProvider, "charges:read"), chargeHandler.List)
@@ -352,28 +368,32 @@ func SetupRouter(
 		charges.PUT("/:id", auth.RequirePermission(permissionProvider, "charges:write"), chargeHandler.Update)
 		charges.POST("/:id/pay", auth.RequirePermission(permissionProvider, "charges:write"), chargeHandler.Pay)
 		charges.POST("/:id/notify", auth.RequirePermission(permissionProvider, "charges:write"), chargeHandler.Notify)
-		// Phase 6 — receipt PDF, reconciliação manual
-		charges.GET("/:id/receipt", auth.RequirePermission(permissionProvider, "charges:read"), chargeHandler.GetReceipt)
 		charges.POST("/:id/reconcile-manual", auth.RequirePermission(permissionProvider, "finance:write"), chargeHandler.ReconcileManual)
 		charges.POST("/:id/cancel", auth.RequirePermission(permissionProvider, "finance:write"), chargeHandler.CancelCharge)
 	}
 
+	chargesReceipt := secured.Group("/charges")
+	chargesReceipt.Use(pkgmw.RequestTimeout(60 * time.Second))
+	{
+		chargesReceipt.GET("/:id/receipt", auth.RequirePermission(permissionProvider, "charges:read"), chargeHandler.GetReceipt)
+	}
+
 	// FASE 4 (integração total) — security-deposit acerto. The front office
 	// rescisão modal queries this endpoint to pre-fill devolução vs. dedução.
-	contractsRoutes := secured.Group("/contracts")
+	contractsRoutes := securedFast.Group("/contracts")
 	{
 		contractsRoutes.GET("/:id/security-deposit-balance", auth.RequirePermission(permissionProvider, "charges:read"), chargeHandler.SecurityDepositBalance)
 	}
 
 	// Phase 4 admin rental endpoints. Reuses existing `rentals:read` /
 	// `rentals:write` permissions defined in pkg/auth/permission_catalog.go.
-	rentals := secured.Group("/rentals")
+	rentals := securedFast.Group("/rentals")
 	{
 		rentals.GET("", auth.RequirePermission(permissionProvider, "rentals:read"), rentalHandler.List)
 		rentals.GET("/:id", auth.RequirePermission(permissionProvider, "rentals:read"), rentalHandler.GetByID)
 	}
 
-	utilityAccounts := secured.Group("/utility-accounts")
+	utilityAccounts := securedFast.Group("/utility-accounts")
 	{
 		utilityAccounts.POST("", auth.RequirePermission(permissionProvider, "charges:write"), utilityAccountHandler.Create)
 		utilityAccounts.GET("", auth.RequirePermission(permissionProvider, "charges:read"), utilityAccountHandler.List)
@@ -387,7 +407,7 @@ func SetupRouter(
 	}
 
 	// Sale billing plan + payout orders — end-to-end billing feature.
-	saleBillingPlans := secured.Group("/sale-billing-plans")
+	saleBillingPlans := securedFast.Group("/sale-billing-plans")
 	{
 		saleBillingPlans.POST("/contracts/:id", auth.RequirePermission(permissionProvider, "charges:write"), saleBillingPlanHandler.Create)
 		saleBillingPlans.GET("/contracts/:id", auth.RequirePermission(permissionProvider, "charges:read"), saleBillingPlanHandler.GetByContract)
@@ -397,7 +417,7 @@ func SetupRouter(
 		saleBillingPlans.GET("/drafts/deals/:id", auth.RequirePermission(permissionProvider, "charges:read"), saleBillingPlanHandler.GetDraft)
 	}
 
-	payoutOrders := secured.Group("/payout-orders")
+	payoutOrders := securedFast.Group("/payout-orders")
 	{
 		payoutOrders.GET("", auth.RequirePermission(permissionProvider, "finance:read"), payoutOrderHandler.List)
 		payoutOrders.GET("/:id", auth.RequirePermission(permissionProvider, "finance:read"), payoutOrderHandler.GetByID)
@@ -410,7 +430,7 @@ func SetupRouter(
 		payoutOrders.POST("/charges/:id/recompute", auth.RequirePermission(permissionProvider, "finance:approve_transfer"), payoutOrderHandler.RecomputeForCharge)
 	}
 
-	reminderRules := secured.Group("/reminder-rules")
+	reminderRules := securedFast.Group("/reminder-rules")
 	{
 		reminderRules.POST("", auth.RequirePermission(permissionProvider, "charges:write"), reminderRuleHandler.Create)
 		reminderRules.GET("", auth.RequirePermission(permissionProvider, "charges:read"), reminderRuleHandler.List)
@@ -420,7 +440,7 @@ func SetupRouter(
 		reminderRules.POST("/run-now", auth.RequirePermission(permissionProvider, "charges:write"), reminderRuleHandler.RunNow)
 	}
 
-	rentalChargeConfigs := secured.Group("/rental-charge-configs")
+	rentalChargeConfigs := securedFast.Group("/rental-charge-configs")
 	{
 		rentalChargeConfigs.POST("", auth.RequirePermission(permissionProvider, "charges:write"), rentalConfigHandler.Create)
 		rentalChargeConfigs.GET("/by-contract/:contract_id", auth.RequirePermission(permissionProvider, "charges:read"), rentalConfigHandler.GetByContractID)
@@ -430,19 +450,24 @@ func SetupRouter(
 		rentalChargeConfigs.POST("/:id/bundled-items", auth.RequirePermission(permissionProvider, "charges:write"), rentalConfigHandler.UpdateBundledItems)
 	}
 
-	transfers := secured.Group("/transfers")
+	transfers := securedFast.Group("/transfers")
 	{
 		transfers.POST("", auth.RequirePermission(permissionProvider, "finance:write"), transferHandler.Create)
 		transfers.GET("", auth.RequirePermission(permissionProvider, "finance:read"), transferHandler.List)
 		transfers.GET("/:id", auth.RequirePermission(permissionProvider, "finance:read"), transferHandler.GetByID)
 		transfers.POST("/:id/approve", auth.RequirePermission(permissionProvider, "finance:approve_transfer"), transferHandler.Approve)
 		transfers.POST("/:id/process", auth.RequirePermission(permissionProvider, "finance:approve_transfer"), transferHandler.Process)
-		transfers.GET("/:id/receipt", auth.RequirePermission(permissionProvider, "finance:read"), transferHandler.Receipt)
+	}
+
+	transfersReceipt := secured.Group("/transfers")
+	transfersReceipt.Use(pkgmw.RequestTimeout(60 * time.Second))
+	{
+		transfersReceipt.GET("/:id/receipt", auth.RequirePermission(permissionProvider, "finance:read"), transferHandler.Receipt)
 	}
 
 	// Agency withdrawals ("saque da imobiliária"). Money movement, so approve
 	// and submit reuse the high-trust finance:approve_transfer permission.
-	withdrawals := secured.Group("/withdrawals")
+	withdrawals := securedFast.Group("/withdrawals")
 	{
 		withdrawals.POST("", auth.RequirePermission(permissionProvider, "finance:write"), withdrawalHandler.Request)
 		withdrawals.GET("", auth.RequirePermission(permissionProvider, "finance:read"), withdrawalHandler.List)
@@ -452,7 +477,7 @@ func SetupRouter(
 		withdrawals.POST("/:id/cancel", auth.RequirePermission(permissionProvider, "finance:write"), withdrawalHandler.Cancel)
 	}
 
-	collections := secured.Group("/collections")
+	collections := securedFast.Group("/collections")
 	{
 		collections.POST("", auth.RequirePermission(permissionProvider, "charges:write"), collectionHandler.Create)
 		collections.GET("", auth.RequirePermission(permissionProvider, "charges:read"), collectionHandler.List)

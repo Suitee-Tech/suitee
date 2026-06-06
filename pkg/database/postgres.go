@@ -150,6 +150,10 @@ func ConnectPostgres(ctx context.Context, cfg config.DatabaseConfig) (*PostgresD
 func applyJWTClaimsHook(ctx context.Context, conn *pgx.Conn) bool {
 	tenantID, _ := appCtx.GetTenantID(ctx)
 	accountID, _ := appCtx.GetAccountID(ctx)
+	statementTimeout := "0"
+	if strings.TrimSpace(tenantID) != "" {
+		statementTimeout = "15000"
+	}
 	claims := map[string]interface{}{}
 	if strings.TrimSpace(accountID) != "" {
 		claims["sub"] = accountID
@@ -170,6 +174,11 @@ func applyJWTClaimsHook(ctx context.Context, conn *pgx.Conn) bool {
 		}
 	} else {
 		_, _ = conn.Exec(ctx, "SELECT set_config('request.jwt.claims', '{}', false)")
+	}
+	_, err := conn.Exec(ctx, "SELECT set_config('statement_timeout', $1, false)", statementTimeout)
+	if err != nil {
+		logger.Error("Failed to set statement_timeout", map[string]interface{}{"error": err.Error()})
+		return false
 	}
 	return true
 }
