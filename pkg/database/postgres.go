@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -152,7 +153,23 @@ func applyJWTClaimsHook(ctx context.Context, conn *pgx.Conn) bool {
 	accountID, _ := appCtx.GetAccountID(ctx)
 	statementTimeout := "0"
 	if strings.TrimSpace(tenantID) != "" {
+		// Backstop cap for tenant-scoped requests that carry no explicit
+		// deadline. Overridden below when the request context has one.
 		statementTimeout = "15000"
+	}
+	// Track the request deadline (set by the RequestTimeout middleware) so the
+	// DB aborts the query just BEFORE the middleware fires. Without this a fixed
+	// statement_timeout races the middleware: when the DB wins, the handler sees
+	// a query error and returns 500; when the middleware wins, the client gets
+	// 504 — same slowness, two codes. Cancelling ~1.5s early makes the DB win
+	// deterministically (callers map 57014 -> 504 via database.IsTimeout), and
+	// it also stops the old fixed 15s from wrongly cutting the 60s batch routes.
+	if dl, ok := ctx.Deadline(); ok {
+		budget := time.Until(dl) - 1500*time.Millisecond
+		if budget < time.Second {
+			budget = time.Second
+		}
+		statementTimeout = strconv.FormatInt(budget.Milliseconds(), 10)
 	}
 	claims := map[string]interface{}{}
 	if strings.TrimSpace(accountID) != "" {
