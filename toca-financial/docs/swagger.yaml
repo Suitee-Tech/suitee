@@ -1,101 +1,5 @@
 basePath: /api/v1
 definitions:
-  github_com_oginoino_toca_toca-financial_internal_domain.CreatePaymentRequest:
-    properties:
-      amount:
-        type: integer
-      customer:
-        $ref: '#/definitions/github_com_oginoino_toca_toca-financial_internal_domain.PaymentCustomer'
-      description:
-        type: string
-      method:
-        $ref: '#/definitions/github_com_oginoino_toca_toca-financial_internal_domain.PaymentMethod'
-    required:
-    - amount
-    - customer
-    - description
-    - method
-    type: object
-  github_com_oginoino_toca_toca-financial_internal_domain.Payment:
-    properties:
-      amount:
-        description: In cents
-        type: integer
-      created_at:
-        type: string
-      customer:
-        $ref: '#/definitions/github_com_oginoino_toca_toca-financial_internal_domain.PaymentCustomer'
-      description:
-        type: string
-      id:
-        type: string
-      method:
-        $ref: '#/definitions/github_com_oginoino_toca_toca-financial_internal_domain.PaymentMethod'
-      payment_url:
-        type: string
-      status:
-        $ref: '#/definitions/github_com_oginoino_toca_toca-financial_internal_domain.PaymentStatus'
-      tenant_id:
-        type: string
-      transaction_id:
-        description: AbacatePay ID
-        type: string
-      updated_at:
-        type: string
-    type: object
-  github_com_oginoino_toca_toca-financial_internal_domain.PaymentCustomer:
-    properties:
-      email:
-        type: string
-      name:
-        type: string
-      phone:
-        type: string
-      tax_id:
-        type: string
-    required:
-    - email
-    - name
-    - tax_id
-    type: object
-  github_com_oginoino_toca_toca-financial_internal_domain.PaymentMethod:
-    enum:
-    - PIX
-    - BOLETO
-    - CREDIT_CARD
-    type: string
-    x-enum-varnames:
-    - PaymentMethodPix
-    - PaymentMethodBoleto
-    - PaymentMethodCredit
-  github_com_oginoino_toca_toca-financial_internal_domain.PaymentStatus:
-    enum:
-    - PENDING
-    - PAID
-    - CANCELLED
-    - FAILED
-    - REFUNDED
-    type: string
-    x-enum-varnames:
-    - PaymentStatusPending
-    - PaymentStatusPaid
-    - PaymentStatusCanceled
-    - PaymentStatusFailed
-    - PaymentStatusRefunded
-  github_com_oginoino_toca_toca-financial_internal_domain.WebhookPayload:
-    properties:
-      data:
-        properties:
-          amount:
-            type: integer
-          id:
-            type: string
-          status:
-            type: string
-        type: object
-      event:
-        type: string
-    type: object
   github_com_oginoino_toca_toca-financial_internal_domain_charge.AgingBucket:
     properties:
       count:
@@ -112,38 +16,82 @@ definitions:
   github_com_oginoino_toca_toca-financial_internal_domain_charge.Charge:
     properties:
       amount:
-        type: number
+        $ref: '#/definitions/valueobjects.Money'
+      applied_event_ids:
+        items:
+          type: string
+        type: array
       contract_id:
         type: string
       created_at:
         type: string
+      deal_id:
+        description: |-
+          DealID is the upstream deal that originated this charge (when applicable).
+          Persisted as `metadata->>'deal_id'` since the table uses JSONB storage;
+          indexed via supabase migration 20260510120000_charge_rental_indexes.sql.
+          Lets queries like "all charges of deal X" or "lead financial summary"
+          traverse the chain without joining via contract.
+        type: string
       description:
         type: string
       discount:
-        type: number
+        $ref: '#/definitions/valueobjects.Money'
       due_date:
         type: string
       id:
         type: string
       interest:
-        type: number
+        $ref: '#/definitions/valueobjects.Money'
       late_fee:
-        type: number
+        $ref: '#/definitions/valueobjects.Money'
+      lead_id:
+        description: |-
+          LeadID denormalizes the customer lead id for the same reason — we want
+          to answer "everything this lead owes" without going through deal+contract.
+        type: string
+      line_items:
+        description: |-
+          LineItems discriminates the components that make up Amount when a
+          single charge is a *bundle* of conceptual line items — e.g. rental
+          charges that fold in fixed bundled extras (condomínio, IPTU, taxa de
+          administração). When set, Σ LineItems.AmountCents must equal
+          Amount.Cents(); enforced by ValidateLineItems. The frontend renders
+          the breakdown so the customer sees "Aluguel R$ 2.500 + Condomínio
+          R$ 800" on a single charge. Empty for charges that are not bundles.
+        items:
+          $ref: '#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_charge.LineItem'
+        type: array
       owner_id:
         type: string
       paid_amount:
-        type: number
+        $ref: '#/definitions/valueobjects.Money'
       paid_at:
         type: string
-      payment_id:
-        type: string
       payment_method:
-        type: string
-      payment_url:
         type: string
       property_id:
         type: string
       reference_month:
+        type: string
+      reminders_sent:
+        description: |-
+          RemindersSent is an append-only log of notification dispatches for this
+          charge. Populated by ChargeService.Notify after a successful send. UI
+          uses the count + last timestamp to badge the row and warn operators
+          before triggering duplicates within a short window.
+        items:
+          $ref: '#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_charge.ReminderEntry'
+        type: array
+      source_event_id:
+        description: |-
+          SourceEventID is a deterministic identifier for the upstream event
+          that produced this charge — set by handlers that consume cross-service
+          events (maintenance.requested, inspection.deductions_recorded, etc.).
+          Empty for charges created directly by operators. Backed by a partial
+          unique index in supabase (migration 20260518120000) so retries from
+          the broker don't create duplicates. Derived via
+          events.DeriveNotificationID — see pkg/events/dedup.go.
         type: string
       status:
         $ref: '#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_charge.Status'
@@ -152,7 +100,7 @@ definitions:
       tenant_party_id:
         type: string
       total_amount:
-        type: number
+        $ref: '#/definitions/valueobjects.Money'
       type:
         $ref: '#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_charge.ChargeType'
       updated_at:
@@ -190,6 +138,32 @@ definitions:
         type: number
       total_overdue:
         type: integer
+    type: object
+  github_com_oginoino_toca_toca-financial_internal_domain_charge.LineItem:
+    properties:
+      amount_cents:
+        type: integer
+      description:
+        type: string
+      source_id:
+        type: string
+      source_type:
+        type: string
+    type: object
+  github_com_oginoino_toca_toca-financial_internal_domain_charge.ReminderEntry:
+    properties:
+      channels:
+        items:
+          type: string
+        type: array
+      recipient:
+        type: string
+      sent_at:
+        type: string
+      sent_by:
+        type: string
+      sent_by_label:
+        type: string
     type: object
   github_com_oginoino_toca_toca-financial_internal_domain_charge.Status:
     enum:
@@ -236,8 +210,20 @@ definitions:
         type: string
       debtor_name:
         type: string
+      guarantee:
+        allOf:
+        - $ref: '#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_collection.GuaranteeActivation'
+        description: |-
+          Guarantee — registro do acionamento da garantia locatícia,
+          presente quando a cobrança escalou para GUARANTEE_ACTIVATED (#447).
       id:
         type: string
+      judicial:
+        allOf:
+        - $ref: '#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_collection.JudicialProcess'
+        description: |-
+          Judicial — metadados do processo judicial, presente quando a
+          cobrança escalou para JUDICIAL (#448). Embutido no metadata JSONB.
       negotiated_amount:
         type: number
       negotiated_date:
@@ -270,6 +256,121 @@ definitions:
       total_debt:
         type: number
     type: object
+  github_com_oginoino_toca_toca-financial_internal_domain_collection.GuaranteeActivation:
+    properties:
+      amount:
+        description: valor acionado
+        type: number
+      insurer_name:
+        description: |-
+          InsurerName / InsurerProtocol / InsurerResponse — preenchidos
+          quando a garantia é Seguro Fiança (o adaptador da seguradora
+          responde com protocolo). Para Fiador/Caução ficam vazios.
+        type: string
+      insurer_protocol:
+        type: string
+      insurer_response:
+        type: string
+      reason:
+        type: string
+      requested_at:
+        type: string
+      resolved_at:
+        type: string
+      status:
+        $ref: '#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_collection.GuaranteeActivationStatus'
+      type:
+        $ref: '#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_collection.GuaranteeType'
+      updated_at:
+        type: string
+    type: object
+  github_com_oginoino_toca_toca-financial_internal_domain_collection.GuaranteeActivationStatus:
+    enum:
+    - REQUESTED
+    - ACCEPTED
+    - REJECTED
+    - PAID
+    - CANCELLED
+    type: string
+    x-enum-comments:
+      GuaranteeStatusAccepted: garantidor aceitou
+      GuaranteeStatusCancelled: acionamento cancelado
+      GuaranteeStatusPaid: valor recuperado
+      GuaranteeStatusRejected: acionamento recusado
+      GuaranteeStatusRequested: acionamento aberto
+    x-enum-descriptions:
+    - acionamento aberto
+    - garantidor aceitou
+    - acionamento recusado
+    - valor recuperado
+    - acionamento cancelado
+    x-enum-varnames:
+    - GuaranteeStatusRequested
+    - GuaranteeStatusAccepted
+    - GuaranteeStatusRejected
+    - GuaranteeStatusPaid
+    - GuaranteeStatusCancelled
+  github_com_oginoino_toca_toca-financial_internal_domain_collection.GuaranteeType:
+    enum:
+    - SEGURO_FIANCA
+    - FIADOR
+    - CAUCAO
+    type: string
+    x-enum-varnames:
+    - GuaranteeTypeSeguroFianca
+    - GuaranteeTypeFiador
+    - GuaranteeTypeCaucao
+  github_com_oginoino_toca_toca-financial_internal_domain_collection.JudicialProcess:
+    properties:
+      case_number:
+        description: |-
+          CaseNumber — número único do processo no padrão CNJ
+          (NNNNNNN-DD.AAAA.J.TR.OOOO). Validar com ValidateCNJ.
+        type: string
+      claim_value:
+        description: valor da causa
+        type: number
+      court:
+        description: vara / comarca
+        type: string
+      created_at:
+        type: string
+      lawyer:
+        $ref: '#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_collection.Lawyer'
+      next_hearing:
+        type: string
+      notes:
+        type: string
+      status:
+        $ref: '#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_collection.JudicialStatus'
+      updated_at:
+        type: string
+    type: object
+  github_com_oginoino_toca_toca-financial_internal_domain_collection.JudicialStatus:
+    enum:
+    - EM_TRAMITE
+    - ACORDO
+    - SENTENCA_PROCEDENTE
+    - SENTENCA_IMPROCEDENTE
+    - ARQUIVADO
+    type: string
+    x-enum-varnames:
+    - JudicialStatusEmTramite
+    - JudicialStatusAcordo
+    - JudicialStatusSentencaProcedente
+    - JudicialStatusSentencaImprocedente
+    - JudicialStatusArquivado
+  github_com_oginoino_toca_toca-financial_internal_domain_collection.Lawyer:
+    properties:
+      email:
+        type: string
+      name:
+        type: string
+      oab:
+        type: string
+      phone:
+        type: string
+    type: object
   github_com_oginoino_toca_toca-financial_internal_domain_collection.Status:
     enum:
     - ACTIVE
@@ -290,18 +391,86 @@ definitions:
         type: number
       broker_id:
         type: string
+      cancelled_at:
+        type: string
+      contract_id:
+        type: string
       created_at:
         type: string
       currency:
         type: string
       deal_id:
         type: string
+      deductions:
+        items:
+          $ref: '#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_commission.Deduction'
+        type: array
+      gross_amount:
+        type: number
       id:
+        type: string
+      net_amount:
+        type: number
+      note:
         type: string
       paid_at:
         type: string
+      payout_order_id:
+        type: string
+      percentage:
+        type: number
+      proof_url:
+        type: string
+      role:
+        type: string
+      source_event_id:
+        type: string
       status:
         $ref: '#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_commission.Status'
+      tenant_id:
+        type: string
+      updated_at:
+        type: string
+    type: object
+  github_com_oginoino_toca_toca-financial_internal_domain_commission.Deduction:
+    properties:
+      amount:
+        type: number
+      description:
+        type: string
+      kind:
+        $ref: '#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_commission.DeductionKind'
+    type: object
+  github_com_oginoino_toca_toca-financial_internal_domain_commission.DeductionKind:
+    enum:
+    - IRRF
+    - INSS
+    - ISS
+    - OUTROS
+    type: string
+    x-enum-varnames:
+    - DeductionIRRF
+    - DeductionINSS
+    - DeductionISS
+    - DeductionOutros
+  github_com_oginoino_toca_toca-financial_internal_domain_commission.Role:
+    enum:
+    - captador
+    - co_captador
+    - visitador
+    - fechamento
+    type: string
+    x-enum-varnames:
+    - RoleCaptador
+    - RoleCoCaptador
+    - RoleVisitador
+    - RoleFechamento
+  github_com_oginoino_toca_toca-financial_internal_domain_commission.Rule:
+    properties:
+      default_percentage:
+        type: number
+      role:
+        $ref: '#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_commission.Role'
       tenant_id:
         type: string
       updated_at:
@@ -334,6 +503,14 @@ definitions:
   github_com_oginoino_toca_toca-financial_internal_domain_fiscal.DimobReport:
     properties:
       created_at:
+        type: string
+      declarante_cnpj:
+        description: |-
+          DeclaranteCNPJ / DeclaranteNome — dados da pessoa jurídica que
+          entrega a DIMOB (a imobiliária). Capturados no GenerateDimob e
+          usados no download do TXT (registro R01 do layout RFB). Issue #418.
+        type: string
+      declarante_nome:
         type: string
       file_url:
         type: string
@@ -551,6 +728,248 @@ definitions:
     - TypeSale
     - TypeFee
     - TypeOther
+  github_com_oginoino_toca_toca-financial_internal_domain_report.CashFlowEntry:
+    properties:
+      inflow_cents:
+        description: charges PAID + invoices PAID
+        type: integer
+      net_cents:
+        type: integer
+      outflow_cents:
+        description: transfers PROCESSED + withdrawals COMPLETED
+        type: integer
+      period:
+        description: |-
+          Period é o início do bucket (YYYY-MM-DD para day, YYYY-MM para month,
+          "YYYY-Www" para week — formato ISO).
+        type: string
+    type: object
+  github_com_oginoino_toca_toca-financial_internal_domain_report.CashFlowGranularity:
+    enum:
+    - day
+    - week
+    - month
+    type: string
+    x-enum-varnames:
+    - CashFlowDaily
+    - CashFlowWeekly
+    - CashFlowMonthly
+  github_com_oginoino_toca_toca-financial_internal_domain_report.CashFlowReport:
+    properties:
+      entries:
+        items:
+          $ref: '#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_report.CashFlowEntry'
+        type: array
+      from:
+        type: string
+      generated_at:
+        type: string
+      granularity:
+        $ref: '#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_report.CashFlowGranularity'
+      tenant_id:
+        type: string
+      to:
+        type: string
+    type: object
+  github_com_oginoino_toca_toca-financial_internal_domain_report.CategoryBucket:
+    properties:
+      category:
+        type: string
+      count:
+        type: integer
+      total_cents:
+        type: integer
+    type: object
+  github_com_oginoino_toca_toca-financial_internal_domain_report.DREReport:
+    properties:
+      expense:
+        items:
+          $ref: '#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_report.CategoryBucket'
+        type: array
+      from:
+        type: string
+      generated_at:
+        type: string
+      net_cents:
+        type: integer
+      revenue:
+        items:
+          $ref: '#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_report.CategoryBucket'
+        type: array
+      tenant_id:
+        type: string
+      to:
+        type: string
+    type: object
+  github_com_oginoino_toca_toca-financial_internal_domain_report.DelinquencySnapshot:
+    properties:
+      average_days_overdue:
+        type: number
+      overdue_count:
+        type: integer
+      overdue_total_cents:
+        type: integer
+    type: object
+  github_com_oginoino_toca_toca-financial_internal_domain_report.FinancialSummary:
+    properties:
+      delinquency:
+        $ref: '#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_report.DelinquencySnapshot'
+      from:
+        type: string
+      generated_at:
+        type: string
+      receivables:
+        allOf:
+        - $ref: '#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_report.Section'
+        description: financial.charges
+      tenant_id:
+        type: string
+      to:
+        type: string
+      withdrawals:
+        allOf:
+        - $ref: '#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_report.Section'
+        description: financial.withdrawals
+    type: object
+  github_com_oginoino_toca_toca-financial_internal_domain_report.KPIs:
+    properties:
+      active_contract_count:
+        type: integer
+      average_ticket_cents:
+        type: integer
+      commission_paid_month_cents:
+        type: integer
+      delinquency_pct:
+        description: overdue / (receivable+paid_month) × 100
+        type: number
+      generated_at:
+        type: string
+      overdue_cents:
+        description: só OVERDUE
+        type: integer
+      overdue_count:
+        type: integer
+      receivable_cents:
+        description: charges PENDING + OVERDUE
+        type: integer
+      revenue_last_30_cents:
+        description: janela móvel 30d (proxy MRR)
+        type: integer
+      revenue_month_cents:
+        description: charges PAID no mês corrente
+        type: integer
+      tenant_id:
+        type: string
+    type: object
+  github_com_oginoino_toca_toca-financial_internal_domain_report.Section:
+    properties:
+      by_status:
+        items:
+          $ref: '#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_report.StatusBucket'
+        type: array
+      total_cents:
+        type: integer
+    type: object
+  github_com_oginoino_toca_toca-financial_internal_domain_report.StatusBucket:
+    properties:
+      count:
+        type: integer
+      status:
+        type: string
+      total_cents:
+        type: integer
+    type: object
+  github_com_oginoino_toca_toca-financial_internal_domain_sale_billing_plan.CompositeInput:
+    properties:
+      dacaoAmountCents:
+        format: int64
+        type: integer
+      dacaoDescription:
+        type: string
+      saldoAmountCents:
+        format: int64
+        type: integer
+      saldoDescription:
+        type: string
+      saldoDueDate:
+        type: string
+      trocaAmountCents:
+        format: int64
+        type: integer
+      trocaDescription:
+        type: string
+    type: object
+  github_com_oginoino_toca_toca-financial_internal_domain_sale_billing_plan.Mode:
+    enum:
+    - SINGLE
+    - INSTALLMENTS
+    type: string
+    x-enum-varnames:
+    - ModeSingle
+    - ModeInstallments
+  github_com_oginoino_toca_toca-financial_internal_domain_sale_billing_plan_draft.Draft:
+    properties:
+      composite:
+        $ref: '#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_sale_billing_plan.CompositeInput'
+      consumed_at:
+        type: string
+      created_at:
+        type: string
+      created_by:
+        type: string
+      deal_id:
+        type: string
+      down_payment_cents:
+        type: integer
+      first_due_date:
+        type: string
+      id:
+        type: string
+      installment_amount_cents:
+        type: integer
+      installment_count:
+        type: integer
+      mode:
+        $ref: '#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_sale_billing_plan.Mode'
+      recurrence_interval_days:
+        type: integer
+      tenant_id:
+        type: string
+      total_amount_cents:
+        type: integer
+      updated_at:
+        type: string
+    type: object
+  github_com_oginoino_toca_toca-financial_internal_domain_tenant_financial_settings.Settings:
+    properties:
+      admin_fee_pct:
+        description: |-
+          AdminFeePct é o % do aluguel bruto retido pela imobiliária como
+          taxa de administração antes do repasse ao proprietário.
+          Consumido pelo TransferChargeHook.EnsureMonthlyForChargePaid
+          (RENT e SALE). Default DefaultAdminFeePct (10%).
+        type: number
+      default_commission_pct_rent:
+        type: number
+      default_commission_pct_sale:
+        type: number
+      default_currency:
+        type: string
+      default_due_day:
+        type: integer
+      default_late_fee_pct:
+        type: number
+      default_monthly_interest_pct:
+        type: number
+      payout_proof_required:
+        type: boolean
+      tenant_id:
+        type: string
+      updated_at:
+        type: string
+      updated_by:
+        type: string
+    type: object
   github_com_oginoino_toca_toca-financial_internal_domain_transfer.Deduction:
     properties:
       amount:
@@ -562,12 +981,30 @@ definitions:
       type:
         type: string
     type: object
+  github_com_oginoino_toca_toca-financial_internal_domain_transfer.HistoryEntry:
+    properties:
+      action:
+        description: '"created" | "approved" | "processed" | "cancelled"'
+        type: string
+      actor:
+        type: string
+      actor_label:
+        type: string
+      at:
+        type: string
+      note:
+        type: string
+    type: object
   github_com_oginoino_toca_toca-financial_internal_domain_transfer.OwnerTransfer:
     properties:
       admin_fee_amount:
         type: number
       admin_fee_percent:
         type: number
+      approved_at:
+        type: string
+      approved_by:
+        type: string
       bank_account:
         type: string
       contract_id:
@@ -580,6 +1017,15 @@ definitions:
         type: array
       gross_rent:
         type: number
+      history:
+        description: |-
+          History is the append-only audit trail of state transitions
+          (created → approved → processed) plus any future cancel/reopen. UI
+          surfaces this on the repasse detail so operators can see who did what
+          and when.
+        items:
+          $ref: '#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_transfer.HistoryEntry'
+        type: array
       id:
         type: string
       maintenance_deductions:
@@ -593,6 +1039,8 @@ definitions:
       owner_id:
         type: string
       processed_at:
+        type: string
+      processed_by:
         type: string
       property_id:
         type: string
@@ -617,7 +1065,114 @@ definitions:
     - StatusApproved
     - StatusProcessed
     - StatusCancelled
-  github_com_oginoino_toca_toca-financial_internal_service.DelinquencyDashboard:
+  github_com_oginoino_toca_toca-financial_internal_domain_withdrawal.HistoryEntry:
+    properties:
+      action:
+        type: string
+      actor:
+        type: string
+      at:
+        type: string
+      note:
+        type: string
+    type: object
+  github_com_oginoino_toca_toca-financial_internal_domain_withdrawal.Status:
+    enum:
+    - PENDING
+    - APPROVED
+    - COMPLETE
+    - FAILED
+    - CANCELLED
+    type: string
+    x-enum-comments:
+      StatusApproved: approved, awaiting manual settlement
+      StatusCancelled: cancelled before settlement
+      StatusComplete: operator settled it off-platform
+      StatusFailed: settlement attempt failed (rare)
+      StatusPending: requested, awaiting approval
+    x-enum-descriptions:
+    - requested, awaiting approval
+    - approved, awaiting manual settlement
+    - operator settled it off-platform
+    - settlement attempt failed (rare)
+    - cancelled before settlement
+    x-enum-varnames:
+    - StatusPending
+    - StatusApproved
+    - StatusComplete
+    - StatusFailed
+    - StatusCancelled
+  github_com_oginoino_toca_toca-financial_internal_domain_withdrawal.Withdrawal:
+    properties:
+      amount_cents:
+        type: integer
+      approved_at:
+        type: string
+      approved_by:
+        type: string
+      created_at:
+        type: string
+      description:
+        type: string
+      external_id:
+        description: |-
+          ExternalID is generated at request time and doubles as the manual
+          settlement reference an operator can overwrite (e.g. the PIX/TED
+          end-to-end id) when marking the withdrawal processed.
+        type: string
+      history:
+        items:
+          $ref: '#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_withdrawal.HistoryEntry'
+        type: array
+      id:
+        type: string
+      last_error:
+        type: string
+      platform_fee_cents:
+        type: integer
+      receipt_url:
+        description: |-
+          ReceiptURL holds the operator-supplied proof of the off-platform
+          transfer (comprovante PIX/TED).
+        type: string
+      requested_by:
+        type: string
+      settled_at:
+        type: string
+      status:
+        $ref: '#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_withdrawal.Status'
+      tenant_id:
+        type: string
+      updated_at:
+        type: string
+    type: object
+  github_com_oginoino_toca_toca-financial_internal_services.ChargePreview:
+    properties:
+      amount_cents:
+        type: integer
+      description:
+        type: string
+      due_date:
+        type: string
+      reference_month:
+        type: string
+      source_event_id:
+        type: string
+      type:
+        type: string
+    type: object
+  github_com_oginoino_toca_toca-financial_internal_services.CommissionPreview:
+    properties:
+      amount_cents:
+        type: integer
+      broker_id:
+        type: string
+      percentage:
+        type: number
+      role:
+        type: string
+    type: object
+  github_com_oginoino_toca_toca-financial_internal_services.DelinquencyDashboard:
     properties:
       aging_report:
         items:
@@ -628,7 +1183,84 @@ definitions:
       stats:
         $ref: '#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_charge.DelinquencyStats'
     type: object
-  github_com_oginoino_toca_toca-financial_internal_service.ProcessResult:
+  github_com_oginoino_toca_toca-financial_internal_services.FinancialPreviewDTO:
+    properties:
+      charges:
+        items:
+          $ref: '#/definitions/github_com_oginoino_toca_toca-financial_internal_services.ChargePreview'
+        type: array
+      commissions:
+        items:
+          $ref: '#/definitions/github_com_oginoino_toca_toca-financial_internal_services.CommissionPreview'
+        type: array
+      contract_id:
+        type: string
+      deal_id:
+        type: string
+      deal_type:
+        type: string
+      gateway_disabled:
+        type: boolean
+      notes:
+        items:
+          type: string
+        type: array
+      total_charges_cents:
+        type: integer
+      total_commission_cents:
+        type: integer
+      total_transfers_cents:
+        type: integer
+      transfers:
+        items:
+          $ref: '#/definitions/github_com_oginoino_toca_toca-financial_internal_services.TransferPreview'
+        type: array
+    type: object
+  github_com_oginoino_toca_toca-financial_internal_services.MonthlyStatement:
+    properties:
+      admin_fee_amount:
+        type: number
+      generated_at:
+        type: string
+      gross_rent:
+        type: number
+      maintenance_deductions:
+        type: number
+      month:
+        type: integer
+      net_amount:
+        type: number
+      other_deductions:
+        type: number
+      owner_lead_id:
+        type: string
+      reference_month:
+        type: string
+      tenant_id:
+        type: string
+      transfers:
+        items:
+          $ref: '#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_transfer.OwnerTransfer'
+        type: array
+      year:
+        type: integer
+    type: object
+  github_com_oginoino_toca_toca-financial_internal_services.NotifyResult:
+    properties:
+      channels_sent:
+        items:
+          type: string
+        type: array
+      charge_id:
+        type: string
+      recipient:
+        type: string
+      skipped:
+        items:
+          type: string
+        type: array
+    type: object
+  github_com_oginoino_toca_toca-financial_internal_services.ProcessResult:
     properties:
       charges_marked_overdue:
         type: integer
@@ -641,7 +1273,34 @@ definitions:
       processed_at:
         type: string
     type: object
-  internal_api_handlers.AddActionRequest:
+  github_com_oginoino_toca_toca-financial_internal_services.TransferPreview:
+    properties:
+      admin_fee_cents:
+        type: integer
+      admin_fee_pct:
+        type: number
+      gross_cents:
+        type: integer
+      net_cents:
+        type: integer
+      reference_month:
+        type: string
+    type: object
+  internal_handlers.ActivateGuaranteeRequest:
+    properties:
+      amount:
+        description: valor acionado
+        type: number
+      reason:
+        type: string
+      type:
+        description: SEGURO_FIANCA | FIADOR | CAUCAO
+        type: string
+    required:
+    - amount
+    - type
+    type: object
+  internal_handlers.AddActionRequest:
     properties:
       description:
         type: string
@@ -654,16 +1313,78 @@ definitions:
     - type
     - user_id
     type: object
-  internal_api_handlers.CreateChargeRequest:
+  internal_handlers.AddDeductionRequest:
+    properties:
+      amount:
+        type: number
+      description:
+        type: string
+      kind:
+        type: string
+    required:
+    - kind
+    type: object
+  internal_handlers.CancelChargeRequest:
+    properties:
+      reason:
+        type: string
+    required:
+    - reason
+    type: object
+  internal_handlers.CommissionCancelRequest:
+    properties:
+      reason:
+        type: string
+    type: object
+  internal_handlers.CommissionPayRequest:
+    properties:
+      note:
+        type: string
+      proof_url:
+        type: string
+    type: object
+  internal_handlers.CommissionSplitInput:
+    properties:
+      amount:
+        type: number
+      broker_id:
+        type: string
+      percentage:
+        type: number
+      role:
+        type: string
+    required:
+    - amount
+    - broker_id
+    type: object
+  internal_handlers.CreateChargeRequest:
     properties:
       amount:
         type: number
       contract_id:
         type: string
+      deal_id:
+        type: string
       description:
         type: string
+      discount:
+        description: |-
+          Discount is an optional reduction applied to the total
+          (TotalAmount = Amount + LateFee + Interest - Discount).
+        type: number
       due_date:
         type: string
+      lead_id:
+        type: string
+      line_items:
+        description: |-
+          LineItems is the optional composition breakdown ("valores inclusos
+          na cobrança": aluguel, condomínio, IPTU, utilidades). When present,
+          Amount is derived from their sum (Σ items == Amount, enforced by
+          charge.ValidateLineItems).
+        items:
+          $ref: '#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_charge.LineItem'
+        type: array
       owner_id:
         type: string
       property_id:
@@ -685,7 +1406,7 @@ definitions:
     - tenant_party_id
     - type
     type: object
-  internal_api_handlers.CreateCollectionRequest:
+  internal_handlers.CreateCollectionRequest:
     properties:
       charge_ids:
         items:
@@ -709,7 +1430,22 @@ definitions:
     - debtor_name
     - total_debt
     type: object
-  internal_api_handlers.CreateCommissionRequest:
+  internal_handlers.CreateCommissionBatchRequest:
+    properties:
+      contract_id:
+        type: string
+      deal_id:
+        type: string
+      splits:
+        items:
+          $ref: '#/definitions/internal_handlers.CommissionSplitInput'
+        minItems: 1
+        type: array
+    required:
+    - deal_id
+    - splits
+    type: object
+  internal_handlers.CreateCommissionRequest:
     properties:
       amount:
         type: number
@@ -722,7 +1458,7 @@ definitions:
     - broker_id
     - deal_id
     type: object
-  internal_api_handlers.CreateInvoiceRequest:
+  internal_handlers.CreateInvoiceRequest:
     properties:
       amount:
         type: number
@@ -741,7 +1477,7 @@ definitions:
     - reference_id
     - type
     type: object
-  internal_api_handlers.CreateTransferRequest:
+  internal_handlers.CreateTransferRequest:
     properties:
       admin_fee_percent:
         type: number
@@ -773,21 +1509,30 @@ definitions:
     - property_id
     - reference_month
     type: object
-  internal_api_handlers.GenerateDimobRequest:
+  internal_handlers.GenerateDimobRequest:
+    properties:
+      company_cnpj:
+        description: |-
+          CompanyCNPJ / CompanyName identificam a declarante (a imobiliária)
+          no registro R01 do TXT da DIMOB (#418). Opcionais no binding para
+          não quebrar callers atuais, mas necessários para baixar o arquivo —
+          sem CNPJ, GET /fiscal/dimob/{year}/file responde 400.
+        type: string
+      company_name:
+        type: string
+      year:
+        type: integer
+    required:
+    - year
+    type: object
+  internal_handlers.GenerateInformesRequest:
     properties:
       year:
         type: integer
     required:
     - year
     type: object
-  internal_api_handlers.GenerateInformesRequest:
-    properties:
-      year:
-        type: integer
-    required:
-    - year
-    type: object
-  internal_api_handlers.IssueNfseRequest:
+  internal_handlers.IssueNfseRequest:
     properties:
       amount:
         type: number
@@ -803,7 +1548,36 @@ definitions:
     - reference_month
     - service_description
     type: object
-  internal_api_handlers.PayChargeRequest:
+  internal_handlers.JudicialProcessRequest:
+    properties:
+      case_number:
+        description: número CNJ
+        type: string
+      claim_value:
+        type: number
+      court:
+        description: vara / comarca
+        type: string
+      lawyer_email:
+        type: string
+      lawyer_name:
+        type: string
+      lawyer_oab:
+        type: string
+      lawyer_phone:
+        type: string
+      next_hearing:
+        type: string
+      notes:
+        type: string
+      status:
+        description: vazio → EM_TRAMITE
+        type: string
+    required:
+    - case_number
+    - court
+    type: object
+  internal_handlers.PayChargeRequest:
     properties:
       paid_amount:
         type: number
@@ -813,7 +1587,62 @@ definitions:
     - paid_amount
     - payment_method
     type: object
-  internal_api_handlers.UpdateChargeRequest:
+  internal_handlers.ProofUploadResponse:
+    properties:
+      expires_at:
+        type: string
+      filename:
+        type: string
+      size_bytes:
+        type: integer
+      url:
+        type: string
+    type: object
+  internal_handlers.ReconcileManualRequest:
+    properties:
+      note:
+        type: string
+      paid_amount:
+        type: number
+      paid_at:
+        type: string
+      payment_method:
+        type: string
+      proof_url:
+        type: string
+    required:
+    - paid_amount
+    - paid_at
+    - payment_method
+    type: object
+  internal_handlers.RequestWithdrawalRequest:
+    properties:
+      amount_cents:
+        type: integer
+      description:
+        type: string
+    required:
+    - amount_cents
+    type: object
+  internal_handlers.RuleDTO:
+    properties:
+      default_percentage:
+        maximum: 100
+        minimum: 0
+        type: number
+      role:
+        type: string
+    required:
+    - role
+    type: object
+  internal_handlers.SettleWithdrawalRequest:
+    properties:
+      external_ref:
+        type: string
+      proof_url:
+        type: string
+    type: object
+  internal_handlers.UpdateChargeRequest:
     properties:
       amount:
         type: number
@@ -832,7 +1661,7 @@ definitions:
       type:
         $ref: '#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_charge.ChargeType'
     type: object
-  internal_api_handlers.UpdateCollectionRequest:
+  internal_handlers.UpdateCollectionRequest:
     properties:
       days_overdue:
         type: integer
@@ -848,6 +1677,84 @@ definitions:
         $ref: '#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_collection.Status'
       total_debt:
         type: number
+    type: object
+  internal_handlers.UpdateCommissionRulesRequest:
+    properties:
+      rules:
+        items:
+          $ref: '#/definitions/internal_handlers.RuleDTO'
+        type: array
+    required:
+    - rules
+    type: object
+  internal_handlers.UpdateGuaranteeStatusRequest:
+    properties:
+      insurer_response:
+        type: string
+      status:
+        description: REQUESTED|ACCEPTED|REJECTED|PAID|CANCELLED
+        type: string
+    required:
+    - status
+    type: object
+  internal_handlers.UpdateTenantFinancialSettingsRequest:
+    properties:
+      admin_fee_pct:
+        type: number
+      default_commission_pct_rent:
+        type: number
+      default_commission_pct_sale:
+        type: number
+      default_currency:
+        type: string
+      default_due_day:
+        type: integer
+      default_late_fee_pct:
+        type: number
+      default_monthly_interest_pct:
+        type: number
+      payout_proof_required:
+        type: boolean
+    type: object
+  internal_handlers.UpsertDraftRequest:
+    properties:
+      dacao_amount:
+        type: number
+      dacao_description:
+        type: string
+      down_payment_amount:
+        type: number
+      first_due_date:
+        type: string
+      installment_amount:
+        type: number
+      installment_count:
+        minimum: 1
+        type: integer
+      mode:
+        enum:
+        - SINGLE
+        - INSTALLMENTS
+        type: string
+      recurrence_interval_days:
+        type: integer
+      saldo_amount:
+        type: number
+      saldo_description:
+        type: string
+      saldo_due_date:
+        type: string
+      total_amount:
+        type: number
+      troca_amount:
+        type: number
+      troca_description:
+        type: string
+    required:
+    - first_due_date
+    - installment_count
+    - mode
+    - total_amount
     type: object
   response.PaginationMeta:
     properties:
@@ -871,6 +1778,8 @@ definitions:
         type: integer
       success:
         type: boolean
+    type: object
+  valueobjects.Money:
     type: object
 host: localhost:8085
 info:
@@ -949,7 +1858,7 @@ paths:
         name: request
         required: true
         schema:
-          $ref: '#/definitions/internal_api_handlers.CreateChargeRequest'
+          $ref: '#/definitions/internal_handlers.CreateChargeRequest'
       produces:
       - application/json
       responses:
@@ -1030,7 +1939,7 @@ paths:
         name: request
         required: true
         schema:
-          $ref: '#/definitions/internal_api_handlers.UpdateChargeRequest'
+          $ref: '#/definitions/internal_handlers.UpdateChargeRequest'
       produces:
       - application/json
       responses:
@@ -1060,6 +1969,94 @@ paths:
       summary: Update charge
       tags:
       - charges
+  /charges/{id}/cancel:
+    post:
+      consumes:
+      - application/json
+      description: Cancela uma cobrança PENDING/OVERDUE. Bloqueia PAID/CANCELLED com
+        409. Reason vai para o audit.
+      parameters:
+      - description: Charge ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Cancel
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/internal_handlers.CancelChargeRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_charge.Charge'
+              type: object
+        "400":
+          description: reason vazio
+          schema:
+            $ref: '#/definitions/response.Response'
+        "404":
+          description: charge não existe
+          schema:
+            $ref: '#/definitions/response.Response'
+        "409":
+          description: já paga ou já cancelada
+          schema:
+            $ref: '#/definitions/response.Response'
+      security:
+      - BearerAuth: []
+      summary: Cancel a charge
+      tags:
+      - charges
+  /charges/{id}/notify:
+    post:
+      consumes:
+      - application/json
+      description: Dispatches an email + in-app reminder for the charge to the payer
+        lead.
+      parameters:
+      - description: Charge ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/github_com_oginoino_toca_toca-financial_internal_services.NotifyResult'
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.Response'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.Response'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.Response'
+      security:
+      - BearerAuth: []
+      summary: Send reminder for a charge
+      tags:
+      - charges
   /charges/{id}/pay:
     post:
       consumes:
@@ -1076,7 +2073,7 @@ paths:
         name: request
         required: true
         schema:
-          $ref: '#/definitions/internal_api_handlers.PayChargeRequest'
+          $ref: '#/definitions/internal_handlers.PayChargeRequest'
       produces:
       - application/json
       responses:
@@ -1104,6 +2101,78 @@ paths:
       security:
       - BearerAuth: []
       summary: Pay charge
+      tags:
+      - charges
+  /charges/{id}/receipt:
+    get:
+      description: Devolve o recibo PDF da cobrança paga. 400 se status != PAID.
+      parameters:
+      - description: Charge ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/pdf
+      responses:
+        "200":
+          description: OK
+          schema:
+            type: file
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.Response'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.Response'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.Response'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.Response'
+      security:
+      - BearerAuth: []
+      summary: Download charge receipt PDF
+      tags:
+      - charges
+  /charges/{id}/reconcile-manual:
+    post:
+      consumes:
+      - application/json
+      description: Marca a charge como paga manualmente (sem gateway). Audita operador
+        + proof.
+      parameters:
+      - description: Charge ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Reconciliation
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/internal_handlers.ReconcileManualRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_charge.Charge'
+              type: object
+      security:
+      - BearerAuth: []
+      summary: Reconcile a charge off-platform (manual)
       tags:
       - charges
   /charges/overdue:
@@ -1138,6 +2207,337 @@ paths:
       summary: List overdue charges
       tags:
       - charges
+  /client-portal/charges:
+    get:
+      description: Cliente lista charges próprias — tenant_lead (cobranças a pagar)
+        ou owner_lead (charges das próprias propriedades).
+      parameters:
+      - description: Filter by status (PENDING, PAID, OVERDUE, CANCELLED)
+        in: query
+        name: status
+        type: string
+      - description: Filter by reference month (YYYY-MM)
+        in: query
+        name: reference_month
+        type: string
+      - description: Page size (default 20, max 100)
+        in: query
+        name: limit
+        type: integer
+      - description: Page offset (default 0)
+        in: query
+        name: offset
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Response'
+            - properties:
+                data:
+                  items:
+                    $ref: '#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_charge.Charge'
+                  type: array
+              type: object
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.Response'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.Response'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.Response'
+      security:
+      - BearerAuth: []
+      summary: '[Portal] List my charges'
+      tags:
+      - client-portal
+  /client-portal/charges/{id}:
+    get:
+      description: Cliente busca uma charge própria (validada por account_id)
+      parameters:
+      - description: Charge ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_charge.Charge'
+              type: object
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.Response'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.Response'
+      security:
+      - BearerAuth: []
+      summary: '[Portal] Get my charge by ID'
+      tags:
+      - client-portal
+  /client-portal/charges/{id}/receipt:
+    get:
+      parameters:
+      - description: Charge ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/pdf
+      responses:
+        "200":
+          description: OK
+          schema:
+            type: file
+      security:
+      - BearerAuth: []
+      summary: '[Portal] Recibo PDF da charge paga'
+      tags:
+      - client-portal
+  /client-portal/informes:
+    get:
+      description: Owner lista os próprios Informes de Rendimentos (filtrado por account_id)
+      parameters:
+      - description: Filter by year (YYYY)
+        in: query
+        name: year
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Response'
+            - properties:
+                data:
+                  items:
+                    $ref: '#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_fiscal.Informe'
+                  type: array
+              type: object
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.Response'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.Response'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.Response'
+      security:
+      - BearerAuth: []
+      summary: '[Portal] List my income reports'
+      tags:
+      - client-portal
+  /client-portal/informes/{id}/pdf:
+    get:
+      description: Owner baixa o PDF do próprio Informe de Rendimentos (validado por
+        account_id)
+      parameters:
+      - description: Informe ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/pdf
+      responses:
+        "200":
+          description: OK
+          schema:
+            type: file
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.Response'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.Response'
+      security:
+      - BearerAuth: []
+      summary: '[Portal] Download my income report PDF'
+      tags:
+      - client-portal
+  /client-portal/owner-statements:
+    get:
+      parameters:
+      - description: Year
+        in: query
+        name: year
+        required: true
+        type: integer
+      - description: Month (1-12)
+        in: query
+        name: month
+        required: true
+        type: integer
+      - description: json | pdf
+        in: query
+        name: format
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/github_com_oginoino_toca_toca-financial_internal_services.MonthlyStatement'
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.Response'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.Response'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.Response'
+      security:
+      - BearerAuth: []
+      summary: Get monthly owner statement (my)
+      tags:
+      - portal
+  /client-portal/transfers:
+    get:
+      description: Owner lista repasses próprios (filtrado por account_id)
+      parameters:
+      - description: Filter by status (PENDING, APPROVED, PROCESSED)
+        in: query
+        name: status
+        type: string
+      - description: Filter by reference year (YYYY)
+        in: query
+        name: year
+        type: integer
+      - description: Page size (default 20, max 100)
+        in: query
+        name: limit
+        type: integer
+      - description: Page offset (default 0)
+        in: query
+        name: offset
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Response'
+            - properties:
+                data:
+                  items:
+                    $ref: '#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_transfer.OwnerTransfer'
+                  type: array
+              type: object
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/response.Response'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.Response'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.Response'
+      security:
+      - BearerAuth: []
+      summary: '[Portal] List my transfers'
+      tags:
+      - client-portal
+  /client-portal/transfers/{id}:
+    get:
+      description: Owner busca um repasse próprio (validado por account_id)
+      parameters:
+      - description: Transfer ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_transfer.OwnerTransfer'
+              type: object
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.Response'
+      security:
+      - BearerAuth: []
+      summary: '[Portal] Get my transfer by ID'
+      tags:
+      - client-portal
+  /client-portal/transfers/{id}/receipt:
+    get:
+      description: Owner baixa o comprovante do próprio repasse (validado por account_id)
+      parameters:
+      - description: Transfer ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/pdf
+      responses:
+        "200":
+          description: OK
+          schema:
+            type: file
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.Response'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.Response'
+      security:
+      - BearerAuth: []
+      summary: '[Portal] Download my transfer receipt PDF'
+      tags:
+      - client-portal
   /collections:
     get:
       consumes:
@@ -1193,7 +2593,7 @@ paths:
         name: request
         required: true
         schema:
-          $ref: '#/definitions/internal_api_handlers.CreateCollectionRequest'
+          $ref: '#/definitions/internal_handlers.CreateCollectionRequest'
       produces:
       - application/json
       responses:
@@ -1270,7 +2670,7 @@ paths:
         name: request
         required: true
         schema:
-          $ref: '#/definitions/internal_api_handlers.UpdateCollectionRequest'
+          $ref: '#/definitions/internal_handlers.UpdateCollectionRequest'
       produces:
       - application/json
       responses:
@@ -1320,7 +2720,7 @@ paths:
         name: request
         required: true
         schema:
-          $ref: '#/definitions/internal_api_handlers.AddActionRequest'
+          $ref: '#/definitions/internal_handlers.AddActionRequest'
       produces:
       - application/json
       responses:
@@ -1345,6 +2745,274 @@ paths:
       summary: Add action to collection
       tags:
       - collections
+  /collections/{id}/guarantee:
+    get:
+      description: Returns the guarantee activation record of a collection
+      parameters:
+      - description: Collection ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_collection.GuaranteeActivation'
+              type: object
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.Response'
+      security:
+      - BearerAuth: []
+      summary: Get guarantee activation
+      tags:
+      - collections
+    post:
+      consumes:
+      - application/json
+      description: Activates the rental guarantee (insurance, guarantor or deposit)
+        of a collection and escalates it to GUARANTEE_ACTIVATED
+      parameters:
+      - description: Collection ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Activate Guarantee Request
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/internal_handlers.ActivateGuaranteeRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_collection.Collection'
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.Response'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.Response'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.Response'
+      security:
+      - BearerAuth: []
+      summary: Activate guarantee
+      tags:
+      - collections
+  /collections/{id}/guarantee/status:
+    put:
+      consumes:
+      - application/json
+      description: Records the guarantor/insurer response on an open guarantee activation
+      parameters:
+      - description: Collection ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Update Guarantee Status Request
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/internal_handlers.UpdateGuaranteeStatusRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_collection.Collection'
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.Response'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.Response'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.Response'
+      security:
+      - BearerAuth: []
+      summary: Update guarantee activation status
+      tags:
+      - collections
+  /collections/{id}/judicial:
+    get:
+      description: Returns the judicial process metadata of a collection
+      parameters:
+      - description: Collection ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_collection.JudicialProcess'
+              type: object
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.Response'
+      security:
+      - BearerAuth: []
+      summary: Get judicial process
+      tags:
+      - collections
+    post:
+      consumes:
+      - application/json
+      description: Registers or updates the judicial process metadata of a collection
+        and escalates it to JUDICIAL
+      parameters:
+      - description: Collection ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Judicial Process Request
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/internal_handlers.JudicialProcessRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_collection.Collection'
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.Response'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.Response'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.Response'
+      security:
+      - BearerAuth: []
+      summary: Register judicial process
+      tags:
+      - collections
+  /commission-rules:
+    get:
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Response'
+            - properties:
+                data:
+                  items:
+                    $ref: '#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_commission.Rule'
+                  type: array
+              type: object
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.Response'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.Response'
+      security:
+      - BearerAuth: []
+      summary: Get tenant commission rules
+      tags:
+      - commission-rules
+    put:
+      consumes:
+      - application/json
+      parameters:
+      - description: Update Request
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/internal_handlers.UpdateCommissionRulesRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Response'
+            - properties:
+                data:
+                  items:
+                    $ref: '#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_commission.Rule'
+                  type: array
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.Response'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.Response'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.Response'
+      security:
+      - BearerAuth: []
+      summary: Update tenant commission rules
+      tags:
+      - commission-rules
   /commissions:
     get:
       consumes:
@@ -1396,7 +3064,7 @@ paths:
         name: request
         required: true
         schema:
-          $ref: '#/definitions/internal_api_handlers.CreateCommissionRequest'
+          $ref: '#/definitions/internal_handlers.CreateCommissionRequest'
       produces:
       - application/json
       responses:
@@ -1458,6 +3126,264 @@ paths:
       summary: Get commission by ID
       tags:
       - commissions
+  /commissions/{id}/approve:
+    post:
+      parameters:
+      - description: Commission ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_commission.Commission'
+              type: object
+      security:
+      - BearerAuth: []
+      summary: Approve commission (PENDING → APPROVED)
+      tags:
+      - commissions
+  /commissions/{id}/cancel:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Commission ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Cancel Request
+        in: body
+        name: request
+        schema:
+          $ref: '#/definitions/internal_handlers.CommissionCancelRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_commission.Commission'
+              type: object
+      security:
+      - BearerAuth: []
+      summary: Cancel commission
+      tags:
+      - commissions
+  /commissions/{id}/deductions:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Commission ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Deduction
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/internal_handlers.AddDeductionRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_commission.Commission'
+              type: object
+      security:
+      - BearerAuth: []
+      summary: Add a deduction to a commission
+      tags:
+      - commissions
+  /commissions/{id}/deductions/{index}:
+    delete:
+      parameters:
+      - description: Commission ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Deduction index
+        in: path
+        name: index
+        required: true
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_commission.Commission'
+              type: object
+      security:
+      - BearerAuth: []
+      summary: Remove a deduction by index
+      tags:
+      - commissions
+  /commissions/{id}/pay:
+    post:
+      consumes:
+      - application/json
+      parameters:
+      - description: Commission ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Pay Request
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/internal_handlers.CommissionPayRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_commission.Commission'
+              type: object
+      security:
+      - BearerAuth: []
+      summary: Mark commission as paid (PENDING/APPROVED → PAID)
+      tags:
+      - commissions
+  /commissions/batch:
+    post:
+      consumes:
+      - application/json
+      description: Post one commission per broker split for a deal in a single call
+      parameters:
+      - description: Batch Request
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/internal_handlers.CreateCommissionBatchRequest'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Response'
+            - properties:
+                data:
+                  items:
+                    $ref: '#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_commission.Commission'
+                  type: array
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.Response'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.Response'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.Response'
+      security:
+      - BearerAuth: []
+      summary: Create commissions in batch (manual broker splits)
+      tags:
+      - commissions
+  /commissions/by-broker/{brokerId}:
+    get:
+      parameters:
+      - description: Broker ID
+        in: path
+        name: brokerId
+        required: true
+        type: string
+      - description: Limit
+        in: query
+        name: limit
+        type: integer
+      - description: Offset
+        in: query
+        name: offset
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Response'
+            - properties:
+                data:
+                  items:
+                    $ref: '#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_commission.Commission'
+                  type: array
+              type: object
+      security:
+      - BearerAuth: []
+      summary: List commissions by broker
+      tags:
+      - commissions
+  /commissions/by-deal/{dealId}:
+    get:
+      parameters:
+      - description: Deal ID
+        in: path
+        name: dealId
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Response'
+            - properties:
+                data:
+                  items:
+                    $ref: '#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_commission.Commission'
+                  type: array
+              type: object
+      security:
+      - BearerAuth: []
+      summary: List commissions by deal
+      tags:
+      - commissions
   /delinquency/aging:
     get:
       consumes:
@@ -1499,7 +3425,7 @@ paths:
             - $ref: '#/definitions/response.Response'
             - properties:
                 data:
-                  $ref: '#/definitions/github_com_oginoino_toca_toca-financial_internal_service.DelinquencyDashboard'
+                  $ref: '#/definitions/github_com_oginoino_toca_toca-financial_internal_services.DelinquencyDashboard'
               type: object
         "403":
           description: Forbidden
@@ -1529,7 +3455,7 @@ paths:
             - $ref: '#/definitions/response.Response'
             - properties:
                 data:
-                  $ref: '#/definitions/github_com_oginoino_toca_toca-financial_internal_service.ProcessResult'
+                  $ref: '#/definitions/github_com_oginoino_toca_toca-financial_internal_services.ProcessResult'
               type: object
         "403":
           description: Forbidden
@@ -1569,6 +3495,144 @@ paths:
       summary: Get delinquency stats
       tags:
       - delinquency
+  /financial-preview/contracts/{id}:
+    get:
+      description: Como PreviewByDeal, mas usa o contrato como ponto de partida. Útil
+        quando o operador já tem o contrato criado e quer ver a projeção com datas
+        finais.
+      parameters:
+      - description: Contract ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/github_com_oginoino_toca_toca-financial_internal_services.FinancialPreviewDTO'
+              type: object
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.Response'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.Response'
+      security:
+      - BearerAuth: []
+      summary: Projeta o ciclo financeiro do contrato
+      tags:
+      - financial-preview
+  /financial-preview/deals/{id}:
+    get:
+      description: Retorna charges + commissions + transfers projetados sem persistir
+        nada nem chamar o gateway. Útil para a aba "Financeiro (Prévia)" da esteira
+        antes do contract.signed.
+      parameters:
+      - description: Deal ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/github_com_oginoino_toca_toca-financial_internal_services.FinancialPreviewDTO'
+              type: object
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.Response'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.Response'
+      security:
+      - BearerAuth: []
+      summary: Projeta o ciclo financeiro do deal
+      tags:
+      - financial-preview
+  /financial-settings:
+    get:
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_tenant_financial_settings.Settings'
+              type: object
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.Response'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.Response'
+      security:
+      - BearerAuth: []
+      summary: Get tenant financial settings
+      tags:
+      - financial-settings
+    put:
+      consumes:
+      - application/json
+      parameters:
+      - description: Update Request
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/internal_handlers.UpdateTenantFinancialSettingsRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_tenant_financial_settings.Settings'
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.Response'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.Response'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.Response'
+      security:
+      - BearerAuth: []
+      summary: Update tenant financial settings
+      tags:
+      - financial-settings
   /fiscal/calendar:
     get:
       description: Returns fiscal deadlines for the year
@@ -1638,6 +3702,40 @@ paths:
       summary: Get DIMOB report status
       tags:
       - fiscal
+  /fiscal/dimob/{year}/file:
+    get:
+      description: Builds and streams the DIMOB declaration as a pipe-delimited TXT
+        file in the RFB layout
+      parameters:
+      - description: Year
+        in: path
+        name: year
+        required: true
+        type: integer
+      produces:
+      - text/plain
+      responses:
+        "200":
+          description: OK
+          schema:
+            type: file
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.Response'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.Response'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.Response'
+      security:
+      - BearerAuth: []
+      summary: Download DIMOB TXT file
+      tags:
+      - fiscal
   /fiscal/dimob/generate:
     post:
       consumes:
@@ -1649,7 +3747,7 @@ paths:
         name: request
         required: true
         schema:
-          $ref: '#/definitions/internal_api_handlers.GenerateDimobRequest'
+          $ref: '#/definitions/internal_handlers.GenerateDimobRequest'
       produces:
       - application/json
       responses:
@@ -1714,6 +3812,40 @@ paths:
       summary: List Informes de Rendimentos
       tags:
       - fiscal
+  /fiscal/informes/{id}/pdf:
+    get:
+      description: Generates and streams an owner's income report (informe de rendimentos)
+        as a PDF
+      parameters:
+      - description: Informe ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/pdf
+      responses:
+        "200":
+          description: OK
+          schema:
+            type: file
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.Response'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.Response'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.Response'
+      security:
+      - BearerAuth: []
+      summary: Download informe de rendimentos PDF
+      tags:
+      - fiscal
   /fiscal/informes/generate:
     post:
       consumes:
@@ -1725,7 +3857,7 @@ paths:
         name: request
         required: true
         schema:
-          $ref: '#/definitions/internal_api_handlers.GenerateInformesRequest'
+          $ref: '#/definitions/internal_handlers.GenerateInformesRequest'
       produces:
       - application/json
       responses:
@@ -1814,7 +3946,7 @@ paths:
         name: request
         required: true
         schema:
-          $ref: '#/definitions/internal_api_handlers.IssueNfseRequest'
+          $ref: '#/definitions/internal_handlers.IssueNfseRequest'
       produces:
       - application/json
       responses:
@@ -1963,7 +4095,7 @@ paths:
         name: request
         required: true
         schema:
-          $ref: '#/definitions/internal_api_handlers.CreateInvoiceRequest'
+          $ref: '#/definitions/internal_handlers.CreateInvoiceRequest'
       produces:
       - application/json
       responses:
@@ -2069,18 +4201,74 @@ paths:
       summary: Pay invoice
       tags:
       - invoices
-  /payments:
+  /owner-statements/{ownerLeadId}:
+    get:
+      parameters:
+      - description: Owner lead ID
+        in: path
+        name: ownerLeadId
+        required: true
+        type: string
+      - description: Year
+        in: query
+        name: year
+        required: true
+        type: integer
+      - description: Month (1-12)
+        in: query
+        name: month
+        required: true
+        type: integer
+      - description: json | pdf (default json)
+        in: query
+        name: format
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/github_com_oginoino_toca_toca-financial_internal_services.MonthlyStatement'
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.Response'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.Response'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.Response'
+      security:
+      - BearerAuth: []
+      summary: Get monthly owner statement (admin)
+      tags:
+      - owner-statements
+  /proofs:
     post:
       consumes:
-      - application/json
-      description: Creates a new payment via AbacatePay
+      - multipart/form-data
+      description: Multipart upload de um comprovante (PDF/imagem). Devolve URL assinada
+        com TTL.
       parameters:
-      - description: Payment Request
-        in: body
-        name: request
+      - description: Arquivo do comprovante
+        in: formData
+        name: file
         required: true
-        schema:
-          $ref: '#/definitions/github_com_oginoino_toca_toca-financial_internal_domain.CreatePaymentRequest'
+        type: file
+      - description: payout | charge | commission
+        in: formData
+        name: kind
+        required: true
+        type: string
       produces:
       - application/json
       responses:
@@ -2091,10 +4279,14 @@ paths:
             - $ref: '#/definitions/response.Response'
             - properties:
                 data:
-                  $ref: '#/definitions/github_com_oginoino_toca_toca-financial_internal_domain.Payment'
+                  $ref: '#/definitions/internal_handlers.ProofUploadResponse'
               type: object
         "400":
           description: Bad Request
+          schema:
+            $ref: '#/definitions/response.Response'
+        "403":
+          description: Forbidden
           schema:
             $ref: '#/definitions/response.Response'
         "500":
@@ -2103,16 +4295,136 @@ paths:
             $ref: '#/definitions/response.Response'
       security:
       - BearerAuth: []
-      summary: Create a new payment
+      summary: Upload financial proof
       tags:
-      - Payments
-  /payments/{id}:
+      - proofs
+  /reports/financial/cashflow:
     get:
-      consumes:
-      - application/json
-      description: Retrieves payment by ID and syncs status with gateway if pending
       parameters:
-      - description: Payment ID
+      - description: Period start
+        in: query
+        name: from
+        required: true
+        type: string
+      - description: Period end
+        in: query
+        name: to
+        required: true
+        type: string
+      - description: day | week | month (default day)
+        in: query
+        name: granularity
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_report.CashFlowReport'
+              type: object
+      security:
+      - BearerAuth: []
+      summary: Cash flow time series
+      tags:
+      - reports
+  /reports/financial/dre:
+    get:
+      parameters:
+      - description: Period start (RFC3339 or YYYY-MM-DD)
+        in: query
+        name: from
+        required: true
+        type: string
+      - description: Period end (RFC3339 or YYYY-MM-DD)
+        in: query
+        name: to
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_report.DREReport'
+              type: object
+      security:
+      - BearerAuth: []
+      summary: Demonstrativo de resultado (DRE)
+      tags:
+      - reports
+  /reports/financial/kpis:
+    get:
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_report.KPIs'
+              type: object
+      security:
+      - BearerAuth: []
+      summary: Dashboard KPI snapshot
+      tags:
+      - reports
+  /reports/financial/summary:
+    get:
+      description: Tenant-scoped summary of receivables, withdrawals, distributions
+        and delinquency. Optional from/to window (RFC3339 or YYYY-MM-DD).
+      parameters:
+      - description: Period start
+        in: query
+        name: from
+        type: string
+      - description: Period end
+        in: query
+        name: to
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_report.FinancialSummary'
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.Response'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.Response'
+      security:
+      - BearerAuth: []
+      summary: Consolidated financial report
+      tags:
+      - reports
+  /sale-billing-plans/drafts/deals/{id}:
+    get:
+      description: Devolve o draft pré-assinatura ativo. 404 quando ausente — não
+        significa erro, só significa "operador ainda não configurou".
+      parameters:
+      - description: Deal ID
         in: path
         name: id
         required: true
@@ -2127,54 +4439,51 @@ paths:
             - $ref: '#/definitions/response.Response'
             - properties:
                 data:
-                  $ref: '#/definitions/github_com_oginoino_toca_toca-financial_internal_domain.Payment'
+                  $ref: '#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_sale_billing_plan_draft.Draft'
               type: object
         "404":
           description: Not Found
           schema:
             $ref: '#/definitions/response.Response'
-        "500":
-          description: Internal Server Error
-          schema:
-            $ref: '#/definitions/response.Response'
       security:
       - BearerAuth: []
-      summary: Get payment status
+      summary: Get the active SALE billing plan draft for a deal
       tags:
-      - Payments
-  /payments/{id}/cancel:
+      - sale-billing-plans
     post:
       consumes:
       - application/json
-      description: Cancels a pending payment via AbacatePay
+      description: Operator gravam a forma de pagamento ANTES da assinatura. Idempotente
+        por (tenant, deal). Consumido no contract.signed.
       parameters:
-      - description: Payment ID
+      - description: Deal ID
         in: path
         name: id
         required: true
         type: string
+      - description: Draft payload
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/internal_handlers.UpsertDraftRequest'
       produces:
       - application/json
       responses:
-        "204":
-          description: No Content
-        "400":
-          description: Bad Request
+        "200":
+          description: OK
           schema:
-            $ref: '#/definitions/response.Response'
-        "404":
-          description: Not Found
-          schema:
-            $ref: '#/definitions/response.Response'
-        "500":
-          description: Internal Server Error
-          schema:
-            $ref: '#/definitions/response.Response'
+            allOf:
+            - $ref: '#/definitions/response.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_sale_billing_plan_draft.Draft'
+              type: object
       security:
       - BearerAuth: []
-      summary: Cancel a payment
+      summary: Save or replace the SALE billing plan draft for a deal
       tags:
-      - Payments
+      - sale-billing-plans
   /transfers:
     get:
       consumes:
@@ -2242,7 +4551,7 @@ paths:
         name: request
         required: true
         schema:
-          $ref: '#/definitions/internal_api_handlers.CreateTransferRequest'
+          $ref: '#/definitions/internal_handlers.CreateTransferRequest'
       produces:
       - application/json
       responses:
@@ -2374,26 +4683,246 @@ paths:
       summary: Process transfer
       tags:
       - transfers
-  /webhooks/abacatepay:
-    post:
-      consumes:
-      - application/json
-      description: Receives webhook events from AbacatePay
+  /transfers/{id}/receipt:
+    get:
+      description: Returns the "Demonstrativo de Repasse" as a PDF for download.
       parameters:
-      - description: Webhook Payload
-        in: body
-        name: payload
+      - description: Transfer ID
+        in: path
+        name: id
         required: true
-        schema:
-          $ref: '#/definitions/github_com_oginoino_toca_toca-financial_internal_domain.WebhookPayload'
+        type: string
+      produces:
+      - application/pdf
+      responses:
+        "200":
+          description: OK
+          schema:
+            type: file
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.Response'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/response.Response'
+      security:
+      - BearerAuth: []
+      summary: Download transfer receipt PDF
+      tags:
+      - transfers
+  /withdrawals:
+    get:
+      parameters:
+      - description: Status filter
+        in: query
+        name: status
+        type: string
+      - description: Limit
+        in: query
+        name: limit
+        type: integer
+      - description: Offset
+        in: query
+        name: offset
+        type: integer
       produces:
       - application/json
       responses:
         "200":
           description: OK
-      summary: AbacatePay Webhook
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Response'
+            - properties:
+                data:
+                  items:
+                    $ref: '#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_withdrawal.Withdrawal'
+                  type: array
+              type: object
+      security:
+      - BearerAuth: []
+      summary: List withdrawals
       tags:
-      - Payments
+      - withdrawals
+    post:
+      consumes:
+      - application/json
+      description: Requests a withdrawal of the agency's balance ("saque da imobiliária").
+        Created PENDING; an approver must approve it.
+      parameters:
+      - description: Withdrawal Request
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/internal_handlers.RequestWithdrawalRequest'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_withdrawal.Withdrawal'
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.Response'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/response.Response'
+      security:
+      - BearerAuth: []
+      summary: Request an agency withdrawal
+      tags:
+      - withdrawals
+  /withdrawals/{id}:
+    get:
+      parameters:
+      - description: Withdrawal ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_withdrawal.Withdrawal'
+              type: object
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.Response'
+      security:
+      - BearerAuth: []
+      summary: Get a withdrawal by id
+      tags:
+      - withdrawals
+  /withdrawals/{id}/approve:
+    post:
+      description: Approves a PENDING withdrawal, moving it to APPROVED so an operator
+        can settle it manually via /submit.
+      parameters:
+      - description: Withdrawal ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_withdrawal.Withdrawal'
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.Response'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.Response'
+      security:
+      - BearerAuth: []
+      summary: Approve a withdrawal
+      tags:
+      - withdrawals
+  /withdrawals/{id}/cancel:
+    post:
+      parameters:
+      - description: Withdrawal ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_withdrawal.Withdrawal'
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.Response'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.Response'
+      security:
+      - BearerAuth: []
+      summary: Cancel a withdrawal
+      tags:
+      - withdrawals
+  /withdrawals/{id}/submit:
+    post:
+      consumes:
+      - application/json
+      description: Marks an APPROVED withdrawal as settled off-platform (PIX/TED).
+        Records an optional external reference + proof URL. No payment gateway is
+        involved.
+      parameters:
+      - description: Withdrawal ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Manual settlement evidence
+        in: body
+        name: request
+        schema:
+          $ref: '#/definitions/internal_handlers.SettleWithdrawalRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/response.Response'
+            - properties:
+                data:
+                  $ref: '#/definitions/github_com_oginoino_toca_toca-financial_internal_domain_withdrawal.Withdrawal'
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/response.Response'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/response.Response'
+      security:
+      - BearerAuth: []
+      summary: Settle an approved withdrawal manually
+      tags:
+      - withdrawals
 securityDefinitions:
   BearerAuth:
     in: header
