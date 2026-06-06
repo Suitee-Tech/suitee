@@ -1,11 +1,13 @@
 package handlers
 
 import (
+	"strings"
 	"github.com/gin-gonic/gin"
 	"github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/response"
 	service "github.com/oginoino/toca/toca-financial/internal/services"
 )
+
 
 // FinancialPreviewHandler expõe os endpoints read-only de prévia
 // financeira consumidos pela aba "Financeiro" da esteira (antes do
@@ -43,7 +45,11 @@ func (h *FinancialPreviewHandler) PreviewByDeal(c *gin.Context) {
 	}
 	preview, err := h.service.PreviewByDeal(ctx, tenantID, dealID)
 	if err != nil {
-		response.NotFound(c, err.Error())
+		if isNotFoundFinancialPreviewErr(err) {
+			response.NotFound(c, err.Error())
+			return
+		}
+		response.InternalServerError(c, err.Error())
 		return
 	}
 	response.Success(c, "Financial preview retrieved successfully", preview)
@@ -74,8 +80,26 @@ func (h *FinancialPreviewHandler) PreviewByContract(c *gin.Context) {
 	}
 	preview, err := h.service.PreviewByContract(ctx, tenantID, contractID)
 	if err != nil {
-		response.NotFound(c, err.Error())
+		if isNotFoundFinancialPreviewErr(err) {
+			response.NotFound(c, err.Error())
+			return
+		}
+		response.InternalServerError(c, err.Error())
 		return
 	}
 	response.Success(c, "Financial preview retrieved successfully", preview)
+}
+
+func isNotFoundFinancialPreviewErr(err error) bool {
+	if err == nil {
+		return false
+	}
+	msg := strings.ToLower(err.Error())
+	if strings.Contains(msg, " not found") || strings.HasSuffix(msg, "not found") {
+		return true
+	}
+	if strings.Contains(msg, "returned status: 404") || strings.Contains(msg, "returned status 404") {
+		return true
+	}
+	return false
 }
