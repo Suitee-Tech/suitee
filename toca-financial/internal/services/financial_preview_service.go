@@ -159,6 +159,14 @@ func (s *FinancialPreviewService) previewFromDeal(ctx context.Context, tenantID 
 		DealID:     d.ID,
 		ContractID: contractID,
 		DealType:   d.Type,
+		// Initialize the projection lists so an empty projection serializes as
+		// [] instead of null. A nil Go slice marshals to JSON null, and the
+		// frontend (FinancialPreviewCard) reads .length/.map on charges and
+		// commissions without a null guard — null there throws
+		// "Cannot read properties of null (reading 'length')".
+		Charges:     []ChargePreview{},
+		Commissions: []CommissionPreview{},
+		Transfers:   []TransferPreview{},
 		// No payment gateway exists anymore — settlement is always manual.
 		GatewayDisabled: true,
 	}
