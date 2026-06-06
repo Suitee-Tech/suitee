@@ -81,6 +81,12 @@ func (h *RentalHandler) List(c *gin.Context) {
 }
 
 // GetByID powers /rentals/:id used by the admin RentalDetails page.
+//
+// The admin UI links to /locacao/{contract.id} (see toka Rentals.tsx), so the
+// `:id` segment is most often a contract_id. We accept three id spaces —
+// contract_id, deal_id and the rental's own id — and return the first match.
+// They are disjoint (distinct source tables / fresh uuids), so the order only
+// affects how many lookups we do: contract_id first serves the common caller.
 func (h *RentalHandler) GetByID(c *gin.Context) {
 	tenantID, err := context.GetTenantID(c.Request.Context())
 	if err != nil {
@@ -88,16 +94,18 @@ func (h *RentalHandler) GetByID(c *gin.Context) {
 		return
 	}
 	id := c.Param("id")
-	r, err := h.service.GetByDealID(c.Request.Context(), tenantID, id) // try deal fallback first
-	if err == nil && r != nil {
+
+	if r, err := h.service.GetByContractID(c.Request.Context(), tenantID, id); err == nil && r != nil {
 		response.Success(c, "Rental retrieved successfully", r)
 		return
 	}
-	// True rental.id lookup
-	r2, err2 := h.service.GetRentalByID(c.Request.Context(), tenantID, id)
-	if err2 != nil || r2 == nil {
-		response.NotFound(c, "rental not found")
+	if r, err := h.service.GetByDealID(c.Request.Context(), tenantID, id); err == nil && r != nil {
+		response.Success(c, "Rental retrieved successfully", r)
 		return
 	}
-	response.Success(c, "Rental retrieved successfully", r2)
+	if r, err := h.service.GetRentalByID(c.Request.Context(), tenantID, id); err == nil && r != nil {
+		response.Success(c, "Rental retrieved successfully", r)
+		return
+	}
+	response.NotFound(c, "rental not found")
 }
