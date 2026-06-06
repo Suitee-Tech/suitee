@@ -8,6 +8,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/oginoino/toca/pkg/context"
+	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/response"
 	"github.com/oginoino/toca/pkg/validation"
@@ -214,6 +215,7 @@ func (h *TransactionHandler) Delete(c *gin.Context) {
 func (h *TransactionHandler) List(c *gin.Context) {
 	limit, _ := strconv.ParseInt(c.DefaultQuery("limit", "50"), 10, 64)
 	offset, _ := strconv.ParseInt(c.DefaultQuery("offset", "0"), 10, 64)
+	limit, offset, page := normalizePaging(limit, offset)
 
 	tenantID, err := context.GetTenantID(c.Request.Context())
 	if err != nil {
@@ -295,10 +297,13 @@ func (h *TransactionHandler) List(c *gin.Context) {
 
 	transactions, total, err := h.service.Search(c.Request.Context(), tenantID, filter)
 	if err != nil {
+		if database.IsTimeout(err) {
+			response.GatewayTimeout(c, "request timeout while listing transactions")
+			return
+		}
 		response.InternalServerError(c, err.Error())
 		return
 	}
 
-	page := int((offset / limit) + 1)
 	response.Paginated(c, "Transactions retrieved successfully", transactions, page, int(limit), total)
 }

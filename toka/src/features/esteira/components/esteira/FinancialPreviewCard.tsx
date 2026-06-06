@@ -28,7 +28,13 @@ export function FinancialPreviewCard({ dealId, contractId }: FinancialPreviewCar
  ? financialPreviewService.getByContract(contractId)
  : financialPreviewService.getByDeal(dealId)),
  staleTime: 30_000,
- retry: 1,
+ // Don't retry a gateway timeout/overload — surface the error fast instead
+ // of leaving "Calculando…" spinning while we re-hammer a slow backend.
+ retry: (count: number, err: unknown) => {
+ const status = (err as { response?: { status?: number } })?.response?.status;
+ if (status === 503 || status === 504) return false;
+ return count < 1;
+ },
  });
 
  const fmt = (cents: number) => formatMoneyBR(cents / 100);
