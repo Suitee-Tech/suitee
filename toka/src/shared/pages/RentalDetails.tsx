@@ -76,6 +76,13 @@ export function RentalDetails() {
     queryFn: () => fetchRental(id!),
     enabled: Boolean(id),
     staleTime: 30_000,
+    // A 404 means "no consolidated rental for this contract yet" (e.g. a
+    // contract signed before the Rental aggregate existed). That's an
+    // expected empty state, not a transient failure — don't retry it.
+    retry: (failureCount, error) =>
+      (error as { response?: { status?: number } })?.response?.status === 404
+        ? false
+        : failureCount < 3,
   });
 
   const rental = rentalQuery.data ?? null;
@@ -125,7 +132,13 @@ export function RentalDetails() {
     );
   }
 
-  if (rentalQuery.isError) {
+  // A 404 (or a successful-but-empty response) is not an error: the contract
+  // simply has no consolidated rental yet. Show a friendly empty state and
+  // reserve the error UI for genuine failures (network, 5xx).
+  const rentalErrorStatus = (rentalQuery.error as { response?: { status?: number } } | null)?.response?.status;
+  const rentalNotFound = rentalErrorStatus === 404 || (!rentalQuery.isError && !rental);
+
+  if (rentalQuery.isError && !rentalNotFound) {
     return (
       <div className="p-8 text-center text-muted-foreground">
         <p>Falha ao carregar a locação.</p>
@@ -136,16 +149,22 @@ export function RentalDetails() {
     );
   }
 
-  if (!rental) {
+  if (rentalNotFound) {
     return (
-      <div className="p-8 text-center text-muted-foreground">
-        <p>Locação não encontrada.</p>
-        <Button onClick={() => navigate(-1)} className="mt-4">
-          Voltar
-        </Button>
+      <div className="p-8">
+        <EmptyState
+          icon={Home}
+          title="Locação não disponível"
+          message="Não encontramos uma visão consolidada para esta locação. Ela é criada automaticamente quando o contrato é assinado."
+          action={<Button onClick={() => navigate(-1)}>Voltar</Button>}
+        />
       </div>
     );
   }
+
+  // The guards above cover every null path (loading, error, not-found); this
+  // final check narrows `rental` to non-null for the rest of the render.
+  if (!rental) return null;
 
   const tenantLead = leads.find((l) => l.id === rental.tenant_lead_id);
   const ownerLead = leads.find((l) => l.id === rental.owner_lead_id);
