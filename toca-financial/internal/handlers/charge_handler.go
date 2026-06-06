@@ -11,6 +11,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/oginoino/toca/pkg/audit"
 	"github.com/oginoino/toca/pkg/context"
+	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/logger"
 	"github.com/oginoino/toca/pkg/response"
@@ -184,6 +185,7 @@ func (h *ChargeHandler) List(c *gin.Context) {
 
 	limit, _ := strconv.ParseInt(c.DefaultQuery("limit", "50"), 10, 64)
 	offset, _ := strconv.ParseInt(c.DefaultQuery("offset", "0"), 10, 64)
+	limit, offset, page := normalizePaging(limit, offset)
 	var status string
 	if s := c.Query("status"); s != "" {
 		status = s
@@ -307,12 +309,16 @@ func (h *ChargeHandler) List(c *gin.Context) {
 
 	charges, total, err := h.service.Search(ctx, tenantID, filter)
 	if err != nil {
+		if database.IsTimeout(err) {
+			log.Warn("charge list timed out", "error", err)
+			response.GatewayTimeout(c, "request timeout while listing charges")
+			return
+		}
 		log.Error("failed to list charges", "error", err)
 		response.InternalServerError(c, err.Error())
 		return
 	}
 
-	page := int((offset / limit) + 1)
 	response.Paginated(c, "Charges retrieved successfully", charges, page, int(limit), total)
 }
 
