@@ -73,13 +73,21 @@ func NewDeepseekClient(apiKey, baseURL, model string, timeout time.Duration) *De
 }
 
 type deepseekChatRequest struct {
-	Model       string            `json:"model"`
-	Messages    []DeepseekMessage `json:"messages"`
-	Tools       []DeepseekTool    `json:"tools,omitempty"`
-	ToolChoice  string            `json:"tool_choice,omitempty"`
-	MaxTokens   int               `json:"max_tokens,omitempty"`
-	Temperature float64           `json:"temperature,omitempty"`
-	Stream      bool              `json:"stream,omitempty"`
+	Model          string                  `json:"model"`
+	Messages       []DeepseekMessage       `json:"messages"`
+	Tools          []DeepseekTool          `json:"tools,omitempty"`
+	ToolChoice     string                  `json:"tool_choice,omitempty"`
+	MaxTokens      int                     `json:"max_tokens,omitempty"`
+	Temperature    float64                 `json:"temperature,omitempty"`
+	Stream         bool                    `json:"stream,omitempty"`
+	ResponseFormat *DeepseekResponseFormat `json:"response_format,omitempty"`
+}
+
+// DeepseekResponseFormat ativa o JSON mode da API (compatível com o schema OpenAI).
+// Com Type="json_object" a resposta é garantidamente JSON válido — mas não o schema
+// correto, então os validadores em document_extraction_service.go são o gate real.
+type DeepseekResponseFormat struct {
+	Type string `json:"type"`
 }
 
 type deepseekChatResponse struct {
@@ -148,6 +156,51 @@ func (c *DeepseekClient) Chat(ctx context.Context, messages []DeepseekMessage, t
 		return DeepseekMessage{}, DeepseekChatUsage{}, fmt.Errorf("deepseek returned no choices")
 	}
 	return out.Choices[0].Message, out.Usage, nil
+}
+
+// doBlocking executa uma requisição não-streaming e devolve a primeira choice.
+// Compartilhado por ChatJSON (ver Chat/ChatNoTools, que mantêm o corpo próprio).
+func (c *DeepseekClient) doBlocking(ctx context.Context, req deepseekChatRequest) (DeepseekMessage, DeepseekChatUsage, error) {
+	resp, err := c.httpClient.Do(ctx, http.MethodPost, "/chat/completions", req)
+	if err != nil {
+		return DeepseekMessage{}, DeepseekChatUsage{}, err
+	}
+	defer resp.Body.Close()
+
+	b, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return DeepseekMessage{}, DeepseekChatUsage{}, fmt.Errorf("failed to read deepseek response: %w", err)
+	}
+
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		msg := strings.TrimSpace(string(b))
+		if len(msg) > 500 {
+			msg = msg[:500]
+		}
+		return DeepseekMessage{}, DeepseekChatUsage{}, fmt.Errorf("deepseek error status=%d body=%s", resp.StatusCode, msg)
+	}
+
+	var out deepseekChatResponse
+	if err := json.Unmarshal(b, &out); err != nil {
+		return DeepseekMessage{}, DeepseekChatUsage{}, fmt.Errorf("failed to parse deepseek response: %w", err)
+	}
+	if len(out.Choices) == 0 {
+		return DeepseekMessage{}, DeepseekChatUsage{}, fmt.Errorf("deepseek returned no choices")
+	}
+	return out.Choices[0].Message, out.Usage, nil
+}
+
+// ChatJSON faz uma chamada bloqueante com JSON mode ligado e sem ferramentas.
+// Usado pela extração de documentos (saída estruturada estrita).
+func (c *DeepseekClient) ChatJSON(ctx context.Context, messages []DeepseekMessage, maxTokens int) (DeepseekMessage, DeepseekChatUsage, error) {
+	return c.doBlocking(ctx, deepseekChatRequest{
+		Model:          c.model,
+		Messages:       messages,
+		ToolChoice:     "none",
+		MaxTokens:      maxTokens,
+		Temperature:    0.2,
+		ResponseFormat: &DeepseekResponseFormat{Type: "json_object"},
+	})
 }
 
 func (c *DeepseekClient) ChatStream(

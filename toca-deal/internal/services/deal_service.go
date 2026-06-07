@@ -3220,6 +3220,130 @@ func (s *DealService) UpdateParty(ctx context.Context, tenantID, dealID, brokerI
 	return d, nil
 }
 
+// ExtractedFieldApply é um campo a gravar numa party — vindo da IA (auto-apply de
+// alta confiança) ou da validação do operador.
+type ExtractedFieldApply struct {
+	Name       string
+	Target     string
+	Value      string
+	Confidence float64
+}
+
+// ApplyExtractedFields grava os campos identificados na party (party.* direto ou
+// custom_fields.*) e registra a origem em Party.FieldProvenance. `source` é
+// deal.ProvenanceAI (auto-aplicado) ou deal.ProvenanceValidated (operador).
+// brokerID="" carrega em escopo de sistema (usado pelo subscriber de extração);
+// não-vazio aplica o escopo do corretor (endpoint do operador).
+func (s *DealService) ApplyExtractedFields(ctx context.Context, tenantID, dealID, brokerID, partyID string, fields []ExtractedFieldApply, source, documentID, userID string) (*deal.Deal, error) {
+	d, err := s.getDealByScope(ctx, tenantID, dealID, brokerID)
+	if err != nil {
+		return nil, err
+	}
+	idx := findPartyIndexByID(d.Parties, partyID)
+	if idx == -1 {
+		return nil, fmt.Errorf("party %s not found in deal %s", partyID, dealID)
+	}
+
+	now := time.Now()
+	p := &d.Parties[idx]
+	if p.FieldProvenance == nil {
+		p.FieldProvenance = map[string]deal.FieldProvenance{}
+	}
+	if p.CustomFields == nil {
+		p.CustomFields = map[string]string{}
+	}
+	validated := source == deal.ProvenanceValidated
+
+	applied := 0
+	for _, f := range fields {
+		val := strings.TrimSpace(f.Value)
+		if val == "" {
+			continue
+		}
+		applyPartyTargetValue(p, f.Name, f.Target, val)
+		prov := deal.FieldProvenance{
+			Source:     source,
+			Confidence: f.Confidence,
+			DocumentID: documentID,
+			UpdatedAt:  now,
+		}
+		if validated {
+			prov.ValidatedBy = userID
+			prov.ValidatedAt = &now
+		}
+		p.FieldProvenance[f.Name] = prov
+		applied++
+	}
+	if applied == 0 {
+		return d, nil
+	}
+	p.UpdatedAt = now
+
+	// Mantém o Signer correspondente em sincronia (nome/e-mail) — mesmo motivo
+	// de UpdateParty: o envelope Clicksign é gerado a partir dos Signers.
+	for i := range d.Signers {
+		if d.Signers[i].ID != partyID {
+			continue
+		}
+		if p.Name != "" {
+			d.Signers[i].Name = p.Name
+		}
+		if p.Email != "" {
+			d.Signers[i].Email = p.Email
+		}
+		break
+	}
+
+	d.SyncLegacyIDsFromParties()
+	d.AddHistory(d.Status, userID, "Campos da parte aplicados a partir da extração ("+source+")")
+	if err := s.repo.Update(ctx, d); err != nil {
+		return nil, err
+	}
+
+	audit.Record(ctx, audit.Entry{
+		Action:     "apply_extraction",
+		EntityType: "Party",
+		EntityID:   partyID,
+		After: map[string]any{
+			"deal_id":     dealID,
+			"source":      source,
+			"document_id": documentID,
+			"fields":      applied,
+		},
+	})
+	return d, nil
+}
+
+// applyPartyTargetValue grava um valor no destino correto da party (campo direto
+// ou custom_fields.*). Target vazio cai em "party.<name>".
+func applyPartyTargetValue(p *deal.Party, name, target, value string) {
+	t := target
+	if t == "" {
+		t = "party." + name
+	}
+	switch t {
+	case "party.name":
+		p.Name = value
+	case "party.email":
+		p.Email = value
+	case "party.phone":
+		p.Phone = value
+	case "party.document":
+		p.Document = value
+	case "party.birth_date":
+		p.BirthDate = value
+	default:
+		const pfx = "party.custom_fields."
+		key := name
+		if strings.HasPrefix(t, pfx) {
+			key = strings.TrimPrefix(t, pfx)
+		}
+		if key != "" {
+			p.CustomFields[key] = value
+		}
+	}
+}
+
 func (s *DealService) SetPrimaryParty(ctx context.Context, tenantID, dealID, brokerID, partyID, userID string) (*deal.Deal, error) {
 	d, err := s.getDealByScope(ctx, tenantID, dealID, brokerID)
 	if err != nil {
