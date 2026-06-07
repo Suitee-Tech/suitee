@@ -4,7 +4,9 @@ import { Alert, AlertDescription, AlertTitle } from "../../ui/alert";
 import { Badge } from "../../ui/badge";
 import { Button } from "../../ui/button";
 import { Checkbox } from "../../ui/checkbox";
-import { Input } from "../../ui/input";
+import { Input, inputClassNames } from "../../ui/input";
+import { PhoneInput } from "../../ui/phone-input";
+import { DocumentInput } from "../../ui/document-input";
 import { Label } from "../../ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../../ui/select";
 import {
@@ -22,7 +24,7 @@ import {
 } from "lucide-react";
 import { SigningGroupBadge } from "./SigningGroupBadge";
 import type { Contract, SendForSignatureRequest, Signatory, SignerAuthMethod } from "../../contracts/types";
-import { formatCpf, formatPhoneBR, onlyDigits, parseCpf, parsePhoneBR } from "../../utils/masks";
+import { formatCpf, formatPhoneBR, parseCpf, parsePhoneBR } from "../../utils/masks";
 import { documentService, type DocumentDTO } from "../../services/document.service";
 
 const AUTH_METHODS: { value: SignerAuthMethod; label: string; hint?: string }[] = [
@@ -447,11 +449,13 @@ export function SendForSignatureModal({ open, onClose, contract, onSubmit }: Pro
                               <>
                                 <div className="space-y-1">
                                   <Label htmlFor={`cpf-${sig.id}`}>CPF</Label>
-                                  <Input
+                                  <DocumentInput
                                     id={`cpf-${sig.id}`}
+                                    mode="cpf"
                                     value={draft.documentation}
-                                    onChange={(e) => updateDraft(sig.id, { documentation: formatCpf(onlyDigits(e.target.value)) })}
+                                    onChange={(v) => updateDraft(sig.id, { documentation: formatCpf(v) })}
                                     placeholder="000.000.000-00"
+                                    className={inputClassNames}
                                   />
                                 </div>
                                 <div className="space-y-1">
@@ -468,11 +472,12 @@ export function SendForSignatureModal({ open, onClose, contract, onSubmit }: Pro
                             {requiresPhone && (
                               <div className="space-y-1">
                                 <Label htmlFor={`phone-${sig.id}`}>Telefone</Label>
-                                <Input
+                                <PhoneInput
                                   id={`phone-${sig.id}`}
                                   value={draft.phone}
-                                  onChange={(e) => updateDraft(sig.id, { phone: formatPhoneBR(onlyDigits(e.target.value)) })}
+                                  onChange={(v) => updateDraft(sig.id, { phone: formatPhoneBR(v) })}
                                   placeholder="(11) 99999-0000"
+                                  className={inputClassNames}
                                 />
                               </div>
                             )}
