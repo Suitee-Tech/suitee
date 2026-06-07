@@ -1,12 +1,14 @@
-import { useState, type FormEvent } from "react";
+import { useForm } from "react-hook-form";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { z } from "zod";
 import { Hand } from "lucide-react";
-import { toast } from "sonner";
 
 import type { CreateTransferDTO } from "../services/transfer.service";
 import { formatMoneyBR } from "../utils/format";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle } from "../ui/dialog";
 import { Button } from "../ui/button";
-import { MoneyInput } from "../ui/money-input";
+import { Form } from "../ui/form";
+import { MoneyField, SelectField, TextField } from "../ui/fields";
 
 interface NovoRepasseModalProps {
   onClose: () => void;
@@ -14,59 +16,65 @@ interface NovoRepasseModalProps {
   contracts: any[];
 }
 
-export function NovoRepasseModal({ onClose, onSave, contracts }: NovoRepasseModalProps) {
-  const [form, setForm] = useState<
-    Partial<CreateTransferDTO> & {
-      admin_fee?: number;
-      irrf?: number;
-      other_discounts?: number;
-      amount?: number;
-      month?: string;
-      description?: string;
-    }
-  >({
-    gross_rent: undefined,
-    admin_fee: undefined,
-    irrf: undefined,
-    other_discounts: undefined,
-    amount: 0,
-  });
-  const [saving, setSaving] = useState(false);
-  const [touched, setTouched] = useState<Record<string, boolean>>({});
-  const [dirty, setDirty] = useState<Record<string, boolean>>({});
-  const showContractError = !!touched.contract_id && !form.contract_id;
-  const showMonthError = !!touched.month && !form.month;
-  const hasDirty = Object.keys(dirty).length > 0;
+const schema = z.object({
+  contract_id: z.string().min(1, "Selecione um contrato"),
+  month: z.string().min(1, "Informe o mês de referência"),
+  gross_rent: z.number().optional(),
+  admin_fee: z.number().optional(),
+  irrf: z.number().optional(),
+  other_discounts: z.number().optional(),
+  description: z.string().optional(),
+});
+type FormValues = z.infer<typeof schema>;
 
-  const handleSubmit = async (e: FormEvent) => {
-    e.preventDefault();
-    if (!form.contract_id || !form.amount) {
-      toast.error("Preencha os campos obrigatórios.");
-      return;
-    }
-    setSaving(true);
+export function NovoRepasseModal({ onClose, onSave, contracts }: NovoRepasseModalProps) {
+  const form = useForm<FormValues>({
+    resolver: zodResolver(schema),
+    mode: "onTouched",
+    defaultValues: {
+      contract_id: "",
+      month: "",
+      gross_rent: undefined,
+      admin_fee: undefined,
+      irrf: undefined,
+      other_discounts: undefined,
+      description: "",
+    },
+  });
+
+  const w = form.watch();
+  // Repasse líquido é derivado (não é campo do form): bruto − admin − irrf − desc.
+  const netAmount = (w.gross_rent ?? 0) - (w.admin_fee ?? 0) - (w.irrf ?? 0) - (w.other_discounts ?? 0);
+
+  const contractOptions = contracts.map((c) => ({
+    value: c.id,
+    label: `${c.property_title} - ${c.client}`,
+  }));
+
+  const onSubmit = async (values: FormValues) => {
     try {
-      await onSave(form);
+      const payload: Partial<CreateTransferDTO> & {
+        admin_fee?: number;
+        irrf?: number;
+        other_discounts?: number;
+        amount?: number;
+        month?: string;
+        description?: string;
+      } = { ...values, amount: netAmount };
+      await onSave(payload);
       onClose();
     } catch (err) {
       console.error(err);
-    } finally {
-      setSaving(false);
     }
   };
 
-  const calculateNet = (gross: number, admin: number, irrf: number, desc: number) => {
-    return gross - admin - irrf - desc;
-  };
-
-  const handleUpdateAmount = (field: string, val: number | undefined) => {
-    const updated = { ...form, [field]: val };
-    const net = calculateNet((updated as any).gross_rent ?? 0, (updated as any).admin_fee ?? 0, (updated as any).irrf ?? 0, (updated as any).other_discounts ?? 0);
-    setForm({ ...updated, amount: net });
-  };
-
   return (
-    <Dialog open onOpenChange={(next) => { if (!next) onClose(); }}>
+    <Dialog
+      open
+      onOpenChange={(next) => {
+        if (!next) onClose();
+      }}
+    >
       <DialogContent className="flex max-h-[90vh] flex-col gap-0 overflow-hidden p-0 sm:max-w-lg">
         <div className="flex items-center gap-3 border-b border-border bg-muted/50 px-6 py-4 pr-12">
           <div className="p-2 bg-primary/10 rounded-xl">
@@ -78,131 +86,62 @@ export function NovoRepasseModal({ onClose, onSave, contracts }: NovoRepasseModa
           </div>
         </div>
 
-        <form onSubmit={handleSubmit} data-dirty={hasDirty ? "1" : "0"} className="flex-1 overflow-y-auto p-6 space-y-6">
-          <div className="space-y-4">
-            <div>
-              <label className="block text-sm font-bold text-foreground mb-1">Contrato *</label>
-              <select
+        <Form {...form}>
+          <form
+            onSubmit={form.handleSubmit(onSubmit)}
+            data-dirty={form.formState.isDirty ? "1" : "0"}
+            className="flex-1 overflow-y-auto p-6 space-y-6"
+          >
+            <div className="space-y-4">
+              <SelectField
+                control={form.control}
+                name="contract_id"
+                label="Contrato"
                 required
-                value={form.contract_id || ""}
-                onChange={(e) => {
-                  setDirty((prev) => ({ ...prev, contract_id: true }));
-                  setForm({ ...form, contract_id: e.target.value });
-                }}
-                onBlur={() => setTouched((prev) => ({ ...prev, contract_id: true }))}
-                className={`w-full px-4 py-2.5 rounded-xl border bg-muted focus:bg-card transition-all outline-none ${
-                  showContractError
-                    ? "border-status-critical focus:ring-2 focus:ring-status-critical/20 focus:border-status-critical"
-                    : "border-border focus:ring-2 focus:ring-primary/20 focus:border-primary"
-                }`}
-              >
-                <option value="">Selecione um contrato...</option>
-                {contracts.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.property_title} - {c.client}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div>
-              <label className="block text-sm font-bold text-foreground mb-1">Mês de Referência *</label>
-              <input
-                type="month"
-                required
-                value={form.month || ""}
-                onChange={(e) => {
-                  setDirty((prev) => ({ ...prev, month: true }));
-                  setForm({ ...form, month: e.target.value });
-                }}
-                onBlur={() => setTouched((prev) => ({ ...prev, month: true }))}
-                className={`w-full px-4 py-2.5 rounded-xl border bg-muted focus:bg-card transition-all outline-none ${
-                  showMonthError
-                    ? "border-status-critical focus:ring-2 focus:ring-status-critical/20 focus:border-status-critical"
-                    : "border-border focus:ring-2 focus:ring-primary/20 focus:border-primary"
-                }`}
+                placeholder="Selecione um contrato..."
+                options={contractOptions}
               />
-            </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div>
-                <label className="block text-sm font-bold text-foreground mb-1">Valor Bruto (R$)</label>
-                <MoneyInput
-                  value={form.gross_rent}
-                  onChange={(v) => {
-                    setDirty((prev) => ({ ...prev, gross_rent: true }));
-                    handleUpdateAmount("gross_rent", v);
-                  }}
-                  onBlur={() => setTouched((prev) => ({ ...prev, gross_rent: true }))}
-                  className="w-full px-4 py-2.5 rounded-xl border border-border bg-muted focus:bg-card focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all outline-none"
-                />
-              </div>
-              <div>
-                <label className="block text-sm font-bold text-foreground mb-1">Taxa Admin (R$)</label>
-                <MoneyInput
-                  value={form.admin_fee}
-                  onChange={(v) => {
-                    setDirty((prev) => ({ ...prev, admin_fee: true }));
-                    handleUpdateAmount("admin_fee", v);
-                  }}
-                  onBlur={() => setTouched((prev) => ({ ...prev, admin_fee: true }))}
-                  className="w-full px-4 py-2.5 rounded-xl border border-border bg-muted focus:bg-card focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all outline-none"
-                />
-              </div>
-              <div>
-                <label className="block text-sm font-bold text-foreground mb-1">IRRF (R$)</label>
-                <MoneyInput
-                  value={form.irrf}
-                  onChange={(v) => {
-                    setDirty((prev) => ({ ...prev, irrf: true }));
-                    handleUpdateAmount("irrf", v);
-                  }}
-                  onBlur={() => setTouched((prev) => ({ ...prev, irrf: true }))}
-                  className="w-full px-4 py-2.5 rounded-xl border border-border bg-muted focus:bg-card focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all outline-none"
-                />
-              </div>
-              <div>
-                <label className="block text-sm font-bold text-foreground mb-1">Outros Desc. (R$)</label>
-                <MoneyInput
-                  value={form.other_discounts}
-                  onChange={(v) => {
-                    setDirty((prev) => ({ ...prev, other_discounts: true }));
-                    handleUpdateAmount("other_discounts", v);
-                  }}
-                  onBlur={() => setTouched((prev) => ({ ...prev, other_discounts: true }))}
-                  className="w-full px-4 py-2.5 rounded-xl border border-border bg-muted focus:bg-card focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all outline-none"
-                />
-              </div>
-            </div>
+              <TextField control={form.control} name="month" label="Mês de Referência" type="month" required />
 
-            <div className="p-4 bg-muted rounded-xl border border-border flex justify-between items-center">
-              <span className="font-bold text-foreground">Repasse Líquido</span>
-              <span className="text-lg font-bold text-primary">{formatMoneyBR(form.amount || 0, { withSymbol: true, fractionDigits: 2 })}</span>
-            </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <MoneyField control={form.control} name="gross_rent" label="Valor Bruto (R$)" />
+                <MoneyField control={form.control} name="admin_fee" label="Taxa Admin (R$)" />
+                <MoneyField control={form.control} name="irrf" label="IRRF (R$)" />
+                <MoneyField control={form.control} name="other_discounts" label="Outros Desc. (R$)" />
+              </div>
 
-            <div>
-              <label className="block text-sm font-bold text-foreground mb-1">Descrição</label>
-              <input
-                type="text"
-                value={form.description || ""}
-                onChange={(e) => setForm({ ...form, description: e.target.value })}
-                className="w-full px-4 py-2.5 rounded-xl border border-border bg-muted focus:bg-card focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all outline-none"
+              <div className="p-4 bg-muted rounded-xl border border-border flex justify-between items-center">
+                <span className="font-bold text-foreground">Repasse Líquido</span>
+                <span className="text-lg font-bold text-primary">
+                  {formatMoneyBR(netAmount, { withSymbol: true, fractionDigits: 2 })}
+                </span>
+              </div>
+
+              <TextField
+                control={form.control}
+                name="description"
+                label="Descrição"
                 placeholder="Ex: Repasse aluguel e descontos"
               />
             </div>
-          </div>
 
-          <DialogFooter className="pt-4 border-t border-border">
-            <Button type="button" variant="outline" onClick={onClose}>
-              Cancelar
-            </Button>
-            <Button type="submit" disabled={(form.amount || 0) <= 0} loading={saving} loadingText="Salvando...">
-              Agendar Repasse
-            </Button>
-          </DialogFooter>
-        </form>
+            <DialogFooter className="pt-4 border-t border-border">
+              <Button type="button" variant="outline" onClick={onClose}>
+                Cancelar
+              </Button>
+              <Button
+                type="submit"
+                disabled={netAmount <= 0 || form.formState.isSubmitting}
+                loading={form.formState.isSubmitting}
+                loadingText="Salvando..."
+              >
+                Agendar Repasse
+              </Button>
+            </DialogFooter>
+          </form>
+        </Form>
       </DialogContent>
     </Dialog>
   );
 }
-

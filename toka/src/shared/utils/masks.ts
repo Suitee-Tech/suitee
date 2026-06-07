@@ -143,3 +143,33 @@ export const formatCep = (value: string) => {
   if (digits.length <= 5) return p1;
   return `${p1}-${p2}`;
 };
+
+// Percentual como NÚMERO HUMANO (50 = 50%, não a fração 0,5). Todos os
+// campos de % do app usam 0–100 (comissão, juros, multa), então não há
+// divisão por 100 aqui — o clamp de faixa fica no zod.
+//
+// `parsePercentBR` aceita vírgula (pt-BR) ou ponto como separador decimal
+// e ignora "%", espaços e lixo. O primeiro separador é o decimal; demais
+// são descartados. String sem dígito -> `undefined` (distingue vazio de 0).
+export const parsePercentBR = (value: string): number | undefined => {
+  const cleaned = (value ?? "").replace(/[^\d.,]/g, "");
+  if (!cleaned) return undefined;
+  const firstSep = cleaned.search(/[.,]/);
+  const intPart = firstSep === -1 ? cleaned : cleaned.slice(0, firstSep);
+  const fracPart =
+    firstSep === -1 ? "" : cleaned.slice(firstSep + 1).replace(/[.,]/g, "");
+  const normalized = fracPart ? `${intPart}.${fracPart}` : intPart;
+  const n = Number.parseFloat(normalized);
+  return Number.isFinite(n) ? n : undefined;
+};
+
+export const formatPercentBR = (
+  value: number | null | undefined,
+  options?: { fractionDigits?: number },
+): string => {
+  if (value === null || value === undefined || !Number.isFinite(value)) return "";
+  return new Intl.NumberFormat("pt-BR", {
+    minimumFractionDigits: 0,
+    maximumFractionDigits: options?.fractionDigits ?? 2,
+  }).format(value);
+};
