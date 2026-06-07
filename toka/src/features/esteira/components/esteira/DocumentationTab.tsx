@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { CheckCircle, ChevronDown, ChevronsUpDown, Clock, FileText, Plus, Send, Trash2, UploadCloud, XCircle } from "lucide-react";
+import { CheckCircle, ChevronDown, ChevronsUpDown, Clock, FileText, Plus, Send, Sparkles, Trash2, UploadCloud, XCircle } from "lucide-react";
 import { clsx } from "clsx";
 import { toast } from "sonner";
 import { ExpandableSidePanel } from "../../../../shared/components/ExpandableSidePanel";
@@ -13,10 +13,12 @@ import { useDealChecklistsContext } from "../../../../shared/context/DealCheckli
 import { DocumentChecklistItem, ChecklistTemplateId, ChecklistItemCategory, DEFAULT_CHECKLIST_TEMPLATES, CHECKLIST_CATEGORY_LABELS } from "../../../../shared/data";
 import { flags } from "../../../../shared/config/flags";
 import type { Contract } from "../../../../shared/contracts/types";
-import type { ChecklistRequestedFieldDTO, ChecklistStatsDTO, ChecklistTemplateDTO, DealDTO } from "../../../../shared/services/deal.service";
+import type { ChecklistRequestedFieldDTO, ChecklistStatsDTO, ChecklistTemplateDTO, DealDTO, PartyDTO } from "../../../../shared/services/deal.service";
 import { dealService } from "../../../../shared/services/deal.service";
 import { PARTY_ROLE_LABELS } from "../../../../shared/deals/partyLabels";
-import { documentService, type DocumentDTO } from "../../../../shared/services/document.service";
+import { documentService, type DocumentDTO, type ExtractedDocumentDTO } from "../../../../shared/services/document.service";
+import { ReviewExtractedDataDialog } from "../../../../shared/components/ReviewExtractedDataDialog";
+import { useDealsContext } from "../../../../shared/context/DealsContext";
 import { getCategoryMeta, getStatusMeta, normalizeBackendStatus } from "../../../../shared/lib/documents";
 import { toGatewayUrl, getAccessToken, withGatewayToken } from "../../../../shared/services/api";
 import { useQuery } from "@tanstack/react-query";
@@ -52,6 +54,20 @@ export function DocumentationTab({ dealDetails, latestContract }: { dealDetails:
 
   const dealId = dealDetails?.id || "";
   const parties = dealDetails?.parties ?? [];
+
+  // OCR + IA: documentos do negócio já extraídos, para o operador revisar/validar.
+  const { fetchDealById } = useDealsContext();
+  const [review, setReview] = useState<{ party: PartyDTO; extraction: ExtractedDocumentDTO; documentId: string } | null>(null);
+  const extractionDocsQuery = useQuery({
+    queryKey: ["deal-extraction-docs", dealId],
+    queryFn: () => documentService.getByEntity(dealId, "deal"),
+    enabled: !!dealId,
+  });
+  const extractionDocs = (extractionDocsQuery.data?.data ?? []).filter(
+    (d) => d.extraction_status === "completed" && (d.extraction?.fields?.length ?? 0) > 0,
+  );
+  const resolveExtractionParty = (doc: DocumentDTO): PartyDTO | undefined =>
+    parties.find((p) => p.id === doc.extraction?.applied_party_id) ?? (parties.length === 1 ? parties[0] : undefined);
 
   // Phase 4/W4 — fetch the canonical template set from the backend.
   // Falls back to the bundled DEFAULT_CHECKLIST_TEMPLATES on error so
@@ -714,6 +730,71 @@ export function DocumentationTab({ dealDetails, latestContract }: { dealDetails:
                   </div>
                 </div>
               </div>
+            )}
+
+            {/* Dados identificados pela IA — revisão/validação pelo operador */}
+            {extractionDocs.length > 0 && (
+              <div className="rounded-2xl border border-primary-200 bg-primary-50/40 p-4 space-y-3">
+                <div className="flex items-center gap-2">
+                  <Sparkles className="w-4 h-4 text-primary-600" />
+                  <h4 className="text-sm font-bold text-foreground">Dados identificados pela IA</h4>
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  Documentos processados por OCR + IA. Revise e valide os dados antes de seguir.
+                </p>
+                <div className="space-y-2">
+                  {extractionDocs.map((doc) => {
+                    const target = resolveExtractionParty(doc);
+                    const conf = Math.round((doc.extraction?.overall_confidence ?? 0) * 100);
+                    return (
+                      <div key={doc.id} className="flex items-center justify-between gap-2 rounded-xl border border-border bg-card px-3 py-2">
+                        <div className="min-w-0">
+                          <p className="text-sm font-medium text-foreground truncate">{doc.name}</p>
+                          <p className="text-xs text-muted-foreground truncate">
+                            {target ? `Parte: ${partyNameById[target.id] ?? target.id}` : "Parte não identificada"} · confiança média {conf}%
+                          </p>
+                        </div>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={!target}
+                          onClick={() => {
+                            if (target && doc.extraction) {
+                              setReview({ party: target, extraction: doc.extraction, documentId: doc.id });
+                            }
+                          }}
+                          className="shrink-0 gap-1.5"
+                        >
+                          <Sparkles className="w-3.5 h-3.5" />
+                          Revisar dados extraídos
+                        </Button>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {review && (
+              <ReviewExtractedDataDialog
+                open={!!review}
+                onOpenChange={(o) => {
+                  if (!o) setReview(null);
+                }}
+                dealId={dealId}
+                party={review.party}
+                extraction={review.extraction}
+                documentId={review.documentId}
+                onApplied={async () => {
+                  toast.success("Dados aplicados à parte.");
+                  await extractionDocsQuery.refetch();
+                  try {
+                    await fetchDealById(dealId);
+                  } catch {
+                    /* refresh best-effort — a aba de Partes recarrega no próximo load */
+                  }
+                }}
+              />
             )}
 
             {/* Checklist items */}
