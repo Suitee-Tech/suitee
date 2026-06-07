@@ -2,9 +2,9 @@ import { useState, type FormEvent } from "react";
 import { CheckCircle2, FileCheck2 } from "lucide-react";
 import { toast } from "sonner";
 import type { MarkPaidDTO } from "../services/charge.service";
-import { formatMoneyBR, parseMoneyBR } from "../utils/format";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle } from "../ui/dialog";
 import { Button } from "../ui/button";
+import { MoneyInput } from "../ui/money-input";
 
 interface MarkPaidModalProps {
   chargeId: string;
@@ -123,19 +123,10 @@ export function MarkPaidModal({ chargeId, defaultAmount, onClose, onSave }: Mark
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
                 <label className="block text-sm font-bold text-foreground mb-1">Valor Recebido (R$) *</label>
-                <input
-                  type="text"
-                  inputMode="decimal"
+                <MoneyInput
                   required
-                  value={
-                    typeof form.paid_amount === "number"
-                      ? formatMoneyBR(form.paid_amount, { withSymbol: false, fractionDigits: 2 })
-                      : ""
-                  }
-                  onChange={(e) => {
-                    const parsed = parseMoneyBR(e.target.value);
-                    setForm({ ...form, paid_amount: parsed === null ? undefined : parsed });
-                  }}
+                  value={form.paid_amount}
+                  onChange={(v) => setForm({ ...form, paid_amount: v })}
                   onBlur={() => setTouched((prev) => ({ ...prev, paid_amount: true }))}
                   className={`w-full px-4 py-2.5 rounded-xl border bg-muted focus:bg-card transition-all outline-none ${
                     showPaidAmountError

@@ -31,7 +31,7 @@ import { Textarea } from "../../../shared/ui/textarea";
 import { Button } from "../../../shared/ui/button";
 import { FileDropzone } from "../components/FileDropzone";
 import { DocumentViewerDialog } from "../../../shared/components/DocumentViewerDialog";
-import { formatMoneyBR, parseMoneyBR } from "../../../shared/utils/format";
+import { MoneyInput } from "../../../shared/ui/money-input";
 import { formatCpfCnpj, parseCpfCnpj, isValidCpfCnpj } from "../../../shared/utils/masks";
 
 const STAGES: Array<{ key: DealStatus; label: string }> = [
@@ -516,10 +516,10 @@ export function PortalDealDetail() {
           <div className="py-4">
             <div className="mb-3">
               <label className="text-xs font-bold text-foreground/80">Valor da contraproposta (opcional)</label>
-              <input
-                inputMode="decimal"
-                value={rejectCounterValue !== null ? formatMoneyBR(rejectCounterValue, { withSymbol: true, fractionDigits: 2 }) : ""}
-                onChange={(e) => setRejectCounterValue(parseMoneyBR(e.target.value))}
+              <MoneyInput
+                withSymbol
+                value={rejectCounterValue ?? undefined}
+                onChange={(v) => setRejectCounterValue(v ?? null)}
                 placeholder="R$ 0,00"
                 className="mt-2 w-full h-11 rounded-xl border border-border px-3 text-sm outline-none bg-card"
               />
