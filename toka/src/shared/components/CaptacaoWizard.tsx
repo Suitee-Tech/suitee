@@ -40,7 +40,8 @@ import { mapApiLeadToLead } from "../lib/leads/mappers";
 import { mergeOwnerOptions, ensureSelectedOwner } from "../lib/leads/ownerOptions";
 import type { Lead } from "../data";
 import type { PropertyDTO } from "../services/property.service";
-import { formatMoneyBR0, parseMoneyBR0, formatCurrencyBRL0 } from "../utils/format";
+import { formatCurrencyBRL0 } from "../utils/format";
+import { MoneyInput } from "../ui/money-input";
 import { formatCep, onlyDigits } from "../utils/masks";
 
 const ORIGIN = ["novo", "existente"] as const;
@@ -625,13 +626,11 @@ export function CaptacaoWizard({ open, onClose, initialOwnerLeadId }: CaptacaoWi
                 error={form.formState.errors.value_cents?.message}
                 hint={valueCents > 0 ? formatCurrencyBRL0(valueCents / 100) : undefined}
               >
-                <input
-                  type="text"
-                  inputMode="numeric"
-                  value={formatMoneyBR0(valueCents / 100)}
-                  onChange={(e) => {
-                    const val = parseMoneyBR0(e.target.value) ?? 0;
-                    form.setValue("value_cents", Math.round(val * 100), { shouldValidate: true });
+                <MoneyInput
+                  fractionDigits={0}
+                  value={valueCents > 0 ? valueCents / 100 : undefined}
+                  onChange={(v) => {
+                    form.setValue("value_cents", Math.round((v ?? 0) * 100), { shouldValidate: true });
                   }}
                   placeholder="850.000"
                   className="w-full px-3 py-2.5 rounded-lg border border-border bg-card text-sm focus:ring-2 focus:ring-primary/30 focus:outline-none"

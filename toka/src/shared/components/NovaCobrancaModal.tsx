@@ -3,11 +3,12 @@ import { DollarSign, AlertCircle, ArrowUpRight, Pencil, Plus, Trash2 } from "luc
 import { useNavigate } from "react-router";
 import type { CreateChargeDTO, UpdateChargeDTO, Charge } from "../services/charge.service";
 import { toast } from "sonner";
-import { formatMoneyBR, parseMoneyBR } from "../utils/format";
+import { formatMoneyBR } from "../utils/format";
 import { buildContractIssues, showContractIssueToasts } from "../utils/contractIssues";
 import { canEditCharge } from "../utils/charge";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle } from "../ui/dialog";
 import { Button } from "../ui/button";
+import { MoneyInput } from "../ui/money-input";
 
 type Mode = "create" | "edit";
 
@@ -275,27 +276,20 @@ export function NovaCobrancaModal(props: NovaCobrancaModalProps) {
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
                 <label className="block text-sm font-bold text-foreground mb-1">Valor (R$) *</label>
-                <input
-                  type="text"
-                  inputMode="decimal"
+                <MoneyInput
                   required={!hasLineItems}
                   readOnly={hasLineItems}
-                  value={
-                    typeof effectiveAmount === "number"
-                      ? formatMoneyBR(effectiveAmount, { withSymbol: false, fractionDigits: 2 })
-                      : ""
-                  }
-                  onChange={(e) => {
+                  value={effectiveAmount}
+                  onChange={(v) => {
                     if (hasLineItems) return;
-                    const parsed = parseMoneyBR(e.target.value);
-                    setForm({ ...form, amount: parsed === null ? undefined : parsed });
+                    setForm({ ...form, amount: v });
                   }}
                   className={`w-full px-4 py-2.5 rounded-xl border border-border transition-all outline-none ${
                     hasLineItems
                       ? "bg-muted/40 text-foreground/80 cursor-not-allowed"
                       : "bg-muted focus:bg-card focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500"
                   }`}
-                  placeholder="0.00"
+                  placeholder="0,00"
                 />
                 {hasLineItems && (
                   <p className="mt-1 text-xs text-muted-foreground">Calculado pela soma dos itens da composição.</p>
@@ -315,18 +309,11 @@ export function NovaCobrancaModal(props: NovaCobrancaModalProps) {
 
             <div>
               <label className="block text-sm font-bold text-foreground mb-1">Desconto (R$)</label>
-              <input
-                type="text"
-                inputMode="decimal"
-                value={
-                  typeof form.discount === "number" ? formatMoneyBR(form.discount, { withSymbol: false, fractionDigits: 2 }) : ""
-                }
-                onChange={(e) => {
-                  const parsed = parseMoneyBR(e.target.value);
-                  setForm({ ...form, discount: parsed === null ? undefined : parsed });
-                }}
+              <MoneyInput
+                value={form.discount}
+                onChange={(v) => setForm({ ...form, discount: v })}
                 className="w-full px-4 py-2.5 rounded-xl border border-border bg-muted focus:bg-card focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-all outline-none"
-                placeholder="0.00"
+                placeholder="0,00"
               />
               <p className="mt-1 text-xs text-muted-foreground">Total cobrado = valor − desconto.</p>
             </div>
@@ -354,14 +341,9 @@ export function NovaCobrancaModal(props: NovaCobrancaModalProps) {
                         placeholder="Descrição (ex.: Condomínio)"
                         className="flex-1 min-w-0 px-3 py-2 rounded-lg border border-border bg-card focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-all outline-none text-sm"
                       />
-                      <input
-                        type="text"
-                        inputMode="decimal"
-                        value={typeof li.amount === "number" ? formatMoneyBR(li.amount, { withSymbol: false, fractionDigits: 2 }) : ""}
-                        onChange={(e) => {
-                          const parsed = parseMoneyBR(e.target.value);
-                          updateLineItem(idx, { amount: parsed === null ? undefined : parsed });
-                        }}
+                      <MoneyInput
+                        value={li.amount}
+                        onChange={(v) => updateLineItem(idx, { amount: v })}
                         placeholder="0,00"
                         className="w-28 shrink-0 px-3 py-2 rounded-lg border border-border bg-card focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-all outline-none text-sm text-right"
                       />

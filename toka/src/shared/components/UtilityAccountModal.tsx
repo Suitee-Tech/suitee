@@ -3,6 +3,7 @@ import { Building2, Droplet, Zap, Flame, ShieldCheck, Receipt, FileText } from "
 import type { Contract } from "../contracts/types";
 import { useCreateUtilityAccountMutation } from "../hooks/useContracts";
 import { parseMoneyBR, formatMoneyBR } from "../utils/format";
+import { MoneyInput } from "../ui/money-input";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "../ui/sheet";
 import { Button } from "../ui/button";
 import type { UtilityAccountType, UtilityResponsibleParty, UtilityBillingMode } from "../services/utilityAccount.service";
@@ -163,11 +164,9 @@ export function UtilityAccountModal({ contract, onClose }: UtilityAccountModalPr
             </div>
             <div>
               <label className="block text-xs font-medium text-foreground mb-1">Valor Estimado (R$)</label>
-              <input
-                type="text"
-                inputMode="decimal"
-                value={form.estimatedAmount}
-                onChange={(e) => setForm((f) => ({ ...f, estimatedAmount: e.target.value }))}
+              <MoneyInput
+                value={form.estimatedAmount === "" ? undefined : (parseMoneyBR(form.estimatedAmount) ?? undefined)}
+                onChange={(v) => setForm((f) => ({ ...f, estimatedAmount: v === undefined ? "" : String(v) }))}
                 placeholder="0,00"
                 className="w-full px-3 py-2 bg-card border border-border rounded-xl text-sm focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none transition-all"
               />

@@ -3,9 +3,10 @@ import { Hand } from "lucide-react";
 import { toast } from "sonner";
 
 import type { CreateTransferDTO } from "../services/transfer.service";
-import { formatMoneyBR, parseMoneyBR } from "../utils/format";
+import { formatMoneyBR } from "../utils/format";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle } from "../ui/dialog";
 import { Button } from "../ui/button";
+import { MoneyInput } from "../ui/money-input";
 
 interface NovoRepasseModalProps {
   onClose: () => void;
@@ -126,77 +127,49 @@ export function NovoRepasseModal({ onClose, onSave, contracts }: NovoRepasseModa
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
                 <label className="block text-sm font-bold text-foreground mb-1">Valor Bruto (R$)</label>
-                <input
-                  type="text"
-                  inputMode="decimal"
-                  value={typeof form.gross_rent === "number" ? formatMoneyBR(form.gross_rent, { withSymbol: false, fractionDigits: 2 }) : ""}
-                  onChange={(e) => {
-                    const parsed = parseMoneyBR(e.target.value);
+                <MoneyInput
+                  value={form.gross_rent}
+                  onChange={(v) => {
                     setDirty((prev) => ({ ...prev, gross_rent: true }));
-                    handleUpdateAmount("gross_rent", parsed ?? undefined);
+                    handleUpdateAmount("gross_rent", v);
                   }}
-                  onBlur={(e) => {
-                    const parsed = parseMoneyBR(e.target.value);
-                    setTouched((prev) => ({ ...prev, gross_rent: true }));
-                    handleUpdateAmount("gross_rent", parsed ?? undefined);
-                  }}
+                  onBlur={() => setTouched((prev) => ({ ...prev, gross_rent: true }))}
                   className="w-full px-4 py-2.5 rounded-xl border border-border bg-muted focus:bg-card focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all outline-none"
                 />
               </div>
               <div>
                 <label className="block text-sm font-bold text-foreground mb-1">Taxa Admin (R$)</label>
-                <input
-                  type="text"
-                  inputMode="decimal"
-                  value={typeof form.admin_fee === "number" ? formatMoneyBR(form.admin_fee, { withSymbol: false, fractionDigits: 2 }) : ""}
-                  onChange={(e) => {
-                    const parsed = parseMoneyBR(e.target.value);
+                <MoneyInput
+                  value={form.admin_fee}
+                  onChange={(v) => {
                     setDirty((prev) => ({ ...prev, admin_fee: true }));
-                    handleUpdateAmount("admin_fee", parsed ?? undefined);
+                    handleUpdateAmount("admin_fee", v);
                   }}
-                  onBlur={(e) => {
-                    const parsed = parseMoneyBR(e.target.value);
-                    setTouched((prev) => ({ ...prev, admin_fee: true }));
-                    handleUpdateAmount("admin_fee", parsed ?? undefined);
-                  }}
+                  onBlur={() => setTouched((prev) => ({ ...prev, admin_fee: true }))}
                   className="w-full px-4 py-2.5 rounded-xl border border-border bg-muted focus:bg-card focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all outline-none"
                 />
               </div>
               <div>
                 <label className="block text-sm font-bold text-foreground mb-1">IRRF (R$)</label>
-                <input
-                  type="text"
-                  inputMode="decimal"
-                  value={typeof form.irrf === "number" ? formatMoneyBR(form.irrf, { withSymbol: false, fractionDigits: 2 }) : ""}
-                  onChange={(e) => {
-                    const parsed = parseMoneyBR(e.target.value);
+                <MoneyInput
+                  value={form.irrf}
+                  onChange={(v) => {
                     setDirty((prev) => ({ ...prev, irrf: true }));
-                    handleUpdateAmount("irrf", parsed ?? undefined);
+                    handleUpdateAmount("irrf", v);
                   }}
-                  onBlur={(e) => {
-                    const parsed = parseMoneyBR(e.target.value);
-                    setTouched((prev) => ({ ...prev, irrf: true }));
-                    handleUpdateAmount("irrf", parsed ?? undefined);
-                  }}
+                  onBlur={() => setTouched((prev) => ({ ...prev, irrf: true }))}
                   className="w-full px-4 py-2.5 rounded-xl border border-border bg-muted focus:bg-card focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all outline-none"
                 />
               </div>
               <div>
                 <label className="block text-sm font-bold text-foreground mb-1">Outros Desc. (R$)</label>
-                <input
-                  type="text"
-                  inputMode="decimal"
-                  value={typeof form.other_discounts === "number" ? formatMoneyBR(form.other_discounts, { withSymbol: false, fractionDigits: 2 }) : ""}
-                  onChange={(e) => {
-                    const parsed = parseMoneyBR(e.target.value);
+                <MoneyInput
+                  value={form.other_discounts}
+                  onChange={(v) => {
                     setDirty((prev) => ({ ...prev, other_discounts: true }));
-                    handleUpdateAmount("other_discounts", parsed ?? undefined);
+                    handleUpdateAmount("other_discounts", v);
                   }}
-                  onBlur={(e) => {
-                    const parsed = parseMoneyBR(e.target.value);
-                    setTouched((prev) => ({ ...prev, other_discounts: true }));
-                    handleUpdateAmount("other_discounts", parsed ?? undefined);
-                  }}
+                  onBlur={() => setTouched((prev) => ({ ...prev, other_discounts: true }))}
                   className="w-full px-4 py-2.5 rounded-xl border border-border bg-muted focus:bg-card focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all outline-none"
                 />
               </div>
