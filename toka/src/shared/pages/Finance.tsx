@@ -84,6 +84,7 @@ import { Button } from "../ui/button";
 import { useFocusMode } from "../context/FocusModeContext";
 import { Can } from "../../lib/permissions/Can";
 import { MoneyInput } from "../ui/money-input";
+import { PercentInput } from "../ui/percent-input";
 import {
  normalizeStatus,
  statusBadgeVariant,
@@ -936,10 +937,9 @@ export function Finance() {
  <div>
  <label className="block text-xs font-medium text-muted-foreground mb-1.5">Comissao Total (%)</label>
  <div className="relative">
- <input
- type="number"
+ <PercentInput
  value={commissionPercent}
- onChange={(e) => draftDispatch({ type: 'SET_COMMISSION_PERCENT', value: Number(e.target.value) || 0 })}
+ onChange={(v) => draftDispatch({ type: 'SET_COMMISSION_PERCENT', value: v ?? 0 })}
  className="w-full pl-3 pr-8 py-2.5 bg-card border border-border rounded-xl text-sm font-medium focus:outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 transition-all"
  />
  <span className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground text-sm font-medium">%</span>
@@ -1085,10 +1085,9 @@ export function Finance() {
  <div>
  <label className="block text-sm font-medium text-foreground mb-1.5">% Comissao</label>
  <div className="relative">
- <input
- type="number"
+ <PercentInput
  value={commissionPercent}
- onChange={(e) => draftDispatch({ type: 'SET_COMMISSION_PERCENT', value: Number(e.target.value) || 0 })}
+ onChange={(v) => draftDispatch({ type: 'SET_COMMISSION_PERCENT', value: v ?? 0 })}
  className="w-full pl-3 pr-8 py-2.5 bg-card border border-border rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 transition-all"
  />
  <span className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground text-sm font-medium">%</span>
