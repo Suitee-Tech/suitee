@@ -31,7 +31,7 @@ import { Switch } from "../ui/switch";
 import { PropertyMediaSection } from "./PropertyMediaSection";
 import { MapPinPicker } from "./MapPinPicker";
 import { propertyService } from "../services/property.service";
-import { formatCurrencyBRL0, formatMoneyBR0, parseMoneyBR0 } from "../utils/format";
+import { MoneyInput } from "../ui/money-input";
 import { formatCep, parseCep } from "../utils/masks";
 
 interface PropertyModalProps {
@@ -423,13 +423,15 @@ export function PropertyModal({ isOpen, onClose, property }: PropertyModalProps)
                 <label className="flex items-center gap-2 text-sm font-bold text-foreground mb-2">
                   <DollarSign className="w-4 h-4 text-muted-foreground" /> Valor (R$)
                 </label>
-                <input
-                  {...priceField}
-                  type="text"
-                  inputMode="numeric"
-                  value={formatCurrencyBRL0(typeof price === "number" ? price : 0)}
-                  onChange={(e) =>
-                    setValue("price", (parseMoneyBR0(e.target.value) ?? 0) as any, {
+                <MoneyInput
+                  ref={priceField.ref}
+                  name={priceField.name}
+                  onBlur={priceField.onBlur}
+                  fractionDigits={0}
+                  withSymbol
+                  value={typeof price === "number" ? price : undefined}
+                  onChange={(v) =>
+                    setValue("price", (v ?? 0) as any, {
                       shouldDirty: true,
                       shouldValidate: true,
                     })
@@ -528,15 +530,16 @@ export function PropertyModal({ isOpen, onClose, property }: PropertyModalProps)
                   <label className="flex items-center gap-2 text-xs font-bold text-foreground mb-2">
                     Condomínio (R$)
                   </label>
-                  <input
-                    {...condominiumFeeField}
-                    type="text"
-                    inputMode="numeric"
-                    value={formatMoneyBR0(typeof condominiumFee === "number" ? condominiumFee : 0)}
-                    onChange={(e) =>
+                  <MoneyInput
+                    ref={condominiumFeeField.ref}
+                    name={condominiumFeeField.name}
+                    onBlur={condominiumFeeField.onBlur}
+                    fractionDigits={0}
+                    value={typeof condominiumFee === "number" ? condominiumFee : undefined}
+                    onChange={(v) =>
                       setValue(
                         "condominiumFee",
-                        (parseMoneyBR0(e.target.value) ?? 0) as any,
+                        (v ?? 0) as any,
                         { shouldDirty: true, shouldValidate: true },
                       )
                     }
@@ -547,13 +550,14 @@ export function PropertyModal({ isOpen, onClose, property }: PropertyModalProps)
                   <label className="flex items-center gap-2 text-xs font-bold text-foreground mb-2">
                     IPTU (R$)
                   </label>
-                  <input
-                    {...propertyTaxField}
-                    type="text"
-                    inputMode="numeric"
-                    value={formatMoneyBR0(typeof propertyTax === "number" ? propertyTax : 0)}
-                    onChange={(e) =>
-                      setValue("propertyTax", (parseMoneyBR0(e.target.value) ?? 0) as any, {
+                  <MoneyInput
+                    ref={propertyTaxField.ref}
+                    name={propertyTaxField.name}
+                    onBlur={propertyTaxField.onBlur}
+                    fractionDigits={0}
+                    value={typeof propertyTax === "number" ? propertyTax : undefined}
+                    onChange={(v) =>
+                      setValue("propertyTax", (v ?? 0) as any, {
                         shouldDirty: true,
                         shouldValidate: true,
                       })

@@ -21,7 +21,7 @@ import type { PortalIntegration, FeedPropertyFilter, PortalSync, PortalLead } fr
 import { Button } from "../../ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "../../ui/dialog";
 import { formatPhoneBR, parsePhoneBR } from "../../utils/masks";
-import { formatMoneyBR0, parseMoneyBR0 } from "../../utils/format";
+import { MoneyInput } from "../../ui/money-input";
 import { SettingsInput, SettingsSelect, Badge } from "./_shared";
 import { PORTAL_DEFINITIONS, PORTAL_PROPERTY_STATUSES, PORTAL_PROPERTY_TYPES, PORTAL_LISTING_TYPES } from "./_constants";
 
@@ -423,21 +423,33 @@ export function PortalConfigModal({
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div className="space-y-1.5">
                       <label className="text-xs font-bold text-foreground">Preco minimo (R$)</label>
-                      <SettingsInput
-                        value={minPrice ? formatMoneyBR0(Number(minPrice)) : ""}
-                        onChange={(v) => setMinPrice((parseMoneyBR0(v) ?? "").toString())}
-                        placeholder="0"
-                        icon={<span className="text-xs font-bold">R$</span>}
-                      />
+                      <div className="relative">
+                        <div className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground">
+                          <span className="text-xs font-bold">R$</span>
+                        </div>
+                        <MoneyInput
+                          fractionDigits={0}
+                          value={minPrice ? Number(minPrice) : undefined}
+                          onChange={(v) => setMinPrice(v === undefined ? "" : String(v))}
+                          placeholder="0"
+                          className="w-full px-3 py-2.5 pl-9 bg-card border border-border rounded-xl text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-400 transition-colors"
+                        />
+                      </div>
                     </div>
                     <div className="space-y-1.5">
                       <label className="text-xs font-bold text-foreground">Preco maximo (R$)</label>
-                      <SettingsInput
-                        value={maxPrice ? formatMoneyBR0(Number(maxPrice)) : ""}
-                        onChange={(v) => setMaxPrice((parseMoneyBR0(v) ?? "").toString())}
-                        placeholder="Sem limite"
-                        icon={<span className="text-xs font-bold">R$</span>}
-                      />
+                      <div className="relative">
+                        <div className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground">
+                          <span className="text-xs font-bold">R$</span>
+                        </div>
+                        <MoneyInput
+                          fractionDigits={0}
+                          value={maxPrice ? Number(maxPrice) : undefined}
+                          onChange={(v) => setMaxPrice(v === undefined ? "" : String(v))}
+                          placeholder="Sem limite"
+                          className="w-full px-3 py-2.5 pl-9 bg-card border border-border rounded-xl text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-400 transition-colors"
+                        />
+                      </div>
                     </div>
                   </div>
                 </div>

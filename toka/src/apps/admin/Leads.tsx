@@ -52,7 +52,8 @@ import { usePermissionsContext } from "../../shared/context/PermissionsContext";
 import { toast } from "sonner";
 import { exportsService } from "../../shared/services/exports.service";
 import { formatPhoneBR, parsePhoneBR } from "../../shared/utils/masks";
-import { formatCurrencyBRL0, parseMoneyBR0 } from "../../shared/utils/format";
+import { parseMoneyBR0 } from "../../shared/utils/format";
+import { MoneyInput } from "../../shared/ui/money-input";
 import { notifyApiError } from "../../shared/services/errorToast";
 
 type ViewMode = "board" | "list";
@@ -1209,12 +1210,13 @@ function NewLeadPanel({
             </div>
             <div>
               <label className="text-sm font-bold text-foreground">{typeCfg.budgetLabel}</label>
-              <input
-                value={typeof watchBudget === "number" ? formatCurrencyBRL0(watchBudget) : ""}
-                onChange={(e) =>
-                  setValue("budget", parseMoneyBR0(e.target.value) ?? 0, { shouldDirty: true, shouldValidate: true })
+              <MoneyInput
+                fractionDigits={0}
+                withSymbol
+                value={typeof watchBudget === "number" ? watchBudget : undefined}
+                onChange={(v) =>
+                  setValue("budget", v ?? 0, { shouldDirty: true, shouldValidate: true })
                 }
-                inputMode="numeric"
                 className={clsx(
                   "mt-1 w-full px-3 py-2 bg-card border rounded-md text-sm outline-none focus:ring-1 focus:ring-primary-500",
                   errors.budget ? "border-status-critical" : "border-border",
