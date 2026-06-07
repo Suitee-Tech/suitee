@@ -825,7 +825,7 @@ export function Rentals() {
    let property = selectedContract.property_id
      ? properties.find((p) => p.id === selectedContract.property_id)
      : undefined;
-   const cachedOwnerId = property?.ownerId ?? property?.owners?.[0]?.id ?? "";
+   const cachedOwnerId = property?.ownerId || property?.owners?.[0]?.id || "";
    if (selectedContract.property_id && !cachedOwnerId) {
      try {
        const res = await propertyService.getById(selectedContract.property_id);
@@ -836,7 +836,7 @@ export function Rentals() {
        console.warn("charge config: property refetch failed", err);
      }
    }
-   const ownerId = property?.ownerId ?? property?.owners?.[0]?.id ?? "";
+   const ownerId = property?.ownerId || property?.owners?.[0]?.id || "";
    const chargeConfigIssues = buildContractIssues(selectedContract, property, navigate);
    if (chargeConfigIssues.length > 0) {
      showContractIssueToasts(chargeConfigIssues);
@@ -892,7 +892,7 @@ export function Rentals() {
  }, [selectedContract?.property_id, properties]);
 
  const ownerLead = useMemo(() => {
-   const ownerId = propertyForContract?.ownerId ?? propertyForContract?.owners?.[0]?.id;
+   const ownerId = propertyForContract?.ownerId || propertyForContract?.owners?.[0]?.id;
    if (!ownerId) return undefined;
    return leads.find((l) => l.id === ownerId);
  }, [propertyForContract, leads]);

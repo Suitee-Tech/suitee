@@ -105,7 +105,7 @@ export function NovaCobrancaModal(props: NovaCobrancaModalProps) {
     () => (selectedContract?.property_id ? properties.find((p) => p.id === selectedContract.property_id) : undefined),
     [selectedContract?.property_id, properties]
   );
-  const resolvedOwnerId = resolvedProperty?.ownerId ?? resolvedProperty?.owners?.[0]?.id ?? "";
+  const resolvedOwnerId = resolvedProperty?.ownerId || resolvedProperty?.owners?.[0]?.id || "";
   const resolvedTenantPartyId = selectedContract?.customer_id ?? "";
   const resolvedPropertyId = selectedContract?.property_id ?? "";
 

@@ -27,7 +27,7 @@ export function buildContractIssues(
   navigate: NavigateFunction
 ): ContractIssue[] {
   const propertyId = contract.property_id ?? "";
-  const ownerId = property?.ownerId ?? property?.owners?.[0]?.id ?? "";
+  const ownerId = property?.ownerId || property?.owners?.[0]?.id || "";
   const tenantId = contract.customer_id ?? "";
 
   const issues: ContractIssue[] = [];
