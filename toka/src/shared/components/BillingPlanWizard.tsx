@@ -393,21 +393,21 @@ export function BillingPlanWizard({
             </div>
             <div>
               <label className="block text-sm font-bold mb-1">Valor total da venda *</label>
-              <input
-                type="text"
+              <MoneyInput
+                withSymbol
                 placeholder="R$ 0,00"
                 value={totalAmount === "" ? undefined : (parseMoneyBR(totalAmount) ?? undefined)}
-                onChange={(v) => setTotalAmount(v === undefined ? "" : String(v))}
+                onChange={(v) => setTotalAmount(v === undefined ? "" : formatMoneyBR(v))}
                 className="w-full rounded-md border border-border bg-background px-3 py-2"
               />
             </div>
             <div>
               <label className="block text-sm font-bold mb-1">Entrada (opcional)</label>
-              <input
-                type="text"
+              <MoneyInput
+                withSymbol
                 placeholder="R$ 0,00"
                 value={downPayment === "" ? undefined : (parseMoneyBR(downPayment) ?? undefined)}
-                onChange={(v) => setDownPayment(v === undefined ? "" : String(v))}
+                onChange={(v) => setDownPayment(v === undefined ? "" : formatMoneyBR(v))}
                 className="w-full rounded-md border border-border bg-background px-3 py-2"
               />
             </div>
@@ -426,11 +426,11 @@ export function BillingPlanWizard({
                 </div>
                 <div>
                   <label className="block text-sm font-bold mb-1">Valor por parcela</label>
-                  <input
-                    type="text"
+                  <MoneyInput
+                    withSymbol
                     placeholder="Deixe em branco para calcular"
                     value={installmentAmount === "" ? undefined : (parseMoneyBR(installmentAmount) ?? undefined)}
-                    onChange={(v) => setInstallmentAmount(v === undefined ? "" : String(v))}
+                    onChange={(v) => setInstallmentAmount(v === undefined ? "" : formatMoneyBR(v))}
                     className="w-full rounded-md border border-border bg-background px-3 py-2"
                   />
                   <p className="text-xs text-muted-foreground mt-1">Se vazio: (total − entrada) / número de parcelas.</p>
@@ -461,11 +461,11 @@ export function BillingPlanWizard({
               <div className="space-y-2">
                 <div className="flex items-center gap-2">
                   <label className="w-32 text-sm">Dação em pagamento</label>
-                  <input
-                    type="text"
+                  <MoneyInput
+                    withSymbol
                     placeholder="R$ 0,00"
                     value={dacaoAmount === "" ? undefined : (parseMoneyBR(dacaoAmount) ?? undefined)}
-                    onChange={(v) => setDacaoAmount(v === undefined ? "" : String(v))}
+                    onChange={(v) => setDacaoAmount(v === undefined ? "" : formatMoneyBR(v))}
                     className="w-32 rounded-md border border-border bg-background px-2 py-1.5 text-right text-sm"
                   />
                 </div>
@@ -481,11 +481,11 @@ export function BillingPlanWizard({
               <div className="space-y-2">
                 <div className="flex items-center gap-2">
                   <label className="w-32 text-sm">Troca</label>
-                  <input
-                    type="text"
+                  <MoneyInput
+                    withSymbol
                     placeholder="R$ 0,00"
                     value={trocaAmount === "" ? undefined : (parseMoneyBR(trocaAmount) ?? undefined)}
-                    onChange={(v) => setTrocaAmount(v === undefined ? "" : String(v))}
+                    onChange={(v) => setTrocaAmount(v === undefined ? "" : formatMoneyBR(v))}
                     className="w-32 rounded-md border border-border bg-background px-2 py-1.5 text-right text-sm"
                   />
                 </div>
@@ -501,11 +501,11 @@ export function BillingPlanWizard({
               <div className="space-y-2">
                 <div className="flex items-center gap-2">
                   <label className="w-32 text-sm">Saldo</label>
-                  <input
-                    type="text"
+                  <MoneyInput
+                    withSymbol
                     placeholder="R$ 0,00"
                     value={saldoAmount === "" ? undefined : (parseMoneyBR(saldoAmount) ?? undefined)}
-                    onChange={(v) => setSaldoAmount(v === undefined ? "" : String(v))}
+                    onChange={(v) => setSaldoAmount(v === undefined ? "" : formatMoneyBR(v))}
                     className="w-32 rounded-md border border-border bg-background px-2 py-1.5 text-right text-sm"
                   />
                 </div>

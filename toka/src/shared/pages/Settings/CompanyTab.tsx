@@ -12,7 +12,7 @@ import { leadService, type BusinessHours } from "../../services/lead.service";
 import suiteeLogo from "../../../assets/logo.png";
 import { CompanyLogo } from "../../components/CompanyLogo";
 import { type BusinessHoursValue } from "../../components/WeeklyHoursGrid";
-import { formatCep, formatCnpj, formatPhoneBR, isValidCnpj, parseCep, parseCnpj, parsePhoneBR } from "../../utils/masks";
+import { isValidCnpj, parseCep, parseCnpj, parsePhoneBR } from "../../utils/masks";
 import { SectionCard, SettingsInput, type TabRef } from "./_shared";
 import { TeamSection } from "./company/TeamSection";
 import { GroupsSection } from "./company/GroupsSection";
@@ -491,7 +491,7 @@ export const CompanyTab = forwardRef<TabRef, { onChange: () => void }>(({ onChan
               <label className="text-xs font-bold text-muted-foreground uppercase tracking-wider">
                 CNPJ <span className="text-status-critical">*</span>
               </label>
-              <SettingsInput value={formatCnpj(company.cnpj)} onChange={(v) => update("cnpj", parseCnpj(v))} icon={<Hash className="w-4 h-4" />} error={shouldShowError("cnpj")} />
+              <SettingsInput value={company.cnpj} onChange={(v) => update("cnpj", v)} type="cnpj" icon={<Hash className="w-4 h-4" />} error={shouldShowError("cnpj")} />
             </div>
             <div className="space-y-1.5">
               <label className="text-xs font-bold text-muted-foreground uppercase tracking-wider">
@@ -509,7 +509,7 @@ export const CompanyTab = forwardRef<TabRef, { onChange: () => void }>(({ onChan
               <label className="text-xs font-bold text-muted-foreground uppercase tracking-wider">
                 Telefone <span className="text-status-critical">*</span>
               </label>
-              <SettingsInput value={formatPhoneBR(company.phone)} onChange={(v) => update("phone", parsePhoneBR(v))} icon={<Phone className="w-4 h-4" />} error={shouldShowError("phone")} />
+              <SettingsInput value={company.phone} onChange={(v) => update("phone", v)} type="phone" icon={<Phone className="w-4 h-4" />} error={shouldShowError("phone")} />
             </div>
             <div className="space-y-1.5 md:col-span-2">
               <label className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Website</label>
@@ -566,7 +566,7 @@ export const CompanyTab = forwardRef<TabRef, { onChange: () => void }>(({ onChan
               <label className="text-xs font-bold text-muted-foreground uppercase tracking-wider">
                 CEP <span className="text-status-critical">*</span>
               </label>
-              <SettingsInput value={formatCep(company.cep)} onChange={(v) => update("cep", parseCep(v))} error={shouldShowError("cep")} />
+              <SettingsInput value={company.cep} onChange={(v) => update("cep", v)} type="cep" error={shouldShowError("cep")} />
             </div>
           </div>
         </div>

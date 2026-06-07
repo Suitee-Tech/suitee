@@ -2,7 +2,9 @@ import { useEffect, useMemo, useState } from "react";
 import { ExpandableSidePanel } from "./ExpandableSidePanel";
 import { Button } from "../ui/button";
 import { Checkbox } from "../ui/checkbox";
-import { Input } from "../ui/input";
+import { Input, inputClassNames } from "../ui/input";
+import { PhoneInput } from "../ui/phone-input";
+import { DocumentInput } from "../ui/document-input";
 import { Label } from "../ui/label";
 import { Popover, PopoverContent, PopoverTrigger } from "../ui/popover";
 import { Command, CommandEmpty, CommandInput, CommandItem, CommandList } from "../ui/command";
@@ -10,7 +12,7 @@ import { Check, ChevronsUpDown, Loader2, X } from "lucide-react";
 import type { Lead } from "../data";
 import type { CreatePartyDTO, PartyRole, DealType } from "../services/deal.service";
 import { leadService } from "../services/lead.service";
-import { formatPhoneBR, parsePhoneBR, formatCpfCnpj, parseCpfCnpj, isValidCpfCnpj } from "../utils/masks";
+import { parsePhoneBR, isValidCpfCnpj } from "../utils/masks";
 
 const roleOptionsByDealType: Record<DealType, PartyRole[]> = {
   RENT: ["tenant", "spouse", "owner", "guarantor", "attorney", "legal_representative", "guardian", "curator", "witness"],
@@ -255,14 +257,15 @@ export function AddPartyDialog({
           </div>
           <div className="space-y-1">
             <Label>Telefone</Label>
-            <Input value={formatPhoneBR(phone)} onChange={(e) => setPhone(parsePhoneBR(e.target.value))} placeholder="(00) 00000-0000" />
+            <PhoneInput value={phone} onChange={setPhone} placeholder="(00) 00000-0000" className={inputClassNames} />
           </div>
           <div className="space-y-1">
             <Label>Documento (CPF/CNPJ)</Label>
-            <Input
-              value={formatCpfCnpj(docValue)}
-              onChange={(e) => setDocValue(parseCpfCnpj(e.target.value))}
+            <DocumentInput
+              value={docValue}
+              onChange={setDocValue}
               placeholder="000.000.000-00"
+              className={inputClassNames}
             />
             {docValue && !documentValid && (
               <p className="text-xs text-status-critical mt-1">CPF/CNPJ inválido.</p>

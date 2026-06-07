@@ -3,6 +3,10 @@ import { motion } from "motion/react";
 import { AlertTriangle } from "lucide-react";
 import { clsx } from "clsx";
 
+import { DocumentInput, type DocumentMode } from "../../ui/document-input";
+import { PhoneInput } from "../../ui/phone-input";
+import { CepInput } from "../../ui/cep-input";
+
 export interface TabRef {
   save: () => Promise<void>;
 }
@@ -80,6 +84,19 @@ export function SettingsInput({
   icon?: React.ReactNode;
   error?: string;
 }) {
+  const inputClassName = clsx(
+    "w-full px-3 py-2.5 bg-card border rounded-xl text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 transition-colors disabled:bg-muted disabled:text-muted-foreground",
+    error
+      ? "border-status-critical/60 focus:ring-status-critical/20 focus:border-status-critical bg-status-critical-soft/30"
+      : "border-border focus:ring-primary-500/20 focus:border-primary-400",
+    icon && "pl-9",
+    mono && "font-mono text-xs",
+    className,
+  );
+  // Variantes mascaradas (type cnpj/cpf/document/phone/cep): value e onChange
+  // trafegam em dígitos crus; o componente cuida da máscara de exibição.
+  const docMode: DocumentMode | null =
+    type === "cnpj" ? "cnpj" : type === "cpf" ? "cpf" : type === "document" ? "auto" : null;
   return (
     <div>
       <div className="relative">
@@ -93,22 +110,22 @@ export function SettingsInput({
             {icon}
           </div>
         )}
-        <input
-          type={type}
-          value={value}
-          onChange={(e: React.ChangeEvent<HTMLInputElement>) => onChange(e.target.value)}
-          placeholder={placeholder}
-          disabled={disabled}
-          className={clsx(
-            "w-full px-3 py-2.5 bg-card border rounded-xl text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 transition-colors disabled:bg-muted disabled:text-muted-foreground",
-            error
-              ? "border-status-critical/60 focus:ring-status-critical/20 focus:border-status-critical bg-status-critical-soft/30"
-              : "border-border focus:ring-primary-500/20 focus:border-primary-400",
-            icon && "pl-9",
-            mono && "font-mono text-xs",
-            className,
-          )}
-        />
+        {type === "phone" ? (
+          <PhoneInput value={value} onChange={onChange} placeholder={placeholder} disabled={disabled} className={inputClassName} />
+        ) : type === "cep" ? (
+          <CepInput value={value} onChange={onChange} placeholder={placeholder} disabled={disabled} className={inputClassName} />
+        ) : docMode ? (
+          <DocumentInput mode={docMode} value={value} onChange={onChange} placeholder={placeholder} disabled={disabled} className={inputClassName} />
+        ) : (
+          <input
+            type={type}
+            value={value}
+            onChange={(e: React.ChangeEvent<HTMLInputElement>) => onChange(e.target.value)}
+            placeholder={placeholder}
+            disabled={disabled}
+            className={inputClassName}
+          />
+        )}
       </div>
       {error && (
         <p className="text-[11px] text-status-critical font-medium mt-1 flex items-center gap-1">

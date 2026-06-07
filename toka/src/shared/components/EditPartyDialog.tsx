@@ -1,10 +1,12 @@
 import { useEffect, useState } from "react";
 import { ExpandableSidePanel } from "./ExpandableSidePanel";
 import { Button } from "../ui/button";
-import { Input } from "../ui/input";
+import { Input, inputClassNames } from "../ui/input";
 import { Label } from "../ui/label";
+import { PhoneInput } from "../ui/phone-input";
+import { DocumentInput } from "../ui/document-input";
 import type { PartyDTO, UpdatePartyDTO } from "../services/deal.service";
-import { formatPhoneBR, parsePhoneBR, formatCpfCnpj, parseCpfCnpj, isValidCpfCnpj } from "../utils/masks";
+import { parsePhoneBR, parseCpfCnpj, isValidCpfCnpj } from "../utils/masks";
 import { FieldProvenanceIndicator } from "../ui/FieldWithProvenance";
 
 export function EditPartyDialog({
@@ -82,17 +84,18 @@ export function EditPartyDialog({
             <Label>Telefone</Label>
             <FieldProvenanceIndicator provenance={party?.field_provenance?.phone} />
           </div>
-          <Input value={formatPhoneBR(phone)} onChange={(e) => setPhone(parsePhoneBR(e.target.value))} placeholder="(00) 00000-0000" />
+          <PhoneInput value={phone} onChange={setPhone} placeholder="(00) 00000-0000" className={inputClassNames} />
         </div>
         <div className="space-y-1">
           <div className="flex items-center gap-1.5">
             <Label>Documento (CPF/CNPJ)</Label>
             <FieldProvenanceIndicator provenance={party?.field_provenance?.document} />
           </div>
-          <Input
-            value={formatCpfCnpj(docValue)}
-            onChange={(e) => setDocValue(parseCpfCnpj(e.target.value))}
+          <DocumentInput
+            value={docValue}
+            onChange={setDocValue}
             placeholder="000.000.000-00"
+            className={inputClassNames}
           />
           {docValue && !documentValid && <p className="text-xs text-status-critical mt-1">CPF/CNPJ inválido.</p>}
         </div>
