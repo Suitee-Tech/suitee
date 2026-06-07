@@ -6,9 +6,9 @@ import { useAgentsContext } from "../../context/AgentsContext";
 import { useContractsContext } from "../../context/ContractsContext";
 import { useEsteiraDeals } from "../../hooks/useEsteiraDeals";
 import { commissionService, type CommissionSplitInput } from "../../services/commission.service";
-import { formatMoneyBR, parseMoneyBR } from "../../utils/format";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle } from "../../ui/dialog";
 import { Button } from "../../ui/button";
+import { MoneyInput } from "../../ui/money-input";
 
 interface NovaComissaoModalProps {
   onClose: () => void;
@@ -222,14 +222,9 @@ export function NovaComissaoModal({ onClose, onCreated }: NovaComissaoModalProps
                   </div>
                   <div>
                     <label className="block text-xs font-bold text-foreground mb-1">Valor (R$) *</label>
-                    <input
-                      type="text"
-                      inputMode="decimal"
-                      value={typeof row.amount === "number" ? formatMoneyBR(row.amount, { withSymbol: false, fractionDigits: 2 }) : ""}
-                      onChange={(e) => {
-                        const parsed = parseMoneyBR(e.target.value);
-                        updateRow(idx, { amount: parsed === null ? undefined : parsed });
-                      }}
+                    <MoneyInput
+                      value={row.amount}
+                      onChange={(v) => updateRow(idx, { amount: v })}
                       placeholder="0,00"
                       className="w-full px-3 py-2 rounded-lg border border-border bg-card focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-all outline-none text-sm text-right"
                     />

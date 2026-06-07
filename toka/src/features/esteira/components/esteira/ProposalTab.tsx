@@ -6,7 +6,8 @@ import { useWsSubscription } from "../../../../shared/ws/useWsSubscription";
 import type { EsteiraDeal } from "../../../../shared/deals/types";
 import { dealService, type DealDTO } from "../../../../shared/services/deal.service";
 import { useDealsContext } from "../../../../shared/context/DealsContext";
-import { formatCurrencyBRL0, parseMoneyBR0 } from "../../../../shared/utils/format";
+import { formatCurrencyBRL0 } from "../../../../shared/utils/format";
+import { MoneyInput } from "../../../../shared/ui/money-input";
 import { Button } from "../../../../shared/ui/button";
 import { StatusDot, StatusPill, type StatusTone } from "./PanelPrimitives";
 import { usePermissionsContext } from "../../../../lib/permissions/PermissionsContext";
@@ -266,11 +267,11 @@ export function ProposalTab({ contract, dealDetails, onRefresh, onGoToTab }: Pro
               <div className="space-y-3">
                 <div>
                   <label className="text-xs font-medium text-foreground">Valor</label>
-                  <input
-                    type="text"
-                    inputMode="numeric"
-                    value={formatCurrencyBRL0(newValue)}
-                    onChange={(e) => setNewValue(parseMoneyBR0(e.target.value) ?? 0)}
+                  <MoneyInput
+                    fractionDigits={0}
+                    withSymbol
+                    value={newValue}
+                    onChange={(v) => setNewValue(v ?? 0)}
                     className="w-full mt-1 px-3 py-2 bg-card border border-border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary"
                   />
                 </div>

@@ -23,7 +23,7 @@ import { useFinanceContext } from "../context/FinanceContext";
 import { useFocusMode } from "../context/FocusModeContext";
 import { useIsMobile } from "../ui/use-mobile";
 import { Button } from "../ui/button";
-import { formatMoneyBR, parseMoneyBR } from "../utils/format";
+import { MoneyInput } from "../ui/money-input";
 import { contractService } from "../services/contract.service";
 
 const STATUS_MAP: Record<string, string> = {
@@ -604,11 +604,9 @@ export function Inadimplencia() {
  </div>
  <div>
  <label className="block text-sm font-bold text-foreground mb-1.5">Valor Negociado *</label>
- <input
- type="text"
- inputMode="decimal"
- value={negotiatedValue !== null ? formatMoneyBR(negotiatedValue, { withSymbol: false, fractionDigits: 2 }) : ""}
- onChange={(e) => setNegotiatedValue(parseMoneyBR(e.target.value))}
+ <MoneyInput
+ value={negotiatedValue ?? undefined}
+ onChange={(v) => setNegotiatedValue(v ?? null)}
  placeholder="0,00"
  className="w-full px-4 py-2.5 bg-card border border-border rounded-xl text-sm focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none"
  />
