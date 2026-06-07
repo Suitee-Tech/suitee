@@ -9,7 +9,8 @@ import {
   FormLabel,
   FormMessage,
 } from "./form";
-import { Input } from "./input";
+import { cn } from "./utils";
+import { Input, inputClassNames } from "./input";
 import { Textarea } from "./textarea";
 import { Checkbox } from "./checkbox";
 import { MoneyInput } from "./money-input";
@@ -210,7 +211,7 @@ export function PhoneField<T extends FieldValues>({
           <PhoneInput
             placeholder={placeholder}
             disabled={disabled ?? field.disabled}
-            className={inputClassName}
+            className={cn(inputClassNames, inputClassName)}
             name={field.name}
             ref={field.ref}
             value={field.value as string | undefined}
@@ -243,7 +244,7 @@ export function CepField<T extends FieldValues>({
           <CepInput
             placeholder={placeholder}
             disabled={disabled ?? field.disabled}
-            className={inputClassName}
+            className={cn(inputClassNames, inputClassName)}
             name={field.name}
             ref={field.ref}
             value={field.value as string | undefined}
@@ -278,7 +279,7 @@ export function DocumentField<T extends FieldValues>({
             mode={mode}
             placeholder={placeholder}
             disabled={disabled ?? field.disabled}
-            className={inputClassName}
+            className={cn(inputClassNames, inputClassName)}
             name={field.name}
             ref={field.ref}
             value={field.value as string | undefined}
@@ -315,7 +316,7 @@ export function MoneyField<T extends FieldValues>({
             disabled={disabled ?? field.disabled}
             fractionDigits={fractionDigits}
             withSymbol={withSymbol}
-            className={inputClassName}
+            className={cn(inputClassNames, inputClassName)}
             name={field.name}
             ref={field.ref}
             value={field.value as number | undefined}
@@ -350,7 +351,7 @@ export function PercentField<T extends FieldValues>({
             placeholder={placeholder}
             disabled={disabled ?? field.disabled}
             fractionDigits={fractionDigits}
-            className={inputClassName}
+            className={cn(inputClassNames, inputClassName)}
             name={field.name}
             ref={field.ref}
             value={field.value as number | undefined}
