@@ -69,6 +69,25 @@ export interface PartyRepresentationDTO {
   allow_representative_proposal: boolean;
 }
 
+/** Origem de um campo da party: identificado pela IA (ocr/ai), digitado (manual) ou confirmado pelo operador (validated). */
+export type ProvenanceSource = 'ocr' | 'ai' | 'manual' | 'validated';
+
+export interface FieldProvenanceDTO {
+  source: ProvenanceSource;
+  confidence?: number;
+  document_id?: string;
+  validated_by?: string;
+  validated_at?: string;
+  updated_at: string;
+}
+
+export interface ApplyExtractionFieldDTO {
+  name: string;
+  target?: string;
+  value: string;
+  confidence?: number;
+}
+
 export interface PartyDTO {
   id: string;
   lead_id?: string;
@@ -79,6 +98,8 @@ export interface PartyDTO {
   document?: string;
   birth_date?: string;
   custom_fields?: Record<string, string>;
+  /** Origem/confiança por campo (IA, manual, validado). Alimenta o indicador de origem na UI. */
+  field_provenance?: Record<string, FieldProvenanceDTO>;
   kind?: PartyKind;
   role: PartyRole;
   spouse_of_party_id?: string;
@@ -463,6 +484,15 @@ class DealService {
 
   async updatePartyDueDiligence(id: string, partyId: string, data: UpdateDueDiligenceDTO) {
     return api.patch<{ data: DealDTO }>(`${this.baseUrl}/${id}/parties/${partyId}/due-diligence`, data);
+  }
+
+  /** Aplica/valida na party os campos identificados pela IA (origem = validated). */
+  async applyExtractedFields(
+    id: string,
+    partyId: string,
+    payload: { document_id?: string; fields: ApplyExtractionFieldDTO[] },
+  ) {
+    return api.post<{ data: DealDTO }>(`${this.baseUrl}/${id}/parties/${partyId}/apply-extraction`, payload);
   }
 
   async addSigner(id: string, data: AddSignerDTO) {

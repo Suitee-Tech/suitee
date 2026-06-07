@@ -14,7 +14,7 @@ import (
 	"github.com/oginoino/toca/pkg/validation"
 )
 
-func SetupRouter(cfg config.BaseConfig, chatHandler *ChatHandler, convHandler *ConversationHandler, suggestionsHandler *SuggestionsHandler) *gin.Engine {
+func SetupRouter(cfg config.BaseConfig, chatHandler *ChatHandler, convHandler *ConversationHandler, suggestionsHandler *SuggestionsHandler, extractionHandler *ExtractionHandler) *gin.Engine {
 	if err := pkgauth.InitJWKS(cfg.JWT.SupabaseJWKSURL); err != nil {
 		logger.Error("Failed to initialize JWKS", map[string]interface{}{"error": err.Error()})
 	}
@@ -132,6 +132,13 @@ func SetupRouter(cfg config.BaseConfig, chatHandler *ChatHandler, convHandler *C
 		ai.DELETE("/conversations/:id", convHandler.Delete)
 		ai.GET("/conversations/:id/messages", convHandler.ListMessages)
 	}
+
+	// Rotas internas (serviço-a-serviço), autenticadas por X-Internal-Key em vez
+	// de JWT — chamadas pelo toca-deal, não pelo browser. Por isso ficam fora do
+	// grupo v1 (que exige JWT + RejectFunctionalRole).
+	internal := r.Group("/api/v1/ai/internal")
+	internal.Use(pkgauth.RequireInternalKey())
+	internal.POST("/documents/extract", extractionHandler.Extract)
 
 	return r
 }

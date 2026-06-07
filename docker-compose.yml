@@ -380,6 +380,7 @@ services:
       - COMM_SERVICE_URL=http://toca-comm:8086
       - CORE_SERVICE_URL=http://toca-core:8082
       - SIGNATURE_SERVICE_URL=http://toca-signature:8093
+      - AI_SERVICE_URL=${AI_SERVICE_URL:-http://toca-ai:8092}
       - REDIS_URI=${REDIS_URI:-redis://redis:6379/}
     depends_on:
       rabbitmq:
@@ -694,6 +695,29 @@ services:
     networks:
       - toca-network
 
+  # OCR: wrapper FastAPI em volta do docling. Converte documentos (PDF/imagem)
+  # em markdown/texto + confiança do OCR. Único serviço Python; sem porta
+  # pública — só o toca-ai consome, dentro da toca-network. Imagem pesada
+  # (torch/easyocr): o primeiro start pode baixar modelos (mitigado pelo volume
+  # docling_models + start_period generoso).
+  toca-ocr:
+    build:
+      context: ./toca-ocr
+      dockerfile: Dockerfile
+    container_name: toca-ocr
+    environment:
+      - INTERNAL_API_KEY=${INTERNAL_API_KEY:?INTERNAL_API_KEY_required}
+    volumes:
+      - docling_models:/root/.cache
+    healthcheck:
+      test: ["CMD", "python", "-c", "import httpx,sys; sys.exit(0 if httpx.get('http://localhost:5001/health', timeout=5).status_code==200 else 1)"]
+      interval: 15s
+      timeout: 10s
+      retries: 5
+      start_period: 120s
+    networks:
+      - toca-network
+
   toca-ai:
     build:
       context: .
@@ -713,10 +737,13 @@ services:
       - DEEPSEEK_MODEL=${DEEPSEEK_MODEL:-deepseek-chat}
       - MCP_SERVER_URL=${MCP_SERVER_URL:-http://toca-mcp:8090}
       - GATEWAY_URL=http://toca-gateway:8080
+      - OCR_SERVICE_URL=${OCR_SERVICE_URL:-http://toca-ocr:5001}
     depends_on:
       toca-mcp:
         condition: service_healthy
       gateway:
+        condition: service_healthy
+      toca-ocr:
         condition: service_healthy
     healthcheck:
       test: ["CMD", "wget", "-q", "--spider", "http://localhost:8092/health"]
@@ -755,6 +782,7 @@ volumes:
   prometheus_data:
   grafana_data:
   loki_data:
+  docling_models:
 
 networks:
   toca-network:

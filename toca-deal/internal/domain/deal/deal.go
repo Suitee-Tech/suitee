@@ -84,6 +84,26 @@ type PartyRepresentation struct {
 	AllowRepresentativeProposal bool               `json:"allow_representative_proposal" bson:"allow_representative_proposal"`
 }
 
+// Origem de um campo da party (backing do indicador de origem no front).
+const (
+	ProvenanceOCR       = "ocr"       // identificado pela IA a partir do OCR
+	ProvenanceAI        = "ai"        // auto-aplicado pela IA (alta confiança)
+	ProvenanceManual    = "manual"    // digitado por um humano
+	ProvenanceValidated = "validated" // confirmado/corrigido pelo operador
+)
+
+// FieldProvenance registra a origem e a confiança de um campo identificado pela
+// IA. É indexado por nome de campo da party (ex.: "name", "document", "cep") em
+// Party.FieldProvenance e alimenta o ícone + tooltip + cor no front.
+type FieldProvenance struct {
+	Source      string     `json:"source" bson:"source"`
+	Confidence  float64    `json:"confidence,omitempty" bson:"confidence,omitempty"`
+	DocumentID  string     `json:"document_id,omitempty" bson:"document_id,omitempty"`
+	ValidatedBy string     `json:"validated_by,omitempty" bson:"validated_by,omitempty"`
+	ValidatedAt *time.Time `json:"validated_at,omitempty" bson:"validated_at,omitempty"`
+	UpdatedAt   time.Time  `json:"updated_at" bson:"updated_at"`
+}
+
 type Party struct {
 	ID               string               `json:"id" bson:"_id"`
 	LeadID           string               `json:"lead_id,omitempty" bson:"lead_id,omitempty"`
@@ -94,6 +114,10 @@ type Party struct {
 	Document         string               `json:"document,omitempty" bson:"document,omitempty" pii:"document"`
 	BirthDate        string               `json:"birth_date,omitempty" bson:"birth_date,omitempty" pii:"birth_date"`
 	CustomFields     map[string]string    `json:"custom_fields,omitempty" bson:"custom_fields,omitempty"`
+	// FieldProvenance registra, por campo, a origem do dado (IA/manual/validado) e
+	// a confiança. Preenchido pela extração OCR+IA (auto-apply) e pela validação do
+	// operador. Reside na JSONB do Deal — sem migration.
+	FieldProvenance  map[string]FieldProvenance `json:"field_provenance,omitempty" bson:"field_provenance,omitempty"`
 	Kind             PartyKind            `json:"kind,omitempty" bson:"kind,omitempty"`
 	Role             PartyRole            `json:"role" bson:"role"`
 	SpouseOfPartyID  string               `json:"spouse_of_party_id,omitempty" bson:"spouse_of_party_id,omitempty"`
