@@ -69,6 +69,11 @@ type InputExtras = {
   inputClassName?: string;
 };
 
+type NativeInputProps = Omit<
+  React.ComponentProps<"input">,
+  "value" | "onChange" | "onBlur" | "name" | "ref" | "type" | "className"
+>;
+
 export function TextField<T extends FieldValues>({
   control,
   name,
@@ -81,7 +86,14 @@ export function TextField<T extends FieldValues>({
   disabled,
   inputClassName,
   autoComplete,
-}: BaseFieldProps<T> & InputExtras & { type?: React.HTMLInputTypeAttribute; autoComplete?: string }) {
+  inputProps,
+}: BaseFieldProps<T> &
+  InputExtras & {
+    type?: React.HTMLInputTypeAttribute;
+    autoComplete?: string;
+    /** Atributos nativos extras (inputMode, maxLength, autoFocus, pattern…). */
+    inputProps?: NativeInputProps;
+  }) {
   return (
     <FormField
       control={control}
@@ -89,6 +101,7 @@ export function TextField<T extends FieldValues>({
       render={({ field }) => (
         <Frame label={label} required={required} description={description} className={className}>
           <Input
+            {...inputProps}
             type={type}
             placeholder={placeholder}
             disabled={disabled ?? field.disabled}
