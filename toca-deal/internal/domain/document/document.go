@@ -151,6 +151,55 @@ const (
 	SourceManual    Source = "manual"
 )
 
+// ── OCR / AI extraction ──
+
+// ExtractionStatus tracks the async OCR+AI extraction lifecycle of a document.
+// Orthogonal to DocumentStatus/PersistenceStatus. Empty means "not applicable"
+// (no extraction was ever dispatched for this document).
+type ExtractionStatus string
+
+const (
+	ExtractionNone       ExtractionStatus = ""
+	ExtractionPending    ExtractionStatus = "pending"
+	ExtractionProcessing ExtractionStatus = "processing"
+	ExtractionCompleted  ExtractionStatus = "completed"
+	ExtractionFailed     ExtractionStatus = "failed"
+	ExtractionEmpty      ExtractionStatus = "empty"
+)
+
+// ExtractedField espelha um campo identificado pela IA (ver toca-ai
+// domain.ExtractedField). `Applied` indica que o campo já foi gravado na party
+// (auto-aplicado por alta confiança ou validado pelo operador).
+type ExtractedField struct {
+	Name              string  `json:"name" bson:"name"`
+	Label             string  `json:"label,omitempty" bson:"label,omitempty"`
+	Target            string  `json:"target,omitempty" bson:"target,omitempty"`
+	Value             string  `json:"value" bson:"value"`
+	RawValue          string  `json:"raw_value,omitempty" bson:"raw_value,omitempty"`
+	Evidence          string  `json:"evidence,omitempty" bson:"evidence,omitempty"`
+	Confidence        float64 `json:"confidence" bson:"confidence"`
+	Tier              string  `json:"tier" bson:"tier"`
+	Source            string  `json:"source" bson:"source"`
+	ValidationStatus  string  `json:"validation_status" bson:"validation_status"`
+	ValidationMessage string  `json:"validation_message,omitempty" bson:"validation_message,omitempty"`
+	Applied           bool    `json:"applied,omitempty" bson:"applied,omitempty"`
+}
+
+// DocumentExtraction é o resultado da extração OCR+IA persistido no documento
+// (dentro da metadata JSONB — sem migration). Mirror do toca-ai ExtractedDocument.
+type DocumentExtraction struct {
+	Status            string           `json:"status" bson:"status"`
+	Error             string           `json:"error,omitempty" bson:"error,omitempty"`
+	Fields            []ExtractedField `json:"fields" bson:"fields"`
+	OverallConfidence float64          `json:"overall_confidence" bson:"overall_confidence"`
+	Model             string           `json:"model,omitempty" bson:"model,omitempty"`
+	OCRProvider       string           `json:"ocr_provider,omitempty" bson:"ocr_provider,omitempty"`
+	OCRConfidence     *float64         `json:"ocr_confidence,omitempty" bson:"ocr_confidence,omitempty"`
+	AppliedPartyID    string           `json:"applied_party_id,omitempty" bson:"applied_party_id,omitempty"`
+	DurationMS        int64            `json:"duration_ms,omitempty" bson:"duration_ms,omitempty"`
+	ExtractedAt       time.Time        `json:"extracted_at" bson:"extracted_at"`
+}
+
 // ── Document: single source of truth ──
 
 type Document struct {
@@ -212,6 +261,13 @@ type Document struct {
 	Tags     []string `json:"tags,omitempty" bson:"tags,omitempty"`
 	Version  int      `json:"version" bson:"version"`
 	ParentID string   `json:"parent_id,omitempty" bson:"parent_id,omitempty"` // for versioned docs
+
+	// OCR / AI extraction — preenchido assincronamente após o upload de
+	// documentos de dados (identidade/comprovante). Ver document_extraction_handler.go.
+	ExtractionStatus    ExtractionStatus    `json:"extraction_status,omitempty" bson:"extraction_status,omitempty"`
+	Extraction          *DocumentExtraction `json:"extraction,omitempty" bson:"extraction,omitempty"`
+	ExtractionError     string              `json:"extraction_error,omitempty" bson:"extraction_error,omitempty"`
+	ExtractionUpdatedAt *time.Time          `json:"extraction_updated_at,omitempty" bson:"extraction_updated_at,omitempty"`
 
 	CreatedAt time.Time `json:"created_at" bson:"created_at"`
 	UpdatedAt time.Time `json:"updated_at" bson:"updated_at"`
