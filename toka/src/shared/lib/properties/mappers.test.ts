@@ -1,0 +1,73 @@
+import { describe, expect, it, vi } from "vitest";
+import type { NavigateFunction } from "react-router";
+import { mapPropertyDtoToProperty } from "./mappers";
+import type { PropertyDTO } from "../../services/property.service";
+import { buildContractIssues } from "../../utils/contractIssues";
+
+// Reproduces the prod row for "Apartamento luxo" (eb9b8b9a…): the property has
+// a real owner in `owners[]`, but the legacy `owner` field is a Go zero-value
+// struct ({ id: "" }). Before the fix, mapPropertyDtoToProperty produced
+// ownerId: "" and the `ownerId ?? owners[0].id` chains short-circuited on the
+// empty string — so the rental charge config wrongly reported
+// "Imóvel sem proprietário cadastrado".
+function buildDto(): PropertyDTO {
+  return {
+    id: "eb9b8b9a-a075-40cb-b62c-f47dfef84df2",
+    title: "Apartamento luxo",
+    status: "rented",
+    property_type: "apartment",
+    listing_type: "rent",
+    address: {},
+    pricing: {},
+    areas: {},
+    features: {},
+    owner: { id: "", type: "", since: "0001-01-01T00:00:00Z" },
+    owners: [
+      {
+        id: "c5bbc36e-cbf8-49d3-8380-942fca94a2bf",
+        type: "person",
+        since: "0001-01-01T00:00:00Z",
+        percentage: 100,
+      },
+    ],
+    capturing_brokers: [
+      { id: "09d60e89-18bf-45ba-884c-00f62a6c5d13", role: "captador" },
+    ],
+  } as unknown as PropertyDTO;
+}
+
+describe("mapPropertyDtoToProperty — owner resolution", () => {
+  it("normalizes the empty legacy owner struct to an undefined ownerId", () => {
+    const p = mapPropertyDtoToProperty(buildDto());
+    // The bug: this used to be "" (empty string), which is not nullish and so
+    // poisoned every `ownerId ?? owners[0].id` fallback downstream.
+    expect(p.ownerId).toBeUndefined();
+    expect(p.owners?.[0]?.id).toBe("c5bbc36e-cbf8-49d3-8380-942fca94a2bf");
+  });
+
+  it("resolves the real owner id from owners[] when the legacy owner is empty", () => {
+    const p = mapPropertyDtoToProperty(buildDto());
+    const ownerId = p.ownerId || p.owners?.[0]?.id || "";
+    expect(ownerId).toBe("c5bbc36e-cbf8-49d3-8380-942fca94a2bf");
+  });
+});
+
+describe("buildContractIssues — rental charge config", () => {
+  it("does not flag a missing owner when only owners[] is populated", () => {
+    const property = mapPropertyDtoToProperty(buildDto());
+    const contract = {
+      id: "599f11cd-fc6a-495b-9a72-368c27590d7a",
+      property_id: "eb9b8b9a-a075-40cb-b62c-f47dfef84df2",
+      customer_id: "tenant-1",
+    };
+
+    const issues = buildContractIssues(
+      contract,
+      property,
+      vi.fn() as unknown as NavigateFunction,
+    );
+
+    expect(issues.find((i) => i.ref === "owner")).toBeUndefined();
+    expect(issues).toHaveLength(0);
+  });
+});
