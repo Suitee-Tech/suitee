@@ -41,6 +41,7 @@ func Run() {
 	deepseekBaseURL := config.GetEnv("DEEPSEEK_BASE_URL", "https://api.deepseek.com/v1")
 	deepseekModel := config.GetEnv("DEEPSEEK_MODEL", "deepseek-chat")
 	mcpServerURL := config.GetEnv("MCP_SERVER_URL", "http://toca-mcp:8090")
+	ocrServiceURL := config.GetEnv("OCR_SERVICE_URL", "http://toca-ocr:5001")
 	maxIterations := config.GetEnvInt("AI_MAX_ITERATIONS", 5)
 	timeoutSeconds := config.GetEnvInt("AI_REQUEST_TIMEOUT_SECONDS", 120)
 
@@ -67,10 +68,14 @@ func Run() {
 	toolInvRepo := repositories.NewToolInvocationPostgresRepository(pgDB)
 	chatSvc := services.NewChatService(deepseek, mcpClient, prompts, repo, toolInvRepo, maxIterations, 2048)
 
+	ocrClient := services.NewOCRClient(ocrServiceURL)
+	extractionSvc := services.NewExtractionService(ocrClient, deepseek, services.NewExtractionPromptBuilder(), deepseekModel)
+
 	chatHandler := handlers.NewChatHandler(chatSvc, mcpClient)
 	convHandler := handlers.NewConversationHandler(repo)
 	suggestionsHandler := handlers.NewSuggestionsHandler(deepseek, mcpClient)
-	r := handlers.SetupRouter(cfg, chatHandler, convHandler, suggestionsHandler)
+	extractionHandler := handlers.NewExtractionHandler(extractionSvc)
+	r := handlers.SetupRouter(cfg, chatHandler, convHandler, suggestionsHandler, extractionHandler)
 	r.Use(pkgmw.RequestID())
 	r.Use(tracing.Middleware("toca-ai"))
 	r.Use(pkgmw.RequestTimeout(0))

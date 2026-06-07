@@ -1,0 +1,32 @@
+FROM python:3.12-slim
+
+ENV PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1 \
+    DOCLING_ARTIFACTS_PATH=/root/.cache/docling \
+    EASYOCR_MODULE_PATH=/root/.cache/easyocr
+
+WORKDIR /app
+
+# Dependências de sistema usadas por docling/opencv (decode de imagem/PDF).
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        libgl1 \
+        libglib2.0-0 \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY requirements.txt .
+RUN pip install -r requirements.txt
+
+# Pré-baixa os modelos do docling no build, evitando cold-start/rede em runtime.
+# Best-effort: tenta o downloader oficial e cai para a construção do conversor.
+RUN python -c "from docling.utils.model_downloader import download_models; download_models()" \
+    || python -c "from docling.document_converter import DocumentConverter; DocumentConverter()"
+
+COPY app ./app
+
+EXPOSE 5001
+
+# Healthcheck via httpx (já é dependência) — evita exigir curl na imagem slim.
+HEALTHCHECK --interval=15s --timeout=10s --retries=5 --start-period=120s \
+    CMD python -c "import httpx,sys; sys.exit(0 if httpx.get('http://localhost:5001/health', timeout=5).status_code==200 else 1)"
+
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "5001"]
