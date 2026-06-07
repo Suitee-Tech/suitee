@@ -743,8 +743,11 @@ services:
         condition: service_healthy
       gateway:
         condition: service_healthy
-      toca-ocr:
-        condition: service_healthy
+      # NOTE: toca-ocr is intentionally NOT a startup dependency. toca-ai only
+      # calls it lazily during document extraction (async, via toca-deal), so
+      # gating boot on the heavy, slow-warming docling image would needlessly
+      # delay the AI server (and every deploy). If toca-ocr is down/warming,
+      # extraction fails gracefully and retries via the DLQ.
     healthcheck:
       test: ["CMD", "wget", "-q", "--spider", "http://localhost:8092/health"]
       interval: 10s
