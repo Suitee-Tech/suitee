@@ -39,6 +39,14 @@ describe("field wrappers", () => {
     expect(screen.getByLabelText(/cnpj/i)).toBeInTheDocument();
   });
 
+  it("aplica a estilização base do Input também nos campos mascarados", () => {
+    render(<Harness onSubmit={vi.fn()} />);
+    // DocumentField/MoneyField renderizam um <input> próprio; devem herdar a
+    // classe base do primitivo Input (regressão de estilo).
+    expect(screen.getByLabelText(/cnpj/i)).toHaveClass("border-input");
+    expect(screen.getByLabelText(/preço/i)).toHaveClass("border-input");
+  });
+
   it("mostra mensagens de erro e marca aria-invalid em submit inválido", async () => {
     render(<Harness onSubmit={vi.fn()} />);
     fireEvent.click(screen.getByRole("button", { name: /salvar/i }));
