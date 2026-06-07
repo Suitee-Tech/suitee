@@ -1271,6 +1271,62 @@ func (h *DealHandler) UpdatePartyDueDiligence(c *gin.Context) {
 	response.Success(c, "Party due diligence updated successfully", d)
 }
 
+// ApplyExtractionField é um campo identificado pela IA que o operador aceita
+// (possivelmente corrigido) para gravar na party.
+type ApplyExtractionField struct {
+	Name       string  `json:"name"`
+	Target     string  `json:"target,omitempty"`
+	Value      string  `json:"value"`
+	Confidence float64 `json:"confidence,omitempty"`
+}
+
+// ApplyExtractionRequest é o corpo de POST /deals/:id/parties/:partyId/apply-extraction.
+type ApplyExtractionRequest struct {
+	DocumentID string                 `json:"document_id,omitempty"`
+	Fields     []ApplyExtractionField `json:"fields"`
+}
+
+// ApplyExtraction grava na party os campos identificados pela IA que o operador
+// validou/corrigiu, marcando a origem como "validated". É o caminho de correção
+// de divergências e validação manual.
+func (h *DealHandler) ApplyExtraction(c *gin.Context) {
+	id := c.Param("id")
+	partyID := c.Param("partyId")
+	var req ApplyExtractionRequest
+	if !validation.BindJSON(c, &req) {
+		return
+	}
+	if len(req.Fields) == 0 {
+		response.ValidationError(c, "fields é obrigatório")
+		return
+	}
+	tenantID, err := context.GetTenantID(c.Request.Context())
+	if err != nil {
+		response.Forbidden(c, "tenant context required")
+		return
+	}
+	brokerID, userID, err := h.scopedBrokerID(c)
+	if err != nil {
+		response.Unauthorized(c, "unauthorized")
+		return
+	}
+	fields := make([]service.ExtractedFieldApply, 0, len(req.Fields))
+	for _, f := range req.Fields {
+		fields = append(fields, service.ExtractedFieldApply{
+			Name:       f.Name,
+			Target:     f.Target,
+			Value:      f.Value,
+			Confidence: f.Confidence,
+		})
+	}
+	d, err := h.service.ApplyExtractedFields(c.Request.Context(), tenantID, id, brokerID, partyID, fields, deal.ProvenanceValidated, req.DocumentID, userID)
+	if err != nil {
+		response.InternalServerError(c, err.Error())
+		return
+	}
+	response.Success(c, "Dados validados e aplicados à parte", d)
+}
+
 func (h *DealHandler) SetPrimaryParty(c *gin.Context) {
 	id := c.Param("id")
 	partyID := c.Param("partyId")

@@ -247,7 +247,52 @@ func (h *DocumentHandler) Upload(c *gin.Context) {
 		return
 	}
 
+	// Dispara extração OCR+IA assíncrona para documentos de dados
+	// (identidade/comprovante). Best-effort — nunca falha o upload.
+	h.service.PublishUploaded(c.Request.Context(), d)
+
 	response.Created(c, "Document uploaded successfully", d)
+}
+
+// ── OCR / AI extraction ──
+
+// GetExtraction returns the OCR+AI extraction result for a document.
+func (h *DocumentHandler) GetExtraction(c *gin.Context) {
+	id := c.Param("id")
+	tenantID, err := context.GetTenantID(c.Request.Context())
+	if err != nil {
+		response.Forbidden(c, "tenant context required")
+		return
+	}
+	d, err := h.service.GetExtraction(c.Request.Context(), id, tenantID)
+	if err != nil {
+		response.NotFound(c, err.Error())
+		return
+	}
+	response.Success(c, "ok", gin.H{
+		"document_id":       d.ID,
+		"extraction_status": d.ExtractionStatus,
+		"extraction":        d.Extraction,
+		"extraction_error":  d.ExtractionError,
+	})
+}
+
+// ReExtract requeues a document for OCR+AI extraction (manual re-run from the UI).
+func (h *DocumentHandler) ReExtract(c *gin.Context) {
+	id := c.Param("id")
+	tenantID, err := context.GetTenantID(c.Request.Context())
+	if err != nil {
+		response.Forbidden(c, "tenant context required")
+		return
+	}
+	if err := h.service.RequeueExtraction(c.Request.Context(), id, tenantID); err != nil {
+		response.InternalServerError(c, err.Error())
+		return
+	}
+	response.Success(c, "Extração reenfileirada", gin.H{
+		"document_id":       id,
+		"extraction_status": document.ExtractionPending,
+	})
 }
 
 // ── Upload to existing document ──

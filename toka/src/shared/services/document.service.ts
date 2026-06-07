@@ -38,8 +38,51 @@ export interface DocumentDTO {
   tags?: string[];
   version: number;
   parent_id?: string;
+  // OCR / AI extraction (preenchido assincronamente após o upload).
+  extraction_status?: ExtractionStatus;
+  extraction?: ExtractedDocumentDTO | null;
+  extraction_error?: string;
   created_at: string;
   updated_at: string;
+}
+
+export type ExtractionStatus = "pending" | "processing" | "completed" | "failed" | "empty";
+export type ConfidenceTier = "high" | "medium" | "low";
+export type FieldValidationStatus = "valid" | "invalid" | "unchecked" | "empty";
+
+export interface ExtractedFieldDTO {
+  name: string;
+  label?: string;
+  target?: string;
+  value: string;
+  raw_value?: string;
+  evidence?: string;
+  confidence: number;
+  tier: ConfidenceTier;
+  source: string;
+  validation_status: FieldValidationStatus;
+  validation_message?: string;
+  applied?: boolean;
+}
+
+export interface ExtractedDocumentDTO {
+  status: string;
+  error?: string;
+  fields: ExtractedFieldDTO[];
+  overall_confidence: number;
+  model?: string;
+  ocr_provider?: string;
+  ocr_confidence?: number | null;
+  applied_party_id?: string;
+  duration_ms?: number;
+  extracted_at: string;
+}
+
+export interface DocumentExtractionResult {
+  document_id: string;
+  extraction_status?: ExtractionStatus;
+  extraction?: ExtractedDocumentDTO | null;
+  extraction_error?: string;
 }
 
 export interface CreateDocumentDTO {
@@ -203,6 +246,18 @@ class DocumentService {
       params: { q: query, limit, offset },
     });
     return response.data;
+  }
+
+  /** Resultado da extração OCR+IA de um documento (polling pós-upload). */
+  async getExtraction(id: string): Promise<DocumentExtractionResult> {
+    const response = await api.get<{ data: DocumentExtractionResult }>(`${this.baseUrl}/${id}/extraction`);
+    return response.data?.data;
+  }
+
+  /** Reenfileira o documento para nova extração OCR+IA. */
+  async reExtract(id: string): Promise<DocumentExtractionResult> {
+    const response = await api.post<{ data: DocumentExtractionResult }>(`${this.baseUrl}/${id}/extract`);
+    return response.data?.data;
   }
 }
 
