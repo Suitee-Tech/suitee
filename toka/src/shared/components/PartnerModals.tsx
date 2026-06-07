@@ -28,7 +28,8 @@ import {
   type AccessLevel,
   type CompanyLookup,
 } from "../services/partnership.service";
-import { formatCnpj, isValidCnpj, parseCnpj } from "../utils/masks";
+import { isValidCnpj, parseCnpj } from "../utils/masks";
+import { DocumentInput } from "../ui/document-input";
 
 const EMPTY_CONFIG: FinancialConfig = {
   royalty_percentage: 0,
@@ -194,19 +195,17 @@ export function NovoParceiroModal({ onClose, onCreated }: NovoParceiroModalProps
               CNPJ da empresa *
             </label>
             <div className="flex gap-2">
-              <input
-                type="text"
-                value={formatCnpj(cnpj)}
-                onChange={(e) => {
-                  setCnpj(e.target.value);
+              <DocumentInput
+                mode="cnpj"
+                value={cnpj}
+                onChange={(v) => {
+                  setCnpj(v);
                   resetLookup();
                 }}
                 onKeyDown={(e) => {
                   if (e.key === "Enter") handleSearch();
                 }}
                 placeholder="00.000.000/0000-00"
-                maxLength={18}
-                inputMode="numeric"
                 className="flex-1 px-3 py-2 bg-card border border-border rounded-xl text-sm focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none transition-all"
               />
               <Button onClick={handleSearch} disabled={!cnpjValid || searching}>
