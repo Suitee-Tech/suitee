@@ -18,6 +18,7 @@ import {
 import { MoreHorizontal, Pencil, Scale, Send, Star, Trash2, Undo2, UserPlus, UserX, Users } from "lucide-react";
 import { StatusDot, StatusPill, type StatusTone } from "./esteira/PanelPrimitives";
 import { formatCpfCnpj } from "../../../shared/utils/masks";
+import { FieldProvenanceIndicator } from "../../../shared/ui/FieldWithProvenance";
 
 function partyInitials(name: string, email?: string): string {
   const source = (name && name.trim()) || (email && email.trim()) || "?";
@@ -408,6 +409,7 @@ export function PartiesPanel({
                             <div className="flex-1 min-w-0 space-y-1">
                               <div className="flex items-center gap-2 flex-wrap">
                                 <h4 className="text-title font-bold text-foreground truncate">{label}</h4>
+                                <FieldProvenanceIndicator provenance={p.field_provenance?.name} className="shrink-0" />
                                 {p.is_primary && (
                                   <StatusPill tone="ok" icon={<Star className="w-3 h-3" />}>
                                     Primário
@@ -415,12 +417,18 @@ export function PartiesPanel({
                                 )}
                               </div>
                               {p.email && (
-                                <p className="text-caption text-muted-foreground truncate">{p.email}</p>
+                                <div className="flex items-center gap-1.5">
+                                  <p className="text-caption text-muted-foreground truncate">{p.email}</p>
+                                  <FieldProvenanceIndicator provenance={p.field_provenance?.email} className="shrink-0" />
+                                </div>
                               )}
                               {p.document ? (
-                                <p className="text-caption text-muted-foreground truncate">
-                                  CPF/CNPJ: {formatCpfCnpj(p.document)}
-                                </p>
+                                <div className="flex items-center gap-1.5">
+                                  <p className="text-caption text-muted-foreground truncate">
+                                    CPF/CNPJ: {formatCpfCnpj(p.document)}
+                                  </p>
+                                  <FieldProvenanceIndicator provenance={p.field_provenance?.document} className="shrink-0" />
+                                </div>
                               ) : p.role !== "spouse" && p.role !== "witness" ? (
                                 <p className="text-caption text-muted-foreground/80 italic truncate">
                                   Documento não informado
