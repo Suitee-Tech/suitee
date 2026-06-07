@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -15,6 +16,8 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/oginoino/toca/pkg/audit"
+	"github.com/oginoino/toca/pkg/events"
+	"github.com/oginoino/toca/pkg/events/contracts"
 	"github.com/oginoino/toca/pkg/metrics"
 	"github.com/oginoino/toca/pkg/storage"
 	"github.com/oginoino/toca/toca-deal/internal/domain/contract"
@@ -78,6 +81,7 @@ type DocumentService struct {
 	repo           document.RepositoryInterface
 	storage        storage.Service
 	contractLookup ContractSignedURLLookup
+	eventBus       events.EventBus
 }
 
 func NewDocumentService(repo document.RepositoryInterface, storageService storage.Service) *DocumentService {
@@ -85,6 +89,13 @@ func NewDocumentService(repo document.RepositoryInterface, storageService storag
 		repo:    repo,
 		storage: storageService,
 	}
+}
+
+// SetEventBus attaches the event bus so PublishUploaded can emit
+// document.uploaded after a user upload. Optional — tests and slim deployments
+// leave it nil (publish becomes a no-op). Wired once in routes.SetupRouter.
+func (s *DocumentService) SetEventBus(bus events.EventBus) {
+	s.eventBus = bus
 }
 
 // SetContractLookup attaches the contract-side fallback so GetDownloadURL
@@ -166,6 +177,112 @@ func (s *DocumentService) Delete(ctx context.Context, id, tenantID string) error
 		_ = s.storage.Delete(ctx, documentBucket, doc.StorageKey)
 	}
 	return s.repo.Delete(ctx, id, tenantID)
+}
+
+// ── OCR / AI extraction ──
+
+// shouldExtract gates which uploads trigger OCR+AI extraction: only data-bearing
+// personal documents (identidade/comprovante) that are PDF or image. Skips
+// contracts, signed PDFs, photos and system-generated docs.
+func shouldExtract(d *document.Document) bool {
+	if d == nil {
+		return false
+	}
+	switch d.Category {
+	case document.CategoryIdentidade, document.CategoryComprovante:
+	default:
+		return false
+	}
+	ft := strings.ToLower(d.FileType)
+	return ft == "application/pdf" || strings.HasPrefix(ft, "image/")
+}
+
+// PublishUploaded emits document.uploaded for eligible uploads so the dedicated
+// subscriber runs OCR+AI extraction asynchronously. Best-effort and nil-safe —
+// never fails the upload.
+func (s *DocumentService) PublishUploaded(ctx context.Context, d *document.Document) {
+	if s.eventBus == nil || !shouldExtract(d) {
+		return
+	}
+	evt := contracts.DocumentUploadedEvent{
+		Data: contracts.DocumentUploadedEventPayload{
+			DocumentID: d.ID,
+			TenantID:   d.TenantID,
+			EntityID:   d.EntityID,
+			EntityType: string(d.EntityType),
+			Category:   string(d.Category),
+			FileType:   d.FileType,
+			UploadedBy: d.UploadedBy,
+			Timestamp:  time.Now().UTC().Format(time.RFC3339),
+		},
+	}
+	if err := s.eventBus.PublishReliable(ctx, evt); err != nil {
+		log.Printf("WARN: failed to enqueue document.uploaded for doc=%s: %v", d.ID, err)
+	}
+}
+
+// SetExtractionStatus updates only the extraction lifecycle fields.
+func (s *DocumentService) SetExtractionStatus(ctx context.Context, id string, status document.ExtractionStatus, errMsg string) error {
+	d, err := s.repo.GetByID(ctx, id)
+	if err != nil {
+		return err
+	}
+	if d == nil {
+		return fmt.Errorf("document not found")
+	}
+	now := time.Now()
+	d.ExtractionStatus = status
+	d.ExtractionError = errMsg
+	d.ExtractionUpdatedAt = &now
+	d.UpdatedAt = now
+	return s.repo.Update(ctx, d)
+}
+
+// SetExtraction persists the extraction result + terminal status on the document.
+func (s *DocumentService) SetExtraction(ctx context.Context, id string, ext *document.DocumentExtraction, status document.ExtractionStatus, errMsg string) error {
+	d, err := s.repo.GetByID(ctx, id)
+	if err != nil {
+		return err
+	}
+	if d == nil {
+		return fmt.Errorf("document not found")
+	}
+	now := time.Now()
+	d.Extraction = ext
+	d.ExtractionStatus = status
+	d.ExtractionError = errMsg
+	d.ExtractionUpdatedAt = &now
+	d.UpdatedAt = now
+	return s.repo.Update(ctx, d)
+}
+
+// GetExtraction returns the document (with its Extraction) after a tenant check.
+func (s *DocumentService) GetExtraction(ctx context.Context, id, tenantID string) (*document.Document, error) {
+	d, err := s.GetByID(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if d.TenantID != tenantID {
+		return nil, fmt.Errorf("access denied")
+	}
+	return d, nil
+}
+
+// RequeueExtraction marks a document pending and re-publishes document.uploaded so
+// the extraction subscriber runs again (manual re-extract from the UI).
+func (s *DocumentService) RequeueExtraction(ctx context.Context, id, tenantID string) error {
+	d, err := s.GetByID(ctx, id)
+	if err != nil {
+		return err
+	}
+	if d.TenantID != tenantID {
+		return fmt.Errorf("access denied")
+	}
+	if err := s.SetExtractionStatus(ctx, id, document.ExtractionPending, ""); err != nil {
+		return err
+	}
+	s.PublishUploaded(ctx, d)
+	return nil
 }
 
 // ── File Upload ──

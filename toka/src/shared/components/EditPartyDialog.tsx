@@ -5,6 +5,7 @@ import { Input } from "../ui/input";
 import { Label } from "../ui/label";
 import type { PartyDTO, UpdatePartyDTO } from "../services/deal.service";
 import { formatPhoneBR, parsePhoneBR, formatCpfCnpj, parseCpfCnpj, isValidCpfCnpj } from "../utils/masks";
+import { FieldProvenanceIndicator } from "../ui/FieldWithProvenance";
 
 export function EditPartyDialog({
   open,
@@ -61,21 +62,33 @@ export function EditPartyDialog({
     >
       <div className="flex-1 overflow-y-auto px-6 py-5 space-y-4">
         <div className="space-y-1">
-          <Label>Nome</Label>
+          <div className="flex items-center gap-1.5">
+            <Label>Nome</Label>
+            <FieldProvenanceIndicator provenance={party?.field_provenance?.name} />
+          </div>
           <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="Ex: Maria Silva" />
           {!name.trim() && <p className="text-xs text-status-critical mt-1">Nome é obrigatório.</p>}
         </div>
         <div className="space-y-1">
-          <Label>Email</Label>
+          <div className="flex items-center gap-1.5">
+            <Label>Email</Label>
+            <FieldProvenanceIndicator provenance={party?.field_provenance?.email} />
+          </div>
           <Input value={email} onChange={(e) => setEmail(e.target.value)} placeholder="maria@exemplo.com" />
           {!email.trim() && <p className="text-xs text-status-critical mt-1">E-mail é obrigatório.</p>}
         </div>
         <div className="space-y-1">
-          <Label>Telefone</Label>
+          <div className="flex items-center gap-1.5">
+            <Label>Telefone</Label>
+            <FieldProvenanceIndicator provenance={party?.field_provenance?.phone} />
+          </div>
           <Input value={formatPhoneBR(phone)} onChange={(e) => setPhone(parsePhoneBR(e.target.value))} placeholder="(00) 00000-0000" />
         </div>
         <div className="space-y-1">
-          <Label>Documento (CPF/CNPJ)</Label>
+          <div className="flex items-center gap-1.5">
+            <Label>Documento (CPF/CNPJ)</Label>
+            <FieldProvenanceIndicator provenance={party?.field_provenance?.document} />
+          </div>
           <Input
             value={formatCpfCnpj(docValue)}
             onChange={(e) => setDocValue(parseCpfCnpj(e.target.value))}
