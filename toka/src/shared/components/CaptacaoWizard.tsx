@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router";
-import { useForm, type SubmitHandler } from "react-hook-form";
+import { useFieldArray, useForm, type SubmitHandler } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import * as z from "zod";
 import {
@@ -42,6 +42,8 @@ import type { Lead } from "../data";
 import type { PropertyDTO } from "../services/property.service";
 import { formatCurrencyBRL0 } from "../utils/format";
 import { MoneyInput } from "../ui/money-input";
+import { Form } from "../ui/form";
+import { CepField, PercentField, SelectField, TextareaField, TextField } from "../ui/fields";
 import { formatCep, onlyDigits } from "../utils/masks";
 
 const ORIGIN = ["novo", "existente"] as const;
@@ -63,6 +65,24 @@ const BROKERAGE_TYPE_HINT: Record<BrokerageType, string> = {
   atendimento: "Corretor responsável pelo lead",
   visita: "Corretor que conduziu a visita",
 };
+
+const PROPERTY_TYPE_OPTIONS = [
+  { value: "apartment", label: "Apartamento" },
+  { value: "house", label: "Casa" },
+  { value: "land", label: "Terreno" },
+  { value: "commercial", label: "Comercial" },
+];
+const LISTING_TYPE_OPTIONS = [
+  { value: "sale", label: "Venda" },
+  { value: "rent", label: "Locação" },
+  { value: "exchange", label: "Permuta" },
+];
+const CONDITION_OPTIONS = [
+  { value: "new", label: "Novo" },
+  { value: "used", label: "Usado" },
+  { value: "under_construction", label: "Em construção" },
+];
+const BROKERAGE_TYPE_OPTIONS = BROKERAGE_TYPES.map((t) => ({ value: t, label: BROKERAGE_TYPE_LABELS[t] }));
 
 function brokerageTypeToLegacyRole(t: BrokerageType): "captador" | "fechamento" | "visitador" {
   switch (t) {
@@ -195,6 +215,9 @@ export function CaptacaoWizard({ open, onClose, initialOwnerLeadId }: CaptacaoWi
     },
   });
 
+  const { fields: brokerFields, append: appendBroker, remove: removeBroker, replace: replaceBrokers } =
+    useFieldArray({ control: form.control, name: "capturing_brokers" });
+
   const origin = form.watch("origin");
   const listingType = form.watch("listing_type");
   const valueCents = form.watch("value_cents") ?? 0;
@@ -204,6 +227,8 @@ export function CaptacaoWizard({ open, onClose, initialOwnerLeadId }: CaptacaoWi
     (acc, b) => acc + (Number.isFinite(b?.commission_pct) ? Number(b.commission_pct) : 0),
     0,
   );
+
+  const agentOptions = useMemo(() => agents.map((a) => ({ value: a.id, label: a.name })), [agents]);
 
   const ownerLeads = useMemo(
     () => leads.filter((l) => l.leadType === "captacao" || l.role === "owner"),
@@ -303,7 +328,7 @@ export function CaptacaoWizard({ open, onClose, initialOwnerLeadId }: CaptacaoWi
       commission_pct: 50,
       creci: "",
     });
-    form.setValue("capturing_brokers", next, { shouldValidate: false, shouldDirty: false });
+    replaceBrokers(next);
   }, [ownerLeadId, ownerOptions, leads, form]);
 
   const goNext = async () => {
@@ -485,6 +510,7 @@ export function CaptacaoWizard({ open, onClose, initialOwnerLeadId }: CaptacaoWi
         </div>
       )}
     >
+      <Form {...form}>
       <form onSubmit={form.handleSubmit(onSubmit)} className="flex flex-col flex-1 min-h-0">
         <div className="flex-none px-6 pt-4 pb-2 border-b border-border bg-muted/40">
           <div className="flex items-center gap-1.5">
@@ -589,37 +615,16 @@ export function CaptacaoWizard({ open, onClose, initialOwnerLeadId }: CaptacaoWi
                 title="Imóvel"
                 subtitle="Dados básicos. Detalhes (fotos, áreas, comodidades) ficam para depois em PropertyDetails."
               />
-              <Field label="Título" error={form.formState.errors.title?.message}>
-                <input
-                  {...form.register("title")}
-                  type="text"
-                  placeholder="Ex.: Apartamento Vila Olímpia 75m²"
-                  className="w-full px-3 py-2.5 rounded-lg border border-border bg-card text-sm focus:ring-2 focus:ring-primary/30 focus:outline-none"
-                />
-              </Field>
+              <TextField
+                control={form.control}
+                name="title"
+                label="Título"
+                placeholder="Ex.: Apartamento Vila Olímpia 75m²"
+              />
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <Field label="Tipo" error={form.formState.errors.property_type?.message}>
-                  <select {...form.register("property_type")} className="w-full px-3 py-2.5 rounded-lg border border-border bg-card text-sm">
-                    <option value="apartment">Apartamento</option>
-                    <option value="house">Casa</option>
-                    <option value="land">Terreno</option>
-                    <option value="commercial">Comercial</option>
-                  </select>
-                </Field>
-                <Field label="Operação" error={form.formState.errors.listing_type?.message}>
-                  <select {...form.register("listing_type")} className="w-full px-3 py-2.5 rounded-lg border border-border bg-card text-sm">
-                    <option value="sale">Venda</option>
-                    <option value="rent">Locação</option>
-                    <option value="exchange">Permuta</option>
-                  </select>
-                </Field>
-                <Field label="Condição" error={form.formState.errors.condition?.message}>
-                  <select {...form.register("condition")} className="w-full px-3 py-2.5 rounded-lg border border-border bg-card text-sm">
-                    <option value="new">Novo</option>
-                    <option value="used">Usado</option>
-                    <option value="under_construction">Em construção</option>
-                  </select>
-                </Field>
+                <SelectField control={form.control} name="property_type" label="Tipo" options={PROPERTY_TYPE_OPTIONS} />
+                <SelectField control={form.control} name="listing_type" label="Operação" options={LISTING_TYPE_OPTIONS} />
+                <SelectField control={form.control} name="condition" label="Condição" options={CONDITION_OPTIONS} />
               </div>
               <Field
                 label={listingType === "rent" ? "Valor do aluguel mensal (R$)" : "Valor do imóvel (R$)"}
@@ -636,14 +641,13 @@ export function CaptacaoWizard({ open, onClose, initialOwnerLeadId }: CaptacaoWi
                   className="w-full px-3 py-2.5 rounded-lg border border-border bg-card text-sm focus:ring-2 focus:ring-primary/30 focus:outline-none"
                 />
               </Field>
-              <Field label="Descrição (opcional)" error={undefined}>
-                <textarea
-                  {...form.register("description")}
-                  rows={3}
-                  className="w-full px-3 py-2.5 rounded-lg border border-border bg-card text-sm focus:ring-2 focus:ring-primary/30 focus:outline-none resize-none"
-                  placeholder="Detalhes diferenciais do imóvel…"
-                />
-              </Field>
+              <TextareaField
+                control={form.control}
+                name="description"
+                label="Descrição (opcional)"
+                rows={3}
+                placeholder="Detalhes diferenciais do imóvel…"
+              />
             </section>
           )}
 
@@ -655,76 +659,36 @@ export function CaptacaoWizard({ open, onClose, initialOwnerLeadId }: CaptacaoWi
                 subtitle="Necessário para captação. Para autocomplete via CEP, edite depois em PropertyDetails."
               />
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <Field label="CEP" error={form.formState.errors.address_postal_code?.message}>
-                  <input
-                    type="text"
-                    inputMode="numeric"
-                    value={formatCep(form.watch("address_postal_code") ?? "")}
-                    onChange={(e) => {
-                      form.setValue("address_postal_code", onlyDigits(e.target.value).slice(0, 8), { shouldValidate: true });
-                    }}
-                    placeholder="00000-000"
-                    className="w-full px-3 py-2.5 rounded-lg border border-border bg-card text-sm focus:ring-2 focus:ring-primary/30 focus:outline-none"
-                  />
-                </Field>
-                <div className="sm:col-span-2">
-                  <Field label="Logradouro" error={form.formState.errors.address_street?.message}>
-                    <input
-                      {...form.register("address_street")}
-                      type="text"
-                      placeholder="Rua/Av."
-                      className="w-full px-3 py-2.5 rounded-lg border border-border bg-card text-sm focus:ring-2 focus:ring-primary/30 focus:outline-none"
-                    />
-                  </Field>
-                </div>
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <Field label="Número" error={form.formState.errors.address_number?.message}>
-                  <input
-                    {...form.register("address_number")}
-                    type="text"
-                    placeholder="123"
-                    className="w-full px-3 py-2.5 rounded-lg border border-border bg-card text-sm focus:ring-2 focus:ring-primary/30 focus:outline-none"
-                  />
-                </Field>
-                <div className="sm:col-span-2">
-                  <Field label="Complemento (opcional)" error={undefined}>
-                    <input
-                      {...form.register("address_complement")}
-                      type="text"
-                      placeholder="Ap. 42, bloco B"
-                      className="w-full px-3 py-2.5 rounded-lg border border-border bg-card text-sm focus:ring-2 focus:ring-primary/30 focus:outline-none"
-                    />
-                  </Field>
-                </div>
-              </div>
-              <Field label="Bairro" error={form.formState.errors.address_neighborhood?.message}>
-                <input
-                  {...form.register("address_neighborhood")}
-                  type="text"
-                  className="w-full px-3 py-2.5 rounded-lg border border-border bg-card text-sm focus:ring-2 focus:ring-primary/30 focus:outline-none"
+                <CepField control={form.control} name="address_postal_code" label="CEP" />
+                <TextField
+                  control={form.control}
+                  name="address_street"
+                  label="Logradouro"
+                  placeholder="Rua/Av."
+                  className="sm:col-span-2"
                 />
-              </Field>
+              </div>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <div className="sm:col-span-2">
-                  <Field label="Cidade" error={form.formState.errors.address_city?.message}>
-                    <input
-                      {...form.register("address_city")}
-                      type="text"
-                      className="w-full px-3 py-2.5 rounded-lg border border-border bg-card text-sm focus:ring-2 focus:ring-primary/30 focus:outline-none"
-                    />
-                  </Field>
-                </div>
-                <Field label="UF" error={form.formState.errors.address_state_code?.message}>
-                  <input
-                    type="text"
-                    maxLength={2}
-                    value={form.watch("address_state_code") ?? ""}
-                    onChange={(e) => form.setValue("address_state_code", e.target.value.toUpperCase().slice(0, 2), { shouldValidate: true })}
-                    placeholder="SP"
-                    className="w-full px-3 py-2.5 rounded-lg border border-border bg-card text-sm uppercase focus:ring-2 focus:ring-primary/30 focus:outline-none"
-                  />
-                </Field>
+                <TextField control={form.control} name="address_number" label="Número" placeholder="123" />
+                <TextField
+                  control={form.control}
+                  name="address_complement"
+                  label="Complemento (opcional)"
+                  placeholder="Ap. 42, bloco B"
+                  className="sm:col-span-2"
+                />
+              </div>
+              <TextField control={form.control} name="address_neighborhood" label="Bairro" />
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <TextField control={form.control} name="address_city" label="Cidade" className="sm:col-span-2" />
+                <TextField
+                  control={form.control}
+                  name="address_state_code"
+                  label="UF"
+                  placeholder="SP"
+                  inputClassName="uppercase"
+                  inputProps={{ maxLength: 2 }}
+                />
               </div>
             </section>
           )}
@@ -743,20 +707,16 @@ export function CaptacaoWizard({ open, onClose, initialOwnerLeadId }: CaptacaoWi
                 title="Equipe e comissões"
                 subtitle="Distribua a comissão entre quem participou da captação, atendimento e visita. O total ideal é 100%."
               />
-              {capturingBrokers.map((row, idx) => {
-                const errors = form.formState.errors.capturing_brokers?.[idx];
-                const tipoAtual = (row?.brokerage_type ?? "captacao") as BrokerageType;
+              {brokerFields.map((field, idx) => {
+                const tipoAtual = (capturingBrokers?.[idx]?.brokerage_type ?? "captacao") as BrokerageType;
                 return (
-                  <div key={idx} className="rounded-xl border border-border p-4 space-y-3 bg-muted/30">
+                  <div key={field.id} className="rounded-xl border border-border p-4 space-y-3 bg-muted/30">
                     <div className="flex items-center justify-between">
                       <p className="text-xs font-bold uppercase tracking-wide text-muted-foreground">Participante {idx + 1}</p>
-                      {capturingBrokers.length > 1 && (
+                      {brokerFields.length > 1 && (
                         <button
                           type="button"
-                          onClick={() => {
-                            const next = capturingBrokers.filter((_, i) => i !== idx);
-                            form.setValue("capturing_brokers", next, { shouldValidate: true });
-                          }}
+                          onClick={() => removeBroker(idx)}
                           aria-label={`Remover participante ${idx + 1}`}
                           className="p-1 text-muted-foreground hover:text-status-critical transition-colors focus:outline-none focus:ring-2 focus:ring-primary-500 rounded"
                         >
@@ -765,69 +725,42 @@ export function CaptacaoWizard({ open, onClose, initialOwnerLeadId }: CaptacaoWi
                       )}
                     </div>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      <Field label="Corretor" error={errors?.broker_id?.message}>
-                        <select
-                          {...form.register(`capturing_brokers.${idx}.broker_id`)}
-                          aria-label={`Corretor do participante ${idx + 1}`}
-                          className="w-full px-3 py-2.5 rounded-lg border border-border bg-card text-sm"
-                        >
-                          <option value="">Selecione…</option>
-                          {agents.map((a) => (
-                            <option key={a.id} value={a.id}>
-                              {a.name}
-                            </option>
-                          ))}
-                        </select>
-                      </Field>
-                      <Field label="Tipo de corretagem" error={errors?.brokerage_type?.message} hint={BROKERAGE_TYPE_HINT[tipoAtual]}>
-                        <select
-                          {...form.register(`capturing_brokers.${idx}.brokerage_type`)}
-                          aria-label={`Tipo de corretagem do participante ${idx + 1}`}
-                          className="w-full px-3 py-2.5 rounded-lg border border-border bg-card text-sm"
-                        >
-                          {BROKERAGE_TYPES.map((t) => (
-                            <option key={t} value={t}>
-                              {BROKERAGE_TYPE_LABELS[t]}
-                            </option>
-                          ))}
-                        </select>
-                      </Field>
+                      <SelectField
+                        control={form.control}
+                        name={`capturing_brokers.${idx}.broker_id`}
+                        label="Corretor"
+                        placeholder="Selecione…"
+                        options={agentOptions}
+                      />
+                      <SelectField
+                        control={form.control}
+                        name={`capturing_brokers.${idx}.brokerage_type`}
+                        label="Tipo de corretagem"
+                        description={BROKERAGE_TYPE_HINT[tipoAtual]}
+                        options={BROKERAGE_TYPE_OPTIONS}
+                      />
                     </div>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      <Field label="Comissão (%)" error={errors?.commission_pct?.message}>
-                        <div className="relative">
-                          <input
-                            type="number"
-                            step="0.5"
-                            min={0}
-                            max={100}
-                            inputMode="decimal"
-                            {...form.register(`capturing_brokers.${idx}.commission_pct`, { valueAsNumber: true })}
-                            aria-label={`Percentual de comissão do participante ${idx + 1}`}
-                            placeholder="0"
-                            className="w-full pr-9 px-3 py-2.5 rounded-lg border border-border bg-card text-sm focus:ring-2 focus:ring-primary/30 focus:outline-none"
-                          />
-                          <span className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-xs text-muted-foreground">%</span>
-                        </div>
-                      </Field>
-                      <Field label="CRECI (opcional)" error={undefined}>
-                        <input
-                          {...form.register(`capturing_brokers.${idx}.creci`)}
-                          type="text"
-                          placeholder="Ex.: CRECI-SP 12345"
-                          className="w-full px-3 py-2.5 rounded-lg border border-border bg-card text-sm focus:ring-2 focus:ring-primary/30 focus:outline-none"
-                        />
-                      </Field>
+                      <PercentField
+                        control={form.control}
+                        name={`capturing_brokers.${idx}.commission_pct`}
+                        label="Comissão (%)"
+                      />
+                      <TextField
+                        control={form.control}
+                        name={`capturing_brokers.${idx}.creci`}
+                        label="CRECI (opcional)"
+                        placeholder="Ex.: CRECI-SP 12345"
+                      />
                     </div>
                   </div>
                 );
               })}
               <button
                 type="button"
-                onClick={() => {
-                  const next = [...capturingBrokers, { broker_id: "", brokerage_type: "atendimento" as BrokerageType, commission_pct: 0, creci: "" }];
-                  form.setValue("capturing_brokers", next, { shouldValidate: false });
-                }}
+                onClick={() =>
+                  appendBroker({ broker_id: "", brokerage_type: "atendimento", commission_pct: 0, creci: "" })
+                }
                 className="w-full flex items-center justify-center gap-2 py-2.5 rounded-lg border-2 border-dashed border-border text-sm font-medium text-muted-foreground hover:border-primary-300 hover:text-primary-700 transition-colors focus:outline-none focus:ring-2 focus:ring-primary-500"
               >
                 <Plus className="w-4 h-4" aria-hidden="true" /> Adicionar participante
@@ -883,6 +816,7 @@ export function CaptacaoWizard({ open, onClose, initialOwnerLeadId }: CaptacaoWi
           )}
         </div>
       </form>
+      </Form>
     </ExpandableSidePanel>
   );
 }
