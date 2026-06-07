@@ -32,7 +32,8 @@ import { Button } from "../../../shared/ui/button";
 import { FileDropzone } from "../components/FileDropzone";
 import { DocumentViewerDialog } from "../../../shared/components/DocumentViewerDialog";
 import { MoneyInput } from "../../../shared/ui/money-input";
-import { formatCpfCnpj, parseCpfCnpj, isValidCpfCnpj } from "../../../shared/utils/masks";
+import { parseCpfCnpj, isValidCpfCnpj } from "../../../shared/utils/masks";
+import { DocumentInput } from "../../../shared/ui/document-input";
 
 const STAGES: Array<{ key: DealStatus; label: string }> = [
   { key: "NEGOTIATION", label: "Em Negociação" },
@@ -863,7 +864,7 @@ function ChecklistRow({
 
   useEffect(() => {
     setFullName(myParty?.name ?? "");
-    setCpf(formatCpfCnpj(myParty?.document ?? ""));
+    setCpf(parseCpfCnpj(myParty?.document ?? ""));
     setBirthDate(myParty?.birth_date ?? "");
     const seed: Record<string, string> = {};
     for (const f of customFields) {
@@ -1017,10 +1018,9 @@ function ChecklistRow({
               <label className="text-xs font-bold text-foreground">
                 {cpfField.label || "CPF"}<RequiredMark on={requiresField(cpfField)} />
               </label>
-              <input
+              <DocumentInput
                 value={cpf}
-                inputMode="numeric"
-                onChange={(e) => setCpf(formatCpfCnpj(e.target.value))}
+                onChange={setCpf}
                 className={inputClass(!!fieldErrors.cpf || cpfInvalid)}
                 placeholder="Digite o CPF ou CNPJ"
               />
