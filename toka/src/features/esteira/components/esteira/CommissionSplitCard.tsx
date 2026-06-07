@@ -4,6 +4,7 @@ import { clsx } from "clsx";
 import { toast } from "sonner";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../../../../shared/ui/dialog";
 import { Button } from "../../../../shared/ui/button";
+import { PercentInput } from "../../../../shared/ui/percent-input";
 import { formatCurrencyBRL0 } from "../../../../shared/utils/format";
 import { dealService, type BrokerParticipation, type DealDTO } from "../../../../shared/services/deal.service";
 import { brokerService, type BrokerDTO } from "../../../../shared/services/broker.service";
@@ -232,10 +233,8 @@ function CommissionSplitEditor({ deal, brokersById, onClose, onSaved }: Commissi
   const hasInvalidRow = rows.some((r) => !r.broker_id);
   const canSave = sumMatches100 && !hasInvalidRow && !saving;
 
-  const updatePct = (index: number, raw: string) => {
-    const num = Number(raw.replace(/,/g, "."));
-    if (Number.isNaN(num)) return;
-    const clamped = Math.max(0, Math.min(100, num));
+  const updatePct = (index: number, num: number | undefined) => {
+    const clamped = Math.max(0, Math.min(100, num ?? 0));
     setRows((curr) => curr.map((r, i) => (i === index ? { ...r, percentage: clamped } : r)));
   };
 
@@ -291,14 +290,9 @@ function CommissionSplitEditor({ deal, brokersById, onClose, onSaved }: Commissi
                   <div className="text-sm font-semibold text-foreground truncate">{name}</div>
                 </div>
                 <div className="shrink-0 flex items-center gap-1">
-                  <input
-                    type="number"
-                    inputMode="decimal"
-                    min={0}
-                    max={100}
-                    step={0.5}
-                    value={row.percentage ?? 0}
-                    onChange={(e) => updatePct(i, e.target.value)}
+                  <PercentInput
+                    value={row.percentage ?? undefined}
+                    onChange={(v) => updatePct(i, v)}
                     disabled={!row.broker_id}
                     className="w-20 px-2 py-1.5 text-sm tabular-nums text-right rounded-lg border border-border bg-background focus:outline-none focus:ring-2 focus:ring-primary disabled:opacity-50"
                   />

@@ -36,6 +36,7 @@ import { InspectionDiffDialog } from "./inspection/InspectionDiffDialog";
 import { maintenanceService, type MaintenanceTicket } from "../services/maintenance.service";
 import { EmptyState } from "../ui/EmptyState";
 import { Button } from "../ui/button";
+import { MoneyInput } from "../ui/money-input";
 
 interface ContractRentalTabProps {
   contract: Contract;
@@ -539,12 +540,11 @@ function RecorrentesSection({
             </div>
             <div>
               <label className="block text-xs font-bold text-foreground uppercase tracking-wider mb-1">Valor estimado (R$)</label>
-              <input
-                type="number"
-                step="0.01"
-                min="0"
-                value={form.estimated_amount || 0}
-                onChange={(e) => setForm({ ...form, estimated_amount: parseFloat(e.target.value) || 0 })}
+              <MoneyInput
+                withSymbol
+                placeholder="R$ 0,00"
+                value={form.estimated_amount || undefined}
+                onChange={(v) => setForm({ ...form, estimated_amount: v ?? 0 })}
                 className="w-full px-3 py-2 bg-card border border-border rounded-lg text-sm"
               />
             </div>
