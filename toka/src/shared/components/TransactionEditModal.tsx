@@ -17,7 +17,8 @@ import { useContractsContext } from "../context/ContractsContext";
 import { useFinanceContext } from "../context/FinanceContext";
 import { toast } from "sonner";
 import { ExpandableSidePanel } from "./ExpandableSidePanel";
-import { formatMoneyBR, parseMoneyBR } from "../utils/format";
+import { parseMoneyBR } from "../utils/format";
+import { MoneyInput } from "../ui/money-input";
 
 const CATEGORIES = [
  "Aluguel",
@@ -268,24 +269,13 @@ export function TransactionEditModal({ transaction, mode, onClose }: Transaction
  <label className="block text-sm font-bold text-foreground mb-1.5">Valor (R$)</label>
  <div className="relative">
  <DollarSign className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
- <input
- type="text"
- inputMode="decimal"
- value={(() => {
-  if (!value) return "";
-  const parsed = parseMoneyBR(value);
-  if (parsed === null) return value;
-  return formatMoneyBR(parsed, { withSymbol: false, fractionDigits: 2 });
- })()}
- onChange={(e) => {
+ <MoneyInput
+ value={value === "" ? undefined : (parseMoneyBR(value) ?? undefined)}
+ onChange={(v) => {
   setDirty((prev) => ({ ...prev, value: true }));
-  setValue(e.target.value);
+  setValue(v === undefined ? "" : String(v));
  }}
- onBlur={(e) => {
-  setTouched((prev) => ({ ...prev, value: true }));
-  const parsed = parseMoneyBR(e.target.value);
-  setValue(parsed === null ? "" : String(parsed));
- }}
+ onBlur={() => setTouched((prev) => ({ ...prev, value: true }))}
  className={clsx(
   "w-full pl-9 pr-4 py-2.5 bg-card border rounded-xl text-sm outline-none transition-all",
   touched.value && (!normalizeMoney(value) || (normalizeMoney(value) ?? 0) <= 0)
@@ -392,70 +382,37 @@ export function TransactionEditModal({ transaction, mode, onClose }: Transaction
  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
  <div>
  <label className="block text-xs font-bold text-muted-foreground mb-1">Taxa Admin. (R$)</label>
- <input
- type="text"
- inputMode="decimal"
-  value={(() => {
-   if (!adminFee) return "";
-   const parsed = parseMoneyBR(adminFee);
-   if (parsed === null) return adminFee;
-   return formatMoneyBR(parsed, { withSymbol: false, fractionDigits: 2 });
-  })()}
-  onChange={(e) => {
+ <MoneyInput
+  value={adminFee === "" ? undefined : (parseMoneyBR(adminFee) ?? undefined)}
+  onChange={(v) => {
    setDirty((prev) => ({ ...prev, adminFee: true }));
-   setAdminFee(e.target.value);
+   setAdminFee(v === undefined ? "" : String(v));
   }}
-  onBlur={(e) => {
-   setTouched((prev) => ({ ...prev, adminFee: true }));
-   const parsed = parseMoneyBR(e.target.value);
-   setAdminFee(parsed === null ? "" : String(parsed));
-  }}
+  onBlur={() => setTouched((prev) => ({ ...prev, adminFee: true }))}
  className="w-full px-3 py-2 bg-card border border-border rounded-lg text-sm outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600"
  />
  </div>
  <div>
  <label className="block text-xs font-bold text-muted-foreground mb-1">Manutencao (R$)</label>
- <input
- type="text"
- inputMode="decimal"
-  value={(() => {
-   if (!maintenanceDeductions) return "";
-   const parsed = parseMoneyBR(maintenanceDeductions);
-   if (parsed === null) return maintenanceDeductions;
-   return formatMoneyBR(parsed, { withSymbol: false, fractionDigits: 2 });
-  })()}
-  onChange={(e) => {
+ <MoneyInput
+  value={maintenanceDeductions === "" ? undefined : (parseMoneyBR(maintenanceDeductions) ?? undefined)}
+  onChange={(v) => {
    setDirty((prev) => ({ ...prev, maintenanceDeductions: true }));
-   setMaintenanceDeductions(e.target.value);
+   setMaintenanceDeductions(v === undefined ? "" : String(v));
   }}
-  onBlur={(e) => {
-   setTouched((prev) => ({ ...prev, maintenanceDeductions: true }));
-   const parsed = parseMoneyBR(e.target.value);
-   setMaintenanceDeductions(parsed === null ? "" : String(parsed));
-  }}
+  onBlur={() => setTouched((prev) => ({ ...prev, maintenanceDeductions: true }))}
  className="w-full px-3 py-2 bg-card border border-border rounded-lg text-sm outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600"
  />
  </div>
  <div>
  <label className="block text-xs font-bold text-muted-foreground mb-1">Consumo (R$)</label>
- <input
- type="text"
- inputMode="decimal"
-  value={(() => {
-   if (!utilityDeductions) return "";
-   const parsed = parseMoneyBR(utilityDeductions);
-   if (parsed === null) return utilityDeductions;
-   return formatMoneyBR(parsed, { withSymbol: false, fractionDigits: 2 });
-  })()}
-  onChange={(e) => {
+ <MoneyInput
+  value={utilityDeductions === "" ? undefined : (parseMoneyBR(utilityDeductions) ?? undefined)}
+  onChange={(v) => {
    setDirty((prev) => ({ ...prev, utilityDeductions: true }));
-   setUtilityDeductions(e.target.value);
+   setUtilityDeductions(v === undefined ? "" : String(v));
   }}
-  onBlur={(e) => {
-   setTouched((prev) => ({ ...prev, utilityDeductions: true }));
-   const parsed = parseMoneyBR(e.target.value);
-   setUtilityDeductions(parsed === null ? "" : String(parsed));
-  }}
+  onBlur={() => setTouched((prev) => ({ ...prev, utilityDeductions: true }))}
  className="w-full px-3 py-2 bg-card border border-border rounded-lg text-sm outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600"
  />
  </div>
