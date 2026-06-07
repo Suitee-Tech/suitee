@@ -809,7 +809,11 @@ export function Rentals() {
      updateRentalChargeConfigMutation.mutate({
        id: rentalChargeConfig.id,
        data: {
-         first_charge_date: chargeConfigForm.firstChargeDate,
+         // The Go handler binds first_charge_date into a time.Time, which only
+         // accepts RFC3339 — a bare YYYY-MM-DD fails with "cannot parse as T".
+         // The date input gives us a date-only value, so widen it to midnight
+         // UTC ISO, matching ContractTab's create flow.
+         first_charge_date: new Date(`${chargeConfigForm.firstChargeDate}T00:00:00Z`).toISOString(),
          default_due_day: dueDay,
        },
      });
@@ -860,9 +864,13 @@ export function Rentals() {
      tenant_party_id: selectedContract.customer_id!,
      owner_id: ownerId,
      property_id: selectedContract.property_id!,
-     start_date: start,
-     end_date: end,
-     first_charge_date: chargeConfigForm.firstChargeDate,
+     // The Go handler binds these into time.Time fields (RFC3339-only). The
+     // values above are date-only (YYYY-MM-DD), so widen them to midnight UTC
+     // ISO before sending — otherwise binding fails on start_date with
+     // "parsing time ... cannot parse \"\" as \"T\"".
+     start_date: new Date(`${start}T00:00:00Z`).toISOString(),
+     end_date: new Date(`${end}T00:00:00Z`).toISOString(),
+     first_charge_date: new Date(`${chargeConfigForm.firstChargeDate}T00:00:00Z`).toISOString(),
      first_charge_type: chargeConfigForm.firstChargeType,
      default_due_day: dueDay,
      monthly_amount: monthly,
