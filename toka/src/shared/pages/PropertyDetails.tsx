@@ -21,6 +21,8 @@ import { clsx } from "clsx";
 import { Property, PropertyStatus, formatPropertyAddress } from "../data";
 import { usePropertiesContext } from "../context/PropertiesContext";
 import { usePermissionsContext } from "../context/PermissionsContext";
+import { useLeadsContext } from "../context/LeadsContext";
+import { useAgentsContext } from "../context/AgentsContext";
 import { propertyService, type PropertyDTO } from "../services/property.service";
 import { unwrapApiData, toGatewayUrl } from "../services/api";
 import { mapPropertyDtoToProperty } from "../lib/properties/mappers";
@@ -89,7 +91,23 @@ export function PropertyDetails() {
   const [searchParams, setSearchParams] = useSearchParams();
   const { properties, updatePropertyStatus } = usePropertiesContext();
   const { can } = usePermissionsContext();
+  const { leads } = useLeadsContext();
+  const { agents } = useAgentsContext();
   const canWrite = can("properties:write") || can("properties:capture") || can("properties:create");
+
+  // Owners are stored on the property as bare lead references and capturing
+  // brokers as bare agent references — resolve their ids to display names so
+  // the Histórico tab shows people, not UUIDs (mirrors PropertyModal pickers).
+  const ownerNameById = useMemo(() => {
+    const m = new Map<string, string>();
+    for (const l of leads) m.set(l.id, l.name);
+    return m;
+  }, [leads]);
+  const brokerNameById = useMemo(() => {
+    const m = new Map<string, string>();
+    for (const a of agents) m.set(a.id, a.name);
+    return m;
+  }, [agents]);
 
   const fromContext = useMemo(
     () => (id ? properties.find((p) => p.id === id) : null),
@@ -515,7 +533,7 @@ export function PropertyDetails() {
                           key={`${b.id}-${b.role}`}
                           className="flex items-center justify-between gap-3 rounded-xl border border-border bg-muted/50 px-3 py-2"
                         >
-                          <span className="text-sm font-bold text-foreground truncate">{b.id}</span>
+                          <span className="text-sm font-bold text-foreground truncate">{brokerNameById.get(b.id) || b.id}</span>
                           <span className="text-xs font-bold text-muted-foreground uppercase tracking-wider">
                             {b.role}
                           </span>
@@ -537,7 +555,7 @@ export function PropertyDetails() {
                           key={o.id}
                           className="flex items-center justify-between gap-3 rounded-xl border border-border bg-muted/50 px-3 py-2"
                         >
-                          <span className="text-sm font-bold text-foreground truncate">{o.id}</span>
+                          <span className="text-sm font-bold text-foreground truncate">{ownerNameById.get(o.id) || o.id}</span>
                           <span className="text-xs font-bold text-muted-foreground">
                             {o.percentage !== undefined ? `${o.percentage}%` : "—"}
                           </span>

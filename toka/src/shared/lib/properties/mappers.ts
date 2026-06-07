@@ -102,7 +102,11 @@ export const mapPropertyDtoToProperty = (dto: PropertyDTO): Property => {
     image: images?.[0]?.url || dto.media?.images?.[0]?.url || "",
     images,
     videos: dto.media ? dto.media.videos || [] : undefined,
-    ownerId: dto.owner?.id,
+    // Legacy single-owner is a Go zero-value struct ({ id: "" }) when unused.
+    // Coerce the empty string to undefined so the `ownerId || owners[0].id`
+    // chains downstream fall through to the real `owners[]` entry instead of
+    // short-circuiting on "" (which `??` would not catch).
+    ownerId: dto.owner?.id || undefined,
     owners: dto.owners ? dto.owners.map((o) => ({ id: o.id, percentage: o.percentage })) : undefined,
     capturingBrokers: dto.capturing_brokers
       ? dto.capturing_brokers.map((b) => ({ id: b.id, role: b.role, creci: b.creci }))
