@@ -24,6 +24,7 @@ import { usePropertiesContext } from "../context/PropertiesContext";
 import { Contract } from "../contracts/types";
 import { ExpandableSidePanel } from "./ExpandableSidePanel";
 import { formatMoneyBR, parseMoneyBR } from "../utils/format";
+import { MoneyInput } from "../ui/money-input";
 import { buildContractIssues, showContractIssueToasts, type ContractIssue } from "../utils/contractIssues";
 import { useCreateChargeMutation, useCreateTransferMutation } from "../hooks/useContracts";
 
@@ -487,13 +488,9 @@ export function NovaCobrancaModal({ contract, onClose }: NovaCobrancaModalProps)
  </label>
  <div className="relative">
  <DollarSign className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
- <input
- type="text"
- value={form.value ? formatMoneyBR(parseCurrencyValue(form.value), { withSymbol: false, fractionDigits: 2 }) : ""}
- onChange={(e) => {
-  const parsed = parseMoneyBR(e.target.value);
-  updateField("value", parsed === null ? "" : String(parsed));
- }}
+ <MoneyInput
+ value={form.value === "" ? undefined : parseCurrencyValue(form.value)}
+ onChange={(v) => updateField("value", v === undefined ? "" : String(v))}
  placeholder="0,00"
  className={clsx(
  "w-full pl-10 pr-4 py-2.5 bg-card border rounded-xl text-sm outline-none transition-all",
@@ -1045,13 +1042,9 @@ export function NovoRepasseModal({ contract, onClose }: NovoRepasseModalProps) {
  </label>
  <div className="relative">
  <DollarSign className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
- <input
- type="text"
- value={form.grossValue ? formatMoneyBR(parseMoney(form.grossValue), { withSymbol: false, fractionDigits: 2 }) : ""}
- onChange={(e) => {
-  const parsed = parseMoneyBR(e.target.value);
-  updateField("grossValue", parsed === null ? "" : String(parsed));
- }}
+ <MoneyInput
+ value={form.grossValue === "" ? undefined : parseMoney(form.grossValue)}
+ onChange={(v) => updateField("grossValue", v === undefined ? "" : String(v))}
  className={clsx(
  "w-full pl-10 pr-4 py-2.5 bg-card border rounded-xl text-sm outline-none transition-all",
  errors.grossValue
@@ -1098,13 +1091,9 @@ export function NovoRepasseModal({ contract, onClose }: NovoRepasseModalProps) {
  </label>
  <div className="relative">
  <DollarSign className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
- <input
- type="text"
- value={form.utilityDeductions ? formatMoneyBR(parseMoney(form.utilityDeductions), { withSymbol: false, fractionDigits: 2 }) : ""}
- onChange={(e) => {
-  const parsed = parseMoneyBR(e.target.value);
-  updateField("utilityDeductions", parsed === null ? "" : String(parsed));
- }}
+ <MoneyInput
+ value={form.utilityDeductions === "" ? undefined : parseMoney(form.utilityDeductions)}
+ onChange={(v) => updateField("utilityDeductions", v === undefined ? "" : String(v))}
  placeholder="0"
  className="w-full pl-10 pr-4 py-2.5 bg-card border border-border rounded-xl text-sm focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none transition-all"
  />
@@ -1121,13 +1110,9 @@ export function NovoRepasseModal({ contract, onClose }: NovoRepasseModalProps) {
  </label>
  <div className="relative">
  <DollarSign className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
- <input
- type="text"
- value={form.maintenanceDeductions ? formatMoneyBR(parseMoney(form.maintenanceDeductions), { withSymbol: false, fractionDigits: 2 }) : ""}
- onChange={(e) => {
-  const parsed = parseMoneyBR(e.target.value);
-  updateField("maintenanceDeductions", parsed === null ? "" : String(parsed));
- }}
+ <MoneyInput
+ value={form.maintenanceDeductions === "" ? undefined : parseMoney(form.maintenanceDeductions)}
+ onChange={(v) => updateField("maintenanceDeductions", v === undefined ? "" : String(v))}
  placeholder="0"
  className="w-full pl-10 pr-4 py-2.5 bg-card border border-border rounded-xl text-sm focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none transition-all"
  />

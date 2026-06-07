@@ -11,6 +11,7 @@ import {
 } from "../ui/sheet";
 import { Button } from "../ui/button";
 import { formatMoneyBR, parseMoneyBR } from "../utils/format";
+import { MoneyInput } from "../ui/money-input";
 import { rentalChargeConfigService, BundledItem } from "../services/rentalChargeConfig.service";
 import {
   saleBillingPlanService,
@@ -335,13 +336,13 @@ export function BillingPlanWizard({
                       onChange={(e) => updateItem(idx, { description: e.target.value })}
                       className="flex-1 rounded-md border border-border bg-background px-2 py-1 text-sm"
                     />
-                    <input
-                      type="text"
+                    <MoneyInput
+                      withSymbol
                       placeholder="R$ 0,00"
-                      value={formatMoneyBR(it.amount_cents / 100)}
-                      onChange={(e) =>
+                      value={it.amount_cents / 100}
+                      onChange={(v) =>
                         updateItem(idx, {
-                          amount_cents: Math.round((parseMoneyBR(e.target.value) ?? 0) * 100),
+                          amount_cents: Math.round((v ?? 0) * 100),
                         })
                       }
                       className="w-32 rounded-md border border-border bg-background px-2 py-1 text-sm text-right"
@@ -395,8 +396,8 @@ export function BillingPlanWizard({
               <input
                 type="text"
                 placeholder="R$ 0,00"
-                value={totalAmount}
-                onChange={(e) => setTotalAmount(e.target.value)}
+                value={totalAmount === "" ? undefined : (parseMoneyBR(totalAmount) ?? undefined)}
+                onChange={(v) => setTotalAmount(v === undefined ? "" : String(v))}
                 className="w-full rounded-md border border-border bg-background px-3 py-2"
               />
             </div>
@@ -405,8 +406,8 @@ export function BillingPlanWizard({
               <input
                 type="text"
                 placeholder="R$ 0,00"
-                value={downPayment}
-                onChange={(e) => setDownPayment(e.target.value)}
+                value={downPayment === "" ? undefined : (parseMoneyBR(downPayment) ?? undefined)}
+                onChange={(v) => setDownPayment(v === undefined ? "" : String(v))}
                 className="w-full rounded-md border border-border bg-background px-3 py-2"
               />
             </div>
@@ -428,8 +429,8 @@ export function BillingPlanWizard({
                   <input
                     type="text"
                     placeholder="Deixe em branco para calcular"
-                    value={installmentAmount}
-                    onChange={(e) => setInstallmentAmount(e.target.value)}
+                    value={installmentAmount === "" ? undefined : (parseMoneyBR(installmentAmount) ?? undefined)}
+                    onChange={(v) => setInstallmentAmount(v === undefined ? "" : String(v))}
                     className="w-full rounded-md border border-border bg-background px-3 py-2"
                   />
                   <p className="text-xs text-muted-foreground mt-1">Se vazio: (total − entrada) / número de parcelas.</p>
@@ -463,8 +464,8 @@ export function BillingPlanWizard({
                   <input
                     type="text"
                     placeholder="R$ 0,00"
-                    value={dacaoAmount}
-                    onChange={(e) => setDacaoAmount(e.target.value)}
+                    value={dacaoAmount === "" ? undefined : (parseMoneyBR(dacaoAmount) ?? undefined)}
+                    onChange={(v) => setDacaoAmount(v === undefined ? "" : String(v))}
                     className="w-32 rounded-md border border-border bg-background px-2 py-1.5 text-right text-sm"
                   />
                 </div>
@@ -483,8 +484,8 @@ export function BillingPlanWizard({
                   <input
                     type="text"
                     placeholder="R$ 0,00"
-                    value={trocaAmount}
-                    onChange={(e) => setTrocaAmount(e.target.value)}
+                    value={trocaAmount === "" ? undefined : (parseMoneyBR(trocaAmount) ?? undefined)}
+                    onChange={(v) => setTrocaAmount(v === undefined ? "" : String(v))}
                     className="w-32 rounded-md border border-border bg-background px-2 py-1.5 text-right text-sm"
                   />
                 </div>
@@ -503,8 +504,8 @@ export function BillingPlanWizard({
                   <input
                     type="text"
                     placeholder="R$ 0,00"
-                    value={saldoAmount}
-                    onChange={(e) => setSaldoAmount(e.target.value)}
+                    value={saldoAmount === "" ? undefined : (parseMoneyBR(saldoAmount) ?? undefined)}
+                    onChange={(v) => setSaldoAmount(v === undefined ? "" : String(v))}
                     className="w-32 rounded-md border border-border bg-background px-2 py-1.5 text-right text-sm"
                   />
                 </div>

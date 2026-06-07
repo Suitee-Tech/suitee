@@ -4,6 +4,7 @@ import { toast } from "sonner";
 
 import { Button } from "../ui/button";
 import { Card } from "../ui/card";
+import { MoneyInput } from "../ui/money-input";
 import { formatMoneyBR, parseMoneyBR } from "../utils/format";
 import { commissionService, type Commission, type DeductionKind } from "../services/commission.service";
 
@@ -137,12 +138,10 @@ export function CommissionDeductionsEditor({ commission, onChange, readOnly }: C
               onChange={(e) => setDescription(e.target.value)}
               className="px-3 py-2 bg-card border border-border rounded-xl text-sm"
             />
-            <input
-              type="text"
-              inputMode="decimal"
+            <MoneyInput
               placeholder="0,00"
-              value={amount}
-              onChange={(e) => setAmount(e.target.value)}
+              value={amount === "" ? undefined : (parseMoneyBR(amount) ?? undefined)}
+              onChange={(v) => setAmount(v === undefined ? "" : String(v))}
               className="px-3 py-2 bg-card border border-border rounded-xl text-sm"
             />
             <Button onClick={handleAdd} disabled={loading}>

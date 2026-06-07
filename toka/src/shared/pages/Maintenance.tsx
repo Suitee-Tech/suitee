@@ -41,7 +41,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "../ui/popover";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "../ui/command";
 import { PropertyPicker } from "../components/PropertyPicker";
 import { useFocusMode } from "../context/FocusModeContext";
-import { formatMoneyBR, parseMoneyBR } from "../utils/format";
+import { MoneyInput } from "../ui/money-input";
 
 type ModalState = 'none' | 'chat' | 'cobranca' | 'agendamento' | 'nova';
 
@@ -806,12 +806,10 @@ export function Maintenance() {
  <label className="block text-sm font-bold text-foreground mb-1.5">Valor do Serviço *</label>
  <div className="relative">
  <span className="absolute left-4 top-1/2 -translate-y-1/2 text-muted-foreground font-bold">R$</span>
- <input
- type="text"
+ <MoneyInput
  placeholder="0,00"
- inputMode="decimal"
- value={cobrancaValor !== null ? formatMoneyBR(cobrancaValor, { withSymbol: false, fractionDigits: 2 }) : ""}
- onChange={(e) => setCobrancaValor(parseMoneyBR(e.target.value))}
+ value={cobrancaValor ?? undefined}
+ onChange={(v) => setCobrancaValor(v ?? null)}
  className="w-full pl-10 pr-4 py-2.5 bg-card border border-border rounded-xl text-sm focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none"
  />
  </div>

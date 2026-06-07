@@ -83,7 +83,7 @@ import { SkeletonRow } from "../components/finance/SkeletonRow";
 import { Button } from "../ui/button";
 import { useFocusMode } from "../context/FocusModeContext";
 import { Can } from "../../lib/permissions/Can";
-import { formatMoneyBR, parseMoneyBR } from "../utils/format";
+import { MoneyInput } from "../ui/money-input";
 import {
  normalizeStatus,
  statusBadgeVariant,
@@ -844,11 +844,9 @@ export function Finance() {
  <label className="block text-sm font-medium text-foreground mb-1.5">
  Valor Total (R$) <span className="text-status-critical">*</span>
  </label>
- <input
- type="text"
- inputMode="decimal"
- value={baseValue ? formatMoneyBR(baseValue, { withSymbol: false, fractionDigits: 2 }) : ''}
- onChange={(e) => draftDispatch({ type: 'SET_BASE_VALUE', value: parseMoneyBR(e.target.value) ?? 0 })}
+ <MoneyInput
+ value={baseValue || undefined}
+ onChange={(v) => draftDispatch({ type: 'SET_BASE_VALUE', value: v ?? 0 })}
  onBlur={() => markTouched('baseValue')}
  placeholder="0,00"
  className={clsx(
@@ -1066,11 +1064,9 @@ export function Finance() {
  <label className="block text-sm font-medium text-foreground mb-1.5">
  Base de Calculo (R$) <span className="text-status-critical">*</span>
  </label>
- <input
- type="text"
- inputMode="decimal"
- value={baseValue ? formatMoneyBR(baseValue, { withSymbol: false, fractionDigits: 2 }) : ''}
- onChange={(e) => draftDispatch({ type: 'SET_BASE_VALUE', value: parseMoneyBR(e.target.value) ?? 0 })}
+ <MoneyInput
+ value={baseValue || undefined}
+ onChange={(v) => draftDispatch({ type: 'SET_BASE_VALUE', value: v ?? 0 })}
  onBlur={() => markTouched('baseValue')}
  placeholder="0,00"
  className={clsx(

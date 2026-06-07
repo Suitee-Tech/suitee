@@ -15,7 +15,7 @@ import { Checkbox } from "../../../shared/ui/checkbox";
 import { Input } from "../../../shared/ui/input";
 import { Label } from "../../../shared/ui/label";
 import { Command, CommandEmpty, CommandInput, CommandItem, CommandList } from "../../../shared/ui/command";
-import { formatCurrencyBRL0, parseMoneyBR0 } from "../../../shared/utils/format";
+import { MoneyInput } from "../../../shared/ui/money-input";
 import { PropertyPicker } from "../../../shared/components/PropertyPicker";
 import { partnershipService, type Partnership } from "../../../shared/services/partnership.service";
 import { getStageMetaByLabel } from "../../../shared/deals/dealStages";
@@ -486,16 +486,15 @@ export function EsteiraDealModal({ open, onClose, onSuccess, dealToEdit, initial
 
      <div className="space-y-1">
       <Label>Valor (R$)</Label>
-      <Input
-        {...valueField}
-        type="text"
-        inputMode="numeric"
-        value={typeof watchValue === "number" ? formatCurrencyBRL0(watchValue) : ""}
-        onChange={(e) => setValue("value", (parseMoneyBR0(e.target.value) ?? 0) as any, { shouldValidate: true, shouldDirty: true, shouldTouch: true })}
-        onBlur={(e) => {
-         const parsed = parseMoneyBR0(e.target.value);
-         setValue("value", (parsed ?? 0) as any, { shouldValidate: true, shouldDirty: true, shouldTouch: true });
-        }}
+      <MoneyInput
+        ref={valueField.ref}
+        name={valueField.name}
+        onBlur={valueField.onBlur}
+        fractionDigits={0}
+        withSymbol
+        value={typeof watchValue === "number" ? watchValue : undefined}
+        onChange={(v) => setValue("value", (v ?? 0) as any, { shouldValidate: true, shouldDirty: true, shouldTouch: true })}
+        className="flex h-9 w-full min-w-0 rounded-md border border-input bg-input-background px-3 py-1 text-base outline-none transition-[color,box-shadow] focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:ring-[3px] md:text-sm placeholder:text-muted-foreground"
       />
       {errors.value && <div className="text-xs text-destructive">{errors.value.message}</div>}
      </div>
