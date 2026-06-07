@@ -1,4 +1,7 @@
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo } from "react";
+import { useForm, useFieldArray } from "react-hook-form";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { z } from "zod";
 import { DollarSign, AlertCircle, ArrowUpRight, Pencil, Plus, Trash2 } from "lucide-react";
 import { useNavigate } from "react-router";
 import type { CreateChargeDTO, UpdateChargeDTO, Charge } from "../services/charge.service";
@@ -9,8 +12,8 @@ import { canEditCharge } from "../utils/charge";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle } from "../ui/dialog";
 import { Button } from "../ui/button";
 import { MoneyInput } from "../ui/money-input";
-
-type Mode = "create" | "edit";
+import { Form } from "../ui/form";
+import { DateField, MoneyField, SelectField, TextField } from "../ui/fields";
 
 interface CommonProps {
   initial?: Partial<CreateChargeDTO> & { id?: string; status?: string };
@@ -37,6 +40,31 @@ const defaultReferenceMonth = () => {
   return `${d.getFullYear()}-${month}`;
 };
 
+const TYPE_OPTIONS = [
+  { value: "RENT", label: "Aluguel" },
+  { value: "MAINTENANCE", label: "Manutenção / Reparo" },
+  { value: "CONDOMINIO", label: "Condomínio" },
+  { value: "IPTU", label: "IPTU" },
+  { value: "FEE", label: "Taxa Administrativa" },
+  { value: "OTHER", label: "Outros" },
+];
+
+const lineItemSchema = z.object({
+  description: z.string(),
+  amount: z.number().optional(),
+});
+
+type FormValues = {
+  contract_id: string;
+  type: string;
+  reference_month: string;
+  amount?: number;
+  due_date: string; // yyyy-mm-dd
+  description: string;
+  discount?: number;
+  line_items: Array<{ description: string; amount?: number }>;
+};
+
 export function NovaCobrancaModal(props: NovaCobrancaModalProps) {
   const { initial, onClose, contracts, properties } = props;
   const isEdit = props.mode === "edit";
@@ -50,41 +78,66 @@ export function NovaCobrancaModal(props: NovaCobrancaModalProps) {
     return null;
   }, [isEdit, initial]);
 
-  const [form, setForm] = useState<Partial<CreateChargeDTO>>(() => ({
+  const schema = useMemo(
+    () =>
+      z
+        .object({
+          contract_id: z.string(),
+          type: z.string(),
+          reference_month: z.string(),
+          amount: z.number().optional(),
+          due_date: z.string().min(1, "Informe o vencimento"),
+          description: z.string(),
+          discount: z.number().optional(),
+          line_items: z.array(lineItemSchema),
+        })
+        .superRefine((data, ctx) => {
+          if (!isEdit && !data.contract_id) {
+            ctx.addIssue({ path: ["contract_id"], code: z.ZodIssueCode.custom, message: "Selecione um contrato" });
+          }
+          if (data.line_items.length > 0) {
+            data.line_items.forEach((li, i) => {
+              if (!li.description.trim() || !li.amount || li.amount <= 0) {
+                ctx.addIssue({
+                  path: ["line_items", i, "amount"],
+                  code: z.ZodIssueCode.custom,
+                  message: "Descrição e valor > 0",
+                });
+              }
+            });
+          } else if (!data.amount || data.amount <= 0) {
+            ctx.addIssue({ path: ["amount"], code: z.ZodIssueCode.custom, message: "Informe o valor" });
+          }
+        }),
+    [isEdit],
+  );
+
+  const buildDefaults = (): FormValues => ({
     type: initial?.type || "RENT",
     reference_month: initial?.reference_month || defaultReferenceMonth(),
-    contract_id: initial?.contract_id,
+    contract_id: initial?.contract_id || "",
     amount: initial?.amount,
-    due_date: initial?.due_date,
-    description: initial?.description,
+    due_date: initial?.due_date ? initial.due_date.split("T")[0] : "",
+    description: initial?.description || "",
     discount: initial?.discount,
-  }));
-
-  const [lineItems, setLineItems] = useState<Array<{ description: string; amount?: number }>>(() =>
-    (initial?.line_items ?? []).map((li) => ({
+    line_items: (initial?.line_items ?? []).map((li) => ({
       description: li.description,
       amount: li.amount_cents / 100,
-    }))
-  );
-  const [saving, setSaving] = useState(false);
+    })),
+  });
 
+  const form = useForm<FormValues>({
+    resolver: zodResolver(schema),
+    mode: "onTouched",
+    defaultValues: buildDefaults(),
+  });
+  const { fields: itemFields, append, remove } = useFieldArray({ control: form.control, name: "line_items" });
+
+  // Re-seed quando o `initial` muda (modo edição reaproveita a mesma instância).
   useEffect(() => {
     if (!isEdit) return;
-    setForm({
-      type: initial?.type || "RENT",
-      reference_month: initial?.reference_month || defaultReferenceMonth(),
-      contract_id: initial?.contract_id,
-      amount: initial?.amount,
-      due_date: initial?.due_date,
-      description: initial?.description,
-      discount: initial?.discount,
-    });
-    setLineItems(
-      (initial?.line_items ?? []).map((li) => ({
-        description: li.description,
-        amount: li.amount_cents / 100,
-      }))
-    );
+    form.reset(buildDefaults());
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
     initial?.id,
     isEdit,
@@ -98,13 +151,16 @@ export function NovaCobrancaModal(props: NovaCobrancaModalProps) {
     initial?.line_items,
   ]);
 
+  const w = form.watch();
+  const contractId = w.contract_id;
+
   const selectedContract = useMemo(
-    () => (form.contract_id ? contracts.find((c) => c.id === form.contract_id) : undefined),
-    [form.contract_id, contracts]
+    () => (contractId ? contracts.find((c) => c.id === contractId) : undefined),
+    [contractId, contracts],
   );
   const resolvedProperty = useMemo(
     () => (selectedContract?.property_id ? properties.find((p) => p.id === selectedContract.property_id) : undefined),
-    [selectedContract?.property_id, properties]
+    [selectedContract?.property_id, properties],
   );
   const resolvedOwnerId = resolvedProperty?.ownerId || resolvedProperty?.owners?.[0]?.id || "";
   const resolvedTenantPartyId = selectedContract?.customer_id ?? "";
@@ -112,33 +168,21 @@ export function NovaCobrancaModal(props: NovaCobrancaModalProps) {
 
   const issues = useMemo(
     () => (!isEdit && selectedContract ? buildContractIssues(selectedContract, resolvedProperty, navigate) : []),
-    [isEdit, selectedContract, resolvedProperty, navigate]
+    [isEdit, selectedContract, resolvedProperty, navigate],
   );
 
-  const hasLineItems = lineItems.length > 0;
-  const lineItemsTotal = useMemo(() => lineItems.reduce((sum, li) => sum + (li.amount ?? 0), 0), [lineItems]);
-  const effectiveAmount = hasLineItems ? lineItemsTotal : form.amount;
+  const hasLineItems = (w.line_items?.length ?? 0) > 0;
+  const lineItemsTotal = (w.line_items ?? []).reduce((sum, li) => sum + (li.amount ?? 0), 0);
+  const effectiveAmount = hasLineItems ? lineItemsTotal : w.amount;
 
-  const addLineItem = () => setLineItems((prev) => [...prev, { description: "", amount: undefined }]);
-  const removeLineItem = (idx: number) => setLineItems((prev) => prev.filter((_, i) => i !== idx));
-  const updateLineItem = (idx: number, patch: Partial<{ description: string; amount?: number }>) =>
-    setLineItems((prev) => prev.map((li, i) => (i === idx ? { ...li, ...patch } : li)));
+  const contractOptions = contracts.map((c) => ({
+    value: c.id,
+    label: `${c.property_title || "Imóvel sem título"} - ${c.client || "Sem cliente"}`,
+  }));
 
-  const handleSubmit = async (e: FormEvent) => {
-    e.preventDefault();
+  const onValid = async (values: FormValues) => {
     if (blockedReason) {
       toast.error(blockedReason);
-      return;
-    }
-    if (hasLineItems) {
-      const invalid = lineItems.some((li) => !li.description.trim() || !li.amount || li.amount <= 0);
-      if (invalid) {
-        toast.error("Cada item da composição precisa de descrição e valor maior que zero.");
-        return;
-      }
-    }
-    if (!form.contract_id || !effectiveAmount || effectiveAmount <= 0 || !form.due_date) {
-      toast.error("Preencha contrato, valor e vencimento.");
       return;
     }
     if (!isEdit && !selectedContract) {
@@ -149,38 +193,42 @@ export function NovaCobrancaModal(props: NovaCobrancaModalProps) {
       showContractIssueToasts(issues);
       return;
     }
-    const lineItemsPayload = hasLineItems
-      ? lineItems.map((li) => ({
-          description: li.description.trim(),
-          amount_cents: Math.round((li.amount ?? 0) * 100),
-        }))
-      : undefined;
-    setSaving(true);
+    const lineItemsPayload =
+      values.line_items.length > 0
+        ? values.line_items.map((li) => ({
+            description: li.description.trim(),
+            amount_cents: Math.round((li.amount ?? 0) * 100),
+          }))
+        : undefined;
+    const finalAmount = values.line_items.length > 0 ? lineItemsTotal : values.amount;
+    const dueDateISO = new Date(values.due_date).toISOString();
+
     try {
       if (props.mode === "edit") {
         const payload: UpdateChargeDTO = {
-          type: form.type,
-          description: form.description?.trim() || undefined,
-          reference_month: form.reference_month || undefined,
-          amount: effectiveAmount,
-          due_date: form.due_date,
-          discount: form.discount,
+          type: values.type,
+          description: values.description?.trim() || undefined,
+          reference_month: values.reference_month || undefined,
+          amount: finalAmount,
+          due_date: dueDateISO,
+          discount: values.discount,
           line_items: lineItemsPayload,
         };
         await props.onSave(payload, props.initial.id);
       } else {
         const payload: CreateChargeDTO = {
-          contract_id: form.contract_id!,
+          contract_id: values.contract_id,
           tenant_party_id: resolvedTenantPartyId,
           owner_id: resolvedOwnerId,
           property_id: resolvedPropertyId,
-          type: form.type || "RENT",
+          type: values.type || "RENT",
           description:
-            form.description?.trim() || `Cobrança ${form.type || "RENT"} ${form.reference_month || defaultReferenceMonth()}`,
-          reference_month: form.reference_month || defaultReferenceMonth(),
-          amount: effectiveAmount!,
-          due_date: form.due_date!,
-          discount: form.discount,
+            values.description?.trim() ||
+            `Cobrança ${values.type || "RENT"} ${values.reference_month || defaultReferenceMonth()}`,
+          reference_month: values.reference_month || defaultReferenceMonth(),
+          amount: finalAmount!,
+          due_date: dueDateISO,
+          discount: values.discount,
           line_items: lineItemsPayload,
         };
         await props.onSave(payload);
@@ -188,8 +236,6 @@ export function NovaCobrancaModal(props: NovaCobrancaModalProps) {
       onClose();
     } catch (err) {
       console.error(err);
-    } finally {
-      setSaving(false);
     }
   };
 
@@ -216,213 +262,172 @@ export function NovaCobrancaModal(props: NovaCobrancaModalProps) {
           </div>
         </div>
 
-        <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto p-6 space-y-6">
-          {blockedReason && (
-            <div className="p-3 bg-status-critical-soft border border-status-critical/30 rounded-xl text-xs text-status-critical flex gap-2">
-              <AlertCircle className="w-4 h-4 flex-shrink-0 mt-0.5" />
-              <p>{blockedReason}</p>
-            </div>
-          )}
-          <div className="space-y-4">
-            <div>
-              <label className="block text-sm font-bold text-foreground mb-1">Contrato {!isEdit && "*"}</label>
-              {isEdit ? (
-                <div className="px-4 py-2.5 rounded-xl border border-border bg-muted/40 text-sm text-foreground/80">
-                  {selectedContract
-                    ? `${selectedContract.property_title || "Imóvel"} — ${selectedContract.client || "Cliente"}`
-                    : form.contract_id || "—"}
-                  <span className="ml-2 text-xs text-muted-foreground">(imutável)</span>
-                </div>
-              ) : (
-                <select
-                  required
-                  value={form.contract_id || ""}
-                  onChange={(e) => setForm({ ...form, contract_id: e.target.value })}
-                  className="w-full px-4 py-2.5 rounded-xl border border-border bg-muted focus:bg-card focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-all outline-none"
-                >
-                  <option value="">Selecione um contrato...</option>
-                  {contracts.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.property_title || "Imóvel sem título"} - {c.client || "Sem cliente"}
-                    </option>
-                  ))}
-                </select>
-              )}
-              {!isEdit && selectedContract && issues.length > 0 && (
-                <div className="mt-2 p-3 bg-status-critical-soft border border-status-critical/30 rounded-xl text-xs text-status-critical">
-                  <div className="flex items-start gap-2 mb-2">
-                    <AlertCircle className="w-4 h-4 flex-shrink-0 mt-0.5" />
-                    <p className="font-bold">Contrato incompleto — resolva antes de emitir:</p>
-                  </div>
-                  <ul className="space-y-1.5 ml-6">
-                    {issues.map((issue) => (
-                      <li key={issue.ref} className="flex items-center justify-between gap-3">
-                        <span>{issue.message}</span>
-                        <button
-                          type="button"
-                          onClick={issue.onCtaClick}
-                          className="inline-flex items-center gap-1 font-bold underline hover:no-underline whitespace-nowrap"
-                        >
-                          {issue.ctaLabel}
-                          <ArrowUpRight className="w-3 h-3" />
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              )}
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <Form {...form}>
+          <form onSubmit={form.handleSubmit(onValid)} className="flex-1 overflow-y-auto p-6 space-y-6">
+            {blockedReason && (
+              <div className="p-3 bg-status-critical-soft border border-status-critical/30 rounded-xl text-xs text-status-critical flex gap-2">
+                <AlertCircle className="w-4 h-4 flex-shrink-0 mt-0.5" />
+                <p>{blockedReason}</p>
+              </div>
+            )}
+            <div className="space-y-4">
               <div>
-                <label className="block text-sm font-bold text-foreground mb-1">Valor (R$) *</label>
-                <MoneyInput
-                  required={!hasLineItems}
-                  readOnly={hasLineItems}
-                  value={effectiveAmount}
-                  onChange={(v) => {
-                    if (hasLineItems) return;
-                    setForm({ ...form, amount: v });
-                  }}
-                  className={`w-full px-4 py-2.5 rounded-xl border border-border transition-all outline-none ${
-                    hasLineItems
-                      ? "bg-muted/40 text-foreground/80 cursor-not-allowed"
-                      : "bg-muted focus:bg-card focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500"
-                  }`}
-                  placeholder="0,00"
-                />
-                {hasLineItems && (
-                  <p className="mt-1 text-xs text-muted-foreground">Calculado pela soma dos itens da composição.</p>
+                {isEdit ? (
+                  <>
+                    <label className="block text-sm font-bold text-foreground mb-1">Contrato</label>
+                    <div className="px-4 py-2.5 rounded-xl border border-border bg-muted/40 text-sm text-foreground/80">
+                      {selectedContract
+                        ? `${selectedContract.property_title || "Imóvel"} — ${selectedContract.client || "Cliente"}`
+                        : contractId || "—"}
+                      <span className="ml-2 text-xs text-muted-foreground">(imutável)</span>
+                    </div>
+                  </>
+                ) : (
+                  <SelectField
+                    control={form.control}
+                    name="contract_id"
+                    label="Contrato"
+                    required
+                    placeholder="Selecione um contrato..."
+                    options={contractOptions}
+                  />
+                )}
+                {!isEdit && selectedContract && issues.length > 0 && (
+                  <div className="mt-2 p-3 bg-status-critical-soft border border-status-critical/30 rounded-xl text-xs text-status-critical">
+                    <div className="flex items-start gap-2 mb-2">
+                      <AlertCircle className="w-4 h-4 flex-shrink-0 mt-0.5" />
+                      <p className="font-bold">Contrato incompleto — resolva antes de emitir:</p>
+                    </div>
+                    <ul className="space-y-1.5 ml-6">
+                      {issues.map((issue) => (
+                        <li key={issue.ref} className="flex items-center justify-between gap-3">
+                          <span>{issue.message}</span>
+                          <button
+                            type="button"
+                            onClick={issue.onCtaClick}
+                            className="inline-flex items-center gap-1 font-bold underline hover:no-underline whitespace-nowrap"
+                          >
+                            {issue.ctaLabel}
+                            <ArrowUpRight className="w-3 h-3" />
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
                 )}
               </div>
-              <div>
-                <label className="block text-sm font-bold text-foreground mb-1">Vencimento *</label>
-                <input
-                  type="date"
-                  required
-                  value={form.due_date ? form.due_date.split("T")[0] : ""}
-                  onChange={(e) => setForm({ ...form, due_date: new Date(e.target.value).toISOString() })}
-                  className="w-full px-4 py-2.5 rounded-xl border border-border bg-muted focus:bg-card focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-all outline-none"
-                />
-              </div>
-            </div>
 
-            <div>
-              <label className="block text-sm font-bold text-foreground mb-1">Desconto (R$)</label>
-              <MoneyInput
-                value={form.discount}
-                onChange={(v) => setForm({ ...form, discount: v })}
-                className="w-full px-4 py-2.5 rounded-xl border border-border bg-muted focus:bg-card focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-all outline-none"
-                placeholder="0,00"
-              />
-              <p className="mt-1 text-xs text-muted-foreground">Total cobrado = valor − desconto.</p>
-            </div>
-
-            <div className="rounded-xl border border-border bg-muted/30 p-3 space-y-3">
-              <div className="flex items-center justify-between">
-                <div>
-                  <p className="text-sm font-bold text-foreground">Composição da cobrança (itens inclusos)</p>
-                  <p className="text-xs text-muted-foreground">
-                    Opcional. Detalhe o que compõe o valor (ex.: Aluguel + Condomínio + IPTU).
-                  </p>
-                </div>
-                <Button type="button" variant="outline" size="sm" onClick={addLineItem}>
-                  <Plus className="w-3.5 h-3.5" /> Item
-                </Button>
-              </div>
-              {lineItems.length > 0 && (
-                <div className="space-y-2">
-                  {lineItems.map((li, idx) => (
-                    <div key={idx} className="flex items-start gap-2">
-                      <input
-                        type="text"
-                        value={li.description}
-                        onChange={(e) => updateLineItem(idx, { description: e.target.value })}
-                        placeholder="Descrição (ex.: Condomínio)"
-                        className="flex-1 min-w-0 px-3 py-2 rounded-lg border border-border bg-card focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-all outline-none text-sm"
-                      />
-                      <MoneyInput
-                        value={li.amount}
-                        onChange={(v) => updateLineItem(idx, { amount: v })}
-                        placeholder="0,00"
-                        className="w-28 shrink-0 px-3 py-2 rounded-lg border border-border bg-card focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-all outline-none text-sm text-right"
-                      />
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon"
-                        className="h-9 w-9 shrink-0 text-status-critical"
-                        onClick={() => removeLineItem(idx)}
-                        title="Remover item"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </Button>
-                    </div>
-                  ))}
-                  <div className="flex items-center justify-between pt-1 text-sm border-t border-border">
-                    <span className="text-muted-foreground">Soma dos itens</span>
-                    <span className="font-bold text-foreground tabular-nums">
-                      {formatMoneyBR(lineItemsTotal, { withSymbol: true, fractionDigits: 2 })}
-                    </span>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                {hasLineItems ? (
+                  <div className="grid gap-2">
+                    <label className="text-sm font-bold text-foreground">Valor (R$) *</label>
+                    <MoneyInput
+                      withSymbol
+                      readOnly
+                      value={effectiveAmount}
+                      onChange={() => {}}
+                      className="w-full px-4 py-2.5 rounded-xl border border-border bg-muted/40 text-foreground/80 cursor-not-allowed transition-all outline-none"
+                      placeholder="R$ 0,00"
+                    />
+                    <p className="text-xs text-muted-foreground">Calculado pela soma dos itens da composição.</p>
                   </div>
+                ) : (
+                  <MoneyField control={form.control} name="amount" label="Valor (R$)" required />
+                )}
+                <DateField control={form.control} name="due_date" label="Vencimento" required />
+              </div>
+
+              <MoneyField
+                control={form.control}
+                name="discount"
+                label="Desconto (R$)"
+                description="Total cobrado = valor − desconto."
+              />
+
+              <div className="rounded-xl border border-border bg-muted/30 p-3 space-y-3">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <p className="text-sm font-bold text-foreground">Composição da cobrança (itens inclusos)</p>
+                    <p className="text-xs text-muted-foreground">
+                      Opcional. Detalhe o que compõe o valor (ex.: Aluguel + Condomínio + IPTU).
+                    </p>
+                  </div>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => append({ description: "", amount: undefined })}
+                  >
+                    <Plus className="w-3.5 h-3.5" /> Item
+                  </Button>
                 </div>
-              )}
-            </div>
+                {itemFields.length > 0 && (
+                  <div className="space-y-2">
+                    {itemFields.map((field, idx) => (
+                      <div key={field.id} className="flex items-start gap-2">
+                        <TextField
+                          control={form.control}
+                          name={`line_items.${idx}.description`}
+                          placeholder="Descrição (ex.: Condomínio)"
+                          className="flex-1 min-w-0"
+                        />
+                        <MoneyField
+                          control={form.control}
+                          name={`line_items.${idx}.amount`}
+                          className="w-28 shrink-0"
+                          inputClassName="text-right"
+                          placeholder="0,00"
+                        />
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon"
+                          className="h-9 w-9 shrink-0 text-status-critical"
+                          onClick={() => remove(idx)}
+                          title="Remover item"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </Button>
+                      </div>
+                    ))}
+                    <div className="flex items-center justify-between pt-1 text-sm border-t border-border">
+                      <span className="text-muted-foreground">Soma dos itens</span>
+                      <span className="font-bold text-foreground tabular-nums">
+                        {formatMoneyBR(lineItemsTotal, { withSymbol: true, fractionDigits: 2 })}
+                      </span>
+                    </div>
+                  </div>
+                )}
+              </div>
 
-            <div>
-              <label className="block text-sm font-bold text-foreground mb-1">Tipo de Cobrança</label>
-              <select
-                value={form.type || "RENT"}
-                onChange={(e) => setForm({ ...form, type: e.target.value })}
-                className="w-full px-4 py-2.5 rounded-xl border border-border bg-muted focus:bg-card focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-all outline-none"
-              >
-                <option value="RENT">Aluguel</option>
-                <option value="MAINTENANCE">Manutenção / Reparo</option>
-                <option value="CONDOMINIO">Condomínio</option>
-                <option value="IPTU">IPTU</option>
-                <option value="FEE">Taxa Administrativa</option>
-                <option value="OTHER">Outros</option>
-              </select>
-            </div>
+              <SelectField control={form.control} name="type" label="Tipo de Cobrança" options={TYPE_OPTIONS} />
 
-            <div>
-              <label className="block text-sm font-bold text-foreground mb-1">Descrição</label>
-              <input
-                type="text"
-                value={form.description || ""}
-                onChange={(e) => setForm({ ...form, description: e.target.value })}
-                className="w-full px-4 py-2.5 rounded-xl border border-border bg-muted focus:bg-card focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-all outline-none"
+              <TextField
+                control={form.control}
+                name="description"
+                label="Descrição"
                 placeholder="Ex: Reparo hidráulico banheiro"
               />
+
+              <TextField control={form.control} name="reference_month" label="Mês de Referência" type="month" />
             </div>
 
-            <div>
-              <label className="block text-sm font-bold text-foreground mb-1">Mês de Referência</label>
-              <input
-                type="month"
-                value={form.reference_month || ""}
-                onChange={(e) => setForm({ ...form, reference_month: e.target.value })}
-                className="w-full px-4 py-2.5 rounded-xl border border-border bg-muted focus:bg-card focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-all outline-none"
-              />
-            </div>
-          </div>
-
-          <DialogFooter className="pt-4 border-t border-border">
-            <Button type="button" variant="outline" onClick={onClose}>
-              Cancelar
-            </Button>
-            <Button
-              type="submit"
-              loading={saving}
-              loadingText="Salvando..."
-              disabled={!!blockedReason || (!isEdit && !!selectedContract && issues.length > 0)}
-            >
-              {submitLabel}
-            </Button>
-          </DialogFooter>
-        </form>
+            <DialogFooter className="pt-4 border-t border-border">
+              <Button type="button" variant="outline" onClick={onClose}>
+                Cancelar
+              </Button>
+              <Button
+                type="submit"
+                loading={form.formState.isSubmitting}
+                loadingText="Salvando..."
+                disabled={!!blockedReason || (!isEdit && !!selectedContract && issues.length > 0)}
+              >
+                {submitLabel}
+              </Button>
+            </DialogFooter>
+          </form>
+        </Form>
       </DialogContent>
     </Dialog>
   );
 }
-

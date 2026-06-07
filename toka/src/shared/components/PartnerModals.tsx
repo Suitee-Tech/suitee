@@ -28,7 +28,10 @@ import {
   type AccessLevel,
   type CompanyLookup,
 } from "../services/partnership.service";
-import { formatCnpj, isValidCnpj, parseCnpj } from "../utils/masks";
+import { isValidCnpj, parseCnpj } from "../utils/masks";
+import { DocumentInput } from "../ui/document-input";
+import { MoneyInput } from "../ui/money-input";
+import { PercentInput } from "../ui/percent-input";
 
 const EMPTY_CONFIG: FinancialConfig = {
   royalty_percentage: 0,
@@ -59,6 +62,9 @@ const PROPERTY_TYPE_OPTIONS: { value: string; label: string }[] = [
   { value: "commercial", label: "Comercial" },
 ];
 
+const LABELED_INPUT_CLS =
+  "w-full px-3 py-2 bg-card border border-border rounded-xl text-sm focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none transition-all disabled:opacity-60 disabled:cursor-not-allowed";
+
 function LabeledInput({
   label,
   value,
@@ -70,21 +76,43 @@ function LabeledInput({
   label: string;
   value: string;
   onChange: (v: string) => void;
-  type?: "text" | "number";
+  type?: "text" | "number" | "percent" | "money";
   placeholder?: string;
   disabled?: boolean;
 }) {
+  // Bridge string state <-> number for the masked inputs, preserving the
+  // external (v: string) => void contract so call sites stay unchanged.
+  const numValue = value === "" ? undefined : Number(value);
   return (
     <div>
       <label className="block text-xs font-medium text-foreground mb-1">{label}</label>
-      <input
-        type={type}
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        placeholder={placeholder}
-        disabled={disabled}
-        className="w-full px-3 py-2 bg-card border border-border rounded-xl text-sm focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none transition-all disabled:opacity-60 disabled:cursor-not-allowed"
-      />
+      {type === "percent" ? (
+        <PercentInput
+          value={numValue}
+          onChange={(v) => onChange(v == null ? "" : String(v))}
+          placeholder={placeholder}
+          disabled={disabled}
+          className={LABELED_INPUT_CLS}
+        />
+      ) : type === "money" ? (
+        <MoneyInput
+          withSymbol
+          value={numValue}
+          onChange={(v) => onChange(v == null ? "" : String(v))}
+          placeholder={placeholder}
+          disabled={disabled}
+          className={LABELED_INPUT_CLS}
+        />
+      ) : (
+        <input
+          type={type}
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          placeholder={placeholder}
+          disabled={disabled}
+          className={LABELED_INPUT_CLS}
+        />
+      )}
     </div>
   );
 }
@@ -194,19 +222,17 @@ export function NovoParceiroModal({ onClose, onCreated }: NovoParceiroModalProps
               CNPJ da empresa *
             </label>
             <div className="flex gap-2">
-              <input
-                type="text"
-                value={formatCnpj(cnpj)}
-                onChange={(e) => {
-                  setCnpj(e.target.value);
+              <DocumentInput
+                mode="cnpj"
+                value={cnpj}
+                onChange={(v) => {
+                  setCnpj(v);
                   resetLookup();
                 }}
                 onKeyDown={(e) => {
                   if (e.key === "Enter") handleSearch();
                 }}
                 placeholder="00.000.000/0000-00"
-                maxLength={18}
-                inputMode="numeric"
                 className="flex-1 px-3 py-2 bg-card border border-border rounded-xl text-sm focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 outline-none transition-all"
               />
               <Button onClick={handleSearch} disabled={!cnpjValid || searching}>
@@ -287,31 +313,31 @@ export function NovoParceiroModal({ onClose, onCreated }: NovoParceiroModalProps
                 <div className="grid grid-cols-2 gap-3">
                   <LabeledInput
                     label="Royalty (%)"
-                    type="number"
+                    type="percent"
                     value={form.royaltyPercentage}
                     onChange={(v) => setForm((f) => ({ ...f, royaltyPercentage: v }))}
                   />
                   <LabeledInput
                     label="Taxa Adm. (%)"
-                    type="number"
+                    type="percent"
                     value={form.adminFee}
                     onChange={(v) => setForm((f) => ({ ...f, adminFee: v }))}
                   />
                   <LabeledInput
                     label="Comissão Captadora (%)"
-                    type="number"
+                    type="percent"
                     value={form.ownerCompanyPct}
                     onChange={(v) => setForm((f) => ({ ...f, ownerCompanyPct: v }))}
                   />
                   <LabeledInput
                     label="Comissão Fechamento (%)"
-                    type="number"
+                    type="percent"
                     value={form.closingCompanyPct}
                     onChange={(v) => setForm((f) => ({ ...f, closingCompanyPct: v }))}
                   />
                   <LabeledInput
                     label="Taxa por Transação"
-                    type="number"
+                    type="money"
                     value={form.transactionFee}
                     onChange={(v) => setForm((f) => ({ ...f, transactionFee: v }))}
                   />
@@ -480,14 +506,14 @@ export function GerenciarAcordoModal({
             <div className="grid grid-cols-2 gap-3">
               <LabeledInput
                 label="Captadora (%)"
-                type="number"
+                type="percent"
                 value={String(commissionModel.owner_company_pct ?? 0)}
                 onChange={(v) => setCommission("owner_company_pct", v)}
                 disabled={!canEdit}
               />
               <LabeledInput
                 label="Fechamento (%)"
-                type="number"
+                type="percent"
                 value={String(commissionModel.closing_company_pct ?? 0)}
                 onChange={(v) => setCommission("closing_company_pct", v)}
                 disabled={!canEdit}
@@ -512,7 +538,7 @@ export function GerenciarAcordoModal({
             <div className="grid grid-cols-2 gap-3">
               <LabeledInput
                 label="Royalty (%)"
-                type="number"
+                type="percent"
                 value={String(config.royalty_percentage ?? 0)}
                 onChange={(v) => setConfig((c) => ({ ...c, royalty_percentage: Number(v) || 0 }))}
                 disabled={!canEdit}
@@ -538,14 +564,14 @@ export function GerenciarAcordoModal({
               </div>
               <LabeledInput
                 label="Taxa Adm. (%)"
-                type="number"
+                type="percent"
                 value={String(config.admin_fee ?? 0)}
                 onChange={(v) => setConfig((c) => ({ ...c, admin_fee: Number(v) || 0 }))}
                 disabled={!canEdit}
               />
               <LabeledInput
                 label="Taxa por Transação"
-                type="number"
+                type="money"
                 value={String(config.transaction_fee ?? 0)}
                 onChange={(v) =>
                   setConfig((c) => ({ ...c, transaction_fee: Number(v) || 0 }))
