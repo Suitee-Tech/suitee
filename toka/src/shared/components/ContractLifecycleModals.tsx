@@ -12,6 +12,8 @@ import {
   TerminationFeeBreakdown,
 } from "../services/contract.service";
 import { Dialog, DialogContent, DialogTitle } from "../ui/dialog";
+import { MoneyInput } from "../ui/money-input";
+import { PercentInput } from "../ui/percent-input";
 
 interface BaseModalProps {
   open: boolean;
@@ -170,12 +172,11 @@ export function TerminateContractModal({ open, onClose, contract, onCompleted }:
             <label className="block text-xs font-bold text-foreground uppercase tracking-wider mb-1">
               Multa por rescisão (R$)
             </label>
-            <input
-              type="number"
-              step="0.01"
-              min="0"
-              value={fee}
-              onChange={(e) => setFee(parseFloat(e.target.value) || 0)}
+            <MoneyInput
+              withSymbol
+              placeholder="R$ 0,00"
+              value={fee || undefined}
+              onChange={(v) => setFee(v ?? 0)}
               className="w-full px-4 py-2.5 bg-muted border border-border rounded-xl text-sm focus:bg-card focus:ring-2 focus:ring-primary-500 outline-none"
             />
             {previewLoading ? (
@@ -203,12 +204,11 @@ export function TerminateContractModal({ open, onClose, contract, onCompleted }:
               <label className="block text-xs font-bold text-foreground uppercase tracking-wider mb-1">
                 Devolução de caução (R$)
               </label>
-              <input
-                type="number"
-                step="0.01"
-                min="0"
-                value={depositReturn}
-                onChange={(e) => setDepositReturn(parseFloat(e.target.value) || 0)}
+              <MoneyInput
+                withSymbol
+                placeholder="R$ 0,00"
+                value={depositReturn || undefined}
+                onChange={(v) => setDepositReturn(v ?? 0)}
                 className="w-full px-4 py-2.5 bg-muted border border-border rounded-xl text-sm focus:bg-card focus:ring-2 focus:ring-primary-500 outline-none"
               />
             </div>
@@ -220,12 +220,11 @@ export function TerminateContractModal({ open, onClose, contract, onCompleted }:
             <label className="block text-xs font-bold text-foreground uppercase tracking-wider mb-1">
               Descontos / danos identificados (R$)
             </label>
-            <input
-              type="number"
-              step="0.01"
-              min="0"
-              value={deductions}
-              onChange={(e) => setDeductions(parseFloat(e.target.value) || 0)}
+            <MoneyInput
+              withSymbol
+              placeholder="R$ 0,00"
+              value={deductions || undefined}
+              onChange={(v) => setDeductions(v ?? 0)}
               className="w-full px-4 py-2.5 bg-muted border border-border rounded-xl text-sm focus:bg-card focus:ring-2 focus:ring-primary-500 outline-none"
             />
             <p className="text-xs text-muted-foreground mt-1">
@@ -409,12 +408,10 @@ export function ReadjustContractModal({ open, onClose, contract, onCompleted }: 
             </div>
             <div>
               <label className="block text-xs font-bold text-foreground uppercase tracking-wider mb-1">% de reajuste</label>
-              <input
-                type="number"
-                step="0.01"
-                value={indexValue}
-                onChange={(e) => setIndexValue(parseFloat(e.target.value) || 0)}
-                placeholder="4.5"
+              <PercentInput
+                value={indexValue || undefined}
+                onChange={(v) => setIndexValue(v ?? 0)}
+                placeholder="4,5"
                 className="w-full px-4 py-2.5 bg-muted border border-border rounded-xl text-sm focus:bg-card focus:ring-2 focus:ring-primary-500 outline-none"
               />
             </div>
@@ -422,12 +419,11 @@ export function ReadjustContractModal({ open, onClose, contract, onCompleted }: 
         ) : (
           <div>
             <label className="block text-xs font-bold text-foreground uppercase tracking-wider mb-1">Novo valor mensal (R$)</label>
-            <input
-              type="number"
-              step="0.01"
-              min="0"
-              value={newValue}
-              onChange={(e) => setNewValue(parseFloat(e.target.value) || 0)}
+            <MoneyInput
+              withSymbol
+              placeholder="R$ 0,00"
+              value={newValue || undefined}
+              onChange={(v) => setNewValue(v ?? 0)}
               className="w-full px-4 py-2.5 bg-muted border border-border rounded-xl text-sm focus:bg-card focus:ring-2 focus:ring-primary-500 outline-none"
             />
           </div>
@@ -567,12 +563,11 @@ export function AmendContractModal({ open, onClose, contract, onCompleted }: Bas
               <p className="text-xs text-muted-foreground">Atual: {formatCurrency(contract.value || 0)}</p>
             </div>
             {changeValue && (
-              <input
-                type="number"
-                step="0.01"
-                min="0"
-                value={newValue}
-                onChange={(e) => setNewValue(parseFloat(e.target.value) || 0)}
+              <MoneyInput
+                withSymbol
+                placeholder="R$ 0,00"
+                value={newValue || undefined}
+                onChange={(v) => setNewValue(v ?? 0)}
                 onClick={(e) => e.stopPropagation()}
                 className="w-32 px-3 py-1.5 bg-card border border-border rounded-lg text-sm"
               />

@@ -1,4 +1,6 @@
 import { useState } from "react";
+import { useForm } from "react-hook-form";
+import { zodResolver } from "@hookform/resolvers/zod";
 import { motion, AnimatePresence } from "motion/react";
 import { z } from "zod";
 import {
@@ -24,24 +26,30 @@ import { Button } from "../ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "../ui/dialog";
 import { useAuth } from "../context/AuthContext";
 import { createCompany } from "../services/auth.service";
-import { formatCep, formatCnpj, formatPhoneBR, parseCnpj, parsePhoneBR } from "../utils/masks";
+import { formatCep, formatCnpj } from "../utils/masks";
+import { Form } from "../ui/form";
+import { CepField, DocumentField, PhoneField, SelectField, TextField } from "../ui/fields";
+import { zCep, zDocument, zPhone, zUF } from "../validation/fields";
 
 const companySchema = z.object({
   name: z.string().min(2, "Nome da empresa é obrigatório"),
   legal_name: z.string().min(2, "Razão social é obrigatória"),
-  tax_id: z.string().min(18, "CNPJ deve estar completo"),
+  tax_id: zDocument({ mode: "cnpj", required: true }),
   email: z.string().min(1, "E-mail é obrigatório").email("E-mail inválido"),
-  phone: z.string().min(14, "Telefone deve estar completo"),
+  phone: zPhone({ required: true }),
   address: z.object({
     street: z.string().min(1, "Rua é obrigatória"),
     number: z.string().min(1, "Número é obrigatório"),
     complement: z.string().optional(),
     district: z.string().min(1, "Bairro é obrigatório"),
     city: z.string().min(1, "Cidade é obrigatória"),
-    state: z.string().min(2, "Estado é obrigatório"),
-    zip_code: z.string().min(9, "CEP deve estar completo"),
+    state: zUF({ required: true }),
+    zip_code: zCep({ required: true }),
   }),
+  size: z.string(),
+  type: z.string(),
 });
+type CompanyForm = z.infer<typeof companySchema>;
 
 const STATES = [
   "AC","AL","AP","AM","BA","CE","DF","ES","GO","MA","MT","MS","MG",
@@ -75,7 +83,13 @@ export function Empresas() {
   const [isLoading, setIsLoading] = useState(false);
   const [isSwitching, setSwitching] = useState<string | null>(null);
   const [error, setError] = useState("");
-  const [formData, setFormData] = useState({ ...emptyForm, email: user?.email || "" });
+
+  const form = useForm<CompanyForm>({
+    resolver: zodResolver(companySchema),
+    mode: "onTouched",
+    defaultValues: { ...emptyForm, email: user?.email || "" },
+  });
+  const sizeValue = form.watch("size");
 
   const currentCompanyId = user?.current_company_id;
 
@@ -93,62 +107,61 @@ export function Empresas() {
   };
 
   const openModal = () => {
-    setFormData({ ...emptyForm, email: user?.email || "" });
+    form.reset({ ...emptyForm, email: user?.email || "" });
     setStep(1);
     setError("");
     setShowModal(true);
   };
 
-  const updateForm = (field: string, value: string) => {
-    setFormData((prev) => ({ ...prev, [field]: value }));
-  };
-
-  const updateAddress = (field: string, value: string) => {
-    setFormData((prev) => ({
-      ...prev,
-      address: { ...prev.address, [field]: value },
-    }));
-  };
-
-  const handleCreate = async () => {
+  const onSubmit = async (data: CompanyForm) => {
     setIsLoading(true);
     setError("");
     try {
-      const validated = companySchema.parse(formData);
       await createCompany({
-        name: validated.name,
-        legal_name: validated.legal_name || validated.name,
-        tax_id: parseCnpj(validated.tax_id),
-        email: validated.email,
-        phone: parsePhoneBR(validated.phone),
-        address: validated.address,
-        type: formData.type,
+        name: data.name,
+        legal_name: data.legal_name || data.name,
+        tax_id: data.tax_id,
+        email: data.email,
+        phone: data.phone,
+        address: { ...data.address, zip_code: formatCep(data.address.zip_code) },
+        type: data.type,
       });
       await refreshUserData();
       setShowModal(false);
       toast.success("Empresa criada com sucesso!");
     } catch (err: any) {
-      if (err instanceof z.ZodError) {
-        setError(err.issues[0].message);
+      const status = err?.response?.status;
+      if (status === 409) {
+        setError("Já existe uma empresa cadastrada com esse CNPJ ou e-mail.");
       } else {
-        const status = err?.response?.status;
-        if (status === 409) {
-          setError("Já existe uma empresa cadastrada com esse CNPJ ou e-mail.");
-        } else {
-          setError(err.response?.data?.message || err.message || "Falha ao criar empresa.");
-        }
+        setError(err.response?.data?.message || err.message || "Falha ao criar empresa.");
       }
     } finally {
       setIsLoading(false);
     }
   };
 
-  const inputCls = "w-full px-4 py-3 border border-border bg-muted text-foreground rounded-xl text-sm outline-none transition-all placeholder:text-muted-foreground focus:bg-card focus:ring-2 focus:ring-primary/40";
-
-  const labelCls = clsx(
-    "block text-xs font-bold uppercase tracking-wider mb-2",
-    "text-foreground"
-  );
+  const handleNext = async () => {
+    if (step === 1) {
+      if (await form.trigger(["name", "legal_name", "tax_id", "phone", "email"])) setStep(2);
+      return;
+    }
+    if (step === 2) {
+      if (
+        await form.trigger([
+          "address.street",
+          "address.number",
+          "address.district",
+          "address.city",
+          "address.state",
+          "address.zip_code",
+        ])
+      )
+        setStep(3);
+      return;
+    }
+    await form.handleSubmit(onSubmit)();
+  };
 
   return (
     <div className="p-3 sm:p-6 lg:p-8 max-w-5xl mx-auto w-full overflow-x-hidden">
@@ -366,6 +379,7 @@ export function Empresas() {
 
       <Dialog open={showModal} onOpenChange={(next) => { if (!next && !isLoading) setShowModal(false); }}>
         <DialogContent className="gap-0 overflow-hidden p-0 sm:max-w-xl">
+          <Form {...form}>
           <div className="flex items-center gap-3 px-8 py-5 border-b border-border pr-12">
             <div className="w-10 h-10 rounded-xl flex items-center justify-center bg-muted">
               <img src="/icon.png" alt="Logo" className="w-5 h-5 object-contain opacity-50 grayscale" />
@@ -429,58 +443,33 @@ export function Empresas() {
                       </p>
                     </div>
 
-                    <div>
-                      <label className={labelCls}>Nome Fantasia</label>
-                      <input
-                        type="text"
-                        value={formData.name}
-                        onChange={(e) => updateForm("name", e.target.value)}
-                        placeholder="Ex: Lumière Imóveis"
-                        className={inputCls}
-                      />
-                    </div>
-                    <div>
-                      <label className={labelCls}>Razão Social</label>
-                      <input
-                        type="text"
-                        value={formData.legal_name}
-                        onChange={(e) => updateForm("legal_name", e.target.value)}
-                        placeholder="Ex: Lumière Negócios Imobiliários Ltda"
-                        className={inputCls}
-                      />
-                    </div>
+                    <TextField control={form.control} name="name" label="Nome Fantasia" required placeholder="Ex: Lumière Imóveis" />
+                    <TextField
+                      control={form.control}
+                      name="legal_name"
+                      label="Razão Social"
+                      required
+                      placeholder="Ex: Lumière Negócios Imobiliários Ltda"
+                    />
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                      <div>
-                        <label className={labelCls}>CNPJ</label>
-                        <input
-                          type="text"
-                          value={formData.tax_id}
-                          onChange={(e) => updateForm("tax_id", formatCnpj(e.target.value))}
-                          placeholder="00.000.000/0000-00"
-                          className={inputCls}
-                        />
-                      </div>
-                      <div>
-                        <label className={labelCls}>Telefone</label>
-                        <input
-                          type="text"
-                          value={formData.phone}
-                          onChange={(e) => updateForm("phone", formatPhoneBR(e.target.value))}
-                          placeholder="(00) 00000-0000"
-                          className={inputCls}
-                        />
-                      </div>
-                    </div>
-                    <div>
-                      <label className={labelCls}>E-mail da Empresa</label>
-                      <input
-                        type="email"
-                        value={formData.email}
-                        onChange={(e) => updateForm("email", e.target.value)}
-                        placeholder="contato@empresa.com"
-                        className={inputCls}
+                      <DocumentField
+                        control={form.control}
+                        name="tax_id"
+                        label="CNPJ"
+                        mode="cnpj"
+                        required
+                        placeholder="00.000.000/0000-00"
                       />
+                      <PhoneField control={form.control} name="phone" label="Telefone" required />
                     </div>
+                    <TextField
+                      control={form.control}
+                      name="email"
+                      label="E-mail da Empresa"
+                      type="email"
+                      required
+                      placeholder="contato@empresa.com"
+                    />
                   </div>
                 )}
 
@@ -502,78 +491,35 @@ export function Empresas() {
                     </div>
 
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                      <div>
-                        <label className={labelCls}>CEP</label>
-                        <input
-                          type="text"
-                          value={formData.address.zip_code}
-                          onChange={(e) => updateAddress("zip_code", formatCep(e.target.value))}
-                          placeholder="00000-000"
-                          className={inputCls}
-                        />
-                      </div>
-                      <div className="col-span-2">
-                        <label className={labelCls}>Rua / Logradouro</label>
-                        <input
-                          type="text"
-                          value={formData.address.street}
-                          onChange={(e) => updateAddress("street", e.target.value)}
-                          className={inputCls}
-                        />
-                      </div>
+                      <CepField control={form.control} name="address.zip_code" label="CEP" required />
+                      <TextField
+                        control={form.control}
+                        name="address.street"
+                        label="Rua / Logradouro"
+                        required
+                        className="col-span-2"
+                      />
                     </div>
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                      <div>
-                        <label className={labelCls}>Número</label>
-                        <input
-                          type="text"
-                          value={formData.address.number}
-                          onChange={(e) => updateAddress("number", e.target.value)}
-                          className={inputCls}
-                        />
-                      </div>
-                      <div className="col-span-2">
-                        <label className={labelCls}>Complemento</label>
-                        <input
-                          type="text"
-                          value={formData.address.complement}
-                          onChange={(e) => updateAddress("complement", e.target.value)}
-                          className={inputCls}
-                        />
-                      </div>
+                      <TextField control={form.control} name="address.number" label="Número" required />
+                      <TextField
+                        control={form.control}
+                        name="address.complement"
+                        label="Complemento"
+                        className="col-span-2"
+                      />
                     </div>
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                      <div>
-                        <label className={labelCls}>Bairro</label>
-                        <input
-                          type="text"
-                          value={formData.address.district}
-                          onChange={(e) => updateAddress("district", e.target.value)}
-                          className={inputCls}
-                        />
-                      </div>
-                      <div>
-                        <label className={labelCls}>Cidade</label>
-                        <input
-                          type="text"
-                          value={formData.address.city}
-                          onChange={(e) => updateAddress("city", e.target.value)}
-                          className={inputCls}
-                        />
-                      </div>
-                      <div>
-                        <label className={labelCls}>Estado</label>
-                        <select
-                          value={formData.address.state}
-                          onChange={(e) => updateAddress("state", e.target.value)}
-                          className={clsx(inputCls, "appearance-none")}
-                        >
-                          <option value="">UF</option>
-                          {STATES.map((s) => (
-                            <option key={s} value={s}>{s}</option>
-                          ))}
-                        </select>
-                      </div>
+                      <TextField control={form.control} name="address.district" label="Bairro" required />
+                      <TextField control={form.control} name="address.city" label="Cidade" required />
+                      <SelectField
+                        control={form.control}
+                        name="address.state"
+                        label="Estado"
+                        required
+                        placeholder="UF"
+                        options={STATES.map((s) => ({ value: s, label: s }))}
+                      />
                     </div>
                   </div>
                 )}
@@ -599,10 +545,11 @@ export function Empresas() {
                       {["1-10", "11-50", "51-200", "200+"].map((size) => (
                         <button
                           key={size}
-                          onClick={() => updateForm("size", size)}
+                          type="button"
+                          onClick={() => form.setValue("size", size)}
                           className={clsx(
                             "py-4 rounded-xl border text-sm font-bold transition-all",
-                            formData.size === size
+                            sizeValue === size
                               ? "bg-primary/10 border-primary text-primary shadow-sm"
                               : "bg-card border-border text-muted-foreground hover:border-muted-foreground/40"
                           )}
@@ -647,12 +594,9 @@ export function Empresas() {
             )}
             <Button
               size="lg"
-              onClick={() => {
-                if (step < 3) setStep(step + 1);
-                else handleCreate();
-              }}
+              onClick={handleNext}
               loading={isLoading}
-              disabled={step === 1 && !formData.name}
+              disabled={isLoading}
               className="flex-1 group"
             >
               {step === 3 ? (
@@ -668,6 +612,7 @@ export function Empresas() {
               )}
             </Button>
           </div>
+          </Form>
         </DialogContent>
       </Dialog>
     </div>
