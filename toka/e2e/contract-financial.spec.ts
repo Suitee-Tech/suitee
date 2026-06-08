@@ -93,28 +93,39 @@ test.describe.serial('Contract Signing -> Financial Event Flow', () => {
     expect(body.data?.status).toBe('SIGNED');
   });
 
-  test('should verify charges were generated after contract signing', async ({ request }) => {
-    // Wait for event propagation (RabbitMQ async)
-    await new Promise((resolve) => setTimeout(resolve, 2000));
+  test('should auto-provision the owner transfer (repasse) after signing', async ({ request }) => {
+    // Wait for event propagation (RabbitMQ async):
+    // toca-deal publishes deal.contract.signed -> toca-financial pipeline runs.
+    await new Promise((resolve) => setTimeout(resolve, 3000));
 
-    const res = await apiRequest(request, 'GET', '/charges', user.token);
+    // For a RENT contract the pipeline provisions a first-month OwnerTransfer
+    // (repasse) PENDING for manual baixa. Its presence is the canonical proof
+    // that toca-financial actually consumed deal.contract.signed. (Charges are
+    // NOT auto-generated in manual mode — only the rental_charge_config is — so
+    // asserting a charge count here would be wrong.)
+    const res = await apiRequest(
+      request,
+      'GET',
+      `/transfers?contract_id=${contractId}`,
+      user.token
+    );
     expect(res.ok()).toBeTruthy();
     const body = await res.json();
-
-    // After contract.signed event, financial service should create charges
-    const charges = body.data || [];
-    // Filter charges for this contract if possible
-    const contractCharges = charges.filter(
-      (c: { contract_id?: string }) => c.contract_id === contractId
+    const transfers = (body.data || []).filter(
+      (t: { contract_id?: string }) => t.contract_id === contractId
     );
-
-    // This validates the cross-service event flow:
-    // toca-deal publishes contract.signed -> toca-financial creates charges
-    expect(contractCharges.length).toBeGreaterThanOrEqual(0);
+    expect(transfers.length).toBeGreaterThan(0);
   });
 
-  test('should verify transfers were generated', async ({ request }) => {
-    const res = await apiRequest(request, 'GET', '/transfers', user.token);
+  test('should provision the rental aggregate for the signed contract', async ({ request }) => {
+    // The rental aggregate backs "Ver locação" navigation and is created by the
+    // same contract.signed pipeline. Endpoint must resolve for the contract.
+    const res = await apiRequest(
+      request,
+      'GET',
+      `/rentals?contract_id=${contractId}`,
+      user.token
+    );
     expect(res.ok()).toBeTruthy();
   });
 });

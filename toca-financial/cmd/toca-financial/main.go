@@ -184,10 +184,16 @@ func main() {
 			// company, the commission is split per the partnership model and
 			// (for franchises) a royalty payable is recorded.
 			contractSignedHandler := service.NewContractSignedEventHandler(nil, chargeService, transferService, txService, rentalConfigService, rentalService, commService, crossRepo, partnerRoyaltyService, saleBillingPlanService, commissionRulesService, tenantSettingsService, payoutOrchestration)
-			if err := rb.SubscribeWithQueue("toca-financial.contract.signed", "contract.signed", contractSignedHandler); err != nil {
-				logger.Error("Failed to subscribe to contract.signed events", "error", err)
+			// IMPORTANT: the signed event is published as "deal.contract.signed"
+			// (pkg/events/contracts/deal_events.go) — same name crm/comm/ops bind
+			// to. A previous binding to "contract.signed" never matched on the
+			// topic exchange, so the whole provisioning pipeline silently never
+			// fired. The queue name is also "deal.contract.signed" to get a clean
+			// binding + fresh dedup ledger.
+			if err := rb.SubscribeWithQueue("toca-financial.deal.contract.signed", "deal.contract.signed", contractSignedHandler); err != nil {
+				logger.Error("Failed to subscribe to deal.contract.signed events", "error", err)
 			} else {
-				logger.Info("Subscribed to contract.signed")
+				logger.Info("Subscribed to deal.contract.signed")
 			}
 
 			invoicePaidHandler := service.NewInvoicePaidEventHandler(commService, payoutOrchestration)
