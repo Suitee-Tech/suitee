@@ -5,6 +5,7 @@ import { Card } from '../ui/card';
 import { KpisCards } from '../components/finance/KpisCards';
 import { DRETable } from '../components/finance/DRETable';
 import { CashflowChart } from '../components/finance/CashflowChart';
+import { OwnerStatementPanel } from '../components/finance/OwnerStatementPanel';
 import {
   financialReportService,
   type DREReport,
@@ -154,6 +155,7 @@ export default function FinanceDashboard() {
             <DRETable data={dre} />
             <CashflowChart data={cashflow} />
           </div>
+          <OwnerStatementPanel />
         </>
       )}
     </div>

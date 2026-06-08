@@ -114,17 +114,32 @@ func scanStatusBuckets(ctx context.Context, db *database.PostgresDB, query strin
 // UTILITY/MAINTENANCE/OTHER). Filtra pelo paid_at do mesmo metadata —
 // queremos receita realizada, não competência.
 func (r *financialReportPostgresRepository) RevenueByType(ctx context.Context, tenantID string, from, to time.Time) ([]report.CategoryBucket, error) {
+	// Charges PAID (realized revenue) UNION manual receita transactions that
+	// were given baixa (status Pago), so ad-hoc entradas avulsas count in the
+	// DRE/relatórios panorama. transactions is a different table from charges,
+	// so there is no double-count; manual receita is bucketed by its category.
 	query := `
-		SELECT COALESCE(metadata->>'type', 'OTHER') AS type,
-		       COUNT(1),
-		       COALESCE(SUM(` + chargeAmountCentsExpr + `), 0)::bigint
-		FROM financial.charges
-		WHERE tenant_id = $1
-		  AND deleted_at IS NULL
-		  AND (metadata->>'status') = 'PAID'
-		  AND (metadata->>'paid_at')::timestamptz BETWEEN $2 AND $3
-		GROUP BY 1
-		ORDER BY 1
+		SELECT type, COUNT(*)::bigint, COALESCE(SUM(cents), 0)::bigint
+		FROM (
+			SELECT COALESCE(metadata->>'type', 'OTHER') AS type,
+			       ` + chargeAmountCentsExpr + ` AS cents
+			FROM financial.charges
+			WHERE tenant_id = $1
+			  AND deleted_at IS NULL
+			  AND (metadata->>'status') = 'PAID'
+			  AND (metadata->>'paid_at')::timestamptz BETWEEN $2 AND $3
+			UNION ALL
+			SELECT COALESCE(NULLIF(metadata->>'category', ''), 'RECEITA MANUAL') AS type,
+			       ROUND(COALESCE((metadata->>'value')::numeric, 0) * 100) AS cents
+			FROM financial.transactions
+			WHERE tenant_id = $1
+			  AND deleted_at IS NULL
+			  AND (metadata->>'type') = 'receita'
+			  AND (metadata->>'status') = 'Pago'
+			  AND COALESCE((metadata->>'payment_date')::timestamptz, created_at) BETWEEN $2 AND $3
+		) u
+		GROUP BY type
+		ORDER BY type
 	`
 	return scanCategoryBuckets(ctx, r.db, query, []any{tenantID, from, to})
 }
@@ -181,12 +196,36 @@ func (r *financialReportPostgresRepository) CashFlowByDay(ctx context.Context, t
 			  AND (metadata->>'status') IN ('COMPLETED','PAID','DONE')
 			  AND COALESCE((metadata->>'completed_at')::timestamptz, created_at) BETWEEN $2 AND $3
 		),
+		inflows_manual AS (
+			SELECT DATE_TRUNC('day', COALESCE((metadata->>'payment_date')::timestamptz, created_at)) AS day,
+			       ROUND(COALESCE((metadata->>'value')::numeric, 0) * 100) AS cents
+			FROM financial.transactions
+			WHERE tenant_id = $1
+			  AND deleted_at IS NULL
+			  AND (metadata->>'type') = 'receita'
+			  AND (metadata->>'status') = 'Pago'
+			  AND COALESCE((metadata->>'payment_date')::timestamptz, created_at) BETWEEN $2 AND $3
+		),
+		outflows_manual AS (
+			SELECT DATE_TRUNC('day', COALESCE((metadata->>'payment_date')::timestamptz, created_at)) AS day,
+			       ROUND(COALESCE((metadata->>'value')::numeric, 0) * 100) AS cents
+			FROM financial.transactions
+			WHERE tenant_id = $1
+			  AND deleted_at IS NULL
+			  AND (metadata->>'type') = 'despesa'
+			  AND (metadata->>'status') = 'Pago'
+			  AND COALESCE((metadata->>'payment_date')::timestamptz, created_at) BETWEEN $2 AND $3
+		),
 		all_days AS (
 			SELECT day, SUM(cents)::bigint AS inflow, 0::bigint AS outflow FROM inflows GROUP BY day
 			UNION ALL
 			SELECT day, 0::bigint, SUM(cents)::bigint FROM outflows_transfers GROUP BY day
 			UNION ALL
 			SELECT day, 0::bigint, SUM(cents)::bigint FROM outflows_withdrawals GROUP BY day
+			UNION ALL
+			SELECT day, SUM(cents)::bigint, 0::bigint FROM inflows_manual GROUP BY day
+			UNION ALL
+			SELECT day, 0::bigint, SUM(cents)::bigint FROM outflows_manual GROUP BY day
 		)
 		SELECT day, SUM(inflow)::bigint, SUM(outflow)::bigint
 		FROM all_days

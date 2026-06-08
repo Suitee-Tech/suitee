@@ -145,3 +145,40 @@ func (r *partnerRoyaltyPostgresRepository) List(ctx context.Context, tenantID st
 	}
 	return out, total, nil
 }
+
+// ListByDealID returns the (non-deleted) royalty rows for a deal as generic
+// maps. Consumed by PayoutOrchestrationService to provision one
+// royalty_settlement payout per franchise royalty at contract.signed.
+func (r *partnerRoyaltyPostgresRepository) ListByDealID(ctx context.Context, dealID string) ([]map[string]any, error) {
+	if dealID == "" {
+		return nil, nil
+	}
+	rows, err := r.db.QueryContext(ctx, `
+		SELECT id, payee_tenant, percentage, amount, contract_id, status
+		FROM financial.partner_royalties
+		WHERE deal_id = $1 AND deleted_at IS NULL
+		ORDER BY created_at ASC
+	`, dealID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	out := make([]map[string]any, 0)
+	for rows.Next() {
+		var id, payee, contractID, status string
+		var pct, amount float64
+		if err := rows.Scan(&id, &payee, &pct, &amount, &contractID, &status); err != nil {
+			return nil, err
+		}
+		out = append(out, map[string]any{
+			"id":           id,
+			"payee_tenant": payee,
+			"percentage":   pct,
+			"amount":       amount,
+			"contract_id":  contractID,
+			"status":       status,
+		})
+	}
+	return out, rows.Err()
+}

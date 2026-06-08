@@ -31,6 +31,12 @@ const ROYALTY_STATUS: Record<string, LancamentoStatus> = {
   CANCELLED: "cancelado",
 };
 
+const TRANSACTION_STATUS: Record<string, LancamentoStatus> = {
+  PENDENTE: "pendente",
+  PAGO: "pago",
+  "EM ATRASO": "vencido",
+};
+
 const PTBR_STATUS: Record<string, LancamentoStatus> = {
   PENDENTE: "pendente",
   APROVADO: "aprovado",
@@ -54,6 +60,7 @@ const KIND_MAPS: Record<LancamentoKind, Record<string, LancamentoStatus>> = {
   commission: COMMISSION_STATUS,
   transfer: TRANSFER_STATUS,
   royalty: ROYALTY_STATUS,
+  transaction: TRANSACTION_STATUS,
 };
 
 export function normalizeStatus(kind: LancamentoKind, raw: string | null | undefined): LancamentoStatus | null {
@@ -188,6 +195,13 @@ export function availableActions(lancamento: Lancamento, permissions: Set<string
     }
     if (status === "pago") {
       actions.push("viewReceipt");
+    }
+  }
+
+  if (kind === "transaction") {
+    // Manual journal entry (entrada/saída): a single baixa marks it Pago.
+    if ((status === "pendente" || status === "vencido") && has("finance:write")) {
+      actions.push("settle");
     }
   }
 

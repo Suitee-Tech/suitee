@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import { clsx } from "clsx";
 import { toast } from "sonner";
+import { useNavigate } from "react-router";
 
 import { Button } from "../ui/button";
 import { CommissionDeductionsEditor } from "./CommissionDeductionsEditor";
@@ -70,6 +71,7 @@ const availableCommissionActions = (status: CommissionStatus): CommissionDrawerA
 
 export function CommissionDetailDrawer({ commission, brokerLabel, contractLabel, onClose, onAction, onCommissionChange }: CommissionDetailDrawerProps) {
   const [isExpanded, setIsExpanded] = useState(false);
+  const navigate = useNavigate();
   const status: CommissionStatus | undefined = commission?.status;
   const statusMeta = status ? STATUS_META[status] : null;
   const actions = status ? availableCommissionActions(status) : [];
@@ -151,6 +153,21 @@ export function CommissionDetailDrawer({ commission, brokerLabel, contractLabel,
                 {commission.paid_at && <Fact icon={CheckCircle2} label="Paga em" value={formatDateTime(commission.paid_at)} accent="ok" />}
                 {commission.cancelled_at && <Fact icon={XCircle} label="Cancelada em" value={formatDateTime(commission.cancelled_at)} accent="critical" />}
               </div>
+
+              {(commission.deal_id || commission.contract_id) && (
+                <div className="flex flex-wrap items-center gap-2">
+                  {commission.deal_id && (
+                    <Button variant="outline" size="sm" onClick={() => { onClose(); navigate(`/esteira/deals/${commission.deal_id}`); }}>
+                      <Briefcase className="w-4 h-4" /> Ver negócio
+                    </Button>
+                  )}
+                  {commission.contract_id && (
+                    <Button variant="outline" size="sm" onClick={() => { onClose(); navigate(`/contratos/${commission.contract_id}`); }}>
+                      <FileText className="w-4 h-4" /> Ver contrato
+                    </Button>
+                  )}
+                </div>
+              )}
 
               <CommissionDeductionsEditor
                 commission={commission}
