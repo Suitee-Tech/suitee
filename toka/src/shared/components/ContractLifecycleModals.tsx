@@ -175,7 +175,7 @@ export function TerminateContractModal({ open, onClose, contract, onCompleted }:
             <MoneyInput
               withSymbol
               placeholder="R$ 0,00"
-              value={fee || undefined}
+              value={typeof fee === 'number' ? fee : undefined}
               onChange={(v) => setFee(v ?? 0)}
               className="w-full px-4 py-2.5 bg-muted border border-border rounded-xl text-sm focus:bg-card focus:ring-2 focus:ring-primary-500 outline-none"
             />
@@ -207,7 +207,7 @@ export function TerminateContractModal({ open, onClose, contract, onCompleted }:
               <MoneyInput
                 withSymbol
                 placeholder="R$ 0,00"
-                value={depositReturn || undefined}
+                value={typeof depositReturn === 'number' ? depositReturn : undefined}
                 onChange={(v) => setDepositReturn(v ?? 0)}
                 className="w-full px-4 py-2.5 bg-muted border border-border rounded-xl text-sm focus:bg-card focus:ring-2 focus:ring-primary-500 outline-none"
               />
@@ -223,7 +223,7 @@ export function TerminateContractModal({ open, onClose, contract, onCompleted }:
             <MoneyInput
               withSymbol
               placeholder="R$ 0,00"
-              value={deductions || undefined}
+              value={typeof deductions === 'number' ? deductions : undefined}
               onChange={(v) => setDeductions(v ?? 0)}
               className="w-full px-4 py-2.5 bg-muted border border-border rounded-xl text-sm focus:bg-card focus:ring-2 focus:ring-primary-500 outline-none"
             />
@@ -422,7 +422,7 @@ export function ReadjustContractModal({ open, onClose, contract, onCompleted }: 
             <MoneyInput
               withSymbol
               placeholder="R$ 0,00"
-              value={newValue || undefined}
+              value={typeof newValue === 'number' ? newValue : undefined}
               onChange={(v) => setNewValue(v ?? 0)}
               className="w-full px-4 py-2.5 bg-muted border border-border rounded-xl text-sm focus:bg-card focus:ring-2 focus:ring-primary-500 outline-none"
             />
@@ -566,7 +566,7 @@ export function AmendContractModal({ open, onClose, contract, onCompleted }: Bas
               <MoneyInput
                 withSymbol
                 placeholder="R$ 0,00"
-                value={newValue || undefined}
+                value={typeof newValue === 'number' ? newValue : undefined}
                 onChange={(v) => setNewValue(v ?? 0)}
                 onClick={(e) => e.stopPropagation()}
                 className="w-32 px-3 py-1.5 bg-card border border-border rounded-lg text-sm"

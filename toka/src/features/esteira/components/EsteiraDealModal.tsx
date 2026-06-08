@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { useForm } from "react-hook-form";
+import { useForm, Controller } from "react-hook-form";
 import { Share2 } from "lucide-react";
 import { toast } from "sonner";
 import type { DealStage, EsteiraDeal } from "../../../shared/deals/types";
@@ -71,7 +71,7 @@ export function EsteiraDealModal({ open, onClose, onSuccess, dealToEdit, initial
  ? properties.find(p => p.title.toLowerCase() === initialPropertyTitle.toLowerCase())?.id || ''
  : '');
 
- const { register, handleSubmit, setValue, watch, formState: { errors } } = useForm<FormData>({
+ const { register, handleSubmit, setValue, watch, control, formState: { errors } } = useForm<FormData>({
  defaultValues: dealToEdit ? {
  client: dealToEdit.clientId || dealToEdit.client,
  property: dealToEdit.propertyId || dealToEdit.property,
@@ -90,7 +90,7 @@ export function EsteiraDealModal({ open, onClose, onSuccess, dealToEdit, initial
  });
 
  const watchType = watch("type");
- const watchValue = watch("value");
+
  const watchClient = watch("client");
  const watchProperty = watch("property");
 
@@ -140,11 +140,7 @@ export function EsteiraDealModal({ open, onClose, onSuccess, dealToEdit, initial
 
  const commissionModel = coBrokeringPartnership?.financial_config?.commission_model;
 
- const valueField = register("value", {
-  required: "Valor é obrigatório",
-  valueAsNumber: true,
-  min: { value: 1, message: "Informe um valor maior que zero." },
- });
+
  const partyRoleOptions = useMemo(() => {
   if (watchType === 'Venda') return ['buyer', 'owner', 'guarantor', 'witness'] as const;
   return ['tenant', 'owner', 'guarantor', 'witness'] as const;
@@ -486,15 +482,22 @@ export function EsteiraDealModal({ open, onClose, onSuccess, dealToEdit, initial
 
      <div className="space-y-1">
       <Label>Valor (R$)</Label>
-      <MoneyInput
-        ref={valueField.ref}
-        name={valueField.name}
-        onBlur={valueField.onBlur}
-        fractionDigits={0}
-        withSymbol
-        value={typeof watchValue === "number" ? watchValue : undefined}
-        onChange={(v) => setValue("value", (v ?? 0) as any, { shouldValidate: true, shouldDirty: true, shouldTouch: true })}
-        className="flex h-9 w-full min-w-0 rounded-md border border-input bg-input-background px-3 py-1 text-base outline-none transition-[color,box-shadow] focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:ring-[3px] md:text-sm placeholder:text-muted-foreground"
+      <Controller
+        name="value"
+        control={control}
+        rules={{ required: "Valor é obrigatório", min: { value: 1, message: "Informe um valor maior que zero." } }}
+        render={({ field }) => (
+          <MoneyInput
+            ref={field.ref}
+            name={field.name}
+            onBlur={field.onBlur}
+            fractionDigits={0}
+            withSymbol
+            value={typeof field.value === "number" ? field.value : undefined}
+            onChange={(v) => field.onChange(v ?? 0)}
+            className="flex h-9 w-full min-w-0 rounded-md border border-input bg-input-background px-3 py-1 text-base outline-none transition-[color,box-shadow] focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:ring-[3px] md:text-sm placeholder:text-muted-foreground"
+          />
+        )}
       />
       {errors.value && <div className="text-xs text-destructive">{errors.value.message}</div>}
      </div>
