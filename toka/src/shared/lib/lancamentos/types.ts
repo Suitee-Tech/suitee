@@ -1,4 +1,4 @@
-export type LancamentoKind = "charge" | "commission" | "transfer" | "royalty";
+export type LancamentoKind = "charge" | "commission" | "transfer" | "royalty" | "transaction";
 
 export type LancamentoStatus = "pendente" | "aprovado" | "pago" | "processado" | "cancelado" | "vencido" | "parcial";
 
@@ -81,12 +81,30 @@ export interface RoyaltyKindData {
   proof_url?: string;
 }
 
+export interface TransactionKindData {
+  transaction_type: "receita" | "despesa" | "repasse" | "comissao";
+  /** receita = entrada; everything else = saída. */
+  direction: "entrada" | "saida";
+  category?: string;
+  payment_method?: string;
+  payment_date?: string;
+  contract_id?: string;
+  /** True when this is an ad-hoc entry not tied to a contract. */
+  manual: boolean;
+}
+
 export type ChargeLancamento = LancamentoBase<"charge", ChargeKindData>;
 export type CommissionLancamento = LancamentoBase<"commission", CommissionKindData>;
 export type TransferLancamento = LancamentoBase<"transfer", TransferKindData>;
 export type RoyaltyLancamento = LancamentoBase<"royalty", RoyaltyKindData>;
+export type TransactionLancamento = LancamentoBase<"transaction", TransactionKindData>;
 
-export type Lancamento = ChargeLancamento | CommissionLancamento | TransferLancamento | RoyaltyLancamento;
+export type Lancamento =
+  | ChargeLancamento
+  | CommissionLancamento
+  | TransferLancamento
+  | RoyaltyLancamento
+  | TransactionLancamento;
 
-export type LancamentoAction = "markPaid" | "approve" | "cancel" | "processTransfer" | "editDeductions" | "notify" | "viewReceipt";
+export type LancamentoAction = "markPaid" | "approve" | "cancel" | "processTransfer" | "editDeductions" | "notify" | "viewReceipt" | "settle";
 

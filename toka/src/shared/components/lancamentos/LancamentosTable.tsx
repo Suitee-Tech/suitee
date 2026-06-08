@@ -1,4 +1,4 @@
-import { AlertTriangle, Briefcase, ChevronRight, Crown, FileText, Home } from "lucide-react";
+import { AlertTriangle, Briefcase, ChevronRight, Crown, FileText, Home, Wallet } from "lucide-react";
 import { clsx } from "clsx";
 
 import { formatCurrencyBRL0 } from "../../utils/format";
@@ -21,6 +21,7 @@ const KIND_META: Record<LancamentoKind, { label: string; icon: typeof FileText; 
   commission: { label: "Comissão", icon: Briefcase, bg: "bg-primary-50", text: "text-primary-700" },
   transfer: { label: "Repasse", icon: Home, bg: "bg-status-warning-soft", text: "text-status-warning" },
   royalty: { label: "Royalty", icon: Crown, bg: "bg-accent", text: "text-accent-foreground" },
+  transaction: { label: "Caixa", icon: Wallet, bg: "bg-muted", text: "text-muted-foreground" },
 };
 
 const formatDate = (iso?: string) => {
