@@ -15,6 +15,7 @@ import {
   Minimize2,
   PlayCircle,
   User,
+  Wallet,
   X,
 } from "lucide-react";
 import { clsx } from "clsx";
@@ -29,9 +30,11 @@ export interface LancamentoSimpleDrawerActions {
   canApprove?: boolean;
   canProcess?: boolean;
   canDownloadReceipt?: boolean;
+  canSettle?: boolean;
   onApprove?: () => void;
   onProcess?: () => void;
   onDownloadReceipt?: () => void;
+  onSettle?: () => void;
 }
 
 interface LancamentoSimpleDrawerProps {
@@ -61,6 +64,7 @@ const KIND_HEADER: Record<Lancamento["kind"], { title: string; icon: typeof File
   commission: { title: "Detalhes do Lançamento", icon: Briefcase },
   transfer: { title: "Detalhes do Repasse", icon: Home },
   royalty: { title: "Detalhes do Royalty", icon: Crown },
+  transaction: { title: "Detalhes do Lançamento de Caixa", icon: Wallet },
 };
 
 export function LancamentoSimpleDrawer({ lancamento, onClose, onNavigate, actions }: LancamentoSimpleDrawerProps) {
@@ -242,7 +246,7 @@ function Footer({
   onNavigate?: (l: Lancamento) => void;
   actions?: LancamentoSimpleDrawerActions;
 }) {
-  const hasInlineActions = !!actions && (actions.canApprove || actions.canProcess || actions.canDownloadReceipt);
+  const hasInlineActions = !!actions && (actions.canApprove || actions.canProcess || actions.canDownloadReceipt || actions.canSettle);
   return (
     <div className="px-6 py-4 border-t border-border bg-muted/30 flex items-center justify-between flex-wrap gap-2">
       <Button variant="ghost" onClick={onClose}>
@@ -262,6 +266,11 @@ function Footer({
         {actions?.canProcess && (
           <Button variant="default" size="sm" onClick={actions.onProcess}>
             <PlayCircle className="w-4 h-4" /> Processar
+          </Button>
+        )}
+        {actions?.canSettle && (
+          <Button variant="default" size="sm" onClick={actions.onSettle}>
+            <CheckCircle2 className="w-4 h-4" /> Dar baixa
           </Button>
         )}
         {!hasInlineActions && onNavigate && (
