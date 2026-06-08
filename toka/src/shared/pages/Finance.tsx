@@ -846,7 +846,7 @@ export function Finance() {
  Valor Total (R$) <span className="text-status-critical">*</span>
  </label>
  <MoneyInput
- value={baseValue || undefined}
+ value={typeof baseValue === 'number' ? baseValue : undefined}
  onChange={(v) => draftDispatch({ type: 'SET_BASE_VALUE', value: v ?? 0 })}
  onBlur={() => markTouched('baseValue')}
  placeholder="0,00"
@@ -1065,7 +1065,7 @@ export function Finance() {
  Base de Calculo (R$) <span className="text-status-critical">*</span>
  </label>
  <MoneyInput
- value={baseValue || undefined}
+ value={typeof baseValue === 'number' ? baseValue : undefined}
  onChange={(v) => draftDispatch({ type: 'SET_BASE_VALUE', value: v ?? 0 })}
  onBlur={() => markTouched('baseValue')}
  placeholder="0,00"
