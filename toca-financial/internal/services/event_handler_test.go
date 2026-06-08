@@ -259,6 +259,66 @@ func (r *noopPayoutOrderRepo) ListByIDs(_ context.Context, _ string, _ []string)
 func (r *noopPayoutOrderRepo) Update(_ context.Context, _ *payout_order.PayoutOrder) error { return nil }
 func (r *noopPayoutOrderRepo) Delete(_ context.Context, _ string, _ string) error          { return nil }
 
+// fakeRoyaltyLookup feeds canned partner_royalty rows to the orchestration so
+// the royalty-at-signing provisioning can be asserted without a DB.
+type fakeRoyaltyLookup struct {
+	byDeal map[string][]map[string]any
+}
+
+func (f fakeRoyaltyLookup) ListByDealID(_ context.Context, dealID string) ([]map[string]any, error) {
+	return f.byDeal[dealID], nil
+}
+
+func TestContractSignedProvisionsRoyaltyPayout(t *testing.T) {
+	cRepo := &mockChargeRepo{}
+	tRepo := &mockTransferRepo{}
+	txRepo := &mockTxRepo{}
+	commRepo := &mockCommissionRepo{}
+	payoutRepo := &noopPayoutOrderRepo{}
+
+	cService := service.NewChargeService(cRepo, nil)
+	tService := service.NewTransferService(tRepo)
+	txService := service.NewTransactionService(txRepo)
+	commService := service.NewCommissionService(commRepo)
+	payoutService := service.NewPayoutOrchestrationService(payoutRepo, nil, nil)
+	payoutService.SetRoyaltyLookup(fakeRoyaltyLookup{byDeal: map[string][]map[string]any{
+		"deal-1": {{"id": "roy-1", "payee_tenant": "franchisor-1", "percentage": 5.0, "amount": 30.0}},
+	}})
+
+	handler := service.NewContractSignedEventHandler(nil, cService, tService, txService, nil, nil, commService, nil, nil, nil, nil, nil, payoutService)
+
+	payload := map[string]interface{}{
+		"contract_id":    "cont-1",
+		"deal_id":        "deal-1",
+		"tenant_id":      "tenant-1",
+		"type":           "SALE",
+		"value":          2000.0,
+		"commission_pct": 10.0,
+		"customer_id":    "cust-1",
+		"owner_id":       "owner-1",
+		"property_id":    "prop-1",
+	}
+
+	err := handler(context.Background(), mockEvent{name: "contract.signed", payload: payload})
+	assert.NoError(t, err)
+
+	// Provisions one commission payout (external) + one royalty_settlement
+	// payout with the one-time accrued amount (R$ 30,00), not a per-charge slice.
+	var royalty *payout_order.PayoutOrder
+	for _, o := range payoutRepo.created {
+		if o.SourceType == payout_order.SourceRoyaltySettlement {
+			royalty = o
+		}
+	}
+	assert.NotNil(t, royalty, "deve provisionar payout de royalty na assinatura")
+	if royalty != nil {
+		assert.Equal(t, payout_order.RecipientRoyaltyPayee, royalty.RecipientType)
+		assert.Equal(t, "franchisor-1", royalty.RecipientID)
+		assert.Equal(t, int64(3000), royalty.AmountCents)
+		assert.Equal(t, "cont-1", royalty.ContractID)
+	}
+}
+
 func TestContractSignedEventHandler(t *testing.T) {
 	cRepo := &mockChargeRepo{}
 	tRepo := &mockTransferRepo{}

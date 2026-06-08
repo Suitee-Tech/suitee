@@ -124,6 +124,10 @@ func main() {
 	crossRepo := repository.NewCrossPostgresRepository(pgDB)
 	partnerRoyaltyRepo := repository.NewPartnerRoyaltyPostgresRepository(pgDB)
 	partnerRoyaltyService := service.NewPartnerRoyaltyService(partnerRoyaltyRepo)
+	// Let the orchestration provision a royalty_settlement payout per franchise
+	// royalty at contract.signed (one-time accrued amount), settleable via the
+	// payout rails and visible in the inbox's royalty bucket.
+	payoutOrchestration.SetRoyaltyLookup(partnerRoyaltyRepo)
 
 	// Phase 6 (end-to-end financial) — tenant defaults + commission rules.
 	// commissionRulesService injetado no contract.signed handler para
