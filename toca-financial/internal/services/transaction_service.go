@@ -5,7 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
+	"github.com/oginoino/toca/pkg/audit"
 	"github.com/oginoino/toca/toca-financial/internal/domain/transaction"
 )
 
@@ -18,8 +20,11 @@ func NewTransactionService(repo transaction.RepositoryInterface) *TransactionSer
 }
 
 func (s *TransactionService) Create(ctx context.Context, t *transaction.Transaction) error {
-	if t.ContractID == "" {
-		return fmt.Errorf("contract_id is required")
+	// Manual journal entries (entradas/saídas avulsas) may have no contract, as
+	// long as they carry a description or category so the ledger stays
+	// meaningful. Event-driven callers always pass a contract_id.
+	if t.ContractID == "" && strings.TrimSpace(t.Description) == "" && strings.TrimSpace(t.Category) == "" {
+		return fmt.Errorf("a manual transaction requires a description or category when contract_id is empty")
 	}
 	return s.repo.Create(ctx, t)
 }
@@ -90,6 +95,38 @@ func (s *TransactionService) Update(ctx context.Context, t *transaction.Transact
 	t.ContractID = existing.ContractID
 	t.CreatedAt = existing.CreatedAt
 	return s.repo.Update(ctx, t)
+}
+
+// Settle records a manual baixa on a transaction: marks it Pago with the given
+// payment date/method. Mirrors CommissionService.MarkPaidWithProof.
+func (s *TransactionService) Settle(ctx context.Context, id, tenantID string, paymentDate *time.Time, method string) (*transaction.Transaction, error) {
+	t, err := s.repo.GetByID(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if t == nil {
+		return nil, fmt.Errorf("transaction not found")
+	}
+	if tenantID != "" && t.TenantID != tenantID {
+		return nil, fmt.Errorf("transaction not found")
+	}
+	prev := t.Status
+	pd := time.Time{}
+	if paymentDate != nil {
+		pd = *paymentDate
+	}
+	t.MarkPaid(pd, method)
+	if err := s.repo.Update(ctx, t); err != nil {
+		return nil, err
+	}
+	audit.Record(ctx, audit.Entry{
+		Action:     "settle",
+		EntityType: "Transaction",
+		EntityID:   t.ID,
+		Before:     map[string]any{"status": prev},
+		After:      map[string]any{"status": t.Status, "payment_date": t.PaymentDate},
+	})
+	return t, nil
 }
 
 func (s *TransactionService) Delete(ctx context.Context, id, tenantID string) error {

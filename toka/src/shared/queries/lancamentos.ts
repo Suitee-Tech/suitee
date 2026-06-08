@@ -4,6 +4,7 @@ import { useMemo } from "react";
 import { chargeService, type Charge } from "../services/charge.service";
 import { commissionService, type Commission } from "../services/commission.service";
 import { payoutOrderService, type PayoutOrder } from "../services/payoutOrder.service";
+import { transactionService, type TransactionDTO } from "../services/transaction.service";
 import { transferService, type OwnerTransfer } from "../services/transfer.service";
 
 import { mapLancamentos } from "../lib/lancamentos/mappers";
@@ -17,6 +18,7 @@ export const lancamentosKeys = {
   commissions: () => ["lancamentos", "commissions"] as const,
   transfers: () => ["lancamentos", "transfers"] as const,
   payouts: () => ["lancamentos", "payouts", "royalty"] as const,
+  transactions: () => ["lancamentos", "transactions"] as const,
 };
 
 export interface LancamentosFilters {
@@ -79,10 +81,18 @@ export function useLancamentosList(filters: LancamentosFilters = {}): UseLancame
         },
         staleTime: STALE_TIME,
       },
+      {
+        queryKey: lancamentosKeys.transactions(),
+        queryFn: async (): Promise<TransactionDTO[]> => {
+          const res = await transactionService.getAll({ limit: 200 });
+          return res?.data ?? [];
+        },
+        staleTime: STALE_TIME,
+      },
     ],
   });
 
-  const [chargesQ, commissionsQ, transfersQ, payoutsQ] = queries;
+  const [chargesQ, commissionsQ, transfersQ, payoutsQ, transactionsQ] = queries;
 
   const lancamentos = useMemo(() => {
     const all = mapLancamentos({
@@ -90,15 +100,17 @@ export function useLancamentosList(filters: LancamentosFilters = {}): UseLancame
       commissions: commissionsQ.data,
       transfers: transfersQ.data,
       payouts: payoutsQ.data,
+      transactions: transactionsQ.data,
     });
     return applyFilters(all, filters);
-  }, [chargesQ.data, commissionsQ.data, transfersQ.data, payoutsQ.data, filters]);
+  }, [chargesQ.data, commissionsQ.data, transfersQ.data, payoutsQ.data, transactionsQ.data, filters]);
 
   const partialFailures: LancamentoKind[] = [];
   if (chargesQ.isError) partialFailures.push("charge");
   if (commissionsQ.isError) partialFailures.push("commission");
   if (transfersQ.isError) partialFailures.push("transfer");
   if (payoutsQ.isError) partialFailures.push("royalty");
+  if (transactionsQ.isError) partialFailures.push("transaction");
 
   return {
     data: lancamentos,
@@ -150,6 +162,7 @@ export function groupByKind(lancamentos: Lancamento[]): Record<LancamentoKind, L
     commission: [],
     transfer: [],
     royalty: [],
+    transaction: [],
   };
   for (const l of lancamentos) out[l.kind].push(l);
   return out;

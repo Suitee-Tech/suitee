@@ -22,6 +22,7 @@ import {
 } from "lucide-react";
 import { clsx } from "clsx";
 import { toast } from "sonner";
+import { useNavigate } from "react-router";
 
 import { Button } from "../ui/button";
 import { Charge } from "../services/charge.service";
@@ -111,6 +112,7 @@ const ACTION_META: Record<ChargeAction, { label: string; icon: typeof DollarSign
 
 export function ChargeDetailDrawer({ charge, contract, ownerLabel, tenantLabel, propertyLabel, onClose, onAction }: ChargeDetailDrawerProps) {
   const [isExpanded, setIsExpanded] = useState(false);
+  const navigate = useNavigate();
 
   const copyId = () => {
     if (!charge?.id) return;
@@ -191,6 +193,19 @@ export function ChargeDetailDrawer({ charge, contract, ownerLabel, tenantLabel, 
                 {charge.paid_at && <FactCell icon={CheckCircle2} label="Data do Pagamento" value={formatDateTime(charge.paid_at)} accent="ok" />}
                 {charge.payment_method && <FactCell icon={DollarSign} label="Método" value={charge.payment_method.toUpperCase()} />}
               </div>
+
+              {charge.contract_id && (
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button variant="outline" size="sm" onClick={() => { onClose(); navigate(`/contratos/${charge.contract_id}`); }}>
+                    <FileText className="w-4 h-4" /> Ver contrato
+                  </Button>
+                  {charge.type !== "SALE" && (
+                    <Button variant="outline" size="sm" onClick={() => { onClose(); navigate(`/locacao/${charge.contract_id}`); }}>
+                      <Home className="w-4 h-4" /> Ver locação
+                    </Button>
+                  )}
+                </div>
+              )}
 
               <div className="bg-muted rounded-xl p-5 border border-border space-y-3">
                 <RowKV label="Valor Original" value={formatBRL(charge.amount)} />

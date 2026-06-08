@@ -12,6 +12,8 @@ import { LancamentosTable } from "../components/lancamentos/LancamentosTable";
 import { LancamentoSimpleDrawer } from "../components/lancamentos/LancamentoSimpleDrawer";
 import { NovoLancamentoModal, type NovoLancamentoKind } from "../components/lancamentos/NovoLancamentoModal";
 import { NovaComissaoModal } from "../components/lancamentos/NovaComissaoModal";
+import { NovaTransacaoModal, type NovaTransacaoDirection } from "../components/lancamentos/NovaTransacaoModal";
+import { PagadoresView, type PagadorGroup } from "../components/lancamentos/PagadoresView";
 
 import { ChargeDetailDrawer } from "../components/ChargeDetailDrawer";
 import { CommissionDetailDrawer, type CommissionDrawerAction } from "../components/CommissionDetailDrawer";
@@ -27,6 +29,7 @@ import type { Lancamento, LancamentoKind } from "../lib/lancamentos/types";
 import { chargeService, type Charge } from "../services/charge.service";
 import { commissionService, type Commission } from "../services/commission.service";
 import { transferService } from "../services/transfer.service";
+import { transactionService } from "../services/transaction.service";
 
 import { useContractsContext } from "../context/ContractsContext";
 import { usePropertiesContext } from "../context/PropertiesContext";
@@ -35,12 +38,13 @@ import { usePermissionsContext } from "../context/PermissionsContext";
 import { formatCurrencyBRL0 } from "../utils/format";
 import { mapChargeStatus } from "../utils/charge";
 
-type ActiveTab = LancamentoKind | "all";
+type ActiveTab = LancamentoKind | "all" | "pagadores";
 
 function parseKindTab(v: string | null): ActiveTab {
   if (!v) return "all";
   if (v === "all") return "all";
-  if (v === "charge" || v === "commission" || v === "transfer" || v === "royalty") return v;
+  if (v === "pagadores") return "pagadores";
+  if (v === "charge" || v === "commission" || v === "transfer" || v === "royalty" || v === "transaction") return v;
   return "all";
 }
 
@@ -54,12 +58,16 @@ function kindLabel(kind: ActiveTab) {
       return "Repasses";
     case "royalty":
       return "Royalties";
+    case "transaction":
+      return "Caixa";
+    case "pagadores":
+      return "Pagadores";
     default:
       return "Todos";
   }
 }
 
-type DrawerKind = "charge" | "commission" | "transfer" | "royalty" | null;
+type DrawerKind = "charge" | "commission" | "transfer" | "royalty" | "transaction" | null;
 
 export function LancamentosInbox() {
   const navigate = useNavigate();
@@ -89,7 +97,7 @@ export function LancamentosInbox() {
   const { properties } = usePropertiesContext();
 
   const queryFilters = useMemo(() => {
-    const kinds = activeTab === "all" ? undefined : [activeTab];
+    const kinds = activeTab === "all" || activeTab === "pagadores" ? undefined : [activeTab as LancamentoKind];
     return { ...filters, kinds };
   }, [filters, activeTab]);
 
@@ -111,6 +119,7 @@ export function LancamentosInbox() {
   const [markPaidCommission, setMarkPaidCommission] = useState<Commission | null>(null);
 
   const [novoRepasseOpen, setNovoRepasseOpen] = useState(false);
+  const [novaTransacaoDir, setNovaTransacaoDir] = useState<NovaTransacaoDirection | null>(null);
 
   useEffect(() => {
     const next = parseKindTab(searchParams.get("kind"));
@@ -186,6 +195,33 @@ export function LancamentosInbox() {
       navigate("/finance?tab=royalties");
       return;
     }
+    if (l.kind === "transaction") {
+      navigate("/financeiro/lancamentos?kind=transaction");
+      return;
+    }
+  };
+
+  const handleSettleTransaction = async (l: Lancamento) => {
+    try {
+      await transactionService.settle(l.id);
+      toast.success("Lançamento baixado.");
+      closeDrawer();
+      refetchAll();
+    } catch (err) {
+      console.error(err);
+      toast.error("Não foi possível dar baixa no lançamento.");
+    }
+  };
+
+  const onSelectPagador = (g: PagadorGroup) => {
+    if (g.id) {
+      setFilters((f) => ({ ...f, counterparty: { id: g.id as string, kind: g.kind as never } }));
+      updateUrl({ counterparty_id: g.id, counterparty_kind: g.kind });
+    } else {
+      setFilters((f) => ({ ...f, search: g.label }));
+      updateUrl({ q: g.label });
+    }
+    onTabChange("all");
   };
 
   const selectedContractInfo = useMemo(() => {
@@ -261,6 +297,10 @@ export function LancamentosInbox() {
 
   const handleCreateNovoKind = (kind: NovoLancamentoKind) => {
     setShowNovoLancamento(false);
+    if (kind === "entrada" || kind === "saida") {
+      setNovaTransacaoDir(kind);
+      return;
+    }
     setNovoKind(kind);
     if (kind === "transfer") setNovoRepasseOpen(true);
   };
@@ -344,8 +384,8 @@ export function LancamentosInbox() {
   );
 
   const visible = useMemo(() => {
-    if (activeTab === "all") return lancamentos;
-    return grouped[activeTab];
+    if (activeTab === "all" || activeTab === "pagadores") return lancamentos;
+    return grouped[activeTab as LancamentoKind];
   }, [activeTab, grouped, lancamentos]);
 
   const extensionColumn = useMemo(() => {
@@ -367,7 +407,8 @@ export function LancamentosInbox() {
     if (l.kind === "charge") openChargeDetail(l);
     else if (l.kind === "commission") openCommissionDetail(l);
     else if (l.kind === "transfer") openTransferDetail(l);
-    else openRoyaltyDetail(l);
+    else if (l.kind === "royalty") openRoyaltyDetail(l);
+    else openGenericDrawer(l);
   };
 
   return (
@@ -376,7 +417,7 @@ export function LancamentosInbox() {
         <div>
           <h1 className="text-2xl font-bold text-foreground">Lançamentos</h1>
           <p className="text-sm text-muted-foreground">
-            Inbox unificada de cobranças, comissões, repasses e royalties · {formatCurrencyBRL0(visible.reduce((s, l) => s + (l.amount || 0), 0))} · {visible.length} itens
+            Inbox unificada de cobranças, comissões, repasses, royalties e caixa · {formatCurrencyBRL0(visible.reduce((s, l) => s + (l.amount || 0), 0))} · {visible.length} itens
           </p>
         </div>
         {headerRight}
@@ -392,6 +433,8 @@ export function LancamentosInbox() {
             <TabsTrigger value="commission">Comissões ({grouped.commission.length})</TabsTrigger>
             <TabsTrigger value="transfer">Repasses ({grouped.transfer.length})</TabsTrigger>
             <TabsTrigger value="royalty">Royalties ({grouped.royalty.length})</TabsTrigger>
+            <TabsTrigger value="transaction">Caixa ({grouped.transaction.length})</TabsTrigger>
+            <TabsTrigger value="pagadores">Pagadores</TabsTrigger>
           </TabsList>
           <div className="text-xs text-muted-foreground font-bold">{kindLabel(activeTab)}</div>
         </div>
@@ -399,16 +442,20 @@ export function LancamentosInbox() {
         <LancamentosFilters value={filters} onChange={(next) => { setFilters(next); updateUrl({ q: next.search || null, divergent: next.divergentOnly ? "1" : null }); }} />
 
         <TabsContent value={activeTab}>
-          <LancamentosTable
-            lancamentos={visible}
-            isLoading={isLoading}
-            onSelect={tableSelect}
-            extensionColumn={extensionColumn}
-          />
+          {activeTab === "pagadores" ? (
+            <PagadoresView lancamentos={lancamentos} onSelect={onSelectPagador} />
+          ) : (
+            <LancamentosTable
+              lancamentos={visible}
+              isLoading={isLoading}
+              onSelect={tableSelect}
+              extensionColumn={extensionColumn}
+            />
+          )}
         </TabsContent>
       </Tabs>
 
-      {drawerOpen && selectedLancamento && (drawerOpen === "transfer" || drawerOpen === "royalty") && (
+      {drawerOpen && selectedLancamento && (drawerOpen === "transfer" || drawerOpen === "royalty" || drawerOpen === "transaction") && (
         <LancamentoSimpleDrawer
           lancamento={selectedLancamento}
           onClose={closeDrawer}
@@ -416,8 +463,10 @@ export function LancamentosInbox() {
           actions={{
             canApprove: drawerOpen === "transfer" && selectedLancamento.status === "pendente" && canApproveTransfer,
             canProcess: drawerOpen === "transfer" && selectedLancamento.status === "aprovado" && canApproveTransfer,
+            canSettle: drawerOpen === "transaction" && (selectedLancamento.status === "pendente" || selectedLancamento.status === "vencido") && canWrite,
             onApprove: () => toast.info("Aprovação via Finance."),
             onProcess: () => toast.info("Processamento via Finance."),
+            onSettle: () => handleSettleTransaction(selectedLancamento),
           }}
         />
       )}
@@ -457,6 +506,14 @@ export function LancamentosInbox() {
       )}
 
       {novoKind === "commission" && <NovaComissaoModal onClose={() => setNovoKind(null)} onCreated={refetchAll} />}
+
+      {novaTransacaoDir && (
+        <NovaTransacaoModal
+          direction={novaTransacaoDir}
+          onClose={() => setNovaTransacaoDir(null)}
+          onCreated={refetchAll}
+        />
+      )}
 
       {novoRepasseOpen && (
         <NovoRepasseModal
