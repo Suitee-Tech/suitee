@@ -46,6 +46,14 @@ class OwnerStatementService {
   getMinePdfUrl(year: number, month: number): string {
     return `/client-portal/owner-statements?year=${year}&month=${month}&format=pdf`;
   }
+
+  async downloadAdminPdf(ownerLeadId: string, year: number, month: number): Promise<Blob> {
+    const res = await api.get(`/owner-statements/${ownerLeadId}`, {
+      params: { year, month, format: "pdf" },
+      responseType: "blob",
+    });
+    return res.data as Blob;
+  }
 }
 
 export const ownerStatementService = new OwnerStatementService();
