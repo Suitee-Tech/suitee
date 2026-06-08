@@ -2,6 +2,7 @@ import api from './api';
 
 export type TransactionType = 'receita' | 'despesa' | 'repasse' | 'comissao';
 export type TransactionStatus = 'Pendente' | 'Pago' | 'Em Atraso';
+export type PayerKind = 'tenant' | 'owner' | 'broker' | 'partner' | 'external';
 
 export interface TransactionDTO {
  id: string;
@@ -15,6 +16,8 @@ export interface TransactionDTO {
  payment_date?: string | null;
  payment_method?: string | null;
  category?: string;
+ payer_name?: string;
+ payer_kind?: PayerKind | string;
  month?: string;
  gross_value?: number;
  admin_fee?: number;
@@ -36,6 +39,8 @@ export interface CreateTransactionDTO {
  payment_date?: string;
  payment_method?: string;
  category?: string;
+ payer_name?: string;
+ payer_kind?: PayerKind | string;
  month?: string;
  gross_value?: number;
  admin_fee?: number;
@@ -53,6 +58,8 @@ export interface UpdateTransactionDTO {
  payment_date?: string | null;
  payment_method?: string | null;
  category?: string;
+ payer_name?: string;
+ payer_kind?: PayerKind | string;
  month?: string;
  gross_value?: number;
  admin_fee?: number;
@@ -80,6 +87,11 @@ class TransactionService {
 
  async update(id: string, data: UpdateTransactionDTO) {
  const response = await api.put<{ data: TransactionDTO }>(`${this.baseUrl}/${id}`, data);
+ return response.data;
+ }
+
+ async settle(id: string, data?: { payment_date?: string; payment_method?: string }) {
+ const response = await api.post<{ data: TransactionDTO }>(`${this.baseUrl}/${id}/settle`, data ?? {});
  return response.data;
  }
 

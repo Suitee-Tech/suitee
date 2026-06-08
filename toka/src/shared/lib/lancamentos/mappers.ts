@@ -2,10 +2,19 @@ import type { Charge } from "../../services/charge.service";
 import type { Commission } from "../../services/commission.service";
 import type { PayoutOrder } from "../../services/payoutOrder.service";
 import type { OwnerTransfer } from "../../services/transfer.service";
+import type { TransactionDTO } from "../../services/transaction.service";
 
 import { hasDivergence } from "./divergence";
 import { normalizeStatusOrDefault } from "./status";
-import type { ChargeLancamento, CommissionLancamento, Lancamento, RoyaltyLancamento, TransferLancamento } from "./types";
+import type {
+  ChargeLancamento,
+  CommissionLancamento,
+  CounterpartyKind,
+  Lancamento,
+  RoyaltyLancamento,
+  TransactionLancamento,
+  TransferLancamento,
+} from "./types";
 
 export function chargeToLancamento(charge: Charge): ChargeLancamento {
   const status = normalizeStatusOrDefault("charge", charge.status);
@@ -175,6 +184,53 @@ export function payoutOrderToRoyaltyLancamento(payout: PayoutOrder): RoyaltyLanc
   return lancamento;
 }
 
+const PAYER_KINDS: CounterpartyKind[] = ["tenant", "owner", "broker", "partner", "external"];
+
+export function transactionToLancamento(tx: TransactionDTO): TransactionLancamento {
+  const status = normalizeStatusOrDefault("transaction", tx.status);
+  const direction: "entrada" | "saida" = tx.type === "receita" ? "entrada" : "saida";
+  const manual = !tx.contract_id;
+  const payerKind: CounterpartyKind =
+    tx.payer_kind && PAYER_KINDS.includes(tx.payer_kind as CounterpartyKind) ? (tx.payer_kind as CounterpartyKind) : "desconhecido";
+  const counterpartyLabel = tx.payer_name || tx.category || tx.description || (direction === "entrada" ? "Entrada" : "Saída");
+  const lancamento: TransactionLancamento = {
+    id: tx.id,
+    kind: "transaction",
+    status,
+    amount: tx.value,
+    currency: "BRL",
+    due_at: tx.due_date,
+    settled_at: tx.payment_date ?? undefined,
+    counterparty: {
+      kind: payerKind,
+      id: tx.payer_name || undefined,
+      label: counterpartyLabel,
+    },
+    origin: manual
+      ? { entity_kind: "manual", label: "Lançamento avulso" }
+      : { entity_kind: "contract", entity_id: tx.contract_id, label: tx.month ? `Contrato · ${tx.month}` : "Contrato" },
+    timeline_summary: {
+      last_event_at: tx.updated_at,
+      last_event_label: status === "pago" ? "Baixado" : undefined,
+    },
+    permissions_required: ["finance:read"],
+    created_at: tx.created_at,
+    updated_at: tx.updated_at,
+    kind_data: {
+      transaction_type: tx.type,
+      direction,
+      category: tx.category,
+      payment_method: tx.payment_method ?? undefined,
+      payment_date: tx.payment_date ?? undefined,
+      contract_id: tx.contract_id || undefined,
+      manual,
+    },
+    source: tx,
+  };
+  lancamento.timeline_summary.divergence_flag = hasDivergence(lancamento);
+  return lancamento;
+}
+
 function lastTransferAction(transfer: OwnerTransfer): string | undefined {
   const last = transfer.history?.[transfer.history.length - 1];
   if (!last) return undefined;
@@ -192,7 +248,13 @@ function lastTransferAction(transfer: OwnerTransfer): string | undefined {
   }
 }
 
-export function mapLancamentos(input: { charges?: Charge[]; commissions?: Commission[]; transfers?: OwnerTransfer[]; payouts?: PayoutOrder[] }): Lancamento[] {
+export function mapLancamentos(input: {
+  charges?: Charge[];
+  commissions?: Commission[];
+  transfers?: OwnerTransfer[];
+  payouts?: PayoutOrder[];
+  transactions?: TransactionDTO[];
+}): Lancamento[] {
   const out: Lancamento[] = [];
   input.charges?.forEach((c) => out.push(chargeToLancamento(c)));
   input.commissions?.forEach((c) => out.push(commissionToLancamento(c)));
@@ -201,6 +263,7 @@ export function mapLancamentos(input: { charges?: Charge[]; commissions?: Commis
     const r = payoutOrderToRoyaltyLancamento(p);
     if (r) out.push(r);
   });
+  input.transactions?.forEach((t) => out.push(transactionToLancamento(t)));
   return out;
 }
 
