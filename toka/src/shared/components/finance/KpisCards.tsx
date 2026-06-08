@@ -1,4 +1,5 @@
 import { TrendingUp, TrendingDown, AlertTriangle, FileText, Users, DollarSign } from 'lucide-react';
+import { useNavigate } from 'react-router';
 import { Card } from '../../ui/card';
 import { formatMoneyBR } from '../../utils/format';
 import type { KPIs } from '../../services/financialReport.service';
@@ -11,6 +12,7 @@ interface KpisCardsProps {
 }
 
 export function KpisCards({ data, loading }: KpisCardsProps) {
+  const navigate = useNavigate();
   if (loading || !data) {
     return (
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3">
@@ -42,6 +44,7 @@ export function KpisCards({ data, loading }: KpisCardsProps) {
       value: formatMoneyBR(centsToReais(data.receivable_cents)),
       icon: FileText,
       tone: 'text-status-info',
+      to: '/financeiro/lancamentos?kind=charge',
     },
     {
       label: 'Em atraso',
@@ -49,6 +52,7 @@ export function KpisCards({ data, loading }: KpisCardsProps) {
       subtitle: `${data.overdue_count} cobrança${data.overdue_count === 1 ? '' : 's'}`,
       icon: AlertTriangle,
       tone: 'text-status-critical',
+      to: '/financeiro/lancamentos?kind=charge',
     },
     {
       label: 'Inadimplência',
@@ -73,23 +77,34 @@ export function KpisCards({ data, loading }: KpisCardsProps) {
       value: formatMoneyBR(centsToReais(data.commission_paid_month_cents)),
       icon: DollarSign,
       tone: 'text-primary-600',
+      to: '/financeiro/lancamentos?kind=commission',
     },
   ];
 
   return (
     <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3">
-      {cards.map(({ label, value, subtitle, icon: Icon, tone }) => (
-        <Card key={label} className="p-4 hover:border-border/80 transition-colors">
-          <div className="flex items-start justify-between mb-2">
-            <p className="text-xs text-muted-foreground font-medium uppercase tracking-wide">
-              {label}
-            </p>
-            <Icon className={`w-4 h-4 ${tone}`} />
-          </div>
-          <p className="text-xl font-bold text-foreground">{value}</p>
-          {subtitle && <p className="text-xs text-muted-foreground mt-1">{subtitle}</p>}
-        </Card>
-      ))}
+      {cards.map(({ label, value, subtitle, icon: Icon, tone, to }) => {
+        const clickable = Boolean(to);
+        return (
+          <Card
+            key={label}
+            onClick={clickable ? () => navigate(to as string) : undefined}
+            role={clickable ? 'button' : undefined}
+            tabIndex={clickable ? 0 : undefined}
+            onKeyDown={clickable ? (e) => { if (e.key === 'Enter') navigate(to as string); } : undefined}
+            className={`p-4 transition-colors ${clickable ? 'cursor-pointer hover:border-primary-400 hover:bg-primary-50/30' : 'hover:border-border/80'}`}
+          >
+            <div className="flex items-start justify-between mb-2">
+              <p className="text-xs text-muted-foreground font-medium uppercase tracking-wide">
+                {label}
+              </p>
+              <Icon className={`w-4 h-4 ${tone}`} />
+            </div>
+            <p className="text-xl font-bold text-foreground">{value}</p>
+            {subtitle && <p className="text-xs text-muted-foreground mt-1">{subtitle}</p>}
+          </Card>
+        );
+      })}
     </div>
   );
 }
