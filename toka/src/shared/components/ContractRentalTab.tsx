@@ -543,7 +543,7 @@ function RecorrentesSection({
               <MoneyInput
                 withSymbol
                 placeholder="R$ 0,00"
-                value={form.estimated_amount || undefined}
+                value={typeof form.estimated_amount === 'number' ? form.estimated_amount : undefined}
                 onChange={(v) => setForm({ ...form, estimated_amount: v ?? 0 })}
                 className="w-full px-3 py-2 bg-card border border-border rounded-lg text-sm"
               />
