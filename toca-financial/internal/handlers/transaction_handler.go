@@ -45,6 +45,8 @@ type CreateTransactionRequest struct {
 	PaymentDate           *time.Time         `json:"payment_date,omitempty"`
 	PaymentMethod         string             `json:"payment_method,omitempty"`
 	Category              string             `json:"category,omitempty"`
+	PayerName             string             `json:"payer_name,omitempty"`
+	PayerKind             string             `json:"payer_kind,omitempty"`
 	Month                 string             `json:"month,omitempty"`
 	GrossValue            *float64           `json:"gross_value,omitempty"`
 	AdminFee              *float64           `json:"admin_fee,omitempty"`
@@ -62,6 +64,8 @@ type UpdateTransactionRequest struct {
 	PaymentDate           *time.Time         `json:"payment_date,omitempty"`
 	PaymentMethod         string             `json:"payment_method,omitempty"`
 	Category              string             `json:"category,omitempty"`
+	PayerName             string             `json:"payer_name,omitempty"`
+	PayerKind             string             `json:"payer_kind,omitempty"`
 	Month                 string             `json:"month,omitempty"`
 	GrossValue            *float64           `json:"gross_value,omitempty"`
 	AdminFee              *float64           `json:"admin_fee,omitempty"`
@@ -89,6 +93,8 @@ func (h *TransactionHandler) Create(c *gin.Context) {
 	t.PaymentDate = req.PaymentDate
 	t.PaymentMethod = req.PaymentMethod
 	t.Category = req.Category
+	t.PayerName = req.PayerName
+	t.PayerKind = req.PayerKind
 	t.Month = req.Month
 	t.GrossValue = req.GrossValue
 	t.AdminFee = req.AdminFee
@@ -180,6 +186,12 @@ func (h *TransactionHandler) Update(c *gin.Context) {
 	if req.Category != "" {
 		existing.Category = req.Category
 	}
+	if req.PayerName != "" {
+		existing.PayerName = req.PayerName
+	}
+	if req.PayerKind != "" {
+		existing.PayerKind = req.PayerKind
+	}
 	if req.Month != "" {
 		existing.Month = req.Month
 	}
@@ -194,6 +206,35 @@ func (h *TransactionHandler) Update(c *gin.Context) {
 	}
 
 	response.Success(c, "Transaction updated successfully", existing)
+}
+
+type SettleTransactionRequest struct {
+	PaymentDate   *time.Time `json:"payment_date,omitempty"`
+	PaymentMethod string     `json:"payment_method,omitempty"`
+}
+
+// Settle records a manual baixa (recebimento/pagamento) on a transaction:
+// transitions it to Pago with the given payment date/method.
+func (h *TransactionHandler) Settle(c *gin.Context) {
+	id := c.Param("id")
+	tenantID, err := context.GetTenantID(c.Request.Context())
+	if err != nil {
+		response.Forbidden(c, "tenant context required")
+		return
+	}
+
+	var req SettleTransactionRequest
+	if !validation.BindJSONOptional(c, &req) {
+		return
+	}
+
+	t, err := h.service.Settle(c.Request.Context(), id, tenantID, req.PaymentDate, req.PaymentMethod)
+	if err != nil {
+		response.InternalServerError(c, err.Error())
+		return
+	}
+
+	response.Success(c, "Transaction settled successfully", t)
 }
 
 func (h *TransactionHandler) Delete(c *gin.Context) {
