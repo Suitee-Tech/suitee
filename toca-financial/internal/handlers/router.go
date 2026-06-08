@@ -356,6 +356,7 @@ func SetupRouter(
 		transactions.GET("", auth.RequirePermission(permissionProvider, "finance:read"), txHandler.List)
 		transactions.GET("/:id", auth.RequirePermission(permissionProvider, "finance:read"), txHandler.GetByID)
 		transactions.PUT("/:id", auth.RequirePermission(permissionProvider, "finance:write"), txHandler.Update)
+		transactions.POST("/:id/settle", auth.RequirePermission(permissionProvider, "finance:write"), txHandler.Settle)
 		transactions.DELETE("/:id", auth.RequirePermission(permissionProvider, "finance:delete"), txHandler.Delete)
 	}
 

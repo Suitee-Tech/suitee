@@ -35,6 +35,8 @@ type Transaction struct {
 	PaymentDate           *time.Time `json:"payment_date,omitempty" bson:"payment_date,omitempty"`
 	PaymentMethod         string     `json:"payment_method,omitempty" bson:"payment_method,omitempty"`
 	Category              string     `json:"category,omitempty" bson:"category,omitempty"`
+	PayerName             string     `json:"payer_name,omitempty" bson:"payer_name,omitempty"`
+	PayerKind             string     `json:"payer_kind,omitempty" bson:"payer_kind,omitempty"`
 	Month                 string     `json:"month,omitempty" bson:"month,omitempty"`
 	GrossValue            *float64   `json:"gross_value,omitempty" bson:"gross_value,omitempty"`
 	AdminFee              *float64   `json:"admin_fee,omitempty" bson:"admin_fee,omitempty"`
@@ -60,6 +62,23 @@ func New(contractID string, txType Type, description string, value float64, date
 		CreatedAt:   now,
 		UpdatedAt:   now,
 	}
+}
+
+// MarkPaid records a manual baixa: the entry transitions to Pago with the
+// payment date and (optionally) the method used. Idempotent if already Pago.
+func (t *Transaction) MarkPaid(paymentDate time.Time, method string) {
+	if t.Status == StatusPago {
+		return
+	}
+	if paymentDate.IsZero() {
+		paymentDate = time.Now()
+	}
+	t.Status = StatusPago
+	t.PaymentDate = &paymentDate
+	if method != "" {
+		t.PaymentMethod = method
+	}
+	t.UpdatedAt = time.Now()
 }
 
 type Repository interface {
