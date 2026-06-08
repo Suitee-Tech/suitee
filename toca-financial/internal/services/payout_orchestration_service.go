@@ -122,13 +122,63 @@ func (s *PayoutOrchestrationService) OnContractSigned(ctx context.Context, in Co
 		"trigger":     "contract.signed",
 	}
 	order.SourceEventID = events.DeriveNotificationID("payout_order", p.TenantID, p.ContractID, string(payout_order.RecipientExternal), "", label)
-	if err := s.repo.Create(ctx, order); err != nil {
-		if errors.Is(err, payout_order.ErrPayoutOrderAlreadyExists) {
-			return nil
-		}
+	if err := s.repo.Create(ctx, order); err != nil && !errors.Is(err, payout_order.ErrPayoutOrderAlreadyExists) {
 		return fmt.Errorf("payout order persist failed: %w", err)
 	}
+
+	// Provision one royalty_settlement payout per franchise royalty recorded
+	// for this deal by the cross-company step (which runs before this in the
+	// chain). Best-effort: a royalty failure does not abort the commission
+	// payout above.
+	s.provisionRoyaltiesAtSigning(ctx, in)
 	return nil
+}
+
+// provisionRoyaltiesAtSigning emits one royalty_settlement payout per
+// partner_royalty recorded for the deal, using the one-time accrued amount
+// (base * pct). Idempotent by SourceEventID. No-op when the royalty lookup is
+// not wired or there are no royalties. Using the accrued amount (not a per-
+// charge slice) keeps the royalty a single correct obligation, settleable via
+// the payout rails and visible in the inbox's royalty bucket.
+func (s *PayoutOrchestrationService) provisionRoyaltiesAtSigning(ctx context.Context, in ContractFinancialsInput) {
+	p := in.Payload
+	if s.partnerRoyaltyRepo == nil || p == nil || p.DealID == "" {
+		return
+	}
+	royalties, err := s.partnerRoyaltyRepo.ListByDealID(ctx, p.DealID)
+	if err != nil {
+		logger.FromContext(ctx).Warn("payout: royalty lookup failed", "error", err, "deal_id", p.DealID)
+		return
+	}
+	for _, r := range royalties {
+		payee := asString(r["payee_tenant"])
+		amount := asFloat(r["amount"])
+		if payee == "" || amount <= 0 {
+			continue
+		}
+		cents := int64(math.Round(amount * 100))
+		if cents <= 0 {
+			continue
+		}
+		label := fmt.Sprintf("Royalty %s", payee)
+		order, err := payout_order.New(p.TenantID, payout_order.SourceRoyaltySettlement, asString(r["id"]), payout_order.RecipientRoyaltyPayee, payee, label, cents, "system")
+		if err != nil {
+			continue
+		}
+		order.ContractID = p.ContractID
+		order.SourceRef = map[string]any{
+			"deal_id":    p.DealID,
+			"percentage": asFloat(r["percentage"]),
+			"trigger":    "contract.signed",
+		}
+		order.SourceEventID = events.DeriveNotificationID("payout_order", p.TenantID, p.ContractID, string(payout_order.RecipientRoyaltyPayee), payee, label)
+		if err := s.repo.Create(ctx, order); err != nil {
+			if errors.Is(err, payout_order.ErrPayoutOrderAlreadyExists) {
+				continue
+			}
+			logger.FromContext(ctx).Warn("payout: royalty order persist failed", "error", err, "deal_id", p.DealID, "payee", payee)
+		}
+	}
 }
 
 // RecomputeForCharge cancels every non-terminal payout currently linked to
@@ -225,31 +275,12 @@ func (s *PayoutOrchestrationService) computeSplits(ctx context.Context, c *charg
 		}
 	}
 
-	// Leg 2: royalty splits from partner_royalty ledger.
-	if s.partnerRoyaltyRepo != nil && c.DealID != "" {
-		royalties, err := s.partnerRoyaltyRepo.ListByDealID(ctx, c.DealID)
-		if err != nil {
-			logger.FromContext(ctx).Warn("payout: royalty lookup failed", "error", err, "deal_id", c.DealID)
-		}
-		for _, r := range royalties {
-			pct := asFloat(r["percentage"])
-			payee := asString(r["payee_tenant"])
-			if pct <= 0 || payee == "" {
-				continue
-			}
-			amount := int64(math.Round(float64(paidCents) * pct / 100.0))
-			if amount <= 0 {
-				continue
-			}
-			out = append(out, splitLine{
-				RecipientType:  payout_order.RecipientRoyaltyPayee,
-				RecipientID:    payee,
-				RecipientLabel: fmt.Sprintf("Royalty %s", payee),
-				Percentage:     pct,
-				AmountCents:    amount,
-			})
-		}
-	}
+	// Royalties are intentionally NOT split per-charge here. A franchise
+	// royalty is a one-time obligation provisioned at contract.signed by
+	// provisionRoyaltiesAtSigning as a royalty_settlement payout with the
+	// accrued amount (base * pct). Slicing pct of every paid charge would both
+	// double-count and use the wrong base, so the charge path emits only the
+	// broker commission line above.
 	return out, nil
 }
 
