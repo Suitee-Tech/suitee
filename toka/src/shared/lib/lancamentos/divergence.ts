@@ -25,6 +25,9 @@ export function computeDivergence(lancamento: Lancamento): DivergenceInfo | null
       return computeTransferDivergence(lancamento);
     case "royalty":
       return computeRoyaltyDivergence(lancamento);
+    case "transaction":
+      // Manual journal entries have no derived expectation to reconcile.
+      return null;
   }
 }
 

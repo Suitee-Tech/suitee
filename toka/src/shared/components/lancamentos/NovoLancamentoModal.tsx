@@ -1,8 +1,8 @@
-import { Briefcase, DollarSign, Home } from "lucide-react";
+import { ArrowDownCircle, ArrowUpCircle, Briefcase, DollarSign, Home } from "lucide-react";
 
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "../../ui/dialog";
 
-export type NovoLancamentoKind = "charge" | "commission" | "transfer";
+export type NovoLancamentoKind = "charge" | "commission" | "transfer" | "entrada" | "saida";
 
 interface NovoLancamentoModalProps {
   onClose: () => void;
@@ -13,6 +13,8 @@ const CHOICES: { kind: NovoLancamentoKind; label: string; description: string; i
   { kind: "charge", label: "Cobrança", description: "Cobrança manual vinculada a um contrato.", icon: DollarSign },
   { kind: "commission", label: "Comissão", description: "Splits de comissão para um negócio.", icon: Briefcase },
   { kind: "transfer", label: "Repasse", description: "Repasse ao proprietário (aluguel − deduções).", icon: Home },
+  { kind: "entrada", label: "Entrada (caixa)", description: "Recebimento avulso fora de contrato.", icon: ArrowDownCircle },
+  { kind: "saida", label: "Saída (caixa)", description: "Despesa avulsa (ex.: conta do escritório).", icon: ArrowUpCircle },
 ];
 
 export function NovoLancamentoModal({ onClose, onSelect }: NovoLancamentoModalProps) {
