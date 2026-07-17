@@ -3,6 +3,7 @@
 /*/server
 /*/main
 /*/bin/
+bin/
 gateway/gateway
 toca-*/toca-*
 !**/cmd/server
@@ -14,10 +15,22 @@ go.work.sum
 *.test
 *.out
 *.coverprofile
+*.prof
+*.pprof
 coverage.txt
 profile.out
 __debug_bin
 debug
+
+# Binarios e bibliotecas compiladas
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+*.a
+*.o
+*.obj
 
 # ====== Node / Frontend (toka) ======
 node_modules/
@@ -34,6 +47,7 @@ dist/
 dist-ssr/
 coverage/
 .nyc_output/
+*.lcov
 *.tgz
 *.local
 npm-debug.log*
@@ -51,22 +65,61 @@ blob-report/
 __pycache__/
 *.pyc
 *.pyo
+*.pyd
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.tox/
+.nox/
+.coverage
+.coverage.*
+htmlcov/
+.python-version
 .venv/
 venv/
+
+# ====== Graphify (cache local reproduzivel) ======
+graphify-out/cache/
+graphify-out/.graphify_python
+graphify-out/.graphify_root
 
 # ====== Environment & Secrets ======
 .env
 .env.local
-.env.*.local
+.env.*
 *.env
+*.env.*
+!.env.example
+!.env.sample
+!.env.template
+!**/.env.example
+!**/.env.sample
+!**/.env.template
 *.pem
 *.key
+*.crt
+*.cer
+*.der
 *.p12
+*.pfx
 *.jks
 *.keystore
+*.kdbx
+secrets.yml
 secrets.yaml
 secrets.json
+credentials.json
+credentials.*.json
+service-account*.json
+service_account*.json
+firebase-adminsdk*.json
+google-credentials*.json
+oauth-client*.json
 *.secret
+.npmrc
+.pypirc
+.netrc
+.htpasswd
 id_rsa
 id_dsa
 id_ecdsa
@@ -75,9 +128,30 @@ id_ed25519
 *_dsa
 *_ecdsa
 *_ed25519
+kubeconfig
+kubeconfig.*
+
+# ====== Bancos, dumps e dados locais ======
+*.db
+*.db-*
+*.sqlite
+*.sqlite3
+*.sqlite-*
+*.dump
+*.dmp
+*.sql.gz
+*.sql.zip
+*.backup
+*.bak
+*.orig
+*.rej
+/data/
+/tmp/
+/temp/
 
 # ====== Docker ======
 docker-compose.override.yml
+docker-compose.*.override.yml
 
 # ====== IDE / Editors ======
 .vscode/*
@@ -88,6 +162,8 @@ docker-compose.override.yml
 .idea/
 *.swp
 *.swo
+*.tmp
+*.temp
 *~
 
 # ====== OS ======
@@ -102,6 +178,8 @@ ehthumbs.db
 # ====== Logs ======
 *.log
 logs/
+*.pid
+*.pid.lock
 
 # ====== Terraform (se usado) ======
 /terraform/.terraform/
@@ -109,6 +187,12 @@ logs/
 /terraform/*.tfstate.*
 /terraform/*.tfplan
 /terraform/.terraform.lock.hcl
+
+# ====== Ferramentas de infraestrutura ======
+.serverless/
+.aws-sam/
+.pulumi/
+.wrangler/
 
 # ====== Claude / agents scratch ======
 .claude/
@@ -118,6 +202,9 @@ resend_mcp.yaml
 test_mongo.go
 jwt_gen.go
 test_login.go
+
+# Configuracao local do Codex; o grafo compartilhavel fica em graphify-out/.
+.codex/
 
 supabase/*
 !supabase/migrations/

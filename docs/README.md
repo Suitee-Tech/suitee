@@ -6,6 +6,14 @@ Bem-vindo à central de documentação do projeto **Suitee**. Aqui você encontr
 
 ## 🗺️ Índice de Conteúdos
 
+### Estado atual e prioridades
+
+- **[Diagnóstico técnico consolidado](./ANALISE_DIAGNOSTICO.md)**: estado verificado por Graphify, código, configuração e testes em 17/07/2026.
+- **[TODO consolidado](./TODO.md)**: backlog canônico P0/P1/P2 e critérios de conclusão.
+- **[Grafo de conhecimento](../graphify-out/README.md)**: consultas estruturais para IA e esquema navegável do monorepo.
+
+> Documentos em `architecture/plans/` são propostas/RFCs. Documentos em `features/e2e/` são snapshots de auditorias e podem conter itens já corrigidos. Para estado atual, prevalecem o diagnóstico, o TODO e o código testado.
+
 ### 🏗️ Arquitetura
 Esta seção descreve como a plataforma foi desenhada, as escolhas tecnológicas e as interações entre os componentes.
 

@@ -1,5 +1,7 @@
 # Microsserviços — Papéis e Relacionamentos
 
+**Revisado em 17/07/2026.** O mapa representa implementação observada; planos futuros ficam em `architecture/plans/` e no [TODO consolidado](../TODO.md).
+
 Este documento descreve cada microsserviço do monorepo Suitee, seu papel na arquitetura e como ele se relaciona com os demais via HTTP (Gateway e clients internos) e eventos (RabbitMQ).
 
 👉 Documentação detalhada por serviço: [services/README.md](./services/README.md)
@@ -9,8 +11,13 @@ Este documento descreve cada microsserviço do monorepo Suitee, seu papel na arq
 - **HTTP público**: Frontend → `toca-gateway` → serviço (rota `/api/v1/*`).
 - **HTTP interno**: serviço → serviço via clients tipados em `pkg/clients` (quando é necessário resposta síncrona).
 - **Eventos**: serviço publica/consome via RabbitMQ (`pkg/events/contracts`).
+- **Confiabilidade de eventos**: outbox transacional, deduplicação por consumidor, retry/backoff e DLQ ficam em `pkg/events`.
 - **Dados**: Postgres (frequentemente Supabase Postgres) com schemas por domínio e RLS (tenant-scoped) quando aplicável.
 - **Auth**: tokens JWT validados via JWKS do Supabase Auth (`SUPABASE_JWKS_URL`).
+
+## Serviço interno de OCR
+
+`toca-ocr` não recebe rota pública no Gateway. Ele expõe `:5001` apenas na rede Docker e é chamado pelo `toca-ai` via `OCR_SERVICE_URL`. A imagem usa FastAPI/Docling e cache de modelos. O serviço existe no Compose local, mas sua inclusão no build/deploy de produção está pendente ([P0-02](../TODO.md)).
 
 ## Mapa rápido (porta + rotas no gateway)
 
@@ -142,5 +149,5 @@ Fonte: mapeamento de handlers do gateway em `gateway/internal/handlers/*.go`.
 
 ## Referências
 
-- Diagramas: [arch.mermaid](file:///Users/macbookair/toca/docs/architecture/diagrams/arch.mermaid) e [arch-simpl.mermaid](file:///Users/macbookair/toca/docs/architecture/diagrams/arch-simpl.mermaid)
-- Mapa de eventos: [integracao-eventos.md](file:///Users/macbookair/toca/docs/architecture/integracao-eventos.md)
+- Diagramas: [arch.mermaid](./diagrams/arch.mermaid) e [arch-simpl.mermaid](./diagrams/arch-simpl.mermaid)
+- Mapa de eventos: [integracao-eventos.md](./integracao-eventos.md)
