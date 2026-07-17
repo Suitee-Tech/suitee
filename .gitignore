@@ -1,6 +1,10 @@
 # ====== Go ======
 /server
 /*/server
+/*/main
+/*/bin/
+gateway/gateway
+toca-*/toca-*
 !**/cmd/server
 !**/cmd/server/**
 scripts/seed-mock-data/seed-mock-data
