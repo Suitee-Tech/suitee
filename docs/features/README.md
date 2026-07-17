@@ -1,5 +1,7 @@
 # Documentação de Features (BDD/Gherkin) — Suitee
 
+> **Natureza:** especificação comportamental e cobertura documental, não prova automática de implementação. A situação técnica atual está no [diagnóstico](../ANALISE_DIAGNOSTICO.md); gaps ativos ficam no [TODO](../TODO.md).
+
 Este diretório reúne a documentação comportamental da plataforma escrita em
 [Gherkin](https://cucumber.io/docs/gherkin/) (PT-BR). O objetivo é descrever, do
 ponto de vista da experiência entregue no frontend, **todas as funcionalidades

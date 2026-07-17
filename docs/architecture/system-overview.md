@@ -1,5 +1,7 @@
 # Documentação de Arquitetura da Suitee Platform
 
+**Estado verificado em 17/07/2026.** Fontes autoritativas: `docker-compose.yml`, `docker-compose.prod.yml`, rotas dos serviços, contratos em `pkg/events/contracts` e [diagnóstico consolidado](../ANALISE_DIAGNOSTICO.md).
+
 Esta documentação descreve a arquitetura atualizada da plataforma **Suitee**, um SaaS B2B voltado para a gestão imobiliária end-to-end (CRM, Vendas, Locação, Financeiro e Portal do Cliente).
 
 ## 1. Visão Geral do Sistema
@@ -54,6 +56,7 @@ O ecossistema backend é fragmentado em serviços especialistas e um Gateway, di
 | **toca-mcp** | `:8090` | Model Context Protocol (Integrações com IA, automações e agentes). |
 | **toca-ai** | `:8092` | Serviço de IA (LLM, contextos, automações) conectado ao MCP e ao Gateway. |
 | **toca-signature** | `:8093` | Assinatura digital (integração Clicksign) e geração de PDF (Gotenberg). |
+| **toca-ocr** | `:5001` (somente rede interna) | Extração de PDF/imagem via FastAPI + Docling, consumida sob demanda pelo `toca-ai`. Ainda precisa ser incluída no Compose/workflow de produção. |
 
 ---
 
@@ -68,6 +71,8 @@ O ecossistema backend é fragmentado em serviços especialistas e um Gateway, di
 ### 4.2. Comunicação Assíncrona (Eventos)
 - Quando um serviço precisa notificar outro sem travar a requisição, ele publica um evento no **RabbitMQ**.
   - *Exemplo:* quando um "Contrato é Assinado" no `toca-deal` (orquestrador), ele publica `contract.signed`. O `toca-financial` consome para gerar cobranças e o `toca-comm` consome para notificar o cliente.
+
+O barramento compartilhado implementa outbox transacional, retry/backoff, deduplicação por consumidor e DLQ com rotas administrativas. O catálogo detalhado está em [Integração por eventos](./integracao-eventos.md).
 
 ### 4.3. Upload de Arquivos (Storage)
 - O upload de imagens, avatares e PDFs vai do Frontend (Multipart/Form-Data) pelo Gateway até o serviço de destino (Ex: `toca-auth` para avatares, `toca-deal` para documentos).
@@ -99,9 +104,16 @@ Para uma análise atualizada das projeções cross-service, invariantes implíci
 
 👉 **[Auditoria de Consistência e Confiabilidade](./data-consistency-audit.md)**
 
+## 8. Estado operacional conhecido
+
+- Compose local válido com 24 serviços/infra, incluindo Postgres opcional, Redis, RabbitMQ, MinIO, imgproxy, Gotenberg, Jaeger, Prometheus, Loki, Promtail e Grafana.
+- Compose de produção usa Traefik e imagens GHCR; `toca-ocr` ainda não está incluído nesse caminho.
+- CI de PR valida Go, frontend, RLS e smoke; cobertura bloqueante e Playwright no CI permanecem no [TODO](../TODO.md).
+- O frontend é code-split, mas o build atual ainda alerta para chunks grandes, especialmente editor e bundle principal.
+
 ---
 
-## 8. Diretrizes para Novos Desenvolvimentos
+## 9. Diretrizes para Novos Desenvolvimentos
 
 - **Frontend:** Ao criar novos componentes visuais, sempre use o `button.tsx` e padrões Shadcn. As cores primárias (`bg-primary`, `text-primary-600`) são processadas em runtime pelo `ThemeContext.tsx` para se adaptar ao Whitelabel do tenant atual. Não injete "cores fixas" (ex: `bg-green-600`) se o elemento for parte do Whitelabel.
 - **Backend (Novas Rotas):** 
