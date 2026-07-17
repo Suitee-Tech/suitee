@@ -38,6 +38,23 @@ A documentação detalhada foi dividida por tópicos para facilitar a navegaçã
 
 👉 **[Acesse o Índice da Documentação](./docs/README.md)**
 
+### Grafo de conhecimento para IA
+
+O projeto inclui uma integração local com o [Graphify](https://github.com/Graphify-Labs/graphify). O grafo conecta código Go/TypeScript, manifests e migrações SQL para fornecer contexto estrutural mais preciso aos assistentes de IA.
+
+- [Guia e consultas principais](./graphify-out/README.md)
+- [Relatório do grafo](./graphify-out/GRAPH_REPORT.md)
+- [Esquema navegável por arquivos e símbolos](./graphify-out/GRAPH_TREE.html)
+
+Para instalar ou atualizar localmente:
+
+```bash
+python3 -m venv .venv
+.venv/bin/pip install 'graphifyy[sql]'
+.venv/bin/graphify install --project --platform codex
+.venv/bin/graphify update .
+```
+
 ### Tópicos Rápidos:
 - 🏗️ **[Arquitetura do Sistema](./docs/architecture/system-overview.md)**
 - 💻 **[Guia de Desenvolvimento e Testes](./docs/development/testing.md)**
