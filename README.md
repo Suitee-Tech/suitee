@@ -28,6 +28,10 @@ O backend é orquestrado via Docker Compose, dividido por domínios de negócio:
 | **Ops Service** | `:8087` | Operações, Vistorias e Manutenções. |
 | **Calendar Service** | `:8088` | Agendamentos e Calendários. |
 | **Portal Service** | `:8089` | Integrações com portais externos. |
+| **MCP Service** | `:8090` | Ferramentas e contexto para automações/IA. |
+| **AI Service** | `:8092` | Chat, prompts, tool calls e extração de documentos. |
+| **Signature Service** | `:8093` | Clicksign, envelopes e geração de PDFs. |
+| **OCR Service** | `:5001` interno | FastAPI/Docling para extração de PDF e imagem. |
 | **Frontend (Toka)** | `:5173` | Aplicação web SPA em React. |
 
 *(Nota: Consulte o `docker-compose.yml` para as portas exatas e serviços ativos).*
@@ -56,6 +60,8 @@ python3 -m venv .venv
 ```
 
 ### Tópicos Rápidos:
+- 🩺 **[Diagnóstico Técnico Atual](./docs/ANALISE_DIAGNOSTICO.md)**
+- ✅ **[TODO Consolidado e Priorizado](./docs/TODO.md)**
 - 🏗️ **[Arquitetura do Sistema](./docs/architecture/system-overview.md)**
 - 💻 **[Guia de Desenvolvimento e Testes](./docs/development/testing.md)**
 - 🚀 **[Guia de Deploy (Hostinger)](./docs/deployment/hostinger.md)**
@@ -96,13 +102,9 @@ make stop
 make clean
 ```
 
-## 🧪 Experimental
+## 🧠 Serviços de IA e documentos
 
-O serviço `toca-mcp` é experimental e não sobe por padrão no `docker-compose.yml`.
-
-```bash
-docker compose --profile experimental up -d toca-mcp
-```
+O Compose principal inclui `toca-mcp`, `toca-ai` e `toca-ocr`. O OCR é interno à rede Docker e é acessado sob demanda pelo serviço de IA. Esses serviços exigem as variáveis descritas em `.env.example`; a cadeia de build/deploy de produção do OCR ainda está rastreada no [TODO P0-02](./docs/TODO.md).
 
 ### 3. Rodando o Frontend (Toka)
 
