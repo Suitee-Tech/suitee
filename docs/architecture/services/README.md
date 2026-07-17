@@ -17,3 +17,4 @@
 - [toca-signature](./toca-signature/README.md)
 - [toca-ai](./toca-ai/README.md)
 - [toca-mcp](./toca-mcp/README.md)
+- `toca-ocr` — serviço interno FastAPI/Docling em `:5001`, consumido pelo `toca-ai`; documentação em [`toca-ocr/README.md`](../../../toca-ocr/README.md). A integração de produção está pendente no [TODO P0-02](../../TODO.md).

@@ -1,5 +1,7 @@
 # Validação E2E — Resumo Consolidado
 
+> **Snapshot histórico.** As contagens e gaps abaixo refletem a auditoria original e não foram todos recalculados após implementações posteriores. Em 17/07/2026 já existem, entre outros, LGPD export/delete, aceite/rejeição de lead, matching de imóveis, CORS WebSocket restrito, SMS/WhatsApp reais, visibilidade de comentários e `ticket.assigned`. Use [Diagnóstico](../../ANALISE_DIAGNOSTICO.md) e [TODO consolidado](../../TODO.md) como estado canônico até a revalidação P1-07.
+
 Data: 2026-05-28
 Versão: 1.9 — atualizado com o estado atual
 

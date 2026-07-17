@@ -2,6 +2,8 @@
 
 Este diretório contém o índice estrutural do monorepo gerado com Graphify. A extração é local e determinística: código, manifests e SQL são analisados via AST, sem enviar o código a um modelo externo.
 
+O benchmark atual estima **30,7× menos tokens por consulta** do que carregar o corpus completo.
+
 ## Artefatos principais
 
 - [`graph.json`](./graph.json): fonte consultável por IA, com nós, relações, origem e confiança.
@@ -9,7 +11,7 @@ Este diretório contém o índice estrutural do monorepo gerado com Graphify. A 
 - [`GRAPH_REPORT.md`](./GRAPH_REPORT.md): visão ampla, hubs, comunidades e conexões relevantes.
 - [`manifest.json`](./manifest.json): inventário usado para atualização incremental.
 
-O grafo atual possui **14.025 nós**, **34.901 relações** e **717 comunidades**. Das relações, 84% foram extraídas diretamente e 16% foram inferidas pelo resolvedor estrutural.
+O grafo atualizado em 17/07/2026 possui **15.917 nós**, **36.808 relações** e **850 comunidades**. Consulte `GRAPH_REPORT.md` para a distribuição atual de confiança das relações.
 
 ## Esquema principal
 
