@@ -21,7 +21,7 @@ baked into a code change.
 
 **What the code already assumes.**
 
-* `DocumentService.Upload` (see `toca-deal/internal/service/document_service.go`)
+* `DocumentService.Upload` (see `toca-deal/internal/services/document_service.go`)
   is the single funnel for any byte stream that lands in
   `toca-documents` — webhook subscribers (Clicksign signed PDFs),
   operator-facing handlers, the portal upload route all route through

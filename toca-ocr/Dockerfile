@@ -27,6 +27,6 @@ EXPOSE 5001
 
 # Healthcheck via httpx (já é dependência) — evita exigir curl na imagem slim.
 HEALTHCHECK --interval=15s --timeout=10s --retries=5 --start-period=120s \
-    CMD python -c "import httpx,sys; sys.exit(0 if httpx.get('http://localhost:5001/health', timeout=5).status_code==200 else 1)"
+    CMD python -c "import httpx,sys; sys.exit(0 if httpx.get('http://127.0.0.1:5001/ready', timeout=5).status_code==200 else 1)"
 
 CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "5001"]

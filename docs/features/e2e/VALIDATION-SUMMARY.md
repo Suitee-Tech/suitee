@@ -1,42 +1,62 @@
 # Validação E2E — Resumo Consolidado
 
-> **Snapshot histórico.** As contagens e gaps abaixo refletem a auditoria original e não foram todos recalculados após implementações posteriores. Em 17/07/2026 já existem, entre outros, LGPD export/delete, aceite/rejeição de lead, matching de imóveis, CORS WebSocket restrito, SMS/WhatsApp reais, visibilidade de comentários e `ticket.assigned`. Use [Diagnóstico](../../ANALISE_DIAGNOSTICO.md) e [TODO consolidado](../../TODO.md) como estado canônico até a revalidação P1-07.
+Data da revalidação: 2026-07-17
+Versão: 2.1 — dez jornadas revalidadas com evidência de grafo, código e testes
 
-Data: 2026-05-28
-Versão: 1.9 — atualizado com o estado atual
-
-> **Atualização v1.9**: Jornada 08 (Portal Proprietário) teve evolução significativa: portal agora cobre repasses (UI + endpoints + recibo), demonstrativo mensal e informe anual, com guard por `account_id`.
-
-> **Atualização v1.8**: Auditoria das Jornadas 09 (Multi-tenant) e 10 (Auditoria + LGPD) completa. **Cobertura total: 10/10 jornadas (100%)**. J09 é a jornada **mais madura** (~85% — RLS robusto + defesa em profundidade). J10 tem **infraestrutura excelente** (`pkg/audit`, `pkg/pii`, `pkg/gdpr`, audit.events particionado + RLS) **mas cobertura operacional fraca** (audit.Record() ausente em CRM/Ops/Auth) **e risco LGPD legal alto** (endpoints de direito de acesso/esquecimento não expostos).
-
-> **Atualização v1.6**: Auditoria da Jornada 08 (Portal Proprietário) identificou **risco crítico de privacy/LGPD**: transfers (repasses) não isolados por `account_id` — owner A do mesmo tenant pode baixar comprovante de owner B. Sprint 0 ampliado para incluir essa correção.
-
-> **Atualização v1.4**: A auditoria da Jornada 06 corrigiu um gap reportado anteriormente em [VALIDATION-01](./VALIDATION-01-captacao-a-locacao.md) A6 — os eventos WS de ticket **são publicados** pelo backend (`ticket.created`, `ticket.status_changed`, `ticket.comment_added`); a divergência é apenas de naming entre BDD (`ticket_update`/`ticket_comment`) e backend. Frontend consome corretamente via `useWsSubscription`. Item removido dos gaps críticos abaixo e movido para 🟢 (padronizar naming).
-
-Este documento consolida os achados das auditorias de implementação por jornada E2E,
-oferecendo uma visão executiva dos gaps cross-stack (frontend React + backend Go +
-schema DB + integrações externas) e um roadmap unificado de correção.
+Este documento separa a auditoria histórica da revalidação atual. As contagens atuais
+representam lacunas **residuais**; uma implementação parcial continua contada na
+severidade original. Não se inferiu sucesso apenas pela existência de modelo, rota ou
+evento: o estado exige ligação observável entre as camadas ou teste focado compatível.
 
 ## Status por jornada
 
 | Jornada | Status | VALIDATION | Gaps 🔴 | Gaps 🟡 | Gaps 🟢 |
 |---|---|---|---:|---:|---:|
-| 01 — Captação → Locação operacional | ✅ Auditada | [VALIDATION-01](./VALIDATION-01-captacao-a-locacao.md) | 7 | 8 | 4 |
-| 02 — Compra e Venda completa | ✅ Auditada | [VALIDATION-02](./VALIDATION-02-compra-venda.md) | 11 | 10 | 1 |
-| 03 — Lead → Qualificação → Roleta | ✅ Auditada | [VALIDATION-03](./VALIDATION-03-roleta.md) | 7 | 7 | 2 |
-| 04 — Vistoria → Saída → Distrato | ✅ Auditada | [VALIDATION-04](./VALIDATION-04-vistoria-encerramento.md) | 9 | 8 | 4 |
-| 05 — Inadimplência → Judicial | ✅ Auditada | [VALIDATION-05](./VALIDATION-05-inadimplencia.md) | 8 | 8 | 1 |
-| 06 — Comunicação cross-canal | ✅ Auditada | [VALIDATION-06](./VALIDATION-06-cross-canal.md) | 5 | 5 | 3 |
-| 07 — Portal cliente completo | ✅ Auditada | [VALIDATION-07](./VALIDATION-07-portal-cliente.md) | 1 | 9 | 2 |
-| 08 — Portal proprietário | ✅ Auditada | [VALIDATION-08](./VALIDATION-08-portal-proprietario.md) | 11 | 5 | 2 |
-| 09 — Multi-tenant workspaces | ✅ Auditada | [VALIDATION-09](./VALIDATION-09-multi-tenant.md) | 1 | 8 | 3 |
-| 10 — Auditoria E2E + LGPD | ✅ Auditada | [VALIDATION-10](./VALIDATION-10-auditoria-lgpd.md) | 12 | 12 | 3 |
+| 01 — Captação → Locação operacional | ⚠️ Revalidada | [VALIDATION-01](./VALIDATION-01-captacao-a-locacao.md) | 2 | 4 | 3 |
+| 02 — Compra e Venda completa | ⚠️ Revalidada | [VALIDATION-02](./VALIDATION-02-compra-venda.md) | 6 | 7 | 0 |
+| 03 — Lead → Qualificação → Roleta | ⚠️ Revalidada | [VALIDATION-03](./VALIDATION-03-roleta.md) | 0 | 5 | 1 |
+| 04 — Vistoria → Saída → Distrato | ⚠️ Revalidada | [VALIDATION-04](./VALIDATION-04-vistoria-encerramento.md) | 4 | 5 | 3 |
+| 05 — Inadimplência → Judicial | ⚠️ Revalidada | [VALIDATION-05](./VALIDATION-05-inadimplencia.md) | 1 | 6 | 1 |
+| 06 — Comunicação cross-canal | ⚠️ Revalidada | [VALIDATION-06](./VALIDATION-06-cross-canal.md) | 3 | 4 | 3 |
+| 07 — Portal cliente completo | ⚠️ Revalidada | [VALIDATION-07](./VALIDATION-07-portal-cliente.md) | 0 | 8 | 2 |
+| 08 — Portal proprietário | ⚠️ Revalidada | [VALIDATION-08](./VALIDATION-08-portal-proprietario.md) | 2 | 5 | 1 |
+| 09 — Multi-tenant workspaces | ⚠️ Revalidada | [VALIDATION-09](./VALIDATION-09-multi-tenant.md) | 0 | 7 | 3 |
+| 10 — Auditoria E2E + LGPD | ⚠️ Revalidada | [VALIDATION-10](./VALIDATION-10-auditoria-lgpd.md) | 5 | 10 | 2 |
 
-**Cobertura de auditoria**: 10/10 jornadas (100%) — **72 gaps 🔴 críticos** identificados.
+**Cobertura:** revalidação atual **10/10 (100%)**, com **23 🔴, 61 🟡 e
+19 🟢 residuais**. Esses números medem lacunas ainda existentes; não somam os itens
+históricos já implementados.
+
+### Leitura executiva atual
+
+- Compra e venda ganhou matching, contraproposta, policy de aprovação por tenant e
+  comissão SALE; NFS-e municipal, DIMOB de venda e repasse líquido ainda bloqueiam o E2E.
+- Cobrança possui canais Meta/Zenvia, lock, garantia e judicialização; seguradora real,
+  consistência de status e retorno do imóvel permanecem pendentes.
+- Portais têm origem WebSocket restrita, finanças e banking; faltam hardening de OTP,
+  KPIs do investidor, notificação de repasse e solicitação de encerramento pelo cliente.
+- Auditoria/LGPD evoluiu no backend, mas a página global não consome o endpoint e os
+  direitos de acesso/exclusão ainda não atravessam todos os serviços.
+- Captação/locação fechou portais, conversão, gates do deal e realtime; formulário
+  público tenant, webhook PIX e auditoria uniforme ainda faltam.
+- Roleta agora conclui o caminho aceitar/rejeitar/primeiro contato/desqualificar; o
+  modelo de SLA, seus KPIs e a validação de qualificação ainda precisam convergir.
+- Vistoria possui checklist, fotos, diff e multa; o pedido de encerramento no portal e
+  a cadeia automática de laudo/distrato/Clicksign permanecem abertos.
+- Comunicação tem atribuição realtime, visibilidade no backend e idempotência no
+  portal; faltam notas internas no admin, todos os tipos no sino e canal por ticket.
+- Multi-tenant possui troca de empresa e banco de serviço fail-closed; cache,
+  convenção de storage, auditoria before/after e métricas ainda exigem hardening.
+
+> **P1-07 está concluído no escopo de auditoria:** as dez jornadas foram
+> revalidadas e seus gaps residuais foram registrados. Isso não significa que os
+> **23/61/19 gaps funcionais** estejam implementados ou encerrados.
 
 ---
 
-## Top 15 gaps críticos cross-jornadas
+## Inventário histórico (auditoria de maio de 2026 — não usar como backlog atual)
+
+### Top gaps críticos registrados na auditoria inicial
 
 Ordenados por impacto e dependência:
 

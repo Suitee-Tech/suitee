@@ -1,7 +1,7 @@
 # Validação — Jornada 07 (Portal Cliente Completo)
 
-Data: 2026-05-18
-Versão: 1.0 (auditoria inicial)
+Data da revalidação: 2026-07-17
+Versão: 2.0 (revalidação por grafo, código e testes)
 
 Documento de auditoria comparando o BDD esperado em
 [07-portal-cliente-completo.feature](./07-portal-cliente-completo.feature) com a
@@ -12,7 +12,42 @@ invite, profile) e **backend toca-deal/toca-financial** (endpoints `/client-port
 > [VALIDATION-02](./VALIDATION-02-compra-venda.md), [VALIDATION-05](./VALIDATION-05-inadimplencia.md)) não são repetidos.
 > Esta auditoria foca nos pontos NOVOS da Jornada 07.
 
-## Resumo executivo
+## Revalidação de 17/07/2026 — estado autoritativo
+
+**Status atual: ✅⚠️ caminho feliz funcional por email, com hardening pendente.** A
+origem do WebSocket agora é validada por allowlist e o perfil tem validação parcial e
+audit. Permanecem lacunas de rate limit específico, vínculo explícito da chave de
+assinatura ao account, consistência do OTP e fluxo de troca de email. OTP por WhatsApp
+continua explicitamente não implementado no consumidor de eventos de auth.
+
+**Contagem residual do inventário abaixo:** **0 🔴**, **8 🟡** e **2 🟢**.
+A1 e M3 foram encerradas; M2 e M5 evoluíram parcialmente e continuam contadas.
+
+**IDs residuais:** M1, M2 (parcial), M4, M5 (parcial), M6, M7, M8, M9;
+B1 e B2. Não há gap alto residual.
+
+| Capacidade revalidada | Estado em 17/07/2026 | Evidência atual |
+|---|---|---|
+| Origem do WebSocket | ✅ | `CheckOrigin` usa allowlist configurada e testes cobrem origem permitida e bloqueada |
+| Atualização de perfil | ✅⚠️ | Nome/sobrenome são validados e sanitizados, e `user.profile_updated` é auditado; telefone e troca de email ainda não cumprem todo o BDD |
+| Rate limit de auth/OTP | ⚠️ | Há limite global por IP no auth e no gateway, sem quota por contato nem bloqueio após tentativas OTP inválidas |
+| Rate limit do portal | ⚠️ | Endpoints recebem o limite geral do gateway, não throttles específicos para upload, ticket e mensagem |
+| Chave Clicksign | ⚠️ | A busca deriva o signer por email, mas não há guarda explícita `mySigner.AccountID == callerAccountID` antes de devolver `RequestSignatureKey` |
+| Código OTP | ⚠️ | Backend aceita 6–8 dígitos enquanto o BDD e a UI descrevem 8 |
+| Dashboard de proposta | ⚠️ | A ação primária muda para “Ver proposta”, porém o lembrete “Proposta disponível para análise” não existe |
+| Convite e mensagens | ⚠️ | Frontend traduz erros, mas o backend ainda devolve mensagens cruas/inglesas; texto do envio OTP diverge do BDD |
+
+### Evidência executável
+
+- `GOWORK=off go test ./internal/service ./internal/api/v1/handlers ./internal/domain/preferences ./internal/domain/user` em `toca-auth`: passou.
+- `GOWORK=off go test ./internal/service ./internal/api/v1/handlers` em `toca-comm`: passou.
+- Testes frontend focados em portal/PII/repasse: **38 testes passaram**.
+
+> As seções seguintes preservam o inventário da auditoria inicial para rastreabilidade.
+> Os estados e contagens de maio de 2026 são históricos; em caso de divergência,
+> prevalece esta revalidação.
+
+## Resumo executivo histórico (18/05/2026)
 
 | Camada | Status | Notas |
 |---|---|---|

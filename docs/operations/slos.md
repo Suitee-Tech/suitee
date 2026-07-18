@@ -1,6 +1,6 @@
 # SLOs / SLIs — Suitee Platform
 
-> Status: definição inicial (Onda 7 do hardening enterprise).
+> Status: instrumentado e avaliado pelo Prometheus; regras versionadas em [`docs/observability/prometheus/alerts.yml`](../observability/prometheus/alerts.yml).
 > Janela de avaliação: 28 dias rolantes salvo indicação em contrário.
 > Fonte das métricas: `/metrics` em cada serviço (Prometheus).
 
@@ -22,7 +22,7 @@ Burn rate de erro mensal:
 - 99.5% → 3.6h/mês
 - 99.95% → 21.6min/mês
 
-Alerta multi-burn-rate em Grafana:
+Alertas multi-burn-rate avaliados pelo Prometheus:
 - **Fast**: 1h e 5min consumindo > 14.4× budget → page imediato
 - **Slow**: 24h consumindo > 1× budget → ticket P2
 
@@ -73,3 +73,18 @@ Dashboards Grafana correspondentes: `business-overview` e `funnel-by-tenant`.
   1. Esta tabela
   2. Alertas Grafana correspondentes
   3. SLA com clientes (se publicado)
+
+## Cobertura operacional versionada
+
+| SLI/risco | Regra |
+|---|---|
+| Scrape/disponibilidade | `SuiteeServiceUnavailable`, `SuiteeAIChainServiceDown` |
+| Error budget 99,9% | `SuiteeHTTPErrorBudgetFastBurn`, `SuiteeHTTPErrorBudgetSlowBurn` |
+| Latência HTTP/IA | `SuiteeHTTPP99LatencyHigh`, `SuiteeAIHTTPP99LatencyHigh` |
+| Outbox/DLQ | `SuiteeOutboxBacklog`, `SuiteeOutboxPermanentFailure`, `SuiteeDLQBacklog` |
+| Event handlers | `SuiteeEventHandlerP99LatencyHigh` |
+| Drift de signatários/webhook | `SuiteeSignerProjectionDrift`, `SuiteeSignatureWebhookLag` |
+| OCR | `SuiteeOCRModelsNotReady` |
+| Provedores | `SuiteeProviderCircuitOpen`, `SuiteeSignedPDFFailures` |
+
+O Compose monta as regras no Prometheus e o CI executa `promtool check config`, portanto nomes de métricas e sintaxe PromQL são revisados junto com o código. A notificação externa (paging/chat/e-mail) continua sendo uma configuração do ambiente; as regras e severidades já são independentes do canal escolhido.

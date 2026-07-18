@@ -159,6 +159,41 @@ func TestClient_GetEnvelope_DecodesEnvelopeResource(t *testing.T) {
 	}
 }
 
+func TestClient_CreateEnvelope_JSONAPIContract(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.URL.Path != "/api/v3/envelopes" {
+			t.Errorf("request = %s %s, want POST /api/v3/envelopes", r.Method, r.URL.Path)
+		}
+		if got := r.Header.Get("Accept"); got != "application/vnd.api+json" {
+			t.Errorf("Accept = %q", got)
+		}
+		if got := r.Header.Get("Content-Type"); got != "application/vnd.api+json" {
+			t.Errorf("Content-Type = %q", got)
+		}
+		var body map[string]any
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Fatal(err)
+		}
+		data, _ := body["data"].(map[string]any)
+		attributes, _ := data["attributes"].(map[string]any)
+		if data["type"] != "envelopes" || attributes["name"] != "Contrato sandbox" {
+			t.Errorf("unexpected JSON:API payload: %#v", body)
+		}
+		w.Header().Set("Content-Type", "application/vnd.api+json")
+		_, _ = w.Write([]byte(`{"data":{"id":"env-sandbox","type":"envelopes","attributes":{"name":"Contrato sandbox","status":"draft"}}}`))
+	}))
+	defer server.Close()
+
+	client := newTestClient(t, server, credential.AuthSchemeBearer)
+	envelope, err := client.CreateEnvelope(context.Background(), "tenant-1", "Contrato sandbox")
+	if err != nil {
+		t.Fatalf("CreateEnvelope: %v", err)
+	}
+	if envelope.ID != "env-sandbox" || envelope.Attributes.Status != "draft" {
+		t.Fatalf("unexpected envelope: %#v", envelope)
+	}
+}
+
 func TestClient_ResendNotification_EnvelopeWide(t *testing.T) {
 	var observed atomic.Value
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

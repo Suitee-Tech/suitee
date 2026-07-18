@@ -1,0 +1,468 @@
+import type { Dispatch, SetStateAction } from "react";
+import {
+ ChevronDown,
+ Download,
+ Filter,
+ Hand,
+ History,
+ Pencil,
+ Plus,
+ Search,
+} from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
+import { clsx } from "clsx";
+import { toast } from "sonner";
+
+import type { Contract } from "../../contracts/types";
+import type { Transaction } from "../../types/transaction";
+import type { OwnerTransfer } from "../../services/transfer.service";
+import type { ExportConfig } from "../../components/ExportReportModal";
+import { EmptyState } from "../../ui/EmptyState";
+import { SkeletonRow } from "../../components/finance/SkeletonRow";
+import { Button } from "../../ui/button";
+import type { FilterAction } from "./state";
+import { formatCurrency } from "./presentation";
+import type { FinanceAuditSelection, FinanceConfirmOptions, FinanceEditSelection } from "./sectionTypes";
+
+type RepassesSectionProps = {
+ transfers: OwnerTransfer[];
+ contracts: Contract[];
+ transactions: Transaction[];
+ focusMode: boolean;
+ loadingInvoices: boolean;
+ repasseSearch: string;
+ repasseStatusFilter: string;
+ repasseStatusOpen: boolean;
+ filtersDispatch: Dispatch<FilterAction>;
+ approveTransfer: (id: string) => Promise<void>;
+ processTransfer: (id: string) => Promise<void>;
+ updateTransaction: (id: string, updates: Partial<Transaction>) => Promise<void>;
+ setSelectedTransaction: Dispatch<SetStateAction<any>>;
+ setEditing: Dispatch<SetStateAction<FinanceEditSelection | null>>;
+ setShowNovoRepasse: Dispatch<SetStateAction<boolean>>;
+ setExportConfig: Dispatch<SetStateAction<ExportConfig | null>>;
+ setAudit: Dispatch<SetStateAction<FinanceAuditSelection | null>>;
+ openConfirm: (options: FinanceConfirmOptions) => void;
+ closeConfirm: () => void;
+};
+
+ const mapTransferStatus = (status: string): 'Pendente' | 'Concluído' | 'Aprovado' => {
+ if (status === 'processed' || status === 'completed') return 'Concluído';
+ if (status === 'approved') return 'Aprovado';
+ return 'Pendente';
+ };
+
+
+export function RepassesSection({
+ transfers,
+ contracts,
+ transactions,
+ focusMode,
+ loadingInvoices,
+ repasseSearch,
+ repasseStatusFilter,
+ repasseStatusOpen,
+ filtersDispatch,
+ approveTransfer,
+ processTransfer,
+ updateTransaction,
+ setSelectedTransaction,
+ setEditing,
+ setShowNovoRepasse,
+ setExportConfig,
+ setAudit,
+ openConfirm,
+ closeConfirm,
+}: RepassesSectionProps) {
+ // Map real transfers from backend
+ const transfersList = transfers.map((tr: OwnerTransfer) => {
+ const contract = contracts.find(c => c.id === tr.contract_id);
+ const mappedStatus = mapTransferStatus(tr.status);
+ return {
+ id: tr.id,
+ prop: contract?.client || tr.owner_id || 'Proprietário',
+ imovel: contract?.property_title || tr.property_id || 'Imóvel',
+ periodo: tr.reference_month,
+ aluguel: tr.gross_rent,
+ taxa: tr.admin_fee_amount + tr.maintenance_deductions + tr.other_deductions,
+ liquido: tr.net_amount,
+ data: tr.processed_at ? tr.processed_at.split('T')[0] : (mappedStatus === 'Concluído' ? tr.updated_at.split('T')[0] : '-'),
+ sortDate: tr.created_at.split('T')[0],
+ status: mappedStatus,
+ _transferId: tr.id,
+ _rawStatus: tr.status,
+ };
+ });
+
+ // Also include legacy transaction-based repasses not in transfers
+ const legacyRepasses = transactions
+ .filter(t => t.type === 'repasse' || (t.type === 'despesa' && t.description.toLowerCase().includes('repasse')))
+ .map(tx => {
+ const contract = contracts.find(c => c.id === tx.contractId);
+ const valorLiquido = Math.abs(tx.value);
+ const valorBruto = (tx as any).grossValue || (valorLiquido / 0.9);
+ const taxa = (tx as any).adminFee || (valorBruto - valorLiquido);
+
+ return {
+ id: tx.id,
+ prop: contract?.client || 'Proprietario nao identificado',
+ imovel: contract?.property_title || 'Imovel avulso',
+ periodo: (tx as any).month || tx.date.substring(0, 7),
+ aluguel: valorBruto,
+ taxa: taxa,
+ liquido: valorLiquido,
+ data: tx.status === 'Pago' ? ((tx as any).paymentDate || tx.date) : '-',
+ sortDate: tx.date,
+ status: tx.status === 'Pago' ? 'Concluído' : 'Pendente' as 'Pendente' | 'Concluído' | 'Aprovado',
+ _transferId: null as string | null,
+ _rawStatus: tx.status,
+ };
+ });
+
+ const repassesList = [...transfersList, ...legacyRepasses];
+
+ // Apply filters
+ const filteredRepasses = repassesList.filter(r => {
+ const matchesSearch = !repasseSearch ||
+ r.prop.toLowerCase().includes(repasseSearch.toLowerCase()) ||
+ r.imovel.toLowerCase().includes(repasseSearch.toLowerCase()) ||
+ r.id.toLowerCase().includes(repasseSearch.toLowerCase());
+ const matchesStatus = repasseStatusFilter === 'Todos' || r.status === repasseStatusFilter;
+ return matchesSearch && matchesStatus;
+ });
+
+ return (
+ <div className="space-y-6 animate-in fade-in duration-300">
+ <AnimatePresence>
+ {!focusMode && (
+ <motion.div
+ initial={{ opacity: 0, height: 0, marginBottom: 0 }}
+ animate={{ opacity: 1, height: "auto", marginBottom: 24 }}
+ exit={{ opacity: 0, height: 0, marginBottom: 0, overflow: 'hidden' }}
+ transition={{ duration: 0.3, ease: "easeInOut" }}
+ >
+ {/* Tab Flow Description */}
+ <div className="bg-status-critical-soft/50 border border-status-critical/30 rounded-2xl p-5">
+ <div className="flex items-start gap-4">
+ <div className="p-2.5 bg-status-critical-soft rounded-xl shrink-0">
+ <Hand className="w-5 h-5 text-status-critical" />
+ </div>
+ <div>
+ <h3 className="text-base font-bold text-foreground mb-1">Controle de Repasses</h3>
+ <p className="text-sm text-muted-foreground">
+ Gerencie repasses aos proprietários de imóveis e parceiros.<br/>
+ Agende novos repasses com descontos de taxa administrativa e IRRF aplicados automaticamente.
+ </p>
+ </div>
+ </div>
+ </div>
+ </motion.div>
+ )}
+ </AnimatePresence>
+
+ <AnimatePresence>
+ {!focusMode && (
+ <motion.div
+ initial={{ opacity: 0, height: 0 }}
+ animate={{ opacity: 1, height: "auto" }}
+ exit={{ opacity: 0, height: 0, overflow: 'hidden' }}
+ transition={{ duration: 0.3, ease: "easeInOut" }}
+ >
+ <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-6">
+ <div>
+ <div className="flex items-center gap-3">
+ <h2 className="text-2xl font-bold text-foreground">Repasses</h2>
+ <span className="px-2.5 py-0.5 bg-muted text-muted-foreground text-xs font-bold rounded-full border border-border">{repassesList.length} repasses</span>
+ </div>
+ <p className="text-sm text-muted-foreground mt-1">Gerencie os repasses aos proprietários de imóveis e parceiros</p>
+ </div>
+ <div className="flex items-center gap-3">
+ <Button
+ variant="outline"
+ onClick={() => setExportConfig({
+ title: "Relatorio de Repasses",
+ subtitle: "Repasses aos proprietarios - suitee",
+ filterDescription: [repasseSearch && `Busca: "${repasseSearch}"`, repasseStatusFilter !== 'Todos' && `Status: ${repasseStatusFilter}`].filter(Boolean).join(' | ') || undefined,
+ columns: [
+ { key: 'id', label: 'Codigo' },
+ { key: 'prop', label: 'Beneficiario' },
+ { key: 'imovel', label: 'Origem' },
+ { key: 'periodo', label: 'Referencia' },
+ { key: 'aluguel', label: 'Valor Base', align: 'right', format: (v: number) => formatCurrency(v) },
+ { key: 'taxa', label: 'Deducoes', align: 'right', format: (v: number) => `-${formatCurrency(v)}` },
+ { key: 'liquido', label: 'Valor Liquido', align: 'right', format: (v: number) => formatCurrency(v) },
+ { key: 'data', label: 'Data Repasse' },
+ { key: 'status', label: 'Status' },
+ ],
+ data: filteredRepasses,
+ dateKey: 'sortDate',
+ summaryRows: [
+ { label: 'Total Repasses', value: String(filteredRepasses.length) },
+ { label: 'Valor Bruto Total', value: formatCurrency(filteredRepasses.reduce((a, r) => a + r.aluguel, 0)) },
+ { label: 'Total Deducoes', value: `-${formatCurrency(filteredRepasses.reduce((a, r) => a + r.taxa, 0))}`, color: '#e11d48' },
+ { label: 'Liquido Total', value: formatCurrency(filteredRepasses.reduce((a, r) => a + r.liquido, 0)), color: '#059669' },
+ ],
+ recalcSummary: (d) => [
+ { label: 'Total Repasses', value: String(d.length) },
+ { label: 'Valor Bruto Total', value: formatCurrency(d.reduce((a: number, r: any) => a + r.aluguel, 0)) },
+ { label: 'Total Deducoes', value: `-${formatCurrency(d.reduce((a: number, r: any) => a + r.taxa, 0))}`, color: '#e11d48' },
+ { label: 'Liquido Total', value: formatCurrency(d.reduce((a: number, r: any) => a + r.liquido, 0)), color: '#059669' },
+ ],
+ })}
+ >
+ <Download className="w-4 h-4" /> Exportar
+ </Button>
+ <Button
+ variant="outline"
+ onClick={() => {
+ const pendingTransfers = transfers.filter((t: OwnerTransfer) => t.status === 'pending');
+ if (pendingTransfers.length === 0) {
+ toast.info('Nenhum repasse pendente para processar automaticamente.');
+ return;
+ }
+ openConfirm({
+ title: 'Processar Repasses Automáticos',
+ description: `Deseja aprovar e processar ${pendingTransfers.length} repasse(s) pendente(s)?`,
+ confirmLabel: 'Processar Todos',
+ variant: 'warning',
+ doubleConfirm: true,
+ doubleConfirmLabel: 'Todos os repasses pendentes serao aprovados e processados.',
+ onConfirm: async () => {
+ closeConfirm();
+ let ok = 0;
+ for (const tr of pendingTransfers) {
+ try { await processTransfer(tr.id); ok++; } catch { }
+ }
+ toast.success(`${ok} repasse(s) processado(s) com sucesso.`);
+ },
+ });
+ }}
+ >
+ Processar Repasses Automáticos
+ </Button>
+ <Button
+ onClick={() => setShowNovoRepasse(true)}
+ >
+ <Plus className="w-4 h-4" /> Novo Repasse
+ </Button>
+ </div>
+ </div>
+ </motion.div>
+ )}
+ </AnimatePresence>
+
+ <div className="bg-card rounded-2xl border border-border shadow-sm overflow-hidden">
+ <div className="p-4 border-b border-border bg-muted/50 flex flex-col sm:flex-row gap-3 items-start sm:items-center">
+ <div className="relative flex-1 max-w-md">
+ <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+ <input
+ type="text"
+ value={repasseSearch}
+ onChange={e => filtersDispatch({ type: 'SET_TAB_SEARCH', tab: 'repasse', search: e.target.value })}
+ placeholder="Buscar por codigo, proprietario ou imovel..."
+ className="w-full pl-9 pr-4 py-2 bg-card border border-border rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600"
+ />
+ </div>
+ <div className="relative">
+ <Button
+ variant="outline"
+ size="sm"
+ onClick={() => filtersDispatch({ type: 'TOGGLE_TAB_STATUS_OPEN', tab: 'repasse' })}
+ className="font-medium"
+ >
+ <Filter className="w-3.5 h-3.5 text-muted-foreground" /> {repasseStatusFilter} <ChevronDown className="w-4 h-4 text-muted-foreground" />
+ </Button>
+ {repasseStatusOpen && (
+ <div className="absolute top-full right-0 mt-1 bg-card border border-border rounded-xl shadow-lg z-20 min-w-[140px] py-1">
+ {['Todos', 'Pendente', 'Aprovado', 'Concluído'].map(s => (
+ <Button
+ key={s}
+ variant="ghost"
+ size="sm"
+ onClick={() => filtersDispatch({ type: 'SET_TAB_STATUS', tab: 'repasse', status: s })}
+ className={clsx("w-full justify-start font-normal", repasseStatusFilter === s ? "font-bold text-primary-600 bg-primary-50" : "text-foreground")}
+ >
+ {s}
+ </Button>
+ ))}
+ </div>
+ )}
+ </div>
+ <span className="text-xs text-muted-foreground">{filteredRepasses.length} de {repassesList.length}</span>
+ </div>
+ <div className="overflow-x-auto">
+ <table className="w-full text-left border-collapse">
+ <thead>
+ <tr className="border-b border-border text-muted-foreground text-xs font-medium tracking-wide bg-card">
+ <th className="px-6 py-4">Código</th>
+ <th className="px-6 py-4">Beneficiário</th>
+ <th className="px-6 py-4">Origem</th>
+ <th className="px-6 py-4">Referência</th>
+ <th className="px-6 py-4">Valor Base</th>
+ <th className="px-6 py-4">Deduções</th>
+ <th className="px-6 py-4">Valor Líquido</th>
+ <th className="px-6 py-4">Data Repasse</th>
+ <th className="px-6 py-4">Status</th>
+ <th className="px-6 py-4 text-right">Ações</th>
+ </tr>
+ </thead>
+ <tbody className="divide-y divide-border">
+ {loadingInvoices && filteredRepasses.length === 0 ? (
+ Array.from({ length: 5 }).map((_, i) => <SkeletonRow key={`sk-rep-${i}`} cols={10} />)
+ ) : filteredRepasses.map((item) => (
+ <tr key={item.id} className="hover:bg-muted/50 transition-colors">
+ <td className="px-6 py-4 text-xs font-bold text-foreground">{item.id}</td>
+ <td className="px-6 py-4 text-sm font-medium text-foreground">{item.prop}</td>
+ <td className="px-6 py-4 text-sm text-muted-foreground">{item.imovel}</td>
+ <td className="px-6 py-4 text-sm text-muted-foreground">{item.periodo}</td>
+ <td className="px-6 py-4 text-sm font-medium text-foreground">{formatCurrency(item.aluguel)}</td>
+ <td className="px-6 py-4 text-sm font-medium text-status-critical">-{formatCurrency(item.taxa)}</td>
+ <td className="px-6 py-4 text-sm font-bold text-foreground">{formatCurrency(item.liquido)}</td>
+ <td className="px-6 py-4 text-sm text-muted-foreground">{item.data}</td>
+ <td className="px-6 py-4">
+ <span className={clsx(
+ "px-2.5 py-1 text-caption font-bold rounded-full",
+ item.status === 'Concluído' ? "bg-primary-900 text-white" :
+ item.status === 'Aprovado' ? "bg-status-ok-soft text-status-ok" :
+ "bg-status-warning-soft text-status-warning"
+ )}>
+ {item.status}
+ </span>
+ </td>
+ <td className="px-6 py-4 text-right">
+ <div className="flex items-center justify-end gap-2">
+ {item.status === 'Pendente' && item._transferId && (
+ <Button
+ variant="ghost"
+ size="sm"
+ className="text-primary-600 hover:text-primary-700 hover:bg-primary-50"
+ onClick={() => {
+ openConfirm({
+ title: 'Aprovar Repasse',
+ description: `Deseja aprovar o repasse de ${formatCurrency(item.liquido)} para "${item.prop}"?`,
+ confirmLabel: 'Aprovar',
+ variant: 'default',
+ onConfirm: async () => {
+ closeConfirm();
+ try {
+ await approveTransfer(item._transferId!);
+ toast.success('Repasse aprovado', { description: `${item.prop} - ${formatCurrency(item.liquido)}` });
+ } catch {
+ toast.error('Erro ao aprovar repasse');
+ }
+ },
+ });
+ }}
+ >
+ Aprovar
+ </Button>
+ )}
+ {item.status === 'Aprovado' && item._transferId && (
+ <Button
+ variant="ghost"
+ size="sm"
+ className="text-status-ok hover:text-status-ok hover:bg-status-ok-soft"
+ onClick={() => {
+ openConfirm({
+ title: 'Processar Repasse',
+ description: `Deseja processar o repasse de ${formatCurrency(item.liquido)} para "${item.prop}"? Isso indica que o deposito foi realizado.`,
+ confirmLabel: 'Processar',
+ variant: 'warning',
+ doubleConfirm: true,
+ doubleConfirmLabel: 'O repasse sera marcado como concluido. Verifique se o deposito foi realizado.',
+ onConfirm: async () => {
+ closeConfirm();
+ try {
+ await processTransfer(item._transferId!);
+ toast.success('Repasse processado', { description: `${item.prop} - ${formatCurrency(item.liquido)} concluido.` });
+ } catch {
+ toast.error('Erro ao processar repasse');
+ }
+ },
+ });
+ }}
+ >
+ Processar
+ </Button>
+ )}
+ {item.status === 'Pendente' && !item._transferId && (
+ <Button
+ variant="ghost"
+ size="sm"
+ className="text-status-ok hover:text-status-ok hover:bg-status-ok-soft"
+ onClick={() => {
+ openConfirm({
+ title: 'Confirmar Baixa do Repasse',
+ description: `Deseja dar baixa no repasse de ${formatCurrency(item.liquido)} para "${item.prop}"?`,
+ confirmLabel: 'Dar Baixa',
+ variant: 'warning',
+ doubleConfirm: true,
+ doubleConfirmLabel: 'O repasse sera marcado como pago. Verifique se o deposito foi realizado.',
+ onConfirm: () => {
+ closeConfirm();
+ updateTransaction(item.id, { status: 'Pago' });
+ toast.success('Repasse baixado', {
+ description: `Repasse ${item.id} para ${item.prop} - ${formatCurrency(item.liquido)} marcado como pago.`,
+ action: {
+ label: 'Desfazer',
+ onClick: () => {
+ updateTransaction(item.id, { status: 'Pendente' });
+ toast.info('Repasse revertido para Pendente');
+ },
+ },
+ });
+ },
+ });
+ }}
+ >
+ Dar Baixa
+ </Button>
+ )}
+ {!item._transferId && (
+ <Button
+ variant="ghost"
+ size="sm"
+ onClick={() => {
+ const originalTx = transactions.find(t => t.id === item.id);
+ if (originalTx) setEditing({ tx: originalTx, mode: 'repasse' });
+ }}
+ className="text-muted-foreground hover:text-primary-600 hover:bg-primary-50"
+ >
+ <Pencil className="w-3 h-3" /> Editar
+ </Button>
+ )}
+ <Button
+ variant="ghost"
+ size="sm"
+ onClick={() => setSelectedTransaction(item)}
+ className="text-muted-foreground hover:text-primary-600 hover:bg-primary-50"
+ >
+ Detalhes
+ </Button>
+ <Button
+ variant="ghost"
+ size="icon"
+ onClick={() => setAudit({ entityId: item.id, label: item.prop + ' - ' + item.periodo })}
+ className="size-7 text-muted-foreground"
+ title="Historico de alteracoes"
+ >
+ <History className="w-3.5 h-3.5" />
+ </Button>
+ </div>
+ </td>
+ </tr>
+ ))}
+ </tbody>
+ </table>
+ {!loadingInvoices && filteredRepasses.length === 0 && (
+ <EmptyState
+ icon={Search}
+ message={repasseSearch || repasseStatusFilter !== 'Todos' ? 'Nenhum repasse encontrado para os filtros selecionados.' : 'Nenhum repasse encontrado no sistema. Gere repasses via Lançamentos.'}
+ className="border-none bg-transparent my-6"
+ />
+ )}
+ </div>
+ </div>
+ </div>
+ );
+}

@@ -1,0 +1,1171 @@
+package services
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"log"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/oginoino/toca/pkg/audit"
+	"github.com/oginoino/toca/pkg/clients"
+	"github.com/oginoino/toca/pkg/domain"
+	"github.com/oginoino/toca/pkg/storage"
+	"github.com/oginoino/toca/toca-deal/internal/domain/deal"
+	"github.com/oginoino/toca/toca-deal/internal/domain/portal"
+	repository "github.com/oginoino/toca/toca-deal/internal/repositories"
+)
+
+// Client-facing deal operations live here to keep the core deal lifecycle
+// independent from portal orchestration while preserving the same service API.
+
+type ClientLeadResponse struct {
+	DealID     string `json:"deal_id"`
+	TenantID   string `json:"tenant_id"`
+	LeadID     string `json:"lead_id,omitempty"`
+	AccountID  string `json:"account_id,omitempty"`
+	Role       string `json:"role,omitempty"`
+	PropertyID string `json:"property_id,omitempty"`
+}
+
+func (s *DealService) GetMyLeads(ctx context.Context, accountID string) ([]ClientLeadResponse, error) {
+	deals, err := s.repo.FindByPartyAccountID(ctx, accountID)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]ClientLeadResponse, 0)
+	for _, d := range deals {
+		leadID := ""
+		role := ""
+		for _, p := range d.Parties {
+			if p.AccountID == accountID {
+				leadID = p.LeadID
+				role = string(p.Role)
+				break
+			}
+		}
+		if leadID == "" {
+			leadID = d.CustomerID
+		}
+		out = append(out, ClientLeadResponse{
+			DealID:     d.ID,
+			TenantID:   d.TenantID,
+			LeadID:     leadID,
+			AccountID:  accountID,
+			Role:       role,
+			PropertyID: d.PropertyID,
+		})
+	}
+	return out, nil
+}
+
+func (s *DealService) ListBySignerEmail(ctx context.Context, email string) ([]*deal.Deal, error) {
+	return s.repo.FindBySignerEmail(ctx, email)
+}
+
+func (s *DealService) ListBySignerIdentity(ctx context.Context, accountID, email string) ([]*deal.Deal, error) {
+	return s.repo.FindBySignerIdentity(ctx, accountID, email)
+}
+
+func (s *DealService) findMyDeal(ctx context.Context, accountID, email, dealID string) (*deal.Deal, error) {
+	deals, err := s.repo.FindBySignerIdentity(ctx, accountID, email)
+	if err != nil {
+		return nil, err
+	}
+	var found *deal.Deal
+	for _, d := range deals {
+		if d.ID == dealID {
+			found = d
+			break
+		}
+	}
+	if found == nil {
+		return nil, errors.New("deal not found or access denied")
+	}
+	s.populateChecklistURLs(ctx, found)
+	return found, nil
+}
+
+func (s *DealService) GetMyDealProperty(ctx context.Context, accountID, email, dealID string) (*portal.PropertySummary, error) {
+	found, err := s.findMyDeal(ctx, accountID, email, dealID)
+	if err != nil {
+		return nil, err
+	}
+	if s.propertyRepo == nil {
+		return nil, errors.New("property repository not configured")
+	}
+	return s.propertyRepo.GetSummaryByID(ctx, found.TenantID, found.PropertyID, found.Type)
+}
+
+func (s *DealService) GetMyDealRecommendations(ctx context.Context, accountID, email, dealID string, limit int64) ([]*portal.PropertySummary, error) {
+	found, err := s.findMyDeal(ctx, accountID, email, dealID)
+	if err != nil {
+		return nil, err
+	}
+	if s.propertyRepo == nil {
+		return nil, errors.New("property repository not configured")
+	}
+
+	var interest interface{}
+	if s.leadRepo != nil {
+		leadID := found.LeadID
+		if leadID == "" {
+			leadID = found.CustomerID
+		}
+		if leadID != "" {
+			i, err := s.leadRepo.GetInterest(ctx, found.TenantID, leadID)
+			if err == nil {
+				interest = i
+			}
+		}
+	}
+
+	return s.propertyRepo.ListRecommendations(ctx, found.TenantID, found.Type, found.PropertyID, interest, limit)
+}
+
+func (s *DealService) ListMyChannels(ctx context.Context, accountID string) ([]*clients.ChannelResponse, error) {
+	return s.commClient.ListChannelsByParticipant(ctx, accountID)
+}
+
+func (s *DealService) GetMyDealChannel(ctx context.Context, accountID, email, dealID string) (*clients.ChannelResponse, error) {
+	foundDeal, err := s.findMyDeal(ctx, accountID, email, dealID)
+	if err != nil {
+		return nil, err
+	}
+
+	var participants []string
+	participants = append(participants, accountID)
+
+	tenantID, err := domain.NewTenantID(foundDeal.TenantID)
+	if err != nil {
+		return nil, fmt.Errorf("deal %s has invalid tenant_id: %w", foundDeal.ID, err)
+	}
+
+	req := clients.EnsureChannelRequest{
+		TenantID:     tenantID,
+		DealID:       foundDeal.ID,
+		Participants: participants,
+	}
+
+	return s.commClient.EnsureChannelForDeal(ctx, req)
+}
+
+func (s *DealService) GetMyDealAppointments(ctx context.Context, accountID, email, dealID string) ([]*clients.Appointment, error) {
+	foundDeal, err := s.findMyDeal(ctx, accountID, email, dealID)
+	if err != nil {
+		return nil, err
+	}
+
+	// Use internal client without forcing tenant logic if calendar supports it
+	return s.calendarClient.ListAppointmentsByDeal(ctx, foundDeal.ID)
+}
+
+func (s *DealService) GetMyDealCharges(ctx context.Context, accountID, email, dealID string) ([]*clients.Charge, error) {
+	foundDeal, err := s.findMyDeal(ctx, accountID, email, dealID)
+	if err != nil {
+		return nil, err
+	}
+
+	role := string(deal.SignatoryRoleLocatario)
+	// Find customer role
+	for _, signer := range foundDeal.Signers {
+		if signer.AccountID == accountID || signer.Email == email {
+			role = string(signer.Role)
+			break
+		}
+	}
+
+	return s.financialClient.ListChargesByCustomer(ctx, foundDeal.ID, accountID, role)
+}
+
+func (s *DealService) ListMyDealFavorites(ctx context.Context, accountID, email, dealID string) ([]string, error) {
+	foundDeal, err := s.findMyDeal(ctx, accountID, email, dealID)
+	if err != nil {
+		return nil, err
+	}
+
+	d, err := s.repo.GetByID(ctx, foundDeal.TenantID, foundDeal.ID)
+	if err != nil {
+		return nil, err
+	}
+
+	var out []string
+	for _, f := range d.Favorites {
+		if f.AccountID == accountID {
+			out = append(out, f.PropertyID)
+		}
+	}
+	return out, nil
+}
+
+func (s *DealService) AddMyDealFavorite(ctx context.Context, accountID, email, dealID, propertyID string) (*deal.Deal, error) {
+	foundDeal, err := s.findMyDeal(ctx, accountID, email, dealID)
+	if err != nil {
+		return nil, err
+	}
+	if strings.TrimSpace(propertyID) == "" {
+		return nil, errors.New("property_id is required")
+	}
+
+	d, err := s.repo.GetByID(ctx, foundDeal.TenantID, foundDeal.ID)
+	if err != nil {
+		return nil, err
+	}
+
+	for _, f := range d.Favorites {
+		if f.AccountID == accountID && f.PropertyID == propertyID {
+			return d, nil
+		}
+	}
+
+	d.Favorites = append(d.Favorites, deal.Favorite{
+		PropertyID: propertyID,
+		AccountID:  accountID,
+		CreatedAt:  time.Now(),
+	})
+	if err := s.repo.Update(ctx, d); err != nil {
+		return nil, err
+	}
+	return d, nil
+}
+
+func (s *DealService) RemoveMyDealFavorite(ctx context.Context, accountID, email, dealID, propertyID string) (*deal.Deal, error) {
+	foundDeal, err := s.findMyDeal(ctx, accountID, email, dealID)
+	if err != nil {
+		return nil, err
+	}
+	if strings.TrimSpace(propertyID) == "" {
+		return nil, errors.New("property_id is required")
+	}
+
+	d, err := s.repo.GetByID(ctx, foundDeal.TenantID, foundDeal.ID)
+	if err != nil {
+		return nil, err
+	}
+
+	var filtered []deal.Favorite
+	for _, f := range d.Favorites {
+		if f.AccountID == accountID && f.PropertyID == propertyID {
+			continue
+		}
+		filtered = append(filtered, f)
+	}
+	d.Favorites = filtered
+	if err := s.repo.Update(ctx, d); err != nil {
+		return nil, err
+	}
+	return d, nil
+}
+
+func (s *DealService) SearchMyDealProperties(ctx context.Context, accountID, email, dealID string, params repository.SearchParams) ([]*portal.PropertySummary, error) {
+	foundDeal, err := s.findMyDeal(ctx, accountID, email, dealID)
+	if err != nil {
+		return nil, err
+	}
+	if s.propertyRepo == nil {
+		return nil, errors.New("property repository not configured")
+	}
+
+	if params.Limit <= 0 {
+		params.Limit = 20
+	}
+
+	return s.propertyRepo.Search(ctx, foundDeal.TenantID, foundDeal.Type, params)
+}
+
+func (s *DealService) GetMyDealMaintenanceTickets(ctx context.Context, accountID, email, dealID string) ([]*portal.MaintenanceTicket, error) {
+	foundDeal, err := s.findMyDeal(ctx, accountID, email, dealID)
+	if err != nil {
+		return nil, err
+	}
+
+	tickets, err := s.opsClient.ListMaintenanceTicketsByProperty(ctx, foundDeal.PropertyID)
+	if err != nil {
+		return nil, err
+	}
+
+	out := make([]*portal.MaintenanceTicket, 0, len(tickets))
+	for _, t := range tickets {
+		if t == nil {
+			continue
+		}
+		attachments, err := s.presignAttachmentKeys(ctx, "toca-documents", t.Attachments)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, &portal.MaintenanceTicket{
+			ID:            t.ID,
+			Type:          t.Type,
+			Category:      t.Category,
+			Status:        t.Status,
+			Priority:      t.Priority,
+			Description:   t.Description,
+			Attachments:   attachments,
+			PropertyTitle: t.PropertyTitle,
+			CreatedAt:     t.CreatedAt,
+			CompletedAt:   t.CompletedAt,
+		})
+	}
+	return out, nil
+}
+
+func (s *DealService) CreateMyDealMaintenanceTicket(ctx context.Context, accountID, email, name, dealID string, req portal.CreateMaintenanceTicketRequest) (*portal.MaintenanceTicket, error) {
+	foundDeal, err := s.findMyDeal(ctx, accountID, email, dealID)
+	if err != nil {
+		return nil, err
+	}
+
+	if strings.TrimSpace(req.Description) == "" {
+		return nil, errors.New("description is required")
+	}
+
+	clientReq := clients.CreateMaintenanceTicketRequest{
+		TenantID:      foundDeal.TenantID,
+		Type:          strings.TrimSpace(req.Type),
+		Category:      strings.TrimSpace(req.Category),
+		PropertyID:    foundDeal.PropertyID,
+		PropertyTitle: "",
+		Requester:     name,
+		Status:        "Em Análise",
+		Priority:      strings.TrimSpace(req.Priority),
+		Description:   strings.TrimSpace(req.Description),
+		Attachments:   req.Attachments,
+	}
+
+	if clientReq.Type == "" {
+		clientReq.Type = "Manutenção"
+	}
+	if clientReq.Category == "" {
+		clientReq.Category = "Geral"
+	}
+	if clientReq.Priority == "" {
+		clientReq.Priority = "Media"
+	}
+	if strings.TrimSpace(name) == "" {
+		clientReq.Requester = email
+	}
+
+	ticket, err := s.opsClient.CreateMaintenanceTicket(ctx, clientReq)
+	if err != nil {
+		return nil, err
+	}
+
+	if s.eventBus != nil {
+		evt := ClientTicketCreatedEvent{
+			TicketID:          ticket.ID,
+			DealID:            foundDeal.ID,
+			TenantID:          foundDeal.TenantID,
+			PropertyID:        foundDeal.PropertyID,
+			CustomerAccountID: accountID,
+			Priority:          ticket.Priority,
+			Category:          ticket.Category,
+			Timestamp:         time.Now(),
+		}
+		if err := s.eventBus.PublishReliable(ctx, evt); err != nil {
+			log.Printf("WARN: failed to enqueue client.ticket.created event for ticket=%s: %v", ticket.ID, err)
+		}
+	}
+
+	attachments, err := s.presignAttachmentKeys(ctx, "toca-documents", ticket.Attachments)
+	if err != nil {
+		return nil, err
+	}
+	return &portal.MaintenanceTicket{
+		ID:            ticket.ID,
+		Type:          ticket.Type,
+		Category:      ticket.Category,
+		Status:        ticket.Status,
+		Priority:      ticket.Priority,
+		Description:   ticket.Description,
+		Attachments:   attachments,
+		PropertyTitle: ticket.PropertyTitle,
+		CreatedAt:     ticket.CreatedAt,
+		CompletedAt:   ticket.CompletedAt,
+	}, nil
+}
+
+func (s *DealService) presignAttachmentKeys(ctx context.Context, bucket string, keys []string) ([]string, error) {
+	if len(keys) == 0 {
+		return nil, nil
+	}
+	if s.storage == nil {
+		return keys, nil
+	}
+	out := make([]string, 0, len(keys))
+	for _, k := range keys {
+		k = strings.TrimSpace(k)
+		if k == "" {
+			continue
+		}
+		url, err := s.storage.GetPresignedURL(ctx, bucket, k, presignedURLTTL)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, url)
+	}
+	return out, nil
+}
+
+func (s *DealService) presignTicketCommentAttachments(ctx context.Context, t *clients.Ticket) error {
+	if t == nil || len(t.Comments) == 0 {
+		return nil
+	}
+	for i := range t.Comments {
+		attachments, err := s.presignAttachmentKeys(ctx, "toca-documents", t.Comments[i].Attachments)
+		if err != nil {
+			return err
+		}
+		t.Comments[i].Attachments = attachments
+	}
+	return nil
+}
+
+func (s *DealService) GetMyDealTickets(ctx context.Context, accountID, email, dealID string) ([]*clients.Ticket, error) {
+	foundDeal, err := s.findMyDeal(ctx, accountID, email, dealID)
+	if err != nil {
+		return nil, err
+	}
+
+	tickets, err := s.opsClient.ListTicketsByRequester(ctx, foundDeal.TenantID, accountID)
+	if err != nil {
+		return nil, err
+	}
+
+	filtered := []*clients.Ticket{}
+	for _, t := range tickets {
+		if t != nil && t.DealID == foundDeal.ID {
+			// Privacy guard idem GetMyTicket: striping notas internas antes
+			// de presignar attachments (evita gerar URL de anexo interno).
+			t.Comments = filterPublicTicketComments(t.Comments)
+			if err := s.presignTicketCommentAttachments(ctx, t); err != nil {
+				return nil, err
+			}
+			filtered = append(filtered, t)
+		}
+	}
+	return filtered, nil
+}
+
+func (s *DealService) CreateMyDealTicket(ctx context.Context, accountID, email, name, dealID string, req portal.CreateTicketRequest) (*clients.Ticket, error) {
+	foundDeal, err := s.findMyDeal(ctx, accountID, email, dealID)
+	if err != nil {
+		return nil, err
+	}
+
+	if strings.TrimSpace(req.Subject) == "" {
+		return nil, errors.New("subject is required")
+	}
+	if strings.TrimSpace(req.Description) == "" {
+		return nil, errors.New("description is required")
+	}
+
+	tType := strings.TrimSpace(req.Type)
+	if tType == "" {
+		tType = "support"
+	}
+	category := strings.TrimSpace(req.Category)
+	if category == "" {
+		category = "general"
+	}
+	priority := strings.TrimSpace(req.Priority)
+	if priority == "" {
+		priority = "medium"
+	}
+
+	t, err := s.opsClient.CreateTicket(ctx, foundDeal.TenantID, clients.CreateTicketRequest{
+		DealID:             foundDeal.ID,
+		PropertyID:         foundDeal.PropertyID,
+		Type:               tType,
+		Category:           category,
+		Subject:            strings.TrimSpace(req.Subject),
+		Description:        strings.TrimSpace(req.Description),
+		Priority:           priority,
+		RequesterAccountID: accountID,
+		RequesterName:      name,
+		RequesterEmail:     email,
+	})
+	if err != nil {
+		return nil, err
+	}
+	return t, nil
+}
+
+func (s *DealService) GetMyTicket(ctx context.Context, accountID, email, ticketID string) (*clients.Ticket, error) {
+	deals, err := s.repo.FindBySignerIdentity(ctx, accountID, email)
+	if err != nil {
+		return nil, err
+	}
+
+	seen := map[string]bool{}
+	for _, d := range deals {
+		if d == nil || d.TenantID == "" {
+			continue
+		}
+		if seen[d.TenantID] {
+			continue
+		}
+		seen[d.TenantID] = true
+		t, err := s.opsClient.GetTicketByID(ctx, d.TenantID, ticketID)
+		if err != nil {
+			continue
+		}
+		if t != nil && t.RequesterAccountID == accountID {
+			// Privacy guard: o portal cliente nunca deve enxergar notas
+			// internas (operadores comentam questões privadas — ex.: "ligar
+			// para o jurídico antes de responder"). Stripamos antes de
+			// presignar attachments para evitar gerar URLs de arquivos
+			// anexados em notas internas.
+			t.Comments = filterPublicTicketComments(t.Comments)
+			if err := s.presignTicketCommentAttachments(ctx, t); err != nil {
+				return nil, err
+			}
+			return t, nil
+		}
+	}
+	return nil, errors.New("ticket not found or access denied")
+}
+
+// filterPublicTicketComments retorna apenas comentários com visibilidade
+// pública (ou vazia, considerada pública por backward-compat com comentários
+// legacy criados antes da feature). Usado pelas rotas /client-portal/* para
+// nunca vazar notas internas do operador para o requester.
+func filterPublicTicketComments(comments []clients.TicketComment) []clients.TicketComment {
+	out := make([]clients.TicketComment, 0, len(comments))
+	for _, c := range comments {
+		// Vazio = legacy = public (preserva comentários antigos)
+		if c.Visibility == "" || c.Visibility == "public" {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+func (s *DealService) AddMyTicketComment(ctx context.Context, accountID, email, name, ticketID string, req portal.AddTicketCommentRequest) (*clients.TicketComment, error) {
+	t, err := s.GetMyTicket(ctx, accountID, email, ticketID)
+	if err != nil {
+		return nil, err
+	}
+	if strings.TrimSpace(req.Content) == "" {
+		return nil, errors.New("content is required")
+	}
+
+	comment, err := s.opsClient.AddTicketComment(ctx, t.TenantID, t.ID, clients.AddTicketCommentRequest{
+		AuthorID:   accountID,
+		AuthorName: name,
+		AuthorType: "client",
+		// Forçamos "public" — o portal cliente nunca pode marcar uma nota
+		// como interna, mesmo se o frontend tentar enviar visibility=internal.
+		Visibility:  "public",
+		Content:     strings.TrimSpace(req.Content),
+		Attachments: req.Attachments,
+		// Issue #453: idempotency token propaga do portal para o ops.
+		// Frontend gera UUID v4 por clique no botão "Enviar"; retry de
+		// rede com o mesmo crid retorna o existing em vez de duplicar.
+		ClientRequestID: strings.TrimSpace(req.ClientRequestID),
+	})
+	if err != nil {
+		return nil, err
+	}
+	if comment != nil {
+		attachments, err := s.presignAttachmentKeys(ctx, "toca-documents", comment.Attachments)
+		if err != nil {
+			return nil, err
+		}
+		comment.Attachments = attachments
+	}
+	return comment, nil
+}
+
+func (s *DealService) CreateMyDealAppointment(ctx context.Context, accountID, email, name, dealID string, req portal.CreateAppointmentRequest) (*clients.Appointment, error) {
+	foundDeal, err := s.findMyDeal(ctx, accountID, email, dealID)
+	if err != nil {
+		return nil, err
+	}
+
+	if strings.TrimSpace(req.Date) == "" || strings.TrimSpace(req.Time) == "" || strings.TrimSpace(req.EndTime) == "" {
+		return nil, errors.New("date, time and end_time are required")
+	}
+
+	normalizeAppointmentType := func(raw string) string {
+		v := strings.TrimSpace(raw)
+		if v == "" {
+			return ""
+		}
+		switch strings.ToUpper(v) {
+		case "VISIT", "VISITA":
+			return "Visita"
+		case "MEETING", "REUNIAO", "REUNIÃO":
+			return "Reuniao"
+		case "INSPECTION", "VISTORIA":
+			return "Vistoria"
+		case "SIGNATURE", "ASSINATURA":
+			return "Assinatura"
+		case "CALL", "LIGACAO", "LIGAÇÃO":
+			return "Ligacao"
+		case "REMINDER", "LEMBRETE":
+			return "Lembrete"
+		case "OTHER", "OUTRO":
+			return "Outro"
+		default:
+			return v
+		}
+	}
+
+	formatPropertyLabel := func(p *portal.PropertySummary) string {
+		if p == nil {
+			return ""
+		}
+		parts := make([]string, 0, 3)
+		title := strings.TrimSpace(p.Title)
+		if title != "" {
+			parts = append(parts, title)
+		}
+		address := strings.TrimSpace(p.Address)
+		if address != "" {
+			parts = append(parts, address)
+		}
+		location := make([]string, 0, 3)
+		if strings.TrimSpace(p.Neighborhood) != "" {
+			location = append(location, strings.TrimSpace(p.Neighborhood))
+		}
+		if strings.TrimSpace(p.City) != "" {
+			location = append(location, strings.TrimSpace(p.City))
+		}
+		if strings.TrimSpace(p.State) != "" {
+			location = append(location, strings.TrimSpace(p.State))
+		}
+		if len(location) > 0 {
+			parts = append(parts, strings.Join(location, ", "))
+		}
+		return strings.Join(parts, " · ")
+	}
+
+	tenantID, err := domain.NewTenantID(foundDeal.TenantID)
+	if err != nil {
+		return nil, fmt.Errorf("deal %s has invalid tenant_id: %w", foundDeal.ID, err)
+	}
+
+	propertyLabel := ""
+	if s.propertyRepo != nil && foundDeal.PropertyID != "" {
+		if summary, err := s.propertyRepo.GetSummaryByID(ctx, foundDeal.TenantID, foundDeal.PropertyID, foundDeal.Type); err == nil && summary != nil {
+			propertyLabel = formatPropertyLabel(summary)
+		}
+	}
+
+	clientReq := clients.CreateAppointmentRequest{
+		TenantID:          tenantID,
+		Title:             strings.TrimSpace(req.Title),
+		Date:              strings.TrimSpace(req.Date),
+		Time:              strings.TrimSpace(req.Time),
+		EndTime:           strings.TrimSpace(req.EndTime),
+		Type:              normalizeAppointmentType(req.Type),
+		Priority:          "Media",
+		Client:            strings.TrimSpace(name),
+		LeadID:            foundDeal.CustomerID,
+		CustomerAccountID: accountID,
+		DealID:            foundDeal.ID,
+		PropertyID:        foundDeal.PropertyID,
+		Property:          propertyLabel,
+		Agent:             "Portal",
+		AgentID:           foundDeal.BrokerID,
+		Status:            "Agendado",
+		Description:       strings.TrimSpace(req.Description),
+	}
+
+	if clientReq.Title == "" {
+		clientReq.Title = "Visita"
+	}
+	if clientReq.Type == "" {
+		clientReq.Type = "Visita"
+	}
+	if clientReq.Client == "" {
+		clientReq.Client = email
+	}
+
+	appt, err := s.calendarClient.CreateAppointment(ctx, clientReq)
+	if err != nil {
+		return nil, err
+	}
+
+	if s.eventBus != nil {
+		evt := ClientAppointmentRequestedEvent{
+			AppointmentID:     appt.ID,
+			DealID:            foundDeal.ID,
+			TenantID:          foundDeal.TenantID,
+			Date:              clientReq.Date,
+			PropertyID:        foundDeal.PropertyID,
+			CustomerAccountID: accountID,
+			BrokerID:          foundDeal.BrokerID,
+			Timestamp:         time.Now(),
+		}
+		if err := s.eventBus.PublishReliable(ctx, evt); err != nil {
+			log.Printf("WARN: failed to enqueue client.appointment.requested event for appointment=%s: %v", appt.ID, err)
+		}
+	}
+
+	return appt, nil
+}
+
+func (s *DealService) UploadMyChecklistItem(ctx context.Context, accountID, email, name, dealID, itemID, filename, contentType string, size int64, content io.Reader) (*deal.Deal, error) {
+	foundDeal, err := s.findMyDeal(ctx, accountID, email, dealID)
+	if err != nil {
+		return nil, err
+	}
+
+	d, err := s.repo.GetByID(ctx, foundDeal.TenantID, foundDeal.ID)
+	if err != nil {
+		return nil, err
+	}
+
+	uploadedBy := strings.TrimSpace(name)
+	if uploadedBy == "" {
+		uploadedBy = email
+	}
+
+	fileURL := ""
+	var finalStorageKey string
+	if content != nil {
+		if s.storage == nil {
+			return nil, errors.New("storage service not configured")
+		}
+		ext := filepath.Ext(filename)
+		base := storage.SanitizeFilenameBase(strings.TrimSuffix(filename, ext))
+		storageKey := fmt.Sprintf("%s/checklist/%s/%s_%s%s", d.TenantID, d.ID, uuid.New().String()[:8], base, ext)
+		url, err := s.storage.Upload(ctx, "toca-documents", storageKey, contentType, content)
+		if err != nil {
+			return nil, err
+		}
+		fileURL = url
+		finalStorageKey = storageKey
+	}
+
+	now := time.Now()
+	found := false
+	for i := range d.Checklist {
+		if d.Checklist[i].ID == itemID {
+			d.Checklist[i].Status = deal.ChecklistUploaded
+			d.Checklist[i].RejectionReason = ""
+			d.Checklist[i].UploadedAt = &now
+
+			// Always set StorageKey when uploading
+			if finalStorageKey != "" {
+				d.Checklist[i].StorageKey = finalStorageKey
+				d.Checklist[i].FileName = filename
+				d.Checklist[i].ContentType = contentType
+				d.Checklist[i].FileSize = size
+				d.Checklist[i].UploadedBy = uploadedBy
+
+				// Set FileURL dynamically (it might be empty on private S3)
+				// We'll expose it directly via gateway
+				d.Checklist[i].FileURL = fmt.Sprintf("/api/v1/deals/%s/checklist/%s/download", d.ID, itemID)
+			} else if fileURL != "" {
+				d.Checklist[i].FileURL = fileURL
+			}
+
+			found = true
+			break
+		}
+	}
+	if !found {
+		return nil, errors.New("checklist item not found")
+	}
+
+	d.AddHistory(d.Status, accountID, "Checklist item uploaded via client portal")
+	if err := s.repo.Update(ctx, d); err != nil {
+		return nil, err
+	}
+
+	audit.Record(ctx, audit.Entry{
+		Action:     "checklist.uploaded",
+		EntityType: "ChecklistItem",
+		EntityID:   itemID,
+		After:      map[string]any{"status": string(deal.ChecklistUploaded)},
+		Metadata: map[string]any{
+			"deal_id":      d.ID,
+			"file_name":    filename,
+			"content_type": contentType,
+			"file_size":    size,
+			"source":       "client_portal",
+			"uploaded_by":  uploadedBy,
+		},
+	})
+
+	if s.eventBus != nil {
+		evt := ClientDocumentUploadedEvent{
+			DealID:            d.ID,
+			ItemID:            itemID,
+			FileName:          filename,
+			TenantID:          d.TenantID,
+			CustomerAccountID: accountID,
+			Timestamp:         time.Now(),
+		}
+		if err := s.eventBus.PublishReliable(ctx, evt); err != nil {
+			log.Printf("WARN: failed to enqueue client.document.uploaded event for deal=%s item=%s: %v", d.ID, itemID, err)
+		}
+	}
+
+	return d, nil
+}
+
+func (s *DealService) UpdateMyChecklistPartyFields(ctx context.Context, accountID, email, dealID, itemID string, name string, document string, birthDate string, customFields map[string]string) (*deal.Deal, error) {
+	foundDeal, err := s.findMyDeal(ctx, accountID, email, dealID)
+	if err != nil {
+		return nil, err
+	}
+
+	d, err := s.repo.GetByID(ctx, foundDeal.TenantID, foundDeal.ID)
+	if err != nil {
+		return nil, err
+	}
+
+	resolveMyPartyID := func() string {
+		if accountID != "" {
+			for i := range d.Parties {
+				if d.Parties[i].AccountID == accountID {
+					return d.Parties[i].ID
+				}
+			}
+		}
+		if email != "" {
+			for i := range d.Parties {
+				if strings.EqualFold(d.Parties[i].Email, email) {
+					return d.Parties[i].ID
+				}
+			}
+		}
+		if accountID != "" || email != "" {
+			for _, s := range d.Signers {
+				if accountID != "" && s.AccountID == accountID {
+					return s.ID
+				}
+				if email != "" && strings.EqualFold(s.Email, email) {
+					return s.ID
+				}
+			}
+		}
+		return ""
+	}
+
+	myPartyID := resolveMyPartyID()
+	if myPartyID == "" {
+		return nil, errors.New("party not found or access denied")
+	}
+
+	var item *deal.ChecklistItem
+	for i := range d.Checklist {
+		if d.Checklist[i].ID == itemID {
+			item = &d.Checklist[i]
+			break
+		}
+	}
+	if item == nil {
+		return nil, errors.New("checklist item not found")
+	}
+	if item.PartyID == "" || item.PartyID != myPartyID {
+		return nil, errors.New("access denied")
+	}
+
+	partyIdx := -1
+	for i := range d.Parties {
+		if d.Parties[i].ID == myPartyID {
+			partyIdx = i
+			break
+		}
+	}
+	if partyIdx == -1 {
+		return nil, errors.New("party not found")
+	}
+
+	if strings.TrimSpace(name) != "" {
+		d.Parties[partyIdx].Name = strings.TrimSpace(name)
+	}
+	if strings.TrimSpace(document) != "" {
+		d.Parties[partyIdx].Document = strings.TrimSpace(document)
+	}
+	if strings.TrimSpace(birthDate) != "" {
+		d.Parties[partyIdx].BirthDate = strings.TrimSpace(birthDate)
+	}
+	if customFields != nil && len(customFields) > 0 {
+		if d.Parties[partyIdx].CustomFields == nil {
+			d.Parties[partyIdx].CustomFields = map[string]string{}
+		}
+		for k, v := range customFields {
+			key := strings.TrimSpace(k)
+			val := strings.TrimSpace(v)
+			if key == "" {
+				continue
+			}
+			d.Parties[partyIdx].CustomFields[key] = val
+		}
+	}
+
+	hasField := func(key string) bool {
+		switch key {
+		case "full_name":
+			return strings.TrimSpace(d.Parties[partyIdx].Name) != ""
+		case "cpf":
+			return strings.TrimSpace(d.Parties[partyIdx].Document) != ""
+		case "birth_date":
+			return strings.TrimSpace(d.Parties[partyIdx].BirthDate) != ""
+		default:
+			if d.Parties[partyIdx].CustomFields == nil {
+				return false
+			}
+			return strings.TrimSpace(d.Parties[partyIdx].CustomFields[key]) != ""
+		}
+	}
+
+	for _, f := range item.RequestedFields {
+		if f.Required && strings.TrimSpace(f.Key) != "" && !hasField(strings.TrimSpace(f.Key)) {
+			return nil, fmt.Errorf("field '%s' is required", f.Key)
+		}
+	}
+
+	d.UpdatedAt = time.Now()
+	if err := s.repo.Update(ctx, d); err != nil {
+		return nil, err
+	}
+
+	audit.Record(ctx, audit.Entry{
+		Action:     "party.fields_updated",
+		EntityType: "ChecklistItem",
+		EntityID:   itemID,
+		Metadata: map[string]any{
+			"deal_id":  d.ID,
+			"party_id": myPartyID,
+			"source":   "client_portal",
+		},
+	})
+
+	return d, nil
+}
+
+type ChecklistItemUploadURL struct {
+	UploadURL   string    `json:"upload_url"`
+	Bucket      string    `json:"bucket"`
+	StorageKey  string    `json:"storage_key"`
+	ExpiresAt   time.Time `json:"expires_at"`
+	ContentType string    `json:"content_type"`
+	FileName    string    `json:"file_name"`
+	FileSize    int64     `json:"file_size"`
+}
+
+type AttachmentUploadURL struct {
+	UploadURL   string    `json:"upload_url"`
+	Bucket      string    `json:"bucket"`
+	StorageKey  string    `json:"storage_key"`
+	ExpiresAt   time.Time `json:"expires_at"`
+	ContentType string    `json:"content_type"`
+	FileName    string    `json:"file_name"`
+	FileSize    int64     `json:"file_size"`
+}
+
+type AttachmentUploadComplete struct {
+	StorageKey string `json:"storage_key"`
+}
+
+func (s *DealService) GetMyDealMaintenanceAttachmentUploadURL(ctx context.Context, accountID, email, dealID, filename, contentType string, size int64) (*AttachmentUploadURL, error) {
+	foundDeal, err := s.findMyDeal(ctx, accountID, email, dealID)
+	if err != nil {
+		return nil, err
+	}
+	if s.storage == nil {
+		return nil, errors.New("storage service not configured")
+	}
+
+	ext := filepath.Ext(filename)
+	base := storage.SanitizeFilenameBase(strings.TrimSuffix(filename, ext))
+
+	bucket := "toca-documents"
+	storageKey := fmt.Sprintf("%s/maintenance/%s/%s_%s%s", foundDeal.TenantID, foundDeal.ID, uuid.New().String()[:8], base, ext)
+
+	expiry := 15 * time.Minute
+	uploadURL, err := s.storage.GetPresignedPutURL(ctx, bucket, storageKey, expiry)
+	if err != nil {
+		return nil, err
+	}
+
+	return &AttachmentUploadURL{
+		UploadURL:   uploadURL,
+		Bucket:      bucket,
+		StorageKey:  storageKey,
+		ExpiresAt:   time.Now().Add(expiry),
+		ContentType: contentType,
+		FileName:    filename,
+		FileSize:    size,
+	}, nil
+}
+
+func (s *DealService) CompleteMyDealMaintenanceAttachmentUpload(ctx context.Context, accountID, email, dealID, storageKey string) (*AttachmentUploadComplete, error) {
+	_, err := s.findMyDeal(ctx, accountID, email, dealID)
+	if err != nil {
+		return nil, err
+	}
+	return &AttachmentUploadComplete{StorageKey: storageKey}, nil
+}
+
+func (s *DealService) GetMyTicketAttachmentUploadURL(ctx context.Context, accountID, email, ticketID, filename, contentType string, size int64) (*AttachmentUploadURL, error) {
+	t, err := s.GetMyTicket(ctx, accountID, email, ticketID)
+	if err != nil {
+		return nil, err
+	}
+	if s.storage == nil {
+		return nil, errors.New("storage service not configured")
+	}
+
+	ext := filepath.Ext(filename)
+	base := storage.SanitizeFilenameBase(strings.TrimSuffix(filename, ext))
+
+	bucket := "toca-documents"
+	storageKey := fmt.Sprintf("%s/tickets/%s/%s_%s%s", t.TenantID, ticketID, uuid.New().String()[:8], base, ext)
+
+	expiry := 15 * time.Minute
+	uploadURL, err := s.storage.GetPresignedPutURL(ctx, bucket, storageKey, expiry)
+	if err != nil {
+		return nil, err
+	}
+
+	return &AttachmentUploadURL{
+		UploadURL:   uploadURL,
+		Bucket:      bucket,
+		StorageKey:  storageKey,
+		ExpiresAt:   time.Now().Add(expiry),
+		ContentType: contentType,
+		FileName:    filename,
+		FileSize:    size,
+	}, nil
+}
+
+func (s *DealService) CompleteMyTicketAttachmentUpload(ctx context.Context, accountID, email, ticketID, storageKey string) (*AttachmentUploadComplete, error) {
+	_, err := s.GetMyTicket(ctx, accountID, email, ticketID)
+	if err != nil {
+		return nil, err
+	}
+	return &AttachmentUploadComplete{StorageKey: storageKey}, nil
+}
+
+func (s *DealService) GetMyChecklistItemUploadURL(ctx context.Context, accountID, email, dealID, itemID, filename, contentType string, size int64) (*ChecklistItemUploadURL, error) {
+	foundDeal, err := s.findMyDeal(ctx, accountID, email, dealID)
+	if err != nil {
+		return nil, err
+	}
+
+	d, err := s.repo.GetByID(ctx, foundDeal.TenantID, foundDeal.ID)
+	if err != nil {
+		return nil, err
+	}
+
+	found := false
+	for i := range d.Checklist {
+		if d.Checklist[i].ID == itemID {
+			found = true
+			break
+		}
+	}
+	if !found {
+		return nil, errors.New("checklist item not found")
+	}
+
+	if s.storage == nil {
+		return nil, errors.New("storage service not configured")
+	}
+
+	ext := filepath.Ext(filename)
+	base := storage.SanitizeFilenameBase(strings.TrimSuffix(filename, ext))
+
+	bucket := "toca-documents"
+	storageKey := fmt.Sprintf("%s/checklist/%s/%s_%s%s", d.TenantID, d.ID, uuid.New().String()[:8], base, ext)
+
+	expiry := 15 * time.Minute
+	uploadURL, err := s.storage.GetPresignedPutURL(ctx, bucket, storageKey, expiry)
+	if err != nil {
+		return nil, err
+	}
+
+	return &ChecklistItemUploadURL{
+		UploadURL:   uploadURL,
+		Bucket:      bucket,
+		StorageKey:  storageKey,
+		ExpiresAt:   time.Now().Add(expiry),
+		ContentType: contentType,
+		FileName:    filename,
+		FileSize:    size,
+	}, nil
+}
+
+func (s *DealService) CompleteMyChecklistItemUpload(ctx context.Context, accountID, email, name, dealID, itemID, storageKey, filename, contentType string, size int64) (*deal.Deal, error) {
+	foundDeal, err := s.findMyDeal(ctx, accountID, email, dealID)
+	if err != nil {
+		return nil, err
+	}
+
+	d, err := s.repo.GetByID(ctx, foundDeal.TenantID, foundDeal.ID)
+	if err != nil {
+		return nil, err
+	}
+
+	uploadedBy := strings.TrimSpace(name)
+	if uploadedBy == "" {
+		uploadedBy = email
+	}
+
+	now := time.Now()
+	found := false
+	for i := range d.Checklist {
+		if d.Checklist[i].ID == itemID {
+			d.Checklist[i].Status = deal.ChecklistUploaded
+			d.Checklist[i].RejectionReason = ""
+			d.Checklist[i].UploadedAt = &now
+			d.Checklist[i].StorageKey = storageKey
+			d.Checklist[i].FileName = filename
+			d.Checklist[i].ContentType = contentType
+			d.Checklist[i].FileSize = size
+			d.Checklist[i].UploadedBy = uploadedBy
+			d.Checklist[i].FileURL = fmt.Sprintf("/api/v1/deals/%s/checklist/%s/download", d.ID, itemID)
+			found = true
+			break
+		}
+	}
+	if !found {
+		return nil, errors.New("checklist item not found")
+	}
+
+	d.AddHistory(d.Status, accountID, "Checklist item uploaded via client portal (presigned)")
+	if err := s.repo.Update(ctx, d); err != nil {
+		return nil, err
+	}
+
+	if s.eventBus != nil {
+		evt := ClientDocumentUploadedEvent{
+			DealID:            d.ID,
+			ItemID:            itemID,
+			FileName:          filename,
+			TenantID:          d.TenantID,
+			CustomerAccountID: accountID,
+			Timestamp:         time.Now(),
+		}
+		if err := s.eventBus.PublishReliable(ctx, evt); err != nil {
+			log.Printf("WARN: failed to enqueue client.document.uploaded event (presigned) for deal=%s item=%s: %v", d.ID, itemID, err)
+		}
+	}
+
+	return d, nil
+}
+
+// PortalUploadChecklistItem marks an item as uploaded (used by portal without full auth).
+func (s *DealService) PortalUploadChecklistItem(ctx context.Context, tenantID, dealID, itemID string) (*deal.Deal, error) {
+	d, err := s.repo.GetByID(ctx, tenantID, dealID)
+	if err != nil {
+		return nil, err
+	}
+	d.UpdateChecklistItemStatus(itemID, deal.ChecklistUploaded, "")
+	d.AddHistory(d.Status, "portal", "Document uploaded via client portal")
+	if err := s.repo.Update(ctx, d); err != nil {
+		return nil, err
+	}
+	return d, nil
+}

@@ -1,0 +1,23 @@
+{
+  "ciCritical": [
+    "forgot-password.spec.ts",
+    "home.spec.ts",
+    "leads.spec.ts",
+    "login.spec.ts",
+    "new-lead.spec.ts",
+    "onboarding.spec.ts",
+    "runtime-smoke.spec.ts",
+    "signup-step1.spec.ts",
+    "signup-step2.spec.ts",
+    "signup-step3.spec.ts",
+    "signup-step4.spec.ts"
+  ],
+  "mockedUiDeferred": [],
+  "fullStack": [
+    "auth.spec.ts",
+    "contract-financial.spec.ts",
+    "deal-pipeline.spec.ts",
+    "health.spec.ts",
+    "roulette-pipeline.spec.ts"
+  ]
+}

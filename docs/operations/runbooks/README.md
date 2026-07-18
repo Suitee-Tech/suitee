@@ -4,6 +4,8 @@ Cada runbook abaixo é um script de incidente: sintoma → triagem → mitigaç�
 
 | Runbook | Sintoma típico | Severidade base |
 |---|---|---|
+| [deploy-rollback.md](deploy-rollback.md) | Smoke/readiness falhou ou regressão após release | P0 |
+| [provider-degradation.md](provider-degradation.md) | Circuit breaker aberto, OCR não ready ou falha de PDF/provedor | P1 |
 | [dlq-replay.md](dlq-replay.md) | `events_dlq_pending > 10` por > 5min | P1 |
 | [outbox-stuck.md](outbox-stuck.md) | `events_outbox_pending > 100` ou `events_outbox_failed_gauge > 0` | P0 |
 | [signer-drift-recovery.md](signer-drift-recovery.md) | Toast "todos signatários precisam assinar" mesmo com 2/2 assinados | P2 |

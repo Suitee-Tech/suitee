@@ -21,6 +21,7 @@ import (
 	"github.com/mark3labs/mcp-go/server"
 	"github.com/oginoino/toca/pkg/health"
 	"github.com/oginoino/toca/pkg/logger"
+	"github.com/oginoino/toca/pkg/metrics"
 	"github.com/oginoino/toca/pkg/tracing"
 )
 
@@ -1906,6 +1907,8 @@ func main() {
 	router := gin.New()
 	router.Use(gin.Recovery())
 	router.Use(tracing.Middleware("toca-mcp"))
+	router.Use(metrics.GinMiddleware("toca-mcp"))
+	router.GET("/metrics", metrics.Handler())
 	health.RegisterGin(router, "toca-mcp", nil)
 
 	appEnv := os.Getenv("APP_ENV")

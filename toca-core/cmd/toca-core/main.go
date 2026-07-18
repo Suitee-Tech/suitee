@@ -6,11 +6,13 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
 	"github.com/oginoino/toca/pkg/tracing"
 
+	"github.com/oginoino/toca-core/internal/addressverification"
 	"github.com/oginoino/toca-core/internal/app"
 	"github.com/oginoino/toca-core/internal/handlers"
 	repository "github.com/oginoino/toca-core/internal/repositories"
@@ -75,6 +77,41 @@ func main() {
 	// the crm.* schemas during the captação flow (Phase 1, item 5).
 	crossRepo := repository.NewCrossPostgresRepository(pgDB)
 	propertyService := service.NewPropertyServiceWithCrossRepo(propertyRepo, crossRepo)
+	verificationMode, err := addressverification.ParseMode(cfg.AddressVerification.Mode)
+	if err != nil {
+		logger.Error("Invalid address verification configuration", "error", err)
+		os.Exit(1)
+	}
+	var addressProvider addressverification.Provider
+	if verificationMode != addressverification.ModeDisabled {
+		if !strings.EqualFold(strings.TrimSpace(cfg.AddressVerification.Provider), "viacep") {
+			logger.Error("Unsupported address verification provider", "provider", cfg.AddressVerification.Provider)
+			os.Exit(1)
+		}
+		addressProvider, err = addressverification.NewViaCEPProvider(
+			cfg.AddressVerification.BaseURL,
+			&http.Client{Timeout: cfg.AddressVerification.Timeout},
+		)
+		if err != nil {
+			logger.Error("Failed to initialize address verification provider", "error", err)
+			os.Exit(1)
+		}
+	}
+	addressProcessor, err := addressverification.NewProcessor(addressProvider, addressverification.ProcessorConfig{
+		Mode:            verificationMode,
+		Timeout:         cfg.AddressVerification.Timeout,
+		CacheTTL:        cfg.AddressVerification.CacheTTL,
+		CacheMaxEntries: cfg.AddressVerification.CacheMaxEntries,
+		OnFallback: func(ctx context.Context, err error) {
+			logger.WarnContext(ctx, "Address verification degraded to normalized input", "provider", cfg.AddressVerification.Provider, "error", err)
+		},
+	})
+	if err != nil {
+		logger.Error("Failed to initialize address verification", "error", err)
+		os.Exit(1)
+	}
+	propertyService.SetAddressProcessor(addressProcessor)
+	logger.Info("Address verification configured", "mode", verificationMode, "provider", cfg.AddressVerification.Provider)
 
 	partnershipRepo := repository.NewPartnershipPostgresRepository(pgDB)
 	partnershipService := service.NewPartnershipService(partnershipRepo)

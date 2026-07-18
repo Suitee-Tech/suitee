@@ -51,7 +51,7 @@ disputes, so silent re-labeling is not acceptable.
 | Go tests | [`toca-deal/internal/domain/document/mapping_test.go`](../../toca-deal/internal/domain/document/mapping_test.go) | Includes an exhaustiveness assertion that fails if a new `contract.Status` is added without a matching mapping. |
 | TS canonical enums | [`toka/src/app/lib/documents.ts`](../../toka/src/app/lib/documents.ts) | `DOCUMENT_STATUSES` + `getStatusMeta` + `normalizeBackendStatus`. |
 | TS tests | [`toka/src/app/lib/documents.test.ts`](../../toka/src/app/lib/documents.test.ts) | Pin the legacy `pendente` normalization + the parity table for checklist↔document categories. |
-| Signature webhook handlers | [`toca-deal/internal/service/document_service.go`](../../toca-deal/internal/service/document_service.go) | `PersistSignedContractPDF` flips the Document into `assinado` when the Clicksign signed PDF lands. |
+| Signature webhook handlers | [`toca-deal/internal/services/document_service.go`](../../toca-deal/internal/services/document_service.go) | `PersistSignedContractPDF` flips the Document into `assinado` when the Clicksign signed PDF lands. |
 
 ## When to update this file
 

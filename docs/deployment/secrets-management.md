@@ -20,7 +20,10 @@ Este documento descreve como gerenciar segredos de forma segura na Suitee/TOCA, 
 
 O GitHub Actions deve seguir o princípio do menor privilégio: ele só guarda segredos de infraestrutura para executar o deploy. Segredos de aplicação não ficam no GitHub.
 
-### 2.1 Segredos permitidos (apenas estes)
+### 2.1 Environment e segredos permitidos (apenas estes)
+
+O workflow usa o GitHub Environment `production`, coerente com os hosts `app.suitee.com.br` e `api.suitee.com.br`. Aplique required reviewers/protection rules nesse Environment e armazene nele, preferencialmente, apenas:
+
 - `VPS_HOST`
 - `VPS_USERNAME`
 - `VPS_SSH_PRIVATE_KEY`
@@ -33,7 +36,7 @@ O GitHub Actions deve seguir o princípio do menor privilégio: ele só guarda s
 ### 2.3 Auditoria (deve listar exatamente 4 secrets)
 
 ```bash
-gh secret list
+gh secret list --env production
 # saída esperada: somente VPS_HOST, VPS_USERNAME, VPS_SSH_PRIVATE_KEY, GHCR_PAT
 ```
 
@@ -115,9 +118,9 @@ ssh root@$VPS_HOST 'cd ~/toca && docker compose exec redis redis-cli FLUSHDB'
 
 ## 5. Checklist de ação imediata
 
-- [ ] Rodar `gh secret list` e remover os 15 secrets de aplicação do GitHub
+- [ ] Rodar `gh secret list --env production` e remover secrets de aplicação do Environment
 - [ ] Consolidar valores atuais de produção em Secure Note do cofre (fonte única)
 - [ ] Validar que `~/toca/.env` na VPS está com `chmod 600` e `chown root:root`
-- [ ] Mergear a mudança do workflow e rodar um deploy de teste (só pull/restart)
-- [ ] Confirmar que os containers subiram com os valores corretos (`docker compose ps` + logs)
+- [ ] Mergear a mudança do workflow e acompanhar o primeiro deploy gerenciado até smoke e promoção
+- [ ] Confirmar containers, endpoints públicos e estado (`docker compose ps`, logs e `.deploy/current-sha`)
 - [ ] Atualizar links cruzados para a nova pasta `operations/` (quando aplicável)

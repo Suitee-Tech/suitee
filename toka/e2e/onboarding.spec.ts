@@ -127,7 +127,12 @@ async function fillStep2(page: Page) {
   await page.getByLabel('Número').fill(VALID.number);
   await page.getByLabel('Bairro').fill(VALID.district);
   await page.getByLabel('Cidade').fill(VALID.city);
-  await page.getByLabel('Estado').selectOption(VALID.state);
+  await selectState(page, VALID.state);
+}
+
+async function selectState(page: Page, state: string) {
+  await page.getByRole('combobox', { name: 'Estado' }).click();
+  await page.getByRole('option', { name: state, exact: true }).click();
 }
 
 async function gotoOnboarding(page: Page) {
@@ -179,12 +184,12 @@ test.describe('Onboarding - Cadastro da Imobiliária', () => {
     await expect(page.getByText('Razão social é obrigatória')).toBeVisible();
   });
 
-  // @passo1 @validar @cnpj_incompleto
-  test('CNPJ incompleto mostra "CNPJ deve estar completo"', async ({ page }) => {
+  // @passo1 @validar @cnpj_invalido
+  test('CNPJ incompleto mostra "CNPJ inválido"', async ({ page }) => {
     const cnpj = page.getByLabel('CNPJ');
     await cnpj.fill('12345');
     await cnpj.blur();
-    await expect(page.getByText('CNPJ deve estar completo')).toBeVisible();
+    await expect(page.getByText('CNPJ inválido')).toBeVisible();
   });
 
   // @passo1 @mask @cnpj
@@ -195,11 +200,11 @@ test.describe('Onboarding - Cadastro da Imobiliária', () => {
   });
 
   // @passo1 @validar @telefone_incompleto
-  test('Telefone Comercial incompleto mostra erro', async ({ page }) => {
+  test('Telefone Comercial incompleto mostra "Telefone incompleto"', async ({ page }) => {
     const tel = page.getByLabel('Telefone Comercial');
     await tel.fill('1199');
     await tel.blur();
-    await expect(page.getByText('Telefone deve estar completo')).toBeVisible();
+    await expect(page.getByText('Telefone incompleto')).toBeVisible();
   });
 
   // @passo1 @mask @telefone
@@ -245,13 +250,13 @@ test.describe('Onboarding - Cadastro da Imobiliária', () => {
   });
 
   // @passo2 @validar @cep_incompleto
-  test('CEP incompleto mostra "CEP deve estar completo"', async ({ page }) => {
+  test('CEP incompleto mostra "CEP incompleto"', async ({ page }) => {
     await fillStep1(page);
     await page.getByRole('button', { name: 'Próximo Passo' }).click();
     const cep = page.getByLabel('CEP');
     await cep.fill('01310');
     await cep.blur();
-    await expect(page.getByText('CEP deve estar completo')).toBeVisible();
+    await expect(page.getByText('CEP incompleto')).toBeVisible();
   });
 
   // @passo2 @validar @rua_vazia
@@ -295,25 +300,26 @@ test.describe('Onboarding - Cadastro da Imobiliária', () => {
   });
 
   // @passo2 @validar @estado_vazio
-  test('Estado vazio mostra "Estado é obrigatório" ao perder foco', async ({ page }) => {
+  test('Estado vazio mostra "UF inválida" ao perder foco', async ({ page }) => {
     await fillStep1(page);
     await page.getByRole('button', { name: 'Próximo Passo' }).click();
     const estado = page.getByLabel('Estado');
     await estado.focus();
     await estado.blur();
-    await expect(page.getByText('Estado é obrigatório')).toBeVisible();
+    await expect(page.getByText('UF inválida')).toBeVisible();
   });
 
   // @passo2 @opcoes @estado_lista
   test('select Estado lista UFs disponíveis com placeholder UF', async ({ page }) => {
     await fillStep1(page);
     await page.getByRole('button', { name: 'Próximo Passo' }).click();
-    const estado = page.getByLabel('Estado');
-    const options = await estado.locator('option').allTextContents();
-    expect(options).toEqual(['UF', 'SP', 'RJ', 'MG', 'RS', 'PR', 'SC']);
-    // O placeholder "UF" tem value vazio (não é uma UF selecionável real).
-    const placeholderValue = await estado.locator('option').first().getAttribute('value');
-    expect(placeholderValue).toBe('');
+    const estado = page.getByRole('combobox', { name: 'Estado' });
+    await expect(estado).toHaveText('UF');
+    await estado.click();
+    const options = await page.getByRole('option').allTextContents();
+    expect(options).toEqual(['SP', 'RJ', 'MG', 'RS', 'PR', 'SC']);
+    // "UF" é apenas o placeholder e não aparece como opção selecionável.
+    await expect(page.getByRole('option', { name: 'UF', exact: true })).toHaveCount(0);
   });
 
   // @passo2 @opcional @complemento
@@ -326,7 +332,7 @@ test.describe('Onboarding - Cadastro da Imobiliária', () => {
     await page.getByLabel('Número').fill(VALID.number);
     await page.getByLabel('Bairro').fill(VALID.district);
     await page.getByLabel('Cidade').fill(VALID.city);
-    await page.getByLabel('Estado').selectOption(VALID.state);
+    await selectState(page, VALID.state);
     await expect(page.getByLabel('Complemento')).toHaveValue('');
     await expect(page.getByRole('button', { name: 'Próximo Passo' })).toBeEnabled();
   });
@@ -424,7 +430,7 @@ test.describe('Onboarding - Cadastro da Imobiliária', () => {
     await expect(page.getByLabel('Número')).toHaveValue(VALID.number);
     await expect(page.getByLabel('Bairro')).toHaveValue(VALID.district);
     await expect(page.getByLabel('Cidade')).toHaveValue(VALID.city);
-    await expect(page.getByLabel('Estado')).toHaveValue(VALID.state);
+    await expect(page.getByRole('combobox', { name: 'Estado' })).toHaveText(VALID.state);
   });
 
   // @passo3 @submit @sucesso

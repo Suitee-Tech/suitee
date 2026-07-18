@@ -63,7 +63,11 @@ async function mockAuthBoot(page: Page) {
     r.fulfill({
       status: 200,
       contentType: 'application/json',
-      body: JSON.stringify({ success: true, statusCode: 200, data: { last_company_id: null } }),
+      body: JSON.stringify({
+        success: true,
+        statusCode: 200,
+        data: { last_company_id: null, consent: { terms_version: '1.0' } },
+      }),
     }),
   );
   // Permissions endpoint usado pelo PermissionsContext (mas o `can` faz bypass pra owner).

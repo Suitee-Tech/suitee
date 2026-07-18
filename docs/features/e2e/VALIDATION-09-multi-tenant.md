@@ -1,7 +1,7 @@
 # Validação — Jornada 09 (Multi-tenant Workspaces)
 
-Data: 2026-05-18
-Versão: 1.0 (auditoria inicial)
+Data da revalidação: 2026-07-17
+Versão: 2.0 (estado autoritativo + auditoria histórica)
 
 Documento de auditoria comparando o BDD esperado em
 [09-multi-tenant-workspaces.feature](./09-multi-tenant-workspaces.feature) com a
@@ -11,7 +11,37 @@ implementação real do **frontend** (`AuthContext`, `CompanySelection`, `api.ts
 
 > **Nota**: gaps já cobertos em auditorias anteriores não são repetidos.
 
-## Resumo executivo
+## Revalidação de 17/07/2026 — estado autoritativo
+
+**Estado atual:** ✅ a troca de empresa está acessível na interface e a configuração
+de banco agora falha de forma segura em ambientes release. A base multitenant
+continua madura, mas cache do frontend, auditoria before/after, convenção de storage
+e exposição de tenant_id em métricas ainda não têm garantias suficientes para fechar
+os refinamentos remanescentes.
+
+**Gaps residuais:** **0 🔴**, **7 🟡** (M1, M2, M3, M5, M6, M7, M8) e
+**3 🟢** (B1, B2, B3).
+
+| Capacidade revalidada | Evidência atual | Resultado |
+|---|---|---|
+| Trocar empresa | Layout mostra Trocar empresa e navega a /company-selection para usuários com mais de uma empresa | A1 fechado |
+| Banco de serviço | resolveServiceURI exige DATABASE_URI_SERVICE explícita e distinta em release; testes cobrem a política | M4 fechado |
+| Cache na troca | selectCompany troca token/storage e refaz usuário, mas não cancela nem limpa o queryClient | M2/M3 residuais |
+| Feedback de sessão | Falha de refresh limpa sessão e redireciona sem toast específico de vínculo removido | M1 residual |
+| Auditoria | company.switched existe, mas registra apenas o tenant de destino, sem before/from | M6 parcial |
+| Role, preferência e storage | Default corretor segue silencioso; last_company_id é fire-and-forget; não há enforcement central do prefixo de upload | M5/M7/M8 residuais |
+| Hardening observável | Falha fechada sem claims não está documentada operacionalmente e métricas públicas ainda carregam tenant_id em labels | B1/B2 residuais |
+
+**Evidência executável:** consulta escopada do grafo em
+graphify-out/graph.json; testes aprovados em toca-auth/internal/service,
+toca-auth/internal/api/v1/handlers, pkg/config e pkg/database. Os 19 testes frontend
+de AuthContext e inspectionDiff também passaram na rodada conjunta.
+
+> As seções seguintes preservam a auditoria inicial de 18/05/2026 para
+> rastreabilidade. Seus percentuais e recomendações não representam o estado atual;
+> use a seção acima e o resumo consolidado como fonte canônica.
+
+## Resumo executivo histórico (18/05/2026)
 
 | Camada | Status | Notas |
 |---|---|---|

@@ -43,7 +43,7 @@ Pré-requisito para todas as outras fases. Expandir o barramento de eventos para
 
 ### 1.2 Enriquecer eventos existentes
 
-**Arquivo:** `toca-deal/internal/service/deal_service.go`
+**Arquivo:** `toca-deal/internal/services/deal_service.go`
 - Em `UpdateStatus()`: incluir `customer_account_ids[]` no evento `deal.status_changed` (extrair de `deal.Signers`)
 - Em `AddProposal()`: publicar novo evento `proposal.sent`
 - Em `AcceptMyDealProposal()`: publicar `proposal.responded` com action=accepted
@@ -175,7 +175,7 @@ clientPortal.POST("/tickets/:id/comments", dealHandler.AddMyTicketComment)
 ```
 
 **Arquivo:** `toca-deal/internal/api/handlers/deal_handler.go` — adicionar handlers
-**Arquivo:** `toca-deal/internal/service/deal_service.go` — adicionar métodos com verificação de ownership
+**Arquivo:** `toca-deal/internal/services/deal_service.go` — adicionar métodos com verificação de ownership
 
 ### 2.8 Frontend: Portal (cliente)
 
@@ -239,7 +239,7 @@ clientPortal.POST("/tickets/:id/comments", dealHandler.AddMyTicketComment)
 
 ### Backend
 
-**Arquivo:** `toca-deal/internal/service/deal_service.go`:
+**Arquivo:** `toca-deal/internal/services/deal_service.go`:
 - Em `AddProposal()`: publicar `proposal.sent` com customer_account_ids
 - Em `RejectMyDealProposal()`: suportar campo opcional `counter_value` no request body
 
@@ -265,7 +265,7 @@ clientPortal.POST("/tickets/:id/comments", dealHandler.AddMyTicketComment)
 **Arquivo:** `toca-calendar/internal/service/appointment_service.go`:
 - No `Update()` e `Delete()`: publicar `appointment.updated` / `appointment.cancelled` com customer_account_id (extrair do deal vinculado)
 
-**Arquivo:** `toca-deal/internal/service/deal_service.go`:
+**Arquivo:** `toca-deal/internal/services/deal_service.go`:
 - Adicionar `GetMyDealAppointmentById()` para detalhe individual
 
 ### Frontend
@@ -368,7 +368,7 @@ clientPortal.POST("/tickets/:id/comments", dealHandler.AddMyTicketComment)
 
 ### Arquivos Críticos
 - `toca-comm/internal/service/event_consumer.go` — hub de notificações
-- `toca-deal/internal/service/deal_service.go` — orquestrador do portal
+- `toca-deal/internal/services/deal_service.go` — orquestrador do portal
 - `toca-ops/internal/api/routes/routes.go` — rotas do novo sistema de tickets
 - `toka/src/app/pages/PortalChamados.tsx` — página principal de chamados do portal
 - `toka/src/app/pages/Chamados.tsx` — página de chamados do operador

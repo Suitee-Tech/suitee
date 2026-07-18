@@ -1,7 +1,7 @@
 # Validação — Jornada 08 (Portal Proprietário)
 
-Data: 2026-05-28
-Versão: 1.1 (atualizado com o estado atual)
+Data da revalidação: 2026-07-17
+Versão: 2.0 (revalidação por grafo, código e testes)
 
 Documento de auditoria comparando o BDD esperado em
 [08-portal-proprietario.feature](./08-portal-proprietario.feature) com a implementação
@@ -10,7 +10,40 @@ real do **frontend** (`PortalMenu`, `PortalProfile`, `PortalFinance`, `PortalImo
 
 > **Nota**: gaps já cobertos em auditorias anteriores não são repetidos.
 
-## Resumo executivo
+## Revalidação de 17/07/2026 — estado autoritativo
+
+**Status atual: ⚠️ núcleo financeiro do proprietário funcional.** Repasses, recibos,
+demonstrativos, informes e dados bancários têm backend, UI e guards por account. As
+variações de investidor, extrato dedicado, solicitação de encerramento e validação
+administrativa de dados bancários ainda não fecham o BDD.
+
+**Contagem residual do inventário abaixo:** **2 🔴**, **5 🟡** e **1 🟢**.
+A1, A2 e B1 foram encerradas; B2 continua parcial e contado na severidade original.
+
+**IDs residuais:** A3, A4; M1, M2, M3, M4, M5; B2 (parcial).
+
+| Capacidade revalidada | Estado em 17/07/2026 | Evidência atual |
+|---|---|---|
+| Dados bancários | ✅⚠️ | `PortalProfile` edita PIX/conta e `PATCH /auth/me` valida/persiste domínio bancário com testes; a alteração entra diretamente, sem estado “pendente de validação” |
+| Repasses e recibos | ✅ | Listagem, isolamento por `account_id`, comprovante, demonstrativo mensal e informe anual/PDF estão implementados |
+| KPIs de investidor | ❌ | Não foi encontrado `GET /client-portal/portfolio/kpis` nem dashboard de receita, inadimplência e vacância |
+| Extrato dedicado | ❌ | O item “Extrato de pagamentos” não está disponível no menu; existe histórico financeiro, mas não o fluxo previsto no inventário |
+| Widgets owner | ❌ | Dashboard não apresenta próximo repasse, carteira ou inadimplência específica do proprietário |
+| Filtro por locação | ❌ | `PortalFinance` não consome `rental_id` da query string |
+| Notificação de repasse | ⚠️ | O produtor publica `transfer.processed`, mas não foi encontrado subscriber em `toca-comm` nem badge financeiro específico no portal |
+| Solicitar encerramento | ❌ | Cliente não possui endpoint/ação `rental.termination_requested`; só existe término administrativo |
+
+### Evidência executável
+
+- `GOWORK=off go test ./internal/services ./internal/handlers ./internal/dimob ./internal/domain/collection ./internal/domain/commission ./internal/domain/reminder_rule ./internal/domain/transfer` em `toca-financial`: passou.
+- `GOWORK=off go test ./internal/service ./internal/api/v1/handlers ./internal/domain/preferences ./internal/domain/user` em `toca-auth`: passou.
+- Testes frontend focados em portal/PII/repasse: **38 testes passaram**.
+
+> As seções seguintes preservam o inventário atualizado até maio de 2026 para
+> rastreabilidade. Seus estados e contagens são históricos; em caso de divergência,
+> prevalece esta revalidação.
+
+## Resumo executivo histórico (28/05/2026)
 
 | Camada | Status | Notas |
 |---|---|---|

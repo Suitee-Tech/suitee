@@ -1,14 +1,45 @@
 # Validação — Jornada 01 (Captação → Locação operacional)
 
-Data: 2026-05-18
-Versão: 1.0 (auditoria inicial)
+Data da revalidação: 2026-07-17
+Versão: 2.0 (estado autoritativo + auditoria histórica)
 
 Documento de auditoria comparando o BDD esperado em
 [01-captacao-a-locacao.feature](./01-captacao-a-locacao.feature) com a implementação
 real do **frontend** (`toka/`), **backend Go** (`toca-*`), **schema DB** (`supabase/`)
 e aspectos transversais (WebSocket + Audit Trail).
 
-## Resumo executivo
+## Revalidação de 17/07/2026 — estado autoritativo
+
+**Estado atual:** ⚠️ executável apenas com exceções conhecidas. A integração com
+portais, a conversão automática do proprietário, os gates de avanço do deal, o aceite
+de lead, o polling de assinatura e os principais eventos realtime existem. A entrada
+pública de leads, o webhook PIX e parte da cobertura de auditoria continuam impedindo
+que a jornada seja considerada integralmente automática e rastreável.
+
+**Gaps residuais:** **2 🔴** (A1, A7), **4 🟡** (M2, M3, M7, M8) e
+**3 🟢** (B2, B3, B4).
+
+| Capacidade revalidada | Evidência atual | Resultado |
+|---|---|---|
+| Publicação em portais | toca-portal expõe feed público, webhook, sync autenticado, histórico e estatísticas | A2 fechado |
+| Captação → cliente | LeadService.HandlePropertyCapturedConvert e testes da assinatura CRM | A3 fechado |
+| Avanço do deal | UpdateStatusAuthorized valida proposta aceita, partes completas e cônjuge | A4 fechado |
+| Lead e tickets realtime | lead_assigned e os eventos de ticket chegam ao toca-comm e ao WebSocket interno | A5/A6 fechados |
+| Assinatura e proposta | ContractDetails faz polling enquanto pendente e proposal_update é transmitido | M1/M4 fechados |
+| Auditoria crítica | deal, CRM e financeiro têm cobertura ampla; criação de imóvel e aprovação de repasse ainda não são uniformes | A7 residual |
+| Documentos e lead status | upload gera evento/in-app, mas não há broadcast document_uploaded; lead_status_changed não leva actor_user_id | M7/M8 residuais |
+
+**Evidência executável:** consulta escopada do grafo em
+graphify-out/graph.json; testes de toca-crm/internal/service,
+toca-deal/internal/services e toca-deal/internal/handlers aprovados nesta revalidação.
+O webhook PIX não foi inferido: as migrações registram que nunca foi conectado e o
+fluxo atual ainda depende de conciliação manual.
+
+> As seções seguintes preservam a auditoria inicial de 18/05/2026 para
+> rastreabilidade. Seus percentuais e recomendações não representam o estado atual;
+> use a seção acima e o resumo consolidado como fonte canônica.
+
+## Resumo executivo histórico (18/05/2026)
 
 | Camada | Status | Notas |
 |---|---|---|
@@ -223,7 +254,7 @@ sem intervenção, ~10 itens precisam de implementação ou correção.
 ### Sprint 1 — Bloqueios e fluxo automático (1-2 semanas)
 
 1. **A3**: Listener `property.captured` em toca-crm que dispara `convertToClient(ownerLeadId)` automaticamente.
-2. **A4**: Implementar validações `proposal_not_approved`, `parties_pending`, `spouse_missing` em [deal_service.go `UpdateStatus`](toca-deal/internal/service/deal_service.go).
+2. **A4**: Implementar validações `proposal_not_approved`, `parties_pending`, `spouse_missing` em [deal_service.go `UpdateStatus`](toca-deal/internal/services/deal_service.go).
 3. **A5**: Wire `lead_roulette_service` → `hub.BroadcastEvent("lead_assigned", payload)` em toca-comm.
 4. **A6**: Publicar `ticket.updated` e `ticket.comment.created` no event bus em toca-ops/toca-support.
 

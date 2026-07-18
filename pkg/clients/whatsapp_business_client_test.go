@@ -11,6 +11,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/sony/gobreaker"
 )
 
 // newTestClient devolve um WhatsAppBusinessClient apontando para o
@@ -267,9 +269,9 @@ func TestSendText_MapsMetaErrorCodes(t *testing.T) {
 			expectedAs: ErrInvalidRecipient,
 		},
 		{
-			name:   "generic unknown 5xx",
-			status: http.StatusInternalServerError,
-			body: `{"error":{"message":"internal","code":1,"fbtrace_id":"G1"}}`,
+			name:       "generic unknown 5xx",
+			status:     http.StatusInternalServerError,
+			body:       `{"error":{"message":"internal","code":1,"fbtrace_id":"G1"}}`,
 			expectedAs: ErrMetaAPIError,
 		},
 		{
@@ -529,4 +531,81 @@ func TestSendText_RetryHonorsContextCancellation(t *testing.T) {
 	if elapsed > 1*time.Second {
 		t.Errorf("ctx cancel didn't short-circuit backoff; elapsed=%v", elapsed)
 	}
+}
+
+func TestWhatsAppContract_EnforcesTimeoutAndOpensCircuit(t *testing.T) {
+	t.Run("timeout", func(t *testing.T) {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			select {
+			case <-r.Context().Done():
+				return
+			case <-time.After(500 * time.Millisecond):
+				_, _ = fmt.Fprintln(w, `{"messages":[{"id":"late"}]}`)
+			}
+		}))
+		defer server.Close()
+
+		client, err := NewWhatsAppBusinessClient(WhatsAppConfig{
+			AccessToken:      "sandbox-token",
+			PhoneNumberID:    "sandbox-phone",
+			BaseURL:          server.URL,
+			Timeout:          10 * time.Millisecond,
+			RetryMaxAttempts: 1,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		started := time.Now()
+		_, err = client.SendText(context.Background(), "5511999999999", "contrato")
+		if !errors.Is(err, ErrMetaAPIError) {
+			t.Fatalf("expected timeout wrapped as ErrMetaAPIError, got %v", err)
+		}
+		if elapsed := time.Since(started); elapsed >= 300*time.Millisecond {
+			t.Fatalf("configured timeout was not enforced: elapsed=%s", elapsed)
+		}
+	})
+
+	t.Run("circuit breaker", func(t *testing.T) {
+		var calls atomic.Int32
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			calls.Add(1)
+			w.WriteHeader(http.StatusInternalServerError)
+			_, _ = fmt.Fprintln(w, `{"error":{"code":1,"message":"sandbox unavailable"}}`)
+		}))
+		defer server.Close()
+		client := newTestClient(t, server)
+
+		for i := 0; i < 5; i++ {
+			if _, err := client.SendText(context.Background(), "5511999999999", "contrato"); !errors.Is(err, ErrMetaAPIError) {
+				t.Fatalf("attempt %d: expected provider error, got %v", i+1, err)
+			}
+		}
+		_, err := client.SendText(context.Background(), "5511999999999", "contrato")
+		if !errors.Is(err, gobreaker.ErrOpenState) {
+			t.Fatalf("expected open circuit, got %v", err)
+		}
+		if got := calls.Load(); got != 5 {
+			t.Fatalf("open circuit should reject locally: calls=%d", got)
+		}
+	})
+
+	t.Run("recipient errors do not open global circuit", func(t *testing.T) {
+		var calls atomic.Int32
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			calls.Add(1)
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = fmt.Fprintln(w, `{"error":{"code":131026,"message":"recipient unavailable"}}`)
+		}))
+		defer server.Close()
+		client := newTestClient(t, server)
+
+		for i := 0; i < 6; i++ {
+			if _, err := client.SendText(context.Background(), "5511999999999", "contrato"); !errors.Is(err, ErrInvalidRecipient) {
+				t.Fatalf("attempt %d: expected recipient error, got %v", i+1, err)
+			}
+		}
+		if got := calls.Load(); got != 6 {
+			t.Fatalf("request-level errors must not open provider circuit: calls=%d", got)
+		}
+	})
 }
