@@ -1,8 +1,35 @@
 # Auditoria de Consistência e Confiabilidade Enterprise — Suitee
 
-> Status: **Auditoria inicial — 2026-05-14**
+> **Status documental:** snapshot histórico de 14/05/2026, preservado para
+> rastreabilidade. As afirmações no corpo descrevem o momento da auditoria e
+> não devem ser usadas como backlog ou diagnóstico atual. Para priorização,
+> prevalecem o [diagnóstico consolidado](../ANALISE_DIAGNOSTICO.md), o
+> [TODO canônico](../TODO.md) e o código testado.
+>
+> Status original: **Auditoria inicial — 2026-05-14**
 > Escopo: backend Go (12 microsserviços + Gateway), Postgres (Supabase Postgres) com RLS, RabbitMQ.
 > Foco: **consistência de dados cross-service**, **confiabilidade transacional**, **isolamento multi-tenant**.
+
+## Adendo de estado verificado em 18/07/2026
+
+Os principais achados desta auditoria originaram implementações posteriores.
+Esta tabela evita que os detalhes históricos abaixo sejam lidos como lacunas
+ainda abertas:
+
+| Tema da auditoria inicial | Estado verificado |
+|---|---|
+| Outbox fire-and-forget | Eventos críticos usam outbox transacional; retry/backoff, limite de tentativas, estado `FAILED`, métricas e DLQ estão implementados. |
+| Webhooks de assinatura sem RLS | `signature.webhook_events` recebeu RLS em migration posterior. O checker do repositório passa 57 migrations, 60 tabelas multi-tenant, duas exceções service-only e uma tabela removida. |
+| Rotas `/admin/*` públicas | `/admin/*` saiu da allowlist pública; rotas administrativas usam `RequireInternalKey` ou permissão explícita. |
+| Notificações duplicadas | O consumidor de comunicação deriva IDs determinísticos por evento/destinatário e protege disparos externos com idempotência. |
+| Projeções sem refresh | `property.updated` e `lead.updated` possuem subscribers no `toca-deal`; reconciliação de signers e sweep de referências lógicas também existem. |
+| Bypass de owner/admin | A regra foi centralizada em `auth.IsRootProfile`/`CorePermissionProvider` e produz audit trail. |
+| Cobertura RLS de produção | O hardening de 18/07 retrofitou as tabelas de negócio restantes, corrigiu `search_path`, normalizou policies e reconciliou a colisão histórica de migration sem reescrever o passado. A inspeção produtiva encontrou 67 tabelas com `tenant_id`, todas com RLS; oito tabelas sem `tenant_id`/RLS não possuem grants para `anon`/`authenticated`. |
+
+Itens como replay automático de eventos `FAILED`, autenticação de WebSocket
+sem token na query e refresh de snapshots de broker precisam ser reconfirmados
+no código antes de virar trabalho. As ondas e recomendações abaixo são
+mantidas como registro da decisão original, não como checklist vigente.
 
 Esta auditoria é o produto da Passada 1 do plano de hardening enterprise. Mapeia o estado atual das projeções, dos eventos, do isolamento por tenant e da resiliência de mensageria, classifica riscos por blast radius e detectabilidade, e propõe um plano de remediação em ondas. **Não modifica código** — implementação dos fixes vem em PRs separados escopados a partir desta lista.
 
@@ -342,7 +369,10 @@ Quando um operador reporta o sintoma "card mostra 2/2 assinados mas o botão Con
 
 ---
 
-## 9. Recomendações de hardening — em ondas
+## 9. Recomendações históricas de hardening — em ondas
+
+> Esta seção preserva o plano original. Vários itens foram concluídos conforme
+> o adendo acima; não execute a lista sem revalidar o estado atual.
 
 ### Onda 1 — Próxima sprint (P0)
 

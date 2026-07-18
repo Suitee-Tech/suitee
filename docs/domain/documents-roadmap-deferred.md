@@ -1,5 +1,10 @@
 # Documents roadmap — deferred items (Phase 4)
 
+> **Status documental — revisado em 18/07/2026:** plano de follow-up. I1
+> (antivírus de uploads) e I4 (credenciais Clicksign por tenant) continuam
+> deliberadamente adiados; o runtime atual ainda usa um provider global por
+> variáveis de ambiente. Este arquivo não é o backlog canônico do projeto.
+
 Two items from the Phase 4 roadmap (W3/W4/I2/I3/...) deliberately did
 not ship in the round that produced this file. They share a common
 property: each requires standing up infrastructure or running a
@@ -97,6 +102,7 @@ both delivery paths easier:
 ## When picking these up
 
 1. Read this file first — make sure the assumptions still hold.
-2. Update the roadmap (`/Users/macbookair/.claude/plans/avalie-a-funcionalide-de-unified-fox.md` §4) to remove the item from "deferred".
+2. Update the canonical [technical TODO](../TODO.md) and this file to remove
+   the item from "deferred".
 3. Add a paragraph to `docs/domain/documents-status-mapping.md` if
    the new code introduces a new persistence or business state.

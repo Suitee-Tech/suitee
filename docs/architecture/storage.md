@@ -13,7 +13,7 @@ Esta documentação descreve como a Suitee armazena dados e arquivos no estado a
 - `DATABASE_URI`: conexão padrão usada pelas requisições tenant-scoped (RLS).
 - `DATABASE_URI_SERVICE`: conexão usada para operações internas que precisam bypassar RLS (ex.: jobs, outbox, varreduras cross-tenant). Em Supabase Postgres, isso normalmente exige uma conexão direta (porta 5432) com um role com `BYPASSRLS`/`service_role`.
 
-As variáveis e recomendações ficam em [.env.example](file:///Users/macbookair/toca/.env.example).
+As variáveis e recomendações ficam em [.env.example](../../.env.example).
 
 ## 2. Arquivos (Storage)
 
@@ -24,7 +24,7 @@ O upload/download é centralizado no pacote `pkg/storage` e controlado por `STOR
 
 ### 2.1. Buckets e paths
 
-- O mapeamento de buckets e regras fica em [storage_buckets.md](file:///Users/macbookair/toca/docs/supabase/storage_buckets.md).
+- O mapeamento de buckets e regras fica em [storage_buckets.md](../supabase/storage_buckets.md).
 - Convenção recomendada de path: `{tenant_id}/{dominio}/{uuid}.{ext}`.
 
 ### 2.2. Público vs privado

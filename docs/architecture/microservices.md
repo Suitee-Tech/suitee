@@ -1,6 +1,6 @@
 # Microsserviços — Papéis e Relacionamentos
 
-**Revisado em 17/07/2026.** O mapa representa implementação observada; planos futuros ficam em `architecture/plans/` e no [TODO consolidado](../TODO.md).
+**Revisado em 18/07/2026.** O mapa representa implementação observada; planos futuros ficam em `architecture/plans/` e no [TODO consolidado](../TODO.md).
 
 Este documento descreve cada microsserviço do monorepo Suitee, seu papel na arquitetura e como ele se relaciona com os demais via HTTP (Gateway e clients internos) e eventos (RabbitMQ).
 
@@ -17,7 +17,7 @@ Este documento descreve cada microsserviço do monorepo Suitee, seu papel na arq
 
 ## Serviço interno de OCR
 
-`toca-ocr` não recebe rota pública no Gateway. Ele expõe `:5001` apenas na rede Docker e é chamado pelo `toca-ai` via `OCR_SERVICE_URL`. A imagem usa FastAPI/Docling e cache de modelos. O serviço existe no Compose local, mas sua inclusão no build/deploy de produção está pendente ([P0-02](../TODO.md)).
+`toca-ocr` não recebe rota pública no Gateway. Ele expõe `:5001` apenas na rede Docker e é chamado pelo `toca-ai` via `OCR_SERVICE_URL`. A imagem usa FastAPI/Docling e cache de modelos. O serviço integra os Composes local e de produção, os healthchecks e o pipeline Hostinger; ele é uma das 15 imagens próprias construídas em cada release direta.
 
 ## Mapa rápido (porta + rotas no gateway)
 

@@ -3,6 +3,14 @@
 Cadastro e gestão do portfólio de imóveis (estoque) e o pipeline dedicado de
 captação (relação proprietário → imóvel publicado).
 
+## Compatibilidade com imóveis legados
+
+Registros antigos podem retornar `media: {}` ou omitir `media.images`,
+`media.videos` e outras coleções opcionais. O mapper do frontend normaliza
+essas formas para arrays vazios antes da renderização. A listagem em
+`/imoveis` não deve executar `.map()` diretamente sobre campos opcionais;
+testes de regressão cobrem payloads legados e modernos.
+
 ## Rotas cobertas
 
 - `/imoveis` — listagem geral do estoque com filtros por status.
@@ -26,7 +34,10 @@ captação (relação proprietário → imóvel publicado).
 - **Geocoding / mapas** — coordenadas do imóvel para o mapa.
 - **CRM** — leads interessados aparecem na sidebar.
 
-## Pendências para drill-down (próxima rodada)
+## Backlog documental para drill-down
+
+Os itens abaixo pedem cenários BDD mais detalhados; não constituem, por si
+só, prova de que a funcionalidade esteja ausente do produto.
 
 - Detalhar passos por cenário (mensagens, validações, payloads).
 - Wizard de captação completo (`CaptacaoWizard`) com todos os passos.
