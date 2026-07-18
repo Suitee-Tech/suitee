@@ -1,4 +1,4 @@
-.PHONY: build build-experimental run stop clean test-e2e logs swagger-all check-rls
+.PHONY: build build-experimental run stop clean test-e2e logs swagger-all check-rls frontend run-frontend run-experimental dev-up dev-down restart-service supabase-local-start supabase-local-stop supabase-local-status local-run local-stop local-logs
 
 # Check that every multi-tenant table declared in supabase/migrations
 # has RLS enabled and at least one policy. See
@@ -10,6 +10,9 @@ check-rls:
 
 # Variables
 DOCKER_COMPOSE = docker compose --env-file .env
+DOCKER_COMPOSE_FRONTEND = $(DOCKER_COMPOSE) --profile frontend
+SUPABASE_HOME ?= $(CURDIR)/.supabase-home
+SUPABASE = HOME=$(SUPABASE_HOME) SUPABASE_DISABLE_TELEMETRY=1 supabase
 
 # Build all services sequentially to avoid memory exhaustion
 build:
@@ -44,6 +47,43 @@ run: build
 stop:
 	@echo "Stopping full stack..."
 	$(DOCKER_COMPOSE) down
+
+# Supabase local (CLI)
+supabase-local-start:
+	@echo "Starting local Supabase stack..."
+	@mkdir -p "$(SUPABASE_HOME)"
+	$(SUPABASE) start
+
+supabase-local-stop:
+	@echo "Stopping local Supabase stack..."
+	@mkdir -p "$(SUPABASE_HOME)"
+	$(SUPABASE) stop
+
+supabase-local-status:
+	@echo "Supabase local status:"
+	@mkdir -p "$(SUPABASE_HOME)"
+	$(SUPABASE) status
+
+# Full local developer flow: Supabase local + backend/dependencies + frontend
+local-run: build supabase-local-start
+	@echo "Starting backend, dependencies, and frontend..."
+	$(DOCKER_COMPOSE_FRONTEND) up -d --no-build
+	@echo "Waiting for services to be ready..."
+	@sleep 10
+	@echo "Local stack is running:"
+	@echo "  Frontend: http://localhost:3000"
+	@echo "  Gateway:  http://localhost:8080"
+	@echo "  Supabase: http://localhost:54321"
+
+local-stop:
+	@echo "Stopping local Docker stack..."
+	$(DOCKER_COMPOSE_FRONTEND) down
+	@echo "Stopping local Supabase..."
+	@mkdir -p "$(SUPABASE_HOME)"
+	$(SUPABASE) stop
+
+local-logs:
+	$(DOCKER_COMPOSE_FRONTEND) logs -f
 
 # Stop and remove volumes
 clean:

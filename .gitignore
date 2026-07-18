@@ -211,6 +211,7 @@ test_login.go
 # Configuracao local do Codex; o grafo compartilhavel fica em graphify-out/.
 .codex/
 
+.supabase-home/
 supabase/*
 !supabase/migrations/
 !supabase/migrations/*.sql

@@ -1,6 +1,7 @@
 services:
   # Base Infrastructure
   postgres:
+    profiles: [ "local-db" ]
     image: postgres:15-alpine
     container_name: toca-postgres
     ports:
@@ -214,8 +215,6 @@ services:
       - REFRESH_COOKIE_SAMESITE=${REFRESH_COOKIE_SAMESITE}
       - REFRESH_COOKIE_DOMAIN=${REFRESH_COOKIE_DOMAIN}
     depends_on:
-      postgres:
-        condition: service_healthy
       redis:
         condition: service_healthy
     volumes:
@@ -263,8 +262,6 @@ services:
       - S3_REGION=${S3_REGION:-us-east-1}
       - S3_USE_SSL=${S3_USE_SSL:-false}
     depends_on:
-      postgres:
-        condition: service_healthy
       rabbitmq:
         condition: service_healthy
       minio:
@@ -309,8 +306,6 @@ services:
       - DEAL_SERVICE_URL=http://toca-deal:8085
       - REDIS_URI=${REDIS_URI:-redis://redis:6379/}
     depends_on:
-      postgres:
-        condition: service_healthy
       rabbitmq:
         condition: service_healthy
     healthcheck:
@@ -395,8 +390,6 @@ services:
       - AI_SERVICE_URL=${AI_SERVICE_URL:-http://toca-ai:8092}
       - REDIS_URI=${REDIS_URI:-redis://redis:6379/}
     depends_on:
-      postgres:
-        condition: service_healthy
       rabbitmq:
         condition: service_healthy
       minio:
@@ -446,8 +439,6 @@ services:
       - WEBHOOK_PUBLIC_URL=${WEBHOOK_PUBLIC_URL}
       - GOTENBERG_URL=${GOTENBERG_URL:-http://gotenberg:3000}
     depends_on:
-      postgres:
-        condition: service_healthy
       rabbitmq:
         condition: service_healthy
       gotenberg:
@@ -514,8 +505,6 @@ services:
       - FRONTEND_URL=${FRONTEND_URL:-http://localhost:5173}
       - GATEWAY_URL=${PUBLIC_GATEWAY_URL:-http://localhost:8080}
     depends_on:
-      postgres:
-        condition: service_healthy
       rabbitmq:
         condition: service_healthy
       minio:
@@ -552,8 +541,6 @@ services:
       - RABBITMQ_URI=${RABBITMQ_URI:?RABBITMQ_URI_required}
       - INTERNAL_API_KEY=${INTERNAL_API_KEY:?INTERNAL_API_KEY_required}
     depends_on:
-      postgres:
-        condition: service_healthy
       rabbitmq:
         condition: service_healthy
     healthcheck:
@@ -586,8 +573,6 @@ services:
       - RABBITMQ_URI=${RABBITMQ_URI:?RABBITMQ_URI_required}
       - INTERNAL_API_KEY=${INTERNAL_API_KEY:?INTERNAL_API_KEY_required}
     depends_on:
-      postgres:
-        condition: service_healthy
       rabbitmq:
         condition: service_healthy
     healthcheck:
@@ -623,8 +608,6 @@ services:
       - CRM_SERVICE_URL=http://toca-crm:8084
       - FEED_BASE_URL=${FEED_BASE_URL:-http://localhost:8080}
     depends_on:
-      postgres:
-        condition: service_healthy
       rabbitmq:
         condition: service_healthy
       toca-core:
