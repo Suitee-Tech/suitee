@@ -8,9 +8,13 @@ case "$environment" in
 esac
 
 tag="${2:-$(git rev-parse HEAD)}"
-host_var="HOSTINGER_${environment^^}_HOST"
-user_var="HOSTINGER_${environment^^}_USER"
-dir_var="HOSTINGER_${environment^^}_DIR"
+case "$environment" in
+  beta) environment_prefix="BETA" ;;
+  prod) environment_prefix="PROD" ;;
+esac
+host_var="HOSTINGER_${environment_prefix}_HOST"
+user_var="HOSTINGER_${environment_prefix}_USER"
+dir_var="HOSTINGER_${environment_prefix}_DIR"
 host="${!host_var:-}"
 remote_user="${!user_var:-root}"
 remote_dir="${!dir_var:-/root/toca-$environment}"

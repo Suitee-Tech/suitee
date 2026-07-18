@@ -9970,8 +9970,8 @@
     "semantic_hash": ""
   },
   "scripts/deployment/deploy-hostinger.sh": {
-    "mtime": 1784350619.7885752,
-    "ast_hash": "c55239c60b3f5fcf4a0d4a34a216cb03",
+    "mtime": 1784353167.733033,
+    "ast_hash": "2e7ce0d4c291372dca9e3cb10c02bc10",
     "semantic_hash": ""
   },
   "scripts/docs/check-docs.mjs": {
