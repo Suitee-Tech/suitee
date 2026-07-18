@@ -31,6 +31,12 @@ jobs:
           go-version-file: pkg/go.mod
           cache: true
 
+      - name: Validate migration RLS coverage
+        working-directory: scripts/check-migrations-rls
+        run: |
+          go test ./...
+          go run . -dir ../../supabase/migrations
+
       - name: Go tests
         run: |
           set -euo pipefail
@@ -237,7 +243,7 @@ jobs:
           host: ${{ secrets.VPS_HOST }}
           username: ${{ secrets.VPS_USERNAME }}
           key: ${{ secrets.VPS_SSH_PRIVATE_KEY }}
-          source: "docker-compose.prod.yml,scripts/deployment/release.sh,scripts/deployment/smoke-production.sh,docs/observability,supabase/migrations"
+          source: "docker-compose.prod.yml,scripts/deployment/release.sh,scripts/deployment/smoke-production.sh,docs/observability,supabase/config.toml,supabase/migrations"
           target: "~/toca"
 
       - name: Execute deployment on VPS
@@ -315,13 +321,19 @@ jobs:
               exit 1
             fi
 
-            # Aplica migrations idempotentes necessárias para o Suitee Intelligence (evita 'relation does not exist' e RLS/policies ausentes).
+            # Aplica somente migrations ainda ausentes no ledger do Supabase.
+            # O replay cego de todos os arquivos via psql causou a colisão histórica
+            # de 20260522120000; db push compara versões antes de executar qualquer SQL.
             if [ -d ~/toca/supabase/migrations ]; then
               docker run --rm \
                 --env-file ~/toca/.env \
-                -v ~/toca/supabase/migrations:/migrations:ro \
-                postgres:16-alpine \
-                sh -lc 'set -e; for f in $(ls -1 /migrations/*.sql 2>/dev/null | sort); do psql "$DATABASE_URI_SERVICE" -v ON_ERROR_STOP=1 -f "$f" >/dev/null; done'
+                -e SUPABASE_TELEMETRY_DISABLED=1 \
+                -v ~/toca/supabase:/workspace/supabase:ro \
+                -w /workspace \
+                node:20-bookworm-slim \
+                sh -lc 'set -eu
+                  npx --yes supabase@2.107.0 db push --db-url "$DATABASE_URI_SERVICE" --dry-run
+                  npx --yes supabase@2.107.0 db push --db-url "$DATABASE_URI_SERVICE" --yes'
             fi
 
             if ! docker run --rm --env-file ~/toca/.env postgres:16-alpine sh -lc 'psql "$DATABASE_URI_SERVICE" -tAc "select to_regclass('\''ai.conversations'\'') is not null and to_regclass('\''ai.messages'\'') is not null;" | grep -qi t'; then
