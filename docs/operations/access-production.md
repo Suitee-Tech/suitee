@@ -1,12 +1,12 @@
 # Acesso à Produção (VPS Hostinger)
 
-Este guia cobre o acesso do dia-a-dia ao ambiente de produção descrito em [hostinger.md](file:///Users/macbookair/toca/docs/deployment/hostinger.md).
+Este guia cobre o acesso do dia-a-dia ao ambiente de produção descrito em [hostinger.md](../deployment/hostinger.md).
 
 ## Pré-requisitos
 
 - IP/host da VPS e usuário de SSH (ex.: `root@<VPS_HOST>`)
 - Chave SSH com acesso à VPS
-- Secrets usados em produção (mantidos no GitHub Secrets e no `.env` do deploy)
+- Segredos de aplicação no arquivo `/root/toca/.env.prod`; o GitHub Environment, quando disponível, guarda apenas credenciais de infraestrutura do workflow
 
 ## Conexão SSH
 
@@ -17,9 +17,20 @@ ssh root@<VPS_HOST>
 Após logar:
 
 ```bash
-cd ~/toca
-docker compose -f docker-compose.prod.yml ps
+cd /root/toca
+set -a
+. ./.env.prod
+set +a
+export COMPOSE_PROJECT_NAME="${COMPOSE_PROJECT_NAME:-toca}"
+export COMPOSE_FILE=.deploy/prod/docker-compose.prod.yml
+export DEPLOY_STATE_DIR=.deploy/prod/state
+export IMAGE_TAG="$(tr -d '\r\n' < "$DEPLOY_STATE_DIR/current-sha")"
+
+docker compose --project-directory "$PWD" -f "$COMPOSE_FILE" ps
+bash scripts/deployment/release.sh status
 ```
+
+Mantenha essas variáveis na sessão SSH. Sem `DEPLOY_STATE_DIR`, `release.sh` consultaria o ledger default `.deploy/`, que não representa o deploy direto de produção.
 
 ## Serviços públicos (acesso direto)
 
@@ -36,29 +47,31 @@ Em produção, o banco e o storage são providos pelo Supabase:
 - **DB (Postgres)**: acessar via Supabase Dashboard / connection string (`SUPABASE_DB_URL` / `DATABASE_URI_SERVICE`)
 - **Storage**: Supabase Storage (buckets/policies via dashboard e migrations)
 
-## Acesso via túnel SSH (serviços internos)
+## Serviços internos e observabilidade
 
-Padrão geral (rodar na máquina local):
+Redis, RabbitMQ, Prometheus e Loki não publicam portas no host no Compose de produção. Nomes como `redis` e `rabbitmq` só são resolvidos dentro da rede Docker, portanto não use `ssh -L ...:redis:...` a partir do host.
+
+Para triagem por CLI:
 
 ```bash
-ssh -N -L <porta_local>:<container>:<porta_container> root@<VPS_HOST>
+docker exec toca-redis redis-cli ping
+docker exec toca-rabbitmq rabbitmq-diagnostics -q ping
+docker inspect --format '{{.Name}} running={{.State.Running}}' \
+  toca-prometheus toca-loki toca-promtail
 ```
 
-| Serviço | Túnel | Como acessar |
-|---|---|---|
-| Redis | `ssh -N -L 6379:redis:6379 root@<VPS_HOST>` | `redis-cli -h 127.0.0.1 -p 6379` |
-| RabbitMQ (AMQP) | `ssh -N -L 5672:rabbitmq:5672 root@<VPS_HOST>` | `amqp://<user>:<pass>@localhost:5672/` |
-| RabbitMQ UI | `ssh -N -L 15672:rabbitmq:15672 root@<VPS_HOST>` | http://localhost:15672 |
-| Prometheus | `ssh -N -L 9090:prometheus:9090 root@<VPS_HOST>` | http://localhost:9090 |
-| Loki | `ssh -N -L 3100:loki:3100 root@<VPS_HOST>` | `curl http://localhost:3100/ready` |
-| Jaeger UI | `ssh -N -L 16686:jaeger:16686 root@<VPS_HOST>` | http://localhost:16686 |
-| Grafana (bypass Traefik) | `ssh -N -L 3000:grafana:3000 root@<VPS_HOST>` | http://localhost:3000 |
+O Jaeger publica `16686` no host e pode ser acessado por túnel local:
+
+```bash
+ssh -N -L 16686:127.0.0.1:16686 root@<VPS_HOST>
+```
+
+Use Grafana pelo endpoint público protegido. Para abrir outra UI interna no navegador, crie um acesso temporário controlado; não publique portas no firewall durante uma triagem.
 
 ## Operações comuns
 
 ```bash
-cd ~/toca
-docker compose -f docker-compose.prod.yml logs -f gateway
-docker compose -f docker-compose.prod.yml restart gateway
+cd /root/toca
+docker compose --project-directory "$PWD" -f "$COMPOSE_FILE" logs -f gateway
+docker compose --project-directory "$PWD" -f "$COMPOSE_FILE" restart gateway
 ```
-

@@ -8,7 +8,7 @@ Bem-vindo à central de documentação do projeto **Suitee**. Aqui você encontr
 
 ### Estado atual e prioridades
 
-- **[Diagnóstico técnico consolidado](./ANALISE_DIAGNOSTICO.md)**: estado verificado por Graphify, código, configuração e testes em 17/07/2026.
+- **[Diagnóstico técnico consolidado](./ANALISE_DIAGNOSTICO.md)**: estado verificado por Graphify, código, configuração, testes e produção em 18/07/2026.
 - **[TODO consolidado](./TODO.md)**: backlog canônico P0/P1/P2 e critérios de conclusão.
 - **[Grafo de conhecimento](../graphify-out/README.md)**: consultas estruturais para IA e esquema navegável do monorepo.
 
@@ -20,8 +20,8 @@ Esta seção descreve como a plataforma foi desenhada, as escolhas tecnológicas
 - **[Visão Geral do Sistema](./architecture/system-overview.md)**: Entenda a topologia dos microsserviços, gateway e fluxo de dados.
 - **[Microsserviços (Papéis e Relacionamentos)](./architecture/microservices.md)**: O que cada serviço faz, quais rotas expõe e como integra via HTTP e eventos.
 - **[Serviços (Docs por Serviço)](./architecture/services/README.md)**: Uma pasta por serviço com rotas, eventos e integrações.
-- **[Auditoria de Consistência e Confiabilidade Enterprise](./architecture/data-consistency-audit.md)**: Mapa de projeções cross-service, eventos, RLS e riscos priorizados (P0/P1/P2) para hardening.
-- **[Inventário gerado de rotas e eventos](./architecture/generated/routes-events.md)**: snapshot verificado automaticamente pelo CI a partir do código atual.
+- **[Auditoria de Consistência e Confiabilidade Enterprise](./architecture/data-consistency-audit.md)**: snapshot histórico de maio, com adendo de estado atual para os achados de projeções, eventos e RLS.
+- **[Inventário gerado de rotas e eventos](./architecture/generated/routes-events.md)**: snapshot produzido pelo checker versionado a partir do código atual; o workflow correspondente volta a protegê-lo quando o Actions estiver operacional.
 - **[Contratos de integrações externas](./architecture/external-integration-contracts.md)**: providers, timeouts, circuit breakers, testes locais e lacunas de homologação.
 - **[Arquitetura de Storage e Banco de Dados](./architecture/storage.md)**: Postgres (local ou Supabase Postgres) com JSONB + RLS (quando aplicável) e armazenamento via provider (Supabase Storage opcional, MinIO em dev/local).
 - **[Permissões (RBAC)](./architecture/permissions.md)**: Como o catálogo de permissões e o middleware se conectam.
@@ -37,7 +37,7 @@ Esta seção descreve como a plataforma foi desenhada, as escolhas tecnológicas
 ### 🚀 Deployment & DevOps
 Guias focados na infraestrutura de produção e implantação.
 
-- **[Deployment na Hostinger VPS](./deployment/hostinger.md)**: Passo a passo de como o sistema está hospedado atualmente e como fazer deploy de novas versões.
+- **[Deployment na Hostinger VPS](./deployment/hostinger.md)**: pipeline operacional direto por SSH/rsync, build das imagens na VPS, smoke, promoção e rollback por SHA; migrations são uma etapa separada.
 - **[Otimização de Dockerfile](./deployment/dockerfile-optimization.md)**: Práticas adotadas para reduzir o tamanho e acelerar o build das imagens Docker.
 - **[Gestão Segura de Segredos (ENV e GitHub Secrets)](./deployment/secrets-management.md)**: Plano de ação, boas práticas locais, CI/CD e proteção de senhas no servidor.
 - **[Runbook de Deploy e Rollback](./operations/runbooks/deploy-rollback.md)**: Smoke pós-deploy, release imutável por SHA e recuperação automática/manual.
@@ -45,8 +45,9 @@ Guias focados na infraestrutura de produção e implantação.
 ### 🔐 Supabase
 Documentos de referência para configuração de Auth/DB/Storage no Supabase.
 
-- **[Guia de Integração com Supabase](./supabase/migration.md)**: Configuração de ambiente, bancos e storage, alinhado ao `.env.example`.
-- **[Status e Referências](./supabase/status.md)**: Ponteiros para variáveis, migrations e validações.
+- **[Guia de migrations Supabase](./supabase/migration.md)**: variáveis tenant/service, dry-run/push seguro, colisão histórica e separação do deploy Hostinger.
+- **[Status verificado de produção](./supabase/status.md)**: ledger, RLS/grants, advisors, `search_path`, Auth e pendências de defesa em profundidade.
+- **[README do schema versionado](../supabase/README.md)**: entrada curta para quem trabalha diretamente em `supabase/migrations/`.
 - **[Buckets e Convenções de Storage](./supabase/storage_buckets.md)**: Buckets, paths e regras recomendadas.
 
 ### 🧰 Operações
@@ -64,7 +65,7 @@ Guias para o dia-a-dia de produção (acesso, troubleshooting, rotinas operacion
 Instruções para quem vai colocar a mão no código.
 
 - **[Como Rodar Localmente](./development/run-local.md)**: Guia para preparar seu ambiente de desenvolvimento.
-- **[Testes e Validação](./development/testing.md)**: Padrões de testes unitários, integração e E2E adotados na plataforma.
+- **[Testes e Validação](./development/testing.md)**: evidências locais atuais, gates versionados e limitação operacional temporária do GitHub Actions.
 - **[Suítes Playwright e isolamento do CI](../toka/e2e/README.md)**: classificação entre jornadas determinísticas e full-stack, seed e política de artefatos.
 - **[Criando Novos Microsserviços](./development/creating-microservices.md)**: Um passo a passo para estender a arquitetura criando um novo domínio/serviço.
 

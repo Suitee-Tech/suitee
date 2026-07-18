@@ -10,7 +10,7 @@ O **Suitee** é uma plataforma completa e modular projetada para simplificar a g
 
 - **Backend**: Go 1.25+, RabbitMQ, Postgres (Supabase), Redis
 - **Frontend**: React, Vite, TypeScript, TailwindCSS
-- **Infraestrutura**: Docker, Docker Compose
+- **Infraestrutura**: Docker, Docker Compose e deploy direto na Hostinger por SSH/rsync
 
 ## 🏗️ Estrutura de Microsserviços
 
@@ -104,7 +104,9 @@ make clean
 
 ## 🧠 Serviços de IA e documentos
 
-O Compose principal inclui `toca-mcp`, `toca-ai` e `toca-ocr`. O OCR é interno à rede Docker e é acessado sob demanda pelo serviço de IA. Esses serviços exigem as variáveis descritas em `.env.example`; a cadeia de build/deploy de produção do OCR ainda está rastreada no [TODO P0-02](./docs/TODO.md).
+O Compose principal inclui `toca-mcp`, `toca-ai` e `toca-ocr`. O OCR é interno à rede Docker, é acessado sob demanda pelo serviço de IA e integra a cadeia de build/deploy de produção. Esses serviços exigem as variáveis descritas em `.env.example`.
+
+O caminho operacional de publicação é o pipeline direto da Hostinger, que sincroniza o código por `rsync`, constrói as 15 imagens na VPS e promove uma SHA somente depois de readiness e smoke público. Esse fluxo não aplica migrations: alterações de banco exigem uma etapa Supabase separada e verificada. Os workflows do GitHub Actions permanecem versionados, mas as execuções recentes terminam em `startup_failure` antes de iniciar os jobs; a causa ainda não foi confirmada. Consulte o [guia de deploy](./docs/deployment/hostinger.md).
 
 ### 3. Rodando o Frontend (Toka)
 

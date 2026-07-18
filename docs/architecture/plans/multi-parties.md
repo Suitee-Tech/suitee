@@ -29,7 +29,7 @@ Cada parte precisa de: solicitação de documentos, análise de crédito ("intel
 
 - [internal/domain/deal/deal.go](../../../toca/toca-deal/internal/domain/deal/deal.go) — adicionar `PartyRole`, `PartyKind`, struct `Party`, campo `Deal.Parties []Party`, helpers `AddParty/RemoveParty/SetPrimaryParty/PartiesByRole/PrimaryByRole`. Refatorar `AddSigner` para delegar a `AddParty` com role traduzida. Preservar assinaturas públicas.
 - [internal/domain/deal/repository.go](../../../toca/toca-deal/internal/domain/deal/repository.go) — novas assinaturas `FindByPartyAccountID`, `FindByPartyEmail`, `FindByPartyLeadID`.
-- [deal_postgres.go](file:///Users/macbookair/toca/toca-deal/internal/repository/deal_postgres.go) — implementar as queries novas e manter compatibilidade com os endpoints existentes.
+- [deal_postgres.go](../../../toca-deal/internal/repository/deal_postgres.go) — implementar as queries novas e manter compatibilidade com os endpoints existentes.
 - [internal/services/deal_service.go](../../../toca/toca-deal/internal/services/deal_service.go) — `Create`/`Update` populam `Parties[]` **e** `OwnerID`/`CustomerID` (derivados do primary). Leitura prefere `Parties[]`, com fallback sintetizado a partir de `OwnerID`/`CustomerID`/`Signers[]` para deals antigos.
 - **Novo**: `cmd/migrate/backfill_parties.go` — script idempotente que para cada deal sem `Parties[]`, sintetiza a partir de `OwnerID` + `CustomerID` + `Signers[]` + `Property.Owners[]`.
 
@@ -118,7 +118,7 @@ type Party struct {
 
 ### Mudanças
 
-- Portal já usa `FindBySignerAccountID` (funciona com `Parties[]` após fase 1). Renomear para `FindByPartyAccountID` em [deal_postgres.go](file:///Users/macbookair/toca/toca-deal/internal/repository/deal_postgres.go), mantendo wrapper por compatibilidade.
+- Portal já usa `FindBySignerAccountID` (funciona com `Parties[]` após fase 1). Renomear para `FindByPartyAccountID` em [deal_postgres.go](../../../toca-deal/internal/repository/deal_postgres.go), mantendo wrapper por compatibilidade.
 - Portal DTO de deal retorna `my_role: PartyRole` e `my_party_id: string` (computado por request).
 - [src/app/pages/PortalDashboard.tsx](../../../toca/toka/src/app/pages/PortalDashboard.tsx) e `ClientPortalLegacy.tsx` — badge "Você é: Fiador/Comprador/Proprietário" por deal.
 - Portal filtra `checklist` client-side: mostrar itens onde `party_id === my_party_id` ou `party_id == null`.
