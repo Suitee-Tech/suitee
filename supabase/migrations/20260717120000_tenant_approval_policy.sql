@@ -23,7 +23,7 @@ DO $$
 BEGIN
   -- Vanilla Postgres used by local drills has no Supabase auth.jwt(). RLS stays
   -- enabled (deny by default); policies are installed when Supabase is present.
-  IF to_regproc('auth.jwt()') IS NULL THEN
+  IF to_regprocedure('auth.jwt()') IS NULL THEN
     RETURN;
   END IF;
 

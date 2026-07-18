@@ -9005,7 +9005,7 @@
     "semantic_hash": ""
   },
   "docker-compose.yml": {
-    "mtime": 1784347737.2581525,
+    "mtime": 1784350928.7941766,
     "ast_hash": "a3d258e013171c9cc3de377322f20739",
     "semantic_hash": ""
   },
@@ -9985,8 +9985,8 @@
     "semantic_hash": ""
   },
   "supabase/migrations/20260717120000_tenant_approval_policy.sql": {
-    "mtime": 1784337027.6691687,
-    "ast_hash": "382146b4944fb97e8a34cff0e682f544",
+    "mtime": 1784352430.6229148,
+    "ast_hash": "d07183675debfe94b62b9e8ac157291e",
     "semantic_hash": ""
   },
   "toca-ai/internal/services/chat_cards.go": {
@@ -10397,6 +10397,11 @@
   "toka/e2e/README.md": {
     "mtime": 1784339337.6481628,
     "ast_hash": "a177ca0df6c4df7b56a94871f58353eb",
+    "semantic_hash": ""
+  },
+  "supabase/migrations/20260718052700_fix_tenant_settings_rls_policies.sql": {
+    "mtime": 1784352430.6231976,
+    "ast_hash": "f8e283c8921fc573b65f5dad0f7f332e",
     "semantic_hash": ""
   }
 }
