@@ -7,7 +7,7 @@ WORKDIR /app
 # package.json, so corepack reads it from there — do NOT use pnpm@latest
 # here, since the latest pnpm major requires Node >= 22 and breaks builds
 # on this Node 20 image.
-COPY package.json pnpm-lock.yaml ./
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 RUN corepack enable
 RUN pnpm install --frozen-lockfile
 

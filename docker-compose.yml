@@ -1,7 +1,6 @@
 services:
   # Base Infrastructure
   postgres:
-    profiles: ["local-db"]
     image: postgres:15-alpine
     container_name: toca-postgres
     ports:
@@ -18,7 +17,7 @@ services:
       - ./supabase/migrations/20260426120000_create_ai_tool_invocations.sql:/docker-entrypoint-initdb.d/004_ai_tool_invocations.sql:ro
     restart: unless-stopped
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres -d toca"]
+      test: [ "CMD-SHELL", "pg_isready -U postgres -d toca" ]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -34,7 +33,7 @@ services:
       - redis_data:/data
     restart: unless-stopped
     healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
+      test: [ "CMD", "redis-cli", "ping" ]
       interval: 10s
       timeout: 5s
       retries: 3
@@ -53,7 +52,7 @@ services:
     volumes:
       - rabbitmq_data:/var/lib/rabbitmq
     healthcheck:
-      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      test: [ "CMD", "rabbitmq-diagnostics", "-q", "ping" ]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -85,7 +84,7 @@ services:
     volumes:
       - minio_data:/data
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
+      test: [ "CMD", "curl", "-f", "http://localhost:9000/minio/health/live" ]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -114,7 +113,7 @@ services:
     depends_on:
       - minio
     healthcheck:
-      test: ["CMD", "imgproxy", "-h"]
+      test: [ "CMD", "imgproxy", "-h" ]
       interval: 15s
       timeout: 5s
       retries: 3
@@ -169,7 +168,7 @@ services:
     image: grafana/grafana:11.2.0
     container_name: toca-grafana
     ports:
-      - "3000:3000"
+      - "${GRAFANA_PORT:-3001}:3000"
     environment:
       - GF_SECURITY_ADMIN_USER=${GRAFANA_ADMIN_USER:-admin}
       - GF_SECURITY_ADMIN_PASSWORD=${GRAFANA_ADMIN_PASSWORD:-admin}
@@ -198,7 +197,7 @@ services:
       - DATABASE_URI=${DATABASE_URI:-postgresql://postgres:postgres@postgres:5432/toca?sslmode=disable}
       - DATABASE_URI_SERVICE=${DATABASE_URI_SERVICE:-postgresql://postgres:postgres@postgres:5432/toca?sslmode=disable}
       - DATABASE_NAME=toca_auth
-      - DATABASE_MAX_POOL_SIZE=${DATABASE_MAX_POOL_SIZE:-10}
+      - DATABASE_MAX_POOL_SIZE=${DATABASE_MAX_POOL_SIZE:-1}
       - DATABASE_MIN_POOL_SIZE=${DATABASE_MIN_POOL_SIZE:-0}
       - SUPABASE_URL=${SUPABASE_URL:?SUPABASE_URL_required}
       - SUPABASE_ANON_KEY=${SUPABASE_ANON_KEY:?SUPABASE_ANON_KEY_required}
@@ -215,12 +214,14 @@ services:
       - REFRESH_COOKIE_SAMESITE=${REFRESH_COOKIE_SAMESITE}
       - REFRESH_COOKIE_DOMAIN=${REFRESH_COOKIE_DOMAIN}
     depends_on:
+      postgres:
+        condition: service_healthy
       redis:
         condition: service_healthy
     volumes:
       - uploads_data:/uploads
     healthcheck:
-      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:8081/health"]
+      test: [ "CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:8081/health" ]
       interval: 10s
       timeout: 5s
       retries: 3
@@ -241,7 +242,7 @@ services:
       - DATABASE_URI=${DATABASE_URI:-postgresql://postgres:postgres@postgres:5432/toca?sslmode=disable}
       - DATABASE_URI_SERVICE=${DATABASE_URI_SERVICE:-postgresql://postgres:postgres@postgres:5432/toca?sslmode=disable}
       - DATABASE_NAME=toca_core
-      - DATABASE_MAX_POOL_SIZE=${DATABASE_MAX_POOL_SIZE:-10}
+      - DATABASE_MAX_POOL_SIZE=${DATABASE_MAX_POOL_SIZE:-1}
       - DATABASE_MIN_POOL_SIZE=${DATABASE_MIN_POOL_SIZE:-0}
       - ADDRESS_VERIFICATION_MODE=${ADDRESS_VERIFICATION_MODE:-best_effort}
       - ADDRESS_VERIFICATION_PROVIDER=${ADDRESS_VERIFICATION_PROVIDER:-viacep}
@@ -262,6 +263,8 @@ services:
       - S3_REGION=${S3_REGION:-us-east-1}
       - S3_USE_SSL=${S3_USE_SSL:-false}
     depends_on:
+      postgres:
+        condition: service_healthy
       rabbitmq:
         condition: service_healthy
       minio:
@@ -271,7 +274,7 @@ services:
     volumes:
       - uploads_data:/uploads
     healthcheck:
-      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:8082/health"]
+      test: [ "CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:8082/health" ]
       interval: 10s
       timeout: 5s
       retries: 3
@@ -292,7 +295,7 @@ services:
       - DATABASE_URI=${DATABASE_URI:-postgresql://postgres:postgres@postgres:5432/toca?sslmode=disable}
       - DATABASE_URI_SERVICE=${DATABASE_URI_SERVICE:-postgresql://postgres:postgres@postgres:5432/toca?sslmode=disable}
       - DATABASE_NAME=toca_financial
-      - DATABASE_MAX_POOL_SIZE=${DATABASE_MAX_POOL_SIZE:-10}
+      - DATABASE_MAX_POOL_SIZE=${DATABASE_MAX_POOL_SIZE:-1}
       - DATABASE_MIN_POOL_SIZE=${DATABASE_MIN_POOL_SIZE:-0}
       - SUPABASE_URL=${SUPABASE_URL:?SUPABASE_URL_required}
       - SUPABASE_ANON_KEY=${SUPABASE_ANON_KEY:?SUPABASE_ANON_KEY_required}
@@ -306,10 +309,12 @@ services:
       - DEAL_SERVICE_URL=http://toca-deal:8085
       - REDIS_URI=${REDIS_URI:-redis://redis:6379/}
     depends_on:
+      postgres:
+        condition: service_healthy
       rabbitmq:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:8083/health"]
+      test: [ "CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:8083/health" ]
       interval: 10s
       timeout: 5s
       retries: 3
@@ -330,7 +335,7 @@ services:
       - DATABASE_URI=${DATABASE_URI:-postgresql://postgres:postgres@postgres:5432/toca?sslmode=disable}
       - DATABASE_URI_SERVICE=${DATABASE_URI_SERVICE:-postgresql://postgres:postgres@postgres:5432/toca?sslmode=disable}
       - DATABASE_NAME=toca_crm
-      - DATABASE_MAX_POOL_SIZE=${DATABASE_MAX_POOL_SIZE:-10}
+      - DATABASE_MAX_POOL_SIZE=${DATABASE_MAX_POOL_SIZE:-1}
       - DATABASE_MIN_POOL_SIZE=${DATABASE_MIN_POOL_SIZE:-0}
       - SUPABASE_URL=${SUPABASE_URL:?SUPABASE_URL_required}
       - SUPABASE_ANON_KEY=${SUPABASE_ANON_KEY:?SUPABASE_ANON_KEY_required}
@@ -344,7 +349,7 @@ services:
       rabbitmq:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:8084/health"]
+      test: [ "CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:8084/health" ]
       interval: 10s
       timeout: 5s
       retries: 3
@@ -365,7 +370,7 @@ services:
       - DATABASE_URI=${DATABASE_URI:-postgresql://postgres:postgres@postgres:5432/toca?sslmode=disable}
       - DATABASE_URI_SERVICE=${DATABASE_URI_SERVICE:-postgresql://postgres:postgres@postgres:5432/toca?sslmode=disable}
       - DATABASE_NAME=toca_deal
-      - DATABASE_MAX_POOL_SIZE=${DATABASE_MAX_POOL_SIZE:-10}
+      - DATABASE_MAX_POOL_SIZE=${DATABASE_MAX_POOL_SIZE:-1}
       - DATABASE_MIN_POOL_SIZE=${DATABASE_MIN_POOL_SIZE:-0}
       - SUPABASE_URL=${SUPABASE_URL:?SUPABASE_URL_required}
       - SUPABASE_ANON_KEY=${SUPABASE_ANON_KEY:?SUPABASE_ANON_KEY_required}
@@ -390,6 +395,8 @@ services:
       - AI_SERVICE_URL=${AI_SERVICE_URL:-http://toca-ai:8092}
       - REDIS_URI=${REDIS_URI:-redis://redis:6379/}
     depends_on:
+      postgres:
+        condition: service_healthy
       rabbitmq:
         condition: service_healthy
       minio:
@@ -397,7 +404,7 @@ services:
     volumes:
       - uploads_data:/uploads
     healthcheck:
-      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:8085/health"]
+      test: [ "CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:8085/health" ]
       interval: 10s
       timeout: 5s
       retries: 3
@@ -418,7 +425,7 @@ services:
       - DATABASE_URI=${DATABASE_URI:-postgresql://postgres:postgres@postgres:5432/toca?sslmode=disable}
       - DATABASE_URI_SERVICE=${DATABASE_URI_SERVICE:-postgresql://postgres:postgres@postgres:5432/toca?sslmode=disable}
       - DATABASE_NAME=toca_signature
-      - DATABASE_MAX_POOL_SIZE=${DATABASE_MAX_POOL_SIZE:-5}
+      - DATABASE_MAX_POOL_SIZE=${DATABASE_MAX_POOL_SIZE:-1}
       - DATABASE_MIN_POOL_SIZE=${DATABASE_MIN_POOL_SIZE:-0}
       - SUPABASE_URL=${SUPABASE_URL:?SUPABASE_URL_required}
       - SUPABASE_ANON_KEY=${SUPABASE_ANON_KEY:?SUPABASE_ANON_KEY_required}
@@ -439,12 +446,14 @@ services:
       - WEBHOOK_PUBLIC_URL=${WEBHOOK_PUBLIC_URL}
       - GOTENBERG_URL=${GOTENBERG_URL:-http://gotenberg:3000}
     depends_on:
+      postgres:
+        condition: service_healthy
       rabbitmq:
         condition: service_healthy
       gotenberg:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:8093/health"]
+      test: [ "CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:8093/health" ]
       interval: 10s
       timeout: 5s
       retries: 3
@@ -464,7 +473,7 @@ services:
       - "--api-port=3000"
       - "--api-timeout=60s"
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:3000/health"]
+      test: [ "CMD", "curl", "-f", "http://localhost:3000/health" ]
       interval: 10s
       timeout: 5s
       retries: 3
@@ -485,7 +494,7 @@ services:
       - DATABASE_URI=${DATABASE_URI:-postgresql://postgres:postgres@postgres:5432/toca?sslmode=disable}
       - DATABASE_URI_SERVICE=${DATABASE_URI_SERVICE:-postgresql://postgres:postgres@postgres:5432/toca?sslmode=disable}
       - DATABASE_NAME=toca_comm
-      - DATABASE_MAX_POOL_SIZE=${DATABASE_MAX_POOL_SIZE:-10}
+      - DATABASE_MAX_POOL_SIZE=${DATABASE_MAX_POOL_SIZE:-1}
       - DATABASE_MIN_POOL_SIZE=${DATABASE_MIN_POOL_SIZE:-0}
       - SUPABASE_URL=${SUPABASE_URL:?SUPABASE_URL_required}
       - SUPABASE_ANON_KEY=${SUPABASE_ANON_KEY:?SUPABASE_ANON_KEY_required}
@@ -505,6 +514,8 @@ services:
       - FRONTEND_URL=${FRONTEND_URL:-http://localhost:5173}
       - GATEWAY_URL=${PUBLIC_GATEWAY_URL:-http://localhost:8080}
     depends_on:
+      postgres:
+        condition: service_healthy
       rabbitmq:
         condition: service_healthy
       minio:
@@ -512,7 +523,7 @@ services:
     volumes:
       - uploads_data:/uploads
     healthcheck:
-      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:8086/health"]
+      test: [ "CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:8086/health" ]
       interval: 10s
       timeout: 5s
       retries: 3
@@ -533,7 +544,7 @@ services:
       - DATABASE_URI=${DATABASE_URI:-postgresql://postgres:postgres@postgres:5432/toca?sslmode=disable}
       - DATABASE_URI_SERVICE=${DATABASE_URI_SERVICE:-postgresql://postgres:postgres@postgres:5432/toca?sslmode=disable}
       - DATABASE_NAME=toca_ops
-      - DATABASE_MAX_POOL_SIZE=${DATABASE_MAX_POOL_SIZE:-10}
+      - DATABASE_MAX_POOL_SIZE=${DATABASE_MAX_POOL_SIZE:-1}
       - DATABASE_MIN_POOL_SIZE=${DATABASE_MIN_POOL_SIZE:-0}
       - SUPABASE_URL=${SUPABASE_URL:?SUPABASE_URL_required}
       - SUPABASE_ANON_KEY=${SUPABASE_ANON_KEY:?SUPABASE_ANON_KEY_required}
@@ -541,10 +552,12 @@ services:
       - RABBITMQ_URI=${RABBITMQ_URI:?RABBITMQ_URI_required}
       - INTERNAL_API_KEY=${INTERNAL_API_KEY:?INTERNAL_API_KEY_required}
     depends_on:
+      postgres:
+        condition: service_healthy
       rabbitmq:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:8087/health"]
+      test: [ "CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:8087/health" ]
       interval: 10s
       timeout: 5s
       retries: 3
@@ -565,7 +578,7 @@ services:
       - DATABASE_URI=${DATABASE_URI:-postgresql://postgres:postgres@postgres:5432/toca?sslmode=disable}
       - DATABASE_URI_SERVICE=${DATABASE_URI_SERVICE:-postgresql://postgres:postgres@postgres:5432/toca?sslmode=disable}
       - DATABASE_NAME=toca_calendar
-      - DATABASE_MAX_POOL_SIZE=${DATABASE_MAX_POOL_SIZE:-10}
+      - DATABASE_MAX_POOL_SIZE=${DATABASE_MAX_POOL_SIZE:-1}
       - DATABASE_MIN_POOL_SIZE=${DATABASE_MIN_POOL_SIZE:-0}
       - SUPABASE_URL=${SUPABASE_URL:?SUPABASE_URL_required}
       - SUPABASE_ANON_KEY=${SUPABASE_ANON_KEY:?SUPABASE_ANON_KEY_required}
@@ -573,10 +586,12 @@ services:
       - RABBITMQ_URI=${RABBITMQ_URI:?RABBITMQ_URI_required}
       - INTERNAL_API_KEY=${INTERNAL_API_KEY:?INTERNAL_API_KEY_required}
     depends_on:
+      postgres:
+        condition: service_healthy
       rabbitmq:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:8088/health"]
+      test: [ "CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:8088/health" ]
       interval: 10s
       timeout: 5s
       retries: 3
@@ -597,7 +612,7 @@ services:
       - DATABASE_URI=${DATABASE_URI:-postgresql://postgres:postgres@postgres:5432/toca?sslmode=disable}
       - DATABASE_URI_SERVICE=${DATABASE_URI_SERVICE:-postgresql://postgres:postgres@postgres:5432/toca?sslmode=disable}
       - DATABASE_NAME=toca_portal
-      - DATABASE_MAX_POOL_SIZE=${DATABASE_MAX_POOL_SIZE:-10}
+      - DATABASE_MAX_POOL_SIZE=${DATABASE_MAX_POOL_SIZE:-1}
       - DATABASE_MIN_POOL_SIZE=${DATABASE_MIN_POOL_SIZE:-0}
       - SUPABASE_URL=${SUPABASE_URL:?SUPABASE_URL_required}
       - SUPABASE_ANON_KEY=${SUPABASE_ANON_KEY:?SUPABASE_ANON_KEY_required}
@@ -608,6 +623,8 @@ services:
       - CRM_SERVICE_URL=http://toca-crm:8084
       - FEED_BASE_URL=${FEED_BASE_URL:-http://localhost:8080}
     depends_on:
+      postgres:
+        condition: service_healthy
       rabbitmq:
         condition: service_healthy
       toca-core:
@@ -615,7 +632,7 @@ services:
       toca-crm:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:8089/health"]
+      test: [ "CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:8089/health" ]
       interval: 10s
       timeout: 5s
       retries: 3
@@ -670,7 +687,7 @@ services:
       toca-signature:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:8080/health"]
+      test: [ "CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:8080/health" ]
       interval: 10s
       timeout: 5s
       retries: 3
@@ -694,7 +711,7 @@ services:
       gateway:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:8090/ready"]
+      test: [ "CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:8090/ready" ]
       interval: 10s
       timeout: 5s
       retries: 3
@@ -719,7 +736,7 @@ services:
     mem_limit: ${OCR_MEMORY_LIMIT:-4g}
     cpus: "${OCR_CPU_LIMIT:-2.0}"
     healthcheck:
-      test: ["CMD", "python", "-c", "import httpx,sys; sys.exit(0 if httpx.get('http://localhost:5001/ready', timeout=5).status_code==200 else 1)"]
+      test: [ "CMD", "python", "-c", "import httpx,sys; sys.exit(0 if httpx.get('http://localhost:5001/ready', timeout=5).status_code==200 else 1)" ]
       interval: 15s
       timeout: 10s
       retries: 5
@@ -758,7 +775,7 @@ services:
       # delay the AI server (and every deploy). If toca-ocr is down/warming,
       # extraction fails gracefully and retries via the DLQ.
     healthcheck:
-      test: ["CMD", "wget", "-q", "--spider", "http://localhost:8092/ready"]
+      test: [ "CMD", "wget", "-q", "--spider", "http://localhost:8092/ready" ]
       interval: 10s
       timeout: 5s
       retries: 3
@@ -768,7 +785,7 @@ services:
   # Frontend (opcional via profile)
   # Suba com: docker compose --env-file .env --profile frontend up -d
   toka-frontend:
-    profiles: ["frontend"]
+    profiles: [ "frontend" ]
     build:
       context: ./toka
       dockerfile: Dockerfile
