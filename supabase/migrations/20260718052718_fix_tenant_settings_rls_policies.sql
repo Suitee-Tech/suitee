@@ -1,5 +1,5 @@
 -- Corrects the auth.jwt() capability check in
--- 20260717120000_tenant_approval_policy.sql for databases where that migration
+-- 20260718052612_tenant_approval_policy.sql for databases where that migration
 -- already ran. RLS remains deny-by-default when Supabase Auth is unavailable.
 
 DO $$

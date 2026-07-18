@@ -26,8 +26,9 @@ func TestRLS_TenantIsolation(t *testing.T) {
 	if uri == "" {
 		uri = "postgres://postgres:postgres@localhost:5432/toca_test?sslmode=disable"
 	}
+	serviceURI := os.Getenv("DATABASE_URI_SERVICE_TEST")
 
-	cfg := config.DatabaseConfig{URI: uri}
+	cfg := config.DatabaseConfig{URI: uri, ServiceURI: serviceURI}
 
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
@@ -40,11 +41,46 @@ func TestRLS_TenantIsolation(t *testing.T) {
 
 	// Skip if RLS helper is absent (e.g. vanilla Postgres without Supabase auth schema)
 	var hasJWT bool
-	if err := db.QueryRowContext(ctx, "SELECT to_regproc('auth.jwt()') IS NOT NULL").Scan(&hasJWT); err != nil {
+	if err := db.QueryRowContext(ctx, "SELECT to_regprocedure('auth.jwt()') IS NOT NULL").Scan(&hasJWT); err != nil {
 		t.Skipf("could not probe auth.jwt(): %v", err)
 	}
 	if !hasJWT {
 		t.Skip("auth.jwt() not available; skipping RLS test (run against Supabase)")
+	}
+
+	var currentRole string
+	var bypassRLS bool
+	var ownsProperties bool
+	var authenticatedMember bool
+	if err := db.QueryRowContext(ctx, `
+		SELECT
+			current_user,
+			role.rolbypassrls,
+			pg_get_userbyid(table_class.relowner) = current_user,
+			pg_has_role(current_user, 'authenticated', 'MEMBER')
+		FROM pg_roles AS role
+		JOIN pg_class AS table_class
+		  ON table_class.oid = 'core.properties'::regclass
+		WHERE role.rolname = current_user
+	`).Scan(&currentRole, &bypassRLS, &ownsProperties, &authenticatedMember); err != nil {
+		t.Fatalf("probe tenant database role: %v", err)
+	}
+	if bypassRLS || ownsProperties {
+		t.Fatalf(
+			"DATABASE_URI_TEST role %q bypasses RLS (bypass=%t owner=%t); use a dedicated non-owner, non-BYPASSRLS tenant role",
+			currentRole,
+			bypassRLS,
+			ownsProperties,
+		)
+	}
+	if !authenticatedMember {
+		t.Fatalf(
+			"DATABASE_URI_TEST role %q is not a member of authenticated; policies scoped TO authenticated will deny every row",
+			currentRole,
+		)
+	}
+	if serviceURI == "" {
+		t.Fatal("DATABASE_URI_SERVICE_TEST is required to seed and clean up RLS integration fixtures")
 	}
 
 	tenantA := uuid.NewString()
