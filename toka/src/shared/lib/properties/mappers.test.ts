@@ -52,6 +52,59 @@ describe("mapPropertyDtoToProperty — owner resolution", () => {
   });
 });
 
+describe("mapPropertyDtoToProperty — legacy media", () => {
+  it("normalizes media without images instead of crashing the property list", () => {
+    const dto = buildDto();
+    dto.media = {};
+
+    const property = mapPropertyDtoToProperty(dto);
+
+    expect(property.image).toBe("");
+    expect(property.images).toEqual([]);
+    expect(property.videos).toEqual([]);
+  });
+
+  it("keeps mapping the full list when legacy and modern properties are mixed", () => {
+    const legacy = { ...buildDto(), id: "legacy", media: {} };
+    const modern = {
+      ...buildDto(),
+      id: "modern",
+      media: { images: [{ url: "https://example.test/property.jpg", order: 0 }] },
+    };
+
+    const properties = [legacy, modern].map(mapPropertyDtoToProperty);
+
+    expect(properties).toHaveLength(2);
+    expect(properties[0].images).toEqual([]);
+    expect(properties[1].image).toBe("https://example.test/property.jpg");
+  });
+
+  it("normalizes malformed optional collections from legacy records", () => {
+    const dto = {
+      ...buildDto(),
+      address: undefined,
+      pricing: undefined,
+      areas: undefined,
+      features: undefined,
+      amenities: null,
+      media: { images: null, videos: null },
+      owners: null,
+      capturing_brokers: null,
+      available_for: null,
+      interested_leads: null,
+    } as unknown as PropertyDTO;
+
+    const property = mapPropertyDtoToProperty(dto);
+
+    expect(property.address).toMatchObject({ street: "", city: "", stateCode: "" });
+    expect(property.price).toBe(0);
+    expect(property.area).toBe(0);
+    expect(property.amenities).toEqual([]);
+    expect(property.images).toEqual([]);
+    expect(property.videos).toEqual([]);
+  });
+});
+
 describe("buildContractIssues — rental charge config", () => {
   it("does not flag a missing owner when only owners[] is populated", () => {
     const property = mapPropertyDtoToProperty(buildDto());
