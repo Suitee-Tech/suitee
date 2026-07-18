@@ -214,5 +214,6 @@ test_login.go
 
 .supabase-home/
 supabase/*
+!supabase/README.md
 !supabase/migrations/
 !supabase/migrations/*.sql

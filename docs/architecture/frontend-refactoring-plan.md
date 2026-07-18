@@ -1,5 +1,16 @@
 # Plano de Refatoração Frontend (Suitee)
 
+> **Status documental — snapshot histórico:** este plano foi escrito antes
+> da migração para contexts compartilhados, feature boundaries e das
+> extrações recentes. Não use as contagens ou paths abaixo como diagnóstico
+> atual. O estado canônico está no [TODO P1-04](../TODO.md) e no
+> [diagnóstico consolidado](../ANALISE_DIAGNOSTICO.md).
+>
+> Em 18/07/2026, `Finance.tsx` tem 1.878 linhas, `Rentals.tsx` 1.596,
+> `Messages.tsx` 1.916 e `ContractTab.tsx` 1.039. A extração de
+> `Messages/ConversationThread.tsx` permanece incompleta e impede o typecheck
+> completo, embora o build Vite de produção e 378 testes Vitest passem.
+
 Este documento estabelece o plano estratégico para refatorar o frontend da plataforma Suitee (React + Vite), focando na manutenibilidade, redução do tamanho dos arquivos, melhoria da performance e organização arquitetural, **sem perder nenhuma funcionalidade existente**.
 
 ## 🚨 1. Diagnóstico do Estado Atual

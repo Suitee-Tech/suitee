@@ -8,12 +8,12 @@
 ## Contexto
 O frontend `toka` (Vite/React) cresceu com um “centro” muito carregado de responsabilidades:
 
-- Rotas, guards e permissões concentradas e repetitivas em [routes.tsx](file:///Users/macbookair/toca/toka/src/app/routes.tsx).
-- Layout com múltiplos concerns e filtragem de menu por permissões em [Layout.tsx](file:///Users/macbookair/toca/toka/src/app/components/Layout.tsx).
-- Provedores globais empilhados em [App.tsx](file:///Users/macbookair/toca/toka/src/app/App.tsx#L16-L41).
-- Estado de CRM concentrado em um único Context, com “blast radius” grande de re-render em [CRMContext.tsx](file:///Users/macbookair/toca/toka/src/app/context/CRMContext.tsx#L221-L345).
+- Rotas, guards e permissões concentradas e repetitivas em [routes.tsx](../../../toka/src/app/routes.tsx).
+- Layout com múltiplos concerns e filtragem de menu por permissões em [Layout.tsx](../../../toka/src/app/components/Layout.tsx).
+- Provedores globais empilhados em [App.tsx](../../../toka/src/app/App.tsx#L16-L41).
+- Estado de CRM então concentrado em `toka/src/app/context/CRMContext.tsx`, arquivo histórico posteriormente removido durante a modularização.
 
-Além disso, bibliotecas grandes (PDF/DOCX, mapas, MUI, etc.) podem entrar cedo no bundle por imports eager em componentes como [DocumentViewerDialog.tsx](file:///Users/macbookair/toca/toka/src/app/components/DocumentViewerDialog.tsx#L14-L30) e [PropertyMap.tsx](file:///Users/macbookair/toca/toka/src/app/components/PropertyMap.tsx#L1-L6).
+Além disso, bibliotecas grandes (PDF/DOCX, mapas, MUI, etc.) podem entrar cedo no bundle por imports eager em componentes como [DocumentViewerDialog.tsx](../../../toka/src/app/components/DocumentViewerDialog.tsx#L14-L30) e [PropertyMap.tsx](../../../toka/src/app/components/PropertyMap.tsx#L1-L6).
 
 Isso resulta em:
 - manutenção difícil (mudanças exigem tocar múltiplas pastas por tipo),
