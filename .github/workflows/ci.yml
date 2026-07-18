@@ -93,7 +93,9 @@ jobs:
 
       - name: Check RLS coverage on supabase/migrations
         working-directory: scripts/check-migrations-rls
-        run: go run . -dir ../../supabase/migrations
+        run: |
+          go test ./...
+          go run . -dir ../../supabase/migrations
 
   documentation:
     runs-on: ubuntu-latest

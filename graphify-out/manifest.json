@@ -300,9 +300,9 @@
     "semantic_hash": ""
   },
   "pkg/database/rls_test.go": {
-    "mtime": 1776794252.2305887,
-    "ast_hash": "d70eaf7c5f0cac4f2e8b79e78951c9b1",
-    "semantic_hash": "d70eaf7c5f0cac4f2e8b79e78951c9b1"
+    "mtime": 1784389438.7976515,
+    "ast_hash": "956db6a4646352ca8f608763d0573f9a",
+    "semantic_hash": ""
   },
   "pkg/domain/tenant_id.go": {
     "mtime": 1779918001.8290265,
@@ -750,9 +750,9 @@
     "semantic_hash": "2bd7915166d3e2bee67c56dfec53ad1c"
   },
   "scripts/check-migrations-rls/main.go": {
-    "mtime": 1779918001.830385,
-    "ast_hash": "e27a67824a0798ef8a9b463345a24c34",
-    "semantic_hash": "e27a67824a0798ef8a9b463345a24c34"
+    "mtime": 1784389426.5998912,
+    "ast_hash": "04547d2969a0dc7db57b007aac4aa72e",
+    "semantic_hash": ""
   },
   "scripts/dev/generate-jwt/go.mod": {
     "mtime": 1775766605.8247824,
@@ -7940,14 +7940,14 @@
     "semantic_hash": "092bf938dcf4319c471d6a529563bdd8"
   },
   "toka/src/shared/lib/properties/mappers.test.ts": {
-    "mtime": 1780879149.9299395,
-    "ast_hash": "a55eea9ccc1595d192d748399a4f3e13",
-    "semantic_hash": "a55eea9ccc1595d192d748399a4f3e13"
+    "mtime": 1784392567.2365549,
+    "ast_hash": "ba151680dda46b8e27112089380d7ab8",
+    "semantic_hash": ""
   },
   "toka/src/shared/lib/properties/mappers.ts": {
-    "mtime": 1780879149.9304788,
-    "ast_hash": "8ab129b8bb045880b287f390091ff5f9",
-    "semantic_hash": "8ab129b8bb045880b287f390091ff5f9"
+    "mtime": 1784392688.1255348,
+    "ast_hash": "8d826833ac97317c0dedaaa8e744e66e",
+    "semantic_hash": ""
   },
   "toka/src/shared/lib/retry.ts": {
     "mtime": 1780777437.6161594,
@@ -8430,9 +8430,9 @@
     "semantic_hash": "aaa39edd8b680034a7378733e9079c4a"
   },
   "toka/src/shared/services/property.service.ts": {
-    "mtime": 1780206143.706371,
-    "ast_hash": "8589f37b18f8de458580c889e933ea2c",
-    "semantic_hash": "8589f37b18f8de458580c889e933ea2c"
+    "mtime": 1784392242.8428545,
+    "ast_hash": "ba109c2f738d5b4a03ce0609eaaa4521",
+    "semantic_hash": ""
   },
   "toka/src/shared/services/reminderRule.service.ts": {
     "mtime": 1780326588.1905024,
@@ -8960,13 +8960,13 @@
     "semantic_hash": ""
   },
   ".github/workflows/ci.yml": {
-    "mtime": 1784336677.3572004,
-    "ast_hash": "f43a01522cbe9213663c242bf2df66c9",
+    "mtime": 1784388946.9996705,
+    "ast_hash": "695ac920a84c3e28cc1a60199b7d6730",
     "semantic_hash": ""
   },
   ".github/workflows/deploy-hostinger.yml": {
-    "mtime": 1784336677.3579285,
-    "ast_hash": "2dee8620bfeb9563ca4ac5aa7de5b6f4",
+    "mtime": 1784388947.1489222,
+    "ast_hash": "b799d7eb5d5204f9a25e2b3d7722f939",
     "semantic_hash": ""
   },
   ".golangci.yml": {
@@ -9615,13 +9615,13 @@
     "semantic_hash": ""
   },
   "supabase/migrations/.no-rls-allowlist.txt": {
-    "mtime": 1779918001.830471,
-    "ast_hash": "4a5c689957abb653c5a7fdff8b2a6c87",
+    "mtime": 1784387380.6126218,
+    "ast_hash": "437dd3c1351db25861b908ce2c31d1e7",
     "semantic_hash": ""
   },
   "supabase/migrations/GUIDELINES.md": {
-    "mtime": 1779918001.8311074,
-    "ast_hash": "69ed2be2d2140ef9210c42d067ca0f9e",
+    "mtime": 1784388977.7167163,
+    "ast_hash": "ae90ee24d532e1536e1133e5d9d2ff92",
     "semantic_hash": ""
   },
   "toca-ai/deploy/README.md": {
@@ -9982,11 +9982,6 @@
   "scripts/dr/drill-local.sh": {
     "mtime": 1784333263.2633653,
     "ast_hash": "8c8370c4c5926616919082e414d1647c",
-    "semantic_hash": ""
-  },
-  "supabase/migrations/20260717120000_tenant_approval_policy.sql": {
-    "mtime": 1784352430.6229148,
-    "ast_hash": "d07183675debfe94b62b9e8ac157291e",
     "semantic_hash": ""
   },
   "toca-ai/internal/services/chat_cards.go": {
@@ -10399,9 +10394,69 @@
     "ast_hash": "a177ca0df6c4df7b56a94871f58353eb",
     "semantic_hash": ""
   },
-  "supabase/migrations/20260718052700_fix_tenant_settings_rls_policies.sql": {
-    "mtime": 1784352430.6231976,
-    "ast_hash": "f8e283c8921fc573b65f5dad0f7f332e",
+  "scripts/check-migrations-rls/main_test.go": {
+    "mtime": 1784387808.582587,
+    "ast_hash": "98cd31928835f266e8916782a2550710",
+    "semantic_hash": ""
+  },
+  "supabase/migrations/20260718052612_tenant_approval_policy.sql": {
+    "mtime": 1784387377.8586926,
+    "ast_hash": "fedfbf1b462ad53664ce60c7cd17e3a6",
+    "semantic_hash": ""
+  },
+  "supabase/migrations/20260718052718_fix_tenant_settings_rls_policies.sql": {
+    "mtime": 1784387378.2158756,
+    "ast_hash": "87a90e301140ac5ebb091bbd99d3c140",
+    "semantic_hash": ""
+  },
+  "supabase/migrations/20260718150531_retrofit_tenant_rls_empty_tables.sql": {
+    "mtime": 1784387378.5698626,
+    "ast_hash": "73b2b3500e768f8f18fb6a0740b12725",
+    "semantic_hash": ""
+  },
+  "supabase/migrations/20260718150558_retrofit_tenant_rls_small_tables.sql": {
+    "mtime": 1784387378.911056,
+    "ast_hash": "d033093f9d1a6cc4e7c96b80802c2bbd",
+    "semantic_hash": ""
+  },
+  "supabase/migrations/20260718150627_retrofit_tenant_rls_large_tables.sql": {
+    "mtime": 1784387379.2857018,
+    "ast_hash": "4ecd16c9258381cb6a842d0f43449878",
+    "semantic_hash": ""
+  },
+  "supabase/migrations/20260718150656_retrofit_auxiliary_tenant_rls.sql": {
+    "mtime": 1784388174.5251248,
+    "ast_hash": "27d88aee3ff4e209d85136fa5aeeb61d",
+    "semantic_hash": ""
+  },
+  "supabase/migrations/20260718150712_fix_function_search_paths.sql": {
+    "mtime": 1784387379.9986713,
+    "ast_hash": "c6af93449953c076ccfaaf0020b91d22",
+    "semantic_hash": ""
+  },
+  "supabase/migrations/20260718150751_reconcile_20260522_history_collision.sql": {
+    "mtime": 1784387380.355496,
+    "ast_hash": "72032bdde5bc3972d400f0a23fa9792d",
+    "semantic_hash": ""
+  },
+  "supabase/migrations/20260718152529_maintain_audit_event_partitions.sql": {
+    "mtime": 1784388374.4227245,
+    "ast_hash": "ea259fc8f922d45a76973b02e96dac8b",
+    "semantic_hash": ""
+  },
+  "supabase/migrations/20260718154005_optimize_tenant_rls_policies.sql": {
+    "mtime": 1784389362.4829497,
+    "ast_hash": "2262182621ece07578315e4b7c0b13af",
+    "semantic_hash": ""
+  },
+  "graphify-out/memory/query_20260718_161742_e_o_deploy_na_vps_t\u00e1_atualizado__n\u00e3o_consigo_fazer.md": {
+    "mtime": 1784391462.924983,
+    "ast_hash": "4c9bb83658bbd11ab38c9fe0691944ca",
+    "semantic_hash": ""
+  },
+  "graphify-out/memory/query_20260718_163832_contas_com_im\u00f3veis_antigos_mostram_cannot_read_pro.md": {
+    "mtime": 1784392712.7893333,
+    "ast_hash": "9d0f5a0df14ed90b64a7f37eeb8878d4",
     "semantic_hash": ""
   }
 }

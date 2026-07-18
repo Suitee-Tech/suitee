@@ -1,5 +1,54 @@
 {
-  "generated_at": "2026-07-18T01:24:30.250821+00:00",
-  "nodes": {},
+  "generated_at": "2026-07-18T16:25:50.201002+00:00",
+  "nodes": {
+    "docs_deployment_hostinger_deploy_hostinger_vps_docker_traefik": {
+      "code_fingerprint": "924b92e1a5614bafdac896ba7ff577af38cad7afb061a6ba6d96586cb1b1f723",
+      "label": "Deploy - Hostinger VPS (Docker + Traefik)",
+      "last": "2026-07-18T16:17:42.924609+00:00",
+      "provenance": [
+        {
+          "date": "2026-07-18T16:17:42.924609+00:00",
+          "outcome": "useful",
+          "q": "E o deploy na VPS tá atualizado? Não consigo fazer via github actions"
+        }
+      ],
+      "score": 0.999869702,
+      "source_file": "docs/deployment/hostinger.md",
+      "status": "tentative",
+      "uses": 1
+    },
+    "scripts_deployment_release_deploy_release": {
+      "code_fingerprint": "c610421f44e06a6635f7dfaf4728d30655cef8fa5effeea1679c814ae9a49330",
+      "label": "deploy_release()",
+      "last": "2026-07-18T16:17:42.924609+00:00",
+      "provenance": [
+        {
+          "date": "2026-07-18T16:17:42.924609+00:00",
+          "outcome": "useful",
+          "q": "E o deploy na VPS tá atualizado? Não consigo fazer via github actions"
+        }
+      ],
+      "score": 0.999869702,
+      "source_file": "scripts/deployment/release.sh",
+      "status": "tentative",
+      "uses": 1
+    },
+    "scripts_deployment_smoke_production": {
+      "code_fingerprint": "c611fa9a33fa7e88dd283817dd03664b506015f530a00b87192c04b9fd5fab78",
+      "label": "smoke-production.sh",
+      "last": "2026-07-18T16:17:42.924609+00:00",
+      "provenance": [
+        {
+          "date": "2026-07-18T16:17:42.924609+00:00",
+          "outcome": "useful",
+          "q": "E o deploy na VPS tá atualizado? Não consigo fazer via github actions"
+        }
+      ],
+      "score": 0.999869702,
+      "source_file": "scripts/deployment/smoke-production.sh",
+      "status": "tentative",
+      "uses": 1
+    }
+  },
   "version": 1
 }
