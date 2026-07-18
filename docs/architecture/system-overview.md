@@ -1,6 +1,6 @@
 # Documentação de Arquitetura da Suitee Platform
 
-**Estado verificado em 17/07/2026.** Fontes autoritativas: `docker-compose.yml`, `docker-compose.prod.yml`, rotas dos serviços, contratos em `pkg/events/contracts` e [diagnóstico consolidado](../ANALISE_DIAGNOSTICO.md).
+**Estado verificado em 18/07/2026.** Fontes autoritativas: `docker-compose.yml`, `docker-compose.prod.yml`, rotas dos serviços, contratos em `pkg/events/contracts` e [diagnóstico consolidado](../ANALISE_DIAGNOSTICO.md).
 
 Esta documentação descreve a arquitetura atualizada da plataforma **Suitee**, um SaaS B2B voltado para a gestão imobiliária end-to-end (CRM, Vendas, Locação, Financeiro e Portal do Cliente).
 
@@ -30,8 +30,9 @@ A plataforma adota um modelo de arquitetura em **Microsserviços**, permitindo e
 
 ### Infraestrutura & Deploy
 - **Orquestração:** Docker & Docker Compose
-- **Ambiente Principal:** Hostinger VPS (Ubuntu/Linux)
-- **CI/CD:** GitHub Actions (Build, Test, Push to Registry, Deploy on VPS)
+- **Ambiente Principal:** Hostinger VPS (Alpine Linux 3.22.1 no snapshot de 18/07/2026)
+- **Validação automatizada:** workflows do GitHub Actions versionados para testes, coverage, E2E, RLS e documentação; execuções recentes terminam em `startup_failure` antes dos jobs, com causa ainda não confirmada
+- **Deploy operacional:** pipeline direto por SSH/rsync, build local na VPS Hostinger, smoke e promoção/rollback por SHA
 
 ---
 
@@ -56,7 +57,7 @@ O ecossistema backend é fragmentado em serviços especialistas e um Gateway, di
 | **toca-mcp** | `:8090` | Model Context Protocol (Integrações com IA, automações e agentes). |
 | **toca-ai** | `:8092` | Serviço de IA (LLM, contextos, automações) conectado ao MCP e ao Gateway. |
 | **toca-signature** | `:8093` | Assinatura digital (integração Clicksign) e geração de PDF (Gotenberg). |
-| **toca-ocr** | `:5001` (somente rede interna) | Extração de PDF/imagem via FastAPI + Docling, consumida sob demanda pelo `toca-ai`. Ainda precisa ser incluída no Compose/workflow de produção. |
+| **toca-ocr** | `:5001` (somente rede interna) | Extração de PDF/imagem via FastAPI + Docling, consumida sob demanda pelo `toca-ai`; incluída nos Composes e no build/deploy de produção. |
 
 ---
 
@@ -89,27 +90,43 @@ O barramento compartilhado implementa outbox transacional, retry/backoff, dedupl
 
 ## 6. Fluxo de Deploy (VPS Hostinger)
 
-O projeto é hospedado em uma VPS baseada em Linux com os seguintes passos automatizados pelo **GitHub Actions**:
-1. **Build Multi-Service:** Compila todos os serviços em Go estáticos (Alpine/Scratch) utilizando Docker Multi-stage builds (tamanho da imagem final otimizado, < 30MB por serviço).
-2. **Build do Frontend:** Compila o Vite/React gerando os arquivos estáticos.
-3. **Container Registry:** Envia as imagens Docker para o repositório remoto.
-4. **Deploy Remoto:** Via SSH, a VPS faz um `docker-compose pull` e recria os containers atualizados sem downtime excessivo.
-5. O Nginx/Traefik atua como ingress na frente da VPS, expondo os domínios (Ex: `app.suitee.com.br` apontando para o frontend, `api.suitee.com.br` apontando para o Gateway).
+O caminho operacional não depende do GitHub Actions. Na máquina do operador,
+`make deploy-prod` executa o pipeline direto documentado em
+[`deployment/hostinger.md`](../deployment/hostinger.md):
+
+1. valida a worktree e resolve a SHA imutável da release;
+2. sincroniza o repositório por `rsync`, preservando segredos e estado de deploy na VPS;
+3. constrói sequencialmente as 15 imagens próprias, incluindo frontend, MCP, IA e OCR;
+4. aplica a stack com a mesma tag de SHA e aguarda readiness/healthchecks;
+5. executa smoke público em API e frontend;
+6. promove a SHA para `current` ou tenta rollback para a última release saudável.
+
+Esse pipeline publica a aplicação, mas **não aplica migrations**. Toda mudança
+de schema/RLS precisa ser aplicada e validada separadamente no Supabase antes
+de ser tratada como concluída.
+
+O Nginx/Traefik atua como ingress na frente da VPS, expondo
+`app.suitee.com.br` para o frontend e `api.suitee.com.br` para o Gateway. O
+workflow `.github/workflows/deploy-hostinger.yml` permanece como alternativa
+legada, mas não é o caminho ativo enquanto o Actions não inicia jobs.
 
 ---
 
 ## 7. Auditoria de Consistência e Confiabilidade
 
-Para uma análise atualizada das projeções cross-service, invariantes implícitas, idempotência dos handlers de eventos, cobertura de RLS por schema e riscos priorizados (P0/P1/P2) para hardening enterprise, consulte:
+Para o snapshot histórico que originou o hardening de projeções,
+idempotência, eventos e RLS, acompanhado de um adendo com o estado atual,
+consulte:
 
 👉 **[Auditoria de Consistência e Confiabilidade](./data-consistency-audit.md)**
 
 ## 8. Estado operacional conhecido
 
 - Compose local válido com 24 serviços/infra, incluindo Postgres opcional, Redis, RabbitMQ, MinIO, imgproxy, Gotenberg, Jaeger, Prometheus, Loki, Promtail e Grafana.
-- Compose de produção usa Traefik e imagens GHCR; `toca-ocr` ainda não está incluído nesse caminho.
-- CI de PR valida Go, frontend, RLS e smoke; cobertura bloqueante e Playwright no CI permanecem no [TODO](../TODO.md).
-- O frontend é code-split, mas o build atual ainda alerta para chunks grandes, especialmente editor e bundle principal.
+- Compose de produção usa Traefik e inclui MCP, IA e OCR; o pipeline direto constrói 15 imagens próprias por SHA na VPS.
+- Os workflows de PR contêm gates de Go, frontend, RLS, documentação, Prometheus, smoke, coverage e Playwright determinístico. As execuções recentes terminam em `startup_failure` antes dos jobs, com causa ainda não confirmada; portanto validação local não deve ser chamada de "CI verde".
+- O build Vite de produção passa o budget de 500 kB gzip por chunk e 378 testes Vitest passam. O typecheck completo permanece vermelho porque `toka/src/shared/pages/Messages/ConversationThread.tsx` é uma extração truncada ainda não integrada ao runtime.
+- O checker do repositório cobre 57 arquivos, 60 tabelas multi-tenant, duas exceções service-only e uma tabela removida. A inspeção do banco de produção encontrou 67 tabelas com `tenant_id`, todas com RLS; outras oito tabelas sem `tenant_id`/RLS não concedem acesso a `anon` ou `authenticated`.
 
 ---
 

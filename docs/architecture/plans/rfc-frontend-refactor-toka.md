@@ -54,12 +54,12 @@ O frontend `toka` cresceu com acoplamento elevado entre rotas, layout, permissõ
 ## Motivação
 O código atual concentra responsabilidades em poucos pontos:
 
-- Rotas grandes e com repetição de boilerplate e permissões em [routes.tsx](file:///Users/macbookair/toca/toka/src/app/routes.tsx).
-- Layout com múltiplas preocupações (menu, busca, painéis, permissões, navegação) em [Layout.tsx](file:///Users/macbookair/toca/toka/src/app/components/Layout.tsx).
-- Provedores globais empilhados em [App.tsx](file:///Users/macbookair/toca/toka/src/app/App.tsx#L16-L41).
-- Contexto de CRM com alto risco de re-render em cascata em [CRMContext.tsx](file:///Users/macbookair/toca/toka/src/app/context/CRMContext.tsx#L221-L345) e comportamento de fetch reativo potencialmente em cascata em [CRMContext.tsx](file:///Users/macbookair/toca/toka/src/app/context/CRMContext.tsx#L1129-L1135).
-- Imports “eager” de bibliotecas pesadas (ex.: PDF/DOCX e mapa) em [DocumentViewerDialog.tsx](file:///Users/macbookair/toca/toka/src/app/components/DocumentViewerDialog.tsx#L14-L30) e [PropertyMap.tsx](file:///Users/macbookair/toca/toka/src/app/components/PropertyMap.tsx#L1-L6).
-- Chunking limitado em [vite.config.ts](file:///Users/macbookair/toca/toka/vite.config.ts#L39-L51), aumentando risco de bundle inicial inchado.
+- Rotas grandes e com repetição de boilerplate e permissões em [routes.tsx](../../../toka/src/app/routes.tsx).
+- Layout com múltiplas preocupações (menu, busca, painéis, permissões, navegação) em [Layout.tsx](../../../toka/src/app/components/Layout.tsx).
+- Provedores globais empilhados em [App.tsx](../../../toka/src/app/App.tsx#L16-L41).
+- Contexto de CRM então concentrado em `toka/src/app/context/CRMContext.tsx`, arquivo histórico posteriormente removido durante a modularização, com risco de re-render/fetch em cascata.
+- Imports “eager” de bibliotecas pesadas (ex.: PDF/DOCX e mapa) em [DocumentViewerDialog.tsx](../../../toka/src/app/components/DocumentViewerDialog.tsx#L14-L30) e [PropertyMap.tsx](../../../toka/src/app/components/PropertyMap.tsx#L1-L6).
+- Chunking limitado em [vite.config.ts](../../../toka/vite.config.ts#L39-L51), aumentando risco de bundle inicial inchado.
 
 ## Objetivos
 - Melhorar manutenção reduzindo acoplamento e movendo a organização para “feature-first”.
@@ -167,7 +167,7 @@ Criar um “route registry” tipado por app (admin/portal), com metadados:
 - `nav` (label, icon, ordenação, se aparece no menu)
 
 Resultado:
-- Router é composto a partir do registry (substitui a maior parte do boilerplate em [routes.tsx](file:///Users/macbookair/toca/toka/src/app/routes.tsx)).
+- Router é composto a partir do registry (substitui a maior parte do boilerplate em [routes.tsx](../../../toka/src/app/routes.tsx)).
 - Sidebar/menu consome o mesmo registry (reduz divergência atual com filtering em layout).
 - Guard/permissão passa a ser aplicado de maneira consistente (um wrapper padrão por rota).
 
@@ -182,16 +182,16 @@ Padronizar entidades remotas via React Query:
 Para estados muito amplos (ex.: CRM), reduzir “blast radius”:
 - Primeiro passo: quebrar o provider em domínios menores (deals/leads/charges/docs) ou adotar store com selectors.
 - Regra: consumidores devem assinar somente o que precisam, não um objeto gigantesco.
-- Remover efeitos que disparam fetch em cascata por dependências indiretas quando possível (ex.: reavaliar [CRMContext.tsx](file:///Users/macbookair/toca/toka/src/app/context/CRMContext.tsx#L1129-L1135)).
+- Remover efeitos que disparam fetch em cascata por dependências indiretas quando possível (o antigo `CRMContext.tsx` citado neste plano já foi removido).
 
 ### Camada de dados (HTTP)
 Unificar a infraestrutura comum de HTTP:
 - Criar um factory compartilhado de axios (headers, interceptors, retry/refresh) e instanciar “admin” e “portal” com configurações distintas.
-- Evitar drift entre [api.ts](file:///Users/macbookair/toca/toka/src/app/services/api.ts) e [portal-api.ts](file:///Users/macbookair/toca/toka/src/app/services/portal-api.ts) mantendo isolamento de token e redirects por app.
+- Evitar drift entre [api.ts](../../../toka/src/app/services/api.ts) e [portal-api.ts](../../../toka/src/app/services/portal-api.ts) mantendo isolamento de token e redirects por app.
 
 ### Performance: bundle e code-splitting
-- Tornar imports de bibliotecas pesadas condicionais (ex.: PDF/DOCX em [DocumentViewerDialog.tsx](file:///Users/macbookair/toca/toka/src/app/components/DocumentViewerDialog.tsx#L14-L30), mapa em [PropertyMap.tsx](file:///Users/macbookair/toca/toka/src/app/components/PropertyMap.tsx#L1-L6)).
-- Melhorar `manualChunks` no build para agrupar bibliotecas grandes e reduzir contaminação do bundle inicial (base em [vite.config.ts](file:///Users/macbookair/toca/toka/vite.config.ts#L39-L51)).
+- Tornar imports de bibliotecas pesadas condicionais (ex.: PDF/DOCX em [DocumentViewerDialog.tsx](../../../toka/src/app/components/DocumentViewerDialog.tsx#L14-L30), mapa em [PropertyMap.tsx](../../../toka/src/app/components/PropertyMap.tsx#L1-L6)).
+- Melhorar `manualChunks` no build para agrupar bibliotecas grandes e reduzir contaminação do bundle inicial (base em [vite.config.ts](../../../toka/vite.config.ts#L39-L51)).
 
 ## Plano de migração por PR (incremental)
 ### PR 0 — Guarda-chuva e baseline

@@ -15,7 +15,7 @@ A solução é distribuída através de microsserviços:
 
 ## 2. Motor de Distribuição (`toca-crm`)
 
-O motor de distribuição será implementado no [lead_roulette_service.go](file:///Users/macbookair/toca/toca-crm/internal/service/lead_roulette_service.go). O fluxo de entrada ocorre quando um evento `lead.created` é consumido ou a API de criação de lead é chamada sem um `assigned_broker_id`.
+O motor de distribuição será implementado no [lead_roulette_service.go](../../../toca-crm/internal/service/lead_roulette_service.go). O fluxo de entrada ocorre quando um evento `lead.created` é consumido ou a API de criação de lead é chamada sem um `assigned_broker_id`.
 
 ### 2.1. Pipeline de Elegibilidade (Filtros)
 Antes de aplicar o algoritmo de distribuição, o motor deve filtrar o pool de corretores (`ActiveBrokers` ou `StageBrokerPools`).
@@ -26,7 +26,7 @@ Antes de aplicar o algoritmo de distribuição, o motor deve filtrar o pool de c
 4. **`AutoCapLimit`**: Conta a quantidade de leads em status ativo (ex: `NEW`, `IN_PROGRESS`) associados ao corretor. Se `count >= max_active_leads`, o corretor é removido do pool elegível para esta rodada.
 
 ### 2.2. Algoritmos de Distribuição (`DistMethod`)
-Após o filtro, aplica-se a estratégia definida na configuração (`RouletteConfig` em [roulette.go](file:///Users/macbookair/toca/toca-crm/internal/domain/lead/roulette.go)):
+Após o filtro, aplica-se a estratégia definida na configuração (`RouletteConfig` em [roulette.go](../../../toca-crm/internal/domain/lead/roulette.go)):
 
 - **`sequential` (Round-Robin)**: 
   - Utiliza o `LastIndex` do tenant (ou `StageLastIndex[stage]`) persistido no banco (Postgres/JSONB).
@@ -45,7 +45,7 @@ Após o filtro, aplica-se a estratégia definida na configuração (`RouletteCon
 
 ## 3. Motor de SLA e Escalação (`toca-crm`)
 
-O controle de tempo será gerenciado pelo [lead_sla_service.go](file:///Users/macbookair/toca/toca-crm/internal/service/lead_sla_service.go), transformado em um Worker/Cron.
+O controle de tempo será gerenciado pelo [lead_sla_service.go](../../../toca-crm/internal/service/lead_sla_service.go), transformado em um Worker/Cron.
 
 ### 3.1. Estrutura de Dados do Lead
 O modelo de Lead precisará dos seguintes campos adicionais para controle de estado da roleta:
@@ -89,11 +89,11 @@ Quando o `toca-crm` atribui um lead ou executa uma escalação, ele não interag
 
 ## 5. Frontend, UI e UX (`toka`)
 
-A interface de configuração já existe em [SLARulesConfig.tsx](file:///Users/macbookair/toca/toka/src/app/components/SLARulesConfig.tsx). A especificação foca nas novas implementações de teste e feedback real-time.
+A interface de configuração já existe em [SLARulesConfig.tsx](../../../toka/src/app/components/SLARulesConfig.tsx). A especificação foca nas novas implementações de teste e feedback real-time.
 
 ### 5.1. Simulador de Distribuição (Painel Admin)
 - **Endpoint Backend**: `POST /api/v1/leads/roulette/simulate` já definido na documentação e mapeado no API Gateway. Deve rodar o motor em modo *Dry-Run* (transação com *rollback* ou in-memory).
-- **UI**: Modal em [LeadRoulette.tsx](file:///Users/macbookair/toca/toka/src/app/pages/LeadRoulette.tsx) que permite criar um "Lead Fake" escolhendo Tags (Ex: Locação, VIP) e Origem.
+- **UI**: Modal em [LeadRoulette.tsx](../../../toka/src/app/pages/LeadRoulette.tsx) que permite criar um "Lead Fake" escolhendo Tags (Ex: Locação, VIP) e Origem.
 - **Visualização**: Exibir uma timeline de execução. Exemplo de output do simulador:
   - *Filtro Schedule*: 2 corretores removidos (offline).
   - *Filtro Cap Limit*: 1 corretor removido (atingiu limite).
