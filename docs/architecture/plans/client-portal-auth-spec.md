@@ -1,5 +1,7 @@
 # Especificação Técnica: Autenticação Passwordless no Portal do Cliente
 
+> **Status:** especificação histórica parcialmente implementada; confirme o estado canônico em `docs/TODO.md` e no código atual.
+
 ## 1. Visão Geral da Arquitetura
 A implementação da autenticação sem senha (passwordless) utilizará um fluxo de One-Time Password (OTP) baseado em e-mail (com suporte futuro a WhatsApp), suportado pelo Redis para cache e expiração.
 A identidade principal do usuário cliente (`role: cliente`) será o seu endereço de E-mail ou Telefone, unificando o acesso em todo o sistema.

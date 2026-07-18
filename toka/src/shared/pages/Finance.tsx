@@ -16,39 +16,27 @@ import {
  Clock,
  AlertCircle,
  Search,
- ChevronDown,
  Eye,
  X,
  Maximize2,
  Minimize2,
  Calendar,
  FileText,
- CreditCard,
- Settings,
  Plus,
- CheckCircle2,
  Info,
  DollarSign,
- Zap,
- Hand,
  Check,
- Filter,
  Users,
- Pencil,
- Download,
- History
 } from "lucide-react";
 import { motion, AnimatePresence } from "motion/react";
 import { PayoutOrderTable } from "../components/PayoutOrderTable";
 import { ChargeReceiptModal } from "../components/ChargeReceiptModal";
-import { Receipt, MoreHorizontal, Send, XCircle } from "lucide-react";
 import type { Transaction } from "../types/transaction";
 import { useFinanceContext } from "../context/FinanceContext";
 import { useContractsContext } from "../context/ContractsContext";
 import { useEsteiraDeals } from "../hooks/useEsteiraDeals";
 import { usePropertiesContext } from "../context/PropertiesContext";
 import { useLeadsContext } from "../context/LeadsContext";
-import { ContractStatus } from "../contracts/types";
 import { formatPropertyAddress } from "../data";
 import { clsx } from "clsx";
 import { toast } from "sonner";
@@ -59,13 +47,6 @@ import { MarkPaidModal } from "../components/MarkPaidModal";
 import { ChargeDetailDrawer } from "../components/ChargeDetailDrawer";
 import { CancelarCobrancaDialog } from "../components/CancelarCobrancaDialog";
 import { ComissoesTab } from "./Finance/ComissoesTab";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "../ui/dropdown-menu";
 import { ExportReportModal, ExportConfig } from "../components/ExportReportModal";
 import { AuditTrailPanel as SharedAuditTrailPanel } from "../components/AuditTrailPanel";
 import { ConfirmDialog } from "../components/ConfirmDialog";
@@ -74,57 +55,18 @@ import { brokerService } from "../services/broker.service";
 import { tenantFinancialSettingsService } from "../services/tenantFinancialSettings.service";
 import { commissionRulesService } from "../services/commissionRules.service";
 import { commissionService } from "../services/commission.service";
-import { Invoice, InvoiceStatus } from "../finance/types";
-import { Charge, CreateChargeDTO, MarkPaidDTO } from "../services/charge.service";
-import { mapChargeStatus, availableChargeActions, canEditCharge } from "../utils/charge";
-import { OwnerTransfer, CreateTransferDTO } from "../services/transfer.service";
+import { Charge } from "../services/charge.service";
 import { EmptyState } from "../ui/EmptyState";
-import { SkeletonRow } from "../components/finance/SkeletonRow";
 import { Button } from "../ui/button";
 import { useFocusMode } from "../context/FocusModeContext";
-import { Can } from "../../lib/permissions/Can";
 import { MoneyInput } from "../ui/money-input";
 import { PercentInput } from "../ui/percent-input";
-import {
- normalizeStatus,
- statusBadgeVariant,
-} from "../lib/lancamentos/status";
 import { useAuditLogContext } from "../context/AuditLogContext";
-
-const StatusBadge = ({ status, isVia }: { status: string, isVia?: string }) => {
- // Fonte única: o util resolve UPPER do backend (PENDING/PAID/OVERDUE),
- // os labels PT-BR do legado ('Pendente'/'Pago'/'Em Atraso'/'Concluído')
- // e InvoiceStatus.* em um status canônico, e devolve os tokens do
- // design system. Visualmente idêntico ao branch if/else anterior;
- // qualquer extensão futura (parcial, processado, aprovado, cancelado)
- // ganha estilo automaticamente.
- const canonical = normalizeStatus("charge", status);
- const variant = canonical ? statusBadgeVariant(canonical) : null;
- const bg = variant?.bg ?? "bg-muted";
- const text = variant?.text ?? "text-muted-foreground";
- const border = variant?.border ?? "border-border";
- // Mantém o conjunto de ícones original do Finance: clock para
- // pendente, check para pago. Outros estados ficam sem ícone (vencido
- // depende da cor crítica, cancelado é mudo).
- let icon = null;
- if (variant?.iconName === "clock") icon = <Clock className="w-3 h-3 mr-1" />;
- else if (variant?.iconName === "check") icon = <CheckCircle2 className="w-3 h-3 mr-1" />;
-
- return (
- <div className="flex items-center gap-2">
- <span className={`inline-flex items-center px-2 py-1 rounded-md text-xs font-semibold border ${bg} ${text} ${border}`}>
- {icon}
- {status}
- </span>
- {isVia && (
- <span className="inline-flex items-center px-2 py-1 rounded-md text-xs font-semibold bg-primary-50 text-primary-700 border border-primary-100">
- <CreditCard className="w-3 h-3 mr-1" />
- {isVia}
- </span>
- )}
- </div>
- );
-};
+import { formatCurrency, mapInvoiceToTransaction, StatusBadge } from "./Finance/presentation";
+import { CobrancasSection } from "./Finance/CobrancasSection";
+import { RepassesSection } from "./Finance/RepassesSection";
+import { ContasSection } from "./Finance/ContasSection";
+import { ConciliacaoSection } from "./Finance/ConciliacaoSection";
 
 export function Finance() {
  const { contracts } = useContractsContext();
@@ -137,7 +79,6 @@ export function Finance() {
   updateTransaction: contextUpdateTx,
   deleteTransaction,
   charges,
-  overdueCharges,
   addCharge,
   markChargePaid,
   updateCharge,
@@ -211,29 +152,6 @@ export function Finance() {
  } finally {
  setLoadingInvoices(false);
  }
- };
-
- const mapInvoiceToTransaction = (inv: Invoice): Transaction => {
- let status: 'Pendente' | 'Pago' | 'Em Atraso' = 'Pendente';
- if (inv.status === InvoiceStatus.PAID) status = 'Pago';
- if (inv.status === InvoiceStatus.OVERDUE) status = 'Em Atraso';
-
- let type: 'receita' | 'despesa' = 'receita';
- // Assuming most invoices are receivables (receitas)
- // If we had expenses, we'd map accordingly.
-
- return {
- id: inv.id,
- contractId: inv.reference_id,
- type: type,
- description: `Fatura ${inv.type} - ${inv.id.substring(0, 8)}`,
- value: inv.amount,
- date: inv.created_at ? inv.created_at.split('T')[0] : '',
- status: status,
- dueDate: inv.due_date ? inv.due_date.split('T')[0] : undefined,
- paymentDate: inv.paid_at ? inv.paid_at.split('T')[0] : null,
- category: inv.type
- };
  };
 
  // Deduplicate: contextTransactions (from /transactions) take precedence over apiTransactions (from /invoices)
@@ -1462,1448 +1380,9 @@ export function Finance() {
  );
  };
 
- const formatCurrency = (val: number) => {
- if (isNaN(val) || val == null) return "R$ 0,00";
- return new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(Math.abs(val));
- };
-
- const handleTabChange = (tab: string) => {
- filtersDispatch({ type: 'SET_COBRANCA_SUB_TAB', tab: tab as 'todas' | 'cobrancas' });
- };
-
- /*
- const toggleDropdown = (id: string) => {
- setOpenDropdownId(prev => prev === id ? null : id);
- };
- */
-
- // mapChargeStatus extraído para utils/charge.ts (compartilhado com drawer,
- // row actions e ComissoesTab — fonte única para o rótulo do status).
-
- const renderCobrancas = () => {
- // Map charges from backend
- const chargesList = charges.map((ch: Charge) => {
- const contract = contracts.find(c => c.id === ch.contract_id);
- const mappedStatus = mapChargeStatus(ch.status);
- return {
- id: ch.id,
- tipo: 'Cobrança',
- pessoa: contract?.client || ch.tenant_party_id || 'Inquilino',
- imovel: contract?.property_title || ch.property_id || 'N/A',
- valor: ch.total_amount,
- data: ch.due_date ? ch.due_date.split('T')[0] : ch.created_at.split('T')[0],
- status: mappedStatus,
- categoria: ch.type || 'Aluguel/Venda',
- desc: ch.description || `Cobrança ${ch.reference_month}`,
- contractId: ch.contract_id,
- _source: 'charge' as const,
- _chargeId: ch.id,
- };
- });
-
- // Map legacy transactions (maintenance charges and manual launches)
- const txList = transactions.map(tx => {
- const contract = contracts.find(c => c.id === tx.contractId);
- const isMaintenance = tx.description.includes('OS ') || tx.description.includes('Manutenção') || tx.description.includes('Serviço de');
-
- return {
- id: tx.id,
- tipo: tx.type === 'receita' ? 'Receita' : tx.type === 'despesa' ? 'Despesa' : tx.type,
- pessoa: contract?.client || 'Sistema',
- imovel: contract?.property_title || tx.contractId || 'N/A',
- valor: tx.value,
- data: tx.date,
- status: tx.status,
- categoria: isMaintenance ? 'Manutenção/Vistoria' : (tx.type === 'receita' ? 'Aluguel/Venda' : 'Taxa/Repasse'),
- desc: tx.description,
- contractId: tx.contractId,
- _source: 'transaction' as const,
- _chargeId: null as string | null,
- };
- });
-
- // Combine: charges first, then transactions
- const transactionsList = [...chargesList, ...txList];
-
- // Apply filters
- const filteredList = transactionsList.filter(t => {
- const matchesSearch = !cobrancaSearch ||
- t.pessoa.toLowerCase().includes(cobrancaSearch.toLowerCase()) ||
- t.imovel.toLowerCase().includes(cobrancaSearch.toLowerCase()) ||
- t.desc.toLowerCase().includes(cobrancaSearch.toLowerCase()) ||
- t.id.toLowerCase().includes(cobrancaSearch.toLowerCase());
- const matchesStatus = cobrancaStatusFilter === 'Todos' || t.status === cobrancaStatusFilter;
- const matchesTab = activeTab === 'cobrancas' ? t.categoria === 'Manutenção/Vistoria' : true;
- return matchesSearch && matchesStatus && matchesTab;
- });
-
- // Summary: prefer charge data for financial totals. Backend devolve status
- // em UPPER (PENDING/PAID/OVERDUE/PARTIALLY_PAID/CANCELLED) — comparações
- // em lower-case acima da correção zeravam os totais.
- const chargesPending = charges.filter((c: Charge) => c.status === 'PENDING' || c.status === 'OVERDUE' || c.status === 'PARTIALLY_PAID').reduce((acc, c: Charge) => acc + c.total_amount, 0);
- const chargesPaid = charges.filter((c: Charge) => c.status === 'PAID').reduce((acc, c: Charge) => acc + (c.paid_amount || c.total_amount), 0);
- const chargesLate = charges.filter((c: Charge) => c.status === 'OVERDUE').reduce((acc, c: Charge) => acc + c.total_amount, 0);
- const txPending = transactions.filter(t => t.status === 'Pendente').reduce((acc, t) => acc + Math.abs(t.value), 0);
- const txPaid = transactions.filter(t => t.status === 'Pago').reduce((acc, t) => acc + Math.abs(t.value), 0);
- const txLate = transactions.filter(t => t.status === 'Em Atraso').reduce((acc, t) => acc + Math.abs(t.value), 0);
-
- const pendingTotal = chargesPending + txPending;
- const paidTotal = chargesPaid + txPaid;
- const lateTotal = chargesLate + txLate;
- const allTotal = pendingTotal + paidTotal;
-
- const dynamicStats = [
- { label: "Total Transações", value: formatCurrency(allTotal), icon: TrendingDown, iconBg: "bg-muted", iconColor: "text-muted-foreground" },
- { label: "Pagas", value: formatCurrency(paidTotal), icon: CheckCircle2, iconBg: "bg-status-ok-soft", iconColor: "text-status-ok" },
- { label: "Pendentes", value: formatCurrency(pendingTotal), icon: Clock, iconBg: "bg-status-warning-soft", iconColor: "text-status-warning" },
- { label: "Em Atraso", value: formatCurrency(lateTotal), icon: AlertCircle, iconBg: "bg-status-critical-soft", iconColor: "text-status-critical" },
- ];
-
- return (
- <div className="space-y-8 animate-in fade-in duration-300">
- <AnimatePresence>
- {!focusMode && (
- <motion.div
- initial={{ opacity: 0, height: 0, marginBottom: 0 }}
- animate={{ opacity: 1, height: "auto", marginBottom: 24 }}
- exit={{ opacity: 0, height: 0, marginBottom: 0, overflow: 'hidden' }}
- transition={{ duration: 0.3, ease: "easeInOut" }}
- >
- {/* Tab Flow Description */}
- <div className="bg-primary-50/50 border border-primary-200 rounded-2xl p-5">
- <div className="flex items-start gap-4">
- <div className="p-2.5 bg-primary-100 rounded-xl shrink-0">
- <CreditCard className="w-5 h-5 text-primary-600" />
- </div>
- <div>
- <h3 className="text-base font-bold text-foreground mb-1">Gestão de Cobranças</h3>
- <p className="text-sm text-muted-foreground">
- Acompanhe e gerencie todos os recebimentos. Crie novas cobranças manuais para inquilinos,<br/>
- monitore os pagamentos e registre a confirmação do valor recebido.
- </p>
- </div>
- </div>
- </div>
- </motion.div>
- )}
- </AnimatePresence>
-
- <AnimatePresence>
- {!focusMode && (
- <motion.div
- initial={{ opacity: 0, height: 0 }}
- animate={{ opacity: 1, height: "auto" }}
- exit={{ opacity: 0, height: 0, overflow: 'hidden' }}
- transition={{ duration: 0.3, ease: "easeInOut" }}
- >
- <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-6">
- <div>
- <h2 className="text-2xl font-bold text-foreground">Cobranças e Transações</h2>
- <p className="text-sm text-muted-foreground mt-1">Visão geral do faturamento, incluindo cobranças de manutenções</p>
- </div>
- <div className="flex flex-wrap items-center gap-3">
-            <Can permission="finance:export">
-              <Button
- variant="outline"
- onClick={() => setExportConfig({
- title: "Relatorio de Cobrancas e Transacoes",
- subtitle: "Modulo Financeiro - suitee",
- filterDescription: [cobrancaSearch && `Busca: "${cobrancaSearch}"`, cobrancaStatusFilter !== 'Todos' && `Status: ${cobrancaStatusFilter}`, activeTab !== 'todas' && 'Apenas Manutencoes'].filter(Boolean).join(' | ') || undefined,
- columns: [
- { key: 'id', label: 'ID' },
- { key: 'pessoa', label: 'Pessoa / Contrato' },
- { key: 'imovel', label: 'Imovel' },
- { key: 'categoria', label: 'Categoria' },
- { key: 'desc', label: 'Descricao' },
- { key: 'valor', label: 'Valor (R$)', align: 'right', format: (v: number) => formatCurrency(v) },
- { key: 'data', label: 'Data' },
- { key: 'status', label: 'Status' },
- ],
- data: filteredList,
- dateKey: 'data',
- summaryRows: [
- { label: 'Total', value: formatCurrency(allTotal) },
- { label: 'Pagas', value: formatCurrency(paidTotal), color: '#059669' },
- { label: 'Pendentes', value: formatCurrency(pendingTotal), color: '#d97706' },
- { label: 'Em Atraso', value: formatCurrency(lateTotal), color: '#e11d48' },
- ],
- recalcSummary: (d) => {
- const paid = d.filter(t => t.status === 'Pago' || t.status === 'Concluído').reduce((a: number, c: any) => a + c.valor, 0);
- const pending = d.filter(t => t.status === 'Pendente').reduce((a: number, c: any) => a + c.valor, 0);
- const late = d.filter(t => t.status === 'Em Atraso').reduce((a: number, c: any) => a + c.valor, 0);
- return [
- { label: 'Total', value: formatCurrency(paid + pending + late) },
- { label: 'Pagas', value: formatCurrency(paid), color: '#059669' },
- { label: 'Pendentes', value: formatCurrency(pending), color: '#d97706' },
- { label: 'Em Atraso', value: formatCurrency(late), color: '#e11d48' },
- ];
- },
- })}
-              >
-                <Download className="w-4 h-4" /> Exportar
-              </Button>
-            </Can>
-            <Can permission="system:view_audit_trail">
-              <Button
-                variant="outline"
-                onClick={() => setAudit({ entityId: '__all__', label: 'Todas as Transacoes' })}
-              >
-                <History className="w-4 h-4" /> Historico
-              </Button>
-            </Can>
-            <Button variant="outline" onClick={() => navigate('/financeiro/regua')}>
-              <Settings className="w-4 h-4" /> Régua
-            </Button>
-            <Can permission="finance:write">
-              <Button
-                onClick={() => setShowNovaCobranca(true)}
-              >
-                <Plus className="w-4 h-4" /> Nova Cobrança
-              </Button>
-            </Can>
-          </div>
-        </div>
- </motion.div>
- )}
- </AnimatePresence>
-
- <AnimatePresence>
- {!focusMode && (
- <motion.div
- initial={{ opacity: 0, height: 0, marginBottom: 0 }}
- animate={{ opacity: 1, height: "auto", marginBottom: 24 }}
- exit={{ opacity: 0, height: 0, marginBottom: 0, overflow: 'hidden' }}
- transition={{ duration: 0.3, ease: "easeInOut" }}
- >
- <div className="grid grid-cols-1 md:grid-cols-4 gap-6">
- {dynamicStats.map((stat, idx) => (
- <div key={idx} className="bg-card p-6 rounded-2xl border border-border shadow-sm flex items-center gap-5 hover:border-primary-200 transition-colors">
- <div className={`w-12 h-12 rounded-xl flex items-center justify-center border border-border ${stat.iconBg}`}>
- <stat.icon className={`w-6 h-6 ${stat.iconColor}`} />
- </div>
- <div>
- <p className="text-sm font-medium text-muted-foreground mb-1">{stat.label}</p>
- <h3 className="text-3xl font-bold text-foreground">{stat.value}</h3>
- </div>
- </div>
- ))}
- </div>
- </motion.div>
- )}
- </AnimatePresence>
-
- <div className="bg-card rounded-2xl border border-border shadow-sm flex flex-col overflow-hidden">
- <div className="p-5 border-b border-border flex flex-col lg:flex-row justify-between lg:items-center gap-4">
- <div>
- <h2 className="text-lg font-bold text-foreground mb-3">Lista de Movimentações</h2>
- <div className="flex items-center gap-4 text-sm text-muted-foreground">
- <div className="flex items-center gap-2 relative">
- <span>Status:</span>
- <Button
- variant="outline"
- size="sm"
- onClick={() => filtersDispatch({ type: 'TOGGLE_TAB_STATUS_OPEN', tab: 'cobranca' })}
- className="font-medium"
- >
- {cobrancaStatusFilter} <ChevronDown className="w-4 h-4 text-muted-foreground" />
- </Button>
- {cobrancaStatusOpen && (
- <div className="absolute top-full left-0 mt-1 bg-card border border-border rounded-xl shadow-lg z-20 min-w-[140px] py-1">
- {['Todos', 'Pendente', 'Pago', 'Em Atraso'].map(s => (
- <Button
- key={s}
- variant="ghost"
- size="sm"
- onClick={() => filtersDispatch({ type: 'SET_TAB_STATUS', tab: 'cobranca', status: s })}
- className={clsx("w-full justify-start font-normal", cobrancaStatusFilter === s ? "font-bold text-primary-600 bg-primary-50" : "text-foreground")}
- >
- {s}
- </Button>
- ))}
- </div>
- )}
- </div>
- </div>
- </div>
-
- <div className="flex flex-col items-end gap-2 w-full lg:w-auto">
- <div className="relative w-full max-w-xs">
- <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
- <input
- type="text"
- value={cobrancaSearch}
- onChange={e => filtersDispatch({ type: 'SET_TAB_SEARCH', tab: 'cobranca', search: e.target.value })}
- placeholder="Buscar pessoa, imovel, descricao..."
- className="w-full pl-9 pr-4 py-2 border border-border rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600"
- />
- </div>
- <span className="text-xs text-muted-foreground">{filteredList.length} de {transactionsList.length} movimentacao(oes)</span>
- </div>
- </div>
-
- <div className="p-5">
- <div className="bg-primary-50 border border-primary-100 rounded-xl p-3 flex items-center gap-3 mb-5">
- <Info className="w-5 h-5 text-primary-600" />
- <p className="text-sm font-medium text-primary-700">
- As cobranças geradas nas <strong>Manutenções e Vistorias</strong> já estão refletidas aqui de forma unificada.
- </p>
- </div>
-
- <div className="flex bg-muted/50 p-1 rounded-xl mb-5 border border-border">
- <button onClick={() => handleTabChange('todas')} className={clsx("flex-1 text-sm font-bold py-2.5 rounded-lg transition-colors", activeTab === 'todas' ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground')}>
- Todas Transações
- </button>
- <button onClick={() => handleTabChange('cobrancas')} className={clsx("flex-1 flex items-center justify-center gap-2 text-sm font-bold py-2.5 rounded-lg transition-colors", activeTab === 'cobrancas' ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground')}>
- <FileText className="w-4 h-4" /> Apenas Manutenções
- </button>
- </div>
-
- <div className="overflow-x-auto">
- <table className="w-full text-left border-collapse">
- <thead>
- <tr className="text-muted-foreground text-xs font-bold uppercase border-b border-border">
- <th className="py-3 px-4">Pessoa / Contrato</th>
- <th className="py-3 px-4">Imóvel</th>
- <th className="py-3 px-4">Categoria / Descrição</th>
- <th className="py-3 px-4">Valor</th>
- <th className="py-3 px-4">Data</th>
- <th className="py-3 px-4">Status</th>
- <th className="py-3 px-4 text-right">Ações</th>
- </tr>
- </thead>
- <tbody className="divide-y divide-border text-sm">
- {loadingInvoices && filteredList.length === 0 ? (
- Array.from({ length: 5 }).map((_, i) => <SkeletonRow key={`sk-${i}`} cols={7} />)
- ) : filteredList.map((tx) => (
- <tr key={tx.id} className="hover:bg-muted/50 transition-colors group">
- <td className="py-4 px-4 font-bold text-foreground">{tx.pessoa}</td>
- <td className="py-4 px-4 text-muted-foreground">{tx.imovel}</td>
- <td className="py-4 px-4">
- <div className="flex flex-col gap-1">
- <span className={clsx("inline-flex items-center w-fit gap-1.5 px-2 py-0.5 rounded text-micro font-bold border", tx.categoria === 'Manutenção/Vistoria' ? 'bg-primary-50 text-primary-700 border-primary-200' : 'bg-muted text-muted-foreground border-border')}>
- <Zap className="w-3 h-3" /> {tx.categoria}
- </span>
- <span className="text-xs text-muted-foreground truncate max-w-[200px]" title={tx.desc}>{tx.desc}</span>
- </div>
- </td>
- <td className="py-4 px-4 font-bold text-foreground">{formatCurrency(tx.valor)}</td>
- <td className="py-4 px-4 text-muted-foreground flex items-center gap-1.5 mt-2">
- <Calendar className="w-3.5 h-3.5 text-muted-foreground" /> {tx.data}
- </td>
- <td className="py-4 px-4">
- <StatusBadge status={tx.status} />
- </td>
- <td className="py-4 px-4 text-right">
- <div className="flex items-center justify-end gap-2 relative">
- {tx.status === 'Pendente' && (
- <Button
- variant="outline"
- size="sm"
- className="text-status-ok hover:text-status-ok hover:bg-status-ok-soft border-status-ok/20"
- onClick={() => {
- if (tx._source === 'charge' && tx._chargeId) {
- setMarkingPaid({ chargeId: tx._chargeId, defaultAmount: tx.valor });
- } else {
- openConfirm({
- title: 'Confirmar Baixa de Pagamento',
- description: `Deseja registrar o pagamento de ${formatCurrency(tx.valor)} referente a "${tx.desc || tx.id}"?`,
- confirmLabel: 'Confirmar Baixa',
- variant: 'warning',
- doubleConfirm: true,
- doubleConfirmLabel: 'Esta acao altera o status financeiro deste lancamento.',
- onConfirm: () => {
- closeConfirm();
- updateTransaction(tx.id, { status: 'Pago' });
- toast.success('Pagamento registrado', {
- description: `${tx.desc || tx.id} - ${formatCurrency(tx.valor)} baixado como pago.`,
- action: {
- label: 'Desfazer',
- onClick: () => {
- updateTransaction(tx.id, { status: 'Pendente' });
- toast.info('Pagamento revertido para Pendente');
- },
- },
- });
- },
- });
- }
- }}
- >
- <CheckCircle2 className="w-3.5 h-3.5" /> Baixar
- </Button>
- )}
- {tx._source === 'transaction' && (
- <Button
- variant="ghost"
- size="sm"
- onClick={() => {
- const originalTx = transactions.find(t => t.id === tx.id);
- if (originalTx) setEditing({ tx: originalTx, mode: 'cobranca' });
- }}
- className="text-muted-foreground hover:text-primary-600 hover:bg-primary-50"
- >
- <Pencil className="w-3.5 h-3.5" /> Editar
- </Button>
- )}
- <Button
-   variant="ghost"
-   size="sm"
-   onClick={() => {
-     // Para charges, abre o drawer especializado (audit/line items/ações
-     // condicionais por status). Caso contrário, mantém o painel legado
-     // de Transaction, que ainda atende outras origens.
-     if (tx._source === 'charge' && tx._chargeId) {
-       setSelectedChargeId(tx._chargeId as string);
-     } else {
-       setSelectedTransaction(tx);
-     }
-   }}
-   className="text-muted-foreground hover:text-primary-600 hover:bg-primary-50"
- >
-   <Eye className="w-4 h-4" /> Detalhes
- </Button>
- {tx._source === 'charge' && tx._chargeId && (() => {
-   const liveCharge = charges.find((c: Charge) => c.id === tx._chargeId);
-   if (!liveCharge) return null;
-   const acts = availableChargeActions(liveCharge.status);
-   if (acts.length === 0) return null;
-   return (
-     <DropdownMenu>
-       <DropdownMenuTrigger
-         type="button"
-         className="inline-flex items-center justify-center h-8 w-8 rounded-md text-muted-foreground hover:bg-muted hover:text-foreground transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
-         aria-label="Mais ações"
-         title="Mais ações"
-       >
-         <MoreHorizontal className="w-4 h-4" />
-       </DropdownMenuTrigger>
-       <DropdownMenuContent align="end" className="w-52">
-         {acts.includes('pay') && (
-           <DropdownMenuItem onSelect={() => handleChargeAction('pay', liveCharge)}>
-             <DollarSign className="w-4 h-4 mr-2" /> Marcar Pago
-           </DropdownMenuItem>
-         )}
-         {acts.includes('edit') && (
-           <DropdownMenuItem onSelect={() => handleChargeAction('edit', liveCharge)}>
-             <Pencil className="w-4 h-4 mr-2" /> Editar
-           </DropdownMenuItem>
-         )}
-         {acts.includes('notify') && (
-           <DropdownMenuItem onSelect={() => handleChargeAction('notify', liveCharge)}>
-             <Send className="w-4 h-4 mr-2" /> Notificar
-           </DropdownMenuItem>
-         )}
-         {acts.includes('receipt') && (
-           <DropdownMenuItem onSelect={() => handleChargeAction('receipt', liveCharge)}>
-             <Receipt className="w-4 h-4 mr-2" /> Recibo
-           </DropdownMenuItem>
-         )}
-         {acts.includes('cancel') && (
-           <>
-             <DropdownMenuSeparator />
-             <DropdownMenuItem
-               onSelect={() => handleChargeAction('cancel', liveCharge)}
-               className="text-status-critical focus:bg-status-critical-soft focus:text-status-critical"
-             >
-               <XCircle className="w-4 h-4 mr-2" /> Cancelar Cobrança
-             </DropdownMenuItem>
-           </>
-         )}
-       </DropdownMenuContent>
-     </DropdownMenu>
-   );
- })()}
- <Button
- variant="ghost"
- size="icon"
- onClick={() => setAudit({ entityId: tx.id, label: tx.desc })}
- className="size-8 text-muted-foreground"
- title="Historico de alteracoes"
- >
- <History className="w-3.5 h-3.5" />
- </Button>
- </div>
- </td>
- </tr>
- ))}
- </tbody>
- </table>
- {!loadingInvoices && filteredList.length === 0 && (
- <EmptyState
- icon={Search}
- message={cobrancaSearch || cobrancaStatusFilter !== 'Todos' ? 'Nenhuma cobrança encontrada para os filtros selecionados.' : 'Nenhuma cobrança encontrada.'}
- className="border-none bg-transparent my-6"
- />
- )}
- </div>
- </div>
- </div>
- </div>
- );
- };
-
- const mapTransferStatus = (status: string): 'Pendente' | 'Concluído' | 'Aprovado' => {
- if (status === 'processed' || status === 'completed') return 'Concluído';
- if (status === 'approved') return 'Aprovado';
- return 'Pendente';
- };
-
- const renderRepasses = () => {
- // Map real transfers from backend
- const transfersList = transfers.map((tr: OwnerTransfer) => {
- const contract = contracts.find(c => c.id === tr.contract_id);
- const mappedStatus = mapTransferStatus(tr.status);
- return {
- id: tr.id,
- prop: contract?.client || tr.owner_id || 'Proprietário',
- imovel: contract?.property_title || tr.property_id || 'Imóvel',
- periodo: tr.reference_month,
- aluguel: tr.gross_rent,
- taxa: tr.admin_fee_amount + tr.maintenance_deductions + tr.other_deductions,
- liquido: tr.net_amount,
- data: tr.processed_at ? tr.processed_at.split('T')[0] : (mappedStatus === 'Concluído' ? tr.updated_at.split('T')[0] : '-'),
- sortDate: tr.created_at.split('T')[0],
- status: mappedStatus,
- _transferId: tr.id,
- _rawStatus: tr.status,
- };
- });
-
- // Also include legacy transaction-based repasses not in transfers
- const legacyRepasses = transactions
- .filter(t => t.type === 'repasse' || (t.type === 'despesa' && t.description.toLowerCase().includes('repasse')))
- .map(tx => {
- const contract = contracts.find(c => c.id === tx.contractId);
- const valorLiquido = Math.abs(tx.value);
- const valorBruto = (tx as any).grossValue || (valorLiquido / 0.9);
- const taxa = (tx as any).adminFee || (valorBruto - valorLiquido);
-
- return {
- id: tx.id,
- prop: contract?.client || 'Proprietario nao identificado',
- imovel: contract?.property_title || 'Imovel avulso',
- periodo: (tx as any).month || tx.date.substring(0, 7),
- aluguel: valorBruto,
- taxa: taxa,
- liquido: valorLiquido,
- data: tx.status === 'Pago' ? ((tx as any).paymentDate || tx.date) : '-',
- sortDate: tx.date,
- status: tx.status === 'Pago' ? 'Concluído' : 'Pendente' as 'Pendente' | 'Concluído' | 'Aprovado',
- _transferId: null as string | null,
- _rawStatus: tx.status,
- };
- });
-
- const repassesList = [...transfersList, ...legacyRepasses];
-
- // Apply filters
- const filteredRepasses = repassesList.filter(r => {
- const matchesSearch = !repasseSearch ||
- r.prop.toLowerCase().includes(repasseSearch.toLowerCase()) ||
- r.imovel.toLowerCase().includes(repasseSearch.toLowerCase()) ||
- r.id.toLowerCase().includes(repasseSearch.toLowerCase());
- const matchesStatus = repasseStatusFilter === 'Todos' || r.status === repasseStatusFilter;
- return matchesSearch && matchesStatus;
- });
-
- return (
- <div className="space-y-6 animate-in fade-in duration-300">
- <AnimatePresence>
- {!focusMode && (
- <motion.div
- initial={{ opacity: 0, height: 0, marginBottom: 0 }}
- animate={{ opacity: 1, height: "auto", marginBottom: 24 }}
- exit={{ opacity: 0, height: 0, marginBottom: 0, overflow: 'hidden' }}
- transition={{ duration: 0.3, ease: "easeInOut" }}
- >
- {/* Tab Flow Description */}
- <div className="bg-status-critical-soft/50 border border-status-critical/30 rounded-2xl p-5">
- <div className="flex items-start gap-4">
- <div className="p-2.5 bg-status-critical-soft rounded-xl shrink-0">
- <Hand className="w-5 h-5 text-status-critical" />
- </div>
- <div>
- <h3 className="text-base font-bold text-foreground mb-1">Controle de Repasses</h3>
- <p className="text-sm text-muted-foreground">
- Gerencie repasses aos proprietários de imóveis e parceiros.<br/>
- Agende novos repasses com descontos de taxa administrativa e IRRF aplicados automaticamente.
- </p>
- </div>
- </div>
- </div>
- </motion.div>
- )}
- </AnimatePresence>
-
- <AnimatePresence>
- {!focusMode && (
- <motion.div
- initial={{ opacity: 0, height: 0 }}
- animate={{ opacity: 1, height: "auto" }}
- exit={{ opacity: 0, height: 0, overflow: 'hidden' }}
- transition={{ duration: 0.3, ease: "easeInOut" }}
- >
- <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-6">
- <div>
- <div className="flex items-center gap-3">
- <h2 className="text-2xl font-bold text-foreground">Repasses</h2>
- <span className="px-2.5 py-0.5 bg-muted text-muted-foreground text-xs font-bold rounded-full border border-border">{repassesList.length} repasses</span>
- </div>
- <p className="text-sm text-muted-foreground mt-1">Gerencie os repasses aos proprietários de imóveis e parceiros</p>
- </div>
- <div className="flex items-center gap-3">
- <Button
- variant="outline"
- onClick={() => setExportConfig({
- title: "Relatorio de Repasses",
- subtitle: "Repasses aos proprietarios - suitee",
- filterDescription: [repasseSearch && `Busca: "${repasseSearch}"`, repasseStatusFilter !== 'Todos' && `Status: ${repasseStatusFilter}`].filter(Boolean).join(' | ') || undefined,
- columns: [
- { key: 'id', label: 'Codigo' },
- { key: 'prop', label: 'Beneficiario' },
- { key: 'imovel', label: 'Origem' },
- { key: 'periodo', label: 'Referencia' },
- { key: 'aluguel', label: 'Valor Base', align: 'right', format: (v: number) => formatCurrency(v) },
- { key: 'taxa', label: 'Deducoes', align: 'right', format: (v: number) => `-${formatCurrency(v)}` },
- { key: 'liquido', label: 'Valor Liquido', align: 'right', format: (v: number) => formatCurrency(v) },
- { key: 'data', label: 'Data Repasse' },
- { key: 'status', label: 'Status' },
- ],
- data: filteredRepasses,
- dateKey: 'sortDate',
- summaryRows: [
- { label: 'Total Repasses', value: String(filteredRepasses.length) },
- { label: 'Valor Bruto Total', value: formatCurrency(filteredRepasses.reduce((a, r) => a + r.aluguel, 0)) },
- { label: 'Total Deducoes', value: `-${formatCurrency(filteredRepasses.reduce((a, r) => a + r.taxa, 0))}`, color: '#e11d48' },
- { label: 'Liquido Total', value: formatCurrency(filteredRepasses.reduce((a, r) => a + r.liquido, 0)), color: '#059669' },
- ],
- recalcSummary: (d) => [
- { label: 'Total Repasses', value: String(d.length) },
- { label: 'Valor Bruto Total', value: formatCurrency(d.reduce((a: number, r: any) => a + r.aluguel, 0)) },
- { label: 'Total Deducoes', value: `-${formatCurrency(d.reduce((a: number, r: any) => a + r.taxa, 0))}`, color: '#e11d48' },
- { label: 'Liquido Total', value: formatCurrency(d.reduce((a: number, r: any) => a + r.liquido, 0)), color: '#059669' },
- ],
- })}
- >
- <Download className="w-4 h-4" /> Exportar
- </Button>
- <Button
- variant="outline"
- onClick={() => {
- const pendingTransfers = transfers.filter((t: OwnerTransfer) => t.status === 'pending');
- if (pendingTransfers.length === 0) {
- toast.info('Nenhum repasse pendente para processar automaticamente.');
- return;
- }
- openConfirm({
- title: 'Processar Repasses Automáticos',
- description: `Deseja aprovar e processar ${pendingTransfers.length} repasse(s) pendente(s)?`,
- confirmLabel: 'Processar Todos',
- variant: 'warning',
- doubleConfirm: true,
- doubleConfirmLabel: 'Todos os repasses pendentes serao aprovados e processados.',
- onConfirm: async () => {
- closeConfirm();
- let ok = 0;
- for (const tr of pendingTransfers) {
- try { await processTransfer(tr.id); ok++; } catch { }
- }
- toast.success(`${ok} repasse(s) processado(s) com sucesso.`);
- },
- });
- }}
- >
- Processar Repasses Automáticos
- </Button>
- <Button
- onClick={() => setShowNovoRepasse(true)}
- >
- <Plus className="w-4 h-4" /> Novo Repasse
- </Button>
- </div>
- </div>
- </motion.div>
- )}
- </AnimatePresence>
-
- <div className="bg-card rounded-2xl border border-border shadow-sm overflow-hidden">
- <div className="p-4 border-b border-border bg-muted/50 flex flex-col sm:flex-row gap-3 items-start sm:items-center">
- <div className="relative flex-1 max-w-md">
- <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
- <input
- type="text"
- value={repasseSearch}
- onChange={e => filtersDispatch({ type: 'SET_TAB_SEARCH', tab: 'repasse', search: e.target.value })}
- placeholder="Buscar por codigo, proprietario ou imovel..."
- className="w-full pl-9 pr-4 py-2 bg-card border border-border rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600"
- />
- </div>
- <div className="relative">
- <Button
- variant="outline"
- size="sm"
- onClick={() => filtersDispatch({ type: 'TOGGLE_TAB_STATUS_OPEN', tab: 'repasse' })}
- className="font-medium"
- >
- <Filter className="w-3.5 h-3.5 text-muted-foreground" /> {repasseStatusFilter} <ChevronDown className="w-4 h-4 text-muted-foreground" />
- </Button>
- {repasseStatusOpen && (
- <div className="absolute top-full right-0 mt-1 bg-card border border-border rounded-xl shadow-lg z-20 min-w-[140px] py-1">
- {['Todos', 'Pendente', 'Aprovado', 'Concluído'].map(s => (
- <Button
- key={s}
- variant="ghost"
- size="sm"
- onClick={() => filtersDispatch({ type: 'SET_TAB_STATUS', tab: 'repasse', status: s })}
- className={clsx("w-full justify-start font-normal", repasseStatusFilter === s ? "font-bold text-primary-600 bg-primary-50" : "text-foreground")}
- >
- {s}
- </Button>
- ))}
- </div>
- )}
- </div>
- <span className="text-xs text-muted-foreground">{filteredRepasses.length} de {repassesList.length}</span>
- </div>
- <div className="overflow-x-auto">
- <table className="w-full text-left border-collapse">
- <thead>
- <tr className="border-b border-border text-muted-foreground text-xs font-medium tracking-wide bg-card">
- <th className="px-6 py-4">Código</th>
- <th className="px-6 py-4">Beneficiário</th>
- <th className="px-6 py-4">Origem</th>
- <th className="px-6 py-4">Referência</th>
- <th className="px-6 py-4">Valor Base</th>
- <th className="px-6 py-4">Deduções</th>
- <th className="px-6 py-4">Valor Líquido</th>
- <th className="px-6 py-4">Data Repasse</th>
- <th className="px-6 py-4">Status</th>
- <th className="px-6 py-4 text-right">Ações</th>
- </tr>
- </thead>
- <tbody className="divide-y divide-border">
- {loadingInvoices && filteredRepasses.length === 0 ? (
- Array.from({ length: 5 }).map((_, i) => <SkeletonRow key={`sk-rep-${i}`} cols={10} />)
- ) : filteredRepasses.map((item) => (
- <tr key={item.id} className="hover:bg-muted/50 transition-colors">
- <td className="px-6 py-4 text-xs font-bold text-foreground">{item.id}</td>
- <td className="px-6 py-4 text-sm font-medium text-foreground">{item.prop}</td>
- <td className="px-6 py-4 text-sm text-muted-foreground">{item.imovel}</td>
- <td className="px-6 py-4 text-sm text-muted-foreground">{item.periodo}</td>
- <td className="px-6 py-4 text-sm font-medium text-foreground">{formatCurrency(item.aluguel)}</td>
- <td className="px-6 py-4 text-sm font-medium text-status-critical">-{formatCurrency(item.taxa)}</td>
- <td className="px-6 py-4 text-sm font-bold text-foreground">{formatCurrency(item.liquido)}</td>
- <td className="px-6 py-4 text-sm text-muted-foreground">{item.data}</td>
- <td className="px-6 py-4">
- <span className={clsx(
- "px-2.5 py-1 text-caption font-bold rounded-full",
- item.status === 'Concluído' ? "bg-primary-900 text-white" :
- item.status === 'Aprovado' ? "bg-status-ok-soft text-status-ok" :
- "bg-status-warning-soft text-status-warning"
- )}>
- {item.status}
- </span>
- </td>
- <td className="px-6 py-4 text-right">
- <div className="flex items-center justify-end gap-2">
- {item.status === 'Pendente' && item._transferId && (
- <Button
- variant="ghost"
- size="sm"
- className="text-primary-600 hover:text-primary-700 hover:bg-primary-50"
- onClick={() => {
- openConfirm({
- title: 'Aprovar Repasse',
- description: `Deseja aprovar o repasse de ${formatCurrency(item.liquido)} para "${item.prop}"?`,
- confirmLabel: 'Aprovar',
- variant: 'default',
- onConfirm: async () => {
- closeConfirm();
- try {
- await approveTransfer(item._transferId!);
- toast.success('Repasse aprovado', { description: `${item.prop} - ${formatCurrency(item.liquido)}` });
- } catch {
- toast.error('Erro ao aprovar repasse');
- }
- },
- });
- }}
- >
- Aprovar
- </Button>
- )}
- {item.status === 'Aprovado' && item._transferId && (
- <Button
- variant="ghost"
- size="sm"
- className="text-status-ok hover:text-status-ok hover:bg-status-ok-soft"
- onClick={() => {
- openConfirm({
- title: 'Processar Repasse',
- description: `Deseja processar o repasse de ${formatCurrency(item.liquido)} para "${item.prop}"? Isso indica que o deposito foi realizado.`,
- confirmLabel: 'Processar',
- variant: 'warning',
- doubleConfirm: true,
- doubleConfirmLabel: 'O repasse sera marcado como concluido. Verifique se o deposito foi realizado.',
- onConfirm: async () => {
- closeConfirm();
- try {
- await processTransfer(item._transferId!);
- toast.success('Repasse processado', { description: `${item.prop} - ${formatCurrency(item.liquido)} concluido.` });
- } catch {
- toast.error('Erro ao processar repasse');
- }
- },
- });
- }}
- >
- Processar
- </Button>
- )}
- {item.status === 'Pendente' && !item._transferId && (
- <Button
- variant="ghost"
- size="sm"
- className="text-status-ok hover:text-status-ok hover:bg-status-ok-soft"
- onClick={() => {
- openConfirm({
- title: 'Confirmar Baixa do Repasse',
- description: `Deseja dar baixa no repasse de ${formatCurrency(item.liquido)} para "${item.prop}"?`,
- confirmLabel: 'Dar Baixa',
- variant: 'warning',
- doubleConfirm: true,
- doubleConfirmLabel: 'O repasse sera marcado como pago. Verifique se o deposito foi realizado.',
- onConfirm: () => {
- closeConfirm();
- updateTransaction(item.id, { status: 'Pago' });
- toast.success('Repasse baixado', {
- description: `Repasse ${item.id} para ${item.prop} - ${formatCurrency(item.liquido)} marcado como pago.`,
- action: {
- label: 'Desfazer',
- onClick: () => {
- updateTransaction(item.id, { status: 'Pendente' });
- toast.info('Repasse revertido para Pendente');
- },
- },
- });
- },
- });
- }}
- >
- Dar Baixa
- </Button>
- )}
- {!item._transferId && (
- <Button
- variant="ghost"
- size="sm"
- onClick={() => {
- const originalTx = transactions.find(t => t.id === item.id);
- if (originalTx) setEditing({ tx: originalTx, mode: 'repasse' });
- }}
- className="text-muted-foreground hover:text-primary-600 hover:bg-primary-50"
- >
- <Pencil className="w-3 h-3" /> Editar
- </Button>
- )}
- <Button
- variant="ghost"
- size="sm"
- onClick={() => setSelectedTransaction(item)}
- className="text-muted-foreground hover:text-primary-600 hover:bg-primary-50"
- >
- Detalhes
- </Button>
- <Button
- variant="ghost"
- size="icon"
- onClick={() => setAudit({ entityId: item.id, label: item.prop + ' - ' + item.periodo })}
- className="size-7 text-muted-foreground"
- title="Historico de alteracoes"
- >
- <History className="w-3.5 h-3.5" />
- </Button>
- </div>
- </td>
- </tr>
- ))}
- </tbody>
- </table>
- {!loadingInvoices && filteredRepasses.length === 0 && (
- <EmptyState
- icon={Search}
- message={repasseSearch || repasseStatusFilter !== 'Todos' ? 'Nenhum repasse encontrado para os filtros selecionados.' : 'Nenhum repasse encontrado no sistema. Gere repasses via Lançamentos.'}
- className="border-none bg-transparent my-6"
- />
- )}
- </div>
- </div>
- </div>
- );
- };
-
- const renderContas = () => {
- // Generate utilities from active rental contracts
- const activeRentals = contracts.filter(c => c.type === 'locacao' && c.status === ContractStatus.ACTIVE);
-
- // Create a deterministic array of utilities based on active rentals
- const dynamicContas = activeRentals.flatMap((c, idx) => {
- const baseValue = c.value || 0;
- const utilities = [];
-
- // Água
- utilities.push({ id: `${c.id}-agua`, imovel: c.property_title, inquilino: c.client, tipo: 'Água', valor: Math.max(80, Math.round(baseValue * 0.05)), status: 'Automático' });
- // Luz
- utilities.push({ id: `${c.id}-luz`, imovel: c.property_title, inquilino: c.client, tipo: 'Luz', valor: Math.max(150, Math.round(baseValue * 0.08)), status: 'Automático' });
- // Condomínio
- utilities.push({ id: `${c.id}-condominio`, imovel: c.property_title, inquilino: c.client, tipo: 'Condomínio', valor: Math.max(300, Math.round(baseValue * 0.25)), status: 'Manual' });
-
- // IPTU (some)
- if (idx % 2 === 0) {
- utilities.push({ id: `${c.id}-iptu`, imovel: c.property_title, inquilino: c.client, tipo: 'IPTU', valor: Math.max(100, Math.round(baseValue * 0.1)), status: 'Manual' });
- }
-
- return utilities;
- });
-
- const totalEstimado = dynamicContas.reduce((acc, curr) => acc + curr.valor, 0);
- const countAutomaticas = dynamicContas.filter(c => c.status === 'Automático').length;
- const countManuais = dynamicContas.filter(c => c.status === 'Manual').length;
- const valorAutomatico = dynamicContas.filter(c => c.status === 'Automático').reduce((acc, curr) => acc + curr.valor, 0);
-
- const dynamicStatsContas = [
- { label: "Total Estimado", value: formatCurrency(totalEstimado), icon: DollarSign, colorClass: "text-primary-600", bgClass: "bg-primary-50" },
- { label: "Automáticas", value: countAutomaticas.toString(), icon: Zap, colorClass: "text-primary-600", bgClass: "bg-primary-50" },
- { label: "Manuais", value: countManuais.toString(), icon: Hand, colorClass: "text-muted-foreground", bgClass: "bg-muted" },
- { label: "Valor Automático", value: formatCurrency(valorAutomatico), icon: CheckCircle2, colorClass: "text-status-ok", bgClass: "bg-status-ok-soft" },
- ];
-
- return (
- <div className="space-y-6 animate-in fade-in duration-300">
- <AnimatePresence>
- {!focusMode && (
- <motion.div
- initial={{ opacity: 0, height: 0, marginBottom: 0 }}
- animate={{ opacity: 1, height: "auto", marginBottom: 24 }}
- exit={{ opacity: 0, height: 0, marginBottom: 0, overflow: 'hidden' }}
- transition={{ duration: 0.3, ease: "easeInOut" }}
- >
- {/* Tab Flow Description */}
- <div className="bg-sky-50/50 border border-sky-200 rounded-2xl p-5">
- <div className="flex items-start gap-4">
- <div className="p-2.5 bg-sky-100 rounded-xl shrink-0">
- <Zap className="w-5 h-5 text-status-info" />
- </div>
- <div>
- <h3 className="text-base font-bold text-foreground mb-1">Contas de Consumo</h3>
- <p className="text-sm text-muted-foreground">
- Visualize as despesas vinculadas a imóveis locados (água, luz, IPTU, condomínio).<br/>
- Aqui você acompanha quais contas são pagas automaticamente e quais requerem pagamento manual.
- </p>
- </div>
- </div>
- </div>
- </motion.div>
- )}
- </AnimatePresence>
-
- <AnimatePresence>
- {!focusMode && (
- <motion.div
- initial={{ opacity: 0, height: 0 }}
- animate={{ opacity: 1, height: "auto" }}
- exit={{ opacity: 0, height: 0, overflow: 'hidden' }}
- transition={{ duration: 0.3, ease: "easeInOut" }}
- >
- <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-6">
- <div>
- <div className="flex items-center gap-3">
- <h2 className="text-2xl font-bold text-foreground">Gestão de Contas</h2>
- <span className="px-2.5 py-0.5 bg-muted text-muted-foreground text-xs font-bold rounded-full border border-border">{dynamicContas.length} contas configuradas</span>
- </div>
- <p className="text-sm text-muted-foreground mt-1">Gerencie pagamentos realizados e contas configuradas dos contratos de locação</p>
- </div>
- <Button
- variant="outline"
- onClick={() => {
- const filteredContas = dynamicContas.filter(item => {
- if (!contasSearch) return true;
- const q = contasSearch.toLowerCase();
- return item.imovel?.toLowerCase().includes(q) || item.inquilino?.toLowerCase().includes(q) || item.tipo?.toLowerCase().includes(q);
- });
- setExportConfig({
- title: "Relatorio de Contas de Consumo",
- subtitle: "Contas configuradas por imovel - suitee",
- filterDescription: contasSearch ? `Busca: "${contasSearch}"` : undefined,
- columns: [
- { key: 'imovel', label: 'Imovel' },
- { key: 'inquilino', label: 'Inquilino' },
- { key: 'tipo', label: 'Tipo de Conta' },
- { key: 'valor', label: 'Valor Estimado', align: 'right', format: (v: number) => formatCurrency(v) },
- { key: 'status', label: 'Status' },
- ],
- data: filteredContas,
- summaryRows: [
- { label: 'Total Estimado', value: formatCurrency(filteredContas.reduce((a, c) => a + c.valor, 0)) },
- { label: 'Automaticas', value: String(filteredContas.filter(c => c.status === 'Automático').length) },
- { label: 'Manuais', value: String(filteredContas.filter(c => c.status === 'Manual').length) },
- ],
- });
- }}
- >
- <Download className="w-4 h-4" /> Exportar
- </Button>
- </div>
- </motion.div>
- )}
- </AnimatePresence>
 
 
- <AnimatePresence>
- {!focusMode && (
- <motion.div
- initial={{ opacity: 0, height: 0 }}
- animate={{ opacity: 1, height: "auto" }}
- exit={{ opacity: 0, height: 0, overflow: 'hidden' }}
- transition={{ duration: 0.3, ease: "easeInOut" }}
- >
- <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6 mb-6">
- {dynamicStatsContas.map((stat, idx) => (
- <div key={idx} className="bg-card p-6 rounded-2xl border border-border shadow-sm flex items-center gap-4 hover:border-primary-200 transition-colors">
- <div className={clsx("w-12 h-12 rounded-xl flex items-center justify-center border border-border", stat.bgClass)}>
- <stat.icon className={clsx("w-6 h-6", stat.colorClass)} />
- </div>
- <div>
- <p className="text-xs font-medium text-muted-foreground mb-1">{stat.label}</p>
- <h3 className="text-2xl font-bold text-foreground">{stat.value}</h3>
- </div>
- </div>
- ))}
- </div>
- </motion.div>
- )}
- </AnimatePresence>
 
- <div className="bg-card rounded-2xl border border-border shadow-sm overflow-hidden">
- <div className="p-5 border-b border-border flex flex-col sm:flex-row justify-between sm:items-center gap-4">
- <h3 className="text-lg font-bold text-foreground">Contas Configuradas por Imóvel</h3>
- <div className="relative max-w-xs w-full">
- <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
- <input
- type="text"
- value={contasSearch}
- onChange={e => filtersDispatch({ type: 'SET_TAB_SEARCH', tab: 'contas', search: e.target.value })}
- placeholder="Buscar por imovel, inquilino ou tipo..."
- className="w-full pl-9 pr-4 py-2 border border-border rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 bg-muted/50"
- />
- </div>
- </div>
-
- <div className="flex bg-muted border-b border-border">
- <button className="flex-1 py-3 text-sm font-medium text-muted-foreground hover:text-foreground border-b-2 border-transparent">Todas ({dynamicContas.length})</button>
- <button className="flex-1 py-3 text-sm font-bold text-primary-600 border-b-2 border-primary-600">Automaticas ({countAutomaticas})</button>
- <button className="flex-1 py-3 text-sm font-medium text-muted-foreground hover:text-foreground border-b-2 border-transparent">Manuais ({countManuais})</button>
- </div>
-
- <div className="overflow-x-auto">
- <table className="w-full text-left border-collapse">
- <thead>
- <tr className="border-b border-border text-muted-foreground text-xs font-medium tracking-wide">
- <th className="px-6 py-4">Imóvel</th>
- <th className="px-6 py-4">Inquilino</th>
- <th className="px-6 py-4">Tipo de Conta</th>
- <th className="px-6 py-4">Valor Estimado</th>
- <th className="px-6 py-4">Status</th>
- </tr>
- </thead>
- <tbody className="divide-y divide-border">
- {dynamicContas.filter(item => {
- if (!contasSearch) return true;
- const q = contasSearch.toLowerCase();
- return item.imovel?.toLowerCase().includes(q) || item.inquilino?.toLowerCase().includes(q) || item.tipo?.toLowerCase().includes(q);
- }).map((item) => (
- <tr key={item.id} className="hover:bg-muted/50 transition-colors">
- <td className="px-6 py-4 text-sm font-medium text-foreground">{item.imovel}</td>
- <td className="px-6 py-4 text-sm text-muted-foreground">{item.inquilino}</td>
- <td className="px-6 py-4">
- <span className={clsx(
- "px-2.5 py-1 text-xs font-medium rounded-full border",
- item.tipo === 'Água' ? "bg-primary-50 text-primary-600 border-primary-100" :
- item.tipo === 'Luz' ? "bg-status-warning-soft text-status-warning border-status-warning/20" :
- item.tipo === 'Internet' ? "bg-primary-50 text-primary-600 border-primary-100" :
- item.tipo === 'Condomínio' ? "bg-status-ok-soft text-status-ok border-status-ok/20" :
- "bg-status-critical-soft text-status-critical border-status-critical/20"
- )}>
- {item.tipo}
- </span>
- </td>
- <td className="px-6 py-4 text-sm font-bold text-foreground">{formatCurrency(item.valor)}</td>
- <td className="px-6 py-4">
- {item.status === 'Automático' ? (
- <div className="flex items-center gap-2">
- <span className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-bold text-primary-900 bg-primary-50 border border-primary-200 rounded-lg">
- <Zap className="w-3.5 h-3.5" /> Pagamento Automático
- </span>
- <span className="inline-flex items-center px-2 py-1 text-micro font-bold text-white bg-primary-500 rounded-md">
- Automático
- </span>
- </div>
- ) : (
- <span className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium text-muted-foreground bg-muted border border-border rounded-lg">
- <Hand className="w-3.5 h-3.5" /> Manual
- </span>
- )}
- </td>
- </tr>
- ))}
- </tbody>
- </table>
- {dynamicContas.length === 0 && (
- <EmptyState
- icon={Search}
- message="Nenhuma conta configurada. Você não possui contratos de locação ativos."
- className="border-none bg-transparent my-6"
- />
- )}
- </div>
- </div>
- </div>
- );
- };
-
- const renderConciliacao = () => {
- // Map all transactions to conciliation items
- const conciliacaoItems = transactions.map(tx => {
- const contract = contracts.find(c => c.id === tx.contractId);
- const isCredit = tx.type === 'receita';
- const isDebit = tx.type === 'despesa' || tx.type === 'repasse' || tx.type === 'comissao';
- const valor = isDebit ? -Math.abs(tx.value) : Math.abs(tx.value);
-
- // Determine conciliation status based on transaction status
- let concStatus: 'Conciliado' | 'Pendente' | 'Divergência' = 'Pendente';
- let subdesc: string | undefined;
- let isAlert = false;
-
- if (tx.status === 'Pago') {
- concStatus = 'Conciliado';
- subdesc = tx.paymentDate ? `Conciliado em: ${tx.paymentDate}` : `Conciliado em: ${tx.date}`;
- } else if (tx.status === 'Em Atraso') {
- concStatus = 'Divergência';
- subdesc = `Vencimento original: ${tx.dueDate || tx.date}`;
- isAlert = true;
- }
-
- return {
- id: tx.id,
- data: tx.date,
- tipo: isCredit ? 'Crédito' as const : 'Débito' as const,
- desc: `${tx.description} - ${tx.contractId}${contract ? ` - ${contract.client}` : ''}`,
- subdesc,
- isAlert,
- contrato: tx.contractId,
- valor,
- status: concStatus,
- };
- }).sort((a, b) => b.data.localeCompare(a.data));
-
- const totalItems = conciliacaoItems.length;
- const conciliados = conciliacaoItems.filter(i => i.status === 'Conciliado');
- const pendentes = conciliacaoItems.filter(i => i.status === 'Pendente');
- const divergencias = conciliacaoItems.filter(i => i.status === 'Divergência');
- const pctConciliado = totalItems > 0 ? Math.round((conciliados.length / totalItems) * 100) : 0;
-
- const totalCreditos = conciliacaoItems.filter(i => i.valor >= 0).reduce((acc, i) => acc + i.valor, 0);
- const totalDebitos = conciliacaoItems.filter(i => i.valor < 0).reduce((acc, i) => acc + Math.abs(i.valor), 0);
-
- const dynamicStatsConciliacao = [
- { label: "Total de Movimentações", value: totalItems.toString(), highlight: "", color: "" },
- { label: "Conciliadas", value: conciliados.length.toString(), highlight: `(${pctConciliado}%)`, color: "text-status-ok" },
- { label: "Pendentes", value: pendentes.length.toString(), highlight: "", color: "text-status-warning" },
- { label: "Divergências", value: divergencias.length.toString(), highlight: "", color: "text-status-critical" },
- ];
-
- return (
- <div className="space-y-6 animate-in fade-in duration-300">
- <AnimatePresence>
- {!focusMode && (
- <motion.div
- initial={{ opacity: 0, height: 0, marginBottom: 0 }}
- animate={{ opacity: 1, height: "auto", marginBottom: 24 }}
- exit={{ opacity: 0, height: 0, marginBottom: 0, overflow: 'hidden' }}
- transition={{ duration: 0.3, ease: "easeInOut" }}
- >
- {/* Tab Flow Description */}
- <div className="bg-status-ok-soft/50 border border-status-ok/30 rounded-2xl p-5">
- <div className="flex items-start gap-4">
- <div className="p-2.5 bg-status-ok-soft rounded-xl shrink-0">
- <CheckCircle2 className="w-5 h-5 text-status-ok" />
- </div>
- <div>
- <h3 className="text-base font-bold text-foreground mb-1">Conciliação Bancária</h3>
- <p className="text-sm text-muted-foreground">
- Cruze as informações de cobranças pagas e repasses efetivados com o extrato da conta.<br/>
- Identifique divergências (como pagamentos em atraso ou diferenças de valor) e marque como conciliado.
- </p>
- </div>
- </div>
- </div>
- </motion.div>
- )}
- </AnimatePresence>
-
- <AnimatePresence>
- {!focusMode && (
- <motion.div
- initial={{ opacity: 0, height: 0 }}
- animate={{ opacity: 1, height: "auto" }}
- exit={{ opacity: 0, height: 0, overflow: 'hidden' }}
- transition={{ duration: 0.3, ease: "easeInOut" }}
- >
- <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-6">
- <div>
- <h2 className="text-2xl font-bold text-foreground">Conciliação Bancária</h2>
- <p className="text-sm text-muted-foreground mt-1">Cruze informações financeiras com o extrato para resolver pendências</p>
- </div>
- <Button
- variant="outline"
- onClick={() => {
- const filteredConciliacao = conciliacaoItems.filter(item => {
- const matchesSearch = !conciliacaoSearch ||
- item.desc.toLowerCase().includes(conciliacaoSearch.toLowerCase()) ||
- item.contrato.toLowerCase().includes(conciliacaoSearch.toLowerCase());
- const matchesStatus = conciliacaoStatusFilter === 'Todos' || item.status === conciliacaoStatusFilter;
- return matchesSearch && matchesStatus;
- });
- setExportConfig({
- title: "Relatorio de Conciliacao Bancaria",
- subtitle: "Movimentacoes conciliadas e pendentes - suitee",
- filterDescription: [conciliacaoSearch && `Busca: "${conciliacaoSearch}"`, conciliacaoStatusFilter !== 'Todos' && `Status: ${conciliacaoStatusFilter}`].filter(Boolean).join(' | ') || undefined,
- columns: [
- { key: 'data', label: 'Data' },
- { key: 'tipo', label: 'Tipo' },
- { key: 'desc', label: 'Descricao' },
- { key: 'contrato', label: 'Contrato' },
- { key: 'valor', label: 'Valor (R$)', align: 'right', format: (v: number) => v >= 0 ? formatCurrency(v) : `-${formatCurrency(v)}` },
- { key: 'status', label: 'Status' },
- ],
- data: filteredConciliacao,
- dateKey: 'data',
- summaryRows: [
- { label: 'Movimentacoes', value: String(filteredConciliacao.length) },
- { label: 'Conciliadas', value: String(filteredConciliacao.filter(i => i.status === 'Conciliado').length), color: '#059669' },
- { label: 'Pendentes', value: String(filteredConciliacao.filter(i => i.status === 'Pendente').length), color: '#d97706' },
- { label: 'Divergencias', value: String(filteredConciliacao.filter(i => i.status === 'Divergência').length), color: '#e11d48' },
- ],
- recalcSummary: (d) => [
- { label: 'Movimentacoes', value: String(d.length) },
- { label: 'Conciliadas', value: String(d.filter((i: any) => i.status === 'Conciliado').length), color: '#059669' },
- { label: 'Pendentes', value: String(d.filter((i: any) => i.status === 'Pendente').length), color: '#d97706' },
- { label: 'Divergencias', value: String(d.filter((i: any) => i.status === 'Divergência').length), color: '#e11d48' },
- ],
- });
- }}
- >
- <Download className="w-4 h-4" /> Exportar
- </Button>
- </div>
- </motion.div>
- )}
- </AnimatePresence>
-
- <AnimatePresence>
- {!focusMode && (
- <motion.div
- initial={{ opacity: 0, height: 0, marginBottom: 0 }}
- animate={{ opacity: 1, height: "auto", marginBottom: 24 }}
- exit={{ opacity: 0, height: 0, marginBottom: 0, overflow: 'hidden' }}
- transition={{ duration: 0.3, ease: "easeInOut" }}
- >
- <div className="grid grid-cols-1 sm:grid-cols-4 gap-6">
- {dynamicStatsConciliacao.map((stat, idx) => (
- <div key={idx} className="bg-card p-6 rounded-2xl border border-border shadow-sm">
- <p className="text-sm font-medium text-muted-foreground mb-2">{stat.label}</p>
- <div className="flex items-baseline gap-2">
- <h3 className={clsx("text-3xl font-bold", stat.color || "text-foreground")}>{stat.value}</h3>
- {stat.highlight && <span className={clsx("text-sm font-medium", stat.color)}>{stat.highlight}</span>}
- </div>
- </div>
- ))}
- </div>
- </motion.div>
- )}
- </AnimatePresence>
-
- <div className="bg-card rounded-2xl border border-border shadow-sm overflow-hidden">
- <div className="p-5 border-b border-border space-y-4">
- <h3 className="text-lg font-bold text-foreground">Movimentações</h3>
-
- <div className="flex flex-wrap gap-4">
- <div className="relative flex-1 min-w-[200px]">
- <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
- <input
- type="text"
- value={conciliacaoSearch}
- onChange={e => filtersDispatch({ type: 'SET_TAB_SEARCH', tab: 'conciliacao', search: e.target.value })}
- placeholder="Buscar descricao, contrato..."
- className="w-full pl-9 pr-4 py-2 border border-border rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 bg-muted/50"
- />
- </div>
- <div className="flex items-center gap-3 relative">
- <Button
- variant="outline"
- size="sm"
- onClick={() => filtersDispatch({ type: 'TOGGLE_TAB_STATUS_OPEN', tab: 'conciliacao' })}
- className="font-medium"
- >
- <Filter className="w-4 h-4 text-muted-foreground" /> {conciliacaoStatusFilter} <ChevronDown className="w-4 h-4" />
- </Button>
- {conciliacaoStatusOpen && (
- <div className="absolute top-full right-0 mt-1 bg-card border border-border rounded-xl shadow-lg z-20 min-w-40 py-1">
- {['Todos', 'Conciliado', 'Pendente', 'Divergência'].map(s => (
- <Button
- key={s}
- variant="ghost"
- size="sm"
- onClick={() => filtersDispatch({ type: 'SET_TAB_STATUS', tab: 'conciliacao', status: s })}
- className={clsx("w-full justify-start font-normal", conciliacaoStatusFilter === s ? "font-bold text-primary-600 bg-primary-50" : "text-foreground")}
- >
- {s}
- </Button>
- ))}
- </div>
- )}
- </div>
- </div>
- </div>
-
- <div className="overflow-x-auto">
- <table className="w-full text-left border-collapse">
- <thead>
- <tr className="border-b border-border text-muted-foreground text-xs font-medium tracking-wide bg-muted/50">
- <th className="px-6 py-4">Data</th>
- <th className="px-6 py-4">Tipo</th>
- <th className="px-6 py-4">Descricao</th>
- <th className="px-6 py-4">Contrato</th>
- <th className="px-6 py-4">Valor</th>
- <th className="px-6 py-4">Status</th>
- <th className="px-6 py-4 text-right">Acoes</th>
- </tr>
- </thead>
- <tbody className="divide-y divide-border">
- {conciliacaoItems.filter(item => {
- const matchesSearch = !conciliacaoSearch ||
- item.desc.toLowerCase().includes(conciliacaoSearch.toLowerCase()) ||
- item.contrato.toLowerCase().includes(conciliacaoSearch.toLowerCase());
- const matchesStatus = conciliacaoStatusFilter === 'Todos' || item.status === conciliacaoStatusFilter;
- return matchesSearch && matchesStatus;
- }).map((item) => (
- <tr key={item.id} className="hover:bg-muted/50 transition-colors">
- <td className="px-6 py-4 text-sm font-medium text-foreground">{item.data}</td>
- <td className="px-6 py-4">
- <span className={clsx(
- "px-2.5 py-1 text-micro font-bold uppercase tracking-wider rounded-md border",
- item.tipo === 'Crédito' ? "bg-status-ok-soft text-status-ok border-status-ok/20" : "bg-status-critical-soft text-status-critical border-status-critical/20"
- )}>
- {item.tipo}
- </span>
- </td>
- <td className="px-6 py-4">
- <p className="text-sm font-medium text-foreground">{item.desc}</p>
- {item.subdesc && (
- <p className={clsx("text-xs mt-0.5", item.isAlert ? "text-status-critical font-medium" : "text-muted-foreground")}>
- {item.subdesc}
- </p>
- )}
- </td>
- <td className="px-6 py-4">
- <span className="px-2.5 py-1 bg-muted border border-border text-muted-foreground text-micro font-bold rounded-md">
- {item.contrato}
- </span>
- </td>
- <td className="px-6 py-4">
- <span className={clsx("text-sm font-bold", item.valor >= 0 ? "text-status-ok" : "text-status-critical")}>
- {item.valor >= 0 ? formatCurrency(item.valor) : `-${formatCurrency(item.valor)}`}
- </span>
- </td>
- <td className="px-6 py-4">
- {item.status === 'Conciliado' && (
- <span className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-status-ok bg-status-ok-soft border border-status-ok/30 rounded-full">
- <CheckCircle2 className="w-3.5 h-3.5" /> Conciliado
- </span>
- )}
- {item.status === 'Pendente' && (
- <span className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-status-warning bg-status-warning-soft border border-status-warning/30 rounded-full">
- <Clock className="w-3.5 h-3.5" /> Pendente
- </span>
- )}
- {item.status === 'Divergência' && (
- <span className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-status-critical bg-status-critical-soft border border-status-critical/30 rounded-full">
- <AlertCircle className="w-3.5 h-3.5" /> Divergência
- </span>
- )}
- </td>
- <td className="px-6 py-4 text-right">
- {item.status === 'Conciliado' && <Check className="w-5 h-5 text-status-ok ml-auto" />}
- {item.status === 'Pendente' && (
- <Button
- variant="ghost"
- size="sm"
- className="text-muted-foreground hover:text-primary-600 ml-auto"
- onClick={() => {
- openConfirm({
- title: 'Confirmar Conciliacao',
- description: `Deseja conciliar a movimentacao "${item.desc}" (${item.valor >= 0 ? formatCurrency(item.valor) : `-${formatCurrency(item.valor)}`})?`,
- confirmLabel: 'Conciliar',
- variant: 'default',
- doubleConfirm: false,
- onConfirm: () => {
- closeConfirm();
- updateTransaction(item.id, { status: 'Pago' });
- toast.success('Conta conciliada', {
- description: `${item.id} marcado como pago.`,
- action: {
- label: 'Desfazer',
- onClick: () => {
- updateTransaction(item.id, { status: 'Pendente' });
- toast.info('Conciliacao revertida para Pendente');
- },
- },
- });
- },
- });
- }}
- >
- <CheckCircle2 className="w-4 h-4" /> Conciliar
- </Button>
- )}
- </td>
- </tr>
- ))}
- </tbody>
- </table>
- {conciliacaoItems.length === 0 && (
- <EmptyState
- icon={Search}
- message="Nenhuma movimentação para conciliar."
- className="border-none bg-transparent my-6"
- />
- )}
- </div>
-
- <div className="p-6 border-t border-border bg-muted/80 flex items-center justify-between">
- <div>
- <p className="text-xs font-bold text-muted-foreground uppercase tracking-wider mb-1">Total de Créditos</p>
- <p className="text-xl font-bold text-status-ok">{formatCurrency(totalCreditos)}</p>
- </div>
- <div className="text-right">
- <p className="text-xs font-bold text-muted-foreground uppercase tracking-wider mb-1">Total de Débitos</p>
- <p className="text-xl font-bold text-status-critical">{formatCurrency(totalDebitos)}</p>
- </div>
- </div>
- </div>
- </div>
- );
- };
 
  return (
  <div className="flex flex-col h-full bg-muted/50 overflow-auto font-sans relative">
@@ -2950,7 +1429,32 @@ export function Finance() {
  transition={{ duration: 0.2 }}
  >
  {activeModule === 'lancamentos' && renderLancamentos()}
- {activeModule === 'cobrancas' && renderCobrancas()}
+ {activeModule === 'cobrancas' && (
+  <CobrancasSection
+   charges={charges}
+   contracts={contracts}
+   transactions={transactions}
+   focusMode={focusMode}
+   loadingInvoices={loadingInvoices}
+   activeTab={activeTab}
+   cobrancaSearch={cobrancaSearch}
+   cobrancaStatusFilter={cobrancaStatusFilter}
+   cobrancaStatusOpen={cobrancaStatusOpen}
+   filtersDispatch={filtersDispatch}
+   navigate={navigate}
+   updateTransaction={updateTransaction}
+   setSelectedTransaction={setSelectedTransaction}
+   setEditing={setEditing}
+   setShowNovaCobranca={setShowNovaCobranca}
+   setMarkingPaid={setMarkingPaid}
+   setSelectedChargeId={setSelectedChargeId}
+   setExportConfig={setExportConfig}
+   setAudit={setAudit}
+   handleChargeAction={handleChargeAction}
+   openConfirm={openConfirm}
+   closeConfirm={closeConfirm}
+  />
+ )}
  {activeModule === 'comissoes' && (
    <div className="space-y-4">
      <div>
@@ -2962,7 +1466,29 @@ export function Finance() {
      <ComissoesTab />
    </div>
  )}
- {activeModule === 'repasses' && renderRepasses()}
+ {activeModule === 'repasses' && (
+  <RepassesSection
+   transfers={transfers}
+   contracts={contracts}
+   transactions={transactions}
+   focusMode={focusMode}
+   loadingInvoices={loadingInvoices}
+   repasseSearch={repasseSearch}
+   repasseStatusFilter={repasseStatusFilter}
+   repasseStatusOpen={repasseStatusOpen}
+   filtersDispatch={filtersDispatch}
+   approveTransfer={approveTransfer}
+   processTransfer={processTransfer}
+   updateTransaction={updateTransaction}
+   setSelectedTransaction={setSelectedTransaction}
+   setEditing={setEditing}
+   setShowNovoRepasse={setShowNovoRepasse}
+   setExportConfig={setExportConfig}
+   setAudit={setAudit}
+   openConfirm={openConfirm}
+   closeConfirm={closeConfirm}
+  />
+ )}
  {activeModule === 'split_payouts' && (
    <div className="space-y-2">
      <div>
@@ -2974,8 +1500,30 @@ export function Finance() {
      <PayoutOrderTable />
    </div>
  )}
- {activeModule === 'contas' && renderContas()}
- {activeModule === 'conciliacao' && renderConciliacao()}
+ {activeModule === 'contas' && (
+  <ContasSection
+   contracts={contracts}
+   focusMode={focusMode}
+   contasSearch={contasSearch}
+   filtersDispatch={filtersDispatch}
+   setExportConfig={setExportConfig}
+  />
+ )}
+ {activeModule === 'conciliacao' && (
+  <ConciliacaoSection
+   contracts={contracts}
+   transactions={transactions}
+   focusMode={focusMode}
+   conciliacaoSearch={conciliacaoSearch}
+   conciliacaoStatusFilter={conciliacaoStatusFilter}
+   conciliacaoStatusOpen={conciliacaoStatusOpen}
+   filtersDispatch={filtersDispatch}
+   updateTransaction={updateTransaction}
+   setExportConfig={setExportConfig}
+   openConfirm={openConfirm}
+   closeConfirm={closeConfirm}
+  />
+ )}
  </motion.div>
  </AnimatePresence>
  </div>

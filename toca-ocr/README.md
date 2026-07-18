@@ -10,7 +10,9 @@ Quem chama: `toca-ai` (`internal/services/ocr_client.go`), dentro da `toca-netwo
 
 | Método | Rota | Descrição |
 |---|---|---|
-| `GET` | `/health` | Liveness/readiness. |
+| `GET` | `/live` (`/health`) | Liveness do processo. |
+| `GET` | `/ready` | Readiness; retorna `503` enquanto os modelos aquecem ou se o carregamento falhar. |
+| `GET` | `/metrics` | Métricas Prometheus, incluindo `toca_ocr_ready`. |
 | `POST` | `/ocr/parse` | `multipart/form-data` (campo `file`) **ou** `application/json` `{"source_url": "..."}`. |
 
 Resposta de `/ocr/parse`:

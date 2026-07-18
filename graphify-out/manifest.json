@@ -215,9 +215,9 @@
     "semantic_hash": "a2e92ef2e996566242ef837b0cea92ff"
   },
   "pkg/clients/http_client.go": {
-    "mtime": 1778909534.7270932,
-    "ast_hash": "14745020edec1f7914f465d8e80f75d3",
-    "semantic_hash": "14745020edec1f7914f465d8e80f75d3"
+    "mtime": 1784332338.6061435,
+    "ast_hash": "b5fd052fe8abdde6af7c6e1b46eb0428",
+    "semantic_hash": ""
   },
   "pkg/clients/ops_client.go": {
     "mtime": 1779709251.3098063,
@@ -230,14 +230,14 @@
     "semantic_hash": "a93bbfec4c1acb2ef12a6bf767380aff"
   },
   "pkg/clients/sms_zenvia_client.go": {
-    "mtime": 1779709251.3099983,
-    "ast_hash": "fd97f79cdeea461728b14c3859640ee0",
-    "semantic_hash": "fd97f79cdeea461728b14c3859640ee0"
+    "mtime": 1784332331.7212753,
+    "ast_hash": "cd07f9e9b36b66d6c911b58e180cb782",
+    "semantic_hash": ""
   },
   "pkg/clients/sms_zenvia_client_test.go": {
-    "mtime": 1779709251.3102107,
-    "ast_hash": "df9491493e158182455294f366b18bfd",
-    "semantic_hash": "df9491493e158182455294f366b18bfd"
+    "mtime": 1784332404.0592358,
+    "ast_hash": "a5b0e691e309808824d19a927b965b6d",
+    "semantic_hash": ""
   },
   "pkg/clients/upstream_error.go": {
     "mtime": 1778848360.6678004,
@@ -250,14 +250,14 @@
     "semantic_hash": "0cd27b922c6042c548d96af3adcf7cac"
   },
   "pkg/clients/whatsapp_business_client.go": {
-    "mtime": 1779709251.3103573,
-    "ast_hash": "04245f2fba2b8b9670bca4b7d3da638e",
-    "semantic_hash": "04245f2fba2b8b9670bca4b7d3da638e"
+    "mtime": 1784332338.6066737,
+    "ast_hash": "00ce4c641c4877465149f4114c7f556c",
+    "semantic_hash": ""
   },
   "pkg/clients/whatsapp_business_client_test.go": {
-    "mtime": 1779709251.3104758,
-    "ast_hash": "97780d18e366336ae27c80b319ed3f29",
-    "semantic_hash": "97780d18e366336ae27c80b319ed3f29"
+    "mtime": 1784332404.0600321,
+    "ast_hash": "f1410e38c54f3c87d3dfe38481079bb2",
+    "semantic_hash": ""
   },
   "pkg/cmd/dev-verify-outbox/main.go": {
     "mtime": 1776888687.2844002,
@@ -265,9 +265,9 @@
     "semantic_hash": "af373db3da4f415710d0e2aeab5d9f7a"
   },
   "pkg/config/config.go": {
-    "mtime": 1776919247.0783796,
-    "ast_hash": "ea770b73cc1a0f5226c4dfb403558a3e",
-    "semantic_hash": "ea770b73cc1a0f5226c4dfb403558a3e"
+    "mtime": 1784330949.1244638,
+    "ast_hash": "39759f524dea18df48be1996924cfda0",
+    "semantic_hash": ""
   },
   "pkg/context/context.go": {
     "mtime": 1778909534.7276516,
@@ -295,9 +295,9 @@
     "semantic_hash": "5496ce7628b33fd9e6a71aab28c075ee"
   },
   "pkg/database/postgres.go": {
-    "mtime": 1780777437.6137826,
-    "ast_hash": "39f3f85178863f9c8e747011e40fb899",
-    "semantic_hash": "39f3f85178863f9c8e747011e40fb899"
+    "mtime": 1784330856.7595801,
+    "ast_hash": "699ee970f7fe43e9d445b8d3b335d0ba",
+    "semantic_hash": ""
   },
   "pkg/database/rls_test.go": {
     "mtime": 1776794252.2305887,
@@ -1630,9 +1630,9 @@
     "semantic_hash": "d1c47db446c949d93b5b90d78f5109d8"
   },
   "toca-comm/internal/service/email_service.go": {
-    "mtime": 1779709251.3233492,
-    "ast_hash": "00025205233bed6f78e2a630fa1be7aa",
-    "semantic_hash": "00025205233bed6f78e2a630fa1be7aa"
+    "mtime": 1784332452.648804,
+    "ast_hash": "11e5f34cc2cca67f966cdebaa8720f58",
+    "semantic_hash": ""
   },
   "toca-comm/internal/service/email_service_test.go": {
     "mtime": 1778718548.7539117,
@@ -1770,9 +1770,9 @@
     "semantic_hash": "568c848a626cf7c1eb9d9806b113b9d2"
   },
   "toca-core/internal/app/config.go": {
-    "mtime": 1778319832.657336,
-    "ast_hash": "92185154ed8285eaca4ec1f8e982ca33",
-    "semantic_hash": "92185154ed8285eaca4ec1f8e982ca33"
+    "mtime": 1784331788.333881,
+    "ast_hash": "5132cc3cc1c354c5e18629d0939a7dd5",
+    "semantic_hash": ""
   },
   "toca-core/internal/domain/auth/claims.go": {
     "mtime": 1775521908.8914366,
@@ -1780,9 +1780,9 @@
     "semantic_hash": "f5cd329f9dc38a06223bd140f01ef87b"
   },
   "toca-core/internal/domain/core/address/address.go": {
-    "mtime": 1776922900.5897315,
-    "ast_hash": "d90b3d698d60694ecfc51a991e33e671",
-    "semantic_hash": "d90b3d698d60694ecfc51a991e33e671"
+    "mtime": 1784331701.370124,
+    "ast_hash": "7ca2a734255224cd281817811b323616",
+    "semantic_hash": ""
   },
   "toca-core/internal/domain/core/partnership/partnership.go": {
     "mtime": 1780053446.8415668,
@@ -1880,9 +1880,9 @@
     "semantic_hash": "c9784d008db65810c49a98f2a4309308"
   },
   "toca-core/internal/handlers/property_handler.go": {
-    "mtime": 1780053310.748084,
-    "ast_hash": "da27e026e9bee54b9b14a07280d72a09",
-    "semantic_hash": "da27e026e9bee54b9b14a07280d72a09"
+    "mtime": 1784331788.3356676,
+    "ast_hash": "5ca4e3eabc8743316197b6cd17cd963e",
+    "semantic_hash": ""
   },
   "toca-core/internal/handlers/property_media_test.go": {
     "mtime": 1780053074.1515012,
@@ -1985,9 +1985,9 @@
     "semantic_hash": "b3faa66a81678d3b81ac07469f991390"
   },
   "toca-core/internal/services/property_service.go": {
-    "mtime": 1780053334.3849201,
-    "ast_hash": "d723fbc7b909e3672cb037b18291a00e",
-    "semantic_hash": "d723fbc7b909e3672cb037b18291a00e"
+    "mtime": 1784331788.3345406,
+    "ast_hash": "7243d76f35f098337b291c830389234e",
+    "semantic_hash": ""
   },
   "toca-core/internal/services/settings_service.go": {
     "mtime": 1780053110.8654935,
@@ -2525,14 +2525,14 @@
     "semantic_hash": "c39c9c8675f75c10f731ec7c5ac7e67c"
   },
   "toca-deal/internal/handlers/deal_handler.go": {
-    "mtime": 1780071645.7490635,
-    "ast_hash": "46271063d9ed7fa3238fc996a0877b3b",
-    "semantic_hash": "46271063d9ed7fa3238fc996a0877b3b"
+    "mtime": 1784331771.5175126,
+    "ast_hash": "a570e30cb58cf788a50789fe98fb8c1e",
+    "semantic_hash": ""
   },
   "toca-deal/internal/handlers/document_handler.go": {
-    "mtime": 1780010752.4124796,
-    "ast_hash": "475ff1b8c31ac4ea3e4a268cbbb58801",
-    "semantic_hash": "475ff1b8c31ac4ea3e4a268cbbb58801"
+    "mtime": 1784331798.5195763,
+    "ast_hash": "b85db9639df96135594c44a4b8ed66ba",
+    "semantic_hash": ""
   },
   "toca-deal/internal/handlers/not_implemented.go": {
     "mtime": 1780009874.2980335,
@@ -2540,9 +2540,9 @@
     "semantic_hash": "a2a806df634b4cbae87342a1b0a8e6e9"
   },
   "toca-deal/internal/handlers/router.go": {
-    "mtime": 1780071530.9674666,
-    "ast_hash": "57fd749d16204c167c2a6f9bbabd1441",
-    "semantic_hash": "57fd749d16204c167c2a6f9bbabd1441"
+    "mtime": 1784331751.2312446,
+    "ast_hash": "5dbb26d5ce8174568ff1fbd4f5565290",
+    "semantic_hash": ""
   },
   "toca-deal/internal/handlers/template_handler.go": {
     "mtime": 1780009940.1070197,
@@ -2598,166 +2598,6 @@
     "mtime": 1778319148.6306088,
     "ast_hash": "f443d8fd9bbfcbca377817baf2bb430b",
     "semantic_hash": "f443d8fd9bbfcbca377817baf2bb430b"
-  },
-  "toca-deal/internal/service/checklist_gate.go": {
-    "mtime": 1779067683.3969493,
-    "ast_hash": "11db4e26bc1c5a050dbe67b86e0a5739",
-    "semantic_hash": "11db4e26bc1c5a050dbe67b86e0a5739"
-  },
-  "toca-deal/internal/service/checklist_gate_test.go": {
-    "mtime": 1779067683.3971531,
-    "ast_hash": "d72bb8d4782a1a280b3bb8309eadede2",
-    "semantic_hash": "d72bb8d4782a1a280b3bb8309eadede2"
-  },
-  "toca-deal/internal/service/collection_subscribers.go": {
-    "mtime": 1779098210.0361867,
-    "ast_hash": "12457104413cd414c30003fd9d45ab84",
-    "semantic_hash": "12457104413cd414c30003fd9d45ab84"
-  },
-  "toca-deal/internal/service/collection_subscribers_test.go": {
-    "mtime": 1780010826.222381,
-    "ast_hash": "1243ffd2c9eee417aaefdc60ac4c619f",
-    "semantic_hash": "1243ffd2c9eee417aaefdc60ac4c619f"
-  },
-  "toca-deal/internal/service/contract_backfill.go": {
-    "mtime": 1779082601.600576,
-    "ast_hash": "5c3af54c37a2e7360341c39038e8db1b",
-    "semantic_hash": "5c3af54c37a2e7360341c39038e8db1b"
-  },
-  "toca-deal/internal/service/contract_lifecycle.go": {
-    "mtime": 1780010752.415703,
-    "ast_hash": "83ff4bd06656c616b436512a04b8360f",
-    "semantic_hash": "83ff4bd06656c616b436512a04b8360f"
-  },
-  "toca-deal/internal/service/contract_lifecycle_test.go": {
-    "mtime": 1780010826.224141,
-    "ast_hash": "b8eb75fcea8c07c469b3bfa6297e7e3f",
-    "semantic_hash": "b8eb75fcea8c07c469b3bfa6297e7e3f"
-  },
-  "toca-deal/internal/service/contract_service.go": {
-    "mtime": 1780010752.411718,
-    "ast_hash": "aff3b30072aa0fcbb9502f35cf8e83c8",
-    "semantic_hash": "aff3b30072aa0fcbb9502f35cf8e83c8"
-  },
-  "toca-deal/internal/service/contract_service_test.go": {
-    "mtime": 1780010826.2221806,
-    "ast_hash": "57bead1fc6bbc770cc0116ac37f42162",
-    "semantic_hash": "57bead1fc6bbc770cc0116ac37f42162"
-  },
-  "toca-deal/internal/service/deal_accept_counter_offer_test.go": {
-    "mtime": 1779709251.3386893,
-    "ast_hash": "d7567f01fa1fc1701f245025b3e229b2",
-    "semantic_hash": "d7567f01fa1fc1701f245025b3e229b2"
-  },
-  "toca-deal/internal/service/deal_approval_gate_test.go": {
-    "mtime": 1779709251.3388195,
-    "ast_hash": "2954efc8e83a30f468c0fc381bfe4279",
-    "semantic_hash": "2954efc8e83a30f468c0fc381bfe4279"
-  },
-  "toca-deal/internal/service/deal_create_validation_test.go": {
-    "mtime": 1780010826.2232206,
-    "ast_hash": "7ac1ab8c77d4a8c9198ad2d8c35451f1",
-    "semantic_hash": "7ac1ab8c77d4a8c9198ad2d8c35451f1"
-  },
-  "toca-deal/internal/service/deal_service.go": {
-    "mtime": 1780071379.3195474,
-    "ast_hash": "c264f72b10f5fcdd5e49f8dac64901a9",
-    "semantic_hash": "c264f72b10f5fcdd5e49f8dac64901a9"
-  },
-  "toca-deal/internal/service/deal_set_broker_participations_test.go": {
-    "mtime": 1779709251.3401763,
-    "ast_hash": "1027962be74b255278554d68accd99c4",
-    "semantic_hash": "1027962be74b255278554d68accd99c4"
-  },
-  "toca-deal/internal/service/deal_status_required_test.go": {
-    "mtime": 1780010826.2228918,
-    "ast_hash": "f3db20b122dfe6b30c56f83bae14a04b",
-    "semantic_hash": "f3db20b122dfe6b30c56f83bae14a04b"
-  },
-  "toca-deal/internal/service/deal_status_validations_test.go": {
-    "mtime": 1780010752.391635,
-    "ast_hash": "a70fec3f2f9fd8cb407d4a6e5d1cfaf5",
-    "semantic_hash": "a70fec3f2f9fd8cb407d4a6e5d1cfaf5"
-  },
-  "toca-deal/internal/service/document_service.go": {
-    "mtime": 1780010752.4081745,
-    "ast_hash": "dc027901959621357e8eb3327849bb6a",
-    "semantic_hash": "dc027901959621357e8eb3327849bb6a"
-  },
-  "toca-deal/internal/service/document_service_signed_pdf_test.go": {
-    "mtime": 1780010826.221465,
-    "ast_hash": "1645ed9ccd952463a50e7b7a84eed40d",
-    "semantic_hash": "1645ed9ccd952463a50e7b7a84eed40d"
-  },
-  "toca-deal/internal/service/document_subscribers.go": {
-    "mtime": 1779098210.0380871,
-    "ast_hash": "ef3b1a6eae509935623aeb46707d05c2",
-    "semantic_hash": "ef3b1a6eae509935623aeb46707d05c2"
-  },
-  "toca-deal/internal/service/document_subscribers_test.go": {
-    "mtime": 1780010826.2215734,
-    "ast_hash": "1c86cd32ede215206e77744924a7fbfc",
-    "semantic_hash": "1c86cd32ede215206e77744924a7fbfc"
-  },
-  "toca-deal/internal/service/inspection_subscribers.go": {
-    "mtime": 1779098210.038533,
-    "ast_hash": "f921b9fc43907d0763e37d8c13aad3b4",
-    "semantic_hash": "f921b9fc43907d0763e37d8c13aad3b4"
-  },
-  "toca-deal/internal/service/inspection_subscribers_test.go": {
-    "mtime": 1780010826.2230783,
-    "ast_hash": "5a1bf2adc9566dd7aea3b61db5909b70",
-    "semantic_hash": "5a1bf2adc9566dd7aea3b61db5909b70"
-  },
-  "toca-deal/internal/service/owner_hints_test.go": {
-    "mtime": 1780010826.2233634,
-    "ast_hash": "bbd8e1222323caf607211c0b70b96258",
-    "semantic_hash": "bbd8e1222323caf607211c0b70b96258"
-  },
-  "toca-deal/internal/service/party_hydration_test.go": {
-    "mtime": 1778751713.0021374,
-    "ast_hash": "efde3c56ce9346939a7ea4f33c647cf3",
-    "semantic_hash": "efde3c56ce9346939a7ea4f33c647cf3"
-  },
-  "toca-deal/internal/service/presigned_ttl_test.go": {
-    "mtime": 1779067683.4060526,
-    "ast_hash": "87ad0225e3252462f426d8848836dce4",
-    "semantic_hash": "87ad0225e3252462f426d8848836dce4"
-  },
-  "toca-deal/internal/service/projection_refresh.go": {
-    "mtime": 1778791570.7414925,
-    "ast_hash": "b039ae0b218081807d69bf6a21dd800c",
-    "semantic_hash": "b039ae0b218081807d69bf6a21dd800c"
-  },
-  "toca-deal/internal/service/reconciliation_service.go": {
-    "mtime": 1780010752.4062312,
-    "ast_hash": "03336a0271822953756ecd91d1e73896",
-    "semantic_hash": "03336a0271822953756ecd91d1e73896"
-  },
-  "toca-deal/internal/service/signature_deal_sync_test.go": {
-    "mtime": 1780010826.2227378,
-    "ast_hash": "978a8cfaa10ac015ad2552f6daa1dac0",
-    "semantic_hash": "978a8cfaa10ac015ad2552f6daa1dac0"
-  },
-  "toca-deal/internal/service/signature_external_test.go": {
-    "mtime": 1780010826.2237353,
-    "ast_hash": "b5d48a29ac9ebc114107bdb83ad41c1e",
-    "semantic_hash": "b5d48a29ac9ebc114107bdb83ad41c1e"
-  },
-  "toca-deal/internal/service/signature_subscribers.go": {
-    "mtime": 1779098210.0391793,
-    "ast_hash": "a58e1d2c6c5d34c8f5cabf8e56f059e3",
-    "semantic_hash": "a58e1d2c6c5d34c8f5cabf8e56f059e3"
-  },
-  "toca-deal/internal/service/template_service.go": {
-    "mtime": 1774866868.1869726,
-    "ast_hash": "4ef32c4d80a7d13742a87030f26c9c86",
-    "semantic_hash": "4ef32c4d80a7d13742a87030f26c9c86"
-  },
-  "toca-deal/internal/service/ticket_visibility_test.go": {
-    "mtime": 1779709251.3409212,
-    "ast_hash": "67c5cb2f976e6c32a82371d33df14739",
-    "semantic_hash": "67c5cb2f976e6c32a82371d33df14739"
   },
   "toca-deal/internal/services/checklist_gate.go": {
     "mtime": 1780009860.1462352,
@@ -3765,9 +3605,9 @@
     "semantic_hash": "59ea3e99c1ab576736e9b9bbb247f257"
   },
   "toca-mcp/main.go": {
-    "mtime": 1778320670.5574017,
-    "ast_hash": "eb8b84836ac075290cd0087798be6fbd",
-    "semantic_hash": "eb8b84836ac075290cd0087798be6fbd"
+    "mtime": 1784330953.7472656,
+    "ast_hash": "380c5f54eceba3256066e27f9ab6aa56",
+    "semantic_hash": ""
   },
   "toca-ocr/app/__init__.py": {
     "mtime": 1780879149.8907518,
@@ -3775,9 +3615,9 @@
     "semantic_hash": "d41d8cd98f00b204e9800998ecf8427e"
   },
   "toca-ocr/app/main.py": {
-    "mtime": 1780879149.8914008,
-    "ast_hash": "9ea8f0b59c04a73e8f4de0caa82dacec",
-    "semantic_hash": "9ea8f0b59c04a73e8f4de0caa82dacec"
+    "mtime": 1784331332.6571512,
+    "ast_hash": "0cbdda81d51d0675fdeb485ba27d51c8",
+    "semantic_hash": ""
   },
   "toca-ops/cmd/server/main.go": {
     "mtime": 1779994049.598956,
@@ -4415,9 +4255,9 @@
     "semantic_hash": "e06ac258848412d70f8652d2373536cd"
   },
   "toka/package.json": {
-    "mtime": 1780879149.892181,
-    "ast_hash": "2dc7e2601c83a16eb240f4528780f062",
-    "semantic_hash": "2dc7e2601c83a16eb240f4528780f062"
+    "mtime": 1784331076.5710883,
+    "ast_hash": "0c800d185594135351adebbd0f4fc5ab",
+    "semantic_hash": ""
   },
   "toka/playwright.config.ts": {
     "mtime": 1774402767.5113127,
@@ -9115,18 +8955,18 @@
     "semantic_hash": "fd32df1e922920eb085c1d20ffd7fd58"
   },
   "toka/vite.config.ts": {
-    "mtime": 1780173092.0240014,
-    "ast_hash": "d2ee9c7c01c9c62d909a6a808c36703f",
-    "semantic_hash": "d2ee9c7c01c9c62d909a6a808c36703f"
+    "mtime": 1784331481.3248146,
+    "ast_hash": "f1802464ee0e9e35ba00027f0115dd3c",
+    "semantic_hash": ""
   },
   ".github/workflows/ci.yml": {
-    "mtime": 1779918001.8271341,
-    "ast_hash": "4a33c77967117c84cc7ac0115fbbd0f1",
+    "mtime": 1784331897.2252896,
+    "ast_hash": "d235e9e95cef84e5d98a50a2240dd294",
     "semantic_hash": ""
   },
   ".github/workflows/deploy-hostinger.yml": {
-    "mtime": 1778587145.2288246,
-    "ast_hash": "9d3c4d72ac8c2b2090885fab05c1ae40",
+    "mtime": 1784332449.9135306,
+    "ast_hash": "b30cf62e088ad0465eb7ad5a0b8a1c6f",
     "semantic_hash": ""
   },
   ".golangci.yml": {
@@ -9155,8 +8995,8 @@
     "semantic_hash": ""
   },
   "docker-compose.prod.yml": {
-    "mtime": 1780777437.6127152,
-    "ast_hash": "355d3699949b510f8c7a4c7d6bc8249d",
+    "mtime": 1784331804.0436332,
+    "ast_hash": "7b206052e0f428690c5ac7ac7b8c155c",
     "semantic_hash": ""
   },
   "docker-compose.test.yml": {
@@ -9165,28 +9005,28 @@
     "semantic_hash": ""
   },
   "docker-compose.yml": {
-    "mtime": 1780879149.848794,
-    "ast_hash": "300003d8dae8fe21c38872b9eae43765",
+    "mtime": 1784331368.638336,
+    "ast_hash": "2d67a89dca1762c506323378c2029886",
     "semantic_hash": ""
   },
   "docs/ANALISE_DIAGNOSTICO.md": {
-    "mtime": 1784329028.859738,
-    "ast_hash": "982b3a885a625f58fecffc6994124fc0",
+    "mtime": 1784331296.0214803,
+    "ast_hash": "8ab1a317e515bcf3ebb1279808641abb",
     "semantic_hash": ""
   },
   "docs/MCP/search_query_ia.md": {
-    "mtime": 1777493076.3391068,
-    "ast_hash": "835a8498fc0a096662bd9eb1ffb63f26",
+    "mtime": 1784331296.0129077,
+    "ast_hash": "29e90162e9d3e9082f192fdaf74f8464",
     "semantic_hash": ""
   },
   "docs/README.md": {
-    "mtime": 1784328960.650429,
-    "ast_hash": "5c59d2fa1a6c3197d86832beffdca302",
+    "mtime": 1784331679.2388499,
+    "ast_hash": "34702d6638ad242ceab32da2cee744e5",
     "semantic_hash": ""
   },
   "docs/TODO.md": {
-    "mtime": 1784329028.859224,
-    "ast_hash": "f43af3cf36360a3cc7c3cbb81893dd48",
+    "mtime": 1784332274.5087662,
+    "ast_hash": "dcaa931d5f2429d5dfbec34f25b1b118",
     "semantic_hash": ""
   },
   "docs/architecture/adrs/0001-roulette-config-jsonb.md": {
@@ -9230,8 +9070,8 @@
     "semantic_hash": ""
   },
   "docs/architecture/data-consistency-audit.md": {
-    "mtime": 1780058236.024934,
-    "ast_hash": "922302148d836efda4b843f55c5025f2",
+    "mtime": 1784331296.0134394,
+    "ast_hash": "57d56f9cd4a67e624d592caf92df91c1",
     "semantic_hash": ""
   },
   "docs/architecture/diagrams/entities-detailed.md": {
@@ -9265,8 +9105,8 @@
     "semantic_hash": ""
   },
   "docs/architecture/microservices.md": {
-    "mtime": 1784328984.1949065,
-    "ast_hash": "be5f9e8f817b22a008355b7f421d7eeb",
+    "mtime": 1784329131.1388946,
+    "ast_hash": "fbbe787494e52d5dda31f229b39d3628",
     "semantic_hash": ""
   },
   "docs/architecture/permissions.md": {
@@ -9280,13 +9120,13 @@
     "semantic_hash": ""
   },
   "docs/architecture/plans/Refinamento-End-to-End-Experi\u00eancia-Clientel-Operador.md": {
-    "mtime": 1780058270.3313947,
-    "ast_hash": "a1878f1d94d12b5d8bb0ca9c50439aa8",
+    "mtime": 1784331296.0153418,
+    "ast_hash": "28e518f2afc0007c1e77c9d1faa9c46e",
     "semantic_hash": ""
   },
   "docs/architecture/plans/Unify and Secure Client Portal Invite-Login Flow.md": {
-    "mtime": 1776286423.969094,
-    "ast_hash": "bab561085b01726a986f8ba5c0b7c8b9",
+    "mtime": 1784331302.7760177,
+    "ast_hash": "c9b35c12e202e0ed70da5ae24891091a",
     "semantic_hash": ""
   },
   "docs/architecture/plans/client-portal-auth-plan.md": {
@@ -9305,8 +9145,8 @@
     "semantic_hash": ""
   },
   "docs/architecture/plans/improve-cliente-integration.md": {
-    "mtime": 1780058247.2865453,
-    "ast_hash": "1fcb8c04a796b7d5d2b98f9c4257e120",
+    "mtime": 1784331296.0165923,
+    "ast_hash": "4ed873341b41de7f2430e6f8b0464210",
     "semantic_hash": ""
   },
   "docs/architecture/plans/media-for-property.md": {
@@ -9315,8 +9155,8 @@
     "semantic_hash": ""
   },
   "docs/architecture/plans/multi-parties.md": {
-    "mtime": 1780058262.8187795,
-    "ast_hash": "1d4d173cf5d24651630ae57529955d56",
+    "mtime": 1784331296.0211694,
+    "ast_hash": "89f1e124df70ebb0bc76a228c4bf5a2b",
     "semantic_hash": ""
   },
   "docs/architecture/plans/portal_inconsistents.md": {
@@ -9330,8 +9170,8 @@
     "semantic_hash": ""
   },
   "docs/architecture/plans/proposta.md": {
-    "mtime": 1776359153.899849,
-    "ast_hash": "87abbb992f048c76befb68b976507803",
+    "mtime": 1784331296.0137904,
+    "ast_hash": "0e5224c78a0861c6b1f89718d40919d6",
     "semantic_hash": ""
   },
   "docs/architecture/plans/rental-charge.md": {
@@ -9435,8 +9275,8 @@
     "semantic_hash": ""
   },
   "docs/deployment/hostinger.md": {
-    "mtime": 1780058161.7044518,
-    "ast_hash": "cf81199f2f96579948d8b59fe960396f",
+    "mtime": 1784332108.8788166,
+    "ast_hash": "099f2eeda8e42b85628dcb4a01974233",
     "semantic_hash": ""
   },
   "docs/development/creating-microservices.md": {
@@ -9455,13 +9295,13 @@
     "semantic_hash": ""
   },
   "docs/domain/documents-roadmap-deferred.md": {
-    "mtime": 1779067683.3602018,
-    "ast_hash": "62300cd4432f4e0f08a419fff0c1dc69",
+    "mtime": 1784331296.010985,
+    "ast_hash": "039fd3aa7accd1ce707718b4ec115eee",
     "semantic_hash": ""
   },
   "docs/domain/documents-status-mapping.md": {
-    "mtime": 1779067683.3617926,
-    "ast_hash": "ab607d996c575a0a7bbc53f9c92f9095",
+    "mtime": 1784331296.0106516,
+    "ast_hash": "64a3866283ce63705e2740889f401a2e",
     "semantic_hash": ""
   },
   "docs/domain/email-resend.md": {
@@ -9520,13 +9360,13 @@
     "semantic_hash": ""
   },
   "docs/features/e2e/VALIDATION-01-captacao-a-locacao.md": {
-    "mtime": 1779108830.3188896,
-    "ast_hash": "ab6636bc1c3301bb9351421091d189fa",
+    "mtime": 1784331296.012273,
+    "ast_hash": "57e81e58338e73469bf191921dd178e5",
     "semantic_hash": ""
   },
   "docs/features/e2e/VALIDATION-02-compra-venda.md": {
-    "mtime": 1779109359.5634818,
-    "ast_hash": "303bfdccd52d030e7b385b9801f0dc1c",
+    "mtime": 1784331296.0112834,
+    "ast_hash": "53a323e0c7be41716afa501e02a60251",
     "semantic_hash": ""
   },
   "docs/features/e2e/VALIDATION-03-roleta.md": {
@@ -9625,8 +9465,8 @@
     "semantic_hash": ""
   },
   "docs/observability/prometheus/prometheus.yml": {
-    "mtime": 1776285389.7388766,
-    "ast_hash": "8a7ae80dba021b78abfe4cd8030464ee",
+    "mtime": 1784331010.4545295,
+    "ast_hash": "bc6ab6ccfedf5d7cefd2df990844c61a",
     "semantic_hash": ""
   },
   "docs/observability/promtail/promtail.yml": {
@@ -9655,8 +9495,8 @@
     "semantic_hash": ""
   },
   "docs/operations/runbooks/README.md": {
-    "mtime": 1778909534.7229953,
-    "ast_hash": "14ff8b25bc943f5c5741bf2bab2216ce",
+    "mtime": 1784331679.2246678,
+    "ast_hash": "def51acbb245c9d7d7741f304e67c2fb",
     "semantic_hash": ""
   },
   "docs/operations/runbooks/db-deadlock.md": {
@@ -9835,8 +9675,8 @@
     "semantic_hash": ""
   },
   "toca-core/README.md": {
-    "mtime": 1776962151.7769887,
-    "ast_hash": "6cedb33edf87b009c109de2130840364",
+    "mtime": 1784332019.9668894,
+    "ast_hash": "8f409fcd1a153b5c2664ec9f953e288c",
     "semantic_hash": ""
   },
   "toca-core/deploy/README.md": {
@@ -9900,8 +9740,8 @@
     "semantic_hash": ""
   },
   "toca-ocr/README.md": {
-    "mtime": 1780879149.8907,
-    "ast_hash": "2d8e517082634faf6dc997f4985b8807",
+    "mtime": 1784331350.8789856,
+    "ast_hash": "634e4e25a2a66507f564e6a01a8aa057",
     "semantic_hash": ""
   },
   "toca-ocr/requirements.txt": {
@@ -10022,6 +9862,96 @@
   "toka/src/assets/logo.png": {
     "mtime": 1774664392.7332482,
     "ast_hash": "fa1973c506795a29bf9c0f8f29cbe61d",
+    "semantic_hash": ""
+  },
+  "pkg/config/database_config_test.go": {
+    "mtime": 1784330945.0953386,
+    "ast_hash": "a65698af3c3fdb38e836d44c44c3dec4",
+    "semantic_hash": ""
+  },
+  "scripts/deployment/release.sh": {
+    "mtime": 1784332449.9128826,
+    "ast_hash": "d0199b9cec16f3db055e21b763ace5cb",
+    "semantic_hash": ""
+  },
+  "scripts/deployment/release_test.sh": {
+    "mtime": 1784332462.9604619,
+    "ast_hash": "03f9c818e7e5b041224aa8103c648d19",
+    "semantic_hash": ""
+  },
+  "scripts/deployment/smoke-production.sh": {
+    "mtime": 1784331502.4295828,
+    "ast_hash": "ad04cb454622a194c0bcf4f571185ccc",
+    "semantic_hash": ""
+  },
+  "toka/scripts/check-bundle-budget.mjs": {
+    "mtime": 1784331076.572041,
+    "ast_hash": "3f716856ed001602b12d7258ffb8d7b3",
+    "semantic_hash": ""
+  },
+  "docs/observability/prometheus/alerts.yml": {
+    "mtime": 1784331010.454816,
+    "ast_hash": "d0d949031f7bbbbec66eba7563ee3610",
+    "semantic_hash": ""
+  },
+  "toka/pnpm-workspace.yaml": {
+    "mtime": 1784330641.8520503,
+    "ast_hash": "98dfe65fc9f6ceec0242703838d29c7a",
+    "semantic_hash": ""
+  },
+  "scripts/check-coverage-baseline.sh": {
+    "mtime": 1784331897.224558,
+    "ast_hash": "b7670c4a136a903ded645d47e6b6db73",
+    "semantic_hash": ""
+  },
+  "toca-core/internal/addressverification/processor.go": {
+    "mtime": 1784331975.758178,
+    "ast_hash": "e14313118a8ec3bd63fc95612b2ecea3",
+    "semantic_hash": ""
+  },
+  "toca-core/internal/addressverification/processor_test.go": {
+    "mtime": 1784332155.3523674,
+    "ast_hash": "4e84b3b2b1e0842208996b5055d57e68",
+    "semantic_hash": ""
+  },
+  "toca-core/internal/addressverification/viacep.go": {
+    "mtime": 1784331975.7585905,
+    "ast_hash": "b943280d6efc6b5a30b4f947a06ccb41",
+    "semantic_hash": ""
+  },
+  "toca-core/internal/addressverification/viacep_test.go": {
+    "mtime": 1784331870.3317053,
+    "ast_hash": "154faa4b79c67fc7d4c37b22185d747c",
+    "semantic_hash": ""
+  },
+  "toca-core/internal/services/property_address_test.go": {
+    "mtime": 1784331920.8883324,
+    "ast_hash": "1e65ee5db277b391d03abe421daeccc1",
+    "semantic_hash": ""
+  },
+  "docs/operations/runbooks/deploy-rollback.md": {
+    "mtime": 1784332449.9140484,
+    "ast_hash": "2cff1b16a15d32796f87cb80ba7fb37f",
+    "semantic_hash": ""
+  },
+  "pkg/clients/provider_circuit_breaker.go": {
+    "mtime": 1784332314.0084028,
+    "ast_hash": "42ec4dc00e836e824f933ec1c95a3e31",
+    "semantic_hash": ""
+  },
+  "scripts/graphify-label-communities.mjs": {
+    "mtime": 1784332224.6483905,
+    "ast_hash": "f61c6cdc2afd9437ed097e39619aa4bc",
+    "semantic_hash": ""
+  },
+  "scripts/graphify-query-domain.sh": {
+    "mtime": 1784332224.6492558,
+    "ast_hash": "b1d81adfaa60f5ed7c14539ced574a70",
+    "semantic_hash": ""
+  },
+  "pkg/clients/http_client_contract_test.go": {
+    "mtime": 1784332400.2360415,
+    "ast_hash": "6a1aac2a89fdf4a6582c4e34f9f20146",
     "semantic_hash": ""
   }
 }

@@ -1,0 +1,187 @@
+groups:
+  - name: suitee-service-slos
+    rules:
+      - alert: SuiteeServiceUnavailable
+        expr: up{job=~"gateway|toca-(auth|core|crm|deal|comm|financial|signature|ops|calendar|portal)"} == 0
+        for: 2m
+        labels:
+          severity: critical
+          slo: availability
+        annotations:
+          summary: "{{ $labels.job }} is unavailable"
+          description: "The service has missed Prometheus scrapes for two minutes."
+
+      - alert: SuiteeHTTPErrorBudgetFastBurn
+        expr: |
+          (
+            sum by (job) (rate(http_requests_total{status=~"5.."}[5m]))
+            /
+            clamp_min(sum by (job) (rate(http_requests_total[5m])), 1)
+          ) > 0.0144
+        for: 5m
+        labels:
+          severity: critical
+          slo: availability
+        annotations:
+          summary: "Fast error-budget burn on {{ $labels.job }}"
+          description: "5xx ratio is above 1.44% (14.4x the 99.9% monthly error budget)."
+
+      - alert: SuiteeHTTPErrorBudgetSlowBurn
+        expr: |
+          (
+            sum by (job) (rate(http_requests_total{status=~"5.."}[1h]))
+            /
+            clamp_min(sum by (job) (rate(http_requests_total[1h])), 1)
+          ) > 0.001
+        for: 1h
+        labels:
+          severity: warning
+          slo: availability
+        annotations:
+          summary: "Sustained error-budget burn on {{ $labels.job }}"
+          description: "5xx ratio has remained above the 99.9% objective for one hour."
+
+      - alert: SuiteeHTTPP99LatencyHigh
+        expr: |
+          histogram_quantile(
+            0.99,
+            sum by (job, le) (rate(http_request_duration_seconds_bucket{job!="toca-ai"}[5m]))
+          ) > 0.5
+        for: 10m
+        labels:
+          severity: warning
+          slo: latency
+        annotations:
+          summary: "HTTP p99 latency is high on {{ $labels.job }}"
+          description: "Non-AI request p99 has exceeded 500 ms for ten minutes."
+
+      - alert: SuiteeAIHTTPP99LatencyHigh
+        expr: |
+          histogram_quantile(
+            0.99,
+            sum by (job, le) (rate(http_request_duration_seconds_bucket{job="toca-ai"}[5m]))
+          ) > 8
+        for: 10m
+        labels:
+          severity: warning
+          slo: latency
+          subsystem: ai
+        annotations:
+          summary: "AI HTTP p99 latency is high"
+          description: "toca-ai request p99 has exceeded eight seconds for ten minutes."
+
+  - name: suitee-event-reliability
+    rules:
+      - alert: SuiteeOutboxBacklog
+        expr: events_outbox_pending > 100
+        for: 5m
+        labels:
+          severity: warning
+          subsystem: events
+        annotations:
+          summary: "Outbox backlog on {{ $labels.job }}"
+          description: "More than 100 outbox rows have remained pending for five minutes."
+
+      - alert: SuiteeOutboxPermanentFailure
+        expr: events_outbox_failed_gauge > 0
+        for: 1m
+        labels:
+          severity: critical
+          subsystem: events
+        annotations:
+          summary: "Permanent outbox failures on {{ $labels.job }}"
+          description: "At least one event exhausted its retry budget."
+
+      - alert: SuiteeDLQBacklog
+        expr: events_dlq_pending > 10
+        for: 5m
+        labels:
+          severity: warning
+          subsystem: events
+        annotations:
+          summary: "DLQ backlog on {{ $labels.job }}"
+          description: "More than ten DLQ entries are awaiting replay."
+
+      - alert: SuiteeEventHandlerP99LatencyHigh
+        expr: |
+          histogram_quantile(
+            0.99,
+            sum by (job, event, le) (rate(event_handler_duration_seconds_bucket[5m]))
+          ) > 10
+        for: 10m
+        labels:
+          severity: warning
+          subsystem: events
+          slo: latency
+        annotations:
+          summary: "Event handler p99 is high on {{ $labels.job }}"
+          description: "{{ $labels.event }} p99 processing latency exceeded ten seconds."
+
+      - alert: SuiteeSignerProjectionDrift
+        expr: increase(signer_projection_drift_total[1h]) > 1
+        for: 5m
+        labels:
+          severity: warning
+          subsystem: consistency
+        annotations:
+          summary: "Signer projection drift for tenant {{ $labels.tenant_id }}"
+          description: "More than one signer projection drift was repaired within one hour."
+
+      - alert: SuiteeSignatureWebhookLag
+        expr: |
+          histogram_quantile(
+            0.99,
+            sum by (job, le) (rate(webhook_signature_event_age_seconds_bucket[5m]))
+          ) > 30
+        for: 10m
+        labels:
+          severity: warning
+          subsystem: signature
+          slo: latency
+        annotations:
+          summary: "Signature webhook lag is high"
+          description: "Webhook processing age p99 exceeded 30 seconds."
+
+  - name: suitee-provider-reliability
+    rules:
+      - alert: SuiteeProviderCircuitOpen
+        expr: circuit_breaker_state == 2
+        for: 2m
+        labels:
+          severity: critical
+          subsystem: provider
+        annotations:
+          summary: "External provider circuit is open"
+          description: "Circuit {{ $labels.client }} on {{ $labels.job }} has remained open for two minutes."
+
+      - alert: SuiteeSignedPDFFailures
+        expr: increase(signed_pdf_persist_failed_total[10m]) > 0
+        for: 1m
+        labels:
+          severity: warning
+          subsystem: provider
+        annotations:
+          summary: "Signed PDF persistence failed"
+          description: "toca-deal failed to persist a signed PDF (reason={{ $labels.reason }})."
+
+  - name: suitee-ai-chain
+    rules:
+      - alert: SuiteeAIChainServiceDown
+        expr: up{job=~"toca-(mcp|ai|ocr)"} == 0
+        for: 2m
+        labels:
+          severity: critical
+          subsystem: ai
+        annotations:
+          summary: "{{ $labels.job }} is unavailable"
+          description: "Prometheus has not scraped {{ $labels.instance }} successfully for more than two minutes."
+
+      - alert: SuiteeOCRModelsNotReady
+        expr: toca_ocr_ready == 0
+        for: 5m
+        labels:
+          severity: warning
+          subsystem: ai
+        annotations:
+          summary: "OCR models are not ready"
+          description: "toca-ocr is running, but Docling has not loaded successfully for more than five minutes."

@@ -1,7 +1,7 @@
 # Validação — Jornada 03 (Lead → Qualificação → Roleta → Primeiro Contato)
 
-Data: 2026-05-18
-Versão: 1.0 (auditoria inicial)
+Data da revalidação: 2026-07-17
+Versão: 2.0 (estado autoritativo + auditoria histórica)
 
 Documento de auditoria comparando o BDD esperado em
 [03-lead-qualificacao-roleta.feature](./03-lead-qualificacao-roleta.feature) com a
@@ -10,7 +10,35 @@ implementação real do **frontend** (`LeadRoulette.tsx`, `QualificationFormBuil
 
 > **Nota**: gaps já cobertos em auditorias anteriores não são repetidos.
 
-## Resumo executivo
+## Revalidação de 17/07/2026 — estado autoritativo
+
+**Estado atual:** ✅ o fluxo principal de atribuição, aceite/rejeição, primeiro contato,
+desqualificação e matching está implementado. A jornada deixou de ter bloqueios de
+alta severidade, mas os dois relógios de SLA ainda não possuem configuração
+independente e parte da medição/escalonamento permanece incompleta.
+
+**Gaps residuais:** **0 🔴**, **5 🟡** (M1, M2, M3, M4, M6) e
+**1 🟢** (B2).
+
+| Capacidade revalidada | Evidência atual | Resultado |
+|---|---|---|
+| Aceitar/rejeitar atribuição | Rotas accept-assignment e reject-assignment validam broker, estado e motivo; testes cobrem sucesso e rejeições | A1/A2 fechados |
+| SLA de primeiro contato | Rota first-contact, worker, campos, evento e notificações estão ligados | A3 fechado |
+| UX do corretor | AcceptLeadModal recebe lead_assigned, mostra countdown e oferece aceitar/rejeitar | A4/A5 fechados |
+| Desqualificação e matching | Modal/rota disqualify e matched-properties exibem motivo, especialidades e score | A6/A7 e M5 fechados |
+| Pausa e pipeline | Estado slaPaused, filtros/badges e pipeline de estágios estão presentes | M7/B1 fechados |
+| Configuração e métricas SLA | Aceite usa SLATier.TimeLimitMin, primeiro contato usa configuração global; KPI diário permanece hardcoded | M1/M2 residuais |
+| Validação e operação | Qualification ainda aceita mapa sem validar QualFields; worker segue com intervalo fixo de um minuto | M4/M6 residuais |
+
+**Evidência executável:** consulta escopada do grafo em
+graphify-out/graph.json e testes aprovados em toca-crm/internal/service,
+toca-crm/internal/domain/lead e toca-crm/internal/api/v1/handlers.
+
+> As seções seguintes preservam a auditoria inicial de 18/05/2026 para
+> rastreabilidade. Seus percentuais e recomendações não representam o estado atual;
+> use a seção acima e o resumo consolidado como fonte canônica.
+
+## Resumo executivo histórico (18/05/2026)
 
 | Camada | Status | Notas |
 |---|---|---|

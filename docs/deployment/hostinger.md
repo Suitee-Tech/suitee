@@ -44,7 +44,7 @@ Para preparar um VPS Alpine para receber o deploy, execute via SSH como `root`:
 ```bash
 # Atualiza repositórios e instala pacotes básicos
 apk update
-apk add curl vim htop git docker docker-cli-compose
+apk add bash curl vim htop git docker docker-cli-compose
 
 # Configura o Docker para iniciar com o sistema
 rc-update add docker boot
@@ -95,11 +95,18 @@ O deploy é automatizado via `.github/workflows/deploy-hostinger.yml`.
 
 ### Fluxo de Deploy
 1. **Build:** GitHub Actions compila o código e constrói imagens Docker (frontend + microsserviços).
-2. **Push:** imagens são enviadas para o **GitHub Container Registry (GHCR)**.
-3. **Deploy:** Actions conecta via SSH no VPS, transfere o `docker-compose.prod.yml`, valida a existência de `~/toca/.env`, faz login no GHCR, baixa as novas imagens (`docker compose pull`) e reinicia os containers (`docker compose up -d`).
+2. **Push imutável:** cada imagem é enviada ao **GitHub Container Registry (GHCR)** com `latest` e com a SHA completa do commit.
+3. **Preflight:** o Actions conecta via SSH, transfere Compose, migrations, configurações operacionais e scripts; valida `~/toca/.env`, Postgres e migrations.
+4. **Deploy por SHA:** a stack inteira é aplicada com `IMAGE_TAG=${{ github.sha }}`. O VPS aguarda todos os containers em execução e os healthchecks declarados.
+5. **Smoke externo:** o runner consulta `api.suitee.com.br/health`, o core via gateway e `app.suitee.com.br`, exercitando DNS, TLS e Traefik.
+6. **Promoção ou rollback:** a SHA vira a última release conhecida como saudável somente depois do smoke. Falhas restauram automaticamente a SHA verificada anterior e executam novo smoke.
 
-### Secrets Necessários (GitHub Secrets)
-Cadastre os seguintes **Repository Secrets** em `Settings > Secrets and variables > Actions`:
+O job aponta para o GitHub Environment **`production`**, pois os hosts e domínios acima são reais de produção. Execuções de deploy são serializadas (`deploy-production`) para impedir duas trocas de stack simultâneas. Configure nesse Environment reviewers obrigatórios e as regras de proteção adotadas pela equipe.
+
+O Compose aceita `IMAGE_TAG` para todos os serviços próprios. O fallback `latest` existe apenas para compatibilidade operacional; o workflow nunca depende dele para uma release ou rollback. Cada release gerenciada também preserva seu Compose em `~/toca/.deploy/releases/<sha>/`, evitando aplicar imagens antigas com topologia nova durante a recuperação. Estado, procedimentos manuais e recuperação estão no [runbook de deploy/rollback](../operations/runbooks/deploy-rollback.md).
+
+### Secrets necessários (GitHub Environment)
+Cadastre os seguintes secrets em `Settings > Environments > production`:
 
 **Autenticação SSH:**
 - `VPS_HOST` — IP do servidor VPS
@@ -109,7 +116,7 @@ Cadastre os seguintes **Repository Secrets** em `Settings > Secrets and variable
 **Autenticação Docker (GHCR):**
 - `GHCR_PAT` — Personal Access Token do GitHub (Classic) com escopo `read:packages`. Necessário para o VPS baixar imagens privadas.
 
-As variáveis de aplicação ficam exclusivamente no `~/toca/.env` da VPS (não no GitHub). Referência: `docs/deployment/secrets-management.md`.
+Cadastre esses quatro secrets preferencialmente no Environment `production`, não em environments chamados `staging`. As variáveis de aplicação ficam exclusivamente no `~/toca/.env` da VPS (não no GitHub). Referência: `docs/deployment/secrets-management.md`.
 
 ---
 

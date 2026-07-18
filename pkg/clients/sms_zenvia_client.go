@@ -70,6 +70,7 @@ type SMSZenviaClient struct {
 	from       string
 	baseURL    string
 	httpClient *http.Client
+	breaker    providerCircuitBreaker
 
 	retryMaxAttempts int
 	retryBaseDelay   time.Duration
@@ -109,6 +110,12 @@ func NewSMSZenviaClient(cfg SMSZenviaConfig) (*SMSZenviaClient, error) {
 	httpClient := cfg.HTTPClient
 	if httpClient == nil {
 		httpClient = &http.Client{Timeout: timeout}
+	} else if httpClient.Timeout <= 0 {
+		// Preserve the injected transport but never allow a provider call to
+		// block indefinitely.
+		cloned := *httpClient
+		cloned.Timeout = timeout
+		httpClient = &cloned
 	}
 	retryAttempts := cfg.RetryMaxAttempts
 	if retryAttempts == 0 {
@@ -123,6 +130,7 @@ func NewSMSZenviaClient(cfg SMSZenviaConfig) (*SMSZenviaClient, error) {
 		from:             cfg.From,
 		baseURL:          baseURL,
 		httpClient:       httpClient,
+		breaker:          newProviderCircuitBreaker("zenvia-sms"),
 		retryMaxAttempts: retryAttempts,
 		retryBaseDelay:   retryBase,
 	}, nil
@@ -188,7 +196,15 @@ func (c *SMSZenviaClient) SendText(ctx context.Context, to, body string) (*SMSSe
 			},
 		},
 	}
-	return c.postMessage(ctx, payload, normalized)
+	return executeProviderCall(c.breaker, isZenviaCircuitFailure, func() (*SMSSendResult, error) {
+		return c.postMessage(ctx, payload, normalized)
+	})
+}
+
+func isZenviaCircuitFailure(err error) bool {
+	// Input problems are local to one message and must not block the provider
+	// for all other recipients.
+	return !errors.Is(err, ErrSMSInvalidRecipient) && !errors.Is(err, ErrSMSBodyTooLong)
 }
 
 // ─────────────────── internals ───────────────────

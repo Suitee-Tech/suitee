@@ -72,7 +72,7 @@ Estas são propriedades que o sistema **assume verdadeiras** mas que **não são
 | 4.1 | `len(Deal.Signers) == len(SignatureEnvelope.Signers)` para um Contract ativo | UI da Esteira, `signersStaleAgainstContract` | Auto-heal reativo em `MoveDealStatus` | Médio — coberto reativamente |
 | 4.2 | `Deal.Signers[i].Email` é único dentro de um Deal | Email fallback em `UpdateSignerStatusByIDOrEmail` | Nada o garante | Médio |
 | 4.3 | Cada `Rental.DealID` aponta para Deal com status `CONVERTED` | `RentalService.CreateFromDeal` | Setado na criação; não revalidado depois | Baixo |
-| 4.4 | `tenant_id` no payload de evento == `tenant_id` do contexto que processa | Subscribers em `toca-deal/internal/service/signature_subscribers.go` | RLS + `WithTenantID` no handler | Baixo — coberto |
+| 4.4 | `tenant_id` no payload de evento == `tenant_id` do contexto que processa | Subscribers em `toca-deal/internal/services/signature_subscribers.go` | RLS + `WithTenantID` no handler | Baixo — coberto |
 | 4.5 | `event.EventID()` é único globalmente | Dedup via `events.processed_events` ON CONFLICT | `pkg/events/rabbitmq.go:428` | Baixo — coberto |
 | 4.6 | Evento `signer_viewed` chega antes de `signer_signed` para o mesmo signer | `MarkSignerViewedExternally` | **Nada** — handler não checa status atual antes de regredir | **Alto** — pode regredir SIGNED para VIEWED |
 | 4.7 | Evento `envelope_started` chega antes de `signer_*` | UI espera passar por PENDING antes de VIEWED | **Nada** — order não enforçado | Médio |
@@ -111,15 +111,15 @@ Estas são propriedades que o sistema **assume verdadeiras** mas que **não são
 | `maintenance.requested`, `maintenance.completed` | `toca-ops` | `toca-financial` | ✓ | ✓ |
 | `property.captured`, `property.capturing_broker_added` | `toca-core`/`toca-crm` | (analytics, comissão) | ✓ | ✓ |
 
-**Observação positiva**: todo evento carrega `EventID` e `tenant_id` no payload, e os subscribers em `toca-deal` propagam o `tenant_id` ao contexto antes de escrever ([`signature_subscribers.go:31`](../../toca-deal/internal/service/signature_subscribers.go)).
+**Observação positiva**: todo evento carrega `EventID` e `tenant_id` no payload, e os subscribers em `toca-deal` propagam o `tenant_id` ao contexto antes de escrever ([`signature_subscribers.go:31`](../../toca-deal/internal/services/signature_subscribers.go)).
 
 ### 5.B — Análise de idempotência por handler
 
 | Evento → Consumidor | Estratégia | Risco de duplicação | Risco de ordering |
 |---|---|---|---|
 | `signature.envelope_started` → `toca-deal.MarkEnvelopeStartedExternally` | UPDATE com check `DRAFT→PENDING` | Baixo | **Alto** — se `signer_viewed` chegar antes |
-| `signature.signer_viewed` → `toca-deal.MarkSignerViewedExternally` | UPDATE para VIEWED | Médio — sem guarda | **Alto** — pode regredir SIGNED→VIEWED ([`signature_subscribers.go:42`](../../toca-deal/internal/service/signature_subscribers.go)) |
-| `signature.signer_signed` → `toca-deal.MarkSignerSignedExternally` | UPDATE com guarda de status | Baixo | Médio — protegido em [`contract_service.go:655`](../../toca-deal/internal/service/contract_service.go) |
+| `signature.signer_viewed` → `toca-deal.MarkSignerViewedExternally` | UPDATE para VIEWED | Médio — sem guarda | **Alto** — pode regredir SIGNED→VIEWED ([`signature_subscribers.go:42`](../../toca-deal/internal/services/signature_subscribers.go)) |
+| `signature.signer_signed` → `toca-deal.MarkSignerSignedExternally` | UPDATE com guarda de status | Baixo | Médio — protegido em [`contract_service.go:655`](../../toca-deal/internal/services/contract_service.go) |
 | `signature.envelope_finished` → `toca-deal.MarkSignedExternally` | Early-exit + sync signers | Baixo | Baixo — terminal |
 | `deal.contract.signed` → `toca-financial` (Rental) | INSERT com dedup por `EventID` | Baixo | Baixo |
 | `proposal.sent` → `toca-comm` | INSERT in-app sem dedup | **Alto** — duplica notificação | Baixo |
@@ -148,7 +148,7 @@ grep -rn "EnqueueOutbox" --include="*.go" .
 Todos os publishes em produção usam `eventBus.Publish()` direto no RabbitMQ ([`pkg/events/rabbitmq.go:202`](../../pkg/events/rabbitmq.go)) — e **descartam o erro com `_ =`** em quase todos os call sites:
 
 ```go
-// toca-deal/internal/service/deal_service.go:366 (e 14 outros call sites)
+// toca-deal/internal/services/deal_service.go:366 (e 14 outros call sites)
 _ = s.eventBus.Publish(ctx, evt)
 ```
 
@@ -205,7 +205,7 @@ Schemas com RLS ativada e policies por tenant (confirmado em [`supabase/migratio
 
 ### 7.3 Subscribers — restauração de contexto
 
-Todos os handlers de eventos em `toca-deal` extraem `tenant_id` do payload e restauram via `pkgctx.WithTenantID(ctx, tenantID)` antes de chamar service ([`signature_subscribers.go`](../../toca-deal/internal/service/signature_subscribers.go)). **Padrão correto e consistente.**
+Todos os handlers de eventos em `toca-deal` extraem `tenant_id` do payload e restauram via `pkgctx.WithTenantID(ctx, tenantID)` antes de chamar service ([`signature_subscribers.go`](../../toca-deal/internal/services/signature_subscribers.go)). **Padrão correto e consistente.**
 
 **Risco**: se um payload chegar sem `tenant_id` (ex.: evento antigo), o handler retorna silenciosamente sem escrever. Isso é seguro (não vaza), mas torna o evento perdido invisivelmente.
 
@@ -234,7 +234,7 @@ Cada item: descrição → blast radius → detectabilidade hoje → recomendaç
     - `RentalService.CreateFromDeal` ([`toca-financial`](../../toca-financial/internal/service/rental_service.go)) — rental.created
     - `WebhookService.Process` ([`toca-signature`](../../toca-signature/internal/service/webhook_service.go)) — 6 webhooks (signer_signed, envelope_finished, envelope_started, signer_viewed, refused, expired)
     - `EnvelopeService.Reconcile` ([`toca-signature`](../../toca-signature/internal/service/envelope_service.go)) — 4 paths de reconciliação manual
-    - `ContractService.SignContract` + `MarkSignedExternally` ([`toca-deal`](../../toca-deal/internal/service/contract_service.go)) — contract.signed (in-app e webhook external mark)
+    - `ContractService.SignContract` + `MarkSignedExternally` ([`toca-deal`](../../toca-deal/internal/services/contract_service.go)) — contract.signed (in-app e webhook external mark)
   - Cada repo afetado expõe `CreateInTx`/`UpdateInTx` que aceita `*sqlx.Tx` (envelope, contract, deal, rental). Services usam `pgDB.RunInTx(ctx, func(tx) { ... })` para encapsular o business write + outbox INSERT.
   - Path legado preservado (sem db wirado) para testes que usam InMemory bus; mocks atualizados em toca-deal e toca-signature.
 
@@ -261,11 +261,11 @@ Cada item: descrição → blast radius → detectabilidade hoje → recomendaç
 
 ### 8.5 — P1 — `signature.signer_viewed` pode regredir signer SIGNED→VIEWED ✅ **mitigado**
 
-- **Detalhe**: §5.B linha 2. Handler `MarkSignerViewedExternally` ([`signature_subscribers.go:42`](../../toca-deal/internal/service/signature_subscribers.go)) faz UPDATE sem checar status atual. Se webhook viewed chegar reordenado após signed, signer volta a VIEWED.
+- **Detalhe**: §5.B linha 2. Handler `MarkSignerViewedExternally` ([`signature_subscribers.go:42`](../../toca-deal/internal/services/signature_subscribers.go)) faz UPDATE sem checar status atual. Se webhook viewed chegar reordenado após signed, signer volta a VIEWED.
 - **Blast radius**: UI da Esteira mostra signer pendente; auto-heal corrige na próxima transição, mas usuários veem inconsistência temporária.
 - **Detectabilidade**: usuário reporta.
 - **Recomendação**: guarda explícita — `if currentStatus in (SIGNED, REFUSED) { return }`. Mesma proteção que `MarkSignerSignedExternally` já tem.
-- **Estado atual (auditoria revisada)**: O guard de regressão signer-level já existe em [`contract_service.go:898-901`](../../toca-deal/internal/service/contract_service.go) — a auditoria inicial não localizou esse trecho. Onda 2 adicionou uma proteção complementar contract-level (`if c.Status == StatusSigned { return }`) que cobre o caso de drift no array `Signatories[]` onde o guard signer-level seria contornado.
+- **Estado atual (auditoria revisada)**: O guard de regressão signer-level já existe em [`contract_service.go:898-901`](../../toca-deal/internal/services/contract_service.go) — a auditoria inicial não localizou esse trecho. Onda 2 adicionou uma proteção complementar contract-level (`if c.Status == StatusSigned { return }`) que cobre o caso de drift no array `Signatories[]` onde o guard signer-level seria contornado.
 
 ### 8.6 — P1 — Projeções de Lead/Property em snapshots downstream
 
@@ -302,12 +302,12 @@ Cada item: descrição → blast radius → detectabilidade hoje → recomendaç
 
 Quando um operador reporta o sintoma "card mostra 2/2 assinados mas o botão Concluído dá toast 'todos signatários precisam assinar'", o caminho de recovery é:
 
-1. **Inspecionar logs** do toca-deal. A partir do follow-up bug-fix de 2026-05-14 ([deal_service.go](../../toca-deal/internal/service/deal_service.go)), o auto-heal em `MoveDealStatus` agora emite linhas estruturadas com `deal=… tenant=… signer_id=… signer_email=… status=…` quando o gate falha mesmo após sync. Isso aponta exatamente qual signer não foi reconciliado.
+1. **Inspecionar logs** do toca-deal. A partir do follow-up bug-fix de 2026-05-14 ([deal_service.go](../../toca-deal/internal/services/deal_service.go)), o auto-heal em `MoveDealStatus` agora emite linhas estruturadas com `deal=… tenant=… signer_id=… signer_email=… status=…` quando o gate falha mesmo após sync. Isso aponta exatamente qual signer não foi reconciliado.
 2. **Disparar reconcile manual** via admin endpoint (requer `X-Internal-Key`):
    ```
    POST /admin/deals/{deal_id}/reconcile-signers?tenant_id={tenant_id}
    ```
-   Forçar uma sync imediata via [`ReconciliationService.ReconcileSingleDeal`](../../toca-deal/internal/service/reconciliation_service.go), sem esperar o ciclo de 6h da cron.
+   Forçar uma sync imediata via [`ReconciliationService.ReconcileSingleDeal`](../../toca-deal/internal/services/reconciliation_service.go), sem esperar o ciclo de 6h da cron.
 3. **Pedir ao usuário tentar Concluído novamente** — o gate agora deve passar.
 4. Se ainda falhar: o problema está no nível Contract.Signatories ⇄ Envelope.Signers (drift mais profundo). Triagem em `signature.envelopes` direto.
 
@@ -446,7 +446,7 @@ Hoje há logging stderr (`log.Printf`) e métricas básicas Prometheus no Gatewa
 
 - Eventos: [`pkg/events/contracts/`](../../pkg/events/contracts/), [`pkg/events/outbox.go`](../../pkg/events/outbox.go), [`pkg/events/dlq_consumer.go`](../../pkg/events/dlq_consumer.go), [`pkg/events/rabbitmq.go`](../../pkg/events/rabbitmq.go)
 - Multi-tenancy: [`pkg/context/context.go`](../../pkg/context/context.go), [`pkg/database/postgres.go`](../../pkg/database/postgres.go), [`pkg/auth/middleware.go`](../../pkg/auth/middleware.go)
-- Auto-heal pattern (modelo): [`toca-deal/internal/service/signature_deal_sync.go`](../../toca-deal/internal/service/signature_deal_sync.go), [`toca-deal/internal/service/contract_service.go`](../../toca-deal/internal/service/contract_service.go)
-- Subscribers (modelo de propagação de tenant): [`toca-deal/internal/service/signature_subscribers.go`](../../toca-deal/internal/service/signature_subscribers.go)
+- Auto-heal pattern (modelo): [`toca-deal/internal/services/signature_deal_sync.go`](../../toca-deal/internal/services/signature_deal_sync.go), [`toca-deal/internal/services/contract_service.go`](../../toca-deal/internal/services/contract_service.go)
+- Subscribers (modelo de propagação de tenant): [`toca-deal/internal/services/signature_subscribers.go`](../../toca-deal/internal/services/signature_subscribers.go)
 - Migrations RLS: [`supabase/migrations/`](../../supabase/migrations/)
 - Doc de eventos pré-existente (revisão recomendada à luz desta auditoria): [`docs/architecture/integracao-eventos.md`](./integracao-eventos.md)

@@ -31,6 +31,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Enforce canonical toca-deal service tree
+        if: matrix.module == 'toca-deal'
+        run: |
+          test ! -d toca-deal/internal/service
+          ! grep -R --include='*.go' -E 'toca-deal/internal/service("|/)' toca-deal
+
       - uses: actions/setup-go@v5
         with:
           go-version-file: pkg/go.mod
@@ -47,8 +53,11 @@ jobs:
             go tool cover -func=cover.out | tail -20
             pct=$(go tool cover -func=cover.out | grep total: | awk '{print $3}' | tr -d '%')
             echo "::notice title=Coverage::Module ${{ matrix.module }} = ${pct}%"
-            echo "MODULE_COVERAGE=${pct}" >> $GITHUB_ENV
+            echo "MODULE_COVERAGE=${pct}" >> "$GITHUB_ENV"
           fi
+
+      - name: Enforce module coverage baseline
+        run: bash scripts/check-coverage-baseline.sh "${{ matrix.module }}" "$MODULE_COVERAGE"
 
       - name: Upload coverage
         uses: actions/upload-artifact@v4
@@ -86,6 +95,25 @@ jobs:
         working-directory: scripts/check-migrations-rls
         run: go run . -dir ../../supabase/migrations
 
+  documentation:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Check links, Mermaid, plan status and generated inventories
+        run: node scripts/docs/check-docs.mjs
+
+      - name: Validate Prometheus config and alert rules
+        run: |
+          docker run --rm --entrypoint /bin/promtool \
+            -v "$PWD/docs/observability/prometheus:/etc/prometheus:ro" \
+            prom/prometheus:v2.55.0 \
+            check config /etc/prometheus/prometheus.yml
+
   frontend:
     runs-on: ubuntu-latest
     defaults:
@@ -96,7 +124,7 @@ jobs:
 
       - uses: pnpm/action-setup@v4
         with:
-          version: 9
+          version: 10.15.0
 
       - uses: actions/setup-node@v4
         with:
@@ -114,7 +142,24 @@ jobs:
         run: pnpm test
 
       - name: Build
-        run: pnpm build
+        run: pnpm build:ci
+
+  ocr:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Compile Python sources
+        run: python -m compileall -q toca-ocr/app
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Validate OCR Dockerfile
+        run: docker buildx build --check --file toca-ocr/Dockerfile toca-ocr
 
   smoke:
     runs-on: ubuntu-latest

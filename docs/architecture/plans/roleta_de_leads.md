@@ -1,5 +1,7 @@
 # Especificação Técnica: Roleta de Leads, SLA e Escalação
 
+> **Status:** especificação histórica parcialmente implementada; confirme o estado canônico em `docs/TODO.md` e no código atual.
+
 ## 1. Visão Geral da Arquitetura
 
 O sistema de Roleta de Leads é responsável por distribuir leads de forma inteligente, automática e justa entre os corretores da imobiliária, respeitando regras de negócio (filtros), limites de capacidade e acordos de nível de serviço (SLA). 

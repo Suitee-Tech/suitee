@@ -68,6 +68,10 @@ func SetupRouter(cfg config.BaseConfig, pgDB *database.PostgresDB, eventBus even
 	propertyRepo := repository.NewPropertyPostgresRepository(pgDB)
 	leadRepo := repository.NewLeadPostgresRepository(pgDB)
 	dealService := service.NewDealService(dealRepo, propertyRepo, leadRepo, eventBus, storageService)
+	// Resolve the versioned, tenant-scoped approval gate from toca-auth. The
+	// client provides bounded cache/stale behavior and DealService retains the
+	// historical env/default threshold as an explicit availability fallback.
+	dealService.WithApprovalPolicyProvider(clients.NewAuthClient())
 	// crossRepo reads core.properties / crm.leads / core.partnerships so
 	// DealService.Create can authorize a co-brokering deal against a
 	// partner-shared resource (and publish partner.deal_initiated).

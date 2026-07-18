@@ -1,5 +1,7 @@
 # Análise técnica e plano priorizado — Suitee (Toca + Toka)
 
+> **Status:** análise histórica; o backlog canônico vigente está em `docs/TODO.md`.
+
 ## Context
 
 O Suitee é uma plataforma de gestão imobiliária em monorepo: microsserviços Go (gateway + toca-auth, toca-core, toca-crm, toca-deal, toca-financial, toca-comm, toca-ops, toca-calendar, toca-portal, toca-signature, toca-ai) + toca-mcp (experimental) + frontend React/Vite/TS em `toka/`. Infra: Supabase Auth/Postgres/Storage (opcional conforme ambiente), Redis, RabbitMQ, Prometheus/Loki/Grafana (MinIO pode existir em dev/local para compatibilidade S3 e imgproxy). Pacotes compartilhados em `pkg/` (12 subpacotes, todos ativos).
