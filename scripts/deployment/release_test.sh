@@ -61,6 +61,15 @@ fi
 [[ "$(<"$DEPLOY_STATE_DIR/current-sha")" == "$sha_a" ]]
 [[ "$(<"$DEPLOY_STATE_DIR/previous-sha")" == "$sha_b" ]]
 
-grep -q "${sha_a}|compose" "$DOCKER_CALL_LOG"
-grep -q "${sha_b}|compose" "$DOCKER_CALL_LOG"
+# O pipeline direto da Hostinger constroi as imagens na VPS e nao pode tentar
+# baixa-las de um registry indisponivel.
+: > "$DOCKER_CALL_LOG"
+DEPLOY_IMAGE_MODE=local "$script_dir/release.sh" deploy "$sha_c"
+if grep -q 'compose.* pull ' "$DOCKER_CALL_LOG"; then
+  printf 'release_test: modo local nao deveria executar pull\n' >&2
+  exit 1
+fi
+DEPLOY_IMAGE_MODE=local "$script_dir/release.sh" promote "$sha_c"
+
+grep -q "${sha_c}|compose" "$DOCKER_CALL_LOG"
 printf 'release_test: OK\n'

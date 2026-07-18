@@ -1,23 +1,23 @@
 # Runbook: deploy com falha e rollback
 
-> Sintoma: workflow de produção falha durante readiness/smoke, API ou frontend deixam de responder depois de uma release.
+> Sintoma: pipeline de beta/produção falha durante build, readiness ou smoke; API ou frontend deixam de responder depois de uma release.
 > Severidade: P0 quando há indisponibilidade ou corrupção funcional; P1 quando o rollback automático recuperou o serviço sem impacto relevante.
 
 ## Como o deploy funciona
 
-O job `deploy` de `.github/workflows/deploy-hostinger.yml` usa o GitHub Environment **`production`** e serializa execuções concorrentes. Cada serviço próprio é aplicado com a tag imutável `${{ github.sha }}`; `latest` continua sendo publicada, mas não é usada para selecionar a release em produção.
+O fluxo principal roda diretamente por SSH com `make deploy-beta` ou `make deploy-prod`. Cada serviço próprio recebe uma tag imutável derivada da SHA e é construído na VPS. O gerenciador mantém estado separado em `.deploy/beta/state` ou `.deploy/prod/state`; uma release pendente impede outro deploy concorrente no mesmo ambiente.
 
 O fluxo é:
 
 1. validar segredos, conectividade e migrations;
 2. registrar a SHA como `pending` e preservar a última SHA verificada;
-3. baixar/aplicar todas as imagens dessa SHA;
+3. construir na VPS e aplicar todas as imagens dessa SHA;
 4. aguardar containers em `running` e healthchecks em `healthy`;
 5. testar, externamente, gateway, core via gateway e frontend;
 6. promover a SHA para `current` somente após o smoke;
 7. em qualquer falha após o passo 2, reaplicar automaticamente a última SHA verificada e repetir o smoke.
 
-O estado fica em `~/toca/.deploy/`:
+O estado fica em `/root/toca-<ambiente>/.deploy/<ambiente>/state/`:
 
 | Arquivo | Significado |
 |---|---|
@@ -40,17 +40,17 @@ docker compose -f docker-compose.prod.yml ps
 docker compose -f docker-compose.prod.yml logs --tail=200
 ```
 
-No GitHub Actions, confirme qual etapa falhou:
+No log do pipeline SSH, confirme qual etapa falhou:
 
-- `Execute deployment on VPS`: preflight, pull, startup ou healthcheck;
-- `Smoke public production endpoints`: tráfego real via DNS/TLS/Traefik;
-- `Promote verified release`: persistência do estado da release;
-- `Roll back failed release`: GHCR, SHA anterior ausente ou stack antiga sem saúde;
-- `Verify automatic rollback`: rollback aplicado, mas serviço público ainda indisponível.
+- `build <serviço>`: compilação/imagem local;
+- `validando Compose` ou `aplicando release`: configuração, startup ou healthcheck;
+- `smoke`: tráfego real via DNS/TLS/Traefik;
+- `promote`: persistência do estado da release;
+- `rollback`: SHA anterior ausente ou stack antiga sem saúde.
 
 ## Rollback automático
 
-Se existir qualquer `pending-sha` não promovida (inclusive deixada por uma execução interrompida), o workflow executa:
+Se existir qualquer `pending-sha` não promovida, o pipeline tenta executar:
 
 ```bash
 bash scripts/deployment/release.sh rollback
