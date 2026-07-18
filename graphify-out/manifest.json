@@ -8995,8 +8995,8 @@
     "semantic_hash": ""
   },
   "docker-compose.prod.yml": {
-    "mtime": 1784350570.6696718,
-    "ast_hash": "b78cfa931d2e8ab69cc680e951d530af",
+    "mtime": 1784383420.8499572,
+    "ast_hash": "c251ae36478a2d16d9b14e62ccf99a11",
     "semantic_hash": ""
   },
   "docker-compose.test.yml": {
