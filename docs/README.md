@@ -21,8 +21,11 @@ Esta seção descreve como a plataforma foi desenhada, as escolhas tecnológicas
 - **[Microsserviços (Papéis e Relacionamentos)](./architecture/microservices.md)**: O que cada serviço faz, quais rotas expõe e como integra via HTTP e eventos.
 - **[Serviços (Docs por Serviço)](./architecture/services/README.md)**: Uma pasta por serviço com rotas, eventos e integrações.
 - **[Auditoria de Consistência e Confiabilidade Enterprise](./architecture/data-consistency-audit.md)**: Mapa de projeções cross-service, eventos, RLS e riscos priorizados (P0/P1/P2) para hardening.
+- **[Inventário gerado de rotas e eventos](./architecture/generated/routes-events.md)**: snapshot verificado automaticamente pelo CI a partir do código atual.
+- **[Contratos de integrações externas](./architecture/external-integration-contracts.md)**: providers, timeouts, circuit breakers, testes locais e lacunas de homologação.
 - **[Arquitetura de Storage e Banco de Dados](./architecture/storage.md)**: Postgres (local ou Supabase Postgres) com JSONB + RLS (quando aplicável) e armazenamento via provider (Supabase Storage opcional, MinIO em dev/local).
 - **[Permissões (RBAC)](./architecture/permissions.md)**: Como o catálogo de permissões e o middleware se conectam.
+- **[Política de aprovação de deals](../toca-deal/docs/approval-policy.md)**: contrato versionado por tenant, cache/fallback, APIs e eventos de auditoria.
 - **[Code Wiki (Glossário)](./architecture/code-wiki.md)**: Dicionário de termos técnicos e de negócio utilizados no código.
 - **[Plano de Refatoração Frontend](./architecture/frontend-refactoring-plan.md)**: Guias de padronização e estruturação do frontend.
 - **[Planos e Especificações](./architecture/plans/README.md)**: RFCs e planos de trabalho (podem não estar implementados).
@@ -37,6 +40,7 @@ Guias focados na infraestrutura de produção e implantação.
 - **[Deployment na Hostinger VPS](./deployment/hostinger.md)**: Passo a passo de como o sistema está hospedado atualmente e como fazer deploy de novas versões.
 - **[Otimização de Dockerfile](./deployment/dockerfile-optimization.md)**: Práticas adotadas para reduzir o tamanho e acelerar o build das imagens Docker.
 - **[Gestão Segura de Segredos (ENV e GitHub Secrets)](./deployment/secrets-management.md)**: Plano de ação, boas práticas locais, CI/CD e proteção de senhas no servidor.
+- **[Runbook de Deploy e Rollback](./operations/runbooks/deploy-rollback.md)**: Smoke pós-deploy, release imutável por SHA e recuperação automática/manual.
 
 ### 🔐 Supabase
 Documentos de referência para configuração de Auth/DB/Storage no Supabase.
@@ -51,6 +55,7 @@ Guias para o dia-a-dia de produção (acesso, troubleshooting, rotinas operacion
 - **[Acesso à Produção (SSH, túneis e observabilidade)](./operations/access-production.md)**: Como acessar serviços internos e ferramentas (Grafana, Prometheus, RabbitMQ, etc.).
 - **[SLOs / SLIs](./operations/slos.md)**: Compromissos formais de disponibilidade, latência e consistência por serviço.
 - **[Disaster Recovery (RTO / RPO)](./operations/dr.md)**: Estratégia de backup, restore, drill trimestral.
+- **[Evidência do drill local de DR](./operations/evidence/dr-drill-2026-Q3-local.md)**: dump/drop/restore isolado, fingerprint e RTO/RPO medidos.
 - **[On-Call Playbook](./operations/oncall.md)**: Rotação, severidades, mapa de alertas → runbook, comunicação.
 - **[Runbooks de incidente](./operations/runbooks/README.md)**: Outbox, DLQ, RabbitMQ down, drift de signers, deadlock, tenant breach, rotação de segredos, LGPD.
 - **[Postmortem Template](./operations/postmortem-template.md)**: Estrutura para incidentes que viram aprendizagem.
@@ -60,6 +65,7 @@ Instruções para quem vai colocar a mão no código.
 
 - **[Como Rodar Localmente](./development/run-local.md)**: Guia para preparar seu ambiente de desenvolvimento.
 - **[Testes e Validação](./development/testing.md)**: Padrões de testes unitários, integração e E2E adotados na plataforma.
+- **[Suítes Playwright e isolamento do CI](../toka/e2e/README.md)**: classificação entre jornadas determinísticas e full-stack, seed e política de artefatos.
 - **[Criando Novos Microsserviços](./development/creating-microservices.md)**: Um passo a passo para estender a arquitetura criando um novo domínio/serviço.
 
 ### 🏢 Domínio e Negócios

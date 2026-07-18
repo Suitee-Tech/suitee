@@ -68,7 +68,11 @@ async function mockAuthBoot(page: Page, options?: { companies?: any[] }) {
     await route.fulfill({
       status: 200,
       contentType: 'application/json',
-      body: JSON.stringify({ success: true, statusCode: 200, data: { last_company_id: null } }),
+      body: JSON.stringify({
+        success: true,
+        statusCode: 200,
+        data: { last_company_id: null, consent: { terms_version: '1.0' } },
+      }),
     });
   });
 }
@@ -224,7 +228,14 @@ test.describe('Home - Navegação direta para item', () => {
 
   // Helper que sobrescreve /appointments antes da navegação para /
   async function mockTodayAppointment(page: Page, apt: { id: string; title: string }) {
-    const today = new Date().toISOString().split('T')[0];
+    // Dashboard compara com a data local. `toISOString()` vira o dia seguinte
+    // depois das 21h no fuso de São Paulo e tornava este cenário dependente do horário.
+    const now = new Date();
+    const today = [
+      now.getFullYear(),
+      String(now.getMonth() + 1).padStart(2, '0'),
+      String(now.getDate()).padStart(2, '0'),
+    ].join('-');
     await page.route(/\/api\/v1\/appointments\b.*/, async (route) => {
       await route.fulfill({
         status: 200,

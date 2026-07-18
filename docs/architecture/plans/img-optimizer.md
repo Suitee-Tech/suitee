@@ -1,5 +1,7 @@
 # Plano: Otimização de Imagens com imgproxy + MinIO
 
+> **Status:** referência histórica parcialmente implementada; confirme o estado canônico em `docs/TODO.md` e no código atual.
+
 ## Contexto
 
 A plataforma Toca (Suitee) não tem nenhuma otimização de imagens hoje: arquivos são armazenados no MinIO no tamanho e formato originais, servidos com `<img>` tags simples sem lazy loading, sem WebP, sem redimensionamento. O objetivo é adicionar processamento on-the-fly via **imgproxy** — servindo imagens WebP com tamanho certo para cada contexto — além de otimizar os assets estáticos do bundle Vite. Nenhuma alteração no backend Go é necessária.

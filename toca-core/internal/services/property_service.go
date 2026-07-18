@@ -7,6 +7,8 @@ import (
 	"log"
 	"time"
 
+	"github.com/oginoino/toca-core/internal/addressverification"
+	"github.com/oginoino/toca-core/internal/domain/core/address"
 	"github.com/oginoino/toca-core/internal/domain/core/property"
 	repository "github.com/oginoino/toca-core/internal/repositories"
 	appCtx "github.com/oginoino/toca/pkg/context"
@@ -47,12 +49,23 @@ type PropertyService interface {
 	// for downstream projections (toca-deal contract titles, toca-portal
 	// listings, etc.). Nil bus = no-op, preserving the previous behaviour.
 	SetEventBus(bus events.EventBus)
+
+	// SetAddressProcessor wires normalization and provider verification before
+	// Create/Update persistence. Nil falls back to deterministic normalization.
+	SetAddressProcessor(processor AddressProcessor)
+}
+
+// AddressProcessor keeps PropertyService independent from a concrete postal
+// provider. addressverification.Processor is the production implementation.
+type AddressProcessor interface {
+	Process(ctx context.Context, value *address.Address) error
 }
 
 type propertyService struct {
-	repo      repository.PropertyRepository
-	crossRepo repository.CrossTenantRepository
-	eventBus  events.EventBus
+	repo             repository.PropertyRepository
+	crossRepo        repository.CrossTenantRepository
+	eventBus         events.EventBus
+	addressProcessor AddressProcessor
 }
 
 func NewPropertyService(repo repository.PropertyRepository) PropertyService {
@@ -78,6 +91,27 @@ func NewPropertyServiceWithCrossRepo(repo repository.PropertyRepository, crossRe
 // variant) so existing call sites continue to compile.
 func (s *propertyService) SetEventBus(bus events.EventBus) {
 	s.eventBus = bus
+}
+
+func (s *propertyService) SetAddressProcessor(processor AddressProcessor) {
+	s.addressProcessor = processor
+}
+
+func (s *propertyService) processAddress(ctx context.Context, value *address.Address) error {
+	if s.addressProcessor != nil {
+		return s.addressProcessor.Process(ctx, value)
+	}
+	// Constructor compatibility for tests/secondary entrypoints: even without
+	// provider wiring, incoming values are never persisted unnormalized or with
+	// a client-forged verification flag.
+	if err := addressverification.Normalize(value); err != nil {
+		return err
+	}
+	value.IsVerified = false
+	if err := value.Validate(); err != nil {
+		return fmt.Errorf("%w: %v", addressverification.ErrInvalidAddress, err)
+	}
+	return nil
 }
 
 // validateBrokerInTenant returns nil when `crossRepo` says the broker exists
@@ -121,6 +155,9 @@ func (s *propertyService) Create(ctx context.Context, p *property.Property) erro
 		}
 	}
 	p.TenantID = tenantID
+	if err := s.processAddress(ctx, &p.Address); err != nil {
+		return fmt.Errorf("processing property address: %w", err)
+	}
 
 	// An exclusive capture is never shareable in the partnership portfolio —
 	// reject the inconsistent payload with a clear error.
@@ -175,6 +212,9 @@ func (s *propertyService) Update(ctx context.Context, p *property.Property) erro
 	// Ensure we are updating a property that belongs to this tenant
 	// Also ensure p.TenantID matches context to prevent moving property to another tenant
 	p.TenantID = tenantID
+	if err := s.processAddress(ctx, &p.Address); err != nil {
+		return fmt.Errorf("processing property address: %w", err)
+	}
 
 	// An exclusive capture is never shareable in the partnership portfolio.
 	if err := validateSharingConsistency(p); err != nil {

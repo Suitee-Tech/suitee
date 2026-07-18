@@ -20,6 +20,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Validate deployment tooling
+        run: |
+          bash -n scripts/deployment/release.sh scripts/deployment/smoke-production.sh scripts/deployment/release_test.sh
+          bash scripts/deployment/release_test.sh
+          docker compose -f docker-compose.prod.yml config --no-interpolate --quiet
+
       - uses: actions/setup-go@v5
         with:
           go-version-file: pkg/go.mod
@@ -93,6 +99,7 @@ jobs:
           - toca-portal
           - toca-mcp
           - toca-ai
+          - toca-ocr
           - toca-signature
           - frontend
     steps:
@@ -106,7 +113,7 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Lowercase image name
-        run: echo "IMAGE_NAME=${GITHUB_REPOSITORY,,}" >> ${GITHUB_ENV}
+        run: echo "IMAGE_NAME=${GITHUB_REPOSITORY,,}" >> "$GITHUB_ENV"
 
       # GHCR ocasionalmente devolve 502 no push. docker/build-push-action não
       # tem retry nativo (input `retry:` não existe), então fazemos a primeira
@@ -114,7 +121,7 @@ jobs:
       # outcome. Buildx cacheia as layers, então o "rebuild" no retry é só re-push.
       - name: Build and Push (Backend Services)
         id: backend_push
-        if: matrix.service != 'frontend'
+        if: matrix.service != 'frontend' && matrix.service != 'toca-ocr'
         uses: docker/build-push-action@v5
         with:
           context: .
@@ -126,11 +133,11 @@ jobs:
         continue-on-error: true
 
       - name: Wait before backend retry
-        if: matrix.service != 'frontend' && steps.backend_push.outcome == 'failure'
+        if: matrix.service != 'frontend' && matrix.service != 'toca-ocr' && steps.backend_push.outcome == 'failure'
         run: sleep 30
 
       - name: Retry Build and Push (Backend Services)
-        if: matrix.service != 'frontend' && steps.backend_push.outcome == 'failure'
+        if: matrix.service != 'frontend' && matrix.service != 'toca-ocr' && steps.backend_push.outcome == 'failure'
         uses: docker/build-push-action@v5
         with:
           context: .
@@ -139,6 +146,36 @@ jobs:
           tags: |
             ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}/${{ matrix.service == 'gateway' && 'toca-gateway' || matrix.service }}:latest
             ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}/${{ matrix.service == 'gateway' && 'toca-gateway' || matrix.service }}:${{ github.sha }}
+
+      # OCR uses its own Python build context; the Go services use the monorepo
+      # root because their Dockerfiles also copy the shared pkg module.
+      - name: Build and Push (OCR)
+        id: ocr_push
+        if: matrix.service == 'toca-ocr'
+        uses: docker/build-push-action@v5
+        with:
+          context: ./toca-ocr
+          file: ./toca-ocr/Dockerfile
+          push: true
+          tags: |
+            ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}/toca-ocr:latest
+            ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}/toca-ocr:${{ github.sha }}
+        continue-on-error: true
+
+      - name: Wait before OCR retry
+        if: matrix.service == 'toca-ocr' && steps.ocr_push.outcome == 'failure'
+        run: sleep 30
+
+      - name: Retry Build and Push (OCR)
+        if: matrix.service == 'toca-ocr' && steps.ocr_push.outcome == 'failure'
+        uses: docker/build-push-action@v5
+        with:
+          context: ./toca-ocr
+          file: ./toca-ocr/Dockerfile
+          push: true
+          tags: |
+            ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}/toca-ocr:latest
+            ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}/toca-ocr:${{ github.sha }}
 
       - name: Build and Push (Frontend)
         id: frontend_push
@@ -182,25 +219,35 @@ jobs:
   deploy:
     needs: build-and-push
     runs-on: ubuntu-latest
-    environment: staging
+    # Reserva tempo para o rollback mesmo se pull/readiness da release nova
+    # consumirem todo o command_timeout do SSH.
+    timeout-minutes: 75
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false
+    environment:
+      name: production
+      url: https://app.suitee.com.br
     steps:
       - uses: actions/checkout@v4
 
-      - name: Copy docker-compose.prod.yml to VPS
-        uses: appleboy/scp-action@master
+      - name: Copy release artifacts to VPS
+        uses: appleboy/scp-action@ff85246acaad7bdce478db94a363cd2bf7c90345 # v1.0.0
         with:
           host: ${{ secrets.VPS_HOST }}
           username: ${{ secrets.VPS_USERNAME }}
           key: ${{ secrets.VPS_SSH_PRIVATE_KEY }}
-          source: "docker-compose.prod.yml"
+          source: "docker-compose.prod.yml,scripts/deployment/release.sh,scripts/deployment/smoke-production.sh,docs/observability,supabase/migrations"
           target: "~/toca"
 
       - name: Execute deployment on VPS
-        uses: appleboy/ssh-action@master
+        id: deploy_release
+        uses: appleboy/ssh-action@0ff4204d59e8e51228ff73bce53f80d53301dee2 # v1.2.5
         with:
           host: ${{ secrets.VPS_HOST }}
           username: ${{ secrets.VPS_USERNAME }}
           key: ${{ secrets.VPS_SSH_PRIVATE_KEY }}
+          command_timeout: 30m
           script: |
             cd ~/toca
             
@@ -219,9 +266,14 @@ jobs:
             # Garante permissão restrita idempotentemente
             chmod 600 ~/toca/.env
             chown root:root ~/toca/.env
+
+            if ! command -v bash >/dev/null 2>&1; then
+              echo "ERRO: bash nao esta instalado na VPS (Alpine: apk add bash)."
+              exit 1
+            fi
             
             # Valida que chaves obrigatórias existem (sem imprimir valores)
-            for key in JWT_SECRET INTERNAL_API_KEY CORS_ALLOWED_ORIGINS RABBITMQ_DEFAULT_PASS SUPABASE_URL SUPABASE_ANON_KEY SUPABASE_SERVICE_ROLE_KEY SUPABASE_DB_URL DATABASE_URI_SERVICE GRAFANA_ADMIN_PASSWORD GRAFANA_BASIC_AUTH_USERS GRAFANA_ALLOWED_IPS GATEWAY_METRICS_BASIC_AUTH_USERS GATEWAY_METRICS_ALLOWED_IPS ACME_EMAIL CLICKSIGN_ACCESS_TOKEN CLICKSIGN_WEBHOOK_SECRET; do
+            for key in JWT_SECRET INTERNAL_API_KEY CORS_ALLOWED_ORIGINS RABBITMQ_DEFAULT_PASS SUPABASE_URL SUPABASE_ANON_KEY SUPABASE_SERVICE_ROLE_KEY SUPABASE_DB_URL DATABASE_URI_SERVICE GRAFANA_ADMIN_PASSWORD GRAFANA_BASIC_AUTH_USERS GRAFANA_ALLOWED_IPS GATEWAY_METRICS_BASIC_AUTH_USERS GATEWAY_METRICS_ALLOWED_IPS ACME_EMAIL CLICKSIGN_ACCESS_TOKEN CLICKSIGN_WEBHOOK_SECRET DEEPSEEK_API_KEY; do
               if ! grep -q "^$key=" ~/toca/.env; then
                 echo "ERRO: chave obrigatória '$key' ausente em ~/toca/.env"
                 exit 1
@@ -289,30 +341,53 @@ jobs:
               exit 1
             fi
 
-            # Pull latest images and restart containers
-            docker compose -f docker-compose.prod.yml pull
-            docker compose -f docker-compose.prod.yml up -d --remove-orphans
-            
-            docker compose -f docker-compose.prod.yml ps --format "table {{.Name}}\t{{.Status}}"
-           
-            for i in $(seq 1 30); do
-              if docker compose -f docker-compose.prod.yml ps --format "{{.Name}} {{.Status}}" | grep -E "(Exited|Restarting|unhealthy|Dead)"; then
-                sleep 2
-                continue
-              fi
-              break
-            done
+            # Aplica exatamente as imagens imutaveis desta execucao. A release
+            # permanece pendente ate os endpoints publicos passarem no smoke.
+            chmod 700 scripts/deployment/release.sh
+            bash scripts/deployment/release.sh deploy "${{ github.sha }}"
 
-            if docker compose -f docker-compose.prod.yml ps --format "{{.Name}} {{.Status}}" | grep -E "(Exited|Restarting|unhealthy|Dead)"; then
-              echo "ERRO: um ou mais serviços não subiram corretamente."
-              docker compose -f docker-compose.prod.yml logs --tail=200
-              exit 1
+      - name: Smoke public production endpoints
+        id: production_smoke
+        env:
+          SMOKE_API_URL: https://api.suitee.com.br
+          SMOKE_FRONTEND_URL: https://app.suitee.com.br
+        run: bash scripts/deployment/smoke-production.sh
+
+      - name: Promote verified release
+        id: promote_release
+        uses: appleboy/ssh-action@0ff4204d59e8e51228ff73bce53f80d53301dee2 # v1.2.5
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USERNAME }}
+          key: ${{ secrets.VPS_SSH_PRIVATE_KEY }}
+          command_timeout: 5m
+          script: |
+            cd ~/toca
+            bash scripts/deployment/release.sh promote "${{ github.sha }}"
+
+      - name: Roll back failed release
+        id: rollback_release
+        if: ${{ failure() }}
+        uses: appleboy/ssh-action@0ff4204d59e8e51228ff73bce53f80d53301dee2 # v1.2.5
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USERNAME }}
+          key: ${{ secrets.VPS_SSH_PRIVATE_KEY }}
+          command_timeout: 20m
+          script: |
+            cd ~/toca
+            pending_sha="$(cat .deploy/pending-sha 2>/dev/null || true)"
+            if [ -z "$pending_sha" ]; then
+              echo "Nenhuma release pendente; rollback automatico nao e necessario."
+              exit 0
             fi
-            
-            if docker compose -f docker-compose.prod.yml logs --tail=50 2>&1 | grep -Ei "(panic|fatal|required)"; then
-              echo "ERRO: padrões críticos detectados nos logs."
-              exit 1
-            fi
-            
-            # Clean up old unused images
-            docker image prune -af
+            echo "Revertendo release pendente $pending_sha para a ultima SHA verificada."
+            export GITHUB_REPOSITORY="$(echo "${{ github.repository }}" | tr '[:upper:]' '[:lower:]')"
+            bash scripts/deployment/release.sh rollback
+
+      - name: Verify automatic rollback
+        if: ${{ always() && steps.rollback_release.outcome == 'success' }}
+        env:
+          SMOKE_API_URL: https://api.suitee.com.br
+          SMOKE_FRONTEND_URL: https://app.suitee.com.br
+        run: bash scripts/deployment/smoke-production.sh

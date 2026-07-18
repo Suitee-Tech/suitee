@@ -1,6 +1,7 @@
 package config
 
 import (
+	"fmt"
 	"os"
 	"strconv"
 	"strings"
@@ -89,10 +90,10 @@ func LoadBaseConfig() BaseConfig {
 		dbURI = GetEnv("SUPABASE_DB_URL", "postgresql://postgres:postgres@localhost:5432/toca?sslmode=disable")
 	}
 
-	serviceURI, _ := os.LookupEnv("DATABASE_URI_SERVICE")
-	serviceURI = strings.TrimSpace(serviceURI)
-	if serviceURI == "" {
-		serviceURI = dbURI
+	serviceURI, err := resolveServiceURI(appEnv, appMode, dbURI, os.Getenv("DATABASE_URI_SERVICE"))
+	if err != nil {
+		logger.Error("invalid database configuration", "reason", err.Error())
+		os.Exit(1)
 	}
 
 	corsAllowedOrigins := splitAndTrim(GetEnv("CORS_ALLOWED_ORIGINS", "*"))
@@ -162,6 +163,23 @@ func LoadBaseConfig() BaseConfig {
 			PortalURL:    GetEnv("PORTAL_URL", ""),
 		},
 	}
+}
+
+func resolveServiceURI(appEnv, appMode, dbURI, configured string) (string, error) {
+	serviceURI := strings.TrimSpace(configured)
+	if serviceURI == "" {
+		if isRelease(appEnv, appMode) {
+			return "", fmt.Errorf("DATABASE_URI_SERVICE is required in release environments")
+		}
+		// Local/test environments commonly use a superuser without RLS and may
+		// intentionally share the pool. Production must always provide an
+		// explicit service-role connection.
+		return dbURI, nil
+	}
+	if isRelease(appEnv, appMode) && serviceURI == dbURI {
+		return "", fmt.Errorf("DATABASE_URI_SERVICE must differ from DATABASE_URI in release environments")
+	}
+	return serviceURI, nil
 }
 
 func isRelease(appEnv, appMode string) bool {

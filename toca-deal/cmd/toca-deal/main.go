@@ -13,6 +13,7 @@ import (
 	"github.com/oginoino/toca/pkg/tracing"
 
 	"github.com/oginoino/toca/pkg/audit"
+	"github.com/oginoino/toca/pkg/clients"
 	"github.com/oginoino/toca/pkg/config"
 	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/pkg/events"
@@ -186,6 +187,18 @@ func main() {
 				log.Printf("Failed to subscribe to signature.envelope_finished[persist_signed_pdf]: %v", err)
 			} else {
 				log.Println("Subscribed to signature.envelope_finished[persist_signed_pdf]")
+			}
+		}
+
+		// User uploads publish document.uploaded. This dedicated queue runs the
+		// internal toca-ai -> toca-ocr extraction pipeline without blocking the
+		// upload request or the signature consumers.
+		if services.Document != nil && services.Deal != nil {
+			extractionHandler := service.NewDocumentExtractionHandler(services.Document, services.Deal, clients.NewAIClient())
+			if err := rb.SubscribeWithQueue("toca-deal.document.uploaded.extract", "document.uploaded", extractionHandler); err != nil {
+				log.Printf("Failed to subscribe to document.uploaded[extract]: %v", err)
+			} else {
+				log.Println("Subscribed to document.uploaded[extract]")
 			}
 		}
 

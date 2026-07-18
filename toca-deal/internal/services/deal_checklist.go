@@ -1,0 +1,305 @@
+package services
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/oginoino/toca/pkg/audit"
+	"github.com/oginoino/toca/toca-deal/internal/domain/deal"
+)
+
+// Broker split and checklist mutations are operational subdomains of a deal
+// and are kept out of its creation/query lifecycle.
+
+// AddBrokerParticipation adds a broker with a role to a deal (idempotent by broker+role).
+func (s *DealService) AddBrokerParticipation(ctx context.Context, tenantID, dealID, scopeBrokerID, brokerID string, role deal.BrokerParticipationRole, commission, percentage float64) (*deal.Deal, error) {
+	d, err := s.getDealByScope(ctx, tenantID, dealID, scopeBrokerID)
+	if err != nil {
+		return nil, err
+	}
+	d.AddBrokerParticipation(brokerID, role, commission, percentage)
+	if err := s.repo.Update(ctx, d); err != nil {
+		return nil, err
+	}
+	return d, nil
+}
+
+// ErrInvalidSplitSum indica que a soma dos percentuais informados não fecha
+// em 100% (tolerância de ±0.01 absorve arredondamento). Mapeada para HTTP
+// 422 no handler. Issue #420 — quando admin/gestor ajusta a distribuição
+// 40/60 (ou 30/20/50, etc.) o backend valida antes de persistir para o
+// frontend nunca conseguir gravar um split inconsistente.
+var ErrInvalidSplitSum = errors.New("broker_participations percentages must sum to 100% (±0.01)")
+
+// ErrSplitLockedAfterSigned indica que o contrato relacionado já foi
+// assinado e a distribuição de comissão está congelada. Issue #420 — o
+// frontend mostra a trava como badge, mas o backend é a fonte de verdade
+// porque o evento contract.signed já gerou Commission entities baseadas no
+// split anterior (alterar depois descasaria UI da realidade financeira).
+var ErrSplitLockedAfterSigned = errors.New("broker_participations are locked because the contract is SIGNED")
+
+// SetBrokerParticipations replaces the entire BrokerParticipations array on
+// a deal in one atomic update. Issue #420 — used by the admin/gestor UI
+// when ajustando a distribuição de comissão (captador / visitador /
+// fechamento) antes da assinatura.
+//
+// Validações:
+//   - len(participations) ≥ 1 (não dá pra zerar quem recebe comissão)
+//   - Soma de percentages == 100% (±0.01) — protege contra UI bug ou
+//     payload manual quebrado
+//   - Status do deal não pode estar em CONTRACT já assinado — ver
+//     d.IsBrokerSplitLocked(). Backend é a fonte de verdade porque o
+//     evento contract.signed já consumiu o split anterior.
+//
+// O caller passa scopeBrokerID quando a chamada vem de um corretor (a
+// permissão `deals:write` já foi validada no handler — aqui só fazemos
+// scope-by-broker para impedir corretor mexer em deal alheio). Para
+// admin/gestor passa string vazia e o getDealByScope retorna sem filtro.
+func (s *DealService) SetBrokerParticipations(ctx context.Context, tenantID, dealID, scopeBrokerID, actorID, actorEmail string, participations []deal.BrokerParticipation) (*deal.Deal, error) {
+	if len(participations) == 0 {
+		return nil, fmt.Errorf("%w: at least one participation is required", ErrInvalidSplitSum)
+	}
+	// Sum check com tolerância para arredondamento. 0.01 = 1 centésimo
+	// de percentual — folga suficiente pra somar 33.33 + 33.33 + 33.34
+	// sem disparar erro, mas tight o bastante pra pegar UI bug que envia
+	// 50 + 49 = 99.
+	var sum float64
+	for _, p := range participations {
+		if p.BrokerID == "" {
+			return nil, fmt.Errorf("%w: broker_id is required for every participation", ErrInvalidSplitSum)
+		}
+		if p.Percentage < 0 || p.Percentage > 100 {
+			return nil, fmt.Errorf("%w: percentage must be between 0 and 100 (got %.2f for broker %s)", ErrInvalidSplitSum, p.Percentage, p.BrokerID)
+		}
+		sum += p.Percentage
+	}
+	if sum < 100-0.01 || sum > 100+0.01 {
+		return nil, fmt.Errorf("%w: got %.2f", ErrInvalidSplitSum, sum)
+	}
+
+	d, err := s.getDealByScope(ctx, tenantID, dealID, scopeBrokerID)
+	if err != nil {
+		return nil, err
+	}
+	// Trava após assinatura — pos-signed o split já gerou Commission
+	// entities em toca-financial (via contract.signed handler #414). Mexer
+	// aqui desincronizaria UI (mostra novo split) da realidade financeira
+	// (Commission entities têm o split antigo). Solução correta seria
+	// emitir um evento de "split adjusted" + recriar Commissions, fora
+	// de escopo desta primeira rodada.
+	if d.IsBrokerSplitLocked() {
+		return nil, ErrSplitLockedAfterSigned
+	}
+
+	beforeSnapshot := audit.Snapshot(d.BrokerParticipations)
+	d.BrokerParticipations = append([]deal.BrokerParticipation{}, participations...) // defensive copy
+	d.UpdatedAt = time.Now()
+	d.AddHistory(d.Status, actorID, "Broker participations updated")
+
+	if err := s.repo.Update(ctx, d); err != nil {
+		return nil, err
+	}
+
+	audit.Record(ctx, audit.Entry{
+		Action:     "deal.broker_participations.updated",
+		EntityType: "Deal",
+		EntityID:   d.ID,
+		Before:     map[string]any{"broker_participations": beforeSnapshot},
+		After:      map[string]any{"broker_participations": audit.Snapshot(d.BrokerParticipations)},
+		Metadata: map[string]any{
+			"actor_id":    actorID,
+			"actor_email": actorEmail,
+			"tenant_id":   tenantID,
+			"deal_id":     d.ID,
+			"sum":         sum,
+		},
+	})
+
+	return d, nil
+}
+
+// ── Checklist operations ──
+
+func (s *DealService) InitDealChecklist(ctx context.Context, tenantID, dealID, brokerID string, items []deal.ChecklistItem, userID string) (*deal.Deal, error) {
+	d, err := s.getDealByScope(ctx, tenantID, dealID, brokerID)
+	if err != nil {
+		return nil, err
+	}
+	d.InitChecklist(items)
+	d.AddHistory(d.Status, userID, "Checklist initialized")
+	if err := s.repo.Update(ctx, d); err != nil {
+		return nil, err
+	}
+	return d, nil
+}
+
+func (s *DealService) AddChecklistItem(ctx context.Context, tenantID, dealID, brokerID, name string, category deal.ChecklistItemCategory, required bool, description, partyID, userID string) (*deal.Deal, error) {
+	d, err := s.getDealByScope(ctx, tenantID, dealID, brokerID)
+	if err != nil {
+		return nil, err
+	}
+	d.AddChecklistItem(name, category, required, description)
+	if partyID != "" && len(d.Checklist) > 0 {
+		d.Checklist[len(d.Checklist)-1].PartyID = partyID
+	}
+	d.AddHistory(d.Status, userID, "Checklist item added: "+name)
+	if err := s.repo.Update(ctx, d); err != nil {
+		return nil, err
+	}
+	return d, nil
+}
+
+func (s *DealService) RemoveChecklistItem(ctx context.Context, tenantID, dealID, brokerID, itemID, userID string) (*deal.Deal, error) {
+	d, err := s.getDealByScope(ctx, tenantID, dealID, brokerID)
+	if err != nil {
+		return nil, err
+	}
+	d.RemoveChecklistItem(itemID)
+	d.AddHistory(d.Status, userID, "Checklist item removed")
+	if err := s.repo.Update(ctx, d); err != nil {
+		return nil, err
+	}
+	return d, nil
+}
+
+func (s *DealService) UpdateChecklistItemStatus(ctx context.Context, tenantID, dealID, brokerID, itemID string, status deal.ChecklistItemStatus, rejectionReason, userID string) (*deal.Deal, error) {
+	d, err := s.getDealByScope(ctx, tenantID, dealID, brokerID)
+	if err != nil {
+		return nil, err
+	}
+
+	// Capture the snapshot the audit row needs *before* mutating —
+	// d.UpdateChecklistItemStatus rewrites in place. Item name keeps
+	// the audit row readable months later when the operator has long
+	// forgotten the UUID.
+	var (
+		oldStatus deal.ChecklistItemStatus
+		itemName  string
+		isReq     bool
+	)
+	for _, it := range d.Checklist {
+		if it.ID == itemID {
+			oldStatus = it.Status
+			itemName = it.Name
+			isReq = it.Required
+			break
+		}
+	}
+
+	d.UpdateChecklistItemStatus(itemID, status, rejectionReason)
+	d.AddHistory(d.Status, userID, "Checklist item status updated to "+string(status))
+	if err := s.repo.Update(ctx, d); err != nil {
+		return nil, err
+	}
+
+	// One audit action per transition so dashboards can count approvals
+	// and rejections separately. The generic "checklist.status_changed"
+	// is the catch-all.
+	action := "checklist.status_changed"
+	switch status {
+	case deal.ChecklistApproved:
+		action = "checklist.approved"
+	case deal.ChecklistRejected:
+		action = "checklist.rejected"
+	case deal.ChecklistUploaded:
+		action = "checklist.uploaded"
+	}
+	audit.Record(ctx, audit.Entry{
+		Action:     action,
+		EntityType: "ChecklistItem",
+		EntityID:   itemID,
+		Before:     map[string]any{"status": string(oldStatus)},
+		After:      map[string]any{"status": string(status)},
+		Metadata: map[string]any{
+			"deal_id":          d.ID,
+			"item_name":        itemName,
+			"required":         isReq,
+			"rejection_reason": rejectionReason,
+		},
+	})
+
+	return d, nil
+}
+
+func (s *DealService) SolicitChecklistItem(ctx context.Context, tenantID, dealID, brokerID, itemID, partyID string, requestedFields []deal.ChecklistRequestedField, userID string) (*deal.Deal, error) {
+	d, err := s.getDealByScope(ctx, tenantID, dealID, brokerID)
+	if err != nil {
+		return nil, err
+	}
+
+	var itemName string
+	for _, it := range d.Checklist {
+		if it.ID == itemID {
+			itemName = it.Name
+			break
+		}
+	}
+
+	if requestedFields != nil && len(requestedFields) > 0 && partyID == "" {
+		return nil, errors.New("party_id is required when requesting fields")
+	}
+	d.SolicitChecklistItemScoped(itemID, partyID, requestedFields)
+	d.AddHistory(d.Status, userID, "Checklist item solicited")
+	if err := s.repo.Update(ctx, d); err != nil {
+		return nil, err
+	}
+
+	audit.Record(ctx, audit.Entry{
+		Action:     "checklist.solicited",
+		EntityType: "ChecklistItem",
+		EntityID:   itemID,
+		Metadata: map[string]any{
+			"deal_id":   d.ID,
+			"party_id":  partyID,
+			"item_name": itemName,
+		},
+	})
+
+	return d, nil
+}
+
+// GetDealChecklist returns checklist items for a deal (used by portal).
+func (s *DealService) GetDealChecklist(ctx context.Context, tenantID, dealID string) ([]deal.ChecklistItem, error) {
+	d, err := s.repo.GetByID(ctx, tenantID, dealID)
+	if err != nil {
+		return nil, err
+	}
+	s.populateChecklistURLs(ctx, d)
+	return d.Checklist, nil
+}
+
+// GetChecklistItemDownloadURL returns a presigned URL or public URL for a checklist item.
+func (s *DealService) GetChecklistItemDownloadURL(ctx context.Context, tenantID, dealID, brokerID, itemID string) (string, error) {
+	d, err := s.getDealByScope(ctx, tenantID, dealID, brokerID)
+	if err != nil {
+		return "", err
+	}
+
+	var item *deal.ChecklistItem
+	for i := range d.Checklist {
+		if d.Checklist[i].ID == itemID {
+			item = &d.Checklist[i]
+			break
+		}
+	}
+	if item == nil {
+		return "", errors.New("checklist item not found")
+	}
+
+	if item.StorageKey == "" && item.FileURL != "" {
+		// Fallback for older items that only have FileURL
+		return item.FileURL, nil
+	}
+
+	if item.StorageKey == "" {
+		return "", errors.New("no file uploaded for this item")
+	}
+
+	if s.storage == nil {
+		return "", errors.New("storage service not configured")
+	}
+
+	return s.storage.GetPresignedURL(ctx, "toca-documents", item.StorageKey, presignedURLTTL)
+}

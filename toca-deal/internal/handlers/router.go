@@ -28,6 +28,7 @@ import (
 type Services struct {
 	Contract *service.ContractService
 	Document *service.DocumentService
+	Deal     *service.DealService
 
 	// Repos exported so projection-refresh subscribers in main.go can
 	// query/Update directly without going through the service layer (they
@@ -66,6 +67,10 @@ func SetupRouter(cfg config.BaseConfig, pgDB *database.PostgresDB, eventBus even
 	propertyRepo := repository.NewPropertyPostgresRepository(pgDB)
 	leadRepo := repository.NewLeadPostgresRepository(pgDB)
 	dealService := service.NewDealService(dealRepo, propertyRepo, leadRepo, eventBus, storageService)
+	// Resolve the versioned, tenant-scoped approval gate from toca-auth. The
+	// client provides bounded cache/stale behavior and DealService retains the
+	// historical env/default threshold as an explicit availability fallback.
+	dealService.WithApprovalPolicyProvider(clients.NewAuthClient())
 	// crossRepo reads core.properties / crm.leads / core.partnerships so
 	// DealService.Create can authorize a co-brokering deal against a
 	// partner-shared resource (and publish partner.deal_initiated).
@@ -108,6 +113,9 @@ func SetupRouter(cfg config.BaseConfig, pgDB *database.PostgresDB, eventBus even
 	// preview shows an empty state during the (often seconds-long) race
 	// between envelope_finished and the storage upload finishing.
 	docService.SetContractLookup(contractService)
+	// User uploads publish document.uploaded for the dedicated OCR/AI
+	// subscriber wired by the production cmd/toca-deal entrypoint.
+	docService.SetEventBus(eventBus)
 	// Wire DocumentService into ContractHandler so GET
 	// /contracts/:id/signed-file can resolve the persisted PDF URL.
 	contractHandler.WithDocumentService(docService)
@@ -250,6 +258,7 @@ func SetupRouter(cfg config.BaseConfig, pgDB *database.PostgresDB, eventBus even
 		deals.PATCH("/:id/parties/:partyId/due-diligence", auth.RequirePermission(permissionProvider, "deals:write"), dealHandler.UpdatePartyDueDiligence)
 		deals.DELETE("/:id/parties/:partyId", auth.RequirePermission(permissionProvider, "deals:write"), dealHandler.RemoveParty)
 		deals.POST("/:id/parties/:partyId/set-primary", auth.RequirePermission(permissionProvider, "deals:write"), dealHandler.SetPrimaryParty)
+		deals.POST("/:id/parties/:partyId/apply-extraction", auth.RequirePermission(permissionProvider, "deals:write"), dealHandler.ApplyExtraction)
 
 		// Contracts within Deals context
 		deals.GET("/:id/contracts", auth.RequirePermission(permissionProvider, "contracts:read"), contractHandler.ListByDeal)
@@ -319,6 +328,8 @@ func SetupRouter(cfg config.BaseConfig, pgDB *database.PostgresDB, eventBus even
 		documents.POST("/:id/upload", auth.RequirePermission(permissionProvider, "documents:write"), docHandler.UploadToExisting)
 		documents.GET("/:id/download", auth.RequirePermission(permissionProvider, "documents:read"), docHandler.Download)
 		documents.GET("/:id/download-url", auth.RequirePermission(permissionProvider, "documents:read"), docHandler.GetDownloadURL)
+		documents.GET("/:id/extraction", auth.RequirePermission(permissionProvider, "documents:read"), docHandler.GetExtraction)
+		documents.POST("/:id/extract", auth.RequirePermission(permissionProvider, "documents:write"), docHandler.ReExtract)
 
 		// Versioning
 		documents.POST("/:id/versions", auth.RequirePermission(permissionProvider, "documents:write"), docHandler.CreateVersion)
@@ -336,6 +347,7 @@ func SetupRouter(cfg config.BaseConfig, pgDB *database.PostgresDB, eventBus even
 	return r, Services{
 		Contract:     contractService,
 		Document:     docService,
+		Deal:         dealService,
 		ContractRepo: contractRepo,
 		DealRepo:     dealRepo,
 	}

@@ -73,6 +73,7 @@ type WhatsAppBusinessClient struct {
 	apiVersion    string
 	baseURL       string // graph.facebook.com — separado para httptest override
 	httpClient    *http.Client
+	breaker       providerCircuitBreaker
 
 	// Retry policy para rate-limit (issue #443 follow-up). Quando o
 	// Meta devolve 429 ou code 130429, retry exponencial.
@@ -124,6 +125,13 @@ func NewWhatsAppBusinessClient(cfg WhatsAppConfig) (*WhatsAppBusinessClient, err
 	httpClient := cfg.HTTPClient
 	if httpClient == nil {
 		httpClient = &http.Client{Timeout: timeout}
+	} else if httpClient.Timeout <= 0 {
+		// Preserve the injected transport while guaranteeing that provider
+		// calls cannot wait forever. Clone instead of mutating the caller's
+		// shared client.
+		cloned := *httpClient
+		cloned.Timeout = timeout
+		httpClient = &cloned
 	}
 	retryAttempts := cfg.RetryMaxAttempts
 	if retryAttempts == 0 {
@@ -143,6 +151,7 @@ func NewWhatsAppBusinessClient(cfg WhatsAppConfig) (*WhatsAppBusinessClient, err
 		apiVersion:       apiVersion,
 		baseURL:          baseURL,
 		httpClient:       httpClient,
+		breaker:          newProviderCircuitBreaker("meta-whatsapp"),
 		retryMaxAttempts: retryAttempts,
 		retryBaseDelay:   retryBase,
 		sleepFn:          sleepFn,
@@ -176,9 +185,9 @@ func NewWhatsAppBusinessClientFromEnv() (*WhatsAppBusinessClient, error) {
 // WAMID é o ID universal da mensagem dentro do ecossistema Meta — useful
 // para correlacionar com o webhook de delivery/read status.
 type SendTextResult struct {
-	WAMID        string
-	RecipientWA  string // wa_id devolvido — pode diferir do `to` (ex.: número re-formatado)
-	StatusCode   int
+	WAMID       string
+	RecipientWA string // wa_id devolvido — pode diferir do `to` (ex.: número re-formatado)
+	StatusCode  int
 }
 
 // SendText envia uma mensagem de texto livre. Funciona APENAS dentro da
@@ -201,11 +210,13 @@ func (c *WhatsAppBusinessClient) SendText(ctx context.Context, to, body string) 
 		"to":                normalized,
 		"type":              "text",
 		"text": map[string]any{
-			"body":         body,
-			"preview_url":  detectLinkInBody(body), // habilita link preview se a body contém URL
+			"body":        body,
+			"preview_url": detectLinkInBody(body), // habilita link preview se a body contém URL
 		},
 	}
-	return c.postMessage(ctx, payload)
+	return executeProviderCall(c.breaker, isWhatsAppCircuitFailure, func() (*SendTextResult, error) {
+		return c.postMessage(ctx, payload)
+	})
 }
 
 // SendTemplate envia uma mensagem usando um template pré-aprovado pela
@@ -257,7 +268,15 @@ func (c *WhatsAppBusinessClient) SendTemplate(ctx context.Context, to, templateN
 		"type":              "template",
 		"template":          template,
 	}
-	return c.postMessage(ctx, payload)
+	return executeProviderCall(c.breaker, isWhatsAppCircuitFailure, func() (*SendTextResult, error) {
+		return c.postMessage(ctx, payload)
+	})
+}
+
+func isWhatsAppCircuitFailure(err error) bool {
+	// Invalid recipients/template parameters are scoped to one request. Token,
+	// rate-limit, network and upstream errors affect the provider integration.
+	return !errors.Is(err, ErrInvalidRecipient)
 }
 
 // ---------------------------------------------------------------------------

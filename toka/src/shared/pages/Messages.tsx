@@ -15,10 +15,6 @@ import {
   Lock,
   Hash,
   Users,
-  Building2,
-  Briefcase,
-  FileText,
-  Handshake,
   Reply,
   Pin,
   PinOff,
@@ -37,7 +33,6 @@ import {
   MessageSquare,
   Loader2,
   Shield,
-  UserCircle,
   LayoutTemplate,
   ActivitySquare,
   AlertTriangle,
@@ -70,269 +65,20 @@ import { DocumentViewerDialog } from "../components/DocumentViewerDialog";
 import { getMediaUrl } from "../media";
 import { Avatar, AvatarImage, AvatarFallback } from "../ui/avatar";
 import { Button } from "../ui/button";
-
-const CHANNEL_TYPE_META: Record<ChannelType, { icon: typeof Hash; label: string; color: string }> = {
-  direct: { icon: MessageSquare, label: "Direto", color: "text-status-info bg-status-info-soft" },
-  group: { icon: Users, label: "Grupo", color: "text-violet-600 bg-violet-50 dark:bg-violet-900/30 dark:text-violet-400" },
-  support: { icon: Shield, label: "Suporte", color: "text-status-critical bg-status-critical-soft" },
-  lead: { icon: UserCircle, label: "Lead", color: "text-status-warning bg-status-warning-soft" },
-  deal: { icon: Briefcase, label: "Negócio", color: "text-status-ok bg-status-ok-soft" },
-  property: { icon: Building2, label: "Imóvel", color: "text-sky-600 bg-sky-50 dark:bg-sky-900/30 dark:text-sky-400" },
-  contract: { icon: FileText, label: "Contrato", color: "text-primary-600 bg-primary-50 dark:bg-primary-900/30 dark:text-primary-400" },
-  team: { icon: Hash, label: "Equipe", color: "text-teal-600 bg-teal-50 dark:bg-teal-900/30 dark:text-teal-400" },
-  partner: { icon: Handshake, label: "Parceiro", color: "text-orange-600 bg-orange-50 dark:bg-orange-900/30 dark:text-orange-400" },
-};
-
-const EMOJI_CATEGORIES = [
-  { label: "Frequentes", emojis: ["👍", "❤️", "😂", "😮", "😢", "🙏", "🔥", "✅"] },
-  {
-    label: "Rostos",
-    emojis: [
-      "😀",
-      "😃",
-      "😄",
-      "😁",
-      "😆",
-      "😅",
-      "🤣",
-      "😂",
-      "🙂",
-      "😉",
-      "😊",
-      "😇",
-      "🥰",
-      "😍",
-      "🤩",
-      "😘",
-      "😗",
-      "😚",
-      "😋",
-      "😛",
-      "😜",
-      "🤪",
-      "😝",
-      "🤑",
-      "🤗",
-      "🤭",
-      "🤔",
-      "🤐",
-      "🤨",
-      "😐",
-      "😑",
-      "😶",
-      "😏",
-      "😒",
-      "🙄",
-      "😬",
-      "😮‍💨",
-      "🤥",
-      "😌",
-      "😔",
-      "😪",
-      "🤤",
-      "😴",
-      "😷",
-      "🤒",
-      "🤕",
-      "🤢",
-      "🤮",
-      "🤧",
-      "🥵",
-      "🥶",
-      "🥴",
-      "😵",
-      "🤯",
-      "😎",
-      "🥸",
-      "🤠",
-      "😤",
-      "😡",
-      "🤬",
-      "😈",
-    ],
-  },
-  {
-    label: "Gestos",
-    emojis: [
-      "👋",
-      "🤚",
-      "🖐️",
-      "✋",
-      "🖖",
-      "👌",
-      "🤌",
-      "🤏",
-      "✌️",
-      "🤞",
-      "🤟",
-      "🤘",
-      "🤙",
-      "👈",
-      "👉",
-      "👆",
-      "👇",
-      "☝️",
-      "👍",
-      "👎",
-      "✊",
-      "👊",
-      "🤛",
-      "🤜",
-      "👏",
-      "🙌",
-      "👐",
-      "🤲",
-      "🤝",
-      "🙏",
-      "💪",
-    ],
-  },
-  {
-    label: "Objetos",
-    emojis: [
-      "📎",
-      "📁",
-      "📂",
-      "📄",
-      "📃",
-      "📋",
-      "📌",
-      "📍",
-      "🔑",
-      "🏠",
-      "🏢",
-      "🏗️",
-      "💰",
-      "💵",
-      "💳",
-      "📊",
-      "📈",
-      "📉",
-      "📅",
-      "📆",
-      "🗓️",
-      "📞",
-      "📧",
-      "💻",
-      "🖨️",
-      "⚖️",
-      "🔒",
-      "🔓",
-    ],
-  },
-  {
-    label: "Símbolos",
-    emojis: [
-      "✅",
-      "❌",
-      "⚠️",
-      "🚫",
-      "❗",
-      "❓",
-      "💯",
-      "🔥",
-      "✨",
-      "⭐",
-      "🎉",
-      "🎊",
-      "🏆",
-      "🥇",
-      "💎",
-      "🔔",
-      "🔕",
-      "📢",
-      "💬",
-      "💭",
-      "🗨️",
-      "♻️",
-      "🆕",
-      "🆗",
-      "🔄",
-      "⏰",
-    ],
-  },
-];
-
-const QUICK_REACTIONS = ["👍", "❤️", "😂", "😮", "😢", "🔥"];
-
-function formatMessageTime(iso: string): string {
-  return new Date(iso).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
-}
-
-function formatChannelTime(iso: string): string {
-  const date = new Date(iso);
-  const now = new Date();
-  const diff = now.getTime() - date.getTime();
-  const days = Math.floor(diff / 86400000);
-  if (days === 0) return date.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
-  if (days === 1) return "Ontem";
-  if (days < 7) return date.toLocaleDateString("pt-BR", { weekday: "short" });
-  return date.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" });
-}
-
-function formatDateSeparator(iso: string): string {
-  const date = new Date(iso);
-  const now = new Date();
-  const diff = now.getTime() - date.getTime();
-  const days = Math.floor(diff / 86400000);
-  if (days === 0) return "Hoje";
-  if (days === 1) return "Ontem";
-  return date.toLocaleDateString("pt-BR", { day: "2-digit", month: "long", year: "numeric" });
-}
-
-function getInitials(name: string): string {
-  return name
-    .split(" ")
-    .map((w) => w[0])
-    .filter(Boolean)
-    .slice(0, 2)
-    .join("")
-    .toUpperCase();
-}
-
-function highlightText(text: string, highlight: string) {
-  if (!highlight.trim()) return <span>{text}</span>;
-  const regex = new RegExp(`(${highlight})`, "gi");
-  const parts = text.split(regex);
-  return (
-    <span>
-      {parts.map((part, i) =>
-        regex.test(part) ? (
-          <mark key={i} className="bg-yellow-200 dark:bg-yellow-800/50 text-foreground dark:text-yellow-100 rounded px-0.5">
-            {part}
-          </mark>
-        ) : (
-          <span key={i}>{part}</span>
-        ),
-      )}
-    </span>
-  );
-}
-
-function formatFileSize(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1048576) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / 1048576).toFixed(1)} MB`;
-}
-
-const AVATAR_COLORS = [
-  "bg-primary-500",
-  "bg-status-ok",
-  "bg-status-warning",
-  "bg-status-critical",
-  "bg-sky-500",
-  "bg-violet-500",
-  "bg-teal-500",
-  "bg-orange-500",
-  "bg-pink-500",
-  "bg-cyan-500",
-];
-
-function avatarColor(id: string): string {
-  let hash = 0;
-  for (let i = 0; i < id.length; i++) hash = id.charCodeAt(i) + ((hash << 5) - hash);
-  return AVATAR_COLORS[Math.abs(hash) % AVATAR_COLORS.length];
-}
+import {
+  CHANNEL_TYPE_META,
+  EMOJI_CATEGORIES,
+  QUICK_REACTIONS,
+  avatarColor,
+  formatChannelTime,
+  formatDateSeparator,
+  formatFileSize,
+  formatMessageTime,
+  getInitials,
+  highlightText,
+} from "./Messages/presentation";
+import { ChannelSidebar } from "./Messages/ChannelSidebar";
+import { MetricsPanel, SearchResultsPanel } from "./Messages/StatusPanels";
 
 export function Messages() {
   const { user } = useAuth();
@@ -1303,415 +1049,54 @@ export function Messages() {
 
   return (
     <div className="flex h-full bg-card overflow-hidden relative">
-      <div
-        className={clsx(
-          "w-full md:w-80 lg:w-[340px] flex-shrink-0 border-r border-border flex-col h-full bg-card transition-all",
-          activeChannelId || showMetrics || (hasSearched && messageSearch.trim()) ? "hidden md:flex" : "flex",
-        )}
-      >
-        <div className="flex-none px-4 pt-5 pb-3">
-          <div className="flex justify-between items-center mb-4">
-            <div className="flex items-center gap-2">
-              <h1 className="text-xl font-bold text-foreground dark:text-white">Mensagens</h1>
-              {totalUnread > 0 && (
-                <span className="px-2 py-0.5 bg-primary-600 text-white text-[10px] font-bold rounded-full min-w-[20px] text-center">
-                  {totalUnread > 99 ? "99+" : totalUnread}
-                </span>
-              )}
-            </div>
-            <div className="flex items-center gap-1">
-              <Button variant={showMetrics ? "default" : "secondary"} size="icon" onClick={() => setShowMetrics(!showMetrics)} className="size-9" title="Métricas (Admin)">
-                <ActivitySquare className="w-4 h-4" />
-              </Button>
-              <Button variant={isCreating ? "default" : "secondary"} size="icon" onClick={() => setIsCreating(!isCreating)} className="size-9" title="Novo Canal">
-                <Plus className="w-4 h-4" />
-              </Button>
-            </div>
-          </div>
-
-          <div className="flex flex-col gap-2 mb-3">
-            <div className="relative">
-              <Search className="w-4 h-4 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2" />
-              <input
-                type="text"
-                placeholder="Buscar conversas..."
-                value={channelSearch}
-                onChange={(e) => setChannelSearch(e.target.value)}
-                className="w-full pl-9 pr-4 py-2 bg-muted border-0 rounded-xl text-sm text-foreground placeholder:text-muted-foreground focus:ring-2 focus:ring-primary-500 outline-none transition-all"
-              />
-            </div>
-            <div className="relative">
-              <Search className="w-4 h-4 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2" />
-              <input
-                type="text"
-                placeholder="Buscar em todas mensagens..."
-                value={messageSearch}
-                onChange={(e) => setMessageSearch(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") {
-                    handleSearchMessages(messageSearch);
-                  }
-                }}
-                className="w-full pl-9 pr-8 py-2 bg-muted border-0 rounded-xl text-sm text-foreground placeholder:text-muted-foreground focus:ring-2 focus:ring-primary-500 outline-none transition-all"
-              />
-              {isSearchingMessages ? (
-                <Loader2 className="w-4 h-4 absolute right-3 top-1/2 -translate-y-1/2 text-primary-500 animate-spin" />
-              ) : messageSearch ? (
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  onClick={() => {
-                    setMessageSearch("");
-                    setSearchResults([]);
-                    setHasSearched(false);
-                  }}
-                  className="absolute right-2 top-1/2 -translate-y-1/2 size-7 text-muted-foreground"
-                >
-                  <X className="w-4 h-4" />
-                </Button>
-              ) : null}
-            </div>
-            {hasSearched && !isSearchingMessages && messageSearch.trim() && (
-              <div className="text-xs text-muted-foreground pl-1 mt-1 flex justify-between items-center">
-                <span>{searchResults.length} resultados encontrados</span>
-              </div>
-            )}
-          </div>
-
-          <div className="flex gap-1.5 overflow-x-auto pb-1 scrollbar-hide">
-            {[
-              { key: "all" as const, label: "Todos" },
-              ...Object.entries(CHANNEL_TYPE_META)
-                .filter(([key]) => channelTypeCounts[key as string] > 0)
-                .map(([key, meta]) => ({ key: key as ChannelType, label: meta.label })),
-              ...(channelTypeCounts["archived"] > 0 ? [{ key: "archived" as const, label: "Arquivados" }] : []),
-            ].map(({ key, label }) => (
-              <button
-                key={key}
-                onClick={() => setChannelFilter(key as ChannelType | "all" | "archived")}
-                className={clsx(
-                  "px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors border",
-                  channelFilter === key ? "bg-primary-600 text-white border-primary-600" : "bg-card text-muted-foreground border-border hover:bg-muted",
-                )}
-              >
-                {label}
-                {channelTypeCounts[key as string] !== undefined && channelTypeCounts[key as string] > 0 ? ` (${channelTypeCounts[key as string]})` : ""}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        <AnimatePresence>
-          {isCreating && (
-            <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }} className="overflow-hidden border-b border-border ">
-              <div className="p-4 space-y-3 bg-muted /50">
-                <input
-                  type="text"
-                  placeholder="Nome do canal"
-                  value={newChannelName}
-                  onChange={(e) => setNewChannelName(e.target.value)}
-                  className="w-full px-3 py-2 text-sm border border-border rounded-lg bg-card text-foreground focus:ring-2 focus:ring-primary-500 outline-none"
-                  autoFocus
-                />
-                <input
-                  type="text"
-                  placeholder="Descrição (opcional)"
-                  value={newChannelDescription}
-                  onChange={(e) => setNewChannelDescription(e.target.value)}
-                  className="w-full px-3 py-2 text-sm border border-border rounded-lg bg-card text-foreground focus:ring-2 focus:ring-primary-500 outline-none"
-                />
-                <div className="grid grid-cols-3 gap-1.5">
-                  {(Object.entries(CHANNEL_TYPE_META) as [ChannelType, (typeof CHANNEL_TYPE_META)[ChannelType]][]).map(([key, meta]) => {
-                    const Icon = meta.icon;
-                    return (
-                      <button
-                        key={key}
-                        onClick={() => setNewChannelType(key)}
-                        className={clsx(
-                          "flex items-center gap-1.5 px-2 py-1.5 rounded-lg text-[11px] font-semibold transition-colors",
-                          newChannelType === key ? "bg-primary-600 text-white" : "bg-card border border-border text-muted-foreground hover:border-primary-300",
-                        )}
-                      >
-                        <Icon className="w-3 h-3" />
-                        {meta.label}
-                      </button>
-                    );
-                  })}
-                </div>
-                <div className="flex gap-2">
-                  <Button variant="outline" onClick={() => setIsCreating(false)} className="flex-1">
-                    Cancelar
-                  </Button>
-                  <Button onClick={handleCreateChannel} disabled={!newChannelName.trim()} className="flex-1">
-                    Criar Canal
-                  </Button>
-                </div>
-              </div>
-            </motion.div>
-          )}
-        </AnimatePresence>
-
-        <div className="flex-1 overflow-y-auto">
-          {isLoading && channels.length === 0 ? (
-            <div className="flex items-center justify-center py-16">
-              <Loader2 className="w-6 h-6 text-primary-500 animate-spin" />
-            </div>
-          ) : filteredChannels.length === 0 ? (
-            <div className="p-8 text-center">
-              <MessageSquare className="w-10 h-10 text-muted-foreground/60 mx-auto mb-3" />
-              <p className="text-sm text-muted-foreground font-medium">{channelSearch ? "Nenhuma conversa encontrada" : "Nenhum canal ainda"}</p>
-              <p className="text-xs text-muted-foreground mt-1">Clique em + para criar um novo canal</p>
-            </div>
-          ) : (
-            filteredChannels.map((channel) => {
-              const typeMeta = CHANNEL_TYPE_META[channel.type] || CHANNEL_TYPE_META.group;
-              const TypeIcon = typeMeta.icon;
-              const isActive = activeChannelId === channel.id;
-              const hasUnread = (channel.unread_count || 0) > 0;
-
-              return (
-                <button
-                  key={channel.id}
-                  onClick={() => handleSelectChannel(channel.id)}
-                  className={clsx(
-                    "w-full text-left px-4 py-3.5 flex items-start gap-3 transition-all border-b border-border /50",
-                    isActive ? "bg-primary-50 dark:bg-primary-900/20 border-l-[3px] border-l-primary-600" : "hover:bg-muted border-l-[3px] border-l-transparent",
-                  )}
-                >
-                  <div className="relative flex-shrink-0">
-                    {channel.type === "direct" ? (
-                      <Avatar className="w-12 h-12">
-                        {resolveParticipantAvatar(channel.name, channel.avatar_url) && (
-                          <AvatarImage src={getMediaUrl(resolveParticipantAvatar(channel.name, channel.avatar_url)!)} alt="Avatar" />
-                        )}
-                        <AvatarFallback className={clsx("text-white font-bold text-sm", avatarColor(channel.id))}>
-                          {getInitials(channel.type === "direct" ? resolveParticipantName(channel.name, channel.name) : channel.name)}
-                        </AvatarFallback>
-                      </Avatar>
-                    ) : (
-                      <div className={clsx("w-12 h-12 rounded-full flex items-center justify-center text-white font-bold text-sm", avatarColor(channel.id))}>
-                        <TypeIcon className="w-5 h-5" />
-                      </div>
-                    )}
-                    {channel.is_pinned && (
-                      <span className="absolute -top-1 -right-1 w-4 h-4 bg-status-warning/80 rounded-full flex items-center justify-center">
-                        <Pin className="w-2.5 h-2.5 text-white" />
-                      </span>
-                    )}
-                  </div>
-
-                  <div className="flex-1 min-w-0">
-                    <div className="flex justify-between items-baseline mb-0.5">
-                      <h3 className={clsx("text-sm truncate pr-2", hasUnread ? "font-bold text-foreground dark:text-white" : "font-semibold text-foreground ")}>
-                        {channel.type === "direct" ? resolveParticipantName(channel.name, channel.name) : channel.name}
-                      </h3>
-                      <span
-                        className={clsx(
-                          "text-[11px] whitespace-nowrap ml-2 flex-shrink-0",
-                          hasUnread ? "text-primary-600 dark:text-primary-400 font-semibold" : "text-muted-foreground",
-                        )}
-                      >
-                        {channel.last_message ? formatChannelTime(channel.last_message.sent_at) : ""}
-                      </span>
-                    </div>
-                    <div className="flex items-center justify-between gap-2">
-                      <p className={clsx("text-[13px] truncate", hasUnread ? "text-foreground font-medium" : "text-muted-foreground")}>
-                        {channel.last_message ? (
-                          <>
-                            {channel.last_message.sender_id === userId && <CheckCheck className="w-3.5 h-3.5 inline mr-1 text-primary-500" />}
-                            {channel.last_message.content}
-                          </>
-                        ) : (
-                          <span className="italic text-muted-foreground">Sem mensagens</span>
-                        )}
-                      </p>
-                      <div className="flex items-center gap-1.5 flex-shrink-0">
-                        {channel.is_muted && <BellOff className="w-3.5 h-3.5 text-muted-foreground" />}
-                        {hasUnread && (
-                          <span className="px-1.5 py-0.5 bg-primary-600 text-white text-[10px] font-bold rounded-full min-w-[18px] text-center">
-                            {channel.unread_count! > 99 ? "99+" : channel.unread_count}
-                          </span>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-                </button>
-              );
-            })
-          )}
-        </div>
-      </div>
-
+      <ChannelSidebar
+        activeChannelId={activeChannelId}
+        showMetrics={showMetrics}
+        setShowMetrics={setShowMetrics}
+        isCreating={isCreating}
+        setIsCreating={setIsCreating}
+        totalUnread={totalUnread}
+        channelSearch={channelSearch}
+        setChannelSearch={setChannelSearch}
+        messageSearch={messageSearch}
+        setMessageSearch={setMessageSearch}
+        handleSearchMessages={handleSearchMessages}
+        isSearchingMessages={isSearchingMessages}
+        searchResults={searchResults}
+        setSearchResults={setSearchResults}
+        hasSearched={hasSearched}
+        setHasSearched={setHasSearched}
+        channelTypeCounts={channelTypeCounts}
+        channelFilter={channelFilter}
+        setChannelFilter={setChannelFilter}
+        newChannelName={newChannelName}
+        setNewChannelName={setNewChannelName}
+        newChannelDescription={newChannelDescription}
+        setNewChannelDescription={setNewChannelDescription}
+        newChannelType={newChannelType}
+        setNewChannelType={setNewChannelType}
+        handleCreateChannel={handleCreateChannel}
+        isLoading={isLoading}
+        channels={channels}
+        filteredChannels={filteredChannels}
+        handleSelectChannel={handleSelectChannel}
+        resolveParticipantAvatar={resolveParticipantAvatar}
+        resolveParticipantName={resolveParticipantName}
+        userId={userId}
+      />
       {showMetrics ? (
-        <div className="flex-1 flex flex-col min-w-0 bg-muted h-full overflow-y-auto">
-          <div className="flex-none h-[68px] flex items-center justify-between px-4 md:px-6 border-b border-border bg-card ">
-            <div className="flex items-center gap-2">
-              <Button variant="ghost" size="icon" onClick={() => setShowMetrics(false)} className="md:hidden -ml-2 size-9 text-muted-foreground">
-                <ChevronLeft className="w-5 h-5" />
-              </Button>
-              <h2 className="text-lg font-bold text-foreground dark:text-white flex items-center gap-2">
-                <ActivitySquare className="w-5 h-5 text-primary-500" />
-                Painel Administrativo do Chat
-              </h2>
-            </div>
-            <Button variant="ghost" size="icon" onClick={() => setShowMetrics(false)} className="size-9 text-muted-foreground">
-              <X className="w-5 h-5" />
-            </Button>
-          </div>
-          <div className="p-6 max-w-5xl mx-auto w-full space-y-6">
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-              <div className="bg-card p-5 rounded-2xl border border-border shadow-sm">
-                <div className="flex items-center justify-between mb-3">
-                  <h3 className="text-sm font-semibold text-muted-foreground">Total de Mensagens</h3>
-                  <div className="p-2 bg-primary-50 dark:bg-primary-900/30 rounded-lg">
-                    <MessageSquare className="w-4 h-4 text-primary-600 dark:text-primary-400" />
-                  </div>
-                </div>
-                <div className="text-2xl font-bold text-foreground dark:text-white">{metrics?.total_messages?.toLocaleString() || "0"}</div>
-              </div>
-
-              <div className="bg-card p-5 rounded-2xl border border-border shadow-sm">
-                <div className="flex items-center justify-between mb-3">
-                  <h3 className="text-sm font-semibold text-muted-foreground">Canais Ativos</h3>
-                  <div className="p-2 bg-status-ok-soft rounded-lg">
-                    <Hash className="w-4 h-4 text-status-ok" />
-                  </div>
-                </div>
-                <div className="text-2xl font-bold text-foreground dark:text-white">{metrics?.total_channels?.toLocaleString() || "0"}</div>
-              </div>
-
-              <div className="bg-card p-5 rounded-2xl border border-border shadow-sm">
-                <div className="flex items-center justify-between mb-3">
-                  <h3 className="text-sm font-semibold text-muted-foreground">Tempo Médio Resp.</h3>
-                  <div className="p-2 bg-status-warning-soft rounded-lg">
-                    <Clock className="w-4 h-4 text-status-warning" />
-                  </div>
-                </div>
-                <div className="text-2xl font-bold text-foreground dark:text-white">
-                  {metrics?.avg_response_time_minutes || "0"} <span className="text-sm font-medium text-muted-foreground">min</span>
-                </div>
-              </div>
-
-              <div className="bg-card p-5 rounded-2xl border border-border shadow-sm">
-                <div className="flex items-center justify-between mb-3">
-                  <h3 className="text-sm font-semibold text-muted-foreground">Msgs Sinalizadas</h3>
-                  <div className="p-2 bg-status-critical-soft rounded-lg">
-                    <AlertTriangle className="w-4 h-4 text-status-critical" />
-                  </div>
-                </div>
-                <div className="text-2xl font-bold text-status-critical">{metrics?.flagged_messages || "0"}</div>
-              </div>
-            </div>
-
-            <div className="bg-card rounded-2xl border border-border shadow-sm overflow-hidden">
-              <div className="px-5 py-4 border-b border-border flex justify-between items-center bg-muted/50 /50">
-                <h3 className="font-bold text-foreground dark:text-white flex items-center gap-2">
-                  <Shield className="w-4 h-4 text-status-critical" />
-                  Fila de Moderação
-                </h3>
-                <span className="px-2 py-1 bg-status-critical-soft text-status-critical text-[10px] font-bold rounded-md">{metrics?.flagged_messages || 0} pendentes</span>
-              </div>
-              <div className="p-5">
-                {metrics?.flagged_messages > 0 ? (
-                  <div className="space-y-3">
-                    <div className="flex items-start gap-3 p-3 rounded-xl border border-status-critical/30 bg-status-critical-soft/50">
-                      <div className="w-8 h-8 rounded-full bg-muted flex-shrink-0 flex items-center justify-center text-xs font-bold">BR</div>
-                      <div className="flex-1">
-                        <div className="flex justify-between items-center mb-1">
-                          <span className="text-sm font-bold text-foreground dark:text-white">Bruno Silva</span>
-                          <span className="text-xs text-muted-foreground">Há 5 min no canal "Negócio #123"</span>
-                        </div>
-                        <p className="text-sm text-foreground ">
-                          Isso é uma <span className="bg-status-critical-soft/60 px-1 rounded">fraude</span>, não vou assinar!
-                        </p>
-                        <div className="flex gap-2 mt-3">
-                          <Button variant="destructive" size="sm">
-                            Apagar e Bloquear
-                          </Button>
-                          <Button variant="outline" size="sm">
-                            Ignorar
-                          </Button>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                ) : (
-                  <div className="text-center py-8">
-                    <CheckCheck className="w-8 h-8 text-status-ok mx-auto mb-2" />
-                    <p className="text-sm font-medium text-muted-foreground">Nenhuma mensagem aguardando moderação</p>
-                  </div>
-                )}
-              </div>
-            </div>
-          </div>
-        </div>
+        <MetricsPanel metrics={metrics} onClose={() => setShowMetrics(false)} />
       ) : hasSearched && messageSearch.trim() ? (
-        <div className="flex-1 flex flex-col min-w-0 bg-muted h-full overflow-y-auto">
-          <div className="flex-none h-[68px] flex items-center justify-between px-4 md:px-6 border-b border-border bg-card ">
-            <div className="flex items-center gap-2">
-              <Button
-                variant="ghost"
-                size="icon"
-                onClick={() => {
-                  setMessageSearch("");
-                  setSearchResults([]);
-                  setHasSearched(false);
-                }}
-                className="md:hidden -ml-2 size-9 text-muted-foreground"
-              >
-                <ChevronLeft className="w-5 h-5" />
-              </Button>
-              <h2 className="text-lg font-bold text-foreground dark:text-white flex items-center gap-2">
-                <Search className="w-5 h-5 text-primary-500" />
-                Resultados da Busca
-              </h2>
-            </div>
-            <Button
-              variant="ghost"
-              size="icon"
-              onClick={() => {
-                setMessageSearch("");
-                setSearchResults([]);
-              }}
-              className="size-9 text-muted-foreground"
-            >
-              <X className="w-5 h-5" />
-            </Button>
-          </div>
-          <div className="p-6 max-w-3xl mx-auto w-full space-y-4">
-            {isSearchingMessages ? (
-              <div className="flex justify-center py-10">
-                <Loader2 className="w-8 h-8 text-primary-500 animate-spin" />
-              </div>
-            ) : searchResults.length === 0 ? (
-              <div className="text-center py-10 text-muted-foreground">Nenhum resultado encontrado.</div>
-            ) : (
-              searchResults.map((msg) => (
-                <div
-                  key={msg.id}
-                  className="bg-card p-5 rounded-2xl shadow-sm border border-border cursor-pointer hover:border-primary-300 hover:shadow-md transition-all"
-                  onClick={() => {
-                    handleSelectChannel(msg.channel_id);
-                    setMessageSearch("");
-                    setSearchResults([]);
-                  }}
-                >
-                  <div className="flex justify-between items-center mb-4">
-                    <span className="font-bold text-sm text-foreground dark:text-white capitalize flex items-center gap-1">
-                      {highlightText(resolveParticipantName(msg.sender_id, msg.sender_name), messageSearch)}
-                      {msg.is_pinned && <Pin className="w-3 h-3 text-status-warning" />}
-                    </span>
-                    <span className="text-xs text-muted-foreground font-medium">{new Date(msg.sent_at).toLocaleString()}</span>
-                  </div>
-                  <div className="text-sm text-foreground bg-status-warning-soft/50 p-3 rounded-lg border border-status-warning/30 whitespace-pre-wrap">
-                    {highlightText(msg.content || "", messageSearch)}
-                  </div>
-                </div>
-              ))
-            )}
-          </div>
-        </div>
+        <SearchResultsPanel
+          messageSearch={messageSearch}
+          setMessageSearch={setMessageSearch}
+          searchResults={searchResults}
+          setSearchResults={setSearchResults}
+          setHasSearched={setHasSearched}
+          isSearchingMessages={isSearchingMessages}
+          handleSelectChannel={handleSelectChannel}
+          resolveParticipantName={resolveParticipantName}
+        />
       ) : activeChannel ? (
         <div className="flex-1 flex flex-col min-w-0 bg-muted h-full relative">
           <div className="flex-none h-[60px] sm:h-[68px] flex items-center justify-between px-2 sm:px-3 md:px-5 border-b border-border bg-card z-10">
@@ -2529,4 +1914,3 @@ export function Messages() {
     </div>
   );
 }
-

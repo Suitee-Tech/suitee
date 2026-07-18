@@ -25,10 +25,6 @@ type Address struct {
 	Latitude         string `json:"latitude"`                              // latitude
 	FormattedAddress string `json:"formatted_address"`                     // endereço formatado
 	ReferencePoint   string `json:"reference_point"`                       // ponto de referência
-
-	// TODO: Implement address verification
-
-	// TODO: Implement address unification
 }
 
 func (a *Address) UnmarshalJSON(data []byte) error {

@@ -32,13 +32,14 @@ from urllib.parse import urlparse
 
 import httpx
 from fastapi import FastAPI, Header, HTTPException, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("toca-ocr")
 
 # Singleton do conversor: o carregamento dos modelos acontece uma única vez.
 _converter: Any = None
+_converter_error: Optional[str] = None
 
 
 def get_converter() -> Any:
@@ -55,10 +56,13 @@ async def lifespan(_: FastAPI):
     # Aquece os modelos em background para a primeira requisição não pagar o
     # custo de carregamento. Não bloqueia o /health.
     async def _warm() -> None:
+        global _converter_error
         try:
             await asyncio.to_thread(get_converter)
+            _converter_error = None
             logger.info("docling converter aquecido")
-        except Exception:  # noqa: BLE001
+        except Exception as exc:  # noqa: BLE001
+            _converter_error = type(exc).__name__
             logger.exception("falha ao aquecer o conversor docling")
 
     task = asyncio.create_task(_warm())
@@ -192,8 +196,40 @@ def _convert_bytes(content: bytes, filename: str) -> dict:
 # Rotas
 # --------------------------------------------------------------------------- #
 @app.get("/health")
-def health() -> dict:
+@app.get("/live")
+@app.get("/health/live")
+def health_live() -> dict:
     return {"status": "ok"}
+
+
+@app.get("/ready")
+@app.get("/health/ready")
+def health_ready() -> Response:
+    if _converter_error is not None:
+        return JSONResponse(
+            status_code=503,
+            content={"status": "not_ready", "reason": "model_load_failed"},
+        )
+    if _converter is None:
+        return JSONResponse(
+            status_code=503,
+            content={"status": "warming_models"},
+        )
+    return JSONResponse(status_code=200, content={"status": "ok"})
+
+
+@app.get("/metrics")
+def metrics() -> Response:
+    ready = 1 if _converter is not None and _converter_error is None else 0
+    payload = (
+        "# HELP toca_ocr_ready Whether the Docling converter is ready.\n"
+        "# TYPE toca_ocr_ready gauge\n"
+        f"toca_ocr_ready {ready}\n"
+    )
+    return Response(
+        content=payload,
+        media_type="text/plain; version=0.0.4; charset=utf-8",
+    )
 
 
 @app.post("/ocr/parse")

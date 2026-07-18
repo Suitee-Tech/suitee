@@ -1,5 +1,7 @@
 # Plano de Implementação: Autenticação Passwordless no Portal do Cliente
 
+> **Status:** referência histórica parcialmente implementada; confirme o estado canônico em `docs/TODO.md` e no código atual.
+
 ## 1. Visão Geral
 Implementar um sistema de login simplificado e seguro (sem senha) usando OTP (One-Time Password) para clientes finais (compradores, vendedores, inquilinos, locadores, fiadores, etc.). O fluxo suportará autenticação via E-mail inicialmente, com estrutura preparada para envio via WhatsApp no futuro.
 

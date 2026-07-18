@@ -1,7 +1,7 @@
 # Validação — Jornada 02 (Compra e Venda Completa)
 
-Data: 2026-05-18
-Versão: 1.0 (auditoria inicial)
+Data da revalidação: 2026-07-17
+Versão: 2.0 (revalidação por grafo, código e testes)
 
 Documento de auditoria comparando o BDD esperado em
 [02-compra-venda-completa.feature](./02-compra-venda-completa.feature) com a implementação
@@ -12,7 +12,47 @@ real do **frontend** (`toka/`), **backend Go** (`toca-*`) e **integrações fisc
 > (captação, esteira, contratos, Clicksign, audit) não são repetidos aqui.
 > Esta auditoria foca nos **pontos novos da Jornada 02**.
 
-## Resumo executivo
+## Revalidação de 17/07/2026 — estado autoritativo
+
+**Status atual: ⚠️ parcialmente executável.** O núcleo comercial evoluiu: matching,
+contraproposta, gate de aprovação e distribuição de comissão de venda têm implementação
+e testes. A jornada ainda não fecha o caminho feliz do BDD sem operação manual porque a
+emissão fiscal municipal, o repasse líquido da venda e a declaração da venda na DIMOB não
+estão completos.
+
+**Contagem residual do inventário abaixo:** **6 🔴** (4 abertas + 2 parciais),
+**7 🟡** e **0 🟢**. Foram encerradas 5 lacunas altas (A1, A2, A3, A8,
+A10), 3 médias (M1, M2, M3) e a baixa B1. Lacunas parciais continuam contadas
+na severidade original.
+
+**IDs residuais:** A4, A5, A6, A7 (parcial), A9, A11 (parcial);
+M4, M5, M6, M7, M8, M9 e M10. Não há gap baixo residual.
+
+| Capacidade revalidada | Estado em 17/07/2026 | Evidência atual |
+|---|---|---|
+| Cruzamento inteligente | ✅ | `LeadService.MatchProperties`, `GET /leads/:id/matched-properties`, `MatchedPropertiesCard` e testes de ranking/corte/tenant |
+| Contraproposta | ✅ | `POST /deals/:id/accept-counter-offer`, permissão `deals:approve`, atualização do valor e audit; Kanban e `ProposalTab` exibem/aceitam `COUNTER_OFFER` |
+| Aprovação de venda alta | ✅ | `UpdateStatusAuthorized` resolve policy v1/revisionada em `toca_auth.tenant_settings` por tenant, exige `deals:approve`, mantém cache fresh/stale com fallback explícito e audita atualização da policy e override do deal |
+| Comissão SALE | ✅ | `broker_participations` soma 100%, UI `CommissionSplitCard`, ledger por corretor e entidades `Commission` criadas no pipeline `contract.signed` |
+| Liquidação/repasse da venda | ⚠️ | Comissão pode ser baixada no domínio de commissions, mas `OwnerTransfer` continua modelado para aluguel e não há orquestração automática do repasse líquido de venda ao proprietário |
+| NFS-e | ❌ | `IssueNfse` ainda cria registro local como `ISSUED`; não há adapter municipal, assinatura XML/certificado nem cancelamento junto à prefeitura; a UI ainda mostra apenas o toast de redirecionamento |
+| DIMOB da venda | ⚠️ | Existe gerador TXT R01/R02/T9 e testes, porém `BuildDimobFile` documenta e implementa somente operações de locação; vendas entram nos totais, não nos registros R02 do arquivo |
+| Informe anual | ✅⚠️ | Agora agrega repasses por proprietário, resolve nome, gera PDF e expõe endpoint portal; cálculo de IRRF permanece ausente |
+| Imóvel vendido | ✅⚠️ | Evento de deal convertido atualiza o imóvel para `sold`; não foi encontrado adapter/listener que despublique o anúncio em portais externos |
+
+### Evidência executável
+
+- `GOWORK=off go test ./internal/services ./internal/handlers` em `toca-deal`: passou.
+- `GOWORK=off go test ./...` em `pkg`, `toca-auth` e `toca-deal`, incluindo policy por tenant/cache/fallback/audit: passou.
+- `GOWORK=off go test ./internal/services ./internal/handlers ./internal/dimob ./internal/domain/commission ./internal/domain/transfer` em `toca-financial`: passou.
+- `GOWORK=off go test ./internal/service` em `toca-crm`: passou.
+- Testes frontend focados em portal/PII/repasse: **38 testes passaram**.
+
+> As seções seguintes preservam o inventário da auditoria inicial para rastreabilidade.
+> Os estados e contagens de maio de 2026 nelas são históricos; em caso de divergência,
+> prevalece esta revalidação.
+
+## Resumo executivo histórico (18/05/2026)
 
 | Camada | Status | Notas |
 |---|---|---|
@@ -90,7 +130,7 @@ real do **frontend** (`toka/`), **backend Go** (`toca-*`) e **integrações fisc
 - **Frontend**:
   - [ProposalTab.tsx:48](toka/src/app/components/esteira/ProposalTab.tsx) — status COUNTER_OFFER = "Contraproposta" (tone: warning).
   - [PortalDealDetail.tsx:654-661](toka/src/app/pages/PortalDealDetail.tsx) — exibição de counter_value em aviso amarelo.
-- **Backend**: [toca-deal/.../deal_service.go `RejectMyDealProposal`](toca-deal/internal/service/deal_service.go) com `counterValue *float64`. Persiste `ProposalStatusCounter` e publica evento `proposal.responded(counter_offer)`.
+- **Backend**: [toca-deal/.../deal_service.go `RejectMyDealProposal`](toca-deal/internal/services/deal_service.go) com `counterValue *float64`. Persiste `ProposalStatusCounter` e publica evento `proposal.responded(counter_offer)`.
 - **Gap (M1)**: Card Kanban não exibe alerta visual.
 - **Gap (M2)**: Botão "Aceitar" genérico.
 - **Gap (M3)**: Sem endpoint dedicado para broker aceitar a contraproposta — usa-se `RejectMyDealProposal` com lógica invertida.

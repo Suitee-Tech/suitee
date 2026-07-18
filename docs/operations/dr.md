@@ -1,7 +1,9 @@
 # Disaster Recovery — Suitee Platform
 
-> Status: política inicial (Onda 7 do hardening enterprise).
-> Última revisão / drill: ainda não rodado em ambiente staging.
+> Status: controle local automatizado; restore de staging ainda requer ambiente/credenciais de DR provisionados.
+> Última revisão: 17/07/2026. O workflow trimestral `.github/workflows/dr-drill.yml` executa o controle isolado e retém a evidência por 365 dias.
+
+Evidência local mais recente: [`evidence/dr-drill-2026-Q3-local.md`](./evidence/dr-drill-2026-Q3-local.md) — RTO 186 ms, RPO 0 s e fingerprint restaurado integralmente.
 
 ## Objetivos
 
@@ -37,6 +39,8 @@
 ## Checklist de drill trimestral
 
 Tempo total esperado: ~2h. Operador conduzindo registra timestamp de cada etapa.
+
+Antes do restore de staging, execute `scripts/dr/drill-local.sh` para validar ferramentas, schema, integridade e medição de RPO/RTO sem tocar em dados externos. Esse controle também roda automaticamente em janeiro, abril, julho e outubro; ele não substitui os passos abaixo.
 
 1. [ ] **T+0:00 — Snapshot fresh** dos volumes Postgres + Supabase Storage da produção.
 2. [ ] **T+0:15 — Restore em staging** a partir do snapshot. Validar:

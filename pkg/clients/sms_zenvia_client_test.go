@@ -11,6 +11,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/sony/gobreaker"
 )
 
 // newTestSMSClient devolve um client com baseURL apontando para o
@@ -48,9 +50,9 @@ func newTestSMSClientWithRetry(t *testing.T, server *httptest.Server, attempts i
 func TestNewSMSZenviaClient_RequiresCredentials(t *testing.T) {
 	cases := []SMSZenviaConfig{
 		{},
-		{APIToken: "t"},                 // sem From
-		{From: "F"},                     // sem APIToken
-		{APIToken: " ", From: " "},     // whitespace
+		{APIToken: "t"},            // sem From
+		{From: "F"},                // sem APIToken
+		{APIToken: " ", From: " "}, // whitespace
 	}
 	for i, cfg := range cases {
 		_, err := NewSMSZenviaClient(cfg)
@@ -265,6 +267,63 @@ func TestSMSSendText_NetworkErrorWrapped(t *testing.T) {
 	if !errors.Is(err, ErrSMSAPIError) {
 		t.Errorf("expected ErrSMSAPIError on network failure, got %v", err)
 	}
+}
+
+func TestZenviaContract_EnforcesTimeoutAndOpensCircuit(t *testing.T) {
+	t.Run("timeout", func(t *testing.T) {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			select {
+			case <-r.Context().Done():
+				return
+			case <-time.After(500 * time.Millisecond):
+				_, _ = fmt.Fprintln(w, `{"id":"late"}`)
+			}
+		}))
+		defer server.Close()
+
+		client, err := NewSMSZenviaClient(SMSZenviaConfig{
+			APIToken:         "sandbox-token",
+			From:             "sandbox-sender",
+			BaseURL:          server.URL,
+			Timeout:          10 * time.Millisecond,
+			RetryMaxAttempts: 1,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		started := time.Now()
+		_, err = client.SendText(context.Background(), "5511999999999", "contrato")
+		if !errors.Is(err, ErrSMSAPIError) {
+			t.Fatalf("expected timeout wrapped as ErrSMSAPIError, got %v", err)
+		}
+		if elapsed := time.Since(started); elapsed >= 300*time.Millisecond {
+			t.Fatalf("configured timeout was not enforced: elapsed=%s", elapsed)
+		}
+	})
+
+	t.Run("circuit breaker", func(t *testing.T) {
+		var calls atomic.Int32
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			calls.Add(1)
+			w.WriteHeader(http.StatusInternalServerError)
+			_, _ = fmt.Fprintln(w, `{"code":"UPSTREAM","message":"sandbox unavailable"}`)
+		}))
+		defer server.Close()
+		client := newTestSMSClient(t, server)
+
+		for i := 0; i < 5; i++ {
+			if _, err := client.SendText(context.Background(), "5511999999999", "contrato"); !errors.Is(err, ErrSMSAPIError) {
+				t.Fatalf("attempt %d: expected provider error, got %v", i+1, err)
+			}
+		}
+		_, err := client.SendText(context.Background(), "5511999999999", "contrato")
+		if !errors.Is(err, gobreaker.ErrOpenState) {
+			t.Fatalf("expected open circuit, got %v", err)
+		}
+		if got := calls.Load(); got != 5 {
+			t.Fatalf("open circuit should reject locally: calls=%d", got)
+		}
+	})
 }
 
 // readAll é um pequeno helper para ler ReadCloser sem importar mais

@@ -1,7 +1,7 @@
 # Validação — Jornada 06 (Comunicação Cross-Canal)
 
-Data: 2026-05-18
-Versão: 1.0 (auditoria inicial)
+Data da revalidação: 2026-07-17
+Versão: 2.0 (estado autoritativo + auditoria histórica)
 
 Documento de auditoria comparando o BDD esperado em
 [06-cross-canal-suporte.feature](./06-cross-canal-suporte.feature) com a implementação
@@ -9,6 +9,35 @@ real do **frontend** (`Chamados.tsx`, `PortalChamados.tsx`, `NotificationBell.ts
 `Messages.tsx`) e **backend Go** (`toca-ops`, `toca-comm`, `toca-financial`).
 
 > **Nota**: gaps já cobertos em auditorias anteriores não são repetidos.
+
+## Revalidação de 17/07/2026 — estado autoritativo
+
+**Estado atual:** ⚠️ tickets são transmitidos em tempo real, atribuição notifica o
+responsável e comentários do portal são idempotentes e filtrados por visibilidade.
+Ainda não existe, porém, uma UI administrativa para criar nota interna, o frontend
+não trata todos os quatro tipos de notificação e a criação do canal de suporte não
+ocorre no evento de ticket.
+
+**Gaps residuais:** **3 🔴** (A1, A3, A4), **4 🟡** (M2, M3, M4, M5) e
+**3 🟢** (B1, B2, B3).
+
+| Capacidade revalidada | Evidência atual | Resultado |
+|---|---|---|
+| Visibilidade de comentários | Backend possui CommentVisibility e portal filtra/força comentários públicos; Chamados não oferece seletor de nota interna | A1 parcial |
+| Atribuição realtime | Assign publica ticket.assigned; toca-comm gera notificação e WebSocket, com testes | A2 fechado |
+| Tipos no NotificationBell | assigned, comment e status são tratados; ticket_created cai como notificação genérica | A3 parcial |
+| Canal de suporte | Canal é garantido após deal.contract.signed, não após ticket.created como exige a jornada | A4 parcial |
+| Idempotência | client_request_id é deduplicado no backend e enviado pelo portal; admin não o usa | A5 fechado, M5 residual |
+| Reenvio de cobrança | Finance aciona notifyCharge, mas não há cooldown e cada chamada gera novo envio | M1 fechado, M4 residual |
+| Segurança/contrato | Máquina de estados de ticket, detecção de push, metadata de anexos e naming canônico seguem pendentes | M2/M3/B1/B3 residuais |
+
+**Evidência executável:** consulta escopada do grafo em
+graphify-out/graph.json; testes aprovados em toca-ops/internal/services,
+toca-ops/internal/models/ticket e toca-comm/internal/service.
+
+> As seções seguintes preservam a auditoria inicial de 18/05/2026 para
+> rastreabilidade. Inclusive a correção retroativa abaixo pertence a esse histórico;
+> use a seção acima e o resumo consolidado como fonte canônica.
 
 ## 🔄 Correção retroativa de auditoria anterior
 
@@ -25,7 +54,7 @@ Os eventos **são publicados** pelo `TicketService` (toca-ops) e mapeados pelo `
 
 ---
 
-## Resumo executivo
+## Resumo executivo histórico (18/05/2026)
 
 | Camada | Status | Notas |
 |---|---|---|

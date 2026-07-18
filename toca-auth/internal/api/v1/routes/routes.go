@@ -82,6 +82,7 @@ func SetupRouter(cfg *app.Config, pgDB *database.PostgresDB, storageService stor
 	}
 
 	authService := service.NewAuthService(accountRepo, credentialRepo, invitationRepo, passwordResetRepo, preferencesRepo, tenantSettingsRepo, storageService, eventBus, cfg, rdb, supabaseClient)
+	approvalPolicyService := service.NewApprovalPolicyService(tenantSettingsRepo)
 
 	regService := service.NewRegistrationService(
 		accountRepo,
@@ -128,6 +129,7 @@ func SetupRouter(cfg *app.Config, pgDB *database.PostgresDB, storageService stor
 	groupHandler := handlers.NewGroupHandler(groupService)
 	customerHandler := handlers.NewCustomerHandler()
 	auditHandler := handlers.NewAuditHandler()
+	approvalPolicyHandler := handlers.NewApprovalPolicyHandler(approvalPolicyService)
 	// LGPD handler — Issue #475 (Art. 9 direito de acesso). #476 (Art. 18
 	// direito ao esquecimento) virá em PR separado.
 	lgpdHandler := handlers.NewLGPDHandler(authService, prefsService)
@@ -163,6 +165,8 @@ func SetupRouter(cfg *app.Config, pgDB *database.PostgresDB, storageService stor
 			auth.POST("/portal/refresh", authHandler.PortalRefreshToken)
 
 			// Internal endpoints
+			auth.GET("/internal/tenants/:tenant_id/approval-policy", pkgAuth.RequireInternalKey(), approvalPolicyHandler.GetInternal)
+
 			auth.POST("/internal/accounts/ensure-client", func(c *gin.Context) {
 				internalKey := os.Getenv("INTERNAL_API_KEY")
 				if internalKey == "" || c.GetHeader("X-Internal-Key") != internalKey {
@@ -260,6 +264,8 @@ func SetupRouter(cfg *app.Config, pgDB *database.PostgresDB, storageService stor
 			// mesmo método. Issue #478.
 			settings.PUT("/preferences", settingsHandler.UpdatePreferences)
 			settings.PATCH("/preferences", settingsHandler.UpdatePreferences)
+			settings.GET("/approval-policy", pkgAuth.RequirePermission(permissionProvider, "settings:manage_general"), approvalPolicyHandler.GetCurrent)
+			settings.PUT("/approval-policy", pkgAuth.RequirePermission(permissionProvider, "settings:manage_general"), approvalPolicyHandler.UpdateCurrent)
 		}
 
 		customers := v1.Group("/customers")

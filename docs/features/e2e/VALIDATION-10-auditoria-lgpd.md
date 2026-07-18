@@ -1,7 +1,7 @@
 # Validação — Jornada 10 (Auditoria E2E + LGPD)
 
-Data: 2026-05-18
-Versão: 1.0 (auditoria inicial)
+Data da revalidação: 2026-07-17
+Versão: 2.0 (revalidação por grafo, código e testes)
 
 Documento de auditoria comparando o BDD esperado em
 [10-auditoria-rastreamento.feature](./10-auditoria-rastreamento.feature) com a implementação
@@ -11,7 +11,48 @@ direitos do titular).
 
 > **Nota**: gaps já cobertos em auditorias anteriores não são repetidos.
 
-## Resumo executivo
+## Revalidação de 17/07/2026 — estado autoritativo
+
+**Status atual: ⚠️ infraestrutura forte, jornada operacional incompleta.** O backend
+agora audita operações críticas de CRM/Ops/Auth, expõe busca global e endpoints LGPD,
+e o frontend mascara PII. Porém `/audit-trail` continua lendo apenas o contexto em
+memória, sem consumir a API global; exportação longa é client-side; acesso e exclusão
+LGPD não agregam/anônimizam de forma comprovada todos os serviços.
+
+**Contagem residual do inventário abaixo:** **5 🔴** (4 parciais + 1 aberta),
+**10 🟡** e **2 🟢**. Foram encerradas A1, A3, A5, A6, A7, A11, A12,
+M6, M8 e B3. A2, A4, A9, A10 e M5 evoluíram parcialmente e continuam
+contadas na severidade original.
+
+**IDs residuais:** A2 (parcial), A4 (parcial), A8, A9 (parcial), A10 (parcial);
+M1, M2, M3, M4, M5 (parcial), M7, M9, M10, M11, M12; B1 e B2.
+
+| Capacidade revalidada | Estado em 17/07/2026 | Evidência atual |
+|---|---|---|
+| Cobertura crítica de audit | ✅⚠️ | CRM registra operações de lead, Ops registra tickets e Auth registra login/OTP/perfil; mudanças gerais de permissões/settings ainda não têm cobertura comprovada |
+| Busca global de auditoria | ⚠️ | `GET /audit-trail` existe com filtros e testes, mas a página `/audit-trail` usa somente `AuditLogContext` em memória |
+| Snapshots e integridade | ✅ | Deal/document/contract guardam before/after; `document.signed` registra SHA-256 em `file_hash` |
+| PII na interface | ✅ | Utilitário de máscara e testes cobrem a apresentação frontend |
+| Exportação | ❌ | Infra assíncrona existe em `pkg/exports` e no CRM, mas a página de audit ainda gera CSV/PDF no navegador |
+| Acesso LGPD | ⚠️ | `GET /lgpd/me/data` devolve identidade, preferências e empresas do auth; dados dos demais domínios são apenas referenciados, não agregados |
+| Exclusão LGPD | ⚠️ | `DELETE /lgpd/me/account` existe, mas o registry de anonymizers é local ao processo; o endpoint do auth não executa o anonymizer registrado no processo do CRM |
+| Consentimento e termos | ✅ | Página de privacidade, aceite de termos e consentimentos de marketing possuem persistência e audit |
+| Retenção e proteção | ❌ | Não há hook global de PII em logs, expurgo automático das partições, criptografia de CPF/banking em repouso nem lockout de brute force conforme BDD |
+| Governança | ❌ | Subprocessadores e runbook de incidente Art. 33 continuam ausentes |
+
+### Evidência executável
+
+- `GOWORK=off go test ./audit ./clients ./exports ./gdpr ./pii` em `pkg`: passou.
+- `GOWORK=off go test ./internal/service ./internal/api/v1/handlers ./internal/domain/preferences ./internal/domain/user` em `toca-auth`: passou.
+- `GOWORK=off go test ./internal/service` em `toca-crm`: passou.
+- `GOWORK=off go test ./internal/service ./internal/api/v1/handlers` em `toca-comm`: passou.
+- Testes frontend focados em portal/PII/repasse: **38 testes passaram**.
+
+> As seções seguintes preservam o inventário da auditoria inicial para rastreabilidade.
+> Os estados e contagens de maio de 2026 são históricos; em caso de divergência,
+> prevalece esta revalidação.
+
+## Resumo executivo histórico (18/05/2026)
 
 | Camada | Status | Notas |
 |---|---|---|

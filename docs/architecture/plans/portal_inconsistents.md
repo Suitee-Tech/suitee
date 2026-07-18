@@ -1,5 +1,7 @@
 # Portal do Cliente — Integração Consistente e Avanço de Features
 
+> **Status:** diagnóstico histórico parcialmente superado; confirme gaps atuais em `docs/TODO.md` e no código atual.
+
 ## Context
 
 O portal do cliente (`/portal/*` em toka) está em estado intermediário: 8 páginas existem com fluxo OTP-based funcional, mas há bugs críticos, anti-patterns de UX (`window.prompt` / `window.location.reload`), uma chamada a método inexistente que quebra em produção, notificações falsas (usa `deal.history` como "notificações"), inconsistências com o design system (botões inline em vez de `<Button>`, `<Toaster />` duplicado em cada página), e integrações incompletas com serviços backend que já existem.

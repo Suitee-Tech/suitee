@@ -1,7 +1,7 @@
 # Validação — Jornada 05 (Inadimplência → Régua → Negociação → Judicial)
 
-Data: 2026-05-18
-Versão: 1.0 (auditoria inicial)
+Data da revalidação: 2026-07-17
+Versão: 2.0 (revalidação por grafo, código e testes)
 
 Documento de auditoria comparando o BDD esperado em
 [05-inadimplencia-recuperacao.feature](./05-inadimplencia-recuperacao.feature) com a
@@ -11,7 +11,42 @@ implementação real do **frontend** (`toka/`), **backend Go** (`toca-financial`
 > **Nota**: aspectos já cobertos em [VALIDATION-01](./VALIDATION-01-captacao-a-locacao.md)
 > (audit, PIX webhook) não são repetidos. Esta auditoria foca nos pontos NOVOS da Jornada 05.
 
-## Resumo executivo
+## Revalidação de 17/07/2026 — estado autoritativo
+
+**Status atual: ⚠️ parcialmente executável.** Cobrança, negociação, garantia manual,
+judicialização, lock distribuído e canais externos possuem implementação concreta. O
+caminho com seguradora ainda não é ponta a ponta: o adapter padrão é manual e não faz
+chamada de rede para uma seguradora real.
+
+**Contagem residual do inventário abaixo:** **1 🔴** (parcial), **6 🟡** e
+**1 🟢** (parcial). Foram encerradas A1, A2, A3, A4, A6, A7, A8, M2, M7;
+A5 continua parcial. Lacunas parciais permanecem contadas na severidade original.
+
+**IDs residuais:** A5 (parcial); M1, M3, M4, M5, M6 e M8; B1 (parcial).
+
+| Capacidade revalidada | Estado em 17/07/2026 | Evidência atual |
+|---|---|---|
+| Garantia e rescisão na UI | ✅ | `handleGarantia` grava `GUARANTEE_ACTIVATED`; `handleRescisao` chama o serviço de término do contrato |
+| WhatsApp e SMS | ✅⚠️ | Meta Cloud e Zenvia têm clients, services, webhooks e testes; o envio depende das credenciais/configuração do ambiente |
+| Garantia no backend | ⚠️ | Modelo, rotas `/guarantee` e `/guarantee/status` e audit existem, mas `ManualInsurer` não integra uma API externa |
+| Régua em negociação | ✅ | Collections `NEGOTIATED` são ignoradas pelo scheduler e a decisão é auditada |
+| Scheduler multi-instância | ✅ | Lock distribuído foi implementado e tem cobertura de teste |
+| Judicialização | ✅⚠️ | Rota `/collections/:id/judicial` persiste metadados; a UI ainda envia `LEGAL_ACTION`, enquanto o backend usa `JUDICIAL` |
+| Portal de cobrança | ⚠️ | Ainda faltam texto correto para vencida, breakdown visual de juros/multa e preferências transacionais por canal |
+| Resolução automática | ✅⚠️ | Pagamento resolve a collection, mas `ResolveChargePayment` não registra audit explícito da transição |
+| Encerramento do imóvel | ❌ | Não foi encontrado subscriber de `contract.terminated` que devolva o imóvel ao estado operacional esperado |
+| Template por tenant | ⚠️ | O backend aceita template/configuração por tenant; não foi encontrada UI administrativa para editar o conteúdo |
+
+### Evidência executável
+
+- `GOWORK=off go test ./internal/services ./internal/handlers ./internal/dimob ./internal/domain/collection ./internal/domain/commission ./internal/domain/reminder_rule ./internal/domain/transfer` em `toca-financial`: passou.
+- `GOWORK=off go test ./internal/service ./internal/api/v1/handlers` em `toca-comm`: passou.
+
+> As seções seguintes preservam o inventário da auditoria inicial para rastreabilidade.
+> Os estados e contagens de maio de 2026 são históricos; em caso de divergência,
+> prevalece esta revalidação.
+
+## Resumo executivo histórico (18/05/2026)
 
 | Camada | Status | Notas |
 |---|---|---|
