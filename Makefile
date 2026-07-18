@@ -1,4 +1,4 @@
-.PHONY: build build-experimental run stop clean test-e2e logs swagger-all check-rls frontend run-frontend run-experimental dev-up dev-down restart-service supabase-local-start supabase-local-stop supabase-local-status local-run local-stop local-logs
+.PHONY: build build-experimental build-beta build-prod deploy-beta deploy-prod hostinger-deploy run stop clean test-e2e logs swagger-all check-rls frontend run-frontend run-experimental dev-up dev-down restart-service supabase-local-start supabase-local-stop supabase-local-status local-run local-stop local-logs
 
 # Check that every multi-tenant table declared in supabase/migrations
 # has RLS enabled and at least one policy. See
@@ -13,6 +13,33 @@ DOCKER_COMPOSE = docker compose --env-file .env
 DOCKER_COMPOSE_FRONTEND = $(DOCKER_COMPOSE) --profile frontend
 SUPABASE_HOME ?= $(CURDIR)/.supabase-home
 SUPABASE = HOME=$(SUPABASE_HOME) SUPABASE_DISABLE_TELEMETRY=1 supabase
+IMAGE_TAG ?= $(shell git rev-parse HEAD)
+ENVIRONMENT ?= beta
+HOSTINGER_SERVICES := gateway toca-auth toca-core toca-financial toca-crm toca-deal toca-comm toca-ops toca-calendar toca-portal toca-signature toca-mcp toca-ocr toca-ai toka-frontend
+HOSTINGER_BUILD = docker compose --env-file .env.$(ENVIRONMENT) -f docker-compose.prod.yml $(if $(filter beta,$(ENVIRONMENT)),-f docker-compose.beta.yml) -f docker-compose.hostinger-build.yml
+
+build-beta:
+	@$(MAKE) hostinger-build ENVIRONMENT=beta IMAGE_TAG=$(IMAGE_TAG)
+
+build-prod:
+	@$(MAKE) hostinger-build ENVIRONMENT=prod IMAGE_TAG=$(IMAGE_TAG)
+
+deploy-beta:
+	./scripts/deployment/deploy-hostinger.sh beta $(IMAGE_TAG)
+
+deploy-prod:
+	./scripts/deployment/deploy-hostinger.sh prod $(IMAGE_TAG)
+
+hostinger-deploy:
+	./scripts/deployment/deploy-environment.sh $(ENVIRONMENT) $(IMAGE_TAG)
+
+.PHONY: hostinger-build
+hostinger-build:
+	@set -eu; \
+	for service in $(HOSTINGER_SERVICES); do \
+		echo "[build:$(ENVIRONMENT)] $$service"; \
+		IMAGE_TAG=$(IMAGE_TAG) GITHUB_REPOSITORY=$${GITHUB_REPOSITORY:-suitee/local} COMPOSE_PROJECT_NAME=$${COMPOSE_PROJECT_NAME:-suitee-$(ENVIRONMENT)} $(HOSTINGER_BUILD) build $$service; \
+	done
 
 # Build all services sequentially to avoid memory exhaustion
 build:

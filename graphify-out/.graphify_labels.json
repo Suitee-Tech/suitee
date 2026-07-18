@@ -849,5 +849,21 @@
   "847": "README.md",
   "848": "README.md",
   "849": "ATTRIBUTIONS.md",
-  "850": "vaul"
+  "850": "vaul",
+  "851": "@radix-ui/react-accordion",
+  "852": "@radix-ui/react-dialog",
+  "853": "@radix-ui/react-dropdown-menu",
+  "854": "@radix-ui/react-scroll-area",
+  "855": "react-dnd-html5-backend",
+  "856": "react-dom",
+  "857": "react-hook-form",
+  "858": "deploy-hostinger.sh",
+  "859": "20260717120000_tenant_approval_policy.sql",
+  "860": "@tanstack/react-query-devtools",
+  "861": "assert-isolated-stack.ts",
+  "862": "verify-isolated-stack.ts",
+  "863": "zod",
+  "864": "deal_checklist.go",
+  "865": "deal_portal_invitation.go",
+  "866": "deal_portal_proposals.go"
 }

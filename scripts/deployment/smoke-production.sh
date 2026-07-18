@@ -2,6 +2,7 @@
 set -euo pipefail
 
 # Smoke seguro e somente leitura para executar depois de um deploy.
+DEPLOY_ENV="${DEPLOY_ENV:-prod}"
 SMOKE_API_URL="${SMOKE_API_URL:-https://api.suitee.com.br}"
 SMOKE_FRONTEND_URL="${SMOKE_FRONTEND_URL:-https://app.suitee.com.br}"
 SMOKE_ATTEMPTS="${SMOKE_ATTEMPTS:-12}"
@@ -48,7 +49,7 @@ probe() {
   return 1
 }
 
-printf '[smoke] validando endpoints publicos de producao\n'
+printf '[smoke] validando endpoints publicos de %s\n' "$DEPLOY_ENV"
 probe 'gateway' "${SMOKE_API_URL%/}/health" '"status"[[:space:]]*:[[:space:]]*"ok"'
 probe 'core-via-gateway' "${SMOKE_API_URL%/}/api/v1/health" '"success"[[:space:]]*:[[:space:]]*true'
 probe 'frontend' "${SMOKE_FRONTEND_URL%/}/" '<!doctype|<html'

@@ -5,6 +5,7 @@ set -euo pipefail
 #
 # Uso:
 #   GITHUB_REPOSITORY=org/repo ./scripts/deployment/release.sh deploy <sha>
+#   DEPLOY_IMAGE_MODE=local ... # imagens ja construidas na propria VPS
 #   GITHUB_REPOSITORY=org/repo ./scripts/deployment/release.sh promote <sha>
 #   GITHUB_REPOSITORY=org/repo ./scripts/deployment/release.sh rollback [sha]
 #   ./scripts/deployment/release.sh status
@@ -14,6 +15,7 @@ COMPOSE_PROJECT_DIRECTORY="${COMPOSE_PROJECT_DIRECTORY:-$(pwd -P)}"
 DEPLOY_STATE_DIR="${DEPLOY_STATE_DIR:-.deploy}"
 DEPLOY_HEALTH_TIMEOUT_SECONDS="${DEPLOY_HEALTH_TIMEOUT_SECONDS:-300}"
 DEPLOY_HEALTH_INTERVAL_SECONDS="${DEPLOY_HEALTH_INTERVAL_SECONDS:-5}"
+DEPLOY_IMAGE_MODE="${DEPLOY_IMAGE_MODE:-registry}"
 
 CURRENT_FILE="$DEPLOY_STATE_DIR/current-sha"
 PREVIOUS_FILE="$DEPLOY_STATE_DIR/previous-sha"
@@ -109,6 +111,20 @@ pull_release_images() {
   compose pull "${release_services[@]}"
 }
 
+prepare_release_images() {
+  case "$DEPLOY_IMAGE_MODE" in
+    registry)
+      pull_release_images
+      ;;
+    local)
+      log "modo local: usando imagens construidas nesta VPS para a tag $ACTIVE_TAG"
+      ;;
+    *)
+      die "DEPLOY_IMAGE_MODE invalido: use registry ou local"
+      ;;
+  esac
+}
+
 dump_diagnostics() {
   log "estado dos containers"
   compose ps || true
@@ -188,7 +204,7 @@ apply_release() {
   log "validando Compose para a tag $tag ($ACTIVE_COMPOSE_FILE)"
   compose config --quiet
 
-  pull_release_images
+  prepare_release_images
 
   log "aplicando release $tag"
   compose up -d --remove-orphans
