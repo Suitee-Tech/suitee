@@ -9,17 +9,9 @@
 # reviewed by someone outside the immediate author's team.
 
 # --- System event plumbing -------------------------------------------------
-# Both event tables carry tenant_id but it is intentionally NULLABLE:
-# system-emitted events (process lifecycle, health, etc.) have no tenant
-# scope. Writes/reads only happen through the service-role pool inside
-# pkg/events. The user-facing JWT path never touches these schemas.
+# Both event tables carry tenant_id but it is intentionally NULLABLE.
+# 20260718150656 enables RLS and deliberately installs no user policy, so
+# non-BYPASSRLS roles are denied by default. System rows continue through the
+# service-role pool inside pkg/events.
 events.outbox_events    # outbox pattern; written by services, drained by RabbitMQ relay
 events.dlq_events       # dead-letter; surfaced only via ops dashboards under service role
-
-# --- Legacy hardening backlog ---------------------------------------------
-# exports.jobs has tenant_id UUID NOT NULL but the original migration
-# (20260519130000_export_jobs.sql) skipped RLS. The export worker reads
-# via service role today, but the eventual user-facing "/exports/me"
-# endpoint needs RLS before it ships. Tracked separately so this PR
-# doesn't grow into a migration retrofit.
-exports.jobs            # TODO(toca-ops): retrofit RLS before /exports/me ships

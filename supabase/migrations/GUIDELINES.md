@@ -38,18 +38,18 @@ creates it:
 ```sql
 ALTER TABLE my_schema.my_table ENABLE ROW LEVEL SECURITY;
 
-DROP POLICY IF EXISTS tenant_isolation_select ON my_schema.my_table;
-CREATE POLICY tenant_isolation_select ON my_schema.my_table
-    FOR SELECT USING (
-        tenant_id = ((auth.jwt() -> 'app_metadata' ->> 'tenant_id')::uuid)
-    );
-
-DROP POLICY IF EXISTS tenant_isolation_modify ON my_schema.my_table;
-CREATE POLICY tenant_isolation_modify ON my_schema.my_table
-    FOR ALL USING (
-        tenant_id = ((auth.jwt() -> 'app_metadata' ->> 'tenant_id')::uuid)
+DROP POLICY IF EXISTS tenant_isolation ON my_schema.my_table;
+CREATE POLICY tenant_isolation ON my_schema.my_table
+    FOR ALL TO authenticated USING (
+        tenant_id = NULLIF(
+            (SELECT auth.jwt()) -> 'app_metadata' ->> 'tenant_id',
+            ''
+        )::uuid
     ) WITH CHECK (
-        tenant_id = ((auth.jwt() -> 'app_metadata' ->> 'tenant_id')::uuid)
+        tenant_id = NULLIF(
+            (SELECT auth.jwt()) -> 'app_metadata' ->> 'tenant_id',
+            ''
+        )::uuid
     );
 ```
 
@@ -59,6 +59,10 @@ Notes:
   every other policy in this repo uses. Do **not** use
   `auth.jwt() ->> 'tenant_id'` (top-level); it returns NULL on a
   Supabase-issued JWT.
+- Wrap the JWT helper in `(SELECT auth.jwt())` so Postgres evaluates it once
+  per statement instead of once per row. Avoid overlapping `FOR SELECT` and
+  `FOR ALL` policies; use one `FOR ALL` policy only when full CRUD is intended,
+  or separate non-overlapping action policies for least privilege.
 - `DROP POLICY IF EXISTS` first so migrations are idempotent on reruns
   (Supabase migrations sometimes get replayed after a recover).
 - If the table is service-only (writes through a service-role pool
@@ -68,6 +72,14 @@ Notes:
   retrofit.
 - If you need a per-tenant index, add it alongside the RLS block:
   `CREATE INDEX IF NOT EXISTS idx_<schema>_<table>_tenant ON <schema>.<table> (tenant_id);`
+- Use `to_regprocedure('auth.jwt()')` when checking whether the Supabase
+  helper exists. `to_regproc('auth.jwt()')` is invalid for a signature and
+  returns `NULL`, silently skipping guarded policy blocks.
+- Dynamic schema-wide retrofit blocks cover only tables that exist when that
+  migration runs. They do not satisfy RLS for tables created by later files;
+  the CI checker preserves migration order and enforces this.
+- Legacy `tenant_id text` tables must compare against the text claim directly.
+  Do not cast the claim to UUID unless the column itself is UUID.
 
 ## Exceptions to RLS
 

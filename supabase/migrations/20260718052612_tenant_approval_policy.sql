@@ -1,4 +1,5 @@
 -- Versioned, tenant-scoped approval gate consumed by toca-deal.
+-- Filename aligned with the version recorded by the production migration ledger.
 -- schema_version versions the JSON contract; revision is incremented on every
 -- update by toca-auth so caches/audit rows can identify the exact decision rule.
 
