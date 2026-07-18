@@ -83,7 +83,11 @@ export interface PropertyVideo {
 }
 
 export interface Media {
- images: PropertyImage[];
+ /**
+  * O backend Go omite coleções vazias (`omitempty`). Imóveis legados sem
+  * fotos podem, portanto, chegar como `media: {}`.
+  */
+ images?: PropertyImage[];
  videos?: PropertyVideo[];
  virtual_tours?: { url: string }[];
 }

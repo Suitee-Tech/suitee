@@ -57,14 +57,25 @@ const propertyTypeLabelFromBackend: Record<string, Property["type"]> = {
 };
 
 export const mapPropertyDtoToProperty = (dto: PropertyDTO): Property => {
-  const images = dto.media
-    ? dto.media.images.map((img, idx) => ({
-        url: img.url,
-        description: img.description,
-        order: img.order ?? idx,
-        filename: img.filename ?? extractPropertyImageFilename(img.url),
-      }))
-    : undefined;
+  // Go serializa slices vazios com `omitempty`. Assim, um imóvel sem fotos
+  // pode chegar como `media: {}` (principalmente registros antigos). Trate o
+  // wire como não confiável para que um único item legado não derrube toda a
+  // listagem em `dtos.map(mapPropertyDtoToProperty)`.
+  const mediaImages = Array.isArray(dto.media?.images) ? dto.media.images : [];
+  const mediaVideos = Array.isArray(dto.media?.videos) ? dto.media.videos : [];
+  const images = mediaImages
+    .filter((img) => img && typeof img.url === "string")
+    .map((img, idx) => ({
+      url: img.url,
+      description: img.description,
+      order: img.order ?? idx,
+      filename: img.filename ?? extractPropertyImageFilename(img.url),
+    }));
+
+  const address = dto.address || ({} as PropertyDTO["address"]);
+  const pricing = dto.pricing || ({} as PropertyDTO["pricing"]);
+  const areas = dto.areas || ({} as PropertyDTO["areas"]);
+  const features = dto.features || ({} as PropertyDTO["features"]);
 
   return {
     id: dto.id,
@@ -72,48 +83,52 @@ export const mapPropertyDtoToProperty = (dto: PropertyDTO): Property => {
     title: dto.title,
     description: dto.description,
     address: {
-      street: dto.address.street || "",
-      number: dto.address.number || "",
-      complement: dto.address.complement || "",
-      neighborhood: dto.address.neighborhood || "",
-      city: dto.address.city || "",
-      state: dto.address.state || "",
-      stateCode: dto.address.state_code || dto.address.stateCode || "",
-      postalCode: dto.address.postalCode || dto.address.postal_code || "",
-      country: dto.address.country || "Brasil",
-      countryCode: dto.address.country_code || dto.address.countryCode || "BR",
-      latitude: dto.address.latitude,
-      longitude: dto.address.longitude,
+      street: address.street || "",
+      number: address.number || "",
+      complement: address.complement || "",
+      neighborhood: address.neighborhood || "",
+      city: address.city || "",
+      state: address.state || "",
+      stateCode: address.state_code || address.stateCode || "",
+      postalCode: address.postalCode || address.postal_code || "",
+      country: address.country || "Brasil",
+      countryCode: address.country_code || address.countryCode || "BR",
+      latitude: address.latitude,
+      longitude: address.longitude,
     },
     price:
       dto.listing_type === "sale"
-        ? dto.pricing.sale_price?.current_amount || 0
-        : dto.pricing.rent_price?.current_amount || 0,
-    condominiumFee: dto.pricing.condominium_fee?.current_amount || 0,
-    propertyTax: dto.pricing.property_tax?.current_amount || 0,
+        ? pricing.sale_price?.current_amount || 0
+        : pricing.rent_price?.current_amount || 0,
+    condominiumFee: pricing.condominium_fee?.current_amount || 0,
+    propertyTax: pricing.property_tax?.current_amount || 0,
     type: propertyTypeLabelFromBackend[String(dto.property_type || "").toLowerCase()] || "Apartamento",
     status: propertyStatusFromBackend[dto.status] || "Disponível",
-    beds: dto.features.bedrooms,
-    baths: dto.features.bathrooms,
-    suites: dto.features.suites,
-    parkingSpaces: dto.features.parking_spaces,
-    area: dto.areas.total_area_m2,
-    amenities: dto.amenities || [],
-    image: images?.[0]?.url || dto.media?.images?.[0]?.url || "",
+    beds: features.bedrooms || 0,
+    baths: features.bathrooms || 0,
+    suites: features.suites || 0,
+    parkingSpaces: features.parking_spaces || 0,
+    area: areas.total_area_m2 || 0,
+    amenities: Array.isArray(dto.amenities) ? dto.amenities : [],
+    image: images[0]?.url || "",
     images,
-    videos: dto.media ? dto.media.videos || [] : undefined,
+    videos: mediaVideos,
     // Legacy single-owner is a Go zero-value struct ({ id: "" }) when unused.
     // Coerce the empty string to undefined so the `ownerId || owners[0].id`
     // chains downstream fall through to the real `owners[]` entry instead of
     // short-circuiting on "" (which `??` would not catch).
     ownerId: dto.owner?.id || undefined,
-    owners: dto.owners ? dto.owners.map((o) => ({ id: o.id, percentage: o.percentage })) : undefined,
-    capturingBrokers: dto.capturing_brokers
+    owners: Array.isArray(dto.owners)
+      ? dto.owners.map((o) => ({ id: o.id, percentage: o.percentage }))
+      : undefined,
+    capturingBrokers: Array.isArray(dto.capturing_brokers)
       ? dto.capturing_brokers.map((b) => ({ id: b.id, role: b.role, creci: b.creci }))
       : undefined,
     intermediationContractId: dto.intermediation_contract_id,
-    availableFor: dto.available_for,
-    interestedLeads: dto.interested_leads?.map((l) => ({ id: l.lead_id, date: l.interested_at, source: l.source })),
+    availableFor: Array.isArray(dto.available_for) ? dto.available_for : undefined,
+    interestedLeads: Array.isArray(dto.interested_leads)
+      ? dto.interested_leads.map((l) => ({ id: l.lead_id, date: l.interested_at, source: l.source }))
+      : undefined,
     activeDealId: dto.active_deal_id,
     partnershipPortfolio: dto.partnership_portfolio,
     captureExclusivity: dto.capture_exclusivity || "open",

@@ -7940,14 +7940,14 @@
     "semantic_hash": "092bf938dcf4319c471d6a529563bdd8"
   },
   "toka/src/shared/lib/properties/mappers.test.ts": {
-    "mtime": 1780879149.9299395,
-    "ast_hash": "a55eea9ccc1595d192d748399a4f3e13",
-    "semantic_hash": "a55eea9ccc1595d192d748399a4f3e13"
+    "mtime": 1784392567.2365549,
+    "ast_hash": "ba151680dda46b8e27112089380d7ab8",
+    "semantic_hash": ""
   },
   "toka/src/shared/lib/properties/mappers.ts": {
-    "mtime": 1780879149.9304788,
-    "ast_hash": "8ab129b8bb045880b287f390091ff5f9",
-    "semantic_hash": "8ab129b8bb045880b287f390091ff5f9"
+    "mtime": 1784392688.1255348,
+    "ast_hash": "8d826833ac97317c0dedaaa8e744e66e",
+    "semantic_hash": ""
   },
   "toka/src/shared/lib/retry.ts": {
     "mtime": 1780777437.6161594,
@@ -8430,9 +8430,9 @@
     "semantic_hash": "aaa39edd8b680034a7378733e9079c4a"
   },
   "toka/src/shared/services/property.service.ts": {
-    "mtime": 1780206143.706371,
-    "ast_hash": "8589f37b18f8de458580c889e933ea2c",
-    "semantic_hash": "8589f37b18f8de458580c889e933ea2c"
+    "mtime": 1784392242.8428545,
+    "ast_hash": "ba109c2f738d5b4a03ce0609eaaa4521",
+    "semantic_hash": ""
   },
   "toka/src/shared/services/reminderRule.service.ts": {
     "mtime": 1780326588.1905024,
@@ -10447,6 +10447,16 @@
   "supabase/migrations/20260718154005_optimize_tenant_rls_policies.sql": {
     "mtime": 1784389362.4829497,
     "ast_hash": "2262182621ece07578315e4b7c0b13af",
+    "semantic_hash": ""
+  },
+  "graphify-out/memory/query_20260718_161742_e_o_deploy_na_vps_t\u00e1_atualizado__n\u00e3o_consigo_fazer.md": {
+    "mtime": 1784391462.924983,
+    "ast_hash": "4c9bb83658bbd11ab38c9fe0691944ca",
+    "semantic_hash": ""
+  },
+  "graphify-out/memory/query_20260718_163832_contas_com_im\u00f3veis_antigos_mostram_cannot_read_pro.md": {
+    "mtime": 1784392712.7893333,
+    "ast_hash": "9d0f5a0df14ed90b64a7f37eeb8878d4",
     "semantic_hash": ""
   }
 }
