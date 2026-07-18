@@ -7,11 +7,13 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"net/http"
 	"strconv"
 	"strings"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
+	"github.com/oginoino/toca-core/internal/addressverification"
 	"github.com/oginoino/toca-core/internal/domain/core/property"
 	service "github.com/oginoino/toca-core/internal/services"
 	pkgctx "github.com/oginoino/toca/pkg/context"
@@ -65,8 +67,12 @@ func (h *PropertyHandler) Create(c *gin.Context) {
 	p := req.ToDomain()
 
 	if err := h.service.Create(c.Request.Context(), p); err != nil {
-		if errors.Is(err, service.ErrExclusiveCaptureNotShareable) {
+		if errors.Is(err, service.ErrExclusiveCaptureNotShareable) || addressverification.IsValidationError(err) {
 			response.ValidationError(c, err.Error())
+			return
+		}
+		if addressverification.IsUnavailable(err) {
+			response.Error(c, http.StatusServiceUnavailable, "address verification is temporarily unavailable")
 			return
 		}
 		response.InternalServerError(c, err.Error())
@@ -219,8 +225,12 @@ func (h *PropertyHandler) Update(c *gin.Context) {
 	p := req.ToDomain(id)
 
 	if err := h.service.Update(c.Request.Context(), p); err != nil {
-		if errors.Is(err, service.ErrExclusiveCaptureNotShareable) {
+		if errors.Is(err, service.ErrExclusiveCaptureNotShareable) || addressverification.IsValidationError(err) {
 			response.ValidationError(c, err.Error())
+			return
+		}
+		if addressverification.IsUnavailable(err) {
+			response.Error(c, http.StatusServiceUnavailable, "address verification is temporarily unavailable")
 			return
 		}
 		response.InternalServerError(c, err.Error())

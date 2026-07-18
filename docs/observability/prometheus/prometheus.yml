@@ -1,6 +1,9 @@
 global:
   scrape_interval: 10s
 
+rule_files:
+  - /etc/prometheus/alerts.yml
+
 scrape_configs:
   - job_name: gateway
     static_configs:
@@ -42,3 +45,14 @@ scrape_configs:
     static_configs:
       - targets: ["toca-portal:8089"]
 
+  - job_name: toca-mcp
+    static_configs:
+      - targets: ["toca-mcp:8090"]
+
+  - job_name: toca-ai
+    static_configs:
+      - targets: ["toca-ai:8092"]
+
+  - job_name: toca-ocr
+    static_configs:
+      - targets: ["toca-ocr:5001"]

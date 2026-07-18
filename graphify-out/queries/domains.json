@@ -1,0 +1,58 @@
+[
+  {
+    "id": "auth-security",
+    "description": "Autenticação, autorização, tenants, RLS e trilha de auditoria",
+    "question": "Mapeie o fluxo de autenticação e autorização multi-tenant, incluindo permissões, RLS, troca de contexto e auditoria. Aponte limites de confiança e riscos.",
+    "contexts": ["call", "import", "field"],
+    "budget": 3500
+  },
+  {
+    "id": "properties-crm",
+    "description": "Captação de imóveis, leads, roleta e integrações Core/CRM",
+    "question": "Explique a jornada de captação do imóvel ao lead atribuído, com normalização, eventos, roleta e projeções entre toca-core e toca-crm.",
+    "contexts": ["call", "import", "collection"],
+    "budget": 3500
+  },
+  {
+    "id": "deal-contract",
+    "description": "Esteira, partes, propostas, documentos, OCR, contratos e assinatura",
+    "question": "Trace a jornada completa de um deal: partes, proposta, gates, documentos/OCR, contrato, assinatura e eventos downstream.",
+    "contexts": ["call", "import", "collection"],
+    "budget": 4500
+  },
+  {
+    "id": "financial",
+    "description": "Cobranças, locações, comissões, repasses, fiscal e conciliação",
+    "question": "Mapeie o domínio financeiro desde contract.signed até locação, cobranças, pagamentos, comissões, repasses, fiscal e conciliação, destacando idempotência.",
+    "contexts": ["call", "import", "collection"],
+    "budget": 4500
+  },
+  {
+    "id": "communications",
+    "description": "Mensagens, e-mail, WhatsApp, WebSocket, templates e notificações",
+    "question": "Explique os fluxos de comunicação e notificação, provedores externos, templates, WebSocket, retries, timeouts e auditoria de entrega.",
+    "contexts": ["call", "import", "field"],
+    "budget": 3500
+  },
+  {
+    "id": "portal-lgpd",
+    "description": "Portal do cliente, isolamento de sessão, privacidade e LGPD",
+    "question": "Trace as jornadas do portal do cliente e LGPD, incluindo sessão, ownership, consentimento, exportação, anonimização e pontos de autorização.",
+    "contexts": ["call", "import", "collection"],
+    "budget": 4000
+  },
+  {
+    "id": "ai-ocr-mcp",
+    "description": "IA, MCP, OCR, ferramentas, proveniência e segurança",
+    "question": "Mapeie a cadeia toca-ai, toca-mcp e toca-ocr, do upload à aplicação dos campos, incluindo autenticação interna, timeouts, DLQ, métricas e proveniência.",
+    "contexts": ["call", "import", "collection"],
+    "budget": 4000
+  },
+  {
+    "id": "operations-sre",
+    "description": "Deploy, observabilidade, outbox/DLQ, SLO e recuperação",
+    "question": "Avalie o caminho operacional de build a produção, incluindo deploy/rollback, health/readiness, métricas, alertas, outbox/DLQ, backups e recuperação de desastre.",
+    "contexts": ["call", "import", "field"],
+    "budget": 4000
+  }
+]

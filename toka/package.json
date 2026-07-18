@@ -8,6 +8,8 @@
   "packageManager": "pnpm@10.15.0",
   "scripts": {
     "build": "vite build",
+    "build:ci": "vite build && pnpm bundle:check",
+    "bundle:check": "node scripts/check-bundle-budget.mjs",
     "dev": "vite",
     "lint": "pnpm lint:types && pnpm lint:boundaries",
     "lint:types": "tsc --build --noEmit",
@@ -113,17 +115,7 @@
     "vite-plugin-image-optimizer": "^2.0.3",
     "vitest": "^4.1.0"
   },
-  "overrides": {},
-  "pnpm": {
-    "overrides": {
-      "vite": "6.3.5"
-    },
-    "ignoredBuiltDependencies": [
-      "@tailwindcss/oxide",
-      "core-js",
-      "esbuild",
-      "sharp",
-      "vue-demi"
-    ]
+  "overrides": {
+    "vite": "6.3.5"
   }
 }

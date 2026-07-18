@@ -40,4 +40,7 @@ ENV GATEWAY_URL=http://toca-gateway:8080
 
 EXPOSE ${PORT}
 
+HEALTHCHECK --interval=15s --timeout=5s --retries=3 --start-period=10s \
+    CMD wget --quiet --tries=1 --spider "http://127.0.0.1:${PORT}/ready" || exit 1
+
 ENTRYPOINT ["/server"]

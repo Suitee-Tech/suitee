@@ -86,8 +86,9 @@ func ConnectPostgres(ctx context.Context, cfg config.DatabaseConfig) (*PostgresD
 	// service_role user (or any role with BYPASSRLS) to enable real bypass. If
 	// it equals DATABASE_URI, this pool is effectively a reference to the
 	// tenant-scoped pool — safe but not actually bypassing RLS.
-	// TODO(supabase): wire callers (outbox, DLQ) through ServicePool instead
-	// of the default pool once DATABASE_URI_SERVICE is provisioned.
+	// Cross-tenant callers use QueryServiceRows/QueryServiceRow/ExecService;
+	// production config rejects an absent or identical service URI so these
+	// operations cannot silently fall back to the tenant-scoped credential.
 	var servicePool *pgxpool.Pool
 	if cfg.ServiceURI != "" && cfg.ServiceURI != cfg.URI {
 		servicePoolConfig, err := pgxpool.ParseConfig(cfg.ServiceURI)

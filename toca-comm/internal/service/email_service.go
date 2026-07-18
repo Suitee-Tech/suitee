@@ -1,69 +1,76 @@
 package service
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"os"
 	"strings"
 	"time"
 
+	"github.com/oginoino/toca/pkg/clients"
 	"github.com/oginoino/toca/pkg/config"
 	"github.com/oginoino/toca/pkg/logger"
-	"github.com/resend/resend-go/v2"
 )
 
+const defaultResendBaseURL = "https://api.resend.com"
+
 type EmailService struct {
-	client *resend.Client
+	client *clients.HTTPClient
 	cfg    config.EmailConfig
 }
 
 func NewEmailService(cfg config.EmailConfig) *EmailService {
-	client := resend.NewClient(cfg.ResendAPIKey)
+	return newEmailService(cfg, defaultResendBaseURL, 10*time.Second)
+}
+
+// newEmailService keeps the production constructor strict while allowing
+// contract tests to point at an httptest server. HTTPClient supplies the
+// explicit timeout and circuit breaker used by every Resend operation
+// (templates and raw HTML alike). Email POSTs use one attempt to avoid
+// duplicate delivery after an ambiguous upstream failure.
+func newEmailService(cfg config.EmailConfig, baseURL string, timeout time.Duration, opts ...clients.HTTPClientOption) *EmailService {
+	clientOpts := []clients.HTTPClientOption{
+		clients.WithTimeout(timeout),
+		clients.WithMaxAttempts(1),
+		clients.WithHeaders(func(h http.Header) {
+			h.Set("Authorization", "Bearer "+cfg.ResendAPIKey)
+			h.Set("Accept", "application/json")
+		}),
+	}
+	clientOpts = append(clientOpts, opts...)
 	return &EmailService{
-		client: client,
+		client: clients.NewHTTPClient(strings.TrimRight(baseURL, "/"), clientOpts...),
 		cfg:    cfg,
 	}
 }
 
-// sendTemplateEmail sends an email using Resend Templates via raw HTTP since the Go SDK
-// might not fully support template_id and variables in the version currently installed.
-func (s *EmailService) sendTemplateEmail(ctx context.Context, to, templateID string, variables map[string]interface{}) error {
-	payload := map[string]interface{}{
-		"from": s.cfg.FromAddress,
-		"to":   []string{to},
-		"template": map[string]interface{}{
-			"id":        templateID,
-			"variables": variables,
-		},
-	}
+type resendTemplate struct {
+	ID        string                 `json:"id"`
+	Variables map[string]interface{} `json:"variables"`
+}
 
-	payloadBytes, err := json.Marshal(payload)
+type resendEmailRequest struct {
+	From     string          `json:"from"`
+	To       []string        `json:"to"`
+	Subject  string          `json:"subject,omitempty"`
+	HTML     string          `json:"html,omitempty"`
+	Template *resendTemplate `json:"template,omitempty"`
+}
+
+func (s *EmailService) sendResendEmail(ctx context.Context, payload resendEmailRequest) error {
+	resp, err := s.client.Do(ctx, http.MethodPost, "/emails", payload)
 	if err != nil {
-		return fmt.Errorf("failed to marshal template email payload: %w", err)
-	}
-
-	req, err := http.NewRequestWithContext(ctx, "POST", "https://api.resend.com/emails", bytes.NewReader(payloadBytes))
-	if err != nil {
-		return fmt.Errorf("failed to create request: %w", err)
-	}
-
-	req.Header.Set("Authorization", "Bearer "+s.cfg.ResendAPIKey)
-	req.Header.Set("Content-Type", "application/json")
-
-	client := &http.Client{Timeout: 10 * time.Second}
-	resp, err := client.Do(req)
-	if err != nil {
-		return fmt.Errorf("failed to send template email: %w", err)
+		return fmt.Errorf("failed to send email through Resend: %w", err)
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode >= 400 {
 		var errResp map[string]interface{}
-		if err := json.NewDecoder(resp.Body).Decode(&errResp); err == nil {
+		if err := json.NewDecoder(io.LimitReader(resp.Body, 32_000)).Decode(&errResp); err == nil {
 			return fmt.Errorf("resend api error (status %d): %v", resp.StatusCode, errResp)
 		}
 		return fmt.Errorf("resend api error: status %d", resp.StatusCode)
@@ -73,12 +80,22 @@ func (s *EmailService) sendTemplateEmail(ctx context.Context, to, templateID str
 		ID string `json:"id"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&successResp); err == nil {
-		logger.Info("Template email sent successfully", "id", successResp.ID, "to", to, "template_id", templateID)
-	} else {
-		logger.Info("Template email sent successfully", "to", to, "template_id", templateID)
+		logger.Info("Email sent successfully", "id", successResp.ID, "to", payload.To)
 	}
 
 	return nil
+}
+
+// sendTemplateEmail sends an email using the current Resend template contract.
+func (s *EmailService) sendTemplateEmail(ctx context.Context, to, templateID string, variables map[string]interface{}) error {
+	return s.sendResendEmail(ctx, resendEmailRequest{
+		From: s.cfg.FromAddress,
+		To:   []string{to},
+		Template: &resendTemplate{
+			ID:        templateID,
+			Variables: variables,
+		},
+	})
 }
 
 func (s *EmailService) SendWelcomeEmail(ctx context.Context, email, name, appURL string) error {
@@ -136,14 +153,12 @@ func (s *EmailService) SendClientInvitationEmail(ctx context.Context, to, name s
 		"Se você desconhece este convite, por favor, ignore esta mensagem. Para suporte, entre em contato com a imobiliária responsável.",
 	)
 
-	params := &resend.SendEmailRequest{
+	err := s.sendResendEmail(ctx, resendEmailRequest{
 		From:    s.cfg.FromAddress,
 		To:      []string{to},
 		Subject: "Você foi convidado para o Portal do Cliente",
-		Html:    htmlContent,
-	}
-
-	_, err := s.client.Emails.Send(params)
+		HTML:    htmlContent,
+	})
 	if err != nil {
 		logger.Error("Failed to send client invitation email", "error", err)
 		return err
@@ -199,14 +214,12 @@ func (s *EmailService) SendOTPEmail(ctx context.Context, to string, code string)
 		"Este código é válido por 10 minutos. Se você não solicitou este acesso, por favor, ignore esta mensagem.",
 	)
 
-	params := &resend.SendEmailRequest{
+	err := s.sendResendEmail(ctx, resendEmailRequest{
 		From:    s.cfg.FromAddress,
 		To:      []string{to},
 		Subject: "Seu código de acesso",
-		Html:    htmlContent,
-	}
-
-	_, err := s.client.Emails.Send(params)
+		HTML:    htmlContent,
+	})
 	if err != nil {
 		logger.Error("Failed to send otp email", "error", err)
 		return err
@@ -216,14 +229,12 @@ func (s *EmailService) SendOTPEmail(ctx context.Context, to string, code string)
 }
 
 func (s *EmailService) SendRawEmail(ctx context.Context, to string, subject string, html string) error {
-	params := &resend.SendEmailRequest{
+	err := s.sendResendEmail(ctx, resendEmailRequest{
 		From:    s.cfg.FromAddress,
 		To:      []string{to},
 		Subject: subject,
-		Html:    html,
-	}
-
-	_, err := s.client.Emails.Send(params)
+		HTML:    html,
+	})
 	if err != nil {
 		logger.Error("Failed to send raw email", "error", err)
 		return err

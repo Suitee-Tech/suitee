@@ -29,7 +29,7 @@ O backend já segue padrão consistente (Postgres + JSONB + ILIKE + dynamic WHER
 **Arquivos:**
 - [toca-deal/internal/repository/deal_postgres.go](toca-deal/internal/repository/deal_postgres.go) — refatorar `list()` (linha 56) para aceitar `DealFilter`; reutilizar lógica de `FindBySignerEmail`/`FindByPartyLeadID` (linhas 96, 250) como filtros
 - [toca-deal/internal/api/v1/handlers/deal_handler.go](toca-deal/internal/api/v1/handlers/deal_handler.go) — estender `List` (linha 281) para ler novos query params
-- [toca-deal/internal/service/deal_service.go](toca-deal/internal/service/deal_service.go) — adicionar `Search` (consome filtro)
+- [toca-deal/internal/services/deal_service.go](toca-deal/internal/services/deal_service.go) — adicionar `Search` (consome filtro)
 
 **Filtros novos no `GET /api/v1/deals`:**
 `status`, `type` (sale/rent), `min_value` / `max_value` (numeric em `metadata->>'value'`), `property_id`, `property_address` (ILIKE em `metadata#>>'{property,address,full}'`), `party_name` (ILIKE em `metadata->'parties'` via expansão), `party_email` (já existe `FindBySignerEmail`), `lead_id` (já existe `FindByPartyLeadID`), `broker_id`, `created_from` / `created_to` (date range em `created_at`), `search` (busca livre em property address + party name).
@@ -286,7 +286,7 @@ No MCP (`toolWithMeta`), todas as novas tools entram com `minRole="user"`, `read
 - `toca-crm/internal/api/v1/routes/routes.go` — novas rotas `/leads/by-*`
 - `toca-deal/internal/repository/deal_postgres.go` — refatorar `list()` com filtros
 - `toca-deal/internal/api/v1/handlers/deal_handler.go`
-- `toca-deal/internal/service/deal_service.go`
+- `toca-deal/internal/services/deal_service.go`
 - `toca-core/internal/repository/property_postgres.go` — estender `GetAll`
 - `toca-core/internal/domain/property/property.go` — campos novos em `PropertyFilter`
 - `toca-financial/internal/repository/*.go` — `charge_postgres.go`, `transaction_postgres.go`, `transfer_postgres.go`, `invoice_postgres.go`

@@ -1,4 +1,4 @@
-.PHONY: build run stop clean test-e2e logs swagger-all check-rls
+.PHONY: build build-experimental build-beta build-prod deploy-beta deploy-prod hostinger-deploy run stop clean test-e2e logs swagger-all check-rls frontend run-frontend run-experimental dev-up dev-down restart-service supabase-local-start supabase-local-stop supabase-local-status local-run local-stop local-logs
 
 # Check that every multi-tenant table declared in supabase/migrations
 # has RLS enabled and at least one policy. See
@@ -10,6 +10,36 @@ check-rls:
 
 # Variables
 DOCKER_COMPOSE = docker compose --env-file .env
+DOCKER_COMPOSE_FRONTEND = $(DOCKER_COMPOSE) --profile frontend
+SUPABASE_HOME ?= $(CURDIR)/.supabase-home
+SUPABASE = HOME=$(SUPABASE_HOME) SUPABASE_DISABLE_TELEMETRY=1 supabase
+IMAGE_TAG ?= $(shell git rev-parse HEAD)
+ENVIRONMENT ?= beta
+HOSTINGER_SERVICES := gateway toca-auth toca-core toca-financial toca-crm toca-deal toca-comm toca-ops toca-calendar toca-portal toca-signature toca-mcp toca-ocr toca-ai toka-frontend
+HOSTINGER_BUILD = docker compose --env-file .env.$(ENVIRONMENT) -f docker-compose.prod.yml $(if $(filter beta,$(ENVIRONMENT)),-f docker-compose.beta.yml) -f docker-compose.hostinger-build.yml
+
+build-beta:
+	@$(MAKE) hostinger-build ENVIRONMENT=beta IMAGE_TAG=$(IMAGE_TAG)
+
+build-prod:
+	@$(MAKE) hostinger-build ENVIRONMENT=prod IMAGE_TAG=$(IMAGE_TAG)
+
+deploy-beta:
+	./scripts/deployment/deploy-hostinger.sh beta $(IMAGE_TAG)
+
+deploy-prod:
+	./scripts/deployment/deploy-hostinger.sh prod $(IMAGE_TAG)
+
+hostinger-deploy:
+	./scripts/deployment/deploy-environment.sh $(ENVIRONMENT) $(IMAGE_TAG)
+
+.PHONY: hostinger-build
+hostinger-build:
+	@set -eu; \
+	for service in $(HOSTINGER_SERVICES); do \
+		echo "[build:$(ENVIRONMENT)] $$service"; \
+		IMAGE_TAG=$(IMAGE_TAG) GITHUB_REPOSITORY=$${GITHUB_REPOSITORY:-suitee/local} COMPOSE_PROJECT_NAME=$${COMPOSE_PROJECT_NAME:-suitee-$(ENVIRONMENT)} $(HOSTINGER_BUILD) build $$service; \
+	done
 
 # Build all services sequentially to avoid memory exhaustion
 build:
@@ -25,9 +55,12 @@ build:
 	$(DOCKER_COMPOSE) build toca-calendar
 	$(DOCKER_COMPOSE) build toca-portal
 	$(DOCKER_COMPOSE) build toca-signature
+	$(DOCKER_COMPOSE) build toca-mcp
+	$(DOCKER_COMPOSE) build toca-ocr
+	$(DOCKER_COMPOSE) build toca-ai
 
+# Backward-compatible alias. The AI chain is part of the supported stack now.
 build-experimental: build
-	$(DOCKER_COMPOSE) --profile experimental build toca-mcp
 
 # Run the full stack detached
 run: build
@@ -41,6 +74,43 @@ run: build
 stop:
 	@echo "Stopping full stack..."
 	$(DOCKER_COMPOSE) down
+
+# Supabase local (CLI)
+supabase-local-start:
+	@echo "Starting local Supabase stack..."
+	@mkdir -p "$(SUPABASE_HOME)"
+	$(SUPABASE) start
+
+supabase-local-stop:
+	@echo "Stopping local Supabase stack..."
+	@mkdir -p "$(SUPABASE_HOME)"
+	$(SUPABASE) stop
+
+supabase-local-status:
+	@echo "Supabase local status:"
+	@mkdir -p "$(SUPABASE_HOME)"
+	$(SUPABASE) status
+
+# Full local developer flow: Supabase local + backend/dependencies + frontend
+local-run: build supabase-local-start
+	@echo "Starting backend, dependencies, and frontend..."
+	$(DOCKER_COMPOSE_FRONTEND) up -d --no-build
+	@echo "Waiting for services to be ready..."
+	@sleep 10
+	@echo "Local stack is running:"
+	@echo "  Frontend: http://localhost:3000"
+	@echo "  Gateway:  http://localhost:8080"
+	@echo "  Supabase: http://localhost:54321"
+
+local-stop:
+	@echo "Stopping local Docker stack..."
+	$(DOCKER_COMPOSE_FRONTEND) down
+	@echo "Stopping local Supabase..."
+	@mkdir -p "$(SUPABASE_HOME)"
+	$(SUPABASE) stop
+
+local-logs:
+	$(DOCKER_COMPOSE_FRONTEND) logs -f
 
 # Stop and remove volumes
 clean:
@@ -85,7 +155,7 @@ run-frontend:
 
 .PHONY: run-experimental
 run-experimental: build-experimental
-	$(DOCKER_COMPOSE) --profile experimental up -d --no-build toca-mcp
+	$(DOCKER_COMPOSE) up -d --no-build toca-mcp toca-ocr toca-ai
 
 # Generate Swagger docs for all services
 swagger-all:
@@ -119,32 +189,30 @@ restart-service:
 	$(DOCKER_COMPOSE) restart $(service)
 
 # --- Coverage (Onda 5.1) --------------------------------------------------
-# Runs `go test -cover` across every Go module in the monorepo and prints
-# a one-line per-module summary plus the global percentage. CI uploads the
-# resulting cover.out files; the `test-coverage-gate` target fails the
-# build when the global percentage drops below COVERAGE_THRESHOLD (default
-# 50, raised by 5 points per sprint until it lands at 70).
+# Runs `go test -cover` across every Go module in the monorepo and records a
+# one-line per-module summary. `test-coverage-gate` compares every module with
+# its own ratcheting baseline, so a well-covered package cannot hide a
+# regression in a critical low-coverage service.
 .PHONY: test-coverage test-coverage-gate
 
-GO_MODULES := pkg toca-auth toca-core toca-crm toca-deal toca-comm toca-financial toca-signature toca-ops toca-calendar toca-portal toca-ai gateway
-COVERAGE_THRESHOLD ?= 50
+GO_MODULES := pkg toca-auth toca-core toca-crm toca-deal toca-comm toca-financial toca-signature toca-ops toca-calendar toca-portal toca-mcp toca-ai gateway
+COVERAGE_BASELINES ?= scripts/coverage-baselines.tsv
 
 test-coverage:
-	@rm -f coverage-summary.txt
-	@for mod in $(GO_MODULES); do \
+	@set -eu; : > coverage-summary.txt; \
+	for mod in $(GO_MODULES); do \
 		echo "==> $$mod"; \
-		(cd $$mod && GOWORK=off go test -coverprofile=cover.out -covermode=atomic ./... 2>&1 | tail -20); \
-		if [ -f $$mod/cover.out ]; then \
-			pct=$$(cd $$mod && GOWORK=off go tool cover -func=cover.out | grep total: | awk '{print $$3}'); \
-			echo "$$mod $$pct" >> coverage-summary.txt; \
-		fi; \
+		(cd "$$mod" && GOWORK=off go test -coverprofile=cover.out -covermode=atomic ./...); \
+		pct=$$(cd "$$mod" && GOWORK=off go tool cover -func=cover.out | awk '/^total:/ { gsub("%", "", $$3); print $$3 }'); \
+		test -n "$$pct"; \
+		echo "$$mod $$pct" >> coverage-summary.txt; \
 	done
 	@echo ""
 	@echo "Per-module coverage:"
 	@cat coverage-summary.txt
 
 test-coverage-gate: test-coverage
-	@total=$$(awk '{ gsub("%",""); sum += $$2; n++ } END { if (n>0) printf "%.1f", sum/n; else print "0" }' coverage-summary.txt); \
-	echo "Global coverage: $$total%"; \
-	echo "Threshold: $(COVERAGE_THRESHOLD)%"; \
-	awk -v t=$$total -v th=$(COVERAGE_THRESHOLD) 'BEGIN { if (t+0 < th+0) { printf "FAIL: %s%% < %s%%\n", t, th; exit 1 } else { printf "OK: %s%% >= %s%%\n", t, th } }'
+	@set -eu; \
+	while read -r mod actual; do \
+		bash scripts/check-coverage-baseline.sh "$$mod" "$$actual" "$(COVERAGE_BASELINES)"; \
+	done < coverage-summary.txt

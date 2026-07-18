@@ -1,5 +1,7 @@
 # Unify and Secure Client Portal Invite/Login Flow
 
+> **Status:** referência histórica parcialmente implementada; confirme o estado canônico em `docs/TODO.md` e no código atual.
+
 ## Context
 
 O portal do cliente hoje tem **dois caminhos divergentes** para o mesmo fluxo, e ambos têm problemas:
@@ -8,7 +10,7 @@ O portal do cliente hoje tem **dois caminhos divergentes** para o mesmo fluxo, e
 2. **Esteira Digital** — na aba Documentação ([EsteiraDealDetails.tsx:459](toka/src/app/components/EsteiraDealDetails.tsx:459)) só existe "Copiar Link de Acesso", que gera `${window.location.origin}/portal/deals/${id}` — URL correta, mas **sem envio automático por e-mail**. O corretor copia e envia por WhatsApp/outros canais. Na aba Contrato ([EsteiraDealDetails.tsx:1645-1652](toka/src/app/components/EsteiraDealDetails.tsx:1645)) já existe um "Convidar para Portal" por signatário chamando o backend correto, mas sem feedback visual (toast).
 3. **Falha de segurança no OTP** — [auth\_service.go:583-626](toca-auth/internal/service/auth_service.go:583) `VerifyOTP` chama `EnsureClientAccount` silenciosamente, criando uma conta nova para qualquer e-mail que receba um OTP. Ou seja, **qualquer pessoa pode se auto-cadastrar como cliente** digitando um e-mail arbitrário e confirmando o código que chegou nele. Além disso, `RequestOTP` ([auth\_service.go:543-581](toca-auth/internal/service/auth_service.go:543)) não valida se o contato está cadastrado antes de gerar o código.
 
-**Descoberta relevante:** a arquitetura de backend já é unificada — `InviteClient` ([lead\_service.go:202-295](toca-crm/internal/service/lead_service.go:202)) e `InviteSigner` ([deal\_service.go:1158-1265](toca-deal/internal/service/deal_service.go:1158)) publicam o mesmo `ClientInvitedEvent` (`auth.client.invited`) consumido por [auth\_event\_handler.go:115-134](toca-comm/internal/service/auth_event_handler.go:115), que chama `SendClientInvitationEmail` em [email\_service.go:112-145](toca-comm/internal/service/email_service.go:112). A isolamento de sessão (cookies separados `portal_refresh_token` vs `refresh_token`, contextos React separados, axios instance separado) também já é correto. **O problema é cosmético (URL), UX (falta CTA de envio) e segurança (auto-cadastro via OTP).**
+**Descoberta relevante:** a arquitetura de backend já é unificada — `InviteClient` ([lead\_service.go:202-295](toca-crm/internal/service/lead_service.go:202)) e `InviteSigner` ([deal\_service.go:1158-1265](toca-deal/internal/services/deal_service.go:1158)) publicam o mesmo `ClientInvitedEvent` (`auth.client.invited`) consumido por [auth\_event\_handler.go:115-134](toca-comm/internal/service/auth_event_handler.go:115), que chama `SendClientInvitationEmail` em [email\_service.go:112-145](toca-comm/internal/service/email_service.go:112). A isolamento de sessão (cookies separados `portal_refresh_token` vs `refresh_token`, contextos React separados, axios instance separado) também já é correto. **O problema é cosmético (URL), UX (falta CTA de envio) e segurança (auto-cadastro via OTP).**
 
 **Intended outcome:** um único fluxo consistente — qualquer CTA de convite (CRM ou esteira) dispara o mesmo `/leads/:id/invite`, envia o mesmo e-mail com URL correta (`${FRONTEND_URL}/portal/login?email=...`), e o cliente só consegue logar via OTP se já foi formalmente convidado por um usuário da equipe.
 
@@ -315,14 +317,14 @@ Em [PortalLogin.tsx](toka/src/app/pages/PortalLogin.tsx), adicionar texto de aju
 ## Reused (não modificados)
 
 - [toca-crm/internal/service/lead\_service.go:202-295](toca-crm/internal/service/lead_service.go:202) `InviteClient` — reutilizado pelo CTA do esteira via `POST /leads/:id/invite`
-- [toca-deal/internal/service/deal\_service.go:1158-1265](toca-deal/internal/service/deal_service.go:1158) `InviteSigner` — continua atendendo convite por signatário no `TabContrato`
+- [toca-deal/internal/services/deal\_service.go:1158-1265](toca-deal/internal/services/deal_service.go:1158) `InviteSigner` — continua atendendo convite por signatário no `TabContrato`
 - [toca-comm/internal/service/auth\_event\_handler.go:115-134](toca-comm/internal/service/auth_event_handler.go:115) `HandleClientInvited` — continua como subscriber único
 - Isolamento de sessão ([portal-api.ts](toka/src/app/services/portal-api.ts), [PortalAuthContext.tsx](toka/src/app/context/PortalAuthContext.tsx), cookie `portal_refresh_token`) — já correto
 
 ## Fora de escopo (follow-up PR)
 
 - Extrair `pkg/invites` como helper compartilhado entre `lead_service.go` e `deal_service.go` (\~90 linhas duplicadas)
-- Unificar as 3 declarações de `ClientInvitedEvent` ([lead\_service.go:188](toca-crm/internal/service/lead_service.go:188), [deal\_service.go:1143](toca-deal/internal/service/deal_service.go:1143), [auth\_event\_handler.go:115](toca-comm/internal/service/auth_event_handler.go:115))
+- Unificar as 3 declarações de `ClientInvitedEvent` ([lead\_service.go:188](toca-crm/internal/service/lead_service.go:188), [deal\_service.go:1143](toca-deal/internal/services/deal_service.go:1143), [auth\_event\_handler.go:115](toca-comm/internal/service/auth_event_handler.go:115))
 - Implementar OTP por WhatsApp (comm só tem stub em [auth\_event\_handler.go:110-111](toca-comm/internal/service/auth_event_handler.go:110))
 - Audit log de tentativas de OTP / invites
 
@@ -388,4 +390,3 @@ Pré-requisitos: stack rodando via `docker compose up -d`. Verificar que `toca-c
 - **Deployments com** **`PORTAL_URL=https://portal.suitee.com`** (valor quebrado): após deploy, `email_service.go` vai usá-lo como legacy fallback e gerar `https://portal.suitee.com/portal/login` — **continua quebrado até alguém definir** **`FRONTEND_URL`**. Destacar na release note: "Após este release, é obrigatório setar `FRONTEND_URL` no ambiente de `toca-comm`; o antigo `PORTAL_URL=https://portal.suitee.com` sempre foi um valor inválido e agora gera warning."
 - **Normalização de telefone**: se houver contas antigas com telefones em formatos variados, o `GetByIndividualPhone` só encontrará depois de normalizar ambos os lados. Como o OTP por telefone **ainda não envia mensagem** (stub em [auth\_event\_handler.go:110-111](toca-comm/internal/service/auth_event_handler.go:110)), a normalização é future-proofing e não afeta o fluxo atual.
 - **JWTs existentes**: não são invalidados pela mudança — usuários logados continuam logados até expirar naturalmente.
-

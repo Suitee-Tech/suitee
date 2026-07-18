@@ -79,10 +79,11 @@ func shouldRetryStatus(code int) bool {
 type HeaderSetter func(h http.Header)
 
 type HTTPClient struct {
-	BaseURL    string
-	HTTPClient *http.Client
-	breaker    *gobreaker.CircuitBreaker
-	headers    HeaderSetter
+	BaseURL     string
+	HTTPClient  *http.Client
+	breaker     *gobreaker.CircuitBreaker
+	headers     HeaderSetter
+	maxAttempts int
 }
 
 type HTTPClientOption func(*HTTPClient)
@@ -102,12 +103,25 @@ func WithTimeout(timeout time.Duration) HTTPClientOption {
 	}
 }
 
+// WithMaxAttempts configures the total number of HTTP attempts for one
+// logical call. Production clients normally keep the default of three; a
+// value of one is useful for non-idempotent provider operations and for
+// deterministic contract tests.
+func WithMaxAttempts(attempts int) HTTPClientOption {
+	return func(c *HTTPClient) {
+		if attempts > 0 {
+			c.maxAttempts = attempts
+		}
+	}
+}
+
 func NewHTTPClient(baseURL string, opts ...HTTPClientOption) *HTTPClient {
 	c := &HTTPClient{
 		BaseURL: baseURL,
 		HTTPClient: &http.Client{
 			Timeout: 10 * time.Second,
 		},
+		maxAttempts: 3,
 	}
 	for _, opt := range opts {
 		opt(c)
@@ -149,7 +163,10 @@ func (c *HTTPClient) Do(ctx context.Context, method, path string, body interface
 	out, err := c.breaker.Execute(func() (interface{}, error) {
 		var resp *http.Response
 		var doErr error
-		maxRetries := 3
+		maxRetries := c.maxAttempts
+		if maxRetries <= 0 {
+			maxRetries = 1
+		}
 		for attempt := 0; attempt < maxRetries; attempt++ {
 			var reqBody io.Reader
 			if body != nil {

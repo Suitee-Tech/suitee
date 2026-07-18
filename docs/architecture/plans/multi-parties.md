@@ -30,7 +30,7 @@ Cada parte precisa de: solicitação de documentos, análise de crédito ("intel
 - [internal/domain/deal/deal.go](../../../toca/toca-deal/internal/domain/deal/deal.go) — adicionar `PartyRole`, `PartyKind`, struct `Party`, campo `Deal.Parties []Party`, helpers `AddParty/RemoveParty/SetPrimaryParty/PartiesByRole/PrimaryByRole`. Refatorar `AddSigner` para delegar a `AddParty` com role traduzida. Preservar assinaturas públicas.
 - [internal/domain/deal/repository.go](../../../toca/toca-deal/internal/domain/deal/repository.go) — novas assinaturas `FindByPartyAccountID`, `FindByPartyEmail`, `FindByPartyLeadID`.
 - [deal_postgres.go](file:///Users/macbookair/toca/toca-deal/internal/repository/deal_postgres.go) — implementar as queries novas e manter compatibilidade com os endpoints existentes.
-- [internal/service/deal_service.go](../../../toca/toca-deal/internal/service/deal_service.go) — `Create`/`Update` populam `Parties[]` **e** `OwnerID`/`CustomerID` (derivados do primary). Leitura prefere `Parties[]`, com fallback sintetizado a partir de `OwnerID`/`CustomerID`/`Signers[]` para deals antigos.
+- [internal/services/deal_service.go](../../../toca/toca-deal/internal/services/deal_service.go) — `Create`/`Update` populam `Parties[]` **e** `OwnerID`/`CustomerID` (derivados do primary). Leitura prefere `Parties[]`, com fallback sintetizado a partir de `OwnerID`/`CustomerID`/`Signers[]` para deals antigos.
 - **Novo**: `cmd/migrate/backfill_parties.go` — script idempotente que para cada deal sem `Parties[]`, sintetiza a partir de `OwnerID` + `CustomerID` + `Signers[]` + `Property.Owners[]`.
 
 ### Struct Party (proposta)
@@ -57,7 +57,7 @@ type Party struct {
 
 ### Testes
 - `internal/domain/deal/deal_test.go`: validação de role por tipo (venda rejeita `tenant`), promover/demover primary, remover o único primary (falha), cobertura dos helpers.
-- `internal/service/deal_service_test.go`: dual-write consistente; migração idempotente não duplica; reads preferem `Parties[]`.
+- `internal/services/deal_service_test.go`: dual-write consistente; migração idempotente não duplica; reads preferem `Parties[]`.
 
 ## Fase 2 — Endpoints de Party + Checklist escopado
 
@@ -142,7 +142,7 @@ type Party struct {
 ## Arquivos críticos (priorizados)
 
 1. [toca/toca-deal/internal/domain/deal/deal.go](../../../toca/toca-deal/internal/domain/deal/deal.go) — fundação da modelagem.
-2. [toca/toca-deal/internal/service/deal_service.go](../../../toca/toca-deal/internal/service/deal_service.go) — dual-write + orquestração de eventos.
+2. [toca/toca-deal/internal/services/deal_service.go](../../../toca/toca-deal/internal/services/deal_service.go) — dual-write + orquestração de eventos.
 3. [toca/toca-deal/internal/api/handlers/deal_handler.go](../../../toca/toca-deal/internal/api/handlers/deal_handler.go) — superfície HTTP.
 4. [toka/src/app/components/EsteiraDealDetails.tsx](../../../toca/toka/src/app/components/EsteiraDealDetails.tsx) — UI da esteira (abas + `buildVariableData`).
 5. [toka/src/app/services/deal.service.ts](../../../toca/toka/src/app/services/deal.service.ts) — DTO e client API.

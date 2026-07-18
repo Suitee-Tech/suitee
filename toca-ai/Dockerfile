@@ -31,4 +31,7 @@ COPY --from=builder /server ./server
 
 EXPOSE 8092
 
+HEALTHCHECK --interval=15s --timeout=5s --retries=3 --start-period=15s \
+    CMD wget --quiet --tries=1 --spider "http://127.0.0.1:8092/ready" || exit 1
+
 ENTRYPOINT ["/app/server"]

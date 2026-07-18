@@ -4,23 +4,20 @@ import { AnimatePresence, motion } from "motion/react";
 import { AlertCircle, Check, CheckCircle2, ChevronsUpDown, Clock, CreditCard, Download, Eye, ExternalLink, FileCheck, FileSignature, FileText, Loader2, Lock, Maximize2, Minimize2, Plus, Send, User, UserPlus, X } from "lucide-react";
 import { clsx } from "clsx";
 import { toast } from "sonner";
+import { logger } from "../../../../lib/logger";
 import { Popover, PopoverContent, PopoverTrigger } from "../../../../shared/ui/popover";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList, CommandSeparator } from "../../../../shared/ui/command";
 import { PreviewVariableForm } from "../../../../shared/components/contract-editor/PreviewVariableForm";
 import { useDealsContext } from "../../../../shared/context/DealsContext";
 import { useDealContractMutationsContext } from "../../../../shared/context/DealContractMutationsContext";
 import { useDealChecklistsContext } from "../../../../shared/context/DealChecklistsContext";
-import { dealService, DealDTO, Proposal } from "../../../../shared/services/deal.service";
+import { dealService, DealDTO } from "../../../../shared/services/deal.service";
 import { leadService, ApiLead } from "../../../../shared/services/lead.service";
 import { contractService } from "../../../../shared/services/contract.service";
-import { signatureService } from "../../../../shared/services/signature.service";
-import type { Contract, CreateContractRequest, SendForSignatureRequest, SignatureEnvelope, SignatureEnvelopeSigner, SignerAuthMethod } from "../../../../shared/contracts/types";
+import type { Contract, CreateContractRequest, SendForSignatureRequest } from "../../../../shared/contracts/types";
 import { SignatureStatusBadge } from "../../../../shared/components/signature/SignatureStatusBadge";
 import { SignedDocumentsSection } from "../../../../shared/components/signature/SignedDocumentsSection";
-import { SignerFormModal, type SignerFormValues } from "../../../../shared/components/signature/SignerFormModal";
 import { SendForSignatureModal, type SignerPatch } from "../../../../shared/components/signature/SendForSignatureModal";
-import { SigningGroupBadge } from "../../../../shared/components/signature/SigningGroupBadge";
-import { useWsSubscription } from "../../../../shared/ws/useWsSubscription";
 import { rentalChargeConfigService } from "../../../../shared/services/rentalChargeConfig.service";
 import { saleBillingPlanService, SaleBillingPlanDraft } from "../../../../shared/services/saleBillingPlan.service";
 import { BillingPlanWizard } from "../../../../shared/components/BillingPlanWizard";
@@ -30,64 +27,16 @@ import { templateService, ContractTemplate } from "../../../../shared/services/t
 import type { FirstChargeType } from "../../../../shared/rentals/types";
 import { unwrapApiData } from "../../../../shared/services/api";
 import { fillDocxTemplate, base64ToFile } from "../../../../shared/utils/docx";
-import { buildRoleLegacy as buildRoleLegacyUtil, toPartyLoopItem as toPartyLoopItemUtil } from "../../../../shared/utils/contractParties";
-import { capitalizeFirst, currencyToWordsBRL, formatCurrencyBRL, formatISODateBR } from "../../../../shared/utils/format";
+import { formatISODateBR } from "../../../../shared/utils/format";
 import { formatPhoneBR } from "../../../../shared/utils/masks";
-import { logger } from "../../../../lib/logger";
 import { SuperDocEditor, SuperDocRef } from "@superdoc-dev/react";
 import "@superdoc-dev/react/style.css";
 import { flags } from "../../../../shared/config/flags";
 import { Button } from "../../../../shared/ui/button";
-import { StatusDot, StatusPill, type StatusTone } from "./PanelPrimitives";
-
-/**
- * Local helper for the "blocking requirement" cards at the top of the tab
- * (Partes primárias, Documentos pendentes, Aceite de proposta). Three cards
- * shared the same shape but were inline duplicated — extracting them keeps
- * the visual rhythm consistent and removes ~50 lines of repetition.
- */
-function RequirementCard({
-  eyebrow,
-  status,
-  hint,
-  blocking,
-  ctaLabel,
-  onCta,
-}: {
-  eyebrow: string;
-  status: string;
-  hint?: string;
-  blocking: boolean;
-  ctaLabel?: string;
-  onCta?: () => void;
-}) {
-  const tone: StatusTone = blocking ? "warning" : "ok";
-  return (
-    <div className={clsx(
-      "p-4 rounded-2xl border shadow-sm flex items-start justify-between gap-3",
-      blocking ? "bg-status-warning-soft border-status-warning/30" : "bg-card border-border",
-    )}>
-      <div className="min-w-0 flex items-start gap-2.5">
-        <StatusDot tone={tone} className="mt-1.5" />
-        <div>
-          <p className="text-micro font-bold text-muted-foreground uppercase tracking-wide">{eyebrow}</p>
-          <p className={clsx("mt-0.5 text-sm font-bold", blocking ? "text-status-warning" : "text-foreground")}>{status}</p>
-          {hint && blocking && <p className="text-caption text-status-warning/85 mt-0.5">{hint}</p>}
-        </div>
-      </div>
-      {blocking && ctaLabel && onCta && (
-        <Button
-          size="sm"
-          variant="outline"
-          className="h-8 border-status-warning/30 text-status-warning hover:bg-status-warning-soft shrink-0"
-          onClick={onCta}
-        >
-          {ctaLabel}
-        </Button>
-      )}
-    </div>
-  );
-}
+import { RequirementCard } from "./RequirementCard";
+import { ContractSignatureSection } from "./ContractSignatureSection";
+import { buildContractVariableData } from "./contractVariableData";
+import { useContractSignatureEnvelope } from "./useContractSignatureEnvelope";
 
 type TabType = "proposta" | "partes" | "documentacao" | "analise" | "contrato";
 
@@ -281,37 +230,7 @@ export function ContractTab({
   const isMultiParty = !!(flags.multiPartyUI && parties.length > 0);
   const checklist = dealDetails?.id ? (dealChecklists[dealDetails.id] ?? []) : [];
   const pendingDocs = checklist.filter((i) => (i.status === "pending" || i.status === "rejected") && !i.solicited).length;
-  const requiredSigners = signers.filter((s) => s.is_required ?? true);
-  const signersCount = signers.length;
-  const requiredSignersCount = requiredSigners.length;
   const missingPrimaries = isMultiParty && (!primaryCustomer || !primaryOwner);
-
-  const signerRoleLabel: Record<string, string> = {
-    comprador: "Comprador",
-    vendedor: "Vendedor",
-    inquilino: "Inquilino",
-    locatario: "Locatário",
-    locador: "Locador",
-    proprietario: "Proprietário",
-    fiador: "Fiador",
-    avalista: "Avalista",
-    testemunha: "Testemunha",
-    conjuge: "Cônjuge",
-    procurador: "Procurador",
-    representante_legal: "Representante legal",
-    tutor: "Tutor",
-    curador: "Curador",
-  };
-
-  const roleOrder = (dealDetails?.type === "SALE"
-    ? (["comprador", "vendedor", "avalista", "procurador", "representante_legal", "conjuge", "testemunha"] as const)
-    : (["inquilino", "locatario", "proprietario", "locador", "fiador", "procurador", "representante_legal", "conjuge", "testemunha"] as const)) as unknown as string[];
-
-  const signersByRole = signers.reduce<Record<string, typeof signers>>((acc, s) => {
-    const k = (s.role ?? "").toLowerCase();
-    acc[k] = [...(acc[k] ?? []), s];
-    return acc;
-  }, {});
 
   useEffect(() => {
     templateService
@@ -337,268 +256,18 @@ export function ContractTab({
       .finally(() => setLoadingContract(false));
   }, [dealDetails?.id]);
 
-  // Envelope state — used to expose admin operations like Reconcile.
-  // Loaded when the contract is in a signature flow OR when the contract
-  // is already SIGNED but the deal-side Signers projection still shows
-  // pending entries. The second case is the recovery path for the drift
-  // bug — without it, operators can't reach the Reconciliar button on a
-  // deal whose contract finished but whose badge stayed 0/N. See audit
-  // §8.5/§8.10.
-  const [envelope, setEnvelope] = useState<SignatureEnvelope | null>(null);
-  const [reconcileBusy, setReconcileBusy] = useState(false);
-  const envelopeFlowStatuses = ["PENDING_SIGNATURE", "PARTIALLY_SIGNED"];
-  const dealHasPendingSigners = useMemo(() => {
-    const signers = dealDetails?.signers ?? [];
-    if (signers.length === 0) return false;
-    return signers.some((s) => (s as any)?.status && (s as any).status !== "SIGNED" && (s as any).status !== "REJECTED");
-  }, [dealDetails?.signers]);
-  const shouldLoadEnvelope = useMemo(() => {
-    if (!contract?.id) return false;
-    if (envelopeFlowStatuses.includes(contract.status as string)) return true;
-    // Recovery path: contract reports SIGNED but the projection didn't
-    // follow — surface the Reconciliar button so operators can heal it.
-    if (contract.status === "SIGNED" && dealHasPendingSigners) return true;
-    return false;
-  }, [contract?.id, contract?.status, dealHasPendingSigners]);
-  useEffect(() => {
-    if (!shouldLoadEnvelope) {
-      setEnvelope(null);
-      return;
-    }
-    signatureService
-      .getByContract(contract!.id)
-      .then((env) => setEnvelope(env))
-      .catch(() => setEnvelope(null));
-  }, [shouldLoadEnvelope, contract?.id]);
-
-  const handleReconcile = async () => {
-    if (!envelope?.id || reconcileBusy) return;
-    setReconcileBusy(true);
-    try {
-      // Step 1: pull canonical state from Clicksign and republish events.
-      // Updates the local envelope row and re-emits the matching domain
-      // events so any downstream subscriber that missed earlier deliveries
-      // gets another chance.
-      const updated = await signatureService.reconcile(envelope.id);
-      setEnvelope(updated);
-
-      // Step 2: explicitly force a deal-side projection sync. Step 1
-      // depends on event redelivery to update Deal.Signers — if that
-      // chain is broken (which is exactly the drift symptom the operator
-      // is hitting), the badge stays 0/2 even after the success toast.
-      // Calling reconcileSigners runs the same SyncDealSignersFromActiveContract
-      // the gate uses, so the next "Concluído" attempt sees fresh data.
-      if (dealDetails?.id) {
-        try {
-          await dealService.reconcileSigners(dealDetails.id);
-        } catch (dealErr) {
-          logger.error("deal-side reconcile failed", dealErr);
-          // Don't surface a second toast — the signature reconcile
-          // already succeeded; the deal-side error is recoverable via
-          // a second click or the admin endpoint.
-        }
-      }
-
-      toast.success("Status sincronizado.");
-      if (onRefresh) onRefresh();
-    } catch (e) {
-      logger.error("reconcile failed", e);
-      toast.error("Não foi possível sincronizar agora. Tente novamente em instantes.");
-    } finally {
-      setReconcileBusy(false);
-    }
-  };
-
-  // Cancel needs a confirmation step because Clicksign rejects cancel as a
-  // terminal action — there's no undo on the provider side. Resend operations
-  // are non-destructive so they fire immediately on click.
-  const [cancelBusy, setCancelBusy] = useState(false);
-  const [cancelConfirmOpen, setCancelConfirmOpen] = useState(false);
-  const [resendAllBusy, setResendAllBusy] = useState(false);
-  const [resendingSignerId, setResendingSignerId] = useState<string | null>(null);
-
-  const handleCancel = async () => {
-    if (!envelope?.id || cancelBusy) return;
-    setCancelBusy(true);
-    try {
-      const updated = await signatureService.cancel(envelope.id);
-      setEnvelope(updated);
-      toast.success("Assinatura cancelada.");
-      setCancelConfirmOpen(false);
-      if (onRefresh) onRefresh();
-    } catch (e) {
-      logger.error("cancel envelope failed", e);
-      toast.error("Não foi possível cancelar agora. Tente novamente em instantes.");
-    } finally {
-      setCancelBusy(false);
-    }
-  };
-
-  const handleResendAll = async () => {
-    if (!envelope?.id || resendAllBusy) return;
-    setResendAllBusy(true);
-    try {
-      await signatureService.resend(envelope.id);
-      toast.success("Notificações reenviadas para todos os pendentes.");
-    } catch (e) {
-      logger.error("resend envelope failed", e);
-      toast.error("Não foi possível reenviar agora. Tente novamente em instantes.");
-    } finally {
-      setResendAllBusy(false);
-    }
-  };
-
-  const handleResendSigner = async (signerId: string) => {
-    if (!envelope?.id || resendingSignerId) return;
-    setResendingSignerId(signerId);
-    try {
-      await signatureService.resend(envelope.id, signerId);
-      toast.success("Notificação reenviada.");
-    } catch (e) {
-      logger.error("resend signer failed", e);
-      toast.error("Não foi possível reenviar para este assinante.");
-    } finally {
-      setResendingSignerId(null);
-    }
-  };
-
-  const envelopeIsActive = envelope?.status === "RUNNING" || envelope?.status === "PARTIALLY_SIGNED";
-  const envelopeHasPendingSigner = envelope?.signers?.some((s) => (s.status ?? "").toUpperCase() !== "SIGNED") ?? false;
+  const signatureEnvelope = useContractSignatureEnvelope({
+    contract,
+    dealId: dealDetails?.id,
+    dealSigners: signers,
+    onContractChange: setContract,
+    onRefresh,
+  });
+  const { envelope } = signatureEnvelope;
 
   // A signed contract's legal artifact is the Clicksign PDF, not the editable
-  // DOCX draft. When true, the Contrato tab swaps the draft preview/download
-  // for SignedDocumentsSection (the signed-PDF viewer).
+  // DOCX draft.
   const contractSigned = (contract?.status ?? "").toString().toUpperCase() === "SIGNED";
-
-  // Source-of-truth lookups for signer status. The deal.signers projection
-  // can lag behind the Clicksign envelope (event delivery, ID drift, etc.),
-  // which paints the UI with stale "Pendente" badges even after the contract
-  // has been marked SIGNED. We always prefer the envelope's signer record
-  // (match by signer_id, then by email) when it reports a terminal status.
-  const envelopeSignerById = new Map<string, SignatureEnvelopeSigner>();
-  const envelopeSignerByEmail = new Map<string, SignatureEnvelopeSigner>();
-  for (const s of envelope?.signers ?? []) {
-    if (s.signer_id) envelopeSignerById.set(s.signer_id, s);
-    if (s.email) envelopeSignerByEmail.set(s.email.toLowerCase(), s);
-  }
-  const effectiveSignerStatus = (s: { id?: string; email?: string; status?: string }): string => {
-    const envSig =
-      (s.id ? envelopeSignerById.get(s.id) : undefined) ??
-      (s.email ? envelopeSignerByEmail.get(s.email.toLowerCase()) : undefined);
-    const envStatus = (envSig?.status ?? "").toUpperCase();
-    if (envStatus === "SIGNED" || envStatus === "REFUSED") return envStatus;
-    return (s.status ?? "PENDING").toUpperCase();
-  };
-
-  // Signing-order helpers. `group` is canonical on the envelope (we mirror it
-  // back via Reconcile/webhooks), so we read it from there and fall back to
-  // the contract.signatory record for envelopes that haven't been touched
-  // since the multi-doc rollout.
-  const groupForSigner = (s: { id?: string; email?: string }): number => {
-    const envSig =
-      (s.id ? envelopeSignerById.get(s.id) : undefined) ??
-      (s.email ? envelopeSignerByEmail.get(s.email.toLowerCase()) : undefined);
-    if (envSig?.group != null && envSig.group > 0) return envSig.group;
-    const contractSig = contract?.signatories.find(
-      (cs) => cs.id === s.id || (s.email && cs.email && cs.email.toLowerCase() === s.email.toLowerCase()),
-    );
-    return contractSig?.group ?? 0;
-  };
-
-  // activeGroup is the lowest signing-order group that still has a pending
-  // signer in the envelope. Used to highlight which group is "now" and to
-  // gray out the future groups. Returns 0 when ordering isn't configured
-  // (legacy parallel envelopes) or when every grouped signer has finished.
-  const activeGroup = (() => {
-    const pendingGroups = (envelope?.signers ?? [])
-      .filter((s) => (s.group ?? 0) > 0 && (s.status ?? "").toUpperCase() !== "SIGNED")
-      .map((s) => s.group ?? 0);
-    if (pendingGroups.length === 0) return 0;
-    return Math.min(...pendingGroups);
-  })();
-  const hasSigningOrder = (envelope?.signers ?? []).some((s) => (s.group ?? 0) > 0);
-
-  const signedCount = signers.filter((s) => effectiveSignerStatus(s) === "SIGNED").length;
-  const signedRequiredCount = requiredSigners.filter((s) => effectiveSignerStatus(s) === "SIGNED").length;
-  // Modal state for edit/add signer flows. signerEditing carries the signer
-  // the operator clicked Edit on; null means the add modal is open.
-  const [signerEditing, setSignerEditing] = useState<SignatureEnvelopeSigner | null>(null);
-  const [envelopeAddOpen, setEnvelopeAddOpen] = useState(false);
-
-  const handleEditSignerSubmit = async (values: SignerFormValues) => {
-    if (!envelope?.id || !signerEditing) return;
-    const updated = await signatureService.editSigner(envelope.id, signerEditing.signer_id, {
-      name: values.name,
-      email: values.email,
-      phone_number: values.phone_number,
-      documentation: values.documentation,
-      birthday: values.birthday,
-    });
-    setEnvelope(updated);
-    toast.success("Signatário atualizado.");
-    if (onRefresh) onRefresh();
-  };
-
-  const handleAddSignerToEnvelope = async (values: SignerFormValues) => {
-    if (!envelope?.id) return;
-    const updated = await signatureService.addSigner(envelope.id, {
-      name: values.name,
-      email: values.email,
-      phone_number: values.phone_number,
-      documentation: values.documentation,
-      birthday: values.birthday,
-      role: values.role,
-      auth: values.auth,
-    });
-    setEnvelope(updated);
-    toast.success("Signatário adicionado ao envelope.");
-    if (onRefresh) onRefresh();
-  };
-
-  const findEnvelopeSigner = (signerId: string): SignatureEnvelopeSigner | undefined =>
-    envelope?.signers?.find((s) => s.signer_id === signerId);
-
-  // Realtime: refresh deal+contract+envelope when toca-signature publishes
-  // signature.* events (broadcast via toca-comm → WS as "signature_update").
-  //
-  // We filter by contract_id (always present in the payload — see
-  // pkg/events/contracts/signature_events.go) rather than envelope_id, because
-  // local `envelope` state is null whenever the contract is outside the active
-  // signing window. The SIGNED transition itself clears envelope first, and
-  // late-arriving signer_signed / envelope_finished events used to be dropped
-  // by the old `if (!envelope?.id) return` guard — leaving dealDetails.signers
-  // permanently stale with "Pendente" badges in the admin sidebar.
-  useWsSubscription("signature_update", (evt) => {
-    if (!contract?.id) return;
-    if (evt.payload?.contract_id !== contract.id) return;
-
-    // Re-fetch the contract so contract.status reflects the SIGNED transition.
-    // Without this, the envelope useEffect above stays on PENDING_SIGNATURE and
-    // the "Minuta Gerada" header badge lags behind the truth.
-    if (dealDetails?.id) {
-      contractService
-        .listByDeal(dealDetails.id)
-        .then((contracts) => {
-          if (contracts?.length) setContract(contracts[0]);
-        })
-        .catch(() => {
-          /* keep last known contract */
-        });
-    }
-
-    // Only refetch envelope while one is mounted; once the contract is SIGNED
-    // the envelope state clears and getByContract isn't needed.
-    if (envelope?.id) {
-      signatureService
-        .getByContract(contract.id)
-        .then((env) => setEnvelope(env))
-        .catch(() => {
-          /* silent — UI keeps the last known state */
-        });
-    }
-    if (onRefresh) onRefresh();
-  });
-
   useEffect(() => {
     if (!dealDetails?.property_id) return;
     propertyService
@@ -607,342 +276,23 @@ export function ContractTab({
       .catch((err) => console.error("Error loading property", err));
   }, [dealDetails?.property_id]);
 
-  const buildVariableData = (): Record<string, any> => {
-    if (!dealDetails) return {};
-
-    const PLACEHOLDER = "______________________";
-    const isRentalDeal = dealDetails.type === "RENT";
-
-    let formattedAddress = "N/A";
-    if (property?.address) {
-      const { street, number, complement, neighborhood, city, state } = property.address;
-      const postal = (property.address as any).postalCode ?? (property.address as any).postal_code ?? "";
-      formattedAddress = `${street}, ${number}${complement ? " - " + complement : ""}, ${neighborhood}, ${city} - ${state}, CEP ${postal}`;
-    }
-
-    const parties = dealDetails.parties || [];
-    const tenants = parties.filter((p) => p.role === "tenant");
-    const buyers = parties.filter((p) => p.role === "buyer");
-    const owners = parties.filter((p) => p.role === "owner");
-    const guarantors = parties.filter((p) => p.role === "guarantor");
-    const witnesses = parties.filter((p) => p.role === "witness");
-    const spouses = parties.filter((p) => p.role === "spouse");
-    const attorneys = parties.filter((p) => p.role === "attorney");
-    const legalReps = parties.filter((p) => p.role === "legal_representative");
-    const guardians = parties.filter((p) => p.role === "guardian");
-    const curators = parties.filter((p) => p.role === "curator");
-
-    const primaryTenant = tenants.find((p) => p.is_primary) || tenants[0];
-    const primaryBuyer = buyers.find((p) => p.is_primary) || buyers[0];
-    const primaryOwner = owners.find((p) => p.is_primary) || owners[0];
-
-    const buyerSigner = signers.find((s) => s.role.toLowerCase() === "comprador" || s.role.toLowerCase() === "inquilino");
-    const sellerSigner = signers.find((s) => s.role.toLowerCase() === "vendedor" || s.role.toLowerCase() === "proprietario");
-
-    const buyerParty = isRentalDeal ? primaryTenant : primaryBuyer;
-    const sellerParty = primaryOwner;
-
-    const buyerName = buyerParty?.name || buyerSigner?.name || buyerLead?.name || PLACEHOLDER;
-    const buyerEmail = buyerParty?.email || buyerSigner?.email || buyerLead?.email || PLACEHOLDER;
-    const buyerPhone = buyerParty?.phone || buyerLead?.phone || PLACEHOLDER;
-
-    const sellerName = sellerParty?.name || sellerSigner?.name || sellerLead?.name || PLACEHOLDER;
-    const sellerEmail = sellerParty?.email || sellerSigner?.email || sellerLead?.email || PLACEHOLDER;
-    const sellerPhone = sellerParty?.phone || sellerLead?.phone || PLACEHOLDER;
-
-    const proposal: Proposal | undefined = dealDetails.proposals?.[0];
-    const dealValue = dealDetails.value || 0;
-    const downPayment = proposal?.down_payment || 0;
-    const installments = proposal?.installments || 1;
-    const financedValue = Math.max(dealValue - downPayment, 0);
-    const installmentValue = installments > 0 ? financedValue / installments : 0;
-
-    const commissionPct = dealDetails.commission || 0;
-    const commissionValue = (dealValue * commissionPct) / 100;
-
-    const firstChargeTypeLabel = firstChargeType === "same_month_pro_rata" ? "Mesmo mês (pro rata)" : "Próximo mês (acumulado)";
-
-    const rentalEndBase = rentalEndDate || computedEndDate;
-    const contractStartIso = isRentalDeal ? new Date(`${rentalStartDate}T00:00:00Z`).toISOString() : new Date().toISOString();
-    const contractEndIso = isRentalDeal && rentalEndBase ? new Date(`${rentalEndBase}T00:00:00Z`).toISOString() : "";
-
-    const firstChargeIso = isRentalDeal ? new Date(`${firstChargeDate}T00:00:00Z`).toISOString() : "";
-
-    const computeNextDueDate = (baseDate: string, dueDay: number): string => {
-      const base = new Date(baseDate);
-      if (Number.isNaN(base.getTime())) return "";
-      const d = new Date(Date.UTC(base.getUTCFullYear(), base.getUTCMonth(), 1));
-      d.setUTCDate(dueDay);
-      if (d <= base) d.setUTCMonth(d.getUTCMonth() + 1);
-      return d.toISOString();
-    };
-
-    const standardDueIso = isRentalDeal && firstChargeIso ? computeNextDueDate(firstChargeIso, defaultDueDay) : "";
-
-    const propertyTypeLabel =
-      property?.property_type === "apartment"
-        ? "Apartamento"
-        : property?.property_type === "house"
-          ? "Casa"
-          : property?.property_type === "commercial"
-            ? "Comercial"
-            : property?.property_type === "land"
-              ? "Terreno"
-              : "";
-
-    const listingTypeLabel =
-      property?.listing_type === "sale" ? "Venda" : property?.listing_type === "rent" ? "Locação" : property?.listing_type === "exchange" ? "Permuta" : "";
-
-    const propertySalePrice = property?.pricing?.sale_price?.current_amount ?? null;
-    const propertyRentPrice = property?.pricing?.rent_price?.current_amount ?? null;
-    const propertyCondoFee = property?.pricing?.condominium_fee?.current_amount ?? null;
-    const propertyPropertyTax = property?.pricing?.property_tax?.current_amount ?? null;
-
-    const dd = dealDetails.due_diligence;
-    const checklist = dealDetails.checklist || [];
-    const checklistPending = checklist.filter((i) => i.status === "PENDING" || i.status === "UPLOADED").length;
-    const checklistApproved = checklist.filter((i) => i.status === "APPROVED").length;
-    const checklistRejected = checklist.filter((i) => i.status === "REJECTED").length;
-    const checklistPendingRequired = checklist.filter((i) => i.required && (i.status === "PENDING" || i.status === "UPLOADED")).length;
-
-    const primaryBroker = dealDetails.broker_id ? brokersById[dealDetails.broker_id] : undefined;
-    const participations = dealDetails.broker_participations || [];
-    const captador = participations.find((p) => p.role === "captador");
-    const visitador = participations.find((p) => p.role === "visitador");
-    const fechamento = participations.find((p) => p.role === "fechamento");
-
-    const participationToText = (p: typeof captador) => {
-      if (!p) return "";
-      const b = brokersById[p.broker_id];
-      const name = b?.name || p.broker_id;
-      const pct = typeof p.percentage === "number" ? `${p.percentage}%` : typeof p.commission === "number" ? `${p.commission}%` : "";
-      return pct ? `${name} (${pct})` : name;
-    };
-
-    const brokerParticipationsSummary =
-      [captador ? `captador: ${participationToText(captador)}` : "", visitador ? `visitador: ${participationToText(visitador)}` : "", fechamento ? `fechamento: ${participationToText(fechamento)}` : ""]
-        .filter(Boolean)
-        .join(" | ") || PLACEHOLDER;
-
-    const propertyOwners = property?.owners || [];
-    const propertyOwnerIds = propertyOwners.map((o) => o.id).filter(Boolean);
-    const propertyOwnerNames =
-      propertyOwners
-        .map((o) => {
-          const lead = ownerLeadsById[o.id];
-          const name = lead?.name || o.id;
-          const pct = typeof o.percentage === "number" ? ` (${o.percentage}%)` : "";
-          return `${name}${pct}`;
-        })
-        .filter(Boolean)
-        .join("; ") || PLACEHOLDER;
-
-    const capturing = property?.capturing_brokers || [];
-    const capturingSummary =
-      capturing
-        .map((c) => {
-          const b = brokersById[c.id];
-          const name = b?.name || c.id;
-          return `${c.role}: ${name}`;
-        })
-        .join(" | ") || PLACEHOLDER;
-
-    const buyerObj = {
-      id: buyerParty?.id || "",
-      name: buyerName,
-      email: buyerEmail,
-      phone: buyerPhone,
-      document: PLACEHOLDER,
-      address: PLACEHOLDER,
-    };
-
-    const sellerObj = {
-      id: sellerParty?.id || "",
-      name: sellerName,
-      email: sellerEmail,
-      phone: sellerPhone,
-      document: PLACEHOLDER,
-      address: PLACEHOLDER,
-    };
-
-    const tenantObj = isRentalDeal ? buyerObj : { id: "", name: PLACEHOLDER, email: PLACEHOLDER, phone: PLACEHOLDER, document: PLACEHOLDER, address: PLACEHOLDER };
-    const landlordObj = isRentalDeal ? sellerObj : { id: "", name: PLACEHOLDER, email: PLACEHOLDER, phone: PLACEHOLDER, document: PLACEHOLDER, address: PLACEHOLDER };
-
-    const partiesArray = parties.map((p) => ({
-      id: p.id,
-      lead_id: p.lead_id,
-      account_id: p.account_id,
-      name: p.name,
-      email: p.email,
-      phone: p.phone,
-      document: p.document,
-      role: p.role,
-      is_primary: p.is_primary,
-      share_pct: p.share_pct,
-    }));
-
-    const toPartyLoopItem = (p: any) => toPartyLoopItemUtil(p, PLACEHOLDER);
-    const buildRoleLegacy = (singular: string, plural: string, arr: any[], primary: any) =>
-      buildRoleLegacyUtil(singular, plural, arr, primary, PLACEHOLDER);
-
-    const tenantsLegacy = buildRoleLegacy("tenant", "tenants", tenants, primaryTenant);
-    const buyersLegacy = buildRoleLegacy("buyer", "buyers", buyers, primaryBuyer);
-    const ownersLegacy = buildRoleLegacy("owner", "owners", owners, primaryOwner);
-    const guarantorsLegacy = buildRoleLegacy("guarantor", "guarantors", guarantors, guarantors.find((p) => p.is_primary) || guarantors[0]);
-    const witnessesLegacy = buildRoleLegacy("witness", "witnesses", witnesses, witnesses.find((p) => p.is_primary) || witnesses[0]);
-    const spousesLegacy = buildRoleLegacy("spouse", "spouses", spouses, spouses.find((p) => p.is_primary) || spouses[0]);
-    const attorneysLegacy = buildRoleLegacy("attorney", "attorneys", attorneys, attorneys.find((p) => p.is_primary) || attorneys[0]);
-    const legalRepsLegacy = buildRoleLegacy("legal_representative", "legal_representatives", legalReps, legalReps.find((p) => p.is_primary) || legalReps[0]);
-    const guardiansLegacy = buildRoleLegacy("guardian", "guardians", guardians, guardians.find((p) => p.is_primary) || guardians[0]);
-    const curatorsLegacy = buildRoleLegacy("curator", "curators", curators, curators.find((p) => p.is_primary) || curators[0]);
-
-    return {
-      buyer_name: buyerName,
-      buyer_email: buyerEmail,
-      buyer_document: PLACEHOLDER,
-      buyer_phone: buyerPhone,
-      buyer_address: PLACEHOLDER,
-
-      tenant_name: isRentalDeal ? buyerName : PLACEHOLDER,
-      tenant_email: isRentalDeal ? buyerEmail : PLACEHOLDER,
-      tenant_document: PLACEHOLDER,
-      tenant_phone: isRentalDeal ? buyerPhone : PLACEHOLDER,
-      tenant_address: PLACEHOLDER,
-
-      seller_name: sellerName,
-      seller_email: sellerEmail,
-      seller_document: PLACEHOLDER,
-      seller_phone: sellerPhone,
-      seller_address: PLACEHOLDER,
-
-      landlord_name: isRentalDeal ? sellerName : PLACEHOLDER,
-      landlord_email: isRentalDeal ? sellerEmail : PLACEHOLDER,
-      landlord_document: PLACEHOLDER,
-      landlord_phone: isRentalDeal ? sellerPhone : PLACEHOLDER,
-      landlord_address: PLACEHOLDER,
-
-      buyer: buyerObj,
-      seller: sellerObj,
-      tenant: tenantObj,
-      landlord: landlordObj,
-      parties: partiesArray,
-      buyers: buyers.map(toPartyLoopItem),
-      tenants: tenants.map(toPartyLoopItem),
-      owners: owners.map(toPartyLoopItem),
-      guarantors: guarantors.map(toPartyLoopItem),
-      witnesses: witnesses.map(toPartyLoopItem),
-      spouses: spouses.map(toPartyLoopItem),
-      attorneys: attorneys.map(toPartyLoopItem),
-      legal_representatives: legalReps.map(toPartyLoopItem),
-      guardians: guardians.map(toPartyLoopItem),
-      curators: curators.map(toPartyLoopItem),
-
-      ...tenantsLegacy,
-      ...buyersLegacy,
-      ...ownersLegacy,
-      ...guarantorsLegacy,
-      ...witnessesLegacy,
-      ...spousesLegacy,
-      ...attorneysLegacy,
-      ...legalRepsLegacy,
-      ...guardiansLegacy,
-      ...curatorsLegacy,
-
-      property_title: property?.title || "",
-      property_display_id: property?.display_id || "",
-      property_address: formattedAddress,
-      property_street: property?.address?.street || "",
-      property_number: property?.address?.number || "",
-      property_complement: property?.address?.complement || "",
-      property_neighborhood: property?.address?.neighborhood || "",
-      property_city: property?.address?.city || "",
-      property_state: property?.address?.state || "",
-      property_zip: (property?.address as any)?.postalCode || (property?.address as any)?.postal_code || "",
-      property_registration: PLACEHOLDER,
-      property_area: property?.areas?.total_area_m2?.toString() || "",
-      property_rooms: property?.features?.bedrooms?.toString() || "",
-      property_type: propertyTypeLabel,
-      property_listing_type: listingTypeLabel,
-      property_sale_price: propertySalePrice !== null ? formatCurrencyBRL(propertySalePrice) : PLACEHOLDER,
-      property_rent_price: propertyRentPrice !== null ? formatCurrencyBRL(propertyRentPrice) : PLACEHOLDER,
-      property_condominium_fee: propertyCondoFee !== null ? formatCurrencyBRL(propertyCondoFee) : PLACEHOLDER,
-      property_property_tax: propertyPropertyTax !== null ? formatCurrencyBRL(propertyPropertyTax) : PLACEHOLDER,
-      property_owners_count: String(propertyOwnerIds.length),
-      property_owner_ids: propertyOwnerIds.join(", ") || PLACEHOLDER,
-      property_owner_names: propertyOwnerNames,
-      property_capturing_brokers_count: String(capturing.length),
-      property_capturing_brokers_summary: capturingSummary,
-
-      deal_value: formatCurrencyBRL(dealValue),
-      deal_value_written: currencyToWordsBRL(dealValue),
-      down_payment: formatCurrencyBRL(downPayment),
-      installments: String(installments),
-      installment_value: formatCurrencyBRL(installmentValue),
-      financed_value: formatCurrencyBRL(financedValue),
-      financed_value_written: currencyToWordsBRL(financedValue),
-      commission_value: formatCurrencyBRL(commissionValue),
-      commission_pct: String(commissionPct),
-      payment_method: proposal?.payment_method || "À Vista",
-
-      deal_id: dealDetails.id,
-      deal_display_id: dealDetails.display_id || "",
-      deal_type: dealDetails.type,
-      deal_type_label: dealDetails.type === "SALE" ? "Venda" : "Locação",
-      deal_status: dealDetails.status,
-      proposal_value: formatCurrencyBRL(proposal?.value || dealValue),
-      proposal_payment_method: proposal?.payment_method || "",
-      proposal_installments: proposal?.installments ? String(proposal.installments) : "",
-      proposal_down_payment: formatCurrencyBRL(proposal?.down_payment || 0),
-      signers_count: String(signers.length),
-      signers_list: signers.map((s) => `${s.name} (${s.role})`).join("; ") || PLACEHOLDER,
-      broker_primary_id: dealDetails.broker_id || PLACEHOLDER,
-      broker_primary_name: primaryBroker?.name || PLACEHOLDER,
-      broker_primary_email: primaryBroker?.email || PLACEHOLDER,
-      broker_participations_count: String(participations.length),
-      broker_participations_summary: brokerParticipationsSummary,
-      broker_captador_name: captador ? brokersById[captador.broker_id]?.name || captador.broker_id : PLACEHOLDER,
-      broker_visitador_name: visitador ? brokersById[visitador.broker_id]?.name || visitador.broker_id : PLACEHOLDER,
-      broker_fechamento_name: fechamento ? brokersById[fechamento.broker_id]?.name || fechamento.broker_id : PLACEHOLDER,
-      due_diligence_status: dd?.status || PLACEHOLDER,
-      due_diligence_score_serasa: typeof dd?.score_serasa === "number" ? String(dd.score_serasa) : PLACEHOLDER,
-      due_diligence_cnd_status: dd?.cnd_status || PLACEHOLDER,
-      due_diligence_legal_opinion: dd?.legal_opinion || PLACEHOLDER,
-      due_diligence_updated_at: dd?.updated_at ? formatISODateBR(dd.updated_at) : PLACEHOLDER,
-      checklist_total: String(checklist.length),
-      checklist_pending: String(checklistPending),
-      checklist_approved: String(checklistApproved),
-      checklist_rejected: String(checklistRejected),
-      checklist_pending_required: String(checklistPendingRequired),
-
-      rent_monthly_amount: isRentalDeal ? formatCurrencyBRL(dealValue) : PLACEHOLDER,
-      rent_monthly_amount_written: isRentalDeal ? currencyToWordsBRL(dealValue) : PLACEHOLDER,
-      rent_default_due_day: isRentalDeal ? String(defaultDueDay) : PLACEHOLDER,
-      rent_first_charge_date: isRentalDeal ? formatISODateBR(firstChargeIso) : PLACEHOLDER,
-      rent_first_charge_type: isRentalDeal ? firstChargeType : PLACEHOLDER,
-      rent_first_charge_type_label: isRentalDeal ? firstChargeTypeLabel : PLACEHOLDER,
-      rent_standard_due_date: isRentalDeal ? formatISODateBR(standardDueIso) : PLACEHOLDER,
-
-      contract_id: contract?.id || PLACEHOLDER,
-      contract_display_id: contract?.display_id || PLACEHOLDER,
-      contract_status: contract?.status || PLACEHOLDER,
-      contract_value: contract?.value !== undefined ? formatCurrencyBRL(contract.value) : PLACEHOLDER,
-      contract_commission_pct: contract?.commission_pct !== undefined ? String(contract.commission_pct) : PLACEHOLDER,
-      contract_adjust_index: contract?.index || PLACEHOLDER,
-      contract_auto_adjust: contract?.autoIndex !== undefined ? (contract.autoIndex ? "Sim" : "Não") : PLACEHOLDER,
-      contract_next_adjustment: contract?.nextAdjustment ? formatISODateBR(contract.nextAdjustment) : PLACEHOLDER,
-      contract_start_date: formatISODateBR(contractStartIso),
-      contract_end_date: contractEndIso ? formatISODateBR(contractEndIso) : PLACEHOLDER,
-      contract_start_date_iso: contractStartIso,
-      contract_end_date_iso: contractEndIso || PLACEHOLDER,
-      contract_term_months: isRentalDeal ? "30" : "",
-
-      current_date: new Date().toLocaleDateString("pt-BR"),
-      current_day: new Date().getDate().toString(),
-      current_month: capitalizeFirst(new Date().toLocaleString("pt-BR", { month: "long" })),
-      current_year: new Date().getFullYear().toString(),
-      city_date: property?.address?.city ? `${property.address.city}, ${new Date().toLocaleDateString("pt-BR")}` : new Date().toLocaleDateString("pt-BR"),
-    };
-  };
+  const buildVariableData = (): Record<string, any> =>
+    buildContractVariableData({
+      dealDetails,
+      property,
+      signers,
+      buyerLead,
+      sellerLead,
+      brokersById,
+      ownerLeadsById,
+      rentalStartDate,
+      rentalEndDate,
+      computedEndDate,
+      firstChargeDate,
+      firstChargeType,
+      defaultDueDay,
+      contract,
+    });
 
   const handlePreviewContract = () => {
     if (!dealDetails) return;
@@ -1154,36 +504,6 @@ export function ContractTab({
   const [manualEntryMode, setManualEntryMode] = useState(false);
   const [selectedLead, setSelectedLead] = useState<ApiLead | null>(null);
   const [leadComboOpen, setLeadComboOpen] = useState(false);
-
-  const translateLeadRole = (role?: string): string => {
-    switch (role) {
-      case "owner":
-        return "Proprietário";
-      case "buyer":
-        return "Comprador";
-      case "tenant":
-        return "Inquilino";
-      case "guarantor":
-        return "Fiador";
-      default:
-        return "Lead";
-    }
-  };
-
-  const leadRoleToBadgeColor = (role?: string): string => {
-    switch (role) {
-      case "owner":
-        return "bg-status-info-soft text-status-info";
-      case "buyer":
-        return "bg-stage-contract/15 text-stage-contract";
-      case "tenant":
-        return "bg-status-warning-soft text-status-warning";
-      case "guarantor":
-        return "bg-status-critical-soft text-status-critical";
-      default:
-        return "bg-muted text-muted-foreground";
-    }
-  };
 
   const mapLeadRoleToSignerRole = (leadRole: string, dealType?: string): string | null => {
     switch (leadRole) {
@@ -1634,441 +954,43 @@ export function ContractTab({
         </>
       )}
 
-      <div className="bg-card border border-border rounded-2xl overflow-hidden shadow-sm">
-        <div className="bg-muted border-b border-border p-4 flex justify-between items-center gap-2 flex-wrap">
-          <h3 className="font-bold text-foreground flex items-center gap-2">
-            <FileSignature className="w-5 h-5 text-primary" />
-            Assinatura Eletrônica
-          </h3>
-          <div className="flex items-center gap-2 flex-wrap">
-            {envelope?.id && envelopeIsActive && envelopeHasPendingSigner && (
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={handleResendAll}
-                loading={resendAllBusy}
-                loadingText="Reenviando…"
-                title="Reenvia o email/whatsapp/sms de assinatura para todos os pendentes."
-                className="gap-1 text-xs font-bold"
-              >
-                <Send className="w-3 h-3" />
-                Reenviar a todos
-              </Button>
-            )}
-            {envelope?.id && envelopeIsActive && (
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => setCancelConfirmOpen(true)}
-                loading={cancelBusy}
-                loadingText="Cancelando…"
-                title="Cancela a assinatura na Clicksign. Não pode ser desfeito."
-                className="gap-1 border-status-critical/30 bg-status-critical-soft text-xs font-bold text-status-critical hover:bg-status-critical/15 hover:text-status-critical"
-              >
-                <X className="w-3 h-3" />
-                Cancelar assinatura
-              </Button>
-            )}
-            {envelope?.id && (
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={handleReconcile}
-                loading={reconcileBusy}
-                loadingText="Sincronizando…"
-                title="Resincronizar com a Clicksign — útil se o estado parou de atualizar."
-                className="gap-1 text-xs font-bold"
-              >
-                <Download className="w-3 h-3" />
-                Reconciliar
-              </Button>
-            )}
-            {envelope?.id && envelope.status !== "FINISHED" && envelope.status !== "REFUSED" && envelope.status !== "CANCELED" && envelope.status !== "EXPIRED" && (
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => setEnvelopeAddOpen(true)}
-                title="Adicionar um novo signatário ao envelope já criado."
-                className="gap-1 text-xs font-bold"
-              >
-                <Plus className="w-3 h-3" /> Adicionar ao envelope
-              </Button>
-            )}
-            <Button variant="outline" size="sm" onClick={() => setIsAdding(!isAdding)} className="gap-1 text-xs font-bold">
-              <Plus className="w-3 h-3" /> Adicionar Assinante
-            </Button>
-          </div>
-        </div>
-
-        {cancelConfirmOpen && (
-          <div className="px-4 py-3 bg-status-critical-soft border-b border-status-critical/30 flex items-start gap-3">
-            <AlertCircle className="w-5 h-5 text-status-critical shrink-0 mt-0.5" />
-            <div className="flex-1 min-w-0">
-              <p className="text-sm font-bold text-status-critical">Cancelar a assinatura deste contrato?</p>
-              <p className="text-xs text-status-critical/80 mt-0.5">
-                Esta ação encerra o envelope na Clicksign. Os assinantes não poderão mais assinar. Não pode ser desfeito.
-              </p>
-            </div>
-            <div className="flex gap-2 shrink-0">
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => setCancelConfirmOpen(false)}
-                disabled={cancelBusy}
-                className="text-xs font-bold"
-              >
-                Voltar
-              </Button>
-              <Button
-                variant="destructive"
-                size="sm"
-                onClick={handleCancel}
-                loading={cancelBusy}
-                className="text-xs font-bold"
-              >
-                Confirmar cancelamento
-              </Button>
-            </div>
-          </div>
-        )}
-
-        {isAdding && (
-          <div className="p-4 bg-muted border-b border-border animate-in fade-in slide-in-from-top-2">
-            <h4 className="font-bold text-sm text-foreground mb-3">Novo Assinante</h4>
-
-            <div className="mb-4">
-              <label className="text-xs font-bold text-muted-foreground uppercase tracking-wider mb-1.5 block">Contato</label>
-              {!manualEntryMode ? (
-                <div className="flex gap-2">
-                  <Popover
-                    open={leadComboOpen}
-                    onOpenChange={(open) => {
-                      setLeadComboOpen(open);
-                      if (open) {
-                        setSearchLeadTerm("");
-                        setSuggestedLeads([]);
-                      }
-                    }}
-                  >
-                    <PopoverTrigger asChild>
-                      <button
-                        role="combobox"
-                        aria-expanded={leadComboOpen}
-                        className="flex-1 flex items-center justify-between px-3 py-2 bg-card border border-border rounded-lg text-sm hover:bg-muted focus:outline-none focus:ring-2 focus:ring-primary min-h-[38px]"
-                      >
-                        {selectedLead ? (
-                          <div className="flex items-center gap-2 truncate">
-                            <User className="w-4 h-4 text-muted-foreground shrink-0" />
-                            <span className="font-medium text-foreground truncate">{selectedLead.name}</span>
-                            <span className="text-xs text-muted-foreground truncate">{selectedLead.email}</span>
-                            <span className={`text-micro px-1.5 py-0.5 rounded font-bold shrink-0 ${leadRoleToBadgeColor(selectedLead.role)}`}>
-                              {translateLeadRole(selectedLead.role)}
-                            </span>
-                            {selectedLead.is_client && (
-                              <span className="text-micro bg-status-ok-soft text-status-ok px-1.5 py-0.5 rounded font-bold shrink-0">Cliente</span>
-                            )}
-                          </div>
-                        ) : (
-                          <span className="text-muted-foreground">Buscar lead ou cliente...</span>
-                        )}
-                        <ChevronsUpDown className="w-4 h-4 text-muted-foreground shrink-0 ml-2" />
-                      </button>
-                    </PopoverTrigger>
-                    <PopoverContent className="w-[var(--radix-popover-trigger-width)] p-0 bg-card border border-border shadow-xl rounded-lg z-50" align="start">
-                      <Command shouldFilter={false}>
-                        <CommandInput placeholder="Buscar por nome ou email..." onValueChange={setSearchLeadTerm} />
-                        <CommandList>
-                          {searchingLeads && (
-                            <div className="flex items-center justify-center py-4">
-                              <Loader2 className="w-4 h-4 text-primary animate-spin" />
-                            </div>
-                          )}
-                          {!searchingLeads && suggestedLeads.length === 0 && searchLeadTerm.length > 1 && <CommandEmpty>Nenhum contato encontrado.</CommandEmpty>}
-                          {!searchingLeads && suggestedLeads.length === 0 && searchLeadTerm.length <= 1 && <CommandEmpty>Digite para buscar...</CommandEmpty>}
-                          {suggestedLeads.length > 0 && (
-                            <CommandGroup heading="Leads / Clientes">
-                              {suggestedLeads.map((lead) => (
-                                <CommandItem key={lead.id} value={lead.id} onSelect={() => handleSelectLead(lead)} className="flex items-center justify-between cursor-pointer">
-                                  <div className="flex items-center gap-2 truncate">
-                                    <Check className={clsx("w-4 h-4 shrink-0", selectedLead?.id === lead.id ? "opacity-100 text-primary" : "opacity-0")} />
-                                    <div className="truncate">
-                                      <p className="font-medium text-foreground truncate text-sm">{lead.name}</p>
-                                      <p className="text-xs text-muted-foreground truncate">
-                                        {lead.email}
-                                        {lead.phone ? ` · ${formatPhoneBR(lead.phone)}` : ""}
-                                      </p>
-                                    </div>
-                                  </div>
-                                  <div className="flex items-center gap-1.5 shrink-0 ml-2">
-                                    <span className={`text-micro px-1.5 py-0.5 rounded font-bold ${leadRoleToBadgeColor(lead.role)}`}>{translateLeadRole(lead.role)}</span>
-                                    {lead.is_client && <span className="text-micro bg-status-ok-soft text-status-ok px-1.5 py-0.5 rounded font-bold">Cliente</span>}
-                                  </div>
-                                </CommandItem>
-                              ))}
-                            </CommandGroup>
-                          )}
-                          <CommandSeparator />
-                          <CommandGroup>
-                            <CommandItem onSelect={handleEnterManualMode} className="cursor-pointer text-primary">
-                              <UserPlus className="w-4 h-4 mr-2" />
-                              <span className="font-medium">Destinatário não cadastrado</span>
-                            </CommandItem>
-                          </CommandGroup>
-                        </CommandList>
-                      </Command>
-                    </PopoverContent>
-                  </Popover>
-                  {selectedLead && (
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon"
-                      onClick={handleClearSelection}
-                      className="size-9 text-muted-foreground"
-                      title="Limpar seleção"
-                    >
-                      <X className="w-4 h-4" />
-                    </Button>
-                  )}
-                </div>
-              ) : (
-                <div className="space-y-3">
-                  <div className="flex items-center gap-2 px-3 py-2 bg-status-warning-soft border border-status-warning/30 rounded-lg text-xs text-status-warning">
-                    <UserPlus className="w-4 h-4 shrink-0" />
-                    <span>Preenchimento manual — destinatário não cadastrado no sistema.</span>
-                    <Button
-                      type="button"
-                      variant="link"
-                      size="sm"
-                      onClick={() => setManualEntryMode(false)}
-                      className="ml-auto h-auto whitespace-nowrap p-0 font-bold text-status-warning hover:text-status-warning"
-                    >
-                      Buscar existente
-                    </Button>
-                  </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <input
-                      type="text"
-                      placeholder="Nome do destinatário"
-                      value={name}
-                      onChange={(e) => setName(e.target.value)}
-                      className="px-3 py-2 bg-card border border-border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary"
-                    />
-                    <input
-                      type="email"
-                      placeholder="Email"
-                      value={email}
-                      onChange={(e) => setEmail(e.target.value)}
-                      className="px-3 py-2 bg-card border border-border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary"
-                    />
-                  </div>
-                </div>
-              )}
-            </div>
-
-            <div className="mb-4">
-              <label className="text-xs font-bold text-muted-foreground uppercase tracking-wider mb-1.5 block">Papel na assinatura</label>
-              <select
-                value={role}
-                onChange={(e) => setRole(e.target.value)}
-                className="w-full sm:w-auto px-3 py-2 bg-card border border-border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary"
-              >
-                {dealDetails?.type === "SALE" ? (
-                  <>
-                    <option value="comprador">Comprador</option>
-                    <option value="vendedor">Vendedor</option>
-                    <option value="avalista">Avalista</option>
-                    <option value="testemunha">Testemunha</option>
-                  </>
-                ) : (
-                  <>
-                    <option value="inquilino">Inquilino</option>
-                    <option value="proprietario">Proprietário</option>
-                    <option value="fiador">Fiador</option>
-                    <option value="locador">Locador</option>
-                    <option value="locatario">Locatário</option>
-                    <option value="testemunha">Testemunha</option>
-                  </>
-                )}
-              </select>
-            </div>
-
-            {selectedLead && !manualEntryMode && (
-              <div className="mb-4 px-3 py-2.5 bg-primary/10 border border-primary-200 rounded-lg text-sm text-foreground">
-                <div className="flex items-center gap-3">
-                  <div className="w-8 h-8 bg-primary/15 rounded-full flex items-center justify-center shrink-0">
-                    <User className="w-4 h-4 text-primary" />
-                  </div>
-                  <div className="truncate">
-                    <p className="font-medium text-foreground">{selectedLead.name}</p>
-                    <p className="text-xs text-muted-foreground">
-                      {selectedLead.email}
-                      {selectedLead.phone ? ` · ${selectedLead.phone}` : ""}
-                    </p>
-                  </div>
-                </div>
-              </div>
-            )}
-
-            <div className="flex gap-2 pt-1 justify-end">
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => {
-                  setIsAdding(false);
-                  setManualEntryMode(false);
-                  setSelectedLead(null);
-                  setSuggestedLeads([]);
-                }}
-                className="text-xs font-bold"
-              >
-                Cancelar
-              </Button>
-              <Button
-                size="sm"
-                onClick={handleAddSigner}
-                disabled={!name || !email}
-                className="text-xs font-bold"
-              >
-                Adicionar
-              </Button>
-            </div>
-          </div>
-        )}
-
-        <div className="p-5 space-y-4">
-          <div className="flex items-center justify-between gap-2 flex-wrap">
-            <div className="text-xs text-muted-foreground">{signersCount > 0 ? `Progresso: ${signedCount}/${signersCount} assinados` : "Nenhum assinante ainda."}</div>
-            {hasSigningOrder && (
-              <div className="text-xs text-muted-foreground flex items-center gap-2">
-                <span>Assinatura sequencial:</span>
-                {activeGroup > 0 ? (
-                  <SigningGroupBadge group={activeGroup} active suffix="em andamento" />
-                ) : (
-                  <span className="font-bold text-status-ok">Todos os grupos concluídos</span>
-                )}
-              </div>
-            )}
-          </div>
-
-          {signersCount === 0 ? (
-            <div className="p-4 border border-border rounded-2xl bg-muted text-sm text-muted-foreground">
-              Adicione os assinantes (partes e representantes) para habilitar convites e assinatura.
-            </div>
-          ) : (
-            <div className="space-y-4">
-              {roleOrder.map((r) => {
-                const items = signersByRole[r] ?? [];
-                if (items.length === 0) return null;
-                return (
-                  <div key={r} className="border border-border rounded-2xl bg-card overflow-hidden">
-                    <div className="px-4 py-3 border-b border-border flex items-center justify-between">
-                      <div className="text-sm font-bold text-foreground">{signerRoleLabel[r] ?? r}</div>
-                      <div className="text-xs text-muted-foreground">{items.length}</div>
-                    </div>
-                    <div className="divide-y divide-border">
-                      {items.map((signer) => {
-                        const status = effectiveSignerStatus(signer);
-                        const isSigned = status === "SIGNED";
-                        const canInvite = !isSigned && !!signer.email && !!dealDetails?.id && !!signer.id;
-                        const signerGroup = groupForSigner(signer);
-                        const groupActive = signerGroup > 0 && signerGroup === activeGroup;
-                        const groupWaiting = signerGroup > 0 && activeGroup > 0 && signerGroup > activeGroup && !isSigned;
-                        return (
-                          <div key={signer.id} className="px-4 py-3 flex items-start justify-between gap-3">
-                            <div className="min-w-0">
-                              <div className="flex items-center gap-2">
-                                <div
-                                  className={clsx(
-                                    "w-9 h-9 rounded-full flex items-center justify-center border",
-                                    isSigned ? "bg-status-ok-soft border-status-ok/30 text-status-ok" : "bg-status-warning-soft border-status-warning/30 text-status-warning",
-                                  )}
-                                >
-                                  {isSigned ? <CheckCircle2 className="w-4 h-4" /> : <Clock className="w-4 h-4" />}
-                                </div>
-                                <div className="min-w-0">
-                                  <div className="text-sm font-bold text-foreground truncate">{signer.name || signer.email || signer.id}</div>
-                                  <div className="text-xs text-muted-foreground truncate">{signer.email}</div>
-                                </div>
-                              </div>
-                            </div>
-
-                            <div className="flex flex-col items-end gap-2 shrink-0">
-                              <div className="flex items-center gap-2 flex-wrap justify-end">
-                                {signerGroup > 0 && (
-                                  <SigningGroupBadge
-                                    group={signerGroup}
-                                    active={groupActive}
-                                    suffix={groupWaiting ? "aguardando" : undefined}
-                                  />
-                                )}
-                                <SignatureStatusBadge kind="signer" status={status} size="sm" />
-                              </div>
-                              <div className="flex gap-2">
-                                {signer.signature_url && (
-                                  <Button
-                                    type="button"
-                                    variant="secondary"
-                                    size="sm"
-                                    onClick={() => window.open(signer.signature_url, "_blank")}
-                                    className="text-xs font-bold"
-                                  >
-                                    Abrir
-                                  </Button>
-                                )}
-                                {envelope?.id && !isSigned && (
-                                  <Button
-                                    type="button"
-                                    variant="outline"
-                                    size="sm"
-                                    onClick={() => {
-                                      const envSigner = findEnvelopeSigner(signer.id);
-                                      if (envSigner) setSignerEditing(envSigner);
-                                    }}
-                                    title="Editar nome/email/telefone/CPF do signatário"
-                                    className="gap-1 text-xs font-bold"
-                                  >
-                                    <FileText className="w-3 h-3" /> Editar
-                                  </Button>
-                                )}
-                                {envelope?.id && envelopeIsActive && !isSigned && (
-                                  <Button
-                                    type="button"
-                                    variant="outline"
-                                    size="sm"
-                                    loading={resendingSignerId === signer.id}
-                                    onClick={() => handleResendSigner(signer.id)}
-                                    title="Reenviar email/whatsapp/sms de assinatura"
-                                    className="gap-1 border-status-warning/30 bg-status-warning-soft text-xs font-bold text-status-warning hover:bg-status-warning/15 hover:text-status-warning"
-                                  >
-                                    <Send className="w-3 h-3" />
-                                    Reenviar
-                                  </Button>
-                                )}
-                                <Button
-                                  type="button"
-                                  variant="outline"
-                                  size="sm"
-                                  disabled={!canInvite}
-                                  onClick={() => inviteSigner(dealDetails!.id, signer.id)}
-                                  className="border-status-info/30 bg-status-info-soft text-xs font-bold text-status-info hover:bg-status-info-soft hover:text-status-info"
-                                >
-                                  Convidar portal
-                                </Button>
-                              </div>
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </div>
-      </div>
-
+      <ContractSignatureSection
+        dealDetails={dealDetails}
+        contract={contract}
+        signers={signers}
+        signature={signatureEnvelope}
+        inviteSigner={inviteSigner}
+        newSigner={{
+          isAdding,
+          setIsAdding,
+          name,
+          setName,
+          email,
+          setEmail,
+          role,
+          setRole,
+          manualEntryMode,
+          setManualEntryMode,
+          selectedLead,
+          leadComboOpen,
+          setLeadComboOpen,
+          searchLeadTerm,
+          setSearchLeadTerm,
+          suggestedLeads,
+          setSuggestedLeads,
+          searchingLeads,
+          onSelectLead: handleSelectLead,
+          onClearSelection: handleClearSelection,
+          onEnterManualMode: handleEnterManualMode,
+          onCancel: () => {
+            setIsAdding(false);
+            setManualEntryMode(false);
+            setSelectedLead(null);
+            setSuggestedLeads([]);
+          },
+          onAddSigner: handleAddSigner,
+        }}
+      />
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <div className="bg-foreground rounded-2xl p-5 text-white flex items-center gap-4">
           <div className="w-12 h-12 bg-card/10 rounded-full flex items-center justify-center">
@@ -2090,29 +1012,6 @@ export function ContractTab({
         </div>
       </div>
 
-      <SignerFormModal
-        mode="edit"
-        open={signerEditing !== null}
-        onClose={() => setSignerEditing(null)}
-        onSubmit={handleEditSignerSubmit}
-        initial={
-          signerEditing
-            ? {
-                name: signerEditing.name,
-                email: signerEditing.email,
-                phone_number: signerEditing.phone_number,
-                documentation: signerEditing.documentation,
-                birthday: signerEditing.birthday,
-              }
-            : undefined
-        }
-      />
-      <SignerFormModal
-        mode="add"
-        open={envelopeAddOpen}
-        onClose={() => setEnvelopeAddOpen(false)}
-        onSubmit={handleAddSignerToEnvelope}
-      />
       {contract && (
         <SendForSignatureModal
           open={sendForSignatureOpen}

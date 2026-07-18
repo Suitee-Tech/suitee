@@ -1,5 +1,7 @@
 # Plan — Upload de Imagens e Vídeos no Imóvel
 
+> **Status:** referência histórica parcialmente implementada; confirme o estado canônico em `docs/TODO.md` e no código atual.
+
 ## Contexto
 
 Hoje o cadastro de imóvel em `PropertyModal.tsx` aceita apenas uma URL de imagem única. O domínio Go já modela `Media { Images, Videos, VirtualTours }` mas o frontend/DTO não expõe vídeos, e não existe upload: URLs são digitadas manualmente. Queremos permitir:

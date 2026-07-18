@@ -38,18 +38,25 @@ export default defineConfig({
   },
   build: {
     // Ensure clean builds
+    manifest: true,
     rollupOptions: {
       output: {
+        // Do not pull transitive shared helpers (for example Vite's preload
+        // runtime or `clsx`) into a feature chunk. If that happens, the app
+        // shell must import the whole editor/PDF chunk before first paint.
+        onlyExplicitManualChunks: true,
         manualChunks(id) {
+          // Rollup's CommonJS bridge is imported by React and several vendor
+          // chunks. Keeping it in the application entry creates a cycle
+          // (entry -> react -> entry) that can compile successfully but fail
+          // at runtime before React initializes.
+          if (id.includes('commonjsHelpers')) return 'runtime'
+
           if (!id.includes('node_modules')) return
 
-          if (id.includes('/node_modules/react/') || id.includes('/node_modules/react-dom/')) return 'react'
           if (id.includes('/node_modules/react-pdf/') || id.includes('/node_modules/pdfjs-dist/')) return 'pdf'
-          if (id.includes('/node_modules/leaflet/') || id.includes('/node_modules/react-leaflet/')) return 'maps'
           if (id.includes('/node_modules/@superdoc-dev/') || id.includes('/node_modules/superdoc/')) return 'editor'
           if (id.includes('/node_modules/@mui/') || id.includes('/node_modules/@emotion/')) return 'mui'
-          if (id.includes('/node_modules/recharts/')) return 'charts'
-          if (id.includes('/node_modules/yjs/')) return 'collab'
         },
       },
     },

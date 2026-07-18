@@ -1,5 +1,7 @@
 # Plano: Fluxo de Proposta Ponta a Ponta (Aceite, Rejeição, Contraproposta)
 
+> **Status:** referência histórica parcialmente implementada; confirme o estado canônico em `docs/TODO.md` e no código atual.
+
 ## Contexto
 
 O fluxo de proposta entre operador (esteira) e cliente (portal) está estruturado mas incompleto. Existem 5 problemas principais que quebram o fluxo:
@@ -17,8 +19,8 @@ O fluxo de proposta entre operador (esteira) e cliente (portal) está estruturad
 | Arquivo | Papel |
 |---|---|
 | `toca-deal/internal/domain/deal/deal.go:282-295` | `AddProposal` — define status inicial como DRAFT |
-| `toca-deal/internal/service/deal_service.go:1221-1259` | Orquestra criação + publica `proposal.sent` |
-| `toca-deal/internal/service/deal_service.go:1039-1137` | `AcceptMyDealProposal` / `RejectMyDealProposal` |
+| `toca-deal/internal/services/deal_service.go:1221-1259` | Orquestra criação + publica `proposal.sent` |
+| `toca-deal/internal/services/deal_service.go:1039-1137` | `AcceptMyDealProposal` / `RejectMyDealProposal` |
 | `toca-comm/internal/service/event_consumer.go:87-154` | Consome `proposal.sent` e `proposal.responded`, faz broadcast WS |
 | `toka/src/app/components/EsteiraDealDetails.tsx:255-409` | `TabProposta` — UI do operador |
 | `toka/src/app/pages/PortalDealDetail.tsx:514-574` | `StageDetails PROPOSAL` — UI do cliente |
@@ -41,7 +43,7 @@ Status: ProposalStatusSent,
 ```
 
 ### 2. Backend — Auto-avançar stage ao criar proposta
-**Arquivo**: `toca-deal/internal/service/deal_service.go:1226` (logo após `d.AddProposal(...)`)
+**Arquivo**: `toca-deal/internal/services/deal_service.go:1226` (logo após `d.AddProposal(...)`)
 
 Inserir antes de `s.repo.Update`:
 ```go

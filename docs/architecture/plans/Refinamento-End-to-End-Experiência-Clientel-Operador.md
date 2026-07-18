@@ -46,7 +46,7 @@ O trabalho é fatiado em **5 fases (P0–P4)** ordenadas de maior impacto/risco 
 
 ### P0.1 — `pkg/clients/` : HTTP clients inter-serviço
 
-Criar pacote compartilhado com clients tipados para chamadas serviço→serviço, autenticados via `INTERNAL_API_KEY`. Replicar o padrão já usado em `toca-deal/internal/service/deal_service.go` (`InviteSigner`, linhas ~1130-1198).
+Criar pacote compartilhado com clients tipados para chamadas serviço→serviço, autenticados via `INTERNAL_API_KEY`. Replicar o padrão já usado em `toca-deal/internal/services/deal_service.go` (`InviteSigner`, linhas ~1130-1198).
 
 Arquivos a criar:
 - `pkg/clients/client.go` — base HTTP client com retry, timeout 5s, circuit-break simples, propagação de `traceparent`
@@ -59,7 +59,7 @@ Usar `os.Getenv("FINANCIAL_SERVICE_URL")` etc. — env vars **já existem** em `
 
 ### P0.2 — Refatorar writes cruzados de `toca-deal`
 
-Arquivo: `toca-deal/internal/service/deal_service.go`
+Arquivo: `toca-deal/internal/services/deal_service.go`
 
 - **`CreateMyDealMaintenanceTicket`** (~linha 398): remover write direto em `toca_ops.maintenance_tickets`. Substituir por `opsClient.CreateMaintenanceTicket(...)` e, em sucesso, publicar `client.ticket.created` em RabbitMQ.
 - **`CreateMyDealAppointment`** (~linha 478-509): remover geração de sequence number e write direto em `toca_calendar`. Substituir por `calendarClient.CreateAppointment(...)` e publicar `client.appointment.requested`.
@@ -67,14 +67,14 @@ Arquivo: `toca-deal/internal/service/deal_service.go`
 
 ### P0.3 — Refatorar reads cruzados de `toca-deal` (parcial)
 
-Mesmo arquivo: `toca-deal/internal/service/deal_service.go`
+Mesmo arquivo: `toca-deal/internal/services/deal_service.go`
 
 - **`GetMyDealCharges`** (~linha 278): **CRÍTICO — há bug de autorização aqui**. O filtro atual (`$or: [{tenant_party_id: customerID}, {owner_id: ownerID}, {tenant_party_id: ownerID}]`) pode retornar cobranças do proprietário pro locatário e vice-versa. Substituir por `financialClient.ListChargesByCustomer(ctx, dealID, accountID, deal.Role)` — onde o `financial` aplica a filtragem canônica. Adicionar endpoint correspondente em `toca-financial/internal/api/routes/routes.go` e `toca-financial/internal/api/handlers/charge_handler.go`.
 - **`GetMyDealMaintenanceTickets`** (~linha 357): substituir por `opsClient.ListMaintenanceTicketsByProperty(ctx, propertyID, filters)`.
 
 ### P0.4 — Eventos `client.*` em RabbitMQ
 
-Arquivo: `pkg/events/rabbitmq.go` já tem o bus. Adicionar publishers em `toca-deal/internal/service/deal_service.go`:
+Arquivo: `pkg/events/rabbitmq.go` já tem o bus. Adicionar publishers em `toca-deal/internal/services/deal_service.go`:
 
 | Evento | Payload | Consumidores |
 |---|---|---|
@@ -239,7 +239,7 @@ Cada serviço recebe `OTEL_EXPORTER_OTLP_ENDPOINT=http://jaeger:4317`.
 
 As refatorações P0.3 cobriram charges e tickets. Falta:
 - `GetMyDealAppointments` → usar `calendarClient.ListAppointmentsByDeal`
-- Qualquer outro read em `toca-deal/internal/service/deal_service.go` que faça `s.mongoClient.Database("toca_*")` — grep defensivo.
+- Qualquer outro read em `toca-deal/internal/services/deal_service.go` que faça `s.mongoClient.Database("toca_*")` — grep defensivo.
 
 ### Verificação P2
 
@@ -337,7 +337,7 @@ minio:
 
 Adicionar vars em `.env.example`: `MINIO_ROOT_USER`, `MINIO_ROOT_PASSWORD`, `MINIO_ACCESS_KEY`, `MINIO_SECRET_KEY`, `MINIO_BUCKET_DOCUMENTS=toca-documents`, `MINIO_BUCKET_AVATARS=toca-avatars`.
 
-Atualizar `pkg/storage/` para usar bucket via presigned URL (upload direto do cliente quando possível). Migrar `toca-deal/internal/service/deal_service.go` `UploadMyChecklistItem` para gerar presigned PUT URL em vez de receber multipart.
+Atualizar `pkg/storage/` para usar bucket via presigned URL (upload direto do cliente quando possível). Migrar `toca-deal/internal/services/deal_service.go` `UploadMyChecklistItem` para gerar presigned PUT URL em vez de receber multipart.
 
 Script: `scripts/migrate-uploads-to-minio.sh` já existe — validar e executar em dev.
 
@@ -396,7 +396,7 @@ Rodar em `make test-e2e-isolated` com stack limpa.
 ## Arquivos Críticos a Modificar
 
 ### Backend
-- `toca-deal/internal/service/deal_service.go` — **o arquivo mais crítico**, concentra as violações de limite
+- `toca-deal/internal/services/deal_service.go` — **o arquivo mais crítico**, concentra as violações de limite
 - `toca-deal/internal/api/routes/routes.go` — adicionar rotas `/client-portal/channels` e `/client-portal/deals/:id/channel`
 - `toca-deal/internal/api/handlers/deal_handler.go` — novos handlers para os endpoints acima
 - `toca-comm/internal/service/message_service.go` — fast-path para participant validation sem tenant

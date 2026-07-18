@@ -1,7 +1,7 @@
 # Validação — Jornada 04 (Vistoria → Manutenção → Saída → Distrato)
 
-Data: 2026-05-18
-Versão: 1.0 (auditoria inicial)
+Data da revalidação: 2026-07-17
+Versão: 2.0 (estado autoritativo + auditoria histórica)
 
 Documento de auditoria comparando o BDD esperado em
 [04-vistoria-encerramento.feature](./04-vistoria-encerramento.feature) com a implementação
@@ -11,7 +11,37 @@ real do **frontend** (`toka/Maintenance.tsx`, `ContractLifecycleModals.tsx`, `Po
 > **Nota**: gaps já cobertos em auditorias anteriores não são repetidos.
 > Esta auditoria foca nos pontos NOVOS da Jornada 04.
 
-## Resumo executivo
+## Revalidação de 17/07/2026 — estado autoritativo
+
+**Estado atual:** ⚠️ vistorias ganharam checklist por cômodo, fotos, comparação
+entrada/saída, tipos explícitos e cálculo de multa. O encerramento iniciado pelo
+cliente e a orquestração automática laudo → documento → assinatura de distrato,
+porém, continuam incompletos.
+
+**Gaps residuais:** **4 🔴** (A4, A5, A6, A7), **5 🟡**
+(M1, M3, M4, M5, M8) e **3 🟢** (B1, B3, B4).
+
+| Capacidade revalidada | Evidência atual | Resultado |
+|---|---|---|
+| Checklist e fotos | InspectionChecklistDialog usa templates, achados por cômodo, autosave, compressão e endpoint dedicado de fotos | A1/A2/M6 fechados |
+| Comparação de vistorias | InspectionDiffDialog compara entrada/saída, fotos e estados de dano | A3 fechado |
+| Laudo | GenerateLaudoPDF, rota generate-laudo, storage e ReportURL existem; concluir pela UI não aciona a geração | A6 parcial |
+| Distrato | toca-signature suporta EnvelopeKindDistrato e Clicksign, mas TerminateContract não produz a solicitação de assinatura | A7 parcial |
+| Multa e encerramento | Cálculo proporcional, preview, UI e testes existem; contract.terminated atualiza o financeiro/rental | A8/A9 fechados |
+| Portal do cliente | Não há CTA nem POST /client-portal/rentals/:id/terminate-request | A4/A5 residuais |
+| Fornecedor e repasse | Agendamento dedicado/notificação não estão ligados e desconto do proprietário segue marcado como futuro | M4/M5/M8 residuais |
+
+**Evidência executável:** consulta escopada do grafo em
+graphify-out/graph.json; testes aprovados em toca-ops/internal/services,
+toca-ops/internal/models/ticket, toca-signature/internal/service,
+toca-signature/internal/clicksign, toca-deal/internal/services e
+toca-deal/internal/domain/contract. O teste frontend inspectionDiff também passou.
+
+> As seções seguintes preservam a auditoria inicial de 18/05/2026 para
+> rastreabilidade. Seus percentuais e recomendações não representam o estado atual;
+> use a seção acima e o resumo consolidado como fonte canônica.
+
+## Resumo executivo histórico (18/05/2026)
 
 | Camada | Status | Notas |
 |---|---|---|

@@ -401,7 +401,12 @@ export function SelectField<T extends FieldValues>({
             disabled={disabled ?? field.disabled}
           >
             <FormControl>
-              <SelectTrigger className={triggerClassName}>
+              <SelectTrigger
+                className={triggerClassName}
+                name={field.name}
+                ref={field.ref}
+                onBlur={field.onBlur}
+              >
                 <SelectValue placeholder={placeholder} />
               </SelectTrigger>
             </FormControl>
