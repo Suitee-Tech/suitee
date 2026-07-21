@@ -1,51 +1,83 @@
 {
-  "generated_at": "2026-07-18T16:25:50.201002+00:00",
+  "generated_at": "2026-07-21T21:09:40.725928+00:00",
   "nodes": {
-    "docs_deployment_hostinger_deploy_hostinger_vps_docker_traefik": {
-      "code_fingerprint": "924b92e1a5614bafdac896ba7ff577af38cad7afb061a6ba6d96586cb1b1f723",
-      "label": "Deploy - Hostinger VPS (Docker + Traefik)",
-      "last": "2026-07-18T16:17:42.924609+00:00",
+    "docs_todo": {
+      "code_fingerprint": "5e3b07aa6be50239a6673f0d7a2e1b3d17d14ad83b081d36d23d8f854f3ddb8d",
+      "label": "TODO.md",
+      "last": "2026-07-21T18:42:01.050473+00:00",
       "provenance": [
         {
-          "date": "2026-07-18T16:17:42.924609+00:00",
+          "date": "2026-07-21T18:42:01.050473+00:00",
           "outcome": "useful",
-          "q": "E o deploy na VPS tá atualizado? Não consigo fazer via github actions"
+          "q": "Continue o TODO"
         }
       ],
-      "score": 0.999869702,
-      "source_file": "docs/deployment/hostinger.md",
+      "score": 0.997633569,
+      "source_file": "docs/TODO.md",
       "status": "tentative",
       "uses": 1
     },
-    "scripts_deployment_release_deploy_release": {
-      "code_fingerprint": "c610421f44e06a6635f7dfaf4728d30655cef8fa5effeea1679c814ae9a49330",
-      "label": "deploy_release()",
-      "last": "2026-07-18T16:17:42.924609+00:00",
+    "scripts_deployment_deploy_environment": {
+      "code_fingerprint": "73119e8bd44e5189b30faa17c11904c29013c86e78241dc6abb10544742e8623",
+      "label": "deploy-environment.sh",
+      "last": "2026-07-21T18:42:01.050473+00:00",
       "provenance": [
         {
-          "date": "2026-07-18T16:17:42.924609+00:00",
+          "date": "2026-07-21T18:42:01.050473+00:00",
           "outcome": "useful",
-          "q": "E o deploy na VPS tá atualizado? Não consigo fazer via github actions"
+          "q": "Continue o TODO"
         }
       ],
-      "score": 0.999869702,
-      "source_file": "scripts/deployment/release.sh",
+      "score": 0.997633569,
+      "source_file": "scripts/deployment/deploy-environment.sh",
       "status": "tentative",
       "uses": 1
     },
-    "scripts_deployment_smoke_production": {
-      "code_fingerprint": "c611fa9a33fa7e88dd283817dd03664b506015f530a00b87192c04b9fd5fab78",
-      "label": "smoke-production.sh",
-      "last": "2026-07-18T16:17:42.924609+00:00",
+    "scripts_deployment_deploy_hostinger": {
+      "code_fingerprint": "a1916ec8548d4f7a927579c1aa484c435b1d84af4d19fc07a5c640aef1ff17e5",
+      "label": "deploy-hostinger.sh",
+      "last": "2026-07-21T18:42:01.050473+00:00",
       "provenance": [
         {
-          "date": "2026-07-18T16:17:42.924609+00:00",
+          "date": "2026-07-21T18:42:01.050473+00:00",
           "outcome": "useful",
-          "q": "E o deploy na VPS tá atualizado? Não consigo fazer via github actions"
+          "q": "Continue o TODO"
         }
       ],
-      "score": 0.999869702,
-      "source_file": "scripts/deployment/smoke-production.sh",
+      "score": 0.997633569,
+      "source_file": "scripts/deployment/deploy-hostinger.sh",
+      "status": "tentative",
+      "uses": 1
+    },
+    "scripts_deployment_migration_gate": {
+      "code_fingerprint": "7fd11644c113fe8e522acd445ac53387373e4e9488da155ac5970faef6386830",
+      "label": "migration-gate.sh",
+      "last": "2026-07-21T18:42:01.050473+00:00",
+      "provenance": [
+        {
+          "date": "2026-07-21T18:42:01.050473+00:00",
+          "outcome": "useful",
+          "q": "Continue o TODO"
+        }
+      ],
+      "score": 0.997633569,
+      "source_file": "scripts/deployment/migration-gate.sh",
+      "status": "tentative",
+      "uses": 1
+    },
+    "supabase_migrations_guidelines_migration_guidelines": {
+      "code_fingerprint": "4041c0cfb6fa1ac2a0a6874f5bd70839d6013d3e7568d16380dfecde6c68ee02",
+      "label": "Migration Guidelines",
+      "last": "2026-07-21T18:42:01.050473+00:00",
+      "provenance": [
+        {
+          "date": "2026-07-21T18:42:01.050473+00:00",
+          "outcome": "useful",
+          "q": "Continue o TODO"
+        }
+      ],
+      "score": 0.997633569,
+      "source_file": "supabase/migrations/GUIDELINES.md",
       "status": "tentative",
       "uses": 1
     }

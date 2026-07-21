@@ -1,6 +1,6 @@
 # TODO consolidado e priorizado
 
-**Atualizado em:** 18 de julho de 2026
+**Atualizado em:** 21 de julho de 2026
 
 **Base:** `origin/main@083432b3` / release `0062568d` com a mesma árvore
 
@@ -12,10 +12,10 @@ Este é o backlog técnico canônico. Planos em `architecture/plans/`, auditoria
 
 - [x] **P0-01 — Unificar a camada de serviços do `toca-deal`.** `internal/services` é a única árvore usada pelos entrypoints; a cópia obsoleta foi removida e os binários foram testados.
 - [x] **P0-02 — Alinhar IA/OCR entre build e produção.** MCP, OCR e IA fazem parte das 15 imagens da release, com readiness, métricas, alertas e rotas/subscriber no runtime publicado.
-- [x] **P0-03 — Tornar o deploy verificável.** O caminho operacional `make deploy-prod` envia a árvore por SSH/rsync, constrói na VPS, registra SHA, executa readiness/smoke e só então promove; o estado suporta rollback para last-known-good. O workflow Actions/GHCR permanece versionado, mas não é o caminho disponível hoje.
+- [x] **P0-03 — Tornar o deploy verificável.** O caminho operacional `make deploy-prod` exporta o commit com `git archive`, publica um snapshot remoto write-once por SHA, constrói na VPS, executa readiness/smoke e só então promove; o estado suporta rollback para last-known-good. O workflow Actions/GHCR permanece para CI e publicação de imagens, mas o deploy remoto por Actions foi removido até P0-05.
 - [x] **P0-04 — Remover artefato de backup versionado.** O `.bak` saiu do índice, o padrão está ignorado e o blob histórico foi verificado contra padrões conhecidos de segredo.
-- [ ] **P0-05 — Restaurar GitHub Actions e a proteção de branch.** As execuções recentes terminam em `startup_failure`, inclusive o push de `main`, e o PR #811 foi mesclado sem checks. Investigar billing/spending e as demais causas de inicialização anteriores aos jobs, revalidar os workflows e exigir os gates aplicáveis antes de novos merges. Até lá, executar o checklist completo localmente e manter o deploy direto como contingência.
-- [ ] **P0-06 — Integrar migrations ao deploy direto.** `make deploy-prod` publica código e imagens, mas hoje não executa `supabase db push` nem valida o ledger remoto. Adicionar preflight com `--dry-run`, aprovação explícita, aplicação forward-only, verificação pós-push e bloqueio de promoção quando código e schema divergirem.
+- [ ] **P0-05 — Restaurar GitHub Actions e a proteção de branch.** As execuções recentes terminam em `startup_failure`, inclusive o push de `main`, e o PR #811 foi mesclado sem checks. Investigar billing/spending e as demais causas de inicialização anteriores aos jobs, revalidar os workflows e exigir os gates aplicáveis antes de novos merges. O job que alterava a VPS foi removido: só deve voltar depois de reutilizar integralmente o protocolo do deploy direto, sem segundo ledger ou caminho de promoção. Até lá, executar o checklist completo localmente e operar pelo deploy direto.
+- [ ] **P0-06 — Integrar migrations ao deploy direto.** A implementação local usa snapshot `git archive` write-once; locks de pipeline/deploy/Postgres; watchdog do container real e do grupo de processos; dotenv regular, owner-only e copiado para `0600`; credencial DDL separada; alvo de banco vinculado write-once por ambiente; ledger append-only sem grants de runtime e com invariantes de catálogo/roles verificadas; apply retomável; manifesto de todos os image IDs (serviços e infraestrutura) validado antes do SQL e depois do `up`; bootstrap seguro de release legada; e promoção em duas fases com ACK da liberação controlada do advisory lock. Há 33 cenários unitários do gate, 8 de integração do orquestrador e 7 do wrapper SSH (15 de integração), além da suíte de estado/rollback da release. O item permanece aberto: falta executar o fluxo completo, guardar evidência em beta e então repetir em produção.
 
 ## P1 — qualidade, segurança e confiabilidade
 
@@ -34,20 +34,21 @@ Este é o backlog técnico canônico. Planos em `architecture/plans/`, auditoria
 - [ ] **P1-13 — Adicionar antivírus ao funil de uploads.** Escolher sidecar/serviço, verificar todo byte em `DocumentService.Upload`, falhar fechado com estado auditável e cobrir upload de operador, portal e PDF assinado.
 - [ ] **P1-14 — Tornar credenciais Clicksign tenant-scoped e rotacionáveis.** Definir armazenamento de segredo, migration, resolver por tenant, endpoint administrativo protegido, versionamento/rotação e trilha de auditoria; hoje o carregamento é global por ambiente.
 - [ ] **P1-15 — Confirmar a proteção contra senhas vazadas no Auth hospedado.** O advisor não aponta mais a recomendação, mas o MCP não expõe a flag. Conferir `Auth > Providers > Email` no Dashboard ou Management API, habilitar HIBP se necessário e guardar evidência operacional; `supabase/config.toml` descreve apenas o ambiente local.
+- [ ] **P1-16 — Promover artefatos OCI por digest entre ambientes.** O deploy direto congela e revalida localmente todos os image IDs de cada release, inclusive infraestrutura, mas beta e produção ainda resolvem/buildam bases upstream de forma independente. Fixar por digest as bases e imagens de infraestrutura restantes e, quando P0-05 restaurar o caminho remoto, publicar uma vez e promover os mesmos digests/attestations; tags SHA no GHCR, isoladamente, continuam mutáveis no registry.
 
 ## P2 — manutenibilidade e operação
 
 - [x] **P2-01 — Implementar verificação/unificação de endereço.** `toca-core` normaliza e valida CEP por adapter desacoplado, com cache, modos de falha e testes determinísticos.
 - [x] **P2-02 — Finalizar `ServicePool` para outbox/DLQ.** Operações internas usam a URI de serviço; release exige `DATABASE_URI_SERVICE` explícita e distinta da conexão tenant-scoped.
 - [x] **P2-03 — Corrigir configuração pnpm.** Configuração foi movida para `pnpm-workspace.yaml` e instalação com lockfile congelado não exibe o warning anterior. O lint global deixou de estar verde por uma regressão diferente, rastreada em P1-09.
-- [x] **P2-04 — Rotular comunidades Graphify.** Rótulos determinísticos e oito consultas salvas por domínio substituíram placeholders. O snapshot consultado nesta revisão registra 15.821 nós, 36.017 relações e 883 comunidades.
+- [x] **P2-04 — Rotular comunidades Graphify.** Rótulos determinísticos e oito consultas salvas por domínio substituíram placeholders. O snapshot incremental atual registra 15.971 nós, 36.522 relações e 891 comunidades.
 - [x] **P2-05 — Automatizar verificação documental.** O checker valida links locais, Mermaid, status de planos e sincronismo do inventário gerado de 685 rotas e 147 vínculos de eventos. O gate está versionado; P0-05 cobre sua execução no GitHub.
 - [x] **P2-06 — Medir SLOs.** Prometheus avalia disponibilidade/error budget, latência, outbox/DLQ, drift, OCR e providers; regras e runbook estão versionados.
 - [ ] **P2-07 — Executar drill de DR em staging.** O drill local comprovou dump/drop/restore com RTO de 186 ms e RPO de 0 s. Falta restaurar snapshot de produção e storage em alvo isolado para validar o procedimento operacional sem expor dados reais.
 - [ ] **P2-08 — Triar advisors de performance do Supabase.** Investigar a FK sem índice em `ai.tool_invocations`, observar os 114 índices classificados como sem uso por uma janela representativa e revisar a alocação fixa do pool de Auth. Não remover índices automaticamente.
 - [ ] **P2-09 — Formalizar a política da Data API.** O schema `public` não contém tabelas de negócio, portanto não há exposição imediata. Decidir se a Data API será desabilitada ou quais schemas/grants explícitos serão permitidos e testar essa configuração antes de [30/10/2026](https://supabase.com/changelog/45329-breaking-change-tables-not-exposed-to-data-and-graphql-api-automatically), quando o novo comportamento alcança projetos existentes.
 - [ ] **P2-10 — Revisar as oito tabelas não tenant-scoped sem RLS.** Hoje elas não têm `tenant_id`, RLS nem grants para `anon`/`authenticated`, logo não estão expostas pela API. Documentar a justificativa por tabela e habilitar RLS deny-by-default onde isso reduzir risco sem quebrar workers internos.
-- [ ] **P2-11 — Regenerar o snapshot Graphify após a revisão documental.** O grafo de código continua válido porque esta rodada alterou apenas Markdown, mas a atualização incremental dos nós documentais não concluiu no ambiente restrito. Executar `graphify update .`, revisar as métricas e versionar somente os artefatos canônicos do grafo.
+- [ ] **P2-11 — Regenerar o snapshot Graphify após a revisão documental.** A atualização AST de 21/07 incorporou os scripts novos e regenerou os artefatos canônicos com 15.971 nós, 36.522 relações e 891 comunidades. Falta reextrair semanticamente os Markdown alterados, revisar o diff documental do grafo e guardar essa evidência.
 
 ## Definition of Done
 

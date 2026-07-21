@@ -1,12 +1,11 @@
 # Build stage
-FROM node:20-alpine AS builder
+FROM node:24.18.0-bookworm-slim@sha256:6f7b03f7c2c8e2e784dcf9295400527b9b1270fd37b7e9a7285cf83b6951452d AS builder
 
 WORKDIR /app
 
 # Enable pnpm via corepack. Version is pinned through "packageManager" in
 # package.json, so corepack reads it from there — do NOT use pnpm@latest
-# here, since the latest pnpm major requires Node >= 22 and breaks builds
-# on this Node 20 image.
+# here; the lockfile and packageManager field define the reviewed toolchain.
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 RUN corepack enable
 RUN pnpm install --frozen-lockfile
@@ -32,7 +31,7 @@ COPY index.html vite.config.ts postcss.config.mjs tsconfig.json tsconfig.node.js
 RUN pnpm run build
 
 # Run stage
-FROM nginx:1.27-alpine
+FROM nginx:1.31.3-alpine
 
 # Copy optimized nginx config with caching & compression
 COPY nginx.conf /etc/nginx/conf.d/default.conf

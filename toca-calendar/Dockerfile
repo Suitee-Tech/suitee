@@ -29,7 +29,7 @@ RUN --mount=type=cache,target=/go/pkg/mod \
     -o /server ./cmd/server
 
 # Runtime stage - minimal scratch image
-FROM alpine:latest
+FROM alpine:3.22
 
 WORKDIR /app
 

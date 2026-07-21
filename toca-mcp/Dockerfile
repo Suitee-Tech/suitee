@@ -29,7 +29,7 @@ RUN --mount=type=cache,target=/go/pkg/mod \
     -o /server main.go
 
 # Runtime stage
-FROM alpine:latest
+FROM alpine:3.22
 
 RUN apk --no-cache add ca-certificates tzdata
 
