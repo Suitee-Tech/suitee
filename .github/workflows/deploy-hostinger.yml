@@ -7,7 +7,10 @@ on:
 
 permissions:
   contents: read
-  packages: write
+
+concurrency:
+  group: deploy-hostinger-${{ github.ref }}
+  cancel-in-progress: true
 
 env:
   REGISTRY: ghcr.io
@@ -16,17 +19,25 @@ env:
 
 jobs:
   ci:
+    permissions:
+      contents: read
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Validate deployment tooling
         run: |
-          bash -n scripts/deployment/release.sh scripts/deployment/smoke-production.sh scripts/deployment/release_test.sh
+          bash -n scripts/deployment/release.sh scripts/deployment/release-with-lock.sh scripts/deployment/smoke-production.sh scripts/deployment/deploy-environment.sh scripts/deployment/deploy-hostinger.sh scripts/deployment/migration-gate.sh scripts/deployment/release_test.sh scripts/deployment/migration-gate_test.sh scripts/deployment/deploy-environment_test.sh scripts/deployment/deploy-hostinger_test.sh
           bash scripts/deployment/release_test.sh
-          docker compose -f docker-compose.prod.yml config --no-interpolate --quiet
+          make test-migration-gate
+          make test-deployment-pipeline
+          make test-deploy-wrapper
+          IMAGE_TAG=0000000000000000000000000000000000000000 GITHUB_REPOSITORY=suitee/local \
+            docker compose -f docker-compose.prod.yml config --no-interpolate --quiet
 
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version-file: pkg/go.mod
           cache: true
@@ -58,13 +69,13 @@ jobs:
             (cd "$m" && golangci-lint run ./... --timeout=5m)
           done
 
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@0ebf47130e4866e96fce0953f49152a61190b271 # v6.0.9
         with:
-          version: 9
+          version: 10.15.0
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
-          node-version: 20
+          node-version: 24
           cache: pnpm
           cache-dependency-path: toka/pnpm-lock.yaml
 
@@ -88,7 +99,11 @@ jobs:
   # Build and push Docker images to GHCR
   # ─────────────────────────────────────────
   build-and-push:
+    if: github.ref == 'refs/heads/main'
     needs: [ci]
+    permissions:
+      contents: read
+      packages: write
     runs-on: ubuntu-latest
     strategy:
       matrix:
@@ -109,10 +124,12 @@ jobs:
           - toca-signature
           - frontend
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Log in to the Container registry
-        uses: docker/login-action@v3
+        uses: docker/login-action@af1e73f918a031802d376d3c8bbc3fe56130a9b0 # v4.4.0
         with:
           registry: ${{ env.REGISTRY }}
           username: ${{ github.actor }}
@@ -128,13 +145,12 @@ jobs:
       - name: Build and Push (Backend Services)
         id: backend_push
         if: matrix.service != 'frontend' && matrix.service != 'toca-ocr'
-        uses: docker/build-push-action@v5
+        uses: docker/build-push-action@53b7df96c91f9c12dcc8a07bcb9ccacbed38856a # v7.3.0
         with:
           context: .
           file: ${{ matrix.service }}/Dockerfile
           push: true
           tags: |
-            ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}/${{ matrix.service == 'gateway' && 'toca-gateway' || matrix.service }}:latest
             ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}/${{ matrix.service == 'gateway' && 'toca-gateway' || matrix.service }}:${{ github.sha }}
         continue-on-error: true
 
@@ -144,13 +160,12 @@ jobs:
 
       - name: Retry Build and Push (Backend Services)
         if: matrix.service != 'frontend' && matrix.service != 'toca-ocr' && steps.backend_push.outcome == 'failure'
-        uses: docker/build-push-action@v5
+        uses: docker/build-push-action@53b7df96c91f9c12dcc8a07bcb9ccacbed38856a # v7.3.0
         with:
           context: .
           file: ${{ matrix.service }}/Dockerfile
           push: true
           tags: |
-            ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}/${{ matrix.service == 'gateway' && 'toca-gateway' || matrix.service }}:latest
             ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}/${{ matrix.service == 'gateway' && 'toca-gateway' || matrix.service }}:${{ github.sha }}
 
       # OCR uses its own Python build context; the Go services use the monorepo
@@ -158,13 +173,12 @@ jobs:
       - name: Build and Push (OCR)
         id: ocr_push
         if: matrix.service == 'toca-ocr'
-        uses: docker/build-push-action@v5
+        uses: docker/build-push-action@53b7df96c91f9c12dcc8a07bcb9ccacbed38856a # v7.3.0
         with:
           context: ./toca-ocr
           file: ./toca-ocr/Dockerfile
           push: true
           tags: |
-            ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}/toca-ocr:latest
             ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}/toca-ocr:${{ github.sha }}
         continue-on-error: true
 
@@ -174,19 +188,18 @@ jobs:
 
       - name: Retry Build and Push (OCR)
         if: matrix.service == 'toca-ocr' && steps.ocr_push.outcome == 'failure'
-        uses: docker/build-push-action@v5
+        uses: docker/build-push-action@53b7df96c91f9c12dcc8a07bcb9ccacbed38856a # v7.3.0
         with:
           context: ./toca-ocr
           file: ./toca-ocr/Dockerfile
           push: true
           tags: |
-            ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}/toca-ocr:latest
             ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}/toca-ocr:${{ github.sha }}
 
       - name: Build and Push (Frontend)
         id: frontend_push
         if: matrix.service == 'frontend'
-        uses: docker/build-push-action@v5
+        uses: docker/build-push-action@53b7df96c91f9c12dcc8a07bcb9ccacbed38856a # v7.3.0
         with:
           context: ./toka
           file: toka/Dockerfile
@@ -196,7 +209,6 @@ jobs:
             VITE_MULTI_PARTY_UI=true
           push: true
           tags: |
-            ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}/toca-frontend:latest
             ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}/toca-frontend:${{ github.sha }}
         continue-on-error: true
 
@@ -206,7 +218,7 @@ jobs:
 
       - name: Retry Build and Push (Frontend)
         if: matrix.service == 'frontend' && steps.frontend_push.outcome == 'failure'
-        uses: docker/build-push-action@v5
+        uses: docker/build-push-action@53b7df96c91f9c12dcc8a07bcb9ccacbed38856a # v7.3.0
         with:
           context: ./toka
           file: toka/Dockerfile
@@ -216,190 +228,9 @@ jobs:
             VITE_MULTI_PARTY_UI=true
           push: true
           tags: |
-            ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}/toca-frontend:latest
             ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}/toca-frontend:${{ github.sha }}
 
-  # ─────────────────────────────────────────
-  # Deploy to Hostinger VPS via SSH
-  # ─────────────────────────────────────────
-  deploy:
-    needs: build-and-push
-    runs-on: ubuntu-latest
-    # Reserva tempo para o rollback mesmo se pull/readiness da release nova
-    # consumirem todo o command_timeout do SSH.
-    timeout-minutes: 75
-    concurrency:
-      group: deploy-production
-      cancel-in-progress: false
-    environment:
-      name: production
-      url: https://app.suitee.com.br
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Copy release artifacts to VPS
-        uses: appleboy/scp-action@ff85246acaad7bdce478db94a363cd2bf7c90345 # v1.0.0
-        with:
-          host: ${{ secrets.VPS_HOST }}
-          username: ${{ secrets.VPS_USERNAME }}
-          key: ${{ secrets.VPS_SSH_PRIVATE_KEY }}
-          source: "docker-compose.prod.yml,scripts/deployment/release.sh,scripts/deployment/smoke-production.sh,docs/observability,supabase/config.toml,supabase/migrations"
-          target: "~/toca"
-
-      - name: Execute deployment on VPS
-        id: deploy_release
-        uses: appleboy/ssh-action@0ff4204d59e8e51228ff73bce53f80d53301dee2 # v1.2.5
-        with:
-          host: ${{ secrets.VPS_HOST }}
-          username: ${{ secrets.VPS_USERNAME }}
-          key: ${{ secrets.VPS_SSH_PRIVATE_KEY }}
-          command_timeout: 30m
-          script: |
-            cd ~/toca
-            
-            export GITHUB_REPOSITORY="$(echo "${{ github.repository }}" | tr '[:upper:]' '[:lower:]')"
-            
-            # Login to GitHub Container Registry using a Personal Access Token
-            echo "${{ secrets.GHCR_PAT }}" | docker login ghcr.io -u ${{ github.actor }} --password-stdin
-            
-            # Fail-fast: aborta se .env não existe na VPS
-            if [ ! -f ~/toca/.env ]; then
-              echo "ERRO: ~/toca/.env não encontrado na VPS. Provisionamento manual necessário."
-              echo "Veja docs/deployment/secrets-management.md § 'Primeira configuração'."
-              exit 1
-            fi
-            
-            # Garante permissão restrita idempotentemente
-            chmod 600 ~/toca/.env
-            chown root:root ~/toca/.env
-
-            if ! command -v bash >/dev/null 2>&1; then
-              echo "ERRO: bash nao esta instalado na VPS (Alpine: apk add bash)."
-              exit 1
-            fi
-            
-            # Valida que chaves obrigatórias existem (sem imprimir valores)
-            for key in JWT_SECRET INTERNAL_API_KEY CORS_ALLOWED_ORIGINS RABBITMQ_DEFAULT_PASS SUPABASE_URL SUPABASE_ANON_KEY SUPABASE_SERVICE_ROLE_KEY SUPABASE_DB_URL DATABASE_URI_SERVICE GRAFANA_ADMIN_PASSWORD GRAFANA_BASIC_AUTH_USERS GRAFANA_ALLOWED_IPS GATEWAY_METRICS_BASIC_AUTH_USERS GATEWAY_METRICS_ALLOWED_IPS ACME_EMAIL CLICKSIGN_ACCESS_TOKEN CLICKSIGN_WEBHOOK_SECRET DEEPSEEK_API_KEY; do
-              if ! grep -q "^$key=" ~/toca/.env; then
-                echo "ERRO: chave obrigatória '$key' ausente em ~/toca/.env"
-                exit 1
-              fi
-            done
-
-            # Valida URIs do Postgres para serviços que dependem de sessão/claims (RLS).
-            # Não use PgBouncer transaction pooling (porta 6543) para SUPABASE_DB_URL/DATABASE_URI_SERVICE,
-            # pois isso quebra set_config('request.jwt.claims', ...) e causa falhas de persistência no AI.
-            if grep -Eqi "^SUPABASE_DB_URL=.*:6543" ~/toca/.env; then
-              echo "ERRO: SUPABASE_DB_URL está apontando para PgBouncer transaction pooling (porta 6543)."
-              echo "Use conexão DIRECT (db.<ref>.supabase.co:5432) ou Pooler em SESSION (pooler.supabase.com:5432)."
-              exit 1
-            fi
-            if grep -Eqi "^DATABASE_URI_SERVICE=.*:6543" ~/toca/.env; then
-              echo "ERRO: DATABASE_URI_SERVICE está apontando para PgBouncer transaction pooling (porta 6543)."
-              echo "Use conexão DIRECT (db.<ref>.supabase.co:5432) ou Pooler em SESSION (pooler.supabase.com:5432)."
-              exit 1
-            fi
-            if ! grep -Eqi "^SUPABASE_DB_URL=.*:5432" ~/toca/.env; then
-              echo "ERRO: SUPABASE_DB_URL deve usar porta 5432 (DIRECT ou Pooler SESSION)."
-              exit 1
-            fi
-            if ! grep -Eqi "^DATABASE_URI_SERVICE=.*:5432" ~/toca/.env; then
-              echo "ERRO: DATABASE_URI_SERVICE deve usar porta 5432 (DIRECT ou Pooler SESSION)."
-              exit 1
-            fi
-
-            # Valida credenciais de Postgres ANTES do deploy (evita restart loop + circuit breaker por auth falha).
-            # Usa env-file para não vazar segredos no comando/log.
-            if ! docker run --rm --env-file ~/toca/.env postgres:16-alpine sh -lc 'psql "$SUPABASE_DB_URL" -c "select 1" >/dev/null'; then
-              echo "ERRO: falha ao autenticar/conectar no Postgres via SUPABASE_DB_URL."
-              echo "Verifique usuário/senha e se está usando DIRECT (5432) ou Pooler SESSION (5432)."
-              exit 1
-            fi
-            if ! docker run --rm --env-file ~/toca/.env postgres:16-alpine sh -lc 'psql "$DATABASE_URI_SERVICE" -c "select 1" >/dev/null'; then
-              echo "ERRO: falha ao autenticar/conectar no Postgres via DATABASE_URI_SERVICE."
-              echo "Verifique usuário/senha e se está usando DIRECT (5432) ou Pooler SESSION (5432)."
-              exit 1
-            fi
-
-            # Aplica somente migrations ainda ausentes no ledger do Supabase.
-            # O replay cego de todos os arquivos via psql causou a colisão histórica
-            # de 20260522120000; db push compara versões antes de executar qualquer SQL.
-            if [ -d ~/toca/supabase/migrations ]; then
-              docker run --rm \
-                --env-file ~/toca/.env \
-                -e SUPABASE_TELEMETRY_DISABLED=1 \
-                -v ~/toca/supabase:/workspace/supabase:ro \
-                -w /workspace \
-                node:20-bookworm-slim \
-                sh -lc 'set -eu
-                  npx --yes supabase@2.107.0 db push --db-url "$DATABASE_URI_SERVICE" --dry-run
-                  npx --yes supabase@2.107.0 db push --db-url "$DATABASE_URI_SERVICE" --yes'
-            fi
-
-            if ! docker run --rm --env-file ~/toca/.env postgres:16-alpine sh -lc 'psql "$DATABASE_URI_SERVICE" -tAc "select to_regclass('\''ai.conversations'\'') is not null and to_regclass('\''ai.messages'\'') is not null;" | grep -qi t'; then
-              echo "ERRO: tabelas do Suitee Intelligence não encontradas (ai.conversations/ai.messages)."
-              echo "Verifique migrations em supabase/migrations e permissões do DATABASE_URI_SERVICE."
-              exit 1
-            fi
-
-            if ! docker run --rm --env-file ~/toca/.env postgres:16-alpine sh -lc 'psql "$DATABASE_URI_SERVICE" -v ON_ERROR_STOP=1 -q \
-              -c "BEGIN;" \
-              -c "SELECT set_config('\''request.jwt.claims'\'', '\''{\\\"sub\\\":\\\"00000000-0000-0000-0000-000000000001\\\",\\\"app_metadata\\\":{\\\"tenant_id\\\":\\\"00000000-0000-0000-0000-000000000002\\\"}}'\'', true);" \
-              -c "INSERT INTO ai.conversations (id, tenant_id, account_id, title, metadata, created_at, updated_at) VALUES ( '\''9b7b2c8c-2f7b-4c2b-9a21-3c7b0f2f4e11'\'', '\''00000000-0000-0000-0000-000000000002'\'', '\''00000000-0000-0000-0000-000000000001'\'', '\''deploy_check'\'', '\''{}'\''::jsonb, NOW(), NOW());" \
-              -c "INSERT INTO ai.messages (id, tenant_id, conversation_id, role, content, created_at) VALUES ( '\''b7a6b6e1-2f4e-4b5e-9f0e-5c6c8b8f2a11'\'', '\''00000000-0000-0000-0000-000000000002'\'', '\''9b7b2c8c-2f7b-4c2b-9a21-3c7b0f2f4e11'\'', '\''user'\'', '\''deploy_check_message'\'', NOW());" \
-              -c "ROLLBACK;" >/dev/null'; then
-              echo "ERRO: teste de escrita em ai.conversations/ai.messages falhou (RLS/permissões/extension)."
-              echo "Verifique DATABASE_URI_SERVICE e se a role tem permissão para inserir no schema ai."
-              exit 1
-            fi
-
-            # Aplica exatamente as imagens imutaveis desta execucao. A release
-            # permanece pendente ate os endpoints publicos passarem no smoke.
-            chmod 700 scripts/deployment/release.sh
-            bash scripts/deployment/release.sh deploy "${{ github.sha }}"
-
-      - name: Smoke public production endpoints
-        id: production_smoke
-        env:
-          SMOKE_API_URL: https://api.suitee.com.br
-          SMOKE_FRONTEND_URL: https://app.suitee.com.br
-        run: bash scripts/deployment/smoke-production.sh
-
-      - name: Promote verified release
-        id: promote_release
-        uses: appleboy/ssh-action@0ff4204d59e8e51228ff73bce53f80d53301dee2 # v1.2.5
-        with:
-          host: ${{ secrets.VPS_HOST }}
-          username: ${{ secrets.VPS_USERNAME }}
-          key: ${{ secrets.VPS_SSH_PRIVATE_KEY }}
-          command_timeout: 5m
-          script: |
-            cd ~/toca
-            bash scripts/deployment/release.sh promote "${{ github.sha }}"
-
-      - name: Roll back failed release
-        id: rollback_release
-        if: ${{ failure() }}
-        uses: appleboy/ssh-action@0ff4204d59e8e51228ff73bce53f80d53301dee2 # v1.2.5
-        with:
-          host: ${{ secrets.VPS_HOST }}
-          username: ${{ secrets.VPS_USERNAME }}
-          key: ${{ secrets.VPS_SSH_PRIVATE_KEY }}
-          command_timeout: 20m
-          script: |
-            cd ~/toca
-            pending_sha="$(cat .deploy/pending-sha 2>/dev/null || true)"
-            if [ -z "$pending_sha" ]; then
-              echo "Nenhuma release pendente; rollback automatico nao e necessario."
-              exit 0
-            fi
-            echo "Revertendo release pendente $pending_sha para a ultima SHA verificada."
-            export GITHUB_REPOSITORY="$(echo "${{ github.repository }}" | tr '[:upper:]' '[:lower:]')"
-            bash scripts/deployment/release.sh rollback
-
-      - name: Verify automatic rollback
-        if: ${{ always() && steps.rollback_release.outcome == 'success' }}
-        env:
-          SMOKE_API_URL: https://api.suitee.com.br
-          SMOKE_FRONTEND_URL: https://app.suitee.com.br
-        run: bash scripts/deployment/smoke-production.sh
+  # O deploy de producao via Actions foi removido de proposito. O contrato
+  # legado aplicava migrations/promovia sem o gate write-once. P0-05 so pode
+  # restaurar um job remoto depois de reutilizar o mesmo protocolo do deploy
+  # direto (aprovacao por SHA, advisory lock, checksum, verify e evidencia).

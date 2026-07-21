@@ -23,7 +23,7 @@ RUN --mount=type=cache,target=/go/pkg/mod \
     -ldflags="-w -s" \
     -o /server ./cmd/toca-ai
 
-FROM alpine:latest
+FROM alpine:3.22
 
 WORKDIR /app
 

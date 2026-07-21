@@ -30,7 +30,7 @@ RUN --mount=type=cache,target=/go/pkg/mod \
     -o /server ./cmd/gateway
 
 # Runtime stage - minimal scratch image for true minimal size
-FROM alpine:latest
+FROM alpine:3.22
 
 COPY --from=builder /server /server
 

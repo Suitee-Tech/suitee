@@ -14,10 +14,11 @@ Status produtivo detalhado: [`docs/supabase/status.md`](../docs/supabase/status.
 
 ## Snapshot verificado
 
-Em 18 de julho de 2026:
+No snapshot remoto verificado em 18 de julho de 2026:
 
-- 57 arquivos de migration estão versionados e as 57 versões constam no ledger
-  remoto;
+- 57 versões constam no ledger remoto; a árvore local contém uma 58ª migration,
+  `20260721190000_deployment_migration_checksums.sql`, ainda pendente do rollout
+  controlado de P0-06;
 - o checker aprovou 60 tabelas multi-tenant, 2 allowlisted e 1 removida;
 - produção possui 75 tabelas de aplicação, das quais 67 têm `tenant_id` e todas
   as 67 estão com RLS habilitado;
@@ -64,40 +65,84 @@ Primeiro execute o checker versionado:
 make check-rls
 ```
 
-Depois faça o dry-run contra a mesma URI que será usada no push:
+O fluxo normal de beta/produção é integrado ao deploy direto. Ele exige árvore
+limpa, tag igual ao `HEAD` e aprovação explícita da SHA quando existem versões
+pendentes. O commit é exportado com `git archive` e publicado na VPS como
+`.deploy/sources/<sha>` write-once; o worktree não é a fonte do deploy:
+
+```bash
+make deploy-beta
+# Se houver pendencias, revise o dry-run e repita com aprovacao:
+MIGRATION_APPROVAL_SHA="$(git rev-parse HEAD)" make deploy-beta
+
+make deploy-prod
+# Se houver pendencias, revise o dry-run e repita com aprovacao:
+MIGRATION_APPROVAL_SHA="$(git rev-parse HEAD)" make deploy-prod
+```
+
+O pipeline adquire locks separados para upload (`pipeline.lock`) e execução do
+ambiente (`deploy.lock`). Ele copia `.env.<ambiente>` uma vez para um temporário
+`0600`; Compose, todas as fases e o rollback automático usam esse mesmo dotenv
+como dados literais, sem `source` ou avaliação de shell. Em seguida gera o manifesto por versão/SHA-256, compara o
+ledger de versões e `ops.deployment_migration_checksums`, e executa dry-run antes
+do build. Se houver pendências sem aprovação, persiste a evidência e para.
+
+Só depois que todas as imagens terminam de construir o orquestrador adquire o
+advisory lock PostgreSQL compartilhado, grava `apply-intent.sha256`, aplica as
+versões aprovadas e registra checksums write-once. Se houver crash no meio de um
+lote, a repetição aceita somente o prefixo ordenado das pendências aprovadas,
+registra seus checksums e continua pelas versões restantes; se o ledger já está
+completo, reconcilia sem replay. O lock permanece até readiness, smoke, verify e
+promoção.
+As evidências ficam em `.deploy/<ambiente>/migrations/<sha>/`, incluindo os
+ledgers antes/depois e `apply.sha256`/`verified.sha256`; promoção exige que os
+dois digests coincidam e pertençam à mesma tag pendente.
+
+Para diagnóstico somente, reproduza o dry-run contra a mesma URI usada pelo
+pipeline:
 
 ```bash
 supabase db push --db-url "$DATABASE_URI_SERVICE" --dry-run
 ```
 
-Revise as versões pendentes. Se o resultado for o esperado:
-
-```bash
-supabase db push --db-url "$DATABASE_URI_SERVICE" --yes
-```
-
-Repita o dry-run e confirme que não há migration pendente:
-
-```bash
-supabase db push --db-url "$DATABASE_URI_SERVICE" --dry-run
-```
-
-O no-op acontece porque as versões já estão no ledger, não porque seja seguro
-reexecutar arbitrariamente todo o SQL. Migrations devem continuar idempotentes
-quando possível, mas o ledger é a barreira operacional contra replay.
+Não execute `db push --yes` manualmente para contornar o gate. O no-op acontece
+porque as versões já estão no ledger, não porque seja seguro reexecutar
+arbitrariamente todo o SQL. Migrations devem continuar idempotentes quando
+possível, mas o ledger é a barreira operacional contra replay.
 
 Após o push, consulte migrations e advisors com Supabase CLI/MCP e valide o
 comportamento afetado. Não aplique automaticamente sugestões genéricas de RLS
 às oito tabelas sem `tenant_id`: os grants e as políticas precisam ser definidos
 de acordo com o modelo de acesso de cada uma.
 
-## Deploy de aplicação não é deploy de schema
+## Deploy integrado de aplicação e schema
 
-O pipeline direto da Hostinger (`make deploy-prod`) não executa nem valida
-migrations. Para uma release dependente de schema, faça o dry-run/push acima,
-confirme o ledger e somente então publique a aplicação. O workflow legado do
-GitHub Actions possui uma etapa própria de `supabase db push`, mas não deve ser
-presumido disponível nem misturado com o fluxo direto.
+O pipeline direto da Hostinger integra as migrations à release da aplicação,
+mas preserva fronteiras explícitas: preflight antes do build, apply depois do
+build e verify antes da promoção. `20260721190000` cria
+`ops.deployment_migration_checksums`, semeia o baseline histórico e concede ao
+papel de serviço somente `SELECT`/`INSERT`; o gate registra o checksum da própria
+bootstrap e de cada versão nova. Alteração de conteúdo já aplicado bloqueia o
+deploy.
+
+Rollback continua restrito às imagens, nunca remove entradas dos ledgers nem
+executa SQL reverso. O trap só reverte se `pending-sha` ainda for a SHA desta
+execução, evitando afetar outra release quando a falha ocorreu antes da própria
+pendência. Portanto toda migration deve ser forward-only e backward-compatible
+com pelo menos a release anterior.
+
+A validação local possui 25 cenários unitários do gate — inclusive retomada de
+lote parcial, rotação de senha e metadata de checksum —, 5 de integração do
+orquestrador e 6 do wrapper SSH (11 de integração no total):
+
+```bash
+make test-migration-gate
+make test-deployment-pipeline
+make test-deploy-wrapper
+```
+
+A integração está validada localmente, mas só será considerada operacionalmente
+concluída depois de evidência do fluxo completo em beta e produção.
 
 Detalhes: [`docs/supabase/migration.md`](../docs/supabase/migration.md) e
 [`docs/deployment/hostinger.md`](../docs/deployment/hostinger.md).
@@ -129,5 +174,5 @@ monta somente:
 - `20260425120000_create_ai_tables.sql`
 - `20260426120000_create_ai_tool_invocations.sql`
 
-Esse perfil não representa as 57 migrations atuais e não deve ser usado como
-prova de paridade de schema com produção.
+Esse perfil não representa as 57 versões do snapshot de produção nem a 58ª
+migration local pendente e não deve ser usado como prova de paridade de schema.
