@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"log"
 	"time"
 
 	"github.com/minio/minio-go/v7"
@@ -63,7 +64,6 @@ func NewS3Storage(cfg S3Config) (*S3Storage, error) {
 		}
 
 		if publicBuckets[bucket] {
-			// Set public read policy
 			policy := fmt.Sprintf(`{
 				"Version": "2012-10-17",
 				"Statement": [
@@ -76,7 +76,7 @@ func NewS3Storage(cfg S3Config) (*S3Storage, error) {
 				]
 			}`, bucket)
 			if err := client.SetBucketPolicy(ctx, bucket, policy); err != nil {
-				return nil, fmt.Errorf("failed to set public policy for %s: %w", bucket, err)
+				log.Printf("[storage-s3] WARN: failed to set public policy for %s (bucket ainda funciona, mas pode precisar de politica manual): %v", bucket, err)
 			}
 		}
 	}
