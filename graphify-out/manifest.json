@@ -660,7 +660,7 @@
     "semantic_hash": "83da6a41b145784afc55be8872028f22"
   },
   "pkg/storage/s3.go": {
-    "mtime": 1776400104.0813198,
+    "mtime": 1784649694.9823694,
     "ast_hash": "e0c6eb40bf806b37a72aeac0c59914f7",
     "semantic_hash": "e0c6eb40bf806b37a72aeac0c59914f7"
   },
@@ -1175,7 +1175,7 @@
     "semantic_hash": "9fd9a73856fb7944b54670204726eaea"
   },
   "toca-auth/cmd/server/main.go": {
-    "mtime": 1779918001.8317358,
+    "mtime": 1784649694.9846115,
     "ast_hash": "0e6337d8fde2b0b7c000a2519b72e829",
     "semantic_hash": "0e6337d8fde2b0b7c000a2519b72e829"
   },
@@ -3930,7 +3930,7 @@
     "semantic_hash": "6bba513896c93fb9680927360228cee5"
   },
   "toca-signature/cmd/server/main.go": {
-    "mtime": 1779709251.3637187,
+    "mtime": 1784474653.9949036,
     "ast_hash": "cbb41ca8cb7cf804d13e875b504d7425",
     "semantic_hash": "cbb41ca8cb7cf804d13e875b504d7425"
   },
@@ -8025,7 +8025,7 @@
     "semantic_hash": "61a33c6cd1a0c008ae40f043691fcd06"
   },
   "toka/src/shared/pages/Finance.tsx": {
-    "mtime": 1784337882.3330393,
+    "mtime": 1784412114.8525808,
     "ast_hash": "d04f18d19a79895bc9cc717a5c2d9eaa",
     "semantic_hash": ""
   },
@@ -8095,7 +8095,7 @@
     "semantic_hash": "4313bdf5c9382fb3f70358fa8d06cac6"
   },
   "toka/src/shared/pages/Messages.tsx": {
-    "mtime": 1784340013.8249753,
+    "mtime": 1784474653.9955106,
     "ast_hash": "24668bed2f3408ba1215018f08ce4dd1",
     "semantic_hash": ""
   },
@@ -8965,8 +8965,8 @@
     "semantic_hash": ""
   },
   ".github/workflows/deploy-hostinger.yml": {
-    "mtime": 1784388947.1489222,
-    "ast_hash": "b799d7eb5d5204f9a25e2b3d7722f939",
+    "mtime": 1784668079.5036454,
+    "ast_hash": "a8a21ffd8aad48ced6879ee7ab19c114",
     "semantic_hash": ""
   },
   ".golangci.yml": {
@@ -8985,8 +8985,8 @@
     "semantic_hash": ""
   },
   "README.md": {
-    "mtime": 1784329028.8584397,
-    "ast_hash": "632c3aad1f2222a1e619ac4b56795007",
+    "mtime": 1784395203.6240013,
+    "ast_hash": "45604a2d9ca930c6c4d5a53d59ae9bf4",
     "semantic_hash": ""
   },
   "docker-compose.local-db.yml": {
@@ -9005,13 +9005,13 @@
     "semantic_hash": ""
   },
   "docker-compose.yml": {
-    "mtime": 1784350928.7941766,
+    "mtime": 1784649694.979635,
     "ast_hash": "a3d258e013171c9cc3de377322f20739",
     "semantic_hash": ""
   },
   "docs/ANALISE_DIAGNOSTICO.md": {
-    "mtime": 1784339921.0789537,
-    "ast_hash": "cb990235d3da7af445879972fe1804e0",
+    "mtime": 1784395667.442235,
+    "ast_hash": "a4d5100f15293133e8d9d6e874984a00",
     "semantic_hash": ""
   },
   "docs/MCP/search_query_ia.md": {
@@ -9020,13 +9020,13 @@
     "semantic_hash": ""
   },
   "docs/README.md": {
-    "mtime": 1784336820.904041,
-    "ast_hash": "d0f33fb872b19610395603566c47ac37",
+    "mtime": 1784395831.0426052,
+    "ast_hash": "85dcd4d9c59c176f400fe59858fdef17",
     "semantic_hash": ""
   },
   "docs/TODO.md": {
-    "mtime": 1784339733.007056,
-    "ast_hash": "f1833b12cd5a67616eddc919de0a5a8d",
+    "mtime": 1784667460.275807,
+    "ast_hash": "6232a179577d226bc43f3f599bc545ac",
     "semantic_hash": ""
   },
   "docs/architecture/adrs/0001-roulette-config-jsonb.md": {
@@ -9050,8 +9050,8 @@
     "semantic_hash": ""
   },
   "docs/architecture/adrs/0005-frontend-modularization-state-management.md": {
-    "mtime": 1780172654.3404667,
-    "ast_hash": "13ab919367d78249258d45ec69176217",
+    "mtime": 1784395552.8475373,
+    "ast_hash": "816e996ad5e50cd8699be1aaa8b01bbe",
     "semantic_hash": ""
   },
   "docs/architecture/adrs/README.md": {
@@ -9070,8 +9070,8 @@
     "semantic_hash": ""
   },
   "docs/architecture/data-consistency-audit.md": {
-    "mtime": 1784331296.0134394,
-    "ast_hash": "57d56f9cd4a67e624d592caf92df91c1",
+    "mtime": 1784395204.2047393,
+    "ast_hash": "b1552d729c67bd330b20491e782ef28c",
     "semantic_hash": ""
   },
   "docs/architecture/diagrams/entities-detailed.md": {
@@ -9090,13 +9090,13 @@
     "semantic_hash": ""
   },
   "docs/architecture/frontend-refactoring-plan.md": {
-    "mtime": 1775790456.3174016,
-    "ast_hash": "2e15aa40774b2f8ae3e95e0847ba6f15",
+    "mtime": 1784395068.4190888,
+    "ast_hash": "6508a8fc0836d7aac9e3bf8b62361b9c",
     "semantic_hash": ""
   },
   "docs/architecture/infra/access.md": {
-    "mtime": 1776962214.5840018,
-    "ast_hash": "fe965045d3a70326fe5ea2c61f4d6b32",
+    "mtime": 1784395552.127063,
+    "ast_hash": "b6adc56c89726b9673e30c141a1013d6",
     "semantic_hash": ""
   },
   "docs/architecture/integracao-eventos.md": {
@@ -9105,13 +9105,13 @@
     "semantic_hash": ""
   },
   "docs/architecture/microservices.md": {
-    "mtime": 1784329131.1388946,
-    "ast_hash": "fbbe787494e52d5dda31f229b39d3628",
+    "mtime": 1784395067.680436,
+    "ast_hash": "f91eb9a75904bce62f6814a497c142bf",
     "semantic_hash": ""
   },
   "docs/architecture/permissions.md": {
-    "mtime": 1776962341.6772668,
-    "ast_hash": "4cfd834b6505705e2cc4baf536d6c592",
+    "mtime": 1784395552.2718184,
+    "ast_hash": "0444e7191d0bb33e14aaaaf2b25283d8",
     "semantic_hash": ""
   },
   "docs/architecture/plans/README.md": {
@@ -9155,8 +9155,8 @@
     "semantic_hash": ""
   },
   "docs/architecture/plans/multi-parties.md": {
-    "mtime": 1784331296.0211694,
-    "ast_hash": "89f1e124df70ebb0bc76a228c4bf5a2b",
+    "mtime": 1784395552.5579605,
+    "ast_hash": "ac89ba22224c9200bd9ef593d277c59c",
     "semantic_hash": ""
   },
   "docs/architecture/plans/portal_inconsistents.md": {
@@ -9180,18 +9180,18 @@
     "semantic_hash": ""
   },
   "docs/architecture/plans/rfc-frontend-refactor-toka.md": {
-    "mtime": 1780352376.3779643,
-    "ast_hash": "c0129cb5f8a1cfc9b5f630bdfd7e2253",
+    "mtime": 1784395552.993941,
+    "ast_hash": "e66065430d4648d73c93b90f0f723d9d",
     "semantic_hash": ""
   },
   "docs/architecture/plans/roleta_de_leads.md": {
-    "mtime": 1784332572.545753,
-    "ast_hash": "d84d41fe5c0bc5c9acf6ff7008126853",
+    "mtime": 1784395552.7023413,
+    "ast_hash": "ec8b65733252da3c5ea2820b0917bb63",
     "semantic_hash": ""
   },
   "docs/architecture/services/README.md": {
-    "mtime": 1784328960.6516194,
-    "ast_hash": "50d52c50f7c9c0645b3d4ce7d2a42f2b",
+    "mtime": 1784395067.8256063,
+    "ast_hash": "6e0670d345616643d22a8a109fa552bc",
     "semantic_hash": ""
   },
   "docs/architecture/services/gateway/README.md": {
@@ -9260,13 +9260,13 @@
     "semantic_hash": ""
   },
   "docs/architecture/storage.md": {
-    "mtime": 1780058153.0979693,
-    "ast_hash": "e390659ffc1612f1acf0d379d3d9d288",
+    "mtime": 1784395552.415093,
+    "ast_hash": "24931331fb1181985d3d4832a04ecc77",
     "semantic_hash": ""
   },
   "docs/architecture/system-overview.md": {
-    "mtime": 1784328984.1939588,
-    "ast_hash": "087dbffe4765e303e641c9b9a2ee7d2b",
+    "mtime": 1784395400.939462,
+    "ast_hash": "d56bc066f5c5ad9e3eeb9dbf4e5e94a6",
     "semantic_hash": ""
   },
   "docs/deployment/dockerfile-optimization.md": {
@@ -9275,8 +9275,8 @@
     "semantic_hash": ""
   },
   "docs/deployment/hostinger.md": {
-    "mtime": 1784350705.2645483,
-    "ast_hash": "20236f36591652e2a7fc6d9088176e1d",
+    "mtime": 1784667460.4194374,
+    "ast_hash": "ab5391f114a229bffe16cad50964f46b",
     "semantic_hash": ""
   },
   "docs/development/creating-microservices.md": {
@@ -9290,13 +9290,13 @@
     "semantic_hash": ""
   },
   "docs/development/testing.md": {
-    "mtime": 1784339764.913691,
-    "ast_hash": "32afa7ecff9046b03929f5e1e3c1a1c8",
+    "mtime": 1784395401.0750134,
+    "ast_hash": "909bcf18f270be84282086a862f3863e",
     "semantic_hash": ""
   },
   "docs/domain/documents-roadmap-deferred.md": {
-    "mtime": 1784331296.010985,
-    "ast_hash": "039fd3aa7accd1ce707718b4ec115eee",
+    "mtime": 1784395068.270218,
+    "ast_hash": "515dd2625f385b76fe114fd093fdf148",
     "semantic_hash": ""
   },
   "docs/domain/documents-status-mapping.md": {
@@ -9425,8 +9425,8 @@
     "semantic_hash": ""
   },
   "docs/features/imoveis/README.md": {
-    "mtime": 1779108830.3232152,
-    "ast_hash": "dec9b5a6cb01883a50440cc0de54cd9d",
+    "mtime": 1784395068.1204853,
+    "ast_hash": "1e7697f91cfc1444186e3d882ed4655d",
     "semantic_hash": ""
   },
   "docs/features/locacao/README.md": {
@@ -9475,8 +9475,8 @@
     "semantic_hash": ""
   },
   "docs/operations/access-production.md": {
-    "mtime": 1776962191.5110497,
-    "ast_hash": "3eeee077ec04be1c377e819f373cb614",
+    "mtime": 1784395293.910627,
+    "ast_hash": "b7fc8a3e64efa0dd40258b6cc0821113",
     "semantic_hash": ""
   },
   "docs/operations/dr.md": {
@@ -9545,8 +9545,8 @@
     "semantic_hash": ""
   },
   "docs/product/features/README.md": {
-    "mtime": 1784329006.5382872,
-    "ast_hash": "2f3c28cb024544f337cee4b813af856d",
+    "mtime": 1784395067.9742749,
+    "ast_hash": "defe83d8eb7b8c3f5648074dd97cc94b",
     "semantic_hash": ""
   },
   "docs/product/features/round-robin.md": {
@@ -9580,13 +9580,13 @@
     "semantic_hash": ""
   },
   "docs/supabase/migration.md": {
-    "mtime": 1780058293.9341295,
-    "ast_hash": "7fe4ed25da4fc9e0495b1785c27bed8a",
+    "mtime": 1784667460.6423194,
+    "ast_hash": "2244933f7fbf8312b0fe30924ae83cf9",
     "semantic_hash": ""
   },
   "docs/supabase/status.md": {
-    "mtime": 1780058286.0675771,
-    "ast_hash": "376896e23700cbeaf8a8cd3e105beefb",
+    "mtime": 1784474653.9929268,
+    "ast_hash": "68c661cc461992f815a7c7ee104419cc",
     "semantic_hash": ""
   },
   "docs/supabase/storage_buckets.md": {
@@ -9615,7 +9615,7 @@
     "semantic_hash": ""
   },
   "supabase/migrations/.no-rls-allowlist.txt": {
-    "mtime": 1784387380.6126218,
+    "mtime": 1784474653.9940643,
     "ast_hash": "437dd3c1351db25861b908ce2c31d1e7",
     "semantic_hash": ""
   },
@@ -9870,13 +9870,13 @@
     "semantic_hash": ""
   },
   "scripts/deployment/release.sh": {
-    "mtime": 1784350570.6699584,
-    "ast_hash": "93a91eca58d3f770c8d2ae8992ab829b",
+    "mtime": 1784664979.5677707,
+    "ast_hash": "494d8b7c94f13227adb667b851f03b9e",
     "semantic_hash": ""
   },
   "scripts/deployment/release_test.sh": {
-    "mtime": 1784350717.3890526,
-    "ast_hash": "30e4964d148bab3133cc93279b65a2df",
+    "mtime": 1784664990.3422408,
+    "ast_hash": "9dbd078eb92dd97a11089315ea729dfe",
     "semantic_hash": ""
   },
   "scripts/deployment/smoke-production.sh": {
@@ -9930,8 +9930,8 @@
     "semantic_hash": ""
   },
   "docs/operations/runbooks/deploy-rollback.md": {
-    "mtime": 1784350705.2655692,
-    "ast_hash": "dab1b8a792dc23f624fabc2ef1af3aa3",
+    "mtime": 1784665252.493482,
+    "ast_hash": "d2cbda8f24ce0cfb9c1c154f3a9b9e9e",
     "semantic_hash": ""
   },
   "pkg/clients/provider_circuit_breaker.go": {
@@ -9965,13 +9965,13 @@
     "semantic_hash": ""
   },
   "scripts/deployment/deploy-environment.sh": {
-    "mtime": 1784350619.7883697,
-    "ast_hash": "0775cdd54fe09bdebeb9e826686a6fb3",
+    "mtime": 1784667964.3778548,
+    "ast_hash": "d1c2c3ae3a52a5d0c5f56a58c36eecf1",
     "semantic_hash": ""
   },
   "scripts/deployment/deploy-hostinger.sh": {
-    "mtime": 1784353167.733033,
-    "ast_hash": "2e7ce0d4c291372dca9e3cb10c02bc10",
+    "mtime": 1784664800.098484,
+    "ast_hash": "a4c6978d272abcf282ad1743585d766e",
     "semantic_hash": ""
   },
   "scripts/docs/check-docs.mjs": {
@@ -10295,12 +10295,12 @@
     "semantic_hash": ""
   },
   "toka/src/shared/pages/Messages/ConversationThread.tsx": {
-    "mtime": 1784340098.683194,
+    "mtime": 1784417346.551743,
     "ast_hash": "0b8546fe0ae70cb7afe0f7dc4409cc4a",
     "semantic_hash": ""
   },
   "toka/src/shared/pages/Messages/StatusPanels.tsx": {
-    "mtime": 1784340013.8035781,
+    "mtime": 1784474653.996193,
     "ast_hash": "173009b91b420666e76f192a572f1d92",
     "semantic_hash": ""
   },
@@ -10370,8 +10370,8 @@
     "semantic_hash": ""
   },
   "docs/architecture/generated/routes-events.md": {
-    "mtime": 1784332755.124739,
-    "ast_hash": "f36706d6a24cfbf8801521831c6541e8",
+    "mtime": 1784395200.4046426,
+    "ast_hash": "4d285852d2f2b8ae852ab568ff48aa0f",
     "semantic_hash": ""
   },
   "docs/operations/evidence/dr-drill-2026-Q3-local.md": {
@@ -10449,14 +10449,44 @@
     "ast_hash": "2262182621ece07578315e4b7c0b13af",
     "semantic_hash": ""
   },
-  "graphify-out/memory/query_20260718_161742_e_o_deploy_na_vps_t\u00e1_atualizado__n\u00e3o_consigo_fazer.md": {
-    "mtime": 1784391462.924983,
-    "ast_hash": "4c9bb83658bbd11ab38c9fe0691944ca",
+  "scripts/deployment/migration-gate.sh": {
+    "mtime": 1784667964.2303197,
+    "ast_hash": "5bc02f01a80de8f5e8c506ad04218af6",
     "semantic_hash": ""
   },
-  "graphify-out/memory/query_20260718_163832_contas_com_im\u00f3veis_antigos_mostram_cannot_read_pro.md": {
-    "mtime": 1784392712.7893333,
-    "ast_hash": "9d0f5a0df14ed90b64a7f37eeb8878d4",
+  "scripts/deployment/migration-gate_test.sh": {
+    "mtime": 1784667772.065144,
+    "ast_hash": "2f19269724750ad63aa625fec49bb8a7",
+    "semantic_hash": ""
+  },
+  "supabase/README.md": {
+    "mtime": 1784667460.8082573,
+    "ast_hash": "c05e16cfa70ececa02ce427850fe3897",
+    "semantic_hash": ""
+  },
+  "scripts/deployment/deploy-environment_test.sh": {
+    "mtime": 1784667772.2049134,
+    "ast_hash": "0fd44f2cee9cf81c401a16bad62a0390",
+    "semantic_hash": ""
+  },
+  "scripts/deployment/deploy-hostinger_test.sh": {
+    "mtime": 1784667089.9565313,
+    "ast_hash": "5b8e620dc151694d97256169046fd334",
+    "semantic_hash": ""
+  },
+  "scripts/deployment/supabase-cli/package.json": {
+    "mtime": 1784667309.4065948,
+    "ast_hash": "e9f2a207fa2e966499340c9ae4b28deb",
+    "semantic_hash": ""
+  },
+  "supabase/migrations/20260721190000_deployment_migration_checksums.sql": {
+    "mtime": 1784660627.5713506,
+    "ast_hash": "0915f8d95dd06c79a7be9311c012d4bd",
+    "semantic_hash": ""
+  },
+  "graphify-out/memory/query_20260721_184201_continue_o_todo.md": {
+    "mtime": 1784659321.051055,
+    "ast_hash": "b5045e3baf4db383c21cb529b6fb1dae",
     "semantic_hash": ""
   }
 }

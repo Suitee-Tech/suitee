@@ -1,0 +1,8 @@
+{
+  "name": "suitee-supabase-cli-runtime",
+  "version": "1.0.0",
+  "private": true,
+  "dependencies": {
+    "supabase": "2.107.0"
+  }
+}

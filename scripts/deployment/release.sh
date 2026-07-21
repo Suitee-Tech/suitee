@@ -1,26 +1,41 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+umask 077
+
 # Gerencia releases imutaveis do Compose na VPS.
 #
 # Uso:
 #   GITHUB_REPOSITORY=org/repo ./scripts/deployment/release.sh deploy <sha>
 #   DEPLOY_IMAGE_MODE=local ... # imagens ja construidas na propria VPS
+#   GITHUB_REPOSITORY=org/repo ./scripts/deployment/release.sh preflight-deploy <sha>
 #   GITHUB_REPOSITORY=org/repo ./scripts/deployment/release.sh promote <sha>
+#   GITHUB_REPOSITORY=org/repo ./scripts/deployment/release.sh confirm-promote <sha>
 #   GITHUB_REPOSITORY=org/repo ./scripts/deployment/release.sh rollback [sha]
 #   ./scripts/deployment/release.sh status
 
 COMPOSE_FILE="${COMPOSE_FILE:-docker-compose.prod.yml}"
+COMPOSE_ENV_FILE="${COMPOSE_ENV_FILE:-}"
+COMPOSE_ENV_SOURCE_FILE="${COMPOSE_ENV_SOURCE_FILE:-}"
 COMPOSE_PROJECT_DIRECTORY="${COMPOSE_PROJECT_DIRECTORY:-$(pwd -P)}"
 DEPLOY_STATE_DIR="${DEPLOY_STATE_DIR:-.deploy}"
 DEPLOY_HEALTH_TIMEOUT_SECONDS="${DEPLOY_HEALTH_TIMEOUT_SECONDS:-300}"
 DEPLOY_HEALTH_INTERVAL_SECONDS="${DEPLOY_HEALTH_INTERVAL_SECONDS:-5}"
 DEPLOY_IMAGE_MODE="${DEPLOY_IMAGE_MODE:-registry}"
+DEPLOY_ENV="${DEPLOY_ENV:-}"
+MIGRATION_VERIFIED_FILE="${MIGRATION_VERIFIED_FILE:-}"
+MIGRATION_DB_LOCK_OWNER_FILE="${MIGRATION_DB_LOCK_OWNER_FILE:-}"
+MIGRATION_DB_LOCK_OWNER_PID="${MIGRATION_DB_LOCK_OWNER_PID:-}"
+MIGRATION_DB_LOCK_RELEASED_FILE="${MIGRATION_DB_LOCK_RELEASED_FILE:-}"
+MIGRATION_RUN_ID="${MIGRATION_RUN_ID:-}"
+DEPLOY_LOCK_OWNER_FILE="${DEPLOY_LOCK_OWNER_FILE:-}"
+DEPLOY_LOCK_OWNER_PID="${DEPLOY_LOCK_OWNER_PID:-}"
 
 CURRENT_FILE="$DEPLOY_STATE_DIR/current-sha"
 PREVIOUS_FILE="$DEPLOY_STATE_DIR/previous-sha"
 PENDING_FILE="$DEPLOY_STATE_DIR/pending-sha"
 PENDING_PREVIOUS_FILE="$DEPLOY_STATE_DIR/pending-previous-sha"
+PROMOTING_FILE="$DEPLOY_STATE_DIR/promoting-sha"
 
 log() {
   printf '[release] %s\n' "$*"
@@ -33,14 +48,74 @@ die() {
 
 validate_tag() {
   local tag="${1:-}"
-  [[ "$tag" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]{6,127}$ ]] || \
-    die "tag de imagem invalida: use uma SHA ou Docker tag entre 7 e 128 caracteres"
+  [[ "$tag" =~ ^([0-9a-f]{40}|[0-9a-f]{64})$ ]] || \
+    die "tag de release invalida: use a SHA completa do Git (40 ou 64 hex)"
 }
 
 validate_repository() {
   local repository="${1:-}"
   [[ "$repository" =~ ^[a-z0-9_.-]+/[a-z0-9_.-]+$ ]] || \
     die "GITHUB_REPOSITORY invalido; esperado owner/repository em minusculas"
+}
+
+absolute_readable_file() {
+  local candidate="${1:-}"
+  local label="$2"
+  local directory file_name
+
+  [[ -n "$candidate" ]] || die "$label e obrigatorio"
+  [[ "$candidate" != *$'\n'* && "$candidate" != *$'\r'* ]] || \
+    die "$label contem quebra de linha"
+  if [[ "$candidate" != /* ]]; then
+    candidate="$(pwd -P)/$candidate"
+  fi
+  [[ -f "$candidate" && -r "$candidate" ]] || \
+    die "$label ausente ou ilegivel: $candidate"
+  directory="$(cd "$(dirname "$candidate")" && pwd -P)"
+  file_name="$(basename "$candidate")"
+  candidate="$directory/$file_name"
+  [[ -f "$candidate" && -r "$candidate" ]] || \
+    die "$label ausente ou ilegivel: $candidate"
+  printf '%s' "$candidate"
+}
+
+require_migration_evidence() {
+  local tag="$1"
+  local verified_release digest apply_file
+
+  [[ -n "$MIGRATION_VERIFIED_FILE" && -s "$MIGRATION_VERIFIED_FILE" ]] || \
+    die "promocao exige MIGRATION_VERIFIED_FILE produzido pelo gate de migrations"
+  verified_release="$(basename "$(dirname "$MIGRATION_VERIFIED_FILE")")"
+  [[ "$verified_release" == "$tag" ]] || \
+    die "evidencia de migration pertence a $verified_release, nao a $tag"
+  digest="$(tr -d '\r\n[:space:]' < "$MIGRATION_VERIFIED_FILE")"
+  [[ "$digest" =~ ^[0-9a-f]{64}$ ]] || die "verified.sha256 de migrations invalido"
+  apply_file="$(dirname "$MIGRATION_VERIFIED_FILE")/apply.sha256"
+  [[ -s "$apply_file" ]] || die "apply.sha256 de migrations ausente"
+  cmp -s "$MIGRATION_VERIFIED_FILE" "$apply_file" || \
+    die "verified.sha256 nao corresponde ao apply de migrations"
+}
+
+require_live_migration_lock() {
+  [[ "$MIGRATION_DB_LOCK_OWNER_PID" =~ ^[1-9][0-9]*$ ]] || \
+    die "promocao exige PID valido do advisory lock de migrations"
+  [[ -s "$MIGRATION_DB_LOCK_OWNER_FILE" ]] || \
+    die "promocao exige owner do advisory lock de migrations"
+  grep -Fxq "pid=$MIGRATION_DB_LOCK_OWNER_PID" "$MIGRATION_DB_LOCK_OWNER_FILE" || \
+    die "owner do advisory lock nao corresponde ao processo esperado"
+  kill -0 "$MIGRATION_DB_LOCK_OWNER_PID" 2>/dev/null || \
+    die "processo do advisory lock nao esta ativo"
+}
+
+require_deploy_lock() {
+  [[ "$DEPLOY_LOCK_OWNER_PID" =~ ^[1-9][0-9]*$ ]] || \
+    die "operacao mutavel exige DEPLOY_LOCK_OWNER_PID"
+  [[ -s "$DEPLOY_LOCK_OWNER_FILE" ]] || \
+    die "operacao mutavel exige owner do deploy.lock"
+  grep -Fxq "pid=$DEPLOY_LOCK_OWNER_PID" "$DEPLOY_LOCK_OWNER_FILE" || \
+    die "owner do deploy.lock nao corresponde ao processo esperado"
+  kill -0 "$DEPLOY_LOCK_OWNER_PID" 2>/dev/null || \
+    die "processo dono do deploy.lock nao esta ativo"
 }
 
 read_state() {
@@ -64,14 +139,20 @@ write_state() {
 }
 
 clear_pending() {
-  rm -f "$PENDING_FILE" "$PENDING_PREVIOUS_FILE"
+  rm -f "$PENDING_FILE" "$PENDING_PREVIOUS_FILE" "$PROMOTING_FILE"
 }
 
 compose() {
-  IMAGE_TAG="$ACTIVE_TAG" \
+  IMAGE_TAG="$ACTIVE_IMAGE_TAG" \
     GITHUB_REPOSITORY="$GITHUB_REPOSITORY" \
-    docker compose --project-directory "$COMPOSE_PROJECT_DIRECTORY" \
+    docker compose --env-file "$ACTIVE_COMPOSE_ENV_FILE" \
+      --project-directory "$COMPOSE_PROJECT_DIRECTORY" \
       -f "$ACTIVE_COMPOSE_FILE" "$@"
+}
+
+release_local_image_manifest() {
+  local tag="$1"
+  printf '%s/releases/%s/local-images.tsv' "$DEPLOY_STATE_DIR" "$tag"
 }
 
 release_compose_file() {
@@ -79,16 +160,215 @@ release_compose_file() {
   printf '%s/releases/%s/docker-compose.prod.yml' "$DEPLOY_STATE_DIR" "$tag"
 }
 
+release_compose_env_metadata_file() {
+  local tag="$1"
+  printf '%s/releases/%s/compose-env-file.path' "$DEPLOY_STATE_DIR" "$tag"
+}
+
 snapshot_compose() {
   local tag="$1"
-  local snapshot
+  local snapshot snapshot_tmp
 
   snapshot="$(release_compose_file "$tag")"
   mkdir -p "$(dirname "$snapshot")"
   chmod 700 "$DEPLOY_STATE_DIR/releases" "$(dirname "$snapshot")"
-  cp "$COMPOSE_FILE" "$snapshot"
-  chmod 600 "$snapshot"
+  if [[ -f "$snapshot" ]]; then
+    cmp -s "$COMPOSE_FILE" "$snapshot" || \
+      die "snapshot de Compose write-once diverge para a release $tag"
+    log "Compose write-once da release ja existia em $snapshot"
+    return 0
+  fi
+  snapshot_tmp="$(mktemp "$(dirname "$snapshot")/.compose.XXXXXX")"
+  cp "$COMPOSE_FILE" "$snapshot_tmp"
+  chmod 600 "$snapshot_tmp"
+  mv -f "$snapshot_tmp" "$snapshot"
   log "Compose da release preservado em $snapshot"
+}
+
+snapshot_compose_env_path() {
+  local tag="$1"
+  local stable_env_file="$2"
+  local metadata_file
+
+  [[ "$stable_env_file" == /* ]] || \
+    die "caminho estavel do env deve ser absoluto: $stable_env_file"
+  metadata_file="$(release_compose_env_metadata_file "$tag")"
+  if [[ -s "$metadata_file" ]]; then
+    [[ "$(read_state "$metadata_file")" == "$stable_env_file" ]] || \
+      die "metadata write-once do env diverge para a release $tag"
+    log "Referencia write-once do env ja existia em $metadata_file"
+    return 0
+  fi
+  write_state "$metadata_file" "$stable_env_file"
+  log "Referencia do env administrado preservada em $metadata_file"
+}
+
+release_compose_env_file() {
+  local tag="$1"
+  local metadata_file saved_path
+
+  metadata_file="$(release_compose_env_metadata_file "$tag")"
+  [[ -s "$metadata_file" ]] || \
+    die "metadata do env ausente para a release $tag: $metadata_file"
+  saved_path="$(read_state "$metadata_file")"
+  [[ "$saved_path" == /* ]] || \
+    die "metadata do env da release $tag nao contem caminho absoluto"
+  absolute_readable_file "$saved_path" "env administrado da release $tag"
+}
+
+activate_release_context() {
+  local tag="$1"
+  local compose_env_file="$2"
+
+  ACTIVE_TAG="$tag"
+  if [[ "$DEPLOY_IMAGE_MODE" == local ]]; then
+    [[ "$DEPLOY_ENV" == beta || "$DEPLOY_ENV" == prod ]] || \
+      die "modo local exige DEPLOY_ENV beta ou prod"
+    ACTIVE_IMAGE_TAG="${tag}-${DEPLOY_ENV}"
+  else
+    ACTIVE_IMAGE_TAG="$tag"
+  fi
+  ACTIVE_COMPOSE_FILE="$(release_compose_file "$tag")"
+  [[ -f "$ACTIVE_COMPOSE_FILE" ]] || \
+    die "snapshot de Compose ausente para a release $tag: $ACTIVE_COMPOSE_FILE"
+  ACTIVE_COMPOSE_ENV_FILE="$(absolute_readable_file "$compose_env_file" "COMPOSE_ENV_FILE da release $tag")"
+  export ACTIVE_TAG ACTIVE_IMAGE_TAG ACTIVE_COMPOSE_FILE ACTIVE_COMPOSE_ENV_FILE
+}
+
+bootstrap_current_local_image_manifest() {
+  local tag="$1"
+  local stable_env_file="$2"
+  local manifest manifest_tmp service image cid running health image_id extra duplicate count
+
+  manifest="$(release_local_image_manifest "$tag")"
+  [[ ! -e "$manifest" ]] || die "manifesto local legado invalido para $tag: $manifest"
+  activate_release_context "$tag" "$stable_env_file"
+  compose config --quiet
+  manifest_tmp="$(mktemp "$(dirname "$manifest")/.local-images-bootstrap.XXXXXX")"
+  count=0
+  while IFS= read -r service; do
+    [[ -n "$service" ]] || continue
+    image="$(compose config --images "$service")"
+    if [[ "$image" == "ghcr.io/${GITHUB_REPOSITORY}/"* ]]; then
+      [[ "$image" == *":${ACTIVE_IMAGE_TAG}" ]] || \
+        die "imagem legada de $service nao pode ser isolada como ${ACTIVE_IMAGE_TAG}"
+    fi
+    cid="$(compose ps -q "$service" 2>/dev/null || true)"
+    [[ -n "$cid" && "$cid" != *$'\n'* ]] || \
+      die "bootstrap legado exige exatamente um container para $service"
+    running="$(docker inspect --format '{{.State.Running}}' "$cid" 2>/dev/null || true)"
+    health="$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "$cid" 2>/dev/null || true)"
+    [[ "$running" == true && ( "$health" == healthy || "$health" == none ) ]] || \
+      die "bootstrap legado exige $service running/healthy"
+    image_id="$(docker inspect --format '{{.Image}}' "$cid" 2>/dev/null || true)"
+    [[ "$image_id" =~ ^sha256:[0-9a-f]{64}$ ]] || \
+      die "container legado de $service nao possui image ID valido"
+    [[ "$(docker image inspect --format '{{.Id}}' "$image_id" 2>/dev/null || true)" == "$image_id" ]] || \
+      die "image ID legado de $service nao esta disponivel localmente"
+    printf '%s\t%s\t%s\n' "$service" "$image" "$image_id" >> "$manifest_tmp"
+    (( count += 1 ))
+  done < <(compose config --services)
+  (( count > 0 )) || die "nenhuma imagem encontrada para bootstrap legado"
+  duplicate="$(cut -f1 "$manifest_tmp" | sort | uniq -d | head -n 1)"
+  [[ -z "$duplicate" ]] || die "servico duplicado no bootstrap local: $duplicate"
+  duplicate="$(awk -F '\t' 'seen[$2] && seen[$2] != $3 { print $2; exit } { seen[$2] = $3 }' "$manifest_tmp")"
+  [[ -z "$duplicate" ]] || \
+    die "referencia duplicada aponta para IDs diferentes no bootstrap: $duplicate"
+  while IFS=$'\t' read -r service image image_id extra; do
+    [[ -z "${extra:-}" ]] || die "linha invalida no bootstrap local"
+    docker image tag "$image_id" "$image"
+    [[ "$(docker image inspect --format '{{.Id}}' "$image")" == "$image_id" ]] || \
+      die "nao foi possivel congelar a imagem legada de $service"
+  done < "$manifest_tmp"
+  chmod 600 "$manifest_tmp"
+  mv "$manifest_tmp" "$manifest"
+  log "manifesto local legado congelado a partir de $count containers running/healthy"
+}
+
+backfill_current_release_context() {
+  local tag="$1"
+  local stable_env_file="$2"
+  local snapshot metadata_file
+
+  snapshot="$(release_compose_file "$tag")"
+  metadata_file="$(release_compose_env_metadata_file "$tag")"
+  [[ -f "$snapshot" ]] || \
+    die "release atual $tag nao possui snapshot Compose proprio; rollback seguro indisponivel"
+  if [[ ! -s "$metadata_file" ]]; then
+    snapshot_compose_env_path "$tag" "$stable_env_file"
+    log "metadata legada do env preenchida para a release atual $tag"
+  else
+    release_compose_env_file "$tag" >/dev/null
+  fi
+  if [[ "$DEPLOY_IMAGE_MODE" == local && ! -s "$(release_local_image_manifest "$tag")" ]]; then
+    bootstrap_current_local_image_manifest "$tag" "$stable_env_file"
+  fi
+}
+
+prepare_local_release_images() {
+  local manifest service image image_id extra inspected_id expected_image duplicate count expected_count
+  manifest="$(release_local_image_manifest "$ACTIVE_TAG")"
+  [[ "$DEPLOY_ENV" == beta || "$DEPLOY_ENV" == prod ]] || \
+    die "modo local exige DEPLOY_ENV beta ou prod"
+  [[ -s "$manifest" ]] || \
+    die "manifesto local de imagens ausente para $ACTIVE_TAG: $manifest"
+
+  duplicate="$(cut -f1 "$manifest" | sort | uniq -d | head -n 1)"
+  [[ -z "$duplicate" ]] || die "servico duplicado no manifesto local: $duplicate"
+  duplicate="$(awk -F '\t' 'seen[$2] && seen[$2] != $3 { print $2; exit } { seen[$2] = $3 }' "$manifest")"
+  [[ -z "$duplicate" ]] || \
+    die "referencia duplicada aponta para IDs diferentes no manifesto: $duplicate"
+  count=0
+  while IFS=$'\t' read -r service image image_id extra; do
+    [[ "$service" =~ ^[a-z0-9][a-z0-9_-]*$ && -n "$image" && "$image" != *$'\n'* && \
+       "$image_id" =~ ^sha256:[0-9a-f]{64}$ && -z "${extra:-}" ]] || \
+      die "linha invalida no manifesto local de imagens da release $ACTIVE_TAG"
+    if [[ "$image" == "ghcr.io/${GITHUB_REPOSITORY}/"* ]]; then
+      [[ "$image" == *":${ACTIVE_IMAGE_TAG}" ]] || \
+        die "imagem propria de $service nao usa a tag isolada ${ACTIVE_IMAGE_TAG}"
+    fi
+    inspected_id="$(docker image inspect --format '{{.Id}}' "$image_id" 2>/dev/null || true)"
+    [[ "$inspected_id" == "$image_id" ]] || \
+      die "imagem local $image_id de $service nao esta disponivel para rollback/deploy"
+    docker image tag "$image_id" "$image"
+    [[ "$(docker image inspect --format '{{.Id}}' "$image")" == "$image_id" ]] || \
+      die "nao foi possivel restaurar a tag local registrada de $service"
+    (( count += 1 ))
+  done < "$manifest"
+
+  expected_count=0
+  while IFS= read -r service; do
+    [[ -n "$service" ]] || continue
+    expected_image="$(compose config --images "$service")"
+    if [[ "$expected_image" == "ghcr.io/${GITHUB_REPOSITORY}/"* ]]; then
+      [[ "$expected_image" == *":${ACTIVE_IMAGE_TAG}" ]] || \
+        die "servico $service nao usa a tag local isolada ${ACTIVE_IMAGE_TAG}: $expected_image"
+    fi
+    image="$(awk -F '\t' -v wanted="$service" '$1 == wanted { print $2 }' "$manifest")"
+    [[ "$image" == "$expected_image" ]] || \
+      die "manifesto local nao cobre a imagem exata de $service"
+    (( expected_count += 1 ))
+  done < <(compose config --services)
+  (( count > 0 && count == expected_count )) || \
+    die "manifesto local nao cobre exatamente todos os servicos do Compose"
+  log "manifesto local validado: $count imagens por digest para $ACTIVE_TAG"
+}
+
+verify_running_release_images() {
+  local manifest service image image_id extra cid running_image_id
+
+  [[ "$DEPLOY_IMAGE_MODE" == local ]] || return 0
+  manifest="$(release_local_image_manifest "$ACTIVE_TAG")"
+  while IFS=$'\t' read -r service image image_id extra; do
+    [[ -z "${extra:-}" ]] || die "linha invalida no manifesto local durante verificacao da stack"
+    cid="$(compose ps -q "$service" 2>/dev/null || true)"
+    [[ -n "$cid" && "$cid" != *$'\n'* ]] || \
+      die "stack ativa nao possui exatamente um container para $service"
+    running_image_id="$(docker inspect --format '{{.Image}}' "$cid" 2>/dev/null || true)"
+    [[ "$running_image_id" == "$image_id" ]] || \
+      die "container ativo de $service usa $running_image_id, esperado $image_id"
+  done < "$manifest"
+  log "containers ativos correspondem aos image IDs do manifesto"
 }
 
 pull_release_images() {
@@ -117,7 +397,7 @@ prepare_release_images() {
       pull_release_images
       ;;
     local)
-      log "modo local: usando imagens construidas nesta VPS para a tag $ACTIVE_TAG"
+      prepare_local_release_images
       ;;
     *)
       die "DEPLOY_IMAGE_MODE invalido: use registry ou local"
@@ -181,24 +461,13 @@ wait_for_stack() {
 
 apply_release() {
   local tag="$1"
-  local snapshot
+  local compose_env_file="$2"
   local release_started_at
   local recent_logs
-  ACTIVE_TAG="$tag"
-  export ACTIVE_TAG
-
   validate_tag "$tag"
   validate_repository "${GITHUB_REPOSITORY:-}"
   [[ -f "$COMPOSE_FILE" ]] || die "compose nao encontrado: $COMPOSE_FILE"
-
-  snapshot="$(release_compose_file "$tag")"
-  if [[ -f "$snapshot" ]]; then
-    ACTIVE_COMPOSE_FILE="$snapshot"
-  else
-    ACTIVE_COMPOSE_FILE="$COMPOSE_FILE"
-    log "snapshot de Compose ausente para $tag; usando $COMPOSE_FILE"
-  fi
-  export ACTIVE_COMPOSE_FILE
+  activate_release_context "$tag" "$compose_env_file"
   release_started_at="$(date -u '+%Y-%m-%dT%H:%M:%SZ')"
 
   log "validando Compose para a tag $tag ($ACTIVE_COMPOSE_FILE)"
@@ -207,8 +476,9 @@ apply_release() {
   prepare_release_images
 
   log "aplicando release $tag"
-  compose up -d --remove-orphans
+  compose up -d --remove-orphans --no-build
   wait_for_stack
+  verify_running_release_images
 
   if ! recent_logs="$(compose logs --since "$release_started_at" 2>&1)"; then
     dump_diagnostics
@@ -220,19 +490,58 @@ apply_release() {
   fi
 }
 
-deploy_release() {
+preflight_deploy_release() {
   local target="$1"
-  local current existing_pending
+  local current existing_pending existing_promoting current_env_file stable_env_file
 
   validate_tag "$target"
+  validate_repository "${GITHUB_REPOSITORY:-}"
   [[ -f "$COMPOSE_FILE" ]] || die "compose nao encontrado: $COMPOSE_FILE"
+  current_env_file="$(absolute_readable_file "$COMPOSE_ENV_FILE" "COMPOSE_ENV_FILE")"
+  stable_env_file="$(absolute_readable_file "$COMPOSE_ENV_SOURCE_FILE" "COMPOSE_ENV_SOURCE_FILE")"
   existing_pending="$(read_state "$PENDING_FILE")"
-  [[ -z "$existing_pending" ]] || \
-    die "release pendente $existing_pending; promova ou reverta antes de iniciar outro deploy"
-  snapshot_compose "$target"
+  existing_promoting="$(read_state "$PROMOTING_FILE")"
+  [[ -z "$existing_pending" && -z "$existing_promoting" ]] || \
+    die "release pendente/promovendo existente; conclua ou reverta antes de novo deploy"
+
   current="$(read_state "$CURRENT_FILE")"
   if [[ -n "$current" ]]; then
     validate_tag "$current"
+    backfill_current_release_context "$current" "$stable_env_file"
+    activate_release_context "$current" "$stable_env_file"
+    compose config --quiet
+    prepare_release_images
+    log "rollback da release atual $current validado antes de migrations"
+  fi
+
+  snapshot_compose "$target"
+  snapshot_compose_env_path "$target" "$stable_env_file"
+  activate_release_context "$target" "$current_env_file"
+  compose config --quiet
+  prepare_release_images
+  log "contexto da release $target validado antes de migrations"
+}
+
+deploy_release() {
+  local target="$1"
+  local current existing_pending existing_promoting current_env_file stable_env_file
+
+  validate_tag "$target"
+  [[ -f "$COMPOSE_FILE" ]] || die "compose nao encontrado: $COMPOSE_FILE"
+  current_env_file="$(absolute_readable_file "$COMPOSE_ENV_FILE" "COMPOSE_ENV_FILE")"
+  stable_env_file="$(absolute_readable_file "$COMPOSE_ENV_SOURCE_FILE" "COMPOSE_ENV_SOURCE_FILE")"
+  existing_pending="$(read_state "$PENDING_FILE")"
+  existing_promoting="$(read_state "$PROMOTING_FILE")"
+  [[ -z "$existing_pending" && -z "$existing_promoting" ]] || \
+    die "release pendente/promovendo existente; conclua ou reverta antes de iniciar outro deploy"
+  current="$(read_state "$CURRENT_FILE")"
+  if [[ -n "$current" ]]; then
+    validate_tag "$current"
+    backfill_current_release_context "$current" "$stable_env_file"
+  fi
+  snapshot_compose "$target"
+  snapshot_compose_env_path "$target" "$stable_env_file"
+  if [[ -n "$current" ]]; then
     write_state "$PENDING_PREVIOUS_FILE" "$current"
     log "ultima release verificada: $current"
   else
@@ -241,19 +550,65 @@ deploy_release() {
   fi
 
   write_state "$PENDING_FILE" "$target"
-  apply_release "$target"
+  apply_release "$target" "$current_env_file"
   log "release $target aplicada e pendente de smoke/promocao"
 }
 
 promote_release() {
   local target="$1"
-  local pending previous current
+  local pending promoting
 
   validate_tag "$target"
+  require_migration_evidence "$target"
+  require_live_migration_lock
   pending="$(read_state "$PENDING_FILE")"
   [[ "$pending" == "$target" ]] || \
     die "release pendente '${pending:-nenhuma}' nao corresponde a $target"
 
+  promoting="$(read_state "$PROMOTING_FILE")"
+  [[ -z "$promoting" || "$promoting" == "$target" ]] || \
+    die "outra release ja esta em promocao: $promoting"
+  write_state "$PROMOTING_FILE" "$target"
+  log "release $target preparada para promocao; aguardando liberacao controlada do advisory lock"
+}
+
+confirm_promote_release() {
+  local target="$1"
+  local pending promoting previous current released_release released_container request_file
+
+  validate_tag "$target"
+  require_migration_evidence "$target"
+  [[ "$MIGRATION_RUN_ID" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]{6,127}$ ]] || \
+    die "confirmacao exige MIGRATION_RUN_ID valido"
+  [[ "$MIGRATION_DB_LOCK_OWNER_PID" =~ ^[1-9][0-9]*$ ]] || \
+    die "confirmacao exige PID do holder liberado"
+  [[ -s "$MIGRATION_DB_LOCK_RELEASED_FILE" ]] || \
+    die "confirmacao exige ack de liberacao controlada do advisory lock"
+  released_release="$(basename "$(dirname "$MIGRATION_DB_LOCK_RELEASED_FILE")")"
+  [[ "$released_release" == "$target" ]] || \
+    die "ack do advisory lock pertence a $released_release, nao a $target"
+  grep -Fxq "pid=$MIGRATION_DB_LOCK_OWNER_PID" "$MIGRATION_DB_LOCK_RELEASED_FILE" || \
+    die "ack do advisory lock possui PID inesperado"
+  grep -Fxq "run=$MIGRATION_RUN_ID" "$MIGRATION_DB_LOCK_RELEASED_FILE" || \
+    die "ack do advisory lock pertence a outra execucao"
+  grep -Fxq "release=$target" "$MIGRATION_DB_LOCK_RELEASED_FILE" || \
+    die "ack do advisory lock pertence a outra release"
+  released_container="$(sed -n 's/^container=//p' "$MIGRATION_DB_LOCK_RELEASED_FILE")"
+  [[ "$released_container" =~ ^[0-9a-f]{64}$ && \
+     "$(wc -l < "$MIGRATION_DB_LOCK_RELEASED_FILE" | tr -d ' ')" == 4 ]] || \
+    die "ack do advisory lock possui formato invalido"
+  request_file="$(dirname "$MIGRATION_DB_LOCK_RELEASED_FILE")/db-lock.release-request"
+  [[ -s "$request_file" ]] && cmp -s "$request_file" "$MIGRATION_DB_LOCK_RELEASED_FILE" || \
+    die "ack do advisory lock nao corresponde ao pedido de liberacao"
+  [[ ! -e "$MIGRATION_DB_LOCK_OWNER_FILE" ]] || \
+    die "owner do advisory lock ainda existe apos o ack"
+  ! kill -0 "$MIGRATION_DB_LOCK_OWNER_PID" 2>/dev/null || \
+    die "holder do advisory lock ainda esta ativo apos o ack"
+
+  pending="$(read_state "$PENDING_FILE")"
+  promoting="$(read_state "$PROMOTING_FILE")"
+  [[ "$pending" == "$target" && "$promoting" == "$target" ]] || \
+    die "estado pending/promoting nao corresponde a $target"
   previous="$(read_state "$PENDING_PREVIOUS_FILE")"
   current="$(read_state "$CURRENT_FILE")"
   if [[ -z "$previous" && -n "$current" && "$current" != "$target" ]]; then
@@ -275,7 +630,7 @@ promote_release() {
 
 rollback_release() {
   local explicit_target="${1:-}"
-  local target old_current
+  local target old_current target_env_file
 
   if [[ -n "$explicit_target" ]]; then
     target="$explicit_target"
@@ -290,9 +645,18 @@ rollback_release() {
     die "nenhuma SHA anterior conhecida; informe explicitamente: release.sh rollback <sha>"
   validate_tag "$target"
   old_current="$(read_state "$CURRENT_FILE")"
+  if [[ -n "$COMPOSE_ENV_FILE" ]]; then
+    # O rollback automatico pertence ao mesmo deploy e deve consumir exatamente
+    # o snapshot dotenv 0600 usado por preflight/apply/readiness/smoke.
+    target_env_file="$(absolute_readable_file "$COMPOSE_ENV_FILE" "COMPOSE_ENV_FILE do rollback")"
+  else
+    # Um rollback operacional posterior relê o caminho administrado registrado
+    # para receber credenciais rotacionadas sem persistir segredos no estado.
+    target_env_file="$(release_compose_env_file "$target")"
+  fi
 
   log "iniciando rollback para $target"
-  apply_release "$target"
+  apply_release "$target" "$target_env_file"
 
   if [[ -n "$old_current" && "$old_current" != "$target" ]]; then
     validate_tag "$old_current"
@@ -308,6 +672,7 @@ show_status() {
   printf 'previous=%s\n' "$(read_state "$PREVIOUS_FILE")"
   printf 'pending=%s\n' "$(read_state "$PENDING_FILE")"
   printf 'pending_previous=%s\n' "$(read_state "$PENDING_PREVIOUS_FILE")"
+  printf 'promoting=%s\n' "$(read_state "$PROMOTING_FILE")"
 }
 
 main() {
@@ -315,14 +680,27 @@ main() {
   case "$command" in
     deploy)
       [[ $# -eq 2 ]] || die "uso: $0 deploy <sha>"
+      require_deploy_lock
       deploy_release "$2"
+      ;;
+    preflight-deploy)
+      [[ $# -eq 2 ]] || die "uso: $0 preflight-deploy <sha>"
+      require_deploy_lock
+      preflight_deploy_release "$2"
       ;;
     promote)
       [[ $# -eq 2 ]] || die "uso: $0 promote <sha>"
+      require_deploy_lock
       promote_release "$2"
+      ;;
+    confirm-promote)
+      [[ $# -eq 2 ]] || die "uso: $0 confirm-promote <sha>"
+      require_deploy_lock
+      confirm_promote_release "$2"
       ;;
     rollback)
       [[ $# -le 2 ]] || die "uso: $0 rollback [sha]"
+      require_deploy_lock
       rollback_release "${2:-}"
       ;;
     status)
@@ -330,7 +708,7 @@ main() {
       show_status
       ;;
     *)
-      die "comando invalido; use deploy, promote, rollback ou status"
+      die "comando invalido; use preflight-deploy, deploy, promote, confirm-promote, rollback ou status"
       ;;
   esac
 }
