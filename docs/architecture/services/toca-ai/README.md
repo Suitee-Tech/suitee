@@ -33,6 +33,7 @@ Fonte: `toca-ai/internal/handlers/router.go`.
 - DeepSeek:
   - Client HTTP para `/chat/completions` (modo normal e streaming).
   - Env: `DEEPSEEK_API_KEY`, `DEEPSEEK_BASE_URL`, `DEEPSEEK_MODEL`.
+  - Modelo padrão: `deepseek-v4-flash` em modo não pensante.
 
 ## Dados
 
