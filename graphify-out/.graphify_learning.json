@@ -1,8 +1,8 @@
 {
-  "generated_at": "2026-07-21T21:09:40.725928+00:00",
+  "generated_at": "2026-07-26T02:22:24.167501+00:00",
   "nodes": {
     "docs_todo": {
-      "code_fingerprint": "5e3b07aa6be50239a6673f0d7a2e1b3d17d14ad83b081d36d23d8f854f3ddb8d",
+      "code_fingerprint": "69c6fb7dbb204064d28de4e80daeb440d543546b0218cad826f45dea2494d63b",
       "label": "TODO.md",
       "last": "2026-07-21T18:42:01.050473+00:00",
       "provenance": [
@@ -12,13 +12,13 @@
           "q": "Continue o TODO"
         }
       ],
-      "score": 0.997633569,
+      "score": 0.905012485,
       "source_file": "docs/TODO.md",
       "status": "tentative",
       "uses": 1
     },
     "scripts_deployment_deploy_environment": {
-      "code_fingerprint": "73119e8bd44e5189b30faa17c11904c29013c86e78241dc6abb10544742e8623",
+      "code_fingerprint": "91749d05964c50974e7ae5cc7674bdea19ec33f5b0caf16937a1867f7f3a686c",
       "label": "deploy-environment.sh",
       "last": "2026-07-21T18:42:01.050473+00:00",
       "provenance": [
@@ -28,13 +28,13 @@
           "q": "Continue o TODO"
         }
       ],
-      "score": 0.997633569,
+      "score": 0.905012485,
       "source_file": "scripts/deployment/deploy-environment.sh",
       "status": "tentative",
       "uses": 1
     },
     "scripts_deployment_deploy_hostinger": {
-      "code_fingerprint": "a1916ec8548d4f7a927579c1aa484c435b1d84af4d19fc07a5c640aef1ff17e5",
+      "code_fingerprint": "dcc3545a4cc71380a5e0648d17987c4aad83e889074d6b4fcfa302fc8eea147b",
       "label": "deploy-hostinger.sh",
       "last": "2026-07-21T18:42:01.050473+00:00",
       "provenance": [
@@ -44,13 +44,13 @@
           "q": "Continue o TODO"
         }
       ],
-      "score": 0.997633569,
+      "score": 0.905012485,
       "source_file": "scripts/deployment/deploy-hostinger.sh",
       "status": "tentative",
       "uses": 1
     },
     "scripts_deployment_migration_gate": {
-      "code_fingerprint": "7fd11644c113fe8e522acd445ac53387373e4e9488da155ac5970faef6386830",
+      "code_fingerprint": "381040543c5c18d3483c19ef614f36086825614f15202e4385e5a08be08d11d9",
       "label": "migration-gate.sh",
       "last": "2026-07-21T18:42:01.050473+00:00",
       "provenance": [
@@ -60,7 +60,7 @@
           "q": "Continue o TODO"
         }
       ],
-      "score": 0.997633569,
+      "score": 0.905012485,
       "source_file": "scripts/deployment/migration-gate.sh",
       "status": "tentative",
       "uses": 1
@@ -76,7 +76,7 @@
           "q": "Continue o TODO"
         }
       ],
-      "score": 0.997633569,
+      "score": 0.905012485,
       "source_file": "supabase/migrations/GUIDELINES.md",
       "status": "tentative",
       "uses": 1

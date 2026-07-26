@@ -3,6 +3,7 @@ import { toast } from "sonner";
 import { useAuth } from "./AuthContext";
 import { useAuditLogContext } from "./AuditLogContext";
 import { usePermissionsContext } from "./PermissionsContext";
+import { useDataChangeRefresh } from "../hooks/useDataChangeRefresh";
 import { normalizeBackendStatus } from "../lib/documents";
 import { unwrapApiData } from "../services/api";
 import { documentService, type CreateDocumentDTO, type DocumentDTO, type UpdateDocumentDTO } from "../services/document.service";
@@ -195,6 +196,14 @@ export function DocumentsProvider({ children }: { children: ReactNode }) {
     [appendAuditLogEntry, documents],
   );
 
+  useDataChangeRefresh(["documents", "signatures", "contracts", "checklists"], fetchDocuments, {
+    enabled:
+      isAuthenticated &&
+      Boolean(user?.current_company_id) &&
+      !permissionsLoading &&
+      can("documents:read"),
+  });
+
   useEffect(() => {
     if (!isAuthenticated || !user?.current_company_id || permissionsLoading) {
       setDocuments([]);
@@ -230,4 +239,3 @@ export function useDocumentsContext() {
   if (!ctx) throw new Error("useDocumentsContext must be used within DocumentsProvider");
   return ctx;
 }
-

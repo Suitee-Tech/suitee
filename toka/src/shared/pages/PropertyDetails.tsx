@@ -133,7 +133,9 @@ export function PropertyDetails() {
     staleTime: 30_000,
   });
 
-  const property = fallbackQuery.data ?? fromContext ?? null;
+  // Once the context has a complete server snapshot it must win over the
+  // hydration fallback. Otherwise a cached fallback can shadow later edits.
+  const property = fromContext && !needsHydration ? fromContext : fallbackQuery.data ?? fromContext ?? null;
 
   const [current, setCurrent] = useState(0);
   const [editOpen, setEditOpen] = useState(false);

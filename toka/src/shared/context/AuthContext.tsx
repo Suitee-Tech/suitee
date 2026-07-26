@@ -14,6 +14,9 @@ import {
 import { clearAgentsCache } from '../lib/agentsCache';
 import { getAccessToken, setAccessToken } from '../services/api';
 import { settingsService } from '../services/settings.service';
+import { publishTenantChange } from '../lib/dataSync';
+import { useDataChangeRefresh } from '../hooks/useDataChangeRefresh';
+import { wsManager } from '../ws/wsManager';
 
 interface AuthContextType {
   user: User | null;
@@ -48,6 +51,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setIsAuthenticated(false);
     localStorage.removeItem('current_company_id');
     clearAgentsCache();
+    wsManager.disconnect();
     logoutInProgress.current = false;
     window.location.href = '/login';
   }, []);
@@ -160,6 +164,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return fetchInProgress.current;
   };
 
+  useDataChangeRefresh(['users', 'profile', 'companies'], () => fetchUserData(), {
+    enabled: isAuthenticated,
+  });
+
   useEffect(() => {
     if (typeof window !== 'undefined' && typeof window.location?.pathname === 'string' && window.location.pathname.startsWith('/portal')) {
       setAccessToken(null);
@@ -236,6 +244,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const { access_token } = await switchContext(companyId);
       setAccessToken(access_token);
       localStorage.setItem('current_company_id', companyId);
+      clearAgentsCache();
+      publishTenantChange(companyId);
+      wsManager.reconnect();
       settingsService.updatePreferences({ last_company_id: companyId }).catch(() => {
       });
 
@@ -270,4 +281,3 @@ export const useAuth = (): AuthContextType => {
 export function useOptionalAuth(): AuthContextType | null {
   return useContext(AuthContext) ?? null;
 }
-
