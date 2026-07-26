@@ -48,7 +48,7 @@ func (s *Service) ReverseProxy(target string) gin.HandlerFunc {
 			c.Request.Header.Set("Upgrade", "websocket")
 		}
 
-		proxy.ServeHTTP(c.Writer, c.Request)
+		serveHTTP(proxy, c)
 	}
 }
 
@@ -78,6 +78,21 @@ func (s *Service) StreamingReverseProxy(target string) gin.HandlerFunc {
 
 	return func(c *gin.Context) {
 		c.Request.Header.Set("X-Forwarded-Host", c.Request.Header.Get("Host"))
-		proxy.ServeHTTP(c.Writer, c.Request)
+		serveHTTP(proxy, c)
 	}
+}
+
+// serveHTTP contains the sentinel panic that net/http's ReverseProxy uses when
+// a response body is interrupted after the headers were sent. Client
+// disconnects and truncated SSE/download responses are request-scoped
+// failures; they must not terminate the gateway process. Any unrelated panic
+// is re-thrown so the normal recovery middleware can report it.
+func serveHTTP(proxy *httputil.ReverseProxy, c *gin.Context) {
+	defer func() {
+		if recovered := recover(); recovered != nil && recovered != http.ErrAbortHandler {
+			panic(recovered)
+		}
+	}()
+
+	proxy.ServeHTTP(c.Writer, c.Request)
 }
