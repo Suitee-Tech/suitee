@@ -71,7 +71,7 @@ func (s *SettingsService) UpdateCompanySettings(ctx context.Context, tenantID st
 	return s.companyRepo.Upsert(ctx, req)
 }
 
-func (s *SettingsService) UploadCompanyLogo(ctx context.Context, tenantID string, filename string, reader io.Reader) (string, error) {
+func (s *SettingsService) UploadCompanyLogo(ctx context.Context, tenantID string, filename string, contentType string, reader io.Reader) (string, error) {
 	if s.storageService == nil {
 		return "", errors.New("storage service not configured")
 	}
@@ -88,7 +88,7 @@ func (s *SettingsService) UploadCompanyLogo(ctx context.Context, tenantID string
 	}
 
 	// Padrão de bucket: toca-logos
-	path, err := s.storageService.Upload(ctx, "toca-logos", filename, "image/*", reader)
+	path, err := s.storageService.Upload(ctx, "toca-logos", filename, contentType, reader)
 	if err != nil {
 		return "", err
 	}

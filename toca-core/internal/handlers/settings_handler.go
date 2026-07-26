@@ -76,7 +76,7 @@ func (h *SettingsHandler) UploadLogo(c *gin.Context) {
 		return
 	}
 
-	ext, err := storage.Validate("toca-logos", file.Filename, file.Size, head[:n])
+	ext, detectedMIME, err := storage.ValidateWithMIME("toca-logos", file.Filename, file.Size, head[:n])
 	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
@@ -85,7 +85,7 @@ func (h *SettingsHandler) UploadLogo(c *gin.Context) {
 	multiSrc := io.MultiReader(bytes.NewReader(head[:n]), src)
 	uniqueFilename := fmt.Sprintf("%s%s", uuid.NewString(), ext)
 
-	logoURL, err := h.settingsService.UploadCompanyLogo(c.Request.Context(), tenantID, uniqueFilename, multiSrc)
+	logoURL, err := h.settingsService.UploadCompanyLogo(c.Request.Context(), tenantID, uniqueFilename, detectedMIME, multiSrc)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return

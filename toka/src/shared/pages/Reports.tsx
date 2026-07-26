@@ -66,6 +66,7 @@ import { ExportReportModal, type ExportConfig } from "../components/ExportReport
 import { ReportFilters, EMPTY_FILTERS, hasActiveFilters, type ReportFilterState } from "../components/reports/ReportFilters";
 import { DrillDownPanel, type DrillDownData } from "../components/reports/DrillDownPanel";
 import { ComparisonIndicator } from "../components/reports/ComparisonIndicator";
+import { MediaImage } from "../components/MediaImage";
 import { Button } from "../ui/button";
 
 type ReportTab = "overview" | "sales" | "leads" | "finance" | "performance";
@@ -1626,7 +1627,7 @@ function PerformanceTab({ analytics, agentRadarData }: any) {
           >
             <div className="flex items-center gap-3 mb-4">
               {agent.avatar ? (
-                <img src={agent.avatar} alt={agent.name} className="w-11 h-11 rounded-full object-cover border border-border shrink-0" />
+                <MediaImage src={agent.avatar} alt={agent.name} className="w-11 h-11 rounded-full object-cover border border-border shrink-0" />
               ) : (
                 <div className="w-11 h-11 rounded-full bg-gradient-to-br from-primary-500 to-violet-500 flex items-center justify-center text-white font-bold text-sm shrink-0">
                   {agent.name
@@ -1757,7 +1758,7 @@ function PerformanceTab({ analytics, agentRadarData }: any) {
                     <td className="px-5 py-3">
                       <div className="flex items-center gap-3">
                         {agent.avatar ? (
-                          <img src={agent.avatar} alt={agent.name} className="w-8 h-8 rounded-full object-cover border border-border shrink-0" />
+                          <MediaImage src={agent.avatar} alt={agent.name} className="w-8 h-8 rounded-full object-cover border border-border shrink-0" />
                         ) : (
                           <div className="w-8 h-8 rounded-full bg-gradient-to-br from-primary-500 to-violet-500 flex items-center justify-center text-white font-bold text-xs shrink-0">
                             {agent.name
@@ -1805,4 +1806,3 @@ function PerformanceTab({ analytics, agentRadarData }: any) {
     </div>
   );
 }
-

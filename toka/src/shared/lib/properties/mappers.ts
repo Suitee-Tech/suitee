@@ -1,5 +1,6 @@
 import type { Property } from "../../data";
 import type { PropertyDTO, PropertyStatus as BackendPropertyStatus } from "../../services/property.service";
+import { getMediaUrl } from "../../media";
 
 export const propertyStatusFromBackend: Record<string, Property["status"]> = {
   prospecting: "Em Captação",
@@ -65,12 +66,16 @@ export const mapPropertyDtoToProperty = (dto: PropertyDTO): Property => {
   const mediaVideos = Array.isArray(dto.media?.videos) ? dto.media.videos : [];
   const images = mediaImages
     .filter((img) => img && typeof img.url === "string")
-    .map((img, idx) => ({
-      url: img.url,
-      description: img.description,
-      order: img.order ?? idx,
-      filename: img.filename ?? extractPropertyImageFilename(img.url),
-    }));
+    .map((img, idx) => {
+      const url = getMediaUrl(img.url);
+      return {
+        url,
+        description: img.description,
+        order: img.order ?? idx,
+        filename: img.filename ?? extractPropertyImageFilename(url),
+      };
+    })
+    .filter((img) => Boolean(img.url));
 
   const address = dto.address || ({} as PropertyDTO["address"]);
   const pricing = dto.pricing || ({} as PropertyDTO["pricing"]);

@@ -18,6 +18,7 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "
 import { Button } from "../../ui/button";
 import { inspectionService, type Inspection, type Finding } from "../../services/inspection.service";
 import { compressImageFile } from "../../utils/imageCompression";
+import { MediaImage } from "../MediaImage";
 import {
   CONDITION_VALUES,
   DEFAULT_RESIDENTIAL_TEMPLATE,
@@ -615,7 +616,7 @@ function PhotoThumb({
         onClick={onOpen}
         className="w-14 h-14 rounded-md overflow-hidden border border-border bg-muted block hover:opacity-90"
       >
-        <img src={url} alt="" className="w-full h-full object-cover" loading="lazy" />
+        <MediaImage src={url} alt="" className="w-full h-full object-cover" loading="lazy" />
       </button>
       {!readOnly && (
         <button
@@ -635,7 +636,7 @@ function Lightbox({ url, onClose }: { url: string; onClose: () => void }) {
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="max-w-5xl p-0 overflow-hidden bg-black border-0">
-        <img src={url} alt="" className="w-full h-auto max-h-[85vh] object-contain bg-black" />
+        <MediaImage src={url} alt="" className="w-full h-auto max-h-[85vh] object-contain bg-black" />
       </DialogContent>
     </Dialog>
   );
