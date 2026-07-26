@@ -5,6 +5,7 @@ import {
   documentCategoryFromChecklistCategory,
   getCategoryLabel,
   getCategoryMeta,
+  getSafeDocumentFallbackUrl,
   getStatusMeta,
   normalizeBackendStatus,
 } from "./documents";
@@ -105,6 +106,33 @@ describe("normalizeBackendStatus", () => {
     expect(normalizeBackendStatus("")).toBe("rascunho");
     expect(normalizeBackendStatus(null)).toBe("rascunho");
     expect(normalizeBackendStatus(undefined)).toBe("rascunho");
+  });
+});
+
+describe("getSafeDocumentFallbackUrl", () => {
+  it.each([
+    "https://cdn.suitee.com.br/legacy/document.pdf",
+    "https://project.supabase.co/storage/v1/object/public/toca-documents/document.pdf",
+    "https://project.supabase.co/storage/v1/object/sign/toca-documents/document.pdf?token=signed",
+    "/uploads/toca-documents/legacy-document.pdf",
+  ])("preserves a public or legacy document URL: %s", (url) => {
+    expect(getSafeDocumentFallbackUrl(url)).toBe(url);
+  });
+
+  it.each([
+    "https://project.supabase.co/storage/v1/object/authenticated/toca-documents/document.pdf",
+    "http://host.docker.internal:54321/storage/v1/object/authenticated/toca-documents/document.pdf",
+    "/storage/v1/object/authenticated/toca-documents/document.pdf",
+    "https://project.supabase.co/storage%2Fv1%2Fobject%2Fauthenticated%2Ftoca-documents%2Fdocument.pdf",
+  ])("rejects an unauthenticated private Storage fallback: %s", (url) => {
+    expect(getSafeDocumentFallbackUrl(url)).toBeNull();
+  });
+
+  it("rejects empty, malformed and unsafe-protocol URLs", () => {
+    expect(getSafeDocumentFallbackUrl(null)).toBeNull();
+    expect(getSafeDocumentFallbackUrl("")).toBeNull();
+    expect(getSafeDocumentFallbackUrl("http://[invalid")).toBeNull();
+    expect(getSafeDocumentFallbackUrl("javascript:alert(1)")).toBeNull();
   });
 });
 

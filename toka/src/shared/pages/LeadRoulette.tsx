@@ -28,6 +28,7 @@ import { motion, AnimatePresence } from "motion/react";
 import { DEFAULT_QUAL_FIELDS, QualificationFormBuilder } from "../components/QualificationFormBuilder";
 import { SLARulesConfig } from "../components/SLARulesConfig";
 import { BrokerCapabilitiesPanel } from "../components/BrokerCapabilitiesPanel";
+import { MediaImage } from "../components/MediaImage";
 import { useLeadsContext } from "../context/LeadsContext";
 import { useAgentsContext } from "../context/AgentsContext";
 import { usePropertiesContext } from "../context/PropertiesContext";
@@ -986,7 +987,7 @@ export function LeadRoulette() {
                           <div className="flex items-center gap-3 min-w-0">
                             {broker.avatar ? (
                               <div className={clsx("rounded-full overflow-hidden flex-shrink-0 border border-border shadow-sm", liveViewMode === "cards" ? "w-10 h-10" : "w-8 h-8")}>
-                                <img src={broker.avatar} alt={broker.name} className="w-full h-full object-cover shrink-0" />
+                                <MediaImage src={broker.avatar} alt={broker.name} className="w-full h-full object-cover shrink-0" />
                               </div>
                             ) : (
                               <div
@@ -1249,7 +1250,7 @@ export function LeadRoulette() {
                               <div className="relative">
                                 {broker.avatar ? (
                                   <div className="w-10 h-10 rounded-full overflow-hidden border border-border shadow-sm">
-                                    <img src={broker.avatar} alt={broker.name} className="w-full h-full object-cover" />
+                                    <MediaImage src={broker.avatar} alt={broker.name} className="w-full h-full object-cover" />
                                   </div>
                                 ) : (
                                   <div className="w-10 h-10 rounded-full bg-primary-100 flex items-center justify-center text-primary-700 font-bold text-sm">
@@ -1949,4 +1950,3 @@ export function LeadRoulette() {
     </div>
   );
 }
-

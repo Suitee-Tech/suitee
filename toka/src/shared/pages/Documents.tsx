@@ -33,7 +33,13 @@ import { DocumentViewerDialog } from "../components/DocumentViewerDialog";
 import { DocumentGridCard } from "../components/documents/DocumentGridCard";
 import { DocumentFolderTree, type FolderKey, folderKeyToString } from "../components/documents/DocumentFolderTree";
 import { useDocumentAutoSave, type AutoSaveStatus } from "../hooks/useDocumentAutoSave";
-import { getCategoryMeta, getStatusMeta, normalizeBackendStatus } from "../lib/documents";
+import {
+  getCategoryMeta,
+  getSafeDocumentFallbackUrl,
+  getStatusMeta,
+  normalizeBackendStatus,
+} from "../lib/documents";
+import { toGatewayUrl } from "../services/api";
 
 function formatFileSize(bytes: number, status?: DocumentStatus): string {
   if (!bytes || bytes <= 0) {
@@ -489,6 +495,7 @@ function DocumentDetailDrawer({
   const [tags, setTags] = useState<string[]>(doc.tags ?? []);
   const [presignedUrl, setPresignedUrl] = useState<string | null>(null);
   const [viewerOpen, setViewerOpen] = useState(false);
+  const fallbackUrl = getSafeDocumentFallbackUrl(doc.fileUrl);
 
   useEffect(() => {
     setName(doc.name);
@@ -504,17 +511,18 @@ function DocumentDetailDrawer({
     (async () => {
       try {
         const url = await documentService.getPresignedDownloadUrl(doc.id);
-        if (!cancelled) setPresignedUrl(url || doc.fileUrl || null);
+        const safeUrl = getSafeDocumentFallbackUrl(toGatewayUrl(url));
+        if (!cancelled) setPresignedUrl(safeUrl || fallbackUrl);
       } catch {
-        if (!cancelled) setPresignedUrl(doc.fileUrl || null);
+        if (!cancelled) setPresignedUrl(fallbackUrl);
       }
     })();
     return () => {
       cancelled = true;
     };
-  }, [doc.id, doc.fileUrl, doc.status]);
+  }, [doc.id, doc.fileUrl, doc.status, fallbackUrl]);
 
-  const previewUrl = presignedUrl ?? doc.fileUrl ?? "";
+  const previewUrl = presignedUrl ?? fallbackUrl ?? "";
   const canPreview = !!previewUrl;
 
   const baseline = useMemo(
@@ -719,4 +727,3 @@ function mapDtoToDocument(d: DocumentDTO): ContractDocument {
     persistAttemptedAt: d.persist_attempted_at,
   };
 }
-

@@ -4,6 +4,8 @@ import { Document, Page, pdfjs } from "react-pdf";
 import { FileText, FileSignature, File as FileIcon } from "lucide-react";
 import type { ContractDocument } from "../../types/contractDocument";
 import { getCategoryMeta, getStatusMeta } from "../../lib/documents";
+import { documentService } from "../../services/document.service";
+import { toGatewayUrl } from "../../services/api";
 
 pdfjs.GlobalWorkerOptions.workerSrc = new URL("pdfjs-dist/build/pdf.worker.min.mjs", import.meta.url).toString();
 
@@ -44,6 +46,11 @@ interface Props {
 export function DocumentGridCard({ doc, reference, onClick }: Props) {
   const cardRef = useRef<HTMLButtonElement | null>(null);
   const [visible, setVisible] = useState(false);
+  const [preview, setPreview] = useState<{
+    documentId: string;
+    status: "loading" | "ready" | "error";
+    url: string | null;
+  } | null>(null);
 
   useEffect(() => {
     const el = cardRef.current;
@@ -65,6 +72,45 @@ export function DocumentGridCard({ doc, reference, onClick }: Props) {
   }, [visible]);
 
   const kind = inferThumbKind(doc);
+
+  useEffect(() => {
+    if (!visible || (kind !== "pdf" && kind !== "image")) return;
+
+    let cancelled = false;
+    setPreview({ documentId: doc.id, status: "loading", url: null });
+
+    documentService
+      .getPresignedDownloadUrl(doc.id)
+      .then((url) => {
+        if (cancelled) return;
+        const normalizedUrl = toGatewayUrl(url);
+        if (!normalizedUrl) {
+          setPreview({ documentId: doc.id, status: "error", url: null });
+          return;
+        }
+        setPreview({ documentId: doc.id, status: "ready", url: normalizedUrl });
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setPreview({ documentId: doc.id, status: "error", url: null });
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [doc.id, kind, visible]);
+
+  const previewUrl =
+    preview?.documentId === doc.id && preview.status === "ready" ? preview.url : null;
+  const failPreview = () => {
+    setPreview((current) =>
+      current?.documentId === doc.id
+        ? { documentId: doc.id, status: "error", url: null }
+        : current,
+    );
+  };
+
   const categoryMeta = getCategoryMeta(doc.category);
   const statusMeta = getStatusMeta(doc.status);
   const StatusIcon = statusMeta.icon;
@@ -77,12 +123,15 @@ export function DocumentGridCard({ doc, reference, onClick }: Props) {
       className="group text-left bg-card border border-border rounded-2xl overflow-hidden shadow-sm hover:shadow-md hover:border-primary-300 transition-all flex flex-col"
     >
       <div className="aspect-[4/3] bg-muted relative flex items-center justify-center overflow-hidden">
-        {!visible && <ThumbPlaceholder kind={kind} />}
-        {visible && kind === "pdf" && doc.fileUrl && (
+        {(!visible || !previewUrl || kind === "docx" || kind === "none") && (
+          <ThumbPlaceholder kind={kind} />
+        )}
+        {visible && kind === "pdf" && previewUrl && (
           <Document
-            file={doc.fileUrl}
+            file={previewUrl}
             loading={<ThumbPlaceholder kind={kind} />}
             error={<ThumbPlaceholder kind={kind} />}
+            onLoadError={failPreview}
             className="w-full h-full flex items-center justify-center"
           >
             <Page
@@ -94,10 +143,15 @@ export function DocumentGridCard({ doc, reference, onClick }: Props) {
             />
           </Document>
         )}
-        {visible && kind === "image" && doc.fileUrl && (
-          <img src={doc.fileUrl} alt={doc.name} className="max-h-full max-w-full object-contain" loading="lazy" />
+        {visible && kind === "image" && previewUrl && (
+          <img
+            src={previewUrl}
+            alt={doc.name}
+            className="max-h-full max-w-full object-contain"
+            loading="lazy"
+            onError={failPreview}
+          />
         )}
-        {visible && (kind === "docx" || kind === "none") && <ThumbPlaceholder kind={kind} />}
 
         <span
           className={clsx(
@@ -158,4 +212,3 @@ function ThumbPlaceholder({ kind }: { kind: "pdf" | "image" | "docx" | "none" })
     </div>
   );
 }
-
