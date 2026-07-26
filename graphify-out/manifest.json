@@ -1065,9 +1065,9 @@
     "semantic_hash": "a0b6a1df74b55ca6812ccfc02c990286"
   },
   "toca-ai/internal/app/run.go": {
-    "mtime": 1780879149.8512409,
-    "ast_hash": "5652afa1f950e2e3ed0adf38f01dc4eb",
-    "semantic_hash": "5652afa1f950e2e3ed0adf38f01dc4eb"
+    "mtime": 1785030007.048823,
+    "ast_hash": "69405e3ba4560a2414f5bb477f1b69b4",
+    "semantic_hash": ""
   },
   "toca-ai/internal/domain/chat_request.go": {
     "mtime": 1778319079.0935836,
@@ -1135,9 +1135,9 @@
     "semantic_hash": ""
   },
   "toca-ai/internal/services/deepseek_client.go": {
-    "mtime": 1780879149.8531759,
-    "ast_hash": "2c0ccdf39ef8748cdb244f577ec08c56",
-    "semantic_hash": "2c0ccdf39ef8748cdb244f577ec08c56"
+    "mtime": 1785030025.9393067,
+    "ast_hash": "73412f75bee83a888030890e978b41f1",
+    "semantic_hash": ""
   },
   "toca-ai/internal/services/document_extraction_service.go": {
     "mtime": 1780879149.853818,
@@ -8995,8 +8995,8 @@
     "semantic_hash": ""
   },
   "docker-compose.prod.yml": {
-    "mtime": 1785013535.1604898,
-    "ast_hash": "56cf4803972a71709f7140ce36d2a30b",
+    "mtime": 1785029835.6922195,
+    "ast_hash": "bdcc4d78be0fd9666ddd6a5fc1298a2c",
     "semantic_hash": ""
   },
   "docker-compose.test.yml": {
@@ -9005,8 +9005,8 @@
     "semantic_hash": ""
   },
   "docker-compose.yml": {
-    "mtime": 1785013535.013623,
-    "ast_hash": "1844436e949fd95679ac23f85519f33b",
+    "mtime": 1785029835.0041828,
+    "ast_hash": "decbec50d09af33c569ef1be3697222a",
     "semantic_hash": ""
   },
   "docs/ANALISE_DIAGNOSTICO.md": {
@@ -9200,8 +9200,8 @@
     "semantic_hash": ""
   },
   "docs/architecture/services/toca-ai/README.md": {
-    "mtime": 1780059307.6976264,
-    "ast_hash": "e4df8974d2b0ff32e72592f8e15cc008",
+    "mtime": 1785029905.7588508,
+    "ast_hash": "02e90e59219f3d5376e9ac7a3bdf0388",
     "semantic_hash": ""
   },
   "docs/architecture/services/toca-auth/README.md": {
@@ -10030,8 +10030,8 @@
     "semantic_hash": ""
   },
   "toca-ai/internal/services/deepseek_client_contract_test.go": {
-    "mtime": 1784332667.1194026,
-    "ast_hash": "ca8c512459fb88c4e32adeb1f330f7a0",
+    "mtime": 1785030151.1975605,
+    "ast_hash": "17eb418ad96ffd7d6b7275c5d71b756c",
     "semantic_hash": ""
   },
   "toca-auth/internal/api/v1/handlers/approval_policy_handler.go": {

@@ -10,6 +10,37 @@ import (
 	"time"
 )
 
+func assertNonThinking(t *testing.T, body map[string]any) {
+	t.Helper()
+	thinking, ok := body["thinking"].(map[string]any)
+	if !ok || thinking["type"] != "disabled" {
+		t.Errorf("thinking = %#v, want disabled", body["thinking"])
+	}
+}
+
+func TestNormalizeDeepseekModel(t *testing.T) {
+	tests := []struct {
+		name  string
+		input string
+		want  string
+	}{
+		{name: "missing", want: DefaultDeepseekModel},
+		{name: "blank", input: "  ", want: DefaultDeepseekModel},
+		{name: "legacy chat", input: "deepseek-chat", want: DefaultDeepseekModel},
+		{name: "legacy reasoner", input: "deepseek-reasoner", want: DefaultDeepseekModel},
+		{name: "supported override", input: " deepseek-v4-pro ", want: "deepseek-v4-pro"},
+		{name: "compatible gateway override", input: "custom-model", want: "custom-model"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := NormalizeDeepseekModel(tt.input); got != tt.want {
+				t.Fatalf("NormalizeDeepseekModel(%q) = %q, want %q", tt.input, got, tt.want)
+			}
+		})
+	}
+}
+
 func TestDeepseekContract_ChatRequestAndResponse(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost || r.URL.Path != "/chat/completions" {
@@ -23,9 +54,10 @@ func TestDeepseekContract_ChatRequestAndResponse(t *testing.T) {
 		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 			t.Fatal(err)
 		}
-		if body["model"] != "deepseek-chat" || body["tool_choice"] != "auto" || body["max_tokens"] != float64(256) {
+		if body["model"] != DefaultDeepseekModel || body["tool_choice"] != "auto" || body["max_tokens"] != float64(256) {
 			t.Errorf("unexpected chat contract: %#v", body)
 		}
+		assertNonThinking(t, body)
 		tools, _ := body["tools"].([]any)
 		if len(tools) != 1 {
 			t.Errorf("tools = %#v", body["tools"])
@@ -68,6 +100,10 @@ func TestDeepseekContract_JSONMode(t *testing.T) {
 		if responseFormat["type"] != "json_object" || body["tool_choice"] != "none" {
 			t.Errorf("unexpected JSON-mode contract: %#v", body)
 		}
+		if body["model"] != "deepseek-v4-pro" {
+			t.Errorf("model = %#v, want explicit deepseek-v4-pro", body["model"])
+		}
+		assertNonThinking(t, body)
 		if _, hasTools := body["tools"]; hasTools {
 			t.Errorf("JSON mode must not send tools: %#v", body["tools"])
 		}
@@ -76,7 +112,7 @@ func TestDeepseekContract_JSONMode(t *testing.T) {
 	}))
 	defer server.Close()
 
-	client := NewDeepseekClient("sandbox-key", server.URL, "deepseek-chat", time.Second)
+	client := NewDeepseekClient("sandbox-key", server.URL, " deepseek-v4-pro ", time.Second)
 	message, _, err := client.ChatJSON(context.Background(), []DeepseekMessage{{Role: "user", Content: "extract"}}, 128)
 	if err != nil {
 		t.Fatalf("ChatJSON: %v", err)
@@ -96,6 +132,7 @@ func TestDeepseekContract_StreamAndTimeout(t *testing.T) {
 			if body["stream"] != true {
 				t.Errorf("stream flag = %#v", body["stream"])
 			}
+			assertNonThinking(t, body)
 			w.Header().Set("Content-Type", "text/event-stream")
 			_, _ = fmt.Fprintln(w, `data: {"choices":[{"delta":{"content":"Olá "}}]}`)
 			_, _ = fmt.Fprintln(w, `data: {"choices":[{"delta":{"content":"sandbox"}}],"usage":{"total_tokens":5}}`)
@@ -103,7 +140,7 @@ func TestDeepseekContract_StreamAndTimeout(t *testing.T) {
 		}))
 		defer server.Close()
 
-		client := NewDeepseekClient("sandbox-key", server.URL, "deepseek-chat", time.Second)
+		client := NewDeepseekClient("sandbox-key", server.URL, DefaultDeepseekModel, time.Second)
 		var deltas string
 		message, usage, err := client.ChatStream(context.Background(), []DeepseekMessage{{Role: "user", Content: "ping"}}, nil, 64, func(text string) {
 			deltas += text
@@ -123,7 +160,7 @@ func TestDeepseekContract_StreamAndTimeout(t *testing.T) {
 		}))
 		defer server.Close()
 
-		client := NewDeepseekClient("sandbox-key", server.URL, "deepseek-chat", 10*time.Millisecond)
+		client := NewDeepseekClient("sandbox-key", server.URL, DefaultDeepseekModel, 10*time.Millisecond)
 		started := time.Now()
 		_, _, err := client.Chat(context.Background(), []DeepseekMessage{{Role: "user", Content: "ping"}}, nil, 16)
 		if err == nil {
