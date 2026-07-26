@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, t
 import { toast } from "sonner";
 import { useAuth } from "./AuthContext";
 import { usePermissionsContext } from "./PermissionsContext";
+import { useDataChangeRefresh } from "../hooks/useDataChangeRefresh";
 import { unwrapApiData } from "../services/api";
 import { keyService, type CreateKeyDTO, type Key } from "../services/key.service";
 
@@ -78,6 +79,14 @@ export function KeysProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  useDataChangeRefresh(["keys"], fetchKeys, {
+    enabled:
+      isAuthenticated &&
+      Boolean(user?.current_company_id || user?.companies?.[0]?.id) &&
+      !permissionsLoading &&
+      can("rentals:inspect"),
+  });
+
   useEffect(() => {
     if (!isAuthenticated) {
       setKeys([]);
@@ -113,4 +122,3 @@ export function useKeysContext() {
   if (!ctx) throw new Error("useKeysContext must be used within KeysProvider");
   return ctx;
 }
-

@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
+import { useDataChangeRefresh } from "../hooks/useDataChangeRefresh";
 
 export type PermissionsPayload = {
   functional_role: string;
@@ -79,6 +80,10 @@ export function PermissionsProvider({
   useEffect(() => {
     refresh();
   }, [refresh]);
+
+  useDataChangeRefresh(["permissions", "members", "settings", "companies"], refresh, {
+    enabled: Boolean(getMyPermissions && user?.current_company_id),
+  });
 
   const can = useCallback(
     (permissionId: string) => {

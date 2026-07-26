@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, t
 import { toast } from "sonner";
 import { useAuth } from "./AuthContext";
 import { usePermissionsContext } from "./PermissionsContext";
+import { useDataChangeRefresh } from "../hooks/useDataChangeRefresh";
 import { unwrapApiData } from "../services/api";
 import { inspectionService, type CreateInspectionDTO, type Inspection, type UpdateInspectionDTO } from "../services/inspection.service";
 
@@ -65,6 +66,14 @@ export function InspectionsProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  useDataChangeRefresh(["inspections"], fetchInspections, {
+    enabled:
+      isAuthenticated &&
+      Boolean(user?.current_company_id || user?.companies?.[0]?.id) &&
+      !permissionsLoading &&
+      can("rentals:inspect"),
+  });
+
   useEffect(() => {
     if (!isAuthenticated) {
       setInspections([]);
@@ -99,4 +108,3 @@ export function useInspectionsContext() {
   if (!ctx) throw new Error("useInspectionsContext must be used within InspectionsProvider");
   return ctx;
 }
-

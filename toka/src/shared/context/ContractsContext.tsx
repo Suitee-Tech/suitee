@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { useDataChangeRefresh } from "../hooks/useDataChangeRefresh";
 import { contractService } from "../services/contract.service";
 import type { Contract } from "../contracts/types";
 
@@ -49,6 +50,10 @@ export function ContractsProvider({
     });
   }, []);
 
+  useDataChangeRefresh(["contracts"], refreshContracts, {
+    enabled: isAuthenticated && Boolean(companyId) && !permissionsLoading && canReadContracts,
+  });
+
   useEffect(() => {
     if (!isAuthenticated) {
       setContracts([]);
@@ -79,4 +84,3 @@ export function useContractsContext() {
   if (!ctx) throw new Error("useContractsContext must be used within ContractsProvider");
   return ctx;
 }
-

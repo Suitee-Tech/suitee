@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, t
 import { toast } from "sonner";
 import { useAuth } from "./AuthContext";
 import { usePermissionsContext } from "./PermissionsContext";
+import { useDataChangeRefresh } from "../hooks/useDataChangeRefresh";
 import { unwrapApiData } from "../services/api";
 import {
   maintenanceService,
@@ -90,6 +91,14 @@ export function MaintenanceProvider({ children }: { children: ReactNode }) {
     [fetchTickets],
   );
 
+  useDataChangeRefresh(["maintenance"], fetchTickets, {
+    enabled:
+      isAuthenticated &&
+      Boolean(user?.current_company_id || user?.companies?.[0]?.id) &&
+      !permissionsLoading &&
+      can("rentals:inspect"),
+  });
+
   useEffect(() => {
     if (!isAuthenticated) {
       setTickets([]);
@@ -130,4 +139,3 @@ export function useMaintenanceContext() {
   if (!ctx) throw new Error("useMaintenanceContext must be used within MaintenanceProvider");
   return ctx;
 }
-
