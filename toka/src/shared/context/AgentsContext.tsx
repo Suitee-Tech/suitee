@@ -8,7 +8,7 @@ import {
   type ReactNode,
 } from "react";
 import { brokerService, type BrokerDTO } from "../services/broker.service";
-import { useWsSubscription } from "../ws/useWsSubscription";
+import { useDataChangeRefresh } from "../hooks/useDataChangeRefresh";
 import { getAvatarThumbUrl } from "../media";
 import { retry } from "../lib/retry";
 import { readAgentsCache, writeAgentsCache } from "../lib/agentsCache";
@@ -215,12 +215,9 @@ export function AgentsProvider({
     };
   }, [canReadBrokers, companyId, isAuthenticated, permissionsLoading, refreshBrokers]);
 
-  const handleBrokerChanged = useCallback(() => {
-    if (!isAuthenticated || !companyId || permissionsLoading) return;
-    if (!canReadBrokers) return;
-    refreshBrokers().catch(() => {});
-  }, [canReadBrokers, companyId, isAuthenticated, permissionsLoading, refreshBrokers]);
-  useWsSubscription("broker_changed", handleBrokerChanged);
+  useDataChangeRefresh(["agents"], refreshBrokers, {
+    enabled: isAuthenticated && Boolean(companyId) && !permissionsLoading && canReadBrokers,
+  });
 
   const value = useMemo<AgentsContextValue>(
     () => ({

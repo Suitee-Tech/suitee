@@ -26,6 +26,7 @@ import {
   type CreateAppointmentDTO,
   type UpdateAppointmentDTO,
 } from "../services/calendar.service";
+import { useDataChangeRefresh } from "../hooks/useDataChangeRefresh";
 import { unwrapApiData } from "../services/api";
 import type { Agent } from "../types/agent";
 
@@ -159,6 +160,10 @@ export function CalendarProvider({
       console.error("Erro ao buscar agendamentos:", error.response?.data || error);
     }
   }, [normalizeAppointment]);
+
+  useDataChangeRefresh(["calendar"], fetchAppointments, {
+    enabled: isAuthenticated && Boolean(companyId) && !permissionsLoading,
+  });
 
   useEffect(() => {
     if (!isAuthenticated || !companyId || permissionsLoading) {

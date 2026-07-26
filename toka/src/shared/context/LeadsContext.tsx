@@ -10,7 +10,7 @@ import { useWsSubscription } from "../ws/useWsSubscription";
 import { fetchLeadsList, leadsListQueryKey } from "../leads/queries";
 import { apiLeadStatusToLeadStatus, leadSourceToApiLeadSource, leadStatusToApiLeadStatus, mapApiLeadToLead } from "../lib/leads/mappers";
 import { parsePhoneBR } from "../utils/masks";
-import { wsManager } from "../ws/wsManager";
+import { useDataChangeRefresh } from "../hooks/useDataChangeRefresh";
 
 type LeadsContextValue = {
   leads: Lead[];
@@ -122,6 +122,7 @@ export function LeadsProvider({
     const res = await queryClient.fetchQuery({
       queryKey: leadsListQueryKey({ limit: 1000, offset: 0 }),
       queryFn: () => fetchLeadsList({ limit: 1000, offset: 0 }),
+      staleTime: 0,
     });
     const mapped = Array.isArray(res.data) ? res.data.map(mapApiLeadToLead) : [];
 
@@ -197,6 +198,17 @@ export function LeadsProvider({
     }
   }, []);
 
+  const reconcileLeadData = useCallback(async () => {
+    const requests: Promise<void>[] = [];
+    if (canReadLeads || canReadSharedContent) requests.push(fetchLeads());
+    if (canConfigureRoulette) requests.push(fetchRouletteConfig());
+    await Promise.all(requests);
+  }, [canConfigureRoulette, canReadLeads, canReadSharedContent, fetchLeads, fetchRouletteConfig]);
+
+  useDataChangeRefresh(["leads", "roulette", "partnerships"], reconcileLeadData, {
+    enabled: isAuthenticated && !permissionsLoading && (canReadLeads || canReadSharedContent || canConfigureRoulette),
+  });
+
   useEffect(() => {
     return () => {
       for (const [leadId] of pendingLeadRefreshes.current.entries()) {
@@ -232,23 +244,6 @@ export function LeadsProvider({
     queryClient.removeQueries({ queryKey: ["leads"] });
     queryClient.removeQueries({ queryKey: ["lead"] });
   }, [clearPendingRefresh, isAuthenticated, queryClient]);
-
-  useEffect(() => {
-    if (!isAuthenticated || permissionsLoading) return;
-    const prevConnected = { current: wsManager.getIsConnected() };
-    const id = wsManager.subscribeStatus((connected) => {
-      if (connected && !prevConnected.current) {
-        if (canReadLeads || canReadSharedContent) {
-          fetchLeads().catch(() => {});
-        }
-        if (canConfigureRoulette) {
-          fetchRouletteConfig().catch(() => {});
-        }
-      }
-      prevConnected.current = connected;
-    });
-    return () => wsManager.unsubscribeStatus(id);
-  }, [canConfigureRoulette, canReadLeads, canReadSharedContent, fetchLeads, fetchRouletteConfig, isAuthenticated, permissionsLoading]);
 
   useEffect(() => {
     if (!isAuthenticated || permissionsLoading) return;

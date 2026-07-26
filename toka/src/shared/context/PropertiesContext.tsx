@@ -10,6 +10,7 @@ import { notifyApiError } from "../services/errorToast";
 import { mapPropertyDtoToProperty, propertyStatusToBackend } from "../lib/properties/mappers";
 import { fetchPropertiesList, propertiesListQueryKey } from "../properties/queries";
 import { coerceMoneyBR } from "../utils/format";
+import { useDataChangeRefresh } from "../hooks/useDataChangeRefresh";
 
 type PropertiesContextValue = {
   properties: Property[];
@@ -100,6 +101,7 @@ export function PropertiesProvider({
     const dtos = await queryClient.fetchQuery({
       queryKey: propertiesListQueryKey({ limit: 1000, offset: 0 }),
       queryFn: () => fetchPropertiesList({ limit: 1000, offset: 0 }),
+      staleTime: 0,
     });
     const mapped = Array.isArray(dtos) ? dtos.map(mapPropertyDtoToProperty) : [];
 
@@ -115,6 +117,10 @@ export function PropertiesProvider({
     }
     setProperties(mapped);
   }, [canReadSharedContent, queryClient, resolveSharedCompanyName]);
+
+  useDataChangeRefresh(["properties", "partnerships"], fetchProperties, {
+    enabled: isAuthenticated && Boolean(companyId) && !permissionsLoading && shouldFetch,
+  });
 
   const previousCompanyId = useRef<string | undefined>(companyId);
   useEffect(() => {

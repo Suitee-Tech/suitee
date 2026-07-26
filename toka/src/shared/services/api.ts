@@ -1,4 +1,5 @@
 import { getEnv } from '../../lib/runtime-env';
+import { publishApiMutation } from '../lib/dataSync';
 import { normalizeStorageUrl } from '../media';
 import { createHttpClient, unwrapData, type RetryableAxiosRequestConfig } from './httpClient';
 
@@ -169,7 +170,10 @@ const api = createHttpClient({
 });
 
 api.interceptors.response.use(
-  (response) => response,
+  (response) => {
+    publishApiMutation(response.config.method, response.config.url);
+    return response;
+  },
   async (error) => {
     const originalRequest = error.config as RetryableAxiosRequestConfig | undefined;
     if (!originalRequest) return Promise.reject(error);

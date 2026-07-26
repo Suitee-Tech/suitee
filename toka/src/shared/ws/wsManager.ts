@@ -1,4 +1,5 @@
 import { getAccessToken, getWsUrl } from "../services/api";
+import { publishRealtimeChange, publishReconnect } from "../lib/dataSync";
 
 export type WSEvent = { type: string; payload: any };
 
@@ -14,10 +15,12 @@ let isConnected = false;
 let reconnectTimeout: number | null = null;
 let reconnectAttempt = 0;
 let subIdSeq = 0;
+let reconcileOnNextOpen = false;
 
 const dedup = new Map<string, number>();
 
 function notifyStatus(next: boolean) {
+  if (isConnected === next) return;
   isConnected = next;
   statusSubscribers.forEach((h) => h(next));
 }
@@ -30,7 +33,12 @@ function parseEvents(data: any): WSEvent[] {
     .filter(Boolean);
   const out: WSEvent[] = [];
   for (const chunk of chunks) {
-    out.push(JSON.parse(chunk));
+    try {
+      const parsed = JSON.parse(chunk);
+      if (parsed && typeof parsed.type === "string") out.push(parsed);
+    } catch {
+      // A malformed line must not discard valid events from the same frame.
+    }
   }
   return out;
 }
@@ -54,6 +62,8 @@ function maybeDedup(event: WSEvent): boolean {
 
 function dispatch(event: WSEvent) {
   if (maybeDedup(event)) return;
+
+  publishRealtimeChange(event.type, event.payload);
 
   const byType = subscribers.get(event.type);
   if (byType) {
@@ -87,7 +97,10 @@ function scheduleReconnect() {
 function connect() {
   const token = getAccessToken();
   const url = getWsUrl();
-  if (!token || !url) return;
+  if (!token || !url) {
+    disconnect();
+    return;
+  }
 
   if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING) && currentToken === token) {
     return;
@@ -96,23 +109,31 @@ function connect() {
   currentToken = token;
   clearReconnect();
 
-  if (ws) {
+  const previousSocket = ws;
+  ws = null;
+  if (previousSocket) {
     try {
-      ws.close();
+      previousSocket.close();
     } catch {
     }
-    ws = null;
   }
 
   const wsUrl = `${url}?token=${token}`;
-  ws = new WebSocket(wsUrl);
+  const socket = new WebSocket(wsUrl);
+  ws = socket;
 
-  ws.onopen = () => {
+  socket.onopen = () => {
+    if (ws !== socket) return;
     reconnectAttempt = 0;
     notifyStatus(true);
+    if (reconcileOnNextOpen) {
+      reconcileOnNextOpen = false;
+      publishReconnect();
+    }
   };
 
-  ws.onmessage = (evt) => {
+  socket.onmessage = (evt) => {
+    if (ws !== socket) return;
     try {
       const events = parseEvents(evt.data);
       events.forEach(dispatch);
@@ -120,23 +141,55 @@ function connect() {
     }
   };
 
-  ws.onclose = () => {
+  socket.onclose = () => {
+    if (ws !== socket) return;
     notifyStatus(false);
     ws = null;
+    reconcileOnNextOpen = true;
     scheduleReconnect();
   };
 
-  ws.onerror = () => {
+  socket.onerror = () => {
+    if (ws !== socket) return;
     try {
-      ws?.close();
+      socket.close();
     } catch {
     }
   };
 }
 
+function disconnect() {
+  clearReconnect();
+  reconnectAttempt = 0;
+  reconcileOnNextOpen = false;
+  currentToken = null;
+  const socket = ws;
+  ws = null;
+  notifyStatus(false);
+  if (socket) {
+    try {
+      socket.close();
+    } catch {
+    }
+  }
+}
+
 export const wsManager = {
   getIsConnected: () => isConnected,
   ensureConnected: () => connect(),
+  reconnect: () => {
+    currentToken = null;
+    const socket = ws;
+    ws = null;
+    if (socket) {
+      try {
+        socket.close();
+      } catch {
+      }
+    }
+    connect();
+  },
+  disconnect,
   subscribe: (eventType: string, handler: Handler) => {
     connect();
 

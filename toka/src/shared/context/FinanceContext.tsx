@@ -11,6 +11,7 @@ import { chargeService, type Charge, type CreateChargeDTO, type MarkPaidDTO, typ
 import { transferService, type OwnerTransfer, type CreateTransferDTO } from "../services/transfer.service";
 import { collectionService, type Collection, type CreateCollectionDTO, type UpdateCollectionDTO, type AddActionDTO } from "../services/collection.service";
 import { transactionService, type TransactionDTO, type CreateTransactionDTO, type UpdateTransactionDTO } from "../services/transaction.service";
+import { useDataChangeRefresh } from "../hooks/useDataChangeRefresh";
 
 type FinanceLoading = {
   transactions: boolean;
@@ -268,6 +269,26 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       });
     },
     [dedupe],
+  );
+
+  const reconcileFinance = useCallback(async () => {
+    const runId = runIdRef.current;
+    const requests: Promise<void>[] = [];
+    if (can("finance:read")) {
+      requests.push(fetchTransactions(runId), fetchTransfers(runId));
+    }
+    if (can("charges:read")) {
+      requests.push(fetchCharges(runId), fetchOverdueCharges(runId), fetchCollections(runId));
+    }
+    await Promise.all(requests);
+  }, [can, fetchCharges, fetchCollections, fetchOverdueCharges, fetchTransactions, fetchTransfers]);
+
+  useDataChangeRefresh(
+    ["finance", "transactions", "charges", "transfers", "collections", "commissions", "payouts", "receivables", "payables"],
+    reconcileFinance,
+    {
+      enabled: isAuthenticated && Boolean(user?.current_company_id) && !permissionsLoading,
+    },
   );
 
   useEffect(() => {
