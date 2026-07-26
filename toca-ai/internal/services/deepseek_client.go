@@ -13,6 +13,19 @@ import (
 	"github.com/oginoino/toca/pkg/clients"
 )
 
+const DefaultDeepseekModel = "deepseek-v4-flash"
+
+// NormalizeDeepseekModel translates retired official aliases while preserving
+// explicit model names for OpenAI-compatible gateways.
+func NormalizeDeepseekModel(model string) string {
+	switch model = strings.TrimSpace(model); model {
+	case "", "deepseek-chat", "deepseek-reasoner":
+		return DefaultDeepseekModel
+	default:
+		return model
+	}
+}
+
 type DeepseekTool struct {
 	Type     string               `json:"type"`
 	Function DeepseekToolFunction `json:"function"`
@@ -56,9 +69,18 @@ type DeepseekClient struct {
 	httpClient *clients.HTTPClient
 	apiKey     string
 	model      string
+	thinking   *deepseekThinking
 }
 
 func NewDeepseekClient(apiKey, baseURL, model string, timeout time.Duration) *DeepseekClient {
+	model = NormalizeDeepseekModel(model)
+	var thinking *deepseekThinking
+	if model == DefaultDeepseekModel || model == "deepseek-v4-pro" {
+		// The existing chat loop does not replay reasoning_content across tool
+		// calls, so keep the non-thinking behavior of the former deepseek-chat.
+		thinking = &deepseekThinking{Type: "disabled"}
+	}
+
 	httpClient := clients.NewHTTPClient(strings.TrimRight(baseURL, "/"),
 		clients.WithTimeout(timeout),
 		clients.WithHeaders(func(h http.Header) {
@@ -69,7 +91,12 @@ func NewDeepseekClient(apiKey, baseURL, model string, timeout time.Duration) *De
 		httpClient: httpClient,
 		apiKey:     apiKey,
 		model:      model,
+		thinking:   thinking,
 	}
+}
+
+type deepseekThinking struct {
+	Type string `json:"type"`
 }
 
 type deepseekChatRequest struct {
@@ -81,6 +108,7 @@ type deepseekChatRequest struct {
 	Temperature    float64                 `json:"temperature,omitempty"`
 	Stream         bool                    `json:"stream,omitempty"`
 	ResponseFormat *DeepseekResponseFormat `json:"response_format,omitempty"`
+	Thinking       *deepseekThinking       `json:"thinking,omitempty"`
 }
 
 // DeepseekResponseFormat ativa o JSON mode da API (compatível com o schema OpenAI).
@@ -127,6 +155,7 @@ func (c *DeepseekClient) Chat(ctx context.Context, messages []DeepseekMessage, t
 		MaxTokens:   maxTokens,
 		Temperature: 0.2,
 		Stream:      false,
+		Thinking:    c.thinking,
 	}
 
 	resp, err := c.httpClient.Do(ctx, http.MethodPost, "/chat/completions", req)
@@ -200,6 +229,7 @@ func (c *DeepseekClient) ChatJSON(ctx context.Context, messages []DeepseekMessag
 		MaxTokens:      maxTokens,
 		Temperature:    0.2,
 		ResponseFormat: &DeepseekResponseFormat{Type: "json_object"},
+		Thinking:       c.thinking,
 	})
 }
 
@@ -218,6 +248,7 @@ func (c *DeepseekClient) ChatStream(
 		MaxTokens:   maxTokens,
 		Temperature: 0.2,
 		Stream:      true,
+		Thinking:    c.thinking,
 	}
 
 	resp, err := c.httpClient.Do(ctx, http.MethodPost, "/chat/completions", req)
@@ -322,6 +353,7 @@ func (c *DeepseekClient) ChatNoTools(ctx context.Context, messages []DeepseekMes
 		MaxTokens:   maxTokens,
 		Temperature: 0.2,
 		Stream:      false,
+		Thinking:    c.thinking,
 	}
 
 	resp, err := c.httpClient.Do(ctx, http.MethodPost, "/chat/completions", req)
