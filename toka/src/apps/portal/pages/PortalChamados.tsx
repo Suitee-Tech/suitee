@@ -13,6 +13,8 @@ import { Tabs, TabsList, TabsTrigger } from "../../../shared/ui/tabs";
 import { Textarea } from "../../../shared/ui/textarea";
 import { DealSwitcher } from "../components/DealSwitcher";
 import { PortalError } from "../components/PortalState";
+import { MediaImage } from "../../../shared/components/MediaImage";
+import { getMediaUrl } from "../../../shared/media";
 import { portalService, type CreateMaintenanceTicketRequest, type CreateTicketRequest, type PortalTicket } from "../services/portal.service";
 import { portalKeys } from "../hooks/queryKeys";
 import { usePortalDealMaintenance, usePortalDealTickets } from "../hooks/useDealResources";
@@ -449,7 +451,7 @@ export function PortalChamados() {
                       <div className="mt-3 grid grid-cols-3 gap-2">
                         {maintenancePreviews.map((u) => (
                           <div key={u} className="overflow-hidden rounded-xl border bg-card">
-                            <img src={u} alt="" className="w-full h-20 object-cover" />
+                            <MediaImage src={u} alt="" className="w-full h-20 object-cover" />
                           </div>
                         ))}
                       </div>
@@ -561,8 +563,8 @@ export function PortalChamados() {
                       {c.attachments && c.attachments.length > 0 && (
                         <div className="mt-3 grid grid-cols-3 gap-2">
                           {c.attachments.map((u) => (
-                            <a key={u} href={u} target="_blank" rel="noreferrer" className="block overflow-hidden rounded-xl border bg-card">
-                              <img src={u} alt="" className="w-full h-20 object-cover" />
+                            <a key={u} href={getMediaUrl(u)} target="_blank" rel="noreferrer" className="block overflow-hidden rounded-xl border bg-card">
+                              <MediaImage src={u} alt="" className="w-full h-20 object-cover" />
                             </a>
                           ))}
                         </div>
@@ -602,7 +604,7 @@ export function PortalChamados() {
                     <div className="mt-3 grid grid-cols-3 gap-2">
                       {commentPreviews.map((u) => (
                         <div key={u} className="overflow-hidden rounded-xl border bg-card">
-                          <img src={u} alt="" className="w-full h-20 object-cover" />
+                          <MediaImage src={u} alt="" className="w-full h-20 object-cover" />
                         </div>
                       ))}
                     </div>
@@ -659,8 +661,8 @@ export function PortalChamados() {
                   <div className="text-label font-bold text-foreground">Fotos</div>
                   <div className="mt-3 grid grid-cols-3 gap-2">
                     {selectedMaintenance.attachments.map((u) => (
-                      <a key={u} href={u} target="_blank" rel="noreferrer" className="block overflow-hidden rounded-xl border bg-card">
-                        <img src={u} alt="" className="w-full h-24 object-cover" />
+                      <a key={u} href={getMediaUrl(u)} target="_blank" rel="noreferrer" className="block overflow-hidden rounded-xl border bg-card">
+                        <MediaImage src={u} alt="" className="w-full h-24 object-cover" />
                       </a>
                     ))}
                   </div>

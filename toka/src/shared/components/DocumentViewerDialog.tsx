@@ -13,7 +13,7 @@ import {
 } from "lucide-react";
 import { Button } from "../ui/button";
 import { cn } from "../ui/utils";
-import { getGatewayOrigin } from "../services/api";
+import { toGatewayUrl } from "../services/api";
 import { ExpandableSidePanel } from "./ExpandableSidePanel";
 import {
   DocumentErrorState,
@@ -186,27 +186,10 @@ export interface DocumentViewerDialogProps {
 }
 
 export function DocumentViewerDialog({ open, onOpenChange, url, title, contentType, superDocUser }: DocumentViewerDialogProps) {
-  const effectiveUrl = useMemo(() => {
-    try {
-      const u = new URL(url, window.location.origin);
-      const gatewayOrigin = getGatewayOrigin();
-      if (
-        u.origin === gatewayOrigin &&
-        u.origin !== window.location.origin &&
-        gatewayOrigin === window.location.origin &&
-        (u.pathname.startsWith("/uploads/") || u.pathname.startsWith("/api/") || u.pathname.startsWith("/api/v1"))
-      ) {
-        u.protocol = window.location.protocol;
-        u.host = window.location.host;
-      }
-      return u.toString();
-    } catch {
-      return url;
-    }
-  }, [url]);
+  const effectiveUrl = useMemo(() => toGatewayUrl(url), [url]);
 
   const [resolvedContentType, setResolvedContentType] = useState<string | null | undefined>(contentType);
-  const initialKind = inferFileKind(effectiveUrl, contentType);
+  const initialKind = effectiveUrl ? inferFileKind(effectiveUrl, contentType) : "unknown";
   const [kind, setKind] = useState<FileKind>(initialKind);
   const [detecting, setDetecting] = useState<boolean>(initialKind === "unknown");
   const [zoom, setZoom] = useState(1);
@@ -247,9 +230,9 @@ export function DocumentViewerDialog({ open, onOpenChange, url, title, contentTy
       setImgOffset({ x: 0, y: 0 });
       dragRef.current = null;
       setResolvedContentType(contentType);
-      const reset = inferFileKind(effectiveUrl, contentType);
+      const reset = effectiveUrl ? inferFileKind(effectiveUrl, contentType) : "unknown";
       setKind(reset);
-      setDetecting(reset === "unknown");
+      setDetecting(Boolean(effectiveUrl) && reset === "unknown");
       setPdfErrored(false);
       setImgErrored(false);
       setImgLoaded(false);
@@ -261,14 +244,18 @@ export function DocumentViewerDialog({ open, onOpenChange, url, title, contentTy
   useEffect(() => {
     if (!open) return;
     setResolvedContentType(contentType);
-    const next = inferFileKind(effectiveUrl, contentType);
+    const next = effectiveUrl ? inferFileKind(effectiveUrl, contentType) : "unknown";
     setKind(next);
-    setDetecting(next === "unknown");
+    setDetecting(Boolean(effectiveUrl) && next === "unknown");
   }, [open, effectiveUrl, contentType]);
 
   useEffect(() => {
     if (!open) return;
     if (kind !== "unknown") return;
+    if (!effectiveUrl) {
+      setDetecting(false);
+      return;
+    }
 
     const controller = new AbortController();
     let cancelled = false;
@@ -809,4 +796,3 @@ function ShortcutsHelp({ onClose }: { onClose: () => void }) {
     </div>
   );
 }
-

@@ -84,6 +84,10 @@ type DocumentService struct {
 	eventBus       events.EventBus
 }
 
+type internalStorageURLResolver interface {
+	ResolveInternalURL(raw string) (string, error)
+}
+
 func NewDocumentService(repo document.RepositoryInterface, storageService storage.Service) *DocumentService {
 	return &DocumentService{
 		repo:    repo,
@@ -348,16 +352,15 @@ func (s *DocumentService) GetFileURL(ctx context.Context, id string) (string, er
 // stored Document to a Clicksign envelope. Tenant verification is the
 // caller's responsibility — we only enforce that the file exists.
 //
-// The lookup prefers the local on-disk path (dev) and falls back to a
-// regular HTTP GET against the FileURL (S3/Supabase). Network failures here
-// surface to the caller; we don't try to recover by re-uploading from
-// Clicksign.
+// The lookup prefers the local on-disk path (dev) and signs remote objects
+// before fetching them. Network failures surface to the caller; we don't try
+// to recover by re-uploading from Clicksign.
 func (s *DocumentService) GetFileContent(ctx context.Context, id string) (*document.Document, []byte, error) {
 	doc, err := s.GetByID(ctx, id)
 	if err != nil {
 		return nil, nil, err
 	}
-	if doc.FileURL == "" {
+	if doc.FileURL == "" && doc.StorageKey == "" {
 		return doc, nil, fmt.Errorf("document has no file uploaded")
 	}
 
@@ -380,10 +383,27 @@ func (s *DocumentService) GetFileContent(ctx context.Context, id string) (*docum
 		}
 	}
 
-	// Remote URL — issue a plain HTTP GET. Anything backing S3/Supabase
-	// must accept anonymous reads or expose a public-read URL; presigned
-	// links are handled by GetDownloadURL, not this code path.
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, doc.FileURL, nil)
+	remoteURL := doc.FileURL
+	if doc.StorageKey != "" {
+		if s.storage == nil {
+			return doc, nil, fmt.Errorf("document storage is not configured")
+		}
+		remoteURL, err = s.storage.GetPresignedURL(ctx, documentBucket, doc.StorageKey, presignedURLTTL)
+		if err != nil {
+			return doc, nil, fmt.Errorf("sign document URL: %w", err)
+		}
+		if resolver, ok := s.storage.(internalStorageURLResolver); ok {
+			remoteURL, err = resolver.ResolveInternalURL(remoteURL)
+			if err != nil {
+				return doc, nil, fmt.Errorf("resolve internal document URL: %w", err)
+			}
+		}
+	}
+	if remoteURL == "" {
+		return doc, nil, fmt.Errorf("document has no downloadable URL")
+	}
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, remoteURL, nil)
 	if err != nil {
 		return doc, nil, fmt.Errorf("build request: %w", err)
 	}
@@ -425,7 +445,13 @@ func (s *DocumentService) GetDownloadURL(ctx context.Context, id, tenantID strin
 		return "", fmt.Errorf("access denied")
 	}
 	if doc.StorageKey != "" {
+		if s.storage == nil {
+			return "", fmt.Errorf("document storage is not configured")
+		}
 		return s.storage.GetPresignedURL(ctx, documentBucket, doc.StorageKey, presignedURLTTL)
+	}
+	if doc.FileURL != "" {
+		return doc.FileURL, nil
 	}
 
 	// No local copy yet. For contract-linked documents we can fall back to
@@ -433,7 +459,7 @@ func (s *DocumentService) GetDownloadURL(ctx context.Context, id, tenantID strin
 	// what triggered PersistSignedContractPDF in the first place, so it's
 	// guaranteed to point to a real file. We try the persist on demand so
 	// the next fetch hits Supabase instead of round-tripping Clicksign.
-	if doc.ContractID != "" && s.contractLookup != nil {
+	if doc.Category == document.CategoryContrato && doc.ContractID != "" && s.contractLookup != nil {
 		externalURL, _ := s.contractLookup.GetSignedDocumentURL(ctx, tenantID, doc.ContractID)
 		if externalURL != "" {
 			// Best-effort persist. If it succeeds the next call lands on

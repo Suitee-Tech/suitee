@@ -165,6 +165,10 @@ readonly env_file
 # O arquivo e tratado como dotenv literal. Nenhuma linha e executada como shell.
 public_api_url="$(read_env_literal "$env_file" PUBLIC_API_URL "" true)"
 public_frontend_url="$(read_env_literal "$env_file" PUBLIC_FRONTEND_URL "" true)"
+supabase_public_url="$(read_env_literal "$env_file" SUPABASE_PUBLIC_URL "" false)"
+if [[ -z "$supabase_public_url" ]]; then
+  supabase_public_url="$(read_env_literal "$env_file" SUPABASE_URL "" true)"
+fi
 github_repository="$(read_env_literal "$env_file" GITHUB_REPOSITORY "${GITHUB_REPOSITORY:-suitee/local}" false)"
 compose_project_name="$(read_env_literal "$env_file" COMPOSE_PROJECT_NAME "${COMPOSE_PROJECT_NAME:-suitee-$environment}" false)"
 
@@ -172,11 +176,40 @@ compose_project_name="$(read_env_literal "$env_file" COMPOSE_PROJECT_NAME "${COM
   deploy_die "PUBLIC_API_URL deve ser uma URL HTTPS literal"
 [[ "$public_frontend_url" =~ ^https://[A-Za-z0-9][A-Za-z0-9._:-]*(/[^[:space:]]*)?$ ]] || \
   deploy_die "PUBLIC_FRONTEND_URL deve ser uma URL HTTPS literal"
+[[ "$supabase_public_url" =~ ^https://[A-Za-z0-9][A-Za-z0-9._:-]*(/[^[:space:]]*)?$ ]] || \
+  deploy_die "SUPABASE_PUBLIC_URL deve ser uma URL HTTPS publica"
+[[ "$supabase_public_url" != *"?"* && "$supabase_public_url" != *"#"* ]] || \
+  deploy_die "SUPABASE_PUBLIC_URL nao pode conter query string ou fragmento"
+
+supabase_public_authority="${supabase_public_url#https://}"
+supabase_public_authority="${supabase_public_authority%%/*}"
+supabase_public_host="$supabase_public_authority"
+supabase_public_port=""
+if [[ "$supabase_public_authority" == *:* ]]; then
+  supabase_public_port="${supabase_public_authority##*:}"
+  supabase_public_host="${supabase_public_authority%:*}"
+  [[ "$supabase_public_port" =~ ^[0-9]+$ ]] || \
+    deploy_die "SUPABASE_PUBLIC_URL possui porta invalida"
+  supabase_public_port_number=$((10#$supabase_public_port))
+  (( supabase_public_port_number >= 1 && supabase_public_port_number <= 65535 )) || \
+    deploy_die "SUPABASE_PUBLIC_URL possui porta fora do intervalo valido"
+fi
+supabase_public_host="$(printf '%s' "$supabase_public_host" | tr '[:upper:]' '[:lower:]')"
+supabase_public_host="${supabase_public_host%.}"
+[[ "$supabase_public_host" == *.* && "$supabase_public_host" != *:* ]] || \
+  deploy_die "SUPABASE_PUBLIC_URL deve usar um hostname publico qualificado"
+case "$supabase_public_host" in
+  localhost|*.localhost|host.docker.internal|*.docker.internal|*.internal|*.local)
+    deploy_die "SUPABASE_PUBLIC_URL nao pode apontar para um host local ou interno"
+    ;;
+esac
+[[ ! "$supabase_public_host" =~ ^(0\.|10\.|127\.|169\.254\.|192\.168\.|100\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\.|172\.(1[6-9]|2[0-9]|3[01])\.) ]] || \
+  deploy_die "SUPABASE_PUBLIC_URL nao pode apontar para um host local ou interno"
 [[ "$github_repository" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || \
   deploy_die "GITHUB_REPOSITORY invalido"
 [[ "$compose_project_name" =~ ^[a-z0-9][a-z0-9_-]*$ ]] || \
   deploy_die "COMPOSE_PROJECT_NAME invalido"
-readonly public_api_url public_frontend_url github_repository compose_project_name
+readonly public_api_url public_frontend_url supabase_public_url supabase_public_host github_repository compose_project_name
 
 base_process_env=(
   /usr/bin/env -i

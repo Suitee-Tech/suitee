@@ -20,6 +20,7 @@ variáveis principais são:
 
 ```env
 SUPABASE_URL=https://<project-ref>.supabase.co
+SUPABASE_PUBLIC_URL=https://<project-ref>.supabase.co
 SUPABASE_JWKS_URL=${SUPABASE_URL}/auth/v1/.well-known/jwks.json
 SUPABASE_ANON_KEY=
 SUPABASE_SERVICE_ROLE_KEY=
@@ -35,6 +36,11 @@ Regras importantes:
 
 - `SUPABASE_SERVICE_ROLE_KEY` existe apenas no backend e nunca deve ser exposta
   no bundle do frontend.
+- `SUPABASE_URL` é o endpoint usado pelos serviços. `SUPABASE_PUBLIC_URL` é a
+  origem entregue ao navegador em imagens e links assinados; em beta/produção
+  ela deve ser HTTPS e publicamente resolvível. Em desenvolvimento Docker, use
+  `host.docker.internal` apenas em `SUPABASE_URL` e `http://localhost:54321` em
+  `SUPABASE_PUBLIC_URL`.
 - `DATABASE_URI` é a conexão principal exigida pelo Compose de produção.
 - `SUPABASE_DB_URL` é o alias explícito usado pelos serviços integrados ao
   Supabase; em produção ele deve apontar para o mesmo banco tenant-scoped de

@@ -206,7 +206,11 @@ func SetupRouter(
 	// devolve 500 explicativo no upload (feature flag-friendly).
 	proofUploadHandler := NewProofUploadHandler(nil)
 	if supURL, supKey := os.Getenv("SUPABASE_URL"), os.Getenv("SUPABASE_SERVICE_ROLE_KEY"); supURL != "" && supKey != "" {
-		if sup, sErr := storage.NewSupabaseStorage(storage.SupabaseConfig{URL: supURL, ServiceRoleKey: supKey}); sErr == nil {
+		if sup, sErr := storage.NewSupabaseStorage(storage.SupabaseConfig{
+			URL:            supURL,
+			PublicURL:      os.Getenv("SUPABASE_PUBLIC_URL"),
+			ServiceRoleKey: supKey,
+		}); sErr == nil {
 			proofUploadHandler = NewProofUploadHandler(sup)
 		} else {
 			logger.Warn("supabase storage init failed; proofs upload disabled", "error", sErr.Error())

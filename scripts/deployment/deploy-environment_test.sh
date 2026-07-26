@@ -205,6 +205,7 @@ setup_case() {
   printf '%s\n' \
     'PUBLIC_API_URL=https://api.example.test' \
     'PUBLIC_FRONTEND_URL=https://app.example.test' \
+    'SUPABASE_PUBLIC_URL=https://project-ref.supabase.co' \
     'MIGRATION_DATABASE_URI=postgresql://migrator:migration-secret@database:5432/postgres' \
     'DATABASE_URI_SERVICE=postgresql://service:service-secret@database:5432/postgres' \
     'MALICIOUS=$(touch should-never-exist)' > "$original_env"
@@ -378,6 +379,39 @@ test_symlink_environment_file_is_rejected() {
   (( tests_run += 1 ))
 }
 
+test_internal_supabase_public_url_is_rejected() {
+  local candidate case_name rewritten_env
+  while IFS='|' read -r case_name candidate; do
+    setup_case "internal-supabase-$case_name"
+    rewritten_env="$case_dir/.env.rewritten"
+    awk -v replacement="SUPABASE_PUBLIC_URL=$candidate" '
+      /^SUPABASE_PUBLIC_URL=/ {
+        print replacement
+        next
+      }
+      { print }
+    ' "$original_env" > "$rewritten_env"
+    mv "$rewritten_env" "$original_env"
+    chmod 600 "$original_env"
+
+    run_deploy
+    (( last_status != 0 )) || fail "$candidate deveria bloquear deploy"
+    grep -Fq 'SUPABASE_PUBLIC_URL' "$case_dir/output.log" || \
+      fail "$candidate nao foi diagnosticada como URL publica invalida"
+    [[ ! -s "$pipeline_log" ]] || fail "URL interna do Supabase deveria falhar antes do pipeline"
+  done <<'EOF'
+docker|https://host.docker.internal:54321
+localhost-case|https://LOCALHOST.:54321
+private-10|https://10.10.0.5:54321
+private-172|https://172.18.0.2
+unspecified|https://0.0.0.0
+single-label|https://supabase:54321
+invalid-port|https://project.supabase.co:abc
+query|https://project.supabase.co/?debug=1
+EOF
+  (( tests_run += 1 ))
+}
+
 test_rebuild_divergence_preserves_write_once_image_manifest() {
   local manifest before_digest after_digest
   setup_case divergent-image-replay
@@ -405,5 +439,6 @@ test_lock_loss_aborts_critical_phase_and_rolls_back
 test_rebuild_divergence_preserves_write_once_image_manifest
 test_permissive_environment_file_is_rejected
 test_symlink_environment_file_is_rejected
+test_internal_supabase_public_url_is_rejected
 
 printf 'deploy_environment_test: OK (%d cenarios)\n' "$tests_run"

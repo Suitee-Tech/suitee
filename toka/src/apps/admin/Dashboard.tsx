@@ -34,6 +34,7 @@ import { commissionService } from "../../shared/services/commission.service";
 
 import { Button } from "../../shared/ui/button";
 import { Avatar, AvatarFallback, AvatarImage } from "../../shared/ui/avatar";
+import { MediaImage } from "../../shared/components/MediaImage";
 import { getAvatarThumbUrl } from "../../shared/media";
 
 export function Dashboard() {
@@ -477,7 +478,7 @@ export function Dashboard() {
                       }}
                       className="flex gap-4 group cursor-pointer"
                     >
-                      <img src={neg.image} alt={neg.property} className="w-16 h-16 rounded-xl object-cover border border-border shrink-0" />
+                      <MediaImage src={neg.image} alt={neg.property} className="w-16 h-16 rounded-xl object-cover border border-border shrink-0" />
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center justify-between mb-1">
                           <h4 className="text-sm font-bold text-foreground truncate group-hover:text-primary-600 dark:group-hover:text-primary-400 transition-colors">

@@ -95,6 +95,10 @@ type fakeStorage struct {
 	uploadCalls  int
 	presignCalls int
 	uploadErr    error
+	presignedURL string
+	presignErr   error
+	internalURL  string
+	resolveCalls int
 }
 
 func (s *fakeStorage) Upload(_ context.Context, _, filename, _ string, content io.Reader) (string, error) {
@@ -114,12 +118,25 @@ func (s *fakeStorage) Delete(_ context.Context, _, _ string) error { return nil 
 func (s *fakeStorage) GetURL(_, filename string) string            { return "http://fake-storage/" + filename }
 func (s *fakeStorage) GetPresignedURL(_ context.Context, _, filename string, _ time.Duration) (string, error) {
 	s.presignCalls++
+	if s.presignErr != nil {
+		return "", s.presignErr
+	}
+	if s.presignedURL != "" {
+		return s.presignedURL, nil
+	}
 	return "http://fake-storage/presigned/" + filename, nil
 }
 func (s *fakeStorage) GetPresignedPutURL(_ context.Context, _, _ string, _ time.Duration) (string, error) {
 	return "", nil
 }
 func (s *fakeStorage) IsPrivate(_ string) bool { return true }
+func (s *fakeStorage) ResolveInternalURL(raw string) (string, error) {
+	s.resolveCalls++
+	if s.internalURL != "" {
+		return s.internalURL, nil
+	}
+	return raw, nil
+}
 
 // buildFakeSignedPDF returns bytes that pass document.ValidateSignedPDF
 // (size >= 1KB, %PDF- prefix, %%EOF in trailing window). Used by the
@@ -451,6 +468,102 @@ func TestGetSignedFileURL_ReturnsPresignedWhenStored(t *testing.T) {
 	}
 	if stor.presignCalls != 1 {
 		t.Errorf("GetPresignedURL calls = %d, want 1", stor.presignCalls)
+	}
+}
+
+func TestGetFileContent_UsesPresignedURLForStoredPrivateDocument(t *testing.T) {
+	const fileBody = "%PDF-1.4\nprivate document\n%%EOF"
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/pdf")
+		_, _ = w.Write([]byte(fileBody))
+	}))
+	defer server.Close()
+
+	repo := &fakeDocumentRepo{
+		docs: []*document.Document{{
+			ID:         "doc-private",
+			TenantID:   "tenant-1",
+			StorageKey: "tenant-1/contracts/private.pdf",
+			FileURL:    "https://supabase.example/storage/v1/object/authenticated/toca-documents/tenant-1/contracts/private.pdf",
+			FileType:   "application/pdf",
+		}},
+	}
+	stor := &fakeStorage{
+		presignedURL: "https://public-storage.example.test/document.pdf?token=signed",
+		internalURL:  server.URL + "?token=signed",
+	}
+	svc := service.NewDocumentService(repo, stor)
+
+	doc, content, err := svc.GetFileContent(context.Background(), "doc-private")
+	if err != nil {
+		t.Fatalf("GetFileContent() error = %v", err)
+	}
+	if doc.ID != "doc-private" {
+		t.Errorf("document ID = %q, want doc-private", doc.ID)
+	}
+	if string(content) != fileBody {
+		t.Errorf("content = %q, want %q", string(content), fileBody)
+	}
+	if stor.presignCalls != 1 {
+		t.Errorf("GetPresignedURL calls = %d, want 1", stor.presignCalls)
+	}
+	if stor.resolveCalls != 1 {
+		t.Errorf("ResolveInternalURL calls = %d, want 1", stor.resolveCalls)
+	}
+}
+
+func TestGetDownloadURL_ReturnsExternalFileWhenStorageKeyIsEmpty(t *testing.T) {
+	const externalURL = "https://files.example.test/inspection/report.pdf"
+	repo := &fakeDocumentRepo{
+		docs: []*document.Document{{
+			ID:         "doc-external",
+			TenantID:   "tenant-1",
+			ContractID: "contract-1",
+			Category:   document.CategoryVistoria,
+			FileURL:    externalURL,
+		}},
+	}
+	stor := &fakeStorage{}
+	svc := service.NewDocumentService(repo, stor)
+
+	got, err := svc.GetDownloadURL(context.Background(), "doc-external", "tenant-1")
+	if err != nil {
+		t.Fatalf("GetDownloadURL() error = %v", err)
+	}
+	if got != externalURL {
+		t.Errorf("GetDownloadURL() = %q, want %q", got, externalURL)
+	}
+	if stor.presignCalls != 0 {
+		t.Errorf("GetPresignedURL calls = %d, want 0", stor.presignCalls)
+	}
+}
+
+func TestGetDownloadURL_PropagatesSigningFailureAfterTenantCheck(t *testing.T) {
+	repo := &fakeDocumentRepo{
+		docs: []*document.Document{{
+			ID:         "doc-private",
+			TenantID:   "tenant-1",
+			StorageKey: "tenant-1/contracts/private.pdf",
+		}},
+	}
+	stor := &fakeStorage{presignErr: errors.New("storage unavailable")}
+	svc := service.NewDocumentService(repo, stor)
+
+	if _, err := svc.GetDownloadURL(context.Background(), "doc-private", "tenant-1"); err == nil ||
+		!strings.Contains(err.Error(), "storage unavailable") {
+		t.Fatalf("GetDownloadURL() error = %v, want storage failure", err)
+	}
+	if stor.presignCalls != 1 {
+		t.Errorf("GetPresignedURL calls = %d, want 1", stor.presignCalls)
+	}
+
+	stor.presignCalls = 0
+	if _, err := svc.GetDownloadURL(context.Background(), "doc-private", "tenant-2"); err == nil ||
+		!strings.Contains(err.Error(), "access denied") {
+		t.Fatalf("cross-tenant GetDownloadURL() error = %v, want access denied", err)
+	}
+	if stor.presignCalls != 0 {
+		t.Errorf("cross-tenant request called GetPresignedURL %d times, want 0", stor.presignCalls)
 	}
 }
 
