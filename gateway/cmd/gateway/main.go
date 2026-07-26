@@ -35,7 +35,14 @@ func main() {
 	r.Use(pkgmw.RequestID())
 	r.Use(tracing.Middleware("gateway"))
 	r.Use(metrics.GinMiddleware("gateway"))
-	r.Use(pkgmw.RequestTimeout(60 * time.Second))
+	r.Use(pkgmw.RequestTimeoutWithSkip(60*time.Second, func(c *gin.Context) bool {
+		switch c.Request.URL.Path {
+		case "/api/v1/ai/chat", "/api/v1/ws":
+			return true
+		default:
+			return false
+		}
+	}))
 	r.RedirectTrailingSlash = false
 	readiness := health.NewReadinessChecker()
 	if rdb != nil {

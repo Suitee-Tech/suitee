@@ -5,9 +5,9 @@
     "semantic_hash": "64324a715818c119395a9e7310931b4f"
   },
   "gateway/cmd/gateway/main.go": {
-    "mtime": 1779990814.5725126,
-    "ast_hash": "ed9e5fb6457456a88992252c08c4fb4b",
-    "semantic_hash": "ed9e5fb6457456a88992252c08c4fb4b"
+    "mtime": 1785031579.5682209,
+    "ast_hash": "91fe4be74a8f81912dd1775e54b7b82a",
+    "semantic_hash": ""
   },
   "gateway/go.mod": {
     "mtime": 1779918001.827931,
@@ -115,9 +115,9 @@
     "semantic_hash": "1a233d357e5f27e15c2e0fece437b5c8"
   },
   "gateway/internal/services/proxy/service.go": {
-    "mtime": 1780765348.9892466,
-    "ast_hash": "31739679dc3b64f5c083c3e7237c012e",
-    "semantic_hash": "31739679dc3b64f5c083c3e7237c012e"
+    "mtime": 1785031579.1697862,
+    "ast_hash": "724ad86f0ad98c38119672faf3690f9b",
+    "semantic_hash": ""
   },
   "patch_routes.py": {
     "mtime": 1776704226.7792983,
@@ -590,9 +590,9 @@
     "semantic_hash": "b8b82123d7fcff0e14d2e191fd028f95"
   },
   "pkg/middleware/stack.go": {
-    "mtime": 1779918001.8300796,
-    "ast_hash": "e8dc0f25cbd773b0352a2250df52673a",
-    "semantic_hash": "e8dc0f25cbd773b0352a2250df52673a"
+    "mtime": 1785031579.7250884,
+    "ast_hash": "5e473f0bb5ab9d07a3a2116af3da1aa1",
+    "semantic_hash": ""
   },
   "pkg/middleware/stack_test.go": {
     "mtime": 1779918001.8301637,
@@ -600,9 +600,9 @@
     "semantic_hash": "c64f4300bcc54af2e711bf59cce2be2a"
   },
   "pkg/middleware/timeout.go": {
-    "mtime": 1778909534.732669,
-    "ast_hash": "75f03b1769c1b29d34a13d889becc001",
-    "semantic_hash": "75f03b1769c1b29d34a13d889becc001"
+    "mtime": 1785031579.3261323,
+    "ast_hash": "ad3344ec838d59ce0d589db8d90365a8",
+    "semantic_hash": ""
   },
   "pkg/pagination/cursor.go": {
     "mtime": 1778909534.7329462,
@@ -10552,6 +10552,16 @@
   "toka/src/shared/ui/avatar.test.tsx": {
     "mtime": 1785026675.7686524,
     "ast_hash": "a93406256bd2de6cdacc3ab37c0b977c",
+    "semantic_hash": ""
+  },
+  "gateway/internal/services/proxy/service_test.go": {
+    "mtime": 1785031309.224925,
+    "ast_hash": "b71309acb2b00d2b5de6e991bc03fce0",
+    "semantic_hash": ""
+  },
+  "pkg/middleware/timeout_test.go": {
+    "mtime": 1785031579.8720891,
+    "ast_hash": "0c9dd7c3388844482490596c32eacc5f",
     "semantic_hash": ""
   }
 }
