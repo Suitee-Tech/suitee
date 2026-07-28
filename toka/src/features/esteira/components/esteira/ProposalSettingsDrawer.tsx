@@ -1,8 +1,9 @@
-import { useMemo, useState } from "react";
-import { AlertTriangle, Settings2, FileSignature, UserCheck } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { AlertTriangle, Settings2, FileSignature, Loader2, UserCheck } from "lucide-react";
 import { clsx } from "clsx";
 import { ExpandableSidePanel } from "../../../../shared/components/ExpandableSidePanel";
 import { useDealsContext } from "../../../../shared/context/DealsContext";
+import { useRequestScopeGuard } from "../../../../shared/hooks/useRequestScopeGuard";
 import type { DealDTO, PartyDTO, Signer } from "../../../../shared/services/deal.service";
 import { notifyApiError } from "../../../../shared/services/errorToast";
 import { toast } from "sonner";
@@ -49,43 +50,133 @@ function isSignerRequired(s: Signer): boolean {
  return s.is_required ?? true;
 }
 
+type RequirementOverrides = Record<string, boolean>;
+type PendingRequirements = Record<string, true>;
+
+function withoutRequirement<T extends RequirementOverrides | PendingRequirements>(
+ current: T,
+ id: string,
+): T {
+ if (!(id in current)) return current;
+ const next = { ...current };
+ delete next[id];
+ return next;
+}
+
 export function ProposalSettingsDrawer({ open, onClose, deal }: ProposalSettingsDrawerProps) {
  const { updateParty, updateSigner } = useDealsContext();
- const [savingPartyId, setSavingPartyId] = useState<string | null>(null);
- const [savingSignerId, setSavingSignerId] = useState<string | null>(null);
+ const beginScopedRequest = useRequestScopeGuard(deal.id);
+ const [partyOverrides, setPartyOverrides] = useState<RequirementOverrides>({});
+ const [signerOverrides, setSignerOverrides] = useState<RequirementOverrides>({});
+ const [savingPartyIds, setSavingPartyIds] = useState<PendingRequirements>({});
+ const [savingSignerIds, setSavingSignerIds] = useState<PendingRequirements>({});
 
  const parties = deal.parties ?? [];
  const signers = deal.signers ?? [];
 
+ useEffect(() => {
+  setPartyOverrides({});
+  setSignerOverrides({});
+  setSavingPartyIds({});
+  setSavingSignerIds({});
+ }, [deal.id]);
+
+ // Keep an optimistic override while an invalidation/refetch still exposes the
+ // previous aggregate. Once the deal cache confirms the requested value, the
+ // override is discarded and the server-backed prop becomes authoritative.
+ useEffect(() => {
+  setPartyOverrides((current) => {
+   let next = current;
+   for (const party of parties) {
+    const override = current[party.id];
+    if (
+     override !== undefined
+     && !savingPartyIds[party.id]
+     && isPartyRequired(party) === override
+    ) {
+     next = withoutRequirement(next, party.id);
+    }
+   }
+   return next;
+  });
+ }, [parties, savingPartyIds]);
+
+ useEffect(() => {
+  setSignerOverrides((current) => {
+   let next = current;
+   for (const signer of signers) {
+    const override = current[signer.id];
+    if (
+     override !== undefined
+     && !savingSignerIds[signer.id]
+     && isSignerRequired(signer) === override
+    ) {
+     next = withoutRequirement(next, signer.id);
+    }
+   }
+   return next;
+  });
+ }, [signers, savingSignerIds]);
+
+ const partyIsRequired = (party: PartyDTO) =>
+  partyOverrides[party.id] ?? isPartyRequired(party);
+ const signerIsRequired = (signer: Signer) =>
+  signerOverrides[signer.id] ?? isSignerRequired(signer);
+
  const requiredPartiesCount = useMemo(
- () => parties.filter(isPartyRequired).length,
- [parties],
+  () => parties.filter(partyIsRequired).length,
+  [parties, partyOverrides],
  );
  const requiredSignersCount = useMemo(
- () => signers.filter(isSignerRequired).length,
- [signers],
+  () => signers.filter(signerIsRequired).length,
+  [signers, signerOverrides],
  );
 
  const handleTogglePartyRequired = async (party: PartyDTO, next: boolean) => {
- setSavingPartyId(party.id);
+ const isCurrent = beginScopedRequest();
+ setPartyOverrides((current) => ({ ...current, [party.id]: next }));
+ setSavingPartyIds((current) => ({ ...current, [party.id]: true }));
  try {
- await updateParty(deal.id, party.id, { signature_required: next });
+ const updatedDeal = await updateParty(deal.id, party.id, { signature_required: next });
+ if (!isCurrent()) return;
+ const updatedParty = updatedDeal?.parties?.find((candidate) => candidate.id === party.id);
+ setPartyOverrides((current) => ({
+  ...current,
+  [party.id]: updatedParty ? isPartyRequired(updatedParty) : next,
+ }));
+ toast.success(next ? "Aceite marcado como obrigatório." : "Aceite marcado como opcional.");
  } catch (err) {
+ if (!isCurrent()) return;
+ setPartyOverrides((current) => withoutRequirement(current, party.id));
  notifyApiError(err, { context: "Atualizar parte" });
  } finally {
- setSavingPartyId(null);
+ if (isCurrent()) {
+  setSavingPartyIds((current) => withoutRequirement(current, party.id));
+ }
  }
  };
 
  const handleToggleSignerRequired = async (signer: Signer, next: boolean) => {
- setSavingSignerId(signer.id);
+ const isCurrent = beginScopedRequest();
+ setSignerOverrides((current) => ({ ...current, [signer.id]: next }));
+ setSavingSignerIds((current) => ({ ...current, [signer.id]: true }));
  try {
- await updateSigner(deal.id, signer.id, { is_required: next });
+ const updatedDeal = await updateSigner(deal.id, signer.id, { is_required: next });
+ if (!isCurrent()) return;
+ const updatedSigner = updatedDeal?.signers?.find((candidate) => candidate.id === signer.id);
+ setSignerOverrides((current) => ({
+  ...current,
+  [signer.id]: updatedSigner ? isSignerRequired(updatedSigner) : next,
+ }));
  toast.success(next ? "Assinatura marcada como obrigatória." : "Assinatura marcada como opcional.");
  } catch (err) {
+ if (!isCurrent()) return;
+ setSignerOverrides((current) => withoutRequirement(current, signer.id));
  notifyApiError(err, { context: "Atualizar assinatura" });
  } finally {
- setSavingSignerId(null);
+ if (isCurrent()) {
+  setSavingSignerIds((current) => withoutRequirement(current, signer.id));
+ }
  }
  };
 
@@ -136,8 +227,8 @@ export function ProposalSettingsDrawer({ open, onClose, deal }: ProposalSettings
 
  <ul className="flex flex-col gap-2">
  {parties.map((party) => {
- const required = isPartyRequired(party);
- const saving = savingPartyId === party.id;
+ const required = partyIsRequired(party);
+ const saving = Boolean(savingPartyIds[party.id]);
  const label = partyRoleLabel[party.role] ?? party.role;
  return (
  <li
@@ -162,7 +253,8 @@ export function ProposalSettingsDrawer({ open, onClose, deal }: ProposalSettings
  </div>
  <RequirementToggle
  checked={required}
- disabled={saving}
+ loading={saving}
+ accessibleLabel={`Aceite obrigatório para ${party.name || "parte sem nome"}`}
  onChange={(next) => handleTogglePartyRequired(party, next)}
  />
  </li>
@@ -199,8 +291,8 @@ export function ProposalSettingsDrawer({ open, onClose, deal }: ProposalSettings
 
  <ul className="flex flex-col gap-2">
  {signers.map((signer) => {
- const required = isSignerRequired(signer);
- const saving = savingSignerId === signer.id;
+ const required = signerIsRequired(signer);
+ const saving = Boolean(savingSignerIds[signer.id]);
  const label = signerRoleLabel[(signer.role ?? "").toLowerCase()] ?? signer.role;
  return (
  <li
@@ -232,7 +324,8 @@ export function ProposalSettingsDrawer({ open, onClose, deal }: ProposalSettings
  </div>
  <RequirementToggle
  checked={required}
- disabled={saving}
+ loading={saving}
+ accessibleLabel={`Assinatura obrigatória para ${signer.name || "assinante sem nome"}`}
  onChange={(next) => handleToggleSignerRequired(signer, next)}
  />
  </li>
@@ -247,24 +340,48 @@ export function ProposalSettingsDrawer({ open, onClose, deal }: ProposalSettings
 
 interface RequirementToggleProps {
  checked: boolean;
- disabled?: boolean;
+ loading?: boolean;
+ accessibleLabel: string;
  onChange: (next: boolean) => void;
 }
 
-function RequirementToggle({ checked, disabled, onChange }: RequirementToggleProps) {
+function RequirementToggle({
+ checked,
+ loading = false,
+ accessibleLabel,
+ onChange,
+}: RequirementToggleProps) {
  return (
- <label
+ <div
  className={clsx(
- "inline-flex items-center gap-2 cursor-pointer select-none",
- disabled && "opacity-60 cursor-wait",
+ "inline-flex items-center gap-2 select-none",
+ loading && "cursor-wait",
  )}
  >
- <span className="text-xs text-muted-foreground">Obrigatório</span>
  <span
+ role="status"
+ aria-live="polite"
+ className="inline-flex min-w-[5.25rem] items-center justify-end gap-1 text-xs text-muted-foreground"
+ >
+ {loading ? (
+ <>
+ <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+ Salvando
+ </>
+ ) : (
+ "Obrigatório"
+ )}
+ </span>
+ <button
+ type="button"
  role="switch"
  aria-checked={checked}
+ aria-busy={loading}
+ aria-label={accessibleLabel}
+ disabled={loading}
+ onClick={() => onChange(!checked)}
  className={clsx(
- "relative inline-flex h-5 w-9 items-center rounded-full transition-colors",
+ "relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 focus-visible:ring-offset-2 disabled:cursor-wait disabled:opacity-70",
  checked ? "bg-primary-500" : "bg-muted border border-border",
  )}
  >
@@ -274,14 +391,7 @@ function RequirementToggle({ checked, disabled, onChange }: RequirementTogglePro
  checked ? "translate-x-4" : "translate-x-0.5",
  )}
  />
- </span>
- <input
- type="checkbox"
- className="sr-only"
- checked={checked}
- disabled={disabled}
- onChange={(e) => onChange(e.target.checked)}
- />
- </label>
+ </button>
+ </div>
  );
 }

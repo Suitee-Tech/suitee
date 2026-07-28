@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import type { Property, SharedFrom } from "../data";
 import { formatPropertyAddress } from "../data";
@@ -8,7 +8,13 @@ import { partnershipService, type SharedProperty } from "../services/partnership
 import { unwrapApiData } from "../services/api";
 import { notifyApiError } from "../services/errorToast";
 import { mapPropertyDtoToProperty, propertyStatusToBackend } from "../lib/properties/mappers";
-import { fetchPropertiesList, propertiesListQueryKey } from "../properties/queries";
+import { resolvePropertyDetailSnapshot } from "../lib/properties/detailState";
+import {
+  fetchPropertiesList,
+  propertiesListQueryKey,
+  propertyFallbackQueryKey,
+  propertyQueryKey,
+} from "../properties/queries";
 import { coerceMoneyBR } from "../utils/format";
 import { useDataChangeRefresh } from "../hooks/useDataChangeRefresh";
 import { useRequestScopeGuard } from "../hooks/useRequestScopeGuard";
@@ -18,8 +24,8 @@ type PropertiesContextValue = {
   setProperties: React.Dispatch<React.SetStateAction<Property[]>>;
   fetchProperties: () => Promise<void>;
   addProperty: (property: Omit<Property, "id">) => Promise<Property | null>;
-  updateProperty: (id: string, updates: Partial<Property>) => Promise<void>;
-  updatePropertyStatus: (id: string, status: Property["status"]) => Promise<void>;
+  updateProperty: (id: string, updates: Partial<Property>) => Promise<Property | null>;
+  updatePropertyStatus: (id: string, status: Property["status"]) => Promise<boolean>;
 };
 
 const PropertiesContext = createContext<PropertiesContextValue | null>(null);
@@ -75,6 +81,23 @@ function mergeOwnedAndShared<T extends { id: string }>(owned: T[], shared: T[]):
   return [...owned, ...extras];
 }
 
+export function reconcilePropertyQueryCaches(
+  queryClient: QueryClient,
+  tenantId: string | undefined,
+  dto: PropertyDTO,
+  property: Property,
+) {
+  queryClient.setQueryData(propertyQueryKey(property.id, tenantId), dto);
+  queryClient.setQueryData(propertyFallbackQueryKey(property.id, tenantId), property);
+  queryClient.setQueriesData<PropertyDTO[]>(
+    { queryKey: ["properties", tenantId ?? "no-tenant"] },
+    (current) => {
+      if (!Array.isArray(current)) return current;
+      return current.map((item) => (item.id === property.id ? dto : item));
+    },
+  );
+}
+
 export function PropertiesProvider({
   children,
   isAuthenticated,
@@ -97,6 +120,7 @@ export function PropertiesProvider({
   const queryClient = useQueryClient();
 
   const [properties, setProperties] = useState<Property[]>([]);
+  const propertyMutationGenerationRef = useRef(new Map<string, number>());
   const beginScopedRequest = useRequestScopeGuard(`${isAuthenticated}:${companyId ?? ""}`);
 
   const fetchProperties = useCallback(async () => {
@@ -277,11 +301,33 @@ export function PropertiesProvider({
   const updateProperty = useCallback(
     async (id: string, updates: Partial<Property>) => {
       const isCurrent = beginScopedRequest();
-      setProperties((prev) => prev.map((p) => (p.id === id ? { ...p, ...updates } : p)));
+      const mutationGeneration =
+        (propertyMutationGenerationRef.current.get(id) ?? 0) + 1;
+      propertyMutationGenerationRef.current.set(id, mutationGeneration);
+      const fallbackKey = propertyFallbackQueryKey(id, companyId);
+      const previousFallback = queryClient.getQueryData<Property>(fallbackKey);
+      const contextProperty = properties.find((p) => p.id === id);
+      const oldProp =
+        resolvePropertyDetailSnapshot(contextProperty, previousFallback) ??
+        contextProperty ??
+        previousFallback;
+      if (!oldProp) {
+        notifyApiError(new Error("Property not found"), { context: "Atualizar imóvel" });
+        return null;
+      }
+
+      const optimisticProperty = { ...oldProp, ...updates };
+
+      setProperties((prev) => {
+        const exists = prev.some((property) => property.id === id);
+        return exists
+          ? prev.map((property) => (property.id === id ? optimisticProperty : property))
+          : [optimisticProperty, ...prev];
+      });
+      queryClient.setQueryData(fallbackKey, optimisticProperty);
+      const optimisticFallback = queryClient.getQueryData<Property>(fallbackKey);
 
       try {
-        const oldProp = properties.find((p) => p.id === id);
-        if (!oldProp) throw new Error("Property not found");
         const salePrice = coerceMoneyBR((updates as any).price ?? (oldProp as any).price);
         const condoPrice = coerceMoneyBR((updates as any).condominiumFee ?? (oldProp as any).condominiumFee);
         const taxPrice = coerceMoneyBR((updates as any).propertyTax ?? (oldProp as any).propertyTax);
@@ -388,19 +434,61 @@ export function PropertiesProvider({
           capture_exclusivity: updates.captureExclusivity !== undefined ? updates.captureExclusivity : oldProp.captureExclusivity,
         };
 
-        await propertyService.update(id, dto);
+        const response = await propertyService.update(id, dto);
+        const responseData = unwrapApiData<PropertyDTO>(response);
+        if (!responseData?.id) {
+          throw new Error("A API não retornou o imóvel atualizado.");
+        }
+
+        const mappedResponse = mapPropertyDtoToProperty(responseData);
+        const updatedProperty: Property = {
+          ...mappedResponse,
+          displayId: mappedResponse.displayId ?? oldProp.displayId,
+          sharedFrom: oldProp.sharedFrom,
+        };
+
+        if (
+          !isCurrent() ||
+          propertyMutationGenerationRef.current.get(id) !== mutationGeneration
+        ) {
+          return null;
+        }
+        setProperties((prev) => {
+          const exists = prev.some((property) => property.id === id);
+          return exists
+            ? prev.map((property) => (property.id === id ? updatedProperty : property))
+            : [updatedProperty, ...prev];
+        });
+        reconcilePropertyQueryCaches(queryClient, companyId, responseData, updatedProperty);
+        return updatedProperty;
       } catch (err) {
-        if (!isCurrent()) return;
+        if (!isCurrent()) return null;
+        if (propertyMutationGenerationRef.current.get(id) !== mutationGeneration) {
+          return null;
+        }
+        setProperties((prev) => {
+          const current = prev.find((property) => property.id === id);
+          if (current !== optimisticProperty) return prev;
+          if (!contextProperty) return prev.filter((property) => property.id !== id);
+          return prev.map((property) => (property.id === id ? contextProperty : property));
+        });
+        if (queryClient.getQueryData(fallbackKey) === optimisticFallback) {
+          if (previousFallback === undefined) {
+            queryClient.removeQueries({ queryKey: fallbackKey, exact: true });
+          } else {
+            queryClient.setQueryData(fallbackKey, previousFallback);
+          }
+        }
         notifyApiError(err, { context: "Atualizar imóvel" });
-        fetchProperties().catch((e) => notifyApiError(e, { context: "Recarregar imóveis", silent: true }));
+        return null;
       }
     },
-    [beginScopedRequest, fetchProperties, properties],
+    [beginScopedRequest, companyId, properties, queryClient],
   );
 
   const updatePropertyStatus = useCallback(
     async (id: string, status: Property["status"]) => {
-      await updateProperty(id, { status });
+      return Boolean(await updateProperty(id, { status }));
     },
     [updateProperty],
   );
