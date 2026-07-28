@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { DealDTO, PartyDTO } from "../../../shared/services/deal.service";
 import { useDealsContext } from "../../../shared/context/DealsContext";
 import { useLeadsContext } from "../../../shared/context/LeadsContext";
@@ -15,10 +15,12 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "../../../shared/ui/dropdown-menu";
-import { MoreHorizontal, Pencil, Scale, Send, Star, Trash2, Undo2, UserPlus, UserX, Users } from "lucide-react";
+import { Loader2, MoreHorizontal, Pencil, Scale, Send, Star, Trash2, Undo2, UserPlus, UserX, Users } from "lucide-react";
 import { StatusDot, StatusPill, type StatusTone } from "./esteira/PanelPrimitives";
 import { formatCpfCnpj } from "../../../shared/utils/masks";
 import { FieldProvenanceIndicator } from "../../../shared/ui/FieldWithProvenance";
+import { notifyApiError } from "../../../shared/services/errorToast";
+import { useRequestScopeGuard } from "../../../shared/hooks/useRequestScopeGuard";
 
 function partyInitials(name: string, email?: string): string {
   const source = (name && name.trim()) || (email && email.trim()) || "?";
@@ -102,8 +104,100 @@ export function PartiesPanel({
   const [addingRole, setAddingRole] = useState<{ role: any; title: string; description: string; isPrimary: boolean } | null>(null);
   const [showIncomplete, setShowIncomplete] = useState<Record<string, boolean>>({});
   const [editingParty, setEditingParty] = useState<PartyDTO | null>(null);
+  const [spouseDeclarationOverrides, setSpouseDeclarationOverrides] = useState<Record<string, boolean>>({});
+  const [updatingSpousePartyIds, setUpdatingSpousePartyIds] = useState<Set<string>>(() => new Set());
+  const spouseDeclarationRequests = useRef<Set<string>>(new Set());
+  const canonicalSpouseDeclarations = useRef<Map<string, boolean>>(new Map());
+  const beginSpouseDeclarationRequest = useRequestScopeGuard(deal.id);
 
   const parties = deal.parties ?? [];
+  canonicalSpouseDeclarations.current = new Map(
+    parties.map((party) => [party.id, Boolean(party.no_spouse_declared)]),
+  );
+
+  useEffect(() => {
+    spouseDeclarationRequests.current.clear();
+    setSpouseDeclarationOverrides({});
+    setUpdatingSpousePartyIds(new Set());
+  }, [deal.id]);
+
+  useEffect(() => {
+    // The mutation response is applied optimistically below. Keep that local
+    // value until the query snapshot catches up, then yield back to the
+    // canonical deal so later realtime/server changes remain visible.
+    setSpouseDeclarationOverrides((current) => {
+      let changed = false;
+      const next = { ...current };
+      for (const [partyId, value] of Object.entries(current)) {
+        const canonicalParty = parties.find((party) => party.id === partyId);
+        if (!canonicalParty || Boolean(canonicalParty.no_spouse_declared) === value) {
+          delete next[partyId];
+          changed = true;
+        }
+      }
+      return changed ? next : current;
+    });
+  }, [parties]);
+
+  const toggleSpouseDeclaration = async (party: PartyDTO) => {
+    if (spouseDeclarationRequests.current.has(party.id)) return;
+
+    const isCurrentRequest = beginSpouseDeclarationRequest();
+    const hadOverride = Object.prototype.hasOwnProperty.call(spouseDeclarationOverrides, party.id);
+    const previousValue = hadOverride
+      ? spouseDeclarationOverrides[party.id]
+      : Boolean(party.no_spouse_declared);
+    const nextValue = !previousValue;
+
+    spouseDeclarationRequests.current.add(party.id);
+    setSpouseDeclarationOverrides((current) => ({ ...current, [party.id]: nextValue }));
+    setUpdatingSpousePartyIds((current) => {
+      const next = new Set(current);
+      next.add(party.id);
+      return next;
+    });
+
+    try {
+      const updatedDeal = await updateParty(deal.id, party.id, {
+        no_spouse_declared: nextValue,
+      });
+      const canonicalParty = updatedDeal?.parties?.find((candidate) => candidate.id === party.id);
+      const canonicalValue = canonicalParty
+        ? Boolean(canonicalParty.no_spouse_declared)
+        : nextValue;
+      if (!isCurrentRequest()) return;
+      setSpouseDeclarationOverrides((current) => {
+        const next = { ...current };
+        if (canonicalSpouseDeclarations.current.get(party.id) === canonicalValue) {
+          delete next[party.id];
+        } else {
+          next[party.id] = canonicalValue;
+        }
+        return next;
+      });
+      // updateParty already writes the mutation response into the deal query
+      // cache and invalidates it. A second refresh here used to create an
+      // avoidable stale window and made the action depend on a subsequent GET.
+    } catch (error) {
+      if (!isCurrentRequest()) return;
+      setSpouseDeclarationOverrides((current) => {
+        const next = { ...current };
+        if (hadOverride) next[party.id] = previousValue;
+        else delete next[party.id];
+        return next;
+      });
+      notifyApiError(error, { context: "Atualizar declaração de cônjuge" });
+    } finally {
+      if (isCurrentRequest()) {
+        spouseDeclarationRequests.current.delete(party.id);
+        setUpdatingSpousePartyIds((current) => {
+          const next = new Set(current);
+          next.delete(party.id);
+          return next;
+        });
+      }
+    }
+  };
 
   const rolesToRender = useMemo(() => {
     const base = deal.type === "SALE" ? partyRoleOrderSale : partyRoleOrderRent;
@@ -384,6 +478,10 @@ export function PartiesPanel({
                         p.representation &&
                         p.representation.representative_party_id &&
                         p.representation.requires_principal_signature === false;
+                      const noSpouseDeclared = Object.prototype.hasOwnProperty.call(spouseDeclarationOverrides, p.id)
+                        ? spouseDeclarationOverrides[p.id]
+                        : Boolean(p.no_spouse_declared);
+                      const isUpdatingSpouse = updatingSpousePartyIds.has(p.id);
 
                       const ddTone: StatusTone =
                         ddStatusRaw === "APPROVED" ? "ok"
@@ -397,7 +495,11 @@ export function PartiesPanel({
                         : "neutral";
 
                       return (
-                        <article key={p.id} className="px-4 py-4 flex flex-col gap-3.5">
+                        <article
+                          key={p.id}
+                          className="px-4 py-4 flex flex-col gap-3.5"
+                          aria-busy={isUpdatingSpouse || undefined}
+                        >
                           {/* Identity row: avatar + name + email + status pills + actions menu */}
                           <div className="flex items-start gap-3">
                             <Avatar className="w-10 h-10 shrink-0">
@@ -438,11 +540,15 @@ export function PartiesPanel({
                               {/* Relational pills (spouse / representation) — only when relevant */}
                               {(needsSpouse || isRepresented || represents.length > 0) && (
                                 <div className="flex flex-wrap gap-1.5 pt-1">
-                                  {needsSpouse && (spouse ? (
+                                  {needsSpouse && (isUpdatingSpouse ? (
+                                    <StatusPill tone="neutral" icon={<Loader2 className="w-3 h-3 animate-spin" />}>
+                                      Atualizando cônjuge...
+                                    </StatusPill>
+                                  ) : spouse ? (
                                     <StatusPill tone="neutral" icon={<Users className="w-3 h-3" />}>
                                       Cônjuge: {partyNameById[spouse.id]}
                                     </StatusPill>
-                                  ) : p.no_spouse_declared ? (
+                                  ) : noSpouseDeclared ? (
                                     <StatusPill tone="warning" icon={<UserX className="w-3 h-3" />}>
                                       Sem cônjuge declarado
                                     </StatusPill>
@@ -476,10 +582,15 @@ export function PartiesPanel({
                               <DropdownMenu>
                                 <DropdownMenuTrigger
                                   type="button"
-                                  className="inline-flex items-center justify-center h-8 w-8 rounded-md text-muted-foreground hover:bg-muted hover:text-foreground transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+                                  disabled={isUpdatingSpouse}
+                                  className="inline-flex items-center justify-center h-8 w-8 rounded-md text-muted-foreground hover:bg-muted hover:text-foreground transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-60"
                                   aria-label="Mais ações"
                                 >
-                                  <MoreHorizontal className="w-4 h-4" />
+                                  {isUpdatingSpouse ? (
+                                    <Loader2 className="w-4 h-4 animate-spin" />
+                                  ) : (
+                                    <MoreHorizontal className="w-4 h-4" />
+                                  )}
                                 </DropdownMenuTrigger>
                                 <DropdownMenuContent align="end" className="w-56">
                                   <DropdownMenuItem onSelect={() => setEditingParty(p)}>
@@ -512,6 +623,7 @@ export function PartiesPanel({
                                   )}
                                   {needsSpouse && !spouse && (
                                     <DropdownMenuItem
+                                      disabled={isUpdatingSpouse}
                                       onSelect={() => setSpouseFor({ partyId: p.id, label })}
                                     >
                                       <Users className="w-4 h-4 mr-2" />
@@ -520,12 +632,10 @@ export function PartiesPanel({
                                   )}
                                   {needsSpouse && (
                                     <DropdownMenuItem
-                                      onSelect={async () => {
-                                        await updateParty(deal.id, p.id, { no_spouse_declared: !p.no_spouse_declared });
-                                        await onRefresh();
-                                      }}
+                                      disabled={isUpdatingSpouse}
+                                      onSelect={() => void toggleSpouseDeclaration(p)}
                                     >
-                                      {p.no_spouse_declared ? (
+                                      {noSpouseDeclared ? (
                                         <>
                                           <Undo2 className="w-4 h-4 mr-2" />
                                           Desfazer "sem cônjuge"

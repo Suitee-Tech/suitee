@@ -7,6 +7,8 @@ export const propertiesListQueryKey = (filter: PropertyFilter = {}, tenantId?: s
   ["properties", tenantId ?? "no-tenant", filter] as const;
 export const propertyQueryKey = (id: string, tenantId?: string | null) =>
   ["property", tenantId ?? "no-tenant", id] as const;
+export const propertyFallbackQueryKey = (id: string, tenantId?: string | null) =>
+  ["property-fallback", tenantId ?? "no-tenant", id] as const;
 
 export const fetchPropertiesList = async (filter: PropertyFilter = {}): Promise<PropertyDTO[]> => {
   const res = await propertyService.getAll(filter);
