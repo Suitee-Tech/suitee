@@ -6780,9 +6780,9 @@
     "semantic_hash": "417d178e1dfabad3d68cfd334cbf7fac"
   },
   "toka/src/apps/portal/hooks/usePortalWebSocket.ts": {
-    "mtime": 1780360480.8476534,
-    "ast_hash": "8506257c5b3d2f123472fbf4b0c4efe3",
-    "semantic_hash": "8506257c5b3d2f123472fbf4b0c4efe3"
+    "mtime": 1785255847.0335963,
+    "ast_hash": "f5d1f062abb32010c33528810d6ebe40",
+    "semantic_hash": ""
   },
   "toka/src/apps/portal/navigation.ts": {
     "mtime": 1780352938.1406028,
@@ -6905,14 +6905,14 @@
     "semantic_hash": "0bf459014a8816c0f0c1e021f4f4d6a2"
   },
   "toka/src/features/esteira/components/EsteiraDealDetails.tsx": {
-    "mtime": 1780262335.9242637,
-    "ast_hash": "41758d1dff279d27f06c679d67e56b4b",
-    "semantic_hash": "41758d1dff279d27f06c679d67e56b4b"
+    "mtime": 1785257213.9374082,
+    "ast_hash": "3f21d2c04403528273a7a1fa31d3ae77",
+    "semantic_hash": ""
   },
   "toka/src/features/esteira/components/EsteiraDealModal.tsx": {
-    "mtime": 1780927030.3613744,
-    "ast_hash": "753cdb45c1c0c890595272df7f473918",
-    "semantic_hash": "753cdb45c1c0c890595272df7f473918"
+    "mtime": 1785257244.4337993,
+    "ast_hash": "813ca1ee62feb4c1f4e656195dc1d036",
+    "semantic_hash": ""
   },
   "toka/src/features/esteira/components/PartiesPanel.tsx": {
     "mtime": 1780879149.9065042,
@@ -6965,14 +6965,14 @@
     "semantic_hash": "2ad8fbf2a3210370a6f3c0d01d59c272"
   },
   "toka/src/features/esteira/context/EsteiraDealPipelineContext.tsx": {
-    "mtime": 1780754449.1186543,
-    "ast_hash": "bdba17e1bb4976dea52de4e2aecf7b56",
-    "semantic_hash": "bdba17e1bb4976dea52de4e2aecf7b56"
+    "mtime": 1785257199.6350281,
+    "ast_hash": "76590a428f8cd959777798e30d0b65d2",
+    "semantic_hash": ""
   },
   "toka/src/features/esteira/hooks/esteira/useEsteiraRealtimeSync.ts": {
-    "mtime": 1780264985.900376,
-    "ast_hash": "dca753e6415172a559b8629f6d997124",
-    "semantic_hash": "dca753e6415172a559b8629f6d997124"
+    "mtime": 1785257255.9154656,
+    "ast_hash": "c8c46261391c05d1cecefabbdde126e7",
+    "semantic_hash": ""
   },
   "toka/src/features/esteira/hooks/useEsteiraDeals.ts": {
     "mtime": 1780264576.2214117,
@@ -6985,9 +6985,9 @@
     "semantic_hash": "e58cb623538c47da391d20dd1b164e94"
   },
   "toka/src/features/esteira/pages/Esteira.tsx": {
-    "mtime": 1780261396.657926,
-    "ast_hash": "99e637fba8af8ce38dbb3b04f38f7577",
-    "semantic_hash": "99e637fba8af8ce38dbb3b04f38f7577"
+    "mtime": 1785255674.838593,
+    "ast_hash": "e8b748a0ae784c3d2b2145c9e93b494a",
+    "semantic_hash": ""
   },
   "toka/src/features/esteira/pages/EsteiraDealDetail.tsx": {
     "mtime": 1780241145.0772164,
@@ -7030,8 +7030,8 @@
     "semantic_hash": "9608447c578b5fc722c8c49a00f06a4e"
   },
   "toka/src/lib/reactQuery.tsx": {
-    "mtime": 1785033474.0492437,
-    "ast_hash": "cab4dd6f66ed57ea0b6b1a008fb1eb45",
+    "mtime": 1785255749.4004939,
+    "ast_hash": "8b466f49fa1851f862913ab3bd1233df",
     "semantic_hash": ""
   },
   "toka/src/lib/runtime-env.ts": {
@@ -7075,9 +7075,9 @@
     "semantic_hash": "dd1e359197d31aad97f0f6e3005d7d7c"
   },
   "toka/src/shared/components/AuditTrailPanel.tsx": {
-    "mtime": 1780260801.8653238,
-    "ast_hash": "af91e83614d4cd8ae86e8323f86d33ab",
-    "semantic_hash": "af91e83614d4cd8ae86e8323f86d33ab"
+    "mtime": 1785257277.9782376,
+    "ast_hash": "9b26a13d791992dd4eb5ad02e50f7ae1",
+    "semantic_hash": ""
   },
   "toka/src/shared/components/BillingPlanWizard.test.tsx": {
     "mtime": 1780879149.9111767,
@@ -7170,9 +7170,9 @@
     "semantic_hash": "9718756f51095af2880a515c61b4b21b"
   },
   "toka/src/shared/components/DocumentsTab.tsx": {
-    "mtime": 1780349642.079806,
-    "ast_hash": "162d7ec8040a30820bfa92864faaf71f",
-    "semantic_hash": "162d7ec8040a30820bfa92864faaf71f"
+    "mtime": 1785257327.523825,
+    "ast_hash": "82c0dc6b418823c8ac61fe1d5ccb0557",
+    "semantic_hash": ""
   },
   "toka/src/shared/components/EditPartyDialog.tsx": {
     "mtime": 1780879149.9212732,
@@ -7320,8 +7320,8 @@
     "semantic_hash": "e4a54e1e790501ea14efdc970b8a0de9"
   },
   "toka/src/shared/components/PropertyModal.tsx": {
-    "mtime": 1785033378.3643088,
-    "ast_hash": "e439b698eff280926b6eedc12c49e4ec",
+    "mtime": 1785256925.2836573,
+    "ast_hash": "b136f1c329b929c7623853c201ac5e57",
     "semantic_hash": ""
   },
   "toka/src/shared/components/PropertyPicker.tsx": {
@@ -7395,14 +7395,14 @@
     "semantic_hash": "8446d7d12ba5d40640c604d262164742"
   },
   "toka/src/shared/components/TransactionEditModal.test.tsx": {
-    "mtime": 1780879149.9272432,
-    "ast_hash": "fcd66eddb08036e55349e5447bfc9cb1",
-    "semantic_hash": "fcd66eddb08036e55349e5447bfc9cb1"
+    "mtime": 1785257610.1079633,
+    "ast_hash": "540c69325c6feb59fbdf0df273f34b7c",
+    "semantic_hash": ""
   },
   "toka/src/shared/components/TransactionEditModal.tsx": {
-    "mtime": 1780879149.9277477,
-    "ast_hash": "c4ad20110400aa50626dc2819f9b6c54",
-    "semantic_hash": "c4ad20110400aa50626dc2819f9b6c54"
+    "mtime": 1785257590.5887785,
+    "ast_hash": "506b20d7c254962bbec1f46f66539cdf",
+    "semantic_hash": ""
   },
   "toka/src/shared/components/UserAvatar.tsx": {
     "mtime": 1780319364.4034443,
@@ -7645,8 +7645,8 @@
     "semantic_hash": "d3a0103f81832cff0a74b809aca3db73"
   },
   "toka/src/shared/context/AgentsContext.tsx": {
-    "mtime": 1785033526.5746734,
-    "ast_hash": "097efd020a8105a8ae2ba59d77a7a22a",
+    "mtime": 1785257103.2922568,
+    "ast_hash": "73cfcc5d381d35ea69b3de9a283bf212",
     "semantic_hash": ""
   },
   "toka/src/shared/context/AuditLogContext.tsx": {
@@ -7665,13 +7665,13 @@
     "semantic_hash": "c7971dd673d9a292149cfee5e871fc87"
   },
   "toka/src/shared/context/CalendarContext.tsx": {
-    "mtime": 1785033526.5674431,
-    "ast_hash": "7bb34b4d622c8b1450ca66a49a9353f3",
+    "mtime": 1785256489.2408137,
+    "ast_hash": "4b88fbd8840263da35a69148eaabeabc",
     "semantic_hash": ""
   },
   "toka/src/shared/context/ContractsContext.tsx": {
-    "mtime": 1785033526.5715795,
-    "ast_hash": "344f8c1d564f424fd8e7b67e23f018b3",
+    "mtime": 1785257070.7233443,
+    "ast_hash": "c529b7c6d6382fe089c69120ab90a282",
     "semantic_hash": ""
   },
   "toka/src/shared/context/CurrentUserContext.tsx": {
@@ -7690,18 +7690,18 @@
     "semantic_hash": "f2afc75133905af5a439f2d32988b3c4"
   },
   "toka/src/shared/context/DealsBootstrapContext.tsx": {
-    "mtime": 1780325138.1335084,
-    "ast_hash": "8e239767411ad349d40b8dc3f97dc3ab",
-    "semantic_hash": "8e239767411ad349d40b8dc3f97dc3ab"
+    "mtime": 1785256871.0424712,
+    "ast_hash": "b29c229352acef265e292a0245599411",
+    "semantic_hash": ""
   },
   "toka/src/shared/context/DealsContext.tsx": {
-    "mtime": 1780264505.5431619,
-    "ast_hash": "f7bb9a2bee47b95a88c150fb1777f48f",
-    "semantic_hash": "f7bb9a2bee47b95a88c150fb1777f48f"
+    "mtime": 1785257181.0144935,
+    "ast_hash": "5860a3a0fdc4da1a2f0cda2625b30b69",
+    "semantic_hash": ""
   },
   "toka/src/shared/context/DocumentsContext.tsx": {
-    "mtime": 1785033526.5701659,
-    "ast_hash": "41e7671f04e65aa5b7e5d997e586cdbc",
+    "mtime": 1785257322.003889,
+    "ast_hash": "a51c91c544242725d13fb0560d12b48a",
     "semantic_hash": ""
   },
   "toka/src/shared/context/EsteiraDealPipelineContext.tsx": {
@@ -7710,8 +7710,8 @@
     "semantic_hash": "183c67d834e7ad6dc77be5050119e93d"
   },
   "toka/src/shared/context/FinanceContext.tsx": {
-    "mtime": 1785033381.1771388,
-    "ast_hash": "d0b426e393207731ebce90624498506c",
+    "mtime": 1785258064.7264676,
+    "ast_hash": "59b82ce75d9cad1e7441bd921bbcf547",
     "semantic_hash": ""
   },
   "toka/src/shared/context/FocusModeContext.tsx": {
@@ -7720,33 +7720,33 @@
     "semantic_hash": "ade52c5ac0ac75c36b359d0aaadd65a6"
   },
   "toka/src/shared/context/InspectionsContext.tsx": {
-    "mtime": 1785033526.5725913,
-    "ast_hash": "0b5a1c8c831490d12dbc90af8245114f",
+    "mtime": 1785257070.724592,
+    "ast_hash": "9937e9f69d2249bfc0e9b6d3589a4154",
     "semantic_hash": ""
   },
   "toka/src/shared/context/KeysContext.tsx": {
-    "mtime": 1785033526.5707054,
-    "ast_hash": "173be918a67df0ba35b4063b19619a75",
+    "mtime": 1785257070.725305,
+    "ast_hash": "74310fb02be4751fe8f7f0796dffcdd9",
     "semantic_hash": ""
   },
   "toka/src/shared/context/LeadsContext.tsx": {
-    "mtime": 1785033611.7519252,
-    "ast_hash": "5a04e35335b3329d7a277e7298a00fe2",
+    "mtime": 1785256842.8879182,
+    "ast_hash": "891f59ee9df90547d0ba4210ab9b7de1",
     "semantic_hash": ""
   },
   "toka/src/shared/context/MaintenanceContext.tsx": {
-    "mtime": 1785033526.5696259,
-    "ast_hash": "30eadcc0baab46aa46e80b168dfcab8f",
+    "mtime": 1785257109.1110563,
+    "ast_hash": "4719218738135878aa58b48158753bc7",
     "semantic_hash": ""
   },
   "toka/src/shared/context/PermissionsContext.tsx": {
-    "mtime": 1785033526.575634,
-    "ast_hash": "854ad6232ec68f2af93bb6965fc3f44d",
+    "mtime": 1785256989.7242544,
+    "ast_hash": "5ec0e636c850cbacaaae2931719d4baa",
     "semantic_hash": ""
   },
   "toka/src/shared/context/PropertiesContext.tsx": {
-    "mtime": 1785033611.75339,
-    "ast_hash": "5ed45c58b4700d5e682aa96592d1df5d",
+    "mtime": 1785256853.2314284,
+    "ast_hash": "e794ef265307a85e73a7013fd3e54769",
     "semantic_hash": ""
   },
   "toka/src/shared/context/ThemeContext.tsx": {
@@ -7785,9 +7785,9 @@
     "semantic_hash": "3845247bf075085df820e2c7f81a59ea"
   },
   "toka/src/shared/deals/hooks.ts": {
-    "mtime": 1780205754.9995408,
-    "ast_hash": "12e0cbb668f477b5e7c5c250e6ba0ba3",
-    "semantic_hash": "12e0cbb668f477b5e7c5c250e6ba0ba3"
+    "mtime": 1785257155.5415068,
+    "ast_hash": "ba2dd1cd31ddbf25602d37bf14c5b4c5",
+    "semantic_hash": ""
   },
   "toka/src/shared/deals/partyLabels.ts": {
     "mtime": 1780754449.1219118,
@@ -7795,9 +7795,9 @@
     "semantic_hash": "4dfc53a62fcddd55e2f154bcf6c531af"
   },
   "toka/src/shared/deals/queries.ts": {
-    "mtime": 1780206179.6004272,
-    "ast_hash": "ead11c906509ed6b2f4e0800dc88f4db",
-    "semantic_hash": "ead11c906509ed6b2f4e0800dc88f4db"
+    "mtime": 1785257148.145969,
+    "ast_hash": "1c0b7523310312ced1b390dd175221fa",
+    "semantic_hash": ""
   },
   "toka/src/shared/deals/types.ts": {
     "mtime": 1780205373.0227952,
@@ -7825,9 +7825,9 @@
     "semantic_hash": "43da0751da7e0b37a599a56defa7a9e1"
   },
   "toka/src/shared/hooks/useDocumentAutoSave.ts": {
-    "mtime": 1780339825.622009,
-    "ast_hash": "83510231e5eb2f58a9c2d2b403fa384c",
-    "semantic_hash": "83510231e5eb2f58a9c2d2b403fa384c"
+    "mtime": 1785257436.4000537,
+    "ast_hash": "9facea97f15f48d89d48bb3500a862cf",
+    "semantic_hash": ""
   },
   "toka/src/shared/hooks/useEsteiraDeals.ts": {
     "mtime": 1780313807.6484926,
@@ -7860,14 +7860,14 @@
     "semantic_hash": "47a16e1dbef17f90c87fe128bd06bf34"
   },
   "toka/src/shared/leads/hooks.ts": {
-    "mtime": 1780205775.0418556,
-    "ast_hash": "001ea9639e74ba6e26d893e5808a5ebc",
-    "semantic_hash": "001ea9639e74ba6e26d893e5808a5ebc"
+    "mtime": 1785256805.4601595,
+    "ast_hash": "11bb7b7dcbe21d53797ce15cf268b011",
+    "semantic_hash": ""
   },
   "toka/src/shared/leads/queries.ts": {
-    "mtime": 1780206189.2457871,
-    "ast_hash": "7e2039eac92b090e645ed75df7f93f03",
-    "semantic_hash": "7e2039eac92b090e645ed75df7f93f03"
+    "mtime": 1785256790.6715102,
+    "ast_hash": "7a0122438ea1992a1e295bebc9bd4281",
+    "semantic_hash": ""
   },
   "toka/src/shared/lib/agentsCache.ts": {
     "mtime": 1780313630.6704726,
@@ -8015,8 +8015,8 @@
     "semantic_hash": "2a928094bc54bde211924026bbacbc59"
   },
   "toka/src/shared/pages/Documents.tsx": {
-    "mtime": 1785013864.2582016,
-    "ast_hash": "0bad7969cd6f77ddfc325d23fe30db2b",
+    "mtime": 1785257551.473334,
+    "ast_hash": "d57439326097e2fcc3f38dd8e4a94777",
     "semantic_hash": ""
   },
   "toka/src/shared/pages/Empresas.tsx": {
@@ -8065,9 +8065,9 @@
     "semantic_hash": "a28b6f08b3a06193e7cdf5aa96481991"
   },
   "toka/src/shared/pages/Inadimplencia.tsx": {
-    "mtime": 1780879149.9340477,
-    "ast_hash": "f34b85540f00bbd55189808bc36e0ffc",
-    "semantic_hash": "f34b85540f00bbd55189808bc36e0ffc"
+    "mtime": 1785256009.5225441,
+    "ast_hash": "7842dd1b9ee74658a083e101451e339d",
+    "semantic_hash": ""
   },
   "toka/src/shared/pages/Inteligencia.tsx": {
     "mtime": 1780413558.256886,
@@ -8090,9 +8090,9 @@
     "semantic_hash": "2be79fb436124e4d40cf6a74adfdb472"
   },
   "toka/src/shared/pages/Maintenance.tsx": {
-    "mtime": 1780879149.934548,
-    "ast_hash": "4313bdf5c9382fb3f70358fa8d06cac6",
-    "semantic_hash": "4313bdf5c9382fb3f70358fa8d06cac6"
+    "mtime": 1785255981.631025,
+    "ast_hash": "b3ce821ef02644499ef5076e56cf1faf",
+    "semantic_hash": ""
   },
   "toka/src/shared/pages/Messages.tsx": {
     "mtime": 1784474653.9955106,
@@ -8125,8 +8125,8 @@
     "semantic_hash": ""
   },
   "toka/src/shared/pages/PropertyDetails.tsx": {
-    "mtime": 1785033641.6306882,
-    "ast_hash": "93ad221346ed8718e2e436289976a85d",
+    "mtime": 1785256940.161253,
+    "ast_hash": "c41cc120fbaeb787807ae25ec23f81af",
     "semantic_hash": ""
   },
   "toka/src/shared/pages/Regua.tsx": {
@@ -8140,8 +8140,8 @@
     "semantic_hash": "d0de072dfaa7f6f1293ff096873e6f61"
   },
   "toka/src/shared/pages/Rentals.tsx": {
-    "mtime": 1784339324.806531,
-    "ast_hash": "9b5a7c0b857c95294ab84d5659e06bf9",
+    "mtime": 1785255916.9489021,
+    "ast_hash": "9cb68959f42d4a6f08b4ac3c866bc816",
     "semantic_hash": ""
   },
   "toka/src/shared/pages/Reports.tsx": {
@@ -8245,14 +8245,14 @@
     "semantic_hash": "105064d8f70b50761fcdcbf09d1c65b1"
   },
   "toka/src/shared/properties/hooks.ts": {
-    "mtime": 1780205791.3013082,
-    "ast_hash": "fd40623994f3c48c3b9a3d4495e86157",
-    "semantic_hash": "fd40623994f3c48c3b9a3d4495e86157"
+    "mtime": 1785256814.630983,
+    "ast_hash": "f14e92d4e024115f6c50a7e05f81461c",
+    "semantic_hash": ""
   },
   "toka/src/shared/properties/queries.ts": {
-    "mtime": 1780206197.648816,
-    "ast_hash": "f83c9078907bc4a05493ca2534c35533",
-    "semantic_hash": "f83c9078907bc4a05493ca2534c35533"
+    "mtime": 1785256797.6337535,
+    "ast_hash": "12d9948e461e98951466c8293bc0a81d",
+    "semantic_hash": ""
   },
   "toka/src/shared/queries/lancamentos.ts": {
     "mtime": 1780926611.6148968,
@@ -9005,8 +9005,8 @@
     "semantic_hash": ""
   },
   "docker-compose.yml": {
-    "mtime": 1785029835.0041828,
-    "ast_hash": "decbec50d09af33c569ef1be3697222a",
+    "mtime": 1785261477.0523086,
+    "ast_hash": "c10def823fc953fd85250d52484ec6d8",
     "semantic_hash": ""
   },
   "docs/ANALISE_DIAGNOSTICO.md": {
@@ -10587,6 +10587,71 @@
   "toka/src/shared/lib/dataSync.test.ts": {
     "mtime": 1785033658.6891534,
     "ast_hash": "efc522102e05ab0e33514716a79f7fcb",
+    "semantic_hash": ""
+  },
+  "toka/src/apps/portal/hooks/usePortalWebSocket.test.tsx": {
+    "mtime": 1785255847.0340304,
+    "ast_hash": "12e4964c9b521f3d356a4a7fedb32a61",
+    "semantic_hash": ""
+  },
+  "toka/src/features/esteira/components/EsteiraDealModal.test.ts": {
+    "mtime": 1785255733.02395,
+    "ast_hash": "01b86178b041d5480c4867a9a4842338",
+    "semantic_hash": ""
+  },
+  "toka/src/lib/reactQuery.test.ts": {
+    "mtime": 1785255749.4007552,
+    "ast_hash": "1d6f0e12465d3e17e9a340dc8794be74",
+    "semantic_hash": ""
+  },
+  "toka/src/shared/context/FinanceContext.test.tsx": {
+    "mtime": 1785257990.6596239,
+    "ast_hash": "70b72cae3358fe039d3256fa75c48d72",
+    "semantic_hash": ""
+  },
+  "toka/src/shared/hooks/useDataChangeRefresh.test.tsx": {
+    "mtime": 1785033827.4925253,
+    "ast_hash": "6110f2264f74b02c03a4bcd2ce3d35f6",
+    "semantic_hash": ""
+  },
+  "toka/src/shared/hooks/useDocumentAutoSave.test.tsx": {
+    "mtime": 1785257460.902718,
+    "ast_hash": "5db439b57aa3537689cefe37d9fa6076",
+    "semantic_hash": ""
+  },
+  "toka/src/shared/hooks/useRequestScopeGuard.test.tsx": {
+    "mtime": 1785256784.512037,
+    "ast_hash": "d19bd7b8ea673ef1f2c05e0a5039d2af",
+    "semantic_hash": ""
+  },
+  "toka/src/shared/hooks/useRequestScopeGuard.ts": {
+    "mtime": 1785256772.7055638,
+    "ast_hash": "50efef7b3d828e290877b1f1bc7566b4",
+    "semantic_hash": ""
+  },
+  "toka/src/shared/context/DocumentsContext.test.tsx": {
+    "mtime": 1785257941.4075766,
+    "ast_hash": "3f94251f16bb4bed2b142816a9812d0a",
+    "semantic_hash": ""
+  },
+  "toka/src/shared/context/PermissionsContext.test.tsx": {
+    "mtime": 1785257483.9291315,
+    "ast_hash": "92927758daff8ddc24766b170c60c1de",
+    "semantic_hash": ""
+  },
+  "toka/src/shared/lib/tenantQueryKeys.test.ts": {
+    "mtime": 1785257495.4081829,
+    "ast_hash": "14802f152cb45b5e7ddbb6597956c1f3",
+    "semantic_hash": ""
+  },
+  "graphify-out/memory/query_20260728_170324_avance_na_melhoria_do_controle_do_gerenciamento_de.md": {
+    "mtime": 1785258204.9224496,
+    "ast_hash": "e5699dfb56db295e977cda23a8cc75a5",
+    "semantic_hash": ""
+  },
+  "graphify-out/memory/query_20260728_175629_dependency_failed_to_start__container_toca_rabbitm.md": {
+    "mtime": 1785261389.7204113,
+    "ast_hash": "1dda45cdeccded591255b01b2ddfbc94",
     "semantic_hash": ""
   }
 }

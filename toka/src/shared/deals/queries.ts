@@ -1,9 +1,12 @@
 import { dealService, type DealAuditLogEntry, type DealDTO } from "../services/deal.service";
 import { unwrapApiData } from "../services/api";
 
-export const dealsListQueryKey = (limit = 100, offset = 0) => ["deals", limit, offset] as const;
-export const dealQueryKey = (id: string) => ["deal", id] as const;
-export const dealAuditLogQueryKey = (id: string) => ["deal", id, "audit-log"] as const;
+export const dealsListQueryKey = (limit = 100, offset = 0, tenantId?: string | null) =>
+  ["deals", tenantId ?? "no-tenant", limit, offset] as const;
+export const dealQueryKey = (id: string, tenantId?: string | null) =>
+  ["deal", tenantId ?? "no-tenant", id] as const;
+export const dealAuditLogQueryKey = (id: string, tenantId?: string | null) =>
+  ["deal", tenantId ?? "no-tenant", id, "audit-log"] as const;
 
 export const fetchDealsList = async (limit = 100, offset = 0): Promise<DealDTO[]> => {
   const res = await dealService.getAll(limit, offset);

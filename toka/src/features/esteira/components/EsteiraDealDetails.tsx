@@ -7,6 +7,7 @@ import { Building, DollarSign, FileCheck, Loader2, PenTool, ShieldCheck, UploadC
 import { clsx } from "clsx";
 import type { EsteiraDeal } from "../../../shared/deals/types";
 import { useDealChecklistsContext } from "../../../shared/context/DealChecklistsContext";
+import { useAuth } from "../../../shared/context/AuthContext";
 import { ExpandableSidePanel } from "../../../shared/components/ExpandableSidePanel";
 import type { DealDTO } from "../../../shared/services/deal.service";
 import { flags } from "../../../shared/config/flags";
@@ -36,6 +37,8 @@ export function EsteiraDealDetails({ contract, onClose }: EsteiraDealDetailsProp
   const [showSettings, setShowSettings] = useState(false);
   const { dealChecklists } = useDealChecklistsContext();
   const queryClient = useQueryClient();
+  const { user } = useAuth();
+  const tenantId = user?.current_company_id;
 
   // Mock IDs (created locally via the new-deal wizard before a backend ID is
   // assigned) start with "NEG-" and shouldn't trigger a fetch — the deal does
@@ -43,9 +46,9 @@ export function EsteiraDealDetails({ contract, onClose }: EsteiraDealDetailsProp
   const isPersistedDeal = !!contract.id && !contract.id.startsWith('NEG-');
 
   const dealQuery = useQuery<DealDTO>({
-    queryKey: dealQueryKey(contract.id),
+    queryKey: dealQueryKey(contract.id, tenantId),
     queryFn: () => fetchDeal(contract.id),
-    enabled: isPersistedDeal,
+    enabled: Boolean(isPersistedDeal && tenantId),
   });
   const dealDetails = dealQuery.data ?? null;
   const loading = dealQuery.isFetching;
@@ -88,7 +91,7 @@ export function EsteiraDealDetails({ contract, onClose }: EsteiraDealDetailsProp
   const refreshDetails = async () => {
     if (!contract.id) return;
     await Promise.all([
-      queryClient.invalidateQueries({ queryKey: dealQueryKey(contract.id) }),
+      queryClient.invalidateQueries({ queryKey: dealQueryKey(contract.id, tenantId) }),
       queryClient.invalidateQueries({ queryKey: contractsKeys.byDeal(contract.id) }),
     ]);
   };

@@ -32,6 +32,7 @@ import { MapPinPicker } from "./MapPinPicker";
 import { propertyService, type PropertyDTO } from "../services/property.service";
 import { mapPropertyDtoToProperty } from "../lib/properties/mappers";
 import { propertiesListQueryKey, propertyQueryKey } from "../properties/queries";
+import { useRequestScopeGuard } from "../hooks/useRequestScopeGuard";
 import { MoneyInput } from "../ui/money-input";
 import { formatCep, parseCep } from "../utils/masks";
 
@@ -105,6 +106,10 @@ export function PropertyModal({ isOpen, onClose, property }: PropertyModalProps)
   const { leads } = useLeadsContext();
   const { agents } = useAgentsContext();
   const { user } = useAuth();
+  const tenantId = user?.current_company_id;
+  const beginScopedRequest = useRequestScopeGuard(tenantId ?? "");
+  const pendingFilesRef = useRef<Map<string, File>>(new Map());
+  const pendingDeletesRef = useRef<string[]>([]);
 
   const displayAgents = useMemo(() => {
     const currentAgents = Array.isArray(agents) ? [...agents] : [];
@@ -244,10 +249,8 @@ export function PropertyModal({ isOpen, onClose, property }: PropertyModalProps)
 
   if (!isOpen) return null;
 
-  const pendingFilesRef = useRef<Map<string, File>>(new Map());
-  const pendingDeletesRef = useRef<string[]>([]);
-
   const onSubmit = async (data: PropertyFormData) => {
+    const isCurrent = beginScopedRequest();
     const normalizedImages = (data.images || [])
       .filter((img) => img?.url)
       .map((img, idx) => ({ ...img, order: idx }));
@@ -269,6 +272,7 @@ export function PropertyModal({ isOpen, onClose, property }: PropertyModalProps)
           const f = pendingFilesRef.current.get(img.filename);
           if (f) {
             const res = await propertyService.uploadImage(property.id, f);
+            if (!isCurrent()) return;
             pendingFilesRef.current.delete(img.filename);
             uploadedImages.push({ ...img, url: res.url, filename: res.filename });
           } else {
@@ -285,12 +289,14 @@ export function PropertyModal({ isOpen, onClose, property }: PropertyModalProps)
         images: uploadedImages,
         videos: normalizedVideos,
       });
+      if (!isCurrent()) return;
 
       const deletes = pendingDeletesRef.current;
       pendingDeletesRef.current = [];
       for (const filename of deletes) {
         try {
           await propertyService.deleteImage(property.id, filename);
+          if (!isCurrent()) return;
         } catch (e) {
           console.error(e);
         }
@@ -305,6 +311,7 @@ export function PropertyModal({ isOpen, onClose, property }: PropertyModalProps)
         images: externalImages,
         videos: normalizedVideos,
       });
+      if (!isCurrent()) return;
       if (created?.id) {
         const pendingUploads: {
           pendingId: string;
@@ -333,6 +340,7 @@ export function PropertyModal({ isOpen, onClose, property }: PropertyModalProps)
           const results = await Promise.allSettled(
             pendingUploads.map(({ promise }) => promise),
           );
+          if (!isCurrent()) return;
           const uploadedByPendingId = new Map<string, UploadedPropertyImage>();
           let failed = 0;
 
@@ -383,23 +391,24 @@ export function PropertyModal({ isOpen, onClose, property }: PropertyModalProps)
             };
           }
 
-          if (failed > 0) {
+          if (failed > 0 && isCurrent()) {
             toast.error(
               `${failed} imagem(ns) não foram salvas no imóvel. Tente novamente nos detalhes.`,
             );
           }
         }
 
+        if (!isCurrent()) return;
         setProperties((current) =>
           current.map((item) => (item.id === created.id ? syncedProperty : item)),
         );
-        queryClient.setQueryData(["property-fallback", created.id], syncedProperty);
+        queryClient.setQueryData(["property-fallback", tenantId ?? "no-tenant", created.id], syncedProperty);
 
         if (syncedPropertyDto) {
-          queryClient.setQueryData(propertyQueryKey(created.id), syncedPropertyDto);
+          queryClient.setQueryData(propertyQueryKey(created.id, tenantId), syncedPropertyDto);
           for (const queryKey of [
-            propertiesListQueryKey(),
-            propertiesListQueryKey({ limit: 1000, offset: 0 }),
+            propertiesListQueryKey({}, tenantId),
+            propertiesListQueryKey({ limit: 1000, offset: 0 }, tenantId),
           ]) {
             queryClient.setQueryData<PropertyDTO[]>(queryKey, (current) => {
               if (!Array.isArray(current)) return current;
@@ -414,9 +423,11 @@ export function PropertyModal({ isOpen, onClose, property }: PropertyModalProps)
         }
 
         await queryClient.invalidateQueries({ queryKey: ["properties"] });
+        if (!isCurrent()) return;
       }
     }
 
+    if (!isCurrent()) return;
     reset();
     onClose();
   };

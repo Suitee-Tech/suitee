@@ -73,7 +73,7 @@ export function DealsProvider({
   const queryClient = useQueryClient();
 
   const dealsQuery = useQuery({
-    queryKey: dealsListQueryKey(),
+    queryKey: dealsListQueryKey(100, 0, companyId),
     queryFn: () => fetchDealsList(),
     enabled: isAuthenticated && !!companyId && !permissionsLoading && canReadDeals,
   });
@@ -83,11 +83,11 @@ export function DealsProvider({
   const fetchDealById = useCallback(
     async (id: string) => {
       return queryClient.fetchQuery({
-        queryKey: dealQueryKey(id),
+        queryKey: dealQueryKey(id, companyId),
         queryFn: () => fetchDeal(id),
       });
     },
-    [queryClient],
+    [companyId, queryClient],
   );
 
   useEffect(() => {
@@ -114,8 +114,8 @@ export function DealsProvider({
 
   const upsertDeal = useCallback(
     (next: DealDTO) => {
-      queryClient.setQueryData<DealDTO>(dealQueryKey(next.id), next);
-      queryClient.setQueriesData<DealDTO[]>({ queryKey: ["deals"] }, (prev) => {
+      queryClient.setQueryData<DealDTO>(dealQueryKey(next.id, companyId), next);
+      queryClient.setQueriesData<DealDTO[]>({ queryKey: ["deals", companyId ?? "no-tenant"] }, (prev) => {
         if (!Array.isArray(prev)) return prev;
         const idx = prev.findIndex((d) => d.id === next.id);
         if (idx === -1) return [next, ...prev];
@@ -124,17 +124,17 @@ export function DealsProvider({
         return copy;
       });
     },
-    [queryClient],
+    [companyId, queryClient],
   );
 
   const invalidateDeal = useCallback(
     async (dealId: string) => {
       await Promise.all([
-        queryClient.invalidateQueries({ queryKey: dealQueryKey(dealId) }),
-        queryClient.invalidateQueries({ queryKey: dealsListQueryKey() }),
+        queryClient.invalidateQueries({ queryKey: dealQueryKey(dealId, companyId) }),
+        queryClient.invalidateQueries({ queryKey: dealsListQueryKey(100, 0, companyId) }),
       ]);
     },
-    [queryClient],
+    [companyId, queryClient],
   );
 
   const createDeal = useCallback(
@@ -151,17 +151,17 @@ export function DealsProvider({
   const deleteDeal = useCallback(
     async (id: string) => {
       await dealService.delete(id);
-      queryClient.removeQueries({ queryKey: dealQueryKey(id) });
-      queryClient.setQueriesData<DealDTO[]>({ queryKey: ["deals"] }, (prev) => {
+      queryClient.removeQueries({ queryKey: dealQueryKey(id, companyId) });
+      queryClient.setQueriesData<DealDTO[]>({ queryKey: ["deals", companyId ?? "no-tenant"] }, (prev) => {
         if (!Array.isArray(prev)) return prev;
         return prev.filter((d) => d.id !== id);
       });
       await Promise.all([
-        queryClient.invalidateQueries({ queryKey: dealQueryKey(id) }),
-        queryClient.invalidateQueries({ queryKey: dealsListQueryKey() }),
+        queryClient.invalidateQueries({ queryKey: dealQueryKey(id, companyId) }),
+        queryClient.invalidateQueries({ queryKey: dealsListQueryKey(100, 0, companyId) }),
       ]);
     },
-    [queryClient],
+    [companyId, queryClient],
   );
 
   const updateDealStatus = useCallback(

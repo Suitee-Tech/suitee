@@ -93,9 +93,19 @@ function EsteiraBoard() {
  const setActiveTab = (v: 'Consolidada' | DealStage) => setEsteiraView({ activeTab: v });
 
  const [searchQuery, setSearchQuery] = useState('');
- const [selectedDeal, setSelectedDeal] = useState<EsteiraDeal | null>(null);
+ const [selectedDealId, setSelectedDealId] = useState<string | null>(null);
  const [isModalOpen, setIsModalOpen] = useState(false);
- const [editingDeal, setEditingDeal] = useState<EsteiraDeal | null>(null);
+ const [editingDealId, setEditingDealId] = useState<string | null>(null);
+ const selectedDeal = useMemo(
+  () => deals.find((deal) => deal.id === selectedDealId) ?? null,
+  [deals, selectedDealId],
+ );
+ const editingDeal = useMemo(
+  () => deals.find((deal) => deal.id === editingDealId) ?? null,
+  [deals, editingDealId],
+ );
+ const setSelectedDeal = (deal: EsteiraDeal | null) => setSelectedDealId(deal?.id ?? null);
+ const setEditingDeal = (deal: EsteiraDeal | null) => setEditingDealId(deal?.id ?? null);
 
  const [showFilters, setShowFilters] = useState(false);
  const [auditDealId, setAuditDealId] = useState<string | null>(null);

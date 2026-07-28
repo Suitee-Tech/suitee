@@ -44,6 +44,9 @@ services:
   rabbitmq:
     image: rabbitmq:3-management
     container_name: toca-rabbitmq
+    # RabbitMQ derives its persisted node name from the hostname. Keep it
+    # stable across container recreations so the same Mnesia data is reused.
+    hostname: rabbitmq
     ports:
       - "5672:5672"
       - "15672:15672"
@@ -55,8 +58,12 @@ services:
     healthcheck:
       test: [ "CMD", "rabbitmq-diagnostics", "-q", "ping" ]
       interval: 10s
-      timeout: 5s
+      timeout: 10s
       retries: 5
+      # Docker Desktop can take several minutes to cold-start RabbitMQ while
+      # its metadata and message-store indexes are initialized. Failures
+      # during this grace period must not block all dependent services.
+      start_period: 300s
     networks:
       - toca-network
 
@@ -213,8 +220,8 @@ services:
       # subdomain than the API, set REFRESH_COOKIE_SAMESITE=none and
       # REFRESH_COOKIE_DOMAIN=.suitee.com.br so the cookie is sent on
       # cross-origin XHR. Defaults to None+Secure in non-dev environments.
-      - REFRESH_COOKIE_SAMESITE=${REFRESH_COOKIE_SAMESITE}
-      - REFRESH_COOKIE_DOMAIN=${REFRESH_COOKIE_DOMAIN}
+      - REFRESH_COOKIE_SAMESITE=${REFRESH_COOKIE_SAMESITE:-}
+      - REFRESH_COOKIE_DOMAIN=${REFRESH_COOKIE_DOMAIN:-}
     depends_on:
       redis:
         condition: service_healthy
@@ -441,7 +448,7 @@ services:
       # Clicksign. Override via WEBHOOK_PUBLIC_URL only if there's something
       # in front of the gateway (CDN, custom domain).
       - PUBLIC_GATEWAY_URL=${PUBLIC_GATEWAY_URL:-http://localhost:8080}
-      - WEBHOOK_PUBLIC_URL=${WEBHOOK_PUBLIC_URL}
+      - WEBHOOK_PUBLIC_URL=${WEBHOOK_PUBLIC_URL:-}
       - GOTENBERG_URL=${GOTENBERG_URL:-http://gotenberg:3000}
     depends_on:
       rabbitmq:

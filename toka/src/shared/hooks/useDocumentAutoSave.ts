@@ -13,6 +13,12 @@ interface UseDocumentAutoSaveArgs {
   paused?: boolean;
 }
 
+type QueuedSave = {
+  docId: string;
+  payload: UpdateDocumentDTO;
+  documentVersion: number;
+};
+
 function isEqual(a: UpdateDocumentDTO | null, b: UpdateDocumentDTO | null): boolean {
   if (!a && !b) return true;
   if (!a || !b) return false;
@@ -31,45 +37,159 @@ export function useDocumentAutoSave({
   const [error, setError] = useState<string | null>(null);
 
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const mountedRef = useRef(true);
   const lastSavedRef = useRef<UpdateDocumentDTO | null>(baseline ?? null);
-  const inFlightRef = useRef<boolean>(false);
+  const lastBaselineRef = useRef<UpdateDocumentDTO | null>(baseline ?? null);
+  const inFlightRef = useRef<QueuedSave | null>(null);
+  const pendingRef = useRef<QueuedSave | null>(null);
+  const documentVersionRef = useRef(0);
+  const previousDocIdRef = useRef(docId);
+  const currentDocIdRef = useRef(docId);
+  const latestDraftRef = useRef(draft);
+  const pausedRef = useRef(Boolean(paused));
+  const onSavedRef = useRef(onSaved);
+
+  currentDocIdRef.current = docId;
+  latestDraftRef.current = draft;
+  pausedRef.current = Boolean(paused);
+  onSavedRef.current = onSaved;
 
   useEffect(() => {
-    lastSavedRef.current = baseline ?? null;
-    setStatus("idle");
-    setError(null);
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      pendingRef.current = null;
+      if (timerRef.current) {
+        clearTimeout(timerRef.current);
+        timerRef.current = null;
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    const documentChanged = previousDocIdRef.current !== docId;
+    if (documentChanged) {
+      previousDocIdRef.current = docId;
+      documentVersionRef.current += 1;
+      pendingRef.current = null;
+      if (timerRef.current) {
+        clearTimeout(timerRef.current);
+        timerRef.current = null;
+      }
+    }
+
+    const nextBaseline = baseline ?? null;
+    const currentDraft = latestDraftRef.current;
+    const localDraftIsDirty = !isEqual(currentDraft, lastBaselineRef.current);
+    const serverAcknowledgedDraft = isEqual(currentDraft, nextBaseline);
+
+    if (!documentChanged && localDraftIsDirty && !serverAcknowledgedDraft) {
+      return;
+    }
+
+    lastBaselineRef.current = nextBaseline;
+    lastSavedRef.current = nextBaseline;
+    if (mountedRef.current && !inFlightRef.current && !pendingRef.current) {
+      setStatus("idle");
+      setError(null);
+    }
   }, [docId, baseline]);
 
-  const flush = useCallback(
-    async (id: string, payload: UpdateDocumentDTO) => {
-      if (inFlightRef.current) return;
-      inFlightRef.current = true;
-      setStatus("saving");
-      try {
-        await documentService.update(id, payload);
-        lastSavedRef.current = payload;
+  const flushPending = useCallback(async function drainQueue(): Promise<void> {
+    if (!mountedRef.current || pausedRef.current || inFlightRef.current) return;
+
+    const queued = pendingRef.current;
+    if (!queued) return;
+    pendingRef.current = null;
+
+    const isCurrentDocument = () =>
+      mountedRef.current &&
+      queued.documentVersion === documentVersionRef.current &&
+      queued.docId === currentDocIdRef.current;
+
+    if (!isCurrentDocument()) return;
+
+    if (isEqual(queued.payload, lastSavedRef.current)) {
+      setStatus("saved");
+      setError(null);
+      return;
+    }
+
+    inFlightRef.current = queued;
+    setStatus("saving");
+    setError(null);
+
+    try {
+      await documentService.update(queued.docId, queued.payload);
+      if (isCurrentDocument()) {
+        lastSavedRef.current = queued.payload;
+        const hasNewerDraft =
+          latestDraftRef.current !== null &&
+          !isEqual(latestDraftRef.current, queued.payload);
         setSavedAt(Date.now());
-        setStatus("saved");
+        setStatus(hasNewerDraft ? "idle" : "saved");
         setError(null);
-        if (onSaved) onSaved();
-      } catch (err) {
+        if (!hasNewerDraft) {
+          onSavedRef.current?.();
+        }
+      }
+    } catch (err) {
+      if (isCurrentDocument()) {
         const msg = err instanceof Error ? err.message : String(err);
         setStatus("error");
         setError(msg);
-      } finally {
-        inFlightRef.current = false;
       }
-    },
-    [onSaved],
-  );
+    } finally {
+      inFlightRef.current = null;
+      if (mountedRef.current && !pausedRef.current && pendingRef.current) {
+        void drainQueue();
+      }
+    }
+  }, []);
 
   useEffect(() => {
-    if (paused || !docId || !draft) return;
-    if (isEqual(draft, lastSavedRef.current)) return;
+    if (timerRef.current) {
+      clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
 
-    if (timerRef.current) clearTimeout(timerRef.current);
+    const documentVersion = documentVersionRef.current;
+    const pendingSave = pendingRef.current;
+    if (
+      pendingSave &&
+      pendingSave.docId === docId &&
+      pendingSave.documentVersion === documentVersion
+    ) {
+      pendingRef.current = null;
+    }
+
+    if (paused || !docId || !draft) return;
+
+    const activeSave = inFlightRef.current;
+    const activePayload =
+      activeSave?.docId === docId && activeSave.documentVersion === documentVersion
+        ? activeSave.payload
+        : null;
+    const expectedPersistedPayload = activePayload ?? lastSavedRef.current;
+    if (isEqual(draft, expectedPersistedPayload)) return;
+
     timerRef.current = setTimeout(() => {
-      void flush(docId, draft);
+      timerRef.current = null;
+      if (
+        !mountedRef.current ||
+        pausedRef.current ||
+        currentDocIdRef.current !== docId ||
+        documentVersionRef.current !== documentVersion
+      ) {
+        return;
+      }
+
+      pendingRef.current = {
+        docId,
+        payload: draft,
+        documentVersion,
+      };
+      void flushPending();
     }, DEBOUNCE_MS);
 
     return () => {
@@ -78,14 +198,7 @@ export function useDocumentAutoSave({
         timerRef.current = null;
       }
     };
-  }, [docId, draft, paused, flush]);
-
-  useEffect(() => {
-    return () => {
-      if (timerRef.current) clearTimeout(timerRef.current);
-    };
-  }, []);
+  }, [baseline, docId, draft, flushPending, paused]);
 
   return { status, savedAt, error };
 }
-

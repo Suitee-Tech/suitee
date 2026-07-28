@@ -62,6 +62,7 @@ admins
 adotadas
 adotar
 adr
+advance
 advances
 advisory
 after
@@ -490,6 +491,7 @@ checksum
 checksums
 chega
 cheio
+children
 chip
 choices
 chrome
@@ -795,6 +797,7 @@ deadlock
 deal
 deals
 death
+debounce
 debounced
 debt
 debtor
@@ -1905,6 +1908,7 @@ mjs
 mobile
 mock
 mocked
+mocks
 mod
 modal
 modals
@@ -2698,6 +2702,7 @@ result
 results
 resumed
 resumo
+retain
 retention
 retificadora
 retroactive
@@ -2851,6 +2856,7 @@ sequence
 sequential
 serasa
 serializado
+serialize
 serve
 server
 servi

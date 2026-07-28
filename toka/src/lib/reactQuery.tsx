@@ -3,23 +3,19 @@ import { ReactQueryDevtools } from "@tanstack/react-query-devtools";
 import { type PropsWithChildren, useEffect, useState } from "react";
 import { queryKeyMatchesResources, subscribeToDataChanges } from "../shared/lib/dataSync";
 
+export function resetQueriesForTenant(client: QueryClient) {
+  return client.resetQueries(undefined, { cancelRefetch: true });
+}
+
 function QueryDataSync({ client }: { client: QueryClient }) {
   useEffect(() => {
     let timer: number | null = null;
-    let resetCache = false;
     const resources = new Set<string>();
 
     const flush = () => {
       timer = null;
-      const shouldReset = resetCache;
       const changedResources = [...resources];
-      resetCache = false;
       resources.clear();
-
-      if (shouldReset) {
-        void client.resetQueries();
-        return;
-      }
 
       void client.invalidateQueries({
         predicate: (query) => queryKeyMatchesResources(query.queryKey, changedResources),
@@ -28,8 +24,17 @@ function QueryDataSync({ client }: { client: QueryClient }) {
     };
 
     const unsubscribe = subscribeToDataChanges((change) => {
+      if (change.resetCache) {
+        if (timer != null) {
+          window.clearTimeout(timer);
+          timer = null;
+        }
+        resources.clear();
+        void resetQueriesForTenant(client);
+        return;
+      }
+
       change.resources.forEach((resource) => resources.add(resource));
-      resetCache ||= Boolean(change.resetCache);
       if (timer != null) window.clearTimeout(timer);
       timer = window.setTimeout(flush, 60);
     });

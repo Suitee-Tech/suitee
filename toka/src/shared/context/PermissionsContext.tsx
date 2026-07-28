@@ -1,5 +1,6 @@
-import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { useDataChangeRefresh } from "../hooks/useDataChangeRefresh";
+import { useRequestScopeGuard } from "../hooks/useRequestScopeGuard";
 
 export type PermissionsPayload = {
   functional_role: string;
@@ -33,6 +34,7 @@ export const PermissionsContext = createContext<PermissionsContextValue>({
   isLoading: true,
   refresh: async () => {},
 });
+const EMPTY_PERMISSIONS = new Set<string>();
 
 export function usePermissionsContext() {
   return useContext(PermissionsContext);
@@ -51,12 +53,23 @@ export function PermissionsProvider({
   const [profile, setProfile] = useState<string | null>(null);
   const [permissions, setPermissions] = useState<Set<string>>(new Set());
   const [isLoading, setIsLoading] = useState(true);
+  const [loadedScope, setLoadedScope] = useState<string | null>(null);
+  const refreshSequenceRef = useRef(0);
+  const currentScope = user?.current_company_id ?? "";
+  const beginScopedRequest = useRequestScopeGuard(currentScope);
 
   const refresh = useCallback(async () => {
-    if (!getMyPermissions || !user || !user.current_company_id) {
+    const isCurrentScope = beginScopedRequest();
+    const sequence = refreshSequenceRef.current + 1;
+    refreshSequenceRef.current = sequence;
+    const isCurrent = () => isCurrentScope() && sequence === refreshSequenceRef.current;
+
+    if (!getMyPermissions || !currentScope) {
+      if (!isCurrent()) return;
       setFunctionalRole(null);
       setProfile(null);
       setPermissions(new Set());
+      setLoadedScope(currentScope);
       setIsLoading(false);
       return;
     }
@@ -64,18 +77,22 @@ export function PermissionsProvider({
     setIsLoading(true);
     try {
       const data = await getMyPermissions();
+      if (!isCurrent()) return;
       setFunctionalRole(data.functional_role);
       setProfile(data.profile);
       setPermissions(new Set(data.permissions));
+      setLoadedScope(currentScope);
     } catch (error) {
+      if (!isCurrent()) return;
       console.error("Failed to fetch permissions", error);
       setFunctionalRole(null);
       setProfile(null);
       setPermissions(new Set());
+      setLoadedScope(currentScope);
     } finally {
-      setIsLoading(false);
+      if (isCurrent()) setIsLoading(false);
     }
-  }, [getMyPermissions, user]);
+  }, [beginScopedRequest, currentScope, getMyPermissions]);
 
   useEffect(() => {
     refresh();
@@ -85,25 +102,41 @@ export function PermissionsProvider({
     enabled: Boolean(getMyPermissions && user?.current_company_id),
   });
 
+  const hasCurrentScope = loadedScope === currentScope;
+  const effectiveFunctionalRole = hasCurrentScope ? functionalRole : null;
+  const effectiveProfile = hasCurrentScope ? profile : null;
+  const effectivePermissions = hasCurrentScope ? permissions : EMPTY_PERMISSIONS;
+  const effectiveIsLoading = !hasCurrentScope || isLoading;
+
   const can = useCallback(
     (permissionId: string) => {
+      if (!hasCurrentScope) return false;
       if (
-        profile === "owner" ||
-        profile === "admin" ||
+        effectiveProfile === "owner" ||
+        effectiveProfile === "admin" ||
         user?.permission === "owner" ||
         user?.permission === "admin" ||
-        functionalRole === "admin" ||
+        effectiveFunctionalRole === "admin" ||
         user?.functional_role === "admin"
       ) {
         return true;
       }
-      return permissions.has(permissionId);
+      return effectivePermissions.has(permissionId);
     },
-    [functionalRole, permissions, profile, user],
+    [effectiveFunctionalRole, effectivePermissions, effectiveProfile, hasCurrentScope, user],
   );
 
   return (
-    <PermissionsContext.Provider value={{ functionalRole, profile, permissions, can, isLoading, refresh }}>
+    <PermissionsContext.Provider
+      value={{
+        functionalRole: effectiveFunctionalRole,
+        profile: effectiveProfile,
+        permissions: effectivePermissions,
+        can,
+        isLoading: effectiveIsLoading,
+        refresh,
+      }}
+    >
       {children}
     </PermissionsContext.Provider>
   );
