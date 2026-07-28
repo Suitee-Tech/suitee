@@ -146,6 +146,7 @@ antivirus
 anual
 anunciar
 any
+aos
 apagamento
 apagar
 api
@@ -665,6 +666,7 @@ consequ
 consertar
 considera
 consideradas
+considere
 consist
 consistency
 consistente
@@ -1766,6 +1768,7 @@ llm
 load
 loader
 loading
+loadings
 loca
 locacao
 local
@@ -2936,6 +2939,7 @@ sites
 size
 sizes
 skeleton
+skeletons
 skip
 skipped
 skips
@@ -3182,6 +3186,7 @@ toca
 today
 todo
 todos
+togg
 toggle
 toggles
 toka

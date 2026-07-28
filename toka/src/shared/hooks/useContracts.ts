@@ -6,11 +6,13 @@ import { transferService, type CreateTransferDTO } from "../services/transfer.se
 import { rentalChargeConfigService } from "../services/rentalChargeConfig.service";
 import {
   utilityAccountService,
+  type UtilityAccount,
   type CreateUtilityAccountDTO,
   type UpdateUtilityAccountDTO,
 } from "../services/utilityAccount.service";
 import {
   reminderRuleService,
+  type ReminderRule,
   type CreateReminderRuleDTO,
   type UpdateReminderRuleDTO,
 } from "../services/reminderRule.service";
@@ -22,6 +24,17 @@ import {
 } from "../contracts/queries";
 import type { Contract } from "../contracts/types";
 import type { CreateRentalChargeConfigDTO, UpdateRentalChargeConfigDTO } from "../rentals/types";
+
+function replaceById<T extends { id: string }>(
+  current: T[] | undefined,
+  updated: T,
+): T[] {
+  if (!current) return [updated];
+  const exists = current.some((item) => item.id === updated.id);
+  return exists
+    ? current.map((item) => (item.id === updated.id ? updated : item))
+    : [updated, ...current];
+}
 
 export function useContractsListQuery() {
   return useQuery({
@@ -154,6 +167,7 @@ export function useCreateRentalChargeConfigMutation() {
   return useMutation({
     mutationFn: (data: CreateRentalChargeConfigDTO) => rentalChargeConfigService.create(data),
     onSuccess: (res, vars) => {
+      qc.setQueryData(rentalChargeConfigKey(vars.contract_id), res.config);
       qc.invalidateQueries({ queryKey: rentalChargeConfigKey(vars.contract_id) });
       qc.invalidateQueries({ queryKey: contractsKeys.charges(vars.contract_id) });
       toast.success(`Configuração salva. ${res.charges_created} cobranças geradas.`);
@@ -168,8 +182,9 @@ export function useUpdateRentalChargeConfigMutation(contractId: string | null | 
   const qc = useQueryClient();
   return useMutation({
     mutationFn: ({ id, data }: { id: string; data: UpdateRentalChargeConfigDTO }) => rentalChargeConfigService.update(id, data),
-    onSuccess: () => {
+    onSuccess: (updated) => {
       if (contractId) {
+        qc.setQueryData(rentalChargeConfigKey(contractId), updated);
         qc.invalidateQueries({ queryKey: rentalChargeConfigKey(contractId) });
         qc.invalidateQueries({ queryKey: contractsKeys.charges(contractId) });
       }
@@ -229,12 +244,37 @@ export function useUpdateUtilityAccountMutation(contractId: string | null | unde
   const qc = useQueryClient();
   return useMutation({
     mutationFn: ({ id, data }: { id: string; data: UpdateUtilityAccountDTO }) => utilityAccountService.update(id, data),
-    onSuccess: () => {
-      if (contractId) qc.invalidateQueries({ queryKey: utilityAccountsKey(contractId) });
+    onMutate: async ({ id, data }) => {
+      if (!contractId) return { previous: undefined, queryKey: undefined };
+      const queryKey = utilityAccountsKey(contractId);
+      await qc.cancelQueries({ queryKey });
+      const previous = qc.getQueryData<UtilityAccount[]>(queryKey);
+      qc.setQueryData<UtilityAccount[]>(queryKey, (current = []) =>
+        current.map((account) =>
+          account.id === id ? { ...account, ...data } : account,
+        ),
+      );
+      return { previous, queryKey };
+    },
+    onSuccess: (updated) => {
+      if (contractId) {
+        qc.setQueryData<UtilityAccount[]>(
+          utilityAccountsKey(contractId),
+          (current) => replaceById(current, updated),
+        );
+      }
       toast.success("Conta atualizada");
     },
-    onError: (error: any) => {
+    onError: (error: any, _variables, context) => {
+      if (context?.queryKey && context.previous !== undefined) {
+        qc.setQueryData(context.queryKey, context.previous);
+      }
       toast.error(error?.response?.data?.message ?? "Não foi possível atualizar a conta");
+    },
+    onSettled: () => {
+      if (contractId) {
+        qc.invalidateQueries({ queryKey: utilityAccountsKey(contractId) });
+      }
     },
   });
 }
@@ -281,11 +321,29 @@ export function useUpdateReminderRuleMutation() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: ({ id, data }: { id: string; data: UpdateReminderRuleDTO }) => reminderRuleService.update(id, data),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: reminderRulesKey() });
+    onMutate: async ({ id, data }) => {
+      const queryKey = reminderRulesKey();
+      await qc.cancelQueries({ queryKey });
+      const previous = qc.getQueryData<ReminderRule[]>(queryKey);
+      qc.setQueryData<ReminderRule[]>(queryKey, (current = []) =>
+        current.map((rule) => (rule.id === id ? { ...rule, ...data } : rule)),
+      );
+      return { previous, queryKey };
     },
-    onError: (error: any) => {
+    onSuccess: (updated) => {
+      qc.setQueryData<ReminderRule[]>(
+        reminderRulesKey(),
+        (current) => replaceById(current, updated),
+      );
+    },
+    onError: (error: any, _variables, context) => {
+      if (context?.previous !== undefined) {
+        qc.setQueryData(context.queryKey, context.previous);
+      }
       toast.error(error?.response?.data?.message ?? "Não foi possível atualizar a regra");
+    },
+    onSettled: () => {
+      qc.invalidateQueries({ queryKey: reminderRulesKey() });
     },
   });
 }
@@ -351,13 +409,32 @@ export function useAdjustContractMutation() {
           next_adjustment: data.next_adjustment,
         } as any,
       ),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: contractsKeys.list() });
+    onMutate: async ({ id, data }) => {
+      const queryKey = contractsKeys.list();
+      await qc.cancelQueries({ queryKey });
+      const previous = qc.getQueryData<Contract[]>(queryKey);
+      qc.setQueryData<Contract[]>(queryKey, (current = []) =>
+        current.map((contract) =>
+          contract.id === id ? { ...contract, ...data } : contract,
+        ),
+      );
+      return { previous, queryKey };
+    },
+    onSuccess: (updated) => {
+      qc.setQueryData<Contract[]>(
+        contractsKeys.list(),
+        (current) => replaceById(current, updated),
+      );
       toast.success("Reajuste aplicado com sucesso");
     },
-    onError: (error: any) => {
+    onError: (error: any, _variables, context) => {
+      if (context?.previous !== undefined) {
+        qc.setQueryData(context.queryKey, context.previous);
+      }
       toast.error(error?.response?.data?.message ?? "Não foi possível aplicar o reajuste");
+    },
+    onSettled: () => {
+      qc.invalidateQueries({ queryKey: contractsKeys.list() });
     },
   });
 }
-

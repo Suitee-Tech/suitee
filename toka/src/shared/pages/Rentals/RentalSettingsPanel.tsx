@@ -18,6 +18,7 @@ import {
 import { clsx } from "clsx";
 import { EmptyState } from "../../ui/EmptyState";
 import { Button } from "../../ui/button";
+import { Skeleton } from "../../ui/skeleton";
 import { ExpandableSidePanel } from "../../components/ExpandableSidePanel";
 import type { UtilityAccount, UtilityAccountType } from "../../services/utilityAccount.service";
 import type { ReminderRule } from "../../services/reminderRule.service";
@@ -64,8 +65,10 @@ export interface RentalSettingsPanelProps {
  formatCurrency: (value: number) => string;
  adjustContractMutation: MutationState;
  utilityAccounts: UtilityAccount[];
+ utilityAccountsLoading: boolean;
  updateUtilityAccountMutation: MutationState;
  reminderRules: ReminderRule[];
+ reminderRulesLoading: boolean;
  updateReminderRuleMutation: MutationState;
  deleteReminderRuleMutation: MutationState;
  runRemindersNowMutation: MutationState;
@@ -78,6 +81,7 @@ export interface RentalSettingsPanelProps {
  utilityTypeLabel: (type: UtilityAccountType) => string;
  utilityTypeIcon: (type: UtilityAccountType) => ReactNode;
  rentalChargeConfig?: { id: string; first_charge_paid?: boolean } | null;
+ rentalChargeConfigLoading: boolean;
  createRentalChargeConfigMutation: MutationState;
  updateRentalChargeConfigMutation: MutationState;
  generateRentalChargesMutation: MutationState;
@@ -94,6 +98,20 @@ export interface RentalSettingsPanelProps {
  handleApplyReajuste: () => void;
 }
 
+function RentalSettingsSkeleton({ label }: { label: string }) {
+ return (
+ <div className="space-y-4" role="status" aria-label={label}>
+ <Skeleton className="h-20 w-full rounded-xl" />
+ <div className="grid grid-cols-2 gap-4">
+ <Skeleton className="h-16 rounded-xl" />
+ <Skeleton className="h-16 rounded-xl" />
+ </div>
+ <Skeleton className="h-28 w-full rounded-xl" />
+ <span className="sr-only">{label}</span>
+ </div>
+ );
+}
+
 export function RentalSettingsPanel({
  selectedContract,
  activeModal,
@@ -103,8 +121,10 @@ export function RentalSettingsPanel({
  formatCurrency,
  adjustContractMutation,
  utilityAccounts,
+ utilityAccountsLoading,
  updateUtilityAccountMutation,
  reminderRules,
+ reminderRulesLoading,
  updateReminderRuleMutation,
  deleteReminderRuleMutation,
  runRemindersNowMutation,
@@ -117,6 +137,7 @@ export function RentalSettingsPanel({
  utilityTypeLabel,
  utilityTypeIcon,
  rentalChargeConfig,
+ rentalChargeConfigLoading,
  createRentalChargeConfigMutation,
  updateRentalChargeConfigMutation,
  generateRentalChargesMutation,
@@ -176,7 +197,9 @@ export function RentalSettingsPanel({
  <Bell className="w-4 h-4" /> Régua de Comunicação
  </button>
  </div>
- {settingsTab === 'taxas' && (
+ {settingsTab === 'taxas' && (rentalChargeConfigLoading ? (
+ <RentalSettingsSkeleton label="Carregando configuração de cobranças" />
+ ) : (
  <div className="space-y-8">
  <div className="grid grid-cols-2 gap-6 bg-card p-5 rounded-xl border border-border">
  <div><p className="text-xs text-muted-foreground mb-1">Inquilino:</p><p className="text-sm font-semibold text-foreground">{selectedContract.client}</p></div>
@@ -310,8 +333,10 @@ export function RentalSettingsPanel({
  </Button>
  </div>
  </div>
- )}
- {settingsTab === 'pagamento' && (
+ ))}
+ {settingsTab === 'pagamento' && (utilityAccountsLoading ? (
+ <RentalSettingsSkeleton label="Carregando contas vinculadas" />
+ ) : (
  <div className="space-y-4">
  <div className="flex items-start justify-between mb-2 gap-3">
  <div>
@@ -451,8 +476,10 @@ export function RentalSettingsPanel({
  </p>
  </div>
  </div>
- )}
- {settingsTab === 'regua' && (
+ ))}
+ {settingsTab === 'regua' && (reminderRulesLoading ? (
+ <RentalSettingsSkeleton label="Carregando regras de comunicação" />
+ ) : (
  <div className="space-y-4">
  <div className="flex items-start justify-between gap-3 mb-2">
  <div>
@@ -563,7 +590,7 @@ export function RentalSettingsPanel({
  })
  )}
  </div>
- )}
+ ))}
  </div>
  ) : (
  <div className="p-6 space-y-6">
@@ -631,4 +658,3 @@ export function RentalSettingsPanel({
  </ExpandableSidePanel>
  );
 }
-

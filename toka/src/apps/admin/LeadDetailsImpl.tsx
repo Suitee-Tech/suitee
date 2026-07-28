@@ -364,11 +364,11 @@ export function LeadDetails() {
 
       await fetchLeadDetails();
       toast.success("Lead atualizado!");
+      setIsEditing(false);
     } catch {
-      toast.error("Erro ao salvar alteracoes.");
+      // LeadsContext already restored the optimistic snapshot and surfaced the error.
     } finally {
       setIsSaving(false);
-      setIsEditing(false);
     }
   };
 
@@ -625,8 +625,12 @@ export function LeadDetails() {
                     if (!isEditing) {
                       const updated = { ...lead, status: stage };
                       setLead(updated);
-                      await updateLeadStatus(lead.id, stage);
-                      fetchLeadDetails();
+                      try {
+                        await updateLeadStatus(lead.id, stage);
+                        await fetchLeadDetails();
+                      } catch {
+                        setLead(lead);
+                      }
                     }
                   }}
                 >

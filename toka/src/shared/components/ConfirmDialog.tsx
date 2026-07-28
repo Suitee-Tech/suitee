@@ -19,7 +19,7 @@ interface ConfirmDialogProps {
   variant?: "danger" | "warning" | "default";
   doubleConfirm?: boolean;
   doubleConfirmLabel?: string;
-  onConfirm: () => void;
+  onConfirm: () => void | Promise<void>;
   onCancel: () => void;
 }
 
@@ -36,23 +36,37 @@ export function ConfirmDialog({
   onCancel,
 }: ConfirmDialogProps) {
   const [step, setStep] = useState(0);
+  const [isPending, setIsPending] = useState(false);
 
-  const handleConfirm = () => {
+  const handleConfirm = async () => {
+    if (isPending) return;
     if (doubleConfirm && step === 0) {
       setStep(1);
       return;
     }
-    setStep(0);
-    onConfirm();
+    setIsPending(true);
+    try {
+      await onConfirm();
+      setStep(0);
+    } catch {
+      // The action owner is responsible for user-facing error feedback.
+      // Keeping the dialog open lets the operator retry safely.
+    } finally {
+      setIsPending(false);
+    }
   };
 
   const handleCancel = () => {
+    if (isPending) return;
     setStep(0);
     onCancel();
   };
 
   useEffect(() => {
-    if (!open) setStep(0);
+    if (!open) {
+      setStep(0);
+      setIsPending(false);
+    }
   }, [open]);
 
   const iconBg =
@@ -78,7 +92,7 @@ export function ConfirmDialog({
     <AlertDialog
       open={open}
       onOpenChange={(next) => {
-        if (!next) handleCancel();
+        if (!next && !isPending) handleCancel();
       }}
     >
       <AlertDialogContent className="gap-4">
@@ -109,10 +123,15 @@ export function ConfirmDialog({
         )}
 
         <AlertDialogFooter>
-          <Button variant="outline" onClick={handleCancel}>
+          <Button variant="outline" onClick={handleCancel} disabled={isPending}>
             {cancelLabel}
           </Button>
-          <Button variant={step === 1 ? "destructive" : confirmVariant} onClick={handleConfirm}>
+          <Button
+            variant={step === 1 ? "destructive" : confirmVariant}
+            onClick={handleConfirm}
+            loading={isPending}
+            loadingText="Processando..."
+          >
             {step === 1 ? (
               <>
                 <ShieldAlert className="w-4 h-4" /> Confirmar Definitivamente
@@ -126,4 +145,3 @@ export function ConfirmDialog({
     </AlertDialog>
   );
 }
-

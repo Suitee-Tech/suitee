@@ -258,7 +258,7 @@ export function Finance() {
  variant?: 'danger' | 'warning' | 'default';
  doubleConfirm?: boolean;
  doubleConfirmLabel?: string;
- onConfirm: () => void;
+ onConfirm: () => void | Promise<void>;
  }>({
  open: false,
  title: '',
@@ -1659,9 +1659,9 @@ export function Finance() {
  variant: 'warning',
  doubleConfirm: true,
  doubleConfirmLabel: 'Confirme que o pagamento foi efetivamente recebido ou realizado.',
- onConfirm: () => {
+ onConfirm: async () => {
+ await updateTransaction(txId, { status: 'Pago' });
  closeConfirm();
- updateTransaction(txId, { status: 'Pago' });
  setSelectedTransaction(null);
  toast.success('Pagamento registrado e baixado', {
  description: `${txDesc} - ${formatCurrency(txVal)}`,

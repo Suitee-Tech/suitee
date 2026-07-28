@@ -30,7 +30,7 @@ type ConciliacaoSectionProps = {
  conciliacaoStatusFilter: string;
  conciliacaoStatusOpen: boolean;
  filtersDispatch: Dispatch<FilterAction>;
- updateTransaction: (id: string, updates: Partial<Transaction>) => Promise<void>;
+ updateTransaction: (id: string, updates: Partial<Transaction>) => Promise<boolean>;
  setExportConfig: Dispatch<SetStateAction<ExportConfig | null>>;
  openConfirm: (options: FinanceConfirmOptions) => void;
  closeConfirm: () => void;
@@ -333,9 +333,9 @@ export function ConciliacaoSection({
  confirmLabel: 'Conciliar',
  variant: 'default',
  doubleConfirm: false,
- onConfirm: () => {
+ onConfirm: async () => {
+ await updateTransaction(item.id, { status: 'Pago' });
  closeConfirm();
- updateTransaction(item.id, { status: 'Pago' });
  toast.success('Conta conciliada', {
  description: `${item.id} marcado como pago.`,
  action: {
