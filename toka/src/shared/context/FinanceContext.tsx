@@ -114,10 +114,18 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   });
 
   const runIdRef = useRef(0);
-  const beginFinanceMutation = useCallback(() => {
+  const mutationSequenceRef = useRef(new Map<string, number>());
+  const beginFinanceMutation = useCallback((entityKey?: string) => {
     const isCurrentScope = beginScopedRequest();
     const runId = runIdRef.current;
-    return () => isCurrentScope() && runId === runIdRef.current;
+    const sequence = entityKey
+      ? (mutationSequenceRef.current.get(entityKey) ?? 0) + 1
+      : 0;
+    if (entityKey) mutationSequenceRef.current.set(entityKey, sequence);
+    return () =>
+      isCurrentScope() &&
+      runId === runIdRef.current &&
+      (!entityKey || mutationSequenceRef.current.get(entityKey) === sequence);
   }, [beginScopedRequest]);
 
   const inflightRef = useRef<
@@ -308,6 +316,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!isAuthenticated || !user?.current_company_id || permissionsLoading) {
       runIdRef.current += 1;
+      mutationSequenceRef.current.clear();
       setTransactions([]);
       setCharges([]);
       setOverdueCharges([]);
@@ -325,6 +334,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
 
     const runId = runIdRef.current + 1;
     runIdRef.current = runId;
+    mutationSequenceRef.current.clear();
 
     setTransactions([]);
     setCharges([]);
@@ -361,7 +371,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
 
   const addTransaction = useCallback(
     async (t: Transaction) => {
-      const isCurrent = beginFinanceMutation();
+      const isCurrent = beginFinanceMutation(`transaction:${t.id}`);
       try {
         const dto: CreateTransactionDTO = {
           contract_id: t.contractId,
@@ -405,7 +415,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
 
   const updateTransaction = useCallback(
     async (id: string, updates: Partial<Transaction>) => {
-      const isCurrent = beginFinanceMutation();
+      const isCurrent = beginFinanceMutation(`transaction:${id}`);
       const runId = runIdRef.current;
       const oldTx = transactions.find((t) => t.id === id);
       setTransactions((prev) => prev.map((t) => (t.id === id ? { ...t, ...updates } : t)));
@@ -479,7 +489,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
 
   const deleteTransaction = useCallback(
     async (id: string) => {
-      const isCurrent = beginFinanceMutation();
+      const isCurrent = beginFinanceMutation(`transaction:${id}`);
       setTransactions((prev) => prev.filter((t) => t.id !== id));
       try {
         await transactionService.delete(id);
@@ -520,11 +530,12 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       if (!isCurrent()) return;
       console.error("Erro ao criar cobrança:", error);
       toast.error("Erro ao criar cobrança.");
+      throw error;
     }
   }, [beginFinanceMutation]);
 
   const markChargePaid = useCallback(async (id: string, data: MarkPaidDTO) => {
-    const isCurrent = beginFinanceMutation();
+    const isCurrent = beginFinanceMutation(`charge:${id}`);
     try {
       const normalized: MarkPaidDTO = { ...data, paid_amount: coerceMoneyBR((data as any).paid_amount) };
       const response = await chargeService.markPaid(id, normalized);
@@ -542,7 +553,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   }, [beginFinanceMutation]);
 
   const updateCharge = useCallback(async (id: string, data: UpdateChargeDTO) => {
-    const isCurrent = beginFinanceMutation();
+    const isCurrent = beginFinanceMutation(`charge:${id}`);
     try {
       const normalized: UpdateChargeDTO = {
         ...data,
@@ -565,7 +576,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   }, [beginFinanceMutation]);
 
   const cancelCharge = useCallback(async (id: string, reason: string) => {
-    const isCurrent = beginFinanceMutation();
+    const isCurrent = beginFinanceMutation(`charge:${id}`);
     try {
       const response = await chargeService.cancel(id, reason);
       if (!isCurrent()) return;
@@ -623,11 +634,12 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       if (!isCurrent()) return;
       console.error("Erro ao criar repasse:", error);
       toast.error("Erro ao criar repasse.");
+      throw error;
     }
   }, [beginFinanceMutation]);
 
   const approveTransfer = useCallback(async (id: string) => {
-    const isCurrent = beginFinanceMutation();
+    const isCurrent = beginFinanceMutation(`transfer:${id}`);
     try {
       const response = await transferService.approve(id);
       if (!isCurrent()) return;
@@ -638,11 +650,12 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       if (!isCurrent()) return;
       console.error("Erro ao aprovar repasse:", error);
       toast.error("Erro ao aprovar repasse.");
+      throw error;
     }
   }, [beginFinanceMutation]);
 
   const processTransfer = useCallback(async (id: string) => {
-    const isCurrent = beginFinanceMutation();
+    const isCurrent = beginFinanceMutation(`transfer:${id}`);
     try {
       const response = await transferService.process(id);
       if (!isCurrent()) return;
@@ -653,6 +666,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       if (!isCurrent()) return;
       console.error("Erro ao processar repasse:", error);
       toast.error("Erro ao processar repasse.");
+      throw error;
     }
   }, [beginFinanceMutation]);
 
@@ -676,7 +690,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   }, [beginFinanceMutation]);
 
   const updateCollection = useCallback(async (id: string, data: UpdateCollectionDTO) => {
-    const isCurrent = beginFinanceMutation();
+    const isCurrent = beginFinanceMutation(`collection:${id}`);
     try {
       const normalized: UpdateCollectionDTO = {
         ...data,
@@ -696,7 +710,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   }, [beginFinanceMutation]);
 
   const addCollectionAction = useCallback(async (id: string, data: AddActionDTO) => {
-    const isCurrent = beginFinanceMutation();
+    const isCurrent = beginFinanceMutation(`collection:${id}`);
     try {
       const response = await collectionService.addAction(id, data);
       if (!isCurrent()) return;

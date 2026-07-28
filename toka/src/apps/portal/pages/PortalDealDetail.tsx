@@ -95,6 +95,7 @@ export function PortalDealDetail() {
   const { onMessage } = usePortalWebSocket();
   const [signatureRealtimeNonce, setSignatureRealtimeNonce] = useState(0);
   const [signatureView, setSignatureView] = useState<PortalSignatureView | null>(null);
+  const loadRequestRef = useRef(0);
 
   useEffect(() => {
     if (!id) return;
@@ -114,6 +115,7 @@ export function PortalDealDetail() {
 
   useEffect(() => {
     if (!id) return;
+    const requestId = ++loadRequestRef.current;
     setLoading(true);
     (async () => {
       try {
@@ -123,6 +125,8 @@ export function PortalDealDetail() {
           portalService.getDealChecklist(id),
           portalService.getDealAppointments(id),
         ]);
+
+        if (requestId !== loadRequestRef.current) return;
 
         if (dealRes.status === "rejected" || propRes.status === "rejected" || checklistRes.status === "rejected") {
           toast.error("Não foi possível carregar o negócio.");
@@ -142,9 +146,12 @@ export function PortalDealDetail() {
           setAppointments([]);
         }
       } finally {
-        setLoading(false);
+        if (requestId === loadRequestRef.current) setLoading(false);
       }
     })();
+    return () => {
+      if (loadRequestRef.current === requestId) loadRequestRef.current += 1;
+    };
   }, [fetchDeal, id, navigate, updateDeal]);
 
   useEffect(() => {
@@ -185,6 +192,7 @@ export function PortalDealDetail() {
   const handleUpload = useCallback(
     async (itemId: string, file: File) => {
       if (!id) return;
+      const previousItem = checklist.find((item) => item.id === itemId);
       try {
         const optimisticUploadedAt = new Date().toISOString();
         setChecklist((prev) =>
@@ -224,10 +232,18 @@ export function PortalDealDetail() {
         updateDeal(id, (prev) => ({ ...prev, checklist: checklistList }));
         await invalidateDeal(id);
       } catch {
+        if (previousItem) {
+          const rollbackItem = previousItem;
+          setChecklist((prev) => prev.map((item) => (item.id === itemId ? rollbackItem : item)));
+          updateDeal(id, (prev) => ({
+            ...prev,
+            checklist: (prev.checklist || []).map((item) => (item.id === itemId ? rollbackItem : item)),
+          }));
+        }
         toast.error("Erro ao enviar documento.");
       }
     },
-    [id, invalidateDeal, updateDeal],
+    [checklist, id, invalidateDeal, updateDeal],
   );
 
   const [scheduleModalOpen, setScheduleModalOpen] = useState(false);

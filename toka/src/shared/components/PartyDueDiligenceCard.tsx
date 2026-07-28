@@ -1,9 +1,11 @@
-import { useState } from "react";
-import type { PartyDTO, DealType, UpdateDueDiligenceDTO } from "../services/deal.service";
+import { useEffect, useRef, useState } from "react";
+import type { PartyDTO, UpdateDueDiligenceDTO } from "../services/deal.service";
+import { useRequestScopeGuard } from "../hooks/useRequestScopeGuard";
+import { notifyApiError } from "../services/errorToast";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Textarea } from "../ui/textarea";
-import { BadgeCheck, Loader2, Pencil, Save, Shield, XCircle } from "lucide-react";
+import { BadgeCheck, Pencil, Save, Shield, XCircle } from "lucide-react";
 
 const statusStyle = (status?: string) => {
   const s = (status ?? "").toUpperCase();
@@ -14,19 +16,17 @@ const statusStyle = (status?: string) => {
 
 export function PartyDueDiligenceCard({
   dealId,
-  dealType,
   party,
-  onRefresh,
   onUpdatePartyDueDiligence,
 }: {
   dealId: string;
-  dealType: DealType;
   party: PartyDTO;
-  onRefresh: () => Promise<void> | void;
   onUpdatePartyDueDiligence: (dealId: string, partyId: string, data: UpdateDueDiligenceDTO) => Promise<unknown>;
 }) {
   const [loading, setLoading] = useState(false);
   const [editing, setEditing] = useState(false);
+  const saveRequestPending = useRef(false);
+  const beginScopedRequest = useRequestScopeGuard(`${dealId}:${party.id}`);
 
   const dd = party.due_diligence;
   const { icon: Icon, className } = statusStyle(dd?.status);
@@ -36,13 +36,37 @@ export function PartyDueDiligenceCard({
   const [legalOpinion, setLegalOpinion] = useState<string>(dd?.legal_opinion ?? "");
   const [status, setStatus] = useState<string>((dd?.status ?? "PENDING").toUpperCase());
 
+  useEffect(() => {
+    saveRequestPending.current = false;
+    setLoading(false);
+    setEditing(false);
+  }, [dealId, party.id]);
+
+  useEffect(() => {
+    if (editing || loading) return;
+    setScoreSerasa(dd?.score_serasa != null ? String(dd.score_serasa) : "");
+    setCndStatus(dd?.cnd_status ?? "");
+    setLegalOpinion(dd?.legal_opinion ?? "");
+    setStatus((dd?.status ?? "PENDING").toUpperCase());
+  }, [dd?.cnd_status, dd?.legal_opinion, dd?.score_serasa, dd?.status, editing, loading]);
+
   const run = async (data: UpdateDueDiligenceDTO) => {
+    if (saveRequestPending.current) return;
+    const isCurrent = beginScopedRequest();
+    saveRequestPending.current = true;
     setLoading(true);
     try {
       await onUpdatePartyDueDiligence(dealId, party.id, data);
-      await onRefresh();
+      if (!isCurrent()) return;
+      setEditing(false);
+    } catch (error) {
+      if (!isCurrent()) return;
+      notifyApiError(error, { context: "Atualizar análise da parte" });
     } finally {
-      setLoading(false);
+      if (isCurrent()) {
+        saveRequestPending.current = false;
+        setLoading(false);
+      }
     }
   };
 
@@ -114,18 +138,18 @@ export function PartyDueDiligenceCard({
             <Button
               onClick={() => {
                 const n = scoreSerasa.trim() ? Number(scoreSerasa.trim()) : undefined;
-                run({
+                void run({
                   score_serasa: Number.isFinite(n as any) ? (n as number) : undefined,
                   cnd_status: cndStatus.trim() || undefined,
                   legal_opinion: legalOpinion.trim() || undefined,
                   status,
                 });
-                setEditing(false);
               }}
-              disabled={loading}
+              loading={loading}
+              loadingText="Salvando…"
               className="gap-2"
             >
-              {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
+              <Save className="w-4 h-4" />
               Salvar
             </Button>
           </div>

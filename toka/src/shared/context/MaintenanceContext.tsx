@@ -17,8 +17,8 @@ type MaintenanceContextValue = {
   isTicketsLoading: boolean;
   ticketsError: string | null;
   reloadTickets: () => Promise<void>;
-  addTicket: (ticket: Omit<MaintenanceTicket, "id" | "date">) => Promise<void>;
-  updateTicket: (id: string, updates: Partial<MaintenanceTicket>) => Promise<void>;
+  addTicket: (ticket: Omit<MaintenanceTicket, "id" | "date">) => Promise<boolean>;
+  updateTicket: (id: string, updates: Partial<MaintenanceTicket>) => Promise<boolean>;
 };
 
 const MaintenanceContext = createContext<MaintenanceContextValue | null>(null);
@@ -33,6 +33,19 @@ export function MaintenanceProvider({ children }: { children: ReactNode }) {
   const companyId = user?.current_company_id || user?.companies?.[0]?.id;
   const beginScopedRequest = useRequestScopeGuard(`${isAuthenticated}:${companyId ?? ""}`);
   const previousScopeRef = useRef(`${isAuthenticated}:${companyId ?? ""}`);
+  const ticketMutationGenerationRef = useRef<Map<string, number>>(new Map());
+
+  const beginTicketMutation = useCallback((ticketId: string) => {
+    const generation = (ticketMutationGenerationRef.current.get(ticketId) ?? 0) + 1;
+    ticketMutationGenerationRef.current.set(ticketId, generation);
+    return generation;
+  }, []);
+
+  const isLatestTicketMutation = useCallback(
+    (ticketId: string, generation: number) =>
+      ticketMutationGenerationRef.current.get(ticketId) === generation,
+    [],
+  );
 
   const fetchTickets = useCallback(async () => {
     const isCurrent = beginScopedRequest();
@@ -68,15 +81,23 @@ export function MaintenanceProvider({ children }: { children: ReactNode }) {
         };
 
         const response = await maintenanceService.create(dto);
-        if (!isCurrent()) return;
+        if (!isCurrent()) return false;
         const newTicket = unwrapApiData<MaintenanceTicket>(response);
+        if (!newTicket?.id) throw new Error("A API não retornou o ticket criado.");
 
-        setTickets((prev) => [newTicket, ...prev]);
+        setTickets((prev) => {
+          const exists = prev.some((item) => item.id === newTicket.id);
+          return exists
+            ? prev.map((item) => (item.id === newTicket.id ? newTicket : item))
+            : [newTicket, ...prev];
+        });
         toast.success("Ticket criado com sucesso!");
+        return true;
       } catch (error) {
-        if (!isCurrent()) return;
+        if (!isCurrent()) return false;
         console.error("Erro ao criar ticket:", error);
         toast.error("Erro ao criar ticket.");
+        throw error;
       }
     },
     [beginScopedRequest],
@@ -84,27 +105,56 @@ export function MaintenanceProvider({ children }: { children: ReactNode }) {
 
   const updateTicket = useCallback(
     async (id: string, updates: Partial<MaintenanceTicket>) => {
+      if (Object.keys(updates).length === 0) return true;
       const isCurrent = beginScopedRequest();
+      const generation = beginTicketMutation(id);
+      const previousTicket = tickets.find((ticket) => ticket.id === id);
       setTickets((prev) => prev.map((t) => (t.id === id ? { ...t, ...updates } : t)));
 
       try {
         const { status, ...rest } = updates as Partial<MaintenanceTicket> & { status?: string };
+        let response: unknown;
         if (status) {
-          await maintenanceService.changeStatus(id, status);
-          if (!isCurrent()) return;
+          response = await maintenanceService.changeStatus(id, status);
+          if (!isCurrent()) return false;
         }
         if (Object.keys(rest).length > 0) {
           const dto: UpdateMaintenanceTicketDTO = { ...rest };
-          await maintenanceService.update(id, dto);
+          response = await maintenanceService.update(id, dto);
         }
+        if (!isCurrent() || !isLatestTicketMutation(id, generation)) return false;
+        const updatedTicket = unwrapApiData<MaintenanceTicket>(response);
+        if (!updatedTicket?.id) throw new Error("A API não retornou o ticket atualizado.");
+        setTickets((prev) =>
+          prev.map((ticket) => (ticket.id === id ? updatedTicket : ticket)),
+        );
+        return true;
       } catch (error) {
-        if (!isCurrent()) return;
+        if (!isCurrent()) return false;
+        if (isLatestTicketMutation(id, generation)) {
+          setTickets((prev) =>
+            prev.map((ticket) => {
+              if (ticket.id !== id || !previousTicket) return ticket;
+              const stillShowsOptimisticUpdate = Object.entries(updates).every(
+                ([key, value]) => ticket[key as keyof MaintenanceTicket] === value,
+              );
+              return stillShowsOptimisticUpdate ? previousTicket : ticket;
+            }),
+          );
+          await fetchTickets();
+        }
         console.error("Erro ao atualizar ticket:", error);
-        void fetchTickets();
         toast.error("Erro ao atualizar ticket.");
+        throw error;
       }
     },
-    [beginScopedRequest, fetchTickets],
+    [
+      beginScopedRequest,
+      beginTicketMutation,
+      isLatestTicketMutation,
+      fetchTickets,
+      tickets,
+    ],
   );
 
   useDataChangeRefresh(["maintenance"], fetchTickets, {
@@ -124,6 +174,7 @@ export function MaintenanceProvider({ children }: { children: ReactNode }) {
       setTickets([]);
       setIsTicketsLoading(false);
       setTicketsError(null);
+      ticketMutationGenerationRef.current.clear();
       return;
     }
 
@@ -131,6 +182,7 @@ export function MaintenanceProvider({ children }: { children: ReactNode }) {
       setTickets([]);
       setIsTicketsLoading(false);
       setTicketsError(null);
+      ticketMutationGenerationRef.current.clear();
     }
     if (!companyId || permissionsLoading) return;
 

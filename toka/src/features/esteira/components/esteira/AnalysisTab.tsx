@@ -1,17 +1,68 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Briefcase, CheckCircle, CheckCircle2, Clock, ShieldCheck, UserCheck } from "lucide-react";
 import { toast } from "sonner";
 import { flags } from "../../../../shared/config/flags";
 import { PartyDueDiligenceCard } from "../../../../shared/components/PartyDueDiligenceCard";
 import { useDealsContext } from "../../../../shared/context/DealsContext";
-import { dealService, DealDTO } from "../../../../shared/services/deal.service";
+import { useRequestScopeGuard } from "../../../../shared/hooks/useRequestScopeGuard";
+import { notifyApiError } from "../../../../shared/services/errorToast";
+import type { DealDTO } from "../../../../shared/services/deal.service";
 import { Button } from "../../../../shared/ui/button";
 import { StatusDot, StatusPill, type StatusTone } from "./PanelPrimitives";
 
-export function AnalysisTab({ dealDetails, onRefresh }: { dealDetails: DealDTO | null; onRefresh: () => void }) {
-  const { updatePartyDueDiligence } = useDealsContext();
+export function AnalysisTab({ dealDetails }: { dealDetails: DealDTO | null }) {
+  const { updateDueDiligence, updatePartyDueDiligence } = useDealsContext();
   const dd = dealDetails?.due_diligence;
   const parties = dealDetails?.parties ?? [];
+  const [editing, setEditing] = useState(false);
+  const [scoreSerasa, setScoreSerasa] = useState(dd?.score_serasa != null ? String(dd.score_serasa) : "");
+  const [cndStatus, setCndStatus] = useState(dd?.cnd_status ?? "");
+  const [legalOpinion, setLegalOpinion] = useState(dd?.legal_opinion ?? "");
+  const [status, setStatus] = useState((dd?.status ?? "PENDING").toUpperCase());
+  const [saving, setSaving] = useState(false);
+  const saveRequestPending = useRef(false);
+  const beginScopedRequest = useRequestScopeGuard(dealDetails?.id ?? "");
+
+  useEffect(() => {
+    saveRequestPending.current = false;
+    setSaving(false);
+    setEditing(false);
+  }, [dealDetails?.id]);
+
+  useEffect(() => {
+    if (editing || saving) return;
+    setScoreSerasa(dd?.score_serasa != null ? String(dd.score_serasa) : "");
+    setCndStatus(dd?.cnd_status ?? "");
+    setLegalOpinion(dd?.legal_opinion ?? "");
+    setStatus((dd?.status ?? "PENDING").toUpperCase());
+  }, [dd?.cnd_status, dd?.legal_opinion, dd?.score_serasa, dd?.status, editing, saving]);
+
+  const handleSaveAggregate = async () => {
+    if (!dealDetails || saveRequestPending.current) return;
+    const isCurrent = beginScopedRequest();
+    saveRequestPending.current = true;
+    setSaving(true);
+    try {
+      const n = scoreSerasa.trim() ? Number(scoreSerasa.trim()) : undefined;
+      await updateDueDiligence(dealDetails.id, {
+        score_serasa: Number.isFinite(n as any) ? (n as number) : undefined,
+        cnd_status: cndStatus.trim() || undefined,
+        legal_opinion: legalOpinion.trim() || undefined,
+        status,
+      });
+      if (!isCurrent()) return;
+      toast.success("Análise atualizada!");
+      setEditing(false);
+    } catch (error) {
+      if (!isCurrent()) return;
+      notifyApiError(error, { context: "Atualizar análise" });
+    } finally {
+      if (isCurrent()) {
+        saveRequestPending.current = false;
+        setSaving(false);
+      }
+    }
+  };
 
   if (dealDetails && flags.multiPartyUI && parties.length > 0) {
     const relevant = parties.filter((p) => p.role !== "witness");
@@ -75,9 +126,7 @@ export function AnalysisTab({ dealDetails, onRefresh }: { dealDetails: DealDTO |
                     <PartyDueDiligenceCard
                       key={p.id}
                       dealId={dealDetails.id}
-                      dealType={dealDetails.type}
                       party={p}
-                      onRefresh={onRefresh}
                       onUpdatePartyDueDiligence={updatePartyDueDiligence}
                     />
                   ))}
@@ -89,12 +138,6 @@ export function AnalysisTab({ dealDetails, onRefresh }: { dealDetails: DealDTO |
       </div>
     );
   }
-
-  const [editing, setEditing] = useState(false);
-  const [scoreSerasa, setScoreSerasa] = useState(dd?.score_serasa != null ? String(dd.score_serasa) : "");
-  const [cndStatus, setCndStatus] = useState(dd?.cnd_status ?? "");
-  const [legalOpinion, setLegalOpinion] = useState(dd?.legal_opinion ?? "");
-  const [status, setStatus] = useState((dd?.status ?? "PENDING").toUpperCase());
 
   return (
     <div className="space-y-6">
@@ -110,6 +153,7 @@ export function AnalysisTab({ dealDetails, onRefresh }: { dealDetails: DealDTO |
               variant="ghost"
               className="h-8 -my-1 -mr-2 text-primary hover:bg-primary/10"
               onClick={() => setEditing((v) => !v)}
+              disabled={saving}
             >
               {editing ? "Fechar" : "Editar"}
             </Button>
@@ -175,29 +219,21 @@ export function AnalysisTab({ dealDetails, onRefresh }: { dealDetails: DealDTO |
                 />
               </div>
               <div className="flex justify-end gap-2 pt-1">
-                <Button variant="ghost" size="sm" onClick={() => setEditing(false)} className="text-xs font-bold">
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => setEditing(false)}
+                  disabled={saving}
+                  className="text-xs font-bold"
+                >
                   Cancelar
                 </Button>
                 <Button
                   size="sm"
                   className="text-xs font-bold"
-                  onClick={async () => {
-                    try {
-                      const n = scoreSerasa.trim() ? Number(scoreSerasa.trim()) : undefined;
-                      await dealService.updateDueDiligence(dealDetails.id, {
-                        score_serasa: Number.isFinite(n as any) ? (n as number) : undefined,
-                        cnd_status: cndStatus.trim() || undefined,
-                        legal_opinion: legalOpinion.trim() || undefined,
-                        status,
-                      });
-                      toast.success("Análise atualizada!");
-                      setEditing(false);
-                      onRefresh();
-                    } catch (error) {
-                      console.error(error);
-                      toast.error("Erro ao atualizar análise.");
-                    }
-                  }}
+                  onClick={handleSaveAggregate}
+                  loading={saving}
+                  loadingText="Salvando…"
                 >
                   Salvar
                 </Button>

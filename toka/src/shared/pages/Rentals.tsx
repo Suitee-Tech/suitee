@@ -362,12 +362,18 @@ export function Rentals() {
  const processTransferMutation = useProcessTransferMutation(selectedContract?.id);
  const terminateContractMutation = useTerminateContractMutation();
 
- const { data: utilityAccounts = [] } = useUtilityAccountsQuery(selectedContract?.id);
+ const {
+   data: utilityAccounts = [],
+   isLoading: utilityAccountsLoading,
+ } = useUtilityAccountsQuery(selectedContract?.id);
  const updateUtilityAccountMutation = useUpdateUtilityAccountMutation(selectedContract?.id);
  const deleteUtilityAccountMutation = useDeleteUtilityAccountMutation(selectedContract?.id);
  // Régua de Comunicação — rules are tenant-wide so the query has no
  // dependency on the selected contract.
- const { data: reminderRules = [] } = useReminderRulesQuery();
+ const {
+   data: reminderRules = [],
+   isLoading: reminderRulesLoading,
+ } = useReminderRulesQuery();
  const updateReminderRuleMutation = useUpdateReminderRuleMutation();
  const deleteReminderRuleMutation = useDeleteReminderRuleMutation();
  const runRemindersNowMutation = useRunReminderRulesNowMutation();
@@ -615,7 +621,10 @@ export function Rentals() {
    deleteUtilityAccountMutation.mutate(account.id);
  };
 
- const { data: rentalChargeConfig } = useRentalChargeConfigQuery(selectedContract?.id);
+ const {
+   data: rentalChargeConfig,
+   isLoading: rentalChargeConfigLoading,
+ } = useRentalChargeConfigQuery(selectedContract?.id);
  const createRentalChargeConfigMutation = useCreateRentalChargeConfigMutation();
  const updateRentalChargeConfigMutation = useUpdateRentalChargeConfigMutation(selectedContract?.id);
  const generateRentalChargesMutation = useGenerateRentalChargesMutation(selectedContract?.id);
@@ -672,7 +681,10 @@ export function Rentals() {
  const updateContractRatesMutation = useMutation({
    mutationFn: ({ id, data }: { id: string; data: { commission_pct?: number; late_fee_pct?: number; monthly_interest_pct?: number } }) =>
      contractService.update(id, data as any),
-   onSuccess: () => {
+   onSuccess: (updated) => {
+     queryClient.setQueryData<Contract[]>(contractsKeys.list(), (current = []) =>
+       current.map((contract) => (contract.id === updated.id ? updated : contract)),
+     );
      queryClient.invalidateQueries({ queryKey: contractsKeys.list() });
      toast.success("Taxas atualizadas");
    },
@@ -699,6 +711,10 @@ export function Rentals() {
 
  const handleSaveChargeConfig = async () => {
    if (!selectedContract) return;
+   if (rentalChargeConfigLoading) {
+     toast.message("Aguarde o carregamento da configuração atual.");
+     return;
+   }
    const dueDay = parseInt(chargeConfigForm.defaultDueDay, 10);
    if (!dueDay || dueDay < 1 || dueDay > 31) {
      toast.error("Dia de vencimento inválido (1-31)");
@@ -1179,8 +1195,10 @@ export function Rentals() {
  formatCurrency={formatCurrency}
  adjustContractMutation={adjustContractMutation}
  utilityAccounts={utilityAccounts}
+ utilityAccountsLoading={utilityAccountsLoading}
  updateUtilityAccountMutation={updateUtilityAccountMutation}
  reminderRules={reminderRules}
+ reminderRulesLoading={reminderRulesLoading}
  updateReminderRuleMutation={updateReminderRuleMutation}
  deleteReminderRuleMutation={deleteReminderRuleMutation}
  runRemindersNowMutation={runRemindersNowMutation}
@@ -1193,6 +1211,7 @@ export function Rentals() {
  utilityTypeLabel={utilityTypeLabel}
  utilityTypeIcon={utilityTypeIcon}
  rentalChargeConfig={rentalChargeConfig}
+ rentalChargeConfigLoading={rentalChargeConfigLoading}
  createRentalChargeConfigMutation={createRentalChargeConfigMutation}
  updateRentalChargeConfigMutation={updateRentalChargeConfigMutation}
  generateRentalChargesMutation={generateRentalChargesMutation}
