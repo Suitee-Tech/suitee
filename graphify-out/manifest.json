@@ -6915,9 +6915,9 @@
     "semantic_hash": ""
   },
   "toka/src/features/esteira/components/PartiesPanel.tsx": {
-    "mtime": 1780879149.9065042,
-    "ast_hash": "75c7726d7ed992983293aff3310cae88",
-    "semantic_hash": "75c7726d7ed992983293aff3310cae88"
+    "mtime": 1785263379.5814598,
+    "ast_hash": "a4a36487d6e34c9768b3d4b0d87344a1",
+    "semantic_hash": ""
   },
   "toka/src/features/esteira/components/esteira/AnalysisTab.tsx": {
     "mtime": 1780264598.236669,
@@ -6955,9 +6955,9 @@
     "semantic_hash": "e32adf6e1d754002cd3efaa249c01ab9"
   },
   "toka/src/features/esteira/components/esteira/ProposalSettingsDrawer.tsx": {
-    "mtime": 1780264617.4828122,
-    "ast_hash": "fa894c67e9d193f1475327d1688a851e",
-    "semantic_hash": "fa894c67e9d193f1475327d1688a851e"
+    "mtime": 1785263389.7251403,
+    "ast_hash": "4a65f5da0273c0de9db46191dd708ed3",
+    "semantic_hash": ""
   },
   "toka/src/features/esteira/components/esteira/ProposalTab.tsx": {
     "mtime": 1780879149.9098854,
@@ -7320,8 +7320,8 @@
     "semantic_hash": "e4a54e1e790501ea14efdc970b8a0de9"
   },
   "toka/src/shared/components/PropertyModal.tsx": {
-    "mtime": 1785256925.2836573,
-    "ast_hash": "b136f1c329b929c7623853c201ac5e57",
+    "mtime": 1785262540.0801685,
+    "ast_hash": "a9a4e913784437d626ec10d9ab856c9b",
     "semantic_hash": ""
   },
   "toka/src/shared/components/PropertyPicker.tsx": {
@@ -7745,8 +7745,8 @@
     "semantic_hash": ""
   },
   "toka/src/shared/context/PropertiesContext.tsx": {
-    "mtime": 1785256853.2314284,
-    "ast_hash": "e794ef265307a85e73a7013fd3e54769",
+    "mtime": 1785263696.1512992,
+    "ast_hash": "012918d8d6777275d27320d3370cd996",
     "semantic_hash": ""
   },
   "toka/src/shared/context/ThemeContext.tsx": {
@@ -8125,8 +8125,8 @@
     "semantic_hash": ""
   },
   "toka/src/shared/pages/PropertyDetails.tsx": {
-    "mtime": 1785256940.161253,
-    "ast_hash": "c41cc120fbaeb787807ae25ec23f81af",
+    "mtime": 1785263403.022615,
+    "ast_hash": "636e3ac257963043b36bcd654e9f019b",
     "semantic_hash": ""
   },
   "toka/src/shared/pages/Regua.tsx": {
@@ -8250,8 +8250,8 @@
     "semantic_hash": ""
   },
   "toka/src/shared/properties/queries.ts": {
-    "mtime": 1785256797.6337535,
-    "ast_hash": "12d9948e461e98951466c8293bc0a81d",
+    "mtime": 1785262413.9520445,
+    "ast_hash": "e1fb037477e541da8519bc4257a28234",
     "semantic_hash": ""
   },
   "toka/src/shared/queries/lancamentos.ts": {
@@ -10640,8 +10640,8 @@
     "semantic_hash": ""
   },
   "toka/src/shared/lib/tenantQueryKeys.test.ts": {
-    "mtime": 1785257495.4081829,
-    "ast_hash": "14802f152cb45b5e7ddbb6597956c1f3",
+    "mtime": 1785262771.9094577,
+    "ast_hash": "770ffc98efc66e76760da0a4bd9d2aad",
     "semantic_hash": ""
   },
   "graphify-out/memory/query_20260728_170324_avance_na_melhoria_do_controle_do_gerenciamento_de.md": {
@@ -10652,6 +10652,56 @@
   "graphify-out/memory/query_20260728_175629_dependency_failed_to_start__container_toca_rabbitm.md": {
     "mtime": 1785261389.7204113,
     "ast_hash": "1dda45cdeccded591255b01b2ddfbc94",
+    "semantic_hash": ""
+  },
+  "toka/src/features/esteira/components/PartiesPanel.test.tsx": {
+    "mtime": 1785263826.4035053,
+    "ast_hash": "9932996d096a889a6a5ab2e61fb8b4de",
+    "semantic_hash": ""
+  },
+  "toka/src/features/esteira/components/esteira/ProposalSettingsDrawer.test.tsx": {
+    "mtime": 1785263427.7390926,
+    "ast_hash": "8cc454b2a7ccb62ee8166d583c09bc6b",
+    "semantic_hash": ""
+  },
+  "toka/src/shared/lib/properties/detailState.test.ts": {
+    "mtime": 1785262437.3512254,
+    "ast_hash": "fb16ef965668faa7397144aedc37b5b3",
+    "semantic_hash": ""
+  },
+  "toka/src/shared/lib/properties/detailState.ts": {
+    "mtime": 1785262437.35005,
+    "ast_hash": "79276f23e021d4cbc496a2bff044f0e9",
+    "semantic_hash": ""
+  },
+  "graphify-out/memory/query_20260728_180019_dependency_failed_to_start__container_toca_rabbitm.md": {
+    "mtime": 1785261619.7702434,
+    "ast_hash": "e184e5f0abc22e88ef0e4fdbbda24c30",
+    "semantic_hash": ""
+  },
+  "graphify-out/memory/query_20260728_181700_alguns_cen\u00e1rios_ainda_n\u00e3o_respondem_consistentemen.md": {
+    "mtime": 1785262620.7567894,
+    "ast_hash": "54d95ce0a73108f637c080e8d78599f7",
+    "semantic_hash": ""
+  },
+  "toka/src/shared/context/PropertiesContext.test.tsx": {
+    "mtime": 1785263714.2566416,
+    "ast_hash": "ea872b6a20f51fb68f38dd483f2cdfa5",
+    "semantic_hash": ""
+  },
+  "graphify-out/memory/query_20260728_181720_na_esteira__marcar_como_sem_conjuge_nao_atualiza_o.md": {
+    "mtime": 1785262640.9612575,
+    "ast_hash": "bb6f74ea857c3b4656a85c7b4a3aea85",
+    "semantic_hash": ""
+  },
+  "graphify-out/memory/query_20260728_181959_alguns_cen\u00e1rios_ainda_n\u00e3o_respondem_consistentemen.md": {
+    "mtime": 1785262799.7541518,
+    "ast_hash": "9017cae679115a5799b162025343a83f",
+    "semantic_hash": ""
+  },
+  "graphify-out/memory/query_20260728_183054_adicionar_prote\u00e7\u00e3o_de_gera\u00e7\u00e3o_por_deal_id_aos_togg.md": {
+    "mtime": 1785263454.862759,
+    "ast_hash": "138d2138352f44bbf7292af47e6fa049",
     "semantic_hash": ""
   }
 }

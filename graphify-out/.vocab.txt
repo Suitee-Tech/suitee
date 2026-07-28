@@ -30,6 +30,7 @@ acionamento
 ack
 acks
 acl
+acoes
 acompanha
 acompanhar
 acordo
@@ -91,6 +92,7 @@ alertas
 algo
 algorithm
 algoritmos
+alguns
 alho
 aliases
 alice
@@ -253,6 +255,7 @@ auxiliary
 availability
 available
 avan
+avance
 avatar
 aviso
 aware
@@ -650,6 +653,7 @@ conformes
 conformidade
 conhecido
 conhecimento
+conjuge
 conn
 connect
 connected
@@ -664,6 +668,8 @@ consideradas
 consist
 consistency
 consistente
+consistentemen
+consistentemente
 console
 consolidada
 consolidado
@@ -699,6 +705,7 @@ contribuindo
 contribuir
 contributing
 control
+controle
 controles
 controlled
 controller
@@ -1005,6 +1012,7 @@ dulo
 dulos
 dump
 dunning
+duplicadas
 duplicados
 duplicate
 duplicates
@@ -1516,6 +1524,7 @@ imobili
 imobiliarias
 imoveis
 impacto
+impedir
 impl
 implementa
 implementada
@@ -1849,6 +1858,7 @@ media
 mega
 melhorar
 melhores
+melhoria
 mem
 member
 members
@@ -1961,6 +1971,7 @@ nada
 name
 names
 naming
+nao
 narrativa
 native
 nativo
@@ -1974,6 +1985,7 @@ nculo
 ndice
 necess
 need
+needs
 neg
 negative
 negocia
@@ -2475,6 +2487,7 @@ queues
 quick
 quiet
 rabbit
+rabbitm
 rabbitmq
 radio
 radius
@@ -2658,6 +2671,7 @@ requeue
 require
 required
 requirement
+requirements
 requires
 requiring
 requisito
@@ -2687,6 +2701,7 @@ respect
 respond
 responde
 responded
+respondem
 responsabilidades
 response
 responses
@@ -3259,6 +3274,7 @@ unbounded
 unchanged
 underrun
 unexpected
+unhealthy
 unifica
 unificado
 unify
