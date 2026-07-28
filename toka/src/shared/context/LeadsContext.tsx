@@ -184,14 +184,14 @@ export function LeadsProvider({
         const exists = data.some((l) => l.id === apiLead.id);
         const nextData = exists
           ? data.map((l) => {
-              if (l.id !== apiLead.id) return l;
-              const nextAssigned = (apiLead as any)?.assigned_broker_id;
-              const prevAssigned = (l as any)?.assigned_broker_id;
-              if ((nextAssigned === undefined || nextAssigned === null || String(nextAssigned) === "") && prevAssigned) {
-                return { ...apiLead, assigned_broker_id: prevAssigned };
-              }
-              return apiLead;
-            })
+            if (l.id !== apiLead.id) return l;
+            const nextAssigned = (apiLead as any)?.assigned_broker_id;
+            const prevAssigned = (l as any)?.assigned_broker_id;
+            if ((nextAssigned === undefined || nextAssigned === null || String(nextAssigned) === "") && prevAssigned) {
+              return { ...apiLead, assigned_broker_id: prevAssigned };
+            }
+            return apiLead;
+          })
           : [apiLead, ...data];
         if (!current) {
           return { data: nextData, total: nextData.length, page: 1, limit: 1000 };
@@ -332,7 +332,7 @@ export function LeadsProvider({
           .then((apiLead) => {
             if (isCurrent()) upsertLeadFromApi(apiLead);
           })
-          .catch(() => {});
+          .catch(() => { });
       }
     },
     [beginScopedRequest, clearPendingRefresh, companyId, isAdmin, isAuthenticated, leads, queryClient, upsertLeadFromApi, userId],
@@ -444,8 +444,7 @@ export function LeadsProvider({
       rouletteEnabledRef.current = enabled;
       setIsRouletteMutationPending(true);
 
-      let mutationPromise: Promise<void>;
-      mutationPromise = (async () => {
+      const mutationPromise = (async () => {
         try {
           const config = await leadService.updateRouletteConfig({
             enabled,
@@ -461,15 +460,18 @@ export function LeadsProvider({
           rouletteEnabledRef.current = previousEnabled;
           notifyApiError(err, { context: "Atualizar roleta" });
           throw err;
-        } finally {
-          if (rouletteMutationPromiseRef.current === mutationPromise) {
-            rouletteMutationPromiseRef.current = null;
-            if (isCurrent()) setIsRouletteMutationPending(false);
-          }
         }
       })();
 
       rouletteMutationPromiseRef.current = mutationPromise;
+
+      mutationPromise.finally(() => {
+        if (rouletteMutationPromiseRef.current === mutationPromise) {
+          rouletteMutationPromiseRef.current = null;
+          if (isCurrent()) setIsRouletteMutationPending(false);
+        }
+      });
+
       return mutationPromise;
     },
     [beginScopedRequest],
