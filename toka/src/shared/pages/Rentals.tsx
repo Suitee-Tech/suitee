@@ -163,7 +163,12 @@ export function Rentals() {
 
  const [view, setView] = useState<ViewState>('list');
  const [activeModal, setActiveModal] = useState<ModalState>('none');
- const [selectedContract, setSelectedContract] = useState<any>(null);
+ const [selectedContractId, setSelectedContractId] = useState<string | null>(null);
+ const selectedContract = useMemo(
+   () => contracts.find((contract) => contract.id === selectedContractId) ?? null,
+   [contracts, selectedContractId],
+ );
+ const setSelectedContract = (contract: Contract | null) => setSelectedContractId(contract?.id ?? null);
  const [detailTab, setDetailTab] = useState<DetailTab>('geral');
  const [auditContractId, setAuditContractId] = useState<string | null>(null);
  const [auditLabel, setAuditLabel] = useState('');

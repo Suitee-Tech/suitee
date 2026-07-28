@@ -1,8 +1,9 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { useAuth } from "./AuthContext";
 import { usePermissionsContext } from "./PermissionsContext";
 import { useDataChangeRefresh } from "../hooks/useDataChangeRefresh";
+import { useRequestScopeGuard } from "../hooks/useRequestScopeGuard";
 import { unwrapApiData } from "../services/api";
 import { keyService, type CreateKeyDTO, type Key } from "../services/key.service";
 
@@ -21,63 +22,93 @@ export function KeysProvider({ children }: { children: ReactNode }) {
   const { can, isLoading: permissionsLoading } = usePermissionsContext();
 
   const [keys, setKeys] = useState<Key[]>([]);
+  const companyId = user?.current_company_id || user?.companies?.[0]?.id;
+  const beginScopedRequest = useRequestScopeGuard(`${isAuthenticated}:${companyId ?? ""}`);
+  const previousScopeRef = useRef(`${isAuthenticated}:${companyId ?? ""}`);
 
   const fetchKeys = useCallback(async () => {
+    const isCurrent = beginScopedRequest();
     try {
       const response = await keyService.getAll();
       const data = unwrapApiData<Key[]>(response);
+      if (!isCurrent()) return;
       if (Array.isArray(data)) setKeys(data);
     } catch (error) {
+      if (!isCurrent()) return;
       console.error("Erro ao buscar chaves:", error);
     }
-  }, []);
+  }, [beginScopedRequest]);
 
-  const addKey = useCallback(async (data: CreateKeyDTO) => {
-    try {
-      const response = await keyService.create(data);
-      const newKey = unwrapApiData<Key>(response);
-      setKeys((prev) => [newKey, ...prev]);
-      toast.success("Chave cadastrada!");
-    } catch (error) {
-      console.error("Erro ao cadastrar chave:", error);
-      toast.error("Erro ao cadastrar chave.");
-    }
-  }, []);
+  const addKey = useCallback(
+    async (data: CreateKeyDTO) => {
+      const isCurrent = beginScopedRequest();
+      try {
+        const response = await keyService.create(data);
+        if (!isCurrent()) return;
+        const newKey = unwrapApiData<Key>(response);
+        setKeys((prev) => [newKey, ...prev]);
+        toast.success("Chave cadastrada!");
+      } catch (error) {
+        if (!isCurrent()) return;
+        console.error("Erro ao cadastrar chave:", error);
+        toast.error("Erro ao cadastrar chave.");
+      }
+    },
+    [beginScopedRequest],
+  );
 
-  const deleteKey = useCallback(async (id: string) => {
-    try {
-      await keyService.delete(id);
-      setKeys((prev) => prev.filter((k) => k.id !== id));
-      toast.success("Chave removida.");
-    } catch (error) {
-      console.error("Erro ao remover chave:", error);
-      toast.error("Erro ao remover chave.");
-    }
-  }, []);
+  const deleteKey = useCallback(
+    async (id: string) => {
+      const isCurrent = beginScopedRequest();
+      try {
+        await keyService.delete(id);
+        if (!isCurrent()) return;
+        setKeys((prev) => prev.filter((k) => k.id !== id));
+        toast.success("Chave removida.");
+      } catch (error) {
+        if (!isCurrent()) return;
+        console.error("Erro ao remover chave:", error);
+        toast.error("Erro ao remover chave.");
+      }
+    },
+    [beginScopedRequest],
+  );
 
-  const checkoutKey = useCallback(async (id: string, person: string) => {
-    try {
-      const response = await keyService.checkout(id, person);
-      const updated = unwrapApiData<Key>(response);
-      setKeys((prev) => prev.map((k) => (k.id === id ? updated : k)));
-      toast.success("Chave retirada!");
-    } catch (error) {
-      console.error("Erro ao retirar chave:", error);
-      toast.error("Erro ao retirar chave.");
-    }
-  }, []);
+  const checkoutKey = useCallback(
+    async (id: string, person: string) => {
+      const isCurrent = beginScopedRequest();
+      try {
+        const response = await keyService.checkout(id, person);
+        if (!isCurrent()) return;
+        const updated = unwrapApiData<Key>(response);
+        setKeys((prev) => prev.map((k) => (k.id === id ? updated : k)));
+        toast.success("Chave retirada!");
+      } catch (error) {
+        if (!isCurrent()) return;
+        console.error("Erro ao retirar chave:", error);
+        toast.error("Erro ao retirar chave.");
+      }
+    },
+    [beginScopedRequest],
+  );
 
-  const checkinKey = useCallback(async (id: string) => {
-    try {
-      const response = await keyService.checkin(id);
-      const updated = unwrapApiData<Key>(response);
-      setKeys((prev) => prev.map((k) => (k.id === id ? updated : k)));
-      toast.success("Chave devolvida!");
-    } catch (error) {
-      console.error("Erro ao devolver chave:", error);
-      toast.error("Erro ao devolver chave.");
-    }
-  }, []);
+  const checkinKey = useCallback(
+    async (id: string) => {
+      const isCurrent = beginScopedRequest();
+      try {
+        const response = await keyService.checkin(id);
+        if (!isCurrent()) return;
+        const updated = unwrapApiData<Key>(response);
+        setKeys((prev) => prev.map((k) => (k.id === id ? updated : k)));
+        toast.success("Chave devolvida!");
+      } catch (error) {
+        if (!isCurrent()) return;
+        console.error("Erro ao devolver chave:", error);
+        toast.error("Erro ao devolver chave.");
+      }
+    },
+    [beginScopedRequest],
+  );
 
   useDataChangeRefresh(["keys"], fetchKeys, {
     enabled:
@@ -88,20 +119,24 @@ export function KeysProvider({ children }: { children: ReactNode }) {
   });
 
   useEffect(() => {
+    const scope = `${isAuthenticated}:${companyId ?? ""}`;
+    const scopeChanged = previousScopeRef.current !== scope;
+    previousScopeRef.current = scope;
+
     if (!isAuthenticated) {
       setKeys([]);
       return;
     }
 
-    const companyId = user?.current_company_id || user?.companies?.[0]?.id;
+    if (scopeChanged) setKeys([]);
     if (!companyId || permissionsLoading) return;
 
-    setKeys([]);
-
-    if (can("rentals:inspect")) {
-      void fetchKeys();
+    if (!can("rentals:inspect")) {
+      setKeys([]);
+      return;
     }
-  }, [can, fetchKeys, isAuthenticated, permissionsLoading, user?.companies, user?.current_company_id]);
+    void fetchKeys();
+  }, [can, companyId, fetchKeys, isAuthenticated, permissionsLoading]);
 
   const value = useMemo<KeysContextValue>(
     () => ({

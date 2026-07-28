@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useForm, Controller } from "react-hook-form";
 import { Share2 } from "lucide-react";
 import { toast } from "sonner";
@@ -8,6 +8,8 @@ import { useDealsContext } from "../../../shared/context/DealsContext";
 import { useLeadsContext } from "../../../shared/context/LeadsContext";
 import { usePropertiesContext } from "../../../shared/context/PropertiesContext";
 import { useCurrentUser } from "../../../shared/context/CurrentUserContext";
+import { useAuth } from "../../../shared/context/AuthContext";
+import { useRequestScopeGuard } from "../../../shared/hooks/useRequestScopeGuard";
 import { flags } from "../../../shared/config/flags";
 import { ExpandableSidePanel } from "../../../shared/components/ExpandableSidePanel";
 import { Button } from "../../../shared/ui/button";
@@ -27,7 +29,7 @@ import type { CreateDealDTO, CreatePartyDTO, DealDTO } from "../../../shared/ser
 interface EsteiraDealModalProps {
  open: boolean;
  onClose: () => void;
- onSuccess?: (data: FormData) => void | Promise<void>;
+ onSuccess?: (data: EsteiraDealFormData) => void | Promise<void>;
  dealToEdit?: EsteiraDeal | null;
  initialLeadId?: string;
  initialPropertyTitle?: string;
@@ -39,13 +41,42 @@ interface EsteiraDealModalProps {
  initialPropertyId?: string;
 }
 
-interface FormData {
+export interface EsteiraDealFormData {
  client: string;
  property: string;
  type: 'Venda' | 'Locação';
  value: number;
  stage: DealStage;
  avatarUrl: string;
+}
+
+export function buildEsteiraDealFormDefaults({
+ dealToEdit,
+ initialLeadId,
+ resolvedInitialPropertyId,
+}: {
+ dealToEdit?: EsteiraDeal | null;
+ initialLeadId?: string;
+ resolvedInitialPropertyId?: string;
+}): EsteiraDealFormData {
+ if (dealToEdit) {
+  return {
+   client: dealToEdit.clientId || dealToEdit.client,
+   property: dealToEdit.propertyId || dealToEdit.property,
+   type: dealToEdit.type,
+   value: dealToEdit.value,
+   stage: dealToEdit.stage,
+   avatarUrl: dealToEdit.avatarUrl,
+  };
+ }
+ return {
+  client: initialLeadId || '',
+  property: resolvedInitialPropertyId || '',
+  type: 'Venda',
+  value: 0,
+  stage: 'Em Negociação',
+  avatarUrl: '',
+ };
 }
 
 const ACTIVE_DEAL_STAGES: ReadonlySet<DealStage> = new Set<DealStage>([
@@ -57,6 +88,9 @@ const ACTIVE_DEAL_STAGES: ReadonlySet<DealStage> = new Set<DealStage>([
 
 export function EsteiraDealModal({ open, onClose, onSuccess, dealToEdit, initialLeadId, initialPropertyTitle, initialPropertyId }: EsteiraDealModalProps) {
  const { userId } = useCurrentUser();
+ const { user } = useAuth();
+ const tenantId = user?.current_company_id;
+ const beginScopedRequest = useRequestScopeGuard(tenantId ?? "");
  const { createDeal, updateDealStatus } = useDealsContext();
  const queryClient = useQueryClient();
  const { leads } = useLeadsContext();
@@ -71,22 +105,20 @@ export function EsteiraDealModal({ open, onClose, onSuccess, dealToEdit, initial
  ? properties.find(p => p.title.toLowerCase() === initialPropertyTitle.toLowerCase())?.id || ''
  : '');
 
- const { register, handleSubmit, setValue, watch, control, formState: { errors } } = useForm<FormData>({
- defaultValues: dealToEdit ? {
- client: dealToEdit.clientId || dealToEdit.client,
- property: dealToEdit.propertyId || dealToEdit.property,
- type: dealToEdit.type,
- value: dealToEdit.value,
- stage: dealToEdit.stage,
- avatarUrl: dealToEdit.avatarUrl,
- } : {
- client: initialLeadId || '',
- property: resolvedInitialPropertyId,
- type: 'Venda',
- value: 0,
- stage: 'Em Negociação',
- avatarUrl: ''
- }
+ const formDefaults = useMemo(
+  () => buildEsteiraDealFormDefaults({ dealToEdit, initialLeadId, resolvedInitialPropertyId }),
+  [dealToEdit, initialLeadId, resolvedInitialPropertyId],
+ );
+ const {
+  register,
+  handleSubmit,
+  setValue,
+  watch,
+  control,
+  reset,
+  formState: { errors, isDirty },
+ } = useForm<EsteiraDealFormData>({
+  defaultValues: formDefaults,
  });
 
  const watchType = watch("type");
@@ -148,6 +180,31 @@ export function EsteiraDealModal({ open, onClose, onSuccess, dealToEdit, initial
 
  const defaultCustomerRole = watchType === 'Venda' ? 'buyer' : 'tenant';
  const [selectedParties, setSelectedParties] = useState<Array<{ leadId: string; role: typeof partyRoleOptions[number]; isPrimary: boolean }>>([]);
+ const wasOpenRef = useRef(false);
+ const lastFormIdentityRef = useRef("");
+ const lastServerSnapshotRef = useRef("");
+ const formIdentity = dealToEdit
+  ? `edit:${dealToEdit.id}`
+  : `create:${initialLeadId || ""}:${initialPropertyId || ""}:${resolvedInitialPropertyId}`;
+ const serverSnapshot = JSON.stringify(formDefaults);
+
+ useEffect(() => {
+  if (!open) {
+   wasOpenRef.current = false;
+   return;
+  }
+
+  const reopening = !wasOpenRef.current;
+  const identityChanged = lastFormIdentityRef.current !== formIdentity;
+  const serverChanged = lastServerSnapshotRef.current !== serverSnapshot;
+  if (reopening || identityChanged || (!isDirty && serverChanged)) {
+   reset(formDefaults);
+   if (!dealToEdit) setSelectedParties([]);
+   lastFormIdentityRef.current = formIdentity;
+   lastServerSnapshotRef.current = serverSnapshot;
+  }
+  wasOpenRef.current = true;
+ }, [dealToEdit, formDefaults, formIdentity, isDirty, open, reset, serverSnapshot]);
 
  const roleLabel: Record<string, string> = {
   tenant: "Inquilino",
@@ -196,19 +253,22 @@ export function EsteiraDealModal({ open, onClose, onSuccess, dealToEdit, initial
  // Actually, let's keep it simple: The select will output the ID (or Name).
  // If we want to strictly select from DB, we should use IDs.
  
- const onSubmit = async (data: FormData) => {
+ const onSubmit = async (data: EsteiraDealFormData) => {
+  const isCurrent = beginScopedRequest();
   if (dealToEdit) {
    const status = getStageMetaByLabel(data.stage)?.key;
    if (status) {
     try {
      await updateDealStatus(dealToEdit.id, { status });
+     if (!isCurrent()) return;
     } catch (error: any) {
+     if (!isCurrent()) return;
      const raw =
       error.response?.data?.message ||
       error.response?.data?.error ||
       error.message ||
       "";
-     const cachedDeal = queryClient.getQueryData<DealDTO>(dealQueryKey(dealToEdit.id));
+     const cachedDeal = queryClient.getQueryData<DealDTO>(dealQueryKey(dealToEdit.id, tenantId));
      toast.error(moveDealErrorMessage(raw, cachedDeal, status));
      return;
     }
@@ -268,8 +328,10 @@ export function EsteiraDealModal({ open, onClose, onSuccess, dealToEdit, initial
    }
    try {
     await createDeal(dto);
+    if (!isCurrent()) return;
     toast.success("Negócio criado com sucesso!");
    } catch (error: any) {
+    if (!isCurrent()) return;
     console.error("Erro ao criar negócio:", error);
     const raw =
      error.response?.data?.message ||
@@ -294,8 +356,10 @@ export function EsteiraDealModal({ open, onClose, onSuccess, dealToEdit, initial
     return;
    }
   }
+  if (!isCurrent()) return;
   if (onSuccess) {
    await onSuccess(data);
+   if (!isCurrent()) return;
   }
   onClose();
  };

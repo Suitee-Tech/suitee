@@ -17,9 +17,10 @@ export type LeadsListResponse = {
   limit: number;
 };
 
-export const leadsListQueryKey = (params: LeadsListParams = {}) =>
+export const leadsListQueryKey = (params: LeadsListParams = {}, tenantId?: string | null) =>
   [
     "leads",
+    tenantId ?? "no-tenant",
     params.limit ?? null,
     params.offset ?? null,
     params.status ?? null,
@@ -29,7 +30,8 @@ export const leadsListQueryKey = (params: LeadsListParams = {}) =>
     params.scope ?? null,
   ] as const;
 
-export const leadQueryKey = (id: string) => ["lead", id] as const;
+export const leadQueryKey = (id: string, tenantId?: string | null) =>
+  ["lead", tenantId ?? "no-tenant", id] as const;
 
 export const fetchLeadsList = async (params: LeadsListParams = {}): Promise<LeadsListResponse> => {
   return leadService.getAll(params);

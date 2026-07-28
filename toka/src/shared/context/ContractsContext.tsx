@@ -1,5 +1,6 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useDataChangeRefresh } from "../hooks/useDataChangeRefresh";
+import { useRequestScopeGuard } from "../hooks/useRequestScopeGuard";
 import { contractService } from "../services/contract.service";
 import type { Contract } from "../contracts/types";
 
@@ -25,20 +26,25 @@ export function ContractsProvider({
   permissionsLoading: boolean;
 }) {
   const [contracts, setContracts] = useState<Contract[]>([]);
+  const beginScopedRequest = useRequestScopeGuard(`${isAuthenticated}:${companyId ?? ""}`);
+  const previousScopeRef = useRef(`${isAuthenticated}:${companyId ?? ""}`);
 
   const refreshContracts = useCallback(async () => {
+    const isCurrent = beginScopedRequest();
     try {
       const apiContracts = await contractService.getAll();
+      if (!isCurrent()) return;
       if (Array.isArray(apiContracts)) {
         setContracts(apiContracts);
       } else {
         setContracts([]);
       }
     } catch (error) {
+      if (!isCurrent()) return;
       console.error("Erro ao buscar contratos:", error);
       setContracts([]);
     }
-  }, []);
+  }, [beginScopedRequest]);
 
   const addContract = useCallback((contract: Contract) => {
     setContracts((prev) => {
@@ -55,16 +61,22 @@ export function ContractsProvider({
   });
 
   useEffect(() => {
+    const scope = `${isAuthenticated}:${companyId ?? ""}`;
+    const scopeChanged = previousScopeRef.current !== scope;
+    previousScopeRef.current = scope;
+
     if (!isAuthenticated) {
       setContracts([]);
       return;
     }
+    if (scopeChanged) setContracts([]);
     if (!companyId || permissionsLoading) return;
 
-    setContracts([]);
-    if (canReadContracts) {
-      void refreshContracts();
+    if (!canReadContracts) {
+      setContracts([]);
+      return;
     }
+    void refreshContracts();
   }, [canReadContracts, companyId, isAuthenticated, permissionsLoading, refreshContracts]);
 
   const value = useMemo<ContractsContextValue>(

@@ -4,11 +4,13 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
 import { brokerService, type BrokerDTO } from "../services/broker.service";
 import { useDataChangeRefresh } from "../hooks/useDataChangeRefresh";
+import { useRequestScopeGuard } from "../hooks/useRequestScopeGuard";
 import { getAvatarThumbUrl } from "../media";
 import { retry } from "../lib/retry";
 import { readAgentsCache, writeAgentsCache } from "../lib/agentsCache";
@@ -48,6 +50,9 @@ export function AgentsProvider({
   getPermissions?: () => Promise<unknown>;
 }) {
   const [agents, setAgents] = useState<Agent[]>([]);
+  const beginScopedRequest = useRequestScopeGuard(`${isAuthenticated}:${companyId ?? ""}`);
+  const previousScopeRef = useRef(`${isAuthenticated}:${companyId ?? ""}`);
+  const refreshPromiseRef = useRef<{ scope: string; promise: Promise<void> } | null>(null);
 
   const mapBrokersToAgents = useCallback((brokers: BrokerDTO[]): Agent[] => {
     const filtered = brokers.filter((b) => b.active !== false);
@@ -65,20 +70,25 @@ export function AgentsProvider({
 
   const syncBrokersWithMembers = useCallback(
     async (resolvedCompanyId: string, initialBrokers: BrokerDTO[]) => {
+      const isCurrent = beginScopedRequest();
       if (!listCompanyMembers) return;
       try {
         const members = await listCompanyMembers(resolvedCompanyId);
+        if (!isCurrent()) return;
 
         if (getPermissions) {
           try {
             await getPermissions();
+            if (!isCurrent()) return;
           } catch (e) {
+            if (!isCurrent()) return;
             console.warn("[brokers] permissões não disponíveis para sync de roleta", e);
           }
         }
 
         let needsRefetch = false;
         for (const m of members) {
+          if (!isCurrent()) return;
           const existingBroker = initialBrokers.find((b) => b.id === m.account_id || b.email === m.email);
           try {
             if (existingBroker) {
@@ -115,6 +125,7 @@ export function AgentsProvider({
         }
 
         for (const b of initialBrokers) {
+          if (!isCurrent()) return;
           const stillInCompany = members.find((m) => m.account_id === b.id || m.email === b.email);
           if (!stillInCompany && b.active !== false && b.role !== "removed") {
             try {
@@ -131,6 +142,7 @@ export function AgentsProvider({
               attempts: 2,
               baseDelayMs: 500,
             });
+            if (!isCurrent()) return;
             const newBrokersData: BrokerDTO[] = newRes.data?.data || [];
             const mapped = mapBrokersToAgents(newBrokersData);
             setAgents(mapped);
@@ -140,56 +152,80 @@ export function AgentsProvider({
           }
         }
       } catch (e) {
+        if (!isCurrent()) return;
         console.warn("[brokers] sync com membros da empresa falhou (silencioso)", e);
       }
     },
-    [getPermissions, listCompanyMembers, mapBrokersToAgents],
+    [beginScopedRequest, getPermissions, listCompanyMembers, mapBrokersToAgents],
   );
 
-  const refreshBrokers = useCallback(async () => {
-    const resolvedCompanyId = companyId || "";
+  const refreshBrokers = useCallback(() => {
+    const scope = `${isAuthenticated}:${companyId ?? ""}`;
+    const existing = refreshPromiseRef.current;
+    if (existing?.scope === scope) return existing.promise;
 
-    if (resolvedCompanyId) {
-      const cached = readAgentsCache(resolvedCompanyId);
-      if (cached && cached.length > 0) {
-        setAgents(cached);
+    let promise: Promise<void>;
+    promise = (async () => {
+      const isCurrent = beginScopedRequest();
+      const resolvedCompanyId = companyId || "";
+
+      if (resolvedCompanyId) {
+        const cached = readAgentsCache(resolvedCompanyId);
+        if (cached && cached.length > 0 && isCurrent()) {
+          setAgents(cached);
+        }
       }
-    }
 
-    let brokersData: BrokerDTO[] = [];
-    try {
-      const response = await retry(() => brokerService.getAll(), {
-        attempts: 3,
-        baseDelayMs: 500,
-        onRetry: (attempt, err) => {
-          console.warn(`[brokers] tentativa ${attempt} falhou, retentando...`, err);
-        },
-      });
-      brokersData = response.data?.data || [];
+      let brokersData: BrokerDTO[] = [];
+      try {
+        const response = await retry(() => brokerService.getAll(), {
+          attempts: 3,
+          baseDelayMs: 500,
+          onRetry: (attempt, err) => {
+            console.warn(`[brokers] tentativa ${attempt} falhou, retentando...`, err);
+          },
+        });
+        if (!isCurrent()) return;
+        brokersData = response.data?.data || [];
 
-      const mappedAgents = mapBrokersToAgents(brokersData);
-      setAgents(mappedAgents);
-      if (resolvedCompanyId) writeAgentsCache(resolvedCompanyId, mappedAgents);
-    } catch (error) {
-      console.error("Erro ao buscar corretores após retries:", error);
-    }
+        const mappedAgents = mapBrokersToAgents(brokersData);
+        setAgents(mappedAgents);
+        if (resolvedCompanyId) writeAgentsCache(resolvedCompanyId, mappedAgents);
+      } catch (error) {
+        if (!isCurrent()) return;
+        console.error("Erro ao buscar corretores após retries:", error);
+      }
 
-    if (!resolvedCompanyId) return;
-    void syncBrokersWithMembers(resolvedCompanyId, brokersData);
-  }, [companyId, mapBrokersToAgents, syncBrokersWithMembers]);
+      if (!resolvedCompanyId || !isCurrent()) return;
+      await syncBrokersWithMembers(resolvedCompanyId, brokersData);
+    })().finally(() => {
+      if (refreshPromiseRef.current?.promise === promise) {
+        refreshPromiseRef.current = null;
+      }
+    });
+
+    refreshPromiseRef.current = { scope, promise };
+    return promise;
+  }, [beginScopedRequest, companyId, isAuthenticated, mapBrokersToAgents, syncBrokersWithMembers]);
 
   useEffect(() => {
+    const scope = `${isAuthenticated}:${companyId ?? ""}`;
+    const scopeChanged = previousScopeRef.current !== scope;
+    previousScopeRef.current = scope;
+
     if (!isAuthenticated) {
       setAgents([]);
       return;
     }
 
+    if (scopeChanged) setAgents([]);
     if (!companyId || permissionsLoading) return;
 
-    setAgents([]);
-    if (canReadBrokers) {
-      void refreshBrokers();
+    if (!canReadBrokers) {
+      setAgents([]);
+      return;
     }
+    void refreshBrokers();
   }, [canReadBrokers, companyId, isAuthenticated, permissionsLoading, refreshBrokers]);
 
   useEffect(() => {

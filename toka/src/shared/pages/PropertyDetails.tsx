@@ -20,6 +20,7 @@ import {
 import { clsx } from "clsx";
 import { Property, PropertyStatus, formatPropertyAddress } from "../data";
 import { usePropertiesContext } from "../context/PropertiesContext";
+import { useAuth } from "../context/AuthContext";
 import { usePermissionsContext } from "../context/PermissionsContext";
 import { useLeadsContext } from "../context/LeadsContext";
 import { useAgentsContext } from "../context/AgentsContext";
@@ -90,6 +91,8 @@ export function PropertyDetails() {
   const { id } = useParams<{ id: string }>();
   const [searchParams, setSearchParams] = useSearchParams();
   const { properties, updatePropertyStatus } = usePropertiesContext();
+  const { user } = useAuth();
+  const tenantId = user?.current_company_id;
   const { can } = usePermissionsContext();
   const { leads } = useLeadsContext();
   const { agents } = useAgentsContext();
@@ -122,14 +125,14 @@ export function PropertyDetails() {
     fromContext.capturingBrokers === undefined;
 
   const fallbackQuery = useQuery({
-    queryKey: ["property-fallback", id],
+    queryKey: ["property-fallback", tenantId ?? "no-tenant", id],
     queryFn: async () => {
       if (!id) return null;
       const res = await propertyService.getById(id);
       const dto = unwrapApiData<PropertyDTO>(res);
       return mapPropertyDtoToProperty(dto);
     },
-    enabled: !!id && needsHydration,
+    enabled: Boolean(id && tenantId && needsHydration),
     staleTime: 30_000,
   });
 

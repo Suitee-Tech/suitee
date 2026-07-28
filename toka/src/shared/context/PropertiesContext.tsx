@@ -11,6 +11,7 @@ import { mapPropertyDtoToProperty, propertyStatusToBackend } from "../lib/proper
 import { fetchPropertiesList, propertiesListQueryKey } from "../properties/queries";
 import { coerceMoneyBR } from "../utils/format";
 import { useDataChangeRefresh } from "../hooks/useDataChangeRefresh";
+import { useRequestScopeGuard } from "../hooks/useRequestScopeGuard";
 
 type PropertiesContextValue = {
   properties: Property[];
@@ -96,10 +97,12 @@ export function PropertiesProvider({
   const queryClient = useQueryClient();
 
   const [properties, setProperties] = useState<Property[]>([]);
+  const beginScopedRequest = useRequestScopeGuard(`${isAuthenticated}:${companyId ?? ""}`);
 
   const fetchProperties = useCallback(async () => {
+    const isCurrent = beginScopedRequest();
     const dtos = await queryClient.fetchQuery({
-      queryKey: propertiesListQueryKey({ limit: 1000, offset: 0 }),
+      queryKey: propertiesListQueryKey({ limit: 1000, offset: 0 }, companyId),
       queryFn: () => fetchPropertiesList({ limit: 1000, offset: 0 }),
       staleTime: 0,
     });
@@ -109,14 +112,17 @@ export function PropertiesProvider({
       try {
         const shared = await partnershipService.getAllSharedProperties();
         const sharedMapped = await mapSharedPropertiesToProperties(shared, resolveSharedCompanyName);
+        if (!isCurrent()) return;
         setProperties(mergeOwnedAndShared(mapped, sharedMapped));
         return;
       } catch (e) {
+        if (!isCurrent()) return;
         notifyApiError(e, { context: "Carregar imóveis compartilhados", silent: true });
       }
     }
+    if (!isCurrent()) return;
     setProperties(mapped);
-  }, [canReadSharedContent, queryClient, resolveSharedCompanyName]);
+  }, [beginScopedRequest, canReadSharedContent, companyId, queryClient, resolveSharedCompanyName]);
 
   useDataChangeRefresh(["properties", "partnerships"], fetchProperties, {
     enabled: isAuthenticated && Boolean(companyId) && !permissionsLoading && shouldFetch,
@@ -168,6 +174,7 @@ export function PropertiesProvider({
 
   const addProperty = useCallback(
     async (property: Omit<Property, "id">) => {
+      const isCurrent = beginScopedRequest();
       const tempId = `P-TEMP-${Date.now()}`;
       const newProperty: Property = { ...property, id: tempId };
       setProperties((prev) => [newProperty, ...prev]);
@@ -241,6 +248,7 @@ export function PropertiesProvider({
         };
 
         const response = await propertyService.create(dto);
+        if (!isCurrent()) return null;
         const responseData = unwrapApiData<PropertyDTO>(response);
         const createdProp = mapPropertyDtoToProperty(responseData);
 
@@ -253,19 +261,22 @@ export function PropertiesProvider({
           }
         }
 
+        if (!isCurrent()) return null;
         toast.success("Imóvel criado com sucesso!");
         return createdProp;
       } catch {
+        if (!isCurrent()) return null;
         setProperties((prev) => prev.filter((p) => p.id !== tempId));
         toast.error("Erro ao criar imóvel. Verifique os dados.");
         return null;
       }
     },
-    [onPropertyCreated],
+    [beginScopedRequest, onPropertyCreated],
   );
 
   const updateProperty = useCallback(
     async (id: string, updates: Partial<Property>) => {
+      const isCurrent = beginScopedRequest();
       setProperties((prev) => prev.map((p) => (p.id === id ? { ...p, ...updates } : p)));
 
       try {
@@ -379,11 +390,12 @@ export function PropertiesProvider({
 
         await propertyService.update(id, dto);
       } catch (err) {
+        if (!isCurrent()) return;
         notifyApiError(err, { context: "Atualizar imóvel" });
         fetchProperties().catch((e) => notifyApiError(e, { context: "Recarregar imóveis", silent: true }));
       }
     },
-    [fetchProperties, properties],
+    [beginScopedRequest, fetchProperties, properties],
   );
 
   const updatePropertyStatus = useCallback(

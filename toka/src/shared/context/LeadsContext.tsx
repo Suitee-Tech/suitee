@@ -7,10 +7,11 @@ import { partnershipService, type SharedLead } from "../services/partnership.ser
 import { unwrapApiData } from "../services/api";
 import { notifyApiError } from "../services/errorToast";
 import { useWsSubscription } from "../ws/useWsSubscription";
-import { fetchLeadsList, leadsListQueryKey } from "../leads/queries";
+import { fetchLeadsList, leadQueryKey, leadsListQueryKey } from "../leads/queries";
 import { apiLeadStatusToLeadStatus, leadSourceToApiLeadSource, leadStatusToApiLeadStatus, mapApiLeadToLead } from "../lib/leads/mappers";
 import { parsePhoneBR } from "../utils/masks";
 import { useDataChangeRefresh } from "../hooks/useDataChangeRefresh";
+import { useRequestScopeGuard } from "../hooks/useRequestScopeGuard";
 
 type LeadsContextValue = {
   leads: Lead[];
@@ -104,6 +105,7 @@ export function LeadsProvider({
   const [leads, setLeads] = useState<Lead[]>([]);
   const [isRouletteEnabled, setIsRouletteEnabledState] = useState(true);
   const [activeRouletteAgents, setActiveRouletteAgentsState] = useState<string[]>([]);
+  const beginScopedRequest = useRequestScopeGuard(`${isAuthenticated}:${companyId ?? ""}`);
 
   const lowerRole = String(role || "").toLowerCase();
   const isAdmin = lowerRole.includes("admin") || lowerRole.includes("owner") || lowerRole.includes("gestor") || lowerRole.includes("operacoes");
@@ -119,8 +121,9 @@ export function LeadsProvider({
   }, []);
 
   const fetchLeads = useCallback(async () => {
+    const isCurrent = beginScopedRequest();
     const res = await queryClient.fetchQuery({
-      queryKey: leadsListQueryKey({ limit: 1000, offset: 0 }),
+      queryKey: leadsListQueryKey({ limit: 1000, offset: 0 }, companyId),
       queryFn: () => fetchLeadsList({ limit: 1000, offset: 0 }),
       staleTime: 0,
     });
@@ -130,19 +133,22 @@ export function LeadsProvider({
       try {
         const shared = await partnershipService.getAllSharedLeads();
         const sharedMapped = await mapSharedLeadsToLeads(shared, resolveSharedCompanyName);
+        if (!isCurrent()) return;
         setLeads(mergeOwnedAndShared(mapped, sharedMapped));
         return;
       } catch (e) {
+        if (!isCurrent()) return;
         notifyApiError(e, { context: "Carregar leads compartilhados", silent: true });
       }
     }
+    if (!isCurrent()) return;
     setLeads(mapped);
-  }, [canReadSharedContent, queryClient, resolveSharedCompanyName]);
+  }, [beginScopedRequest, canReadSharedContent, companyId, queryClient, resolveSharedCompanyName]);
 
   const upsertLeadFromApi = useCallback(
     (apiLead: ApiLead) => {
       const mapped = mapApiLeadToLead(apiLead);
-      queryClient.setQueryData(["lead", apiLead.id], (prev: any) => {
+      queryClient.setQueryData(leadQueryKey(apiLead.id, companyId), (prev: any) => {
         const current = prev && typeof prev === "object" ? prev : null;
         if (!current) return apiLead;
         const nextAssigned = (apiLead as any)?.assigned_broker_id;
@@ -152,7 +158,7 @@ export function LeadsProvider({
         }
         return apiLead;
       });
-      queryClient.setQueryData(leadsListQueryKey({ limit: 1000, offset: 0 }), (prev: any) => {
+      queryClient.setQueryData(leadsListQueryKey({ limit: 1000, offset: 0 }, companyId), (prev: any) => {
         const current = prev && typeof prev === "object" ? prev : null;
         const data: ApiLead[] = Array.isArray(current?.data) ? current.data : [];
         const exists = data.some((l) => l.id === apiLead.id);
@@ -187,16 +193,17 @@ export function LeadsProvider({
         });
       });
     },
-    [queryClient],
+    [companyId, queryClient],
   );
 
   const fetchRouletteConfig = useCallback(async () => {
+    const isCurrent = beginScopedRequest();
     const config = await leadService.getRouletteConfig();
-    if (config) {
+    if (config && isCurrent()) {
       setIsRouletteEnabledState(config.enabled);
       setActiveRouletteAgentsState(config.active_brokers || []);
     }
-  }, []);
+  }, [beginScopedRequest]);
 
   const reconcileLeadData = useCallback(async () => {
     const requests: Promise<void>[] = [];
@@ -261,6 +268,8 @@ export function LeadsProvider({
 
   const handleLeadAssigned = useCallback(
     (event: unknown) => {
+      const isCurrent = beginScopedRequest();
+      if (!isCurrent()) return;
       if (!isAuthenticated) return;
       if (!event || typeof event !== "object") return;
       const t = (event as { type?: unknown }).type;
@@ -283,7 +292,7 @@ export function LeadsProvider({
         return prev.map((l) => (l.id === leadId ? { ...l, agentId: brokerId, status: nextStatus ?? l.status } : l));
       });
 
-      queryClient.setQueryData(["lead", leadId], (prev: any) => {
+      queryClient.setQueryData(leadQueryKey(leadId, companyId), (prev: any) => {
         const current = prev && typeof prev === "object" ? prev : null;
         if (!current) return prev;
         return { ...current, assigned_broker_id: brokerId, status: typeof stage === "string" ? stage : current.status };
@@ -294,17 +303,21 @@ export function LeadsProvider({
       if (!hasLocally) {
         leadService
           .getById(leadId)
-          .then((apiLead) => upsertLeadFromApi(apiLead))
+          .then((apiLead) => {
+            if (isCurrent()) upsertLeadFromApi(apiLead);
+          })
           .catch(() => {});
       }
     },
-    [clearPendingRefresh, isAdmin, isAuthenticated, leads, queryClient, upsertLeadFromApi, userId],
+    [beginScopedRequest, clearPendingRefresh, companyId, isAdmin, isAuthenticated, leads, queryClient, upsertLeadFromApi, userId],
   );
 
   useWsSubscription("lead_assigned", handleLeadAssigned);
 
   const handleLeadCreated = useCallback(
     (event: unknown) => {
+      const isCurrent = beginScopedRequest();
+      if (!isCurrent()) return;
       if (!isAuthenticated) return;
       if (!canReadLeads) return;
       if (!event || typeof event !== "object") return;
@@ -323,11 +336,23 @@ export function LeadsProvider({
       clearPendingRefresh(leadId);
       const timers: number[] = [];
       const schedule = (attempt: number) => {
+        if (!isCurrent()) {
+          clearPendingRefresh(leadId);
+          return;
+        }
         const delay = Math.min(10_000, 700 * 2 ** attempt);
         const t = window.setTimeout(() => {
+          if (!isCurrent()) {
+            clearPendingRefresh(leadId);
+            return;
+          }
           leadService
             .getById(leadId)
             .then((apiLead) => {
+              if (!isCurrent()) {
+                clearPendingRefresh(leadId);
+                return;
+              }
               upsertLeadFromApi(apiLead);
               const assigned = (apiLead as any)?.assigned_broker_id;
               if (assigned) {
@@ -337,7 +362,11 @@ export function LeadsProvider({
               if (attempt < 5) schedule(attempt + 1);
             })
             .catch(() => {
-              if (attempt < 5) schedule(attempt + 1);
+              if (!isCurrent()) {
+                clearPendingRefresh(leadId);
+              } else if (attempt < 5) {
+                schedule(attempt + 1);
+              }
             });
         }, delay);
         timers.push(t);
@@ -346,13 +375,15 @@ export function LeadsProvider({
 
       schedule(0);
     },
-    [canReadLeads, clearPendingRefresh, isAdmin, isAuthenticated, leads, upsertLeadFromApi, userId],
+    [beginScopedRequest, canReadLeads, clearPendingRefresh, isAdmin, isAuthenticated, leads, upsertLeadFromApi, userId],
   );
 
   useWsSubscription("lead_created", handleLeadCreated);
 
   const handleLeadStatusChanged = useCallback(
     (event: unknown) => {
+      const isCurrent = beginScopedRequest();
+      if (!isCurrent()) return;
       if (!isAuthenticated) return;
       if (!event || typeof event !== "object") return;
       const t = (event as { type?: unknown }).type;
@@ -366,19 +397,20 @@ export function LeadsProvider({
       if (!mapped) return;
 
       setLeads((prev) => prev.map((l) => (l.id === leadId ? { ...l, status: mapped } : l)));
-      queryClient.setQueryData(["lead", leadId], (prev: any) => {
+      queryClient.setQueryData(leadQueryKey(leadId, companyId), (prev: any) => {
         const current = prev && typeof prev === "object" ? prev : null;
         if (!current) return prev;
         return { ...current, status: newStatus };
       });
     },
-    [isAuthenticated, queryClient],
+    [beginScopedRequest, companyId, isAuthenticated, queryClient],
   );
 
   useWsSubscription("lead_status_changed", handleLeadStatusChanged);
 
   const setIsRouletteEnabled = useCallback(
     async (enabled: boolean, options?: { assignUnassignedLeads?: boolean }) => {
+      const isCurrent = beginScopedRequest();
       setIsRouletteEnabledState(enabled);
       try {
         await leadService.updateRouletteConfig({
@@ -386,66 +418,75 @@ export function LeadsProvider({
           assign_unassigned_leads: enabled ? options?.assignUnassignedLeads : undefined,
         });
       } catch (err) {
+        if (!isCurrent()) return;
         notifyApiError(err, { context: "Atualizar roleta" });
         fetchRouletteConfig().catch((e) => notifyApiError(e, { context: "Recarregar roleta", silent: true }));
       }
     },
-    [fetchRouletteConfig],
+    [beginScopedRequest, fetchRouletteConfig],
   );
 
   const setActiveRouletteAgents: React.Dispatch<React.SetStateAction<string[]>> = useCallback(
     (action) => {
+      const isCurrent = beginScopedRequest();
       setActiveRouletteAgentsState((prev) => {
         const next = typeof action === "function" ? action(prev) : action;
         leadService.updateRouletteConfig({ active_brokers: next }).catch((err) => {
+          if (!isCurrent()) return;
           notifyApiError(err, { context: "Atualizar corretores da roleta" });
           fetchRouletteConfig().catch((e) => notifyApiError(e, { context: "Recarregar roleta", silent: true }));
         });
         return next;
       });
     },
-    [fetchRouletteConfig],
+    [beginScopedRequest, fetchRouletteConfig],
   );
 
-  const addLead = useCallback(async (lead: Lead) => {
-    const leadTypeToRole: Record<string, "owner" | "buyer" | "tenant" | undefined> = {
-      captacao: "owner",
-      compra_venda: "buyer",
-      locacao: "tenant",
-    };
+  const addLead = useCallback(
+    async (lead: Lead) => {
+      const isCurrent = beginScopedRequest();
+      const leadTypeToRole: Record<string, "owner" | "buyer" | "tenant" | undefined> = {
+        captacao: "owner",
+        compra_venda: "buyer",
+        locacao: "tenant",
+      };
 
-    const dto: CreateLeadDTO = {
-      name: lead.name,
-      email: lead.email,
-      phone: parsePhoneBR(lead.phone),
-      avatar: lead.avatar,
-      status: leadStatusToApiLeadStatus[lead.status] as any,
-      source: lead.source ? (leadSourceToApiLeadSource[lead.source] as any) : ("MANUAL" as any),
-      assigned_broker_id: lead.agentId || undefined,
-      role: lead.leadType ? leadTypeToRole[lead.leadType] : undefined,
-      qualification: {},
-      property_interest: {
-        type: "OTHER",
-        preferred_location: lead.property || "Interesse Geral",
-        price_range: { min: 0, max: lead.budget },
-      },
-    };
+      const dto: CreateLeadDTO = {
+        name: lead.name,
+        email: lead.email,
+        phone: parsePhoneBR(lead.phone),
+        avatar: lead.avatar,
+        status: leadStatusToApiLeadStatus[lead.status] as any,
+        source: lead.source ? (leadSourceToApiLeadSource[lead.source] as any) : ("MANUAL" as any),
+        assigned_broker_id: lead.agentId || undefined,
+        role: lead.leadType ? leadTypeToRole[lead.leadType] : undefined,
+        qualification: {},
+        property_interest: {
+          type: "OTHER",
+          preferred_location: lead.property || "Interesse Geral",
+          price_range: { min: 0, max: lead.budget },
+        },
+      };
 
-    const newApiLead = await leadService.create(dto);
-    const leadData = unwrapApiData<ApiLead>(newApiLead);
-    const newLead = mapApiLeadToLead(leadData);
-    // Use upsertLeadFromApi (dedup-by-id) instead of an unconditional prepend.
-    // When the roleta auto-assigns the lead, the lead_assigned WS event can
-    // upsert it into state during the `await leadService.create()` above, so a
-    // raw [newLead, ...prev] would insert a second copy — the board would then
-    // render two cards for the same id (conflicting framer-motion layoutId).
-    // upsertLeadFromApi also preserves the broker the roleta just assigned.
-    upsertLeadFromApi(leadData);
-    toast.success(`Lead "${newLead.name}" criado com sucesso!`);
-  }, [upsertLeadFromApi]);
+      const newApiLead = await leadService.create(dto);
+      if (!isCurrent()) return;
+      const leadData = unwrapApiData<ApiLead>(newApiLead);
+      const newLead = mapApiLeadToLead(leadData);
+      // Use upsertLeadFromApi (dedup-by-id) instead of an unconditional prepend.
+      // When the roleta auto-assigns the lead, the lead_assigned WS event can
+      // upsert it into state during the `await leadService.create()` above, so a
+      // raw [newLead, ...prev] would insert a second copy — the board would then
+      // render two cards for the same id (conflicting framer-motion layoutId).
+      // upsertLeadFromApi also preserves the broker the roleta just assigned.
+      upsertLeadFromApi(leadData);
+      toast.success(`Lead "${newLead.name}" criado com sucesso!`);
+    },
+    [beginScopedRequest, upsertLeadFromApi],
+  );
 
   const updateLead = useCallback(
     async (id: string, updates: Partial<Lead>, apiDto?: UpdateLeadDTO) => {
+      const isCurrent = beginScopedRequest();
       setLeads((prev) => prev.map((lead) => (lead.id === id ? { ...lead, ...updates } : lead)));
       try {
         if (apiDto) {
@@ -489,30 +530,37 @@ export function LeadsProvider({
 
         await leadService.update(id, dto);
       } catch (err) {
+        if (!isCurrent()) return;
         notifyApiError(err, { context: "Atualizar lead" });
         fetchLeads().catch((e) => notifyApiError(e, { context: "Recarregar leads", silent: true }));
       }
     },
-    [fetchLeads, leads],
+    [beginScopedRequest, fetchLeads, leads],
   );
 
   const updateLeadStatus = useCallback(
     async (id: string, status: LeadStatus) => {
+      const isCurrent = beginScopedRequest();
       setLeads((prev) => prev.map((lead) => (lead.id === id ? { ...lead, status } : lead)));
       try {
         await leadService.updateStatus(id, (leadStatusToApiLeadStatus[status] || "NEW") as any);
       } catch (err) {
+        if (!isCurrent()) return;
         notifyApiError(err, { context: "Atualizar status do lead" });
         fetchLeads().catch((e) => notifyApiError(e, { context: "Recarregar leads", silent: true }));
       }
     },
-    [fetchLeads],
+    [beginScopedRequest, fetchLeads],
   );
 
-  const inviteClient = useCallback(async (id: string) => {
-    await leadService.inviteClient(id);
-    toast.success("Convite enviado com sucesso para o portal do cliente!");
-  }, []);
+  const inviteClient = useCallback(
+    async (id: string) => {
+      const isCurrent = beginScopedRequest();
+      await leadService.inviteClient(id);
+      if (isCurrent()) toast.success("Convite enviado com sucesso para o portal do cliente!");
+    },
+    [beginScopedRequest],
+  );
 
   const value = useMemo<LeadsContextValue>(
     () => ({

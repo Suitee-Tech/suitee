@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-07-26T02:22:24.167501+00:00",
+  "generated_at": "2026-07-28T17:51:24.389650+00:00",
   "nodes": {
     "docs_todo": {
       "code_fingerprint": "69c6fb7dbb204064d28de4e80daeb440d543546b0218cad826f45dea2494d63b",
@@ -12,7 +12,7 @@
           "q": "Continue o TODO"
         }
       ],
-      "score": 0.905012485,
+      "score": 0.851358232,
       "source_file": "docs/TODO.md",
       "status": "tentative",
       "uses": 1
@@ -28,7 +28,7 @@
           "q": "Continue o TODO"
         }
       ],
-      "score": 0.905012485,
+      "score": 0.851358232,
       "source_file": "scripts/deployment/deploy-environment.sh",
       "status": "tentative",
       "uses": 1
@@ -44,7 +44,7 @@
           "q": "Continue o TODO"
         }
       ],
-      "score": 0.905012485,
+      "score": 0.851358232,
       "source_file": "scripts/deployment/deploy-hostinger.sh",
       "status": "tentative",
       "uses": 1
@@ -60,7 +60,7 @@
           "q": "Continue o TODO"
         }
       ],
-      "score": 0.905012485,
+      "score": 0.851358232,
       "source_file": "scripts/deployment/migration-gate.sh",
       "status": "tentative",
       "uses": 1
@@ -76,8 +76,152 @@
           "q": "Continue o TODO"
         }
       ],
-      "score": 0.905012485,
+      "score": 0.851358232,
       "source_file": "supabase/migrations/GUIDELINES.md",
+      "status": "tentative",
+      "uses": 1
+    },
+    "toka_src_apps_portal_hooks_useportalwebsocket_portalwebsocketmanager": {
+      "code_fingerprint": "36229b1745612d925b071ed92b4713fe540f94f14c6e584ef0c30d2f50a4b795",
+      "label": "PortalWebSocketManager",
+      "last": "2026-07-28T17:03:24.921890+00:00",
+      "provenance": [
+        {
+          "date": "2026-07-28T17:03:24.921890+00:00",
+          "outcome": "useful",
+          "q": "Avance na melhoria do controle do gerenciamento de estado"
+        }
+      ],
+      "score": 0.999230275,
+      "source_file": "toka/src/apps/portal/hooks/usePortalWebSocket.ts",
+      "status": "tentative",
+      "uses": 1
+    },
+    "toka_src_lib_reactquery_querydatasync": {
+      "code_fingerprint": "18490e5e337a7c9b44d97d1dda03e1be8f0b3dbb2748651c09583eb3bd56aac8",
+      "label": "QueryDataSync()",
+      "last": "2026-07-28T17:03:24.921890+00:00",
+      "provenance": [
+        {
+          "date": "2026-07-28T17:03:24.921890+00:00",
+          "outcome": "useful",
+          "q": "Avance na melhoria do controle do gerenciamento de estado"
+        }
+      ],
+      "score": 0.999230275,
+      "source_file": "toka/src/lib/reactQuery.tsx",
+      "status": "tentative",
+      "uses": 1
+    },
+    "toka_src_shared_context_dealscontext_dealsprovider": {
+      "code_fingerprint": "e9dc04255ddf38916074369f3c01adc57dba3de3668e660ee575c397c79ff199",
+      "label": "DealsProvider()",
+      "last": "2026-07-28T17:03:24.921890+00:00",
+      "provenance": [
+        {
+          "date": "2026-07-28T17:03:24.921890+00:00",
+          "outcome": "useful",
+          "q": "Avance na melhoria do controle do gerenciamento de estado"
+        }
+      ],
+      "score": 0.999230275,
+      "source_file": "toka/src/shared/context/DealsContext.tsx",
+      "status": "tentative",
+      "uses": 1
+    },
+    "toka_src_shared_context_documentscontext_documentsprovider": {
+      "code_fingerprint": "c5813ce9e91f73401550f361e803b3dbd9d9b902c2293b0744da57d2d56d0e3e",
+      "label": "DocumentsProvider()",
+      "last": "2026-07-28T17:03:24.921890+00:00",
+      "provenance": [
+        {
+          "date": "2026-07-28T17:03:24.921890+00:00",
+          "outcome": "useful",
+          "q": "Avance na melhoria do controle do gerenciamento de estado"
+        }
+      ],
+      "score": 0.999230275,
+      "source_file": "toka/src/shared/context/DocumentsContext.tsx",
+      "status": "tentative",
+      "uses": 1
+    },
+    "toka_src_shared_context_financecontext_financeprovider": {
+      "code_fingerprint": "2eb1db675f56505191f3c1e2fe9c9076f0c77f6e9257f079bb8e4f1ba22a5a1f",
+      "label": "FinanceProvider()",
+      "last": "2026-07-28T17:03:24.921890+00:00",
+      "provenance": [
+        {
+          "date": "2026-07-28T17:03:24.921890+00:00",
+          "outcome": "useful",
+          "q": "Avance na melhoria do controle do gerenciamento de estado"
+        }
+      ],
+      "score": 0.999230275,
+      "source_file": "toka/src/shared/context/FinanceContext.tsx",
+      "status": "tentative",
+      "uses": 1
+    },
+    "toka_src_shared_context_permissionscontext_permissionsprovider": {
+      "code_fingerprint": "aebd7c31e2be96d2d1ff83f949028e370ff78d9f74da9adb5a57cfeaa45fcc47",
+      "label": "PermissionsProvider()",
+      "last": "2026-07-28T17:03:24.921890+00:00",
+      "provenance": [
+        {
+          "date": "2026-07-28T17:03:24.921890+00:00",
+          "outcome": "useful",
+          "q": "Avance na melhoria do controle do gerenciamento de estado"
+        }
+      ],
+      "score": 0.999230275,
+      "source_file": "toka/src/shared/context/PermissionsContext.tsx",
+      "status": "tentative",
+      "uses": 1
+    },
+    "toka_src_shared_hooks_usedatachangerefresh_usedatachangerefresh": {
+      "code_fingerprint": "e5014240434d63559e9bc752bc359fc83449e5278ed200ef7c2553257e5154bd",
+      "label": "useDataChangeRefresh()",
+      "last": "2026-07-28T17:03:24.921890+00:00",
+      "provenance": [
+        {
+          "date": "2026-07-28T17:03:24.921890+00:00",
+          "outcome": "useful",
+          "q": "Avance na melhoria do controle do gerenciamento de estado"
+        }
+      ],
+      "score": 0.999230275,
+      "source_file": "toka/src/shared/hooks/useDataChangeRefresh.ts",
+      "status": "tentative",
+      "uses": 1
+    },
+    "toka_src_shared_hooks_usedocumentautosave_usedocumentautosave": {
+      "code_fingerprint": "f19a05e10c2b2ff963e2c22719d352391b9e5cd61129befa8701765ef731d282",
+      "label": "useDocumentAutoSave()",
+      "last": "2026-07-28T17:03:24.921890+00:00",
+      "provenance": [
+        {
+          "date": "2026-07-28T17:03:24.921890+00:00",
+          "outcome": "useful",
+          "q": "Avance na melhoria do controle do gerenciamento de estado"
+        }
+      ],
+      "score": 0.999230275,
+      "source_file": "toka/src/shared/hooks/useDocumentAutoSave.ts",
+      "status": "tentative",
+      "uses": 1
+    },
+    "toka_src_shared_hooks_userequestscopeguard_userequestscopeguard": {
+      "code_fingerprint": "be42b24b439f0a57d0b89b14a953894ca73fb10402dca723ac283e1cf3899352",
+      "label": "useRequestScopeGuard()",
+      "last": "2026-07-28T17:03:24.921890+00:00",
+      "provenance": [
+        {
+          "date": "2026-07-28T17:03:24.921890+00:00",
+          "outcome": "useful",
+          "q": "Avance na melhoria do controle do gerenciamento de estado"
+        }
+      ],
+      "score": 0.999230275,
+      "source_file": "toka/src/shared/hooks/useRequestScopeGuard.ts",
       "status": "tentative",
       "uses": 1
     }
