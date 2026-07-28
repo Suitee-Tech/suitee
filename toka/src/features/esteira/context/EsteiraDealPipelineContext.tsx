@@ -3,6 +3,8 @@ import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { dealQueryKey, dealsListQueryKey } from "../../../shared/deals/queries";
 import { useDealsContext } from "../../../shared/context/DealsContext";
+import { useAuth } from "../../../shared/context/AuthContext";
+import { useRequestScopeGuard } from "../../../shared/hooks/useRequestScopeGuard";
 import type { DealDTO, DealStatus } from "../../../shared/services/deal.service";
 import type { DealStage } from "../../../shared/deals/types";
 import { moveDealErrorMessage } from "../utils/moveDealError";
@@ -26,20 +28,26 @@ const dealStatusMap: Record<string, DealStatus> = {
 export function EsteiraDealPipelineProvider({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient();
   const { updateDealStatus: updateDealStatusDTO, deleteDeal: deleteDealDTO } = useDealsContext();
+  const { user } = useAuth();
+  const tenantId = user?.current_company_id;
+  const beginScopedRequest = useRequestScopeGuard(tenantId ?? "");
 
   const moveDeal = useCallback(
     async (id: string, toStage: DealStage) => {
+      const isCurrent = beginScopedRequest();
       const status = dealStatusMap[toStage];
       if (!status) return;
 
-      const prevDeal = queryClient.getQueryData<DealDTO>(dealQueryKey(id));
-      const prevList = queryClient.getQueryData<DealDTO[]>(dealsListQueryKey());
+      const detailKey = dealQueryKey(id, tenantId);
+      const listKey = dealsListQueryKey(100, 0, tenantId);
+      const prevDeal = queryClient.getQueryData<DealDTO>(detailKey);
+      const prevList = queryClient.getQueryData<DealDTO[]>(listKey);
       if (prevDeal) {
-        queryClient.setQueryData<DealDTO>(dealQueryKey(id), { ...prevDeal, status });
+        queryClient.setQueryData<DealDTO>(detailKey, { ...prevDeal, status });
       }
       if (prevList) {
         queryClient.setQueryData<DealDTO[]>(
-          dealsListQueryKey(),
+          listKey,
           prevList.map((d) => (d.id === id ? { ...d, status } : d)),
         );
       }
@@ -47,9 +55,10 @@ export function EsteiraDealPipelineProvider({ children }: { children: ReactNode 
       try {
         await updateDealStatusDTO(id, { status });
       } catch (error: any) {
+        if (!isCurrent()) return;
         console.error("Erro ao mover negócio:", error);
-        if (prevDeal !== undefined) queryClient.setQueryData(dealQueryKey(id), prevDeal);
-        if (prevList !== undefined) queryClient.setQueryData(dealsListQueryKey(), prevList);
+        if (prevDeal !== undefined) queryClient.setQueryData(detailKey, prevDeal);
+        if (prevList !== undefined) queryClient.setQueryData(listKey, prevList);
         const raw =
           error.response?.data?.message ||
           error.response?.data?.error ||
@@ -58,20 +67,22 @@ export function EsteiraDealPipelineProvider({ children }: { children: ReactNode 
         toast.error(moveDealErrorMessage(raw, prevDeal, status));
       }
     },
-    [queryClient, updateDealStatusDTO],
+    [beginScopedRequest, queryClient, tenantId, updateDealStatusDTO],
   );
 
   const deleteDeal = useCallback(
     async (id: string) => {
+      const isCurrent = beginScopedRequest();
       try {
         await deleteDealDTO(id);
-        toast.success("Negócio removido.");
+        if (isCurrent()) toast.success("Negócio removido.");
       } catch (error) {
+        if (!isCurrent()) return;
         console.error("Erro ao remover negócio:", error);
         toast.error("Erro ao remover negócio.");
       }
     },
-    [deleteDealDTO],
+    [beginScopedRequest, deleteDealDTO],
   );
 
   const value = useMemo<EsteiraDealPipelineContextValue>(() => ({ moveDeal, deleteDeal }), [deleteDeal, moveDeal]);

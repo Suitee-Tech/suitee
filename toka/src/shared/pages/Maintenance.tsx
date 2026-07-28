@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import {
  Wrench,
@@ -55,7 +55,13 @@ export function Maintenance() {
  const isMobile = useIsMobile();
  const navigate = useNavigate();
  const [activeModal, setActiveModal] = useState<ModalState>('none');
- const [selectedItem, setSelectedItem] = useState<MaintenanceTicket | null>(null);
+ const [selectedItemId, setSelectedItemId] = useState<string | null>(null);
+ const selectedItem = useMemo(
+  () => tickets.find((ticket) => ticket.id === selectedItemId) ?? null,
+  [selectedItemId, tickets],
+ );
+ const setSelectedItem = (item: MaintenanceTicket | null) => setSelectedItemId(item?.id ?? null);
+ const closeTimerRef = useRef<number | null>(null);
  const [activeTab, setActiveTab] = useState<'Todas' | 'Manutenção' | 'Vistoria'>('Todas');
  const [searchTerm, setSearchTerm] = useState('');
  const [auditEntityId, setAuditEntityId] = useState<string | null>(null);
@@ -81,6 +87,10 @@ export function Maintenance() {
  const [cobrancaSubmitting, setCobrancaSubmitting] = useState(false);
 
  const openModal = (type: ModalState, item?: MaintenanceTicket) => {
+ if (closeTimerRef.current != null) {
+  window.clearTimeout(closeTimerRef.current);
+  closeTimerRef.current = null;
+ }
  if (item) setSelectedItem(item);
  if (type === 'nova') setSelectedItem(null);
  if (type === 'cobranca') {
@@ -93,8 +103,17 @@ export function Maintenance() {
 
  const closeModal = () => {
  setActiveModal('none');
- setTimeout(() => setSelectedItem(null), 300);
+ closeTimerRef.current = window.setTimeout(() => {
+  setSelectedItem(null);
+  closeTimerRef.current = null;
+ }, 300);
  };
+
+ useEffect(() => {
+  return () => {
+   if (closeTimerRef.current != null) window.clearTimeout(closeTimerRef.current);
+  };
+ }, []);
 
  const handleCreateCobranca = async () => {
  if (!selectedItem || cobrancaValor === null) return;

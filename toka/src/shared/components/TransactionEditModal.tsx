@@ -93,7 +93,7 @@ export function TransactionEditModal({ transaction, mode, onClose }: Transaction
       ? grossValue - (w.adminFee ?? 0) - (w.maintenanceDeductions ?? 0) - (w.utilityDeductions ?? 0)
       : (w.value ?? 0);
 
-  const onSubmit = (values: FormValues) => {
+  const onSubmit = async (values: FormValues) => {
     setSaving(true);
     const updates: Partial<Transaction> = {
       description: values.description,
@@ -123,13 +123,17 @@ export function TransactionEditModal({ transaction, mode, onClose }: Transaction
       updates.grossValue = gross;
     }
 
-    updateTransaction(transaction.id, updates);
-
-    setTimeout(() => {
+    try {
+      const applied = await updateTransaction(transaction.id, updates);
+      if (!applied) return;
+    } catch {
+      return;
+    } finally {
       setSaving(false);
-      onClose();
-      toast.success("Transacao atualizada", { description: `${transaction.id} editado com sucesso.` });
-    }, 300);
+    }
+
+    toast.success("Transacao atualizada", { description: `${transaction.id} editado com sucesso.` });
+    onClose();
   };
 
   return (
