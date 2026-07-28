@@ -22,6 +22,7 @@ type LeadsContextValue = {
   updateLeadStatus: (id: string, status: LeadStatus) => Promise<void>;
   inviteClient: (id: string) => Promise<void>;
   isRouletteEnabled: boolean;
+  isRouletteMutationPending: boolean;
   setIsRouletteEnabled: (enabled: boolean, options?: { assignUnassignedLeads?: boolean }) => Promise<void>;
   activeRouletteAgents: string[];
   setActiveRouletteAgents: React.Dispatch<React.SetStateAction<string[]>>;
@@ -104,13 +105,32 @@ export function LeadsProvider({
 
   const [leads, setLeads] = useState<Lead[]>([]);
   const [isRouletteEnabled, setIsRouletteEnabledState] = useState(true);
+  const [isRouletteMutationPending, setIsRouletteMutationPending] = useState(false);
   const [activeRouletteAgents, setActiveRouletteAgentsState] = useState<string[]>([]);
   const beginScopedRequest = useRequestScopeGuard(`${isAuthenticated}:${companyId ?? ""}`);
+  const leadMutationGenerationRef = useRef<Map<string, number>>(new Map());
+  const rouletteEnabledRef = useRef(isRouletteEnabled);
+  const rouletteMutationPromiseRef = useRef<Promise<void> | null>(null);
 
   const lowerRole = String(role || "").toLowerCase();
   const isAdmin = lowerRole.includes("admin") || lowerRole.includes("owner") || lowerRole.includes("gestor") || lowerRole.includes("operacoes");
 
   const pendingLeadRefreshes = useRef<Map<string, number[]>>(new Map());
+
+  useEffect(() => {
+    rouletteEnabledRef.current = isRouletteEnabled;
+  }, [isRouletteEnabled]);
+
+  const beginLeadMutation = useCallback((leadId: string) => {
+    const generation = (leadMutationGenerationRef.current.get(leadId) ?? 0) + 1;
+    leadMutationGenerationRef.current.set(leadId, generation);
+    return generation;
+  }, []);
+
+  const isLatestLeadMutation = useCallback(
+    (leadId: string, generation: number) => leadMutationGenerationRef.current.get(leadId) === generation,
+    [],
+  );
 
   const clearPendingRefresh = useCallback((leadId: string) => {
     const timers = pendingLeadRefreshes.current.get(leadId);
@@ -230,7 +250,10 @@ export function LeadsProvider({
     if (prev && companyId && prev !== companyId) {
       setLeads([]);
       setIsRouletteEnabledState(true);
+      setIsRouletteMutationPending(false);
       setActiveRouletteAgentsState([]);
+      leadMutationGenerationRef.current.clear();
+      rouletteMutationPromiseRef.current = null;
       for (const [leadId] of pendingLeadRefreshes.current.entries()) {
         clearPendingRefresh(leadId);
       }
@@ -244,7 +267,10 @@ export function LeadsProvider({
     if (isAuthenticated) return;
     setLeads([]);
     setIsRouletteEnabledState(true);
+    setIsRouletteMutationPending(false);
     setActiveRouletteAgentsState([]);
+    leadMutationGenerationRef.current.clear();
+    rouletteMutationPromiseRef.current = null;
     for (const [leadId] of pendingLeadRefreshes.current.entries()) {
       clearPendingRefresh(leadId);
     }
@@ -409,21 +435,44 @@ export function LeadsProvider({
   useWsSubscription("lead_status_changed", handleLeadStatusChanged);
 
   const setIsRouletteEnabled = useCallback(
-    async (enabled: boolean, options?: { assignUnassignedLeads?: boolean }) => {
+    (enabled: boolean, options?: { assignUnassignedLeads?: boolean }) => {
+      if (rouletteMutationPromiseRef.current) return rouletteMutationPromiseRef.current;
+
       const isCurrent = beginScopedRequest();
+      const previousEnabled = rouletteEnabledRef.current;
       setIsRouletteEnabledState(enabled);
-      try {
-        await leadService.updateRouletteConfig({
-          enabled,
-          assign_unassigned_leads: enabled ? options?.assignUnassignedLeads : undefined,
-        });
-      } catch (err) {
-        if (!isCurrent()) return;
-        notifyApiError(err, { context: "Atualizar roleta" });
-        fetchRouletteConfig().catch((e) => notifyApiError(e, { context: "Recarregar roleta", silent: true }));
-      }
+      rouletteEnabledRef.current = enabled;
+      setIsRouletteMutationPending(true);
+
+      let mutationPromise: Promise<void>;
+      mutationPromise = (async () => {
+        try {
+          const config = await leadService.updateRouletteConfig({
+            enabled,
+            assign_unassigned_leads: enabled ? options?.assignUnassignedLeads : undefined,
+          });
+          if (!isCurrent()) return;
+          setIsRouletteEnabledState(config.enabled);
+          rouletteEnabledRef.current = config.enabled;
+          setActiveRouletteAgentsState(config.active_brokers || []);
+        } catch (err) {
+          if (!isCurrent()) return;
+          setIsRouletteEnabledState(previousEnabled);
+          rouletteEnabledRef.current = previousEnabled;
+          notifyApiError(err, { context: "Atualizar roleta" });
+          throw err;
+        } finally {
+          if (rouletteMutationPromiseRef.current === mutationPromise) {
+            rouletteMutationPromiseRef.current = null;
+            if (isCurrent()) setIsRouletteMutationPending(false);
+          }
+        }
+      })();
+
+      rouletteMutationPromiseRef.current = mutationPromise;
+      return mutationPromise;
     },
-    [beginScopedRequest, fetchRouletteConfig],
+    [beginScopedRequest],
   );
 
   const setActiveRouletteAgents: React.Dispatch<React.SetStateAction<string[]>> = useCallback(
@@ -487,70 +536,101 @@ export function LeadsProvider({
   const updateLead = useCallback(
     async (id: string, updates: Partial<Lead>, apiDto?: UpdateLeadDTO) => {
       const isCurrent = beginScopedRequest();
+      const generation = beginLeadMutation(id);
+      const previousLead = leads.find((lead) => lead.id === id);
       setLeads((prev) => prev.map((lead) => (lead.id === id ? { ...lead, ...updates } : lead)));
       try {
+        let response: unknown;
         if (apiDto) {
           const normalized = apiDto.phone ? { ...apiDto, phone: parsePhoneBR(apiDto.phone) } : apiDto;
-          await leadService.update(id, normalized);
-          return;
-        }
+          response = await leadService.update(id, normalized);
+        } else {
+          const dto: UpdateLeadDTO = {};
+          if (updates.name) dto.name = updates.name;
+          if (updates.email) dto.email = updates.email;
+          if (updates.phone) dto.phone = parsePhoneBR(updates.phone);
+          if (updates.source) dto.source = (leadSourceToApiLeadSource[updates.source] || "MANUAL") as any;
+          if (updates.status) dto.status = (leadStatusToApiLeadStatus[updates.status] || "NEW") as any;
+          if (updates.agentId !== undefined) dto.assigned_broker_id = updates.agentId;
 
-        const dto: UpdateLeadDTO = {};
-        if (updates.name) dto.name = updates.name;
-        if (updates.email) dto.email = updates.email;
-        if (updates.phone) dto.phone = parsePhoneBR(updates.phone);
-        if (updates.source) dto.source = (leadSourceToApiLeadSource[updates.source] || "MANUAL") as any;
-        if (updates.status) dto.status = (leadStatusToApiLeadStatus[updates.status] || "NEW") as any;
-        if (updates.agentId !== undefined) dto.assigned_broker_id = updates.agentId;
-
-        if (updates.leadType) {
-          const leadTypeToRole: Record<string, "owner" | "buyer" | "tenant"> = {
-            captacao: "owner",
-            compra_venda: "buyer",
-            locacao: "tenant",
-          };
-          dto.role = leadTypeToRole[updates.leadType];
-        }
-
-        if (updates.budget !== undefined || updates.property !== undefined) {
-          const currentLead = leads.find((l) => l.id === id);
-          const isCaptacao = updates.leadType === "captacao" || currentLead?.leadType === "captacao";
-
-          if (isCaptacao) {
-            dto.captacao_property_id = updates.property || currentLead?.property;
-            dto.role = "owner";
-          } else {
-            dto.property_interest = {
-              type: "OTHER",
-              preferred_location: updates.property || currentLead?.property,
-              price_range: { min: 0, max: updates.budget || currentLead?.budget || 0 },
+          if (updates.leadType) {
+            const leadTypeToRole: Record<string, "owner" | "buyer" | "tenant"> = {
+              captacao: "owner",
+              compra_venda: "buyer",
+              locacao: "tenant",
             };
+            dto.role = leadTypeToRole[updates.leadType];
           }
+
+          if (updates.budget !== undefined || updates.property !== undefined) {
+            const currentLead = leads.find((l) => l.id === id);
+            const isCaptacao = updates.leadType === "captacao" || currentLead?.leadType === "captacao";
+
+            if (isCaptacao) {
+              dto.captacao_property_id = updates.property || currentLead?.property;
+              dto.role = "owner";
+            } else {
+              dto.property_interest = {
+                type: "OTHER",
+                preferred_location: updates.property || currentLead?.property,
+                price_range: { min: 0, max: updates.budget || currentLead?.budget || 0 },
+              };
+            }
+          }
+
+          response = await leadService.update(id, dto);
         }
 
-        await leadService.update(id, dto);
+        if (!isCurrent() || !isLatestLeadMutation(id, generation)) return;
+        const updatedLead = unwrapApiData<ApiLead>(response);
+        if (!updatedLead?.id) throw new Error("A API não retornou o lead atualizado.");
+        upsertLeadFromApi(updatedLead);
       } catch (err) {
         if (!isCurrent()) return;
-        notifyApiError(err, { context: "Atualizar lead" });
-        fetchLeads().catch((e) => notifyApiError(e, { context: "Recarregar leads", silent: true }));
+        if (isLatestLeadMutation(id, generation)) {
+          setLeads((prev) =>
+            prev.map((lead) => {
+              if (lead.id !== id || !previousLead) return lead;
+              const stillShowsOptimisticUpdate = Object.entries(updates).every(
+                ([key, value]) => lead[key as keyof Lead] === value,
+              );
+              return stillShowsOptimisticUpdate ? previousLead : lead;
+            }),
+          );
+          notifyApiError(err, { context: "Atualizar lead" });
+        }
+        throw err;
       }
     },
-    [beginScopedRequest, fetchLeads, leads],
+    [beginLeadMutation, beginScopedRequest, isLatestLeadMutation, leads, upsertLeadFromApi],
   );
 
   const updateLeadStatus = useCallback(
     async (id: string, status: LeadStatus) => {
       const isCurrent = beginScopedRequest();
+      const generation = beginLeadMutation(id);
+      const previousLead = leads.find((lead) => lead.id === id);
       setLeads((prev) => prev.map((lead) => (lead.id === id ? { ...lead, status } : lead)));
       try {
-        await leadService.updateStatus(id, (leadStatusToApiLeadStatus[status] || "NEW") as any);
+        const response = await leadService.updateStatus(id, (leadStatusToApiLeadStatus[status] || "NEW") as any);
+        if (!isCurrent() || !isLatestLeadMutation(id, generation)) return;
+        const updatedLead = unwrapApiData<ApiLead>(response);
+        if (!updatedLead?.id) throw new Error("A API não retornou o lead atualizado.");
+        upsertLeadFromApi(updatedLead);
       } catch (err) {
         if (!isCurrent()) return;
-        notifyApiError(err, { context: "Atualizar status do lead" });
-        fetchLeads().catch((e) => notifyApiError(e, { context: "Recarregar leads", silent: true }));
+        if (isLatestLeadMutation(id, generation)) {
+          setLeads((prev) =>
+            prev.map((lead) =>
+              lead.id === id && lead.status === status && previousLead ? previousLead : lead,
+            ),
+          );
+          notifyApiError(err, { context: "Atualizar status do lead" });
+        }
+        throw err;
       }
     },
-    [beginScopedRequest, fetchLeads],
+    [beginLeadMutation, beginScopedRequest, isLatestLeadMutation, leads, upsertLeadFromApi],
   );
 
   const inviteClient = useCallback(
@@ -572,6 +652,7 @@ export function LeadsProvider({
       updateLeadStatus,
       inviteClient,
       isRouletteEnabled,
+      isRouletteMutationPending,
       setIsRouletteEnabled,
       activeRouletteAgents,
       setActiveRouletteAgents,
@@ -582,6 +663,7 @@ export function LeadsProvider({
       fetchLeads,
       inviteClient,
       isRouletteEnabled,
+      isRouletteMutationPending,
       leads,
       setActiveRouletteAgents,
       setIsRouletteEnabled,

@@ -29,6 +29,7 @@ type DealsContextValue = {
   deleteDeal: (id: string) => Promise<void>;
   updateDealStatus: (id: string, dto: UpdateDealStatusDTO) => Promise<DealDTO | null>;
   addProposal: (dealId: string, dto: AddProposalDTO) => Promise<DealDTO | null>;
+  acceptCounterOffer: (dealId: string, proposalId: string) => Promise<DealDTO | null>;
   updateDueDiligence: (dealId: string, dto: UpdateDueDiligenceDTO) => Promise<DealDTO | null>;
   updatePartyDueDiligence: (dealId: string, partyId: string, dto: UpdateDueDiligenceDTO) => Promise<DealDTO | null>;
   addSigner: (dealId: string, dto: AddSignerDTO) => Promise<DealDTO | null>;
@@ -178,6 +179,17 @@ export function DealsProvider({
   const addProposal = useCallback(
     async (dealId: string, dto: AddProposalDTO) => {
       const res = await dealService.addProposal(dealId, dto);
+      const deal = unwrapApiData<DealDTO>(res);
+      upsertDeal(deal);
+      await invalidateDeal(dealId);
+      return deal;
+    },
+    [invalidateDeal, upsertDeal],
+  );
+
+  const acceptCounterOffer = useCallback(
+    async (dealId: string, proposalId: string) => {
+      const res = await dealService.acceptCounterOffer(dealId, proposalId);
       const deal = unwrapApiData<DealDTO>(res);
       upsertDeal(deal);
       await invalidateDeal(dealId);
@@ -366,6 +378,7 @@ export function DealsProvider({
       deleteDeal,
       updateDealStatus,
       addProposal,
+      acceptCounterOffer,
       updateDueDiligence,
       updatePartyDueDiligence,
       addSigner,
@@ -387,6 +400,7 @@ export function DealsProvider({
       addChecklistItem,
       addParty,
       addProposal,
+      acceptCounterOffer,
       addSigner,
       createDeal,
       dealDTOs,
