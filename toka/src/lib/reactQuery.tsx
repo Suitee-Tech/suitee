@@ -7,6 +7,18 @@ export function resetQueriesForTenant(client: QueryClient) {
   return client.resetQueries(undefined, { cancelRefetch: true });
 }
 
+// Resources that should be skipped during QueryDataSync invalidation.
+// Used to prevent stale-data refetches during optimistic drag-and-drop.
+const skipInvalidationResources = new Set<string>();
+
+export function blockInvalidationResource(resource: string) {
+  skipInvalidationResources.add(resource);
+}
+
+export function unblockInvalidationResource(resource: string) {
+  skipInvalidationResources.delete(resource);
+}
+
 function QueryDataSync({ client }: { client: QueryClient }) {
   useEffect(() => {
     let timer: number | null = null;
@@ -14,8 +26,9 @@ function QueryDataSync({ client }: { client: QueryClient }) {
 
     const flush = () => {
       timer = null;
-      const changedResources = [...resources];
+      const changedResources = [...resources].filter((r) => !skipInvalidationResources.has(r));
       resources.clear();
+      if (changedResources.length === 0) return;
 
       void client.invalidateQueries({
         predicate: (query) => queryKeyMatchesResources(query.queryKey, changedResources),
