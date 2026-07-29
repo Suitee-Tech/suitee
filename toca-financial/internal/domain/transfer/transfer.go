@@ -134,4 +134,7 @@ func (t *OwnerTransfer) Calculate() {
 	t.AdminFeeAmount = t.GrossRent * t.AdminFeePercent / 100
 	totalDeductions := t.AdminFeeAmount + t.MaintenanceDeductions + t.OtherDeductions
 	t.NetAmount = t.GrossRent - totalDeductions
+	if t.NetAmount < 0 {
+		t.NetAmount = 0
+	}
 }

@@ -175,10 +175,14 @@ func (s *FinancialPreviewService) previewFromDeal(ctx context.Context, tenantID 
 
 	// Defaults do tenant (due_day, commission %): consulta best-effort.
 	defaultDueDay := previewDefaultDueDay
+	adminFeePct := 0.0
 	var rules []commission.Rule
 	if s.tenantSettings != nil {
-		if ts, err := s.tenantSettings.Get(ctx, tenantID); err == nil && ts != nil && ts.DefaultDueDay > 0 {
-			defaultDueDay = ts.DefaultDueDay
+		if ts, err := s.tenantSettings.Get(ctx, tenantID); err == nil && ts != nil {
+			if ts.DefaultDueDay > 0 {
+				defaultDueDay = ts.DefaultDueDay
+			}
+			adminFeePct = ts.AdminFeePct
 		}
 	}
 	if s.commissionRulesService != nil {
@@ -191,7 +195,7 @@ func (s *FinancialPreviewService) previewFromDeal(ctx context.Context, tenantID 
 		if err := s.appendRentPreview(out, d, startDate, endDate, defaultDueDay); err != nil {
 			return nil, err
 		}
-		s.appendRentTransferPreview(out, d, startDate, endDate, defaultDueDay)
+		s.appendRentTransferPreview(out, d, startDate, endDate, adminFeePct)
 	} else if isSaleDealType(d.Type) {
 		if err := s.appendSalePreview(out, d); err != nil {
 			return nil, err
@@ -255,12 +259,11 @@ func (s *FinancialPreviewService) appendRentPreview(out *FinancialPreviewDTO, d 
 	return nil
 }
 
-func (s *FinancialPreviewService) appendRentTransferPreview(out *FinancialPreviewDTO, d *clients.DealDTO, startDate, endDate time.Time, defaultDueDay int) {
+func (s *FinancialPreviewService) appendRentTransferPreview(out *FinancialPreviewDTO, d *clients.DealDTO, startDate, endDate time.Time, adminFeePct float64) {
 	monthlyCents := int64(math.Round(d.Value * 100))
 	if monthlyCents <= 0 {
 		return
 	}
-	adminFeePct := s.resolveAdminFeePct(d)
 	// Itera os mesmos meses que appendRentPreview emite charges para,
 	// para que a projeção de Transfer fique 1:1 com o calendário.
 	startMonth := time.Date(startDate.Year(), startDate.Month(), 1, 0, 0, 0, 0, startDate.Location())
@@ -354,19 +357,6 @@ func (s *FinancialPreviewService) appendCommissionPreview(out *FinancialPreviewD
 			AmountCents: int64(math.Round(sh.Amount * 100)),
 		})
 	}
-}
-
-func (s *FinancialPreviewService) resolveAdminFeePct(d *clients.DealDTO) float64 {
-	// FASE D vai substituir esse resolve por
-	// tenantSettings.AdminFeePct quando o campo for adicionado. Por
-	// ora, preview reflete o comportamento real do pipeline atual,
-	// que usa d.CommissionPct como proxy do admin_fee no Transfer
-	// (event_handler.go linha 259) — assim o operador não vê drift
-	// entre prévia e materialização.
-	if d.CommissionPct > 0 {
-		return d.CommissionPct
-	}
-	return 0
 }
 
 func (s *FinancialPreviewService) computeTotals(out *FinancialPreviewDTO) {

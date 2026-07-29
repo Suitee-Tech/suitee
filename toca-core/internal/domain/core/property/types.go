@@ -49,8 +49,10 @@ type BrokerRole string
 const (
 	BrokerRoleCaptador   BrokerRole = "captador"    // Capturing broker
 	BrokerRoleVisitador  BrokerRole = "visitador"   // Visiting broker
+	BrokerRoleAtendente  BrokerRole = "atendente"   // Lead service broker
 	BrokerRoleFechamento BrokerRole = "fechamento"  // Closing broker
 	BrokerRoleCoCaptador BrokerRole = "co_captador" // Co-capturing broker
+	BrokerRoleImobiliaria BrokerRole = "imobiliaria" // Agency retained share
 )
 
 // ClientRole represents the role of a lead/client in a transaction

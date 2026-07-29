@@ -23,6 +23,12 @@ type ChargeIssuanceHandler struct {
 	rentalConfigService    *RentalChargeConfigService
 	rentalService          *RentalService
 	saleBillingPlanService *SaleBillingPlanService
+	tenantSettings         *TenantFinancialSettingsService
+}
+
+func (h *ChargeIssuanceHandler) WithTenantSettings(settings *TenantFinancialSettingsService) *ChargeIssuanceHandler {
+	h.tenantSettings = settings
+	return h
 }
 
 // NewChargeIssuanceHandler builds the first step of the chained
@@ -68,6 +74,11 @@ func (h *ChargeIssuanceHandler) provisionRentalConfig(ctx context.Context, in Co
 	}
 	p := in.Payload
 	defaultDueDay := 7
+	if h.tenantSettings != nil {
+		if settings, err := h.tenantSettings.Get(ctx, p.TenantID); err == nil && settings != nil && settings.DefaultDueDay > 0 {
+			defaultDueDay = settings.DefaultDueDay
+		}
+	}
 	firstChargeType := rental_charge_config.SameMonthProRata
 	firstChargeDate := defaultFirstChargeDate(in.StartDate, defaultDueDay)
 	monthlyCents := int64(math.Round(p.Value * 100))

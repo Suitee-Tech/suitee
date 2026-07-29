@@ -78,6 +78,8 @@ func TestCrossCompanyHandler_FranchiseSplitsAndRoyalty(t *testing.T) {
 			RoyaltyBase:       "gross_commission",
 			OwnerCompanyPct:   30,
 			ClosingCompanyPct: 70,
+			RequesterTenant:   "tenant-owner",
+			TargetTenant:      "tenant-closer",
 		},
 	}
 

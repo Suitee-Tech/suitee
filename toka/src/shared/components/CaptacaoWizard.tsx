@@ -84,12 +84,12 @@ const CONDITION_OPTIONS = [
 ];
 const BROKERAGE_TYPE_OPTIONS = BROKERAGE_TYPES.map((t) => ({ value: t, label: BROKERAGE_TYPE_LABELS[t] }));
 
-function brokerageTypeToLegacyRole(t: BrokerageType): "captador" | "fechamento" | "visitador" {
+function brokerageTypeToLegacyRole(t: BrokerageType): "captador" | "atendente" | "visitador" {
   switch (t) {
     case "captacao":
       return "captador";
     case "atendimento":
-      return "fechamento";
+      return "atendente";
     case "visita":
       return "visitador";
   }

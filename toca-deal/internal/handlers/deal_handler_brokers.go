@@ -15,7 +15,7 @@ import (
 
 type AddBrokerParticipationRequest struct {
 	BrokerID   string                       `json:"broker_id" binding:"required"`
-	Role       deal.BrokerParticipationRole `json:"role" binding:"required,oneof=captador visitador fechamento"`
+	Role       deal.BrokerParticipationRole `json:"role" binding:"required,oneof=captador co_captador visitador atendente fechamento imobiliaria"`
 	Commission float64                      `json:"commission,omitempty"`
 	Percentage float64                      `json:"percentage,omitempty"`
 }
@@ -71,7 +71,7 @@ type SetBrokerParticipationsRequest struct {
 
 type SetBrokerParticipationItem struct {
 	BrokerID   string                       `json:"broker_id" binding:"required"`
-	Role       deal.BrokerParticipationRole `json:"role" binding:"required,oneof=captador visitador fechamento"`
+	Role       deal.BrokerParticipationRole `json:"role" binding:"required,oneof=captador co_captador visitador atendente fechamento imobiliaria"`
 	Commission float64                      `json:"commission,omitempty"`
 	Percentage float64                      `json:"percentage" binding:"min=0,max=100"`
 }

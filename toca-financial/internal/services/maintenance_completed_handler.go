@@ -134,7 +134,12 @@ func applyDiscount(ctx context.Context, chargeRepo charge.RepositoryInterface, c
 		}
 	}
 	c.AppliedEventIDs = append(c.AppliedEventIDs, discountEventID)
-	c.Discount = valueobjects.NewMoneyFromFloat(c.Discount.Float() + amount)
+	maxDiscount := c.Amount.Add(c.LateFee).Add(c.Interest).Float()
+	nextDiscount := c.Discount.Float() + amount
+	if nextDiscount > maxDiscount {
+		nextDiscount = maxDiscount
+	}
+	c.Discount = valueobjects.NewMoneyFromFloat(nextDiscount)
 	c.CalculateTotal()
 	if err := chargeRepo.Update(ctx, c); err != nil {
 		return fmt.Errorf("apply maintenance discount on charge %s: %w", c.ID, err)
