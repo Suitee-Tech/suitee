@@ -128,7 +128,7 @@ export interface Property {
  amenities?: string[];
  ownerId?: string;
  owners?: { id: string; percentage?: number }[];
- capturingBrokers?: { id: string; role: string; creci?: string }[];
+ capturingBrokers?: { id: string; role: string; creci?: string; commissionPct?: number }[];
  intermediationContractId?: string;
  availableFor?: string[];
  interestedLeads?: { id: string; date: string; source?: string }[];

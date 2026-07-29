@@ -82,9 +82,14 @@ export function useRejectProposal(dealId: string | undefined) {
 
 export function useCreateDealAppointment(dealId: string | undefined) {
   const qc = useQueryClient();
-  return useMutation<PortalAppointment, Error, CreateAppointmentRequest, DealMutationScope>({
-    mutationFn: (req) => portalService.createDealAppointment(requireId(dealId, "deal id"), req),
-    onMutate: () => ({ dealId }),
+  const mutation = useMutation<
+    PortalAppointment,
+    Error,
+    { request: CreateAppointmentRequest; targetDealId: string },
+    DealMutationScope
+  >({
+    mutationFn: ({ request, targetDealId }) => portalService.createDealAppointment(targetDealId, request),
+    onMutate: ({ targetDealId }) => ({ dealId: targetDealId }),
     onSuccess: (appointment, _variables, scope) => {
       if (!scope?.dealId) return;
       qc.setQueryData<PortalAppointment[]>(portalKeys.dealAppointments(scope.dealId), (current) =>
@@ -94,6 +99,13 @@ export function useCreateDealAppointment(dealId: string | undefined) {
       void qc.invalidateQueries({ queryKey: portalKeys.deal(scope.dealId) });
     },
   });
+  return {
+    ...mutation,
+    mutateAsync: (request: CreateAppointmentRequest) =>
+      mutation.mutateAsync({ request, targetDealId: requireId(dealId, "deal id") }),
+    mutate: (request: CreateAppointmentRequest) =>
+      mutation.mutate({ request, targetDealId: requireId(dealId, "deal id") }),
+  };
 }
 
 export function useCreateDealMaintenance(dealId: string | undefined) {

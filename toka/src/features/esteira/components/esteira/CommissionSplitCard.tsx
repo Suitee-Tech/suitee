@@ -25,8 +25,11 @@ type Role = BrokerParticipation["role"];
 
 const ROLE_LABEL: Record<Role, string> = {
   captador: "Captador",
+  co_captador: "Co-captador",
   visitador: "Visitador",
+  atendente: "Atendente",
   fechamento: "Fechamento",
+  imobiliaria: "Imobiliária",
 };
 
 // Default split aplicado quando o admin abre o modal e o deal ainda não
@@ -35,11 +38,14 @@ const ROLE_LABEL: Record<Role, string> = {
 // fechem em 100% sem retrabalho manual. Issue #414/#420.
 const DEFAULT_PERCENTAGES: Record<Role, number> = {
   captador: 30,
+  co_captador: 0,
   visitador: 20,
+  atendente: 0,
   fechamento: 50,
+  imobiliaria: 0,
 };
 
-const ROLE_ORDER: Role[] = ["captador", "visitador", "fechamento"];
+const ROLE_ORDER: Role[] = ["captador", "co_captador", "visitador", "atendente", "fechamento", "imobiliaria"];
 
 interface CommissionSplitCardProps {
   deal: DealDTO;

@@ -292,6 +292,16 @@ export function EsteiraDealModal({ open, onClose, onSuccess, dealToEdit, initial
     return;
    }
    const ownerLead = ownerId ? leads.find((l) => l.id === ownerId) : undefined;
+   const capturingBrokers = (property.capturingBrokers ?? []).filter((b) => !!b.id);
+   const informedTotal = capturingBrokers.reduce((sum, broker) => sum + Math.max(0, broker.commissionPct ?? 0), 0);
+   const brokerParticipations = capturingBrokers.map((broker) => ({
+    broker_id: broker.id,
+    role: broker.role as "captador" | "co_captador" | "visitador" | "atendente" | "fechamento" | "imobiliaria",
+    percentage:
+     informedTotal > 0
+      ? (Math.max(0, broker.commissionPct ?? 0) * 100) / informedTotal
+      : 100 / capturingBrokers.length,
+   }));
    const dto: CreateDealDTO = {
     type: data.type === "Venda" ? "SALE" : "RENT",
     property_id: property.id,
@@ -307,6 +317,7 @@ export function EsteiraDealModal({ open, onClose, onSuccess, dealToEdit, initial
     owner_email: ownerLead?.email || undefined,
     owner_phone: ownerLead?.phone || undefined,
     owner_account_id: ownerLead?.accountId || undefined,
+    broker_participations: brokerParticipations.length > 0 ? brokerParticipations : undefined,
    };
 
    const parties = flags.multiPartyUI

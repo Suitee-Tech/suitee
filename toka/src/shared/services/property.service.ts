@@ -111,6 +111,7 @@ export interface CapturingBrokerRef {
  id: string;
  creci?: string;
  role: BrokerRole;
+ commission_pct?: number;
  captured_at?: string;
 }
 

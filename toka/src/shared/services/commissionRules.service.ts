@@ -1,6 +1,6 @@
 import api from "./api";
 
-export type CommissionRole = "captador" | "co_captador" | "visitador" | "fechamento";
+export type CommissionRole = "captador" | "co_captador" | "visitador" | "atendente" | "fechamento" | "imobiliaria";
 
 export interface CommissionRule {
   tenant_id: string;

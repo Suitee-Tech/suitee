@@ -77,9 +77,19 @@ func (h *CrossCompanyHandler) Handle(ctx context.Context, in ContractFinancialsI
 	}
 
 	commissionAmount := p.Value * (p.CommissionPct / 100)
-	ownerPct, _ := pf.EffectiveCommissionModel()
+	ownerPct, closingPct := pf.EffectiveCommissionModel()
+	if ownerPct < 0 || closingPct < 0 || ownerPct+closingPct < 99.99 || ownerPct+closingPct > 100.01 {
+		return &BestEffortError{Phase: "cross_company_invalid_split", Err: fmt.Errorf("partnership commission split must sum to 100, got %.2f", ownerPct+closingPct)}
+	}
 
 	var firstErr error
+	ownerShare := commissionAmount * (ownerPct / 100)
+	if in.CrossCompany != nil && ownerShare > 0 {
+		in.CrossCompany.PartnershipID = pf.ID
+		in.CrossCompany.RecipientTenant = ownerTenant
+		in.CrossCompany.Amount = ownerShare
+		in.CrossCompany.Percentage = ownerPct
+	}
 	if err := h.writeOwnerShare(ctx, in.EventID, p.ContractID, p.DealID, ownerTenant, commissionAmount, ownerPct); err != nil {
 		firstErr = err
 	}
@@ -92,6 +102,10 @@ func (h *CrossCompanyHandler) Handle(ctx context.Context, in ContractFinancialsI
 	if firstErr != nil {
 		return &BestEffortError{Phase: "cross_company", Err: firstErr}
 	}
+	// The broker step runs next and distributes only the closing company's
+	// slice. The owner-company share above plus this reduced slice conserve
+	// exactly 100% of the original commission base.
+	p.CommissionPct = p.CommissionPct * (closingPct / 100)
 	return nil
 }
 
@@ -130,8 +144,13 @@ func (h *CrossCompanyHandler) writeFranchiseRoyalty(ctx context.Context, in Cont
 	if pf.RoyaltyPercentage <= 0 || base <= 0 {
 		return nil
 	}
-	sourceEventID := events.DeriveNotificationID(in.EventID, "partner_royalty", pf.ID, p.DealID, p.ContractID, p.TenantID, ownerTenant)
-	if _, err := h.partnerRoyaltyService.CreateFromEvent(ctx, sourceEventID, pf.ID, p.DealID, p.ContractID, p.TenantID, ownerTenant, base, pf.RoyaltyPercentage); err != nil {
+	payerTenant := pf.TargetTenant
+	payeeTenant := pf.RequesterTenant
+	if payerTenant == "" || payeeTenant == "" || payerTenant == payeeTenant {
+		return fmt.Errorf("invalid franchise direction for partnership %s", pf.ID)
+	}
+	sourceEventID := events.DeriveNotificationID(in.EventID, "partner_royalty", pf.ID, p.DealID, p.ContractID, payerTenant, payeeTenant)
+	if _, err := h.partnerRoyaltyService.CreateFromEvent(ctx, sourceEventID, pf.ID, p.DealID, p.ContractID, payerTenant, payeeTenant, base, pf.RoyaltyPercentage); err != nil {
 		log.Printf("[WARN] cross-company: failed to record franchise royalty for deal %s partnership %s: %v", p.DealID, pf.ID, err)
 		return err
 	}

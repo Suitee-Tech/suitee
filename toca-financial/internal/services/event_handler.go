@@ -48,7 +48,7 @@ func getString(m map[string]interface{}, key string) string {
 // resolution falls back to commission.DefaultPercentages.
 func NewContractSignedEventHandler(pgDB *database.PostgresDB, chargeService *ChargeService, transferService *TransferService, txService *TransactionService, rentalConfigService *RentalChargeConfigService, rentalService *RentalService, commissionService *CommissionService, crossRepo CrossCompanyLookup, partnerRoyaltyService *PartnerRoyaltyService, saleBillingPlanService *SaleBillingPlanService, commissionRulesService *CommissionRulesService, tenantSettings *TenantFinancialSettingsService, payoutOrchestration *PayoutOrchestrationService) events.EventHandler {
 	chain := NewChainedContractHandler(
-		NewChargeIssuanceHandler(chargeService, rentalConfigService, rentalService, saleBillingPlanService),
+		NewChargeIssuanceHandler(chargeService, rentalConfigService, rentalService, saleBillingPlanService).WithTenantSettings(tenantSettings),
 		NewOwnerTransferHandler(transferService, tenantSettings),
 		NewBrokerCommissionHandler(txService, commissionService, commissionRulesService),
 		NewCrossCompanyHandler(crossRepo, txService, commissionService, partnerRoyaltyService),
@@ -172,10 +172,11 @@ func parseContractSignedEvent(event events.Event) (ContractFinancialsInput, erro
 	}
 
 	return ContractFinancialsInput{
-		EventID:   event.EventID(),
-		Payload:   payload,
-		StartDate: startDate,
-		EndDate:   endDate,
+		EventID:      event.EventID(),
+		Payload:      payload,
+		StartDate:    startDate,
+		EndDate:      endDate,
+		CrossCompany: &CrossCompanySettlement{},
 	}, nil
 }
 
@@ -356,11 +357,9 @@ func NewDealEventHandler(commService *CommissionService) events.EventHandler {
 }
 
 // NewInvoicePaidEventHandler reacts to a charge.paid / invoice.paid event.
-// It (a) marks the associated Commission rows paid via the existing
-// commService.PayByDealID and (b) when payoutOrchestration is wired,
-// materializes payout_orders for the operator to triage. Both legs are
-// best-effort: a failure in one does not abort the other so the audit
-// trail stays as complete as possible.
+// Commission settlement is intentionally NOT tied to a customer charge:
+// commissions are obligations created at contract.signed and are settled
+// only through their own payout/commission workflow.
 func NewInvoicePaidEventHandler(commService *CommissionService, payoutOrchestration *PayoutOrchestrationService) events.EventHandler {
 	return func(ctx context.Context, event events.Event) error {
 		payloadMap, ok := event.Payload().(map[string]interface{})
@@ -378,16 +377,14 @@ func NewInvoicePaidEventHandler(commService *CommissionService, payoutOrchestrat
 			return nil
 		}
 
-		var commErr error
-		if commService != nil && referenceID != "" {
-			commErr = commService.PayByDealID(ctx, tenantID, referenceID)
-		}
+		_ = commService
+		_ = referenceID
 
 		if payoutOrchestration != nil && chargeID != "" {
 			if err := payoutOrchestration.OnChargePaid(ctx, tenantID, chargeID); err != nil {
 				log.Printf("[WARN] payout orchestration failed for charge %s: %v", chargeID, err)
 			}
 		}
-		return commErr
+		return nil
 	}
 }

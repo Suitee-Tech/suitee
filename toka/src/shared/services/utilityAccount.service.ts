@@ -10,7 +10,7 @@ export type UtilityAccountType =
   | "SEGURO"
   | "OUTROS";
 
-export type UtilityResponsibleParty = "TENANT" | "OWNER";
+export type UtilityResponsibleParty = "TENANT" | "OWNER" | "AGENCY";
 export type UtilityAccountStatus = "ACTIVE" | "INACTIVE";
 
 export type UtilityBillingMode = "BUNDLED" | "VARIABLE_SEPARATE" | "INFORMATIONAL";
@@ -92,4 +92,3 @@ export const utilityAccountService = {
     await api.delete<any>(`/utility-accounts/${id}`);
   },
 };
-

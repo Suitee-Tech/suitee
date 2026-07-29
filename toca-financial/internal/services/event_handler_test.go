@@ -20,8 +20,8 @@ import (
 // CommissionRepository the service interacts with — Create is the only one
 // the contract.signed pipeline calls today (#414).
 type mockCommissionRepo struct {
-	created []*commission.Commission
-	err     error
+	created    []*commission.Commission
+	err        error
 	paidDealID string
 }
 
@@ -207,7 +207,7 @@ func (r *recordingChargeRepo) GetBySourceEventID(_ context.Context, _ string, _ 
 	return nil, nil
 }
 func (r *recordingChargeRepo) Update(_ context.Context, _ *charge.Charge) error { return nil }
-func (r *recordingChargeRepo) Delete(_ context.Context, _ string) error        { return nil }
+func (r *recordingChargeRepo) Delete(_ context.Context, _ string) error         { return nil }
 func (r *recordingChargeRepo) List(_ context.Context, _ string, _ string, _ string, _ string, _ int64, _ int64) ([]*charge.Charge, int64, error) {
 	return nil, 0, nil
 }
@@ -220,17 +220,27 @@ func (r *recordingChargeRepo) ListByLeadIDs(_ context.Context, _ string, _ []str
 func (r *recordingChargeRepo) Search(_ context.Context, _ string, _ charge.SearchFilter) ([]*charge.Charge, int64, error) {
 	return nil, 0, nil
 }
-func (r *recordingChargeRepo) ListOverdue(_ context.Context, _ string) ([]*charge.Charge, error) { return nil, nil }
+func (r *recordingChargeRepo) ListOverdue(_ context.Context, _ string) ([]*charge.Charge, error) {
+	return nil, nil
+}
 func (r *recordingChargeRepo) AgingReport(_ context.Context, _ string) ([]charge.AgingBucket, error) {
 	return nil, nil
 }
 func (r *recordingChargeRepo) GetDelinquencyStats(_ context.Context, _ string) (*charge.DelinquencyStats, error) {
 	return nil, nil
 }
-func (r *recordingChargeRepo) BulkUpdateStatus(_ context.Context, _ string, _ []string, _ charge.Status) error { return nil }
-func (r *recordingChargeRepo) ListByIDs(_ context.Context, _ string, _ []string) ([]*charge.Charge, error)      { return nil, nil }
-func (r *recordingChargeRepo) ListPendingPastDue(_ context.Context, _ string) ([]*charge.Charge, error)         { return nil, nil }
-func (r *recordingChargeRepo) ListDistinctTenantIDs(_ context.Context) ([]string, error)                        { return nil, nil }
+func (r *recordingChargeRepo) BulkUpdateStatus(_ context.Context, _ string, _ []string, _ charge.Status) error {
+	return nil
+}
+func (r *recordingChargeRepo) ListByIDs(_ context.Context, _ string, _ []string) ([]*charge.Charge, error) {
+	return nil, nil
+}
+func (r *recordingChargeRepo) ListPendingPastDue(_ context.Context, _ string) ([]*charge.Charge, error) {
+	return nil, nil
+}
+func (r *recordingChargeRepo) ListDistinctTenantIDs(_ context.Context) ([]string, error) {
+	return nil, nil
+}
 func (r *recordingChargeRepo) ListByDealAndCustomer(_ context.Context, _ string, _ string, _ string) ([]*charge.Charge, error) {
 	return nil, nil
 }
@@ -256,8 +266,10 @@ func (r *noopPayoutOrderRepo) List(_ context.Context, _ string, _ payout_order.L
 func (r *noopPayoutOrderRepo) ListByIDs(_ context.Context, _ string, _ []string) ([]*payout_order.PayoutOrder, error) {
 	return nil, nil
 }
-func (r *noopPayoutOrderRepo) Update(_ context.Context, _ *payout_order.PayoutOrder) error { return nil }
-func (r *noopPayoutOrderRepo) Delete(_ context.Context, _ string, _ string) error          { return nil }
+func (r *noopPayoutOrderRepo) Update(_ context.Context, _ *payout_order.PayoutOrder) error {
+	return nil
+}
+func (r *noopPayoutOrderRepo) Delete(_ context.Context, _ string, _ string) error { return nil }
 
 // fakeRoyaltyLookup feeds canned partner_royalty rows to the orchestration so
 // the royalty-at-signing provisioning can be asserted without a DB.
@@ -372,9 +384,10 @@ func TestContractSignedEventHandler(t *testing.T) {
 	// SALE não provisiona repasse ao proprietário (só RENT gera Transfer).
 	assert.Nil(t, tRepo.created, "SALE não provisiona OwnerTransfer")
 
-	// Payout de comissão provisionado na assinatura: 10% de 2000 = 200,00.
-	assert.Len(t, payoutRepo.created, 1, "deve provisionar 1 payout de comissão")
-	assert.Equal(t, int64(20000), payoutRepo.created[0].AmountCents)
+	// Um payout por beneficiário, conservando 10% de 2000 = 200,00.
+	assert.Len(t, payoutRepo.created, 2, "deve provisionar um payout por corretor")
+	assert.Equal(t, int64(10000), payoutRepo.created[0].AmountCents)
+	assert.Equal(t, int64(10000), payoutRepo.created[1].AmountCents)
 
 	// Verify Commission TXs (ledger view)
 	assert.Len(t, txRepo.created, 2)
@@ -609,7 +622,7 @@ func TestInvoicePaidEventHandler_UsesInvoiceIDAsChargeIDFallback(t *testing.T) {
 		},
 	})
 	assert.NoError(t, err)
-	assert.Equal(t, "deal-1", commRepo.paidDealID)
+	assert.Empty(t, commRepo.paidDealID, "pagamento da cobrança não pode liquidar comissão automaticamente")
 	assert.Equal(t, "tenant-1", chargeRepo.lastTenantID)
 	assert.Equal(t, "charge-123", chargeRepo.lastID)
 }

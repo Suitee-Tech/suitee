@@ -19,10 +19,11 @@ type BrokerRef struct {
 
 // CapturingBrokerRef references a broker that captured/registered the property.
 type CapturingBrokerRef struct {
-	ID         string     `json:"id" bson:"id"`
-	Creci      string     `json:"creci,omitempty" bson:"creci,omitempty"`
-	Role       BrokerRole `json:"role" bson:"role"` // captador, co_captador, etc.
-	CapturedAt time.Time  `json:"captured_at" bson:"captured_at"`
+	ID            string     `json:"id" bson:"id"`
+	Creci         string     `json:"creci,omitempty" bson:"creci,omitempty"`
+	Role          BrokerRole `json:"role" bson:"role"` // captador, co_captador, etc.
+	CommissionPct float64    `json:"commission_pct,omitempty" bson:"commission_pct,omitempty"`
+	CapturedAt    time.Time  `json:"captured_at" bson:"captured_at"`
 }
 
 // InterestedLeadRef links a lead to a property as a prospective buyer/tenant.

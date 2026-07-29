@@ -127,7 +127,12 @@ export const mapPropertyDtoToProperty = (dto: PropertyDTO): Property => {
       ? dto.owners.map((o) => ({ id: o.id, percentage: o.percentage }))
       : undefined,
     capturingBrokers: Array.isArray(dto.capturing_brokers)
-      ? dto.capturing_brokers.map((b) => ({ id: b.id, role: b.role, creci: b.creci }))
+      ? dto.capturing_brokers.map((b) => ({
+          id: b.id,
+          role: b.role,
+          creci: b.creci,
+          commissionPct: b.commission_pct,
+        }))
       : undefined,
     intermediationContractId: dto.intermediation_contract_id,
     availableFor: Array.isArray(dto.available_for) ? dto.available_for : undefined,

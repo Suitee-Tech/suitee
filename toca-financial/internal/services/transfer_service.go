@@ -148,6 +148,41 @@ func (s *TransferService) CreateIdempotent(ctx context.Context, contractID, owne
 	return t, nil
 }
 
+func (s *TransferService) ApplyDeduction(
+	ctx context.Context,
+	tenantID, contractID, referenceMonth, deductionType, description, referenceID string,
+	amount float64,
+) error {
+	if amount <= 0 {
+		return nil
+	}
+	t, err := s.repo.GetByContractMonth(ctx, tenantID, contractID, referenceMonth)
+	if err != nil {
+		return err
+	}
+	if t == nil {
+		return fmt.Errorf("owner transfer not found for contract %s month %s", contractID, referenceMonth)
+	}
+	for _, detail := range t.DeductionDetails {
+		if referenceID != "" && detail.ReferenceID == referenceID {
+			return nil
+		}
+	}
+	if deductionType == "MAINTENANCE" {
+		t.MaintenanceDeductions += amount
+	} else {
+		t.OtherDeductions += amount
+	}
+	t.DeductionDetails = append(t.DeductionDetails, transfer.Deduction{
+		Description: description,
+		Amount:      amount,
+		Type:        deductionType,
+		ReferenceID: referenceID,
+	})
+	t.Calculate()
+	return s.repo.Update(ctx, t)
+}
+
 func (s *TransferService) GetByID(ctx context.Context, tenantID, id string) (*transfer.OwnerTransfer, error) {
 	t, err := s.repo.GetByID(ctx, tenantID, id)
 	if err != nil {
