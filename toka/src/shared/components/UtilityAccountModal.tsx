@@ -160,6 +160,7 @@ export function UtilityAccountModal({ contract, onClose }: UtilityAccountModalPr
               >
                 <option value="TENANT">Inquilino</option>
                 <option value="OWNER">Proprietário</option>
+                <option value="AGENCY">Imobiliária</option>
               </select>
             </div>
             <div>
@@ -258,4 +259,3 @@ export function UtilityAccountModal({ contract, onClose }: UtilityAccountModalPr
     </Sheet>
   );
 }
-

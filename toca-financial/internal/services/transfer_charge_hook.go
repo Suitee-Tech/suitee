@@ -38,6 +38,9 @@ func (h *TransferChargeHook) EnsureMonthlyForChargePaid(ctx context.Context, c *
 	if h.transferService == nil || c == nil {
 		return nil
 	}
+	if c.Type != charge.TypeRent {
+		return nil
+	}
 	var adminFeePct float64
 	if h.tenantSettings != nil {
 		if ts, err := h.tenantSettings.Get(ctx, c.TenantID); err == nil && ts != nil {

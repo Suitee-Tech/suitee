@@ -25,6 +25,7 @@ type PayoutOrchestrationService struct {
 	chargeRepo         charge.RepositoryInterface
 	dealClient         *clients.DealClient
 	partnerRoyaltyRepo payoutOrchestrationRoyaltyLookup
+	commissionService  *CommissionService
 }
 
 // payoutOrchestrationRoyaltyLookup is the narrow surface this service
@@ -40,6 +41,10 @@ func NewPayoutOrchestrationService(repo payout_order.Repository, chargeRepo char
 
 func (s *PayoutOrchestrationService) SetRoyaltyLookup(l payoutOrchestrationRoyaltyLookup) {
 	s.partnerRoyaltyRepo = l
+}
+
+func (s *PayoutOrchestrationService) SetCommissionService(service *CommissionService) {
+	s.commissionService = service
 }
 
 // OnChargePaid is the main entry point. Wired from the InvoicePaidEvent
@@ -109,21 +114,35 @@ func (s *PayoutOrchestrationService) OnContractSigned(ctx context.Context, in Co
 	if commissionCents <= 0 {
 		return nil
 	}
-	label := fmt.Sprintf("Comissão (%.1f%%)", p.CommissionPct)
-	order, err := payout_order.New(p.TenantID, payout_order.SourceManual, p.ContractID, payout_order.RecipientExternal, "", label, commissionCents, "system")
-	if err != nil {
-		return err
+	if len(p.BrokerParticipations) == 0 {
+		if err := s.createSigningPayout(ctx, p.TenantID, p.ContractID, p.DealID, p.Type,
+			payout_order.RecipientExternal, "", fmt.Sprintf("Comissão (%.1f%%)", p.CommissionPct),
+			commissionCents, p.CommissionPct); err != nil {
+			return err
+		}
+	} else {
+		for _, bp := range p.BrokerParticipations {
+			if bp.BrokerID == "" || bp.Percentage <= 0 {
+				continue
+			}
+			amount := int64(math.Round(float64(commissionCents) * bp.Percentage / 100.0))
+			if amount <= 0 {
+				continue
+			}
+			label := fmt.Sprintf("Comissão %s (%.1f%%)", bp.Role, bp.Percentage)
+			if err := s.createSigningPayout(ctx, p.TenantID, p.ContractID, p.DealID, p.Type,
+				payout_order.RecipientBroker, bp.BrokerID, label, amount, bp.Percentage); err != nil {
+				return err
+			}
+		}
 	}
-	order.ContractID = p.ContractID
-	order.SourceRef = map[string]any{
-		"deal_id":     p.DealID,
-		"charge_type": p.Type,
-		"split_pct":   p.CommissionPct,
-		"trigger":     "contract.signed",
-	}
-	order.SourceEventID = events.DeriveNotificationID("payout_order", p.TenantID, p.ContractID, string(payout_order.RecipientExternal), "", label)
-	if err := s.repo.Create(ctx, order); err != nil && !errors.Is(err, payout_order.ErrPayoutOrderAlreadyExists) {
-		return fmt.Errorf("payout order persist failed: %w", err)
+	if settlement := in.CrossCompany; settlement != nil && settlement.RecipientTenant != "" && settlement.Amount > 0 {
+		amount := int64(math.Round(settlement.Amount * 100))
+		label := fmt.Sprintf("Comissão parceria (%.1f%%)", settlement.Percentage)
+		if err := s.createSigningPayout(ctx, p.TenantID, p.ContractID, p.DealID, p.Type,
+			payout_order.RecipientPartnerTenant, settlement.RecipientTenant, label, amount, settlement.Percentage); err != nil {
+			return err
+		}
 	}
 
 	// Provision one royalty_settlement payout per franchise royalty recorded
@@ -131,6 +150,39 @@ func (s *PayoutOrchestrationService) OnContractSigned(ctx context.Context, in Co
 	// chain). Best-effort: a royalty failure does not abort the commission
 	// payout above.
 	s.provisionRoyaltiesAtSigning(ctx, in)
+	return nil
+}
+
+func (s *PayoutOrchestrationService) createSigningPayout(
+	ctx context.Context,
+	tenantID, contractID, dealID, dealType string,
+	recipientType payout_order.RecipientType,
+	recipientID, label string,
+	amountCents int64,
+	splitPct float64,
+) error {
+	order, err := payout_order.New(tenantID, payout_order.SourceManual, contractID, recipientType, recipientID, label, amountCents, "system")
+	if err != nil {
+		return err
+	}
+	order.ContractID = contractID
+	order.SourceRef = map[string]any{
+		"deal_id": dealID, "charge_type": dealType, "split_pct": splitPct, "trigger": "contract.signed",
+	}
+	order.SourceEventID = events.DeriveNotificationID("payout_order", tenantID, contractID, string(recipientType), recipientID, label)
+	if err := s.repo.Create(ctx, order); err != nil && !errors.Is(err, payout_order.ErrPayoutOrderAlreadyExists) {
+		return fmt.Errorf("payout order persist failed: %w", err)
+	}
+	if s.commissionService != nil && recipientType == payout_order.RecipientBroker && dealID != "" && recipientID != "" {
+		if commissions, err := s.commissionService.ListByDeal(ctx, tenantID, dealID); err == nil {
+			for _, commission := range commissions {
+				if commission.BrokerID == recipientID {
+					_, _ = s.commissionService.LinkPayoutOrder(ctx, tenantID, commission.ID, order.ID)
+					break
+				}
+			}
+		}
+	}
 	return nil
 }
 
@@ -250,30 +302,10 @@ func (s *PayoutOrchestrationService) computeSplits(ctx context.Context, c *charg
 		return out, nil
 	}
 
-	// Leg 1: broker commissions. We don't have the per-broker breakdown
-	// here (BrokerParticipations live in the contract.signed event
-	// payload, not on ContractDTO), so we emit one consolidated line
-	// addressed to RecipientExternal with the full commission_pct slice.
-	// The operator splits it manually via the grouping UI, assigning
-	// recipients per share. This keeps orchestration self-contained
-	// without a new cross-service call.
-	if s.dealClient != nil && c.ContractID != "" {
-		contract, err := s.dealClient.GetContract(ctx, c.TenantID, c.ContractID)
-		if err != nil {
-			logger.FromContext(ctx).Warn("payout: contract lookup failed", "error", err, "contract_id", c.ContractID)
-		} else if contract != nil && contract.CommissionPct > 0 {
-			commissionCents := int64(math.Round(float64(paidCents) * contract.CommissionPct / 100.0))
-			if commissionCents > 0 {
-				out = append(out, splitLine{
-					RecipientType:  payout_order.RecipientExternal,
-					RecipientID:    "",
-					RecipientLabel: fmt.Sprintf("Comissão (%.1f%%)", contract.CommissionPct),
-					Percentage:     contract.CommissionPct,
-					AmountCents:    commissionCents,
-				})
-			}
-		}
-	}
+	// Comissões são provisionadas uma única vez em contract.signed.
+	// Uma parcela paga não deve recriar a mesma obrigação.
+	_ = ctx
+	_ = paidCents
 
 	// Royalties are intentionally NOT split per-charge here. A franchise
 	// royalty is a one-time obligation provisioned at contract.signed by

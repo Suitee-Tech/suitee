@@ -33,9 +33,12 @@ const (
 type BrokerParticipationRole string
 
 const (
-	BrokerRoleCaptador   BrokerParticipationRole = "captador"   // property capture broker
-	BrokerRoleVisitador  BrokerParticipationRole = "visitador"  // visit broker
-	BrokerRoleFechamento BrokerParticipationRole = "fechamento" // deal closing broker
+	BrokerRoleCaptador    BrokerParticipationRole = "captador" // property capture broker
+	BrokerRoleCoCaptador  BrokerParticipationRole = "co_captador"
+	BrokerRoleVisitador   BrokerParticipationRole = "visitador" // visit broker
+	BrokerRoleAtendente   BrokerParticipationRole = "atendente"
+	BrokerRoleFechamento  BrokerParticipationRole = "fechamento" // deal closing broker
+	BrokerRoleImobiliaria BrokerParticipationRole = "imobiliaria"
 )
 
 // BrokerParticipation tracks a broker's role in a deal for history and commission purposes
@@ -105,26 +108,26 @@ type FieldProvenance struct {
 }
 
 type Party struct {
-	ID               string               `json:"id" bson:"_id"`
-	LeadID           string               `json:"lead_id,omitempty" bson:"lead_id,omitempty"`
-	AccountID        string               `json:"account_id,omitempty" bson:"account_id,omitempty"`
-	Name             string               `json:"name" bson:"name" pii:"name"`
-	Email            string               `json:"email" bson:"email" pii:"email"`
-	Phone            string               `json:"phone,omitempty" bson:"phone,omitempty" pii:"phone"`
-	Document         string               `json:"document,omitempty" bson:"document,omitempty" pii:"document"`
-	BirthDate        string               `json:"birth_date,omitempty" bson:"birth_date,omitempty" pii:"birth_date"`
-	CustomFields     map[string]string    `json:"custom_fields,omitempty" bson:"custom_fields,omitempty"`
+	ID           string            `json:"id" bson:"_id"`
+	LeadID       string            `json:"lead_id,omitempty" bson:"lead_id,omitempty"`
+	AccountID    string            `json:"account_id,omitempty" bson:"account_id,omitempty"`
+	Name         string            `json:"name" bson:"name" pii:"name"`
+	Email        string            `json:"email" bson:"email" pii:"email"`
+	Phone        string            `json:"phone,omitempty" bson:"phone,omitempty" pii:"phone"`
+	Document     string            `json:"document,omitempty" bson:"document,omitempty" pii:"document"`
+	BirthDate    string            `json:"birth_date,omitempty" bson:"birth_date,omitempty" pii:"birth_date"`
+	CustomFields map[string]string `json:"custom_fields,omitempty" bson:"custom_fields,omitempty"`
 	// FieldProvenance registra, por campo, a origem do dado (IA/manual/validado) e
 	// a confiança. Preenchido pela extração OCR+IA (auto-apply) e pela validação do
 	// operador. Reside na JSONB do Deal — sem migration.
 	FieldProvenance  map[string]FieldProvenance `json:"field_provenance,omitempty" bson:"field_provenance,omitempty"`
-	Kind             PartyKind            `json:"kind,omitempty" bson:"kind,omitempty"`
-	Role             PartyRole            `json:"role" bson:"role"`
-	SpouseOfPartyID  string               `json:"spouse_of_party_id,omitempty" bson:"spouse_of_party_id,omitempty"`
-	NoSpouseDeclared bool                 `json:"no_spouse_declared,omitempty" bson:"no_spouse_declared,omitempty"`
-	Representation   *PartyRepresentation `json:"representation,omitempty" bson:"representation,omitempty"`
-	SharePct         float64              `json:"share_pct,omitempty" bson:"share_pct,omitempty"`
-	IsPrimary        bool                 `json:"is_primary" bson:"is_primary"`
+	Kind             PartyKind                  `json:"kind,omitempty" bson:"kind,omitempty"`
+	Role             PartyRole                  `json:"role" bson:"role"`
+	SpouseOfPartyID  string                     `json:"spouse_of_party_id,omitempty" bson:"spouse_of_party_id,omitempty"`
+	NoSpouseDeclared bool                       `json:"no_spouse_declared,omitempty" bson:"no_spouse_declared,omitempty"`
+	Representation   *PartyRepresentation       `json:"representation,omitempty" bson:"representation,omitempty"`
+	SharePct         float64                    `json:"share_pct,omitempty" bson:"share_pct,omitempty"`
+	IsPrimary        bool                       `json:"is_primary" bson:"is_primary"`
 	// SignatureRequired marks whether this party's acceptance is mandatory for
 	// the deal to advance past the proposal stage. nil means "not configured" —
 	// the helper IsSignatureRequired() falls back to IsPrimary so deals created
@@ -946,25 +949,25 @@ const (
 )
 
 type ChecklistItem struct {
-	ID              string                `json:"id" bson:"_id"`
-	Name            string                `json:"name" bson:"name"`
-	Category        ChecklistItemCategory `json:"category" bson:"category"`
-	PartyID         string                `json:"party_id,omitempty" bson:"party_id,omitempty"`
-	Status          ChecklistItemStatus   `json:"status" bson:"status"`
-	Required        bool                  `json:"required" bson:"required"`
-	Description     string                `json:"description,omitempty" bson:"description,omitempty"`
+	ID              string                    `json:"id" bson:"_id"`
+	Name            string                    `json:"name" bson:"name"`
+	Category        ChecklistItemCategory     `json:"category" bson:"category"`
+	PartyID         string                    `json:"party_id,omitempty" bson:"party_id,omitempty"`
+	Status          ChecklistItemStatus       `json:"status" bson:"status"`
+	Required        bool                      `json:"required" bson:"required"`
+	Description     string                    `json:"description,omitempty" bson:"description,omitempty"`
 	RequestedFields []ChecklistRequestedField `json:"requested_fields,omitempty" bson:"requested_fields,omitempty"`
-	RejectionReason string                `json:"rejection_reason,omitempty" bson:"rejection_reason,omitempty"`
-	FileURL         string                `json:"file_url,omitempty" bson:"file_url,omitempty"`
-	StorageKey      string                `json:"storage_key,omitempty" bson:"storage_key,omitempty"`
-	FileName        string                `json:"file_name,omitempty" bson:"file_name,omitempty"`
-	ContentType     string                `json:"content_type,omitempty" bson:"content_type,omitempty"`
-	FileSize        int64                 `json:"file_size,omitempty" bson:"file_size,omitempty"`
-	UploadedBy      string                `json:"uploaded_by,omitempty" bson:"uploaded_by,omitempty"`
-	UploadedAt      *time.Time            `json:"uploaded_at,omitempty" bson:"uploaded_at,omitempty"`
-	ReviewedAt      *time.Time            `json:"reviewed_at,omitempty" bson:"reviewed_at,omitempty"`
-	Solicited       bool                  `json:"solicited" bson:"solicited"`
-	SolicitedAt     *time.Time            `json:"solicited_at,omitempty" bson:"solicited_at,omitempty"`
+	RejectionReason string                    `json:"rejection_reason,omitempty" bson:"rejection_reason,omitempty"`
+	FileURL         string                    `json:"file_url,omitempty" bson:"file_url,omitempty"`
+	StorageKey      string                    `json:"storage_key,omitempty" bson:"storage_key,omitempty"`
+	FileName        string                    `json:"file_name,omitempty" bson:"file_name,omitempty"`
+	ContentType     string                    `json:"content_type,omitempty" bson:"content_type,omitempty"`
+	FileSize        int64                     `json:"file_size,omitempty" bson:"file_size,omitempty"`
+	UploadedBy      string                    `json:"uploaded_by,omitempty" bson:"uploaded_by,omitempty"`
+	UploadedAt      *time.Time                `json:"uploaded_at,omitempty" bson:"uploaded_at,omitempty"`
+	ReviewedAt      *time.Time                `json:"reviewed_at,omitempty" bson:"reviewed_at,omitempty"`
+	Solicited       bool                      `json:"solicited" bson:"solicited"`
+	SolicitedAt     *time.Time                `json:"solicited_at,omitempty" bson:"solicited_at,omitempty"`
 }
 
 type ChecklistRequestedField struct {

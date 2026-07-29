@@ -480,9 +480,10 @@ func (h *PropertyHandler) AddCapturingBroker(c *gin.Context) {
 	}
 
 	broker := property.CapturingBrokerRef{
-		ID:    req.BrokerID,
-		Creci: req.Creci,
-		Role:  property.BrokerRole(req.Role),
+		ID:            req.BrokerID,
+		Creci:         req.Creci,
+		Role:          property.BrokerRole(req.Role),
+		CommissionPct: req.CommissionPct,
 	}
 
 	if err := h.service.AddCapturingBroker(c.Request.Context(), id, broker); err != nil {

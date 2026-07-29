@@ -264,7 +264,12 @@ export function PropertiesProvider({
             videos: (property.videos || []).filter((v) => v.url),
           },
           owners: property.owners?.map((o) => ({ id: o.id, type: "person", percentage: o.percentage })),
-          capturing_brokers: property.capturingBrokers?.map((b) => ({ id: b.id, role: b.role as any, creci: b.creci })),
+          capturing_brokers: property.capturingBrokers?.map((b) => ({
+            id: b.id,
+            role: b.role as any,
+            creci: b.creci,
+            commission_pct: b.commissionPct,
+          })),
           intermediation_contract_id: property.intermediationContractId,
           available_for: property.availableFor as any,
           partnership_portfolio: property.partnershipPortfolio,
@@ -359,9 +364,19 @@ export function PropertiesProvider({
 
         const capturing_brokers =
           updates.capturingBrokers !== undefined
-            ? updates.capturingBrokers.map((b) => ({ id: b.id, role: b.role as any, creci: b.creci }))
+            ? updates.capturingBrokers.map((b) => ({
+                id: b.id,
+                role: b.role as any,
+                creci: b.creci,
+                commission_pct: b.commissionPct,
+              }))
             : oldProp.capturingBrokers !== undefined
-              ? oldProp.capturingBrokers.map((b) => ({ id: b.id, role: b.role as any, creci: b.creci }))
+              ? oldProp.capturingBrokers.map((b) => ({
+                  id: b.id,
+                  role: b.role as any,
+                  creci: b.creci,
+                  commission_pct: b.commissionPct,
+                }))
               : undefined;
 
         const dto: UpdatePropertyDTO = {

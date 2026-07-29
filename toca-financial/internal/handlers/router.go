@@ -141,7 +141,7 @@ func SetupRouter(
 	utilityAccountRepo := repository.NewUtilityAccountPostgresRepository(pgDB)
 	utilityAccountService := service.NewUtilityAccountService(utilityAccountRepo)
 	utilityAccountHandler := NewUtilityAccountHandler(utilityAccountService)
-	utilityChargeHandler := NewUtilityChargeHandler(chargeService, utilityAccountService)
+	utilityChargeHandler := NewUtilityChargeHandler(chargeService, utilityAccountService, transferService, txService)
 
 	// End-to-end billing feature handlers.
 	saleBillingPlanRepo := repository.NewSaleBillingPlanPostgresRepository(pgDB)
@@ -153,6 +153,8 @@ func SetupRouter(
 	payoutOrderRepo := repository.NewPayoutOrderPostgresRepository(pgDB)
 	payoutOrderService := service.NewPayoutOrderService(payoutOrderRepo)
 	payoutOrchestration := service.NewPayoutOrchestrationService(payoutOrderRepo, chargeRepo, clients.NewDealClient())
+	payoutOrderService.SetCommissionService(commService)
+	payoutOrchestration.SetCommissionService(commService)
 	payoutOrderHandler := NewPayoutOrderHandler(payoutOrderService, payoutOrchestration)
 
 	reminderRuleRepo := repository.NewReminderRulePostgresRepository(pgDB)

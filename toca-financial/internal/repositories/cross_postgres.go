@@ -18,9 +18,11 @@ import (
 // needs these fields to apply the cross-company commission split and the
 // franchise royalty.
 type PartnershipFinancials struct {
-	ID     string `json:"id"`
-	Type   string `json:"type"` // "franchise" | "partner"
-	Status string `json:"status"`
+	ID              string `json:"id"`
+	Type            string `json:"type"` // "franchise" | "partner"
+	Status          string `json:"status"`
+	RequesterTenant string `json:"requester_tenant"`
+	TargetTenant    string `json:"target_tenant"`
 
 	RoyaltyPercentage float64 `json:"royalty_percentage"`
 	RoyaltyBase       string  `json:"royalty_base"` // gross_commission | net_commission | revenue
@@ -172,9 +174,10 @@ func (r *crossPostgresRepository) ActivePartnershipBetween(ctx context.Context, 
 	if companyA == "" || companyB == "" {
 		return nil, nil
 	}
+	var requesterTenant, targetTenant string
 	var metadata []byte
 	err := r.db.QueryRowContext(ctx, `
-		SELECT metadata
+		SELECT requester_id::text, target_id::text, metadata
 		FROM core.partnerships
 		WHERE status = 'active'
 		  AND deleted_at IS NULL
@@ -184,7 +187,7 @@ func (r *crossPostgresRepository) ActivePartnershipBetween(ctx context.Context, 
 		      )
 		ORDER BY created_at DESC
 		LIMIT 1
-	`, companyA, companyB).Scan(&metadata)
+	`, companyA, companyB).Scan(&requesterTenant, &targetTenant, &metadata)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -201,6 +204,8 @@ func (r *crossPostgresRepository) ActivePartnershipBetween(ctx context.Context, 
 		ID:                raw.ID,
 		Type:              raw.Type,
 		Status:            raw.Status,
+		RequesterTenant:   requesterTenant,
+		TargetTenant:      targetTenant,
 		RoyaltyPercentage: raw.FinancialConfig.RoyaltyPercentage,
 		RoyaltyBase:       raw.FinancialConfig.RoyaltyBase,
 		AdminFee:          raw.FinancialConfig.AdminFee,
