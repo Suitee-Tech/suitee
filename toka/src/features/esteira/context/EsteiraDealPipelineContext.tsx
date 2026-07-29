@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useMemo, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useMemo, useRef, useState, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { dealQueryKey, dealsListQueryKey } from "../../../shared/deals/queries";
@@ -12,6 +12,7 @@ import { moveDealErrorMessage } from "../utils/moveDealError";
 type EsteiraDealPipelineContextValue = {
   moveDeal: (id: string, toStage: DealStage) => Promise<void>;
   deleteDeal: (id: string) => Promise<void>;
+  movingDealIds: Set<string>;
 };
 
 const EsteiraDealPipelineContext = createContext<EsteiraDealPipelineContextValue | null>(null);
@@ -32,11 +33,18 @@ export function EsteiraDealPipelineProvider({ children }: { children: ReactNode 
   const tenantId = user?.current_company_id;
   const beginScopedRequest = useRequestScopeGuard(tenantId ?? "");
 
+  const movingDealIdsRef = useRef<Set<string>>(new Set());
+  const [movingDealIds, setMovingDealIds] = useState<Set<string>>(new Set());
+
   const moveDeal = useCallback(
     async (id: string, toStage: DealStage) => {
       const isCurrent = beginScopedRequest();
       const status = dealStatusMap[toStage];
       if (!status) return;
+
+      // Track this deal as moving
+      movingDealIdsRef.current.add(id);
+      setMovingDealIds((prev) => new Set(prev).add(id));
 
       const detailKey = dealQueryKey(id, tenantId);
       const listKey = dealsListQueryKey(100, 0, tenantId);
@@ -54,6 +62,28 @@ export function EsteiraDealPipelineProvider({ children }: { children: ReactNode 
 
       try {
         await updateDealStatusDTO(id, { status });
+        // Cancel any refetch of the deals list triggered by QueryDataSync
+        // (60ms debounce) while the PATCH was in flight. The refetch would
+        // return stale data and overwrite our cache. Re-set with confirmed data.
+        await queryClient.cancelQueries({ queryKey: listKey });
+        const confirmed = queryClient.getQueryData<DealDTO>(detailKey);
+        if (confirmed) {
+          queryClient.setQueryData<DealDTO[]>(listKey, (prev) => {
+            if (!Array.isArray(prev)) return prev;
+            return prev.map((d) => (d.id === id ? confirmed : d));
+          });
+        }
+        // Success — remove from React state immediately (hides loading indicator)
+        setMovingDealIds((prev) => {
+          const next = new Set(prev);
+          next.delete(id);
+          return next;
+        });
+        // Delay clearing the ref so any debounced refetch can still
+        // see the moving ID and preserve the optimistic state.
+        setTimeout(() => {
+          movingDealIdsRef.current.delete(id);
+        }, 300);
       } catch (error: any) {
         if (!isCurrent()) return;
         console.error("Erro ao mover negócio:", error);
@@ -65,6 +95,14 @@ export function EsteiraDealPipelineProvider({ children }: { children: ReactNode 
           error.message ||
           "";
         toast.error(moveDealErrorMessage(raw, prevDeal, status));
+        setMovingDealIds((prev) => {
+          const next = new Set(prev);
+          next.delete(id);
+          return next;
+        });
+        setTimeout(() => {
+          movingDealIdsRef.current.delete(id);
+        }, 300);
       }
     },
     [beginScopedRequest, queryClient, tenantId, updateDealStatusDTO],
@@ -85,7 +123,7 @@ export function EsteiraDealPipelineProvider({ children }: { children: ReactNode 
     [beginScopedRequest, deleteDealDTO],
   );
 
-  const value = useMemo<EsteiraDealPipelineContextValue>(() => ({ moveDeal, deleteDeal }), [deleteDeal, moveDeal]);
+  const value = useMemo<EsteiraDealPipelineContextValue>(() => ({ moveDeal, deleteDeal, movingDealIds }), [deleteDeal, moveDeal, movingDealIds]);
   return <EsteiraDealPipelineContext.Provider value={value}>{children}</EsteiraDealPipelineContext.Provider>;
 }
 
