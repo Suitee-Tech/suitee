@@ -60,7 +60,7 @@ import { notifyApiError } from "../../shared/services/errorToast";
 type ViewMode = "board" | "list";
 
 export function Leads() {
-  const { leads, addLead, updateLead, updateLeadStatus } = useLeadsContext();
+  const { leads, addLead, updateLead, updateLeadStatus, movingLeadIds } = useLeadsContext();
   const { agents } = useAgentsContext();
   const { user } = useAuthUser();
   const { can, isLoading: permissionsLoading } = usePermissionsContext();
@@ -399,6 +399,7 @@ export function Leads() {
               user={user}
               canAssign={canAssignLead}
               onAssignLead={assignLead}
+              movingLeadIds={movingLeadIds}
             />
           ) : (
             <ListView leads={filteredLeads} agents={agents} user={user} canAssign={canAssignLead} onAssignLead={assignLead} />
