@@ -4,18 +4,18 @@ Este documento descreve a arquitetura e o pipeline direto para publicar a plataf
 
 > **Estado em 18/07/2026:** produção usa Alpine Linux 3.22.1, `/root/toca`, `.env.prod`, projeto Compose `toca` e estado em `.deploy/prod/state`. As execuções do GitHub Actions estavam indisponíveis por `startup_failure`; além disso, o job de deploy remoto foi removido deliberadamente até P0-05. O workflow atual pode validar CI/publicar imagens, mas não altera a VPS.
 
-> **P0-06:** a integração local de migrations ao deploy direto está implementada e coberta por 33 cenários unitários do gate, 8 cenários de integração do orquestrador e 7 do wrapper SSH (15 de integração), além da suíte de release/rollback. Ela continua pendente até o fluxo completo ser exercitado, com evidência, primeiro em beta e depois em produção.
+> **P0-06:** a integração local de migrations ao deploy direto está implementada e coberta por 33 cenários unitários do gate, 9 cenários de integração do orquestrador e 7 do wrapper SSH (16 de integração), além da suíte de release/rollback. Ela continua pendente até o fluxo completo ser exercitado, com evidência, primeiro em beta e depois em produção.
 
 ## Ambientes beta e produção
 
-Beta e produção possuem builds, configuração, projeto Docker e estado de rollback independentes. A configuração recomendada usa duas VPSs (ou duas VMs) para impedir compartilhamento acidental de Redis, RabbitMQ, certificados, volumes e credenciais:
+Beta e produção possuem builds, configuração, projeto Docker e estado de rollback independentes. Os ambientes devem usar VPSs ou VMs distintas para impedir compartilhamento acidental de portas, nomes de containers, Redis, RabbitMQ, certificados, volumes e credenciais. O wrapper rejeita o deploy quando `HOSTINGER_BETA_HOST` e `HOSTINGER_PROD_HOST` apontam para o mesmo host:
 
 | Ambiente | Compose | arquivo secreto na VPS | diretório efetivo | comandos |
 |---|---|---|---|---|
 | Beta | `docker-compose.prod.yml` + `docker-compose.beta.yml` + overlay de build | `.env.beta` | `/root/toca-beta` | `make build-beta`, `make deploy-beta` |
 | Produção | `docker-compose.prod.yml` + overlay de build | `.env.prod` | `/root/toca` | `make build-prod`, `make deploy-prod` |
 
-O script usa `/root/toca-prod` como default de produção, mas o ambiente existente define `HOSTINGER_PROD_DIR=/root/toca`; mantenha esse override para não criar uma segunda stack. O arquivo `docker-compose.hostinger-build.yml` adiciona os contextos de build sem alterar o Compose de runtime. O frontend recebe `PUBLIC_API_URL` no build, eliminando o risco de um bundle beta apontar para a API de produção. Exemplos versionados: `.env.beta.example` e `.env.prod.example`; os arquivos reais nunca devem entrar no repositório.
+O wrapper usa `/root/toca-beta` em beta e `/root/toca` em produção por padrão; `HOSTINGER_BETA_DIR` e `HOSTINGER_PROD_DIR` ficam reservadas para instalações com diretórios deliberadamente diferentes. O arquivo `docker-compose.hostinger-build.yml` adiciona os contextos de build sem alterar o Compose de runtime. O bundle frontend é neutro entre ambientes (`VITE_API_URL=/api/v1`, mídia vazia e minificação `esbuild`, igual a local e CI); no startup, o entrypoint gera `env.js` com as URLs de `.env.beta` ou `.env.prod`, evitando compilações diferentes e referências cruzadas entre beta e produção. O ambiente beta usa Clicksign `sandbox` por padrão e produção usa `production`; os exemplos versionados deixam essa escolha explícita. Exemplos: `.env.beta.example` e `.env.prod.example`; os arquivos reais nunca devem entrar no repositório.
 
 ### Pipeline direto, sem GitHub Actions
 
@@ -24,9 +24,8 @@ Na máquina do operador, configure acesso SSH e execute:
 ```bash
 export HOSTINGER_BETA_HOST=beta-vps.example.net
 export HOSTINGER_PROD_HOST=prod-vps.example.net
-export HOSTINGER_PROD_DIR=/root/toca
 # opcionais: HOSTINGER_BETA_USER, HOSTINGER_PROD_USER,
-# HOSTINGER_BETA_DIR
+# HOSTINGER_BETA_DIR, HOSTINGER_PROD_DIR
 
 make deploy-beta
 # Se o preflight listar migrations pendentes, revise o dry-run e repita:

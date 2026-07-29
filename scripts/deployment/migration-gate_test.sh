@@ -778,6 +778,7 @@ test_release_tag_must_be_full_git_sha() {
 test_checksum_bootstrap_has_append_only_guardrails() {
   local migration_file="$script_dir/../../supabase/migrations/20260721190000_deployment_migration_checksums.sql"
   local baseline_file="$tmp_dir/bootstrap-baseline.tsv"
+  local bootstrap_version="20260721190000"
   local file version name digest expected observed
   [[ -f "$migration_file" ]] || fail "migration bootstrap de checksums ausente"
   ! grep -Fq 'CREATE TABLE IF NOT EXISTS ops.deployment_migration_checksums' "$migration_file" || \
@@ -799,6 +800,7 @@ test_checksum_bootstrap_has_append_only_guardrails() {
     [[ "${file##*/}" != '20260721190000_deployment_migration_checksums.sql' ]] || continue
     name="${file##*/}"
     version="${name%%_*}"
+    [[ "$version" < "$bootstrap_version" ]] || continue
     digest="$(shasum -a 256 "$file" | awk '{print $1}')"
     expected="${version}"$'\t'"${digest}"$'\t'"${name}"
     observed="$(awk -F '\t' -v wanted="$version" '$1 == wanted { print $0 }' "$baseline_file")"

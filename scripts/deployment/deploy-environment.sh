@@ -205,8 +205,8 @@ case "$supabase_public_host" in
 esac
 [[ ! "$supabase_public_host" =~ ^(0\.|10\.|127\.|169\.254\.|192\.168\.|100\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\.|172\.(1[6-9]|2[0-9]|3[01])\.) ]] || \
   deploy_die "SUPABASE_PUBLIC_URL nao pode apontar para um host local ou interno"
-[[ "$github_repository" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || \
-  deploy_die "GITHUB_REPOSITORY invalido"
+[[ "$github_repository" =~ ^[a-z0-9_.-]+/[a-z0-9_.-]+$ ]] || \
+  deploy_die "GITHUB_REPOSITORY invalido; esperado owner/repository em minusculas"
 [[ "$compose_project_name" =~ ^[a-z0-9][a-z0-9_-]*$ ]] || \
   deploy_die "COMPOSE_PROJECT_NAME invalido"
 readonly public_api_url public_frontend_url supabase_public_url supabase_public_host github_repository compose_project_name

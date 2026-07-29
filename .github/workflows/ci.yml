@@ -43,8 +43,7 @@ jobs:
           cache: true
 
       - name: Test
-        working-directory: ${{ matrix.module }}
-        run: go test -coverprofile=cover.out -covermode=atomic ./...
+        run: make test-go MODULE="${{ matrix.module }}"
 
       - name: Coverage report
         working-directory: ${{ matrix.module }}
@@ -67,15 +66,7 @@ jobs:
           if-no-files-found: ignore
 
       - name: Lint
-        uses: golangci/golangci-lint-action@v6
-        with:
-          version: v1.64.8
-          # Build golangci-lint from source with the project's Go toolchain.
-          # The prebuilt v1.64.8 binary is compiled with go1.24 and refuses to
-          # lint modules that target a newer Go (go.mod says 1.25.2).
-          install-mode: goinstall
-          working-directory: ${{ matrix.module }}
-          args: --timeout=5m
+        run: make lint-go MODULE="${{ matrix.module }}"
 
   migrations:
     # Enforces supabase/migrations/GUIDELINES.md: every CREATE TABLE
@@ -104,7 +95,7 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version-file: .node-version
 
       - name: Check links, Mermaid, plan status and generated inventories
         run: node scripts/docs/check-docs.mjs
@@ -118,9 +109,6 @@ jobs:
 
   frontend:
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: toka
     steps:
       - uses: actions/checkout@v4
 
@@ -130,21 +118,12 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version-file: .node-version
           cache: pnpm
           cache-dependency-path: toka/pnpm-lock.yaml
 
-      - name: Install
-        run: pnpm install --frozen-lockfile
-
-      - name: Lint
-        run: pnpm lint
-
-      - name: Test
-        run: pnpm test
-
-      - name: Build
-        run: pnpm build:ci
+      - name: Lint, test and build
+        run: make frontend-check
 
   ocr:
     runs-on: ubuntu-latest
@@ -165,44 +144,9 @@ jobs:
 
   smoke:
     runs-on: ubuntu-latest
-    env:
-      APP_ENV: test
-      APP_MODE: debug
-      JWT_SECRET: ci_ci_ci_ci_ci_ci_ci_ci_ci_ci_ci_ci_ci_ci_ci_ci
-      INTERNAL_API_KEY: ci-internal-key
-      RABBITMQ_DEFAULT_USER: toca_mq_user
-      RABBITMQ_DEFAULT_PASS: toca_mq_pass
-      RABBITMQ_URI: amqp://toca_mq_user:toca_mq_pass@rabbitmq:5672/
-      MINIO_ROOT_USER: minio
-      MINIO_ROOT_PASSWORD: minio_password
-      S3_ACCESS_KEY: minio
-      S3_SECRET_KEY: minio_password
-      S3_REGION: us-east-1
-      DATABASE_URI: mongodb://mongo:27017
-      REDIS_URI: redis://redis:6379
-      PAYMENT_GATEWAY_API_KEY: ci-payment-gateway-key
-      ALLOWED_ORIGINS: http://localhost:5173,http://localhost:3000
-      CORS_ALLOWED_ORIGINS: http://localhost:5173,http://localhost:3000
-      FRONTEND_URL: http://localhost:5173
-      PUBLIC_GATEWAY_URL: http://localhost:8080
-      FEED_BASE_URL: http://localhost:8080
-      EMAIL_API_KEY: ci-email-api-key
-      EMAIL_FROM: update@suitee.com.br
-      S3_ENDPOINT: minio:9000
-      S3_PUBLIC_ENDPOINT: http://localhost:9000
-      S3_USE_SSL: "false"
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
 
-      - name: Build images
-        run: docker compose -f docker-compose.yml build
-
-      - name: Start stack
-        run: docker compose -f docker-compose.yml -f docker-compose.test.yml up -d
-
-      - name: Smoke test
-        run: bash scripts/smoke-test.sh
-
-      - name: Teardown
-        if: always()
-        run: docker compose -f docker-compose.yml -f docker-compose.test.yml down -v
+      - name: Build, start, verify and teardown the isolated stack
+        run: make test-stack

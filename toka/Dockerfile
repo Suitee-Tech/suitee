@@ -16,7 +16,7 @@ ARG VITE_WS_URL
 ARG VITE_MEDIA_URL
 ARG VITE_IMGPROXY_URL
 ARG VITE_MULTI_PARTY_UI
-ARG BUILD_MINIFY=terser
+ARG BUILD_MINIFY=esbuild
 ENV VITE_API_URL=$VITE_API_URL
 ENV VITE_WS_URL=$VITE_WS_URL
 ENV VITE_MEDIA_URL=$VITE_MEDIA_URL
@@ -27,13 +27,15 @@ ENV BUILD_MINIFY=$BUILD_MINIFY
 # Copy source files (exclude node_modules via .dockerignore)
 COPY src ./src
 COPY public ./public
+COPY scripts/check-bundle-budget.mjs ./scripts/check-bundle-budget.mjs
 COPY index.html vite.config.ts postcss.config.mjs tsconfig.json tsconfig.node.json tsconfig.app.json ./
 
-# Build
-RUN pnpm run build
+# Build and validate the exact release bundle. This keeps the Docker artifact
+# behind the same bundle budget used by CI.
+RUN pnpm run build:ci
 
 # Run stage
-FROM nginx:1.31.3-alpine
+FROM nginx:1.31.3-alpine@sha256:4a73073bd557c65b759505da037898b61f1be6cbcc3c2c3aeac22d2a470c1752
 
 # Copy optimized nginx config with caching & compression
 COPY nginx.conf /etc/nginx/conf.d/default.conf

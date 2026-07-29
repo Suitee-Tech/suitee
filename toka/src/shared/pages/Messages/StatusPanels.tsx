@@ -87,7 +87,7 @@ export function MetricsPanel({ metrics, onClose }: MetricsPanelProps) {
                 <span className="px-2 py-1 bg-status-critical-soft text-status-critical text-[10px] font-bold rounded-md">{metrics?.flagged_messages || 0} pendentes</span>
               </div>
               <div className="p-5">
-                {metrics?.flagged_messages > 0 ? (
+                {(metrics?.flagged_messages ?? 0) > 0 ? (
                   <div className="space-y-3">
                     <div className="flex items-start gap-3 p-3 rounded-xl border border-status-critical/30 bg-status-critical-soft/50">
                       <div className="w-8 h-8 rounded-full bg-muted flex-shrink-0 flex items-center justify-center text-xs font-bold">BR</div>
@@ -212,4 +212,3 @@ export function SearchResultsPanel({
         </div>
   );
 }
-

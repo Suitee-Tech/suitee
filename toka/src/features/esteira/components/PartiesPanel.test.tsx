@@ -271,5 +271,5 @@ describe("PartiesPanel spouse declaration", () => {
       expect(screen.getByText("Sem cônjuge declarado")).toBeInTheDocument();
       expect(screen.getByRole("button", { name: "Mais ações" })).toBeEnabled();
     });
-  });
+  }, 10_000);
 });

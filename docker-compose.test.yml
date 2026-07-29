@@ -4,45 +4,84 @@ services:
   postgres:
     environment:
       - POSTGRES_DB=toca_test
+    healthcheck:
+      test: [ "CMD-SHELL", "pg_isready -U postgres -d toca_test" ]
+
+  toka-frontend:
+    build:
+      args:
+        BUILD_MINIFY: esbuild
 
   toca-auth:
     environment:
       - DATABASE_NAME=toca_auth_test
       - APP_ENV=test
+    depends_on:
+      postgres:
+        condition: service_healthy
 
   toca-core:
     environment:
       - DATABASE_NAME=toca_core_test
       - APP_ENV=test
+    depends_on:
+      postgres:
+        condition: service_healthy
 
   toca-financial:
     environment:
       - DATABASE_NAME=toca_financial_test
       - APP_ENV=test
+    depends_on:
+      postgres:
+        condition: service_healthy
 
   toca-crm:
     environment:
       - DATABASE_NAME=toca_crm_test
       - APP_ENV=test
+    depends_on:
+      postgres:
+        condition: service_healthy
 
   toca-deal:
     environment:
       - DATABASE_NAME=toca_deal_test
       - APP_ENV=test
+    depends_on:
+      postgres:
+        condition: service_healthy
 
   toca-comm:
     environment:
       - DATABASE_NAME=toca_comm_test
       - APP_ENV=test
+    depends_on:
+      postgres:
+        condition: service_healthy
 
   toca-ops:
     environment:
       - DATABASE_NAME=toca_ops_test
       - APP_ENV=test
+    depends_on:
+      postgres:
+        condition: service_healthy
 
   toca-calendar:
     environment:
       - DATABASE_NAME=toca_calendar_test
       - APP_ENV=test
+    depends_on:
+      postgres:
+        condition: service_healthy
 
+  toca-portal:
+    depends_on:
+      postgres:
+        condition: service_healthy
 
+  toca-signature:
+    depends_on:
+      postgres:
+        condition: service_healthy

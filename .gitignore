@@ -213,7 +213,10 @@ test_login.go
 .codex/
 
 .supabase-home/
+.tools/
 supabase/*
 !supabase/README.md
+!supabase/config.toml
+!supabase/seed.sql
 !supabase/migrations/
 !supabase/migrations/*.sql

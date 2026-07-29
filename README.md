@@ -63,7 +63,8 @@ python3 -m venv .venv
 - 🩺 **[Diagnóstico Técnico Atual](./docs/ANALISE_DIAGNOSTICO.md)**
 - ✅ **[TODO Consolidado e Priorizado](./docs/TODO.md)**
 - 🏗️ **[Arquitetura do Sistema](./docs/architecture/system-overview.md)**
-- 💻 **[Guia de Desenvolvimento e Testes](./docs/development/testing.md)**
+- 💻 **[Build, testes e deploy](./docs/development/build-test-deploy.md)**
+- 🧪 **[Guia de Desenvolvimento e Testes](./docs/development/testing.md)**
 - 🚀 **[Guia de Deploy (Hostinger)](./docs/deployment/hostinger.md)**
 - 🏢 **[Visão de Produto e Domínio](./docs/product/plataforma-suite-imobiliarias.md)**
 
@@ -71,8 +72,9 @@ python3 -m venv .venv
 
 ### Pré-requisitos
 - [Docker](https://www.docker.com/) e Docker Compose
-- [Go 1.25+](https://golang.org/) (para desenvolvimento backend local)
-- [Node.js](https://nodejs.org/) 20+ e [pnpm](https://pnpm.io/) (para desenvolvimento frontend local)
+- [Go 1.25.2](https://golang.org/) (para desenvolvimento backend local)
+- [Node.js 24.18.0](https://nodejs.org/) e [pnpm 10.15.0](https://pnpm.io/) (para desenvolvimento frontend local)
+- [Supabase CLI 2.107.0](https://supabase.com/docs/guides/local-development/cli/getting-started) (Auth, Storage e Postgres locais)
 - `make` (opcional, recomendado)
 
 ### 1. Configuração Inicial
@@ -89,37 +91,41 @@ cp .env.example .env
 Você pode utilizar o `Makefile` para gerenciar o ambiente de forma simples:
 
 ```bash
-# Inicia todos os serviços (backend + bancos + infra) em background
-make run
+# Valida ferramentas e configuração antes de iniciar
+make doctor ENV=local
 
-# Acompanha os logs de todos os serviços
-make logs
+# Constrói e inicia a stack, aguardando os healthchecks
+make up ENV=local
 
-# Para todos os serviços
-make stop
+# Acompanha somente o gateway
+make logs ENV=local SERVICE=gateway
 
-# Remove os containers e volumes (Limpeza completa)
-make clean
+# Para os serviços sem remover os volumes
+make down ENV=local
 ```
 
 ## 🧠 Serviços de IA e documentos
 
 O Compose principal inclui `toca-mcp`, `toca-ai` e `toca-ocr`. O OCR é interno à rede Docker, é acessado sob demanda pelo serviço de IA e integra a cadeia de build/deploy de produção. Esses serviços exigem as variáveis descritas em `.env.example`.
 
-O caminho operacional de publicação é o pipeline direto da Hostinger, que sincroniza o código por `rsync`, constrói as 15 imagens na VPS e promove uma SHA somente depois de readiness e smoke público. Esse fluxo não aplica migrations: alterações de banco exigem uma etapa Supabase separada e verificada. Os workflows do GitHub Actions permanecem versionados, mas as execuções recentes terminam em `startup_failure` antes de iniciar os jobs; a causa ainda não foi confirmada. Consulte o [guia de deploy](./docs/deployment/hostinger.md).
+O caminho operacional de publicação é o pipeline direto da Hostinger. Ele
+sincroniza um snapshot Git write-once, constrói as imagens na VPS e só promove
+a SHA depois do gate de migrations, readiness e smoke público; falhas após a
+aplicação acionam o rollback da release pendente. Consulte o
+[guia de deploy](./docs/deployment/hostinger.md).
 
 ### 3. Rodando o Frontend (Toka)
 
 Para desenvolvimento frontend com Hot Module Replacement (HMR):
 
 ```bash
-cd toka
-pnpm install
-pnpm dev
+make frontend-install
+cd toka && pnpm dev
 ```
 O painel estará disponível em `http://localhost:5173`.
 
-> **Alternativa com Docker:** Você pode rodar o frontend no docker via `make run-frontend` (disponível em `http://localhost:3000`).
+> **Alternativa com Docker:** `make up ENV=local` também constrói e inicia o
+> frontend em `http://localhost:3000`.
 
 ## 🔌 APIs e Swagger
 
@@ -136,7 +142,7 @@ Cada microsserviço expõe sua própria documentação Swagger gerada automatica
 
 ## 📊 Ferramentas de Infraestrutura
 
-Serviços de apoio que sobem automaticamente com o `make run`:
+Serviços de apoio que sobem automaticamente com `make up ENV=local`:
 
 | Ferramenta | URL | Usuário / Senha Padrão | Descrição |
 |------------|-----|-------------------------|-----------|
