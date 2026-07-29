@@ -13,6 +13,7 @@ import {
  Edit2,
  Mail,
  User,
+ Loader2,
 } from "lucide-react";
 import { Lead, LeadStatus, resolvePropertyDisplay } from "../data";
 import type { Agent } from "../types/agent";
@@ -32,6 +33,7 @@ interface BoardViewProps {
  user?: any;
  canAssign?: boolean;
  onAssignLead: (leadId: string, agentId: string) => void;
+ movingLeadIds?: Set<string>;
 }
 
 const ItemTypes = {
@@ -54,7 +56,7 @@ const COLUMNS: { id: LeadStatus; label: string; color: string; border: string; b
  { id: "Perdido", label: "Perdido", color: "text-status-critical", bg: "bg-status-critical-soft", border: "border-status-critical/20" },
 ];
 
-export function BoardView({ leads, onMoveLead, agents, user, canAssign, onAssignLead }: BoardViewProps) {
+export function BoardView({ leads, onMoveLead, agents, user, canAssign, onAssignLead, movingLeadIds }: BoardViewProps) {
  const leadsByStatus = useMemo(() => {
   const grouped: Record<string, Lead[]> = {};
   for (const c of COLUMNS) grouped[c.id] = [];
@@ -84,16 +86,17 @@ export function BoardView({ leads, onMoveLead, agents, user, canAssign, onAssign
  <div className="flex gap-6 h-full overflow-x-auto pb-4 custom-scrollbar">
  {COLUMNS.map((col) => (
  <Column 
- key={col.id} 
- column={col} 
- leads={leadsByStatus[col.id] || []} 
- onDropCard={(id: string) => onMoveLead(id, col.id)}
- user={user}
- agentById={agentById}
- agents={agents}
- canAssign={canAssign}
- onAssignLead={onAssignLead}
- />
+      key={col.id} 
+      column={col} 
+      leads={leadsByStatus[col.id] || []} 
+      onDropCard={(id: string) => onMoveLead(id, col.id)}
+      user={user}
+      agentById={agentById}
+      agents={agents}
+      canAssign={canAssign}
+      onAssignLead={onAssignLead}
+      movingLeadIds={movingLeadIds}
+    />
  ))}
  </div>
  );
@@ -108,6 +111,7 @@ function Column({
  agents,
  canAssign,
  onAssignLead,
+ movingLeadIds,
 }: {
  column: typeof COLUMNS[0];
  leads: Lead[];
@@ -117,6 +121,7 @@ function Column({
  agents: Agent[];
  canAssign?: boolean;
  onAssignLead: (leadId: string, agentId: string) => void;
+ movingLeadIds?: Set<string>;
 }) {
  const { properties } = usePropertiesContext();
  const [{ isOver }, dropRef] = useDrop(() => ({
@@ -158,8 +163,8 @@ function Column({
  <ul role="list" className="flex-1 overflow-y-auto p-4 space-y-4">
  <AnimatePresence>
  {leads.map((lead: Lead) => (
- <Card key={lead.id} lead={lead} column={column} user={user} agentById={agentById} agents={agents} canAssign={canAssign} onAssignLead={onAssignLead} />
- ))}
+          <Card key={lead.id} lead={lead} column={column} user={user} agentById={agentById} agents={agents} canAssign={canAssign} onAssignLead={onAssignLead} isMoving={movingLeadIds?.has(lead.id)} />
+        ))}
  </AnimatePresence>
  </ul>
  </section>
@@ -174,6 +179,7 @@ function Card({
  agents,
  canAssign,
  onAssignLead,
+ isMoving,
 }: {
  lead: Lead;
  column: typeof COLUMNS[0];
@@ -182,6 +188,7 @@ function Card({
  agents: Agent[];
  canAssign?: boolean;
  onAssignLead: (leadId: string, agentId: string) => void;
+ isMoving?: boolean;
 }) {
  const navigate = useNavigate();
  const { properties } = usePropertiesContext();
@@ -209,10 +216,16 @@ function Card({
  exit={{ opacity: 0, scale: 0.95 }}
  ref={dragRef as unknown as React.Ref<HTMLLIElement>}
  aria-label={`Card do lead ${lead.name}, status ${column.label}`}
- className={`group bg-card p-4 rounded-xl border shadow-sm cursor-grab active:cursor-grabbing hover:shadow-md transition-shadow list-none
+ className={`group bg-card p-4 rounded-xl border shadow-sm cursor-grab active:cursor-grabbing hover:shadow-md transition-shadow list-none relative
  ${isDragging ? "opacity-40" : "opacity-100"}
+ ${isMoving ? "opacity-70 pointer-events-none" : ""}
  ${column.border}`}
  >
+ {isMoving && (
+   <div className="absolute inset-0 bg-card/60 rounded-xl flex items-center justify-center z-10">
+     <Loader2 className="w-5 h-5 text-primary animate-spin" />
+   </div>
+ )}
  <div 
  className="flex justify-between items-start mb-3 cursor-pointer"
  onClick={(e) => { e.stopPropagation(); navigate(`/leads/${lead.id}`); }}

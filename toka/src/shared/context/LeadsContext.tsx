@@ -26,6 +26,7 @@ type LeadsContextValue = {
   setIsRouletteEnabled: (enabled: boolean, options?: { assignUnassignedLeads?: boolean }) => Promise<void>;
   activeRouletteAgents: string[];
   setActiveRouletteAgents: React.Dispatch<React.SetStateAction<string[]>>;
+  movingLeadIds: Set<string>;
 };
 
 const LeadsContext = createContext<LeadsContextValue | null>(null);
@@ -106,6 +107,11 @@ export function LeadsProvider({
   const [leads, setLeads] = useState<Lead[]>([]);
   const [isRouletteEnabled, setIsRouletteEnabledState] = useState(true);
   const [isRouletteMutationPending, setIsRouletteMutationPending] = useState(false);
+
+  const movingLeadIdsRef = useRef<Set<string>>(new Set());
+  const [movingLeadIds, setMovingLeadIds] = useState<Set<string>>(new Set());
+  const leadsRef = useRef(leads);
+  leadsRef.current = leads;
   const [activeRouletteAgents, setActiveRouletteAgentsState] = useState<string[]>([]);
   const beginScopedRequest = useRequestScopeGuard(`${isAuthenticated}:${companyId ?? ""}`);
   const leadMutationGenerationRef = useRef<Map<string, number>>(new Map());
@@ -142,12 +148,28 @@ export function LeadsProvider({
 
   const fetchLeads = useCallback(async () => {
     const isCurrent = beginScopedRequest();
+
+    // Snapshot the moving IDs BEFORE the network request so the 300ms
+    // delayed clear in updateLeadStatus doesn't race with fetchQuery.
+    const movingIds = new Set(movingLeadIdsRef.current);
+
     const res = await queryClient.fetchQuery({
       queryKey: leadsListQueryKey({ limit: 1000, offset: 0 }, companyId),
       queryFn: () => fetchLeadsList({ limit: 1000, offset: 0 }),
       staleTime: 0,
     });
     const mapped = Array.isArray(res.data) ? res.data.map(mapApiLeadToLead) : [];
+
+    // Preserve optimistic state for leads currently being moved via drag-and-drop
+    if (movingIds.size > 0) {
+      const optimisticLeads = leadsRef.current;
+      for (let i = 0; i < mapped.length; i++) {
+        if (movingIds.has(mapped[i].id)) {
+          const optimistic = optimisticLeads.find((l) => l.id === mapped[i].id);
+          if (optimistic) mapped[i] = optimistic;
+        }
+      }
+    }
 
     if (canReadSharedContent) {
       try {
@@ -226,6 +248,13 @@ export function LeadsProvider({
   }, [beginScopedRequest]);
 
   const reconcileLeadData = useCallback(async () => {
+    // Skip full refetch while any lead is being moved via drag-and-drop.
+    // upsertLeadFromApi already updated state + cache with the server response.
+    if (movingLeadIdsRef.current.size > 0) {
+      // Still refresh roulette (it doesn't affect card positions)
+      if (canConfigureRoulette) fetchRouletteConfig().catch(() => {});
+      return;
+    }
     const requests: Promise<void>[] = [];
     if (canReadLeads || canReadSharedContent) requests.push(fetchLeads());
     if (canConfigureRoulette) requests.push(fetchRouletteConfig());
@@ -612,13 +641,39 @@ export function LeadsProvider({
       const isCurrent = beginScopedRequest();
       const generation = beginLeadMutation(id);
       const previousLead = leads.find((lead) => lead.id === id);
+
+      // Track this lead as moving — used by fetchLeads to preserve optimistic state
+      movingLeadIdsRef.current.add(id);
+      setMovingLeadIds((prev) => new Set(prev).add(id));
+
       setLeads((prev) => prev.map((lead) => (lead.id === id ? { ...lead, status } : lead)));
       try {
         const response = await leadService.updateStatus(id, (leadStatusToApiLeadStatus[status] || "NEW") as any);
-        if (!isCurrent() || !isLatestLeadMutation(id, generation)) return;
+        if (!isCurrent() || !isLatestLeadMutation(id, generation)) {
+          setMovingLeadIds((prev) => {
+            const next = new Set(prev);
+            next.delete(id);
+            return next;
+          });
+          setTimeout(() => {
+            movingLeadIdsRef.current.delete(id);
+          }, 300);
+          return;
+        }
         const updatedLead = unwrapApiData<ApiLead>(response);
         if (!updatedLead?.id) throw new Error("A API não retornou o lead atualizado.");
         upsertLeadFromApi(updatedLead);
+        // Success — remove from React state immediately (hides loading indicator)
+        setMovingLeadIds((prev) => {
+          const next = new Set(prev);
+          next.delete(id);
+          return next;
+        });
+        // Delay clearing the ref so the debounced fetchLeads (~80ms) can still
+        // see the moving ID and preserve the optimistic state, avoiding a snap-back.
+        setTimeout(() => {
+          movingLeadIdsRef.current.delete(id);
+        }, 300);
       } catch (err) {
         if (!isCurrent()) return;
         if (isLatestLeadMutation(id, generation)) {
@@ -629,6 +684,14 @@ export function LeadsProvider({
           );
           notifyApiError(err, { context: "Atualizar status do lead" });
         }
+        setMovingLeadIds((prev) => {
+          const next = new Set(prev);
+          next.delete(id);
+          return next;
+        });
+        setTimeout(() => {
+          movingLeadIdsRef.current.delete(id);
+        }, 300);
         throw err;
       }
     },
@@ -658,6 +721,7 @@ export function LeadsProvider({
       setIsRouletteEnabled,
       activeRouletteAgents,
       setActiveRouletteAgents,
+      movingLeadIds,
     }),
     [
       activeRouletteAgents,
@@ -667,6 +731,7 @@ export function LeadsProvider({
       isRouletteEnabled,
       isRouletteMutationPending,
       leads,
+      movingLeadIds,
       setActiveRouletteAgents,
       setIsRouletteEnabled,
       updateLead,

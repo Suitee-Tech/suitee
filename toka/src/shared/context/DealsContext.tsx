@@ -170,10 +170,9 @@ export function DealsProvider({
       const res = await dealService.updateStatus(id, dto);
       const deal = unwrapApiData<DealDTO>(res);
       upsertDeal(deal);
-      await invalidateDeal(id);
       return deal;
     },
-    [invalidateDeal, upsertDeal],
+    [upsertDeal],
   );
 
   const addProposal = useCallback(
