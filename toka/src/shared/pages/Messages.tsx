@@ -1698,7 +1698,7 @@ export function Messages() {
                   <Button
                     size="icon"
                     onClick={editingMessage ? handleEditMessage : handleSendMessage}
-                    disabled={!messageText.trim()}
+                    disabled={editingMessage ? !messageText.trim() : !messageText.trim() && attachments.length === 0}
                     loading={isSending}
                     className="shrink-0"
                   >
