@@ -5,6 +5,7 @@ import { dealQueryKey, dealsListQueryKey } from "../../../shared/deals/queries";
 import { useDealsContext } from "../../../shared/context/DealsContext";
 import { useAuth } from "../../../shared/context/AuthContext";
 import { useRequestScopeGuard } from "../../../shared/hooks/useRequestScopeGuard";
+import { blockInvalidationResource, unblockInvalidationResource } from "../../../lib/reactQuery";
 import type { DealDTO, DealStatus } from "../../../shared/services/deal.service";
 import type { DealStage } from "../../../shared/deals/types";
 import { moveDealErrorMessage } from "../utils/moveDealError";
@@ -41,6 +42,11 @@ export function EsteiraDealPipelineProvider({ children }: { children: ReactNode 
       const isCurrent = beginScopedRequest();
       const status = dealStatusMap[toStage];
       if (!status) return;
+
+      // Block QueryDataSync from invalidating deals queries while this
+      // optimistic drag-and-drop is in flight. The invalidation fires a
+      // refetch that races with the PATCH response and can return stale data.
+      blockInvalidationResource("deals");
 
       // Track this deal as moving
       movingDealIdsRef.current.add(id);
@@ -79,12 +85,15 @@ export function EsteiraDealPipelineProvider({ children }: { children: ReactNode 
           next.delete(id);
           return next;
         });
-        // Delay clearing the ref so any debounced refetch can still
-        // see the moving ID and preserve the optimistic state.
+        // Delay clearing the ref and unblocking invalidation so any
+        // debounced refetch can still be handled correctly.
         setTimeout(() => {
           movingDealIdsRef.current.delete(id);
+          unblockInvalidationResource("deals");
         }, 300);
       } catch (error: any) {
+        // Unblock immediately on error so subsequent operations work normally
+        unblockInvalidationResource("deals");
         if (!isCurrent()) return;
         console.error("Erro ao mover negócio:", error);
         if (prevDeal !== undefined) queryClient.setQueryData(detailKey, prevDeal);
