@@ -56,6 +56,8 @@ const RESOURCE_RULES: Array<{ pattern: RegExp; resources: string[] }> = [
   { pattern: /\b(companies?|company|empresas?)\b/i, resources: ["companies", "settings", "permissions"] },
   { pattern: /\b(settings?|preferences?|configuracoes?|preferencias?)\b/i, resources: ["settings"] },
   { pattern: /\b(users?|profiles?|usuarios?|perfil)\b/i, resources: ["users", "profile"] },
+  { pattern: /\b(channels?|channel|canais?|canal|messages?|messaging)\b/i, resources: ["messages"] },
+  { pattern: /\b(read|typing|mark.?read)\b/i, resources: ["messages"] },
 ];
 
 const DERIVED_QUERY_PATTERN = /\b(dashboard|metrics?|analytics|reports?|resumos?|summary)\b/i;
@@ -77,6 +79,7 @@ const CANONICAL_RESOURCES = new Set([
   "leads",
   "maintenance",
   "members",
+  "messages",
   "notifications",
   "partnerships",
   "payables",

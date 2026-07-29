@@ -94,9 +94,11 @@ export function Messages() {
       settingsService
         .listCompanyMembers(companyId)
         .then((members) => setCompanyMembers(members || []))
-        .catch(() => {});
+        .catch(() => { });
     }
-  }, [user?.current_company_id, user?.companies]);
+  }, [user?.current_company_id]);
+  // user?.companies é intencionalmente omitido das deps — é uma array instável
+  // eslint-disable-next-line react-hooks/exhaustive-deps
 
   const [channels, setChannels] = useState<Channel[]>([]);
   const [activeChannelId, setActiveChannelId] = useState<string | null>(null);
@@ -118,6 +120,7 @@ export function Messages() {
 
     if (user) map.set(user.id, { name: user.firstname || "Você", avatar: user.avatar_url });
     map.set("aaa000000000000000000001", { name: "Admin (Suporte)" });
+    map.set("system", { name: "Sistema" });
 
     agents.forEach((a) => map.set(a.id, { name: a.name, avatar: a.avatar }));
     leads.forEach((l) => map.set(l.id, { name: l.name, avatar: (l as any).avatar }));
@@ -248,8 +251,33 @@ export function Messages() {
 
   const [typingUsers, setTypingUsers] = useState<Record<string, { userId: string; senderName: string; timeoutId: NodeJS.Timeout }>>({});
 
+  const activeChannelIdRef = useRef(activeChannelId);
+  const resolveParticipantNameRef = useRef(resolveParticipantName);
+  const lastMarkReadRef = useRef<{ channelId: string; time: number }>({ channelId: "", time: 0 });
+
+  const throttledMarkRead = useCallback(
+    (channelId: string) => {
+      const now = Date.now();
+      if (lastMarkReadRef.current.channelId === channelId && now - lastMarkReadRef.current.time < 3000) return;
+      lastMarkReadRef.current = { channelId, time: now };
+      messageService.markRead(channelId).catch(() => { });
+    },
+    [],
+  );
+
+  useEffect(() => {
+    activeChannelIdRef.current = activeChannelId;
+  }, [activeChannelId]);
+
+  useEffect(() => {
+    resolveParticipantNameRef.current = resolveParticipantName;
+  }, [resolveParticipantName]);
+
   const handleWsEvent = useCallback(
     (event: any) => {
+      const currentChannelId = activeChannelIdRef.current;
+      const currentResolveName = resolveParticipantNameRef.current;
+
       if (event.type === "new_message") {
         const msg = event.payload as Message;
 
@@ -259,14 +287,14 @@ export function Messages() {
           if (chIndex >= 0) {
             newChannels[chIndex].last_message = msg;
             newChannels[chIndex].updated_at = msg.sent_at;
-            if (msg.channel_id !== activeChannelId && msg.sender_id !== userId) {
+            if (msg.channel_id !== currentChannelId && msg.sender_id !== userId) {
               newChannels[chIndex].unread_count = (newChannels[chIndex].unread_count || 0) + 1;
             }
           }
           return newChannels;
         });
 
-        if (msg.channel_id === activeChannelId) {
+        if (msg.channel_id === currentChannelId) {
           setMessages((prev) => {
             const filtered = prev.filter((m) => !(m.id.startsWith("temp-") && m.content === msg.content));
             if (!filtered.find((m) => m.id === msg.id)) {
@@ -276,7 +304,7 @@ export function Messages() {
           });
 
           if (msg.sender_id !== userId) {
-            messageService.markRead(activeChannelId).catch(() => {});
+            throttledMarkRead(currentChannelId);
           }
 
           setTypingUsers((prev) => {
@@ -290,7 +318,7 @@ export function Messages() {
         }
       } else if (event.type === "typing") {
         const { channel_id, user_id, sender_name } = event.payload;
-        if (channel_id === activeChannelId && user_id !== userId) {
+        if (channel_id === currentChannelId && user_id !== userId) {
           setTypingUsers((prev) => {
             if (prev[user_id]) {
               clearTimeout(prev[user_id].timeoutId);
@@ -305,13 +333,13 @@ export function Messages() {
 
             return {
               ...prev,
-              [user_id]: { userId: user_id, senderName: resolveParticipantName(user_id, sender_name), timeoutId },
+              [user_id]: { userId: user_id, senderName: currentResolveName(user_id, sender_name), timeoutId },
             };
           });
         }
       } else if (event.type === "reaction_added") {
         const { channel_id, message_id, emoji, user_id } = event.payload;
-        if (channel_id === activeChannelId) {
+        if (channel_id === currentChannelId) {
           setMessages((prev) =>
             prev.map((m) => {
               if (m.id === message_id) {
@@ -332,7 +360,7 @@ export function Messages() {
         }
       } else if (event.type === "reaction_removed") {
         const { channel_id, message_id, emoji, user_id } = event.payload;
-        if (channel_id === activeChannelId) {
+        if (channel_id === currentChannelId) {
           setMessages((prev) =>
             prev.map((m) => {
               if (m.id === message_id) {
@@ -360,18 +388,18 @@ export function Messages() {
         });
       } else if (event.type === "message_edited") {
         const { channel_id, message_id, content } = event.payload;
-        if (channel_id === activeChannelId) {
+        if (channel_id === currentChannelId) {
           setMessages((prev) => prev.map((m) => (m.id === message_id ? { ...m, content, is_edited: true } : m)));
         }
       } else if (event.type === "message_deleted") {
         const { channel_id, message_id } = event.payload;
-        if (channel_id === activeChannelId) {
+        if (channel_id === currentChannelId) {
           setMessages((prev) => prev.filter((m) => m.id !== message_id));
         }
       } else if (event.type === "channel_removed") {
         const { channel_id } = event.payload;
         setChannels((prev) => prev.filter((c) => c.id !== channel_id));
-        if (channel_id === activeChannelId) {
+        if (channel_id === currentChannelId) {
           setActiveChannelId(null);
           setMessages([]);
         }
@@ -402,7 +430,7 @@ export function Messages() {
         );
       }
     },
-    [activeChannelId, resolveParticipantName, userId],
+    [userId],
   );
 
   useWsSubscription("*", handleWsEvent);
@@ -485,7 +513,7 @@ export function Messages() {
       .then((loadedChannels) => {
         if (isMounted) {
           setIsLoading(false);
-          if (!activeChannelId && loadedChannels.length > 0) {
+          if (!activeChannelIdRef.current && loadedChannels.length > 0) {
             const firstActive = loadedChannels.find((c) => c.status !== "archived" && c.status !== "closed");
             if (firstActive) {
               setActiveChannelId(firstActive.id);
@@ -528,9 +556,9 @@ export function Messages() {
           }, 50);
         }
       })
-      .catch(() => {});
+      .catch(() => { });
 
-    messageService.markRead(activeChannelId).catch(() => {});
+    throttledMarkRead(activeChannelId);
 
     return () => {
       isMounted = false;
