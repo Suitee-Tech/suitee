@@ -8,6 +8,8 @@ import tailwindcss from '@tailwindcss/vite'
 import react from '@vitejs/plugin-react'
 import { ViteImageOptimizer } from 'vite-plugin-image-optimizer'
 
+const buildMinifier = process.env.BUILD_MINIFY === 'esbuild' ? 'esbuild' : 'terser'
+
 export default defineConfig({
   plugins: [
     react(),
@@ -61,7 +63,7 @@ export default defineConfig({
       },
     },
     // Sometimes build cache is corrupted
-    minify: 'terser',
+    minify: buildMinifier,
   },
   test: {
     globals: true,

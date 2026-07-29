@@ -69,7 +69,7 @@ func (h *PortalChargeHandler) ListMine(c *gin.Context) {
 
 	leadIDs, err := h.crossRepo.LeadIDsForAccount(c.Request.Context(), tenantID, accountID)
 	if err != nil {
-		response.InternalServerError(c, err.Error())
+		respondInternalError(c, err)
 		return
 	}
 	if len(leadIDs) == 0 {
@@ -95,7 +95,7 @@ func (h *PortalChargeHandler) ListMine(c *gin.Context) {
 
 	charges, total, err := h.chargeService.ListByLeadIDs(c.Request.Context(), tenantID, leadIDs, status, referenceMonth, limit, offset)
 	if err != nil {
-		response.InternalServerError(c, err.Error())
+		respondInternalError(c, err)
 		return
 	}
 
@@ -137,7 +137,7 @@ func (h *PortalChargeHandler) GetMine(c *gin.Context) {
 	}
 	leadIDs, err := h.crossRepo.LeadIDsForAccount(c.Request.Context(), tenantID, accountID)
 	if err != nil {
-		response.InternalServerError(c, err.Error())
+		respondInternalError(c, err)
 		return
 	}
 
@@ -190,7 +190,7 @@ func (h *PortalChargeHandler) resolveChargeForPortal(c *gin.Context) *charge.Cha
 	}
 	leadIDs, err := h.crossRepo.LeadIDsForAccount(ctx, tenantID, accountID)
 	if err != nil {
-		response.InternalServerError(c, err.Error())
+		respondInternalError(c, err)
 		return nil
 	}
 	if len(leadIDs) == 0 {
@@ -228,7 +228,7 @@ func (h *PortalChargeHandler) GetReceiptMine(c *gin.Context) {
 	}
 	pdf, err := service.RenderChargeReceiptPDF(service.ChargeReceiptContext{Charge: ch})
 	if err != nil {
-		response.InternalServerError(c, err.Error())
+		respondInternalError(c, err)
 		return
 	}
 	c.Header("Content-Disposition", "inline; filename=\"recibo-"+ch.ID+".pdf\"")

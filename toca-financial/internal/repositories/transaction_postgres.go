@@ -26,7 +26,9 @@ func (r *transactionPostgresRepository) Create(ctx context.Context, t *transacti
 	metadata, _ := json.Marshal(t)
 	if t.SourceEventID != "" {
 		query := `INSERT INTO financial.transactions (id, tenant_id, metadata) VALUES ($1, $2, $3)
-		          ON CONFLICT ON CONSTRAINT uq_finance_transactions_source_event_id DO NOTHING
+		          ON CONFLICT (tenant_id, ((metadata->>'source_event_id')))
+		          WHERE deleted_at IS NULL AND (metadata->>'source_event_id') IS NOT NULL
+		          DO NOTHING
 		          RETURNING created_at`
 		row := r.db.QueryRowContext(ctx, query, t.ID, t.TenantID, string(metadata))
 		if err := row.Scan(&t.CreatedAt); err != nil {

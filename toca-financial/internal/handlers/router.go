@@ -15,6 +15,7 @@ import (
 	"github.com/oginoino/toca/pkg/metrics"
 	pkgmw "github.com/oginoino/toca/pkg/middleware"
 	"github.com/oginoino/toca/pkg/storage"
+	"github.com/oginoino/toca/pkg/tracing"
 	"github.com/oginoino/toca/pkg/validation"
 	_ "github.com/oginoino/toca/toca-financial/docs"
 	repository "github.com/oginoino/toca/toca-financial/internal/repositories"
@@ -37,10 +38,16 @@ func SetupRouter(
 	_ = validation.InitGin()
 
 	r := gin.New()
+	// Global middleware must be registered before routes. Gin snapshots the
+	// handler chain when a route is created, so adding these in main after
+	// SetupRouter returned left all financial/fiscal routes without request
+	// IDs, tracing and the 60-second outer deadline.
+	r.Use(pkgmw.RequestID())
 	r.Use(gin.Recovery())
-	// Use standard Gin logger for now since we don't have a shared middleware package yet
 	r.Use(gin.Logger())
 	r.Use(metrics.GinMiddleware("toca-financial"))
+	r.Use(tracing.Middleware("toca-financial"))
+	r.Use(pkgmw.RequestTimeout(60 * time.Second))
 
 	r.GET("/metrics", metrics.Handler())
 

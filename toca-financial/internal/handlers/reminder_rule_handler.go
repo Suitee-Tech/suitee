@@ -83,7 +83,7 @@ func (h *ReminderRuleHandler) List(c *gin.Context) {
 	}
 	items, err := h.service.ListByTenant(ctx, tenantID)
 	if err != nil {
-		response.InternalServerError(c, err.Error())
+		respondInternalError(c, err)
 		return
 	}
 	response.Success(c, "Reminder rules retrieved", items)
@@ -149,7 +149,7 @@ func (h *ReminderRuleHandler) Delete(c *gin.Context) {
 		return
 	}
 	if err := h.service.Delete(ctx, tenantID, c.Param("id")); err != nil {
-		response.InternalServerError(c, err.Error())
+		respondInternalError(c, err)
 		return
 	}
 	response.Success(c, "Reminder rule deleted", nil)
@@ -167,7 +167,7 @@ func (h *ReminderRuleHandler) RunNow(c *gin.Context) {
 	}
 	res, err := h.service.EvaluateAndDispatch(ctx, tenantID, time.Now())
 	if err != nil {
-		response.InternalServerError(c, err.Error())
+		respondInternalError(c, err)
 		return
 	}
 	response.Success(c, "Régua avaliada", res)

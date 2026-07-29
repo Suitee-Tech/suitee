@@ -20,6 +20,14 @@ type fiscalRepoStub struct {
 	savedDimob   *fiscal.DimobReport
 	updatedDimob *fiscal.DimobReport
 
+	createdNfse        *fiscal.Nfse
+	savedNfse          *fiscal.Nfse
+	listNfseStatus     string
+	listNfseMonth      string
+	reportByID         *fiscal.ReportHistory
+	reportLookupTenant string
+	reportLookupID     string
+
 	existingInformes []*fiscal.Informe
 	createdInformes  []*fiscal.Informe
 	updatedInformes  []*fiscal.Informe
@@ -46,9 +54,17 @@ func (f *fiscalRepoStub) SaveDimob(ctx context.Context, d *fiscal.DimobReport) e
 	f.savedDimob = d
 	return nil
 }
-func (f *fiscalRepoStub) CreateNfse(ctx context.Context, n *fiscal.Nfse) error { return nil }
-func (f *fiscalRepoStub) SaveNfse(ctx context.Context, n *fiscal.Nfse) error   { return nil }
+func (f *fiscalRepoStub) CreateNfse(ctx context.Context, n *fiscal.Nfse) error {
+	f.createdNfse = n
+	return nil
+}
+func (f *fiscalRepoStub) SaveNfse(ctx context.Context, n *fiscal.Nfse) error {
+	f.savedNfse = n
+	return nil
+}
 func (f *fiscalRepoStub) ListNfse(ctx context.Context, tenantID, status, referenceMonth string, limit, offset int64) ([]*fiscal.Nfse, int64, error) {
+	f.listNfseStatus = status
+	f.listNfseMonth = referenceMonth
 	return nil, 0, nil
 }
 func (f *fiscalRepoStub) CreateInforme(ctx context.Context, i *fiscal.Informe) error {
@@ -84,8 +100,10 @@ func (f *fiscalRepoStub) SaveReport(ctx context.Context, h *fiscal.ReportHistory
 func (f *fiscalRepoStub) ListReportHistory(ctx context.Context, tenantID string, limit, offset int64) ([]*fiscal.ReportHistory, int64, error) {
 	return nil, 0, nil
 }
-func (f *fiscalRepoStub) GetReportByID(ctx context.Context, id string) (*fiscal.ReportHistory, error) {
-	return nil, nil
+func (f *fiscalRepoStub) GetReportByID(ctx context.Context, tenantID, id string) (*fiscal.ReportHistory, error) {
+	f.reportLookupTenant = tenantID
+	f.reportLookupID = id
+	return f.reportByID, nil
 }
 func (f *fiscalRepoStub) CountChargesByYear(ctx context.Context, tenantID string, year int, t string) (int, float64, error) {
 	return 0, 0, nil
@@ -117,6 +135,70 @@ func newDimobReportWithDeclarante(year int) *fiscal.DimobReport {
 	r.DeclaranteNome = "Imobiliária Modelo Ltda"
 	r.Status = fiscal.DimobStatusReady
 	return r
+}
+
+func TestIssueNfse_PersistsNewDocumentViaCreate(t *testing.T) {
+	repo := &fiscalRepoStub{}
+	svc := NewFiscalService(repo)
+
+	got, err := svc.IssueNfse(
+		context.Background(),
+		"tenant-1",
+		"2026-07",
+		"recipient-1",
+		1250.50,
+		"Intermediação imobiliária",
+	)
+	if err != nil {
+		t.Fatalf("IssueNfse: %v", err)
+	}
+	if repo.createdNfse == nil {
+		t.Fatal("new NFS-e must be persisted with CreateNfse")
+	}
+	if repo.savedNfse != nil {
+		t.Fatal("new NFS-e must not use the update-only SaveNfse path")
+	}
+	if got != repo.createdNfse {
+		t.Fatal("service must return the persisted NFS-e instance")
+	}
+	if got.Status != fiscal.NfseStatusIssued {
+		t.Fatalf("status = %q, want %q", got.Status, fiscal.NfseStatusIssued)
+	}
+}
+
+func TestListNfse_MapsStatusAndReferenceMonthToRepository(t *testing.T) {
+	repo := &fiscalRepoStub{}
+	svc := NewFiscalService(repo)
+
+	if _, _, err := svc.ListNfse(context.Background(), "tenant-1", "2026-07", "ISSUED", 20, 0); err != nil {
+		t.Fatalf("ListNfse: %v", err)
+	}
+	if repo.listNfseStatus != "ISSUED" {
+		t.Fatalf("repository status = %q, want ISSUED", repo.listNfseStatus)
+	}
+	if repo.listNfseMonth != "2026-07" {
+		t.Fatalf("repository reference month = %q, want 2026-07", repo.listNfseMonth)
+	}
+}
+
+func TestGetReportByID_PropagatesTenantScope(t *testing.T) {
+	report := fiscal.NewReportHistory("tenant-1", "DIMOB", "DIMOB 2025", "")
+	repo := &fiscalRepoStub{reportByID: report}
+	svc := NewFiscalService(repo)
+
+	got, err := svc.GetReportByID(context.Background(), "tenant-1", report.ID)
+	if err != nil {
+		t.Fatalf("GetReportByID: %v", err)
+	}
+	if got != report {
+		t.Fatal("service must return the repository report")
+	}
+	if repo.reportLookupTenant != "tenant-1" {
+		t.Fatalf("repository tenant = %q, want tenant-1", repo.reportLookupTenant)
+	}
+	if repo.reportLookupID != report.ID {
+		t.Fatalf("repository report id = %q, want %q", repo.reportLookupID, report.ID)
+	}
 }
 
 func TestBuildDimobFile_Success(t *testing.T) {

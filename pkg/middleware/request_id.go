@@ -35,6 +35,10 @@ func RequestID() gin.HandlerFunc {
 
 		c.Set("request_id", id)
 		c.Header(RequestIDHeader, id)
+		// Keep the correlation id on the request itself as it crosses reverse
+		// proxies. Storing it only in context made the gateway response
+		// traceable, but downstream services received no X-Request-ID.
+		c.Request.Header.Set(RequestIDHeader, id)
 
 		ctx := pkgctx.WithRequestID(c.Request.Context(), id)
 		c.Request = c.Request.WithContext(ctx)
