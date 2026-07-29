@@ -28,6 +28,15 @@ export function isInvalidationResourceBlocked(resource: string) {
   return invalidationResourceLocks.has(resource);
 }
 
+export function shouldRetryQuery(failureCount: number, error: unknown) {
+  if (failureCount >= 1) return false;
+  const status = (error as { response?: { status?: number } } | undefined)?.response?.status;
+  if (status === 401 || status === 403 || status === 404 || status === 503 || status === 504) {
+    return false;
+  }
+  return status == null || status === 429 || status >= 500;
+}
+
 function QueryDataSync({ client }: { client: QueryClient }) {
   useEffect(() => {
     let timer: number | null = null;
@@ -78,7 +87,7 @@ export function ReactQueryProvider({ children }: PropsWithChildren) {
           queries: {
             staleTime: 30_000,
             gcTime: 10 * 60_000,
-            retry: 1,
+            retry: shouldRetryQuery,
             refetchOnWindowFocus: true,
             refetchOnReconnect: "always",
           },

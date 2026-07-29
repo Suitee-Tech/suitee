@@ -115,13 +115,13 @@ func (h *TransactionHandler) Create(c *gin.Context) {
 		)
 		created, err := h.service.CreateFromRequest(c.Request.Context(), sourceEventID, t)
 		if err != nil {
-			response.InternalServerError(c, err.Error())
+			respondInternalError(c, err)
 			return
 		}
 		t = created
 	} else {
 		if err := h.service.Create(c.Request.Context(), t); err != nil {
-			response.InternalServerError(c, err.Error())
+			respondInternalError(c, err)
 			return
 		}
 	}
@@ -201,7 +201,7 @@ func (h *TransactionHandler) Update(c *gin.Context) {
 	existing.UtilityDeductions = req.UtilityDeductions
 
 	if err := h.service.Update(c.Request.Context(), existing); err != nil {
-		response.InternalServerError(c, err.Error())
+		respondInternalError(c, err)
 		return
 	}
 
@@ -230,7 +230,7 @@ func (h *TransactionHandler) Settle(c *gin.Context) {
 
 	t, err := h.service.Settle(c.Request.Context(), id, tenantID, req.PaymentDate, req.PaymentMethod)
 	if err != nil {
-		response.InternalServerError(c, err.Error())
+		respondInternalError(c, err)
 		return
 	}
 
@@ -246,7 +246,7 @@ func (h *TransactionHandler) Delete(c *gin.Context) {
 	}
 
 	if err := h.service.Delete(c.Request.Context(), id, tenantID); err != nil {
-		response.InternalServerError(c, err.Error())
+		respondInternalError(c, err)
 		return
 	}
 
@@ -342,7 +342,7 @@ func (h *TransactionHandler) List(c *gin.Context) {
 			response.GatewayTimeout(c, "request timeout while listing transactions")
 			return
 		}
-		response.InternalServerError(c, err.Error())
+		respondInternalError(c, err)
 		return
 	}
 

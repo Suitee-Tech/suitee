@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"testing"
+
+	"github.com/oginoino/toca/pkg/database"
 )
 
 // TestRunWithLock_NoDB_BypassesLock cobre o modo legacy (single-instance):
@@ -28,6 +30,28 @@ func TestRunWithLock_NoDB_BypassesLock(t *testing.T) {
 	}
 	if res == nil || res.ChargesMarkedOverdue != 3 {
 		t.Errorf("result not propagated correctly: %+v", res)
+	}
+}
+
+// An uninitialised database wrapper must use the safe single-instance path.
+// Exact one-slot capacity is covered by pkg/database's pool tests.
+func TestRunWithLock_UninitializedDBBypassesLock(t *testing.T) {
+	svc := &DelinquencyService{db: &database.PostgresDB{}}
+	fnCalled := false
+
+	res, err, ran := svc.runWithLock(context.Background(), "single-connection", func(context.Context) (*ProcessResult, error) {
+		fnCalled = true
+		return &ProcessResult{ChargesMarkedOverdue: 1}, nil
+	})
+
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if !ran || !fnCalled {
+		t.Fatal("protected function must run when advisory locking is unsafe")
+	}
+	if res == nil || res.ChargesMarkedOverdue != 1 {
+		t.Fatalf("unexpected result: %+v", res)
 	}
 }
 

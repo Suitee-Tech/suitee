@@ -199,8 +199,14 @@ const delinquencyLockKey = "toca-financial.delinquency.tick"
 // Ao terminar, libera para o próximo tick (que pode ser deste pod ou
 // outro — quem chegar primeiro processa).
 func (s *DelinquencyService) runWithLock(ctx context.Context, label string, fn func(context.Context) (*ProcessResult, error)) (*ProcessResult, error, bool) {
-	if s.db == nil {
-		// Single-instance mode (dev/test): pula o lock.
+	if s.db == nil || !s.db.CanHoldSessionLockDuringWork() {
+		// Single-instance / one-connection mode: a session advisory lock would
+		// reserve the only pool slot and ProcessOverdueCharges would wait on
+		// itself forever. Run without the distributed lock; deployments with
+		// multiple replicas must configure DATABASE_MAX_POOL_SIZE >= 2.
+		if s.db != nil {
+			log.Printf("[Delinquency Engine] %s: advisory lock bypassed — database pool has fewer than 2 connections", label)
+		}
 		res, err := fn(ctx)
 		return res, err, true
 	}

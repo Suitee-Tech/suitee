@@ -319,7 +319,7 @@ services:
       rabbitmq:
         condition: service_healthy
     healthcheck:
-      test: [ "CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:8083/health" ]
+      test: [ "CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:8083/ready" ]
       interval: 10s
       timeout: 5s
       retries: 3
@@ -791,6 +791,9 @@ services:
         - VITE_API_URL=/api/v1
         - VITE_IMGPROXY_URL=${VITE_IMGPROXY_URL:-}
         - VITE_MULTI_PARTY_UI=${VITE_MULTI_PARTY_UI:-true}
+        # esbuild uses substantially less memory than terser inside the local
+        # Docker Desktop BuildKit while preserving production semantics.
+        - BUILD_MINIFY=esbuild
     container_name: toca-frontend
     environment:
       - VITE_SUPABASE_URL=${SUPABASE_PUBLIC_URL:-http://localhost:54321}

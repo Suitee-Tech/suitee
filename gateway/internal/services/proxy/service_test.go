@@ -5,11 +5,99 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/gin-gonic/gin"
 )
+
+func TestReverseProxyErrorHandler_ClassifiesFailures(t *testing.T) {
+	target, err := url.Parse("http://toca-financial:8083")
+	if err != nil {
+		t.Fatalf("parse target URL: %v", err)
+	}
+	handler := reverseProxyErrorHandler(target)
+
+	tests := []struct {
+		name       string
+		requestCtx context.Context
+		err        error
+		wantStatus int
+	}{
+		{
+			name:       "deadline exceeded",
+			requestCtx: context.Background(),
+			err:        context.DeadlineExceeded,
+			wantStatus: http.StatusGatewayTimeout,
+		},
+		{
+			name:       "transport timeout",
+			requestCtx: context.Background(),
+			err:        proxyTimeoutError{},
+			wantStatus: http.StatusGatewayTimeout,
+		},
+		{
+			name:       "connection failure",
+			requestCtx: context.Background(),
+			err:        fmt.Errorf("dial tcp: connection refused"),
+			wantStatus: http.StatusBadGateway,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodGet, "/api/v1/transactions", nil).WithContext(tt.requestCtx)
+			writer := newResponseWriteTracker()
+
+			handler(writer, req, tt.err)
+
+			if writer.status != tt.wantStatus {
+				t.Fatalf("status: want %d, got %d", tt.wantStatus, writer.status)
+			}
+			if got := writer.Header().Get("Content-Type"); got != "application/json; charset=utf-8" {
+				t.Fatalf("content type: %q", got)
+			}
+			if body := writer.body.String(); !strings.Contains(body, fmt.Sprintf(`"statusCode":%d`, tt.wantStatus)) {
+				t.Fatalf("body does not contain status %d: %q", tt.wantStatus, body)
+			}
+		})
+	}
+}
+
+func TestReverseProxyErrorHandler_RequestDeadlineReturnsGatewayTimeout(t *testing.T) {
+	target, _ := url.Parse("http://toca-financial:8083")
+	handler := reverseProxyErrorHandler(target)
+	ctx, cancel := context.WithDeadline(context.Background(), time.Now().Add(-time.Second))
+	defer cancel()
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/charges", nil).WithContext(ctx)
+	writer := newResponseWriteTracker()
+	handler(writer, req, fmt.Errorf("upstream stopped"))
+
+	if writer.status != http.StatusGatewayTimeout {
+		t.Fatalf("status: want %d, got %d", http.StatusGatewayTimeout, writer.status)
+	}
+}
+
+func TestReverseProxyErrorHandler_ClientCancellationWritesNothing(t *testing.T) {
+	target, _ := url.Parse("http://toca-financial:8083")
+	handler := reverseProxyErrorHandler(target)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/commissions", nil).WithContext(ctx)
+	writer := newResponseWriteTracker()
+	handler(writer, req, context.Canceled)
+
+	if writer.status != 0 {
+		t.Fatalf("canceled request wrote status %d", writer.status)
+	}
+	if writer.body.Len() != 0 {
+		t.Fatalf("canceled request wrote body %q", writer.body.String())
+	}
+}
 
 func TestStreamingReverseProxy_TruncatedUpstreamDoesNotPanic(t *testing.T) {
 	gin.SetMode(gin.TestMode)
@@ -81,4 +169,35 @@ type closeNotifyRecorder struct {
 // so the direct ServeHTTP fixture needs to provide it just like net/http does.
 func (r *closeNotifyRecorder) CloseNotify() <-chan bool {
 	return r.closed
+}
+
+type proxyTimeoutError struct{}
+
+func (proxyTimeoutError) Error() string   { return "upstream timeout" }
+func (proxyTimeoutError) Timeout() bool   { return true }
+func (proxyTimeoutError) Temporary() bool { return true }
+
+type responseWriteTracker struct {
+	header http.Header
+	status int
+	body   strings.Builder
+}
+
+func newResponseWriteTracker() *responseWriteTracker {
+	return &responseWriteTracker{header: make(http.Header)}
+}
+
+func (w *responseWriteTracker) Header() http.Header {
+	return w.header
+}
+
+func (w *responseWriteTracker) WriteHeader(statusCode int) {
+	w.status = statusCode
+}
+
+func (w *responseWriteTracker) Write(p []byte) (int, error) {
+	if w.status == 0 {
+		w.status = http.StatusOK
+	}
+	return w.body.Write(p)
 }

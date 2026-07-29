@@ -53,7 +53,7 @@ func (h *FinancialReportHandler) Summary(c *gin.Context) {
 	}
 	summary, err := h.service.Summary(c.Request.Context(), tenantID, from, to)
 	if err != nil {
-		response.InternalServerError(c, err.Error())
+		respondInternalError(c, err)
 		return
 	}
 	response.Success(c, "Financial report retrieved", summary)
@@ -96,7 +96,7 @@ func (h *FinancialReportHandler) DRE(c *gin.Context) {
 	}
 	out, err := h.service.DRE(c.Request.Context(), tenantID, from, to)
 	if err != nil {
-		response.InternalServerError(c, err.Error())
+		respondInternalError(c, err)
 		return
 	}
 	response.Success(c, "DRE retrieved successfully", out)
@@ -132,7 +132,7 @@ func (h *FinancialReportHandler) CashFlow(c *gin.Context) {
 	}
 	out, err := h.service.CashFlow(c.Request.Context(), tenantID, from, to, gran)
 	if err != nil {
-		response.InternalServerError(c, err.Error())
+		respondInternalError(c, err)
 		return
 	}
 	response.Success(c, "Cashflow retrieved successfully", out)
@@ -153,7 +153,7 @@ func (h *FinancialReportHandler) KPIs(c *gin.Context) {
 	}
 	out, err := h.service.Kpis(c.Request.Context(), tenantID)
 	if err != nil {
-		response.InternalServerError(c, err.Error())
+		respondInternalError(c, err)
 		return
 	}
 	response.Success(c, "KPIs retrieved successfully", out)

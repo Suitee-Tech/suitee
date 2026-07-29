@@ -75,7 +75,7 @@ func (h *CommissionHandler) Create(c *gin.Context) {
 		comm, err = h.service.Create(c.Request.Context(), req.DealID, req.BrokerID, req.Amount, tenantID)
 	}
 	if err != nil {
-		response.InternalServerError(c, err.Error())
+		respondInternalError(c, err)
 		return
 	}
 
@@ -146,7 +146,7 @@ func (h *CommissionHandler) CreateBatch(c *gin.Context) {
 			comm, err = h.service.CreateWithRole(c.Request.Context(), req.DealID, sp.BrokerID, req.ContractID, sp.Role, sp.Percentage, sp.Amount, tenantID)
 		}
 		if err != nil {
-			response.InternalServerError(c, err.Error())
+			respondInternalError(c, err)
 			return
 		}
 		out = append(out, comm)
@@ -180,7 +180,7 @@ func (h *CommissionHandler) List(c *gin.Context) {
 
 	commissions, total, err := h.service.List(c.Request.Context(), tenantID, limit, offset)
 	if err != nil {
-		response.InternalServerError(c, err.Error())
+		respondInternalError(c, err)
 		return
 	}
 
@@ -230,7 +230,7 @@ func (h *CommissionHandler) ListByDeal(c *gin.Context) {
 	}
 	out, err := h.service.ListByDeal(c.Request.Context(), tenantID, c.Param("dealId"))
 	if err != nil {
-		response.InternalServerError(c, err.Error())
+		respondInternalError(c, err)
 		return
 	}
 	response.Success(c, "Commissions retrieved successfully", out)
@@ -256,7 +256,7 @@ func (h *CommissionHandler) ListByBroker(c *gin.Context) {
 	offset, _ := strconv.ParseInt(c.DefaultQuery("offset", "0"), 10, 64)
 	out, total, err := h.service.ListByBroker(c.Request.Context(), tenantID, c.Param("brokerId"), limit, offset)
 	if err != nil {
-		response.InternalServerError(c, err.Error())
+		respondInternalError(c, err)
 		return
 	}
 	page := int((offset / limit) + 1)
