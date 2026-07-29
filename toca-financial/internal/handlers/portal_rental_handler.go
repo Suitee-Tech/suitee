@@ -55,7 +55,7 @@ func (h *PortalRentalHandler) ListMine(c *gin.Context) {
 
 	leadIDs, err := h.crossRepo.LeadIDsForAccount(c.Request.Context(), tenantID, accountID)
 	if err != nil {
-		response.InternalServerError(c, err.Error())
+		respondInternalError(c, err)
 		return
 	}
 	if len(leadIDs) == 0 {
@@ -65,7 +65,7 @@ func (h *PortalRentalHandler) ListMine(c *gin.Context) {
 
 	rentals, err := h.rentalService.ListForLeadIDs(c.Request.Context(), tenantID, leadIDs)
 	if err != nil {
-		response.InternalServerError(c, err.Error())
+		respondInternalError(c, err)
 		return
 	}
 

@@ -9,8 +9,6 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/oginoino/toca/pkg/tracing"
-
 	"github.com/oginoino/toca/pkg/audit"
 	"github.com/oginoino/toca/pkg/clients"
 	"github.com/oginoino/toca/pkg/config"
@@ -18,7 +16,7 @@ import (
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/health"
 	"github.com/oginoino/toca/pkg/logger"
-	pkgmw "github.com/oginoino/toca/pkg/middleware"
+	"github.com/oginoino/toca/pkg/tracing"
 	"github.com/oginoino/toca/toca-financial/internal/handlers"
 	repository "github.com/oginoino/toca/toca-financial/internal/repositories"
 	service "github.com/oginoino/toca/toca-financial/internal/services"
@@ -296,9 +294,6 @@ func main() {
 
 	// Setup Router
 	r := handlers.SetupRouter(cfg, pgDB, eventBus, delinquencyService)
-	r.Use(pkgmw.RequestID())
-	r.Use(tracing.Middleware("toca-financial"))
-	r.Use(pkgmw.RequestTimeout(60 * time.Second))
 	if rb != nil {
 		events.RegisterDLQAdminRoutes(r, rb)
 	}

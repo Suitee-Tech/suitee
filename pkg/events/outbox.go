@@ -246,6 +246,15 @@ func (b *RabbitMQEventBus) drainOutboxOncePG() {
 		}
 		pending = append(pending, doc)
 	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		log.Printf("Outbox: row iteration failed: %v", err)
+		return
+	}
+	// Release the query connection before executing updates or gauge queries.
+	// With DATABASE_MAX_POOL_SIZE=1, leaving rows open across the loop below
+	// makes the drainer wait on its own connection.
+	rows.Close()
 
 	for _, doc := range pending {
 		err := b.publishRaw(ctx, doc.Event, doc.Payload, doc.TenantID, doc.ID)

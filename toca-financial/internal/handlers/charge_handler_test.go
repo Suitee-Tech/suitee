@@ -17,7 +17,11 @@ import (
 
 // A simple mock repo for integration tests
 type mockChargeRepo struct {
-	charges map[string]*charge.Charge
+	charges          map[string]*charge.Charge
+	overdueCharges   []*charge.Charge
+	overdueTenantID  string
+	listCalls        int
+	listOverdueCalls int
 }
 
 func (m *mockChargeRepo) Create(ctx context.Context, c *charge.Charge) error {
@@ -47,6 +51,7 @@ func (m *mockChargeRepo) Update(ctx context.Context, c *charge.Charge) error {
 	return nil
 }
 func (m *mockChargeRepo) List(ctx context.Context, tenantID, contractID, status, referenceMonth string, limit, offset int64) ([]*charge.Charge, int64, error) {
+	m.listCalls++
 	return nil, 0, nil
 }
 func (m *mockChargeRepo) ListByPartyIDs(ctx context.Context, tenantID string, partyIDs []string, status, referenceMonth string, limit, offset int64) ([]*charge.Charge, int64, error) {
@@ -59,7 +64,9 @@ func (m *mockChargeRepo) Search(ctx context.Context, tenantID string, filter cha
 	return nil, 0, nil
 }
 func (m *mockChargeRepo) ListOverdue(ctx context.Context, tenantID string) ([]*charge.Charge, error) {
-	return nil, nil
+	m.listOverdueCalls++
+	m.overdueTenantID = tenantID
+	return m.overdueCharges, nil
 }
 func (m *mockChargeRepo) BulkUpdateStatus(ctx context.Context, tenantID string, ids []string, status charge.Status) error {
 	return nil
@@ -105,6 +112,85 @@ func setupCancelRouter(repo *mockChargeRepo) *gin.Engine {
 	})
 	r.POST("/charges/:id/cancel", handler.CancelCharge)
 	return r
+}
+
+func TestChargeHandler_ListOverdue_UsesRepositoryOverdueSemantics(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	pastDue, err := charge.New(
+		"contract-past-due",
+		"tenant-party",
+		"owner",
+		"property",
+		"tenant-123",
+		charge.TypeRent,
+		"Aluguel vencido ainda pendente",
+		"2026-06",
+		1000,
+		time.Now().Add(-48*time.Hour),
+	)
+	if err != nil {
+		t.Fatalf("create pending past-due charge: %v", err)
+	}
+	alreadyOverdue, err := charge.New(
+		"contract-overdue",
+		"tenant-party",
+		"owner",
+		"property",
+		"tenant-123",
+		charge.TypeRent,
+		"Aluguel marcado como vencido",
+		"2026-05",
+		900,
+		time.Now().Add(-72*time.Hour),
+	)
+	if err != nil {
+		t.Fatalf("create overdue charge: %v", err)
+	}
+	alreadyOverdue.Status = charge.StatusOverdue
+
+	repo := &mockChargeRepo{
+		charges:        make(map[string]*charge.Charge),
+		overdueCharges: []*charge.Charge{alreadyOverdue, pastDue},
+	}
+	handler := NewChargeHandler(service.NewChargeService(repo, nil))
+	r := gin.New()
+	r.Use(func(c *gin.Context) {
+		ctx := pkgcontext.WithTenantID(c.Request.Context(), "tenant-123")
+		c.Request = c.Request.WithContext(ctx)
+		c.Next()
+	})
+	r.GET("/charges/overdue", handler.ListOverdue)
+
+	req := httptest.NewRequest(http.MethodGet, "/charges/overdue", nil)
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d. Body: %s", w.Code, w.Body.String())
+	}
+	if repo.listOverdueCalls != 1 {
+		t.Fatalf("expected ListOverdue to be called once, got %d", repo.listOverdueCalls)
+	}
+	if repo.listCalls != 0 {
+		t.Fatalf("generic List must not define overdue semantics, got %d calls", repo.listCalls)
+	}
+	if repo.overdueTenantID != "tenant-123" {
+		t.Fatalf("expected tenant-123, got %q", repo.overdueTenantID)
+	}
+
+	var body struct {
+		Data []charge.Charge `json:"data"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	if len(body.Data) != 2 {
+		t.Fatalf("expected both repository-defined overdue charges, got %d", len(body.Data))
+	}
+	if body.Data[0].ID != alreadyOverdue.ID || body.Data[1].ID != pastDue.ID {
+		t.Fatalf("handler changed repository ordering: got %q, %q", body.Data[0].ID, body.Data[1].ID)
+	}
 }
 
 func TestChargeHandler_Cancel_Success_Pending(t *testing.T) {

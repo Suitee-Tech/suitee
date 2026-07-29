@@ -2,9 +2,9 @@ package handlers
 
 import (
 	"net/http"
+	"sort"
 	"strconv"
 	"strings"
-	"sort"
 
 	"github.com/gin-gonic/gin"
 	"github.com/oginoino/toca/pkg/context"
@@ -58,7 +58,7 @@ func (h *PayoutOrderHandler) List(c *gin.Context) {
 	}
 	items, total, err := h.service.List(ctx, tenantID, filter)
 	if err != nil {
-		response.InternalServerError(c, err.Error())
+		respondInternalError(c, err)
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{
@@ -78,7 +78,7 @@ func (h *PayoutOrderHandler) GetByID(c *gin.Context) {
 	}
 	order, err := h.service.GetByID(ctx, tenantID, c.Param("id"))
 	if err != nil {
-		response.InternalServerError(c, err.Error())
+		respondInternalError(c, err)
 		return
 	}
 	if order == nil {

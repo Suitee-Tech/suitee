@@ -81,7 +81,7 @@ func (h *PortalTransferHandler) resolveOwnerScope(c *gin.Context) (tenantID, acc
 	}
 	leadIDs, err = h.crossRepo.LeadIDsForAccount(c.Request.Context(), tenantID, accountID)
 	if err != nil {
-		response.InternalServerError(c, err.Error())
+		respondInternalError(c, err)
 		return "", "", nil, false
 	}
 	return tenantID, accountID, leadIDs, true
@@ -144,7 +144,7 @@ func (h *PortalTransferHandler) ListMine(c *gin.Context) {
 
 	transfers, total, err := h.transferService.ListByOwnerLeadIDs(c.Request.Context(), tenantID, leadIDs, filter)
 	if err != nil {
-		response.InternalServerError(c, err.Error())
+		respondInternalError(c, err)
 		return
 	}
 
@@ -239,7 +239,7 @@ func (h *PortalTransferHandler) ReceiptMine(c *gin.Context) {
 
 	pdf, err := service.RenderTransferReceiptPDF(rctx)
 	if err != nil {
-		response.InternalServerError(c, err.Error())
+		respondInternalError(c, err)
 		return
 	}
 

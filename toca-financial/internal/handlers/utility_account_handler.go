@@ -97,7 +97,7 @@ func (h *UtilityAccountHandler) List(c *gin.Context) {
 	}
 	items, err := h.service.ListByContract(ctx, tenantID, contractID)
 	if err != nil {
-		response.InternalServerError(c, err.Error())
+		respondInternalError(c, err)
 		return
 	}
 	response.Success(c, "Utility accounts retrieved", items)
@@ -171,7 +171,7 @@ func (h *UtilityAccountHandler) Delete(c *gin.Context) {
 		return
 	}
 	if err := h.service.Delete(ctx, tenantID, c.Param("id")); err != nil {
-		response.InternalServerError(c, err.Error())
+		respondInternalError(c, err)
 		return
 	}
 	response.Success(c, "Utility account deleted", nil)

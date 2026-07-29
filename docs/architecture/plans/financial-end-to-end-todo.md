@@ -31,6 +31,12 @@ administração de locação, parcerias, royalties, descontos e liquidações.
 | FIN-10 | P1 | Modelar responsabilidade da imobiliária em contas de consumo | Concluído |
 | FIN-11 | P1 | Impedir cobranças e repasses líquidos negativos | Concluído |
 | FIN-12 | P1 | Cobrir colisões entre eventos e reconciliação com testes | Concluído |
+| FIN-13 | P0 | Evitar autodeadlock do advisory lock com pool de uma conexão | Concluído |
+| FIN-14 | P0 | Padronizar timeout como 504, propagar request ID e usar readiness real | Concluído |
+| FIN-15 | P0 | Criar schema fiscal ausente e corrigir persistência de NFS-e/DIMOB | Concluído |
+| FIN-16 | P1 | Listar vencidos por data incluindo pendentes e parcialmente pagos | Concluído |
+| FIN-17 | P1 | Alinhar idempotência aos índices únicos parciais do PostgreSQL | Concluído |
+| FIN-18 | P1 | Reduzir retries do front em 503/504 e garantir rebuild Docker local | Concluído |
 
 ## Evidências esperadas
 
@@ -45,3 +51,8 @@ administração de locação, parcerias, royalties, descontos e liquidações.
 - `go test ./...` em `toca-core`, `toca-deal` e `toca-financial`.
 - `npm test -- --run` e `npm run build` no frontend.
 - Rebuild local via Docker Compose dos serviços alterados.
+- `go test ./...` em `pkg`, `gateway` e `toca-financial` após as correções operacionais.
+- Build Vite e build Docker do frontend com minificação local de baixo consumo.
+- Smoke autenticado com HTTP 200 em `transactions`, `commissions`, `charges`,
+  `charges/overdue`, `rentals`, `fiscal/calendar`, `fiscal/reports` e `fiscal/dimob`.
+- `EXPLAIN` confirmou todos os índices arbitrais de idempotência sem inserir dados.

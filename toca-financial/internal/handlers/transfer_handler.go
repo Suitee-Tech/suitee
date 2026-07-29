@@ -124,7 +124,7 @@ func (h *TransferHandler) Create(c *gin.Context) {
 		)
 	}
 	if err != nil {
-		response.InternalServerError(c, err.Error())
+		respondInternalError(c, err)
 		return
 	}
 
@@ -228,7 +228,7 @@ func (h *TransferHandler) List(c *gin.Context) {
 
 	transfers, total, err := h.service.Search(c.Request.Context(), tenantID, filter)
 	if err != nil {
-		response.InternalServerError(c, err.Error())
+		respondInternalError(c, err)
 		return
 	}
 
@@ -305,7 +305,7 @@ func (h *TransferHandler) Approve(c *gin.Context) {
 		} else if err.Error() == "transfer must be in PENDING status to approve" {
 			response.ValidationError(c, err.Error())
 		} else {
-			response.InternalServerError(c, err.Error())
+			respondInternalError(c, err)
 		}
 		return
 	}
@@ -343,7 +343,7 @@ func (h *TransferHandler) Process(c *gin.Context) {
 		} else if err.Error() == "transfer must be in APPROVED status to process" {
 			response.ValidationError(c, err.Error())
 		} else {
-			response.InternalServerError(c, err.Error())
+			respondInternalError(c, err)
 		}
 		return
 	}
@@ -393,7 +393,7 @@ func (h *TransferHandler) Receipt(c *gin.Context) {
 
 	pdf, err := service.RenderTransferReceiptPDF(rctx)
 	if err != nil {
-		response.InternalServerError(c, err.Error())
+		respondInternalError(c, err)
 		return
 	}
 

@@ -36,7 +36,9 @@ func (r *partnerRoyaltyPostgresRepository) Create(ctx context.Context, pr *partn
 				(id, tenant_id, partnership_id, deal_id, contract_id, payer_tenant, payee_tenant,
 				 base_amount, percentage, amount, status, metadata, updated_at)
 			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, NOW())
-			ON CONFLICT ON CONSTRAINT uq_finance_partner_royalties_source_event_id DO NOTHING
+			ON CONFLICT (tenant_id, ((metadata->>'source_event_id')))
+			WHERE deleted_at IS NULL AND (metadata->>'source_event_id') IS NOT NULL
+			DO NOTHING
 			RETURNING created_at
 		`
 		row := r.db.QueryRowContext(ctx, query,
