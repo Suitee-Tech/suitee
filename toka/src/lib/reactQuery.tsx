@@ -9,14 +9,23 @@ export function resetQueriesForTenant(client: QueryClient) {
 
 // Resources that should be skipped during QueryDataSync invalidation.
 // Used to prevent stale-data refetches during optimistic drag-and-drop.
-const skipInvalidationResources = new Set<string>();
+const invalidationResourceLocks = new Map<string, number>();
 
 export function blockInvalidationResource(resource: string) {
-  skipInvalidationResources.add(resource);
+  invalidationResourceLocks.set(resource, (invalidationResourceLocks.get(resource) ?? 0) + 1);
 }
 
 export function unblockInvalidationResource(resource: string) {
-  skipInvalidationResources.delete(resource);
+  const remaining = (invalidationResourceLocks.get(resource) ?? 0) - 1;
+  if (remaining > 0) {
+    invalidationResourceLocks.set(resource, remaining);
+  } else {
+    invalidationResourceLocks.delete(resource);
+  }
+}
+
+export function isInvalidationResourceBlocked(resource: string) {
+  return invalidationResourceLocks.has(resource);
 }
 
 function QueryDataSync({ client }: { client: QueryClient }) {
@@ -26,7 +35,7 @@ function QueryDataSync({ client }: { client: QueryClient }) {
 
     const flush = () => {
       timer = null;
-      const changedResources = [...resources].filter((r) => !skipInvalidationResources.has(r));
+      const changedResources = [...resources].filter((r) => !isInvalidationResourceBlocked(r));
       resources.clear();
       if (changedResources.length === 0) return;
 

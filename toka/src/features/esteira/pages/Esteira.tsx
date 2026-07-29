@@ -573,11 +573,16 @@ function KanbanColumn({
  onDelete: (id: string) => void;
  onAuditTrail: (id: string) => void;
 }) {
- const [{ isOver }, dropRef] = useDrop({
+ const [{ isOver, canDrop }, dropRef] = useDrop({
  accept: ITEM_TYPE,
- drop: (item: { id: string }) => moveDeal(item.id, stage?.id),
+ canDrop: (item: { id: string; stage: DealStage }) =>
+  item.stage !== stage.id && !movingDealIds.has(item.id),
+ drop: (item: { id: string; stage: DealStage }, monitor) => {
+  if (monitor.canDrop()) moveDeal(item.id, stage.id);
+ },
  collect: (monitor) => ({
- isOver: monitor.isOver(),
+ isOver: monitor.isOver({ shallow: true }),
+ canDrop: monitor.canDrop(),
  }),
  });
 
@@ -586,7 +591,7 @@ function KanbanColumn({
  ref={dropRef as any}
  className={clsx(
  "flex flex-col bg-muted/50 rounded-2xl border w-80 flex-shrink-0 h-full max-h-full transition-colors",
- isOver ? "border-primary-400 bg-primary-50/30" : "border-border",
+ isOver && canDrop ? "border-primary-400 bg-primary-50/30" : "border-border",
  stage?.id === 'Perdido' ? "opacity-70" : ""
  )}
  >
@@ -635,7 +640,8 @@ function DraggableCard({ deal, formatCurrency, isMoving, onClick, onEdit, onDele
 
  const [{ isDragging }, dragRef] = useDrag({
  type: ITEM_TYPE,
- item: { id: deal.id },
+ item: { id: deal.id, stage: deal.stage },
+ canDrag: !isMoving,
  collect: (monitor) => ({
  isDragging: monitor.isDragging(),
  }),

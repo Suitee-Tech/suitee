@@ -124,13 +124,18 @@ function Column({
  movingLeadIds?: Set<string>;
 }) {
  const { properties } = usePropertiesContext();
- const [{ isOver }, dropRef] = useDrop(() => ({
+ const [{ isOver, canDrop }, dropRef] = useDrop(() => ({
  accept: ItemTypes.CARD,
- drop: (item: { id: string }) => onDropCard(item.id),
+ canDrop: (item: { id: string; status: LeadStatus }) =>
+  item.status !== column.id && !movingLeadIds?.has(item.id),
+ drop: (item: { id: string; status: LeadStatus }, monitor) => {
+  if (monitor.canDrop()) onDropCard(item.id);
+ },
  collect: (monitor) => ({
- isOver: !!monitor.isOver(),
+ isOver: monitor.isOver({ shallow: true }),
+ canDrop: monitor.canDrop(),
  }),
- }));
+ }), [column.id, movingLeadIds, onDropCard]);
 
  const totalBudget = leads.reduce((acc: number, l: Lead) => acc + l.budget, 0);
  const formattedBudget = formatBRL(totalBudget);
@@ -140,7 +145,7 @@ function Column({
  ref={dropRef as unknown as React.Ref<HTMLDivElement>}
  aria-label={`Coluna ${column.label}, ${leads.length} ${leads.length === 1 ? "lead" : "leads"}`}
  className={`flex flex-col flex-shrink-0 w-80 bg-muted/50 rounded-xl border-2 border-dashed transition-colors
- ${isOver ? "border-primary-400 bg-primary-50/50" : "border-border bg-muted/50"}`}
+ ${isOver && canDrop ? "border-primary-400 bg-primary-50/50" : "border-border bg-muted/50"}`}
  >
  <div className={`flex items-center justify-between p-4 border-b border-border/60 rounded-t-xl bg-muted`}>
  <div className="flex items-center gap-2">
@@ -194,11 +199,12 @@ function Card({
  const { properties } = usePropertiesContext();
  const [{ isDragging }, dragRef] = useDrag(() => ({
  type: ItemTypes.CARD,
- item: { id: lead.id },
+ item: { id: lead.id, status: lead.status },
+ canDrag: !isMoving,
  collect: (monitor) => ({
  isDragging: !!monitor.isDragging(),
  }),
- }));
+ }), [isMoving, lead.id, lead.status]);
 
  const formattedValue = formatBRL(lead.budget);
 
