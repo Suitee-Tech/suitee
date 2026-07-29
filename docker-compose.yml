@@ -790,10 +790,12 @@ services:
         # Usar URL relativa evita CORS e funciona com proxy do Nginx
         - VITE_API_URL=/api/v1
         - VITE_IMGPROXY_URL=${VITE_IMGPROXY_URL:-}
+        - VITE_MULTI_PARTY_UI=${VITE_MULTI_PARTY_UI:-true}
     container_name: toca-frontend
     environment:
       - VITE_SUPABASE_URL=${SUPABASE_PUBLIC_URL:-http://localhost:54321}
       - VITE_SUPABASE_ANON_KEY=${SUPABASE_ANON_KEY:?SUPABASE_ANON_KEY_required}
+      - VITE_MULTI_PARTY_UI=${VITE_MULTI_PARTY_UI:-true}
     ports:
       - "${FRONTEND_PORT:-3000}:80"
     depends_on:
