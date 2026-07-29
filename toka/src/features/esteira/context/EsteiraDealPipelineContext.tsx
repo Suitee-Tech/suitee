@@ -36,12 +36,25 @@ export function EsteiraDealPipelineProvider({ children }: { children: ReactNode 
 
   const movingDealIdsRef = useRef<Set<string>>(new Set());
   const [movingDealIds, setMovingDealIds] = useState<Set<string>>(new Set());
+  const moveGenerationRef = useRef<Map<string, number>>(new Map());
+  const moveQueueRef = useRef<Map<string, Promise<DealDTO | null>>>(new Map());
 
   const moveDeal = useCallback(
     async (id: string, toStage: DealStage) => {
       const isCurrent = beginScopedRequest();
       const status = dealStatusMap[toStage];
       if (!status) return;
+
+      const detailKey = dealQueryKey(id, tenantId);
+      const listKey = dealsListQueryKey(100, 0, tenantId);
+      const currentDeal =
+        queryClient.getQueryData<DealDTO>(detailKey) ??
+        queryClient.getQueryData<DealDTO[]>(listKey)?.find((deal) => deal.id === id);
+      if (!currentDeal || currentDeal.status === status) return;
+
+      const generation = (moveGenerationRef.current.get(id) ?? 0) + 1;
+      moveGenerationRef.current.set(id, generation);
+      const isLatestMove = () => moveGenerationRef.current.get(id) === generation;
 
       // Block QueryDataSync from invalidating deals queries while this
       // optimistic drag-and-drop is in flight. The invalidation fires a
@@ -52,8 +65,6 @@ export function EsteiraDealPipelineProvider({ children }: { children: ReactNode 
       movingDealIdsRef.current.add(id);
       setMovingDealIds((prev) => new Set(prev).add(id));
 
-      const detailKey = dealQueryKey(id, tenantId);
-      const listKey = dealsListQueryKey(100, 0, tenantId);
       const prevDeal = queryClient.getQueryData<DealDTO>(detailKey);
       const prevList = queryClient.getQueryData<DealDTO[]>(listKey);
       if (prevDeal) {
@@ -66,8 +77,23 @@ export function EsteiraDealPipelineProvider({ children }: { children: ReactNode 
         );
       }
 
+      const previousMutation = moveQueueRef.current.get(id) ?? Promise.resolve(null);
+      const mutation = previousMutation
+        .catch(() => null)
+        .then(() => {
+          // A previous queued response may have upserted its older status.
+          // Re-assert this move immediately before persisting the latest intent.
+          queryClient.setQueryData<DealDTO>(detailKey, (prev) => (prev ? { ...prev, status } : prev));
+          queryClient.setQueryData<DealDTO[]>(listKey, (prev) =>
+            Array.isArray(prev) ? prev.map((deal) => (deal.id === id ? { ...deal, status } : deal)) : prev,
+          );
+          return updateDealStatusDTO(id, { status });
+        });
+      moveQueueRef.current.set(id, mutation);
+
       try {
-        await updateDealStatusDTO(id, { status });
+        await mutation;
+        if (!isCurrent() || !isLatestMove()) return;
         // Cancel any refetch of the deals list triggered by QueryDataSync
         // (60ms debounce) while the PATCH was in flight. The refetch would
         // return stale data and overwrite our cache. Re-set with confirmed data.
@@ -85,16 +111,8 @@ export function EsteiraDealPipelineProvider({ children }: { children: ReactNode 
           next.delete(id);
           return next;
         });
-        // Delay clearing the ref and unblocking invalidation so any
-        // debounced refetch can still be handled correctly.
-        setTimeout(() => {
-          movingDealIdsRef.current.delete(id);
-          unblockInvalidationResource("deals");
-        }, 300);
       } catch (error: any) {
-        // Unblock immediately on error so subsequent operations work normally
-        unblockInvalidationResource("deals");
-        if (!isCurrent()) return;
+        if (!isCurrent() || !isLatestMove()) return;
         console.error("Erro ao mover negócio:", error);
         if (prevDeal !== undefined) queryClient.setQueryData(detailKey, prevDeal);
         if (prevList !== undefined) queryClient.setQueryData(listKey, prevList);
@@ -109,8 +127,13 @@ export function EsteiraDealPipelineProvider({ children }: { children: ReactNode 
           next.delete(id);
           return next;
         });
+      } finally {
+        if (moveQueueRef.current.get(id) === mutation) {
+          moveQueueRef.current.delete(id);
+        }
         setTimeout(() => {
-          movingDealIdsRef.current.delete(id);
+          if (isLatestMove()) movingDealIdsRef.current.delete(id);
+          unblockInvalidationResource("deals");
         }, 300);
       }
     },

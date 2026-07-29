@@ -115,6 +115,7 @@ export function LeadsProvider({
   const [activeRouletteAgents, setActiveRouletteAgentsState] = useState<string[]>([]);
   const beginScopedRequest = useRequestScopeGuard(`${isAuthenticated}:${companyId ?? ""}`);
   const leadMutationGenerationRef = useRef<Map<string, number>>(new Map());
+  const leadStatusMutationQueueRef = useRef<Map<string, Promise<void>>>(new Map());
   const rouletteEnabledRef = useRef(isRouletteEnabled);
   const rouletteMutationPromiseRef = useRef<Promise<void> | null>(null);
 
@@ -638,31 +639,31 @@ export function LeadsProvider({
 
   const updateLeadStatus = useCallback(
     async (id: string, status: LeadStatus) => {
+      const currentLead = leadsRef.current.find((lead) => lead.id === id);
+      if (!currentLead || currentLead.status === status) return;
+
       const isCurrent = beginScopedRequest();
       const generation = beginLeadMutation(id);
-      const previousLead = leads.find((lead) => lead.id === id);
+      const previousLead = currentLead;
 
       // Track this lead as moving — used by fetchLeads to preserve optimistic state
       movingLeadIdsRef.current.add(id);
       setMovingLeadIds((prev) => new Set(prev).add(id));
 
       setLeads((prev) => prev.map((lead) => (lead.id === id ? { ...lead, status } : lead)));
-      try {
+      const previousMutation = leadStatusMutationQueueRef.current.get(id) ?? Promise.resolve();
+      const mutation = previousMutation.catch(() => undefined).then(async () => {
         const response = await leadService.updateStatus(id, (leadStatusToApiLeadStatus[status] || "NEW") as any);
-        if (!isCurrent() || !isLatestLeadMutation(id, generation)) {
-          setMovingLeadIds((prev) => {
-            const next = new Set(prev);
-            next.delete(id);
-            return next;
-          });
-          setTimeout(() => {
-            movingLeadIdsRef.current.delete(id);
-          }, 300);
-          return;
-        }
+        if (!isCurrent() || !isLatestLeadMutation(id, generation)) return;
         const updatedLead = unwrapApiData<ApiLead>(response);
         if (!updatedLead?.id) throw new Error("A API não retornou o lead atualizado.");
         upsertLeadFromApi(updatedLead);
+      });
+      leadStatusMutationQueueRef.current.set(id, mutation);
+
+      try {
+        await mutation;
+        if (!isLatestLeadMutation(id, generation)) return;
         // Success — remove from React state immediately (hides loading indicator)
         setMovingLeadIds((prev) => {
           const next = new Set(prev);
@@ -693,9 +694,13 @@ export function LeadsProvider({
           movingLeadIdsRef.current.delete(id);
         }, 300);
         throw err;
+      } finally {
+        if (leadStatusMutationQueueRef.current.get(id) === mutation) {
+          leadStatusMutationQueueRef.current.delete(id);
+        }
       }
     },
-    [beginLeadMutation, beginScopedRequest, isLatestLeadMutation, leads, upsertLeadFromApi],
+    [beginLeadMutation, beginScopedRequest, isLatestLeadMutation, upsertLeadFromApi],
   );
 
   const inviteClient = useCallback(
