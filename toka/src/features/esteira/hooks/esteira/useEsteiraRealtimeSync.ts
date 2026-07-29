@@ -77,9 +77,16 @@ export function useEsteiraRealtimeSync() {
         actor_user_id?: string;
         new_status?: DealStatus;
       };
-      invalidateDealScope(payload.deal_id);
+      // Skip invalidation when the current user initiated the change.
+      // The optimistic update + PATCH response already keeps the cache
+      // consistent; invalidating here would race with the backend's
+      // eventual-consistency read path and cause a snap-back.
+      const isOwnAction = payload.actor_user_id && currentUserId && payload.actor_user_id === currentUserId;
+      if (!isOwnAction) {
+        invalidateDealScope(payload.deal_id);
+      }
       if (!payload.actor_user_id || !currentUserId) return;
-      if (payload.actor_user_id === currentUserId) return;
+      if (isOwnAction) return;
       if (!payload.new_status) return;
       const meta = getStageMeta(payload.new_status);
       if (!meta) return;
