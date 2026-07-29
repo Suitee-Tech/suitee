@@ -10,7 +10,7 @@ export interface CaptacaoOwnerInput {
 export interface CaptacaoCapturingBrokerInput {
   broker_id: string;
   creci?: string;
-  role: "captador" | "co_captador" | "visitador" | "fechamento";
+  role: "captador" | "co_captador" | "visitador" | "atendente" | "fechamento" | "imobiliaria";
   brokerage_type?: "captacao" | "atendimento" | "visita";
   commission_pct?: number;
 }

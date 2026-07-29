@@ -1,4 +1,4 @@
-name: Deploy TOCA Platform to Hostinger VPS
+name: Validate and publish Suitee release images
 
 on:
   push:
@@ -28,14 +28,10 @@ jobs:
           persist-credentials: false
 
       - name: Validate deployment tooling
-        run: |
-          bash -n scripts/deployment/release.sh scripts/deployment/release-with-lock.sh scripts/deployment/smoke-production.sh scripts/deployment/deploy-environment.sh scripts/deployment/deploy-hostinger.sh scripts/deployment/migration-gate.sh scripts/deployment/release_test.sh scripts/deployment/migration-gate_test.sh scripts/deployment/deploy-environment_test.sh scripts/deployment/deploy-hostinger_test.sh
-          bash scripts/deployment/release_test.sh
-          make test-migration-gate
-          make test-deployment-pipeline
-          make test-deploy-wrapper
-          IMAGE_TAG=0000000000000000000000000000000000000000 GITHUB_REPOSITORY=suitee/local \
-            docker compose -f docker-compose.prod.yml config --no-interpolate --quiet
+        run: make test-deployment
+
+      - name: Validate Compose environments
+        run: make check-compose
 
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
@@ -53,20 +49,15 @@ jobs:
           set -euo pipefail
           modules=(pkg gateway toca-auth toca-core toca-financial toca-crm toca-deal toca-comm toca-ops toca-calendar toca-portal toca-mcp toca-ai toca-signature)
           for m in "${modules[@]}"; do
-            echo "== go test ./${m}"
-            (cd "$m" && go test ./...)
+            make test-go MODULE="$m"
           done
-
-      - name: Install golangci-lint
-        run: go install github.com/golangci/golangci-lint/cmd/golangci-lint@v1.64.8
 
       - name: Go lint
         run: |
           set -euo pipefail
           modules=(pkg gateway toca-auth toca-core toca-financial toca-crm toca-deal toca-comm toca-ops toca-calendar toca-portal toca-mcp toca-ai toca-signature)
           for m in "${modules[@]}"; do
-            echo "== golangci-lint ./${m}"
-            (cd "$m" && golangci-lint run ./... --timeout=5m)
+            make lint-go MODULE="$m"
           done
 
       - uses: pnpm/action-setup@0ebf47130e4866e96fce0953f49152a61190b271 # v6.0.9
@@ -75,25 +66,12 @@ jobs:
 
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
-          node-version: 24
+          node-version-file: .node-version
           cache: pnpm
           cache-dependency-path: toka/pnpm-lock.yaml
 
-      - name: Frontend install
-        working-directory: toka
-        run: pnpm install --frozen-lockfile
-
-      - name: Frontend lint
-        working-directory: toka
-        run: pnpm lint
-
-      - name: Frontend test
-        working-directory: toka
-        run: pnpm test
-
-      - name: Frontend build
-        working-directory: toka
-        run: pnpm build
+      - name: Frontend lint, test and build
+        run: make frontend-check
 
   # ─────────────────────────────────────────
   # Build and push Docker images to GHCR
@@ -204,9 +182,10 @@ jobs:
           context: ./toka
           file: toka/Dockerfile
           build-args: |
-            VITE_API_URL=https://api.suitee.com.br/api/v1
-            VITE_MEDIA_URL=https://api.suitee.com.br
+            VITE_API_URL=/api/v1
+            VITE_MEDIA_URL=
             VITE_MULTI_PARTY_UI=true
+            BUILD_MINIFY=esbuild
           push: true
           tags: |
             ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}/toca-frontend:${{ github.sha }}
@@ -223,9 +202,10 @@ jobs:
           context: ./toka
           file: toka/Dockerfile
           build-args: |
-            VITE_API_URL=https://api.suitee.com.br/api/v1
-            VITE_MEDIA_URL=https://api.suitee.com.br
+            VITE_API_URL=/api/v1
+            VITE_MEDIA_URL=
             VITE_MULTI_PARTY_UI=true
+            BUILD_MINIFY=esbuild
           push: true
           tags: |
             ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}/toca-frontend:${{ github.sha }}

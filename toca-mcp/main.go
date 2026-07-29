@@ -218,7 +218,7 @@ func toolWithMeta(t mcp.Tool, domain, minRole string, readOnly bool, destructive
 func main() {
 	gatewayURL := os.Getenv("GATEWAY_URL")
 	if gatewayURL == "" {
-		gatewayURL = "http://toca-gateway:8080"
+		gatewayURL = "http://gateway:8080"
 	}
 	port := os.Getenv("PORT")
 	if port == "" {

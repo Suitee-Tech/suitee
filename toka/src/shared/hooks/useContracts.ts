@@ -397,9 +397,19 @@ export interface AdjustContractInput {
   next_adjustment: string;
 }
 
+interface AdjustContractMutationContext {
+  previous: Contract[] | undefined;
+  queryKey: ReturnType<typeof contractsKeys.list>;
+}
+
 export function useAdjustContractMutation() {
   const qc = useQueryClient();
-  return useMutation<Contract, Error, { id: string; data: AdjustContractInput }>({
+  return useMutation<
+    Contract,
+    Error,
+    { id: string; data: AdjustContractInput },
+    AdjustContractMutationContext
+  >({
     mutationFn: ({ id, data }) =>
       contractService.update(
         id,

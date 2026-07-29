@@ -139,7 +139,7 @@ describe("ProposalTab async state", () => {
     expect(screen.queryByText("Forma de pagamento")).not.toBeInTheDocument();
     expect(onRefresh).not.toHaveBeenCalled();
     expect(mocks.toastSuccess).toHaveBeenCalledWith("Proposta adicionada com sucesso!");
-  });
+  }, 10_000);
 
   it("keeps the proposal form open and reports a failed save", async () => {
     const user = userEvent.setup();

@@ -106,7 +106,7 @@ describe("mapPropertyDtoToProperty — legacy media", () => {
       expect(property.image).toBe(
         "http://localhost:54321/storage/v1/object/public/toca-property-images/property.jpg",
       );
-      expect(property.images[0]?.url).toBe(property.image);
+      expect(property.images?.[0]?.url).toBe(property.image);
     } finally {
       runtimeGlobal.__TOCA_ENV__ = previous;
     }
