@@ -125,8 +125,8 @@ consulte:
 - Compose local válido com 24 serviços/infra, incluindo Postgres opcional, Redis, RabbitMQ, MinIO, imgproxy, Gotenberg, Jaeger, Prometheus, Loki, Promtail e Grafana.
 - Compose de produção usa Traefik e inclui MCP, IA e OCR; o pipeline direto constrói 15 imagens próprias por SHA na VPS.
 - Os workflows de PR contêm gates de Go, frontend, RLS, documentação, Prometheus, smoke, coverage e Playwright determinístico. As execuções recentes terminam em `startup_failure` antes dos jobs, com causa ainda não confirmada; portanto validação local não deve ser chamada de "CI verde".
-- O build Vite de produção passa o budget de 500 kB gzip por chunk e 378 testes Vitest passam. O typecheck completo permanece vermelho porque `toka/src/shared/pages/Messages/ConversationThread.tsx` é uma extração truncada ainda não integrada ao runtime.
-- O checker do repositório cobre 57 arquivos, 60 tabelas multi-tenant, duas exceções service-only e uma tabela removida. A inspeção do banco de produção encontrou 67 tabelas com `tenant_id`, todas com RLS; outras oito tabelas sem `tenant_id`/RLS não concedem acesso a `anon` ou `authenticated`.
+- O build Vite de produção passa o budget de 500 kB gzip por chunk; typecheck, fronteiras de features e 497 testes Vitest também passam.
+- O checker do repositório cobre 61 migrations, 62 tabelas multi-tenant, duas exceções service-only e uma tabela removida. A inspeção anterior do banco de produção encontrou 67 tabelas com `tenant_id`, todas com RLS; outras oito tabelas sem `tenant_id`/RLS não concediam acesso a `anon` ou `authenticated`.
 
 ---
 

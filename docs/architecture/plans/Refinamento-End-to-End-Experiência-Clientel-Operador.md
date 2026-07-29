@@ -382,14 +382,17 @@ Cobrir o happy path identificado na fase de plano:
 12. Operador vê em `/chamados`, muda status
 13. Cliente/operador trocam mensagens via canal do deal
 
-Rodar em `make test-e2e-isolated` com stack limpa.
+Quando P1-08 provisionar Auth/Storage e seed efêmeros, integrar estes cenários
+às specs `fullStack`. Até lá, `make test-e2e-isolated` executa dois gates
+independentes — smoke Docker e Playwright determinístico com API stub — e não
+comprova sozinho os 13 passos abaixo.
 
 ### Verificação P4
 
 1. Upload de documento vai pro MinIO (`http://localhost:9001` console confirma objeto)
 2. Restart do container `toca-deal` não apaga documentos
 3. Grafana dashboard mostra tráfego, erros e latências
-4. `make test-e2e-isolated` passa os 13 passos
+4. A suíte `fullStack` efêmera passa os 13 passos
 
 ---
 
@@ -475,4 +478,4 @@ Cada um desses passos é um teste E2E em `toka/e2e/end-to-end.spec.ts`. Se qualq
 - **Eventos `client.*` são a pedra angular** — sem eles, nenhuma das notificações entre portal e operador funciona. São o primeiro item de P0 depois dos HTTP clients.
 - **Observabilidade (P2.1) é ferramenta do dev, não do user.** Sem Jaeger, validar P0 e P1 é chute. Por isso entra cedo, apesar de aparentemente baixa prioridade de negócio.
 - **Secrets** — `INTERNAL_API_KEY` já existe; reutilizar para os novos HTTP clients. Não inventar novo mecanismo.
-- Depois de cada fase concluída, rodar `make dev-mock && make test-e2e-isolated` antes de avançar.
+- Depois de cada fase concluída, rodar `make dev-mock && make test-e2e-isolated` antes de avançar; quando P1-08 estiver concluído, incluir também as specs `fullStack`.

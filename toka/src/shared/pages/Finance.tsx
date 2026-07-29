@@ -160,24 +160,27 @@ export function Finance() {
  apiTransactions.forEach(t => { if (!mergedMap.has(t.id)) mergedMap.set(t.id, t); });
  const transactions = Array.from(mergedMap.values());
 
- const updateTransaction = async (id: string, updates: Partial<Transaction>) => {
+ const updateTransaction = async (id: string, updates: Partial<Transaction>): Promise<boolean> => {
  const isApi = apiTransactions.find(t => t.id === id);
  if (isApi) {
  if (updates.status === 'Pago') {
  try {
  await invoiceService.pay(id);
  toast.success("Pagamento registrado com sucesso");
- loadInvoices();
+ await loadInvoices();
+ return true;
  } catch (error: any) {
  console.error("Failed to pay invoice", error);
  const errorMessage = error.response?.data?.message || "Erro ao registrar pagamento";
  toast.error(errorMessage);
+ return false;
  }
  } else {
  toast.info("Apenas o status de pagamento pode ser atualizado via API por enquanto.");
+ return false;
  }
  } else {
- contextUpdateTx(id, updates);
+ return await contextUpdateTx(id, updates);
  }
  };
 

@@ -20,7 +20,7 @@ export function DealContractMutationsProvider({
 }: {
   children: ReactNode;
   fetchDealById: (dealId: string) => Promise<DealDTO | null | undefined>;
-  updatePropertyStatus: (id: string, status: Property["status"]) => Promise<void> | void;
+  updatePropertyStatus: (id: string, status: Property["status"]) => Promise<boolean>;
   moveDeal: (dealId: string, stage: any) => Promise<unknown>;
   addContract: (contract: Contract) => void;
 }) {
@@ -53,7 +53,7 @@ export function DealContractMutationsProvider({
         await moveDeal(dealId, "Concluído" as any);
 
         if (deal.property_id) {
-          updatePropertyStatus(deal.property_id, deal.type === "SALE" ? "Vendido" : "Alugado");
+          await updatePropertyStatus(deal.property_id, deal.type === "SALE" ? "Vendido" : "Alugado");
         }
 
         toast.success("Contrato gerado com sucesso! Financeiro será gerado automaticamente ao assinar.");

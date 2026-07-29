@@ -56,11 +56,12 @@ Regras importantes:
 
 No snapshot remoto verificado em 18 de julho de 2026:
 
-- 57 versões constam no ledger remoto; a árvore local agora contém uma 58ª
-  migration, `20260721190000_deployment_migration_checksums.sql`, cujo rollout
-  em beta/produção ainda faz parte de P0-06;
-- o checker aprovou 60 tabelas multi-tenant, com 2 exceções allowlisted e 1
-  tabela removida;
+- 57 versões constavam no ledger remoto; a árvore local agora contém 61
+  migrations, incluindo `20260721190000_deployment_migration_checksums.sql`;
+  o rollout das versões posteriores ao snapshot em beta/produção ainda faz
+  parte de P0-06;
+- o checker local aprovou 62 tabelas multi-tenant, com 2 exceções allowlisted e
+  1 tabela removida;
 - as 67 tabelas físicas que possuem `tenant_id` estão com RLS habilitado;
 - as duas funções anteriormente apontadas pelo advisor estão com
   `search_path = ''`;

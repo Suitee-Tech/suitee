@@ -6,15 +6,22 @@
   "type": "module",
   "author": "Suitee",
   "packageManager": "pnpm@10.15.0",
+  "engines": {
+    "node": "24.18.0",
+    "pnpm": "10.15.0"
+  },
   "scripts": {
     "build": "vite build",
     "build:ci": "vite build && pnpm bundle:check",
     "bundle:check": "node scripts/check-bundle-budget.mjs",
+    "check": "pnpm lint && pnpm test && pnpm build:ci",
     "dev": "vite",
     "lint": "pnpm lint:types && pnpm lint:boundaries",
     "lint:types": "tsc --build --noEmit",
     "lint:boundaries": "node scripts/check-feature-boundaries.mjs --all",
-    "test": "vitest run"
+    "test": "vitest run",
+    "test:e2e": "playwright test",
+    "test:e2e:ci": "node scripts/check-e2e-classification.mjs && CI=1 playwright test --config=playwright.ci.config.ts"
   },
   "dependencies": {
     "@emotion/react": "11.14.0",

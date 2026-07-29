@@ -2,6 +2,8 @@
 
 Última atualização: 2026-07-29
 
+> **Status:** concluído.
+
 Este checklist acompanha a correção dos fluxos de captação, intermediação,
 administração de locação, parcerias, royalties, descontos e liquidações.
 

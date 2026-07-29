@@ -1,6 +1,6 @@
 # TODO consolidado e priorizado
 
-**Atualizado em:** 21 de julho de 2026
+**Atualizado em:** 29 de julho de 2026
 
 **Base:** `origin/main@083432b3` / release `0062568d` com a mesma árvore
 
@@ -21,13 +21,13 @@ Este é o backlog técnico canônico. Planos em `architecture/plans/`, auditoria
 
 - [x] **P1-01 — Versionar o coverage gate.** Cada módulo Go é comparado com seu baseline em `scripts/coverage-baselines.tsv`; os workflows falham em regressão quando conseguem executar. Elevar os baselines gradualmente continua trabalho recorrente, não um novo projeto.
 - [x] **P1-02 — Versionar o E2E isolado.** O workflow constrói o frontend e contém 174 testes Playwright determinísticos em 11 specs, sem depender do Supabase hospedado. A indisponibilidade atual de Actions é tratada em P0-05.
-- [x] **P1-03 — Aplicar orçamento de bundle.** `pnpm build:ci` executa Vite e o limite de 500 kB gzip; o build atual passa. Isso não substitui o typecheck pendente em P1-09.
-- [ ] **P1-04 — Concluir a decomposição dos god files.** O backend já foi dividido. No frontend ainda permanecem `Messages.tsx` (1.916 linhas), `Finance.tsx` (1.878), `Rentals.tsx` (1.596) e `ContractTab.tsx` (1.039). A extração de `ConversationThread.tsx` ficou truncada; concluir a divisão por domínio e revalidar comportamento integrado.
+- [x] **P1-03 — Aplicar orçamento de bundle.** `pnpm build:ci` executa Vite e o limite de 500 kB gzip; o build atual passa.
+- [ ] **P1-04 — Concluir a decomposição dos god files.** O backend já foi dividido. No frontend ainda permanecem `Messages.tsx` (1.916 linhas), `Finance.tsx` (1.878), `Rentals.tsx` (1.596) e `ContractTab.tsx` (1.039). O arquivo órfão e truncado `ConversationThread.tsx` foi removido; falta concluir a divisão dos componentes realmente utilizados por domínio e revalidar o comportamento integrado.
 - [ ] **P1-05 — Testar integrações externas em sandbox.** Clicksign, Meta, Zenvia, Resend e DeepSeek têm contratos determinísticos, timeout e circuit breaker. Falta escolher/implementar providers externos para NFS-e e pagamentos.
 - [x] **P1-06 — Fechar a configuração do approval gate.** Política v1 por tenant, revisão monotônica, APIs protegidas, cache/fallback e auditoria estão implementados; `tenant_settings` possui RLS.
 - [x] **P1-07 — Revalidar as dez jornadas E2E.** O inventário foi confrontado com grafo, rotas, código e testes; os gaps residuais permanecem no resumo E2E.
 - [ ] **P1-08 — Promover as jornadas full-stack ao gate.** Provisionar Auth/GoTrue, Postgres com migrations, Storage, RabbitMQ e seed idempotente em ambiente efêmero; executar `auth`, `health`, `deal-pipeline`, `roulette-pipeline` e `contract-financial` sem o projeto hospedado.
-- [ ] **P1-09 — Restaurar o typecheck global.** Completar ou remover a extração truncada em `toka/src/shared/pages/Messages/ConversationThread.tsx`, executar `tsc --build --noEmit`, `pnpm lint`, Vitest e `build:ci`, e impedir que arquivo sem parse volte a entrar na branch protegida.
+- [x] **P1-09 — Restaurar o typecheck global.** A extração truncada e sem consumidores `ConversationThread.tsx` foi removida, os erros TypeScript residuais foram corrigidos e os gates versionados executam typecheck, fronteiras, Vitest e `build:ci`. A validação local fechou com 70 arquivos/497 testes e bundle dentro do orçamento.
 - [x] **P1-10 — Concluir o hardening Supabase.** Migrations forward-only ativaram RLS/policies nas 43 tabelas pendentes, corrigiram dois `search_path`, reconciliaram `20260522120000`, mantêm partições de auditoria e normalizaram policies. O banco vivo tem 67/67 objetos tenant-scoped com RLS; 65 possuem policy e dois são deny-by-default por desenho.
 - [x] **P1-11 — Compatibilizar imóveis legados.** O mapper normaliza `media` ausente, nulo ou no formato `{}` antes de usar `images`; testes cobrem os formatos antigos e o hotfix está na release da VPS.
 - [ ] **P1-12 — Reconciliar o commit financeiro órfão.** Avaliar `358f5d99` das branches históricas de payout sobre a árvore atual; testar idempotência e vínculo comissão↔repasse 1:1 e então reaplicar o patch ou registrar formalmente sua rejeição. Não fazer merge cego da branch antiga.
@@ -40,15 +40,16 @@ Este é o backlog técnico canônico. Planos em `architecture/plans/`, auditoria
 
 - [x] **P2-01 — Implementar verificação/unificação de endereço.** `toca-core` normaliza e valida CEP por adapter desacoplado, com cache, modos de falha e testes determinísticos.
 - [x] **P2-02 — Finalizar `ServicePool` para outbox/DLQ.** Operações internas usam a URI de serviço; release exige `DATABASE_URI_SERVICE` explícita e distinta da conexão tenant-scoped.
-- [x] **P2-03 — Corrigir configuração pnpm.** Configuração foi movida para `pnpm-workspace.yaml` e instalação com lockfile congelado não exibe o warning anterior. O lint global deixou de estar verde por uma regressão diferente, rastreada em P1-09.
+- [x] **P2-03 — Corrigir configuração pnpm.** Configuração foi movida para `pnpm-workspace.yaml`, a instalação com lockfile congelado não exibe o warning anterior e o lint global voltou a passar após o fechamento de P1-09.
 - [x] **P2-04 — Rotular comunidades Graphify.** Rótulos determinísticos e oito consultas salvas por domínio substituíram placeholders. O snapshot incremental atual registra 15.971 nós, 36.522 relações e 891 comunidades.
-- [x] **P2-05 — Automatizar verificação documental.** O checker valida links locais, Mermaid, status de planos e sincronismo do inventário gerado de 685 rotas e 147 vínculos de eventos. O gate está versionado; P0-05 cobre sua execução no GitHub.
+- [x] **P2-05 — Automatizar verificação documental.** O checker valida links locais, Mermaid, status de planos e sincronismo do inventário gerado de 685 rotas e 146 vínculos de eventos. O gate está versionado; P0-05 cobre sua execução no GitHub.
 - [x] **P2-06 — Medir SLOs.** Prometheus avalia disponibilidade/error budget, latência, outbox/DLQ, drift, OCR e providers; regras e runbook estão versionados.
 - [ ] **P2-07 — Executar drill de DR em staging.** O drill local comprovou dump/drop/restore com RTO de 186 ms e RPO de 0 s. Falta restaurar snapshot de produção e storage em alvo isolado para validar o procedimento operacional sem expor dados reais.
 - [ ] **P2-08 — Triar advisors de performance do Supabase.** Investigar a FK sem índice em `ai.tool_invocations`, observar os 114 índices classificados como sem uso por uma janela representativa e revisar a alocação fixa do pool de Auth. Não remover índices automaticamente.
 - [ ] **P2-09 — Formalizar a política da Data API.** O schema `public` não contém tabelas de negócio, portanto não há exposição imediata. Decidir se a Data API será desabilitada ou quais schemas/grants explícitos serão permitidos e testar essa configuração antes de [30/10/2026](https://supabase.com/changelog/45329-breaking-change-tables-not-exposed-to-data-and-graphql-api-automatically), quando o novo comportamento alcança projetos existentes.
 - [ ] **P2-10 — Revisar as oito tabelas não tenant-scoped sem RLS.** Hoje elas não têm `tenant_id`, RLS nem grants para `anon`/`authenticated`, logo não estão expostas pela API. Documentar a justificativa por tabela e habilitar RLS deny-by-default onde isso reduzir risco sem quebrar workers internos.
 - [ ] **P2-11 — Regenerar o snapshot Graphify após a revisão documental.** A atualização AST de 21/07 incorporou os scripts novos e regenerou os artefatos canônicos com 15.971 nós, 36.522 relações e 891 comunidades. Falta reextrair semanticamente os Markdown alterados, revisar o diff documental do grafo e guardar essa evidência.
+- [x] **P2-12 — Unificar build, testes e deploy por ambiente.** O Makefile agora é uma interface fina sobre um único resolvedor de `local`, `test`, `beta` e `prod`, com `help`, `doctor`, `config`, build sequencial, healthchecks reais, logs/restart por serviço e aliases compatíveis. Node/pnpm/Go, CI, Compose de teste e gates do frontend foram alinhados; o deploy parametrizado continua obrigatoriamente dentro do protocolo de snapshot, locks, migration evidence, smoke, promoção e rollback.
 
 ## Definition of Done
 

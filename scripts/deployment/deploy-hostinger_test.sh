@@ -279,6 +279,7 @@ run_subject() {
   local remote_dir="$3"
   local status_fail="$4"
   local deploy_fail="$5"
+  local prod_host="${6:-}"
 
   set +e
   (
@@ -296,6 +297,11 @@ run_subject() {
     export HOSTINGER_BETA_HOST="$host"
     export HOSTINGER_BETA_USER="$remote_user"
     export HOSTINGER_BETA_DIR="$remote_dir"
+    if [[ -n "$prod_host" ]]; then
+      export HOSTINGER_PROD_HOST="$prod_host"
+    else
+      unset HOSTINGER_PROD_HOST
+    fi
     unset MIGRATION_APPROVAL_SHA
     "$subject" beta "$head_sha"
   ) > "$last_output" 2>&1
@@ -377,6 +383,13 @@ test_malformed_remote_values_fail_before_network() {
   setup_case invalid-path
   run_subject host.example.com deploy "/srv/toca'bad" false false
   (( last_status != 0 )) || fail "path malformado deveria falhar"
+  assert_no_network
+
+  setup_case same-environment-host
+  run_subject host.example.com deploy /srv/toca false false 'HOST.EXAMPLE.COM.'
+  (( last_status != 0 )) || fail "beta e producao no mesmo host deveriam falhar"
+  grep -Fq 'devem apontar para hosts distintos' "$last_output" || \
+    fail "hosts beta/producao iguais nao foram diagnosticados"
   assert_no_network
   (( tests_run += 1 ))
 }

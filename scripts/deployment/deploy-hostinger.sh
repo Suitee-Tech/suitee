@@ -19,15 +19,32 @@ if ! head_sha="$(git rev-parse --verify 'HEAD^{commit}')"; then
 fi
 tag="${2:-$head_sha}"
 case "$environment" in
-  beta) environment_prefix="BETA" ;;
-  prod) environment_prefix="PROD" ;;
+  beta)
+    environment_prefix="BETA"
+    default_remote_dir="/root/toca-beta"
+    ;;
+  prod)
+    environment_prefix="PROD"
+    default_remote_dir="/root/toca"
+    ;;
 esac
 host_var="HOSTINGER_${environment_prefix}_HOST"
 user_var="HOSTINGER_${environment_prefix}_USER"
 dir_var="HOSTINGER_${environment_prefix}_DIR"
 host="${!host_var:-}"
 remote_user="${!user_var:-root}"
-remote_dir="${!dir_var:-/root/toca-$environment}"
+remote_dir="${!dir_var:-$default_remote_dir}"
+
+beta_host="${HOSTINGER_BETA_HOST:-}"
+prod_host="${HOSTINGER_PROD_HOST:-}"
+if [[ -n "$beta_host" && -n "$prod_host" ]]; then
+  normalized_beta_host="$(printf '%s' "$beta_host" | tr '[:upper:]' '[:lower:]')"
+  normalized_prod_host="$(printf '%s' "$prod_host" | tr '[:upper:]' '[:lower:]')"
+  normalized_beta_host="${normalized_beta_host%.}"
+  normalized_prod_host="${normalized_prod_host%.}"
+  [[ "$normalized_beta_host" != "$normalized_prod_host" ]] || \
+    die "HOSTINGER_BETA_HOST e HOSTINGER_PROD_HOST devem apontar para hosts distintos"
+fi
 
 [[ -n "$host" ]] || {
   printf 'variavel obrigatoria ausente: %s\n' "$host_var" >&2
