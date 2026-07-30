@@ -119,6 +119,23 @@ func (s *MessageService) EnsureChannelForDeal(ctx context.Context, tenantID, dea
 	return ch, nil
 }
 
+// EnsureChannelForDealWithInfo is like EnsureChannelForDeal but also sets
+// initial info sections on a newly-created channel (no-op on existing ones).
+func (s *MessageService) EnsureChannelForDealWithInfo(ctx context.Context, tenantID, dealID string, participants []string, info *message.ChannelInfo) (*message.Channel, error) {
+	ch, err := s.EnsureChannelForDeal(ctx, tenantID, dealID, participants)
+	if err != nil {
+		return nil, err
+	}
+
+	if info != nil && len(info.Sections) > 0 && ch.Info == nil {
+		ch.Info = info
+		updates := map[string]interface{}{"info": info}
+		return s.repo.UpdateChannel(ctx, ch.ID, tenantID, updates)
+	}
+
+	return ch, nil
+}
+
 // EnsureChannelForSupport — Issue #452. Cria (ou retorna existente) um
 // canal de suporte vinculado a um contrato. Disparado automaticamente
 // no consumer de `deal.contract.signed`: o cliente acabou de assinar,

@@ -521,22 +521,7 @@ func (s *DealService) Create(
 
 	// Publish DealCreated event
 	if s.eventBus != nil {
-		customerAccountID := ""
-		for _, signer := range d.Signers {
-			if signer.AccountID != "" {
-				customerAccountID = signer.AccountID
-				break
-			}
-		}
-		evt := DealCreatedEvent{
-			DealID:            d.ID,
-			TenantID:          d.TenantID,
-			PropertyID:        d.PropertyID,
-			Status:            d.Status,
-			CustomerAccountID: customerAccountID,
-			BrokerID:          d.BrokerID,
-			Timestamp:         time.Now(),
-		}
+		evt := NewDealCreatedEvent(d)
 		if err := s.eventBus.PublishReliable(ctx, evt); err != nil {
 			log.Printf("WARN: failed to enqueue deal.created event for deal=%s: %v", d.ID, err)
 		}
@@ -802,22 +787,7 @@ func (s *DealService) CreateWithParties(
 	}
 
 	if s.eventBus != nil {
-		customerAccountID := ""
-		for _, signer := range d.Signers {
-			if signer.AccountID != "" {
-				customerAccountID = signer.AccountID
-				break
-			}
-		}
-		evt := DealCreatedEvent{
-			DealID:            d.ID,
-			TenantID:          d.TenantID,
-			PropertyID:        d.PropertyID,
-			Status:            d.Status,
-			CustomerAccountID: customerAccountID,
-			BrokerID:          d.BrokerID,
-			Timestamp:         time.Now(),
-		}
+		evt := NewDealCreatedEvent(d)
 		if err := s.eventBus.PublishReliable(ctx, evt); err != nil {
 			log.Printf("WARN: failed to enqueue deal.created event for deal=%s: %v", d.ID, err)
 		}
