@@ -44,7 +44,8 @@ SUPABASE = HOME=$(SUPABASE_HOME) SUPABASE_DISABLE_TELEMETRY=1 supabase
 GO_MODULES := pkg toca-auth toca-core toca-crm toca-deal toca-comm toca-financial toca-signature toca-ops toca-calendar toca-portal toca-mcp toca-ai gateway
 COVERAGE_BASELINES ?= scripts/coverage-baselines.tsv
 TOOLS_BIN ?= $(CURDIR)/.tools/bin
-GOLANGCI_LINT_VERSION ?= v1.64.8
+GOLANGCI_LINT_VERSION ?= v2.12.2
+GOLANGCI_LINT_PACKAGE ?= github.com/golangci/golangci-lint/v2/cmd/golangci-lint
 GOLANGCI_LINT_DIR := $(TOOLS_BIN)/golangci-lint-$(GOLANGCI_LINT_VERSION)
 GOLANGCI_LINT := $(GOLANGCI_LINT_DIR)/golangci-lint
 
@@ -152,7 +153,7 @@ tools: $(GOLANGCI_LINT)
 
 $(GOLANGCI_LINT):
 	@mkdir -p "$(GOLANGCI_LINT_DIR)"
-	GOBIN="$(GOLANGCI_LINT_DIR)" go install github.com/golangci/golangci-lint/cmd/golangci-lint@$(GOLANGCI_LINT_VERSION)
+	GOBIN="$(GOLANGCI_LINT_DIR)" go install $(GOLANGCI_LINT_PACKAGE)@$(GOLANGCI_LINT_VERSION)
 
 test-go:
 	@MODULE="$(MODULE)" bash scripts/stack.sh test-go
