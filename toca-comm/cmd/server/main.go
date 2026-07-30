@@ -129,7 +129,9 @@ func main() {
 			commEventHandler := service.NewCommEventHandler(msgService, inAppService)
 
 			// Subscribe to domain events with durable named queues
-			_ = eventBus.SubscribeWithQueue("toca-comm.deal.created", "deal.created", commEventHandler.HandleDealCreated)
+			// deal.created is handled by EventConsumer (comm_deal_created)
+			// with idempotent EnsureChannelForDeal — do NOT also subscribe
+			// HandleDealCreated here, or it creates a duplicate channel.
 			_ = eventBus.SubscribeWithQueue("toca-comm.lead.created", "lead.created", commEventHandler.HandleLeadCreated)
 			// lead.assigned: subscription canônica fica em
 			// EventConsumer.Start (event_consumer.go:713 — comm_lead_assigned)
