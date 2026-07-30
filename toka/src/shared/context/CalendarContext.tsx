@@ -26,6 +26,8 @@ import {
   type CreateAppointmentDTO,
   type UpdateAppointmentDTO,
 } from "../services/calendar.service";
+import { useDataChangeRefresh } from "../hooks/useDataChangeRefresh";
+import { useRequestScopeGuard } from "../hooks/useRequestScopeGuard";
 import { unwrapApiData } from "../services/api";
 import type { Agent } from "../types/agent";
 
@@ -58,6 +60,7 @@ export function CalendarProvider({
   setLeads: Dispatch<SetStateAction<Lead[]>>;
 }) {
   const [appointments, setAppointments] = useState<Appointment[]>([]);
+  const beginScopedRequest = useRequestScopeGuard(`${isAuthenticated}:${companyId ?? ""}`);
 
   const appointmentTypes = useMemo<AppointmentType[]>(
     () => ["Visita", "Reuniao", "Reunião", "Ligacao", "Assinatura", "Vistoria", "Lembrete", "Outro"],
@@ -147,18 +150,25 @@ export function CalendarProvider({
   );
 
   const fetchAppointments = useCallback(async () => {
+    const isCurrent = beginScopedRequest();
     try {
       const response = await calendarService.getAll();
       const appointmentsData = unwrapApiData<ApiAppointment[]>(response);
+      if (!isCurrent()) return;
       if (Array.isArray(appointmentsData)) {
         setAppointments(appointmentsData.map((a) => normalizeAppointment(a)));
       } else {
         setAppointments([]);
       }
     } catch (error: any) {
+      if (!isCurrent()) return;
       console.error("Erro ao buscar agendamentos:", error.response?.data || error);
     }
-  }, [normalizeAppointment]);
+  }, [beginScopedRequest, normalizeAppointment]);
+
+  useDataChangeRefresh(["calendar"], fetchAppointments, {
+    enabled: isAuthenticated && Boolean(companyId) && !permissionsLoading,
+  });
 
   useEffect(() => {
     if (!isAuthenticated || !companyId || permissionsLoading) {
@@ -186,6 +196,7 @@ export function CalendarProvider({
 
   const addAppointment = useCallback(
     async (apt: Omit<Appointment, "id" | "createdAt">) => {
+      const isCurrent = beginScopedRequest();
       try {
         const agent = agents.find((a) => a.id === apt.agentId);
         const agentName = agent?.name || apt.client || "";
@@ -212,11 +223,13 @@ export function CalendarProvider({
 
         const response = await calendarService.create(dto);
         const apiApt = unwrapApiData<ApiAppointment>(response);
+        if (!isCurrent()) return;
         const newApt = normalizeAppointment(apiApt, apt);
 
         setAppointments((prev) => [newApt, ...prev]);
         toast.success("Agendamento criado!");
       } catch (error: any) {
+        if (!isCurrent()) return;
         console.error("Erro ao criar agendamento:", error);
         if (error.response?.status === 409) {
           toast.error("Conflito de horário: já existe um agendamento nesse período para este corretor.");
@@ -225,39 +238,47 @@ export function CalendarProvider({
         }
       }
     },
-    [agents, normalizeAppointment, properties],
+    [agents, beginScopedRequest, normalizeAppointment, properties],
   );
 
   const updateAppointment = useCallback(
     async (id: string, updates: Partial<Appointment>) => {
+      const isCurrent = beginScopedRequest();
       setAppointments((prev) => prev.map((a) => (a.id === id ? { ...a, ...updates } : a)));
 
       try {
         const dto: UpdateAppointmentDTO = toUpdateAppointmentDTO(updates);
         const response = await calendarService.update(id, dto);
         const apiApt = unwrapApiData<ApiAppointment>(response);
-        if (apiApt?.id) {
+        if (apiApt?.id && isCurrent()) {
           setAppointments((prev) => prev.map((a) => (a.id === id ? normalizeAppointment(apiApt, a) : a)));
         }
       } catch (error) {
+        if (!isCurrent()) return;
         console.error("Erro ao atualizar agendamento:", error);
         fetchAppointments();
         toast.error("Erro ao atualizar agendamento.");
       }
     },
-    [fetchAppointments, normalizeAppointment, toUpdateAppointmentDTO],
+    [beginScopedRequest, fetchAppointments, normalizeAppointment, toUpdateAppointmentDTO],
   );
 
-  const deleteAppointment = useCallback(async (id: string) => {
-    try {
-      await calendarService.delete(id);
-      setAppointments((prev) => prev.filter((a) => a.id !== id));
-      toast.success("Agendamento removido.");
-    } catch (error) {
-      console.error("Erro ao remover agendamento:", error);
-      toast.error("Erro ao remover agendamento.");
-    }
-  }, []);
+  const deleteAppointment = useCallback(
+    async (id: string) => {
+      const isCurrent = beginScopedRequest();
+      try {
+        await calendarService.delete(id);
+        if (!isCurrent()) return;
+        setAppointments((prev) => prev.filter((a) => a.id !== id));
+        toast.success("Agendamento removido.");
+      } catch (error) {
+        if (!isCurrent()) return;
+        console.error("Erro ao remover agendamento:", error);
+        toast.error("Erro ao remover agendamento.");
+      }
+    },
+    [beginScopedRequest],
+  );
 
   const value = useMemo<CalendarContextValue>(
     () => ({

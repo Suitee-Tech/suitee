@@ -106,7 +106,7 @@ func (h *SaleBillingPlanHandler) GetByContract(c *gin.Context) {
 	}
 	plan, err := h.service.GetByContractID(ctx, tenantID, contractID)
 	if err != nil {
-		response.InternalServerError(c, err.Error())
+		respondInternalError(c, err)
 		return
 	}
 	if plan == nil {
@@ -188,7 +188,7 @@ func (h *SaleBillingPlanHandler) UpsertDraft(c *gin.Context) {
 		return
 	}
 	if err := h.service.UpsertDraft(ctx, draft); err != nil {
-		response.InternalServerError(c, err.Error())
+		respondInternalError(c, err)
 		return
 	}
 	response.Success(c, "Draft saved successfully", draft)
@@ -218,7 +218,7 @@ func (h *SaleBillingPlanHandler) GetDraft(c *gin.Context) {
 	}
 	draft, err := h.service.GetActiveDraft(ctx, tenantID, dealID)
 	if err != nil {
-		response.InternalServerError(c, err.Error())
+		respondInternalError(c, err)
 		return
 	}
 	if draft == nil {

@@ -63,13 +63,13 @@ func (h *ChainedContractHandler) Handle(ctx context.Context, in ContractFinancia
 	if err := h.runStep(ctx, in, "owner_transfer", h.ownerTransfer.Handle); err != nil {
 		return err
 	}
-	if err := h.runStep(ctx, in, "broker_commission", h.brokerCommission.Handle); err != nil {
-		return err
-	}
 	if h.crossCompany != nil {
 		if err := h.runStep(ctx, in, "cross_company", h.crossCompany.Handle); err != nil {
 			return err
 		}
+	}
+	if err := h.runStep(ctx, in, "broker_commission", h.brokerCommission.Handle); err != nil {
+		return err
 	}
 	return nil
 }

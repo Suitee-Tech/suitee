@@ -35,7 +35,7 @@ func (h *DelinquencyHandler) GetDashboard(c *gin.Context) {
 
 	dashboard, err := h.service.GetDashboard(c.Request.Context(), tenantID)
 	if err != nil {
-		response.InternalServerError(c, err.Error())
+		respondInternalError(c, err)
 		return
 	}
 
@@ -62,7 +62,7 @@ func (h *DelinquencyHandler) GetAgingReport(c *gin.Context) {
 
 	report, err := h.service.GetAgingReport(c.Request.Context(), tenantID)
 	if err != nil {
-		response.InternalServerError(c, err.Error())
+		respondInternalError(c, err)
 		return
 	}
 
@@ -89,7 +89,7 @@ func (h *DelinquencyHandler) GetStats(c *gin.Context) {
 
 	stats, err := h.service.GetDelinquencyStats(c.Request.Context(), tenantID)
 	if err != nil {
-		response.InternalServerError(c, err.Error())
+		respondInternalError(c, err)
 		return
 	}
 
@@ -116,7 +116,7 @@ func (h *DelinquencyHandler) ProcessManual(c *gin.Context) {
 
 	result, err := h.service.ProcessManualTrigger(c.Request.Context(), tenantID)
 	if err != nil {
-		response.InternalServerError(c, err.Error())
+		respondInternalError(c, err)
 		return
 	}
 

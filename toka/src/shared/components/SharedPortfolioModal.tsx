@@ -15,6 +15,7 @@ import { Sheet, SheetContent, SheetDescription, SheetTitle } from "../ui/sheet";
 import { Button } from "../ui/button";
 import { EmptyState } from "../ui/EmptyState";
 import { PropertyMap } from "./PropertyMap";
+import { MediaImage } from "./MediaImage";
 import {
   partnershipService,
   type Partnership,
@@ -213,7 +214,7 @@ export function SharedPortfolioModal({
                     >
                       <div className="w-24 h-20 rounded-lg overflow-hidden bg-muted shrink-0">
                         {property.image ? (
-                          <img
+                          <MediaImage
                             src={property.image}
                             alt={property.title}
                             className="w-full h-full object-cover"

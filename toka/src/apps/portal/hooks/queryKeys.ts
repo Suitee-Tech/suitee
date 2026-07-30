@@ -10,6 +10,8 @@ export const portalKeys = {
   dealMaintenance: (dealId: string) => ["portal", "deal", dealId, "maintenance"] as const,
   dealAppointments: (dealId: string) => ["portal", "deal", dealId, "appointments"] as const,
   dealFavorites: (dealId: string) => ["portal", "deal", dealId, "favorites"] as const,
+  dealPropertySearch: (dealId: string, listingType: "rent" | "sale", query: string) =>
+    ["portal", "deal", dealId, "properties", listingType, query] as const,
   ticket: (ticketId: string) => ["portal", "ticket", ticketId] as const,
   notifications: () => ["portal", "notifications"] as const,
   leads: () => ["portal", "leads"] as const,

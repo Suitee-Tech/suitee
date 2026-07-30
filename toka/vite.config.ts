@@ -8,6 +8,8 @@ import tailwindcss from '@tailwindcss/vite'
 import react from '@vitejs/plugin-react'
 import { ViteImageOptimizer } from 'vite-plugin-image-optimizer'
 
+const buildMinifier = process.env.BUILD_MINIFY === 'terser' ? 'terser' : 'esbuild'
+
 export default defineConfig({
   plugins: [
     react(),
@@ -41,10 +43,6 @@ export default defineConfig({
     manifest: true,
     rollupOptions: {
       output: {
-        // Do not pull transitive shared helpers (for example Vite's preload
-        // runtime or `clsx`) into a feature chunk. If that happens, the app
-        // shell must import the whole editor/PDF chunk before first paint.
-        onlyExplicitManualChunks: true,
         manualChunks(id) {
           // Rollup's CommonJS bridge is imported by React and several vendor
           // chunks. Keeping it in the application entry creates a cycle
@@ -61,7 +59,7 @@ export default defineConfig({
       },
     },
     // Sometimes build cache is corrupted
-    minify: 'terser',
+    minify: buildMinifier,
   },
   test: {
     globals: true,

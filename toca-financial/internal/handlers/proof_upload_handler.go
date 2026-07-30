@@ -95,7 +95,7 @@ func (h *ProofUploadHandler) Upload(c *gin.Context) {
 	}
 	f, err := file.Open()
 	if err != nil {
-		response.InternalServerError(c, err.Error())
+		respondInternalError(c, err)
 		return
 	}
 	defer f.Close()

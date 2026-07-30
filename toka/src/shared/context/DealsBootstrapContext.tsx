@@ -19,11 +19,12 @@ export function DealsBootstrapProvider({ children }: { children: ReactNode }) {
   const { dealDTOs } = useDealsContext();
   const { leads, setLeads } = useLeadsContext();
   const { properties, setProperties } = usePropertiesContext();
+  const tenantId = user?.current_company_id;
 
   const lastProcessedDealIdsRef = useRef<string>("");
 
   useEffect(() => {
-    if (!isAuthenticated || !user?.current_company_id || permissionsLoading) return;
+    if (!isAuthenticated || !tenantId || permissionsLoading) return;
     if (!can("deals:read")) return;
 
     const dealIds = Array.isArray(dealDTOs)
@@ -52,7 +53,7 @@ export function DealsBootstrapProvider({ children }: { children: ReactNode }) {
         for (const id of missingPropertyIds) {
           try {
             const dto = await queryClient.fetchQuery({
-              queryKey: propertyQueryKey(id),
+              queryKey: propertyQueryKey(id, tenantId),
               queryFn: () => fetchProperty(id),
             });
             if (dto?.id) fetchedProperties.push(mapPropertyDtoToProperty(dto));
@@ -74,7 +75,7 @@ export function DealsBootstrapProvider({ children }: { children: ReactNode }) {
         for (const id of missingLeadIds) {
           try {
             const apiLead = await queryClient.fetchQuery({
-              queryKey: leadQueryKey(id),
+              queryKey: leadQueryKey(id, tenantId),
               queryFn: () => fetchLead(id),
             });
             if (apiLead?.id) fetchedLeads.push(mapApiLeadToLead(apiLead));
@@ -106,9 +107,8 @@ export function DealsBootstrapProvider({ children }: { children: ReactNode }) {
     queryClient,
     setLeads,
     setProperties,
-    user?.current_company_id,
+    tenantId,
   ]);
 
   return children;
 }
-

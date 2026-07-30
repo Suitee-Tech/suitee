@@ -103,9 +103,10 @@ type AddInterestedLeadRequest struct {
 
 // AddCapturingBrokerRequest is used when adding a capturing broker to a property.
 type AddCapturingBrokerRequest struct {
-	BrokerID string `json:"broker_id" binding:"required"`
-	Creci    string `json:"creci,omitempty"`
-	Role     string `json:"role" binding:"required,oneof=captador co_captador visitador fechamento"`
+	BrokerID      string  `json:"broker_id" binding:"required"`
+	Creci         string  `json:"creci,omitempty"`
+	Role          string  `json:"role" binding:"required,oneof=captador co_captador visitador atendente fechamento imobiliaria"`
+	CommissionPct float64 `json:"commission_pct,omitempty" binding:"gte=0,lte=100"`
 }
 
 // AddOwnerRequest is used when adding an owner to a property.

@@ -61,13 +61,21 @@ var limits = map[string]BucketLimit{
 }
 
 func Validate(bucket string, filename string, size int64, headBytes []byte) (string, error) {
+	ext, _, err := ValidateWithMIME(bucket, filename, size, headBytes)
+	return ext, err
+}
+
+// ValidateWithMIME validates a file and returns both its safe extension and
+// the MIME detected from the content. Upload callers should use the returned
+// MIME instead of trusting the multipart header or persisting "image/*".
+func ValidateWithMIME(bucket string, filename string, size int64, headBytes []byte) (string, string, error) {
 	limit, ok := limits[bucket]
 	if !ok {
-		return "", fmt.Errorf("unknown bucket: %s", bucket)
+		return "", "", fmt.Errorf("unknown bucket: %s", bucket)
 	}
 
 	if size > limit.MaxSize {
-		return "", fmt.Errorf("file size %d exceeds limit %d for bucket %s", size, limit.MaxSize, bucket)
+		return "", "", fmt.Errorf("file size %d exceeds limit %d for bucket %s", size, limit.MaxSize, bucket)
 	}
 
 	mtype := mimetype.Detect(headBytes)
@@ -94,14 +102,17 @@ func Validate(bucket string, filename string, size int64, headBytes []byte) (str
 	}
 
 	if !allowed {
-		return "", fmt.Errorf("file type %s is not allowed in bucket %s", detectedMime, bucket)
+		return "", "", fmt.Errorf("file type %s is not allowed in bucket %s", detectedMime, bucket)
 	}
 
 	// Safe extension based on mime type, fallback to original extension if needed
 	ext := mtype.Extension()
+	if detectedMime == "image/svg+xml" {
+		ext = ".svg"
+	}
 	if ext == "" {
 		ext = filepath.Ext(filename)
 	}
 
-	return ext, nil
+	return ext, detectedMime, nil
 }

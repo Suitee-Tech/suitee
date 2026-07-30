@@ -1,5 +1,5 @@
 # Build stage
-FROM golang:1.25-alpine AS builder
+FROM golang:1.25.5-alpine3.22@sha256:3587db7cc96576822c606d119729370dbf581931c5f43ac6d3fa03ab4ed85a10 AS builder
 
 WORKDIR /app
 
@@ -13,7 +13,8 @@ COPY toca-portal/go.sum* ./toca-portal/
 
 # Download dependencies
 WORKDIR /app/toca-portal
-RUN --mount=type=cache,target=/go/pkg/mod go mod download
+RUN --mount=type=cache,target=/go/pkg/mod \
+    GOWORK=off GOFLAGS=-mod=readonly go mod download
 
 # Copy source code
 WORKDIR /app
@@ -25,13 +26,12 @@ WORKDIR /app/toca-portal
 # Build with optimizations
 RUN --mount=type=cache,target=/go/pkg/mod \
     --mount=type=cache,target=/root/.cache/go-build \
-    go mod tidy && \
-    CGO_ENABLED=0 GOOS=linux go build \
+    GOWORK=off CGO_ENABLED=0 GOOS=linux go build -mod=readonly \
     -ldflags="-w -s" \
     -o /server ./cmd/toca-portal
 
 # Runtime stage - minimal scratch image
-FROM alpine:latest
+FROM alpine:3.22@sha256:14358309a308569c32bdc37e2e0e9694be33a9d99e68afb0f5ff33cc1f695dce
 
 WORKDIR /app
 

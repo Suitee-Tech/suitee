@@ -101,6 +101,24 @@ export function getStatusMeta(status: DocumentStatus): StatusMeta {
   return STATUS_META[status] ?? STATUS_META.rascunho;
 }
 
+export function getSafeDocumentFallbackUrl(fileUrl: string | null | undefined): string | null {
+  const value = fileUrl?.trim();
+  if (!value) return null;
+
+  try {
+    const url = new URL(value, "https://suitee.invalid");
+    if (url.protocol !== "http:" && url.protocol !== "https:") return null;
+
+    const pathname = decodeURIComponent(url.pathname).replace(/\/+/g, "/");
+    if (/\/storage\/v1\/object\/authenticated(?:\/|$)/i.test(pathname)) {
+      return null;
+    }
+    return value;
+  } catch {
+    return null;
+  }
+}
+
 export function normalizeBackendStatus(raw: string | undefined | null): DocumentStatus {
   if (!raw) return "rascunho";
   if (raw === "pendente") return "pendente_assinatura";

@@ -1,5 +1,9 @@
 import { getEnv } from '../../lib/runtime-env';
+import { publishApiMutation } from '../lib/dataSync';
+import { normalizeStorageUrl } from '../media';
 import { createHttpClient, unwrapData, type RetryableAxiosRequestConfig } from './httpClient';
+
+export { normalizeStorageUrl } from '../media';
 
 export const API_URL = getEnv('VITE_API_URL') || 'http://localhost:8080/api/v1';
 
@@ -27,7 +31,15 @@ export const toGatewayUrl = (resourceUrl: string): string => {
  if (!resourceUrl) return '';
  try {
  const gatewayOrigin = getGatewayOrigin();
- const u = new URL(resourceUrl, gatewayOrigin); // suporta URL relativa
+ const normalizedResourceUrl = normalizeStorageUrl(resourceUrl);
+ if (!normalizedResourceUrl) return '';
+ const u = new URL(normalizedResourceUrl, gatewayOrigin); // suporta URL relativa
+
+ // Toda URL pública/assinada do Storage já está pronta para o navegador,
+ // inclusive quando o Supabase público roda em localhost.
+ if (u.pathname.startsWith('/storage/v1/')) {
+ return u.toString();
+ }
 
  // Se vier apontando para um host/porta interno (ex.: toca-core, localhost:8086), reescreve para o origin do gateway
  const isInternalHost = u.hostname.startsWith('toca-') || u.hostname === 'localhost' || u.hostname === '127.0.0.1';
@@ -158,7 +170,10 @@ const api = createHttpClient({
 });
 
 api.interceptors.response.use(
-  (response) => response,
+  (response) => {
+    publishApiMutation(response.config.method, response.config.url);
+    return response;
+  },
   async (error) => {
     const originalRequest = error.config as RetryableAxiosRequestConfig | undefined;
     if (!originalRequest) return Promise.reject(error);

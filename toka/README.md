@@ -20,16 +20,16 @@ O projeto frontend utiliza as seguintes tecnologias:
 ## 🛠️ Como Iniciar (Ambiente Local)
 
 ### Pré-requisitos
-- Node.js 20+
-- pnpm (`npm install -g pnpm`)
-- O backend rodando localmente (via docker-compose ou make run)
+- Node.js 24.18.0
+- pnpm 10.15.0 (versão fixada em `package.json`)
+- O backend rodando localmente (`make up ENV=local`)
 
 ### Passo a Passo
 
 1. **Instale as dependências**:
-   No diretório `./toka`, execute:
+   A partir da raiz, execute:
    ```bash
-   pnpm install
+   make frontend-install
    ```
 
 2. **Variáveis de Ambiente (Opcionais)**:
@@ -53,7 +53,7 @@ Se você preferir não instalar o Node.js/pnpm localmente, pode subir o frontend
 
 A partir da raiz do projeto, execute:
 ```bash
-make run-frontend
+make up ENV=local
 ```
 
 O contêiner irá iniciar o Nginx servindo o build de produção ou o ambiente de desenvolvimento, e a interface estará disponível na porta `http://localhost:3000`. Ele também já configura proxy reverso para os endpoints de `/api` e `/uploads`.
@@ -65,7 +65,7 @@ O contêiner irá iniciar o Nginx servindo o build de produção ou o ambiente d
 Para gerar o build otimizado de produção:
 
 ```bash
-pnpm build
+pnpm build:ci
 ```
 
 Os arquivos estáticos serão gerados na pasta `dist/`, prontos para serem servidos por um Nginx, S3, Vercel, Netlify, ou similares.
@@ -76,8 +76,8 @@ Os arquivos estáticos serão gerados na pasta `dist/`, prontos para serem servi
 
 Os testes End-to-End do frontend e integrações estão configurados com o Playwright.
 
-Para rodar os testes localmente (o backend e frontend precisam estar rodando):
+Para rodar o gate determinístico usado pelo CI:
 ```bash
-pnpm test:e2e
+pnpm test:e2e:ci
 ```
 Os testes e fixtures encontram-se na pasta `e2e/`.

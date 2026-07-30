@@ -11,7 +11,7 @@ export type DealStatus =
 export type DealType = 'SALE' | 'RENT';
 
 /** Role of a broker in a deal (captador, visitador, fechamento) */
-export type BrokerParticipationRole = 'captador' | 'visitador' | 'fechamento';
+export type BrokerParticipationRole = 'captador' | 'co_captador' | 'visitador' | 'atendente' | 'fechamento' | 'imobiliaria';
 
 /** Tracks a broker's participation in a deal for history and commission split */
 export interface BrokerParticipation {
@@ -305,6 +305,8 @@ export interface CreateDealDTO {
   owner_document?: string;
   owner_account_id?: string;
   parties?: CreatePartyDTO[];
+  /** Initial commission split inherited from the property capture. */
+  broker_participations?: BrokerParticipation[];
 }
 
 export interface UpdateDealStatusDTO {

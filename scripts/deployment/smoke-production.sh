@@ -10,7 +10,14 @@ SMOKE_DELAY_SECONDS="${SMOKE_DELAY_SECONDS:-10}"
 SMOKE_REQUEST_TIMEOUT_SECONDS="${SMOKE_REQUEST_TIMEOUT_SECONDS:-20}"
 
 tmp_dir="$(mktemp -d)"
-trap 'rm -rf "$tmp_dir"' EXIT
+cleanup() {
+  local status=$?
+  trap - EXIT
+  set +e
+  rm -rf "$tmp_dir"
+  exit "$status"
+}
+trap cleanup EXIT
 
 probe() {
   local name="$1"

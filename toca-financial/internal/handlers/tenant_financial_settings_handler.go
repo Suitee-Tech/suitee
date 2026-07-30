@@ -53,7 +53,7 @@ func (h *TenantFinancialSettingsHandler) Get(c *gin.Context) {
 	}
 	s, err := h.service.Get(ctx, tenantID)
 	if err != nil {
-		response.InternalServerError(c, err.Error())
+		respondInternalError(c, err)
 		return
 	}
 	response.Success(c, "Financial settings retrieved successfully", s)
@@ -86,7 +86,7 @@ func (h *TenantFinancialSettingsHandler) Update(c *gin.Context) {
 	// partial update sem perder os defaults nem o updated_by anterior.
 	current, err := h.service.Get(ctx, tenantID)
 	if err != nil {
-		response.InternalServerError(c, err.Error())
+		respondInternalError(c, err)
 		return
 	}
 	if current == nil {

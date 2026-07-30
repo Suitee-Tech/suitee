@@ -31,7 +31,9 @@ func (r *chargePostgresRepository) Create(ctx context.Context, c *charge.Charge)
 	// "skipped" via the absence of a returned created_at.
 	if c.SourceEventID != "" {
 		query := `INSERT INTO financial.charges (id, tenant_id, metadata) VALUES ($1, $2, $3)
-		          ON CONFLICT ON CONSTRAINT uq_finance_charges_source_event_id DO NOTHING
+		          ON CONFLICT (tenant_id, ((metadata->>'source_event_id')))
+		          WHERE deleted_at IS NULL AND (metadata->>'source_event_id') IS NOT NULL
+		          DO NOTHING
 		          RETURNING created_at`
 		row := r.db.QueryRowContext(ctx, query, c.ID, c.TenantID, string(metadata))
 		if err := row.Scan(&c.CreatedAt); err != nil {

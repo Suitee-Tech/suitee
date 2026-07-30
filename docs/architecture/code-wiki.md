@@ -128,15 +128,19 @@ make stop
 ```
 To stop services and completely wipe all database volumes:
 ```bash
-make clean
+make reset ENV=local CONFIRM=reset
 ```
 
 ### Testing
-To run the Playwright End-to-End test suite against the running stack:
+To run the deterministic Playwright suite:
 ```bash
 make test-e2e
 ```
-To run tests in an isolated Docker environment:
+To run the isolated Docker smoke followed by the deterministic Playwright
+journeys:
 ```bash
 make test-e2e-isolated
 ```
+
+Esse alvo de compatibilidade executa dois gates independentes; não substitui
+as specs Playwright classificadas como `fullStack`.

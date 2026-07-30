@@ -48,11 +48,9 @@ type StackConfig struct {
 //     because Recovery rewrites the response before this resumes)
 //  3. CORS              — only when StackConfig.CORS != nil
 //  4. SecurityHeaders   — only when StackConfig.SecurityHeaders is true
-//  5. RequestTimeout    — wraps handler chain in a goroutine + deadline
-//  6. Recovery          — placed INSIDE the timeout's goroutine so it
-//     can recover from panics thrown by the handler (a recovery placed
-//     outside the timeout runs in a different goroutine and the panic
-//     propagates uncaught — verified in stack_test.go)
+//  5. RequestTimeout    — adds a cancellable deadline to the request
+//     context while keeping the handler chain in the request goroutine
+//  6. Recovery          — converts handler panics to a JSON 500 response
 //
 // Tracing (pkg/tracing.Middleware) and metrics (pkg/metrics.GinMiddleware)
 // are not part of this stack because they depend on the service name;

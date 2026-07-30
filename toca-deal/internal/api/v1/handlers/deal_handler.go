@@ -77,12 +77,13 @@ type CreateDealRequest struct {
 	// these fields lets us populate the owner Party directly instead of relying
 	// on a service-to-service CRM lookup that may fail silently (missing
 	// INTERNAL_API_KEY, CRM_SERVICE_URL, network).
-	OwnerName      string               `json:"owner_name,omitempty"`
-	OwnerEmail     string               `json:"owner_email,omitempty"`
-	OwnerPhone     string               `json:"owner_phone,omitempty"`
-	OwnerDocument  string               `json:"owner_document,omitempty"`
-	OwnerAccountID string               `json:"owner_account_id,omitempty"`
-	Parties        []CreatePartyRequest `json:"parties,omitempty"`
+	OwnerName            string                       `json:"owner_name,omitempty"`
+	OwnerEmail           string                       `json:"owner_email,omitempty"`
+	OwnerPhone           string                       `json:"owner_phone,omitempty"`
+	OwnerDocument        string                       `json:"owner_document,omitempty"`
+	OwnerAccountID       string                       `json:"owner_account_id,omitempty"`
+	Parties              []CreatePartyRequest         `json:"parties,omitempty"`
+	BrokerParticipations []SetBrokerParticipationItem `json:"broker_participations,omitempty" binding:"omitempty,dive"`
 }
 
 type CreatePartyRequest struct {
@@ -219,6 +220,23 @@ func (h *DealHandler) Create(c *gin.Context) {
 			response.InternalServerError(c, err.Error())
 		}
 		return
+	}
+	if len(req.BrokerParticipations) > 0 {
+		participations := make([]deal.BrokerParticipation, 0, len(req.BrokerParticipations))
+		for _, p := range req.BrokerParticipations {
+			participations = append(participations, deal.BrokerParticipation{
+				BrokerID:   p.BrokerID,
+				Role:       deal.BrokerParticipationRole(p.Role),
+				Percentage: p.Percentage,
+			})
+		}
+		d, err = h.service.SetBrokerParticipations(
+			c.Request.Context(), tenantID, d.ID, "", req.BrokerID, "", participations,
+		)
+		if err != nil {
+			response.ValidationError(c, err.Error())
+			return
+		}
 	}
 
 	response.Created(c, "Deal created successfully", d)

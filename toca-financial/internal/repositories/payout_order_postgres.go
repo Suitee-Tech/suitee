@@ -26,7 +26,11 @@ func (r *payoutOrderPostgresRepository) Create(ctx context.Context, order *payou
 	metadata, _ := json.Marshal(order)
 	if order.SourceEventID != "" {
 		query := `INSERT INTO financial.payout_orders (id, tenant_id, metadata) VALUES ($1, $2, $3)
-		          ON CONFLICT ON CONSTRAINT uq_finance_payout_orders_source_event_id DO NOTHING
+		          ON CONFLICT (tenant_id, ((metadata->>'source_event_id')))
+		          WHERE deleted_at IS NULL
+		            AND (metadata->>'source_event_id') IS NOT NULL
+		            AND COALESCE((metadata->>'status'), '') <> 'CANCELLED'
+		          DO NOTHING
 		          RETURNING created_at`
 		row := r.db.QueryRowContext(ctx, query, order.ID, order.TenantID, string(metadata))
 		if err := row.Scan(&order.CreatedAt); err != nil {

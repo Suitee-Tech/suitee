@@ -6,10 +6,10 @@
 > atual. O estado canônico está no [TODO P1-04](../TODO.md) e no
 > [diagnóstico consolidado](../ANALISE_DIAGNOSTICO.md).
 >
-> Em 18/07/2026, `Finance.tsx` tem 1.878 linhas, `Rentals.tsx` 1.596,
-> `Messages.tsx` 1.916 e `ContractTab.tsx` 1.039. A extração de
-> `Messages/ConversationThread.tsx` permanece incompleta e impede o typecheck
-> completo, embora o build Vite de produção e 378 testes Vitest passem.
+> Em 29/07/2026, `Finance.tsx`, `Rentals.tsx`, `Messages.tsx` e
+> `ContractTab.tsx` ainda requerem decomposição. A extração órfã e truncada
+> `Messages/ConversationThread.tsx` foi removida; typecheck, build Vite e
+> 497 testes Vitest passam.
 
 Este documento estabelece o plano estratégico para refatorar o frontend da plataforma Suitee (React + Vite), focando na manutenibilidade, redução do tamanho dos arquivos, melhoria da performance e organização arquitetural, **sem perder nenhuma funcionalidade existente**.
 

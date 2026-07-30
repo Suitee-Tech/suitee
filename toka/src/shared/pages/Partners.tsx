@@ -31,6 +31,7 @@ import { getCompany } from "../services/auth.service";
 import { usePermissionsContext } from "../../lib/permissions/PermissionsContext";
 import { NovoParceiroModal, GerenciarAcordoModal } from "../components/PartnerModals";
 import { SharedPortfolioModal } from "../components/SharedPortfolioModal";
+import { MediaImage } from "../components/MediaImage";
 import { CounterpartyLancamentosLink } from "../components/lancamentos/CounterpartyLancamentosLink";
 
 interface PartnerUI extends Partnership {
@@ -465,7 +466,7 @@ export function Partners() {
                 <div className="p-6">
                   <div className="flex justify-between items-start mb-4">
                     <div className="flex items-center gap-4">
-                      <img
+                      <MediaImage
                         src={partner.logo}
                         alt={partner.name}
                         className="w-14 h-14 rounded-xl object-cover border border-border"

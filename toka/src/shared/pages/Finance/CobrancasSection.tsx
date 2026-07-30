@@ -56,7 +56,7 @@ type CobrancasSectionProps = {
  cobrancaStatusOpen: boolean;
  filtersDispatch: Dispatch<FilterAction>;
  navigate: NavigateFunction;
- updateTransaction: (id: string, updates: Partial<Transaction>) => Promise<void>;
+ updateTransaction: (id: string, updates: Partial<Transaction>) => Promise<boolean>;
  setSelectedTransaction: Dispatch<SetStateAction<any>>;
  setEditing: Dispatch<SetStateAction<FinanceEditSelection | null>>;
  setShowNovaCobranca: Dispatch<SetStateAction<boolean>>;
@@ -426,9 +426,9 @@ export function CobrancasSection({
  variant: 'warning',
  doubleConfirm: true,
  doubleConfirmLabel: 'Esta acao altera o status financeiro deste lancamento.',
- onConfirm: () => {
+ onConfirm: async () => {
+ await updateTransaction(tx.id, { status: 'Pago' });
  closeConfirm();
- updateTransaction(tx.id, { status: 'Pago' });
  toast.success('Pagamento registrado', {
  description: `${tx.desc || tx.id} - ${formatCurrency(tx.valor)} baixado como pago.`,
  action: {

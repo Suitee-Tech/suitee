@@ -94,6 +94,9 @@ func TestPropertyMedia_UploadImage(t *testing.T) {
 	if !strings.HasPrefix(st.uploadedFilename, "prop123/") {
 		t.Fatalf("expected filename prefix prop123/, got %s", st.uploadedFilename)
 	}
+	if st.uploadedContentType != "image/jpeg" {
+		t.Fatalf("expected detected content type image/jpeg, got %s", st.uploadedContentType)
+	}
 
 	var resp response.Response
 	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {

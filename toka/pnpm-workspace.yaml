@@ -1,6 +1,3 @@
-overrides:
-  vite: 6.3.5
-
 ignoredBuiltDependencies:
   - "@tailwindcss/oxide"
   - core-js

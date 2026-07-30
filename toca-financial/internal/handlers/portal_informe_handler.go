@@ -46,7 +46,7 @@ func (h *PortalInformeHandler) resolveOwnerScope(c *gin.Context) (tenantID strin
 	}
 	leadIDs, err = h.crossRepo.LeadIDsForAccount(c.Request.Context(), tenantID, accountID)
 	if err != nil {
-		response.InternalServerError(c, err.Error())
+		respondInternalError(c, err)
 		return "", nil, false
 	}
 	return tenantID, leadIDs, true
@@ -81,7 +81,7 @@ func (h *PortalInformeHandler) ListMine(c *gin.Context) {
 	year, _ := strconv.Atoi(c.Query("year"))
 	all, err := h.fiscalService.ListInformes(c.Request.Context(), tenantID, year)
 	if err != nil {
-		response.InternalServerError(c, err.Error())
+		respondInternalError(c, err)
 		return
 	}
 
@@ -128,7 +128,7 @@ func (h *PortalInformeHandler) DownloadMine(c *gin.Context) {
 
 	pdf, err := service.RenderInformePDF(informe)
 	if err != nil {
-		response.InternalServerError(c, err.Error())
+		respondInternalError(c, err)
 		return
 	}
 

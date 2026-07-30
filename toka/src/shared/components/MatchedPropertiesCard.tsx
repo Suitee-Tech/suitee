@@ -4,6 +4,7 @@ import { Sparkles, BedDouble, Maximize2, MapPin, ExternalLink, Loader2, AlertTri
 import { clsx } from "clsx";
 import { formatCurrencyBRL0 } from "../utils/format";
 import { leadService, type MatchedProperty } from "../services/lead.service";
+import { MediaImage } from "./MediaImage";
 
 interface MatchedPropertiesCardProps {
   leadId: string;
@@ -130,7 +131,7 @@ function MatchCardItem({ match }: { match: MatchedProperty }) {
         title={breakdown}
       >
         {p.thumbnail_url ? (
-          <img
+          <MediaImage
             src={p.thumbnail_url}
             alt={p.title}
             className="w-16 h-16 rounded-lg object-cover border border-border shrink-0"
