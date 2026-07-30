@@ -1,11 +1,13 @@
 package handlers
 
 import (
+	"strings"
+
 	"github.com/gin-gonic/gin"
+	"github.com/oginoino/toca/pkg/audit"
 	"github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/response"
 	service "github.com/oginoino/toca/toca-financial/internal/services"
-	"strings"
 )
 
 // FinancialPreviewHandler expõe os endpoints read-only de prévia
@@ -86,6 +88,24 @@ func (h *FinancialPreviewHandler) PreviewByContract(c *gin.Context) {
 		respondInternalError(c, err)
 		return
 	}
+
+	// Audit: register commission distribution data access for tracking
+	audit.Record(ctx, audit.Entry{
+		Action:     "commission.distribution_loaded",
+		EntityType: "Contract",
+		EntityID:   contractID,
+		After: map[string]any{
+			"commissions_count":      len(preview.Commissions),
+			"total_commission_cents": preview.TotalCommissionCents,
+			"deal_id":                preview.DealID,
+			"deal_type":              preview.DealType,
+		},
+		Metadata: map[string]any{
+			"source":      "financial-preview",
+			"entity_type": "Contract",
+		},
+	})
+
 	response.Success(c, "Financial preview retrieved successfully", preview)
 }
 
