@@ -26,6 +26,27 @@ const (
 	ChannelStatusArchived ChannelStatus = "archived"
 )
 
+// ChannelInfoSection groups related links and reference data displayed in the
+// channel details panel (property, parties, owner, documents, etc.).
+type ChannelInfoSection struct {
+	Label string            `json:"label"`
+	Items []ChannelInfoItem `json:"items"`
+}
+
+// ChannelInfoItem is a single row inside a ChannelInfoSection.
+type ChannelInfoItem struct {
+	Label string `json:"label"`
+	Value string `json:"value,omitempty"`
+	Link  string `json:"link,omitempty"`
+}
+
+// ChannelInfo holds structured reference data pinned to a channel (property
+// links, party contacts, owner docs, etc.). Stored inside the channel JSONB
+// metadata so it never needs a separate table or migration.
+type ChannelInfo struct {
+	Sections []ChannelInfoSection `json:"sections,omitempty"`
+}
+
 // Channel represents a messaging channel (group/room)
 type Channel struct {
 	ID           string        `json:"id" bson:"id"`
@@ -39,6 +60,7 @@ type Channel struct {
 	CreatedBy    string        `json:"created_by" bson:"createdby"`
 	PinnedBy     []string      `json:"pinned_by,omitempty" bson:"pinnedby,omitempty"` // User IDs who pinned this channel
 	MutedBy      []string      `json:"muted_by,omitempty" bson:"mutedby,omitempty"`   // User IDs who muted this channel
+	Info         *ChannelInfo  `json:"info,omitempty" bson:"info,omitempty"`          // Structured info panel data
 	CreatedAt    time.Time     `json:"created_at" bson:"createdat"`
 	UpdatedAt    time.Time     `json:"updated_at" bson:"updatedat"`
 	LastMessage  *Message      `json:"last_message,omitempty" bson:"lastmessage,omitempty"`
