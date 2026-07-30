@@ -47,7 +47,7 @@ type FiscalRepository interface {
 	AddReportHistory(ctx context.Context, h *fiscal.ReportHistory) error
 	SaveReport(ctx context.Context, h *fiscal.ReportHistory) error
 	ListReportHistory(ctx context.Context, tenantID string, limit, offset int64) ([]*fiscal.ReportHistory, int64, error)
-	GetReportByID(ctx context.Context, id string) (*fiscal.ReportHistory, error)
+	GetReportByID(ctx context.Context, tenantID, id string) (*fiscal.ReportHistory, error)
 
 	CountChargesByYear(ctx context.Context, tenantID string, year int, t string) (int, float64, error)
 }
@@ -195,18 +195,18 @@ func (s *FiscalService) GenerateDimob(ctx context.Context, tenantID string, year
 
 // ── NFS-e ──
 
-func (s *FiscalService) ListNfse(ctx context.Context, tenantID, month, status string, limit, offset int64) ([]*fiscal.Nfse, int64, error) {
+func (s *FiscalService) ListNfse(ctx context.Context, tenantID, referenceMonth, status string, limit, offset int64) ([]*fiscal.Nfse, int64, error) {
 	if limit <= 0 {
 		limit = 20
 	}
-	return s.repo.ListNfse(ctx, tenantID, month, status, limit, offset)
+	return s.repo.ListNfse(ctx, tenantID, status, referenceMonth, limit, offset)
 }
 
 func (s *FiscalService) IssueNfse(ctx context.Context, tenantID, referenceMonth, recipientID string, amount float64, serviceDescription string) (*fiscal.Nfse, error) {
 	nfse := fiscal.NewNfse(tenantID, referenceMonth, recipientID, amount, serviceDescription)
 	nfse.Status = fiscal.NfseStatusIssued
 
-	if err := s.repo.SaveNfse(ctx, nfse); err != nil {
+	if err := s.repo.CreateNfse(ctx, nfse); err != nil {
 		return nil, err
 	}
 
@@ -349,8 +349,8 @@ func (s *FiscalService) ListReports(ctx context.Context, tenantID string, limit,
 	return s.repo.ListReportHistory(ctx, tenantID, limit, offset)
 }
 
-func (s *FiscalService) GetReportByID(ctx context.Context, id string) (*fiscal.ReportHistory, error) {
-	return s.repo.GetReportByID(ctx, id)
+func (s *FiscalService) GetReportByID(ctx context.Context, tenantID, id string) (*fiscal.ReportHistory, error) {
+	return s.repo.GetReportByID(ctx, tenantID, id)
 }
 
 // ── DIMOB — geração do arquivo TXT (layout RFB, #418) ──

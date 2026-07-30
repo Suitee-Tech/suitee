@@ -32,6 +32,7 @@ type ResponsibleParty string
 const (
 	ResponsibleTenant ResponsibleParty = "TENANT"
 	ResponsibleOwner  ResponsibleParty = "OWNER"
+	ResponsibleAgency ResponsibleParty = "AGENCY"
 )
 
 type Status string
@@ -146,7 +147,7 @@ func ValidateType(t Type) error {
 
 func ValidateResponsible(r ResponsibleParty) error {
 	switch r {
-	case ResponsibleTenant, ResponsibleOwner:
+	case ResponsibleTenant, ResponsibleOwner, ResponsibleAgency:
 		return nil
 	}
 	return errors.New("invalid responsible party")

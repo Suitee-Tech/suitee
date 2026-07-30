@@ -11,6 +11,8 @@ import { chargeService, type Charge, type CreateChargeDTO, type MarkPaidDTO, typ
 import { transferService, type OwnerTransfer, type CreateTransferDTO } from "../services/transfer.service";
 import { collectionService, type Collection, type CreateCollectionDTO, type UpdateCollectionDTO, type AddActionDTO } from "../services/collection.service";
 import { transactionService, type TransactionDTO, type CreateTransactionDTO, type UpdateTransactionDTO } from "../services/transaction.service";
+import { useDataChangeRefresh } from "../hooks/useDataChangeRefresh";
+import { useRequestScopeGuard } from "../hooks/useRequestScopeGuard";
 
 type FinanceLoading = {
   transactions: boolean;
@@ -31,7 +33,7 @@ type FinanceErrors = {
 type FinanceContextValue = {
   transactions: Transaction[];
   addTransaction: (t: Transaction) => Promise<void>;
-  updateTransaction: (id: string, updates: Partial<Transaction>) => Promise<void>;
+  updateTransaction: (id: string, updates: Partial<Transaction>) => Promise<boolean>;
   deleteTransaction: (id: string) => Promise<void>;
 
   charges: Charge[];
@@ -85,6 +87,9 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   const { isAuthenticated, user } = useAuth();
   const { can, isLoading: permissionsLoading } = usePermissionsContext();
   const { appendAuditLogEntry } = useAuditLogContext();
+  const beginScopedRequest = useRequestScopeGuard(
+    `${isAuthenticated}:${user?.current_company_id ?? ""}`,
+  );
 
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [charges, setCharges] = useState<Charge[]>([]);
@@ -109,8 +114,23 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   });
 
   const runIdRef = useRef(0);
+  const mutationSequenceRef = useRef(new Map<string, number>());
+  const beginFinanceMutation = useCallback((entityKey?: string) => {
+    const isCurrentScope = beginScopedRequest();
+    const runId = runIdRef.current;
+    const sequence = entityKey
+      ? (mutationSequenceRef.current.get(entityKey) ?? 0) + 1
+      : 0;
+    if (entityKey) mutationSequenceRef.current.set(entityKey, sequence);
+    return () =>
+      isCurrentScope() &&
+      runId === runIdRef.current &&
+      (!entityKey || mutationSequenceRef.current.get(entityKey) === sequence);
+  }, [beginScopedRequest]);
 
-  const inflightRef = useRef<Record<keyof FinanceLoading, Promise<void> | null>>({
+  const inflightRef = useRef<
+    Record<keyof FinanceLoading, { runId: number; promise: Promise<void> } | null>
+  >({
     transactions: null,
     charges: null,
     overdueCharges: null,
@@ -118,15 +138,18 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     collections: null,
   });
 
-  const dedupe = useCallback(<K extends keyof FinanceLoading>(key: K, fn: () => Promise<void>) => {
+  const dedupe = useCallback(<K extends keyof FinanceLoading>(key: K, runId: number, fn: () => Promise<void>) => {
     const existing = inflightRef.current[key];
-    if (existing) return existing;
+    if (existing?.runId === runId) return existing.promise;
 
-    const p = fn().finally(() => {
-      inflightRef.current[key] = null;
+    let promise: Promise<void>;
+    promise = fn().finally(() => {
+      if (inflightRef.current[key]?.promise === promise) {
+        inflightRef.current[key] = null;
+      }
     });
-    inflightRef.current[key] = p;
-    return p;
+    inflightRef.current[key] = { runId, promise };
+    return promise;
   }, []);
 
   const mapTransactionDtoToTransaction = useCallback(
@@ -153,7 +176,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
 
   const fetchTransactions = useCallback(
     async (runId: number) => {
-      await dedupe("transactions", async () => {
+      await dedupe("transactions", runId, async () => {
         setLoading((p) => ({ ...p, transactions: true }));
         setErrors((p) => ({ ...p, transactions: null }));
         try {
@@ -180,7 +203,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
 
   const fetchCharges = useCallback(
     async (runId: number) => {
-      await dedupe("charges", async () => {
+      await dedupe("charges", runId, async () => {
         setLoading((p) => ({ ...p, charges: true }));
         setErrors((p) => ({ ...p, charges: null }));
         try {
@@ -203,7 +226,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
 
   const fetchOverdueCharges = useCallback(
     async (runId: number) => {
-      await dedupe("overdueCharges", async () => {
+      await dedupe("overdueCharges", runId, async () => {
         setLoading((p) => ({ ...p, overdueCharges: true }));
         setErrors((p) => ({ ...p, overdueCharges: null }));
         try {
@@ -226,7 +249,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
 
   const fetchTransfers = useCallback(
     async (runId: number) => {
-      await dedupe("transfers", async () => {
+      await dedupe("transfers", runId, async () => {
         setLoading((p) => ({ ...p, transfers: true }));
         setErrors((p) => ({ ...p, transfers: null }));
         try {
@@ -249,7 +272,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
 
   const fetchCollections = useCallback(
     async (runId: number) => {
-      await dedupe("collections", async () => {
+      await dedupe("collections", runId, async () => {
         setLoading((p) => ({ ...p, collections: true }));
         setErrors((p) => ({ ...p, collections: null }));
         try {
@@ -270,9 +293,30 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     [dedupe],
   );
 
+  const reconcileFinance = useCallback(async () => {
+    const runId = runIdRef.current;
+    const requests: Promise<void>[] = [];
+    if (can("finance:read")) {
+      requests.push(fetchTransactions(runId), fetchTransfers(runId));
+    }
+    if (can("charges:read")) {
+      requests.push(fetchCharges(runId), fetchOverdueCharges(runId), fetchCollections(runId));
+    }
+    await Promise.all(requests);
+  }, [can, fetchCharges, fetchCollections, fetchOverdueCharges, fetchTransactions, fetchTransfers]);
+
+  useDataChangeRefresh(
+    ["finance", "transactions", "charges", "transfers", "collections", "commissions", "payouts", "receivables", "payables"],
+    reconcileFinance,
+    {
+      enabled: isAuthenticated && Boolean(user?.current_company_id) && !permissionsLoading,
+    },
+  );
+
   useEffect(() => {
     if (!isAuthenticated || !user?.current_company_id || permissionsLoading) {
       runIdRef.current += 1;
+      mutationSequenceRef.current.clear();
       setTransactions([]);
       setCharges([]);
       setOverdueCharges([]);
@@ -290,6 +334,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
 
     const runId = runIdRef.current + 1;
     runIdRef.current = runId;
+    mutationSequenceRef.current.clear();
 
     setTransactions([]);
     setCharges([]);
@@ -326,6 +371,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
 
   const addTransaction = useCallback(
     async (t: Transaction) => {
+      const isCurrent = beginFinanceMutation(`transaction:${t.id}`);
       try {
         const dto: CreateTransactionDTO = {
           contract_id: t.contractId,
@@ -345,6 +391,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
           utility_deductions: t.utilityDeductions !== undefined ? coerceMoneyBR((t as any).utilityDeductions) : undefined,
         };
         const response = await transactionService.create(dto);
+        if (!isCurrent()) return;
         const created = unwrapApiData<TransactionDTO>(response);
         const mapped = mapTransactionDtoToTransaction(created);
         setTransactions((prev) => [...prev, mapped]);
@@ -358,15 +405,18 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
           user: "Usuario Atual",
         });
       } catch (error) {
+        if (!isCurrent()) return;
         console.error("Erro ao criar transação:", error);
         toast.error("Erro ao criar transação.");
       }
     },
-    [appendAuditLogEntry, mapTransactionDtoToTransaction],
+    [appendAuditLogEntry, beginFinanceMutation, mapTransactionDtoToTransaction],
   );
 
   const updateTransaction = useCallback(
     async (id: string, updates: Partial<Transaction>) => {
+      const isCurrent = beginFinanceMutation(`transaction:${id}`);
+      const runId = runIdRef.current;
       const oldTx = transactions.find((t) => t.id === id);
       setTransactions((prev) => prev.map((t) => (t.id === id ? { ...t, ...updates } : t)));
 
@@ -387,7 +437,13 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
         if (updates.maintenanceDeductions !== undefined) dto.maintenance_deductions = coerceMoneyBR((updates as any).maintenanceDeductions);
         if (updates.utilityDeductions !== undefined) dto.utility_deductions = coerceMoneyBR((updates as any).utilityDeductions);
 
-        await transactionService.update(id, dto);
+        const response = await transactionService.update(id, dto);
+        if (!isCurrent()) return false;
+        const updated = unwrapApiData<TransactionDTO>(response);
+        if (updated?.id) {
+          const reconciled = mapTransactionDtoToTransaction(updated);
+          setTransactions((prev) => prev.map((t) => (t.id === id ? reconciled : t)));
+        }
 
         if (oldTx) {
           const changes: { field: string; oldValue: string; newValue: string }[] = [];
@@ -416,20 +472,28 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
             });
           }
         }
+        return true;
       } catch (error) {
+        if (!isCurrent()) return false;
         console.error("Erro ao atualizar transação:", error);
-        fetchTransactions(runIdRef.current);
+        if (oldTx) {
+          setTransactions((prev) => prev.map((t) => (t.id === id ? oldTx : t)));
+        }
+        await fetchTransactions(runId);
         toast.error("Erro ao atualizar transação.");
+        throw error;
       }
     },
-    [appendAuditLogEntry, fetchTransactions, transactions],
+    [appendAuditLogEntry, beginFinanceMutation, fetchTransactions, mapTransactionDtoToTransaction, transactions],
   );
 
   const deleteTransaction = useCallback(
     async (id: string) => {
+      const isCurrent = beginFinanceMutation(`transaction:${id}`);
       setTransactions((prev) => prev.filter((t) => t.id !== id));
       try {
         await transactionService.delete(id);
+        if (!isCurrent()) return;
         appendAuditLogEntry({
           id: `AUD-${Date.now()}-${crypto.getRandomValues(new Uint32Array(1))[0].toString(36).substring(0, 6)}`,
           entityType: "transaction",
@@ -440,15 +504,17 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
           user: "Usuario Atual",
         });
       } catch (error) {
+        if (!isCurrent()) return;
         console.error("Erro ao excluir transação:", error);
         fetchTransactions(runIdRef.current);
         toast.error("Erro ao excluir transação.");
       }
     },
-    [appendAuditLogEntry, fetchTransactions],
+    [appendAuditLogEntry, beginFinanceMutation, fetchTransactions],
   );
 
   const addCharge = useCallback(async (data: CreateChargeDTO) => {
+    const isCurrent = beginFinanceMutation();
     try {
       const normalized: CreateChargeDTO = {
         ...data,
@@ -456,31 +522,38 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
         discount: data.discount !== undefined ? coerceMoneyBR((data as any).discount) : undefined,
       };
       const response = await chargeService.create(normalized);
+      if (!isCurrent()) return;
       const newCharge = unwrapApiData<Charge>(response);
       setCharges((prev) => [newCharge, ...prev]);
       toast.success("Cobrança criada com sucesso!");
     } catch (error) {
+      if (!isCurrent()) return;
       console.error("Erro ao criar cobrança:", error);
       toast.error("Erro ao criar cobrança.");
+      throw error;
     }
-  }, []);
+  }, [beginFinanceMutation]);
 
   const markChargePaid = useCallback(async (id: string, data: MarkPaidDTO) => {
+    const isCurrent = beginFinanceMutation(`charge:${id}`);
     try {
       const normalized: MarkPaidDTO = { ...data, paid_amount: coerceMoneyBR((data as any).paid_amount) };
       const response = await chargeService.markPaid(id, normalized);
+      if (!isCurrent()) return;
       const updated = unwrapApiData<Charge>(response);
       setCharges((prev) => prev.map((c) => (c.id === id ? updated : c)));
       setOverdueCharges((prev) => prev.filter((c) => c.id !== id));
       toast.success("Pagamento registrado!");
     } catch (error) {
+      if (!isCurrent()) return;
       console.error("Erro ao registrar pagamento:", error);
       toast.error("Erro ao registrar pagamento.");
       throw error;
     }
-  }, []);
+  }, [beginFinanceMutation]);
 
   const updateCharge = useCallback(async (id: string, data: UpdateChargeDTO) => {
+    const isCurrent = beginFinanceMutation(`charge:${id}`);
     try {
       const normalized: UpdateChargeDTO = {
         ...data,
@@ -490,24 +563,29 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
         interest: data.interest !== undefined ? coerceMoneyBR((data as any).interest) : undefined,
       };
       const response = await chargeService.update(id, normalized);
+      if (!isCurrent()) return;
       const updated = unwrapApiData<Charge>(response);
       setCharges((prev) => prev.map((c) => (c.id === id ? updated : c)));
       toast.success("Cobrança atualizada!");
     } catch (error) {
+      if (!isCurrent()) return;
       console.error("Erro ao atualizar cobrança:", error);
       toast.error("Erro ao atualizar cobrança.");
       throw error;
     }
-  }, []);
+  }, [beginFinanceMutation]);
 
   const cancelCharge = useCallback(async (id: string, reason: string) => {
+    const isCurrent = beginFinanceMutation(`charge:${id}`);
     try {
       const response = await chargeService.cancel(id, reason);
+      if (!isCurrent()) return;
       const updated = unwrapApiData<Charge>(response);
       setCharges((prev) => prev.map((c) => (c.id === id ? updated : c)));
       setOverdueCharges((prev) => prev.filter((c) => c.id !== id));
       toast.success("Cobrança cancelada.");
     } catch (error: any) {
+      if (!isCurrent()) return;
       console.error("Erro ao cancelar cobrança:", error);
       const status = error?.response?.status;
       const message = error?.response?.data?.message || "Erro ao cancelar cobrança.";
@@ -518,22 +596,26 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       }
       throw error;
     }
-  }, []);
+  }, [beginFinanceMutation]);
 
   const notifyCharge = useCallback(async (id: string) => {
+    const isCurrent = beginFinanceMutation();
     try {
       const response = await chargeService.notify(id);
+      if (!isCurrent()) return;
       const result = unwrapApiData<{ channels_sent?: string[] }>(response);
       const channels = result?.channels_sent?.join(", ") || "lembrete";
       toast.success(`Lembrete enviado (${channels}).`);
     } catch (error) {
+      if (!isCurrent()) return;
       console.error("Erro ao notificar cobrança:", error);
       toast.error("Erro ao enviar lembrete.");
       throw error;
     }
-  }, []);
+  }, [beginFinanceMutation]);
 
   const addTransfer = useCallback(async (data: CreateTransferDTO) => {
+    const isCurrent = beginFinanceMutation();
     try {
       const normalized: CreateTransferDTO = {
         ...data,
@@ -544,56 +626,71 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
         deduction_details: data.deduction_details?.map((d) => ({ ...d, amount: coerceMoneyBR((d as any).amount) })),
       };
       const response = await transferService.create(normalized);
+      if (!isCurrent()) return;
       const newTransfer = unwrapApiData<OwnerTransfer>(response);
       setTransfers((prev) => [newTransfer, ...prev]);
       toast.success("Repasse criado com sucesso!");
     } catch (error) {
+      if (!isCurrent()) return;
       console.error("Erro ao criar repasse:", error);
       toast.error("Erro ao criar repasse.");
+      throw error;
     }
-  }, []);
+  }, [beginFinanceMutation]);
 
   const approveTransfer = useCallback(async (id: string) => {
+    const isCurrent = beginFinanceMutation(`transfer:${id}`);
     try {
       const response = await transferService.approve(id);
+      if (!isCurrent()) return;
       const updated = unwrapApiData<OwnerTransfer>(response);
       setTransfers((prev) => prev.map((t) => (t.id === id ? updated : t)));
       toast.success("Repasse aprovado!");
     } catch (error) {
+      if (!isCurrent()) return;
       console.error("Erro ao aprovar repasse:", error);
       toast.error("Erro ao aprovar repasse.");
+      throw error;
     }
-  }, []);
+  }, [beginFinanceMutation]);
 
   const processTransfer = useCallback(async (id: string) => {
+    const isCurrent = beginFinanceMutation(`transfer:${id}`);
     try {
       const response = await transferService.process(id);
+      if (!isCurrent()) return;
       const updated = unwrapApiData<OwnerTransfer>(response);
       setTransfers((prev) => prev.map((t) => (t.id === id ? updated : t)));
       toast.success("Repasse processado!");
     } catch (error) {
+      if (!isCurrent()) return;
       console.error("Erro ao processar repasse:", error);
       toast.error("Erro ao processar repasse.");
+      throw error;
     }
-  }, []);
+  }, [beginFinanceMutation]);
 
   const addCollection = useCallback(async (data: CreateCollectionDTO) => {
+    const isCurrent = beginFinanceMutation();
     try {
       const normalized: CreateCollectionDTO = {
         ...data,
         total_debt: coerceMoneyBR((data as any).total_debt),
       };
       const response = await collectionService.create(normalized);
+      if (!isCurrent()) return;
       const newCollection = unwrapApiData<Collection>(response);
       setCollections((prev) => [newCollection, ...prev]);
       toast.success("Caso de inadimplência criado!");
     } catch (error) {
+      if (!isCurrent()) return;
       console.error("Erro ao criar inadimplência:", error);
       toast.error("Erro ao criar caso de inadimplência.");
     }
-  }, []);
+  }, [beginFinanceMutation]);
 
   const updateCollection = useCallback(async (id: string, data: UpdateCollectionDTO) => {
+    const isCurrent = beginFinanceMutation(`collection:${id}`);
     try {
       const normalized: UpdateCollectionDTO = {
         ...data,
@@ -601,40 +698,48 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
         negotiated_amount: data.negotiated_amount !== undefined ? coerceMoneyBR((data as any).negotiated_amount) : undefined,
       };
       const response = await collectionService.update(id, normalized);
+      if (!isCurrent()) return;
       const updated = unwrapApiData<Collection>(response);
       setCollections((prev) => prev.map((c) => (c.id === id ? updated : c)));
       toast.success("Inadimplência atualizada!");
     } catch (error) {
+      if (!isCurrent()) return;
       console.error("Erro ao atualizar inadimplência:", error);
       toast.error("Erro ao atualizar inadimplência.");
     }
-  }, []);
+  }, [beginFinanceMutation]);
 
   const addCollectionAction = useCallback(async (id: string, data: AddActionDTO) => {
+    const isCurrent = beginFinanceMutation(`collection:${id}`);
     try {
       const response = await collectionService.addAction(id, data);
+      if (!isCurrent()) return;
       const updated = unwrapApiData<Collection>(response);
       setCollections((prev) => prev.map((c) => (c.id === id ? updated : c)));
       toast.success("Ação registrada!");
     } catch (error) {
+      if (!isCurrent()) return;
       console.error("Erro ao adicionar ação:", error);
       toast.error("Erro ao registrar ação.");
     }
-  }, []);
+  }, [beginFinanceMutation]);
 
   const processDelinquency = useCallback(async () => {
+    const isCurrent = beginFinanceMutation();
     try {
       const response = await collectionService.processDelinquency();
+      if (!isCurrent()) return null;
       const result = unwrapApiData<any>(response);
       if (result && (result.collections_created > 0 || result.collections_updated > 0)) {
         await fetchCollections(runIdRef.current);
       }
-      return result;
+      return isCurrent() ? result : null;
     } catch (error) {
+      if (!isCurrent()) return null;
       console.error("Erro ao processar inadimplência:", error);
       throw error;
     }
-  }, [fetchCollections]);
+  }, [beginFinanceMutation, fetchCollections]);
 
   const refetchTransactions = useCallback(() => fetchTransactions(runIdRef.current), [fetchTransactions]);
   const refetchCharges = useCallback(() => fetchCharges(runIdRef.current), [fetchCharges]);

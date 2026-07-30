@@ -151,7 +151,7 @@ func (h *SettingsHandler) UploadAvatar(c *gin.Context) {
 		return
 	}
 
-	ext, err := storage.Validate("toca-avatars", file.Filename, file.Size, head[:n])
+	ext, detectedMIME, err := storage.ValidateWithMIME("toca-avatars", file.Filename, file.Size, head[:n])
 	if err != nil {
 		response.ValidationError(c, err.Error())
 		return
@@ -161,7 +161,7 @@ func (h *SettingsHandler) UploadAvatar(c *gin.Context) {
 
 	uniqueFilename := fmt.Sprintf("%s%s", uuid.NewString(), ext)
 
-	avatarURL, err := h.authService.UploadAvatar(c.Request.Context(), accountID, uniqueFilename, multiSrc)
+	avatarURL, err := h.authService.UploadAvatar(c.Request.Context(), accountID, uniqueFilename, detectedMIME, multiSrc)
 	if err != nil {
 		response.InternalServerError(c, err.Error())
 		return

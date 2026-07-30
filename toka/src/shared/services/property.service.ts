@@ -18,7 +18,13 @@ export type PropertyStatus =
 
 export type PropertyType = 'apartment' | 'house' | 'land' | 'commercial';
 export type ListingType = 'sale' | 'rent' | 'exchange';
-export type BrokerRole = 'captador' | 'co_captador' | 'visitador' | 'fechamento';
+export type BrokerRole =
+ | 'captador'
+ | 'co_captador'
+ | 'visitador'
+ | 'atendente'
+ | 'fechamento'
+ | 'imobiliaria';
 
 export interface Address {
  street: string;
@@ -111,6 +117,7 @@ export interface CapturingBrokerRef {
  id: string;
  creci?: string;
  role: BrokerRole;
+ commission_pct?: number;
  captured_at?: string;
 }
 

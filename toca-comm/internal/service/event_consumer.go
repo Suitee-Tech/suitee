@@ -122,10 +122,13 @@ func (c *EventConsumer) WithEmailService(emailService *EmailService) *EventConsu
 // eventID:   the source event's unique id (evt.EventID())
 // channel:   "whatsapp" | "sms" | "email"
 // recipient: identifier the dispatcher needs (account_id, broker_id, phone)
-//            — combined with channel + eventID as the dedup key
+//
+//	— combined with channel + eventID as the dedup key
+//
 // tenantID:  for RLS + multi-tenant analytics
 // dispatch:  the actual dispatcher call. Only invoked when this is the
-//            first delivery for (eventID, channel, recipient).
+//
+//	first delivery for (eventID, channel, recipient).
 func (c *EventConsumer) dispatchExternalIdempotent(ctx context.Context, eventID, channel, recipient, tenantID string, dispatch func() error) {
 	if dispatch == nil {
 		return
@@ -264,27 +267,30 @@ func (c *EventConsumer) Start(ctx context.Context) error {
 			OldStatus          string   `json:"old_status"`
 			NewStatus          string   `json:"new_status"`
 			CustomerAccountIDs []string `json:"customer_account_ids"`
+			ActorUserID        string   `json:"actor_user_id,omitempty"`
 		}
 		b, _ := json.Marshal(evt.Payload())
 		if err := json.Unmarshal(b, &payload); err != nil {
 			return err
 		}
 
-		if len(payload.CustomerAccountIDs) == 0 {
-			return nil
-		}
-
-		for _, accountID := range payload.CustomerAccountIDs {
-			data := map[string]interface{}{"tenant_id": payload.TenantID, "deal_id": payload.DealID}
-			dedupID := events.DeriveNotificationID(evt.EventID(), accountID, "deal_status_changed", payload.NewStatus)
-			_, _ = c.inAppService.CreateIdempotent(ctx, dedupID, payload.TenantID, accountID, notification.InAppTypeSystem, notification.PriorityNormal, "Atualização do Negócio", fmt.Sprintf("Status: %s", dealStatusLabel(payload.NewStatus)), fmt.Sprintf("/portal/deals/%s", payload.DealID), data)
+		if len(payload.CustomerAccountIDs) > 0 {
+			for _, accountID := range payload.CustomerAccountIDs {
+				data := map[string]interface{}{"tenant_id": payload.TenantID, "deal_id": payload.DealID}
+				dedupID := events.DeriveNotificationID(evt.EventID(), accountID, "deal_status_changed", payload.NewStatus)
+				_, _ = c.inAppService.CreateIdempotent(ctx, dedupID, payload.TenantID, accountID, notification.InAppTypeSystem, notification.PriorityNormal, "Atualização do Negócio", fmt.Sprintf("Status: %s", dealStatusLabel(payload.NewStatus)), fmt.Sprintf("/portal/deals/%s", payload.DealID), data)
+			}
 		}
 		if c.msgService != nil && c.msgService.Hub() != nil {
-			c.msgService.Hub().BroadcastEvent(payload.TenantID, payload.CustomerAccountIDs, "deal_status_changed", payload)
+			if len(payload.CustomerAccountIDs) > 0 {
+				c.msgService.Hub().BroadcastEvent(payload.TenantID, payload.CustomerAccountIDs, "deal_status_changed", payload)
+			}
 			// Mirror to operators so the Esteira Digital reflects stage
 			// changes in real time. The client-targeted broadcast above
 			// only reaches role="cliente"; this one excludes them.
-			c.msgService.Hub().BroadcastEventToTenantInternal(payload.TenantID, "deal_status_changed", payload)
+			if payload.TenantID != "" {
+				c.msgService.Hub().BroadcastEventToTenantInternal(payload.TenantID, "deal_status_changed", payload)
+			}
 		}
 		return nil
 	})
@@ -717,15 +723,19 @@ func (c *EventConsumer) Start(ctx context.Context) error {
 			return err
 		}
 		payload.MessageID = evt.EventID()
-		if payload.CustomerAccountID == "" {
-			return nil
+
+		if payload.CustomerAccountID != "" {
+			data := map[string]interface{}{"tenant_id": payload.TenantID, "lead_id": payload.LeadID}
+			dedupID := events.DeriveNotificationID(evt.EventID(), payload.CustomerAccountID, "lead_status_changed", payload.NewStatus)
+			_, _ = c.inAppService.CreateIdempotent(ctx, dedupID, payload.TenantID, payload.CustomerAccountID, notification.InAppTypeSystem, notification.PriorityNormal, "Atualização do Interesse", fmt.Sprintf("Status atualizado para %s", payload.NewStatus), "/portal/leads", data)
+			if c.msgService != nil && c.msgService.Hub() != nil {
+				c.msgService.Hub().BroadcastEvent(payload.TenantID, []string{payload.CustomerAccountID}, "lead_status_changed", payload)
+			}
 		}
-		data := map[string]interface{}{"tenant_id": payload.TenantID, "lead_id": payload.LeadID}
-		dedupID := events.DeriveNotificationID(evt.EventID(), payload.CustomerAccountID, "lead_status_changed", payload.NewStatus)
-		_, _ = c.inAppService.CreateIdempotent(ctx, dedupID, payload.TenantID, payload.CustomerAccountID, notification.InAppTypeSystem, notification.PriorityNormal, "Atualização do Interesse", fmt.Sprintf("Status atualizado para %s", payload.NewStatus), "/portal/leads", data)
 		if c.msgService != nil && c.msgService.Hub() != nil {
-			c.msgService.Hub().BroadcastEvent(payload.TenantID, []string{payload.CustomerAccountID}, "lead_status_changed", payload)
-			c.msgService.Hub().BroadcastEventToTenantInternal(payload.TenantID, "lead_status_changed", payload)
+			if payload.TenantID != "" {
+				c.msgService.Hub().BroadcastEventToTenantInternal(payload.TenantID, "lead_status_changed", payload)
+			}
 		}
 		return nil
 	})
@@ -928,14 +938,18 @@ func (c *EventConsumer) Start(ctx context.Context) error {
 		if err := json.Unmarshal(b, &payload); err != nil {
 			return err
 		}
-		if payload.CustomerAccountID == "" {
-			return nil
-		}
 		if c.msgService != nil && c.msgService.Hub() != nil {
-			c.msgService.Hub().BroadcastEvent(payload.TenantID, []string{payload.CustomerAccountID}, "checklist_solicited", payload)
+			if payload.CustomerAccountID != "" {
+				c.msgService.Hub().BroadcastEvent(payload.TenantID, []string{payload.CustomerAccountID}, "checklist_solicited", payload)
+			}
 			// Operators on the Esteira need to see the document request
 			// land in the "Documentos" tab in real time.
-			c.msgService.Hub().BroadcastEventToTenantInternal(payload.TenantID, "checklist_solicited", payload)
+			if payload.TenantID != "" {
+				c.msgService.Hub().BroadcastEventToTenantInternal(payload.TenantID, "checklist_solicited", payload)
+			}
+		}
+		if payload.CustomerAccountID == "" {
+			return nil
 		}
 		data := map[string]interface{}{"tenant_id": payload.TenantID, "deal_id": payload.DealID, "item_id": payload.ItemID}
 		dedupID := events.DeriveNotificationID(evt.EventID(), payload.CustomerAccountID, "checklist_solicited", payload.ItemID)
@@ -1027,10 +1041,10 @@ func (c *EventConsumer) Start(ctx context.Context) error {
 		}
 		ctaURL := fmt.Sprintf("/leads/%s", payload.LeadID)
 		data := map[string]interface{}{
-			"tenant_id":        payload.TenantID,
-			"lead_id":          payload.LeadID,
-			"sla_minutes":      payload.SLAMinutes,
-			"minutes_overdue":  payload.MinutesOverdue,
+			"tenant_id":       payload.TenantID,
+			"lead_id":         payload.LeadID,
+			"sla_minutes":     payload.SLAMinutes,
+			"minutes_overdue": payload.MinutesOverdue,
 		}
 
 		// Corretor primeiro — ele é quem precisa AGIR.

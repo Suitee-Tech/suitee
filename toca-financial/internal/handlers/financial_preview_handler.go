@@ -1,13 +1,12 @@
 package handlers
 
 import (
-	"strings"
 	"github.com/gin-gonic/gin"
 	"github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/response"
 	service "github.com/oginoino/toca/toca-financial/internal/services"
+	"strings"
 )
-
 
 // FinancialPreviewHandler expõe os endpoints read-only de prévia
 // financeira consumidos pela aba "Financeiro" da esteira (antes do
@@ -49,7 +48,7 @@ func (h *FinancialPreviewHandler) PreviewByDeal(c *gin.Context) {
 			response.NotFound(c, err.Error())
 			return
 		}
-		response.InternalServerError(c, err.Error())
+		respondInternalError(c, err)
 		return
 	}
 	response.Success(c, "Financial preview retrieved successfully", preview)
@@ -84,7 +83,7 @@ func (h *FinancialPreviewHandler) PreviewByContract(c *gin.Context) {
 			response.NotFound(c, err.Error())
 			return
 		}
-		response.InternalServerError(c, err.Error())
+		respondInternalError(c, err)
 		return
 	}
 	response.Success(c, "Financial preview retrieved successfully", preview)

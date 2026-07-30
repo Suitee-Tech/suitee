@@ -79,6 +79,39 @@ describe("mapPropertyDtoToProperty — legacy media", () => {
     expect(properties[1].image).toBe("https://example.test/property.jpg");
   });
 
+  it("normalizes persisted internal Supabase image URLs at the mapping boundary", () => {
+    const runtimeGlobal = globalThis as typeof globalThis & {
+      __TOCA_ENV__?: Record<string, string | undefined>;
+    };
+    const previous = runtimeGlobal.__TOCA_ENV__;
+    runtimeGlobal.__TOCA_ENV__ = {
+      VITE_SUPABASE_URL: "http://localhost:54321",
+    };
+
+    try {
+      const dto = {
+        ...buildDto(),
+        media: {
+          images: [
+            {
+              url: "http://host.docker.internal:54321/storage/v1/object/public/toca-property-images/property.jpg",
+              order: 0,
+            },
+          ],
+        },
+      };
+
+      const property = mapPropertyDtoToProperty(dto);
+
+      expect(property.image).toBe(
+        "http://localhost:54321/storage/v1/object/public/toca-property-images/property.jpg",
+      );
+      expect(property.images?.[0]?.url).toBe(property.image);
+    } finally {
+      runtimeGlobal.__TOCA_ENV__ = previous;
+    }
+  });
+
   it("normalizes malformed optional collections from legacy records", () => {
     const dto = {
       ...buildDto(),

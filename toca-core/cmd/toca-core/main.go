@@ -67,7 +67,8 @@ func main() {
 
 	storageService, err := storage.NewFromEnv()
 	if err != nil {
-		logger.Error("Failed to initialize storage", "error", err)
+		logger.Error("Failed to initialize storage — aborting startup", "error", err)
+		os.Exit(1)
 	}
 
 	// Services

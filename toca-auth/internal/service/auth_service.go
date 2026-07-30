@@ -258,8 +258,8 @@ func (s *AuthService) Login(ctx context.Context, req *auth.LoginRequest) (*auth.
 		EntityType: "auth",
 		EntityID:   session.UserID,
 		Metadata: map[string]any{
-			"email":   session.Email,
-			"method":  "password",
+			"email":  session.Email,
+			"method": "password",
 		},
 	})
 
@@ -775,7 +775,7 @@ func (s *AuthService) LogoutAll(ctx context.Context, accessToken string) error {
 	return s.supabaseAuth.LogoutAll(ctx, accessToken)
 }
 
-func (s *AuthService) UploadAvatar(ctx context.Context, accountID string, filename string, reader io.Reader) (string, error) {
+func (s *AuthService) UploadAvatar(ctx context.Context, accountID string, filename string, contentType string, reader io.Reader) (string, error) {
 	if s.storage == nil {
 		return "", errors.New("storage service not configured")
 	}
@@ -788,7 +788,7 @@ func (s *AuthService) UploadAvatar(ctx context.Context, accountID string, filena
 		return "", errors.New("account not found")
 	}
 
-	path, err := s.storage.Upload(ctx, "toca-avatars", filename, "image/*", reader)
+	path, err := s.storage.Upload(ctx, "toca-avatars", filename, contentType, reader)
 	if err != nil {
 		return "", err
 	}

@@ -26,7 +26,7 @@ import (
 // Idempotency: source_event_id is derived from the ticket_id so broker
 // redeliveries collapse via the partial unique index in supabase (migration
 // 20260518120000_charges_source_event_id_idx.sql).
-func NewMaintenanceRequestedEventHandler(chargeService *ChargeService) events.EventHandler {
+func NewMaintenanceRequestedEventHandler(chargeService *ChargeService, transferServices ...*TransferService) events.EventHandler {
 	return func(ctx context.Context, event events.Event) error {
 		payload, err := decodeMaintenancePayload(event)
 		if err != nil {
@@ -48,11 +48,19 @@ func NewMaintenanceRequestedEventHandler(chargeService *ChargeService) events.Ev
 		case "tenant":
 			leadID = payload.RequesterLeadID
 		case "owner", "shared":
-			// Owner is responsible — the tenant_party_id stays empty since
-			// charge tracks the **tenant** of the contract. We park it in
-			// `owner_id` instead. Future iteration: have a separate "debit
-			// owner" path that creates a deduction on the next transfer.
-			leadID = payload.RequesterLeadID
+			if len(transferServices) == 0 || transferServices[0] == nil {
+				return fmt.Errorf("owner maintenance deduction requires transfer service")
+			}
+			ref := time.Now().Format("2006-01")
+			return transferServices[0].ApplyDeduction(
+				ctx, payload.TenantID, payload.ContractID, ref, "MAINTENANCE",
+				fmt.Sprintf("Manutenção: %s (#%s)", payload.Category, payload.TicketID),
+				payload.TicketID, payload.EstimatedCost,
+			)
+		case "agency":
+			// Responsabilidade própria da imobiliária: não cobrar inquilino
+			// nem descontar do proprietário.
+			return nil
 		default:
 			// Unknown role — be conservative, ack and skip.
 			return nil

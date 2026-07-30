@@ -1,11 +1,14 @@
 package proxy
 
 import (
+	"context"
+	"errors"
 	"log"
 	"net"
 	"net/http"
 	"net/http/httputil"
 	"net/url"
+	"strconv"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -33,12 +36,7 @@ func (s *Service) ReverseProxy(target string) gin.HandlerFunc {
 		IdleConnTimeout:       90 * time.Second,
 		TLSHandshakeTimeout:   10 * time.Second,
 	}
-	proxy.ErrorHandler = func(w http.ResponseWriter, r *http.Request, e error) {
-		log.Printf("Reverse proxy error target=%s method=%s path=%s err=%v", targetURL.String(), r.Method, r.URL.Path, e)
-		w.Header().Set("Content-Type", "application/json; charset=utf-8")
-		w.WriteHeader(http.StatusBadGateway)
-		_, _ = w.Write([]byte(`{"success":false,"message":"Bad Gateway","statusCode":502,"data":null}`))
-	}
+	proxy.ErrorHandler = reverseProxyErrorHandler(targetURL)
 
 	return func(c *gin.Context) {
 		c.Request.Header.Set("X-Forwarded-Host", c.Request.Header.Get("Host"))
@@ -48,7 +46,7 @@ func (s *Service) ReverseProxy(target string) gin.HandlerFunc {
 			c.Request.Header.Set("Upgrade", "websocket")
 		}
 
-		proxy.ServeHTTP(c.Writer, c.Request)
+		serveHTTP(proxy, c)
 	}
 }
 
@@ -69,15 +67,57 @@ func (s *Service) StreamingReverseProxy(target string) gin.HandlerFunc {
 		TLSHandshakeTimeout:   10 * time.Second,
 	}
 	proxy.FlushInterval = -1
-	proxy.ErrorHandler = func(w http.ResponseWriter, r *http.Request, e error) {
-		log.Printf("Reverse proxy error target=%s method=%s path=%s err=%v", targetURL.String(), r.Method, r.URL.Path, e)
-		w.Header().Set("Content-Type", "application/json; charset=utf-8")
-		w.WriteHeader(http.StatusBadGateway)
-		_, _ = w.Write([]byte(`{"success":false,"message":"Bad Gateway","statusCode":502,"data":null}`))
-	}
+	proxy.ErrorHandler = reverseProxyErrorHandler(targetURL)
 
 	return func(c *gin.Context) {
 		c.Request.Header.Set("X-Forwarded-Host", c.Request.Header.Get("Host"))
-		proxy.ServeHTTP(c.Writer, c.Request)
+		serveHTTP(proxy, c)
 	}
+}
+
+func reverseProxyErrorHandler(targetURL *url.URL) func(http.ResponseWriter, *http.Request, error) {
+	return func(w http.ResponseWriter, r *http.Request, err error) {
+		// When the browser disconnected or deliberately cancelled the request,
+		// there is no client left to receive an error response. Writing a
+		// synthetic 502 only pollutes access logs and may race a closed socket.
+		if errors.Is(r.Context().Err(), context.Canceled) {
+			log.Printf("Reverse proxy request canceled target=%s method=%s path=%s request_id=%s err=%v", targetURL.String(), r.Method, r.URL.Path, r.Header.Get("X-Request-ID"), err)
+			return
+		}
+
+		status := http.StatusBadGateway
+		message := "Bad Gateway"
+		if isProxyTimeout(r, err) {
+			status = http.StatusGatewayTimeout
+			message = "Gateway Timeout"
+		}
+
+		log.Printf("Reverse proxy error target=%s method=%s path=%s request_id=%s status=%d err=%v", targetURL.String(), r.Method, r.URL.Path, r.Header.Get("X-Request-ID"), status, err)
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		w.WriteHeader(status)
+		_, _ = w.Write([]byte(`{"success":false,"message":"` + message + `","statusCode":` + strconv.Itoa(status) + `,"data":null}`))
+	}
+}
+
+func isProxyTimeout(r *http.Request, err error) bool {
+	if errors.Is(r.Context().Err(), context.DeadlineExceeded) || errors.Is(err, context.DeadlineExceeded) {
+		return true
+	}
+	var netErr net.Error
+	return errors.As(err, &netErr) && netErr.Timeout()
+}
+
+// serveHTTP contains the sentinel panic that net/http's ReverseProxy uses when
+// a response body is interrupted after the headers were sent. Client
+// disconnects and truncated SSE/download responses are request-scoped
+// failures; they must not terminate the gateway process. Any unrelated panic
+// is re-thrown so the normal recovery middleware can report it.
+func serveHTTP(proxy *httputil.ReverseProxy, c *gin.Context) {
+	defer func() {
+		if recovered := recover(); recovered != nil && recovered != http.ErrAbortHandler {
+			panic(recovered)
+		}
+	}()
+
+	proxy.ServeHTTP(c.Writer, c.Request)
 }

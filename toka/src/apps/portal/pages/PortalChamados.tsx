@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate } from "react-router";
 import { ArrowLeft, Plus, Wrench } from "lucide-react";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Badge } from "../../../shared/ui/badge";
 import { Button } from "../../../shared/ui/button";
@@ -13,10 +13,12 @@ import { Tabs, TabsList, TabsTrigger } from "../../../shared/ui/tabs";
 import { Textarea } from "../../../shared/ui/textarea";
 import { DealSwitcher } from "../components/DealSwitcher";
 import { PortalError } from "../components/PortalState";
+import { MediaImage } from "../../../shared/components/MediaImage";
+import { getMediaUrl } from "../../../shared/media";
 import { portalService, type CreateMaintenanceTicketRequest, type CreateTicketRequest, type PortalTicket } from "../services/portal.service";
 import { portalKeys } from "../hooks/queryKeys";
 import { usePortalDealMaintenance, usePortalDealTickets } from "../hooks/useDealResources";
-import { useCreateDealMaintenance, useCreateDealTicket } from "../hooks/useDealMutations";
+import { useAddTicketComment, useCreateDealMaintenance, useCreateDealTicket } from "../hooks/useDealMutations";
 import { usePortalWebSocket } from "../hooks/usePortalWebSocket";
 import { usePortalDeals } from "../context/PortalDealsContext";
 import {
@@ -44,11 +46,11 @@ export function PortalChamados() {
   const [tab, setTab] = useState<"all" | "support" | "maintenance" | "billing">("all");
   const [query, setQuery] = useState("");
   const [selectedTicketId, setSelectedTicketId] = useState<string | null>(null);
-  const [selectedTicket, setSelectedTicket] = useState<PortalTicket | null>(null);
   const [selectedMaintenanceId, setSelectedMaintenanceId] = useState<string | null>(null);
   const [newComment, setNewComment] = useState("");
   const [commentFiles, setCommentFiles] = useState<File[]>([]);
   const [commentPreviews, setCommentPreviews] = useState<string[]>([]);
+  const [isSendingComment, setIsSendingComment] = useState(false);
   const [form, setForm] = useState<CreateTicketRequest>({
     type: "support",
     category: "general",
@@ -77,6 +79,13 @@ export function PortalChamados() {
   const isMaintenanceLoading = maintenanceQuery.isPending && Boolean(dealId);
   const createMaintenance = useCreateDealMaintenance(dealId);
   const createTicket = useCreateDealTicket(dealId);
+  const addComment = useAddTicketComment(selectedTicketId ?? undefined, dealId);
+  const selectedTicketQuery = useQuery<PortalTicket>({
+    queryKey: selectedTicketId ? portalKeys.ticket(selectedTicketId) : [...portalKeys.all(), "ticket", ""],
+    queryFn: () => portalService.getTicketById(selectedTicketId!),
+    enabled: Boolean(selectedTicketId),
+  });
+  const selectedTicket = selectedTicketQuery.data ?? null;
 
   useEffect(() => {
     return () => {
@@ -89,6 +98,17 @@ export function PortalChamados() {
       for (const u of maintenancePreviews) URL.revokeObjectURL(u);
     };
   }, [maintenancePreviews]);
+
+  useEffect(() => {
+    setSelectedTicketId(null);
+    setSelectedMaintenanceId(null);
+    setCreateOpen(false);
+    setNewComment("");
+    setCommentFiles([]);
+    setCommentPreviews([]);
+    setMaintenanceFiles([]);
+    setMaintenancePreviews([]);
+  }, [dealId]);
 
   const reload = () => {
     if (!dealId) return;
@@ -117,7 +137,7 @@ export function PortalChamados() {
         if (payload?.deal_id && payload.deal_id !== dealId) return;
         if (dealId) queryClient.invalidateQueries({ queryKey: portalKeys.dealTickets(dealId) });
         if (selectedTicketId) {
-          portalService.getTicketById(selectedTicketId).then(setSelectedTicket).catch(() => {});
+          queryClient.invalidateQueries({ queryKey: portalKeys.ticket(selectedTicketId) });
         }
       }
     });
@@ -126,7 +146,6 @@ export function PortalChamados() {
   useEffect(() => {
     if (tab === "maintenance") {
       setSelectedTicketId(null);
-      setSelectedTicket(null);
       setCreateOpen(false);
     }
     if (tab === "support" || tab === "billing") {
@@ -136,14 +155,6 @@ export function PortalChamados() {
       setSelectedMaintenanceId(null);
     }
   }, [tab]);
-
-  useEffect(() => {
-    if (!selectedTicketId) {
-      setSelectedTicket(null);
-      return;
-    }
-    portalService.getTicketById(selectedTicketId).then(setSelectedTicket).catch(() => setSelectedTicket(null));
-  }, [selectedTicketId]);
 
   const selectedMaintenance = useMemo(() => {
     if (!selectedMaintenanceId) return null;
@@ -281,17 +292,19 @@ export function PortalChamados() {
   }, [tickets, maintenanceTickets]);
 
   const onSendComment = async () => {
-    if (!selectedTicketId) return;
+    if (!selectedTicketId || isSendingComment) return;
     if (!newComment.trim()) return;
+    const ticketId = selectedTicketId;
     const clientRequestId =
       typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
         ? crypto.randomUUID()
         : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    setIsSendingComment(true);
     try {
       const keys: string[] = [];
       if (commentFiles.length > 0) {
         for (const f of commentFiles) {
-          const urlData = await portalService.getTicketAttachmentUploadURL(selectedTicketId, {
+          const urlData = await portalService.getTicketAttachmentUploadURL(ticketId, {
             file_name: f.name,
             content_type: f.type || "application/octet-stream",
             file_size: f.size,
@@ -302,20 +315,25 @@ export function PortalChamados() {
             headers: { "Content-Type": f.type || "application/octet-stream" },
           });
           if (!putResp.ok) throw new Error(`PUT failed: ${putResp.status}`);
-          await portalService.completeTicketAttachmentUpload(selectedTicketId, { storage_key: urlData.storage_key });
+          await portalService.completeTicketAttachmentUpload(ticketId, { storage_key: urlData.storage_key });
           keys.push(urlData.storage_key);
         }
       }
-      await portalService.addTicketComment(selectedTicketId, newComment.trim(), keys, clientRequestId);
+      await addComment.mutateAsync({
+        content: newComment.trim(),
+        attachments: keys,
+        clientRequestId,
+        targetTicketId: ticketId,
+        targetDealId: dealId,
+      });
       setNewComment("");
       for (const u of commentPreviews) URL.revokeObjectURL(u);
       setCommentFiles([]);
       setCommentPreviews([]);
-      const t = await portalService.getTicketById(selectedTicketId);
-      setSelectedTicket(t);
-      reload();
     } catch {
       toast.error("Não foi possível enviar o comentário.");
+    } finally {
+      setIsSendingComment(false);
     }
   };
 
@@ -449,7 +467,7 @@ export function PortalChamados() {
                       <div className="mt-3 grid grid-cols-3 gap-2">
                         {maintenancePreviews.map((u) => (
                           <div key={u} className="overflow-hidden rounded-xl border bg-card">
-                            <img src={u} alt="" className="w-full h-20 object-cover" />
+                            <MediaImage src={u} alt="" className="w-full h-20 object-cover" />
                           </div>
                         ))}
                       </div>
@@ -521,6 +539,13 @@ export function PortalChamados() {
         )}
       </div>
 
+      {tab !== "maintenance" && selectedTicketId && selectedTicketQuery.isPending && (
+        <section className="px-5 mt-6 space-y-3" aria-busy="true" aria-live="polite">
+          <Skeleton className="h-28 w-full rounded-2xl" />
+          <Skeleton className="h-40 w-full rounded-2xl" />
+        </section>
+      )}
+
       {tab !== "maintenance" && selectedTicket && (
         <section className="px-5 mt-6">
           <Card>
@@ -561,8 +586,8 @@ export function PortalChamados() {
                       {c.attachments && c.attachments.length > 0 && (
                         <div className="mt-3 grid grid-cols-3 gap-2">
                           {c.attachments.map((u) => (
-                            <a key={u} href={u} target="_blank" rel="noreferrer" className="block overflow-hidden rounded-xl border bg-card">
-                              <img src={u} alt="" className="w-full h-20 object-cover" />
+                            <a key={u} href={getMediaUrl(u)} target="_blank" rel="noreferrer" className="block overflow-hidden rounded-xl border bg-card">
+                              <MediaImage src={u} alt="" className="w-full h-20 object-cover" />
                             </a>
                           ))}
                         </div>
@@ -580,8 +605,16 @@ export function PortalChamados() {
                     onChange={(e) => setNewComment(e.target.value)}
                     placeholder="Escreva um comentário..."
                     className="flex-1 h-11"
+                    disabled={isSendingComment}
                   />
-                  <Button type="button" onClick={onSendComment} disabled={!newComment.trim()} className="h-11">
+                  <Button
+                    type="button"
+                    onClick={onSendComment}
+                    disabled={!newComment.trim()}
+                    loading={isSendingComment}
+                    loadingText="Enviando..."
+                    className="h-11"
+                  >
                     Enviar
                   </Button>
                 </div>
@@ -590,6 +623,7 @@ export function PortalChamados() {
                     type="file"
                     accept="image/*"
                     multiple
+                    disabled={isSendingComment}
                     onChange={(e) => {
                       const files = Array.from(e.target.files || []);
                       for (const u of commentPreviews) URL.revokeObjectURL(u);
@@ -602,7 +636,7 @@ export function PortalChamados() {
                     <div className="mt-3 grid grid-cols-3 gap-2">
                       {commentPreviews.map((u) => (
                         <div key={u} className="overflow-hidden rounded-xl border bg-card">
-                          <img src={u} alt="" className="w-full h-20 object-cover" />
+                          <MediaImage src={u} alt="" className="w-full h-20 object-cover" />
                         </div>
                       ))}
                     </div>
@@ -659,8 +693,8 @@ export function PortalChamados() {
                   <div className="text-label font-bold text-foreground">Fotos</div>
                   <div className="mt-3 grid grid-cols-3 gap-2">
                     {selectedMaintenance.attachments.map((u) => (
-                      <a key={u} href={u} target="_blank" rel="noreferrer" className="block overflow-hidden rounded-xl border bg-card">
-                        <img src={u} alt="" className="w-full h-24 object-cover" />
+                      <a key={u} href={getMediaUrl(u)} target="_blank" rel="noreferrer" className="block overflow-hidden rounded-xl border bg-card">
+                        <MediaImage src={u} alt="" className="w-full h-24 object-cover" />
                       </a>
                     ))}
                   </div>
@@ -745,8 +779,13 @@ export function PortalChamados() {
               sorted.map((t) => (
                 <Card
                   key={t.id}
-                  onClick={() => setSelectedTicketId(t.id)}
-                  className={`cursor-pointer ${selectedTicketId === t.id ? "ring-2 ring-ring" : ""}`}
+                  onClick={() => {
+                    if (!isSendingComment) setSelectedTicketId(t.id);
+                  }}
+                  aria-disabled={isSendingComment}
+                  className={`${isSendingComment ? "cursor-wait opacity-70" : "cursor-pointer"} ${
+                    selectedTicketId === t.id ? "ring-2 ring-ring" : ""
+                  }`}
                 >
                   <CardContent className="p-4 flex items-center justify-between gap-3">
                     <div>

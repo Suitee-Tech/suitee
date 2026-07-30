@@ -85,7 +85,7 @@ func (h *RentalChargeConfigHandler) Create(c *gin.Context) {
 	)
 	if err != nil {
 		log.Error("failed to create rental charge config", "error", err)
-		response.InternalServerError(c, err.Error())
+		respondInternalError(c, err)
 		return
 	}
 
@@ -109,7 +109,7 @@ func (h *RentalChargeConfigHandler) GetByID(c *gin.Context) {
 	cfg, err := h.service.GetByID(ctx, tenantID, id)
 	if err != nil {
 		log.Error("failed to get rental charge config", "error", err)
-		response.InternalServerError(c, err.Error())
+		respondInternalError(c, err)
 		return
 	}
 	if cfg == nil {
@@ -158,7 +158,7 @@ func (h *RentalChargeConfigHandler) GetByContractID(c *gin.Context) {
 			return
 		}
 		log.Error("failed to get rental charge config", "error", err)
-		response.InternalServerError(c, err.Error())
+		respondInternalError(c, err)
 		return
 	}
 	if cfg == nil {
@@ -196,7 +196,7 @@ func (h *RentalChargeConfigHandler) Update(c *gin.Context) {
 			return
 		}
 		log.Error("failed to update rental charge config", "error", err)
-		response.InternalServerError(c, err.Error())
+		respondInternalError(c, err)
 		return
 	}
 
@@ -270,7 +270,7 @@ func (h *RentalChargeConfigHandler) GenerateCharges(c *gin.Context) {
 			return
 		}
 		log.Error("failed to generate charges", "error", err)
-		response.InternalServerError(c, err.Error())
+		respondInternalError(c, err)
 		return
 	}
 

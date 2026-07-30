@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
  AlertCircle,
  Phone,
@@ -45,12 +45,37 @@ type DisplayItem = {
 };
 type ModalState = 'none' | 'procedimento' | 'negociacao' | 'garantia' | 'rescisao' | 'judicial';
 
+function toDisplayItem(collection: {
+ id: string;
+ contract_id: string;
+ debtor_name: string;
+ total_debt: number;
+ days_overdue: number;
+ status: string;
+}): DisplayItem {
+ return {
+  id: collection.contract_id,
+  collectionId: collection.id,
+  inquilino: collection.debtor_name,
+  imovel: collection.contract_id,
+  valor: collection.total_debt,
+  dias: collection.days_overdue,
+  status: STATUS_MAP[collection.status] || collection.status,
+ };
+}
+
 export function Inadimplencia() {
  const { collections, addCollectionAction, updateCollection, processDelinquency } = useFinanceContext();
  const { focusMode } = useFocusMode();
  const isMobile = useIsMobile();
  const [activeModal, setActiveModal] = useState<ModalState>('none');
- const [selectedItem, setSelectedItem] = useState<DisplayItem | null>(null);
+ const [selectedCollectionId, setSelectedCollectionId] = useState<string | null>(null);
+ const selectedItem = useMemo(() => {
+  const collection = collections.find((item) => item.id === selectedCollectionId);
+  return collection ? toDisplayItem(collection) : null;
+ }, [collections, selectedCollectionId]);
+ const setSelectedItem = (item: DisplayItem | null) => setSelectedCollectionId(item?.collectionId ?? null);
+ const closeTimerRef = useRef<number | null>(null);
  const [searchTerm, setSearchTerm] = useState('');
  const [isProcessing, setIsProcessing] = useState(false);
 
@@ -144,15 +169,7 @@ export function Inadimplencia() {
  };
 
  const inadimplentesData: DisplayItem[] = useMemo(() => {
- let data = collections.map(c => ({
- id: c.contract_id,
- collectionId: c.id,
- inquilino: c.debtor_name,
- imovel: c.contract_id,
- valor: c.total_debt,
- dias: c.days_overdue,
- status: STATUS_MAP[c.status] || c.status,
- }));
+ let data = collections.map(toDisplayItem);
 
  if (searchTerm) {
  const lower = searchTerm.toLowerCase();
@@ -174,14 +191,27 @@ export function Inadimplencia() {
  };
 
  const openModal = (type: ModalState, item: typeof inadimplentesData[0]) => {
+ if (closeTimerRef.current != null) {
+  window.clearTimeout(closeTimerRef.current);
+  closeTimerRef.current = null;
+ }
  setSelectedItem(item);
  setActiveModal(type);
  };
 
  const closeModal = () => {
  setActiveModal('none');
- setTimeout(() => setSelectedItem(null), 300);
+ closeTimerRef.current = window.setTimeout(() => {
+  setSelectedItem(null);
+  closeTimerRef.current = null;
+ }, 300);
  };
+
+ useEffect(() => {
+  return () => {
+   if (closeTimerRef.current != null) window.clearTimeout(closeTimerRef.current);
+  };
+ }, []);
 
  const handleRegisterAction = async () => {
  if (!selectedItem || !actionDesc) {
@@ -966,4 +996,3 @@ export function Inadimplencia() {
  </div>
  );
 }
-

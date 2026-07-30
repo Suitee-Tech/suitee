@@ -36,7 +36,7 @@ type RepassesSectionProps = {
  filtersDispatch: Dispatch<FilterAction>;
  approveTransfer: (id: string) => Promise<void>;
  processTransfer: (id: string) => Promise<void>;
- updateTransaction: (id: string, updates: Partial<Transaction>) => Promise<void>;
+ updateTransaction: (id: string, updates: Partial<Transaction>) => Promise<boolean>;
  setSelectedTransaction: Dispatch<SetStateAction<any>>;
  setEditing: Dispatch<SetStateAction<FinanceEditSelection | null>>;
  setShowNovoRepasse: Dispatch<SetStateAction<boolean>>;
@@ -228,11 +228,11 @@ export function RepassesSection({
  doubleConfirm: true,
  doubleConfirmLabel: 'Todos os repasses pendentes serao aprovados e processados.',
  onConfirm: async () => {
- closeConfirm();
  let ok = 0;
  for (const tr of pendingTransfers) {
  try { await processTransfer(tr.id); ok++; } catch { }
  }
+ closeConfirm();
  toast.success(`${ok} repasse(s) processado(s) com sucesso.`);
  },
  });
@@ -343,12 +343,13 @@ export function RepassesSection({
  confirmLabel: 'Aprovar',
  variant: 'default',
  onConfirm: async () => {
- closeConfirm();
  try {
  await approveTransfer(item._transferId!);
+ closeConfirm();
  toast.success('Repasse aprovado', { description: `${item.prop} - ${formatCurrency(item.liquido)}` });
- } catch {
+ } catch (error) {
  toast.error('Erro ao aprovar repasse');
+ throw error;
  }
  },
  });
@@ -371,12 +372,13 @@ export function RepassesSection({
  doubleConfirm: true,
  doubleConfirmLabel: 'O repasse sera marcado como concluido. Verifique se o deposito foi realizado.',
  onConfirm: async () => {
- closeConfirm();
  try {
  await processTransfer(item._transferId!);
+ closeConfirm();
  toast.success('Repasse processado', { description: `${item.prop} - ${formatCurrency(item.liquido)} concluido.` });
- } catch {
+ } catch (error) {
  toast.error('Erro ao processar repasse');
+ throw error;
  }
  },
  });
@@ -398,9 +400,9 @@ export function RepassesSection({
  variant: 'warning',
  doubleConfirm: true,
  doubleConfirmLabel: 'O repasse sera marcado como pago. Verifique se o deposito foi realizado.',
- onConfirm: () => {
+ onConfirm: async () => {
+ await updateTransaction(item.id, { status: 'Pago' });
  closeConfirm();
- updateTransaction(item.id, { status: 'Pago' });
  toast.success('Repasse baixado', {
  description: `Repasse ${item.id} para ${item.prop} - ${formatCurrency(item.liquido)} marcado como pago.`,
  action: {

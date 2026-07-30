@@ -60,14 +60,15 @@ Siga os passos abaixo para configurar seu ambiente:
 3. **Suba a Infraestrutura (Backend + Bancos)**:
    Certifique-se de que o Docker e o Docker Compose estão instalados e rodando.
    ```bash
-   make run
+   make doctor ENV=local
+   make up ENV=local
    ```
 
 4. **Inicie o Frontend (Toka)**:
    Em outro terminal, instale as dependências e inicie o servidor de desenvolvimento.
    ```bash
    cd toka
-   pnpm install
+   pnpm install --frozen-lockfile
    pnpm dev
    ```
 

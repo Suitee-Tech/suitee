@@ -12,6 +12,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Image as ImageIcon,
+  LoaderCircle,
   MapPin,
   Pencil,
   Share2,
@@ -20,6 +21,7 @@ import {
 import { clsx } from "clsx";
 import { Property, PropertyStatus, formatPropertyAddress } from "../data";
 import { usePropertiesContext } from "../context/PropertiesContext";
+import { useAuth } from "../context/AuthContext";
 import { usePermissionsContext } from "../context/PermissionsContext";
 import { useLeadsContext } from "../context/LeadsContext";
 import { useAgentsContext } from "../context/AgentsContext";
@@ -45,6 +47,12 @@ import {
 import { Can } from "../../lib/permissions/Can";
 import { toast } from "sonner";
 import { formatCurrencyBRL0 } from "../utils/format";
+import { propertyFallbackQueryKey } from "../properties/queries";
+import {
+  propertyNeedsHydration,
+  resolvePropertyDetailSnapshot,
+} from "../lib/properties/detailState";
+import { Skeleton } from "../ui/skeleton";
 
 const PROPERTY_STATUSES: PropertyStatus[] = [
   "Em Captação",
@@ -85,11 +93,104 @@ const getStatusPill = (status: PropertyStatus) => {
   }
 };
 
+function PropertyDetailsSkeleton() {
+  return (
+    <div className="flex flex-col h-full bg-muted overflow-hidden" aria-label="Carregando imóvel">
+      <div className="flex-none px-6 py-4 lg:px-8 border-b border-border bg-card">
+        <div className="flex items-center justify-between gap-4">
+          <div className="flex items-center gap-3">
+            <Skeleton className="size-10 rounded-xl" />
+            <div className="space-y-2">
+              <Skeleton className="h-3 w-48" />
+              <Skeleton className="h-6 w-64" />
+            </div>
+          </div>
+          <div className="flex gap-2">
+            <Skeleton className="h-9 w-24 rounded-xl" />
+            <Skeleton className="h-9 w-28 rounded-xl" />
+          </div>
+        </div>
+      </div>
+      <div className="flex-1 p-6 lg:p-8">
+        <div className="max-w-6xl mx-auto space-y-6">
+          <div className="bg-card rounded-3xl border border-border overflow-hidden grid grid-cols-1 lg:grid-cols-5">
+            <Skeleton className="lg:col-span-3 h-[280px] sm:h-[360px] lg:h-[440px] rounded-none" />
+            <div className="lg:col-span-2 p-6 lg:p-8 space-y-5">
+              <Skeleton className="h-12 w-full rounded-xl" />
+              <Skeleton className="h-28 w-full rounded-2xl" />
+              <div className="grid grid-cols-5 gap-3">
+                {Array.from({ length: 5 }).map((_, index) => (
+                  <Skeleton key={index} className="h-28 rounded-2xl" />
+                ))}
+              </div>
+            </div>
+          </div>
+          <Skeleton className="h-11 w-full rounded-xl" />
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            <Skeleton className="h-36 rounded-2xl" />
+            <Skeleton className="h-36 rounded-2xl" />
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function PropertyEditSkeleton() {
+  return (
+    <div className="flex flex-col h-full bg-card" aria-label="Carregando formulário do imóvel">
+      <div className="flex-1 overflow-hidden p-6 space-y-8">
+        {Array.from({ length: 3 }).map((_, section) => (
+          <div key={section} className="space-y-4">
+            <Skeleton className="h-5 w-52" />
+            <div className="grid grid-cols-2 gap-4">
+              <Skeleton className="col-span-2 h-12 rounded-xl" />
+              <Skeleton className="h-12 rounded-xl" />
+              <Skeleton className="h-12 rounded-xl" />
+              <Skeleton className="col-span-2 h-24 rounded-xl" />
+            </div>
+          </div>
+        ))}
+      </div>
+      <div className="flex-none px-6 py-4 border-t border-border flex justify-end gap-3">
+        <Skeleton className="h-10 w-24 rounded-xl" />
+        <Skeleton className="h-10 w-40 rounded-xl" />
+      </div>
+    </div>
+  );
+}
+
+function PropertyEditError({
+  onRetry,
+  isRetrying,
+}: {
+  onRetry: () => void;
+  isRetrying: boolean;
+}) {
+  return (
+    <div className="flex h-full items-center justify-center bg-card p-8">
+      <EmptyState
+        icon={Building2}
+        title="Não foi possível carregar o formulário"
+        message="Os dados completos do imóvel são necessários para editar com segurança."
+        className="max-w-md border-none bg-transparent"
+        action={
+          <Button onClick={onRetry} loading={isRetrying} loadingText="Tentando novamente…">
+            Tentar novamente
+          </Button>
+        }
+      />
+    </div>
+  );
+}
+
 export function PropertyDetails() {
   const navigate = useNavigate();
   const { id } = useParams<{ id: string }>();
   const [searchParams, setSearchParams] = useSearchParams();
   const { properties, updatePropertyStatus } = usePropertiesContext();
+  const { user } = useAuth();
+  const tenantId = user?.current_company_id;
   const { can } = usePermissionsContext();
   const { leads } = useLeadsContext();
   const { agents } = useAgentsContext();
@@ -114,30 +215,37 @@ export function PropertyDetails() {
     [properties, id],
   );
 
-  const needsHydration =
-    !fromContext ||
-    fromContext.images === undefined ||
-    fromContext.videos === undefined ||
-    fromContext.owners === undefined ||
-    fromContext.capturingBrokers === undefined;
+  const needsHydration = propertyNeedsHydration(fromContext);
 
   const fallbackQuery = useQuery({
-    queryKey: ["property-fallback", id],
+    queryKey: propertyFallbackQueryKey(id ?? "", tenantId),
     queryFn: async () => {
       if (!id) return null;
       const res = await propertyService.getById(id);
       const dto = unwrapApiData<PropertyDTO>(res);
-      return mapPropertyDtoToProperty(dto);
+      const mapped = mapPropertyDtoToProperty(dto);
+      return {
+        ...mapped,
+        owners: mapped.owners ?? [],
+        capturingBrokers: mapped.capturingBrokers ?? [],
+      };
     },
-    enabled: !!id && needsHydration,
+    enabled: Boolean(id && tenantId && needsHydration),
     staleTime: 30_000,
   });
 
-  const property = fallbackQuery.data ?? fromContext ?? null;
+  const property = resolvePropertyDetailSnapshot(fromContext, fallbackQuery.data);
+  const hydratedEditProperty =
+    !needsHydration
+      ? property
+      : fallbackQuery.data && !propertyNeedsHydration(fallbackQuery.data)
+        ? resolvePropertyDetailSnapshot(fromContext, fallbackQuery.data)
+        : null;
 
   const [current, setCurrent] = useState(0);
   const [editOpen, setEditOpen] = useState(false);
   const [statusOpen, setStatusOpen] = useState(false);
+  const [statusSaving, setStatusSaving] = useState<PropertyStatus | null>(null);
   const [photosOpen, setPhotosOpen] = useState(false);
   const [photoIndex, setPhotoIndex] = useState(0);
   const [activeTab, setActiveTab] = useState("details");
@@ -148,11 +256,7 @@ export function PropertyDetails() {
   }, [searchParams]);
 
   if (!property && fallbackQuery.isLoading) {
-    return (
-      <div className="flex-1 flex flex-col items-center justify-center bg-muted p-8">
-        <p className="text-sm text-muted-foreground">Carregando imóvel…</p>
-      </div>
-    );
+    return <PropertyDetailsSkeleton />;
   }
 
   if (!property) {
@@ -175,7 +279,7 @@ export function PropertyDetails() {
   return (
     <div className="flex flex-col h-full bg-muted overflow-auto">
       <ExpandableSidePanel
-        open={editOpen && canWrite && (!needsHydration || !!fallbackQuery.data)}
+        open={editOpen && canWrite}
         onClose={() => {
           setEditOpen(false);
           const next = new URLSearchParams(searchParams);
@@ -185,16 +289,27 @@ export function PropertyDetails() {
         defaultSize="4xl"
         expandedSize="full"
       >
-        <PropertyModal
-          isOpen={editOpen}
-          property={fallbackQuery.data ?? property}
-          onClose={() => {
-            setEditOpen(false);
-            const next = new URLSearchParams(searchParams);
-            next.delete("edit");
-            setSearchParams(next, { replace: true });
-          }}
-        />
+        {needsHydration && fallbackQuery.isFetching && !hydratedEditProperty ? (
+          <PropertyEditSkeleton />
+        ) : !hydratedEditProperty ? (
+          <PropertyEditError
+            onRetry={() => {
+              void fallbackQuery.refetch();
+            }}
+            isRetrying={fallbackQuery.isFetching}
+          />
+        ) : (
+          <PropertyModal
+            isOpen={editOpen}
+            property={hydratedEditProperty}
+            onClose={() => {
+              setEditOpen(false);
+              const next = new URLSearchParams(searchParams);
+              next.delete("edit");
+              setSearchParams(next, { replace: true });
+            }}
+          />
+        )}
       </ExpandableSidePanel>
       <Dialog open={photosOpen} onOpenChange={setPhotosOpen}>
         <DialogContent className="max-w-5xl p-0 bg-black border-none">
@@ -254,6 +369,8 @@ export function PropertyDetails() {
                 <PopoverTrigger asChild>
                   <button
                     type="button"
+                    disabled={statusSaving !== null}
+                    aria-busy={statusSaving !== null}
                     className={clsx(
                       "px-2.5 py-1 rounded-md border text-[10px] font-bold uppercase tracking-wider",
                       "hover:opacity-90 transition-opacity",
@@ -269,10 +386,17 @@ export function PropertyDetails() {
                       <button
                         key={s}
                         type="button"
+                        disabled={statusSaving !== null}
                         onClick={async () => {
-                          await updatePropertyStatus(property.id, s);
-                          setStatusOpen(false);
-                          toast.success("Status atualizado");
+                          setStatusSaving(s);
+                          try {
+                            const updated = await updatePropertyStatus(property.id, s);
+                            if (!updated) return;
+                            setStatusOpen(false);
+                            toast.success("Status atualizado");
+                          } finally {
+                            setStatusSaving(null);
+                          }
                         }}
                         className={clsx(
                           "w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-md text-xs font-bold transition-colors",
@@ -282,7 +406,11 @@ export function PropertyDetails() {
                         )}
                       >
                         <span className="truncate">{s}</span>
-                        {s === property.status ? <Check className="w-4 h-4" /> : null}
+                        {statusSaving === s ? (
+                          <LoaderCircle className="w-4 h-4 animate-spin" />
+                        ) : s === property.status ? (
+                          <Check className="w-4 h-4" />
+                        ) : null}
                       </button>
                     ))}
                   </div>

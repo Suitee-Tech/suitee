@@ -1,5 +1,6 @@
 import axios from 'axios';
 import { getEnv } from '../../../lib/runtime-env';
+import { publishApiMutation } from '../../../shared/lib/dataSync';
 import { createHttpClient, createRefreshDedupe, unwrapData } from '../../../shared/services/httpClient';
 
 /**
@@ -70,6 +71,11 @@ const portalApi = createHttpClient({
       window.location.href = '/portal/login';
     }
   },
+});
+
+portalApi.interceptors.response.use((response) => {
+  publishApiMutation(response.config.method, response.config.url);
+  return response;
 });
 
 export const unwrapPortalData = unwrapData;

@@ -10,6 +10,7 @@ import (
 	"github.com/oginoino/toca/pkg/response"
 	"github.com/oginoino/toca/pkg/validation"
 	"github.com/oginoino/toca/toca-financial/internal/domain/charge"
+	"github.com/oginoino/toca/toca-financial/internal/domain/transaction"
 	"github.com/oginoino/toca/toca-financial/internal/domain/utility_account"
 	service "github.com/oginoino/toca/toca-financial/internal/services"
 )
@@ -19,12 +20,14 @@ import (
 // Bundled accounts are billed inside the parent rent charge — they don't
 // flow through this endpoint.
 type UtilityChargeHandler struct {
-	chargeService  *service.ChargeService
-	utilityService *service.UtilityAccountService
+	chargeService   *service.ChargeService
+	utilityService  *service.UtilityAccountService
+	transferService *service.TransferService
+	txService       *service.TransactionService
 }
 
-func NewUtilityChargeHandler(chargeService *service.ChargeService, utilityService *service.UtilityAccountService) *UtilityChargeHandler {
-	return &UtilityChargeHandler{chargeService: chargeService, utilityService: utilityService}
+func NewUtilityChargeHandler(chargeService *service.ChargeService, utilityService *service.UtilityAccountService, transferService *service.TransferService, txService *service.TransactionService) *UtilityChargeHandler {
+	return &UtilityChargeHandler{chargeService: chargeService, utilityService: utilityService, transferService: transferService, txService: txService}
 }
 
 type UtilityChargeRequest struct {
@@ -64,6 +67,27 @@ func (h *UtilityChargeHandler) Create(c *gin.Context) {
 	}
 	sourceEventID := fmt.Sprintf("utility.%s.%s", ua.ID, req.ReferenceMonth)
 	amount := float64(req.AmountCents) / 100.0
+	switch ua.ResponsibleParty {
+	case utility_account.ResponsibleOwner:
+		err := h.transferService.ApplyDeduction(
+			ctx, tenantID, ua.ContractID, req.ReferenceMonth, "UTILITY", desc, sourceEventID, amount,
+		)
+		if err != nil {
+			response.ValidationError(c, err.Error())
+			return
+		}
+		c.JSON(http.StatusOK, gin.H{"data": gin.H{"kind": "owner_transfer_deduction", "source_event_id": sourceEventID}})
+		return
+	case utility_account.ResponsibleAgency:
+		tx := transaction.New(ua.ContractID, transaction.TypeDespesa, desc, amount, req.DueDate, tenantID)
+		tx.Category = "Conta de consumo"
+		if err := h.txService.CreateWithSourceEventID(ctx, sourceEventID, tx); err != nil {
+			response.ValidationError(c, err.Error())
+			return
+		}
+		c.JSON(http.StatusOK, gin.H{"data": gin.H{"kind": "agency_expense", "source_event_id": sourceEventID}})
+		return
+	}
 	created, err := h.chargeService.CreateWithSourceEventID(
 		ctx, sourceEventID, ua.ContractID, "", "",
 		"", "", ua.PropertyID, tenantID,

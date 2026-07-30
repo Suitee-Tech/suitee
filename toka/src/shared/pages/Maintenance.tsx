@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import {
  Wrench,
@@ -55,7 +55,13 @@ export function Maintenance() {
  const isMobile = useIsMobile();
  const navigate = useNavigate();
  const [activeModal, setActiveModal] = useState<ModalState>('none');
- const [selectedItem, setSelectedItem] = useState<MaintenanceTicket | null>(null);
+ const [selectedItemId, setSelectedItemId] = useState<string | null>(null);
+ const selectedItem = useMemo(
+  () => tickets.find((ticket) => ticket.id === selectedItemId) ?? null,
+  [selectedItemId, tickets],
+ );
+ const setSelectedItem = (item: MaintenanceTicket | null) => setSelectedItemId(item?.id ?? null);
+ const closeTimerRef = useRef<number | null>(null);
  const [activeTab, setActiveTab] = useState<'Todas' | 'Manutenção' | 'Vistoria'>('Todas');
  const [searchTerm, setSearchTerm] = useState('');
  const [auditEntityId, setAuditEntityId] = useState<string | null>(null);
@@ -70,6 +76,8 @@ export function Maintenance() {
  const [selectedRequesterId, setSelectedRequesterId] = useState<string>('');
  const [contractSearchOpen, setContractSearchOpen] = useState(false);
  const [requesterSearchOpen, setRequesterSearchOpen] = useState(false);
+ const [newTicketSubmitting, setNewTicketSubmitting] = useState(false);
+ const [schedulingTicketId, setSchedulingTicketId] = useState<string | null>(null);
 
  // Form states for Cobrança
  const [cobrancaValor, setCobrancaValor] = useState<number | null>(null);
@@ -79,8 +87,14 @@ export function Maintenance() {
  // backend creates the charge but doesn't attach it to the rental boleto.
  const [cobrancaPayerRole, setCobrancaPayerRole] = useState<PayerRole>('tenant');
  const [cobrancaSubmitting, setCobrancaSubmitting] = useState(false);
+ const modalMutationPending =
+  newTicketSubmitting || cobrancaSubmitting || schedulingTicketId !== null;
 
  const openModal = (type: ModalState, item?: MaintenanceTicket) => {
+ if (closeTimerRef.current != null) {
+  window.clearTimeout(closeTimerRef.current);
+  closeTimerRef.current = null;
+ }
  if (item) setSelectedItem(item);
  if (type === 'nova') setSelectedItem(null);
  if (type === 'cobranca') {
@@ -93,8 +107,17 @@ export function Maintenance() {
 
  const closeModal = () => {
  setActiveModal('none');
- setTimeout(() => setSelectedItem(null), 300);
+ closeTimerRef.current = window.setTimeout(() => {
+  setSelectedItem(null);
+  closeTimerRef.current = null;
+ }, 300);
  };
+
+ useEffect(() => {
+  return () => {
+   if (closeTimerRef.current != null) window.clearTimeout(closeTimerRef.current);
+  };
+ }, []);
 
  const handleCreateCobranca = async () => {
  if (!selectedItem || cobrancaValor === null) return;
@@ -129,6 +152,62 @@ export function Maintenance() {
  } finally {
  setCobrancaSubmitting(false);
  }
+ };
+
+ const handleCreateTicket = async (event: React.FormEvent<HTMLFormElement>) => {
+  event.preventDefault();
+  if (newTicketSubmitting) return;
+  const fd = new FormData(event.currentTarget);
+
+  const prop = properties.find((item) => item.id === selectedPropertyId);
+  const propTitle = prop
+   ? prop.displayId
+    ? `${prop.displayId} - ${prop.title}`
+    : prop.title
+   : 'Imóvel não especificado';
+  const contract = contracts.find((item) => item.id === selectedContractId);
+  const contractDisplay = contract ? contract.display_id || contract.id : '';
+  const requesterName =
+   leads.find((item) => item.id === selectedRequesterId)?.name || 'Desconhecido';
+
+  setNewTicketSubmitting(true);
+  try {
+   const applied = await addTicket({
+    type: fd.get('type') as string,
+    category: fd.get('category') as string,
+    property_id: selectedPropertyId || 'P-XXX',
+    property_title: propTitle,
+    contract_id: contractDisplay,
+    requester: requesterName,
+    profile: fd.get('profile') as string,
+    status: 'Em Análise',
+    priority: fd.get('priority') as string,
+    description: fd.get('description') as string,
+   } as any);
+   if (!applied) return;
+
+   setSelectedPropertyId('');
+   setSelectedContractId('');
+   setSelectedRequesterId('');
+   closeModal();
+  } catch {
+   // MaintenanceContext already surfaced the error; keep the form open for retry.
+  } finally {
+   setNewTicketSubmitting(false);
+  }
+ };
+
+ const handleConfirmSchedule = async () => {
+  if (!selectedItem || schedulingTicketId) return;
+  setSchedulingTicketId(selectedItem.id);
+  try {
+   const applied = await updateTicket(selectedItem.id, { status: 'Em Andamento' });
+   if (applied) closeModal();
+  } catch {
+   // Keep the scheduling drawer open after rollback/reconciliation.
+  } finally {
+   setSchedulingTicketId(null);
+  }
  };
 
  const getStatusStyle = (status: string) => {
@@ -182,7 +261,13 @@ export function Maintenance() {
  {isExpanded ? "Recolher" : "Expandir"}
  </span>
  </Button>
- <Button variant="ghost" size="icon" onClick={closeModal} className="size-8">
+ <Button
+ variant="ghost"
+ size="icon"
+ onClick={closeModal}
+ disabled={modalMutationPending}
+ className="size-8"
+ >
  <X className="w-5 h-5" />
  </Button>
  </div>
@@ -505,7 +590,9 @@ export function Maintenance() {
  initial={{ opacity: 0 }}
  animate={{ opacity: 1 }}
  exit={{ opacity: 0 }}
- onClick={closeModal}
+ onClick={() => {
+ if (!modalMutationPending) closeModal();
+ }}
  className="fixed inset-0 bg-foreground/40 backdrop-blur-sm z-40"
  />
  <motion.div
@@ -523,37 +610,7 @@ export function Maintenance() {
  {activeModal === 'nova' && (
  <form
  className="flex flex-col h-full"
- onSubmit={(e) => {
- e.preventDefault();
- const fd = new FormData(e.currentTarget);
-
- const prop = properties.find(p => p.id === selectedPropertyId);
- const propTitle = prop ? (prop.displayId ? `${prop.displayId} - ${prop.title}` : prop.title) : 'Imóvel não especificado';
-
- const contract = contracts.find(c => c.id === selectedContractId);
- const contractDisplay = contract ? (contract.display_id || contract.id) : '';
-
- const requesterName = leads.find(l => l.id === selectedRequesterId)?.name || 'Desconhecido';
-
- addTicket({
- type: fd.get('type') as any,
- category: fd.get('category') as string,
- property_id: selectedPropertyId || 'P-XXX',
- property_title: propTitle,
- contract_id: contractDisplay,
- requester: requesterName,
- profile: fd.get('profile') as any,
- status: 'Em Análise',
- priority: fd.get('priority') as any,
- description: fd.get('description') as string,
- } as any);
-
- // Reset forms
- setSelectedPropertyId('');
- setSelectedContractId('');
- setSelectedRequesterId('');
- closeModal();
- }}
+ onSubmit={handleCreateTicket}
  >
  <div className="px-6 py-4 border-b border-border flex items-start justify-between bg-card z-10">
  <div className="flex items-center gap-3">
@@ -565,7 +622,14 @@ export function Maintenance() {
  <p className="text-xs text-muted-foreground mt-0.5">Criar OS ou agendar Vistoria</p>
  </div>
  </div>
- <Button type="button" variant="ghost" size="icon" onClick={closeModal} className="size-8">
+ <Button
+ type="button"
+ variant="ghost"
+ size="icon"
+ onClick={closeModal}
+ disabled={newTicketSubmitting}
+ className="size-8"
+ >
  <X className="w-5 h-5" />
  </Button>
  </div>
@@ -722,10 +786,22 @@ export function Maintenance() {
  </div>
 
  <div className="px-6 py-4 border-t border-border flex gap-3 bg-muted">
- <Button type="button" variant="outline" onClick={closeModal} className="flex-1">
+ <Button
+ type="button"
+ variant="outline"
+ onClick={closeModal}
+ disabled={newTicketSubmitting}
+ className="flex-1"
+ >
  Cancelar
  </Button>
- <Button type="submit" className="flex-2">
+ <Button
+ type="submit"
+ className="flex-2"
+ loading={newTicketSubmitting}
+ loadingText="Criando..."
+ disabled={newTicketSubmitting}
+ >
  <Plus className="w-4 h-4" /> Criar Solicitação
  </Button>
  </div>
@@ -877,7 +953,12 @@ export function Maintenance() {
  </div>
 
  <div className="px-6 py-4 border-t border-border flex gap-3 bg-muted">
- <Button variant="outline" onClick={closeModal} className="flex-1">
+ <Button
+ variant="outline"
+ onClick={closeModal}
+ disabled={schedulingTicketId === selectedItem.id}
+ className="flex-1"
+ >
  Cancelar
  </Button>
  <Button
@@ -967,14 +1048,19 @@ export function Maintenance() {
  </div>
 
  <div className="px-6 py-4 border-t border-border flex gap-3 bg-muted">
- <Button variant="outline" onClick={closeModal} className="flex-1">
+ <Button
+ variant="outline"
+ onClick={closeModal}
+ disabled={schedulingTicketId === selectedItem.id}
+ className="flex-1"
+ >
  Cancelar
  </Button>
  <Button
- onClick={() => {
- updateTicket(selectedItem.id, { status: 'Em Andamento' });
- closeModal();
- }}
+ onClick={handleConfirmSchedule}
+ loading={schedulingTicketId === selectedItem.id}
+ loadingText="Confirmando..."
+ disabled={schedulingTicketId === selectedItem.id}
  className="flex-2"
  >
  <CheckCircle2 className="w-4 h-4" /> Confirmar Agendamento

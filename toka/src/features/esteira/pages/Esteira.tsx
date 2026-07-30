@@ -28,7 +28,8 @@ import {
  ArrowUp,
  Calendar,
  History,
- ArrowLeftRight
+ ArrowLeftRight,
+  Loader2
 } from "lucide-react";
 import { clsx } from "clsx";
 import { DndProvider, useDrag, useDrop } from "react-dnd";
@@ -66,7 +67,7 @@ const ALL_STAGES: EsteiraStageDescriptor[] = ALL_STAGE_METAS.map(toEsteiraStage)
 const ITEM_TYPE = 'CONTRACT_CARD';
 
 function EsteiraBoard() {
- const { moveDeal, deleteDeal } = useEsteiraDealPipelineContext();
+ const { moveDeal, deleteDeal, movingDealIds } = useEsteiraDealPipelineContext();
  const { deals } = useEsteiraDeals();
  const isAtLeastMd = useIsAtLeastMd();
  const wsConnected = useWsConnectionState();
@@ -93,9 +94,19 @@ function EsteiraBoard() {
  const setActiveTab = (v: 'Consolidada' | DealStage) => setEsteiraView({ activeTab: v });
 
  const [searchQuery, setSearchQuery] = useState('');
- const [selectedDeal, setSelectedDeal] = useState<EsteiraDeal | null>(null);
+ const [selectedDealId, setSelectedDealId] = useState<string | null>(null);
  const [isModalOpen, setIsModalOpen] = useState(false);
- const [editingDeal, setEditingDeal] = useState<EsteiraDeal | null>(null);
+ const [editingDealId, setEditingDealId] = useState<string | null>(null);
+ const selectedDeal = useMemo(
+  () => deals.find((deal) => deal.id === selectedDealId) ?? null,
+  [deals, selectedDealId],
+ );
+ const editingDeal = useMemo(
+  () => deals.find((deal) => deal.id === editingDealId) ?? null,
+  [deals, editingDealId],
+ );
+ const setSelectedDeal = (deal: EsteiraDeal | null) => setSelectedDealId(deal?.id ?? null);
+ const setEditingDeal = (deal: EsteiraDeal | null) => setEditingDealId(deal?.id ?? null);
 
  const [showFilters, setShowFilters] = useState(false);
  const [auditDealId, setAuditDealId] = useState<string | null>(null);
@@ -350,6 +361,7 @@ function EsteiraBoard() {
  totalValue={totalValue}
  formatCurrency={formatCurrency}
  moveDeal={moveDeal}
+ movingDealIds={movingDealIds}
  onOpenDetails={(deal) => setSelectedDeal(deal)}
  onEdit={handleOpenEdit}
  onDelete={deleteDeal}
@@ -544,6 +556,7 @@ function KanbanColumn({
  totalValue,
  formatCurrency,
  moveDeal,
+ movingDealIds,
  onOpenDetails,
  onEdit,
  onDelete,
@@ -554,16 +567,22 @@ function KanbanColumn({
  totalValue: number;
  formatCurrency: (val: number) => string;
  moveDeal: (id: string, stage: DealStage) => void;
+ movingDealIds: Set<string>;
  onOpenDetails: (deal: EsteiraDeal) => void;
  onEdit: (deal: EsteiraDeal) => void;
  onDelete: (id: string) => void;
  onAuditTrail: (id: string) => void;
 }) {
- const [{ isOver }, dropRef] = useDrop({
+ const [{ isOver, canDrop }, dropRef] = useDrop({
  accept: ITEM_TYPE,
- drop: (item: { id: string }) => moveDeal(item.id, stage?.id),
+ canDrop: (item: { id: string; stage: DealStage }) =>
+  item.stage !== stage.id && !movingDealIds.has(item.id),
+ drop: (item: { id: string; stage: DealStage }, monitor) => {
+  if (monitor.canDrop()) moveDeal(item.id, stage.id);
+ },
  collect: (monitor) => ({
- isOver: monitor.isOver(),
+ isOver: monitor.isOver({ shallow: true }),
+ canDrop: monitor.canDrop(),
  }),
  });
 
@@ -572,7 +591,7 @@ function KanbanColumn({
  ref={dropRef as any}
  className={clsx(
  "flex flex-col bg-muted/50 rounded-2xl border w-80 flex-shrink-0 h-full max-h-full transition-colors",
- isOver ? "border-primary-400 bg-primary-50/30" : "border-border",
+ isOver && canDrop ? "border-primary-400 bg-primary-50/30" : "border-border",
  stage?.id === 'Perdido' ? "opacity-70" : ""
  )}
  >
@@ -600,7 +619,8 @@ function KanbanColumn({
  <DraggableCard 
  key={deal.id} 
  deal={deal} 
- formatCurrency={formatCurrency} 
+ formatCurrency={formatCurrency}
+ isMoving={movingDealIds.has(deal.id)}
  onClick={() => onOpenDetails(deal)}
  onEdit={() => onEdit(deal)}
  onDelete={() => onDelete(deal.id)}
@@ -614,13 +634,14 @@ function KanbanColumn({
  );
 }
 
-function DraggableCard({ deal, formatCurrency, onClick, onEdit, onDelete, onAuditTrail, moveDeal }: { deal: EsteiraDeal; formatCurrency: (val: number) => string; onClick?: () => void, onEdit: () => void, onDelete: () => void, onAuditTrail?: () => void, moveDeal: (id: string, toStage: DealStage) => void }) {
+function DraggableCard({ deal, formatCurrency, isMoving, onClick, onEdit, onDelete, onAuditTrail, moveDeal }: { deal: EsteiraDeal; formatCurrency: (val: number) => string; isMoving?: boolean; onClick?: () => void, onEdit: () => void, onDelete: () => void, onAuditTrail?: () => void, moveDeal: (id: string, toStage: DealStage) => void }) {
  const [menuOpen, setMenuOpen] = useState(false);
  const menuRef = useRef<HTMLDivElement>(null);
 
  const [{ isDragging }, dragRef] = useDrag({
  type: ITEM_TYPE,
- item: { id: deal.id },
+ item: { id: deal.id, stage: deal.stage },
+ canDrag: !isMoving,
  collect: (monitor) => ({
  isDragging: monitor.isDragging(),
  }),
@@ -695,11 +716,17 @@ function DraggableCard({ deal, formatCurrency, onClick, onEdit, onDelete, onAudi
  className={clsx(
  "bg-card p-4 rounded-xl shadow-sm border cursor-grab active:cursor-grabbing group transition-all relative",
  isDragging ? "opacity-50 shadow-lg scale-105 rotate-2 z-50" : "opacity-100 hover:shadow-md",
+ isMoving ? "opacity-70 pointer-events-none" : "",
  deal.hasCounterOffer && !isDragging
-   ? "border-status-warning ring-2 ring-status-warning/30 motion-safe:animate-pulse motion-safe:[animation-duration:2.5s]"
+    ? "border-status-warning ring-2 ring-status-warning/30 motion-safe:animate-pulse motion-safe:[animation-duration:2.5s]"
    : "border-border hover:border-border"
- )}
+)}
  >
+ {isMoving && (
+   <div className="absolute inset-0 bg-card/60 rounded-xl flex items-center justify-center z-10">
+     <Loader2 className="w-5 h-5 text-primary animate-spin" />
+   </div>
+ )}
  <div className="flex justify-between items-start mb-3">
  <span className="text-micro font-mono font-medium text-muted-foreground bg-muted px-1.5 py-0.5 rounded border border-border">
  {deal.displayId || deal.id.substring(0, 8)}

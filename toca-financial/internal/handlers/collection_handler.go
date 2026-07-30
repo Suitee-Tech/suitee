@@ -106,7 +106,7 @@ func (h *CollectionHandler) Create(c *gin.Context) {
 
 	coll, err := h.service.Create(c.Request.Context(), req.ContractID, req.DebtorID, req.DebtorName, tenantID, req.TotalDebt, req.DaysOverdue, req.ChargeIDs)
 	if err != nil {
-		response.InternalServerError(c, err.Error())
+		respondInternalError(c, err)
 		return
 	}
 
@@ -140,7 +140,7 @@ func (h *CollectionHandler) List(c *gin.Context) {
 
 	collections, total, err := h.service.List(c.Request.Context(), tenantID, status, limit, offset)
 	if err != nil {
-		response.InternalServerError(c, err.Error())
+		respondInternalError(c, err)
 		return
 	}
 
@@ -227,7 +227,7 @@ func (h *CollectionHandler) Update(c *gin.Context) {
 	}
 
 	if err := h.service.Update(c.Request.Context(), existing); err != nil {
-		response.InternalServerError(c, err.Error())
+		respondInternalError(c, err)
 		return
 	}
 
@@ -273,7 +273,7 @@ func (h *CollectionHandler) AddAction(c *gin.Context) {
 		if err.Error() == "collection not found" {
 			response.NotFound(c, err.Error())
 		} else {
-			response.InternalServerError(c, err.Error())
+			respondInternalError(c, err)
 		}
 		return
 	}
@@ -332,7 +332,7 @@ func (h *CollectionHandler) SetJudicial(c *gin.Context) {
 		case err.Error() == "collection not found":
 			response.NotFound(c, err.Error())
 		default:
-			response.InternalServerError(c, err.Error())
+			respondInternalError(c, err)
 		}
 		return
 	}
@@ -407,7 +407,7 @@ func (h *CollectionHandler) ActivateGuarantee(c *gin.Context) {
 		case err.Error() == "collection not found":
 			response.NotFound(c, err.Error())
 		default:
-			response.InternalServerError(c, err.Error())
+			respondInternalError(c, err)
 		}
 		return
 	}
@@ -482,7 +482,7 @@ func (h *CollectionHandler) UpdateGuaranteeStatus(c *gin.Context) {
 		case err.Error() == "collection not found":
 			response.NotFound(c, err.Error())
 		default:
-			response.InternalServerError(c, err.Error())
+			respondInternalError(c, err)
 		}
 		return
 	}

@@ -49,7 +49,7 @@ func (h *CommissionRulesHandler) Get(c *gin.Context) {
 	}
 	rules, err := h.service.Get(ctx, tenantID)
 	if err != nil {
-		response.InternalServerError(c, err.Error())
+		respondInternalError(c, err)
 		return
 	}
 	response.Success(c, "Commission rules retrieved successfully", rules)

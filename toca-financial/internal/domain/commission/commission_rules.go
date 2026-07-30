@@ -18,10 +18,12 @@ import (
 type Role string
 
 const (
-	RoleCaptador   Role = "captador"
-	RoleCoCaptador Role = "co_captador"
-	RoleVisitador  Role = "visitador"
-	RoleFechamento Role = "fechamento"
+	RoleCaptador    Role = "captador"
+	RoleCoCaptador  Role = "co_captador"
+	RoleVisitador   Role = "visitador"
+	RoleAtendente   Role = "atendente"
+	RoleFechamento  Role = "fechamento"
+	RoleImobiliaria Role = "imobiliaria"
 )
 
 // DefaultPercentages is what we seed for a new tenant. Numbers reflect the
@@ -29,10 +31,12 @@ const (
 // industry practice in the Brazilian residential market — captador shares
 // the captação fee, fechamento gets the lion's share for closing the deal.
 var DefaultPercentages = map[Role]float64{
-	RoleCaptador:   30,
-	RoleCoCaptador: 0, // co-captador only earns when explicitly configured
-	RoleVisitador:  20,
-	RoleFechamento: 50,
+	RoleCaptador:    30,
+	RoleCoCaptador:  0, // co-captador only earns when explicitly configured
+	RoleVisitador:   20,
+	RoleAtendente:   0,
+	RoleFechamento:  50,
+	RoleImobiliaria: 0,
 }
 
 // Rule is a single (tenant, role) → percentage entry. The set of Rules for
@@ -67,7 +71,7 @@ func (r *Rule) Validate() error {
 
 func validRole(r Role) bool {
 	switch r {
-	case RoleCaptador, RoleCoCaptador, RoleVisitador, RoleFechamento:
+	case RoleCaptador, RoleCoCaptador, RoleVisitador, RoleAtendente, RoleFechamento, RoleImobiliaria:
 		return true
 	}
 	return false

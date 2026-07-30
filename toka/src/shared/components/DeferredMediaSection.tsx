@@ -1,5 +1,14 @@
 import { useEffect, useState } from "react";
-import { useFieldArray, type Control, type UseFormRegister, type UseFormSetValue, type UseFormWatch } from "react-hook-form";
+import {
+  useFieldArray,
+  type Control,
+  type FieldArrayPath,
+  type FieldPath,
+  type FieldValues,
+  type UseFormRegister,
+  type UseFormSetValue,
+  type UseFormWatch,
+} from "react-hook-form";
 import { ArrowDown, ArrowUp, Plus, Trash2, UploadCloud } from "lucide-react";
 import { getImgproxyUrl } from "../imgproxy";
 import { toGatewayUrl } from "../services/api";
@@ -10,29 +19,28 @@ type DeferredImage = {
   description?: string;
 };
 
-type FormShape = { images?: DeferredImage[] } & Record<string, unknown>;
-
-type Props = {
-  control: Control<any>;
-  register: UseFormRegister<any>;
-  watch: UseFormWatch<any>;
-  setValue: UseFormSetValue<any>;
-  name?: string;
+type Props<TFieldValues extends FieldValues> = {
+  control: Control<TFieldValues>;
+  register: UseFormRegister<TFieldValues>;
+  watch: UseFormWatch<TFieldValues>;
+  setValue: UseFormSetValue<TFieldValues>;
+  name?: FieldArrayPath<TFieldValues>;
 };
 
-export function DeferredMediaSection({
+export function DeferredMediaSection<TFieldValues extends FieldValues>({
   control,
   register,
   watch,
   setValue,
   name = "images",
-}: Props) {
+}: Props<TFieldValues>) {
+  const fieldName = name ?? ("images" as FieldArrayPath<TFieldValues>);
   const { fields, append, remove, move } = useFieldArray({
-    control,
-    name: name as any,
+    control: control as Control<FieldValues>,
+    name: fieldName as FieldArrayPath<FieldValues>,
   });
 
-  const images = (watch(name as any) || []) as DeferredImage[];
+  const images = (watch(fieldName) || []) as DeferredImage[];
   const [externalUrl, setExternalUrl] = useState("");
 
   useEffect(() => {
@@ -132,7 +140,7 @@ export function DeferredMediaSection({
                 </div>
                 <div className="p-3 space-y-2">
                   <input
-                    {...register(`${name}.${idx}.description` as any)}
+                    {...register(`${fieldName}.${idx}.description` as FieldPath<TFieldValues>)}
                     type="text"
                     placeholder="Descrição (opcional)"
                     className="w-full px-3 py-2 rounded-lg border border-border bg-card text-xs focus:ring-2 focus:ring-primary/30 focus:outline-none"

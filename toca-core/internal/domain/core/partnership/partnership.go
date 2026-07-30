@@ -1,6 +1,8 @@
 package partnership
 
 import (
+	"errors"
+	"math"
 	"strconv"
 	"strings"
 	"time"
@@ -154,7 +156,14 @@ type Partnership struct {
 }
 
 func (p *Partnership) Validate() error {
-	return validate.Struct(p)
+	if err := validate.Struct(p); err != nil {
+		return err
+	}
+	model := p.FinancialConfig.EffectiveCommissionModel()
+	if math.Abs(model.OwnerCompanyPct+model.ClosingCompanyPct-100) > 0.01 {
+		return errors.New("commission_model percentages must sum to 100")
+	}
+	return nil
 }
 
 // HasPermission reports whether the partnership's Permissions grant the given

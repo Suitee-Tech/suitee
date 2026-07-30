@@ -5,6 +5,8 @@ import { dealQueryKey, dealsListQueryKey } from "../../../../shared/deals/querie
 import { useWsSubscription } from "../../../../shared/ws/useWsSubscription";
 import type { WSEvent } from "../../../../shared/ws/wsManager";
 import { useCurrentUser } from "../../../../shared/context/CurrentUserContext";
+import { useAuth } from "../../../../shared/context/AuthContext";
+import { useRequestScopeGuard } from "../../../../shared/hooks/useRequestScopeGuard";
 import { getStageMeta } from "../../../../shared/deals/dealStages";
 import type { DealStatus } from "../../../../shared/services/deal.service";
 
@@ -28,6 +30,9 @@ import type { DealStatus } from "../../../../shared/services/deal.service";
 export function useEsteiraRealtimeSync() {
   const queryClient = useQueryClient();
   const { userId: currentUserId } = useCurrentUser();
+  const { user } = useAuth();
+  const tenantId = user?.current_company_id;
+  const beginScopedRequest = useRequestScopeGuard(tenantId ?? "");
 
   const extractDealId = (payload: unknown): string | undefined => {
     if (!payload || typeof payload !== "object") return undefined;
@@ -37,19 +42,23 @@ export function useEsteiraRealtimeSync() {
 
   const invalidateDealScope = useCallback(
     (dealId?: string) => {
+      const isCurrent = beginScopedRequest();
+      if (!isCurrent()) return;
       if (dealId) {
-        queryClient.invalidateQueries({ queryKey: dealQueryKey(dealId) });
+        queryClient.invalidateQueries({ queryKey: dealQueryKey(dealId, tenantId) });
       }
-      queryClient.invalidateQueries({ queryKey: dealsListQueryKey() });
+      queryClient.invalidateQueries({ queryKey: dealsListQueryKey(100, 0, tenantId) });
     },
-    [queryClient],
+    [beginScopedRequest, queryClient, tenantId],
   );
 
   const handleDealCreated = useCallback(
     (_event: WSEvent) => {
-      queryClient.invalidateQueries({ queryKey: dealsListQueryKey() });
+      const isCurrent = beginScopedRequest();
+      if (!isCurrent()) return;
+      queryClient.invalidateQueries({ queryKey: dealsListQueryKey(100, 0, tenantId) });
     },
-    [queryClient],
+    [beginScopedRequest, queryClient, tenantId],
   );
 
   const handleDealEvent = useCallback(
@@ -68,9 +77,16 @@ export function useEsteiraRealtimeSync() {
         actor_user_id?: string;
         new_status?: DealStatus;
       };
-      invalidateDealScope(payload.deal_id);
+      // Skip invalidation when the current user initiated the change.
+      // The optimistic update + PATCH response already keeps the cache
+      // consistent; invalidating here would race with the backend's
+      // eventual-consistency read path and cause a snap-back.
+      const isOwnAction = payload.actor_user_id && currentUserId && payload.actor_user_id === currentUserId;
+      if (!isOwnAction) {
+        invalidateDealScope(payload.deal_id);
+      }
       if (!payload.actor_user_id || !currentUserId) return;
-      if (payload.actor_user_id === currentUserId) return;
+      if (isOwnAction) return;
       if (!payload.new_status) return;
       const meta = getStageMeta(payload.new_status);
       if (!meta) return;

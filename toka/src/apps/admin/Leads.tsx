@@ -21,6 +21,7 @@ import {
   Building2,
   Briefcase,
   ChevronsUpDown,
+  Loader2,
 } from "lucide-react";
 import { clsx } from "clsx";
 import { DndProvider } from "react-dnd";
@@ -59,7 +60,7 @@ import { notifyApiError } from "../../shared/services/errorToast";
 type ViewMode = "board" | "list";
 
 export function Leads() {
-  const { leads, addLead, updateLead, updateLeadStatus } = useLeadsContext();
+  const { leads, addLead, updateLead, updateLeadStatus, movingLeadIds } = useLeadsContext();
   const { agents } = useAgentsContext();
   const { user } = useAuthUser();
   const { can, isLoading: permissionsLoading } = usePermissionsContext();
@@ -118,12 +119,12 @@ export function Leads() {
   }, [deferredSearchTerm, isClientFilter, leadTypeFilter, leads, sharedTab, statusFilter, user]);
 
   const moveLead = (leadId: string, newStatus: LeadStatus) => {
-    updateLeadStatus(leadId, newStatus);
+    void updateLeadStatus(leadId, newStatus).catch(() => undefined);
   };
 
   const canAssignLead = !permissionsLoading && can("leads:write");
   const assignLead = (leadId: string, agentId: string) => {
-    updateLead(leadId, { agentId });
+    void updateLead(leadId, { agentId }).catch(() => undefined);
   };
 
   const handleExportCSV = () => {
@@ -398,6 +399,7 @@ export function Leads() {
               user={user}
               canAssign={canAssignLead}
               onAssignLead={assignLead}
+              movingLeadIds={movingLeadIds}
             />
           ) : (
             <ListView leads={filteredLeads} agents={agents} user={user} canAssign={canAssignLead} onAssignLead={assignLead} />
@@ -483,19 +485,27 @@ const leadSchema: z.ZodType<LeadFormData> = z.object({
 });
 
 function RouletteModal({ onClose }: { onClose: () => void }) {
-  const { isRouletteEnabled, setIsRouletteEnabled, activeRouletteAgents, setActiveRouletteAgents } = useLeadsContext();
+  const {
+    isRouletteEnabled,
+    isRouletteMutationPending,
+    setIsRouletteEnabled,
+    activeRouletteAgents,
+    setActiveRouletteAgents,
+  } = useLeadsContext();
   const { agents } = useAgentsContext();
   const [unassignedDialogOpen, setUnassignedDialogOpen] = useState(false);
   const [unassignedCount, setUnassignedCount] = useState(0);
   const [unassignedDialogLoading, setUnassignedDialogLoading] = useState(false);
 
   const handleToggleRoulette = async () => {
-    if (isRouletteEnabled) {
-      await setIsRouletteEnabled(false);
-      return;
-    }
+    if (isRouletteMutationPending) return;
 
     try {
+      if (isRouletteEnabled) {
+        await setIsRouletteEnabled(false);
+        return;
+      }
+
       const status = await leadService.getRouletteUnassignedStatus();
       const hasUnassigned = !!status?.has_unassigned;
       const count = Number(status?.count || 0);
@@ -506,7 +516,7 @@ function RouletteModal({ onClose }: { onClose: () => void }) {
       }
       await setIsRouletteEnabled(true);
     } catch {
-      await setIsRouletteEnabled(true);
+      // LeadsContext already restored the optimistic state and surfaced mutation errors.
     }
   };
 
@@ -514,9 +524,11 @@ function RouletteModal({ onClose }: { onClose: () => void }) {
     setUnassignedDialogLoading(true);
     try {
       await setIsRouletteEnabled(true, { assignUnassignedLeads: true });
+      setUnassignedDialogOpen(false);
+    } catch {
+      // Keep the decision dialog open so the user can retry.
     } finally {
       setUnassignedDialogLoading(false);
-      setUnassignedDialogOpen(false);
     }
   };
 
@@ -524,9 +536,11 @@ function RouletteModal({ onClose }: { onClose: () => void }) {
     setUnassignedDialogLoading(true);
     try {
       await setIsRouletteEnabled(true, { assignUnassignedLeads: false });
+      setUnassignedDialogOpen(false);
+    } catch {
+      // Keep the decision dialog open so the user can retry.
     } finally {
       setUnassignedDialogLoading(false);
-      setUnassignedDialogOpen(false);
     }
   };
 
@@ -551,7 +565,9 @@ function RouletteModal({ onClose }: { onClose: () => void }) {
         animate={{ opacity: 1 }}
         exit={{ opacity: 0 }}
         className="fixed inset-0 bg-foreground/40 backdrop-blur-sm"
-        onClick={onClose}
+        onClick={() => {
+          if (!isRouletteMutationPending) onClose();
+        }}
       />
       <motion.div
         initial={{ opacity: 0, scale: 0.95, y: 20 }}
@@ -564,7 +580,13 @@ function RouletteModal({ onClose }: { onClose: () => void }) {
             <Users className="w-5 h-5 text-primary-600" />
             <h2 className="text-lg font-bold text-foreground tracking-tight">Roleta de Leads</h2>
           </div>
-          <Button variant="ghost" size="icon" onClick={onClose} className="size-8">
+          <Button
+            variant="ghost"
+            size="icon"
+            onClick={onClose}
+            disabled={isRouletteMutationPending}
+            className="size-8"
+          >
             <X className="w-5 h-5" />
           </Button>
         </div>
@@ -577,12 +599,20 @@ function RouletteModal({ onClose }: { onClose: () => void }) {
             </div>
             <button
               onClick={handleToggleRoulette}
+              disabled={isRouletteMutationPending}
+              aria-busy={isRouletteMutationPending}
               className={clsx(
-                "p-1 rounded-full transition-colors",
+                "p-1 rounded-full transition-colors disabled:cursor-wait disabled:opacity-60",
                 isRouletteEnabled ? "text-primary-600" : "text-muted-foreground",
               )}
             >
-              {isRouletteEnabled ? <ToggleRight className="w-8 h-8" /> : <ToggleLeft className="w-8 h-8" />}
+              {isRouletteMutationPending ? (
+                <Loader2 className="w-8 h-8 animate-spin" />
+              ) : isRouletteEnabled ? (
+                <ToggleRight className="w-8 h-8" />
+              ) : (
+                <ToggleLeft className="w-8 h-8" />
+              )}
             </button>
           </div>
           <RouletteUnassignedAlertDialog
@@ -634,7 +664,9 @@ function RouletteModal({ onClose }: { onClose: () => void }) {
         </div>
 
         <div className="px-6 py-4 bg-muted border-t border-border flex justify-end">
-          <Button onClick={onClose}>Concluir</Button>
+          <Button onClick={onClose} disabled={isRouletteMutationPending}>
+            {isRouletteMutationPending ? "Salvando..." : "Concluir"}
+          </Button>
         </div>
       </motion.div>
     </div>
@@ -973,7 +1005,9 @@ function NewLeadPanel({
       // and we surface the backend message below.
       await onCreate(newLead);
     } catch (error) {
-      notifyApiError(error, { context: selectedExistingLead ? "Atualizar lead" : "Criar lead" });
+      // Update errors are already surfaced by LeadsContext, which also rolls the
+      // optimistic state back. Creation errors still originate here.
+      if (!selectedExistingLead) notifyApiError(error, { context: "Criar lead" });
       console.error(error);
     } finally {
       setIsSubmitting(false);

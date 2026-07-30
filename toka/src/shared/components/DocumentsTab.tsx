@@ -76,9 +76,11 @@ function formatFileSize(bytes: number): string {
 function SignaturePad({
  onSave,
  onCancel,
+ isSaving = false,
 }: {
  onSave: (dataUrl: string) => void;
  onCancel: () => void;
+ isSaving?: boolean;
 }) {
  const canvasRef = useRef<HTMLCanvasElement>(null);
  const [isDrawing, setIsDrawing] = useState(false);
@@ -205,14 +207,15 @@ function SignaturePad({
  Desenhe sua assinatura no campo acima utilizando o mouse ou toque
  </p>
  <div className="flex items-center gap-3">
- <Button variant="outline" onClick={clearCanvas} className="flex-1">
+ <Button variant="outline" onClick={clearCanvas} disabled={isSaving} className="flex-1">
  <Eraser className="w-4 h-4" /> Limpar
  </Button>
- <Button variant="outline" onClick={onCancel} className="flex-1">
+ <Button variant="outline" onClick={onCancel} disabled={isSaving} className="flex-1">
  Cancelar
  </Button>
- <Button onClick={handleSave} disabled={!hasContent} className="flex-1">
- <PenTool className="w-4 h-4" /> Assinar
+ <Button onClick={handleSave} disabled={!hasContent || isSaving} className="flex-1">
+ {isSaving ? <Loader2 className="w-4 h-4 animate-spin" /> : <PenTool className="w-4 h-4" />}
+ {isSaving ? "Salvando..." : "Assinar"}
  </Button>
  </div>
  </div>
@@ -232,8 +235,9 @@ export function DocumentsTab({ contract }: DocumentsTabProps) {
  const [filter, setFilter] = useState<string>("Todos");
  const [searchTerm, setSearchTerm] = useState("");
  const [showUploadModal, setShowUploadModal] = useState(false);
- const [showSignModal, setShowSignModal] = useState<ContractDocument | null>(null);
- const [showDocDetail, setShowDocDetail] = useState<ContractDocument | null>(null);
+ const [showSignModalId, setShowSignModalId] = useState<string | null>(null);
+ const [documentMutationPending, setDocumentMutationPending] = useState(false);
+ const [showDocDetailId, setShowDocDetailId] = useState<string | null>(null);
  const [isDragging, setIsDragging] = useState(false);
  const [auditDocId, setAuditDocId] = useState<string | null>(null);
  const [auditDocLabel, setAuditDocLabel] = useState("");
@@ -460,7 +464,7 @@ export function DocumentsTab({ contract }: DocumentsTabProps) {
  }));
  };
 
- const handleUploadSubmit = () => {
+ const handleUploadSubmit = async () => {
  if (!uploadedFileName || !uploadForm.name.trim()) return;
 
  const ext = uploadedFileName.split(".").pop()?.toUpperCase() || "PDF";
@@ -491,12 +495,20 @@ export function DocumentsTab({ contract }: DocumentsTabProps) {
  notes: uploadForm.notes || undefined,
  };
 
- addDocument({
- ...newDoc,
- file_type: newDoc.fileType,
- });
- resetUploadForm();
- setShowUploadModal(false);
+ setDocumentMutationPending(true);
+ try {
+  const applied = await addDocument({
+  ...newDoc,
+  file_type: newDoc.fileType,
+  });
+  if (!applied) return;
+  resetUploadForm();
+  setShowUploadModal(false);
+ } catch {
+  // The context already surfaced the API error; keep the form open.
+ } finally {
+  setDocumentMutationPending(false);
+ }
  };
 
  const resetUploadForm = () => {
@@ -515,7 +527,7 @@ export function DocumentsTab({ contract }: DocumentsTabProps) {
  };
 
  // --- Signature Handler ---
- const handleSign = (docId: string, signerId: string) => {
+ const handleSign = async (docId: string, signerId: string) => {
  const doc = documents.find((d) => d.id === docId);
  if (!doc) return;
 
@@ -528,17 +540,25 @@ export function DocumentsTab({ contract }: DocumentsTabProps) {
  const allSigned = updatedSigners.every((s) => s.status === "assinado");
  const someSigned = updatedSigners.some((s) => s.status === "assinado");
 
- updateDocument(docId, {
- signers: updatedSigners,
- status: allSigned
- ? "assinado"
- : someSigned
- ? "parcialmente_assinado"
- : "pendente_assinatura",
- });
+ setDocumentMutationPending(true);
+ try {
+  const applied = await updateDocument(docId, {
+  signers: updatedSigners,
+  status: allSigned
+  ? "assinado"
+  : someSigned
+  ? "parcialmente_assinado"
+  : "pendente_assinatura",
+  });
+  if (!applied) return;
 
- setShowSignModal(null);
- setShowDocDetail(null);
+  setShowSignModal(null);
+  setShowDocDetail(null);
+ } catch {
+  // Keep the signature flow open so the user can retry.
+ } finally {
+  setDocumentMutationPending(false);
+ }
  };
 
  // --- Send Reminder ---
@@ -556,12 +576,28 @@ export function DocumentsTab({ contract }: DocumentsTabProps) {
  };
 
  // --- PDF Preview State ---
- const [showPdfPreview, setShowPdfPreview] = useState<ContractDocument | null>(null);
+ const [showPdfPreviewId, setShowPdfPreviewId] = useState<string | null>(null);
  const [pdfZoom, setPdfZoom] = useState(100);
  const [pdfPage, setPdfPage] = useState(1);
+ const showSignModal = useMemo(
+ () => documents.find((document) => document.id === showSignModalId) ?? null,
+ [documents, showSignModalId],
+ );
+ const showDocDetail = useMemo(
+ () => documents.find((document) => document.id === showDocDetailId) ?? null,
+ [documents, showDocDetailId],
+ );
+ const showPdfPreview = useMemo(
+ () => documents.find((document) => document.id === showPdfPreviewId) ?? null,
+ [documents, showPdfPreviewId],
+ );
+ const setShowSignModal = (document: ContractDocument | null) => setShowSignModalId(document?.id ?? null);
+ const setShowDocDetail = (document: ContractDocument | null) => setShowDocDetailId(document?.id ?? null);
+ const setShowPdfPreview = (document: ContractDocument | null) => setShowPdfPreviewId(document?.id ?? null);
 
  // ======== UPLOAD MODAL ========
  const handleCloseUpload = () => {
+ if (documentMutationPending) return;
  setShowUploadModal(false);
  resetUploadForm();
  };
@@ -988,16 +1024,14 @@ export function DocumentsTab({ contract }: DocumentsTabProps) {
  <div className="bg-card px-6 py-4 border-t border-border flex items-center justify-end gap-3">
  <Button
  variant="outline"
- onClick={() => {
- setShowUploadModal(false);
- resetUploadForm();
- }}
+ onClick={handleCloseUpload}
+ disabled={documentMutationPending}
  >
  Cancelar
  </Button>
  <Button
  onClick={handleUploadSubmit}
- disabled={!uploadedFileName || !uploadForm.name.trim()}
+ disabled={documentMutationPending || !uploadedFileName || !uploadForm.name.trim()}
  >
  <Upload className="w-4 h-4" />
  {uploadForm.requireSignatures && uploadForm.signers.length > 0
@@ -1010,7 +1044,7 @@ export function DocumentsTab({ contract }: DocumentsTabProps) {
 
  // ======== SIGN MODAL ========
  const renderSignModal = () => (
- <Dialog open={!!showSignModal} onOpenChange={(next) => { if (!next) setShowSignModal(null); }}>
+ <Dialog open={!!showSignModal} onOpenChange={(next) => { if (!next && !documentMutationPending) setShowSignModal(null); }}>
  {showSignModal && (
  <DialogContent className="gap-0 overflow-hidden p-0 sm:max-w-lg">
  {/* Header */}
@@ -1100,15 +1134,16 @@ export function DocumentsTab({ contract }: DocumentsTabProps) {
  )
  </p>
  <SignaturePad
- onSave={() => {
+ onSave={async () => {
  const pendingSigner = showSignModal.signers.find(
  (s) => s.status === "pendente"
  );
  if (pendingSigner) {
- handleSign(showSignModal.id, pendingSigner.id);
+ await handleSign(showSignModal.id, pendingSigner.id);
  }
  }}
  onCancel={() => setShowSignModal(null)}
+ isSaving={documentMutationPending}
  />
  </>
  ) : (
@@ -1138,7 +1173,7 @@ export function DocumentsTab({ contract }: DocumentsTabProps) {
  const renderDocDetailModal = () => (
  <ExpandableSidePanel
  open={!!showDocDetail}
- onClose={() => setShowDocDetail(null)}
+ onClose={() => { if (!documentMutationPending) setShowDocDetail(null); }}
  defaultSize="lg"
  expandedSize="full"
  renderHeader={({ expandButton, closeButton }) => showDocDetail ? (
@@ -1375,10 +1410,19 @@ export function DocumentsTab({ contract }: DocumentsTabProps) {
  <Button
  variant="outline"
  size="icon"
- onClick={() => {
- deleteDocument(showDocDetail.id);
- setShowDocDetail(null);
+ onClick={async () => {
+ setDocumentMutationPending(true);
+ try {
+  const applied = await deleteDocument(showDocDetail.id);
+  if (!applied) return;
+  setShowDocDetail(null);
+ } catch {
+  // Keep the drawer open after a failed deletion.
+ } finally {
+  setDocumentMutationPending(false);
+ }
  }}
+ disabled={documentMutationPending}
  className="border-status-critical/30 text-status-critical hover:bg-status-critical-soft hover:text-status-critical"
  >
  <Trash2 className="w-4 h-4" />

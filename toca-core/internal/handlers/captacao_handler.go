@@ -86,9 +86,10 @@ func (h *CaptacaoHandler) Capturar(c *gin.Context) {
 	}
 	for _, b := range req.CapturingBrokers {
 		p.CapturingBrokers = append(p.CapturingBrokers, property.CapturingBrokerRef{
-			ID:    b.BrokerID,
-			Creci: b.Creci,
-			Role:  property.BrokerRole(b.Role),
+			ID:            b.BrokerID,
+			Creci:         b.Creci,
+			Role:          property.BrokerRole(b.Role),
+			CommissionPct: b.CommissionPct,
 		})
 	}
 

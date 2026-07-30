@@ -15,6 +15,7 @@ func NewFromEnv() (Service, error) {
 		if supabaseURL != "" && serviceKey != "" {
 			cfg := SupabaseConfig{
 				URL:            supabaseURL,
+				PublicURL:      os.Getenv("SUPABASE_PUBLIC_URL"),
 				ServiceRoleKey: serviceKey,
 			}
 			return NewSupabaseStorage(cfg)

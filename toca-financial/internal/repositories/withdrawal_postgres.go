@@ -26,7 +26,9 @@ func (r *withdrawalPostgresRepository) Create(ctx context.Context, w *withdrawal
 	metadata, _ := json.Marshal(w)
 	if strings.TrimSpace(w.ExternalID) != "" {
 		query := `INSERT INTO financial.withdrawals (id, tenant_id, metadata) VALUES ($1, $2, $3)
-		          ON CONFLICT ON CONSTRAINT uq_finance_withdrawals_external_id DO NOTHING
+		          ON CONFLICT (tenant_id, ((metadata->>'external_id')))
+		          WHERE deleted_at IS NULL AND (metadata->>'external_id') IS NOT NULL
+		          DO NOTHING
 		          RETURNING created_at`
 		row := r.db.QueryRowContext(ctx, query, w.ID, w.TenantID, string(metadata))
 		if err := row.Scan(&w.CreatedAt); err != nil {

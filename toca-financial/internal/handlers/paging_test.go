@@ -4,10 +4,10 @@ import "testing"
 
 func TestNormalizePaging(t *testing.T) {
 	cases := []struct {
-		name                   string
-		limit, offset          int64
-		wantLimit, wantOffset  int64
-		wantPage               int
+		name                  string
+		limit, offset         int64
+		wantLimit, wantOffset int64
+		wantPage              int
 	}{
 		{"defaults", 50, 0, 50, 0, 1},
 		{"zero limit falls back (guards div-by-zero)", 0, 0, 50, 0, 1},

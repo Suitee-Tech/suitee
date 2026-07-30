@@ -4,6 +4,7 @@ import { clsx } from "clsx";
 import { Heart, Search as SearchIcon } from "lucide-react";
 import { toast } from "sonner";
 import { format as formatDateFns } from "date-fns";
+import { useQuery } from "@tanstack/react-query";
 import { portalService, type PortalPropertySummary } from "../services/portal.service";
 import { PropertyMediaCarousel } from "../components/PropertyMediaCarousel";
 import { AppointmentPickerDialog } from "../components/AppointmentPickerDialog";
@@ -12,7 +13,10 @@ import { EmptyState } from "../../../shared/ui/EmptyState";
 import { Button } from "../../../shared/ui/button";
 import { DealSwitcher } from "../components/DealSwitcher";
 import { useCreateDealAppointment, useToggleDealFavorite } from "../hooks/useDealMutations";
+import { usePortalDealFavorites } from "../hooks/useDealResources";
 import { usePortalDeals } from "../context/PortalDealsContext";
+import { portalKeys } from "../hooks/queryKeys";
+import { PortalError } from "../components/PortalState";
 
 function formatCurrencyBRL(value: number) {
   if (!Number.isFinite(value)) return "—";
@@ -35,12 +39,30 @@ export function PortalBuscar() {
   const toggleFavoriteMutation = useToggleDealFavorite(activeDeal?.id);
   const [listingType, setListingType] = useState<"rent" | "sale">("rent");
   const [query, setQuery] = useState("");
-  const [results, setResults] = useState<PortalPropertySummary[]>([]);
   const [isScheduling, setIsScheduling] = useState(false);
   const [scheduleModalOpen, setScheduleModalOpen] = useState(false);
   const [selectedPropertyId, setSelectedPropertyId] = useState<string | null>(null);
-  const [favoriteIds, setFavoriteIds] = useState<Set<string>>(new Set());
-  const [isTogglingFavorite, setIsTogglingFavorite] = useState<string | null>(null);
+  const dealId = activeDeal?.id;
+  const normalizedQuery = query.trim();
+  const searchQuery = useQuery<PortalPropertySummary[]>({
+    queryKey: dealId
+      ? portalKeys.dealPropertySearch(dealId, listingType, normalizedQuery)
+      : [...portalKeys.all(), "deal", "", "properties", listingType, normalizedQuery],
+    queryFn: async () => {
+      const properties = await portalService.searchProperties(dealId!, {
+        q: normalizedQuery || undefined,
+        listing_type: listingType,
+        limit: 30,
+      });
+      return Array.isArray(properties) ? properties : [];
+    },
+    enabled: Boolean(dealId),
+  });
+  const favoritesQuery = usePortalDealFavorites(dealId);
+  const favoriteIds = useMemo(() => new Set(favoritesQuery.data ?? []), [favoritesQuery.data]);
+  const isTogglingFavorite = toggleFavoriteMutation.isPending
+    ? toggleFavoriteMutation.variables?.propertyId ?? null
+    : null;
 
   const handleScheduleClick = (propertyId: string) => {
     setSelectedPropertyId(propertyId);
@@ -66,68 +88,28 @@ export function PortalBuscar() {
       toast.error("Erro ao agendar visita. Tente novamente.");
     } finally {
       setIsScheduling(false);
-      setScheduleModalOpen(false);
-      setSelectedPropertyId(null);
     }
   };
 
   useEffect(() => {
-    if (!activeDeal?.id) return;
-    (async () => {
-      try {
-        const props = await portalService.searchProperties(activeDeal.id, {
-          q: query || undefined,
-          listing_type: listingType,
-          limit: 30,
-        });
-        setResults(Array.isArray(props) ? props : []);
-      } catch {
-        toast.error("Erro ao buscar imóveis.");
-        setResults([]);
-      }
-    })();
-  }, [activeDeal?.id, listingType, query]);
-
-  useEffect(() => {
-    if (!activeDeal?.id) return;
-    (async () => {
-      try {
-        const ids = await portalService.getDealFavorites(activeDeal.id);
-        const next = new Set<string>(Array.isArray(ids) ? ids : []);
-        setFavoriteIds(next);
-      } catch {
-        setFavoriteIds(new Set());
-      }
-    })();
-  }, [activeDeal?.id]);
+    if (!searchQuery.isError) return;
+    toast.error("Erro ao buscar imóveis.");
+  }, [searchQuery.error, searchQuery.isError]);
 
   const toggleFavorite = async (propertyId: string) => {
-    if (!activeDeal?.id) return;
-    if (isTogglingFavorite) return;
+    if (!dealId || toggleFavoriteMutation.isPending) return;
     const isFav = favoriteIds.has(propertyId);
-    setIsTogglingFavorite(propertyId);
-    setFavoriteIds((prev) => {
-      const next = new Set(prev);
-      if (isFav) next.delete(propertyId);
-      else next.add(propertyId);
-      return next;
-    });
     try {
       await toggleFavoriteMutation.mutateAsync({ propertyId, favorite: !isFav });
     } catch {
-      setFavoriteIds((prev) => {
-        const next = new Set(prev);
-        if (isFav) next.add(propertyId);
-        else next.delete(propertyId);
-        return next;
-      });
       toast.error("Não foi possível atualizar favoritos.");
-    } finally {
-      setIsTogglingFavorite(null);
     }
   };
 
-  const normalizedResults = useMemo(() => (Array.isArray(results) ? results : []), [results]);
+  const normalizedResults = useMemo(
+    () => (Array.isArray(searchQuery.data) ? searchQuery.data : []),
+    [searchQuery.data],
+  );
 
   if (isLoading) {
     return (
@@ -191,7 +173,30 @@ export function PortalBuscar() {
       </div>
 
       <div className="px-5 mt-5 space-y-4">
-        {normalizedResults.map((prop) => {
+        {searchQuery.isPending &&
+          Array.from({ length: 3 }).map((_, index) => (
+            <div key={index} className="bg-card border border-border rounded-3xl shadow-sm overflow-hidden" aria-hidden="true">
+              <Skeleton className="h-40 w-full rounded-none" />
+              <div className="p-5 space-y-3">
+                <Skeleton className="h-3 w-32" />
+                <Skeleton className="h-5 w-4/5" />
+                <Skeleton className="h-6 w-28" />
+                <Skeleton className="h-11 w-full rounded-xl" />
+              </div>
+            </div>
+          ))}
+
+        {searchQuery.isError && (
+          <PortalError
+            title="Não foi possível buscar imóveis"
+            description="Revise sua conexão e tente novamente."
+            onRetry={() => {
+              void searchQuery.refetch();
+            }}
+          />
+        )}
+
+        {!searchQuery.isPending && !searchQuery.isError && normalizedResults.map((prop) => {
           const cityLine = `${prop.neighborhood || ""}${prop.neighborhood ? " · " : ""}${prop.city || ""}`;
           return (
             <div key={prop.id} className="bg-card border border-border rounded-3xl shadow-sm overflow-hidden">
@@ -246,7 +251,7 @@ export function PortalBuscar() {
           );
         })}
 
-        {normalizedResults.length === 0 && (
+        {!searchQuery.isPending && !searchQuery.isError && normalizedResults.length === 0 && (
           <div className="mt-10">
             <EmptyState icon={SearchIcon} title="Nenhum imóvel" message="Nenhum imóvel encontrado para esta busca." />
           </div>

@@ -258,6 +258,7 @@ func (s *MessageService) ListChannels(ctx context.Context, entityID string) ([]*
 	}
 
 	// Self-healing: ensure creator is in participants
+	// Skip "system" — it's not a real user and shouldn't be added as participant.
 	for _, ch := range channels {
 		hasCreator := false
 		for _, p := range ch.Participants {
@@ -266,7 +267,7 @@ func (s *MessageService) ListChannels(ctx context.Context, entityID string) ([]*
 				break
 			}
 		}
-		if !hasCreator && ch.CreatedBy != "" {
+		if !hasCreator && ch.CreatedBy != "" && ch.CreatedBy != "system" {
 			ch.Participants = append(ch.Participants, ch.CreatedBy)
 			go func(chID string, participants []string) {
 				_ = s.repo.UpdateChannelParticipants(context.Background(), chID, participants)

@@ -14,6 +14,7 @@ import { clsx } from "clsx";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../../ui/dialog";
 import { Button } from "../../ui/button";
 import { inspectionService, type Inspection, type Finding } from "../../services/inspection.service";
+import { MediaImage } from "../MediaImage";
 import { diffInspections, groupByRoom, summarize, type DiffPair, type DiffStatus } from "./inspectionDiff";
 
 interface Props {
@@ -121,7 +122,7 @@ export function InspectionDiffDialog({ entryId, exitId, open, onClose }: Props) 
       {lightbox && (
         <Dialog open onOpenChange={(o) => !o && setLightbox(null)}>
           <DialogContent className="max-w-5xl p-0 overflow-hidden bg-black border-0">
-            <img src={lightbox.url} alt={lightbox.alt} className="w-full h-auto max-h-[85vh] object-contain bg-black" />
+            <MediaImage src={lightbox.url} alt={lightbox.alt} className="w-full h-auto max-h-[85vh] object-contain bg-black" />
           </DialogContent>
         </Dialog>
       )}
@@ -323,7 +324,7 @@ function SidePanel({ label, finding, missing, tone, onOpenPhoto }: SidePanelProp
                   onClick={() => onOpenPhoto({ url, alt: `${label}: ${finding.description}` })}
                   className="w-14 h-14 rounded-md overflow-hidden border border-border bg-muted hover:opacity-90"
                 >
-                  <img src={url} alt="" className="w-full h-full object-cover" loading="lazy" />
+                  <MediaImage src={url} alt="" className="w-full h-full object-cover" loading="lazy" />
                 </button>
               ))}
             </div>

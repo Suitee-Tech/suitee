@@ -2,7 +2,9 @@ package repositories
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -256,6 +258,9 @@ func (r *fiscalPostgresRepository) GetDimobByYear(ctx context.Context, tenantID 
 		LIMIT 1
 	`, tenantID, year).Scan(&metadata)
 	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, nil
+		}
 		return nil, fmt.Errorf("dimob not found: %w", err)
 	}
 	var d fiscal.DimobReport
@@ -366,13 +371,13 @@ func (r *fiscalPostgresRepository) ListReportHistory(ctx context.Context, tenant
 	return out, total, nil
 }
 
-func (r *fiscalPostgresRepository) GetReportByID(ctx context.Context, id string) (*fiscal.ReportHistory, error) {
+func (r *fiscalPostgresRepository) GetReportByID(ctx context.Context, tenantID, id string) (*fiscal.ReportHistory, error) {
 	var metadata []byte
 	err := r.db.QueryRowContext(ctx, `
 		SELECT metadata
 		FROM financial.report_history
-		WHERE id = $1 AND deleted_at IS NULL
-	`, id).Scan(&metadata)
+		WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL
+	`, id, tenantID).Scan(&metadata)
 	if err != nil {
 		return nil, fmt.Errorf("report not found: %w", err)
 	}

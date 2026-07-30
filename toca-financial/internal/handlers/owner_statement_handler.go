@@ -63,7 +63,7 @@ func (h *OwnerStatementHandler) GetAdmin(c *gin.Context) {
 	}
 	stmt, err := h.service.GenerateMonthly(ctx, tenantID, ownerLeadID, year, month)
 	if err != nil {
-		response.InternalServerError(c, err.Error())
+		respondInternalError(c, err)
 		return
 	}
 	h.respondStatement(c, stmt)
@@ -97,7 +97,7 @@ func (h *OwnerStatementHandler) GetMine(c *gin.Context) {
 	}
 	leadIDs, err := h.crossRepo.LeadIDsForAccount(ctx, tenantID, accountID)
 	if err != nil {
-		response.InternalServerError(c, err.Error())
+		respondInternalError(c, err)
 		return
 	}
 	if len(leadIDs) == 0 {
@@ -116,13 +116,13 @@ func (h *OwnerStatementHandler) GetMine(c *gin.Context) {
 	// num único response somando os totais.
 	first, err := h.service.GenerateMonthly(ctx, tenantID, leadIDs[0], year, month)
 	if err != nil {
-		response.InternalServerError(c, err.Error())
+		respondInternalError(c, err)
 		return
 	}
 	for _, lid := range leadIDs[1:] {
 		extra, err := h.service.GenerateMonthly(ctx, tenantID, lid, year, month)
 		if err != nil {
-			response.InternalServerError(c, err.Error())
+			respondInternalError(c, err)
 			return
 		}
 		first.GrossRent += extra.GrossRent
@@ -156,7 +156,7 @@ func (h *OwnerStatementHandler) respondStatement(c *gin.Context, stmt *service.M
 		Statement: stmt,
 	})
 	if err != nil {
-		response.InternalServerError(c, err.Error())
+		respondInternalError(c, err)
 		return
 	}
 	c.Header("Content-Disposition", fmt.Sprintf("inline; filename=\"demonstrativo-%s.pdf\"", stmt.ReferenceMonth))

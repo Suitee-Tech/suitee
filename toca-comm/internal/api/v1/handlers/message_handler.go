@@ -613,11 +613,6 @@ func (h *MessageHandler) UploadAttachment(c *gin.Context) {
 	}
 	defer file.Close()
 
-	contentType := header.Header.Get("Content-Type")
-	if contentType == "" {
-		contentType = "application/octet-stream"
-	}
-
 	head := make([]byte, 512)
 	n, err := file.Read(head)
 	if err != nil && err != io.EOF {
@@ -625,7 +620,7 @@ func (h *MessageHandler) UploadAttachment(c *gin.Context) {
 		return
 	}
 
-	ext, err := storage.Validate("toca-message-attachments", header.Filename, header.Size, head[:n])
+	ext, contentType, err := storage.ValidateWithMIME("toca-message-attachments", header.Filename, header.Size, head[:n])
 	if err != nil {
 		response.ValidationError(c, err.Error())
 		return

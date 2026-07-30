@@ -97,6 +97,12 @@ export function FiscalReports() {
       if (calendarRes.status === "fulfilled") setDeadlines(calendarRes.value.data);
       if (historyRes.status === "fulfilled") setReportHistory(historyRes.value.data);
       if (dimobRes.status === "fulfilled") setDimobStatus(dimobRes.value.data);
+      const failed = [calendarRes, historyRes, dimobRes].filter((result) => result.status === "rejected").length;
+      if (failed === 3) {
+        toast.error("Não foi possível carregar os dados fiscais. Tente novamente.");
+      } else if (failed > 0) {
+        toast.warning("Alguns dados fiscais não puderam ser carregados.");
+      }
     } catch {
       toast.error("Erro ao carregar dados fiscais.");
     } finally {
@@ -457,4 +463,3 @@ export function FiscalReports() {
     </div>
   );
 }
-
