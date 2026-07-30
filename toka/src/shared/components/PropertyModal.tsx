@@ -1,6 +1,5 @@
 import { useForm, useFieldArray } from "react-hook-form";
 import {
-  X,
   Building2,
   MapPin,
   DollarSign,
@@ -17,22 +16,31 @@ import {
 } from "lucide-react";
 import { clsx } from "clsx";
 import { useMemo, useRef, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { Property, PropertyAddress, PropertyStatus } from "../data";
+import { Property, PropertyStatus } from "../data";
 import { useAgentsContext } from "../context/AgentsContext";
 import { useAuth } from "../context/AuthContext";
 import { useLeadsContext } from "../context/LeadsContext";
 import { usePropertiesContext } from "../context/PropertiesContext";
-import { Can } from "../../lib/permissions/Can";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "../ui/command";
 import { Popover, PopoverContent, PopoverTrigger } from "../ui/popover";
 import { Avatar, AvatarFallback, AvatarImage } from "../ui/avatar";
 import { Switch } from "../ui/switch";
 import { PropertyMediaSection } from "./PropertyMediaSection";
 import { MapPinPicker } from "./MapPinPicker";
-import { propertyService } from "../services/property.service";
+import { propertyService, type PropertyDTO } from "../services/property.service";
+import { mapPropertyDtoToProperty } from "../lib/properties/mappers";
+import {
+  propertiesListQueryKey,
+  propertyFallbackQueryKey,
+  propertyQueryKey,
+} from "../properties/queries";
+import { useRequestScopeGuard } from "../hooks/useRequestScopeGuard";
 import { MoneyInput } from "../ui/money-input";
 import { formatCep, parseCep } from "../utils/masks";
+import { Button } from "../ui/button";
+import { notifyApiError } from "../services/errorToast";
 
 interface PropertyModalProps {
   isOpen: boolean;
@@ -41,6 +49,34 @@ interface PropertyModalProps {
 }
 
 type PropertyFormData = Omit<Property, "id">;
+type PropertyImage = NonNullable<Property["images"]>[number];
+type UploadedPropertyImage = Pick<
+  Awaited<ReturnType<typeof propertyService.uploadImage>>,
+  "url" | "filename"
+>;
+
+export function resolveCreatedPropertyImages(
+  images: PropertyImage[],
+  uploadedByPendingId: ReadonlyMap<string, UploadedPropertyImage>,
+): PropertyImage[] {
+  return images
+    .flatMap((img): PropertyImage[] => {
+      const pendingId =
+        typeof img.filename === "string" && img.filename.startsWith("pending:")
+          ? img.filename
+          : null;
+
+      if (pendingId) {
+        const uploaded = uploadedByPendingId.get(pendingId);
+        return uploaded?.url
+          ? [{ ...img, url: uploaded.url, filename: uploaded.filename }]
+          : [];
+      }
+
+      return String(img.url || "").startsWith("blob:") ? [] : [img];
+    })
+    .map((img, order) => ({ ...img, order }));
+}
 
 const PROPERTY_STATUSES: PropertyStatus[] = [
   "Em Captação",
@@ -71,10 +107,15 @@ const PROPERTY_TYPES = [
 ];
 
 export function PropertyModal({ isOpen, onClose, property }: PropertyModalProps) {
-  const { addProperty, updateProperty } = usePropertiesContext();
+  const queryClient = useQueryClient();
+  const { addProperty, updateProperty, setProperties } = usePropertiesContext();
   const { leads } = useLeadsContext();
   const { agents } = useAgentsContext();
   const { user } = useAuth();
+  const tenantId = user?.current_company_id;
+  const beginScopedRequest = useRequestScopeGuard(tenantId ?? "");
+  const pendingFilesRef = useRef<Map<string, File>>(new Map());
+  const pendingDeletesRef = useRef<string[]>([]);
 
   const displayAgents = useMemo(() => {
     const currentAgents = Array.isArray(agents) ? [...agents] : [];
@@ -96,84 +137,84 @@ export function PropertyModal({ isOpen, onClose, property }: PropertyModalProps)
     register,
     control,
     handleSubmit,
-    formState: { errors },
+    formState: { errors, isSubmitting },
     reset,
     watch,
     setValue,
   } = useForm<PropertyFormData>({
     defaultValues: property
       ? {
-          title: property.title,
-          address: property.address,
-          price: property.price,
-          type: property.type,
-          status: property.status,
-          beds: property.beds,
-          baths: property.baths,
-          area: property.area,
-          image: property.image,
-          images:
-            property.images && property.images.length > 0
-              ? property.images
-              : property.image
-                ? [{ url: property.image, order: 0 }]
-                : [],
-          videos: property.videos || [],
-          description: property.description || "",
-          condominiumFee: property.condominiumFee || 0,
-          propertyTax: property.propertyTax || 0,
-          suites: property.suites || 0,
-          parkingSpaces: property.parkingSpaces || 0,
-          amenities: property.amenities || [],
-          owners: property.owners || [],
-          capturingBrokers: property.capturingBrokers || [],
-          availableFor: property.availableFor || ["sale"],
-          intermediationContractId: property.intermediationContractId || "",
-          captureExclusivity: property.captureExclusivity || "open",
-          partnershipPortfolio: property.partnershipPortfolio ?? false,
-        }
+        title: property.title,
+        address: property.address,
+        price: property.price,
+        type: property.type,
+        status: property.status,
+        beds: property.beds,
+        baths: property.baths,
+        area: property.area,
+        image: property.image,
+        images:
+          property.images && property.images.length > 0
+            ? property.images
+            : property.image
+              ? [{ url: property.image, order: 0 }]
+              : [],
+        videos: property.videos || [],
+        description: property.description || "",
+        condominiumFee: property.condominiumFee || 0,
+        propertyTax: property.propertyTax || 0,
+        suites: property.suites || 0,
+        parkingSpaces: property.parkingSpaces || 0,
+        amenities: property.amenities || [],
+        owners: property.owners || [],
+        capturingBrokers: property.capturingBrokers || [],
+        availableFor: property.availableFor || ["sale"],
+        intermediationContractId: property.intermediationContractId || "",
+        captureExclusivity: property.captureExclusivity || "open",
+        partnershipPortfolio: property.partnershipPortfolio ?? false,
+      }
       : {
-          title: "",
-          address: {
-            street: "",
-            number: "",
-            complement: "",
-            neighborhood: "",
-            city: "",
-            state: "",
-            stateCode: "",
-            postalCode: "",
-            country: "Brasil",
-            countryCode: "BR",
-          },
-          price: 0,
-          type: "Apartamento",
-          status: "Em Captação",
-          beds: 0,
-          baths: 0,
-          suites: 0,
-          parkingSpaces: 0,
-          area: 0,
-          image:
-            "https://images.unsplash.com/photo-1564013799919-ab600027ffc6?auto=format&fit=crop&q=80&w=800",
-          images: [
-            {
-              url: "https://images.unsplash.com/photo-1564013799919-ab600027ffc6?auto=format&fit=crop&q=80&w=800",
-              order: 0,
-            },
-          ],
-          videos: [],
-          description: "",
-          condominiumFee: 0,
-          propertyTax: 0,
-          amenities: [],
-          owners: [],
-          capturingBrokers: user ? [{ id: user.id, role: "captador" }] : [],
-          availableFor: ["sale"],
-          intermediationContractId: "",
-          captureExclusivity: "open",
-          partnershipPortfolio: false,
+        title: "",
+        address: {
+          street: "",
+          number: "",
+          complement: "",
+          neighborhood: "",
+          city: "",
+          state: "",
+          stateCode: "",
+          postalCode: "",
+          country: "Brasil",
+          countryCode: "BR",
         },
+        price: 0,
+        type: "Apartamento",
+        status: "Em Captação",
+        beds: 0,
+        baths: 0,
+        suites: 0,
+        parkingSpaces: 0,
+        area: 0,
+        image:
+          "https://images.unsplash.com/photo-1564013799919-ab600027ffc6?auto=format&fit=crop&q=80&w=800",
+        images: [
+          {
+            url: "https://images.unsplash.com/photo-1564013799919-ab600027ffc6?auto=format&fit=crop&q=80&w=800",
+            order: 0,
+          },
+        ],
+        videos: [],
+        description: "",
+        condominiumFee: 0,
+        propertyTax: 0,
+        amenities: [],
+        owners: [],
+        capturingBrokers: user ? [{ id: user.id, role: "captador" }] : [],
+        availableFor: ["sale"],
+        intermediationContractId: "",
+        captureExclusivity: "open",
+        partnershipPortfolio: false,
+      },
   });
 
   const {
@@ -197,7 +238,6 @@ export function PropertyModal({ isOpen, onClose, property }: PropertyModalProps)
   const [openOwnerCombobox, setOpenOwnerCombobox] = useState<Record<string, boolean>>({});
   const [openBrokerCombobox, setOpenBrokerCombobox] = useState<Record<string, boolean>>({});
 
-  const availableFor = watch("availableFor");
   const postalCode = watch("address.postalCode");
   const price = watch("price");
   const condominiumFee = watch("condominiumFee");
@@ -215,69 +255,21 @@ export function PropertyModal({ isOpen, onClose, property }: PropertyModalProps)
 
   if (!isOpen) return null;
 
-  const pendingFilesRef = useRef<Map<string, File>>(new Map());
-  const pendingDeletesRef = useRef<string[]>([]);
-
   const onSubmit = async (data: PropertyFormData) => {
-    const normalizedImages = (data.images || [])
-      .filter((img) => img?.url)
-      .map((img, idx) => ({ ...img, order: idx }));
+    const isCurrent = beginScopedRequest();
+    try {
+      const normalizedImages = (data.images || [])
+        .filter((img) => img?.url)
+        .map((img, idx) => ({ ...img, order: idx }));
 
-    const normalizedVideos = (data.videos || [])
-      .filter((v) => v?.url)
-      .map((v, idx) => ({ ...v, order: idx }));
+      const normalizedVideos = (data.videos || [])
+        .filter((v) => v?.url)
+        .map((v, idx) => ({ ...v, order: idx }));
 
-    const image = normalizedImages[0]?.url || data.image;
+      const image = normalizedImages[0]?.url || data.image;
 
-    if (property) {
-      const uploadedImages = [];
-      for (const img of normalizedImages) {
-        if (
-          img.filename &&
-          typeof img.filename === "string" &&
-          img.filename.startsWith("pending:")
-        ) {
-          const f = pendingFilesRef.current.get(img.filename);
-          if (f) {
-            const res = await propertyService.uploadImage(property.id, f);
-            pendingFilesRef.current.delete(img.filename);
-            uploadedImages.push({ ...img, url: res.url, filename: res.filename });
-          } else {
-            uploadedImages.push(img);
-          }
-        } else {
-          uploadedImages.push(img);
-        }
-      }
-
-      await updateProperty(property.id, {
-        ...data,
-        image,
-        images: uploadedImages,
-        videos: normalizedVideos,
-      });
-
-      const deletes = pendingDeletesRef.current;
-      pendingDeletesRef.current = [];
-      for (const filename of deletes) {
-        try {
-          await propertyService.deleteImage(property.id, filename);
-        } catch (e) {
-          console.error(e);
-        }
-      }
-    } else {
-      const externalImages = normalizedImages.filter(
-        (img) => !String(img.url || "").startsWith("blob:"),
-      );
-      const created = await addProperty({
-        ...data,
-        image: externalImages[0]?.url || image,
-        images: externalImages,
-        videos: normalizedVideos,
-      });
-      if (created?.id) {
-        const pendingUploads: Promise<unknown>[] = [];
+      if (property) {
+        const uploadedImages = [];
         for (const img of normalizedImages) {
           if (
             img.filename &&
@@ -286,23 +278,171 @@ export function PropertyModal({ isOpen, onClose, property }: PropertyModalProps)
           ) {
             const f = pendingFilesRef.current.get(img.filename);
             if (f) {
-              pendingUploads.push(propertyService.uploadImage(created.id, f));
+              const res = await propertyService.uploadImage(property.id, f);
+              if (!isCurrent()) return;
               pendingFilesRef.current.delete(img.filename);
+              uploadedImages.push({ ...img, url: res.url, filename: res.filename });
+            } else {
+              uploadedImages.push(img);
+            }
+          } else {
+            uploadedImages.push(img);
+          }
+        }
+
+        const updated = await updateProperty(property.id, {
+          ...data,
+          image,
+          images: uploadedImages,
+          videos: normalizedVideos,
+        });
+        if (!updated || !isCurrent()) return;
+
+        const deletes = pendingDeletesRef.current;
+        pendingDeletesRef.current = [];
+        for (const filename of deletes) {
+          try {
+            await propertyService.deleteImage(property.id, filename);
+            if (!isCurrent()) return;
+          } catch (e) {
+            console.error(e);
+          }
+        }
+      } else {
+        const externalImages = normalizedImages.filter(
+          (img) => !String(img.url || "").startsWith("blob:"),
+        );
+        const created = await addProperty({
+          ...data,
+          image: externalImages[0]?.url || image,
+          images: externalImages,
+          videos: normalizedVideos,
+        });
+        if (!created || !isCurrent()) return;
+        if (created.id) {
+          const pendingUploads: {
+            pendingId: string;
+            promise: ReturnType<typeof propertyService.uploadImage>;
+          }[] = [];
+          for (const img of normalizedImages) {
+            if (
+              img.filename &&
+              typeof img.filename === "string" &&
+              img.filename.startsWith("pending:")
+            ) {
+              const f = pendingFilesRef.current.get(img.filename);
+              if (f) {
+                pendingUploads.push({
+                  pendingId: img.filename,
+                  promise: propertyService.uploadImage(created.id, f),
+                });
+              }
             }
           }
-        }
-        if (pendingUploads.length > 0) {
-          const results = await Promise.allSettled(pendingUploads);
-          const failed = results.filter((r) => r.status === "rejected").length;
-          if (failed > 0) {
-            toast.error(`${failed} imagem(ns) não foram enviadas. Tente em PropertyDetails.`);
+
+          let syncedProperty = created;
+          let syncedPropertyDto: PropertyDTO | null = null;
+
+          if (pendingUploads.length > 0) {
+            const results = await Promise.allSettled(
+              pendingUploads.map(({ promise }) => promise),
+            );
+            if (!isCurrent()) return;
+            const uploadedByPendingId = new Map<string, UploadedPropertyImage>();
+            let failed = 0;
+
+            for (let i = 0; i < results.length; i++) {
+              const result = results[i];
+              const pendingId = pendingUploads[i].pendingId;
+              pendingFilesRef.current.delete(pendingId);
+
+              if (result.status === "rejected") {
+                failed += 1;
+                continue;
+              }
+              if (result.value.persist_error) {
+                failed += 1;
+                continue;
+              }
+
+              uploadedByPendingId.set(pendingId, {
+                url: result.value.url,
+                filename: result.value.filename,
+              });
+              if (result.value.property) {
+                syncedPropertyDto = result.value.property;
+              }
+            }
+
+            const resolvedImages = resolveCreatedPropertyImages(
+              normalizedImages,
+              uploadedByPendingId,
+            );
+
+            const lastDto = syncedPropertyDto;
+            if (lastDto) {
+              const mergedDto: PropertyDTO = {
+                ...lastDto,
+                media: {
+                  ...lastDto.media,
+                  images: resolvedImages,
+                },
+              };
+              syncedPropertyDto = mergedDto;
+              syncedProperty = mapPropertyDtoToProperty(mergedDto);
+            } else {
+              syncedProperty = {
+                ...created,
+                image: resolvedImages[0]?.url || created.image,
+                images: resolvedImages,
+              };
+            }
+
+            if (failed > 0 && isCurrent()) {
+              toast.error(
+                `${failed} imagem(ns) não foram salvas no imóvel. Tente novamente nos detalhes.`,
+              );
+            }
           }
+
+          if (!isCurrent()) return;
+          setProperties((current) =>
+            current.map((item) => (item.id === created.id ? syncedProperty : item)),
+          );
+          queryClient.setQueryData(propertyFallbackQueryKey(created.id, tenantId), syncedProperty);
+
+          if (syncedPropertyDto) {
+            queryClient.setQueryData(propertyQueryKey(created.id, tenantId), syncedPropertyDto);
+            for (const queryKey of [
+              propertiesListQueryKey({}, tenantId),
+              propertiesListQueryKey({ limit: 1000, offset: 0 }, tenantId),
+            ]) {
+              queryClient.setQueryData<PropertyDTO[]>(queryKey, (current) => {
+                if (!Array.isArray(current)) return current;
+                const exists = current.some((item) => item.id === created.id);
+                return exists
+                  ? current.map((item) =>
+                    item.id === created.id ? syncedPropertyDto! : item,
+                  )
+                  : [syncedPropertyDto!, ...current];
+              });
+            }
+          }
+
+          await queryClient.invalidateQueries({ queryKey: ["properties"] });
+          if (!isCurrent()) return;
         }
       }
-    }
 
-    reset();
-    onClose();
+      if (!isCurrent()) return;
+      reset();
+      onClose();
+    } catch (error) {
+      if (!isCurrent()) return;
+      notifyApiError(error, {
+        context: property ? "Salvar imóvel" : "Criar imóvel",
+      });
+    }
   };
 
   return (
@@ -966,20 +1106,24 @@ export function PropertyModal({ isOpen, onClose, property }: PropertyModalProps)
       </div>
 
       <div className="flex-none px-6 py-4 border-t border-border bg-muted /50 flex items-center justify-end gap-3 shrink-0">
-        <button
+        <Button
           type="button"
           onClick={onClose}
-          className="px-5 py-2.5 text-sm font-bold text-muted-foreground hover:bg-muted bg-muted rounded-xl transition-colors"
+          variant="ghost"
+          disabled={isSubmitting}
+          className="px-5 text-sm font-bold text-muted-foreground bg-muted"
         >
           Cancelar
-        </button>
-        <button
+        </Button>
+        <Button
           type="submit"
           form="property-form"
-          className="px-5 py-2.5 text-sm font-bold text-white bg-primary-600 hover:bg-primary-700 rounded-xl transition-colors shadow-sm"
+          loading={isSubmitting}
+          loadingText={property ? "Salvando…" : "Criando…"}
+          className="px-5 text-sm font-bold bg-primary-600 hover:bg-primary-700 shadow-sm"
         >
           {property ? "Salvar Alterações" : "Criar Imóvel"}
-        </button>
+        </Button>
       </div>
     </div>
   );

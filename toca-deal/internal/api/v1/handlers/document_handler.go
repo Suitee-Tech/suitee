@@ -190,11 +190,6 @@ func (h *DocumentHandler) Upload(c *gin.Context) {
 	}
 	defer file.Close()
 
-	contentType := header.Header.Get("Content-Type")
-	if contentType == "" {
-		contentType = "application/octet-stream"
-	}
-
 	// Read optional form fields
 	name := c.PostForm("name")
 	if name == "" {
@@ -208,7 +203,7 @@ func (h *DocumentHandler) Upload(c *gin.Context) {
 		return
 	}
 
-	ext, err := storage.Validate("toca-documents", header.Filename, header.Size, head[:n])
+	ext, contentType, err := storage.ValidateWithMIME("toca-documents", header.Filename, header.Size, head[:n])
 	if err != nil {
 		response.ValidationError(c, err.Error())
 		return
@@ -323,11 +318,6 @@ func (h *DocumentHandler) UploadToExisting(c *gin.Context) {
 	}
 	defer file.Close()
 
-	contentType := header.Header.Get("Content-Type")
-	if contentType == "" {
-		contentType = "application/octet-stream"
-	}
-
 	head := make([]byte, 512)
 	n, err := file.Read(head)
 	if err != nil && err != io.EOF {
@@ -335,7 +325,7 @@ func (h *DocumentHandler) UploadToExisting(c *gin.Context) {
 		return
 	}
 
-	_, err = storage.Validate("toca-documents", header.Filename, header.Size, head[:n])
+	_, contentType, err := storage.ValidateWithMIME("toca-documents", header.Filename, header.Size, head[:n])
 	if err != nil {
 		response.ValidationError(c, err.Error())
 		return
@@ -406,12 +396,31 @@ func (h *DocumentHandler) GetContentInternal(c *gin.Context) {
 
 // ── Download (redirect to file URL) ──
 
+func respondDocumentDownloadError(c *gin.Context, err error) {
+	message := err.Error()
+	switch {
+	case strings.Contains(message, "access denied"):
+		response.Forbidden(c, message)
+	case strings.Contains(message, "document not found"),
+		strings.Contains(message, "document has no file uploaded"):
+		response.NotFound(c, message)
+	default:
+		response.InternalServerError(c, message)
+	}
+}
+
 func (h *DocumentHandler) Download(c *gin.Context) {
 	id := c.Param("id")
 
-	url, err := h.service.GetFileURL(c.Request.Context(), id)
+	tenantID, err := context.GetTenantID(c.Request.Context())
 	if err != nil {
-		response.NotFound(c, err.Error())
+		response.Forbidden(c, "tenant context required")
+		return
+	}
+
+	url, err := h.service.GetDownloadURL(c.Request.Context(), id, tenantID)
+	if err != nil {
+		respondDocumentDownloadError(c, err)
 		return
 	}
 
@@ -444,7 +453,7 @@ func (h *DocumentHandler) GetDownloadURL(c *gin.Context) {
 
 	url, err := h.service.GetDownloadURL(c.Request.Context(), id, tenantID)
 	if err != nil {
-		response.InternalServerError(c, err.Error())
+		respondDocumentDownloadError(c, err)
 		return
 	}
 
@@ -720,11 +729,6 @@ func (h *DocumentHandler) CreateVersion(c *gin.Context) {
 	}
 	defer file.Close()
 
-	contentType := header.Header.Get("Content-Type")
-	if contentType == "" {
-		contentType = "application/octet-stream"
-	}
-
 	head := make([]byte, 512)
 	n, err := file.Read(head)
 	if err != nil && err != io.EOF {
@@ -732,7 +736,7 @@ func (h *DocumentHandler) CreateVersion(c *gin.Context) {
 		return
 	}
 
-	_, err = storage.Validate("toca-documents", header.Filename, header.Size, head[:n])
+	_, contentType, err := storage.ValidateWithMIME("toca-documents", header.Filename, header.Size, head[:n])
 	if err != nil {
 		response.ValidationError(c, err.Error())
 		return

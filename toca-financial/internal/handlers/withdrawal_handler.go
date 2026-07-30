@@ -96,7 +96,7 @@ func (h *WithdrawalHandler) List(c *gin.Context) {
 	offset, _ := strconv.ParseInt(c.DefaultQuery("offset", "0"), 10, 64)
 	items, total, err := h.service.List(c.Request.Context(), tenantID, c.Query("status"), limit, offset)
 	if err != nil {
-		response.InternalServerError(c, err.Error())
+		respondInternalError(c, err)
 		return
 	}
 	if limit <= 0 {
@@ -253,6 +253,6 @@ func (h *WithdrawalHandler) writeErr(c *gin.Context, err error) {
 		errors.Is(err, withdrawal.ErrNotCancelable):
 		response.ValidationError(c, err.Error())
 	default:
-		response.InternalServerError(c, err.Error())
+		respondInternalError(c, err)
 	}
 }

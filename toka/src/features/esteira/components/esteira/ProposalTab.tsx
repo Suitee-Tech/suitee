@@ -1,11 +1,13 @@
-import { useState } from "react";
-import { ArrowLeftRight, CheckCircle2, Clock, FileCheck, History, Loader2, Plus, Users } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { ArrowLeftRight, CheckCircle2, Clock, FileCheck, History, Plus, Users } from "lucide-react";
 import { clsx } from "clsx";
 import { toast } from "sonner";
 import { useWsSubscription } from "../../../../shared/ws/useWsSubscription";
 import type { EsteiraDeal } from "../../../../shared/deals/types";
-import { dealService, type DealDTO } from "../../../../shared/services/deal.service";
+import type { DealDTO } from "../../../../shared/services/deal.service";
 import { useDealsContext } from "../../../../shared/context/DealsContext";
+import { useRequestScopeGuard } from "../../../../shared/hooks/useRequestScopeGuard";
+import { notifyApiError } from "../../../../shared/services/errorToast";
 import { formatCurrencyBRL0 } from "../../../../shared/utils/format";
 import { MoneyInput } from "../../../../shared/ui/money-input";
 import { Button } from "../../../../shared/ui/button";
@@ -41,14 +43,35 @@ export function ProposalTab({ contract, dealDetails, onRefresh, onGoToTab }: Pro
   const [newValue, setNewValue] = useState(contract.value);
   const [paymentMethod, setPaymentMethod] = useState("À Vista");
   const [notes, setNotes] = useState("");
+  const [savingProposal, setSavingProposal] = useState(false);
+  const proposalRequestPending = useRef(false);
   // Issue #421 — gate da ação de "Aceitar Contraproposta" (backend exige
   // deals:approve). Mantemos o botão visível para o operador ver que existe
   // a opção, mas desabilitado quando não tem permissão para evitar erro
   // 403 confuso após o clique.
   const [acceptingCounter, setAcceptingCounter] = useState(false);
-  const { addProposal } = useDealsContext();
+  const counterRequestPending = useRef(false);
+  const { addProposal, acceptCounterOffer } = useDealsContext();
+  const beginScopedRequest = useRequestScopeGuard(contract.id);
   const { can } = usePermissionsContext();
   const canAcceptCounter = can("deals:approve");
+
+  useEffect(() => {
+    proposalRequestPending.current = false;
+    counterRequestPending.current = false;
+    setSavingProposal(false);
+    setAcceptingCounter(false);
+    setIsAdding(false);
+    setShowHistory(false);
+    setPaymentMethod("À Vista");
+    setNotes("");
+  }, [contract.id]);
+
+  useEffect(() => {
+    if (!isAdding && !savingProposal) {
+      setNewValue(contract.value);
+    }
+  }, [contract.value, isAdding, savingProposal]);
 
   const proposalStatusConfig: Record<string, { label: string; tone: StatusTone }> = {
     DRAFT: { label: "Rascunho", tone: "neutral" },
@@ -65,6 +88,10 @@ export function ProposalTab({ contract, dealDetails, onRefresh, onGoToTab }: Pro
   });
 
   const handleAddProposal = async () => {
+    if (proposalRequestPending.current) return;
+    const isCurrent = beginScopedRequest();
+    proposalRequestPending.current = true;
+    setSavingProposal(true);
     try {
       await addProposal(contract.id, {
         value: Number(newValue),
@@ -73,12 +100,18 @@ export function ProposalTab({ contract, dealDetails, onRefresh, onGoToTab }: Pro
         installments: 1,
         down_payment: 0,
       });
+      if (!isCurrent()) return;
       toast.success("Proposta adicionada com sucesso!");
       setIsAdding(false);
-      onRefresh();
+      setNotes("");
     } catch (error) {
-      console.error(error);
-      toast.error("Erro ao adicionar proposta.");
+      if (!isCurrent()) return;
+      notifyApiError(error, { context: "Adicionar proposta" });
+    } finally {
+      if (isCurrent()) {
+        proposalRequestPending.current = false;
+        setSavingProposal(false);
+      }
     }
   };
 
@@ -87,12 +120,16 @@ export function ProposalTab({ contract, dealDetails, onRefresh, onGoToTab }: Pro
   // mais de uma proposta histórica; cobramos do caller passar a certa
   // (aqui usamos `latestProposal.id` já calculada para o painel).
   const handleAcceptCounterOffer = async (proposalId: string) => {
+    if (counterRequestPending.current) return;
+    const isCurrent = beginScopedRequest();
+    counterRequestPending.current = true;
     setAcceptingCounter(true);
     try {
-      await dealService.acceptCounterOffer(contract.id, proposalId);
+      await acceptCounterOffer(contract.id, proposalId);
+      if (!isCurrent()) return;
       toast.success("Contraproposta aceita. Negociação atualizada.");
-      onRefresh();
     } catch (err: any) {
+      if (!isCurrent()) return;
       const status = err?.response?.status;
       const msg = err?.response?.data?.message || err?.message || "Erro ao aceitar contraproposta.";
       if (status === 409) {
@@ -107,7 +144,10 @@ export function ProposalTab({ contract, dealDetails, onRefresh, onGoToTab }: Pro
         toast.error(msg);
       }
     } finally {
-      setAcceptingCounter(false);
+      if (isCurrent()) {
+        counterRequestPending.current = false;
+        setAcceptingCounter(false);
+      }
     }
   };
 
@@ -184,15 +224,13 @@ export function ProposalTab({ contract, dealDetails, onRefresh, onGoToTab }: Pro
                     <Button
                       size="sm"
                       onClick={() => handleAcceptCounterOffer(latestProposal.id)}
-                      disabled={!canAcceptCounter || acceptingCounter}
+                      disabled={!canAcceptCounter}
+                      loading={acceptingCounter}
+                      loadingText="Aceitando…"
                       title={canAcceptCounter ? "Aceitar contraproposta do cliente" : "Sem permissão para aceitar contrapropostas"}
                       className="bg-status-ok text-white hover:bg-status-ok/90 disabled:opacity-60 disabled:cursor-not-allowed shadow-sm shrink-0 gap-1.5"
                     >
-                      {acceptingCounter ? (
-                        <Loader2 className="w-4 h-4 animate-spin" />
-                      ) : (
-                        <CheckCircle2 className="w-4 h-4" />
-                      )}
+                      <CheckCircle2 className="w-4 h-4" />
                       Aceitar Contraproposta
                     </Button>
                   </div>
@@ -253,7 +291,11 @@ export function ProposalTab({ contract, dealDetails, onRefresh, onGoToTab }: Pro
           )}
 
           <div className="mt-4 flex gap-2">
-            <Button onClick={() => setIsAdding(!isAdding)} className="flex-1 gap-2">
+            <Button
+              onClick={() => setIsAdding(!isAdding)}
+              disabled={savingProposal}
+              className="flex-1 gap-2"
+            >
               <Plus className="w-4 h-4" /> Nova Proposta
             </Button>
             <Button variant="outline" onClick={() => setShowHistory((v) => !v)} className="flex-1 gap-2">
@@ -272,6 +314,7 @@ export function ProposalTab({ contract, dealDetails, onRefresh, onGoToTab }: Pro
                     withSymbol
                     value={newValue}
                     onChange={(v) => setNewValue(v ?? 0)}
+                    disabled={savingProposal}
                     className="w-full mt-1 px-3 py-2 bg-card border border-border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary"
                   />
                 </div>
@@ -281,6 +324,7 @@ export function ProposalTab({ contract, dealDetails, onRefresh, onGoToTab }: Pro
                     type="text"
                     value={paymentMethod}
                     onChange={(e) => setPaymentMethod(e.target.value)}
+                    disabled={savingProposal}
                     className="w-full mt-1 px-3 py-2 bg-card border border-border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary"
                   />
                 </div>
@@ -289,6 +333,7 @@ export function ProposalTab({ contract, dealDetails, onRefresh, onGoToTab }: Pro
                   <textarea
                     value={notes}
                     onChange={(e) => setNotes(e.target.value)}
+                    disabled={savingProposal}
                     rows={3}
                     className="w-full mt-1 px-3 py-2 bg-card border border-border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary resize-none"
                   />
@@ -299,6 +344,7 @@ export function ProposalTab({ contract, dealDetails, onRefresh, onGoToTab }: Pro
                     variant="outline"
                     size="sm"
                     onClick={() => setIsAdding(false)}
+                    disabled={savingProposal}
                     className="text-xs font-bold"
                   >
                     Cancelar
@@ -307,6 +353,8 @@ export function ProposalTab({ contract, dealDetails, onRefresh, onGoToTab }: Pro
                     type="button"
                     size="sm"
                     onClick={handleAddProposal}
+                    loading={savingProposal}
+                    loadingText="Salvando…"
                     className="text-xs font-bold"
                   >
                     <Plus className="w-3 h-3" /> Salvar Proposta

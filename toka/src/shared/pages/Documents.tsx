@@ -1,4 +1,4 @@
-import React, { useCallback, useDeferredValue, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import {
   FileText,
@@ -23,6 +23,7 @@ import { Button } from "../ui/button";
 import type { ContractDocument, DocumentCategory, DocumentStatus } from "../types/contractDocument";
 import { useContractsContext } from "../context/ContractsContext";
 import { useDocumentsContext } from "../context/DocumentsContext";
+import { useAuth } from "../context/AuthContext";
 import { AuditTrailPanel } from "../components/AuditTrailPanel";
 import { ExpandableSidePanel } from "../components/ExpandableSidePanel";
 import { useFocusMode } from "../context/FocusModeContext";
@@ -33,7 +34,13 @@ import { DocumentViewerDialog } from "../components/DocumentViewerDialog";
 import { DocumentGridCard } from "../components/documents/DocumentGridCard";
 import { DocumentFolderTree, type FolderKey, folderKeyToString } from "../components/documents/DocumentFolderTree";
 import { useDocumentAutoSave, type AutoSaveStatus } from "../hooks/useDocumentAutoSave";
-import { getCategoryMeta, getStatusMeta, normalizeBackendStatus } from "../lib/documents";
+import {
+  getCategoryMeta,
+  getSafeDocumentFallbackUrl,
+  getStatusMeta,
+  normalizeBackendStatus,
+} from "../lib/documents";
+import { toGatewayUrl } from "../services/api";
 
 function formatFileSize(bytes: number, status?: DocumentStatus): string {
   if (!bytes || bytes <= 0) {
@@ -67,6 +74,14 @@ function statusLabel(status: AutoSaveStatus, savedAt: number | null, error: stri
   return "Edições são salvas automaticamente";
 }
 
+function serializeDocumentFields(fields: { name: string; notes: string; tags: string[] }): string {
+  return JSON.stringify({
+    name: fields.name,
+    notes: fields.notes,
+    tags: fields.tags,
+  });
+}
+
 interface DocumentsViewPreferences extends Record<string, unknown> {
   viewMode: "list" | "grid";
   pinnedFolders: string[];
@@ -80,6 +95,8 @@ const DEFAULT_VIEW_PREFS: DocumentsViewPreferences = {
 export function Documents() {
   const { deleteDocument: deleteDocFromCrm } = useDocumentsContext();
   const { contracts } = useContractsContext();
+  const { user } = useAuth();
+  const tenantId = user?.current_company_id;
   const { focusMode } = useFocusMode();
   const queryClient = useQueryClient();
 
@@ -89,7 +106,8 @@ export function Documents() {
   const [searchTerm, setSearchTerm] = useState("");
   const deferredSearch = useDeferredValue(searchTerm);
 
-  const [showDocDetail, setShowDocDetail] = useState<ContractDocument | null>(null);
+  const [selectedDocumentId, setSelectedDocumentId] = useState<string | null>(null);
+  const [deletingDocumentId, setDeletingDocumentId] = useState<string | null>(null);
   const [auditDocId, setAuditDocId] = useState<string | null>(null);
   const [auditDocLabel, setAuditDocLabel] = useState("");
 
@@ -121,23 +139,42 @@ export function Documents() {
   }, [activeFolder, deferredSearch]);
 
   const documentsQuery = useQuery({
-    queryKey: ["documents", "list", queryParams],
+    queryKey: ["documents", tenantId ?? "no-tenant", "list", queryParams],
     queryFn: async () => {
       const res = await documentService.getAll(queryParams);
       const raw = (res?.data ?? []) as DocumentDTO[];
       return raw.map(mapDtoToDocument);
     },
+    enabled: Boolean(tenantId),
     staleTime: 30_000,
   });
 
   const knownTagsQuery = useQuery({
-    queryKey: ["documents", "known-tags"],
+    queryKey: ["documents", tenantId ?? "no-tenant", "known-tags"],
     queryFn: () => documentService.listKnownTags(),
+    enabled: Boolean(tenantId),
     staleTime: 60_000,
   });
 
   const documents = documentsQuery.data ?? [];
   const knownTags = knownTagsQuery.data ?? [];
+  const selectedDocumentFromList = useMemo(
+    () => documents.find((doc) => doc.id === selectedDocumentId) ?? null,
+    [documents, selectedDocumentId],
+  );
+  const selectedDocumentQuery = useQuery({
+    queryKey: ["documents", tenantId ?? "no-tenant", "detail", selectedDocumentId],
+    queryFn: async () => {
+      if (!selectedDocumentId) return null;
+      const response = await documentService.getById(selectedDocumentId);
+      const dto = response?.data as DocumentDTO | undefined;
+      return dto ? mapDtoToDocument(dto) : null;
+    },
+    enabled: Boolean(selectedDocumentId && tenantId),
+    placeholderData: selectedDocumentFromList,
+    staleTime: 0,
+  });
+  const showDocDetail = selectedDocumentQuery.data ?? selectedDocumentFromList;
 
   const visibleDocuments = useMemo(() => {
     if (activeFolder.kind === "smart" && activeFolder.id === "recent") {
@@ -181,21 +218,25 @@ export function Documents() {
   );
 
   const invalidateDocuments = useCallback(() => {
-    queryClient.invalidateQueries({ queryKey: ["documents"] });
-  }, [queryClient]);
+    queryClient.invalidateQueries({ queryKey: ["documents", tenantId ?? "no-tenant"] });
+  }, [queryClient, tenantId]);
 
   const handleDelete = useCallback(
     async (id: string) => {
+      if (deletingDocumentId) return;
+      setDeletingDocumentId(id);
       try {
-        await deleteDocFromCrm(id);
+        const applied = await deleteDocFromCrm(id);
+        if (!applied) return;
         invalidateDocuments();
-        if (showDocDetail?.id === id) setShowDocDetail(null);
+        if (selectedDocumentId === id) setSelectedDocumentId(null);
       } catch (err) {
         console.warn("Failed to delete document", err);
-        toast.error("Não foi possível excluir este documento.");
+      } finally {
+        setDeletingDocumentId((current) => (current === id ? null : current));
       }
     },
-    [deleteDocFromCrm, invalidateDocuments, showDocDetail],
+    [deleteDocFromCrm, deletingDocumentId, invalidateDocuments, selectedDocumentId],
   );
 
   const renderListItem = (doc: ContractDocument) => {
@@ -207,7 +248,7 @@ export function Documents() {
         layout
         initial={{ opacity: 0, y: 8 }}
         animate={{ opacity: 1, y: 0 }}
-        onClick={() => setShowDocDetail(doc)}
+        onClick={() => setSelectedDocumentId(doc.id)}
         className="bg-card rounded-xl border border-border shadow-sm hover:border-primary-300 transition-all p-4 flex items-center gap-4 group cursor-pointer"
       >
         <div
@@ -256,7 +297,7 @@ export function Documents() {
               <Button
                 variant="ghost"
                 size="icon"
-                onClick={() => setShowDocDetail(doc)}
+                onClick={() => setSelectedDocumentId(doc.id)}
                 className="size-8 bg-muted text-muted-foreground hover:text-primary-600 hover:bg-primary-50"
                 title="Visualizar"
               >
@@ -283,11 +324,19 @@ export function Documents() {
               <Button
                 variant="ghost"
                 size="icon"
-                onClick={() => handleDelete(doc.id)}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  void handleDelete(doc.id);
+                }}
+                disabled={deletingDocumentId !== null}
                 className="size-8 bg-muted text-muted-foreground hover:text-status-critical hover:bg-status-critical-soft"
                 title="Excluir"
               >
-                <Trash2 className="w-4 h-4" />
+                {deletingDocumentId === doc.id ? (
+                  <Clock className="w-4 h-4 animate-spin" />
+                ) : (
+                  <Trash2 className="w-4 h-4" />
+                )}
               </Button>
             </div>
           </div>
@@ -302,9 +351,10 @@ export function Documents() {
         <DocumentDetailDrawer
           doc={showDocDetail}
           knownTags={knownTags}
-          onClose={() => setShowDocDetail(null)}
+          onClose={() => setSelectedDocumentId(null)}
           onSaved={invalidateDocuments}
           onDelete={() => handleDelete(showDocDetail.id)}
+          deletePending={deletingDocumentId === showDocDetail.id}
           onAudit={() => {
             setAuditDocId(showDocDetail.id);
             setAuditDocLabel(showDocDetail.name);
@@ -382,7 +432,7 @@ export function Documents() {
                       key={doc.id}
                       doc={doc}
                       reference={getContractInfo(doc.contractId)}
-                      onClick={() => setShowDocDetail(doc)}
+                      onClick={() => setSelectedDocumentId(doc.id)}
                     />
                   ))}
                 </div>
@@ -473,6 +523,7 @@ function DocumentDetailDrawer({
   onClose,
   onSaved,
   onDelete,
+  deletePending,
   onAudit,
   contractRef,
 }: {
@@ -481,6 +532,7 @@ function DocumentDetailDrawer({
   onClose: () => void;
   onSaved: () => void;
   onDelete: () => void;
+  deletePending: boolean;
   onAudit: () => void;
   contractRef: string;
 }) {
@@ -489,13 +541,15 @@ function DocumentDetailDrawer({
   const [tags, setTags] = useState<string[]>(doc.tags ?? []);
   const [presignedUrl, setPresignedUrl] = useState<string | null>(null);
   const [viewerOpen, setViewerOpen] = useState(false);
-
-  useEffect(() => {
-    setName(doc.name);
-    setNotes(doc.notes ?? "");
-    setTags(doc.tags ?? []);
-    setViewerOpen(false);
-  }, [doc.id, doc.name, doc.notes, doc.tags]);
+  const fallbackUrl = getSafeDocumentFallbackUrl(doc.fileUrl);
+  const acceptedServerRef = useRef({
+    docId: doc.id,
+    snapshot: serializeDocumentFields({
+      name: doc.name,
+      notes: doc.notes ?? "",
+      tags: doc.tags ?? [],
+    }),
+  });
 
   useEffect(() => {
     let cancelled = false;
@@ -504,17 +558,18 @@ function DocumentDetailDrawer({
     (async () => {
       try {
         const url = await documentService.getPresignedDownloadUrl(doc.id);
-        if (!cancelled) setPresignedUrl(url || doc.fileUrl || null);
+        const safeUrl = getSafeDocumentFallbackUrl(toGatewayUrl(url));
+        if (!cancelled) setPresignedUrl(safeUrl || fallbackUrl);
       } catch {
-        if (!cancelled) setPresignedUrl(doc.fileUrl || null);
+        if (!cancelled) setPresignedUrl(fallbackUrl);
       }
     })();
     return () => {
       cancelled = true;
     };
-  }, [doc.id, doc.fileUrl, doc.status]);
+  }, [doc.id, doc.fileUrl, doc.status, fallbackUrl]);
 
-  const previewUrl = presignedUrl ?? doc.fileUrl ?? "";
+  const previewUrl = presignedUrl ?? fallbackUrl ?? "";
   const canPreview = !!previewUrl;
 
   const baseline = useMemo(
@@ -543,6 +598,26 @@ function DocumentDetailDrawer({
     draft,
     onSaved,
   });
+
+  const serverSnapshot = serializeDocumentFields(baseline);
+  const localSnapshot = serializeDocumentFields({
+    name: draft.name ?? doc.name,
+    notes: draft.notes ?? "",
+    tags: draft.tags ?? [],
+  });
+  useEffect(() => {
+    const documentChanged = acceptedServerRef.current.docId !== doc.id;
+    const localMatchesAcceptedServer = localSnapshot === acceptedServerRef.current.snapshot;
+    const serverAcknowledgedLocalDraft = serverSnapshot === localSnapshot;
+
+    if (documentChanged || localMatchesAcceptedServer || serverAcknowledgedLocalDraft) {
+      setName(doc.name);
+      setNotes(doc.notes ?? "");
+      setTags(doc.tags ?? []);
+      if (documentChanged) setViewerOpen(false);
+      acceptedServerRef.current = { docId: doc.id, snapshot: serverSnapshot };
+    }
+  }, [doc.id, doc.name, doc.notes, doc.tags, localSnapshot, serverSnapshot]);
 
   const categoryMeta = getCategoryMeta(doc.category);
   const statusMeta = getStatusMeta(doc.status);
@@ -661,9 +736,10 @@ function DocumentDetailDrawer({
           variant="outline"
           size="icon"
           onClick={onDelete}
+          disabled={deletePending}
           className="ml-auto border-status-critical/30 text-status-critical hover:bg-status-critical-soft hover:text-status-critical"
         >
-          <Trash2 className="w-4 h-4" />
+          {deletePending ? <Clock className="w-4 h-4 animate-spin" /> : <Trash2 className="w-4 h-4" />}
         </Button>
       </div>
 
@@ -719,4 +795,3 @@ function mapDtoToDocument(d: DocumentDTO): ContractDocument {
     persistAttemptedAt: d.persist_attempted_at,
   };
 }
-

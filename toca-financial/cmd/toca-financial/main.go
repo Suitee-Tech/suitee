@@ -9,8 +9,6 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/oginoino/toca/pkg/tracing"
-
 	"github.com/oginoino/toca/pkg/audit"
 	"github.com/oginoino/toca/pkg/clients"
 	"github.com/oginoino/toca/pkg/config"
@@ -18,7 +16,7 @@ import (
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/health"
 	"github.com/oginoino/toca/pkg/logger"
-	pkgmw "github.com/oginoino/toca/pkg/middleware"
+	"github.com/oginoino/toca/pkg/tracing"
 	"github.com/oginoino/toca/toca-financial/internal/handlers"
 	repository "github.com/oginoino/toca/toca-financial/internal/repositories"
 	service "github.com/oginoino/toca/toca-financial/internal/services"
@@ -111,6 +109,7 @@ func main() {
 	// routes.go); the orchestration service below is what the event
 	// handlers use to materialize payout_orders.
 	payoutOrchestration := service.NewPayoutOrchestrationService(payoutOrderRepo, chargeRepo, clients.NewDealClient())
+	payoutOrchestration.SetCommissionService(commService)
 
 	transferRepo := repository.NewTransferPostgresRepository(pgDB)
 	transferService := service.NewTransferService(transferRepo)
@@ -166,12 +165,9 @@ func main() {
 			chargeService.WithEventBus(rb)
 
 			// Register Handlers
-			dealHandler := service.NewDealEventHandler(commService)
-			if err := rb.SubscribeWithQueue("toca-financial.deal.converted", "deal.converted", dealHandler); err != nil {
-				logger.Error("Failed to subscribe to deal events", "error", err)
-			} else {
-				logger.Info("Subscribed to deal.converted")
-			}
+			// Comissões financeiras nascem exclusivamente de
+			// deal.contract.signed. O antigo deal.converted criava uma
+			// segunda comissão fixa de 6% sem conhecer contrato nem split.
 
 			// Build the rental service now that we have an event bus to
 			// publish RentalCreatedEvent on. WithDB enables the atomic
@@ -200,7 +196,7 @@ func main() {
 				logger.Info("Subscribed to deal.contract.signed")
 			}
 
-			invoicePaidHandler := service.NewInvoicePaidEventHandler(commService, payoutOrchestration)
+			invoicePaidHandler := service.NewInvoicePaidEventHandler(nil, payoutOrchestration)
 			if err := rb.SubscribeWithQueue("toca-financial.invoice.paid", "invoice.paid", invoicePaidHandler); err != nil {
 				logger.Error("Failed to subscribe to invoice.paid events", "error", err)
 			} else {
@@ -210,7 +206,7 @@ func main() {
 			// Phase 3.2 — auto-charge for maintenance tickets per tenant
 			// policy. The handler is a no-op when payer_role is empty, so
 			// existing tenants without a configured policy keep working.
-			maintenanceHandler := service.NewMaintenanceRequestedEventHandler(chargeService)
+			maintenanceHandler := service.NewMaintenanceRequestedEventHandler(chargeService, transferService)
 			if err := rb.SubscribeWithQueue("toca-financial.maintenance.requested", "maintenance.requested", maintenanceHandler); err != nil {
 				logger.Error("Failed to subscribe to maintenance.requested events", "error", err)
 			} else {
@@ -298,9 +294,6 @@ func main() {
 
 	// Setup Router
 	r := handlers.SetupRouter(cfg, pgDB, eventBus, delinquencyService)
-	r.Use(pkgmw.RequestID())
-	r.Use(tracing.Middleware("toca-financial"))
-	r.Use(pkgmw.RequestTimeout(60 * time.Second))
 	if rb != nil {
 		events.RegisterDLQAdminRoutes(r, rb)
 	}

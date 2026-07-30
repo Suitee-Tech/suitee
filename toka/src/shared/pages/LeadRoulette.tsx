@@ -28,6 +28,7 @@ import { motion, AnimatePresence } from "motion/react";
 import { DEFAULT_QUAL_FIELDS, QualificationFormBuilder } from "../components/QualificationFormBuilder";
 import { SLARulesConfig } from "../components/SLARulesConfig";
 import { BrokerCapabilitiesPanel } from "../components/BrokerCapabilitiesPanel";
+import { MediaImage } from "../components/MediaImage";
 import { useLeadsContext } from "../context/LeadsContext";
 import { useAgentsContext } from "../context/AgentsContext";
 import { usePropertiesContext } from "../context/PropertiesContext";
@@ -71,7 +72,14 @@ const LEAD_STAGES = [
 ];
 
 export function LeadRoulette() {
-  const { isRouletteEnabled, setIsRouletteEnabled, activeRouletteAgents, setActiveRouletteAgents, leads } = useLeadsContext();
+  const {
+    isRouletteEnabled,
+    isRouletteMutationPending,
+    setIsRouletteEnabled,
+    activeRouletteAgents,
+    setActiveRouletteAgents,
+    leads,
+  } = useLeadsContext();
   const { agents, refreshBrokers } = useAgentsContext();
   const { properties } = usePropertiesContext();
   const { focusMode } = useFocusMode();
@@ -96,12 +104,14 @@ export function LeadRoulette() {
 
   const handleToggleRoulette = useCallback(
     async () => {
-      if (isRouletteEnabled) {
-        await setIsRouletteEnabled(false);
-        return;
-      }
+      if (isRouletteMutationPending) return;
 
       try {
+        if (isRouletteEnabled) {
+          await setIsRouletteEnabled(false);
+          return;
+        }
+
         const status = await leadService.getRouletteUnassignedStatus();
         const hasUnassigned = !!status?.has_unassigned;
         const count = Number(status?.count || 0);
@@ -112,10 +122,10 @@ export function LeadRoulette() {
         }
         await setIsRouletteEnabled(true);
       } catch {
-        await setIsRouletteEnabled(true);
+        // LeadsContext already rolls the optimistic toggle back and reports mutation errors.
       }
     },
-    [isRouletteEnabled, setIsRouletteEnabled],
+    [isRouletteEnabled, isRouletteMutationPending, setIsRouletteEnabled],
   );
 
   const handleEnableAssignAutomatically = useCallback(
@@ -123,9 +133,11 @@ export function LeadRoulette() {
       setUnassignedDialogLoading(true);
       try {
         await setIsRouletteEnabled(true, { assignUnassignedLeads: true });
+        setUnassignedDialogOpen(false);
+      } catch {
+        // Keep the decision dialog open so the user can retry.
       } finally {
         setUnassignedDialogLoading(false);
-        setUnassignedDialogOpen(false);
       }
     },
     [setIsRouletteEnabled],
@@ -136,9 +148,11 @@ export function LeadRoulette() {
       setUnassignedDialogLoading(true);
       try {
         await setIsRouletteEnabled(true, { assignUnassignedLeads: false });
+        setUnassignedDialogOpen(false);
+      } catch {
+        // Keep the decision dialog open so the user can retry.
       } finally {
         setUnassignedDialogLoading(false);
-        setUnassignedDialogOpen(false);
       }
     },
     [setIsRouletteEnabled],
@@ -672,8 +686,6 @@ export function LeadRoulette() {
         newAgents = prev.filter((id) => id !== brokerId);
       }
 
-      leadService.updateRouletteConfig({ active_brokers: newAgents }).catch(() => {});
-
       return newAgents;
     });
   };
@@ -748,7 +760,12 @@ export function LeadRoulette() {
               Distribuição automática, qualificação inteligente e balanceamento de carga entre corretores
             </p>
           </div>
-          <Button variant={isRouletteEnabled ? "outline" : "default"} onClick={handleToggleRoulette}>
+          <Button
+            variant={isRouletteEnabled ? "outline" : "default"}
+            onClick={handleToggleRoulette}
+            loading={isRouletteMutationPending}
+            loadingText="Salvando..."
+          >
             {isRouletteEnabled ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
             {isRouletteEnabled ? "Pausar Distribuição" : "Ativar Distribuição"}
           </Button>
@@ -986,7 +1003,7 @@ export function LeadRoulette() {
                           <div className="flex items-center gap-3 min-w-0">
                             {broker.avatar ? (
                               <div className={clsx("rounded-full overflow-hidden flex-shrink-0 border border-border shadow-sm", liveViewMode === "cards" ? "w-10 h-10" : "w-8 h-8")}>
-                                <img src={broker.avatar} alt={broker.name} className="w-full h-full object-cover shrink-0" />
+                                <MediaImage src={broker.avatar} alt={broker.name} className="w-full h-full object-cover shrink-0" />
                               </div>
                             ) : (
                               <div
@@ -1249,7 +1266,7 @@ export function LeadRoulette() {
                               <div className="relative">
                                 {broker.avatar ? (
                                   <div className="w-10 h-10 rounded-full overflow-hidden border border-border shadow-sm">
-                                    <img src={broker.avatar} alt={broker.name} className="w-full h-full object-cover" />
+                                    <MediaImage src={broker.avatar} alt={broker.name} className="w-full h-full object-cover" />
                                   </div>
                                 ) : (
                                   <div className="w-10 h-10 rounded-full bg-primary-100 flex items-center justify-center text-primary-700 font-bold text-sm">
@@ -1949,4 +1966,3 @@ export function LeadRoulette() {
     </div>
   );
 }
-

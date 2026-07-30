@@ -3,8 +3,12 @@ import { propertyService, type PropertyDTO, type PropertyFilter } from "../servi
 
 export type { PropertyDTO, PropertyFilter } from "../services/property.service";
 
-export const propertiesListQueryKey = (filter: PropertyFilter = {}) => ["properties", filter] as const;
-export const propertyQueryKey = (id: string) => ["property", id] as const;
+export const propertiesListQueryKey = (filter: PropertyFilter = {}, tenantId?: string | null) =>
+  ["properties", tenantId ?? "no-tenant", filter] as const;
+export const propertyQueryKey = (id: string, tenantId?: string | null) =>
+  ["property", tenantId ?? "no-tenant", id] as const;
+export const propertyFallbackQueryKey = (id: string, tenantId?: string | null) =>
+  ["property-fallback", tenantId ?? "no-tenant", id] as const;
 
 export const fetchPropertiesList = async (filter: PropertyFilter = {}): Promise<PropertyDTO[]> => {
   const res = await propertyService.getAll(filter);

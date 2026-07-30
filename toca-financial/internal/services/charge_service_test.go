@@ -12,14 +12,16 @@ import (
 )
 
 type mockChargeRepo struct {
-	createErr  error
-	getErr     error
-	updateErr  error
-	listErr    error
-	ch         *charge.Charge
-	charges    []*charge.Charge
-	total      int64
-	overdueErr error
+	createErr       error
+	getErr          error
+	updateErr       error
+	listErr         error
+	ch              *charge.Charge
+	charges         []*charge.Charge
+	total           int64
+	overdueErr      error
+	overdueCalls    int
+	overdueTenantID string
 }
 
 func (m *mockChargeRepo) Create(ctx context.Context, c *charge.Charge) error {
@@ -52,6 +54,8 @@ func (m *mockChargeRepo) Search(ctx context.Context, tenantID string, filter cha
 	return m.charges, m.total, m.listErr
 }
 func (m *mockChargeRepo) ListOverdue(ctx context.Context, tenantID string) ([]*charge.Charge, error) {
+	m.overdueCalls++
+	m.overdueTenantID = tenantID
 	return m.charges, m.overdueErr
 }
 func (m *mockChargeRepo) BulkUpdateStatus(ctx context.Context, tenantID string, ids []string, status charge.Status) error {
@@ -209,4 +213,30 @@ func TestChargeService_Update(t *testing.T) {
 		}
 		repo.updateErr = nil
 	})
+}
+
+func TestChargeService_ListOverdue_DelegatesToRepository(t *testing.T) {
+	expected := []*charge.Charge{{ID: "overdue-1"}, {ID: "past-due-pending"}}
+	repo := &mockChargeRepo{charges: expected}
+	svc := NewChargeService(repo, nil)
+
+	got, err := svc.ListOverdue(context.Background(), "tenant-overdue")
+	if err != nil {
+		t.Fatalf("expected no error, got %v", err)
+	}
+	if repo.overdueCalls != 1 {
+		t.Fatalf("expected one repository call, got %d", repo.overdueCalls)
+	}
+	if repo.overdueTenantID != "tenant-overdue" {
+		t.Fatalf("expected tenant-overdue, got %q", repo.overdueTenantID)
+	}
+	if len(got) != len(expected) || got[0] != expected[0] || got[1] != expected[1] {
+		t.Fatalf("service must preserve repository result and ordering: got %#v", got)
+	}
+
+	wantErr := errors.New("overdue query failed")
+	repo.overdueErr = wantErr
+	if _, err := svc.ListOverdue(context.Background(), "tenant-overdue"); !errors.Is(err, wantErr) {
+		t.Fatalf("expected repository error to be preserved, got %v", err)
+	}
 }

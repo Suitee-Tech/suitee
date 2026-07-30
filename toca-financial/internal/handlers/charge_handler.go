@@ -64,7 +64,7 @@ func (h *ChargeHandler) SecurityDepositBalance(c *gin.Context) {
 	}
 	balance, err := h.service.ComputeSecurityDepositBalance(ctx, tenantID, contractID, held)
 	if err != nil {
-		response.InternalServerError(c, err.Error())
+		respondInternalError(c, err)
 		return
 	}
 	response.Success(c, "Security deposit balance retrieved successfully", balance)
@@ -315,7 +315,7 @@ func (h *ChargeHandler) List(c *gin.Context) {
 			return
 		}
 		log.Error("failed to list charges", "error", err)
-		response.InternalServerError(c, err.Error())
+		respondInternalError(c, err)
 		return
 	}
 
@@ -355,7 +355,7 @@ func (h *ChargeHandler) GetByID(c *gin.Context) {
 		case errors.Is(err, charge.ErrUnauthorized):
 			response.Forbidden(c, err.Error())
 		default:
-			response.InternalServerError(c, err.Error())
+			respondInternalError(c, err)
 		}
 		return
 	}
@@ -400,7 +400,7 @@ func (h *ChargeHandler) Update(c *gin.Context) {
 		if errors.Is(err, charge.ErrNotFound) {
 			response.NotFound(c, err.Error())
 		} else {
-			response.InternalServerError(c, err.Error())
+			respondInternalError(c, err)
 		}
 		return
 	}
@@ -434,7 +434,7 @@ func (h *ChargeHandler) Update(c *gin.Context) {
 
 	if err := h.service.Update(ctx, existing); err != nil {
 		log.Error("failed to update charge", "error", err)
-		response.InternalServerError(c, err.Error())
+		respondInternalError(c, err)
 		return
 	}
 
@@ -479,7 +479,7 @@ func (h *ChargeHandler) Pay(c *gin.Context) {
 		if errors.Is(err, charge.ErrNotFound) {
 			response.NotFound(c, err.Error())
 		} else {
-			response.InternalServerError(c, err.Error())
+			respondInternalError(c, err)
 		}
 		return
 	}
@@ -492,7 +492,7 @@ func (h *ChargeHandler) Pay(c *gin.Context) {
 
 	if err := h.service.Update(ctx, ch); err != nil {
 		log.Error("failed to update charge after payment", "error", err)
-		response.InternalServerError(c, err.Error())
+		respondInternalError(c, err)
 		return
 	}
 
@@ -538,7 +538,7 @@ func (h *ChargeHandler) Notify(c *gin.Context) {
 		case errors.Is(err, charge.ErrNotFound):
 			response.NotFound(c, err.Error())
 		case errors.Is(err, service.ErrCommClientNotConfigured), errors.Is(err, service.ErrCrmClientNotConfigured):
-			response.InternalServerError(c, err.Error())
+			respondInternalError(c, err)
 		default:
 			response.ValidationError(c, err.Error())
 		}
@@ -569,11 +569,10 @@ func (h *ChargeHandler) ListOverdue(c *gin.Context) {
 		return
 	}
 
-	st := string(charge.StatusOverdue)
-	charges, _, err := h.service.List(ctx, tenantID, "", st, "", 1000, 0)
+	charges, err := h.service.ListOverdue(ctx, tenantID)
 	if err != nil {
 		log.Error("failed to list overdue charges", "error", err)
-		response.InternalServerError(c, err.Error())
+		respondInternalError(c, err)
 		return
 	}
 
@@ -592,7 +591,7 @@ func (h *ChargeHandler) ListInternalCharges(c *gin.Context) {
 
 	charges, err := h.service.ListInternalCharges(c.Request.Context(), dealID, accountID, role)
 	if err != nil {
-		response.InternalServerError(c, err.Error())
+		respondInternalError(c, err)
 		return
 	}
 
@@ -630,7 +629,7 @@ func (h *ChargeHandler) GetReceipt(c *gin.Context) {
 	}
 	pdf, err := service.RenderChargeReceiptPDF(service.ChargeReceiptContext{Charge: ch})
 	if err != nil {
-		response.InternalServerError(c, err.Error())
+		respondInternalError(c, err)
 		return
 	}
 	c.Header("Content-Disposition", "inline; filename=\"recibo-"+ch.ID+".pdf\"")
@@ -754,7 +753,7 @@ func (h *ChargeHandler) CancelCharge(c *gin.Context) {
 			response.Conflict(c, "charge is already cancelled")
 		default:
 			log.Error("cancel charge failed", "error", err)
-			response.InternalServerError(c, err.Error())
+			respondInternalError(c, err)
 		}
 		return
 	}

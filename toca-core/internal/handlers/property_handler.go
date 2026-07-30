@@ -271,11 +271,6 @@ func (h *PropertyHandler) UploadImage(c *gin.Context) {
 	}
 	defer file.Close()
 
-	contentType := header.Header.Get("Content-Type")
-	if contentType == "" {
-		contentType = "application/octet-stream"
-	}
-
 	head := make([]byte, 512)
 	n, err := file.Read(head)
 	if err != nil && err != io.EOF {
@@ -283,7 +278,7 @@ func (h *PropertyHandler) UploadImage(c *gin.Context) {
 		return
 	}
 
-	ext, err := storage.Validate("toca-property-images", header.Filename, header.Size, head[:n])
+	ext, contentType, err := storage.ValidateWithMIME("toca-property-images", header.Filename, header.Size, head[:n])
 	if err != nil {
 		response.ValidationError(c, err.Error())
 		return
@@ -485,9 +480,10 @@ func (h *PropertyHandler) AddCapturingBroker(c *gin.Context) {
 	}
 
 	broker := property.CapturingBrokerRef{
-		ID:    req.BrokerID,
-		Creci: req.Creci,
-		Role:  property.BrokerRole(req.Role),
+		ID:            req.BrokerID,
+		Creci:         req.Creci,
+		Role:          property.BrokerRole(req.Role),
+		CommissionPct: req.CommissionPct,
 	}
 
 	if err := h.service.AddCapturingBroker(c.Request.Context(), id, broker); err != nil {

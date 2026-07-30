@@ -48,7 +48,7 @@ func (h *FiscalHandler) GetCalendar(c *gin.Context) {
 
 	deadlines, err := h.service.GetCalendar(c.Request.Context(), tenantID, year)
 	if err != nil {
-		response.InternalServerError(c, err.Error())
+		respondInternalError(c, err)
 		return
 	}
 
@@ -83,7 +83,7 @@ func (h *FiscalHandler) GetDimobStatus(c *gin.Context) {
 
 	report, err := h.service.GetDimobStatus(c.Request.Context(), tenantID, year)
 	if err != nil {
-		response.InternalServerError(c, err.Error())
+		respondInternalError(c, err)
 		return
 	}
 
@@ -127,7 +127,7 @@ func (h *FiscalHandler) GenerateDimob(c *gin.Context) {
 
 	report, err := h.service.GenerateDimob(c.Request.Context(), tenantID, req.Year, req.CompanyCNPJ, req.CompanyName)
 	if err != nil {
-		response.InternalServerError(c, err.Error())
+		respondInternalError(c, err)
 		return
 	}
 
@@ -167,7 +167,7 @@ func (h *FiscalHandler) DownloadDimob(c *gin.Context) {
 			response.ValidationError(c, err.Error())
 			return
 		}
-		response.InternalServerError(c, err.Error())
+		respondInternalError(c, err)
 		return
 	}
 
@@ -205,7 +205,7 @@ func (h *FiscalHandler) ListNfse(c *gin.Context) {
 
 	nfses, total, err := h.service.ListNfse(c.Request.Context(), tenantID, month, status, limit, offset)
 	if err != nil {
-		response.InternalServerError(c, err.Error())
+		respondInternalError(c, err)
 		return
 	}
 
@@ -247,7 +247,7 @@ func (h *FiscalHandler) IssueNfse(c *gin.Context) {
 
 	nfse, err := h.service.IssueNfse(c.Request.Context(), tenantID, req.ReferenceMonth, req.RecipientID, req.Amount, req.ServiceDescription)
 	if err != nil {
-		response.InternalServerError(c, err.Error())
+		respondInternalError(c, err)
 		return
 	}
 
@@ -278,7 +278,7 @@ func (h *FiscalHandler) ListInformes(c *gin.Context) {
 
 	informes, err := h.service.ListInformes(c.Request.Context(), tenantID, year)
 	if err != nil {
-		response.InternalServerError(c, err.Error())
+		respondInternalError(c, err)
 		return
 	}
 
@@ -316,7 +316,7 @@ func (h *FiscalHandler) GenerateInformes(c *gin.Context) {
 
 	informes, err := h.service.GenerateInformes(c.Request.Context(), tenantID, req.Year)
 	if err != nil {
-		response.InternalServerError(c, err.Error())
+		respondInternalError(c, err)
 		return
 	}
 
@@ -350,7 +350,7 @@ func (h *FiscalHandler) DownloadInformePDF(c *gin.Context) {
 
 	pdf, err := service.RenderInformePDF(informe)
 	if err != nil {
-		response.InternalServerError(c, err.Error())
+		respondInternalError(c, err)
 		return
 	}
 
@@ -384,7 +384,7 @@ func (h *FiscalHandler) ListReports(c *gin.Context) {
 
 	reports, total, err := h.service.ListReports(c.Request.Context(), tenantID, limit, offset)
 	if err != nil {
-		response.InternalServerError(c, err.Error())
+		respondInternalError(c, err)
 		return
 	}
 
@@ -404,9 +404,14 @@ func (h *FiscalHandler) ListReports(c *gin.Context) {
 // @Failure      500  {object}  response.Response
 // @Router       /fiscal/reports/{id}/download [get]
 func (h *FiscalHandler) DownloadReport(c *gin.Context) {
+	tenantID, err := context.GetTenantID(c.Request.Context())
+	if err != nil {
+		response.Forbidden(c, "tenant context required")
+		return
+	}
 	id := c.Param("id")
 
-	report, err := h.service.GetReportByID(c.Request.Context(), id)
+	report, err := h.service.GetReportByID(c.Request.Context(), tenantID, id)
 	if err != nil {
 		response.NotFound(c, err.Error())
 		return

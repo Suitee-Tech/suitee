@@ -14,11 +14,16 @@ import (
 // handles the operator-driven verbs (list, approve, group, mark-paid,
 // cancel) and direct creation.
 type PayoutOrderService struct {
-	repo payout_order.Repository
+	repo              payout_order.Repository
+	commissionService *CommissionService
 }
 
 func NewPayoutOrderService(repo payout_order.Repository) *PayoutOrderService {
 	return &PayoutOrderService{repo: repo}
+}
+
+func (s *PayoutOrderService) SetCommissionService(service *CommissionService) {
+	s.commissionService = service
 }
 
 func (s *PayoutOrderService) Create(ctx context.Context, order *payout_order.PayoutOrder) error {
@@ -73,6 +78,26 @@ func (s *PayoutOrderService) ApproveIdempotent(ctx context.Context, tenantID, id
 	return order, nil
 }
 
+func (s *PayoutOrderService) markLinkedCommissionPaid(ctx context.Context, order *payout_order.PayoutOrder, in MarkPaidInput) {
+	if s.commissionService == nil || order == nil || order.RecipientType != payout_order.RecipientBroker {
+		return
+	}
+	dealID, _ := order.SourceRef["deal_id"].(string)
+	if dealID == "" {
+		return
+	}
+	commissions, err := s.commissionService.ListByDeal(ctx, order.TenantID, dealID)
+	if err != nil {
+		return
+	}
+	for _, commission := range commissions {
+		if commission.PayoutOrderID != order.ID {
+			continue
+		}
+		_, _ = s.commissionService.MarkPaidWithProof(ctx, order.TenantID, commission.ID, in.ProofURL, in.Note)
+	}
+}
+
 // MarkPaid records that the operator settled the payout off-platform.
 // Requires a proof URL (the settlement happened outside our system, the
 // proof is our audit trail).
@@ -97,6 +122,7 @@ func (s *PayoutOrderService) MarkPaid(ctx context.Context, tenantID, id, actor s
 	if err := s.repo.Update(ctx, order); err != nil {
 		return nil, err
 	}
+	s.markLinkedCommissionPaid(ctx, order, in)
 	return order, nil
 }
 
@@ -109,6 +135,7 @@ func (s *PayoutOrderService) MarkPaidIdempotent(ctx context.Context, tenantID, i
 		return nil, fmt.Errorf("payout_order not found")
 	}
 	if order.Status == payout_order.StatusPaid {
+		s.markLinkedCommissionPaid(ctx, order, in)
 		return order, nil
 	}
 	if err := order.MarkPaid(actor, in.Method, in.ProofURL, in.ProofFilename, in.Note); err != nil {
@@ -117,6 +144,7 @@ func (s *PayoutOrderService) MarkPaidIdempotent(ctx context.Context, tenantID, i
 	if err := s.repo.Update(ctx, order); err != nil {
 		return nil, err
 	}
+	s.markLinkedCommissionPaid(ctx, order, in)
 	return order, nil
 }
 

@@ -53,6 +53,14 @@ func ConnectPostgres(ctx context.Context, cfg config.DatabaseConfig) (*PostgresD
 	} else {
 		poolConfig.MinConns = 2
 	}
+	// pgxpool requires MinConns <= MaxConns. Local/Supabase-pooler
+	// environments commonly cap each service at one connection; keeping the
+	// old default MinConns=2 in that case produced an internally contradictory
+	// pool configuration and misleading startup diagnostics.
+	poolConfig.MaxConns, poolConfig.MinConns = normalizePoolLimits(
+		poolConfig.MaxConns,
+		poolConfig.MinConns,
+	)
 
 	poolConfig.MaxConnLifetime = time.Hour
 	poolConfig.MaxConnIdleTime = 30 * time.Minute
@@ -144,6 +152,13 @@ func ConnectPostgres(ctx context.Context, cfg config.DatabaseConfig) (*PostgresD
 	}, nil
 }
 
+func normalizePoolLimits(maxConns, minConns int32) (int32, int32) {
+	if minConns > maxConns {
+		minConns = maxConns
+	}
+	return maxConns, minConns
+}
+
 // applyJWTClaimsHook is used as pgxpool's BeforeAcquire callback. It seeds
 // request.jwt.claims on every connection checkout so Supabase RLS policies
 // that read auth.jwt() receive the current tenant. Clears the setting when
@@ -219,6 +234,23 @@ func (p *PostgresDB) Close() error {
 // GetPool returns the underlying pgxpool.Pool
 func (p *PostgresDB) GetPool() *pgxpool.Pool {
 	return p.pool
+}
+
+// CanHoldSessionLockDuringWork reports whether one connection can remain
+// reserved by a session-scoped advisory lock while the protected job uses a
+// second connection for its repository queries.
+//
+// A pool with a single slot cannot do both: acquiring the lock and then
+// querying through the same pool self-deadlocks. Callers must fall back to
+// single-instance execution (without the distributed lock) or provision at
+// least two connections.
+func (p *PostgresDB) CanHoldSessionLockDuringWork() bool {
+	if p == nil || p.pool == nil || p.DB == nil {
+		return false
+	}
+	// Check both layers: pgxpool and database/sql have independent capacity
+	// accounting even though sqlx wraps the pgx pool.
+	return p.pool.Config().MaxConns >= 2 && p.DB.Stats().MaxOpenConnections >= 2
 }
 
 // QueryServiceRows runs a query on the service-role pool, bypassing RLS. Use

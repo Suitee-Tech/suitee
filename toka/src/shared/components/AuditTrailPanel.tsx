@@ -26,6 +26,7 @@ import { Button } from "../ui/button";
 import { maskAuditValue } from "../utils/pii-mask";
 import { dealAuditLogQueryKey, fetchDealAuditLog } from "../deals/queries";
 import type { DealAuditLogEntry } from "../services/deal.service";
+import { useAuth } from "../context/AuthContext";
 
 export interface AuditTrailPanelProps {
   entityId?: string;
@@ -173,6 +174,8 @@ function formatTimestamp(ts: string): { date: string; time: string; relative: st
 }
 
 export function AuditTrailPanel({ entityId, entityLabel, entityType, onClose, getAuditLog }: AuditTrailPanelProps) {
+  const { user } = useAuth();
+  const tenantId = user?.current_company_id;
   const [expandedEntry, setExpandedEntry] = useState<string | null>(null);
   const [actionFilter, setActionFilter] = useState<string>("Todos");
   const [entityTypeFilter, setEntityTypeFilter] = useState<string>(entityType || "Todos");
@@ -185,9 +188,9 @@ export function AuditTrailPanel({ entityId, entityLabel, entityType, onClose, ge
 
   const isDealScoped = entityType === "deal" && !!entityId;
   const serverAuditQuery = useQuery({
-    queryKey: dealAuditLogQueryKey(entityId || ""),
+    queryKey: dealAuditLogQueryKey(entityId || "", tenantId),
     queryFn: () => fetchDealAuditLog(entityId!),
-    enabled: isDealScoped,
+    enabled: Boolean(isDealScoped && tenantId),
   });
 
   const localEntries = (getAuditLog ? getAuditLog(entityId, entityType) : []) ?? [];
@@ -713,4 +716,3 @@ Documento gerado automaticamente pelo suitee - Audit Trail
     </ExpandableSidePanel>
   );
 }
-

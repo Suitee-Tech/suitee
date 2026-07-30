@@ -50,7 +50,7 @@ func (h *RentalHandler) List(c *gin.Context) {
 		}
 		items, err := h.service.ListForLead(c.Request.Context(), tenantID, leadID, lr)
 		if err != nil {
-			response.InternalServerError(c, err.Error())
+			respondInternalError(c, err)
 			return
 		}
 		response.Success(c, "Rentals retrieved successfully", items)

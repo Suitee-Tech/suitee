@@ -66,6 +66,7 @@ import { Avatar, AvatarImage, AvatarFallback } from "../../shared/ui/avatar";
 import { Button } from "../../shared/ui/button";
 import { ClientContextDrawer } from "../../shared/components/ClientContextDrawer";
 import { MatchedPropertiesCard } from "../../shared/components/MatchedPropertiesCard";
+import { MediaImage } from "../../shared/components/MediaImage";
 import { usePermissionsContext } from "../../shared/context/PermissionsContext";
 import { formatPhoneBR, parsePhoneBR } from "../../shared/utils/masks";
 import { formatCurrencyBRL0, parseMoneyBR0 } from "../../shared/utils/format";
@@ -363,11 +364,11 @@ export function LeadDetails() {
 
       await fetchLeadDetails();
       toast.success("Lead atualizado!");
+      setIsEditing(false);
     } catch {
-      toast.error("Erro ao salvar alteracoes.");
+      // LeadsContext already restored the optimistic snapshot and surfaced the error.
     } finally {
       setIsSaving(false);
-      setIsEditing(false);
     }
   };
 
@@ -624,8 +625,12 @@ export function LeadDetails() {
                     if (!isEditing) {
                       const updated = { ...lead, status: stage };
                       setLead(updated);
-                      await updateLeadStatus(lead.id, stage);
-                      fetchLeadDetails();
+                      try {
+                        await updateLeadStatus(lead.id, stage);
+                        await fetchLeadDetails();
+                      } catch {
+                        setLead(lead);
+                      }
                     }
                   }}
                 >
@@ -1268,7 +1273,7 @@ function DealCard({ deal, properties, roleOfLead, isDuplicate }: { deal: Esteira
       <div className="flex items-start gap-3">
         {property && (
           <div className="w-14 h-14 rounded-lg bg-muted overflow-hidden shrink-0">
-            <img src={property.image} className="w-full h-full object-cover" />
+            <MediaImage src={property.image} alt={property.title || "Imóvel"} className="w-full h-full object-cover" />
           </div>
         )}
         <div className="flex-1 min-w-0">

@@ -1,5 +1,6 @@
 import type { Property } from "../../data";
 import type { PropertyDTO, PropertyStatus as BackendPropertyStatus } from "../../services/property.service";
+import { getMediaUrl } from "../../media";
 
 export const propertyStatusFromBackend: Record<string, Property["status"]> = {
   prospecting: "Em Captação",
@@ -65,12 +66,16 @@ export const mapPropertyDtoToProperty = (dto: PropertyDTO): Property => {
   const mediaVideos = Array.isArray(dto.media?.videos) ? dto.media.videos : [];
   const images = mediaImages
     .filter((img) => img && typeof img.url === "string")
-    .map((img, idx) => ({
-      url: img.url,
-      description: img.description,
-      order: img.order ?? idx,
-      filename: img.filename ?? extractPropertyImageFilename(img.url),
-    }));
+    .map((img, idx) => {
+      const url = getMediaUrl(img.url);
+      return {
+        url,
+        description: img.description,
+        order: img.order ?? idx,
+        filename: img.filename ?? extractPropertyImageFilename(url),
+      };
+    })
+    .filter((img) => Boolean(img.url));
 
   const address = dto.address || ({} as PropertyDTO["address"]);
   const pricing = dto.pricing || ({} as PropertyDTO["pricing"]);
@@ -122,7 +127,12 @@ export const mapPropertyDtoToProperty = (dto: PropertyDTO): Property => {
       ? dto.owners.map((o) => ({ id: o.id, percentage: o.percentage }))
       : undefined,
     capturingBrokers: Array.isArray(dto.capturing_brokers)
-      ? dto.capturing_brokers.map((b) => ({ id: b.id, role: b.role, creci: b.creci }))
+      ? dto.capturing_brokers.map((b) => ({
+          id: b.id,
+          role: b.role,
+          creci: b.creci,
+          commissionPct: b.commission_pct,
+        }))
       : undefined,
     intermediationContractId: dto.intermediation_contract_id,
     availableFor: Array.isArray(dto.available_for) ? dto.available_for : undefined,

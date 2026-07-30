@@ -39,7 +39,7 @@ func Run() {
 
 	deepseekAPIKey := config.GetEnv("DEEPSEEK_API_KEY", "")
 	deepseekBaseURL := config.GetEnv("DEEPSEEK_BASE_URL", "https://api.deepseek.com/v1")
-	deepseekModel := config.GetEnv("DEEPSEEK_MODEL", "deepseek-chat")
+	deepseekModel := services.NormalizeDeepseekModel(config.GetEnv("DEEPSEEK_MODEL", services.DefaultDeepseekModel))
 	mcpServerURL := config.GetEnv("MCP_SERVER_URL", "http://toca-mcp:8090")
 	ocrServiceURL := config.GetEnv("OCR_SERVICE_URL", "http://toca-ocr:5001")
 	maxIterations := config.GetEnvInt("AI_MAX_ITERATIONS", 5)

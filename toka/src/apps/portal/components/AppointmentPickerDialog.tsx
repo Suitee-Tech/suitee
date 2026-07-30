@@ -108,7 +108,6 @@ export function AppointmentPickerDialog({
                   setValue("date", d, { shouldValidate: true });
                 }}
                 disabled={(d) => d < new Date(new Date().setHours(0, 0, 0, 0))}
-                initialFocus
               />
             </div>
             {errors.date?.message && <div className="text-xs text-status-critical">{errors.date.message}</div>}
@@ -147,4 +146,3 @@ export function AppointmentPickerDialog({
     </Dialog>
   );
 }
-

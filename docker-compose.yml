@@ -3,9 +3,8 @@ services:
   postgres:
     profiles: [ "local-db" ]
     image: postgres:15-alpine
-    container_name: toca-postgres
     ports:
-      - "5432:5432"
+      - "${POSTGRES_PORT:-5432}:5432"
     environment:
       - POSTGRES_USER=postgres
       - POSTGRES_PASSWORD=postgres
@@ -27,9 +26,8 @@ services:
 
   redis:
     image: redis:alpine
-    container_name: toca-redis
     ports:
-      - "6379:6379"
+      - "${REDIS_PORT:-6379}:6379"
     volumes:
       - redis_data:/data
     restart: unless-stopped
@@ -42,30 +40,39 @@ services:
       - toca-network
 
   rabbitmq:
-    image: rabbitmq:3-management
-    container_name: toca-rabbitmq
+    image: rabbitmq:3.13.7-management@sha256:e582c0bc7766f3342496d8485efb5a1df782b5ce3886ad017e2eaae442311f69
+    # RabbitMQ derives its persisted node name from the hostname. Keep it
+    # stable across container recreations so the same Mnesia data is reused.
+    hostname: rabbitmq
     ports:
-      - "5672:5672"
-      - "15672:15672"
+      - "${RABBITMQ_PORT:-5672}:5672"
+      - "${RABBITMQ_MANAGEMENT_PORT:-15672}:15672"
     environment:
       - RABBITMQ_DEFAULT_USER=${RABBITMQ_DEFAULT_USER:?RABBITMQ_DEFAULT_USER_required}
       - RABBITMQ_DEFAULT_PASS=${RABBITMQ_DEFAULT_PASS:?RABBITMQ_DEFAULT_PASS_required}
     volumes:
+      # Use the image's declared data directory so metadata survives recreates.
       - rabbitmq_data:/var/lib/rabbitmq
     healthcheck:
-      test: [ "CMD", "rabbitmq-diagnostics", "-q", "ping" ]
+      # The image starts as root and then drops privileges. Run diagnostics as
+      # the service user too; otherwise an early probe can create the Erlang
+      # cookie as root and make the broker fail intermittently with EACCES.
+      test: [ "CMD", "gosu", "rabbitmq", "rabbitmq-diagnostics", "-q", "check_port_connectivity" ]
       interval: 10s
-      timeout: 5s
+      timeout: 10s
       retries: 5
+      # Docker Desktop can take several minutes to cold-start RabbitMQ while
+      # its metadata and message-store indexes are initialized. Failures
+      # during this grace period must not block all dependent services.
+      start_period: 300s
     networks:
       - toca-network
 
   jaeger:
     image: jaegertracing/all-in-one:latest
-    container_name: jaeger
     ports:
-      - "16686:16686"
-      - "4317:4317"
+      - "${JAEGER_UI_PORT:-16686}:16686"
+      - "${JAEGER_OTLP_GRPC_PORT:-4317}:4317"
     environment:
       - COLLECTOR_OTLP_ENABLED=true
     restart: unless-stopped
@@ -74,11 +81,10 @@ services:
 
   minio:
     image: minio/minio:latest
-    container_name: toca-minio
     command: server /data --console-address ":9001"
     ports:
-      - "9000:9000"
-      - "9001:9001"
+      - "${MINIO_PORT:-9000}:9000"
+      - "${MINIO_CONSOLE_PORT:-9001}:9001"
     environment:
       - MINIO_ROOT_USER=${MINIO_ROOT_USER:?MINIO_ROOT_USER_required}
       - MINIO_ROOT_PASSWORD=${MINIO_ROOT_PASSWORD:?MINIO_ROOT_PASSWORD_required}
@@ -94,9 +100,8 @@ services:
 
   imgproxy:
     image: darthsim/imgproxy:latest
-    container_name: toca-imgproxy
     ports:
-      - "8091:8080"
+      - "${IMGPROXY_PORT:-8091}:8080"
     environment:
       - IMGPROXY_BIND=:8080
       - IMGPROXY_USE_S3=true
@@ -125,12 +130,11 @@ services:
 
   prometheus:
     image: prom/prometheus:v2.55.0
-    container_name: toca-prometheus
     command:
       - "--config.file=/etc/prometheus/prometheus.yml"
       - "--storage.tsdb.path=/prometheus"
     ports:
-      - "9090:9090"
+      - "${PROMETHEUS_PORT:-9090}:9090"
     volumes:
       - ./docs/observability/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - ./docs/observability/prometheus/alerts.yml:/etc/prometheus/alerts.yml:ro
@@ -140,11 +144,10 @@ services:
 
   loki:
     image: grafana/loki:3.1.1
-    container_name: toca-loki
     command:
       - "-config.file=/etc/loki/loki.yml"
     ports:
-      - "3100:3100"
+      - "${LOKI_PORT:-3100}:3100"
     volumes:
       - ./docs/observability/loki/loki.yml:/etc/loki/loki.yml:ro
       - loki_data:/loki
@@ -153,7 +156,6 @@ services:
 
   promtail:
     image: grafana/promtail:3.1.1
-    container_name: toca-promtail
     command:
       - "-config.file=/etc/promtail/promtail.yml"
     volumes:
@@ -167,7 +169,6 @@ services:
 
   grafana:
     image: grafana/grafana:11.2.0
-    container_name: toca-grafana
     ports:
       - "${GRAFANA_PORT:-3001}:3000"
     environment:
@@ -189,7 +190,6 @@ services:
     build:
       context: .
       dockerfile: toca-auth/Dockerfile
-    container_name: toca-auth
     ports:
       - "${AUTH_PORT}:8081"
     environment:
@@ -201,6 +201,7 @@ services:
       - DATABASE_MAX_POOL_SIZE=${DATABASE_MAX_POOL_SIZE:-1}
       - DATABASE_MIN_POOL_SIZE=${DATABASE_MIN_POOL_SIZE:-0}
       - SUPABASE_URL=${SUPABASE_URL:?SUPABASE_URL_required}
+      - SUPABASE_PUBLIC_URL=${SUPABASE_PUBLIC_URL:-http://localhost:54321}
       - SUPABASE_ANON_KEY=${SUPABASE_ANON_KEY:?SUPABASE_ANON_KEY_required}
       - SUPABASE_SERVICE_ROLE_KEY=${SUPABASE_SERVICE_ROLE_KEY:?SUPABASE_SERVICE_ROLE_KEY_required}
       - STORAGE_PROVIDER=supabase
@@ -212,8 +213,8 @@ services:
       # subdomain than the API, set REFRESH_COOKIE_SAMESITE=none and
       # REFRESH_COOKIE_DOMAIN=.suitee.com.br so the cookie is sent on
       # cross-origin XHR. Defaults to None+Secure in non-dev environments.
-      - REFRESH_COOKIE_SAMESITE=${REFRESH_COOKIE_SAMESITE}
-      - REFRESH_COOKIE_DOMAIN=${REFRESH_COOKIE_DOMAIN}
+      - REFRESH_COOKIE_SAMESITE=${REFRESH_COOKIE_SAMESITE:-}
+      - REFRESH_COOKIE_DOMAIN=${REFRESH_COOKIE_DOMAIN:-}
     depends_on:
       redis:
         condition: service_healthy
@@ -232,7 +233,6 @@ services:
     build:
       context: .
       dockerfile: toca-core/Dockerfile
-    container_name: toca-core
     ports:
       - "${CORE_PORT}:8082"
     environment:
@@ -250,6 +250,7 @@ services:
       - ADDRESS_VERIFICATION_CACHE_TTL=${ADDRESS_VERIFICATION_CACHE_TTL:-24h}
       - ADDRESS_VERIFICATION_CACHE_MAX_ENTRIES=${ADDRESS_VERIFICATION_CACHE_MAX_ENTRIES:-10000}
       - SUPABASE_URL=${SUPABASE_URL:?SUPABASE_URL_required}
+      - SUPABASE_PUBLIC_URL=${SUPABASE_PUBLIC_URL:-http://localhost:54321}
       - SUPABASE_ANON_KEY=${SUPABASE_ANON_KEY:?SUPABASE_ANON_KEY_required}
       - SUPABASE_SERVICE_ROLE_KEY=${SUPABASE_SERVICE_ROLE_KEY:?SUPABASE_SERVICE_ROLE_KEY_required}
       - INTERNAL_API_KEY=${INTERNAL_API_KEY:?INTERNAL_API_KEY_required}
@@ -283,7 +284,6 @@ services:
     build:
       context: .
       dockerfile: toca-financial/Dockerfile
-    container_name: toca-financial
     ports:
       - "${FINANCIAL_PORT}:8083"
     environment:
@@ -295,6 +295,7 @@ services:
       - DATABASE_MAX_POOL_SIZE=${DATABASE_MAX_POOL_SIZE:-1}
       - DATABASE_MIN_POOL_SIZE=${DATABASE_MIN_POOL_SIZE:-0}
       - SUPABASE_URL=${SUPABASE_URL:?SUPABASE_URL_required}
+      - SUPABASE_PUBLIC_URL=${SUPABASE_PUBLIC_URL:-http://localhost:54321}
       - SUPABASE_ANON_KEY=${SUPABASE_ANON_KEY:?SUPABASE_ANON_KEY_required}
       - SUPABASE_SERVICE_ROLE_KEY=${SUPABASE_SERVICE_ROLE_KEY:?SUPABASE_SERVICE_ROLE_KEY_required}
       - INTERNAL_API_KEY=${INTERNAL_API_KEY:?INTERNAL_API_KEY_required}
@@ -309,7 +310,7 @@ services:
       rabbitmq:
         condition: service_healthy
     healthcheck:
-      test: [ "CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:8083/health" ]
+      test: [ "CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:8083/ready" ]
       interval: 10s
       timeout: 5s
       retries: 3
@@ -321,7 +322,6 @@ services:
     build:
       context: .
       dockerfile: toca-crm/Dockerfile
-    container_name: toca-crm
     ports:
       - "${CRM_PORT}:8084"
     environment:
@@ -333,6 +333,7 @@ services:
       - DATABASE_MAX_POOL_SIZE=${DATABASE_MAX_POOL_SIZE:-1}
       - DATABASE_MIN_POOL_SIZE=${DATABASE_MIN_POOL_SIZE:-0}
       - SUPABASE_URL=${SUPABASE_URL:?SUPABASE_URL_required}
+      - SUPABASE_PUBLIC_URL=${SUPABASE_PUBLIC_URL:-http://localhost:54321}
       - SUPABASE_ANON_KEY=${SUPABASE_ANON_KEY:?SUPABASE_ANON_KEY_required}
       - SUPABASE_SERVICE_ROLE_KEY=${SUPABASE_SERVICE_ROLE_KEY:?SUPABASE_SERVICE_ROLE_KEY_required}
       - AUTH_SERVICE_URL=http://toca-auth:8081
@@ -356,7 +357,6 @@ services:
     build:
       context: .
       dockerfile: toca-deal/Dockerfile
-    container_name: toca-deal
     ports:
       - "${DEAL_PORT}:8085"
     environment:
@@ -368,6 +368,7 @@ services:
       - DATABASE_MAX_POOL_SIZE=${DATABASE_MAX_POOL_SIZE:-1}
       - DATABASE_MIN_POOL_SIZE=${DATABASE_MIN_POOL_SIZE:-0}
       - SUPABASE_URL=${SUPABASE_URL:?SUPABASE_URL_required}
+      - SUPABASE_PUBLIC_URL=${SUPABASE_PUBLIC_URL:-http://localhost:54321}
       - SUPABASE_ANON_KEY=${SUPABASE_ANON_KEY:?SUPABASE_ANON_KEY_required}
       - SUPABASE_SERVICE_ROLE_KEY=${SUPABASE_SERVICE_ROLE_KEY:?SUPABASE_SERVICE_ROLE_KEY_required}
       - AUTH_SERVICE_URL=http://toca-auth:8081
@@ -409,7 +410,6 @@ services:
     build:
       context: .
       dockerfile: toca-signature/Dockerfile
-    container_name: toca-signature
     ports:
       - "${SIGNATURE_PORT:-8093}:8093"
     environment:
@@ -436,7 +436,7 @@ services:
       # Clicksign. Override via WEBHOOK_PUBLIC_URL only if there's something
       # in front of the gateway (CDN, custom domain).
       - PUBLIC_GATEWAY_URL=${PUBLIC_GATEWAY_URL:-http://localhost:8080}
-      - WEBHOOK_PUBLIC_URL=${WEBHOOK_PUBLIC_URL}
+      - WEBHOOK_PUBLIC_URL=${WEBHOOK_PUBLIC_URL:-}
       - GOTENBERG_URL=${GOTENBERG_URL:-http://gotenberg:3000}
     depends_on:
       rabbitmq:
@@ -458,7 +458,6 @@ services:
   # the API has been stable since v7.
   gotenberg:
     image: gotenberg/gotenberg:8
-    container_name: toca-gotenberg
     command:
       - "gotenberg"
       - "--api-port=3000"
@@ -476,7 +475,6 @@ services:
     build:
       context: .
       dockerfile: toca-comm/Dockerfile
-    container_name: toca-comm
     ports:
       - "${COMM_PORT}:8086"
     environment:
@@ -488,6 +486,7 @@ services:
       - DATABASE_MAX_POOL_SIZE=${DATABASE_MAX_POOL_SIZE:-1}
       - DATABASE_MIN_POOL_SIZE=${DATABASE_MIN_POOL_SIZE:-0}
       - SUPABASE_URL=${SUPABASE_URL:?SUPABASE_URL_required}
+      - SUPABASE_PUBLIC_URL=${SUPABASE_PUBLIC_URL:-http://localhost:54321}
       - SUPABASE_ANON_KEY=${SUPABASE_ANON_KEY:?SUPABASE_ANON_KEY_required}
       - SUPABASE_SERVICE_ROLE_KEY=${SUPABASE_SERVICE_ROLE_KEY:?SUPABASE_SERVICE_ROLE_KEY_required}
       - RABBITMQ_URI=${RABBITMQ_URI:?RABBITMQ_URI_required}
@@ -524,7 +523,6 @@ services:
     build:
       context: .
       dockerfile: toca-ops/Dockerfile
-    container_name: toca-ops
     ports:
       - "${OPS_PORT}:8087"
     environment:
@@ -536,6 +534,7 @@ services:
       - DATABASE_MAX_POOL_SIZE=${DATABASE_MAX_POOL_SIZE:-1}
       - DATABASE_MIN_POOL_SIZE=${DATABASE_MIN_POOL_SIZE:-0}
       - SUPABASE_URL=${SUPABASE_URL:?SUPABASE_URL_required}
+      - SUPABASE_PUBLIC_URL=${SUPABASE_PUBLIC_URL:-http://localhost:54321}
       - SUPABASE_ANON_KEY=${SUPABASE_ANON_KEY:?SUPABASE_ANON_KEY_required}
       - SUPABASE_SERVICE_ROLE_KEY=${SUPABASE_SERVICE_ROLE_KEY:?SUPABASE_SERVICE_ROLE_KEY_required}
       - RABBITMQ_URI=${RABBITMQ_URI:?RABBITMQ_URI_required}
@@ -556,7 +555,6 @@ services:
     build:
       context: .
       dockerfile: toca-calendar/Dockerfile
-    container_name: toca-calendar
     ports:
       - "${CALENDAR_PORT}:8088"
     environment:
@@ -588,7 +586,6 @@ services:
     build:
       context: .
       dockerfile: toca-portal/Dockerfile
-    container_name: toca-portal
     ports:
       - "${PORTAL_PORT}:8089"
     environment:
@@ -628,7 +625,6 @@ services:
     build:
       context: .
       dockerfile: gateway/Dockerfile
-    container_name: toca-gateway
     ports:
       - "${GATEWAY_PORT}:8080"
     environment:
@@ -683,13 +679,12 @@ services:
     build:
       context: .
       dockerfile: toca-mcp/Dockerfile
-    container_name: toca-mcp
     ports:
-      - "8090:8090"
+      - "${MCP_PORT:-8090}:8090"
     environment:
       - OTEL_EXPORTER_OTLP_ENDPOINT=http://jaeger:4317
       - PORT=8090
-      - GATEWAY_URL=http://toca-gateway:8080
+      - GATEWAY_URL=http://gateway:8080
     depends_on:
       gateway:
         condition: service_healthy
@@ -711,7 +706,6 @@ services:
     build:
       context: ./toca-ocr
       dockerfile: Dockerfile
-    container_name: toca-ocr
     environment:
       - INTERNAL_API_KEY=${INTERNAL_API_KEY:?INTERNAL_API_KEY_required}
     volumes:
@@ -731,7 +725,6 @@ services:
     build:
       context: .
       dockerfile: toca-ai/Dockerfile
-    container_name: toca-ai
     ports:
       - "${AI_PORT:-8092}:8092"
     environment:
@@ -743,9 +736,9 @@ services:
       - INTERNAL_API_KEY=${INTERNAL_API_KEY:?required}
       - DEEPSEEK_API_KEY=${DEEPSEEK_API_KEY:?required}
       - DEEPSEEK_BASE_URL=${DEEPSEEK_BASE_URL:-https://api.deepseek.com/v1}
-      - DEEPSEEK_MODEL=${DEEPSEEK_MODEL:-deepseek-chat}
+      - DEEPSEEK_MODEL=${DEEPSEEK_MODEL:-deepseek-v4-flash}
       - MCP_SERVER_URL=${MCP_SERVER_URL:-http://toca-mcp:8090}
-      - GATEWAY_URL=http://toca-gateway:8080
+      - GATEWAY_URL=http://gateway:8080
       - OCR_SERVICE_URL=${OCR_SERVICE_URL:-http://toca-ocr:5001}
     depends_on:
       toca-mcp:
@@ -776,7 +769,13 @@ services:
         # Usar URL relativa evita CORS e funciona com proxy do Nginx
         - VITE_API_URL=/api/v1
         - VITE_IMGPROXY_URL=${VITE_IMGPROXY_URL:-}
-    container_name: toca-frontend
+        - VITE_MULTI_PARTY_UI=${VITE_MULTI_PARTY_UI:-true}
+        # O mesmo default rápido e previsível é usado em local, CI e release.
+        - BUILD_MINIFY=${BUILD_MINIFY:-esbuild}
+    environment:
+      - VITE_SUPABASE_URL=${SUPABASE_PUBLIC_URL:-http://localhost:54321}
+      - VITE_SUPABASE_ANON_KEY=${SUPABASE_ANON_KEY:?SUPABASE_ANON_KEY_required}
+      - VITE_MULTI_PARTY_UI=${VITE_MULTI_PARTY_UI:-true}
     ports:
       - "${FRONTEND_PORT:-3000}:80"
     depends_on:

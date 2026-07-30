@@ -9,6 +9,7 @@ export interface TenantFinancialSettings {
   default_commission_pct_sale: number;
   default_currency: string;
   payout_proof_required: boolean;
+  admin_fee_pct: number;
   updated_by?: string;
   updated_at: string;
 }

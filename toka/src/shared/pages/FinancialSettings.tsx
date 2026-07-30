@@ -10,10 +10,12 @@ const ROLE_LABELS: Record<CommissionRole, string> = {
   captador: 'Captador',
   co_captador: 'Co-captador',
   visitador: 'Visitador',
+  atendente: 'Atendente',
   fechamento: 'Fechamento',
+  imobiliaria: 'Imobiliária',
 };
 
-const ROLES: CommissionRole[] = ['captador', 'co_captador', 'visitador', 'fechamento'];
+const ROLES: CommissionRole[] = ['captador', 'co_captador', 'visitador', 'atendente', 'fechamento', 'imobiliaria'];
 
 const TABS = [
   { id: 'defaults', label: 'Defaults' },
@@ -89,6 +91,7 @@ export default function FinancialSettings() {
           default_commission_pct_sale: settings.default_commission_pct_sale,
           default_currency: settings.default_currency,
           payout_proof_required: settings.payout_proof_required,
+          admin_fee_pct: settings.admin_fee_pct,
         });
         setSettings(updated);
         toast.success('Configurações salvas');
@@ -179,6 +182,13 @@ export default function FinancialSettings() {
               value={settings.default_commission_pct_rent}
               onChange={(v) => updateField('default_commission_pct_rent', v)}
               help="Sobre o primeiro aluguel (intermediação)"
+            />
+            <NumberField
+              label="Taxa de administração (%)"
+              icon={<Percent className="w-4 h-4" />}
+              value={settings.admin_fee_pct}
+              onChange={(v) => updateField('admin_fee_pct', v)}
+              help="Retida mensalmente antes do repasse ao proprietário"
             />
           </div>
         </Card>

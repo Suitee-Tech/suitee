@@ -14,10 +14,22 @@ import (
 // once at the entry point and the dates are normalised so each handler
 // can stay focused on its own write side-effects.
 type ContractFinancialsInput struct {
-	EventID   string
-	Payload   *contracts.ContractSignedEventPayload
-	StartDate time.Time
-	EndDate   time.Time
+	EventID      string
+	Payload      *contracts.ContractSignedEventPayload
+	StartDate    time.Time
+	EndDate      time.Time
+	CrossCompany *CrossCompanySettlement
+}
+
+// CrossCompanySettlement is populated by the cross-company chain step and
+// consumed by payout orchestration in the same contract.signed execution.
+// Keeping it on a shared pointer preserves the information across handlers
+// even though ContractFinancialsInput itself is passed by value.
+type CrossCompanySettlement struct {
+	PartnershipID   string
+	RecipientTenant string
+	Amount          float64
+	Percentage      float64
 }
 
 // ContractFinancialsHandler is the per-step interface the chained

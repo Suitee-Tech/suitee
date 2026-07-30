@@ -30,7 +30,7 @@ import {
   DropdownMenuTrigger,
 } from "../ui/dropdown-menu";
 import { propertyService, type PropertyDTO } from "../services/property.service";
-import { unwrapApiData } from "../services/api";
+import { toGatewayUrl, unwrapApiData } from "../services/api";
 import { mapPropertyDtoToProperty } from "../lib/properties/mappers";
 
 type ViewMode = "list" | "map";
@@ -222,7 +222,7 @@ export function Properties() {
               >
                 <div className="aspect-[16/10] bg-muted overflow-hidden">
                   {p.image ? (
-                    <img src={p.image} alt={p.title} className="w-full h-full object-cover" />
+                    <img src={toGatewayUrl(p.image)} alt={p.title} className="w-full h-full object-cover" />
                   ) : (
                     <div className="w-full h-full flex items-center justify-center text-muted-foreground/60">
                       <Building2 className="w-8 h-8" />
