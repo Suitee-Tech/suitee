@@ -26,6 +26,13 @@ type ReactPdfModule = typeof import("react-pdf");
 
 let reactPdfWorkerConfigured = false;
 
+function configurePdfJsWorker(m: ReactPdfModule) {
+  if (!reactPdfWorkerConfigured) {
+    m.pdfjs.GlobalWorkerOptions.workerSrc = new URL("pdfjs-dist/build/pdf.worker.min.mjs", import.meta.url).toString();
+    reactPdfWorkerConfigured = true;
+  }
+}
+
 function useReactPdf(enabled: boolean) {
   const [mod, setMod] = useState<ReactPdfModule | null>(null);
   const [failed, setFailed] = useState(false);
@@ -35,10 +42,7 @@ function useReactPdf(enabled: boolean) {
     let cancelled = false;
     import("react-pdf")
       .then((m) => {
-        if (!reactPdfWorkerConfigured) {
-          m.pdfjs.GlobalWorkerOptions.workerSrc = new URL("pdfjs-dist/build/pdf.worker.min.mjs", import.meta.url).toString();
-          reactPdfWorkerConfigured = true;
-        }
+        configurePdfJsWorker(m);
         if (!cancelled) setMod(m);
       })
       .catch(() => {
@@ -192,6 +196,7 @@ export function DocumentViewerDialog({ open, onOpenChange, url, title, contentTy
   const initialKind = effectiveUrl ? inferFileKind(effectiveUrl, contentType) : "unknown";
   const [kind, setKind] = useState<FileKind>(initialKind);
   const [detecting, setDetecting] = useState<boolean>(initialKind === "unknown");
+  const [detectionError, setDetectionError] = useState(false);
   const [zoom, setZoom] = useState(1);
   const [rotate, setRotate] = useState(0);
 
@@ -204,6 +209,7 @@ export function DocumentViewerDialog({ open, onOpenChange, url, title, contentTy
   const dragRef = useRef<{ active: boolean; startX: number; startY: number; baseX: number; baseY: number } | null>(null);
 
   const [pdfErrored, setPdfErrored] = useState(false);
+  const [pdfErrorDetail, setPdfErrorDetail] = useState<string | null>(null);
   const [imgErrored, setImgErrored] = useState(false);
   const [imgLoaded, setImgLoaded] = useState(false);
   const [pdfLoaded, setPdfLoaded] = useState(false);
@@ -214,12 +220,7 @@ export function DocumentViewerDialog({ open, onOpenChange, url, title, contentTy
   const PdfDocument = reactPdf?.Document;
   const PdfPage = reactPdf?.Page;
 
-  const pdfFile = useMemo(() => `${effectiveUrl}${effectiveUrl.includes("?") ? "&" : "?"}__retry=${retryNonce}`, [effectiveUrl, retryNonce]);
-  const pdfOptions = useMemo(() => {
-    const isSupabaseObject = /\/storage\/v1\/object\//i.test(effectiveUrl);
-    if (!isSupabaseObject) return undefined;
-    return { disableRange: true, disableStream: true };
-  }, [effectiveUrl]);
+  const pdfFile = effectiveUrl;
 
   useEffect(() => {
     if (!open) {
@@ -233,7 +234,9 @@ export function DocumentViewerDialog({ open, onOpenChange, url, title, contentTy
       const reset = effectiveUrl ? inferFileKind(effectiveUrl, contentType) : "unknown";
       setKind(reset);
       setDetecting(Boolean(effectiveUrl) && reset === "unknown");
+      setDetectionError(false);
       setPdfErrored(false);
+      setPdfErrorDetail(null);
       setImgErrored(false);
       setImgLoaded(false);
       setPdfLoaded(false);
@@ -247,6 +250,7 @@ export function DocumentViewerDialog({ open, onOpenChange, url, title, contentTy
     const next = effectiveUrl ? inferFileKind(effectiveUrl, contentType) : "unknown";
     setKind(next);
     setDetecting(Boolean(effectiveUrl) && next === "unknown");
+    setDetectionError(false);
   }, [open, effectiveUrl, contentType]);
 
   useEffect(() => {
@@ -260,15 +264,16 @@ export function DocumentViewerDialog({ open, onOpenChange, url, title, contentTy
     const controller = new AbortController();
     let cancelled = false;
     setDetecting(true);
-    (async () => {
+    setDetectionError(false);
+
+    const tryDetect = async (fetchInit: RequestInit) => {
       try {
         const res = await fetch(effectiveUrl, {
-          method: "GET",
+          ...fetchInit,
           signal: controller.signal,
           credentials: "omit",
-          headers: { Range: "bytes=0-1023" },
         });
-        if (!res.ok) return;
+        if (!res.ok) return false;
 
         const ct = res.headers.get("content-type");
         const cd = res.headers.get("content-disposition");
@@ -278,14 +283,14 @@ export function DocumentViewerDialog({ open, onOpenChange, url, title, contentTy
         const fromCt = inferFileKind(effectiveUrl, ct);
         if (fromCt !== "unknown") {
           setKind(fromCt);
-          return;
+          return true;
         }
 
         if (filename) {
           const fromName = inferFromFilename(filename);
           if (fromName !== "unknown") {
             setKind(fromName);
-            return;
+            return true;
           }
         }
 
@@ -294,11 +299,30 @@ export function DocumentViewerDialog({ open, onOpenChange, url, title, contentTy
         const fromMagic = inferFromMagicBytes(bytes);
         if (fromMagic !== "unknown") {
           setKind(fromMagic);
-          return;
+          return true;
         }
+        return false;
       } catch {
-      } finally {
+        return false;
+      }
+    };
+
+    (async () => {
+      // Tenta primeiro com Range header (mais eficiente)
+      const rangeSuccess = await tryDetect({ method: "GET", headers: { Range: "bytes=0-1023" } });
+      if (cancelled || rangeSuccess) {
         if (!cancelled) setDetecting(false);
+        return;
+      }
+
+      // Fallback: sem Range header (evita bloqueio de CORS)
+      console.warn("[DocumentViewer] Range request failed, retrying without Range header for type detection");
+      const noRangeSuccess = await tryDetect({ method: "GET" });
+      if (!cancelled) {
+        setDetecting(false);
+        if (!noRangeSuccess) {
+          setDetectionError(true);
+        }
       }
     })();
 
@@ -346,9 +370,12 @@ export function DocumentViewerDialog({ open, onOpenChange, url, title, contentTy
 
   const retry = useCallback(() => {
     setPdfErrored(false);
+    setPdfErrorDetail(null);
     setImgErrored(false);
     setImgLoaded(false);
     setPdfLoaded(false);
+    setDetectionError(false);
+    setDetecting(false);
     setRetryNonce((n) => n + 1);
   }, []);
 
@@ -576,22 +603,27 @@ export function DocumentViewerDialog({ open, onOpenChange, url, title, contentTy
                 <PdfPageSkeleton pages={1} />
               ) : pdfErrored ? (
                 <DocumentErrorState
-                  description="O PDF não pôde ser renderizado neste navegador. Você pode tentar novamente ou abrir o arquivo externamente."
+                  title="Não foi possível abrir este documento"
+                  description={pdfErrorDetail
+                    ? `Erro: ${pdfErrorDetail}. Verifique sua conexão e tente novamente.`
+                    : "O PDF não pôde ser renderizado neste navegador. Você pode tentar novamente ou abrir o arquivo externamente."}
                   url={effectiveUrl}
                   onRetry={retry}
                 />
               ) : (
                 <PdfDocument
+                  key={retryNonce}
                   file={pdfFile}
-                  options={pdfOptions}
                   onLoadSuccess={(info) => {
                     setNumPages(info.numPages);
                     setPage((p) => clamp(p, 1, info.numPages));
                     pdfPageRefs.current = new Array(info.numPages).fill(null);
                     setPdfLoaded(true);
                   }}
-                  onLoadError={() => {
+                  onLoadError={(err: Error) => {
+                    console.error("[DocumentViewer] PDF load error:", err?.message || err);
                     setPdfErrored(true);
+                    setPdfErrorDetail(err?.message || String(err));
                     setPdfLoaded(false);
                   }}
                   loading={<PdfPageSkeleton pages={1} />}
@@ -605,17 +637,19 @@ export function DocumentViewerDialog({ open, onOpenChange, url, title, contentTy
                 >
                   {pdfLoaded && numPages
                     ? Array.from({ length: numPages }, (_, i) => (
-                        <div
-                          key={`pdf-page-${i + 1}`}
-                          data-page-index={i}
-                          ref={(el) => {
-                            pdfPageRefs.current[i] = el;
-                          }}
-                          className="shadow-sm"
-                        >
-                          <PdfPage pageNumber={i + 1} scale={zoom} rotate={rotate} renderAnnotationLayer={false} renderTextLayer={false} />
-                        </div>
-                      ))
+                      <LazyPdfPage
+                        key={i}
+                        pageIndex={i}
+                        pageNumber={i + 1}
+                        scale={zoom}
+                        rotate={rotate}
+                        PdfPage={PdfPage}
+                        scrollerRef={pdfScrollerRef}
+                        pageRefCallback={(el) => {
+                          pdfPageRefs.current[i] = el;
+                        }}
+                      />
+                    ))
                     : null}
                 </PdfDocument>
               )}
@@ -671,7 +705,17 @@ export function DocumentViewerDialog({ open, onOpenChange, url, title, contentTy
         )}
 
         {kind === "unknown" && detecting && <ImageDocumentSkeleton />}
-        {kind === "unknown" && !detecting && <DocumentUnsupportedState url={effectiveUrl} detectedType={resolvedContentType} />}
+        {kind === "unknown" && !detecting && detectionError && (
+          <DocumentErrorState
+            title="Não foi possível identificar o formato do documento"
+            description="O tipo de arquivo não pôde ser detectado. O link pode estar expirado ou o servidor pode estar indisponível. Você pode tentar novamente ou abrir o arquivo externamente."
+            url={effectiveUrl}
+            onRetry={retry}
+          />
+        )}
+        {kind === "unknown" && !detecting && !detectionError && (
+          <DocumentUnsupportedState url={effectiveUrl} detectedType={resolvedContentType} />
+        )}
       </div>
     </ExpandableSidePanel>
   );
@@ -762,6 +806,87 @@ function ToolbarGroup({ label, children }: { label: string; children: React.Reac
   return (
     <div role="group" aria-label={label} className="flex items-center gap-0.5 px-1 py-0.5 rounded-lg border border-border bg-card/50">
       {children}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Lazy PDF page – only renders when the page container enters the viewport.
+// Includes per-page error boundary to prevent a single corrupted page from
+// crashing the entire viewer.
+// ---------------------------------------------------------------------------
+
+const VISIBLE_PAGE_BUFFER = 2;
+
+function LazyPdfPage({
+  pageIndex,
+  pageNumber,
+  scale,
+  rotate,
+  PdfPage,
+  scrollerRef,
+  pageRefCallback,
+}: {
+  pageIndex: number;
+  pageNumber: number;
+  scale: number;
+  rotate: number;
+  PdfPage: React.ElementType;
+  scrollerRef: React.RefObject<HTMLDivElement | null>;
+  pageRefCallback: (el: HTMLDivElement | null) => void;
+}) {
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const [isVisible, setIsVisible] = useState(pageIndex < VISIBLE_PAGE_BUFFER);
+  const [pageError, setPageError] = useState(false);
+
+  useEffect(() => {
+    if (isVisible) return;
+    const el = containerRef.current;
+    if (!el) return;
+    const root = scrollerRef.current;
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (entry.isIntersecting) {
+          setIsVisible(true);
+          observer.disconnect();
+        }
+      },
+      {
+        root,
+        rootMargin: `${VISIBLE_PAGE_BUFFER * 200}px 0px ${VISIBLE_PAGE_BUFFER * 200}px 0px`,
+        threshold: 0,
+      },
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [isVisible, scrollerRef]);
+
+  const sharedRef = useCallback(
+    (el: HTMLDivElement | null) => {
+      containerRef.current = el;
+      pageRefCallback(el);
+    },
+    [pageRefCallback],
+  );
+
+  return (
+    <div ref={sharedRef} data-page-index={pageIndex} className="shadow-sm" style={{ minHeight: 200 }}>
+      {isVisible && !pageError && (
+        <PdfPage
+          pageNumber={pageNumber}
+          scale={scale}
+          rotate={rotate}
+          renderAnnotationLayer={false}
+          renderTextLayer={false}
+          onRenderError={() => setPageError(true)}
+        />
+      )}
+      {isVisible && pageError && (
+        <div className="flex flex-col items-center justify-center gap-3 py-12 px-6 bg-status-critical-soft/30 rounded-lg border border-status-critical/20 text-center">
+          <p className="text-sm font-semibold text-foreground">Erro ao renderizar página {pageNumber}</p>
+          <p className="text-xs text-muted-foreground">Esta página do documento pode estar corrompida ou em formato não suportado.</p>
+        </div>
+      )}
     </div>
   );
 }
