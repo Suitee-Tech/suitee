@@ -62,6 +62,21 @@ export interface Metrics {
   avg_response_time_minutes: number;
 }
 
+export interface ChannelInfoItem {
+  label: string;
+  value?: string;
+  link?: string;
+}
+
+export interface ChannelInfoSection {
+  label: string;
+  items: ChannelInfoItem[];
+}
+
+export interface ChannelInfo {
+  sections: ChannelInfoSection[];
+}
+
 export interface Channel {
   id: string;
   tenant_id: string;
@@ -82,6 +97,7 @@ export interface Channel {
   is_muted?: boolean;
   pinned_by?: string[];
   muted_by?: string[];
+  info?: ChannelInfo;
 }
 
 export interface CreateChannelDTO {
@@ -111,6 +127,7 @@ export interface UpdateChannelDTO {
   status?: ChannelStatus;
   is_pinned?: boolean;
   is_muted?: boolean;
+  info?: ChannelInfo;
 }
 
 export interface MessageTemplate {
@@ -152,6 +169,10 @@ class MessageService {
   async updateChannel(id: string, data: UpdateChannelDTO): Promise<Channel> {
     const response = await api.patch<{ data: Channel }>(`${this.baseUrl}/${id}`, data);
     return response.data?.data;
+  }
+
+  async updateChannelInfo(id: string, info: ChannelInfo): Promise<Channel> {
+    return this.updateChannel(id, { info });
   }
 
   async getMessages(channelId: string, limit = 50, offset = 0): Promise<{ messages: Message[]; total: number }> {
@@ -233,7 +254,7 @@ class MessageService {
   }
 
   async sendTyping(channelId: string): Promise<void> {
-    await api.post(`${this.baseUrl}/${channelId}/typing`).catch(() => {});
+    await api.post(`${this.baseUrl}/${channelId}/typing`).catch(() => { });
   }
 
   async uploadFile(channelId: string, file: File): Promise<Attachment> {

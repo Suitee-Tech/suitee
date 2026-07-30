@@ -37,6 +37,7 @@ import {
   ActivitySquare,
   AlertTriangle,
   Clock,
+  ExternalLink,
 } from "lucide-react";
 import { clsx } from "clsx";
 import { motion, AnimatePresence } from "motion/react";
@@ -49,6 +50,9 @@ import {
   type Reaction,
   type Attachment,
   type MessageTemplate,
+  type ChannelInfo,
+  type ChannelInfoSection,
+  type ChannelInfoItem,
 } from "../services/message.service";
 import { leadService } from "../services/lead.service";
 import { brokerService } from "../services/broker.service";
@@ -1847,6 +1851,62 @@ export function Messages() {
                   })}
                 </div>
               </div>
+
+              {/* --- Channel Info Panel (auto-populated, read-only) --- */}
+              {activeChannel.type === "deal" && (
+                <div className="px-5 py-4 border-b border-border">
+                  <h5 className="text-[11px] font-bold text-muted-foreground uppercase tracking-wider mb-3">
+                    Informações do Negócio
+                  </h5>
+
+                  {activeChannel.info?.sections?.length ? (
+                    <div className="space-y-3">
+                      {activeChannel.info.sections.map((section, si) => (
+                        <div key={si}>
+                          {section.label && (
+                            <h6 className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider mb-1.5">
+                              {section.label}
+                            </h6>
+                          )}
+                          <div className="space-y-1.5">
+                            {section.items.map((item, ii) => (
+                              <div key={ii} className="flex items-center justify-between gap-2 py-0.5">
+                                <div className="flex-1 min-w-0">
+                                  <div className="text-xs font-medium text-foreground truncate">{item.label}</div>
+                                  {item.value && (
+                                    <div className="text-[10px] text-muted-foreground truncate mt-0.5">{item.value}</div>
+                                  )}
+                                </div>
+                                {item.link && (
+                                  <a
+                                    href={item.link}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="shrink-0 inline-flex items-center gap-1 px-2 py-1 rounded-md text-[10px] font-medium bg-primary-50 dark:bg-primary-900/20 text-primary-600 dark:text-primary-400 hover:bg-primary-100 dark:hover:bg-primary-900/30 transition-colors"
+                                  >
+                                    {item.link.startsWith("/esteira/deals/")
+                                      ? "Abrir negócio"
+                                      : item.link.startsWith("/imoveis/")
+                                        ? "Ver imóvel"
+                                        : item.link.startsWith("/leads/")
+                                          ? "Ver lead"
+                                          : "Abrir"}
+                                    <ExternalLink className="w-3 h-3" />
+                                  </a>
+                                )}
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="text-xs text-muted-foreground italic">
+                      As informações do negócio serão carregadas automaticamente.
+                    </p>
+                  )}
+                </div>
+              )}
 
               {activeChannel.status === "open" && (
                 <div className="px-5 py-4 border-t border-border ">

@@ -12,13 +12,26 @@ import (
 
 // Events
 
+// PartyInfo carries minimal, non-PII party data for channel info auto-population.
+type PartyInfo struct {
+	Name   string `json:"name"`
+	Role   string `json:"role"`
+	Type   string `json:"type,omitempty"`    // "proprietario", "locador", "locatario", "fiador"
+	LeadID string `json:"lead_id,omitempty"` // link to /leads/:id
+}
+
 type DealCreatedEvent struct {
 	DealID            string      `json:"deal_id"`
 	TenantID          string      `json:"tenant_id"`
 	PropertyID        string      `json:"property_id"`
+	Title             string      `json:"title"`
+	DealType          string      `json:"deal_type"`
+	DealValue         float64     `json:"deal_value"`
 	Status            deal.Status `json:"status"`
 	CustomerAccountID string      `json:"customer_account_id"`
 	BrokerID          string      `json:"broker_id"`
+	BrokerName        string      `json:"broker_name"`
+	Parties           []PartyInfo `json:"parties,omitempty"`
 	Timestamp         time.Time   `json:"timestamp"`
 }
 
@@ -96,6 +109,52 @@ func (e DealConvertedEvent) EventID() string {
 
 func (e DealCreatedEvent) EventID() string {
 	return ""
+}
+
+// NewDealCreatedEvent builds a fully-populated DealCreatedEvent from the deal
+// domain object. Extracts parties, signers, and broker information for
+// downstream consumers (toca-comm channel auto-population).
+func NewDealCreatedEvent(d *deal.Deal) DealCreatedEvent {
+	customerAccountID := ""
+	for _, signer := range d.Signers {
+		if signer.AccountID != "" {
+			customerAccountID = signer.AccountID
+			break
+		}
+	}
+
+	// Collect party info (non-PII: name + role only)
+	parties := make([]PartyInfo, 0, len(d.Parties))
+	for _, p := range d.Parties {
+		if p.Name == "" {
+			continue
+		}
+		kind := ""
+		if p.Kind != "" {
+			kind = string(p.Kind)
+		}
+		parties = append(parties, PartyInfo{
+			Name:   p.Name,
+			Role:   string(p.Role),
+			Type:   kind,
+			LeadID: p.LeadID,
+		})
+	}
+
+	return DealCreatedEvent{
+		DealID:            d.ID,
+		TenantID:          d.TenantID,
+		PropertyID:        d.PropertyID,
+		Title:             d.DisplayID,
+		DealType:          string(d.Type),
+		DealValue:         d.Value,
+		Status:            d.Status,
+		CustomerAccountID: customerAccountID,
+		BrokerID:          d.BrokerID,
+		BrokerName:        "",
+		Parties:           parties,
+		Timestamp:         time.Now(),
+	}
 }
 
 // Portal client events
