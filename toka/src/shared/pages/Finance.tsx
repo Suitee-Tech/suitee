@@ -975,7 +975,7 @@ export function Finance() {
                     )}>
                       <div className={clsx(
                         "absolute top-0.5 w-5 h-5 bg-card rounded-full shadow-sm transition-transform",
-                        distributeCommission ? "translate-x-[18px]" : "translate-x-0.5"
+                        distributeCommission ? "translate-x-4.5" : "translate-x-0.5"
                       )} />
                     </div>
                   </button>
@@ -1522,7 +1522,7 @@ export function Finance() {
             </div>
           </div>
           <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse min-w-[600px]">
+            <table className="w-full text-left border-collapse min-w-150">
               <thead>
                 <tr className="bg-muted border-b border-border text-micro font-bold text-muted-foreground uppercase tracking-wider">
                   <th className="px-6 py-3">ID</th>
