@@ -43,10 +43,6 @@ export default defineConfig({
     manifest: true,
     rollupOptions: {
       output: {
-        // Do not pull transitive shared helpers (for example Vite's preload
-        // runtime or `clsx`) into a feature chunk. If that happens, the app
-        // shell must import the whole editor/PDF chunk before first paint.
-        onlyExplicitManualChunks: true,
         manualChunks(id) {
           // Rollup's CommonJS bridge is imported by React and several vendor
           // chunks. Keeping it in the application entry creates a cycle

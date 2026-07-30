@@ -9,9 +9,9 @@ type WebSocketEvent = {
 export function useWebSocket(url: string, token: string | null) {
  const [isConnected, setIsConnected] = useState(false);
  const wsRef = useRef<WebSocket | null>(null);
- const reconnectTimeoutRef = useRef<NodeJS.Timeout>();
+ const reconnectTimeoutRef = useRef<NodeJS.Timeout | undefined>(undefined);
 
- const onMessageRef = useRef<(event: WebSocketEvent) => void>();
+ const onMessageRef = useRef<((event: WebSocketEvent) => void) | undefined>(undefined);
 
  const connect = useCallback(() => {
  if (!token || !url) return;

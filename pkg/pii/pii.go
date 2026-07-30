@@ -98,7 +98,7 @@ func MaskForLog(v any) any {
 
 func maskFields(v reflect.Value) {
 	switch v.Kind() {
-	case reflect.Ptr:
+	case reflect.Pointer:
 		if !v.IsNil() {
 			maskFields(v.Elem())
 		}

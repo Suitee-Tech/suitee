@@ -1,13 +1,10 @@
+version: "2"
+
 run:
-  timeout: 5m
   tests: true
 
 linters:
-  disable-all: true
+  default: none
   enable:
     - govet
     - ineffassign
-    - typecheck
-
-issues:
-  exclude-use-default: false
