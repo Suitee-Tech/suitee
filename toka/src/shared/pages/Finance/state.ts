@@ -111,25 +111,28 @@ export function useFinanceFilters() {
 export type DraftAction =
   | { type: "SET_TIPO"; tipo: "recebimento" | "comissao" }
   | {
-      type: "SET_ORIGEM";
-      origem: "venda" | "locacao";
-      commissionPercent: number;
-    }
+    type: "SET_ORIGEM";
+    origem: "venda" | "locacao";
+    commissionPercent: number;
+  }
   | { type: "SET_DISTRIBUTE"; value: boolean }
   | {
-      type: "SET_CONTRACT";
-      contractId: string;
-      baseValue?: number;
-      commissionPercent?: number;
-      participants?: Participant[];
-    }
+    type: "SET_CONTRACT";
+    contractId: string;
+    baseValue?: number;
+    commissionPercent?: number;
+    participants?: Participant[];
+  }
   | { type: "SET_BASE_VALUE"; value: number }
   | { type: "SET_COMMISSION_PERCENT"; value: number }
   | { type: "ADD_PARTICIPANT"; participant: Participant }
   | { type: "REMOVE_PARTICIPANT"; id: number }
   | { type: "UPDATE_PARTICIPANT_PERCENT"; id: number; percent: number }
   | { type: "CLEAR"; commissionPercent: number }
-  | { type: "RESTORE"; draft: LancamentoDraft };
+  | { type: "RESTORE"; draft: LancamentoDraft }
+  | { type: "SET_COMMISSION_LOADING"; loading: boolean }
+  | { type: "SET_COMMISSION_DATA"; participants: Participant[]; baseValue: number; commissionPercent: number }
+  | { type: "SET_COMMISSION_ERROR"; error: string };
 
 export function lancamentoDraftReducer(
   state: LancamentoDraft,
@@ -189,6 +192,29 @@ export function lancamentoDraftReducer(
       return initialLancamentoDraft(action.commissionPercent);
     case "RESTORE":
       return action.draft;
+    case "SET_COMMISSION_LOADING":
+      return {
+        ...state,
+        loadingCommission: action.loading,
+        commissionDataError: action.loading ? undefined : state.commissionDataError,
+      };
+    case "SET_COMMISSION_DATA":
+      return {
+        ...state,
+        loadingCommission: false,
+        commissionDataLoaded: true,
+        commissionDataError: undefined,
+        participants: action.participants,
+        baseValue: action.baseValue,
+        commissionPercent: action.commissionPercent,
+      };
+    case "SET_COMMISSION_ERROR":
+      return {
+        ...state,
+        loadingCommission: false,
+        commissionDataError: action.error,
+        commissionDataLoaded: false,
+      };
     default:
       return state;
   }
