@@ -65,7 +65,9 @@ func (h *DealHandler) AddBrokerParticipation(c *gin.Context) {
 // PUT /deals/:id/broker-participations. Used by admin/gestor UI to adjust
 // the commission distribution (captador / visitador / fechamento) — issue
 // #420. Sum of percentages must be 100% (±0.01); validated server-side.
+// Commission (optional) updates the deal-level commission percentage.
 type SetBrokerParticipationsRequest struct {
+	Commission     *float64                     `json:"commission,omitempty"`
 	Participations []SetBrokerParticipationItem `json:"participations" binding:"required,min=1,dive"`
 }
 
@@ -132,7 +134,7 @@ func (h *DealHandler) SetBrokerParticipations(c *gin.Context) {
 		})
 	}
 
-	d, err := h.service.SetBrokerParticipations(c.Request.Context(), tenantID, id, scopeBrokerID, actorID, actorEmail, domainBPs)
+	d, err := h.service.SetBrokerParticipations(c.Request.Context(), tenantID, id, scopeBrokerID, actorID, actorEmail, req.Commission, domainBPs)
 	if err != nil {
 		switch {
 		case errors.Is(err, service.ErrInvalidSplitSum):
