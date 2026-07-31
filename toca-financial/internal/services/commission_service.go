@@ -107,8 +107,11 @@ func (s *CommissionService) CreateWithRole(ctx context.Context, dealID, brokerID
 	return c, nil
 }
 
-func (s *CommissionService) CreateWithRoleFromEvent(ctx context.Context, sourceEventID, dealID, brokerID, contractID, role string, percentage, amount float64, tenantID string) (*commission.Commission, error) {
+func (s *CommissionService) CreateWithRoleFromEvent(ctx context.Context, sourceEventID, dealID, brokerID, contractID, role string, percentage, amount float64, tenantID, ownerID, customerID, propertyID string) (*commission.Commission, error) {
 	c := commission.NewWithRole(dealID, brokerID, contractID, role, percentage, amount, tenantID)
+	c.OwnerID = ownerID
+	c.CustomerID = customerID
+	c.PropertyID = propertyID
 	c.SourceEventID = strings.TrimSpace(sourceEventID)
 	if err := s.repo.Create(ctx, c); err != nil {
 		if errors.Is(err, commission.ErrCommissionAlreadyExists) && c.SourceEventID != "" {
@@ -133,6 +136,9 @@ func (s *CommissionService) CreateWithRoleFromEvent(ctx context.Context, sourceE
 			"role":           role,
 			"percentage":     percentage,
 			"amount":         amount,
+			"owner_id":       ownerID,
+			"customer_id":    customerID,
+			"property_id":    propertyID,
 			"source_event_id": c.SourceEventID,
 		},
 	})
