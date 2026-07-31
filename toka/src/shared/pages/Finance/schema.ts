@@ -36,6 +36,10 @@ export const LancamentoSchema = z.object({
   lancamentoTipo: z.enum(["recebimento", "comissao"]),
   lancamentoOrigem: z.enum(["venda", "locacao"]),
   selectedContractId: z.string(),
+  /** ID do corretor/parceiro selecionado como beneficiário (comissão avulsa) */
+  selectedBeneficiaryId: z.string().optional(),
+  /** Nome do corretor/parceiro selecionado como beneficiário (comissão avulsa) */
+  selectedBeneficiaryName: z.string().optional(),
   baseValue: z.number(),
   commissionPercent: z.number(),
   distributeCommission: z.boolean(),
@@ -62,6 +66,8 @@ export const initialLancamentoDraft = (defaultCommissionPercent: number): Lancam
   lancamentoTipo: "recebimento",
   lancamentoOrigem: "venda",
   selectedContractId: "",
+  selectedBeneficiaryId: "",
+  selectedBeneficiaryName: "",
   baseValue: 0,
   commissionPercent: defaultCommissionPercent,
   distributeCommission: true,
