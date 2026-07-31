@@ -375,15 +375,34 @@ func (c *EventConsumer) Start(ctx context.Context) error {
 	// proposal.responded -> Notify operators
 	err = c.eventBus.SubscribeWithQueue("comm_proposal_responded", "proposal.responded", func(ctx context.Context, evt events.Event) error {
 		var payload struct {
-			DealID            string `json:"deal_id"`
-			TenantID          string `json:"tenant_id"`
-			ProposalID        string `json:"proposal_id"`
-			Action            string `json:"action"`
-			CustomerAccountID string `json:"customer_account_id"`
+			DealID            string   `json:"deal_id"`
+			TenantID          string   `json:"tenant_id"`
+			ProposalID        string   `json:"proposal_id"`
+			Action            string   `json:"action"`
+			CustomerAccountID string   `json:"customer_account_id"`
+			DealValue         *float64 `json:"deal_value,omitempty"`
 		}
 		b, _ := json.Marshal(evt.Payload())
 		if err := json.Unmarshal(b, &payload); err != nil {
 			return err
+		}
+
+		// Mensagem de notificação enriquecida com o valor do deal quando
+		// disponível — ajuda operadores a contextualizar rapidamente.
+		actionLabel := payload.Action
+		switch payload.Action {
+		case "accepted":
+			actionLabel = "aceitou a proposta"
+		case "rejected":
+			actionLabel = "rejeitou a proposta"
+		case "counter_offer":
+			actionLabel = "enviou contraproposta"
+		case "counter_offer_accepted":
+			actionLabel = "contraproposta aceita"
+		}
+		notifBody := fmt.Sprintf("Cliente %s", actionLabel)
+		if payload.DealValue != nil && *payload.DealValue > 0 {
+			notifBody = fmt.Sprintf("Cliente %s (valor do negócio: R$ %.2f)", actionLabel, *payload.DealValue)
 		}
 
 		channels, _ := c.msgService.repo.ListChannels(ctx, payload.TenantID, "", payload.DealID)
@@ -408,7 +427,7 @@ func (c *EventConsumer) Start(ctx context.Context) error {
 		for _, userID := range recipients {
 			data := map[string]interface{}{"tenant_id": payload.TenantID, "deal_id": payload.DealID, "proposal_id": payload.ProposalID}
 			dedupID := events.DeriveNotificationID(evt.EventID(), userID, "proposal_responded")
-			_, _ = c.inAppService.CreateIdempotent(ctx, dedupID, payload.TenantID, userID, notification.InAppTypeSystem, notification.PriorityImportant, "Resposta de Proposta", fmt.Sprintf("Cliente respondeu: %s", payload.Action), fmt.Sprintf("/esteira/deals/%s", payload.DealID), data)
+			_, _ = c.inAppService.CreateIdempotent(ctx, dedupID, payload.TenantID, userID, notification.InAppTypeSystem, notification.PriorityImportant, "Resposta de Proposta", notifBody, fmt.Sprintf("/esteira/deals/%s", payload.DealID), data)
 		}
 		if c.msgService != nil && c.msgService.Hub() != nil && len(recipients) > 0 {
 			c.msgService.Hub().BroadcastEvent(payload.TenantID, recipients, "proposal_update", payload)
