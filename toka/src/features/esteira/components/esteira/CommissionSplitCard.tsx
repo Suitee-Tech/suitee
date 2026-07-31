@@ -1,29 +1,32 @@
+"use client";
+
+/**
+ * CommissionSplitCard + CommissionSplitEditor
+ *
+ * Card de superfície exibido na aba "Proposta" da Esteira Digital (apenas SALE).
+ * Permite ao admin/gestor editar a distribuição de comissão entre corretores
+ * (captador, co-captador, visitador, atendente, fechamento, imobiliária) e
+ * ajustar o percentual / valor total da comissão.
+ */
+
 import { useEffect, useMemo, useState } from "react";
-import { Award, Coins, Lock, Pencil, AlertCircle, Loader2 } from "lucide-react";
-import { clsx } from "clsx";
+import { Percent, Users } from "lucide-react";
 import { toast } from "sonner";
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../../../../shared/ui/dialog";
+
 import { Button } from "../../../../shared/ui/button";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "../../../../shared/ui/dialog";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../../../../shared/ui/select";
+import { MoneyInput } from "../../../../shared/ui/money-input";
 import { PercentInput } from "../../../../shared/ui/percent-input";
-import { formatCurrencyBRL0 } from "../../../../shared/utils/format";
-import { dealService, type BrokerParticipation, type DealDTO } from "../../../../shared/services/deal.service";
+import { ConfirmDialog } from "../../../../shared/components/ConfirmDialog";
 import { brokerService, type BrokerDTO } from "../../../../shared/services/broker.service";
-import { usePermissionsContext } from "../../../../lib/permissions/PermissionsContext";
+import { dealService, type BrokerParticipation, type BrokerParticipationRole, type DealDTO } from "../../../../shared/services/deal.service";
+import { useCan } from "../../../../shared/permissions/usePermission";
+import { formatCurrencyBRL0 } from "../../../../shared/utils/format";
 
-// CommissionSplitCard — surfaces the broker_participations split alongside
-// the deal value so admin/gestor can see "quem ganha quanto" antes da
-// assinatura. Issue #420 — preenche o gap da J02 onde a UI não mostrava a
-// distribuição e o usuário descobria os repasses apenas depois do contrato
-// gerado.
-//
-// Lock: o backend congela a edição (HTTP 409) quando o deal já é CONVERTED
-// ou CANCELLED. O frontend replica essa regra via prop `locked` derivada
-// de `deal.status` no parent (ProposalTab). Mostrar o badge antes de
-// tentar gravar evita um round-trip inútil ao backend.
+// ── Labels & defaults ──────────────────────────────────────────────
 
-type Role = BrokerParticipation["role"];
-
-const ROLE_LABEL: Record<Role, string> = {
+const ROLE_LABEL: Record<BrokerParticipationRole, string> = {
   captador: "Captador",
   co_captador: "Co-captador",
   visitador: "Visitador",
@@ -32,11 +35,16 @@ const ROLE_LABEL: Record<Role, string> = {
   imobiliaria: "Imobiliária",
 };
 
-// Default split aplicado quando o admin abre o modal e o deal ainda não
-// tem participações registradas. Mantém o mesmo conjunto do backend
-// (`commission.DefaultPercentages`) para que a UI e o engine financeiro
-// fechem em 100% sem retrabalho manual. Issue #414/#420.
-const DEFAULT_PERCENTAGES: Record<Role, number> = {
+const ROLE_ORDER: BrokerParticipationRole[] = [
+  "captador",
+  "co_captador",
+  "visitador",
+  "atendente",
+  "fechamento",
+  "imobiliaria",
+];
+
+const DEFAULT_PERCENTAGES: Record<BrokerParticipationRole, number> = {
   captador: 30,
   co_captador: 0,
   visitador: 20,
@@ -45,303 +53,453 @@ const DEFAULT_PERCENTAGES: Record<Role, number> = {
   imobiliaria: 0,
 };
 
-const ROLE_ORDER: Role[] = ["captador", "co_captador", "visitador", "atendente", "fechamento", "imobiliaria"];
+const COMMISSION_DEFAULT = 6; // 6% — fallback quando deal não define
+
+// ── Props ───────────────────────────────────────────────────────────
 
 interface CommissionSplitCardProps {
   deal: DealDTO;
-  /** Backend trava em CONVERTED/CANCELLED — derive locally e passe true. */
-  locked: boolean;
-  /** Chamado após save bem-sucedido para o pai refetchar o deal. */
+  dealValue: number; // deal.value — base de cálculo da comissão
+  locked?: boolean; // deal CONVERTED ou CANCELLED
   onUpdated?: () => void;
 }
 
-export function CommissionSplitCard({ deal, locked, onUpdated }: CommissionSplitCardProps) {
-  const { can } = usePermissionsContext();
-  const canEdit = can("deals:write");
+// ── Card ────────────────────────────────────────────────────────────
 
-  const dealValue = deal.value || 0;
-  const commissionPct = deal.commission || 0;
-  const commissionAmount = (dealValue * commissionPct) / 100;
-  const participations = deal.broker_participations || [];
+export function CommissionSplitCard({ deal, dealValue, locked, onUpdated }: CommissionSplitCardProps) {
+  const can = useCan();
+  const canEdit = can("deals:write") && !locked;
 
-  const [brokersById, setBrokersById] = useState<Record<string, BrokerDTO>>({});
+  const participations = useMemo(
+    () => deal.broker_participations ?? [],
+    [deal.broker_participations],
+  );
+
+  const commissionPct = deal.commission ?? COMMISSION_DEFAULT;
+  const totalCommission = dealValue * (commissionPct / 100);
+
+  // Cache de nomes dos brokers para exibição
+  const [brokerNames, setBrokerNames] = useState<Record<string, string>>({});
+  useEffect(() => {
+    const ids = new Set(participations.map((p) => p.broker_id).filter(Boolean));
+    const missing = [...ids].filter((id) => !brokerNames[id]);
+    if (missing.length === 0) return;
+    Promise.all(missing.map((id) => brokerService.getById(id).catch(() => null))).then(
+      (results) => {
+        const map: Record<string, string> = {};
+        for (const r of results) {
+          if (r?.data?.data) {
+            const b = r.data.data as BrokerDTO;
+            map[b.id] = b.name;
+          }
+        }
+        setBrokerNames((prev) => ({ ...prev, ...map }));
+      },
+    );
+  }, [participations]);
+
   const [editing, setEditing] = useState(false);
 
-  // Resolve broker names for every broker_id appearing nas participations.
-  // Mesma pattern do ContractTab — pequeno o suficiente pra não justificar
-  // um hook compartilhado, mas if a third caller appear esse fetch vira
-  // useBrokerLookup(brokerIds).
-  useEffect(() => {
-    const ids = Array.from(new Set(participations.map((p) => p.broker_id).filter(Boolean)));
-    const missing = ids.filter((id) => !brokersById[id]);
-    if (missing.length === 0) return;
-    let cancelled = false;
-    Promise.all(
-      missing.map((id) =>
-        brokerService
-          .getById(id)
-          .then((res) => ({ id, data: res?.data?.data }))
-          .catch(() => null),
-      ),
-    ).then((results) => {
-      if (cancelled) return;
-      const next = { ...brokersById };
-      let changed = false;
-      for (const r of results) {
-        if (!r?.data) continue;
-        next[r.id] = r.data;
-        changed = true;
-      }
-      if (changed) setBrokersById(next);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [participations, brokersById]);
-
-  const totalPct = useMemo(
-    () => participations.reduce((sum, p) => sum + (p.percentage ?? 0), 0),
-    [participations],
-  );
-  const sumMatches100 = Math.abs(totalPct - 100) < 0.01;
-
   return (
-    <section className="bg-card rounded-2xl border border-border shadow-sm overflow-hidden">
-      <header className="px-5 py-3 border-b border-border flex items-center justify-between gap-3">
-        <div className="flex items-center gap-2.5 min-w-0">
-          <Coins className="w-4 h-4 text-primary" aria-hidden="true" />
-          <h3 className="text-label font-bold text-foreground uppercase tracking-wide truncate">
-            Distribuição de Comissão
-          </h3>
+    <div className="rounded-xl border border-border bg-card overflow-hidden">
+      {/* Cabeçalho */}
+      <div className="px-4 py-3 flex items-center justify-between gap-2 border-b border-border">
+        <div className="flex items-center gap-2 min-w-0">
+          <Users className="w-4 h-4 text-muted-foreground shrink-0" />
+          <h4 className="text-caption font-bold text-foreground">Comissão</h4>
           {locked && (
-            <span className="inline-flex items-center gap-1 text-micro font-semibold uppercase tracking-wide px-2 py-0.5 rounded bg-muted text-muted-foreground border border-border">
-              <Lock className="w-3 h-3" /> Travado
+            <span className="inline-flex items-center gap-1 text-[10px] font-bold px-1.5 py-0.5 rounded bg-muted text-muted-foreground">
+              Travado
             </span>
           )}
         </div>
-        {canEdit && !locked && (
-          <Button size="sm" variant="outline" className="h-8 gap-1.5" onClick={() => setEditing(true)}>
-            <Pencil className="w-3.5 h-3.5" />
+        {canEdit && (
+          <Button size="sm" variant="outline" onClick={() => setEditing(true)}>
             Editar
           </Button>
         )}
-      </header>
+      </div>
 
-      <div className="p-5 space-y-4">
-        {/* Total commission summary — cabeçalho em currency para situar o usuário */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
-          <div className="px-4 py-3 rounded-xl bg-muted">
-            <div className="text-micro font-bold text-muted-foreground uppercase tracking-wide">Valor do Negócio</div>
-            <div className="text-lg font-bold text-foreground tabular-nums">{formatCurrencyBRL0(dealValue)}</div>
-          </div>
-          <div className="px-4 py-3 rounded-xl bg-muted">
-            <div className="text-micro font-bold text-muted-foreground uppercase tracking-wide">
-              Comissão Total ({commissionPct.toFixed(1)}%)
-            </div>
-            <div className="text-lg font-bold text-foreground tabular-nums">{formatCurrencyBRL0(commissionAmount)}</div>
-          </div>
+      {/* Resumo */}
+      <div className="px-4 py-3 space-y-2">
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-micro text-muted-foreground">Valor do negócio</span>
+          <span className="text-caption font-semibold text-foreground tabular-nums">
+            {formatCurrencyBRL0(dealValue)}
+          </span>
         </div>
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-micro text-muted-foreground">Comissão total ({commissionPct}%)</span>
+          <span className="text-caption font-semibold text-foreground tabular-nums">
+            {formatCurrencyBRL0(totalCommission)}
+          </span>
+        </div>
+      </div>
 
-        {/* Per-broker split — empty state quando não há participations */}
-        {participations.length === 0 ? (
-          <div className="px-4 py-6 rounded-xl border border-dashed border-border text-center text-sm text-muted-foreground">
-            Nenhuma participação registrada. Atribua captador, visitador e/ou fechamento para repartir a comissão.
-          </div>
-        ) : (
-          <div className="rounded-xl border border-border bg-muted/40 overflow-hidden">
+      {/* Tabela de splits */}
+      {participations.length > 0 && (
+        <div className="border-t border-border">
+          <div className="divide-y divide-border">
             {participations.map((p) => {
-              const brokerName = brokersById[p.broker_id]?.name || p.broker_id;
-              const pct = p.percentage ?? 0;
-              const amount = (commissionAmount * pct) / 100;
+              const name = brokerNames[p.broker_id] || p.broker_id;
+              const sharePct = p.percentage ?? 0;
+              const shareAmount = totalCommission * (sharePct / 100);
               return (
                 <div
                   key={`${p.broker_id}-${p.role}`}
-                  className="flex items-center justify-between gap-3 px-4 py-3 bg-card border-b border-border last:border-b-0"
+                  className="px-4 py-2 flex items-center justify-between gap-2"
                 >
-                  <div className="min-w-0 flex items-center gap-2">
-                    <Award className="w-4 h-4 text-primary shrink-0" aria-hidden="true" />
-                    <div className="min-w-0">
-                      <div className="text-sm font-semibold text-foreground truncate">{brokerName}</div>
-                      <div className="text-micro text-muted-foreground uppercase tracking-wide">{ROLE_LABEL[p.role]}</div>
-                    </div>
+                  <div className="min-w-0">
+                    <p className="text-caption font-medium text-foreground truncate">{name}</p>
+                    <p className="text-micro text-muted-foreground">{ROLE_LABEL[p.role as BrokerParticipationRole] ?? p.role}</p>
                   </div>
                   <div className="text-right shrink-0">
-                    <div className="text-sm font-bold text-foreground tabular-nums">{pct.toFixed(1)}%</div>
-                    <div className="text-caption text-muted-foreground tabular-nums">{formatCurrencyBRL0(amount)}</div>
+                    <p className="text-caption font-semibold text-foreground tabular-nums">
+                      {formatCurrencyBRL0(shareAmount)}
+                    </p>
+                    <p className="text-micro text-muted-foreground tabular-nums">
+                      {sharePct.toFixed(1)}%
+                    </p>
                   </div>
                 </div>
               );
             })}
-            <div
-              className={clsx(
-                "flex items-center justify-between gap-3 px-4 py-3 border-t-2",
-                sumMatches100
-                  ? "bg-status-ok-soft border-status-ok/20 text-status-ok"
-                  : "bg-status-warning-soft border-status-warning/20 text-status-warning",
-              )}
-            >
-              <span className="text-caption font-bold uppercase tracking-wide inline-flex items-center gap-1.5">
-                {sumMatches100 ? "Soma OK" : <><AlertCircle className="w-3.5 h-3.5" /> Soma divergente</>}
-              </span>
-              <span className="text-sm font-bold tabular-nums">{totalPct.toFixed(1)}%</span>
-            </div>
           </div>
-        )}
-      </div>
+        </div>
+      )}
 
-      {/* Edit dialog — montagem condicional para não pagar custo até o user clicar */}
+      {/* Modal de edição */}
       {editing && (
         <CommissionSplitEditor
           deal={deal}
-          brokersById={brokersById}
-          onClose={() => setEditing(false)}
+          dealValue={dealValue}
+          commissionPct={commissionPct}
+          existingParticipations={participations}
+          open={editing}
+          onOpenChange={setEditing}
           onSaved={() => {
             setEditing(false);
             onUpdated?.();
           }}
         />
       )}
-    </section>
+    </div>
   );
 }
 
-interface CommissionSplitEditorProps {
+// ── Editor Modal ────────────────────────────────────────────────────
+
+interface EditorProps {
   deal: DealDTO;
-  brokersById: Record<string, BrokerDTO>;
-  onClose: () => void;
+  dealValue: number;
+  commissionPct: number;
+  existingParticipations: BrokerParticipation[];
+  open: boolean;
+  onOpenChange: (v: boolean) => void;
   onSaved: () => void;
 }
 
-// CommissionSplitEditor — modal restrito a admin/gestor (gate via prop
-// canEdit no parent). Permite editar percentage de cada participation
-// existente. Adicionar/remover broker fica para uma evolução posterior;
-// hoje o gap principal é o ajuste percentual (issue #420 AC #2).
-function CommissionSplitEditor({ deal, brokersById, onClose, onSaved }: CommissionSplitEditorProps) {
-  const initialRows: BrokerParticipation[] = useMemo(() => {
-    const existing = deal.broker_participations || [];
-    if (existing.length > 0) return existing.map((p) => ({ ...p }));
-    // Seed com os defaults do backend só quando o deal não tem nada — UX
-    // mais didática que mostrar uma tela vazia para o admin preencher do
-    // zero. As linhas só ganham broker_id quando o admin associar um
-    // corretor (fora de escopo desta primeira rodada).
-    return ROLE_ORDER.map((role) => ({
-      broker_id: "",
-      role,
-      percentage: DEFAULT_PERCENTAGES[role],
-    }));
-  }, [deal.broker_participations]);
+interface EditorRow {
+  role: BrokerParticipationRole;
+  brokerId: string;
+  percentage: number;
+}
 
-  const [rows, setRows] = useState<BrokerParticipation[]>(initialRows);
+function CommissionSplitEditor({
+  deal,
+  dealValue,
+  commissionPct: initialCommissionPct,
+  existingParticipations,
+  open,
+  onOpenChange,
+  onSaved,
+}: EditorProps) {
+  // ── Estado ──
+  const [commissionPct, setCommissionPct] = useState(initialCommissionPct);
+  const [commissionAmount, setCommissionAmount] = useState(dealValue * (initialCommissionPct / 100));
+  const [rows, setRows] = useState<EditorRow[]>([]);
+  const [brokers, setBrokers] = useState<BrokerDTO[]>([]);
   const [saving, setSaving] = useState(false);
+  const [confirmOpen, setConfirmOpen] = useState(false);
 
-  const totalPct = rows.reduce((sum, r) => sum + (r.percentage ?? 0), 0);
-  const sumMatches100 = Math.abs(totalPct - 100) < 0.01;
-  const hasInvalidRow = rows.some((r) => !r.broker_id);
-  const canSave = sumMatches100 && !hasInvalidRow && !saving;
+  // ── Inicialização ──
+  useEffect(() => {
+    if (!open) return;
+    // Carrega lista de brokers
+    brokerService.getAll().then((res) => {
+      const list = (res.data?.data ?? []) as BrokerDTO[];
+      setBrokers(list.filter((b) => b.active));
+    }).catch(() => {
+      toast.error("Não foi possível carregar a lista de corretores.");
+    });
 
-  const updatePct = (index: number, num: number | undefined) => {
-    const clamped = Math.max(0, Math.min(100, num ?? 0));
-    setRows((curr) => curr.map((r, i) => (i === index ? { ...r, percentage: clamped } : r)));
+    // Monta linhas a partir das participations existentes ou init defaults
+    const map = new Map<BrokerParticipationRole, BrokerParticipation>();
+    for (const p of existingParticipations) {
+      map.set(p.role as BrokerParticipationRole, p);
+    }
+
+    setRows(
+      ROLE_ORDER.map((role) => {
+        const existing = map.get(role);
+        return {
+          role,
+          brokerId: existing?.broker_id ?? "",
+          percentage: existing?.percentage ?? DEFAULT_PERCENTAGES[role],
+        };
+      }),
+    );
+  }, [open, existingParticipations]);
+
+  // ── Sincronização percentage ↔ amount ──
+
+  const updatePct = (pct: number | undefined) => {
+    const safe = pct ?? 0;
+    setCommissionPct(safe);
+    setCommissionAmount(safe > 0 ? dealValue * (safe / 100) : 0);
   };
 
+  const updateAmount = (amt: number | undefined) => {
+    const safe = amt ?? 0;
+    setCommissionAmount(safe);
+    if (dealValue > 0) {
+      setCommissionPct((safe / dealValue) * 100);
+    } else {
+      setCommissionPct(0);
+    }
+  };
+
+  // ── Manipulação de linhas ──
+  const updateRowPercentage = (idx: number, pct: number) => {
+    setRows((prev) => prev.map((r, i) => (i === idx ? { ...r, percentage: Math.max(0, Math.min(100, pct)) } : r)));
+  };
+
+  const updateRowBroker = (idx: number, brokerId: string) => {
+    setRows((prev) => prev.map((r, i) => (i === idx ? { ...r, brokerId } : r)));
+  };
+
+  // ── Validação ──
+  const sum = rows.reduce((s, r) => s + r.percentage, 0);
+  const sumOk = Math.abs(sum - 100) < 0.02;
+  const hasEmptyBroker = rows.some((r) => r.percentage > 0 && !r.brokerId);
+  const hasAnyChanged =
+    Math.abs(commissionPct - initialCommissionPct) > 0.005 ||
+    rows.some((r, i) => {
+      const orig = existingParticipations.find((p) => p.role === r.role);
+      if (!orig) return r.percentage !== DEFAULT_PERCENTAGES[r.role];
+      return (
+        r.brokerId !== (orig.broker_id ?? "") ||
+        Math.abs(r.percentage - (orig.percentage ?? 0)) > 0.005
+      );
+    });
+
+  const canSave = sumOk && !hasEmptyBroker && hasAnyChanged;
+
+  // ── Save ──
   const handleSave = async () => {
-    if (!canSave) return;
     setSaving(true);
     try {
-      // Backend faz o gate definitivo (sum=100, lock) e devolve typed
-      // errors — aqui apenas mapeamos pro toast usando o status HTTP do
-      // axios error.
-      await dealService.updateBrokerParticipations(deal.id, rows);
-      toast.success("Distribuição atualizada com sucesso.");
+      const participations: BrokerParticipation[] = rows
+        .filter((r) => r.brokerId && r.percentage > 0)
+        .map((r) => ({
+          broker_id: r.brokerId,
+          role: r.role,
+          percentage: r.percentage,
+        }));
+
+      await dealService.updateBrokerParticipations(
+        deal.id,
+        participations,
+        commissionPct !== initialCommissionPct ? commissionPct : undefined,
+      );
+      toast.success("Distribuição de comissão atualizada");
+      setConfirmOpen(false);
       onSaved();
     } catch (err: any) {
-      const status = err?.response?.status;
-      const msg = err?.response?.data?.message || err?.message || "Erro ao salvar distribuição.";
-      if (status === 422) {
-        toast.error(`Soma inválida: ${msg}`);
-      } else if (status === 409) {
-        toast.error("Distribuição congelada — contrato já foi assinado.");
-      } else {
-        toast.error(msg);
-      }
+      const msg = err?.response?.data?.message ?? err?.message ?? "Erro ao salvar";
+      toast.error(msg);
     } finally {
       setSaving(false);
     }
   };
 
+  // ── Totais calculados ──
+  const totalCommissionAmount = dealValue * (commissionPct / 100);
+
+  // ── Render ──
   return (
-    <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="max-w-lg">
-        <DialogHeader>
-          <DialogTitle>Editar distribuição de comissão</DialogTitle>
-        </DialogHeader>
+    <>
+      <Dialog open={open} onOpenChange={(v) => { if (!saving) onOpenChange(v); }}>
+        <DialogContent className="max-w-xl w-full max-h-[90vh] overflow-hidden flex flex-col p-0 gap-0">
+          {/* Header */}
+          <DialogHeader className="px-5 pt-5 pb-2 shrink-0">
+            <DialogTitle className="flex items-center gap-2">
+              <Percent className="w-5 h-5 text-primary" />
+              Editar comissão
+            </DialogTitle>
+            <DialogDescription>
+              Ajuste o percentual total da comissão e a distribuição entre os corretores.
+            </DialogDescription>
+          </DialogHeader>
 
-        <p className="text-sm text-muted-foreground -mt-2">
-          A soma dos percentuais deve fechar em <strong>100%</strong>. Quem recebe e quanto define a comissão de cada
-          corretor no fechamento.
-        </p>
-
-        <div className="space-y-2">
-          {rows.map((row, i) => {
-            const name = brokersById[row.broker_id]?.name || row.broker_id || "—";
-            return (
-              <div
-                key={`${row.role}-${i}`}
-                className="flex items-center gap-3 px-3 py-2 rounded-xl border border-border bg-card"
-              >
-                <div className="min-w-0 flex-1">
-                  <div className="text-micro font-bold text-muted-foreground uppercase tracking-wide">
-                    {ROLE_LABEL[row.role]}
-                  </div>
-                  <div className="text-sm font-semibold text-foreground truncate">{name}</div>
-                </div>
-                <div className="shrink-0 flex items-center gap-1">
+          {/* Body com scroll */}
+          <div className="px-5 py-3 space-y-5 overflow-y-auto flex-1">
+            {/* ── Comissão total: percentage + amount ── */}
+            <section className="rounded-lg border border-border bg-muted/30 p-4 space-y-3">
+              <p className="text-micro font-bold text-muted-foreground uppercase tracking-wide">
+                Comissão total
+              </p>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="space-y-1.5">
+                  <label className="text-caption text-muted-foreground">Percentual (%)</label>
                   <PercentInput
-                    value={row.percentage ?? undefined}
-                    onChange={(v) => updatePct(i, v)}
-                    disabled={!row.broker_id}
-                    className="w-20 px-2 py-1.5 text-sm tabular-nums text-right rounded-lg border border-border bg-background focus:outline-none focus:ring-2 focus:ring-primary disabled:opacity-50"
+                    value={commissionPct}
+                    onChange={updatePct}
+                    className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm tabular-nums focus:outline-none focus:ring-2 focus:ring-primary"
                   />
-                  <span className="text-sm text-muted-foreground">%</span>
+                </div>
+                <div className="space-y-1.5">
+                  <label className="text-caption text-muted-foreground">Valor (R$)</label>
+                  <MoneyInput
+                    value={commissionAmount}
+                    onChange={updateAmount}
+                    fractionDigits={0}
+                    withSymbol={false}
+                    className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm tabular-nums focus:outline-none focus:ring-2 focus:ring-primary"
+                  />
                 </div>
               </div>
-            );
-          })}
-        </div>
+              <p className="text-micro text-muted-foreground">
+                Valor do negócio: <span className="font-semibold text-foreground">{formatCurrencyBRL0(dealValue)}</span>
+                {" "}&middot;{" "}
+                Total: <span className="font-semibold text-foreground">{formatCurrencyBRL0(totalCommissionAmount)}</span>
+              </p>
+            </section>
 
-        <div
-          className={clsx(
-            "flex items-center justify-between px-3 py-2 rounded-xl border",
-            sumMatches100
-              ? "bg-status-ok-soft border-status-ok/20 text-status-ok"
-              : "bg-status-warning-soft border-status-warning/30 text-status-warning",
-          )}
-        >
-          <span className="text-sm font-semibold">
-            {sumMatches100 ? "Soma: 100% ✓" : `Soma atual: ${totalPct.toFixed(1)}%`}
-          </span>
-          <span className="text-caption tabular-nums">
-            Diferença: {(100 - totalPct).toFixed(1)} pp
-          </span>
-        </div>
+            {/* ── Per-role rows ── */}
+            <section>
+              <p className="text-micro font-bold text-muted-foreground uppercase tracking-wide mb-3">
+                Distribuição por função
+              </p>
+              <div className="space-y-2">
+                {rows.map((row, i) => {
+                  const amount = totalCommissionAmount * (row.percentage / 100);
+                  return (
+                    <div
+                      key={row.role}
+                      className="grid grid-cols-1 sm:grid-cols-[1fr_140px_100px] gap-2 items-center rounded-lg border border-border bg-card px-3 py-2"
+                    >
+                      {/* Role + Broker select */}
+                      <div className="min-w-0">
+                        <p className="text-caption font-medium text-foreground truncate">
+                          {ROLE_LABEL[row.role]}
+                        </p>
+                        <Select
+                          value={row.brokerId || "__none__"}
+                          onValueChange={(v) => updateRowBroker(i, v === "__none__" ? "" : v)}
+                          disabled={row.percentage === 0}
+                        >
+                          <SelectTrigger className="mt-1 w-full h-8 text-xs">
+                            <SelectValue placeholder="Selecionar corretor…" />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="__none__" className="text-xs">
+                              Nenhum
+                            </SelectItem>
+                            {brokers.map((b) => (
+                              <SelectItem key={b.id} value={b.id} className="text-xs">
+                                {b.name}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </div>
 
-        {hasInvalidRow && (
-          <p className="text-caption text-status-warning flex items-center gap-1.5">
-            <AlertCircle className="w-3.5 h-3.5" />
-            Pelo menos uma linha está sem corretor — adicione um corretor antes de salvar.
-          </p>
-        )}
+                      {/* Percentage */}
+                      <div className="flex items-center gap-1">
+                        <PercentInput
+                          value={row.percentage}
+                          onChange={(v) => updateRowPercentage(i, v ?? 0)}
+                          className="w-full rounded-lg border border-border bg-background px-2 py-1 text-sm tabular-nums text-right focus:outline-none focus:ring-2 focus:ring-primary"
+                        />
+                      </div>
 
-        <DialogFooter className="gap-2">
-          <Button variant="outline" onClick={onClose} disabled={saving}>
-            Cancelar
-          </Button>
-          <Button onClick={handleSave} disabled={!canSave}>
-            {saving && <Loader2 className="w-4 h-4 animate-spin mr-2" />}
-            Salvar
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+                      {/* Amount (read-only) */}
+                      <div className="text-right text-sm tabular-nums text-muted-foreground">
+                        {formatCurrencyBRL0(amount)}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Sum bar */}
+              <div className="mt-3 flex items-center justify-between">
+                <span className="text-micro text-muted-foreground">Soma dos percentuais</span>
+                <span
+                  className={`text-caption font-bold tabular-nums ${
+                    sumOk ? "text-status-success" : "text-status-destructive"
+                  }`}
+                >
+                  {sum.toFixed(1)}% de 100%
+                </span>
+              </div>
+              {!sumOk && (
+                <p className="text-micro text-status-destructive mt-1">
+                  A soma deve ser exatamente 100%. Ajuste os percentuais.
+                </p>
+              )}
+              {hasEmptyBroker && (
+                <p className="text-micro text-status-destructive mt-0.5">
+                  Corretor é obrigatório para toda função com percentual acima de 0%.
+                </p>
+              )}
+            </section>
+          </div>
+
+          {/* Footer */}
+          <div className="px-5 py-4 border-t border-border flex justify-end gap-2 shrink-0 bg-card">
+            <Button variant="outline" onClick={() => onOpenChange(false)} disabled={saving}>
+              Cancelar
+            </Button>
+            <Button
+              onClick={() => setConfirmOpen(true)}
+              disabled={!canSave || saving}
+              loading={saving}
+            >
+              Salvar
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* Modal de confirmação institucional */}
+      <ConfirmDialog
+        open={confirmOpen}
+        onCancel={() => setConfirmOpen(false)}
+        onConfirm={handleSave}
+        title="Confirmar alterações"
+        description={
+          <div className="text-left space-y-2">
+            <p>Você está prestes a atualizar a distribuição de comissão deste negócio.</p>
+            <ul className="list-disc pl-4 text-sm space-y-0.5">
+              <li>Comissão total: <strong>{commissionPct.toFixed(1)}%</strong> ({formatCurrencyBRL0(totalCommissionAmount)})</li>
+              {rows.filter((r) => r.percentage > 0).map((r) => (
+                <li key={r.role}>
+                  {ROLE_LABEL[r.role]}: <strong>{r.percentage.toFixed(1)}%</strong>
+                  {" "}({formatCurrencyBRL0(totalCommissionAmount * (r.percentage / 100))})
+                </li>
+              ))}
+            </ul>
+            {commissionPct !== initialCommissionPct && (
+              <p className="text-xs text-muted-foreground">
+                O percentual da comissão foi alterado de {initialCommissionPct.toFixed(1)}% para {commissionPct.toFixed(1)}%.
+              </p>
+            )}
+          </div>
+        }
+        confirmLabel="Salvar alterações"
+      />
+    </>
   );
 }
