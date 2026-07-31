@@ -382,6 +382,9 @@ CREATE TABLE IF NOT EXISTS financial.invoices (
 );
 
 CREATE INDEX IF NOT EXISTS idx_financial_invoices_tenant_id ON financial.invoices(tenant_id);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_finance_invoices_source_event_id
+  ON financial.invoices (tenant_id, ((metadata->>'source_event_id')))
+  WHERE deleted_at IS NULL AND (metadata->>'source_event_id') IS NOT NULL;
 
 CREATE TABLE IF NOT EXISTS financial.collections (
   id UUID PRIMARY KEY,

@@ -26,19 +26,22 @@ const (
 	TypeOther Type = "OTHER"
 )
 
+var ErrInvoiceAlreadyExists = errors.New("invoice already exists for this source_event_id")
+
 type Invoice struct {
-	ID          string     `json:"id" bson:"_id"`
-	ReferenceID string     `json:"reference_id" bson:"reference_id"` // DealID or ContractID
-	PayerID     string     `json:"payer_id" bson:"payer_id"`         // PartyID
-	Amount      float64    `json:"amount" bson:"amount"`
-	Currency    string     `json:"currency" bson:"currency"`
-	DueDate     time.Time  `json:"due_date" bson:"due_date"`
-	Status      Status     `json:"status" bson:"status"`
-	Type        Type       `json:"type" bson:"type"`
-	CreatedAt   time.Time  `json:"created_at" bson:"created_at"`
-	UpdatedAt   time.Time  `json:"updated_at" bson:"updated_at"`
-	PaidAt      *time.Time `json:"paid_at,omitempty" bson:"paid_at,omitempty"`
-	TenantID    string     `json:"tenant_id" bson:"tenant_id"`
+	ID            string     `json:"id" bson:"_id"`
+	ReferenceID   string     `json:"reference_id" bson:"reference_id"` // DealID or ContractID
+	PayerID       string     `json:"payer_id" bson:"payer_id"`         // PartyID
+	Amount        float64    `json:"amount" bson:"amount"`
+	Currency      string     `json:"currency" bson:"currency"`
+	DueDate       time.Time  `json:"due_date" bson:"due_date"`
+	Status        Status     `json:"status" bson:"status"`
+	Type          Type       `json:"type" bson:"type"`
+	CreatedAt     time.Time  `json:"created_at" bson:"created_at"`
+	UpdatedAt     time.Time  `json:"updated_at" bson:"updated_at"`
+	PaidAt        *time.Time `json:"paid_at,omitempty" bson:"paid_at,omitempty"`
+	TenantID      string     `json:"tenant_id" bson:"tenant_id"`
+	SourceEventID string     `json:"source_event_id,omitempty"`
 }
 
 func New(referenceID, payerID string, amount float64, dueDate time.Time, invType Type, tenantID string) (*Invoice, error) {

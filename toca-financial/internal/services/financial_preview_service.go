@@ -324,9 +324,12 @@ func (s *FinancialPreviewService) appendSalePreview(out *FinancialPreviewDTO, d 
 }
 
 func (s *FinancialPreviewService) appendCommissionPreview(out *FinancialPreviewDTO, d *clients.DealDTO, rules []commission.Rule) {
-	if d.CommissionPct <= 0 || d.Value <= 0 {
+	if d.Value <= 0 {
 		return
 	}
+	// CommissionPct == 0 ainda gera a estrutura de distribuição com
+	// valores zerados — o operador vê quais papéis estão configurados
+	// e pode ajustar o percentual no painel financeiro.
 	totalCommission := d.Value * (d.CommissionPct / 100)
 	bps := make([]contracts.BrokerParticipation, 0, len(d.BrokerParticipations))
 	for _, bp := range d.BrokerParticipations {

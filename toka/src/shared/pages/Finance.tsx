@@ -105,7 +105,7 @@ export function Finance() {
     (async () => {
       try {
         const [brokerList, rules, settings] = await Promise.all([
-          brokerService.getAll().catch(() => []),
+          brokerService.getAll().then((res: any) => (res.data?.data ?? [])).catch(() => []),
           commissionRulesService.get().catch(() => []),
           tenantFinancialSettingsService.get().catch(() => null),
         ]);
@@ -460,8 +460,8 @@ export function Finance() {
     draftDispatch({
       type: 'SET_CONTRACT',
       contractId: cId,
-      baseValue: contract.value || 0,
-      commissionPercent: contract.commission_pct || 0,
+      baseValue: contract.value || matchingDeal?.value || 0,
+      commissionPercent: contract.commission_pct ?? matchingDeal?.commission ?? 0,
       participants: newParticipants,
     });
 
@@ -524,13 +524,15 @@ export function Finance() {
           if (apiParticipants.length > 0) {
             const totalCommissionCents = preview.total_commission_cents;
             const totalCommissionValue = totalCommissionCents / 100;
-            // Recalcula o commissionPercent com base no baseValue
+            // Recalcula o commissionPercent com base no baseValue.
+            // Quando o preview não tem total (CommissionPct ainda não
+            // configurado no deal), usa o fallback do deal/contract.
             const effectiveBaseValue = contract.value && contract.value > 0
               ? contract.value
               : (matchingDeal as any)?.value || 0;
-            const effectiveCommissionPct = effectiveBaseValue > 0
+            const effectiveCommissionPct = effectiveBaseValue > 0 && totalCommissionCents > 0
               ? (totalCommissionValue / effectiveBaseValue) * 100
-              : contract.commission_pct || 0;
+              : matchingDeal?.commission ?? contract.commission_pct ?? 0;
 
             draftDispatch({
               type: 'SET_COMMISSION_DATA',

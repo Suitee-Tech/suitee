@@ -58,6 +58,23 @@ func (h *BrokerCommissionHandler) Handle(ctx context.Context, in ContractFinanci
 	p := in.Payload
 	commissionAmount := p.Value * (p.CommissionPct / 100)
 
+	// Audit: CommissionPct == 0 is a data-quality issue. The contract was
+	// signed but no commission percentage was defined — this means zero
+	// commission is distributed to brokers. The audit entry surfaces the
+	// gap without blocking the pipeline.
+	if p.CommissionPct == 0 {
+		audit.Record(ctx, audit.Entry{
+			Action:     "commission.zero_pct",
+			EntityType: "Deal",
+			EntityID:   p.DealID,
+			Metadata: map[string]any{
+				"contract_id": p.ContractID,
+				"tenant_id":   p.TenantID,
+				"value":       p.Value,
+			},
+		})
+	}
+
 	if len(p.BrokerParticipations) == 0 {
 		if err := h.emitFallbackLedger(ctx, in.EventID, p.ContractID, p.TenantID, p.CommissionPct, commissionAmount); err != nil {
 			return err
@@ -78,6 +95,32 @@ func (h *BrokerCommissionHandler) Handle(ctx context.Context, in ContractFinanci
 	}
 
 	shares := h.resolveShares(ctx, in, commissionAmount)
+
+	// Audit: resolved percentages must sum to ~100%. Mismatches can occur
+	// when operator sets explicit percentages that don't close or when
+	// a tenant has incomplete override rules. The audit entry allows ops
+	// to identify and backfill the discrepancy without blocking the
+	// contract.signed pipeline.
+	var auditSumPct float64
+	for _, sh := range shares {
+		auditSumPct += sh.Percentage
+	}
+	if len(shares) > 0 && (auditSumPct < 100-0.02 || auditSumPct > 100+0.02) {
+		audit.Record(ctx, audit.Entry{
+			Action:     "commission.split_mismatch",
+			EntityType: "Deal",
+			EntityID:   p.DealID,
+			Metadata: map[string]any{
+				"contract_id":       p.ContractID,
+				"tenant_id":         p.TenantID,
+				"sum_pct":           auditSumPct,
+				"commission_pct":    p.CommissionPct,
+				"commission_amount": commissionAmount,
+				"unallocated":       commissionAmount * (1 - auditSumPct/100),
+			},
+		})
+	}
+
 	if err := h.emitLedgerForShares(ctx, in.EventID, p.ContractID, p.TenantID, shares); err != nil {
 		return err
 	}

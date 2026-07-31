@@ -28,6 +28,9 @@ func (m *mockInvoiceRepo) Create(ctx context.Context, inv *invoice.Invoice) erro
 func (m *mockInvoiceRepo) GetByID(ctx context.Context, id string) (*invoice.Invoice, error) {
 	return m.inv, m.getErr
 }
+func (m *mockInvoiceRepo) GetBySourceEventID(ctx context.Context, tenantID, sourceEventID string) (*invoice.Invoice, error) {
+	return m.inv, m.getErr
+}
 func (m *mockInvoiceRepo) GetByReferenceID(ctx context.Context, refID string) ([]*invoice.Invoice, error) {
 	return m.invoices, m.getErr
 }

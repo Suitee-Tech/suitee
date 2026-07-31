@@ -119,6 +119,16 @@ func parseContractSignedEvent(event events.Event) (ContractFinancialsInput, erro
 
 	dealType := getString(payloadMap, "type")
 
+	// CommissionPct == 0 means the deal has no commission configured.
+	// This is a silent data-quality issue — subsequent commission steps
+	// produce zero-amount transactions and entities. The warning surfaces
+	// it in logs so operators can identify deals with missing commission
+	// configuration from the admin dashboard.
+	if commissionPct == 0 {
+		log.Printf("[WARN] commission_pct is 0 for contract_signed event (deal=%s, contract=%s): no commission will be calculated",
+			getString(payloadMap, "deal_id"), getString(payloadMap, "contract_id"))
+	}
+
 	startDate, err := parseEventTime(payloadMap, "start_date")
 	if err != nil {
 		startDate = time.Now()
@@ -262,13 +272,23 @@ type brokerCommissionShare struct {
 // overrides) is consulted before the fallback to
 // commission.DefaultPercentages — commission.PercentageFor encapsulates
 // the override → default → 0 chain.
+//
+// Sum validation (issue #420): the resolved percentages must total
+// 100% (±0.02 tolerance for floating-point rounding). If they don't,
+// a log warning is emitted and audit is recorded so operators can
+// identify the affected commission distribution from the admin dashboard.
+// The function still returns the resolved shares — callers (ledger
+// writes, Commission entities) can still commit them, but the audit
+// record surfaces the discrepancy for ops to correct manually.
 func resolveBrokerCommissionShares(bps []contracts.BrokerParticipation, totalCommission float64, rules []commission.Rule) []brokerCommissionShare {
 	out := make([]brokerCommissionShare, 0, len(bps))
+	var sumPct float64
 	for _, bp := range bps {
 		pct := bp.Percentage
 		if pct == 0 {
 			pct = commission.PercentageFor(rules, commission.Role(strings.ToLower(strings.TrimSpace(bp.Role))))
 		}
+		sumPct += pct
 		out = append(out, brokerCommissionShare{
 			BrokerID:   bp.BrokerID,
 			Role:       bp.Role,
@@ -276,6 +296,12 @@ func resolveBrokerCommissionShares(bps []contracts.BrokerParticipation, totalCom
 			Amount:     totalCommission * (pct / 100),
 		})
 	}
+
+	if len(out) > 0 && (sumPct < 100-0.02 || sumPct > 100+0.02) {
+		log.Printf("[WARN] broker commission shares do not sum to 100%%: got %.2f%% across %d participations. Unallocated commission: %.2f",
+			sumPct, len(out), totalCommission*(1-sumPct/100))
+	}
+
 	return out
 }
 
