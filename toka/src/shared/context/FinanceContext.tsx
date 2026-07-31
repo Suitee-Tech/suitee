@@ -389,6 +389,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
           admin_fee: t.adminFee !== undefined ? coerceMoneyBR((t as any).adminFee) : undefined,
           maintenance_deductions: t.maintenanceDeductions !== undefined ? coerceMoneyBR((t as any).maintenanceDeductions) : undefined,
           utility_deductions: t.utilityDeductions !== undefined ? coerceMoneyBR((t as any).utilityDeductions) : undefined,
+          source_event_id: t.sourceEventID,
         };
         const response = await transactionService.create(dto);
         if (!isCurrent()) return;

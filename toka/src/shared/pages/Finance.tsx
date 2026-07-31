@@ -1562,6 +1562,13 @@ export function Finance() {
                           const mainId = typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `tx-${Date.now()}`;
                           createdIds.push(mainId);
 
+                          // sourceEventID único compartilhado entre Transaction e Commission.
+                          // Permite rastreabilidade cross-entity e distingue transações
+                          // manuais (UUID randômico) das event-driven (prefixo contract.signed:).
+                          const sourceEventID = typeof crypto !== 'undefined' && crypto.randomUUID
+                            ? `manual:${crypto.randomUUID()}`
+                            : `manual:${Date.now()}`;
+
                           // Comissão avulsa standalone: o valor da transação é o valor
                           // calculado da comissão (totalCommissionValue), NÃO o baseValue
                           // (que é apenas a base de cálculo). Isso garante independência
@@ -1577,17 +1584,21 @@ export function Finance() {
                               : `${lancamentoTipo === 'recebimento' ? 'Recebimento' : 'Comissionamento'} - ${lancamentoOrigem === 'venda' ? 'Venda' : 'Locacao'}`,
                             value: effectiveValue,
                             date: new Date().toISOString().split('T')[0],
-                            status: 'Pendente'
+                            status: 'Pendente',
+                            sourceEventID,
                           });
 
                           // Persiste Commission no backend para comissão avulsa standalone.
                           // Best-effort: falha aqui não desfaz o Transaction acima.
+                          // Reutiliza o mesmo sourceEventID da transação para
+                          // rastreabilidade cross-entity e idempotência.
                           if (lancamentoTipo === 'comissao' && selectedBeneficiaryId) {
                             try {
                               await commissionService.create({
                                 deal_id: selectedContractId,
                                 broker_id: selectedBeneficiaryId,
                                 amount: totalCommissionValue,
+                                source_event_id: sourceEventID,
                               });
                             } catch (err) {
                               console.warn('standalone commission persist failed', err);
@@ -1617,7 +1628,8 @@ export function Finance() {
                                 description: `Repasse - ${p.role} (${p.name || 'sem broker'})`,
                                 value: -pValue,
                                 date: new Date().toISOString().split('T')[0],
-                                status: 'Pendente'
+                                status: 'Pendente',
+                                sourceEventID,
                               });
                               // Persiste Commission lado-a-lado quando o role é conhecido e
                               // tem broker_id selecionado. Best-effort: falha aqui não desfaz
