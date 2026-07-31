@@ -123,6 +123,7 @@ export type DraftAction =
     commissionPercent?: number;
     participants?: Participant[];
   }
+  | { type: "SET_BENEFICIARY"; beneficiaryId: string; beneficiaryName: string }
   | { type: "SET_BASE_VALUE"; value: number }
   | { type: "SET_COMMISSION_PERCENT"; value: number }
   | { type: "ADD_PARTICIPANT"; participant: Participant }
@@ -157,6 +158,8 @@ export function lancamentoDraftReducer(
         return {
           ...state,
           selectedContractId: "",
+          selectedBeneficiaryId: "",
+          selectedBeneficiaryName: "",
           baseValue: 0,
           participants: [],
         };
@@ -164,6 +167,8 @@ export function lancamentoDraftReducer(
       return {
         ...state,
         selectedContractId: action.contractId,
+        selectedBeneficiaryId: "",
+        selectedBeneficiaryName: "",
         baseValue: action.baseValue ?? state.baseValue,
         commissionPercent:
           action.commissionPercent ?? state.commissionPercent,
@@ -172,6 +177,12 @@ export function lancamentoDraftReducer(
     }
     case "SET_BASE_VALUE":
       return { ...state, baseValue: action.value };
+    case "SET_BENEFICIARY":
+      return {
+        ...state,
+        selectedBeneficiaryId: action.beneficiaryId,
+        selectedBeneficiaryName: action.beneficiaryName,
+      };
     case "SET_COMMISSION_PERCENT":
       return { ...state, commissionPercent: action.value };
     case "ADD_PARTICIPANT":

@@ -242,6 +242,8 @@ export function Finance() {
   const lancamentoTipo = draft.lancamentoTipo;
   const lancamentoOrigem = draft.lancamentoOrigem;
   const selectedContractId = draft.selectedContractId;
+  const selectedBeneficiaryId = draft.selectedBeneficiaryId || '';
+  const selectedBeneficiaryName = draft.selectedBeneficiaryName || '';
   const baseValue = draft.baseValue;
   const commissionPercent = draft.commissionPercent;
   const distributeCommission = draft.distributeCommission;
@@ -321,12 +323,12 @@ export function Finance() {
 
   // Save draft on changes (debounced)
   useEffect(() => {
-    const hasData = selectedContractId || baseValue > 0 || participants.length > 0;
+    const hasData = selectedContractId || baseValue > 0 || participants.length > 0 || selectedBeneficiaryId;
     if (hasData) {
       const t = setTimeout(saveDraft, 500);
       return () => clearTimeout(t);
     }
-  }, [saveDraft, selectedContractId, baseValue, participants]);
+  }, [saveDraft, selectedContractId, baseValue, participants, selectedBeneficiaryId]);
 
   // Restore draft on mount
   useEffect(() => {
@@ -353,7 +355,8 @@ export function Finance() {
     const hasData =
       payload.selectedContractId ||
       payload.baseValue > 0 ||
-      payload.participants.length > 0;
+      payload.participants.length > 0 ||
+      payload.selectedBeneficiaryId;
     if (!hasData) return;
     isRestoringRef.current = true;
     draftDispatch({ type: 'RESTORE', draft: payload });
@@ -387,6 +390,23 @@ export function Finance() {
     const errors: Record<string, string> = {};
     if (!selectedContractId) errors.contractId = 'Selecione um contrato';
     if (!baseValue || baseValue <= 0) errors.baseValue = 'Informe um valor maior que zero';
+
+    // Validações específicas para comissão avulsa (lancamentoTipo === 'comissao')
+    if (lancamentoTipo === 'comissao') {
+      // Contrato de origem deve ser compatível com a origem selecionada (venda/locação)
+      if (selectedContractId) {
+        const contract = contracts.find(c => c.id === selectedContractId);
+        const deal = deals.find(d => d.id === selectedContractId);
+        const effectiveType = contract?.type || deal?.type?.toLowerCase();
+        if (effectiveType && effectiveType !== lancamentoOrigem) {
+          errors.contractId = `Este contrato é de ${effectiveType === 'venda' ? 'venda' : 'locação'}, mas a origem selecionada é ${lancamentoOrigem === 'venda' ? 'venda' : 'locação'}. Altere a origem ou selecione outro contrato.`;
+        }
+      }
+      if (!selectedBeneficiaryId) errors.beneficiary = 'Selecione o corretor/parceiro beneficiário';
+      if (commissionPercent <= 0 && selectedBeneficiaryId) errors.commissionPercent = 'Informe um percentual de comissão maior que zero';
+      if (commissionDataError) errors.commissionData = 'Dados de comissionamento não foram carregados corretamente';
+    }
+
     if (lancamentoTipo === 'recebimento' && distributeCommission) {
       if (participants.length === 0) {
         errors.distribution = 'Adicione pelo menos um participante para distribuir comissionamento';
@@ -436,7 +456,7 @@ export function Finance() {
     const pickPct = (role: string): number => commissionRulesByRole[role] ?? 0;
     const matchingDeal = deals.find((d) => d.id === cId);
     const bps: Array<{ broker_id?: string; role?: string; percentage?: number }> =
-      (matchingDeal as any)?.broker_participations || [];
+      matchingDeal?.brokerParticipations || [];
     let newParticipants;
     if (bps.length > 0) {
       newParticipants = bps.map((bp, idx) => ({
@@ -593,6 +613,64 @@ export function Finance() {
         });
       }
     }
+  };
+
+  // === NOVO: Handler de seleção de beneficiário para comissão avulsa ===
+  // Quando o usuário seleciona um corretor/parceiro no formulário de comissão
+  // standalone, auto-popula o percentual de comissão com base em:
+  //   (a) participação do broker no deal (broker_participations)
+  //   (b) regra padrão por role (commissionRulesByRole)
+  //   (c) percentual geral do deal (deal.commission)
+  // A edição manual subsequente é sempre permitida — o auto-populate é
+  // apenas uma sugestão inicial.
+  const handleBeneficiaryChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
+    const brokerId = e.target.value;
+    setShowPreview(false);
+    markTouched('beneficiary');
+
+    if (!brokerId) {
+      draftDispatch({ type: 'SET_BENEFICIARY', beneficiaryId: '', beneficiaryName: '' });
+      return;
+    }
+
+    const broker = brokers.find(b => b.id === brokerId);
+    if (!broker) {
+      draftDispatch({ type: 'SET_BENEFICIARY', beneficiaryId: brokerId, beneficiaryName: brokerId });
+      return;
+    }
+
+    draftDispatch({ type: 'SET_BENEFICIARY', beneficiaryId: brokerId, beneficiaryName: broker.name });
+
+    // Auto-popula o percentual de comissão a partir dos dados disponíveis:
+    // 1. Participação do broker no deal (broker_participations)
+    const matchingDeal = deals.find(d => d.id === selectedContractId);
+    const bps: Array<{ broker_id?: string; role?: string; percentage?: number }> =
+      matchingDeal?.brokerParticipations || [];
+    const bpMatch = bps.find(bp => bp.broker_id === brokerId);
+    if (bpMatch && bpMatch.percentage && bpMatch.percentage > 0) {
+      draftDispatch({ type: 'SET_COMMISSION_PERCENT', value: bpMatch.percentage });
+      return;
+    }
+
+    // 2. Regra padrão por role (commissionRulesByRole)
+    if (bpMatch?.role) {
+      const rolePct = commissionRulesByRole[bpMatch.role.toLowerCase()];
+      if (rolePct && rolePct > 0) {
+        draftDispatch({ type: 'SET_COMMISSION_PERCENT', value: rolePct });
+        return;
+      }
+    }
+
+    // 3. Percentual geral do deal como fallback
+    const dealCommission = matchingDeal?.commission;
+    if (dealCommission && dealCommission > 0) {
+      draftDispatch({ type: 'SET_COMMISSION_PERCENT', value: dealCommission });
+      return;
+    }
+
+    // 4. Fallback: default do tenant conforme origem
+    const defaultPct = lancamentoOrigem === 'venda' ? tenantDefaults.sale : tenantDefaults.rent;
+    draftDispatch({ type: 'SET_COMMISSION_PERCENT', value: defaultPct });
   };
 
   const handleParticipantPercentChange = (id: number, newPercent: string) => {
@@ -1124,26 +1202,65 @@ export function Finance() {
                       </p>
                     )}
                   </motion.div>
-                  <div>
-                    <label className="block text-sm font-medium text-foreground mb-1.5">Corretor / Parceiro</label>
-                    <select className="w-full px-3 py-2.5 bg-card border border-border rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 transition-all">
-                      <option>Selecione o beneficiario</option>
-                      {participants.length > 0 ? (
-                        participants.map(p => (
-                          <option key={p.id}>{p.name || `(escolher ${p.role})`} ({p.role})</option>
+                  <motion.div
+                    key={`beneficiary-shake-${shakeKey}`}
+                    animate={formTouched.beneficiary && formErrors.beneficiary && shakeKey > 0 ? { x: [0, -8, 8, -8, 8, -4, 4, 0] } : {}}
+                    transition={{ duration: 0.4 }}
+                  >
+                    <label className="block text-sm font-medium text-foreground mb-1.5">
+                      Corretor / Parceiro <span className="text-status-critical">*</span>
+                    </label>
+                    <select
+                      value={selectedBeneficiaryId}
+                      onChange={handleBeneficiaryChange}
+                      onBlur={() => markTouched('beneficiary')}
+                      className={clsx(
+                        "w-full px-3 py-2.5 bg-card border rounded-xl text-sm focus:outline-none focus:ring-2 transition-all",
+                        formTouched.beneficiary && formErrors.beneficiary
+                          ? "border-status-critical/40 focus:ring-rose-600/20 focus:border-status-critical"
+                          : "border-border focus:ring-primary-600/20 focus:border-primary-600"
+                      )}
+                    >
+                      <option value="">Selecione o beneficiario</option>
+                      {!selectedContractId ? (
+                        <option disabled>Selecione um contrato primeiro</option>
+                      ) : participants.length > 0 ? (
+                        participants.map(p => {
+                          const brokerName = p.brokerId
+                            ? (brokers.find(b => b.id === p.brokerId)?.name || p.name || `(escolher ${p.role})`)
+                            : (p.name || `(escolher ${p.role})`);
+                          return (
+                            <option key={`${p.id}-${p.brokerId || p.role}`} value={p.brokerId || ''}>
+                              {brokerName} ({p.role})
+                            </option>
+                          );
+                        })
+                      ) : brokers.length > 0 ? (
+                        brokers.map((b) => (
+                          <option key={b.id} value={b.id}>{b.name}</option>
                         ))
                       ) : (
-                        brokers.length > 0 ? (
-                          brokers.map((b) => (
-                            <option key={b.id} value={b.id}>{b.name}</option>
-                          ))
-                        ) : (
-                          <option disabled>Selecione um contrato primeiro</option>
-                        )
+                        <option disabled>Nenhum corretor disponível</option>
                       )}
                     </select>
-                  </div>
+                    {formTouched.beneficiary && formErrors.beneficiary && (
+                      <p className="text-caption text-status-critical font-medium mt-1 flex items-center gap-1">
+                        <AlertCircle className="w-3 h-3" /> {formErrors.beneficiary}
+                      </p>
+                    )}
+                  </motion.div>
                 </div>
+
+                {/* Error/alert banner para comissão avulsa */}
+                {commissionDataError && (
+                  <div className="flex items-start gap-3 p-4 bg-status-warning-soft border border-status-warning/30 rounded-xl">
+                    <AlertCircle className="w-5 h-5 text-status-warning shrink-0 mt-0.5" />
+                    <div>
+                      <p className="text-sm font-bold text-status-warning">Atenção</p>
+                      <p className="text-xs text-status-warning/80 mt-0.5">{commissionDataError}</p>
+                    </div>
+                  </div>
+                )}
 
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                   <motion.div
@@ -1173,15 +1290,30 @@ export function Finance() {
                     )}
                   </motion.div>
                   <div>
-                    <label className="block text-sm font-medium text-foreground mb-1.5">% Comissao</label>
+                    <label className="block text-sm font-medium text-foreground mb-1.5">
+                      % Comissao {selectedBeneficiaryId ? '' : ''}
+                    </label>
                     <div className="relative">
                       <PercentInput
                         value={commissionPercent}
-                        onChange={(v) => draftDispatch({ type: 'SET_COMMISSION_PERCENT', value: v ?? 0 })}
-                        className="w-full pl-3 pr-8 py-2.5 bg-card border border-border rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-primary-600/20 focus:border-primary-600 transition-all"
+                        onChange={(v) => {
+                          draftDispatch({ type: 'SET_COMMISSION_PERCENT', value: v ?? 0 });
+                          markTouched('commissionPercent');
+                        }}
+                        className={clsx(
+                          "w-full pl-3 pr-8 py-2.5 bg-card border rounded-xl text-sm focus:outline-none focus:ring-2 transition-all",
+                          formTouched.commissionPercent && formErrors.commissionPercent
+                            ? "border-status-critical/40 focus:ring-rose-600/20 focus:border-status-critical"
+                            : "border-border focus:ring-primary-600/20 focus:border-primary-600"
+                        )}
                       />
                       <span className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground text-sm font-medium">%</span>
                     </div>
+                    {formTouched.commissionPercent && formErrors.commissionPercent && (
+                      <p className="text-caption text-status-critical font-medium mt-1 flex items-center gap-1">
+                        <AlertCircle className="w-3 h-3" /> {formErrors.commissionPercent}
+                      </p>
+                    )}
                   </div>
                   <div>
                     <label className="block text-sm font-medium text-foreground mb-1.5">Valor a Pagar (R$)</label>
@@ -1223,7 +1355,7 @@ export function Finance() {
                 variant="ghost"
                 onClick={() => {
                   const hadData = selectedContractId || baseValue > 0;
-                  draftDispatch({ type: 'SET_CONTRACT', contractId: '' });
+                  draftDispatch({ type: 'CLEAR', commissionPercent: tenantDefaults.sale });
                   draftDispatch({ type: 'SET_COMMISSION_ERROR', error: '' });
                   setFormTouched({});
                   setShowPreview(false);
@@ -1236,7 +1368,7 @@ export function Finance() {
               <Button
                 onClick={() => {
                   // Mark all as touched to show errors
-                  setFormTouched({ contractId: true, baseValue: true });
+                  setFormTouched({ contractId: true, baseValue: true, beneficiary: true, commissionPercent: true });
                   if (hasErrors) {
                     setShakeKey(prev => prev + 1);
                     toast.error('Preencha os campos obrigatorios', {
@@ -1306,8 +1438,31 @@ export function Finance() {
                       )}
                       <div className="flex items-center justify-between px-4 py-3">
                         <span className="text-xs font-medium text-muted-foreground">Valor Principal</span>
-                        <span className="text-sm font-bold text-foreground">{formatCurrency(baseValue)}</span>
+                        <span className="text-sm font-bold text-foreground">
+                          {lancamentoTipo === 'comissao'
+                            ? formatCurrency(totalCommissionValue)
+                            : formatCurrency(baseValue)}
+                        </span>
                       </div>
+                      {/* Preview específico para comissão avulsa standalone */}
+                      {lancamentoTipo === 'comissao' && (
+                        <>
+                          <div className="flex items-center justify-between px-4 py-3">
+                            <span className="text-xs font-medium text-muted-foreground">Base de Cálculo</span>
+                            <span className="text-sm font-medium text-foreground">{formatCurrency(baseValue)}</span>
+                          </div>
+                          <div className="flex items-center justify-between px-4 py-3">
+                            <span className="text-xs font-medium text-muted-foreground">Percentual</span>
+                            <span className="text-sm font-medium text-foreground">{commissionPercent}%</span>
+                          </div>
+                          <div className="flex items-center justify-between px-4 py-3">
+                            <span className="text-xs font-medium text-muted-foreground">Beneficiário</span>
+                            <span className="text-sm font-bold text-foreground">
+                              {selectedBeneficiaryName || 'Não selecionado'}
+                            </span>
+                          </div>
+                        </>
+                      )}
                       <div className="flex items-center justify-between px-4 py-3">
                         <span className="text-xs font-medium text-muted-foreground">Status Inicial</span>
                         <span className="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-bold bg-status-warning-soft text-status-warning border border-status-warning/30">
@@ -1362,6 +1517,23 @@ export function Finance() {
                             toast.error('O valor deve ser maior que zero.');
                             return;
                           }
+
+                          // Validações para comissão avulsa standalone
+                          if (lancamentoTipo === 'comissao') {
+                            if (!selectedBeneficiaryId) {
+                              toast.error('Selecione o corretor/parceiro beneficiário.');
+                              return;
+                            }
+                            if (commissionPercent <= 0) {
+                              toast.error('Informe um percentual de comissão maior que zero.');
+                              return;
+                            }
+                            if (totalCommissionValue <= 0) {
+                              toast.error('O valor da comissão a pagar deve ser maior que zero.');
+                              return;
+                            }
+                          }
+
                           // Valida dados de comissionamento obrigatórios
                           if (lancamentoTipo === 'recebimento' && distributeCommission) {
                             if (participants.length === 0) {
@@ -1389,15 +1561,38 @@ export function Finance() {
                           // crypto.randomUUID para evitar colisão até o backend confirmar.
                           const mainId = typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `tx-${Date.now()}`;
                           createdIds.push(mainId);
+
+                          // Comissão avulsa standalone: o valor da transação é o valor
+                          // calculado da comissão (totalCommissionValue), NÃO o baseValue
+                          // (que é apenas a base de cálculo). Isso garante independência
+                          // de qualquer lançamento anterior — a comissão é criada do zero.
+                          const effectiveValue = lancamentoTipo === 'comissao' ? totalCommissionValue : baseValue;
+
                           addTransaction({
                             id: mainId,
                             contractId: selectedContractId,
                             type: lancamentoTipo === 'recebimento' ? 'receita' : 'comissao',
-                            description: `${lancamentoTipo === 'recebimento' ? 'Recebimento' : 'Comissionamento'} - ${lancamentoOrigem === 'venda' ? 'Venda' : 'Locacao'}`,
-                            value: baseValue,
+                            description: lancamentoTipo === 'comissao'
+                              ? `Comissão Avulsa - ${selectedBeneficiaryName || 'Beneficiário'} (${commissionPercent}% de ${formatCurrency(baseValue)}) - ${lancamentoOrigem === 'venda' ? 'Venda' : 'Locação'}`
+                              : `${lancamentoTipo === 'recebimento' ? 'Recebimento' : 'Comissionamento'} - ${lancamentoOrigem === 'venda' ? 'Venda' : 'Locacao'}`,
+                            value: effectiveValue,
                             date: new Date().toISOString().split('T')[0],
                             status: 'Pendente'
                           });
+
+                          // Persiste Commission no backend para comissão avulsa standalone.
+                          // Best-effort: falha aqui não desfaz o Transaction acima.
+                          if (lancamentoTipo === 'comissao' && selectedBeneficiaryId) {
+                            try {
+                              await commissionService.create({
+                                deal_id: selectedContractId,
+                                broker_id: selectedBeneficiaryId,
+                                amount: totalCommissionValue,
+                              });
+                            } catch (err) {
+                              console.warn('standalone commission persist failed', err);
+                            }
+                          }
 
                           // Phase 6 — para cada participante com broker_id real e papel mapeado,
                           // criamos uma Commission persistida no backend (PENDING) em paralelo
@@ -1406,6 +1601,8 @@ export function Finance() {
                           const commissionRoleSet = new Set(['captador', 'co_captador', 'visitador', 'fechamento']);
 
                           let repasseCount = 0;
+                          // Repasses só se aplicam a recebimento com distribuição — comissão
+                          // avulsa standalone não gera repasses.
                           if (lancamentoTipo === 'recebimento' && distributeCommission) {
                             for (const p of participants) {
                               const pValue = totalCommissionValue * (p.percent / 100);
@@ -1442,22 +1639,37 @@ export function Finance() {
 
                           clearDraft();
 
-                          toast.success(
-                            lancamentoTipo === 'recebimento' ? 'Recebimento gerado com sucesso' : 'Comissionamento lancado com sucesso',
-                            {
-                              description: repasseCount > 0
-                                ? `${formatCurrency(baseValue)} registrado + ${repasseCount} repasse${repasseCount > 1 ? 's' : ''} de comissao gerado${repasseCount > 1 ? 's' : ''}`
-                                : `${formatCurrency(baseValue)} registrado como ${lancamentoTipo === 'recebimento' ? 'receita' : 'comissao'} pendente`,
+                          // Toast específico para comissão avulsa
+                          if (lancamentoTipo === 'comissao') {
+                            toast.success('Comissão avulsa lançada com sucesso', {
+                              description: `${formatCurrency(totalCommissionValue)} para ${selectedBeneficiaryName} (${commissionPercent}% sobre ${formatCurrency(baseValue)})`,
                               action: {
                                 label: 'Desfazer',
                                 onClick: () => {
                                   createdIds.forEach(id => deleteTransaction(id));
-                                  toast.info(`${createdIds.length} lancamento${createdIds.length > 1 ? 's' : ''} removido${createdIds.length > 1 ? 's' : ''}`);
+                                  toast.info('Comissão avulsa removida');
                                 },
                               },
                               duration: 8000,
-                            }
-                          );
+                            });
+                          } else {
+                            toast.success(
+                              'Recebimento gerado com sucesso',
+                              {
+                                description: repasseCount > 0
+                                  ? `${formatCurrency(baseValue)} registrado + ${repasseCount} repasse${repasseCount > 1 ? 's' : ''} de comissao gerado${repasseCount > 1 ? 's' : ''}`
+                                  : `${formatCurrency(baseValue)} registrado como receita pendente`,
+                                action: {
+                                  label: 'Desfazer',
+                                  onClick: () => {
+                                    createdIds.forEach(id => deleteTransaction(id));
+                                    toast.info(`${createdIds.length} lancamento${createdIds.length > 1 ? 's' : ''} removido${createdIds.length > 1 ? 's' : ''}`);
+                                  },
+                                },
+                                duration: 8000,
+                              }
+                            );
+                          }
 
                           // Reset apenas os campos do conteúdo do lançamento; preserva tipo/origem
                           // para o operador continuar lançando do mesmo contexto.

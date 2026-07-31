@@ -6,6 +6,13 @@ export type DealStage =
   | "Concluído"
   | "Perdido";
 
+export interface BrokerParticipation {
+  broker_id: string;
+  role: string;
+  commission?: number;
+  percentage?: number;
+}
+
 export interface EsteiraDeal {
   id: string;
   displayId?: string;
@@ -19,6 +26,10 @@ export interface EsteiraDeal {
   propertyId?: string;
   type: "Venda" | "Locação";
   value: number;
+  /** Percentual de comissão configurado na esteira (ex: 6 para 6%) */
+  commission?: number;
+  /** Participações de corretores com split de comissão */
+  brokerParticipations?: BrokerParticipation[];
   stage: DealStage;
   date: string;
   created_at?: string;
