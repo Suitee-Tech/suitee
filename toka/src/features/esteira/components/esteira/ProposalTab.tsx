@@ -1,10 +1,10 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeftRight, CheckCircle2, Clock, FileCheck, History, Plus, Users } from "lucide-react";
 import { clsx } from "clsx";
 import { toast } from "sonner";
 import { useWsSubscription } from "../../../../shared/ws/useWsSubscription";
 import type { EsteiraDeal } from "../../../../shared/deals/types";
-import type { DealDTO } from "../../../../shared/services/deal.service";
+import type { DealDTO, Proposal } from "../../../../shared/services/deal.service";
 import { useDealsContext } from "../../../../shared/context/DealsContext";
 import { useRequestScopeGuard } from "../../../../shared/hooks/useRequestScopeGuard";
 import { notifyApiError } from "../../../../shared/services/errorToast";
@@ -44,6 +44,7 @@ export function ProposalTab({ contract, dealDetails, onRefresh, onGoToTab }: Pro
   const [paymentMethod, setPaymentMethod] = useState("À Vista");
   const [notes, setNotes] = useState("");
   const [savingProposal, setSavingProposal] = useState(false);
+  const [optimisticProposal, setOptimisticProposal] = useState<Proposal | null>(null);
   const proposalRequestPending = useRef(false);
   // Issue #421 — gate da ação de "Aceitar Contraproposta" (backend exige
   // deals:approve). Mantemos o botão visível para o operador ver que existe
@@ -65,6 +66,7 @@ export function ProposalTab({ contract, dealDetails, onRefresh, onGoToTab }: Pro
     setShowHistory(false);
     setPaymentMethod("À Vista");
     setNotes("");
+    setOptimisticProposal(null);
   }, [contract.id]);
 
   useEffect(() => {
@@ -87,11 +89,33 @@ export function ProposalTab({ contract, dealDetails, onRefresh, onGoToTab }: Pro
     }
   });
 
+  const generateTempId = () =>
+    `optimistic-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
+
   const handleAddProposal = async () => {
     if (proposalRequestPending.current) return;
     const isCurrent = beginScopedRequest();
     proposalRequestPending.current = true;
     setSavingProposal(true);
+
+    // Optimistic: insert temporary proposal immediately into UI
+    const tempId = generateTempId();
+    const tempProposal: Proposal = {
+      id: tempId,
+      value: Number(newValue),
+      payment_method: paymentMethod,
+      notes,
+      installments: 1,
+      down_payment: 0,
+      status: "SENT",
+      created_at: new Date().toISOString(),
+      created_by: "",
+    };
+    setOptimisticProposal(tempProposal);
+    setIsAdding(false);
+    setNotes("");
+    setPaymentMethod("À Vista");
+
     try {
       await addProposal(contract.id, {
         value: Number(newValue),
@@ -102,10 +126,12 @@ export function ProposalTab({ contract, dealDetails, onRefresh, onGoToTab }: Pro
       });
       if (!isCurrent()) return;
       toast.success("Proposta adicionada com sucesso!");
-      setIsAdding(false);
-      setNotes("");
+      // Clear optimistic — cache update from upsertDeal will provide real data
+      setOptimisticProposal(null);
     } catch (error) {
       if (!isCurrent()) return;
+      // Rollback: remove optimistic entry
+      setOptimisticProposal(null);
       notifyApiError(error, { context: "Adicionar proposta" });
     } finally {
       if (isCurrent()) {
@@ -152,7 +178,14 @@ export function ProposalTab({ contract, dealDetails, onRefresh, onGoToTab }: Pro
   };
 
   const proposals = dealDetails?.proposals || [];
-  const latestProposal = proposals.length > 0 ? proposals[proposals.length - 1] : null;
+  const allProposals = useMemo(() => {
+    if (!optimisticProposal) return proposals;
+    if (proposals.some((p) => p.id === optimisticProposal.id)) return proposals;
+    // Append at end — matches existing oldest-first ordering
+    return [...proposals, optimisticProposal];
+  }, [proposals, optimisticProposal]);
+
+  const latestProposal = allProposals.length > 0 ? allProposals[allProposals.length - 1] : null;
   const parties = dealDetails?.parties ?? [];
   const customerRole = dealDetails?.type === "RENT" ? "tenant" : "buyer";
   const primaryCustomer = parties.find((p) => p.role === customerRole && p.is_primary);
@@ -183,186 +216,188 @@ export function ProposalTab({ contract, dealDetails, onRefresh, onGoToTab }: Pro
           </header>
 
           <div className="p-5">
-          {latestProposal ? (
-            <dl className="grid grid-cols-1 sm:grid-cols-2 gap-px rounded-xl border border-border bg-border overflow-hidden">
-              <div className="px-4 py-3 bg-card flex flex-col gap-1">
-                <dt className="text-micro font-bold text-muted-foreground uppercase tracking-wide">Valor Ofertado</dt>
-                <dd className="text-lg font-bold text-foreground tabular-nums">{formatCurrencyBRL0(latestProposal.value)}</dd>
-                <dd className="mt-0.5">
-                  <StatusPill tone={proposalStatusConfig[latestProposal.status]?.tone ?? "neutral"}>
-                    {proposalStatusConfig[latestProposal.status]?.label ?? latestProposal.status}
-                  </StatusPill>
-                </dd>
-              </div>
-              <div className="px-4 py-3 bg-card flex flex-col gap-1">
-                <dt className="text-micro font-bold text-muted-foreground uppercase tracking-wide">Forma de Pagamento</dt>
-                <dd className="text-sm font-semibold text-foreground">{latestProposal.payment_method}</dd>
-                {latestProposal.notes && (
-                  <dd className="text-caption text-muted-foreground italic mt-0.5">"{latestProposal.notes}"</dd>
-                )}
-              </div>
-              {latestProposal.status === "COUNTER_OFFER" && latestProposal.counter_value && (
-                <div className="col-span-2 px-4 py-3 bg-status-warning-soft border-t border-status-warning/20 motion-safe:animate-pulse motion-safe:[animation-duration:2.5s]">
-                  <div className="flex items-start justify-between gap-3 flex-wrap">
-                    <div className="min-w-0">
-                      <dt className="text-micro font-bold text-status-warning uppercase tracking-wide flex items-center gap-1.5">
-                        <ArrowLeftRight className="w-3.5 h-3.5" aria-hidden="true" /> Contraproposta do cliente
-                      </dt>
-                      <dd className="text-lg font-bold text-status-warning tabular-nums">{formatCurrencyBRL0(latestProposal.counter_value)}</dd>
-                      <dd className="text-caption text-status-warning/85 mt-0.5">
-                        Diferença sobre valor inicial:{" "}
-                        <strong className="tabular-nums">
-                          {formatCurrencyBRL0(latestProposal.counter_value - latestProposal.value)}
-                        </strong>
-                      </dd>
-                    </div>
-                    {/* Issue #421 — botão proeminente (verde) para aceitar
+            {latestProposal ? (
+              <dl className="grid grid-cols-1 sm:grid-cols-2 gap-px rounded-xl border border-border bg-border overflow-hidden">
+                <div className="px-4 py-3 bg-card flex flex-col gap-1">
+                  <dt className="text-micro font-bold text-muted-foreground uppercase tracking-wide">Valor Ofertado</dt>
+                  <dd className="text-lg font-bold text-foreground tabular-nums">{formatCurrencyBRL0(latestProposal.value)}</dd>
+                  <dd className="mt-0.5">
+                    <StatusPill tone={proposalStatusConfig[latestProposal.status]?.tone ?? "neutral"}>
+                      {proposalStatusConfig[latestProposal.status]?.label ?? latestProposal.status}
+                    </StatusPill>
+                  </dd>
+                </div>
+                <div className="px-4 py-3 bg-card flex flex-col gap-1">
+                  <dt className="text-micro font-bold text-muted-foreground uppercase tracking-wide">Forma de Pagamento</dt>
+                  <dd className="text-sm font-semibold text-foreground">{latestProposal.payment_method}</dd>
+                  {latestProposal.notes && (
+                    <dd className="text-caption text-muted-foreground italic mt-0.5">"{latestProposal.notes}"</dd>
+                  )}
+                </div>
+                {latestProposal.status === "COUNTER_OFFER" && latestProposal.counter_value && (
+                  <div className="col-span-2 px-4 py-3 bg-status-warning-soft border-t border-status-warning/20 motion-safe:animate-pulse motion-safe:[animation-duration:2.5s]">
+                    <div className="flex items-start justify-between gap-3 flex-wrap">
+                      <div className="min-w-0">
+                        <dt className="text-micro font-bold text-status-warning uppercase tracking-wide flex items-center gap-1.5">
+                          <ArrowLeftRight className="w-3.5 h-3.5" aria-hidden="true" /> Contraproposta do cliente
+                        </dt>
+                        <dd className="text-lg font-bold text-status-warning tabular-nums">{formatCurrencyBRL0(latestProposal.counter_value)}</dd>
+                        <dd className="text-caption text-status-warning/85 mt-0.5">
+                          Diferença sobre valor inicial:{" "}
+                          <strong className="tabular-nums">
+                            {formatCurrencyBRL0(latestProposal.counter_value - latestProposal.value)}
+                          </strong>
+                        </dd>
+                      </div>
+                      {/* Issue #421 — botão proeminente (verde) para aceitar
                         a contraproposta. Gated por deals:approve; quando o
                         usuário não tem permissão o botão ainda aparece
                         (mas desabilitado) pra ele saber que existe a
                         ação — evita "sumiço silencioso" da UI. */}
+                      <Button
+                        size="sm"
+                        onClick={() => handleAcceptCounterOffer(latestProposal.id)}
+                        disabled={!canAcceptCounter}
+                        loading={acceptingCounter}
+                        loadingText="Aceitando…"
+                        title={canAcceptCounter ? "Aceitar contraproposta do cliente" : "Sem permissão para aceitar contrapropostas"}
+                        className="bg-status-ok text-white hover:bg-status-ok/90 disabled:opacity-60 disabled:cursor-not-allowed shadow-sm shrink-0 gap-1.5"
+                      >
+                        <CheckCircle2 className="w-4 h-4" />
+                        Aceitar Contraproposta
+                      </Button>
+                    </div>
+                  </div>
+                )}
+              </dl>
+            ) : (
+              <div className="text-center py-6 text-muted-foreground text-sm">Nenhuma proposta registrada.</div>
+            )}
+
+            {missingRequiredPrimaries && (
+              <div className="mt-4 p-3 bg-status-warning-soft rounded-xl border border-status-warning/30 flex items-start justify-between gap-3">
+                <div className="min-w-0 flex items-start gap-2.5">
+                  <StatusDot tone="warning" className="mt-1.5" />
+                  <div>
+                    <p className="text-sm font-bold text-status-warning">Partes primárias pendentes</p>
+                    <p className="text-caption text-status-warning/85 mt-0.5">
+                      Defina {ROLE_LABEL[customerRole] ?? customerRole} primário e Proprietário primário para avançar.
+                    </p>
+                  </div>
+                </div>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="h-8 border-status-warning/30 text-status-warning hover:bg-status-warning-soft shrink-0"
+                  onClick={() => onGoToTab("partes")}
+                >
+                  Ir para Partes
+                </Button>
+              </div>
+            )}
+
+            {latestProposal && requiredParties.length > 0 && (
+              <div className="mt-4 rounded-xl border border-border bg-muted/40 overflow-hidden">
+                <div className="px-3 py-2 border-b border-border flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <StatusDot tone={allRequiredAccepted ? "ok" : "warning"} />
+                    <p className="text-micro font-bold text-foreground uppercase tracking-wide">Aceite das partes primárias</p>
+                  </div>
+                  <StatusPill tone={allRequiredAccepted ? "ok" : "warning"}>
+                    {allRequiredAccepted ? "Unânime" : "Pendente"}
+                  </StatusPill>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-px bg-border">
+                  {requiredParties.map((p) => (
+                    <div key={p.id} className="flex items-center justify-between px-3 py-2 bg-card">
+                      <div className="min-w-0">
+                        <div className="text-caption font-bold text-foreground truncate">{p.name || p.email || p.id}</div>
+                        <div className="text-micro text-muted-foreground truncate">{ROLE_LABEL[p.role] ?? p.role}</div>
+                      </div>
+                      <StatusPill tone={isAcceptedBy(p.id) ? "ok" : "warning"}>
+                        {isAcceptedBy(p.id) ? "Aceitou" : "Aguardando"}
+                      </StatusPill>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <div className="mt-4 flex gap-2">
+              <Button
+                onClick={() => setIsAdding(!isAdding)}
+                disabled={savingProposal}
+                loading={savingProposal}
+                loadingText="Enviando…"
+                className="flex-1 gap-2"
+              >
+                <Plus className="w-4 h-4" /> Nova Proposta
+              </Button>
+              <Button variant="outline" onClick={() => setShowHistory((v) => !v)} className="flex-1 gap-2">
+                <History className="w-4 h-4" /> Histórico ({allProposals.length})
+              </Button>
+            </div>
+
+            {isAdding && (
+              <div className="mt-4 p-4 bg-muted rounded-xl border border-border animate-in fade-in slide-in-from-top-2">
+                <h4 className="font-bold text-sm text-foreground mb-3">Nova Proposta</h4>
+                <div className="space-y-3">
+                  <div>
+                    <label className="text-xs font-medium text-foreground">Valor</label>
+                    <MoneyInput
+                      fractionDigits={0}
+                      withSymbol
+                      value={newValue}
+                      onChange={(v) => setNewValue(v ?? 0)}
+                      disabled={savingProposal}
+                      className="w-full mt-1 px-3 py-2 bg-card border border-border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-xs font-medium text-foreground">Forma de pagamento</label>
+                    <input
+                      type="text"
+                      value={paymentMethod}
+                      onChange={(e) => setPaymentMethod(e.target.value)}
+                      disabled={savingProposal}
+                      className="w-full mt-1 px-3 py-2 bg-card border border-border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-xs font-medium text-foreground">Observações</label>
+                    <textarea
+                      value={notes}
+                      onChange={(e) => setNotes(e.target.value)}
+                      disabled={savingProposal}
+                      rows={3}
+                      className="w-full mt-1 px-3 py-2 bg-card border border-border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary resize-none"
+                    />
+                  </div>
+                  <div className="flex justify-end gap-2 mt-2">
                     <Button
+                      type="button"
+                      variant="outline"
                       size="sm"
-                      onClick={() => handleAcceptCounterOffer(latestProposal.id)}
-                      disabled={!canAcceptCounter}
-                      loading={acceptingCounter}
-                      loadingText="Aceitando…"
-                      title={canAcceptCounter ? "Aceitar contraproposta do cliente" : "Sem permissão para aceitar contrapropostas"}
-                      className="bg-status-ok text-white hover:bg-status-ok/90 disabled:opacity-60 disabled:cursor-not-allowed shadow-sm shrink-0 gap-1.5"
+                      onClick={() => setIsAdding(false)}
+                      disabled={savingProposal}
+                      className="text-xs font-bold"
                     >
-                      <CheckCircle2 className="w-4 h-4" />
-                      Aceitar Contraproposta
+                      Cancelar
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      onClick={handleAddProposal}
+                      loading={savingProposal}
+                      loadingText="Salvando…"
+                      className="text-xs font-bold"
+                    >
+                      <Plus className="w-3 h-3" /> Salvar Proposta
                     </Button>
                   </div>
                 </div>
-              )}
-            </dl>
-          ) : (
-            <div className="text-center py-6 text-muted-foreground text-sm">Nenhuma proposta registrada.</div>
-          )}
-
-          {missingRequiredPrimaries && (
-            <div className="mt-4 p-3 bg-status-warning-soft rounded-xl border border-status-warning/30 flex items-start justify-between gap-3">
-              <div className="min-w-0 flex items-start gap-2.5">
-                <StatusDot tone="warning" className="mt-1.5" />
-                <div>
-                  <p className="text-sm font-bold text-status-warning">Partes primárias pendentes</p>
-                  <p className="text-caption text-status-warning/85 mt-0.5">
-                    Defina {ROLE_LABEL[customerRole] ?? customerRole} primário e Proprietário primário para avançar.
-                  </p>
-                </div>
               </div>
-              <Button
-                size="sm"
-                variant="outline"
-                className="h-8 border-status-warning/30 text-status-warning hover:bg-status-warning-soft shrink-0"
-                onClick={() => onGoToTab("partes")}
-              >
-                Ir para Partes
-              </Button>
-            </div>
-          )}
-
-          {latestProposal && requiredParties.length > 0 && (
-            <div className="mt-4 rounded-xl border border-border bg-muted/40 overflow-hidden">
-              <div className="px-3 py-2 border-b border-border flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2 min-w-0">
-                  <StatusDot tone={allRequiredAccepted ? "ok" : "warning"} />
-                  <p className="text-micro font-bold text-foreground uppercase tracking-wide">Aceite das partes primárias</p>
-                </div>
-                <StatusPill tone={allRequiredAccepted ? "ok" : "warning"}>
-                  {allRequiredAccepted ? "Unânime" : "Pendente"}
-                </StatusPill>
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-px bg-border">
-                {requiredParties.map((p) => (
-                  <div key={p.id} className="flex items-center justify-between px-3 py-2 bg-card">
-                    <div className="min-w-0">
-                      <div className="text-caption font-bold text-foreground truncate">{p.name || p.email || p.id}</div>
-                      <div className="text-micro text-muted-foreground truncate">{ROLE_LABEL[p.role] ?? p.role}</div>
-                    </div>
-                    <StatusPill tone={isAcceptedBy(p.id) ? "ok" : "warning"}>
-                      {isAcceptedBy(p.id) ? "Aceitou" : "Aguardando"}
-                    </StatusPill>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-
-          <div className="mt-4 flex gap-2">
-            <Button
-              onClick={() => setIsAdding(!isAdding)}
-              disabled={savingProposal}
-              className="flex-1 gap-2"
-            >
-              <Plus className="w-4 h-4" /> Nova Proposta
-            </Button>
-            <Button variant="outline" onClick={() => setShowHistory((v) => !v)} className="flex-1 gap-2">
-              <History className="w-4 h-4" /> Histórico ({proposals.length})
-            </Button>
-          </div>
-
-          {isAdding && (
-            <div className="mt-4 p-4 bg-muted rounded-xl border border-border animate-in fade-in slide-in-from-top-2">
-              <h4 className="font-bold text-sm text-foreground mb-3">Nova Proposta</h4>
-              <div className="space-y-3">
-                <div>
-                  <label className="text-xs font-medium text-foreground">Valor</label>
-                  <MoneyInput
-                    fractionDigits={0}
-                    withSymbol
-                    value={newValue}
-                    onChange={(v) => setNewValue(v ?? 0)}
-                    disabled={savingProposal}
-                    className="w-full mt-1 px-3 py-2 bg-card border border-border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary"
-                  />
-                </div>
-                <div>
-                  <label className="text-xs font-medium text-foreground">Forma de pagamento</label>
-                  <input
-                    type="text"
-                    value={paymentMethod}
-                    onChange={(e) => setPaymentMethod(e.target.value)}
-                    disabled={savingProposal}
-                    className="w-full mt-1 px-3 py-2 bg-card border border-border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary"
-                  />
-                </div>
-                <div>
-                  <label className="text-xs font-medium text-foreground">Observações</label>
-                  <textarea
-                    value={notes}
-                    onChange={(e) => setNotes(e.target.value)}
-                    disabled={savingProposal}
-                    rows={3}
-                    className="w-full mt-1 px-3 py-2 bg-card border border-border rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary resize-none"
-                  />
-                </div>
-                <div className="flex justify-end gap-2 mt-2">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() => setIsAdding(false)}
-                    disabled={savingProposal}
-                    className="text-xs font-bold"
-                  >
-                    Cancelar
-                  </Button>
-                  <Button
-                    type="button"
-                    size="sm"
-                    onClick={handleAddProposal}
-                    loading={savingProposal}
-                    loadingText="Salvando…"
-                    className="text-xs font-bold"
-                  >
-                    <Plus className="w-3 h-3" /> Salvar Proposta
-                  </Button>
-                </div>
-              </div>
-            </div>
-          )}
+            )}
           </div>
         </section>
 
@@ -373,28 +408,28 @@ export function ProposalTab({ contract, dealDetails, onRefresh, onGoToTab }: Pro
             <span className="ml-auto text-caption text-muted-foreground tabular-nums">{parties.length}</span>
           </header>
           <div className="p-4">
-          <div>
-            {parties.length === 0 ? (
-              <p className="text-xs text-muted-foreground">Nenhuma parte cadastrada.</p>
-            ) : (
-              <div className="space-y-2 max-h-64 overflow-auto pr-1">
-                {parties.map((p) => (
-                  <div key={p.id} className="flex items-center justify-between px-3 py-2 rounded-xl bg-muted">
-                    <div className="min-w-0">
-                      <div className="text-xs font-bold text-foreground truncate">{p.name || p.email || p.id}</div>
-                      <div className="text-micro text-muted-foreground truncate">
-                        {ROLE_LABEL[p.role] ?? p.role}
-                        {p.is_primary && " • Primário"}
+            <div>
+              {parties.length === 0 ? (
+                <p className="text-xs text-muted-foreground">Nenhuma parte cadastrada.</p>
+              ) : (
+                <div className="space-y-2 max-h-64 overflow-auto pr-1">
+                  {parties.map((p) => (
+                    <div key={p.id} className="flex items-center justify-between px-3 py-2 rounded-xl bg-muted">
+                      <div className="min-w-0">
+                        <div className="text-xs font-bold text-foreground truncate">{p.name || p.email || p.id}</div>
+                        <div className="text-micro text-muted-foreground truncate">
+                          {ROLE_LABEL[p.role] ?? p.role}
+                          {p.is_primary && " • Primário"}
+                        </div>
                       </div>
+                      {isAcceptedBy(p.id) && (
+                        <StatusPill tone="ok">Aceitou</StatusPill>
+                      )}
                     </div>
-                    {isAcceptedBy(p.id) && (
-                      <StatusPill tone="ok">Aceitou</StatusPill>
-                    )}
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
+                  ))}
+                </div>
+              )}
+            </div>
           </div>
         </section>
       </div>
@@ -421,35 +456,35 @@ export function ProposalTab({ contract, dealDetails, onRefresh, onGoToTab }: Pro
               <History className="w-4 h-4 text-primary" aria-hidden="true" />
               <h4 className="text-label font-bold text-foreground uppercase tracking-wide">Histórico de Propostas</h4>
             </div>
-            <span className="text-caption text-muted-foreground tabular-nums">{proposals.length} registro{proposals.length === 1 ? "" : "s"}</span>
+            <span className="text-caption text-muted-foreground tabular-nums">{allProposals.length} registro{allProposals.length === 1 ? "" : "s"}</span>
           </header>
           <div className="p-5">
-          {proposals.length === 0 ? (
-            <p className="text-caption text-muted-foreground">Nenhuma proposta registrada.</p>
-          ) : (
-            <div className="space-y-2 max-h-72 overflow-auto pr-1">
-              {proposals
-                .slice()
-                .reverse()
-                .map((p) => (
-                  <div key={p.id} className="flex items-start justify-between gap-3 px-3 py-2 rounded-xl bg-muted">
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <p className="text-sm font-bold text-foreground tabular-nums">{formatCurrencyBRL0(p.value)}</p>
-                        <span className="text-micro text-muted-foreground">
-                          {new Date(p.created_at).toLocaleDateString()}
-                        </span>
-                        <StatusPill tone={proposalStatusConfig[p.status]?.tone ?? "neutral"}>
-                          {proposalStatusConfig[p.status]?.label ?? p.status}
-                        </StatusPill>
+            {allProposals.length === 0 ? (
+              <p className="text-caption text-muted-foreground">Nenhuma proposta registrada.</p>
+            ) : (
+              <div className="space-y-2 max-h-72 overflow-auto pr-1">
+                {allProposals
+                  .slice()
+                  .reverse()
+                  .map((p) => (
+                    <div key={p.id} className="flex items-start justify-between gap-3 px-3 py-2 rounded-xl bg-muted">
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <p className="text-sm font-bold text-foreground tabular-nums">{formatCurrencyBRL0(p.value)}</p>
+                          <span className="text-micro text-muted-foreground">
+                            {new Date(p.created_at).toLocaleDateString()}
+                          </span>
+                          <StatusPill tone={proposalStatusConfig[p.status]?.tone ?? "neutral"}>
+                            {proposalStatusConfig[p.status]?.label ?? p.status}
+                          </StatusPill>
+                        </div>
+                        <p className="text-caption text-muted-foreground mt-0.5">{p.payment_method}</p>
+                        {p.notes && <p className="text-caption text-muted-foreground mt-1 italic">"{p.notes}"</p>}
                       </div>
-                      <p className="text-caption text-muted-foreground mt-0.5">{p.payment_method}</p>
-                      {p.notes && <p className="text-caption text-muted-foreground mt-1 italic">"{p.notes}"</p>}
                     </div>
-                  </div>
-                ))}
-            </div>
-          )}
+                  ))}
+              </div>
+            )}
           </div>
         </section>
       )}
