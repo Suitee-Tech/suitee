@@ -27,11 +27,12 @@ func (e ProposalSentEvent) Name() string { return "proposal.sent" }
 func (e ProposalSentEvent) Payload() interface{} { return e.Data }
 
 type ProposalRespondedEventPayload struct {
-	DealID            string `json:"deal_id"`
-	TenantID          string `json:"tenant_id"`
-	ProposalID        string `json:"proposal_id"`
-	Action            string `json:"action"`
-	CustomerAccountID string `json:"customer_account_id"`
+	DealID            string   `json:"deal_id"`
+	TenantID          string   `json:"tenant_id"`
+	ProposalID        string   `json:"proposal_id"`
+	Action            string   `json:"action"`
+	CustomerAccountID string   `json:"customer_account_id"`
+	DealValue         *float64 `json:"deal_value,omitempty"`
 }
 
 type ProposalRespondedEvent struct {
