@@ -151,6 +151,13 @@ func (s *FinancialPreviewService) PreviewByContract(ctx context.Context, tenantI
 	if endDate != nil {
 		d.EndDate = endDate
 	}
+	// Sobrescreve CommissionPct do deal com o snapshot do contrato
+	// quando presente. O contrato é a fonte autoritativa pós-assinatura
+	// — o deal pode ter sido alterado após a assinatura, mas o que vale
+	// para o ciclo financeiro é o percentual congelado no contrato.
+	if contract.CommissionPct > 0 {
+		d.CommissionPct = contract.CommissionPct
+	}
 	return s.previewFromDeal(ctx, tenantID, d, contractID)
 }
 

@@ -52,6 +52,10 @@ type CreateTransactionRequest struct {
 	AdminFee              *float64           `json:"admin_fee,omitempty"`
 	MaintenanceDeductions *float64           `json:"maintenance_deductions,omitempty"`
 	UtilityDeductions     *float64           `json:"utility_deductions,omitempty"`
+	// ID único para idempotência e rastreabilidade — diferencia
+	// transações event-driven (contract.signed → UUID derivado) de
+	// transações manuais (Finance.tsx → crypto.randomUUID).
+	SourceEventID string `json:"source_event_id"`
 }
 
 type UpdateTransactionRequest struct {
@@ -102,8 +106,10 @@ func (h *TransactionHandler) Create(c *gin.Context) {
 	t.UtilityDeductions = req.UtilityDeductions
 
 	idempotencyKey := getTransactionIdempotencyKey(c)
-	if idempotencyKey != "" {
-		sourceEventID := events.DeriveNotificationID(
+	// source_event_id no corpo da requisição tem prioridade sobre o header
+	effectiveSourceID := req.SourceEventID
+	if effectiveSourceID == "" && idempotencyKey != "" {
+		effectiveSourceID = events.DeriveNotificationID(
 			idempotencyKey,
 			"transaction.create",
 			tenantID,
@@ -113,7 +119,9 @@ func (h *TransactionHandler) Create(c *gin.Context) {
 			strconv.FormatFloat(req.Value, 'f', 2, 64),
 			req.Description,
 		)
-		created, err := h.service.CreateFromRequest(c.Request.Context(), sourceEventID, t)
+	}
+	if effectiveSourceID != "" {
+		created, err := h.service.CreateFromRequest(c.Request.Context(), effectiveSourceID, t)
 		if err != nil {
 			respondInternalError(c, err)
 			return

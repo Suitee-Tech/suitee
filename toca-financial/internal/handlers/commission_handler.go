@@ -39,13 +39,18 @@ func getIdempotencyKey(c *gin.Context) string {
 // estão presentes, delega para CreateWithRole para evitar commissions
 // órfãs de role/contract_id. Sem eles, cai no construtor legacy New()
 // (compatível com callers antigos que não enviam estes campos).
+//
+// source_event_id é usado para idempotência: se presente, o handler
+// delega para os métodos *FromEvent (CreateFromRequest / CreateWithRoleFromEvent)
+// que verificam duplicatas via ON CONFLICT no banco.
 type CreateCommissionRequest struct {
-	DealID     string  `json:"deal_id" binding:"required"`
-	BrokerID   string  `json:"broker_id" binding:"required"`
-	Amount     float64 `json:"amount" binding:"required,gt=0"`
-	Role       string  `json:"role"`
-	Percentage float64 `json:"percentage"`
-	ContractID string  `json:"contract_id"`
+	DealID        string  `json:"deal_id" binding:"required"`
+	BrokerID      string  `json:"broker_id" binding:"required"`
+	Amount        float64 `json:"amount" binding:"required,gt=0"`
+	Role          string  `json:"role"`
+	Percentage    float64 `json:"percentage"`
+	ContractID    string  `json:"contract_id"`
+	SourceEventID string  `json:"source_event_id"`
 }
 
 // Create godoc
@@ -74,6 +79,14 @@ func (h *CommissionHandler) Create(c *gin.Context) {
 	}
 
 	idempotencyKey := getIdempotencyKey(c)
+	// source_event_id no corpo da requisição tem prioridade sobre o header
+	effectiveSourceID := req.SourceEventID
+	if effectiveSourceID == "" && idempotencyKey != "" {
+		effectiveSourceID = events.DeriveNotificationID(idempotencyKey, "commission.create",
+			req.DealID, req.BrokerID, req.Role,
+			strconv.FormatFloat(req.Percentage, 'f', 4, 64),
+			req.ContractID, strconv.FormatFloat(req.Amount, 'f', 2, 64))
+	}
 	var comm *commission.Commission
 
 	// Quando role, percentage ou contract_id estão presentes, usa
@@ -81,16 +94,14 @@ func (h *CommissionHandler) Create(c *gin.Context) {
 	// commissions órfãs. O caminho legacy (sem esses campos) usa New().
 	hasRich := req.Role != "" || req.Percentage > 0 || req.ContractID != ""
 	if hasRich {
-		if idempotencyKey != "" {
-			sourceEventID := events.DeriveNotificationID(idempotencyKey, "commission.create", req.DealID, req.BrokerID, req.Role, strconv.FormatFloat(req.Percentage, 'f', 4, 64), req.ContractID, strconv.FormatFloat(req.Amount, 'f', 2, 64))
-			comm, err = h.service.CreateWithRoleFromEvent(c.Request.Context(), sourceEventID, req.DealID, req.BrokerID, req.ContractID, req.Role, req.Percentage, req.Amount, tenantID, "", "", "")
+		if effectiveSourceID != "" {
+			comm, err = h.service.CreateWithRoleFromEvent(c.Request.Context(), effectiveSourceID, req.DealID, req.BrokerID, req.ContractID, req.Role, req.Percentage, req.Amount, tenantID, "", "", "")
 		} else {
 			comm, err = h.service.CreateWithRole(c.Request.Context(), req.DealID, req.BrokerID, req.ContractID, req.Role, req.Percentage, req.Amount, tenantID)
 		}
 	} else {
-		if idempotencyKey != "" {
-			sourceEventID := events.DeriveNotificationID(idempotencyKey, "commission.create", req.DealID, req.BrokerID, strconv.FormatFloat(req.Amount, 'f', 2, 64))
-			comm, err = h.service.CreateFromRequest(c.Request.Context(), sourceEventID, req.DealID, req.BrokerID, req.Amount, tenantID)
+		if effectiveSourceID != "" {
+			comm, err = h.service.CreateFromRequest(c.Request.Context(), effectiveSourceID, req.DealID, req.BrokerID, req.Amount, tenantID)
 		} else {
 			comm, err = h.service.Create(c.Request.Context(), req.DealID, req.BrokerID, req.Amount, tenantID)
 		}

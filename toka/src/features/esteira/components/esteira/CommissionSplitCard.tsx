@@ -10,7 +10,7 @@
  */
 
 import { useEffect, useMemo, useState } from "react";
-import { Percent, Users } from "lucide-react";
+import { Percent, Users, AlertTriangle } from "lucide-react";
 import { toast } from "sonner";
 
 import { Button } from "../../../../shared/ui/button";
@@ -21,6 +21,8 @@ import { PercentInput } from "../../../../shared/ui/percent-input";
 import { ConfirmDialog } from "../../../../shared/components/ConfirmDialog";
 import { brokerService, type BrokerDTO } from "../../../../shared/services/broker.service";
 import { dealService, type BrokerParticipation, type BrokerParticipationRole, type DealDTO } from "../../../../shared/services/deal.service";
+import { commissionRulesService } from "../../../../shared/services/commissionRules.service";
+import { tenantFinancialSettingsService } from "../../../../shared/services/tenantFinancialSettings.service";
 import { useCan } from "../../../../shared/permissions/usePermission";
 import { formatCurrencyBRL0 } from "../../../../shared/utils/format";
 
@@ -44,7 +46,11 @@ const ROLE_ORDER: BrokerParticipationRole[] = [
   "imobiliaria",
 ];
 
-const DEFAULT_PERCENTAGES: Record<BrokerParticipationRole, number> = {
+// Defaults globais de fallback — usados apenas quando os serviços de
+// backend (commissionRulesService, tenantFinancialSettingsService)
+// não estão disponíveis. Mantidos sincronizados com o backend em
+// toca-financial/internal/domain/commission/commission_rules.go.
+const FALLBACK_DEFAULT_PERCENTAGES: Record<BrokerParticipationRole, number> = {
   captador: 30,
   co_captador: 0,
   visitador: 20,
@@ -53,7 +59,8 @@ const DEFAULT_PERCENTAGES: Record<BrokerParticipationRole, number> = {
   imobiliaria: 0,
 };
 
-const COMMISSION_DEFAULT = 6; // 6% — fallback quando deal não define
+const FALLBACK_COMMISSION_DEFAULT_SALE = 6;
+const FALLBACK_COMMISSION_DEFAULT_RENT = 100;
 
 // ── Props ───────────────────────────────────────────────────────────
 
@@ -70,12 +77,63 @@ export function CommissionSplitCard({ deal, dealValue, locked, onUpdated }: Comm
   const can = useCan();
   const canEdit = can("deals:write") && !locked;
 
+  // ── Parametrização unificada do backend ──────────────────────────
+  // Substitui os hardcoded FALLBACK_DEFAULT_PERCENTAGES e
+  // FALLBACK_COMMISSION_DEFAULT_* pelos valores reais configurados
+  // no tenant (tenantFinancialSettings + commissionRulesService).
+  // A resolução espelha a ordem do backend:
+  //   (1) deal.commission (campo explícito no negócio)
+  //   (2) tenantFinancialSettings (default por tipo SALE/RENT)
+  //   (3) fallback local (6% venda / 100% locação)
+  const [commissionDefaults, setCommissionDefaults] = useState<{
+    rolePercentages: Record<string, number>;
+    salePct: number;
+    rentPct: number;
+    loaded: boolean;
+  }>({
+    rolePercentages: {},
+    salePct: FALLBACK_COMMISSION_DEFAULT_SALE,
+    rentPct: FALLBACK_COMMISSION_DEFAULT_RENT,
+    loaded: false,
+  });
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const [rules, settings] = await Promise.all([
+          commissionRulesService.get().catch(() => []),
+          tenantFinancialSettingsService.get().catch(() => null),
+        ]);
+        if (cancelled) return;
+        const roleMap: Record<string, number> = {};
+        (rules || []).forEach((r: any) => {
+          roleMap[r.role] = r.default_percentage;
+        });
+        setCommissionDefaults({
+          rolePercentages: roleMap,
+          salePct: settings?.default_commission_pct_sale ?? FALLBACK_COMMISSION_DEFAULT_SALE,
+          rentPct: settings?.default_commission_pct_rent ?? FALLBACK_COMMISSION_DEFAULT_RENT,
+          loaded: true,
+        });
+      } catch {
+        if (!cancelled) {
+          setCommissionDefaults(prev => ({ ...prev, loaded: true }));
+        }
+      }
+    })();
+    return () => { cancelled = true; };
+  }, []);
+
   const participations = useMemo(
     () => deal.broker_participations ?? [],
     [deal.broker_participations],
   );
 
-  const commissionPct = deal.commission ?? COMMISSION_DEFAULT;
+  // Resolve o percentual de comissão seguindo a hierarquia do backend:
+  // 1. deal.commission (explícito) → 2. tenant default por tipo → 3. fallback
+  const commissionPct = deal.commission
+    ?? (deal.type === 'RENT' ? commissionDefaults.rentPct : commissionDefaults.salePct);
   const totalCommission = dealValue * (commissionPct / 100);
 
   // Cache de nomes dos brokers para exibição
@@ -136,6 +194,23 @@ export function CommissionSplitCard({ deal, dealValue, locked, onUpdated }: Comm
         </div>
       </div>
 
+      {/* Validação cross-module: alerta quando splits não somam 100% */}
+      {participations.length > 0 && (() => {
+        const sumPct = participations.reduce((s, p) => s + (p.percentage ?? 0), 0);
+        if (Math.abs(sumPct - 100) >= 0.02) {
+          return (
+            <div className="px-4 py-2 bg-status-warning-soft border-b border-status-warning/20">
+              <p className="text-caption text-status-warning flex items-center gap-1.5">
+                <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                A soma dos splits é {sumPct.toFixed(1)}% — deveria ser 100%.
+                Edite a distribuição para corrigir.
+              </p>
+            </div>
+          );
+        }
+        return null;
+      })()}
+
       {/* Tabela de splits */}
       {participations.length > 0 && (
         <div className="border-t border-border">
@@ -175,6 +250,7 @@ export function CommissionSplitCard({ deal, dealValue, locked, onUpdated }: Comm
           dealValue={dealValue}
           commissionPct={commissionPct}
           existingParticipations={participations}
+          rolePercentages={commissionDefaults.rolePercentages}
           open={editing}
           onOpenChange={setEditing}
           onSaved={() => {
@@ -194,6 +270,8 @@ interface EditorProps {
   dealValue: number;
   commissionPct: number;
   existingParticipations: BrokerParticipation[];
+  /** Percentuais por role carregados do backend (commissionRulesService) */
+  rolePercentages: Record<string, number>;
   open: boolean;
   onOpenChange: (v: boolean) => void;
   onSaved: () => void;
@@ -210,6 +288,7 @@ function CommissionSplitEditor({
   dealValue,
   commissionPct: initialCommissionPct,
   existingParticipations,
+  rolePercentages,
   open,
   onOpenChange,
   onSaved,
@@ -221,6 +300,11 @@ function CommissionSplitEditor({
   const [brokers, setBrokers] = useState<BrokerDTO[]>([]);
   const [saving, setSaving] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
+
+  // Resolve percentual default por role: backend (commissionRulesService)
+  // → fallback local sincronizado com toca-financial/commission_rules.go
+  const defaultForRole = (role: BrokerParticipationRole): number =>
+    rolePercentages[role] ?? FALLBACK_DEFAULT_PERCENTAGES[role];
 
   // ── Inicialização ──
   useEffect(() => {
@@ -245,7 +329,7 @@ function CommissionSplitEditor({
         return {
           role,
           brokerId: existing?.broker_id ?? "",
-          percentage: existing?.percentage ?? DEFAULT_PERCENTAGES[role],
+          percentage: existing?.percentage ?? defaultForRole(role),
         };
       }),
     );
@@ -286,7 +370,7 @@ function CommissionSplitEditor({
     Math.abs(commissionPct - initialCommissionPct) > 0.005 ||
     rows.some((r, i) => {
       const orig = existingParticipations.find((p) => p.role === r.role);
-      if (!orig) return r.percentage !== DEFAULT_PERCENTAGES[r.role];
+      if (!orig) return r.percentage !== defaultForRole(r.role);
       return (
         r.brokerId !== (orig.broker_id ?? "") ||
         Math.abs(r.percentage - (orig.percentage ?? 0)) > 0.005
