@@ -231,7 +231,7 @@ func (h *DealHandler) Create(c *gin.Context) {
 			})
 		}
 		d, err = h.service.SetBrokerParticipations(
-			c.Request.Context(), tenantID, d.ID, "", req.BrokerID, "", participations,
+			c.Request.Context(), tenantID, d.ID, "", req.BrokerID, "", nil, participations,
 		)
 		if err != nil {
 			response.ValidationError(c, err.Error())

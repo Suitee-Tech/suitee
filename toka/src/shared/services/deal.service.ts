@@ -533,8 +533,9 @@ class DealService {
    * should surface those errors to the user with a toast — see the
    * CommissionSplitCard which already does this.
    */
-  async updateBrokerParticipations(id: string, participations: BrokerParticipation[]) {
+  async updateBrokerParticipations(id: string, participations: BrokerParticipation[], commissionPct?: number) {
     return api.put<{ data: DealDTO }>(`${this.baseUrl}/${id}/broker-participations`, {
+      commission: commissionPct,
       participations,
     });
   }

@@ -27,7 +27,7 @@ func TestSetBrokerParticipations_Success(t *testing.T) {
 	d := dealWithSplit(nil)
 	svc := testService(d)
 
-	got, err := svc.SetBrokerParticipations(ctx, d.TenantID, d.ID, "", "actor-1", "Admin User", []deal.BrokerParticipation{
+	got, err := svc.SetBrokerParticipations(ctx, d.TenantID, d.ID, "", "actor-1", "Admin User", nil, []deal.BrokerParticipation{
 		{BrokerID: "broker-cap", Role: deal.BrokerRoleCaptador, Percentage: 30},
 		{BrokerID: "broker-vis", Role: deal.BrokerRoleVisitador, Percentage: 20},
 		{BrokerID: "broker-fec", Role: deal.BrokerRoleFechamento, Percentage: 50},
@@ -65,7 +65,7 @@ func TestSetBrokerParticipations_RejectsSumNot100(t *testing.T) {
 			ctx := context.Background()
 			d := dealWithSplit(nil)
 			svc := testService(d)
-			_, err := svc.SetBrokerParticipations(ctx, d.TenantID, d.ID, "", "actor-1", "", tc.bps)
+			_, err := svc.SetBrokerParticipations(ctx, d.TenantID, d.ID, "", "actor-1", "", nil, tc.bps)
 			if !errors.Is(err, ErrInvalidSplitSum) {
 				t.Errorf("expected ErrInvalidSplitSum, got %v", err)
 			}
@@ -80,7 +80,7 @@ func TestSetBrokerParticipations_ToleratesRoundingWithinPlusMinus001(t *testing.
 	ctx := context.Background()
 	d := dealWithSplit(nil)
 	svc := testService(d)
-	_, err := svc.SetBrokerParticipations(ctx, d.TenantID, d.ID, "", "actor-1", "", []deal.BrokerParticipation{
+	_, err := svc.SetBrokerParticipations(ctx, d.TenantID, d.ID, "", "actor-1", "", nil, []deal.BrokerParticipation{
 		{BrokerID: "b1", Role: deal.BrokerRoleCaptador, Percentage: 33.33},
 		{BrokerID: "b2", Role: deal.BrokerRoleVisitador, Percentage: 33.33},
 		{BrokerID: "b3", Role: deal.BrokerRoleFechamento, Percentage: 33.34},
@@ -94,7 +94,7 @@ func TestSetBrokerParticipations_RejectsEmptySlice(t *testing.T) {
 	ctx := context.Background()
 	d := dealWithSplit(nil)
 	svc := testService(d)
-	_, err := svc.SetBrokerParticipations(ctx, d.TenantID, d.ID, "", "actor-1", "", nil)
+	_, err := svc.SetBrokerParticipations(ctx, d.TenantID, d.ID, "", "actor-1", "", nil, nil)
 	if !errors.Is(err, ErrInvalidSplitSum) {
 		t.Errorf("expected ErrInvalidSplitSum for empty slice, got %v", err)
 	}
@@ -104,7 +104,7 @@ func TestSetBrokerParticipations_RejectsEmptyBrokerID(t *testing.T) {
 	ctx := context.Background()
 	d := dealWithSplit(nil)
 	svc := testService(d)
-	_, err := svc.SetBrokerParticipations(ctx, d.TenantID, d.ID, "", "actor-1", "", []deal.BrokerParticipation{
+	_, err := svc.SetBrokerParticipations(ctx, d.TenantID, d.ID, "", "actor-1", "", nil, []deal.BrokerParticipation{
 		{BrokerID: "", Role: deal.BrokerRoleCaptador, Percentage: 50},
 		{BrokerID: "broker-fec", Role: deal.BrokerRoleFechamento, Percentage: 50},
 	})
@@ -119,7 +119,7 @@ func TestSetBrokerParticipations_RejectsOutOfRangePercentage(t *testing.T) {
 		ctx := context.Background()
 		d := dealWithSplit(nil)
 		svc := testService(d)
-		_, err := svc.SetBrokerParticipations(ctx, d.TenantID, d.ID, "", "actor-1", "", []deal.BrokerParticipation{
+		_, err := svc.SetBrokerParticipations(ctx, d.TenantID, d.ID, "", "actor-1", "", nil, []deal.BrokerParticipation{
 			{BrokerID: "b1", Role: deal.BrokerRoleCaptador, Percentage: pct},
 		})
 		if !errors.Is(err, ErrInvalidSplitSum) {
@@ -136,8 +136,8 @@ func TestSetBrokerParticipations_LockedWhenDealConverted(t *testing.T) {
 	d.Status = deal.StatusConverted // contract signed → split frozen
 	svc := testService(d)
 
-	_, err := svc.SetBrokerParticipations(ctx, d.TenantID, d.ID, "", "actor-1", "", []deal.BrokerParticipation{
-		{BrokerID: "broker-new", Role: deal.BrokerRoleCaptador, Percentage: 100},
+	_, err := svc.SetBrokerParticipations(ctx, d.TenantID, d.ID, "", "actor-1", "", nil, []deal.BrokerParticipation{
+				{BrokerID: "broker-x", Role: deal.BrokerRoleCaptador, Percentage: 100},
 	})
 	if !errors.Is(err, ErrSplitLockedAfterSigned) {
 		t.Errorf("expected ErrSplitLockedAfterSigned for CONVERTED deal, got %v", err)
@@ -160,8 +160,8 @@ func TestSetBrokerParticipations_LockedWhenDealCancelled(t *testing.T) {
 	d.Status = deal.StatusCancelled
 	svc := testService(d)
 
-	_, err := svc.SetBrokerParticipations(ctx, d.TenantID, d.ID, "", "actor-1", "", []deal.BrokerParticipation{
-		{BrokerID: "broker-new", Role: deal.BrokerRoleCaptador, Percentage: 100},
+	_, err := svc.SetBrokerParticipations(ctx, d.TenantID, d.ID, "", "actor-1", "", nil, []deal.BrokerParticipation{
+		{BrokerID: "broker-new2", Role: deal.BrokerRoleCaptador, Percentage: 100},
 	})
 	if !errors.Is(err, ErrSplitLockedAfterSigned) {
 		t.Errorf("expected ErrSplitLockedAfterSigned for CANCELLED deal, got %v", err)
@@ -184,7 +184,7 @@ func TestSetBrokerParticipations_AllowsAcrossEditableStatuses(t *testing.T) {
 			d := dealWithSplit(nil)
 			d.Status = status
 			svc := testService(d)
-			_, err := svc.SetBrokerParticipations(ctx, d.TenantID, d.ID, "", "actor-1", "", []deal.BrokerParticipation{
+			_, err := svc.SetBrokerParticipations(ctx, d.TenantID, d.ID, "", "actor-1", "", nil, []deal.BrokerParticipation{
 				{BrokerID: "broker-fec", Role: deal.BrokerRoleFechamento, Percentage: 100},
 			})
 			if err != nil {
