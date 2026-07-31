@@ -444,6 +444,7 @@ export function ProposalTab({ contract, dealDetails, onRefresh, onGoToTab }: Pro
       {dealDetails && dealDetails.type === "SALE" && (
         <CommissionSplitCard
           deal={dealDetails}
+          dealValue={dealDetails.value}
           locked={dealDetails.status === "CONVERTED" || dealDetails.status === "CANCELLED"}
           onUpdated={onRefresh}
         />
