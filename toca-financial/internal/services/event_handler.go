@@ -171,6 +171,39 @@ func parseContractSignedEvent(event events.Event) (ContractFinancialsInput, erro
 		}
 	}
 
+	// Parties do contrato (comprador, proprietário, cônjuge, etc.)
+	// Cada parte pode ter SharePct > 0 — neste caso, a parte é
+	// beneficiária de uma fatia da comissão além dos brokers.
+	if partiesRaw, ok := payloadMap["parties"].([]interface{}); ok && len(partiesRaw) > 0 {
+		for _, pRaw := range partiesRaw {
+			if pMap, ok := pRaw.(map[string]interface{}); ok {
+				pp := contracts.PartyPayload{}
+				if v, ok := pMap["party_id"].(string); ok {
+					pp.PartyID = v
+				}
+				if v, ok := pMap["lead_id"].(string); ok {
+					pp.LeadID = v
+				}
+				if v, ok := pMap["account_id"].(string); ok {
+					pp.AccountID = v
+				}
+				if v, ok := pMap["email"].(string); ok {
+					pp.Email = v
+				}
+				if v, ok := pMap["role"].(string); ok {
+					pp.Role = v
+				}
+				if v, ok := pMap["is_primary"].(bool); ok {
+					pp.IsPrimary = v
+				}
+				if v, ok := pMap["share_pct"].(float64); ok {
+					pp.SharePct = v
+				}
+				payload.Parties = append(payload.Parties, pp)
+			}
+		}
+	}
+
 	return ContractFinancialsInput{
 		EventID:      event.EventID(),
 		Payload:      payload,

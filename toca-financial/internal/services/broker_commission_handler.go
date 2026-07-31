@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"strings"
 	"time"
 
 	"github.com/oginoino/toca/pkg/audit"
@@ -62,7 +63,16 @@ func (h *BrokerCommissionHandler) Handle(ctx context.Context, in ContractFinanci
 			return err
 		}
 		if h.commissionService != nil {
-			log.Printf("[WARN] contract %s has no broker_participations — Commission entities NOT created. Open them manually if applicable.", p.ContractID)
+			// Cria Commission entity de fallback para que a comissão
+			// apareça no painel Financeiro > Comissões, mesmo sem
+			// broker_participations explícitas no deal. O broker_id
+			// sintético "fallback:<contract_id>" evita colisão com
+			// broker IDs reais.
+			fallbackBrokerID := "fallback:" + p.ContractID
+			sourceEventID := events.DeriveNotificationID(in.EventID, "commission", p.ContractID, fallbackBrokerID, "total")
+			if _, err := h.commissionService.CreateWithRoleFromEvent(ctx, sourceEventID, p.DealID, fallbackBrokerID, p.ContractID, "total", p.CommissionPct, commissionAmount, p.TenantID, p.OwnerID, p.CustomerID, p.PropertyID); err != nil {
+				log.Printf("[WARN] failed to persist fallback Commission for contract %s: %v", p.ContractID, err)
+			}
 		}
 		return nil
 	}
@@ -73,6 +83,12 @@ func (h *BrokerCommissionHandler) Handle(ctx context.Context, in ContractFinanci
 	}
 	if h.commissionService != nil {
 		if be := h.persistCommissionEntities(ctx, in, shares); be != nil {
+			return be
+		}
+		// Cria commissions para partes beneficiárias (SharePct > 0)
+		// — proprietário, comprador, ou cônjuge que recebem fatia da
+		// comissão além dos brokers.
+		if be := h.persistPartyCommissions(ctx, in, commissionAmount); be != nil {
 			return be
 		}
 	}
@@ -139,7 +155,7 @@ func (h *BrokerCommissionHandler) persistCommissionEntities(ctx context.Context,
 			continue
 		}
 		sourceEventID := events.DeriveNotificationID(in.EventID, "commission", p.ContractID, share.BrokerID, share.Role)
-		c, err := h.commissionService.CreateWithRoleFromEvent(ctx, sourceEventID, p.DealID, share.BrokerID, p.ContractID, share.Role, share.Percentage, share.Amount, p.TenantID)
+		c, err := h.commissionService.CreateWithRoleFromEvent(ctx, sourceEventID, p.DealID, share.BrokerID, p.ContractID, share.Role, share.Percentage, share.Amount, p.TenantID, p.OwnerID, p.CustomerID, p.PropertyID)
 		if err != nil {
 			log.Printf("[WARN] failed to persist Commission for broker %s deal %s: %v", share.BrokerID, p.DealID, err)
 			if firstErr == nil {
@@ -171,6 +187,77 @@ func (h *BrokerCommissionHandler) persistCommissionEntities(ctx context.Context,
 	}
 	if firstErr != nil {
 		return &BestEffortError{Phase: "commission_entity", Err: firstErr}
+	}
+	return nil
+}
+
+// persistPartyCommissions creates Commission domain entities for contract
+// parties (buyer, owner, spouse) that carry a SharePct > 0 — i.e., the
+// party is entitled to a slice of the commission beyond what the brokers
+// receive. Uses AccountID as the beneficiary identifier (BrokerID field)
+// since parties don't have a broker_id. Best-effort: ledger is separate,
+// entities can be backfilled by ops.
+func (h *BrokerCommissionHandler) persistPartyCommissions(ctx context.Context, in ContractFinancialsInput, commissionAmount float64) *BestEffortError {
+	p := in.Payload
+	if len(p.Parties) == 0 {
+		return nil
+	}
+
+	var firstErr error
+	for _, party := range p.Parties {
+		if party.SharePct <= 0 {
+			continue
+		}
+		// Usa AccountID (ou PartyID como fallback) como identificador
+		// da parte beneficiária.
+		beneficiaryID := party.AccountID
+		if beneficiaryID == "" {
+			beneficiaryID = party.PartyID
+		}
+		if beneficiaryID == "" {
+			log.Printf("[WARN] party commission skipped (empty id) for deal %s role=%s share_pct=%.1f", p.DealID, party.Role, party.SharePct)
+			continue
+		}
+
+		role := strings.ToLower(party.Role)
+		amount := commissionAmount * (party.SharePct / 100)
+
+		sourceEventID := events.DeriveNotificationID(in.EventID, "commission_party", p.ContractID, beneficiaryID, role)
+		c, err := h.commissionService.CreateWithRoleFromEvent(ctx, sourceEventID, p.DealID, beneficiaryID, p.ContractID, role, party.SharePct, amount, p.TenantID, p.OwnerID, p.CustomerID, p.PropertyID)
+		if err != nil {
+			log.Printf("[WARN] failed to persist party Commission for %s deal %s role=%s share=%.1f%%: %v", beneficiaryID, p.DealID, role, party.SharePct, err)
+			if firstErr == nil {
+				firstErr = err
+			}
+			continue
+		}
+		audit.Record(ctx, audit.Entry{
+			Action:     "commission.created",
+			EntityType: "Commission",
+			EntityID:   c.ID,
+			After: map[string]any{
+				"deal_id":    p.DealID,
+				"party_id":   party.PartyID,
+				"account_id": party.AccountID,
+				"role":       role,
+				"percentage": party.SharePct,
+				"amount":     amount,
+				"status":     string(c.Status),
+			},
+			Metadata: map[string]any{
+				"contract_id":    p.ContractID,
+				"deal_type":      p.Type,
+				"contract_value": p.Value,
+				"commission_pct": p.CommissionPct,
+				"source_trigger": "contract.signed",
+				"commission_type": "party_share",
+				"tenant_id":       p.TenantID,
+			},
+		})
+	}
+
+	if firstErr != nil {
+		return &BestEffortError{Phase: "party_commission_entity", Err: firstErr}
 	}
 	return nil
 }
