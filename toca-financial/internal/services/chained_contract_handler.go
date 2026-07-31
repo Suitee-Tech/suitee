@@ -20,11 +20,12 @@ import (
 //     aborted, so existing behaviour is preserved.
 //  2. OwnerTransfer — fail-fast. Without the transfer row the owner-side
 //     ledger is incomplete and downstream financial reporting breaks.
-//  3. BrokerCommission — fail-fast for the Transaction ledger writes;
-//     Commission entities are best-effort and routed to audit.
-//  4. CrossCompany — fully best-effort. Single-company financials are
-//     already complete by this point; any cross-company write that fails
-//     surfaces via audit for ops to backfill.
+//  3. CrossCompany — fully best-effort. Runs BEFORE broker commission so
+//     it can reduce p.CommissionPct to the closing company's share; the
+//     broker step distributes only the reduced portion.
+//  4. BrokerCommission — fail-fast for the Transaction ledger writes;
+//     Commission entities are best-effort and routed to audit. Receives
+//     the already-reduced p.CommissionPct from the CrossCompany step.
 //
 // Best-effort sub-failures are surfaced via audit.Record
 // (action="contract.financials.best_effort_failed") so operators can
