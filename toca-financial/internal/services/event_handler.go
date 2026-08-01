@@ -52,7 +52,7 @@ func NewContractSignedEventHandler(pgDB *database.PostgresDB, chargeService *Cha
 		NewOwnerTransferHandler(transferService, tenantSettings),
 		NewBrokerCommissionHandler(txService, commissionService, commissionRulesService),
 		NewCrossCompanyHandler(crossRepo, txService, commissionService, partnerRoyaltyService),
-	)
+	).WithDB(pgDB)
 
 	return func(ctx context.Context, event events.Event) error {
 		in, err := parseContractSignedEvent(event)
@@ -94,11 +94,6 @@ func NewContractSignedEventHandler(pgDB *database.PostgresDB, chargeService *Cha
 
 		log.Printf("[AUDIT] Generating financials for contract %s (type: %s, value: %.2f, commission: %.1f%%, tenant_id: %s)\n",
 			p.ContractID, p.Type, p.Value, p.CommissionPct, p.TenantID)
-
-		// pgDB is currently only used to reach this branch — the PG
-		// pilot intentionally short-circuits to the same path. Keep the
-		// reference so the wiring in main.go doesn't need to change.
-		_ = pgDB
 
 		if err := chain.Handle(ctx, in); err != nil {
 			return err

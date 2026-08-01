@@ -32,13 +32,19 @@ func NewTransferChargeHook(ts *TransferService, settings *TenantFinancialSetting
 // EnsureMonthlyForChargePaid resolve adminFeePct via tenant settings,
 // delegando a criação/idempotência para o TransferService. Erros são
 // logados mas não retornados — o caller (ChargeService.MarkPaid) já
-// gravou o status PAID; o repasse mensal é um side-effect best-effort
+// gravou o status; o repasse mensal é um side-effect best-effort
 // reparável via CLI/dashboard.
+//
+// Aceita RENT e SALE — em ambos os casos o repasse é gerado com o
+// PaidAmount da charge (parcial ou total). Para SALE sem reference_month,
+// o EnsureMonthlyForChargePaid rejeita internamente e o erro é logado.
 func (h *TransferChargeHook) EnsureMonthlyForChargePaid(ctx context.Context, c *charge.Charge) error {
 	if h.transferService == nil || c == nil {
 		return nil
 	}
-	if c.Type != charge.TypeRent {
+	// Accept RENT and SALE — both generate monthly owner transfers.
+	// Other types (MAINTENANCE, etc.) are silently skipped.
+	if c.Type != charge.TypeRent && c.Type != charge.TypeSale {
 		return nil
 	}
 	var adminFeePct float64

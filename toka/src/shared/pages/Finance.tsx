@@ -454,7 +454,12 @@ export function Finance() {
       return b?.name || '';
     };
     const pickPct = (role: string): number => commissionRulesByRole[role] ?? 0;
-    const matchingDeal = deals.find((d) => d.id === cId);
+    // Busca o deal associado via contract.deal_id — não pelo contract.id,
+    // que é diferente do deal.id. Sem isso, brokerParticipations nunca
+    // é encontrado e os splits da esteira são ignorados.
+    const matchingDeal = contract.deal_id
+      ? deals.find((d) => d.id === contract.deal_id)
+      : undefined;
     const bps: Array<{ broker_id?: string; role?: string; percentage?: number }> =
       matchingDeal?.brokerParticipations || [];
     let newParticipants;
@@ -497,8 +502,12 @@ export function Finance() {
         try {
           preview = await financialPreviewService.getByContract(cId);
         } catch {
-          // Fallback: tenta buscar pelo deal quando o contrato não existe ainda
-          preview = await financialPreviewService.getByDeal(cId);
+          // Fallback: tenta buscar pelo deal associado ao contrato
+          if (contract.deal_id) {
+            preview = await financialPreviewService.getByDeal(contract.deal_id);
+          } else {
+            throw new Error('Sem deal_id no contrato para fallback');
+          }
         }
 
         const hasCommissions = preview.commissions && preview.commissions.length > 0;

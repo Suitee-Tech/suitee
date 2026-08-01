@@ -3,7 +3,9 @@ package services
 import (
 	"context"
 
+	"github.com/jmoiron/sqlx"
 	"github.com/oginoino/toca/pkg/audit"
+	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/pkg/logger"
 )
 
@@ -36,6 +38,7 @@ type ChainedContractHandler struct {
 	ownerTransfer    *OwnerTransferHandler
 	brokerCommission *BrokerCommissionHandler
 	crossCompany     *CrossCompanyHandler
+	db               *database.PostgresDB
 }
 
 // NewChainedContractHandler composes the sub-handlers. crossCompany
@@ -55,10 +58,29 @@ func NewChainedContractHandler(
 	}
 }
 
-// Handle runs the pipeline. Returns the first fail-fast error from any
-// sub-handler. Best-effort errors are reported via audit and do NOT
-// abort the chain.
+// WithDB enables transactional execution. When set, Handle() wraps all
+// pipeline steps in a single SQL transaction: if any step fails, every
+// preceding write is rolled back atomically. Without it, steps commit
+// independently (legacy behaviour).
+func (h *ChainedContractHandler) WithDB(db *database.PostgresDB) *ChainedContractHandler {
+	h.db = db
+	return h
+}
+
+// Handle runs the pipeline inside a single SQL transaction when WithDB
+// was called. Returns the first fail-fast error from any sub-handler.
+// Best-effort errors are reported via audit and do NOT abort the chain.
 func (h *ChainedContractHandler) Handle(ctx context.Context, in ContractFinancialsInput) error {
+	if h.db == nil {
+		return h.handleSteps(ctx, in)
+	}
+	return h.db.RunInTx(ctx, func(tx *sqlx.Tx) error {
+		return h.handleSteps(database.WithTx(ctx, tx), in)
+	})
+}
+
+// handleSteps executes the 4 pipeline steps sequentially.
+func (h *ChainedContractHandler) handleSteps(ctx context.Context, in ContractFinancialsInput) error {
 	// Trace ID = event ID para correlação de todos os logs do pipeline
 	traceFields := map[string]interface{}{
 		"trace_id":     in.EventID,
