@@ -621,6 +621,13 @@ export function Finance() {
   //   (a) participação do broker no deal (broker_participations)
   //   (b) regra padrão por role (commissionRulesByRole)
   //   (c) percentual geral do deal (deal.commission)
+  //   (d) default do tenant conforme origem (venda/locação)
+  //
+  // IMPORTANTE: a participação do broker (broker_participations.percentage
+  // e commissionRulesByRole) representa o SPLIT da comissão total
+  // (ex: 30% = 30% da comissão de 6%), NÃO o percentual direto sobre o
+  // valor base. O commissionPercent do draft é o percentual EFETIVO sobre
+  // o baseValue — ex: 6% * 30% = 1.8% (não 30%).
   // A edição manual subsequente é sempre permitida — o auto-populate é
   // apenas uma sugestão inicial.
   const handleBeneficiaryChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
@@ -641,36 +648,45 @@ export function Finance() {
 
     draftDispatch({ type: 'SET_BENEFICIARY', beneficiaryId: brokerId, beneficiaryName: broker.name });
 
-    // Auto-popula o percentual de comissão a partir dos dados disponíveis:
-    // 1. Participação do broker no deal (broker_participations)
+    // Resolve o percentual geral de comissão (sobre o valor do negócio).
+    // Hierarquia: deal.commission → contract.commission_pct → tenant default.
     const matchingDeal = deals.find(d => d.id === selectedContractId);
     const bps: Array<{ broker_id?: string; role?: string; percentage?: number }> =
       matchingDeal?.brokerParticipations || [];
+    const overallPct = matchingDeal?.commission
+      ?? (lancamentoOrigem === 'venda' ? tenantDefaults.sale : tenantDefaults.rent);
+
+    // Auto-popula o percentual de comissão a partir dos dados disponíveis:
+    // 1. Participação do broker no deal (broker_participations)
+    //    bpMatch.percentage é o SPLIT (ex: 30%), precisa ser convertido
+    //    para percentual efetivo: overallPct * (splitPct / 100)
     const bpMatch = bps.find(bp => bp.broker_id === brokerId);
     if (bpMatch && bpMatch.percentage && bpMatch.percentage > 0) {
-      draftDispatch({ type: 'SET_COMMISSION_PERCENT', value: bpMatch.percentage });
+      const effectivePct = overallPct * (bpMatch.percentage / 100);
+      draftDispatch({ type: 'SET_COMMISSION_PERCENT', value: effectivePct });
       return;
     }
 
     // 2. Regra padrão por role (commissionRulesByRole)
+    //    Mesmo tratamento: rolePct é split, converter para efetivo.
     if (bpMatch?.role) {
       const rolePct = commissionRulesByRole[bpMatch.role.toLowerCase()];
       if (rolePct && rolePct > 0) {
-        draftDispatch({ type: 'SET_COMMISSION_PERCENT', value: rolePct });
+        const effectivePct = overallPct * (rolePct / 100);
+        draftDispatch({ type: 'SET_COMMISSION_PERCENT', value: effectivePct });
         return;
       }
     }
 
-    // 3. Percentual geral do deal como fallback
+    // 3. Percentual geral do deal como fallback (já é o valor efetivo)
     const dealCommission = matchingDeal?.commission;
     if (dealCommission && dealCommission > 0) {
       draftDispatch({ type: 'SET_COMMISSION_PERCENT', value: dealCommission });
       return;
     }
 
-    // 4. Fallback: default do tenant conforme origem
-    const defaultPct = lancamentoOrigem === 'venda' ? tenantDefaults.sale : tenantDefaults.rent;
-    draftDispatch({ type: 'SET_COMMISSION_PERCENT', value: defaultPct });
+    // 4. Fallback: default do tenant conforme origem (já é valor efetivo)
+    draftDispatch({ type: 'SET_COMMISSION_PERCENT', value: overallPct });
   };
 
   const handleParticipantPercentChange = (id: number, newPercent: string) => {

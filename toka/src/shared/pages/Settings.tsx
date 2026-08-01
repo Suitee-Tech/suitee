@@ -14,6 +14,7 @@ import { AppearanceTab } from "./Settings/AppearanceTab";
 import { PermissionsTab } from "./Settings/PermissionsTab";
 import { NotificationsTab } from "./Settings/NotificationsTab";
 import { IntegrationsTab } from "./Settings/IntegrationsTab";
+import { CommissionTab } from "./Settings/CommissionTab";
 import { GeneralTab } from "./Settings/GeneralTab";
 
 export { type TabRef } from "./Settings/_shared";
@@ -163,6 +164,7 @@ export function Settings() {
                   {activeTab === "permissions" && <PermissionsTab ref={tabRef} onChange={markChanged} />}
                   {activeTab === "notifications" && <NotificationsTab ref={tabRef} onChange={markChanged} />}
                   {activeTab === "integrations" && <IntegrationsTab ref={tabRef} onChange={markChanged} />}
+                  {activeTab === "commission" && <CommissionTab ref={tabRef} onChange={markChanged} />}
                   {activeTab === "general" && <GeneralTab ref={tabRef} onChange={markChanged} />}
                 </motion.div>
               </AnimatePresence>
