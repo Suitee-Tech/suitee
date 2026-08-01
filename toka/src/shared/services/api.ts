@@ -7,6 +7,13 @@ export { normalizeStorageUrl } from '../media';
 
 export const API_URL = getEnv('VITE_API_URL') || 'http://localhost:8080/api/v1';
 
+// Dedup concurrent refresh calls: when N parallel 401 responses trigger
+// refresh, only the first actually calls POST /auth/refresh — the rest
+// share the same promise. Prevents the "first refresh invalidates the
+// cookie → remaining N-1 fail → onRefreshFailure hard redirect" cascade
+// that aborts all in-flight requests on first page load.
+let activeRefresh: Promise<string> | null = null
+
 export const getGatewayOrigin = (): string => {
  // Suporta API_URL absoluto (http://...) e relativo (/api/v1)
  try {
@@ -119,6 +126,14 @@ const isAuthEndpoint = (url: string | undefined): boolean => {
   return /\/auth\/(login|register|refresh|otp|forgot-password|reset-password|invitations)\b/i.test(u)
 }
 
+// switch-context / switch-company are authenticated calls that carry a
+// Bearer token — but a 401 from them means the user's context is truly
+// invalid (e.g. company deleted), not just an expired access token.
+// Do NOT attempt token refresh on these; let the caller handle the
+// error gracefully instead of triggering a hard redirect to /login.
+const isContextSwitchEndpoint = (url: string | undefined): boolean =>
+  /\/auth\/(switch-context|switch-company)\b/i.test(String(url ?? ''))
+
 const api = createHttpClient({
   baseURL: API_URL,
   withCredentials: true,
@@ -142,6 +157,7 @@ const api = createHttpClient({
     if (error.response?.status !== 401) return false;
     if (originalRequest._retry) return false;
     if (isAuthEndpoint(originalRequest.url)) return false;
+    if (isContextSwitchEndpoint(originalRequest.url)) return false;
 
     const isPortalRoute = typeof window !== "undefined" && window.location.pathname.startsWith("/portal");
     if (isPortalRoute) return false;
@@ -151,13 +167,22 @@ const api = createHttpClient({
     return true;
   },
   refreshAccessToken: async ({ client }) => {
-    const refreshResponse = await client.post<any>("/auth/refresh", {});
-    const refreshData = refreshResponse.data?.data || refreshResponse.data;
-    const newToken = refreshData?.access_token;
-    if (!newToken) {
-      throw new Error("No access token");
+    if (!activeRefresh) {
+      activeRefresh = (async () => {
+        try {
+          const refreshResponse = await client.post<any>("/auth/refresh", {});
+          const refreshData = refreshResponse.data?.data || refreshResponse.data;
+          const newToken = refreshData?.access_token;
+          if (!newToken) {
+            throw new Error("No access token");
+          }
+          return newToken as string;
+        } finally {
+          activeRefresh = null;
+        }
+      })();
     }
-    return newToken as string;
+    return activeRefresh;
   },
   onRefreshFailure: () => {
     setAccessToken(null);
