@@ -26,6 +26,7 @@ import { useDebouncedValue } from "../hooks/useDebouncedValue";
 import { checkEmailAvailability, checkPhoneAvailability } from "../services/auth.service";
 
 import suiteeLogo from "../../assets/logo.png";
+import { CompanyLogo } from "../components/CompanyLogo";
 import { Button } from "../ui/button";
 // removed suiteeIcon
 
@@ -676,7 +677,7 @@ export function Login() {
 
  <div className="mt-8 bg-primary-50 border border-primary-100 rounded-xl p-4 flex gap-3">
  <div className="mt-1 shrink-0">
- <img src="/icon.png" alt="suitee Icon" className="w-5 h-5 object-contain" />
+ <CompanyLogo logoUrl={themeSettings?.logoUrl} className="w-5 h-5 object-contain" />
  </div>
  <div>
  <h4 className="text-sm font-bold text-primary-900">Recebeu um convite?</h4>
