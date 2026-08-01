@@ -157,8 +157,13 @@ func (h *BrokerCommissionHandler) resolveShares(ctx context.Context, in Contract
 
 // emitLedgerForShares writes one Transaction.TypeComissao row per
 // broker share. Fail-fast: a missing ledger row corrupts the report.
+// Shares com amount <= 0 (ex: imobiliária com 0% default) são puladas
+// para não poluir a tabela financial.transactions com registros zerados.
 func (h *BrokerCommissionHandler) emitLedgerForShares(ctx context.Context, eventID, contractID, tenantID string, shares []brokerCommissionShare) error {
 	for _, share := range shares {
+		if share.Amount <= 0 {
+			continue
+		}
 		desc := fmt.Sprintf("Comissão - %s (%.1f%%)", share.Role, share.Percentage)
 		tx := transaction.New(contractID, transaction.TypeComissao, desc, share.Amount, time.Now(), tenantID)
 		tx.Category = "Comissão"
@@ -195,6 +200,11 @@ func (h *BrokerCommissionHandler) persistCommissionEntities(ctx context.Context,
 	for _, share := range shares {
 		if share.BrokerID == "" {
 			log.Printf("[WARN] SALE commission skipped (empty broker_id) for deal %s role=%s", p.DealID, share.Role)
+			continue
+		}
+		// Pula shares com amount <= 0 (ex: imobiliária com 0% default)
+		// para não criar Commission entities com valor zerado.
+		if share.Amount <= 0 {
 			continue
 		}
 		sourceEventID := events.DeriveNotificationID(in.EventID, "commission", p.ContractID, share.BrokerID, share.Role)
