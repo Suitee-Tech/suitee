@@ -1,6 +1,8 @@
 package transaction
 
 import (
+	"fmt"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -13,15 +15,51 @@ const (
 	TypeDespesa  Type = "despesa"
 	TypeRepasse  Type = "repasse"
 	TypeComissao Type = "comissao"
+	TypeEstorno  Type = "estorno"
 )
 
 type Status string
 
 const (
-	StatusPendente Status = "Pendente"
-	StatusPago     Status = "Pago"
-	StatusEmAtraso Status = "Em Atraso"
+	StatusPending  Status = "PENDING"
+	StatusPaid     Status = "PAID"
+	StatusOverdue  Status = "OVERDUE"
+	StatusReversed Status = "REVERSED"
+
+	// Legacy Portuguese aliases — kept for backward compatibility with
+	// existing database records and API consumers that have not migrated.
+	StatusPendente  Status = StatusPending
+	StatusPago      Status = StatusPaid
+	StatusEmAtraso  Status = StatusOverdue
+	StatusEstornado Status = StatusReversed
 )
+
+// ValidTypes maps all known transaction types for validation.
+var ValidTypes = map[Type]bool{
+	TypeReceita:  true,
+	TypeDespesa:  true,
+	TypeRepasse:  true,
+	TypeComissao: true,
+	TypeEstorno:  true,
+}
+
+// ValidStatuses maps all known transaction statuses for validation.
+var ValidStatuses = map[Status]bool{
+	StatusPending:  true,
+	StatusPaid:     true,
+	StatusOverdue:  true,
+	StatusReversed: true,
+}
+
+// IsValidType checks whether a type string is a known Type.
+func IsValidType(t Type) bool {
+	return ValidTypes[t]
+}
+
+// IsValidStatus checks whether a status string is a known Status.
+func IsValidStatus(s Status) bool {
+	return ValidStatuses[s]
+}
 
 type Transaction struct {
 	ID                    string     `json:"id" bson:"_id"`
@@ -49,6 +87,7 @@ type Transaction struct {
 }
 
 func New(contractID string, txType Type, description string, value float64, date time.Time, tenantID string) *Transaction {
+	// Normalize legacy Portuguese statuses — the canonical form is English.
 	now := time.Now()
 	return &Transaction{
 		ID:          uuid.New().String(),
@@ -57,28 +96,67 @@ func New(contractID string, txType Type, description string, value float64, date
 		Description: description,
 		Value:       value,
 		Date:        date,
-		Status:      StatusPendente,
+		Status:      StatusPending,
 		TenantID:    tenantID,
 		CreatedAt:   now,
 		UpdatedAt:   now,
 	}
 }
 
+// Validate performs domain-level validation on the transaction fields.
+func (t *Transaction) Validate() error {
+	if !IsValidType(t.Type) {
+		return fmt.Errorf("invalid transaction type: %s", t.Type)
+	}
+	if !IsValidStatus(t.Status) {
+		return fmt.Errorf("invalid transaction status: %s", t.Status)
+	}
+	if t.Value == 0 {
+		return fmt.Errorf("transaction value must be non-zero")
+	}
+	if t.TenantID == "" {
+		return fmt.Errorf("tenant_id is required")
+	}
+	if strings.TrimSpace(t.Description) == "" && strings.TrimSpace(t.Category) == "" && t.ContractID == "" {
+		return fmt.Errorf("a manual transaction requires a description or category when contract_id is empty")
+	}
+	return nil
+}
+
 // MarkPaid records a manual baixa: the entry transitions to Pago with the
 // payment date and (optionally) the method used. Idempotent if already Pago.
 func (t *Transaction) MarkPaid(paymentDate time.Time, method string) {
-	if t.Status == StatusPago {
+	if t.Status == StatusPaid {
 		return
 	}
 	if paymentDate.IsZero() {
 		paymentDate = time.Now()
 	}
-	t.Status = StatusPago
+	t.Status = StatusPaid
 	t.PaymentDate = &paymentDate
 	if method != "" {
 		t.PaymentMethod = method
 	}
 	t.UpdatedAt = time.Now()
+}
+
+// Reverse creates a new Transaction that negates this one (estorno). The
+// caller must persist the returned transaction via the repository.
+func (t *Transaction) Reverse(reason string, reversedID string) *Transaction {
+	now := time.Now()
+	return &Transaction{
+		ID:          uuid.New().String(),
+		ContractID:  t.ContractID,
+		Type:        TypeEstorno,
+		Description: "Estorno: " + reason + " (ref: " + reversedID + ")",
+		Value:       -t.Value,
+		Date:        now,
+		Status:      StatusPago,
+		Category:    t.Category,
+		TenantID:    t.TenantID,
+		CreatedAt:   now,
+		UpdatedAt:   now,
+	}
 }
 
 type Repository interface {

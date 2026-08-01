@@ -216,3 +216,10 @@ func (r *commissionPostgresRepository) ListByBrokerID(ctx context.Context, tenan
 	}
 	return out, total, rows.Err()
 }
+
+func (r *commissionPostgresRepository) Delete(ctx context.Context, id, tenantID string) error {
+	_, err := r.db.ExecContext(ctx,
+		"UPDATE financial.commissions SET deleted_at = NOW() WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL",
+		id, tenantID)
+	return err
+}
