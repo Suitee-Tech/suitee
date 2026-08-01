@@ -10,7 +10,7 @@
  */
 
 import { useEffect, useMemo, useState } from "react";
-import { Percent, Users, AlertTriangle } from "lucide-react";
+import { Percent, Users, AlertTriangle, Info } from "lucide-react";
 import { toast } from "sonner";
 
 import { Button } from "../../../../shared/ui/button";
@@ -204,6 +204,27 @@ export function CommissionSplitCard({ deal, dealValue, locked, onUpdated }: Comm
                 <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
                 A soma dos splits é {sumPct.toFixed(1)}% — deveria ser 100%.
                 Edite a distribuição para corrigir.
+              </p>
+            </div>
+          );
+        }
+        return null;
+      })()}
+
+      {/* Indicador de remainder para imobiliária */}
+      {participations.length > 0 && (() => {
+        const imob = participations.find(p => p.role === 'imobiliaria');
+        const othersSum = participations
+          .filter(p => p.role !== 'imobiliaria')
+          .reduce((s, p) => s + (p.percentage ?? 0), 0);
+        const remainder = 100 - othersSum;
+        if (imob && imob.percentage === 0 && remainder > 0) {
+          return (
+            <div className="px-4 py-1.5 bg-blue-50 dark:bg-blue-950/30 border-b border-blue-200 dark:border-blue-800">
+              <p className="text-caption text-blue-700 dark:text-blue-300 flex items-center gap-1.5">
+                <Info className="w-3.5 h-3.5 shrink-0" />
+                Imobiliária (restante): {remainder.toFixed(1)}% —{' '}
+                {formatCurrencyBRL0(totalCommission * (remainder / 100))}
               </p>
             </div>
           );
