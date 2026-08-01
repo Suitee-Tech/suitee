@@ -26,7 +26,7 @@ func (r *transferPostgresRepository) Create(ctx context.Context, t *transfer.Own
 	t.CreatedAt = time.Now()
 	metadata, _ := json.Marshal(t)
 	query := `INSERT INTO financial.transfers (id, tenant_id, metadata) VALUES ($1, $2, $3) RETURNING created_at`
-	if err := r.db.QueryRowContext(ctx, query, t.ID, t.TenantID, string(metadata)).Scan(&t.CreatedAt); err != nil {
+	if err := r.db.QueryRow(ctx, query, t.ID, t.TenantID, string(metadata)).Scan(&t.CreatedAt); err != nil {
 		// Mapeia a violação do unique partial index
 		// uq_finance_transfers_monthly para o sentinel do domain, para
 		// que o hook (EnsureMonthlyForChargePaid) trate como caso
@@ -43,7 +43,7 @@ func (r *transferPostgresRepository) Create(ctx context.Context, t *transfer.Own
 // reference_month), ou nil quando ausente.
 func (r *transferPostgresRepository) GetByContractMonth(ctx context.Context, tenantID, contractID, referenceMonth string) (*transfer.OwnerTransfer, error) {
 	var metadata []byte
-	err := r.db.QueryRowContext(ctx, `
+	err := r.db.QueryRow(ctx, `
 		SELECT metadata
 		FROM financial.transfers
 		WHERE tenant_id = $1
@@ -77,7 +77,7 @@ func isUniqueMonthlyViolation(err error) bool {
 
 func (r *transferPostgresRepository) GetByID(ctx context.Context, tenantID, id string) (*transfer.OwnerTransfer, error) {
 	var metadata []byte
-	err := r.db.QueryRowContext(ctx, "SELECT metadata FROM financial.transfers WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL", id, tenantID).Scan(&metadata)
+	err := r.db.QueryRow(ctx, "SELECT metadata FROM financial.transfers WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL", id, tenantID).Scan(&metadata)
 	if err != nil {
 		return nil, fmt.Errorf("transfer not found: %w", err)
 	}
@@ -89,12 +89,12 @@ func (r *transferPostgresRepository) GetByID(ctx context.Context, tenantID, id s
 func (r *transferPostgresRepository) Update(ctx context.Context, t *transfer.OwnerTransfer) error {
 	t.UpdatedAt = time.Now()
 	metadata, _ := json.Marshal(t)
-	_, err := r.db.ExecContext(ctx, "UPDATE financial.transfers SET metadata = $1, updated_at = NOW() WHERE id = $2 AND tenant_id = $3 AND deleted_at IS NULL", string(metadata), t.ID, t.TenantID)
+	_, err := r.db.Exec(ctx, "UPDATE financial.transfers SET metadata = $1, updated_at = NOW() WHERE id = $2 AND tenant_id = $3 AND deleted_at IS NULL", string(metadata), t.ID, t.TenantID)
 	return err
 }
 
 func (r *transferPostgresRepository) UpdateStatus(ctx context.Context, tenantID, id string, status transfer.Status) error {
-	_, err := r.db.ExecContext(ctx, "UPDATE financial.transfers SET metadata = jsonb_set(metadata, '{status}', to_jsonb($1::text)) WHERE id = $2 AND tenant_id = $3", status, id, tenantID)
+	_, err := r.db.Exec(ctx, "UPDATE financial.transfers SET metadata = jsonb_set(metadata, '{status}', to_jsonb($1::text)) WHERE id = $2 AND tenant_id = $3", status, id, tenantID)
 	return err
 }
 
@@ -133,13 +133,13 @@ func (r *transferPostgresRepository) List(ctx context.Context, tenantID, contrac
 
 	whereSQL := "WHERE " + strings.Join(where, " AND ")
 	var total int64
-	if err := r.db.QueryRowContext(ctx, "SELECT COUNT(1) FROM financial.transfers "+whereSQL, args...).Scan(&total); err != nil {
+	if err := r.db.QueryRow(ctx, "SELECT COUNT(1) FROM financial.transfers "+whereSQL, args...).Scan(&total); err != nil {
 		return nil, 0, err
 	}
 
 	args = append(args, limit, offset)
 	query := fmt.Sprintf("SELECT metadata FROM financial.transfers %s ORDER BY created_at DESC LIMIT $%d OFFSET $%d", whereSQL, argN, argN+1)
-	rows, err := r.db.QueryContext(ctx, query, args...)
+	rows, err := r.db.Query(ctx, query, args...)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -221,7 +221,7 @@ func (r *transferPostgresRepository) ListByOwnerLeadIDs(ctx context.Context, ten
 	whereSQL := "WHERE " + strings.Join(where, " AND ")
 
 	var total int64
-	if err := r.db.QueryRowContext(ctx, "SELECT COUNT(1) FROM financial.transfers "+whereSQL, args...).Scan(&total); err != nil {
+	if err := r.db.QueryRow(ctx, "SELECT COUNT(1) FROM financial.transfers "+whereSQL, args...).Scan(&total); err != nil {
 		return nil, 0, err
 	}
 
@@ -230,7 +230,7 @@ func (r *transferPostgresRepository) ListByOwnerLeadIDs(ctx context.Context, ten
 		"SELECT metadata FROM financial.transfers %s ORDER BY created_at DESC LIMIT $%d OFFSET $%d",
 		whereSQL, argN, argN+1,
 	)
-	rows, err := r.db.QueryContext(ctx, query, args...)
+	rows, err := r.db.Query(ctx, query, args...)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -318,13 +318,13 @@ func (r *transferPostgresRepository) Search(ctx context.Context, tenantID string
 
 	whereSQL := "WHERE " + strings.Join(where, " AND ")
 	var total int64
-	if err := r.db.QueryRowContext(ctx, "SELECT COUNT(1) FROM financial.transfers "+whereSQL, args...).Scan(&total); err != nil {
+	if err := r.db.QueryRow(ctx, "SELECT COUNT(1) FROM financial.transfers "+whereSQL, args...).Scan(&total); err != nil {
 		return nil, 0, err
 	}
 
 	args = append(args, limit, offset)
 	query := fmt.Sprintf("SELECT metadata FROM financial.transfers %s ORDER BY created_at DESC LIMIT $%d OFFSET $%d", whereSQL, argN, argN+1)
-	rows, err := r.db.QueryContext(ctx, query, args...)
+	rows, err := r.db.Query(ctx, query, args...)
 	if err != nil {
 		return nil, 0, err
 	}
