@@ -1,4 +1,4 @@
-import type { Dispatch, SetStateAction } from "react";
+import { useEffect, useState, useMemo, type Dispatch, type SetStateAction } from "react";
 import {
  CheckCircle2,
  DollarSign,
@@ -6,6 +6,7 @@ import {
  Hand,
  Search,
  Zap,
+ Loader2,
 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { clsx } from "clsx";
@@ -16,44 +17,120 @@ import { EmptyState } from "../../ui/EmptyState";
 import { Button } from "../../ui/button";
 import type { FilterAction } from "./state";
 import { formatCurrency } from "./presentation";
+import { utilityAccountService, type UtilityAccount, type UtilityAccountType } from "../../services/utilityAccount.service";
 
-type ContasSectionProps = {
- contracts: Contract[];
- focusMode: boolean;
- contasSearch: string;
- filtersDispatch: Dispatch<FilterAction>;
- setExportConfig: Dispatch<SetStateAction<ExportConfig | null>>;
+const UTILITY_TYPE_LABELS: Record<UtilityAccountType, string> = {
+  AGUA: "Água",
+  ENERGIA: "Luz",
+  GAS: "Gás",
+  CONDOMINIO: "Condomínio",
+  IPTU: "IPTU",
+  INTERNET: "Internet",
+  SEGURO: "Seguro",
+  OUTROS: "Outros",
 };
 
+const UTILITY_TYPE_COLORS: Record<UtilityAccountType, string> = {
+  AGUA: "bg-primary-50 text-primary-600 border-primary-100",
+  ENERGIA: "bg-status-warning-soft text-status-warning border-status-warning/20",
+  GAS: "bg-status-critical-soft text-status-critical border-status-critical/20",
+  CONDOMINIO: "bg-status-ok-soft text-status-ok border-status-ok/20",
+  IPTU: "bg-muted text-muted-foreground border-border",
+  INTERNET: "bg-primary-50 text-primary-600 border-primary-100",
+  SEGURO: "bg-violet-50 text-violet-600 border-violet-100",
+  OUTROS: "bg-muted text-muted-foreground border-border",
+};
+
+type ContasSectionProps = {
+  contracts: Contract[];
+  selectedContractId: string | null;
+  focusMode: boolean;
+  contasSearch: string;
+  filtersDispatch: Dispatch<FilterAction>;
+  setExportConfig: Dispatch<SetStateAction<ExportConfig | null>>;
+};
+
+interface DisplayConta {
+  id: string;
+  contractId: string;
+  imovel: string;
+  inquilino: string;
+  tipo: string;
+  tipoRaw: UtilityAccountType;
+  valor: number;
+  status: string;
+  responsibleParty: string;
+  autoPay: boolean;
+  provider: string;
+}
+
 export function ContasSection({
- contracts,
- focusMode,
- contasSearch,
- filtersDispatch,
- setExportConfig,
+  contracts,
+  selectedContractId,
+  focusMode,
+  contasSearch,
+  filtersDispatch,
+  setExportConfig,
 }: ContasSectionProps) {
- // Generate utilities from active rental contracts
- const activeRentals = contracts.filter(c => c.type === 'locacao' && c.status === ContractStatus.ACTIVE);
+  const [loading, setLoading] = useState(true);
+  const [allAccounts, setAllAccounts] = useState<UtilityAccount[]>([]);
 
- // Create a deterministic array of utilities based on active rentals
- const dynamicContas = activeRentals.flatMap((c, idx) => {
- const baseValue = c.value || 0;
- const utilities = [];
+  // Busca contas de consumo reais — por contrato selecionado ou todos
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      setLoading(true);
+      try {
+        if (selectedContractId) {
+          const accounts = await utilityAccountService.list(selectedContractId);
+          if (active) setAllAccounts(accounts);
+        } else {
+          // Busca contas de todos os contratos de locação ativos
+          const activeRentals = contracts.filter(
+            c => c.type === 'locacao' && c.status === ContractStatus.ACTIVE
+          );
+          const results = await Promise.all(
+            activeRentals.map(c => utilityAccountService.list(c.id).catch(() => [] as UtilityAccount[]))
+          );
+          if (active) setAllAccounts(results.flat());
+        }
+      } catch {
+        if (active) setAllAccounts([]);
+      } finally {
+        if (active) setLoading(false);
+      }
+    })();
+    return () => { active = false; };
+  }, [contracts, selectedContractId]);
 
- // Água
- utilities.push({ id: `${c.id}-agua`, imovel: c.property_title, inquilino: c.client, tipo: 'Água', valor: Math.max(80, Math.round(baseValue * 0.05)), status: 'Automático' });
- // Luz
- utilities.push({ id: `${c.id}-luz`, imovel: c.property_title, inquilino: c.client, tipo: 'Luz', valor: Math.max(150, Math.round(baseValue * 0.08)), status: 'Automático' });
- // Condomínio
- utilities.push({ id: `${c.id}-condominio`, imovel: c.property_title, inquilino: c.client, tipo: 'Condomínio', valor: Math.max(300, Math.round(baseValue * 0.25)), status: 'Manual' });
+  // Mapeia contas de consumo reais para o formato de exibição
+  const dynamicContas: DisplayConta[] = allAccounts.map(acc => {
+    const contract = contracts.find(c => c.id === acc.contract_id);
+    return {
+      id: acc.id,
+      contractId: acc.contract_id,
+      imovel: contract?.property_title || acc.property_id,
+      inquilino: contract?.client || "-",
+      tipo: UTILITY_TYPE_LABELS[acc.type] || acc.type,
+      tipoRaw: acc.type,
+      valor: acc.estimated_amount_cents > 0
+        ? acc.estimated_amount_cents / 100
+        : 0,
+      status: acc.auto_pay_enabled ? "Automático" : "Manual",
+      responsibleParty: acc.responsible_party,
+      autoPay: acc.auto_pay_enabled,
+      provider: acc.provider || "-",
+    };
+  });
 
- // IPTU (some)
- if (idx % 2 === 0) {
- utilities.push({ id: `${c.id}-iptu`, imovel: c.property_title, inquilino: c.client, tipo: 'IPTU', valor: Math.max(100, Math.round(baseValue * 0.1)), status: 'Manual' });
- }
-
- return utilities;
- });
+  const filtered = useMemo(
+    () => dynamicContas.filter(item => {
+      if (!contasSearch) return true;
+      const q = contasSearch.toLowerCase();
+      return item.imovel?.toLowerCase().includes(q) || item.inquilino?.toLowerCase().includes(q) || item.tipo?.toLowerCase().includes(q);
+    }),
+    [dynamicContas, contasSearch]
+  );
 
  const totalEstimado = dynamicContas.reduce((acc, curr) => acc + curr.valor, 0);
  const countAutomaticas = dynamicContas.filter(c => c.status === 'Automático').length;
@@ -83,8 +160,9 @@ export function ContasSection({
  <div className="p-2.5 bg-sky-100 rounded-xl shrink-0">
  <Zap className="w-5 h-5 text-status-info" />
  </div>
- <div>
- <h3 className="text-base font-bold text-foreground mb-1">Contas de Consumo</h3>
+
+  <div>
+  <h3 className="text-base font-bold text-foreground mb-1">Contas de Consumo</h3>
  <p className="text-sm text-muted-foreground">
  Visualize as despesas vinculadas a imóveis locados (água, luz, IPTU, condomínio).<br/>
  Aqui você acompanha quais contas são pagas automaticamente e quais requerem pagamento manual.
@@ -195,58 +273,56 @@ export function ContasSection({
  </div>
 
  <div className="overflow-x-auto">
- <table className="w-full text-left border-collapse">
- <thead>
- <tr className="border-b border-border text-muted-foreground text-xs font-medium tracking-wide">
- <th className="px-6 py-4">Imóvel</th>
- <th className="px-6 py-4">Inquilino</th>
- <th className="px-6 py-4">Tipo de Conta</th>
- <th className="px-6 py-4">Valor Estimado</th>
- <th className="px-6 py-4">Status</th>
- </tr>
- </thead>
- <tbody className="divide-y divide-border">
- {dynamicContas.filter(item => {
- if (!contasSearch) return true;
- const q = contasSearch.toLowerCase();
- return item.imovel?.toLowerCase().includes(q) || item.inquilino?.toLowerCase().includes(q) || item.tipo?.toLowerCase().includes(q);
- }).map((item) => (
- <tr key={item.id} className="hover:bg-muted/50 transition-colors">
- <td className="px-6 py-4 text-sm font-medium text-foreground">{item.imovel}</td>
- <td className="px-6 py-4 text-sm text-muted-foreground">{item.inquilino}</td>
- <td className="px-6 py-4">
- <span className={clsx(
- "px-2.5 py-1 text-xs font-medium rounded-full border",
- item.tipo === 'Água' ? "bg-primary-50 text-primary-600 border-primary-100" :
- item.tipo === 'Luz' ? "bg-status-warning-soft text-status-warning border-status-warning/20" :
- item.tipo === 'Internet' ? "bg-primary-50 text-primary-600 border-primary-100" :
- item.tipo === 'Condomínio' ? "bg-status-ok-soft text-status-ok border-status-ok/20" :
- "bg-status-critical-soft text-status-critical border-status-critical/20"
- )}>
- {item.tipo}
- </span>
- </td>
- <td className="px-6 py-4 text-sm font-bold text-foreground">{formatCurrency(item.valor)}</td>
- <td className="px-6 py-4">
- {item.status === 'Automático' ? (
- <div className="flex items-center gap-2">
- <span className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-bold text-primary-900 bg-primary-50 border border-primary-200 rounded-lg">
- <Zap className="w-3.5 h-3.5" /> Pagamento Automático
- </span>
- <span className="inline-flex items-center px-2 py-1 text-micro font-bold text-white bg-primary-500 rounded-md">
- Automático
- </span>
- </div>
- ) : (
- <span className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium text-muted-foreground bg-muted border border-border rounded-lg">
- <Hand className="w-3.5 h-3.5" /> Manual
- </span>
- )}
- </td>
- </tr>
- ))}
- </tbody>
- </table>
+        {loading ? (
+          <div className="p-12 flex items-center justify-center">
+            <Loader2 className="w-6 h-6 animate-spin text-muted-foreground" />
+          </div>
+        ) : (
+        <table className="w-full text-left border-collapse">
+        <thead>
+        <tr className="border-b border-border text-muted-foreground text-xs font-medium tracking-wide">
+          <th className="px-6 py-4">Imóvel</th>
+          <th className="px-6 py-4">Inquilino</th>
+          <th className="px-6 py-4">Tipo de Conta</th>
+          <th className="px-6 py-4">Valor Estimado</th>
+          <th className="px-6 py-4">Status</th>
+        </tr>
+        </thead>
+        <tbody className="divide-y divide-border">
+        {filtered.map((item) => (
+          <tr key={item.id} className="hover:bg-muted/50 transition-colors">
+            <td className="px-6 py-4 text-sm font-medium text-foreground">{item.imovel}</td>
+            <td className="px-6 py-4 text-sm text-muted-foreground">{item.inquilino}</td>
+            <td className="px-6 py-4">
+              <span className={clsx(
+                "px-2.5 py-1 text-xs font-medium rounded-full border",
+                UTILITY_TYPE_COLORS[item.tipoRaw] || "bg-muted text-muted-foreground border-border"
+              )}>
+                {item.tipo}
+              </span>
+            </td>
+            <td className="px-6 py-4 text-sm font-bold text-foreground">{formatCurrency(item.valor)}</td>
+            <td className="px-6 py-4">
+              {item.autoPay ? (
+                <div className="flex items-center gap-2">
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-bold text-primary-900 bg-primary-50 border border-primary-200 rounded-lg">
+                    <Zap className="w-3.5 h-3.5" /> Pagamento Automático
+                  </span>
+                  <span className="inline-flex items-center px-2 py-1 text-micro font-bold text-white bg-primary-500 rounded-md">
+                    Automático
+                  </span>
+                </div>
+              ) : (
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium text-muted-foreground bg-muted border border-border rounded-lg">
+                  <Hand className="w-3.5 h-3.5" /> Manual
+                </span>
+              )}
+            </td>
+          </tr>
+        ))}
+        </tbody>
+        </table>
+        )}
  {dynamicContas.length === 0 && (
  <EmptyState
  icon={Search}

@@ -115,7 +115,8 @@ func main() {
 	transferService := service.NewTransferService(transferRepo)
 
 	txRepo := repository.NewTransactionPostgresRepository(pgDB)
-	txService := service.NewTransactionService(txRepo)
+	txService := service.NewTransactionService(txRepo).
+		WithCommissionCleanup(commRepo)
 
 	// Cross-company partnership financials — crossRepo reads core.properties
 	// and core.partnerships cross-schema; partnerRoyaltyService persists
