@@ -406,6 +406,33 @@ func (s *ChargeService) Cancel(ctx context.Context, tenantID, id, reason string)
 	return c, nil
 }
 
+// Reverse transita PAID → REVERSED para estorno contábil de charge paga.
+func (s *ChargeService) Reverse(ctx context.Context, tenantID, id, reason string) (*charge.Charge, error) {
+	c, err := s.repo.GetByID(ctx, tenantID, id)
+	if err != nil {
+		return nil, err
+	}
+	if c == nil {
+		return nil, charge.ErrChargeNotFound
+	}
+	beforeStatus := c.Status
+	if err := c.Reverse(reason); err != nil {
+		return nil, err
+	}
+	if err := s.repo.Update(ctx, c); err != nil {
+		return nil, err
+	}
+	audit.Record(ctx, audit.Entry{
+		Action:     "charge.reversed",
+		EntityType: "Charge",
+		EntityID:   c.ID,
+		Before:     map[string]any{"status": string(beforeStatus)},
+		After:      map[string]any{"status": string(c.Status)},
+		Metadata:   map[string]any{"path": "Reverse", "reason": reason},
+	})
+	return c, nil
+}
+
 func (s *ChargeService) MarkPaid(ctx context.Context, tenantID, id, paymentMethod string, paidAmount float64) (*charge.Charge, error) {
 	c, err := s.repo.GetByID(ctx, tenantID, id)
 	if err != nil {

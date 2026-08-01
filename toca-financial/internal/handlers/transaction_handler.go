@@ -61,7 +61,7 @@ type CreateTransactionRequest struct {
 type UpdateTransactionRequest struct {
 	Type                  transaction.Type   `json:"type"`
 	Description           string             `json:"description"`
-	Value                 float64            `json:"value"`
+	Value                 *float64           `json:"value"`
 	Date                  *time.Time         `json:"date,omitempty"`
 	Status                transaction.Status `json:"status"`
 	DueDate               *time.Time         `json:"due_date,omitempty"`
@@ -92,6 +92,11 @@ func (h *TransactionHandler) Create(c *gin.Context) {
 	t := transaction.New(req.ContractID, req.Type, req.Description, req.Value, req.Date, tenantID)
 	if req.Status != "" {
 		t.Status = req.Status
+	}
+	// Valida campos obrigatórios e enums contra o domínio.
+	if err := t.Validate(); err != nil {
+		response.ValidationError(c, err.Error())
+		return
 	}
 	t.DueDate = req.DueDate
 	t.PaymentDate = req.PaymentDate
@@ -177,8 +182,10 @@ func (h *TransactionHandler) Update(c *gin.Context) {
 	if req.Description != "" {
 		existing.Description = req.Description
 	}
-	if req.Value > 0 {
-		existing.Value = req.Value
+	if req.Value != nil {
+		if *req.Value != 0 {
+			existing.Value = *req.Value
+		}
 	}
 	if req.Date != nil {
 		existing.Date = *req.Date
@@ -259,6 +266,34 @@ func (h *TransactionHandler) Delete(c *gin.Context) {
 	}
 
 	response.Success(c, "Transaction deleted successfully", nil)
+}
+
+type ReverseTransactionRequest struct {
+	Reason string `json:"reason" binding:"required,min=3"`
+}
+
+func (h *TransactionHandler) Reverse(c *gin.Context) {
+	id := c.Param("id")
+	tenantID, err := context.GetTenantID(c.Request.Context())
+	if err != nil {
+		response.Forbidden(c, "tenant context required")
+		return
+	}
+
+	var req ReverseTransactionRequest
+	if !validation.BindJSON(c, &req) {
+		return
+	}
+
+	operatorID, _ := context.GetAccountID(c.Request.Context())
+
+	reversed, err := h.service.Reverse(c.Request.Context(), id, tenantID, req.Reason, operatorID)
+	if err != nil {
+		respondInternalError(c, err)
+		return
+	}
+
+	response.Success(c, "Transaction reversed successfully", reversed)
 }
 
 func (h *TransactionHandler) List(c *gin.Context) {

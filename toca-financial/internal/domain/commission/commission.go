@@ -15,6 +15,7 @@ const (
 	StatusApproved  Status = "APPROVED"
 	StatusPaid      Status = "PAID"
 	StatusCancelled Status = "CANCELLED"
+	StatusReversed  Status = "REVERSED"
 )
 
 // DeductionKind cobre os impostos retidos típicos sobre comissão de corretor
@@ -223,6 +224,25 @@ func (c *Commission) Cancel(reason string) error {
 	now := time.Now()
 	c.Status = StatusCancelled
 	c.CancelledAt = &now
+	c.UpdatedAt = now
+	if reason != "" {
+		c.Note = reason
+	}
+	return nil
+}
+
+// Reverse transita de PAID ou APPROVED para REVERSED, armazenando o motivo
+// da reversão. Este é o caminho correto para estornos — comissões que já
+// foram pagas ou aprovadas e precisam ser revertidas contabilmente.
+func (c *Commission) Reverse(reason string) error {
+	if c.Status == StatusReversed {
+		return nil
+	}
+	if c.Status != StatusPaid && c.Status != StatusApproved {
+		return errors.New("only PAID or APPROVED commissions can be reversed")
+	}
+	now := time.Now()
+	c.Status = StatusReversed
 	c.UpdatedAt = now
 	if reason != "" {
 		c.Note = reason

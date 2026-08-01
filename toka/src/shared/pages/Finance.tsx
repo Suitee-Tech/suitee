@@ -1934,6 +1934,7 @@ export function Finance() {
             {activeModule === 'contas' && (
               <ContasSection
                 contracts={contracts}
+                selectedContractId={selectedContractId}
                 focusMode={focusMode}
                 contasSearch={contasSearch}
                 filtersDispatch={filtersDispatch}

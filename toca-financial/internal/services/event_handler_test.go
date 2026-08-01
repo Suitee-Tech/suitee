@@ -64,6 +64,9 @@ func (m *mockCommissionRepo) ListByDealID(_ context.Context, _, _ string) ([]*co
 func (m *mockCommissionRepo) ListByBrokerID(_ context.Context, _, _ string, _, _ int64) ([]*commission.Commission, int64, error) {
 	return nil, 0, nil
 }
+func (m *mockCommissionRepo) Delete(_ context.Context, _, _ string) error {
+	return nil
+}
 
 // Mock Repositories
 
