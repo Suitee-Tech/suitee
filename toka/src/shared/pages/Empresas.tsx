@@ -25,6 +25,8 @@ import { EmptyState } from "../ui/EmptyState";
 import { Button } from "../ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "../ui/dialog";
 import { useAuth } from "../context/AuthContext";
+import { useTheme } from "../context/ThemeContext";
+import { CompanyLogo } from "../components/CompanyLogo";
 import { createCompany } from "../services/auth.service";
 import { formatCep, formatCnpj } from "../utils/masks";
 import { Form } from "../ui/form";
@@ -77,6 +79,7 @@ const emptyForm = {
 
 export function Empresas() {
   const { user, companies, selectCompany, refreshUserData } = useAuth();
+  const { theme } = useTheme();
 
   const [showModal, setShowModal] = useState(false);
   const [step, setStep] = useState(1);
@@ -204,7 +207,7 @@ export function Empresas() {
                   "w-12 h-12 sm:w-14 sm:h-14 rounded-xl flex items-center justify-center shrink-0",
                   "bg-card border border-border"
                 )}>
-                  <img src="/icon.png" alt="Logo" className="w-6 h-6 sm:w-8 sm:h-8 object-contain opacity-80" />
+                  <CompanyLogo logoUrl={theme?.logoUrl} className="w-6 h-6 sm:w-8 sm:h-8 object-contain opacity-80" />
                 </div>
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center justify-between gap-2 sm:block">
@@ -269,10 +272,13 @@ export function Empresas() {
                       ? "bg-card border border-border"
                       : "bg-muted border border-border"
                   )}>
-                    <img src="/icon.png" alt="Logo" className={clsx(
-                      "w-6 h-6 object-contain",
-                      isActive ? "opacity-80" : "opacity-40 grayscale"
-                    )} />
+                    <CompanyLogo
+                      logoUrl={isActive ? theme?.logoUrl : undefined}
+                      className={clsx(
+                        "w-6 h-6 object-contain",
+                        isActive ? "opacity-80" : "opacity-40 grayscale"
+                      )}
+                    />
                   </div>
 
                   <div className="flex-1 min-w-0 space-y-1.5">
@@ -382,7 +388,7 @@ export function Empresas() {
           <Form {...form}>
           <div className="flex items-center gap-3 px-8 py-5 border-b border-border pr-12">
             <div className="w-10 h-10 rounded-xl flex items-center justify-center bg-muted">
-              <img src="/icon.png" alt="Logo" className="w-5 h-5 object-contain opacity-50 grayscale" />
+              <CompanyLogo className="w-5 h-5 object-contain opacity-50 grayscale" />
             </div>
             <div>
               <DialogTitle className="text-lg font-bold text-foreground">
@@ -433,7 +439,7 @@ export function Empresas() {
                         "w-14 h-14 rounded-full flex items-center justify-center mx-auto mb-4",
                         "bg-muted"
                       )}>
-                        <img src="/icon.png" alt="Logo" className="w-8 h-8 object-contain opacity-50 grayscale" />
+                        <CompanyLogo className="w-8 h-8 object-contain opacity-50 grayscale" />
                       </div>
                       <h3 className={clsx("text-xl font-bold mb-1", "text-foreground")}>
                         Dados da Empresa

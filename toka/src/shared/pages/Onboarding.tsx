@@ -13,6 +13,7 @@ import { Form } from "../ui/form";
 import { CepField, DocumentField, PhoneField, SelectField, TextField } from "../ui/fields";
 import { zCep, zDocument, zPhone, zUF } from "../validation/fields";
 import suiteeLogo from "../../assets/logo.png";
+import { CompanyLogo } from "../components/CompanyLogo";
 import { Button } from "../ui/button";
 
 const step1Schema = z.object({
@@ -206,7 +207,7 @@ export function Onboarding() {
                 <div className="space-y-6">
                   <div className="text-center mb-8">
                     <div className="w-16 h-16 rounded-full flex items-center justify-center mx-auto mb-6">
-                      <img src="/icon.png" alt="suitee Icon" className="w-10 h-10 object-contain opacity-80" />
+                      <CompanyLogo className="w-10 h-10 object-contain opacity-80" />
                     </div>
                     <h1 className="text-2xl font-bold text-foreground mb-2">Bem-vindo(a) ao suitee!</h1>
                     <p className="text-muted-foreground">Para começarmos, qual o nome da sua imobiliária?</p>

@@ -6,6 +6,7 @@ import { usePortalAuth } from "../context/PortalAuthContext";
 import { useLocation, useNavigate } from "react-router";
 import { InputOTP, InputOTPGroup, InputOTPSlot } from "../../../shared/ui/input-otp";
 import { Button } from "../../../shared/ui/button";
+import { CompanyLogo } from "../../../shared/components/CompanyLogo";
 
 type VerificationMethod = "email" | "whatsapp";
 type PortalStep = "identify" | "verify";
@@ -96,7 +97,7 @@ export function PortalLogin() {
         <div className="text-center mb-8">
           <div className="inline-flex items-center gap-2 mb-2">
             <div className="w-10 h-10 rounded-lg flex items-center justify-center">
-              <img src="/icon.png" alt="suitee" className="w-8 h-8 object-contain" />
+              <CompanyLogo className="w-8 h-8 object-contain" />
             </div>
             <span className="text-2xl font-bold text-foreground tracking-tight">suitee</span>
           </div>
