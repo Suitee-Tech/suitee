@@ -122,7 +122,7 @@ const isAuthEndpoint = (url: string | undefined): boolean => {
 const api = createHttpClient({
   baseURL: API_URL,
   withCredentials: true,
-  timeout: 20000,
+  timeout: 45000,
   getAccessToken,
   setAccessToken,
   shouldAttachToken: (config) => !isAuthEndpoint(String(config.url ?? "")),
