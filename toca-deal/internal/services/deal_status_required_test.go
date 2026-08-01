@@ -2,6 +2,7 @@ package services_test
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -91,8 +92,8 @@ func TestUpdateStatus_RequiredSignerBlocks(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected error blocking conversion when required signer pending, got nil")
 	}
-	if got := err.Error(); got != "all required signers must sign before completing" {
-		t.Errorf("unexpected error: %q", got)
+	if !errors.Is(err, service.ErrSignersNotComplete) {
+		t.Errorf("expected ErrSignersNotComplete, got %v", err)
 	}
 }
 
@@ -158,8 +159,8 @@ func TestUpdateStatus_SyncerStillBlocksWhenContractAlsoStale(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected gate to still block when contract is also stale")
 	}
-	if got := err.Error(); got != "all required signers must sign before completing" {
-		t.Errorf("unexpected error: %q", got)
+	if !errors.Is(err, service.ErrSignersNotComplete) {
+		t.Errorf("expected ErrSignersNotComplete, got %v", err)
 	}
 	if syncer.called != 1 {
 		t.Errorf("syncer should be tried once before failing, got %d", syncer.called)

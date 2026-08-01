@@ -72,6 +72,14 @@ var (
 	ErrSpouseMissing       = errors.New("spouse required before advancing")
 	ErrApprovalRequired    = errors.New("deal value exceeds approval threshold — requires deals:approve permission")
 
+	// ErrChecklistNotApproved is returned when the tenant requires checklist
+	// approval before moving to CONTRACT and required items are not APPROVED.
+	ErrChecklistNotApproved = errors.New("required checklist items must be approved before moving to CONTRACT (tenant gate enabled)")
+
+	// ErrSignersNotComplete is returned when attempting to CONVERT a deal
+	// that still has unsigned required signers.
+	ErrSignersNotComplete = errors.New("all required signers must sign before completing")
+
 	// ErrCrossTenantResourceDenied is returned by Create/CreateWithParties
 	// when a deal references a property or lead owned by ANOTHER tenant and
 	// the co-brokering pre-conditions are not met: no active partnership, the
