@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/oginoino/toca/pkg/domain/valueobjects"
 )
 
 type Type string
@@ -101,6 +102,36 @@ func New(contractID string, txType Type, description string, value float64, date
 		CreatedAt:   now,
 		UpdatedAt:   now,
 	}
+}
+
+// NewFromMoney creates a Transaction using a Money value object (cents
+// precision) — bridges the gap with Charge entities that use Money.
+func NewFromMoney(contractID string, txType Type, description string, money valueobjects.Money, date time.Time, tenantID string) *Transaction {
+	return New(contractID, txType, description, money.Float(), date, tenantID)
+}
+
+// SetValueFromMoney overwrites the Value field from a Money value object.
+func (t *Transaction) SetValueFromMoney(m valueobjects.Money) {
+	t.Value = m.Float()
+}
+
+// ValueAsMoney returns the Value field as a Money value object.
+func (t *Transaction) ValueAsMoney() valueobjects.Money {
+	return valueobjects.NewMoneyFromFloat(t.Value)
+}
+
+// SetGrossValueFromMoney sets the optional GrossValue from a Money.
+func (t *Transaction) SetGrossValueFromMoney(m valueobjects.Money) {
+	v := m.Float()
+	t.GrossValue = &v
+}
+
+// GrossValueAsMoney returns GrossValue as Money, or zero Money if nil.
+func (t *Transaction) GrossValueAsMoney() valueobjects.Money {
+	if t.GrossValue == nil {
+		return valueobjects.Money{}
+	}
+	return valueobjects.NewMoneyFromFloat(*t.GrossValue)
 }
 
 // Validate performs domain-level validation on the transaction fields.

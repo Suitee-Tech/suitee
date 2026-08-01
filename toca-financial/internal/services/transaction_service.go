@@ -282,3 +282,28 @@ func (s *TransactionService) List(ctx context.Context, tenantID, contractID stri
 func (s *TransactionService) Search(ctx context.Context, tenantID string, filter transaction.SearchFilter) ([]*transaction.Transaction, int64, error) {
 	return s.repo.Search(ctx, tenantID, filter)
 }
+
+// SettleByContractID marks all PENDING transactions for a contract as PAID.
+// Used by ChargeService.MarkPaid to sync Transaction status when the
+// corresponding charge is paid.
+func (s *TransactionService) SettleByContractID(ctx context.Context, tenantID, contractID string, paymentDate time.Time, method string) ([]*transaction.Transaction, error) {
+	// Fetch all transactions for the contract (high limit covers most cases;
+	// active contracts rarely exceed a few hundred transactions)
+	txns, _, err := s.repo.List(ctx, tenantID, contractID, 500, 0)
+	if err != nil {
+		return nil, fmt.Errorf("tx settle: list by contract: %w", err)
+	}
+
+	var settled []*transaction.Transaction
+	for _, t := range txns {
+		if t.Status != transaction.StatusPending {
+			continue
+		}
+		t.MarkPaid(paymentDate, method)
+		if err := s.repo.Update(ctx, t); err != nil {
+			return settled, fmt.Errorf("tx settle: update %s: %w", t.ID, err)
+		}
+		settled = append(settled, t)
+	}
+	return settled, nil
+}
