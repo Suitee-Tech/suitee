@@ -9,6 +9,7 @@ import (
 
 	"github.com/oginoino/toca/pkg/audit"
 	"github.com/oginoino/toca/pkg/events"
+	"github.com/oginoino/toca/pkg/events/contracts"
 	"github.com/oginoino/toca/toca-financial/internal/domain/commission"
 	"github.com/oginoino/toca/toca-financial/internal/domain/transaction"
 )
@@ -76,22 +77,50 @@ func (h *BrokerCommissionHandler) Handle(ctx context.Context, in ContractFinanci
 	}
 
 	if len(p.BrokerParticipations) == 0 {
-		if err := h.emitFallbackLedger(ctx, in.EventID, p.ContractID, p.TenantID, p.CommissionPct, commissionAmount); err != nil {
-			return err
-		}
-		if h.commissionService != nil {
-			// Cria Commission entity de fallback para que a comissão
-			// apareça no painel Financeiro > Comissões, mesmo sem
-			// broker_participations explícitas no deal. O broker_id
-			// sintético "fallback:<contract_id>" evita colisão com
-			// broker IDs reais.
-			fallbackBrokerID := "fallback:" + p.ContractID
-			sourceEventID := events.DeriveNotificationID(in.EventID, "commission", p.ContractID, fallbackBrokerID, "total")
-			if _, err := h.commissionService.CreateWithRoleFromEvent(ctx, sourceEventID, p.DealID, fallbackBrokerID, p.ContractID, "total", p.CommissionPct, commissionAmount, p.TenantID, p.OwnerID, p.CustomerID, p.PropertyID); err != nil {
-				log.Printf("[WARN] failed to persist fallback Commission for contract %s: %v", p.ContractID, err)
+		// Auto-gera participations a partir das regras de comissão do
+		// tenant (commission_rules) quando o deal não tem
+		// broker_participations explícitas. Isso ativa a distribuição
+		// automática por role (captador=30%, fechamento=50%, etc.)
+		// usando broker_id sintético "default:<role>" que pode ser
+		// posteriormente substituído pelo admin no painel de comissões.
+		if h.commissionRulesService != nil && p.CommissionPct > 0 {
+			if rules, err := h.commissionRulesService.Get(ctx, p.TenantID); err == nil {
+				for _, rule := range rules {
+					if rule.DefaultPercentage > 0 {
+						p.BrokerParticipations = append(p.BrokerParticipations, contracts.BrokerParticipation{
+							BrokerID:   "default:" + string(rule.Role),
+							Role:       string(rule.Role),
+							Percentage: rule.DefaultPercentage,
+						})
+					}
+				}
+				if len(p.BrokerParticipations) > 0 {
+					log.Printf("[INFO] auto-generated %d broker participations from tenant commission rules for deal %s",
+						len(p.BrokerParticipations), p.DealID)
+				}
 			}
 		}
-		return nil
+
+		// Se ainda não há participations após tentar auto-gerar, cai no
+		// fallback legado de "Comissão Total" com broker_id sintético.
+		if len(p.BrokerParticipations) == 0 {
+			if err := h.emitFallbackLedger(ctx, in.EventID, p.ContractID, p.TenantID, p.CommissionPct, commissionAmount); err != nil {
+				return err
+			}
+			if h.commissionService != nil {
+				// Cria Commission entity de fallback para que a comissão
+				// apareça no painel Financeiro > Comissões, mesmo sem
+				// broker_participations explícitas no deal. O broker_id
+				// sintético "fallback:<contract_id>" evita colisão com
+				// broker IDs reais.
+				fallbackBrokerID := "fallback:" + p.ContractID
+				sourceEventID := events.DeriveNotificationID(in.EventID, "commission", p.ContractID, fallbackBrokerID, "total")
+				if _, err := h.commissionService.CreateWithRoleFromEvent(ctx, sourceEventID, p.DealID, fallbackBrokerID, p.ContractID, "total", p.CommissionPct, commissionAmount, p.TenantID, p.OwnerID, p.CustomerID, p.PropertyID); err != nil {
+					log.Printf("[WARN] failed to persist fallback Commission for contract %s: %v", p.ContractID, err)
+				}
+			}
+			return nil
+		}
 	}
 
 	shares := h.resolveShares(ctx, in, commissionAmount)

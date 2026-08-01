@@ -61,6 +61,23 @@ func NewContractSignedEventHandler(pgDB *database.PostgresDB, chargeService *Cha
 		}
 
 		p := in.Payload
+
+		// Aplica defaults do tenant quando commission_pct é 0 ou não foi
+		// definido no evento. O tenantSettings.Get sempre retorna um
+		// Settings populado (com DefaultCommissionPctRent/Sale) mesmo
+		// quando o tenant nunca customizou.
+		if p.CommissionPct == 0 && tenantSettings != nil {
+			if settings, err := tenantSettings.Get(ctx, p.TenantID); err == nil {
+				if isRentalDealType(p.Type) {
+					p.CommissionPct = settings.DefaultCommissionPctRent
+				} else {
+					p.CommissionPct = settings.DefaultCommissionPctSale
+				}
+				log.Printf("[INFO] commission_pct auto-filled from tenant defaults for deal %s: %.1f%%",
+					p.DealID, p.CommissionPct)
+			}
+		}
+
 		// Business Rules Validations - Return Early
 		if p.Value <= 0 {
 			return fmt.Errorf("invalid contract value: must be greater than 0")
