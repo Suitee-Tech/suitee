@@ -21,7 +21,7 @@ import { motion, AnimatePresence } from "motion/react";
 import { useAuth } from "../../shared/context/AuthContext";
 import { useFocusMode } from "../../shared/context/FocusModeContext";
 import { usePermissionsContext } from "../../shared/context/PermissionsContext";
-import { useEffect, useState } from "react";
+import { useEffect, useState, useRef } from "react";
 import { resolvePropertyDisplay } from "../../shared/data";
 import { useLeadsContext } from "../../shared/context/LeadsContext";
 import { usePropertiesContext } from "../../shared/context/PropertiesContext";
@@ -51,9 +51,19 @@ export function Dashboard() {
   const [dealStats, setDealStats] = useState({ monthly_sales: 0 });
   const [commissionValue, setCommissionValue] = useState(0);
 
+  const redirectAttempted = useRef(false);
+
   useEffect(() => {
     if (!isLoading && user && (!companies || companies.length === 0)) {
-      navigate("/onboarding");
+      // Avoid immediate redirect on first paint — the auth context may still
+      // be settling after company creation or token refresh. A brief delay
+      // prevents aborting lazy chunks and API requests already in-flight.
+      if (redirectAttempted.current) return;
+      redirectAttempted.current = true;
+      const timer = setTimeout(() => {
+        navigate("/onboarding");
+      }, 800);
+      return () => clearTimeout(timer);
     }
   }, [user, companies, isLoading, navigate]);
 
