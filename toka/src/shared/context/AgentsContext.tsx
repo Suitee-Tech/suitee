@@ -193,6 +193,19 @@ export function AgentsProvider({
         if (resolvedCompanyId) writeAgentsCache(resolvedCompanyId, mappedAgents);
       } catch (error) {
         if (!isCurrent()) return;
+        // Aborted / canceled requests are expected during navigation
+        // transitions. They are not real errors worth logging.
+        const e = error as any;
+        if (
+          e?.code === "ERR_CANCELED" ||
+          e?.code === "ECONNABORTED" ||
+          e?.code === "ETIMEDOUT" ||
+          e?.name === "CanceledError" ||
+          e?.name === "AbortError" ||
+          e?.message === "canceled"
+        ) {
+          return;
+        }
         console.error("Erro ao buscar corretores após retries:", error);
       }
 
