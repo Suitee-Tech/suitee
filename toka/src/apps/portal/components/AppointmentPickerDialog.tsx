@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useMemo, useEffect } from "react";
 import { z } from "zod";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -63,7 +63,7 @@ export function AppointmentPickerDialog({
     () => ({
       date: new Date(),
       startTime: "10:00",
-      endTime: "10:30",
+      endTime: "11:00",
       note: "",
     }),
     [],
@@ -81,6 +81,20 @@ export function AppointmentPickerDialog({
   });
 
   const date = watch("date");
+  const startTime = watch("startTime");
+  const endTime = watch("endTime");
+
+  // Auto-preencher horário de fim = início + 1h como padrão
+  useEffect(() => {
+    if (!startTime) return;
+    const [h, m] = startTime.split(":").map(Number);
+    if (!Number.isFinite(h) || !Number.isFinite(m)) return;
+    const endH = (h + 1) % 24;
+    const defaultEnd = `${String(endH).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
+    setValue("endTime", defaultEnd, { shouldValidate: true });
+  }, [startTime, setValue]);
+
+  const isEndTimeInvalid = startTime && endTime && startTime >= endTime;
 
   const submit = async (values: AppointmentPickerValues) => {
     await onSubmit(values);
@@ -123,7 +137,11 @@ export function AppointmentPickerDialog({
 
             <div className="grid gap-2">
               <div className="text-xs font-bold text-foreground/80">Término</div>
-              <Input type="time" {...register("endTime", { setValueAs: (v) => (typeof v === "string" ? v : "") })} />
+              <Input
+                type="time"
+                {...register("endTime", { setValueAs: (v) => (typeof v === "string" ? v : "") })}
+                className={isEndTimeInvalid ? "border-destructive" : ""}
+              />
               {errors.endTime?.message && <div className="text-xs text-status-critical">{errors.endTime.message}</div>}
             </div>
           </div>
