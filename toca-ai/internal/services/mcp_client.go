@@ -80,38 +80,56 @@ func (c *MCPClient) Connect(ctx context.Context, tenantID, authToken string) (*M
 		"Authorization": "Bearer " + authToken,
 	}
 
-	mcpClient, err := client.NewSSEMCPClient(
-		endpoint,
-		client.WithHeaders(headers),
-		transport.WithEndpointTimeout(15*time.Second),
-		transport.WithResponseTimeout(60*time.Second),
-	)
-	if err != nil {
-		return nil, err
-	}
+	// Retry com backoff: conexões simultâneas (listTools + chat) podem colidir
+	var lastErr error
+	for attempt := 0; attempt < 3; attempt++ {
+		if attempt > 0 {
+			select {
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			case <-time.After(time.Duration(attempt*300) * time.Millisecond):
+			}
+		}
 
-	if err := mcpClient.Start(ctx); err != nil {
-		_ = mcpClient.Close()
-		return nil, err
-	}
+		mcpClient, err := client.NewSSEMCPClient(
+			endpoint,
+			client.WithHeaders(headers),
+			transport.WithEndpointTimeout(15*time.Second),
+			transport.WithResponseTimeout(60*time.Second),
+		)
+		if err != nil {
+			lastErr = err
+			continue
+		}
 
-	ctxInit, cancel := context.WithTimeout(ctx, 15*time.Second)
-	defer cancel()
-	initReq := mcp.InitializeRequest{
-		Params: mcp.InitializeParams{
-			ClientInfo: mcp.Implementation{
-				Name:    "toca-ai",
-				Version: "1.0.0",
+		if err := mcpClient.Start(ctx); err != nil {
+			_ = mcpClient.Close()
+			lastErr = err
+			continue
+		}
+
+		ctxInit, cancel := context.WithTimeout(ctx, 15*time.Second)
+		initReq := mcp.InitializeRequest{
+			Params: mcp.InitializeParams{
+				ClientInfo: mcp.Implementation{
+					Name:    "toca-ai",
+					Version: "1.0.0",
+				},
+				Capabilities: mcp.ClientCapabilities{},
 			},
-			Capabilities: mcp.ClientCapabilities{},
-		},
-	}
-	if _, err := mcpClient.Initialize(ctxInit, initReq); err != nil {
-		_ = mcpClient.Close()
-		return nil, err
+		}
+		_, initErr := mcpClient.Initialize(ctxInit, initReq)
+		cancel()
+		if initErr != nil {
+			_ = mcpClient.Close()
+			lastErr = initErr
+			continue
+		}
+
+		return &MCPSession{c: mcpClient}, nil
 	}
 
-	return &MCPSession{c: mcpClient}, nil
+	return nil, fmt.Errorf("mcp connect failed after 3 attempts: %w", lastErr)
 }
 
 func (c *MCPClient) ListTools(ctx context.Context, session *MCPSession) ([]DeepseekTool, error) {

@@ -519,6 +519,19 @@ export function AIChat({ isOpen, onClose, mode = "panel", user: userProp }: AICh
         text,
         screenContext,
         (evt) => {
+          // Debug: loga eventos SSE para diagnosticar falhas silenciosas
+          if (import.meta.env.DEV) {
+            const preview = evt.type === "message_delta"
+              ? `[delta:${(evt.data.content || "").length}c]`
+              : evt.type === "message" || evt.type === "error"
+                ? `[content:${String((evt.data as any).content || (evt.data as any).message || "").slice(0, 80)}]`
+                : evt.type === "tool_start"
+                  ? `[tool:${evt.data.tool_name}]`
+                  : evt.type === "tool_end"
+                    ? `[tool_end:${evt.data.tool_call_id}]`
+                    : "";
+            console.debug(`[Suitee SSE] ${evt.type} ${preview}`);
+          }
           if (evt.type === "message_start") {
             setCurrentConversationId(evt.data.conversation_id);
             setIsConnected(evt.data.mcp_connected !== false);
@@ -669,6 +682,9 @@ export function AIChat({ isOpen, onClose, mode = "panel", user: userProp }: AICh
       setIsConnected(false);
     } finally {
       sendingRef.current = false;
+      if (import.meta.env.DEV) {
+        console.debug(`[Suitee SSE] stream ended — gotMessage=${gotAssistantMessageRef.current} typing=${isTyping}`);
+      }
       setIsTyping(false);
       setExecutingActionId(null);
       setActiveTools([]);
