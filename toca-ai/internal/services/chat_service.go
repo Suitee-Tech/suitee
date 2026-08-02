@@ -519,6 +519,7 @@ func (s *ChatService) HandleChat(ctx context.Context, session *MCPSession, req d
 
 	if emit != nil {
 		_ = emit("error", domain.ErrorEvent{Message: "max iterations exceeded"})
+		_ = emit("done", map[string]any{"conversation_id": convID})
 	}
 	return nil
 }
