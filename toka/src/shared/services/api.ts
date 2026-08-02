@@ -1,6 +1,7 @@
 import { getEnv } from '../../lib/runtime-env';
 import { publishApiMutation } from '../lib/dataSync';
 import { normalizeStorageUrl } from '../media';
+import { isAbortedError } from '../lib/retry';
 import { createHttpClient, unwrapData, type RetryableAxiosRequestConfig } from './httpClient';
 
 export { normalizeStorageUrl } from '../media';
@@ -205,17 +206,7 @@ api.interceptors.response.use(
 
     // Requests aborted by the browser (navigation, tab close) are
     // expected and should not be treated as application errors.
-    // Axios surfaces these via error.code "ERR_CANCELED", and the
-    // underlying XHR error.name is "AbortError".
-    const isAborted =
-      error.code === "ERR_CANCELED" ||
-      error.code === "ECONNABORTED" ||
-      error.code === "ETIMEDOUT" ||
-      (error as any)?.name === "CanceledError" ||
-      (error as any)?.name === "AbortError" ||
-      (error as any)?.message === "canceled";
-
-    if (isAborted) {
+    if (isAbortedError(error as any)) {
       // Still reject so callers can handle it, but do NOT log.
       return Promise.reject(error);
     }

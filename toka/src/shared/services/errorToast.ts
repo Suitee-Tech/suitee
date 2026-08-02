@@ -1,4 +1,5 @@
 import { toast } from 'sonner';
+import { isAbortedError } from '../lib/retry';
 
 interface NotifyOptions {
   context: string;
@@ -49,19 +50,7 @@ export function notifyApiError(err: unknown, opts: NotifyOptions): void {
   // auth transition, tab close, etc.). They are not real application
   // errors — the browser cancels the XHR and the caller already has
   // no interest in the result. Logging them only adds console noise.
-  if (
-    !status &&
-    (
-      anyErr?.code === "ERR_CANCELED" ||
-      anyErr?.code === "ECONNABORTED" ||
-      anyErr?.code === "ETIMEDOUT" ||
-      anyErr?.name === "CanceledError" ||
-      anyErr?.name === "AbortError" ||
-      anyErr?.message === "canceled"
-    )
-  ) {
-    return;
-  }
+  if (!status && isAbortedError(anyErr)) return;
 
   const rawMessage: string | undefined =
     anyErr?.response?.data?.error ??

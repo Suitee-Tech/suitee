@@ -22,6 +22,7 @@ import {
   Wrench,
   X,
   AlertTriangle,
+  Loader2,
 } from "lucide-react";
 import { clsx } from "clsx";
 import { motion, AnimatePresence } from "motion/react";
@@ -78,6 +79,7 @@ export function LeadRoulette() {
     setIsRouletteEnabled,
     activeRouletteAgents,
     setActiveRouletteAgents,
+    togglingAgents,
     leads,
   } = useLeadsContext();
   const { agents, refreshBrokers } = useAgentsContext();
@@ -797,6 +799,7 @@ export function LeadRoulette() {
             }
             stagePoolsMap={stageBrokerPoolsMap}
             onToggleRouletteStatus={selectedBrokerSummary ? () => toggleBrokerStatus(selectedBrokerSummary.id, selectedBrokerSummary.status) : undefined}
+            toggling={selectedBrokerSummary ? togglingAgents.has(selectedBrokerSummary.id) : false}
             onOpenPoolsConfig={() => {
               setActiveTab("config");
               setConfigTab("pools");
@@ -1340,13 +1343,20 @@ export function LeadRoulette() {
                               <Button
                                 variant="outline"
                                 size="sm"
+                                disabled={togglingAgents.has(broker.id)}
                                 onClick={() => toggleBrokerStatus(broker.id, broker.status)}
                                 className={clsx(
                                   broker.status === "paused" &&
                                     "bg-primary-50 border-primary-200 text-primary-700 hover:bg-primary-100 hover:text-primary-700",
                                 )}
                               >
-                                {broker.status === "paused" ? "Retomar" : "Pausar"}
+                                {togglingAgents.has(broker.id) ? (
+                                  <Loader2 className="w-4 h-4 animate-spin" />
+                                ) : broker.status === "paused" ? (
+                                  "Retomar"
+                                ) : (
+                                  "Pausar"
+                                )}
                               </Button>
                             </div>
                           </td>
