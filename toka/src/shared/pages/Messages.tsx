@@ -323,11 +323,12 @@ export function Messages() {
       } else if (event.type === "typing") {
         const { channel_id, user_id, sender_name } = event.payload;
         if (channel_id === currentChannelId && user_id !== userId) {
+          let newTimeoutId: NodeJS.Timeout;
           setTypingUsers((prev) => {
             if (prev[user_id]) {
               clearTimeout(prev[user_id].timeoutId);
             }
-            const timeoutId = setTimeout(() => {
+            newTimeoutId = setTimeout(() => {
               setTypingUsers((current) => {
                 const updated = { ...current };
                 delete updated[user_id];
@@ -337,7 +338,7 @@ export function Messages() {
 
             return {
               ...prev,
-              [user_id]: { userId: user_id, senderName: currentResolveName(user_id, sender_name), timeoutId },
+              [user_id]: { userId: user_id, senderName: currentResolveName(user_id, sender_name), timeoutId: newTimeoutId },
             };
           });
         }

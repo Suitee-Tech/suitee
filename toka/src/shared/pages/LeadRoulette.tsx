@@ -1561,10 +1561,9 @@ export function LeadRoulette() {
                                   <Button
                                     variant="outline"
                                     onClick={() => {
-                                      setOpenStage((prev) => {
-                                        if (prev !== row.stage) setBrokerSearch("");
-                                        return prev === row.stage ? null : row.stage;
-                                      });
+                                      const isClosing = openStage === row.stage;
+                                      if (!isClosing) setBrokerSearch("");
+                                      setOpenStage(isClosing ? null : row.stage);
                                     }}
                                     className="w-full"
                                   >
