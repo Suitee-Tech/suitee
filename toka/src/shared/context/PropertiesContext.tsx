@@ -121,9 +121,16 @@ export function PropertiesProvider({
 
   const [properties, setProperties] = useState<Property[]>([]);
   const propertyMutationGenerationRef = useRef(new Map<string, number>());
+  const propertyMutationRef = useRef<Promise<unknown> | null>(null);
   const beginScopedRequest = useRequestScopeGuard(`${isAuthenticated}:${companyId ?? ""}`);
 
   const fetchProperties = useCallback(async () => {
+    // Wait for any in-flight property mutation to settle before refetching.
+    const pendingMutation = propertyMutationRef.current;
+    if (pendingMutation) {
+      try { await pendingMutation; } catch {}
+    }
+
     const isCurrent = beginScopedRequest();
     const dtos = await queryClient.fetchQuery({
       queryKey: propertiesListQueryKey({ limit: 1000, offset: 0 }, companyId),
@@ -201,104 +208,121 @@ export function PropertiesProvider({
       const isCurrent = beginScopedRequest();
       const tempId = `P-TEMP-${Date.now()}`;
       const newProperty: Property = { ...property, id: tempId };
+
+      // Block WS reconciliation before optimistic update
+      let releasePlaceholder: () => void;
+      propertyMutationRef.current = new Promise<void>((r) => { releasePlaceholder = r; });
+
       setProperties((prev) => [newProperty, ...prev]);
 
-      try {
-        const backendType = propertyTypeMap[property.type] || "apartment";
-        const price = coerceMoneyBR((property as any).price);
-        const condominiumFee = coerceMoneyBR((property as any).condominiumFee);
-        const propertyTax = coerceMoneyBR((property as any).propertyTax);
+      const mutationPromise = (async () => {
+        try {
+          const backendType = propertyTypeMap[property.type] || "apartment";
+          const price = coerceMoneyBR((property as any).price);
+          const condominiumFee = coerceMoneyBR((property as any).condominiumFee);
+          const propertyTax = coerceMoneyBR((property as any).propertyTax);
 
-        const dto: CreatePropertyDTO = {
-          title: property.title,
-          description: property.description || property.title,
-          status: propertyStatusToBackend[property.status] || "prospecting",
-          property_type: backendType as any,
-          listing_type: "sale",
-          condition: "used",
-          publication_status: "draft",
-          address: {
-            street: property.address.street,
-            number: property.address.number,
-            complement: property.address.complement || "",
-            neighborhood: property.address.neighborhood,
-            city: property.address.city,
-            state: property.address.state,
-            stateCode: property.address.stateCode,
-            postalCode: property.address.postalCode,
-            country: property.address.country || "Brasil",
-            countryCode: property.address.countryCode || "BR",
-            formatted_address: formatPropertyAddress(property.address),
-            latitude: property.address.latitude || undefined,
-            longitude: property.address.longitude || undefined,
-          } as any,
-          pricing: {
-            sale_price: {
-              current_amount: price,
-              original_amount: price,
-              currency: "BRL",
+          const dto: CreatePropertyDTO = {
+            title: property.title,
+            description: property.description || property.title,
+            status: propertyStatusToBackend[property.status] || "prospecting",
+            property_type: backendType as any,
+            listing_type: "sale",
+            condition: "used",
+            publication_status: "draft",
+            address: {
+              street: property.address.street,
+              number: property.address.number,
+              complement: property.address.complement || "",
+              neighborhood: property.address.neighborhood,
+              city: property.address.city,
+              state: property.address.state,
+              stateCode: property.address.stateCode,
+              postalCode: property.address.postalCode,
+              country: property.address.country || "Brasil",
+              countryCode: property.address.countryCode || "BR",
+              formatted_address: formatPropertyAddress(property.address),
+              latitude: property.address.latitude || undefined,
+              longitude: property.address.longitude || undefined,
+            } as any,
+            pricing: {
+              sale_price: {
+                current_amount: price,
+                original_amount: price,
+                currency: "BRL",
+              },
+              condominium_fee:
+                condominiumFee > 0 ? { current_amount: condominiumFee, original_amount: condominiumFee, currency: "BRL" } : undefined,
+              property_tax:
+                propertyTax > 0 ? { current_amount: propertyTax, original_amount: propertyTax, currency: "BRL" } : undefined,
             },
-            condominium_fee:
-              condominiumFee > 0 ? { current_amount: condominiumFee, original_amount: condominiumFee, currency: "BRL" } : undefined,
-            property_tax:
-              propertyTax > 0 ? { current_amount: propertyTax, original_amount: propertyTax, currency: "BRL" } : undefined,
-          },
-          areas: { total_area_m2: property.area, usable_area_m2: property.area },
-          features: {
-            bedrooms: property.beds,
-            bathrooms: property.baths,
-            suites: property.suites || 0,
-            parking_spaces: property.parkingSpaces || 0,
-          },
-          amenities: property.amenities || [],
-          media: {
-            images: (() => {
-              const imgs =
-                (property.images || [])
-                  .filter((img) => img.url && !img.url.startsWith("blob:"))
-                  .map((img, idx) => ({ url: img.url, description: img.description, order: img.order ?? idx })) || [];
-              if (imgs.length > 0) return imgs;
-              if (property.image) return [{ url: property.image, order: 0 }];
-              return [];
-            })(),
-            videos: (property.videos || []).filter((v) => v.url),
-          },
-          owners: property.owners?.map((o) => ({ id: o.id, type: "person", percentage: o.percentage })),
-          capturing_brokers: property.capturingBrokers?.map((b) => ({
-            id: b.id,
-            role: b.role as any,
-            creci: b.creci,
-            commission_pct: b.commissionPct,
-          })),
-          intermediation_contract_id: property.intermediationContractId,
-          available_for: property.availableFor as any,
-          partnership_portfolio: property.partnershipPortfolio,
-          capture_exclusivity: property.captureExclusivity || "open",
-        };
+            areas: { total_area_m2: property.area, usable_area_m2: property.area },
+            features: {
+              bedrooms: property.beds,
+              bathrooms: property.baths,
+              suites: property.suites || 0,
+              parking_spaces: property.parkingSpaces || 0,
+            },
+            amenities: property.amenities || [],
+            media: {
+              images: (() => {
+                const imgs =
+                  (property.images || [])
+                    .filter((img) => img.url && !img.url.startsWith("blob:"))
+                    .map((img, idx) => ({ url: img.url, description: img.description, order: img.order ?? idx })) || [];
+                if (imgs.length > 0) return imgs;
+                if (property.image) return [{ url: property.image, order: 0 }];
+                return [];
+              })(),
+              videos: (property.videos || []).filter((v) => v.url),
+            },
+            owners: property.owners?.map((o) => ({ id: o.id, type: "person", percentage: o.percentage })),
+            capturing_brokers: property.capturingBrokers?.map((b) => ({
+              id: b.id,
+              role: b.role as any,
+              creci: b.creci,
+              commission_pct: b.commissionPct,
+            })),
+            intermediation_contract_id: property.intermediationContractId,
+            available_for: property.availableFor as any,
+            partnership_portfolio: property.partnershipPortfolio,
+            capture_exclusivity: property.captureExclusivity || "open",
+          };
 
-        const response = await propertyService.create(dto);
-        if (!isCurrent()) return null;
-        const responseData = unwrapApiData<PropertyDTO>(response);
-        const createdProp = mapPropertyDtoToProperty(responseData);
+          const response = await propertyService.create(dto);
+          if (!isCurrent()) return null;
+          const responseData = unwrapApiData<PropertyDTO>(response);
+          const createdProp = mapPropertyDtoToProperty(responseData);
 
-        setProperties((prev) => prev.map((p) => (p.id === tempId ? createdProp : p)));
+          setProperties((prev) => prev.map((p) => (p.id === tempId ? createdProp : p)));
 
-        if (onPropertyCreated) {
-          try {
-            await onPropertyCreated(createdProp, property);
-          } catch {
+          if (onPropertyCreated) {
+            try {
+              await onPropertyCreated(createdProp, property);
+            } catch {
+            }
           }
-        }
 
-        if (!isCurrent()) return null;
-        toast.success("Imóvel criado com sucesso!");
-        return createdProp;
-      } catch {
-        if (!isCurrent()) return null;
-        setProperties((prev) => prev.filter((p) => p.id !== tempId));
-        toast.error("Erro ao criar imóvel. Verifique os dados.");
-        return null;
-      }
+          if (!isCurrent()) return null;
+          toast.success("Imóvel criado com sucesso!");
+          return createdProp;
+        } catch {
+          if (!isCurrent()) return null;
+          setProperties((prev) => prev.filter((p) => p.id !== tempId));
+          toast.error("Erro ao criar imóvel. Verifique os dados.");
+          return null;
+        }
+      })();
+
+      propertyMutationRef.current = mutationPromise;
+      releasePlaceholder();
+      mutationPromise.finally(() => {
+        if (propertyMutationRef.current === mutationPromise) {
+          propertyMutationRef.current = null;
+        }
+      });
+
+      return mutationPromise;
     },
     [beginScopedRequest, onPropertyCreated],
   );
@@ -323,6 +347,10 @@ export function PropertiesProvider({
 
       const optimisticProperty = { ...oldProp, ...updates };
 
+      // Block WS reconciliation before optimistic update
+      let releasePlaceholder: () => void;
+      propertyMutationRef.current = new Promise<void>((r) => { releasePlaceholder = r; });
+
       setProperties((prev) => {
         const exists = prev.some((property) => property.id === id);
         return exists
@@ -332,171 +360,183 @@ export function PropertiesProvider({
       queryClient.setQueryData(fallbackKey, optimisticProperty);
       const optimisticFallback = queryClient.getQueryData<Property>(fallbackKey);
 
-      try {
-        const salePrice = coerceMoneyBR((updates as any).price ?? (oldProp as any).price);
-        const condoPrice = coerceMoneyBR((updates as any).condominiumFee ?? (oldProp as any).condominiumFee);
-        const taxPrice = coerceMoneyBR((updates as any).propertyTax ?? (oldProp as any).propertyTax);
+      const mutationPromise = (async () => {
+        try {
+          const salePrice = coerceMoneyBR((updates as any).price ?? (oldProp as any).price);
+          const condoPrice = coerceMoneyBR((updates as any).condominiumFee ?? (oldProp as any).condominiumFee);
+          const taxPrice = coerceMoneyBR((updates as any).propertyTax ?? (oldProp as any).propertyTax);
 
-        const mediaImages =
-          updates.images !== undefined
-            ? updates.images
-                .filter((img) => img.url && !img.url.startsWith("blob:"))
-                .map((img, idx) => ({ url: img.url, description: img.description, order: img.order ?? idx }))
-            : oldProp.images !== undefined
-              ? oldProp.images
+          const mediaImages =
+            updates.images !== undefined
+              ? updates.images
                   .filter((img) => img.url && !img.url.startsWith("blob:"))
                   .map((img, idx) => ({ url: img.url, description: img.description, order: img.order ?? idx }))
-              : undefined;
+              : oldProp.images !== undefined
+                ? oldProp.images
+                    .filter((img) => img.url && !img.url.startsWith("blob:"))
+                    .map((img, idx) => ({ url: img.url, description: img.description, order: img.order ?? idx }))
+                : undefined;
 
-        const mediaVideos =
-          updates.videos !== undefined
-            ? updates.videos.filter((v) => v.url)
-            : oldProp.videos !== undefined
-              ? oldProp.videos.filter((v) => v.url)
-              : undefined;
+          const mediaVideos =
+            updates.videos !== undefined
+              ? updates.videos.filter((v) => v.url)
+              : oldProp.videos !== undefined
+                ? oldProp.videos.filter((v) => v.url)
+                : undefined;
 
-        const owners =
-          updates.owners !== undefined
-            ? updates.owners.map((o) => ({ id: o.id, type: "person", percentage: o.percentage }))
-            : oldProp.owners !== undefined
-              ? oldProp.owners.map((o) => ({ id: o.id, type: "person", percentage: o.percentage }))
-              : undefined;
+          const owners =
+            updates.owners !== undefined
+              ? updates.owners.map((o) => ({ id: o.id, type: "person", percentage: o.percentage }))
+              : oldProp.owners !== undefined
+                ? oldProp.owners.map((o) => ({ id: o.id, type: "person", percentage: o.percentage }))
+                : undefined;
 
-        const capturing_brokers =
-          updates.capturingBrokers !== undefined
-            ? updates.capturingBrokers.map((b) => ({
-                id: b.id,
-                role: b.role as any,
-                creci: b.creci,
-                commission_pct: b.commissionPct,
-              }))
-            : oldProp.capturingBrokers !== undefined
-              ? oldProp.capturingBrokers.map((b) => ({
+          const capturing_brokers =
+            updates.capturingBrokers !== undefined
+              ? updates.capturingBrokers.map((b) => ({
                   id: b.id,
                   role: b.role as any,
                   creci: b.creci,
                   commission_pct: b.commissionPct,
                 }))
-              : undefined;
+              : oldProp.capturingBrokers !== undefined
+                ? oldProp.capturingBrokers.map((b) => ({
+                    id: b.id,
+                    role: b.role as any,
+                    creci: b.creci,
+                    commission_pct: b.commissionPct,
+                  }))
+                : undefined;
 
-        const dto: UpdatePropertyDTO = {
-          title: updates.title !== undefined ? updates.title : oldProp.title,
-          description: updates.description !== undefined ? updates.description : oldProp.description || oldProp.title,
-          status: propertyStatusToBackend[updates.status !== undefined ? updates.status : oldProp.status] || "prospecting",
-          publication_status: updates.publicationStatus !== undefined ? updates.publicationStatus : oldProp.publicationStatus || "draft",
-          property_type: (propertyTypeMap[updates.type !== undefined ? updates.type : oldProp.type] || "apartment") as any,
-          listing_type: updates.listingType !== undefined ? updates.listingType : oldProp.listingType || "sale",
-          condition: updates.condition !== undefined ? updates.condition : oldProp.condition || "used",
-          address: updates.address
-            ? ({
-                street: updates.address.street,
-                number: updates.address.number,
-                complement: updates.address.complement || "",
-                neighborhood: updates.address.neighborhood,
-                city: updates.address.city,
-                state: updates.address.state,
-                stateCode: updates.address.stateCode,
-                postalCode: updates.address.postalCode,
-                country: updates.address.country || "Brasil",
-                countryCode: updates.address.countryCode || "BR",
-                formatted_address: formatPropertyAddress(updates.address),
-                latitude: updates.address.latitude || undefined,
-                longitude: updates.address.longitude || undefined,
-              } as any)
-            : ({
-                street: oldProp.address.street,
-                number: oldProp.address.number,
-                complement: oldProp.address.complement || "",
-                neighborhood: oldProp.address.neighborhood,
-                city: oldProp.address.city,
-                state: oldProp.address.state,
-                stateCode: oldProp.address.stateCode,
-                postalCode: oldProp.address.postalCode,
-                country: oldProp.address.country || "Brasil",
-                countryCode: oldProp.address.countryCode || "BR",
-                latitude: oldProp.address.latitude || undefined,
-                longitude: oldProp.address.longitude || undefined,
-              } as any),
-          pricing: {
-            sale_price: { current_amount: salePrice, original_amount: salePrice, currency: "BRL" },
-            condominium_fee:
-              updates.condominiumFee !== undefined || oldProp.condominiumFee !== undefined
-                ? { current_amount: condoPrice, original_amount: condoPrice, currency: "BRL" }
-                : undefined,
-            property_tax:
-              updates.propertyTax !== undefined || oldProp.propertyTax !== undefined
-                ? { current_amount: taxPrice, original_amount: taxPrice, currency: "BRL" }
-                : undefined,
-          },
-          areas: {
-            total_area_m2: updates.area !== undefined ? updates.area : oldProp.area,
-            usable_area_m2: updates.area !== undefined ? updates.area : oldProp.area,
-          },
-          features: {
-            bedrooms: updates.beds !== undefined ? updates.beds : oldProp.beds,
-            bathrooms: updates.baths !== undefined ? updates.baths : oldProp.baths,
-            suites: updates.suites !== undefined ? updates.suites : oldProp.suites || 0,
-            parking_spaces: updates.parkingSpaces !== undefined ? updates.parkingSpaces : oldProp.parkingSpaces || 0,
-          } as any,
-          amenities: updates.amenities !== undefined ? updates.amenities : oldProp.amenities,
-          media: mediaImages !== undefined ? ({ images: mediaImages, videos: mediaVideos } as any) : undefined,
-          owners: owners as any,
-          capturing_brokers: capturing_brokers as any,
-          intermediation_contract_id:
-            updates.intermediationContractId !== undefined ? updates.intermediationContractId : oldProp.intermediationContractId,
-          available_for: updates.availableFor !== undefined ? (updates.availableFor as any) : (oldProp.availableFor as any),
-          partnership_portfolio: updates.partnershipPortfolio !== undefined ? updates.partnershipPortfolio : oldProp.partnershipPortfolio,
-          capture_exclusivity: updates.captureExclusivity !== undefined ? updates.captureExclusivity : oldProp.captureExclusivity,
-        };
+          const dto: UpdatePropertyDTO = {
+            title: updates.title !== undefined ? updates.title : oldProp.title,
+            description: updates.description !== undefined ? updates.description : oldProp.description || oldProp.title,
+            status: propertyStatusToBackend[updates.status !== undefined ? updates.status : oldProp.status] || "prospecting",
+            publication_status: updates.publicationStatus !== undefined ? updates.publicationStatus : oldProp.publicationStatus || "draft",
+            property_type: (propertyTypeMap[updates.type !== undefined ? updates.type : oldProp.type] || "apartment") as any,
+            listing_type: updates.listingType !== undefined ? updates.listingType : oldProp.listingType || "sale",
+            condition: updates.condition !== undefined ? updates.condition : oldProp.condition || "used",
+            address: updates.address
+              ? ({
+                  street: updates.address.street,
+                  number: updates.address.number,
+                  complement: updates.address.complement || "",
+                  neighborhood: updates.address.neighborhood,
+                  city: updates.address.city,
+                  state: updates.address.state,
+                  stateCode: updates.address.stateCode,
+                  postalCode: updates.address.postalCode,
+                  country: updates.address.country || "Brasil",
+                  countryCode: updates.address.countryCode || "BR",
+                  formatted_address: formatPropertyAddress(updates.address),
+                  latitude: updates.address.latitude || undefined,
+                  longitude: updates.address.longitude || undefined,
+                } as any)
+              : ({
+                  street: oldProp.address.street,
+                  number: oldProp.address.number,
+                  complement: oldProp.address.complement || "",
+                  neighborhood: oldProp.address.neighborhood,
+                  city: oldProp.address.city,
+                  state: oldProp.address.state,
+                  stateCode: oldProp.address.stateCode,
+                  postalCode: oldProp.address.postalCode,
+                  country: oldProp.address.country || "Brasil",
+                  countryCode: oldProp.address.countryCode || "BR",
+                  latitude: oldProp.address.latitude || undefined,
+                  longitude: oldProp.address.longitude || undefined,
+                } as any),
+            pricing: {
+              sale_price: { current_amount: salePrice, original_amount: salePrice, currency: "BRL" },
+              condominium_fee:
+                updates.condominiumFee !== undefined || oldProp.condominiumFee !== undefined
+                  ? { current_amount: condoPrice, original_amount: condoPrice, currency: "BRL" }
+                  : undefined,
+              property_tax:
+                updates.propertyTax !== undefined || oldProp.propertyTax !== undefined
+                  ? { current_amount: taxPrice, original_amount: taxPrice, currency: "BRL" }
+                  : undefined,
+            },
+            areas: {
+              total_area_m2: updates.area !== undefined ? updates.area : oldProp.area,
+              usable_area_m2: updates.area !== undefined ? updates.area : oldProp.area,
+            },
+            features: {
+              bedrooms: updates.beds !== undefined ? updates.beds : oldProp.beds,
+              bathrooms: updates.baths !== undefined ? updates.baths : oldProp.baths,
+              suites: updates.suites !== undefined ? updates.suites : oldProp.suites || 0,
+              parking_spaces: updates.parkingSpaces !== undefined ? updates.parkingSpaces : oldProp.parkingSpaces || 0,
+            } as any,
+            amenities: updates.amenities !== undefined ? updates.amenities : oldProp.amenities,
+            media: mediaImages !== undefined ? ({ images: mediaImages, videos: mediaVideos } as any) : undefined,
+            owners: owners as any,
+            capturing_brokers: capturing_brokers as any,
+            intermediation_contract_id:
+              updates.intermediationContractId !== undefined ? updates.intermediationContractId : oldProp.intermediationContractId,
+            available_for: updates.availableFor !== undefined ? (updates.availableFor as any) : (oldProp.availableFor as any),
+            partnership_portfolio: updates.partnershipPortfolio !== undefined ? updates.partnershipPortfolio : oldProp.partnershipPortfolio,
+            capture_exclusivity: updates.captureExclusivity !== undefined ? updates.captureExclusivity : oldProp.captureExclusivity,
+          };
 
-        const response = await propertyService.update(id, dto);
-        const responseData = unwrapApiData<PropertyDTO>(response);
-        if (!responseData?.id) {
-          throw new Error("A API não retornou o imóvel atualizado.");
-        }
-
-        const mappedResponse = mapPropertyDtoToProperty(responseData);
-        const updatedProperty: Property = {
-          ...mappedResponse,
-          displayId: mappedResponse.displayId ?? oldProp.displayId,
-          sharedFrom: oldProp.sharedFrom,
-        };
-
-        if (
-          !isCurrent() ||
-          propertyMutationGenerationRef.current.get(id) !== mutationGeneration
-        ) {
-          return null;
-        }
-        setProperties((prev) => {
-          const exists = prev.some((property) => property.id === id);
-          return exists
-            ? prev.map((property) => (property.id === id ? updatedProperty : property))
-            : [updatedProperty, ...prev];
-        });
-        reconcilePropertyQueryCaches(queryClient, companyId, responseData, updatedProperty);
-        return updatedProperty;
-      } catch (err) {
-        if (!isCurrent()) return null;
-        if (propertyMutationGenerationRef.current.get(id) !== mutationGeneration) {
-          return null;
-        }
-        setProperties((prev) => {
-          const current = prev.find((property) => property.id === id);
-          if (current !== optimisticProperty) return prev;
-          if (!contextProperty) return prev.filter((property) => property.id !== id);
-          return prev.map((property) => (property.id === id ? contextProperty : property));
-        });
-        if (queryClient.getQueryData(fallbackKey) === optimisticFallback) {
-          if (previousFallback === undefined) {
-            queryClient.removeQueries({ queryKey: fallbackKey, exact: true });
-          } else {
-            queryClient.setQueryData(fallbackKey, previousFallback);
+          const response = await propertyService.update(id, dto);
+          const responseData = unwrapApiData<PropertyDTO>(response);
+          if (!responseData?.id) {
+            throw new Error("A API não retornou o imóvel atualizado.");
           }
+
+          const mappedResponse = mapPropertyDtoToProperty(responseData);
+          const updatedProperty: Property = {
+            ...mappedResponse,
+            displayId: mappedResponse.displayId ?? oldProp.displayId,
+            sharedFrom: oldProp.sharedFrom,
+          };
+
+          if (
+            !isCurrent() ||
+            propertyMutationGenerationRef.current.get(id) !== mutationGeneration
+          ) {
+            return null;
+          }
+          setProperties((prev) => {
+            const exists = prev.some((property) => property.id === id);
+            return exists
+              ? prev.map((property) => (property.id === id ? updatedProperty : property))
+              : [updatedProperty, ...prev];
+          });
+          reconcilePropertyQueryCaches(queryClient, companyId, responseData, updatedProperty);
+          return updatedProperty;
+        } catch (err) {
+          if (!isCurrent()) return null;
+          if (propertyMutationGenerationRef.current.get(id) !== mutationGeneration) {
+            return null;
+          }
+          setProperties((prev) => {
+            const current = prev.find((property) => property.id === id);
+            if (current !== optimisticProperty) return prev;
+            if (!contextProperty) return prev.filter((property) => property.id !== id);
+            return prev.map((property) => (property.id === id ? contextProperty : property));
+          });
+          if (queryClient.getQueryData(fallbackKey) === optimisticFallback) {
+            if (previousFallback === undefined) {
+              queryClient.removeQueries({ queryKey: fallbackKey, exact: true });
+            } else {
+              queryClient.setQueryData(fallbackKey, previousFallback);
+            }
+          }
+          notifyApiError(err, { context: "Atualizar imóvel" });
+          return null;
         }
-        notifyApiError(err, { context: "Atualizar imóvel" });
-        return null;
-      }
+      })();
+
+      propertyMutationRef.current = mutationPromise;
+      releasePlaceholder();
+      mutationPromise.finally(() => {
+        if (propertyMutationRef.current === mutationPromise) {
+          propertyMutationRef.current = null;
+        }
+      });
+
+      return mutationPromise;
     },
     [beginScopedRequest, companyId, properties, queryClient],
   );

@@ -1,4 +1,4 @@
-import { createContext, useContext, useState, useEffect, useCallback, ReactNode } from "react";
+import { createContext, useContext, useState, useEffect, useCallback, useRef, ReactNode } from "react";
 import { useOptionalAuth } from "./AuthContext";
 import { settingsService } from "../services/settings.service";
 
@@ -20,11 +20,13 @@ export function FocusModeProvider({ children }: { children: ReactNode }) {
   const [focusMode, setFocusMode] = useState<boolean>(() => {
     try {
       const stored = localStorage.getItem(STORAGE_KEY);
-      if (stored !== null) return JSON.parse(stored);
+      return stored !== null ? stored === "true" : false;
     } catch {
+      return false;
     }
-    return false;
   });
+  const focusModeRef = useRef(focusMode);
+  focusModeRef.current = focusMode;
 
   useEffect(() => {
     if (user) {
@@ -38,14 +40,13 @@ export function FocusModeProvider({ children }: { children: ReactNode }) {
   }, [user]);
 
   const toggleFocusMode = useCallback(() => {
-    setFocusMode((prev) => {
-      const next = !prev;
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
-      settingsService.updatePreferences({ focus_mode: next }).catch(() => {
-        setFocusMode(prev);
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(prev));
-      });
-      return next;
+    const current = focusModeRef.current;
+    const next = !current;
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+    setFocusMode(next);
+    settingsService.updatePreferences({ focus_mode: next }).catch(() => {
+      setFocusMode(current);
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(current));
     });
   }, []);
 
