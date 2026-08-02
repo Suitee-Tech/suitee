@@ -46,6 +46,20 @@ const schema = z
       message: "O término precisa ser após o início",
       path: ["endTime"],
     },
+  )
+  .refine(
+    (v) => {
+      if (!v.date || !v.startTime) return true;
+      const [h, m] = v.startTime.split(":").map(Number);
+      if (!Number.isFinite(h) || !Number.isFinite(m)) return true;
+      const scheduled = new Date(v.date);
+      scheduled.setHours(h, m, 0, 0);
+      return scheduled > new Date();
+    },
+    {
+      message: "Não é possível agendar no passado",
+      path: ["startTime"],
+    },
   );
 
 export function AppointmentPickerDialog({
