@@ -130,6 +130,9 @@ export function LeadsProvider({
   // where the write hits the primary but a subsequent read hits a replica
   // that hasn't been updated yet.
   const rouletteCooldownUntilRef = useRef<number>(0);
+  // Tracks ANY in-flight lead mutation so WS reconciliation (reconcileLeadData)
+  // waits for it before overwriting optimistic state with stale server data.
+  const leadMutationRef = useRef<Promise<unknown> | null>(null);
   const beginScopedRequest = useRequestScopeGuard(`${isAuthenticated}:${companyId ?? ""}`);
   const leadMutationGenerationRef = useRef<Map<string, number>>(new Map());
   const leadStatusMutationQueueRef = useRef<Map<string, Promise<void>>>(new Map());
@@ -298,6 +301,12 @@ export function LeadsProvider({
   }, [beginScopedRequest]);
 
   const reconcileLeadData = useCallback(async () => {
+    // Wait for any in-flight lead mutation to settle before refetching.
+    const pendingMutation = leadMutationRef.current;
+    if (pendingMutation) {
+      try { await pendingMutation; } catch {}
+    }
+
     // Skip full refetch while any lead is being moved via drag-and-drop.
     // upsertLeadFromApi already updated state + cache with the server response.
     if (movingLeadIdsRef.current.size > 0) {
@@ -727,69 +736,87 @@ export function LeadsProvider({
       const isCurrent = beginScopedRequest();
       const generation = beginLeadMutation(id);
       const previousLead = leads.find((lead) => lead.id === id);
+
+      // Block WS reconciliation before optimistic update
+      let releasePlaceholder: () => void;
+      leadMutationRef.current = new Promise<void>((r) => { releasePlaceholder = r; });
+
       setLeads((prev) => prev.map((lead) => (lead.id === id ? { ...lead, ...updates } : lead)));
-      try {
-        let response: unknown;
-        if (apiDto) {
-          const normalized = apiDto.phone ? { ...apiDto, phone: parsePhoneBR(apiDto.phone) } : apiDto;
-          response = await leadService.update(id, normalized);
-        } else {
-          const dto: UpdateLeadDTO = {};
-          if (updates.name) dto.name = updates.name;
-          if (updates.email) dto.email = updates.email;
-          if (updates.phone) dto.phone = parsePhoneBR(updates.phone);
-          if (updates.source) dto.source = (leadSourceToApiLeadSource[updates.source] || "MANUAL") as any;
-          if (updates.status) dto.status = (leadStatusToApiLeadStatus[updates.status] || "NEW") as any;
-          if (updates.agentId !== undefined) dto.assigned_broker_id = updates.agentId;
 
-          if (updates.leadType) {
-            const leadTypeToRole: Record<string, "owner" | "buyer" | "tenant"> = {
-              captacao: "owner",
-              compra_venda: "buyer",
-              locacao: "tenant",
-            };
-            dto.role = leadTypeToRole[updates.leadType];
-          }
+      const mutationPromise = (async () => {
+        try {
+          let response: unknown;
+          if (apiDto) {
+            const normalized = apiDto.phone ? { ...apiDto, phone: parsePhoneBR(apiDto.phone) } : apiDto;
+            response = await leadService.update(id, normalized);
+          } else {
+            const dto: UpdateLeadDTO = {};
+            if (updates.name) dto.name = updates.name;
+            if (updates.email) dto.email = updates.email;
+            if (updates.phone) dto.phone = parsePhoneBR(updates.phone);
+            if (updates.source) dto.source = (leadSourceToApiLeadSource[updates.source] || "MANUAL") as any;
+            if (updates.status) dto.status = (leadStatusToApiLeadStatus[updates.status] || "NEW") as any;
+            if (updates.agentId !== undefined) dto.assigned_broker_id = updates.agentId;
 
-          if (updates.budget !== undefined || updates.property !== undefined) {
-            const currentLead = leads.find((l) => l.id === id);
-            const isCaptacao = updates.leadType === "captacao" || currentLead?.leadType === "captacao";
-
-            if (isCaptacao) {
-              dto.captacao_property_id = updates.property || currentLead?.property;
-              dto.role = "owner";
-            } else {
-              dto.property_interest = {
-                type: "OTHER",
-                preferred_location: updates.property || currentLead?.property,
-                price_range: { min: 0, max: updates.budget || currentLead?.budget || 0 },
+            if (updates.leadType) {
+              const leadTypeToRole: Record<string, "owner" | "buyer" | "tenant"> = {
+                captacao: "owner",
+                compra_venda: "buyer",
+                locacao: "tenant",
               };
+              dto.role = leadTypeToRole[updates.leadType];
             }
+
+            if (updates.budget !== undefined || updates.property !== undefined) {
+              const currentLead = leads.find((l) => l.id === id);
+              const isCaptacao = updates.leadType === "captacao" || currentLead?.leadType === "captacao";
+
+              if (isCaptacao) {
+                dto.captacao_property_id = updates.property || currentLead?.property;
+                dto.role = "owner";
+              } else {
+                dto.property_interest = {
+                  type: "OTHER",
+                  preferred_location: updates.property || currentLead?.property,
+                  price_range: { min: 0, max: updates.budget || currentLead?.budget || 0 },
+                };
+              }
+            }
+
+            response = await leadService.update(id, dto);
           }
 
-          response = await leadService.update(id, dto);
+          if (!isCurrent() || !isLatestLeadMutation(id, generation)) return;
+          const updatedLead = unwrapApiData<ApiLead>(response);
+          if (!updatedLead?.id) throw new Error("A API não retornou o lead atualizado.");
+          upsertLeadFromApi(updatedLead);
+        } catch (err) {
+          if (!isCurrent()) return;
+          if (isLatestLeadMutation(id, generation)) {
+            setLeads((prev) =>
+              prev.map((lead) => {
+                if (lead.id !== id || !previousLead) return lead;
+                const stillShowsOptimisticUpdate = Object.entries(updates).every(
+                  ([key, value]) => lead[key as keyof Lead] === value,
+                );
+                return stillShowsOptimisticUpdate ? previousLead : lead;
+              }),
+            );
+            notifyApiError(err, { context: "Atualizar lead" });
+          }
+          throw err;
         }
+      })();
 
-        if (!isCurrent() || !isLatestLeadMutation(id, generation)) return;
-        const updatedLead = unwrapApiData<ApiLead>(response);
-        if (!updatedLead?.id) throw new Error("A API não retornou o lead atualizado.");
-        upsertLeadFromApi(updatedLead);
-      } catch (err) {
-        if (!isCurrent()) return;
-        if (isLatestLeadMutation(id, generation)) {
-          setLeads((prev) =>
-            prev.map((lead) => {
-              if (lead.id !== id || !previousLead) return lead;
-              const stillShowsOptimisticUpdate = Object.entries(updates).every(
-                ([key, value]) => lead[key as keyof Lead] === value,
-              );
-              return stillShowsOptimisticUpdate ? previousLead : lead;
-            }),
-          );
-          notifyApiError(err, { context: "Atualizar lead" });
+      leadMutationRef.current = mutationPromise;
+      releasePlaceholder();
+      mutationPromise.finally(() => {
+        if (leadMutationRef.current === mutationPromise) {
+          leadMutationRef.current = null;
         }
-        throw err;
-      }
+      });
+
+      return mutationPromise;
     },
     [beginLeadMutation, beginScopedRequest, isLatestLeadMutation, leads, upsertLeadFromApi],
   );
@@ -807,6 +834,10 @@ export function LeadsProvider({
       movingLeadIdsRef.current.add(id);
       setMovingLeadIds((prev) => new Set(prev).add(id));
 
+      // Block WS reconciliation before optimistic update
+      let releasePlaceholder: () => void;
+      leadMutationRef.current = new Promise<void>((r) => { releasePlaceholder = r; });
+
       setLeads((prev) => prev.map((lead) => (lead.id === id ? { ...lead, status } : lead)));
       const previousMutation = leadStatusMutationQueueRef.current.get(id) ?? Promise.resolve();
       const mutation = previousMutation.catch(() => undefined).then(async () => {
@@ -817,6 +848,9 @@ export function LeadsProvider({
         upsertLeadFromApi(updatedLead);
       });
       leadStatusMutationQueueRef.current.set(id, mutation);
+
+      leadMutationRef.current = mutation;
+      releasePlaceholder();
 
       try {
         await mutation;
@@ -854,6 +888,9 @@ export function LeadsProvider({
       } finally {
         if (leadStatusMutationQueueRef.current.get(id) === mutation) {
           leadStatusMutationQueueRef.current.delete(id);
+        }
+        if (leadMutationRef.current === mutation) {
+          leadMutationRef.current = null;
         }
       }
     },
