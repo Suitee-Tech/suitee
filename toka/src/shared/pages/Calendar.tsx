@@ -340,6 +340,12 @@ export function Calendar() {
     if (form.time && form.endTime && form.time >= form.endTime) {
       errors.push("Horário de fim deve ser posterior ao início");
     }
+    if (form.date && form.time) {
+      const scheduled = new Date(`${form.date}T${form.time}:00`);
+      if (scheduled <= new Date()) {
+        errors.push("Não é possível agendar no passado");
+      }
+    }
     if (errors.length) {
       toast.error(`Campos obrigatórios: ${errors.join(", ")}`);
       return;
