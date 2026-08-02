@@ -349,3 +349,166 @@ func appendSuiteeActionBlocksIfMissing(content string, toolCalls []DeepseekToolC
 	}
 	return strings.TrimSpace(content) + "\n\n" + strings.Join(blocks, "\n\n")
 }
+
+// buildNoToolSuggestions gera cards clicáveis com prompts alternativos
+// baseados nas tools disponíveis e no contexto da tela. O usuário pode
+// clicar em qualquer card para enviar o prompt diretamente.
+func buildNoToolSuggestions(screenContext any, tools []DeepseekTool, userMessage string) string {
+	label, _ := screenFieldsFromContext(screenContext)
+	labelLow := strings.ToLower(strings.TrimSpace(label))
+
+	available := map[string]bool{}
+	for _, t := range tools {
+		name := strings.TrimSpace(t.Function.Name)
+		if name != "" {
+			available[name] = t.ReadOnly
+		}
+	}
+
+	var items []suiteeCardItem
+
+	byDomain := func(domainKeyword string) bool {
+		return strings.Contains(labelLow, domainKeyword)
+	}
+
+	switch {
+	case byDomain("lead"):
+		if available["search_leads"] {
+			items = append(items, suiteeCardItem{
+				Title:        "Listar leads recentes",
+				Subtitle:     "Liste os 10 leads mais recentes com nome, telefone, status e corretor.",
+				ActionPrompt: "Liste os 10 leads mais recentes com nome, telefone, status e corretor.",
+			})
+		}
+		if available["get_calendar_events"] {
+			items = append(items, suiteeCardItem{
+				Title:        "Ver compromissos",
+				Subtitle:     "Mostre meus compromissos de hoje e amanhã.",
+				ActionPrompt: "Mostre meus compromissos de hoje e amanhã.",
+			})
+		}
+		if available["get_deals_pipeline"] {
+			items = append(items, suiteeCardItem{
+				Title:        "Pipeline de negócios",
+				Subtitle:     "Como está meu pipeline de negócios? Mostre quantidade e valor por etapa.",
+				ActionPrompt: "Como está meu pipeline de negócios? Mostre quantidade e valor por etapa.",
+			})
+		}
+		if available["search_properties"] {
+			items = append(items, suiteeCardItem{
+				Title:        "Buscar imóveis",
+				Subtitle:     "Liste os imóveis disponíveis para venda com status e valor.",
+				ActionPrompt: "Liste os imóveis disponíveis para venda com status e valor.",
+			})
+		}
+	case byDomain("imóve") || byDomain("imove") || byDomain("propriedad"):
+		if available["search_properties"] {
+			items = append(items, suiteeCardItem{
+				Title:        "Listar imóveis",
+				Subtitle:     "Liste os imóveis com status, valor, tipo e bairro.",
+				ActionPrompt: "Liste os imóveis com status, valor, tipo e bairro.",
+			})
+		}
+		if available["get_calendar_events"] {
+			items = append(items, suiteeCardItem{
+				Title:        "Ver agenda de visitas",
+				Subtitle:     "Quais visitas estão agendadas para esta semana?",
+				ActionPrompt: "Quais visitas estão agendadas para esta semana?",
+			})
+		}
+		if available["search_leads"] {
+			items = append(items, suiteeCardItem{
+				Title:        "Leads interessados",
+				Subtitle:     "Liste os leads recentes que demonstraram interesse em imóveis.",
+				ActionPrompt: "Liste os leads recentes que demonstraram interesse em imóveis.",
+			})
+		}
+	case byDomain("pipeline") || byDomain("negóci") || byDomain("negocia") || byDomain("esteira") || byDomain("deal"):
+		if available["get_deals_pipeline"] {
+			items = append(items, suiteeCardItem{
+				Title:        "Ver pipeline",
+				Subtitle:     "Mostre o pipeline completo com quantidade e valor por etapa.",
+				ActionPrompt: "Mostre o pipeline completo com quantidade e valor por etapa.",
+			})
+		}
+		if available["search_leads"] {
+			items = append(items, suiteeCardItem{
+				Title:        "Leads em negociação",
+				Subtitle:     "Liste os leads que estão em negociação ativa.",
+				ActionPrompt: "Liste os leads que estão em negociação ativa.",
+			})
+		}
+	case byDomain("agenda") || byDomain("calend") || byDomain("compromiss"):
+		if available["get_calendar_events"] {
+			items = append(items, suiteeCardItem{
+				Title:        "Compromissos do dia",
+				Subtitle:     "Mostre todos os meus compromissos de hoje com horário e local.",
+				ActionPrompt: "Mostre todos os meus compromissos de hoje com horário e local.",
+			})
+		}
+	case byDomain("financ"):
+		if available["get_financial_summary"] {
+			items = append(items, suiteeCardItem{
+				Title:        "Resumo financeiro",
+				Subtitle:     "Mostre o resumo financeiro do mês corrente.",
+				ActionPrompt: "Mostre o resumo financeiro do mês corrente.",
+			})
+		}
+	}
+
+	// Fallback genérico: sugere as tools read-only mais comuns disponíveis
+	if len(items) == 0 {
+		if available["search_leads"] {
+			items = append(items, suiteeCardItem{
+				Title:        "Listar leads",
+				Subtitle:     "Liste os leads mais recentes com status e corretor.",
+				ActionPrompt: "Liste os leads mais recentes com status e corretor.",
+			})
+		}
+		if available["get_calendar_events"] {
+			items = append(items, suiteeCardItem{
+				Title:        "Ver agenda",
+				Subtitle:     "Mostre meus compromissos de hoje.",
+				ActionPrompt: "Mostre meus compromissos de hoje.",
+			})
+		}
+		if available["get_deals_pipeline"] {
+			items = append(items, suiteeCardItem{
+				Title:        "Pipeline",
+				Subtitle:     "Como está meu pipeline de negócios?",
+				ActionPrompt: "Como está meu pipeline de negócios?",
+			})
+		}
+		if available["search_properties"] {
+			items = append(items, suiteeCardItem{
+				Title:        "Buscar imóveis",
+				Subtitle:     "Liste os imóveis disponíveis.",
+				ActionPrompt: "Liste os imóveis disponíveis.",
+			})
+		}
+	}
+
+	if len(items) == 0 {
+		return "Não encontrei ferramentas disponíveis para processar sua solicitação. Tente descrever de forma mais específica o que você precisa."
+	}
+
+	// Limita a 4 cards
+	if len(items) > 4 {
+		items = items[:4]
+	}
+
+	intro := "Não encontrei uma ferramenta específica para **\"" + sanitizeForMarkdown(userMessage) + "\"**.\n\n" +
+		"Que tal experimentar uma destas perguntas? **Clique no botão** do card para enviar:\n\n"
+
+	return intro + mustSuiteeCards(suiteeCardsBlock{
+		Title: "Sugestões — " + label,
+		Items: items,
+	})
+}
+
+func sanitizeForMarkdown(s string) string {
+	s = strings.ReplaceAll(s, "*", "\\*")
+	s = strings.ReplaceAll(s, "_", "\\_")
+	s = strings.ReplaceAll(s, "`", "\\`")
+	return s
+}
