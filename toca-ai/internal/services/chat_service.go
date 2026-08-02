@@ -389,6 +389,12 @@ func (s *ChatService) HandleChat(ctx context.Context, session *MCPSession, req d
 				content = buildNoToolSuggestions(req.ScreenContext, tools, req.Message)
 			}
 
+			// Fallback quando MCP não está disponível e o modelo não produziu resposta
+			if strings.TrimSpace(content) == "" {
+				content = "No momento não consigo acessar dados do sistema. " +
+					"Posso ajudar com perguntas gerais — tente descrever o que você precisa."
+			}
+
 			if err := s.persistMessage(ctx, emit, convID, &domain.Message{
 				ID:             uuid.NewString(),
 				TenantID:       tenantID,

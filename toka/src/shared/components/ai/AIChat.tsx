@@ -631,6 +631,7 @@ export function AIChat({ isOpen, onClose, mode = "panel", user: userProp }: AICh
             });
             if (!gotAssistantMessageRef.current) {
               console.warn("[Suitee Intelligence] stream done sem mensagem renderizável", evt.data);
+              gotAssistantMessageRef.current = true;
               setMessages((prev) => [
                 ...prev,
                 {
