@@ -32,21 +32,25 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+export function isAbortedError(e: { code?: string; name?: string; message?: string }): boolean {
+  return (
+    e?.code === "ERR_CANCELED" ||
+    e?.code === "ECONNABORTED" ||
+    e?.code === "ERR_NETWORK" ||
+    e?.code === "ERR_ABORTED" ||
+    e?.name === "CanceledError" ||
+    e?.name === "AbortError" ||
+    e?.message === "canceled"
+  );
+}
+
 function defaultShouldRetry(err: unknown): boolean {
   const e = err as { response?: { status?: number }; code?: string; name?: string; message?: string };
 
   // Aborted / canceled requests (browser navigation, tab close) are not
   // transient — the request is dead and retrying just wastes time.
   if (!e?.response) {
-    if (
-      e?.code === "ERR_CANCELED" ||
-      e?.code === "ECONNABORTED" ||
-      e?.name === "CanceledError" ||
-      e?.name === "AbortError" ||
-      e?.message === "canceled"
-    ) {
-      return false;
-    }
+    if (isAbortedError(e)) return false;
     return true;
   }
 
