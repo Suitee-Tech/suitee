@@ -651,8 +651,6 @@ export function AIChat({ isOpen, onClose, mode = "panel", user: userProp }: AICh
         controller.signal,
       );
     } catch (e: any) {
-      setIsTyping(false);
-      setIsConnected(false);
       if (e?.name !== "AbortError") {
         toast.error("Erro ao conectar à Suitee Intelligence");
         setMessages((prev) => [
@@ -664,6 +662,37 @@ export function AIChat({ isOpen, onClose, mode = "panel", user: userProp }: AICh
             timestamp: new Date(),
           },
         ]);
+      }
+      setIsConnected(false);
+    } finally {
+      setIsTyping(false);
+      setExecutingActionId(null);
+      setActiveTools([]);
+      isToolingRef.current = false;
+      setMessages((prev) => {
+        const last = prev[prev.length - 1];
+        if (last && last.role === "assistant" && last.streaming) {
+          return [...prev.slice(0, -1), { ...last, streaming: false }];
+        }
+        return prev;
+      });
+      if (!gotAssistantMessageRef.current) {
+        setShowSuggestions(true);
+        setMessages((prev) => {
+          const last = prev[prev.length - 1];
+          if (last && last.role === "assistant" && (last.content === "Analisando..." || !last.content)) {
+            return [
+              ...prev.slice(0, -1),
+              {
+                id: Date.now().toString(),
+                role: "assistant",
+                content: "As ferramentas do sistema não estão disponíveis no momento. Tente novamente em alguns instantes.",
+                timestamp: new Date(),
+              },
+            ];
+          }
+          return prev;
+        });
       }
     }
   };
@@ -786,14 +815,42 @@ export function AIChat({ isOpen, onClose, mode = "panel", user: userProp }: AICh
         controller.signal,
       );
     } catch (e: any) {
-      setIsTyping(false);
-      setExecutingActionId(null);
       if (e?.name !== "AbortError") {
         toast.error("Erro ao executar ação");
         setMessages((prev) => [
           ...prev,
           { id: Date.now().toString(), role: "assistant", content: "Não consegui executar essa ação agora. Tente novamente.", timestamp: new Date() },
         ]);
+      }
+    } finally {
+      setIsTyping(false);
+      setExecutingActionId(null);
+      setActiveTools([]);
+      isToolingRef.current = false;
+      setMessages((prev) => {
+        const last = prev[prev.length - 1];
+        if (last && last.role === "assistant" && last.streaming) {
+          return [...prev.slice(0, -1), { ...last, streaming: false }];
+        }
+        return prev;
+      });
+      if (!gotAssistantMessageRef.current) {
+        setShowSuggestions(true);
+        setMessages((prev) => {
+          const last = prev[prev.length - 1];
+          if (last && last.role === "assistant" && (last.content === "Analisando..." || !last.content)) {
+            return [
+              ...prev.slice(0, -1),
+              {
+                id: Date.now().toString(),
+                role: "assistant",
+                content: "Não foi possível executar esta ação. As ferramentas do sistema podem estar indisponíveis.",
+                timestamp: new Date(),
+              },
+            ];
+          }
+          return prev;
+        });
       }
     }
   };

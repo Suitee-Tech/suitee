@@ -76,6 +76,13 @@ func (h *ChatHandler) Chat(c *gin.Context) {
 
 	session, err := h.mcp.Connect(ctx, tenantID, authToken)
 	if err != nil {
+		logger.Error(
+			"MCP connect failed — chat will continue without tools",
+			"error", err.Error(),
+			"tenant_id", tenantID,
+			"account_id", accountID,
+			"mcp_url", h.mcp.SanitizedServerURL(),
+		)
 		session = nil
 	} else {
 		defer session.Close()
