@@ -337,6 +337,9 @@ export function Calendar() {
     if (!form.client.trim()) errors.push("Cliente");
     if (!form.date) errors.push("Data");
     if (!form.time) errors.push("Hora");
+    if (form.time && form.endTime && form.time >= form.endTime) {
+      errors.push("Horário de fim deve ser posterior ao início");
+    }
     if (errors.length) {
       toast.error(`Campos obrigatórios: ${errors.join(", ")}`);
       return;
@@ -1321,7 +1324,16 @@ function EventForm({
             <input
               type="time"
               value={form.time}
-              onChange={(e) => updateField("time", e.target.value)}
+              onChange={(e) => {
+                const newTime = e.target.value;
+                updateField("time", newTime);
+                // Auto-fill fim = início + 1h como padrão
+                if (newTime) {
+                  const [h, m] = newTime.split(":").map(Number);
+                  const endH = (h + 1) % 24;
+                  updateField("endTime", `${String(endH).padStart(2, "0")}:${String(m).padStart(2, "0")}`);
+                }
+              }}
               className="w-full px-4 py-3 bg-muted border border-border rounded-xl text-sm focus:bg-card focus:ring-2 focus:ring-primary-500 outline-none"
             />
           </div>
@@ -1333,7 +1345,11 @@ function EventForm({
               type="time"
               value={form.endTime}
               onChange={(e) => updateField("endTime", e.target.value)}
-              className="w-full px-4 py-3 bg-muted border border-border rounded-xl text-sm focus:bg-card focus:ring-2 focus:ring-primary-500 outline-none"
+              className={`w-full px-4 py-3 bg-muted border rounded-xl text-sm focus:bg-card focus:ring-2 focus:ring-primary-500 outline-none ${
+                form.time && form.endTime && form.time >= form.endTime
+                  ? "border-destructive"
+                  : "border-border"
+              }`}
             />
           </div>
         </div>
