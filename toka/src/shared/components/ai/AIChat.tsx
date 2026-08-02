@@ -101,6 +101,7 @@ export function AIChat({ isOpen, onClose, mode = "panel", user: userProp }: AICh
   const messagesLenRef = useRef(0);
   const currentConversationIdRef = useRef<string | null>(null);
   const isTypingRef = useRef(false);
+  const sendingRef = useRef(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const [showSuggestions, setShowSuggestions] = useState(true);
@@ -489,6 +490,8 @@ export function AIChat({ isOpen, onClose, mode = "panel", user: userProp }: AICh
 
   const sendMessage = async (text: string) => {
     if (!text.trim()) return;
+    if (sendingRef.current) return;
+    sendingRef.current = true;
     abortRef.current?.abort();
     gotAssistantMessageRef.current = false;
     hasUserInteractedRef.current = true;
@@ -665,6 +668,7 @@ export function AIChat({ isOpen, onClose, mode = "panel", user: userProp }: AICh
       }
       setIsConnected(false);
     } finally {
+      sendingRef.current = false;
       setIsTyping(false);
       setExecutingActionId(null);
       setActiveTools([]);
@@ -676,11 +680,13 @@ export function AIChat({ isOpen, onClose, mode = "panel", user: userProp }: AICh
         }
         return prev;
       });
-      if (!gotAssistantMessageRef.current) {
-        setShowSuggestions(true);
-        setMessages((prev) => {
-          const last = prev[prev.length - 1];
-          if (last && last.role === "assistant" && (last.content === "Analisando..." || !last.content)) {
+      // Garante que sempre há conteúdo renderizável após o stream fechar
+      setMessages((prev) => {
+        const last = prev[prev.length - 1];
+        const isEmpty = last && last.role === "assistant" && !(last.content || "").trim();
+        const isPlaceholder = last && last.role === "assistant" && (last.content === "Analisando..." || !last.content);
+        if (isEmpty || isPlaceholder || !gotAssistantMessageRef.current) {
+          if (last && last.role === "assistant") {
             return [
               ...prev.slice(0, -1),
               {
@@ -691,8 +697,11 @@ export function AIChat({ isOpen, onClose, mode = "panel", user: userProp }: AICh
               },
             ];
           }
-          return prev;
-        });
+        }
+        return prev;
+      });
+      if (!gotAssistantMessageRef.current) {
+        setShowSuggestions(true);
       }
     }
   };
@@ -711,9 +720,9 @@ export function AIChat({ isOpen, onClose, mode = "panel", user: userProp }: AICh
     abortRef.current?.abort();
     gotAssistantMessageRef.current = false;
     hasUserInteractedRef.current = true;
-    setActiveTools([]);
-    setIsTyping(true);
+    sendingRef.current = true;
     setExecutingActionId(actionId);
+    setIsTyping(true);
 
     const controller = new AbortController();
     abortRef.current = controller;
@@ -823,6 +832,7 @@ export function AIChat({ isOpen, onClose, mode = "panel", user: userProp }: AICh
         ]);
       }
     } finally {
+      sendingRef.current = false;
       setIsTyping(false);
       setExecutingActionId(null);
       setActiveTools([]);
@@ -834,11 +844,13 @@ export function AIChat({ isOpen, onClose, mode = "panel", user: userProp }: AICh
         }
         return prev;
       });
-      if (!gotAssistantMessageRef.current) {
-        setShowSuggestions(true);
-        setMessages((prev) => {
-          const last = prev[prev.length - 1];
-          if (last && last.role === "assistant" && (last.content === "Analisando..." || !last.content)) {
+      // Garante que sempre há conteúdo renderizável após o stream fechar
+      setMessages((prev) => {
+        const last = prev[prev.length - 1];
+        const isEmpty = last && last.role === "assistant" && !(last.content || "").trim();
+        const isPlaceholder = last && last.role === "assistant" && (last.content === "Analisando..." || !last.content);
+        if (isEmpty || isPlaceholder || !gotAssistantMessageRef.current) {
+          if (last && last.role === "assistant") {
             return [
               ...prev.slice(0, -1),
               {
@@ -849,8 +861,11 @@ export function AIChat({ isOpen, onClose, mode = "panel", user: userProp }: AICh
               },
             ];
           }
-          return prev;
-        });
+        }
+        return prev;
+      });
+      if (!gotAssistantMessageRef.current) {
+        setShowSuggestions(true);
       }
     }
   };
