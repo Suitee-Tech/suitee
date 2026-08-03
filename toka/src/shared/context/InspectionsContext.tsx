@@ -24,13 +24,23 @@ export function InspectionsProvider({ children }: { children: ReactNode }) {
   const companyId = user?.current_company_id || user?.companies?.[0]?.id;
   const beginScopedRequest = useRequestScopeGuard(`${isAuthenticated}:${companyId ?? ""}`);
   const previousScopeRef = useRef(`${isAuthenticated}:${companyId ?? ""}`);
+  const inspectionsMutationRef = useRef<Promise<unknown> | null>(null);
+  const inspectionsVersionRef = useRef(0);
+  const inspectionsCooldownUntilRef = useRef<number>(0);
 
   const fetchInspections = useCallback(async () => {
+    const pendingMutation = inspectionsMutationRef.current;
+    if (pendingMutation) {
+      try { await pendingMutation; } catch {}
+    }
     const isCurrent = beginScopedRequest();
+    const fetchVersion = inspectionsVersionRef.current;
     try {
       const response = await inspectionService.getAll();
       const data = unwrapApiData<Inspection[]>(response);
       if (!isCurrent()) return;
+      if (inspectionsVersionRef.current !== fetchVersion) return;
+      if (Date.now() < inspectionsCooldownUntilRef.current) return;
       if (Array.isArray(data)) setInspections(data);
     } catch (error) {
       if (!isCurrent()) return;
@@ -40,17 +50,29 @@ export function InspectionsProvider({ children }: { children: ReactNode }) {
 
   const addInspection = useCallback(
     async (data: CreateInspectionDTO) => {
+      let releasePlaceholder: () => void;
+      const placeholder = new Promise<void>((r) => { releasePlaceholder = r; });
+      inspectionsMutationRef.current = placeholder;
+      ++inspectionsVersionRef.current;
       const isCurrent = beginScopedRequest();
+      let mutationPromise: Promise<unknown> | undefined;
       try {
-        const response = await inspectionService.create(data);
-        if (!isCurrent()) return;
+        const response = await (mutationPromise = inspectionService.create(data));
+        if (!isCurrent()) { releasePlaceholder(); return; }
         const newInspection = unwrapApiData<Inspection>(response);
         setInspections((prev) => [newInspection, ...prev]);
+        inspectionsCooldownUntilRef.current = Date.now() + 2000;
         toast.success("Vistoria criada!");
       } catch (error) {
-        if (!isCurrent()) return;
+        if (!isCurrent()) { releasePlaceholder(); return; }
+        ++inspectionsVersionRef.current;
         console.error("Erro ao criar vistoria:", error);
         toast.error("Erro ao criar vistoria.");
+      } finally {
+        releasePlaceholder();
+        if (mutationPromise && inspectionsMutationRef.current === placeholder || inspectionsMutationRef.current === mutationPromise) {
+          inspectionsMutationRef.current = null;
+        }
       }
     },
     [beginScopedRequest],
@@ -58,17 +80,29 @@ export function InspectionsProvider({ children }: { children: ReactNode }) {
 
   const updateInspection = useCallback(
     async (id: string, data: UpdateInspectionDTO) => {
+      let releasePlaceholder: () => void;
+      const placeholder = new Promise<void>((r) => { releasePlaceholder = r; });
+      inspectionsMutationRef.current = placeholder;
+      ++inspectionsVersionRef.current;
       const isCurrent = beginScopedRequest();
+      let mutationPromise: Promise<unknown> | undefined;
       try {
-        const response = await inspectionService.update(id, data);
-        if (!isCurrent()) return;
+        const response = await (mutationPromise = inspectionService.update(id, data));
+        if (!isCurrent()) { releasePlaceholder(); return; }
         const updated = unwrapApiData<Inspection>(response);
         setInspections((prev) => prev.map((i) => (i.id === id ? updated : i)));
+        inspectionsCooldownUntilRef.current = Date.now() + 2000;
         toast.success("Vistoria atualizada!");
       } catch (error) {
-        if (!isCurrent()) return;
+        if (!isCurrent()) { releasePlaceholder(); return; }
+        ++inspectionsVersionRef.current;
         console.error("Erro ao atualizar vistoria:", error);
         toast.error("Erro ao atualizar vistoria.");
+      } finally {
+        releasePlaceholder();
+        if (mutationPromise && inspectionsMutationRef.current === placeholder || inspectionsMutationRef.current === mutationPromise) {
+          inspectionsMutationRef.current = null;
+        }
       }
     },
     [beginScopedRequest],
@@ -76,16 +110,28 @@ export function InspectionsProvider({ children }: { children: ReactNode }) {
 
   const deleteInspection = useCallback(
     async (id: string) => {
+      let releasePlaceholder: () => void;
+      const placeholder = new Promise<void>((r) => { releasePlaceholder = r; });
+      inspectionsMutationRef.current = placeholder;
+      ++inspectionsVersionRef.current;
       const isCurrent = beginScopedRequest();
+      let mutationPromise: Promise<unknown> | undefined;
       try {
-        await inspectionService.delete(id);
-        if (!isCurrent()) return;
+        await (mutationPromise = inspectionService.delete(id));
+        if (!isCurrent()) { releasePlaceholder(); return; }
         setInspections((prev) => prev.filter((i) => i.id !== id));
+        inspectionsCooldownUntilRef.current = Date.now() + 2000;
         toast.success("Vistoria removida.");
       } catch (error) {
-        if (!isCurrent()) return;
+        if (!isCurrent()) { releasePlaceholder(); return; }
+        ++inspectionsVersionRef.current;
         console.error("Erro ao remover vistoria:", error);
         toast.error("Erro ao remover vistoria.");
+      } finally {
+        releasePlaceholder();
+        if (mutationPromise && inspectionsMutationRef.current === placeholder || inspectionsMutationRef.current === mutationPromise) {
+          inspectionsMutationRef.current = null;
+        }
       }
     },
     [beginScopedRequest],

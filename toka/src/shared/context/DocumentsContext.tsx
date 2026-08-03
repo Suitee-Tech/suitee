@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { useAuth } from "./AuthContext";
 import { useAuditLogContext } from "./AuditLogContext";
@@ -29,6 +29,9 @@ export function DocumentsProvider({ children }: { children: ReactNode }) {
   const [documents, setDocuments] = useState<ContractDocument[]>([]);
   const requestScope = `${isAuthenticated}:${user?.current_company_id ?? ""}`;
   const beginScopedRequest = useRequestScopeGuard(requestScope);
+  const docsMutationRef = useRef<Promise<unknown> | null>(null);
+  const docsVersionRef = useRef(0);
+  const docsCooldownUntilRef = useRef<number>(0);
 
   const mapDocDTO = useCallback(
     (d: DocumentDTO): ContractDocument => ({
@@ -88,11 +91,18 @@ export function DocumentsProvider({ children }: { children: ReactNode }) {
   );
 
   const fetchDocuments = useCallback(async () => {
+    const pendingMutation = docsMutationRef.current;
+    if (pendingMutation) {
+      try { await pendingMutation; } catch {}
+    }
     const isCurrent = beginScopedRequest();
+    const fetchVersion = docsVersionRef.current;
     try {
       const res = await documentService.getAll();
       const raw = unwrapApiData<DocumentDTO[]>(res);
       if (!isCurrent()) return;
+      if (docsVersionRef.current !== fetchVersion) return;
+      if (Date.now() < docsCooldownUntilRef.current) return;
       if (Array.isArray(raw)) {
         const mapped = raw.map(mapDocDTO);
         setDocuments(mapped);
@@ -107,15 +117,21 @@ export function DocumentsProvider({ children }: { children: ReactNode }) {
 
   const addDocument = useCallback(
     async (dto: CreateDocumentDTO) => {
+      let releasePlaceholder: () => void;
+      const placeholder = new Promise<void>((r) => { releasePlaceholder = r; });
+      docsMutationRef.current = placeholder;
+      ++docsVersionRef.current;
       const isCurrent = beginScopedRequest();
+      let mutationPromise: Promise<unknown> | undefined;
       try {
-        const res = await documentService.create(dto);
+        const res = await (mutationPromise = documentService.create(dto));
         const created = unwrapApiData<DocumentDTO>(res);
-        if (!isCurrent()) return false;
+        if (!isCurrent()) { releasePlaceholder(); return false; }
         if (!created?.id) throw new Error("A API não retornou o documento criado.");
 
         const doc = mapDocDTO(created);
         setDocuments((prev) => [...prev, doc]);
+        docsCooldownUntilRef.current = Date.now() + 2000;
         appendAuditLogEntry({
           id: `AUD-${Date.now()}-d`,
           entityType: "document",
@@ -131,10 +147,16 @@ export function DocumentsProvider({ children }: { children: ReactNode }) {
         toast.success("Documento adicionado com sucesso!");
         return true;
       } catch (error) {
-        if (!isCurrent()) return false;
+        if (!isCurrent()) { releasePlaceholder(); return false; }
+        ++docsVersionRef.current;
         console.error("Erro ao criar documento:", error);
         toast.error("Erro ao adicionar documento.");
         throw error;
+      } finally {
+        releasePlaceholder();
+        if (mutationPromise && docsMutationRef.current === placeholder || docsMutationRef.current === mutationPromise) {
+          docsMutationRef.current = null;
+        }
       }
     },
     [appendAuditLogEntry, beginScopedRequest, mapDocDTO],
@@ -142,17 +164,23 @@ export function DocumentsProvider({ children }: { children: ReactNode }) {
 
   const updateDocument = useCallback(
     async (id: string, updates: UpdateDocumentDTO) => {
+      let releasePlaceholder: () => void;
+      const placeholder = new Promise<void>((r) => { releasePlaceholder = r; });
+      docsMutationRef.current = placeholder;
+      ++docsVersionRef.current;
       const isCurrent = beginScopedRequest();
       const oldDoc = documents.find((d) => d.id === id);
+      let mutationPromise: Promise<unknown> | undefined;
 
       try {
-        const res = await documentService.update(id, updates);
+        const res = await (mutationPromise = documentService.update(id, updates));
         const updated = unwrapApiData<DocumentDTO>(res);
-        if (!isCurrent()) return false;
+        if (!isCurrent()) { releasePlaceholder(); return false; }
         if (!updated?.id) throw new Error("A API não retornou o documento atualizado.");
 
         const mapped = mapDocDTO(updated);
         setDocuments((prev) => prev.map((d) => (d.id === id ? mapped : d)));
+        docsCooldownUntilRef.current = Date.now() + 2000;
 
         if (oldDoc) {
           const changes: { field: string; oldValue: string; newValue: string }[] = [];
@@ -176,10 +204,16 @@ export function DocumentsProvider({ children }: { children: ReactNode }) {
         }
         return true;
       } catch (error) {
-        if (!isCurrent()) return false;
+        if (!isCurrent()) { releasePlaceholder(); return false; }
+        ++docsVersionRef.current;
         console.error("Erro ao atualizar documento:", error);
         toast.error("Erro ao atualizar documento.");
         throw error;
+      } finally {
+        releasePlaceholder();
+        if (mutationPromise && docsMutationRef.current === placeholder || docsMutationRef.current === mutationPromise) {
+          docsMutationRef.current = null;
+        }
       }
     },
     [appendAuditLogEntry, beginScopedRequest, documents, mapDocDTO],
@@ -187,12 +221,18 @@ export function DocumentsProvider({ children }: { children: ReactNode }) {
 
   const deleteDocument = useCallback(
     async (id: string) => {
+      let releasePlaceholder: () => void;
+      const placeholder = new Promise<void>((r) => { releasePlaceholder = r; });
+      docsMutationRef.current = placeholder;
+      ++docsVersionRef.current;
       const isCurrent = beginScopedRequest();
       const doc = documents.find((d) => d.id === id);
+      let mutationPromise: Promise<unknown> | undefined;
       try {
-        await documentService.delete(id);
-        if (!isCurrent()) return false;
+        await (mutationPromise = documentService.delete(id));
+        if (!isCurrent()) { releasePlaceholder(); return false; }
         setDocuments((prev) => prev.filter((d) => d.id !== id));
+        docsCooldownUntilRef.current = Date.now() + 2000;
         if (doc) {
           appendAuditLogEntry({
             id: `AUD-${Date.now()}-dd`,
@@ -210,10 +250,16 @@ export function DocumentsProvider({ children }: { children: ReactNode }) {
         }
         return true;
       } catch (error) {
-        if (!isCurrent()) return false;
+        if (!isCurrent()) { releasePlaceholder(); return false; }
+        ++docsVersionRef.current;
         console.error("Erro ao excluir documento:", error);
         toast.error("Erro ao excluir documento.");
         throw error;
+      } finally {
+        releasePlaceholder();
+        if (mutationPromise && docsMutationRef.current === placeholder || docsMutationRef.current === mutationPromise) {
+          docsMutationRef.current = null;
+        }
       }
     },
     [appendAuditLogEntry, beginScopedRequest, documents],
