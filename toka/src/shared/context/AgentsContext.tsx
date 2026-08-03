@@ -53,6 +53,9 @@ export function AgentsProvider({
   const beginScopedRequest = useRequestScopeGuard(`${isAuthenticated}:${companyId ?? ""}`);
   const previousScopeRef = useRef(`${isAuthenticated}:${companyId ?? ""}`);
   const refreshPromiseRef = useRef<{ scope: string; promise: Promise<void> } | null>(null);
+  const agentsMutationRef = useRef<Promise<unknown> | null>(null);
+  const agentsVersionRef = useRef(0);
+  const agentsCooldownUntilRef = useRef<number>(0);
 
   const mapBrokersToAgents = useCallback((brokers: BrokerDTO[]): Agent[] => {
     const filtered = brokers.filter((b) => b.active !== false);
@@ -72,6 +75,12 @@ export function AgentsProvider({
     async (resolvedCompanyId: string, initialBrokers: BrokerDTO[]) => {
       const isCurrent = beginScopedRequest();
       if (!listCompanyMembers) return;
+
+      // Bloqueia fetch de reconciliação WS durante a sincronização
+      let releasePlaceholder: () => void;
+      agentsMutationRef.current = new Promise<void>((r) => { releasePlaceholder = r; });
+      ++agentsVersionRef.current;
+
       try {
         const members = await listCompanyMembers(resolvedCompanyId);
         if (!isCurrent()) return;
@@ -154,6 +163,10 @@ export function AgentsProvider({
       } catch (e) {
         if (!isCurrent()) return;
         console.warn("[brokers] sync com membros da empresa falhou (silencioso)", e);
+      } finally {
+        releasePlaceholder!();
+        agentsMutationRef.current = null;
+        agentsCooldownUntilRef.current = Date.now() + 2000;
       }
     },
     [beginScopedRequest, getPermissions, listCompanyMembers, mapBrokersToAgents],
@@ -166,8 +179,13 @@ export function AgentsProvider({
 
     let promise: Promise<void>;
     promise = (async () => {
+      const pendingMutation = agentsMutationRef.current;
+      if (pendingMutation) {
+        try { await pendingMutation; } catch {}
+      }
       const isCurrent = beginScopedRequest();
       const resolvedCompanyId = companyId || "";
+      const fetchVersion = agentsVersionRef.current;
 
       if (resolvedCompanyId) {
         const cached = readAgentsCache(resolvedCompanyId);
@@ -186,6 +204,8 @@ export function AgentsProvider({
           },
         });
         if (!isCurrent()) return;
+        if (agentsVersionRef.current !== fetchVersion) return;
+        if (Date.now() < agentsCooldownUntilRef.current) return;
         brokersData = response.data?.data || [];
 
         const mappedAgents = mapBrokersToAgents(brokersData);

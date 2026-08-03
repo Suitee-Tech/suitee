@@ -28,12 +28,22 @@ export function ContractsProvider({
   const [contracts, setContracts] = useState<Contract[]>([]);
   const beginScopedRequest = useRequestScopeGuard(`${isAuthenticated}:${companyId ?? ""}`);
   const previousScopeRef = useRef(`${isAuthenticated}:${companyId ?? ""}`);
+  const contractsMutationRef = useRef<Promise<unknown> | null>(null);
+  const contractsVersionRef = useRef(0);
+  const contractsCooldownUntilRef = useRef<number>(0);
 
   const refreshContracts = useCallback(async () => {
+    const pendingMutation = contractsMutationRef.current;
+    if (pendingMutation) {
+      try { await pendingMutation; } catch {}
+    }
     const isCurrent = beginScopedRequest();
+    const fetchVersion = contractsVersionRef.current;
     try {
       const apiContracts = await contractService.getAll();
       if (!isCurrent()) return;
+      if (contractsVersionRef.current !== fetchVersion) return;
+      if (Date.now() < contractsCooldownUntilRef.current) return;
       if (Array.isArray(apiContracts)) {
         setContracts(apiContracts);
       } else {
@@ -54,6 +64,7 @@ export function ContractsProvider({
       }
       return [...prev, contract];
     });
+    contractsCooldownUntilRef.current = Date.now() + 2000;
   }, []);
 
   useDataChangeRefresh(["contracts"], refreshContracts, {

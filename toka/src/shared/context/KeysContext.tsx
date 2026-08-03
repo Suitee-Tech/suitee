@@ -25,13 +25,23 @@ export function KeysProvider({ children }: { children: ReactNode }) {
   const companyId = user?.current_company_id || user?.companies?.[0]?.id;
   const beginScopedRequest = useRequestScopeGuard(`${isAuthenticated}:${companyId ?? ""}`);
   const previousScopeRef = useRef(`${isAuthenticated}:${companyId ?? ""}`);
+  const keysMutationRef = useRef<Promise<unknown> | null>(null);
+  const keysVersionRef = useRef(0);
+  const keysCooldownUntilRef = useRef<number>(0);
 
   const fetchKeys = useCallback(async () => {
+    const pendingMutation = keysMutationRef.current;
+    if (pendingMutation) {
+      try { await pendingMutation; } catch {}
+    }
     const isCurrent = beginScopedRequest();
+    const fetchVersion = keysVersionRef.current;
     try {
       const response = await keyService.getAll();
       const data = unwrapApiData<Key[]>(response);
       if (!isCurrent()) return;
+      if (keysVersionRef.current !== fetchVersion) return;
+      if (Date.now() < keysCooldownUntilRef.current) return;
       if (Array.isArray(data)) setKeys(data);
     } catch (error) {
       if (!isCurrent()) return;
@@ -41,17 +51,29 @@ export function KeysProvider({ children }: { children: ReactNode }) {
 
   const addKey = useCallback(
     async (data: CreateKeyDTO) => {
+      let releasePlaceholder: () => void;
+      const placeholder = new Promise<void>((r) => { releasePlaceholder = r; });
+      keysMutationRef.current = placeholder;
+      ++keysVersionRef.current;
       const isCurrent = beginScopedRequest();
+      let mutationPromise: Promise<unknown> | undefined;
       try {
-        const response = await keyService.create(data);
-        if (!isCurrent()) return;
+        const response = await (mutationPromise = keyService.create(data));
+        if (!isCurrent()) { releasePlaceholder(); return; }
         const newKey = unwrapApiData<Key>(response);
         setKeys((prev) => [newKey, ...prev]);
+        keysCooldownUntilRef.current = Date.now() + 2000;
         toast.success("Chave cadastrada!");
       } catch (error) {
-        if (!isCurrent()) return;
+        if (!isCurrent()) { releasePlaceholder(); return; }
+        ++keysVersionRef.current;
         console.error("Erro ao cadastrar chave:", error);
         toast.error("Erro ao cadastrar chave.");
+      } finally {
+        releasePlaceholder();
+        if (mutationPromise && keysMutationRef.current === placeholder || keysMutationRef.current === mutationPromise) {
+          keysMutationRef.current = null;
+        }
       }
     },
     [beginScopedRequest],
@@ -59,16 +81,28 @@ export function KeysProvider({ children }: { children: ReactNode }) {
 
   const deleteKey = useCallback(
     async (id: string) => {
+      let releasePlaceholder: () => void;
+      const placeholder = new Promise<void>((r) => { releasePlaceholder = r; });
+      keysMutationRef.current = placeholder;
+      ++keysVersionRef.current;
       const isCurrent = beginScopedRequest();
+      let mutationPromise: Promise<unknown> | undefined;
       try {
-        await keyService.delete(id);
-        if (!isCurrent()) return;
+        await (mutationPromise = keyService.delete(id));
+        if (!isCurrent()) { releasePlaceholder(); return; }
         setKeys((prev) => prev.filter((k) => k.id !== id));
+        keysCooldownUntilRef.current = Date.now() + 2000;
         toast.success("Chave removida.");
       } catch (error) {
-        if (!isCurrent()) return;
+        if (!isCurrent()) { releasePlaceholder(); return; }
+        ++keysVersionRef.current;
         console.error("Erro ao remover chave:", error);
         toast.error("Erro ao remover chave.");
+      } finally {
+        releasePlaceholder();
+        if (mutationPromise && keysMutationRef.current === placeholder || keysMutationRef.current === mutationPromise) {
+          keysMutationRef.current = null;
+        }
       }
     },
     [beginScopedRequest],
@@ -76,17 +110,29 @@ export function KeysProvider({ children }: { children: ReactNode }) {
 
   const checkoutKey = useCallback(
     async (id: string, person: string) => {
+      let releasePlaceholder: () => void;
+      const placeholder = new Promise<void>((r) => { releasePlaceholder = r; });
+      keysMutationRef.current = placeholder;
+      ++keysVersionRef.current;
       const isCurrent = beginScopedRequest();
+      let mutationPromise: Promise<unknown> | undefined;
       try {
-        const response = await keyService.checkout(id, person);
-        if (!isCurrent()) return;
+        const response = await (mutationPromise = keyService.checkout(id, person));
+        if (!isCurrent()) { releasePlaceholder(); return; }
         const updated = unwrapApiData<Key>(response);
         setKeys((prev) => prev.map((k) => (k.id === id ? updated : k)));
+        keysCooldownUntilRef.current = Date.now() + 2000;
         toast.success("Chave retirada!");
       } catch (error) {
-        if (!isCurrent()) return;
+        if (!isCurrent()) { releasePlaceholder(); return; }
+        ++keysVersionRef.current;
         console.error("Erro ao retirar chave:", error);
         toast.error("Erro ao retirar chave.");
+      } finally {
+        releasePlaceholder();
+        if (mutationPromise && keysMutationRef.current === placeholder || keysMutationRef.current === mutationPromise) {
+          keysMutationRef.current = null;
+        }
       }
     },
     [beginScopedRequest],
@@ -94,17 +140,29 @@ export function KeysProvider({ children }: { children: ReactNode }) {
 
   const checkinKey = useCallback(
     async (id: string) => {
+      let releasePlaceholder: () => void;
+      const placeholder = new Promise<void>((r) => { releasePlaceholder = r; });
+      keysMutationRef.current = placeholder;
+      ++keysVersionRef.current;
       const isCurrent = beginScopedRequest();
+      let mutationPromise: Promise<unknown> | undefined;
       try {
-        const response = await keyService.checkin(id);
-        if (!isCurrent()) return;
+        const response = await (mutationPromise = keyService.checkin(id));
+        if (!isCurrent()) { releasePlaceholder(); return; }
         const updated = unwrapApiData<Key>(response);
         setKeys((prev) => prev.map((k) => (k.id === id ? updated : k)));
+        keysCooldownUntilRef.current = Date.now() + 2000;
         toast.success("Chave devolvida!");
       } catch (error) {
-        if (!isCurrent()) return;
+        if (!isCurrent()) { releasePlaceholder(); return; }
+        ++keysVersionRef.current;
         console.error("Erro ao devolver chave:", error);
         toast.error("Erro ao devolver chave.");
+      } finally {
+        releasePlaceholder();
+        if (mutationPromise && keysMutationRef.current === placeholder || keysMutationRef.current === mutationPromise) {
+          keysMutationRef.current = null;
+        }
       }
     },
     [beginScopedRequest],
