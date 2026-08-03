@@ -261,10 +261,9 @@ export function DealsProvider({
       const res = await dealService.addParty(dealId, dto);
       const deal = unwrapApiData<DealDTO>(res);
       upsertDeal(deal);
-      await invalidateDeal(dealId);
       return deal;
     },
-    [invalidateDeal, upsertDeal],
+    [upsertDeal],
   );
 
   const removeParty = useCallback(
@@ -305,10 +304,9 @@ export function DealsProvider({
       const res = await dealService.updateParty(dealId, partyId, dto);
       const deal = unwrapApiData<DealDTO>(res);
       upsertDeal(deal);
-      await invalidateDeal(dealId);
       return deal;
     },
-    [invalidateDeal, upsertDeal],
+    [upsertDeal],
   );
 
   const initChecklist = useCallback(
