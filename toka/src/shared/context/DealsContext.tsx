@@ -128,25 +128,14 @@ export function DealsProvider({
     [companyId, queryClient],
   );
 
-  const invalidateDeal = useCallback(
-    async (dealId: string) => {
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: dealQueryKey(dealId, companyId) }),
-        queryClient.invalidateQueries({ queryKey: dealsListQueryKey(100, 0, companyId) }),
-      ]);
-    },
-    [companyId, queryClient],
-  );
-
   const createDeal = useCallback(
     async (dto: CreateDealDTO) => {
       const res = await dealService.create(dto);
       const deal = unwrapApiData<DealDTO>(res);
       upsertDeal(deal);
-      await invalidateDeal(deal.id);
       return deal;
     },
-    [invalidateDeal, upsertDeal],
+    [upsertDeal],
   );
 
   const deleteDeal = useCallback(
@@ -157,10 +146,6 @@ export function DealsProvider({
         if (!Array.isArray(prev)) return prev;
         return prev.filter((d) => d.id !== id);
       });
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: dealQueryKey(id, companyId) }),
-        queryClient.invalidateQueries({ queryKey: dealsListQueryKey(100, 0, companyId) }),
-      ]);
     },
     [companyId, queryClient],
   );
@@ -180,10 +165,9 @@ export function DealsProvider({
       const res = await dealService.addProposal(dealId, dto);
       const deal = unwrapApiData<DealDTO>(res);
       upsertDeal(deal);
-      await invalidateDeal(dealId);
       return deal;
     },
-    [invalidateDeal, upsertDeal],
+    [upsertDeal],
   );
 
   const acceptCounterOffer = useCallback(
@@ -191,10 +175,9 @@ export function DealsProvider({
       const res = await dealService.acceptCounterOffer(dealId, proposalId);
       const deal = unwrapApiData<DealDTO>(res);
       upsertDeal(deal);
-      await invalidateDeal(dealId);
       return deal;
     },
-    [invalidateDeal, upsertDeal],
+    [upsertDeal],
   );
 
   const updateDueDiligence = useCallback(
@@ -202,10 +185,9 @@ export function DealsProvider({
       const res = await dealService.updateDueDiligence(dealId, dto);
       const deal = unwrapApiData<DealDTO>(res);
       upsertDeal(deal);
-      await invalidateDeal(dealId);
       return deal;
     },
-    [invalidateDeal, upsertDeal],
+    [upsertDeal],
   );
 
   const updatePartyDueDiligence = useCallback(
@@ -213,10 +195,9 @@ export function DealsProvider({
       const res = await dealService.updatePartyDueDiligence(dealId, partyId, dto);
       const deal = unwrapApiData<DealDTO>(res);
       upsertDeal(deal);
-      await invalidateDeal(dealId);
       return deal;
     },
-    [invalidateDeal, upsertDeal],
+    [upsertDeal],
   );
 
   const addSigner = useCallback(
@@ -224,10 +205,9 @@ export function DealsProvider({
       const res = await dealService.addSigner(dealId, dto);
       const deal = unwrapApiData<DealDTO>(res);
       upsertDeal(deal);
-      await invalidateDeal(dealId);
       return deal;
     },
-    [invalidateDeal, upsertDeal],
+    [upsertDeal],
   );
 
   const updateSignerStatus = useCallback(
@@ -235,10 +215,9 @@ export function DealsProvider({
       const res = await dealService.updateSignerStatus(dealId, signerId, dto);
       const deal = unwrapApiData<DealDTO>(res);
       upsertDeal(deal);
-      await invalidateDeal(dealId);
       return deal;
     },
-    [invalidateDeal, upsertDeal],
+    [upsertDeal],
   );
 
   const updateSigner = useCallback(
@@ -246,10 +225,9 @@ export function DealsProvider({
       const res = await dealService.updateSigner(dealId, signerId, dto);
       const deal = unwrapApiData<DealDTO>(res);
       upsertDeal(deal);
-      await invalidateDeal(dealId);
       return deal;
     },
-    [invalidateDeal, upsertDeal],
+    [upsertDeal],
   );
 
   const inviteSigner = useCallback(async (dealId: string, signerId: string) => {
@@ -271,10 +249,9 @@ export function DealsProvider({
       const res = await dealService.removeParty(dealId, partyId);
       const deal = unwrapApiData<DealDTO>(res);
       upsertDeal(deal);
-      await invalidateDeal(dealId);
       return deal;
     },
-    [invalidateDeal, upsertDeal],
+    [upsertDeal],
   );
 
   const setPartyPrimary = useCallback(
@@ -282,10 +259,9 @@ export function DealsProvider({
       const res = await dealService.setPartyPrimary(dealId, partyId);
       const deal = unwrapApiData<DealDTO>(res);
       upsertDeal(deal);
-      await invalidateDeal(dealId);
       return deal;
     },
-    [invalidateDeal, upsertDeal],
+    [upsertDeal],
   );
 
   const updatePartyRole = useCallback(
@@ -293,10 +269,9 @@ export function DealsProvider({
       const res = await dealService.updatePartyRole(dealId, partyId, { role });
       const deal = unwrapApiData<DealDTO>(res);
       upsertDeal(deal);
-      await invalidateDeal(dealId);
       return deal;
     },
-    [invalidateDeal, upsertDeal],
+    [upsertDeal],
   );
 
   const updateParty = useCallback(
@@ -317,10 +292,9 @@ export function DealsProvider({
       const res = await dealService.initChecklist(dealId, dto);
       const deal = unwrapApiData<DealDTO>(res);
       upsertDeal(deal);
-      await invalidateDeal(dealId);
       return deal;
     },
-    [invalidateDeal, upsertDeal],
+    [upsertDeal],
   );
 
   const addChecklistItem = useCallback(
@@ -328,10 +302,9 @@ export function DealsProvider({
       const res = await dealService.addChecklistItem(dealId, dto);
       const deal = unwrapApiData<DealDTO>(res);
       upsertDeal(deal);
-      await invalidateDeal(dealId);
       return deal;
     },
-    [invalidateDeal, upsertDeal],
+    [upsertDeal],
   );
 
   const removeChecklistItem = useCallback(
@@ -339,10 +312,9 @@ export function DealsProvider({
       const res = await dealService.removeChecklistItem(dealId, itemId);
       const deal = unwrapApiData<DealDTO>(res);
       upsertDeal(deal);
-      await invalidateDeal(dealId);
       return deal;
     },
-    [invalidateDeal, upsertDeal],
+    [upsertDeal],
   );
 
   const updateChecklistItemStatus = useCallback(
@@ -350,10 +322,9 @@ export function DealsProvider({
       const res = await dealService.updateChecklistItemStatus(dealId, itemId, dto);
       const deal = unwrapApiData<DealDTO>(res);
       upsertDeal(deal);
-      await invalidateDeal(dealId);
       return deal;
     },
-    [invalidateDeal, upsertDeal],
+    [upsertDeal],
   );
 
   const solicitChecklistItem = useCallback(
@@ -361,10 +332,9 @@ export function DealsProvider({
       const res = await dealService.solicitChecklistItem(dealId, itemId, partyId, requestedFields);
       const deal = unwrapApiData<DealDTO>(res);
       upsertDeal(deal);
-      await invalidateDeal(dealId);
       return deal;
     },
-    [invalidateDeal, upsertDeal],
+    [upsertDeal],
   );
 
   const value = useMemo<DealsContextValue>(
