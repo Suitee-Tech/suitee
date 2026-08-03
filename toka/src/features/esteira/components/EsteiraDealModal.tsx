@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useForm, Controller } from "react-hook-form";
-import { Share2 } from "lucide-react";
+import { Share2, X, ChevronsUpDown, Check, UserPlus } from "lucide-react";
 import { toast } from "sonner";
 import type { DealStage, EsteiraDeal } from "../../../shared/deals/types";
 import { useEsteiraDeals } from "../hooks/useEsteiraDeals";
@@ -17,6 +17,7 @@ import { Checkbox } from "../../../shared/ui/checkbox";
 import { Input } from "../../../shared/ui/input";
 import { Label } from "../../../shared/ui/label";
 import { Command, CommandEmpty, CommandInput, CommandItem, CommandList } from "../../../shared/ui/command";
+import { Popover, PopoverContent, PopoverTrigger } from "../../../shared/ui/popover";
 import { MoneyInput } from "../../../shared/ui/money-input";
 import { PropertyPicker } from "../../../shared/components/PropertyPicker";
 import { partnershipService, type Partnership } from "../../../shared/services/partnership.service";
@@ -180,6 +181,7 @@ export function EsteiraDealModal({ open, onClose, onSuccess, dealToEdit, initial
 
  const defaultCustomerRole = watchType === 'Venda' ? 'buyer' : 'tenant';
  const [selectedParties, setSelectedParties] = useState<Array<{ leadId: string; role: typeof partyRoleOptions[number]; isPrimary: boolean }>>([]);
+ const [partyPickerOpen, setPartyPickerOpen] = useState(false);
  const wasOpenRef = useRef(false);
  const lastFormIdentityRef = useRef("");
  const lastServerSnapshotRef = useRef("");
@@ -416,38 +418,108 @@ export function EsteiraDealModal({ open, onClose, onSuccess, dealToEdit, initial
       {flags.multiPartyUI && !dealToEdit ? (
        <>
         <input type="hidden" {...register("client", { required: "Cliente é obrigatório" })} />
-        <div className="border border-border rounded-xl overflow-hidden bg-card">
-         <Command>
-          <CommandInput placeholder="Buscar pessoa por nome ou email..." />
-          <CommandList className="max-h-64">
-           <CommandEmpty>Nenhum lead encontrado</CommandEmpty>
-           {leads.map((lead) => (
-            <CommandItem
-             key={lead.id}
-             value={`${lead.name ?? ""} ${lead.email ?? ""}`.trim()}
-             onSelect={() => {
-              setSelectedParties((prev) => {
-               if (prev.some((p) => p.leadId === lead.id)) return prev;
-               const next = [...prev, { leadId: lead.id, role: defaultCustomerRole as any, isPrimary: false }];
-               if (!next.some((p) => p.role === defaultCustomerRole && p.isPrimary)) {
-                const idx = next.findIndex((p) => p.role === defaultCustomerRole);
-                if (idx !== -1) next[idx] = { ...next[idx], isPrimary: true };
-               }
-               return next;
-              });
-             }}
-            >
-             <div className="flex flex-col min-w-0">
-              <span className="text-sm font-medium truncate">
-               {lead.name} {lead.isClient ? "(Cliente)" : "(Lead)"}
-              </span>
-              <span className="text-xs text-muted-foreground truncate">{lead.email}</span>
-             </div>
-            </CommandItem>
-           ))}
-          </CommandList>
-         </Command>
-        </div>
+
+        {/* Trigger com chips das partes selecionadas */}
+        <Popover open={partyPickerOpen} onOpenChange={setPartyPickerOpen}>
+         <PopoverTrigger asChild>
+          <button
+           type="button"
+           className="w-full min-h-[42px] px-4 py-2.5 bg-background border border-border rounded-xl text-sm flex items-center gap-2 hover:bg-muted/50 transition-colors focus:outline-none focus:ring-2 focus:ring-primary-500"
+          >
+           {selectedParties.length === 0 ? (
+            <span className="text-muted-foreground">Selecionar partes...</span>
+           ) : (
+            <div className="flex flex-wrap gap-1.5 items-center flex-1 min-w-0">
+             {selectedParties.map((p) => {
+              const lead = leads.find((l) => l.id === p.leadId);
+              return (
+               <span
+                key={p.leadId}
+                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-primary-50 border border-primary-200 text-xs font-medium text-primary-700 max-w-[180px]"
+               >
+                <span className="truncate">{lead?.name ?? p.leadId}</span>
+                <button
+                 type="button"
+                 onClick={(e) => {
+                  e.stopPropagation();
+                  setSelectedParties((prev) => prev.filter((x) => x.leadId !== p.leadId));
+                 }}
+                 className="shrink-0 p-0.5 rounded-sm hover:bg-primary-200/50 text-primary-500 hover:text-primary-700"
+                >
+                 <X className="w-3 h-3" />
+                </button>
+               </span>
+              );
+             })}
+             <span className="text-xs text-muted-foreground ml-1">{selectedParties.length} selecionada(s)</span>
+            </div>
+           )}
+           <ChevronsUpDown className="w-4 h-4 text-muted-foreground shrink-0 ml-auto" />
+          </button>
+         </PopoverTrigger>
+         <PopoverContent
+          className="w-[var(--radix-popover-trigger-width)] p-0 bg-card border border-border shadow-xl rounded-lg z-50"
+          align="start"
+         >
+          <Command>
+           <CommandInput placeholder="Buscar pessoa por nome ou email..." />
+           <CommandList className="max-h-64">
+            <CommandEmpty>Nenhum lead encontrado</CommandEmpty>
+            {leads.map((lead) => {
+             const isSelected = selectedParties.some((p) => p.leadId === lead.id);
+             return (
+              <CommandItem
+               key={lead.id}
+               value={`${lead.name ?? ""} ${lead.email ?? ""}`.trim()}
+               onSelect={() => {
+                if (isSelected) {
+                 setSelectedParties((prev) => prev.filter((p) => p.leadId !== lead.id));
+                } else {
+                 setSelectedParties((prev) => {
+                  if (prev.some((p) => p.leadId === lead.id)) return prev;
+                  const next = [...prev, { leadId: lead.id, role: defaultCustomerRole as any, isPrimary: false }];
+                  if (!next.some((p) => p.role === defaultCustomerRole && p.isPrimary)) {
+                   const idx = next.findIndex((p) => p.role === defaultCustomerRole);
+                   if (idx !== -1) next[idx] = { ...next[idx], isPrimary: true };
+                  }
+                  return next;
+                 });
+                }
+                // Mantém aberto para multi-seleção
+               }}
+              >
+               <div className="flex items-center gap-2 w-full min-w-0">
+                {isSelected ? (
+                 <Check className="w-4 h-4 text-primary-600 shrink-0" />
+                ) : (
+                 <div className="w-4 h-4 shrink-0" />
+                )}
+                <div className="flex flex-col min-w-0 flex-1">
+                 <span className="text-sm font-medium truncate">
+                  {lead.name} {lead.isClient ? "(Cliente)" : "(Lead)"}
+                 </span>
+                 <span className="text-xs text-muted-foreground truncate">{lead.email}</span>
+                </div>
+               </div>
+              </CommandItem>
+             );
+            })}
+           </CommandList>
+          </Command>
+          <div className="border-t border-border p-2 flex items-center justify-between">
+           <span className="text-xs text-muted-foreground px-2">
+            {selectedParties.length} de {leads.length} selecionada(s)
+           </span>
+           <button
+            type="button"
+            onClick={() => setPartyPickerOpen(false)}
+            className="px-3 py-1.5 text-xs font-medium bg-primary-600 text-white rounded-lg hover:bg-primary-700 transition-colors"
+           >
+            Concluir
+           </button>
+          </div>
+         </PopoverContent>
+        </Popover>
 
         {selectedParties.length > 0 ? (
          <div className="space-y-2">
