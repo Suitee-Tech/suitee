@@ -40,6 +40,7 @@ import { RouletteUnassignedAlertDialog } from "../components/RouletteUnassignedA
 import { useRouletteAudit, useRouletteConfig, useRouletteConfigWatcher } from "../hooks/useRouletteConfig";
 import { useCan } from "../../lib/permissions/usePermission";
 import { resolvePropertyDisplay } from "../data";
+import { formatISODateBR } from "../utils/format";
 
 type RouletteHistory = { id: string; lead: string; intent: string; broker: string; status: string; time: string; sla: string };
 
@@ -323,7 +324,7 @@ export function LeadRoulette() {
     return agents.map((b) => {
       const details = brokerDetails[b.id];
       const stats = perAgent[b.id] || { active: 0, last: null };
-      const lastAssignedStr = stats.last ? new Date(stats.last).toLocaleDateString() : "Nunca";
+      const lastAssignedStr = stats.last ? formatISODateBR(stats.last) : "Nunca";
       const specialties =
         Array.isArray(details?.specialties) && details.specialties.length > 0
           ? (details.specialties as any[]).map((s) => String(s || "").trim()).filter(Boolean)
@@ -733,7 +734,7 @@ export function LeadRoulette() {
 
   const historyHoje = historyData.filter((h) => {
     const d = new Date(h.time.replace(/(\d{2})\/(\d{2})\/(\d{4})/, "$2/$1/$3"));
-    return d >= todayStart || h.time.includes(todayStart.toLocaleDateString());
+    return d >= todayStart || h.time.includes(new Intl.DateTimeFormat('pt-BR').format(todayStart));
   });
 
   const redirecionadosHojeCount = historyHoje.filter((h) => h.status === "redirecionado").length;

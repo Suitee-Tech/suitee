@@ -8,7 +8,7 @@ import type { DealDTO, Proposal } from "../../../../shared/services/deal.service
 import { useDealsContext } from "../../../../shared/context/DealsContext";
 import { useRequestScopeGuard } from "../../../../shared/hooks/useRequestScopeGuard";
 import { notifyApiError } from "../../../../shared/services/errorToast";
-import { formatCurrencyBRL0 } from "../../../../shared/utils/format";
+import { formatCurrencyBRL0, formatISODateBR } from "../../../../shared/utils/format";
 import { MoneyInput } from "../../../../shared/ui/money-input";
 import { Button } from "../../../../shared/ui/button";
 import { StatusDot, StatusPill, type StatusTone } from "./PanelPrimitives";
@@ -210,7 +210,7 @@ export function ProposalTab({ contract, dealDetails, onRefresh, onGoToTab }: Pro
             {latestProposal && (
               <span className="inline-flex items-center gap-1 text-caption text-muted-foreground tabular-nums">
                 <Clock className="w-3 h-3" aria-hidden="true" />
-                {new Date(latestProposal.created_at).toLocaleDateString()}
+                {formatISODateBR(latestProposal.created_at)}
               </span>
             )}
           </header>
@@ -473,7 +473,7 @@ export function ProposalTab({ contract, dealDetails, onRefresh, onGoToTab }: Pro
                         <div className="flex items-center gap-2 flex-wrap">
                           <p className="text-sm font-bold text-foreground tabular-nums">{formatCurrencyBRL0(p.value)}</p>
                           <span className="text-micro text-muted-foreground">
-                            {new Date(p.created_at).toLocaleDateString()}
+                            {formatISODateBR(p.created_at)}
                           </span>
                           <StatusPill tone={proposalStatusConfig[p.status]?.tone ?? "neutral"}>
                             {proposalStatusConfig[p.status]?.label ?? p.status}
