@@ -1,6 +1,7 @@
 import { useState, useCallback } from "react";
 import { Plus, Type, ArrowRight, Search, ChevronLeft } from "lucide-react";
 import { toast } from "sonner";
+import { SuperDocRef } from "@superdoc-dev/react";
 
 import {
   Sheet,
@@ -17,33 +18,59 @@ const CATEGORIES = ["Pessoas", "Imóvel", "Negócio", "Data"] as const;
 
 interface TextToVariablePopoverProps {
   onCreateVariable: (selectedText: string, variableKey: string) => void;
+  editorRef: React.RefObject<SuperDocRef | null>;
 }
 
-export function TextToVariablePopover({ onCreateVariable }: TextToVariablePopoverProps) {
+export function TextToVariablePopover({ onCreateVariable, editorRef }: TextToVariablePopoverProps) {
   const [open, setOpen] = useState(false);
   const [selectedText, setSelectedText] = useState("");
   const [mode, setMode] = useState<"choose" | "existing" | "custom">("choose");
   const [customKey, setCustomKey] = useState("");
   const [search, setSearch] = useState("");
+  const [loading, setLoading] = useState(false);
 
   const searchLower = search.toLowerCase();
 
-  const handleOpen = useCallback((e: React.MouseEvent) => {
+  const handleOpen = useCallback(async (e: React.MouseEvent) => {
     e.preventDefault();
-    const selection = window.getSelection();
-    const text = selection?.toString().trim() || "";
 
-    if (!text) {
+    setLoading(true);
+
+    try {
+      // v2: usa Document API (editor.doc.selection.current) para obter texto selecionado
+      const superdoc = editorRef.current?.getInstance();
+      const editor = superdoc?.activeEditor;
+
+      let text = "";
+
+      if (editor?.doc?.selection?.current) {
+        const sel = await editor.doc.selection.current({ includeText: true });
+        text = (sel as any)?.text?.trim() || "";
+      }
+
+      // Fallback: tenta window.getSelection() (funciona em modo view/edit de alguns editores)
+      if (!text) {
+        const sel = window.getSelection();
+        text = sel?.toString().trim() || "";
+      }
+
+      if (!text) {
+        toast.info("Selecione um trecho de texto no documento primeiro");
+        return;
+      }
+
+      setSelectedText(text);
+      setCustomKey(slugifyVariableName(text));
+      setMode("choose");
+      setSearch("");
+      setOpen(true);
+    } catch (err) {
+      console.error("Erro ao obter seleção do editor", err);
       toast.info("Selecione um trecho de texto no documento primeiro");
-      return;
+    } finally {
+      setLoading(false);
     }
-
-    setSelectedText(text);
-    setCustomKey(slugifyVariableName(text));
-    setMode("choose");
-    setSearch("");
-    setOpen(true);
-  }, []);
+  }, [editorRef]);
 
   const handleSelectExisting = (key: string) => {
     onCreateVariable(selectedText, key);
@@ -67,11 +94,12 @@ export function TextToVariablePopover({ onCreateVariable }: TextToVariablePopove
         <Button
           variant="outline"
           onClick={handleOpen}
+          disabled={loading}
           className="border-primary/30 text-primary hover:bg-primary/10 hover:text-primary"
           title="Criar variável a partir da seleção de texto"
         >
           <Plus className="w-4 h-4" />
-          Criar Variável
+          {loading ? "Lendo..." : "Criar Variável"}
         </Button>
       </SheetTrigger>
       <SheetContent
@@ -263,4 +291,3 @@ export function TextToVariablePopover({ onCreateVariable }: TextToVariablePopove
     </Sheet>
   );
 }
-
