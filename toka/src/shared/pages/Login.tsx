@@ -24,8 +24,10 @@ import { useAuth } from "../context/AuthContext";
 import { formatPhoneBR, parsePhoneBR } from "../utils/masks";
 import { useDebouncedValue } from "../hooks/useDebouncedValue";
 import { checkEmailAvailability, checkPhoneAvailability } from "../services/auth.service";
+import { isAbortedError } from "../lib/retry";
 
 import suiteeLogo from "../../assets/logo.png";
+import { CompanyLogo } from "../components/CompanyLogo";
 import { Button } from "../ui/button";
 // removed suiteeIcon
 
@@ -89,7 +91,7 @@ const ForgotPasswordForm = ({ onBack }: { onBack: () => void }) => {
     } catch (err: any) {
       console.error(err);
       const httpStatus: number | undefined = err?.response?.status;
-      const isNetworkError = !err?.response || err?.code === 'ERR_NETWORK';
+      const isNetworkError = !err?.response || isAbortedError(err);
       if (isNetworkError) {
         setErrorMsg('Sem conexão com o servidor. Verifique sua internet e tente novamente.');
       } else if (httpStatus && httpStatus >= 500) {
@@ -403,7 +405,7 @@ export function Login() {
  } catch (err: any) {
    console.error(err);
    const status: number | undefined = err?.response?.status;
-   const isNetworkError = !err?.response || err?.code === 'ERR_NETWORK';
+   const isNetworkError = !err?.response || isAbortedError(err);
    if (isNetworkError) {
      setError('Sem conexão com o servidor. Verifique sua internet e tente novamente.');
    } else if (status === 401 || status === 403) {
@@ -448,7 +450,7 @@ export function Login() {
         console.error(err);
         const status: number | undefined = err.response?.status;
         const backendMessage: string | undefined = err.response?.data?.message;
-        const isNetworkError = !err.response || err.code === 'ERR_NETWORK';
+        const isNetworkError = !err.response || isAbortedError(err);
         const bm = backendMessage ?? '';
         const bmLower = bm.toLowerCase();
 
@@ -676,7 +678,7 @@ export function Login() {
 
  <div className="mt-8 bg-primary-50 border border-primary-100 rounded-xl p-4 flex gap-3">
  <div className="mt-1 shrink-0">
- <img src="/icon.png" alt="suitee Icon" className="w-5 h-5 object-contain" />
+ <CompanyLogo logoUrl={themeSettings?.logoUrl} className="w-5 h-5 object-contain" />
  </div>
  <div>
  <h4 className="text-sm font-bold text-primary-900">Recebeu um convite?</h4>

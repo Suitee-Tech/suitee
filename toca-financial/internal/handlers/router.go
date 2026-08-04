@@ -68,7 +68,8 @@ func SetupRouter(
 	invHandler := NewInvoiceHandler(invService)
 
 	txRepo := repository.NewTransactionPostgresRepository(pgDB)
-	txService := service.NewTransactionService(txRepo)
+	txService := service.NewTransactionService(txRepo).
+		WithCommissionCleanup(commRepo)
 	txHandler := NewTransactionHandler(txService)
 
 	withdrawalRepo := repository.NewWithdrawalPostgresRepository(pgDB)
@@ -370,6 +371,7 @@ func SetupRouter(
 		transactions.GET("/:id", auth.RequirePermission(permissionProvider, "finance:read"), txHandler.GetByID)
 		transactions.PUT("/:id", auth.RequirePermission(permissionProvider, "finance:write"), txHandler.Update)
 		transactions.POST("/:id/settle", auth.RequirePermission(permissionProvider, "finance:write"), txHandler.Settle)
+		transactions.POST("/:id/reverse", auth.RequirePermission(permissionProvider, "finance:write"), txHandler.Reverse)
 		transactions.DELETE("/:id", auth.RequirePermission(permissionProvider, "finance:delete"), txHandler.Delete)
 	}
 

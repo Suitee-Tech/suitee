@@ -2,6 +2,7 @@ package middleware
 
 import (
 	"net/http"
+	"os"
 	"strconv"
 	"strings"
 	"sync"
@@ -12,11 +13,24 @@ import (
 )
 
 const (
-	generalRateLimit = 600
-	authRateLimit    = 20
-	aiRateLimit      = 30
-	refillInterval   = time.Minute
+	defaultGeneralRateLimit = 3000
+	authRateLimit           = 20
+	aiRateLimit             = 30
+	refillInterval          = time.Minute
 )
+
+// generalRateLimit is resolved once at startup so the env var is read
+// before any middleware handler runs (avoiding per-request os.Getenv).
+var generalRateLimit = resolveGeneralRateLimit()
+
+func resolveGeneralRateLimit() int {
+	if v := strings.TrimSpace(os.Getenv("GATEWAY_RATE_LIMIT_PER_MIN")); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n > 0 {
+			return n
+		}
+	}
+	return defaultGeneralRateLimit
+}
 
 type IPRateLimiter struct {
 	mu          sync.Mutex
@@ -88,14 +102,18 @@ func (l *IPRateLimiter) Middleware() gin.HandlerFunc {
 		l.mu.Lock()
 		v, exists := l.visitors[key]
 		if !exists {
+			l.visitors[key] = &visitorEntry{tokens: limit, lastSeen: time.Now()}
 			c.Header("X-RateLimit-Limit", strconv.Itoa(limit))
 			c.Header("X-RateLimit-Remaining", strconv.Itoa(limit-1))
-			l.visitors[key] = &visitorEntry{tokens: limit - 1, lastSeen: time.Now()}
+			l.visitors[key].tokens-- // consume one token for this request
 			l.mu.Unlock()
 			c.Next()
 			return
 		}
 
+		// Refill before consuming so newly added tokens are available
+		// immediately. This is especially important for concurrent requests
+		// arriving within the same sub-interval (e.g. dashboard page load).
 		elapsed := time.Since(v.lastSeen)
 		refill := int(elapsed / (interval / time.Duration(limit)))
 		if refill > 0 {
@@ -103,8 +121,8 @@ func (l *IPRateLimiter) Middleware() gin.HandlerFunc {
 			if v.tokens > limit {
 				v.tokens = limit
 			}
-			v.lastSeen = time.Now()
 		}
+		v.lastSeen = time.Now()
 
 		if v.tokens <= 0 {
 			c.Header("X-RateLimit-Limit", strconv.Itoa(limit))

@@ -151,6 +151,13 @@ func (s *FinancialPreviewService) PreviewByContract(ctx context.Context, tenantI
 	if endDate != nil {
 		d.EndDate = endDate
 	}
+	// Sobrescreve CommissionPct do deal com o snapshot do contrato
+	// quando presente. O contrato é a fonte autoritativa pós-assinatura
+	// — o deal pode ter sido alterado após a assinatura, mas o que vale
+	// para o ciclo financeiro é o percentual congelado no contrato.
+	if contract.CommissionPct > 0 {
+		d.CommissionPct = contract.CommissionPct
+	}
 	return s.previewFromDeal(ctx, tenantID, d, contractID)
 }
 
@@ -324,9 +331,12 @@ func (s *FinancialPreviewService) appendSalePreview(out *FinancialPreviewDTO, d 
 }
 
 func (s *FinancialPreviewService) appendCommissionPreview(out *FinancialPreviewDTO, d *clients.DealDTO, rules []commission.Rule) {
-	if d.CommissionPct <= 0 || d.Value <= 0 {
+	if d.Value <= 0 {
 		return
 	}
+	// CommissionPct == 0 ainda gera a estrutura de distribuição com
+	// valores zerados — o operador vê quais papéis estão configurados
+	// e pode ajustar o percentual no painel financeiro.
 	totalCommission := d.Value * (d.CommissionPct / 100)
 	bps := make([]contracts.BrokerParticipation, 0, len(d.BrokerParticipations))
 	for _, bp := range d.BrokerParticipations {

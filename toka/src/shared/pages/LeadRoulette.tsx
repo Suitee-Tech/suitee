@@ -22,6 +22,7 @@ import {
   Wrench,
   X,
   AlertTriangle,
+  Loader2,
 } from "lucide-react";
 import { clsx } from "clsx";
 import { motion, AnimatePresence } from "motion/react";
@@ -39,6 +40,7 @@ import { RouletteUnassignedAlertDialog } from "../components/RouletteUnassignedA
 import { useRouletteAudit, useRouletteConfig, useRouletteConfigWatcher } from "../hooks/useRouletteConfig";
 import { useCan } from "../../lib/permissions/usePermission";
 import { resolvePropertyDisplay } from "../data";
+import { formatISODateBR } from "../utils/format";
 
 type RouletteHistory = { id: string; lead: string; intent: string; broker: string; status: string; time: string; sla: string };
 
@@ -78,6 +80,7 @@ export function LeadRoulette() {
     setIsRouletteEnabled,
     activeRouletteAgents,
     setActiveRouletteAgents,
+    togglingAgents,
     leads,
   } = useLeadsContext();
   const { agents, refreshBrokers } = useAgentsContext();
@@ -321,7 +324,7 @@ export function LeadRoulette() {
     return agents.map((b) => {
       const details = brokerDetails[b.id];
       const stats = perAgent[b.id] || { active: 0, last: null };
-      const lastAssignedStr = stats.last ? new Date(stats.last).toLocaleDateString() : "Nunca";
+      const lastAssignedStr = stats.last ? formatISODateBR(stats.last) : "Nunca";
       const specialties =
         Array.isArray(details?.specialties) && details.specialties.length > 0
           ? (details.specialties as any[]).map((s) => String(s || "").trim()).filter(Boolean)
@@ -731,7 +734,7 @@ export function LeadRoulette() {
 
   const historyHoje = historyData.filter((h) => {
     const d = new Date(h.time.replace(/(\d{2})\/(\d{2})\/(\d{4})/, "$2/$1/$3"));
-    return d >= todayStart || h.time.includes(todayStart.toLocaleDateString());
+    return d >= todayStart || h.time.includes(new Intl.DateTimeFormat('pt-BR').format(todayStart));
   });
 
   const redirecionadosHojeCount = historyHoje.filter((h) => h.status === "redirecionado").length;
@@ -797,6 +800,7 @@ export function LeadRoulette() {
             }
             stagePoolsMap={stageBrokerPoolsMap}
             onToggleRouletteStatus={selectedBrokerSummary ? () => toggleBrokerStatus(selectedBrokerSummary.id, selectedBrokerSummary.status) : undefined}
+            toggling={selectedBrokerSummary ? togglingAgents.has(selectedBrokerSummary.id) : false}
             onOpenPoolsConfig={() => {
               setActiveTab("config");
               setConfigTab("pools");
@@ -1340,13 +1344,20 @@ export function LeadRoulette() {
                               <Button
                                 variant="outline"
                                 size="sm"
+                                disabled={togglingAgents.has(broker.id)}
                                 onClick={() => toggleBrokerStatus(broker.id, broker.status)}
                                 className={clsx(
                                   broker.status === "paused" &&
                                     "bg-primary-50 border-primary-200 text-primary-700 hover:bg-primary-100 hover:text-primary-700",
                                 )}
                               >
-                                {broker.status === "paused" ? "Retomar" : "Pausar"}
+                                {togglingAgents.has(broker.id) ? (
+                                  <Loader2 className="w-4 h-4 animate-spin" />
+                                ) : broker.status === "paused" ? (
+                                  "Retomar"
+                                ) : (
+                                  "Pausar"
+                                )}
                               </Button>
                             </div>
                           </td>
@@ -1551,10 +1562,9 @@ export function LeadRoulette() {
                                   <Button
                                     variant="outline"
                                     onClick={() => {
-                                      setOpenStage((prev) => {
-                                        if (prev !== row.stage) setBrokerSearch("");
-                                        return prev === row.stage ? null : row.stage;
-                                      });
+                                      const isClosing = openStage === row.stage;
+                                      if (!isClosing) setBrokerSearch("");
+                                      setOpenStage(isClosing ? null : row.stage);
                                     }}
                                     className="w-full"
                                   >

@@ -164,10 +164,11 @@ func (h *MessageHandler) GetChannel(c *gin.Context) {
 	response.Success(c, "Channel retrieved successfully", ch)
 }
 
-// UpdateChannelRequest holds the payload for updating a channel
+// UpdateChannelRequest holds the payload for updating channel metadata
 type UpdateChannelRequest struct {
-	Name        *string `json:"name"`
-	Description *string `json:"description"`
+	Name        *string              `json:"name"`
+	Description *string              `json:"description"`
+	Info        *message.ChannelInfo `json:"info"`
 }
 
 // UpdateChannel godoc
@@ -198,6 +199,9 @@ func (h *MessageHandler) UpdateChannel(c *gin.Context) {
 	}
 	if req.Description != nil {
 		updates["description"] = *req.Description
+	}
+	if req.Info != nil {
+		updates["info"] = req.Info
 	}
 
 	if len(updates) == 0 {

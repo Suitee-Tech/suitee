@@ -101,6 +101,7 @@ export function AIChat({ isOpen, onClose, mode = "panel", user: userProp }: AICh
   const messagesLenRef = useRef(0);
   const currentConversationIdRef = useRef<string | null>(null);
   const isTypingRef = useRef(false);
+  const sendingRef = useRef(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const [showSuggestions, setShowSuggestions] = useState(true);
@@ -489,6 +490,8 @@ export function AIChat({ isOpen, onClose, mode = "panel", user: userProp }: AICh
 
   const sendMessage = async (text: string) => {
     if (!text.trim()) return;
+    if (sendingRef.current) return;
+    sendingRef.current = true;
     abortRef.current?.abort();
     gotAssistantMessageRef.current = false;
     hasUserInteractedRef.current = true;
@@ -516,6 +519,19 @@ export function AIChat({ isOpen, onClose, mode = "panel", user: userProp }: AICh
         text,
         screenContext,
         (evt) => {
+          // Debug: loga eventos SSE para diagnosticar falhas silenciosas
+          if (import.meta.env.DEV) {
+            const preview = evt.type === "message_delta"
+              ? `[delta:${(evt.data.content || "").length}c]`
+              : evt.type === "message" || evt.type === "error"
+                ? `[content:${String((evt.data as any).content || (evt.data as any).message || "").slice(0, 80)}]`
+                : evt.type === "tool_start"
+                  ? `[tool:${evt.data.tool_name}]`
+                  : evt.type === "tool_end"
+                    ? `[tool_end:${evt.data.tool_call_id}]`
+                    : "";
+            console.debug(`[Suitee SSE] ${evt.type} ${preview}`);
+          }
           if (evt.type === "message_start") {
             setCurrentConversationId(evt.data.conversation_id);
             setIsConnected(evt.data.mcp_connected !== false);
@@ -615,6 +631,7 @@ export function AIChat({ isOpen, onClose, mode = "panel", user: userProp }: AICh
             });
             if (!gotAssistantMessageRef.current) {
               console.warn("[Suitee Intelligence] stream done sem mensagem renderizável", evt.data);
+              gotAssistantMessageRef.current = true;
               setMessages((prev) => [
                 ...prev,
                 {
@@ -651,8 +668,6 @@ export function AIChat({ isOpen, onClose, mode = "panel", user: userProp }: AICh
         controller.signal,
       );
     } catch (e: any) {
-      setIsTyping(false);
-      setIsConnected(false);
       if (e?.name !== "AbortError") {
         toast.error("Erro ao conectar à Suitee Intelligence");
         setMessages((prev) => [
@@ -664,6 +679,46 @@ export function AIChat({ isOpen, onClose, mode = "panel", user: userProp }: AICh
             timestamp: new Date(),
           },
         ]);
+      }
+      setIsConnected(false);
+    } finally {
+      sendingRef.current = false;
+      if (import.meta.env.DEV) {
+        console.debug(`[Suitee SSE] stream ended — gotMessage=${gotAssistantMessageRef.current} typing=${isTyping}`);
+      }
+      setIsTyping(false);
+      setExecutingActionId(null);
+      setActiveTools([]);
+      isToolingRef.current = false;
+      setMessages((prev) => {
+        const last = prev[prev.length - 1];
+        if (last && last.role === "assistant" && last.streaming) {
+          return [...prev.slice(0, -1), { ...last, streaming: false }];
+        }
+        return prev;
+      });
+      // Garante que sempre há conteúdo renderizável após o stream fechar
+      setMessages((prev) => {
+        const last = prev[prev.length - 1];
+        const isEmpty = last && last.role === "assistant" && !(last.content || "").trim();
+        const isPlaceholder = last && last.role === "assistant" && (last.content === "Analisando..." || !last.content);
+        if (isEmpty || isPlaceholder || !gotAssistantMessageRef.current) {
+          if (last && last.role === "assistant") {
+            return [
+              ...prev.slice(0, -1),
+              {
+                id: Date.now().toString(),
+                role: "assistant",
+                content: "As ferramentas do sistema não estão disponíveis no momento. Tente novamente em alguns instantes.",
+                timestamp: new Date(),
+              },
+            ];
+          }
+        }
+        return prev;
+      });
+      if (!gotAssistantMessageRef.current) {
+        setShowSuggestions(true);
       }
     }
   };
@@ -682,9 +737,9 @@ export function AIChat({ isOpen, onClose, mode = "panel", user: userProp }: AICh
     abortRef.current?.abort();
     gotAssistantMessageRef.current = false;
     hasUserInteractedRef.current = true;
-    setActiveTools([]);
-    setIsTyping(true);
+    sendingRef.current = true;
     setExecutingActionId(actionId);
+    setIsTyping(true);
 
     const controller = new AbortController();
     abortRef.current = controller;
@@ -786,14 +841,48 @@ export function AIChat({ isOpen, onClose, mode = "panel", user: userProp }: AICh
         controller.signal,
       );
     } catch (e: any) {
-      setIsTyping(false);
-      setExecutingActionId(null);
       if (e?.name !== "AbortError") {
         toast.error("Erro ao executar ação");
         setMessages((prev) => [
           ...prev,
           { id: Date.now().toString(), role: "assistant", content: "Não consegui executar essa ação agora. Tente novamente.", timestamp: new Date() },
         ]);
+      }
+    } finally {
+      sendingRef.current = false;
+      setIsTyping(false);
+      setExecutingActionId(null);
+      setActiveTools([]);
+      isToolingRef.current = false;
+      setMessages((prev) => {
+        const last = prev[prev.length - 1];
+        if (last && last.role === "assistant" && last.streaming) {
+          return [...prev.slice(0, -1), { ...last, streaming: false }];
+        }
+        return prev;
+      });
+      // Garante que sempre há conteúdo renderizável após o stream fechar
+      setMessages((prev) => {
+        const last = prev[prev.length - 1];
+        const isEmpty = last && last.role === "assistant" && !(last.content || "").trim();
+        const isPlaceholder = last && last.role === "assistant" && (last.content === "Analisando..." || !last.content);
+        if (isEmpty || isPlaceholder || !gotAssistantMessageRef.current) {
+          if (last && last.role === "assistant") {
+            return [
+              ...prev.slice(0, -1),
+              {
+                id: Date.now().toString(),
+                role: "assistant",
+                content: "Não foi possível executar esta ação. As ferramentas do sistema podem estar indisponíveis.",
+                timestamp: new Date(),
+              },
+            ];
+          }
+        }
+        return prev;
+      });
+      if (!gotAssistantMessageRef.current) {
+        setShowSuggestions(true);
       }
     }
   };

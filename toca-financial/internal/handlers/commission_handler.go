@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"fmt"
 	"strconv"
 
 	"github.com/gin-gonic/gin"
@@ -33,15 +34,28 @@ func getIdempotencyKey(c *gin.Context) string {
 	return c.GetHeader("X-Idempotency-Key")
 }
 
+// CreateCommissionRequest aceita os campos legados obrigatórios e três
+// campos opcionais (role, percentage, contract_id). Quando os opcionais
+// estão presentes, delega para CreateWithRole para evitar commissions
+// órfãs de role/contract_id. Sem eles, cai no construtor legacy New()
+// (compatível com callers antigos que não enviam estes campos).
+//
+// source_event_id é usado para idempotência: se presente, o handler
+// delega para os métodos *FromEvent (CreateFromRequest / CreateWithRoleFromEvent)
+// que verificam duplicatas via ON CONFLICT no banco.
 type CreateCommissionRequest struct {
-	DealID   string  `json:"deal_id" binding:"required"`
-	BrokerID string  `json:"broker_id" binding:"required"`
-	Amount   float64 `json:"amount" binding:"required,gt=0"`
+	DealID        string  `json:"deal_id" binding:"required"`
+	BrokerID      string  `json:"broker_id" binding:"required"`
+	Amount        float64 `json:"amount" binding:"required,gt=0"`
+	Role          string  `json:"role"`
+	Percentage    float64 `json:"percentage"`
+	ContractID    string  `json:"contract_id"`
+	SourceEventID string  `json:"source_event_id"`
 }
 
 // Create godoc
 // @Summary      Create commission
-// @Description  Create a new commission
+// @Description  Create a new commission (legacy path — prefer POST /commissions/batch when splits are available)
 // @Tags         commissions
 // @Accept       json
 // @Produce      json
@@ -60,19 +74,37 @@ func (h *CommissionHandler) Create(c *gin.Context) {
 
 	tenantID, err := context.GetTenantID(c.Request.Context())
 	if err != nil {
-		// Fallback or error if tenant is mandatory
-		// For now assume tenantID is required for multi-tenancy
 		response.Forbidden(c, "tenant context required")
 		return
 	}
 
 	idempotencyKey := getIdempotencyKey(c)
+	// source_event_id no corpo da requisição tem prioridade sobre o header
+	effectiveSourceID := req.SourceEventID
+	if effectiveSourceID == "" && idempotencyKey != "" {
+		effectiveSourceID = events.DeriveNotificationID(idempotencyKey, "commission.create",
+			req.DealID, req.BrokerID, req.Role,
+			strconv.FormatFloat(req.Percentage, 'f', 4, 64),
+			req.ContractID, strconv.FormatFloat(req.Amount, 'f', 2, 64))
+	}
 	var comm *commission.Commission
-	if idempotencyKey != "" {
-		sourceEventID := events.DeriveNotificationID(idempotencyKey, "commission.create", req.DealID, req.BrokerID, strconv.FormatFloat(req.Amount, 'f', 2, 64))
-		comm, err = h.service.CreateFromRequest(c.Request.Context(), sourceEventID, req.DealID, req.BrokerID, req.Amount, tenantID)
+
+	// Quando role, percentage ou contract_id estão presentes, usa
+	// CreateWithRole (com todos os campos populados) para evitar
+	// commissions órfãs. O caminho legacy (sem esses campos) usa New().
+	hasRich := req.Role != "" || req.Percentage > 0 || req.ContractID != ""
+	if hasRich {
+		if effectiveSourceID != "" {
+			comm, err = h.service.CreateWithRoleFromEvent(c.Request.Context(), effectiveSourceID, req.DealID, req.BrokerID, req.ContractID, req.Role, req.Percentage, req.Amount, tenantID, "", "", "")
+		} else {
+			comm, err = h.service.CreateWithRole(c.Request.Context(), req.DealID, req.BrokerID, req.ContractID, req.Role, req.Percentage, req.Amount, tenantID)
+		}
 	} else {
-		comm, err = h.service.Create(c.Request.Context(), req.DealID, req.BrokerID, req.Amount, tenantID)
+		if effectiveSourceID != "" {
+			comm, err = h.service.CreateFromRequest(c.Request.Context(), effectiveSourceID, req.DealID, req.BrokerID, req.Amount, tenantID)
+		} else {
+			comm, err = h.service.Create(c.Request.Context(), req.DealID, req.BrokerID, req.Amount, tenantID)
+		}
 	}
 	if err != nil {
 		respondInternalError(c, err)
@@ -125,6 +157,18 @@ func (h *CommissionHandler) CreateBatch(c *gin.Context) {
 	// is not transactional; a mid-loop repo failure leaves earlier splits
 	// persisted — acceptable for an operator action that can be re-run, and
 	// each commission is independently editable/cancellable afterwards.
+
+	// Valida que a soma dos percentages não excede 100% para evitar
+	// lançamentos inconsistentes (ex: 3 splits de 50% cada = 150%).
+	var sumPct float64
+	for _, sp := range req.Splits {
+		sumPct += sp.Percentage
+	}
+	if sumPct > 100.01 { // tolerância de arredondamento float
+		response.ValidationError(c, fmt.Sprintf("soma dos percentages (%.1f%%) excede 100%%", sumPct))
+		return
+	}
+
 	out := make([]*commission.Commission, 0, len(req.Splits))
 	idempotencyKey := getIdempotencyKey(c)
 	for _, sp := range req.Splits {
@@ -141,7 +185,7 @@ func (h *CommissionHandler) CreateBatch(c *gin.Context) {
 				strconv.FormatFloat(sp.Percentage, 'f', 4, 64),
 				strconv.FormatFloat(sp.Amount, 'f', 2, 64),
 			)
-			comm, err = h.service.CreateWithRoleFromEvent(c.Request.Context(), sourceEventID, req.DealID, sp.BrokerID, req.ContractID, sp.Role, sp.Percentage, sp.Amount, tenantID)
+			comm, err = h.service.CreateWithRoleFromEvent(c.Request.Context(), sourceEventID, req.DealID, sp.BrokerID, req.ContractID, sp.Role, sp.Percentage, sp.Amount, tenantID, "", "", "")
 		} else {
 			comm, err = h.service.CreateWithRole(c.Request.Context(), req.DealID, sp.BrokerID, req.ContractID, sp.Role, sp.Percentage, sp.Amount, tenantID)
 		}

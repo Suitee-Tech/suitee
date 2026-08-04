@@ -228,10 +228,21 @@ func (c *EventConsumer) Start(ctx context.Context) error {
 	// deal.created -> Ensure Channel
 	err := c.eventBus.SubscribeWithQueue("comm_deal_created", "deal.created", func(ctx context.Context, evt events.Event) error {
 		var payload struct {
-			DealID            string `json:"deal_id"`
-			TenantID          string `json:"tenant_id"`
-			CustomerAccountID string `json:"customer_account_id"`
-			BrokerID          string `json:"broker_id"`
+			DealID            string  `json:"deal_id"`
+			TenantID          string  `json:"tenant_id"`
+			CustomerAccountID string  `json:"customer_account_id"`
+			BrokerID          string  `json:"broker_id"`
+			BrokerName        string  `json:"broker_name"`
+			PropertyID        string  `json:"property_id"`
+			Title             string  `json:"title"`
+			DealType          string  `json:"deal_type"`
+			DealValue         float64 `json:"deal_value"`
+			Parties           []struct {
+				Name   string `json:"name"`
+				Role   string `json:"role"`
+				Type   string `json:"type"`
+				LeadID string `json:"lead_id"`
+			} `json:"parties"`
 		}
 		b, _ := json.Marshal(evt.Payload())
 		if err := json.Unmarshal(b, &payload); err != nil {
@@ -246,7 +257,38 @@ func (c *EventConsumer) Start(ctx context.Context) error {
 			participants = append(participants, payload.BrokerID)
 		}
 
-		_, err := c.msgService.EnsureChannelForDeal(ctx, payload.TenantID, payload.DealID, participants)
+		// Build channel info sections from deal context.
+		// Required field (PropertyID) is validated inside BuildChannelInfo;
+		// optional fields gracefully degrade (empty sections are omitted).
+		var info *message.ChannelInfo
+		pp := DealPayload{
+			DealID:     payload.DealID,
+			TenantID:   payload.TenantID,
+			PropertyID: payload.PropertyID,
+			Title:      payload.Title,
+			DealType:   payload.DealType,
+			DealValue:  payload.DealValue,
+			BrokerID:   payload.BrokerID,
+			BrokerName: payload.BrokerName,
+		}
+		for _, p := range payload.Parties {
+			pp.Parties = append(pp.Parties, PartyPayload{
+				Name:   p.Name,
+				Role:   p.Role,
+				Type:   p.Type,
+				LeadID: p.LeadID,
+			})
+		}
+		if built, err := BuildChannelInfo(pp); err != nil {
+			logger.WarnContext(ctx, "deal_created: failed to build channel info",
+				"deal_id", payload.DealID,
+				"error", err,
+			)
+		} else {
+			info = built
+		}
+
+		_, err := c.msgService.EnsureChannelForDealWithInfo(ctx, payload.TenantID, payload.DealID, participants, info)
 		// Fan out to operators (admins/managers/brokers) so the Esteira
 		// Kanban can react to new deals without a manual refresh. Clients
 		// don't need this — they're already linked via the channel above.
@@ -333,15 +375,34 @@ func (c *EventConsumer) Start(ctx context.Context) error {
 	// proposal.responded -> Notify operators
 	err = c.eventBus.SubscribeWithQueue("comm_proposal_responded", "proposal.responded", func(ctx context.Context, evt events.Event) error {
 		var payload struct {
-			DealID            string `json:"deal_id"`
-			TenantID          string `json:"tenant_id"`
-			ProposalID        string `json:"proposal_id"`
-			Action            string `json:"action"`
-			CustomerAccountID string `json:"customer_account_id"`
+			DealID            string   `json:"deal_id"`
+			TenantID          string   `json:"tenant_id"`
+			ProposalID        string   `json:"proposal_id"`
+			Action            string   `json:"action"`
+			CustomerAccountID string   `json:"customer_account_id"`
+			DealValue         *float64 `json:"deal_value,omitempty"`
 		}
 		b, _ := json.Marshal(evt.Payload())
 		if err := json.Unmarshal(b, &payload); err != nil {
 			return err
+		}
+
+		// Mensagem de notificação enriquecida com o valor do deal quando
+		// disponível — ajuda operadores a contextualizar rapidamente.
+		actionLabel := payload.Action
+		switch payload.Action {
+		case "accepted":
+			actionLabel = "aceitou a proposta"
+		case "rejected":
+			actionLabel = "rejeitou a proposta"
+		case "counter_offer":
+			actionLabel = "enviou contraproposta"
+		case "counter_offer_accepted":
+			actionLabel = "contraproposta aceita"
+		}
+		notifBody := fmt.Sprintf("Cliente %s", actionLabel)
+		if payload.DealValue != nil && *payload.DealValue > 0 {
+			notifBody = fmt.Sprintf("Cliente %s (valor do negócio: R$ %.2f)", actionLabel, *payload.DealValue)
 		}
 
 		channels, _ := c.msgService.repo.ListChannels(ctx, payload.TenantID, "", payload.DealID)
@@ -366,7 +427,7 @@ func (c *EventConsumer) Start(ctx context.Context) error {
 		for _, userID := range recipients {
 			data := map[string]interface{}{"tenant_id": payload.TenantID, "deal_id": payload.DealID, "proposal_id": payload.ProposalID}
 			dedupID := events.DeriveNotificationID(evt.EventID(), userID, "proposal_responded")
-			_, _ = c.inAppService.CreateIdempotent(ctx, dedupID, payload.TenantID, userID, notification.InAppTypeSystem, notification.PriorityImportant, "Resposta de Proposta", fmt.Sprintf("Cliente respondeu: %s", payload.Action), fmt.Sprintf("/esteira/deals/%s", payload.DealID), data)
+			_, _ = c.inAppService.CreateIdempotent(ctx, dedupID, payload.TenantID, userID, notification.InAppTypeSystem, notification.PriorityImportant, "Resposta de Proposta", notifBody, fmt.Sprintf("/esteira/deals/%s", payload.DealID), data)
 		}
 		if c.msgService != nil && c.msgService.Hub() != nil && len(recipients) > 0 {
 			c.msgService.Hub().BroadcastEvent(payload.TenantID, recipients, "proposal_update", payload)

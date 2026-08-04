@@ -34,6 +34,7 @@ export function MaintenanceProvider({ children }: { children: ReactNode }) {
   const beginScopedRequest = useRequestScopeGuard(`${isAuthenticated}:${companyId ?? ""}`);
   const previousScopeRef = useRef(`${isAuthenticated}:${companyId ?? ""}`);
   const ticketMutationGenerationRef = useRef<Map<string, number>>(new Map());
+  const maintenanceMutationRef = useRef<Promise<unknown> | null>(null);
 
   const beginTicketMutation = useCallback((ticketId: string) => {
     const generation = (ticketMutationGenerationRef.current.get(ticketId) ?? 0) + 1;
@@ -48,6 +49,12 @@ export function MaintenanceProvider({ children }: { children: ReactNode }) {
   );
 
   const fetchTickets = useCallback(async () => {
+    // Wait for any in-flight ticket mutation to settle before refetching.
+    const pendingMutation = maintenanceMutationRef.current;
+    if (pendingMutation) {
+      try { await pendingMutation; } catch {}
+    }
+
     const isCurrent = beginScopedRequest();
     setIsTicketsLoading(true);
     setTicketsError(null);
@@ -109,44 +116,61 @@ export function MaintenanceProvider({ children }: { children: ReactNode }) {
       const isCurrent = beginScopedRequest();
       const generation = beginTicketMutation(id);
       const previousTicket = tickets.find((ticket) => ticket.id === id);
+
+      // Block WS reconciliation before optimistic update
+      let releasePlaceholder: () => void;
+      maintenanceMutationRef.current = new Promise<void>((r) => { releasePlaceholder = r; });
+
       setTickets((prev) => prev.map((t) => (t.id === id ? { ...t, ...updates } : t)));
 
-      try {
-        const { status, ...rest } = updates as Partial<MaintenanceTicket> & { status?: string };
-        let response: unknown;
-        if (status) {
-          response = await maintenanceService.changeStatus(id, status);
-          if (!isCurrent()) return false;
-        }
-        if (Object.keys(rest).length > 0) {
-          const dto: UpdateMaintenanceTicketDTO = { ...rest };
-          response = await maintenanceService.update(id, dto);
-        }
-        if (!isCurrent() || !isLatestTicketMutation(id, generation)) return false;
-        const updatedTicket = unwrapApiData<MaintenanceTicket>(response);
-        if (!updatedTicket?.id) throw new Error("A API não retornou o ticket atualizado.");
-        setTickets((prev) =>
-          prev.map((ticket) => (ticket.id === id ? updatedTicket : ticket)),
-        );
-        return true;
-      } catch (error) {
-        if (!isCurrent()) return false;
-        if (isLatestTicketMutation(id, generation)) {
+      const mutationPromise = (async () => {
+        try {
+          const { status, ...rest } = updates as Partial<MaintenanceTicket> & { status?: string };
+          let response: unknown;
+          if (status) {
+            response = await maintenanceService.changeStatus(id, status);
+            if (!isCurrent()) return false;
+          }
+          if (Object.keys(rest).length > 0) {
+            const dto: UpdateMaintenanceTicketDTO = { ...rest };
+            response = await maintenanceService.update(id, dto);
+          }
+          if (!isCurrent() || !isLatestTicketMutation(id, generation)) return false;
+          const updatedTicket = unwrapApiData<MaintenanceTicket>(response);
+          if (!updatedTicket?.id) throw new Error("A API não retornou o ticket atualizado.");
           setTickets((prev) =>
-            prev.map((ticket) => {
-              if (ticket.id !== id || !previousTicket) return ticket;
-              const stillShowsOptimisticUpdate = Object.entries(updates).every(
-                ([key, value]) => ticket[key as keyof MaintenanceTicket] === value,
-              );
-              return stillShowsOptimisticUpdate ? previousTicket : ticket;
-            }),
+            prev.map((ticket) => (ticket.id === id ? updatedTicket : ticket)),
           );
-          await fetchTickets();
+          return true;
+        } catch (error) {
+          if (!isCurrent()) return false;
+          if (isLatestTicketMutation(id, generation)) {
+            setTickets((prev) =>
+              prev.map((ticket) => {
+                if (ticket.id !== id || !previousTicket) return ticket;
+                const stillShowsOptimisticUpdate = Object.entries(updates).every(
+                  ([key, value]) => ticket[key as keyof MaintenanceTicket] === value,
+                );
+                return stillShowsOptimisticUpdate ? previousTicket : ticket;
+              }),
+            );
+            await fetchTickets();
+          }
+          console.error("Erro ao atualizar ticket:", error);
+          toast.error("Erro ao atualizar ticket.");
+          throw error;
         }
-        console.error("Erro ao atualizar ticket:", error);
-        toast.error("Erro ao atualizar ticket.");
-        throw error;
-      }
+      })();
+
+      maintenanceMutationRef.current = mutationPromise;
+      releasePlaceholder();
+      mutationPromise.finally(() => {
+        if (maintenanceMutationRef.current === mutationPromise) {
+          maintenanceMutationRef.current = null;
+        }
+      });
+
+      return mutationPromise;
     },
     [
       beginScopedRequest,

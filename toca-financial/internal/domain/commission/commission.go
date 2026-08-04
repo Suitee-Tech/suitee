@@ -15,6 +15,7 @@ const (
 	StatusApproved  Status = "APPROVED"
 	StatusPaid      Status = "PAID"
 	StatusCancelled Status = "CANCELLED"
+	StatusReversed  Status = "REVERSED"
 )
 
 // DeductionKind cobre os impostos retidos típicos sobre comissão de corretor
@@ -63,6 +64,10 @@ type Deduction struct {
 //
 // Amount permanece como total bruto pré-deduções (para não quebrar quem
 // já lê esse campo); NetAmount é a fonte da verdade depois de deductions.
+//
+// OwnerID, CustomerID, PropertyID são desnormalizados do deal para
+// auditoria fiscal (DIMOB / Informe de Rendimentos) sem necessidade
+// de lookup adicional ao toca-deal.
 type Commission struct {
 	ID            string      `json:"id" bson:"_id"`
 	DealID        string      `json:"deal_id" bson:"deal_id"`
@@ -76,6 +81,9 @@ type Commission struct {
 	Currency      string      `json:"currency" bson:"currency"`
 	Status        Status      `json:"status" bson:"status"`
 	ContractID    string      `json:"contract_id,omitempty"`
+	OwnerID       string      `json:"owner_id,omitempty"`
+	CustomerID    string      `json:"customer_id,omitempty"`
+	PropertyID    string      `json:"property_id,omitempty"`
 	PayoutOrderID string      `json:"payout_order_id,omitempty"`
 	SourceEventID string      `json:"source_event_id,omitempty"`
 	ProofURL      string      `json:"proof_url,omitempty"`
@@ -216,6 +224,25 @@ func (c *Commission) Cancel(reason string) error {
 	now := time.Now()
 	c.Status = StatusCancelled
 	c.CancelledAt = &now
+	c.UpdatedAt = now
+	if reason != "" {
+		c.Note = reason
+	}
+	return nil
+}
+
+// Reverse transita de PAID ou APPROVED para REVERSED, armazenando o motivo
+// da reversão. Este é o caminho correto para estornos — comissões que já
+// foram pagas ou aprovadas e precisam ser revertidas contabilmente.
+func (c *Commission) Reverse(reason string) error {
+	if c.Status == StatusReversed {
+		return nil
+	}
+	if c.Status != StatusPaid && c.Status != StatusApproved {
+		return errors.New("only PAID or APPROVED commissions can be reversed")
+	}
+	now := time.Now()
+	c.Status = StatusReversed
 	c.UpdatedAt = now
 	if reason != "" {
 		c.Note = reason

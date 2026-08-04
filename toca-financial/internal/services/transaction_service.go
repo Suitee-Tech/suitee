@@ -8,15 +8,32 @@ import (
 	"time"
 
 	"github.com/oginoino/toca/pkg/audit"
+	"github.com/oginoino/toca/toca-financial/internal/domain/commission"
 	"github.com/oginoino/toca/toca-financial/internal/domain/transaction"
 )
 
+// CommissionCleanupRepo is the subset of CommissionRepository needed for
+// cascade-delete when a Transaction is removed.
+type CommissionCleanupRepo interface {
+	ListByDealID(ctx context.Context, tenantID, dealID string) ([]*commission.Commission, error)
+	UpdateStatusByDealID(ctx context.Context, tenantID, dealID string, status commission.Status) error
+	Delete(ctx context.Context, id, tenantID string) error
+}
+
 type TransactionService struct {
-	repo transaction.RepositoryInterface
+	repo       transaction.RepositoryInterface
+	commRepo   CommissionCleanupRepo // optional: cascade-delete on transaction removal
 }
 
 func NewTransactionService(repo transaction.RepositoryInterface) *TransactionService {
 	return &TransactionService{repo: repo}
+}
+
+// WithCommissionCleanup enables cascade-delete: when a Transaction is
+// deleted, associated Commission entities are soft-deleted as well.
+func (s *TransactionService) WithCommissionCleanup(repo CommissionCleanupRepo) *TransactionService {
+	s.commRepo = repo
+	return s
 }
 
 func (s *TransactionService) Create(ctx context.Context, t *transaction.Transaction) error {
@@ -26,7 +43,26 @@ func (s *TransactionService) Create(ctx context.Context, t *transaction.Transact
 	if t.ContractID == "" && strings.TrimSpace(t.Description) == "" && strings.TrimSpace(t.Category) == "" {
 		return fmt.Errorf("a manual transaction requires a description or category when contract_id is empty")
 	}
-	return s.repo.Create(ctx, t)
+	if err := s.repo.Create(ctx, t); err != nil {
+		return err
+	}
+	audit.Record(ctx, audit.Entry{
+		Action:     "transaction.created",
+		EntityType: "Transaction",
+		EntityID:   t.ID,
+		After: map[string]any{
+			"type":        t.Type,
+			"value":       t.Value,
+			"status":      t.Status,
+			"description": t.Description,
+			"contract_id": t.ContractID,
+		},
+		Metadata: map[string]any{
+			"tenant_id":       t.TenantID,
+			"source_event_id": t.SourceEventID,
+		},
+	})
+	return nil
 }
 
 func (s *TransactionService) CreateWithSourceEventID(ctx context.Context, sourceEventID string, t *transaction.Transaction) error {
@@ -91,10 +127,26 @@ func (s *TransactionService) Update(ctx context.Context, t *transaction.Transact
 	if existing == nil {
 		return fmt.Errorf("transaction not found")
 	}
+	// Optimistic locking: prevents lost-update when two concurrent
+	// requests update the same transaction.
+	if !t.UpdatedAt.IsZero() && !existing.UpdatedAt.Equal(t.UpdatedAt) {
+		return fmt.Errorf("transaction was modified by another request; please refresh and retry")
+	}
+	prev := audit.Snapshot(existing)
 	t.TenantID = existing.TenantID
 	t.ContractID = existing.ContractID
 	t.CreatedAt = existing.CreatedAt
-	return s.repo.Update(ctx, t)
+	if err := s.repo.Update(ctx, t); err != nil {
+		return err
+	}
+	audit.Record(ctx, audit.Entry{
+		Action:     "transaction.updated",
+		EntityType: "Transaction",
+		EntityID:   t.ID,
+		Before:     prev,
+		After:      audit.Snapshot(t),
+	})
+	return nil
 }
 
 // Settle records a manual baixa on a transaction: marks it Pago with the given
@@ -130,7 +182,97 @@ func (s *TransactionService) Settle(ctx context.Context, id, tenantID string, pa
 }
 
 func (s *TransactionService) Delete(ctx context.Context, id, tenantID string) error {
-	return s.repo.Delete(ctx, id, tenantID)
+	tx, err := s.repo.GetByID(ctx, id)
+	if err != nil {
+		return err
+	}
+	if tx == nil {
+		return fmt.Errorf("transaction not found")
+	}
+
+	// Soft-delete da transaction.
+	if err := s.repo.Delete(ctx, id, tenantID); err != nil {
+		return err
+	}
+
+	// Cascade-delete: soft-delete das commissions vinculadas ao mesmo
+	// contract_id. Usa deal_id quando contract_id é derivado de um deal.
+	if s.commRepo != nil && tx.ContractID != "" {
+		if cerr := s.commRepo.UpdateStatusByDealID(ctx, tenantID, tx.ContractID, commission.StatusCancelled); cerr != nil {
+			// Best-effort: a transaction foi deletada; falha no
+			// cascade é logada mas não reverte o delete.
+			fmt.Printf("[WARN] cascade-delete commissions failed for transaction %s (contract %s): %v\n", id, tx.ContractID, cerr)
+		}
+	}
+
+	audit.Record(ctx, audit.Entry{
+		Action:     "transaction.deleted",
+		EntityType: "Transaction",
+		EntityID:   id,
+		Before:     audit.Snapshot(tx),
+	})
+	return nil
+}
+
+// Reverse cria uma transação de estorno (TypeEstorno) que anula o valor da
+// transação original. A original transita para REVERSED e a de estorno é
+// criada com valor negativo. Só transações PAID que não sejam estorno podem
+// ser revertidas. As duas escritas (update da original + create da reversa)
+// não são atômicas — se a criação do estorno falhar, a original permanece
+// REVERSED e o operador precisa reexecutar.
+func (s *TransactionService) Reverse(ctx context.Context, id, tenantID, reason string, operatorID string) (*transaction.Transaction, error) {
+	original, err := s.repo.GetByID(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if original == nil {
+		return nil, fmt.Errorf("transaction not found")
+	}
+	if original.TenantID != tenantID {
+		return nil, fmt.Errorf("transaction not found")
+	}
+	if original.Status != transaction.StatusPaid && original.Status != transaction.StatusPago {
+		return nil, fmt.Errorf("only PAID transactions can be reversed (current: %s)", original.Status)
+	}
+	if original.Type == transaction.TypeEstorno {
+		return nil, fmt.Errorf("cannot reverse an estorno transaction")
+	}
+
+	reversed := original.Reverse(reason, original.ID)
+	if reversed == nil {
+		return nil, fmt.Errorf("failed to create reversal transaction")
+	}
+
+	// Marca a original como REVERSED.
+	prevStatus := original.Status
+	original.Status = transaction.StatusReversed
+	original.UpdatedAt = time.Now()
+	if err := s.repo.Update(ctx, original); err != nil {
+		return nil, fmt.Errorf("failed to mark original as reversed: %w", err)
+	}
+
+	// Cria o estorno (valor negativo).
+	if err := s.Create(ctx, reversed); err != nil {
+		// Rollback: reverte status da original.
+		original.Status = prevStatus
+		_ = s.repo.Update(ctx, original)
+		return nil, fmt.Errorf("failed to create reversal transaction: %w", err)
+	}
+
+	audit.Record(ctx, audit.Entry{
+		Action:     "transaction.reversed",
+		EntityType: "Transaction",
+		EntityID:   original.ID,
+		Before:     audit.Snapshot(original),
+		After:      map[string]any{"status": transaction.StatusReversed, "reversed_by": reversed.ID},
+		Metadata: map[string]any{
+			"reason":      reason,
+			"operator_id": operatorID,
+			"tenant_id":   tenantID,
+		},
+	})
+
+	return reversed, nil
 }
 
 func (s *TransactionService) List(ctx context.Context, tenantID, contractID string, limit, offset int64) ([]*transaction.Transaction, int64, error) {
@@ -139,4 +281,29 @@ func (s *TransactionService) List(ctx context.Context, tenantID, contractID stri
 
 func (s *TransactionService) Search(ctx context.Context, tenantID string, filter transaction.SearchFilter) ([]*transaction.Transaction, int64, error) {
 	return s.repo.Search(ctx, tenantID, filter)
+}
+
+// SettleByContractID marks all PENDING transactions for a contract as PAID.
+// Used by ChargeService.MarkPaid to sync Transaction status when the
+// corresponding charge is paid.
+func (s *TransactionService) SettleByContractID(ctx context.Context, tenantID, contractID string, paymentDate time.Time, method string) ([]*transaction.Transaction, error) {
+	// Fetch all transactions for the contract (high limit covers most cases;
+	// active contracts rarely exceed a few hundred transactions)
+	txns, _, err := s.repo.List(ctx, tenantID, contractID, 500, 0)
+	if err != nil {
+		return nil, fmt.Errorf("tx settle: list by contract: %w", err)
+	}
+
+	var settled []*transaction.Transaction
+	for _, t := range txns {
+		if t.Status != transaction.StatusPending {
+			continue
+		}
+		t.MarkPaid(paymentDate, method)
+		if err := s.repo.Update(ctx, t); err != nil {
+			return settled, fmt.Errorf("tx settle: update %s: %w", t.ID, err)
+		}
+		settled = append(settled, t)
+	}
+	return settled, nil
 }

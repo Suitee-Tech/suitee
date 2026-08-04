@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import React, { useEffect, useState } from "react";
 import { AlertTriangle, ShieldAlert } from "lucide-react";
 import { clsx } from "clsx";
 import {
@@ -13,7 +13,7 @@ import { Button } from "../ui/button";
 interface ConfirmDialogProps {
   open: boolean;
   title: string;
-  description: string;
+  description: React.ReactNode;
   confirmLabel?: string;
   cancelLabel?: string;
   variant?: "danger" | "warning" | "default";

@@ -50,6 +50,9 @@ type ChargeService struct {
 	// OwnerTransfer mensal idempotente. Nil-safe: sem ele, repasse não
 	// é gerado automaticamente.
 	transferHook chargeTransferHook
+	// txService (opcional) é chamado em MarkPaid para atualizar o
+	// status das Transactions vinculadas ao contrato para PAID.
+	txService *TransactionService
 }
 
 // chargeNotifier and chargePartyLookup are narrow surfaces of the comm and
@@ -92,6 +95,10 @@ func (s *ChargeService) WithEventBus(bus events.EventBus) *ChargeService {
 // implícita: TransferChargeHook depende do TransferService que vive
 // no mesmo wire-up).
 func (s *ChargeService) SetTransferHook(h chargeTransferHook) { s.transferHook = h }
+
+// SetTxService wires the TransactionService used by MarkPaid to sync
+// Transaction status when a Charge transitions to PAID.
+func (s *ChargeService) SetTxService(ts *TransactionService) { s.txService = ts }
 
 func (s *ChargeService) Create(ctx context.Context, contractID, tenantPartyID, ownerID, propertyID, tenantID string, chargeType charge.ChargeType, description, referenceMonth string, amount float64, dueDate time.Time) (*charge.Charge, error) {
 	return s.CreateWithRefs(ctx, contractID, "", "", tenantPartyID, ownerID, propertyID, tenantID, chargeType, description, referenceMonth, amount, dueDate)
@@ -406,6 +413,33 @@ func (s *ChargeService) Cancel(ctx context.Context, tenantID, id, reason string)
 	return c, nil
 }
 
+// Reverse transita PAID → REVERSED para estorno contábil de charge paga.
+func (s *ChargeService) Reverse(ctx context.Context, tenantID, id, reason string) (*charge.Charge, error) {
+	c, err := s.repo.GetByID(ctx, tenantID, id)
+	if err != nil {
+		return nil, err
+	}
+	if c == nil {
+		return nil, charge.ErrChargeNotFound
+	}
+	beforeStatus := c.Status
+	if err := c.Reverse(reason); err != nil {
+		return nil, err
+	}
+	if err := s.repo.Update(ctx, c); err != nil {
+		return nil, err
+	}
+	audit.Record(ctx, audit.Entry{
+		Action:     "charge.reversed",
+		EntityType: "Charge",
+		EntityID:   c.ID,
+		Before:     map[string]any{"status": string(beforeStatus)},
+		After:      map[string]any{"status": string(c.Status)},
+		Metadata:   map[string]any{"path": "Reverse", "reason": reason},
+	})
+	return c, nil
+}
+
 func (s *ChargeService) MarkPaid(ctx context.Context, tenantID, id, paymentMethod string, paidAmount float64) (*charge.Charge, error) {
 	c, err := s.repo.GetByID(ctx, tenantID, id)
 	if err != nil {
@@ -463,20 +497,29 @@ func (s *ChargeService) MarkPaid(ctx context.Context, tenantID, id, paymentMetho
 		}
 	}
 
-	// FASE D — fechar o ciclo downstream do pagamento manual.
+	// FASE D — fechar o ciclo downstream do pagamento.
 	//
-	// 1. Publica invoice.paid pelo eventBus. EventID determinístico
-	//    via DeriveNotificationID garante idempotência: re-cliques
-	//    no MarkPaid (raros pois o status já vira PAID) colapsam no
-	//    outbox; o NewInvoicePaidEventHandler (event_handler.go:618)
-	//    marca Commission PAID + dispara PayoutOrchestration.
+	// 1. Publica invoice.paid pelo eventBus (apenas pagamento total).
+	//    EventID determinístico via DeriveNotificationID garante
+	//    idempotência.
 	//
 	// 2. Chama o transferHook para criar 1 OwnerTransfer mensal
-	//    idempotente em (tenant, contract, reference_month) — vale
-	//    para RENT e SALE (decisão do usuário na FASE de plano).
+	//    idempotente em (tenant, contract, reference_month). Dispara
+	//    tanto em pagamento parcial quanto total — o valor do repasse
+	//    usa c.PaidAmount que reflete o montante pago até o momento.
 	//
 	// Ambos são best-effort: erros logam mas não invalidam o status
-	// PAID já gravado. Failure recovery via CLI/dashboard.
+	// já gravado. Failure recovery via CLI/dashboard.
+
+	// Transfer hook: dispara tanto para pagamento parcial quanto total.
+	// EnsureMonthlyForChargePaid é idempotente por (tenant, contract,
+	// reference_month) — chamadas repetidas retornam a row existente.
+	if s.transferHook != nil {
+		if hookErr := s.transferHook.EnsureMonthlyForChargePaid(ctx, c); hookErr != nil {
+			slog.Warn("MarkPaid: transfer hook failed", "charge_id", c.ID, "error", hookErr)
+		}
+	}
+
 	if c.Status == charge.StatusPaid {
 		if s.eventBus != nil {
 			paidAtIso := time.Now().UTC().Format(time.RFC3339)
@@ -500,9 +543,11 @@ func (s *ChargeService) MarkPaid(ctx context.Context, tenantID, id, paymentMetho
 				slog.Warn("MarkPaid: failed to publish invoice.paid", "charge_id", c.ID, "error", pubErr)
 			}
 		}
-		if s.transferHook != nil {
-			if hookErr := s.transferHook.EnsureMonthlyForChargePaid(ctx, c); hookErr != nil {
-				slog.Warn("MarkPaid: transfer hook failed", "charge_id", c.ID, "error", hookErr)
+		// Sync linked Transaction records: when the charge is fully
+		// paid, mark all PENDING transactions for this contract as PAID.
+		if s.txService != nil {
+			if _, txErr := s.txService.SettleByContractID(ctx, c.TenantID, c.ContractID, now, paymentMethod); txErr != nil {
+				slog.Warn("MarkPaid: transaction sync failed", "charge_id", c.ID, "contract_id", c.ContractID, "error", txErr)
 			}
 		}
 	}
