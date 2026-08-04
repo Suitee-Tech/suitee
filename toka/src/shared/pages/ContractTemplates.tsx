@@ -56,6 +56,46 @@ const fileToBase64 = (file: File | Blob): Promise<string> => {
   });
 };
 
+/**
+ * Lê o texto renderizado nas coordenadas (x, y) usando caretRangeFromPoint.
+ * Retorna uma string única o suficiente para localizar a posição no documento.
+ */
+function getTextAtPoint(x: number, y: number): string | null {
+  try {
+    const doc = document as any;
+    let range: Range | null = null;
+
+    if (doc.caretRangeFromPoint) {
+      range = doc.caretRangeFromPoint(x, y);
+    } else if (doc.caretPositionFromPoint) {
+      const pos = doc.caretPositionFromPoint(x, y);
+      if (pos) {
+        range = document.createRange();
+        range.setStart(pos.offsetNode, pos.offset);
+        range.collapse(true);
+      }
+    }
+
+    if (!range) return null;
+
+    // Expande o range para pegar contexto ao redor (até 40 chars)
+    const node = range.startContainer;
+    if (node.nodeType !== Node.TEXT_NODE) return null;
+
+    const text = node.textContent || "";
+    const offset = range.startOffset;
+
+    // Pega até 30 caracteres antes e depois da posição
+    const start = Math.max(0, offset - 30);
+    const end = Math.min(text.length, offset + 30);
+    const context = text.substring(start, end).trim();
+
+    return context || null;
+  } catch {
+    return null;
+  }
+}
+
 const injectVariableStyles = () => {
   if (document.getElementById("superdoc-variable-styles")) return;
   const style = document.createElement("style");
@@ -140,7 +180,7 @@ export function ContractTemplates() {
       }
     };
 
-    const onDropFallback = (e: DragEvent) => {
+    const onDropFallback = async (e: DragEvent) => {
       dragCounter = 0;
       setIsDraggingOverEditor(false);
 
@@ -149,46 +189,52 @@ export function ContractTemplates() {
 
       e.preventDefault();
 
-      // Simula clique na posição exata do drop para o SuperDoc posicionar o cursor
-      const clickTarget = document.elementFromPoint(e.clientX, e.clientY);
-      if (clickTarget) {
-        const clickEvent = new MouseEvent("click", {
-          clientX: e.clientX,
-          clientY: e.clientY,
-          bubbles: true,
-          cancelable: true,
-          view: window,
-        });
-        clickTarget.dispatchEvent(clickEvent);
-      }
+      // 1. Lê o texto renderizado nas coordenadas do drop
+      const contextText = getTextAtPoint(e.clientX, e.clientY);
 
-      // Delay para o SuperDoc processar o clique e posicionar o cursor
-      setTimeout(async () => {
-        try {
-          const superdoc = editorRef.current?.getInstance();
-          const editor = superdoc?.activeEditor;
+      // 2. Usa Document API para localizar e inserir
+      try {
+        const superdoc = editorRef.current?.getInstance();
+        const editor = superdoc?.activeEditor;
 
-          // v2: usa Document API para inserir na posição do cursor
-          if (editor?.doc?.selection?.current && editor?.doc?.replace) {
-            const sel = await editor.doc.selection.current({ includeText: false });
-            // selection.current() retorna SelectionInfo.target (TextTarget)
-            // e SelectionInfo.selectionTarget (SelectionTarget para write APIs)
-            const writeTarget = (sel as any)?.selectionTarget ?? (sel as any)?.target;
-            if (writeTarget) {
-              await editor.doc.replace({ target: writeTarget, text });
-              setTimeout(() => detection.triggerScan(), 500);
-              toast.success(`Variável ${text} inserida no documento`);
-              return;
-            }
+        if (contextText && editor?.doc?.query?.match && editor?.doc?.replace) {
+          // Escapa caracteres especiais de regex
+          const escaped = contextText.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+          const result = await editor.doc.query.match({
+            select: { type: "text", pattern: escaped },
+          });
+
+          if ((result as any)?.items?.length > 0) {
+            const target = (result as any).items[0].target;
+            // Substitui o texto encontrado por ele mesmo + variável
+            await editor.doc.replace({
+              target,
+              text: contextText + text,
+            });
+            setTimeout(() => detection.triggerScan(), 500);
+            toast.success(`Variável ${text} inserida no documento`);
+            return;
           }
-        } catch (err) {
-          console.error("Erro ao inserir via Document API", err);
         }
 
-        // Fallback: copia para clipboard
-        navigator.clipboard.writeText(text);
-        toast.info(`Variável ${text} copiada — cole no documento com Ctrl+V`);
-      }, 80);
+        // Fallback: tenta selectionTarget (insere no cursor atual)
+        if (editor?.doc?.selection?.current && editor?.doc?.replace) {
+          const sel = await editor.doc.selection.current({ includeText: false });
+          const writeTarget = (sel as any)?.selectionTarget ?? (sel as any)?.target;
+          if (writeTarget) {
+            await editor.doc.replace({ target: writeTarget, text });
+            setTimeout(() => detection.triggerScan(), 500);
+            toast.success(`Variável ${text} inserida no documento`);
+            return;
+          }
+        }
+      } catch (err) {
+        console.error("Erro ao inserir via Document API", err);
+      }
+
+      // Último fallback: clipboard
+      navigator.clipboard.writeText(text);
+      toast.info(`Variável ${text} copiada — cole no documento com Ctrl+V`);
     };
 
     const onDragEnd = () => {
