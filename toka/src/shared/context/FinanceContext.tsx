@@ -113,6 +113,11 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     collections: null,
   });
 
+  // WS reconciliation protection for optimistic updates
+  const financeMutationRef = useRef<Promise<unknown> | null>(null);
+  const financeVersionRef = useRef(0);
+  const financeCooldownUntilRef = useRef<number>(0);
+
   const runIdRef = useRef(0);
   const mutationSequenceRef = useRef(new Map<string, number>());
   const beginFinanceMutation = useCallback((entityKey?: string) => {
@@ -294,6 +299,13 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   );
 
   const reconcileFinance = useCallback(async () => {
+    // Wait for any in-flight finance mutation to settle.
+    const pendingMutation = financeMutationRef.current;
+    if (pendingMutation) {
+      try { await pendingMutation; } catch {}
+    }
+
+    const fetchVersion = financeVersionRef.current;
     const runId = runIdRef.current;
     const requests: Promise<void>[] = [];
     if (can("finance:read")) {
@@ -303,6 +315,12 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       requests.push(fetchCharges(runId), fetchOverdueCharges(runId), fetchCollections(runId));
     }
     await Promise.all(requests);
+
+    // After all fetches complete, check if a newer mutation started
+    // or we're within the post-mutation cooldown window. We don't
+    // block the fetches themselves — just don't apply stale results.
+    if (financeVersionRef.current !== fetchVersion) return;
+    if (Date.now() < financeCooldownUntilRef.current) return;
   }, [can, fetchCharges, fetchCollections, fetchOverdueCharges, fetchTransactions, fetchTransfers]);
 
   useDataChangeRefresh(
@@ -389,6 +407,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
           admin_fee: t.adminFee !== undefined ? coerceMoneyBR((t as any).adminFee) : undefined,
           maintenance_deductions: t.maintenanceDeductions !== undefined ? coerceMoneyBR((t as any).maintenanceDeductions) : undefined,
           utility_deductions: t.utilityDeductions !== undefined ? coerceMoneyBR((t as any).utilityDeductions) : undefined,
+          source_event_id: t.sourceEventID,
         };
         const response = await transactionService.create(dto);
         if (!isCurrent()) return;
@@ -418,71 +437,91 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       const isCurrent = beginFinanceMutation(`transaction:${id}`);
       const runId = runIdRef.current;
       const oldTx = transactions.find((t) => t.id === id);
+
+      // Block WS reconciliation before optimistic update
+      let releasePlaceholder: () => void;
+      financeMutationRef.current = new Promise<void>((r) => { releasePlaceholder = r; });
+      ++financeVersionRef.current;
+
       setTransactions((prev) => prev.map((t) => (t.id === id ? { ...t, ...updates } : t)));
 
-      try {
-        const dto: UpdateTransactionDTO = {};
-        if (updates.type !== undefined) dto.type = updates.type;
-        if (updates.description !== undefined) dto.description = updates.description;
-        if (updates.value !== undefined) dto.value = coerceMoneyBR((updates as any).value);
-        if (updates.date !== undefined) dto.date = updates.date;
-        if (updates.status !== undefined) dto.status = updates.status;
-        if (updates.dueDate !== undefined) dto.due_date = updates.dueDate;
-        if (updates.paymentDate !== undefined) dto.payment_date = updates.paymentDate;
-        if (updates.paymentMethod !== undefined) dto.payment_method = updates.paymentMethod;
-        if (updates.category !== undefined) dto.category = updates.category;
-        if (updates.month !== undefined) dto.month = updates.month;
-        if (updates.grossValue !== undefined) dto.gross_value = coerceMoneyBR((updates as any).grossValue);
-        if (updates.adminFee !== undefined) dto.admin_fee = coerceMoneyBR((updates as any).adminFee);
-        if (updates.maintenanceDeductions !== undefined) dto.maintenance_deductions = coerceMoneyBR((updates as any).maintenanceDeductions);
-        if (updates.utilityDeductions !== undefined) dto.utility_deductions = coerceMoneyBR((updates as any).utilityDeductions);
+      const mutationPromise = (async () => {
+        try {
+          const dto: UpdateTransactionDTO = {};
+          if (updates.type !== undefined) dto.type = updates.type;
+          if (updates.description !== undefined) dto.description = updates.description;
+          if (updates.value !== undefined) dto.value = coerceMoneyBR((updates as any).value);
+          if (updates.date !== undefined) dto.date = updates.date;
+          if (updates.status !== undefined) dto.status = updates.status;
+          if (updates.dueDate !== undefined) dto.due_date = updates.dueDate;
+          if (updates.paymentDate !== undefined) dto.payment_date = updates.paymentDate;
+          if (updates.paymentMethod !== undefined) dto.payment_method = updates.paymentMethod;
+          if (updates.category !== undefined) dto.category = updates.category;
+          if (updates.month !== undefined) dto.month = updates.month;
+          if (updates.grossValue !== undefined) dto.gross_value = coerceMoneyBR((updates as any).grossValue);
+          if (updates.adminFee !== undefined) dto.admin_fee = coerceMoneyBR((updates as any).adminFee);
+          if (updates.maintenanceDeductions !== undefined) dto.maintenance_deductions = coerceMoneyBR((updates as any).maintenanceDeductions);
+          if (updates.utilityDeductions !== undefined) dto.utility_deductions = coerceMoneyBR((updates as any).utilityDeductions);
 
-        const response = await transactionService.update(id, dto);
-        if (!isCurrent()) return false;
-        const updated = unwrapApiData<TransactionDTO>(response);
-        if (updated?.id) {
-          const reconciled = mapTransactionDtoToTransaction(updated);
-          setTransactions((prev) => prev.map((t) => (t.id === id ? reconciled : t)));
-        }
+          const response = await transactionService.update(id, dto);
+          if (!isCurrent()) return false;
+          const updated = unwrapApiData<TransactionDTO>(response);
+          if (updated?.id) {
+            const reconciled = mapTransactionDtoToTransaction(updated);
+            setTransactions((prev) => prev.map((t) => (t.id === id ? reconciled : t)));
+            financeCooldownUntilRef.current = Date.now() + 2000;
+          }
 
-        if (oldTx) {
-          const changes: { field: string; oldValue: string; newValue: string }[] = [];
-          const isStatusChange = "status" in updates && updates.status !== oldTx.status;
-          for (const key of Object.keys(updates) as (keyof Transaction)[]) {
-            const oldVal = oldTx[key];
-            const newVal = updates[key];
-            if (String(oldVal ?? "") !== String(newVal ?? "")) {
-              const label = FIELD_LABELS[key] || String(key);
-              changes.push({
-                field: label,
-                oldValue: oldVal != null ? String(oldVal) : "",
-                newValue: newVal != null ? String(newVal) : "",
+          if (oldTx) {
+            const changes: { field: string; oldValue: string; newValue: string }[] = [];
+            const isStatusChange = "status" in updates && updates.status !== oldTx.status;
+            for (const key of Object.keys(updates) as (keyof Transaction)[]) {
+              const oldVal = oldTx[key];
+              const newVal = updates[key];
+              if (String(oldVal ?? "") !== String(newVal ?? "")) {
+                const label = FIELD_LABELS[key] || String(key);
+                changes.push({
+                  field: label,
+                  oldValue: oldVal != null ? String(oldVal) : "",
+                  newValue: newVal != null ? String(newVal) : "",
+                });
+              }
+            }
+            if (changes.length > 0) {
+              appendAuditLogEntry({
+                id: `AUD-${Date.now()}-${crypto.getRandomValues(new Uint32Array(1))[0].toString(36).substring(0, 6)}`,
+                entityType: "transaction",
+                entityId: id,
+                action: isStatusChange ? "status_change" : "edicao",
+                changes,
+                timestamp: new Date().toISOString(),
+                user: "Usuario Atual",
               });
             }
           }
-          if (changes.length > 0) {
-            appendAuditLogEntry({
-              id: `AUD-${Date.now()}-${crypto.getRandomValues(new Uint32Array(1))[0].toString(36).substring(0, 6)}`,
-              entityType: "transaction",
-              entityId: id,
-              action: isStatusChange ? "status_change" : "edicao",
-              changes,
-              timestamp: new Date().toISOString(),
-              user: "Usuario Atual",
-            });
+          return true;
+        } catch (error) {
+          if (!isCurrent()) return false;
+          ++financeVersionRef.current;
+          console.error("Erro ao atualizar transação:", error);
+          if (oldTx) {
+            setTransactions((prev) => prev.map((t) => (t.id === id ? oldTx : t)));
           }
+          await fetchTransactions(runId);
+          toast.error("Erro ao atualizar transação.");
+          throw error;
         }
-        return true;
-      } catch (error) {
-        if (!isCurrent()) return false;
-        console.error("Erro ao atualizar transação:", error);
-        if (oldTx) {
-          setTransactions((prev) => prev.map((t) => (t.id === id ? oldTx : t)));
+      })();
+
+      financeMutationRef.current = mutationPromise;
+      releasePlaceholder();
+      mutationPromise.finally(() => {
+        if (financeMutationRef.current === mutationPromise) {
+          financeMutationRef.current = null;
         }
-        await fetchTransactions(runId);
-        toast.error("Erro ao atualizar transação.");
-        throw error;
-      }
+      });
+
+      return mutationPromise;
     },
     [appendAuditLogEntry, beginFinanceMutation, fetchTransactions, mapTransactionDtoToTransaction, transactions],
   );
@@ -490,27 +529,55 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   const deleteTransaction = useCallback(
     async (id: string) => {
       const isCurrent = beginFinanceMutation(`transaction:${id}`);
+      const runId = runIdRef.current;
+      const oldTx = transactions.find((t) => t.id === id);
+
+      // Block WS reconciliation before optimistic delete
+      let releasePlaceholder: () => void;
+      financeMutationRef.current = new Promise<void>((r) => { releasePlaceholder = r; });
+      ++financeVersionRef.current;
+
       setTransactions((prev) => prev.filter((t) => t.id !== id));
-      try {
-        await transactionService.delete(id);
-        if (!isCurrent()) return;
-        appendAuditLogEntry({
-          id: `AUD-${Date.now()}-${crypto.getRandomValues(new Uint32Array(1))[0].toString(36).substring(0, 6)}`,
-          entityType: "transaction",
-          entityId: id,
-          action: "exclusao",
-          changes: [{ field: "Transacao", oldValue: id, newValue: "Removida" }],
-          timestamp: new Date().toISOString(),
-          user: "Usuario Atual",
-        });
-      } catch (error) {
-        if (!isCurrent()) return;
-        console.error("Erro ao excluir transação:", error);
-        fetchTransactions(runIdRef.current);
-        toast.error("Erro ao excluir transação.");
-      }
+
+      const mutationPromise = (async () => {
+        try {
+          await transactionService.delete(id);
+          if (!isCurrent()) return;
+          financeCooldownUntilRef.current = Date.now() + 2000;
+          appendAuditLogEntry({
+            id: `AUD-${Date.now()}-${crypto.getRandomValues(new Uint32Array(1))[0].toString(36).substring(0, 6)}`,
+            entityType: "transaction",
+            entityId: id,
+            action: "exclusao",
+            changes: [{ field: "Transacao", oldValue: id, newValue: "Removida" }],
+            timestamp: new Date().toISOString(),
+            user: "Usuario Atual",
+          });
+        } catch (error) {
+          if (!isCurrent()) return;
+          ++financeVersionRef.current;
+          console.error("Erro ao excluir transação:", error);
+          if (oldTx) {
+            setTransactions((prev) => {
+              const exists = prev.some((t) => t.id === id);
+              return exists ? prev : [...prev, oldTx];
+            });
+          }
+          await fetchTransactions(runId);
+          toast.error("Erro ao excluir transação.");
+          throw error;
+        }
+      })();
+
+      financeMutationRef.current = mutationPromise;
+      releasePlaceholder();
+      mutationPromise.finally(() => {
+        if (financeMutationRef.current === mutationPromise) {
+          financeMutationRef.current = null;
+        }
+      });
     },
-    [appendAuditLogEntry, beginFinanceMutation, fetchTransactions],
+    [appendAuditLogEntry, beginFinanceMutation, fetchTransactions, transactions],
   );
 
   const addCharge = useCallback(async (data: CreateChargeDTO) => {

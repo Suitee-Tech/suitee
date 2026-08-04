@@ -64,6 +64,9 @@ func (m *mockCommissionRepo) ListByDealID(_ context.Context, _, _ string) ([]*co
 func (m *mockCommissionRepo) ListByBrokerID(_ context.Context, _, _ string, _, _ int64) ([]*commission.Commission, int64, error) {
 	return nil, 0, nil
 }
+func (m *mockCommissionRepo) Delete(_ context.Context, _, _ string) error {
+	return nil
+}
 
 // Mock Repositories
 
@@ -498,8 +501,9 @@ func TestContractSignedEventHandler_RENT_persistsCommissionEntities(t *testing.T
 }
 
 // SALE sem broker_participations → ledger total goes through (existing
-// behavior), Commission entities are not created (no broker_id to attach),
-// and the engine logs a WARN. Pipeline doesn't fail.
+// behavior), fallback Commission entity is created with synthetic
+// broker_id so it appears in the finance panel, and the pipeline
+// doesn't fail.
 func TestContractSignedEventHandler_SALE_noParticipationsDoesNotFail(t *testing.T) {
 	cRepo := &mockChargeRepo{}
 	tRepo := &mockTransferRepo{}
@@ -528,7 +532,7 @@ func TestContractSignedEventHandler_SALE_noParticipationsDoesNotFail(t *testing.
 
 	err := handler(context.Background(), mockEvent{name: "contract.signed", payload: payload})
 	assert.NoError(t, err)
-	assert.Empty(t, commRepo.created)
+	assert.Len(t, commRepo.created, 1, "fallback commission entity is created with synthetic broker_id")
 	assert.Len(t, txRepo.created, 1, "fallback total commission still goes into the ledger")
 }
 

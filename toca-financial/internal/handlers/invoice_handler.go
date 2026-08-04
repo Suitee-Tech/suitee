@@ -7,6 +7,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/oginoino/toca/pkg/context"
+	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/logger"
 	"github.com/oginoino/toca/pkg/response"
 	"github.com/oginoino/toca/pkg/validation"
@@ -69,7 +70,13 @@ func (h *InvoiceHandler) Create(c *gin.Context) {
 		return
 	}
 
-	inv, err := h.service.Create(ctx, req.ReferenceID, req.PayerID, req.Amount, req.DueDate, req.Type, tenantID)
+	idempotencyKey := getInvoiceIdempotencyKey(c)
+	var sourceEventID string
+	if idempotencyKey != "" {
+		sourceEventID = events.DeriveNotificationID("invoice.create", tenantID, idempotencyKey)
+	}
+
+	inv, err := h.service.CreateWithSource(ctx, req.ReferenceID, req.PayerID, req.Amount, req.DueDate, req.Type, tenantID, sourceEventID)
 	if err != nil {
 		log.Error("failed to create invoice", "error", err)
 		response.InternalServerError(c, "failed to create invoice")

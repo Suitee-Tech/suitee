@@ -76,7 +76,7 @@ type DealDTO struct {
 	Type                 string                       `json:"type"`
 	Status               string                       `json:"status,omitempty"`
 	Value                float64                      `json:"value"`
-	CommissionPct        float64                      `json:"commission_pct,omitempty"`
+	CommissionPct        float64                      `json:"commission,omitempty"`
 	CustomerID           string                       `json:"customer_id"`
 	OwnerID              string                       `json:"owner_id"`
 	PropertyID           string                       `json:"property_id"`

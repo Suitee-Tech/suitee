@@ -37,6 +37,8 @@ export interface CreateCommissionInput {
   deal_id: string;
   broker_id: string;
   amount: number;
+  /** ID único para idempotência — evita duplicação em caso de retry */
+  source_event_id?: string;
 }
 
 export interface CommissionSplitInput {

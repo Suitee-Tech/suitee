@@ -15,5 +15,9 @@ export interface Transaction {
   adminFee?: number;
   maintenanceDeductions?: number;
   utilityDeductions?: number;
+  /** ID único para rastreabilidade e idempotência.
+   *  Prefixo "contract.signed:" = gerado pelo pipeline de eventos
+   *  UUID aleatório = gerado manualmente via Finance.tsx */
+  sourceEventID?: string;
 }
 

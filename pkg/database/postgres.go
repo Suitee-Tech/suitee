@@ -2,6 +2,7 @@ package database
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"strconv"
@@ -310,4 +311,49 @@ func (p *PostgresDB) RunInTx(ctx context.Context, fn func(tx *sqlx.Tx) error) er
 	}
 
 	return nil
+}
+
+// ── Transaction-aware helpers ──────────────────────────────────────
+// Repositories that call r.db.Exec / r.db.QueryRow / r.db.Query
+// (instead of ExecContext/QueryRowContext/QueryContext) automatically
+// participate in a transaction when one is stored in the context via
+// WithTx. Otherwise they fall back to the default *sqlx.DB connection.
+
+type ctxTxKey struct{}
+
+// WithTx stores a *sqlx.Tx in the context so that downstream
+// repository calls participate in the same transaction.
+func WithTx(ctx context.Context, tx *sqlx.Tx) context.Context {
+	return context.WithValue(ctx, ctxTxKey{}, tx)
+}
+
+// TxFromCtx extracts a *sqlx.Tx from the context, or nil.
+func TxFromCtx(ctx context.Context) *sqlx.Tx {
+	tx, _ := ctx.Value(ctxTxKey{}).(*sqlx.Tx)
+	return tx
+}
+
+// Exec runs a statement using the transaction in ctx (if any), falling
+// back to r.db.ExecContext.
+func (p *PostgresDB) Exec(ctx context.Context, query string, args ...any) (sql.Result, error) {
+	if tx := TxFromCtx(ctx); tx != nil {
+		return tx.ExecContext(ctx, query, args...)
+	}
+	return p.DB.ExecContext(ctx, query, args...)
+}
+
+// QueryRow returns a single row using the transaction in ctx (if any).
+func (p *PostgresDB) QueryRow(ctx context.Context, query string, args ...any) *sql.Row {
+	if tx := TxFromCtx(ctx); tx != nil {
+		return tx.QueryRowContext(ctx, query, args...)
+	}
+	return p.DB.QueryRowContext(ctx, query, args...)
+}
+
+// Query runs a multi-row query using the transaction in ctx (if any).
+func (p *PostgresDB) Query(ctx context.Context, query string, args ...any) (*sql.Rows, error) {
+	if tx := TxFromCtx(ctx); tx != nil {
+		return tx.QueryContext(ctx, query, args...)
+	}
+	return p.DB.QueryContext(ctx, query, args...)
 }

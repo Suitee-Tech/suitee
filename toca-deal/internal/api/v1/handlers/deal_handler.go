@@ -231,7 +231,7 @@ func (h *DealHandler) Create(c *gin.Context) {
 			})
 		}
 		d, err = h.service.SetBrokerParticipations(
-			c.Request.Context(), tenantID, d.ID, "", req.BrokerID, "", participations,
+			c.Request.Context(), tenantID, d.ID, "", req.BrokerID, "", nil, participations,
 		)
 		if err != nil {
 			response.ValidationError(c, err.Error())
@@ -608,19 +608,16 @@ func (h *DealHandler) UpdateStatus(c *gin.Context) {
 	if err != nil {
 		switch {
 		case errors.Is(err, service.ErrApprovalRequired):
-			// 403 Forbidden — caller pode chamar o endpoint mas não tem
-			// permission para deals desse valor.
 			response.Forbidden(c, err.Error())
 			return
 		case errors.Is(err, service.ErrProposalNotApproved),
 			errors.Is(err, service.ErrPartiesPending),
-			errors.Is(err, service.ErrSpouseMissing):
+			errors.Is(err, service.ErrSpouseMissing),
+			errors.Is(err, service.ErrChecklistNotApproved),
+			errors.Is(err, service.ErrSignersNotComplete):
 			response.ValidationError(c, err.Error())
 			return
 		}
-		// Legacy string matching mantido enquanto outros gates não foram
-		// migrados para errors-typed (ex.: "all required signers..." em
-		// StatusConverted transition).
 		if err.Error() == "invalid status transition" {
 			response.ValidationError(c, err.Error())
 			return

@@ -382,6 +382,19 @@ func (s *ChatService) HandleChat(ctx context.Context, session *MCPSession, req d
 				}
 			}
 			content = sanitizeAssistantOutput(content)
+
+			// Se nenhum fallback produziu conteúdo útil e há tools disponíveis,
+			// sugere perguntas alternativas que usem as tools do contexto atual
+			if strings.TrimSpace(content) == "" && hasMCP && session != nil && len(tools) > 0 {
+				content = buildNoToolSuggestions(req.ScreenContext, tools, req.Message)
+			}
+
+			// Fallback quando MCP não está disponível e o modelo não produziu resposta
+			if strings.TrimSpace(content) == "" {
+				content = "No momento não consigo acessar dados do sistema. " +
+					"Posso ajudar com perguntas gerais — tente descrever o que você precisa."
+			}
+
 			if err := s.persistMessage(ctx, emit, convID, &domain.Message{
 				ID:             uuid.NewString(),
 				TenantID:       tenantID,
@@ -519,6 +532,7 @@ func (s *ChatService) HandleChat(ctx context.Context, session *MCPSession, req d
 
 	if emit != nil {
 		_ = emit("error", domain.ErrorEvent{Message: "max iterations exceeded"})
+		_ = emit("done", map[string]any{"conversation_id": convID})
 	}
 	return nil
 }

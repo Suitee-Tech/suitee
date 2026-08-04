@@ -26,6 +26,7 @@ type LeadsContextValue = {
   setIsRouletteEnabled: (enabled: boolean, options?: { assignUnassignedLeads?: boolean }) => Promise<void>;
   activeRouletteAgents: string[];
   setActiveRouletteAgents: React.Dispatch<React.SetStateAction<string[]>>;
+  togglingAgents: Set<string>;
   movingLeadIds: Set<string>;
 };
 
@@ -113,11 +114,29 @@ export function LeadsProvider({
   const leadsRef = useRef(leads);
   leadsRef.current = leads;
   const [activeRouletteAgents, setActiveRouletteAgentsState] = useState<string[]>([]);
+  const activeRouletteAgentsRef = useRef(activeRouletteAgents);
+  activeRouletteAgentsRef.current = activeRouletteAgents;
+  const [togglingAgents, setTogglingAgents] = useState<Set<string>>(new Set());
+  // Incremented before each mutation so that in-flight fetchRouletteConfig
+  // calls can detect that a newer optimistic update was applied and skip
+  // overwriting it with potentially stale server data.
+  const rouletteVersionRef = useRef(0);
+  // Tracks ANY inflight roulette mutation (setIsRouletteEnabled, setActiveRouletteAgents)
+  // so fetchRouletteConfig (ws reconciliation) can wait for it before
+  // overwriting the optimistic UI update with stale server data.
+  const rouletteMutationRef = useRef<Promise<unknown> | null>(null);
+  // After a successful mutation, block fetchRouletteConfig from applying
+  // stale server state for a short cooldown. This handles replication lag
+  // where the write hits the primary but a subsequent read hits a replica
+  // that hasn't been updated yet.
+  const rouletteCooldownUntilRef = useRef<number>(0);
+  // Tracks ANY in-flight lead mutation so WS reconciliation (reconcileLeadData)
+  // waits for it before overwriting optimistic state with stale server data.
+  const leadMutationRef = useRef<Promise<unknown> | null>(null);
   const beginScopedRequest = useRequestScopeGuard(`${isAuthenticated}:${companyId ?? ""}`);
   const leadMutationGenerationRef = useRef<Map<string, number>>(new Map());
   const leadStatusMutationQueueRef = useRef<Map<string, Promise<void>>>(new Map());
   const rouletteEnabledRef = useRef(isRouletteEnabled);
-  const rouletteMutationPromiseRef = useRef<Promise<void> | null>(null);
 
   const lowerRole = String(role || "").toLowerCase();
   const isAdmin = lowerRole.includes("admin") || lowerRole.includes("owner") || lowerRole.includes("gestor") || lowerRole.includes("operacoes");
@@ -241,14 +260,53 @@ export function LeadsProvider({
 
   const fetchRouletteConfig = useCallback(async () => {
     const isCurrent = beginScopedRequest();
-    const config = await leadService.getRouletteConfig();
-    if (config && isCurrent()) {
-      setIsRouletteEnabledState(config.enabled);
-      setActiveRouletteAgentsState(config.active_brokers || []);
+
+    // Wait for any in-flight roulette mutation to settle so we don't fetch
+    // the server while it's still processing our own update.
+    const pendingMutation = rouletteMutationRef.current;
+    if (pendingMutation) {
+      try {
+        await pendingMutation;
+      } catch {
+        // Mutation failed — fall through and load the real server
+        // state (which is the pre-mutation value, correct for rollback).
+      }
     }
+
+    // Capture the generation BEFORE fetching. If a new mutation starts
+    // while we're waiting for the server response, the version will be
+    // higher than when we started and we must skip applying the result.
+    const fetchVersion = rouletteVersionRef.current;
+
+    const config = await leadService.getRouletteConfig();
+    if (!config || !isCurrent()) return;
+
+    // Skip if a newer mutation started after we began fetching. Its
+    // optimistic update is authoritatively ahead of whatever the server
+    // returned for this generation.
+    if (rouletteVersionRef.current !== fetchVersion) {
+      return;
+    }
+
+    // Skip if we're within the post-mutation cooldown window. A recent
+    // mutation already applied the correct API response — fetching now
+    // would likely return stale data from a lagging read replica.
+    const now = Date.now();
+    if (now < rouletteCooldownUntilRef.current) {
+      return;
+    }
+
+    setIsRouletteEnabledState(config.enabled);
+    setActiveRouletteAgentsState(config.active_brokers || []);
   }, [beginScopedRequest]);
 
   const reconcileLeadData = useCallback(async () => {
+    // Wait for any in-flight lead mutation to settle before refetching.
+    const pendingMutation = leadMutationRef.current;
+    if (pendingMutation) {
+      try { await pendingMutation; } catch {}
+    }
+
     // Skip full refetch while any lead is being moved via drag-and-drop.
     // upsertLeadFromApi already updated state + cache with the server response.
     if (movingLeadIdsRef.current.size > 0) {
@@ -282,8 +340,10 @@ export function LeadsProvider({
       setIsRouletteEnabledState(true);
       setIsRouletteMutationPending(false);
       setActiveRouletteAgentsState([]);
+      setTogglingAgents(new Set());
       leadMutationGenerationRef.current.clear();
-      rouletteMutationPromiseRef.current = null;
+      rouletteMutationRef.current = null;
+      rouletteCooldownUntilRef.current = 0;
       for (const [leadId] of pendingLeadRefreshes.current.entries()) {
         clearPendingRefresh(leadId);
       }
@@ -299,8 +359,10 @@ export function LeadsProvider({
     setIsRouletteEnabledState(true);
     setIsRouletteMutationPending(false);
     setActiveRouletteAgentsState([]);
+    setTogglingAgents(new Set());
     leadMutationGenerationRef.current.clear();
-    rouletteMutationPromiseRef.current = null;
+    rouletteMutationRef.current = null;
+    rouletteCooldownUntilRef.current = 0;
     for (const [leadId] of pendingLeadRefreshes.current.entries()) {
       clearPendingRefresh(leadId);
     }
@@ -466,9 +528,17 @@ export function LeadsProvider({
 
   const setIsRouletteEnabled = useCallback(
     (enabled: boolean, options?: { assignUnassignedLeads?: boolean }) => {
-      if (rouletteMutationPromiseRef.current) return rouletteMutationPromiseRef.current;
+      // Serialize: if a roulette mutation is already in-flight, return the
+      // existing promise so callers can await the full cycle.
+      if (rouletteMutationRef.current) return rouletteMutationRef.current;
 
       const isCurrent = beginScopedRequest();
+
+      // Placeholder: block WS reconciliation BEFORE any state changes.
+      let releasePlaceholder: () => void;
+      rouletteMutationRef.current = new Promise<void>((r) => { releasePlaceholder = r; });
+      ++rouletteVersionRef.current;
+
       const previousEnabled = rouletteEnabledRef.current;
       setIsRouletteEnabledState(enabled);
       rouletteEnabledRef.current = enabled;
@@ -484,20 +554,36 @@ export function LeadsProvider({
           setIsRouletteEnabledState(config.enabled);
           rouletteEnabledRef.current = config.enabled;
           setActiveRouletteAgentsState(config.active_brokers || []);
+          // Block fetchRouletteConfig for a short window after this mutation.
+          rouletteCooldownUntilRef.current = Date.now() + 2000;
         } catch (err) {
           if (!isCurrent()) return;
-          setIsRouletteEnabledState(previousEnabled);
-          rouletteEnabledRef.current = previousEnabled;
+          ++rouletteVersionRef.current;
           notifyApiError(err, { context: "Atualizar roleta" });
+          // Fetch authoritative state from server for rollback.
+          try {
+            const config = await leadService.getRouletteConfig();
+            if (config && isCurrent()) {
+              setIsRouletteEnabledState(config.enabled);
+              rouletteEnabledRef.current = config.enabled;
+              setActiveRouletteAgentsState(config.active_brokers || []);
+            }
+          } catch {
+            // Server fetch also failed — rollback to pre-mutation state.
+            setIsRouletteEnabledState(previousEnabled);
+            rouletteEnabledRef.current = previousEnabled;
+          }
           throw err;
         }
       })();
 
-      rouletteMutationPromiseRef.current = mutationPromise;
+      // Replace placeholder with real mutation promise.
+      rouletteMutationRef.current = mutationPromise;
+      releasePlaceholder();
 
       mutationPromise.finally(() => {
-        if (rouletteMutationPromiseRef.current === mutationPromise) {
-          rouletteMutationPromiseRef.current = null;
+        if (rouletteMutationRef.current === mutationPromise) {
+          rouletteMutationRef.current = null;
           if (isCurrent()) setIsRouletteMutationPending(false);
         }
       });
@@ -509,18 +595,98 @@ export function LeadsProvider({
 
   const setActiveRouletteAgents: React.Dispatch<React.SetStateAction<string[]>> = useCallback(
     (action) => {
+      // Serialize: skip if any roulette mutation is already in-flight.
+      if (rouletteMutationRef.current) {
+        return;
+      }
+
       const isCurrent = beginScopedRequest();
-      setActiveRouletteAgentsState((prev) => {
-        const next = typeof action === "function" ? action(prev) : action;
-        leadService.updateRouletteConfig({ active_brokers: next }).catch((err) => {
-          if (!isCurrent()) return;
-          notifyApiError(err, { context: "Atualizar corretores da roleta" });
-          fetchRouletteConfig().catch((e) => notifyApiError(e, { context: "Recarregar roleta", silent: true }));
+
+      // Placeholder: block WS reconciliation BEFORE any state changes.
+      // This prevents a race where fetchRouletteConfig fires between
+      // the optimistic update and setting rouletteMutationRef.current.
+      let releasePlaceholder: () => void;
+      rouletteMutationRef.current = new Promise<void>((r) => { releasePlaceholder = r; });
+      ++rouletteVersionRef.current;
+
+      // 1. Compute everything synchronously from the ref.
+      //    React 18 batches setState updaters — they run asynchronously.
+      //    Reading computed values from inside the updater is unreliable.
+      const prevFromRef = activeRouletteAgentsRef.current;
+      const nextFromRef = typeof action === "function" ? action(prevFromRef) : (action as string[]);
+      const changedAgentIds: string[] = [];
+      for (const id of nextFromRef) {
+        if (!prevFromRef.includes(id)) changedAgentIds.push(id);
+      }
+      for (const id of prevFromRef) {
+        if (!nextFromRef.includes(id)) changedAgentIds.push(id);
+      }
+
+      // 2. Optimistic state update — use the synchronously computed value
+      //    directly instead of an updater function. The ref always holds
+      //    the latest rendered state at the start of each event handler,
+      //    so nextFromRef is authoritative. Avoiding the updater eliminates
+      //    any React 18 batching uncertainty.
+      setActiveRouletteAgentsState(nextFromRef);
+
+      // 3. Toggling indicators computed synchronously.
+      if (changedAgentIds.length > 0) {
+        setTogglingAgents((old) => {
+          const merged = new Set(old);
+          for (const id of changedAgentIds) merged.add(id);
+          return merged;
         });
-        return next;
+      }
+
+      const next = nextFromRef;
+      const touchedIds = changedAgentIds;
+
+      // 4. Persist to the backend. updateRouletteConfig returns the full
+      //    RouletteConfig — we apply it directly (no separate GET needed).
+      const mutationPromise = (async () => {
+        try {
+          const config = await leadService.updateRouletteConfig({ active_brokers: next });
+          if (!isCurrent()) return;
+          setIsRouletteEnabledState(config.enabled);
+          setActiveRouletteAgentsState(config.active_brokers || []);
+          // Block fetchRouletteConfig for a short window after this mutation.
+          // The API response is authoritative — any immediate server read would
+          // likely return stale data from a lagging read replica.
+          rouletteCooldownUntilRef.current = Date.now() + 2000;
+        } catch (err) {
+          if (!isCurrent()) return;
+          ++rouletteVersionRef.current;
+          notifyApiError(err, { context: "Atualizar corretores da roleta" });
+          // Fetch authoritative state from server for rollback.
+          try {
+            const config = await leadService.getRouletteConfig();
+            if (config && isCurrent()) {
+              setIsRouletteEnabledState(config.enabled);
+              setActiveRouletteAgentsState(config.active_brokers || []);
+            }
+          } catch {
+            // Server fetch also failed — rollback to pre-mutation state.
+            setActiveRouletteAgentsState(prevFromRef);
+          }
+        } finally {
+          setTogglingAgents((old) => {
+            const nextSet = new Set(old);
+            for (const id of touchedIds) nextSet.delete(id);
+            return nextSet.size === old.size ? old : nextSet;
+          });
+        }
+      })();
+
+      // Replace placeholder with real mutation promise.
+      rouletteMutationRef.current = mutationPromise;
+      releasePlaceholder();
+      mutationPromise.finally(() => {
+        if (rouletteMutationRef.current === mutationPromise) {
+          rouletteMutationRef.current = null;
+        }
       });
     },
-    [beginScopedRequest, fetchRouletteConfig],
+    [beginScopedRequest],
   );
 
   const addLead = useCallback(
@@ -570,69 +736,87 @@ export function LeadsProvider({
       const isCurrent = beginScopedRequest();
       const generation = beginLeadMutation(id);
       const previousLead = leads.find((lead) => lead.id === id);
+
+      // Block WS reconciliation before optimistic update
+      let releasePlaceholder: () => void;
+      leadMutationRef.current = new Promise<void>((r) => { releasePlaceholder = r; });
+
       setLeads((prev) => prev.map((lead) => (lead.id === id ? { ...lead, ...updates } : lead)));
-      try {
-        let response: unknown;
-        if (apiDto) {
-          const normalized = apiDto.phone ? { ...apiDto, phone: parsePhoneBR(apiDto.phone) } : apiDto;
-          response = await leadService.update(id, normalized);
-        } else {
-          const dto: UpdateLeadDTO = {};
-          if (updates.name) dto.name = updates.name;
-          if (updates.email) dto.email = updates.email;
-          if (updates.phone) dto.phone = parsePhoneBR(updates.phone);
-          if (updates.source) dto.source = (leadSourceToApiLeadSource[updates.source] || "MANUAL") as any;
-          if (updates.status) dto.status = (leadStatusToApiLeadStatus[updates.status] || "NEW") as any;
-          if (updates.agentId !== undefined) dto.assigned_broker_id = updates.agentId;
 
-          if (updates.leadType) {
-            const leadTypeToRole: Record<string, "owner" | "buyer" | "tenant"> = {
-              captacao: "owner",
-              compra_venda: "buyer",
-              locacao: "tenant",
-            };
-            dto.role = leadTypeToRole[updates.leadType];
-          }
+      const mutationPromise = (async () => {
+        try {
+          let response: unknown;
+          if (apiDto) {
+            const normalized = apiDto.phone ? { ...apiDto, phone: parsePhoneBR(apiDto.phone) } : apiDto;
+            response = await leadService.update(id, normalized);
+          } else {
+            const dto: UpdateLeadDTO = {};
+            if (updates.name) dto.name = updates.name;
+            if (updates.email) dto.email = updates.email;
+            if (updates.phone) dto.phone = parsePhoneBR(updates.phone);
+            if (updates.source) dto.source = (leadSourceToApiLeadSource[updates.source] || "MANUAL") as any;
+            if (updates.status) dto.status = (leadStatusToApiLeadStatus[updates.status] || "NEW") as any;
+            if (updates.agentId !== undefined) dto.assigned_broker_id = updates.agentId;
 
-          if (updates.budget !== undefined || updates.property !== undefined) {
-            const currentLead = leads.find((l) => l.id === id);
-            const isCaptacao = updates.leadType === "captacao" || currentLead?.leadType === "captacao";
-
-            if (isCaptacao) {
-              dto.captacao_property_id = updates.property || currentLead?.property;
-              dto.role = "owner";
-            } else {
-              dto.property_interest = {
-                type: "OTHER",
-                preferred_location: updates.property || currentLead?.property,
-                price_range: { min: 0, max: updates.budget || currentLead?.budget || 0 },
+            if (updates.leadType) {
+              const leadTypeToRole: Record<string, "owner" | "buyer" | "tenant"> = {
+                captacao: "owner",
+                compra_venda: "buyer",
+                locacao: "tenant",
               };
+              dto.role = leadTypeToRole[updates.leadType];
             }
+
+            if (updates.budget !== undefined || updates.property !== undefined) {
+              const currentLead = leads.find((l) => l.id === id);
+              const isCaptacao = updates.leadType === "captacao" || currentLead?.leadType === "captacao";
+
+              if (isCaptacao) {
+                dto.captacao_property_id = updates.property || currentLead?.property;
+                dto.role = "owner";
+              } else {
+                dto.property_interest = {
+                  type: "OTHER",
+                  preferred_location: updates.property || currentLead?.property,
+                  price_range: { min: 0, max: updates.budget || currentLead?.budget || 0 },
+                };
+              }
+            }
+
+            response = await leadService.update(id, dto);
           }
 
-          response = await leadService.update(id, dto);
+          if (!isCurrent() || !isLatestLeadMutation(id, generation)) return;
+          const updatedLead = unwrapApiData<ApiLead>(response);
+          if (!updatedLead?.id) throw new Error("A API não retornou o lead atualizado.");
+          upsertLeadFromApi(updatedLead);
+        } catch (err) {
+          if (!isCurrent()) return;
+          if (isLatestLeadMutation(id, generation)) {
+            setLeads((prev) =>
+              prev.map((lead) => {
+                if (lead.id !== id || !previousLead) return lead;
+                const stillShowsOptimisticUpdate = Object.entries(updates).every(
+                  ([key, value]) => lead[key as keyof Lead] === value,
+                );
+                return stillShowsOptimisticUpdate ? previousLead : lead;
+              }),
+            );
+            notifyApiError(err, { context: "Atualizar lead" });
+          }
+          throw err;
         }
+      })();
 
-        if (!isCurrent() || !isLatestLeadMutation(id, generation)) return;
-        const updatedLead = unwrapApiData<ApiLead>(response);
-        if (!updatedLead?.id) throw new Error("A API não retornou o lead atualizado.");
-        upsertLeadFromApi(updatedLead);
-      } catch (err) {
-        if (!isCurrent()) return;
-        if (isLatestLeadMutation(id, generation)) {
-          setLeads((prev) =>
-            prev.map((lead) => {
-              if (lead.id !== id || !previousLead) return lead;
-              const stillShowsOptimisticUpdate = Object.entries(updates).every(
-                ([key, value]) => lead[key as keyof Lead] === value,
-              );
-              return stillShowsOptimisticUpdate ? previousLead : lead;
-            }),
-          );
-          notifyApiError(err, { context: "Atualizar lead" });
+      leadMutationRef.current = mutationPromise;
+      releasePlaceholder();
+      mutationPromise.finally(() => {
+        if (leadMutationRef.current === mutationPromise) {
+          leadMutationRef.current = null;
         }
-        throw err;
-      }
+      });
+
+      return mutationPromise;
     },
     [beginLeadMutation, beginScopedRequest, isLatestLeadMutation, leads, upsertLeadFromApi],
   );
@@ -650,6 +834,10 @@ export function LeadsProvider({
       movingLeadIdsRef.current.add(id);
       setMovingLeadIds((prev) => new Set(prev).add(id));
 
+      // Block WS reconciliation before optimistic update
+      let releasePlaceholder: () => void;
+      leadMutationRef.current = new Promise<void>((r) => { releasePlaceholder = r; });
+
       setLeads((prev) => prev.map((lead) => (lead.id === id ? { ...lead, status } : lead)));
       const previousMutation = leadStatusMutationQueueRef.current.get(id) ?? Promise.resolve();
       const mutation = previousMutation.catch(() => undefined).then(async () => {
@@ -660,6 +848,9 @@ export function LeadsProvider({
         upsertLeadFromApi(updatedLead);
       });
       leadStatusMutationQueueRef.current.set(id, mutation);
+
+      leadMutationRef.current = mutation;
+      releasePlaceholder();
 
       try {
         await mutation;
@@ -698,6 +889,9 @@ export function LeadsProvider({
         if (leadStatusMutationQueueRef.current.get(id) === mutation) {
           leadStatusMutationQueueRef.current.delete(id);
         }
+        if (leadMutationRef.current === mutation) {
+          leadMutationRef.current = null;
+        }
       }
     },
     [beginLeadMutation, beginScopedRequest, isLatestLeadMutation, upsertLeadFromApi],
@@ -726,6 +920,7 @@ export function LeadsProvider({
       setIsRouletteEnabled,
       activeRouletteAgents,
       setActiveRouletteAgents,
+      togglingAgents,
       movingLeadIds,
     }),
     [
@@ -739,6 +934,7 @@ export function LeadsProvider({
       movingLeadIds,
       setActiveRouletteAgents,
       setIsRouletteEnabled,
+      togglingAgents,
       updateLead,
       updateLeadStatus,
     ],

@@ -35,7 +35,7 @@ func (r *chargePostgresRepository) Create(ctx context.Context, c *charge.Charge)
 		          WHERE deleted_at IS NULL AND (metadata->>'source_event_id') IS NOT NULL
 		          DO NOTHING
 		          RETURNING created_at`
-		row := r.db.QueryRowContext(ctx, query, c.ID, c.TenantID, string(metadata))
+		row := r.db.QueryRow(ctx, query, c.ID, c.TenantID, string(metadata))
 		if err := row.Scan(&c.CreatedAt); err != nil {
 			if errors.Is(err, sql.ErrNoRows) {
 				return charge.ErrChargeAlreadyExists
@@ -45,12 +45,12 @@ func (r *chargePostgresRepository) Create(ctx context.Context, c *charge.Charge)
 		return nil
 	}
 	query := `INSERT INTO financial.charges (id, tenant_id, metadata) VALUES ($1, $2, $3) RETURNING created_at`
-	return r.db.QueryRowContext(ctx, query, c.ID, c.TenantID, string(metadata)).Scan(&c.CreatedAt)
+	return r.db.QueryRow(ctx, query, c.ID, c.TenantID, string(metadata)).Scan(&c.CreatedAt)
 }
 
 func (r *chargePostgresRepository) GetByID(ctx context.Context, tenantID, id string) (*charge.Charge, error) {
 	var metadata []byte
-	err := r.db.QueryRowContext(ctx, "SELECT metadata FROM financial.charges WHERE id = $1 AND tenant_id = $2", id, tenantID).Scan(&metadata)
+	err := r.db.QueryRow(ctx, "SELECT metadata FROM financial.charges WHERE id = $1 AND tenant_id = $2", id, tenantID).Scan(&metadata)
 	if err != nil {
 		return nil, fmt.Errorf("charge not found: %w", err)
 	}
@@ -67,7 +67,7 @@ func (r *chargePostgresRepository) GetBySourceEventID(ctx context.Context, tenan
 		return nil, nil
 	}
 	var metadata []byte
-	err := r.db.QueryRowContext(
+	err := r.db.QueryRow(
 		ctx,
 		"SELECT metadata FROM financial.charges WHERE tenant_id = $1 AND (metadata->>'source_event_id') = $2 AND deleted_at IS NULL LIMIT 1",
 		tenantID, sourceEventID,
@@ -88,7 +88,7 @@ func (r *chargePostgresRepository) GetBySourceEventID(ctx context.Context, tenan
 func (r *chargePostgresRepository) Update(ctx context.Context, c *charge.Charge) error {
 	c.UpdatedAt = time.Now()
 	metadata, _ := json.Marshal(c)
-	_, err := r.db.ExecContext(ctx, "UPDATE financial.charges SET metadata = $1 WHERE id = $2 AND tenant_id = $3", string(metadata), c.ID, c.TenantID)
+	_, err := r.db.Exec(ctx, "UPDATE financial.charges SET metadata = $1 WHERE id = $2 AND tenant_id = $3", string(metadata), c.ID, c.TenantID)
 	return err
 }
 
@@ -122,13 +122,13 @@ func (r *chargePostgresRepository) List(ctx context.Context, tenantID, contractI
 
 	whereSQL := "WHERE " + strings.Join(where, " AND ")
 	var total int64
-	if err := r.db.QueryRowContext(ctx, "SELECT COUNT(1) FROM financial.charges "+whereSQL, args...).Scan(&total); err != nil {
+	if err := r.db.QueryRow(ctx, "SELECT COUNT(1) FROM financial.charges "+whereSQL, args...).Scan(&total); err != nil {
 		return nil, 0, err
 	}
 
 	args = append(args, limit, offset)
 	query := fmt.Sprintf("SELECT metadata FROM financial.charges %s ORDER BY created_at DESC LIMIT $%d OFFSET $%d", whereSQL, argN, argN+1)
-	rows, err := r.db.QueryContext(ctx, query, args...)
+	rows, err := r.db.Query(ctx, query, args...)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -181,13 +181,13 @@ func (r *chargePostgresRepository) ListByPartyIDs(ctx context.Context, tenantID 
 
 	whereSQL := "WHERE " + strings.Join(where, " AND ")
 	var total int64
-	if err := r.db.QueryRowContext(ctx, "SELECT COUNT(1) FROM financial.charges "+whereSQL, args...).Scan(&total); err != nil {
+	if err := r.db.QueryRow(ctx, "SELECT COUNT(1) FROM financial.charges "+whereSQL, args...).Scan(&total); err != nil {
 		return nil, 0, err
 	}
 
 	args = append(args, limit, offset)
 	query := fmt.Sprintf("SELECT metadata FROM financial.charges %s ORDER BY created_at DESC LIMIT $%d OFFSET $%d", whereSQL, argN, argN+1)
-	rows, err := r.db.QueryContext(ctx, query, args...)
+	rows, err := r.db.Query(ctx, query, args...)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -257,7 +257,7 @@ func (r *chargePostgresRepository) ListByLeadIDs(ctx context.Context, tenantID s
 
 	whereSQL := "WHERE " + strings.Join(where, " AND ")
 	var total int64
-	if err := r.db.QueryRowContext(ctx, "SELECT COUNT(1) FROM financial.charges "+whereSQL, args...).Scan(&total); err != nil {
+	if err := r.db.QueryRow(ctx, "SELECT COUNT(1) FROM financial.charges "+whereSQL, args...).Scan(&total); err != nil {
 		return nil, 0, err
 	}
 
@@ -266,7 +266,7 @@ func (r *chargePostgresRepository) ListByLeadIDs(ctx context.Context, tenantID s
 		"SELECT metadata FROM financial.charges %s ORDER BY (metadata->>'due_date') DESC, created_at DESC LIMIT $%d OFFSET $%d",
 		whereSQL, argN, argN+1,
 	)
-	rows, err := r.db.QueryContext(ctx, query, args...)
+	rows, err := r.db.Query(ctx, query, args...)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -384,13 +384,13 @@ func (r *chargePostgresRepository) Search(ctx context.Context, tenantID string, 
 
 	whereSQL := "WHERE " + strings.Join(where, " AND ")
 	var total int64
-	if err := r.db.QueryRowContext(ctx, "SELECT COUNT(1) FROM financial.charges "+whereSQL, args...).Scan(&total); err != nil {
+	if err := r.db.QueryRow(ctx, "SELECT COUNT(1) FROM financial.charges "+whereSQL, args...).Scan(&total); err != nil {
 		return nil, 0, err
 	}
 
 	args = append(args, limit, offset)
 	query := fmt.Sprintf("SELECT metadata FROM financial.charges %s ORDER BY created_at DESC LIMIT $%d OFFSET $%d", whereSQL, argN, argN+1)
-	rows, err := r.db.QueryContext(ctx, query, args...)
+	rows, err := r.db.Query(ctx, query, args...)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -415,7 +415,7 @@ func (r *chargePostgresRepository) Search(ctx context.Context, tenantID string, 
 }
 
 func (r *chargePostgresRepository) ListOverdue(ctx context.Context, tenantID string) ([]*charge.Charge, error) {
-	rows, err := r.db.QueryContext(ctx, `
+	rows, err := r.db.Query(ctx, `
 		SELECT metadata
 		FROM financial.charges
 		WHERE tenant_id = $1
@@ -453,7 +453,7 @@ func (r *chargePostgresRepository) BulkUpdateStatus(ctx context.Context, tenantI
 	if len(ids) == 0 {
 		return nil
 	}
-	_, err := r.db.ExecContext(ctx, `
+	_, err := r.db.Exec(ctx, `
 		UPDATE financial.charges
 		SET metadata = jsonb_set(metadata, '{status}', to_jsonb($1::text), true),
 		    updated_at = NOW()
@@ -468,7 +468,7 @@ func (r *chargePostgresRepository) ListByIDs(ctx context.Context, tenantID strin
 	if len(ids) == 0 {
 		return []*charge.Charge{}, nil
 	}
-	rows, err := r.db.QueryContext(ctx, `
+	rows, err := r.db.Query(ctx, `
 		SELECT metadata
 		FROM financial.charges
 		WHERE tenant_id = $1
@@ -499,7 +499,7 @@ func (r *chargePostgresRepository) ListByIDs(ctx context.Context, tenantID strin
 }
 
 func (r *chargePostgresRepository) ListPendingPastDue(ctx context.Context, tenantID string) ([]*charge.Charge, error) {
-	rows, err := r.db.QueryContext(ctx, `
+	rows, err := r.db.Query(ctx, `
 		SELECT metadata
 		FROM financial.charges
 		WHERE tenant_id = $1
@@ -575,7 +575,7 @@ func (r *chargePostgresRepository) ListByDealAndCustomer(ctx context.Context, de
 		ORDER BY (metadata->>'due_date')::timestamptz DESC
 	`, whereRole)
 
-	rows, err := r.db.QueryContext(ctx, query, dealID, accountID)
+	rows, err := r.db.Query(ctx, query, dealID, accountID)
 	if err != nil {
 		return nil, err
 	}
@@ -600,7 +600,7 @@ func (r *chargePostgresRepository) ListByDealAndCustomer(ctx context.Context, de
 }
 
 func (r *chargePostgresRepository) AgingReport(ctx context.Context, tenantID string) ([]charge.AgingBucket, error) {
-	rows, err := r.db.QueryContext(ctx, `
+	rows, err := r.db.Query(ctx, `
 		WITH base AS (
 			SELECT
 				GREATEST(0, DATE_PART('day', NOW()::timestamptz - (metadata->>'due_date')::timestamptz))::int AS days_overdue,
@@ -659,7 +659,7 @@ func (r *chargePostgresRepository) AgingReport(ctx context.Context, tenantID str
 
 func (r *chargePostgresRepository) GetDelinquencyStats(ctx context.Context, tenantID string) (*charge.DelinquencyStats, error) {
 	var stats charge.DelinquencyStats
-	err := r.db.QueryRowContext(ctx, `
+	err := r.db.QueryRow(ctx, `
 		WITH overdue AS (
 			SELECT
 				COALESCE((metadata->>'total_amount')::numeric, 0) AS amount,

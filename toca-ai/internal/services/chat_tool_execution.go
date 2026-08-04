@@ -98,6 +98,7 @@ func (s *ChatService) tryExecutePendingToolCall(
 	if err != nil {
 		if emit != nil {
 			_ = emit("error", domain.ErrorEvent{Message: err.Error()})
+			_ = emit("done", map[string]any{"conversation_id": conversationID})
 		}
 		return true
 	}
@@ -112,6 +113,12 @@ func (s *ChatService) tryExecutePendingToolCall(
 		TokensIn:       usage.PromptTokens,
 		TokensOut:      usage.CompletionTokens,
 	}); err != nil {
+		// Persistence failed, but still emit the response so the UI updates.
+		// The error toast was already shown by persistMessage via SSEError path.
+		if emit != nil {
+			_ = emit("message", map[string]any{"conversation_id": conversationID, "content": content})
+			_ = emit("done", map[string]any{"conversation_id": conversationID})
+		}
 		return true
 	}
 

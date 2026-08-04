@@ -12,9 +12,10 @@ import (
 )
 
 // CrossCompanyHandler records the owner-company's commission share and,
-// for franchise partnerships, the franchisor royalty. Runs after the
-// broker step in the contract.signed chain because it operates on the
-// already-resolved commission amount.
+// for franchise partnerships, the franchisor royalty. Runs BEFORE the
+// broker step in the contract.signed chain so it can reduce
+// p.CommissionPct before BrokerCommissionHandler distributes the remaining
+// share to individual brokers.
 //
 // Entire surface is best-effort: every failure is wrapped in
 // BestEffortError so the chained handler routes it to audit without

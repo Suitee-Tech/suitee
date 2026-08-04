@@ -4,6 +4,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type Dispatch,
   type ReactNode,
@@ -61,6 +62,11 @@ export function CalendarProvider({
 }) {
   const [appointments, setAppointments] = useState<Appointment[]>([]);
   const beginScopedRequest = useRequestScopeGuard(`${isAuthenticated}:${companyId ?? ""}`);
+
+  // WS reconciliation protection for optimistic updates
+  const calendarMutationRef = useRef<Promise<unknown> | null>(null);
+  const calendarVersionRef = useRef(0);
+  const calendarCooldownUntilRef = useRef<number>(0);
 
   const appointmentTypes = useMemo<AppointmentType[]>(
     () => ["Visita", "Reuniao", "Reunião", "Ligacao", "Assinatura", "Vistoria", "Lembrete", "Outro"],
@@ -151,10 +157,24 @@ export function CalendarProvider({
 
   const fetchAppointments = useCallback(async () => {
     const isCurrent = beginScopedRequest();
+
+    // Wait for any in-flight calendar mutation to settle.
+    const pendingMutation = calendarMutationRef.current;
+    if (pendingMutation) {
+      try { await pendingMutation; } catch {}
+    }
+
+    const fetchVersion = calendarVersionRef.current;
+
     try {
       const response = await calendarService.getAll();
       const appointmentsData = unwrapApiData<ApiAppointment[]>(response);
       if (!isCurrent()) return;
+
+      // Skip if a newer mutation started or we're within post-mutation cooldown.
+      if (calendarVersionRef.current !== fetchVersion) return;
+      if (Date.now() < calendarCooldownUntilRef.current) return;
+
       if (Array.isArray(appointmentsData)) {
         setAppointments(appointmentsData.map((a) => normalizeAppointment(a)));
       } else {
@@ -244,23 +264,50 @@ export function CalendarProvider({
   const updateAppointment = useCallback(
     async (id: string, updates: Partial<Appointment>) => {
       const isCurrent = beginScopedRequest();
+
+      // Block WS reconciliation before optimistic update
+      let releasePlaceholder: () => void;
+      calendarMutationRef.current = new Promise<void>((r) => { releasePlaceholder = r; });
+      ++calendarVersionRef.current;
+
       setAppointments((prev) => prev.map((a) => (a.id === id ? { ...a, ...updates } : a)));
 
-      try {
-        const dto: UpdateAppointmentDTO = toUpdateAppointmentDTO(updates);
-        const response = await calendarService.update(id, dto);
-        const apiApt = unwrapApiData<ApiAppointment>(response);
-        if (apiApt?.id && isCurrent()) {
-          setAppointments((prev) => prev.map((a) => (a.id === id ? normalizeAppointment(apiApt, a) : a)));
+      const mutationPromise = (async () => {
+        try {
+          const dto: UpdateAppointmentDTO = toUpdateAppointmentDTO(updates);
+          const response = await calendarService.update(id, dto);
+          const apiApt = unwrapApiData<ApiAppointment>(response);
+          if (apiApt?.id && isCurrent()) {
+            setAppointments((prev) => prev.map((a) => (a.id === id ? normalizeAppointment(apiApt, a) : a)));
+            calendarCooldownUntilRef.current = Date.now() + 2000;
+          }
+        } catch (error) {
+          if (!isCurrent()) return;
+          ++calendarVersionRef.current;
+          console.error("Erro ao atualizar agendamento:", error);
+          // Fetch authoritative state on failure
+          try {
+            const response = await calendarService.getAll();
+            const data = unwrapApiData<ApiAppointment[]>(response);
+            if (data && isCurrent()) {
+              setAppointments(data.map((a) => normalizeAppointment(a)));
+            }
+          } catch {
+            // Refetch failed — keep optimistic state
+          }
+          toast.error("Erro ao atualizar agendamento.");
         }
-      } catch (error) {
-        if (!isCurrent()) return;
-        console.error("Erro ao atualizar agendamento:", error);
-        fetchAppointments();
-        toast.error("Erro ao atualizar agendamento.");
-      }
+      })();
+
+      calendarMutationRef.current = mutationPromise;
+      releasePlaceholder();
+      mutationPromise.finally(() => {
+        if (calendarMutationRef.current === mutationPromise) {
+          calendarMutationRef.current = null;
+        }
+      });
     },
-    [beginScopedRequest, fetchAppointments, normalizeAppointment, toUpdateAppointmentDTO],
+    [beginScopedRequest, normalizeAppointment, toUpdateAppointmentDTO],
   );
 
   const deleteAppointment = useCallback(

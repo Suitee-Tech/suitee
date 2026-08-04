@@ -17,6 +17,7 @@ const (
 	StatusOverdue       Status = "OVERDUE"
 	StatusCancelled     Status = "CANCELLED"
 	StatusPartiallyPaid Status = "PARTIALLY_PAID"
+	StatusReversed      Status = "REVERSED"
 )
 
 type ChargeType string
@@ -249,6 +250,20 @@ func (c *Charge) Cancel() error {
 		return errors.New("cannot cancel a paid charge")
 	}
 	c.Status = StatusCancelled
+	c.UpdatedAt = time.Now()
+	return nil
+}
+
+// Reverse transita de PAID para REVERSED, permitindo a reversão contábil
+// de uma charge já paga. Idempotente se já estiver REVERSED.
+func (c *Charge) Reverse(reason string) error {
+	if c.Status == StatusReversed {
+		return nil
+	}
+	if c.Status != StatusPaid {
+		return errors.New("only PAID charges can be reversed")
+	}
+	c.Status = StatusReversed
 	c.UpdatedAt = time.Now()
 	return nil
 }

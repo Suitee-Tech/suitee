@@ -57,7 +57,7 @@ var ErrSplitLockedAfterSigned = errors.New("broker_participations are locked bec
 // permissão `deals:write` já foi validada no handler — aqui só fazemos
 // scope-by-broker para impedir corretor mexer em deal alheio). Para
 // admin/gestor passa string vazia e o getDealByScope retorna sem filtro.
-func (s *DealService) SetBrokerParticipations(ctx context.Context, tenantID, dealID, scopeBrokerID, actorID, actorEmail string, participations []deal.BrokerParticipation) (*deal.Deal, error) {
+func (s *DealService) SetBrokerParticipations(ctx context.Context, tenantID, dealID, scopeBrokerID, actorID, actorEmail string, commissionPct *float64, participations []deal.BrokerParticipation) (*deal.Deal, error) {
 	if len(participations) == 0 {
 		return nil, fmt.Errorf("%w: at least one participation is required", ErrInvalidSplitSum)
 	}
@@ -95,6 +95,15 @@ func (s *DealService) SetBrokerParticipations(ctx context.Context, tenantID, dea
 
 	beforeSnapshot := audit.Snapshot(d.BrokerParticipations)
 	d.BrokerParticipations = append([]deal.BrokerParticipation{}, participations...) // defensive copy
+
+	// Atualiza o percentual de comissão do deal se o caller enviou.
+	// UI do CommissionSplitEditor sincroniza comissão total com splits.
+	if commissionPct != nil && *commissionPct > 0 {
+		prevCommission := d.Commission
+		d.Commission = *commissionPct
+		d.AddHistory(d.Status, actorID, fmt.Sprintf("Commission updated from %.1f%% to %.1f%%", prevCommission, d.Commission))
+	}
+
 	d.UpdatedAt = time.Now()
 	d.AddHistory(d.Status, actorID, "Broker participations updated")
 

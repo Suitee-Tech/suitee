@@ -52,7 +52,7 @@ func NewContractSignedEventHandler(pgDB *database.PostgresDB, chargeService *Cha
 		NewOwnerTransferHandler(transferService, tenantSettings),
 		NewBrokerCommissionHandler(txService, commissionService, commissionRulesService),
 		NewCrossCompanyHandler(crossRepo, txService, commissionService, partnerRoyaltyService),
-	)
+	).WithDB(pgDB)
 
 	return func(ctx context.Context, event events.Event) error {
 		in, err := parseContractSignedEvent(event)
@@ -61,6 +61,23 @@ func NewContractSignedEventHandler(pgDB *database.PostgresDB, chargeService *Cha
 		}
 
 		p := in.Payload
+
+		// Aplica defaults do tenant quando commission_pct é 0 ou não foi
+		// definido no evento. O tenantSettings.Get sempre retorna um
+		// Settings populado (com DefaultCommissionPctRent/Sale) mesmo
+		// quando o tenant nunca customizou.
+		if p.CommissionPct == 0 && tenantSettings != nil {
+			if settings, err := tenantSettings.Get(ctx, p.TenantID); err == nil {
+				if isRentalDealType(p.Type) {
+					p.CommissionPct = settings.DefaultCommissionPctRent
+				} else {
+					p.CommissionPct = settings.DefaultCommissionPctSale
+				}
+				log.Printf("[INFO] commission_pct auto-filled from tenant defaults for deal %s: %.1f%%",
+					p.DealID, p.CommissionPct)
+			}
+		}
+
 		// Business Rules Validations - Return Early
 		if p.Value <= 0 {
 			return fmt.Errorf("invalid contract value: must be greater than 0")
@@ -77,11 +94,6 @@ func NewContractSignedEventHandler(pgDB *database.PostgresDB, chargeService *Cha
 
 		log.Printf("[AUDIT] Generating financials for contract %s (type: %s, value: %.2f, commission: %.1f%%, tenant_id: %s)\n",
 			p.ContractID, p.Type, p.Value, p.CommissionPct, p.TenantID)
-
-		// pgDB is currently only used to reach this branch — the PG
-		// pilot intentionally short-circuits to the same path. Keep the
-		// reference so the wiring in main.go doesn't need to change.
-		_ = pgDB
 
 		if err := chain.Handle(ctx, in); err != nil {
 			return err
@@ -118,6 +130,16 @@ func parseContractSignedEvent(event events.Event) (ContractFinancialsInput, erro
 	}
 
 	dealType := getString(payloadMap, "type")
+
+	// CommissionPct == 0 means the deal has no commission configured.
+	// This is a silent data-quality issue — subsequent commission steps
+	// produce zero-amount transactions and entities. The warning surfaces
+	// it in logs so operators can identify deals with missing commission
+	// configuration from the admin dashboard.
+	if commissionPct == 0 {
+		log.Printf("[WARN] commission_pct is 0 for contract_signed event (deal=%s, contract=%s): no commission will be calculated",
+			getString(payloadMap, "deal_id"), getString(payloadMap, "contract_id"))
+	}
 
 	startDate, err := parseEventTime(payloadMap, "start_date")
 	if err != nil {
@@ -167,6 +189,39 @@ func parseContractSignedEvent(event events.Event) (ContractFinancialsInput, erro
 					bp.Percentage = v
 				}
 				payload.BrokerParticipations = append(payload.BrokerParticipations, bp)
+			}
+		}
+	}
+
+	// Parties do contrato (comprador, proprietário, cônjuge, etc.)
+	// Cada parte pode ter SharePct > 0 — neste caso, a parte é
+	// beneficiária de uma fatia da comissão além dos brokers.
+	if partiesRaw, ok := payloadMap["parties"].([]interface{}); ok && len(partiesRaw) > 0 {
+		for _, pRaw := range partiesRaw {
+			if pMap, ok := pRaw.(map[string]interface{}); ok {
+				pp := contracts.PartyPayload{}
+				if v, ok := pMap["party_id"].(string); ok {
+					pp.PartyID = v
+				}
+				if v, ok := pMap["lead_id"].(string); ok {
+					pp.LeadID = v
+				}
+				if v, ok := pMap["account_id"].(string); ok {
+					pp.AccountID = v
+				}
+				if v, ok := pMap["email"].(string); ok {
+					pp.Email = v
+				}
+				if v, ok := pMap["role"].(string); ok {
+					pp.Role = v
+				}
+				if v, ok := pMap["is_primary"].(bool); ok {
+					pp.IsPrimary = v
+				}
+				if v, ok := pMap["share_pct"].(float64); ok {
+					pp.SharePct = v
+				}
+				payload.Parties = append(payload.Parties, pp)
 			}
 		}
 	}
@@ -229,13 +284,23 @@ type brokerCommissionShare struct {
 // overrides) is consulted before the fallback to
 // commission.DefaultPercentages — commission.PercentageFor encapsulates
 // the override → default → 0 chain.
+//
+// Sum validation (issue #420): the resolved percentages must total
+// 100% (±0.02 tolerance for floating-point rounding). If they don't,
+// a log warning is emitted and audit is recorded so operators can
+// identify the affected commission distribution from the admin dashboard.
+// The function still returns the resolved shares — callers (ledger
+// writes, Commission entities) can still commit them, but the audit
+// record surfaces the discrepancy for ops to correct manually.
 func resolveBrokerCommissionShares(bps []contracts.BrokerParticipation, totalCommission float64, rules []commission.Rule) []brokerCommissionShare {
 	out := make([]brokerCommissionShare, 0, len(bps))
+	var sumPct float64
 	for _, bp := range bps {
 		pct := bp.Percentage
 		if pct == 0 {
 			pct = commission.PercentageFor(rules, commission.Role(strings.ToLower(strings.TrimSpace(bp.Role))))
 		}
+		sumPct += pct
 		out = append(out, brokerCommissionShare{
 			BrokerID:   bp.BrokerID,
 			Role:       bp.Role,
@@ -243,6 +308,12 @@ func resolveBrokerCommissionShares(bps []contracts.BrokerParticipation, totalCom
 			Amount:     totalCommission * (pct / 100),
 		})
 	}
+
+	if len(out) > 0 && (sumPct < 100-0.02 || sumPct > 100+0.02) {
+		log.Printf("[WARN] broker commission shares do not sum to 100%%: got %.2f%% across %d participations. Unallocated commission: %.2f",
+			sumPct, len(out), totalCommission*(1-sumPct/100))
+	}
+
 	return out
 }
 

@@ -22,6 +22,22 @@ func NewInvoicePostgresRepository(db *database.PostgresDB) invoice.Repository {
 func (r *invoicePostgresRepository) Create(ctx context.Context, i *invoice.Invoice) error {
 	i.CreatedAt = time.Now()
 	metadata, _ := json.Marshal(i)
+
+	if i.SourceEventID != "" {
+		query := `
+			INSERT INTO financial.invoices (id, tenant_id, metadata)
+			VALUES ($1, $2, $3)
+			ON CONFLICT (tenant_id, ((metadata->>'source_event_id')))
+			WHERE deleted_at IS NULL AND (metadata->>'source_event_id') IS NOT NULL
+			DO NOTHING
+			RETURNING created_at`
+		err := r.db.QueryRowContext(ctx, query, i.ID, i.TenantID, string(metadata)).Scan(&i.CreatedAt)
+		if err != nil {
+			return fmt.Errorf("invoice already exists: %w", invoice.ErrInvoiceAlreadyExists)
+		}
+		return nil
+	}
+
 	query := `INSERT INTO financial.invoices (id, tenant_id, metadata) VALUES ($1, $2, $3) RETURNING created_at`
 	return r.db.QueryRowContext(ctx, query, i.ID, i.TenantID, string(metadata)).Scan(&i.CreatedAt)
 }
@@ -31,6 +47,19 @@ func (r *invoicePostgresRepository) GetByID(ctx context.Context, id string) (*in
 	err := r.db.QueryRowContext(ctx, "SELECT metadata FROM financial.invoices WHERE id = $1 AND deleted_at IS NULL", id).Scan(&metadata)
 	if err != nil {
 		return nil, fmt.Errorf("invoice not found: %w", err)
+	}
+	var i invoice.Invoice
+	_ = json.Unmarshal(metadata, &i)
+	return &i, nil
+}
+
+func (r *invoicePostgresRepository) GetBySourceEventID(ctx context.Context, tenantID, sourceEventID string) (*invoice.Invoice, error) {
+	var metadata []byte
+	err := r.db.QueryRowContext(ctx,
+		"SELECT metadata FROM financial.invoices WHERE tenant_id = $1 AND (metadata->>'source_event_id') = $2 AND deleted_at IS NULL",
+		tenantID, sourceEventID).Scan(&metadata)
+	if err != nil {
+		return nil, nil
 	}
 	var i invoice.Invoice
 	_ = json.Unmarshal(metadata, &i)

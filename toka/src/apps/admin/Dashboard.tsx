@@ -21,12 +21,14 @@ import { motion, AnimatePresence } from "motion/react";
 import { useAuth } from "../../shared/context/AuthContext";
 import { useFocusMode } from "../../shared/context/FocusModeContext";
 import { usePermissionsContext } from "../../shared/context/PermissionsContext";
-import { useEffect, useState } from "react";
+import { useEffect, useState, useRef } from "react";
 import { resolvePropertyDisplay } from "../../shared/data";
 import { useLeadsContext } from "../../shared/context/LeadsContext";
 import { usePropertiesContext } from "../../shared/context/PropertiesContext";
 import { useCalendarContext } from "../../shared/context/CalendarContext";
 import { useEsteiraDeals } from "../../shared/hooks/useEsteiraDeals";
+import { useTheme } from "../../shared/context/ThemeContext";
+import { CompanyLogo } from "../../shared/components/CompanyLogo";
 import { leadService } from "../../shared/services/lead.service";
 import { dealService } from "../../shared/services/deal.service";
 import { brokerService } from "../../shared/services/broker.service";
@@ -44,6 +46,7 @@ export function Dashboard() {
   const { appointments } = useCalendarContext();
   const { properties } = usePropertiesContext();
   const { user, companies, isLoading } = useAuth();
+  const { theme } = useTheme();
   const { focusMode } = useFocusMode();
   const { can } = usePermissionsContext();
 
@@ -51,9 +54,19 @@ export function Dashboard() {
   const [dealStats, setDealStats] = useState({ monthly_sales: 0 });
   const [commissionValue, setCommissionValue] = useState(0);
 
+  const redirectAttempted = useRef(false);
+
   useEffect(() => {
     if (!isLoading && user && (!companies || companies.length === 0)) {
-      navigate("/onboarding");
+      // Avoid immediate redirect on first paint — the auth context may still
+      // be settling after company creation or token refresh. A brief delay
+      // prevents aborting lazy chunks and API requests already in-flight.
+      if (redirectAttempted.current) return;
+      redirectAttempted.current = true;
+      const timer = setTimeout(() => {
+        navigate("/onboarding");
+      }, 800);
+      return () => clearTimeout(timer);
     }
   }, [user, companies, isLoading, navigate]);
 
@@ -186,7 +199,7 @@ export function Dashboard() {
           <div>
             <h1 className="text-2xl font-bold text-foreground tracking-tight">Olá, {user?.firstname || "Corretor"}</h1>
             <div className="flex items-center gap-2 mt-1">
-              <img src="/icon.png" alt="Logo" className="w-4 h-4 object-contain opacity-80" />
+              <CompanyLogo logoUrl={theme?.logoUrl} className="w-4 h-4 object-contain opacity-80" />
               <p className="text-sm font-medium text-foreground ">{companyName}</p>
               <span className="text-muted-foreground/60">|</span>
               <p className="text-sm text-muted-foreground">{today}</p>

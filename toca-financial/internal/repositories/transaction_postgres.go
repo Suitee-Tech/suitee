@@ -30,7 +30,7 @@ func (r *transactionPostgresRepository) Create(ctx context.Context, t *transacti
 		          WHERE deleted_at IS NULL AND (metadata->>'source_event_id') IS NOT NULL
 		          DO NOTHING
 		          RETURNING created_at`
-		row := r.db.QueryRowContext(ctx, query, t.ID, t.TenantID, string(metadata))
+		row := r.db.QueryRow(ctx, query, t.ID, t.TenantID, string(metadata))
 		if err := row.Scan(&t.CreatedAt); err != nil {
 			if errors.Is(err, sql.ErrNoRows) {
 				return transaction.ErrTransactionAlreadyExists
@@ -40,12 +40,12 @@ func (r *transactionPostgresRepository) Create(ctx context.Context, t *transacti
 		return nil
 	}
 	query := `INSERT INTO financial.transactions (id, tenant_id, metadata) VALUES ($1, $2, $3) RETURNING created_at`
-	return r.db.QueryRowContext(ctx, query, t.ID, t.TenantID, string(metadata)).Scan(&t.CreatedAt)
+	return r.db.QueryRow(ctx, query, t.ID, t.TenantID, string(metadata)).Scan(&t.CreatedAt)
 }
 
 func (r *transactionPostgresRepository) GetByID(ctx context.Context, id string) (*transaction.Transaction, error) {
 	var metadata []byte
-	err := r.db.QueryRowContext(ctx, "SELECT metadata FROM financial.transactions WHERE id = $1 AND deleted_at IS NULL", id).Scan(&metadata)
+	err := r.db.QueryRow(ctx, "SELECT metadata FROM financial.transactions WHERE id = $1 AND deleted_at IS NULL", id).Scan(&metadata)
 	if err != nil {
 		return nil, fmt.Errorf("transaction not found: %w", err)
 	}
@@ -59,7 +59,7 @@ func (r *transactionPostgresRepository) GetBySourceEventID(ctx context.Context, 
 		return nil, nil
 	}
 	var metadata []byte
-	err := r.db.QueryRowContext(
+	err := r.db.QueryRow(
 		ctx,
 		"SELECT metadata FROM financial.transactions WHERE tenant_id = $1 AND (metadata->>'source_event_id') = $2 AND deleted_at IS NULL LIMIT 1",
 		tenantID,
@@ -79,12 +79,12 @@ func (r *transactionPostgresRepository) GetBySourceEventID(ctx context.Context, 
 func (r *transactionPostgresRepository) Update(ctx context.Context, t *transaction.Transaction) error {
 	t.UpdatedAt = time.Now()
 	metadata, _ := json.Marshal(t)
-	_, err := r.db.ExecContext(ctx, "UPDATE financial.transactions SET metadata = $1, updated_at = NOW() WHERE id = $2 AND tenant_id = $3 AND deleted_at IS NULL", string(metadata), t.ID, t.TenantID)
+	_, err := r.db.Exec(ctx, "UPDATE financial.transactions SET metadata = $1, updated_at = NOW() WHERE id = $2 AND tenant_id = $3 AND deleted_at IS NULL", string(metadata), t.ID, t.TenantID)
 	return err
 }
 
 func (r *transactionPostgresRepository) Delete(ctx context.Context, id, tenantID string) error {
-	_, err := r.db.ExecContext(ctx, "UPDATE financial.transactions SET deleted_at = NOW() WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL", id, tenantID)
+	_, err := r.db.Exec(ctx, "UPDATE financial.transactions SET deleted_at = NOW() WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL", id, tenantID)
 	return err
 }
 
@@ -108,13 +108,13 @@ func (r *transactionPostgresRepository) List(ctx context.Context, tenantID strin
 	whereSQL := "WHERE " + strings.Join(where, " AND ")
 
 	var total int64
-	if err := r.db.QueryRowContext(ctx, "SELECT COUNT(1) FROM financial.transactions "+whereSQL, args...).Scan(&total); err != nil {
+	if err := r.db.QueryRow(ctx, "SELECT COUNT(1) FROM financial.transactions "+whereSQL, args...).Scan(&total); err != nil {
 		return nil, 0, err
 	}
 
 	args = append(args, limit, offset)
 	query := fmt.Sprintf("SELECT metadata FROM financial.transactions %s ORDER BY created_at DESC LIMIT $%d OFFSET $%d", whereSQL, argN, argN+1)
-	rows, err := r.db.QueryContext(ctx, query, args...)
+	rows, err := r.db.Query(ctx, query, args...)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -202,13 +202,13 @@ func (r *transactionPostgresRepository) Search(ctx context.Context, tenantID str
 
 	whereSQL := "WHERE " + strings.Join(where, " AND ")
 	var total int64
-	if err := r.db.QueryRowContext(ctx, "SELECT COUNT(1) FROM financial.transactions "+whereSQL, args...).Scan(&total); err != nil {
+	if err := r.db.QueryRow(ctx, "SELECT COUNT(1) FROM financial.transactions "+whereSQL, args...).Scan(&total); err != nil {
 		return nil, 0, err
 	}
 
 	args = append(args, limit, offset)
 	query := fmt.Sprintf("SELECT metadata FROM financial.transactions %s ORDER BY created_at DESC LIMIT $%d OFFSET $%d", whereSQL, argN, argN+1)
-	rows, err := r.db.QueryContext(ctx, query, args...)
+	rows, err := r.db.Query(ctx, query, args...)
 	if err != nil {
 		return nil, 0, err
 	}

@@ -32,9 +32,28 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+export function isAbortedError(e: { code?: string; name?: string; message?: string }): boolean {
+  return (
+    e?.code === "ERR_CANCELED" ||
+    e?.code === "ECONNABORTED" ||
+    e?.code === "ERR_NETWORK" ||
+    e?.code === "ERR_ABORTED" ||
+    e?.name === "CanceledError" ||
+    e?.name === "AbortError" ||
+    e?.message === "canceled"
+  );
+}
+
 function defaultShouldRetry(err: unknown): boolean {
-  const e = err as { response?: { status?: number }; code?: string };
-  if (!e?.response) return true;
+  const e = err as { response?: { status?: number }; code?: string; name?: string; message?: string };
+
+  // Aborted / canceled requests (browser navigation, tab close) are not
+  // transient — the request is dead and retrying just wastes time.
+  if (!e?.response) {
+    if (isAbortedError(e)) return false;
+    return true;
+  }
+
   const status = e.response.status;
   // 503/504 mean the backend is already overloaded or timing out — retrying
   // immediately just piles more load on a struggling service during an

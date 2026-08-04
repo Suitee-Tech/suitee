@@ -9,7 +9,15 @@ export interface VariableDetectionState {
   isScanning: boolean;
 }
 
-export function useVariableDetection(editorRef: React.RefObject<SuperDocRef | null>) {
+export interface UseVariableDetectionOptions {
+  /** Callback para extrair texto do editor via DOM (fallback v2 quando getHTML falha) */
+  getDomText?: () => string;
+}
+
+export function useVariableDetection(
+  editorRef: React.RefObject<SuperDocRef | null>,
+  options?: UseVariableDetectionOptions,
+) {
   const [state, setState] = useState<VariableDetectionState>({
     allFoundKeys: [],
     identifiedVars: [],
@@ -18,13 +26,25 @@ export function useVariableDetection(editorRef: React.RefObject<SuperDocRef | nu
   });
 
   const lastHashRef = useRef("");
+  const optionsRef = useRef(options);
+  optionsRef.current = options;
 
   const scan = useCallback(() => {
     const superdoc = editorRef.current?.getInstance();
     if (!superdoc) return;
 
-    const htmls = superdoc.getHTML();
-    const textContent = htmls.join(" ");
+    let textContent = "";
+    try {
+      const htmls = superdoc.getHTML();
+      textContent = htmls.join(" ");
+    } catch {
+      // v2 fallback: extrai texto do DOM do editor
+      const getDomText = optionsRef.current?.getDomText;
+      if (getDomText) {
+        textContent = getDomText();
+      }
+      if (!textContent) return;
+    }
 
     const hash = textContent.length + ":" + textContent.slice(0, 200);
     if (hash === lastHashRef.current) return;

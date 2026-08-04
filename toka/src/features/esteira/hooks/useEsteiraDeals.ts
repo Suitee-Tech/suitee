@@ -39,6 +39,8 @@ const mapDealToEsteiraDeal = (deal: any, properties: Property[], leads: Lead[]):
     propertyId: property?.id,
     type: deal.type === "SALE" ? "Venda" : "Locação",
     value: deal.value,
+    commission: deal.commission,
+    brokerParticipations: deal.broker_participations,
     stage: dealStatusReverseMap[deal.status] || "Em Negociação",
     date: new Date(deal.updated_at).toLocaleDateString("pt-BR"),
     created_at: deal.created_at,

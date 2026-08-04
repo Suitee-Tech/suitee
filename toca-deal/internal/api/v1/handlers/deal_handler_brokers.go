@@ -132,7 +132,7 @@ func (h *DealHandler) SetBrokerParticipations(c *gin.Context) {
 		})
 	}
 
-	d, err := h.service.SetBrokerParticipations(c.Request.Context(), tenantID, id, scopeBrokerID, actorID, actorEmail, domainBPs)
+	d, err := h.service.SetBrokerParticipations(c.Request.Context(), tenantID, id, scopeBrokerID, actorID, actorEmail, nil, domainBPs)
 	if err != nil {
 		switch {
 		case errors.Is(err, service.ErrInvalidSplitSum):
