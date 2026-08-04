@@ -1327,7 +1327,7 @@ function NewLeadPanel({
                         <span className="truncate">{selectedBroker.name}</span>
                       </div>
                     ) : (
-                      "Distribuir automaticamente (Roleta)"
+                      <span className="truncate">Distribuir automaticamente (Roleta)</span>
                     )}
                     <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
                   </Button>

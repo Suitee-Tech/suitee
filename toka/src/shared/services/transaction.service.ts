@@ -29,23 +29,25 @@ export interface TransactionDTO {
 }
 
 export interface CreateTransactionDTO {
- contract_id: string;
- type: TransactionType;
- description: string;
- value: number;
- date: string;
- status?: TransactionStatus;
- due_date?: string;
- payment_date?: string;
- payment_method?: string;
- category?: string;
- payer_name?: string;
- payer_kind?: PayerKind | string;
- month?: string;
- gross_value?: number;
- admin_fee?: number;
- maintenance_deductions?: number;
- utility_deductions?: number;
+  contract_id: string;
+  type: TransactionType;
+  description: string;
+  value: number;
+  date: string;
+  status?: TransactionStatus;
+  due_date?: string;
+  payment_date?: string;
+  payment_method?: string;
+  category?: string;
+  payer_name?: string;
+  payer_kind?: PayerKind | string;
+  month?: string;
+  gross_value?: number;
+  admin_fee?: number;
+  maintenance_deductions?: number;
+  utility_deductions?: number;
+  /** ID único para idempotência e rastreabilidade */
+  source_event_id?: string;
 }
 
 export interface UpdateTransactionDTO {

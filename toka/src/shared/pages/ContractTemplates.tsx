@@ -8,9 +8,8 @@ import { Button } from "../ui/button";
 import { toast } from "sonner";
 import { BlankDOCX, getFileObject } from "superdoc";
 import PizZip from "pizzip";
-import type { Plugin as PluginType } from "prosemirror-state";
-import type { Decoration as DecorationType, DecorationSet as DecorationSetType } from "prosemirror-view";
 import { useVariableDetection } from "../hooks/useVariableDetection";
+import { useDomVariableHighlight } from "../hooks/useDomVariableHighlight";
 import { VariableSidebar } from "../components/contract-editor/VariableSidebar";
 import { VariableMappingDialog } from "../components/contract-editor/VariableMappingDialog";
 import { TextToVariablePopover } from "../components/contract-editor/TextToVariablePopover";
@@ -86,99 +85,6 @@ const injectVariableStyles = () => {
   document.head.appendChild(style);
 };
 
-const createVariableHighlightPlugin = (): PluginType => {
-  injectVariableStyles();
-
-  // eslint-disable-next-line @typescript-eslint/no-var-requires
-  const { Plugin, PluginKey } = require("prosemirror-state");
-  // eslint-disable-next-line @typescript-eslint/no-var-requires
-  const { Decoration, DecorationSet } = require("prosemirror-view");
-
-  const highlightKey = new PluginKey("variableHighlight");
-
-  return new Plugin({
-    key: highlightKey,
-    state: {
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      init(_: any, instance: any) {
-        return decorateVariables(instance.doc, Decoration, DecorationSet);
-      },
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      apply(tr: any, old: any) {
-        if (tr.docChanged) {
-          return decorateVariables(tr.doc, Decoration, DecorationSet);
-        }
-        return old.map(tr.mapping, tr.doc);
-      },
-    },
-    props: {
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      decorations(this: any, state: any) {
-        return this.getState(state);
-      },
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      handleClick(view: any, pos: number, event: any) {
-        const decos = highlightKey.getState(view.state);
-        const found = decos.find(pos, pos);
-
-        if (found && found.length > 0) {
-          const start = found[0].from;
-          const end = found[0].to;
-          const text = view.state.doc.textBetween(start, end);
-
-          if (/^\{\{[#\/^]?[a-zA-Z0-9_.]+\}\}$/.test(text.trim())) {
-            const rawKey = text.trim().replace(/[{}]/g, "");
-            const key = rawKey.replace(/^[#\/^]\s*/, "");
-
-            try {
-              // eslint-disable-next-line @typescript-eslint/no-var-requires
-              const { TextSelection } = require("prosemirror-state");
-              view.dispatch(
-                view.state.tr.setSelection(
-                  TextSelection.create(view.state.doc, start, end),
-                ),
-              );
-              // eslint-disable-next-line no-empty
-            } catch (e) {}
-
-            window.dispatchEvent(
-              new CustomEvent("variable-clicked", { detail: { key, pos } }),
-            );
-            return true;
-          }
-        }
-        return false;
-      },
-    },
-  });
-};
-
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-function decorateVariables(doc: any, Decoration: any, DecorationSet: any) {
-  const decorations: DecorationType[] = [];
-  const regex = /\{\{([#\/^]?[a-zA-Z0-9_.]+)\}\}/g;
-
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  doc.descendants((node: any, pos: number) => {
-    if (node.isText) {
-      let match;
-      const text = node.text || "";
-      while ((match = regex.exec(text)) !== null) {
-        const start = pos + match.index;
-        const end = start + match[0].length;
-        decorations.push(
-          Decoration.inline(start, end, {
-            class: "variable-highlight",
-            nodeName: "span",
-          }),
-        );
-      }
-    }
-  });
-
-  return DecorationSet.create(doc, decorations);
-}
-
 export function ContractTemplates() {
   const [templates, setTemplates] = useState<ContractTemplate[]>([]);
   const [loading, setLoading] = useState(true);
@@ -200,9 +106,13 @@ export function ContractTemplates() {
   const [isDraggingOverEditor, setIsDraggingOverEditor] = useState(false);
 
   const editorRef = useRef<SuperDocRef>(null);
-  const pmEditorRef = useRef<any>(null);
   const editorCanvasRef = useRef<HTMLDivElement>(null);
-  const detection = useVariableDetection(editorRef);
+  const detection = useVariableDetection(editorRef, {
+    getDomText: () => editorCanvasRef.current?.textContent || "",
+  });
+
+  // Highlight DOM de variáveis e click delegation (v2 native fallback)
+  useDomVariableHighlight(editorCanvasRef, !!templateFile);
 
   useEffect(() => {
     const canvas = editorCanvasRef.current;
@@ -214,48 +124,6 @@ export function ContractTemplates() {
       if (!e.dataTransfer?.types.includes("text/plain")) return;
       e.preventDefault();
       e.dataTransfer.dropEffect = "copy";
-
-      const superdoc = editorRef.current?.getInstance();
-      const editor = superdoc?.activeEditor || pmEditorRef.current;
-      if (editor && editor.view) {
-        try {
-          let posInfo;
-          if (
-            editor.presentationEditor &&
-            typeof editor.presentationEditor.posAtCoords === "function"
-          ) {
-            posInfo = editor.presentationEditor.posAtCoords({
-              clientX: e.clientX,
-              clientY: e.clientY,
-            });
-          } else {
-            posInfo = editor.view.posAtCoords({ left: e.clientX, top: e.clientY });
-          }
-
-          if (posInfo && posInfo.pos != null) {
-            try {
-              const { TextSelection } = require("prosemirror-state");
-              editor.view.dispatch(
-                editor.view.state.tr.setSelection(
-                  TextSelection.create(editor.view.state.doc, posInfo.pos),
-                ),
-              );
-            } catch (err) {
-              editor.view.dispatch(
-                editor.view.state.tr.setSelection(
-                  // @ts-ignore
-                  editor.view.state.selection.constructor.create(
-                    editor.view.state.doc,
-                    posInfo.pos,
-                  ),
-                ),
-              );
-            }
-          }
-        } catch (err) {
-          console.error("Failed to set cursor position", err);
-        }
-      }
     };
 
     const onDragEnter = (e: DragEvent) => {
@@ -281,55 +149,46 @@ export function ContractTemplates() {
 
       e.preventDefault();
 
-      const superdoc = editorRef.current?.getInstance();
-      const editor = superdoc?.activeEditor || pmEditorRef.current;
-
-      if (editor && editor.view) {
-        try {
-          let posInfo;
-          if (
-            editor.presentationEditor &&
-            typeof editor.presentationEditor.posAtCoords === "function"
-          ) {
-            posInfo = editor.presentationEditor.posAtCoords({
-              clientX: e.clientX,
-              clientY: e.clientY,
-            });
-          } else {
-            posInfo = editor.view.posAtCoords({ left: e.clientX, top: e.clientY });
-          }
-
-          if (posInfo && posInfo.pos != null) {
-            editor.view.dispatch(
-              editor.view.state.tr.insert(
-                posInfo.pos,
-                editor.view.state.schema.text(text),
-              ),
-            );
-          } else {
-            editor.view.dispatch(editor.view.state.tr.insertText(text));
-          }
-
-          editor.focus();
-        } catch (err) {
-          console.error("Failed to insert text", err);
-        }
-        setTimeout(() => detection.triggerScan(), 500);
-        toast.success(`Variável ${text} inserida no documento`);
-      } else {
-        const editableEl = canvas.querySelector(
-          '[contenteditable="true"]',
-        ) as HTMLElement | null;
-        if (editableEl) {
-          editableEl.focus();
-          document.execCommand("insertText", false, text);
-          setTimeout(() => detection.triggerScan(), 500);
-          toast.success(`Variável ${text} inserida no documento`);
-        } else {
-          navigator.clipboard.writeText(text);
-          toast.info(`Variável ${text} copiada — cole no documento com Ctrl+V`);
-        }
+      // Simula clique na posição exata do drop para o SuperDoc posicionar o cursor
+      const clickTarget = document.elementFromPoint(e.clientX, e.clientY);
+      if (clickTarget) {
+        const clickEvent = new MouseEvent("click", {
+          clientX: e.clientX,
+          clientY: e.clientY,
+          bubbles: true,
+          cancelable: true,
+          view: window,
+        });
+        clickTarget.dispatchEvent(clickEvent);
       }
+
+      // Delay para o SuperDoc processar o clique e posicionar o cursor
+      setTimeout(async () => {
+        try {
+          const superdoc = editorRef.current?.getInstance();
+          const editor = superdoc?.activeEditor;
+
+          // v2: usa Document API para inserir na posição do cursor
+          if (editor?.doc?.selection?.current && editor?.doc?.replace) {
+            const sel = await editor.doc.selection.current({ includeText: false });
+            // selection.current() retorna SelectionInfo.target (TextTarget)
+            // e SelectionInfo.selectionTarget (SelectionTarget para write APIs)
+            const writeTarget = (sel as any)?.selectionTarget ?? (sel as any)?.target;
+            if (writeTarget) {
+              await editor.doc.replace({ target: writeTarget, text });
+              setTimeout(() => detection.triggerScan(), 500);
+              toast.success(`Variável ${text} inserida no documento`);
+              return;
+            }
+          }
+        } catch (err) {
+          console.error("Erro ao inserir via Document API", err);
+        }
+
+        // Fallback: copia para clipboard
+        navigator.clipboard.writeText(text);
+        toast.info(`Variável ${text} copiada — cole no documento com Ctrl+V`);
+      }, 80);
     };
 
     const onDragEnd = () => {
@@ -360,7 +219,7 @@ export function ContractTemplates() {
   useEffect(() => {
     const handleVariableClicked = (e: Event) => {
       const customEvent = e as CustomEvent<{ key: string; pos: number }>;
-      const { key, pos } = customEvent.detail;
+      const { key } = customEvent.detail;
 
       const isIdentified = detection.identifiedVars.some((v) => v.key === key);
       setMappingTarget({
@@ -479,28 +338,13 @@ export function ContractTemplates() {
   }, []);
 
   const handleReplaceVariable = useCallback(
-    async (oldKey: string, newKey: string, isSingleReplace?: boolean) => {
+    async (oldKey: string, newKey: string, _isSingleReplace?: boolean) => {
       if (oldKey === newKey) return;
 
       const superdoc = editorRef.current?.getInstance();
-      const editor = superdoc?.activeEditor || pmEditorRef.current;
-      if (!superdoc || !editor || !editor.view) return;
+      if (!superdoc) return;
 
       try {
-        if (isSingleReplace) {
-          const { state, dispatch } = editor.view;
-          const { from, to } = state.selection;
-
-          const textInSelection = state.doc.textBetween(from, to);
-
-          if (textInSelection.includes(`{{${oldKey}}}`)) {
-            dispatch(state.tr.replaceWith(from, to, state.schema.text(`{{${newKey}}}`)));
-            toast.success(`Variável atualizada para {{${newKey}}}`);
-            setTimeout(() => detection.triggerScan(), 500);
-            return;
-          }
-        }
-
         const blobs = await superdoc.exportEditorsToDOCX();
         if (!blobs || blobs.length === 0) return;
 
@@ -567,13 +411,44 @@ export function ContractTemplates() {
           "word/footer3.xml",
         ];
 
+        // XML-escape do texto selecionado para corresponder ao conteúdo DOCX
+        const xmlEscaped = selectedText
+          .replace(/&/g, "&amp;")
+          .replace(/</g, "&lt;")
+          .replace(/>/g, "&gt;")
+          .replace(/"/g, "&quot;")
+          .replace(/'/g, "&apos;");
+
+        // Regex para capturar <w:t> que contém o texto (com ou sem xml:space)
+        const escapeRegex = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+        const textInWTRegex = new RegExp(
+          `(<w:t[^>]*>)(${escapeRegex(selectedText)}|${escapeRegex(xmlEscaped)})(</w:t>)`,
+          "g",
+        );
+
         let replaced = false;
         for (const partName of xmlParts) {
           const part = zip.file(partName);
           if (part) {
             let content = part.asText();
-            if (content.includes(selectedText)) {
+
+            // Tenta regex primeiro (captura texto dentro de <w:t>)
+            if (textInWTRegex.test(content)) {
+              textInWTRegex.lastIndex = 0;
+              content = content.replace(
+                textInWTRegex,
+                `$1{{${variableKey}}}$3`,
+              );
+              zip.file(partName, content);
+              replaced = true;
+            } else if (content.includes(selectedText)) {
+              // Fallback: texto puro no XML
               content = content.replace(selectedText, `{{${variableKey}}}`);
+              zip.file(partName, content);
+              replaced = true;
+            } else if (content.includes(xmlEscaped)) {
+              // Fallback: texto escapado no XML
+              content = content.replace(xmlEscaped, `{{${variableKey}}}`);
               zip.file(partName, content);
               replaced = true;
             }
@@ -711,7 +586,7 @@ export function ContractTemplates() {
             </div>
             <div className="flex flex-wrap items-center gap-2 shrink-0 w-full md:w-auto justify-between md:justify-end border-t md:border-0 border-border pt-3 md:pt-0">
               <div className="flex items-center gap-2">
-                <TextToVariablePopover onCreateVariable={handleCreateVariableFromText} />
+                <TextToVariablePopover onCreateVariable={handleCreateVariableFromText} editorRef={editorRef} />
                 <div className="h-5 w-px bg-muted hidden sm:block" />
                 <div className="flex items-center">
                   <input
@@ -781,13 +656,8 @@ export function ContractTemplates() {
                     user={EDITOR_USER}
                     isInternal={true}
                     hideToolbar={false}
-                    onEditorCreate={(e) => {
-                      pmEditorRef.current = e.editor;
-                      try {
-                        e.editor.registerPlugin(createVariableHighlightPlugin());
-                      } catch (err) {
-                        console.error("Plugin register error", err);
-                      }
+                    onEditorCreate={() => {
+                      injectVariableStyles();
                     }}
                   />
                 </div>

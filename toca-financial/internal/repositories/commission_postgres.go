@@ -32,7 +32,7 @@ func (r *commissionPostgresRepository) Create(ctx context.Context, c *commission
 		          WHERE deleted_at IS NULL AND (metadata->>'source_event_id') IS NOT NULL
 		          DO NOTHING
 		          RETURNING created_at`
-		row := r.db.QueryRowContext(ctx, query, c.ID, c.TenantID, string(metadata))
+		row := r.db.QueryRow(ctx, query, c.ID, c.TenantID, string(metadata))
 		if err := row.Scan(&c.CreatedAt); err != nil {
 			if errors.Is(err, sql.ErrNoRows) {
 				return commission.ErrCommissionAlreadyExists
@@ -42,12 +42,12 @@ func (r *commissionPostgresRepository) Create(ctx context.Context, c *commission
 		return nil
 	}
 	query := `INSERT INTO financial.commissions (id, tenant_id, metadata) VALUES ($1, $2, $3) RETURNING created_at`
-	return r.db.QueryRowContext(ctx, query, c.ID, c.TenantID, string(metadata)).Scan(&c.CreatedAt)
+	return r.db.QueryRow(ctx, query, c.ID, c.TenantID, string(metadata)).Scan(&c.CreatedAt)
 }
 
 func (r *commissionPostgresRepository) GetByID(ctx context.Context, tenantID, id string) (*commission.Commission, error) {
 	var metadata []byte
-	err := r.db.QueryRowContext(ctx, "SELECT metadata FROM financial.commissions WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL", id, tenantID).Scan(&metadata)
+	err := r.db.QueryRow(ctx, "SELECT metadata FROM financial.commissions WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL", id, tenantID).Scan(&metadata)
 	if err != nil {
 		return nil, fmt.Errorf("commission not found: %w", err)
 	}
@@ -61,7 +61,7 @@ func (r *commissionPostgresRepository) GetBySourceEventID(ctx context.Context, t
 		return nil, nil
 	}
 	var metadata []byte
-	err := r.db.QueryRowContext(
+	err := r.db.QueryRow(
 		ctx,
 		"SELECT metadata FROM financial.commissions WHERE tenant_id = $1 AND (metadata->>'source_event_id') = $2 AND deleted_at IS NULL LIMIT 1",
 		tenantID,
@@ -81,7 +81,7 @@ func (r *commissionPostgresRepository) GetBySourceEventID(ctx context.Context, t
 func (r *commissionPostgresRepository) Update(ctx context.Context, c *commission.Commission) error {
 	c.UpdatedAt = time.Now()
 	metadata, _ := json.Marshal(c)
-	_, err := r.db.ExecContext(ctx, "UPDATE financial.commissions SET metadata = $1, updated_at = NOW() WHERE id = $2 AND tenant_id = $3 AND deleted_at IS NULL", string(metadata), c.ID, c.TenantID)
+	_, err := r.db.Exec(ctx, "UPDATE financial.commissions SET metadata = $1, updated_at = NOW() WHERE id = $2 AND tenant_id = $3 AND deleted_at IS NULL", string(metadata), c.ID, c.TenantID)
 	return err
 }
 
@@ -94,7 +94,7 @@ func (r *commissionPostgresRepository) List(ctx context.Context, tenantID string
 	}
 
 	var total int64
-	if err := r.db.QueryRowContext(ctx, `
+	if err := r.db.QueryRow(ctx, `
 		SELECT COUNT(1)
 		FROM financial.commissions
 		WHERE tenant_id = $1 AND deleted_at IS NULL
@@ -102,7 +102,7 @@ func (r *commissionPostgresRepository) List(ctx context.Context, tenantID string
 		return nil, 0, err
 	}
 
-	rows, err := r.db.QueryContext(ctx, `
+	rows, err := r.db.Query(ctx, `
 		SELECT metadata
 		FROM financial.commissions
 		WHERE tenant_id = $1 AND deleted_at IS NULL
@@ -133,12 +133,12 @@ func (r *commissionPostgresRepository) List(ctx context.Context, tenantID string
 }
 
 func (r *commissionPostgresRepository) UpdateStatus(ctx context.Context, tenantID, id string, status commission.Status) error {
-	_, err := r.db.ExecContext(ctx, "UPDATE financial.commissions SET metadata = jsonb_set(metadata, '{status}', to_jsonb($1::text)) WHERE id = $2 AND tenant_id = $3", status, id, tenantID)
+	_, err := r.db.Exec(ctx, "UPDATE financial.commissions SET metadata = jsonb_set(metadata, '{status}', to_jsonb($1::text)) WHERE id = $2 AND tenant_id = $3", status, id, tenantID)
 	return err
 }
 
 func (r *commissionPostgresRepository) UpdateStatusByDealID(ctx context.Context, tenantID, dealID string, status commission.Status) error {
-	_, err := r.db.ExecContext(ctx, "UPDATE financial.commissions SET metadata = jsonb_set(metadata, '{status}', to_jsonb($1::text)) WHERE metadata->>'deal_id' = $2 AND tenant_id = $3", status, dealID, tenantID)
+	_, err := r.db.Exec(ctx, "UPDATE financial.commissions SET metadata = jsonb_set(metadata, '{status}', to_jsonb($1::text)) WHERE metadata->>'deal_id' = $2 AND tenant_id = $3", status, dealID, tenantID)
 	return err
 }
 
@@ -146,7 +146,7 @@ func (r *commissionPostgresRepository) UpdateStatusByDealID(ctx context.Context,
 // soft-deletadas) atadas ao deal. Usado por (a) GET /commissions/by-deal/:id
 // e (b) o royalty net-base lookup em event_handler.royaltyBaseAmount.
 func (r *commissionPostgresRepository) ListByDealID(ctx context.Context, tenantID, dealID string) ([]*commission.Commission, error) {
-	rows, err := r.db.QueryContext(ctx, `
+	rows, err := r.db.Query(ctx, `
 		SELECT metadata
 		FROM financial.commissions
 		WHERE tenant_id = $1
@@ -184,14 +184,14 @@ func (r *commissionPostgresRepository) ListByBrokerID(ctx context.Context, tenan
 		offset = 0
 	}
 	var total int64
-	if err := r.db.QueryRowContext(ctx, `
+	if err := r.db.QueryRow(ctx, `
 		SELECT COUNT(1)
 		FROM financial.commissions
 		WHERE tenant_id = $1 AND metadata->>'broker_id' = $2 AND deleted_at IS NULL
 	`, tenantID, brokerID).Scan(&total); err != nil {
 		return nil, 0, err
 	}
-	rows, err := r.db.QueryContext(ctx, `
+	rows, err := r.db.Query(ctx, `
 		SELECT metadata
 		FROM financial.commissions
 		WHERE tenant_id = $1 AND metadata->>'broker_id' = $2 AND deleted_at IS NULL
@@ -215,4 +215,11 @@ func (r *commissionPostgresRepository) ListByBrokerID(ctx context.Context, tenan
 		out = append(out, &c)
 	}
 	return out, total, rows.Err()
+}
+
+func (r *commissionPostgresRepository) Delete(ctx context.Context, id, tenantID string) error {
+	_, err := r.db.Exec(ctx,
+		"UPDATE financial.commissions SET deleted_at = NOW() WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL",
+		id, tenantID)
+	return err
 }

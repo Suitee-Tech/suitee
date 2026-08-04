@@ -1,4 +1,4 @@
-import { Building2, Paintbrush, ShieldCheck, Bell, Link2, Type, Settings2 } from "lucide-react";
+import { Building2, Paintbrush, ShieldCheck, Bell, Link2, Type, Settings2, DollarSign } from "lucide-react";
 import type { NotificationChannel, WebhookEndpoint } from "../../services/settings.service";
 
 export type SettingsTab =
@@ -8,6 +8,7 @@ export type SettingsTab =
   | "permissions"
   | "notifications"
   | "integrations"
+  | "commission"
   | "general";
 
 export interface Integration {
@@ -41,6 +42,7 @@ export const TABS: { id: SettingsTab; label: string; icon: any; badge?: string; 
   { id: "permissions", label: "Permissoes & Acessos", icon: ShieldCheck, permission: "settings:manage_permissions" },
   { id: "notifications", label: "Notificacoes", icon: Bell, permission: "settings:manage_notifications" },
   { id: "integrations", label: "Integracoes & APIs", icon: Link2, permission: "settings:manage_integrations" },
+  { id: "commission", label: "Comissoes", icon: DollarSign, permission: "settings:manage_commission" },
   { id: "general", label: "Geral & Sistema", icon: Settings2, permission: "settings:manage_general" },
 ];
 

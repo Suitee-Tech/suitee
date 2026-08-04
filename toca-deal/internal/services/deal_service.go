@@ -72,6 +72,14 @@ var (
 	ErrSpouseMissing       = errors.New("spouse required before advancing")
 	ErrApprovalRequired    = errors.New("deal value exceeds approval threshold — requires deals:approve permission")
 
+	// ErrChecklistNotApproved is returned when the tenant requires checklist
+	// approval before moving to CONTRACT and required items are not APPROVED.
+	ErrChecklistNotApproved = errors.New("required checklist items must be approved before moving to CONTRACT (tenant gate enabled)")
+
+	// ErrSignersNotComplete is returned when attempting to CONVERT a deal
+	// that still has unsigned required signers.
+	ErrSignersNotComplete = errors.New("all required signers must sign before completing")
+
 	// ErrCrossTenantResourceDenied is returned by Create/CreateWithParties
 	// when a deal references a property or lead owned by ANOTHER tenant and
 	// the co-brokering pre-conditions are not met: no active partnership, the
@@ -521,22 +529,7 @@ func (s *DealService) Create(
 
 	// Publish DealCreated event
 	if s.eventBus != nil {
-		customerAccountID := ""
-		for _, signer := range d.Signers {
-			if signer.AccountID != "" {
-				customerAccountID = signer.AccountID
-				break
-			}
-		}
-		evt := DealCreatedEvent{
-			DealID:            d.ID,
-			TenantID:          d.TenantID,
-			PropertyID:        d.PropertyID,
-			Status:            d.Status,
-			CustomerAccountID: customerAccountID,
-			BrokerID:          d.BrokerID,
-			Timestamp:         time.Now(),
-		}
+		evt := NewDealCreatedEvent(d)
 		if err := s.eventBus.PublishReliable(ctx, evt); err != nil {
 			log.Printf("WARN: failed to enqueue deal.created event for deal=%s: %v", d.ID, err)
 		}
@@ -802,22 +795,7 @@ func (s *DealService) CreateWithParties(
 	}
 
 	if s.eventBus != nil {
-		customerAccountID := ""
-		for _, signer := range d.Signers {
-			if signer.AccountID != "" {
-				customerAccountID = signer.AccountID
-				break
-			}
-		}
-		evt := DealCreatedEvent{
-			DealID:            d.ID,
-			TenantID:          d.TenantID,
-			PropertyID:        d.PropertyID,
-			Status:            d.Status,
-			CustomerAccountID: customerAccountID,
-			BrokerID:          d.BrokerID,
-			Timestamp:         time.Now(),
-		}
+		evt := NewDealCreatedEvent(d)
 		if err := s.eventBus.PublishReliable(ctx, evt); err != nil {
 			log.Printf("WARN: failed to enqueue deal.created event for deal=%s: %v", d.ID, err)
 		}

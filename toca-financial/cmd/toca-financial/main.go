@@ -115,7 +115,8 @@ func main() {
 	transferService := service.NewTransferService(transferRepo)
 
 	txRepo := repository.NewTransactionPostgresRepository(pgDB)
-	txService := service.NewTransactionService(txRepo)
+	txService := service.NewTransactionService(txRepo).
+		WithCommissionCleanup(commRepo)
 
 	// Cross-company partnership financials — crossRepo reads core.properties
 	// and core.partnerships cross-schema; partnerRoyaltyService persists
@@ -144,6 +145,10 @@ func main() {
 	// FASE D — Hook que cria o OwnerTransfer mensal ao pagar uma
 	// charge. Sem ele, repasse continua manual via Finance modal.
 	chargeService.SetTransferHook(service.NewTransferChargeHook(transferService, tenantSettingsService))
+
+	// Sincroniza Transaction → PAID quando uma Charge é paga (manual
+	// ou via gateway via invoice.paid → InvoicePaidEventHandler).
+	chargeService.SetTxService(txService)
 
 	// RabbitMQ & Events
 	var eventBus events.EventBus

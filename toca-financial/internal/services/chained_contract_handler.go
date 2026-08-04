@@ -3,7 +3,10 @@ package services
 import (
 	"context"
 
+	"github.com/jmoiron/sqlx"
 	"github.com/oginoino/toca/pkg/audit"
+	"github.com/oginoino/toca/pkg/database"
+	"github.com/oginoino/toca/pkg/logger"
 )
 
 // ChainedContractHandler composes the contract.signed pipeline as a
@@ -20,11 +23,12 @@ import (
 //     aborted, so existing behaviour is preserved.
 //  2. OwnerTransfer — fail-fast. Without the transfer row the owner-side
 //     ledger is incomplete and downstream financial reporting breaks.
-//  3. BrokerCommission — fail-fast for the Transaction ledger writes;
-//     Commission entities are best-effort and routed to audit.
-//  4. CrossCompany — fully best-effort. Single-company financials are
-//     already complete by this point; any cross-company write that fails
-//     surfaces via audit for ops to backfill.
+//  3. CrossCompany — fully best-effort. Runs BEFORE broker commission so
+//     it can reduce p.CommissionPct to the closing company's share; the
+//     broker step distributes only the reduced portion.
+//  4. BrokerCommission — fail-fast for the Transaction ledger writes;
+//     Commission entities are best-effort and routed to audit. Receives
+//     the already-reduced p.CommissionPct from the CrossCompany step.
 //
 // Best-effort sub-failures are surfaced via audit.Record
 // (action="contract.financials.best_effort_failed") so operators can
@@ -34,6 +38,7 @@ type ChainedContractHandler struct {
 	ownerTransfer    *OwnerTransferHandler
 	brokerCommission *BrokerCommissionHandler
 	crossCompany     *CrossCompanyHandler
+	db               *database.PostgresDB
 }
 
 // NewChainedContractHandler composes the sub-handlers. crossCompany
@@ -53,25 +58,71 @@ func NewChainedContractHandler(
 	}
 }
 
-// Handle runs the pipeline. Returns the first fail-fast error from any
-// sub-handler. Best-effort errors are reported via audit and do NOT
-// abort the chain.
+// WithDB enables transactional execution. When set, Handle() wraps all
+// pipeline steps in a single SQL transaction: if any step fails, every
+// preceding write is rolled back atomically. Without it, steps commit
+// independently (legacy behaviour).
+func (h *ChainedContractHandler) WithDB(db *database.PostgresDB) *ChainedContractHandler {
+	h.db = db
+	return h
+}
+
+// Handle runs the pipeline inside a single SQL transaction when WithDB
+// was called. Returns the first fail-fast error from any sub-handler.
+// Best-effort errors are reported via audit and do NOT abort the chain.
 func (h *ChainedContractHandler) Handle(ctx context.Context, in ContractFinancialsInput) error {
+	if h.db == nil {
+		return h.handleSteps(ctx, in)
+	}
+	return h.db.RunInTx(ctx, func(tx *sqlx.Tx) error {
+		return h.handleSteps(database.WithTx(ctx, tx), in)
+	})
+}
+
+// handleSteps executes the 4 pipeline steps sequentially.
+func (h *ChainedContractHandler) handleSteps(ctx context.Context, in ContractFinancialsInput) error {
+	// Trace ID = event ID para correlação de todos os logs do pipeline
+	traceFields := map[string]interface{}{
+		"trace_id":     in.EventID,
+		"deal_id":      in.Payload.DealID,
+		"contract_id":  in.Payload.ContractID,
+		"deal_type":    in.Payload.Type,
+		"deal_value":   in.Payload.Value,
+		"commission_pct": in.Payload.CommissionPct,
+	}
+	logger.Info("Commission pipeline started", traceFields)
+
 	if err := h.runStep(ctx, in, "charge_issuance", h.chargeIssuance.Handle); err != nil {
+		logger.Error("Commission pipeline aborted at charge_issuance", mergeFields(traceFields, "error", err.Error()))
 		return err
 	}
 	if err := h.runStep(ctx, in, "owner_transfer", h.ownerTransfer.Handle); err != nil {
+		logger.Error("Commission pipeline aborted at owner_transfer", mergeFields(traceFields, "error", err.Error()))
 		return err
 	}
 	if h.crossCompany != nil {
 		if err := h.runStep(ctx, in, "cross_company", h.crossCompany.Handle); err != nil {
+			logger.Error("Commission pipeline aborted at cross_company", mergeFields(traceFields, "error", err.Error()))
 			return err
 		}
 	}
 	if err := h.runStep(ctx, in, "broker_commission", h.brokerCommission.Handle); err != nil {
+		logger.Error("Commission pipeline aborted at broker_commission", mergeFields(traceFields, "error", err.Error()))
 		return err
 	}
+
+	logger.Info("Commission pipeline completed successfully", traceFields)
 	return nil
+}
+
+// mergeFields creates a shallow copy of fields and adds a key-value pair.
+func mergeFields(fields map[string]interface{}, k string, v interface{}) map[string]interface{} {
+	merged := make(map[string]interface{}, len(fields)+1)
+	for key, val := range fields {
+		merged[key] = val
+	}
+	merged[k] = v
+	return merged
 }
 
 // runStep executes a single step and unwraps BestEffortError: when the

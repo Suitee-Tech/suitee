@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Settings, User, Activity, ShieldAlert, Clock } from "lucide-react";
+import { Settings, User, Activity, ShieldAlert, Clock, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { clsx } from "clsx";
 import { ExpandableSidePanel } from "./ExpandableSidePanel";
@@ -24,6 +24,7 @@ export function BrokerCapabilitiesPanel(props: {
   } | null;
   stagePoolsMap?: Record<string, string[]>;
   onToggleRouletteStatus?: () => void;
+  toggling?: boolean;
   onOpenPoolsConfig?: () => void;
   onSaved?: () => void;
   tenantTimezone?: string;
@@ -193,8 +194,19 @@ export function BrokerCapabilitiesPanel(props: {
                     </div>
                   </div>
                   {props.onToggleRouletteStatus && props.brokerSummary?.status && (
-                    <Button type="button" variant="outline" onClick={props.onToggleRouletteStatus}>
-                      {props.brokerSummary.status === "paused" ? "Ativar na roleta" : "Pausar na roleta"}
+                    <Button
+                      type="button"
+                      variant="outline"
+                      disabled={props.toggling}
+                      onClick={props.onToggleRouletteStatus}
+                    >
+                      {props.toggling ? (
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                      ) : props.brokerSummary.status === "paused" ? (
+                        "Ativar na roleta"
+                      ) : (
+                        "Pausar na roleta"
+                      )}
                     </Button>
                   )}
                 </div>
@@ -331,12 +343,16 @@ export function BrokerCapabilitiesPanel(props: {
                 <div
                   className={clsx(
                     "flex items-center justify-between rounded-xl border border-border bg-muted/30 p-4 select-none",
-                    props.onToggleRouletteStatus ? "cursor-pointer" : "opacity-70 cursor-not-allowed",
+                    props.onToggleRouletteStatus && !props.toggling ? "cursor-pointer" : "opacity-70 cursor-not-allowed",
                   )}
                   role="button"
                   tabIndex={0}
-                  onClick={() => props.onToggleRouletteStatus?.()}
+                  onClick={() => {
+                    if (props.toggling) return;
+                    props.onToggleRouletteStatus?.();
+                  }}
                   onKeyDown={(e) => {
+                    if (props.toggling) return;
                     if (e.key === "Enter" || e.key === " ") {
                       e.preventDefault();
                       props.onToggleRouletteStatus?.();
@@ -348,12 +364,16 @@ export function BrokerCapabilitiesPanel(props: {
                     <div className="text-xs text-muted-foreground">Controla se o corretor entra na fila de distribuição</div>
                   </div>
                   <div onClick={(e) => e.stopPropagation()}>
-                    <Switch
-                      checked={props.brokerSummary?.status === "online"}
-                      onCheckedChange={() => props.onToggleRouletteStatus?.()}
-                      className="border border-border data-[state=unchecked]:bg-muted data-[state=checked]:bg-primary"
-                      disabled={!props.onToggleRouletteStatus}
-                    />
+                    {props.toggling ? (
+                      <Loader2 className="w-5 h-5 animate-spin text-muted-foreground" />
+                    ) : (
+                      <Switch
+                        checked={props.brokerSummary?.status === "online"}
+                        onCheckedChange={() => props.onToggleRouletteStatus?.()}
+                        className="border border-border data-[state=unchecked]:bg-muted data-[state=checked]:bg-primary"
+                        disabled={!props.onToggleRouletteStatus}
+                      />
+                    )}
                   </div>
                 </div>
 

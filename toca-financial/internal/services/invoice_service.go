@@ -25,6 +25,10 @@ func NewInvoiceService(repo invoice.Repository, eventBus events.EventBus) *Invoi
 }
 
 func (s *InvoiceService) Create(ctx context.Context, referenceID, payerID string, amount float64, dueDate time.Time, invType invoice.Type, tenantID string) (*invoice.Invoice, error) {
+	return s.CreateWithSource(ctx, referenceID, payerID, amount, dueDate, invType, tenantID, "")
+}
+
+func (s *InvoiceService) CreateWithSource(ctx context.Context, referenceID, payerID string, amount float64, dueDate time.Time, invType invoice.Type, tenantID, sourceEventID string) (*invoice.Invoice, error) {
 	log := logger.FromContext(ctx).With("operation", "invoice.create", "tenantID", tenantID)
 
 	inv, err := invoice.New(referenceID, payerID, amount, dueDate, invType, tenantID)
@@ -34,8 +38,20 @@ func (s *InvoiceService) Create(ctx context.Context, referenceID, payerID string
 	}
 
 	inv.Status = invoice.StatusIssued // Auto issue for now
+	inv.SourceEventID = sourceEventID
 
 	if err := s.repo.Create(ctx, inv); err != nil {
+		if errors.Is(err, invoice.ErrInvoiceAlreadyExists) && sourceEventID != "" {
+			existing, gerr := s.repo.GetBySourceEventID(ctx, tenantID, sourceEventID)
+			if gerr != nil {
+				log.Error("failed to fetch existing invoice on idempotency conflict", "error", gerr)
+				return nil, gerr
+			}
+			if existing != nil {
+				log.Info("invoice idempotency: returning existing invoice", "invoiceID", existing.ID)
+				return existing, nil
+			}
+		}
 		log.Error("failed to save invoice", "error", err)
 		return nil, err
 	}

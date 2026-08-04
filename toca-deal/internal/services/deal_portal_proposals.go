@@ -151,6 +151,37 @@ func (s *DealService) AcceptMyDealProposal(ctx context.Context, accountID, email
 
 	if allAccepted {
 		acceptedProposal.Status = deal.ProposalStatusAccepted
+
+		// Quando todas as partes obrigatórias aceitam, o valor do deal
+		// é atualizado para o valor da proposta aceita. Isso garante que
+		// cobranças, comissões e o board da esteira reflitam o valor
+		// efetivamente negociado (e não o valor inicial do cadastro).
+		if acceptedProposal.Value != d.Value {
+			beforeDealValue := d.Value
+			d.Value = acceptedProposal.Value
+
+			d.AddHistory(d.Status, email, fmt.Sprintf(
+				"Deal value updated to R$ %.2f upon full proposal acceptance (proposal=%s)",
+				acceptedProposal.Value, proposalID))
+
+			audit.Record(ctx, audit.Entry{
+				Action:     "deal.value_updated",
+				EntityType: "Deal",
+				EntityID:   d.ID,
+				Before: map[string]any{
+					"deal_value": beforeDealValue,
+				},
+				After: map[string]any{
+					"deal_value": d.Value,
+				},
+				Metadata: map[string]any{
+					"proposal_id": proposalID,
+					"value_delta": d.Value - beforeDealValue,
+					"trigger":     "proposal_fully_accepted",
+					"actor":       email,
+				},
+			})
+		}
 	}
 
 	// Before snapshot — #471. Captura status do proposal antes da aceitação
@@ -186,6 +217,7 @@ func (s *DealService) AcceptMyDealProposal(ctx context.Context, accountID, email
 				ProposalID:        proposalID,
 				Action:            "accepted",
 				CustomerAccountID: accountID,
+				DealValue:         &d.Value,
 			},
 		}
 		if err := s.eventBus.PublishReliable(ctx, evt); err != nil {
@@ -461,6 +493,7 @@ func (s *DealService) AcceptCounterOffer(ctx context.Context, tenantID, dealID, 
 				ProposalID:        proposalID,
 				Action:            "counter_offer_accepted",
 				CustomerAccountID: "",
+				DealValue:         &d.Value,
 			},
 		}
 		if err := s.eventBus.PublishReliable(ctx, evt); err != nil {

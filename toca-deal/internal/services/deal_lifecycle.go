@@ -178,7 +178,7 @@ func (s *DealService) UpdateStatusAuthorized(ctx context.Context, tenantID, id, 
 		// ANALYSIS to *work on* the docs.
 		if status == deal.StatusContract && IsChecklistGateEnabled(tenantID) {
 			if !d.RequiredChecklistComplete() {
-				return nil, errors.New("required checklist items must be approved before moving to CONTRACT (tenant gate enabled)")
+				return nil, ErrChecklistNotApproved
 			}
 		}
 	}
@@ -213,7 +213,7 @@ func (s *DealService) UpdateStatusAuthorized(ctx context.Context, tenantID, id, 
 			if sig.Status != deal.SignerStatusSigned {
 				log.Printf("MoveDealStatus gate: required signer still not SIGNED after auto-heal — deal=%s tenant=%s signer_id=%s signer_email=%s status=%s (contract may also be stale; check contract.signatories vs signature.envelopes)",
 					d.ID, tenantID, sig.ID, sig.Email, sig.Status)
-				return nil, errors.New("all required signers must sign before completing")
+				return nil, ErrSignersNotComplete
 			}
 		}
 	}

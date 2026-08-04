@@ -20,6 +20,7 @@ type CommissionRepository interface {
 	Update(ctx context.Context, c *commission.Commission) error
 	ListByDealID(ctx context.Context, tenantID, dealID string) ([]*commission.Commission, error)
 	ListByBrokerID(ctx context.Context, tenantID, brokerID string, limit, offset int64) ([]*commission.Commission, int64, error)
+	Delete(ctx context.Context, id, tenantID string) error
 }
 
 type CommissionService struct {
@@ -107,8 +108,11 @@ func (s *CommissionService) CreateWithRole(ctx context.Context, dealID, brokerID
 	return c, nil
 }
 
-func (s *CommissionService) CreateWithRoleFromEvent(ctx context.Context, sourceEventID, dealID, brokerID, contractID, role string, percentage, amount float64, tenantID string) (*commission.Commission, error) {
+func (s *CommissionService) CreateWithRoleFromEvent(ctx context.Context, sourceEventID, dealID, brokerID, contractID, role string, percentage, amount float64, tenantID, ownerID, customerID, propertyID string) (*commission.Commission, error) {
 	c := commission.NewWithRole(dealID, brokerID, contractID, role, percentage, amount, tenantID)
+	c.OwnerID = ownerID
+	c.CustomerID = customerID
+	c.PropertyID = propertyID
 	c.SourceEventID = strings.TrimSpace(sourceEventID)
 	if err := s.repo.Create(ctx, c); err != nil {
 		if errors.Is(err, commission.ErrCommissionAlreadyExists) && c.SourceEventID != "" {
@@ -133,6 +137,9 @@ func (s *CommissionService) CreateWithRoleFromEvent(ctx context.Context, sourceE
 			"role":           role,
 			"percentage":     percentage,
 			"amount":         amount,
+			"owner_id":       ownerID,
+			"customer_id":    customerID,
+			"property_id":    propertyID,
 			"source_event_id": c.SourceEventID,
 		},
 	})
@@ -237,6 +244,29 @@ func (s *CommissionService) Cancel(ctx context.Context, tenantID, id, reason str
 	}
 	audit.Record(ctx, audit.Entry{
 		Action:     "cancel",
+		EntityType: "Commission",
+		EntityID:   c.ID,
+		Before:     map[string]any{"status": prev},
+		After:      map[string]any{"status": c.Status, "reason": reason},
+	})
+	return c, nil
+}
+
+// Reverse transita PAID/APPROVED → REVERSED para estorno contábil.
+func (s *CommissionService) Reverse(ctx context.Context, tenantID, id, reason string) (*commission.Commission, error) {
+	c, err := s.repo.GetByID(ctx, tenantID, id)
+	if err != nil {
+		return nil, err
+	}
+	prev := c.Status
+	if err := c.Reverse(reason); err != nil {
+		return nil, err
+	}
+	if err := s.repo.Update(ctx, c); err != nil {
+		return nil, err
+	}
+	audit.Record(ctx, audit.Entry{
+		Action:     "reverse",
 		EntityType: "Commission",
 		EntityID:   c.ID,
 		Before:     map[string]any{"status": prev},
