@@ -8880,8 +8880,8 @@
     "semantic_hash": "f5138c29ae04d90a01e7085a24a6d2c8"
   },
   "toka/src/shared/utils/docx.ts": {
-    "mtime": 1785982180.319399,
-    "ast_hash": "c886cc7ebec5d2cae1b148897c04b2da",
+    "mtime": 1785986027.7576535,
+    "ast_hash": "9e80ce04aee74addba6289c60d2ee492",
     "semantic_hash": ""
   },
   "toka/src/shared/utils/format.ts": {
@@ -10840,8 +10840,8 @@
     "semantic_hash": ""
   },
   "toka/src/shared/utils/docx.test.ts": {
-    "mtime": 1785982227.1256022,
-    "ast_hash": "77a7882b4f38319b9d9622c3a8b851e4",
+    "mtime": 1785985790.8313432,
+    "ast_hash": "03c589fa00b6481268d267451ae48c73",
     "semantic_hash": ""
   },
   "docs/development/build-test-deploy.md": {
