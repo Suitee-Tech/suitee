@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/google/uuid"
+	"github.com/oginoino/toca/toca-financial/internal/domain/commission"
 	"github.com/oginoino/toca/toca-financial/internal/domain/payout_order"
 )
 
@@ -55,6 +56,7 @@ func (s *PayoutOrderService) Approve(ctx context.Context, tenantID, id, actor st
 	if err := s.repo.Update(ctx, order); err != nil {
 		return nil, err
 	}
+	s.cascadeCommissionStatus(ctx, order, commission.StatusApproved, "")
 	return order, nil
 }
 
@@ -67,6 +69,7 @@ func (s *PayoutOrderService) ApproveIdempotent(ctx context.Context, tenantID, id
 		return nil, fmt.Errorf("payout_order not found")
 	}
 	if order.Status == payout_order.StatusApproved || order.Status == payout_order.StatusPaid {
+		s.cascadeCommissionStatus(ctx, order, commission.StatusApproved, "")
 		return order, nil
 	}
 	if err := order.Approve(actor); err != nil {
@@ -75,6 +78,7 @@ func (s *PayoutOrderService) ApproveIdempotent(ctx context.Context, tenantID, id
 	if err := s.repo.Update(ctx, order); err != nil {
 		return nil, err
 	}
+	s.cascadeCommissionStatus(ctx, order, commission.StatusApproved, "")
 	return order, nil
 }
 
@@ -95,6 +99,38 @@ func (s *PayoutOrderService) markLinkedCommissionPaid(ctx context.Context, order
 			continue
 		}
 		_, _ = s.commissionService.MarkPaidWithProof(ctx, order.TenantID, commission.ID, in.ProofURL, in.Note)
+	}
+}
+
+// cascadeCommissionStatus mirrors PayoutOrder status transitions to linked
+// Commission entities. This keeps the operator's inbox view consistent:
+// approving/cancelling a PayoutOrder automatically approves/cancels the
+// underlying Commission row. MarkPaid is handled separately via
+// markLinkedCommissionPaid because it requires proof_url.
+//
+// FIN-COM-06: lifecycle Commission ↔ PayoutOrder unificado.
+func (s *PayoutOrderService) cascadeCommissionStatus(ctx context.Context, order *payout_order.PayoutOrder, target commission.Status, reason string) {
+	if s.commissionService == nil || order == nil || order.RecipientType != payout_order.RecipientBroker {
+		return
+	}
+	dealID, _ := order.SourceRef["deal_id"].(string)
+	if dealID == "" {
+		return
+	}
+	commissions, err := s.commissionService.ListByDeal(ctx, order.TenantID, dealID)
+	if err != nil {
+		return
+	}
+	for _, comm := range commissions {
+		if comm.PayoutOrderID != order.ID {
+			continue
+		}
+		switch target {
+		case commission.StatusApproved:
+			_, _ = s.commissionService.Approve(ctx, order.TenantID, comm.ID)
+		case commission.StatusCancelled:
+			_, _ = s.commissionService.Cancel(ctx, order.TenantID, comm.ID, reason)
+		}
 	}
 }
 
@@ -162,6 +198,7 @@ func (s *PayoutOrderService) Cancel(ctx context.Context, tenantID, id, actor, re
 	if err := s.repo.Update(ctx, order); err != nil {
 		return nil, err
 	}
+	s.cascadeCommissionStatus(ctx, order, commission.StatusCancelled, reason)
 	return order, nil
 }
 
@@ -173,7 +210,7 @@ func (s *PayoutOrderService) CancelIdempotent(ctx context.Context, tenantID, id,
 	if order == nil {
 		return nil, fmt.Errorf("payout_order not found")
 	}
-	if order.Status == payout_order.StatusCancelled {
+	if order.Status == payout_order.StatusCancelled || order.Status == payout_order.StatusFailed {
 		return order, nil
 	}
 	if err := order.Cancel(actor, reason); err != nil {
@@ -182,6 +219,7 @@ func (s *PayoutOrderService) CancelIdempotent(ctx context.Context, tenantID, id,
 	if err := s.repo.Update(ctx, order); err != nil {
 		return nil, err
 	}
+	s.cascadeCommissionStatus(ctx, order, commission.StatusCancelled, reason)
 	return order, nil
 }
 

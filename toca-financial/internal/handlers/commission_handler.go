@@ -95,7 +95,7 @@ func (h *CommissionHandler) Create(c *gin.Context) {
 	hasRich := req.Role != "" || req.Percentage > 0 || req.ContractID != ""
 	if hasRich {
 		if effectiveSourceID != "" {
-			comm, err = h.service.CreateWithRoleFromEvent(c.Request.Context(), effectiveSourceID, req.DealID, req.BrokerID, req.ContractID, req.Role, req.Percentage, req.Amount, tenantID, "", "", "")
+			comm, err = h.service.CreateWithRoleFromEvent(c.Request.Context(), effectiveSourceID, req.DealID, req.BrokerID, req.ContractID, req.Role, req.Percentage, req.Amount, tenantID, "", "", "", "")
 		} else {
 			comm, err = h.service.CreateWithRole(c.Request.Context(), req.DealID, req.BrokerID, req.ContractID, req.Role, req.Percentage, req.Amount, tenantID)
 		}
@@ -185,7 +185,7 @@ func (h *CommissionHandler) CreateBatch(c *gin.Context) {
 				strconv.FormatFloat(sp.Percentage, 'f', 4, 64),
 				strconv.FormatFloat(sp.Amount, 'f', 2, 64),
 			)
-			comm, err = h.service.CreateWithRoleFromEvent(c.Request.Context(), sourceEventID, req.DealID, sp.BrokerID, req.ContractID, sp.Role, sp.Percentage, sp.Amount, tenantID, "", "", "")
+			comm, err = h.service.CreateWithRoleFromEvent(c.Request.Context(), sourceEventID, req.DealID, sp.BrokerID, req.ContractID, sp.Role, sp.Percentage, sp.Amount, tenantID, "", "", "", "")
 		} else {
 			comm, err = h.service.CreateWithRole(c.Request.Context(), req.DealID, sp.BrokerID, req.ContractID, sp.Role, sp.Percentage, sp.Amount, tenantID)
 		}

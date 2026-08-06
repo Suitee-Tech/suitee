@@ -82,6 +82,7 @@ type Transaction struct {
 	MaintenanceDeductions *float64   `json:"maintenance_deductions,omitempty" bson:"maintenance_deductions,omitempty"`
 	UtilityDeductions     *float64   `json:"utility_deductions,omitempty" bson:"utility_deductions,omitempty"`
 	SourceEventID         string     `json:"source_event_id,omitempty" bson:"source_event_id,omitempty"`
+	PlanHash              string     `json:"plan_hash,omitempty" bson:"plan_hash,omitempty"` // FIN-COM-04: links transaction to its resolved commission plan
 	TenantID              string     `json:"tenant_id" bson:"tenant_id"`
 	CreatedAt             time.Time  `json:"created_at" bson:"created_at"`
 	UpdatedAt             time.Time  `json:"updated_at" bson:"updated_at"`
