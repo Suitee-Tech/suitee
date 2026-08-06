@@ -91,9 +91,10 @@ func (h *BrokerCommissionHandler) Handle(ctx context.Context, in ContractFinanci
 	}
 
 	if len(p.BrokerParticipations) == 0 {
-		// Sem beneficiário real não inventamos broker_id. Preview e execução
-		// mantêm uma única linha consolidada no ledger; a distribuição só é
-		// materializada depois que o deal informa participantes reais.
+		// FIN-COM-09: sem beneficiário real não geramos transação sintética
+		// de comissão. A distribuição só é materializada quando o deal
+		// informa participantes reais. O contrato foi assinado sem alocação
+		// de corretores — estado válido que será resolvido posteriormente.
 		plan, err := ResolveCommissionPlan(CommissionPlanInput{
 			DealType:       p.Type,
 			DealValue:      p.Value,
@@ -105,17 +106,19 @@ func (h *BrokerCommissionHandler) Handle(ctx context.Context, in ContractFinanci
 			return fmt.Errorf("resolve consolidated commission plan: %w", err)
 		}
 		h.storePlan(in, plan)
-		legacyGenerated, err := h.hasLegacySyntheticLedger(ctx, in.EventID, p.ContractID, p.TenantID)
-		if err != nil {
-			return fmt.Errorf("check legacy synthetic commission ledger: %w", err)
-		}
-		if legacyGenerated {
-			log.Printf("[WARN] legacy synthetic commission rows already exist for contract %s; fallback materialization skipped pending reconciliation", p.ContractID)
-			return nil
-		}
-		if err := h.emitFallbackLedger(ctx, in.EventID, p.ContractID, p.TenantID, plan.CommissionPct, plan.TotalAmount, plan.PlanHash); err != nil {
-			return err
-		}
+		audit.Record(ctx, audit.Entry{
+			Action:     "commission.no_participants",
+			EntityType: "Deal",
+			EntityID:   p.DealID,
+			Metadata: map[string]any{
+				"contract_id": p.ContractID,
+				"tenant_id":   p.TenantID,
+				"value":       p.Value,
+				"plan_hash":   plan.PlanHash,
+			},
+		})
+		log.Printf("[INFO] contract %s signed without broker_participations — commission deferred until beneficiaries are configured (plan_hash=%s)",
+			p.ContractID, plan.PlanHash)
 		return nil
 	}
 
@@ -168,13 +171,12 @@ func (h *BrokerCommissionHandler) Handle(ctx context.Context, in ContractFinanci
 		if be := h.persistCommissionEntities(ctx, in, shares, plan.PlanHash); be != nil {
 			return be
 		}
-		// Cria commissions para partes beneficiárias (SharePct > 0)
-		// — proprietário, comprador, ou cônjuge que recebem fatia da
-		// comissão além dos brokers.
-		if be := h.persistPartyCommissions(ctx, in, commissionAmount, plan.PlanHash); be != nil {
-			return be
-		}
 	}
+	// FIN-COM-10: Party.SharePct representa participação societária
+	// (proprietário, comprador, cônjuge), não comissão de corretagem.
+	// Comissões são geradas exclusivamente via broker_participations.
+	// Participações societárias são tratadas no fluxo de repasse (transfer),
+	// não no fluxo de comissão.
 	return nil
 }
 

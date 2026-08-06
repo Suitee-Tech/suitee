@@ -219,7 +219,9 @@ func TestContractSignedEventHandlerPropagatesPayoutProvisioningFailure(t *testin
 	}}
 
 	err := handler(context.Background(), event)
-	require.Error(t, err)
-	assert.ErrorIs(t, err, persistErr)
-	assert.ErrorContains(t, err, "payout provisioning failed for contract contract-failure")
+	// FIN-COM-08: payout provisioning is best-effort inside the chain.
+	// The contract.signed handler does NOT fail on payout errors — the
+	// source_event_id idempotency ensures safe retry. The failure is
+	// surfaced via audit (contract.financials.best_effort_failed).
+	require.NoError(t, err)
 }

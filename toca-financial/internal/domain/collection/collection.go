@@ -56,8 +56,13 @@ type Collection struct {
 	// Guarantee — registro do acionamento da garantia locatícia,
 	// presente quando a cobrança escalou para GUARANTEE_ACTIVATED (#447).
 	Guarantee *GuaranteeActivation `json:"guarantee,omitempty" bson:"guarantee,omitempty"`
-	CreatedAt time.Time            `json:"created_at" bson:"created_at"`
-	UpdatedAt time.Time            `json:"updated_at" bson:"updated_at"`
+	// SourceEventID — chave de idempotência derivada do header
+	// Idempotency-Key. Backed por índice único parcial no PostgreSQL
+	// (uq_financial_collections_source_event_id) para evitar duplicatas
+	// em re-submissões de criação manual (FIN-COM-12).
+	SourceEventID string    `json:"source_event_id,omitempty" bson:"source_event_id,omitempty"`
+	CreatedAt     time.Time `json:"created_at" bson:"created_at"`
+	UpdatedAt     time.Time `json:"updated_at" bson:"updated_at"`
 }
 
 // AddCharge adds a charge ID to the collection if not already present

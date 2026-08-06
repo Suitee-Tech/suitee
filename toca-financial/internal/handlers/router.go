@@ -81,6 +81,11 @@ func SetupRouter(
 	financialReportService := service.NewFinancialReportService(financialReportRepo)
 	financialReportHandler := NewFinancialReportHandler(financialReportService)
 
+	// Reconciliation dry-run report (FIN-COM-14)
+	reconciliationRepo := repository.NewReconciliationPostgresRepository(pgDB)
+	reconciliationService := service.NewReconciliationService(reconciliationRepo)
+	reconciliationHandler := NewReconciliationHandler(reconciliationService)
+
 	chargeRepo := repository.NewChargePostgresRepository(pgDB)
 	rentalConfigRepo := repository.NewRentalChargeConfigPostgresRepository(pgDB)
 	rentalConfigService := service.NewRentalChargeConfigService(rentalConfigRepo, chargeRepo, clients.NewDealClient())
@@ -354,6 +359,8 @@ func SetupRouter(
 		reports.GET("/financial/dre", auth.RequirePermission(permissionProvider, "finance:read"), financialReportHandler.DRE)
 		reports.GET("/financial/cashflow", auth.RequirePermission(permissionProvider, "finance:read"), financialReportHandler.CashFlow)
 		reports.GET("/financial/kpis", auth.RequirePermission(permissionProvider, "finance:read"), financialReportHandler.KPIs)
+		// FIN-COM-14: reconciliation dry-run report
+		reports.GET("/financial/reconciliation", auth.RequirePermission(permissionProvider, "finance:read"), reconciliationHandler.Run)
 	}
 
 	invoices := securedFast.Group("/invoices")
@@ -436,6 +443,9 @@ func SetupRouter(
 	payoutOrders := securedFast.Group("/payout-orders")
 	{
 		payoutOrders.GET("", auth.RequirePermission(permissionProvider, "finance:read"), payoutOrderHandler.List)
+		// FIN-COM-13: totais server-side independentes da paginação.
+		// Precisa vir antes de /:id para "totals" não ser capturado como :id.
+		payoutOrders.GET("/totals", auth.RequirePermission(permissionProvider, "finance:read"), payoutOrderHandler.Totals)
 		payoutOrders.GET("/:id", auth.RequirePermission(permissionProvider, "finance:read"), payoutOrderHandler.GetByID)
 		payoutOrders.POST("/:id/approve", auth.RequirePermission(permissionProvider, "finance:approve_transfer"), payoutOrderHandler.Approve)
 		payoutOrders.POST("/:id/mark-paid", auth.RequirePermission(permissionProvider, "finance:approve_transfer"), payoutOrderHandler.MarkPaid)

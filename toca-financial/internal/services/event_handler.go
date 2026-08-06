@@ -51,7 +51,8 @@ func NewContractSignedEventHandler(pgDB *database.PostgresDB, chargeService *Cha
 		NewOwnerTransferHandler(transferService, tenantSettings),
 		NewBrokerCommissionHandler(txService, commissionService, commissionRulesService).WithTenantSettings(tenantSettings),
 		NewCrossCompanyHandler(crossRepo, txService, commissionService, partnerRoyaltyService),
-	).WithDB(pgDB)
+	).WithDB(pgDB).
+		WithPayoutProvisioning(NewPayoutProvisioningStep(payoutOrchestration))
 
 	return func(ctx context.Context, event events.Event) error {
 		in, err := parseContractSignedEvent(event)
@@ -101,15 +102,10 @@ func NewContractSignedEventHandler(pgDB *database.PostgresDB, chargeService *Cha
 				p.ContractID, in.CommissionPlan.PlanHash, in.CommissionPlan.TotalAmount,
 				len(in.CommissionPlan.Shares), in.CommissionPlan.RetainedPercentage)
 		}
-		// Provisiona o payout_order de comissão na assinatura (modelo
-		// manual). Uma falha precisa chegar ao consumer: a chain é idempotente
-		// por source_event_id, então o redrive pode completar o provisionamento
-		// sem marcar prematuramente o evento como processado.
-		if payoutOrchestration != nil {
-			if err := payoutOrchestration.OnContractSigned(ctx, in); err != nil {
-				return fmt.Errorf("payout provisioning failed for contract %s: %w", p.ContractID, err)
-			}
-		}
+		// FIN-COM-01/08: Payout provisioning is now part of the chain
+		// (step 5: PayoutProvisioningStep), running inside the same DB
+		// transaction. Best-effort failures are routed to audit for
+		// outbox-style retry.
 		return nil
 	}
 }
