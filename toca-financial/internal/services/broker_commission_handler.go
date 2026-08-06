@@ -9,7 +9,6 @@ import (
 
 	"github.com/oginoino/toca/pkg/audit"
 	"github.com/oginoino/toca/pkg/events"
-	"github.com/oginoino/toca/pkg/events/contracts"
 	"github.com/oginoino/toca/toca-financial/internal/domain/commission"
 	"github.com/oginoino/toca/toca-financial/internal/domain/transaction"
 )
@@ -57,7 +56,7 @@ func (h *BrokerCommissionHandler) Handle(ctx context.Context, in ContractFinanci
 		return fmt.Errorf("broker commission handler requires a TransactionService")
 	}
 	p := in.Payload
-	commissionAmount := p.Value * (p.CommissionPct / 100)
+	rules := h.loadRules(ctx, p.TenantID)
 
 	// Audit: CommissionPct == 0 is a data-quality issue. The contract was
 	// signed but no commission percentage was defined — this means zero
@@ -77,53 +76,46 @@ func (h *BrokerCommissionHandler) Handle(ctx context.Context, in ContractFinanci
 	}
 
 	if len(p.BrokerParticipations) == 0 {
-		// Auto-gera participations a partir das regras de comissão do
-		// tenant (commission_rules) quando o deal não tem
-		// broker_participations explícitas. Isso ativa a distribuição
-		// automática por role (captador=30%, fechamento=50%, etc.)
-		// usando broker_id sintético "default:<role>" que pode ser
-		// posteriormente substituído pelo admin no painel de comissões.
-		if h.commissionRulesService != nil && p.CommissionPct > 0 {
-			if rules, err := h.commissionRulesService.Get(ctx, p.TenantID); err == nil {
-				for _, rule := range rules {
-					if rule.DefaultPercentage > 0 {
-						p.BrokerParticipations = append(p.BrokerParticipations, contracts.BrokerParticipation{
-							BrokerID:   "default:" + string(rule.Role),
-							Role:       string(rule.Role),
-							Percentage: rule.DefaultPercentage,
-						})
-					}
-				}
-				if len(p.BrokerParticipations) > 0 {
-					log.Printf("[INFO] auto-generated %d broker participations from tenant commission rules for deal %s",
-						len(p.BrokerParticipations), p.DealID)
-				}
-			}
+		// Sem beneficiário real não inventamos broker_id. Preview e execução
+		// mantêm uma única linha consolidada no ledger; a distribuição só é
+		// materializada depois que o deal informa participantes reais.
+		plan, err := ResolveCommissionPlan(CommissionPlanInput{
+			DealType:      p.Type,
+			DealValue:     p.Value,
+			CommissionPct: p.CommissionPct,
+			Rules:         rules,
+		})
+		if err != nil {
+			return fmt.Errorf("resolve consolidated commission plan: %w", err)
 		}
-
-		// Se ainda não há participations após tentar auto-gerar, cai no
-		// fallback legado de "Comissão Total" com broker_id sintético.
-		if len(p.BrokerParticipations) == 0 {
-			if err := h.emitFallbackLedger(ctx, in.EventID, p.ContractID, p.TenantID, p.CommissionPct, commissionAmount); err != nil {
-				return err
-			}
-			if h.commissionService != nil {
-				// Cria Commission entity de fallback para que a comissão
-				// apareça no painel Financeiro > Comissões, mesmo sem
-				// broker_participations explícitas no deal. O broker_id
-				// sintético "fallback:<contract_id>" evita colisão com
-				// broker IDs reais.
-				fallbackBrokerID := "fallback:" + p.ContractID
-				sourceEventID := events.DeriveNotificationID(in.EventID, "commission", p.ContractID, fallbackBrokerID, "total")
-				if _, err := h.commissionService.CreateWithRoleFromEvent(ctx, sourceEventID, p.DealID, fallbackBrokerID, p.ContractID, "total", p.CommissionPct, commissionAmount, p.TenantID, p.OwnerID, p.CustomerID, p.PropertyID); err != nil {
-					log.Printf("[WARN] failed to persist fallback Commission for contract %s: %v", p.ContractID, err)
-				}
-			}
+		h.storePlan(in, plan)
+		legacyGenerated, err := h.hasLegacySyntheticLedger(ctx, in.EventID, p.ContractID, p.TenantID)
+		if err != nil {
+			return fmt.Errorf("check legacy synthetic commission ledger: %w", err)
+		}
+		if legacyGenerated {
+			log.Printf("[WARN] legacy synthetic commission rows already exist for contract %s; fallback materialization skipped pending reconciliation", p.ContractID)
 			return nil
 		}
+		if err := h.emitFallbackLedger(ctx, in.EventID, p.ContractID, p.TenantID, plan.CommissionPct, plan.TotalAmount); err != nil {
+			return err
+		}
+		return nil
 	}
 
-	shares := h.resolveShares(ctx, in, commissionAmount)
+	plan, err := ResolveCommissionPlan(CommissionPlanInput{
+		DealType:             p.Type,
+		DealValue:            p.Value,
+		CommissionPct:        p.CommissionPct,
+		BrokerParticipations: p.BrokerParticipations,
+		Rules:                rules,
+	})
+	if err != nil {
+		return fmt.Errorf("resolve commission plan: %w", err)
+	}
+	h.storePlan(in, plan)
+	shares := plan.Shares
+	commissionAmount := plan.TotalAmount
 
 	// Audit: resolved percentages must sum to ~100%. Mismatches can occur
 	// when operator sets explicit percentages that don't close or when
@@ -135,6 +127,8 @@ func (h *BrokerCommissionHandler) Handle(ctx context.Context, in ContractFinanci
 		auditSumPct += sh.Percentage
 	}
 	if len(shares) > 0 && (auditSumPct < 100-0.02 || auditSumPct > 100+0.02) {
+		log.Printf("[WARN] broker commission shares do not sum to 100%%: got %.2f%% across %d participations. Unallocated commission: %.2f",
+			auditSumPct, len(shares), commissionAmount*(1-auditSumPct/100))
 		audit.Record(ctx, audit.Entry{
 			Action:     "commission.split_mismatch",
 			EntityType: "Deal",
@@ -167,28 +161,59 @@ func (h *BrokerCommissionHandler) Handle(ctx context.Context, in ContractFinanci
 	return nil
 }
 
-// resolveShares looks up tenant-specific commission rules so omitted
-// percentages fall back to the per-role default. Errors hitting the
-// rules repo degrade to package defaults (matches the legacy behaviour)
-// and surface via log so ops sabe que o tenant rodou com defaults
-// globais.
-func (h *BrokerCommissionHandler) resolveShares(ctx context.Context, in ContractFinancialsInput, commissionAmount float64) []brokerCommissionShare {
-	var rules []commission.Rule
+// loadRules reads the tenant snapshot once so ledger, Commission and payout all
+// receive values produced from the same rules. Errors degrade to package
+// defaults through ResolveCommissionPlan, preserving historical behaviour.
+func (h *BrokerCommissionHandler) loadRules(ctx context.Context, tenantID string) []commission.Rule {
 	if h.commissionRulesService != nil {
-		if r, err := h.commissionRulesService.Get(ctx, in.Payload.TenantID); err == nil {
-			rules = r
+		if rules, err := h.commissionRulesService.Get(ctx, tenantID); err == nil {
+			return rules
 		} else {
-			log.Printf("[WARN] commission rules lookup failed for tenant %s: %v (falling back to defaults)", in.Payload.TenantID, err)
+			log.Printf("[WARN] commission rules lookup failed for tenant %s: %v (falling back to defaults)", tenantID, err)
 		}
 	}
-	return resolveBrokerCommissionShares(in.Payload.BrokerParticipations, commissionAmount, rules)
+	return nil
+}
+
+func (h *BrokerCommissionHandler) storePlan(in ContractFinancialsInput, plan ResolvedCommissionPlan) {
+	if in.CommissionPlan != nil {
+		*in.CommissionPlan = plan
+	}
+}
+
+// hasLegacySyntheticLedger bridges contract.signed deliveries created before
+// FIN-COM-09. Those releases expanded missing participants into
+// default:<role> rows. A redrive after removing synthetic beneficiaries must
+// not add a consolidated fallback on top of the old rows.
+func (h *BrokerCommissionHandler) hasLegacySyntheticLedger(ctx context.Context, eventID, contractID, tenantID string) (bool, error) {
+	roles := []commission.Role{
+		commission.RoleCaptador,
+		commission.RoleCoCaptador,
+		commission.RoleVisitador,
+		commission.RoleAtendente,
+		commission.RoleFechamento,
+		commission.RoleImobiliaria,
+	}
+	for _, role := range roles {
+		sourceEventID := events.DeriveNotificationID(
+			eventID, "commission_tx", contractID, "default:"+string(role), string(role),
+		)
+		existing, err := h.txService.GetBySourceEventID(ctx, tenantID, sourceEventID)
+		if err != nil {
+			return false, err
+		}
+		if existing != nil {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // emitLedgerForShares writes one Transaction.TypeComissao row per
 // broker share. Fail-fast: a missing ledger row corrupts the report.
 // Shares com amount <= 0 (ex: imobiliária com 0% default) são puladas
 // para não poluir a tabela financial.transactions com registros zerados.
-func (h *BrokerCommissionHandler) emitLedgerForShares(ctx context.Context, eventID, contractID, tenantID string, shares []brokerCommissionShare) error {
+func (h *BrokerCommissionHandler) emitLedgerForShares(ctx context.Context, eventID, contractID, tenantID string, shares []ResolvedCommissionShare) error {
 	for _, share := range shares {
 		if share.Amount <= 0 {
 			continue
@@ -223,7 +248,7 @@ func (h *BrokerCommissionHandler) emitFallbackLedger(ctx context.Context, eventI
 // is already in, so a missing Commission entity is reparable via the
 // CLI backfill. Returns BestEffortError with the first failure to
 // bubble up to audit.
-func (h *BrokerCommissionHandler) persistCommissionEntities(ctx context.Context, in ContractFinancialsInput, shares []brokerCommissionShare) *BestEffortError {
+func (h *BrokerCommissionHandler) persistCommissionEntities(ctx context.Context, in ContractFinancialsInput, shares []ResolvedCommissionShare) *BestEffortError {
 	p := in.Payload
 	var firstErr error
 	for _, share := range shares {
@@ -327,11 +352,11 @@ func (h *BrokerCommissionHandler) persistPartyCommissions(ctx context.Context, i
 				"status":     string(c.Status),
 			},
 			Metadata: map[string]any{
-				"contract_id":    p.ContractID,
-				"deal_type":      p.Type,
-				"contract_value": p.Value,
-				"commission_pct": p.CommissionPct,
-				"source_trigger": "contract.signed",
+				"contract_id":     p.ContractID,
+				"deal_type":       p.Type,
+				"contract_value":  p.Value,
+				"commission_pct":  p.CommissionPct,
+				"source_trigger":  "contract.signed",
 				"commission_type": "party_share",
 				"tenant_id":       p.TenantID,
 			},

@@ -25,6 +25,13 @@ import { commissionRulesService } from "../../../../shared/services/commissionRu
 import { tenantFinancialSettingsService } from "../../../../shared/services/tenantFinancialSettings.service";
 import { useCan } from "../../../../shared/permissions/usePermission";
 import { formatCurrencyBRL0 } from "../../../../shared/utils/format";
+import {
+  buildCommissionSplitEditorRows,
+  evaluateCommissionSplitRows,
+  serializeCommissionSplitRows,
+  type CommissionRolePercentages,
+  type CommissionSplitEditorRow,
+} from "./commissionSplitEditor";
 
 // ── Labels & defaults ──────────────────────────────────────────────
 
@@ -35,28 +42,6 @@ const ROLE_LABEL: Record<BrokerParticipationRole, string> = {
   atendente: "Atendente",
   fechamento: "Fechamento",
   imobiliaria: "Imobiliária",
-};
-
-const ROLE_ORDER: BrokerParticipationRole[] = [
-  "captador",
-  "co_captador",
-  "visitador",
-  "atendente",
-  "fechamento",
-  "imobiliaria",
-];
-
-// Defaults globais de fallback — usados apenas quando os serviços de
-// backend (commissionRulesService, tenantFinancialSettingsService)
-// não estão disponíveis. Mantidos sincronizados com o backend em
-// toca-financial/internal/domain/commission/commission_rules.go.
-const FALLBACK_DEFAULT_PERCENTAGES: Record<BrokerParticipationRole, number> = {
-  captador: 30,
-  co_captador: 0,
-  visitador: 20,
-  atendente: 0,
-  fechamento: 50,
-  imobiliaria: 0,
 };
 
 const FALLBACK_COMMISSION_DEFAULT_SALE = 6;
@@ -78,7 +63,7 @@ export function CommissionSplitCard({ deal, dealValue, locked, onUpdated }: Comm
   const canEdit = can("deals:write") && !locked;
 
   // ── Parametrização unificada do backend ──────────────────────────
-  // Substitui os hardcoded FALLBACK_DEFAULT_PERCENTAGES e
+  // Substitui os percentuais globais de fallback e
   // FALLBACK_COMMISSION_DEFAULT_* pelos valores reais configurados
   // no tenant (tenantFinancialSettings + commissionRulesService).
   // A resolução espelha a ordem do backend:
@@ -211,20 +196,17 @@ export function CommissionSplitCard({ deal, dealValue, locked, onUpdated }: Comm
         return null;
       })()}
 
-      {/* Indicador de remainder para imobiliária */}
+      {/* Indicador de remainder retido pela imobiliária */}
       {participations.length > 0 && (() => {
         const imob = participations.find(p => p.role === 'imobiliaria');
-        const othersSum = participations
-          .filter(p => p.role !== 'imobiliaria')
-          .reduce((s, p) => s + (p.percentage ?? 0), 0);
-        const remainder = 100 - othersSum;
-        if (imob && imob.percentage === 0 && remainder > 0) {
+        const retainedPct = imob?.percentage ?? 0;
+        if (imob && retainedPct > 0) {
           return (
             <div className="px-4 py-1.5 bg-blue-50 dark:bg-blue-950/30 border-b border-blue-200 dark:border-blue-800">
               <p className="text-caption text-blue-700 dark:text-blue-300 flex items-center gap-1.5">
                 <Info className="w-3.5 h-3.5 shrink-0" />
-                Imobiliária (restante): {remainder.toFixed(1)}% —{' '}
-                {formatCurrencyBRL0(totalCommission * (remainder / 100))}
+                Receita retida pela imobiliária: {retainedPct.toFixed(1)}% —{' '}
+                {formatCurrencyBRL0(totalCommission * (retainedPct / 100))}
               </p>
             </div>
           );
@@ -236,13 +218,15 @@ export function CommissionSplitCard({ deal, dealValue, locked, onUpdated }: Comm
       {participations.length > 0 && (
         <div className="border-t border-border">
           <div className="divide-y divide-border">
-            {participations.map((p) => {
-              const name = brokerNames[p.broker_id] || p.broker_id;
+            {participations.map((p, participationIndex) => {
+              const name = p.role === "imobiliaria"
+                ? "Receita retida pela imobiliária"
+                : brokerNames[p.broker_id] || p.broker_id;
               const sharePct = p.percentage ?? 0;
               const shareAmount = totalCommission * (sharePct / 100);
               return (
                 <div
-                  key={`${p.broker_id}-${p.role}`}
+                  key={`${p.broker_id}-${p.role}-${participationIndex}`}
                   className="px-4 py-2 flex items-center justify-between gap-2"
                 >
                   <div className="min-w-0">
@@ -292,16 +276,10 @@ interface EditorProps {
   commissionPct: number;
   existingParticipations: BrokerParticipation[];
   /** Percentuais por role carregados do backend (commissionRulesService) */
-  rolePercentages: Record<string, number>;
+  rolePercentages: CommissionRolePercentages;
   open: boolean;
   onOpenChange: (v: boolean) => void;
   onSaved: () => void;
-}
-
-interface EditorRow {
-  role: BrokerParticipationRole;
-  brokerId: string;
-  percentage: number;
 }
 
 function CommissionSplitEditor({
@@ -317,15 +295,10 @@ function CommissionSplitEditor({
   // ── Estado ──
   const [commissionPct, setCommissionPct] = useState(initialCommissionPct);
   const [commissionAmount, setCommissionAmount] = useState(dealValue * (initialCommissionPct / 100));
-  const [rows, setRows] = useState<EditorRow[]>([]);
+  const [rows, setRows] = useState<CommissionSplitEditorRow[]>([]);
   const [brokers, setBrokers] = useState<BrokerDTO[]>([]);
   const [saving, setSaving] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
-
-  // Resolve percentual default por role: backend (commissionRulesService)
-  // → fallback local sincronizado com toca-financial/commission_rules.go
-  const defaultForRole = (role: BrokerParticipationRole): number =>
-    rolePercentages[role] ?? FALLBACK_DEFAULT_PERCENTAGES[role];
 
   // ── Inicialização ──
   useEffect(() => {
@@ -338,23 +311,8 @@ function CommissionSplitEditor({
       toast.error("Não foi possível carregar a lista de corretores.");
     });
 
-    // Monta linhas a partir das participations existentes ou init defaults
-    const map = new Map<BrokerParticipationRole, BrokerParticipation>();
-    for (const p of existingParticipations) {
-      map.set(p.role as BrokerParticipationRole, p);
-    }
-
-    setRows(
-      ROLE_ORDER.map((role) => {
-        const existing = map.get(role);
-        return {
-          role,
-          brokerId: existing?.broker_id ?? "",
-          percentage: existing?.percentage ?? defaultForRole(role),
-        };
-      }),
-    );
-  }, [open, existingParticipations]);
+    setRows(buildCommissionSplitEditorRows(existingParticipations, rolePercentages));
+  }, [open, existingParticipations, rolePercentages]);
 
   // ── Sincronização percentage ↔ amount ──
 
@@ -384,33 +342,24 @@ function CommissionSplitEditor({
   };
 
   // ── Validação ──
-  const sum = rows.reduce((s, r) => s + r.percentage, 0);
-  const sumOk = Math.abs(sum - 100) < 0.02;
-  const hasEmptyBroker = rows.some((r) => r.percentage > 0 && !r.brokerId);
+  const {
+    sum,
+    sumOk,
+    hasEmptyBroker,
+    hasDuplicateParticipant,
+    hasRowsChanged,
+  } = evaluateCommissionSplitRows(rows, existingParticipations, rolePercentages);
   const hasAnyChanged =
     Math.abs(commissionPct - initialCommissionPct) > 0.005 ||
-    rows.some((r, i) => {
-      const orig = existingParticipations.find((p) => p.role === r.role);
-      if (!orig) return r.percentage !== defaultForRole(r.role);
-      return (
-        r.brokerId !== (orig.broker_id ?? "") ||
-        Math.abs(r.percentage - (orig.percentage ?? 0)) > 0.005
-      );
-    });
+    hasRowsChanged;
 
-  const canSave = sumOk && !hasEmptyBroker && hasAnyChanged;
+  const canSave = sumOk && !hasEmptyBroker && !hasDuplicateParticipant && hasAnyChanged;
 
   // ── Save ──
   const handleSave = async () => {
     setSaving(true);
     try {
-      const participations: BrokerParticipation[] = rows
-        .filter((r) => r.brokerId && r.percentage > 0)
-        .map((r) => ({
-          broker_id: r.brokerId,
-          role: r.role,
-          percentage: r.percentage,
-        }));
+      const participations = serializeCommissionSplitRows(rows);
 
       await dealService.updateBrokerParticipations(
         deal.id,
@@ -491,7 +440,7 @@ function CommissionSplitEditor({
                   const amount = totalCommissionAmount * (row.percentage / 100);
                   return (
                     <div
-                      key={row.role}
+                      key={row.rowKey}
                       className="grid grid-cols-1 sm:grid-cols-[1fr_140px_100px] gap-2 items-center rounded-lg border border-border bg-card px-3 py-2"
                     >
                       {/* Role + Broker select */}
@@ -499,25 +448,31 @@ function CommissionSplitEditor({
                         <p className="text-caption font-medium text-foreground truncate">
                           {ROLE_LABEL[row.role]}
                         </p>
-                        <Select
-                          value={row.brokerId || "__none__"}
-                          onValueChange={(v) => updateRowBroker(i, v === "__none__" ? "" : v)}
-                          disabled={row.percentage === 0}
-                        >
-                          <SelectTrigger className="mt-1 w-full h-8 text-xs">
-                            <SelectValue placeholder="Selecionar corretor…" />
-                          </SelectTrigger>
-                          <SelectContent>
-                            <SelectItem value="__none__" className="text-xs">
-                              Nenhum
-                            </SelectItem>
-                            {brokers.map((b) => (
-                              <SelectItem key={b.id} value={b.id} className="text-xs">
-                                {b.name}
+                        {row.role === "imobiliaria" ? (
+                          <p className="mt-1 text-xs text-muted-foreground">
+                            Sem favorecido: valor retido internamente.
+                          </p>
+                        ) : (
+                          <Select
+                            value={row.brokerId || "__none__"}
+                            onValueChange={(v) => updateRowBroker(i, v === "__none__" ? "" : v)}
+                            disabled={row.percentage === 0}
+                          >
+                            <SelectTrigger className="mt-1 w-full h-8 text-xs">
+                              <SelectValue placeholder="Selecionar corretor…" />
+                            </SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value="__none__" className="text-xs">
+                                Nenhum
                               </SelectItem>
-                            ))}
-                          </SelectContent>
-                        </Select>
+                              {brokers.map((b) => (
+                                <SelectItem key={b.id} value={b.id} className="text-xs">
+                                  {b.name}
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                        )}
                       </div>
 
                       {/* Percentage */}
@@ -559,6 +514,11 @@ function CommissionSplitEditor({
                   Corretor é obrigatório para toda função com percentual acima de 0%.
                 </p>
               )}
+              {hasDuplicateParticipant && (
+                <p className="text-micro text-status-destructive mt-0.5">
+                  O mesmo corretor não pode aparecer duas vezes na mesma função.
+                </p>
+              )}
             </section>
           </div>
 
@@ -590,7 +550,7 @@ function CommissionSplitEditor({
             <ul className="list-disc pl-4 text-sm space-y-0.5">
               <li>Comissão total: <strong>{commissionPct.toFixed(1)}%</strong> ({formatCurrencyBRL0(totalCommissionAmount)})</li>
               {rows.filter((r) => r.percentage > 0).map((r) => (
-                <li key={r.role}>
+                <li key={r.rowKey}>
                   {ROLE_LABEL[r.role]}: <strong>{r.percentage.toFixed(1)}%</strong>
                   {" "}({formatCurrencyBRL0(totalCommissionAmount * (r.percentage / 100))})
                 </li>

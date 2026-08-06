@@ -1,4 +1,4 @@
-import { useMemo, useState, type FormEvent } from "react";
+import { useMemo, useRef, useState, type FormEvent } from "react";
 import { Briefcase, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 
@@ -31,6 +31,14 @@ const ROLE_OPTIONS: { value: string; label: string }[] = [
 
 const emptyRow = (): SplitRow => ({ broker_id: "", role: "fechamento", percentage: undefined, amount: undefined });
 
+const newIdempotencyKey = () => {
+  const suffix =
+    typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+      ? crypto.randomUUID()
+      : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  return `manual-commission-batch:${suffix}`;
+};
+
 export function NovaComissaoModal({ onClose, onCreated }: NovaComissaoModalProps) {
   const { deals } = useEsteiraDeals();
   const { contracts } = useContractsContext();
@@ -40,6 +48,8 @@ export function NovaComissaoModal({ onClose, onCreated }: NovaComissaoModalProps
   const [dealId, setDealId] = useState("");
   const [splits, setSplits] = useState<SplitRow[]>(() => [emptyRow()]);
   const [saving, setSaving] = useState(false);
+  const pendingAttemptRef = useRef<{ fingerprint: string; idempotencyKey: string } | null>(null);
+  const requestInFlightRef = useRef(false);
 
   const resolvedContractId = useMemo(() => {
     if (!dealId) return undefined;
@@ -55,6 +65,7 @@ export function NovaComissaoModal({ onClose, onCreated }: NovaComissaoModalProps
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
+    if (requestInFlightRef.current) return;
     if (!dealId.trim()) {
       toast.error("Informe o negócio (deal) da comissão.");
       return;
@@ -71,13 +82,22 @@ export function NovaComissaoModal({ onClose, onCreated }: NovaComissaoModalProps
       amount: s.amount as number,
     }));
 
+    const payload = {
+      deal_id: dealId.trim(),
+      contract_id: resolvedContractId,
+      splits: payloadSplits,
+    };
+    const fingerprint = JSON.stringify(payload);
+    const pendingAttempt = pendingAttemptRef.current;
+    const idempotencyKey =
+      pendingAttempt?.fingerprint === fingerprint ? pendingAttempt.idempotencyKey : newIdempotencyKey();
+    pendingAttemptRef.current = { fingerprint, idempotencyKey };
+
+    requestInFlightRef.current = true;
     setSaving(true);
     try {
-      const created = await commissionService.createBatch({
-        deal_id: dealId.trim(),
-        contract_id: resolvedContractId,
-        splits: payloadSplits,
-      });
+      const created = await commissionService.createBatch(payload, idempotencyKey);
+      pendingAttemptRef.current = null;
       toast.success(created.length === 1 ? "Comissão criada." : `${created.length} comissões criadas.`);
       onCreated();
       onClose();
@@ -85,6 +105,7 @@ export function NovaComissaoModal({ onClose, onCreated }: NovaComissaoModalProps
       console.error(err);
       toast.error("Não foi possível criar as comissões.");
     } finally {
+      requestInFlightRef.current = false;
       setSaving(false);
     }
   };
@@ -247,4 +268,3 @@ export function NovaComissaoModal({ onClose, onCreated }: NovaComissaoModalProps
     </Dialog>
   );
 }
-

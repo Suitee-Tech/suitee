@@ -714,6 +714,23 @@ func (s *ContractService) SignContract(ctx context.Context, tenantID, contractID
 		return nil, errors.New("contract not found")
 	}
 
+	// A assinatura interna pode ser reenviada pelo navegador depois de timeout
+	// ou retry. Quando este mesmo signatário já fechou um contrato SIGNED, não
+	// atualize o agregado nem publique outro contract.signed: os consumidores
+	// financeiros usam o ID do evento para idempotência, portanto um novo evento
+	// representaria incorretamente um novo fato econômico. Ainda sincronizamos a
+	// projeção do deal para que o retry possa reparar uma gravação anterior parcial.
+	if c.Status == contract.StatusSigned {
+		for _, sig := range c.Signatories {
+			if sig.ID == signatoryID && sig.SignedAt != nil {
+				if err := s.syncAllDealSignersFromContract(ctx, c); err != nil {
+					return nil, err
+				}
+				return c, nil
+			}
+		}
+	}
+
 	// Snapshot do estado pré-assinatura para o audit (#471). Captura
 	// status do contrato + quantos signatários já tinham assinado, para
 	// que o /audit-trail possa diferenciar "primeira assinatura" de

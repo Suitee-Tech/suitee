@@ -201,7 +201,7 @@ func SetupRouter(
 	// Financial preview engine — read-only, projeta o ciclo financeiro
 	// (charges + commissions + transfers) antes da assinatura. Sem
 	// efeito colateral; reusa BuildChargesPreview dos services já
-	// construídos acima e ResolveBrokerCommissionShares do event_handler.
+	// construídos acima e ResolveCommissionPlan do pacote services.
 	financialPreviewService := service.NewFinancialPreviewService(
 		clients.NewDealClient(),
 		rentalConfigService,

@@ -10,7 +10,6 @@ import (
 	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/events/contracts"
-	"github.com/oginoino/toca/toca-financial/internal/domain/commission"
 	repository "github.com/oginoino/toca/toca-financial/internal/repositories"
 )
 
@@ -62,21 +61,17 @@ func NewContractSignedEventHandler(pgDB *database.PostgresDB, chargeService *Cha
 
 		p := in.Payload
 
-		// Aplica defaults do tenant quando commission_pct é 0 ou não foi
-		// definido no evento. O tenantSettings.Get sempre retorna um
-		// Settings populado (com DefaultCommissionPctRent/Sale) mesmo
-		// quando o tenant nunca customizou.
+		// Resolve o percentual-base uma vez com a mesma regra pura usada pelo
+		// preview. O plano por beneficiário será preenchido pelo broker step
+		// depois do eventual ajuste cross-company e compartilhado com o payout.
 		if p.CommissionPct == 0 && tenantSettings != nil {
 			if settings, err := tenantSettings.Get(ctx, p.TenantID); err == nil {
-				if isRentalDealType(p.Type) {
-					p.CommissionPct = settings.DefaultCommissionPctRent
-				} else {
-					p.CommissionPct = settings.DefaultCommissionPctSale
-				}
+				p.CommissionPct = ResolveCommissionPercentage(p.Type, p.CommissionPct, settings)
 				log.Printf("[INFO] commission_pct auto-filled from tenant defaults for deal %s: %.1f%%",
 					p.DealID, p.CommissionPct)
 			}
 		}
+		in.CommissionPlan = &ResolvedCommissionPlan{}
 
 		// Business Rules Validations - Return Early
 		if p.Value <= 0 {
@@ -99,11 +94,12 @@ func NewContractSignedEventHandler(pgDB *database.PostgresDB, chargeService *Cha
 			return err
 		}
 		// Provisiona o payout_order de comissão na assinatura (modelo
-		// manual). Best-effort: a falha não aborta o contract.signed —
-		// comissão/repasse já foram provisionados pela chain.
+		// manual). Uma falha precisa chegar ao consumer: a chain é idempotente
+		// por source_event_id, então o redrive pode completar o provisionamento
+		// sem marcar prematuramente o evento como processado.
 		if payoutOrchestration != nil {
 			if err := payoutOrchestration.OnContractSigned(ctx, in); err != nil {
-				log.Printf("[WARN] payout provisioning failed for contract %s: %v", p.ContractID, err)
+				return fmt.Errorf("payout provisioning failed for contract %s: %w", p.ContractID, err)
 			}
 		}
 		return nil
@@ -266,84 +262,6 @@ func royaltyBaseAmount(base string, dealValue, commissionAmount, totalDeductions
 	default:
 		return commissionAmount
 	}
-}
-
-// brokerCommissionShare carries the resolved (Percentage, Amount) tuple
-// per broker so the Transaction-ledger loop and the Commission-entity
-// loop agree on the numbers.
-type brokerCommissionShare struct {
-	BrokerID   string
-	Role       string
-	Percentage float64
-	Amount     float64
-}
-
-// resolveBrokerCommissionShares maps the event payload's
-// BrokerParticipations into a slice of fully-resolved shares. When the
-// payload omits or zeroes the percentage for a role, `rules` (per-tenant
-// overrides) is consulted before the fallback to
-// commission.DefaultPercentages — commission.PercentageFor encapsulates
-// the override → default → 0 chain.
-//
-// Sum validation (issue #420): the resolved percentages must total
-// 100% (±0.02 tolerance for floating-point rounding). If they don't,
-// a log warning is emitted and audit is recorded so operators can
-// identify the affected commission distribution from the admin dashboard.
-// The function still returns the resolved shares — callers (ledger
-// writes, Commission entities) can still commit them, but the audit
-// record surfaces the discrepancy for ops to correct manually.
-func resolveBrokerCommissionShares(bps []contracts.BrokerParticipation, totalCommission float64, rules []commission.Rule) []brokerCommissionShare {
-	out := make([]brokerCommissionShare, 0, len(bps))
-	var sumPct float64
-	for _, bp := range bps {
-		pct := bp.Percentage
-		if pct == 0 {
-			pct = commission.PercentageFor(rules, commission.Role(strings.ToLower(strings.TrimSpace(bp.Role))))
-		}
-		sumPct += pct
-		out = append(out, brokerCommissionShare{
-			BrokerID:   bp.BrokerID,
-			Role:       bp.Role,
-			Percentage: pct,
-			Amount:     totalCommission * (pct / 100),
-		})
-	}
-
-	if len(out) > 0 && (sumPct < 100-0.02 || sumPct > 100+0.02) {
-		log.Printf("[WARN] broker commission shares do not sum to 100%%: got %.2f%% across %d participations. Unallocated commission: %.2f",
-			sumPct, len(out), totalCommission*(1-sumPct/100))
-	}
-
-	return out
-}
-
-// BrokerCommissionShare é a versão exportada de brokerCommissionShare
-// — consumida pelo FinancialPreviewService para projetar comissões
-// sem duplicar a resolução de percentage chain (override → default).
-type BrokerCommissionShare struct {
-	BrokerID   string
-	Role       string
-	Percentage float64
-	Amount     float64
-}
-
-// ResolveBrokerCommissionShares é a versão exportada de
-// resolveBrokerCommissionShares — delega para a função privada e
-// converte o resultado para o tipo público. Mesmo resultado, mesmas
-// regras de override/default; sem efeito colateral. Vide
-// FinancialPreviewService.appendCommissionPreview.
-func ResolveBrokerCommissionShares(bps []contracts.BrokerParticipation, totalCommission float64, rules []commission.Rule) []BrokerCommissionShare {
-	shares := resolveBrokerCommissionShares(bps, totalCommission, rules)
-	out := make([]BrokerCommissionShare, len(shares))
-	for i, s := range shares {
-		out[i] = BrokerCommissionShare{
-			BrokerID:   s.BrokerID,
-			Role:       s.Role,
-			Percentage: s.Percentage,
-			Amount:     s.Amount,
-		}
-	}
-	return out
 }
 
 // isSaleDealType accepts both English ("SALE") and Portuguese ("venda")

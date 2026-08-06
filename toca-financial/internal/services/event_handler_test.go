@@ -9,10 +9,12 @@ import (
 	"github.com/oginoino/toca/toca-financial/internal/domain/charge"
 	"github.com/oginoino/toca/toca-financial/internal/domain/commission"
 	"github.com/oginoino/toca/toca-financial/internal/domain/payout_order"
+	"github.com/oginoino/toca/toca-financial/internal/domain/tenant_financial_settings"
 	"github.com/oginoino/toca/toca-financial/internal/domain/transaction"
 	"github.com/oginoino/toca/toca-financial/internal/domain/transfer"
 	service "github.com/oginoino/toca/toca-financial/internal/services"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 // mockCommissionRepo captures Commission entities created by the SALE path
@@ -172,6 +174,11 @@ func (m *mockTxRepo) GetByID(ctx context.Context, id string) (*transaction.Trans
 	return nil, nil
 }
 func (m *mockTxRepo) GetBySourceEventID(ctx context.Context, tenantID, sourceEventID string) (*transaction.Transaction, error) {
+	for _, tx := range m.created {
+		if tx.TenantID == tenantID && tx.SourceEventID == sourceEventID {
+			return tx, nil
+		}
+	}
 	return nil, nil
 }
 func (m *mockTxRepo) Update(ctx context.Context, t *transaction.Transaction) error { return nil }
@@ -273,6 +280,32 @@ func (r *noopPayoutOrderRepo) Update(_ context.Context, _ *payout_order.PayoutOr
 	return nil
 }
 func (r *noopPayoutOrderRepo) Delete(_ context.Context, _ string, _ string) error { return nil }
+
+type staticCommissionRulesRepo struct {
+	rules []commission.Rule
+}
+
+func (r *staticCommissionRulesRepo) List(_ context.Context, _ string) ([]commission.Rule, error) {
+	return append([]commission.Rule(nil), r.rules...), nil
+}
+
+func (r *staticCommissionRulesRepo) Upsert(_ context.Context, _ string, rules []commission.Rule) error {
+	r.rules = append([]commission.Rule(nil), rules...)
+	return nil
+}
+
+type staticFinancialSettingsRepo struct {
+	settings *tenant_financial_settings.Settings
+}
+
+func (r *staticFinancialSettingsRepo) Get(_ context.Context, _ string) (*tenant_financial_settings.Settings, error) {
+	return r.settings, nil
+}
+
+func (r *staticFinancialSettingsRepo) Upsert(_ context.Context, settings *tenant_financial_settings.Settings) error {
+	r.settings = settings
+	return nil
+}
 
 // fakeRoyaltyLookup feeds canned partner_royalty rows to the orchestration so
 // the royalty-at-signing provisioning can be asserted without a DB.
@@ -455,6 +488,64 @@ func TestContractSignedEventHandler_SALE_appliesDefaultPercentagesWhenBPPercenta
 	assert.Equal(t, 300.0, commRepo.created[1].Amount)
 }
 
+func TestContractSignedEventHandler_TenantDefaultAndResolvedRuleKeepAllOutputsEqual(t *testing.T) {
+	cRepo := &mockChargeRepo{}
+	tRepo := &mockTransferRepo{}
+	txRepo := &mockTxRepo{}
+	commRepo := &mockCommissionRepo{}
+	payoutRepo := &noopPayoutOrderRepo{}
+
+	cService := service.NewChargeService(cRepo, nil)
+	tService := service.NewTransferService(tRepo)
+	txService := service.NewTransactionService(txRepo)
+	commService := service.NewCommissionService(commRepo)
+	rulesService := service.NewCommissionRulesService(&staticCommissionRulesRepo{rules: []commission.Rule{
+		{TenantID: "tenant-1", Role: commission.RoleCaptador, DefaultPercentage: 40},
+		{TenantID: "tenant-1", Role: commission.RoleImobiliaria, DefaultPercentage: 60},
+	}})
+	settings := tenant_financial_settings.New("tenant-1")
+	settings.DefaultCommissionPctSale = 7.5
+	settingsService := service.NewTenantFinancialSettingsService(&staticFinancialSettingsRepo{settings: settings})
+	payoutService := service.NewPayoutOrchestrationService(payoutRepo, nil, nil)
+
+	handler := service.NewContractSignedEventHandler(nil, cService, tService, txService, nil, nil, commService, nil, nil, nil, rulesService, settingsService, payoutService)
+	payload := map[string]interface{}{
+		"contract_id":    "cont-resolved",
+		"deal_id":        "deal-resolved",
+		"tenant_id":      "tenant-1",
+		"type":           "SALE",
+		"value":          2000.0,
+		"commission_pct": 0.0,
+		"customer_id":    "customer-1",
+		"owner_id":       "owner-1",
+		"property_id":    "property-1",
+		"broker_participations": []interface{}{
+			map[string]interface{}{
+				"broker_id": "broker-1",
+				"role":      "captador",
+				// Omitted percentage resolves to the tenant rule (40%).
+			},
+			map[string]interface{}{
+				"role": "imobiliaria",
+				// Retained remainder closes the plan without creating a payable.
+			},
+		},
+	}
+
+	err := handler(context.Background(), mockEvent{name: "contract.signed", payload: payload})
+
+	require.NoError(t, err)
+	require.Len(t, txRepo.created, 1)
+	require.Len(t, commRepo.created, 1)
+	require.Len(t, payoutRepo.created, 1)
+	// 7.5% (tenant SALE default) of 2,000 = 150; captador gets 40% = 60.
+	assert.Equal(t, 60.0, txRepo.created[0].Value)
+	assert.Equal(t, 60.0, commRepo.created[0].Amount)
+	assert.Equal(t, 40.0, commRepo.created[0].Percentage)
+	assert.Equal(t, int64(6000), payoutRepo.created[0].AmountCents)
+	assert.Equal(t, 40.0, payoutRepo.created[0].SourceRef["split_pct"])
+}
+
 // RENT contracts now ALSO provision Commission entities (PENDING) per broker
 // in the manual model — settled manually via /commissions/:id/pay. Regression
 // guard that the entity persistence covers RENT, not just SALE.
@@ -500,10 +591,9 @@ func TestContractSignedEventHandler_RENT_persistsCommissionEntities(t *testing.T
 	assert.Len(t, txRepo.created, 1)
 }
 
-// SALE sem broker_participations → ledger total goes through (existing
-// behavior), fallback Commission entity is created with synthetic
-// broker_id so it appears in the finance panel, and the pipeline
-// doesn't fail.
+// SALE sem broker_participations → a obrigação fica consolidada no ledger.
+// Nenhuma Commission com broker_id sintético pode ser criada: preview e
+// materialização permanecem iguais até existirem beneficiários reais.
 func TestContractSignedEventHandler_SALE_noParticipationsDoesNotFail(t *testing.T) {
 	cRepo := &mockChargeRepo{}
 	tRepo := &mockTransferRepo{}
@@ -532,7 +622,7 @@ func TestContractSignedEventHandler_SALE_noParticipationsDoesNotFail(t *testing.
 
 	err := handler(context.Background(), mockEvent{name: "contract.signed", payload: payload})
 	assert.NoError(t, err)
-	assert.Len(t, commRepo.created, 1, "fallback commission entity is created with synthetic broker_id")
+	assert.Empty(t, commRepo.created, "missing beneficiaries must not create synthetic Commission entities")
 	assert.Len(t, txRepo.created, 1, "fallback total commission still goes into the ledger")
 }
 
