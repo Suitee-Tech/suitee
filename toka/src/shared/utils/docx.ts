@@ -223,6 +223,17 @@ interface XmlRange {
   end: number;
 }
 
+type LiteralBrace = '{' | '}';
+
+const DOCX_TEXT_PART_PATTERN =
+  /^word\/(?:document|header[^/]*|footer[^/]*|footnotes|endnotes|comments)\.xml$/;
+const OPEN_BRACE_ENTITY = '&#123;';
+const CLOSE_BRACE_ENTITY = '&#125;';
+const LEADING_OPEN_BRACE_PATTERN = /^(?:\{|&#(?:0*123|x0*7b);)/i;
+const LEADING_CLOSE_BRACE_PATTERN = /^(?:\}|&#(?:0*125|x0*7d);)/i;
+const TRAILING_OPEN_BRACE_PATTERN = /(?:\{|&#(?:0*123|x0*7b);)$/i;
+const TRAILING_CLOSE_BRACE_PATTERN = /(?:\}|&#(?:0*125|x0*7d);)$/i;
+
 function getOutermostParagraphRanges(xml: string): XmlRange[] {
   const tagPattern = /<w:p(?:\s[^>]*)?>|<\/w:p>/g;
   const ranges: XmlRange[] = [];
@@ -264,14 +275,97 @@ function mapDocxParagraphs(
   return output.join('');
 }
 
+function getLeadingLiteralBrace(content: string): LiteralBrace | null {
+  if (LEADING_OPEN_BRACE_PATTERN.test(content)) return '{';
+  if (LEADING_CLOSE_BRACE_PATTERN.test(content)) return '}';
+  return null;
+}
+
+function getTrailingLiteralBrace(content: string): LiteralBrace | null {
+  if (TRAILING_OPEN_BRACE_PATTERN.test(content)) return '{';
+  if (TRAILING_CLOSE_BRACE_PATTERN.test(content)) return '}';
+  return null;
+}
+
+function encodeLeadingLiteralBrace(content: string, brace: LiteralBrace): string {
+  return brace === '{'
+    ? content.replace(LEADING_OPEN_BRACE_PATTERN, OPEN_BRACE_ENTITY)
+    : content.replace(LEADING_CLOSE_BRACE_PATTERN, CLOSE_BRACE_ENTITY);
+}
+
+/**
+ * O Docxtemplater concatena todos os `<w:t>` de uma parte e ignora limites
+ * visuais como parágrafos e `<w:br/>`. Sem esta barreira, duas chaves simples
+ * em linhas diferentes podem virar artificialmente `{{` ou `}}`.
+ *
+ * A segunda chave é codificada como entidade XML, que o Word continua exibindo
+ * normalmente, mas que não participa da gramática de delimitadores. Runs comuns
+ * não são barreiras, portanto uma tag real dividida entre runs segue funcionando.
+ */
+function protectBracesAcrossStructuralBreaks(xml: string): string {
+  const structuralTokenPattern =
+    /(<w:t\b[^>]*>)([\s\S]*?)(<\/w:t>)|<\/?w:p\b[^>]*>|<w:(?:br|cr|tab)\b[^>]*\/?\s*>/g;
+  let previousTrailingBrace: LiteralBrace | null = null;
+  let crossedStructuralBreak = false;
+
+  return xml.replace(
+    structuralTokenPattern,
+    (
+      token,
+      textOpen: string | undefined,
+      content: string | undefined,
+      textClose: string | undefined,
+    ) => {
+      if (textOpen !== undefined && content !== undefined && textClose !== undefined) {
+        if (content.length === 0) return token;
+
+        const leadingBrace = getLeadingLiteralBrace(content);
+        const boundaryBrace = crossedStructuralBreak &&
+          leadingBrace !== null &&
+          leadingBrace === previousTrailingBrace
+          ? leadingBrace
+          : null;
+        const protectedContent = boundaryBrace !== null
+          ? encodeLeadingLiteralBrace(content, boundaryBrace)
+          : content;
+
+        previousTrailingBrace = getTrailingLiteralBrace(protectedContent);
+        crossedStructuralBreak = false;
+        return `${textOpen}${protectedContent}${textClose}`;
+      }
+
+      crossedStructuralBreak = true;
+      return token;
+    },
+  );
+}
+
+function protectDocxStructuralBraceBoundaries(input: ArrayBuffer): ArrayBuffer {
+  const zip = new PizZip(input);
+  const partNames = Object.keys(zip.files).filter((name) =>
+    DOCX_TEXT_PART_PATTERN.test(name),
+  );
+  let changed = false;
+  for (const partName of partNames) {
+    const file = zip.file(partName);
+    if (!file) continue;
+    const xml = file.asText();
+    const protectedXml = protectBracesAcrossStructuralBreaks(xml);
+    if (protectedXml !== xml) {
+      zip.file(partName, protectedXml);
+      changed = true;
+    }
+  }
+  return changed ? zip.generate({ type: 'arraybuffer' }) : input;
+}
+
 function collectVariableTags(input: ArrayBuffer): LogicalVariableTag[] {
   const zip = new PizZip(input);
-  const textPartPattern = /^word\/(?:document|header[^/]*|footer[^/]*|footnotes|endnotes|comments)\.xml$/;
   const textNodePattern = /<w:t\b[^>]*>([\s\S]*?)<\/w:t>/g;
   const variablePattern = /\{\{\s*([#^/]?)\s*([a-zA-Z0-9_][a-zA-Z0-9_.]*)\s*\}\}/g;
   const found = new Map<string, LogicalVariableTag>();
 
-  for (const partName of Object.keys(zip.files).filter((name) => textPartPattern.test(name))) {
+  for (const partName of Object.keys(zip.files).filter((name) => DOCX_TEXT_PART_PATTERN.test(name))) {
     const xml = zip.file(partName)?.asText();
     if (!xml) continue;
     for (const range of getOutermostParagraphRanges(xml)) {
@@ -314,7 +408,9 @@ function normalizeXmlTextEntities(value: string): string {
     .replace(/&#(?:0*60|x0*3c);/gi, '&lt;')
     .replace(/&#(?:0*62|x0*3e);/gi, '&gt;')
     .replace(/&#(?:0*34|x0*22);/gi, '"')
-    .replace(/&#(?:0*39|x0*27);/gi, "'");
+    .replace(/&#(?:0*39|x0*27);/gi, "'")
+    .replace(/&#(?:0*123|x0*7b);/gi, '{')
+    .replace(/&#(?:0*125|x0*7d);/gi, '}');
 }
 
 function replaceTextAcrossRuns(
@@ -425,13 +521,12 @@ export function replaceDocxText(
   const zip = new PizZip(input);
   const search = escapeDocxText(searchText);
   const replacement = escapeDocxText(replacementText);
-  const textPartPattern = /^word\/(?:document|header[^/]*|footer[^/]*|footnotes|endnotes|comments)\.xml$/;
   let remaining = replaceAll ? Number.POSITIVE_INFINITY : 1;
   let remainingToSkip = replaceAll ? 0 : Math.max(0, occurrenceIndex);
   let replacements = 0;
 
   const partNames = Object.keys(zip.files)
-    .filter((name) => textPartPattern.test(name))
+    .filter((name) => DOCX_TEXT_PART_PATTERN.test(name))
     .sort((left, right) => {
       if (left === 'word/document.xml') return -1;
       if (right === 'word/document.xml') return 1;
@@ -527,19 +622,38 @@ function normalizeLoopTagSpacing(input: ArrayBuffer): ArrayBuffer {
 }
 
 function prepareDocxContent(base64Content: string): ArrayBuffer {
-  return normalizeLoopTagSpacing(bytesToArrayBuffer(decodeBase64Bytes(base64Content)));
+  const decoded = bytesToArrayBuffer(decodeBase64Bytes(base64Content));
+  // A proteção precisa vir antes da normalização: o scanner de loops também
+  // concatena runs e poderia criar `{{#lista}}` através de uma quebra visual.
+  // A segunda passagem mantém a barreira caso uma substituição legítima tenha
+  // reserializado entidades numéricas em outro trecho do mesmo parágrafo.
+  const protectedInput = protectDocxStructuralBraceBoundaries(decoded);
+  const normalized = normalizeLoopTagSpacing(protectedInput);
+  return normalized === protectedInput
+    ? normalized
+    : protectDocxStructuralBraceBoundaries(normalized);
 }
 
-function createDocxtemplater(zip: PizZip, tolerateLiteralBraces: boolean): Docxtemplater {
+function createDocxtemplater(
+  zip: PizZip,
+  { allowLegacyUnclosedOpening = false }: {
+    allowLegacyUnclosedOpening?: boolean;
+  } = {},
+): Docxtemplater {
   return new Docxtemplater(zip, {
     paragraphLoop: true,
     linebreaks: true,
     delimiters: TEMPLATE_DELIMITERS,
     parser: templateParser,
     errorLogging: false,
-    syntax: tolerateLiteralBraces
-      ? { allowUnopenedTag: true, allowUnclosedTag: true }
-      : undefined,
+    // JSON e outros trechos literais podem terminar objetos aninhados com `}}`
+    // (duas chaves simples adjacentes). Esses caracteres não são uma tag sem
+    // abertura. A inspeção ainda rejeita `{{tag` incompleta; somente preview e
+    // geração preservam esse caso para compatibilidade com modelos legados.
+    syntax: {
+      allowUnopenedTag: true,
+      allowUnclosedTag: allowLegacyUnclosedOpening,
+    },
     nullGetter(part) {
       if (!part.module) return `{{${part.value}}}`;
       return '';
@@ -622,23 +736,30 @@ function toTemplateIssues(error: unknown): DocxTemplateIssue[] {
   }));
 }
 
-/** Compila de forma estrita e extrai variáveis do DOCX lógico, inclusive entre runs. */
+/**
+ * Compila o template e extrai variáveis do DOCX lógico, inclusive entre runs.
+ * Fechamentos formados por chaves JSON são conteúdo literal; aberturas de tag
+ * incompletas e erros estruturais de tags completas continuam inválidos.
+ */
 export function inspectDocxTemplate(base64Content: string): DocxTemplateInspection {
   try {
-    const doc = createDocxtemplater(new PizZip(prepareDocxContent(base64Content)), false);
+    const doc = createDocxtemplater(new PizZip(prepareDocxContent(base64Content)));
     return { valid: true, variables: extractTemplateVariables(doc), issues: [] };
   } catch (error) {
     return { valid: false, variables: [], issues: toTemplateIssues(error) };
   }
 }
 
-/** Extrai variáveis para o preview tolerando chaves literais órfãs de modelos legados. */
+/** Extrai variáveis para o preview sem confundir chaves literais com tags. */
 export function extractDocxTemplateVariables(
   base64Content: string,
   data?: Record<string, unknown>,
 ): string[] {
   try {
-    const doc = createDocxtemplater(new PizZip(prepareDocxContent(base64Content)), true);
+    const doc = createDocxtemplater(
+      new PizZip(prepareDocxContent(base64Content)),
+      { allowLegacyUnclosedOpening: true },
+    );
     return extractTemplateVariables(doc, data);
   } catch {
     return [];
@@ -667,7 +788,7 @@ export const fillDocxTemplate = (
   try {
     const zip = new PizZip(prepareDocxContent(base64Content));
     // Delimitadores órfãos são texto literal; erros estruturais de loop continuam estritos.
-    const doc = createDocxtemplater(zip, true);
+    const doc = createDocxtemplater(zip, { allowLegacyUnclosedOpening: true });
     doc.render(data);
 
     const outputBase64 = doc.getZip().generate({ type: 'base64' });

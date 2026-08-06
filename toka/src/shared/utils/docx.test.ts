@@ -82,18 +82,25 @@ function readDocumentXml(base64: string): string {
   return new PizZip(payload, { base64: true }).file('word/document.xml')!.asText();
 }
 
-function readDocumentText(base64: string): string {
-  return readDocumentXml(base64)
+function decodeWordXmlText(xml: string): string {
+  return xml
     .replace(/<[^>]+>/g, '')
     .replace(/&amp;/g, '&')
     .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>');
+    .replace(/&gt;/g, '>')
+    .replace(/&#(?:0*123|x0*7b);/gi, '{')
+    .replace(/&#(?:0*125|x0*7d);/gi, '}');
+}
+
+function readDocumentText(base64: string): string {
+  return decodeWordXmlText(readDocumentXml(base64));
 }
 
 function readPartText(base64: string, partName: string): string {
   const payload = base64.includes(',') ? base64.split(',')[1] : base64;
-  return new PizZip(payload, { base64: true }).file(partName)!.asText()
-    .replace(/<[^>]+>/g, '');
+  return decodeWordXmlText(
+    new PizZip(payload, { base64: true }).file(partName)!.asText(),
+  );
 }
 
 function base64ToArrayBuffer(base64: string): ArrayBuffer {
@@ -129,6 +136,89 @@ describe('fillDocxTemplate', () => {
     const output = fillDocxTemplate(template, { name: 'Suitee' });
 
     expect(readDocumentText(output)).toContain('SuiteePara Parceiros de GarantiaAutomatica}}');
+  });
+
+  it('preserves nested JSON while rendering adjacent template variables', () => {
+    const template = createDocxBase64(
+      '<w:p><w:r><w:t>{{name}}</w:t></w:r>' +
+      '<w:r><w:t> payload: {"provider":{"rules":{"active":true}}}</w:t></w:r></w:p>',
+    );
+
+    const output = fillDocxTemplate(template, { name: 'Suitee' });
+
+    expect(readDocumentText(output)).toContain(
+      'Suitee payload: {"provider":{"rules":{"active":true}}}',
+    );
+  });
+
+  it('preserves adjacent JSON closing braces split across Word runs', () => {
+    const template = createDocxBase64(
+      '<w:p><w:r><w:t>{"provider":{"active":true}</w:t></w:r>' +
+      '<w:r><w:t>}</w:t></w:r></w:p>',
+    );
+
+    const output = fillDocxTemplate(template, {});
+
+    expect(readDocumentText(output)).toContain('{"provider":{"active":true}}');
+  });
+
+  it('does not turn braces from separate paragraphs into a template variable', () => {
+    const template = createDocxBase64(
+      '<w:p><w:r><w:t>{</w:t></w:r></w:p>' +
+      '<w:p><w:r><w:t>{literal</w:t></w:r></w:p>' +
+      '<w:p><w:r><w:t>}</w:t></w:r></w:p>' +
+      '<w:p><w:r><w:t>}</w:t></w:r></w:p>',
+    );
+
+    const output = fillDocxTemplate(template, { literal: 'NÃO SUBSTITUIR' });
+    const xml = readDocumentXml(output);
+
+    expect(readDocumentText(output)).toContain('{{literal}}');
+    expect(readDocumentText(output)).not.toContain('NÃO SUBSTITUIR');
+    expect(xml.match(/<w:p\b/g)).toHaveLength(4);
+    expect(xml).toContain('&#123;literal');
+    expect(xml).toContain('&#125;');
+  });
+
+  it.each([
+    ['line breaks', 'br'],
+    ['carriage returns', 'cr'],
+    ['tabs', 'tab'],
+  ])(
+    'does not turn braces separated by Word %s into a template variable',
+    (_label, boundaryTag) => {
+      const boundary = `<w:${boundaryTag}/>`;
+      const template = createDocxBase64(
+        '<w:p>' +
+        `<w:r><w:t>{</w:t>${boundary}</w:r>` +
+        `<w:r><w:t>{literal</w:t>${boundary}</w:r>` +
+        `<w:r><w:t>}</w:t>${boundary}</w:r>` +
+        '<w:r><w:t>}</w:t></w:r>' +
+        '</w:p>',
+      );
+
+      const output = fillDocxTemplate(template, { literal: 'NÃO SUBSTITUIR' });
+      const xml = readDocumentXml(output);
+
+      expect(readDocumentText(output)).toContain('{{literal}}');
+      expect(readDocumentText(output)).not.toContain('NÃO SUBSTITUIR');
+      expect(xml.match(new RegExp(`<w:${boundaryTag}\\/>`, 'g'))).toHaveLength(3);
+    },
+  );
+
+  it('does not normalize a loop-like tag synthesized across a Word break', () => {
+    const template = createDocxBase64(
+      '<w:p><w:r><w:t>{</w:t><w:br/></w:r>' +
+      '<w:r><w:t>{ # buyers }}</w:t></w:r></w:p>',
+    );
+
+    const output = fillDocxTemplate(template, {
+      buyers: [{ name: 'Maria' }],
+    });
+
+    expect(readDocumentText(output)).toContain('{{ # buyers }}');
+    expect(readDocumentText(output)).not.toContain('Maria');
+    expect(readDocumentXml(output).match(/<w:br\/>/g)).toHaveLength(1);
   });
 
   it('renders tags split across Word runs', () => {
@@ -321,6 +411,26 @@ describe('fillDocxTemplate', () => {
     expect(readDocumentText(output)).toContain('Maria');
     expect(readPartText(output, 'word/header4.xml')).toContain('Suitee');
   });
+
+  it('does not synthesize variables across paragraphs in headers', () => {
+    const template = createDocxWithHeaderBase64(
+      '<w:p><w:r><w:t>{{buyer_name}}</w:t></w:r></w:p>',
+      '<w:p><w:r><w:t>{</w:t></w:r></w:p>' +
+      '<w:p><w:r><w:t>{header_literal</w:t></w:r></w:p>' +
+      '<w:p><w:r><w:t>}</w:t></w:r></w:p>' +
+      '<w:p><w:r><w:t>}</w:t></w:r></w:p>',
+    );
+
+    const output = fillDocxTemplate(template, {
+      buyer_name: 'Maria',
+      header_literal: 'NÃO SUBSTITUIR',
+    });
+    const headerText = readPartText(output, 'word/header4.xml');
+
+    expect(readDocumentText(output)).toContain('Maria');
+    expect(headerText).toContain('{{header_literal}}');
+    expect(headerText).not.toContain('NÃO SUBSTITUIR');
+  });
 });
 
 describe('inspectDocxTemplate', () => {
@@ -336,15 +446,107 @@ describe('inspectDocxTemplate', () => {
     expect(inspection.variables).toEqual(['buyer.name', 'buyers']);
   });
 
-  it('reports orphan delimiters before a template is saved', () => {
+  it('accepts nested JSON closing braces as literal document content', () => {
     const template = createDocxBase64(
-      '<w:p><w:r><w:t>{{name}}Para Parceiros}}</w:t></w:r></w:p>',
+      '<w:p><w:r><w:t>{"provider":{"name":"Garantia","rules":{"active":true}}</w:t></w:r>' +
+      '<w:r><w:t>}</w:t></w:r></w:p>',
+    );
+
+    const inspection = inspectDocxTemplate(template);
+
+    expect(inspection).toEqual({ valid: true, variables: [], issues: [] });
+  });
+
+  it('accepts consecutive single opening braces separated by paragraphs', () => {
+    const template = createDocxBase64(
+      '<w:p><w:r><w:t>{</w:t></w:r></w:p>' +
+      '<w:p><w:r><w:t>{</w:t></w:r></w:p>',
+    );
+
+    expect(inspectDocxTemplate(template)).toEqual({
+      valid: true,
+      variables: [],
+      issues: [],
+    });
+  });
+
+  it('does not extract a variable whose braces are on separate lines', () => {
+    const template = createDocxBase64(
+      '<w:p><w:r><w:t>{</w:t></w:r></w:p>' +
+      '<w:p><w:r><w:t>{literal</w:t></w:r></w:p>' +
+      '<w:p><w:r><w:t>}</w:t></w:r></w:p>' +
+      '<w:p><w:r><w:t>}</w:t></w:r></w:p>',
+    );
+
+    expect(inspectDocxTemplate(template)).toEqual({
+      valid: true,
+      variables: [],
+      issues: [],
+    });
+  });
+
+  it('does not validate a loop synthesized across a Word break', () => {
+    const template = createDocxBase64(
+      '<w:p><w:r><w:t>{</w:t><w:br/></w:r>' +
+      '<w:r><w:t>{ # buyers }}</w:t></w:r></w:p>',
+    );
+
+    expect(inspectDocxTemplate(template)).toEqual({
+      valid: true,
+      variables: [],
+      issues: [],
+    });
+  });
+
+  it('extracts real variables without interpreting adjacent JSON braces as tags', () => {
+    const template = createDocxBase64(
+      '<w:p><w:r><w:t>{{partner.name}}</w:t></w:r>' +
+      '<w:r><w:t> {"items":[{"meta":{"active":true}},{"meta":{"active":false}}]}</w:t></w:r></w:p>',
+    );
+
+    expect(inspectDocxTemplate(template)).toEqual({
+      valid: true,
+      variables: ['partner.name'],
+      issues: [],
+    });
+  });
+
+  it('still rejects mismatched loop tags as structural errors', () => {
+    const template = createDocxBase64(
+      '<w:p><w:r><w:t>{{#buyers}}{{name}}{{/sellers}}</w:t></w:r></w:p>',
     );
 
     const inspection = inspectDocxTemplate(template);
 
     expect(inspection.valid).toBe(false);
-    expect(inspection.issues.some((issue) => issue.id === 'unopened_tag')).toBe(true);
+    expect(inspection.issues.map((issue) => issue.id)).toContain(
+      'closing_tag_does_not_match_opening_tag',
+    );
+  });
+
+  it.each([
+    ['an unclosed loop', '{{#buyers}}{{name}}', 'unclosed_loop'],
+    ['a loop closing tag without an opening', '{{/buyers}}', 'unopened_loop'],
+  ])('still rejects %s', (_description, templateText, expectedIssue) => {
+    const template = createDocxBase64(
+      `<w:p><w:r><w:t>${templateText}</w:t></w:r></w:p>`,
+    );
+
+    const inspection = inspectDocxTemplate(template);
+
+    expect(inspection.valid).toBe(false);
+    expect(inspection.issues.map((issue) => issue.id)).toContain(expectedIssue);
+  });
+
+  it('still rejects an incomplete variable opening when saving a template', () => {
+    const template = createDocxBase64(
+      '<w:p><w:r><w:t>{{buyer_name</w:t></w:r></w:p>',
+    );
+
+    const inspection = inspectDocxTemplate(template);
+
+    expect(inspection.valid).toBe(false);
+    expect(inspection.issues.map((issue) => issue.id)).toContain('unclosed_tag');
   });
 
   it('extracts variables from dynamically numbered headers', () => {
