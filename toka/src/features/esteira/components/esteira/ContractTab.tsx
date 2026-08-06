@@ -26,7 +26,11 @@ import { brokerService, BrokerDTO } from "../../../../shared/services/broker.ser
 import { templateService, ContractTemplate } from "../../../../shared/services/template.service";
 import type { FirstChargeType } from "../../../../shared/rentals/types";
 import { unwrapApiData } from "../../../../shared/services/api";
-import { fillDocxTemplate, base64ToFile } from "../../../../shared/utils/docx";
+import {
+  base64ToFile,
+  extractDocxTemplateVariables,
+  fillDocxTemplate,
+} from "../../../../shared/utils/docx";
 import { formatISODateBR } from "../../../../shared/utils/format";
 import { formatPhoneBR } from "../../../../shared/utils/masks";
 import { SuperDocEditor, SuperDocRef } from "@superdoc-dev/react";
@@ -207,6 +211,10 @@ export function ContractTab({
   const [previewFile, setPreviewFile] = useState<File | null>(null);
   const [showVariableForm, setShowVariableForm] = useState(false);
   const [autoFilledData, setAutoFilledData] = useState<Record<string, any>>({});
+  const [previewTemplateId, setPreviewTemplateId] = useState("");
+  const [previewSourceFingerprint, setPreviewSourceFingerprint] = useState("");
+  const [previewFormRevision, setPreviewFormRevision] = useState(0);
+  const [previewVariableKeys, setPreviewVariableKeys] = useState<string[]>([]);
   const editorRef = useRef<SuperDocRef>(null);
 
   const signers = dealDetails?.signers || [];
@@ -294,6 +302,14 @@ export function ContractTab({
       contract,
     });
 
+  const fingerprintVariableData = (data: Record<string, any>): string => {
+    // Em vendas, esse campo é criado com `new Date().toISOString()` a cada
+    // chamada. O restante dos campos de data já detecta mudanças relevantes.
+    const stableData = { ...data };
+    delete stableData.contract_start_date_iso;
+    return JSON.stringify(stableData);
+  };
+
   const handlePreviewContract = () => {
     if (!dealDetails) return;
     const template = templates.find((t) => t.id === selectedTemplateId);
@@ -304,6 +320,17 @@ export function ContractTab({
 
     const data = buildVariableData();
     setAutoFilledData(data);
+    setPreviewVariableKeys(Array.from(new Set([
+      ...(template.variables || []),
+      ...extractDocxTemplateVariables(template.content, data),
+    ])));
+    // Um preview anterior não pode voltar a ser considerado atual enquanto o
+    // novo formulário ainda não foi confirmado.
+    setShowPreview(false);
+    setPreviewFile(null);
+    setPreviewTemplateId("");
+    setPreviewSourceFingerprint("");
+    setPreviewFormRevision((revision) => revision + 1);
     setShowVariableForm(true);
   };
 
@@ -317,6 +344,8 @@ export function ContractTab({
       const base64Filled = fillDocxTemplate(template.content, finalData);
       const file = base64ToFile(base64Filled, `Preview_${template.name}.docx`);
       setPreviewFile(file);
+      setPreviewTemplateId(template.id);
+      setPreviewSourceFingerprint(fingerprintVariableData(autoFilledData));
       setShowPreview(true);
     } catch (e: any) {
       if (e.properties && e.properties.errors) {
@@ -340,6 +369,15 @@ export function ContractTab({
 
   const handleGenerateContract = async () => {
     if (!dealDetails) return;
+    const currentSourceFingerprint = fingerprintVariableData(buildVariableData());
+    if (
+      previewTemplateId !== selectedTemplateId ||
+      previewSourceFingerprint !== currentSourceFingerprint
+    ) {
+      toast.error("O template ou os dados do contrato mudaram. Gere o preview novamente antes de salvar.");
+      handlePreviewContract();
+      return;
+    }
     setGenerating(true);
     try {
       let finalContent = "";
@@ -641,7 +679,16 @@ export function ContractTab({
                 {templates.map((t) => (
                   <button
                     key={t.id}
-                    onClick={() => setSelectedTemplateId(t.id)}
+                    onClick={() => {
+                      if (t.id === selectedTemplateId) return;
+                      setSelectedTemplateId(t.id);
+                      setShowVariableForm(false);
+                      setShowPreview(false);
+                      setPreviewFile(null);
+                      setPreviewTemplateId("");
+                      setPreviewSourceFingerprint("");
+                      setPreviewVariableKeys([]);
+                    }}
                     className={clsx(
                       "p-3 rounded-xl border-2 text-left transition-all text-sm font-medium",
                       selectedTemplateId === t.id ? "border-primary bg-primary/10 text-primary" : "border-border bg-card text-muted-foreground hover:border-border",
@@ -686,7 +733,8 @@ export function ContractTab({
           {showVariableForm && (
             <div className="mb-5 border border-border rounded-xl bg-card overflow-hidden shadow-sm">
               <PreviewVariableForm
-                templateVariables={templates.find((t) => t.id === selectedTemplateId)?.variables || []}
+                key={`${selectedTemplateId}:${previewFormRevision}`}
+                templateVariables={previewVariableKeys}
                 autoFilledData={autoFilledData}
                 onConfirm={handleVariableFormConfirm}
                 onCancel={() => setShowVariableForm(false)}
