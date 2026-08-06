@@ -35,7 +35,12 @@ func (m *mockCommissionRepo) Create(_ context.Context, c *commission.Commission)
 	return nil
 }
 
-func (m *mockCommissionRepo) GetByID(_ context.Context, _, _ string) (*commission.Commission, error) {
+func (m *mockCommissionRepo) GetByID(_ context.Context, _ string, id string) (*commission.Commission, error) {
+	for _, c := range m.created {
+		if c.ID == id {
+			return c, nil
+		}
+	}
 	return nil, nil
 }
 func (m *mockCommissionRepo) GetBySourceEventID(_ context.Context, _, _ string) (*commission.Commission, error) {
@@ -52,22 +57,25 @@ func (m *mockCommissionRepo) UpdateStatusByDealID(_ context.Context, _, dealID s
 	return nil
 }
 
-// Update / ListByDealID / ListByBrokerID foram adicionados ao
+// Update / ListByDealID / Delete foram adicionados ao
 // service.CommissionRepository quando o ciclo de vida de Commission ganhou
-// approve/pay/cancel/deductions. Os testes que usam o mock só exercitam a
-// criação SALE pelo contract.signed handler — basta retornar valores
-// vazios pra satisfazer a interface sem mudar comportamento testado.
-func (m *mockCommissionRepo) Update(_ context.Context, _ *commission.Commission) error {
+// approve/pay/cancel e 1:1 payout linking (FIN-COM-08, P1-12).
+func (m *mockCommissionRepo) Update(_ context.Context, c *commission.Commission) error {
+	for i, existing := range m.created {
+		if existing.ID == c.ID {
+			m.created[i] = c
+			return nil
+		}
+	}
 	return nil
 }
 func (m *mockCommissionRepo) ListByDealID(_ context.Context, _, _ string) ([]*commission.Commission, error) {
-	return nil, nil
+	return m.created, nil
 }
+func (m *mockCommissionRepo) Delete(_ context.Context, _, _ string) error { return nil }
+
 func (m *mockCommissionRepo) ListByBrokerID(_ context.Context, _, _ string, _, _ int64) ([]*commission.Commission, int64, error) {
 	return nil, 0, nil
-}
-func (m *mockCommissionRepo) Delete(_ context.Context, _, _ string) error {
-	return nil
 }
 
 // Mock Repositories
@@ -318,6 +326,78 @@ type fakeRoyaltyLookup struct {
 
 func (f fakeRoyaltyLookup) ListByDealID(_ context.Context, dealID string) ([]map[string]any, error) {
 	return f.byDeal[dealID], nil
+}
+
+func TestContractSignedProvisionsPerBrokerCommissionPayoutAndLinks1to1(t *testing.T) {
+	// P1-12: reconcile orphan commit 358f5d99 — per-broker payout linked
+	// 1:1 to Commission, idempotent by SourceEventID.
+	cRepo := &mockChargeRepo{}
+	tRepo := &mockTransferRepo{}
+	txRepo := &mockTxRepo{}
+	commRepo := &mockCommissionRepo{}
+	payoutRepo := &noopPayoutOrderRepo{}
+
+	rules := []commission.Rule{
+		{TenantID: "tenant-1", Role: commission.RoleCaptador, DefaultPercentage: 50},
+		{TenantID: "tenant-1", Role: commission.RoleFechamento, DefaultPercentage: 50},
+	}
+
+	cService := service.NewChargeService(cRepo, nil)
+	tService := service.NewTransferService(tRepo)
+	txService := service.NewTransactionService(txRepo)
+	commService := service.NewCommissionService(commRepo)
+	rulesService := service.NewCommissionRulesService(&staticCommissionRulesRepo{rules: rules})
+
+	payoutService := service.NewPayoutOrchestrationService(payoutRepo, nil, nil)
+	payoutService.SetCommissionService(commService)
+
+	handler := service.NewContractSignedEventHandler(nil, cService, tService, txService, nil, nil, commService,
+		nil, nil, nil, rulesService, nil, payoutService,
+	)
+
+	payload := map[string]interface{}{
+		"contract_id":    "cont-broker-payouts",
+		"deal_id":        "deal-payouts",
+		"tenant_id":      "tenant-1",
+		"type":           "SALE",
+		"value":          2000.0,
+		"commission_pct": 10.0,
+		"customer_id":    "cust-1",
+		"owner_id":       "owner-1",
+		"property_id":    "prop-1",
+		"broker_participations": []interface{}{
+			map[string]interface{}{"broker_id": "broker-1", "role": "captador", "percentage": 100.0},
+		},
+	}
+	err := handler(context.Background(), mockEvent{name: "contract.signed", payload: payload})
+	assert.NoError(t, err)
+
+	// Should create exactly 1 Commission entity (captador).
+	assert.Len(t, commRepo.created, 1, "deve criar 1 Commission (captador)")
+
+	// Verify payout was created for the broker with correct type + amount.
+	require.NotEmpty(t, payoutRepo.created, "deve provisionar payout por corretor")
+	brokerPayouts := 0
+	consolidatedPayouts := 0
+	for _, o := range payoutRepo.created {
+		if o.RecipientType == payout_order.RecipientBroker {
+			brokerPayouts++
+			assert.Equal(t, int64(20000), o.AmountCents, "10%% de R$2000,00 = R$200,00 (20000 cents); captador 100%%")
+			assert.Equal(t, "broker-1", o.RecipientID)
+		}
+		if o.RecipientType == payout_order.RecipientExternal {
+			consolidatedPayouts++
+		}
+	}
+	assert.Equal(t, 1, brokerPayouts, "deve ter 1 payout RecipientBroker")
+	assert.Equal(t, 0, consolidatedPayouts, "não deve criar payout consolidado quando há Commission por corretor")
+
+	// P1-12: commission↔payout link is 1:1.
+	assert.NotEmpty(t, commRepo.created[0].PayoutOrderID,
+		"Commission deve estar vinculada ao PayoutOrder")
+	payoutID := commRepo.created[0].PayoutOrderID
+	assert.Equal(t, payoutRepo.created[0].ID, payoutID,
+		"PayoutOrderID da Commission deve bater com o ID do payout criado")
 }
 
 func TestContractSignedProvisionsRoyaltyPayout(t *testing.T) {
