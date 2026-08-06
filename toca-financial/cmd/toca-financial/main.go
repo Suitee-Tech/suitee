@@ -188,6 +188,11 @@ func main() {
 			// step: when a deal closes on a property captured by a partner
 			// company, the commission is split per the partnership model and
 			// (for franchises) a royalty payable is recorded.
+			// Keep the outer chain transaction disabled until every repository in
+			// this pipeline honors database.WithTx. Several aggregates still open
+			// their own transaction or call the raw sqlx handle; enabling it only
+			// for part of the chain creates a false atomicity guarantee and can
+			// self-deadlock when the pool has a single connection (FIN-COM-08).
 			contractSignedHandler := service.NewContractSignedEventHandler(nil, chargeService, transferService, txService, rentalConfigService, rentalService, commService, crossRepo, partnerRoyaltyService, saleBillingPlanService, commissionRulesService, tenantSettingsService, payoutOrchestration)
 			// IMPORTANT: the signed event is published as "deal.contract.signed"
 			// (pkg/events/contracts/deal_events.go) — same name crm/comm/ops bind

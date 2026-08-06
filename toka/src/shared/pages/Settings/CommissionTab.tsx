@@ -1,9 +1,15 @@
 import { forwardRef, useImperativeHandle, useState, useEffect, useCallback } from "react";
-import { Loader2, Percent, DollarSign, AlertTriangle } from "lucide-react";
+import { Loader2, DollarSign, AlertTriangle } from "lucide-react";
 import { toast } from "sonner";
 import { useAuth } from "../../context/AuthContext";
 import { tenantFinancialSettingsService, type TenantFinancialSettings } from "../../services/tenantFinancialSettings.service";
 import { commissionRulesService, type CommissionRole, type CommissionRule } from "../../services/commissionRules.service";
+import {
+  buildCommissionRulesPayload,
+  calculateCommissionDistribution,
+  commissionRulePercentage,
+  COMMISSION_ROLES,
+} from "../../lib/commissionRules";
 import { SectionCard, FieldRow, type TabRef } from "./_shared";
 
 const ROLE_LABELS: Record<CommissionRole, string> = {
@@ -14,15 +20,6 @@ const ROLE_LABELS: Record<CommissionRole, string> = {
   fechamento: "Fechamento",
   imobiliaria: "Imobiliária",
 };
-
-const ROLES: CommissionRole[] = [
-  "captador",
-  "co_captador",
-  "visitador",
-  "atendente",
-  "fechamento",
-  "imobiliaria",
-];
 
 const DEFAULT_SETTINGS: TenantFinancialSettings = {
   tenant_id: "",
@@ -86,6 +83,11 @@ export const CommissionTab = forwardRef<TabRef, CommissionTabProps>(function Com
   const save = useCallback(async () => {
     setSaving(true);
     try {
+      const distribution = calculateCommissionDistribution(rules);
+      if (distribution.overallocated) {
+        throw new Error("A soma dos papéis, sem a imobiliária, não pode passar de 100%.");
+      }
+
       // Salva defaults de comissão (SALE/RENT)
       await tenantFinancialSettingsService.update({
         default_late_fee_pct: settings.default_late_fee_pct,
@@ -100,17 +102,14 @@ export const CommissionTab = forwardRef<TabRef, CommissionTabProps>(function Com
 
       // Salva regras de distribuição por papel
       const updatedRules = await commissionRulesService.update({
-        rules: ROLES.map((role) => ({
-          role,
-          default_percentage: rules.find((r) => r.role === role)?.default_percentage ?? 0,
-        })),
+        rules: buildCommissionRulesPayload(rules),
       });
       setRules(updatedRules);
 
       toast.success("Configurações de comissão salvas com sucesso");
     } catch (err: any) {
       console.error("Failed to save commission settings", err);
-      const msg = err?.response?.data?.message || "Erro ao salvar configurações de comissão";
+      const msg = err?.response?.data?.message || err?.message || "Erro ao salvar configurações de comissão";
       toast.error(msg);
       throw err;
     } finally {
@@ -128,12 +127,8 @@ export const CommissionTab = forwardRef<TabRef, CommissionTabProps>(function Com
     );
   }
 
-  const ruleSum = ROLES.reduce(
-    (acc, role) => acc + (rules.find((r) => r.role === role)?.default_percentage ?? 0),
-    0,
-  );
-
-  const sumValid = Math.abs(ruleSum - 100) < 0.01;
+  const distribution = calculateCommissionDistribution(rules);
+  const hasCompleteDistribution = Math.abs(distribution.totalPercentage - 100) < 0.01;
 
   return (
     <div className="space-y-6">
@@ -179,12 +174,14 @@ export const CommissionTab = forwardRef<TabRef, CommissionTabProps>(function Com
       {/* ── Distribuição por papel (regras de comissão) ── */}
       <SectionCard
         title="Distribuição por papel do corretor"
-        subtitle="Define como a comissão total é dividida entre os papéis participantes. A soma dos papéis ativos deve ser 100%."
+        subtitle="A imobiliária recebe automaticamente o restante. Uma configuração zerada mantém a comissão consolidada, sem divisão por corretor."
       >
         <div className="space-y-3">
-          {ROLES.map((role) => {
-            const pct = rules.find((r) => r.role === role)?.default_percentage ?? 0;
+          {COMMISSION_ROLES.map((role) => {
             const isImobiliaria = role === "imobiliaria";
+            const pct = isImobiliaria
+              ? distribution.agencyPercentage
+              : commissionRulePercentage(rules, role);
             return (
               <div key={role} className="flex items-center gap-3">
                 <label className="w-40 text-sm font-medium flex items-center gap-1.5">
@@ -201,7 +198,11 @@ export const CommissionTab = forwardRef<TabRef, CommissionTabProps>(function Com
                   max={100}
                   step={0.1}
                   value={pct}
-                  onChange={(e) => updateRule(role, parseFloat(e.target.value) || 0)}
+                  onChange={(e) => {
+                    if (!isImobiliaria) {
+                      updateRule(role, parseFloat(e.target.value) || 0);
+                    }
+                  }}
                   className="w-24 px-3 py-2 bg-card border border-border rounded-xl text-sm text-right"
                   disabled={isImobiliaria}
                 />
@@ -220,30 +221,30 @@ export const CommissionTab = forwardRef<TabRef, CommissionTabProps>(function Com
             <span className="text-sm font-bold">Soma</span>
             <span
               className={`text-sm font-bold flex items-center gap-1.5 ${
-                sumValid
+                hasCompleteDistribution
                   ? "text-status-success"
-                  : ruleSum > 100
+                  : distribution.overallocated
                     ? "text-status-critical"
-                    : "text-status-warning"
+                    : "text-muted-foreground"
               }`}
             >
-              {!sumValid && <AlertTriangle className="w-3.5 h-3.5" />}
-              {ruleSum.toFixed(1)}%
+              {distribution.overallocated && <AlertTriangle className="w-3.5 h-3.5" />}
+              {distribution.totalPercentage.toFixed(1)}%
             </span>
           </div>
 
-          {ruleSum > 100 && (
+          {distribution.overallocated && (
             <p className="text-xs text-status-critical">
-              A soma das porcentagens ativas não pode passar de 100%.
+              A soma dos papéis, sem a imobiliária, não pode passar de 100%.
             </p>
           )}
-          {ruleSum < 100 && ruleSum > 0 && (
-            <p className="text-xs text-status-warning">
-              A soma é {ruleSum.toFixed(1)}%. Os {((100 - ruleSum)).toFixed(1)}% restantes
+          {distribution.nonAgencyPercentage < 100 && distribution.nonAgencyPercentage > 0 && (
+            <p className="text-xs text-muted-foreground">
+              Os papéis somam {distribution.nonAgencyPercentage.toFixed(1)}%. Os {distribution.agencyPercentage.toFixed(1)}% restantes
               serão atribuídos à imobiliária como receita retida.
             </p>
           )}
-          {ruleSum === 0 && (
+          {distribution.nonAgencyPercentage === 0 && (
             <p className="text-xs text-muted-foreground">
               Nenhum papel configurado. A comissão será provisionada como valor total
               sem distribuição por corretor.

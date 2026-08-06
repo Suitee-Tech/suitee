@@ -3,6 +3,7 @@ package services
 import (
 	"context"
 	"errors"
+	"math"
 	"testing"
 
 	"github.com/oginoino/toca/toca-deal/internal/domain/deal"
@@ -114,7 +115,7 @@ func TestSetBrokerParticipations_RejectsEmptyBrokerID(t *testing.T) {
 }
 
 func TestSetBrokerParticipations_RejectsOutOfRangePercentage(t *testing.T) {
-	cases := []float64{-1, 101}
+	cases := []float64{-1, 101, math.NaN(), math.Inf(1)}
 	for _, pct := range cases {
 		ctx := context.Background()
 		d := dealWithSplit(nil)
@@ -125,6 +126,54 @@ func TestSetBrokerParticipations_RejectsOutOfRangePercentage(t *testing.T) {
 		if !errors.Is(err, ErrInvalidSplitSum) {
 			t.Errorf("pct=%f should be rejected, got %v", pct, err)
 		}
+	}
+}
+
+func TestSetBrokerParticipations_AllowsAgencyRetentionWithoutBroker(t *testing.T) {
+	ctx := context.Background()
+	d := dealWithSplit(nil)
+	svc := testService(d)
+
+	got, err := svc.SetBrokerParticipations(ctx, d.TenantID, d.ID, "", "actor-1", "", nil, []deal.BrokerParticipation{
+		{BrokerID: "broker-fec", Role: deal.BrokerRoleFechamento, Percentage: 80},
+		{Role: deal.BrokerRoleImobiliaria, Percentage: 20},
+	})
+	if err != nil {
+		t.Fatalf("agency retention should be valid: %v", err)
+	}
+	if got.BrokerParticipations[1].BrokerID != "" {
+		t.Fatalf("agency retention must not require a synthetic broker: %+v", got.BrokerParticipations[1])
+	}
+}
+
+func TestSetBrokerParticipations_RejectsDuplicateBrokerAndRole(t *testing.T) {
+	ctx := context.Background()
+	d := dealWithSplit(nil)
+	svc := testService(d)
+
+	_, err := svc.SetBrokerParticipations(ctx, d.TenantID, d.ID, "", "actor-1", "", nil, []deal.BrokerParticipation{
+		{BrokerID: "broker-1", Role: deal.BrokerRoleCaptador, Percentage: 50},
+		{BrokerID: "broker-1", Role: deal.BrokerRoleCaptador, Percentage: 50},
+	})
+	if !errors.Is(err, ErrInvalidSplitSum) {
+		t.Fatalf("duplicate broker+role should be rejected, got %v", err)
+	}
+}
+
+func TestSetBrokerParticipations_ValidatesCommissionOverride(t *testing.T) {
+	for _, commissionPct := range []float64{0, -1, 101, math.NaN(), math.Inf(1)} {
+		t.Run("invalid", func(t *testing.T) {
+			ctx := context.Background()
+			d := dealWithSplit(nil)
+			svc := testService(d)
+			value := commissionPct
+			_, err := svc.SetBrokerParticipations(ctx, d.TenantID, d.ID, "", "actor-1", "", &value, []deal.BrokerParticipation{
+				{BrokerID: "broker-1", Role: deal.BrokerRoleFechamento, Percentage: 100},
+			})
+			if !errors.Is(err, ErrInvalidCommissionPercentage) {
+				t.Fatalf("commission=%v should be rejected, got %v", commissionPct, err)
+			}
+		})
 	}
 }
 

@@ -19,6 +19,11 @@ type ContractFinancialsInput struct {
 	StartDate    time.Time
 	EndDate      time.Time
 	CrossCompany *CrossCompanySettlement
+	// CommissionPlan is allocated by the event adapter and populated by the
+	// broker step after cross-company adjustments. The pointer lets the payout
+	// step consume the exact same resolved rules despite this input being passed
+	// by value through the chain.
+	CommissionPlan *ResolvedCommissionPlan
 }
 
 // CrossCompanySettlement is populated by the cross-company chain step and

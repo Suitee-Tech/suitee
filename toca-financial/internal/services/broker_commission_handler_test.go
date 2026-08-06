@@ -4,9 +4,12 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
+	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/events/contracts"
 	"github.com/oginoino/toca/toca-financial/internal/domain/commission"
+	"github.com/oginoino/toca/toca-financial/internal/domain/transaction"
 	service "github.com/oginoino/toca/toca-financial/internal/services"
 	"github.com/stretchr/testify/assert"
 )
@@ -83,18 +86,45 @@ func TestBrokerCommissionHandler_RENT_persistsCommissionEntities(t *testing.T) {
 
 func TestBrokerCommissionHandler_NoParticipations_FallbackTotal(t *testing.T) {
 	txRepo := &mockTxRepo{}
+	commRepo := &mockCommissionRepo{}
 	txService := service.NewTransactionService(txRepo)
+	commService := service.NewCommissionService(commRepo)
 
 	in := newSALEBrokerInput()
 	in.Payload.BrokerParticipations = nil
+	rulesService := service.NewCommissionRulesService(&staticCommissionRulesRepo{rules: []commission.Rule{
+		{TenantID: "tenant-1", Role: commission.RoleCaptador, DefaultPercentage: 30},
+		{TenantID: "tenant-1", Role: commission.RoleFechamento, DefaultPercentage: 70},
+	}})
 
-	h := service.NewBrokerCommissionHandler(txService, nil, nil)
+	h := service.NewBrokerCommissionHandler(txService, commService, rulesService)
 	err := h.Handle(context.Background(), in)
 
 	assert.NoError(t, err)
 	assert.Len(t, txRepo.created, 1)
 	assert.Equal(t, "Comissão Total (10.0%)", txRepo.created[0].Description)
 	assert.Equal(t, 200.0, txRepo.created[0].Value)
+	assert.Empty(t, commRepo.created, "tenant rules cannot synthesize a beneficiary")
+	assert.Empty(t, in.Payload.BrokerParticipations, "write-side must not mutate the deal snapshot with synthetic brokers")
+}
+
+func TestBrokerCommissionHandler_NoParticipations_DoesNotDoubleLegacySyntheticLedger(t *testing.T) {
+	const eventID = "event-before-fin-com-09"
+	in := newSALEBrokerInput()
+	in.EventID = eventID
+	in.Payload.BrokerParticipations = nil
+
+	legacy := transaction.New(in.Payload.ContractID, transaction.TypeComissao, "Comissão - captador (30.0%)", 60, time.Now(), in.Payload.TenantID)
+	legacy.SourceEventID = events.DeriveNotificationID(
+		eventID, "commission_tx", in.Payload.ContractID, "default:captador", "captador",
+	)
+	txRepo := &mockTxRepo{created: []*transaction.Transaction{legacy}}
+	h := service.NewBrokerCommissionHandler(service.NewTransactionService(txRepo), nil, nil)
+
+	err := h.Handle(context.Background(), in)
+
+	assert.NoError(t, err)
+	assert.Len(t, txRepo.created, 1, "redrive must not add a consolidated row over legacy synthetic rows")
 }
 
 // Commission entity persistence failure for SALE bubbles as a typed

@@ -50,8 +50,8 @@ type ChargeService struct {
 	// OwnerTransfer mensal idempotente. Nil-safe: sem ele, repasse não
 	// é gerado automaticamente.
 	transferHook chargeTransferHook
-	// txService (opcional) é chamado em MarkPaid para atualizar o
-	// status das Transactions vinculadas ao contrato para PAID.
+	// txService (opcional) é chamado em MarkPaid para atualizar somente a
+	// Transaction de receita ligada à cobrança pelo mesmo source_event_id.
 	txService *TransactionService
 }
 
@@ -96,8 +96,8 @@ func (s *ChargeService) WithEventBus(bus events.EventBus) *ChargeService {
 // no mesmo wire-up).
 func (s *ChargeService) SetTransferHook(h chargeTransferHook) { s.transferHook = h }
 
-// SetTxService wires the TransactionService used by MarkPaid to sync
-// Transaction status when a Charge transitions to PAID.
+// SetTxService wires the TransactionService used by MarkPaid to sync the
+// source-linked receivable transaction when a Charge transitions to PAID.
 func (s *ChargeService) SetTxService(ts *TransactionService) { s.txService = ts }
 
 func (s *ChargeService) Create(ctx context.Context, contractID, tenantPartyID, ownerID, propertyID, tenantID string, chargeType charge.ChargeType, description, referenceMonth string, amount float64, dueDate time.Time) (*charge.Charge, error) {
@@ -543,10 +543,13 @@ func (s *ChargeService) MarkPaid(ctx context.Context, tenantID, id, paymentMetho
 				slog.Warn("MarkPaid: failed to publish invoice.paid", "charge_id", c.ID, "error", pubErr)
 			}
 		}
-		// Sync linked Transaction records: when the charge is fully
-		// paid, mark all PENDING transactions for this contract as PAID.
+		// Sync only the receivable created from the same upstream event.
+		// contract_id is deliberately not used as a fallback: one contract can
+		// have several installments plus commission/expense ledger entries.
+		// Manual charges have no reliable Transaction link yet and therefore
+		// leave the ledger untouched instead of settling unrelated entries.
 		if s.txService != nil {
-			if _, txErr := s.txService.SettleByContractID(ctx, c.TenantID, c.ContractID, now, paymentMethod); txErr != nil {
+			if _, txErr := s.txService.SettleReceivableBySourceEventID(ctx, c.TenantID, c.ContractID, c.SourceEventID, now, paymentMethod); txErr != nil {
 				slog.Warn("MarkPaid: transaction sync failed", "charge_id", c.ID, "contract_id", c.ContractID, "error", txErr)
 			}
 		}

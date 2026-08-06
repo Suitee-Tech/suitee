@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"strings"
 
 	"github.com/oginoino/toca/pkg/clients"
 	"github.com/oginoino/toca/pkg/events"
@@ -107,31 +108,43 @@ func (s *PayoutOrchestrationService) OnContractSigned(ctx context.Context, in Co
 	if p == nil || p.TenantID == "" || p.ContractID == "" {
 		return nil
 	}
-	if p.Value <= 0 || p.CommissionPct <= 0 {
+	plan, err := ResolveCommissionPlan(CommissionPlanInput{
+		DealType:             p.Type,
+		DealValue:            p.Value,
+		CommissionPct:        p.CommissionPct,
+		BrokerParticipations: p.BrokerParticipations,
+	})
+	if err != nil {
+		return fmt.Errorf("resolve payout commission plan: %w", err)
+	}
+	if in.CommissionPlan != nil {
+		plan = *in.CommissionPlan
+	}
+	if p.Value <= 0 || plan.CommissionPct <= 0 {
 		return nil
 	}
-	commissionCents := int64(math.Round(p.Value * 100 * p.CommissionPct / 100.0))
+	commissionCents := int64(math.Round(plan.TotalAmount * 100))
 	if commissionCents <= 0 {
 		return nil
 	}
-	if len(p.BrokerParticipations) == 0 {
-		if err := s.createSigningPayout(ctx, p.TenantID, p.ContractID, p.DealID, p.Type,
-			payout_order.RecipientExternal, "", fmt.Sprintf("Comissão (%.1f%%)", p.CommissionPct),
-			commissionCents, p.CommissionPct); err != nil {
-			return err
-		}
-	} else {
-		for _, bp := range p.BrokerParticipations {
-			if bp.BrokerID == "" || bp.Percentage <= 0 {
+	if len(plan.Shares) > 0 {
+		for _, share := range plan.Shares {
+			if share.BrokerID == "" || share.Percentage <= 0 {
 				continue
 			}
-			amount := int64(math.Round(float64(commissionCents) * bp.Percentage / 100.0))
+			amount := int64(math.Round(share.Amount * 100))
 			if amount <= 0 {
 				continue
 			}
-			label := fmt.Sprintf("Comissão %s (%.1f%%)", bp.Role, bp.Percentage)
+			label := fmt.Sprintf("Comissão %s (%.1f%%)", share.Role, share.Percentage)
+			linkRole := strings.ToLower(strings.TrimSpace(share.Role))
+			sourceEventID := events.DeriveNotificationID(
+				in.EventID, "commission_payout", p.ContractID,
+				string(payout_order.RecipientBroker), share.BrokerID, linkRole,
+			)
 			if err := s.createSigningPayout(ctx, p.TenantID, p.ContractID, p.DealID, p.Type,
-				payout_order.RecipientBroker, bp.BrokerID, label, amount, bp.Percentage); err != nil {
+				payout_order.RecipientBroker, share.BrokerID, label, amount, share.Percentage,
+				sourceEventID, linkRole); err != nil {
 				return err
 			}
 		}
@@ -139,8 +152,13 @@ func (s *PayoutOrchestrationService) OnContractSigned(ctx context.Context, in Co
 	if settlement := in.CrossCompany; settlement != nil && settlement.RecipientTenant != "" && settlement.Amount > 0 {
 		amount := int64(math.Round(settlement.Amount * 100))
 		label := fmt.Sprintf("Comissão parceria (%.1f%%)", settlement.Percentage)
+		sourceEventID := events.DeriveNotificationID(
+			in.EventID, "commission_payout", p.ContractID,
+			string(payout_order.RecipientPartnerTenant), settlement.RecipientTenant, "cross_company",
+		)
 		if err := s.createSigningPayout(ctx, p.TenantID, p.ContractID, p.DealID, p.Type,
-			payout_order.RecipientPartnerTenant, settlement.RecipientTenant, label, amount, settlement.Percentage); err != nil {
+			payout_order.RecipientPartnerTenant, settlement.RecipientTenant, label, amount, settlement.Percentage,
+			sourceEventID, ""); err != nil {
 			return err
 		}
 	}
@@ -160,6 +178,7 @@ func (s *PayoutOrchestrationService) createSigningPayout(
 	recipientID, label string,
 	amountCents int64,
 	splitPct float64,
+	sourceEventID, linkRole string,
 ) error {
 	order, err := payout_order.New(tenantID, payout_order.SourceManual, contractID, recipientType, recipientID, label, amountCents, "system")
 	if err != nil {
@@ -169,17 +188,53 @@ func (s *PayoutOrchestrationService) createSigningPayout(
 	order.SourceRef = map[string]any{
 		"deal_id": dealID, "charge_type": dealType, "split_pct": splitPct, "trigger": "contract.signed",
 	}
-	order.SourceEventID = events.DeriveNotificationID("payout_order", tenantID, contractID, string(recipientType), recipientID, label)
-	if err := s.repo.Create(ctx, order); err != nil && !errors.Is(err, payout_order.ErrPayoutOrderAlreadyExists) {
-		return fmt.Errorf("payout order persist failed: %w", err)
+	// The identity of this obligation comes from the immutable delivery and
+	// beneficiary, never from label/percentage/amount. A retry after rules
+	// change must resolve the original order instead of creating a new debt.
+	order.SourceEventID = sourceEventID
+
+	// Compatibility bridge: releases before FIN-COM-07 keyed signing payouts
+	// with the mutable label. Reuse that row when present so a redrive across
+	// the deployment boundary cannot create a second obligation.
+	legacySourceEventID := events.DeriveNotificationID(
+		"payout_order", tenantID, contractID, string(recipientType), recipientID, label,
+	)
+	persistedOrder, err := s.repo.GetBySourceEventID(ctx, tenantID, legacySourceEventID)
+	if err != nil {
+		return fmt.Errorf("legacy payout order lookup failed: %w", err)
+	}
+	if persistedOrder == nil {
+		persistedOrder = order
+		if err := s.repo.Create(ctx, order); err != nil {
+			if !errors.Is(err, payout_order.ErrPayoutOrderAlreadyExists) {
+				return fmt.Errorf("payout order persist failed: %w", err)
+			}
+
+			// Create generated a fresh UUID before the unique source_event_id
+			// constraint detected this delivery as a retry. Resolve the aggregate
+			// that actually won the first insert so Commission never links to the
+			// discarded in-memory UUID.
+			persistedOrder, err = s.repo.GetBySourceEventID(ctx, tenantID, order.SourceEventID)
+			if err != nil {
+				return fmt.Errorf("existing payout order lookup failed: %w", err)
+			}
+			if persistedOrder == nil || persistedOrder.ID == "" {
+				return fmt.Errorf("existing payout order not found for source_event_id %s", order.SourceEventID)
+			}
+		}
 	}
 	if s.commissionService != nil && recipientType == payout_order.RecipientBroker && dealID != "" && recipientID != "" {
-		if commissions, err := s.commissionService.ListByDeal(ctx, tenantID, dealID); err == nil {
-			for _, commission := range commissions {
-				if commission.BrokerID == recipientID {
-					_, _ = s.commissionService.LinkPayoutOrder(ctx, tenantID, commission.ID, order.ID)
-					break
+		commissions, err := s.commissionService.ListByDeal(ctx, tenantID, dealID)
+		if err != nil {
+			return fmt.Errorf("commission lookup for payout link failed: %w", err)
+		}
+		for _, commission := range commissions {
+			commissionRole := strings.ToLower(strings.TrimSpace(commission.Role))
+			if commission.ContractID == contractID && commission.BrokerID == recipientID && (linkRole == "" || commissionRole == linkRole) {
+				if _, err := s.commissionService.LinkPayoutOrder(ctx, tenantID, commission.ID, persistedOrder.ID); err != nil {
+					return fmt.Errorf("commission payout link failed: %w", err)
 				}
+				break
 			}
 		}
 	}
