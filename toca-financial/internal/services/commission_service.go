@@ -108,12 +108,13 @@ func (s *CommissionService) CreateWithRole(ctx context.Context, dealID, brokerID
 	return c, nil
 }
 
-func (s *CommissionService) CreateWithRoleFromEvent(ctx context.Context, sourceEventID, dealID, brokerID, contractID, role string, percentage, amount float64, tenantID, ownerID, customerID, propertyID string) (*commission.Commission, error) {
+func (s *CommissionService) CreateWithRoleFromEvent(ctx context.Context, sourceEventID, dealID, brokerID, contractID, role string, percentage, amount float64, tenantID, ownerID, customerID, propertyID string, planHash string) (*commission.Commission, error) {
 	c := commission.NewWithRole(dealID, brokerID, contractID, role, percentage, amount, tenantID)
 	c.OwnerID = ownerID
 	c.CustomerID = customerID
 	c.PropertyID = propertyID
 	c.SourceEventID = strings.TrimSpace(sourceEventID)
+	c.PlanHash = strings.TrimSpace(planHash)
 	if err := s.repo.Create(ctx, c); err != nil {
 		if errors.Is(err, commission.ErrCommissionAlreadyExists) && c.SourceEventID != "" {
 			existing, gerr := s.repo.GetBySourceEventID(ctx, tenantID, c.SourceEventID)
@@ -221,13 +222,6 @@ func (s *CommissionService) MarkPaidWithProof(ctx context.Context, tenantID, id,
 // PaidAt). Novos fluxos devem chamar MarkPaidWithProof.
 func (s *CommissionService) Pay(ctx context.Context, tenantID, id string) error {
 	return s.repo.UpdateStatus(ctx, tenantID, id, commission.StatusPaid)
-}
-
-// PayByDealID é usado pelo invoice.paid handler para liquidar em lote
-// todas as commissions de um deal. Mantido como UpdateStatusByDealID
-// (não calcula PaidAt individualmente — é uma marcação coletiva).
-func (s *CommissionService) PayByDealID(ctx context.Context, tenantID, dealID string) error {
-	return s.repo.UpdateStatusByDealID(ctx, tenantID, dealID, commission.StatusPaid)
 }
 
 func (s *CommissionService) Cancel(ctx context.Context, tenantID, id, reason string) (*commission.Commission, error) {

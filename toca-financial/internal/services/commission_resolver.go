@@ -1,8 +1,11 @@
 package services
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"math"
+	"sort"
 	"strings"
 
 	"github.com/oginoino/toca/pkg/events/contracts"
@@ -37,12 +40,31 @@ type ResolvedCommissionShare struct {
 // single snapshot. Amounts remain in major currency units because Transaction
 // and Commission currently persist floats; cent-based consumers round only at
 // their boundary.
+//
+// PlanHash is a deterministic SHA-256 fingerprint of all inputs so preview
+// and contract.signed materialisation produce the same hash for the same
+// inputs. Downstream consumers (payout, inbox) read only the frozen plan;
+// they must never re-resolve the commission independently.
 type ResolvedCommissionPlan struct {
-	CommissionPct     float64
-	TotalAmount       float64
+	CommissionPct      float64
+	TotalAmount        float64
 	RetainedPercentage float64
 	RetainedAmount     float64
 	Shares             []ResolvedCommissionShare
+	PlanHash           string // deterministic fingerprint of resolution inputs
+}
+
+// IsZero reports whether the plan has been populated by the pipeline.
+// A zero plan means the pipeline did not reach the broker step.
+func (p ResolvedCommissionPlan) IsZero() bool {
+	return p.TotalAmount == 0 && len(p.Shares) == 0 && p.PlanHash == ""
+}
+
+// SameHash reports whether two plans were resolved from the same inputs.
+// It compares the canonical hash, not field-by-field equality — rounding
+// differences in Amount fields are not relevant for the semantic check.
+func (p ResolvedCommissionPlan) SameHash(other ResolvedCommissionPlan) bool {
+	return p.PlanHash != "" && p.PlanHash == other.PlanHash
 }
 
 // ResolveCommissionPercentage applies the tenant default only when the deal
@@ -61,7 +83,14 @@ func ResolveCommissionPercentage(dealType string, configuredPct float64, setting
 // ResolveCommissionPlan turns raw deal/event values into the single snapshot
 // consumed by every downstream financial representation. It is intentionally
 // pure: no repository reads, logging, audit writes or mutation of the input.
+//
+// PlanHash is computed BEFORE validation so both the preview and the
+// contract.signed materialisation produce the same hash even when the plan
+// is later rejected for missing participants — this lets operators compare
+// hashes before the deal is fully configured.
 func ResolveCommissionPlan(in CommissionPlanInput) (ResolvedCommissionPlan, error) {
+	planHash := computePlanHash(in)
+
 	pct := ResolveCommissionPercentage(in.DealType, in.CommissionPct, in.TenantSettings)
 	if math.IsNaN(in.DealValue) || math.IsInf(in.DealValue, 0) || in.DealValue < 0 {
 		return ResolvedCommissionPlan{}, fmt.Errorf("invalid deal value")
@@ -119,7 +148,76 @@ func ResolveCommissionPlan(in CommissionPlanInput) (ResolvedCommissionPlan, erro
 		RetainedPercentage: retainedPct,
 		RetainedAmount:     total * (retainedPct / 100),
 		Shares:             shares,
+		PlanHash:           planHash,
 	}, nil
+}
+
+// computePlanHash produces a deterministic SHA-256 fingerprint of the
+// resolution inputs. It includes TenantSettings when available so the
+// same deal with different tenant defaults produces a different hash.
+// Participants and rules are sorted for determinism.
+func computePlanHash(in CommissionPlanInput) string {
+	h := sha256.New()
+
+	fmt.Fprintf(h, "v=1\n")
+	fmt.Fprintf(h, "deal_type=%s\n", strings.ToLower(strings.TrimSpace(in.DealType)))
+	fmt.Fprintf(h, "deal_value=%.6f\n", in.DealValue)
+	fmt.Fprintf(h, "commission_pct=%.6f\n", in.CommissionPct)
+
+	// Broker participations in deterministic order.
+	type part struct {
+		brokerID   string
+		role       string
+		percentage float64
+	}
+	parts := make([]part, 0, len(in.BrokerParticipations))
+	for _, bp := range in.BrokerParticipations {
+		parts = append(parts, part{
+			brokerID:   strings.TrimSpace(bp.BrokerID),
+			role:       strings.ToLower(strings.TrimSpace(bp.Role)),
+			percentage: bp.Percentage,
+		})
+	}
+	sort.Slice(parts, func(i, j int) bool {
+		if parts[i].role != parts[j].role {
+			return parts[i].role < parts[j].role
+		}
+		return parts[i].brokerID < parts[j].brokerID
+	})
+	for _, p := range parts {
+		fmt.Fprintf(h, "part=%s|%s|%.6f\n", p.brokerID, p.role, p.percentage)
+	}
+
+	// Commission rules in deterministic order.
+	type rule struct {
+		role       string
+		percentage float64
+	}
+	rules := make([]rule, 0, len(in.Rules))
+	for _, r := range in.Rules {
+		rules = append(rules, rule{
+			role:       string(r.Role),
+			percentage: r.DefaultPercentage,
+		})
+	}
+	sort.Slice(rules, func(i, j int) bool { return rules[i].role < rules[j].role })
+	for _, r := range rules {
+		fmt.Fprintf(h, "rule=%s|%.6f\n", r.role, r.percentage)
+	}
+
+	// Tenant settings (always included for deterministic hashing).
+	// nil settings are treated as zero-valued so the handler path
+	// (which passes nil when the service is unavailable) and the
+	// preview path (which may pass &Settings{}) produce the same hash.
+	if in.TenantSettings == nil {
+		in.TenantSettings = &tenant_financial_settings.Settings{}
+	}
+	fmt.Fprintf(h, "ts_default_commission_pct_rent=%.6f\n", in.TenantSettings.DefaultCommissionPctRent)
+	fmt.Fprintf(h, "ts_default_commission_pct_sale=%.6f\n", in.TenantSettings.DefaultCommissionPctSale)
+	fmt.Fprintf(h, "ts_admin_fee_pct=%.6f\n", in.TenantSettings.AdminFeePct)
+	fmt.Fprintf(h, "ts_default_due_day=%d\n", in.TenantSettings.DefaultDueDay)
+
+	return hex.EncodeToString(h.Sum(nil))
 }
 
 func isKnownCommissionRole(role commission.Role) bool {

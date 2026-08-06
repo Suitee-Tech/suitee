@@ -86,6 +86,7 @@ type Commission struct {
 	PropertyID    string      `json:"property_id,omitempty"`
 	PayoutOrderID string      `json:"payout_order_id,omitempty"`
 	SourceEventID string      `json:"source_event_id,omitempty"`
+	PlanHash      string      `json:"plan_hash,omitempty"` // FIN-COM-04: links commission to its resolved plan
 	ProofURL      string      `json:"proof_url,omitempty"`
 	Note          string      `json:"note,omitempty"`
 	CreatedAt     time.Time   `json:"created_at" bson:"created_at"`

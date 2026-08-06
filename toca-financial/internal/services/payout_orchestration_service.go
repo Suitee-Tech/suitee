@@ -108,17 +108,23 @@ func (s *PayoutOrchestrationService) OnContractSigned(ctx context.Context, in Co
 	if p == nil || p.TenantID == "" || p.ContractID == "" {
 		return nil
 	}
-	plan, err := ResolveCommissionPlan(CommissionPlanInput{
-		DealType:             p.Type,
-		DealValue:            p.Value,
-		CommissionPct:        p.CommissionPct,
-		BrokerParticipations: p.BrokerParticipations,
-	})
-	if err != nil {
-		return fmt.Errorf("resolve payout commission plan: %w", err)
-	}
-	if in.CommissionPlan != nil {
-		plan = *in.CommissionPlan
+
+	// Use o plano canônico já resolvido pelo BrokerCommissionHandler.
+	// O plano é frozen com PlanHash consistente com o preview. Só
+	// re-resolve como fallback quando não foi populado (ex: legacy
+	// path sem broker handler).
+	plan := in.CommissionPlan
+	if plan == nil || plan.IsZero() {
+		resolved, err := ResolveCommissionPlan(CommissionPlanInput{
+			DealType:             p.Type,
+			DealValue:            p.Value,
+			CommissionPct:        p.CommissionPct,
+			BrokerParticipations: p.BrokerParticipations,
+		})
+		if err != nil {
+			return fmt.Errorf("resolve payout commission plan: %w", err)
+		}
+		plan = &resolved
 	}
 	if p.Value <= 0 || plan.CommissionPct <= 0 {
 		return nil
