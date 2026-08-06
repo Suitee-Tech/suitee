@@ -471,8 +471,9 @@ func TestContractSignedEventHandler_SALE_appliesDefaultPercentagesWhenBPPercenta
 		"property_id":    "prop-2",
 		"broker_participations": []interface{}{
 			// Percentage omitted — engine should fall back to
-			// DefaultPercentages[captador]=30 and [fechamento]=50.
+			// DefaultPercentages[captador]=30, [visitador]=20, [fechamento]=50.
 			map[string]interface{}{"broker_id": "broker-cap", "role": "captador"},
+			map[string]interface{}{"broker_id": "broker-vis", "role": "visitador"},
 			map[string]interface{}{"broker_id": "broker-fec", "role": "fechamento"},
 		},
 	}
@@ -480,12 +481,16 @@ func TestContractSignedEventHandler_SALE_appliesDefaultPercentagesWhenBPPercenta
 	err := handler(context.Background(), mockEvent{name: "contract.signed", payload: payload})
 	assert.NoError(t, err)
 
-	// captador: 30% of 600 = 180  |  fechamento: 50% of 600 = 300
-	assert.Len(t, commRepo.created, 2)
+	// captador: 30% of 600 = 180
+	// visitador: 20% of 600 = 120
+	// fechamento: 50% of 600 = 300
+	assert.Len(t, commRepo.created, 3)
 	assert.Equal(t, "broker-cap", commRepo.created[0].BrokerID)
 	assert.Equal(t, 180.0, commRepo.created[0].Amount)
-	assert.Equal(t, "broker-fec", commRepo.created[1].BrokerID)
-	assert.Equal(t, 300.0, commRepo.created[1].Amount)
+	assert.Equal(t, "broker-vis", commRepo.created[1].BrokerID)
+	assert.Equal(t, 120.0, commRepo.created[1].Amount)
+	assert.Equal(t, "broker-fec", commRepo.created[2].BrokerID)
+	assert.Equal(t, 300.0, commRepo.created[2].Amount)
 }
 
 func TestContractSignedEventHandler_TenantDefaultAndResolvedRuleKeepAllOutputsEqual(t *testing.T) {

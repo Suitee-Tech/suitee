@@ -49,7 +49,7 @@ func NewContractSignedEventHandler(pgDB *database.PostgresDB, chargeService *Cha
 	chain := NewChainedContractHandler(
 		NewChargeIssuanceHandler(chargeService, rentalConfigService, rentalService, saleBillingPlanService).WithTenantSettings(tenantSettings),
 		NewOwnerTransferHandler(transferService, tenantSettings),
-		NewBrokerCommissionHandler(txService, commissionService, commissionRulesService),
+		NewBrokerCommissionHandler(txService, commissionService, commissionRulesService).WithTenantSettings(tenantSettings),
 		NewCrossCompanyHandler(crossRepo, txService, commissionService, partnerRoyaltyService),
 	).WithDB(pgDB)
 
@@ -92,6 +92,14 @@ func NewContractSignedEventHandler(pgDB *database.PostgresDB, chargeService *Cha
 
 		if err := chain.Handle(ctx, in); err != nil {
 			return err
+		}
+		// Audit: plan hash is now deterministic and shared between preview and
+		// contract.signed. Recording it here lets reconciliation tooling compare
+		// preview-vs-execution hashes per contract.
+		if in.CommissionPlan != nil && in.CommissionPlan.PlanHash != "" {
+			log.Printf("[INFO] commission plan resolved for contract %s: plan_hash=%s total_amount=%.2f shares=%d retained_pct=%.1f%%",
+				p.ContractID, in.CommissionPlan.PlanHash, in.CommissionPlan.TotalAmount,
+				len(in.CommissionPlan.Shares), in.CommissionPlan.RetainedPercentage)
 		}
 		// Provisiona o payout_order de comissão na assinatura (modelo
 		// manual). Uma falha precisa chegar ao consumer: a chain é idempotente

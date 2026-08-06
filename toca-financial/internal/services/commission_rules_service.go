@@ -65,10 +65,17 @@ func (s *CommissionRulesService) Get(ctx context.Context, tenantID string) ([]co
 }
 
 // Update grava o conjunto novo de regras como replace-all normalizado.
-// Roles omitidas são persistidas com zero; assim, zero é uma escolha explícita
-// e Get não volta a injetar o default do pacote. A imobiliária é sempre o
-// restante calculado das demais roles quando existe distribuição (>0). Uma
-// distribuição totalmente zerada preserva o fallback consolidado, sem shares.
+//
+// FIN-COM-02: a distribuição efetiva deve somar exatamente 100% e a
+// imobiliária deve ser explícita. O serviço NÃO calcula residual — o
+// caller deve fornecer todas as roles com percentuais que fecham em 100%.
+// Uma role omitida é persistida com zero explícito; assim, zero ≠ ausente
+// e Get não volta a injetar o default do pacote.
+//
+// Validação:
+//   - Soma das regras fornecidas deve ser 100% ± 1e-6.
+//   - Imobiliária deve estar presente explicitamente quando há outras roles.
+//   - Cada Rule.Validate() individual deve passar.
 func (s *CommissionRulesService) Update(ctx context.Context, tenantID string, rules []commission.Rule) ([]commission.Rule, error) {
 	if tenantID == "" {
 		return nil, errors.New("tenant_id is required")
@@ -76,7 +83,9 @@ func (s *CommissionRulesService) Update(ctx context.Context, tenantID string, ru
 
 	byRole := make(map[commission.Role]commission.Rule, len(knownCommissionRoles))
 	seen := make(map[commission.Role]struct{}, len(rules))
-	var nonAgencySum float64
+	var totalPct float64
+	hasNonAgency := false
+
 	for i := range rules {
 		r := rules[i]
 		r.TenantID = tenantID
@@ -88,29 +97,31 @@ func (s *CommissionRulesService) Update(ctx context.Context, tenantID string, ru
 		}
 		seen[r.Role] = struct{}{}
 		byRole[r.Role] = r
+		totalPct += r.DefaultPercentage
 		if r.Role != commission.RoleImobiliaria {
-			nonAgencySum += r.DefaultPercentage
+			hasNonAgency = true
 		}
 	}
-	if nonAgencySum > 100.0+1e-6 {
-		return nil, errors.New("sum of non-agency percentages cannot exceed 100")
-	}
 
-	agencyPercentage := 0.0
-	if nonAgencySum > 0 && nonAgencySum < 100 {
-		agencyPercentage = 100 - nonAgencySum
-	}
-	byRole[commission.RoleImobiliaria] = commission.Rule{
-		TenantID:          tenantID,
-		Role:              commission.RoleImobiliaria,
-		DefaultPercentage: agencyPercentage,
+	// FIN-COM-02: distribuição deve fechar em 100%. Imobiliária é
+	// explícita — se há outras roles, a imobiliária também precisa
+	// estar no payload com o percentual que fecha a conta.
+	if hasNonAgency {
+		if _, hasAgency := seen[commission.RoleImobiliaria]; !hasAgency {
+			return nil, fmt.Errorf("imobiliaria role is required when other commission roles are configured — provide an explicit percentage that sums to 100%%")
+		}
+		if math.Abs(totalPct-100) > 1e-6 {
+			return nil, fmt.Errorf("commission distribution must sum to 100%%: got %.2f%%", totalPct)
+		}
 	}
 
 	cleaned := make([]commission.Rule, 0, len(knownCommissionRoles))
 	for _, role := range knownCommissionRoles {
 		rule, ok := byRole[role]
 		if !ok {
-			rule = commission.Rule{TenantID: tenantID, Role: role}
+			// Role omitida → zero explícito. Zero é uma escolha
+			// (não um fallback para default), preservado pelo repo.
+			rule = commission.Rule{TenantID: tenantID, Role: role, DefaultPercentage: 0}
 		}
 		cleaned = append(cleaned, rule)
 	}
