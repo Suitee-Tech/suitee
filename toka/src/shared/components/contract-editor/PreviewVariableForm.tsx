@@ -2,7 +2,13 @@ import { useMemo, useState } from "react";
 import { AlertTriangle, CheckCircle, FileText, Users, Hash, Type, List } from "lucide-react";
 import { Button } from "../../ui/button";
 import { getVariableByKey } from "../../contracts/contractVariables";
-import { classifyAllVariables, type VariableMeta } from "../../utils/docx";
+import {
+  classifyVariableValue,
+  DOCX_SCALAR_OVERRIDES_KEY,
+  formatTemplateScalarValue,
+  resolveTemplateValue,
+  type VariableMeta,
+} from "../../utils/docx";
 
 const PLACEHOLDER = "______________________";
 
@@ -44,15 +50,31 @@ function TypeBadge({ type }: { type: VariableMeta['type'] }) {
 }
 
 export function PreviewVariableForm({ templateVariables, autoFilledData, onConfirm, onCancel }: PreviewVariableFormProps) {
-  // Classifica todas as variáveis uma vez (estável pois autoFilledData vem do buildContractVariableData)
-  const varMeta = useMemo(() => classifyAllVariables(autoFilledData), [autoFilledData]);
+  const variableKeys = useMemo(
+    () => Array.from(new Set(templateVariables.map((key) => key.trim()).filter(Boolean))),
+    [templateVariables],
+  );
+
+  const varMeta = useMemo(() => {
+    const result: Record<string, VariableMeta> = {};
+    for (const key of variableKeys) {
+      const { type, preview } = classifyVariableValue(resolveTemplateValue(autoFilledData, key));
+      result[key] = { key, type, preview };
+    }
+    return result;
+  }, [autoFilledData, variableKeys]);
 
   const [formData, setFormData] = useState<Record<string, string>>(() => {
     const initial: Record<string, string> = {};
-    for (const key of templateVariables) {
+    for (const key of variableKeys) {
       const meta = varMeta[key];
-      if (meta?.type === 'string' || meta?.type === 'number') {
-        initial[key] = String(autoFilledData[key] ?? '');
+      const value = resolveTemplateValue(autoFilledData, key);
+      if (meta?.type === 'string' || meta?.type === 'number' || meta?.type === 'boolean') {
+        initial[key] = value === PLACEHOLDER || value === null || value === undefined
+          ? ''
+          : meta.type === 'boolean'
+            ? (value ? 'Sim' : 'Não')
+            : String(value);
       } else {
         initial[key] = '';
       }
@@ -65,22 +87,26 @@ export function PreviewVariableForm({ templateVariables, autoFilledData, onConfi
     let missing = 0;
     const grouped: Record<string, { key: string; label: string; isFilled: boolean; meta: VariableMeta | undefined }[]> = {};
 
-    for (const key of templateVariables) {
+    for (const key of variableKeys) {
       const systemVar = getVariableByKey(key);
       const category = systemVar?.category || "Outros";
       const meta = varMeta[key];
-      const value = autoFilledData[key];
+      const value = resolveTemplateValue(autoFilledData, key);
+      const manualValue = formData[key]?.trim();
 
       // Considera preenchido se: array tem itens, objeto tem name, string não é placeholder
       let isFilled: boolean;
       if (meta?.type === 'array') {
         isFilled = Array.isArray(value) && value.length > 0;
       } else if (meta?.type === 'object') {
-        isFilled = !!(value?.name);
+        const objectValue = value as Record<string, unknown> | null;
+        isFilled = !!(objectValue?.name || objectValue?.label || objectValue?.title);
       } else if (meta?.type === 'null') {
-        isFilled = false;
+        isFilled = !!manualValue;
       } else {
-        isFilled = value && value !== PLACEHOLDER;
+        isFilled = !!manualValue || (
+          value !== null && value !== undefined && value !== '' && value !== PLACEHOLDER
+        );
       }
 
       if (isFilled) filled++;
@@ -96,31 +122,54 @@ export function PreviewVariableForm({ templateVariables, autoFilledData, onConfi
     }
 
     return { filledCount: filled, missingCount: missing, groupedVars: grouped };
-  }, [templateVariables, autoFilledData, varMeta]);
+  }, [variableKeys, autoFilledData, formData, varMeta]);
 
   const handleChange = (key: string, value: string) => {
     setFormData((prev) => ({ ...prev, [key]: value }));
   };
 
   const handleSubmit = () => {
-    const finalData: Record<string, any> = {};
-    for (const key of templateVariables) {
+    // Mantém todo o contexto. A lista de metadados pode estar incompleta em
+    // templates legados, e loops/caminhos pontuados precisam dos objetos raiz.
+    const finalData: Record<string, any> = { ...autoFilledData };
+    for (const key of variableKeys) {
       const meta = varMeta[key];
-      const autoValue = autoFilledData[key];
+      const autoValue = resolveTemplateValue(autoFilledData, key);
+      const val = formData[key]?.trim();
 
-      // Objetos e arrays: preserva o valor original (preenchido pelo sistema)
+      // Objetos e arrays permanecem intactos para loops; um override separado
+      // pode corrigir apenas a representação escalar de {{variavel}}.
       if (meta?.type === 'object' || meta?.type === 'array') {
-        finalData[key] = autoValue;
+        if (val) {
+          const existingOverrides = finalData[DOCX_SCALAR_OVERRIDES_KEY];
+          finalData[DOCX_SCALAR_OVERRIDES_KEY] = {
+            ...(existingOverrides && typeof existingOverrides === 'object'
+              ? existingOverrides
+              : {}),
+            [key]: val,
+          };
+        }
         continue;
       }
 
-      // Strings e números: permite override do usuário
-      const val = formData[key]?.trim();
+      // Escalares: permite override e preserva false/0 (sem coerção por truthiness).
       if (val) {
-        // Tenta preservar o tipo original (número → número)
-        finalData[key] = meta?.type === 'number' && !isNaN(Number(val)) ? Number(val) : val;
+        if (meta?.type === 'number' && !Number.isNaN(Number(val))) {
+          finalData[key] = Number(val);
+        } else if (meta?.type === 'boolean') {
+          const normalized = val.toLocaleLowerCase('pt-BR');
+          finalData[key] = ['true', 'sim', '1'].includes(normalized)
+            ? true
+            : ['false', 'não', 'nao', '0'].includes(normalized)
+              ? false
+              : val;
+        } else {
+          finalData[key] = val;
+        }
       } else {
-        finalData[key] = autoValue || PLACEHOLDER;
+        finalData[key] = autoValue !== null && autoValue !== undefined && autoValue !== ''
+          ? autoValue
+          : PLACEHOLDER;
       }
     }
     onConfirm(finalData);
@@ -167,8 +216,14 @@ export function PreviewVariableForm({ templateVariables, autoFilledData, onConfi
                 {vars.map(({ key, label, isFilled, meta }) => {
                   const currentValue = formData[key] || "";
                   const isNonScalar = meta?.type === 'object' || meta?.type === 'array';
-                  const isNull = meta?.type === 'null';
-                  const isPlaceholder = !isNonScalar && !isNull && (autoFilledData[key] === PLACEHOLDER || !autoFilledData[key]);
+                  const autoValue = resolveTemplateValue(autoFilledData, key);
+                  const automaticScalarValue = formatTemplateScalarValue(autoValue);
+                  const hasAutomaticScalarValue = automaticScalarValue !== null &&
+                    automaticScalarValue !== undefined &&
+                    String(automaticScalarValue) !== '';
+                  const isPlaceholder = !isNonScalar && (
+                    autoValue === PLACEHOLDER || autoValue === null || autoValue === undefined || autoValue === ''
+                  );
 
                   return (
                     <div key={key} className="space-y-1">
@@ -181,19 +236,27 @@ export function PreviewVariableForm({ templateVariables, autoFilledData, onConfi
                       </div>
 
                       {isNonScalar ? (
-                        <div className="w-full px-3 py-2 text-sm border rounded-lg border-border bg-muted/50 flex items-center gap-2">
-                          <TypeIcon type={meta!.type} />
-                          <span className="text-xs text-foreground flex-1 truncate">
-                            {meta!.preview || (meta!.type === 'array' ? 'Vazio' : 'Objeto')}
-                          </span>
-                          <span className="text-[10px] font-semibold text-muted-foreground bg-card px-1.5 py-0.5 rounded border border-border shrink-0">
-                            Auto
-                          </span>
-                        </div>
-                      ) : isNull ? (
-                        <div className="w-full px-3 py-2 text-sm border rounded-lg border-border bg-muted/30 text-muted-foreground flex items-center gap-2">
-                          <TypeIcon type="null" />
-                          <span className="text-xs">Sem dados disponíveis</span>
+                        <div className="space-y-2">
+                          <div className="w-full px-3 py-2 text-sm border rounded-lg border-border bg-muted/50 flex items-center gap-2">
+                            <TypeIcon type={meta!.type} />
+                            <span className="text-xs text-foreground flex-1 truncate">
+                              {meta!.preview || (meta!.type === 'array' ? 'Vazio' : 'Objeto')}
+                            </span>
+                            <span className="text-[10px] font-semibold text-muted-foreground bg-card px-1.5 py-0.5 rounded border border-border shrink-0">
+                              Auto
+                            </span>
+                          </div>
+                          {!hasAutomaticScalarValue && (
+                            <input
+                              type="text"
+                              value={currentValue}
+                              onChange={(e) => handleChange(key, e.target.value)}
+                              placeholder={meta!.type === 'array'
+                                ? "Resumo textual opcional (não adiciona itens)..."
+                                : "Preencher valor textual..."}
+                              className="w-full px-3 py-2 text-sm border rounded-lg border-status-warning/30 bg-status-warning-soft placeholder:text-status-warning text-status-warning focus:outline-none focus:ring-2 focus:ring-primary-100 focus:border-primary-300"
+                            />
+                          )}
                         </div>
                       ) : (
                         <div className="relative">

@@ -516,6 +516,7 @@ class
 classes
 classification
 classified
+classifies
 classify
 clean
 cleaning
@@ -1019,6 +1020,7 @@ duplicados
 duplicate
 duplicates
 duration
+during
 dynamic
 dynamically
 each
@@ -1114,6 +1116,7 @@ especiais
 especialidade
 especializadas
 especifica
+esperadas
 esquecer
 est
 esta
@@ -1149,6 +1152,7 @@ exclusivity
 exec
 execu
 execut
+executada
 executadas
 executando
 executar
@@ -1541,6 +1545,7 @@ improvements
 inadimpl
 inadimplencia
 inapp
+inbound
 inbox
 inc
 incidente
@@ -1550,6 +1555,7 @@ including
 incoming
 incomplete
 inconsistente
+inconsistentes
 inconsistents
 incr
 incremental
@@ -1626,6 +1632,7 @@ intersect
 intersection
 interval
 invalid
+invalidation
 invariantes
 invariants
 invent
@@ -1743,6 +1750,7 @@ limit
 limiter
 limites
 limiting
+limits
 line
 linear
 linearly
@@ -1751,6 +1759,7 @@ lines
 linha
 linhas
 link
+linked
 linker
 links
 lint
@@ -1887,6 +1896,7 @@ metas
 method
 methods
 metrics
+metros
 meus
 mfa
 mico
@@ -1984,6 +1994,7 @@ ncia
 ncias
 ncrona
 ncrono
+ncronos
 nculo
 ndice
 necess
@@ -2017,6 +2028,7 @@ nil
 nima
 nimos
 nio
+njuge
 node
 nodes
 nome
@@ -2036,6 +2048,7 @@ nota
 notas
 note
 notes
+nothing
 notif
 notifica
 notification
@@ -2167,6 +2180,7 @@ panic
 panics
 pap
 papel
+par
 para
 param
 parameters
@@ -2653,6 +2667,7 @@ reparar
 repasse
 repasses
 repeated
+replace
 replaces
 replay
 replayed
@@ -2854,6 +2869,7 @@ sem
 semana
 semanas
 semantic
+semantics
 sempre
 send
 sends
@@ -3121,6 +3137,7 @@ tem
 template
 templates
 tempo
+temporary
 tenant
 tenants
 tens
@@ -3211,6 +3228,7 @@ tour
 trabalhando
 trabalho
 tracing
+tracker
 tracking
 trade
 traefik
@@ -3275,6 +3293,7 @@ uml
 unassigned
 unauthorized
 unavailable
+unblock
 unbounded
 unchanged
 underrun
@@ -3283,6 +3302,7 @@ unhealthy
 unifica
 unificado
 unify
+uninitialized
 unique
 unit
 units

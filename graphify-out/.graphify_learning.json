@@ -1,8 +1,8 @@
 {
-  "generated_at": "2026-07-28T19:09:22.991644+00:00",
+  "generated_at": "2026-08-06T01:11:28.270492+00:00",
   "nodes": {
     "deal_party": {
-      "code_fingerprint": "b37939b8d500668d79cdad424bd0660dbcd7025d6da8cbc9293c0db2904dc683",
+      "code_fingerprint": "3d0714f82ca4f70413c2eab2a9934f4f0293685abc7d1080d25afb2666ef9c93",
       "label": "Party",
       "last": "2026-07-28T19:01:50.805191+00:00",
       "provenance": [
@@ -12,13 +12,13 @@
           "q": "Corrigir atualizações inconsistentes de estado na esteira (sem cônjuge e parâmetros obrigatórios) e no detalhe de imóvel, com loadings e skeletons assíncronos"
         }
       ],
-      "score": 0.999879085,
+      "score": 0.826322704,
       "source_file": "toca-deal/internal/domain/deal/deal.go",
       "status": "tentative",
       "uses": 1
     },
     "docs_todo": {
-      "code_fingerprint": "69c6fb7dbb204064d28de4e80daeb440d543546b0218cad826f45dea2494d63b",
+      "code_fingerprint": "c7b89b84453c628b488b1087df0981134ced96791e9bdd0e10ef2a896a6ded94",
       "label": "TODO.md",
       "last": "2026-07-21T18:42:01.050473+00:00",
       "provenance": [
@@ -28,13 +28,13 @@
           "q": "Continue o TODO"
         }
       ],
-      "score": 0.850293728,
+      "score": 0.70270198,
       "source_file": "docs/TODO.md",
       "status": "tentative",
       "uses": 1
     },
     "scripts_deployment_deploy_environment": {
-      "code_fingerprint": "91749d05964c50974e7ae5cc7674bdea19ec33f5b0caf16937a1867f7f3a686c",
+      "code_fingerprint": "818d105d482735baf86d8f99e213e39bc60b059d32dbb3313911ab1a1107a339",
       "label": "deploy-environment.sh",
       "last": "2026-07-21T18:42:01.050473+00:00",
       "provenance": [
@@ -44,13 +44,13 @@
           "q": "Continue o TODO"
         }
       ],
-      "score": 0.850293728,
+      "score": 0.70270198,
       "source_file": "scripts/deployment/deploy-environment.sh",
       "status": "tentative",
       "uses": 1
     },
     "scripts_deployment_deploy_hostinger": {
-      "code_fingerprint": "dcc3545a4cc71380a5e0648d17987c4aad83e889074d6b4fcfa302fc8eea147b",
+      "code_fingerprint": "ba7329ff2a4a7eb67962791b1687ee5b5167e42b7dc54158f9f3088a3c702269",
       "label": "deploy-hostinger.sh",
       "last": "2026-07-21T18:42:01.050473+00:00",
       "provenance": [
@@ -60,7 +60,7 @@
           "q": "Continue o TODO"
         }
       ],
-      "score": 0.850293728,
+      "score": 0.70270198,
       "source_file": "scripts/deployment/deploy-hostinger.sh",
       "status": "tentative",
       "uses": 1
@@ -76,7 +76,7 @@
           "q": "Continue o TODO"
         }
       ],
-      "score": 0.850293728,
+      "score": 0.70270198,
       "source_file": "scripts/deployment/migration-gate.sh",
       "status": "tentative",
       "uses": 1
@@ -98,7 +98,7 @@
           "q": "dependency failed to start: container toca-rabbitmq is unhealthy"
         }
       ],
-      "score": -6.1449e-05,
+      "score": -5.0783e-05,
       "source_file": "scripts/deployment/release.sh",
       "status": "contested",
       "uses": 1,
@@ -115,7 +115,7 @@
           "q": "Continue o TODO"
         }
       ],
-      "score": 0.850293728,
+      "score": 0.70270198,
       "source_file": "supabase/migrations/GUIDELINES.md",
       "status": "tentative",
       "uses": 1
@@ -131,7 +131,7 @@
           "q": "Avance na melhoria do controle do gerenciamento de estado"
         }
       ],
-      "score": 0.997980878,
+      "score": 0.824753983,
       "source_file": "toka/src/apps/portal/hooks/usePortalWebSocket.ts",
       "status": "tentative",
       "uses": 1
@@ -152,13 +152,13 @@
           "q": "Alguns cenários ainda não respondem consistentemente à atualização do estado: toggles de aceite obrigatório da proposta e assinatura obrigatória"
         }
       ],
-      "score": 1.998543018,
+      "score": 1.651641179,
       "source_file": "toka/src/features/esteira/components/esteira/ProposalSettingsDrawer.tsx",
       "status": "preferred",
       "uses": 2
     },
     "toka_src_features_esteira_pages_esteira_esteira": {
-      "code_fingerprint": "fd39b38abbe0f7bdb0750cc899f53352f2e878a5b2540bcc1c86c44189d5da49",
+      "code_fingerprint": "a10b86e372193276d98bce29e17d6335c99af9730d66c9d3169ddc15dcdd3f53",
       "label": "Esteira()",
       "last": "2026-07-28T19:01:50.805191+00:00",
       "provenance": [
@@ -168,13 +168,13 @@
           "q": "Corrigir atualizações inconsistentes de estado na esteira (sem cônjuge e parâmetros obrigatórios) e no detalhe de imóvel, com loadings e skeletons assíncronos"
         }
       ],
-      "score": 0.999879085,
+      "score": 0.826322704,
       "source_file": "toka/src/features/esteira/pages/Esteira.tsx",
       "status": "tentative",
       "uses": 1
     },
     "toka_src_lib_reactquery_querydatasync": {
-      "code_fingerprint": "18490e5e337a7c9b44d97d1dda03e1be8f0b3dbb2748651c09583eb3bd56aac8",
+      "code_fingerprint": "b8b35ebe4bf9052967dc417c08f9feffb9416266f34ea597f3eabb1be174d5f2",
       "label": "QueryDataSync()",
       "last": "2026-07-28T18:17:00.754779+00:00",
       "provenance": [
@@ -189,13 +189,29 @@
           "q": "Avance na melhoria do controle do gerenciamento de estado"
         }
       ],
-      "score": 1.997140941,
+      "score": 1.650482471,
       "source_file": "toka/src/lib/reactQuery.tsx",
       "status": "preferred",
       "uses": 2
     },
+    "toka_src_shared_context_agentscontext_agentscontext": {
+      "code_fingerprint": "eede8c850c46d670754c770c75eb2232567150524cd85864bccc06bd0fc06724",
+      "label": "AgentsContext",
+      "last": "2026-08-02T03:00:00.000000+00:00",
+      "provenance": [
+        {
+          "date": "2026-08-02T03:00:00.000000+00:00",
+          "outcome": "useful",
+          "q": "Resolução de inconsistências de estado no toggle Retomar/Pausar corretores da roleta e Pausar Distribuição — otimismo, race conditions e replication lag"
+        }
+      ],
+      "score": 0.913311502,
+      "source_file": "toka/src/shared/context/AgentsContext.tsx",
+      "status": "tentative",
+      "uses": 1
+    },
     "toka_src_shared_context_dealscontext_dealsprovider": {
-      "code_fingerprint": "e9dc04255ddf38916074369f3c01adc57dba3de3668e660ee575c397c79ff199",
+      "code_fingerprint": "88f70beaab6cf012377a45457d26477bbfc3a9ad51a4c0115954aa981e556a0a",
       "label": "DealsProvider()",
       "last": "2026-07-28T18:17:20.960801+00:00",
       "provenance": [
@@ -215,13 +231,13 @@
           "q": "Avance na melhoria do controle do gerenciamento de estado"
         }
       ],
-      "score": 2.996306402,
+      "score": 2.47621542,
       "source_file": "toka/src/shared/context/DealsContext.tsx",
       "status": "preferred",
       "uses": 3
     },
     "toka_src_shared_context_documentscontext_documentsprovider": {
-      "code_fingerprint": "c5813ce9e91f73401550f361e803b3dbd9d9b902c2293b0744da57d2d56d0e3e",
+      "code_fingerprint": "09663bd141b327cafd1549ff919eee356a90ca29c3e2ddf209862fb4687b5050",
       "label": "DocumentsProvider()",
       "last": "2026-07-28T17:03:24.921890+00:00",
       "provenance": [
@@ -231,13 +247,13 @@
           "q": "Avance na melhoria do controle do gerenciamento de estado"
         }
       ],
-      "score": 0.997980878,
+      "score": 0.824753983,
       "source_file": "toka/src/shared/context/DocumentsContext.tsx",
       "status": "tentative",
       "uses": 1
     },
     "toka_src_shared_context_financecontext_financeprovider": {
-      "code_fingerprint": "2eb1db675f56505191f3c1e2fe9c9076f0c77f6e9257f079bb8e4f1ba22a5a1f",
+      "code_fingerprint": "aa4fa915f55371221a7ecf89972dd744c5a3735563a66ed6d0a0fe8200566664",
       "label": "FinanceProvider()",
       "last": "2026-07-28T17:03:24.921890+00:00",
       "provenance": [
@@ -247,8 +263,24 @@
           "q": "Avance na melhoria do controle do gerenciamento de estado"
         }
       ],
-      "score": 0.997980878,
+      "score": 0.824753983,
       "source_file": "toka/src/shared/context/FinanceContext.tsx",
+      "status": "tentative",
+      "uses": 1
+    },
+    "toka_src_shared_context_leadscontext_leadscontext": {
+      "code_fingerprint": "1ca59d5785c73b12434a54955f03f7a5a8b04619f6c2ffdc189cb17dd7c154bc",
+      "label": "LeadsContext",
+      "last": "2026-08-02T03:00:00.000000+00:00",
+      "provenance": [
+        {
+          "date": "2026-08-02T03:00:00.000000+00:00",
+          "outcome": "useful",
+          "q": "Resolução de inconsistências de estado no toggle Retomar/Pausar corretores da roleta e Pausar Distribuição — otimismo, race conditions e replication lag"
+        }
+      ],
+      "score": 0.913311502,
+      "source_file": "toka/src/shared/context/LeadsContext.tsx",
       "status": "tentative",
       "uses": 1
     },
@@ -263,13 +295,13 @@
           "q": "Avance na melhoria do controle do gerenciamento de estado"
         }
       ],
-      "score": 0.997980878,
+      "score": 0.824753983,
       "source_file": "toka/src/shared/context/PermissionsContext.tsx",
       "status": "tentative",
       "uses": 1
     },
     "toka_src_shared_context_propertiescontext_propertiescontextvalue": {
-      "code_fingerprint": "ba1177eeb1b657750e8c5df3e5c373ef02d053f32d949140731989b2b2e4552b",
+      "code_fingerprint": "6f887bf1e4eeb5051de4f1703625706c5802d9fc0ed5cc8917c2ea1f5c6328be",
       "label": "PropertiesContextValue",
       "last": "2026-07-28T18:19:59.752562+00:00",
       "provenance": [
@@ -279,7 +311,7 @@
           "q": "Alguns cenários ainda não respondem consistentemente à atualização com o estado; na página de detalhes de imóvel ao atualizar o valor o estado não atualiza sem refresh. Considere loadings e skeletons."
         }
       ],
-      "score": 0.999207891,
+      "score": 0.825768014,
       "source_file": "toka/src/shared/context/PropertiesContext.tsx",
       "status": "tentative",
       "uses": 1
@@ -295,7 +327,7 @@
           "q": "Avance na melhoria do controle do gerenciamento de estado"
         }
       ],
-      "score": 0.997980878,
+      "score": 0.824753983,
       "source_file": "toka/src/shared/hooks/useDataChangeRefresh.ts",
       "status": "tentative",
       "uses": 1
@@ -311,7 +343,7 @@
           "q": "Avance na melhoria do controle do gerenciamento de estado"
         }
       ],
-      "score": 0.997980878,
+      "score": 0.824753983,
       "source_file": "toka/src/shared/hooks/useDocumentAutoSave.ts",
       "status": "tentative",
       "uses": 1
@@ -332,7 +364,7 @@
           "q": "Avance na melhoria do controle do gerenciamento de estado"
         }
       ],
-      "score": 1.997363833,
+      "score": 1.650666674,
       "source_file": "toka/src/shared/hooks/useRequestScopeGuard.ts",
       "status": "preferred",
       "uses": 2
@@ -348,7 +380,7 @@
           "q": "Alguns cenários ainda não respondem consistentemente à atualização com o estado; na página de detalhes de imóvel ao atualizar o valor o estado não atualiza sem refresh. Considere loadings e skeletons."
         }
       ],
-      "score": 0.999207891,
+      "score": 0.825768014,
       "source_file": "toka/src/shared/pages/Properties.tsx",
       "status": "tentative",
       "uses": 1
@@ -369,7 +401,7 @@
           "q": "Alguns cenários ainda não respondem consistentemente à atualização com o estado; na página de detalhes de imóvel ao atualizar o valor o estado não atualiza sem refresh. Considere loadings e skeletons."
         }
       ],
-      "score": 1.999086975,
+      "score": 1.652090718,
       "source_file": "toka/src/shared/ui/skeleton.tsx",
       "status": "preferred",
       "uses": 2
