@@ -3,6 +3,7 @@ package services
 import (
 	"context"
 	"errors"
+	"fmt"
 	"math"
 
 	"github.com/oginoino/toca/pkg/audit"
@@ -13,10 +14,19 @@ import (
 // CommissionRulesService combina o repo (overrides por tenant) com o
 // fallback de commission.DefaultPercentages. Consumido por:
 //   - commission_rules_handler (GET/PUT /commission-rules)
-//   - event_handler.ResolveBrokerCommissionShares (substitui o
+//   - ResolveCommissionPlan (substitui o
 //     PercentageFor(nil, ...) hardcoded — fecha o TODO #420).
 type CommissionRulesService struct {
 	repo repository.TenantCommissionRulesRepository
+}
+
+var knownCommissionRoles = []commission.Role{
+	commission.RoleCaptador,
+	commission.RoleCoCaptador,
+	commission.RoleVisitador,
+	commission.RoleAtendente,
+	commission.RoleFechamento,
+	commission.RoleImobiliaria,
 }
 
 func NewCommissionRulesService(repo repository.TenantCommissionRulesRepository) *CommissionRulesService {
@@ -24,9 +34,9 @@ func NewCommissionRulesService(repo repository.TenantCommissionRulesRepository) 
 }
 
 // Get devolve todas as regras conhecidas para o tenant: os overrides
-// gravados + entradas default para roles que não foram customizadas.
-// Sempre devolve as 4 roles (captador, co_captador, visitador, fechamento)
-// para a UI mostrar a tabela completa sem case-by-case.
+// gravados + entradas default para roles que ainda não foram persistidas.
+// Update sempre grava as seis roles, inclusive zeros, de modo que um
+// replace-all parcial nunca reintroduza defaults na leitura seguinte.
 func (s *CommissionRulesService) Get(ctx context.Context, tenantID string) ([]commission.Rule, error) {
 	if tenantID == "" {
 		return nil, errors.New("tenant_id is required")
@@ -35,49 +45,74 @@ func (s *CommissionRulesService) Get(ctx context.Context, tenantID string) ([]co
 	if err != nil {
 		return nil, err
 	}
-	// Index by role para detectar quais defaults precisam ser injetados.
-	have := make(map[commission.Role]bool, len(overrides))
+	byRole := make(map[commission.Role]commission.Rule, len(overrides))
 	for _, r := range overrides {
-		have[r.Role] = true
+		byRole[r.Role] = r
 	}
-	out := append([]commission.Rule(nil), overrides...)
-	for role, pct := range commission.DefaultPercentages {
-		if !have[role] {
-			out = append(out, commission.Rule{
-				TenantID:          tenantID,
-				Role:              role,
-				DefaultPercentage: pct,
-			})
+	out := make([]commission.Rule, 0, len(knownCommissionRoles))
+	for _, role := range knownCommissionRoles {
+		if rule, ok := byRole[role]; ok {
+			out = append(out, rule)
+			continue
 		}
+		out = append(out, commission.Rule{
+			TenantID:          tenantID,
+			Role:              role,
+			DefaultPercentage: commission.DefaultPercentages[role],
+		})
 	}
 	return out, nil
 }
 
-// Update grava o conjunto novo de regras como replace-all. Valida cada
-// entrada e exige que a soma das roles "ativas" (>0) seja <= 100. Não
-// força = 100 estrito porque setups que usam só captador+fechamento (50+50)
-// e zeram visitador/co_captador são legítimos — a soma 100 vale para roles
-// que efetivamente participam.
+// Update grava o conjunto novo de regras como replace-all normalizado.
+// Roles omitidas são persistidas com zero; assim, zero é uma escolha explícita
+// e Get não volta a injetar o default do pacote. A imobiliária é sempre o
+// restante calculado das demais roles quando existe distribuição (>0). Uma
+// distribuição totalmente zerada preserva o fallback consolidado, sem shares.
 func (s *CommissionRulesService) Update(ctx context.Context, tenantID string, rules []commission.Rule) ([]commission.Rule, error) {
 	if tenantID == "" {
 		return nil, errors.New("tenant_id is required")
 	}
 
-	cleaned := make([]commission.Rule, 0, len(rules))
-	var activeSum float64
+	byRole := make(map[commission.Role]commission.Rule, len(knownCommissionRoles))
+	seen := make(map[commission.Role]struct{}, len(rules))
+	var nonAgencySum float64
 	for i := range rules {
 		r := rules[i]
 		r.TenantID = tenantID
 		if err := r.Validate(); err != nil {
 			return nil, err
 		}
-		if r.DefaultPercentage > 0 {
-			activeSum += r.DefaultPercentage
+		if _, duplicate := seen[r.Role]; duplicate {
+			return nil, fmt.Errorf("duplicate commission role: %s", r.Role)
 		}
-		cleaned = append(cleaned, r)
+		seen[r.Role] = struct{}{}
+		byRole[r.Role] = r
+		if r.Role != commission.RoleImobiliaria {
+			nonAgencySum += r.DefaultPercentage
+		}
 	}
-	if activeSum > 100.0+1e-6 {
-		return nil, errors.New("sum of active percentages cannot exceed 100")
+	if nonAgencySum > 100.0+1e-6 {
+		return nil, errors.New("sum of non-agency percentages cannot exceed 100")
+	}
+
+	agencyPercentage := 0.0
+	if nonAgencySum > 0 && nonAgencySum < 100 {
+		agencyPercentage = 100 - nonAgencySum
+	}
+	byRole[commission.RoleImobiliaria] = commission.Rule{
+		TenantID:          tenantID,
+		Role:              commission.RoleImobiliaria,
+		DefaultPercentage: agencyPercentage,
+	}
+
+	cleaned := make([]commission.Rule, 0, len(knownCommissionRoles))
+	for _, role := range knownCommissionRoles {
+		rule, ok := byRole[role]
+		if !ok {
+			rule = commission.Rule{TenantID: tenantID, Role: role}
+		}
+		cleaned = append(cleaned, rule)
 	}
 
 	before, _ := s.repo.List(ctx, tenantID)

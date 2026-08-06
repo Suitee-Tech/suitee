@@ -27,7 +27,12 @@ func (r *storingTxRepo) GetByID(_ context.Context, id string) (*transaction.Tran
 	return r.byID[id], nil
 }
 
-func (r *storingTxRepo) GetBySourceEventID(_ context.Context, _, _ string) (*transaction.Transaction, error) {
+func (r *storingTxRepo) GetBySourceEventID(_ context.Context, tenantID, sourceEventID string) (*transaction.Transaction, error) {
+	for _, t := range r.byID {
+		if t.TenantID == tenantID && t.SourceEventID == sourceEventID {
+			return t, nil
+		}
+	}
 	return nil, nil
 }
 
@@ -99,5 +104,82 @@ func TestTransactionSettle_TenantMismatchNotFound(t *testing.T) {
 
 	if _, err := svc.Settle(context.Background(), entry.ID, "tenant-2", nil, ""); err == nil {
 		t.Fatal("expected not found for tenant mismatch")
+	}
+}
+
+func TestSettleReceivableBySourceEventID_SettlesOnlyExactReceivable(t *testing.T) {
+	repo := newStoringTxRepo()
+	svc := NewTransactionService(repo)
+
+	receivable := transaction.New("contract-1", transaction.TypeReceita, "Parcela janeiro", 1000, time.Now(), "tenant-1")
+	receivable.SourceEventID = "charge-source-1"
+	otherReceivable := transaction.New("contract-1", transaction.TypeReceita, "Parcela fevereiro", 1000, time.Now(), "tenant-1")
+	otherReceivable.SourceEventID = "charge-source-2"
+	commission := transaction.New("contract-1", transaction.TypeComissao, "Comissão corretor", 60, time.Now(), "tenant-1")
+	commission.SourceEventID = "commission-source-1"
+	expense := transaction.New("contract-1", transaction.TypeDespesa, "Despesa do contrato", 25, time.Now(), "tenant-1")
+	expense.SourceEventID = "expense-source-1"
+
+	for _, tx := range []*transaction.Transaction{receivable, otherReceivable, commission, expense} {
+		if err := repo.Create(context.Background(), tx); err != nil {
+			t.Fatalf("create transaction: %v", err)
+		}
+	}
+
+	paidAt := time.Date(2026, 8, 6, 12, 0, 0, 0, time.UTC)
+	got, err := svc.SettleReceivableBySourceEventID(context.Background(), "tenant-1", "contract-1", "charge-source-1", paidAt, "PIX")
+	if err != nil {
+		t.Fatalf("settle linked receivable: %v", err)
+	}
+	if got == nil || got.ID != receivable.ID {
+		t.Fatalf("expected linked receivable %s, got %#v", receivable.ID, got)
+	}
+	if receivable.Status != transaction.StatusPaid {
+		t.Fatalf("expected linked receivable PAID, got %s", receivable.Status)
+	}
+	if receivable.PaymentDate == nil || !receivable.PaymentDate.Equal(paidAt) {
+		t.Fatalf("expected payment date %v, got %v", paidAt, receivable.PaymentDate)
+	}
+	if receivable.PaymentMethod != "PIX" {
+		t.Fatalf("expected PIX, got %q", receivable.PaymentMethod)
+	}
+
+	for name, tx := range map[string]*transaction.Transaction{
+		"other receivable": otherReceivable,
+		"commission":       commission,
+		"expense":          expense,
+	} {
+		if tx.Status != transaction.StatusPending {
+			t.Errorf("%s must remain PENDING, got %s", name, tx.Status)
+		}
+	}
+}
+
+func TestSettleReceivableBySourceEventID_DoesNotSettleNonReceivableOrGuessByContract(t *testing.T) {
+	repo := newStoringTxRepo()
+	svc := NewTransactionService(repo)
+	commission := transaction.New("contract-1", transaction.TypeComissao, "Comissão corretor", 60, time.Now(), "tenant-1")
+	commission.SourceEventID = "shared-source"
+	if err := repo.Create(context.Background(), commission); err != nil {
+		t.Fatalf("create commission: %v", err)
+	}
+
+	got, err := svc.SettleReceivableBySourceEventID(context.Background(), "tenant-1", "contract-1", "shared-source", time.Now(), "PIX")
+	if err != nil {
+		t.Fatalf("non-receivable link should be a safe no-op: %v", err)
+	}
+	if got != nil {
+		t.Fatalf("expected no settled transaction, got %#v", got)
+	}
+	if commission.Status != transaction.StatusPending {
+		t.Fatalf("commission must remain PENDING, got %s", commission.Status)
+	}
+
+	got, err = svc.SettleReceivableBySourceEventID(context.Background(), "tenant-1", "contract-1", "", time.Now(), "PIX")
+	if err != nil {
+		t.Fatalf("missing link should be a safe no-op: %v", err)
+	}
+	if got != nil {
+		t.Fatalf("expected no contract-wide fallback, got %#v", got)
 	}
 }

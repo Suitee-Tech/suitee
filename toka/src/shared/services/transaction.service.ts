@@ -26,6 +26,8 @@ export interface TransactionDTO {
  tenant_id: string;
  created_at: string;
  updated_at: string;
+ /** Deterministic event key present on automatically generated ledger rows. */
+ source_event_id?: string;
 }
 
 export interface CreateTransactionDTO {
@@ -103,4 +105,3 @@ class TransactionService {
 }
 
 export const transactionService = new TransactionService();
-

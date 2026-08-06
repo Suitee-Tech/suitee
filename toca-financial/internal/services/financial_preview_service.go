@@ -13,6 +13,7 @@ import (
 	"github.com/oginoino/toca/toca-financial/internal/domain/commission"
 	"github.com/oginoino/toca/toca-financial/internal/domain/rental_charge_config"
 	"github.com/oginoino/toca/toca-financial/internal/domain/sale_billing_plan"
+	"github.com/oginoino/toca/toca-financial/internal/domain/tenant_financial_settings"
 )
 
 // FinancialPreviewService projeta — sem persistir e sem chamar o
@@ -27,8 +28,8 @@ import (
 // Pós-assinatura, a aba consome charges reais via ChargeService.
 //
 // É puro: reusa BuildChargesPreview do RentalChargeConfigService e do
-// SaleBillingPlanService + ResolveBrokerCommissionShares do
-// event_handler. Mesmo input → mesma saída (idempotente em leituras).
+// SaleBillingPlanService + ResolveCommissionPlan, o mesmo resolver do
+// contract.signed. Mesmo input → mesma saída (idempotente em leituras).
 type FinancialPreviewService struct {
 	dealClient             *clients.DealClient
 	rentalConfigService    *RentalChargeConfigService
@@ -70,6 +71,7 @@ type CommissionPreview struct {
 	Role        string  `json:"role"`
 	Percentage  float64 `json:"percentage"`
 	AmountCents int64   `json:"amount_cents"`
+	Retained    bool    `json:"retained,omitempty"`
 }
 
 // TransferPreview é a projeção pública de um Transfer mensal ao
@@ -184,8 +186,10 @@ func (s *FinancialPreviewService) previewFromDeal(ctx context.Context, tenantID 
 	defaultDueDay := previewDefaultDueDay
 	adminFeePct := 0.0
 	var rules []commission.Rule
+	var settings *tenant_financial_settings.Settings
 	if s.tenantSettings != nil {
 		if ts, err := s.tenantSettings.Get(ctx, tenantID); err == nil && ts != nil {
+			settings = ts
 			if ts.DefaultDueDay > 0 {
 				defaultDueDay = ts.DefaultDueDay
 			}
@@ -211,7 +215,26 @@ func (s *FinancialPreviewService) previewFromDeal(ctx context.Context, tenantID 
 		out.Notes = append(out.Notes, fmt.Sprintf("Tipo de deal '%s' não reconhecido — projeção financeira indisponível", d.Type))
 	}
 
-	s.appendCommissionPreview(out, d, rules)
+	bps := make([]contracts.BrokerParticipation, 0, len(d.BrokerParticipations))
+	for _, bp := range d.BrokerParticipations {
+		bps = append(bps, contracts.BrokerParticipation{
+			BrokerID:   bp.BrokerID,
+			Role:       bp.Role,
+			Percentage: bp.Percentage,
+		})
+	}
+	plan, err := ResolveCommissionPlan(CommissionPlanInput{
+		DealType:             d.Type,
+		DealValue:            d.Value,
+		CommissionPct:        d.CommissionPct,
+		BrokerParticipations: bps,
+		Rules:                rules,
+		TenantSettings:       settings,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("invalid commission plan: %w", err)
+	}
+	s.appendCommissionPreview(out, d.Value, plan)
 	s.computeTotals(out)
 	out.Notes = append(out.Notes, "Sem gateway de pagamento — cobranças são criadas em PENDING e quitadas manualmente.")
 	return out, nil
@@ -330,41 +353,40 @@ func (s *FinancialPreviewService) appendSalePreview(out *FinancialPreviewDTO, d 
 	return nil
 }
 
-func (s *FinancialPreviewService) appendCommissionPreview(out *FinancialPreviewDTO, d *clients.DealDTO, rules []commission.Rule) {
-	if d.Value <= 0 {
+func (s *FinancialPreviewService) appendCommissionPreview(out *FinancialPreviewDTO, dealValue float64, plan ResolvedCommissionPlan) {
+	if dealValue <= 0 {
 		return
 	}
 	// CommissionPct == 0 ainda gera a estrutura de distribuição com
 	// valores zerados — o operador vê quais papéis estão configurados
 	// e pode ajustar o percentual no painel financeiro.
-	totalCommission := d.Value * (d.CommissionPct / 100)
-	bps := make([]contracts.BrokerParticipation, 0, len(d.BrokerParticipations))
-	for _, bp := range d.BrokerParticipations {
-		bps = append(bps, contracts.BrokerParticipation{
-			BrokerID:   bp.BrokerID,
-			Role:       bp.Role,
-			Percentage: bp.Percentage,
-		})
-	}
-	if len(bps) == 0 {
+	if len(plan.Shares) == 0 && plan.RetainedAmount <= 0 {
 		// Quando o deal não tem broker_participations, projetamos a
 		// comissão consolidada (sem quebrar por broker) — espelha o
-		// fallback do event_handler.go linha 346.
+		// fallback do contract.signed.
 		out.Commissions = append(out.Commissions, CommissionPreview{
 			BrokerID:    "",
-			Role:        fmt.Sprintf("Total %.1f%%", d.CommissionPct),
-			Percentage:  d.CommissionPct,
-			AmountCents: int64(math.Round(totalCommission * 100)),
+			Role:        fmt.Sprintf("Total %.1f%%", plan.CommissionPct),
+			Percentage:  plan.CommissionPct,
+			AmountCents: int64(math.Round(plan.TotalAmount * 100)),
 		})
 		return
 	}
-	shares := ResolveBrokerCommissionShares(bps, totalCommission, rules)
-	for _, sh := range shares {
+	for _, sh := range plan.Shares {
 		out.Commissions = append(out.Commissions, CommissionPreview{
 			BrokerID:    sh.BrokerID,
 			Role:        sh.Role,
 			Percentage:  sh.Percentage,
 			AmountCents: int64(math.Round(sh.Amount * 100)),
+		})
+	}
+	if plan.RetainedAmount > 0 {
+		out.Commissions = append(out.Commissions, CommissionPreview{
+			BrokerID:    "",
+			Role:        "imobiliaria",
+			Percentage:  plan.RetainedPercentage,
+			AmountCents: int64(math.Round(plan.RetainedAmount * 100)),
+			Retained:    true,
 		})
 	}
 }

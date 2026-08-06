@@ -21,8 +21,8 @@ type CommissionCleanupRepo interface {
 }
 
 type TransactionService struct {
-	repo       transaction.RepositoryInterface
-	commRepo   CommissionCleanupRepo // optional: cascade-delete on transaction removal
+	repo     transaction.RepositoryInterface
+	commRepo CommissionCleanupRepo // optional: cascade-delete on transaction removal
 }
 
 func NewTransactionService(repo transaction.RepositoryInterface) *TransactionService {
@@ -117,6 +117,16 @@ func (s *TransactionService) GetByID(ctx context.Context, id string) (*transacti
 		return nil, fmt.Errorf("transaction not found")
 	}
 	return t, nil
+}
+
+// GetBySourceEventID exposes the repository lookup to orchestration code that
+// must bridge deterministic identifiers across releases. A missing row is a
+// normal nil result.
+func (s *TransactionService) GetBySourceEventID(ctx context.Context, tenantID, sourceEventID string) (*transaction.Transaction, error) {
+	if strings.TrimSpace(sourceEventID) == "" {
+		return nil, nil
+	}
+	return s.repo.GetBySourceEventID(ctx, tenantID, sourceEventID)
 }
 
 func (s *TransactionService) Update(ctx context.Context, t *transaction.Transaction) error {
@@ -283,27 +293,40 @@ func (s *TransactionService) Search(ctx context.Context, tenantID string, filter
 	return s.repo.Search(ctx, tenantID, filter)
 }
 
-// SettleByContractID marks all PENDING transactions for a contract as PAID.
-// Used by ChargeService.MarkPaid to sync Transaction status when the
-// corresponding charge is paid.
-func (s *TransactionService) SettleByContractID(ctx context.Context, tenantID, contractID string, paymentDate time.Time, method string) ([]*transaction.Transaction, error) {
-	// Fetch all transactions for the contract (high limit covers most cases;
-	// active contracts rarely exceed a few hundred transactions)
-	txns, _, err := s.repo.List(ctx, tenantID, contractID, 500, 0)
-	if err != nil {
-		return nil, fmt.Errorf("tx settle: list by contract: %w", err)
+// SettleReceivableBySourceEventID settles the receivable ledger entry that was
+// materialized from the same upstream event as a paid charge.
+//
+// A contract can own unrelated transactions (commission, expense, transfer or
+// even another receivable installment), so contract_id alone is not a safe
+// settlement key. Until Transaction has a dedicated charge_id, an exact
+// source_event_id match is the only supported link. Charges without that link
+// intentionally leave the ledger untouched instead of guessing by contract.
+func (s *TransactionService) SettleReceivableBySourceEventID(ctx context.Context, tenantID, contractID, sourceEventID string, paymentDate time.Time, method string) (*transaction.Transaction, error) {
+	sourceEventID = strings.TrimSpace(sourceEventID)
+	if sourceEventID == "" {
+		return nil, nil
 	}
 
-	var settled []*transaction.Transaction
-	for _, t := range txns {
-		if t.Status != transaction.StatusPending {
-			continue
-		}
-		t.MarkPaid(paymentDate, method)
-		if err := s.repo.Update(ctx, t); err != nil {
-			return settled, fmt.Errorf("tx settle: update %s: %w", t.ID, err)
-		}
-		settled = append(settled, t)
+	t, err := s.repo.GetBySourceEventID(ctx, tenantID, sourceEventID)
+	if err != nil {
+		return nil, fmt.Errorf("tx settle: lookup by source event: %w", err)
 	}
-	return settled, nil
+	if t == nil {
+		return nil, nil
+	}
+	if t.TenantID != tenantID || t.ContractID != contractID {
+		return nil, fmt.Errorf("tx settle: source event %q does not belong to charge contract", sourceEventID)
+	}
+	if t.Type != transaction.TypeReceita {
+		return nil, nil
+	}
+	if t.Status != transaction.StatusPending && t.Status != transaction.StatusOverdue {
+		return nil, nil
+	}
+
+	t.MarkPaid(paymentDate, method)
+	if err := s.repo.Update(ctx, t); err != nil {
+		return nil, fmt.Errorf("tx settle: update %s: %w", t.ID, err)
+	}
+	return t, nil
 }

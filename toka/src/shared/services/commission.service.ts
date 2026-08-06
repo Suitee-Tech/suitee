@@ -24,6 +24,7 @@ export interface Commission {
   status: CommissionStatus;
   contract_id?: string;
   payout_order_id?: string;
+  source_event_id?: string;
   proof_url?: string;
   note?: string;
   created_at: string;
@@ -77,8 +78,10 @@ class CommissionService {
     return res.data?.data;
   }
 
-  async createBatch(input: CreateCommissionBatchInput): Promise<Commission[]> {
-    const res = await api.post<{ data: Commission[] }>(`${this.baseUrl}/batch`, input);
+  async createBatch(input: CreateCommissionBatchInput, idempotencyKey?: string): Promise<Commission[]> {
+    const headers: Record<string, string> = {};
+    if (idempotencyKey) headers["X-Idempotency-Key"] = idempotencyKey;
+    const res = await api.post<{ data: Commission[] }>(`${this.baseUrl}/batch`, input, { headers });
     return res.data?.data || [];
   }
 
