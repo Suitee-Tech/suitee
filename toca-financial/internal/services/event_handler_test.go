@@ -273,6 +273,9 @@ func (r *noopPayoutOrderRepo) GetBySourceEventID(_ context.Context, _ string, _ 
 func (r *noopPayoutOrderRepo) List(_ context.Context, _ string, _ payout_order.ListFilter) ([]*payout_order.PayoutOrder, int64, error) {
 	return nil, 0, nil
 }
+func (r *noopPayoutOrderRepo) Totals(_ context.Context, _ string, _ payout_order.ListFilter) (*payout_order.PayoutOrderTotals, error) {
+	return nil, nil
+}
 func (r *noopPayoutOrderRepo) ListByIDs(_ context.Context, _ string, _ []string) ([]*payout_order.PayoutOrder, error) {
 	return nil, nil
 }
@@ -628,7 +631,8 @@ func TestContractSignedEventHandler_SALE_noParticipationsDoesNotFail(t *testing.
 	err := handler(context.Background(), mockEvent{name: "contract.signed", payload: payload})
 	assert.NoError(t, err)
 	assert.Empty(t, commRepo.created, "missing beneficiaries must not create synthetic Commission entities")
-	assert.Len(t, txRepo.created, 1, "fallback total commission still goes into the ledger")
+	// FIN-COM-09: sem broker_participations não gera transação sintética no ledger
+	assert.Empty(t, txRepo.created, "FIN-COM-09: no synthetic ledger when no participants")
 }
 
 // Pre-#414 callers (and tests that still pass nil for commissionService)

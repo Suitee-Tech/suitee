@@ -47,6 +47,7 @@ type SaleBillingPlan struct {
 	TenantID               string    `json:"tenant_id"`
 	ContractID             string    `json:"contract_id"`
 	DealID                 string    `json:"deal_id,omitempty"`
+	SourceEventID          string    `json:"source_event_id,omitempty"` // FIN-COM-11: idempotência via source_event_id
 	BuyerPartyID           string    `json:"buyer_party_id,omitempty"`
 	OwnerID                string    `json:"owner_id,omitempty"`
 	PropertyID             string    `json:"property_id,omitempty"`

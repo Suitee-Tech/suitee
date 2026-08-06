@@ -138,6 +138,9 @@ func (h *ChargeIssuanceHandler) provisionSalePlan(ctx context.Context, in Contra
 	if !isSaleDealType(p.Type) {
 		return nil
 	}
+	// FIN-COM-11: CreatePlanFromDraftOnly é idempotente via ON CONFLICT
+	// (tenant_id, source_event_id) no repositório. Re-deliveries do broker
+	// colapsam em DO NOTHING — sem duplicatas.
 	if _, err := h.saleBillingPlanService.CreatePlanFromDraftOnly(
 		ctx, p.TenantID, p.ContractID, p.DealID, p.CustomerID, p.OwnerID, p.PropertyID,
 	); err != nil {

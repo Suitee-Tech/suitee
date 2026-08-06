@@ -2,6 +2,7 @@ package repositories
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"strings"
@@ -24,6 +25,25 @@ func (r *collectionPostgresRepository) Create(ctx context.Context, c *collection
 	metadata, _ := json.Marshal(c)
 	query := `INSERT INTO financial.collections (id, tenant_id, metadata) VALUES ($1, $2, $3) RETURNING created_at`
 	return r.db.QueryRowContext(ctx, query, c.ID, c.TenantID, string(metadata)).Scan(&c.CreatedAt)
+}
+
+// CreateIdempotent insere a collection com proteção ON CONFLICT via
+// source_event_id. Se o mesmo source_event_id já existir para o tenant,
+// a inserção é ignorada (DO NOTHING) e retorna nil sem erro (FIN-COM-12).
+func (r *collectionPostgresRepository) CreateIdempotent(ctx context.Context, c *collection.Collection) error {
+	c.CreatedAt = time.Now()
+	metadata, _ := json.Marshal(c)
+	query := `INSERT INTO financial.collections (id, tenant_id, metadata)
+		VALUES ($1, $2, $3)
+		ON CONFLICT (tenant_id, ((metadata->>'source_event_id')))
+		WHERE deleted_at IS NULL AND (metadata->>'source_event_id') IS NOT NULL
+		DO NOTHING
+		RETURNING created_at`
+	err := r.db.QueryRowContext(ctx, query, c.ID, c.TenantID, string(metadata)).Scan(&c.CreatedAt)
+	if err == sql.ErrNoRows {
+		return nil // já existe — idempotente
+	}
+	return err
 }
 
 func (r *collectionPostgresRepository) GetByID(ctx context.Context, tenantID, id string) (*collection.Collection, error) {

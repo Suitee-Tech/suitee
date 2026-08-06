@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
@@ -109,6 +110,30 @@ func (h *TransactionHandler) Create(c *gin.Context) {
 	t.AdminFee = req.AdminFee
 	t.MaintenanceDeductions = req.MaintenanceDeductions
 	t.UtilityDeductions = req.UtilityDeductions
+
+	// FIN-COM-12: validação cruzada — se gross_value está presente,
+	// a soma de admin_fee + maintenance_deductions + utility_deductions
+	// não pode exceder o valor bruto.
+	if t.GrossValue != nil && *t.GrossValue > 0 {
+		var deductions float64
+		if t.AdminFee != nil {
+			deductions += *t.AdminFee
+		}
+		if t.MaintenanceDeductions != nil {
+			deductions += *t.MaintenanceDeductions
+		}
+		if t.UtilityDeductions != nil {
+			deductions += *t.UtilityDeductions
+		}
+		if deductions > *t.GrossValue {
+			response.ValidationError(c, fmt.Sprintf(
+				"deductions (%.2f) exceed gross value (%.2f): admin_fee=%.2f + maintenance=%.2f + utility=%.2f",
+				deductions, *t.GrossValue,
+				valOrZero(t.AdminFee), valOrZero(t.MaintenanceDeductions), valOrZero(t.UtilityDeductions),
+			))
+			return
+		}
+	}
 
 	idempotencyKey := getTransactionIdempotencyKey(c)
 	// source_event_id no corpo da requisição tem prioridade sobre o header
@@ -390,4 +415,12 @@ func (h *TransactionHandler) List(c *gin.Context) {
 	}
 
 	response.Paginated(c, "Transactions retrieved successfully", transactions, page, int(limit), total)
+}
+
+// valOrZero retorna o valor do ponteiro float64 ou 0 se for nil.
+func valOrZero(v *float64) float64 {
+	if v == nil {
+		return 0
+	}
+	return *v
 }

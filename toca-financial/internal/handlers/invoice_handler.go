@@ -73,7 +73,19 @@ func (h *InvoiceHandler) Create(c *gin.Context) {
 	idempotencyKey := getInvoiceIdempotencyKey(c)
 	var sourceEventID string
 	if idempotencyKey != "" {
-		sourceEventID = events.DeriveNotificationID("invoice.create", tenantID, idempotencyKey)
+		// FIN-COM-12: derivação determinística que inclui os campos
+		// do request para que re-submissões com o mesmo header mas
+		// valores diferentes sejam tratadas como operações distintas
+		// (não colapsam em falso-positivo de duplicata).
+		sourceEventID = events.DeriveNotificationID(
+			"invoice.create",
+			tenantID,
+			req.ReferenceID,
+			req.PayerID,
+			strconv.FormatFloat(req.Amount, 'f', 2, 64),
+			req.DueDate.UTC().Format(time.RFC3339),
+			string(req.Type),
+		)
 	}
 
 	inv, err := h.service.CreateWithSource(ctx, req.ReferenceID, req.PayerID, req.Amount, req.DueDate, req.Type, tenantID, sourceEventID)
