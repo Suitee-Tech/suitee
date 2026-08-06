@@ -1,0 +1,13 @@
+{
+  "task": "P2-11 - Regenerar snapshot Graphify",
+  "timestamp": "2026-08-06T22:41:00.643622Z",
+  "action": "graphify cluster-only",
+  "result": {
+    "nodes": 16653,
+    "edges": 38358,
+    "communities": 904,
+    "financial_nodes": 1840,
+    "financial_files_changed": 110,
+    "stale_note": "Financial AST nodes reflect pre-FIN-COM snapshot. Full re-extraction skipped (713 files). Community structure is current.\nFinancial changes documented in financial-files-changed.json."
+  }
+}
