@@ -74,50 +74,67 @@ export function classifyAllVariables(data: Record<string, any>): Record<string, 
   return result;
 }
 
-// ── Scanner de uso de variáveis no template ────────────────────────
+// ── Resolução e validação de templates ─────────────────────────────
 
-/**
- * Escaneia o XML do DOCX para detectar quais variáveis são usadas em
- * loops ({#tag}...{{/tag}}) e quais são usadas como escalares ({{tag}}).
- *
- * Retorna um Set com os nomes das variáveis que aparecem em loops.
- * Variáveis que NÃO estão neste set são usadas apenas como escalares.
- */
-function scanLoopVariables(zip: PizZip): Set<string> {
-  const loopVars = new Set<string>();
-  const textParts = [
-    'word/document.xml',
-    'word/header1.xml',
-    'word/header2.xml',
-    'word/header3.xml',
-    'word/footer1.xml',
-    'word/footer2.xml',
-    'word/footer3.xml',
-  ];
+const TEMPLATE_DELIMITERS = { start: '{{', end: '}}' } as const;
+const FORBIDDEN_PATH_SEGMENTS = new Set(['__proto__', 'prototype', 'constructor']);
+export const DOCX_SCALAR_OVERRIDES_KEY = '__docx_scalar_overrides__';
 
-  const loopOpenRe = /\{#([a-zA-Z_][a-zA-Z0-9_]*)\}/g;
-  const loopCloseRe = /\{\/([a-zA-Z_][a-zA-Z0-9_]*)\}/g;
+export interface DocxTemplateIssue {
+  id: string;
+  explanation: string;
+  file?: string;
+  context?: string;
+}
 
-  for (const partName of textParts) {
-    const file = zip.file(partName);
-    if (!file) continue;
+export interface DocxTemplateInspection {
+  valid: boolean;
+  variables: string[];
+  issues: DocxTemplateIssue[];
+}
 
-    try {
-      const text = file.asText();
-      let match: RegExpExecArray | null;
+export function formatDocxTemplateIssue(issue: DocxTemplateIssue): string {
+  const context = issue.context
+    ? ` próximo de "${issue.context.slice(0, 50)}"`
+    : '';
+  switch (issue.id) {
+    case 'unopened_tag':
+      return `há um fechamento }} sem abertura {{${context}`;
+    case 'unclosed_tag':
+      return `há uma abertura {{ sem fechamento }}${context}`;
+    case 'unopened_loop':
+      return `há um fechamento de lista sem abertura${context}`;
+    case 'unclosed_loop':
+      return `há uma lista sem tag de fechamento${context}`;
+    case 'closing_tag_does_not_match_opening_tag':
+      return `as tags de abertura e fechamento de uma lista não correspondem${context}`;
+    default:
+      return issue.explanation;
+  }
+}
 
-      while ((match = loopOpenRe.exec(text)) !== null) {
-        loopVars.add(match[1]);
-      }
-      while ((match = loopCloseRe.exec(text)) !== null) {
-        loopVars.add(match[1]);
-      }
-    } catch {
-      // Parte binária ou corrompida — ignora
-    }
+/** Resolve primeiro uma chave literal e depois um caminho pontuado. */
+export function resolveTemplateValue(source: unknown, key: string): unknown {
+  if (source === null || source === undefined || !key) return undefined;
+  if (key === '.') return source;
+
+  if (
+    typeof source === 'object' &&
+    Object.prototype.hasOwnProperty.call(source, key)
+  ) {
+    return (source as Record<string, unknown>)[key];
   }
 
-  return loopVars;
+  let current: unknown = source;
+  for (const segment of key.split('.')) {
+    if (!segment || FORBIDDEN_PATH_SEGMENTS.has(segment)) return undefined;
+    if (current === null || current === undefined || typeof current !== 'object') {
+      return undefined;
+    }
+    if (!Object.prototype.hasOwnProperty.call(current, segment)) return undefined;
+    current = (current as Record<string, unknown>)[segment];
+  }
+  return current;
 }
 
 /**
@@ -128,69 +145,507 @@ function arrayToNamesString(arr: any[]): string {
   return arr
     .map((item) => {
       if (item === null || item === undefined) return '';
-      if (typeof item === 'object') return (item as any).name || (item as any).label || '';
+      if (typeof item === 'object') {
+        const displayValue = (item as any).name || (item as any).label || (item as any).title;
+        return displayValue === null || displayValue === undefined ? '' : String(displayValue);
+      }
       return String(item);
     })
-    .filter(Boolean)
+    .filter((item) => item !== '')
     .join(', ');
 }
 
-// ── Preenchimento do template ──────────────────────────────────────
+export function formatTemplateScalarValue(value: unknown): unknown {
+  if (Array.isArray(value)) return arrayToNamesString(value);
+  if (value && typeof value === 'object') {
+    const objectValue = value as Record<string, unknown>;
+    return objectValue.name || objectValue.label || objectValue.title || '';
+  }
+  return value;
+}
 
-/**
- * Converte os dados antes de passar ao docxtemplater, aplicando as regras:
- *
- * | Tipo do valor              | Uso no template          | Ação                                    |
- * |----------------------------|--------------------------|-----------------------------------------|
- * | string, number, boolean    | {{var}}                  | Mantém como está                        |
- * | null / undefined           | {{var}}                  | Mantém (nullGetter gerencia)            |
- * | objeto (não-array)         | {{obj}}                  | Converte para String(obj.name \|\| "")   |
- * | array + loop               | {#arr}...{{/arr}}        | Mantém como array                       |
- * | array + scalar             | {{arr}}                  | Converte para "Nome1, Nome2, Nome3"     |
- *
- * A decisão array-loop vs array-scalar é feita escaneando o XML do DOCX
- * em busca das tags {#variavel} e {{/variavel}}. Se o array NÃO aparece
- * em nenhum loop, ele é tratado como escalar e convertido para string.
- */
-function buildSafeData(
-  data: Record<string, any>,
-  loopVars: Set<string>,
-): Record<string, any> {
-  const safe: Record<string, any> = {};
-
-  for (const [key, value] of Object.entries(data)) {
-    if (value === null || value === undefined) {
-      safe[key] = value;
-    } else if (Array.isArray(value)) {
-      if (loopVars.has(key)) {
-        safe[key] = value;
-      } else {
-        safe[key] = arrayToNamesString(value);
+function templateParser(tag: string) {
+  const key = tag.trim();
+  return {
+    get(scope: unknown, context: any) {
+      const isLoop = context?.meta?.part?.module === 'loop';
+      if (!isLoop) {
+        const rootScope = context?.scopeList?.[0];
+        const overrides = rootScope?.[DOCX_SCALAR_OVERRIDES_KEY];
+        if (
+          overrides &&
+          typeof overrides === 'object' &&
+          Object.prototype.hasOwnProperty.call(overrides, key)
+        ) {
+          return overrides[key];
+        }
       }
-    } else if (typeof value === 'object') {
-      safe[key] = String(
-        (value as any).name ||
-        (value as any).label ||
-        (value as any).title ||
-        ''
-      );
-    } else {
-      safe[key] = value;
+      const value = resolveTemplateValue(scope, key);
+      return isLoop
+        ? value
+        : formatTemplateScalarValue(value);
+    },
+  };
+}
+
+function normalizeBase64Payload(content: string): string {
+  const commaIndex = content.indexOf(',');
+  let payload = commaIndex >= 0 ? content.slice(commaIndex + 1) : content;
+  payload = payload.replace(/-/g, '+').replace(/_/g, '/').replace(/\s/g, '');
+  while (payload.length % 4 !== 0) payload += '=';
+  return payload;
+}
+
+function decodeBase64Bytes(content: string): Uint8Array {
+  const binary = atob(normalizeBase64Payload(content));
+  const bytes = new Uint8Array(binary.length);
+  for (let index = 0; index < binary.length; index++) {
+    bytes[index] = binary.charCodeAt(index);
+  }
+  return bytes;
+}
+
+export interface DocxTextReplacementResult {
+  content: ArrayBuffer;
+  replacements: number;
+}
+
+export type DocxVariableMarker = '' | '#' | '^' | '/';
+
+interface LogicalVariableTag {
+  sourceTag: string;
+  marker: DocxVariableMarker;
+  key: string;
+}
+
+interface XmlRange {
+  start: number;
+  end: number;
+}
+
+function getOutermostParagraphRanges(xml: string): XmlRange[] {
+  const tagPattern = /<w:p(?:\s[^>]*)?>|<\/w:p>/g;
+  const ranges: XmlRange[] = [];
+  let depth = 0;
+  let outerStart = -1;
+  let match: RegExpExecArray | null;
+
+  while ((match = tagPattern.exec(xml)) !== null) {
+    const tag = match[0];
+    if (tag.startsWith('</')) {
+      if (depth === 0) continue;
+      depth--;
+      if (depth === 0 && outerStart >= 0) {
+        ranges.push({ start: outerStart, end: match.index + tag.length });
+        outerStart = -1;
+      }
+    } else if (!tag.endsWith('/>')) {
+      if (depth === 0) outerStart = match.index;
+      depth++;
     }
   }
 
-  return safe;
+  return ranges;
 }
 
-const DOCX_XML_PARTS = [
-  'word/document.xml',
-  'word/header1.xml',
-  'word/header2.xml',
-  'word/header3.xml',
-  'word/footer1.xml',
-  'word/footer2.xml',
-  'word/footer3.xml',
-];
+function mapDocxParagraphs(
+  xml: string,
+  mapper: (paragraph: string) => string,
+): string {
+  const ranges = getOutermostParagraphRanges(xml);
+  if (ranges.length === 0) return xml;
+  const output: string[] = [];
+  let cursor = 0;
+  for (const range of ranges) {
+    output.push(xml.slice(cursor, range.start), mapper(xml.slice(range.start, range.end)));
+    cursor = range.end;
+  }
+  output.push(xml.slice(cursor));
+  return output.join('');
+}
+
+function collectVariableTags(input: ArrayBuffer): LogicalVariableTag[] {
+  const zip = new PizZip(input);
+  const textPartPattern = /^word\/(?:document|header[^/]*|footer[^/]*|footnotes|endnotes|comments)\.xml$/;
+  const textNodePattern = /<w:t\b[^>]*>([\s\S]*?)<\/w:t>/g;
+  const variablePattern = /\{\{\s*([#^/]?)\s*([a-zA-Z0-9_][a-zA-Z0-9_.]*)\s*\}\}/g;
+  const found = new Map<string, LogicalVariableTag>();
+
+  for (const partName of Object.keys(zip.files).filter((name) => textPartPattern.test(name))) {
+    const xml = zip.file(partName)?.asText();
+    if (!xml) continue;
+    for (const range of getOutermostParagraphRanges(xml)) {
+      const paragraph = xml.slice(range.start, range.end);
+      const logicalText = Array.from(paragraph.matchAll(textNodePattern))
+        .map((match) => match[1])
+        .join('');
+      variablePattern.lastIndex = 0;
+      let variableMatch: RegExpExecArray | null;
+      while ((variableMatch = variablePattern.exec(logicalText)) !== null) {
+        const tag: LogicalVariableTag = {
+          sourceTag: variableMatch[0],
+          marker: variableMatch[1] as DocxVariableMarker,
+          key: variableMatch[2],
+        };
+        found.set(tag.sourceTag, tag);
+      }
+    }
+  }
+
+  return Array.from(found.values());
+}
+
+function collectVariableTagVariants(input: ArrayBuffer, key: string): string[] {
+  return collectVariableTags(input)
+    .filter((tag) => tag.key === key)
+    .map((tag) => tag.sourceTag);
+}
+
+function escapeDocxText(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
+
+function normalizeXmlTextEntities(value: string): string {
+  return value
+    .replace(/&#(?:0*38|x0*26);/gi, '&amp;')
+    .replace(/&#(?:0*60|x0*3c);/gi, '&lt;')
+    .replace(/&#(?:0*62|x0*3e);/gi, '&gt;')
+    .replace(/&#(?:0*34|x0*22);/gi, '"')
+    .replace(/&#(?:0*39|x0*27);/gi, "'");
+}
+
+function replaceTextAcrossRuns(
+  paragraphXml: string,
+  search: string,
+  replacement: string,
+  skip: number,
+  limit: number,
+): { xml: string; matches: number; replacements: number } {
+  if (!search || limit <= 0) {
+    return { xml: paragraphXml, matches: 0, replacements: 0 };
+  }
+
+  const textNodeRegex = /(<w:t\b[^>]*>)([\s\S]*?)(<\/w:t>)/g;
+  const runs: Array<{
+    content: string;
+    contentStart: number;
+    contentEnd: number;
+    logicalStart: number;
+    logicalEnd: number;
+  }> = [];
+  let logicalText = '';
+  let match: RegExpExecArray | null;
+
+  while ((match = textNodeRegex.exec(paragraphXml)) !== null) {
+    const logicalStart = logicalText.length;
+    const content = normalizeXmlTextEntities(match[2]);
+    logicalText += content;
+    runs.push({
+      content,
+      contentStart: match.index + match[1].length,
+      contentEnd: match.index + match[1].length + match[2].length,
+      logicalStart,
+      logicalEnd: logicalText.length,
+    });
+  }
+
+  const allPositions: number[] = [];
+  let cursor = 0;
+  while (true) {
+    const position = logicalText.indexOf(search, cursor);
+    if (position < 0) break;
+    allPositions.push(position);
+    cursor = position + search.length;
+  }
+  const positions = allPositions.slice(skip, skip + limit);
+
+  for (let positionIndex = positions.length - 1; positionIndex >= 0; positionIndex--) {
+    const start = positions[positionIndex];
+    const end = start + search.length;
+    const firstRunIndex = runs.findIndex(
+      (run) => start >= run.logicalStart && start < run.logicalEnd,
+    );
+    const lastRunIndex = runs.findIndex(
+      (run) => end - 1 >= run.logicalStart && end - 1 < run.logicalEnd,
+    );
+    if (firstRunIndex < 0 || lastRunIndex < 0) continue;
+
+    const firstRun = runs[firstRunIndex];
+    const lastRun = runs[lastRunIndex];
+    const startInFirst = start - firstRun.logicalStart;
+    const endInLast = end - lastRun.logicalStart;
+
+    if (firstRunIndex === lastRunIndex) {
+      firstRun.content =
+        firstRun.content.slice(0, startInFirst) +
+        replacement +
+        firstRun.content.slice(endInLast);
+      continue;
+    }
+
+    firstRun.content = firstRun.content.slice(0, startInFirst) + replacement;
+    for (let runIndex = firstRunIndex + 1; runIndex < lastRunIndex; runIndex++) {
+      runs[runIndex].content = '';
+    }
+    lastRun.content = lastRun.content.slice(endInLast);
+  }
+
+  if (positions.length === 0) {
+    return { xml: paragraphXml, matches: allPositions.length, replacements: 0 };
+  }
+
+  const output: string[] = [];
+  let xmlCursor = 0;
+  for (const run of runs) {
+    output.push(paragraphXml.slice(xmlCursor, run.contentStart), run.content);
+    xmlCursor = run.contentEnd;
+  }
+  output.push(paragraphXml.slice(xmlCursor));
+  return {
+    xml: output.join(''),
+    matches: allPositions.length,
+    replacements: positions.length,
+  };
+}
+
+/**
+ * Substitui texto no conteúdo lógico do Word, mesmo quando ele está dividido
+ * entre vários `<w:t>`. Usado ao mapear variáveis no editor de modelos.
+ */
+export function replaceDocxText(
+  input: ArrayBuffer,
+  searchText: string,
+  replacementText: string,
+  replaceAll = true,
+  occurrenceIndex = 0,
+): DocxTextReplacementResult {
+  const zip = new PizZip(input);
+  const search = escapeDocxText(searchText);
+  const replacement = escapeDocxText(replacementText);
+  const textPartPattern = /^word\/(?:document|header[^/]*|footer[^/]*|footnotes|endnotes|comments)\.xml$/;
+  let remaining = replaceAll ? Number.POSITIVE_INFINITY : 1;
+  let remainingToSkip = replaceAll ? 0 : Math.max(0, occurrenceIndex);
+  let replacements = 0;
+
+  const partNames = Object.keys(zip.files)
+    .filter((name) => textPartPattern.test(name))
+    .sort((left, right) => {
+      if (left === 'word/document.xml') return -1;
+      if (right === 'word/document.xml') return 1;
+      return left.localeCompare(right);
+    });
+
+  for (const partName of partNames) {
+    if (remaining <= 0) break;
+    const file = zip.file(partName);
+    if (!file) continue;
+    const xml = file.asText();
+    const updated = mapDocxParagraphs(xml, (paragraph) => {
+      if (remaining <= 0) return paragraph;
+      const result = replaceTextAcrossRuns(
+        paragraph,
+        search,
+        replacement,
+        remainingToSkip,
+        remaining,
+      );
+      remainingToSkip = Math.max(0, remainingToSkip - result.matches);
+      remaining -= result.replacements;
+      replacements += result.replacements;
+      return result.xml;
+    });
+    if (updated !== xml) zip.file(partName, updated);
+  }
+
+  return {
+    content: zip.generate({ type: 'arraybuffer' }),
+    replacements,
+  };
+}
+
+/** Remapeia uma variável escalar ou todas as suas formas de lista. */
+export function replaceDocxVariable(
+  input: ArrayBuffer,
+  oldKey: string,
+  newKey: string,
+  options?: {
+    replaceAll?: boolean;
+    marker?: DocxVariableMarker;
+    occurrenceIndex?: number;
+    sourceTag?: string;
+  },
+): DocxTextReplacementResult {
+  const replaceAll = options?.replaceAll ?? true;
+  if (!replaceAll) {
+    const marker = options?.marker ?? '';
+    const sourceTag = options?.sourceTag ?? `{{${marker}${oldKey}}}`;
+    return replaceDocxText(
+      input,
+      sourceTag,
+      sourceTag.replace(oldKey, newKey),
+      false,
+      options?.occurrenceIndex,
+    );
+  }
+
+  let content = input;
+  let replacements = 0;
+  for (const sourceTag of collectVariableTagVariants(input, oldKey)) {
+    const result = replaceDocxText(
+      content,
+      sourceTag,
+      sourceTag.replace(oldKey, newKey),
+    );
+    content = result.content;
+    replacements += result.replacements;
+  }
+
+  return { content, replacements };
+}
+
+function bytesToArrayBuffer(bytes: Uint8Array): ArrayBuffer {
+  const buffer = new ArrayBuffer(bytes.byteLength);
+  new Uint8Array(buffer).set(bytes);
+  return buffer;
+}
+
+function normalizeLoopTagSpacing(input: ArrayBuffer): ArrayBuffer {
+  let content = input;
+  for (const tag of collectVariableTags(input)) {
+    if (!tag.marker) continue;
+    const normalizedTag = tag.sourceTag.replace(
+      /^\{\{\s*([#^/])\s*/,
+      '{{$1',
+    );
+    if (normalizedTag === tag.sourceTag) continue;
+    content = replaceDocxText(content, tag.sourceTag, normalizedTag).content;
+  }
+  return content;
+}
+
+function prepareDocxContent(base64Content: string): ArrayBuffer {
+  return normalizeLoopTagSpacing(bytesToArrayBuffer(decodeBase64Bytes(base64Content)));
+}
+
+function createDocxtemplater(zip: PizZip, tolerateLiteralBraces: boolean): Docxtemplater {
+  return new Docxtemplater(zip, {
+    paragraphLoop: true,
+    linebreaks: true,
+    delimiters: TEMPLATE_DELIMITERS,
+    parser: templateParser,
+    errorLogging: false,
+    syntax: tolerateLiteralBraces
+      ? { allowUnopenedTag: true, allowUnclosedTag: true }
+      : undefined,
+    nullGetter(part) {
+      if (!part.module) return `{{${part.value}}}`;
+      return '';
+    },
+  });
+}
+
+function extractTemplateVariables(
+  doc: Docxtemplater,
+  rootData?: Record<string, unknown>,
+): string[] {
+  const found = new Set<string>();
+  const compiled = (doc as any).compiled as Record<string, unknown> | undefined;
+  const partNames = compiled ? Object.keys(compiled) : ['word/document.xml'];
+  const variableRegex = /\{\{\s*([#\^\/]?)\s*([a-zA-Z0-9_][a-zA-Z0-9_.]*)\s*\}\}/g;
+
+  for (const partName of partNames) {
+    let text: string;
+    try {
+      text = doc.getFullText(partName);
+    } catch {
+      continue;
+    }
+
+    const loopStack: Array<{
+      key: string;
+      localScopes: unknown[];
+      suppressUnknownFields: boolean;
+    }> = [];
+    variableRegex.lastIndex = 0;
+    let match: RegExpExecArray | null;
+    while ((match = variableRegex.exec(text)) !== null) {
+      const marker = match[1];
+      const key = match[2];
+      if (marker === '#' || marker === '^') {
+        found.add(key);
+        const sectionValue = rootData === undefined
+          ? undefined
+          : resolveTemplateValue(rootData, key);
+        const createsChildScope = marker === '#' && !!sectionValue && typeof sectionValue === 'object';
+        const localScopes = createsChildScope
+          ? (Array.isArray(sectionValue) ? sectionValue : [sectionValue])
+          : [];
+        loopStack.push({
+          key,
+          localScopes,
+          // Uma lista vazia não renderiza o conteúdo interno e não oferece
+          // amostra suficiente para separar campos do item de campos raiz.
+          suppressUnknownFields: createsChildScope && Array.isArray(sectionValue) && sectionValue.length === 0,
+        });
+      } else if (marker === '/') {
+        const index = loopStack.map((section) => section.key).lastIndexOf(key);
+        if (index >= 0) loopStack.splice(index, loopStack.length - index);
+      } else if (loopStack.length === 0) {
+        found.add(key);
+      } else if (rootData !== undefined) {
+        const resolvesInLocalScope = loopStack.some((section) =>
+          section.localScopes.some((localScope) => resolveTemplateValue(localScope, key) !== undefined),
+        );
+        const hiddenByEmptyArray = loopStack.some((section) => section.suppressUnknownFields);
+        if (!resolvesInLocalScope && !hiddenByEmptyArray) found.add(key);
+      }
+    }
+  }
+
+  return Array.from(found);
+}
+
+function toTemplateIssues(error: unknown): DocxTemplateIssue[] {
+  const root = error as any;
+  const errors = Array.isArray(root?.properties?.errors)
+    ? root.properties.errors
+    : [root];
+
+  return errors.map((item: any) => ({
+    id: item?.properties?.id || 'invalid_docx_template',
+    explanation: item?.properties?.explanation || item?.message || 'Template DOCX inválido',
+    file: item?.properties?.file,
+    context: item?.properties?.context,
+  }));
+}
+
+/** Compila de forma estrita e extrai variáveis do DOCX lógico, inclusive entre runs. */
+export function inspectDocxTemplate(base64Content: string): DocxTemplateInspection {
+  try {
+    const doc = createDocxtemplater(new PizZip(prepareDocxContent(base64Content)), false);
+    return { valid: true, variables: extractTemplateVariables(doc), issues: [] };
+  } catch (error) {
+    return { valid: false, variables: [], issues: toTemplateIssues(error) };
+  }
+}
+
+/** Extrai variáveis para o preview tolerando chaves literais órfãs de modelos legados. */
+export function extractDocxTemplateVariables(
+  base64Content: string,
+  data?: Record<string, unknown>,
+): string[] {
+  try {
+    const doc = createDocxtemplater(new PizZip(prepareDocxContent(base64Content)), true);
+    return extractTemplateVariables(doc, data);
+  } catch {
+    return [];
+  }
+}
+
+// ── Preenchimento do template ──────────────────────────────────────
 
 /**
  * Preenche um template DOCX (base64) com os dados fornecidos.
@@ -198,7 +653,8 @@ const DOCX_XML_PARTS = [
  * Regras de substituição:
  * - {{variavel}}         → valor da variável (strings, números, booleanos)
  * - {{objeto}}            → nome do objeto (ex: "João Silva")
- * - {#array}{{name}}{{/array}} → loop docxtemplater sobre itens do array
+ * - {{#array}}{{name}}{{/array}} → loop sobre itens do array
+ * - {{objeto.campo}}     → resolve caminhos pontuados
  *
  * @param base64Content - Template DOCX em base64 (com ou sem prefixo data:)
  * @param data           - Dados para preencher o template
@@ -209,51 +665,13 @@ export const fillDocxTemplate = (
   data: Record<string, any>,
 ): string => {
   try {
-    // Decodifica base64
-    const base64Data = base64Content.includes(',')
-      ? base64Content.split(',')[1]
-      : base64Content;
-    const binaryString = atob(base64Data);
-    const bytes = new Uint8Array(binaryString.length);
-    for (let i = 0; i < binaryString.length; i++) {
-      bytes[i] = binaryString.charCodeAt(i);
-    }
+    const zip = new PizZip(prepareDocxContent(base64Content));
+    // Delimitadores órfãos são texto literal; erros estruturais de loop continuam estritos.
+    const doc = createDocxtemplater(zip, true);
+    doc.render(data);
 
-    const zip = new PizZip(bytes);
-
-    // Escaneia o template para detectar quais variáveis são usadas em loops
-    const loopVars = scanLoopVariables(zip);
-    const safeData = buildSafeData(data, loopVars);
-
-    const doc = new Docxtemplater(zip, {
-      paragraphLoop: true,
-      linebreaks: true,
-      delimiters: { start: '{{', end: '}}' },
-      errorLogging: 'json',
-      nullGetter(part) {
-        // Se não tem módulo definido, mantém a tag como placeholder visível
-        if (!part.module) {
-          return `{{${part.value}}}`;
-        }
-        // rawxml: retorna vazio para não quebrar XML
-        if (part.module === 'rawxml') {
-          return '';
-        }
-        return '';
-      },
-    });
-
-    doc.render(safeData);
-
-    const out = doc.getZip().generate({ type: 'uint8array' });
-
-    // Converte de volta para base64
-    let finalBinary = '';
-    for (let i = 0; i < out.byteLength; i++) {
-      finalBinary += String.fromCharCode(out[i]);
-    }
-
-    return `data:application/vnd.openxmlformats-officedocument.wordprocessingml.document;base64,${btoa(finalBinary)}`;
+    const outputBase64 = doc.getZip().generate({ type: 'base64' });
+    return `data:application/vnd.openxmlformats-officedocument.wordprocessingml.document;base64,${outputBase64}`;
   } catch (error: any) {
     console.error('Error filling DOCX template', error);
     if (error.properties?.errors instanceof Array) {
@@ -268,18 +686,9 @@ export const fillDocxTemplate = (
 
 export const base64ToFile = (base64: string, filename: string): File => {
   try {
-    let base64Data = base64.includes(',')
-      ? base64.split(',')[1]
-      : base64;
-    base64Data = base64Data.replace(/-/g, '+').replace(/_/g, '/').replace(/\s/g, '');
-    while (base64Data.length % 4 !== 0) base64Data += '=';
-
-    const bstr = atob(base64Data);
-    const u8arr = new Uint8Array(bstr.length);
-    for (let i = 0; i < bstr.length; i++) {
-      u8arr[i] = bstr.charCodeAt(i);
-    }
-    return new File([u8arr], filename, {
+    const u8arr = decodeBase64Bytes(base64);
+    const buffer = bytesToArrayBuffer(u8arr);
+    return new File([buffer], filename, {
       type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
     });
   } catch (e) {
