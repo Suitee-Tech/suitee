@@ -23,6 +23,28 @@ func NewSaleBillingPlanPostgresRepository(db *database.PostgresDB) sale_billing_
 func (r *saleBillingPlanPostgresRepository) Create(ctx context.Context, plan *sale_billing_plan.SaleBillingPlan) error {
 	plan.CreatedAt = time.Now()
 	metadata, _ := json.Marshal(plan)
+
+	// FIN-COM-11: idempotência por source_event_id. ON CONFLICT
+	// garante que o mesmo contrato não gere planos duplicados
+	// em caso de reenvio do evento contract.signed.
+	if plan.SourceEventID != "" {
+		query := `INSERT INTO financial.sale_billing_plan (id, tenant_id, metadata)
+			VALUES ($1, $2, $3)
+			ON CONFLICT (tenant_id, ((metadata->>'source_event_id')))
+			WHERE deleted_at IS NULL AND (metadata->>'source_event_id') IS NOT NULL
+			DO NOTHING
+			RETURNING created_at`
+		row := r.db.QueryRowContext(ctx, query, plan.ID, plan.TenantID, string(metadata))
+		if err := row.Scan(&plan.CreatedAt); err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				// Already exists — safe retry.
+				return nil
+			}
+			return err
+		}
+		return nil
+	}
+
 	query := `INSERT INTO financial.sale_billing_plan (id, tenant_id, metadata) VALUES ($1, $2, $3) RETURNING created_at`
 	return r.db.QueryRowContext(ctx, query, plan.ID, plan.TenantID, string(metadata)).Scan(&plan.CreatedAt)
 }

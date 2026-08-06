@@ -26,19 +26,23 @@ import (
 //  3. CrossCompany — fully best-effort. Runs BEFORE broker commission so
 //     it can reduce p.CommissionPct to the closing company's share; the
 //     broker step distributes only the reduced portion.
-//  4. BrokerCommission — fail-fast for the Transaction ledger writes;
-//     Commission entities are best-effort and routed to audit. Receives
-//     the already-reduced p.CommissionPct from the CrossCompany step.
+//   4. BrokerCommission — fail-fast for the Transaction ledger writes;
+//      Commission entities are best-effort and routed to audit. Receives
+//      the already-reduced p.CommissionPct from the CrossCompany step.
+//   5. PayoutProvisioning — best-effort. Creates payout_orders linked to
+//      commissions. Runs inside the same DB transaction as the rest of
+//      the chain. Failures are routed to audit for outbox-style retry.
 //
 // Best-effort sub-failures are surfaced via audit.Record
 // (action="contract.financials.best_effort_failed") so operators can
 // drive a backfill, instead of being silently logged at WARN.
 type ChainedContractHandler struct {
-	chargeIssuance   *ChargeIssuanceHandler
-	ownerTransfer    *OwnerTransferHandler
-	brokerCommission *BrokerCommissionHandler
-	crossCompany     *CrossCompanyHandler
-	db               *database.PostgresDB
+	chargeIssuance    *ChargeIssuanceHandler
+	ownerTransfer     *OwnerTransferHandler
+	brokerCommission  *BrokerCommissionHandler
+	crossCompany      *CrossCompanyHandler
+	payoutProvisioning *PayoutProvisioningStep
+	db                *database.PostgresDB
 }
 
 // NewChainedContractHandler composes the sub-handlers. crossCompany
@@ -64,6 +68,14 @@ func NewChainedContractHandler(
 // independently (legacy behaviour).
 func (h *ChainedContractHandler) WithDB(db *database.PostgresDB) *ChainedContractHandler {
 	h.db = db
+	return h
+}
+
+// WithPayoutProvisioning injects the payout step into the chain. When set,
+// payout_orders are created inside the same transaction as the rest of the
+// pipeline, removing the split-brain risk between ledger and payout.
+func (h *ChainedContractHandler) WithPayoutProvisioning(step *PayoutProvisioningStep) *ChainedContractHandler {
+	h.payoutProvisioning = step
 	return h
 }
 
@@ -109,6 +121,12 @@ func (h *ChainedContractHandler) handleSteps(ctx context.Context, in ContractFin
 	if err := h.runStep(ctx, in, "broker_commission", h.brokerCommission.Handle); err != nil {
 		logger.Error("Commission pipeline aborted at broker_commission", mergeFields(traceFields, "error", err.Error()))
 		return err
+	}
+	if h.payoutProvisioning != nil {
+		if err := h.runStep(ctx, in, "payout_provisioning", h.payoutProvisioning.Handle); err != nil {
+			logger.Error("Commission pipeline aborted at payout_provisioning", mergeFields(traceFields, "error", err.Error()))
+			return err
+		}
 	}
 
 	logger.Info("Commission pipeline completed successfully", traceFields)

@@ -69,6 +69,34 @@ func (h *PayoutOrderHandler) List(c *gin.Context) {
 	})
 }
 
+// Totals retorna totais agregados (count, soma de amount_cents) para
+// todos os payout_orders que batem com os filtros, independente da
+// paginação. Os totais cobrem o conjunto completo de registros, não
+// apenas os primeiros N visíveis na listagem (FIN-COM-13).
+func (h *PayoutOrderHandler) Totals(c *gin.Context) {
+	ctx := c.Request.Context()
+	tenantID, err := context.GetTenantID(ctx)
+	if err != nil {
+		response.Forbidden(c, "tenant context required")
+		return
+	}
+	filter := payout_order.ListFilter{
+		Status:        c.Query("status"),
+		SourceType:    c.Query("source_type"),
+		SourceID:      c.Query("source_id"),
+		ContractID:    c.Query("contract_id"),
+		RecipientType: c.Query("recipient_type"),
+		RecipientID:   c.Query("recipient_id"),
+		GroupID:       c.Query("group_id"),
+	}
+	totals, err := h.service.Totals(ctx, tenantID, filter)
+	if err != nil {
+		respondInternalError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"data": totals})
+}
+
 func (h *PayoutOrderHandler) GetByID(c *gin.Context) {
 	ctx := c.Request.Context()
 	tenantID, err := context.GetTenantID(ctx)

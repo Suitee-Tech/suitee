@@ -3,10 +3,12 @@ package handlers
 import (
 	"errors"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/oginoino/toca/pkg/context"
+	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/response"
 	"github.com/oginoino/toca/pkg/validation"
 	"github.com/oginoino/toca/toca-financial/internal/domain/collection"
@@ -22,6 +24,16 @@ type CollectionHandler struct {
 
 func NewCollectionHandler(service *service.CollectionService) *CollectionHandler {
 	return &CollectionHandler{service: service}
+}
+
+func getCollectionIdempotencyKey(c *gin.Context) string {
+	if c == nil {
+		return ""
+	}
+	if v := strings.TrimSpace(c.GetHeader("Idempotency-Key")); v != "" {
+		return v
+	}
+	return strings.TrimSpace(c.GetHeader("X-Idempotency-Key"))
 }
 
 type CreateCollectionRequest struct {
@@ -101,6 +113,29 @@ func (h *CollectionHandler) Create(c *gin.Context) {
 	tenantID, err := context.GetTenantID(c.Request.Context())
 	if err != nil {
 		response.Forbidden(c, "tenant context required")
+		return
+	}
+
+	// FIN-COM-12: idempotência via header Idempotency-Key.
+	// Deriva source_event_id determinístico incluindo contract_id,
+	// debtor_id, e total_debt para que re-submissões com o mesmo header
+	// mas valores diferentes sejam tratadas como operações distintas.
+	idempotencyKey := getCollectionIdempotencyKey(c)
+	if idempotencyKey != "" {
+		sourceEventID := events.DeriveNotificationID(
+			idempotencyKey,
+			"collection.create",
+			tenantID,
+			req.ContractID,
+			req.DebtorID,
+			strconv.FormatFloat(req.TotalDebt, 'f', 2, 64),
+		)
+		coll, err := h.service.CreateIdempotent(c.Request.Context(), req.ContractID, req.DebtorID, req.DebtorName, tenantID, req.TotalDebt, req.DaysOverdue, req.ChargeIDs, sourceEventID)
+		if err != nil {
+			respondInternalError(c, err)
+			return
+		}
+		response.Created(c, "Collection created successfully", coll)
 		return
 	}
 

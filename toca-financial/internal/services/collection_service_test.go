@@ -21,6 +21,10 @@ func (f *fakeCollectionRepo) Create(ctx context.Context, c *collection.Collectio
 	f.stored = c
 	return nil
 }
+func (f *fakeCollectionRepo) CreateIdempotent(ctx context.Context, c *collection.Collection) error {
+	f.stored = c
+	return nil
+}
 func (f *fakeCollectionRepo) GetByID(ctx context.Context, tenantID, id string) (*collection.Collection, error) {
 	if f.stored == nil || f.stored.ID != id {
 		return nil, nil

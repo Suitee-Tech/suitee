@@ -58,6 +58,18 @@ func (s *CollectionService) Create(ctx context.Context, contractID, debtorID, de
 	return c, nil
 }
 
+// CreateIdempotent cria a collection com proteção ON CONFLICT via
+// source_event_id. Usada pelo handler quando o header Idempotency-Key
+// está presente (FIN-COM-12).
+func (s *CollectionService) CreateIdempotent(ctx context.Context, contractID, debtorID, debtorName, tenantID string, totalDebt float64, daysOverdue int, chargeIDs []string, sourceEventID string) (*collection.Collection, error) {
+	c := collection.New(contractID, debtorID, debtorName, tenantID, totalDebt, daysOverdue, chargeIDs)
+	c.SourceEventID = sourceEventID
+	if err := s.repo.CreateIdempotent(ctx, c); err != nil {
+		return nil, err
+	}
+	return c, nil
+}
+
 func (s *CollectionService) GetByID(ctx context.Context, tenantID, id string) (*collection.Collection, error) {
 	c, err := s.repo.GetByID(ctx, tenantID, id)
 	if err != nil {

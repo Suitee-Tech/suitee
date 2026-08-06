@@ -36,6 +36,9 @@ func (s *stubCollectionRepo) FindByChargeID(_ context.Context, _, chargeID strin
 // reaches them. Kept as stubs (not panics) so future engine additions that
 // brush against them get a deterministic empty result during tests.
 func (s *stubCollectionRepo) Create(_ context.Context, _ *collection.Collection) error { return nil }
+func (s *stubCollectionRepo) CreateIdempotent(_ context.Context, _ *collection.Collection) error {
+	return nil
+}
 func (s *stubCollectionRepo) GetByID(_ context.Context, _, _ string) (*collection.Collection, error) {
 	return nil, nil
 }

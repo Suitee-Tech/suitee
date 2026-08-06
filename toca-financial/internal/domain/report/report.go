@@ -106,3 +106,42 @@ type KPIs struct {
 	ActiveContractCount int       `json:"active_contract_count"`
 	CommissionPaidMonth int64     `json:"commission_paid_month_cents"`
 }
+
+// ── Reconciliation Report (FIN-COM-14) ────────────────────────────
+
+// ReconciliationFinding is a single detected issue in the reconciliation
+// dry-run. Each finding has a severity, category, entity reference, and
+// a human-readable description.
+type ReconciliationFinding struct {
+	Severity   string `json:"severity"` // ERROR | WARN
+	Category   string `json:"category"` // duplicate | orphan | excess | suballoc | consistency
+	EntityType string `json:"entity_type"`
+	EntityID   string `json:"entity_id"`
+	Reference  string `json:"reference"`  // related entity or value
+	Message    string `json:"message"`    // human-readable description
+}
+
+// ReconciliationReport is the top-level output of the reconciliation
+// dry-run. It lists all findings across the four detection categories
+// and includes summary counts. The report is read-only — it never
+// modifies data.
+type ReconciliationReport struct {
+	TenantID    string                   `json:"tenant_id"`
+	GeneratedAt time.Time                `json:"generated_at"`
+	DryRun      bool                     `json:"dry_run"`
+	Summary     ReconciliationSummary    `json:"summary"`
+	Findings    []ReconciliationFinding  `json:"findings"`
+}
+
+// ReconciliationSummary provides aggregate counts of findings by category
+// so operators can prioritise investigation.
+type ReconciliationSummary struct {
+	TotalFindings   int `json:"total_findings"`
+	Errors          int `json:"errors"`
+	Warnings        int `json:"warnings"`
+	Duplicates      int `json:"duplicates"`
+	Orphans         int `json:"orphans"`
+	ExcessAlloc     int `json:"excess_alloc"`
+	SubAlloc        int `json:"sub_alloc"`
+	Consistency     int `json:"consistency"`
+}

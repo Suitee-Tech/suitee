@@ -39,6 +39,12 @@ func (s *PayoutOrderService) List(ctx context.Context, tenantID string, filter p
 	return s.repo.List(ctx, tenantID, filter)
 }
 
+// Totals retorna totais agregados server-side para KPIs da inbox,
+// independente da paginação (FIN-COM-13).
+func (s *PayoutOrderService) Totals(ctx context.Context, tenantID string, filter payout_order.ListFilter) (*payout_order.PayoutOrderTotals, error) {
+	return s.repo.Totals(ctx, tenantID, filter)
+}
+
 // Approve drives the PENDING_REVIEW → APPROVED transition. The actor is
 // stamped into the audit history so the team can answer "who approved
 // this" without consulting external logs.

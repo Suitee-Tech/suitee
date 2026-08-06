@@ -100,12 +100,13 @@ func TestBrokerCommissionHandler_NoParticipations_FallbackTotal(t *testing.T) {
 	h := service.NewBrokerCommissionHandler(txService, commService, rulesService)
 	err := h.Handle(context.Background(), in)
 
+	// FIN-COM-09: sem broker_participations não gera transação sintética.
+	// O contrato foi assinado sem alocação de corretores — estado válido
+	// que será resolvido posteriormente (audit + deferred commission).
 	assert.NoError(t, err)
-	assert.Len(t, txRepo.created, 1)
-	assert.Equal(t, "Comissão Total (10.0%)", txRepo.created[0].Description)
-	assert.Equal(t, 200.0, txRepo.created[0].Value)
-	assert.Empty(t, commRepo.created, "tenant rules cannot synthesize a beneficiary")
-	assert.Empty(t, in.Payload.BrokerParticipations, "write-side must not mutate the deal snapshot with synthetic brokers")
+	assert.Empty(t, txRepo.created, "FIN-COM-09: no synthetic ledger when no participants")
+	assert.Empty(t, commRepo.created, "FIN-COM-09: no synthetic commission entities")
+	assert.Empty(t, in.Payload.BrokerParticipations, "write-side must not mutate the deal snapshot")
 }
 
 func TestBrokerCommissionHandler_NoParticipations_DoesNotDoubleLegacySyntheticLedger(t *testing.T) {

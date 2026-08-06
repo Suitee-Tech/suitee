@@ -1,12 +1,16 @@
 package services
 
 import (
+	"context"
 	"testing"
 
 	"github.com/oginoino/toca/pkg/events/contracts"
 	"github.com/oginoino/toca/toca-financial/internal/domain/commission"
+	"github.com/oginoino/toca/toca-financial/internal/domain/payout_order"
 	"github.com/oginoino/toca/toca-financial/internal/domain/tenant_financial_settings"
+	"github.com/oginoino/toca/toca-financial/internal/domain/transaction"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 // TestParity_PreviewVsMaterialization_SALE verifies FIN-COM-03:
@@ -285,4 +289,318 @@ func TestParity_DifferentDealTypesDifferentPlan(t *testing.T) {
 	assert.False(t, salePlan.SameHash(rentPlan))
 	assert.InDelta(t, 6000.0, salePlan.TotalAmount, 0.01)   // 6% of 100k
 	assert.InDelta(t, 100000.0, rentPlan.TotalAmount, 0.01) // 100% of 100k
+}
+
+// mockEvent is a minimal event implementation for tests.
+type mockEvent struct {
+	name    string
+	payload map[string]interface{}
+}
+
+func (m mockEvent) Name() string       { return m.name }
+func (m mockEvent) EventID() string    { return "" }
+func (m mockEvent) Payload() interface{} { return m.payload }
+
+// ── Full-stack test mocks (FIN-COM-15) ─────────────────────────────
+
+type fullStackTxRepo struct {
+	created []*transaction.Transaction
+}
+
+func (m *fullStackTxRepo) Create(_ context.Context, tx *transaction.Transaction) error {
+	m.created = append(m.created, tx)
+	return nil
+}
+func (m *fullStackTxRepo) GetByID(_ context.Context, _ string) (*transaction.Transaction, error) {
+	return nil, nil
+}
+func (m *fullStackTxRepo) GetBySourceEventID(_ context.Context, _, _ string) (*transaction.Transaction, error) {
+	return nil, nil
+}
+func (m *fullStackTxRepo) List(_ context.Context, _ string, _ string, _, _ int64) ([]*transaction.Transaction, int64, error) {
+	return nil, 0, nil
+}
+func (m *fullStackTxRepo) Search(_ context.Context, _ string, _ transaction.SearchFilter) ([]*transaction.Transaction, int64, error) {
+	return nil, 0, nil
+}
+func (m *fullStackTxRepo) Update(_ context.Context, _ *transaction.Transaction) error { return nil }
+func (m *fullStackTxRepo) Delete(_ context.Context, _, _ string) error               { return nil }
+
+type fullStackCommRepo struct {
+	created []*commission.Commission
+}
+
+func (m *fullStackCommRepo) Create(_ context.Context, c *commission.Commission) error {
+	m.created = append(m.created, c)
+	return nil
+}
+func (m *fullStackCommRepo) CreateWithRoleFromEvent(_ context.Context, _ *commission.Commission) error {
+	return nil
+}
+func (m *fullStackCommRepo) CreateFromRequest(_ context.Context, _ *commission.Commission) error {
+	return nil
+}
+func (m *fullStackCommRepo) GetByID(_ context.Context, _ string, id string) (*commission.Commission, error) {
+	for _, c := range m.created {
+		if c.ID == id {
+			return c, nil
+		}
+	}
+	return nil, nil
+}
+func (m *fullStackCommRepo) GetBySourceEventID(_ context.Context, _, _ string) (*commission.Commission, error) {
+	return nil, nil
+}
+func (m *fullStackCommRepo) List(_ context.Context, _ string, _, _ int64) ([]*commission.Commission, int64, error) {
+	return nil, 0, nil
+}
+func (m *fullStackCommRepo) Update(_ context.Context, _ *commission.Commission) error { return nil }
+func (m *fullStackCommRepo) UpdateStatus(_ context.Context, _, _ string, _ commission.Status) error {
+	return nil
+}
+func (m *fullStackCommRepo) UpdateStatusByDealID(_ context.Context, _, _ string, _ commission.Status) error {
+	return nil
+}
+func (m *fullStackCommRepo) ListByDealID(_ context.Context, _, _ string) ([]*commission.Commission, error) {
+	return m.created, nil
+}
+func (m *fullStackCommRepo) ListByBrokerID(_ context.Context, _, _ string, _, _ int64) ([]*commission.Commission, int64, error) {
+	return nil, 0, nil
+}
+func (m *fullStackCommRepo) Delete(_ context.Context, _, _ string) error { return nil }
+
+type fullStackPayoutRepo struct {
+	created []*payout_order.PayoutOrder
+}
+
+func (m *fullStackPayoutRepo) Create(_ context.Context, o *payout_order.PayoutOrder) error {
+	m.created = append(m.created, o)
+	return nil
+}
+func (m *fullStackPayoutRepo) GetByID(_ context.Context, _ string, id string) (*payout_order.PayoutOrder, error) {
+	for _, o := range m.created {
+		if o.ID == id {
+			return o, nil
+		}
+	}
+	return nil, nil
+}
+func (m *fullStackPayoutRepo) GetBySourceEventID(_ context.Context, _, _ string) (*payout_order.PayoutOrder, error) {
+	return nil, nil
+}
+func (m *fullStackPayoutRepo) List(_ context.Context, _ string, _ payout_order.ListFilter) ([]*payout_order.PayoutOrder, int64, error) {
+	return nil, 0, nil
+}
+func (m *fullStackPayoutRepo) Totals(_ context.Context, _ string, _ payout_order.ListFilter) (*payout_order.PayoutOrderTotals, error) {
+	return nil, nil
+}
+func (m *fullStackPayoutRepo) ListByIDs(_ context.Context, _ string, _ []string) ([]*payout_order.PayoutOrder, error) {
+	return nil, nil
+}
+func (m *fullStackPayoutRepo) Update(_ context.Context, o *payout_order.PayoutOrder) error {
+	for i, existing := range m.created {
+		if existing.ID == o.ID {
+			m.created[i] = o
+			return nil
+		}
+	}
+	return nil
+}
+func (m *fullStackPayoutRepo) Delete(_ context.Context, _, _ string) error { return nil }
+
+type fullStackRulesRepo struct {
+	rules []commission.Rule
+}
+
+func (r *fullStackRulesRepo) List(_ context.Context, _ string) ([]commission.Rule, error) {
+	return append([]commission.Rule(nil), r.rules...), nil
+}
+func (r *fullStackRulesRepo) Upsert(_ context.Context, _ string, rules []commission.Rule) error {
+	r.rules = append([]commission.Rule(nil), rules...)
+	return nil
+}
+
+type fullStackSettingsRepo struct {
+	settings *tenant_financial_settings.Settings
+}
+
+func (r *fullStackSettingsRepo) Get(_ context.Context, _ string) (*tenant_financial_settings.Settings, error) {
+	return r.settings, nil
+}
+func (r *fullStackSettingsRepo) Upsert(_ context.Context, s *tenant_financial_settings.Settings) error {
+	r.settings = s
+	return nil
+}
+
+// TestParity_FullStack_CommissionLifecycle executes the complete commission
+// pipeline end-to-end: settings → preview → sign → commission → ledger →
+// payout → baixa (FIN-COM-15). Every step asserts the expected outputs
+// so regressions in any layer are caught.
+func TestParity_FullStack_CommissionLifecycle(t *testing.T) {
+	// ── 1. Settings: configure commission rules ─────────────────────
+	rules := []commission.Rule{
+		{TenantID: "tenant-1", Role: commission.RoleImobiliaria, DefaultPercentage: 40},
+		{TenantID: "tenant-1", Role: commission.RoleCaptador, DefaultPercentage: 30},
+		{TenantID: "tenant-1", Role: commission.RoleFechamento, DefaultPercentage: 30},
+	}
+	settings := tenant_financial_settings.New("tenant-1")
+	settings.DefaultCommissionPctSale = 6.0
+
+	dealValue := 500000.0
+	participants := []contracts.BrokerParticipation{
+		{BrokerID: "broker-cap", Role: "captador", Percentage: 50},
+		{BrokerID: "broker-fec", Role: "fechamento", Percentage: 50},
+	}
+
+	// ── 2. Preview: plan must be identical to sign path ─────────────
+	previewPlan, err := ResolveCommissionPlan(CommissionPlanInput{
+		DealType:             "SALE",
+		DealValue:            dealValue,
+		CommissionPct:        6.0,
+		BrokerParticipations: participants,
+		Rules:                rules,
+		TenantSettings:       settings,
+	})
+	require.NoError(t, err)
+	assert.NotEmpty(t, previewPlan.PlanHash)
+
+	// Total commission: 6% of 500k = 30,000.00
+	// Broker participations have explicit percentages:
+	//   Captador: 50% → 15,000
+	//   Fechamento: 50% → 15,000
+	// Commission rules apply only when broker participation percentage
+	// is 0 (fallback to rule default). Since both have explicit 50%,
+	// the rules' default percentages (30/30) are not used.
+	// Imobiliária rule (40%) applies only when a participation has
+	// role=imobiliaria — not present here.
+	assert.InDelta(t, 30000.0, previewPlan.TotalAmount, 0.01)
+	assert.Equal(t, 2, len(previewPlan.Shares))
+
+	// ── 3. Sign: contract.signed event via handler ─────────────────
+	txRepo := &fullStackTxRepo{}
+	commRepo := &fullStackCommRepo{}
+	payoutRepo := &fullStackPayoutRepo{}
+
+	txService := NewTransactionService(txRepo)
+	commService := NewCommissionService(commRepo)
+	rulesService := NewCommissionRulesService(&fullStackRulesRepo{rules: rules})
+	settingsService := NewTenantFinancialSettingsService(&fullStackSettingsRepo{settings: settings})
+	payoutService := NewPayoutOrchestrationService(payoutRepo, nil, nil)
+
+	handler := NewContractSignedEventHandler(
+		nil, // pgDB
+		nil, // chargeService
+		nil, // transferService
+		txService,
+		nil, // rentalConfigService
+		nil, // rentalService
+		commService,
+		nil, // crossRepo
+		nil, // partnerRoyaltyService
+		nil, // saleBillingPlanService
+		rulesService,
+		settingsService,
+		payoutService, // payoutOrchestration
+	)
+
+	payload := map[string]interface{}{
+		"contract_id":    "cont-fullstack",
+		"deal_id":        "deal-fullstack",
+		"tenant_id":      "tenant-1",
+		"type":           "SALE",
+		"value":          dealValue,
+		"commission_pct": 6.0,
+		"customer_id":    "cust-fs",
+		"owner_id":       "owner-fs",
+		"property_id":    "prop-fs",
+		"broker_participations": []interface{}{
+			map[string]interface{}{
+				"broker_id":  "broker-cap",
+				"role":       "captador",
+				"percentage": 50.0,
+			},
+			map[string]interface{}{
+				"broker_id":  "broker-fec",
+				"role":       "fechamento",
+				"percentage": 50.0,
+			},
+		},
+	}
+
+	err = handler(context.Background(), mockEvent{name: "contract.signed", payload: payload})
+	require.NoError(t, err)
+
+	// ── 4. Commission entities ─────────────────────────────────────
+	// Only broker roles with explicit broker_id generate payable Commission
+	// entities. Imobiliária (retained) and role-only entries without broker
+	// participation are not payables.
+	require.Len(t, commRepo.created, 2, "should create 2 commission entities (captador + fechamento)")
+
+	// Verify PlanHash is embedded in every Commission.
+	for _, c := range commRepo.created {
+		assert.NotEmpty(t, c.PlanHash, "every commission must carry the plan hash")
+		assert.Equal(t, commission.StatusPending, c.Status)
+		assert.Equal(t, "deal-fullstack", c.DealID)
+		assert.Equal(t, "cont-fullstack", c.ContractID)
+		assert.Equal(t, "tenant-1", c.TenantID)
+	}
+
+	// Captador: 50% of 30,000 = 15,000
+	captador := commRepo.created[0]
+	assert.Equal(t, "broker-cap", captador.BrokerID)
+	assert.Equal(t, string(commission.RoleCaptador), captador.Role)
+	assert.InDelta(t, 15000.0, captador.Amount, 0.01)
+
+	// Fechamento: 50% of 30,000 = 15,000
+	fechamento := commRepo.created[1]
+	assert.Equal(t, "broker-fec", fechamento.BrokerID)
+	assert.Equal(t, string(commission.RoleFechamento), fechamento.Role)
+	assert.InDelta(t, 15000.0, fechamento.Amount, 0.01)
+
+	// ── 5. Ledger (Transactions) ───────────────────────────────────
+	require.Len(t, txRepo.created, 2, "should create 2 transaction rows (captador + fechamento)")
+
+	// Verify amounts match between ledger and commissions.
+	captadorTx := txRepo.created[0]
+	fechamentoTx := txRepo.created[1]
+	assert.InDelta(t, 15000.0, captadorTx.Value, 0.01)
+	assert.InDelta(t, 15000.0, fechamentoTx.Value, 0.01)
+
+	// ── 6. Payout provisioning ─────────────────────────────────────
+	require.Len(t, payoutRepo.created, 2, "should provision 2 payout orders")
+
+	// Captador payout: 15,000.00
+	assert.Equal(t, int64(1500000), payoutRepo.created[0].AmountCents)
+	assert.Equal(t, "broker-cap", payoutRepo.created[0].RecipientID)
+	// Fechamento payout: 15,000.00
+	assert.Equal(t, int64(1500000), payoutRepo.created[1].AmountCents)
+	assert.Equal(t, "broker-fec", payoutRepo.created[1].RecipientID)
+
+	// ── 7. Baixa: mark payout as paid → cascade to commission ──────
+	// Link commissions to payout orders (normally done in
+	// PayoutOrchestrationService, but we set manually for the test).
+	for i, po := range payoutRepo.created {
+		commRepo.created[i].PayoutOrderID = po.ID
+	}
+
+	payoutOrderService := NewPayoutOrderService(payoutRepo)
+	payoutOrderService.commissionService = commService
+
+	// Approve → mark paid → verify cascade.
+	for i, po := range payoutRepo.created {
+		approved, err := payoutOrderService.Approve(context.Background(), po.TenantID, po.ID, "operator-1")
+		require.NoError(t, err)
+		assert.Equal(t, payout_order.StatusApproved, approved.Status)
+
+		paid, err := payoutOrderService.MarkPaid(context.Background(), po.TenantID, po.ID, "operator-1", MarkPaidInput{
+			Method:   "MANUAL_TED",
+			ProofURL: "https://proof.example.com/receipt-" + po.ID + ".pdf",
+		})
+		require.NoError(t, err)
+		assert.Equal(t, payout_order.StatusPaid, paid.Status)
+
+		// Commission must cascade to Paid.
+		assert.Equal(t, commission.StatusPaid, commRepo.created[i].Status,
+			"commission %s must cascade to Paid when payout is marked paid", commRepo.created[i].ID)
+	}
 }
