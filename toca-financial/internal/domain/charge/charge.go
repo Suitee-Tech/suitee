@@ -60,7 +60,10 @@ type Charge struct {
 	PaidAt         *time.Time          `json:"paid_at,omitempty"`
 	PaidAmount     *valueobjects.Money `json:"paid_amount,omitempty"`
 	PaymentMethod  string              `json:"payment_method,omitempty"`
-	Status         Status              `json:"status"`
+	// Payments is the append-only log of every payment received against
+	// this charge. The accumulated PaidAmount is Σ Payments.AmountCents.
+	Payments []PaymentEntry `json:"payments,omitempty"`
+	Status   Status         `json:"status"`
 	// RemindersSent is an append-only log of notification dispatches for this
 	// charge. Populated by ChargeService.Notify after a successful send. UI
 	// uses the count + last timestamp to badge the row and warn operators
@@ -114,6 +117,15 @@ type ReminderEntry struct {
 	Recipient   string    `json:"recipient,omitempty"`
 	SentBy      string    `json:"sent_by,omitempty"`
 	SentByLabel string    `json:"sent_by_label,omitempty"`
+}
+
+// PaymentEntry records a single payment event. Payments are append-only
+// so every partial and full payment is preserved independently. The
+// accumulated PaidAmount on the charge is the sum of all entries.
+type PaymentEntry struct {
+	AmountCents int64     `json:"amount_cents"`
+	Method      string    `json:"method"`
+	PaidAt      time.Time `json:"paid_at"`
 }
 
 func New(contractID, tenantPartyID, ownerID, propertyID, tenantID string, chargeType ChargeType, description, referenceMonth string, amount float64, dueDate time.Time) (*Charge, error) {
@@ -232,11 +244,26 @@ func (c *Charge) Pay(amount float64, method string) error {
 	now := time.Now()
 	moneyAmount := valueobjects.NewMoneyFromFloat(amount)
 	c.PaidAt = &now
-	c.PaidAmount = &moneyAmount
 	c.PaymentMethod = method
 	c.UpdatedAt = now
 
-	if moneyAmount.Cents() >= c.TotalAmount.Cents() {
+	// Append payment entry (append-only audit log)
+	entry := PaymentEntry{
+		AmountCents: moneyAmount.Cents(),
+		Method:      method,
+		PaidAt:      now,
+	}
+	c.Payments = append(c.Payments, entry)
+
+	// Accumulate PaidAmount instead of replacing
+	if c.PaidAmount != nil {
+		acc := c.PaidAmount.Add(moneyAmount)
+		c.PaidAmount = &acc
+	} else {
+		c.PaidAmount = &moneyAmount
+	}
+
+	if c.PaidAmount.Cents() >= c.TotalAmount.Cents() {
 		c.Status = StatusPaid
 	} else {
 		c.Status = StatusPartiallyPaid

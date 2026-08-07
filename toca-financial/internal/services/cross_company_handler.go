@@ -84,6 +84,17 @@ func (h *CrossCompanyHandler) Handle(ctx context.Context, in ContractFinancialsI
 	}
 
 	var firstErr error
+
+	// ATENÇÃO: Escreve franchise royalty PRIMEIRO.
+	// Se falhar, nada mais é escrito — estado limpo para retry.
+	// Se sucesso mas owner share falhar, no retry o royalty é
+	// idempotente (sourceEventID) e owner share é re-executado.
+	if pf.IsFranchise() && h.partnerRoyaltyService != nil {
+		if err := h.writeFranchiseRoyalty(ctx, in, pf, ownerTenant, commissionAmount); err != nil {
+			firstErr = err
+		}
+	}
+
 	ownerShare := commissionAmount * (ownerPct / 100)
 	if in.CrossCompany != nil && ownerShare > 0 {
 		in.CrossCompany.PartnershipID = pf.ID
@@ -91,11 +102,8 @@ func (h *CrossCompanyHandler) Handle(ctx context.Context, in ContractFinancialsI
 		in.CrossCompany.Amount = ownerShare
 		in.CrossCompany.Percentage = ownerPct
 	}
-	if err := h.writeOwnerShare(ctx, in.EventID, p.ContractID, p.DealID, ownerTenant, commissionAmount, ownerPct); err != nil {
-		firstErr = err
-	}
-	if pf.IsFranchise() && h.partnerRoyaltyService != nil {
-		if err := h.writeFranchiseRoyalty(ctx, in, pf, ownerTenant, commissionAmount); err != nil && firstErr == nil {
+	if ownerShare > 0 {
+		if err := h.writeOwnerShare(ctx, in.EventID, p.ContractID, p.DealID, ownerTenant, commissionAmount, ownerPct); err != nil && firstErr == nil {
 			firstErr = err
 		}
 	}

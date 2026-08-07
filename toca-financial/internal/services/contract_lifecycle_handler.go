@@ -188,7 +188,7 @@ func cancelFutureCharges(ctx context.Context, chargeRepo rentalChargeConfigCharg
 			if c == nil {
 				continue
 			}
-			if c.Status == charge.StatusPaid || c.Status == charge.StatusCancelled {
+			if c.Status == charge.StatusPaid || c.Status == charge.StatusCancelled || c.Status == charge.StatusPartiallyPaid {
 				continue
 			}
 			if err := c.Cancel(); err != nil {

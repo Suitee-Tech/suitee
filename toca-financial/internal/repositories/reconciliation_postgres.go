@@ -34,7 +34,9 @@ func (r *reconciliationPostgresRepository) Run(ctx context.Context, tenantID str
 	r.findAllocationGaps(ctx, tenantID, rep)
 	r.findConsistencyIssues(ctx, tenantID, rep)
 
-	rep.Summary.TotalFindings = rep.Summary.Errors + rep.Summary.Warnings
+	rep.Summary.TotalFindings = rep.Summary.Duplicates + rep.Summary.Orphans +
+		rep.Summary.ExcessAlloc + rep.Summary.SubAlloc +
+		rep.Summary.Consistency
 	return rep, nil
 }
 
@@ -313,7 +315,7 @@ func (r *reconciliationPostgresRepository) findConsistencyIssues(ctx context.Con
 		WHERE c.tenant_id = $1
 		  AND c.deleted_at IS NULL
 		  AND (p.metadata->>'status') IN ('PAID', 'CANCELLED')
-		  AND (c.metadata->>'status') NOT IN ('Paid', 'Cancelled')
+		  AND (c.metadata->>'status') NOT IN ('PAID', 'CANCELLED')
 		LIMIT 100`
 
 	rows, err := r.db.QueryContext(ctx, query, tenantID)

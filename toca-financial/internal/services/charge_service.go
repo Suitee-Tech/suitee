@@ -458,11 +458,25 @@ func (s *ChargeService) MarkPaid(ctx context.Context, tenantID, id, paymentMetho
 
 	now := time.Now()
 	c.PaidAt = &now
-	moneyAmount := valueobjects.NewMoneyFromFloat(paidAmount)
-	c.PaidAmount = &moneyAmount
 	c.PaymentMethod = paymentMethod
 
-	if paidAmount >= c.TotalAmount.Float() {
+	// Accumulate payment instead of replacing
+	moneyAmount := valueobjects.NewMoneyFromFloat(paidAmount)
+	entry := charge.PaymentEntry{
+		AmountCents: moneyAmount.Cents(),
+		Method:      paymentMethod,
+		PaidAt:      now,
+	}
+	c.Payments = append(c.Payments, entry)
+
+	if c.PaidAmount != nil {
+		acc := c.PaidAmount.Add(moneyAmount)
+		c.PaidAmount = &acc
+	} else {
+		c.PaidAmount = &moneyAmount
+	}
+
+	if c.PaidAmount.Float() >= c.TotalAmount.Float() {
 		c.Status = charge.StatusPaid
 	} else {
 		c.Status = charge.StatusPartiallyPaid
