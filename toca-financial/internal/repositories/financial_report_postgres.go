@@ -110,23 +110,28 @@ func scanStatusBuckets(ctx context.Context, db *database.PostgresDB, query strin
 	return out, rows.Err()
 }
 
-// RevenueByType agrega charges PAID por type (RENT/SALE/CONDOMINIO/IPTU/
-// UTILITY/MAINTENANCE/OTHER). Filtra pelo paid_at do mesmo metadata —
-// queremos receita realizada, não competência.
+// RevenueByType agrega charges PAID + PARTIALLY_PAID por type
+// (RENT/SALE/CONDOMINIO/IPTU/UTILITY/MAINTENANCE/OTHER). Filtra pelo
+// paid_at do mesmo metadata — queremos receita realizada, não competência.
+// Para charges PARTIALLY_PAID, usa paid_amount (caixa efetivamente
+// recebido); para PAID, usa total_amount.
 func (r *financialReportPostgresRepository) RevenueByType(ctx context.Context, tenantID string, from, to time.Time) ([]report.CategoryBucket, error) {
-	// Charges PAID (realized revenue) UNION manual receita transactions that
-	// were given baixa (status Pago), so ad-hoc entradas avulsas count in the
-	// DRE/relatórios panorama. transactions is a different table from charges,
-	// so there is no double-count; manual receita is bucketed by its category.
+	// Charges PAID/PARTIALLY_PAID (realized revenue) UNION manual receita
+	// transactions que foram dadas baixa (status Pago), para que ad-hoc
+	// entradas avulsas contem no DRE/relatórios panorama.
 	query := `
 		SELECT type, COUNT(*)::bigint, COALESCE(SUM(cents), 0)::bigint
 		FROM (
 			SELECT COALESCE(metadata->>'type', 'OTHER') AS type,
-			       ` + chargeAmountCentsExpr + ` AS cents
+			       CASE
+			         WHEN (metadata->>'status') = 'PARTIALLY_PAID'
+			         THEN ROUND(COALESCE((metadata->>'paid_amount')::numeric, 0) * 100)
+			         ELSE ` + chargeAmountCentsExpr + `
+			       END AS cents
 			FROM financial.charges
 			WHERE tenant_id = $1
 			  AND deleted_at IS NULL
-			  AND (metadata->>'status') = 'PAID'
+			  AND (metadata->>'status') IN ('PAID', 'PARTIALLY_PAID')
 			  AND (metadata->>'paid_at')::timestamptz BETWEEN $2 AND $3
 			UNION ALL
 			SELECT COALESCE(NULLIF(metadata->>'category', ''), 'RECEITA MANUAL') AS type,

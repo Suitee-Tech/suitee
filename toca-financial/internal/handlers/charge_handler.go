@@ -473,31 +473,18 @@ func (h *ChargeHandler) Pay(c *gin.Context) {
 		return
 	}
 
-	ch, err := h.service.GetByID(ctx, tenantID, id)
+	// Unificado com ReconcileManual: ambos passam por MarkPaid
+	// que acumula pagamentos (FIN-E2E-18), dispara transfer hook,
+	// publica invoice.paid, sincroniza transactions e grava audit.
+	updated, err := h.service.MarkPaid(ctx, tenantID, id, req.PaymentMethod, req.PaidAmount)
 	if err != nil {
-		log.Warn("failed to get charge", "error", err)
-		if errors.Is(err, charge.ErrNotFound) {
-			response.NotFound(c, err.Error())
-		} else {
-			respondInternalError(c, err)
-		}
-		return
-	}
-
-	if err := ch.Pay(req.PaidAmount, req.PaymentMethod); err != nil {
 		log.Warn("failed to pay charge", "error", err)
 		response.ValidationError(c, err.Error())
 		return
 	}
 
-	if err := h.service.Update(ctx, ch); err != nil {
-		log.Error("failed to update charge after payment", "error", err)
-		respondInternalError(c, err)
-		return
-	}
-
 	log.Info("charge paid successfully")
-	response.Success(c, "Charge paid successfully", ch)
+	response.Success(c, "Charge paid successfully", updated)
 }
 
 // Notify godoc

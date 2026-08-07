@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/oginoino/toca/pkg/audit"
+	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/toca-financial/internal/domain/commission"
 	"github.com/oginoino/toca/toca-financial/internal/domain/transaction"
 )
@@ -108,8 +109,72 @@ func (s *TransactionService) CreateFromRequest(ctx context.Context, sourceEventI
 	return t, nil
 }
 
-func (s *TransactionService) GetByID(ctx context.Context, id string) (*transaction.Transaction, error) {
-	t, err := s.repo.GetByID(ctx, id)
+// BatchCreateInput is one line-item in a manual batch posting.
+type BatchCreateInput struct {
+	ContractID  string  `json:"contract_id"`
+	Type        string  `json:"type"`
+	Description string  `json:"description"`
+	Value       float64 `json:"value"`
+	DateStr     string  `json:"date"`     // ISO-8601
+	Category    string  `json:"category,omitempty"`
+	PaymentMethod string `json:"payment_method,omitempty"`
+}
+
+// BatchCreateOutput wraps the result of a batch insert.
+type BatchCreateOutput struct {
+	Transaction *transaction.Transaction `json:"transaction"`
+	Index       int                      `json:"index"`
+	Error       string                   `json:"error,omitempty"`
+}
+
+// BatchCreate escreve um lote de transações atômicas, gerando
+// source_event_id único por linha para evitar colisão na unique
+// constraint (FIN-E2E-22). Se falhar, nenhuma linha é persistida.
+func (s *TransactionService) BatchCreate(ctx context.Context, tenantID string, batchEventID string, items []BatchCreateInput) ([]BatchCreateOutput, error) {
+	if len(items) == 0 {
+		return nil, fmt.Errorf("batch must contain at least one item")
+	}
+	txs := make([]*transaction.Transaction, 0, len(items))
+	outputs := make([]BatchCreateOutput, len(items))
+
+	for i, item := range items {
+		date, err := time.Parse("2006-01-02", item.DateStr)
+		if err != nil {
+			outputs[i] = BatchCreateOutput{Index: i, Error: fmt.Sprintf("data inválida: %v", err)}
+			continue
+		}
+		tt := transaction.Type(item.Type)
+		if !transaction.IsValidType(tt) {
+			tt = transaction.TypeReceita
+		}
+		tx := transaction.New(item.ContractID, tt, item.Description, item.Value, date, tenantID)
+		tx.Category = item.Category
+		if item.PaymentMethod != "" {
+			tx.PaymentMethod = item.PaymentMethod
+		}
+		// source_event_id único por linha índice dentro do lote
+		sourceEventID := events.DeriveNotificationID(batchEventID, "batch_line", fmt.Sprintf("%d", i))
+		tx.SourceEventID = sourceEventID
+		txs = append(txs, tx)
+		outputs[i] = BatchCreateOutput{
+			Transaction: tx,
+			Index:       i,
+		}
+	}
+
+	if len(txs) == 0 {
+		return outputs, nil
+	}
+
+	if err := s.repo.CreateBatch(ctx, txs); err != nil {
+		return nil, fmt.Errorf("batch create: %w", err)
+	}
+
+	return outputs, nil
+}
+
+func (s *TransactionService) GetByID(ctx context.Context, tenantID, id string) (*transaction.Transaction, error) {
+	t, err := s.repo.GetByID(ctx, tenantID, id)
 	if err != nil {
 		return nil, err
 	}
@@ -130,7 +195,7 @@ func (s *TransactionService) GetBySourceEventID(ctx context.Context, tenantID, s
 }
 
 func (s *TransactionService) Update(ctx context.Context, t *transaction.Transaction) error {
-	existing, err := s.repo.GetByID(ctx, t.ID)
+	existing, err := s.repo.GetByID(ctx, t.TenantID, t.ID)
 	if err != nil {
 		return err
 	}
@@ -162,7 +227,7 @@ func (s *TransactionService) Update(ctx context.Context, t *transaction.Transact
 // Settle records a manual baixa on a transaction: marks it Pago with the given
 // payment date/method. Mirrors CommissionService.MarkPaidWithProof.
 func (s *TransactionService) Settle(ctx context.Context, id, tenantID string, paymentDate *time.Time, method string) (*transaction.Transaction, error) {
-	t, err := s.repo.GetByID(ctx, id)
+	t, err := s.repo.GetByID(ctx, tenantID, id)
 	if err != nil {
 		return nil, err
 	}
@@ -192,7 +257,7 @@ func (s *TransactionService) Settle(ctx context.Context, id, tenantID string, pa
 }
 
 func (s *TransactionService) Delete(ctx context.Context, id, tenantID string) error {
-	tx, err := s.repo.GetByID(ctx, id)
+	tx, err := s.repo.GetByID(ctx, tenantID, id)
 	if err != nil {
 		return err
 	}
@@ -231,7 +296,7 @@ func (s *TransactionService) Delete(ctx context.Context, id, tenantID string) er
 // não são atômicas — se a criação do estorno falhar, a original permanece
 // REVERSED e o operador precisa reexecutar.
 func (s *TransactionService) Reverse(ctx context.Context, id, tenantID, reason string, operatorID string) (*transaction.Transaction, error) {
-	original, err := s.repo.GetByID(ctx, id)
+	original, err := s.repo.GetByID(ctx, tenantID, id)
 	if err != nil {
 		return nil, err
 	}

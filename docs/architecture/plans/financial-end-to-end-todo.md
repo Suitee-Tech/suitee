@@ -1,6 +1,6 @@
 # TODO — consistência financeira ponta a ponta
 
-Última atualização: 2026-08-06
+Última atualização: 2026-08-07
 
 > **Status:** reaberto — correção sistêmica em andamento.
 >
@@ -12,6 +12,9 @@
 Este checklist acompanha a correção dos fluxos de captação, intermediação,
 administração de locação, parcerias, royalties, descontos e liquidações.
 
+Diagnóstico que fundamenta esta revisão:
+[`financial-end-to-end-diagnostic-2026-08-07.md`](financial-end-to-end-diagnostic-2026-08-07.md).
+
 ## Invariantes de aceite
 
 - [ ] Uma origem econômica gera uma única obrigação financeira.
@@ -21,6 +24,11 @@ administração de locação, parcerias, royalties, descontos e liquidações.
 - [ ] Descontos nunca produzem cobrança ou repasse líquido negativo.
 - [ ] Custos do proprietário reduzem o repasse; custos da imobiliária viram despesa própria.
 - [ ] Liquidação de `Commission`, `PartnerRoyalty` e `PayoutOrder` ocorre no mesmo marco.
+- [ ] Todo recebimento é append-only, acumulável e alocado a uma obrigação explícita.
+- [ ] Repasse ao proprietário nunca excede o caixa recebido e alocado ao contrato/mês.
+- [ ] Toda leitura e mutação por ID exige o `tenant_id` na consulta.
+- [ ] Pró-rata, arredondamento, competência e timezone são políticas versionadas e únicas.
+- [ ] Relatório ou reconciliação com consulta incompleta falha fechado, nunca "verde".
 
 ## Fluxo canônico desejado
 
@@ -69,13 +77,43 @@ administração de locação, parcerias, royalties, descontos e liquidações.
 | FIN-COM-14 | P1 | Reconciliar dados existentes | A fazer | relatório dry-run detecta duplicidade, órfãos, excesso e subalocação |
 | FIN-COM-15 | P1 | Criar cenário full-stack de comissão | A fazer | settings → preview → sign → commission → ledger → payout → baixa |
 
+## Lacunas novas — auditoria 2026-08-07
+
+Os itens abaixo complementam os `FIN-COM-*`. Eles registram falhas ponta a ponta
+que não estavam explícitas no plano anterior e devem ser executados antes do
+gate final.
+
+| ID | Prioridade | Entrega | Estado | Aceite principal |
+|---|---|---|---|---|
+| FIN-E2E-16 | P0 | Corrigir criação inicial de `RentalChargeConfig` | A fazer | `ErrNoRows` vira `(nil,nil)`; unique tenant/contrato; assinatura cria exatamente uma config em Postgres real |
+| FIN-E2E-17 | P0 | Unificar aplicação de pagamentos | A fazer | `/pay`, reconciliação manual, invoice e futuro webhook usam o mesmo serviço transacional e idempotente |
+| FIN-E2E-18 | P0 | Tornar recebimentos parciais cumulativos e append-only | A fazer | cada payment é preservado; soma alocada fecha saldo/status sem overwrite |
+| FIN-E2E-19 | P0 | Derivar repasse somente do caixa recebido | A fazer | charge pró-rata/parcial e transfer compartilham a policy; gross do repasse nunca supera o recebido |
+| FIN-E2E-20 | P0 | Fechar atomicidade do split cross-company | A fazer | falha de royalty não deixa owner share gravado nem libera 100% aos corretores |
+| FIN-E2E-21 | P0 | Isolar `Transaction` por tenant | A fazer | get/update/reverse/delete recebem tenant no repo e passam teste cross-tenant com DB real |
+| FIN-E2E-22 | P0 | Corrigir lote manual de receita e repasses | A fazer | `operation_id` comum, `posting_id` único por linha, batch atômico e todas as promises aguardadas |
+| FIN-E2E-23 | P0 | Reparar lifecycle de cobrança/collection | A fazer | primeiro caso nasce em `ErrNoRows`; baixa resolve dívida; rescisão preserva vencido/parcial |
+| FIN-E2E-24 | P0 | Congelar e corrigir relatórios/reconciliador | A fazer | status, parciais, sinais, estornos e summary corretos; erro SQL marca execução incompleta |
+| FIN-E2E-25 | P1 | Canonizar status e migrar legado | A fazer | um enum persistido em backend/frontend/SQL; `PAID` e legado reconciliados por migration |
+| FIN-E2E-26 | P1 | Persistir plano financeiro imutável em centavos | A fazer | preview e execução usam o mesmo snapshot, inclusive cross-company, royalty, retenção e residual |
+| FIN-E2E-27 | P1 | Definir uma única autoridade de emissão RENT | A fazer | nenhuma charge pré-assinatura; geração/repair/reajuste são atômicos e retomáveis por competência |
+| FIN-E2E-28 | P1 | Versionar a policy de pró-rata e encargos | A fazer | regra 30/360 ou actual/actual, primeiro/último mês, bundled, timezone e rounding cobertos em 28/29/30/31 dias |
+| FIN-E2E-29 | P1 | Fechar plano e parcelamento de venda | A fazer | unique tenant/contrato, source determinístico, repair de pernas ausentes e recorrência mensal definida |
+| FIN-E2E-30 | P1 | Unificar lifecycle de royalty, payout e deduções | A fazer | aprovação/pagamento/cancelamento convergem; dedução não muda obrigação já congelada |
+| FIN-E2E-31 | P1 | Tornar cascades recuperáveis | A fazer | transaction real ou saga/outbox + repair job; nenhum `BestEffort` fica apenas em audit |
+| FIN-E2E-32 | P1 | Corrigir contrato JSON RENT frontend/backend | A fazer | DTO snake_case explícito e contract test Go/TypeScript sem `undefined`/`NaN` |
+| FIN-E2E-33 | P1 | Definir ledger contábil e política de caixa/competência | A fazer | journal balanceado e imutável, reversão estruturada e relatórios com definição documentada |
+| FIN-E2E-34 | P2 | Fechar segurança e contabilidade de saques | A fazer | saldo/reserva, débito no journal, chave idempotente imutável e settlement ref separado |
+| FIN-E2E-35 | P2 | Decidir escopo de PSP/conciliação bancária | A fazer | produto assume fluxo manual com texto correto ou implementa webhook/extrato/matching/refund |
+| FIN-E2E-36 | P2 | Criar gate de saúde do Graphify | Em andamento | update no HEAD, nós financeiros atuais presentes e consultas de caminho sem pontes espúrias |
+
 ### Ordem de execução
 
-1. **Fundação:** FIN-COM-01, 02 e 03.
-2. **Correção monetária imediata:** FIN-COM-04, 05 e 06.
-3. **Confiabilidade:** FIN-COM-07, 08, 09, 10 e 11.
-4. **Operação e legado:** FIN-COM-12, 13 e 14.
-5. **Gate de encerramento:** FIN-COM-15, atualização Graphify e evidência full-stack.
+1. **Contenção P0:** FIN-E2E-16 a 24; rotular relatórios e reconciliação como não confiáveis até o aceite.
+2. **Plano monetário único:** FIN-COM-01 a 05 + FIN-E2E-25, 26 e 28.
+3. **Materialização recuperável:** FIN-COM-06 a 11 + FIN-E2E-27, 29, 30 e 31.
+4. **Fundação contábil e operação:** FIN-COM-12 a 14 + FIN-E2E-32 a 35.
+5. **Gate de encerramento:** FIN-COM-15 + FIN-E2E-36, com cenário full-stack em Postgres/Rabbit reais.
 
 ## Histórico concluído antes da reabertura
 
@@ -111,6 +149,19 @@ administração de locação, parcerias, royalties, descontos e liquidações.
 - Relatório de reconciliação dry-run antes de qualquer correção de dados.
 
 ## Evidência desta rodada
+
+- 2026-08-07: diagnóstico Graphify no snapshot de 16.653 nós/38.358 arestas;
+  o grafo estava dois commits atrás e não continha nós atuais como
+  `ResolveCommissionPlan`, por isso todas as conclusões foram confirmadas no source.
+- 2026-08-07: `graphify update .` concluiu no commit `ed08dde3` com 16.923 nós e
+  39.023 arestas. Os nós atuais foram incorporados, mas queries de caminho ainda
+  usaram símbolos genéricos/testes; FIN-E2E-36 permanece em andamento.
+- 2026-08-07: auditoria ponta a ponta registrou P0 em criação de configuração
+  RENT, repasse/pró-rata, split cross-company, isolamento de transaction,
+  caminhos de baixa e confiabilidade de report/reconciliation.
+- 2026-08-07: `go test ./...` passou em `toca-financial`; os testes dirigidos de
+  assinatura passaram em `toca-deal`. A suíte completa de `toca-deal` foi
+  bloqueada apenas pelo sandbox ao abrir listener IPv6 em um teste `httptest`.
 
 - 2026-08-06: auditoria estática refeita no código atual com consulta Graphify e
   rastreamento manual entre settings, deal, evento, financial e frontend.

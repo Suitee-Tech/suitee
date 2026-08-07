@@ -23,7 +23,8 @@ type SearchFilter struct {
 
 type RepositoryInterface interface {
 	Create(ctx context.Context, t *Transaction) error
-	GetByID(ctx context.Context, id string) (*Transaction, error)
+	CreateBatch(ctx context.Context, txs []*Transaction) error
+	GetByID(ctx context.Context, tenantID, id string) (*Transaction, error)
 	GetBySourceEventID(ctx context.Context, tenantID, sourceEventID string) (*Transaction, error)
 	Update(ctx context.Context, t *Transaction) error
 	Delete(ctx context.Context, id, tenantID string) error
