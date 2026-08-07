@@ -2,7 +2,9 @@ package repositories
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
 
@@ -29,7 +31,10 @@ func (r *rentalChargeConfigPostgresRepository) GetByID(ctx context.Context, tena
 	var metadata []byte
 	err := r.db.QueryRowContext(ctx, "SELECT metadata FROM financial.rental_charge_configs WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL", id, tenantID).Scan(&metadata)
 	if err != nil {
-		return nil, fmt.Errorf("rental_charge_config not found: %w", err)
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("rental_charge_config lookup by id: %w", err)
 	}
 	var c rental_charge_config.RentalChargeConfig
 	_ = json.Unmarshal(metadata, &c)
@@ -46,7 +51,10 @@ func (r *rentalChargeConfigPostgresRepository) GetByContractID(ctx context.Conte
 		LIMIT 1
 	`, tenantID, contractID).Scan(&metadata)
 	if err != nil {
-		return nil, fmt.Errorf("rental_charge_config not found: %w", err)
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("rental_charge_config lookup by contract_id: %w", err)
 	}
 	var c rental_charge_config.RentalChargeConfig
 	if err := json.Unmarshal(metadata, &c); err != nil {

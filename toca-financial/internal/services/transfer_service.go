@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"log/slog"
 	"time"
 
 	"github.com/oginoino/toca/pkg/audit"
@@ -61,7 +62,7 @@ func (e TransferProcessedEvent) Payload() interface{} { return e }
 // Compile-time check de aderência ao contrato events.Event.
 var _ events.Event = TransferProcessedEvent{}
 
-// EnsureMonthlyForChargePaid cria — ou retorna o existente — um
+// EnsureMonthlyForChargePaid cria — ou recalculata o existente — um
 // OwnerTransfer mensal para a charge paga. Idempotente por
 // (tenant, contract, reference_month) via unique partial index
 // uq_finance_transfers_monthly (migration 20260528120100).
@@ -71,6 +72,10 @@ var _ events.Event = TransferProcessedEvent{}
 // c.TotalAmount como fallback). adminFeePct vem do
 // tenant_financial_settings.AdminFeePct via TransferChargeHook
 // (FASE D).
+//
+// Se um transfer já existir em status PENDING, recalcula o gross
+// com base no PaidAmount da charge (corrige pro-rata de meses
+// parciais provisionados com o valor cheio do contrato).
 //
 // Race-safe: em colisão (ErrTransferAlreadyExists), re-busca e
 // devolve a row existente — o caller pode tratar como caso
@@ -86,19 +91,29 @@ func (s *TransferService) EnsureMonthlyForChargePaid(ctx context.Context, c *cha
 	if c.ReferenceMonth == "" {
 		return nil, false, fmt.Errorf("charge has empty reference_month")
 	}
-	existing, err := s.repo.GetByContractMonth(ctx, c.TenantID, c.ContractID, c.ReferenceMonth)
-	if err != nil {
-		return nil, false, err
-	}
-	if existing != nil {
-		return existing, false, nil
-	}
 	gross := c.TotalAmount.Float()
 	if c.PaidAmount != nil {
 		gross = c.PaidAmount.Float()
 	}
 	if gross <= 0 {
 		return nil, false, fmt.Errorf("charge has non-positive paid amount")
+	}
+	existing, err := s.repo.GetByContractMonth(ctx, c.TenantID, c.ContractID, c.ReferenceMonth)
+	if err != nil {
+		return nil, false, err
+	}
+	if existing != nil {
+		// Recalcula o gross se o transfer ainda está PENDING e a charge
+		// tem PaidAmount (corrige pro-rata de mês parcial).
+		if existing.Status == transfer.StatusPending && gross != existing.GrossRent {
+			existing.GrossRent = gross
+			existing.AdminFeePercent = adminFeePct
+			existing.Calculate()
+			if uerr := s.repo.Update(ctx, existing); uerr != nil {
+				slog.Warn("transfer hook: failed to recalc pending transfer", "transfer_id", existing.ID, "error", uerr)
+			}
+		}
+		return existing, false, nil
 	}
 	notes := fmt.Sprintf("Repasse automático originado pela charge %s (%s)", c.ID, c.Type)
 	t, err := s.Create(ctx, c.ContractID, c.OwnerID, c.PropertyID, c.TenantID, c.ReferenceMonth, gross, adminFeePct, 0, 0, nil, notes)
@@ -110,6 +125,15 @@ func (s *TransferService) EnsureMonthlyForChargePaid(ctx context.Context, c *cha
 			again, gerr := s.repo.GetByContractMonth(ctx, c.TenantID, c.ContractID, c.ReferenceMonth)
 			if gerr != nil {
 				return nil, false, gerr
+			}
+			// Recalcula também após race (mesmo cenário de pro-rata)
+			if again != nil && again.Status == transfer.StatusPending && gross != again.GrossRent {
+				again.GrossRent = gross
+				again.AdminFeePercent = adminFeePct
+				again.Calculate()
+				if uerr := s.repo.Update(ctx, again); uerr != nil {
+					slog.Warn("transfer hook: failed to recalc pending transfer after race", "transfer_id", again.ID, "error", uerr)
+				}
 			}
 			return again, false, nil
 		}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -142,7 +143,10 @@ func (r *collectionPostgresRepository) FindByChargeID(ctx context.Context, tenan
 		LIMIT 1
 	`, tenantID, chargeID).Scan(&metadata)
 	if err != nil {
-		return nil, fmt.Errorf("collection not found: %w", err)
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("collection lookup by charge_id: %w", err)
 	}
 	var c collection.Collection
 	if err := json.Unmarshal(metadata, &c); err != nil {
@@ -191,7 +195,10 @@ func (r *collectionPostgresRepository) FindActiveByDebtor(ctx context.Context, d
 		LIMIT 1
 	`, tenantID, debtorID).Scan(&metadata)
 	if err != nil {
-		return nil, fmt.Errorf("collection not found: %w", err)
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("collection lookup by debtor: %w", err)
 	}
 	var c collection.Collection
 	if err := json.Unmarshal(metadata, &c); err != nil {

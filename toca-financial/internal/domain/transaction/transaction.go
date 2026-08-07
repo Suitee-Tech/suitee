@@ -211,7 +211,7 @@ func (t *Transaction) Reverse(reason string, reversedID string) *Transaction {
 
 type Repository interface {
 	Create(ctx interface{}, t *Transaction) error
-	GetByID(ctx interface{}, id string) (*Transaction, error)
+	GetByID(ctx interface{}, tenantID, id string) (*Transaction, error)
 	Update(ctx interface{}, t *Transaction) error
 	Delete(ctx interface{}, id, tenantID string) error
 	List(ctx interface{}, tenantID string, contractID string, limit, offset int64) ([]*Transaction, int64, error)

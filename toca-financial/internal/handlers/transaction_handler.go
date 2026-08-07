@@ -169,7 +169,12 @@ func (h *TransactionHandler) Create(c *gin.Context) {
 
 func (h *TransactionHandler) GetByID(c *gin.Context) {
 	id := c.Param("id")
-	t, err := h.service.GetByID(c.Request.Context(), id)
+	tenantID, err := context.GetTenantID(c.Request.Context())
+	if err != nil {
+		response.Forbidden(c, "tenant context required")
+		return
+	}
+	t, err := h.service.GetByID(c.Request.Context(), tenantID, id)
 	if err != nil {
 		c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
 		return
@@ -190,7 +195,7 @@ func (h *TransactionHandler) Update(c *gin.Context) {
 		return
 	}
 
-	existing, err := h.service.GetByID(c.Request.Context(), id)
+	existing, err := h.service.GetByID(c.Request.Context(), tenantID, id)
 	if err != nil {
 		c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
 		return
@@ -423,4 +428,45 @@ func valOrZero(v *float64) float64 {
 		return 0
 	}
 	return *v
+}
+
+// BatchTransactionRequest wraps a list of transaction line-items for atomic insertion.
+type BatchTransactionRequest struct {
+	Items []service.BatchCreateInput `json:"items" binding:"required,min=1"`
+}
+
+// CreateBatch godoc
+// @Summary      Create transactions in batch
+// @Description  Insere múltiplas transações atômicas com source_event_id único por linha.
+// @Tags         transactions
+// @Accept       json
+// @Produce      json
+// @Security     BearerAuth
+// @Param        request body handlers.BatchTransactionRequest true "Batch"
+// @Success      200 {object} response.Response{data=[]service.BatchCreateOutput}
+// @Router       /transactions/batch [post]
+func (h *TransactionHandler) CreateBatch(c *gin.Context) {
+	ctx := c.Request.Context()
+	tenantID, err := context.GetTenantID(ctx)
+	if err != nil {
+		response.Forbidden(c, "tenant context required")
+		return
+	}
+
+	var req BatchTransactionRequest
+	if !validation.BindJSON(c, &req) {
+		return
+	}
+
+	// batchEventID deriva um identificador determinístico para o lote
+	idempotencyKey := getTransactionIdempotencyKey(c)
+	batchEventID := events.DeriveNotificationID(idempotencyKey, "batch", tenantID)
+
+	outputs, err := h.service.BatchCreate(ctx, tenantID, batchEventID, req.Items)
+	if err != nil {
+		response.ValidationError(c, err.Error())
+		return
+	}
+
+	response.Success(c, "Batch created successfully", outputs)
 }

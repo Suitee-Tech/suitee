@@ -43,9 +43,9 @@ func (r *transactionPostgresRepository) Create(ctx context.Context, t *transacti
 	return r.db.QueryRow(ctx, query, t.ID, t.TenantID, string(metadata)).Scan(&t.CreatedAt)
 }
 
-func (r *transactionPostgresRepository) GetByID(ctx context.Context, id string) (*transaction.Transaction, error) {
+func (r *transactionPostgresRepository) GetByID(ctx context.Context, tenantID, id string) (*transaction.Transaction, error) {
 	var metadata []byte
-	err := r.db.QueryRow(ctx, "SELECT metadata FROM financial.transactions WHERE id = $1 AND deleted_at IS NULL", id).Scan(&metadata)
+	err := r.db.QueryRowContext(ctx, "SELECT metadata FROM financial.transactions WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL", id, tenantID).Scan(&metadata)
 	if err != nil {
 		return nil, fmt.Errorf("transaction not found: %w", err)
 	}
@@ -136,6 +136,33 @@ func (r *transactionPostgresRepository) List(ctx context.Context, tenantID strin
 		return nil, 0, err
 	}
 	return out, total, nil
+}
+
+// CreateBatch insere múltiplas transações em uma única tx de banco.
+// Atomicidade total: se qualquer INSERT falhar, todas são rollback.
+func (r *transactionPostgresRepository) CreateBatch(ctx context.Context, txs []*transaction.Transaction) error {
+	dbTx, err := r.db.GetPool().Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("begin batch tx: %w", err)
+	}
+	defer dbTx.Rollback(ctx)
+
+	for _, t := range txs {
+		metadata, err := json.Marshal(t)
+		if err != nil {
+			return fmt.Errorf("marshal tx %s: %w", t.ID, err)
+		}
+		_, err = dbTx.Exec(ctx,
+			`INSERT INTO financial.transactions (id, tenant_id, metadata, created_at, updated_at)
+			 VALUES ($1, $2, $3, $4, $5)
+			 ON CONFLICT (id, tenant_id) DO NOTHING`,
+			t.ID, t.TenantID, metadata, t.CreatedAt, t.UpdatedAt)
+		if err != nil {
+			return fmt.Errorf("insert tx %s: %w", t.ID, err)
+		}
+	}
+
+	return dbTx.Commit(ctx)
 }
 
 func (r *transactionPostgresRepository) Search(ctx context.Context, tenantID string, filter transaction.SearchFilter) ([]*transaction.Transaction, int64, error) {

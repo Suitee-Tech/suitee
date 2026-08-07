@@ -1,6 +1,8 @@
 aba
 abac
 abacate
+abortados
+aborted
 aborts
 above
 abre
@@ -26,6 +28,7 @@ acessar
 acesso
 acessos
 achado
+achados
 acionamento
 ack
 acks
@@ -66,9 +69,11 @@ adr
 advance
 advances
 advisory
+affected
 after
 against
 age
+agency
 agenda
 agendamento
 agendar
@@ -80,6 +85,7 @@ aggregated
 aggregates
 aging
 agora
+aguarda
 aguardando
 ainda
 ajuste
@@ -98,6 +104,7 @@ aliases
 alice
 alinhar
 all
+allocation
 allow
 allowed
 allowlist
@@ -265,6 +272,7 @@ aws
 axios
 back
 backend
+backends
 backfill
 backfills
 background
@@ -277,6 +285,7 @@ badge
 badges
 baixa
 baixar
+baixo
 balance
 balanced
 banc
@@ -290,6 +299,8 @@ base
 based
 baseline
 batch
+batching
+bate
 bdd
 bearer
 bedrooms
@@ -319,6 +330,7 @@ blocking
 blocks
 bloco
 bloqueada
+bloquear
 bloqueia
 bloqueios
 board
@@ -338,6 +350,8 @@ boundaries
 boundary
 bounded
 bounds
+brace
+braces
 branches
 brand
 brasileiro
@@ -350,6 +364,7 @@ breadcrumb
 breakdown
 breaker
 breakpoints
+breaks
 breve
 bridge
 brl
@@ -440,6 +455,7 @@ card
 cards
 carousel
 cas
+cascade
 case
 cases
 cash
@@ -551,6 +567,7 @@ cobranca
 cobrancas
 cobre
 code
+codebase
 codegen
 codes
 coerce
@@ -572,6 +589,7 @@ coment
 comercial
 comiss
 comissao
+comissionamento
 comissoes
 comm
 command
@@ -592,6 +610,7 @@ comparison
 compartilhamos
 compatibilidade
 compatibility
+compile
 compiler
 complementar
 completa
@@ -643,6 +662,7 @@ configs
 configura
 configurar
 configuration
+configure
 configured
 confirm
 confirma
@@ -682,6 +702,7 @@ consumed
 consumer
 consumers
 cont
+conta
 contact
 container
 containers
@@ -693,6 +714,7 @@ conte
 content
 context
 contexto
+contextos
 contextual
 continue
 continues
@@ -733,6 +755,7 @@ copy
 core
 corre
 corretor
+corretores
 corrigir
 corrupted
 cors
@@ -821,7 +844,6 @@ declared
 decode
 decodes
 decompor
-decorate
 decreases
 decreasing
 dedicada
@@ -852,11 +874,14 @@ delete
 deleted
 deletes
 deletion
+delimiters
 delinquency
 delivers
 delivery
 delta
+demais
 denied
+dentro
 deos
 depend
 dependencies
@@ -874,6 +899,7 @@ description
 descriptions
 descriptive
 descriptor
+desejado
 desenvolver
 desenvolvimento
 desenvolvimentos
@@ -881,6 +907,7 @@ design
 desktop
 desqualificado
 desqualificar
+desta
 destravar
 destructive
 detail
@@ -904,6 +931,7 @@ dev
 devtools
 dia
 diagn
+diagnostic
 diagnostico
 diagnostics
 diagrama
@@ -928,6 +956,7 @@ diligence
 dimensions
 dimob
 din
+dio
 dir
 direction
 directly
@@ -967,6 +996,7 @@ dockerfile
 dockerfiles
 docling
 docs
+doctor
 document
 documenta
 documental
@@ -1015,6 +1045,7 @@ dulo
 dulos
 dump
 dunning
+duplica
 duplicadas
 duplicados
 duplicate
@@ -1032,6 +1063,7 @@ editable
 edited
 editor
 efetiva
+efetivo
 effective
 effort
 elegibilidade
@@ -1066,6 +1098,7 @@ enfor
 enforced
 enforces
 engine
+engines
 enquanto
 enqueue
 enrich
@@ -1152,7 +1185,6 @@ exclusivity
 exec
 execu
 execut
-executada
 executadas
 executando
 executar
@@ -1239,6 +1271,7 @@ fase
 fases
 fast
 fatiar
+faturas
 favorite
 favorites
 fazer
@@ -1253,6 +1286,7 @@ fences
 ferramentas
 fetch
 fetcher
+fetches
 fiador
 fianca
 fica
@@ -1349,6 +1383,7 @@ franchise
 freeze
 frente
 fresh
+friendly
 from
 frontend
 full
@@ -1421,6 +1456,7 @@ graphify
 graves
 greater
 grid
+gross
 group
 groups
 gua
@@ -1429,6 +1465,7 @@ guard
 guarda
 guardamos
 guardrails
+guess
 guia
 guidelines
 habilitar
@@ -1493,6 +1530,7 @@ html
 http
 hub
 humanize
+hundred
 hundreds
 hydrate
 hydrated
@@ -1554,6 +1592,7 @@ includes
 including
 incoming
 incomplete
+inconsist
 inconsistente
 inconsistentes
 inconsistents
@@ -1593,6 +1632,7 @@ insensitive
 insert
 inset
 inside
+inspect
 inspection
 inspections
 instalar
@@ -1695,6 +1735,8 @@ kpis
 label
 labeled
 labels
+lacunas
+lag
 lanc
 lancamento
 lancamentos
@@ -1714,8 +1756,10 @@ lazy
 lculo
 lculos
 lead
+leading
 leads
 leaflet
+learned
 least
 leaves
 ledger
@@ -1733,6 +1777,7 @@ lembrete
 length
 ler
 less
+lessons
 letter
 level
 lgpd
@@ -1751,6 +1796,7 @@ limiter
 limites
 limiting
 limits
+limpeza
 line
 linear
 linearly
@@ -1794,7 +1840,9 @@ locks
 log
 logf
 logger
+logging
 logic
+logical
 login
 logo
 logout
@@ -1859,6 +1907,7 @@ matched
 matches
 matching
 material
+materialization
 matrix
 matriz
 matters
@@ -1974,6 +2023,7 @@ multa
 multi
 multipart
 multiple
+multiplos
 must
 mutation
 mutations
@@ -2065,6 +2115,7 @@ nua
 null
 num
 number
+nunca
 oauth
 object
 objects
@@ -2082,6 +2133,7 @@ offs
 oginoino
 omitempty
 omits
+omitted
 onboarding
 oncall
 once
@@ -2116,6 +2168,7 @@ orchestration
 orchestrator
 ordem
 ordenada
+ordenados
 order
 ordered
 ordering
@@ -2128,6 +2181,7 @@ origin
 original
 origins
 orphan
+orphans
 otel
 other
 others
@@ -2137,7 +2191,9 @@ ouro
 out
 outbox
 outcome
+outermost
 output
+outputs
 outras
 outro
 outros
@@ -2145,6 +2201,7 @@ outside
 outstanding
 over
 overall
+overallocated
 overdue
 overlay
 override
@@ -2182,15 +2239,20 @@ pap
 papel
 par
 para
+paragraph
+paragraphs
+parallel
 param
 parameters
 params
 parceiro
+parcelamento
 parcelas
 parcial
 parens
 parity
 parse
+parser
 parsers
 part
 partes
@@ -2222,9 +2284,11 @@ paths
 pattern
 patterns
 pausado
+pausar
 pause
 paused
 pay
+payables
 payer
 payload
 payment
@@ -2261,6 +2325,7 @@ permissions
 permissive
 perms
 persist
+persisted
 persistence
 persists
 person
@@ -2311,7 +2376,9 @@ plug
 plugin
 plus
 png
+pnpm
 pode
+point
 pointer
 pointers
 pol
@@ -2330,7 +2397,6 @@ pools
 popover
 popper
 popperjs
-popular
 populate
 populates
 populating
@@ -2367,8 +2433,10 @@ prefixed
 preflight
 prefs
 prejudicada
+prepara
 prepare
 prerequisites
+present
 presentation
 preserve
 preserved
@@ -2396,7 +2464,9 @@ principais
 principal
 principle
 principles
+print
 printf
+prioridade
 prioridades
 priorit
 priority
@@ -2409,6 +2479,7 @@ privado
 private
 pro
 probe
+problem
 problemas
 procedimento
 proceeds
@@ -2455,7 +2526,9 @@ propriedades
 propriet
 proprietario
 props
+prosemirror
 prote
+protect
 protected
 protection
 protects
@@ -2466,6 +2539,7 @@ provenance
 provider
 providers
 provision
+provisioning
 provisions
 proxies
 proxy
@@ -2489,6 +2563,7 @@ qual
 qualidade
 qualifica
 qualification
+qualquer
 quando
 quanto
 quarantine
@@ -2506,6 +2581,7 @@ quiet
 rabbit
 rabbitm
 rabbitmq
+race
 radio
 radius
 radix
@@ -2513,6 +2589,7 @@ rail
 raiz
 rand
 range
+ranges
 rank
 ranks
 rastrear
@@ -2521,6 +2598,7 @@ rate
 ratio
 raw
 rbac
+reabertura
 reaches
 react
 reaction
@@ -2550,7 +2628,9 @@ rebuilt
 recalculate
 recebe
 receber
+recebimento
 receipt
+receivable
 receive
 received
 receiver
@@ -2570,6 +2650,7 @@ recommendations
 recompute
 reconcile
 reconciled
+reconcilia
 reconciliation
 reconnect
 reconsiderar
@@ -2585,6 +2666,7 @@ recovery
 recreate
 recuperou
 recurrence
+recurso
 redirect
 redis
 redistribute
@@ -2592,6 +2674,7 @@ reducer
 reenvio
 reescrever
 reestrutura
+reexecution
 ref
 refactor
 refactoring
@@ -2668,9 +2751,12 @@ repasse
 repasses
 repeated
 replace
+replacement
 replaces
 replay
 replayed
+replica
+replication
 repo
 report
 reports
@@ -2680,6 +2766,7 @@ repository
 representation
 reprocesses
 reproducible
+republish
 req
 request
 requested
@@ -2708,6 +2795,7 @@ resizable
 resize
 resolu
 resolution
+resolutions
 resolve
 resolved
 resolver
@@ -2738,6 +2826,8 @@ resumo
 retain
 retention
 retificadora
+retomar
+retorno
 retroactive
 retroativa
 retrofit
@@ -2812,6 +2902,7 @@ runbook
 runbooks
 rune
 running
+runs
 runtime
 safe
 saga
@@ -2853,11 +2944,13 @@ second
 seconds
 secret
 section
+sections
 secure
 security
 seed
 seeds
 seek
+segments
 segredos
 seguran
 seguro
@@ -2881,6 +2974,7 @@ sentinel
 separa
 separar
 separate
+separates
 separation
 separator
 separators
@@ -2888,6 +2982,7 @@ seq
 sequ
 sequence
 sequential
+sequentially
 serasa
 serializado
 serialize
@@ -2905,6 +3000,7 @@ settings
 settle
 settled
 settlement
+settles
 setup
 seus
 severidade
@@ -3048,6 +3144,7 @@ strings
 strip
 strips
 struct
+structural
 structure
 stub
 stubs
@@ -3065,6 +3162,7 @@ subscriber
 subscribers
 subscription
 subscriptions
+subsequente
 subset
 substituir
 substitutes
@@ -3085,6 +3183,7 @@ suitte
 sum
 summarize
 summary
+summing
 supabase
 super
 superdoc
@@ -3109,6 +3208,8 @@ syncer
 synchronous
 synchronously
 syncs
+syntax
+synthetic
 system
 systems
 tab
@@ -3142,6 +3243,7 @@ tenant
 tenants
 tens
 tentar
+tenths
 terceiros
 term
 terminal
@@ -3200,6 +3302,8 @@ toast
 toaster
 toasts
 toca
+toda
+todas
 today
 todo
 todos
@@ -3301,6 +3405,7 @@ unexpected
 unhealthy
 unifica
 unificado
+unificar
 unify
 uninitialized
 unique
@@ -3327,6 +3432,7 @@ unwired
 unwrap
 update
 updated
+updater
 updates
 upgrader
 upload
@@ -3359,6 +3465,7 @@ utility
 utils
 uuid
 vago
+vai
 val
 valid
 valida
@@ -3369,6 +3476,7 @@ validation
 validations
 validator
 valor
+valores
 value
 values
 vantagens
@@ -3475,6 +3583,7 @@ withdrawals
 within
 without
 wizard
+word
 words
 work
 worker
@@ -3494,6 +3603,7 @@ xima
 ximas
 ximo
 ximos
+xml
 year
 yjs
 yml

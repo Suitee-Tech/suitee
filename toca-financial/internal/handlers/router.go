@@ -374,6 +374,7 @@ func SetupRouter(
 	transactions := securedFast.Group("/transactions")
 	{
 		transactions.POST("", auth.RequirePermission(permissionProvider, "finance:write"), txHandler.Create)
+		transactions.POST("/batch", auth.RequirePermission(permissionProvider, "finance:write"), txHandler.CreateBatch)
 		transactions.GET("", auth.RequirePermission(permissionProvider, "finance:read"), txHandler.List)
 		transactions.GET("/:id", auth.RequirePermission(permissionProvider, "finance:read"), txHandler.GetByID)
 		transactions.PUT("/:id", auth.RequirePermission(permissionProvider, "finance:write"), txHandler.Update)
