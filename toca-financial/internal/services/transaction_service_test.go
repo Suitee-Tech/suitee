@@ -82,8 +82,8 @@ func TestTransactionSettle_MarksPago(t *testing.T) {
 	if err != nil {
 		t.Fatalf("settle failed: %v", err)
 	}
-	if got.Status != transaction.StatusPago {
-		t.Fatalf("expected status Pago, got %s", got.Status)
+	if got.Status != transaction.StatusPaid {
+		t.Fatalf("expected status PAID, got %s", got.Status)
 	}
 	if got.PaymentDate == nil || !got.PaymentDate.Equal(pd) {
 		t.Fatalf("expected payment date %v, got %v", pd, got.PaymentDate)
@@ -92,7 +92,7 @@ func TestTransactionSettle_MarksPago(t *testing.T) {
 		t.Fatalf("expected method PIX, got %s", got.PaymentMethod)
 	}
 	// Persisted, not just mutated on the returned copy.
-	if repo.byID[entry.ID].Status != transaction.StatusPago {
+	if repo.byID[entry.ID].Status != transaction.StatusPaid {
 		t.Fatal("expected settlement to persist via repo.Update")
 	}
 }

@@ -29,10 +29,21 @@ const (
 
 	// Legacy Portuguese aliases — kept for backward compatibility with
 	// existing database records and API consumers that have not migrated.
-	StatusPendente  Status = StatusPending
-	StatusPago      Status = StatusPaid
-	StatusEmAtraso  Status = StatusOverdue
-	StatusEstornado Status = StatusReversed
+	// These constants have the SAME underlying string values as the
+	// canonical English names (e.g. StatusPendente == "PENDING"), so
+	// they work as aliases in code but NOT for JSON unmarshalling from
+	// Portuguese frontend strings.
+	_StatusPendente  Status = StatusPending
+	_StatusPago      Status = StatusPaid
+	_StatusEmAtraso  Status = StatusOverdue
+	_StatusEstornado Status = StatusReversed
+
+	// Portuguese frontend values — the frontend (NovaTransacaoModal,
+	// NovoLancamentoModal) sends these literal strings.
+	StatusPendente  Status = "Pendente"
+	StatusPago      Status = "Pago"
+	StatusEmAtraso  Status = "Em Atraso"
+	StatusEstornado Status = "Estornado"
 )
 
 // ValidTypes maps all known transaction types for validation.
@@ -45,11 +56,18 @@ var ValidTypes = map[Type]bool{
 }
 
 // ValidStatuses maps all known transaction statuses for validation.
+// Includes both canonical English values and legacy Portuguese values
+// sent by the frontend (NovaTransacaoModal still sends e.g. "Pendente").
 var ValidStatuses = map[Status]bool{
 	StatusPending:  true,
 	StatusPaid:     true,
 	StatusOverdue:  true,
 	StatusReversed: true,
+	// Legacy Portuguese frontend values.
+	StatusPendente:  true,
+	StatusPago:      true,
+	StatusEmAtraso:  true,
+	StatusEstornado: true,
 }
 
 // IsValidType checks whether a type string is a known Type.
