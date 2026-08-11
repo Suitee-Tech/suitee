@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Loader2, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 
@@ -26,6 +26,7 @@ export function CommissionDeductionsEditor({ commission, onChange, readOnly }: C
   const [description, setDescription] = useState("");
   const [amount, setAmount] = useState("");
   const [loading, setLoading] = useState(false);
+  const pendingDeductionRef = useRef<{ payloadKey: string; requestID: string } | null>(null);
 
   const handleAdd = async () => {
     const parsed = parseMoneyBR(amount);
@@ -33,9 +34,16 @@ export function CommissionDeductionsEditor({ commission, onChange, readOnly }: C
       toast.error("Informe um valor maior que zero.");
       return;
     }
+    const payloadKey = JSON.stringify([kind, description.trim(), parsed]);
+    let pendingDeduction = pendingDeductionRef.current;
+    if (pendingDeduction?.payloadKey !== payloadKey) {
+      pendingDeduction = { payloadKey, requestID: crypto.randomUUID() };
+      pendingDeductionRef.current = pendingDeduction;
+    }
     setLoading(true);
     try {
       const updated = await commissionService.addDeduction(commission.id, {
+        deduction_id: pendingDeduction.requestID,
         kind,
         description,
         amount: parsed,
@@ -44,6 +52,7 @@ export function CommissionDeductionsEditor({ commission, onChange, readOnly }: C
       setKind("IRRF");
       setDescription("");
       setAmount("");
+      pendingDeductionRef.current = null;
       toast.success("Dedução adicionada");
     } catch (err) {
       console.error(err);
@@ -53,10 +62,14 @@ export function CommissionDeductionsEditor({ commission, onChange, readOnly }: C
     }
   };
 
-  const handleRemove = async (index: number) => {
+  const handleRemove = async (deductionId?: string) => {
+    if (!deductionId) {
+      toast.error("Esta dedução antiga ainda não possui identificador. Recarregue a página após a migração.");
+      return;
+    }
     setLoading(true);
     try {
-      const updated = await commissionService.removeDeduction(commission.id, index);
+      const updated = await commissionService.removeDeduction(commission.id, deductionId);
       onChange(updated);
       toast.success("Dedução removida");
     } catch (err) {
@@ -91,7 +104,7 @@ export function CommissionDeductionsEditor({ commission, onChange, readOnly }: C
 
       <div className="border-t border-border mt-3 pt-3 space-y-2">
         {(commission.deductions || []).map((d, idx) => (
-          <div key={idx} className="flex items-center justify-between text-sm">
+          <div key={d.id || idx} className="flex items-center justify-between text-sm">
             <div>
               <span className="font-medium">{d.kind}</span>
               {d.description && <span className="text-muted-foreground ml-2">— {d.description}</span>}
@@ -103,8 +116,8 @@ export function CommissionDeductionsEditor({ commission, onChange, readOnly }: C
                   variant="ghost"
                   size="icon"
                   className="h-7 w-7 text-status-critical"
-                  onClick={() => handleRemove(idx)}
-                  disabled={loading}
+                  onClick={() => handleRemove(d.id)}
+                  disabled={loading || !d.id}
                   title="Remover dedução"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
@@ -154,4 +167,3 @@ export function CommissionDeductionsEditor({ commission, onChange, readOnly }: C
     </Card>
   );
 }
-

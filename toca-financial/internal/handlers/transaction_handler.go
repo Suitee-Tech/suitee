@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -29,10 +30,10 @@ func getTransactionIdempotencyKey(c *gin.Context) string {
 	if c == nil {
 		return ""
 	}
-	if v := c.GetHeader("Idempotency-Key"); v != "" {
+	if v := strings.TrimSpace(c.GetHeader("Idempotency-Key")); v != "" {
 		return v
 	}
-	return c.GetHeader("X-Idempotency-Key")
+	return strings.TrimSpace(c.GetHeader("X-Idempotency-Key"))
 }
 
 type CreateTransactionRequest struct {
@@ -205,6 +206,12 @@ func (h *TransactionHandler) Update(c *gin.Context) {
 		response.Forbidden(c, "access denied")
 		return
 	}
+	if req.Status != "" {
+		if err := transaction.ValidateStatusTransition(existing.Status, req.Status); err != nil {
+			response.Conflict(c, err.Error())
+			return
+		}
+	}
 
 	if req.Type != "" {
 		existing.Type = req.Type
@@ -246,6 +253,10 @@ func (h *TransactionHandler) Update(c *gin.Context) {
 	existing.UtilityDeductions = req.UtilityDeductions
 
 	if err := h.service.Update(c.Request.Context(), existing); err != nil {
+		if errors.Is(err, transaction.ErrInvalidStatusTransition) || errors.Is(err, transaction.ErrConcurrentModification) {
+			response.Conflict(c, err.Error())
+			return
+		}
 		respondInternalError(c, err)
 		return
 	}
@@ -275,6 +286,10 @@ func (h *TransactionHandler) Settle(c *gin.Context) {
 
 	t, err := h.service.Settle(c.Request.Context(), id, tenantID, req.PaymentDate, req.PaymentMethod)
 	if err != nil {
+		if errors.Is(err, transaction.ErrInvalidStatusTransition) || errors.Is(err, transaction.ErrConcurrentModification) {
+			response.Conflict(c, err.Error())
+			return
+		}
 		respondInternalError(c, err)
 		return
 	}
@@ -291,6 +306,10 @@ func (h *TransactionHandler) Delete(c *gin.Context) {
 	}
 
 	if err := h.service.Delete(c.Request.Context(), id, tenantID); err != nil {
+		if errors.Is(err, transaction.ErrInvalidStatusTransition) {
+			response.Conflict(c, err.Error())
+			return
+		}
 		respondInternalError(c, err)
 		return
 	}
@@ -319,6 +338,10 @@ func (h *TransactionHandler) Reverse(c *gin.Context) {
 
 	reversed, err := h.service.Reverse(c.Request.Context(), id, tenantID, req.Reason, operatorID)
 	if err != nil {
+		if errors.Is(err, transaction.ErrInvalidStatusTransition) || errors.Is(err, transaction.ErrConcurrentModification) {
+			response.Conflict(c, err.Error())
+			return
+		}
 		respondInternalError(c, err)
 		return
 	}
@@ -458,13 +481,19 @@ func (h *TransactionHandler) CreateBatch(c *gin.Context) {
 		return
 	}
 
-	// batchEventID deriva um identificador determinístico para o lote
 	idempotencyKey := getTransactionIdempotencyKey(c)
-	batchEventID := events.DeriveNotificationID(idempotencyKey, "batch", tenantID)
+	if idempotencyKey == "" {
+		response.ValidationError(c, "Idempotency-Key header is required for batch creation")
+		return
+	}
 
-	outputs, err := h.service.BatchCreate(ctx, tenantID, batchEventID, req.Items)
+	outputs, err := h.service.BatchCreate(ctx, tenantID, idempotencyKey, req.Items)
 	if err != nil {
-		response.ValidationError(c, err.Error())
+		if errors.Is(err, transaction.ErrBatchOperationKeyRequired) || errors.Is(err, transaction.ErrBatchValidation) {
+			response.ValidationError(c, err.Error())
+			return
+		}
+		respondInternalError(c, err)
 		return
 	}
 

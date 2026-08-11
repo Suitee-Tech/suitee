@@ -9,13 +9,60 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
 	"github.com/oginoino/toca/pkg/auth"
 	amqp "github.com/rabbitmq/amqp091-go"
 )
 
 func (b *RabbitMQEventBus) startDLQConsumer(queueName, eventName string) error {
+	b.mu.Lock()
+	ch := b.channel
+	b.mu.Unlock()
+	if ch == nil {
+		return fmt.Errorf("rabbitmq channel not initialized")
+	}
+	return b.startDLQConsumerOnce(ch, queueName, eventName)
+}
+
+func (b *RabbitMQEventBus) startDLQConsumerOnce(ch *amqp.Channel, queueName, eventName string) error {
 	dlqName := queueName + ".dlq"
-	msgs, err := b.channel.Consume(
+	generation, claimed, err := b.claimDLQConsumer(ch, dlqName)
+	if err != nil || !claimed {
+		return err
+	}
+
+	if err := b.startDLQConsumerOnChannel(ch, queueName, eventName); err != nil {
+		b.releaseDLQConsumerClaim(dlqName, generation)
+		return err
+	}
+	return nil
+}
+
+func (b *RabbitMQEventBus) claimDLQConsumer(ch *amqp.Channel, dlqName string) (generation uint64, claimed bool, err error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if ch == nil || b.channel != ch || ch.IsClosed() {
+		return 0, false, fmt.Errorf("rabbitmq channel generation changed before DLQ consumer start")
+	}
+	generation = b.generation
+	if b.dlqStarted[dlqName] == generation {
+		return generation, false, nil
+	}
+	b.dlqStarted[dlqName] = generation
+	return generation, true, nil
+}
+
+func (b *RabbitMQEventBus) releaseDLQConsumerClaim(dlqName string, generation uint64) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.dlqStarted[dlqName] == generation {
+		delete(b.dlqStarted, dlqName)
+	}
+}
+
+func (b *RabbitMQEventBus) startDLQConsumerOnChannel(ch *amqp.Channel, queueName, eventName string) error {
+	dlqName := queueName + ".dlq"
+	msgs, err := ch.Consume(
 		dlqName,
 		"",    // consumer tag
 		false, // auto-ack
@@ -30,50 +77,70 @@ func (b *RabbitMQEventBus) startDLQConsumer(queueName, eventName string) error {
 
 	go func() {
 		for d := range msgs {
-			var payload interface{}
-			if err := json.Unmarshal(d.Body, &payload); err != nil {
-				log.Printf("DLQ: Error unmarshalling event body from %s: %v", dlqName, err)
-				_ = d.Ack(false) // Ack invalid message to discard it
-				continue
-			}
+			func() {
+				ctx, cancel := newDeliveryContext(d.Headers)
+				defer cancel()
 
-			if b.pgDB != nil {
-				tenantID, _ := d.Headers["tenant_id"].(string)
-				reason, deathCount := parseXDeath(d.Headers["x-death"])
-				msgID := d.MessageId
-				if msgID == "" {
-					msgID = fmt.Sprintf("delivery-%d", d.DeliveryTag)
+				var payload interface{}
+				if err := json.Unmarshal(d.Body, &payload); err != nil {
+					log.Printf("DLQ: Error unmarshalling event body from %s: %v", dlqName, err)
+					_ = d.Ack(false) // Ack invalid message to discard it
+					return
 				}
 
-				var tid interface{} = nil
-				if tenantID != "" {
-					tid = tenantID
+				if b.pgDB != nil {
+					tenantID, _ := d.Headers["tenant_id"].(string)
+					reason, deathCount := parseXDeath(d.Headers["x-death"])
+					if lastError, ok := d.Headers["x-last-error"].(string); ok && lastError != "" {
+						reason = lastError
+					}
+					if attempts := int64(retryCount(d.Headers)); attempts > deathCount {
+						deathCount = attempts
+					}
+					msgID := dlqMessageID(d.MessageId)
+
+					var tid interface{} = nil
+					if tenantID != "" {
+						tid = tenantID
+					}
+
+					query := `
+						INSERT INTO events.dlq_events
+						(message_id, dlq_name, queue_name, event_name, tenant_id, payload, reason, death_count)
+						VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+						ON CONFLICT (message_id, dlq_name)
+						DO UPDATE SET death_count = events.dlq_events.death_count + EXCLUDED.death_count, reason = EXCLUDED.reason
+					`
+
+					err := b.pgDB.ExecService(ctx, query,
+						msgID, dlqName, queueName, eventName, tid, d.Body, reason, deathCount)
+
+					if err != nil {
+						log.Printf("DLQ: Failed to save message %s to Postgres: %v", msgID, err)
+						_ = d.Nack(false, true)
+						return
+					}
 				}
 
-				query := `
-					INSERT INTO events.dlq_events 
-					(message_id, dlq_name, queue_name, event_name, tenant_id, payload, reason, death_count)
-					VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-					ON CONFLICT (message_id, dlq_name) 
-					DO UPDATE SET death_count = events.dlq_events.death_count + EXCLUDED.death_count, reason = EXCLUDED.reason
-				`
-
-				err := b.pgDB.ExecService(context.Background(), query,
-					msgID, dlqName, queueName, eventName, tid, d.Body, reason, deathCount)
-
-				if err != nil {
-					log.Printf("DLQ: Failed to save message %s to Postgres: %v", msgID, err)
-					_ = d.Nack(false, true)
-					continue
-				}
-			}
-
-			log.Printf("DLQ: Logged message %s from %s", d.MessageId, dlqName)
-			_ = d.Ack(false)
+				log.Printf("DLQ: Logged message %s from %s", d.MessageId, dlqName)
+				_ = d.Ack(false)
+			}()
 		}
 	}()
 
 	return nil
+}
+
+func dlqMessageID(messageID string) string {
+	if messageID != "" {
+		return messageID
+	}
+	// DeliveryTag is scoped to one AMQP channel and resets after reconnect. It
+	// cannot be used as a durable identity: two unrelated legacy messages would
+	// collide and the second payload would be ACKed without being stored. A new
+	// UUID may create a duplicate row after an uncertain ACK, which is the safe
+	// side of the at-least-once contract and never destroys another payload.
+	return "legacy-" + uuid.NewString()
 }
 
 func parseXDeath(xDeath interface{}) (reason string, count int64) {
@@ -93,23 +160,14 @@ func parseXDeath(xDeath interface{}) (reason string, count int64) {
 }
 
 func (b *RabbitMQEventBus) publishRaw(ctx context.Context, routingKey string, body []byte, tenantID string, msgID string) error {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-
-	if b.channel == nil {
-		return fmt.Errorf("rabbitmq channel not initialized")
-	}
-
 	headers := amqp.Table{}
 	if tenantID != "" {
 		headers["tenant_id"] = tenantID
 	}
 
-	return b.channel.PublishWithContext(ctx,
+	return b.publishConfirmed(ctx,
 		ExchangeName,
 		routingKey,
-		false,
-		false,
 		amqp.Publishing{
 			ContentType:  "application/json",
 			Body:         body,
@@ -172,11 +230,14 @@ func RegisterDLQAdminRoutes(r *gin.Engine, bus *RabbitMQEventBus) {
 			return
 		}
 
-		_ = bus.pgDB.ExecService(c.Request.Context(), `
+		if err := bus.pgDB.ExecService(c.Request.Context(), `
 			UPDATE events.dlq_events
 			SET replayed_at = NOW()
 			WHERE message_id = $1
-		`, messageID)
+		`, messageID); err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "event published but replay status update failed"})
+			return
+		}
 
 		c.JSON(http.StatusOK, gin.H{"status": "ok"})
 	})

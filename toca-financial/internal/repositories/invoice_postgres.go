@@ -2,7 +2,9 @@ package repositories
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -21,7 +23,10 @@ func NewInvoicePostgresRepository(db *database.PostgresDB) invoice.Repository {
 
 func (r *invoicePostgresRepository) Create(ctx context.Context, i *invoice.Invoice) error {
 	i.CreatedAt = time.Now()
-	metadata, _ := json.Marshal(i)
+	metadata, err := json.Marshal(i)
+	if err != nil {
+		return fmt.Errorf("encode invoice: %w", err)
+	}
 
 	if i.SourceEventID != "" {
 		query := `
@@ -31,48 +36,60 @@ func (r *invoicePostgresRepository) Create(ctx context.Context, i *invoice.Invoi
 			WHERE deleted_at IS NULL AND (metadata->>'source_event_id') IS NOT NULL
 			DO NOTHING
 			RETURNING created_at`
-		err := r.db.QueryRowContext(ctx, query, i.ID, i.TenantID, string(metadata)).Scan(&i.CreatedAt)
-		if err != nil {
+		err := r.db.QueryRow(ctx, query, i.ID, i.TenantID, string(metadata)).Scan(&i.CreatedAt)
+		if errors.Is(err, sql.ErrNoRows) {
 			return fmt.Errorf("invoice already exists: %w", invoice.ErrInvoiceAlreadyExists)
+		}
+		if err != nil {
+			return fmt.Errorf("create invoice: %w", err)
 		}
 		return nil
 	}
 
 	query := `INSERT INTO financial.invoices (id, tenant_id, metadata) VALUES ($1, $2, $3) RETURNING created_at`
-	return r.db.QueryRowContext(ctx, query, i.ID, i.TenantID, string(metadata)).Scan(&i.CreatedAt)
+	return r.db.QueryRow(ctx, query, i.ID, i.TenantID, string(metadata)).Scan(&i.CreatedAt)
 }
 
-func (r *invoicePostgresRepository) GetByID(ctx context.Context, id string) (*invoice.Invoice, error) {
+func (r *invoicePostgresRepository) GetByID(ctx context.Context, tenantID, id string) (*invoice.Invoice, error) {
 	var metadata []byte
-	err := r.db.QueryRowContext(ctx, "SELECT metadata FROM financial.invoices WHERE id = $1 AND deleted_at IS NULL", id).Scan(&metadata)
+	err := r.db.QueryRow(ctx, "SELECT metadata FROM financial.invoices WHERE tenant_id = $1 AND id = $2 AND deleted_at IS NULL", tenantID, id).Scan(&metadata)
 	if err != nil {
 		return nil, fmt.Errorf("invoice not found: %w", err)
 	}
 	var i invoice.Invoice
-	_ = json.Unmarshal(metadata, &i)
+	if err := json.Unmarshal(metadata, &i); err != nil {
+		return nil, fmt.Errorf("decode invoice: %w", err)
+	}
 	return &i, nil
 }
 
 func (r *invoicePostgresRepository) GetBySourceEventID(ctx context.Context, tenantID, sourceEventID string) (*invoice.Invoice, error) {
 	var metadata []byte
-	err := r.db.QueryRowContext(ctx,
+	err := r.db.QueryRow(ctx,
 		"SELECT metadata FROM financial.invoices WHERE tenant_id = $1 AND (metadata->>'source_event_id') = $2 AND deleted_at IS NULL",
 		tenantID, sourceEventID).Scan(&metadata)
 	if err != nil {
-		return nil, nil
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("invoice lookup by source_event_id: %w", err)
 	}
 	var i invoice.Invoice
-	_ = json.Unmarshal(metadata, &i)
+	if err := json.Unmarshal(metadata, &i); err != nil {
+		return nil, fmt.Errorf("decode invoice: %w", err)
+	}
 	return &i, nil
 }
 
-func (r *invoicePostgresRepository) GetByReferenceID(ctx context.Context, referenceID string) ([]*invoice.Invoice, error) {
-	rows, err := r.db.QueryContext(ctx, `
-		SELECT metadata
-		FROM financial.invoices
-		WHERE deleted_at IS NULL AND (metadata->>'reference_id') = $1
-		ORDER BY created_at DESC
-	`, referenceID)
+func (r *invoicePostgresRepository) GetByReferenceID(ctx context.Context, tenantID, referenceID string) ([]*invoice.Invoice, error) {
+	rows, err := r.db.Query(ctx, `
+			SELECT metadata
+			FROM financial.invoices
+			WHERE tenant_id = $1
+			  AND deleted_at IS NULL
+			  AND (metadata->>'reference_id') = $2
+			ORDER BY created_at DESC
+		`, tenantID, referenceID)
 	if err != nil {
 		return nil, err
 	}
@@ -98,9 +115,22 @@ func (r *invoicePostgresRepository) GetByReferenceID(ctx context.Context, refere
 
 func (r *invoicePostgresRepository) Update(ctx context.Context, i *invoice.Invoice) error {
 	i.UpdatedAt = time.Now()
-	metadata, _ := json.Marshal(i)
-	_, err := r.db.ExecContext(ctx, "UPDATE financial.invoices SET metadata = $1, updated_at = NOW() WHERE id = $2 AND tenant_id = $3 AND deleted_at IS NULL", string(metadata), i.ID, i.TenantID)
-	return err
+	metadata, err := json.Marshal(i)
+	if err != nil {
+		return fmt.Errorf("encode invoice: %w", err)
+	}
+	result, err := r.db.Exec(ctx, "UPDATE financial.invoices SET metadata = $1, updated_at = NOW() WHERE id = $2 AND tenant_id = $3 AND deleted_at IS NULL", string(metadata), i.ID, i.TenantID)
+	if err != nil {
+		return err
+	}
+	rows, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if rows != 1 {
+		return invoice.ErrInvoiceNotFound
+	}
+	return nil
 }
 
 func (r *invoicePostgresRepository) List(ctx context.Context, tenantID string, status *invoice.Status, referenceID *string) ([]*invoice.Invoice, error) {
@@ -119,7 +149,7 @@ func (r *invoicePostgresRepository) List(ctx context.Context, tenantID string, s
 	}
 
 	query := "SELECT metadata FROM financial.invoices WHERE " + strings.Join(where, " AND ") + " ORDER BY created_at DESC"
-	rows, err := r.db.QueryContext(ctx, query, args...)
+	rows, err := r.db.Query(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}

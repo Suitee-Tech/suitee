@@ -4,37 +4,49 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
+	"github.com/jmoiron/sqlx"
 	"github.com/oginoino/toca/pkg/audit"
+	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/pkg/events"
-	"github.com/oginoino/toca/toca-financial/internal/domain/commission"
 	"github.com/oginoino/toca/toca-financial/internal/domain/transaction"
 )
 
-// CommissionCleanupRepo is the subset of CommissionRepository needed for
-// cascade-delete when a Transaction is removed.
-type CommissionCleanupRepo interface {
-	ListByDealID(ctx context.Context, tenantID, dealID string) ([]*commission.Commission, error)
-	UpdateStatusByDealID(ctx context.Context, tenantID, dealID string, status commission.Status) error
-	Delete(ctx context.Context, id, tenantID string) error
+type TransactionService struct {
+	repo transaction.RepositoryInterface
+	db   *database.PostgresDB
 }
 
-type TransactionService struct {
-	repo     transaction.RepositoryInterface
-	commRepo CommissionCleanupRepo // optional: cascade-delete on transaction removal
+type transactionVersionedRepository interface {
+	UpdateIfVersion(ctx context.Context, t *transaction.Transaction, expected time.Time) (bool, error)
 }
 
 func NewTransactionService(repo transaction.RepositoryInterface) *TransactionService {
 	return &TransactionService{repo: repo}
 }
 
-// WithCommissionCleanup enables cascade-delete: when a Transaction is
-// deleted, associated Commission entities are soft-deleted as well.
-func (s *TransactionService) WithCommissionCleanup(repo CommissionCleanupRepo) *TransactionService {
-	s.commRepo = repo
+// WithDB makes multi-row lifecycle operations such as reversal atomic.
+func (s *TransactionService) WithDB(db *database.PostgresDB) *TransactionService {
+	s.db = db
 	return s
+}
+
+func (s *TransactionService) updateIfCurrent(ctx context.Context, t *transaction.Transaction, expected time.Time) error {
+	versioned, ok := s.repo.(transactionVersionedRepository)
+	if !ok {
+		return s.repo.Update(ctx, t)
+	}
+	updated, err := versioned.UpdateIfVersion(ctx, t, expected)
+	if err != nil {
+		return err
+	}
+	if !updated {
+		return transaction.ErrConcurrentModification
+	}
+	return nil
 }
 
 func (s *TransactionService) Create(ctx context.Context, t *transaction.Transaction) error {
@@ -111,13 +123,13 @@ func (s *TransactionService) CreateFromRequest(ctx context.Context, sourceEventI
 
 // BatchCreateInput is one line-item in a manual batch posting.
 type BatchCreateInput struct {
-	ContractID  string  `json:"contract_id"`
-	Type        string  `json:"type"`
-	Description string  `json:"description"`
-	Value       float64 `json:"value"`
-	DateStr     string  `json:"date"`     // ISO-8601
-	Category    string  `json:"category,omitempty"`
-	PaymentMethod string `json:"payment_method,omitempty"`
+	ContractID    string  `json:"contract_id"`
+	Type          string  `json:"type"`
+	Description   string  `json:"description"`
+	Value         float64 `json:"value"`
+	DateStr       string  `json:"date"` // ISO-8601
+	Category      string  `json:"category,omitempty"`
+	PaymentMethod string  `json:"payment_method,omitempty"`
 }
 
 // BatchCreateOutput wraps the result of a batch insert.
@@ -127,34 +139,57 @@ type BatchCreateOutput struct {
 	Error       string                   `json:"error,omitempty"`
 }
 
-// BatchCreate escreve um lote de transações atômicas, gerando
-// source_event_id único por linha para evitar colisão na unique
-// constraint (FIN-E2E-22). Se falhar, nenhuma linha é persistida.
-func (s *TransactionService) BatchCreate(ctx context.Context, tenantID string, batchEventID string, items []BatchCreateInput) ([]BatchCreateOutput, error) {
-	if len(items) == 0 {
-		return nil, fmt.Errorf("batch must contain at least one item")
+// BatchCreate writes an atomic manual posting. The operation key is mandatory
+// and produces stable posting and source IDs per line. Every item is validated
+// before the repository is called; a retry returns the rows already persisted
+// under those source IDs rather than fresh request-side objects.
+func (s *TransactionService) BatchCreate(ctx context.Context, tenantID string, operationKey string, items []BatchCreateInput) ([]BatchCreateOutput, error) {
+	tenantID = strings.TrimSpace(tenantID)
+	operationKey = strings.TrimSpace(operationKey)
+	if operationKey == "" {
+		return nil, transaction.ErrBatchOperationKeyRequired
 	}
+	if tenantID == "" {
+		return nil, fmt.Errorf("%w: tenant_id is required", transaction.ErrBatchValidation)
+	}
+	if len(items) == 0 {
+		return nil, fmt.Errorf("%w: batch must contain at least one item", transaction.ErrBatchValidation)
+	}
+
+	// Keep the pre-existing non-empty-key source derivation stable so retries of
+	// batches posted before this hardening still hit the same unique index row.
+	batchEventID := events.DeriveNotificationID(operationKey, "batch", tenantID)
 	txs := make([]*transaction.Transaction, 0, len(items))
 	outputs := make([]BatchCreateOutput, len(items))
+	validationErrors := make([]string, 0)
 
 	for i, item := range items {
-		date, err := time.Parse("2006-01-02", item.DateStr)
+		outputs[i].Index = i
+		date, err := parseBatchTransactionDate(item.DateStr)
 		if err != nil {
-			outputs[i] = BatchCreateOutput{Index: i, Error: fmt.Sprintf("data inválida: %v", err)}
+			outputs[i].Error = fmt.Sprintf("invalid date: %v", err)
+			validationErrors = append(validationErrors, fmt.Sprintf("item %d: %s", i, outputs[i].Error))
 			continue
 		}
-		tt := transaction.Type(item.Type)
+		tt := transaction.Type(strings.TrimSpace(item.Type))
 		if !transaction.IsValidType(tt) {
-			tt = transaction.TypeReceita
+			outputs[i].Error = fmt.Sprintf("invalid transaction type: %s", item.Type)
+			validationErrors = append(validationErrors, fmt.Sprintf("item %d: %s", i, outputs[i].Error))
+			continue
 		}
 		tx := transaction.New(item.ContractID, tt, item.Description, item.Value, date, tenantID)
 		tx.Category = item.Category
-		if item.PaymentMethod != "" {
-			tx.PaymentMethod = item.PaymentMethod
+		tx.PaymentMethod = item.PaymentMethod
+
+		lineIndex := strconv.Itoa(i)
+		tx.SourceEventID = events.DeriveNotificationID(batchEventID, "batch_line", lineIndex)
+		tx.ID = events.DeriveNotificationID(tx.SourceEventID, "posting")
+		if err := tx.Validate(); err != nil {
+			outputs[i].Error = err.Error()
+			validationErrors = append(validationErrors, fmt.Sprintf("item %d: %s", i, outputs[i].Error))
+			continue
 		}
-		// source_event_id único por linha índice dentro do lote
-		sourceEventID := events.DeriveNotificationID(batchEventID, "batch_line", fmt.Sprintf("%d", i))
-		tx.SourceEventID = sourceEventID
+
 		txs = append(txs, tx)
 		outputs[i] = BatchCreateOutput{
 			Transaction: tx,
@@ -162,15 +197,41 @@ func (s *TransactionService) BatchCreate(ctx context.Context, tenantID string, b
 		}
 	}
 
-	if len(txs) == 0 {
-		return outputs, nil
+	if len(validationErrors) > 0 {
+		return outputs, fmt.Errorf("%w: %s", transaction.ErrBatchValidation, strings.Join(validationErrors, "; "))
 	}
 
 	if err := s.repo.CreateBatch(ctx, txs); err != nil {
 		return nil, fmt.Errorf("batch create: %w", err)
 	}
 
+	// Always read the committed rows back. On a retry the INSERTs are no-ops on
+	// the source_event_id index, so these are the canonical original entities.
+	for i, tx := range txs {
+		canonical, err := s.repo.GetBySourceEventID(ctx, tenantID, tx.SourceEventID)
+		if err != nil {
+			return nil, fmt.Errorf("batch canonical lookup for item %d: %w", i, err)
+		}
+		if canonical == nil {
+			return nil, fmt.Errorf("batch canonical lookup for item %d returned no transaction", i)
+		}
+		outputs[i].Transaction = canonical
+	}
+
 	return outputs, nil
+}
+
+func parseBatchTransactionDate(raw string) (time.Time, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return time.Time{}, fmt.Errorf("date is required")
+	}
+	for _, layout := range []string{"2006-01-02", time.RFC3339Nano, time.RFC3339} {
+		if parsed, err := time.Parse(layout, raw); err == nil {
+			return parsed, nil
+		}
+	}
+	return time.Time{}, fmt.Errorf("expected YYYY-MM-DD or RFC3339")
 }
 
 func (s *TransactionService) GetByID(ctx context.Context, tenantID, id string) (*transaction.Transaction, error) {
@@ -202,16 +263,19 @@ func (s *TransactionService) Update(ctx context.Context, t *transaction.Transact
 	if existing == nil {
 		return fmt.Errorf("transaction not found")
 	}
+	if err := transaction.ValidateStatusTransition(existing.Status, t.Status); err != nil {
+		return err
+	}
 	// Optimistic locking: prevents lost-update when two concurrent
 	// requests update the same transaction.
 	if !t.UpdatedAt.IsZero() && !existing.UpdatedAt.Equal(t.UpdatedAt) {
-		return fmt.Errorf("transaction was modified by another request; please refresh and retry")
+		return fmt.Errorf("%w; please refresh and retry", transaction.ErrConcurrentModification)
 	}
 	prev := audit.Snapshot(existing)
 	t.TenantID = existing.TenantID
 	t.ContractID = existing.ContractID
 	t.CreatedAt = existing.CreatedAt
-	if err := s.repo.Update(ctx, t); err != nil {
+	if err := s.updateIfCurrent(ctx, t, existing.UpdatedAt); err != nil {
 		return err
 	}
 	audit.Record(ctx, audit.Entry{
@@ -238,12 +302,15 @@ func (s *TransactionService) Settle(ctx context.Context, id, tenantID string, pa
 		return nil, fmt.Errorf("transaction not found")
 	}
 	prev := t.Status
+	expectedUpdatedAt := t.UpdatedAt
 	pd := time.Time{}
 	if paymentDate != nil {
 		pd = *paymentDate
 	}
-	t.MarkPaid(pd, method)
-	if err := s.repo.Update(ctx, t); err != nil {
+	if err := t.MarkPaid(pd, method); err != nil {
+		return nil, err
+	}
+	if err := s.updateIfCurrent(ctx, t, expectedUpdatedAt); err != nil {
 		return nil, err
 	}
 	audit.Record(ctx, audit.Entry{
@@ -265,19 +332,19 @@ func (s *TransactionService) Delete(ctx context.Context, id, tenantID string) er
 		return fmt.Errorf("transaction not found")
 	}
 
-	// Soft-delete da transaction.
-	if err := s.repo.Delete(ctx, id, tenantID); err != nil {
-		return err
+	// Event/batch rows are part of an immutable financial trail. Deleting one
+	// would orphan its Charge/Commission/Payout counterpart and also makes a
+	// deterministic retry collide with the soft-deleted primary key. Correct
+	// them through reversal instead. Only unsourced manual drafts may be removed.
+	if strings.TrimSpace(tx.SourceEventID) != "" {
+		return fmt.Errorf("%w: source-linked transactions must be reversed, not deleted", transaction.ErrInvalidStatusTransition)
+	}
+	if status := transaction.CanonicalStatus(tx.Status); status == transaction.StatusPaid || status == transaction.StatusReversed {
+		return fmt.Errorf("%w: settled transactions must be reversed, not deleted", transaction.ErrInvalidStatusTransition)
 	}
 
-	// Cascade-delete: soft-delete das commissions vinculadas ao mesmo
-	// contract_id. Usa deal_id quando contract_id é derivado de um deal.
-	if s.commRepo != nil && tx.ContractID != "" {
-		if cerr := s.commRepo.UpdateStatusByDealID(ctx, tenantID, tx.ContractID, commission.StatusCancelled); cerr != nil {
-			// Best-effort: a transaction foi deletada; falha no
-			// cascade é logada mas não reverte o delete.
-			fmt.Printf("[WARN] cascade-delete commissions failed for transaction %s (contract %s): %v\n", id, tx.ContractID, cerr)
-		}
+	if err := s.repo.Delete(ctx, id, tenantID); err != nil {
+		return err
 	}
 
 	audit.Record(ctx, audit.Entry{
@@ -289,13 +356,23 @@ func (s *TransactionService) Delete(ctx context.Context, id, tenantID string) er
 	return nil
 }
 
-// Reverse cria uma transação de estorno (TypeEstorno) que anula o valor da
-// transação original. A original transita para REVERSED e a de estorno é
-// criada com valor negativo. Só transações PAID que não sejam estorno podem
-// ser revertidas. As duas escritas (update da original + create da reversa)
-// não são atômicas — se a criação do estorno falhar, a original permanece
-// REVERSED e o operador precisa reexecutar.
+// Reverse creates one idempotent reversal transaction for a paid posting. A
+// deterministic source_event_id collapses concurrent/retried reversal calls,
+// while the original remains in the terminal REVERSED state.
 func (s *TransactionService) Reverse(ctx context.Context, id, tenantID, reason string, operatorID string) (*transaction.Transaction, error) {
+	if s.db != nil && database.TxFromCtx(ctx) == nil {
+		var reversed *transaction.Transaction
+		err := s.db.RunInTx(ctx, func(tx *sqlx.Tx) error {
+			var err error
+			reversed, err = s.reverse(database.WithTx(ctx, tx), id, tenantID, reason, operatorID)
+			return err
+		})
+		return reversed, err
+	}
+	return s.reverse(ctx, id, tenantID, reason, operatorID)
+}
+
+func (s *TransactionService) reverse(ctx context.Context, id, tenantID, reason string, operatorID string) (*transaction.Transaction, error) {
 	original, err := s.repo.GetByID(ctx, tenantID, id)
 	if err != nil {
 		return nil, err
@@ -306,31 +383,65 @@ func (s *TransactionService) Reverse(ctx context.Context, id, tenantID, reason s
 	if original.TenantID != tenantID {
 		return nil, fmt.Errorf("transaction not found")
 	}
-	if original.Status != transaction.StatusPaid && original.Status != transaction.StatusPago {
-		return nil, fmt.Errorf("only PAID transactions can be reversed (current: %s)", original.Status)
-	}
 	if original.Type == transaction.TypeEstorno {
-		return nil, fmt.Errorf("cannot reverse an estorno transaction")
+		return nil, fmt.Errorf("%w: cannot reverse an estorno transaction", transaction.ErrInvalidStatusTransition)
 	}
 
-	reversed := original.Reverse(reason, original.ID)
-	if reversed == nil {
-		return nil, fmt.Errorf("failed to create reversal transaction")
+	reversalSourceEventID := events.DeriveNotificationID("transaction.reversal", tenantID, original.ID)
+	existingReversal, err := s.repo.GetBySourceEventID(ctx, tenantID, reversalSourceEventID)
+	if err != nil {
+		return nil, fmt.Errorf("lookup existing reversal: %w", err)
+	}
+	if existingReversal != nil {
+		return existingReversal, nil
+	}
+	if transaction.CanonicalStatus(original.Status) != transaction.StatusPaid {
+		return nil, fmt.Errorf("%w: only PAID transactions can be reversed (current: %s)", transaction.ErrInvalidStatusTransition, original.Status)
 	}
 
-	// Marca a original como REVERSED.
+	reversed, err := original.Reverse(reason, original.ID)
+	if err != nil {
+		return nil, err
+	}
+	reversed.SourceEventID = reversalSourceEventID
+
+	before := audit.Snapshot(original)
 	prevStatus := original.Status
-	original.Status = transaction.StatusReversed
-	original.UpdatedAt = time.Now()
-	if err := s.repo.Update(ctx, original); err != nil {
+	prevUpdatedAt := original.UpdatedAt
+	expectedUpdatedAt := original.UpdatedAt
+	if err := original.MarkReversed(); err != nil {
+		return nil, err
+	}
+	if err := s.updateIfCurrent(ctx, original, expectedUpdatedAt); err != nil {
+		if errors.Is(err, transaction.ErrConcurrentModification) {
+			canonical, getErr := s.repo.GetBySourceEventID(ctx, tenantID, reversalSourceEventID)
+			if getErr != nil {
+				return nil, fmt.Errorf("lookup concurrent reversal: %w", getErr)
+			}
+			if canonical != nil {
+				return canonical, nil
+			}
+		}
 		return nil, fmt.Errorf("failed to mark original as reversed: %w", err)
 	}
 
-	// Cria o estorno (valor negativo).
 	if err := s.Create(ctx, reversed); err != nil {
-		// Rollback: reverte status da original.
-		original.Status = prevStatus
-		_ = s.repo.Update(ctx, original)
+		if errors.Is(err, transaction.ErrTransactionAlreadyExists) {
+			canonical, getErr := s.repo.GetBySourceEventID(ctx, tenantID, reversalSourceEventID)
+			if getErr != nil {
+				return nil, fmt.Errorf("lookup canonical reversal: %w", getErr)
+			}
+			if canonical != nil {
+				return canonical, nil
+			}
+		}
+		// Lightweight fakes/legacy callers may not inject a DB. Preserve their
+		// compensating update; production rolls both writes back atomically.
+		if s.db == nil && database.TxFromCtx(ctx) == nil {
+			original.Status = prevStatus
+			original.UpdatedAt = prevUpdatedAt
+			_ = s.repo.Update(ctx, original)
+		}
 		return nil, fmt.Errorf("failed to create reversal transaction: %w", err)
 	}
 
@@ -338,7 +449,7 @@ func (s *TransactionService) Reverse(ctx context.Context, id, tenantID, reason s
 		Action:     "transaction.reversed",
 		EntityType: "Transaction",
 		EntityID:   original.ID,
-		Before:     audit.Snapshot(original),
+		Before:     before,
 		After:      map[string]any{"status": transaction.StatusReversed, "reversed_by": reversed.ID},
 		Metadata: map[string]any{
 			"reason":      reason,
@@ -389,8 +500,11 @@ func (s *TransactionService) SettleReceivableBySourceEventID(ctx context.Context
 		return nil, nil
 	}
 
-	t.MarkPaid(paymentDate, method)
-	if err := s.repo.Update(ctx, t); err != nil {
+	expectedUpdatedAt := t.UpdatedAt
+	if err := t.MarkPaid(paymentDate, method); err != nil {
+		return nil, fmt.Errorf("tx settle: %w", err)
+	}
+	if err := s.updateIfCurrent(ctx, t, expectedUpdatedAt); err != nil {
 		return nil, fmt.Errorf("tx settle: update %s: %w", t.ID, err)
 	}
 	return t, nil

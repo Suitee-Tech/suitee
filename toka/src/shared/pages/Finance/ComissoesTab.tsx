@@ -341,7 +341,7 @@ export function ComissoesTab() {
                           <Button variant="ghost" size="sm" onClick={() => setSelectedId(c.id)} title="Ver detalhe">
                             <Eye className="w-4 h-4" />
                           </Button>
-                          {(c.status === "PENDING" || c.status === "APPROVED") && (
+                          {!c.payout_order_id && (c.status === "PENDING" || c.status === "APPROVED") && (
                             <DropdownMenu>
                               <DropdownMenuTrigger
                                 type="button"

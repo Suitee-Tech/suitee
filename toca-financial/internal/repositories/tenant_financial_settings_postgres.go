@@ -29,7 +29,7 @@ func (r *tenantFinancialSettingsPostgresRepository) Get(ctx context.Context, ten
 		return nil, errors.New("tenant_id is required")
 	}
 	var metadata []byte
-	err := r.db.QueryRowContext(ctx,
+	err := r.db.QueryRow(ctx,
 		`SELECT metadata FROM financial.tenant_financial_settings
 		 WHERE tenant_id = $1 AND deleted_at IS NULL`,
 		tenantID,
@@ -68,7 +68,7 @@ func (r *tenantFinancialSettingsPostgresRepository) Upsert(ctx context.Context, 
 	if err != nil {
 		return err
 	}
-	_, err = r.db.ExecContext(ctx, `
+	_, err = r.db.Exec(ctx, `
 		INSERT INTO financial.tenant_financial_settings (tenant_id, metadata)
 		VALUES ($1, $2)
 		ON CONFLICT (tenant_id) DO UPDATE

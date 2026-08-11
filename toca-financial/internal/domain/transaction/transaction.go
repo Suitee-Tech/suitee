@@ -80,6 +80,38 @@ func IsValidStatus(s Status) bool {
 	return ValidStatuses[s]
 }
 
+// CanonicalStatus maps legacy Portuguese API values to the canonical
+// lifecycle values persisted by current writers.
+func CanonicalStatus(s Status) Status {
+	switch s {
+	case StatusPendente:
+		return StatusPending
+	case StatusPago:
+		return StatusPaid
+	case StatusEmAtraso:
+		return StatusOverdue
+	case StatusEstornado:
+		return StatusReversed
+	default:
+		return s
+	}
+}
+
+// IsTerminalStatus reports whether a transaction has reached the irreversible
+// REVERSED state. Legacy "Estornado" rows are terminal as well.
+func IsTerminalStatus(s Status) bool {
+	return CanonicalStatus(s) == StatusReversed
+}
+
+// ValidateStatusTransition protects terminal lifecycle states when a generic
+// update changes transaction fields.
+func ValidateStatusTransition(from, to Status) error {
+	if IsTerminalStatus(from) && CanonicalStatus(to) != StatusReversed {
+		return fmt.Errorf("%w: REVERSED is terminal", ErrInvalidStatusTransition)
+	}
+	return nil
+}
+
 type Transaction struct {
 	ID                    string     `json:"id" bson:"_id"`
 	ContractID            string     `json:"contract_id" bson:"contract_id"`
@@ -173,11 +205,12 @@ func (t *Transaction) Validate() error {
 	return nil
 }
 
-// MarkPaid records a manual baixa: the entry transitions to Pago with the
-// payment date and (optionally) the method used. Idempotent if already Pago.
-func (t *Transaction) MarkPaid(paymentDate time.Time, method string) {
-	if t.Status == StatusPaid {
-		return
+// MarkPaid records a manual baixa. Only PENDING and OVERDUE entries can be
+// settled; PAID and REVERSED are not reopened or rewritten by retries.
+func (t *Transaction) MarkPaid(paymentDate time.Time, method string) error {
+	status := CanonicalStatus(t.Status)
+	if status != StatusPending && status != StatusOverdue {
+		return fmt.Errorf("%w: only PENDING or OVERDUE transactions can be settled (current: %s)", ErrInvalidStatusTransition, t.Status)
 	}
 	if paymentDate.IsZero() {
 		paymentDate = time.Now()
@@ -188,11 +221,31 @@ func (t *Transaction) MarkPaid(paymentDate time.Time, method string) {
 		t.PaymentMethod = method
 	}
 	t.UpdatedAt = time.Now()
+	return nil
+}
+
+// MarkReversed moves a paid transaction to the terminal REVERSED state.
+func (t *Transaction) MarkReversed() error {
+	if t.Type == TypeEstorno {
+		return fmt.Errorf("%w: an estorno transaction cannot be reversed", ErrInvalidStatusTransition)
+	}
+	if CanonicalStatus(t.Status) != StatusPaid {
+		return fmt.Errorf("%w: only PAID transactions can be reversed (current: %s)", ErrInvalidStatusTransition, t.Status)
+	}
+	t.Status = StatusReversed
+	t.UpdatedAt = time.Now()
+	return nil
 }
 
 // Reverse creates a new Transaction that negates this one (estorno). The
 // caller must persist the returned transaction via the repository.
-func (t *Transaction) Reverse(reason string, reversedID string) *Transaction {
+func (t *Transaction) Reverse(reason string, reversedID string) (*Transaction, error) {
+	if t.Type == TypeEstorno {
+		return nil, fmt.Errorf("%w: an estorno transaction cannot be reversed", ErrInvalidStatusTransition)
+	}
+	if CanonicalStatus(t.Status) != StatusPaid {
+		return nil, fmt.Errorf("%w: only PAID transactions can be reversed (current: %s)", ErrInvalidStatusTransition, t.Status)
+	}
 	now := time.Now()
 	return &Transaction{
 		ID:          uuid.New().String(),
@@ -201,12 +254,12 @@ func (t *Transaction) Reverse(reason string, reversedID string) *Transaction {
 		Description: "Estorno: " + reason + " (ref: " + reversedID + ")",
 		Value:       -t.Value,
 		Date:        now,
-		Status:      StatusPago,
+		Status:      StatusPaid,
 		Category:    t.Category,
 		TenantID:    t.TenantID,
 		CreatedAt:   now,
 		UpdatedAt:   now,
-	}
+	}, nil
 }
 
 type Repository interface {

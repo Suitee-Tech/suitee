@@ -70,8 +70,14 @@ func (h *BrokerCommissionHandler) Handle(ctx context.Context, in ContractFinanci
 		return fmt.Errorf("broker commission handler requires a TransactionService")
 	}
 	p := in.Payload
-	rules := h.loadRules(ctx, p.TenantID)
-	settings := h.loadSettings(ctx, p.TenantID)
+	rules, err := h.loadRules(ctx, p.TenantID)
+	if err != nil {
+		return err
+	}
+	settings, err := h.loadSettings(ctx, p.TenantID)
+	if err != nil {
+		return err
+	}
 
 	// Audit: CommissionPct == 0 is a data-quality issue. The contract was
 	// signed but no commission percentage was defined — this means zero
@@ -181,29 +187,32 @@ func (h *BrokerCommissionHandler) Handle(ctx context.Context, in ContractFinanci
 }
 
 // loadRules reads the tenant snapshot once so ledger, Commission and payout all
-// receive values produced from the same rules. Errors degrade to package
-// defaults through ResolveCommissionPlan, preserving historical behaviour.
-func (h *BrokerCommissionHandler) loadRules(ctx context.Context, tenantID string) []commission.Rule {
+// receive values produced from the same rules. A lookup failure aborts the
+// financial chain: silently freezing a fallback plan would make preview,
+// ledger and payout disagree after a transient database outage.
+func (h *BrokerCommissionHandler) loadRules(ctx context.Context, tenantID string) ([]commission.Rule, error) {
 	if h.commissionRulesService != nil {
-		if rules, err := h.commissionRulesService.Get(ctx, tenantID); err == nil {
-			return rules
-		} else {
-			log.Printf("[WARN] commission rules lookup failed for tenant %s: %v (falling back to defaults)", tenantID, err)
+		rules, err := h.commissionRulesService.Get(ctx, tenantID)
+		if err != nil {
+			return nil, fmt.Errorf("load commission rules for tenant %s: %w", tenantID, err)
 		}
+		return rules, nil
 	}
-	return nil
+	return nil, nil
 }
 
 // loadSettings reads the tenant financial settings once so the plan hash
-// matches the preview path. Errors degrade to nil — the resolver handles
-// nil TenantSettings by falling back to inline defaults.
-func (h *BrokerCommissionHandler) loadSettings(ctx context.Context, tenantID string) *tenant_financial_settings.Settings {
+// matches the preview path. A configured service must be authoritative;
+// fallback defaults are only valid when the dependency is intentionally nil.
+func (h *BrokerCommissionHandler) loadSettings(ctx context.Context, tenantID string) (*tenant_financial_settings.Settings, error) {
 	if h.tenantSettings != nil {
-		if settings, err := h.tenantSettings.Get(ctx, tenantID); err == nil && settings != nil {
-			return settings
+		settings, err := h.tenantSettings.Get(ctx, tenantID)
+		if err != nil {
+			return nil, fmt.Errorf("load financial settings for tenant %s: %w", tenantID, err)
 		}
+		return settings, nil
 	}
-	return nil
+	return nil, nil
 }
 
 func (h *BrokerCommissionHandler) storePlan(in ContractFinancialsInput, plan ResolvedCommissionPlan) {

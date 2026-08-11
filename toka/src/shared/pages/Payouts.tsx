@@ -8,6 +8,7 @@ import { formatMoneyBR } from '../utils/format';
 import {
   payoutOrderService,
   type PayoutOrder,
+  type PayoutSettlementMethod,
   type PayoutStatus,
 } from '../services/payoutOrder.service';
 
@@ -72,10 +73,11 @@ export default function Payouts() {
     try {
       await payoutOrderService.approve(p.id);
       toast.success('Payout aprovado');
-      refresh();
+      await refresh();
     } catch (err) {
       console.error(err);
       toast.error('Erro ao aprovar payout.');
+      await refresh();
     } finally {
       setBusyId(null);
     }
@@ -92,7 +94,7 @@ export default function Payouts() {
     proofFilename,
     note,
   }: {
-    method: string;
+    method: PayoutSettlementMethod;
     proofUrl: string;
     proofFilename: string;
     note?: string;
@@ -100,16 +102,20 @@ export default function Payouts() {
     if (!selected) return;
     try {
       await payoutOrderService.markPaid(selected.id, {
-        method: method as PayoutOrder['settlement_method'] & string,
+        method,
         proof_url: proofUrl,
         proof_filename: proofFilename,
         note,
       });
       toast.success('Payout marcado como pago');
-      refresh();
+      await refresh();
     } catch (err) {
       console.error(err);
-      toast.error('Não foi possível marcar como pago.');
+      await refresh();
+      // The modal owns the error toast and only closes after this promise
+      // resolves. Re-throwing keeps the proof and note available for a retry
+      // instead of presenting a failed payment as completed in the UI.
+      throw err;
     }
   };
 
@@ -214,7 +220,7 @@ export default function Payouts() {
                       <span className="ml-2">Aprovar</span>
                     </Button>
                   )}
-                  {(p.status === 'PENDING_REVIEW' || p.status === 'APPROVED') && (
+                  {p.status === 'APPROVED' && (
                     <Button
                       size="sm"
                       onClick={() => handleOpenMarkPaid(p)}
@@ -243,4 +249,3 @@ export default function Payouts() {
     </div>
   );
 }
-

@@ -2,10 +2,10 @@ package services
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
-	"github.com/oginoino/toca/pkg/logger"
 	"github.com/oginoino/toca/toca-financial/internal/domain/charge"
 	"github.com/oginoino/toca/toca-financial/internal/domain/sale_billing_plan"
 	"github.com/oginoino/toca/toca-financial/internal/domain/sale_billing_plan_draft"
@@ -43,10 +43,8 @@ func (s *SaleBillingPlanService) WithDraftRepo(r sale_billing_plan_draft.Reposit
 }
 
 // CreateAndGenerateCharges is the one entry point used by the SALE branch
-// of ContractSignedEventHandler. It is idempotent on (tenant, contract):
-// a second call returns the existing plan + 0 created when any charge for
-// the contract already exists, matching the semantics that the rental
-// equivalent already has.
+// of ContractSignedEventHandler. It is idempotent on (tenant, contract) and
+// converges any missing deterministic charge when replaying an existing plan.
 //
 // Charge calendar (cash legs only — dação/troca don't emit charges):
 //   - DownPayment > 0   → "Sinal / Entrada" charge on FirstDueDate.
@@ -72,26 +70,58 @@ func (s *SaleBillingPlanService) CreateAndGenerateCharges(
 		return nil, 0, err
 	}
 	if existing != nil {
-		return existing, 0, nil
+		created, err := s.ensureCharges(ctx, existing)
+		return existing, created, err
 	}
 
 	plan, err := sale_billing_plan.New(tenantID, contractID, dealID, buyerPartyID, ownerID, propertyID, mode, totalCents, downPaymentCents, installmentAmountCents, installmentCount, firstDueDate, recurrenceIntervalDays, composite)
 	if err != nil {
 		return nil, 0, err
 	}
-	if err := s.repo.Create(ctx, plan); err != nil {
+	canonical, err := s.repo.Create(ctx, plan)
+	if err != nil {
+		return nil, 0, err
+	}
+	if err := validateCanonicalSaleBillingPlan(canonical, tenantID, contractID); err != nil {
 		return nil, 0, err
 	}
 
+	created, err := s.ensureCharges(ctx, canonical)
+	if err != nil {
+		return nil, 0, err
+	}
+	return canonical, created, nil
+}
+
+func validateCanonicalSaleBillingPlan(plan *sale_billing_plan.SaleBillingPlan, tenantID, contractID string) error {
+	if plan == nil {
+		return errors.New("sale billing plan repository returned no canonical plan")
+	}
+	if plan.TenantID != tenantID || plan.ContractID != contractID {
+		return fmt.Errorf("canonical sale billing plan scope mismatch: tenant=%q contract=%q", plan.TenantID, plan.ContractID)
+	}
+	return nil
+}
+
+// ensureCharges converges every deterministic cash leg. It is safe on broker
+// retries and repairs a legacy partial materialization instead of returning
+// early merely because the plan row exists.
+func (s *SaleBillingPlanService) ensureCharges(ctx context.Context, plan *sale_billing_plan.SaleBillingPlan) (int, error) {
+	if s.chargeService == nil {
+		return 0, errors.New("charge service not configured")
+	}
 	charges := s.buildCharges(plan)
 	created := 0
 	for _, ch := range charges {
-		if _, err := s.chargeService.CreateWithSourceEventID(ctx, ch.SourceEventID, ch.ContractID, dealID, buyerPartyID, ch.TenantPartyID, ch.OwnerID, ch.PropertyID, ch.TenantID, ch.Type, ch.Description, ch.ReferenceMonth, ch.Amount.Float(), ch.DueDate); err != nil {
-			return nil, 0, fmt.Errorf("failed to create sale charge %s: %w", ch.SourceEventID, err)
+		_, wasCreated, err := s.chargeService.EnsureWithSourceEventID(ctx, ch.SourceEventID, ch.ContractID, plan.DealID, plan.BuyerPartyID, ch.TenantPartyID, ch.OwnerID, ch.PropertyID, ch.TenantID, ch.Type, ch.Description, ch.ReferenceMonth, ch.Amount.Float(), ch.DueDate)
+		if err != nil {
+			return 0, fmt.Errorf("failed to create sale charge %s: %w", ch.SourceEventID, err)
 		}
-		created++
+		if wasCreated {
+			created++
+		}
 	}
-	return plan, created, nil
+	return created, nil
 }
 
 func (s *SaleBillingPlanService) GetByContractID(ctx context.Context, tenantID, contractID string) (*sale_billing_plan.SaleBillingPlan, error) {
@@ -123,20 +153,40 @@ func (s *SaleBillingPlanService) GetActiveDraft(ctx context.Context, tenantID, d
 	return s.draftRepo.GetActiveByDeal(ctx, tenantID, dealID)
 }
 
-// CreateFromDraft é chamado pelo NewContractSignedEventHandler na
-// branch SALE: lê o draft ativo do deal, materializa o SaleBillingPlan
-// real via CreateAndGenerateCharges, e marca o draft como consumed.
+// CreateFromDraft is called by the contract.signed SALE branch: it validates
+// the active draft against the frozen contract total, materializes the plan
+// plus manual receivable charges, then marks the draft consumed.
 //
-// Retorna (nil, 0, nil) — sem erro — quando não há draft. Isso é o
-// sinal para o handler cair no fallback SINGLE atual com warning
-// visual no log (FE escuta esse log para mostrar aviso "Sem plano
-// configurado, gerada cobrança à vista").
+// Returns (nil, 0, nil) when no draft exists; no fabricated SINGLE fallback
+// is created because it would disagree with the operator preview.
 //
 // Idempotente: re-delivery do contract.signed após o draft consumido
 // não recria charges — o early return de CreateAndGenerateCharges
 // (existing plan != nil) cuida disso; o MarkConsumed é no-op em draft
 // já consumido.
-func (s *SaleBillingPlanService) CreateFromDraft(ctx context.Context, tenantID, contractID, dealID, buyerPartyID, ownerID, propertyID string) (*sale_billing_plan.SaleBillingPlan, int, error) {
+func (s *SaleBillingPlanService) CreateFromDraft(ctx context.Context, tenantID, contractID, dealID, buyerPartyID, ownerID, propertyID string, expectedTotalCents int64) (*sale_billing_plan.SaleBillingPlan, int, error) {
+	if expectedTotalCents <= 0 {
+		return nil, 0, errors.New("frozen contract total must be greater than zero")
+	}
+	existing, err := s.repo.GetByContractID(ctx, tenantID, contractID)
+	if err != nil {
+		return nil, 0, err
+	}
+	if existing != nil {
+		if existing.TotalAmountCents != expectedTotalCents {
+			return nil, 0, fmt.Errorf("billing plan total %d does not match frozen contract total %d cents", existing.TotalAmountCents, expectedTotalCents)
+		}
+		created, err := s.ensureCharges(ctx, existing)
+		if err != nil {
+			return nil, 0, err
+		}
+		if s.draftRepo != nil {
+			if err := s.draftRepo.MarkConsumed(ctx, tenantID, dealID); err != nil {
+				return nil, 0, fmt.Errorf("mark existing sale draft consumed: %w", err)
+			}
+		}
+		return existing, created, nil
+	}
 	if s.draftRepo == nil {
 		return nil, 0, nil
 	}
@@ -146,6 +196,9 @@ func (s *SaleBillingPlanService) CreateFromDraft(ctx context.Context, tenantID, 
 	}
 	if draft == nil {
 		return nil, 0, nil
+	}
+	if draft.TotalAmountCents != expectedTotalCents {
+		return nil, 0, fmt.Errorf("draft total %d does not match frozen contract total %d cents", draft.TotalAmountCents, expectedTotalCents)
 	}
 	plan, created, err := s.CreateAndGenerateCharges(
 		ctx, tenantID, contractID, dealID, buyerPartyID, ownerID, propertyID,
@@ -161,12 +214,12 @@ func (s *SaleBillingPlanService) CreateFromDraft(ctx context.Context, tenantID, 
 	if err != nil {
 		return nil, 0, fmt.Errorf("draft materialization failed: %w", err)
 	}
-	// Best-effort: falha em marcar consumed não inválida a
-	// materialização. A próxima re-delivery do contract.signed vai
-	// re-ler o draft e cair no early-return de
-	// CreateAndGenerateCharges (plan já existe → 0 created).
-	if consumeErr := s.draftRepo.MarkConsumed(ctx, tenantID, dealID); consumeErr != nil {
-		logger.FromContext(ctx).Warn("draft mark-consumed failed", "error", consumeErr, "deal_id", dealID)
+	// The signed-contract pipeline runs this method in one SQL transaction.
+	// Consuming the draft is part of that atomic materialization: if it fails,
+	// plan and charges must roll back as well instead of leaving an active draft
+	// that no longer represents what was persisted.
+	if err := s.draftRepo.MarkConsumed(ctx, tenantID, dealID); err != nil {
+		return nil, 0, fmt.Errorf("mark sale draft consumed: %w", err)
 	}
 	return plan, created, nil
 }
@@ -176,7 +229,7 @@ func (s *SaleBillingPlanService) CreateFromDraft(ctx context.Context, tenantID, 
 // registrado como base de controle, mas nada é cobrado do comprador
 // (modelo manual, sem gateway). Sem draft ativo, retorna (nil, nil) sem
 // erro (nenhum fallback de cobrança à vista). Idempotente por contrato.
-func (s *SaleBillingPlanService) CreatePlanFromDraftOnly(ctx context.Context, tenantID, contractID, dealID, buyerPartyID, ownerID, propertyID string) (*sale_billing_plan.SaleBillingPlan, error) {
+func (s *SaleBillingPlanService) CreatePlanFromDraftOnly(ctx context.Context, tenantID, contractID, dealID, buyerPartyID, ownerID, propertyID string, expectedTotalCents int64) (*sale_billing_plan.SaleBillingPlan, error) {
 	if s.draftRepo == nil {
 		return nil, nil
 	}
@@ -187,13 +240,19 @@ func (s *SaleBillingPlanService) CreatePlanFromDraftOnly(ctx context.Context, te
 	if draft == nil {
 		return nil, nil
 	}
+	if expectedTotalCents <= 0 {
+		return nil, errors.New("frozen contract total must be greater than zero")
+	}
+	if draft.TotalAmountCents != expectedTotalCents {
+		return nil, fmt.Errorf("draft total %d does not match frozen contract total %d cents", draft.TotalAmountCents, expectedTotalCents)
+	}
 	existing, err := s.repo.GetByContractID(ctx, tenantID, contractID)
 	if err != nil {
 		return nil, err
 	}
 	if existing != nil {
-		if consumeErr := s.draftRepo.MarkConsumed(ctx, tenantID, dealID); consumeErr != nil {
-			logger.FromContext(ctx).Warn("draft mark-consumed failed", "error", consumeErr, "deal_id", dealID)
+		if err := s.draftRepo.MarkConsumed(ctx, tenantID, dealID); err != nil {
+			return nil, fmt.Errorf("mark existing sale draft consumed: %w", err)
 		}
 		return existing, nil
 	}
@@ -201,13 +260,17 @@ func (s *SaleBillingPlanService) CreatePlanFromDraftOnly(ctx context.Context, te
 	if err != nil {
 		return nil, err
 	}
-	if err := s.repo.Create(ctx, plan); err != nil {
+	canonical, err := s.repo.Create(ctx, plan)
+	if err != nil {
 		return nil, err
 	}
-	if consumeErr := s.draftRepo.MarkConsumed(ctx, tenantID, dealID); consumeErr != nil {
-		logger.FromContext(ctx).Warn("draft mark-consumed failed", "error", consumeErr, "deal_id", dealID)
+	if err := validateCanonicalSaleBillingPlan(canonical, tenantID, contractID); err != nil {
+		return nil, err
 	}
-	return plan, nil
+	if err := s.draftRepo.MarkConsumed(ctx, tenantID, dealID); err != nil {
+		return nil, fmt.Errorf("mark sale draft consumed: %w", err)
+	}
+	return canonical, nil
 }
 
 // BuildChargesPreview produces, in memory, the exact list of charges

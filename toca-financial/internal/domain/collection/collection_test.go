@@ -77,3 +77,22 @@ func TestGuaranteeActivationStatus_IsTerminal(t *testing.T) {
 		t.Error("REQUESTED.IsTerminal() = true, want false")
 	}
 }
+
+func TestCollectionStatusLifecycleIsForwardOnly(t *testing.T) {
+	c := New("contract-1", "debtor-1", "Debtor", "tenant-1", 100, 10, []string{"charge-1"})
+	if !c.CanTransitionTo(StatusNegotiated) || !c.CanTransitionTo(StatusResolved) {
+		t.Fatal("ACTIVE should allow negotiation and resolution")
+	}
+	c.Status = StatusResolved
+	for _, next := range []Status{StatusActive, StatusNegotiated, StatusGuaranteeActivated, StatusJudicial} {
+		if c.CanTransitionTo(next) {
+			t.Fatalf("RESOLVED unexpectedly transitions to %s", next)
+		}
+	}
+	if !c.CanTransitionTo(StatusResolved) {
+		t.Fatal("same-state RESOLVED retry should be idempotent")
+	}
+	if c.CanTransitionTo(Status("ARBITRARY")) {
+		t.Fatal("arbitrary collection status accepted")
+	}
+}

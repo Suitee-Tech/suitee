@@ -99,11 +99,25 @@ func (c *RedisChecker) Check(ctx context.Context) error {
 }
 
 type RabbitMQChecker struct {
-	channel *amqp.Channel
+	currentChannel func() *amqp.Channel
 }
 
+// NewRabbitMQChecker keeps compatibility for callers that own a stable
+// channel. RabbitMQEventBus users should prefer NewDynamicRabbitMQChecker so a
+// successful reconnect is reflected immediately in readiness.
 func NewRabbitMQChecker(channel *amqp.Channel) *RabbitMQChecker {
-	return &RabbitMQChecker{channel: channel}
+	return &RabbitMQChecker{currentChannel: func() *amqp.Channel { return channel }}
+}
+
+type RabbitMQChannelProvider interface {
+	Channel() *amqp.Channel
+}
+
+func NewDynamicRabbitMQChecker(provider RabbitMQChannelProvider) *RabbitMQChecker {
+	if provider == nil {
+		return &RabbitMQChecker{}
+	}
+	return &RabbitMQChecker{currentChannel: provider.Channel}
 }
 
 func (c *RabbitMQChecker) Name() string {
@@ -112,10 +126,14 @@ func (c *RabbitMQChecker) Name() string {
 
 func (c *RabbitMQChecker) Check(ctx context.Context) error {
 	_ = ctx
-	if c.channel == nil {
+	if c.currentChannel == nil {
+		return errors.New("missing channel provider")
+	}
+	channel := c.currentChannel()
+	if channel == nil {
 		return errors.New("missing channel")
 	}
-	if c.channel.IsClosed() {
+	if channel.IsClosed() {
 		return errors.New("channel closed")
 	}
 	return nil

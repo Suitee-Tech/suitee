@@ -158,6 +158,12 @@ func TestPayoutOrchestrationContractSignedRetryKeepsIdentityWhenPlanChanges(t *t
 		existing:            existing,
 	}
 	payoutService := service.NewPayoutOrchestrationService(payoutRepo, nil, nil)
+	comm := commission.NewWithRole(dealID, brokerID, contractID, "captador", 35, 52.5, tenantID)
+	commissionRepo := &payoutLinkCommissionRepo{
+		mockCommissionRepo: &mockCommissionRepo{},
+		commissions:        []*commission.Commission{comm},
+	}
+	payoutService.SetCommissionService(service.NewCommissionService(commissionRepo))
 	in := service.ContractFinancialsInput{
 		EventID: eventID,
 		Payload: &contracts.ContractSignedEventPayload{
@@ -181,6 +187,50 @@ func TestPayoutOrchestrationContractSignedRetryKeepsIdentityWhenPlanChanges(t *t
 	assert.Equal(t, int64(5250), payoutRepo.attempted.AmountCents)
 	assert.Equal(t, sourceEventID, payoutRepo.attempted.SourceEventID)
 	assert.Equal(t, sourceEventID, payoutRepo.lookupSourceID)
+}
+
+func TestPayoutOrchestrationDoesNotCreateOrphanBrokerPayout(t *testing.T) {
+	tests := []struct {
+		name              string
+		commissionService *service.CommissionService
+		wantError         string
+	}{
+		{name: "missing commission service", wantError: "commission service is required"},
+		{
+			name: "no matching commission",
+			commissionService: service.NewCommissionService(&payoutLinkCommissionRepo{
+				mockCommissionRepo: &mockCommissionRepo{},
+				commissions: []*commission.Commission{
+					commission.NewWithRole("deal-orphan", "different-broker", "contract-orphan", "captador", 100, 100, "tenant-orphan"),
+				},
+			}),
+			wantError: "commission not found for broker payout",
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			payoutRepo := &retryPayoutOrderRepo{noopPayoutOrderRepo: &noopPayoutOrderRepo{}}
+			payoutService := service.NewPayoutOrchestrationService(payoutRepo, nil, nil)
+			payoutService.SetCommissionService(tc.commissionService)
+			in := service.ContractFinancialsInput{
+				EventID: "event-orphan",
+				Payload: &contracts.ContractSignedEventPayload{
+					TenantID: "tenant-orphan", ContractID: "contract-orphan", DealID: "deal-orphan", Type: "SALE", Value: 1000,
+				},
+				CommissionPlan: &service.ResolvedCommissionPlan{
+					CommissionPct: 10, TotalAmount: 100,
+					Shares: []service.ResolvedCommissionShare{{
+						BrokerID: "broker-orphan", Role: "captador", Percentage: 100, Amount: 100,
+					}},
+				},
+			}
+
+			err := payoutService.OnContractSigned(context.Background(), in)
+
+			require.ErrorContains(t, err, tc.wantError)
+			assert.Nil(t, payoutRepo.attempted, "broker payout must not be persisted without its Commission link")
+		})
+	}
 }
 
 func TestContractSignedEventHandlerPropagatesPayoutProvisioningFailure(t *testing.T) {
@@ -219,9 +269,7 @@ func TestContractSignedEventHandlerPropagatesPayoutProvisioningFailure(t *testin
 	}}
 
 	err := handler(context.Background(), event)
-	// FIN-COM-08: payout provisioning is best-effort inside the chain.
-	// The contract.signed handler does NOT fail on payout errors — the
-	// source_event_id idempotency ensures safe retry. The failure is
-	// surfaced via audit (contract.financials.best_effort_failed).
-	require.NoError(t, err)
+	// A missing monetary obligation must keep the broker delivery retryable.
+	// Idempotent source ids make already-written earlier legs safe to replay.
+	require.ErrorIs(t, err, persistErr)
 }

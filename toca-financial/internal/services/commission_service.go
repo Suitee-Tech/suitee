@@ -3,10 +3,12 @@ package services
 import (
 	"context"
 	"errors"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/oginoino/toca/pkg/audit"
+	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/toca-financial/internal/domain/commission"
 )
 
@@ -25,6 +27,27 @@ type CommissionRepository interface {
 
 type CommissionService struct {
 	repo CommissionRepository
+}
+
+// commissionPayoutNetUpdater keeps compatibility with lightweight/legacy
+// repositories used outside production. The Postgres repository implements
+// commissionDeductionAtomicRepository below so its read/mutate/write cycle is
+// serialized as well as transactionally synchronized with the payout.
+type commissionPayoutNetUpdater interface {
+	UpdateWithLinkedPayoutNet(ctx context.Context, c *commission.Commission) error
+}
+
+// commissionDeductionAtomicRepository serializes the full read/mutate/write
+// cycle under a database row lock. It prevents concurrent distinct deductions
+// (or add/remove pairs) from overwriting one another and keeps a linked payout
+// net amount in the same transaction.
+type commissionDeductionAtomicRepository interface {
+	AddDeductionAtomic(ctx context.Context, tenantID, commissionID string, d commission.Deduction) (updated *commission.Commission, previousNet float64, changed bool, err error)
+	RemoveDeductionAtomic(ctx context.Context, tenantID, commissionID, deductionID string) (updated *commission.Commission, previousNet float64, changed bool, err error)
+}
+
+type commissionTransitionRepository interface {
+	UpdateIfStatus(ctx context.Context, c *commission.Commission, expected commission.Status, expectedUpdatedAt time.Time) error
 }
 
 func NewCommissionService(repo CommissionRepository) *CommissionService {
@@ -75,9 +98,9 @@ func (s *CommissionService) CreateFromRequest(ctx context.Context, sourceEventID
 		EntityType: "Commission",
 		EntityID:   c.ID,
 		After: map[string]any{
-			"deal_id":        dealID,
-			"broker_id":      brokerID,
-			"amount":         amount,
+			"deal_id":         dealID,
+			"broker_id":       brokerID,
+			"amount":          amount,
 			"source_event_id": c.SourceEventID,
 		},
 	})
@@ -132,15 +155,15 @@ func (s *CommissionService) CreateWithRoleFromEvent(ctx context.Context, sourceE
 		EntityType: "Commission",
 		EntityID:   c.ID,
 		After: map[string]any{
-			"deal_id":        dealID,
-			"broker_id":      brokerID,
-			"contract_id":    contractID,
-			"role":           role,
-			"percentage":     percentage,
-			"amount":         amount,
-			"owner_id":       ownerID,
-			"customer_id":    customerID,
-			"property_id":    propertyID,
+			"deal_id":         dealID,
+			"broker_id":       brokerID,
+			"contract_id":     contractID,
+			"role":            role,
+			"percentage":      percentage,
+			"amount":          amount,
+			"owner_id":        ownerID,
+			"customer_id":     customerID,
+			"property_id":     propertyID,
 			"source_event_id": c.SourceEventID,
 		},
 	})
@@ -163,19 +186,49 @@ func (s *CommissionService) ListByBroker(ctx context.Context, tenantID, brokerID
 	return s.repo.ListByBrokerID(ctx, tenantID, brokerID, limit, offset)
 }
 
-// Approve transita PENDING → APPROVED via método de domínio. Usa Update
-// porque o domain method ajusta UpdatedAt e o caller (UI) lê o objeto
-// atualizado depois.
-func (s *CommissionService) Approve(ctx context.Context, tenantID, id string) (*commission.Commission, error) {
+func (s *CommissionService) lifecycleCommission(ctx context.Context, tenantID, id, payoutOrderID string) (*commission.Commission, error) {
 	c, err := s.repo.GetByID(ctx, tenantID, id)
 	if err != nil {
 		return nil, err
 	}
+	if c == nil {
+		return nil, errors.New("commission not found")
+	}
+	if payoutOrderID == "" {
+		if c.PayoutOrderID != "" {
+			return nil, commission.ErrLinkedPayoutLifecycleManaged
+		}
+		return c, nil
+	}
+	if c.PayoutOrderID != payoutOrderID {
+		return nil, commission.ErrLinkedPayoutMismatch
+	}
+	return c, nil
+}
+
+func (s *CommissionService) persistLifecycleTransition(ctx context.Context, c *commission.Commission, expected commission.Status, expectedUpdatedAt time.Time) error {
+	if repo, ok := s.repo.(commissionTransitionRepository); ok {
+		return repo.UpdateIfStatus(ctx, c, expected, expectedUpdatedAt)
+	}
+	// Compatibility for lightweight test/adapter repositories. The production
+	// Postgres repository always implements the physical-revision CAS above.
+	return s.repo.Update(ctx, c)
+}
+
+func (s *CommissionService) approve(ctx context.Context, tenantID, id, payoutOrderID string) (*commission.Commission, error) {
+	c, err := s.lifecycleCommission(ctx, tenantID, id, payoutOrderID)
+	if err != nil {
+		return nil, err
+	}
 	prev := c.Status
+	expectedUpdatedAt := c.UpdatedAt
 	if err := c.Approve(); err != nil {
 		return nil, err
 	}
-	if err := s.repo.Update(ctx, c); err != nil {
+	if c.Status == prev {
+		return c, nil
+	}
+	if err := s.persistLifecycleTransition(ctx, c, prev, expectedUpdatedAt); err != nil {
 		return nil, err
 	}
 	audit.Record(ctx, audit.Entry{
@@ -188,19 +241,33 @@ func (s *CommissionService) Approve(ctx context.Context, tenantID, id string) (*
 	return c, nil
 }
 
+// Approve is only available for standalone commissions. Once linked, the
+// payout order is the aggregate root for both lifecycles.
+func (s *CommissionService) Approve(ctx context.Context, tenantID, id string) (*commission.Commission, error) {
+	return s.approve(ctx, tenantID, id, "")
+}
+
+func (s *CommissionService) ApproveFromPayout(ctx context.Context, tenantID, id, payoutOrderID string) (*commission.Commission, error) {
+	return s.approve(ctx, tenantID, id, payoutOrderID)
+}
+
 // MarkPaidWithProof aceita um proof_url (vindo do upload em /proofs) +
 // nota opcional. Quando o caller é o webhook (sem proof), passa "" — o
 // guard payout_proof_required fica na borda HTTP.
-func (s *CommissionService) MarkPaidWithProof(ctx context.Context, tenantID, id, proofURL, note string) (*commission.Commission, error) {
-	c, err := s.repo.GetByID(ctx, tenantID, id)
+func (s *CommissionService) markPaidWithProof(ctx context.Context, tenantID, id, payoutOrderID, proofURL, note string) (*commission.Commission, error) {
+	c, err := s.lifecycleCommission(ctx, tenantID, id, payoutOrderID)
 	if err != nil {
 		return nil, err
 	}
 	prev := c.Status
+	expectedUpdatedAt := c.UpdatedAt
 	if err := c.MarkPaid(proofURL, note); err != nil {
 		return nil, err
 	}
-	if err := s.repo.Update(ctx, c); err != nil {
+	if c.Status == prev {
+		return c, nil
+	}
+	if err := s.persistLifecycleTransition(ctx, c, prev, expectedUpdatedAt); err != nil {
 		return nil, err
 	}
 	audit.Record(ctx, audit.Entry{
@@ -217,23 +284,36 @@ func (s *CommissionService) MarkPaidWithProof(ctx context.Context, tenantID, id,
 	return c, nil
 }
 
+func (s *CommissionService) MarkPaidWithProof(ctx context.Context, tenantID, id, proofURL, note string) (*commission.Commission, error) {
+	return s.markPaidWithProof(ctx, tenantID, id, "", proofURL, note)
+}
+
+func (s *CommissionService) MarkPaidFromPayout(ctx context.Context, tenantID, id, payoutOrderID, proofURL, note string) (*commission.Commission, error) {
+	return s.markPaidWithProof(ctx, tenantID, id, payoutOrderID, proofURL, note)
+}
+
 // Pay é compat com handlers antigos que chamam Pay sem proof. Continua
 // usando UpdateStatus para preservar a semântica simples (não calcula
 // PaidAt). Novos fluxos devem chamar MarkPaidWithProof.
 func (s *CommissionService) Pay(ctx context.Context, tenantID, id string) error {
-	return s.repo.UpdateStatus(ctx, tenantID, id, commission.StatusPaid)
+	_, err := s.MarkPaidWithProof(ctx, tenantID, id, "", "")
+	return err
 }
 
-func (s *CommissionService) Cancel(ctx context.Context, tenantID, id, reason string) (*commission.Commission, error) {
-	c, err := s.repo.GetByID(ctx, tenantID, id)
+func (s *CommissionService) cancel(ctx context.Context, tenantID, id, payoutOrderID, reason string) (*commission.Commission, error) {
+	c, err := s.lifecycleCommission(ctx, tenantID, id, payoutOrderID)
 	if err != nil {
 		return nil, err
 	}
 	prev := c.Status
+	expectedUpdatedAt := c.UpdatedAt
 	if err := c.Cancel(reason); err != nil {
 		return nil, err
 	}
-	if err := s.repo.Update(ctx, c); err != nil {
+	if c.Status == prev {
+		return c, nil
+	}
+	if err := s.persistLifecycleTransition(ctx, c, prev, expectedUpdatedAt); err != nil {
 		return nil, err
 	}
 	audit.Record(ctx, audit.Entry{
@@ -246,17 +326,29 @@ func (s *CommissionService) Cancel(ctx context.Context, tenantID, id, reason str
 	return c, nil
 }
 
+func (s *CommissionService) Cancel(ctx context.Context, tenantID, id, reason string) (*commission.Commission, error) {
+	return s.cancel(ctx, tenantID, id, "", reason)
+}
+
+func (s *CommissionService) CancelFromPayout(ctx context.Context, tenantID, id, payoutOrderID, reason string) (*commission.Commission, error) {
+	return s.cancel(ctx, tenantID, id, payoutOrderID, reason)
+}
+
 // Reverse transita PAID/APPROVED → REVERSED para estorno contábil.
 func (s *CommissionService) Reverse(ctx context.Context, tenantID, id, reason string) (*commission.Commission, error) {
-	c, err := s.repo.GetByID(ctx, tenantID, id)
+	c, err := s.lifecycleCommission(ctx, tenantID, id, "")
 	if err != nil {
 		return nil, err
 	}
 	prev := c.Status
+	expectedUpdatedAt := c.UpdatedAt
 	if err := c.Reverse(reason); err != nil {
 		return nil, err
 	}
-	if err := s.repo.Update(ctx, c); err != nil {
+	if c.Status == prev {
+		return c, nil
+	}
+	if err := s.persistLifecycleTransition(ctx, c, prev, expectedUpdatedAt); err != nil {
 		return nil, err
 	}
 	audit.Record(ctx, audit.Entry{
@@ -269,17 +361,96 @@ func (s *CommissionService) Reverse(ctx context.Context, tenantID, id, reason st
 	return c, nil
 }
 
-// AddDeduction acrescenta uma dedução e recalcula NetAmount.
+func normalizeDeductionIdentity(tenantID, commissionID string, d commission.Deduction) commission.Deduction {
+	d.ID = strings.TrimSpace(d.ID)
+	d.Description = strings.TrimSpace(d.Description)
+	if d.ID == "" {
+		d.ID = events.DeriveNotificationID(
+			"commission_deduction",
+			tenantID,
+			commissionID,
+			string(d.Kind),
+			d.Description,
+			strconv.FormatFloat(d.Amount, 'f', -1, 64),
+		)
+	}
+	return d
+}
+
+func sameDeductionData(left, right commission.Deduction) bool {
+	return left.Kind == right.Kind && left.Description == right.Description && left.Amount == right.Amount
+}
+
+func (s *CommissionService) persistDeductionChange(ctx context.Context, c *commission.Commission) error {
+	if c.PayoutOrderID == "" {
+		return s.repo.Update(ctx, c)
+	}
+	updater, ok := s.repo.(commissionPayoutNetUpdater)
+	if !ok {
+		return commission.ErrLinkedPayoutSyncUnsupported
+	}
+	return updater.UpdateWithLinkedPayoutNet(ctx, c)
+}
+
+// AddDeduction appends a deduction exactly once and recalculates NetAmount.
+// The stable deduction ID collapses HTTP retries. When the Commission is
+// already linked, persistence also updates the pending payout to NetAmount in
+// the same database transaction.
 func (s *CommissionService) AddDeduction(ctx context.Context, tenantID, id string, d commission.Deduction) (*commission.Commission, error) {
+	d = normalizeDeductionIdentity(tenantID, id, d)
+	if repo, ok := s.repo.(commissionDeductionAtomicRepository); ok {
+		c, prevNet, changed, err := repo.AddDeductionAtomic(ctx, tenantID, id, d)
+		if err != nil {
+			return nil, err
+		}
+		if changed {
+			audit.Record(ctx, audit.Entry{
+				Action:     "add_deduction",
+				EntityType: "Commission",
+				EntityID:   c.ID,
+				Before:     map[string]any{"net_amount": prevNet},
+				After: map[string]any{
+					"deduction_id": d.ID,
+					"net_amount":   c.NetAmount,
+					"kind":         d.Kind,
+					"amount":       d.Amount,
+					"description":  d.Description,
+				},
+			})
+		}
+		return c, nil
+	}
+
 	c, err := s.repo.GetByID(ctx, tenantID, id)
 	if err != nil {
 		return nil, err
+	}
+	if c == nil {
+		return nil, errors.New("commission not found")
+	}
+	if existing, ok := c.DeductionByID(d.ID); ok {
+		if !sameDeductionData(existing, d) {
+			return nil, commission.ErrDeductionConflict
+		}
+		return c, nil
+	}
+	// One-time compatibility bridge for rows created before deductions carried
+	// IDs. Attach the deterministic ID instead of duplicating an identical line.
+	for i, existing := range c.Deductions {
+		if existing.ID == "" && sameDeductionData(existing, d) {
+			c.Deductions[i].ID = d.ID
+			c.UpdatedAt = time.Now()
+			if err := s.persistDeductionChange(ctx, c); err != nil {
+				return nil, err
+			}
+			return c, nil
+		}
 	}
 	prevNet := c.NetAmount
 	if err := c.AddDeduction(d); err != nil {
 		return nil, err
 	}
-	if err := s.repo.Update(ctx, c); err != nil {
+	if err := s.persistDeductionChange(ctx, c); err != nil {
 		return nil, err
 	}
 	audit.Record(ctx, audit.Entry{
@@ -288,25 +459,54 @@ func (s *CommissionService) AddDeduction(ctx context.Context, tenantID, id strin
 		EntityID:   c.ID,
 		Before:     map[string]any{"net_amount": prevNet},
 		After: map[string]any{
-			"net_amount":  c.NetAmount,
-			"kind":        d.Kind,
-			"amount":      d.Amount,
-			"description": d.Description,
+			"deduction_id": d.ID,
+			"net_amount":   c.NetAmount,
+			"kind":         d.Kind,
+			"amount":       d.Amount,
+			"description":  d.Description,
 		},
 	})
 	return c, nil
 }
 
-func (s *CommissionService) RemoveDeduction(ctx context.Context, tenantID, id string, idx int) (*commission.Commission, error) {
+func (s *CommissionService) RemoveDeduction(ctx context.Context, tenantID, id, deductionID string) (*commission.Commission, error) {
+	deductionID = strings.TrimSpace(deductionID)
+	if deductionID == "" {
+		return nil, commission.ErrDeductionIDRequired
+	}
+	if repo, ok := s.repo.(commissionDeductionAtomicRepository); ok {
+		c, prevNet, changed, err := repo.RemoveDeductionAtomic(ctx, tenantID, id, deductionID)
+		if err != nil {
+			return nil, err
+		}
+		if changed {
+			audit.Record(ctx, audit.Entry{
+				Action:     "remove_deduction",
+				EntityType: "Commission",
+				EntityID:   c.ID,
+				Before:     map[string]any{"net_amount": prevNet},
+				After:      map[string]any{"net_amount": c.NetAmount, "deduction_id": deductionID},
+			})
+		}
+		return c, nil
+	}
+
 	c, err := s.repo.GetByID(ctx, tenantID, id)
 	if err != nil {
 		return nil, err
 	}
+	if c == nil {
+		return nil, errors.New("commission not found")
+	}
 	prevNet := c.NetAmount
-	if err := c.RemoveDeduction(idx); err != nil {
+	changed, err := c.RemoveDeductionByID(deductionID)
+	if err != nil {
 		return nil, err
 	}
-	if err := s.repo.Update(ctx, c); err != nil {
+	if !changed {
+		return c, nil
+	}
+	if err := s.persistDeductionChange(ctx, c); err != nil {
 		return nil, err
 	}
 	audit.Record(ctx, audit.Entry{
@@ -314,7 +514,7 @@ func (s *CommissionService) RemoveDeduction(ctx context.Context, tenantID, id st
 		EntityType: "Commission",
 		EntityID:   c.ID,
 		Before:     map[string]any{"net_amount": prevNet},
-		After:      map[string]any{"net_amount": c.NetAmount, "removed_index": idx},
+		After:      map[string]any{"net_amount": c.NetAmount, "deduction_id": deductionID},
 	})
 	return c, nil
 }
@@ -330,12 +530,20 @@ func (s *CommissionService) LinkPayoutOrder(ctx context.Context, tenantID, id, p
 	if err != nil {
 		return nil, err
 	}
+	if c == nil {
+		return nil, errors.New("commission not found")
+	}
 	if c.PayoutOrderID == payoutOrderID {
 		return c, nil
 	}
+	if c.PayoutOrderID != "" {
+		return nil, commission.ErrLinkedPayoutMismatch
+	}
+	expectedStatus := c.Status
+	expectedUpdatedAt := c.UpdatedAt
 	c.PayoutOrderID = payoutOrderID
 	c.UpdatedAt = time.Now()
-	if err := s.repo.Update(ctx, c); err != nil {
+	if err := s.persistLifecycleTransition(ctx, c, expectedStatus, expectedUpdatedAt); err != nil {
 		return nil, err
 	}
 	return c, nil

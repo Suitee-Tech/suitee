@@ -17,10 +17,10 @@ import (
 // p.CommissionPct before BrokerCommissionHandler distributes the remaining
 // share to individual brokers.
 //
-// Entire surface is best-effort: every failure is wrapped in
-// BestEffortError so the chained handler routes it to audit without
-// aborting (the single-company financials are already complete by this
-// point).
+// Once an active cross-company partnership is found, every monetary leg is
+// fail-fast. The handler runs before broker provisioning, so returning a plain
+// error prevents the chain from over-provisioning the closing company when the
+// owner share or royalty could not be recorded.
 type CrossCompanyHandler struct {
 	crossRepo             CrossCompanyLookup
 	txService             *TransactionService
@@ -28,10 +28,9 @@ type CrossCompanyHandler struct {
 	partnerRoyaltyService *PartnerRoyaltyService
 }
 
-// NewCrossCompanyHandler builds the cross-company step. When crossRepo
-// or partnerRoyaltyService is nil the handler is a no-op — matches the
-// historical behaviour where the cross-company hook had to be wired
-// explicitly via main.go.
+// NewCrossCompanyHandler builds the cross-company step. A nil crossRepo keeps
+// the historical no-op behaviour. Once a partnership exposes a monetary leg,
+// the dependencies required by that leg are validated by Handle.
 func NewCrossCompanyHandler(
 	crossRepo CrossCompanyLookup,
 	txService *TransactionService,
@@ -46,9 +45,9 @@ func NewCrossCompanyHandler(
 	}
 }
 
-// Handle splits the commission per the partnership model and records
-// the franchise royalty when applicable. Returns BestEffortError on any
-// lookup/write failure.
+// Handle splits the commission per the partnership model and records the
+// franchise royalty when applicable. Cross-company lookup and write failures
+// are fail-fast so the chained handler does not continue to broker payouts.
 func (h *CrossCompanyHandler) Handle(ctx context.Context, in ContractFinancialsInput) error {
 	if h.crossRepo == nil {
 		return nil
@@ -61,7 +60,7 @@ func (h *CrossCompanyHandler) Handle(ctx context.Context, in ContractFinancialsI
 	ownerTenant, err := h.crossRepo.PropertyOwnerTenant(ctx, p.PropertyID)
 	if err != nil {
 		log.Printf("[WARN] cross-company: failed to resolve owner tenant for property %s: %v", p.PropertyID, err)
-		return &BestEffortError{Phase: "cross_company_owner_lookup", Err: err}
+		return fmt.Errorf("cross-company owner lookup for property %s: %w", p.PropertyID, err)
 	}
 	if ownerTenant == "" || ownerTenant == p.TenantID {
 		return nil
@@ -70,7 +69,7 @@ func (h *CrossCompanyHandler) Handle(ctx context.Context, in ContractFinancialsI
 	pf, err := h.crossRepo.ActivePartnershipBetween(ctx, ownerTenant, p.TenantID)
 	if err != nil {
 		log.Printf("[WARN] cross-company: failed to look up partnership between %s and %s: %v", ownerTenant, p.TenantID, err)
-		return &BestEffortError{Phase: "cross_company_partnership_lookup", Err: err}
+		return fmt.Errorf("cross-company partnership lookup between %s and %s: %w", ownerTenant, p.TenantID, err)
 	}
 	if pf == nil {
 		log.Printf("[INFO] cross-company deal %s (owner=%s, closer=%s) has no active partnership — no split applied", p.DealID, ownerTenant, p.TenantID)
@@ -80,37 +79,43 @@ func (h *CrossCompanyHandler) Handle(ctx context.Context, in ContractFinancialsI
 	commissionAmount := p.Value * (p.CommissionPct / 100)
 	ownerPct, closingPct := pf.EffectiveCommissionModel()
 	if ownerPct < 0 || closingPct < 0 || ownerPct+closingPct < 99.99 || ownerPct+closingPct > 100.01 {
-		return &BestEffortError{Phase: "cross_company_invalid_split", Err: fmt.Errorf("partnership commission split must sum to 100, got %.2f", ownerPct+closingPct)}
-	}
-
-	var firstErr error
-
-	// ATENÇÃO: Escreve franchise royalty PRIMEIRO.
-	// Se falhar, nada mais é escrito — estado limpo para retry.
-	// Se sucesso mas owner share falhar, no retry o royalty é
-	// idempotente (sourceEventID) e owner share é re-executado.
-	if pf.IsFranchise() && h.partnerRoyaltyService != nil {
-		if err := h.writeFranchiseRoyalty(ctx, in, pf, ownerTenant, commissionAmount); err != nil {
-			firstErr = err
-		}
+		return fmt.Errorf("cross-company partnership %s commission split must sum to 100, got %.2f", pf.ID, ownerPct+closingPct)
 	}
 
 	ownerShare := commissionAmount * (ownerPct / 100)
-	if in.CrossCompany != nil && ownerShare > 0 {
+	if ownerShare > 0 {
+		if h.txService == nil {
+			return fmt.Errorf("cross-company owner-share transaction service is required for partnership %s", pf.ID)
+		}
+		if in.CrossCompany == nil {
+			return fmt.Errorf("cross-company settlement carrier is required for partnership %s", pf.ID)
+		}
+	}
+
+	// Write the royalty first. A failure stops the owner and broker legs. If the
+	// owner write then fails, retrying is safe because both writes use stable
+	// source-event identifiers.
+	if pf.IsFranchise() {
+		if err := h.writeFranchiseRoyalty(ctx, in, pf, commissionAmount); err != nil {
+			return fmt.Errorf("cross-company franchise royalty for partnership %s: %w", pf.ID, err)
+		}
+	}
+
+	if ownerShare > 0 {
+		if err := h.writeOwnerShare(ctx, in.EventID, p.ContractID, p.DealID, ownerTenant, commissionAmount, ownerPct); err != nil {
+			return fmt.Errorf("cross-company owner share for partnership %s: %w", pf.ID, err)
+		}
+	}
+
+	// Publish the settlement only after every monetary write succeeded. The
+	// payout step must never observe a share that failed to reach the ledger.
+	if ownerShare > 0 {
 		in.CrossCompany.PartnershipID = pf.ID
 		in.CrossCompany.RecipientTenant = ownerTenant
 		in.CrossCompany.Amount = ownerShare
 		in.CrossCompany.Percentage = ownerPct
 	}
-	if ownerShare > 0 {
-		if err := h.writeOwnerShare(ctx, in.EventID, p.ContractID, p.DealID, ownerTenant, commissionAmount, ownerPct); err != nil && firstErr == nil {
-			firstErr = err
-		}
-	}
 
-	if firstErr != nil {
-		return &BestEffortError{Phase: "cross_company", Err: firstErr}
-	}
 	// The broker step runs next and distributes only the closing company's
 	// slice. The owner-company share above plus this reduced slice conserve
 	// exactly 100% of the original commission base.
@@ -120,7 +125,7 @@ func (h *CrossCompanyHandler) Handle(ctx context.Context, in ContractFinancialsI
 
 func (h *CrossCompanyHandler) writeOwnerShare(ctx context.Context, eventID, contractID, dealID, ownerTenant string, commissionAmount, ownerPct float64) error {
 	if h.txService == nil {
-		return nil
+		return fmt.Errorf("transaction service is required")
 	}
 	ownerShare := commissionAmount * (ownerPct / 100)
 	if ownerShare <= 0 {
@@ -137,21 +142,32 @@ func (h *CrossCompanyHandler) writeOwnerShare(ctx context.Context, eventID, cont
 	return nil
 }
 
-func (h *CrossCompanyHandler) writeFranchiseRoyalty(ctx context.Context, in ContractFinancialsInput, pf *repository.PartnershipFinancials, ownerTenant string, commissionAmount float64) error {
+func (h *CrossCompanyHandler) writeFranchiseRoyalty(ctx context.Context, in ContractFinancialsInput, pf *repository.PartnershipFinancials, commissionAmount float64) error {
 	p := in.Payload
+	if pf.RoyaltyPercentage <= 0 {
+		return nil
+	}
+
 	var totalDeductions float64
-	if pf.EffectiveRoyaltyBase() == "net_commission" && h.commissionService != nil {
-		if commissions, err := h.commissionService.ListByDeal(ctx, p.TenantID, p.DealID); err == nil {
-			for _, c := range commissions {
-				totalDeductions += c.SumDeductions()
-			}
-		} else {
+	if pf.EffectiveRoyaltyBase() == "net_commission" {
+		if h.commissionService == nil {
+			return fmt.Errorf("commission service is required for net-commission royalty")
+		}
+		commissions, err := h.commissionService.ListByDeal(ctx, p.TenantID, p.DealID)
+		if err != nil {
 			log.Printf("[WARN] cross-company: failed to load commissions for deal %s to compute net deductions: %v", p.DealID, err)
+			return fmt.Errorf("load commissions for net-commission royalty: %w", err)
+		}
+		for _, c := range commissions {
+			totalDeductions += c.SumDeductions()
 		}
 	}
 	base := royaltyBaseAmount(pf.EffectiveRoyaltyBase(), p.Value, commissionAmount, totalDeductions)
-	if pf.RoyaltyPercentage <= 0 || base <= 0 {
+	if base <= 0 {
 		return nil
+	}
+	if h.partnerRoyaltyService == nil {
+		return fmt.Errorf("partner royalty service is required")
 	}
 	payerTenant := pf.TargetTenant
 	payeeTenant := pf.RequesterTenant

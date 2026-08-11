@@ -1,9 +1,44 @@
 package sale_billing_plan
 
 import (
+	"encoding/json"
 	"testing"
 	"time"
 )
+
+func TestCompositeInputJSONUsesSnakeCase(t *testing.T) {
+	t.Parallel()
+	due := time.Date(2027, 6, 1, 0, 0, 0, 0, time.UTC)
+	input := CompositeInput{
+		DacaoAmountCents: 100000,
+		DacaoDescription: "Imóvel em dação",
+		TrocaAmountCents: 200000,
+		TrocaDescription: "Veículo em troca",
+		SaldoAmountCents: 300000,
+		SaldoDueDate:     &due,
+		SaldoDescription: "Saldo final",
+	}
+
+	payload, err := json.Marshal(input)
+	if err != nil {
+		t.Fatalf("marshal composite input: %v", err)
+	}
+	var got map[string]json.RawMessage
+	if err := json.Unmarshal(payload, &got); err != nil {
+		t.Fatalf("unmarshal composite JSON: %v", err)
+	}
+	for _, key := range []string{
+		"dacao_amount_cents", "dacao_description", "troca_amount_cents",
+		"troca_description", "saldo_amount_cents", "saldo_due_date", "saldo_description",
+	} {
+		if _, ok := got[key]; !ok {
+			t.Errorf("missing snake_case JSON key %q in %s", key, payload)
+		}
+	}
+	if _, ok := got["DacaoAmountCents"]; ok {
+		t.Fatalf("unexpected Go field name in JSON: %s", payload)
+	}
+}
 
 func TestNew_SingleMode(t *testing.T) {
 	t.Parallel()

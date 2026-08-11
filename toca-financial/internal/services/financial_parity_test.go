@@ -155,7 +155,7 @@ func TestParity_PreviewVsMaterialization_RENT(t *testing.T) {
 func TestParity_PlanHashChangesWhenTenantSettingsDiffer(t *testing.T) {
 	dealType := "SALE"
 	dealValue := 100000.0
-	commissionPct := 0.0                          // will fall back to tenant default
+	commissionPct := 0.0                              // will fall back to tenant default
 	participants := []contracts.BrokerParticipation{} // no explicit participants
 
 	planDefault6, err := ResolveCommissionPlan(CommissionPlanInput{
@@ -209,10 +209,10 @@ func TestParity_PlanHashSameWhenSettingsNil(t *testing.T) {
 
 	planZero := func() ResolvedCommissionPlan {
 		p, err := ResolveCommissionPlan(CommissionPlanInput{
-			DealType:             dealType,
-			DealValue:            dealValue,
-			CommissionPct:        commissionPct,
-			TenantSettings:       &tenant_financial_settings.Settings{},
+			DealType:       dealType,
+			DealValue:      dealValue,
+			CommissionPct:  commissionPct,
+			TenantSettings: &tenant_financial_settings.Settings{},
 		})
 		assert.NoError(t, err)
 		return p
@@ -297,8 +297,8 @@ type mockEvent struct {
 	payload map[string]interface{}
 }
 
-func (m mockEvent) Name() string       { return m.name }
-func (m mockEvent) EventID() string    { return "" }
+func (m mockEvent) Name() string         { return m.name }
+func (m mockEvent) EventID() string      { return "" }
 func (m mockEvent) Payload() interface{} { return m.payload }
 
 // ── Full-stack test mocks (FIN-COM-15) ─────────────────────────────
@@ -311,7 +311,11 @@ func (m *fullStackTxRepo) Create(_ context.Context, tx *transaction.Transaction)
 	m.created = append(m.created, tx)
 	return nil
 }
-func (m *fullStackTxRepo) GetByID(_ context.Context, _ string) (*transaction.Transaction, error) {
+func (m *fullStackTxRepo) CreateBatch(_ context.Context, txs []*transaction.Transaction) error {
+	m.created = append(m.created, txs...)
+	return nil
+}
+func (m *fullStackTxRepo) GetByID(_ context.Context, _, _ string) (*transaction.Transaction, error) {
 	return nil, nil
 }
 func (m *fullStackTxRepo) GetBySourceEventID(_ context.Context, _, _ string) (*transaction.Transaction, error) {
@@ -324,7 +328,7 @@ func (m *fullStackTxRepo) Search(_ context.Context, _ string, _ transaction.Sear
 	return nil, 0, nil
 }
 func (m *fullStackTxRepo) Update(_ context.Context, _ *transaction.Transaction) error { return nil }
-func (m *fullStackTxRepo) Delete(_ context.Context, _, _ string) error               { return nil }
+func (m *fullStackTxRepo) Delete(_ context.Context, _, _ string) error                { return nil }
 
 type fullStackCommRepo struct {
 	created []*commission.Commission
@@ -486,6 +490,7 @@ func TestParity_FullStack_CommissionLifecycle(t *testing.T) {
 	rulesService := NewCommissionRulesService(&fullStackRulesRepo{rules: rules})
 	settingsService := NewTenantFinancialSettingsService(&fullStackSettingsRepo{settings: settings})
 	payoutService := NewPayoutOrchestrationService(payoutRepo, nil, nil)
+	payoutService.SetCommissionService(commService)
 
 	handler := NewContractSignedEventHandler(
 		nil, // pgDB

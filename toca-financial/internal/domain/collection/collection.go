@@ -1,6 +1,7 @@
 package collection
 
 import (
+	"errors"
 	"regexp"
 	"strings"
 	"time"
@@ -17,6 +18,49 @@ const (
 	StatusJudicial           Status = "JUDICIAL"
 	StatusResolved           Status = "RESOLVED"
 )
+
+var (
+	ErrInvalidStatusTransition  = errors.New("invalid collection status transition")
+	ErrConcurrentModification   = errors.New("collection changed concurrently")
+	ErrStatusTransitionRequired = errors.New("collection status must be changed through UpdateStatus")
+)
+
+// ValidStatus rejects arbitrary strings before they reach the reporting and
+// delinquency state machines.
+func ValidStatus(status Status) bool {
+	switch status {
+	case StatusActive, StatusNegotiated, StatusGuaranteeActivated, StatusJudicial, StatusResolved:
+		return true
+	default:
+		return false
+	}
+}
+
+// CanTransitionTo enforces a forward-only collection lifecycle. RESOLVED is
+// terminal; reopening a paid case requires an explicit compensating workflow,
+// not a generic status edit.
+func (c *Collection) CanTransitionTo(next Status) bool {
+	if c == nil || !ValidStatus(next) {
+		return false
+	}
+	if c.Status == next {
+		return true
+	}
+	switch c.Status {
+	case StatusActive:
+		return next == StatusNegotiated || next == StatusGuaranteeActivated || next == StatusJudicial || next == StatusResolved
+	case StatusNegotiated:
+		return next == StatusGuaranteeActivated || next == StatusJudicial || next == StatusResolved
+	case StatusGuaranteeActivated:
+		return next == StatusJudicial || next == StatusResolved
+	case StatusJudicial:
+		return next == StatusResolved
+	case StatusResolved:
+		return false
+	default:
+		return false
+	}
+}
 
 // CollectionStats represents collection case statistics
 type CollectionStats struct {

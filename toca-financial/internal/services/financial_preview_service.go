@@ -2,6 +2,7 @@ package services
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"math"
 	"strings"
@@ -36,6 +37,11 @@ type FinancialPreviewService struct {
 	saleBillingPlanService *SaleBillingPlanService
 	commissionRulesService *CommissionRulesService
 	tenantSettings         *TenantFinancialSettingsService
+	crossCompany           CrossCompanyLookup
+}
+
+func (s *FinancialPreviewService) SetCrossCompanyLookup(lookup CrossCompanyLookup) {
+	s.crossCompany = lookup
 }
 
 func NewFinancialPreviewService(
@@ -160,6 +166,9 @@ func (s *FinancialPreviewService) PreviewByContract(ctx context.Context, tenantI
 	if contract.CommissionPct > 0 {
 		d.CommissionPct = contract.CommissionPct
 	}
+	if contract.Value > 0 {
+		d.Value = contract.Value
+	}
 	return s.previewFromDeal(ctx, tenantID, d, contractID)
 }
 
@@ -182,13 +191,19 @@ func (s *FinancialPreviewService) previewFromDeal(ctx context.Context, tenantID 
 
 	startDate, endDate := s.normalizeDates(d)
 
-	// Defaults do tenant (due_day, commission %): consulta best-effort.
+	// Tenant defaults and commission rules are authoritative inputs to the
+	// projection. A lookup failure must not produce a plausible but incorrect
+	// preview that can later diverge from contract.signed.
 	defaultDueDay := previewDefaultDueDay
 	adminFeePct := 0.0
 	var rules []commission.Rule
 	var settings *tenant_financial_settings.Settings
 	if s.tenantSettings != nil {
-		if ts, err := s.tenantSettings.Get(ctx, tenantID); err == nil && ts != nil {
+		ts, err := s.tenantSettings.Get(ctx, tenantID)
+		if err != nil {
+			return nil, fmt.Errorf("load tenant financial settings: %w", err)
+		}
+		if ts != nil {
 			settings = ts
 			if ts.DefaultDueDay > 0 {
 				defaultDueDay = ts.DefaultDueDay
@@ -197,9 +212,11 @@ func (s *FinancialPreviewService) previewFromDeal(ctx context.Context, tenantID 
 		}
 	}
 	if s.commissionRulesService != nil {
-		if r, err := s.commissionRulesService.Get(ctx, tenantID); err == nil {
-			rules = r
+		r, err := s.commissionRulesService.Get(ctx, tenantID)
+		if err != nil {
+			return nil, fmt.Errorf("load commission rules: %w", err)
 		}
+		rules = r
 	}
 
 	if isRentalDealType(d.Type) {
@@ -208,7 +225,7 @@ func (s *FinancialPreviewService) previewFromDeal(ctx context.Context, tenantID 
 		}
 		s.appendRentTransferPreview(out, d, startDate, endDate, adminFeePct)
 	} else if isSaleDealType(d.Type) {
-		if err := s.appendSalePreview(out, d); err != nil {
+		if err := s.appendSalePreview(ctx, out, d); err != nil {
 			return nil, err
 		}
 	} else {
@@ -223,16 +240,57 @@ func (s *FinancialPreviewService) previewFromDeal(ctx context.Context, tenantID 
 			Percentage: bp.Percentage,
 		})
 	}
-	plan, err := ResolveCommissionPlan(CommissionPlanInput{
+	planInput := CommissionPlanInput{
 		DealType:             d.Type,
 		DealValue:            d.Value,
 		CommissionPct:        d.CommissionPct,
 		BrokerParticipations: bps,
 		Rules:                rules,
 		TenantSettings:       settings,
-	})
+	}
+	basePlan, err := ResolveCommissionPlan(planInput)
 	if err != nil {
 		return nil, fmt.Errorf("invalid commission plan: %w", err)
+	}
+	plan := basePlan
+	if s.crossCompany != nil && d.PropertyID != "" {
+		ownerTenant, err := s.crossCompany.PropertyOwnerTenant(ctx, d.PropertyID)
+		if err != nil {
+			return nil, fmt.Errorf("cross-company owner lookup: %w", err)
+		}
+		if ownerTenant != "" && ownerTenant != tenantID {
+			partnership, err := s.crossCompany.ActivePartnershipBetween(ctx, ownerTenant, tenantID)
+			if err != nil {
+				return nil, fmt.Errorf("cross-company partnership lookup: %w", err)
+			}
+			if partnership != nil {
+				ownerPct, closingPct := partnership.EffectiveCommissionModel()
+				if ownerPct < 0 || closingPct < 0 || math.Abs(ownerPct+closingPct-100) > 0.02 {
+					return nil, fmt.Errorf("invalid cross-company commission split %.2f/%.2f", ownerPct, closingPct)
+				}
+				ownerAmount := basePlan.TotalAmount * ownerPct / 100
+				if ownerAmount > 0 {
+					out.Commissions = append(out.Commissions, CommissionPreview{
+						Role: "empresa_captadora", Percentage: ownerPct,
+						AmountCents: int64(math.Round(ownerAmount * 100)),
+					})
+				}
+				planInput.CommissionPct = basePlan.CommissionPct * closingPct / 100
+				plan, err = ResolveCommissionPlan(planInput)
+				if err != nil {
+					return nil, fmt.Errorf("invalid closing-company commission plan: %w", err)
+				}
+				if partnership.IsFranchise() && partnership.RoyaltyPercentage > 0 {
+					base := royaltyBaseAmount(partnership.EffectiveRoyaltyBase(), d.Value, basePlan.TotalAmount, 0)
+					royalty := base * partnership.RoyaltyPercentage / 100
+					out.Commissions = append(out.Commissions, CommissionPreview{
+						Role: "royalty_franquia", Percentage: partnership.RoyaltyPercentage,
+						AmountCents: int64(math.Round(royalty * 100)),
+					})
+				}
+				out.Notes = append(out.Notes, fmt.Sprintf("Parceria cross-company aplicada: %.2f%% captadora / %.2f%% fechadora.", ownerPct, closingPct))
+			}
+		}
 	}
 	s.appendCommissionPreview(out, d.Value, plan)
 	s.computeTotals(out)
@@ -324,32 +382,58 @@ func (s *FinancialPreviewService) appendRentTransferPreview(out *FinancialPrevie
 	}
 }
 
-func (s *FinancialPreviewService) appendSalePreview(out *FinancialPreviewDTO, d *clients.DealDTO) error {
+func (s *FinancialPreviewService) appendSalePreview(ctx context.Context, out *FinancialPreviewDTO, d *clients.DealDTO) error {
 	totalCents := int64(math.Round(d.Value * 100))
 	if totalCents <= 0 {
 		out.Notes = append(out.Notes, "Valor do deal é zero — nenhuma cobrança será projetada.")
 		return nil
 	}
-	// Até a FASE C, projetamos o default que o event_handler usa:
-	// SINGLE, à vista, primeira due_date em start_date + 5 dias.
-	// Quando o draft existir (FASE C), o preview lê o draft e projeta
-	// a forma escolhida pelo operador.
-	dueDate := time.Now().AddDate(0, 0, 5)
-	if d.StartDate != nil {
-		dueDate = d.StartDate.AddDate(0, 0, 5)
+	if s.saleBillingPlanService == nil {
+		return errors.New("sale billing plan service not configured")
+	}
+
+	// Pós-assinatura, o plano materializado é o snapshot autoritativo.
+	if out.ContractID != "" {
+		plan, err := s.saleBillingPlanService.GetByContractID(ctx, d.TenantID, out.ContractID)
+		if err != nil {
+			return fmt.Errorf("sale plan lookup failed: %w", err)
+		}
+		if plan != nil {
+			if plan.TotalAmountCents != totalCents {
+				return fmt.Errorf("sale plan total %d does not match frozen deal total %d cents", plan.TotalAmountCents, totalCents)
+			}
+			for _, ch := range s.saleBillingPlanService.BuildChargesPreview(plan) {
+				out.Charges = append(out.Charges, chargeToPreview(ch))
+			}
+			out.Notes = append(out.Notes, fmt.Sprintf("Plano de pagamento materializado (%s).", plan.Mode))
+			return nil
+		}
+	}
+
+	draft, err := s.saleBillingPlanService.GetActiveDraft(ctx, d.TenantID, d.ID)
+	if err != nil {
+		return fmt.Errorf("sale draft lookup failed: %w", err)
+	}
+	if draft == nil {
+		out.Notes = append(out.Notes, "Nenhum plano de pagamento SALE ativo; a assinatura não criará cobrança automaticamente.")
+		return nil
+	}
+	if draft.TotalAmountCents != totalCents {
+		return fmt.Errorf("sale draft total %d does not match frozen deal total %d cents", draft.TotalAmountCents, totalCents)
 	}
 	plan, err := sale_billing_plan.New(
 		d.TenantID, "preview-"+d.ID, d.ID, d.CustomerID, d.OwnerID, d.PropertyID,
-		sale_billing_plan.ModeSingle, totalCents, 0, totalCents, 1, dueDate, 30,
-		sale_billing_plan.CompositeInput{},
+		draft.Mode, draft.TotalAmountCents, draft.DownPaymentCents,
+		draft.InstallmentAmountCents, draft.InstallmentCount, draft.FirstDueDate,
+		draft.RecurrenceIntervalDays, draft.Composite,
 	)
 	if err != nil {
-		return fmt.Errorf("sale preview plan build failed: %w", err)
+		return fmt.Errorf("sale preview draft build failed: %w", err)
 	}
 	for _, ch := range s.saleBillingPlanService.BuildChargesPreview(plan) {
 		out.Charges = append(out.Charges, chargeToPreview(ch))
 	}
-	out.Notes = append(out.Notes, "Plano de pagamento padrão (SINGLE / à vista). Configure forma de pagamento na esteira antes de assinar para parcelar.")
+	out.Notes = append(out.Notes, fmt.Sprintf("Prévia baseada no draft ativo (%s).", draft.Mode))
 	return nil
 }
 

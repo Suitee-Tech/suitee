@@ -344,14 +344,14 @@ func main() {
 
 	readiness := health.NewReadinessChecker(health.NewPostgresChecker(pgDB.DB.DB))
 	if rb != nil {
-		readiness.Add(health.NewRabbitMQChecker(rb.Channel()))
+		readiness.Add(health.NewDynamicRabbitMQChecker(rb))
 	}
 	health.RegisterGin(r, "toca-deal", readiness)
 	// /health/deep performs actual write+read on Postgres so operators can
 	// distinguish "pool answers TCP ping" from "pool can serve queries".
 	deep := health.NewReadinessChecker(health.NewPostgresDeepChecker(pgDB.DB.DB))
 	if rb != nil {
-		deep.Add(health.NewRabbitMQChecker(rb.Channel()))
+		deep.Add(health.NewDynamicRabbitMQChecker(rb))
 	}
 	health.RegisterDeepGin(r, "toca-deal", deep)
 

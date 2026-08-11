@@ -3,9 +3,11 @@ package services_test
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"testing"
 	"time"
 
+	"github.com/oginoino/toca/pkg/events/contracts"
 	"github.com/oginoino/toca/toca-financial/internal/domain/charge"
 	"github.com/oginoino/toca/toca-financial/internal/domain/commission"
 	"github.com/oginoino/toca/toca-financial/internal/domain/payout_order"
@@ -178,7 +180,11 @@ func (m *mockTxRepo) Create(ctx context.Context, t *transaction.Transaction) err
 	m.created = append(m.created, t)
 	return nil
 }
-func (m *mockTxRepo) GetByID(ctx context.Context, id string) (*transaction.Transaction, error) {
+func (m *mockTxRepo) CreateBatch(ctx context.Context, txs []*transaction.Transaction) error {
+	m.created = append(m.created, txs...)
+	return nil
+}
+func (m *mockTxRepo) GetByID(ctx context.Context, tenantID, id string) (*transaction.Transaction, error) {
 	return nil, nil
 }
 func (m *mockTxRepo) GetBySourceEventID(ctx context.Context, tenantID, sourceEventID string) (*transaction.Transaction, error) {
@@ -266,9 +272,15 @@ func (r *recordingChargeRepo) UpdateStatus(_ context.Context, _ string, _ charge
 	return nil
 }
 
-type noopPayoutOrderRepo struct{ created []*payout_order.PayoutOrder }
+type noopPayoutOrderRepo struct {
+	created   []*payout_order.PayoutOrder
+	createErr error
+}
 
 func (r *noopPayoutOrderRepo) Create(_ context.Context, o *payout_order.PayoutOrder) error {
+	if r.createErr != nil {
+		return r.createErr
+	}
 	r.created = append(r.created, o)
 	return nil
 }
@@ -321,11 +333,18 @@ func (r *staticFinancialSettingsRepo) Upsert(_ context.Context, settings *tenant
 // fakeRoyaltyLookup feeds canned partner_royalty rows to the orchestration so
 // the royalty-at-signing provisioning can be asserted without a DB.
 type fakeRoyaltyLookup struct {
-	byDeal map[string][]map[string]any
+	byDeal         map[string][]map[string]any
+	err            error
+	payerTenant    string
+	lookupDealID   string
+	lookupContract string
 }
 
-func (f fakeRoyaltyLookup) ListByDealID(_ context.Context, dealID string) ([]map[string]any, error) {
-	return f.byDeal[dealID], nil
+func (f *fakeRoyaltyLookup) ListPendingByPayerAndContract(_ context.Context, payerTenant, dealID, contractID string) ([]map[string]any, error) {
+	f.payerTenant = payerTenant
+	f.lookupDealID = dealID
+	f.lookupContract = contractID
+	return f.byDeal[dealID], f.err
 }
 
 func TestContractSignedProvisionsPerBrokerCommissionPayoutAndLinks1to1(t *testing.T) {
@@ -412,9 +431,14 @@ func TestContractSignedProvisionsRoyaltyPayout(t *testing.T) {
 	txService := service.NewTransactionService(txRepo)
 	commService := service.NewCommissionService(commRepo)
 	payoutService := service.NewPayoutOrchestrationService(payoutRepo, nil, nil)
-	payoutService.SetRoyaltyLookup(fakeRoyaltyLookup{byDeal: map[string][]map[string]any{
-		"deal-1": {{"id": "roy-1", "payee_tenant": "franchisor-1", "percentage": 5.0, "amount": 30.0}},
-	}})
+	payoutService.SetCommissionService(commService)
+	royaltyLookup := &fakeRoyaltyLookup{byDeal: map[string][]map[string]any{
+		"deal-1": {
+			{"id": "roy-1", "payee_tenant": "franchisor-1", "percentage": 5.0, "amount": 30.0},
+			{"id": "roy-2", "payee_tenant": "franchisor-1", "percentage": 2.5, "amount": 15.0},
+		},
+	}}
+	payoutService.SetRoyaltyLookup(royaltyLookup)
 
 	handler := service.NewContractSignedEventHandler(nil, cService, tService, txService, nil, nil, commService, nil, nil, nil, nil, nil, payoutService)
 
@@ -424,7 +448,7 @@ func TestContractSignedProvisionsRoyaltyPayout(t *testing.T) {
 		"tenant_id":      "tenant-1",
 		"type":           "SALE",
 		"value":          2000.0,
-		"commission_pct": 10.0,
+		"commission_pct": 0.0,
 		"customer_id":    "cust-1",
 		"owner_id":       "owner-1",
 		"property_id":    "prop-1",
@@ -433,21 +457,62 @@ func TestContractSignedProvisionsRoyaltyPayout(t *testing.T) {
 	err := handler(context.Background(), mockEvent{name: "contract.signed", payload: payload})
 	assert.NoError(t, err)
 
-	// Provisions one commission payout (external) + one royalty_settlement
-	// payout with the one-time accrued amount (R$ 30,00), not a per-charge slice.
-	var royalty *payout_order.PayoutOrder
+	// Royalty remains independently payable even with no broker commission.
+	// Each payout uses the one-time accrued amount, not a per-charge slice.
+	royaltyPayouts := make([]*payout_order.PayoutOrder, 0, 2)
 	for _, o := range payoutRepo.created {
 		if o.SourceType == payout_order.SourceRoyaltySettlement {
-			royalty = o
+			royaltyPayouts = append(royaltyPayouts, o)
 		}
 	}
-	assert.NotNil(t, royalty, "deve provisionar payout de royalty na assinatura")
-	if royalty != nil {
-		assert.Equal(t, payout_order.RecipientRoyaltyPayee, royalty.RecipientType)
-		assert.Equal(t, "franchisor-1", royalty.RecipientID)
-		assert.Equal(t, int64(3000), royalty.AmountCents)
-		assert.Equal(t, "cont-1", royalty.ContractID)
-	}
+	require.Len(t, royaltyPayouts, 2, "cada royalty deve gerar uma obrigação distinta")
+	assert.Equal(t, payout_order.RecipientRoyaltyPayee, royaltyPayouts[0].RecipientType)
+	assert.Equal(t, "franchisor-1", royaltyPayouts[0].RecipientID)
+	assert.Equal(t, int64(3000), royaltyPayouts[0].AmountCents)
+	assert.Equal(t, "cont-1", royaltyPayouts[0].ContractID)
+	assert.Equal(t, "roy-1", royaltyPayouts[0].SourceID)
+	assert.Equal(t, "roy-2", royaltyPayouts[1].SourceID)
+	assert.NotEqual(t, royaltyPayouts[0].SourceEventID, royaltyPayouts[1].SourceEventID,
+		"royalty ID must participate in payout identity even for the same payee")
+	assert.Equal(t, "tenant-1", royaltyLookup.payerTenant)
+	assert.Equal(t, "deal-1", royaltyLookup.lookupDealID)
+	assert.Equal(t, "cont-1", royaltyLookup.lookupContract)
+}
+
+func TestContractSignedRoyaltyLookupFailureIsFailFast(t *testing.T) {
+	lookupErr := errors.New("royalty lookup unavailable")
+	repo := &noopPayoutOrderRepo{}
+	serviceUnderTest := service.NewPayoutOrchestrationService(repo, nil, nil)
+	serviceUnderTest.SetRoyaltyLookup(&fakeRoyaltyLookup{err: lookupErr})
+
+	err := serviceUnderTest.OnContractSigned(context.Background(), service.ContractFinancialsInput{
+		EventID: "event-royalty-lookup-failure",
+		Payload: &contracts.ContractSignedEventPayload{
+			TenantID: "tenant-1", DealID: "deal-1", ContractID: "contract-1", Type: "SALE", Value: 2_000,
+		},
+	})
+
+	require.ErrorIs(t, err, lookupErr)
+	assert.Empty(t, repo.created)
+}
+
+func TestContractSignedRoyaltyPayoutPersistenceFailureIsFailFast(t *testing.T) {
+	persistErr := errors.New("payout repository unavailable")
+	repo := &noopPayoutOrderRepo{createErr: persistErr}
+	serviceUnderTest := service.NewPayoutOrchestrationService(repo, nil, nil)
+	serviceUnderTest.SetRoyaltyLookup(&fakeRoyaltyLookup{byDeal: map[string][]map[string]any{
+		"deal-1": {{"id": "royalty-1", "payee_tenant": "franchisor-1", "percentage": 5.0, "amount": 30.0}},
+	}})
+
+	err := serviceUnderTest.OnContractSigned(context.Background(), service.ContractFinancialsInput{
+		EventID: "event-royalty-persist-failure",
+		Payload: &contracts.ContractSignedEventPayload{
+			TenantID: "tenant-1", DealID: "deal-1", ContractID: "contract-1", Type: "SALE", Value: 2_000,
+		},
+	})
+
+	require.ErrorIs(t, err, persistErr)
+	assert.Empty(t, repo.created)
 }
 
 func TestContractSignedEventHandler(t *testing.T) {
@@ -462,6 +527,7 @@ func TestContractSignedEventHandler(t *testing.T) {
 	txService := service.NewTransactionService(txRepo)
 	commService := service.NewCommissionService(commRepo)
 	payoutService := service.NewPayoutOrchestrationService(payoutRepo, nil, nil)
+	payoutService.SetCommissionService(commService)
 
 	handler := service.NewContractSignedEventHandler(nil, cService, tService, txService, nil, nil, commService, nil, nil, nil, nil, nil, payoutService)
 
@@ -595,6 +661,7 @@ func TestContractSignedEventHandler_TenantDefaultAndResolvedRuleKeepAllOutputsEq
 	settings.DefaultCommissionPctSale = 7.5
 	settingsService := service.NewTenantFinancialSettingsService(&staticFinancialSettingsRepo{settings: settings})
 	payoutService := service.NewPayoutOrchestrationService(payoutRepo, nil, nil)
+	payoutService.SetCommissionService(commService)
 
 	handler := service.NewContractSignedEventHandler(nil, cService, tService, txService, nil, nil, commService, nil, nil, nil, rulesService, settingsService, payoutService)
 	payload := map[string]interface{}{

@@ -1,7 +1,15 @@
 import api from './api';
 
 export type TransactionType = 'receita' | 'despesa' | 'repasse' | 'comissao';
-export type TransactionStatus = 'Pendente' | 'Pago' | 'Em Atraso';
+export type TransactionStatus =
+  | 'Pendente'
+  | 'Pago'
+  | 'Em Atraso'
+  | 'Estornado'
+  | 'PENDING'
+  | 'PAID'
+  | 'OVERDUE'
+  | 'REVERSED';
 export type PayerKind = 'tenant' | 'owner' | 'broker' | 'partner' | 'external';
 
 export interface TransactionDTO {

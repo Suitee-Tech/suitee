@@ -6,10 +6,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"strings"
 	"time"
 
-	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jmoiron/sqlx"
 	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/toca-financial/internal/domain/transfer"
 )
@@ -25,18 +26,384 @@ func NewTransferPostgresRepository(db *database.PostgresDB) transfer.RepositoryI
 func (r *transferPostgresRepository) Create(ctx context.Context, t *transfer.OwnerTransfer) error {
 	t.CreatedAt = time.Now()
 	metadata, _ := json.Marshal(t)
-	query := `INSERT INTO financial.transfers (id, tenant_id, metadata) VALUES ($1, $2, $3) RETURNING created_at`
+	query := `INSERT INTO financial.transfers (id, tenant_id, metadata)
+		VALUES ($1, $2, $3)
+		ON CONFLICT DO NOTHING
+		RETURNING created_at`
 	if err := r.db.QueryRow(ctx, query, t.ID, t.TenantID, string(metadata)).Scan(&t.CreatedAt); err != nil {
-		// Mapeia a violação do unique partial index
-		// uq_finance_transfers_monthly para o sentinel do domain, para
-		// que o hook (EnsureMonthlyForChargePaid) trate como caso
-		// idempotente e re-busque a row existente.
-		if isUniqueMonthlyViolation(err) {
+		// DO NOTHING avoids aborting the surrounding payment transaction. The
+		// service can safely re-read whichever financial identity won the race.
+		if errors.Is(err, sql.ErrNoRows) {
 			return transfer.ErrTransferAlreadyExists
 		}
 		return err
 	}
 	return nil
+}
+
+// GetBySourceChargeID resolves the one transfer released by a canonical paid
+// charge. It is tenant-scoped and ignores soft-deleted rows.
+func (r *transferPostgresRepository) GetBySourceChargeID(ctx context.Context, tenantID, sourceChargeID string) (*transfer.OwnerTransfer, error) {
+	if strings.TrimSpace(sourceChargeID) == "" {
+		return nil, nil
+	}
+	var metadata []byte
+	err := r.db.QueryRow(ctx, `
+		SELECT metadata
+		FROM financial.transfers
+		WHERE tenant_id = $1
+		  AND deleted_at IS NULL
+		  AND (metadata->>'source_charge_id') = $2
+		LIMIT 1
+	`, tenantID, sourceChargeID).Scan(&metadata)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	var item transfer.OwnerTransfer
+	if err := json.Unmarshal(metadata, &item); err != nil {
+		return nil, err
+	}
+	return &item, nil
+}
+
+// GetLegacyByContractMonth finds only rows created before charge identity was
+// persisted (or manual rows that intentionally have no source charge). It is
+// used once to claim/backfill an existing monthly transfer during rollout.
+func (r *transferPostgresRepository) GetLegacyByContractMonth(ctx context.Context, tenantID, contractID, referenceMonth string) (*transfer.OwnerTransfer, error) {
+	var metadata []byte
+	err := r.db.QueryRow(ctx, `
+		SELECT metadata
+		FROM financial.transfers
+		WHERE tenant_id = $1
+		  AND deleted_at IS NULL
+		  AND (metadata->>'contract_id') = $2
+		  AND (metadata->>'reference_month') = $3
+		  AND COALESCE(metadata->>'source_charge_id', '') = ''
+		LIMIT 1
+		FOR UPDATE
+	`, tenantID, contractID, referenceMonth).Scan(&metadata)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	var item transfer.OwnerTransfer
+	if err := json.Unmarshal(metadata, &item); err != nil {
+		return nil, err
+	}
+	return &item, nil
+}
+
+// ClaimLegacyForCharge atomically assigns an unclaimed legacy monthly row to
+// a charge while persisting any safe PENDING reconciliation prepared by the
+// service. A false result means another payment claimed the row first.
+func (r *transferPostgresRepository) ClaimLegacyForCharge(ctx context.Context, item *transfer.OwnerTransfer) (bool, error) {
+	if item == nil || strings.TrimSpace(item.SourceChargeID) == "" {
+		return false, nil
+	}
+	expectedVersion := item.UpdatedAt
+	item.UpdatedAt = time.Now()
+	metadata, err := json.Marshal(item)
+	if err != nil {
+		return false, err
+	}
+	result, err := r.db.Exec(ctx, `
+		UPDATE financial.transfers
+		SET metadata = $1, updated_at = NOW()
+		WHERE id = $2
+		  AND tenant_id = $3
+		  AND deleted_at IS NULL
+		  AND COALESCE(metadata->>'source_charge_id', '') = ''
+		  AND (
+			metadata->>'updated_at' = $4
+			OR ($5 AND NOT (metadata ? 'updated_at'))
+		  )
+	`, string(metadata), item.ID, item.TenantID, expectedVersion.Format(time.RFC3339Nano), expectedVersion.IsZero())
+	if err != nil {
+		return false, err
+	}
+	rows, err := result.RowsAffected()
+	if err != nil {
+		return false, err
+	}
+	return rows == 1, nil
+}
+
+// ApplyDeductionIdempotent assigns a reference exactly once within a tenant.
+// New references are serialized onto the oldest PENDING transfer for the
+// contract/month. The immutable claim and transfer mutation share one SQL
+// transaction, so retries keep returning the same canonical transfer even if
+// another installment exists in the same month or the chosen transfer later
+// advances in its lifecycle.
+func (r *transferPostgresRepository) ApplyDeductionIdempotent(
+	ctx context.Context,
+	tenantID, contractID, referenceMonth string,
+	detail transfer.Deduction,
+) (*transfer.OwnerTransfer, bool, error) {
+	var (
+		canonical *transfer.OwnerTransfer
+		applied   bool
+	)
+	persist := func(txCtx context.Context) error {
+		existing, err := r.getTransferByDeductionClaim(txCtx, tenantID, detail)
+		if err != nil {
+			return err
+		}
+		if existing != nil {
+			if err := validateDeductionTarget(existing, contractID, referenceMonth, detail); err != nil {
+				return err
+			}
+			canonical = existing
+			return nil
+		}
+
+		// Backfill retries of deductions written before the claim table existed.
+		existing, err = r.getTransferContainingDeductionReference(txCtx, tenantID, detail.ReferenceID)
+		if err != nil {
+			return err
+		}
+		if existing != nil {
+			if err := validateDeductionTarget(existing, contractID, referenceMonth, detail); err != nil {
+				return err
+			}
+			claimed, err := r.claimDeductionReference(txCtx, existing, detail)
+			if err != nil {
+				return err
+			}
+			if !claimed {
+				existing, err = r.getTransferByDeductionClaim(txCtx, tenantID, detail)
+				if err != nil {
+					return err
+				}
+				if existing == nil {
+					return fmt.Errorf("deduction reference %s was claimed but its transfer was not found", detail.ReferenceID)
+				}
+				if err := validateDeductionTarget(existing, contractID, referenceMonth, detail); err != nil {
+					return err
+				}
+			}
+			canonical = existing
+			return nil
+		}
+
+		candidate, err := r.getPendingTransferForDeduction(txCtx, tenantID, contractID, referenceMonth)
+		if err != nil {
+			return err
+		}
+		if candidate == nil {
+			return fmt.Errorf("pending owner transfer not found for contract %s month %s", contractID, referenceMonth)
+		}
+		// A waiter may receive the row version committed by the transaction that
+		// won this same reference immediately before it acquired the lock.
+		if hasDeductionReference(candidate, detail.ReferenceID) {
+			if err := validateDeductionTarget(candidate, contractID, referenceMonth, detail); err != nil {
+				return err
+			}
+			claimed, err := r.claimDeductionReference(txCtx, candidate, detail)
+			if err != nil {
+				return err
+			}
+			if !claimed {
+				candidate, err = r.getTransferByDeductionClaim(txCtx, tenantID, detail)
+				if err != nil {
+					return err
+				}
+				if err := validateDeductionTarget(candidate, contractID, referenceMonth, detail); err != nil {
+					return err
+				}
+			}
+			canonical = candidate
+			return nil
+		}
+
+		claimed, err := r.claimDeductionReference(txCtx, candidate, detail)
+		if err != nil {
+			return err
+		}
+		if !claimed {
+			canonical, err = r.getTransferByDeductionClaim(txCtx, tenantID, detail)
+			if err != nil {
+				return err
+			}
+			if canonical == nil {
+				return fmt.Errorf("deduction reference %s was claimed but its transfer was not found", detail.ReferenceID)
+			}
+			return validateDeductionTarget(canonical, contractID, referenceMonth, detail)
+		}
+
+		applyTransferDeduction(candidate, detail)
+		if err := r.Update(txCtx, candidate); err != nil {
+			return err
+		}
+		canonical = candidate
+		applied = true
+		return nil
+	}
+
+	var err error
+	if database.TxFromCtx(ctx) != nil {
+		err = persist(ctx)
+	} else {
+		err = r.db.RunInTx(ctx, func(tx *sqlx.Tx) error {
+			return persist(database.WithTx(ctx, tx))
+		})
+	}
+	if err != nil {
+		return nil, false, err
+	}
+	return canonical, applied, nil
+}
+
+func (r *transferPostgresRepository) getTransferByDeductionClaim(ctx context.Context, tenantID string, detail transfer.Deduction) (*transfer.OwnerTransfer, error) {
+	var (
+		metadata           []byte
+		claimedType        string
+		claimedAmountCents int64
+	)
+	err := r.db.QueryRow(ctx, `
+		SELECT t.metadata, c.deduction_type, c.amount_cents
+		FROM financial.transfer_deduction_claims c
+		JOIN financial.transfers t
+		  ON t.id = c.transfer_id
+		 AND t.tenant_id = c.tenant_id
+		WHERE c.tenant_id = $1
+		  AND c.reference_id = $2
+		LIMIT 1
+	`, tenantID, detail.ReferenceID).Scan(&metadata, &claimedType, &claimedAmountCents)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	if claimedType != detail.Type || claimedAmountCents != deductionAmountCents(detail.Amount) {
+		return nil, fmt.Errorf("deduction reference %s was reused with different type or amount", detail.ReferenceID)
+	}
+	var item transfer.OwnerTransfer
+	if err := json.Unmarshal(metadata, &item); err != nil {
+		return nil, err
+	}
+	return &item, nil
+}
+
+func (r *transferPostgresRepository) getTransferContainingDeductionReference(ctx context.Context, tenantID, referenceID string) (*transfer.OwnerTransfer, error) {
+	contains, err := json.Marshal([]map[string]string{{"reference_id": referenceID}})
+	if err != nil {
+		return nil, err
+	}
+	var metadata []byte
+	err = r.db.QueryRow(ctx, `
+		SELECT metadata
+		FROM financial.transfers
+		WHERE tenant_id = $1
+		  AND deleted_at IS NULL
+		  AND COALESCE(metadata->'deduction_details', '[]'::jsonb) @> $2::jsonb
+		ORDER BY created_at ASC, id ASC
+		LIMIT 1
+		FOR UPDATE
+	`, tenantID, string(contains)).Scan(&metadata)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	var item transfer.OwnerTransfer
+	if err := json.Unmarshal(metadata, &item); err != nil {
+		return nil, err
+	}
+	return &item, nil
+}
+
+func (r *transferPostgresRepository) getPendingTransferForDeduction(ctx context.Context, tenantID, contractID, referenceMonth string) (*transfer.OwnerTransfer, error) {
+	var metadata []byte
+	err := r.db.QueryRow(ctx, `
+		SELECT metadata
+		FROM financial.transfers
+		WHERE tenant_id = $1
+		  AND deleted_at IS NULL
+		  AND (metadata->>'contract_id') = $2
+		  AND (metadata->>'reference_month') = $3
+		  AND (metadata->>'status') = $4
+		ORDER BY created_at ASC, id ASC
+		LIMIT 1
+		FOR UPDATE
+	`, tenantID, contractID, referenceMonth, transfer.StatusPending).Scan(&metadata)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	var item transfer.OwnerTransfer
+	if err := json.Unmarshal(metadata, &item); err != nil {
+		return nil, err
+	}
+	return &item, nil
+}
+
+func (r *transferPostgresRepository) claimDeductionReference(ctx context.Context, item *transfer.OwnerTransfer, detail transfer.Deduction) (bool, error) {
+	var transferID string
+	err := r.db.QueryRow(ctx, `
+		INSERT INTO financial.transfer_deduction_claims
+			(tenant_id, reference_id, contract_id, reference_month, transfer_id, deduction_type, amount_cents)
+		VALUES ($1, $2, $3, $4, $5, $6, $7)
+		ON CONFLICT (tenant_id, reference_id) DO NOTHING
+		RETURNING transfer_id
+	`, item.TenantID, detail.ReferenceID, item.ContractID, item.ReferenceMonth, item.ID, detail.Type, deductionAmountCents(detail.Amount)).Scan(&transferID)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return false, nil
+		}
+		return false, err
+	}
+	return transferID == item.ID, nil
+}
+
+func validateDeductionTarget(item *transfer.OwnerTransfer, contractID, referenceMonth string, detail transfer.Deduction) error {
+	if item == nil {
+		return fmt.Errorf("deduction reference %s has no canonical transfer", detail.ReferenceID)
+	}
+	if item.ContractID != contractID || item.ReferenceMonth != referenceMonth {
+		return fmt.Errorf("deduction reference %s already belongs to contract %s month %s", detail.ReferenceID, item.ContractID, item.ReferenceMonth)
+	}
+	for _, existing := range item.DeductionDetails {
+		if existing.ReferenceID != detail.ReferenceID {
+			continue
+		}
+		if existing.Type != detail.Type || deductionAmountCents(existing.Amount) != deductionAmountCents(detail.Amount) {
+			return fmt.Errorf("deduction reference %s was reused with different type or amount", detail.ReferenceID)
+		}
+		return nil
+	}
+	return fmt.Errorf("deduction reference %s claim is missing from canonical transfer %s", detail.ReferenceID, item.ID)
+}
+
+func deductionAmountCents(amount float64) int64 {
+	return int64(math.Round(amount * 100))
+}
+
+func hasDeductionReference(item *transfer.OwnerTransfer, referenceID string) bool {
+	for _, detail := range item.DeductionDetails {
+		if detail.ReferenceID == referenceID {
+			return true
+		}
+	}
+	return false
+}
+
+func applyTransferDeduction(item *transfer.OwnerTransfer, detail transfer.Deduction) {
+	if detail.Type == "MAINTENANCE" {
+		item.MaintenanceDeductions += detail.Amount
+	} else {
+		item.OtherDeductions += detail.Amount
+	}
+	item.DeductionDetails = append(item.DeductionDetails, detail)
+	item.Calculate()
 }
 
 // GetByContractMonth devolve a (única) row para (tenant, contract,
@@ -50,6 +417,7 @@ func (r *transferPostgresRepository) GetByContractMonth(ctx context.Context, ten
 		  AND deleted_at IS NULL
 		  AND (metadata->>'contract_id') = $2
 		  AND (metadata->>'reference_month') = $3
+		ORDER BY created_at ASC, id ASC
 		LIMIT 1
 	`, tenantID, contractID, referenceMonth).Scan(&metadata)
 	if err != nil {
@@ -65,32 +433,72 @@ func (r *transferPostgresRepository) GetByContractMonth(ctx context.Context, ten
 	return &t, nil
 }
 
-// isUniqueMonthlyViolation detecta a violação do unique partial index
-// uq_finance_transfers_monthly. SQLSTATE 23505 = unique_violation.
-func isUniqueMonthlyViolation(err error) bool {
-	var pgErr *pgconn.PgError
-	if errors.As(err, &pgErr) {
-		return pgErr.Code == "23505" && (pgErr.ConstraintName == "uq_finance_transfers_monthly" || strings.Contains(pgErr.Message, "uq_finance_transfers_monthly"))
-	}
-	return false
-}
-
 func (r *transferPostgresRepository) GetByID(ctx context.Context, tenantID, id string) (*transfer.OwnerTransfer, error) {
 	var metadata []byte
 	err := r.db.QueryRow(ctx, "SELECT metadata FROM financial.transfers WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL", id, tenantID).Scan(&metadata)
 	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, nil
+		}
 		return nil, fmt.Errorf("transfer not found: %w", err)
 	}
 	var t transfer.OwnerTransfer
-	_ = json.Unmarshal(metadata, &t)
+	if err := json.Unmarshal(metadata, &t); err != nil {
+		return nil, err
+	}
 	return &t, nil
 }
 
 func (r *transferPostgresRepository) Update(ctx context.Context, t *transfer.OwnerTransfer) error {
 	t.UpdatedAt = time.Now()
-	metadata, _ := json.Marshal(t)
-	_, err := r.db.Exec(ctx, "UPDATE financial.transfers SET metadata = $1, updated_at = NOW() WHERE id = $2 AND tenant_id = $3 AND deleted_at IS NULL", string(metadata), t.ID, t.TenantID)
-	return err
+	metadata, err := json.Marshal(t)
+	if err != nil {
+		return err
+	}
+	result, err := r.db.Exec(ctx, "UPDATE financial.transfers SET metadata = $1, updated_at = NOW() WHERE id = $2 AND tenant_id = $3 AND deleted_at IS NULL", string(metadata), t.ID, t.TenantID)
+	if err != nil {
+		return err
+	}
+	rows, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if rows != 1 {
+		return fmt.Errorf("transfer not found")
+	}
+	return nil
+}
+
+// UpdateIfVersion persists an optimistic lifecycle mutation. The revision is
+// the metadata.updated_at snapshot read with the aggregate, which also changes
+// whenever ApplyDeduction commits. A stale Approve/Process therefore fails
+// instead of replacing the entire JSON document and losing the deduction.
+func (r *transferPostgresRepository) UpdateIfVersion(ctx context.Context, item *transfer.OwnerTransfer, expected time.Time) (bool, error) {
+	expectedVersion := expected.Format(time.RFC3339Nano)
+	item.UpdatedAt = time.Now()
+	metadata, err := json.Marshal(item)
+	if err != nil {
+		return false, err
+	}
+	result, err := r.db.Exec(ctx, `
+		UPDATE financial.transfers
+		SET metadata = $1, updated_at = NOW()
+		WHERE id = $2
+		  AND tenant_id = $3
+		  AND deleted_at IS NULL
+		  AND (
+			metadata->>'updated_at' = $4
+			OR ($5 AND NOT (metadata ? 'updated_at'))
+		  )
+	`, string(metadata), item.ID, item.TenantID, expectedVersion, expected.IsZero())
+	if err != nil {
+		return false, err
+	}
+	rows, err := result.RowsAffected()
+	if err != nil {
+		return false, err
+	}
+	return rows == 1, nil
 }
 
 func (r *transferPostgresRepository) UpdateStatus(ctx context.Context, tenantID, id string, status transfer.Status) error {
