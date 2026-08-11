@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	pkgctx "github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/events/contracts"
@@ -40,8 +41,8 @@ func getString(m map[string]interface{}, key string) string {
 // active partnership, splits the commission per the partnership
 // CommissionModel and records a franchise royalty.
 //
-// `saleBillingPlanService` is optional — when nil the SALE branch falls
-// back to the legacy single "Parcela Inicial / Sinal" charge.
+// `saleBillingPlanService` is optional — when nil the SALE branch does not
+// fabricate a payment plan that was never approved by the operator.
 //
 // `commissionRulesService` is optional — when nil the commission share
 // resolution falls back to commission.DefaultPercentages.
@@ -51,8 +52,10 @@ func NewContractSignedEventHandler(pgDB *database.PostgresDB, chargeService *Cha
 		NewOwnerTransferHandler(transferService, tenantSettings),
 		NewBrokerCommissionHandler(txService, commissionService, commissionRulesService).WithTenantSettings(tenantSettings),
 		NewCrossCompanyHandler(crossRepo, txService, commissionService, partnerRoyaltyService),
-	).WithDB(pgDB).
-		WithPayoutProvisioning(NewPayoutProvisioningStep(payoutOrchestration))
+	).WithDB(pgDB)
+	if payoutOrchestration != nil {
+		chain.WithPayoutProvisioning(NewPayoutProvisioningStep(payoutOrchestration))
+	}
 
 	return func(ctx context.Context, event events.Event) error {
 		in, err := parseContractSignedEvent(event)
@@ -61,20 +64,10 @@ func NewContractSignedEventHandler(pgDB *database.PostgresDB, chargeService *Cha
 		}
 
 		p := in.Payload
-
-		// Resolve o percentual-base uma vez com a mesma regra pura usada pelo
-		// preview. O plano por beneficiário será preenchido pelo broker step
-		// depois do eventual ajuste cross-company e compartilhado com o payout.
-		if p.CommissionPct == 0 && tenantSettings != nil {
-			if settings, err := tenantSettings.Get(ctx, p.TenantID); err == nil {
-				p.CommissionPct = ResolveCommissionPercentage(p.Type, p.CommissionPct, settings)
-				log.Printf("[INFO] commission_pct auto-filled from tenant defaults for deal %s: %.1f%%",
-					p.DealID, p.CommissionPct)
-			}
-		}
-		in.CommissionPlan = &ResolvedCommissionPlan{}
-
-		// Business Rules Validations - Return Early
+		// Reject malformed business payloads before resolving tenant-scoped
+		// defaults or opening the privileged cross-tenant transaction. Besides
+		// avoiding needless database work, this preserves deterministic validation
+		// errors for producers that submit more than one invalid field.
 		if p.Value <= 0 {
 			return fmt.Errorf("invalid contract value: must be greater than 0")
 		}
@@ -87,26 +80,59 @@ func NewContractSignedEventHandler(pgDB *database.PostgresDB, chargeService *Cha
 		if p.DealID == "" || p.ContractID == "" {
 			return fmt.Errorf("invalid contract payload: deal_id and contract_id are required")
 		}
-
-		log.Printf("[AUDIT] Generating financials for contract %s (type: %s, value: %.2f, commission: %.1f%%, tenant_id: %s)\n",
-			p.ContractID, p.Type, p.Value, p.CommissionPct, p.TenantID)
-
-		if err := chain.Handle(ctx, in); err != nil {
-			return err
+		if p.TenantID == "" {
+			return fmt.Errorf("invalid contract payload: tenant_id is required")
 		}
-		// Audit: plan hash is now deterministic and shared between preview and
-		// contract.signed. Recording it here lets reconciliation tooling compare
-		// preview-vs-execution hashes per contract.
-		if in.CommissionPlan != nil && in.CommissionPlan.PlanHash != "" {
-			log.Printf("[INFO] commission plan resolved for contract %s: plan_hash=%s total_amount=%.2f shares=%d retained_pct=%.1f%%",
-				p.ContractID, in.CommissionPlan.PlanHash, in.CommissionPlan.TotalAmount,
-				len(in.CommissionPlan.Shares), in.CommissionPlan.RetainedPercentage)
+		// Service-role execution is deliberately limited to authenticated
+		// internal deliveries whose AMQP tenant header exactly matches the
+		// immutable payload tenant. This prevents a forged/misrouted event from
+		// using the BYPASSRLS transaction to write another company's graph.
+		if pgDB != nil {
+			eventTenantID, tenantErr := pkgctx.GetTenantID(ctx)
+			if tenantErr != nil {
+				return fmt.Errorf("contract.signed requires tenant context: %w", tenantErr)
+			}
+			if eventTenantID != p.TenantID {
+				return fmt.Errorf("contract.signed tenant mismatch: header=%s payload=%s", eventTenantID, p.TenantID)
+			}
 		}
-		// FIN-COM-01/08: Payout provisioning is now part of the chain
-		// (step 5: PayoutProvisioningStep), running inside the same DB
-		// transaction. Best-effort failures are routed to audit for
-		// outbox-style retry.
-		return nil
+
+		execute := func(execCtx context.Context) error {
+			// Resolve o percentual-base uma vez com a mesma regra pura usada pelo
+			// preview. O plano por beneficiário será preenchido pelo broker step
+			// depois do eventual ajuste cross-company e compartilhado com o payout.
+			if p.CommissionPct == 0 && tenantSettings != nil {
+				settings, settingsErr := tenantSettings.Get(execCtx, p.TenantID)
+				if settingsErr != nil {
+					return fmt.Errorf("load tenant financial settings: %w", settingsErr)
+				}
+				p.CommissionPct = ResolveCommissionPercentage(p.Type, p.CommissionPct, settings)
+				log.Printf("[INFO] commission_pct auto-filled from tenant defaults for deal %s: %.1f%%",
+					p.DealID, p.CommissionPct)
+			}
+			in.CommissionPlan = &ResolvedCommissionPlan{}
+
+			log.Printf("[AUDIT] Generating financials for contract %s (type: %s, value: %.2f, commission: %.1f%%, tenant_id: %s)\n",
+				p.ContractID, p.Type, p.Value, p.CommissionPct, p.TenantID)
+
+			if err := chain.Handle(execCtx, in); err != nil {
+				return err
+			}
+			// Audit: plan hash is now deterministic and shared between preview and
+			// contract.signed. Recording it here lets reconciliation tooling compare
+			// preview-vs-execution hashes per contract.
+			if in.CommissionPlan != nil && in.CommissionPlan.PlanHash != "" {
+				log.Printf("[INFO] commission plan resolved for contract %s: plan_hash=%s total_amount=%.2f shares=%d retained_pct=%.1f%%",
+					p.ContractID, in.CommissionPlan.PlanHash, in.CommissionPlan.TotalAmount,
+					len(in.CommissionPlan.Shares), in.CommissionPlan.RetainedPercentage)
+			}
+			return nil
+		}
+
+		if pgDB != nil {
+			return pgDB.RunInServiceContext(ctx, execute)
+		}
+		return execute(ctx)
 	}
 }
 

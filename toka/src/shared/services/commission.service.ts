@@ -5,6 +5,7 @@ export type CommissionRole = "captador" | "co_captador" | "visitador" | "fechame
 export type DeductionKind = "IRRF" | "INSS" | "ISS" | "OUTROS";
 
 export interface Deduction {
+  id?: string;
   kind: DeductionKind;
   description?: string;
   amount: number;
@@ -113,13 +114,15 @@ class CommissionService {
     return res.data?.data;
   }
 
-  async addDeduction(id: string, deduction: Deduction): Promise<Commission> {
+  async addDeduction(id: string, deduction: Deduction & { deduction_id?: string }): Promise<Commission> {
     const res = await api.post<{ data: Commission }>(`${this.baseUrl}/${id}/deductions`, deduction);
     return res.data?.data;
   }
 
-  async removeDeduction(id: string, index: number): Promise<Commission> {
-    const res = await api.delete<{ data: Commission }>(`${this.baseUrl}/${id}/deductions/${index}`);
+  async removeDeduction(id: string, deductionId: string): Promise<Commission> {
+    const res = await api.delete<{ data: Commission }>(
+      `${this.baseUrl}/${id}/deductions/${encodeURIComponent(deductionId)}`,
+    );
     return res.data?.data;
   }
 }

@@ -10,12 +10,14 @@ import (
 )
 
 type mockInvoiceRepo struct {
-	createErr error
-	getErr    error
-	updateErr error
-	listErr   error
-	inv       *invoice.Invoice
-	invoices  []*invoice.Invoice
+	createErr            error
+	getErr               error
+	updateErr            error
+	listErr              error
+	inv                  *invoice.Invoice
+	invoices             []*invoice.Invoice
+	getTenantID          string
+	getReferenceTenantID string
 }
 
 func (m *mockInvoiceRepo) Create(ctx context.Context, inv *invoice.Invoice) error {
@@ -25,13 +27,18 @@ func (m *mockInvoiceRepo) Create(ctx context.Context, inv *invoice.Invoice) erro
 	m.inv = inv
 	return nil
 }
-func (m *mockInvoiceRepo) GetByID(ctx context.Context, id string) (*invoice.Invoice, error) {
+func (m *mockInvoiceRepo) GetByID(ctx context.Context, tenantID, id string) (*invoice.Invoice, error) {
+	m.getTenantID = tenantID
+	if m.inv != nil && m.inv.TenantID != tenantID {
+		return nil, m.getErr
+	}
 	return m.inv, m.getErr
 }
 func (m *mockInvoiceRepo) GetBySourceEventID(ctx context.Context, tenantID, sourceEventID string) (*invoice.Invoice, error) {
 	return m.inv, m.getErr
 }
-func (m *mockInvoiceRepo) GetByReferenceID(ctx context.Context, refID string) ([]*invoice.Invoice, error) {
+func (m *mockInvoiceRepo) GetByReferenceID(ctx context.Context, tenantID, refID string) ([]*invoice.Invoice, error) {
+	m.getReferenceTenantID = tenantID
 	return m.invoices, m.getErr
 }
 func (m *mockInvoiceRepo) Update(ctx context.Context, inv *invoice.Invoice) error {
@@ -124,6 +131,19 @@ func TestInvoiceService_GetByID(t *testing.T) {
 		if res.ID != inv.ID {
 			t.Errorf("expected id %s, got %s", inv.ID, res.ID)
 		}
+		if repo.getTenantID != "tenant-1" {
+			t.Errorf("repository tenant: got %q, want tenant-1", repo.getTenantID)
+		}
+	})
+
+	t.Run("tenant scoped not found", func(t *testing.T) {
+		_, err := svc.GetByID(ctx, "tenant-2", inv.ID)
+		if err == nil {
+			t.Fatal("expected foreign-tenant invoice to be hidden")
+		}
+		if repo.getTenantID != "tenant-2" {
+			t.Errorf("repository tenant: got %q, want tenant-2", repo.getTenantID)
+		}
 	})
 
 	t.Run("not found", func(t *testing.T) {
@@ -143,4 +163,22 @@ func TestInvoiceService_GetByID(t *testing.T) {
 		}
 		repo.getErr = nil // reset
 	})
+}
+
+func TestInvoiceService_GetByReferenceIDScopesTenant(t *testing.T) {
+	t.Parallel()
+	inv, _ := invoice.New("ref-1", "payer-1", 100.0, time.Now(), invoice.TypeRent, "tenant-1")
+	repo := &mockInvoiceRepo{invoices: []*invoice.Invoice{inv}}
+	svc := NewInvoiceService(repo, nil)
+
+	got, err := svc.GetByReferenceID(context.Background(), "tenant-1", "ref-1")
+	if err != nil {
+		t.Fatalf("get by reference: %v", err)
+	}
+	if len(got) != 1 || got[0].ID != inv.ID {
+		t.Fatalf("unexpected invoices: %#v", got)
+	}
+	if repo.getReferenceTenantID != "tenant-1" {
+		t.Fatalf("repository tenant: got %q, want tenant-1", repo.getReferenceTenantID)
+	}
 }

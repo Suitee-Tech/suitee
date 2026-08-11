@@ -20,4 +20,3 @@ export interface Transaction {
    *  UUID aleatório = gerado manualmente via Finance.tsx */
   sourceEventID?: string;
 }
-

@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -278,9 +279,10 @@ func (h *TransferHandler) GetByID(c *gin.Context) {
 // @Produce      json
 // @Security     BearerAuth
 // @Param        id path string true "Transfer ID"
-// @Success      200  {object}  response.Response
+// @Success      200  {object}  response.Response{data=transfer.OwnerTransfer}
 // @Failure      400  {object}  response.Response
 // @Failure      404  {object}  response.Response
+// @Failure      409  {object}  response.Response
 // @Failure      500  {object}  response.Response
 // @Router       /transfers/{id}/approve [post]
 func (h *TransferHandler) Approve(c *gin.Context) {
@@ -302,6 +304,8 @@ func (h *TransferHandler) Approve(c *gin.Context) {
 	if err := h.service.Approve(c.Request.Context(), tenantID, id, actor, actorLabel); err != nil {
 		if err.Error() == "transfer not found" {
 			response.NotFound(c, err.Error())
+		} else if errors.Is(err, transfer.ErrConcurrentModification) {
+			response.Conflict(c, err.Error())
 		} else if err.Error() == "transfer must be in PENDING status to approve" {
 			response.ValidationError(c, err.Error())
 		} else {
@@ -309,7 +313,12 @@ func (h *TransferHandler) Approve(c *gin.Context) {
 		}
 		return
 	}
-	response.Success(c, "Transfer approved successfully", nil)
+	updated, err := h.service.GetByID(c.Request.Context(), tenantID, id)
+	if err != nil {
+		respondInternalError(c, err)
+		return
+	}
+	response.Success(c, "Transfer approved successfully", updated)
 }
 
 // Process godoc
@@ -320,9 +329,10 @@ func (h *TransferHandler) Approve(c *gin.Context) {
 // @Produce      json
 // @Security     BearerAuth
 // @Param        id path string true "Transfer ID"
-// @Success      200  {object}  response.Response
+// @Success      200  {object}  response.Response{data=transfer.OwnerTransfer}
 // @Failure      400  {object}  response.Response
 // @Failure      404  {object}  response.Response
+// @Failure      409  {object}  response.Response
 // @Failure      500  {object}  response.Response
 // @Router       /transfers/{id}/process [post]
 func (h *TransferHandler) Process(c *gin.Context) {
@@ -340,6 +350,8 @@ func (h *TransferHandler) Process(c *gin.Context) {
 	if err := h.service.Process(c.Request.Context(), tenantID, id, actor, actorLabel); err != nil {
 		if err.Error() == "transfer not found" {
 			response.NotFound(c, err.Error())
+		} else if errors.Is(err, transfer.ErrConcurrentModification) {
+			response.Conflict(c, err.Error())
 		} else if err.Error() == "transfer must be in APPROVED status to process" {
 			response.ValidationError(c, err.Error())
 		} else {
@@ -347,7 +359,12 @@ func (h *TransferHandler) Process(c *gin.Context) {
 		}
 		return
 	}
-	response.Success(c, "Transfer processed successfully", nil)
+	updated, err := h.service.GetByID(c.Request.Context(), tenantID, id)
+	if err != nil {
+		respondInternalError(c, err)
+		return
+	}
+	response.Success(c, "Transfer processed successfully", updated)
 }
 
 // Receipt godoc

@@ -46,9 +46,9 @@ type CategoryBucket struct {
 }
 
 // DREReport é o demonstrativo de resultado simplificado do período:
-// Receita Bruta (charges PAID por type), Despesas (transactions debit por
-// category), e Resultado Líquido. As linhas seguem o agrupamento que o
-// frontend usa para a tabela colapsável.
+// Receita Bruta realizada (cada pagamento de charge, inclusive parcial, por
+// type), Despesas liquidadas (transactions debit por category), e Resultado
+// Líquido. As linhas seguem o agrupamento usado pelo frontend.
 type DREReport struct {
 	TenantID    string           `json:"tenant_id"`
 	From        time.Time        `json:"from"`
@@ -96,9 +96,9 @@ type CashFlowReport struct {
 type KPIs struct {
 	TenantID            string    `json:"tenant_id"`
 	GeneratedAt         time.Time `json:"generated_at"`
-	RevenueMonthCents   int64     `json:"revenue_month_cents"`   // charges PAID no mês corrente
+	RevenueMonthCents   int64     `json:"revenue_month_cents"`   // pagamentos de charges no mês corrente
 	RevenueLast30Cents  int64     `json:"revenue_last_30_cents"` // janela móvel 30d (proxy MRR)
-	ReceivableCents     int64     `json:"receivable_cents"`      // charges PENDING + OVERDUE
+	ReceivableCents     int64     `json:"receivable_cents"`      // PENDING + OVERDUE + saldo de PARTIALLY_PAID
 	OverdueCents        int64     `json:"overdue_cents"`         // só OVERDUE
 	OverdueCount        int       `json:"overdue_count"`
 	DelinquencyPct      float64   `json:"delinquency_pct"` // overdue / (receivable+paid_month) × 100
@@ -117,8 +117,8 @@ type ReconciliationFinding struct {
 	Category   string `json:"category"` // duplicate | orphan | excess | suballoc | consistency
 	EntityType string `json:"entity_type"`
 	EntityID   string `json:"entity_id"`
-	Reference  string `json:"reference"`  // related entity or value
-	Message    string `json:"message"`    // human-readable description
+	Reference  string `json:"reference"` // related entity or value
+	Message    string `json:"message"`   // human-readable description
 }
 
 // ReconciliationReport is the top-level output of the reconciliation
@@ -126,22 +126,22 @@ type ReconciliationFinding struct {
 // and includes summary counts. The report is read-only — it never
 // modifies data.
 type ReconciliationReport struct {
-	TenantID    string                   `json:"tenant_id"`
-	GeneratedAt time.Time                `json:"generated_at"`
-	DryRun      bool                     `json:"dry_run"`
-	Summary     ReconciliationSummary    `json:"summary"`
-	Findings    []ReconciliationFinding  `json:"findings"`
+	TenantID    string                  `json:"tenant_id"`
+	GeneratedAt time.Time               `json:"generated_at"`
+	DryRun      bool                    `json:"dry_run"`
+	Summary     ReconciliationSummary   `json:"summary"`
+	Findings    []ReconciliationFinding `json:"findings"`
 }
 
 // ReconciliationSummary provides aggregate counts of findings by category
 // so operators can prioritise investigation.
 type ReconciliationSummary struct {
-	TotalFindings   int `json:"total_findings"`
-	Errors          int `json:"errors"`
-	Warnings        int `json:"warnings"`
-	Duplicates      int `json:"duplicates"`
-	Orphans         int `json:"orphans"`
-	ExcessAlloc     int `json:"excess_alloc"`
-	SubAlloc        int `json:"sub_alloc"`
-	Consistency     int `json:"consistency"`
+	TotalFindings int `json:"total_findings"`
+	Errors        int `json:"errors"`
+	Warnings      int `json:"warnings"`
+	Duplicates    int `json:"duplicates"`
+	Orphans       int `json:"orphans"`
+	ExcessAlloc   int `json:"excess_alloc"`
+	SubAlloc      int `json:"sub_alloc"`
+	Consistency   int `json:"consistency"`
 }

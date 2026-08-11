@@ -5,6 +5,7 @@
 package partner_royalty
 
 import (
+	"errors"
 	"time"
 
 	"github.com/google/uuid"
@@ -36,9 +37,48 @@ type PartnerRoyalty struct {
 	Currency      string     `json:"currency" bson:"currency"`
 	Status        Status     `json:"status" bson:"status"`
 	SourceEventID string     `json:"source_event_id,omitempty"`
+	PayoutOrderID string     `json:"payout_order_id,omitempty"`
 	CreatedAt     time.Time  `json:"created_at" bson:"created_at"`
 	UpdatedAt     time.Time  `json:"updated_at" bson:"updated_at"`
 	PaidAt        *time.Time `json:"paid_at,omitempty" bson:"paid_at,omitempty"`
+}
+
+func (pr *PartnerRoyalty) Approve() error {
+	if pr.Status == StatusApproved {
+		return nil
+	}
+	if pr.Status != StatusPending {
+		return errors.New("only PENDING partner royalties can be approved")
+	}
+	pr.Status = StatusApproved
+	pr.UpdatedAt = time.Now()
+	return nil
+}
+
+func (pr *PartnerRoyalty) MarkPaid() error {
+	if pr.Status == StatusPaid {
+		return nil
+	}
+	if pr.Status != StatusPending && pr.Status != StatusApproved {
+		return errors.New("only PENDING/APPROVED partner royalties can be marked paid")
+	}
+	now := time.Now()
+	pr.Status = StatusPaid
+	pr.PaidAt = &now
+	pr.UpdatedAt = now
+	return nil
+}
+
+func (pr *PartnerRoyalty) Cancel() error {
+	if pr.Status == StatusCancelled {
+		return nil
+	}
+	if pr.Status == StatusPaid {
+		return errors.New("cannot cancel a PAID partner royalty")
+	}
+	pr.Status = StatusCancelled
+	pr.UpdatedAt = time.Now()
+	return nil
 }
 
 // New builds a PENDING royalty. payeeTenant (the franchisor) is also stored as

@@ -20,9 +20,9 @@ type SearchFilter struct {
 
 type Repository interface {
 	Create(ctx context.Context, invoice *Invoice) error
-	GetByID(ctx context.Context, id string) (*Invoice, error)
+	GetByID(ctx context.Context, tenantID, id string) (*Invoice, error)
 	GetBySourceEventID(ctx context.Context, tenantID, sourceEventID string) (*Invoice, error)
-	GetByReferenceID(ctx context.Context, referenceID string) ([]*Invoice, error)
+	GetByReferenceID(ctx context.Context, tenantID, referenceID string) ([]*Invoice, error)
 	Update(ctx context.Context, invoice *Invoice) error
 	List(ctx context.Context, tenantID string, status *Status, referenceID *string) ([]*Invoice, error)
 	Search(ctx context.Context, tenantID string, filter SearchFilter) ([]*Invoice, int64, error)

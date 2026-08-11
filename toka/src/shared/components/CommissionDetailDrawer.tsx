@@ -74,7 +74,8 @@ export function CommissionDetailDrawer({ commission, brokerLabel, contractLabel,
   const navigate = useNavigate();
   const status: CommissionStatus | undefined = commission?.status;
   const statusMeta = status ? STATUS_META[status] : null;
-  const actions = status ? availableCommissionActions(status) : [];
+  const managedByPayout = Boolean(commission?.payout_order_id);
+  const actions = status && !managedByPayout ? availableCommissionActions(status) : [];
 
   const copyId = () => {
     if (!commission?.id) return;
@@ -175,6 +176,18 @@ export function CommissionDetailDrawer({ commission, brokerLabel, contractLabel,
                 readOnly={status === "PAID" || status === "CANCELLED"}
               />
 
+              {managedByPayout && (
+                <div className="rounded-xl border border-status-info/30 bg-status-info-soft p-4 space-y-3">
+                  <p className="text-sm font-bold text-status-info">Lifecycle gerenciado pelo payout</p>
+                  <p className="text-xs text-muted-foreground">
+                    Aprovação, pagamento e cancelamento devem ser feitos na ordem de payout vinculada para manter os dois registros sincronizados.
+                  </p>
+                  <Button variant="outline" size="sm" onClick={() => { onClose(); navigate("/financeiro/payouts"); }}>
+                    <DollarSign className="w-4 h-4" /> Abrir payouts
+                  </Button>
+                </div>
+              )}
+
               {(commission.proof_url || commission.note) && (
                 <div className="rounded-xl border border-border bg-muted/30 p-4 space-y-2">
                   <p className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Pagamento</p>
@@ -202,7 +215,9 @@ export function CommissionDetailDrawer({ commission, brokerLabel, contractLabel,
               </Button>
               <div className="flex items-center gap-2 flex-wrap justify-end">
                 {actions.length === 0 ? (
-                  <span className="text-xs text-muted-foreground italic">Nenhuma ação disponível para este status</span>
+                  <span className="text-xs text-muted-foreground italic">
+                    {managedByPayout ? "Use a ordem de payout vinculada" : "Nenhuma ação disponível para este status"}
+                  </span>
                 ) : (
                   actions.map((a) => {
                     if (a === "approve") {
@@ -247,4 +262,3 @@ function Fact({ icon: Icon, label, value, accent }: { icon: typeof DollarSign; l
     </div>
   );
 }
-

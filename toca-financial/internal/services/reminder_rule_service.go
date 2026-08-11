@@ -468,7 +468,9 @@ func (s *ReminderRuleService) EvaluateAndDispatchAll(ctx context.Context, refere
 // --------------------------- Helpers -------------------------------------
 
 func (s *ReminderRuleService) listOpenCharges(ctx context.Context, tenantID string) ([]*charge.Charge, error) {
-	// "" status returns all; we then filter out paid/cancelled. For larger
+	// "" status returns all; we then retain only outstanding lifecycle
+	// states. In particular, REVERSED is terminal and must never receive a
+	// new payment reminder. For larger
 	// tenants the repo could expose a "pending+overdue" status filter.
 	items, _, err := s.chargeRepo.List(ctx, tenantID, "", "", "", 1000, 0)
 	if err != nil {
@@ -476,7 +478,7 @@ func (s *ReminderRuleService) listOpenCharges(ctx context.Context, tenantID stri
 	}
 	open := make([]*charge.Charge, 0, len(items))
 	for _, c := range items {
-		if c.Status == charge.StatusPaid || c.Status == charge.StatusCancelled {
+		if c == nil || !charge.IsOutstandingStatus(c.Status) {
 			continue
 		}
 		open = append(open, c)

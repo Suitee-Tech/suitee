@@ -266,6 +266,29 @@ func TestChargeHandler_Cancel_AlreadyCancelled_Returns409(t *testing.T) {
 	}
 }
 
+func TestChargeHandler_Cancel_ReversedOrPartiallyPaid_Returns409(t *testing.T) {
+	for _, status := range []charge.Status{charge.StatusReversed, charge.StatusPartiallyPaid} {
+		t.Run(string(status), func(t *testing.T) {
+			repo := &mockChargeRepo{charges: make(map[string]*charge.Charge)}
+			seedCharge(repo, "tenant-123", "ch-protected", status)
+			r := setupCancelRouter(repo)
+
+			body, _ := json.Marshal(CancelChargeRequest{Reason: "tentativa indevida"})
+			req, _ := http.NewRequest("POST", "/charges/ch-protected/cancel", bytes.NewBuffer(body))
+			req.Header.Set("Content-Type", "application/json")
+			w := httptest.NewRecorder()
+			r.ServeHTTP(w, req)
+
+			if w.Code != http.StatusConflict {
+				t.Fatalf("expected 409 for %s charge, got %d. Body: %s", status, w.Code, w.Body.String())
+			}
+			if got := repo.charges["ch-protected"].Status; got != status {
+				t.Fatalf("status should remain %s, got %s", status, got)
+			}
+		})
+	}
+}
+
 func TestChargeHandler_Cancel_MissingReason_Returns400(t *testing.T) {
 	repo := &mockChargeRepo{charges: make(map[string]*charge.Charge)}
 	seedCharge(repo, "tenant-123", "ch-pending", charge.StatusPending)

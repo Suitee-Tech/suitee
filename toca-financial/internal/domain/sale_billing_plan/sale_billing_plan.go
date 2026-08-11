@@ -82,13 +82,13 @@ type SaleBillingPlan struct {
 // Zero-valued fields mean "leg not used" and are excluded from charges
 // and validation totals. Passed by value to keep call sites readable.
 type CompositeInput struct {
-	DacaoAmountCents int64
-	DacaoDescription string
-	TrocaAmountCents int64
-	TrocaDescription string
-	SaldoAmountCents int64
-	SaldoDueDate     *time.Time
-	SaldoDescription string
+	DacaoAmountCents int64      `json:"dacao_amount_cents,omitempty"`
+	DacaoDescription string     `json:"dacao_description,omitempty"`
+	TrocaAmountCents int64      `json:"troca_amount_cents,omitempty"`
+	TrocaDescription string     `json:"troca_description,omitempty"`
+	SaldoAmountCents int64      `json:"saldo_amount_cents,omitempty"`
+	SaldoDueDate     *time.Time `json:"saldo_due_date,omitempty"`
+	SaldoDescription string     `json:"saldo_description,omitempty"`
 }
 
 // New constructs a plan and validates the composite invariant:

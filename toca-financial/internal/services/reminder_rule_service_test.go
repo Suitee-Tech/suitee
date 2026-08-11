@@ -147,6 +147,27 @@ func TestEvaluateAndDispatch_firesMatchingRules(t *testing.T) {
 	}
 }
 
+func TestEvaluateAndDispatch_DoesNotNotifyReversedCharge(t *testing.T) {
+	due := time.Date(2026, 5, 20, 0, 0, 0, 0, time.UTC)
+	chRepo := &mockChargeRepo{
+		charges: []*charge.Charge{makeChargeDue(t, "ch-reversed", due, charge.StatusReversed)},
+		total:   1,
+	}
+	rule, _ := reminder_rule.New("t-1", "no vencimento", reminder_rule.TriggerOnDue, 0, []reminder_rule.Channel{reminder_rule.ChannelEmail}, "msg")
+	rule.Enabled = true
+	svc := NewReminderRuleService(&fakeRuleRepo{rules: []*reminder_rule.ReminderRule{rule}}, chRepo)
+	notifier := &stubNotifier{}
+	svc.SetChargeService(notifier)
+
+	res, err := svc.EvaluateAndDispatch(context.Background(), "t-1", due)
+	if err != nil {
+		t.Fatalf("EvaluateAndDispatch() error = %v", err)
+	}
+	if res.ChargesMatched != 0 || res.NotifiesSent != 0 || len(notifier.calls) != 0 {
+		t.Fatalf("REVERSED charge reached reminder flow: result=%+v calls=%v", res, notifier.calls)
+	}
+}
+
 func TestEvaluateAndDispatch_skipsAlreadyRemindedToday(t *testing.T) {
 	due := time.Date(2026, 5, 20, 0, 0, 0, 0, time.UTC)
 	c := makeChargeDue(t, "ch-1", due, charge.StatusPending)

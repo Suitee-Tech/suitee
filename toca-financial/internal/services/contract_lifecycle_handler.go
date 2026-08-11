@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/oginoino/toca/pkg/events"
+	"github.com/oginoino/toca/pkg/events/contracts"
 	"github.com/oginoino/toca/toca-financial/internal/domain/charge"
 	"github.com/oginoino/toca/toca-financial/internal/domain/rental"
 	"github.com/oginoino/toca/toca-financial/internal/domain/transaction"
@@ -111,50 +112,74 @@ func NewContractTerminatedEventHandler(
 	}
 }
 
-// NewContractReadjustedEventHandler atualiza o RentalChargeConfig com o novo
-// valor mensal. Charges já emitidos NÃO são alterados — apenas geração futura
-// (RentalChargeConfigService.GenerateChargesByID) usa o novo valor.
+// NewContractReadjustedEventHandler stores an ordered effective-date schedule
+// and recalculates only future PENDING charges covered by the adjustment.
 func NewContractReadjustedEventHandler(rentalConfigService *RentalChargeConfigService) events.EventHandler {
 	return func(ctx context.Context, event events.Event) error {
-		m, ok := event.Payload().(map[string]interface{})
-		if !ok {
+		var payload contracts.ContractReadjustedEventPayload
+		switch raw := event.Payload().(type) {
+		case contracts.ContractReadjustedEventPayload:
+			payload = raw
+		case *contracts.ContractReadjustedEventPayload:
+			if raw == nil {
+				return fmt.Errorf("invalid nil contract.readjusted payload")
+			}
+			payload = *raw
+		case map[string]interface{}:
+			payload = contracts.ContractReadjustedEventPayload{
+				TenantID:      getString(raw, "tenant_id"),
+				ContractID:    getString(raw, "contract_id"),
+				DealID:        getString(raw, "deal_id"),
+				PreviousValue: getFloat(raw, "previous_value"),
+				NewValue:      getFloat(raw, "new_value"),
+				EffectiveFrom: getString(raw, "effective_from"),
+				Timestamp:     getString(raw, "timestamp"),
+			}
+		default:
 			return fmt.Errorf("invalid payload type: %T", event.Payload())
 		}
-		tenantID := getString(m, "tenant_id")
-		contractID := getString(m, "contract_id")
-		newValue, _ := m["new_value"].(float64)
-		if tenantID == "" || contractID == "" || newValue <= 0 {
+		if payload.TenantID == "" || payload.ContractID == "" || payload.NewValue <= 0 {
 			return fmt.Errorf("invalid contract.readjusted payload")
+		}
+		effectiveFrom, err := parseReadjustmentTime(payload.EffectiveFrom)
+		if err != nil {
+			return fmt.Errorf("invalid contract.readjusted effective_from: %w", err)
+		}
+		occurredAt, err := parseReadjustmentTime(payload.Timestamp)
+		if err != nil {
+			return fmt.Errorf("invalid contract.readjusted timestamp: %w", err)
 		}
 		if rentalConfigService == nil {
 			return nil
 		}
-		cfg, err := rentalConfigService.GetByContractID(ctx, tenantID, contractID)
+		newCents := int64(math.Round(payload.NewValue * 100))
+		cfg, updated, err := rentalConfigService.ApplyReadjustment(
+			ctx, payload.TenantID, payload.ContractID, event.EventID(), newCents, effectiveFrom, occurredAt,
+		)
 		if err != nil {
 			return err
 		}
 		if cfg == nil {
-			log.Printf("contract.readjusted: no rental_charge_config for contract=%s tenant=%s — skipping", contractID, tenantID)
+			log.Printf("contract.readjusted: no rental_charge_config for contract=%s tenant=%s — skipping", payload.ContractID, payload.TenantID)
 			return nil
 		}
-		newCents := int64(math.Round(newValue * 100))
-		if cfg.MonthlyAmount == newCents {
-			return nil
-		}
-		previous := cfg.MonthlyAmount
-		cfg.MonthlyAmount = newCents
-		cfg.UpdatedAt = time.Now()
-		// Bump the revision counter so charges regenerated at the new amount
-		// get fresh source_event_ids and don't collide with the previously
-		// emitted rows on the unique index.
-		cfg.MonthlyProductRevision++
-		if err := rentalConfigService.repo.Update(ctx, cfg); err != nil {
-			return err
-		}
-		log.Printf("[AUDIT] contract.readjusted tenant=%s contract=%s previousCents=%d newCents=%d",
-			tenantID, contractID, previous, newCents)
+		log.Printf("[AUDIT] contract.readjusted tenant=%s contract=%s effective_from=%s newCents=%d updatedCharges=%d",
+			payload.TenantID, payload.ContractID, effectiveFrom.Format(time.RFC3339), newCents, updated)
 		return nil
 	}
+}
+
+func parseReadjustmentTime(raw string) (time.Time, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return time.Time{}, fmt.Errorf("value is required")
+	}
+	for _, layout := range []string{time.RFC3339Nano, time.RFC3339, "2006-01-02"} {
+		if parsed, err := time.Parse(layout, raw); err == nil {
+			return parsed, nil
+		}
+	}
+	return time.Time{}, fmt.Errorf("unsupported time format %q", raw)
 }
 
 // createTerminationTransaction registra um lançamento de caução como Transaction
@@ -188,14 +213,20 @@ func cancelFutureCharges(ctx context.Context, chargeRepo rentalChargeConfigCharg
 			if c == nil {
 				continue
 			}
-			if c.Status == charge.StatusPaid || c.Status == charge.StatusCancelled || c.Status == charge.StatusPartiallyPaid {
+			if c.Status != charge.StatusPending && c.Status != charge.StatusOverdue {
 				continue
 			}
+			expectedVersion := c.UpdatedAt
 			if err := c.Cancel(); err != nil {
 				continue
 			}
-			if err := chargeRepo.Update(ctx, c); err != nil {
+			updated, err := updateChargeIfCurrent(ctx, chargeRepo, c, expectedVersion)
+			if err != nil {
 				log.Printf("[WARN] cancel charge %s failed: %v", c.ID, err)
+				continue
+			}
+			if !updated {
+				log.Printf("[WARN] cancel charge %s skipped after concurrent modification", c.ID)
 				continue
 			}
 			cancelled++
@@ -209,4 +240,18 @@ func cancelFutureCharges(ctx context.Context, chargeRepo rentalChargeConfigCharg
 		log.Printf("[AUDIT] cancelled %d future charges for contract=%s", cancelled, contractID)
 	}
 	return nil
+}
+
+// updateChargeIfCurrent uses the optimistic repository capability available
+// in PostgreSQL to prevent stale background jobs from overwriting a payment,
+// reversal or cancellation committed after their read. Lightweight test fakes
+// and alternate repositories retain the legacy Update fallback.
+func updateChargeIfCurrent(ctx context.Context, repo rentalChargeConfigChargeRepo, c *charge.Charge, expectedVersion time.Time) (bool, error) {
+	if versioned, ok := repo.(chargeVersionedRepository); ok {
+		return versioned.UpdateIfVersion(ctx, c, expectedVersion)
+	}
+	if err := repo.Update(ctx, c); err != nil {
+		return false, err
+	}
+	return true, nil
 }

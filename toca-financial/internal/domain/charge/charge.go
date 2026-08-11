@@ -3,6 +3,7 @@ package charge
 import (
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -19,6 +20,31 @@ const (
 	StatusPartiallyPaid Status = "PARTIALLY_PAID"
 	StatusReversed      Status = "REVERSED"
 )
+
+// IsOutstandingStatus reports whether a charge still participates in the
+// receivables/dunning lifecycle. Keeping this predicate in the domain avoids
+// accidentally treating terminal REVERSED rows as collectible in reminders,
+// late-fee calculation or collection reconciliation.
+func IsOutstandingStatus(status Status) bool {
+	switch status {
+	case StatusPending, StatusOverdue, StatusPartiallyPaid:
+		return true
+	default:
+		return false
+	}
+}
+
+// IsClosedStatus reports whether a charge no longer has an outstanding
+// receivable. PAID may still transition once to REVERSED, but both states are
+// closed for billing and delinquency purposes; CANCELLED is terminal as well.
+func IsClosedStatus(status Status) bool {
+	switch status {
+	case StatusPaid, StatusCancelled, StatusReversed:
+		return true
+	default:
+		return false
+	}
+}
 
 type ChargeType string
 
@@ -68,8 +94,8 @@ type Charge struct {
 	// charge. Populated by ChargeService.Notify after a successful send. UI
 	// uses the count + last timestamp to badge the row and warn operators
 	// before triggering duplicates within a short window.
-	RemindersSent []ReminderEntry `json:"reminders_sent,omitempty"`
-	AppliedEventIDs []string `json:"applied_event_ids,omitempty"`
+	RemindersSent   []ReminderEntry `json:"reminders_sent,omitempty"`
+	AppliedEventIDs []string        `json:"applied_event_ids,omitempty"`
 	// SourceEventID is a deterministic identifier for the upstream event
 	// that produced this charge — set by handlers that consume cross-service
 	// events (maintenance.requested, inspection.deductions_recorded, etc.).
@@ -123,6 +149,10 @@ type ReminderEntry struct {
 // so every partial and full payment is preserved independently. The
 // accumulated PaidAmount on the charge is the sum of all entries.
 type PaymentEntry struct {
+	// ID is the stable identity of the payment command that produced this
+	// entry. Keeping it in the append-only log lets retries return the
+	// original result without adding the same money twice.
+	ID          string    `json:"id,omitempty"`
 	AmountCents int64     `json:"amount_cents"`
 	Method      string    `json:"method"`
 	PaidAt      time.Time `json:"paid_at"`
@@ -209,7 +239,7 @@ func (c *Charge) CalculateTotal() {
 }
 
 func (c *Charge) CalculateLateFees(lateFeePercent, monthlyInterestPercent float64) {
-	if c.Status == StatusPaid || c.Status == StatusCancelled {
+	if !IsOutstandingStatus(c.Status) {
 		return
 	}
 	if time.Now().Before(c.DueDate) {
@@ -230,51 +260,92 @@ func (c *Charge) CalculateLateFees(lateFeePercent, monthlyInterestPercent float6
 }
 
 func (c *Charge) Pay(amount float64, method string) error {
+	_, err := c.ApplyPayment(uuid.NewString(), amount, method, time.Now())
+	return err
+}
+
+// ApplyPayment appends one uniquely identified payment and returns whether
+// state changed. A retry with the same ID and identical payload is a no-op;
+// reusing the ID with different data is rejected. All comparisons are made
+// in cents so rounding cannot turn a partial payment into an overpayment.
+func (c *Charge) ApplyPayment(paymentID string, amount float64, method string, paidAt time.Time) (bool, error) {
+	paymentID = strings.TrimSpace(paymentID)
+	method = strings.TrimSpace(method)
+	if paymentID == "" {
+		return false, errors.New("payment id is required")
+	}
+	if method == "" {
+		return false, errors.New("payment method is required")
+	}
+	if paidAt.IsZero() {
+		return false, errors.New("payment date is required")
+	}
+
+	moneyAmount := valueobjects.NewMoneyFromFloat(amount)
+	if moneyAmount.Cents() <= 0 {
+		return false, errors.New("payment amount must be greater than zero")
+	}
+
+	for _, entry := range c.Payments {
+		if entry.ID != paymentID {
+			continue
+		}
+		// PaidAt is deliberately not compared: automatic payment endpoints
+		// stamp server time, which naturally differs on an HTTP retry. The
+		// first accepted timestamp remains authoritative.
+		if entry.AmountCents != moneyAmount.Cents() || entry.Method != method {
+			return false, errors.New("payment id was already used with different data")
+		}
+		return false, nil
+	}
+
 	if c.Status == StatusPaid {
-		return errors.New("charge is already paid")
+		return false, errors.New("charge is already paid")
 	}
 	if c.Status == StatusCancelled {
-		return errors.New("cannot pay a cancelled charge")
+		return false, errors.New("cannot pay a cancelled charge")
+	}
+	if c.Status == StatusReversed {
+		return false, errors.New("cannot pay a reversed charge")
 	}
 
-	if amount <= 0 {
-		return errors.New("payment amount must be greater than zero")
+	paidCents := int64(0)
+	if c.PaidAmount != nil {
+		paidCents = c.PaidAmount.Cents()
+	}
+	remainingCents := c.TotalAmount.Cents() - paidCents
+	if remainingCents <= 0 {
+		return false, errors.New("charge has no outstanding balance")
+	}
+	if moneyAmount.Cents() > remainingCents {
+		return false, fmt.Errorf("payment exceeds outstanding balance by %d cents", moneyAmount.Cents()-remainingCents)
 	}
 
-	now := time.Now()
-	moneyAmount := valueobjects.NewMoneyFromFloat(amount)
-	c.PaidAt = &now
-	c.PaymentMethod = method
-	c.UpdatedAt = now
-
-	// Append payment entry (append-only audit log)
-	entry := PaymentEntry{
+	c.Payments = append(c.Payments, PaymentEntry{
+		ID:          paymentID,
 		AmountCents: moneyAmount.Cents(),
 		Method:      method,
-		PaidAt:      now,
-	}
-	c.Payments = append(c.Payments, entry)
-
-	// Accumulate PaidAmount instead of replacing
-	if c.PaidAmount != nil {
-		acc := c.PaidAmount.Add(moneyAmount)
-		c.PaidAmount = &acc
-	} else {
-		c.PaidAmount = &moneyAmount
-	}
-
-	if c.PaidAmount.Cents() >= c.TotalAmount.Cents() {
+		PaidAt:      paidAt,
+	})
+	accumulated := valueobjects.NewMoney(paidCents + moneyAmount.Cents())
+	c.PaidAmount = &accumulated
+	c.PaidAt = &paidAt
+	c.PaymentMethod = method
+	c.UpdatedAt = time.Now()
+	if accumulated.Cents() == c.TotalAmount.Cents() {
 		c.Status = StatusPaid
 	} else {
 		c.Status = StatusPartiallyPaid
 	}
-
-	return nil
+	return true, nil
 }
 
 func (c *Charge) Cancel() error {
-	if c.Status == StatusPaid {
-		return errors.New("cannot cancel a paid charge")
+	if c.Status == StatusCancelled {
+		return nil
+	}
+	if c.Status != StatusPending && c.Status != StatusOverdue {
+		return fmt.Errorf("%w: only PENDING or OVERDUE charges can be cancelled (current: %s)", ErrInvalidState, c.Status)
 	}
 	c.Status = StatusCancelled
 	c.UpdatedAt = time.Now()
@@ -296,8 +367,17 @@ func (c *Charge) Reverse(reason string) error {
 }
 
 func (c *Charge) MarkOverdue() error {
-	if c.Status == StatusPaid || c.Status == StatusCancelled {
-		return errors.New("cannot mark as overdue if paid or cancelled")
+	if c.Status == StatusOverdue {
+		return nil
+	}
+	if c.Status == StatusPartiallyPaid {
+		// Preserve the partial-payment state: overdue reporting derives lateness
+		// from DueDate, while PARTIALLY_PAID is required to calculate only the
+		// remaining receivable instead of the original gross amount.
+		return nil
+	}
+	if c.Status != StatusPending {
+		return fmt.Errorf("%w: only PENDING charges can be marked overdue (current: %s)", ErrInvalidState, c.Status)
 	}
 	c.Status = StatusOverdue
 	c.UpdatedAt = time.Now()
@@ -305,7 +385,7 @@ func (c *Charge) MarkOverdue() error {
 }
 
 func (c *Charge) DaysOverdue() int {
-	if c.Status == StatusPaid || c.Status == StatusCancelled {
+	if !IsOutstandingStatus(c.Status) {
 		return 0
 	}
 	if time.Now().Before(c.DueDate) {
