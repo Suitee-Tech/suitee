@@ -91,7 +91,7 @@ func main() {
 	// exists, so we only declare the repo here.
 	rentalRepo := repository.NewRentalPostgresRepository(pgDB)
 
-	chargeService := service.NewChargeService(chargeRepo, rentalConfigRepo)
+	chargeService := service.NewChargeService(chargeRepo, rentalConfigRepo).WithDB(pgDB)
 
 	// End-to-end billing feature (sale plans + payout orchestration):
 	//   - SaleBillingPlanService pre-generates the SALE installments at
@@ -115,8 +115,7 @@ func main() {
 	transferService := service.NewTransferService(transferRepo)
 
 	txRepo := repository.NewTransactionPostgresRepository(pgDB)
-	txService := service.NewTransactionService(txRepo).
-		WithCommissionCleanup(commRepo)
+	txService := service.NewTransactionService(txRepo).WithDB(pgDB)
 
 	// Cross-company partnership financials — crossRepo reads core.properties
 	// and core.partnerships cross-schema; partnerRoyaltyService persists
@@ -188,12 +187,11 @@ func main() {
 			// step: when a deal closes on a property captured by a partner
 			// company, the commission is split per the partnership model and
 			// (for franchises) a royalty payable is recorded.
-			// Keep the outer chain transaction disabled until every repository in
-			// this pipeline honors database.WithTx. Several aggregates still open
-			// their own transaction or call the raw sqlx handle; enabling it only
-			// for part of the chain creates a false atomicity guarantee and can
-			// self-deadlock when the pool has a single connection (FIN-COM-08).
-			contractSignedHandler := service.NewContractSignedEventHandler(nil, chargeService, transferService, txService, rentalConfigService, rentalService, commService, crossRepo, partnerRoyaltyService, saleBillingPlanService, commissionRulesService, tenantSettingsService, payoutOrchestration)
+			// Every repository reached by this pipeline honors database.WithTx,
+			// including the rental/outbox subflow, whose nested RunInTx reuses the
+			// transaction carried by the context. Keep all financial obligations
+			// from one delivery atomic (FIN-COM-08).
+			contractSignedHandler := service.NewContractSignedEventHandler(pgDB, chargeService, transferService, txService, rentalConfigService, rentalService, commService, crossRepo, partnerRoyaltyService, saleBillingPlanService, commissionRulesService, tenantSettingsService, payoutOrchestration)
 			// IMPORTANT: the signed event is published as "deal.contract.signed"
 			// (pkg/events/contracts/deal_events.go) — same name crm/comm/ops bind
 			// to. A previous binding to "contract.signed" never matched on the
@@ -267,6 +265,7 @@ func main() {
 
 	collectionRepo := repository.NewCollectionPostgresRepository(pgDB)
 	delinquencyService := service.NewDelinquencyService(chargeRepo, collectionRepo, eventBus, service.DefaultDelinquencyConfig())
+	chargeService.SetCollectionResolver(delinquencyService)
 	// Wire the deal client so the engine can read per-contract multa/juros
 	// overrides; falls back to the global config when nothing is set on the
 	// contract. Safe to call even when DEAL_SERVICE_URL isn't configured —
@@ -309,12 +308,12 @@ func main() {
 	}
 	readiness := health.NewReadinessChecker(health.NewPostgresChecker(pgDB.DB.DB))
 	if rb != nil {
-		readiness.Add(health.NewRabbitMQChecker(rb.Channel()))
+		readiness.Add(health.NewDynamicRabbitMQChecker(rb))
 	}
 	health.RegisterGin(r, "toca-financial", readiness)
 	deep := health.NewReadinessChecker(health.NewPostgresDeepChecker(pgDB.DB.DB))
 	if rb != nil {
-		deep.Add(health.NewRabbitMQChecker(rb.Channel()))
+		deep.Add(health.NewDynamicRabbitMQChecker(rb))
 	}
 	health.RegisterDeepGin(r, "toca-financial", deep)
 

@@ -15,12 +15,15 @@ import (
 	"github.com/oginoino/toca/toca-financial/internal/domain/payout_order"
 )
 
+// ErrPayoutRecomputeDisabled prevents the legacy charge recompute flow from
+// cancelling orders without being able to recreate them. Payout obligations
+// are now provisioned from contract.signed, not from charge settlement.
+var ErrPayoutRecomputeDisabled = errors.New("payout recompute by charge is disabled; payouts are provisioned from contract.signed")
+
 // PayoutOrchestrationService is invoked when a charge transitions to PAID
 // and is responsible for materializing the split into payout_orders. It is
 // idempotent on (charge_id, recipient_id): re-running the orchestration
-// for the same charge does not create duplicate orders. Recompute is
-// supported via RecomputeForCharge which cancels existing PENDING_REVIEW
-// orders for that charge and re-emits a fresh set.
+// for the same charge does not create duplicate orders.
 type PayoutOrchestrationService struct {
 	repo               payout_order.Repository
 	chargeRepo         charge.RepositoryInterface
@@ -33,7 +36,7 @@ type PayoutOrchestrationService struct {
 // needs from the partner_royalty repository. Defining it locally keeps the
 // orchestration testable against fakes without coupling to the full repo.
 type payoutOrchestrationRoyaltyLookup interface {
-	ListByDealID(ctx context.Context, dealID string) ([]map[string]any, error)
+	ListPendingByPayerAndContract(ctx context.Context, payerTenant, dealID, contractID string) ([]map[string]any, error)
 }
 
 func NewPayoutOrchestrationService(repo payout_order.Repository, chargeRepo charge.RepositoryInterface, dealClient *clients.DealClient) *PayoutOrchestrationService {
@@ -50,8 +53,9 @@ func (s *PayoutOrchestrationService) SetCommissionService(service *CommissionSer
 
 // OnChargePaid is the main entry point. Wired from the InvoicePaidEvent
 // handler (which fires when ChargeService.MarkPaid settles a charge).
-// Best-effort: a partial failure logs and continues; the operator can
-// recompute manually via RecomputeForCharge.
+// Best-effort: a partial failure logs and continues. The legacy charge-based
+// recompute path is disabled because charge settlement no longer recreates the
+// contract.signed payout obligations.
 func (s *PayoutOrchestrationService) OnChargePaid(ctx context.Context, tenantID, chargeID string) error {
 	if tenantID == "" || chargeID == "" {
 		return nil
@@ -126,14 +130,8 @@ func (s *PayoutOrchestrationService) OnContractSigned(ctx context.Context, in Co
 		}
 		plan = &resolved
 	}
-	if p.Value <= 0 || plan.CommissionPct <= 0 {
-		return nil
-	}
 	commissionCents := int64(math.Round(plan.TotalAmount * 100))
-	if commissionCents <= 0 {
-		return nil
-	}
-	if len(plan.Shares) > 0 {
+	if p.Value > 0 && plan.CommissionPct > 0 && commissionCents > 0 && len(plan.Shares) > 0 {
 		for _, share := range plan.Shares {
 			if share.BrokerID == "" || share.Percentage <= 0 {
 				continue
@@ -170,11 +168,10 @@ func (s *PayoutOrchestrationService) OnContractSigned(ctx context.Context, in Co
 	}
 
 	// Provision one royalty_settlement payout per franchise royalty recorded
-	// for this deal by the cross-company step (which runs before this in the
-	// chain). Best-effort: a royalty failure does not abort the commission
-	// payout above.
-	s.provisionRoyaltiesAtSigning(ctx, in)
-	return nil
+	// for this contract by the cross-company step (which runs before this in the
+	// chain). This leg is independent of broker commission: royalties based on
+	// deal value remain payable even when the contract commission is zero.
+	return s.provisionRoyaltiesAtSigning(ctx, in)
 }
 
 func (s *PayoutOrchestrationService) createSigningPayout(
@@ -186,6 +183,30 @@ func (s *PayoutOrchestrationService) createSigningPayout(
 	splitPct float64,
 	sourceEventID, linkRole string,
 ) error {
+	linkedCommissionID := ""
+	if recipientType == payout_order.RecipientBroker {
+		if s.commissionService == nil {
+			return fmt.Errorf("commission service is required for broker payout")
+		}
+		if dealID == "" || recipientID == "" {
+			return fmt.Errorf("deal and broker identities are required for broker payout")
+		}
+		commissions, err := s.commissionService.ListByDeal(ctx, tenantID, dealID)
+		if err != nil {
+			return fmt.Errorf("commission lookup for payout link failed: %w", err)
+		}
+		for _, linkedCommission := range commissions {
+			commissionRole := strings.ToLower(strings.TrimSpace(linkedCommission.Role))
+			if linkedCommission.ContractID == contractID && linkedCommission.BrokerID == recipientID && (linkRole == "" || commissionRole == linkRole) {
+				linkedCommissionID = linkedCommission.ID
+				break
+			}
+		}
+		if linkedCommissionID == "" {
+			return fmt.Errorf("commission not found for broker payout contract=%s broker=%s role=%s", contractID, recipientID, linkRole)
+		}
+	}
+
 	order, err := payout_order.New(tenantID, payout_order.SourceManual, contractID, recipientType, recipientID, label, amountCents, "system")
 	if err != nil {
 		return err
@@ -229,19 +250,9 @@ func (s *PayoutOrchestrationService) createSigningPayout(
 			}
 		}
 	}
-	if s.commissionService != nil && recipientType == payout_order.RecipientBroker && dealID != "" && recipientID != "" {
-		commissions, err := s.commissionService.ListByDeal(ctx, tenantID, dealID)
-		if err != nil {
-			return fmt.Errorf("commission lookup for payout link failed: %w", err)
-		}
-		for _, commission := range commissions {
-			commissionRole := strings.ToLower(strings.TrimSpace(commission.Role))
-			if commission.ContractID == contractID && commission.BrokerID == recipientID && (linkRole == "" || commissionRole == linkRole) {
-				if _, err := s.commissionService.LinkPayoutOrder(ctx, tenantID, commission.ID, persistedOrder.ID); err != nil {
-					return fmt.Errorf("commission payout link failed: %w", err)
-				}
-				break
-			}
+	if linkedCommissionID != "" {
+		if _, err := s.commissionService.LinkPayoutOrder(ctx, tenantID, linkedCommissionID, persistedOrder.ID); err != nil {
+			return fmt.Errorf("commission payout link failed: %w", err)
 		}
 	}
 	return nil
@@ -250,88 +261,72 @@ func (s *PayoutOrchestrationService) createSigningPayout(
 // provisionRoyaltiesAtSigning emits one royalty_settlement payout per
 // partner_royalty recorded for the deal, using the one-time accrued amount
 // (base * pct). Idempotent by SourceEventID. No-op when the royalty lookup is
-// not wired or there are no royalties. Using the accrued amount (not a per-
-// charge slice) keeps the royalty a single correct obligation, settleable via
-// the payout rails and visible in the inbox's royalty bucket.
-func (s *PayoutOrchestrationService) provisionRoyaltiesAtSigning(ctx context.Context, in ContractFinancialsInput) {
+// not wired or there are no royalties. Once wired, lookup and persistence
+// failures are fail-fast so the enclosing contract transaction can roll back
+// every payout leg together. Using the accrued amount (not a per-charge slice)
+// keeps the royalty a single correct obligation, settleable via the payout
+// rails and visible in the inbox's royalty bucket.
+func (s *PayoutOrchestrationService) provisionRoyaltiesAtSigning(ctx context.Context, in ContractFinancialsInput) error {
 	p := in.Payload
-	if s.partnerRoyaltyRepo == nil || p == nil || p.DealID == "" {
-		return
+	if s.partnerRoyaltyRepo == nil || p == nil || p.TenantID == "" || p.DealID == "" || p.ContractID == "" {
+		return nil
 	}
-	royalties, err := s.partnerRoyaltyRepo.ListByDealID(ctx, p.DealID)
+	royalties, err := s.partnerRoyaltyRepo.ListPendingByPayerAndContract(ctx, p.TenantID, p.DealID, p.ContractID)
 	if err != nil {
-		logger.FromContext(ctx).Warn("payout: royalty lookup failed", "error", err, "deal_id", p.DealID)
-		return
+		return fmt.Errorf("royalty payout lookup failed: %w", err)
 	}
 	for _, r := range royalties {
+		royaltyID := asString(r["id"])
 		payee := asString(r["payee_tenant"])
 		amount := asFloat(r["amount"])
-		if payee == "" || amount <= 0 {
-			continue
+		if royaltyID == "" || payee == "" || amount <= 0 {
+			return fmt.Errorf("invalid pending royalty payout row for contract %s", p.ContractID)
 		}
 		cents := int64(math.Round(amount * 100))
 		if cents <= 0 {
-			continue
+			return fmt.Errorf("pending royalty %s rounds to a non-payable amount", royaltyID)
 		}
 		label := fmt.Sprintf("Royalty %s", payee)
-		order, err := payout_order.New(p.TenantID, payout_order.SourceRoyaltySettlement, asString(r["id"]), payout_order.RecipientRoyaltyPayee, payee, label, cents, "system")
+		order, err := payout_order.New(p.TenantID, payout_order.SourceRoyaltySettlement, royaltyID, payout_order.RecipientRoyaltyPayee, payee, label, cents, "system")
 		if err != nil {
-			continue
+			return fmt.Errorf("build royalty payout %s: %w", royaltyID, err)
 		}
 		order.ContractID = p.ContractID
 		order.SourceRef = map[string]any{
+			"royalty_id": royaltyID,
 			"deal_id":    p.DealID,
 			"percentage": asFloat(r["percentage"]),
 			"trigger":    "contract.signed",
 		}
-		order.SourceEventID = events.DeriveNotificationID("payout_order", p.TenantID, p.ContractID, string(payout_order.RecipientRoyaltyPayee), payee, label)
+		order.SourceEventID = events.DeriveNotificationID(
+			"payout_order", p.TenantID, p.ContractID,
+			string(payout_order.RecipientRoyaltyPayee), payee, royaltyID,
+		)
 		if err := s.repo.Create(ctx, order); err != nil {
 			if errors.Is(err, payout_order.ErrPayoutOrderAlreadyExists) {
 				continue
 			}
-			logger.FromContext(ctx).Warn("payout: royalty order persist failed", "error", err, "deal_id", p.DealID, "payee", payee)
+			return fmt.Errorf("persist royalty payout %s: %w", royaltyID, err)
 		}
 	}
+	return nil
 }
 
-// RecomputeForCharge cancels every non-terminal payout currently linked to
-// the charge and re-runs the orchestration. Used by the admin endpoint
-// when a contract's commission percentages were corrected after the
-// charge was already paid.
+// RecomputeForCharge is deliberately disabled. The former implementation
+// cancelled every non-terminal charge payout and then called OnChargePaid,
+// whose split calculation is intentionally empty now that payouts originate
+// from contract.signed. Returning before repository access preserves existing
+// obligations and surfaces an explicit error to the admin endpoint.
 func (s *PayoutOrchestrationService) RecomputeForCharge(ctx context.Context, tenantID, chargeID, actor string) (int, error) {
 	if tenantID == "" || chargeID == "" {
 		return 0, nil
 	}
-	existing, _, err := s.repo.List(ctx, tenantID, payout_order.ListFilter{
-		SourceType: string(payout_order.SourceCharge),
-		SourceID:   chargeID,
-		Limit:      200,
-	})
-	if err != nil {
-		return 0, err
-	}
-	cancelled := 0
-	for _, e := range existing {
-		if e.Terminal() {
-			continue
-		}
-		if err := e.Cancel(actor, "recompute"); err != nil {
-			continue
-		}
-		if err := s.repo.Update(ctx, e); err != nil {
-			return cancelled, err
-		}
-		cancelled++
-	}
-	if err := s.OnChargePaid(ctx, tenantID, chargeID); err != nil {
-		return cancelled, err
-	}
-	return cancelled, nil
+	return 0, ErrPayoutRecomputeDisabled
 }
 
 // splitLine is the in-memory representation of one computed split. Kept
-// local so the public surface only exposes the verbs (OnChargePaid,
-// RecomputeForCharge) and not the calculation internals.
+// local so the public surface only exposes the orchestration verbs and not the
+// calculation internals.
 type splitLine struct {
 	RecipientType  payout_order.RecipientType
 	RecipientID    string

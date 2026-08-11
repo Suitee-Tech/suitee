@@ -26,7 +26,10 @@ const (
 	TypeOther Type = "OTHER"
 )
 
-var ErrInvoiceAlreadyExists = errors.New("invoice already exists for this source_event_id")
+var (
+	ErrInvoiceAlreadyExists = errors.New("invoice already exists for this source_event_id")
+	ErrInvoiceNotFound      = errors.New("invoice not found")
+)
 
 type Invoice struct {
 	ID            string     `json:"id" bson:"_id"`

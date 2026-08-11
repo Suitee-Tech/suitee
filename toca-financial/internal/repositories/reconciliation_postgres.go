@@ -27,25 +27,45 @@ func (r *reconciliationPostgresRepository) Run(ctx context.Context, tenantID str
 		DryRun:      true,
 	}
 
-	// Executa cada categoria de verificação; cada uma adiciona findings
-	// ao report e atualiza o summary.
-	r.findDuplicates(ctx, tenantID, rep)
-	r.findOrphans(ctx, tenantID, rep)
-	r.findAllocationGaps(ctx, tenantID, rep)
-	r.findConsistencyIssues(ctx, tenantID, rep)
+	checks := []struct {
+		name string
+		run  func(context.Context, string, *report.ReconciliationReport) error
+	}{
+		{"duplicates", r.findDuplicates},
+		{"orphans", r.findOrphans},
+		{"allocation gaps", r.findAllocationGaps},
+		{"consistency", r.findConsistencyIssues},
+	}
+	for _, check := range checks {
+		if err := check.run(ctx, tenantID, rep); err != nil {
+			return nil, fmt.Errorf("reconciliation %s: %w", check.name, err)
+		}
+	}
 
-	rep.Summary.TotalFindings = rep.Summary.Duplicates + rep.Summary.Orphans +
-		rep.Summary.ExcessAlloc + rep.Summary.SubAlloc +
-		rep.Summary.Consistency
+	finalizeReconciliationSummary(rep)
 	return rep, nil
+}
+
+func finalizeReconciliationSummary(rep *report.ReconciliationReport) {
+	rep.Summary.TotalFindings = len(rep.Findings)
+	rep.Summary.Errors = 0
+	rep.Summary.Warnings = 0
+	for _, finding := range rep.Findings {
+		switch finding.Severity {
+		case "ERROR":
+			rep.Summary.Errors++
+		case "WARN":
+			rep.Summary.Warnings++
+		}
+	}
 }
 
 // ── Duplicates ─────────────────────────────────────────────────────
 
-func (r *reconciliationPostgresRepository) findDuplicates(ctx context.Context, tenantID string, rep *report.ReconciliationReport) {
+func (r *reconciliationPostgresRepository) findDuplicates(ctx context.Context, tenantID string, rep *report.ReconciliationReport) error {
 	tables := []struct {
-		name         string
-		entityType   string
+		name       string
+		entityType string
 	}{
 		{"financial.commissions", "Commission"},
 		{"financial.transactions", "Transaction"},
@@ -66,20 +86,15 @@ func (r *reconciliationPostgresRepository) findDuplicates(ctx context.Context, t
 
 		rows, err := r.db.QueryContext(ctx, query, tenantID)
 		if err != nil {
-			rep.Findings = append(rep.Findings, report.ReconciliationFinding{
-				Severity:   "WARN",
-				Category:   "duplicate",
-				EntityType: t.entityType,
-				Message:    fmt.Sprintf("query failed: %v", err),
-			})
-			continue
+			return fmt.Errorf("query duplicate %s: %w", t.entityType, err)
 		}
 
 		for rows.Next() {
 			var sourceEventID string
 			var count int64
 			if err := rows.Scan(&sourceEventID, &count); err != nil {
-				continue
+				_ = rows.Close()
+				return fmt.Errorf("scan duplicate %s: %w", t.entityType, err)
 			}
 			rep.Findings = append(rep.Findings, report.ReconciliationFinding{
 				Severity:   "ERROR",
@@ -91,24 +106,35 @@ func (r *reconciliationPostgresRepository) findDuplicates(ctx context.Context, t
 			})
 			rep.Summary.Duplicates++
 		}
-		rows.Close()
+		if err := rows.Err(); err != nil {
+			_ = rows.Close()
+			return fmt.Errorf("iterate duplicate %s: %w", t.entityType, err)
+		}
+		if err := rows.Close(); err != nil {
+			return fmt.Errorf("close duplicate %s rows: %w", t.entityType, err)
+		}
 	}
+	return nil
 }
 
 // ── Orphans ────────────────────────────────────────────────────────
 
-func (r *reconciliationPostgresRepository) findOrphans(ctx context.Context, tenantID string, rep *report.ReconciliationReport) {
+func (r *reconciliationPostgresRepository) findOrphans(ctx context.Context, tenantID string, rep *report.ReconciliationReport) error {
 	// Commission sem Transaction correspondente (mesmo plan_hash + contract_id)
-	r.findCommissionWithoutTransaction(ctx, tenantID, rep)
+	if err := r.findCommissionWithoutTransaction(ctx, tenantID, rep); err != nil {
+		return err
+	}
 
 	// Transaction comissao sem Commission correspondente
-	r.findTransactionWithoutCommission(ctx, tenantID, rep)
+	if err := r.findTransactionWithoutCommission(ctx, tenantID, rep); err != nil {
+		return err
+	}
 
 	// PayoutOrder (broker) sem Commission vinculada via payout_order_id
-	r.findPayoutWithoutCommission(ctx, tenantID, rep)
+	return r.findPayoutWithoutCommission(ctx, tenantID, rep)
 }
 
-func (r *reconciliationPostgresRepository) findCommissionWithoutTransaction(ctx context.Context, tenantID string, rep *report.ReconciliationReport) {
+func (r *reconciliationPostgresRepository) findCommissionWithoutTransaction(ctx context.Context, tenantID string, rep *report.ReconciliationReport) error {
 	query := `
 		SELECT c.id
 		FROM financial.commissions c
@@ -127,14 +153,14 @@ func (r *reconciliationPostgresRepository) findCommissionWithoutTransaction(ctx 
 
 	rows, err := r.db.QueryContext(ctx, query, tenantID)
 	if err != nil {
-		return // skip on error, non-critical
+		return fmt.Errorf("query commission without transaction: %w", err)
 	}
 	defer rows.Close()
 
 	for rows.Next() {
 		var id string
 		if err := rows.Scan(&id); err != nil {
-			continue
+			return fmt.Errorf("scan commission without transaction: %w", err)
 		}
 		rep.Findings = append(rep.Findings, report.ReconciliationFinding{
 			Severity:   "WARN",
@@ -145,9 +171,13 @@ func (r *reconciliationPostgresRepository) findCommissionWithoutTransaction(ctx 
 		})
 		rep.Summary.Orphans++
 	}
+	if err := rows.Err(); err != nil {
+		return fmt.Errorf("iterate commission without transaction: %w", err)
+	}
+	return nil
 }
 
-func (r *reconciliationPostgresRepository) findTransactionWithoutCommission(ctx context.Context, tenantID string, rep *report.ReconciliationReport) {
+func (r *reconciliationPostgresRepository) findTransactionWithoutCommission(ctx context.Context, tenantID string, rep *report.ReconciliationReport) error {
 	query := `
 		SELECT t.id
 		FROM financial.transactions t
@@ -167,14 +197,14 @@ func (r *reconciliationPostgresRepository) findTransactionWithoutCommission(ctx 
 
 	rows, err := r.db.QueryContext(ctx, query, tenantID)
 	if err != nil {
-		return
+		return fmt.Errorf("query transaction without commission: %w", err)
 	}
 	defer rows.Close()
 
 	for rows.Next() {
 		var id string
 		if err := rows.Scan(&id); err != nil {
-			continue
+			return fmt.Errorf("scan transaction without commission: %w", err)
 		}
 		rep.Findings = append(rep.Findings, report.ReconciliationFinding{
 			Severity:   "WARN",
@@ -185,9 +215,13 @@ func (r *reconciliationPostgresRepository) findTransactionWithoutCommission(ctx 
 		})
 		rep.Summary.Orphans++
 	}
+	if err := rows.Err(); err != nil {
+		return fmt.Errorf("iterate transaction without commission: %w", err)
+	}
+	return nil
 }
 
-func (r *reconciliationPostgresRepository) findPayoutWithoutCommission(ctx context.Context, tenantID string, rep *report.ReconciliationReport) {
+func (r *reconciliationPostgresRepository) findPayoutWithoutCommission(ctx context.Context, tenantID string, rep *report.ReconciliationReport) error {
 	query := `
 		SELECT p.id
 		FROM financial.payout_orders p
@@ -205,14 +239,14 @@ func (r *reconciliationPostgresRepository) findPayoutWithoutCommission(ctx conte
 
 	rows, err := r.db.QueryContext(ctx, query, tenantID)
 	if err != nil {
-		return
+		return fmt.Errorf("query payout without commission: %w", err)
 	}
 	defer rows.Close()
 
 	for rows.Next() {
 		var id string
 		if err := rows.Scan(&id); err != nil {
-			continue
+			return fmt.Errorf("scan payout without commission: %w", err)
 		}
 		rep.Findings = append(rep.Findings, report.ReconciliationFinding{
 			Severity:   "ERROR",
@@ -223,11 +257,15 @@ func (r *reconciliationPostgresRepository) findPayoutWithoutCommission(ctx conte
 		})
 		rep.Summary.Orphans++
 	}
+	if err := rows.Err(); err != nil {
+		return fmt.Errorf("iterate payout without commission: %w", err)
+	}
+	return nil
 }
 
 // ── Allocation Gaps ────────────────────────────────────────────────
 
-func (r *reconciliationPostgresRepository) findAllocationGaps(ctx context.Context, tenantID string, rep *report.ReconciliationReport) {
+func (r *reconciliationPostgresRepository) findAllocationGaps(ctx context.Context, tenantID string, rep *report.ReconciliationReport) error {
 	// Para cada contract_id com commissions, compara a soma dos amounts
 	// das commissions com a soma das transactions de comissão.
 	// Excess: transactions > commissions  |  Suballoc: transactions < commissions
@@ -263,7 +301,7 @@ func (r *reconciliationPostgresRepository) findAllocationGaps(ctx context.Contex
 
 	rows, err := r.db.QueryContext(ctx, query, tenantID)
 	if err != nil {
-		return
+		return fmt.Errorf("query allocation gaps: %w", err)
 	}
 	defer rows.Close()
 
@@ -271,7 +309,7 @@ func (r *reconciliationPostgresRepository) findAllocationGaps(ctx context.Contex
 		var contractID string
 		var commTotal, txTotal float64
 		if err := rows.Scan(&contractID, &commTotal, &txTotal); err != nil {
-			continue
+			return fmt.Errorf("scan allocation gaps: %w", err)
 		}
 
 		diff := txTotal - commTotal
@@ -297,11 +335,15 @@ func (r *reconciliationPostgresRepository) findAllocationGaps(ctx context.Contex
 			rep.Summary.SubAlloc++
 		}
 	}
+	if err := rows.Err(); err != nil {
+		return fmt.Errorf("iterate allocation gaps: %w", err)
+	}
+	return nil
 }
 
 // ── Consistency ────────────────────────────────────────────────────
 
-func (r *reconciliationPostgresRepository) findConsistencyIssues(ctx context.Context, tenantID string, rep *report.ReconciliationReport) {
+func (r *reconciliationPostgresRepository) findConsistencyIssues(ctx context.Context, tenantID string, rep *report.ReconciliationReport) error {
 	// Commission.status inconsistente com payout_order.status vinculado.
 	// Se payout_order está PAID mas commission ainda está PENDING, indica
 	// falha no cascade de status.
@@ -320,14 +362,14 @@ func (r *reconciliationPostgresRepository) findConsistencyIssues(ctx context.Con
 
 	rows, err := r.db.QueryContext(ctx, query, tenantID)
 	if err != nil {
-		return
+		return fmt.Errorf("query consistency issues: %w", err)
 	}
 	defer rows.Close()
 
 	for rows.Next() {
 		var id, commStatus, payoutStatus string
 		if err := rows.Scan(&id, &commStatus, &payoutStatus); err != nil {
-			continue
+			return fmt.Errorf("scan consistency issues: %w", err)
 		}
 		rep.Findings = append(rep.Findings, report.ReconciliationFinding{
 			Severity:   "ERROR",
@@ -339,4 +381,8 @@ func (r *reconciliationPostgresRepository) findConsistencyIssues(ctx context.Con
 		})
 		rep.Summary.Consistency++
 	}
+	if err := rows.Err(); err != nil {
+		return fmt.Errorf("iterate consistency issues: %w", err)
+	}
+	return nil
 }

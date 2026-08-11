@@ -25,6 +25,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"sync"
+	"time"
 
 	pkgctx "github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/database"
@@ -55,6 +56,8 @@ type Recorder struct {
 	db *database.PostgresDB
 }
 
+const postCommitRecordTimeout = 3 * time.Second
+
 // NewRecorder returns a Recorder bound to the given pool. Pass nil to
 // disable persistence (the package falls back to structured logging
 // only, which keeps tests + dev environments hassle-free).
@@ -75,6 +78,26 @@ func SetDefault(r *Recorder) {
 // When no Recorder is wired (tests, dev), only the structured log is
 // produced.
 func Record(ctx context.Context, e Entry) {
+	// audit.events is written through the service pool, outside the tenant SQL
+	// transaction. Queue the insert until the managed transaction commits so a
+	// later financial failure cannot leave a forensic event for data that was
+	// rolled back. The detached context preserves tenant/actor/trace values even
+	// if the HTTP request is cancelled immediately after commit.
+	if database.DeferUntilCommit(ctx, func() {
+		// The originating request may already be cancelled after commit, but an
+		// unavailable audit database must not hold a successfully committed
+		// financial response forever. Preserve request values while bounding this
+		// best-effort observer.
+		auditCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), postCommitRecordTimeout)
+		defer cancel()
+		recordNow(auditCtx, e)
+	}) {
+		return
+	}
+	recordNow(ctx, e)
+}
+
+func recordNow(ctx context.Context, e Entry) {
 	defaultMu.RLock()
 	r := defaultRecorder
 	defaultMu.RUnlock()

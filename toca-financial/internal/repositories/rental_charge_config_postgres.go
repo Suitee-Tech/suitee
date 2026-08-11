@@ -22,14 +22,29 @@ func NewRentalChargeConfigPostgresRepository(db *database.PostgresDB) rental_cha
 
 func (r *rentalChargeConfigPostgresRepository) Create(ctx context.Context, config *rental_charge_config.RentalChargeConfig) error {
 	config.CreatedAt = time.Now()
-	metadata, _ := json.Marshal(config)
-	query := `INSERT INTO financial.rental_charge_configs (id, tenant_id, metadata) VALUES ($1, $2, $3) RETURNING created_at`
-	return r.db.QueryRowContext(ctx, query, config.ID, config.TenantID, string(metadata)).Scan(&config.CreatedAt)
+	metadata, err := json.Marshal(config)
+	if err != nil {
+		return fmt.Errorf("encode rental charge config: %w", err)
+	}
+	query := `INSERT INTO financial.rental_charge_configs (id, tenant_id, metadata)
+		VALUES ($1, $2, $3)
+		ON CONFLICT (tenant_id, (COALESCE(metadata->>'contract_id', metadata->>'ContractID')))
+		WHERE deleted_at IS NULL
+		  AND COALESCE(metadata->>'contract_id', metadata->>'ContractID') IS NOT NULL
+		DO NOTHING
+		RETURNING created_at`
+	if err := r.db.QueryRow(ctx, query, config.ID, config.TenantID, string(metadata)).Scan(&config.CreatedAt); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return rental_charge_config.ErrAlreadyExists
+		}
+		return err
+	}
+	return nil
 }
 
 func (r *rentalChargeConfigPostgresRepository) GetByID(ctx context.Context, tenantID, id string) (*rental_charge_config.RentalChargeConfig, error) {
 	var metadata []byte
-	err := r.db.QueryRowContext(ctx, "SELECT metadata FROM financial.rental_charge_configs WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL", id, tenantID).Scan(&metadata)
+	err := r.db.QueryRow(ctx, "SELECT metadata FROM financial.rental_charge_configs WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL", id, tenantID).Scan(&metadata)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, nil
@@ -37,16 +52,20 @@ func (r *rentalChargeConfigPostgresRepository) GetByID(ctx context.Context, tena
 		return nil, fmt.Errorf("rental_charge_config lookup by id: %w", err)
 	}
 	var c rental_charge_config.RentalChargeConfig
-	_ = json.Unmarshal(metadata, &c)
+	if err := json.Unmarshal(metadata, &c); err != nil {
+		return nil, fmt.Errorf("decode rental charge config: %w", err)
+	}
 	return &c, nil
 }
 
 func (r *rentalChargeConfigPostgresRepository) GetByContractID(ctx context.Context, tenantID, contractID string) (*rental_charge_config.RentalChargeConfig, error) {
 	var metadata []byte
-	err := r.db.QueryRowContext(ctx, `
+	err := r.db.QueryRow(ctx, `
 		SELECT metadata
 		FROM financial.rental_charge_configs
-		WHERE tenant_id = $1 AND deleted_at IS NULL AND (metadata->>'ContractID') = $2
+		WHERE tenant_id = $1
+		  AND deleted_at IS NULL
+		  AND COALESCE(metadata->>'contract_id', metadata->>'ContractID') = $2
 		ORDER BY created_at DESC
 		LIMIT 1
 	`, tenantID, contractID).Scan(&metadata)
@@ -65,12 +84,25 @@ func (r *rentalChargeConfigPostgresRepository) GetByContractID(ctx context.Conte
 
 func (r *rentalChargeConfigPostgresRepository) Update(ctx context.Context, config *rental_charge_config.RentalChargeConfig) error {
 	config.UpdatedAt = time.Now()
-	metadata, _ := json.Marshal(config)
-	_, err := r.db.ExecContext(ctx, "UPDATE financial.rental_charge_configs SET metadata = $1, updated_at = NOW() WHERE id = $2 AND tenant_id = $3 AND deleted_at IS NULL", string(metadata), config.ID, config.TenantID)
-	return err
+	metadata, err := json.Marshal(config)
+	if err != nil {
+		return fmt.Errorf("encode rental charge config: %w", err)
+	}
+	result, err := r.db.Exec(ctx, "UPDATE financial.rental_charge_configs SET metadata = $1, updated_at = NOW() WHERE id = $2 AND tenant_id = $3 AND deleted_at IS NULL", string(metadata), config.ID, config.TenantID)
+	if err != nil {
+		return err
+	}
+	rows, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if rows != 1 {
+		return fmt.Errorf("rental charge config not found")
+	}
+	return nil
 }
 
 func (r *rentalChargeConfigPostgresRepository) Delete(ctx context.Context, tenantID, id string) error {
-	_, err := r.db.ExecContext(ctx, "UPDATE financial.rental_charge_configs SET deleted_at = NOW() WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL", id, tenantID)
+	_, err := r.db.Exec(ctx, "UPDATE financial.rental_charge_configs SET deleted_at = NOW() WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL", id, tenantID)
 	return err
 }

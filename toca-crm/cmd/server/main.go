@@ -119,12 +119,12 @@ func main() {
 	r.Use(tracing.Middleware("toca-crm"))
 	readiness := health.NewReadinessChecker(health.NewPostgresChecker(pgDB.DB.DB))
 	if rb != nil {
-		readiness.Add(health.NewRabbitMQChecker(rb.Channel()))
+		readiness.Add(health.NewDynamicRabbitMQChecker(rb))
 	}
 	health.RegisterGin(r, "toca-crm", readiness)
 	deep := health.NewReadinessChecker(health.NewPostgresDeepChecker(pgDB.DB.DB))
 	if rb != nil {
-		deep.Add(health.NewRabbitMQChecker(rb.Channel()))
+		deep.Add(health.NewDynamicRabbitMQChecker(rb))
 	}
 	health.RegisterDeepGin(r, "toca-crm", deep)
 

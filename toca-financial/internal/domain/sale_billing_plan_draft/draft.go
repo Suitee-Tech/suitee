@@ -4,8 +4,8 @@
 // SALE do NewContractSignedEventHandler chama
 // SaleBillingPlanService.CreateFromDraft, que lê o draft via
 // (tenant_id, deal_id), materializa o SaleBillingPlan real e marca o
-// draft como consumed. Sem draft, o handler cai no fallback SINGLE
-// (à vista) com warning no log.
+// draft como consumed. Sem draft ativo, nenhuma cobrança é fabricada: o
+// contrato precisa de uma escolha explícita do operador.
 //
 // O Draft mora numa tabela separada de SaleBillingPlan (migration
 // 20260528120000) porque seu ciclo de vida é independente: pode

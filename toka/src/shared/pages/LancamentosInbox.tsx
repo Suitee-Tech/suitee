@@ -273,6 +273,12 @@ export function LancamentosInbox() {
   };
 
   const onCommissionAction = async (action: CommissionDrawerAction, commission: Commission) => {
+    if (commission.payout_order_id) {
+      toast.info("Esta comissão é gerenciada pela ordem de payout vinculada.");
+      closeDrawer();
+      navigate("/financeiro/payouts");
+      return;
+    }
     if (action === "pay") {
       setMarkPaidCommission(commission);
       return;

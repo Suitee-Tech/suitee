@@ -21,4 +21,9 @@ var (
 	// CANCELLED charge, notifying a PAID one). The HTTP layer maps it to
 	// 400/422 depending on caller convention.
 	ErrInvalidState = errors.New("charge in invalid state for this operation")
+
+	// ErrConcurrentModification is returned when another payment changed the
+	// same charge between read and write. The service retries this conflict so
+	// independently arriving payments cannot overwrite one another.
+	ErrConcurrentModification = errors.New("charge was modified concurrently")
 )

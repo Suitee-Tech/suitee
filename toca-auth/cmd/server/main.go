@@ -110,7 +110,7 @@ func main() {
 	r.Use(tracing.Middleware("toca-auth"))
 	readiness := health.NewReadinessChecker(health.NewPostgresChecker(pgDB.DB.DB))
 	if rmqBus != nil {
-		readiness.Add(health.NewRabbitMQChecker(rmqBus.Channel()))
+		readiness.Add(health.NewDynamicRabbitMQChecker(rmqBus))
 	}
 	if healthRedis, err := redisclient.New(cfg.Redis.URI); err == nil {
 		readiness.Add(health.NewRedisChecker(healthRedis.Raw()))
@@ -118,7 +118,7 @@ func main() {
 	health.RegisterGin(r, "toca-auth", readiness)
 	deep := health.NewReadinessChecker(health.NewPostgresDeepChecker(pgDB.DB.DB))
 	if rmqBus != nil {
-		deep.Add(health.NewRabbitMQChecker(rmqBus.Channel()))
+		deep.Add(health.NewDynamicRabbitMQChecker(rmqBus))
 	}
 	if deepRedis, err := redisclient.New(cfg.Redis.URI); err == nil {
 		deep.Add(health.NewRedisDeepChecker(deepRedis.Raw(), "health:probe:auth"))

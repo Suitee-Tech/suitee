@@ -83,6 +83,27 @@ const FIELD_LABELS: Record<string, string> = {
   month: "Referencia",
 };
 
+const normalizeTransactionStatus = (status: TransactionDTO["status"]): Transaction["status"] => {
+  switch (status.trim().toUpperCase()) {
+    case "PAID":
+    case "PAGO":
+      return "Pago";
+    case "OVERDUE":
+    case "EM ATRASO":
+      return "Em Atraso";
+    case "REVERSED":
+    case "ESTORNADO":
+      // A reversão gera um lançamento negativo separado. Para as telas
+      // legadas de três estados, o original continua liquidado e não pode
+      // voltar a aparecer como pendente/acionável.
+      return "Pago";
+    case "PENDING":
+    case "PENDENTE":
+    default:
+      return "Pendente";
+  }
+};
+
 export function FinanceProvider({ children }: { children: ReactNode }) {
   const { isAuthenticated, user } = useAuth();
   const { can, isLoading: permissionsLoading } = usePermissionsContext();
@@ -165,7 +186,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       description: dto.description,
       value: dto.value,
       date: dto.date,
-      status: dto.status,
+      status: normalizeTransactionStatus(dto.status),
       dueDate: dto.due_date,
       paymentDate: dto.payment_date,
       paymentMethod: dto.payment_method,
@@ -439,7 +460,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       const oldTx = transactions.find((t) => t.id === id);
 
       // Block WS reconciliation before optimistic update
-      let releasePlaceholder: () => void;
+      let releasePlaceholder!: () => void;
       financeMutationRef.current = new Promise<void>((r) => { releasePlaceholder = r; });
       ++financeVersionRef.current;
 
@@ -515,11 +536,12 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
 
       financeMutationRef.current = mutationPromise;
       releasePlaceholder();
-      mutationPromise.finally(() => {
+      const clearMutation = () => {
         if (financeMutationRef.current === mutationPromise) {
           financeMutationRef.current = null;
         }
-      });
+      };
+      void mutationPromise.then(clearMutation, clearMutation);
 
       return mutationPromise;
     },
@@ -533,7 +555,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       const oldTx = transactions.find((t) => t.id === id);
 
       // Block WS reconciliation before optimistic delete
-      let releasePlaceholder: () => void;
+      let releasePlaceholder!: () => void;
       financeMutationRef.current = new Promise<void>((r) => { releasePlaceholder = r; });
       ++financeVersionRef.current;
 
@@ -571,11 +593,13 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
 
       financeMutationRef.current = mutationPromise;
       releasePlaceholder();
-      mutationPromise.finally(() => {
+      const clearMutation = () => {
         if (financeMutationRef.current === mutationPromise) {
           financeMutationRef.current = null;
         }
-      });
+      };
+      void mutationPromise.then(clearMutation, clearMutation);
+      return mutationPromise;
     },
     [appendAuditLogEntry, beginFinanceMutation, fetchTransactions, transactions],
   );
@@ -710,7 +734,13 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     try {
       const response = await transferService.approve(id);
       if (!isCurrent()) return;
-      const updated = unwrapApiData<OwnerTransfer>(response);
+      let updated = unwrapApiData<OwnerTransfer | null>(response);
+      if (!updated?.id) {
+        const refreshed = await transferService.getById(id);
+        if (!isCurrent()) return;
+        updated = unwrapApiData<OwnerTransfer | null>(refreshed);
+      }
+      if (!updated?.id) throw new Error("Resposta inválida ao aprovar repasse.");
       setTransfers((prev) => prev.map((t) => (t.id === id ? updated : t)));
       toast.success("Repasse aprovado!");
     } catch (error) {
@@ -726,7 +756,13 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     try {
       const response = await transferService.process(id);
       if (!isCurrent()) return;
-      const updated = unwrapApiData<OwnerTransfer>(response);
+      let updated = unwrapApiData<OwnerTransfer | null>(response);
+      if (!updated?.id) {
+        const refreshed = await transferService.getById(id);
+        if (!isCurrent()) return;
+        updated = unwrapApiData<OwnerTransfer | null>(refreshed);
+      }
+      if (!updated?.id) throw new Error("Resposta inválida ao processar repasse.");
       setTransfers((prev) => prev.map((t) => (t.id === id ? updated : t)));
       toast.success("Repasse processado!");
     } catch (error) {

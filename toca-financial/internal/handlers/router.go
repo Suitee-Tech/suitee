@@ -68,8 +68,7 @@ func SetupRouter(
 	invHandler := NewInvoiceHandler(invService)
 
 	txRepo := repository.NewTransactionPostgresRepository(pgDB)
-	txService := service.NewTransactionService(txRepo).
-		WithCommissionCleanup(commRepo)
+	txService := service.NewTransactionService(txRepo).WithDB(pgDB)
 	txHandler := NewTransactionHandler(txService)
 
 	withdrawalRepo := repository.NewWithdrawalPostgresRepository(pgDB)
@@ -93,6 +92,7 @@ func SetupRouter(
 	rentalConfigHandler := NewRentalChargeConfigHandler(rentalConfigService)
 
 	chargeService := service.NewChargeService(chargeRepo, rentalConfigRepo).
+		WithDB(pgDB).
 		WithEventBus(eventBus)
 	// Wire downstream clients for the Notify flow. Both are nil-safe inside
 	// the service, so missing envs degrade gracefully instead of crashing.
@@ -167,6 +167,8 @@ func SetupRouter(
 	payoutOrderService := service.NewPayoutOrderService(payoutOrderRepo)
 	payoutOrchestration := service.NewPayoutOrchestrationService(payoutOrderRepo, chargeRepo, clients.NewDealClient())
 	payoutOrderService.SetCommissionService(commService)
+	partnerRoyaltyRepo := repository.NewPartnerRoyaltyPostgresRepository(pgDB)
+	payoutOrderService.SetPartnerRoyaltyService(service.NewPartnerRoyaltyService(partnerRoyaltyRepo))
 	payoutOrchestration.SetCommissionService(commService)
 	payoutOrderHandler := NewPayoutOrderHandler(payoutOrderService, payoutOrchestration)
 
@@ -195,6 +197,8 @@ func SetupRouter(
 	// é o source-of-truth do AdminFeePct (default 10%).
 	transferChargeHook := service.NewTransferChargeHook(transferService, tenantSettingsService)
 	chargeService.SetTransferHook(transferChargeHook)
+	chargeService.SetTxService(txService)
+	chargeService.SetCollectionResolver(delinquencyService)
 
 	commissionRulesRepo := repository.NewTenantCommissionRulesPostgresRepository(pgDB)
 	commissionRulesService := service.NewCommissionRulesService(commissionRulesRepo)
@@ -214,6 +218,7 @@ func SetupRouter(
 		commissionRulesService,
 		tenantSettingsService,
 	)
+	financialPreviewService.SetCrossCompanyLookup(crossRepo)
 	financialPreviewHandler := NewFinancialPreviewHandler(financialPreviewService)
 
 	// Optional: Supabase storage para proofs. Quando as envs não estão
@@ -317,7 +322,7 @@ func SetupRouter(
 		commissions.POST("/:id/pay", auth.RequirePermission(permissionProvider, "finance:write"), commHandler.MarkPaid)
 		commissions.POST("/:id/cancel", auth.RequirePermission(permissionProvider, "finance:write"), commHandler.CancelCommission)
 		commissions.POST("/:id/deductions", auth.RequirePermission(permissionProvider, "finance:write"), commHandler.AddDeduction)
-		commissions.DELETE("/:id/deductions/:index", auth.RequirePermission(permissionProvider, "finance:write"), commHandler.RemoveDeduction)
+		commissions.DELETE("/:id/deductions/:deductionId", auth.RequirePermission(permissionProvider, "finance:write"), commHandler.RemoveDeduction)
 	}
 
 	commissionsBatch := secured.Group("/commissions")

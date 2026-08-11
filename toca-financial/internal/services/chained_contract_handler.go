@@ -4,7 +4,6 @@ import (
 	"context"
 
 	"github.com/jmoiron/sqlx"
-	"github.com/oginoino/toca/pkg/audit"
 	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/pkg/logger"
 )
@@ -17,32 +16,25 @@ import (
 //
 // Sequence + failure policy:
 //
-//  1. ChargeIssuance — fail-fast for the underlying charges (rental
-//     config / sale billing plan / legacy fallback). The rental
-//     aggregate is wrapped in BestEffortError and routed to audit, not
-//     aborted, so existing behaviour is preserved.
+//  1. ChargeIssuance — fail-fast for every persisted rental/sale row.
 //  2. OwnerTransfer — fail-fast. Without the transfer row the owner-side
 //     ledger is incomplete and downstream financial reporting breaks.
-//  3. CrossCompany — fully best-effort. Runs BEFORE broker commission so
-//     it can reduce p.CommissionPct to the closing company's share; the
-//     broker step distributes only the reduced portion.
-//   4. BrokerCommission — fail-fast for the Transaction ledger writes;
-//      Commission entities are best-effort and routed to audit. Receives
-//      the already-reduced p.CommissionPct from the CrossCompany step.
-//   5. PayoutProvisioning — best-effort. Creates payout_orders linked to
-//      commissions. Runs inside the same DB transaction as the rest of
-//      the chain. Failures are routed to audit for outbox-style retry.
+//  3. CrossCompany — fail-fast for every monetary leg. Runs BEFORE broker
+//     commission and reduces p.CommissionPct only after its own writes.
+//  4. BrokerCommission — fail-fast for Transaction and Commission writes.
+//     Receives the already-reduced p.CommissionPct from CrossCompany.
+//  5. PayoutProvisioning — fail-fast. Creates payout_orders linked to
+//     commissions; a failed obligation keeps the broker message retryable.
 //
-// Best-effort sub-failures are surfaced via audit.Record
-// (action="contract.financials.best_effort_failed") so operators can
-// drive a backfill, instead of being silently logged at WARN.
+// No monetary sub-step is best-effort: production wraps this chain in one SQL
+// transaction, so a delivery either materializes every obligation or none.
 type ChainedContractHandler struct {
-	chargeIssuance    *ChargeIssuanceHandler
-	ownerTransfer     *OwnerTransferHandler
-	brokerCommission  *BrokerCommissionHandler
-	crossCompany      *CrossCompanyHandler
+	chargeIssuance     *ChargeIssuanceHandler
+	ownerTransfer      *OwnerTransferHandler
+	brokerCommission   *BrokerCommissionHandler
+	crossCompany       *CrossCompanyHandler
 	payoutProvisioning *PayoutProvisioningStep
-	db                *database.PostgresDB
+	db                 *database.PostgresDB
 }
 
 // NewChainedContractHandler composes the sub-handlers. crossCompany
@@ -80,8 +72,7 @@ func (h *ChainedContractHandler) WithPayoutProvisioning(step *PayoutProvisioning
 }
 
 // Handle runs the pipeline inside a single SQL transaction when WithDB
-// was called. Returns the first fail-fast error from any sub-handler.
-// Best-effort errors are reported via audit and do NOT abort the chain.
+// was called. Returns the first error from any sub-handler.
 func (h *ChainedContractHandler) Handle(ctx context.Context, in ContractFinancialsInput) error {
 	if h.db == nil {
 		return h.handleSteps(ctx, in)
@@ -95,11 +86,11 @@ func (h *ChainedContractHandler) Handle(ctx context.Context, in ContractFinancia
 func (h *ChainedContractHandler) handleSteps(ctx context.Context, in ContractFinancialsInput) error {
 	// Trace ID = event ID para correlação de todos os logs do pipeline
 	traceFields := map[string]interface{}{
-		"trace_id":     in.EventID,
-		"deal_id":      in.Payload.DealID,
-		"contract_id":  in.Payload.ContractID,
-		"deal_type":    in.Payload.Type,
-		"deal_value":   in.Payload.Value,
+		"trace_id":       in.EventID,
+		"deal_id":        in.Payload.DealID,
+		"contract_id":    in.Payload.ContractID,
+		"deal_type":      in.Payload.Type,
+		"deal_value":     in.Payload.Value,
 		"commission_pct": in.Payload.CommissionPct,
 	}
 	logger.Info("Commission pipeline started", traceFields)
@@ -143,38 +134,9 @@ func mergeFields(fields map[string]interface{}, k string, v interface{}) map[str
 	return merged
 }
 
-// runStep executes a single step and unwraps BestEffortError: when the
-// returned error is best-effort, the chain continues and audit records
-// the failure for observability. Any other error is returned to abort.
-func (h *ChainedContractHandler) runStep(ctx context.Context, in ContractFinancialsInput, step string, run func(context.Context, ContractFinancialsInput) error) error {
-	err := run(ctx, in)
-	if err == nil {
-		return nil
-	}
-	if be, ok := AsBestEffort(err); ok {
-		recordBestEffortFailure(ctx, in, step, be)
-		return nil
-	}
-	return err
-}
-
-// recordBestEffortFailure routes a BestEffortError into the audit
-// trail so backfill tooling can pick it up. Kept free-standing so the
-// sub-handlers don't need to know about the audit shape.
-func recordBestEffortFailure(ctx context.Context, in ContractFinancialsInput, step string, be *BestEffortError) {
-	p := in.Payload
-	audit.Record(ctx, audit.Entry{
-		Action:     "contract.financials.best_effort_failed",
-		EntityType: "ContractFinancials",
-		EntityID:   p.ContractID,
-		Metadata: map[string]any{
-			"step":           step,
-			"phase":          be.Phase,
-			"error":          be.Err.Error(),
-			"deal_id":        p.DealID,
-			"tenant_id":      p.TenantID,
-			"deal_type":      p.Type,
-			"source_trigger": "contract.signed",
-		},
-	})
+// runStep deliberately treats every error as fatal. A typed BestEffortError
+// from an older sub-handler is still an error: swallowing it would commit a
+// partial financial graph and there is no durable repair consumer.
+func (h *ChainedContractHandler) runStep(ctx context.Context, in ContractFinancialsInput, _ string, run func(context.Context, ContractFinancialsInput) error) error {
+	return run(ctx, in)
 }

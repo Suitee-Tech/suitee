@@ -20,6 +20,7 @@ accordion
 account
 accounts
 accumulated
+accumulates
 aceita
 aceitar
 aceitas
@@ -71,6 +72,7 @@ advances
 advisory
 affected
 after
+again
 against
 age
 agency
@@ -102,6 +104,7 @@ alguns
 alho
 aliases
 alice
+aligned
 alinhar
 all
 allocation
@@ -129,6 +132,7 @@ amenities
 amos
 amount
 amounts
+amqp
 amr
 analise
 analysis
@@ -190,6 +194,7 @@ arquiteturais
 arquivo
 arquivos
 array
+arrive
 art
 artefatos
 artifacts
@@ -216,6 +221,7 @@ asyncio
 aten
 ativado
 atomic
+atomically
 atribu
 atribui
 attach
@@ -244,6 +250,7 @@ auth
 authed
 authentication
 author
+authoritative
 authority
 authorization
 authorizations
@@ -415,6 +422,7 @@ calculation
 calend
 calendar
 call
+callbacks
 calls
 camada
 caminho
@@ -478,6 +486,7 @@ centralizada
 cents
 cep
 cert
+chain
 chained
 challenges
 chamadas
@@ -598,6 +607,7 @@ comment
 comments
 commission
 commissions
+commit
 commits
 common
 communities
@@ -606,6 +616,7 @@ como
 companies
 company
 compara
+compare
 comparison
 compartilhamos
 compatibilidade
@@ -646,6 +657,7 @@ concluida
 concluido
 concluir
 conclus
+concurrency
 concurrent
 condi
 condition
@@ -670,6 +682,7 @@ confirmadas
 confirmados
 confirmation
 conflict
+conflicting
 conflicts
 conformes
 conformidade
@@ -689,6 +702,7 @@ considera
 consideradas
 considere
 consist
+consistencia
 consistency
 consistente
 consistentemen
@@ -701,11 +715,13 @@ constructor
 consumed
 consumer
 consumers
+consumption
 cont
 conta
 contact
 container
 containers
+containing
 contains
 contaminado
 contas
@@ -754,6 +770,7 @@ coords
 copy
 core
 corre
+correction
 corretor
 corretores
 corrigir
@@ -859,6 +876,7 @@ deepseek
 def
 default
 defaults
+defer
 deferred
 define
 definir
@@ -876,6 +894,7 @@ deletes
 deletion
 delimiters
 delinquency
+deliveries
 delivers
 delivery
 delta
@@ -958,6 +977,7 @@ dimob
 din
 dio
 dir
+direct
 direction
 directly
 direitos
@@ -1160,6 +1180,7 @@ este
 esteira
 estender
 estoque
+estorno
 estrangulamento
 estrat
 estrutura
@@ -1173,11 +1194,13 @@ event
 evento
 eventos
 events
+every
 evid
 evidence
 evoluir
 evp
 exact
+exactly
 example
 exceeds
 exceptions
@@ -1221,6 +1244,7 @@ expl
 explicit
 explicitamente
 explicitly
+exponential
 export
 exports
 expr
@@ -1247,6 +1271,7 @@ factory
 facts
 fail
 failed
+failing
 fails
 failure
 failures
@@ -1386,6 +1411,7 @@ fresh
 friendly
 from
 frontend
+frozen
 full
 fully
 fun
@@ -1551,6 +1577,7 @@ identifier
 identities
 identity
 idioma
+ids
 idx
 ignore
 ignored
@@ -1564,6 +1591,7 @@ imediato
 imediatos
 img
 imgproxy
+immutable
 imobili
 imobiliarias
 imoveis
@@ -1639,11 +1667,13 @@ instalar
 installments
 instance
 instances
+instead
 instructions
 instrumentar
 insurer
 int
 intake
+integer
 integra
 integracao
 integrado
@@ -1761,6 +1791,7 @@ leads
 leaflet
 learned
 least
+leave
 leaves
 ledger
 left
@@ -1852,6 +1883,9 @@ long
 lookup
 lookups
 loop
+lose
+loses
+losing
 loss
 lost
 low
@@ -1871,6 +1905,7 @@ major
 make
 mal
 malformed
+managed
 management
 manager
 mandatory
@@ -1952,6 +1987,7 @@ mico
 microservi
 microservices
 microsservi
+mid
 middleware
 midway
 migra
@@ -1970,7 +2006,9 @@ minio
 minus
 minutes
 minutos
+mirrors
 mismatch
+mismatched
 miss
 missing
 mitiga
@@ -1992,6 +2030,7 @@ models
 moderno
 modificados
 modificar
+modification
 modify
 modo
 modos
@@ -1999,6 +2038,7 @@ modulariza
 modularization
 module
 modules
+monetary
 money
 mongo
 monitor
@@ -2025,6 +2065,7 @@ multipart
 multiple
 multiplos
 must
+mutate
 mutation
 mutations
 mute
@@ -2065,6 +2106,8 @@ network
 neutral
 never
 new
+newer
+newest
 newlines
 next
 nfs
@@ -2191,6 +2234,7 @@ ouro
 out
 outbox
 outcome
+outer
 outermost
 output
 outputs
@@ -2204,13 +2248,17 @@ overall
 overallocated
 overdue
 overlay
+overpayment
 override
 overrides
 overrun
 overview
+overwrite
+overwriting
 own
 owned
 owner
+owning
 package
 pad
 padr
@@ -2339,6 +2387,7 @@ phase
 phone
 photo
 photos
+physical
 pick
 picker
 picking
@@ -2511,6 +2560,7 @@ pronta
 proof
 prop
 propaga
+propagate
 propagates
 properties
 property
@@ -2595,6 +2645,7 @@ ranks
 rastrear
 rata
 rate
+rates
 ratio
 raw
 rbac
@@ -2609,6 +2660,7 @@ reader
 readiness
 readjust
 readjusted
+readjustment
 readjustments
 readme
 reads
@@ -2691,6 +2743,7 @@ refreshed
 refs
 refusal
 refused
+refuses
 regen
 regenerate
 regex
@@ -2705,6 +2758,7 @@ registration
 registry
 regras
 regredir
+regression
 regua
 reinventar
 reject
@@ -2727,6 +2781,8 @@ relevantes
 reliable
 reload
 rem
+remaining
+remains
 remanescentes
 remark
 reminded
@@ -2735,6 +2791,7 @@ remo
 remote
 remoto
 remov
+removal
 remove
 remover
 removes
@@ -2745,7 +2802,10 @@ rendimentos
 rent
 rental
 rentals
+reopen
 repair
+repairing
+repairs
 reparar
 repasse
 repasses
@@ -2764,6 +2824,7 @@ repos
 reposit
 repository
 representation
+representations
 reprocesses
 reproducible
 republish
@@ -2800,6 +2861,7 @@ resolve
 resolved
 resolver
 resolvers
+resolves
 resolvidas
 resource
 resources
@@ -2828,21 +2890,27 @@ retention
 retificadora
 retomar
 retorno
+retries
 retroactive
 retroativa
 retrofit
 retry
 retryable
+return
 returns
 reusar
 reuse
 reused
+reuses
 reuso
 reutiliz
 revalida
 revenue
 reverse
+reversed
 review
+revise
+revision
 revocation
 revoke
 rewrite
@@ -2901,6 +2969,7 @@ run
 runbook
 runbooks
 rune
+runner
 running
 runs
 runtime
@@ -2931,6 +3000,7 @@ schemas
 scheme
 scope
 scoped
+scopes
 scoping
 score
 scores
@@ -2958,6 +3028,7 @@ selecionar
 select
 selected
 selection
+selects
 sem
 semana
 semanas
@@ -2986,6 +3057,7 @@ sequentially
 serasa
 serializado
 serialize
+serialized
 serve
 server
 servi
@@ -3004,6 +3076,7 @@ settles
 setup
 seus
 severidade
+severity
 sha
 shadcn
 shape
@@ -3101,6 +3174,7 @@ spouse
 sprint
 sprints
 sql
+sqlx
 src
 sse
 ssh
@@ -3110,6 +3184,7 @@ stage
 stages
 stale
 stamps
+standalone
 start
 started
 starts
@@ -3121,6 +3196,7 @@ static
 stats
 status
 statuses
+stay
 step
 stepper
 steps
@@ -3195,6 +3271,7 @@ suporte
 support
 surface
 surfaces
+surviving
 suspeita
 suspense
 svc
@@ -3205,6 +3282,7 @@ switcher
 symlink
 sync
 syncer
+synchronizes
 synchronous
 synchronously
 syncs
@@ -3307,6 +3385,7 @@ todas
 today
 todo
 todos
+together
 togg
 toggle
 toggles
@@ -3344,6 +3423,7 @@ transacao
 transacionais
 transacional
 transaction
+transactional
 transactions
 transfer
 transfers
@@ -3357,6 +3437,7 @@ tratamento
 travada
 travando
 treated
+treats
 tree
 trg
 triagem
@@ -3422,8 +3503,11 @@ unread
 unregistered
 unsafe
 unset
+unsettled
+unsourced
 unstored
 unsupported
+unsynchronized
 until
 untouched
 unused
@@ -3528,7 +3612,6 @@ vinculado
 vincular
 vio
 violated
-violation
 violations
 virtual
 vis

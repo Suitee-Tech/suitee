@@ -6,10 +6,41 @@ import (
 	"time"
 
 	"github.com/oginoino/toca/pkg/clients"
+	"github.com/oginoino/toca/toca-financial/internal/domain/sale_billing_plan"
+	"github.com/oginoino/toca/toca-financial/internal/domain/sale_billing_plan_draft"
 	"github.com/oginoino/toca/toca-financial/internal/domain/tenant_financial_settings"
+	"github.com/oginoino/toca/toca-financial/internal/repositories"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+type staticSaleDraftRepo struct {
+	draft *sale_billing_plan_draft.Draft
+}
+
+type staticPreviewCrossCompany struct {
+	ownerTenant string
+	partnership *repositories.PartnershipFinancials
+}
+
+func (s *staticPreviewCrossCompany) PropertyOwnerTenant(context.Context, string) (string, error) {
+	return s.ownerTenant, nil
+}
+
+func (s *staticPreviewCrossCompany) ActivePartnershipBetween(context.Context, string, string) (*repositories.PartnershipFinancials, error) {
+	return s.partnership, nil
+}
+
+func (r *staticSaleDraftRepo) Upsert(_ context.Context, d *sale_billing_plan_draft.Draft) error {
+	r.draft = d
+	return nil
+}
+
+func (r *staticSaleDraftRepo) GetActiveByDeal(_ context.Context, _, _ string) (*sale_billing_plan_draft.Draft, error) {
+	return r.draft, nil
+}
+
+func (r *staticSaleDraftRepo) MarkConsumed(_ context.Context, _, _ string) error { return nil }
 
 type staticPreviewSettingsRepo struct {
 	settings *tenant_financial_settings.Settings
@@ -73,4 +104,68 @@ func TestFinancialPreviewUsesTenantDefaultCommissionPercentage(t *testing.T) {
 			assert.Equal(t, tt.expectedCents, preview.TotalCommissionCents)
 		})
 	}
+}
+
+func TestFinancialPreviewUsesActiveSaleDraft(t *testing.T) {
+	firstDue := time.Date(2026, time.September, 10, 0, 0, 0, 0, time.UTC)
+	draft, err := sale_billing_plan_draft.New(
+		"tenant-1", "deal-1", sale_billing_plan.ModeInstallments,
+		100000, 20000, 40000, 2, firstDue, 30,
+		sale_billing_plan.CompositeInput{}, "operator-1",
+	)
+	require.NoError(t, err)
+	saleService := NewSaleBillingPlanService(nil, nil).WithDraftRepo(&staticSaleDraftRepo{draft: draft})
+	previewService := NewFinancialPreviewService(nil, nil, saleService, nil, nil)
+	deal := &clients.DealDTO{
+		ID: "deal-1", TenantID: "tenant-1", Type: "SALE", Value: 1000,
+		CustomerID: "buyer-1", OwnerID: "owner-1", PropertyID: "property-1",
+	}
+
+	preview, err := previewService.previewFromDeal(context.Background(), "tenant-1", deal, "")
+	require.NoError(t, err)
+	require.Len(t, preview.Charges, 3)
+	assert.Equal(t, int64(100000), preview.TotalChargesCents)
+	assert.Contains(t, preview.Notes, "Prévia baseada no draft ativo (INSTALLMENTS).")
+}
+
+func TestFinancialPreviewRejectsSaleDraftWithStaleTotal(t *testing.T) {
+	firstDue := time.Date(2026, time.September, 10, 0, 0, 0, 0, time.UTC)
+	draft, err := sale_billing_plan_draft.New(
+		"tenant-1", "deal-1", sale_billing_plan.ModeSingle,
+		90000, 0, 90000, 1, firstDue, 30,
+		sale_billing_plan.CompositeInput{}, "operator-1",
+	)
+	require.NoError(t, err)
+	saleService := NewSaleBillingPlanService(nil, nil).WithDraftRepo(&staticSaleDraftRepo{draft: draft})
+	previewService := NewFinancialPreviewService(nil, nil, saleService, nil, nil)
+	deal := &clients.DealDTO{ID: "deal-1", TenantID: "tenant-1", Type: "SALE", Value: 1000}
+
+	_, err = previewService.previewFromDeal(context.Background(), "tenant-1", deal, "")
+	require.ErrorContains(t, err, "does not match frozen deal total")
+}
+
+func TestFinancialPreviewMirrorsCrossCompanyCommissionSplit(t *testing.T) {
+	previewService := NewFinancialPreviewService(
+		nil, NewRentalChargeConfigService(nil, nil, nil), nil, nil, nil,
+	)
+	previewService.SetCrossCompanyLookup(&staticPreviewCrossCompany{
+		ownerTenant: "tenant-owner",
+		partnership: &repositories.PartnershipFinancials{
+			ID: "partnership-1", Type: "partner", OwnerCompanyPct: 40, ClosingCompanyPct: 60,
+		},
+	})
+	start := time.Date(2026, time.August, 1, 0, 0, 0, 0, time.UTC)
+	end := start.AddDate(0, 1, 0)
+	deal := &clients.DealDTO{
+		ID: "deal-1", TenantID: "tenant-closing", Type: "RENT", Value: 1000, CommissionPct: 10,
+		CustomerID: "customer-1", OwnerID: "owner-1", PropertyID: "property-1", StartDate: &start, EndDate: &end,
+	}
+
+	preview, err := previewService.previewFromDeal(context.Background(), "tenant-closing", deal, "")
+	require.NoError(t, err)
+	require.Len(t, preview.Commissions, 2)
+	assert.Equal(t, "empresa_captadora", preview.Commissions[0].Role)
+	assert.Equal(t, int64(4000), preview.Commissions[0].AmountCents)
+	assert.Equal(t, int64(6000), preview.Commissions[1].AmountCents)
+	assert.Equal(t, int64(10000), preview.TotalCommissionCents)
 }

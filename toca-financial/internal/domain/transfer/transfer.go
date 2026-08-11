@@ -23,8 +23,13 @@ type Deduction struct {
 }
 
 type OwnerTransfer struct {
-	ID                    string      `json:"id" bson:"_id"`
-	TenantID              string      `json:"tenant_id" bson:"tenant_id"`
+	ID       string `json:"id" bson:"_id"`
+	TenantID string `json:"tenant_id" bson:"tenant_id"`
+	// SourceChargeID is the stable identity of the fully paid charge that
+	// released this transfer. SALE plans may have multiple installments in the
+	// same reference month, so contract+month is not a safe idempotency key.
+	// Legacy/manual transfers leave it empty and retain monthly uniqueness.
+	SourceChargeID        string      `json:"source_charge_id,omitempty" bson:"source_charge_id,omitempty"`
 	ContractID            string      `json:"contract_id" bson:"contract_id"`
 	OwnerID               string      `json:"owner_id" bson:"owner_id"`
 	PropertyID            string      `json:"property_id" bson:"property_id"`

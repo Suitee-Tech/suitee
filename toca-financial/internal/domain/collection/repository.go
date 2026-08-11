@@ -1,6 +1,9 @@
 package collection
 
-import "context"
+import (
+	"context"
+	"time"
+)
 
 //go:generate mockgen -source=repository.go -destination=mocks/repository_mock.go
 
@@ -15,4 +18,10 @@ type RepositoryInterface interface {
 	FindByContract(ctx context.Context, contractID, tenantID string) ([]*Collection, error)
 	FindActiveByDebtor(ctx context.Context, debtorID, tenantID string) (*Collection, error)
 	GetStats(ctx context.Context, tenantID string) (*CollectionStats, error)
+}
+
+// VersionedRepository prevents stale read-modify-write operations from
+// reopening a resolved case or erasing a concurrently appended charge.
+type VersionedRepository interface {
+	UpdateIfVersion(ctx context.Context, c *Collection, expectedUpdatedAt time.Time) (bool, error)
 }

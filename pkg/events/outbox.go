@@ -257,13 +257,18 @@ func (b *RabbitMQEventBus) drainOutboxOncePG() {
 	rows.Close()
 
 	for _, doc := range pending {
-		err := b.publishRaw(ctx, doc.Event, doc.Payload, doc.TenantID, doc.ID)
+		// A confirm wait is bounded per message. Reusing the 10s query context for
+		// the entire batch would make one slow confirmation expire the context and
+		// incorrectly burn an attempt on every remaining row.
+		attemptCtx, attemptCancel := context.WithTimeout(context.Background(), publishConfirmTimeout+5*time.Second)
+		err := b.publishRaw(attemptCtx, doc.Event, doc.Payload, doc.TenantID, doc.ID)
 		if err == nil {
-			_ = b.pgDB.ExecService(ctx, `
+			_ = b.pgDB.ExecService(attemptCtx, `
 				UPDATE events.outbox_events
 				SET status = 'PUBLISHED', published_at = NOW(), last_error = NULL, next_attempt_at = NULL
 				WHERE id = $1
 			`, doc.ID)
+			attemptCancel()
 			continue
 		}
 
@@ -274,11 +279,12 @@ func (b *RabbitMQEventBus) drainOutboxOncePG() {
 			// Final attempt — mark FAILED so the drainer stops picking it
 			// up. Operators (or a future replay tool) must re-enable it
 			// manually after fixing the root cause.
-			_ = b.pgDB.ExecService(ctx, `
+			_ = b.pgDB.ExecService(attemptCtx, `
 				UPDATE events.outbox_events
 				SET status = 'FAILED', attempts = $1, last_error = $2, next_attempt_at = NULL
 				WHERE id = $3
 			`, nextAttempts, err.Error(), doc.ID)
+			attemptCancel()
 			metrics.IncOutboxFailed(doc.Event)
 			log.Printf("Outbox: event %s/%s exhausted retries after %d attempts, marked FAILED: %v",
 				doc.Event, doc.ID, nextAttempts, err)
@@ -287,16 +293,19 @@ func (b *RabbitMQEventBus) drainOutboxOncePG() {
 
 		// Schedule the next attempt with exponential backoff.
 		backoffSec := int(outboxBackoff(nextAttempts).Seconds())
-		_ = b.pgDB.ExecService(ctx, `
+		_ = b.pgDB.ExecService(attemptCtx, `
 			UPDATE events.outbox_events
 			SET attempts = $1,
 			    last_error = $2,
 			    next_attempt_at = NOW() + ($3 * INTERVAL '1 second')
 			WHERE id = $4
 		`, nextAttempts, err.Error(), backoffSec, doc.ID)
+		attemptCancel()
 	}
 
-	b.refreshOutboxAndDLQGauges(ctx)
+	refreshCtx, refreshCancel := context.WithTimeout(context.Background(), 10*time.Second)
+	b.refreshOutboxAndDLQGauges(refreshCtx)
+	refreshCancel()
 }
 
 // refreshOutboxAndDLQGauges keeps the Prometheus gauges in sync with the

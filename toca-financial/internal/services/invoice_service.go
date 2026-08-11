@@ -63,7 +63,7 @@ func (s *InvoiceService) CreateWithSource(ctx context.Context, referenceID, paye
 func (s *InvoiceService) GetByID(ctx context.Context, tenantID, id string) (*invoice.Invoice, error) {
 	log := logger.FromContext(ctx).With("operation", "invoice.getByID", "tenantID", tenantID, "invoiceID", id)
 
-	inv, err := s.repo.GetByID(ctx, id)
+	inv, err := s.repo.GetByID(ctx, tenantID, id)
 	if err != nil {
 		log.Error("failed to fetch invoice", "error", err)
 		return nil, err
@@ -75,6 +75,17 @@ func (s *InvoiceService) GetByID(ctx context.Context, tenantID, id string) (*inv
 		return nil, errors.New("unauthorized access to invoice")
 	}
 	return inv, nil
+}
+
+func (s *InvoiceService) GetByReferenceID(ctx context.Context, tenantID, referenceID string) ([]*invoice.Invoice, error) {
+	log := logger.FromContext(ctx).With("operation", "invoice.getByReferenceID", "tenantID", tenantID, "referenceID", referenceID)
+
+	invoices, err := s.repo.GetByReferenceID(ctx, tenantID, referenceID)
+	if err != nil {
+		log.Error("failed to fetch invoices by reference", "error", err)
+		return nil, err
+	}
+	return invoices, nil
 }
 
 func (s *InvoiceService) List(ctx context.Context, tenantID string, status *invoice.Status, referenceID *string) ([]*invoice.Invoice, error) {

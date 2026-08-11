@@ -43,6 +43,7 @@ func ValidateDeductionKind(k DeductionKind) error {
 // alinhamento com Commission.Amount (float64) — refator para cents seria
 // uma mudança de domain ortogonal a esta entrega.
 type Deduction struct {
+	ID          string        `json:"id,omitempty"`
 	Kind        DeductionKind `json:"kind"`
 	Description string        `json:"description,omitempty"`
 	Amount      float64       `json:"amount"`
@@ -135,10 +136,38 @@ func (c *Commission) AddDeduction(d Deduction) error {
 	if d.Amount < 0 {
 		return errors.New("deduction amount cannot be negative")
 	}
+	d.ID = strings.TrimSpace(d.ID)
+	if d.ID != "" {
+		for _, existing := range c.Deductions {
+			if existing.ID != d.ID {
+				continue
+			}
+			if existing.Kind == d.Kind && existing.Description == d.Description && existing.Amount == d.Amount {
+				return nil
+			}
+			return ErrDeductionConflict
+		}
+	}
 	c.Deductions = append(c.Deductions, d)
 	c.RecomputeNet()
 	c.UpdatedAt = time.Now()
 	return nil
+}
+
+// DeductionByID resolves a stable deduction identity. IDs make a retried POST
+// a no-op without conflating two intentional deductions that happen to have
+// the same kind and amount.
+func (c *Commission) DeductionByID(id string) (Deduction, bool) {
+	id = strings.TrimSpace(id)
+	if id == "" {
+		return Deduction{}, false
+	}
+	for _, d := range c.Deductions {
+		if d.ID == id {
+			return d, true
+		}
+	}
+	return Deduction{}, false
 }
 
 // RemoveDeduction descarta a dedução em `idx` (0-based) e recalcula
@@ -151,6 +180,26 @@ func (c *Commission) RemoveDeduction(idx int) error {
 	c.RecomputeNet()
 	c.UpdatedAt = time.Now()
 	return nil
+}
+
+// RemoveDeductionByID removes one deduction by its stable identity. A retry
+// after a successful removal is intentionally a no-op, so it can never remove
+// the line that shifted into a former array position.
+func (c *Commission) RemoveDeductionByID(id string) (bool, error) {
+	id = strings.TrimSpace(id)
+	if id == "" {
+		return false, ErrDeductionIDRequired
+	}
+	for idx, deduction := range c.Deductions {
+		if deduction.ID != id {
+			continue
+		}
+		c.Deductions = append(c.Deductions[:idx], c.Deductions[idx+1:]...)
+		c.RecomputeNet()
+		c.UpdatedAt = time.Now()
+		return true, nil
+	}
+	return false, nil
 }
 
 // SumDeductions devolve o total abatido. Útil para o royalty base

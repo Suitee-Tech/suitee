@@ -23,7 +23,10 @@ func NewTransactionPostgresRepository(db *database.PostgresDB) transaction.Repos
 
 func (r *transactionPostgresRepository) Create(ctx context.Context, t *transaction.Transaction) error {
 	t.CreatedAt = time.Now()
-	metadata, _ := json.Marshal(t)
+	metadata, err := json.Marshal(t)
+	if err != nil {
+		return fmt.Errorf("marshal transaction: %w", err)
+	}
 	if t.SourceEventID != "" {
 		query := `INSERT INTO financial.transactions (id, tenant_id, metadata) VALUES ($1, $2, $3)
 		          ON CONFLICT (tenant_id, ((metadata->>'source_event_id')))
@@ -45,12 +48,14 @@ func (r *transactionPostgresRepository) Create(ctx context.Context, t *transacti
 
 func (r *transactionPostgresRepository) GetByID(ctx context.Context, tenantID, id string) (*transaction.Transaction, error) {
 	var metadata []byte
-	err := r.db.QueryRowContext(ctx, "SELECT metadata FROM financial.transactions WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL", id, tenantID).Scan(&metadata)
+	err := r.db.QueryRow(ctx, "SELECT metadata FROM financial.transactions WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL", id, tenantID).Scan(&metadata)
 	if err != nil {
 		return nil, fmt.Errorf("transaction not found: %w", err)
 	}
 	var t transaction.Transaction
-	_ = json.Unmarshal(metadata, &t)
+	if err := json.Unmarshal(metadata, &t); err != nil {
+		return nil, fmt.Errorf("decode transaction metadata: %w", err)
+	}
 	return &t, nil
 }
 
@@ -72,20 +77,76 @@ func (r *transactionPostgresRepository) GetBySourceEventID(ctx context.Context, 
 		return nil, fmt.Errorf("transaction lookup by source_event_id failed: %w", err)
 	}
 	var t transaction.Transaction
-	_ = json.Unmarshal(metadata, &t)
+	if err := json.Unmarshal(metadata, &t); err != nil {
+		return nil, fmt.Errorf("decode transaction metadata: %w", err)
+	}
 	return &t, nil
 }
 
 func (r *transactionPostgresRepository) Update(ctx context.Context, t *transaction.Transaction) error {
 	t.UpdatedAt = time.Now()
-	metadata, _ := json.Marshal(t)
-	_, err := r.db.Exec(ctx, "UPDATE financial.transactions SET metadata = $1, updated_at = NOW() WHERE id = $2 AND tenant_id = $3 AND deleted_at IS NULL", string(metadata), t.ID, t.TenantID)
-	return err
+	metadata, err := json.Marshal(t)
+	if err != nil {
+		return fmt.Errorf("marshal transaction: %w", err)
+	}
+	result, err := r.db.Exec(ctx, "UPDATE financial.transactions SET metadata = $1, updated_at = NOW() WHERE id = $2 AND tenant_id = $3 AND deleted_at IS NULL", string(metadata), t.ID, t.TenantID)
+	if err != nil {
+		return err
+	}
+	rows, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if rows != 1 {
+		return fmt.Errorf("transaction not found")
+	}
+	return nil
+}
+
+// UpdateIfVersion protects lifecycle transitions and editor writes against a
+// lost update on the JSON aggregate. Legacy rows without updated_at may be
+// claimed once with an expected zero revision.
+func (r *transactionPostgresRepository) UpdateIfVersion(ctx context.Context, t *transaction.Transaction, expected time.Time) (bool, error) {
+	expectedVersion := expected.Format(time.RFC3339Nano)
+	t.UpdatedAt = time.Now()
+	metadata, err := json.Marshal(t)
+	if err != nil {
+		return false, fmt.Errorf("marshal transaction: %w", err)
+	}
+	result, err := r.db.Exec(ctx, `
+		UPDATE financial.transactions
+		SET metadata = $1, updated_at = NOW()
+		WHERE id = $2
+		  AND tenant_id = $3
+		  AND deleted_at IS NULL
+		  AND (
+			metadata->>'updated_at' = $4
+			OR ($5 AND NOT (metadata ? 'updated_at'))
+		  )
+	`, string(metadata), t.ID, t.TenantID, expectedVersion, expected.IsZero())
+	if err != nil {
+		return false, err
+	}
+	rows, err := result.RowsAffected()
+	if err != nil {
+		return false, err
+	}
+	return rows == 1, nil
 }
 
 func (r *transactionPostgresRepository) Delete(ctx context.Context, id, tenantID string) error {
-	_, err := r.db.Exec(ctx, "UPDATE financial.transactions SET deleted_at = NOW() WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL", id, tenantID)
-	return err
+	result, err := r.db.Exec(ctx, "UPDATE financial.transactions SET deleted_at = NOW() WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL", id, tenantID)
+	if err != nil {
+		return err
+	}
+	rows, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if rows != 1 {
+		return fmt.Errorf("transaction not found")
+	}
+	return nil
 }
 
 func (r *transactionPostgresRepository) List(ctx context.Context, tenantID string, contractID string, limit, offset int64) ([]*transaction.Transaction, int64, error) {
@@ -141,22 +202,47 @@ func (r *transactionPostgresRepository) List(ctx context.Context, tenantID strin
 // CreateBatch insere múltiplas transações em uma única tx de banco.
 // Atomicidade total: se qualquer INSERT falhar, todas são rollback.
 func (r *transactionPostgresRepository) CreateBatch(ctx context.Context, txs []*transaction.Transaction) error {
+	type batchRow struct {
+		tx       *transaction.Transaction
+		metadata []byte
+	}
+
+	rows := make([]batchRow, 0, len(txs))
+	for i, t := range txs {
+		if t == nil {
+			return fmt.Errorf("batch transaction %d is nil", i)
+		}
+		if strings.TrimSpace(t.ID) == "" {
+			return fmt.Errorf("batch transaction %d has no posting id", i)
+		}
+		if strings.TrimSpace(t.TenantID) == "" {
+			return fmt.Errorf("batch transaction %d has no tenant_id", i)
+		}
+		if strings.TrimSpace(t.SourceEventID) == "" {
+			return fmt.Errorf("batch transaction %d has no source_event_id", i)
+		}
+		metadata, err := json.Marshal(t)
+		if err != nil {
+			return fmt.Errorf("marshal tx %s: %w", t.ID, err)
+		}
+		rows = append(rows, batchRow{tx: t, metadata: metadata})
+	}
+
 	dbTx, err := r.db.GetPool().Begin(ctx)
 	if err != nil {
 		return fmt.Errorf("begin batch tx: %w", err)
 	}
 	defer dbTx.Rollback(ctx)
 
-	for _, t := range txs {
-		metadata, err := json.Marshal(t)
-		if err != nil {
-			return fmt.Errorf("marshal tx %s: %w", t.ID, err)
-		}
+	for _, row := range rows {
+		t := row.tx
 		_, err = dbTx.Exec(ctx,
 			`INSERT INTO financial.transactions (id, tenant_id, metadata, created_at, updated_at)
 			 VALUES ($1, $2, $3, $4, $5)
-			 ON CONFLICT (id, tenant_id) DO NOTHING`,
-			t.ID, t.TenantID, metadata, t.CreatedAt, t.UpdatedAt)
+			 ON CONFLICT (tenant_id, ((metadata->>'source_event_id')))
+			 WHERE deleted_at IS NULL AND (metadata->>'source_event_id') IS NOT NULL
+			 DO NOTHING`,
+			t.ID, t.TenantID, row.metadata, t.CreatedAt, t.UpdatedAt)
 		if err != nil {
 			return fmt.Errorf("insert tx %s: %w", t.ID, err)
 		}
