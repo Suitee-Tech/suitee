@@ -44,10 +44,10 @@ func TestIdempotency_ContractSigned_DoubleDelivery_SameResult(t *testing.T) {
 	assert.NoError(t, err)
 	assert.True(t, plan1.SameHash(plan2), "re-delivery must produce same PlanHash")
 
-	assert.Equal(t, plan1.TotalAmount, plan2.TotalAmount)
+	assert.Equal(t, plan1.TotalAmountCents, plan2.TotalAmountCents)
 	assert.Equal(t, len(plan1.Shares), len(plan2.Shares))
 	for i := range plan1.Shares {
-		assert.Equal(t, plan1.Shares[i].Amount, plan2.Shares[i].Amount)
+		assert.Equal(t, plan1.Shares[i].AmountCents, plan2.Shares[i].AmountCents)
 	}
 	assert.False(t, plan1.IsZero())
 }
@@ -92,7 +92,7 @@ func TestIdempotency_DifferentSourceEventID_CreatesNewRecords(t *testing.T) {
 
 	// Different deals → different plan hashes.
 	assert.False(t, planA.SameHash(planB))
-	assert.NotEqual(t, planA.TotalAmount, planB.TotalAmount)
+	assert.NotEqual(t, planA.TotalAmountCents, planB.TotalAmountCents)
 }
 
 // TestIdempotency_PlanHashPreservedAcrossResolutions verifies that

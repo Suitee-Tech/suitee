@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/oginoino/toca/pkg/domain/valueobjects"
 	"github.com/oginoino/toca/pkg/events/contracts"
 	"github.com/oginoino/toca/toca-financial/internal/domain/commission"
 	"github.com/oginoino/toca/toca-financial/internal/domain/tenant_financial_settings"
@@ -23,46 +24,62 @@ type CommissionPlanInput struct {
 	BrokerParticipations []contracts.BrokerParticipation
 	Rules                []commission.Rule
 	TenantSettings       *tenant_financial_settings.Settings
+	// CrossCompany carries the cross-company split and franchise royalty
+	// context resolved by the cross-company step. When non-nil it is folded
+	// into the PlanHash so preview and materialisation produce the same
+	// fingerprint for partnership deals.
+	CrossCompany *CrossCompanyPlanInput
+}
+
+// CrossCompanyPlanInput is the pure cross-company context needed to make the
+// plan hash sensitive to the partnership split and franchise royalty. It
+// carries no amounts: the owner share and royalty legs are computed by their
+// own handlers, but their inputs must participate in the fingerprint.
+type CrossCompanyPlanInput struct {
+	OwnerPercentage   float64
+	ClosingPercentage float64
+	RoyaltyPercentage float64
+	RoyaltyBaseMode   string
 }
 
 // ResolvedCommissionShare is the canonical percentage/amount pair for one
 // beneficiary. Ledger transactions, Commission entities, previews and payouts
 // must consume these resolved values instead of reinterpreting the raw event.
+// Amounts are integer cents so every consumer shares the exact same value.
 type ResolvedCommissionShare struct {
-	BrokerID   string
-	Role       string
-	Percentage float64
-	Amount     float64
+	BrokerID    string
+	Role        string
+	Percentage  float64
+	AmountCents int64
 }
 
 // ResolvedCommissionPlan is the canonical result of commission resolution for
 // a deal snapshot. Once populated in the contract pipeline it is shared as a
-// single snapshot. Amounts remain in major currency units because Transaction
-// and Commission currently persist floats; cent-based consumers round only at
-// their boundary.
+// single immutable snapshot. Amounts are integer cents; consumers convert to
+// float only at the persistence boundary of Transaction/Commission, which is
+// exact for cent values.
 //
 // PlanHash is a deterministic SHA-256 fingerprint of all inputs so preview
 // and contract.signed materialisation produce the same hash for the same
 // inputs. Downstream consumers (payout, inbox) read only the frozen plan;
 // they must never re-resolve the commission independently.
 type ResolvedCommissionPlan struct {
-	CommissionPct      float64
-	TotalAmount        float64
-	RetainedPercentage float64
-	RetainedAmount     float64
-	Shares             []ResolvedCommissionShare
-	PlanHash           string // deterministic fingerprint of resolution inputs
+	CommissionPct       float64
+	TotalAmountCents    int64
+	RetainedPercentage  float64
+	RetainedAmountCents int64
+	Shares              []ResolvedCommissionShare
+	PlanHash            string // deterministic fingerprint of resolution inputs
 }
 
 // IsZero reports whether the plan has been populated by the pipeline.
 // A zero plan means the pipeline did not reach the broker step.
 func (p ResolvedCommissionPlan) IsZero() bool {
-	return p.TotalAmount == 0 && len(p.Shares) == 0 && p.PlanHash == ""
+	return p.TotalAmountCents == 0 && len(p.Shares) == 0 && p.PlanHash == ""
 }
 
 // SameHash reports whether two plans were resolved from the same inputs.
-// It compares the canonical hash, not field-by-field equality — rounding
-// differences in Amount fields are not relevant for the semantic check.
+// It compares the canonical hash, not field-by-field equality.
 func (p ResolvedCommissionPlan) SameHash(other ResolvedCommissionPlan) bool {
 	return p.PlanHash != "" && p.PlanHash == other.PlanHash
 }
@@ -98,7 +115,10 @@ func ResolveCommissionPlan(in CommissionPlanInput) (ResolvedCommissionPlan, erro
 	if math.IsNaN(pct) || math.IsInf(pct, 0) || pct < 0 || pct > 100 {
 		return ResolvedCommissionPlan{}, fmt.Errorf("commission percentage must be between 0 and 100")
 	}
-	total := in.DealValue * (pct / 100)
+
+	dealValueCents := valueobjects.NewMoneyFromFloat(in.DealValue).Cents()
+	totalCents := valueobjects.NewMoney(dealValueCents).Percentage(pct).Cents()
+
 	shares := make([]ResolvedCommissionShare, 0, len(in.BrokerParticipations))
 	seen := make(map[string]struct{}, len(in.BrokerParticipations))
 	var distributedPct float64
@@ -132,10 +152,10 @@ func ResolveCommissionPlan(in CommissionPlanInput) (ResolvedCommissionPlan, erro
 		}
 		distributedPct += sharePct
 		shares = append(shares, ResolvedCommissionShare{
-			BrokerID:   brokerID,
-			Role:       string(role),
-			Percentage: sharePct,
-			Amount:     total * (sharePct / 100),
+			BrokerID:    brokerID,
+			Role:        string(role),
+			Percentage:  sharePct,
+			AmountCents: valueobjects.NewMoney(totalCents).Percentage(sharePct).Cents(),
 		})
 	}
 	if len(in.BrokerParticipations) > 0 && math.Abs(distributedPct-100) > 0.02 {
@@ -143,25 +163,28 @@ func ResolveCommissionPlan(in CommissionPlanInput) (ResolvedCommissionPlan, erro
 	}
 
 	return ResolvedCommissionPlan{
-		CommissionPct:      pct,
-		TotalAmount:        total,
-		RetainedPercentage: retainedPct,
-		RetainedAmount:     total * (retainedPct / 100),
-		Shares:             shares,
-		PlanHash:           planHash,
+		CommissionPct:       pct,
+		TotalAmountCents:    totalCents,
+		RetainedPercentage:  retainedPct,
+		RetainedAmountCents: valueobjects.NewMoney(totalCents).Percentage(retainedPct).Cents(),
+		Shares:              shares,
+		PlanHash:            planHash,
 	}, nil
 }
 
 // computePlanHash produces a deterministic SHA-256 fingerprint of the
 // resolution inputs. It includes TenantSettings when available so the
 // same deal with different tenant defaults produces a different hash.
-// Participants and rules are sorted for determinism.
+// Participants and rules are sorted for determinism. Cross-company and
+// franchise royalty inputs are included when present so a partnership deal
+// cannot collide with a single-company deal of the same face value.
 func computePlanHash(in CommissionPlanInput) string {
 	h := sha256.New()
 
-	fmt.Fprintf(h, "v=1\n")
+	fmt.Fprintf(h, "v=2\n")
 	fmt.Fprintf(h, "deal_type=%s\n", strings.ToLower(strings.TrimSpace(in.DealType)))
-	fmt.Fprintf(h, "deal_value=%.6f\n", in.DealValue)
+	dealValueCents := valueobjects.NewMoneyFromFloat(in.DealValue).Cents()
+	fmt.Fprintf(h, "deal_value_cents=%d\n", dealValueCents)
 	fmt.Fprintf(h, "commission_pct=%.6f\n", in.CommissionPct)
 
 	// Broker participations in deterministic order.
@@ -216,6 +239,14 @@ func computePlanHash(in CommissionPlanInput) string {
 	fmt.Fprintf(h, "ts_default_commission_pct_sale=%.6f\n", in.TenantSettings.DefaultCommissionPctSale)
 	fmt.Fprintf(h, "ts_admin_fee_pct=%.6f\n", in.TenantSettings.AdminFeePct)
 	fmt.Fprintf(h, "ts_default_due_day=%d\n", in.TenantSettings.DefaultDueDay)
+
+	// Cross-company and franchise royalty context, when applicable.
+	if in.CrossCompany != nil {
+		fmt.Fprintf(h, "cc_owner_pct=%.6f\n", in.CrossCompany.OwnerPercentage)
+		fmt.Fprintf(h, "cc_closing_pct=%.6f\n", in.CrossCompany.ClosingPercentage)
+		fmt.Fprintf(h, "cc_royalty_pct=%.6f\n", in.CrossCompany.RoyaltyPercentage)
+		fmt.Fprintf(h, "cc_royalty_base=%s\n", in.CrossCompany.RoyaltyBaseMode)
+	}
 
 	return hex.EncodeToString(h.Sum(nil))
 }

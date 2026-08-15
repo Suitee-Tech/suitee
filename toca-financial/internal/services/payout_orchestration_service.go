@@ -130,13 +130,13 @@ func (s *PayoutOrchestrationService) OnContractSigned(ctx context.Context, in Co
 		}
 		plan = &resolved
 	}
-	commissionCents := int64(math.Round(plan.TotalAmount * 100))
+	commissionCents := plan.TotalAmountCents
 	if p.Value > 0 && plan.CommissionPct > 0 && commissionCents > 0 && len(plan.Shares) > 0 {
 		for _, share := range plan.Shares {
 			if share.BrokerID == "" || share.Percentage <= 0 {
 				continue
 			}
-			amount := int64(math.Round(share.Amount * 100))
+			amount := share.AmountCents
 			if amount <= 0 {
 				continue
 			}
@@ -153,15 +153,15 @@ func (s *PayoutOrchestrationService) OnContractSigned(ctx context.Context, in Co
 			}
 		}
 	}
-	if settlement := in.CrossCompany; settlement != nil && settlement.RecipientTenant != "" && settlement.Amount > 0 {
-		amount := int64(math.Round(settlement.Amount * 100))
-		label := fmt.Sprintf("Comissão parceria (%.1f%%)", settlement.Percentage)
+	if settlement := in.CrossCompany; settlement != nil && settlement.RecipientTenant != "" && settlement.OwnerAmountCents > 0 {
+		amount := settlement.OwnerAmountCents
+		label := fmt.Sprintf("Comissão parceria (%.1f%%)", settlement.OwnerPercentage)
 		sourceEventID := events.DeriveNotificationID(
 			in.EventID, "commission_payout", p.ContractID,
 			string(payout_order.RecipientPartnerTenant), settlement.RecipientTenant, "cross_company",
 		)
 		if err := s.createSigningPayout(ctx, p.TenantID, p.ContractID, p.DealID, p.Type,
-			payout_order.RecipientPartnerTenant, settlement.RecipientTenant, label, amount, settlement.Percentage,
+			payout_order.RecipientPartnerTenant, settlement.RecipientTenant, label, amount, settlement.OwnerPercentage,
 			sourceEventID, ""); err != nil {
 			return err
 		}

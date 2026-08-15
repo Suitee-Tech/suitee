@@ -101,13 +101,7 @@ func (h *BrokerCommissionHandler) Handle(ctx context.Context, in ContractFinanci
 		// de comissão. A distribuição só é materializada quando o deal
 		// informa participantes reais. O contrato foi assinado sem alocação
 		// de corretores — estado válido que será resolvido posteriormente.
-		plan, err := ResolveCommissionPlan(CommissionPlanInput{
-			DealType:       p.Type,
-			DealValue:      p.Value,
-			CommissionPct:  p.CommissionPct,
-			Rules:          rules,
-			TenantSettings: settings,
-		})
+		plan, err := ResolveCommissionPlan(h.commissionPlanInput(in, rules, settings))
 		if err != nil {
 			return fmt.Errorf("resolve consolidated commission plan: %w", err)
 		}
@@ -128,20 +122,13 @@ func (h *BrokerCommissionHandler) Handle(ctx context.Context, in ContractFinanci
 		return nil
 	}
 
-	plan, err := ResolveCommissionPlan(CommissionPlanInput{
-		DealType:             p.Type,
-		DealValue:            p.Value,
-		CommissionPct:        p.CommissionPct,
-		BrokerParticipations: p.BrokerParticipations,
-		Rules:                rules,
-		TenantSettings:       settings,
-	})
+	plan, err := ResolveCommissionPlan(h.commissionPlanInput(in, rules, settings))
 	if err != nil {
 		return fmt.Errorf("resolve commission plan: %w", err)
 	}
 	h.storePlan(in, plan)
 	shares := plan.Shares
-	commissionAmount := plan.TotalAmount
+	commissionAmount := float64(plan.TotalAmountCents) / 100.0
 
 	// Audit: resolved percentages must sum to ~100%. Mismatches can occur
 	// when operator sets explicit percentages that don't close or when
@@ -221,6 +208,31 @@ func (h *BrokerCommissionHandler) storePlan(in ContractFinancialsInput, plan Res
 	}
 }
 
+// commissionPlanInput builds the resolver input from the (already cross-company
+// adjusted) payload plus the partnership context published by the cross-company
+// step. Folding the owner/closing/royalty context into the input keeps the
+// resulting PlanHash identical to the preview path.
+func (h *BrokerCommissionHandler) commissionPlanInput(in ContractFinancialsInput, rules []commission.Rule, settings *tenant_financial_settings.Settings) CommissionPlanInput {
+	p := in.Payload
+	planInput := CommissionPlanInput{
+		DealType:             p.Type,
+		DealValue:            p.Value,
+		CommissionPct:        p.CommissionPct,
+		BrokerParticipations: p.BrokerParticipations,
+		Rules:                rules,
+		TenantSettings:       settings,
+	}
+	if in.CrossCompany != nil {
+		planInput.CrossCompany = &CrossCompanyPlanInput{
+			OwnerPercentage:   in.CrossCompany.OwnerPercentage,
+			ClosingPercentage: in.CrossCompany.ClosingPercentage,
+			RoyaltyPercentage: in.CrossCompany.RoyaltyPercentage,
+			RoyaltyBaseMode:   in.CrossCompany.RoyaltyBaseMode,
+		}
+	}
+	return planInput
+}
+
 // hasLegacySyntheticLedger bridges contract.signed deliveries created before
 // FIN-COM-09. Those releases expanded missing participants into
 // default:<role> rows. A redrive after removing synthetic beneficiaries must
@@ -258,11 +270,11 @@ func (h *BrokerCommissionHandler) hasLegacySyntheticLedger(ctx context.Context, 
 // inbox view can reconcile Transaction ↔ Commission rows unambiguously.
 func (h *BrokerCommissionHandler) emitLedgerForShares(ctx context.Context, eventID, contractID, tenantID string, shares []ResolvedCommissionShare, planHash string) error {
 	for _, share := range shares {
-		if share.Amount <= 0 {
+		if share.AmountCents <= 0 {
 			continue
 		}
 		desc := fmt.Sprintf("Comissão - %s (%.1f%%)", share.Role, share.Percentage)
-		tx := transaction.New(contractID, transaction.TypeComissao, desc, share.Amount, time.Now(), tenantID)
+		tx := transaction.New(contractID, transaction.TypeComissao, desc, float64(share.AmountCents)/100.0, time.Now(), tenantID)
 		tx.Category = "Comissão"
 		tx.PlanHash = planHash
 		tx.BrokerID = share.BrokerID
@@ -308,11 +320,11 @@ func (h *BrokerCommissionHandler) persistCommissionEntities(ctx context.Context,
 		}
 		// Pula shares com amount <= 0 (ex: imobiliária com 0% default)
 		// para não criar Commission entities com valor zerado.
-		if share.Amount <= 0 {
+		if share.AmountCents <= 0 {
 			continue
 		}
 		sourceEventID := events.DeriveNotificationID(in.EventID, "commission", p.ContractID, share.BrokerID, share.Role)
-		c, err := h.commissionService.CreateWithRoleFromEvent(ctx, sourceEventID, p.DealID, share.BrokerID, p.ContractID, share.Role, share.Percentage, share.Amount, p.TenantID, p.OwnerID, p.CustomerID, p.PropertyID, planHash)
+		c, err := h.commissionService.CreateWithRoleFromEvent(ctx, sourceEventID, p.DealID, share.BrokerID, p.ContractID, share.Role, share.Percentage, float64(share.AmountCents)/100.0, p.TenantID, p.OwnerID, p.CustomerID, p.PropertyID, planHash)
 		if err != nil {
 			log.Printf("[WARN] failed to persist Commission for broker %s deal %s: %v", share.BrokerID, p.DealID, err)
 			if firstErr == nil {
@@ -329,7 +341,7 @@ func (h *BrokerCommissionHandler) persistCommissionEntities(ctx context.Context,
 				"broker_id":  share.BrokerID,
 				"role":       share.Role,
 				"percentage": share.Percentage,
-				"amount":     share.Amount,
+				"amount":     float64(share.AmountCents) / 100.0,
 				"status":     string(c.Status),
 			},
 			Metadata: map[string]any{

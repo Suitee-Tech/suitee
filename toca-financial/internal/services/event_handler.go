@@ -124,8 +124,8 @@ func NewContractSignedEventHandler(pgDB *database.PostgresDB, chargeService *Cha
 			// preview-vs-execution hashes per contract.
 			if in.CommissionPlan != nil && in.CommissionPlan.PlanHash != "" {
 				log.Printf("[INFO] commission plan resolved for contract %s: plan_hash=%s total_amount=%.2f shares=%d retained_pct=%.1f%%",
-					p.ContractID, in.CommissionPlan.PlanHash, in.CommissionPlan.TotalAmount,
-					len(in.CommissionPlan.Shares), in.CommissionPlan.RetainedPercentage)
+				p.ContractID, in.CommissionPlan.PlanHash, float64(in.CommissionPlan.TotalAmountCents)/100.0,
+				len(in.CommissionPlan.Shares), in.CommissionPlan.RetainedPercentage)
 			}
 			return nil
 		}
