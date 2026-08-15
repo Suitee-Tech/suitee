@@ -74,8 +74,8 @@ func TestParity_PreviewVsMaterialization_SALE(t *testing.T) {
 		"preview PlanHash=%s, event PlanHash=%s", previewPlan.PlanHash, eventPlan.PlanHash)
 
 	// Same total amount.
-	assert.InDelta(t, previewPlan.TotalAmount, eventPlan.TotalAmount, 0.001,
-		"preview total=%.2f, event total=%.2f", previewPlan.TotalAmount, eventPlan.TotalAmount)
+	assert.Equal(t, previewPlan.TotalAmountCents, eventPlan.TotalAmountCents,
+		"preview total cents=%d, event total cents=%d", previewPlan.TotalAmountCents, eventPlan.TotalAmountCents)
 
 	// Same commission percentage.
 	assert.InDelta(t, previewPlan.CommissionPct, eventPlan.CommissionPct, 0.001)
@@ -90,8 +90,8 @@ func TestParity_PreviewVsMaterialization_SALE(t *testing.T) {
 		assert.Equal(t, ps.BrokerID, es.BrokerID)
 		assert.InDelta(t, ps.Percentage, es.Percentage, 0.001,
 			"broker=%s role=%s preview_pct=%.2f event_pct=%.2f", ps.BrokerID, ps.Role, ps.Percentage, es.Percentage)
-		assert.InDelta(t, ps.Amount, es.Amount, 0.001,
-			"broker=%s role=%s preview_amount=%.2f event_amount=%.2f", ps.BrokerID, ps.Role, ps.Amount, es.Amount)
+		assert.Equal(t, ps.AmountCents, es.AmountCents,
+			"broker=%s role=%s preview_amount_cents=%d event_amount_cents=%d", ps.BrokerID, ps.Role, ps.AmountCents, es.AmountCents)
 	}
 }
 
@@ -144,7 +144,7 @@ func TestParity_PreviewVsMaterialization_RENT(t *testing.T) {
 	assert.NoError(t, err)
 
 	assert.True(t, previewPlan.SameHash(eventPlan))
-	assert.InDelta(t, previewPlan.TotalAmount, eventPlan.TotalAmount, 0.001)
+	assert.Equal(t, previewPlan.TotalAmountCents, eventPlan.TotalAmountCents)
 	assert.InDelta(t, previewPlan.CommissionPct, eventPlan.CommissionPct, 0.001)
 	assert.Equal(t, len(previewPlan.Shares), len(eventPlan.Shares))
 }
@@ -185,8 +185,8 @@ func TestParity_PlanHashChangesWhenTenantSettingsDiffer(t *testing.T) {
 		"same deal with different tenant defaults must produce different PlanHash")
 
 	// Different commission totals.
-	assert.InDelta(t, 6000.0, planDefault6.TotalAmount, 0.01)
-	assert.InDelta(t, 4000.0, planCustom4.TotalAmount, 0.01)
+	assert.Equal(t, int64(600000), planDefault6.TotalAmountCents)
+	assert.Equal(t, int64(400000), planCustom4.TotalAmountCents)
 }
 
 // TestParity_PlanHashSameWhenSettingsNil verifies that nil settings
@@ -254,8 +254,8 @@ func TestParity_DefaultVsExplicitPercentage(t *testing.T) {
 	})
 	assert.NoError(t, err)
 
-	assert.InDelta(t, 6000.0, planExplicit.TotalAmount, 0.01)
-	assert.InDelta(t, 6000.0, planFallback.TotalAmount, 0.01)
+	assert.Equal(t, int64(600000), planExplicit.TotalAmountCents)
+	assert.Equal(t, int64(600000), planFallback.TotalAmountCents)
 
 	// Hashes differ because the inputs differ (explicit 6.0 vs 0.0
 	// with tenant default), but the results are the same.
@@ -287,8 +287,8 @@ func TestParity_DifferentDealTypesDifferentPlan(t *testing.T) {
 	assert.NoError(t, err)
 
 	assert.False(t, salePlan.SameHash(rentPlan))
-	assert.InDelta(t, 6000.0, salePlan.TotalAmount, 0.01)   // 6% of 100k
-	assert.InDelta(t, 100000.0, rentPlan.TotalAmount, 0.01) // 100% of 100k
+	assert.Equal(t, int64(600000), salePlan.TotalAmountCents)   // 6% of 100k
+	assert.Equal(t, int64(10000000), rentPlan.TotalAmountCents) // 100% of 100k
 }
 
 // mockEvent is a minimal event implementation for tests.
@@ -477,7 +477,7 @@ func TestParity_FullStack_CommissionLifecycle(t *testing.T) {
 	// the rules' default percentages (30/30) are not used.
 	// Imobiliária rule (40%) applies only when a participation has
 	// role=imobiliaria — not present here.
-	assert.InDelta(t, 30000.0, previewPlan.TotalAmount, 0.01)
+	assert.Equal(t, int64(3000000), previewPlan.TotalAmountCents)
 	assert.Equal(t, 2, len(previewPlan.Shares))
 
 	// ── 3. Sign: contract.signed event via handler ─────────────────

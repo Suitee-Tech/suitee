@@ -30,11 +30,19 @@ type ContractFinancialsInput struct {
 // consumed by payout orchestration in the same contract.signed execution.
 // Keeping it on a shared pointer preserves the information across handlers
 // even though ContractFinancialsInput itself is passed by value.
+//
+// OwnerAmountCents is the owner-company commission share in integer cents.
+// OwnerPercentage/ClosingPercentage/RoyaltyPercentage/RoyaltyBaseMode carry
+// the partnership context so the broker step can fold it into the PlanHash
+// and keep preview and materialisation fingerprints identical.
 type CrossCompanySettlement struct {
-	PartnershipID   string
-	RecipientTenant string
-	Amount          float64
-	Percentage      float64
+	PartnershipID     string
+	RecipientTenant   string
+	OwnerPercentage   float64
+	ClosingPercentage float64
+	OwnerAmountCents  int64
+	RoyaltyPercentage float64
+	RoyaltyBaseMode   string
 }
 
 // ContractFinancialsHandler is the per-step interface the chained

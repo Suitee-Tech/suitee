@@ -6,6 +6,7 @@ import (
 	"log"
 	"time"
 
+	"github.com/oginoino/toca/pkg/domain/valueobjects"
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/toca-financial/internal/domain/transaction"
 	repository "github.com/oginoino/toca/toca-financial/internal/repositories"
@@ -76,14 +77,15 @@ func (h *CrossCompanyHandler) Handle(ctx context.Context, in ContractFinancialsI
 		return nil
 	}
 
-	commissionAmount := p.Value * (p.CommissionPct / 100)
+	dealValueCents := valueobjects.NewMoneyFromFloat(p.Value).Cents()
+	commissionCents := valueobjects.NewMoney(dealValueCents).Percentage(p.CommissionPct).Cents()
 	ownerPct, closingPct := pf.EffectiveCommissionModel()
 	if ownerPct < 0 || closingPct < 0 || ownerPct+closingPct < 99.99 || ownerPct+closingPct > 100.01 {
 		return fmt.Errorf("cross-company partnership %s commission split must sum to 100, got %.2f", pf.ID, ownerPct+closingPct)
 	}
 
-	ownerShare := commissionAmount * (ownerPct / 100)
-	if ownerShare > 0 {
+	ownerShareCents := valueobjects.NewMoney(commissionCents).Percentage(ownerPct).Cents()
+	if ownerShareCents > 0 {
 		if h.txService == nil {
 			return fmt.Errorf("cross-company owner-share transaction service is required for partnership %s", pf.ID)
 		}
@@ -96,43 +98,46 @@ func (h *CrossCompanyHandler) Handle(ctx context.Context, in ContractFinancialsI
 	// owner write then fails, retrying is safe because both writes use stable
 	// source-event identifiers.
 	if pf.IsFranchise() {
-		if err := h.writeFranchiseRoyalty(ctx, in, pf, commissionAmount); err != nil {
+		if err := h.writeFranchiseRoyalty(ctx, in, pf, float64(commissionCents)/100.0); err != nil {
 			return fmt.Errorf("cross-company franchise royalty for partnership %s: %w", pf.ID, err)
 		}
 	}
 
-	if ownerShare > 0 {
-		if err := h.writeOwnerShare(ctx, in.EventID, p.ContractID, p.DealID, ownerTenant, commissionAmount, ownerPct); err != nil {
+	if ownerShareCents > 0 {
+		if err := h.writeOwnerShare(ctx, in.EventID, p.ContractID, p.DealID, ownerTenant, commissionCents, ownerPct); err != nil {
 			return fmt.Errorf("cross-company owner share for partnership %s: %w", pf.ID, err)
 		}
 	}
 
 	// Publish the settlement only after every monetary write succeeded. The
 	// payout step must never observe a share that failed to reach the ledger.
-	if ownerShare > 0 {
+	if in.CrossCompany != nil {
 		in.CrossCompany.PartnershipID = pf.ID
 		in.CrossCompany.RecipientTenant = ownerTenant
-		in.CrossCompany.Amount = ownerShare
-		in.CrossCompany.Percentage = ownerPct
+		in.CrossCompany.OwnerPercentage = ownerPct
+		in.CrossCompany.ClosingPercentage = closingPct
+		in.CrossCompany.OwnerAmountCents = ownerShareCents
+		in.CrossCompany.RoyaltyPercentage = pf.RoyaltyPercentage
+		in.CrossCompany.RoyaltyBaseMode = pf.EffectiveRoyaltyBase()
 	}
 
 	// The broker step runs next and distributes only the closing company's
 	// slice. The owner-company share above plus this reduced slice conserve
 	// exactly 100% of the original commission base.
-	p.CommissionPct = p.CommissionPct * (closingPct / 100)
+	p.CommissionPct = p.CommissionPct * closingPct / 100
 	return nil
 }
 
-func (h *CrossCompanyHandler) writeOwnerShare(ctx context.Context, eventID, contractID, dealID, ownerTenant string, commissionAmount, ownerPct float64) error {
+func (h *CrossCompanyHandler) writeOwnerShare(ctx context.Context, eventID, contractID, dealID, ownerTenant string, commissionCents int64, ownerPct float64) error {
 	if h.txService == nil {
 		return fmt.Errorf("transaction service is required")
 	}
-	ownerShare := commissionAmount * (ownerPct / 100)
-	if ownerShare <= 0 {
+	ownerShareCents := valueobjects.NewMoney(commissionCents).Percentage(ownerPct).Cents()
+	if ownerShareCents <= 0 {
 		return nil
 	}
 	desc := fmt.Sprintf("Comissão parceria (empresa captadora — %.1f%%)", ownerPct)
-	tx := transaction.New(contractID, transaction.TypeComissao, desc, ownerShare, time.Now(), ownerTenant)
+	tx := transaction.New(contractID, transaction.TypeComissao, desc, float64(ownerShareCents)/100.0, time.Now(), ownerTenant)
 	tx.Category = "Comissão Parceria"
 	sourceEventID := events.DeriveNotificationID(eventID, "cross_company_owner_share", contractID, dealID, ownerTenant)
 	if err := h.txService.CreateWithSourceEventID(ctx, sourceEventID, tx); err != nil {

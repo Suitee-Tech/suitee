@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/oginoino/toca/pkg/clients"
+	"github.com/oginoino/toca/pkg/domain/valueobjects"
 	"github.com/oginoino/toca/pkg/events/contracts"
 	"github.com/oginoino/toca/toca-financial/internal/domain/charge"
 	"github.com/oginoino/toca/toca-financial/internal/domain/commission"
@@ -268,12 +269,18 @@ func (s *FinancialPreviewService) previewFromDeal(ctx context.Context, tenantID 
 				if ownerPct < 0 || closingPct < 0 || math.Abs(ownerPct+closingPct-100) > 0.02 {
 					return nil, fmt.Errorf("invalid cross-company commission split %.2f/%.2f", ownerPct, closingPct)
 				}
-				ownerAmount := basePlan.TotalAmount * ownerPct / 100
-				if ownerAmount > 0 {
+				ownerAmountCents := valueobjects.NewMoney(basePlan.TotalAmountCents).Percentage(ownerPct).Cents()
+				if ownerAmountCents > 0 {
 					out.Commissions = append(out.Commissions, CommissionPreview{
 						Role: "empresa_captadora", Percentage: ownerPct,
-						AmountCents: int64(math.Round(ownerAmount * 100)),
+						AmountCents: ownerAmountCents,
 					})
+				}
+				planInput.CrossCompany = &CrossCompanyPlanInput{
+					OwnerPercentage:   ownerPct,
+					ClosingPercentage: closingPct,
+					RoyaltyPercentage: partnership.RoyaltyPercentage,
+					RoyaltyBaseMode:   partnership.EffectiveRoyaltyBase(),
 				}
 				planInput.CommissionPct = basePlan.CommissionPct * closingPct / 100
 				plan, err = ResolveCommissionPlan(planInput)
@@ -281,7 +288,7 @@ func (s *FinancialPreviewService) previewFromDeal(ctx context.Context, tenantID 
 					return nil, fmt.Errorf("invalid closing-company commission plan: %w", err)
 				}
 				if partnership.IsFranchise() && partnership.RoyaltyPercentage > 0 {
-					base := royaltyBaseAmount(partnership.EffectiveRoyaltyBase(), d.Value, basePlan.TotalAmount, 0)
+					base := royaltyBaseAmount(partnership.EffectiveRoyaltyBase(), d.Value, float64(basePlan.TotalAmountCents)/100.0, 0)
 					royalty := base * partnership.RoyaltyPercentage / 100
 					out.Commissions = append(out.Commissions, CommissionPreview{
 						Role: "royalty_franquia", Percentage: partnership.RoyaltyPercentage,
@@ -354,15 +361,18 @@ func (s *FinancialPreviewService) appendRentTransferPreview(out *FinancialPrevie
 	}
 	// Itera os mesmos meses que appendRentPreview emite charges para,
 	// para que a projeção de Transfer fique 1:1 com o calendário.
+	policy := rental_charge_config.DefaultProRataPolicy
 	startMonth := time.Date(startDate.Year(), startDate.Month(), 1, 0, 0, 0, 0, startDate.Location())
 	endMonth := time.Date(endDate.Year(), endDate.Month(), 1, 0, 0, 0, 0, endDate.Location())
 	for m := startMonth; !m.After(endMonth); m = m.AddDate(0, 1, 0) {
 		gross := monthlyCents
-		// Primeiro mês é pro-rata — preserva o ajuste mesmo na projeção
-		// do Transfer, para que o operador veja "abril R$ 1.000 (gross)
-		// → R$ 900 (net) já com taxa adm".
-		if m.Year() == startMonth.Year() && m.Month() == startMonth.Month() {
-			gross = rental_charge_config.CalculateProRataAmount(startDate, monthlyCents)
+		// Primeiro e último mês são pro-rata — preserva o ajuste mesmo na
+		// projeção do Transfer, para que o operador veja "abril R$ 1.000
+		// (gross) → R$ 900 (net) já com taxa adm".
+		if sameMonth(m, startMonth) {
+			gross = rental_charge_config.CalculateProRataAmount(startDate, monthlyCents, policy)
+		} else if sameMonth(m, endMonth) {
+			gross = rental_charge_config.CalculateLastMonthAmount(endDate, monthlyCents, policy)
 		}
 		if gross <= 0 {
 			continue
@@ -444,7 +454,7 @@ func (s *FinancialPreviewService) appendCommissionPreview(out *FinancialPreviewD
 	// CommissionPct == 0 ainda gera a estrutura de distribuição com
 	// valores zerados — o operador vê quais papéis estão configurados
 	// e pode ajustar o percentual no painel financeiro.
-	if len(plan.Shares) == 0 && plan.RetainedAmount <= 0 {
+	if len(plan.Shares) == 0 && plan.RetainedAmountCents <= 0 {
 		// Quando o deal não tem broker_participations, projetamos a
 		// comissão consolidada (sem quebrar por broker) — espelha o
 		// fallback do contract.signed.
@@ -452,7 +462,7 @@ func (s *FinancialPreviewService) appendCommissionPreview(out *FinancialPreviewD
 			BrokerID:    "",
 			Role:        fmt.Sprintf("Total %.1f%%", plan.CommissionPct),
 			Percentage:  plan.CommissionPct,
-			AmountCents: int64(math.Round(plan.TotalAmount * 100)),
+			AmountCents: plan.TotalAmountCents,
 		})
 		return
 	}
@@ -461,15 +471,15 @@ func (s *FinancialPreviewService) appendCommissionPreview(out *FinancialPreviewD
 			BrokerID:    sh.BrokerID,
 			Role:        sh.Role,
 			Percentage:  sh.Percentage,
-			AmountCents: int64(math.Round(sh.Amount * 100)),
+			AmountCents: sh.AmountCents,
 		})
 	}
-	if plan.RetainedAmount > 0 {
+	if plan.RetainedAmountCents > 0 {
 		out.Commissions = append(out.Commissions, CommissionPreview{
 			BrokerID:    "",
 			Role:        "imobiliaria",
 			Percentage:  plan.RetainedPercentage,
-			AmountCents: int64(math.Round(plan.RetainedAmount * 100)),
+			AmountCents: plan.RetainedAmountCents,
 			Retained:    true,
 		})
 	}
