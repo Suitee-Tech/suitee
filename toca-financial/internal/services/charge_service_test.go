@@ -23,6 +23,7 @@ type mockChargeRepo struct {
 	overdueErr      error
 	overdueCalls    int
 	overdueTenantID string
+	lockCalls       int
 }
 
 func (m *mockChargeRepo) Create(ctx context.Context, c *charge.Charge) error {
@@ -31,6 +32,10 @@ func (m *mockChargeRepo) Create(ctx context.Context, c *charge.Charge) error {
 }
 func (m *mockChargeRepo) GetByID(ctx context.Context, tenantID, id string) (*charge.Charge, error) {
 	return m.ch, m.getErr
+}
+func (m *mockChargeRepo) GetByIDForUpdate(ctx context.Context, tenantID, id string) (*charge.Charge, error) {
+	m.lockCalls++
+	return m.GetByID(ctx, tenantID, id)
 }
 func (m *mockChargeRepo) GetBySourceEventID(ctx context.Context, tenantID, sourceEventID string) (*charge.Charge, error) {
 	if m.ch != nil && m.ch.SourceEventID == sourceEventID {

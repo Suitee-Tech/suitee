@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jmoiron/sqlx"
 	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/toca-financial/internal/domain/transaction"
 )
@@ -228,27 +229,55 @@ func (r *transactionPostgresRepository) CreateBatch(ctx context.Context, txs []*
 		rows = append(rows, batchRow{tx: t, metadata: metadata})
 	}
 
-	dbTx, err := r.db.GetPool().Begin(ctx)
-	if err != nil {
-		return fmt.Errorf("begin batch tx: %w", err)
-	}
-	defer dbTx.Rollback(ctx)
-
-	for _, row := range rows {
-		t := row.tx
-		_, err = dbTx.Exec(ctx,
-			`INSERT INTO financial.transactions (id, tenant_id, metadata, created_at, updated_at)
+	persist := func(execCtx context.Context) error {
+		for _, row := range rows {
+			t := row.tx
+			result, err := r.db.Exec(execCtx,
+				`INSERT INTO financial.transactions (id, tenant_id, metadata, created_at, updated_at)
 			 VALUES ($1, $2, $3, $4, $5)
 			 ON CONFLICT (tenant_id, ((metadata->>'source_event_id')))
 			 WHERE deleted_at IS NULL AND (metadata->>'source_event_id') IS NOT NULL
 			 DO NOTHING`,
-			t.ID, t.TenantID, row.metadata, t.CreatedAt, t.UpdatedAt)
-		if err != nil {
-			return fmt.Errorf("insert tx %s: %w", t.ID, err)
+				t.ID, t.TenantID, string(row.metadata), t.CreatedAt, t.UpdatedAt)
+			if err != nil {
+				return fmt.Errorf("insert tx %s: %w", t.ID, err)
+			}
+			// A duplicate is valid only when it is the canonical retry of the
+			// same stable posting. A source collision against another primary key
+			// would otherwise make a partial batch look successful.
+			affected, err := result.RowsAffected()
+			if err != nil {
+				return fmt.Errorf("batch result for tx %s: %w", t.ID, err)
+			}
+			if affected == 0 {
+				var canonicalID string
+				lookupErr := r.db.QueryRow(execCtx,
+					`SELECT id::text
+					 FROM financial.transactions
+					 WHERE tenant_id = $1
+					   AND (metadata->>'source_event_id') = $2
+					   AND deleted_at IS NULL`,
+					t.TenantID, t.SourceEventID,
+				).Scan(&canonicalID)
+				if lookupErr != nil {
+					return fmt.Errorf("lookup batch conflict for tx %s: %w", t.ID, lookupErr)
+				}
+				if canonicalID != t.ID {
+					return fmt.Errorf("batch source_event_id %s belongs to posting %s, expected %s", t.SourceEventID, canonicalID, t.ID)
+				}
+			}
 		}
+		return nil
 	}
 
-	return dbTx.Commit(ctx)
+	// Participate in a surrounding service transaction when present. Otherwise
+	// own one SQL transaction for the whole manual posting.
+	if database.TxFromCtx(ctx) != nil {
+		return persist(ctx)
+	}
+	return r.db.RunInTx(ctx, func(dbTx *sqlx.Tx) error {
+		return persist(database.WithTx(ctx, dbTx))
+	})
 }
 
 func (r *transactionPostgresRepository) Search(ctx context.Context, tenantID string, filter transaction.SearchFilter) ([]*transaction.Transaction, int64, error) {

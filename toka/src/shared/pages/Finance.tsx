@@ -54,7 +54,7 @@ import { invoiceService } from "../services/invoice.service";
 import { brokerService } from "../services/broker.service";
 import { tenantFinancialSettingsService } from "../services/tenantFinancialSettings.service";
 import { commissionRulesService } from "../services/commissionRules.service";
-import { commissionService } from "../services/commission.service";
+import type { CreateTransactionBatchItem, ManualCommissionBatchItem } from "../services/transaction.service";
 import { financialPreviewService } from "../services/financialPreview.service";
 import { Charge } from "../services/charge.service";
 import { EmptyState } from "../ui/EmptyState";
@@ -63,22 +63,33 @@ import { useFocusMode } from "../context/FocusModeContext";
 import { MoneyInput } from "../ui/money-input";
 import { PercentInput } from "../ui/percent-input";
 import { useAuditLogContext } from "../context/AuditLogContext";
+import { useAuth } from "../context/AuthContext";
 import { formatCurrency, mapInvoiceToTransaction, StatusBadge } from "./Finance/presentation";
+import {
+  allocateCentsByPercentage,
+  clearManualPostingAttempt,
+  findManualPostingAttempt,
+  localPostingDate,
+  manualPostingIntentFingerprint,
+  persistManualPostingAttempt,
+  type ManualPostingAttempt,
+} from "./Finance/manualPosting";
 import { CobrancasSection } from "./Finance/CobrancasSection";
 import { RepassesSection } from "./Finance/RepassesSection";
 import { ContasSection } from "./Finance/ContasSection";
 import { ConciliacaoSection } from "./Finance/ConciliacaoSection";
 
 export function Finance() {
+  const { user } = useAuth();
+  const activeTenantID = user?.current_company_id ?? "";
   const { contracts } = useContractsContext();
   const { deals } = useEsteiraDeals();
   const { properties } = usePropertiesContext();
   const { leads } = useLeadsContext();
   const {
-    addTransaction,
+    addTransactionBatch,
     transactions: contextTransactions,
     updateTransaction: contextUpdateTx,
-    deleteTransaction,
     charges,
     addCharge,
     markChargePaid,
@@ -257,6 +268,15 @@ export function Finance() {
   const [showPreview, setShowPreview] = useState(false);
   const [shakeKey, setShakeKey] = useState(0);
   const isRestoringRef = useRef(false);
+  const manualPostingInFlightRef = useRef(false);
+  const manualPostingAttemptRef = useRef<ManualPostingAttempt | null>(null);
+  const [manualPostingSaving, setManualPostingSaving] = useState(false);
+
+  useEffect(() => {
+    manualPostingAttemptRef.current = null;
+    manualPostingInFlightRef.current = false;
+    setManualPostingSaving(false);
+  }, [activeTenantID]);
 
   // Confirm dialog state
   const [confirmDialog, setConfirmDialog] = useState<{
@@ -412,7 +432,7 @@ export function Finance() {
         errors.distribution = 'Adicione pelo menos um participante para distribuir comissionamento';
       } else {
         const totalDist = participants.reduce((a: number, p: any) => a + p.percent, 0);
-        if (totalDist > 100) errors.distribution = 'A distribuicao excede 100%';
+        if (Math.abs(totalDist - 100) > 0.01) errors.distribution = 'A distribuicao deve fechar 100%';
         if (commissionDataError) errors.commissionData = 'Dados de comissionamento nao foram carregados corretamente';
       }
     }
@@ -1517,7 +1537,7 @@ export function Finance() {
                           })}
                         </div>
                         <div className="px-4 py-3 bg-muted border-t border-border flex items-center justify-between">
-                          <span className="text-xs font-bold text-muted-foreground">Total Repasses</span>
+                          <span className="text-xs font-bold text-muted-foreground">Total de Comissões</span>
                           <span className="text-sm font-bold text-status-critical">
                             -{formatCurrency(participants.filter(p => p.percent > 0).reduce((a, p) => a + totalCommissionValue * (p.percent / 100), 0))}
                           </span>
@@ -1533,9 +1553,15 @@ export function Finance() {
                         }
                       </p>
                       <Button
+                        disabled={manualPostingSaving}
                         onClick={async () => {
+                          if (manualPostingInFlightRef.current) return;
                           if (!selectedContractId) {
                             toast.error('Selecione um contrato ou negócio antes de prosseguir.');
+                            return;
+                          }
+                          if (!activeTenantID) {
+                            toast.error('Selecione uma empresa antes de gerar o lançamento.');
                             return;
                           }
                           if (baseValue <= 0) {
@@ -1549,8 +1575,8 @@ export function Finance() {
                               toast.error('Selecione o corretor/parceiro beneficiário.');
                               return;
                             }
-                            if (commissionPercent <= 0) {
-                              toast.error('Informe um percentual de comissão maior que zero.');
+                            if (!Number.isFinite(commissionPercent) || commissionPercent <= 0 || commissionPercent > 100) {
+                              toast.error('Informe um percentual de comissão entre 0% e 100%.');
                               return;
                             }
                             if (totalCommissionValue <= 0) {
@@ -1572,107 +1598,167 @@ export function Finance() {
                               return;
                             }
                             const totalDist = participants.reduce((a: number, p: any) => a + p.percent, 0);
-                            if (totalDist > 100) {
-                              toast.error('A distribuição total excede 100%. Ajuste os percentuais.');
+                            if (participants.some((p) => !Number.isFinite(p.percent) || p.percent < 0 || p.percent > 100)) {
+                              toast.error('Cada percentual da distribuição deve estar entre 0% e 100%.');
+                              return;
+                            }
+                            if (Math.abs(totalDist - 100) > 0.01) {
+                              toast.error('A distribuição deve fechar exatamente 100%. Ajuste os percentuais.');
                               return;
                             }
                           }
-
-                          const createdIds: string[] = [];
-
-                          // Phase 6 — gera ID localmente como fallback de optimistic-UI, mas o
-                          // addTransaction async no CRMContext chama o backend e o servidor
-                          // devolve o id canônico (UUID v4 em financial.transactions). Usamos
-                          // crypto.randomUUID para evitar colisão até o backend confirmar.
-                          const mainId = typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `tx-${Date.now()}`;
-                          createdIds.push(mainId);
-
-                          // sourceEventID único compartilhado entre Transaction e Commission.
-                          // Permite rastreabilidade cross-entity e distingue transações
-                          // manuais (UUID randômico) das event-driven (prefixo contract.signed:).
-                          const sourceEventID = typeof crypto !== 'undefined' && crypto.randomUUID
-                            ? `manual:${crypto.randomUUID()}`
-                            : `manual:${Date.now()}`;
 
                           // Comissão avulsa standalone: o valor da transação é o valor
                           // calculado da comissão (totalCommissionValue), NÃO o baseValue
                           // (que é apenas a base de cálculo). Isso garante independência
                           // de qualquer lançamento anterior — a comissão é criada do zero.
-                          const effectiveValue = lancamentoTipo === 'comissao' ? totalCommissionValue : baseValue;
-
-                          addTransaction({
-                            id: mainId,
-                            contractId: selectedContractId,
-                            type: lancamentoTipo === 'recebimento' ? 'receita' : 'comissao',
+                          const baseCents = Math.round(baseValue * 100);
+                          const totalCommissionCents = Math.round(baseCents * (commissionPercent / 100));
+                          const effectiveValue = (lancamentoTipo === 'comissao' ? totalCommissionCents : baseCents) / 100;
+                          const postingDate = localPostingDate();
+                          const batchItems: CreateTransactionBatchItem[] = [{
+                            contract_id: selectedContractId,
+                            type: lancamentoTipo === 'recebimento' ? 'receita' as const : 'comissao' as const,
                             description: lancamentoTipo === 'comissao'
                               ? `Comissão Avulsa - ${selectedBeneficiaryName || 'Beneficiário'} (${commissionPercent}% de ${formatCurrency(baseValue)}) - ${lancamentoOrigem === 'venda' ? 'Venda' : 'Locação'}`
-                              : `${lancamentoTipo === 'recebimento' ? 'Recebimento' : 'Comissionamento'} - ${lancamentoOrigem === 'venda' ? 'Venda' : 'Locacao'}`,
+                              : `Recebimento - ${lancamentoOrigem === 'venda' ? 'Venda' : 'Locacao'}`,
                             value: effectiveValue,
-                            date: new Date().toISOString().split('T')[0],
-                            status: 'Pendente',
-                            sourceEventID,
+                            date: postingDate,
+                          }];
+
+                          const eligibleParticipants = lancamentoTipo === 'recebimento' && distributeCommission
+                            ? participants.filter((p) => p.percent > 0)
+                            : [];
+                          const commissionRoleSet = new Set(['captador', 'co_captador', 'visitador', 'atendente', 'fechamento', 'imobiliaria']);
+                          const sourceDealID = foundContract?.deal_id || foundDeal?.id || '';
+                          const sourceContractID = foundContract?.id || '';
+                          const sourceDeal = foundContract?.deal_id
+                            ? deals.find((deal) => deal.id === foundContract.deal_id)
+                            : foundDeal;
+                          const requiresCommission = lancamentoTipo === 'comissao' || eligibleParticipants.length > 0;
+                          if (requiresCommission && !sourceDealID) {
+                            toast.error('O contrato selecionado não possui um negócio de origem válido.');
+                            return;
+                          }
+                          if (requiresCommission && !sourceContractID) {
+                            toast.error('Selecione um contrato formalizado para gerar obrigações de comissão.');
+                            return;
+                          }
+                          const unresolvedParticipant = eligibleParticipants.find((p) => {
+                            const role = String(p.role || '').toLowerCase();
+                            return !p.brokerId || !commissionRoleSet.has(role);
+                          });
+                          if (unresolvedParticipant) {
+                            toast.error(`Defina um corretor e um papel financeiro válido para ${unresolvedParticipant.name || unresolvedParticipant.role}.`);
+                            return;
+                          }
+                          const commissionItems: ManualCommissionBatchItem[] = [];
+                          if (lancamentoTipo === 'comissao' && selectedBeneficiaryId) {
+                            const standaloneRole = String(
+                              sourceDeal?.brokerParticipations?.find((participation) => participation.broker_id === selectedBeneficiaryId)?.role || '',
+                            ).toLowerCase();
+                            if (!commissionRoleSet.has(standaloneRole)) {
+                              toast.error('O beneficiário selecionado não possui um papel financeiro válido neste negócio.');
+                              return;
+                            }
+                            commissionItems.push({
+                              deal_id: sourceDealID,
+                              contract_id: sourceContractID,
+                              broker_id: selectedBeneficiaryId,
+                              role: standaloneRole,
+                              percentage: commissionPercent,
+                              amount: totalCommissionCents / 100,
+                            });
+                            batchItems[0].broker_id = selectedBeneficiaryId;
+                            batchItems[0].role = standaloneRole;
+                          }
+                          const allocatedCommissionCents = allocateCentsByPercentage(
+                            totalCommissionCents,
+                            eligibleParticipants.map((participant) => participant.percent),
+                          );
+                          if (allocatedCommissionCents.some((cents) => cents <= 0)) {
+                            toast.error('O valor da comissão é insuficiente para distribuir ao menos R$ 0,01 por participante.');
+                            return;
+                          }
+                          eligibleParticipants.forEach((p, index) => {
+                            const role = String(p.role || '').toLowerCase();
+                            const amount = allocatedCommissionCents[index] / 100;
+                            commissionItems.push({
+                              deal_id: sourceDealID,
+                              contract_id: sourceContractID,
+                              broker_id: p.brokerId!,
+                              role,
+                              percentage: p.percent,
+                              amount,
+                            });
+                            // Commission is the payable aggregate; this row is
+                            // its exact accounting mirror. It is not an owner
+                            // transfer: real repasses are created only after a
+                            // Charge is fully paid and are bounded by cash.
+                            batchItems.push({
+                              contract_id: selectedContractId,
+                              type: 'comissao',
+                              description: `Comissão - ${p.role} (${p.name || 'sem broker'})`,
+                              value: amount,
+                              date: postingDate,
+                              broker_id: p.brokerId!,
+                              role,
+                            });
                           });
 
-                          // Persiste Commission no backend para comissão avulsa standalone.
-                          // Best-effort: falha aqui não desfaz o Transaction acima.
-                          // Reutiliza o mesmo sourceEventID da transação para
-                          // rastreabilidade cross-entity e idempotência.
-                          if (lancamentoTipo === 'comissao' && selectedBeneficiaryId) {
+                          const intentFingerprint = manualPostingIntentFingerprint(batchItems, commissionItems);
+                          const postingTenantID = activeTenantID;
+                          let postingAttempt: ManualPostingAttempt;
+                          try {
+                            postingAttempt = manualPostingAttemptRef.current?.intentFingerprint === intentFingerprint
+                              ? manualPostingAttemptRef.current
+                              : findManualPostingAttempt(postingTenantID, intentFingerprint) ?? {
+                                intentFingerprint,
+                                operationID: typeof crypto !== 'undefined' && crypto.randomUUID
+                                  ? `manual-posting:${crypto.randomUUID()}`
+                                  : `manual-posting:${Date.now()}`,
+                                createdAt: Date.now(),
+                                items: batchItems,
+                                commissions: commissionItems,
+                              };
+                            // Persist the exact date and monetary payload before the
+                            // request. A lost response, reload, or midnight rollover
+                            // must retry the same server-side idempotency key.
+                            persistManualPostingAttempt(postingTenantID, postingAttempt);
+                            manualPostingAttemptRef.current = postingAttempt;
+                          } catch (error) {
+                            console.error('manual financial posting persistence failed', error);
+                            toast.error('Não foi possível preparar uma tentativa recuperável. O lançamento não foi enviado.');
+                            return;
+                          }
+                          manualPostingInFlightRef.current = true;
+                          setManualPostingSaving(true);
+                          try {
+                            await addTransactionBatch(
+                              postingAttempt.items,
+                              postingAttempt.operationID,
+                              postingAttempt.commissions,
+                            );
                             try {
-                              await commissionService.create({
-                                deal_id: selectedContractId,
-                                broker_id: selectedBeneficiaryId,
-                                amount: totalCommissionValue,
-                                source_event_id: sourceEventID,
-                              });
-                            } catch (err) {
-                              console.warn('standalone commission persist failed', err);
+                              clearManualPostingAttempt(postingTenantID, postingAttempt.intentFingerprint);
+                              manualPostingAttemptRef.current = null;
+                            } catch (error) {
+                              // The financial command is already committed. Keep the
+                              // in-memory key so another click remains an idempotent
+                              // retry instead of creating a duplicate obligation.
+                              console.error('manual financial posting cleanup failed', error);
+                              toast.warning('Lançamento concluído, mas a confirmação local não pôde ser limpa com segurança.');
                             }
+                          } catch (err) {
+                            console.error('manual financial posting failed', err);
+                            toast.error('Não foi possível concluir todos os lançamentos.');
+                            return;
+                          } finally {
+                            manualPostingInFlightRef.current = false;
+                            setManualPostingSaving(false);
                           }
 
-                          // Phase 6 — para cada participante com broker_id real e papel mapeado,
-                          // criamos uma Commission persistida no backend (PENDING) em paralelo
-                          // ao Transaction. Mantém o Transaction como ledger e dá lifecycle
-                          // (approve/pay) à Commission via /financeiro/payouts.
-                          const commissionRoleSet = new Set(['captador', 'co_captador', 'visitador', 'fechamento']);
-
-                          let repasseCount = 0;
-                          // Repasses só se aplicam a recebimento com distribuição — comissão
-                          // avulsa standalone não gera repasses.
-                          if (lancamentoTipo === 'recebimento' && distributeCommission) {
-                            for (const p of participants) {
-                              const pValue = totalCommissionValue * (p.percent / 100);
-                              if (pValue <= 0) continue;
-                              repasseCount++;
-                              const repasseId = typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `tx-${Date.now()}-${repasseCount}`;
-                              createdIds.push(repasseId);
-                              addTransaction({
-                                id: repasseId,
-                                contractId: selectedContractId,
-                                type: 'repasse',
-                                description: `Repasse - ${p.role} (${p.name || 'sem broker'})`,
-                                value: -pValue,
-                                date: new Date().toISOString().split('T')[0],
-                                status: 'Pendente',
-                                sourceEventID,
-                              });
-                              // Persiste Commission lado-a-lado quando o role é conhecido e
-                              // tem broker_id selecionado. Best-effort: falha aqui não desfaz
-                              // o Transaction acima (operador pode corrigir manualmente).
-                              const role = String(p.role || '').toLowerCase();
-                              if (commissionRoleSet.has(role) && p.brokerId) {
-                                try {
-                                  await commissionService.create({
-                                    deal_id: selectedContractId,
-                                    broker_id: p.brokerId,
-                                    amount: pValue,
-                                  });
-                                } catch (err) {
-                                  console.warn('commission persist failed', err);
-                                }
-                              }
-                            }
-                          }
+                          const commissionCount = eligibleParticipants.length;
 
                           clearDraft();
 
@@ -1680,29 +1766,15 @@ export function Finance() {
                           if (lancamentoTipo === 'comissao') {
                             toast.success('Comissão avulsa lançada com sucesso', {
                               description: `${formatCurrency(totalCommissionValue)} para ${selectedBeneficiaryName} (${commissionPercent}% sobre ${formatCurrency(baseValue)})`,
-                              action: {
-                                label: 'Desfazer',
-                                onClick: () => {
-                                  createdIds.forEach(id => deleteTransaction(id));
-                                  toast.info('Comissão avulsa removida');
-                                },
-                              },
                               duration: 8000,
                             });
                           } else {
                             toast.success(
                               'Recebimento gerado com sucesso',
                               {
-                                description: repasseCount > 0
-                                  ? `${formatCurrency(baseValue)} registrado + ${repasseCount} repasse${repasseCount > 1 ? 's' : ''} de comissao gerado${repasseCount > 1 ? 's' : ''}`
+                                description: commissionCount > 0
+                                  ? `${formatCurrency(baseValue)} registrado + ${commissionCount} comissão${commissionCount > 1 ? 's' : ''} gerada${commissionCount > 1 ? 's' : ''}`
                                   : `${formatCurrency(baseValue)} registrado como receita pendente`,
-                                action: {
-                                  label: 'Desfazer',
-                                  onClick: () => {
-                                    createdIds.forEach(id => deleteTransaction(id));
-                                    toast.info(`${createdIds.length} lancamento${createdIds.length > 1 ? 's' : ''} removido${createdIds.length > 1 ? 's' : ''}`);
-                                  },
-                                },
                                 duration: 8000,
                               }
                             );
@@ -1716,7 +1788,7 @@ export function Finance() {
                           setShowPreview(false);
                         }}
                       >
-                        <Check className="w-4 h-4" /> Confirmar e Gerar
+                        <Check className="w-4 h-4" /> {manualPostingSaving ? 'Gerando...' : 'Confirmar e Gerar'}
                       </Button>
                     </div>
                   </div>

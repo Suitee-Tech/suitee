@@ -18,71 +18,157 @@ func NewFinancialReportPostgresRepository(db *database.PostgresDB) *financialRep
 	return &financialReportPostgresRepository{db: db}
 }
 
-// Charge amounts are stored as reais in metadata. Reports expose cents and,
-// for partially paid receivables, only the still-open balance.
-const (
-	chargeAmountCentsExpr      = `ROUND(COALESCE((metadata->>'total_amount')::numeric, 0) * 100)`
-	chargePaidAmountCentsExpr  = `ROUND(COALESCE(NULLIF(metadata->>'paid_amount', '')::numeric, 0) * 100)`
-	chargeOutstandingCentsExpr = `GREATEST(` + chargeAmountCentsExpr + ` - ` + chargePaidAmountCentsExpr + `, 0)`
-	chargeBucketCentsExpr      = `CASE WHEN (metadata->>'status') = 'PARTIALLY_PAID' THEN ` + chargeOutstandingCentsExpr + ` ELSE ` + chargeAmountCentsExpr + ` END`
+// canonicalFinancialStatusSQL is the compatibility boundary for persisted
+// lifecycle values. Current writers use upper-case English values, while old
+// rows and still-supported clients may contain title-case English or
+// Portuguese values. Reports must group those rows together instead of
+// silently omitting them.
+func canonicalFinancialStatusSQL(alias string) string {
+	raw := fmt.Sprintf("UPPER(BTRIM(COALESCE(%s.metadata->>'status', '')))", alias)
+	return `CASE ` + raw + `
+		WHEN 'PAGO' THEN 'PAID'
+		WHEN 'PAGA' THEN 'PAID'
+		WHEN 'PENDENTE' THEN 'PENDING'
+		WHEN 'EM ATRASO' THEN 'OVERDUE'
+		WHEN 'PARCIALMENTE PAGO' THEN 'PARTIALLY_PAID'
+		WHEN 'PARCIALMENTE PAGA' THEN 'PARTIALLY_PAID'
+		WHEN 'ESTORNADO' THEN 'REVERSED'
+		WHEN 'ESTORNADA' THEN 'REVERSED'
+		WHEN 'CANCELADO' THEN 'CANCELLED'
+		WHEN 'CANCELADA' THEN 'CANCELLED'
+		WHEN 'COMPLETED' THEN 'COMPLETE'
+		WHEN 'DONE' THEN 'COMPLETE'
+		WHEN 'CONCLUIDO' THEN 'COMPLETE'
+		WHEN 'CONCLUÍDO' THEN 'COMPLETE'
+		WHEN 'CONCLUIDA' THEN 'COMPLETE'
+		WHEN 'CONCLUÍDA' THEN 'COMPLETE'
+		WHEN 'PROCESSADO' THEN 'PROCESSED'
+		WHEN 'PROCESSADA' THEN 'PROCESSED'
+		ELSE ` + raw + ` END`
+}
 
-	// New charges keep every receipt in metadata.payments. The UNION fallback
-	// preserves historical rows that only have paid_amount/paid_at.
-	chargeReceiptLateralSQL = `
+func canonicalTransactionTypeSQL(alias string) string {
+	return fmt.Sprintf("LOWER(BTRIM(COALESCE(%s.metadata->>'type', '')))", alias)
+}
+
+func chargePaymentsArraySQL(alias string) string {
+	return fmt.Sprintf(`CASE WHEN jsonb_typeof(%[1]s.metadata->'payments') = 'array'
+		THEN %[1]s.metadata->'payments' ELSE '[]'::jsonb END`, alias)
+}
+
+// Charge amounts are persisted as reais, while PaymentEntry amounts are
+// already cents. ABS is intentional: entity type controls economic direction;
+// a malformed negative amount is surfaced by reconciliation and cannot invert
+// a report silently.
+func chargeAmountCentsSQL(alias string) string {
+	return fmt.Sprintf(`ABS(ROUND(COALESCE(NULLIF(%s.metadata->>'total_amount', '')::numeric, 0) * 100))::bigint`, alias)
+}
+
+func chargeLegacyPaidAmountCentsSQL(alias string) string {
+	return fmt.Sprintf(`ROUND(COALESCE(NULLIF(%s.metadata->>'paid_amount', '')::numeric, 0) * 100)::bigint`, alias)
+}
+
+func chargePaymentsSumCentsSQL(alias string) string {
+	payments := chargePaymentsArraySQL(alias)
+	return `(SELECT COALESCE(SUM(COALESCE(NULLIF(payment->>'amount_cents', '')::bigint, 0)), 0)::bigint
+		FROM jsonb_array_elements(` + payments + `) AS payment)`
+}
+
+// The append-only payment log is authoritative when present. paid_amount is a
+// compatibility fallback for rows created before PaymentEntry existed. The
+// oldest fully-settled rows sometimes persisted only status + total_amount;
+// for PAID/REVERSED only, total_amount is therefore the final legacy fallback.
+func chargePaidAmountCentsSQL(alias string) string {
+	payments := chargePaymentsArraySQL(alias)
+	return `CASE WHEN jsonb_array_length(` + payments + `) > 0
+		THEN ABS(` + chargePaymentsSumCentsSQL(alias) + `)
+		WHEN NULLIF(` + alias + `.metadata->>'paid_amount', '') IS NOT NULL
+		THEN ABS(` + chargeLegacyPaidAmountCentsSQL(alias) + `)
+		WHEN ` + canonicalFinancialStatusSQL(alias) + ` IN ('PAID', 'REVERSED')
+		THEN ` + chargeAmountCentsSQL(alias) + `
+		ELSE 0::bigint END`
+}
+
+func chargeOutstandingCentsSQL(alias string) string {
+	return `GREATEST(` + chargeAmountCentsSQL(alias) + ` - ` + chargePaidAmountCentsSQL(alias) + `, 0)`
+}
+
+func chargeBucketCentsSQL(alias string) string {
+	return `CASE WHEN ` + canonicalFinancialStatusSQL(alias) + ` = 'PARTIALLY_PAID'
+		THEN ` + chargeOutstandingCentsSQL(alias) + ` ELSE ` + chargeAmountCentsSQL(alias) + ` END`
+}
+
+// chargeReceiptLateralSQL emits one cash event per receipt. A reversed charge
+// keeps its original receipt dates and emits a compensating negative event on
+// the reversal timestamp, so historical periods are not rewritten and a range
+// containing both sides nets to zero.
+func chargeReceiptLateralSQL(alias string) string {
+	payments := chargePaymentsArraySQL(alias)
+	return `
 		CROSS JOIN LATERAL (
-			SELECT COALESCE((payment->>'amount_cents')::bigint, 0) AS cents,
+			SELECT ABS(COALESCE(NULLIF(payment->>'amount_cents', '')::bigint, 0)) AS cents,
 			       NULLIF(payment->>'paid_at', '')::timestamptz AS paid_at
-			FROM jsonb_array_elements(
-				CASE WHEN jsonb_typeof(c.metadata->'payments') = 'array'
-				     THEN c.metadata->'payments' ELSE '[]'::jsonb END
-			) AS payment
+			FROM jsonb_array_elements(` + payments + `) AS payment
+			WHERE ABS(COALESCE(NULLIF(payment->>'amount_cents', '')::bigint, 0)) > 0
 			UNION ALL
-			SELECT ROUND(COALESCE(
-			         NULLIF(c.metadata->>'paid_amount', '')::numeric,
-			         (c.metadata->>'total_amount')::numeric,
-			         0
-			       ) * 100)::bigint AS cents,
-			       NULLIF(c.metadata->>'paid_at', '')::timestamptz AS paid_at
-			WHERE jsonb_array_length(
-				CASE WHEN jsonb_typeof(c.metadata->'payments') = 'array'
-				     THEN c.metadata->'payments' ELSE '[]'::jsonb END
-			) = 0
+			SELECT ` + chargePaidAmountCentsSQL(alias) + ` AS cents,
+			       NULLIF(` + alias + `.metadata->>'paid_at', '')::timestamptz AS paid_at
+			WHERE jsonb_array_length(` + payments + `) = 0
+			  AND ` + chargePaidAmountCentsSQL(alias) + ` > 0
+			UNION ALL
+			SELECT -` + chargePaidAmountCentsSQL(alias) + ` AS cents,
+			       COALESCE(NULLIF(` + alias + `.metadata->>'updated_at', '')::timestamptz,
+			                ` + alias + `.updated_at, ` + alias + `.created_at) AS paid_at
+			WHERE ` + canonicalFinancialStatusSQL(alias) + ` = 'REVERSED'
+			  AND ` + chargePaidAmountCentsSQL(alias) + ` > 0
 		) AS receipt`
+}
 
-	// A receivable Transaction may mirror a Charge through the same
-	// source_event_id. Realized reports count the Charge payment as the cash
-	// source of truth and exclude that mirror, while retaining genuinely manual
-	// transactions (including idempotent manual rows with no matching charge).
-	unlinkedManualRevenuePredicate = `NOT EXISTS (
+// A receivable Transaction may mirror a Charge through source_event_id.
+// Charge receipts are the source of truth, so both the original transaction
+// and its reversal must be excluded from the manual cash stream.
+func unlinkedManualRevenuePredicate(alias string) string {
+	return `NOT EXISTS (
 		SELECT 1
 		FROM financial.charges linked_charge
-		WHERE linked_charge.tenant_id = manual_tx.tenant_id
+		WHERE linked_charge.tenant_id = ` + alias + `.tenant_id
 		  AND linked_charge.deleted_at IS NULL
-		  AND NULLIF(manual_tx.metadata->>'source_event_id', '') IS NOT NULL
-		  AND linked_charge.metadata->>'source_event_id' = manual_tx.metadata->>'source_event_id'
+		  AND NULLIF(` + alias + `.metadata->>'source_event_id', '') IS NOT NULL
+		  AND linked_charge.metadata->>'source_event_id' = ` + alias + `.metadata->>'source_event_id'
 	)`
-)
+}
+
+func transactionCashDateSQL(alias string) string {
+	return `COALESCE(NULLIF(` + alias + `.metadata->>'payment_date', '')::timestamptz, ` + alias + `.created_at)`
+}
+
+// Transaction.Reverse stores the original posting id in the stable suffix
+// "(ref: <id>)". Until a dedicated reversal_of_id is persisted, this is the
+// backwards-compatible relationship used by reports and reconciliation.
+func transactionReversalOriginalIDSQL(alias string) string {
+	return `SUBSTRING(COALESCE(` + alias + `.metadata->>'description', '') FROM '\(ref: ([^)]+)\)$')`
+}
 
 // ChargeTotals aggregates receivables (financial.charges) by status. The period
 // filter, when given, is applied to the charge due date.
 func (r *financialReportPostgresRepository) ChargeTotals(ctx context.Context, tenantID string, from, to *time.Time) ([]report.StatusBucket, error) {
-	where := []string{"tenant_id = $1", "deleted_at IS NULL"}
+	where := []string{"c.tenant_id = $1", "c.deleted_at IS NULL"}
 	args := []any{tenantID}
 	argN := 2
 	if from != nil {
-		where = append(where, fmt.Sprintf("(metadata->>'due_date')::timestamptz >= $%d", argN))
+		where = append(where, fmt.Sprintf("(c.metadata->>'due_date')::timestamptz >= $%d", argN))
 		args = append(args, *from)
 		argN++
 	}
 	if to != nil {
-		where = append(where, fmt.Sprintf("(metadata->>'due_date')::timestamptz <= $%d", argN))
+		where = append(where, fmt.Sprintf("(c.metadata->>'due_date')::timestamptz <= $%d", argN))
 		args = append(args, *to)
 	}
 	query := `
-		SELECT COALESCE(metadata->>'status', ''),
+		SELECT ` + canonicalFinancialStatusSQL("c") + `,
 		       COUNT(1),
-		       COALESCE(SUM(` + chargeBucketCentsExpr + `), 0)::bigint
-		FROM financial.charges
+		       COALESCE(SUM(` + chargeBucketCentsSQL("c") + `), 0)::bigint
+		FROM financial.charges c
 		WHERE ` + strings.Join(where, " AND ") + `
 		GROUP BY 1 ORDER BY 1`
 	return scanStatusBuckets(ctx, r.db, query, args)
@@ -91,23 +177,23 @@ func (r *financialReportPostgresRepository) ChargeTotals(ctx context.Context, te
 // WithdrawalTotals aggregates financial.withdrawals by status, filtered by
 // creation date.
 func (r *financialReportPostgresRepository) WithdrawalTotals(ctx context.Context, tenantID string, from, to *time.Time) ([]report.StatusBucket, error) {
-	where := []string{"tenant_id = $1", "deleted_at IS NULL"}
+	where := []string{"w.tenant_id = $1", "w.deleted_at IS NULL"}
 	args := []any{tenantID}
 	argN := 2
 	if from != nil {
-		where = append(where, fmt.Sprintf("created_at >= $%d", argN))
+		where = append(where, fmt.Sprintf("w.created_at >= $%d", argN))
 		args = append(args, *from)
 		argN++
 	}
 	if to != nil {
-		where = append(where, fmt.Sprintf("created_at <= $%d", argN))
+		where = append(where, fmt.Sprintf("w.created_at <= $%d", argN))
 		args = append(args, *to)
 	}
 	query := `
-		SELECT COALESCE(metadata->>'status', ''),
+		SELECT ` + canonicalFinancialStatusSQL("w") + `,
 		       COUNT(1),
-		       COALESCE(SUM((metadata->>'amount_cents')::bigint), 0)::bigint
-		FROM financial.withdrawals
+		       COALESCE(SUM(ABS(COALESCE(NULLIF(w.metadata->>'amount_cents', '')::bigint, 0))), 0)::bigint
+		FROM financial.withdrawals w
 		WHERE ` + strings.Join(where, " AND ") + `
 		GROUP BY 1 ORDER BY 1`
 	return scanStatusBuckets(ctx, r.db, query, args)
@@ -119,13 +205,13 @@ func (r *financialReportPostgresRepository) DelinquencyTotals(ctx context.Contex
 	var snap report.DelinquencySnapshot
 	err := r.db.QueryRowContext(ctx, `
 		SELECT COUNT(1),
-		       COALESCE(SUM(`+chargeBucketCentsExpr+`), 0)::bigint,
-		       COALESCE(AVG(GREATEST(0, DATE_PART('day', NOW() - (metadata->>'due_date')::timestamptz))), 0)::float8
-		FROM financial.charges
-		WHERE tenant_id = $1
-		  AND deleted_at IS NULL
-		  AND (metadata->>'status') IN ('OVERDUE', 'PENDING', 'PARTIALLY_PAID')
-		  AND (metadata->>'due_date')::timestamptz < NOW()
+		       COALESCE(SUM(`+chargeBucketCentsSQL("c")+`), 0)::bigint,
+		       COALESCE(AVG(GREATEST(0, DATE_PART('day', NOW() - (c.metadata->>'due_date')::timestamptz))), 0)::float8
+		FROM financial.charges c
+		WHERE c.tenant_id = $1
+		  AND c.deleted_at IS NULL
+		  AND `+canonicalFinancialStatusSQL("c")+` IN ('OVERDUE', 'PENDING', 'PARTIALLY_PAID')
+		  AND (c.metadata->>'due_date')::timestamptz < NOW()
 	`, tenantID).Scan(&snap.OverdueCount, &snap.OverdueTotalCents, &snap.AverageDaysOverdue)
 	if err != nil {
 		return report.DelinquencySnapshot{}, err
@@ -157,30 +243,46 @@ func scanStatusBuckets(ctx context.Context, db *database.PostgresDB, query strin
 // Cada PaymentEntry é contabilizado na própria data; registros legados sem
 // payments usam paid_amount/paid_at como fallback.
 func (r *financialReportPostgresRepository) RevenueByType(ctx context.Context, tenantID string, from, to time.Time) ([]report.CategoryBucket, error) {
-	// Charges PAID/PARTIALLY_PAID (realized revenue) UNION manual receita
-	// transactions que foram dadas baixa (status Pago), para que ad-hoc
-	// entradas avulsas contem no DRE/relatórios panorama.
+	// Realized charge receipts (including partials and reversal adjustments)
+	// UNION manual revenue postings. A reversed manual posting contributes its
+	// original positive cash event on the original payment date and a negative
+	// event on the reversal date.
 	query := `
 		SELECT type, COUNT(*)::bigint, COALESCE(SUM(cents), 0)::bigint
 		FROM (
 			SELECT COALESCE(c.metadata->>'type', 'OTHER') AS type,
 			       receipt.cents
 			FROM financial.charges c
-			` + chargeReceiptLateralSQL + `
+			` + chargeReceiptLateralSQL("c") + `
 			WHERE c.tenant_id = $1
 			  AND c.deleted_at IS NULL
-			  AND (c.metadata->>'status') IN ('PAID', 'PARTIALLY_PAID')
+			  AND ` + canonicalFinancialStatusSQL("c") + ` IN ('PAID', 'PARTIALLY_PAID', 'REVERSED')
 			  AND receipt.paid_at BETWEEN $2 AND $3
 			UNION ALL
 			SELECT COALESCE(NULLIF(manual_tx.metadata->>'category', ''), 'RECEITA MANUAL') AS type,
-			       ROUND(COALESCE((manual_tx.metadata->>'value')::numeric, 0) * 100) AS cents
+			       ABS(ROUND(COALESCE(NULLIF(manual_tx.metadata->>'value', '')::numeric, 0) * 100))::bigint AS cents
 			FROM financial.transactions manual_tx
 			WHERE manual_tx.tenant_id = $1
 			  AND manual_tx.deleted_at IS NULL
-			  AND (manual_tx.metadata->>'type') = 'receita'
-			  AND (manual_tx.metadata->>'status') IN ('PAID', 'Pago')
-			  AND COALESCE(NULLIF(manual_tx.metadata->>'payment_date', '')::timestamptz, manual_tx.created_at) BETWEEN $2 AND $3
-			  AND ` + unlinkedManualRevenuePredicate + `
+			  AND ` + canonicalTransactionTypeSQL("manual_tx") + ` = 'receita'
+			  AND ` + canonicalFinancialStatusSQL("manual_tx") + ` IN ('PAID', 'REVERSED')
+			  AND ` + transactionCashDateSQL("manual_tx") + ` BETWEEN $2 AND $3
+			  AND ` + unlinkedManualRevenuePredicate("manual_tx") + `
+			UNION ALL
+			SELECT COALESCE(NULLIF(original_tx.metadata->>'category', ''), 'RECEITA MANUAL') AS type,
+			       -ABS(ROUND(COALESCE(NULLIF(reversal_tx.metadata->>'value', '')::numeric, 0) * 100))::bigint AS cents
+			FROM financial.transactions reversal_tx
+			JOIN financial.transactions original_tx
+			  ON original_tx.tenant_id = reversal_tx.tenant_id
+			 AND original_tx.deleted_at IS NULL
+			 AND original_tx.id::text = ` + transactionReversalOriginalIDSQL("reversal_tx") + `
+			WHERE reversal_tx.tenant_id = $1
+			  AND reversal_tx.deleted_at IS NULL
+			  AND ` + canonicalTransactionTypeSQL("reversal_tx") + ` = 'estorno'
+			  AND ` + canonicalFinancialStatusSQL("reversal_tx") + ` = 'PAID'
+			  AND ` + canonicalTransactionTypeSQL("original_tx") + ` = 'receita'
+			  AND ` + transactionCashDateSQL("reversal_tx") + ` BETWEEN $2 AND $3
+			  AND ` + unlinkedManualRevenuePredicate("original_tx") + `
 		) u
 		GROUP BY type
 		ORDER BY type
@@ -193,23 +295,40 @@ func (r *financialReportPostgresRepository) RevenueByType(ctx context.Context, t
 // payment_date (created_at é fallback para registros legados).
 func (r *financialReportPostgresRepository) ExpenseByCategory(ctx context.Context, tenantID string, from, to time.Time) ([]report.CategoryBucket, error) {
 	query := `
-		SELECT COALESCE(metadata->>'category', 'OUTROS') AS category,
-		       COUNT(1),
-		       COALESCE(SUM(ROUND(COALESCE((metadata->>'value')::numeric, 0) * 100)), 0)::bigint
-		FROM financial.transactions
-		WHERE tenant_id = $1
-		  AND deleted_at IS NULL
-		  AND (metadata->>'type') IN ('despesa', 'comissao', 'repasse')
-		  AND (metadata->>'status') IN ('PAID', 'Pago')
-		  AND COALESCE(NULLIF(metadata->>'payment_date', '')::timestamptz, created_at) BETWEEN $2 AND $3
-		GROUP BY 1
-		ORDER BY 1
+		SELECT category, COUNT(*)::bigint, COALESCE(SUM(cents), 0)::bigint
+		FROM (
+			SELECT COALESCE(NULLIF(expense_tx.metadata->>'category', ''), 'OUTROS') AS category,
+			       ABS(ROUND(COALESCE(NULLIF(expense_tx.metadata->>'value', '')::numeric, 0) * 100))::bigint AS cents
+			FROM financial.transactions expense_tx
+			WHERE expense_tx.tenant_id = $1
+			  AND expense_tx.deleted_at IS NULL
+			  AND ` + canonicalTransactionTypeSQL("expense_tx") + ` IN ('despesa', 'comissao', 'repasse')
+			  AND ` + canonicalFinancialStatusSQL("expense_tx") + ` IN ('PAID', 'REVERSED')
+			  AND ` + transactionCashDateSQL("expense_tx") + ` BETWEEN $2 AND $3
+			UNION ALL
+			SELECT COALESCE(NULLIF(original_tx.metadata->>'category', ''), 'OUTROS') AS category,
+			       -ABS(ROUND(COALESCE(NULLIF(reversal_tx.metadata->>'value', '')::numeric, 0) * 100))::bigint AS cents
+			FROM financial.transactions reversal_tx
+			JOIN financial.transactions original_tx
+			  ON original_tx.tenant_id = reversal_tx.tenant_id
+			 AND original_tx.deleted_at IS NULL
+			 AND original_tx.id::text = ` + transactionReversalOriginalIDSQL("reversal_tx") + `
+			WHERE reversal_tx.tenant_id = $1
+			  AND reversal_tx.deleted_at IS NULL
+			  AND ` + canonicalTransactionTypeSQL("reversal_tx") + ` = 'estorno'
+			  AND ` + canonicalFinancialStatusSQL("reversal_tx") + ` = 'PAID'
+			  AND ` + canonicalTransactionTypeSQL("original_tx") + ` IN ('despesa', 'comissao', 'repasse')
+			  AND ` + transactionCashDateSQL("reversal_tx") + ` BETWEEN $2 AND $3
+		) expense_events
+		GROUP BY category
+		ORDER BY category
 	`
 	return scanCategoryBuckets(ctx, r.db, query, []any{tenantID, from, to})
 }
 
 // CashFlowByDay devolve buckets diários (UTC) com inflow (charges PAID)
-// e outflow (transfers PROCESSED + withdrawals COMPLETED). Granularidade
+// e outflow (transfers PROCESSED + withdrawals COMPLETE + lançamentos de
+// despesa/repasse/comissão liquidados). Granularidade
 // week/month é responsabilidade do service (ele reagrega a série diária).
 func (r *financialReportPostgresRepository) CashFlowByDay(ctx context.Context, tenantID string, from, to time.Time) ([]report.CashFlowEntry, error) {
 	// CTE-friendly: três fontes uniformizadas como (day, kind, cents).
@@ -218,50 +337,87 @@ func (r *financialReportPostgresRepository) CashFlowByDay(ctx context.Context, t
 			SELECT DATE_TRUNC('day', receipt.paid_at) AS day,
 			       receipt.cents
 			FROM financial.charges c
-			` + chargeReceiptLateralSQL + `
-			WHERE c.tenant_id = $1
+			` + chargeReceiptLateralSQL("c") + `
+			WHERE c.tenant_id::text = $1::text
 			  AND c.deleted_at IS NULL
-			  AND (c.metadata->>'status') IN ('PAID', 'PARTIALLY_PAID')
+			  AND ` + canonicalFinancialStatusSQL("c") + ` IN ('PAID', 'PARTIALLY_PAID', 'REVERSED')
 			  AND receipt.paid_at BETWEEN $2 AND $3
 		),
 		outflows_transfers AS (
-			SELECT DATE_TRUNC('day', COALESCE((metadata->>'processed_at')::timestamptz, created_at)) AS day,
-			       ROUND(COALESCE((metadata->>'net_amount')::numeric, 0) * 100) AS cents
-			FROM financial.transfers
-			WHERE tenant_id = $1
-			  AND deleted_at IS NULL
-			  AND (metadata->>'status') IN ('PROCESSED','PAID','COMPLETED')
-			  AND COALESCE((metadata->>'processed_at')::timestamptz, created_at) BETWEEN $2 AND $3
+			SELECT DATE_TRUNC('day', COALESCE(NULLIF(t.metadata->>'processed_at', '')::timestamptz, t.created_at)) AS day,
+			       ABS(ROUND(COALESCE(NULLIF(t.metadata->>'net_amount', '')::numeric, 0) * 100))::bigint AS cents
+			FROM financial.transfers t
+			WHERE t.tenant_id::text = $1::text
+			  AND t.deleted_at IS NULL
+			  AND ` + canonicalFinancialStatusSQL("t") + ` IN ('PROCESSED', 'PAID', 'COMPLETE')
+			  AND COALESCE(NULLIF(t.metadata->>'processed_at', '')::timestamptz, t.created_at) BETWEEN $2 AND $3
 		),
 		outflows_withdrawals AS (
-			SELECT DATE_TRUNC('day', COALESCE((metadata->>'completed_at')::timestamptz, created_at)) AS day,
-			       COALESCE((metadata->>'amount_cents')::bigint, 0) AS cents
-			FROM financial.withdrawals
-			WHERE tenant_id = $1
-			  AND deleted_at IS NULL
-			  AND (metadata->>'status') IN ('COMPLETED','PAID','DONE')
-			  AND COALESCE((metadata->>'completed_at')::timestamptz, created_at) BETWEEN $2 AND $3
+			SELECT DATE_TRUNC('day', COALESCE(
+			         NULLIF(w.metadata->>'settled_at', '')::timestamptz,
+			         NULLIF(w.metadata->>'completed_at', '')::timestamptz,
+			         w.created_at)) AS day,
+			       ABS(COALESCE(NULLIF(w.metadata->>'amount_cents', '')::bigint, 0)) AS cents
+			FROM financial.withdrawals w
+			WHERE w.tenant_id::text = $1::text
+			  AND w.deleted_at IS NULL
+			  AND ` + canonicalFinancialStatusSQL("w") + ` IN ('COMPLETE', 'PAID')
+			  AND COALESCE(
+			        NULLIF(w.metadata->>'settled_at', '')::timestamptz,
+			        NULLIF(w.metadata->>'completed_at', '')::timestamptz,
+			        w.created_at) BETWEEN $2 AND $3
 		),
 		inflows_manual AS (
-			SELECT DATE_TRUNC('day', COALESCE(NULLIF(manual_tx.metadata->>'payment_date', '')::timestamptz, manual_tx.created_at)) AS day,
-			       ROUND(COALESCE((manual_tx.metadata->>'value')::numeric, 0) * 100) AS cents
+			SELECT DATE_TRUNC('day', ` + transactionCashDateSQL("manual_tx") + `) AS day,
+			       ABS(ROUND(COALESCE(NULLIF(manual_tx.metadata->>'value', '')::numeric, 0) * 100))::bigint AS cents
 			FROM financial.transactions manual_tx
-			WHERE manual_tx.tenant_id = $1
+			WHERE manual_tx.tenant_id::text = $1::text
 			  AND manual_tx.deleted_at IS NULL
-			  AND (manual_tx.metadata->>'type') = 'receita'
-			  AND (manual_tx.metadata->>'status') IN ('PAID', 'Pago')
-			  AND COALESCE(NULLIF(manual_tx.metadata->>'payment_date', '')::timestamptz, manual_tx.created_at) BETWEEN $2 AND $3
-			  AND ` + unlinkedManualRevenuePredicate + `
+			  AND ` + canonicalTransactionTypeSQL("manual_tx") + ` = 'receita'
+			  AND ` + canonicalFinancialStatusSQL("manual_tx") + ` IN ('PAID', 'REVERSED')
+			  AND ` + transactionCashDateSQL("manual_tx") + ` BETWEEN $2 AND $3
+			  AND ` + unlinkedManualRevenuePredicate("manual_tx") + `
+		),
+		inflow_reversals AS (
+			SELECT DATE_TRUNC('day', ` + transactionCashDateSQL("reversal_tx") + `) AS day,
+			       -ABS(ROUND(COALESCE(NULLIF(reversal_tx.metadata->>'value', '')::numeric, 0) * 100))::bigint AS cents
+			FROM financial.transactions reversal_tx
+			JOIN financial.transactions original_tx
+			  ON original_tx.tenant_id = reversal_tx.tenant_id
+			 AND original_tx.deleted_at IS NULL
+			 AND original_tx.id::text = ` + transactionReversalOriginalIDSQL("reversal_tx") + `
+			WHERE reversal_tx.tenant_id::text = $1::text
+			  AND reversal_tx.deleted_at IS NULL
+			  AND ` + canonicalTransactionTypeSQL("reversal_tx") + ` = 'estorno'
+			  AND ` + canonicalFinancialStatusSQL("reversal_tx") + ` = 'PAID'
+			  AND ` + canonicalTransactionTypeSQL("original_tx") + ` = 'receita'
+			  AND ` + transactionCashDateSQL("reversal_tx") + ` BETWEEN $2 AND $3
+			  AND ` + unlinkedManualRevenuePredicate("original_tx") + `
 		),
 		outflows_manual AS (
-			SELECT DATE_TRUNC('day', COALESCE(NULLIF(metadata->>'payment_date', '')::timestamptz, created_at)) AS day,
-			       ROUND(COALESCE((metadata->>'value')::numeric, 0) * 100) AS cents
-			FROM financial.transactions
-			WHERE tenant_id = $1
-			  AND deleted_at IS NULL
-			  AND (metadata->>'type') = 'despesa'
-			  AND (metadata->>'status') IN ('PAID', 'Pago')
-			  AND COALESCE(NULLIF(metadata->>'payment_date', '')::timestamptz, created_at) BETWEEN $2 AND $3
+			SELECT DATE_TRUNC('day', ` + transactionCashDateSQL("expense_tx") + `) AS day,
+			       ABS(ROUND(COALESCE(NULLIF(expense_tx.metadata->>'value', '')::numeric, 0) * 100))::bigint AS cents
+			FROM financial.transactions expense_tx
+			WHERE expense_tx.tenant_id::text = $1::text
+			  AND expense_tx.deleted_at IS NULL
+			  AND ` + canonicalTransactionTypeSQL("expense_tx") + ` IN ('despesa', 'repasse', 'comissao')
+			  AND ` + canonicalFinancialStatusSQL("expense_tx") + ` IN ('PAID', 'REVERSED')
+			  AND ` + transactionCashDateSQL("expense_tx") + ` BETWEEN $2 AND $3
+		),
+		outflow_reversals AS (
+			SELECT DATE_TRUNC('day', ` + transactionCashDateSQL("reversal_tx") + `) AS day,
+			       -ABS(ROUND(COALESCE(NULLIF(reversal_tx.metadata->>'value', '')::numeric, 0) * 100))::bigint AS cents
+			FROM financial.transactions reversal_tx
+			JOIN financial.transactions original_tx
+			  ON original_tx.tenant_id = reversal_tx.tenant_id
+			 AND original_tx.deleted_at IS NULL
+			 AND original_tx.id::text = ` + transactionReversalOriginalIDSQL("reversal_tx") + `
+			WHERE reversal_tx.tenant_id::text = $1::text
+			  AND reversal_tx.deleted_at IS NULL
+			  AND ` + canonicalTransactionTypeSQL("reversal_tx") + ` = 'estorno'
+			  AND ` + canonicalFinancialStatusSQL("reversal_tx") + ` = 'PAID'
+			  AND ` + canonicalTransactionTypeSQL("original_tx") + ` IN ('despesa', 'repasse', 'comissao')
+			  AND ` + transactionCashDateSQL("reversal_tx") + ` BETWEEN $2 AND $3
 		),
 		all_days AS (
 			SELECT day, SUM(cents)::bigint AS inflow, 0::bigint AS outflow FROM inflows GROUP BY day
@@ -272,7 +428,11 @@ func (r *financialReportPostgresRepository) CashFlowByDay(ctx context.Context, t
 			UNION ALL
 			SELECT day, SUM(cents)::bigint, 0::bigint FROM inflows_manual GROUP BY day
 			UNION ALL
+			SELECT day, SUM(cents)::bigint, 0::bigint FROM inflow_reversals GROUP BY day
+			UNION ALL
 			SELECT day, 0::bigint, SUM(cents)::bigint FROM outflows_manual GROUP BY day
+			UNION ALL
+			SELECT day, 0::bigint, SUM(cents)::bigint FROM outflow_reversals GROUP BY day
 		)
 		SELECT day, SUM(inflow)::bigint, SUM(outflow)::bigint
 		FROM all_days
@@ -315,10 +475,10 @@ func (r *financialReportPostgresRepository) KpisSnapshot(ctx context.Context, te
 	if err := r.db.QueryRowContext(ctx, `
 			SELECT COALESCE(SUM(receipt.cents), 0)::bigint
 			FROM financial.charges c
-			`+chargeReceiptLateralSQL+`
+			`+chargeReceiptLateralSQL("c")+`
 			WHERE c.tenant_id = $1
 			  AND c.deleted_at IS NULL
-			  AND (c.metadata->>'status') IN ('PAID', 'PARTIALLY_PAID')
+			  AND `+canonicalFinancialStatusSQL("c")+` IN ('PAID', 'PARTIALLY_PAID', 'REVERSED')
 			  AND receipt.paid_at >= $2
 		`, tenantID, monthStart).Scan(&out.RevenueMonthCents); err != nil {
 		return out, err
@@ -328,10 +488,10 @@ func (r *financialReportPostgresRepository) KpisSnapshot(ctx context.Context, te
 	if err := r.db.QueryRowContext(ctx, `
 			SELECT COALESCE(SUM(receipt.cents), 0)::bigint
 			FROM financial.charges c
-			`+chargeReceiptLateralSQL+`
+			`+chargeReceiptLateralSQL("c")+`
 			WHERE c.tenant_id = $1
 			  AND c.deleted_at IS NULL
-			  AND (c.metadata->>'status') IN ('PAID', 'PARTIALLY_PAID')
+			  AND `+canonicalFinancialStatusSQL("c")+` IN ('PAID', 'PARTIALLY_PAID', 'REVERSED')
 			  AND receipt.paid_at >= $2
 		`, tenantID, last30).Scan(&out.RevenueLast30Cents); err != nil {
 		return out, err
@@ -341,11 +501,11 @@ func (r *financialReportPostgresRepository) KpisSnapshot(ctx context.Context, te
 	// still open (total_amount - paid_amount), never the original full amount.
 	if err := r.db.QueryRowContext(ctx, `
 			SELECT
-			  COALESCE(SUM(CASE WHEN (metadata->>'status') IN ('PENDING','OVERDUE','PARTIALLY_PAID') THEN `+chargeBucketCentsExpr+` ELSE 0 END), 0)::bigint,
-			  COALESCE(SUM(CASE WHEN (metadata->>'status') = 'OVERDUE' OR ((metadata->>'status') IN ('PENDING','PARTIALLY_PAID') AND (metadata->>'due_date')::timestamptz < NOW()) THEN `+chargeBucketCentsExpr+` ELSE 0 END), 0)::bigint,
-		  COUNT(*) FILTER (WHERE (metadata->>'status') = 'OVERDUE' OR ((metadata->>'status') IN ('PENDING','PARTIALLY_PAID') AND (metadata->>'due_date')::timestamptz < NOW()))
-		FROM financial.charges
-		WHERE tenant_id = $1 AND deleted_at IS NULL
+			  COALESCE(SUM(CASE WHEN `+canonicalFinancialStatusSQL("c")+` IN ('PENDING','OVERDUE','PARTIALLY_PAID') THEN `+chargeBucketCentsSQL("c")+` ELSE 0 END), 0)::bigint,
+			  COALESCE(SUM(CASE WHEN `+canonicalFinancialStatusSQL("c")+` = 'OVERDUE' OR (`+canonicalFinancialStatusSQL("c")+` IN ('PENDING','PARTIALLY_PAID') AND (c.metadata->>'due_date')::timestamptz < NOW()) THEN `+chargeBucketCentsSQL("c")+` ELSE 0 END), 0)::bigint,
+		  COUNT(*) FILTER (WHERE `+canonicalFinancialStatusSQL("c")+` = 'OVERDUE' OR (`+canonicalFinancialStatusSQL("c")+` IN ('PENDING','PARTIALLY_PAID') AND (c.metadata->>'due_date')::timestamptz < NOW()))
+		FROM financial.charges c
+		WHERE c.tenant_id = $1 AND c.deleted_at IS NULL
 	`, tenantID).Scan(&out.ReceivableCents, &out.OverdueCents, &out.OverdueCount); err != nil {
 		return out, err
 	}
@@ -359,12 +519,12 @@ func (r *financialReportPostgresRepository) KpisSnapshot(ctx context.Context, te
 	// 5) Average ticket: receita_mes / quantidade de recebimentos no mês.
 	var paidCount int
 	if err := r.db.QueryRowContext(ctx, `
-			SELECT COUNT(1)
+			SELECT COUNT(1) FILTER (WHERE receipt.cents > 0)
 			FROM financial.charges c
-			`+chargeReceiptLateralSQL+`
+			`+chargeReceiptLateralSQL("c")+`
 			WHERE c.tenant_id = $1
 			  AND c.deleted_at IS NULL
-			  AND (c.metadata->>'status') IN ('PAID', 'PARTIALLY_PAID')
+			  AND `+canonicalFinancialStatusSQL("c")+` IN ('PAID', 'PARTIALLY_PAID', 'REVERSED')
 			  AND receipt.paid_at >= $2
 	`, tenantID, monthStart).Scan(&paidCount); err != nil {
 		return out, err
@@ -376,25 +536,42 @@ func (r *financialReportPostgresRepository) KpisSnapshot(ctx context.Context, te
 	// 6) Contratos ativos = rentals com status ACTIVE
 	if err := r.db.QueryRowContext(ctx, `
 		SELECT COUNT(1)
-		FROM financial.rentals
-		WHERE tenant_id = $1 AND deleted_at IS NULL
-		  AND (metadata->>'status') = 'ACTIVE'
+		FROM financial.rentals rental
+		WHERE rental.tenant_id = $1 AND rental.deleted_at IS NULL
+		  AND `+canonicalFinancialStatusSQL("rental")+` = 'ACTIVE'
 	`, tenantID).Scan(&out.ActiveContractCount); err != nil {
-		// rentals table opcional — não derruba o snapshot
-		out.ActiveContractCount = 0
+		return out, fmt.Errorf("active contract KPI: %w", err)
 	}
 
-	// 7) Comissões pagas no mês (status canônico PAID + compat legado Pago).
+	// 7) Comissões liquidadas no mês, líquidas de estornos. The original
+	// posting remains on its payment date and the counter-posting is applied on
+	// the reversal date, matching DRE/cash-flow period semantics.
 	if err := r.db.QueryRowContext(ctx, `
-		SELECT COALESCE(SUM(ROUND(COALESCE((metadata->>'value')::numeric, 0) * 100)), 0)::bigint
-		FROM financial.transactions
-		WHERE tenant_id = $1
-		  AND deleted_at IS NULL
-		  AND (metadata->>'type') = 'comissao'
-		  AND (metadata->>'status') IN ('PAID', 'Pago')
-		  AND COALESCE(NULLIF(metadata->>'payment_date', '')::timestamptz, created_at) >= $2
+		SELECT COALESCE(SUM(cents), 0)::bigint
+		FROM (
+			SELECT ABS(ROUND(COALESCE(NULLIF(commission_tx.metadata->>'value', '')::numeric, 0) * 100))::bigint AS cents
+			FROM financial.transactions commission_tx
+			WHERE commission_tx.tenant_id = $1
+			  AND commission_tx.deleted_at IS NULL
+			  AND `+canonicalTransactionTypeSQL("commission_tx")+` = 'comissao'
+			  AND `+canonicalFinancialStatusSQL("commission_tx")+` IN ('PAID', 'REVERSED')
+			  AND `+transactionCashDateSQL("commission_tx")+` >= $2
+			UNION ALL
+			SELECT -ABS(ROUND(COALESCE(NULLIF(reversal_tx.metadata->>'value', '')::numeric, 0) * 100))::bigint AS cents
+			FROM financial.transactions reversal_tx
+			JOIN financial.transactions original_tx
+			  ON original_tx.tenant_id = reversal_tx.tenant_id
+			 AND original_tx.deleted_at IS NULL
+			 AND original_tx.id::text = `+transactionReversalOriginalIDSQL("reversal_tx")+`
+			WHERE reversal_tx.tenant_id = $1
+			  AND reversal_tx.deleted_at IS NULL
+			  AND `+canonicalTransactionTypeSQL("reversal_tx")+` = 'estorno'
+			  AND `+canonicalFinancialStatusSQL("reversal_tx")+` = 'PAID'
+			  AND `+canonicalTransactionTypeSQL("original_tx")+` = 'comissao'
+			  AND `+transactionCashDateSQL("reversal_tx")+` >= $2
+		) commission_events
 	`, tenantID, monthStart).Scan(&out.CommissionPaidMonth); err != nil {
-		out.CommissionPaidMonth = 0
+		return out, fmt.Errorf("commission paid KPI: %w", err)
 	}
 
 	return out, nil

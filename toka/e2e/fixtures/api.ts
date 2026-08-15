@@ -64,8 +64,14 @@ export async function createTestUser(request: APIRequestContext): Promise<TestUs
   const meRes = await request.get(`${API_URL}/auth/me`, {
     headers: { Authorization: `Bearer ${token}` },
   });
+  if (!meRes.ok()) {
+    throw new Error(`Load current account failed: HTTP ${meRes.status()} ${await meRes.text()}`);
+  }
   const meData = await meRes.json();
   const accountId = meData.data?.id || '';
+  if (!accountId) {
+    throw new Error('Load current account failed: response did not include data.id');
+  }
 
   // Create company
   const companyRes = await request.post(`${API_URL}/companies`, {
@@ -88,22 +94,29 @@ export async function createTestUser(request: APIRequestContext): Promise<TestUs
     },
   });
 
-  let companyId = '';
-  if (companyRes.ok()) {
-    const companyData = await companyRes.json();
-    companyId = companyData.data?.id || '';
-
-    // Switch context to company to get tenant-scoped token
-    const switchRes = await request.post(`${API_URL}/auth/switch-context`, {
-      headers: { Authorization: `Bearer ${token}` },
-      data: { company_id: companyId },
-    });
-
-    if (switchRes.ok()) {
-      const switchData = await switchRes.json();
-      token = switchData.data?.access_token || token;
-    }
+  if (!companyRes.ok()) {
+    throw new Error(`Company creation failed: HTTP ${companyRes.status()} ${await companyRes.text()}`);
   }
+  const companyData = await companyRes.json();
+  const companyId = companyData.data?.id || '';
+  if (!companyId) {
+    throw new Error('Company creation failed: response did not include data.id');
+  }
+
+  // Switch context to company to get tenant-scoped token
+  const switchRes = await request.post(`${API_URL}/auth/switch-context`, {
+    headers: { Authorization: `Bearer ${token}` },
+    data: { company_id: companyId },
+  });
+  if (!switchRes.ok()) {
+    throw new Error(`Company context switch failed: HTTP ${switchRes.status()} ${await switchRes.text()}`);
+  }
+  const switchData = await switchRes.json();
+  const switchedToken = switchData.data?.access_token || '';
+  if (!switchedToken) {
+    throw new Error('Company context switch failed: response did not include data.access_token');
+  }
+  token = switchedToken;
 
   return { email, password, token, companyId, accountId };
 }

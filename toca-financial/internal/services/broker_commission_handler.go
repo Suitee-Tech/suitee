@@ -265,6 +265,8 @@ func (h *BrokerCommissionHandler) emitLedgerForShares(ctx context.Context, event
 		tx := transaction.New(contractID, transaction.TypeComissao, desc, share.Amount, time.Now(), tenantID)
 		tx.Category = "Comissão"
 		tx.PlanHash = planHash
+		tx.BrokerID = share.BrokerID
+		tx.Role = string(share.Role)
 		sourceEventID := events.DeriveNotificationID(eventID, "commission_tx", contractID, share.BrokerID, share.Role)
 		if err := h.txService.CreateWithSourceEventID(ctx, sourceEventID, tx); err != nil {
 			return fmt.Errorf("failed to create commission tx for broker %s: %v", share.BrokerID, err)

@@ -102,6 +102,48 @@ func (r *commissionPostgresRepository) GetBySourceEventID(ctx context.Context, t
 	return c, nil
 }
 
+// GetByLedgerTransactionID resolves the explicit one-to-one link created by a
+// manual posting. More than one live Commission for the same ledger row is a
+// consistency violation, never an arbitrary LIMIT 1 choice.
+func (r *commissionPostgresRepository) GetByLedgerTransactionID(ctx context.Context, tenantID, ledgerTransactionID string) (*commission.Commission, error) {
+	if tenantID == "" || ledgerTransactionID == "" {
+		return nil, nil
+	}
+	rows, err := r.db.Query(ctx, `
+		SELECT metadata, updated_at
+		FROM financial.commissions
+		WHERE tenant_id = $1
+		  AND (metadata->>'ledger_transaction_id') = $2
+		  AND deleted_at IS NULL
+		ORDER BY id
+		LIMIT 2
+	`, tenantID, ledgerTransactionID)
+	if err != nil {
+		return nil, fmt.Errorf("commission lookup by ledger_transaction_id failed: %w", err)
+	}
+	defer rows.Close()
+
+	var found *commission.Commission
+	for rows.Next() {
+		if found != nil {
+			return nil, fmt.Errorf("multiple commissions reference ledger transaction %s", ledgerTransactionID)
+		}
+		var metadata []byte
+		var persistedUpdatedAt time.Time
+		if err := rows.Scan(&metadata, &persistedUpdatedAt); err != nil {
+			return nil, fmt.Errorf("scan commission for ledger_transaction_id %s: %w", ledgerTransactionID, err)
+		}
+		found, err = decodeVersionedCommission(metadata, persistedUpdatedAt)
+		if err != nil {
+			return nil, fmt.Errorf("unmarshal commission for ledger_transaction_id %s: %w", ledgerTransactionID, err)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate commissions for ledger_transaction_id %s: %w", ledgerTransactionID, err)
+	}
+	return found, nil
+}
+
 func (r *commissionPostgresRepository) Update(ctx context.Context, c *commission.Commission) error {
 	if c == nil {
 		return errors.New("commission is required")

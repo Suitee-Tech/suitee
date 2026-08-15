@@ -60,15 +60,16 @@ func SetupRouter(
 	fiscalRepo := repository.NewFiscalPostgresRepository(pgDB)
 
 	commRepo := repository.NewCommissionPostgresRepository(pgDB)
-	commService := service.NewCommissionService(commRepo)
+	commService := service.NewCommissionService(commRepo).WithDB(pgDB)
 	commHandler := NewCommissionHandler(commService)
 
 	invRepo := repository.NewInvoicePostgresRepository(pgDB)
-	invService := service.NewInvoiceService(invRepo, eventBus)
-	invHandler := NewInvoiceHandler(invService)
 
 	txRepo := repository.NewTransactionPostgresRepository(pgDB)
-	txService := service.NewTransactionService(txRepo).WithDB(pgDB)
+	txService := service.NewTransactionService(txRepo).
+		WithDB(pgDB).
+		WithManualCommissionService(commService)
+	commService.WithManualTransactionService(txService)
 	txHandler := NewTransactionHandler(txService)
 
 	withdrawalRepo := repository.NewWithdrawalPostgresRepository(pgDB)
@@ -93,7 +94,12 @@ func SetupRouter(
 
 	chargeService := service.NewChargeService(chargeRepo, rentalConfigRepo).
 		WithDB(pgDB).
-		WithEventBus(eventBus)
+		WithEventBus(eventBus).
+		WithInvoiceReservations(invRepo)
+	invService := service.NewInvoiceService(invRepo, eventBus).
+		WithPaymentApplication(chargeService).
+		WithDB(pgDB)
+	invHandler := NewInvoiceHandler(invService)
 	// Wire downstream clients for the Notify flow. Both are nil-safe inside
 	// the service, so missing envs degrade gracefully instead of crashing.
 	chargeService.SetCommClient(clients.NewCommClient())

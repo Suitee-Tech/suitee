@@ -24,8 +24,10 @@ import (
 // rewording at the service layer. Domain-level sentinels (charge not found,
 // invalid state) live next to the entity in domain/charge/errors.go.
 var (
-	ErrCommClientNotConfigured = errors.New("comm client not configured")
-	ErrCrmClientNotConfigured  = errors.New("crm client not configured")
+	ErrCommClientNotConfigured                = errors.New("comm client not configured")
+	ErrCrmClientNotConfigured                 = errors.New("crm client not configured")
+	ErrChargeInvoiceReservationLookupRequired = errors.New("invoice reservation lookup is required for an atomic payment")
+	ErrChargePaymentExceedsUnreservedBalance  = errors.New("payment exceeds charge balance not reserved by open invoices")
 )
 
 // chargeTransferHook é a interface mínima consumida pelo ChargeService
@@ -43,6 +45,14 @@ type chargeTransferHook interface {
 // JSONB payment accumulation with an optimistic compare-and-swap.
 type chargeVersionedRepository interface {
 	UpdateIfVersion(ctx context.Context, c *charge.Charge, expected time.Time) (bool, error)
+}
+
+type chargeLockingRepository interface {
+	GetByIDForUpdate(ctx context.Context, tenantID, id string) (*charge.Charge, error)
+}
+
+type chargeInvoiceReservationLookup interface {
+	SumOpenAmountCentsByChargeID(ctx context.Context, tenantID, chargeID, excludedInvoiceID string) (int64, error)
 }
 
 type chargeCollectionResolver interface {
@@ -65,10 +75,9 @@ type ChargeService struct {
 	rentalConfigRepo rental_charge_config.Repository
 	commClient       chargeNotifier
 	crmClient        chargePartyLookup
-	// eventBus (opcional) é usado pelo MarkPaid para publicar
-	// invoice.paid quando o pagamento é registrado manualmente — fecha
-	// o ciclo downstream (NewInvoicePaidEventHandler → commission paid
-	// + payout orchestration) sem depender do webhook do gateway.
+	// eventBus (opcional) é usado pelo MarkPaid para publicar charge.paid
+	// quando a cobrança canônica é integralmente quitada. A liquidação de uma
+	// invoice é um evento separado, produzido pelo InvoiceService.
 	eventBus events.EventBus
 	// transferHook (opcional) é chamado em MarkPaid para criar o
 	// OwnerTransfer mensal idempotente. Nil-safe: sem ele, repasse não
@@ -76,10 +85,11 @@ type ChargeService struct {
 	transferHook chargeTransferHook
 	// txService (opcional) é chamado em MarkPaid para atualizar somente a
 	// Transaction de receita ligada à cobrança pelo mesmo source_event_id.
-	txService          *TransactionService
-	collectionResolver chargeCollectionResolver
-	db                 *database.PostgresDB
-	paymentTx          chargePaymentTxRunner
+	txService           *TransactionService
+	collectionResolver  chargeCollectionResolver
+	invoiceReservations chargeInvoiceReservationLookup
+	db                  *database.PostgresDB
+	paymentTx           chargePaymentTxRunner
 	// paymentAudit is injectable only to make commit/rollback semantics
 	// observable in unit tests. Production falls back to audit.Record.
 	paymentAudit func(context.Context, audit.Entry)
@@ -111,7 +121,7 @@ func (s *ChargeService) SetCommClient(c chargeNotifier) { s.commClient = c }
 func (s *ChargeService) SetCrmClient(c chargePartyLookup) { s.crmClient = c }
 
 // WithEventBus wires the event bus used by MarkPaid to publish
-// invoice.paid downstream. Fluent setter para permitir wire-up no
+// charge.paid downstream. Fluent setter para permitir wire-up no
 // main.go depois do construtor (assim como o transferService já faz).
 // Sem chamada, MarkPaid não publica — preserva compat para testes.
 func (s *ChargeService) WithEventBus(bus events.EventBus) *ChargeService {
@@ -119,8 +129,17 @@ func (s *ChargeService) WithEventBus(bus events.EventBus) *ChargeService {
 	return s
 }
 
+// WithInvoiceReservations prevents direct cash commands from consuming value
+// already promised by open invoices. InvoiceService passes its own invoice ID
+// so that settling that invoice consumes, rather than competes with, its
+// reservation. PostgreSQL paths fail closed when this dependency is absent.
+func (s *ChargeService) WithInvoiceReservations(lookup chargeInvoiceReservationLookup) *ChargeService {
+	s.invoiceReservations = lookup
+	return s
+}
+
 // WithDB makes payment persistence, transfer creation, collection closure,
-// ledger settlement and the invoice.paid outbox row one SQL transaction.
+// ledger settlement and the charge.paid outbox row one SQL transaction.
 func (s *ChargeService) WithDB(db *database.PostgresDB) *ChargeService {
 	s.db = db
 	if db == nil {
@@ -405,6 +424,27 @@ func (s *ChargeService) GetByID(ctx context.Context, tenantID, id string) (*char
 	return c, nil
 }
 
+// GetByIDForUpdate locks one canonical receivable inside the caller-owned SQL
+// transaction. InvoiceService uses this as the shared serialization point for
+// issuance reservations and cash application against the same Charge.
+func (s *ChargeService) GetByIDForUpdate(ctx context.Context, tenantID, id string) (*charge.Charge, error) {
+	if database.TxFromCtx(ctx) == nil {
+		return nil, errors.New("charge lock requires a transaction")
+	}
+	lockingRepo, ok := s.repo.(chargeLockingRepository)
+	if !ok {
+		return nil, errors.New("charge repository does not support row locking")
+	}
+	c, err := lockingRepo.GetByIDForUpdate(ctx, tenantID, id)
+	if err != nil {
+		return nil, err
+	}
+	if c == nil {
+		return nil, charge.ErrNotFound
+	}
+	return c, nil
+}
+
 func (s *ChargeService) Update(ctx context.Context, c *charge.Charge) error {
 	expectedVersion := c.UpdatedAt
 	// Snapshot do status anterior para o audit distinguir um cancelamento
@@ -526,12 +566,26 @@ func (s *ChargeService) MarkPaid(ctx context.Context, tenantID, id, paymentMetho
 // must be stable across caller retries. PostgreSQL writes use optimistic
 // concurrency and are re-applied to the latest charge snapshot on conflict.
 func (s *ChargeService) MarkPaidIdempotent(ctx context.Context, tenantID, id, paymentMethod string, paidAmount float64, paymentID string, paidAt time.Time) (*charge.Charge, error) {
+	return s.markPaidCommand(ctx, tenantID, id, "", paymentMethod, paidAmount, paymentID, paidAt)
+}
+
+// MarkInvoicePaidIdempotent applies cash allocated by one specific Invoice.
+// The invoice identity releases only that invoice's open reservation while all
+// other issued/overdue invoices remain protected from overpayment.
+func (s *ChargeService) MarkInvoicePaidIdempotent(ctx context.Context, tenantID, id, invoiceID, paymentMethod string, paidAmount float64, paymentID string, paidAt time.Time) (*charge.Charge, error) {
+	if strings.TrimSpace(invoiceID) == "" {
+		return nil, errors.New("invoice id is required")
+	}
+	return s.markPaidCommand(ctx, tenantID, id, strings.TrimSpace(invoiceID), paymentMethod, paidAmount, paymentID, paidAt)
+}
+
+func (s *ChargeService) markPaidCommand(ctx context.Context, tenantID, id, excludedInvoiceID, paymentMethod string, paidAmount float64, paymentID string, paidAt time.Time) (*charge.Charge, error) {
 	mutation := &chargePaymentMutation{}
 	if s.paymentTx != nil && database.TxFromCtx(ctx) == nil {
 		var paid *charge.Charge
 		err := s.paymentTx(ctx, func(txCtx context.Context) error {
 			var err error
-			paid, err = s.markPaidIdempotent(txCtx, tenantID, id, paymentMethod, paidAmount, paymentID, paidAt, mutation)
+			paid, err = s.markPaidIdempotent(txCtx, tenantID, id, excludedInvoiceID, paymentMethod, paidAmount, paymentID, paidAt, mutation)
 			return err
 		})
 		if err != nil {
@@ -540,7 +594,7 @@ func (s *ChargeService) MarkPaidIdempotent(ctx context.Context, tenantID, id, pa
 		s.recordPaymentAudit(ctx, paid, paymentMethod, paidAmount, paymentID, mutation)
 		return paid, nil
 	}
-	paid, err := s.markPaidIdempotent(ctx, tenantID, id, paymentMethod, paidAmount, paymentID, paidAt, mutation)
+	paid, err := s.markPaidIdempotent(ctx, tenantID, id, excludedInvoiceID, paymentMethod, paidAmount, paymentID, paidAt, mutation)
 	if err != nil {
 		return nil, err
 	}
@@ -553,7 +607,7 @@ func (s *ChargeService) MarkPaidIdempotent(ctx context.Context, tenantID, id, pa
 	return paid, nil
 }
 
-func (s *ChargeService) markPaidIdempotent(ctx context.Context, tenantID, id, paymentMethod string, paidAmount float64, paymentID string, paidAt time.Time, mutation *chargePaymentMutation) (*charge.Charge, error) {
+func (s *ChargeService) markPaidIdempotent(ctx context.Context, tenantID, id, excludedInvoiceID, paymentMethod string, paidAmount float64, paymentID string, paidAt time.Time, mutation *chargePaymentMutation) (*charge.Charge, error) {
 	if strings.TrimSpace(paymentID) == "" {
 		return nil, errors.New("payment id is required")
 	}
@@ -569,7 +623,21 @@ func (s *ChargeService) markPaidIdempotent(ctx context.Context, tenantID, id, pa
 	)
 	versioned, supportsCAS := s.repo.(chargeVersionedRepository)
 	for attempt := 0; attempt < 4; attempt++ {
-		current, err := s.repo.GetByID(ctx, tenantID, id)
+		var current *charge.Charge
+		var err error
+		if attempt == 0 && database.TxFromCtx(ctx) != nil {
+			lockingRepo, ok := s.repo.(chargeLockingRepository)
+			if !ok && s.db != nil {
+				return nil, errors.New("charge repository does not support payment locking")
+			}
+			if ok {
+				current, err = lockingRepo.GetByIDForUpdate(ctx, tenantID, id)
+			} else {
+				current, err = s.repo.GetByID(ctx, tenantID, id)
+			}
+		} else {
+			current, err = s.repo.GetByID(ctx, tenantID, id)
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -578,6 +646,26 @@ func (s *ChargeService) markPaidIdempotent(ctx context.Context, tenantID, id, pa
 		}
 		expectedVersion := current.UpdatedAt
 		beforeStatus = current.Status
+		if !hasChargePayment(current, paymentID) && s.db != nil {
+			if s.invoiceReservations == nil {
+				return nil, ErrChargeInvoiceReservationLookupRequired
+			}
+			reservedCents, reservationErr := s.invoiceReservations.SumOpenAmountCentsByChargeID(ctx, tenantID, id, excludedInvoiceID)
+			if reservationErr != nil {
+				return nil, fmt.Errorf("load open invoice reservations for charge %s: %w", id, reservationErr)
+			}
+			paidCents := int64(0)
+			if current.PaidAmount != nil {
+				paidCents = current.PaidAmount.Cents()
+			}
+			paymentCents := valueobjects.NewMoneyFromFloat(paidAmount).Cents()
+			if reservedCents < 0 || paymentCents <= 0 || paidCents+paymentCents+reservedCents > current.TotalAmount.Cents() {
+				return nil, fmt.Errorf(
+					"%w: paid=%d cents payment=%d cents open_invoices=%d cents total=%d cents: %w",
+					ErrChargePaymentExceedsUnreservedBalance, paidCents, paymentCents, reservedCents, current.TotalAmount.Cents(), charge.ErrInvalidState,
+				)
+			}
+		}
 		applied, err := current.ApplyPayment(paymentID, paidAmount, paymentMethod, paidAt)
 		if err != nil {
 			return nil, fmt.Errorf("cannot apply payment: %w: %w", err, charge.ErrInvalidState)
@@ -635,7 +723,7 @@ func (s *ChargeService) markPaidIdempotent(ctx context.Context, tenantID, id, pa
 
 	// FASE D — fechar o ciclo downstream do pagamento.
 	//
-	// 1. Publica invoice.paid pelo eventBus (apenas pagamento total).
+	// 1. Publica charge.paid pelo eventBus (apenas pagamento total).
 	//    EventID determinístico via DeriveNotificationID garante
 	//    idempotência.
 	//
@@ -677,11 +765,15 @@ func (s *ChargeService) markPaidIdempotent(ctx context.Context, tenantID, id, pa
 		if c.PaidAt != nil {
 			paidAtISO = c.PaidAt.UTC().Format(time.RFC3339)
 		}
-		evt := contracts.InvoicePaidEvent{
+		paidAmount := c.TotalAmount.Float()
+		if c.PaidAmount != nil {
+			paidAmount = c.PaidAmount.Float()
+		}
+		evt := contracts.ChargePaidEvent{
 			EventIDVal: events.DeriveNotificationID("charge.paid", c.TenantID, c.ID),
-			Data: contracts.InvoicePaidEventPayload{
-				InvoiceID: c.ID, ChargeID: c.ID, TenantID: c.TenantID,
-				ReferenceID: c.DealID, Type: string(c.Type), Amount: c.TotalAmount.Float(),
+			Data: contracts.ChargePaidEventPayload{
+				ChargeID: c.ID, TenantID: c.TenantID, ContractID: c.ContractID,
+				DealID: c.DealID, Type: string(c.Type), Amount: paidAmount,
 				Currency: "BRL", PaidAt: paidAtISO,
 			},
 		}
@@ -695,10 +787,10 @@ func (s *ChargeService) markPaidIdempotent(ctx context.Context, tenantID, id, pa
 				return nil, errors.New("event bus does not support transactional outbox")
 			}
 			if _, err := outbox.EnqueueOutboxInTx(ctx, tx, evt); err != nil {
-				return nil, fmt.Errorf("enqueue invoice.paid atomically: %w", err)
+				return nil, fmt.Errorf("enqueue charge.paid atomically: %w", err)
 			}
 		} else if err := s.eventBus.PublishReliable(ctx, evt); err != nil {
-			return nil, fmt.Errorf("publish invoice.paid: %w", err)
+			return nil, fmt.Errorf("publish charge.paid: %w", err)
 		}
 	}
 
@@ -707,6 +799,19 @@ func (s *ChargeService) markPaidIdempotent(ctx context.Context, tenantID, id, pa
 		mutation.beforeStatus = beforeStatus
 	}
 	return c, nil
+}
+
+func hasChargePayment(c *charge.Charge, paymentID string) bool {
+	if c == nil {
+		return false
+	}
+	paymentID = strings.TrimSpace(paymentID)
+	for _, entry := range c.Payments {
+		if entry.ID == paymentID {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *ChargeService) recordPaymentAudit(ctx context.Context, c *charge.Charge, paymentMethod string, paidAmount float64, paymentID string, mutation *chargePaymentMutation) {

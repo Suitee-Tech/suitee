@@ -71,3 +71,35 @@ func TestReverse_RejectsNonPaidAndEstornoTransactions(t *testing.T) {
 		t.Fatalf("estorno transaction must not be reversed, got %v", err)
 	}
 }
+
+func TestValidateUsesTypeForDirectionAndNegativeOnlyForReversal(t *testing.T) {
+	base := Transaction{
+		Description: "posting",
+		Status:      StatusPending,
+		TenantID:    "tenant-1",
+	}
+	for _, txType := range []Type{TypeReceita, TypeDespesa, TypeRepasse, TypeComissao} {
+		tx := base
+		tx.Type = txType
+		tx.Value = -10
+		if err := tx.Validate(); !errors.Is(err, ErrInvalidTransactionValue) {
+			t.Fatalf("type %s accepted negative normal value: %v", txType, err)
+		}
+		tx.Value = 10
+		if err := tx.Validate(); err != nil {
+			t.Fatalf("type %s rejected positive magnitude: %v", txType, err)
+		}
+	}
+
+	reversal := base
+	reversal.Type = TypeEstorno
+	reversal.Status = StatusPaid
+	reversal.Value = 10
+	if err := reversal.Validate(); !errors.Is(err, ErrInvalidTransactionValue) {
+		t.Fatalf("reversal accepted non-negative value: %v", err)
+	}
+	reversal.Value = -10
+	if err := reversal.Validate(); err != nil {
+		t.Fatalf("reversal rejected negative counter-posting: %v", err)
+	}
+}

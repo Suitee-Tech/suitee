@@ -87,14 +87,19 @@ type Commission struct {
 	PropertyID    string      `json:"property_id,omitempty"`
 	PayoutOrderID string      `json:"payout_order_id,omitempty"`
 	SourceEventID string      `json:"source_event_id,omitempty"`
-	PlanHash      string      `json:"plan_hash,omitempty"` // FIN-COM-04: links commission to its resolved plan
-	ProofURL      string      `json:"proof_url,omitempty"`
-	Note          string      `json:"note,omitempty"`
-	CreatedAt     time.Time   `json:"created_at" bson:"created_at"`
-	UpdatedAt     time.Time   `json:"updated_at" bson:"updated_at"`
-	PaidAt        *time.Time  `json:"paid_at,omitempty" bson:"paid_at,omitempty"`
-	CancelledAt   *time.Time  `json:"cancelled_at,omitempty"`
-	TenantID      string      `json:"tenant_id" bson:"tenant_id"`
+	// LedgerTransactionID is the stable posting created for this obligation by
+	// the manual posting command. It is deliberately the Transaction primary
+	// key: one deterministic identity is enough to make lifecycle synchronization
+	// and reconciliation unambiguous, including when plan_hash is absent.
+	LedgerTransactionID string     `json:"ledger_transaction_id,omitempty"`
+	PlanHash            string     `json:"plan_hash,omitempty"` // FIN-COM-04: links commission to its resolved plan
+	ProofURL            string     `json:"proof_url,omitempty"`
+	Note                string     `json:"note,omitempty"`
+	CreatedAt           time.Time  `json:"created_at" bson:"created_at"`
+	UpdatedAt           time.Time  `json:"updated_at" bson:"updated_at"`
+	PaidAt              *time.Time `json:"paid_at,omitempty" bson:"paid_at,omitempty"`
+	CancelledAt         *time.Time `json:"cancelled_at,omitempty"`
+	TenantID            string     `json:"tenant_id" bson:"tenant_id"`
 }
 
 // New cria uma commission "bruta" com role/percentage vazios — caller

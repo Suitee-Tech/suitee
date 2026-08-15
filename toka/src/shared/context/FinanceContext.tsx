@@ -10,7 +10,7 @@ import { unwrapApiData } from "../services/api";
 import { chargeService, type Charge, type CreateChargeDTO, type MarkPaidDTO, type UpdateChargeDTO } from "../services/charge.service";
 import { transferService, type OwnerTransfer, type CreateTransferDTO } from "../services/transfer.service";
 import { collectionService, type Collection, type CreateCollectionDTO, type UpdateCollectionDTO, type AddActionDTO } from "../services/collection.service";
-import { transactionService, type TransactionDTO, type CreateTransactionDTO, type UpdateTransactionDTO } from "../services/transaction.service";
+import { transactionService, type TransactionDTO, type CreateTransactionDTO, type CreateTransactionBatchItem, type ManualCommissionBatchItem, type UpdateTransactionDTO } from "../services/transaction.service";
 import { useDataChangeRefresh } from "../hooks/useDataChangeRefresh";
 import { useRequestScopeGuard } from "../hooks/useRequestScopeGuard";
 
@@ -33,6 +33,7 @@ type FinanceErrors = {
 type FinanceContextValue = {
   transactions: Transaction[];
   addTransaction: (t: Transaction) => Promise<void>;
+  addTransactionBatch: (items: CreateTransactionBatchItem[], operationID: string, commissions?: ManualCommissionBatchItem[]) => Promise<Transaction[]>;
   updateTransaction: (id: string, updates: Partial<Transaction>) => Promise<boolean>;
   deleteTransaction: (id: string) => Promise<void>;
 
@@ -196,18 +197,23 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       adminFee: dto.admin_fee,
       maintenanceDeductions: dto.maintenance_deductions,
       utilityDeductions: dto.utility_deductions,
+      sourceEventID: dto.source_event_id,
+      operationID: dto.operation_id,
+      postingID: dto.posting_id,
     }),
     [],
   );
 
   const fetchTransactions = useCallback(
     async (runId: number) => {
+      const fetchVersion = financeVersionRef.current;
       await dedupe("transactions", runId, async () => {
         setLoading((p) => ({ ...p, transactions: true }));
         setErrors((p) => ({ ...p, transactions: null }));
         try {
           const response = await retry(() => transactionService.getAll(), { attempts: 2, baseDelayMs: 300 });
           if (runId !== runIdRef.current) return;
+          if (financeVersionRef.current !== fetchVersion) return;
           const data = unwrapApiData<TransactionDTO[]>(response);
           if (Array.isArray(data)) {
             setTransactions(data.map(mapTransactionDtoToTransaction));
@@ -216,6 +222,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
           }
         } catch (error) {
           if (runId !== runIdRef.current) return;
+          if (financeVersionRef.current !== fetchVersion) return;
           setErrors((p) => ({ ...p, transactions: error }));
           toast.error("Não foi possível carregar transações.");
         } finally {
@@ -451,6 +458,70 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       }
     },
     [appendAuditLogEntry, beginFinanceMutation, mapTransactionDtoToTransaction],
+  );
+
+  const addTransactionBatch = useCallback(
+    async (items: CreateTransactionBatchItem[], operationID: string, commissions: ManualCommissionBatchItem[] = []): Promise<Transaction[]> => {
+      const isCurrent = beginFinanceMutation(`transaction-batch:${operationID}`);
+      ++financeVersionRef.current;
+
+      const mutationPromise = (async () => {
+        try {
+          const response = await transactionService.createBatch(items, operationID, commissions);
+          const results = unwrapApiData<Array<{ transaction: TransactionDTO; index: number; error?: string }>>(response);
+          if (!Array.isArray(results) || results.length !== items.length) {
+            throw new Error(`incomplete transaction batch response: expected ${items.length}, got ${Array.isArray(results) ? results.length : "invalid"}`);
+          }
+          const seenIndexes = new Set<number>();
+          let canonicalOperationID = "";
+          for (const result of results) {
+            if (!Number.isInteger(result.index) || result.index < 0 || result.index >= items.length || seenIndexes.has(result.index)) {
+              throw new Error("invalid or duplicate transaction batch index");
+            }
+            seenIndexes.add(result.index);
+            if (result.error) throw new Error(`transaction batch item ${result.index} failed: ${result.error}`);
+            const persisted = result.transaction;
+            if (!persisted?.id || persisted.posting_id !== persisted.id || !persisted.source_event_id || !persisted.operation_id) {
+              throw new Error(`transaction batch item ${result.index} has no canonical posting identity`);
+            }
+            if (canonicalOperationID && persisted.operation_id !== canonicalOperationID) {
+              throw new Error("transaction batch response contains more than one operation_id");
+            }
+            canonicalOperationID = persisted.operation_id;
+          }
+
+          const created = results
+            .slice()
+            .sort((a, b) => a.index - b.index)
+            .map((result) => mapTransactionDtoToTransaction(result.transaction));
+          if (isCurrent()) {
+            setTransactions((prev) => {
+              const createdByID = new Map(created.map((tx) => [tx.id, tx]));
+              return [...created, ...prev.filter((tx) => !createdByID.has(tx.id))];
+            });
+            financeCooldownUntilRef.current = Date.now() + 2000;
+            ++financeVersionRef.current;
+          }
+          return created;
+        } catch (error) {
+          if (isCurrent()) {
+            console.error("Erro ao criar lote de transações:", error);
+            toast.error("Erro ao criar lançamentos.");
+          }
+          throw error;
+        }
+      })();
+
+      financeMutationRef.current = mutationPromise;
+      const clearMutation = () => {
+        if (financeMutationRef.current === mutationPromise) {
+          financeMutationRef.current = null;
+        }
+      };
+      void mutationPromise.then(clearMutation, clearMutation);
+      return mutationPromise;
+    },
+    [beginFinanceMutation, mapTransactionDtoToTransaction],
   );
 
   const updateTransaction = useCallback(
@@ -854,6 +925,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     () => ({
       transactions,
       addTransaction,
+      addTransactionBatch,
       updateTransaction,
       deleteTransaction,
       charges,
@@ -885,6 +957,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
       addCollection,
       addCollectionAction,
       addTransaction,
+      addTransactionBatch,
       addTransfer,
       approveTransfer,
       cancelCharge,

@@ -3,11 +3,14 @@ package services
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/jmoiron/sqlx"
 	"github.com/oginoino/toca/pkg/audit"
+	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/toca-financial/internal/domain/commission"
 )
@@ -26,7 +29,9 @@ type CommissionRepository interface {
 }
 
 type CommissionService struct {
-	repo CommissionRepository
+	repo                     CommissionRepository
+	db                       *database.PostgresDB
+	manualTransactionService *TransactionService
 }
 
 // commissionPayoutNetUpdater keeps compatibility with lightweight/legacy
@@ -50,8 +55,52 @@ type commissionTransitionRepository interface {
 	UpdateIfStatus(ctx context.Context, c *commission.Commission, expected commission.Status, expectedUpdatedAt time.Time) error
 }
 
+type commissionLedgerRepository interface {
+	GetByLedgerTransactionID(ctx context.Context, tenantID, ledgerTransactionID string) (*commission.Commission, error)
+}
+
 func NewCommissionService(repo CommissionRepository) *CommissionService {
 	return &CommissionService{repo: repo}
+}
+
+// WithDB makes a Commission transition and its linked ledger transition one
+// commit boundary. Nested callers reuse the transaction already in context.
+func (s *CommissionService) WithDB(db *database.PostgresDB) *CommissionService {
+	s.db = db
+	return s
+}
+
+// WithManualTransactionService enables the inverse half of the manual
+// Commission/Transaction lifecycle. Both services deliberately use private
+// one-way transition helpers to avoid recursive synchronization.
+func (s *CommissionService) WithManualTransactionService(transactions *TransactionService) *CommissionService {
+	s.manualTransactionService = transactions
+	return s
+}
+
+func (s *CommissionService) runLifecycleTx(ctx context.Context, work func(context.Context) (*commission.Commission, error)) (*commission.Commission, error) {
+	if s.db == nil || database.TxFromCtx(ctx) != nil {
+		return work(ctx)
+	}
+	var result *commission.Commission
+	err := s.db.RunInTx(ctx, func(tx *sqlx.Tx) error {
+		var err error
+		result, err = work(database.WithTx(ctx, tx))
+		return err
+	})
+	return result, err
+}
+
+func (s *CommissionService) commissionByLedgerTransactionID(ctx context.Context, tenantID, ledgerTransactionID string) (*commission.Commission, error) {
+	ledgerTransactionID = strings.TrimSpace(ledgerTransactionID)
+	if ledgerTransactionID == "" {
+		return nil, nil
+	}
+	repo, ok := s.repo.(commissionLedgerRepository)
+	if !ok {
+		return nil, errors.New("commission repository cannot resolve ledger_transaction_id")
+	}
+	return repo.GetByLedgerTransactionID(ctx, tenantID, ledgerTransactionID)
 }
 
 // Create cria uma commission "crua" — usado pela rota manual
@@ -132,12 +181,17 @@ func (s *CommissionService) CreateWithRole(ctx context.Context, dealID, brokerID
 }
 
 func (s *CommissionService) CreateWithRoleFromEvent(ctx context.Context, sourceEventID, dealID, brokerID, contractID, role string, percentage, amount float64, tenantID, ownerID, customerID, propertyID string, planHash string) (*commission.Commission, error) {
+	return s.createWithRoleFromEventAndLedger(ctx, sourceEventID, dealID, brokerID, contractID, role, percentage, amount, tenantID, ownerID, customerID, propertyID, planHash, "")
+}
+
+func (s *CommissionService) createWithRoleFromEventAndLedger(ctx context.Context, sourceEventID, dealID, brokerID, contractID, role string, percentage, amount float64, tenantID, ownerID, customerID, propertyID, planHash, ledgerTransactionID string) (*commission.Commission, error) {
 	c := commission.NewWithRole(dealID, brokerID, contractID, role, percentage, amount, tenantID)
 	c.OwnerID = ownerID
 	c.CustomerID = customerID
 	c.PropertyID = propertyID
 	c.SourceEventID = strings.TrimSpace(sourceEventID)
 	c.PlanHash = strings.TrimSpace(planHash)
+	c.LedgerTransactionID = strings.TrimSpace(ledgerTransactionID)
 	if err := s.repo.Create(ctx, c); err != nil {
 		if errors.Is(err, commission.ErrCommissionAlreadyExists) && c.SourceEventID != "" {
 			existing, gerr := s.repo.GetBySourceEventID(ctx, tenantID, c.SourceEventID)
@@ -155,16 +209,17 @@ func (s *CommissionService) CreateWithRoleFromEvent(ctx context.Context, sourceE
 		EntityType: "Commission",
 		EntityID:   c.ID,
 		After: map[string]any{
-			"deal_id":         dealID,
-			"broker_id":       brokerID,
-			"contract_id":     contractID,
-			"role":            role,
-			"percentage":      percentage,
-			"amount":          amount,
-			"owner_id":        ownerID,
-			"customer_id":     customerID,
-			"property_id":     propertyID,
-			"source_event_id": c.SourceEventID,
+			"deal_id":               dealID,
+			"broker_id":             brokerID,
+			"contract_id":           contractID,
+			"role":                  role,
+			"percentage":            percentage,
+			"amount":                amount,
+			"owner_id":              ownerID,
+			"customer_id":           customerID,
+			"property_id":           propertyID,
+			"source_event_id":       c.SourceEventID,
+			"ledger_transaction_id": c.LedgerTransactionID,
 		},
 	})
 	return c, nil
@@ -259,37 +314,48 @@ func (s *CommissionService) markPaidWithProof(ctx context.Context, tenantID, id,
 	if err != nil {
 		return nil, err
 	}
+	if err := s.requireLinkedLedgerLifecycle(ctx, c); err != nil {
+		return nil, err
+	}
 	prev := c.Status
 	expectedUpdatedAt := c.UpdatedAt
 	if err := c.MarkPaid(proofURL, note); err != nil {
 		return nil, err
 	}
-	if c.Status == prev {
-		return c, nil
+	if c.Status != prev {
+		if err := s.persistLifecycleTransition(ctx, c, prev, expectedUpdatedAt); err != nil {
+			return nil, err
+		}
+		audit.Record(ctx, audit.Entry{
+			Action:     "mark_paid",
+			EntityType: "Commission",
+			EntityID:   c.ID,
+			Before:     map[string]any{"status": prev},
+			After: map[string]any{
+				"status":    c.Status,
+				"paid_at":   c.PaidAt,
+				"proof_url": proofURL != "",
+			},
+		})
 	}
-	if err := s.persistLifecycleTransition(ctx, c, prev, expectedUpdatedAt); err != nil {
-		return nil, err
+	if c.LedgerTransactionID != "" {
+		if _, err := s.manualTransactionService.settleFromCommission(ctx, c, c.PaidAt); err != nil {
+			return nil, fmt.Errorf("settle linked transaction %s: %w", c.LedgerTransactionID, err)
+		}
 	}
-	audit.Record(ctx, audit.Entry{
-		Action:     "mark_paid",
-		EntityType: "Commission",
-		EntityID:   c.ID,
-		Before:     map[string]any{"status": prev},
-		After: map[string]any{
-			"status":    c.Status,
-			"paid_at":   c.PaidAt,
-			"proof_url": proofURL != "",
-		},
-	})
 	return c, nil
 }
 
 func (s *CommissionService) MarkPaidWithProof(ctx context.Context, tenantID, id, proofURL, note string) (*commission.Commission, error) {
-	return s.markPaidWithProof(ctx, tenantID, id, "", proofURL, note)
+	return s.runLifecycleTx(ctx, func(txCtx context.Context) (*commission.Commission, error) {
+		return s.markPaidWithProof(txCtx, tenantID, id, "", proofURL, note)
+	})
 }
 
 func (s *CommissionService) MarkPaidFromPayout(ctx context.Context, tenantID, id, payoutOrderID, proofURL, note string) (*commission.Commission, error) {
-	return s.markPaidWithProof(ctx, tenantID, id, payoutOrderID, proofURL, note)
+	return s.runLifecycleTx(ctx, func(txCtx context.Context) (*commission.Commission, error) {
+		return s.markPaidWithProof(txCtx, tenantID, id, payoutOrderID, proofURL, note)
+	})
 }
 
 // Pay é compat com handlers antigos que chamam Pay sem proof. Continua
@@ -305,39 +371,59 @@ func (s *CommissionService) cancel(ctx context.Context, tenantID, id, payoutOrde
 	if err != nil {
 		return nil, err
 	}
+	if err := s.requireLinkedLedgerLifecycle(ctx, c); err != nil {
+		return nil, err
+	}
 	prev := c.Status
 	expectedUpdatedAt := c.UpdatedAt
 	if err := c.Cancel(reason); err != nil {
 		return nil, err
 	}
-	if c.Status == prev {
-		return c, nil
+	if c.Status != prev {
+		if err := s.persistLifecycleTransition(ctx, c, prev, expectedUpdatedAt); err != nil {
+			return nil, err
+		}
+		audit.Record(ctx, audit.Entry{
+			Action:     "cancel",
+			EntityType: "Commission",
+			EntityID:   c.ID,
+			Before:     map[string]any{"status": prev},
+			After:      map[string]any{"status": c.Status, "reason": reason},
+		})
 	}
-	if err := s.persistLifecycleTransition(ctx, c, prev, expectedUpdatedAt); err != nil {
-		return nil, err
+	if c.LedgerTransactionID != "" {
+		if _, err := s.manualTransactionService.cancelFromCommission(ctx, c); err != nil {
+			return nil, fmt.Errorf("cancel linked transaction %s: %w", c.LedgerTransactionID, err)
+		}
 	}
-	audit.Record(ctx, audit.Entry{
-		Action:     "cancel",
-		EntityType: "Commission",
-		EntityID:   c.ID,
-		Before:     map[string]any{"status": prev},
-		After:      map[string]any{"status": c.Status, "reason": reason},
-	})
 	return c, nil
 }
 
 func (s *CommissionService) Cancel(ctx context.Context, tenantID, id, reason string) (*commission.Commission, error) {
-	return s.cancel(ctx, tenantID, id, "", reason)
+	return s.runLifecycleTx(ctx, func(txCtx context.Context) (*commission.Commission, error) {
+		return s.cancel(txCtx, tenantID, id, "", reason)
+	})
 }
 
 func (s *CommissionService) CancelFromPayout(ctx context.Context, tenantID, id, payoutOrderID, reason string) (*commission.Commission, error) {
-	return s.cancel(ctx, tenantID, id, payoutOrderID, reason)
+	return s.runLifecycleTx(ctx, func(txCtx context.Context) (*commission.Commission, error) {
+		return s.cancel(txCtx, tenantID, id, payoutOrderID, reason)
+	})
 }
 
 // Reverse transita PAID/APPROVED → REVERSED para estorno contábil.
 func (s *CommissionService) Reverse(ctx context.Context, tenantID, id, reason string) (*commission.Commission, error) {
+	return s.runLifecycleTx(ctx, func(txCtx context.Context) (*commission.Commission, error) {
+		return s.reverse(txCtx, tenantID, id, reason)
+	})
+}
+
+func (s *CommissionService) reverse(ctx context.Context, tenantID, id, reason string) (*commission.Commission, error) {
 	c, err := s.lifecycleCommission(ctx, tenantID, id, "")
 	if err != nil {
+		return nil, err
+	}
+	if err := s.requireLinkedLedgerLifecycle(ctx, c); err != nil {
 		return nil, err
 	}
 	prev := c.Status
@@ -345,19 +431,83 @@ func (s *CommissionService) Reverse(ctx context.Context, tenantID, id, reason st
 	if err := c.Reverse(reason); err != nil {
 		return nil, err
 	}
-	if c.Status == prev {
-		return c, nil
+	if c.Status != prev {
+		if err := s.persistLifecycleTransition(ctx, c, prev, expectedUpdatedAt); err != nil {
+			return nil, err
+		}
+		audit.Record(ctx, audit.Entry{
+			Action:     "reverse",
+			EntityType: "Commission",
+			EntityID:   c.ID,
+			Before:     map[string]any{"status": prev},
+			After:      map[string]any{"status": c.Status, "reason": reason},
+		})
 	}
-	if err := s.persistLifecycleTransition(ctx, c, prev, expectedUpdatedAt); err != nil {
+	if c.LedgerTransactionID != "" {
+		if _, err := s.manualTransactionService.reverseFromCommission(ctx, c, reason); err != nil {
+			return nil, fmt.Errorf("reverse linked transaction %s: %w", c.LedgerTransactionID, err)
+		}
+	}
+	return c, nil
+}
+
+func (s *CommissionService) requireLinkedLedgerLifecycle(ctx context.Context, c *commission.Commission) error {
+	if c == nil || strings.TrimSpace(c.LedgerTransactionID) == "" {
+		return nil
+	}
+	if s.manualTransactionService == nil {
+		return errors.New("linked manual commission transaction lifecycle is not configured")
+	}
+	if s.db == nil && database.TxFromCtx(ctx) == nil {
+		return errors.New("linked manual commission lifecycle requires a database transaction")
+	}
+	return nil
+}
+
+// markPaidFromLedger mirrors a Transaction-driven settlement without calling
+// back into TransactionService. A payout-linked Commission remains owned by
+// the payout aggregate, so the transaction endpoint fails closed in that case.
+func (s *CommissionService) markPaidFromLedger(ctx context.Context, c *commission.Commission, paidAt *time.Time) (*commission.Commission, error) {
+	if c == nil {
+		return nil, errors.New("linked commission not found")
+	}
+	if c.PayoutOrderID != "" {
+		return nil, commission.ErrLinkedPayoutLifecycleManaged
+	}
+	prev := c.Status
+	expectedUpdatedAt := c.UpdatedAt
+	if err := c.MarkPaid("", ""); err != nil {
 		return nil, err
 	}
-	audit.Record(ctx, audit.Entry{
-		Action:     "reverse",
-		EntityType: "Commission",
-		EntityID:   c.ID,
-		Before:     map[string]any{"status": prev},
-		After:      map[string]any{"status": c.Status, "reason": reason},
-	})
+	if paidAt != nil && !paidAt.IsZero() {
+		paid := *paidAt
+		c.PaidAt = &paid
+	}
+	if c.Status != prev {
+		if err := s.persistLifecycleTransition(ctx, c, prev, expectedUpdatedAt); err != nil {
+			return nil, err
+		}
+	}
+	return c, nil
+}
+
+func (s *CommissionService) reverseFromLedger(ctx context.Context, c *commission.Commission, reason string) (*commission.Commission, error) {
+	if c == nil {
+		return nil, errors.New("linked commission not found")
+	}
+	if c.PayoutOrderID != "" {
+		return nil, commission.ErrLinkedPayoutLifecycleManaged
+	}
+	prev := c.Status
+	expectedUpdatedAt := c.UpdatedAt
+	if err := c.Reverse(reason); err != nil {
+		return nil, err
+	}
+	if c.Status != prev {
+		if err := s.persistLifecycleTransition(ctx, c, prev, expectedUpdatedAt); err != nil {
+			return nil, err
+		}
+	}
 	return c, nil
 }
 

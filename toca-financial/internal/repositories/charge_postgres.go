@@ -52,8 +52,23 @@ func (r *chargePostgresRepository) Create(ctx context.Context, c *charge.Charge)
 }
 
 func (r *chargePostgresRepository) GetByID(ctx context.Context, tenantID, id string) (*charge.Charge, error) {
+	return r.getByID(ctx, tenantID, id, false)
+}
+
+// GetByIDForUpdate provides the serialization point used by atomic invoice
+// issuance. It deliberately remains an optional repository capability so
+// lightweight charge.RepositoryInterface fakes do not need SQL locking APIs.
+func (r *chargePostgresRepository) GetByIDForUpdate(ctx context.Context, tenantID, id string) (*charge.Charge, error) {
+	return r.getByID(ctx, tenantID, id, true)
+}
+
+func (r *chargePostgresRepository) getByID(ctx context.Context, tenantID, id string, forUpdate bool) (*charge.Charge, error) {
 	var metadata []byte
-	err := r.db.QueryRow(ctx, "SELECT metadata FROM financial.charges WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL", id, tenantID).Scan(&metadata)
+	query := "SELECT metadata FROM financial.charges WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL"
+	if forUpdate {
+		query += " FOR UPDATE"
+	}
+	err := r.db.QueryRow(ctx, query, id, tenantID).Scan(&metadata)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, charge.ErrNotFound
