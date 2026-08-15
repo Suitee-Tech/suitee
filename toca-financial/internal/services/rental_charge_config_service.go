@@ -364,14 +364,6 @@ func (s *RentalChargeConfigService) createAndGenerate(
 		}
 	}
 
-	_, total, err := s.chargeRepo.List(ctx, tenantID, contractID, "", "", 1, 0)
-	if err == nil && total > 0 {
-		if existingCfg != nil {
-			return existingCfg, 0, nil
-		}
-		return nil, 0, nil
-	}
-
 	cfg := existingCfg
 	if cfg == nil {
 		cfg, err = rental_charge_config.New(tenantID, propertyID, contractID, tenantPartyID, ownerID, startDate, endDate, firstChargeDate, firstChargeType, defaultDueDay, monthlyAmount)
@@ -400,12 +392,21 @@ func (s *RentalChargeConfigService) createAndGenerate(
 	if err != nil {
 		return nil, 0, err
 	}
+	// Cada charge carrega um source_event_id determinístico por competência
+	// (reference month). Uma reentrega salta as linhas já existentes em vez de
+	// abortar, de modo que uma falha no meio do loop é reparada na próxima
+	// entrega sem duplicar o calendário.
+	created := 0
 	for _, ch := range charges {
-		if err := s.createChargeWithPayment(ctx, ch); err != nil {
+		inserted, err := s.createChargeIfAbsent(ctx, ch)
+		if err != nil {
 			return nil, 0, err
 		}
+		if inserted {
+			created++
+		}
 	}
-	return cfg, len(charges), nil
+	return cfg, created, nil
 }
 
 func (s *RentalChargeConfigService) buildCharges(cfg *rental_charge_config.RentalChargeConfig) ([]*charge.Charge, error) {
@@ -632,10 +633,20 @@ func (s *RentalChargeConfigService) listAllCharges(ctx context.Context, tenantID
 	return all, nil
 }
 
-func (s *RentalChargeConfigService) createChargeWithPayment(ctx context.Context, c *charge.Charge) error {
+// createChargeIfAbsent persiste uma única charge PENDING e informa se uma
+// nova linha foi inserida. Uma charge já materializada para o mesmo
+// source_event_id (competência) é pulada, tornando retries idempotentes por
+// reference month.
+func (s *RentalChargeConfigService) createChargeIfAbsent(ctx context.Context, c *charge.Charge) (bool, error) {
 	// Charges are created in PENDING with no checkout; settled manually via
 	// ChargeService.MarkPaid (reconcile-manual).
-	return s.chargeRepo.Create(ctx, c)
+	if err := s.chargeRepo.Create(ctx, c); err != nil {
+		if errors.Is(err, charge.ErrChargeAlreadyExists) {
+			return false, nil
+		}
+		return false, err
+	}
+	return true, nil
 }
 
 func centsToFloat(cents int64) float64 {
