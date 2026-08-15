@@ -32,9 +32,13 @@ var (
 )
 
 type Invoice struct {
-	ID            string     `json:"id" bson:"_id"`
-	ReferenceID   string     `json:"reference_id" bson:"reference_id"` // DealID or ContractID
-	PayerID       string     `json:"payer_id" bson:"payer_id"`         // PartyID
+	ID          string `json:"id" bson:"_id"`
+	ReferenceID string `json:"reference_id" bson:"reference_id"` // DealID or ContractID
+	// ChargeID allocates cash received through this billing artifact to the
+	// canonical receivable. An invoice without a charge link may still be read
+	// for legacy/reporting purposes, but cannot be paid.
+	ChargeID      string     `json:"charge_id,omitempty" bson:"charge_id,omitempty"`
+	PayerID       string     `json:"payer_id" bson:"payer_id"` // PartyID
 	Amount        float64    `json:"amount" bson:"amount"`
 	Currency      string     `json:"currency" bson:"currency"`
 	DueDate       time.Time  `json:"due_date" bson:"due_date"`
@@ -78,16 +82,25 @@ func New(referenceID, payerID string, amount float64, dueDate time.Time, invType
 }
 
 func (i *Invoice) Pay() error {
+	return i.PayAt(time.Now())
+}
+
+// PayAt mirrors the canonical payment timestamp onto the invoice projection.
+// The cash itself is recorded append-only on Charge by InvoiceService before
+// this projection is advanced.
+func (i *Invoice) PayAt(paidAt time.Time) error {
 	if i.Status == StatusPaid {
 		return errors.New("invoice is already paid")
 	}
 	if i.Status == StatusCancelled {
 		return errors.New("cannot pay a cancelled invoice")
 	}
-	now := time.Now()
+	if paidAt.IsZero() {
+		return errors.New("payment date is required")
+	}
 	i.Status = StatusPaid
-	i.PaidAt = &now
-	i.UpdatedAt = now
+	i.PaidAt = &paidAt
+	i.UpdatedAt = paidAt
 	return nil
 }
 

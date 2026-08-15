@@ -251,6 +251,10 @@ func (h *TransactionHandler) Update(c *gin.Context) {
 	existing.AdminFee = req.AdminFee
 	existing.MaintenanceDeductions = req.MaintenanceDeductions
 	existing.UtilityDeductions = req.UtilityDeductions
+	if err := existing.Validate(); err != nil {
+		response.ValidationError(c, err.Error())
+		return
+	}
 
 	if err := h.service.Update(c.Request.Context(), existing); err != nil {
 		if errors.Is(err, transaction.ErrInvalidStatusTransition) || errors.Is(err, transaction.ErrConcurrentModification) {
@@ -455,12 +459,13 @@ func valOrZero(v *float64) float64 {
 
 // BatchTransactionRequest wraps a list of transaction line-items for atomic insertion.
 type BatchTransactionRequest struct {
-	Items []service.BatchCreateInput `json:"items" binding:"required,min=1"`
+	Items       []service.BatchCreateInput      `json:"items" binding:"required,min=1"`
+	Commissions []service.ManualCommissionInput `json:"commissions,omitempty"`
 }
 
 // CreateBatch godoc
 // @Summary      Create transactions in batch
-// @Description  Insere múltiplas transações atômicas com source_event_id único por linha.
+// @Description  Insere transações e commissions relacionadas em uma única transação, com IDs idempotentes por linha.
 // @Tags         transactions
 // @Accept       json
 // @Produce      json
@@ -487,10 +492,14 @@ func (h *TransactionHandler) CreateBatch(c *gin.Context) {
 		return
 	}
 
-	outputs, err := h.service.BatchCreate(ctx, tenantID, idempotencyKey, req.Items)
+	outputs, err := h.service.BatchCreatePosting(ctx, tenantID, idempotencyKey, req.Items, req.Commissions)
 	if err != nil {
 		if errors.Is(err, transaction.ErrBatchOperationKeyRequired) || errors.Is(err, transaction.ErrBatchValidation) {
 			response.ValidationError(c, err.Error())
+			return
+		}
+		if errors.Is(err, transaction.ErrBatchIdempotencyConflict) {
+			response.Conflict(c, err.Error())
 			return
 		}
 		respondInternalError(c, err)

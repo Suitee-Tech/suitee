@@ -3,10 +3,14 @@ package services
 import (
 	"context"
 	"errors"
+	"math"
 	"testing"
 	"time"
 
+	"github.com/jmoiron/sqlx"
+	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/pkg/events"
+	"github.com/oginoino/toca/toca-financial/internal/domain/commission"
 	"github.com/oginoino/toca/toca-financial/internal/domain/transaction"
 )
 
@@ -85,6 +89,65 @@ func (r *storingTxRepo) List(_ context.Context, _, _ string, _, _ int64) ([]*tra
 
 func (r *storingTxRepo) Search(_ context.Context, _ string, _ transaction.SearchFilter) ([]*transaction.Transaction, int64, error) {
 	return nil, 0, nil
+}
+
+type storingManualCommissionRepo struct {
+	byID map[string]*commission.Commission
+}
+
+func newStoringManualCommissionRepo() *storingManualCommissionRepo {
+	return &storingManualCommissionRepo{byID: map[string]*commission.Commission{}}
+}
+
+func (r *storingManualCommissionRepo) Create(_ context.Context, c *commission.Commission) error {
+	for _, existing := range r.byID {
+		if existing.TenantID == c.TenantID && existing.SourceEventID != "" && existing.SourceEventID == c.SourceEventID {
+			return commission.ErrCommissionAlreadyExists
+		}
+	}
+	r.byID[c.ID] = c
+	return nil
+}
+
+func (r *storingManualCommissionRepo) GetByID(_ context.Context, tenantID, id string) (*commission.Commission, error) {
+	c := r.byID[id]
+	if c == nil || c.TenantID != tenantID {
+		return nil, nil
+	}
+	return c, nil
+}
+
+func (r *storingManualCommissionRepo) GetBySourceEventID(_ context.Context, tenantID, sourceEventID string) (*commission.Commission, error) {
+	for _, c := range r.byID {
+		if c.TenantID == tenantID && c.SourceEventID == sourceEventID {
+			return c, nil
+		}
+	}
+	return nil, nil
+}
+
+func (r *storingManualCommissionRepo) List(_ context.Context, _ string, _, _ int64) ([]*commission.Commission, int64, error) {
+	return nil, 0, nil
+}
+func (r *storingManualCommissionRepo) UpdateStatus(_ context.Context, _, _ string, _ commission.Status) error {
+	return nil
+}
+func (r *storingManualCommissionRepo) UpdateStatusByDealID(_ context.Context, _, _ string, _ commission.Status) error {
+	return nil
+}
+func (r *storingManualCommissionRepo) Update(_ context.Context, c *commission.Commission) error {
+	r.byID[c.ID] = c
+	return nil
+}
+func (r *storingManualCommissionRepo) ListByDealID(_ context.Context, _, _ string) ([]*commission.Commission, error) {
+	return nil, nil
+}
+func (r *storingManualCommissionRepo) ListByBrokerID(_ context.Context, _, _ string, _, _ int64) ([]*commission.Commission, int64, error) {
+	return nil, 0, nil
+}
+func (r *storingManualCommissionRepo) Delete(_ context.Context, id, _ string) error {
+	delete(r.byID, id)
+	return nil
 }
 
 func TestTransactionCreate_AllowsContractlessManualEntry(t *testing.T) {
@@ -279,6 +342,12 @@ func TestTransactionBatchCreate_RetryReturnsCanonicalDeterministicRows(t *testin
 	if first[0].Transaction.ID == first[1].Transaction.ID {
 		t.Fatal("posting IDs must be unique per line")
 	}
+	if first[0].Transaction.OperationID == "" || first[0].Transaction.OperationID != first[1].Transaction.OperationID {
+		t.Fatalf("all lines must share one operation ID: %#v", first)
+	}
+	if first[0].Transaction.PostingID != first[0].Transaction.ID || first[1].Transaction.PostingID != first[1].Transaction.ID {
+		t.Fatalf("posting_id must expose each persisted line ID: %#v", first)
+	}
 	if first[0].Transaction.SourceEventID == first[1].Transaction.SourceEventID {
 		t.Fatal("source IDs must be unique per line")
 	}
@@ -287,12 +356,24 @@ func TestTransactionBatchCreate_RetryReturnsCanonicalDeterministicRows(t *testin
 	}
 	legacyBatchEventID := events.DeriveNotificationID("operation-1", "batch", "tenant-1")
 	legacySourceID := events.DeriveNotificationID(legacyBatchEventID, "batch_line", "0")
+	if first[0].Transaction.OperationID != legacyBatchEventID {
+		t.Fatalf("operation derivation changed across releases: got %s want %s", first[0].Transaction.OperationID, legacyBatchEventID)
+	}
 	if first[0].Transaction.SourceEventID != legacySourceID {
 		t.Fatalf("source derivation changed across releases: got %s want %s", first[0].Transaction.SourceEventID, legacySourceID)
 	}
 
-	canonical := repo.byID[first[0].Transaction.ID]
-	canonical.Description = "canonical persisted value"
+	// A row written by the previous batch format has the same deterministic
+	// ID/source but lacks the newly explicit grouping fields. Its identical
+	// retry remains safe and must not become a false idempotency conflict.
+	for _, output := range first {
+		output.Transaction.OperationID = ""
+		output.Transaction.PostingID = ""
+		output.Transaction.BatchFingerprint = ""
+		output.Transaction.BatchLineCount = 0
+		output.Transaction.CommissionCount = 0
+	}
+
 	second, err := svc.BatchCreate(context.Background(), "tenant-1", "operation-1", items)
 	if err != nil {
 		t.Fatalf("retry batch: %v", err)
@@ -308,8 +389,222 @@ func TestTransactionBatchCreate_RetryReturnsCanonicalDeterministicRows(t *testin
 			t.Errorf("line %d source ID changed on retry", i)
 		}
 	}
-	if second[0].Transaction != canonical || second[0].Transaction.Description != "canonical persisted value" {
+	if second[0].Transaction != repo.byID[first[0].Transaction.ID] {
 		t.Fatalf("retry must return canonical persisted entity, got %#v", second[0].Transaction)
+	}
+
+	changed := append([]BatchCreateInput(nil), items...)
+	changed[0].Description = "same key, different economic command"
+	if _, err := svc.BatchCreate(context.Background(), "tenant-1", "operation-1", changed); !errors.Is(err, transaction.ErrBatchIdempotencyConflict) {
+		t.Fatalf("same key with changed payload must conflict, got %v", err)
+	}
+}
+
+func TestTransactionBatchCreate_FingerprintRejectsChangedCardinalityBeforeWrite(t *testing.T) {
+	repo := newStoringTxRepo()
+	svc := NewTransactionService(repo)
+	items := []BatchCreateInput{
+		{Type: string(transaction.TypeReceita), Description: "Receita", Value: 100, DateStr: "2026-08-10"},
+		{Type: string(transaction.TypeDespesa), Description: "Despesa", Value: 25, DateStr: "2026-08-10"},
+	}
+
+	if _, err := svc.BatchCreate(context.Background(), "tenant-1", "cardinality-key", items); err != nil {
+		t.Fatalf("first batch: %v", err)
+	}
+	if repo.batchCalls != 1 || len(repo.byID) != 2 {
+		t.Fatalf("unexpected first write: calls=%d rows=%d", repo.batchCalls, len(repo.byID))
+	}
+
+	if _, err := svc.BatchCreate(context.Background(), "tenant-1", "cardinality-key", items[:1]); !errors.Is(err, transaction.ErrBatchIdempotencyConflict) {
+		t.Fatalf("truncated retry must conflict, got %v", err)
+	}
+	extended := append(append([]BatchCreateInput(nil), items...), BatchCreateInput{
+		Type: string(transaction.TypeRepasse), Description: "Extra", Value: 10, DateStr: "2026-08-10",
+	})
+	if _, err := svc.BatchCreate(context.Background(), "tenant-1", "cardinality-key", extended); !errors.Is(err, transaction.ErrBatchIdempotencyConflict) {
+		t.Fatalf("extended retry must conflict, got %v", err)
+	}
+	if repo.batchCalls != 1 || len(repo.byID) != 2 {
+		t.Fatalf("conflicting retries must not write: calls=%d rows=%d", repo.batchCalls, len(repo.byID))
+	}
+}
+
+func TestTransactionBatchCreate_RejectsFractionalCentsBeforeWrite(t *testing.T) {
+	repo := newStoringTxRepo()
+	svc := NewTransactionService(repo)
+	_, err := svc.BatchCreate(context.Background(), "tenant-1", "fractional-cent", []BatchCreateInput{{
+		Type: string(transaction.TypeReceita), Description: "Valor inválido", Value: 10.005, DateStr: "2026-08-10",
+	}})
+	if !errors.Is(err, transaction.ErrBatchValidation) {
+		t.Fatalf("fractional-cent transaction must fail validation, got %v", err)
+	}
+	if repo.batchCalls != 0 || len(repo.byID) != 0 {
+		t.Fatalf("fractional-cent batch wrote data: calls=%d rows=%d", repo.batchCalls, len(repo.byID))
+	}
+}
+
+func TestTransactionBatchCreatePosting_BindsTransactionsAndCommissionsToOneCommand(t *testing.T) {
+	txRepo := newStoringTxRepo()
+	commissionRepo := newStoringManualCommissionRepo()
+	svc := NewTransactionService(txRepo).
+		WithManualCommissionService(NewCommissionService(commissionRepo))
+	// The in-memory repositories ignore SQL, while the carried marker exercises
+	// the service's surrounding-transaction path without opening a database.
+	ctx := database.WithTx(context.Background(), &sqlx.Tx{})
+	items := []BatchCreateInput{
+		{ContractID: "contract-1", Type: string(transaction.TypeReceita), Description: "Receita", Value: 100, DateStr: "2026-08-10"},
+		{ContractID: "contract-1", Type: string(transaction.TypeComissao), Description: "Comissão", Value: 10, DateStr: "2026-08-10", BrokerID: "broker-1", Role: "fechamento"},
+	}
+	commissions := []ManualCommissionInput{{
+		DealID: " deal-1 ", ContractID: " contract-1 ", BrokerID: " broker-1 ", Role: " FECHAMENTO ", Percentage: 100, Amount: 10,
+	}}
+
+	first, err := svc.BatchCreatePosting(ctx, " tenant-1 ", " posting-key ", items, commissions)
+	if err != nil {
+		t.Fatalf("first combined posting: %v", err)
+	}
+	if len(first) != 2 || len(txRepo.byID) != 2 || len(commissionRepo.byID) != 1 {
+		t.Fatalf("combined posting was not complete: outputs=%d tx=%d commissions=%d", len(first), len(txRepo.byID), len(commissionRepo.byID))
+	}
+	if first[0].Transaction.BatchFingerprint == "" || first[0].Transaction.BatchLineCount != 2 || first[0].Transaction.CommissionCount != 1 {
+		t.Fatalf("command manifest not persisted: %#v", first[0].Transaction)
+	}
+	for _, c := range commissionRepo.byID {
+		if c.DealID != "deal-1" || c.ContractID != "contract-1" || c.BrokerID != "broker-1" || c.Role != "fechamento" {
+			t.Fatalf("commission identifiers were not normalized: %#v", c)
+		}
+	}
+
+	if _, err := svc.BatchCreatePosting(ctx, "tenant-1", "posting-key", items, commissions); err != nil {
+		t.Fatalf("identical combined retry: %v", err)
+	}
+	if txRepo.batchCalls != 1 || len(txRepo.byID) != 2 || len(commissionRepo.byID) != 1 {
+		t.Fatalf("identical retry duplicated writes: calls=%d tx=%d commissions=%d", txRepo.batchCalls, len(txRepo.byID), len(commissionRepo.byID))
+	}
+
+	changed := append([]ManualCommissionInput(nil), commissions...)
+	changed[0].Amount = 9
+	changedItems := append([]BatchCreateInput(nil), items...)
+	changedItems[1].Value = 9
+	if _, err := svc.BatchCreatePosting(ctx, "tenant-1", "posting-key", changedItems, changed); !errors.Is(err, transaction.ErrBatchIdempotencyConflict) {
+		t.Fatalf("changed commission under the same key must conflict, got %v", err)
+	}
+	if _, err := svc.BatchCreatePosting(ctx, "tenant-1", "posting-key", items, nil); !errors.Is(err, transaction.ErrBatchValidation) {
+		t.Fatalf("omitting the aggregate for a commission ledger line must fail validation, got %v", err)
+	}
+	if txRepo.batchCalls != 1 || len(txRepo.byID) != 2 || len(commissionRepo.byID) != 1 {
+		t.Fatalf("conflicts must not write: calls=%d tx=%d commissions=%d", txRepo.batchCalls, len(txRepo.byID), len(commissionRepo.byID))
+	}
+}
+
+func TestTransactionBatchCreatePosting_RequiresBijectiveCommissionMirrors(t *testing.T) {
+	txRepo := newStoringTxRepo()
+	commissionRepo := newStoringManualCommissionRepo()
+	svc := NewTransactionService(txRepo).
+		WithManualCommissionService(NewCommissionService(commissionRepo))
+	ctx := database.WithTx(context.Background(), &sqlx.Tx{})
+	base := BatchCreateInput{
+		ContractID: "contract-1", Type: string(transaction.TypeComissao), Description: "Comissão", Value: 10, DateStr: "2026-08-10", BrokerID: "broker-1", Role: "fechamento",
+	}
+	matching := ManualCommissionInput{
+		DealID: "deal-1", ContractID: "contract-1", BrokerID: "broker-1", Role: "fechamento", Percentage: 10, Amount: 10,
+	}
+
+	tests := []struct {
+		name        string
+		items       []BatchCreateInput
+		commissions []ManualCommissionInput
+	}{
+		{name: "commission aggregate without ledger mirror", items: []BatchCreateInput{{ContractID: "contract-1", Type: string(transaction.TypeRepasse), Description: "Repasse", Value: 10, DateStr: "2026-08-10", BrokerID: "broker-1", Role: "fechamento"}}, commissions: []ManualCommissionInput{matching}},
+		{name: "different amount", items: []BatchCreateInput{base}, commissions: []ManualCommissionInput{{DealID: "deal-1", ContractID: "contract-1", BrokerID: "broker-1", Role: "fechamento", Amount: 9}}},
+		{name: "different broker", items: []BatchCreateInput{base}, commissions: []ManualCommissionInput{{DealID: "deal-1", ContractID: "contract-1", BrokerID: "broker-2", Role: "fechamento", Amount: 10}}},
+		{name: "different role", items: []BatchCreateInput{base}, commissions: []ManualCommissionInput{{DealID: "deal-1", ContractID: "contract-1", BrokerID: "broker-1", Role: "captador", Amount: 10}}},
+		{name: "missing role", items: []BatchCreateInput{{ContractID: "contract-1", Type: string(transaction.TypeComissao), Description: "Comissão", Value: 10, DateStr: "2026-08-10", BrokerID: "broker-1"}}, commissions: []ManualCommissionInput{{DealID: "deal-1", ContractID: "contract-1", BrokerID: "broker-1", Amount: 10}}},
+		{name: "invalid role", items: []BatchCreateInput{{ContractID: "contract-1", Type: string(transaction.TypeComissao), Description: "Comissão", Value: 10, DateStr: "2026-08-10", BrokerID: "broker-1", Role: "qualquer"}}, commissions: []ManualCommissionInput{{DealID: "deal-1", ContractID: "contract-1", BrokerID: "broker-1", Role: "qualquer", Amount: 10}}},
+		{name: "commission ledger line without aggregate", items: []BatchCreateInput{base}, commissions: nil},
+		{name: "duplicate aggregate", items: []BatchCreateInput{base}, commissions: []ManualCommissionInput{matching, matching}},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := svc.BatchCreatePosting(ctx, "tenant-1", "mirror:"+tc.name, tc.items, tc.commissions)
+			if !errors.Is(err, transaction.ErrBatchValidation) {
+				t.Fatalf("expected mirror validation error, got %v", err)
+			}
+		})
+	}
+	if txRepo.batchCalls != 0 || len(txRepo.byID) != 0 || len(commissionRepo.byID) != 0 {
+		t.Fatalf("mismatched mirrors wrote data: calls=%d tx=%d commissions=%d", txRepo.batchCalls, len(txRepo.byID), len(commissionRepo.byID))
+	}
+}
+
+func TestTransactionBatchCreatePosting_ReceiptDistributionMustCloseAtOneHundredPercent(t *testing.T) {
+	txRepo := newStoringTxRepo()
+	commissionRepo := newStoringManualCommissionRepo()
+	svc := NewTransactionService(txRepo).
+		WithManualCommissionService(NewCommissionService(commissionRepo))
+	ctx := database.WithTx(context.Background(), &sqlx.Tx{})
+	items := []BatchCreateInput{
+		{ContractID: "contract-1", Type: string(transaction.TypeReceita), Description: "Receita", Value: 100, DateStr: "2026-08-10"},
+		{ContractID: "contract-1", Type: string(transaction.TypeComissao), Description: "Comissão", Value: 10, DateStr: "2026-08-10", BrokerID: "broker-1", Role: "fechamento"},
+	}
+	commissionInput := ManualCommissionInput{DealID: "deal-1", ContractID: "contract-1", BrokerID: "broker-1", Role: "fechamento", Percentage: 99.98, Amount: 10}
+	if _, err := svc.BatchCreatePosting(ctx, "tenant-1", "distribution-incomplete", items, []ManualCommissionInput{commissionInput}); !errors.Is(err, transaction.ErrBatchValidation) {
+		t.Fatalf("incomplete receipt distribution must fail, got %v", err)
+	}
+	commissionInput.Percentage = 100
+	if _, err := svc.BatchCreatePosting(ctx, "tenant-1", "distribution-complete", items, []ManualCommissionInput{commissionInput}); err != nil {
+		t.Fatalf("complete receipt distribution: %v", err)
+	}
+}
+
+func TestTransactionBatchCreatePosting_RejectsNonFiniteAmountsBeforeWrite(t *testing.T) {
+	txRepo := newStoringTxRepo()
+	commissionRepo := newStoringManualCommissionRepo()
+	svc := NewTransactionService(txRepo).
+		WithManualCommissionService(NewCommissionService(commissionRepo))
+	ctx := database.WithTx(context.Background(), &sqlx.Tx{})
+
+	_, err := svc.BatchCreatePosting(ctx, "tenant-1", "non-finite", []BatchCreateInput{{
+		Type: string(transaction.TypeReceita), Description: "Inválida", Value: math.NaN(), DateStr: "2026-08-10",
+	}}, []ManualCommissionInput{{DealID: "deal-1", BrokerID: "broker-1", Amount: 1}})
+	if !errors.Is(err, transaction.ErrBatchValidation) {
+		t.Fatalf("non-finite transaction must be rejected, got %v", err)
+	}
+	if txRepo.batchCalls != 0 || len(txRepo.byID) != 0 || len(commissionRepo.byID) != 0 {
+		t.Fatalf("invalid command wrote data: calls=%d tx=%d commissions=%d", txRepo.batchCalls, len(txRepo.byID), len(commissionRepo.byID))
+	}
+}
+
+func TestTransactionBatchCreatePosting_RejectsFractionalCentsBeforeWrite(t *testing.T) {
+	txRepo := newStoringTxRepo()
+	commissionRepo := newStoringManualCommissionRepo()
+	svc := NewTransactionService(txRepo).
+		WithManualCommissionService(NewCommissionService(commissionRepo))
+	ctx := database.WithTx(context.Background(), &sqlx.Tx{})
+
+	tests := []struct {
+		name             string
+		transactionValue float64
+		commissionAmount float64
+	}{
+		{name: "transaction", transactionValue: 10.005, commissionAmount: 10.00},
+		{name: "commission", transactionValue: 10.00, commissionAmount: 10.005},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := svc.BatchCreatePosting(ctx, "tenant-1", "fractional-cent:"+tc.name, []BatchCreateInput{{
+				ContractID: "contract-1", Type: string(transaction.TypeComissao), Description: "Comissão", Value: tc.transactionValue, DateStr: "2026-08-10", BrokerID: "broker-1", Role: "fechamento",
+			}}, []ManualCommissionInput{{
+				DealID: "deal-1", ContractID: "contract-1", BrokerID: "broker-1", Role: "fechamento", Percentage: 10, Amount: tc.commissionAmount,
+			}})
+			if !errors.Is(err, transaction.ErrBatchValidation) {
+				t.Fatalf("fractional cent must fail validation, got %v", err)
+			}
+		})
+	}
+	if txRepo.batchCalls != 0 || len(txRepo.byID) != 0 || len(commissionRepo.byID) != 0 {
+		t.Fatalf("fractional-cent command wrote data: calls=%d tx=%d commissions=%d", txRepo.batchCalls, len(txRepo.byID), len(commissionRepo.byID))
 	}
 }
 

@@ -210,7 +210,7 @@ func TestContractTerminationDoesNotCancelReversedCharge(t *testing.T) {
 		mockChargeRepo: &mockChargeRepo{charges: []*charge.Charge{c}, total: 1},
 	}
 
-	if err := cancelFutureCharges(context.Background(), repo, "t-1", "contract-1"); err != nil {
+	if err := cancelFutureCharges(context.Background(), repo, "t-1", "contract-1", time.Now()); err != nil {
 		t.Fatalf("cancelFutureCharges() error = %v", err)
 	}
 	if repo.updateCalls != 0 || c.Status != charge.StatusReversed {

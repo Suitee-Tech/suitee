@@ -1,13 +1,14 @@
 # TODO — consistência financeira ponta a ponta
 
-Última atualização: 2026-08-07
+Última atualização: 2026-08-13
 
-> **Status:** reaberto — correção sistêmica em andamento.
+> **Status:** contenção P0 implementada e validada; gate full-stack permanece aberto.
 >
-> A auditoria de 2026-08-06 mostrou que os itens históricos abaixo corrigiram
-> partes do fluxo, mas não garantiram as invariantes ponta a ponta. O estado
-> anterior "concluído" não deve mais ser usado como evidência de consistência
-> entre configuração, prévia, assinatura, obrigação, ledger, payout e inbox.
+> FIN-E2E-16 a FIN-E2E-24 agora possuem testes de regressão e provas em
+> PostgreSQL real. Isso remove o bloqueio P0 de pagamentos, caixa, tenant,
+> lote manual, cobrança e relatórios, mas não encerra os itens P1 do plano
+> financeiro nem substitui o cenário full-stack com RabbitMQ e todos os
+> serviços. O relatório/reconciliador pode voltar a ser usado como gate dry-run.
 
 Este checklist acompanha a correção dos fluxos de captação, intermediação,
 administração de locação, parcerias, royalties, descontos e liquidações.
@@ -85,15 +86,15 @@ gate final.
 
 | ID | Prioridade | Entrega | Estado | Aceite principal |
 |---|---|---|---|---|
-| FIN-E2E-16 | P0 | Corrigir criação inicial de `RentalChargeConfig` | A fazer | `ErrNoRows` vira `(nil,nil)`; unique tenant/contrato; assinatura cria exatamente uma config em Postgres real |
-| FIN-E2E-17 | P0 | Unificar aplicação de pagamentos | A fazer | `/pay`, reconciliação manual, invoice e futuro webhook usam o mesmo serviço transacional e idempotente |
-| FIN-E2E-18 | P0 | Tornar recebimentos parciais cumulativos e append-only | A fazer | cada payment é preservado; soma alocada fecha saldo/status sem overwrite |
-| FIN-E2E-19 | P0 | Derivar repasse somente do caixa recebido | A fazer | charge pró-rata/parcial e transfer compartilham a policy; gross do repasse nunca supera o recebido |
-| FIN-E2E-20 | P0 | Fechar atomicidade do split cross-company | A fazer | falha de royalty não deixa owner share gravado nem libera 100% aos corretores |
-| FIN-E2E-21 | P0 | Isolar `Transaction` por tenant | A fazer | get/update/reverse/delete recebem tenant no repo e passam teste cross-tenant com DB real |
-| FIN-E2E-22 | P0 | Corrigir lote manual de receita e repasses | A fazer | `operation_id` comum, `posting_id` único por linha, batch atômico e todas as promises aguardadas |
-| FIN-E2E-23 | P0 | Reparar lifecycle de cobrança/collection | A fazer | primeiro caso nasce em `ErrNoRows`; baixa resolve dívida; rescisão preserva vencido/parcial |
-| FIN-E2E-24 | P0 | Congelar e corrigir relatórios/reconciliador | A fazer | status, parciais, sinais, estornos e summary corretos; erro SQL marca execução incompleta |
+| FIN-E2E-16 | P0 | Corrigir criação inicial de `RentalChargeConfig` | Implementado e validado em PG | `ErrNoRows` vira `(nil,nil)`; unique tenant/contrato; oito criações concorrentes observam uma linha canônica |
+| FIN-E2E-17 | P0 | Unificar aplicação de pagamentos | Implementado e validado em PG | `/pay`, reconciliação manual e invoice usam `ChargeService.MarkPaidIdempotent`; charge, invoice e outbox compartilham a transação |
+| FIN-E2E-18 | P0 | Tornar recebimentos parciais cumulativos e append-only | Implementado e testado | cada payment é preservado; retry não duplica; soma alocada fecha saldo/status sem overwrite |
+| FIN-E2E-19 | P0 | Derivar repasse somente do caixa recebido | Implementado e testado | transfer não nasce antes da quitação e seu gross vem do caixa pago da charge de origem |
+| FIN-E2E-20 | P0 | Fechar atomicidade do split cross-company | Implementado e testado | split conserva 100%; falha em qualquer perna aborta a transação privilegiada antes do commit |
+| FIN-E2E-21 | P0 | Isolar `Transaction` por tenant | Implementado e validado em PG | get/update/reverse/delete filtram tenant; teste real prova invisibilidade e ausência de mutação cross-tenant |
+| FIN-E2E-22 | P0 | Corrigir lote manual de receita e comissões | Implementado e validado em PG | uma chave identifica o comando completo; postings e commissions são atômicos, correlacionados, quantizados e idempotentes |
+| FIN-E2E-23 | P0 | Reparar lifecycle de cobrança/collection | Implementado e testado | primeiro caso nasce em `ErrNoRows`; baixa resolve dívida; rescisão preserva vencido/parcial e só cancela futuro PENDING |
+| FIN-E2E-24 | P0 | Congelar e corrigir relatórios/reconciliador | Implementado e validado em PG | status legado/canônico, parciais, sinais, estornos e summary corretos; qualquer erro SQL falha fechado |
 | FIN-E2E-25 | P1 | Canonizar status e migrar legado | A fazer | um enum persistido em backend/frontend/SQL; `PAID` e legado reconciliados por migration |
 | FIN-E2E-26 | P1 | Persistir plano financeiro imutável em centavos | A fazer | preview e execução usam o mesmo snapshot, inclusive cross-company, royalty, retenção e residual |
 | FIN-E2E-27 | P1 | Definir uma única autoridade de emissão RENT | A fazer | nenhuma charge pré-assinatura; geração/repair/reajuste são atômicos e retomáveis por competência |

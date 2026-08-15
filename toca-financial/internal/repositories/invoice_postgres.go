@@ -51,9 +51,28 @@ func (r *invoicePostgresRepository) Create(ctx context.Context, i *invoice.Invoi
 }
 
 func (r *invoicePostgresRepository) GetByID(ctx context.Context, tenantID, id string) (*invoice.Invoice, error) {
+	return r.getByID(ctx, tenantID, id, false)
+}
+
+// GetByIDForUpdate serializes competing invoice payment commands. It must be
+// called inside the transaction owned by InvoiceService; after the first
+// command commits PAID, the waiter observes that terminal projection and does
+// not allocate the same invoice a second time under a different request key.
+func (r *invoicePostgresRepository) GetByIDForUpdate(ctx context.Context, tenantID, id string) (*invoice.Invoice, error) {
+	return r.getByID(ctx, tenantID, id, true)
+}
+
+func (r *invoicePostgresRepository) getByID(ctx context.Context, tenantID, id string, forUpdate bool) (*invoice.Invoice, error) {
 	var metadata []byte
-	err := r.db.QueryRow(ctx, "SELECT metadata FROM financial.invoices WHERE tenant_id = $1 AND id = $2 AND deleted_at IS NULL", tenantID, id).Scan(&metadata)
+	query := "SELECT metadata FROM financial.invoices WHERE tenant_id = $1 AND id = $2 AND deleted_at IS NULL"
+	if forUpdate {
+		query += " FOR UPDATE"
+	}
+	err := r.db.QueryRow(ctx, query, tenantID, id).Scan(&metadata)
 	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, fmt.Errorf("%w: id=%s", invoice.ErrInvoiceNotFound, id)
+		}
 		return nil, fmt.Errorf("invoice not found: %w", err)
 	}
 	var i invoice.Invoice
@@ -79,6 +98,27 @@ func (r *invoicePostgresRepository) GetBySourceEventID(ctx context.Context, tena
 		return nil, fmt.Errorf("decode invoice: %w", err)
 	}
 	return &i, nil
+}
+
+// SumOpenAmountCentsByChargeID is evaluated while InvoiceService holds the
+// corresponding Charge row FOR UPDATE. That row lock is the serialization
+// point for invoice issuance and charge payments, so a concurrent command
+// observes the invoice inserted by the command that acquired the lock first.
+func (r *invoicePostgresRepository) SumOpenAmountCentsByChargeID(ctx context.Context, tenantID, chargeID, excludedInvoiceID string) (int64, error) {
+	var reservedCents int64
+	err := r.db.QueryRow(ctx, `
+		SELECT COALESCE(SUM(ROUND((metadata->>'amount')::numeric * 100)), 0)::bigint
+		FROM financial.invoices
+		WHERE tenant_id = $1
+		  AND deleted_at IS NULL
+		  AND (metadata->>'charge_id') = $2
+		  AND COALESCE(metadata->>'status', '') NOT IN ('PAID', 'CANCELLED')
+		  AND ($3 = '' OR id::text <> $3)
+	`, tenantID, chargeID, excludedInvoiceID).Scan(&reservedCents)
+	if err != nil {
+		return 0, fmt.Errorf("sum open invoice reservations for charge %s: %w", chargeID, err)
+	}
+	return reservedCents, nil
 }
 
 func (r *invoicePostgresRepository) GetByReferenceID(ctx context.Context, tenantID, referenceID string) ([]*invoice.Invoice, error) {
