@@ -41,7 +41,10 @@ const (
 // tolerance). Mode SINGLE means InstallmentCount=1 and only one of the
 // legs is actually populated; INSTALLMENTS is the general N-parcela case.
 //
-// RecurrenceIntervalDays defaults to 30 — monthly — but is configurable.
+// RecurrenceIntervalDays is retained for API/JSON compatibility. The
+// installment cadence is a calendar month (same day-of-month, clamped for
+// short months) — see SaleBillingPlanService.buildCharges. The field is
+// no longer used to advance due dates.
 type SaleBillingPlan struct {
 	ID                     string    `json:"id"`
 	TenantID               string    `json:"tenant_id"`
