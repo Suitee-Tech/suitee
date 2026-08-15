@@ -5,7 +5,17 @@ export interface Transaction {
   description: string;
   value: number;
   date: string;
-  status: "Pendente" | "Pago" | "Em Atraso";
+  status:
+    | "PENDING"
+    | "PAID"
+    | "OVERDUE"
+    | "REVERSED"
+    | "CANCELLED"
+    | "Pendente"
+    | "Pago"
+    | "Em Atraso"
+    | "Estornado"
+    | "Cancelado";
   dueDate?: string;
   paymentDate?: string | null;
   paymentMethod?: string | null;
