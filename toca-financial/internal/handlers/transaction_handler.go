@@ -93,7 +93,7 @@ func (h *TransactionHandler) Create(c *gin.Context) {
 
 	t := transaction.New(req.ContractID, req.Type, req.Description, req.Value, req.Date, tenantID)
 	if req.Status != "" {
-		t.Status = req.Status
+		t.Status = transaction.CanonicalStatus(req.Status)
 	}
 	// Valida campos obrigatórios e enums contra o domínio.
 	if err := t.Validate(); err != nil {
@@ -228,7 +228,7 @@ func (h *TransactionHandler) Update(c *gin.Context) {
 		existing.Date = *req.Date
 	}
 	if req.Status != "" {
-		existing.Status = req.Status
+		existing.Status = transaction.CanonicalStatus(req.Status)
 	}
 	existing.DueDate = req.DueDate
 	existing.PaymentDate = req.PaymentDate

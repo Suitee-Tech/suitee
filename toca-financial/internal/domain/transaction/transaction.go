@@ -58,21 +58,16 @@ var ValidTypes = map[Type]bool{
 	TypeEstorno:  true,
 }
 
-// ValidStatuses maps all known transaction statuses for validation.
-// Includes both canonical English values and legacy Portuguese values
-// sent by the frontend (NovaTransacaoModal still sends e.g. "Pendente").
+// ValidStatuses maps the canonical persisted lifecycle statuses. Legacy
+// Portuguese strings sent by older API consumers are normalized to these
+// values at the handler boundary via CanonicalStatus before validation, so
+// they are intentionally not accepted as valid persisted values anymore.
 var ValidStatuses = map[Status]bool{
 	StatusPending:   true,
 	StatusPaid:      true,
 	StatusOverdue:   true,
 	StatusReversed:  true,
 	StatusCancelled: true,
-	// Legacy Portuguese frontend values.
-	StatusPendente:  true,
-	StatusPago:      true,
-	StatusEmAtraso:  true,
-	StatusEstornado: true,
-	StatusCancelado: true,
 }
 
 // IsValidType checks whether a type string is a known Type.

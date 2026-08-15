@@ -1,15 +1,20 @@
 import api from './api';
 
 export type TransactionType = 'receita' | 'despesa' | 'repasse' | 'comissao';
+// Canonical lifecycle enum (backend source of truth) plus the legacy Portuguese
+// strings still produced by some read paths. New writes always use the
+// canonical values; the legacy members remain for backward-compatible reads.
 export type TransactionStatus =
+  | 'PENDING'
+  | 'PAID'
+  | 'OVERDUE'
+  | 'REVERSED'
+  | 'CANCELLED'
   | 'Pendente'
   | 'Pago'
   | 'Em Atraso'
   | 'Estornado'
-  | 'PENDING'
-  | 'PAID'
-  | 'OVERDUE'
-  | 'REVERSED';
+  | 'Cancelado';
 export type PayerKind = 'tenant' | 'owner' | 'broker' | 'partner' | 'external';
 
 export interface TransactionDTO {
