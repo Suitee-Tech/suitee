@@ -141,20 +141,96 @@ func TestRentalChargeConfigUnmarshalPrefersSnakeCaseOverLegacyKeys(t *testing.T)
 	}
 }
 
-func TestCalculateProRataAmount(t *testing.T) {
-	start := time.Date(2026, 4, 10, 0, 0, 0, 0, time.UTC)
+func TestCalculateProRataAmount_ActualActual(t *testing.T) {
+	t.Parallel()
 	monthly := int64(100000)
-	got := CalculateProRataAmount(start, monthly)
-	want := int64(70000)
-	if got != want {
-		t.Fatalf("expected %d, got %d", want, got)
+	cases := []struct {
+		name  string
+		start time.Time
+		want  int64
+	}{
+		{"30-day month mid-start", time.Date(2026, 4, 10, 0, 0, 0, 0, time.UTC), 70000},
+		{"28-day month day one", time.Date(2026, 2, 1, 0, 0, 0, 0, time.UTC), 100000},
+		{"28-day month mid-start", time.Date(2026, 2, 15, 0, 0, 0, 0, time.UTC), 50000},
+		{"29-day leap month mid-start", time.Date(2028, 2, 15, 0, 0, 0, 0, time.UTC), 51724},
+		{"31-day month day one", time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC), 100000},
+	}
+	for _, tc := range cases {
+		tc := tc
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got := CalculateProRataAmount(tc.start, monthly, ProRataPolicyActualActual)
+			if got != tc.want {
+				t.Fatalf("CalculateProRataAmount(%s) = %d, want %d", tc.start.Format("2006-01-02"), got, tc.want)
+			}
+		})
+	}
+}
+
+func TestCalculateProRataAmount_Legacy30_360(t *testing.T) {
+	t.Parallel()
+	monthly := int64(100000)
+	cases := []struct {
+		name  string
+		start time.Time
+		want  int64
+	}{
+		{"30-day month mid-start", time.Date(2026, 4, 10, 0, 0, 0, 0, time.UTC), 70000},
+		{"28-day month day one overcharges", time.Date(2026, 2, 1, 0, 0, 0, 0, time.UTC), 93333},
+		{"31-day month day one overcharges", time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC), 103333},
+	}
+	for _, tc := range cases {
+		tc := tc
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got := CalculateProRataAmount(tc.start, monthly, ProRataPolicyLegacy30_360)
+			if got != tc.want {
+				t.Fatalf("CalculateProRataAmount(%s) = %d, want %d", tc.start.Format("2006-01-02"), got, tc.want)
+			}
+		})
+	}
+}
+
+func TestCalculateProRataAmount_EmptyPolicyResolvesToLegacy(t *testing.T) {
+	t.Parallel()
+	start := time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC)
+	if got := CalculateProRataAmount(start, 100000, ""); got != 103333 {
+		t.Fatalf("empty policy = %d, want legacy 103333", got)
+	}
+}
+
+func TestCalculateLastMonthAmount(t *testing.T) {
+	t.Parallel()
+	monthly := int64(100000)
+	cases := []struct {
+		name    string
+		end     time.Time
+		policy  ProRataPolicy
+		want    int64
+	}{
+		{"31-day month partial end", time.Date(2026, 5, 10, 0, 0, 0, 0, time.UTC), ProRataPolicyActualActual, 32258},
+		{"28-day month partial end", time.Date(2026, 2, 15, 0, 0, 0, 0, time.UTC), ProRataPolicyActualActual, 53571},
+		{"28-day month last day is full", time.Date(2026, 2, 28, 0, 0, 0, 0, time.UTC), ProRataPolicyActualActual, 100000},
+		{"29-day leap month last day is full", time.Date(2028, 2, 29, 0, 0, 0, 0, time.UTC), ProRataPolicyActualActual, 100000},
+		{"legacy partial end uses 30 denominator", time.Date(2026, 2, 15, 0, 0, 0, 0, time.UTC), ProRataPolicyLegacy30_360, 50000},
+	}
+	for _, tc := range cases {
+		tc := tc
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got := CalculateLastMonthAmount(tc.end, monthly, tc.policy)
+			if got != tc.want {
+				t.Fatalf("CalculateLastMonthAmount(%s) = %d, want %d", tc.end.Format("2006-01-02"), got, tc.want)
+			}
+		})
 	}
 }
 
 func TestCalculateFirstChargeAmount_SameMonth(t *testing.T) {
 	start := time.Date(2026, 4, 10, 0, 0, 0, 0, time.UTC)
+	end := time.Date(2026, 6, 10, 0, 0, 0, 0, time.UTC)
 	monthly := int64(100000)
-	got, err := CalculateFirstChargeAmount(start, monthly, SameMonthProRata)
+	got, err := CalculateFirstChargeAmount(start, end, monthly, SameMonthProRata, ProRataPolicyActualActual)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -166,14 +242,57 @@ func TestCalculateFirstChargeAmount_SameMonth(t *testing.T) {
 
 func TestCalculateFirstChargeAmount_Accumulated(t *testing.T) {
 	start := time.Date(2026, 4, 10, 0, 0, 0, 0, time.UTC)
+	end := time.Date(2026, 6, 10, 0, 0, 0, 0, time.UTC)
 	monthly := int64(100000)
-	got, err := CalculateFirstChargeAmount(start, monthly, NextMonthAccumulated)
+	got, err := CalculateFirstChargeAmount(start, end, monthly, NextMonthAccumulated, ProRataPolicyActualActual)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 	want := int64(170000)
 	if got != want {
 		t.Fatalf("expected %d, got %d", want, got)
+	}
+}
+
+func TestCalculateFirstChargeAmount_AccumulatedLastMonthIsProrated(t *testing.T) {
+	start := time.Date(2026, 4, 10, 0, 0, 0, 0, time.UTC)
+	end := time.Date(2026, 5, 10, 0, 0, 0, 0, time.UTC)
+	monthly := int64(100000)
+	got, err := CalculateFirstChargeAmount(start, end, monthly, NextMonthAccumulated, ProRataPolicyActualActual)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	// April pro-rata (21/30 = 70000) + May pro-rata (10/31 = 32258).
+	want := int64(102258)
+	if got != want {
+		t.Fatalf("expected %d, got %d", want, got)
+	}
+}
+
+func TestCalculateProRataAmount_UsesLocalCalendarDay(t *testing.T) {
+	t.Parallel()
+	loc := time.FixedZone("UTC-3", -3*60*60)
+	// 2026-04-09 23:00 in UTC-3 is already 2026-04-10 02:00 UTC; the local
+	// calendar day must drive the proration, not the UTC instant.
+	start := time.Date(2026, 4, 9, 23, 0, 0, 0, loc)
+	monthly := int64(100000)
+	// Local day is April 9 → 22 days (9..30 inclusive) of 30.
+	want := int64(73333) // 100000 * 22 / 30
+	got := CalculateProRataAmount(start, monthly, ProRataPolicyActualActual)
+	if got != want {
+		t.Fatalf("local calendar day = %d, want %d", got, want)
+	}
+}
+
+func TestCalculateProRataAmount_FloorRounding(t *testing.T) {
+	t.Parallel()
+	// Feb 15 → 14 days in effect of 28. 100003 * 14 / 28 = 50001.5 → floor
+	// 50001, proving deterministic integer (floor) rounding instead of
+	// floating-point.
+	start := time.Date(2026, 2, 15, 0, 0, 0, 0, time.UTC)
+	got := CalculateProRataAmount(start, 100003, ProRataPolicyActualActual)
+	if got != 50001 {
+		t.Fatalf("floor rounding = %d, want 50001", got)
 	}
 }
 

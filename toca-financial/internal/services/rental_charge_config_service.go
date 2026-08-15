@@ -324,6 +324,7 @@ func (s *RentalChargeConfigService) BuildChargesPreview(
 		EndDate:         endDate,
 		FirstChargeDate: firstChargeDate,
 		FirstChargeType: firstChargeType,
+		ProRataPolicy:   rental_charge_config.DefaultProRataPolicy,
 		DefaultDueDay:   defaultDueDay,
 		MonthlyAmount:   monthlyCents,
 		BundledItems:    bundledItems,
@@ -409,7 +410,7 @@ func (s *RentalChargeConfigService) createAndGenerate(
 
 func (s *RentalChargeConfigService) buildCharges(cfg *rental_charge_config.RentalChargeConfig) ([]*charge.Charge, error) {
 	firstMonthly := cfg.TotalMonthlyCentsFor(cfg.StartDate)
-	firstAmount, err := rental_charge_config.CalculateFirstChargeAmount(cfg.StartDate, firstMonthly, cfg.FirstChargeType)
+	firstAmount, err := rental_charge_config.CalculateFirstChargeAmount(cfg.StartDate, cfg.EndDate, firstMonthly, cfg.FirstChargeType, cfg.ProRataPolicy)
 	if err != nil {
 		return nil, err
 	}
@@ -436,8 +437,12 @@ func (s *RentalChargeConfigService) buildCharges(cfg *rental_charge_config.Renta
 	for m := nextMonth; !m.After(lastMonth); m = m.AddDate(0, 1, 0) {
 		due := setDayOfMonth(m.Year(), m.Month(), cfg.DefaultDueDay, cfg.StartDate.Location())
 		totalMonthly := cfg.TotalMonthlyCentsFor(due)
-		monthlyLineItems := buildBundledLineItems(cfg, totalMonthly, totalMonthly)
-		ch, err := charge.NewWithLineItems(cfg.ContractID, cfg.TenantPartyID, cfg.OwnerID, cfg.PropertyID, cfg.TenantID, charge.TypeRent, desc, monthKey(m), centsToFloat(totalMonthly), due, monthlyLineItems)
+		chargeAmount := totalMonthly
+		if sameMonth(m, cfg.EndDate) {
+			chargeAmount = rental_charge_config.CalculateLastMonthAmount(cfg.EndDate, totalMonthly, cfg.ProRataPolicy)
+		}
+		monthlyLineItems := buildBundledLineItems(cfg, chargeAmount, totalMonthly)
+		ch, err := charge.NewWithLineItems(cfg.ContractID, cfg.TenantPartyID, cfg.OwnerID, cfg.PropertyID, cfg.TenantID, charge.TypeRent, desc, monthKey(m), centsToFloat(chargeAmount), due, monthlyLineItems)
 		if err != nil {
 			return nil, err
 		}
@@ -661,6 +666,12 @@ func sameDay(a, b time.Time) bool {
 	ay, am, ad := a.Date()
 	by, bm, bd := b.Date()
 	return ay == by && am == bm && ad == bd
+}
+
+func sameMonth(a, b time.Time) bool {
+	ay, am, _ := a.Date()
+	by, bm, _ := b.Date()
+	return ay == by && am == bm
 }
 
 func setDayOfMonth(year int, month time.Month, day int, loc *time.Location) time.Time {

@@ -18,6 +18,25 @@ const (
 	NextMonthAccumulated FirstChargeType = "next_month_accumulated"
 )
 
+// ProRataPolicy selects the convention used to prorate a partial month.
+type ProRataPolicy string
+
+const (
+	// ProRataPolicyLegacy30_360 is the historical rule (v1): the monthly
+	// amount is divided by a fixed 30-day denominator regardless of the real
+	// month length. Rows persisted before the policy was versioned resolve to
+	// this convention so they stay byte-for-byte reproducible.
+	ProRataPolicyLegacy30_360 ProRataPolicy = "legacy_30_360"
+	// ProRataPolicyActualActual is the current rule (v2): the numerator is the
+	// number of days in effect and the denominator is the real number of days
+	// in the month (28/29/30/31), so a partial month never exceeds the full
+	// monthly amount.
+	ProRataPolicyActualActual ProRataPolicy = "actual_actual"
+)
+
+// DefaultProRataPolicy is what New() assigns to freshly created configs.
+const DefaultProRataPolicy = ProRataPolicyActualActual
+
 // BundledItem is a fixed extra cost folded into the monthly rent charge
 // (condomínio, IPTU, taxa de administração or any tenant-defined custom
 // item). The total billed each month is MonthlyAmount + Σ enabled bundled
@@ -55,8 +74,13 @@ type RentalChargeConfig struct {
 	EndDate         time.Time       `json:"end_date"`
 	FirstChargeDate time.Time       `json:"first_charge_date"`
 	FirstChargeType FirstChargeType `json:"first_charge_type"`
-	DefaultDueDay   int             `json:"default_due_day"`
-	MonthlyAmount   int64           `json:"monthly_amount"`
+	// ProRataPolicy selects the proration convention for the first and last
+	// partial months. Empty (legacy persisted rows) resolves to the legacy
+	// 30/360 rule; New() writes the current default so fresh configs use
+	// actual/actual.
+	ProRataPolicy ProRataPolicy `json:"pro_rata_policy,omitempty"`
+	DefaultDueDay int           `json:"default_due_day"`
+	MonthlyAmount int64         `json:"monthly_amount"`
 	// BaseMonthlyAmount is the value before the first scheduled readjustment.
 	// Legacy rows leave it zero and fall back to MonthlyAmount.
 	BaseMonthlyAmount int64            `json:"base_monthly_amount,omitempty"`
@@ -108,6 +132,7 @@ func (c *RentalChargeConfig) UnmarshalJSON(data []byte) error {
 		{snakeKey: "end_date", legacyKey: "EndDate", target: &decoded.EndDate},
 		{snakeKey: "first_charge_date", legacyKey: "FirstChargeDate", target: &decoded.FirstChargeDate},
 		{snakeKey: "first_charge_type", legacyKey: "FirstChargeType", target: &decoded.FirstChargeType},
+		{snakeKey: "pro_rata_policy", legacyKey: "ProRataPolicy", target: &decoded.ProRataPolicy},
 		{snakeKey: "default_due_day", legacyKey: "DefaultDueDay", target: &decoded.DefaultDueDay},
 		{snakeKey: "monthly_amount", legacyKey: "MonthlyAmount", target: &decoded.MonthlyAmount},
 		{snakeKey: "base_monthly_amount", legacyKey: "BaseMonthlyAmount", target: &decoded.BaseMonthlyAmount},
@@ -299,6 +324,7 @@ func New(tenantID, propertyID, contractID, tenantPartyID, ownerID string, startD
 		EndDate:         endDate,
 		FirstChargeDate: firstChargeDate,
 		FirstChargeType: firstChargeType,
+		ProRataPolicy:   DefaultProRataPolicy,
 		DefaultDueDay:   defaultDueDay,
 		MonthlyAmount:   monthlyAmount,
 		FirstChargePaid: false,
@@ -334,7 +360,7 @@ func (c *RentalChargeConfig) GetTermInMonths() int {
 	return months
 }
 
-func CalculateFirstChargeAmount(startDate time.Time, monthlyAmount int64, chargeType FirstChargeType) (int64, error) {
+func CalculateFirstChargeAmount(startDate, endDate time.Time, monthlyAmount int64, chargeType FirstChargeType, policy ProRataPolicy) (int64, error) {
 	if monthlyAmount <= 0 {
 		return 0, errors.New("monthly_amount must be greater than zero")
 	}
@@ -342,21 +368,87 @@ func CalculateFirstChargeAmount(startDate time.Time, monthlyAmount int64, charge
 		return 0, err
 	}
 
+	first := CalculateProRataAmount(startDate, monthlyAmount, policy)
 	if chargeType == SameMonthProRata {
-		return CalculateProRataAmount(startDate, monthlyAmount), nil
+		return first, nil
 	}
 
-	proRata := CalculateProRataAmount(startDate, monthlyAmount)
-	return proRata + monthlyAmount, nil
+	// NextMonthAccumulated: prorated start month plus the following month.
+	// When the contract ends inside that following month, only the occupied
+	// days are charged so the last month is prorated like the first.
+	next := monthlyAmount
+	if !endDate.IsZero() {
+		nextStart := startOfMonth(startDate).AddDate(0, 1, 0)
+		nextEnd := endOfMonth(nextStart)
+		if !endDate.After(nextEnd) {
+			next = CalculateLastMonthAmount(endDate, monthlyAmount, policy)
+		}
+	}
+	return first + next, nil
 }
 
-func CalculateProRataAmount(startDate time.Time, monthlyAmount int64) int64 {
-	lastDay := endOfMonth(startDate)
-	daysInProRata := lastDay.Day() - startDate.Day() + 1
-	if daysInProRata < 0 {
+// CalculateProRataAmount computes the prorated cents for a contract that
+// starts on startDate and runs through the end of that calendar month
+// (inclusive). The proration rule is selected by policy.
+func CalculateProRataAmount(startDate time.Time, monthlyAmount int64, policy ProRataPolicy) int64 {
+	if monthlyAmount <= 0 {
 		return 0
 	}
-	return (monthlyAmount * int64(daysInProRata)) / 30
+	days := endOfMonth(startDate).Day() - startDate.Day() + 1
+	if days < 0 {
+		return 0
+	}
+	return proRataCents(days, daysInMonth(startDate), monthlyAmount, policy)
+}
+
+// CalculateLastMonthAmount computes the amount due for the final calendar
+// month when the contract ends on endDate (inclusive). A full month is
+// charged only when endDate falls on the month's last day; otherwise the
+// occupied days are prorated with the same policy as the first month.
+func CalculateLastMonthAmount(endDate time.Time, monthlyAmount int64, policy ProRataPolicy) int64 {
+	if monthlyAmount <= 0 {
+		return 0
+	}
+	days := endDate.Day()
+	if days <= 0 {
+		return 0
+	}
+	if days >= daysInMonth(endDate) {
+		return monthlyAmount
+	}
+	return proRataCents(days, daysInMonth(endDate), monthlyAmount, policy)
+}
+
+// proRataCents scales monthlyAmount by days/denominator using integer floor
+// division so the result is a deterministic cent amount. The legacy 30/360
+// convention fixes the denominator at 30; actual/actual uses the real number
+// of days in the month.
+func proRataCents(days, daysInMonth int, monthlyAmount int64, policy ProRataPolicy) int64 {
+	denominator := int64(daysInMonth)
+	if resolveProRataPolicy(policy) == ProRataPolicyLegacy30_360 {
+		denominator = 30
+	}
+	if denominator <= 0 || days <= 0 {
+		return 0
+	}
+	return (monthlyAmount * int64(days)) / denominator
+}
+
+// resolveProRataPolicy returns the effective policy, treating the empty value
+// (legacy persisted rows) as the legacy 30/360 convention.
+func resolveProRataPolicy(p ProRataPolicy) ProRataPolicy {
+	if p == "" {
+		return ProRataPolicyLegacy30_360
+	}
+	return p
+}
+
+func daysInMonth(d time.Time) int {
+	return endOfMonth(d).Day()
+}
+
+func startOfMonth(d time.Time) time.Time {
+	return time.Date(d.Year(), d.Month(), 1, 0, 0, 0, 0, d.Location())
 }
 
 func endOfMonth(d time.Time) time.Time {

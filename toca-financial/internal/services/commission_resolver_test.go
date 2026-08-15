@@ -24,8 +24,8 @@ func TestResolveCommissionPlanSeparatesAgencyRetentionFromPayables(t *testing.T)
 	if len(plan.Shares) != 2 {
 		t.Fatalf("payable shares = %d, want 2", len(plan.Shares))
 	}
-	if plan.RetainedPercentage != 20 || plan.RetainedAmount != 1_200 {
-		t.Fatalf("retention = %.2f%% / %.2f, want 20%% / 1200", plan.RetainedPercentage, plan.RetainedAmount)
+	if plan.RetainedPercentage != 20 || plan.RetainedAmountCents != 120_000 {
+		t.Fatalf("retention = %.2f%% / %d, want 20%% / 120000", plan.RetainedPercentage, plan.RetainedAmountCents)
 	}
 }
 
@@ -82,10 +82,10 @@ func TestResolveCommissionPlanUsesRulesAndRequiresClosedDistribution(t *testing.
 	if err != nil {
 		t.Fatalf("ResolveCommissionPlan() error = %v", err)
 	}
-	if len(plan.Shares) != 1 || plan.Shares[0].Amount != 60 {
-		t.Fatalf("broker share = %+v, want one share of 60", plan.Shares)
+	if len(plan.Shares) != 1 || plan.Shares[0].AmountCents != 6000 {
+		t.Fatalf("broker share = %+v, want one share of 6000 cents", plan.Shares)
 	}
-	if plan.RetainedAmount != 90 {
-		t.Fatalf("retained amount = %.2f, want 90", plan.RetainedAmount)
+	if plan.RetainedAmountCents != 9000 {
+		t.Fatalf("retained amount = %d, want 9000", plan.RetainedAmountCents)
 	}
 }

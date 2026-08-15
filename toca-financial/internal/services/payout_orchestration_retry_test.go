@@ -115,9 +115,9 @@ func TestPayoutOrchestrationContractSignedRetryLinksPersistedOrder(t *testing.T)
 		},
 		CommissionPlan: &service.ResolvedCommissionPlan{
 			CommissionPct: 7.5,
-			TotalAmount:   150,
+			TotalAmountCents:   15000,
 			Shares: []service.ResolvedCommissionShare{{
-				BrokerID: brokerID, Role: "captador", Percentage: 40, Amount: 60,
+				BrokerID: brokerID, Role: "captador", Percentage: 40, AmountCents: 6000,
 			}},
 		},
 	}
@@ -174,9 +174,9 @@ func TestPayoutOrchestrationContractSignedRetryKeepsIdentityWhenPlanChanges(t *t
 		// valor mudaram, mas a origem econômica e o beneficiário são os mesmos.
 		CommissionPlan: &service.ResolvedCommissionPlan{
 			CommissionPct: 7.5,
-			TotalAmount:   150,
+			TotalAmountCents:   15000,
 			Shares: []service.ResolvedCommissionShare{{
-				BrokerID: brokerID, Role: "captador", Percentage: 35, Amount: 52.5,
+				BrokerID: brokerID, Role: "captador", Percentage: 35, AmountCents: 5250,
 			}},
 		},
 	}
@@ -218,9 +218,9 @@ func TestPayoutOrchestrationDoesNotCreateOrphanBrokerPayout(t *testing.T) {
 					TenantID: "tenant-orphan", ContractID: "contract-orphan", DealID: "deal-orphan", Type: "SALE", Value: 1000,
 				},
 				CommissionPlan: &service.ResolvedCommissionPlan{
-					CommissionPct: 10, TotalAmount: 100,
+					CommissionPct: 10, TotalAmountCents: 10000,
 					Shares: []service.ResolvedCommissionShare{{
-						BrokerID: "broker-orphan", Role: "captador", Percentage: 100, Amount: 100,
+						BrokerID: "broker-orphan", Role: "captador", Percentage: 100, AmountCents: 10000,
 					}},
 				},
 			}

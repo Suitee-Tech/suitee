@@ -131,8 +131,8 @@ func TestCrossCompanyHandler_FranchiseSplitsAndRoyalty(t *testing.T) {
 	assert.InDelta(t, 7.0, in.Payload.CommissionPct, 0.001)
 	assert.Equal(t, "pf-1", in.CrossCompany.PartnershipID)
 	assert.Equal(t, "tenant-owner", in.CrossCompany.RecipientTenant)
-	assert.InDelta(t, 60.0, in.CrossCompany.Amount, 0.001)
-	assert.InDelta(t, 30.0, in.CrossCompany.Percentage, 0.001)
+	assert.Equal(t, int64(6000), in.CrossCompany.OwnerAmountCents)
+	assert.InDelta(t, 30.0, in.CrossCompany.OwnerPercentage, 0.001)
 }
 
 func TestCrossCompanyHandler_SplitConservesOwnerAndBrokerCommission(t *testing.T) {

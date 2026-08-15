@@ -95,10 +95,10 @@ gate final.
 | FIN-E2E-22 | P0 | Corrigir lote manual de receita e comissões | Implementado e validado em PG | uma chave identifica o comando completo; postings e commissions são atômicos, correlacionados, quantizados e idempotentes |
 | FIN-E2E-23 | P0 | Reparar lifecycle de cobrança/collection | Implementado e testado | primeiro caso nasce em `ErrNoRows`; baixa resolve dívida; rescisão preserva vencido/parcial e só cancela futuro PENDING |
 | FIN-E2E-24 | P0 | Congelar e corrigir relatórios/reconciliador | Implementado e validado em PG | status legado/canônico, parciais, sinais, estornos e summary corretos; qualquer erro SQL falha fechado |
-| FIN-E2E-25 | P1 | Canonizar status e migrar legado | A fazer | um enum persistido em backend/frontend/SQL; `PAID` e legado reconciliados por migration |
-| FIN-E2E-26 | P1 | Persistir plano financeiro imutável em centavos | A fazer | preview e execução usam o mesmo snapshot, inclusive cross-company, royalty, retenção e residual |
+| FIN-E2E-25 | P1 | Canonizar status e migrar legado | Implementado e testado | um enum persistido em backend/frontend/SQL; `PAID` e legado reconciliados por migration |
+| FIN-E2E-26 | P1 | Persistir plano financeiro imutável em centavos | Implementado e testado | preview e execução usam o mesmo snapshot, inclusive cross-company, royalty, retenção e residual |
 | FIN-E2E-27 | P1 | Definir uma única autoridade de emissão RENT | A fazer | nenhuma charge pré-assinatura; geração/repair/reajuste são atômicos e retomáveis por competência |
-| FIN-E2E-28 | P1 | Versionar a policy de pró-rata e encargos | A fazer | regra 30/360 ou actual/actual, primeiro/último mês, bundled, timezone e rounding cobertos em 28/29/30/31 dias |
+| FIN-E2E-28 | P1 | Versionar a policy de pró-rata e encargos | Implementado e testado | regra 30/360 ou actual/actual, primeiro/último mês, bundled, timezone e rounding cobertos em 28/29/30/31 dias |
 | FIN-E2E-29 | P1 | Fechar plano e parcelamento de venda | A fazer | unique tenant/contrato, source determinístico, repair de pernas ausentes e recorrência mensal definida |
 | FIN-E2E-30 | P1 | Unificar lifecycle de royalty, payout e deduções | A fazer | aprovação/pagamento/cancelamento convergem; dedução não muda obrigação já congelada |
 | FIN-E2E-31 | P1 | Tornar cascades recuperáveis | A fazer | transaction real ou saga/outbox + repair job; nenhum `BestEffort` fica apenas em audit |
