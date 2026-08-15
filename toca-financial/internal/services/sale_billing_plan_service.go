@@ -48,7 +48,7 @@ func (s *SaleBillingPlanService) WithDraftRepo(r sale_billing_plan_draft.Reposit
 //
 // Charge calendar (cash legs only — dação/troca don't emit charges):
 //   - DownPayment > 0   → "Sinal / Entrada" charge on FirstDueDate.
-//   - Installments      → N "Parcela i/N" charges at +RecurrenceInterval days.
+//   - Installments      → N "Parcela i/N" charges at one calendar month each.
 //   - Saldo > 0         → single "Saldo" charge on SaldoDueDate.
 //
 // Composite is the optional bag with the non-cash legs (dação, troca)
@@ -331,23 +331,22 @@ func (s *SaleBillingPlanService) buildCharges(plan *sale_billing_plan.SaleBillin
 		appendCashCharge("downpayment", "Sinal / Entrada", plan.DownPaymentCents, plan.FirstDueDate)
 		dueForInstallment := plan.FirstDueDate
 		if plan.DownPaymentCents > 0 && plan.InstallmentAmountCents > 0 {
-			dueForInstallment = dueForInstallment.AddDate(0, 0, plan.RecurrenceIntervalDays)
+			dueForInstallment = addMonthsClamped(plan.FirstDueDate, 1)
 		}
 		appendCashCharge("installment.1", "Pagamento à vista", plan.InstallmentAmountCents, dueForInstallment)
 	} else {
-		due := plan.FirstDueDate
-		appendCashCharge("downpayment", "Sinal / Entrada", plan.DownPaymentCents, due)
+		appendCashCharge("downpayment", "Sinal / Entrada", plan.DownPaymentCents, plan.FirstDueDate)
+		firstInstallmentMonth := 0
 		if plan.HasDownPayment() {
-			due = due.AddDate(0, 0, plan.RecurrenceIntervalDays)
+			firstInstallmentMonth = 1
 		}
 		for i := 1; i <= plan.InstallmentCount; i++ {
 			appendCashCharge(
 				fmt.Sprintf("installment.%d", i),
 				fmt.Sprintf("Parcela %d/%d", i, plan.InstallmentCount),
 				plan.InstallmentAmountCents,
-				due,
+				addMonthsClamped(plan.FirstDueDate, firstInstallmentMonth+i-1),
 			)
-			due = due.AddDate(0, 0, plan.RecurrenceIntervalDays)
 		}
 	}
 
@@ -359,4 +358,13 @@ func (s *SaleBillingPlanService) buildCharges(plan *sale_billing_plan.SaleBillin
 		appendCashCharge("saldo", desc, plan.SaldoAmountCents, *plan.SaldoDueDate)
 	}
 	return out
+}
+
+// addMonthsClamped advances a due date by whole calendar months, preserving
+// the day-of-month and clamping to the last valid day of the target month
+// (Jan 31 → Feb 28/29 → Mar 31). This is the defined monthly cadence for
+// SALE installments: a fixed 30-day interval would drift across short
+// months and push later vencimentos off their contracted month.
+func addMonthsClamped(from time.Time, months int) time.Time {
+	return setDayOfMonth(from.Year(), from.Month()+time.Month(months), from.Day(), from.Location())
 }

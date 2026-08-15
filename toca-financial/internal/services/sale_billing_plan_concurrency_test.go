@@ -2,6 +2,7 @@ package services
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sync"
 	"testing"
@@ -118,6 +119,8 @@ func (r *canonicalSalePlanRepo) stats() (int, []string, *sale_billing_plan.SaleB
 type concurrentSaleChargeRepo struct {
 	mu       sync.Mutex
 	bySource map[string]*charge.Charge
+	failOn   string
+	failLeft int
 }
 
 func newConcurrentSaleChargeRepo() *concurrentSaleChargeRepo {
@@ -129,6 +132,10 @@ func newConcurrentSaleChargeRepo() *concurrentSaleChargeRepo {
 func (r *concurrentSaleChargeRepo) Create(_ context.Context, candidate *charge.Charge) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if r.failOn != "" && candidate.SourceEventID == r.failOn && r.failLeft > 0 {
+		r.failLeft--
+		return errors.New("injected sale charge create failure")
+	}
 	if _, exists := r.bySource[candidate.SourceEventID]; exists {
 		return charge.ErrChargeAlreadyExists
 	}

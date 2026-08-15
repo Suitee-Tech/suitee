@@ -99,7 +99,7 @@ gate final.
 | FIN-E2E-26 | P1 | Persistir plano financeiro imutável em centavos | Implementado e testado | preview e execução usam o mesmo snapshot, inclusive cross-company, royalty, retenção e residual |
 | FIN-E2E-27 | P1 | Definir uma única autoridade de emissão RENT | Implementado e testado | `POST /rental-charge-configs` só cria config; `generate-charges` é a única materialização; geração idempotente por `source_event_id` com repair de pernas ausentes |
 | FIN-E2E-28 | P1 | Versionar a policy de pró-rata e encargos | Implementado e testado | regra 30/360 ou actual/actual, primeiro/último mês, bundled, timezone e rounding cobertos em 28/29/30/31 dias |
-| FIN-E2E-29 | P1 | Fechar plano e parcelamento de venda | A fazer | unique tenant/contrato, source determinístico, repair de pernas ausentes e recorrência mensal definida |
+| FIN-E2E-29 | P1 | Fechar plano e parcelamento de venda | Implementado e testado | unique tenant/contrato e source determinístico no repo; retry recompõe pernas ausentes; recorrência mensal em meses de calendário (clamp de mês curto) |
 | FIN-E2E-30 | P1 | Unificar lifecycle de royalty, payout e deduções | A fazer | aprovação/pagamento/cancelamento convergem; dedução não muda obrigação já congelada |
 | FIN-E2E-31 | P1 | Tornar cascades recuperáveis | A fazer | transaction real ou saga/outbox + repair job; nenhum `BestEffort` fica apenas em audit |
 | FIN-E2E-32 | P1 | Corrigir contrato JSON RENT frontend/backend | A fazer | DTO snake_case explícito e contract test Go/TypeScript sem `undefined`/`NaN` |
