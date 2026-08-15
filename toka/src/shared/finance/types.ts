@@ -16,6 +16,7 @@ export enum InvoiceType {
 export interface Invoice {
   id: string;
   reference_id: string;
+  charge_id?: string;
   payer_id: string;
   amount: number;
   currency: string;

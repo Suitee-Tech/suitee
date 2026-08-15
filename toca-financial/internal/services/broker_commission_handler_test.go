@@ -48,8 +48,12 @@ func TestBrokerCommissionHandler_SALE_writesLedgerAndCommissionEntities(t *testi
 	assert.Len(t, txRepo.created, 2)
 	assert.Equal(t, "Comissão - captador (50.0%)", txRepo.created[0].Description)
 	assert.Equal(t, 100.0, txRepo.created[0].Value)
+	assert.Equal(t, "broker-1", txRepo.created[0].BrokerID)
+	assert.Equal(t, "captador", txRepo.created[0].Role)
 	assert.Equal(t, "Comissão - fechamento (50.0%)", txRepo.created[1].Description)
 	assert.Equal(t, 100.0, txRepo.created[1].Value)
+	assert.Equal(t, "broker-2", txRepo.created[1].BrokerID)
+	assert.Equal(t, "fechamento", txRepo.created[1].Role)
 
 	assert.Len(t, commRepo.created, 2)
 	assert.Equal(t, "broker-1", commRepo.created[0].BrokerID)

@@ -114,7 +114,20 @@ func (s *RentalChargeConfigService) CreateConfigOnly(
 		return nil, err
 	}
 	if err := s.repo.Create(ctx, cfg); err != nil {
-		return nil, err
+		if !errors.Is(err, rental_charge_config.ErrAlreadyExists) {
+			return nil, err
+		}
+		// Another delivery may win between the lookup above and the insert.
+		// The database unique index is the arbiter; return the canonical row
+		// instead of failing an otherwise idempotent contract.signed retry.
+		canonical, getErr := s.repo.GetByContractID(ctx, tenantID, contractID)
+		if getErr != nil {
+			return nil, getErr
+		}
+		if canonical == nil {
+			return nil, fmt.Errorf("rental charge config conflicted but canonical row was not found")
+		}
+		return canonical, nil
 	}
 	return cfg, nil
 }

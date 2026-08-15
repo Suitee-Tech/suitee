@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"errors"
 	"strconv"
 	"strings"
 	"time"
@@ -11,6 +12,7 @@ import (
 	"github.com/oginoino/toca/pkg/logger"
 	"github.com/oginoino/toca/pkg/response"
 	"github.com/oginoino/toca/pkg/validation"
+	"github.com/oginoino/toca/toca-financial/internal/domain/charge"
 	"github.com/oginoino/toca/toca-financial/internal/domain/invoice"
 	service "github.com/oginoino/toca/toca-financial/internal/services"
 )
@@ -35,6 +37,7 @@ func getInvoiceIdempotencyKey(c *gin.Context) string {
 
 type CreateInvoiceRequest struct {
 	ReferenceID string       `json:"reference_id" binding:"required"`
+	ChargeID    string       `json:"charge_id" binding:"required"`
 	PayerID     string       `json:"payer_id" binding:"required"`
 	Amount      float64      `json:"amount" binding:"required,gt=0"`
 	DueDate     time.Time    `json:"due_date" binding:"required"`
@@ -48,9 +51,12 @@ type CreateInvoiceRequest struct {
 // @Accept       json
 // @Produce      json
 // @Security     BearerAuth
+// @Param        Idempotency-Key header string true "Stable invoice command key"
 // @Param        request body CreateInvoiceRequest true "Invoice data"
 // @Success      201  {object}  response.Response{data=invoice.Invoice}
 // @Failure      400  {object}  response.Response
+// @Failure      404  {object}  response.Response
+// @Failure      409  {object}  response.Response
 // @Failure      403  {object}  response.Response
 // @Failure      500  {object}  response.Response
 // @Router       /invoices [post]
@@ -71,27 +77,31 @@ func (h *InvoiceHandler) Create(c *gin.Context) {
 	}
 
 	idempotencyKey := getInvoiceIdempotencyKey(c)
-	var sourceEventID string
-	if idempotencyKey != "" {
-		// FIN-COM-12: derivação determinística que inclui os campos
-		// do request para que re-submissões com o mesmo header mas
-		// valores diferentes sejam tratadas como operações distintas
-		// (não colapsam em falso-positivo de duplicata).
-		sourceEventID = events.DeriveNotificationID(
-			"invoice.create",
-			tenantID,
-			req.ReferenceID,
-			req.PayerID,
-			strconv.FormatFloat(req.Amount, 'f', 2, 64),
-			req.DueDate.UTC().Format(time.RFC3339),
-			string(req.Type),
-		)
+	if idempotencyKey == "" {
+		response.ValidationError(c, "Idempotency-Key header is required")
+		return
 	}
+	// The header is the stable command identity. Payload equality is checked by
+	// InvoiceService against the canonical row, so key reuse with changed data
+	// becomes HTTP 409 instead of silently creating another invoice.
+	sourceEventID := events.DeriveNotificationID(idempotencyKey, "invoice.create", tenantID)
 
-	inv, err := h.service.CreateWithSource(ctx, req.ReferenceID, req.PayerID, req.Amount, req.DueDate, req.Type, tenantID, sourceEventID)
+	inv, err := h.service.CreateWithSourceAndCharge(ctx, req.ReferenceID, req.PayerID, req.Amount, req.DueDate, req.Type, tenantID, sourceEventID, req.ChargeID)
 	if err != nil {
 		log.Error("failed to create invoice", "error", err)
-		response.InternalServerError(c, "failed to create invoice")
+		switch {
+		case errors.Is(err, charge.ErrNotFound):
+			response.NotFound(c, err.Error())
+		case errors.Is(err, service.ErrInvoiceIdempotencyConflict),
+			errors.Is(err, service.ErrInvoiceChargeContractMismatch),
+			errors.Is(err, service.ErrInvoiceChargePayerMismatch),
+			errors.Is(err, service.ErrInvoiceAmountExceedsChargeBalance):
+			response.Conflict(c, err.Error())
+		case errors.Is(err, service.ErrInvoicePaymentApplicationUnavailable):
+			response.InternalServerError(c, err.Error())
+		default:
+			response.InternalServerError(c, "failed to create invoice")
+		}
 		return
 	}
 
@@ -227,10 +237,8 @@ func (h *InvoiceHandler) GetByID(c *gin.Context) {
 	inv, err := h.service.GetByID(ctx, tenantID, id)
 	if err != nil {
 		log.Warn("failed to get invoice", "error", err)
-		if err.Error() == "invoice not found" {
+		if errors.Is(err, invoice.ErrInvoiceNotFound) {
 			response.NotFound(c, err.Error())
-		} else if err.Error() == "unauthorized access to invoice" {
-			response.Forbidden(c, err.Error())
 		} else {
 			response.InternalServerError(c, "failed to get invoice")
 		}
@@ -248,8 +256,11 @@ func (h *InvoiceHandler) GetByID(c *gin.Context) {
 // @Produce      json
 // @Security     BearerAuth
 // @Param        id path string true "Invoice ID"
+// @Param        Idempotency-Key header string true "Stable invoice payment key"
 // @Success      200  {object}  response.Response{data=invoice.Invoice}
 // @Failure      400  {object}  response.Response
+// @Failure      409  {object}  response.Response
+// @Failure      500  {object}  response.Response
 // @Failure      404  {object}  response.Response
 // @Failure      403  {object}  response.Response
 // @Router       /invoices/{id}/pay [post]
@@ -266,19 +277,28 @@ func (h *InvoiceHandler) Pay(c *gin.Context) {
 	}
 
 	idempotencyKey := getInvoiceIdempotencyKey(c)
-	var inv *invoice.Invoice
-	if idempotencyKey != "" {
-		inv, err = h.service.PayIdempotent(ctx, tenantID, id)
-	} else {
-		inv, err = h.service.Pay(ctx, tenantID, id)
+	if idempotencyKey == "" {
+		response.ValidationError(c, "Idempotency-Key header is required")
+		return
 	}
+	paymentID := events.DeriveNotificationID("invoice.payment", tenantID, id, idempotencyKey)
+	inv, err := h.service.PayIdempotent(ctx, tenantID, id, paymentID, "INVOICE", time.Now())
 	if err != nil {
 		log.Warn("failed to pay invoice", "error", err)
-		if err.Error() == "invoice not found" {
+		switch {
+		case errors.Is(err, invoice.ErrInvoiceNotFound), errors.Is(err, charge.ErrNotFound):
 			response.NotFound(c, err.Error())
-		} else if err.Error() == "invoice is already paid" || err.Error() == "cannot pay a cancelled invoice" {
-			response.ValidationError(c, err.Error())
-		} else {
+		case errors.Is(err, service.ErrInvoiceChargeLinkRequired),
+			errors.Is(err, service.ErrInvoiceChargeContractMismatch),
+			errors.Is(err, service.ErrInvoiceChargePayerMismatch),
+			errors.Is(err, service.ErrInvoiceAmountExceedsChargeBalance),
+			errors.Is(err, charge.ErrInvalidState),
+			errors.Is(err, charge.ErrConcurrentModification),
+			err.Error() == "cannot pay a cancelled invoice":
+			response.Conflict(c, err.Error())
+		case errors.Is(err, service.ErrInvoicePaymentApplicationUnavailable):
+			response.InternalServerError(c, err.Error())
+		default:
 			response.InternalServerError(c, "failed to process payment")
 		}
 		return

@@ -273,6 +273,7 @@ avan
 avance
 avatar
 aviso
+await
 aware
 away
 aws
@@ -285,6 +286,7 @@ backfills
 background
 backlog
 backoff
+backstops
 backup
 backups
 bad
@@ -435,6 +437,7 @@ cancelar
 canceled
 cancellation
 cancelled
+candidate
 cannot
 canonical
 canonicalizes
@@ -462,6 +465,7 @@ capturing
 card
 cards
 carousel
+carries
 cas
 cascade
 case
@@ -681,6 +685,7 @@ confirma
 confirmadas
 confirmados
 confirmation
+confirmed
 conflict
 conflicting
 conflicts
@@ -871,6 +876,7 @@ dedup
 dedupe
 dedupes
 deduplicates
+deduplication
 deep
 deepseek
 def
@@ -1070,6 +1076,7 @@ duplicadas
 duplicados
 duplicate
 duplicates
+durable
 duration
 during
 dynamic
@@ -1190,6 +1197,7 @@ etapa
 etapas
 evaluate
 evaluation
+even
 event
 evento
 eventos
@@ -1403,6 +1411,7 @@ forward
 fotos
 found
 fractional
+fragment
 frame
 franchise
 freeze
@@ -1542,6 +1551,7 @@ hold
 holder
 home
 honestos
+honor
 honors
 hook
 hookform
@@ -2002,6 +2012,7 @@ mimetypes
 min
 mine
 minimal
+minimum
 minio
 minus
 minutes
@@ -2065,12 +2076,14 @@ multipart
 multiple
 multiplos
 must
+mutable
 mutate
 mutation
 mutations
 mute
 muted
 mutex
+nack
 nada
 name
 names
@@ -2079,6 +2092,7 @@ nao
 narrativa
 native
 nativo
+natural
 nav
 navigation
 ncia
@@ -2088,6 +2102,7 @@ ncrono
 ncronos
 nculo
 ndice
+near
 necess
 need
 needs
@@ -2167,6 +2182,7 @@ obrigat
 observabilidade
 observe
 observer
+observes
 ocr
 off
 offer
@@ -2319,6 +2335,7 @@ partnership
 partnerships
 parts
 party
+pascal
 passo
 passos
 passthrough
@@ -2477,6 +2494,7 @@ pref
 preference
 preferences
 preferred
+prefers
 prefix
 prefixed
 preflight
@@ -2601,6 +2619,7 @@ publish
 published
 publisher
 publishes
+publishing
 pull
 pump
 puramente
@@ -2778,6 +2797,7 @@ release
 releaser
 releases
 relevantes
+reliability
 reliable
 reload
 rem
@@ -2914,6 +2934,7 @@ revision
 revocation
 revoke
 rewrite
+rewrites
 rfc
 ria
 rias
@@ -2974,6 +2995,7 @@ running
 runs
 runtime
 safe
+safety
 saga
 saldo
 sale
@@ -3371,6 +3393,7 @@ ties
 time
 timeline
 timeout
+timeouts
 timestamp
 tipo
 tipos

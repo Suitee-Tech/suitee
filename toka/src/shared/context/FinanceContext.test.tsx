@@ -1,12 +1,13 @@
 import { act, render, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ReactNode } from "react";
-import type { TransactionDTO } from "../services/transaction.service";
+import type { CreateTransactionBatchItem, TransactionDTO } from "../services/transaction.service";
 import type { OwnerTransfer } from "../services/transfer.service";
 import { FinanceProvider, useFinanceContext } from "./FinanceContext";
 
 const mocks = vi.hoisted(() => ({
   transactionGetAll: vi.fn(),
+  transactionCreateBatch: vi.fn(),
   transactionUpdate: vi.fn(),
   transactionDelete: vi.fn(),
   transferGetAll: vi.fn(),
@@ -44,6 +45,7 @@ vi.mock("../hooks/useDataChangeRefresh", () => ({
 vi.mock("../services/transaction.service", () => ({
   transactionService: {
     getAll: mocks.transactionGetAll,
+    createBatch: mocks.transactionCreateBatch,
     update: mocks.transactionUpdate,
     delete: mocks.transactionDelete,
   },
@@ -109,6 +111,7 @@ function CaptureFinanceContext({ children }: { children?: ReactNode }) {
 describe("FinanceContext.updateTransaction", () => {
   beforeEach(() => {
     mocks.transactionGetAll.mockReset();
+    mocks.transactionCreateBatch.mockReset();
     mocks.transactionUpdate.mockReset();
     mocks.transactionDelete.mockReset();
     mocks.transferGetAll.mockReset();
@@ -176,6 +179,134 @@ describe("FinanceContext.updateTransaction", () => {
       "Em Atraso",
       "Pago",
     ]);
+  });
+
+  it("aguarda o lote e publica operation_id/posting_id canônicos juntos", async () => {
+    let resolveBatch!: (value: unknown) => void;
+    mocks.transactionCreateBatch.mockImplementationOnce(
+      () => new Promise((resolve) => { resolveBatch = resolve; }),
+    );
+    const items: CreateTransactionBatchItem[] = [{
+      contract_id: "contract-1",
+      type: "receita",
+      description: "Receita em lote",
+      value: 300,
+      date: "2026-08-13",
+    }];
+
+    render(
+      <FinanceProvider>
+        <CaptureFinanceContext />
+      </FinanceProvider>,
+    );
+    await waitFor(() => expect(finance.transactions).toHaveLength(1));
+
+    let batchPromise!: Promise<unknown>;
+    act(() => {
+      batchPromise = finance.addTransactionBatch(items, "manual-posting:operation-1");
+    });
+    expect(finance.transactions).toHaveLength(1);
+
+    await act(async () => {
+      resolveBatch({
+        data: [{
+          index: 0,
+          transaction: transactionDto({
+            id: "posting-2",
+            description: "Receita em lote",
+            operation_id: "operation-1",
+            posting_id: "posting-2",
+            source_event_id: "source-line-1",
+          }),
+        }],
+      });
+      await batchPromise;
+    });
+
+    expect(mocks.transactionCreateBatch).toHaveBeenCalledWith(items, "manual-posting:operation-1", []);
+    expect(finance.transactions).toHaveLength(2);
+    expect(finance.transactions[0]).toMatchObject({
+      id: "posting-2",
+      operationID: "operation-1",
+      postingID: "posting-2",
+      sourceEventID: "source-line-1",
+    });
+  });
+
+  it("rejeita resposta parcial sem publicar sucesso local", async () => {
+    mocks.transactionCreateBatch.mockResolvedValueOnce({ data: [] });
+    const items: CreateTransactionBatchItem[] = [{
+      contract_id: "contract-1",
+      type: "receita",
+      description: "Receita em lote",
+      value: 300,
+      date: "2026-08-13",
+    }];
+
+    render(
+      <FinanceProvider>
+        <CaptureFinanceContext />
+      </FinanceProvider>,
+    );
+    await waitFor(() => expect(finance.transactions).toHaveLength(1));
+
+    await act(async () => {
+      await expect(finance.addTransactionBatch(items, "manual-posting:partial")).rejects.toThrow(
+        "incomplete transaction batch response",
+      );
+    });
+
+    expect(finance.transactions).toHaveLength(1);
+    expect(mocks.toastError).toHaveBeenCalledWith("Erro ao criar lançamentos.");
+  });
+
+  it("não deixa um refresh iniciado antes do lote apagar postings confirmados", async () => {
+    let resolveStaleFetch!: (value: unknown) => void;
+    mocks.transactionCreateBatch.mockResolvedValueOnce({
+      data: [{
+        index: 0,
+        transaction: transactionDto({
+          id: "posting-new",
+          operation_id: "operation-new",
+          posting_id: "posting-new",
+          source_event_id: "source-new",
+        }),
+      }],
+    });
+
+    render(
+      <FinanceProvider>
+        <CaptureFinanceContext />
+      </FinanceProvider>,
+    );
+    await waitFor(() => expect(finance.transactions).toHaveLength(1));
+    await waitFor(() => expect(finance.loading.transactions).toBe(false));
+
+    mocks.transactionGetAll.mockImplementationOnce(
+      () => new Promise((resolve) => { resolveStaleFetch = resolve; }),
+    );
+    let staleRefresh!: Promise<void>;
+    act(() => {
+      staleRefresh = finance.refetchTransactions();
+    });
+    await waitFor(() => expect(mocks.transactionGetAll).toHaveBeenCalledTimes(2));
+
+    await act(async () => {
+      await finance.addTransactionBatch([{
+        contract_id: "contract-1",
+        type: "receita",
+        description: "Nova receita",
+        value: 300,
+        date: "2026-08-13",
+      }], "manual-posting:stale-refresh");
+    });
+    expect(finance.transactions[0]?.id).toBe("posting-new");
+
+    await act(async () => {
+      resolveStaleFetch({ data: [transactionDto()] });
+      await staleRefresh;
+    });
+    expect(finance.transactions.map((transaction) => transaction.id)).toContain("posting-new");
   });
 
   it("recarrega o repasse quando uma API legada responde data nula ao aprovar", async () => {

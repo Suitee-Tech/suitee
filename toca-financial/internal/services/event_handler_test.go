@@ -852,7 +852,7 @@ func TestContractSignedEventHandler_Validation(t *testing.T) {
 	})
 }
 
-func TestInvoicePaidEventHandler_UsesInvoiceIDAsChargeIDFallback(t *testing.T) {
+func TestLegacyInvoicePaidEventHandlerUsesSyntheticInvoiceIDFallback(t *testing.T) {
 	commRepo := &mockCommissionRepo{}
 	commService := service.NewCommissionService(commRepo)
 
@@ -873,6 +873,43 @@ func TestInvoicePaidEventHandler_UsesInvoiceIDAsChargeIDFallback(t *testing.T) {
 	})
 	assert.NoError(t, err)
 	assert.Empty(t, commRepo.paidDealID, "pagamento da cobrança não pode liquidar comissão automaticamente")
+	assert.Equal(t, "tenant-1", chargeRepo.lastTenantID)
+	assert.Equal(t, "charge-123", chargeRepo.lastID)
+}
+
+func TestLegacyInvoicePaidEventHandlerIgnoresModernInvoiceContract(t *testing.T) {
+	chargeRepo := &recordingChargeRepo{err: errors.New("must not be called")}
+	payoutService := service.NewPayoutOrchestrationService(&noopPayoutOrderRepo{}, chargeRepo, nil)
+	h := service.NewLegacyInvoicePaidEventHandler(payoutService)
+
+	err := h(context.Background(), mockEvent{
+		name: "invoice.paid",
+		payload: contracts.InvoicePaidEventPayload{
+			SchemaVersion: 2,
+			InvoiceID:     "invoice-123",
+			ChargeID:      "charge-123",
+			TenantID:      "tenant-1",
+			Amount:        40,
+		},
+	})
+	assert.NoError(t, err)
+	assert.Empty(t, chargeRepo.lastID, "modern partial invoice event must not release charge payout")
+}
+
+func TestChargePaidEventHandlerPropagatesPayoutFailure(t *testing.T) {
+	wantErr := errors.New("charge repository unavailable")
+	chargeRepo := &recordingChargeRepo{err: wantErr}
+	payoutService := service.NewPayoutOrchestrationService(&noopPayoutOrderRepo{}, chargeRepo, nil)
+	h := service.NewChargePaidEventHandler(payoutService)
+
+	err := h(context.Background(), mockEvent{
+		name: "charge.paid",
+		payload: contracts.ChargePaidEventPayload{
+			TenantID: "tenant-1",
+			ChargeID: "charge-123",
+		},
+	})
+	assert.ErrorIs(t, err, wantErr)
 	assert.Equal(t, "tenant-1", chargeRepo.lastTenantID)
 	assert.Equal(t, "charge-123", chargeRepo.lastID)
 }

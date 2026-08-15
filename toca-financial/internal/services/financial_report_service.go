@@ -70,12 +70,36 @@ func sumStatusBuckets(b []report.StatusBucket) int64 {
 func sumOpenReceivableBuckets(b []report.StatusBucket) int64 {
 	var total int64
 	for _, x := range b {
-		switch strings.ToUpper(strings.TrimSpace(x.Status)) {
-		case "PENDING", "PENDENTE", "OVERDUE", "EM ATRASO", "PARTIALLY_PAID", "PARCIALMENTE PAGO":
+		switch canonicalReportStatus(x.Status) {
+		case "PENDING", "OVERDUE", "PARTIALLY_PAID":
 			total += x.TotalCents
 		}
 	}
 	return total
+}
+
+func canonicalReportStatus(status string) string {
+	normalized := strings.ToUpper(strings.TrimSpace(status))
+	switch normalized {
+	case "PAGO", "PAGA":
+		return "PAID"
+	case "PENDENTE":
+		return "PENDING"
+	case "EM ATRASO":
+		return "OVERDUE"
+	case "PARCIALMENTE PAGO", "PARCIALMENTE PAGA":
+		return "PARTIALLY_PAID"
+	case "ESTORNADO", "ESTORNADA":
+		return "REVERSED"
+	case "CANCELADO", "CANCELADA":
+		return "CANCELLED"
+	case "COMPLETED", "DONE", "CONCLUIDO", "CONCLUÍDO", "CONCLUIDA", "CONCLUÍDA":
+		return "COMPLETE"
+	case "PROCESSADO", "PROCESSADA":
+		return "PROCESSED"
+	default:
+		return normalized
+	}
 }
 
 // DRE compõe o demonstrativo de resultado: pagamentos realizados de charges

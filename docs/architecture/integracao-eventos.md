@@ -91,8 +91,25 @@ Eventos não listados aqui ainda existem **localmente** no módulo emissor (não
 ### `invoice.paid`
 - **Contrato**: `invoice_events.go`
 - **Publicador**: `toca-financial`.
+- **Semântica**: liquidação de uma `Invoice` real; carrega `invoice_id`,
+  `charge_id` e o valor daquela invoice, mesmo quando a alocação é parcial em
+  relação à cobrança canônica.
 - **Consumidores**:
   - **`toca-comm`** → notificação "Pagamento confirmado" para o cliente.
+- **Compatibilidade**: `schema_version=2` identifica o contrato atual. O
+  consumidor financeiro mantém temporariamente uma fila legada apenas para
+  mensagens sem versão antes emitidas pelo `ChargeService`; eventos v2 não
+  liberam payout de cobrança.
+
+### `charge.paid`
+- **Contrato**: `financial_events.go` → `ChargePaidEvent`.
+- **Publicador**: `toca-financial` (`ChargeService`), somente quando o saldo da
+  cobrança canônica chega a zero.
+- **Semântica**: quitação integral da `Charge`; não contém `invoice_id`, pois a
+  origem pode ser uma ou mais invoices, conciliação manual ou webhook PSP.
+- **Consumidores**:
+  - **`toca-financial`** → orquestra os efeitos idempotentes dependentes da
+    quitação integral.
 
 ### `checklist.solicited`
 - **Contrato**: ainda local.

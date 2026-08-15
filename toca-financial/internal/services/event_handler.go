@@ -2,6 +2,7 @@ package services
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"strings"
@@ -375,35 +376,86 @@ func NewDealEventHandler(commService *CommissionService) events.EventHandler {
 	}
 }
 
-// NewInvoicePaidEventHandler reacts to a charge.paid / invoice.paid event.
-// Commission settlement is intentionally NOT tied to a customer charge:
-// commissions are obligations created at contract.signed and are settled
-// only through their own payout/commission workflow.
-func NewInvoicePaidEventHandler(commService *CommissionService, payoutOrchestration *PayoutOrchestrationService) events.EventHandler {
+// NewChargePaidEventHandler reacts only to full settlement of the canonical
+// Charge. Invoice payments, including partial allocations, have their own
+// invoice.paid contract and must never release charge-level payout work.
+func NewChargePaidEventHandler(payoutOrchestration *PayoutOrchestrationService) events.EventHandler {
 	return func(ctx context.Context, event events.Event) error {
-		payloadMap, ok := event.Payload().(map[string]interface{})
-		if !ok {
-			return fmt.Errorf("invalid payload type: %T", event.Payload())
+		var tenantID, chargeID string
+		switch payload := event.Payload().(type) {
+		case contracts.ChargePaidEventPayload:
+			tenantID, chargeID = payload.TenantID, payload.ChargeID
+		case *contracts.ChargePaidEventPayload:
+			if payload == nil {
+				return errors.New("invalid nil charge.paid payload")
+			}
+			tenantID, chargeID = payload.TenantID, payload.ChargeID
+		case map[string]interface{}:
+			tenantID = getString(payload, "tenant_id")
+			chargeID = getString(payload, "charge_id")
+		default:
+			return fmt.Errorf("invalid charge.paid payload type: %T", event.Payload())
 		}
-
-		tenantID := getString(payloadMap, "tenant_id")
-		referenceID := getString(payloadMap, "reference_id")
-		chargeID := getString(payloadMap, "charge_id")
-		if chargeID == "" {
-			chargeID = getString(payloadMap, "invoice_id")
+		if tenantID == "" || chargeID == "" {
+			return errors.New("invalid charge.paid payload: tenant_id and charge_id are required")
 		}
-		if tenantID == "" {
+		if payoutOrchestration == nil {
 			return nil
 		}
-
-		_ = commService
-		_ = referenceID
-
-		if payoutOrchestration != nil && chargeID != "" {
-			if err := payoutOrchestration.OnChargePaid(ctx, tenantID, chargeID); err != nil {
-				log.Printf("[WARN] payout orchestration failed for charge %s: %v", chargeID, err)
-			}
+		if err := payoutOrchestration.OnChargePaid(ctx, tenantID, chargeID); err != nil {
+			return fmt.Errorf("orchestrate charge.paid for charge %s: %w", chargeID, err)
 		}
 		return nil
 	}
+}
+
+// NewLegacyInvoicePaidEventHandler is a rolling-deployment compatibility
+// adapter for schema_version=0 messages historically emitted by ChargeService.
+// Modern schema_version=2 invoice events are deliberately ignored here; their
+// corresponding full-settlement signal, when any, arrives as charge.paid.
+func NewLegacyInvoicePaidEventHandler(payoutOrchestration *PayoutOrchestrationService) events.EventHandler {
+	return func(ctx context.Context, event events.Event) error {
+		var tenantID, invoiceID, chargeID string
+		schemaVersion := 0
+		switch payload := event.Payload().(type) {
+		case contracts.InvoicePaidEventPayload:
+			tenantID, invoiceID, chargeID, schemaVersion = payload.TenantID, payload.InvoiceID, payload.ChargeID, payload.SchemaVersion
+		case *contracts.InvoicePaidEventPayload:
+			if payload == nil {
+				return errors.New("invalid nil invoice.paid payload")
+			}
+			tenantID, invoiceID, chargeID, schemaVersion = payload.TenantID, payload.InvoiceID, payload.ChargeID, payload.SchemaVersion
+		case map[string]interface{}:
+			tenantID = getString(payload, "tenant_id")
+			invoiceID = getString(payload, "invoice_id")
+			chargeID = getString(payload, "charge_id")
+			if rawVersion, ok := payload["schema_version"].(float64); ok {
+				schemaVersion = int(rawVersion)
+			}
+		default:
+			return fmt.Errorf("invalid invoice.paid payload type: %T", event.Payload())
+		}
+		if schemaVersion >= 2 {
+			return nil
+		}
+		if chargeID == "" {
+			chargeID = invoiceID
+		}
+		if tenantID == "" || chargeID == "" {
+			return errors.New("invalid legacy invoice.paid payload: tenant_id and charge identity are required")
+		}
+		if payoutOrchestration == nil {
+			return nil
+		}
+		if err := payoutOrchestration.OnChargePaid(ctx, tenantID, chargeID); err != nil {
+			return fmt.Errorf("orchestrate legacy invoice.paid for charge %s: %w", chargeID, err)
+		}
+		return nil
+	}
+}
+
+// NewInvoicePaidEventHandler is kept as a source-compatible alias for older
+// wiring. New code should name the legacy intent explicitly above.
+func NewInvoicePaidEventHandler(_ *CommissionService, payoutOrchestration *PayoutOrchestrationService) events.EventHandler {
+	return NewLegacyInvoicePaidEventHandler(payoutOrchestration)
 }

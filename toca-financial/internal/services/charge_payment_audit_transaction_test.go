@@ -10,6 +10,7 @@ import (
 	"github.com/oginoino/toca/pkg/audit"
 	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/pkg/events"
+	"github.com/oginoino/toca/pkg/events/contracts"
 	"github.com/oginoino/toca/toca-financial/internal/domain/charge"
 )
 
@@ -37,6 +38,7 @@ func (r *auditPaymentCollectionResolver) ResolveChargePayment(context.Context, s
 type auditPaymentBus struct {
 	outboxCalls  int
 	publishCalls int
+	outboxEvents []events.Event
 }
 
 func (b *auditPaymentBus) Publish(context.Context, events.Event) error {
@@ -53,11 +55,12 @@ func (b *auditPaymentBus) Subscribe(string, events.EventHandler) error { return 
 
 func (b *auditPaymentBus) SubscribeWithQueue(string, string, events.EventHandler) error { return nil }
 
-func (b *auditPaymentBus) EnqueueOutboxInTx(_ context.Context, tx *sqlx.Tx, _ events.Event) (string, error) {
+func (b *auditPaymentBus) EnqueueOutboxInTx(_ context.Context, tx *sqlx.Tx, event events.Event) (string, error) {
 	if tx == nil {
 		return "", errors.New("transaction is required")
 	}
 	b.outboxCalls++
+	b.outboxEvents = append(b.outboxEvents, event)
 	return "outbox-payment", nil
 }
 
@@ -82,7 +85,7 @@ func TestMarkPaidAuditRunsOnlyAfterCommitAndOnceAcrossRetry(t *testing.T) {
 	hook := &failOnceAuditTransferHook{}
 	resolver := &auditPaymentCollectionResolver{}
 	bus := &auditPaymentBus{}
-	svc := NewChargeService(repo, nil)
+	svc := NewChargeService(repo, nil).WithInvoiceReservations(&fixedOpenInvoiceReservations{})
 	// A non-nil DB activates the production atomicity guards. The injected
 	// runner snapshots the in-memory repository and restores it on error,
 	// mirroring the commit/rollback boundary of Postgres without a socket.
@@ -168,5 +171,15 @@ func TestMarkPaidAuditRunsOnlyAfterCommitAndOnceAcrossRetry(t *testing.T) {
 			"unexpected downstream calls across rollback/retry: hook=%d collection=%d outbox=%d publish=%d",
 			hook.calls, resolver.calls, bus.outboxCalls, bus.publishCalls,
 		)
+	}
+	if len(bus.outboxEvents) != 1 || bus.outboxEvents[0].Name() != "charge.paid" {
+		t.Fatalf("canonical settlement event = %+v, want one charge.paid", bus.outboxEvents)
+	}
+	payload, ok := bus.outboxEvents[0].Payload().(contracts.ChargePaidEventPayload)
+	if !ok {
+		t.Fatalf("charge.paid payload type = %T", bus.outboxEvents[0].Payload())
+	}
+	if payload.ChargeID != c.ID || payload.ContractID != c.ContractID || payload.TenantID != c.TenantID || payload.Amount != 100 {
+		t.Fatalf("unexpected charge.paid payload: %+v", payload)
 	}
 }

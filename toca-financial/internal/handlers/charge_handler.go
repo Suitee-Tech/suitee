@@ -530,7 +530,7 @@ func (h *ChargeHandler) Pay(c *gin.Context) {
 
 	// Unificado com ReconcileManual: ambos passam por MarkPaid
 	// que acumula pagamentos (FIN-E2E-18), dispara transfer hook,
-	// publica invoice.paid, sincroniza transactions e grava audit.
+	// publica charge.paid na quitação, sincroniza transactions e grava audit.
 	updated, err := h.service.MarkPaidIdempotent(ctx, tenantID, id, req.PaymentMethod, req.PaidAmount, paymentID, time.Now())
 	if err != nil {
 		log.Warn("failed to pay charge", "error", err)
