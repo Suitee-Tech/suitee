@@ -2,8 +2,10 @@ package services
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/oginoino/toca/toca-financial/internal/domain/collection"
 	"github.com/oginoino/toca/toca-financial/internal/insurer"
@@ -14,10 +16,26 @@ import (
 // Create sobrescrevem o estado. Os demais métodos são no-op — não são
 // exercitados por SetJudicialProcess.
 type fakeCollectionRepo struct {
-	stored *collection.Collection
+	stored               *collection.Collection
+	forceVersionConflict bool
+	versionedUpdates     int
+}
+
+func cloneCollectionForTest(c *collection.Collection) *collection.Collection {
+	if c == nil {
+		return nil
+	}
+	b, _ := json.Marshal(c)
+	var out collection.Collection
+	_ = json.Unmarshal(b, &out)
+	return &out
 }
 
 func (f *fakeCollectionRepo) Create(ctx context.Context, c *collection.Collection) error {
+	f.stored = c
+	return nil
+}
+func (f *fakeCollectionRepo) CreateIdempotent(ctx context.Context, c *collection.Collection) error {
 	f.stored = c
 	return nil
 }
@@ -25,11 +43,20 @@ func (f *fakeCollectionRepo) GetByID(ctx context.Context, tenantID, id string) (
 	if f.stored == nil || f.stored.ID != id {
 		return nil, nil
 	}
-	return f.stored, nil
+	return cloneCollectionForTest(f.stored), nil
 }
 func (f *fakeCollectionRepo) Update(ctx context.Context, c *collection.Collection) error {
 	f.stored = c
 	return nil
+}
+func (f *fakeCollectionRepo) UpdateIfVersion(_ context.Context, c *collection.Collection, expected time.Time) (bool, error) {
+	f.versionedUpdates++
+	if f.forceVersionConflict || f.stored == nil || !f.stored.UpdatedAt.Equal(expected) {
+		return false, nil
+	}
+	c.UpdatedAt = time.Now().Add(time.Microsecond)
+	f.stored = cloneCollectionForTest(c)
+	return true, nil
 }
 func (f *fakeCollectionRepo) List(ctx context.Context, tenantID, status string, limit, offset int64) ([]*collection.Collection, int64, error) {
 	return nil, 0, nil
@@ -90,6 +117,35 @@ func TestSetJudicialProcess_Success(t *testing.T) {
 	}
 	if !found {
 		t.Error("nenhuma Action judicial_process registrada no histórico")
+	}
+}
+
+func TestUpdateStatusRejectsResolvedReopen(t *testing.T) {
+	coll := newJudicialTestCollection()
+	coll.Status = collection.StatusResolved
+	repo := &fakeCollectionRepo{stored: coll}
+	svc := NewCollectionService(repo)
+
+	_, err := svc.UpdateStatus(context.Background(), coll.TenantID, coll.ID, collection.StatusActive, "operator")
+	if !errors.Is(err, collection.ErrInvalidStatusTransition) {
+		t.Fatalf("UpdateStatus() error = %v, want ErrInvalidStatusTransition", err)
+	}
+	if repo.versionedUpdates != 0 || repo.stored.Status != collection.StatusResolved {
+		t.Fatalf("resolved collection was written/reopened: calls=%d status=%s", repo.versionedUpdates, repo.stored.Status)
+	}
+}
+
+func TestUpdateStatusRejectsConcurrentWrite(t *testing.T) {
+	coll := newJudicialTestCollection()
+	repo := &fakeCollectionRepo{stored: coll, forceVersionConflict: true}
+	svc := NewCollectionService(repo)
+
+	_, err := svc.UpdateStatus(context.Background(), coll.TenantID, coll.ID, collection.StatusNegotiated, "operator")
+	if !errors.Is(err, collection.ErrConcurrentModification) {
+		t.Fatalf("UpdateStatus() error = %v, want ErrConcurrentModification", err)
+	}
+	if repo.stored.Status != collection.StatusActive {
+		t.Fatalf("concurrent failure mutated stored status: %s", repo.stored.Status)
 	}
 }
 
@@ -257,6 +313,26 @@ func TestUpdateGuaranteeStatus_TerminalSetsResolvedAt(t *testing.T) {
 	}
 	if out.Guarantee.ResolvedAt == nil {
 		t.Error("status terminal (PAID) deveria preencher ResolvedAt")
+	}
+}
+
+func TestUpdateGuaranteeStatus_DoesNotReopenTerminalActivation(t *testing.T) {
+	coll := newJudicialTestCollection()
+	repo := &fakeCollectionRepo{stored: coll}
+	svc := NewCollectionService(repo)
+	if _, err := svc.ActivateGuarantee(context.Background(), "tenant-1", coll.ID, collection.GuaranteeTypeCaucao, 3000, "", "u"); err != nil {
+		t.Fatalf("ActivateGuarantee: %v", err)
+	}
+	if _, err := svc.UpdateGuaranteeStatus(context.Background(), "tenant-1", coll.ID, collection.GuaranteeStatusPaid, "paid", "u"); err != nil {
+		t.Fatalf("terminal update: %v", err)
+	}
+
+	_, err := svc.UpdateGuaranteeStatus(context.Background(), "tenant-1", coll.ID, collection.GuaranteeStatusRequested, "retry", "u")
+	if !errors.Is(err, ErrInvalidGuarantee) {
+		t.Fatalf("terminal reopen error = %v, want ErrInvalidGuarantee", err)
+	}
+	if repo.stored.Guarantee.Status != collection.GuaranteeStatusPaid {
+		t.Fatalf("terminal guarantee reopened to %s", repo.stored.Guarantee.Status)
 	}
 }
 

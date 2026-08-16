@@ -69,7 +69,11 @@ func (h *RentalChargeConfigHandler) Create(c *gin.Context) {
 	}
 
 	monthlyCents := int64(math.Round(req.MonthlyAmount * 100))
-	cfg, created, err := h.service.CreateAndGenerateCharges(
+	// A emissão de charges RENT é uma autoridade única e explícita: este
+	// endpoint persiste apenas o cronograma (config). Nenhuma cobrança é
+	// criada antes da assinatura; a materialização acontece depois via
+	// POST /rental-charge-configs/:id/generate-charges.
+	cfg, err := h.service.CreateConfigOnly(
 		ctx,
 		req.ContractID,
 		tenantID,
@@ -91,7 +95,7 @@ func (h *RentalChargeConfigHandler) Create(c *gin.Context) {
 
 	response.Created(c, "Rental charge config created", CreateRentalChargeConfigResponse{
 		Config:         cfg,
-		ChargesCreated: created,
+		ChargesCreated: 0,
 	})
 }
 

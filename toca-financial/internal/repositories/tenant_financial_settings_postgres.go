@@ -29,7 +29,7 @@ func (r *tenantFinancialSettingsPostgresRepository) Get(ctx context.Context, ten
 		return nil, errors.New("tenant_id is required")
 	}
 	var metadata []byte
-	err := r.db.QueryRowContext(ctx,
+	err := r.db.QueryRow(ctx,
 		`SELECT metadata FROM financial.tenant_financial_settings
 		 WHERE tenant_id = $1 AND deleted_at IS NULL`,
 		tenantID,
@@ -50,8 +50,12 @@ func (r *tenantFinancialSettingsPostgresRepository) Get(ctx context.Context, ten
 	// coluna — coluna ganha porque é o pivot da query.
 	s.TenantID = tenantID
 	// Para campos ausentes na primeira gravação (ex: tenants que migrarem
-	// versão antiga do payload), preencher com defaults globais.
-	fillDefaults(&s)
+	// versão antiga do payload), preencher com defaults globais. A presença
+	// da chave é consultada no JSON original para preservar zero/false quando
+	// foram configurados explicitamente pelo tenant.
+	if err := fillDefaults(&s, metadata); err != nil {
+		return nil, err
+	}
 	return &s, nil
 }
 
@@ -64,7 +68,7 @@ func (r *tenantFinancialSettingsPostgresRepository) Upsert(ctx context.Context, 
 	if err != nil {
 		return err
 	}
-	_, err = r.db.ExecContext(ctx, `
+	_, err = r.db.Exec(ctx, `
 		INSERT INTO financial.tenant_financial_settings (tenant_id, metadata)
 		VALUES ($1, $2)
 		ON CONFLICT (tenant_id) DO UPDATE
@@ -74,27 +78,39 @@ func (r *tenantFinancialSettingsPostgresRepository) Upsert(ctx context.Context, 
 	return err
 }
 
-// fillDefaults aplica defaults a um Settings desserializado quando o JSON
-// estiver incompleto (ex.: tenants antigos que escreveram versão menor do
-// payload). Mantém New(tenantID) como única fonte de verdade dos defaults.
-func fillDefaults(s *tenant_financial_settings.Settings) {
+// fillDefaults aplica defaults somente a chaves ausentes de um Settings
+// desserializado. Comparar o valor Go com zero não é suficiente: comissão,
+// juros, multa e taxa administrativa aceitam zero como configuração válida;
+// payout_proof_required também pode ser false de forma explícita.
+func fillDefaults(s *tenant_financial_settings.Settings, metadata []byte) error {
+	var present map[string]json.RawMessage
+	if err := json.Unmarshal(metadata, &present); err != nil {
+		return err
+	}
 	def := tenant_financial_settings.New(s.TenantID)
-	if s.DefaultLateFeePct == 0 {
+	if _, ok := present["default_late_fee_pct"]; !ok {
 		s.DefaultLateFeePct = def.DefaultLateFeePct
 	}
-	if s.DefaultMonthlyInterestPct == 0 {
+	if _, ok := present["default_monthly_interest_pct"]; !ok {
 		s.DefaultMonthlyInterestPct = def.DefaultMonthlyInterestPct
 	}
-	if s.DefaultDueDay == 0 {
+	if _, ok := present["default_due_day"]; !ok {
 		s.DefaultDueDay = def.DefaultDueDay
 	}
-	if s.DefaultCommissionPctRent == 0 {
+	if _, ok := present["default_commission_pct_rent"]; !ok {
 		s.DefaultCommissionPctRent = def.DefaultCommissionPctRent
 	}
-	if s.DefaultCommissionPctSale == 0 {
+	if _, ok := present["default_commission_pct_sale"]; !ok {
 		s.DefaultCommissionPctSale = def.DefaultCommissionPctSale
 	}
-	if s.DefaultCurrency == "" {
+	if _, ok := present["default_currency"]; !ok {
 		s.DefaultCurrency = def.DefaultCurrency
 	}
+	if _, ok := present["payout_proof_required"]; !ok {
+		s.PayoutProofRequired = def.PayoutProofRequired
+	}
+	if _, ok := present["admin_fee_pct"]; !ok {
+		s.AdminFeePct = def.AdminFeePct
+	}
+	return nil
 }

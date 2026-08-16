@@ -1,6 +1,8 @@
 package handlers
 
 import (
+	"errors"
+	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
@@ -28,10 +30,10 @@ func getTransactionIdempotencyKey(c *gin.Context) string {
 	if c == nil {
 		return ""
 	}
-	if v := c.GetHeader("Idempotency-Key"); v != "" {
+	if v := strings.TrimSpace(c.GetHeader("Idempotency-Key")); v != "" {
 		return v
 	}
-	return c.GetHeader("X-Idempotency-Key")
+	return strings.TrimSpace(c.GetHeader("X-Idempotency-Key"))
 }
 
 type CreateTransactionRequest struct {
@@ -91,7 +93,7 @@ func (h *TransactionHandler) Create(c *gin.Context) {
 
 	t := transaction.New(req.ContractID, req.Type, req.Description, req.Value, req.Date, tenantID)
 	if req.Status != "" {
-		t.Status = req.Status
+		t.Status = transaction.CanonicalStatus(req.Status)
 	}
 	// Valida campos obrigatórios e enums contra o domínio.
 	if err := t.Validate(); err != nil {
@@ -109,6 +111,30 @@ func (h *TransactionHandler) Create(c *gin.Context) {
 	t.AdminFee = req.AdminFee
 	t.MaintenanceDeductions = req.MaintenanceDeductions
 	t.UtilityDeductions = req.UtilityDeductions
+
+	// FIN-COM-12: validação cruzada — se gross_value está presente,
+	// a soma de admin_fee + maintenance_deductions + utility_deductions
+	// não pode exceder o valor bruto.
+	if t.GrossValue != nil && *t.GrossValue > 0 {
+		var deductions float64
+		if t.AdminFee != nil {
+			deductions += *t.AdminFee
+		}
+		if t.MaintenanceDeductions != nil {
+			deductions += *t.MaintenanceDeductions
+		}
+		if t.UtilityDeductions != nil {
+			deductions += *t.UtilityDeductions
+		}
+		if deductions > *t.GrossValue {
+			response.ValidationError(c, fmt.Sprintf(
+				"deductions (%.2f) exceed gross value (%.2f): admin_fee=%.2f + maintenance=%.2f + utility=%.2f",
+				deductions, *t.GrossValue,
+				valOrZero(t.AdminFee), valOrZero(t.MaintenanceDeductions), valOrZero(t.UtilityDeductions),
+			))
+			return
+		}
+	}
 
 	idempotencyKey := getTransactionIdempotencyKey(c)
 	// source_event_id no corpo da requisição tem prioridade sobre o header
@@ -144,7 +170,12 @@ func (h *TransactionHandler) Create(c *gin.Context) {
 
 func (h *TransactionHandler) GetByID(c *gin.Context) {
 	id := c.Param("id")
-	t, err := h.service.GetByID(c.Request.Context(), id)
+	tenantID, err := context.GetTenantID(c.Request.Context())
+	if err != nil {
+		response.Forbidden(c, "tenant context required")
+		return
+	}
+	t, err := h.service.GetByID(c.Request.Context(), tenantID, id)
 	if err != nil {
 		c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
 		return
@@ -165,7 +196,7 @@ func (h *TransactionHandler) Update(c *gin.Context) {
 		return
 	}
 
-	existing, err := h.service.GetByID(c.Request.Context(), id)
+	existing, err := h.service.GetByID(c.Request.Context(), tenantID, id)
 	if err != nil {
 		c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
 		return
@@ -174,6 +205,12 @@ func (h *TransactionHandler) Update(c *gin.Context) {
 	if existing.TenantID != tenantID {
 		response.Forbidden(c, "access denied")
 		return
+	}
+	if req.Status != "" {
+		if err := transaction.ValidateStatusTransition(existing.Status, req.Status); err != nil {
+			response.Conflict(c, err.Error())
+			return
+		}
 	}
 
 	if req.Type != "" {
@@ -191,7 +228,7 @@ func (h *TransactionHandler) Update(c *gin.Context) {
 		existing.Date = *req.Date
 	}
 	if req.Status != "" {
-		existing.Status = req.Status
+		existing.Status = transaction.CanonicalStatus(req.Status)
 	}
 	existing.DueDate = req.DueDate
 	existing.PaymentDate = req.PaymentDate
@@ -214,8 +251,16 @@ func (h *TransactionHandler) Update(c *gin.Context) {
 	existing.AdminFee = req.AdminFee
 	existing.MaintenanceDeductions = req.MaintenanceDeductions
 	existing.UtilityDeductions = req.UtilityDeductions
+	if err := existing.Validate(); err != nil {
+		response.ValidationError(c, err.Error())
+		return
+	}
 
 	if err := h.service.Update(c.Request.Context(), existing); err != nil {
+		if errors.Is(err, transaction.ErrInvalidStatusTransition) || errors.Is(err, transaction.ErrConcurrentModification) {
+			response.Conflict(c, err.Error())
+			return
+		}
 		respondInternalError(c, err)
 		return
 	}
@@ -245,6 +290,10 @@ func (h *TransactionHandler) Settle(c *gin.Context) {
 
 	t, err := h.service.Settle(c.Request.Context(), id, tenantID, req.PaymentDate, req.PaymentMethod)
 	if err != nil {
+		if errors.Is(err, transaction.ErrInvalidStatusTransition) || errors.Is(err, transaction.ErrConcurrentModification) {
+			response.Conflict(c, err.Error())
+			return
+		}
 		respondInternalError(c, err)
 		return
 	}
@@ -261,6 +310,10 @@ func (h *TransactionHandler) Delete(c *gin.Context) {
 	}
 
 	if err := h.service.Delete(c.Request.Context(), id, tenantID); err != nil {
+		if errors.Is(err, transaction.ErrInvalidStatusTransition) {
+			response.Conflict(c, err.Error())
+			return
+		}
 		respondInternalError(c, err)
 		return
 	}
@@ -289,6 +342,10 @@ func (h *TransactionHandler) Reverse(c *gin.Context) {
 
 	reversed, err := h.service.Reverse(c.Request.Context(), id, tenantID, req.Reason, operatorID)
 	if err != nil {
+		if errors.Is(err, transaction.ErrInvalidStatusTransition) || errors.Is(err, transaction.ErrConcurrentModification) {
+			response.Conflict(c, err.Error())
+			return
+		}
 		respondInternalError(c, err)
 		return
 	}
@@ -390,4 +447,64 @@ func (h *TransactionHandler) List(c *gin.Context) {
 	}
 
 	response.Paginated(c, "Transactions retrieved successfully", transactions, page, int(limit), total)
+}
+
+// valOrZero retorna o valor do ponteiro float64 ou 0 se for nil.
+func valOrZero(v *float64) float64 {
+	if v == nil {
+		return 0
+	}
+	return *v
+}
+
+// BatchTransactionRequest wraps a list of transaction line-items for atomic insertion.
+type BatchTransactionRequest struct {
+	Items       []service.BatchCreateInput      `json:"items" binding:"required,min=1"`
+	Commissions []service.ManualCommissionInput `json:"commissions,omitempty"`
+}
+
+// CreateBatch godoc
+// @Summary      Create transactions in batch
+// @Description  Insere transações e commissions relacionadas em uma única transação, com IDs idempotentes por linha.
+// @Tags         transactions
+// @Accept       json
+// @Produce      json
+// @Security     BearerAuth
+// @Param        request body handlers.BatchTransactionRequest true "Batch"
+// @Success      200 {object} response.Response{data=[]service.BatchCreateOutput}
+// @Router       /transactions/batch [post]
+func (h *TransactionHandler) CreateBatch(c *gin.Context) {
+	ctx := c.Request.Context()
+	tenantID, err := context.GetTenantID(ctx)
+	if err != nil {
+		response.Forbidden(c, "tenant context required")
+		return
+	}
+
+	var req BatchTransactionRequest
+	if !validation.BindJSON(c, &req) {
+		return
+	}
+
+	idempotencyKey := getTransactionIdempotencyKey(c)
+	if idempotencyKey == "" {
+		response.ValidationError(c, "Idempotency-Key header is required for batch creation")
+		return
+	}
+
+	outputs, err := h.service.BatchCreatePosting(ctx, tenantID, idempotencyKey, req.Items, req.Commissions)
+	if err != nil {
+		if errors.Is(err, transaction.ErrBatchOperationKeyRequired) || errors.Is(err, transaction.ErrBatchValidation) {
+			response.ValidationError(c, err.Error())
+			return
+		}
+		if errors.Is(err, transaction.ErrBatchIdempotencyConflict) {
+			response.Conflict(c, err.Error())
+			return
+		}
+		respondInternalError(c, err)
+		return
+	}
+
+	response.Success(c, "Batch created successfully", outputs)
 }

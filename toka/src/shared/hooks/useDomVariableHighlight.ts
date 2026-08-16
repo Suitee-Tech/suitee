@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react";
 
-const VAR_REGEX = /\{\{[#/^]?([a-zA-Z0-9_.]+)\}\}/g;
+const VAR_REGEX = /\{\{\s*([#/^]?)\s*([a-zA-Z0-9_.]+)\s*\}\}/g;
 
 /**
  * Hook para highlighting de variáveis via DOM (substituto nativo do plugin ProseMirror).
@@ -63,6 +63,7 @@ export function useDomVariableHighlight(
         start: number;
         end: number;
         key: string;
+        marker: string;
         text: string;
       }> = [];
 
@@ -72,14 +73,14 @@ export function useDomVariableHighlight(
         VAR_REGEX.lastIndex = 0;
         let match;
         while ((match = VAR_REGEX.exec(text)) !== null) {
-          const rawKey = match[1];
-          // Remove prefixos de bloco (#, /, ^)
-          const key = rawKey.replace(/^[#/^]\s*/, "");
+          const marker = match[1];
+          const key = match[2];
           replacements.push({
             node,
             start: match.index,
             end: match.index + match[0].length,
             key,
+            marker,
             text: match[0],
           });
         }
@@ -87,7 +88,7 @@ export function useDomVariableHighlight(
 
       // Aplica replacements de trás pra frente (preserva índices)
       for (let i = replacements.length - 1; i >= 0; i--) {
-        const { node: textNode, start, end, key, text } = replacements[i];
+        const { node: textNode, start, end, key, marker, text } = replacements[i];
         try {
           const range = document.createRange();
           range.setStart(textNode, start);
@@ -96,6 +97,7 @@ export function useDomVariableHighlight(
           const span = document.createElement("span");
           span.className = "variable-highlight";
           span.setAttribute("data-variable-key", key);
+          span.setAttribute("data-variable-marker", marker);
           span.textContent = text;
 
           range.deleteContents();
@@ -114,10 +116,22 @@ export function useDomVariableHighlight(
 
       const key = wrapper.getAttribute("data-variable-key");
       if (!key) return;
+      const marker = wrapper.getAttribute("data-variable-marker") || "";
+      const sourceTag = wrapper.textContent || `{{${marker}${key}}}`;
+
+      const occurrences = Array.from(
+        canvas!.querySelectorAll<HTMLElement>("[data-variable-key]"),
+      ).filter(
+        (element) =>
+          element.getAttribute("data-variable-key") === key &&
+          (element.getAttribute("data-variable-marker") || "") === marker &&
+          element.textContent === sourceTag,
+      );
+      const occurrenceIndex = Math.max(0, occurrences.indexOf(wrapper));
 
       window.dispatchEvent(
         new CustomEvent("variable-clicked", {
-          detail: { key, pos: 0 },
+          detail: { key, marker, pos: occurrenceIndex, sourceTag },
         }),
       );
     }

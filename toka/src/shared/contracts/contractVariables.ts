@@ -5,6 +5,17 @@ export interface ContractVariable {
  description?: string;
 }
 
+export const CONTRACT_VARIABLE_CATEGORIES = [
+ 'Pessoas',
+ 'Partes',
+ 'Imóvel',
+ 'Negócio',
+ 'Negociação',
+ 'Financeiro',
+ 'Contrato',
+ 'Data',
+] as const satisfies readonly ContractVariable['category'][];
+
 export const CONTRACT_VARIABLES: ContractVariable[] = [
  // Pessoas - Comprador
  { key: 'buyer_name', label: 'Nome do Comprador', category: 'Pessoas' },

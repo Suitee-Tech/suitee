@@ -67,12 +67,12 @@ func (h *DealHandler) AddBrokerParticipation(c *gin.Context) {
 // #420. Sum of percentages must be 100% (±0.01); validated server-side.
 // Commission (optional) updates the deal-level commission percentage.
 type SetBrokerParticipationsRequest struct {
-	Commission     *float64                     `json:"commission,omitempty"`
+	Commission     *float64                     `json:"commission,omitempty" binding:"omitempty,gt=0,lte=100"`
 	Participations []SetBrokerParticipationItem `json:"participations" binding:"required,min=1,dive"`
 }
 
 type SetBrokerParticipationItem struct {
-	BrokerID   string                       `json:"broker_id" binding:"required"`
+	BrokerID   string                       `json:"broker_id"`
 	Role       deal.BrokerParticipationRole `json:"role" binding:"required,oneof=captador co_captador visitador atendente fechamento imobiliaria"`
 	Commission float64                      `json:"commission,omitempty"`
 	Percentage float64                      `json:"percentage" binding:"min=0,max=100"`
@@ -137,7 +137,7 @@ func (h *DealHandler) SetBrokerParticipations(c *gin.Context) {
 	d, err := h.service.SetBrokerParticipations(c.Request.Context(), tenantID, id, scopeBrokerID, actorID, actorEmail, req.Commission, domainBPs)
 	if err != nil {
 		switch {
-		case errors.Is(err, service.ErrInvalidSplitSum):
+		case errors.Is(err, service.ErrInvalidSplitSum), errors.Is(err, service.ErrInvalidCommissionPercentage):
 			// 422 Unprocessable — caller's payload was syntactically valid
 			// but business-invalid (sum ≠ 100, percentage out of range).
 			response.UnprocessableEntity(c, err.Error())

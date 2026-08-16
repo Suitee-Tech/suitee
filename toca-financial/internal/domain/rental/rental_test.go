@@ -1,6 +1,7 @@
 package rental
 
 import (
+	"encoding/json"
 	"testing"
 	"time"
 )
@@ -17,6 +18,50 @@ func TestNew_Valid(t *testing.T) {
 	}
 	if r.ID == "" {
 		t.Error("expected generated ID")
+	}
+}
+
+func TestRentalJSONUsesSnakeCase(t *testing.T) {
+	start := time.Date(2026, 8, 10, 0, 0, 0, 0, time.UTC)
+	r := &Rental{
+		ID:                "rental-1",
+		TenantID:          "tenant-1",
+		DealID:            "deal-1",
+		ContractID:        "contract-1",
+		PropertyID:        "property-1",
+		TenantLeadID:      "tenant-lead-1",
+		OwnerLeadID:       "owner-lead-1",
+		BrokerID:          "broker-1",
+		StartDate:         start,
+		EndDate:           start.AddDate(1, 0, 0),
+		MonthlyValueCents: 250000,
+		Status:            StatusActive,
+		CreatedAt:         start,
+		UpdatedAt:         start,
+	}
+
+	payload, err := json.Marshal(r)
+	if err != nil {
+		t.Fatalf("marshal rental: %v", err)
+	}
+	var got map[string]json.RawMessage
+	if err := json.Unmarshal(payload, &got); err != nil {
+		t.Fatalf("unmarshal rental JSON: %v", err)
+	}
+
+	want := map[string]bool{
+		"id": true, "tenant_id": true, "deal_id": true, "contract_id": true,
+		"property_id": true, "tenant_lead_id": true, "owner_lead_id": true,
+		"broker_id": true, "start_date": true, "end_date": true,
+		"monthly_value_cents": true, "status": true, "created_at": true, "updated_at": true,
+	}
+	if len(got) != len(want) {
+		t.Fatalf("rental JSON key count: got=%d want=%d keys=%v payload=%s", len(got), len(want), got, payload)
+	}
+	for key := range got {
+		if !want[key] {
+			t.Fatalf("unexpected rental JSON key %q in %s", key, payload)
+		}
 	}
 }
 

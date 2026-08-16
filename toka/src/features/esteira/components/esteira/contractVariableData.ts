@@ -77,10 +77,12 @@ export function buildContractVariableData({
   const buyerName = buyerParty?.name || buyerSigner?.name || buyerLead?.name || PLACEHOLDER;
   const buyerEmail = buyerParty?.email || buyerSigner?.email || buyerLead?.email || PLACEHOLDER;
   const buyerPhone = buyerParty?.phone || buyerLead?.phone || PLACEHOLDER;
+  const buyerDocument = buyerParty?.document || buyerLead?.document || PLACEHOLDER;
 
   const sellerName = sellerParty?.name || sellerSigner?.name || sellerLead?.name || PLACEHOLDER;
   const sellerEmail = sellerParty?.email || sellerSigner?.email || sellerLead?.email || PLACEHOLDER;
   const sellerPhone = sellerParty?.phone || sellerLead?.phone || PLACEHOLDER;
+  const sellerDocument = sellerParty?.document || sellerLead?.document || PLACEHOLDER;
 
   const proposal: Proposal | undefined = dealDetails.proposals?.[0];
   const dealValue = dealDetails.value || 0;
@@ -184,7 +186,7 @@ export function buildContractVariableData({
     name: buyerName,
     email: buyerEmail,
     phone: buyerPhone,
-    document: PLACEHOLDER,
+    document: buyerDocument,
     address: PLACEHOLDER,
   };
 
@@ -193,7 +195,7 @@ export function buildContractVariableData({
     name: sellerName,
     email: sellerEmail,
     phone: sellerPhone,
-    document: PLACEHOLDER,
+    document: sellerDocument,
     address: PLACEHOLDER,
   };
 
@@ -231,25 +233,25 @@ export function buildContractVariableData({
   return {
     buyer_name: buyerName,
     buyer_email: buyerEmail,
-    buyer_document: PLACEHOLDER,
+    buyer_document: buyerDocument,
     buyer_phone: buyerPhone,
     buyer_address: PLACEHOLDER,
 
     tenant_name: isRentalDeal ? buyerName : PLACEHOLDER,
     tenant_email: isRentalDeal ? buyerEmail : PLACEHOLDER,
-    tenant_document: PLACEHOLDER,
+    tenant_document: isRentalDeal ? buyerDocument : PLACEHOLDER,
     tenant_phone: isRentalDeal ? buyerPhone : PLACEHOLDER,
     tenant_address: PLACEHOLDER,
 
     seller_name: sellerName,
     seller_email: sellerEmail,
-    seller_document: PLACEHOLDER,
+    seller_document: sellerDocument,
     seller_phone: sellerPhone,
     seller_address: PLACEHOLDER,
 
     landlord_name: isRentalDeal ? sellerName : PLACEHOLDER,
     landlord_email: isRentalDeal ? sellerEmail : PLACEHOLDER,
-    landlord_document: PLACEHOLDER,
+    landlord_document: isRentalDeal ? sellerDocument : PLACEHOLDER,
     landlord_phone: isRentalDeal ? sellerPhone : PLACEHOLDER,
     landlord_address: PLACEHOLDER,
 

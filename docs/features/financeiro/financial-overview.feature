@@ -216,6 +216,10 @@ E posso editar dados se tenho permissão "finance:write"
 
 # ────────────────────────────────────────────────────────────────────────────
 # ABA "CONCILIAÇÃO"
+#
+# NOTA (FIN-E2E-35): os cenários de importação de extrato (OFX/CSV) e matching
+# automático abaixo descrevem funcionalidade NÃO implementada. O fluxo atual é
+# manual: cobranças são marcadas como pagas via /pay ou reconciliação manual.
 # ────────────────────────────────────────────────────────────────────────────
 
 @conciliacao @importar @admin @financeiro

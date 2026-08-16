@@ -5,6 +5,7 @@ import type { OwnerTransfer } from "../../services/transfer.service";
 import type { TransactionDTO } from "../../services/transaction.service";
 
 import { hasDivergence } from "./divergence";
+import { reconcileCommissionLedgerTransactions } from "./reconcile";
 import { normalizeStatusOrDefault } from "./status";
 import type {
   ChargeLancamento,
@@ -256,14 +257,16 @@ export function mapLancamentos(input: {
   transactions?: TransactionDTO[];
 }): Lancamento[] {
   const out: Lancamento[] = [];
+  const commissions = input.commissions ?? [];
+  const transactions = reconcileCommissionLedgerTransactions(commissions, input.transactions);
+
   input.charges?.forEach((c) => out.push(chargeToLancamento(c)));
-  input.commissions?.forEach((c) => out.push(commissionToLancamento(c)));
+  commissions.forEach((c) => out.push(commissionToLancamento(c)));
   input.transfers?.forEach((t) => out.push(transferToLancamento(t)));
   input.payouts?.forEach((p) => {
     const r = payoutOrderToRoyaltyLancamento(p);
     if (r) out.push(r);
   });
-  input.transactions?.forEach((t) => out.push(transactionToLancamento(t)));
+  transactions.forEach((t) => out.push(transactionToLancamento(t)));
   return out;
 }
-

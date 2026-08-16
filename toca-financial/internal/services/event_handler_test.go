@@ -3,16 +3,20 @@ package services_test
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"testing"
 	"time"
 
+	"github.com/oginoino/toca/pkg/events/contracts"
 	"github.com/oginoino/toca/toca-financial/internal/domain/charge"
 	"github.com/oginoino/toca/toca-financial/internal/domain/commission"
 	"github.com/oginoino/toca/toca-financial/internal/domain/payout_order"
+	"github.com/oginoino/toca/toca-financial/internal/domain/tenant_financial_settings"
 	"github.com/oginoino/toca/toca-financial/internal/domain/transaction"
 	"github.com/oginoino/toca/toca-financial/internal/domain/transfer"
 	service "github.com/oginoino/toca/toca-financial/internal/services"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 // mockCommissionRepo captures Commission entities created by the SALE path
@@ -33,7 +37,12 @@ func (m *mockCommissionRepo) Create(_ context.Context, c *commission.Commission)
 	return nil
 }
 
-func (m *mockCommissionRepo) GetByID(_ context.Context, _, _ string) (*commission.Commission, error) {
+func (m *mockCommissionRepo) GetByID(_ context.Context, _ string, id string) (*commission.Commission, error) {
+	for _, c := range m.created {
+		if c.ID == id {
+			return c, nil
+		}
+	}
 	return nil, nil
 }
 func (m *mockCommissionRepo) GetBySourceEventID(_ context.Context, _, _ string) (*commission.Commission, error) {
@@ -50,22 +59,25 @@ func (m *mockCommissionRepo) UpdateStatusByDealID(_ context.Context, _, dealID s
 	return nil
 }
 
-// Update / ListByDealID / ListByBrokerID foram adicionados ao
+// Update / ListByDealID / Delete foram adicionados ao
 // service.CommissionRepository quando o ciclo de vida de Commission ganhou
-// approve/pay/cancel/deductions. Os testes que usam o mock só exercitam a
-// criação SALE pelo contract.signed handler — basta retornar valores
-// vazios pra satisfazer a interface sem mudar comportamento testado.
-func (m *mockCommissionRepo) Update(_ context.Context, _ *commission.Commission) error {
+// approve/pay/cancel e 1:1 payout linking (FIN-COM-08, P1-12).
+func (m *mockCommissionRepo) Update(_ context.Context, c *commission.Commission) error {
+	for i, existing := range m.created {
+		if existing.ID == c.ID {
+			m.created[i] = c
+			return nil
+		}
+	}
 	return nil
 }
 func (m *mockCommissionRepo) ListByDealID(_ context.Context, _, _ string) ([]*commission.Commission, error) {
-	return nil, nil
+	return m.created, nil
 }
+func (m *mockCommissionRepo) Delete(_ context.Context, _, _ string) error { return nil }
+
 func (m *mockCommissionRepo) ListByBrokerID(_ context.Context, _, _ string, _, _ int64) ([]*commission.Commission, int64, error) {
 	return nil, 0, nil
-}
-func (m *mockCommissionRepo) Delete(_ context.Context, _, _ string) error {
-	return nil
 }
 
 // Mock Repositories
@@ -168,10 +180,19 @@ func (m *mockTxRepo) Create(ctx context.Context, t *transaction.Transaction) err
 	m.created = append(m.created, t)
 	return nil
 }
-func (m *mockTxRepo) GetByID(ctx context.Context, id string) (*transaction.Transaction, error) {
+func (m *mockTxRepo) CreateBatch(ctx context.Context, txs []*transaction.Transaction) error {
+	m.created = append(m.created, txs...)
+	return nil
+}
+func (m *mockTxRepo) GetByID(ctx context.Context, tenantID, id string) (*transaction.Transaction, error) {
 	return nil, nil
 }
 func (m *mockTxRepo) GetBySourceEventID(ctx context.Context, tenantID, sourceEventID string) (*transaction.Transaction, error) {
+	for _, tx := range m.created {
+		if tx.TenantID == tenantID && tx.SourceEventID == sourceEventID {
+			return tx, nil
+		}
+	}
 	return nil, nil
 }
 func (m *mockTxRepo) Update(ctx context.Context, t *transaction.Transaction) error { return nil }
@@ -251,9 +272,15 @@ func (r *recordingChargeRepo) UpdateStatus(_ context.Context, _ string, _ charge
 	return nil
 }
 
-type noopPayoutOrderRepo struct{ created []*payout_order.PayoutOrder }
+type noopPayoutOrderRepo struct {
+	created   []*payout_order.PayoutOrder
+	createErr error
+}
 
 func (r *noopPayoutOrderRepo) Create(_ context.Context, o *payout_order.PayoutOrder) error {
+	if r.createErr != nil {
+		return r.createErr
+	}
 	r.created = append(r.created, o)
 	return nil
 }
@@ -266,6 +293,9 @@ func (r *noopPayoutOrderRepo) GetBySourceEventID(_ context.Context, _ string, _ 
 func (r *noopPayoutOrderRepo) List(_ context.Context, _ string, _ payout_order.ListFilter) ([]*payout_order.PayoutOrder, int64, error) {
 	return nil, 0, nil
 }
+func (r *noopPayoutOrderRepo) Totals(_ context.Context, _ string, _ payout_order.ListFilter) (*payout_order.PayoutOrderTotals, error) {
+	return nil, nil
+}
 func (r *noopPayoutOrderRepo) ListByIDs(_ context.Context, _ string, _ []string) ([]*payout_order.PayoutOrder, error) {
 	return nil, nil
 }
@@ -274,14 +304,119 @@ func (r *noopPayoutOrderRepo) Update(_ context.Context, _ *payout_order.PayoutOr
 }
 func (r *noopPayoutOrderRepo) Delete(_ context.Context, _ string, _ string) error { return nil }
 
+type staticCommissionRulesRepo struct {
+	rules []commission.Rule
+}
+
+func (r *staticCommissionRulesRepo) List(_ context.Context, _ string) ([]commission.Rule, error) {
+	return append([]commission.Rule(nil), r.rules...), nil
+}
+
+func (r *staticCommissionRulesRepo) Upsert(_ context.Context, _ string, rules []commission.Rule) error {
+	r.rules = append([]commission.Rule(nil), rules...)
+	return nil
+}
+
+type staticFinancialSettingsRepo struct {
+	settings *tenant_financial_settings.Settings
+}
+
+func (r *staticFinancialSettingsRepo) Get(_ context.Context, _ string) (*tenant_financial_settings.Settings, error) {
+	return r.settings, nil
+}
+
+func (r *staticFinancialSettingsRepo) Upsert(_ context.Context, settings *tenant_financial_settings.Settings) error {
+	r.settings = settings
+	return nil
+}
+
 // fakeRoyaltyLookup feeds canned partner_royalty rows to the orchestration so
 // the royalty-at-signing provisioning can be asserted without a DB.
 type fakeRoyaltyLookup struct {
-	byDeal map[string][]map[string]any
+	byDeal         map[string][]map[string]any
+	err            error
+	payerTenant    string
+	lookupDealID   string
+	lookupContract string
 }
 
-func (f fakeRoyaltyLookup) ListByDealID(_ context.Context, dealID string) ([]map[string]any, error) {
-	return f.byDeal[dealID], nil
+func (f *fakeRoyaltyLookup) ListPendingByPayerAndContract(_ context.Context, payerTenant, dealID, contractID string) ([]map[string]any, error) {
+	f.payerTenant = payerTenant
+	f.lookupDealID = dealID
+	f.lookupContract = contractID
+	return f.byDeal[dealID], f.err
+}
+
+func TestContractSignedProvisionsPerBrokerCommissionPayoutAndLinks1to1(t *testing.T) {
+	// P1-12: reconcile orphan commit 358f5d99 — per-broker payout linked
+	// 1:1 to Commission, idempotent by SourceEventID.
+	cRepo := &mockChargeRepo{}
+	tRepo := &mockTransferRepo{}
+	txRepo := &mockTxRepo{}
+	commRepo := &mockCommissionRepo{}
+	payoutRepo := &noopPayoutOrderRepo{}
+
+	rules := []commission.Rule{
+		{TenantID: "tenant-1", Role: commission.RoleCaptador, DefaultPercentage: 50},
+		{TenantID: "tenant-1", Role: commission.RoleFechamento, DefaultPercentage: 50},
+	}
+
+	cService := service.NewChargeService(cRepo, nil)
+	tService := service.NewTransferService(tRepo)
+	txService := service.NewTransactionService(txRepo)
+	commService := service.NewCommissionService(commRepo)
+	rulesService := service.NewCommissionRulesService(&staticCommissionRulesRepo{rules: rules})
+
+	payoutService := service.NewPayoutOrchestrationService(payoutRepo, nil, nil)
+	payoutService.SetCommissionService(commService)
+
+	handler := service.NewContractSignedEventHandler(nil, cService, tService, txService, nil, nil, commService,
+		nil, nil, nil, rulesService, nil, payoutService,
+	)
+
+	payload := map[string]interface{}{
+		"contract_id":    "cont-broker-payouts",
+		"deal_id":        "deal-payouts",
+		"tenant_id":      "tenant-1",
+		"type":           "SALE",
+		"value":          2000.0,
+		"commission_pct": 10.0,
+		"customer_id":    "cust-1",
+		"owner_id":       "owner-1",
+		"property_id":    "prop-1",
+		"broker_participations": []interface{}{
+			map[string]interface{}{"broker_id": "broker-1", "role": "captador", "percentage": 100.0},
+		},
+	}
+	err := handler(context.Background(), mockEvent{name: "contract.signed", payload: payload})
+	assert.NoError(t, err)
+
+	// Should create exactly 1 Commission entity (captador).
+	assert.Len(t, commRepo.created, 1, "deve criar 1 Commission (captador)")
+
+	// Verify payout was created for the broker with correct type + amount.
+	require.NotEmpty(t, payoutRepo.created, "deve provisionar payout por corretor")
+	brokerPayouts := 0
+	consolidatedPayouts := 0
+	for _, o := range payoutRepo.created {
+		if o.RecipientType == payout_order.RecipientBroker {
+			brokerPayouts++
+			assert.Equal(t, int64(20000), o.AmountCents, "10%% de R$2000,00 = R$200,00 (20000 cents); captador 100%%")
+			assert.Equal(t, "broker-1", o.RecipientID)
+		}
+		if o.RecipientType == payout_order.RecipientExternal {
+			consolidatedPayouts++
+		}
+	}
+	assert.Equal(t, 1, brokerPayouts, "deve ter 1 payout RecipientBroker")
+	assert.Equal(t, 0, consolidatedPayouts, "não deve criar payout consolidado quando há Commission por corretor")
+
+	// P1-12: commission↔payout link is 1:1.
+	assert.NotEmpty(t, commRepo.created[0].PayoutOrderID,
+		"Commission deve estar vinculada ao PayoutOrder")
+	payoutID := commRepo.created[0].PayoutOrderID
+	assert.Equal(t, payoutRepo.created[0].ID, payoutID,
+		"PayoutOrderID da Commission deve bater com o ID do payout criado")
 }
 
 func TestContractSignedProvisionsRoyaltyPayout(t *testing.T) {
@@ -296,9 +431,14 @@ func TestContractSignedProvisionsRoyaltyPayout(t *testing.T) {
 	txService := service.NewTransactionService(txRepo)
 	commService := service.NewCommissionService(commRepo)
 	payoutService := service.NewPayoutOrchestrationService(payoutRepo, nil, nil)
-	payoutService.SetRoyaltyLookup(fakeRoyaltyLookup{byDeal: map[string][]map[string]any{
-		"deal-1": {{"id": "roy-1", "payee_tenant": "franchisor-1", "percentage": 5.0, "amount": 30.0}},
-	}})
+	payoutService.SetCommissionService(commService)
+	royaltyLookup := &fakeRoyaltyLookup{byDeal: map[string][]map[string]any{
+		"deal-1": {
+			{"id": "roy-1", "payee_tenant": "franchisor-1", "percentage": 5.0, "amount": 30.0},
+			{"id": "roy-2", "payee_tenant": "franchisor-1", "percentage": 2.5, "amount": 15.0},
+		},
+	}}
+	payoutService.SetRoyaltyLookup(royaltyLookup)
 
 	handler := service.NewContractSignedEventHandler(nil, cService, tService, txService, nil, nil, commService, nil, nil, nil, nil, nil, payoutService)
 
@@ -308,7 +448,7 @@ func TestContractSignedProvisionsRoyaltyPayout(t *testing.T) {
 		"tenant_id":      "tenant-1",
 		"type":           "SALE",
 		"value":          2000.0,
-		"commission_pct": 10.0,
+		"commission_pct": 0.0,
 		"customer_id":    "cust-1",
 		"owner_id":       "owner-1",
 		"property_id":    "prop-1",
@@ -317,21 +457,62 @@ func TestContractSignedProvisionsRoyaltyPayout(t *testing.T) {
 	err := handler(context.Background(), mockEvent{name: "contract.signed", payload: payload})
 	assert.NoError(t, err)
 
-	// Provisions one commission payout (external) + one royalty_settlement
-	// payout with the one-time accrued amount (R$ 30,00), not a per-charge slice.
-	var royalty *payout_order.PayoutOrder
+	// Royalty remains independently payable even with no broker commission.
+	// Each payout uses the one-time accrued amount, not a per-charge slice.
+	royaltyPayouts := make([]*payout_order.PayoutOrder, 0, 2)
 	for _, o := range payoutRepo.created {
 		if o.SourceType == payout_order.SourceRoyaltySettlement {
-			royalty = o
+			royaltyPayouts = append(royaltyPayouts, o)
 		}
 	}
-	assert.NotNil(t, royalty, "deve provisionar payout de royalty na assinatura")
-	if royalty != nil {
-		assert.Equal(t, payout_order.RecipientRoyaltyPayee, royalty.RecipientType)
-		assert.Equal(t, "franchisor-1", royalty.RecipientID)
-		assert.Equal(t, int64(3000), royalty.AmountCents)
-		assert.Equal(t, "cont-1", royalty.ContractID)
-	}
+	require.Len(t, royaltyPayouts, 2, "cada royalty deve gerar uma obrigação distinta")
+	assert.Equal(t, payout_order.RecipientRoyaltyPayee, royaltyPayouts[0].RecipientType)
+	assert.Equal(t, "franchisor-1", royaltyPayouts[0].RecipientID)
+	assert.Equal(t, int64(3000), royaltyPayouts[0].AmountCents)
+	assert.Equal(t, "cont-1", royaltyPayouts[0].ContractID)
+	assert.Equal(t, "roy-1", royaltyPayouts[0].SourceID)
+	assert.Equal(t, "roy-2", royaltyPayouts[1].SourceID)
+	assert.NotEqual(t, royaltyPayouts[0].SourceEventID, royaltyPayouts[1].SourceEventID,
+		"royalty ID must participate in payout identity even for the same payee")
+	assert.Equal(t, "tenant-1", royaltyLookup.payerTenant)
+	assert.Equal(t, "deal-1", royaltyLookup.lookupDealID)
+	assert.Equal(t, "cont-1", royaltyLookup.lookupContract)
+}
+
+func TestContractSignedRoyaltyLookupFailureIsFailFast(t *testing.T) {
+	lookupErr := errors.New("royalty lookup unavailable")
+	repo := &noopPayoutOrderRepo{}
+	serviceUnderTest := service.NewPayoutOrchestrationService(repo, nil, nil)
+	serviceUnderTest.SetRoyaltyLookup(&fakeRoyaltyLookup{err: lookupErr})
+
+	err := serviceUnderTest.OnContractSigned(context.Background(), service.ContractFinancialsInput{
+		EventID: "event-royalty-lookup-failure",
+		Payload: &contracts.ContractSignedEventPayload{
+			TenantID: "tenant-1", DealID: "deal-1", ContractID: "contract-1", Type: "SALE", Value: 2_000,
+		},
+	})
+
+	require.ErrorIs(t, err, lookupErr)
+	assert.Empty(t, repo.created)
+}
+
+func TestContractSignedRoyaltyPayoutPersistenceFailureIsFailFast(t *testing.T) {
+	persistErr := errors.New("payout repository unavailable")
+	repo := &noopPayoutOrderRepo{createErr: persistErr}
+	serviceUnderTest := service.NewPayoutOrchestrationService(repo, nil, nil)
+	serviceUnderTest.SetRoyaltyLookup(&fakeRoyaltyLookup{byDeal: map[string][]map[string]any{
+		"deal-1": {{"id": "royalty-1", "payee_tenant": "franchisor-1", "percentage": 5.0, "amount": 30.0}},
+	}})
+
+	err := serviceUnderTest.OnContractSigned(context.Background(), service.ContractFinancialsInput{
+		EventID: "event-royalty-persist-failure",
+		Payload: &contracts.ContractSignedEventPayload{
+			TenantID: "tenant-1", DealID: "deal-1", ContractID: "contract-1", Type: "SALE", Value: 2_000,
+		},
+	})
+
+	require.ErrorIs(t, err, persistErr)
+	assert.Empty(t, repo.created)
 }
 
 func TestContractSignedEventHandler(t *testing.T) {
@@ -346,6 +527,7 @@ func TestContractSignedEventHandler(t *testing.T) {
 	txService := service.NewTransactionService(txRepo)
 	commService := service.NewCommissionService(commRepo)
 	payoutService := service.NewPayoutOrchestrationService(payoutRepo, nil, nil)
+	payoutService.SetCommissionService(commService)
 
 	handler := service.NewContractSignedEventHandler(nil, cService, tService, txService, nil, nil, commService, nil, nil, nil, nil, nil, payoutService)
 
@@ -438,8 +620,9 @@ func TestContractSignedEventHandler_SALE_appliesDefaultPercentagesWhenBPPercenta
 		"property_id":    "prop-2",
 		"broker_participations": []interface{}{
 			// Percentage omitted — engine should fall back to
-			// DefaultPercentages[captador]=30 and [fechamento]=50.
+			// DefaultPercentages[captador]=30, [visitador]=20, [fechamento]=50.
 			map[string]interface{}{"broker_id": "broker-cap", "role": "captador"},
+			map[string]interface{}{"broker_id": "broker-vis", "role": "visitador"},
 			map[string]interface{}{"broker_id": "broker-fec", "role": "fechamento"},
 		},
 	}
@@ -447,12 +630,75 @@ func TestContractSignedEventHandler_SALE_appliesDefaultPercentagesWhenBPPercenta
 	err := handler(context.Background(), mockEvent{name: "contract.signed", payload: payload})
 	assert.NoError(t, err)
 
-	// captador: 30% of 600 = 180  |  fechamento: 50% of 600 = 300
-	assert.Len(t, commRepo.created, 2)
+	// captador: 30% of 600 = 180
+	// visitador: 20% of 600 = 120
+	// fechamento: 50% of 600 = 300
+	assert.Len(t, commRepo.created, 3)
 	assert.Equal(t, "broker-cap", commRepo.created[0].BrokerID)
 	assert.Equal(t, 180.0, commRepo.created[0].Amount)
-	assert.Equal(t, "broker-fec", commRepo.created[1].BrokerID)
-	assert.Equal(t, 300.0, commRepo.created[1].Amount)
+	assert.Equal(t, "broker-vis", commRepo.created[1].BrokerID)
+	assert.Equal(t, 120.0, commRepo.created[1].Amount)
+	assert.Equal(t, "broker-fec", commRepo.created[2].BrokerID)
+	assert.Equal(t, 300.0, commRepo.created[2].Amount)
+}
+
+func TestContractSignedEventHandler_TenantDefaultAndResolvedRuleKeepAllOutputsEqual(t *testing.T) {
+	cRepo := &mockChargeRepo{}
+	tRepo := &mockTransferRepo{}
+	txRepo := &mockTxRepo{}
+	commRepo := &mockCommissionRepo{}
+	payoutRepo := &noopPayoutOrderRepo{}
+
+	cService := service.NewChargeService(cRepo, nil)
+	tService := service.NewTransferService(tRepo)
+	txService := service.NewTransactionService(txRepo)
+	commService := service.NewCommissionService(commRepo)
+	rulesService := service.NewCommissionRulesService(&staticCommissionRulesRepo{rules: []commission.Rule{
+		{TenantID: "tenant-1", Role: commission.RoleCaptador, DefaultPercentage: 40},
+		{TenantID: "tenant-1", Role: commission.RoleImobiliaria, DefaultPercentage: 60},
+	}})
+	settings := tenant_financial_settings.New("tenant-1")
+	settings.DefaultCommissionPctSale = 7.5
+	settingsService := service.NewTenantFinancialSettingsService(&staticFinancialSettingsRepo{settings: settings})
+	payoutService := service.NewPayoutOrchestrationService(payoutRepo, nil, nil)
+	payoutService.SetCommissionService(commService)
+
+	handler := service.NewContractSignedEventHandler(nil, cService, tService, txService, nil, nil, commService, nil, nil, nil, rulesService, settingsService, payoutService)
+	payload := map[string]interface{}{
+		"contract_id":    "cont-resolved",
+		"deal_id":        "deal-resolved",
+		"tenant_id":      "tenant-1",
+		"type":           "SALE",
+		"value":          2000.0,
+		"commission_pct": 0.0,
+		"customer_id":    "customer-1",
+		"owner_id":       "owner-1",
+		"property_id":    "property-1",
+		"broker_participations": []interface{}{
+			map[string]interface{}{
+				"broker_id": "broker-1",
+				"role":      "captador",
+				// Omitted percentage resolves to the tenant rule (40%).
+			},
+			map[string]interface{}{
+				"role": "imobiliaria",
+				// Retained remainder closes the plan without creating a payable.
+			},
+		},
+	}
+
+	err := handler(context.Background(), mockEvent{name: "contract.signed", payload: payload})
+
+	require.NoError(t, err)
+	require.Len(t, txRepo.created, 1)
+	require.Len(t, commRepo.created, 1)
+	require.Len(t, payoutRepo.created, 1)
+	// 7.5% (tenant SALE default) of 2,000 = 150; captador gets 40% = 60.
+	assert.Equal(t, 60.0, txRepo.created[0].Value)
+	assert.Equal(t, 60.0, commRepo.created[0].Amount)
+	assert.Equal(t, 40.0, commRepo.created[0].Percentage)
+	assert.Equal(t, int64(6000), payoutRepo.created[0].AmountCents)
+	assert.Equal(t, 40.0, payoutRepo.created[0].SourceRef["split_pct"])
 }
 
 // RENT contracts now ALSO provision Commission entities (PENDING) per broker
@@ -500,10 +746,9 @@ func TestContractSignedEventHandler_RENT_persistsCommissionEntities(t *testing.T
 	assert.Len(t, txRepo.created, 1)
 }
 
-// SALE sem broker_participations → ledger total goes through (existing
-// behavior), fallback Commission entity is created with synthetic
-// broker_id so it appears in the finance panel, and the pipeline
-// doesn't fail.
+// SALE sem broker_participations → a obrigação fica consolidada no ledger.
+// Nenhuma Commission com broker_id sintético pode ser criada: preview e
+// materialização permanecem iguais até existirem beneficiários reais.
 func TestContractSignedEventHandler_SALE_noParticipationsDoesNotFail(t *testing.T) {
 	cRepo := &mockChargeRepo{}
 	tRepo := &mockTransferRepo{}
@@ -532,8 +777,9 @@ func TestContractSignedEventHandler_SALE_noParticipationsDoesNotFail(t *testing.
 
 	err := handler(context.Background(), mockEvent{name: "contract.signed", payload: payload})
 	assert.NoError(t, err)
-	assert.Len(t, commRepo.created, 1, "fallback commission entity is created with synthetic broker_id")
-	assert.Len(t, txRepo.created, 1, "fallback total commission still goes into the ledger")
+	assert.Empty(t, commRepo.created, "missing beneficiaries must not create synthetic Commission entities")
+	// FIN-COM-09: sem broker_participations não gera transação sintética no ledger
+	assert.Empty(t, txRepo.created, "FIN-COM-09: no synthetic ledger when no participants")
 }
 
 // Pre-#414 callers (and tests that still pass nil for commissionService)
@@ -606,7 +852,7 @@ func TestContractSignedEventHandler_Validation(t *testing.T) {
 	})
 }
 
-func TestInvoicePaidEventHandler_UsesInvoiceIDAsChargeIDFallback(t *testing.T) {
+func TestLegacyInvoicePaidEventHandlerUsesSyntheticInvoiceIDFallback(t *testing.T) {
 	commRepo := &mockCommissionRepo{}
 	commService := service.NewCommissionService(commRepo)
 
@@ -627,6 +873,43 @@ func TestInvoicePaidEventHandler_UsesInvoiceIDAsChargeIDFallback(t *testing.T) {
 	})
 	assert.NoError(t, err)
 	assert.Empty(t, commRepo.paidDealID, "pagamento da cobrança não pode liquidar comissão automaticamente")
+	assert.Equal(t, "tenant-1", chargeRepo.lastTenantID)
+	assert.Equal(t, "charge-123", chargeRepo.lastID)
+}
+
+func TestLegacyInvoicePaidEventHandlerIgnoresModernInvoiceContract(t *testing.T) {
+	chargeRepo := &recordingChargeRepo{err: errors.New("must not be called")}
+	payoutService := service.NewPayoutOrchestrationService(&noopPayoutOrderRepo{}, chargeRepo, nil)
+	h := service.NewLegacyInvoicePaidEventHandler(payoutService)
+
+	err := h(context.Background(), mockEvent{
+		name: "invoice.paid",
+		payload: contracts.InvoicePaidEventPayload{
+			SchemaVersion: 2,
+			InvoiceID:     "invoice-123",
+			ChargeID:      "charge-123",
+			TenantID:      "tenant-1",
+			Amount:        40,
+		},
+	})
+	assert.NoError(t, err)
+	assert.Empty(t, chargeRepo.lastID, "modern partial invoice event must not release charge payout")
+}
+
+func TestChargePaidEventHandlerPropagatesPayoutFailure(t *testing.T) {
+	wantErr := errors.New("charge repository unavailable")
+	chargeRepo := &recordingChargeRepo{err: wantErr}
+	payoutService := service.NewPayoutOrchestrationService(&noopPayoutOrderRepo{}, chargeRepo, nil)
+	h := service.NewChargePaidEventHandler(payoutService)
+
+	err := h(context.Background(), mockEvent{
+		name: "charge.paid",
+		payload: contracts.ChargePaidEventPayload{
+			TenantID: "tenant-1",
+			ChargeID: "charge-123",
+		},
+	})
+	assert.ErrorIs(t, err, wantErr)
 	assert.Equal(t, "tenant-1", chargeRepo.lastTenantID)
 	assert.Equal(t, "charge-123", chargeRepo.lastID)
 }

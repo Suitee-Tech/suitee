@@ -3,10 +3,12 @@ package handlers
 import (
 	"errors"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/oginoino/toca/pkg/context"
+	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/response"
 	"github.com/oginoino/toca/pkg/validation"
 	"github.com/oginoino/toca/toca-financial/internal/domain/collection"
@@ -22,6 +24,16 @@ type CollectionHandler struct {
 
 func NewCollectionHandler(service *service.CollectionService) *CollectionHandler {
 	return &CollectionHandler{service: service}
+}
+
+func getCollectionIdempotencyKey(c *gin.Context) string {
+	if c == nil {
+		return ""
+	}
+	if v := strings.TrimSpace(c.GetHeader("Idempotency-Key")); v != "" {
+		return v
+	}
+	return strings.TrimSpace(c.GetHeader("X-Idempotency-Key"))
 }
 
 type CreateCollectionRequest struct {
@@ -101,6 +113,29 @@ func (h *CollectionHandler) Create(c *gin.Context) {
 	tenantID, err := context.GetTenantID(c.Request.Context())
 	if err != nil {
 		response.Forbidden(c, "tenant context required")
+		return
+	}
+
+	// FIN-COM-12: idempotência via header Idempotency-Key.
+	// Deriva source_event_id determinístico incluindo contract_id,
+	// debtor_id, e total_debt para que re-submissões com o mesmo header
+	// mas valores diferentes sejam tratadas como operações distintas.
+	idempotencyKey := getCollectionIdempotencyKey(c)
+	if idempotencyKey != "" {
+		sourceEventID := events.DeriveNotificationID(
+			idempotencyKey,
+			"collection.create",
+			tenantID,
+			req.ContractID,
+			req.DebtorID,
+			strconv.FormatFloat(req.TotalDebt, 'f', 2, 64),
+		)
+		coll, err := h.service.CreateIdempotent(c.Request.Context(), req.ContractID, req.DebtorID, req.DebtorName, tenantID, req.TotalDebt, req.DaysOverdue, req.ChargeIDs, sourceEventID)
+		if err != nil {
+			respondInternalError(c, err)
+			return
+		}
+		response.Created(c, "Collection created successfully", coll)
 		return
 	}
 
@@ -217,21 +252,27 @@ func (h *CollectionHandler) Update(c *gin.Context) {
 	if req.DaysOverdue > 0 {
 		existing.DaysOverdue = req.DaysOverdue
 	}
-	if req.Status != "" {
-		existing.Status = req.Status
-	}
 	existing.NegotiatedAmount = req.NegotiatedAmount
 	existing.NegotiatedDate = req.NegotiatedDate
 	if req.Notes != "" {
 		existing.Notes = req.Notes
 	}
 
-	if err := h.service.Update(c.Request.Context(), existing); err != nil {
-		respondInternalError(c, err)
+	actor, _ := context.GetAccountID(c.Request.Context())
+	updated, err := h.service.UpdateDetails(c.Request.Context(), existing, req.Status, actor)
+	if err != nil {
+		switch {
+		case errors.Is(err, collection.ErrInvalidStatusTransition):
+			response.Conflict(c, err.Error())
+		case errors.Is(err, collection.ErrConcurrentModification):
+			response.Conflict(c, err.Error())
+		default:
+			respondInternalError(c, err)
+		}
 		return
 	}
 
-	response.Success(c, "Collection updated successfully", existing)
+	response.Success(c, "Collection updated successfully", updated)
 }
 
 // AddAction godoc
@@ -329,6 +370,8 @@ func (h *CollectionHandler) SetJudicial(c *gin.Context) {
 		switch {
 		case errors.Is(err, service.ErrInvalidJudicial):
 			response.ValidationError(c, err.Error())
+		case errors.Is(err, collection.ErrInvalidStatusTransition), errors.Is(err, collection.ErrConcurrentModification):
+			response.Conflict(c, err.Error())
 		case err.Error() == "collection not found":
 			response.NotFound(c, err.Error())
 		default:
@@ -404,6 +447,8 @@ func (h *CollectionHandler) ActivateGuarantee(c *gin.Context) {
 		switch {
 		case errors.Is(err, service.ErrInvalidGuarantee):
 			response.ValidationError(c, err.Error())
+		case errors.Is(err, collection.ErrInvalidStatusTransition), errors.Is(err, collection.ErrConcurrentModification):
+			response.Conflict(c, err.Error())
 		case err.Error() == "collection not found":
 			response.NotFound(c, err.Error())
 		default:
@@ -479,6 +524,8 @@ func (h *CollectionHandler) UpdateGuaranteeStatus(c *gin.Context) {
 		switch {
 		case errors.Is(err, service.ErrInvalidGuarantee):
 			response.ValidationError(c, err.Error())
+		case errors.Is(err, collection.ErrConcurrentModification):
+			response.Conflict(c, err.Error())
 		case err.Error() == "collection not found":
 			response.NotFound(c, err.Error())
 		default:

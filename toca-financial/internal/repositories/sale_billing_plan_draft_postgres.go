@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/jmoiron/sqlx"
 	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/toca-financial/internal/domain/sale_billing_plan_draft"
 )
@@ -25,57 +24,33 @@ func NewSaleBillingPlanDraftPostgresRepository(db *database.PostgresDB) sale_bil
 // deal); caso contrário insere novo. Reusa o índice partial
 // uq_finance_sbp_draft_deal (consumed_at IS NULL) como chave de
 // conflito — ON CONFLICT DO UPDATE bumpa metadata + updated_at sem
-// criar row duplicada.
+// criar row duplicada nem abrir uma janela SELECT/INSERT concorrente.
 func (r *saleBillingPlanDraftPostgresRepository) Upsert(ctx context.Context, d *sale_billing_plan_draft.Draft) error {
 	d.UpdatedAt = time.Now()
 	metadata, err := json.Marshal(d)
 	if err != nil {
 		return fmt.Errorf("sale_billing_plan_draft marshal failed: %w", err)
 	}
-	// O índice único partial (tenant_id, metadata->>'deal_id') WHERE
-	// consumed_at IS NULL não pode ser referenciado diretamente em
-	// ON CONFLICT (predicate-aware constraints precisam ser nomeadas
-	// como exclusion). Usamos SELECT-then-UPDATE/INSERT explícito que
-	// respeita exatamente o predicate do índice, dentro de uma
-	// transação para garantir atomicidade contra a unique-violation.
-	return r.db.RunInTx(ctx, func(tx *sqlx.Tx) error {
-		var existingID string
-		lookupErr := tx.QueryRowContext(ctx, `
-			SELECT id
-			FROM financial.sale_billing_plan_drafts
-			WHERE tenant_id = $1
-			  AND (metadata->>'deal_id') = $2
-			  AND consumed_at IS NULL
-			LIMIT 1
-		`, d.TenantID, d.DealID).Scan(&existingID)
-		if lookupErr != nil && !errors.Is(lookupErr, sql.ErrNoRows) {
-			return fmt.Errorf("sale_billing_plan_draft existing lookup failed: %w", lookupErr)
-		}
-
-		if existingID != "" {
-			// Preserva o ID original — UI pode estar referenciando esse row.
-			d.ID = existingID
-			updated, _ := json.Marshal(d)
-			if _, err := tx.ExecContext(ctx, `
-				UPDATE financial.sale_billing_plan_drafts
-				SET metadata = $1, updated_at = NOW()
-				WHERE id = $2 AND tenant_id = $3 AND consumed_at IS NULL
-			`, string(updated), existingID, d.TenantID); err != nil {
-				return err
-			}
-			return nil
-		}
-		return tx.QueryRowContext(ctx, `
-			INSERT INTO financial.sale_billing_plan_drafts (id, tenant_id, metadata)
-			VALUES ($1, $2, $3)
-			RETURNING created_at
-		`, d.ID, d.TenantID, string(metadata)).Scan(&d.CreatedAt)
-	})
+	// PostgreSQL can infer an expression-based partial unique index when the
+	// conflict target repeats both the indexed expression and its predicate.
+	// Preserve the winning row id inside metadata as well as in the table key.
+	return r.db.QueryRow(ctx, `
+		INSERT INTO financial.sale_billing_plan_drafts AS existing_draft
+			(id, tenant_id, metadata)
+		VALUES ($1, $2, $3)
+		ON CONFLICT (tenant_id, ((metadata->>'deal_id')))
+		WHERE consumed_at IS NULL
+		  AND (metadata->>'deal_id') IS NOT NULL
+		DO UPDATE SET
+			metadata = jsonb_set(EXCLUDED.metadata, '{id}', to_jsonb(existing_draft.id::text), true),
+			updated_at = NOW()
+		RETURNING id, created_at
+	`, d.ID, d.TenantID, string(metadata)).Scan(&d.ID, &d.CreatedAt)
 }
 
 func (r *saleBillingPlanDraftPostgresRepository) GetActiveByDeal(ctx context.Context, tenantID, dealID string) (*sale_billing_plan_draft.Draft, error) {
 	var metadata []byte
-	err := r.db.QueryRowContext(ctx, `
+	err := r.db.QueryRow(ctx, `
 		SELECT metadata
 		FROM financial.sale_billing_plan_drafts
 		WHERE tenant_id = $1
@@ -97,7 +72,7 @@ func (r *saleBillingPlanDraftPostgresRepository) GetActiveByDeal(ctx context.Con
 }
 
 func (r *saleBillingPlanDraftPostgresRepository) MarkConsumed(ctx context.Context, tenantID, dealID string) error {
-	_, err := r.db.ExecContext(ctx, `
+	_, err := r.db.Exec(ctx, `
 		UPDATE financial.sale_billing_plan_drafts
 		SET consumed_at = NOW(), updated_at = NOW()
 		WHERE tenant_id = $1

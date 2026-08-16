@@ -3,6 +3,10 @@ package services
 import (
 	"context"
 	"errors"
+	"fmt"
+	"math"
+	"strings"
+	"time"
 
 	"github.com/oginoino/toca/toca-financial/internal/domain/partner_royalty"
 )
@@ -18,6 +22,19 @@ type PartnerRoyaltyRepository interface {
 
 type PartnerRoyaltyService struct {
 	repo PartnerRoyaltyRepository
+}
+
+type partnerRoyaltyTransitionRepository interface {
+	UpdateIfStatus(ctx context.Context, pr *partner_royalty.PartnerRoyalty, expected partner_royalty.Status, expectedUpdatedAt time.Time) error
+}
+
+type RoyaltyPayoutLink struct {
+	RoyaltyID     string
+	PayoutOrderID string
+	PayerTenant   string
+	PayeeTenant   string
+	ContractID    string
+	AmountCents   int64
 }
 
 func NewPartnerRoyaltyService(repo PartnerRoyaltyRepository) *PartnerRoyaltyService {
@@ -58,4 +75,56 @@ func (s *PartnerRoyaltyService) GetByID(ctx context.Context, tenantID, id string
 
 func (s *PartnerRoyaltyService) List(ctx context.Context, tenantID string, limit, offset int64) ([]*partner_royalty.PartnerRoyalty, int64, error) {
 	return s.repo.List(ctx, tenantID, limit, offset)
+}
+
+func (s *PartnerRoyaltyService) transitionFromPayout(ctx context.Context, link RoyaltyPayoutLink, mutate func(*partner_royalty.PartnerRoyalty) error) (*partner_royalty.PartnerRoyalty, error) {
+	link.RoyaltyID = strings.TrimSpace(link.RoyaltyID)
+	link.PayoutOrderID = strings.TrimSpace(link.PayoutOrderID)
+	if link.RoyaltyID == "" || link.PayoutOrderID == "" || link.PayeeTenant == "" {
+		return nil, partner_royalty.ErrPayoutSourceMismatch
+	}
+	pr, err := s.repo.GetByID(ctx, link.PayeeTenant, link.RoyaltyID)
+	if err != nil {
+		return nil, err
+	}
+	if pr == nil {
+		return nil, fmt.Errorf("partner royalty %s not found", link.RoyaltyID)
+	}
+	if pr.ID != link.RoyaltyID || pr.TenantID != link.PayeeTenant || pr.PayerTenant != link.PayerTenant || pr.PayeeTenant != link.PayeeTenant ||
+		pr.ContractID != link.ContractID || int64(math.Round(pr.Amount*100)) != link.AmountCents {
+		return nil, partner_royalty.ErrPayoutSourceMismatch
+	}
+	if pr.PayoutOrderID != "" && pr.PayoutOrderID != link.PayoutOrderID {
+		return nil, partner_royalty.ErrPayoutLinkMismatch
+	}
+	expectedStatus := pr.Status
+	expectedUpdatedAt := pr.UpdatedAt
+	previousPayoutOrderID := pr.PayoutOrderID
+	pr.PayoutOrderID = link.PayoutOrderID
+	if err := mutate(pr); err != nil {
+		return nil, err
+	}
+	if pr.Status == expectedStatus && pr.PayoutOrderID == previousPayoutOrderID {
+		return pr, nil
+	}
+	repo, ok := s.repo.(partnerRoyaltyTransitionRepository)
+	if !ok {
+		return nil, errors.New("partner royalty repository does not support compare-and-set transitions")
+	}
+	if err := repo.UpdateIfStatus(ctx, pr, expectedStatus, expectedUpdatedAt); err != nil {
+		return nil, err
+	}
+	return pr, nil
+}
+
+func (s *PartnerRoyaltyService) ApproveFromPayout(ctx context.Context, link RoyaltyPayoutLink) (*partner_royalty.PartnerRoyalty, error) {
+	return s.transitionFromPayout(ctx, link, func(pr *partner_royalty.PartnerRoyalty) error { return pr.Approve() })
+}
+
+func (s *PartnerRoyaltyService) MarkPaidFromPayout(ctx context.Context, link RoyaltyPayoutLink) (*partner_royalty.PartnerRoyalty, error) {
+	return s.transitionFromPayout(ctx, link, func(pr *partner_royalty.PartnerRoyalty) error { return pr.MarkPaid() })
+}
+
+func (s *PartnerRoyaltyService) CancelFromPayout(ctx context.Context, link RoyaltyPayoutLink) (*partner_royalty.PartnerRoyalty, error) {
+	return s.transitionFromPayout(ctx, link, func(pr *partner_royalty.PartnerRoyalty) error { return pr.Cancel() })
 }

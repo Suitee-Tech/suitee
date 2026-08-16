@@ -5,6 +5,12 @@ import { Card } from '../ui/card';
 import { Button } from '../ui/button';
 import { tenantFinancialSettingsService, type TenantFinancialSettings } from '../services/tenantFinancialSettings.service';
 import { commissionRulesService, type CommissionRole, type CommissionRule } from '../services/commissionRules.service';
+import {
+  buildCommissionRulesPayload,
+  calculateCommissionDistribution,
+  commissionRulePercentage,
+  COMMISSION_ROLES,
+} from '../lib/commissionRules';
 
 const ROLE_LABELS: Record<CommissionRole, string> = {
   captador: 'Captador',
@@ -14,8 +20,6 @@ const ROLE_LABELS: Record<CommissionRole, string> = {
   fechamento: 'Fechamento',
   imobiliaria: 'Imobiliária',
 };
-
-const ROLES: CommissionRole[] = ['captador', 'co_captador', 'visitador', 'atendente', 'fechamento', 'imobiliaria'];
 
 const TABS = [
   { id: 'defaults', label: 'Defaults' },
@@ -74,11 +78,12 @@ export default function FinancialSettings() {
     setSaving(true);
     try {
       if (tab === 'rules') {
+        const distribution = calculateCommissionDistribution(rules);
+        if (distribution.overallocated) {
+          throw new Error('A soma dos papéis, sem a imobiliária, não pode passar de 100%.');
+        }
         const updated = await commissionRulesService.update({
-          rules: ROLES.map((role) => ({
-            role,
-            default_percentage: rules.find((r) => r.role === role)?.default_percentage ?? 0,
-          })),
+          rules: buildCommissionRulesPayload(rules),
         });
         setRules(updated);
         toast.success('Regras de comissão atualizadas');
@@ -98,7 +103,7 @@ export default function FinancialSettings() {
       }
     } catch (err) {
       console.error(err);
-      toast.error('Erro ao salvar.');
+      toast.error(err instanceof Error ? err.message : 'Erro ao salvar.');
     } finally {
       setSaving(false);
     }
@@ -112,10 +117,7 @@ export default function FinancialSettings() {
     );
   }
 
-  const ruleSum = ROLES.reduce(
-    (acc, role) => acc + (rules.find((r) => r.role === role)?.default_percentage ?? 0),
-    0
-  );
+  const distribution = calculateCommissionDistribution(rules);
 
   return (
     <div className="p-6 max-w-4xl mx-auto space-y-6">
@@ -199,25 +201,45 @@ export default function FinancialSettings() {
           <div>
             <p className="text-sm font-semibold mb-2">Divisão da comissão por papel do corretor</p>
             <p className="text-xs text-muted-foreground">
-              Os valores são proporcionais (somam o total da comissão). Roles com 0% não participam.
+              A imobiliária recebe automaticamente o restante. Papéis com 0% não participam.
             </p>
           </div>
           <div className="space-y-3">
-            {ROLES.map((role) => {
-              const pct = rules.find((r) => r.role === role)?.default_percentage ?? 0;
+            {COMMISSION_ROLES.map((role) => {
+              const isImobiliaria = role === 'imobiliaria';
+              const pct = isImobiliaria
+                ? distribution.agencyPercentage
+                : commissionRulePercentage(rules, role);
               return (
                 <div key={role} className="flex items-center gap-3">
-                  <label className="w-40 text-sm font-medium">{ROLE_LABELS[role]}</label>
+                  <label className="w-40 text-sm font-medium flex items-center gap-1.5">
+                    {ROLE_LABELS[role]}
+                    {isImobiliaria && (
+                      <span className="text-[10px] text-muted-foreground bg-muted px-1.5 py-0.5 rounded">
+                        resto
+                      </span>
+                    )}
+                  </label>
                   <input
                     type="number"
                     min={0}
                     max={100}
                     step={0.1}
                     value={pct}
-                    onChange={(e) => updateRule(role, parseFloat(e.target.value) || 0)}
+                    onChange={(e) => {
+                      if (!isImobiliaria) {
+                        updateRule(role, parseFloat(e.target.value) || 0);
+                      }
+                    }}
                     className="w-24 px-3 py-2 bg-card border border-border rounded-xl text-sm text-right"
+                    disabled={isImobiliaria}
                   />
                   <span className="text-sm text-muted-foreground">%</span>
+                  {isImobiliaria && (
+                    <span className="text-xs text-muted-foreground ml-1">
+                      (calculado automaticamente)
+                    </span>
+                  )}
                 </div>
               );
             })}
@@ -225,18 +247,31 @@ export default function FinancialSettings() {
               <span className="text-sm font-bold">Soma</span>
               <span
                 className={`text-sm font-bold ${
-                  Math.abs(ruleSum - 100) < 0.01
+                  Math.abs(distribution.totalPercentage - 100) < 0.01
                     ? 'text-status-success'
-                    : ruleSum > 100
+                    : distribution.overallocated
                     ? 'text-status-critical'
-                    : 'text-status-warning'
+                    : 'text-muted-foreground'
                 }`}
               >
-                {ruleSum.toFixed(1)}%
+                {distribution.totalPercentage.toFixed(1)}%
               </span>
             </div>
-            {ruleSum > 100 && (
-              <p className="text-xs text-status-critical">A soma das porcentagens ativas não pode passar de 100%.</p>
+            {distribution.overallocated && (
+              <p className="text-xs text-status-critical">
+                A soma dos papéis, sem a imobiliária, não pode passar de 100%.
+              </p>
+            )}
+            {distribution.nonAgencyPercentage > 0 && distribution.nonAgencyPercentage < 100 && (
+              <p className="text-xs text-muted-foreground">
+                Os papéis somam {distribution.nonAgencyPercentage.toFixed(1)}%. Os{' '}
+                {distribution.agencyPercentage.toFixed(1)}% restantes serão atribuídos à imobiliária.
+              </p>
+            )}
+            {distribution.nonAgencyPercentage === 0 && (
+              <p className="text-xs text-muted-foreground">
+                Nenhum papel configurado. A comissão será provisionada como valor total sem distribuição por corretor.
+              </p>
             )}
           </div>
         </Card>
@@ -262,7 +297,7 @@ export default function FinancialSettings() {
       )}
 
       <div className="flex justify-end">
-        <Button onClick={handleSave} disabled={saving || (tab === 'rules' && ruleSum > 100)}>
+        <Button onClick={handleSave} disabled={saving || (tab === 'rules' && distribution.overallocated)}>
           {saving ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : <Save className="w-4 h-4 mr-2" />}
           Salvar alterações
         </Button>

@@ -93,14 +93,16 @@ type CreateChargeRequest struct {
 }
 
 type UpdateChargeRequest struct {
-	Description string            `json:"description"`
-	Type        charge.ChargeType `json:"type"`
-	Amount      float64           `json:"amount"`
-	LateFee     *float64          `json:"late_fee,omitempty"`
-	Interest    *float64          `json:"interest,omitempty"`
-	Discount    *float64          `json:"discount,omitempty"`
-	DueDate     *time.Time        `json:"due_date,omitempty"`
-	Status      charge.Status     `json:"status"`
+	Description    *string            `json:"description,omitempty"`
+	Type           *charge.ChargeType `json:"type,omitempty"`
+	ReferenceMonth *string            `json:"reference_month,omitempty"`
+	Amount         *float64           `json:"amount,omitempty"`
+	LateFee        *float64           `json:"late_fee,omitempty"`
+	Interest       *float64           `json:"interest,omitempty"`
+	Discount       *float64           `json:"discount,omitempty"`
+	DueDate        *time.Time         `json:"due_date,omitempty"`
+	LineItems      *[]charge.LineItem `json:"line_items,omitempty"`
+	Status         *charge.Status     `json:"status,omitempty"`
 }
 
 type PayChargeRequest struct {
@@ -405,14 +407,45 @@ func (h *ChargeHandler) Update(c *gin.Context) {
 		return
 	}
 
-	if req.Description != "" {
-		existing.Description = req.Description
+	if req.Status != nil && *req.Status != existing.Status {
+		response.ValidationError(c, "status must be changed through a dedicated lifecycle endpoint")
+		return
 	}
-	if req.Type != "" {
-		existing.Type = req.Type
+	financialEdit := req.Type != nil || req.ReferenceMonth != nil || req.Amount != nil || req.LateFee != nil || req.Interest != nil || req.Discount != nil || req.DueDate != nil || req.LineItems != nil
+	if financialEdit && existing.Status != charge.StatusPending && existing.Status != charge.StatusOverdue {
+		response.ValidationError(c, "financial fields can only be edited while charge is PENDING or OVERDUE")
+		return
 	}
-	if req.Amount > 0 {
-		existing.Amount = valueobjects.NewMoneyFromFloat(req.Amount)
+	for field, value := range map[string]*float64{
+		"late_fee": req.LateFee,
+		"interest": req.Interest,
+		"discount": req.Discount,
+	} {
+		if value != nil && *value < 0 {
+			response.ValidationError(c, field+" cannot be negative")
+			return
+		}
+	}
+	if req.Amount != nil && *req.Amount <= 0 {
+		response.ValidationError(c, "amount must be greater than zero")
+		return
+	}
+
+	if req.Description != nil {
+		existing.Description = strings.TrimSpace(*req.Description)
+	}
+	if req.Type != nil {
+		existing.Type = *req.Type
+	}
+	if req.ReferenceMonth != nil {
+		if strings.TrimSpace(*req.ReferenceMonth) == "" {
+			response.ValidationError(c, "reference_month cannot be empty")
+			return
+		}
+		existing.ReferenceMonth = strings.TrimSpace(*req.ReferenceMonth)
+	}
+	if req.Amount != nil {
+		existing.Amount = valueobjects.NewMoneyFromFloat(*req.Amount)
 	}
 	if req.LateFee != nil {
 		existing.LateFee = valueobjects.NewMoneyFromFloat(*req.LateFee)
@@ -424,16 +457,32 @@ func (h *ChargeHandler) Update(c *gin.Context) {
 		existing.Discount = valueobjects.NewMoneyFromFloat(*req.Discount)
 	}
 	if req.DueDate != nil {
+		if req.DueDate.IsZero() {
+			response.ValidationError(c, "due_date cannot be empty")
+			return
+		}
 		existing.DueDate = *req.DueDate
 	}
-	if req.Status != "" {
-		existing.Status = req.Status
+	if req.LineItems != nil {
+		existing.LineItems = append([]charge.LineItem(nil), (*req.LineItems)...)
+	}
+	if err := charge.ValidateLineItems(existing.LineItems, existing.Amount.Cents()); err != nil {
+		response.ValidationError(c, err.Error())
+		return
 	}
 
 	existing.CalculateTotal()
+	if existing.TotalAmount.Cents() <= 0 {
+		response.ValidationError(c, "charge total must be greater than zero")
+		return
+	}
 
 	if err := h.service.Update(ctx, existing); err != nil {
 		log.Error("failed to update charge", "error", err)
+		if errors.Is(err, charge.ErrConcurrentModification) {
+			response.Conflict(c, err.Error())
+			return
+		}
 		respondInternalError(c, err)
 		return
 	}
@@ -472,32 +521,32 @@ func (h *ChargeHandler) Pay(c *gin.Context) {
 	if !validation.BindJSON(c, &req) {
 		return
 	}
+	idempotencyKey := strings.TrimSpace(getChargeIdempotencyKey(c))
+	if idempotencyKey == "" {
+		response.ValidationError(c, "Idempotency-Key header is required")
+		return
+	}
+	paymentID := events.DeriveNotificationID("charge.payment", tenantID, id, idempotencyKey)
 
-	ch, err := h.service.GetByID(ctx, tenantID, id)
+	// Unificado com ReconcileManual: ambos passam por MarkPaid
+	// que acumula pagamentos (FIN-E2E-18), dispara transfer hook,
+	// publica charge.paid na quitação, sincroniza transactions e grava audit.
+	updated, err := h.service.MarkPaidIdempotent(ctx, tenantID, id, req.PaymentMethod, req.PaidAmount, paymentID, time.Now())
 	if err != nil {
-		log.Warn("failed to get charge", "error", err)
-		if errors.Is(err, charge.ErrNotFound) {
+		log.Warn("failed to pay charge", "error", err)
+		switch {
+		case errors.Is(err, charge.ErrNotFound):
 			response.NotFound(c, err.Error())
-		} else {
+		case errors.Is(err, charge.ErrInvalidState), errors.Is(err, charge.ErrConcurrentModification):
+			response.Conflict(c, err.Error())
+		default:
 			respondInternalError(c, err)
 		}
 		return
 	}
 
-	if err := ch.Pay(req.PaidAmount, req.PaymentMethod); err != nil {
-		log.Warn("failed to pay charge", "error", err)
-		response.ValidationError(c, err.Error())
-		return
-	}
-
-	if err := h.service.Update(ctx, ch); err != nil {
-		log.Error("failed to update charge after payment", "error", err)
-		respondInternalError(c, err)
-		return
-	}
-
 	log.Info("charge paid successfully")
-	response.Success(c, "Charge paid successfully", ch)
+	response.Success(c, "Charge paid successfully", updated)
 }
 
 // Notify godoc
@@ -667,10 +716,24 @@ func (h *ChargeHandler) ReconcileManual(c *gin.Context) {
 	if !validation.BindJSON(c, &req) {
 		return
 	}
-	updated, err := h.service.MarkPaid(ctx, tenantID, c.Param("id"), req.PaymentMethod, req.PaidAmount)
+	idempotencyKey := strings.TrimSpace(getChargeIdempotencyKey(c))
+	if idempotencyKey == "" {
+		response.ValidationError(c, "Idempotency-Key header is required")
+		return
+	}
+	chargeID := c.Param("id")
+	paymentID := events.DeriveNotificationID("charge.payment", tenantID, chargeID, idempotencyKey)
+	updated, err := h.service.MarkPaidIdempotent(ctx, tenantID, chargeID, req.PaymentMethod, req.PaidAmount, paymentID, req.PaidAt)
 	if err != nil {
 		log.Error("manual reconcile failed", "error", err)
-		response.ValidationError(c, err.Error())
+		switch {
+		case errors.Is(err, charge.ErrNotFound):
+			response.NotFound(c, err.Error())
+		case errors.Is(err, charge.ErrInvalidState), errors.Is(err, charge.ErrConcurrentModification):
+			response.Conflict(c, err.Error())
+		default:
+			respondInternalError(c, err)
+		}
 		return
 	}
 	// Operator-supplied evidence (proof_url, note, paid_at claim) é registrada
@@ -751,6 +814,8 @@ func (h *ChargeHandler) CancelCharge(c *gin.Context) {
 			response.Conflict(c, "cannot cancel a paid charge")
 		case errors.Is(err, charge.ErrChargeAlreadyCancelled):
 			response.Conflict(c, "charge is already cancelled")
+		case errors.Is(err, charge.ErrInvalidState), errors.Is(err, charge.ErrConcurrentModification):
+			response.Conflict(c, err.Error())
 		default:
 			log.Error("cancel charge failed", "error", err)
 			respondInternalError(c, err)

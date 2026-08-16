@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/oginoino/toca/toca-financial/internal/domain/charge"
+	"github.com/oginoino/toca/toca-financial/internal/domain/transaction"
 )
 
 type mockChargeRepo struct {
@@ -22,6 +23,7 @@ type mockChargeRepo struct {
 	overdueErr      error
 	overdueCalls    int
 	overdueTenantID string
+	lockCalls       int
 }
 
 func (m *mockChargeRepo) Create(ctx context.Context, c *charge.Charge) error {
@@ -30,6 +32,10 @@ func (m *mockChargeRepo) Create(ctx context.Context, c *charge.Charge) error {
 }
 func (m *mockChargeRepo) GetByID(ctx context.Context, tenantID, id string) (*charge.Charge, error) {
 	return m.ch, m.getErr
+}
+func (m *mockChargeRepo) GetByIDForUpdate(ctx context.Context, tenantID, id string) (*charge.Charge, error) {
+	m.lockCalls++
+	return m.GetByID(ctx, tenantID, id)
 }
 func (m *mockChargeRepo) GetBySourceEventID(ctx context.Context, tenantID, sourceEventID string) (*charge.Charge, error) {
 	if m.ch != nil && m.ch.SourceEventID == sourceEventID {
@@ -238,5 +244,77 @@ func TestChargeService_ListOverdue_DelegatesToRepository(t *testing.T) {
 	repo.overdueErr = wantErr
 	if _, err := svc.ListOverdue(context.Background(), "tenant-overdue"); !errors.Is(err, wantErr) {
 		t.Fatalf("expected repository error to be preserved, got %v", err)
+	}
+}
+
+func TestChargeServiceMarkPaid_SettlesOnlySourceLinkedReceivable(t *testing.T) {
+	ctx := context.Background()
+	ch, err := charge.New("contract-1", "payer-1", "owner-1", "property-1", "tenant-1", charge.TypeRent, "Aluguel", "2026-08", 1000, time.Now())
+	if err != nil {
+		t.Fatalf("create charge: %v", err)
+	}
+	ch.SourceEventID = "charge-source-1"
+
+	chargeRepo := &mockChargeRepo{ch: ch}
+	txRepo := newStoringTxRepo()
+	receivable := transaction.New("contract-1", transaction.TypeReceita, "Aluguel", 1000, time.Now(), "tenant-1")
+	receivable.SourceEventID = ch.SourceEventID
+	commission := transaction.New("contract-1", transaction.TypeComissao, "Comissão corretor", 60, time.Now(), "tenant-1")
+	commission.SourceEventID = "commission-source-1"
+	expense := transaction.New("contract-1", transaction.TypeDespesa, "Despesa", 25, time.Now(), "tenant-1")
+	expense.SourceEventID = "expense-source-1"
+	for _, tx := range []*transaction.Transaction{receivable, commission, expense} {
+		if err := txRepo.Create(ctx, tx); err != nil {
+			t.Fatalf("create transaction: %v", err)
+		}
+	}
+
+	svc := NewChargeService(chargeRepo, nil)
+	svc.SetTxService(NewTransactionService(txRepo))
+	paid, err := svc.MarkPaid(ctx, "tenant-1", ch.ID, "PIX", 1000)
+	if err != nil {
+		t.Fatalf("mark paid: %v", err)
+	}
+	if paid.Status != charge.StatusPaid {
+		t.Fatalf("expected charge PAID, got %s", paid.Status)
+	}
+	if receivable.Status != transaction.StatusPaid {
+		t.Fatalf("expected linked receivable PAID, got %s", receivable.Status)
+	}
+	if commission.Status != transaction.StatusPending {
+		t.Fatalf("commission must remain PENDING, got %s", commission.Status)
+	}
+	if expense.Status != transaction.StatusPending {
+		t.Fatalf("expense must remain PENDING, got %s", expense.Status)
+	}
+}
+
+func TestChargeServiceMarkPaid_WithoutSourceLinkDoesNotGuessByContract(t *testing.T) {
+	ctx := context.Background()
+	ch, err := charge.New("contract-1", "payer-1", "owner-1", "property-1", "tenant-1", charge.TypeRent, "Aluguel", "2026-08", 1000, time.Now())
+	if err != nil {
+		t.Fatalf("create charge: %v", err)
+	}
+
+	chargeRepo := &mockChargeRepo{ch: ch}
+	txRepo := newStoringTxRepo()
+	receivable := transaction.New("contract-1", transaction.TypeReceita, "Lançamento sem vínculo", 1000, time.Now(), "tenant-1")
+	commission := transaction.New("contract-1", transaction.TypeComissao, "Comissão corretor", 60, time.Now(), "tenant-1")
+	for _, tx := range []*transaction.Transaction{receivable, commission} {
+		if err := txRepo.Create(ctx, tx); err != nil {
+			t.Fatalf("create transaction: %v", err)
+		}
+	}
+
+	svc := NewChargeService(chargeRepo, nil)
+	svc.SetTxService(NewTransactionService(txRepo))
+	if _, err := svc.MarkPaid(ctx, "tenant-1", ch.ID, "PIX", 1000); err != nil {
+		t.Fatalf("mark paid: %v", err)
+	}
+	if receivable.Status != transaction.StatusPending {
+		t.Fatalf("unlinked receivable must remain PENDING, got %s", receivable.Status)
+	}
+	if commission.Status != transaction.StatusPending {
+		t.Fatalf("commission must remain PENDING, got %s", commission.Status)
 	}
 }

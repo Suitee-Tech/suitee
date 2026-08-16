@@ -170,7 +170,7 @@ export function useCreateRentalChargeConfigMutation() {
       qc.setQueryData(rentalChargeConfigKey(vars.contract_id), res.config);
       qc.invalidateQueries({ queryKey: rentalChargeConfigKey(vars.contract_id) });
       qc.invalidateQueries({ queryKey: contractsKeys.charges(vars.contract_id) });
-      toast.success(`Configuração salva. ${res.charges_created} cobranças geradas.`);
+      toast.success("Configuração salva. As cobranças serão geradas após a assinatura.");
     },
     onError: (error: any) => {
       toast.error(error?.response?.data?.message ?? "Não foi possível salvar a configuração");

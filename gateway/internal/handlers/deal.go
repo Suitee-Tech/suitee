@@ -9,10 +9,19 @@ import (
 )
 
 func RegisterDeal(r *gin.Engine, cfg gwconfig.Config, pxy *proxy.Service) {
+	contractsRouter := func(c *gin.Context) {
+		path := c.Param("path")
+		if strings.HasSuffix(path, "/security-deposit-balance") {
+			pxy.ReverseProxy(cfg.FinancialServiceURL)(c)
+			return
+		}
+		pxy.ReverseProxy(cfg.DealServiceURL)(c)
+	}
+
 	r.Any("/api/v1/deals", pxy.ReverseProxy(cfg.DealServiceURL))
 	r.Any("/api/v1/deals/*path", pxy.ReverseProxy(cfg.DealServiceURL))
 	r.Any("/api/v1/contracts", pxy.ReverseProxy(cfg.DealServiceURL))
-	r.Any("/api/v1/contracts/*path", pxy.ReverseProxy(cfg.DealServiceURL))
+	r.Any("/api/v1/contracts/*path", contractsRouter)
 	r.Any("/api/v1/deal/internal", pxy.ReverseProxy(cfg.DealServiceURL))
 	r.Any("/api/v1/deal/internal/*path", pxy.ReverseProxy(cfg.DealServiceURL))
 	r.Any("/api/v1/contract-templates", pxy.ReverseProxy(cfg.DealServiceURL))
