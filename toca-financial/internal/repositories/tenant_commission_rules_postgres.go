@@ -31,7 +31,7 @@ func (r *tenantCommissionRulesPostgresRepository) List(ctx context.Context, tena
 	if tenantID == "" {
 		return nil, errors.New("tenant_id is required")
 	}
-	rows, err := r.db.QueryContext(ctx, `
+	rows, err := r.db.Query(ctx, `
 		SELECT role, metadata
 		FROM financial.tenant_commission_rules
 		WHERE tenant_id = $1 AND deleted_at IS NULL

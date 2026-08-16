@@ -5,6 +5,7 @@ export type CommissionRole = "captador" | "co_captador" | "visitador" | "fechame
 export type DeductionKind = "IRRF" | "INSS" | "ISS" | "OUTROS";
 
 export interface Deduction {
+  id?: string;
   kind: DeductionKind;
   description?: string;
   amount: number;
@@ -24,6 +25,7 @@ export interface Commission {
   status: CommissionStatus;
   contract_id?: string;
   payout_order_id?: string;
+  source_event_id?: string;
   proof_url?: string;
   note?: string;
   created_at: string;
@@ -77,8 +79,10 @@ class CommissionService {
     return res.data?.data;
   }
 
-  async createBatch(input: CreateCommissionBatchInput): Promise<Commission[]> {
-    const res = await api.post<{ data: Commission[] }>(`${this.baseUrl}/batch`, input);
+  async createBatch(input: CreateCommissionBatchInput, idempotencyKey?: string): Promise<Commission[]> {
+    const headers: Record<string, string> = {};
+    if (idempotencyKey) headers["X-Idempotency-Key"] = idempotencyKey;
+    const res = await api.post<{ data: Commission[] }>(`${this.baseUrl}/batch`, input, { headers });
     return res.data?.data || [];
   }
 
@@ -110,13 +114,15 @@ class CommissionService {
     return res.data?.data;
   }
 
-  async addDeduction(id: string, deduction: Deduction): Promise<Commission> {
+  async addDeduction(id: string, deduction: Deduction & { deduction_id?: string }): Promise<Commission> {
     const res = await api.post<{ data: Commission }>(`${this.baseUrl}/${id}/deductions`, deduction);
     return res.data?.data;
   }
 
-  async removeDeduction(id: string, index: number): Promise<Commission> {
-    const res = await api.delete<{ data: Commission }>(`${this.baseUrl}/${id}/deductions/${index}`);
+  async removeDeduction(id: string, deductionId: string): Promise<Commission> {
+    const res = await api.delete<{ data: Commission }>(
+      `${this.baseUrl}/${id}/deductions/${encodeURIComponent(deductionId)}`,
+    );
     return res.data?.data;
   }
 }

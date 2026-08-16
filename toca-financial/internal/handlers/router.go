@@ -60,26 +60,33 @@ func SetupRouter(
 	fiscalRepo := repository.NewFiscalPostgresRepository(pgDB)
 
 	commRepo := repository.NewCommissionPostgresRepository(pgDB)
-	commService := service.NewCommissionService(commRepo)
+	commService := service.NewCommissionService(commRepo).WithDB(pgDB)
 	commHandler := NewCommissionHandler(commService)
 
 	invRepo := repository.NewInvoicePostgresRepository(pgDB)
-	invService := service.NewInvoiceService(invRepo, eventBus)
-	invHandler := NewInvoiceHandler(invService)
 
 	txRepo := repository.NewTransactionPostgresRepository(pgDB)
 	txService := service.NewTransactionService(txRepo).
-		WithCommissionCleanup(commRepo)
+		WithDB(pgDB).
+		WithManualCommissionService(commService)
+	commService.WithManualTransactionService(txService)
 	txHandler := NewTransactionHandler(txService)
 
 	withdrawalRepo := repository.NewWithdrawalPostgresRepository(pgDB)
-	withdrawalService := service.NewWithdrawalService(withdrawalRepo)
+	withdrawalService := service.NewWithdrawalService(withdrawalRepo).
+		WithDB(pgDB).
+		WithJournalService(service.NewJournalService(repository.NewJournalPostgresRepository(pgDB)).WithDB(pgDB))
 	withdrawalHandler := NewWithdrawalHandler(withdrawalService)
 
 	// Consolidated financial reports (read-only aggregates).
 	financialReportRepo := repository.NewFinancialReportPostgresRepository(pgDB)
 	financialReportService := service.NewFinancialReportService(financialReportRepo)
 	financialReportHandler := NewFinancialReportHandler(financialReportService)
+
+	// Reconciliation dry-run report (FIN-COM-14)
+	reconciliationRepo := repository.NewReconciliationPostgresRepository(pgDB)
+	reconciliationService := service.NewReconciliationService(reconciliationRepo)
+	reconciliationHandler := NewReconciliationHandler(reconciliationService)
 
 	chargeRepo := repository.NewChargePostgresRepository(pgDB)
 	rentalConfigRepo := repository.NewRentalChargeConfigPostgresRepository(pgDB)
@@ -88,7 +95,13 @@ func SetupRouter(
 	rentalConfigHandler := NewRentalChargeConfigHandler(rentalConfigService)
 
 	chargeService := service.NewChargeService(chargeRepo, rentalConfigRepo).
-		WithEventBus(eventBus)
+		WithDB(pgDB).
+		WithEventBus(eventBus).
+		WithInvoiceReservations(invRepo)
+	invService := service.NewInvoiceService(invRepo, eventBus).
+		WithPaymentApplication(chargeService).
+		WithDB(pgDB)
+	invHandler := NewInvoiceHandler(invService)
 	// Wire downstream clients for the Notify flow. Both are nil-safe inside
 	// the service, so missing envs degrade gracefully instead of crashing.
 	chargeService.SetCommClient(clients.NewCommClient())
@@ -162,6 +175,8 @@ func SetupRouter(
 	payoutOrderService := service.NewPayoutOrderService(payoutOrderRepo)
 	payoutOrchestration := service.NewPayoutOrchestrationService(payoutOrderRepo, chargeRepo, clients.NewDealClient())
 	payoutOrderService.SetCommissionService(commService)
+	partnerRoyaltyRepo := repository.NewPartnerRoyaltyPostgresRepository(pgDB)
+	payoutOrderService.SetPartnerRoyaltyService(service.NewPartnerRoyaltyService(partnerRoyaltyRepo))
 	payoutOrchestration.SetCommissionService(commService)
 	payoutOrderHandler := NewPayoutOrderHandler(payoutOrderService, payoutOrchestration)
 
@@ -190,6 +205,8 @@ func SetupRouter(
 	// é o source-of-truth do AdminFeePct (default 10%).
 	transferChargeHook := service.NewTransferChargeHook(transferService, tenantSettingsService)
 	chargeService.SetTransferHook(transferChargeHook)
+	chargeService.SetTxService(txService)
+	chargeService.SetCollectionResolver(delinquencyService)
 
 	commissionRulesRepo := repository.NewTenantCommissionRulesPostgresRepository(pgDB)
 	commissionRulesService := service.NewCommissionRulesService(commissionRulesRepo)
@@ -201,7 +218,7 @@ func SetupRouter(
 	// Financial preview engine — read-only, projeta o ciclo financeiro
 	// (charges + commissions + transfers) antes da assinatura. Sem
 	// efeito colateral; reusa BuildChargesPreview dos services já
-	// construídos acima e ResolveBrokerCommissionShares do event_handler.
+	// construídos acima e ResolveCommissionPlan do pacote services.
 	financialPreviewService := service.NewFinancialPreviewService(
 		clients.NewDealClient(),
 		rentalConfigService,
@@ -209,6 +226,7 @@ func SetupRouter(
 		commissionRulesService,
 		tenantSettingsService,
 	)
+	financialPreviewService.SetCrossCompanyLookup(crossRepo)
 	financialPreviewHandler := NewFinancialPreviewHandler(financialPreviewService)
 
 	// Optional: Supabase storage para proofs. Quando as envs não estão
@@ -312,7 +330,7 @@ func SetupRouter(
 		commissions.POST("/:id/pay", auth.RequirePermission(permissionProvider, "finance:write"), commHandler.MarkPaid)
 		commissions.POST("/:id/cancel", auth.RequirePermission(permissionProvider, "finance:write"), commHandler.CancelCommission)
 		commissions.POST("/:id/deductions", auth.RequirePermission(permissionProvider, "finance:write"), commHandler.AddDeduction)
-		commissions.DELETE("/:id/deductions/:index", auth.RequirePermission(permissionProvider, "finance:write"), commHandler.RemoveDeduction)
+		commissions.DELETE("/:id/deductions/:deductionId", auth.RequirePermission(permissionProvider, "finance:write"), commHandler.RemoveDeduction)
 	}
 
 	commissionsBatch := secured.Group("/commissions")
@@ -354,6 +372,8 @@ func SetupRouter(
 		reports.GET("/financial/dre", auth.RequirePermission(permissionProvider, "finance:read"), financialReportHandler.DRE)
 		reports.GET("/financial/cashflow", auth.RequirePermission(permissionProvider, "finance:read"), financialReportHandler.CashFlow)
 		reports.GET("/financial/kpis", auth.RequirePermission(permissionProvider, "finance:read"), financialReportHandler.KPIs)
+		// FIN-COM-14: reconciliation dry-run report
+		reports.GET("/financial/reconciliation", auth.RequirePermission(permissionProvider, "finance:read"), reconciliationHandler.Run)
 	}
 
 	invoices := securedFast.Group("/invoices")
@@ -367,6 +387,7 @@ func SetupRouter(
 	transactions := securedFast.Group("/transactions")
 	{
 		transactions.POST("", auth.RequirePermission(permissionProvider, "finance:write"), txHandler.Create)
+		transactions.POST("/batch", auth.RequirePermission(permissionProvider, "finance:write"), txHandler.CreateBatch)
 		transactions.GET("", auth.RequirePermission(permissionProvider, "finance:read"), txHandler.List)
 		transactions.GET("/:id", auth.RequirePermission(permissionProvider, "finance:read"), txHandler.GetByID)
 		transactions.PUT("/:id", auth.RequirePermission(permissionProvider, "finance:write"), txHandler.Update)
@@ -436,6 +457,9 @@ func SetupRouter(
 	payoutOrders := securedFast.Group("/payout-orders")
 	{
 		payoutOrders.GET("", auth.RequirePermission(permissionProvider, "finance:read"), payoutOrderHandler.List)
+		// FIN-COM-13: totais server-side independentes da paginação.
+		// Precisa vir antes de /:id para "totals" não ser capturado como :id.
+		payoutOrders.GET("/totals", auth.RequirePermission(permissionProvider, "finance:read"), payoutOrderHandler.Totals)
 		payoutOrders.GET("/:id", auth.RequirePermission(permissionProvider, "finance:read"), payoutOrderHandler.GetByID)
 		payoutOrders.POST("/:id/approve", auth.RequirePermission(permissionProvider, "finance:approve_transfer"), payoutOrderHandler.Approve)
 		payoutOrders.POST("/:id/mark-paid", auth.RequirePermission(permissionProvider, "finance:approve_transfer"), payoutOrderHandler.MarkPaid)

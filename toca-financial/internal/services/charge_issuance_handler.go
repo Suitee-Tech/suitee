@@ -8,13 +8,10 @@ import (
 	"github.com/oginoino/toca/toca-financial/internal/domain/rental_charge_config"
 )
 
-// ChargeIssuanceHandler is the first step of the contract.signed
-// pipeline. No modelo manual de provisionamento (sem emissão de
-// cobrança e sem gateway) ele NÃO gera Charges: persiste apenas a base
-// de controle — o rental_charge_config / sale_billing_plan (cronograma
-// do que será devido) e o agregado Rental para navegação. A geração de
-// Charges segue disponível (GenerateChargesByID / CreateAndGenerateCharges)
-// caso a cobrança seja reativada no futuro.
+// ChargeIssuanceHandler is the first step of the contract.signed pipeline.
+// RENT persists its recurring configuration/aggregate; SALE materializes the
+// operator-approved draft into a billing plan plus deterministic manual
+// receivable Charges. No gateway charge is created.
 //
 // chargeService é preservado no struct para compatibilidade de wiring
 // (NewChargeIssuanceHandler) mas não é mais usado aqui.
@@ -47,10 +44,9 @@ func NewChargeIssuanceHandler(
 	}
 }
 
-// Handle persiste a base de controle do deal sem emitir cobranças: para
-// RENT, o rental_charge_config + o agregado Rental; para SALE, o
-// SaleBillingPlan a partir do draft. Os provisionamentos (comissão,
-// repasse, payout) nascem nos passos seguintes da chain.
+// Handle persists the deal's billing basis: RENT config + aggregate, or the
+// SALE plan and its manual receivable schedule. Commission, transfer and
+// payout obligations are handled by the later steps.
 func (h *ChargeIssuanceHandler) Handle(ctx context.Context, in ContractFinancialsInput) error {
 	p := in.Payload
 	if isRentalDealType(p.Type) {
@@ -75,7 +71,11 @@ func (h *ChargeIssuanceHandler) provisionRentalConfig(ctx context.Context, in Co
 	p := in.Payload
 	defaultDueDay := 7
 	if h.tenantSettings != nil {
-		if settings, err := h.tenantSettings.Get(ctx, p.TenantID); err == nil && settings != nil && settings.DefaultDueDay > 0 {
+		settings, err := h.tenantSettings.Get(ctx, p.TenantID)
+		if err != nil {
+			return fmt.Errorf("load tenant financial settings: %w", err)
+		}
+		if settings != nil && settings.DefaultDueDay > 0 {
 			defaultDueDay = settings.DefaultDueDay
 		}
 	}
@@ -87,15 +87,16 @@ func (h *ChargeIssuanceHandler) provisionRentalConfig(ctx context.Context, in Co
 		in.StartDate, in.EndDate, firstChargeDate, firstChargeType,
 		defaultDueDay, monthlyCents,
 	); err != nil {
-		return fmt.Errorf("failed to create rental charge config: %v", err)
+		return fmt.Errorf("failed to create rental charge config: %w", err)
 	}
 	return nil
 }
 
 // createRentalAggregate persiste a row Rental consolidada para que a UX
 // admin e o portal naveguem sem percorrer contract→deal manualmente.
-// Best-effort: a config já está em base, e o agregado pode ser
-// backfilled via CLI se necessário.
+// Fail-fast: roda dentro da mesma transação do contrato assinado, então uma
+// falha aqui reverte a config já escrita e mantém a entrega recuperável via
+// redelivery do evento.
 func (h *ChargeIssuanceHandler) createRentalAggregate(ctx context.Context, in ContractFinancialsInput) error {
 	if h.rentalService == nil {
 		return nil
@@ -121,15 +122,14 @@ func (h *ChargeIssuanceHandler) createRentalAggregate(ctx context.Context, in Co
 		EndDate:           in.EndDate,
 		MonthlyValueCents: monthlyCents,
 	}); err != nil {
-		return &BestEffortError{Phase: "rental_aggregate", Err: err}
+		return fmt.Errorf("failed to create rental aggregate: %w", err)
 	}
 	return nil
 }
 
-// provisionSalePlan materializa o SaleBillingPlan a partir do draft do
-// operador SEM gerar charges. Sem draft ativo, nada é criado (sem
-// fallback de cobrança à vista no modelo manual) — a comissão/payout do
-// SALE ainda são provisionados nos passos seguintes da chain.
+// provisionSalePlan materializes the operator's active draft and its manual
+// receivable charges. No gateway is involved: rows start PENDING and are
+// settled through the same idempotent payment flow as rent.
 func (h *ChargeIssuanceHandler) provisionSalePlan(ctx context.Context, in ContractFinancialsInput) error {
 	if h.saleBillingPlanService == nil {
 		return nil
@@ -138,8 +138,11 @@ func (h *ChargeIssuanceHandler) provisionSalePlan(ctx context.Context, in Contra
 	if !isSaleDealType(p.Type) {
 		return nil
 	}
-	if _, err := h.saleBillingPlanService.CreatePlanFromDraftOnly(
+	// The frozen contract value must equal the draft total; stale drafts are
+	// rejected before any monetary row is written.
+	if _, _, err := h.saleBillingPlanService.CreateFromDraft(
 		ctx, p.TenantID, p.ContractID, p.DealID, p.CustomerID, p.OwnerID, p.PropertyID,
+		int64(math.Round(p.Value*100)),
 	); err != nil {
 		return fmt.Errorf("failed to materialize SALE billing plan: %v", err)
 	}

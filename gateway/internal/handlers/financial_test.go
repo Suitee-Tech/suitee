@@ -1,6 +1,9 @@
 package handlers
 
 import (
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 
 	gwconfig "github.com/oginoino/toca/gateway/internal/config"
@@ -29,6 +32,47 @@ func TestRegisterFinancialProxiesFinancialPreview(t *testing.T) {
 	for _, path := range want {
 		if !registered[path] {
 			t.Errorf("gateway does not proxy %q to the financial service; financial-preview requests would 404", path)
+		}
+	}
+}
+
+func TestRegisterDealDispatchesSecurityDepositBalanceToFinancial(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	deal := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte("deal"))
+	}))
+	defer deal.Close()
+	financial := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte("financial"))
+	}))
+	defer financial.Close()
+
+	r := gin.New()
+	RegisterDeal(r, gwconfig.Config{
+		DealServiceURL:      deal.URL,
+		FinancialServiceURL: financial.URL,
+	}, proxy.New())
+
+	gw := httptest.NewServer(r)
+	defer gw.Close()
+
+	cases := []struct {
+		path string
+		want string
+	}{
+		{"/api/v1/contracts/contract-1", "deal"},
+		{"/api/v1/contracts/contract-1/security-deposit-balance", "financial"},
+	}
+	for _, tc := range cases {
+		resp, err := http.Get(gw.URL + tc.path)
+		if err != nil {
+			t.Fatalf("GET %s: %v", tc.path, err)
+		}
+		body, _ := io.ReadAll(resp.Body)
+		_ = resp.Body.Close()
+		if got := string(body); got != tc.want {
+			t.Errorf("%s routed to %q, want %q", tc.path, got, tc.want)
 		}
 	}
 }

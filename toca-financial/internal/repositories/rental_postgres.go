@@ -25,7 +25,7 @@ func NewRentalPostgresRepository(db *database.PostgresDB) rental.Repository {
 func (r *rentalPostgresRepository) Create(ctx context.Context, ren *rental.Rental) error {
 	metadata, _ := json.Marshal(ren)
 	query := `INSERT INTO financial.rentals (id, tenant_id, metadata) VALUES ($1, $2, $3) RETURNING created_at`
-	return r.db.QueryRowContext(ctx, query, ren.ID, ren.TenantID, string(metadata)).Scan(&ren.CreatedAt)
+	return r.db.QueryRow(ctx, query, ren.ID, ren.TenantID, string(metadata)).Scan(&ren.CreatedAt)
 }
 
 // CreateInTx writes the rental using the caller-supplied transaction so
@@ -42,7 +42,7 @@ func (r *rentalPostgresRepository) CreateInTx(ctx context.Context, tx *sqlx.Tx, 
 
 func (r *rentalPostgresRepository) GetByID(ctx context.Context, tenantID, id string) (*rental.Rental, error) {
 	var metadata []byte
-	err := r.db.QueryRowContext(ctx, `
+	err := r.db.QueryRow(ctx, `
 		SELECT metadata FROM financial.rentals
 		WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL
 	`, id, tenantID).Scan(&metadata)
@@ -71,7 +71,7 @@ func (r *rentalPostgresRepository) lookupOne(ctx context.Context, predicate, ten
 		WHERE tenant_id = $1 AND deleted_at IS NULL AND %s
 		ORDER BY created_at DESC LIMIT 1
 	`, predicate)
-	if err := r.db.QueryRowContext(ctx, q, tenantID, id).Scan(&metadata); err != nil {
+	if err := r.db.QueryRow(ctx, q, tenantID, id).Scan(&metadata); err != nil {
 		return nil, fmt.Errorf("rental not found: %w", err)
 	}
 	var ren rental.Rental
@@ -111,7 +111,7 @@ func (r *rentalPostgresRepository) ListForLeadIDs(ctx context.Context, tenantID 
 	if len(leadIDs) == 0 {
 		return []*rental.Rental{}, nil
 	}
-	rows, err := r.db.QueryContext(ctx, `
+	rows, err := r.db.Query(ctx, `
 		SELECT metadata FROM financial.rentals
 		WHERE tenant_id = $1
 		  AND deleted_at IS NULL
@@ -141,7 +141,7 @@ func (r *rentalPostgresRepository) ListForLeadIDs(ctx context.Context, tenantID 
 }
 
 func (r *rentalPostgresRepository) listMany(ctx context.Context, query, tenantID, secondArg string) ([]*rental.Rental, error) {
-	rows, err := r.db.QueryContext(ctx, query, tenantID, secondArg)
+	rows, err := r.db.Query(ctx, query, tenantID, secondArg)
 	if err != nil {
 		return nil, err
 	}
@@ -163,7 +163,7 @@ func (r *rentalPostgresRepository) listMany(ctx context.Context, query, tenantID
 
 func (r *rentalPostgresRepository) Update(ctx context.Context, ren *rental.Rental) error {
 	metadata, _ := json.Marshal(ren)
-	_, err := r.db.ExecContext(ctx, `
+	_, err := r.db.Exec(ctx, `
 		UPDATE financial.rentals SET metadata = $1, updated_at = NOW()
 		WHERE id = $2 AND tenant_id = $3 AND deleted_at IS NULL
 	`, string(metadata), ren.ID, ren.TenantID)

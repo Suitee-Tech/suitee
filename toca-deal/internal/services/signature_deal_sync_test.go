@@ -255,3 +255,40 @@ func TestSignContract_SyncsDealSignersWhenComplete(t *testing.T) {
 		t.Errorf("deal.Parties[0].SignStatus = %q, want %q", d.Parties[0].SignStatus, deal.SignerStatusSigned)
 	}
 }
+
+func TestSignContract_RetryAfterSignedDoesNotRepublishFinancialEvent(t *testing.T) {
+	d, _ := deal.New(deal.TypeSale, "prop-1", "owner-1", "cust-1", "broker-1", 500000, "tenant-1")
+	d.ID = "deal-1"
+	_ = d.AddSigner("Maria Compradora", "maria@example.com", deal.SignatoryRoleComprador)
+	signerID := d.Signers[0].ID
+
+	c := &contract.Contract{
+		ID:        "contract-1",
+		DealID:    d.ID,
+		TenantID:  "tenant-1",
+		Status:    contract.StatusPending,
+		Type:      contract.TypeVenda,
+		StartDate: time.Now(),
+		Signatories: []contract.Signatory{
+			{ID: signerID, Name: "Maria Compradora", Email: "maria@example.com", Role: contract.RoleComprador},
+		},
+	}
+
+	bus := &recordingBus{}
+	svc := service.NewContractService(&mockContractRepo{c: c}, &mockDealRepo{d: d}, bus, nil)
+	ctx := context.Background()
+
+	if _, err := svc.SignContract(ctx, "tenant-1", c.ID, signerID, "signature-bytes"); err != nil {
+		t.Fatalf("first SignContract: %v", err)
+	}
+	if _, err := svc.SignContract(ctx, "tenant-1", c.ID, signerID, "signature-bytes"); err != nil {
+		t.Fatalf("retry SignContract: %v", err)
+	}
+
+	if got := len(bus.published); got != 1 {
+		t.Fatalf("published events = %d, want 1 contract.signed after retry", got)
+	}
+	if got := bus.published[0].Name(); got != "deal.contract.signed" {
+		t.Fatalf("published event = %q, want deal.contract.signed", got)
+	}
+}

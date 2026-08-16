@@ -250,7 +250,8 @@ func (h *WithdrawalHandler) writeErr(c *gin.Context, err error) {
 	case errors.Is(err, withdrawal.ErrAmountTooLow),
 		errors.Is(err, withdrawal.ErrNotPending),
 		errors.Is(err, withdrawal.ErrNotApproved),
-		errors.Is(err, withdrawal.ErrNotCancelable):
+		errors.Is(err, withdrawal.ErrNotCancelable),
+		errors.Is(err, withdrawal.ErrInsufficientBalance):
 		response.ValidationError(c, err.Error())
 	default:
 		respondInternalError(c, err)

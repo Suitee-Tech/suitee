@@ -1,7 +1,20 @@
 import api from './api';
 
 export type TransactionType = 'receita' | 'despesa' | 'repasse' | 'comissao';
-export type TransactionStatus = 'Pendente' | 'Pago' | 'Em Atraso';
+// Canonical lifecycle enum (backend source of truth) plus the legacy Portuguese
+// strings still produced by some read paths. New writes always use the
+// canonical values; the legacy members remain for backward-compatible reads.
+export type TransactionStatus =
+  | 'PENDING'
+  | 'PAID'
+  | 'OVERDUE'
+  | 'REVERSED'
+  | 'CANCELLED'
+  | 'Pendente'
+  | 'Pago'
+  | 'Em Atraso'
+  | 'Estornado'
+  | 'Cancelado';
 export type PayerKind = 'tenant' | 'owner' | 'broker' | 'partner' | 'external';
 
 export interface TransactionDTO {
@@ -26,6 +39,12 @@ export interface TransactionDTO {
  tenant_id: string;
  created_at: string;
  updated_at: string;
+ /** Deterministic event key present on automatically generated ledger rows. */
+ source_event_id?: string;
+ /** Stable identifier shared by every line of one manual batch. */
+ operation_id?: string;
+ /** Stable unique identifier of this posting inside the batch. */
+ posting_id?: string;
 }
 
 export interface CreateTransactionDTO {
@@ -69,6 +88,33 @@ export interface UpdateTransactionDTO {
  utility_deductions?: number;
 }
 
+export interface CreateTransactionBatchItem {
+  contract_id: string;
+  type: TransactionType;
+  description: string;
+  value: number;
+  date: string;
+  category?: string;
+  payment_method?: string;
+  broker_id?: string;
+  role?: string;
+}
+
+export interface CreateTransactionBatchResult {
+  transaction: TransactionDTO;
+  index: number;
+  error?: string;
+}
+
+export interface ManualCommissionBatchItem {
+  deal_id: string;
+  contract_id?: string;
+  broker_id: string;
+  role?: string;
+  percentage?: number;
+  amount: number;
+}
+
 class TransactionService {
  private readonly baseUrl = '/transactions';
 
@@ -87,6 +133,19 @@ class TransactionService {
  return response.data;
  }
 
+ async createBatch(
+  items: CreateTransactionBatchItem[],
+  operationId: string,
+  commissions: ManualCommissionBatchItem[] = [],
+ ) {
+  const response = await api.post<{ data: CreateTransactionBatchResult[] }>(
+   `${this.baseUrl}/batch`,
+   { items, ...(commissions.length > 0 ? { commissions } : {}) },
+   { headers: { "Idempotency-Key": operationId } },
+  );
+  return response.data;
+ }
+
  async update(id: string, data: UpdateTransactionDTO) {
  const response = await api.put<{ data: TransactionDTO }>(`${this.baseUrl}/${id}`, data);
  return response.data;
@@ -103,4 +162,3 @@ class TransactionService {
 }
 
 export const transactionService = new TransactionService();
-

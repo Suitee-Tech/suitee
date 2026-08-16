@@ -11,6 +11,7 @@ import {
 } from '../ui/dialog';
 import { Button } from '../ui/button';
 import { proofService } from '../services/proof.service';
+import type { PayoutSettlementMethod } from '../services/payoutOrder.service';
 
 interface PayoutMarkPaidModalProps {
   open: boolean;
@@ -18,7 +19,7 @@ interface PayoutMarkPaidModalProps {
   payoutLabel?: string;
   onClose: () => void;
   onConfirm: (input: {
-    method: string;
+    method: PayoutSettlementMethod;
     proofUrl: string;
     proofFilename: string;
     note?: string;
@@ -32,14 +33,14 @@ export function PayoutMarkPaidModal({
   onClose,
   onConfirm,
 }: PayoutMarkPaidModalProps) {
-  const [method, setMethod] = useState('PIX');
+  const [method, setMethod] = useState<PayoutSettlementMethod>('MANUAL_PIX');
   const [note, setNote] = useState('');
   const [file, setFile] = useState<File | null>(null);
   const [uploading, setUploading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
   const reset = () => {
-    setMethod('PIX');
+    setMethod('MANUAL_PIX');
     setNote('');
     setFile(null);
   };
@@ -83,14 +84,12 @@ export function PayoutMarkPaidModal({
             <label className="block text-sm font-medium mb-1">Método</label>
             <select
               value={method}
-              onChange={(e) => setMethod(e.target.value)}
+              onChange={(e) => setMethod(e.target.value as PayoutSettlementMethod)}
               className="w-full px-3 py-2 bg-card border border-border rounded-xl text-sm"
             >
-              <option value="PIX">PIX</option>
-              <option value="TED">TED</option>
-              <option value="BOLETO">Boleto</option>
-              <option value="DINHEIRO">Dinheiro</option>
-              <option value="OUTRO">Outro</option>
+              <option value="MANUAL_PIX">PIX</option>
+              <option value="MANUAL_TED">TED</option>
+              <option value="OTHER">Outro</option>
             </select>
           </div>
           <div>
@@ -135,4 +134,3 @@ export function PayoutMarkPaidModal({
     </Dialog>
   );
 }
-

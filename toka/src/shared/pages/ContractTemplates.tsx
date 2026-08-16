@@ -7,12 +7,19 @@ import { EmptyState } from "../ui/EmptyState";
 import { Button } from "../ui/button";
 import { toast } from "sonner";
 import { BlankDOCX, getFileObject } from "superdoc";
-import PizZip from "pizzip";
 import { useVariableDetection } from "../hooks/useVariableDetection";
 import { useDomVariableHighlight } from "../hooks/useDomVariableHighlight";
 import { VariableSidebar } from "../components/contract-editor/VariableSidebar";
 import { VariableMappingDialog } from "../components/contract-editor/VariableMappingDialog";
 import { TextToVariablePopover } from "../components/contract-editor/TextToVariablePopover";
+import { isSystemVariable } from "../contracts/contractVariables";
+import {
+  type DocxVariableMarker,
+  formatDocxTemplateIssue,
+  inspectDocxTemplate,
+  replaceDocxText,
+  replaceDocxVariable,
+} from "../utils/docx";
 
 const EDITOR_USER = { name: "Admin", email: "admin@suitee.com" };
 
@@ -55,6 +62,46 @@ const fileToBase64 = (file: File | Blob): Promise<string> => {
     reader.onerror = (error) => reject(error);
   });
 };
+
+/**
+ * Lê o texto renderizado nas coordenadas (x, y) usando caretRangeFromPoint.
+ * Retorna uma string única o suficiente para localizar a posição no documento.
+ */
+function getTextAtPoint(x: number, y: number): string | null {
+  try {
+    const doc = document as any;
+    let range: Range | null = null;
+
+    if (doc.caretRangeFromPoint) {
+      range = doc.caretRangeFromPoint(x, y);
+    } else if (doc.caretPositionFromPoint) {
+      const pos = doc.caretPositionFromPoint(x, y);
+      if (pos) {
+        range = document.createRange();
+        range.setStart(pos.offsetNode, pos.offset);
+        range.collapse(true);
+      }
+    }
+
+    if (!range) return null;
+
+    // Expande o range para pegar contexto ao redor (até 40 chars)
+    const node = range.startContainer;
+    if (node.nodeType !== Node.TEXT_NODE) return null;
+
+    const text = node.textContent || "";
+    const offset = range.startOffset;
+
+    // Pega até 30 caracteres antes e depois da posição
+    const start = Math.max(0, offset - 30);
+    const end = Math.min(text.length, offset + 30);
+    const context = text.substring(start, end).trim();
+
+    return context || null;
+  } catch {
+    return null;
+  }
+}
 
 const injectVariableStyles = () => {
   if (document.getElementById("superdoc-variable-styles")) return;
@@ -101,6 +148,9 @@ export function ContractTemplates() {
     mode: "map" | "remap";
     oldKey?: string;
     isSingleReplace?: boolean;
+    occurrenceIndex?: number;
+    marker?: DocxVariableMarker;
+    sourceTag?: string;
   }>({ key: "", mode: "map" });
 
   const [isDraggingOverEditor, setIsDraggingOverEditor] = useState(false);
@@ -140,7 +190,7 @@ export function ContractTemplates() {
       }
     };
 
-    const onDropFallback = (e: DragEvent) => {
+    const onDropFallback = async (e: DragEvent) => {
       dragCounter = 0;
       setIsDraggingOverEditor(false);
 
@@ -149,46 +199,52 @@ export function ContractTemplates() {
 
       e.preventDefault();
 
-      // Simula clique na posição exata do drop para o SuperDoc posicionar o cursor
-      const clickTarget = document.elementFromPoint(e.clientX, e.clientY);
-      if (clickTarget) {
-        const clickEvent = new MouseEvent("click", {
-          clientX: e.clientX,
-          clientY: e.clientY,
-          bubbles: true,
-          cancelable: true,
-          view: window,
-        });
-        clickTarget.dispatchEvent(clickEvent);
-      }
+      // 1. Lê o texto renderizado nas coordenadas do drop
+      const contextText = getTextAtPoint(e.clientX, e.clientY);
 
-      // Delay para o SuperDoc processar o clique e posicionar o cursor
-      setTimeout(async () => {
-        try {
-          const superdoc = editorRef.current?.getInstance();
-          const editor = superdoc?.activeEditor;
+      // 2. Usa Document API para localizar e inserir
+      try {
+        const superdoc = editorRef.current?.getInstance();
+        const editor = superdoc?.activeEditor;
 
-          // v2: usa Document API para inserir na posição do cursor
-          if (editor?.doc?.selection?.current && editor?.doc?.replace) {
-            const sel = await editor.doc.selection.current({ includeText: false });
-            // selection.current() retorna SelectionInfo.target (TextTarget)
-            // e SelectionInfo.selectionTarget (SelectionTarget para write APIs)
-            const writeTarget = (sel as any)?.selectionTarget ?? (sel as any)?.target;
-            if (writeTarget) {
-              await editor.doc.replace({ target: writeTarget, text });
-              setTimeout(() => detection.triggerScan(), 500);
-              toast.success(`Variável ${text} inserida no documento`);
-              return;
-            }
+        if (contextText && editor?.doc?.query?.match && editor?.doc?.replace) {
+          // Escapa caracteres especiais de regex
+          const escaped = contextText.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+          const result = await editor.doc.query.match({
+            select: { type: "text", pattern: escaped },
+          });
+
+          if ((result as any)?.items?.length > 0) {
+            const target = (result as any).items[0].target;
+            // Substitui o texto encontrado por ele mesmo + variável
+            await editor.doc.replace({
+              target,
+              text: contextText + text,
+            });
+            setTimeout(() => detection.triggerScan(), 500);
+            toast.success(`Variável ${text} inserida no documento`);
+            return;
           }
-        } catch (err) {
-          console.error("Erro ao inserir via Document API", err);
         }
 
-        // Fallback: copia para clipboard
-        navigator.clipboard.writeText(text);
-        toast.info(`Variável ${text} copiada — cole no documento com Ctrl+V`);
-      }, 80);
+        // Fallback: tenta selectionTarget (insere no cursor atual)
+        if (editor?.doc?.selection?.current && editor?.doc?.replace) {
+          const sel = await editor.doc.selection.current({ includeText: false });
+          const writeTarget = (sel as any)?.selectionTarget ?? (sel as any)?.target;
+          if (writeTarget) {
+            await editor.doc.replace({ target: writeTarget, text });
+            setTimeout(() => detection.triggerScan(), 500);
+            toast.success(`Variável ${text} inserida no documento`);
+            return;
+          }
+        }
+      } catch (err) {
+        console.error("Erro ao inserir via Document API", err);
+      }
+
+      // Último fallback: clipboard
+      navigator.clipboard.writeText(text);
+      toast.info(`Variável ${text} copiada — cole no documento com Ctrl+V`);
     };
 
     const onDragEnd = () => {
@@ -218,14 +274,24 @@ export function ContractTemplates() {
 
   useEffect(() => {
     const handleVariableClicked = (e: Event) => {
-      const customEvent = e as CustomEvent<{ key: string; pos: number }>;
-      const { key } = customEvent.detail;
+      const customEvent = e as CustomEvent<{
+        key: string;
+        marker?: DocxVariableMarker;
+        pos: number;
+        sourceTag?: string;
+      }>;
+      const { key, marker, sourceTag } = customEvent.detail;
 
       const isIdentified = detection.identifiedVars.some((v) => v.key === key);
       setMappingTarget({
         key,
         mode: isIdentified ? "remap" : "map",
-        isSingleReplace: true,
+        // Uma tag de lista não pode ser alterada isoladamente sem quebrar seu
+        // par de abertura/fechamento; nesse caso remapeamos a variável inteira.
+        isSingleReplace: !marker,
+        occurrenceIndex: customEvent.detail.pos,
+        marker,
+        sourceTag,
       });
       setMappingDialogOpen(true);
     };
@@ -338,7 +404,14 @@ export function ContractTemplates() {
   }, []);
 
   const handleReplaceVariable = useCallback(
-    async (oldKey: string, newKey: string, _isSingleReplace?: boolean) => {
+    async (
+      oldKey: string,
+      newKey: string,
+      isSingleReplace?: boolean,
+      occurrenceIndex?: number,
+      marker?: DocxVariableMarker,
+      sourceTag?: string,
+    ) => {
       if (oldKey === newKey) return;
 
       const superdoc = editorRef.current?.getInstance();
@@ -349,36 +422,30 @@ export function ContractTemplates() {
         if (!blobs || blobs.length === 0) return;
 
         const arrayBuffer = await blobs[0].arrayBuffer();
-        const zip = new PizZip(arrayBuffer);
-
-        const xmlParts = [
-          "word/document.xml",
-          "word/header1.xml",
-          "word/header2.xml",
-          "word/header3.xml",
-          "word/footer1.xml",
-          "word/footer2.xml",
-          "word/footer3.xml",
-        ];
-
-        for (const partName of xmlParts) {
-          const part = zip.file(partName);
-          if (part) {
-            let content = part.asText();
-            const oldPattern = `{{${oldKey}}}`;
-            const newPattern = `{{${newKey}}}`;
-            content = content.split(oldPattern).join(newPattern);
-            zip.file(partName, content);
-          }
+        const result = replaceDocxVariable(
+          arrayBuffer,
+          oldKey,
+          newKey,
+          {
+            replaceAll: !isSingleReplace,
+            occurrenceIndex,
+            marker,
+            sourceTag,
+          },
+        );
+        if (result.replacements === 0) {
+          toast.error(`A variável {{${oldKey}}} não foi encontrada no DOCX exportado`);
+          return;
         }
 
-        const out = zip.generate({ type: "arraybuffer" });
-        const newFile = new File([out], templateFile?.name || "template.docx", {
+        const newFile = new File([result.content], templateFile?.name || "template.docx", {
           type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
         });
 
         setTemplateFile(newFile);
-        toast.success(`Variável {{${oldKey}}} substituída por {{${newKey}}}`);
+        toast.success(
+          `${result.replacements} ocorrência(s) de {{${oldKey}}} substituída(s) por {{${newKey}}}`,
+        );
 
         setTimeout(() => detection.triggerScan(), 1000);
       } catch (e) {
@@ -390,90 +457,70 @@ export function ContractTemplates() {
   );
 
   const handleCreateVariableFromText = useCallback(
-    async (selectedText: string, variableKey: string) => {
+    async (selectedText: string, variableKey: string, selectionTarget?: unknown) => {
       const superdoc = editorRef.current?.getInstance();
-      if (!superdoc) return;
+      if (!superdoc) return false;
 
       try {
-        const blobs = await superdoc.exportEditorsToDOCX();
-        if (!blobs || blobs.length === 0) return;
-
-        const arrayBuffer = await blobs[0].arrayBuffer();
-        const zip = new PizZip(arrayBuffer);
-
-        const xmlParts = [
-          "word/document.xml",
-          "word/header1.xml",
-          "word/header2.xml",
-          "word/header3.xml",
-          "word/footer1.xml",
-          "word/footer2.xml",
-          "word/footer3.xml",
-        ];
-
-        // XML-escape do texto selecionado para corresponder ao conteúdo DOCX
-        const xmlEscaped = selectedText
-          .replace(/&/g, "&amp;")
-          .replace(/</g, "&lt;")
-          .replace(/>/g, "&gt;")
-          .replace(/"/g, "&quot;")
-          .replace(/'/g, "&apos;");
-
-        // Regex para capturar <w:t> que contém o texto (com ou sem xml:space)
-        const escapeRegex = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-        const textInWTRegex = new RegExp(
-          `(<w:t[^>]*>)(${escapeRegex(selectedText)}|${escapeRegex(xmlEscaped)})(</w:t>)`,
-          "g",
-        );
-
-        let replaced = false;
-        for (const partName of xmlParts) {
-          const part = zip.file(partName);
-          if (part) {
-            let content = part.asText();
-
-            // Tenta regex primeiro (captura texto dentro de <w:t>)
-            if (textInWTRegex.test(content)) {
-              textInWTRegex.lastIndex = 0;
-              content = content.replace(
-                textInWTRegex,
-                `$1{{${variableKey}}}$3`,
-              );
-              zip.file(partName, content);
-              replaced = true;
-            } else if (content.includes(selectedText)) {
-              // Fallback: texto puro no XML
-              content = content.replace(selectedText, `{{${variableKey}}}`);
-              zip.file(partName, content);
-              replaced = true;
-            } else if (content.includes(xmlEscaped)) {
-              // Fallback: texto escapado no XML
-              content = content.replace(xmlEscaped, `{{${variableKey}}}`);
-              zip.file(partName, content);
-              replaced = true;
-            }
+        const editor = superdoc.activeEditor;
+        if (selectionTarget && editor?.doc?.replace) {
+          const receipt = await editor.doc.replace({
+            target: selectionTarget as any,
+            text: `{{${variableKey}}}`,
+          });
+          const failed = (receipt as any)?.success === false || (receipt as any)?.ok === false;
+          if (!failed) {
+            setTimeout(() => detection.triggerScan(), 500);
+            return true;
           }
         }
 
-        if (!replaced) {
-          navigator.clipboard.writeText(`{{${variableKey}}}`);
+        const blobs = await superdoc.exportEditorsToDOCX();
+        if (!blobs || blobs.length === 0) return false;
+
+        const arrayBuffer = await blobs[0].arrayBuffer();
+        const matchCount = replaceDocxText(
+          arrayBuffer,
+          selectedText,
+          selectedText,
+        ).replacements;
+        if (matchCount !== 1) {
+          await navigator.clipboard.writeText(`{{${variableKey}}}`);
+          toast.info(
+            matchCount > 1
+              ? `O texto aparece ${matchCount} vezes. A variável foi copiada para evitar substituir o trecho errado.`
+              : `Variável {{${variableKey}}} copiada. Substitua o texto selecionado manualmente.`,
+          );
+          return false;
+        }
+
+        const result = replaceDocxText(
+          arrayBuffer,
+          selectedText,
+          `{{${variableKey}}}`,
+          false,
+        );
+
+        if (result.replacements === 0) {
+          await navigator.clipboard.writeText(`{{${variableKey}}}`);
           toast.info(
             `Variável {{${variableKey}}} copiada. Substitua o texto selecionado manualmente.`,
           );
-          return;
+          return false;
         }
 
-        const out = zip.generate({ type: "arraybuffer" });
-        const newFile = new File([out], templateFile?.name || "template.docx", {
+        const newFile = new File([result.content], templateFile?.name || "template.docx", {
           type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
         });
 
         setTemplateFile(newFile);
         setTimeout(() => detection.triggerScan(), 1000);
+        return true;
       } catch (e) {
         console.error("Error creating variable from text", e);
-        navigator.clipboard.writeText(`{{${variableKey}}}`);
+        await navigator.clipboard.writeText(`{{${variableKey}}}`);
         toast.info(`Variável {{${variableKey}}} copiada. Substitua o texto manualmente.`);
+        return false;
       }
     },
     [templateFile, detection],
@@ -492,18 +539,6 @@ export function ContractTemplates() {
         return;
       }
 
-      if (detection.unidentifiedKeys.length > 0) {
-        if (
-          !confirm(
-            `Existem ${detection.unidentifiedKeys.length} variáveis não identificadas no modelo (${detection.unidentifiedKeys.join(
-              ", ",
-            )}). Deseja salvar mesmo assim?`,
-          )
-        ) {
-          return;
-        }
-      }
-
       const blobs = await superdoc.exportEditorsToDOCX();
       if (!blobs || blobs.length === 0) {
         toast.error("Erro ao gerar arquivo do modelo");
@@ -512,13 +547,46 @@ export function ContractTemplates() {
 
       const docxBlob = blobs[0];
       const base64Content = await fileToBase64(docxBlob);
+      const inspection = inspectDocxTemplate(base64Content);
+
+      if (!inspection.valid) {
+        const details = inspection.issues
+          .slice(0, 3)
+          .map(formatDocxTemplateIssue)
+          .join("; ");
+        toast.error(`Corrija a formatação do modelo antes de salvar: ${details}`, {
+          duration: 9000,
+        });
+        return;
+      }
+
+      // A fonte de verdade é o DOCX exportado. A detecção visual pode ficar
+      // defasada ou perder tags cujas chaves estejam divididas entre runs.
+      const exportedVariables = inspection.variables;
+      const unidentifiedKeys = exportedVariables.filter((key) => {
+        if (isSystemVariable(key)) return false;
+        const root = key.split(".")[0];
+        return !isSystemVariable(root);
+      });
+
+      if (unidentifiedKeys.length > 0) {
+        if (
+          !confirm(
+            `Existem ${unidentifiedKeys.length} variáveis não identificadas no modelo (${unidentifiedKeys.join(
+              ", ",
+            )}). Deseja salvar mesmo assim?`,
+          )
+        ) {
+          return;
+        }
+      }
 
       if (isCreating) {
         await templateService.create({
           name: templateName,
           description: templateDesc,
           content: base64Content,
-          variables: detection.allFoundKeys,
+          variables: exportedVariables,
         });
         toast.success("Modelo criado com sucesso");
       } else if (editingTemplate) {
@@ -526,7 +594,7 @@ export function ContractTemplates() {
           name: templateName,
           description: templateDesc,
           content: base64Content,
-          variables: detection.allFoundKeys,
+          variables: exportedVariables,
         });
         toast.success("Modelo atualizado com sucesso");
       }
@@ -783,4 +851,3 @@ export function ContractTemplates() {
     </div>
   );
 }
-

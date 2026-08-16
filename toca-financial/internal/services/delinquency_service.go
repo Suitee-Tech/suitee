@@ -95,34 +95,38 @@ func (s *DelinquencyService) WithDB(db *database.PostgresDB) *DelinquencyService
 //  2. Per-tenant default (tenantFinancialSettings) — opcional.
 //  3. Global service config (DelinquencyConfig).
 //
-// Nil-safe at every layer: ausência de dealClient ou tenantSettings cai
-// para o próximo nível sem ruído. Errors de lookup também caem para o
-// próximo nível silenciosamente (logging fica no caller para evitar
-// poluir o tick por cada charge).
-func (s *DelinquencyService) rateForCharge(ctx context.Context, c *charge.Charge) (float64, float64) {
+// Nil dependencies mean that layer is intentionally unavailable and the next
+// configured level applies. A lookup error is different: silently applying a
+// fallback would persist the wrong monetary fee, so callers must skip/abort.
+func (s *DelinquencyService) rateForCharge(ctx context.Context, c *charge.Charge) (float64, float64, error) {
 	lateFee := s.config.LateFeePercent
 	interest := s.config.MonthlyInterestPercent
 
 	// Tenant-level default first — sobrescreve global, mas perde para
 	// per-contract abaixo.
 	if s.tenantSettings != nil && c != nil && c.TenantID != "" {
-		if ts, err := s.tenantSettings.Get(ctx, c.TenantID); err == nil && ts != nil {
-			if ts.DefaultLateFeePct > 0 {
-				lateFee = ts.DefaultLateFeePct
-			}
-			if ts.DefaultMonthlyInterestPct > 0 {
-				interest = ts.DefaultMonthlyInterestPct
-			}
+		ts, err := s.tenantSettings.Get(ctx, c.TenantID)
+		if err != nil {
+			return 0, 0, fmt.Errorf("load tenant delinquency settings: %w", err)
+		}
+		if ts != nil {
+			// Zero is an explicit and valid tenant policy (fee waiver), not a
+			// signal to fall back to the global 2%/1% defaults.
+			lateFee = ts.DefaultLateFeePct
+			interest = ts.DefaultMonthlyInterestPct
 		}
 	}
 
 	// Per-contract — vence se trouxer override.
 	if s.dealClient == nil || c == nil || c.ContractID == "" {
-		return lateFee, interest
+		return lateFee, interest, nil
 	}
 	contract, err := s.dealClient.GetContract(ctx, c.TenantID, c.ContractID)
-	if err != nil || contract == nil {
-		return lateFee, interest
+	if err != nil {
+		return 0, 0, fmt.Errorf("load contract delinquency settings: %w", err)
+	}
+	if contract == nil {
+		return lateFee, interest, nil
 	}
 	if contract.LateFeePct > 0 {
 		lateFee = contract.LateFeePct
@@ -130,7 +134,7 @@ func (s *DelinquencyService) rateForCharge(ctx context.Context, c *charge.Charge
 	if contract.MonthlyInterestPct > 0 {
 		interest = contract.MonthlyInterestPct
 	}
-	return lateFee, interest
+	return lateFee, interest, nil
 }
 
 // DelinquencyDashboard contains all dashboard data for the frontend
@@ -328,20 +332,43 @@ func (s *DelinquencyService) ProcessOverdueCharges(ctx context.Context) (*Proces
 
 	// 2. Process each charge
 	for _, c := range pendingCharges {
+		if c == nil {
+			continue
+		}
+		// Resolve every authoritative monetary input before mutating the
+		// aggregate, even in memory. A transient lookup failure must leave the
+		// charge untouched for a clean retry on the next tick.
+		lateFee, interest, err := s.rateForCharge(ctx, c)
+		if err != nil {
+			log.Printf("[Delinquency Engine] Skipping charge %s: %v", c.ID, err)
+			continue
+		}
+		expectedVersion := c.UpdatedAt
+		markedOverdue := c.Status == charge.StatusPending
 		// Mark as overdue
-		_ = c.MarkOverdue()
-		result.ChargesMarkedOverdue++
+		if err := c.MarkOverdue(); err != nil {
+			// A stale/malformed repository result must not reopen a terminal
+			// charge or emit a second overdue event.
+			log.Printf("[Delinquency Engine] Skipping charge %s in status %s: %v", c.ID, c.Status, err)
+			continue
+		}
 
-		// Calculate late fees (per-contract override → global default fallback)
-		lateFee, interest := s.rateForCharge(ctx, c)
 		c.CalculateLateFees(lateFee, interest)
-		result.LateFessCalculated++
 
 		// Update charge with new status and fees
-		if err := s.chargeRepo.Update(ctx, c); err != nil {
+		persisted, err := updateChargeIfCurrent(ctx, s.chargeRepo, c, expectedVersion)
+		if err != nil {
 			log.Printf("[Delinquency Engine] Failed to update charge %s: %v", c.ID, err)
 			continue
 		}
+		if !persisted {
+			log.Printf("[Delinquency Engine] Skipping concurrently modified charge %s", c.ID)
+			continue
+		}
+		if markedOverdue {
+			result.ChargesMarkedOverdue++
+		}
+		result.LateFessCalculated++
 
 		// Publish overdue event (typed contract — see pkg/events/contracts/financial_events.go).
 		if s.eventBus != nil {
@@ -384,6 +411,12 @@ func (s *DelinquencyService) ensureCollectionCase(ctx context.Context, c *charge
 	}
 
 	if existing != nil {
+		if existing.Status == collection.StatusResolved {
+			// RESOLVED is terminal. A compensating/reopen workflow must create
+			// or explicitly transition a case; the overdue tick cannot revive it.
+			return nil
+		}
+		expectedUpdatedAt := existing.UpdatedAt
 		// Update existing collection
 		existing.AddCharge(c.ID)
 
@@ -393,8 +426,8 @@ func (s *DelinquencyService) ensureCollectionCase(ctx context.Context, c *charge
 			totalDebt := 0.0
 			maxDays := 0
 			for _, ch := range charges {
-				if ch.Status != charge.StatusPaid && ch.Status != charge.StatusCancelled {
-					totalDebt += ch.TotalAmount.Float()
+				if ch != nil && charge.IsOutstandingStatus(ch.Status) {
+					totalDebt += remainingChargeDebt(ch)
 					days := ch.DaysOverdue()
 					if days > maxDays {
 						maxDays = days
@@ -404,7 +437,7 @@ func (s *DelinquencyService) ensureCollectionCase(ctx context.Context, c *charge
 			existing.RecalculateDebt(totalDebt, maxDays)
 		}
 
-		if err := s.collectionRepo.Update(ctx, existing); err != nil {
+		if err := updateCollectionIfCurrent(ctx, s.collectionRepo, existing, expectedUpdatedAt); err != nil {
 			return err
 		}
 		result.CollectionsUpdated++
@@ -418,13 +451,14 @@ func (s *DelinquencyService) ensureCollectionCase(ctx context.Context, c *charge
 	}
 
 	if activeByDebtor != nil && activeByDebtor.ContractID == c.ContractID {
+		expectedUpdatedAt := activeByDebtor.UpdatedAt
 		// Add charge to existing debtor collection
 		activeByDebtor.AddCharge(c.ID)
-		activeByDebtor.TotalDebt += c.TotalAmount.Float()
+		activeByDebtor.TotalDebt += remainingChargeDebt(c)
 		if c.DaysOverdue() > activeByDebtor.DaysOverdue {
 			activeByDebtor.DaysOverdue = c.DaysOverdue()
 		}
-		if err := s.collectionRepo.Update(ctx, activeByDebtor); err != nil {
+		if err := updateCollectionIfCurrent(ctx, s.collectionRepo, activeByDebtor, expectedUpdatedAt); err != nil {
 			return err
 		}
 		result.CollectionsUpdated++
@@ -437,7 +471,7 @@ func (s *DelinquencyService) ensureCollectionCase(ctx context.Context, c *charge
 		c.TenantPartyID,
 		c.TenantPartyID, // debtor_name - using ID as fallback, real name would come from CRM
 		c.TenantID,
-		c.TotalAmount.Float(),
+		remainingChargeDebt(c),
 		c.DaysOverdue(),
 		[]string{c.ID},
 	)
@@ -454,7 +488,7 @@ func (s *DelinquencyService) ensureCollectionCase(ctx context.Context, c *charge
 			ContractID:   c.ContractID,
 			TenantID:     c.TenantID,
 			DebtorID:     c.TenantPartyID,
-			TotalDebt:    c.TotalAmount.Float(),
+			TotalDebt:    remainingChargeDebt(c),
 			DaysOverdue:  c.DaysOverdue(),
 			ChargeCount:  1,
 		}
@@ -464,6 +498,20 @@ func (s *DelinquencyService) ensureCollectionCase(ctx context.Context, c *charge
 	}
 
 	return nil
+}
+
+func remainingChargeDebt(c *charge.Charge) float64 {
+	if c == nil || !charge.IsOutstandingStatus(c.Status) {
+		return 0
+	}
+	remaining := c.TotalAmount.Float()
+	if c.PaidAmount != nil {
+		remaining -= c.PaidAmount.Float()
+	}
+	if remaining < 0 {
+		return 0
+	}
+	return remaining
 }
 
 // ── Dashboard & Analytics ──
@@ -532,19 +580,37 @@ func (s *DelinquencyService) ProcessManualTrigger(ctx context.Context, tenantID 
 	}
 
 	for _, c := range overdueCharges {
+		if c == nil || !charge.IsOutstandingStatus(c.Status) {
+			continue
+		}
+		lateFee, interest, err := s.rateForCharge(ctx, c)
+		if err != nil {
+			return nil, fmt.Errorf("resolve delinquency rates for charge %s: %w", c.ID, err)
+		}
+		expectedVersion := c.UpdatedAt
+		markedOverdue := false
 		if c.Status == charge.StatusPending {
-			_ = c.MarkOverdue()
-			result.ChargesMarkedOverdue++
+			if err := c.MarkOverdue(); err != nil {
+				continue
+			}
+			markedOverdue = true
 		}
 
-		lateFee, interest := s.rateForCharge(ctx, c)
 		c.CalculateLateFees(lateFee, interest)
-		result.LateFessCalculated++
 
-		if err := s.chargeRepo.Update(ctx, c); err != nil {
+		persisted, err := updateChargeIfCurrent(ctx, s.chargeRepo, c, expectedVersion)
+		if err != nil {
 			log.Printf("[Delinquency Engine] Failed to update charge %s: %v", c.ID, err)
 			continue
 		}
+		if !persisted {
+			log.Printf("[Delinquency Engine] Skipping concurrently modified charge %s", c.ID)
+			continue
+		}
+		if markedOverdue {
+			result.ChargesMarkedOverdue++
+		}
+		result.LateFessCalculated++
 
 		if c.DaysOverdue() >= s.config.AutoCreateCollectionAfterDays {
 			if err := s.ensureCollectionCase(ctx, c, result); err != nil {
@@ -563,6 +629,10 @@ func (s *DelinquencyService) ResolveChargePayment(ctx context.Context, tenantID,
 	if err != nil || coll == nil {
 		return err // No collection for this charge
 	}
+	if coll.Status == collection.StatusResolved && coll.TotalDebt == 0 {
+		return nil
+	}
+	expectedUpdatedAt := coll.UpdatedAt
 
 	// Check if all charges in collection are now paid
 	charges, err := s.chargeRepo.ListByIDs(ctx, tenantID, coll.ChargeIDs)
@@ -574,13 +644,23 @@ func (s *DelinquencyService) ResolveChargePayment(ctx context.Context, tenantID,
 	totalDebt := 0.0
 	maxDays := 0
 	for _, c := range charges {
-		if c.Status != charge.StatusPaid && c.Status != charge.StatusCancelled {
+		if c != nil && charge.IsOutstandingStatus(c.Status) {
 			allPaid = false
-			totalDebt += c.TotalAmount.Float()
+			remaining := c.TotalAmount.Float()
+			if c.PaidAmount != nil {
+				remaining -= c.PaidAmount.Float()
+				if remaining < 0 {
+					remaining = 0
+				}
+			}
+			totalDebt += remaining
 			days := c.DaysOverdue()
 			if days > maxDays {
 				maxDays = days
 			}
+		} else if c != nil && !charge.IsClosedStatus(c.Status) {
+			// Unknown lifecycle values must not auto-resolve a collection.
+			allPaid = false
 		}
 	}
 
@@ -598,7 +678,7 @@ func (s *DelinquencyService) ResolveChargePayment(ctx context.Context, tenantID,
 		coll.RecalculateDebt(totalDebt, maxDays)
 	}
 
-	return s.collectionRepo.Update(ctx, coll)
+	return updateCollectionIfCurrent(ctx, s.collectionRepo, coll, expectedUpdatedAt)
 }
 
 // CollectionCreatedEvent.EventID was previously a local method; the typed

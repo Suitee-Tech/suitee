@@ -1,8 +1,10 @@
 package handlers
 
 import (
+	"errors"
 	"fmt"
 	"strconv"
+	"strings"
 
 	"github.com/gin-gonic/gin"
 	"github.com/oginoino/toca/pkg/context"
@@ -22,6 +24,14 @@ type CommissionHandler struct {
 
 func NewCommissionHandler(service *service.CommissionService) *CommissionHandler {
 	return &CommissionHandler{service: service}
+}
+
+func respondCommissionLifecycleError(c *gin.Context, err error) {
+	if errors.Is(err, commission.ErrLinkedPayoutLifecycleManaged) || errors.Is(err, commission.ErrConcurrentTransition) {
+		response.Conflict(c, err.Error())
+		return
+	}
+	response.ValidationError(c, err.Error())
 }
 
 func getIdempotencyKey(c *gin.Context) string {
@@ -95,7 +105,7 @@ func (h *CommissionHandler) Create(c *gin.Context) {
 	hasRich := req.Role != "" || req.Percentage > 0 || req.ContractID != ""
 	if hasRich {
 		if effectiveSourceID != "" {
-			comm, err = h.service.CreateWithRoleFromEvent(c.Request.Context(), effectiveSourceID, req.DealID, req.BrokerID, req.ContractID, req.Role, req.Percentage, req.Amount, tenantID, "", "", "")
+			comm, err = h.service.CreateWithRoleFromEvent(c.Request.Context(), effectiveSourceID, req.DealID, req.BrokerID, req.ContractID, req.Role, req.Percentage, req.Amount, tenantID, "", "", "", "")
 		} else {
 			comm, err = h.service.CreateWithRole(c.Request.Context(), req.DealID, req.BrokerID, req.ContractID, req.Role, req.Percentage, req.Amount, tenantID)
 		}
@@ -185,7 +195,7 @@ func (h *CommissionHandler) CreateBatch(c *gin.Context) {
 				strconv.FormatFloat(sp.Percentage, 'f', 4, 64),
 				strconv.FormatFloat(sp.Amount, 'f', 2, 64),
 			)
-			comm, err = h.service.CreateWithRoleFromEvent(c.Request.Context(), sourceEventID, req.DealID, sp.BrokerID, req.ContractID, sp.Role, sp.Percentage, sp.Amount, tenantID, "", "", "")
+			comm, err = h.service.CreateWithRoleFromEvent(c.Request.Context(), sourceEventID, req.DealID, sp.BrokerID, req.ContractID, sp.Role, sp.Percentage, sp.Amount, tenantID, "", "", "", "")
 		} else {
 			comm, err = h.service.CreateWithRole(c.Request.Context(), req.DealID, sp.BrokerID, req.ContractID, sp.Role, sp.Percentage, sp.Amount, tenantID)
 		}
@@ -323,7 +333,7 @@ func (h *CommissionHandler) ApproveCommission(c *gin.Context) {
 	}
 	updated, err := h.service.Approve(c.Request.Context(), tenantID, c.Param("id"))
 	if err != nil {
-		response.ValidationError(c, err.Error())
+		respondCommissionLifecycleError(c, err)
 		return
 	}
 	response.Success(c, "Commission approved successfully", updated)
@@ -354,7 +364,7 @@ func (h *CommissionHandler) MarkPaid(c *gin.Context) {
 	_ = c.ShouldBindJSON(&req)
 	updated, err := h.service.MarkPaidWithProof(c.Request.Context(), tenantID, c.Param("id"), req.ProofURL, req.Note)
 	if err != nil {
-		response.ValidationError(c, err.Error())
+		respondCommissionLifecycleError(c, err)
 		return
 	}
 	response.Success(c, "Commission marked as paid successfully", updated)
@@ -384,13 +394,14 @@ func (h *CommissionHandler) CancelCommission(c *gin.Context) {
 	_ = c.ShouldBindJSON(&req)
 	updated, err := h.service.Cancel(c.Request.Context(), tenantID, c.Param("id"), req.Reason)
 	if err != nil {
-		response.ValidationError(c, err.Error())
+		respondCommissionLifecycleError(c, err)
 		return
 	}
 	response.Success(c, "Commission cancelled successfully", updated)
 }
 
 type AddDeductionRequest struct {
+	DeductionID string  `json:"deduction_id"`
 	Kind        string  `json:"kind" binding:"required"`
 	Description string  `json:"description"`
 	Amount      float64 `json:"amount" binding:"gt=0"`
@@ -416,7 +427,18 @@ func (h *CommissionHandler) AddDeduction(c *gin.Context) {
 	if !validation.BindJSON(c, &req) {
 		return
 	}
+	deductionIdentity := strings.TrimSpace(req.DeductionID)
+	if deductionIdentity == "" {
+		deductionIdentity = strings.TrimSpace(getIdempotencyKey(c))
+	}
+	deductionID := ""
+	if deductionIdentity != "" {
+		deductionID = events.DeriveNotificationID(
+			"commission_deduction", tenantID, c.Param("id"), deductionIdentity,
+		)
+	}
 	updated, err := h.service.AddDeduction(c.Request.Context(), tenantID, c.Param("id"), commission.Deduction{
+		ID:          deductionID,
 		Kind:        commission.DeductionKind(req.Kind),
 		Description: req.Description,
 		Amount:      req.Amount,
@@ -429,26 +451,26 @@ func (h *CommissionHandler) AddDeduction(c *gin.Context) {
 }
 
 // RemoveDeduction godoc
-// @Summary      Remove a deduction by index
+// @Summary      Remove a deduction by stable ID
 // @Tags         commissions
 // @Produce      json
 // @Security     BearerAuth
 // @Param        id path string true "Commission ID"
-// @Param        index path int true "Deduction index"
+// @Param        deductionId path string true "Deduction ID"
 // @Success      200 {object} response.Response{data=commission.Commission}
-// @Router       /commissions/{id}/deductions/{index} [delete]
+// @Router       /commissions/{id}/deductions/{deductionId} [delete]
 func (h *CommissionHandler) RemoveDeduction(c *gin.Context) {
 	tenantID, err := context.GetTenantID(c.Request.Context())
 	if err != nil {
 		response.Forbidden(c, "tenant context required")
 		return
 	}
-	idx, parseErr := strconv.Atoi(c.Param("index"))
-	if parseErr != nil {
-		response.ValidationError(c, "invalid index")
+	deductionID := strings.TrimSpace(c.Param("deductionId"))
+	if deductionID == "" {
+		response.ValidationError(c, "deduction id is required")
 		return
 	}
-	updated, err := h.service.RemoveDeduction(c.Request.Context(), tenantID, c.Param("id"), idx)
+	updated, err := h.service.RemoveDeduction(c.Request.Context(), tenantID, c.Param("id"), deductionID)
 	if err != nil {
 		response.ValidationError(c, err.Error())
 		return

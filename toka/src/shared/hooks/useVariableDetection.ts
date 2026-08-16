@@ -14,6 +14,15 @@ export interface UseVariableDetectionOptions {
   getDomText?: () => string;
 }
 
+function hashTextContent(value: string): string {
+  let hash = 2166136261;
+  for (let index = 0; index < value.length; index++) {
+    hash ^= value.charCodeAt(index);
+    hash = Math.imul(hash, 16777619);
+  }
+  return `${value.length}:${hash >>> 0}`;
+}
+
 export function useVariableDetection(
   editorRef: React.RefObject<SuperDocRef | null>,
   options?: UseVariableDetectionOptions,
@@ -46,7 +55,7 @@ export function useVariableDetection(
       if (!textContent) return;
     }
 
-    const hash = textContent.length + ":" + textContent.slice(0, 200);
+    const hash = hashTextContent(textContent);
     if (hash === lastHashRef.current) return;
     lastHashRef.current = hash;
 

@@ -1,7 +1,7 @@
 import { useState, useMemo } from "react";
 import { RefreshCw, Search, CheckCircle, AlertTriangle, FileCode2 } from "lucide-react";
 
-import { CONTRACT_VARIABLES } from "../../contracts/contractVariables";
+import { CONTRACT_VARIABLE_CATEGORIES, CONTRACT_VARIABLES } from "../../contracts/contractVariables";
 import { VariableChip } from "./VariableChip";
 import type { VariableDetectionState } from "../../hooks/useVariableDetection";
 import { cn } from "../../ui/utils";
@@ -9,8 +9,6 @@ import { ScrollArea } from "../../ui/scroll-area";
 import { Button } from "../../ui/button";
 
 type Tab = "sistema" | "documento";
-
-const CATEGORIES = ["Pessoas", "Imóvel", "Negócio", "Negociação", "Financeiro", "Contrato", "Data"] as const;
 
 interface VariableSidebarProps {
   detection: VariableDetectionState;
@@ -155,7 +153,7 @@ export function VariableSidebar({
                 Clique para copiar ou arraste as variáveis para o documento.
               </p>
               <div className="space-y-5">
-                {CATEGORIES.map((cat) => {
+                {CONTRACT_VARIABLE_CATEGORIES.map((cat) => {
                   const vars = filteredSystemVars.filter((v) => v.category === cat);
                   if (vars.length === 0) return null;
                   return (
@@ -255,4 +253,3 @@ export function VariableSidebar({
     </div>
   );
 }
-

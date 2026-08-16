@@ -102,7 +102,7 @@ export function BillingPlanWizard({
       .then((cfg) => {
         if (!cfg) return;
         setRentalConfigId(cfg.id);
-        const items = (cfg as any).bundled_items as BundledItem[] | undefined;
+        const items = cfg.bundled_items;
         if (items && items.length > 0) setBundledItems(items);
       })
       .catch(() => {

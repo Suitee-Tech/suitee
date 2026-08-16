@@ -29,7 +29,10 @@ func (r *partnerRoyaltyPostgresRepository) Create(ctx context.Context, pr *partn
 		pr.CreatedAt = time.Now()
 	}
 	pr.UpdatedAt = time.Now()
-	metadata, _ := json.Marshal(pr)
+	metadata, err := json.Marshal(pr)
+	if err != nil {
+		return fmt.Errorf("encode partner royalty metadata: %w", err)
+	}
 	if pr.SourceEventID != "" {
 		query := `
 			INSERT INTO financial.partner_royalties
@@ -41,7 +44,7 @@ func (r *partnerRoyaltyPostgresRepository) Create(ctx context.Context, pr *partn
 			DO NOTHING
 			RETURNING created_at
 		`
-		row := r.db.QueryRowContext(ctx, query,
+		row := r.db.QueryRow(ctx, query,
 			pr.ID, pr.TenantID, pr.PartnershipID, pr.DealID, pr.ContractID,
 			pr.PayerTenant, pr.PayeeTenant, pr.BaseAmount, pr.Percentage, pr.Amount,
 			string(pr.Status), string(metadata),
@@ -61,7 +64,7 @@ func (r *partnerRoyaltyPostgresRepository) Create(ctx context.Context, pr *partn
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, NOW())
 		RETURNING created_at
 	`
-	return r.db.QueryRowContext(ctx, query,
+	return r.db.QueryRow(ctx, query,
 		pr.ID, pr.TenantID, pr.PartnershipID, pr.DealID, pr.ContractID,
 		pr.PayerTenant, pr.PayeeTenant, pr.BaseAmount, pr.Percentage, pr.Amount,
 		string(pr.Status), string(metadata),
@@ -70,15 +73,24 @@ func (r *partnerRoyaltyPostgresRepository) Create(ctx context.Context, pr *partn
 
 func (r *partnerRoyaltyPostgresRepository) GetByID(ctx context.Context, tenantID, id string) (*partner_royalty.PartnerRoyalty, error) {
 	var metadata []byte
-	err := r.db.QueryRowContext(ctx,
-		"SELECT metadata FROM financial.partner_royalties WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL",
+	var persistedStatus string
+	var persistedUpdatedAt time.Time
+	err := r.db.QueryRow(ctx,
+		"SELECT metadata, status, updated_at FROM financial.partner_royalties WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL",
 		id, tenantID,
-	).Scan(&metadata)
+	).Scan(&metadata, &persistedStatus, &persistedUpdatedAt)
 	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, nil
+		}
 		return nil, fmt.Errorf("partner royalty not found: %w", err)
 	}
 	var pr partner_royalty.PartnerRoyalty
-	_ = json.Unmarshal(metadata, &pr)
+	if err := json.Unmarshal(metadata, &pr); err != nil {
+		return nil, fmt.Errorf("decode partner royalty %s: %w", id, err)
+	}
+	pr.Status = partner_royalty.Status(persistedStatus)
+	pr.UpdatedAt = persistedUpdatedAt
 	return &pr, nil
 }
 
@@ -87,10 +99,12 @@ func (r *partnerRoyaltyPostgresRepository) GetBySourceEventID(ctx context.Contex
 		return nil, nil
 	}
 	var metadata []byte
-	err := r.db.QueryRowContext(ctx,
-		"SELECT metadata FROM financial.partner_royalties WHERE tenant_id = $1 AND (metadata->>'source_event_id') = $2 AND deleted_at IS NULL LIMIT 1",
+	var persistedStatus string
+	var persistedUpdatedAt time.Time
+	err := r.db.QueryRow(ctx,
+		"SELECT metadata, status, updated_at FROM financial.partner_royalties WHERE tenant_id = $1 AND (metadata->>'source_event_id') = $2 AND deleted_at IS NULL ORDER BY created_at DESC LIMIT 1",
 		tenantID, sourceEventID,
-	).Scan(&metadata)
+	).Scan(&metadata, &persistedStatus, &persistedUpdatedAt)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, nil
@@ -98,8 +112,45 @@ func (r *partnerRoyaltyPostgresRepository) GetBySourceEventID(ctx context.Contex
 		return nil, fmt.Errorf("partner royalty lookup by source_event_id failed: %w", err)
 	}
 	var pr partner_royalty.PartnerRoyalty
-	_ = json.Unmarshal(metadata, &pr)
+	if err := json.Unmarshal(metadata, &pr); err != nil {
+		return nil, fmt.Errorf("decode partner royalty for source_event_id %s: %w", sourceEventID, err)
+	}
+	pr.Status = partner_royalty.Status(persistedStatus)
+	pr.UpdatedAt = persistedUpdatedAt
 	return &pr, nil
+}
+
+// UpdateIfStatus keeps the first-class status column and JSON aggregate in
+// lockstep and rejects both lifecycle and same-status revision races.
+func (r *partnerRoyaltyPostgresRepository) UpdateIfStatus(ctx context.Context, pr *partner_royalty.PartnerRoyalty, expected partner_royalty.Status, expectedUpdatedAt time.Time) error {
+	if pr == nil {
+		return errors.New("partner royalty is required")
+	}
+	pr.UpdatedAt = time.Now().UTC().Truncate(time.Microsecond)
+	metadata, err := json.Marshal(pr)
+	if err != nil {
+		return fmt.Errorf("encode partner royalty %s for transition: %w", pr.ID, err)
+	}
+	result, err := r.db.Exec(ctx, `
+		UPDATE financial.partner_royalties
+		SET status = $1, metadata = $2, updated_at = $6
+		WHERE id = $3
+		  AND tenant_id = $4
+		  AND deleted_at IS NULL
+		  AND status = $5
+		  AND updated_at = $7
+	`, string(pr.Status), string(metadata), pr.ID, pr.TenantID, string(expected), pr.UpdatedAt, expectedUpdatedAt)
+	if err != nil {
+		return err
+	}
+	rows, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if rows != 1 {
+		return partner_royalty.ErrConcurrentTransition
+	}
+	return nil
 }
 
 func (r *partnerRoyaltyPostgresRepository) List(ctx context.Context, tenantID string, limit, offset int64) ([]*partner_royalty.PartnerRoyalty, int64, error) {
@@ -111,14 +162,14 @@ func (r *partnerRoyaltyPostgresRepository) List(ctx context.Context, tenantID st
 	}
 
 	var total int64
-	if err := r.db.QueryRowContext(ctx,
+	if err := r.db.QueryRow(ctx,
 		"SELECT COUNT(1) FROM financial.partner_royalties WHERE tenant_id = $1 AND deleted_at IS NULL",
 		tenantID,
 	).Scan(&total); err != nil {
 		return nil, 0, err
 	}
 
-	rows, err := r.db.QueryContext(ctx, `
+	rows, err := r.db.Query(ctx, `
 		SELECT metadata
 		FROM financial.partner_royalties
 		WHERE tenant_id = $1 AND deleted_at IS NULL
@@ -148,19 +199,23 @@ func (r *partnerRoyaltyPostgresRepository) List(ctx context.Context, tenantID st
 	return out, total, nil
 }
 
-// ListByDealID returns the (non-deleted) royalty rows for a deal as generic
-// maps. Consumed by PayoutOrchestrationService to provision one
-// royalty_settlement payout per franchise royalty at contract.signed.
-func (r *partnerRoyaltyPostgresRepository) ListByDealID(ctx context.Context, dealID string) ([]map[string]any, error) {
-	if dealID == "" {
+// ListPendingByPayerAndContract returns only the pending royalties belonging to
+// the paying tenant and exact signed contract. Deal IDs are not globally unique
+// enough to be the sole payout lookup key.
+func (r *partnerRoyaltyPostgresRepository) ListPendingByPayerAndContract(ctx context.Context, payerTenant, dealID, contractID string) ([]map[string]any, error) {
+	if payerTenant == "" || dealID == "" || contractID == "" {
 		return nil, nil
 	}
-	rows, err := r.db.QueryContext(ctx, `
+	rows, err := r.db.Query(ctx, `
 		SELECT id, payee_tenant, percentage, amount, contract_id, status
 		FROM financial.partner_royalties
-		WHERE deal_id = $1 AND deleted_at IS NULL
+		WHERE payer_tenant = $1
+		  AND deal_id = $2
+		  AND contract_id = $3
+		  AND status = $4
+		  AND deleted_at IS NULL
 		ORDER BY created_at ASC
-	`, dealID)
+	`, payerTenant, dealID, contractID, string(partner_royalty.StatusPending))
 	if err != nil {
 		return nil, err
 	}

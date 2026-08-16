@@ -1,8 +1,10 @@
 # TODO consolidado e priorizado
 
-**Atualizado em:** 29 de julho de 2026
+**Atualizado em:** 6 de agosto de 2026
 
-**Base:** `origin/main@083432b3` / release `0062568d` com a mesma árvore
+**Base histórica:** `origin/main@083432b3` / release `0062568d` com a mesma árvore
+
+**Base da rodada financeira:** `develop@9e14c1ce` antes das alterações locais de 06/08/2026
 
 **Fonte:** [diagnóstico técnico](./ANALISE_DIAGNOSTICO.md), Graphify e validações locais/produção
 
@@ -35,6 +37,7 @@ Este é o backlog técnico canônico. Planos em `architecture/plans/`, auditoria
 - [ ] **P1-14 — Tornar credenciais Clicksign tenant-scoped e rotacionáveis.** Definir armazenamento de segredo, migration, resolver por tenant, endpoint administrativo protegido, versionamento/rotação e trilha de auditoria; hoje o carregamento é global por ambiente.
 - [ ] **P1-15 — Confirmar a proteção contra senhas vazadas no Auth hospedado.** O advisor não aponta mais a recomendação, mas o MCP não expõe a flag. Conferir `Auth > Providers > Email` no Dashboard ou Management API, habilitar HIBP se necessário e guardar evidência operacional; `supabase/config.toml` descreve apenas o ambiente local.
 - [ ] **P1-16 — Promover artefatos OCI por digest entre ambientes.** O deploy direto congela e revalida localmente todos os image IDs de cada release, inclusive infraestrutura, mas beta e produção ainda resolvem/buildam bases upstream de forma independente. Fixar por digest as bases e imagens de infraestrutura restantes e, quando P0-05 restaurar o caminho remoto, publicar uma vez e promover os mesmos digests/attestations; tags SHA no GHCR, isoladamente, continuam mutáveis no registry.
+- [x] **P1-17 — Restaurar a consistência financeira ponta a ponta.** FIN-COM-01 a FIN-COM-15 concluídos: resolução canônica com PlanHash, configuração atômica (imobiliária + 100%), paridade preview/materialização, inbox unificada Commission↔Transaction, baixa por origem, lifecycle unificado Commission↔PayoutOrder, idempotência de assinatura/payout, pipeline transacional com BestEffort + audit, remoção de beneficiários sintéticos, Party.SharePct não gera comissão, idempotência do sale_billing_plan, criação manual integrada às regras, KPIs server-side, reconciliação dry-run (duplicatas/órfãos/excesso/subalocação/consistência) e teste full-stack (settings→preview→sign→commission→ledger→payout→baixa).
 
 ## P2 — manutenibilidade e operação
 

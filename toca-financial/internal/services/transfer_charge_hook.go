@@ -9,9 +9,10 @@ import (
 
 // TransferChargeHook implementa chargeTransferHook (definido em
 // charge_service.go) e é chamado por ChargeService.MarkPaid sempre que
-// uma charge transita para PAID. Cria 1 OwnerTransfer mensal
-// idempotente em (tenant, contract, reference_month) reutilizando o
-// TransferService.EnsureMonthlyForChargePaid.
+// uma charge transita para PAID. Cria 1 OwnerTransfer por charge,
+// idempotente em (tenant, source_charge_id), reutilizando o
+// TransferService.EnsureMonthlyForChargePaid. Isso mantém parcelas SALE
+// distintas mesmo quando vencem no mesmo reference_month.
 //
 // Aplicado para charges RENT e SALE — operador paga, repasse mensal
 // é gerado automaticamente, fechando o ciclo end-to-end sem precisar
@@ -31,15 +32,16 @@ func NewTransferChargeHook(ts *TransferService, settings *TenantFinancialSetting
 
 // EnsureMonthlyForChargePaid resolve adminFeePct via tenant settings,
 // delegando a criação/idempotência para o TransferService. Erros são
-// logados mas não retornados — o caller (ChargeService.MarkPaid) já
-// gravou o status; o repasse mensal é um side-effect best-effort
-// reparável via CLI/dashboard.
+// logados e retornados; no caminho produtivo, ChargeService.MarkPaid mantém
+// charge, repasse e downstream dentro da mesma transação.
 //
-// Aceita RENT e SALE — em ambos os casos o repasse é gerado com o
-// PaidAmount da charge (parcial ou total). Para SALE sem reference_month,
-// o EnsureMonthlyForChargePaid rejeita internamente e o erro é logado.
+// Aceita RENT e SALE, mas somente depois de a charge estar integralmente
+// PAID. Para SALE sem reference_month, o EnsureMonthlyForChargePaid rejeita.
 func (h *TransferChargeHook) EnsureMonthlyForChargePaid(ctx context.Context, c *charge.Charge) error {
 	if h.transferService == nil || c == nil {
+		return nil
+	}
+	if c.Status != charge.StatusPaid || c.PaidAmount == nil || c.PaidAmount.Cents() != c.TotalAmount.Cents() {
 		return nil
 	}
 	// Accept RENT and SALE — both generate monthly owner transfers.
@@ -49,7 +51,11 @@ func (h *TransferChargeHook) EnsureMonthlyForChargePaid(ctx context.Context, c *
 	}
 	var adminFeePct float64
 	if h.tenantSettings != nil {
-		if ts, err := h.tenantSettings.Get(ctx, c.TenantID); err == nil && ts != nil {
+		ts, err := h.tenantSettings.Get(ctx, c.TenantID)
+		if err != nil {
+			return err
+		}
+		if ts != nil {
 			adminFeePct = ts.AdminFeePct
 		}
 	}

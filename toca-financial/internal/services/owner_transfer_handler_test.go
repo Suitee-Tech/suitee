@@ -48,12 +48,7 @@ func newSaleInput(_ *testing.T) service.ContractFinancialsInput {
 	}
 }
 
-// Modelo manual de provisionamento: o repasse ao proprietário é
-// PROVISIONADO (PENDING) na assinatura para deals RENT, com gross = valor
-// do aluguel e adminFeePct do tenant_financial_settings (0 quando não
-// wired). A liquidação é manual via /transfers/:id/approve + /process.
-
-func TestOwnerTransferHandler_ProvisionsForRent(t *testing.T) {
+func TestOwnerTransferHandler_DoesNotProvisionBeforeRentIsPaid(t *testing.T) {
 	tRepo := &mockTransferRepo{}
 	tService := service.NewTransferService(tRepo)
 
@@ -62,11 +57,7 @@ func TestOwnerTransferHandler_ProvisionsForRent(t *testing.T) {
 	err := h.Handle(context.Background(), in)
 
 	assert.NoError(t, err)
-	assert.NotNil(t, tRepo.created, "RENT deve provisionar o OwnerTransfer na assinatura")
-	assert.Equal(t, "cont-rent-1", tRepo.created.ContractID)
-	assert.Equal(t, "owner-1", tRepo.created.OwnerID)
-	assert.Equal(t, "tenant-1", tRepo.created.TenantID)
-	assert.Equal(t, in.StartDate.Format("2006-01"), tRepo.created.ReferenceMonth)
+	assert.Nil(t, tRepo.created, "RENT só deve gerar OwnerTransfer após a charge ficar PAID")
 }
 
 func TestOwnerTransferHandler_SkipsForSale(t *testing.T) {

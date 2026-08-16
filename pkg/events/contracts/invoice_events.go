@@ -7,7 +7,12 @@ import (
 )
 
 type InvoicePaidEventPayload struct {
-	InvoiceID   string  `json:"invoice_id"`
+	// SchemaVersion 2 identifies the semantic invoice aggregate contract.
+	// Version 0 is reserved for legacy messages emitted from ChargeService.
+	SchemaVersion int    `json:"schema_version,omitempty"`
+	InvoiceID     string `json:"invoice_id"`
+	// ChargeID is populated by current publishers. It remains omitempty only
+	// so historical invoice.paid messages can still be decoded during rollout.
 	ChargeID    string  `json:"charge_id,omitempty"`
 	TenantID    string  `json:"tenant_id"`
 	ReferenceID string  `json:"reference_id"`

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"reflect"
 	"strconv"
 	"strings"
 	"time"
@@ -63,7 +64,11 @@ func (s *RentalChargeConfigService) CreateAndGenerateCharges(
 	// (ex.: contract.signed sem due_day no payload) não consegue resolver,
 	// o tenant default vence sobre o fallback "dia do startDate".
 	if defaultDueDay == 0 && s.tenantSettings != nil {
-		if ts, err := s.tenantSettings.Get(ctx, tenantID); err == nil && ts != nil && ts.DefaultDueDay > 0 {
+		ts, err := s.tenantSettings.Get(ctx, tenantID)
+		if err != nil {
+			return nil, 0, fmt.Errorf("load tenant financial settings: %w", err)
+		}
+		if ts != nil && ts.DefaultDueDay > 0 {
 			defaultDueDay = ts.DefaultDueDay
 		}
 	}
@@ -89,7 +94,11 @@ func (s *RentalChargeConfigService) CreateConfigOnly(
 ) (*rental_charge_config.RentalChargeConfig, error) {
 	startDate, endDate = s.normalizeWithContract(ctx, tenantID, contractID, startDate, endDate)
 	if defaultDueDay == 0 && s.tenantSettings != nil {
-		if ts, err := s.tenantSettings.Get(ctx, tenantID); err == nil && ts != nil && ts.DefaultDueDay > 0 {
+		ts, err := s.tenantSettings.Get(ctx, tenantID)
+		if err != nil {
+			return nil, fmt.Errorf("load tenant financial settings: %w", err)
+		}
+		if ts != nil && ts.DefaultDueDay > 0 {
 			defaultDueDay = ts.DefaultDueDay
 		}
 	}
@@ -105,7 +114,20 @@ func (s *RentalChargeConfigService) CreateConfigOnly(
 		return nil, err
 	}
 	if err := s.repo.Create(ctx, cfg); err != nil {
-		return nil, err
+		if !errors.Is(err, rental_charge_config.ErrAlreadyExists) {
+			return nil, err
+		}
+		// Another delivery may win between the lookup above and the insert.
+		// The database unique index is the arbiter; return the canonical row
+		// instead of failing an otherwise idempotent contract.signed retry.
+		canonical, getErr := s.repo.GetByContractID(ctx, tenantID, contractID)
+		if getErr != nil {
+			return nil, getErr
+		}
+		if canonical == nil {
+			return nil, fmt.Errorf("rental charge config conflicted but canonical row was not found")
+		}
+		return canonical, nil
 	}
 	return cfg, nil
 }
@@ -166,41 +188,86 @@ func (s *RentalChargeConfigService) UpdateBundledItems(ctx context.Context, tena
 // month with the current configuration (including bundled items). Returns
 // how many new charges were created.
 func (s *RentalChargeConfigService) RegenerateFutureCharges(ctx context.Context, cfg *rental_charge_config.RentalChargeConfig) (int, error) {
+	return s.RegenerateChargesFrom(ctx, cfg, time.Now())
+}
+
+// RegenerateChargesFrom reapplies the scheduled price to existing PENDING
+// charges on/after effectiveFrom. Rows are updated in place so a mid-loop
+// failure is safely retryable; cancel+recreate could strand a cancelled row
+// behind the unique source_event_id constraint.
+func (s *RentalChargeConfigService) RegenerateChargesFrom(ctx context.Context, cfg *rental_charge_config.RentalChargeConfig, effectiveFrom time.Time) (int, error) {
 	existing, err := s.listAllCharges(ctx, cfg.TenantID, cfg.ContractID)
 	if err != nil {
 		return 0, err
-	}
-	now := time.Now()
-	pendingRefs := make(map[string]bool)
-	for _, ch := range existing {
-		if ch.Status != charge.StatusPending {
-			continue
-		}
-		if !ch.DueDate.After(now) {
-			continue
-		}
-		pendingRefs[ch.ReferenceMonth] = true
-		_ = ch.Cancel()
-		if err := s.chargeRepo.Update(ctx, ch); err != nil {
-			return 0, err
-		}
 	}
 
 	rebuilt, err := s.buildCharges(cfg)
 	if err != nil {
 		return 0, err
 	}
-	created := 0
+	byReference := make(map[string]*charge.Charge, len(rebuilt))
 	for _, ch := range rebuilt {
-		if !pendingRefs[ch.ReferenceMonth] {
+		byReference[ch.ReferenceMonth] = ch
+	}
+	updated := 0
+	for _, current := range existing {
+		if current.Status != charge.StatusPending || current.DueDate.Before(effectiveFrom) {
 			continue
 		}
-		if err := s.createChargeWithPayment(ctx, ch); err != nil {
+		next := byReference[current.ReferenceMonth]
+		if next == nil {
+			continue
+		}
+		if current.Description == next.Description &&
+			current.Amount.Cents() == next.Amount.Cents() &&
+			current.TotalAmount.Cents() == next.TotalAmount.Cents() &&
+			current.DueDate.Equal(next.DueDate) &&
+			current.SourceEventID == next.SourceEventID &&
+			reflect.DeepEqual(current.LineItems, next.LineItems) {
+			continue
+		}
+		current.Description = next.Description
+		current.Amount = next.Amount
+		current.LateFee = next.LateFee
+		current.Interest = next.Interest
+		current.Discount = next.Discount
+		current.TotalAmount = next.TotalAmount
+		current.DueDate = next.DueDate
+		current.LineItems = append([]charge.LineItem(nil), next.LineItems...)
+		current.SourceEventID = next.SourceEventID
+		current.UpdatedAt = time.Now()
+		if err := s.chargeRepo.Update(ctx, current); err != nil {
 			return 0, err
 		}
-		created++
+		updated++
 	}
-	return created, nil
+	return updated, nil
+}
+
+// ApplyReadjustment persists an ordered, idempotent schedule entry and
+// recalculates only unpaid charges covered by its effective date.
+func (s *RentalChargeConfigService) ApplyReadjustment(ctx context.Context, tenantID, contractID, eventID string, newCents int64, effectiveFrom, occurredAt time.Time) (*rental_charge_config.RentalChargeConfig, int, error) {
+	cfg, err := s.repo.GetByContractID(ctx, tenantID, contractID)
+	if err != nil {
+		return nil, 0, err
+	}
+	if cfg == nil {
+		return nil, 0, nil
+	}
+	changed, err := cfg.ScheduleAdjustment(eventID, effectiveFrom, newCents, occurredAt)
+	if err != nil {
+		return nil, 0, err
+	}
+	if changed {
+		if err := s.repo.Update(ctx, cfg); err != nil {
+			return nil, 0, err
+		}
+	}
+	// A duplicate delivery still runs the idempotent repair. This matters if a
+	// previous attempt persisted the schedule but failed midway through charge
+	// updates; retry must converge the remaining rows.
+	updated, err := s.RegenerateChargesFrom(ctx, cfg, effectiveFrom)
+	return cfg, updated, err
 }
 
 func (s *RentalChargeConfigService) MarkFirstChargePaid(ctx context.Context, tenantID, configID string) error {
@@ -257,6 +324,7 @@ func (s *RentalChargeConfigService) BuildChargesPreview(
 		EndDate:         endDate,
 		FirstChargeDate: firstChargeDate,
 		FirstChargeType: firstChargeType,
+		ProRataPolicy:   rental_charge_config.DefaultProRataPolicy,
 		DefaultDueDay:   defaultDueDay,
 		MonthlyAmount:   monthlyCents,
 		BundledItems:    bundledItems,
@@ -296,14 +364,6 @@ func (s *RentalChargeConfigService) createAndGenerate(
 		}
 	}
 
-	_, total, err := s.chargeRepo.List(ctx, tenantID, contractID, "", "", 1, 0)
-	if err == nil && total > 0 {
-		if existingCfg != nil {
-			return existingCfg, 0, nil
-		}
-		return nil, 0, nil
-	}
-
 	cfg := existingCfg
 	if cfg == nil {
 		cfg, err = rental_charge_config.New(tenantID, propertyID, contractID, tenantPartyID, ownerID, startDate, endDate, firstChargeDate, firstChargeType, defaultDueDay, monthlyAmount)
@@ -311,7 +371,16 @@ func (s *RentalChargeConfigService) createAndGenerate(
 			return nil, 0, err
 		}
 		if err := s.repo.Create(ctx, cfg); err != nil {
-			return nil, 0, err
+			if !errors.Is(err, rental_charge_config.ErrAlreadyExists) {
+				return nil, 0, err
+			}
+			cfg, err = s.repo.GetByContractID(ctx, tenantID, contractID)
+			if err != nil {
+				return nil, 0, err
+			}
+			if cfg == nil {
+				return nil, 0, fmt.Errorf("rental charge config conflicted but canonical row was not found")
+			}
 		}
 	}
 
@@ -323,17 +392,26 @@ func (s *RentalChargeConfigService) createAndGenerate(
 	if err != nil {
 		return nil, 0, err
 	}
+	// Cada charge carrega um source_event_id determinístico por competência
+	// (reference month). Uma reentrega salta as linhas já existentes em vez de
+	// abortar, de modo que uma falha no meio do loop é reparada na próxima
+	// entrega sem duplicar o calendário.
+	created := 0
 	for _, ch := range charges {
-		if err := s.createChargeWithPayment(ctx, ch); err != nil {
+		inserted, err := s.createChargeIfAbsent(ctx, ch)
+		if err != nil {
 			return nil, 0, err
 		}
+		if inserted {
+			created++
+		}
 	}
-	return cfg, len(charges), nil
+	return cfg, created, nil
 }
 
 func (s *RentalChargeConfigService) buildCharges(cfg *rental_charge_config.RentalChargeConfig) ([]*charge.Charge, error) {
-	totalMonthly := cfg.TotalMonthlyCents()
-	firstAmount, err := rental_charge_config.CalculateFirstChargeAmount(cfg.StartDate, totalMonthly, cfg.FirstChargeType)
+	firstMonthly := cfg.TotalMonthlyCentsFor(cfg.StartDate)
+	firstAmount, err := rental_charge_config.CalculateFirstChargeAmount(cfg.StartDate, cfg.EndDate, firstMonthly, cfg.FirstChargeType, cfg.ProRataPolicy)
 	if err != nil {
 		return nil, err
 	}
@@ -345,7 +423,7 @@ func (s *RentalChargeConfigService) buildCharges(cfg *rental_charge_config.Renta
 	}
 
 	desc := "Aluguel + Encargos"
-	firstLineItems := buildBundledLineItems(cfg, firstAmount, totalMonthly)
+	firstLineItems := buildBundledLineItems(cfg, firstAmount, firstMonthly)
 	firstCharge, err := charge.NewWithLineItems(cfg.ContractID, cfg.TenantPartyID, cfg.OwnerID, cfg.PropertyID, cfg.TenantID, charge.TypeRent, desc, monthKey(firstRefMonth), centsToFloat(firstAmount), cfg.FirstChargeDate, firstLineItems)
 	if err != nil {
 		return nil, err
@@ -357,10 +435,15 @@ func (s *RentalChargeConfigService) buildCharges(cfg *rental_charge_config.Renta
 
 	lastMonth := time.Date(cfg.EndDate.Year(), cfg.EndDate.Month(), 1, 0, 0, 0, 0, cfg.EndDate.Location())
 	nextMonth := firstRefMonth.AddDate(0, 1, 0)
-	monthlyLineItems := buildBundledLineItems(cfg, totalMonthly, totalMonthly)
 	for m := nextMonth; !m.After(lastMonth); m = m.AddDate(0, 1, 0) {
 		due := setDayOfMonth(m.Year(), m.Month(), cfg.DefaultDueDay, cfg.StartDate.Location())
-		ch, err := charge.NewWithLineItems(cfg.ContractID, cfg.TenantPartyID, cfg.OwnerID, cfg.PropertyID, cfg.TenantID, charge.TypeRent, desc, monthKey(m), centsToFloat(totalMonthly), due, monthlyLineItems)
+		totalMonthly := cfg.TotalMonthlyCentsFor(due)
+		chargeAmount := totalMonthly
+		if sameMonth(m, cfg.EndDate) {
+			chargeAmount = rental_charge_config.CalculateLastMonthAmount(cfg.EndDate, totalMonthly, cfg.ProRataPolicy)
+		}
+		monthlyLineItems := buildBundledLineItems(cfg, chargeAmount, totalMonthly)
+		ch, err := charge.NewWithLineItems(cfg.ContractID, cfg.TenantPartyID, cfg.OwnerID, cfg.PropertyID, cfg.TenantID, charge.TypeRent, desc, monthKey(m), centsToFloat(chargeAmount), due, monthlyLineItems)
 		if err != nil {
 			return nil, err
 		}
@@ -494,13 +577,21 @@ func (s *RentalChargeConfigService) updateChargeDates(ctx context.Context, cfg *
 	}
 
 	for _, ch := range charges {
-		if ch.Status == charge.StatusPaid || ch.Status == charge.StatusCancelled {
+		// Configuration edits may only rewrite future, untouched receivables.
+		// Historical PAID/CANCELLED/REVERSED rows and partially-paid debt keep
+		// their original dates for audit and reconciliation consistency.
+		if ch == nil || ch.Status != charge.StatusPending {
 			continue
 		}
+		expectedVersion := ch.UpdatedAt
 		if sameDay(ch.DueDate, oldFirstChargeDate) {
 			ch.DueDate = cfg.FirstChargeDate
-			if err := s.chargeRepo.Update(ctx, ch); err != nil {
+			updated, err := updateChargeIfCurrent(ctx, s.chargeRepo, ch, expectedVersion)
+			if err != nil {
 				return err
+			}
+			if !updated {
+				return charge.ErrConcurrentModification
 			}
 			continue
 		}
@@ -512,8 +603,12 @@ func (s *RentalChargeConfigService) updateChargeDates(ctx context.Context, cfg *
 		newDue := setDayOfMonth(ref.Year(), ref.Month(), cfg.DefaultDueDay, cfg.StartDate.Location())
 		if !sameDay(ch.DueDate, newDue) {
 			ch.DueDate = newDue
-			if err := s.chargeRepo.Update(ctx, ch); err != nil {
+			updated, err := updateChargeIfCurrent(ctx, s.chargeRepo, ch, expectedVersion)
+			if err != nil {
 				return err
+			}
+			if !updated {
+				return charge.ErrConcurrentModification
 			}
 		}
 	}
@@ -538,10 +633,20 @@ func (s *RentalChargeConfigService) listAllCharges(ctx context.Context, tenantID
 	return all, nil
 }
 
-func (s *RentalChargeConfigService) createChargeWithPayment(ctx context.Context, c *charge.Charge) error {
+// createChargeIfAbsent persiste uma única charge PENDING e informa se uma
+// nova linha foi inserida. Uma charge já materializada para o mesmo
+// source_event_id (competência) é pulada, tornando retries idempotentes por
+// reference month.
+func (s *RentalChargeConfigService) createChargeIfAbsent(ctx context.Context, c *charge.Charge) (bool, error) {
 	// Charges are created in PENDING with no checkout; settled manually via
 	// ChargeService.MarkPaid (reconcile-manual).
-	return s.chargeRepo.Create(ctx, c)
+	if err := s.chargeRepo.Create(ctx, c); err != nil {
+		if errors.Is(err, charge.ErrChargeAlreadyExists) {
+			return false, nil
+		}
+		return false, err
+	}
+	return true, nil
 }
 
 func centsToFloat(cents int64) float64 {
@@ -572,6 +677,12 @@ func sameDay(a, b time.Time) bool {
 	ay, am, ad := a.Date()
 	by, bm, bd := b.Date()
 	return ay == by && am == bm && ad == bd
+}
+
+func sameMonth(a, b time.Time) bool {
+	ay, am, _ := a.Date()
+	by, bm, _ := b.Date()
+	return ay == by && am == bm
 }
 
 func setDayOfMonth(year int, month time.Month, day int, loc *time.Location) time.Time {

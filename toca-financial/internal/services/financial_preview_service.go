@@ -2,17 +2,20 @@ package services
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"math"
 	"strings"
 	"time"
 
 	"github.com/oginoino/toca/pkg/clients"
+	"github.com/oginoino/toca/pkg/domain/valueobjects"
 	"github.com/oginoino/toca/pkg/events/contracts"
 	"github.com/oginoino/toca/toca-financial/internal/domain/charge"
 	"github.com/oginoino/toca/toca-financial/internal/domain/commission"
 	"github.com/oginoino/toca/toca-financial/internal/domain/rental_charge_config"
 	"github.com/oginoino/toca/toca-financial/internal/domain/sale_billing_plan"
+	"github.com/oginoino/toca/toca-financial/internal/domain/tenant_financial_settings"
 )
 
 // FinancialPreviewService projeta — sem persistir e sem chamar o
@@ -27,14 +30,19 @@ import (
 // Pós-assinatura, a aba consome charges reais via ChargeService.
 //
 // É puro: reusa BuildChargesPreview do RentalChargeConfigService e do
-// SaleBillingPlanService + ResolveBrokerCommissionShares do
-// event_handler. Mesmo input → mesma saída (idempotente em leituras).
+// SaleBillingPlanService + ResolveCommissionPlan, o mesmo resolver do
+// contract.signed. Mesmo input → mesma saída (idempotente em leituras).
 type FinancialPreviewService struct {
 	dealClient             *clients.DealClient
 	rentalConfigService    *RentalChargeConfigService
 	saleBillingPlanService *SaleBillingPlanService
 	commissionRulesService *CommissionRulesService
 	tenantSettings         *TenantFinancialSettingsService
+	crossCompany           CrossCompanyLookup
+}
+
+func (s *FinancialPreviewService) SetCrossCompanyLookup(lookup CrossCompanyLookup) {
+	s.crossCompany = lookup
 }
 
 func NewFinancialPreviewService(
@@ -70,6 +78,7 @@ type CommissionPreview struct {
 	Role        string  `json:"role"`
 	Percentage  float64 `json:"percentage"`
 	AmountCents int64   `json:"amount_cents"`
+	Retained    bool    `json:"retained,omitempty"`
 }
 
 // TransferPreview é a projeção pública de um Transfer mensal ao
@@ -158,6 +167,9 @@ func (s *FinancialPreviewService) PreviewByContract(ctx context.Context, tenantI
 	if contract.CommissionPct > 0 {
 		d.CommissionPct = contract.CommissionPct
 	}
+	if contract.Value > 0 {
+		d.Value = contract.Value
+	}
 	return s.previewFromDeal(ctx, tenantID, d, contractID)
 }
 
@@ -180,12 +192,20 @@ func (s *FinancialPreviewService) previewFromDeal(ctx context.Context, tenantID 
 
 	startDate, endDate := s.normalizeDates(d)
 
-	// Defaults do tenant (due_day, commission %): consulta best-effort.
+	// Tenant defaults and commission rules are authoritative inputs to the
+	// projection. A lookup failure must not produce a plausible but incorrect
+	// preview that can later diverge from contract.signed.
 	defaultDueDay := previewDefaultDueDay
 	adminFeePct := 0.0
 	var rules []commission.Rule
+	var settings *tenant_financial_settings.Settings
 	if s.tenantSettings != nil {
-		if ts, err := s.tenantSettings.Get(ctx, tenantID); err == nil && ts != nil {
+		ts, err := s.tenantSettings.Get(ctx, tenantID)
+		if err != nil {
+			return nil, fmt.Errorf("load tenant financial settings: %w", err)
+		}
+		if ts != nil {
+			settings = ts
 			if ts.DefaultDueDay > 0 {
 				defaultDueDay = ts.DefaultDueDay
 			}
@@ -193,9 +213,11 @@ func (s *FinancialPreviewService) previewFromDeal(ctx context.Context, tenantID 
 		}
 	}
 	if s.commissionRulesService != nil {
-		if r, err := s.commissionRulesService.Get(ctx, tenantID); err == nil {
-			rules = r
+		r, err := s.commissionRulesService.Get(ctx, tenantID)
+		if err != nil {
+			return nil, fmt.Errorf("load commission rules: %w", err)
 		}
+		rules = r
 	}
 
 	if isRentalDealType(d.Type) {
@@ -204,14 +226,80 @@ func (s *FinancialPreviewService) previewFromDeal(ctx context.Context, tenantID 
 		}
 		s.appendRentTransferPreview(out, d, startDate, endDate, adminFeePct)
 	} else if isSaleDealType(d.Type) {
-		if err := s.appendSalePreview(out, d); err != nil {
+		if err := s.appendSalePreview(ctx, out, d); err != nil {
 			return nil, err
 		}
 	} else {
 		out.Notes = append(out.Notes, fmt.Sprintf("Tipo de deal '%s' não reconhecido — projeção financeira indisponível", d.Type))
 	}
 
-	s.appendCommissionPreview(out, d, rules)
+	bps := make([]contracts.BrokerParticipation, 0, len(d.BrokerParticipations))
+	for _, bp := range d.BrokerParticipations {
+		bps = append(bps, contracts.BrokerParticipation{
+			BrokerID:   bp.BrokerID,
+			Role:       bp.Role,
+			Percentage: bp.Percentage,
+		})
+	}
+	planInput := CommissionPlanInput{
+		DealType:             d.Type,
+		DealValue:            d.Value,
+		CommissionPct:        d.CommissionPct,
+		BrokerParticipations: bps,
+		Rules:                rules,
+		TenantSettings:       settings,
+	}
+	basePlan, err := ResolveCommissionPlan(planInput)
+	if err != nil {
+		return nil, fmt.Errorf("invalid commission plan: %w", err)
+	}
+	plan := basePlan
+	if s.crossCompany != nil && d.PropertyID != "" {
+		ownerTenant, err := s.crossCompany.PropertyOwnerTenant(ctx, d.PropertyID)
+		if err != nil {
+			return nil, fmt.Errorf("cross-company owner lookup: %w", err)
+		}
+		if ownerTenant != "" && ownerTenant != tenantID {
+			partnership, err := s.crossCompany.ActivePartnershipBetween(ctx, ownerTenant, tenantID)
+			if err != nil {
+				return nil, fmt.Errorf("cross-company partnership lookup: %w", err)
+			}
+			if partnership != nil {
+				ownerPct, closingPct := partnership.EffectiveCommissionModel()
+				if ownerPct < 0 || closingPct < 0 || math.Abs(ownerPct+closingPct-100) > 0.02 {
+					return nil, fmt.Errorf("invalid cross-company commission split %.2f/%.2f", ownerPct, closingPct)
+				}
+				ownerAmountCents := valueobjects.NewMoney(basePlan.TotalAmountCents).Percentage(ownerPct).Cents()
+				if ownerAmountCents > 0 {
+					out.Commissions = append(out.Commissions, CommissionPreview{
+						Role: "empresa_captadora", Percentage: ownerPct,
+						AmountCents: ownerAmountCents,
+					})
+				}
+				planInput.CrossCompany = &CrossCompanyPlanInput{
+					OwnerPercentage:   ownerPct,
+					ClosingPercentage: closingPct,
+					RoyaltyPercentage: partnership.RoyaltyPercentage,
+					RoyaltyBaseMode:   partnership.EffectiveRoyaltyBase(),
+				}
+				planInput.CommissionPct = basePlan.CommissionPct * closingPct / 100
+				plan, err = ResolveCommissionPlan(planInput)
+				if err != nil {
+					return nil, fmt.Errorf("invalid closing-company commission plan: %w", err)
+				}
+				if partnership.IsFranchise() && partnership.RoyaltyPercentage > 0 {
+					base := royaltyBaseAmount(partnership.EffectiveRoyaltyBase(), d.Value, float64(basePlan.TotalAmountCents)/100.0, 0)
+					royalty := base * partnership.RoyaltyPercentage / 100
+					out.Commissions = append(out.Commissions, CommissionPreview{
+						Role: "royalty_franquia", Percentage: partnership.RoyaltyPercentage,
+						AmountCents: int64(math.Round(royalty * 100)),
+					})
+				}
+				out.Notes = append(out.Notes, fmt.Sprintf("Parceria cross-company aplicada: %.2f%% captadora / %.2f%% fechadora.", ownerPct, closingPct))
+			}
+		}
+	}
+	s.appendCommissionPreview(out, d.Value, plan)
 	s.computeTotals(out)
 	out.Notes = append(out.Notes, "Sem gateway de pagamento — cobranças são criadas em PENDING e quitadas manualmente.")
 	return out, nil
@@ -273,15 +361,18 @@ func (s *FinancialPreviewService) appendRentTransferPreview(out *FinancialPrevie
 	}
 	// Itera os mesmos meses que appendRentPreview emite charges para,
 	// para que a projeção de Transfer fique 1:1 com o calendário.
+	policy := rental_charge_config.DefaultProRataPolicy
 	startMonth := time.Date(startDate.Year(), startDate.Month(), 1, 0, 0, 0, 0, startDate.Location())
 	endMonth := time.Date(endDate.Year(), endDate.Month(), 1, 0, 0, 0, 0, endDate.Location())
 	for m := startMonth; !m.After(endMonth); m = m.AddDate(0, 1, 0) {
 		gross := monthlyCents
-		// Primeiro mês é pro-rata — preserva o ajuste mesmo na projeção
-		// do Transfer, para que o operador veja "abril R$ 1.000 (gross)
-		// → R$ 900 (net) já com taxa adm".
-		if m.Year() == startMonth.Year() && m.Month() == startMonth.Month() {
-			gross = rental_charge_config.CalculateProRataAmount(startDate, monthlyCents)
+		// Primeiro e último mês são pro-rata — preserva o ajuste mesmo na
+		// projeção do Transfer, para que o operador veja "abril R$ 1.000
+		// (gross) → R$ 900 (net) já com taxa adm".
+		if sameMonth(m, startMonth) {
+			gross = rental_charge_config.CalculateProRataAmount(startDate, monthlyCents, policy)
+		} else if sameMonth(m, endMonth) {
+			gross = rental_charge_config.CalculateLastMonthAmount(endDate, monthlyCents, policy)
 		}
 		if gross <= 0 {
 			continue
@@ -301,70 +392,95 @@ func (s *FinancialPreviewService) appendRentTransferPreview(out *FinancialPrevie
 	}
 }
 
-func (s *FinancialPreviewService) appendSalePreview(out *FinancialPreviewDTO, d *clients.DealDTO) error {
+func (s *FinancialPreviewService) appendSalePreview(ctx context.Context, out *FinancialPreviewDTO, d *clients.DealDTO) error {
 	totalCents := int64(math.Round(d.Value * 100))
 	if totalCents <= 0 {
 		out.Notes = append(out.Notes, "Valor do deal é zero — nenhuma cobrança será projetada.")
 		return nil
 	}
-	// Até a FASE C, projetamos o default que o event_handler usa:
-	// SINGLE, à vista, primeira due_date em start_date + 5 dias.
-	// Quando o draft existir (FASE C), o preview lê o draft e projeta
-	// a forma escolhida pelo operador.
-	dueDate := time.Now().AddDate(0, 0, 5)
-	if d.StartDate != nil {
-		dueDate = d.StartDate.AddDate(0, 0, 5)
+	if s.saleBillingPlanService == nil {
+		return errors.New("sale billing plan service not configured")
+	}
+
+	// Pós-assinatura, o plano materializado é o snapshot autoritativo.
+	if out.ContractID != "" {
+		plan, err := s.saleBillingPlanService.GetByContractID(ctx, d.TenantID, out.ContractID)
+		if err != nil {
+			return fmt.Errorf("sale plan lookup failed: %w", err)
+		}
+		if plan != nil {
+			if plan.TotalAmountCents != totalCents {
+				return fmt.Errorf("sale plan total %d does not match frozen deal total %d cents", plan.TotalAmountCents, totalCents)
+			}
+			for _, ch := range s.saleBillingPlanService.BuildChargesPreview(plan) {
+				out.Charges = append(out.Charges, chargeToPreview(ch))
+			}
+			out.Notes = append(out.Notes, fmt.Sprintf("Plano de pagamento materializado (%s).", plan.Mode))
+			return nil
+		}
+	}
+
+	draft, err := s.saleBillingPlanService.GetActiveDraft(ctx, d.TenantID, d.ID)
+	if err != nil {
+		return fmt.Errorf("sale draft lookup failed: %w", err)
+	}
+	if draft == nil {
+		out.Notes = append(out.Notes, "Nenhum plano de pagamento SALE ativo; a assinatura não criará cobrança automaticamente.")
+		return nil
+	}
+	if draft.TotalAmountCents != totalCents {
+		return fmt.Errorf("sale draft total %d does not match frozen deal total %d cents", draft.TotalAmountCents, totalCents)
 	}
 	plan, err := sale_billing_plan.New(
 		d.TenantID, "preview-"+d.ID, d.ID, d.CustomerID, d.OwnerID, d.PropertyID,
-		sale_billing_plan.ModeSingle, totalCents, 0, totalCents, 1, dueDate, 30,
-		sale_billing_plan.CompositeInput{},
+		draft.Mode, draft.TotalAmountCents, draft.DownPaymentCents,
+		draft.InstallmentAmountCents, draft.InstallmentCount, draft.FirstDueDate,
+		draft.RecurrenceIntervalDays, draft.Composite,
 	)
 	if err != nil {
-		return fmt.Errorf("sale preview plan build failed: %w", err)
+		return fmt.Errorf("sale preview draft build failed: %w", err)
 	}
 	for _, ch := range s.saleBillingPlanService.BuildChargesPreview(plan) {
 		out.Charges = append(out.Charges, chargeToPreview(ch))
 	}
-	out.Notes = append(out.Notes, "Plano de pagamento padrão (SINGLE / à vista). Configure forma de pagamento na esteira antes de assinar para parcelar.")
+	out.Notes = append(out.Notes, fmt.Sprintf("Prévia baseada no draft ativo (%s).", draft.Mode))
 	return nil
 }
 
-func (s *FinancialPreviewService) appendCommissionPreview(out *FinancialPreviewDTO, d *clients.DealDTO, rules []commission.Rule) {
-	if d.Value <= 0 {
+func (s *FinancialPreviewService) appendCommissionPreview(out *FinancialPreviewDTO, dealValue float64, plan ResolvedCommissionPlan) {
+	if dealValue <= 0 {
 		return
 	}
 	// CommissionPct == 0 ainda gera a estrutura de distribuição com
 	// valores zerados — o operador vê quais papéis estão configurados
 	// e pode ajustar o percentual no painel financeiro.
-	totalCommission := d.Value * (d.CommissionPct / 100)
-	bps := make([]contracts.BrokerParticipation, 0, len(d.BrokerParticipations))
-	for _, bp := range d.BrokerParticipations {
-		bps = append(bps, contracts.BrokerParticipation{
-			BrokerID:   bp.BrokerID,
-			Role:       bp.Role,
-			Percentage: bp.Percentage,
-		})
-	}
-	if len(bps) == 0 {
+	if len(plan.Shares) == 0 && plan.RetainedAmountCents <= 0 {
 		// Quando o deal não tem broker_participations, projetamos a
 		// comissão consolidada (sem quebrar por broker) — espelha o
-		// fallback do event_handler.go linha 346.
+		// fallback do contract.signed.
 		out.Commissions = append(out.Commissions, CommissionPreview{
 			BrokerID:    "",
-			Role:        fmt.Sprintf("Total %.1f%%", d.CommissionPct),
-			Percentage:  d.CommissionPct,
-			AmountCents: int64(math.Round(totalCommission * 100)),
+			Role:        fmt.Sprintf("Total %.1f%%", plan.CommissionPct),
+			Percentage:  plan.CommissionPct,
+			AmountCents: plan.TotalAmountCents,
 		})
 		return
 	}
-	shares := ResolveBrokerCommissionShares(bps, totalCommission, rules)
-	for _, sh := range shares {
+	for _, sh := range plan.Shares {
 		out.Commissions = append(out.Commissions, CommissionPreview{
 			BrokerID:    sh.BrokerID,
 			Role:        sh.Role,
 			Percentage:  sh.Percentage,
-			AmountCents: int64(math.Round(sh.Amount * 100)),
+			AmountCents: sh.AmountCents,
+		})
+	}
+	if plan.RetainedAmountCents > 0 {
+		out.Commissions = append(out.Commissions, CommissionPreview{
+			BrokerID:    "",
+			Role:        "imobiliaria",
+			Percentage:  plan.RetainedPercentage,
+			AmountCents: plan.RetainedAmountCents,
+			Retained:    true,
 		})
 	}
 }

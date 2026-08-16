@@ -3,6 +3,7 @@ package services
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/oginoino/toca/toca-financial/internal/domain/report"
@@ -32,7 +33,7 @@ func NewFinancialReportService(repo FinancialReportRepository) *FinancialReportS
 
 // Summary builds the consolidated report. The optional from/to window is
 // applied to charge due dates and to withdrawal creation dates; delinquency is
-// always computed as of now.
+// always computed as of now. Receivables.TotalCents is the open balance only.
 func (s *FinancialReportService) Summary(ctx context.Context, tenantID string, from, to *time.Time) (*report.FinancialSummary, error) {
 	charges, err := s.repo.ChargeTotals(ctx, tenantID, from, to)
 	if err != nil {
@@ -52,7 +53,7 @@ func (s *FinancialReportService) Summary(ctx context.Context, tenantID string, f
 		GeneratedAt: time.Now(),
 		From:        from,
 		To:          to,
-		Receivables: report.Section{ByStatus: charges, TotalCents: sumStatusBuckets(charges)},
+		Receivables: report.Section{ByStatus: charges, TotalCents: sumOpenReceivableBuckets(charges)},
 		Withdrawals: report.Section{ByStatus: withdrawals, TotalCents: sumStatusBuckets(withdrawals)},
 		Delinquency: delinquency,
 	}, nil
@@ -66,8 +67,43 @@ func sumStatusBuckets(b []report.StatusBucket) int64 {
 	return total
 }
 
-// DRE compõe o demonstrativo de resultado: revenue (charges PAID por type)
-// vs expense (transactions debit por category) no período.
+func sumOpenReceivableBuckets(b []report.StatusBucket) int64 {
+	var total int64
+	for _, x := range b {
+		switch canonicalReportStatus(x.Status) {
+		case "PENDING", "OVERDUE", "PARTIALLY_PAID":
+			total += x.TotalCents
+		}
+	}
+	return total
+}
+
+func canonicalReportStatus(status string) string {
+	normalized := strings.ToUpper(strings.TrimSpace(status))
+	switch normalized {
+	case "PAGO", "PAGA":
+		return "PAID"
+	case "PENDENTE":
+		return "PENDING"
+	case "EM ATRASO":
+		return "OVERDUE"
+	case "PARCIALMENTE PAGO", "PARCIALMENTE PAGA":
+		return "PARTIALLY_PAID"
+	case "ESTORNADO", "ESTORNADA":
+		return "REVERSED"
+	case "CANCELADO", "CANCELADA":
+		return "CANCELLED"
+	case "COMPLETED", "DONE", "CONCLUIDO", "CONCLUÍDO", "CONCLUIDA", "CONCLUÍDA":
+		return "COMPLETE"
+	case "PROCESSADO", "PROCESSADA":
+		return "PROCESSED"
+	default:
+		return normalized
+	}
+}
+
+// DRE compõe o demonstrativo de resultado: pagamentos realizados de charges
+// por type versus transactions de saída liquidadas por category no período.
 func (s *FinancialReportService) DRE(ctx context.Context, tenantID string, from, to time.Time) (*report.DREReport, error) {
 	revenue, err := s.repo.RevenueByType(ctx, tenantID, from, to)
 	if err != nil {
