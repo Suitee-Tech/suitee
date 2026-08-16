@@ -472,11 +472,14 @@ func buildBundledLineItems(cfg *rental_charge_config.RentalChargeConfig, chargeC
 	// pro-rata first charge ends up with half-condomínio and half-rent.
 	for _, it := range enabled {
 		scaled := (it.AmountCents * chargeCents) / monthlyTotal
+		ownerID, mode := bundledItemSettlement(cfg, it.Key)
 		items = append(items, charge.LineItem{
-			Description: it.Description,
-			AmountCents: scaled,
-			SourceType:  "rental_bundled_item",
-			SourceID:    it.Key,
+			Description:     it.Description,
+			AmountCents:     scaled,
+			SourceType:      "rental_bundled_item",
+			SourceID:        it.Key,
+			EconomicOwnerID: ownerID,
+			SettlementMode:  mode,
 		})
 		allocated += scaled
 	}
@@ -486,11 +489,29 @@ func buildBundledLineItems(cfg *rental_charge_config.RentalChargeConfig, chargeC
 	}
 	// Prepend the base rent so the customer always sees "Aluguel" first.
 	return append([]charge.LineItem{{
-		Description: "Aluguel",
-		AmountCents: baseAmount,
-		SourceType:  "rental_base",
-		SourceID:    cfg.ID,
+		Description:     "Aluguel",
+		AmountCents:     baseAmount,
+		SourceType:      "rental_base",
+		SourceID:        cfg.ID,
+		EconomicOwnerID: cfg.OwnerID,
+		SettlementMode:  charge.SettlementModeCollection,
 	}}, items...)
+}
+
+// bundledItemSettlement maps a well-known bundled-item key to the economic
+// owner and settlement mode of that component (seção 9.4 do compêndio). The
+// base rent and owner-borne charges (condomínio, IPTU) settle to the property
+// owner; the imobiliária's own admin fee settles to the tenant (a imobiliária
+// em si, identificada pelo TenantID do config).
+func bundledItemSettlement(cfg *rental_charge_config.RentalChargeConfig, key string) (ownerID string, mode charge.SettlementMode) {
+	switch key {
+	case "condominio", "iptu":
+		return cfg.OwnerID, charge.SettlementModeDirectLiquidation
+	case "admin_fee":
+		return cfg.TenantID, charge.SettlementModeCollection
+	default:
+		return cfg.OwnerID, charge.SettlementModeCollection
+	}
 }
 
 func (s *RentalChargeConfigService) ValidateContractConsistency(ctx context.Context, cfg *rental_charge_config.RentalChargeConfig) error {

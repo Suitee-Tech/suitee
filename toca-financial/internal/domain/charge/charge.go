@@ -58,6 +58,71 @@ const (
 	TypeOther       ChargeType = "OTHER"
 )
 
+// SettlementMode classifies how a line item collected from the payer settles
+// to its economic owner (seção 9.4 do compêndio financeiro). The values mirror
+// the compendium's snake_case enum verbatim so persisted JSON stays compatible
+// with the reference model.
+type SettlementMode string
+
+const (
+	// SettlementModeCollection: a imobiliária arrecada o valor em nome do dono
+	// econômico e depois o repassa (ex.: aluguel).
+	SettlementModeCollection SettlementMode = "arrecadacao"
+	// SettlementModeDirectLiquidation: a imobiliária paga o credor diretamente
+	// em nome do dono econômico (ex.: condomínio, IPTU).
+	SettlementModeDirectLiquidation SettlementMode = "liquidacao_direta"
+	// SettlementModeReimbursement: o dono econômico paga primeiro e o pagador
+	// reembolsa depois.
+	SettlementModeReimbursement SettlementMode = "reembolso"
+	// SettlementModeOffset: liquidação por compensação contra outra obrigação.
+	SettlementModeOffset SettlementMode = "compensacao"
+)
+
+// IsValidSettlementMode reports whether m is a known settlement mode. The
+// empty value is treated as valid — linhas gravadas antes desta dimensão
+// existir não carregam modo.
+func IsValidSettlementMode(m SettlementMode) bool {
+	switch m {
+	case "", SettlementModeCollection, SettlementModeDirectLiquidation, SettlementModeReimbursement, SettlementModeOffset:
+		return true
+	default:
+		return false
+	}
+}
+
+// AllocationType classifies the destination of a slice of a payment when it
+// settles (seção 37.4 do compêndio). The values mirror the compendium's
+// snake_case enum verbatim so persisted JSON stays compatible.
+type AllocationType string
+
+const (
+	// AllocationTypeRevenue: receita própria da imobiliária (taxa de
+	// administração, honorários).
+	AllocationTypeRevenue AllocationType = "revenue"
+	// AllocationTypeOwnerPayable: repasse a pagar ao proprietário.
+	AllocationTypeOwnerPayable AllocationType = "owner_payable"
+	// AllocationTypeCommissionPayable: comissão a pagar ao corretor/parceiro.
+	AllocationTypeCommissionPayable AllocationType = "commission_payable"
+	// AllocationTypePartnerPayable: valor devido a empresa parceira.
+	AllocationTypePartnerPayable AllocationType = "partner_payable"
+	// AllocationTypeRoyaltyPayable: royalty a pagar.
+	AllocationTypeRoyaltyPayable AllocationType = "royalty_payable"
+	// AllocationTypeTaxWithheld: tributo retido na fonte.
+	AllocationTypeTaxWithheld AllocationType = "tax_withheld"
+)
+
+// IsValidAllocationType reports whether t is a known allocation type. The
+// empty value is invalid: an allocation must declare its destination.
+func IsValidAllocationType(t AllocationType) bool {
+	switch t {
+	case AllocationTypeRevenue, AllocationTypeOwnerPayable, AllocationTypeCommissionPayable,
+		AllocationTypePartnerPayable, AllocationTypeRoyaltyPayable, AllocationTypeTaxWithheld:
+		return true
+	default:
+		return false
+	}
+}
+
 type Charge struct {
 	ID         string `json:"id"`
 	TenantID   string `json:"tenant_id"`
@@ -125,6 +190,28 @@ type LineItem struct {
 	AmountCents int64  `json:"amount_cents"`
 	SourceType  string `json:"source_type,omitempty"`
 	SourceID    string `json:"source_id,omitempty"`
+	// EconomicOwnerID is the party that economically benefits from this item
+	// ("todo valor tem dono econômico", seção 9.4). Defaults to the charge
+	// OwnerID when empty, preserving the pre-titularidade behavior.
+	EconomicOwnerID string `json:"economic_owner_id,omitempty"`
+	// SettlementMode classifies how the collected value settles to the
+	// economic owner (arrecadacao, liquidacao_direta, reembolso, compensacao).
+	SettlementMode SettlementMode `json:"settlement_mode,omitempty"`
+}
+
+// Allocation records how one slice of a payment settles to a charge item and
+// its beneficiary (seção 37.4). It materializes o princípio "todo valor tem
+// dono econômico": cada alocação aponta o item quitado, a parte com direito
+// ao valor e a versão da regra que a produziu. Alimentada pelo waterfall de
+// comissão/repasse (F2 do plano de gaps).
+type Allocation struct {
+	ID                 string         `json:"id"`
+	PaymentID          string         `json:"payment_id"`
+	ChargeItemID       string         `json:"charge_item_id"`
+	AmountCents        int64          `json:"amount_cents"`
+	AllocationType     AllocationType `json:"allocation_type"`
+	BeneficiaryPartyID string         `json:"beneficiary_party_id"`
+	RuleVersionID      string         `json:"rule_version_id"`
 }
 
 // ReminderEntry records one notification dispatch attempt. Channels stores
@@ -156,6 +243,11 @@ type PaymentEntry struct {
 	AmountCents int64     `json:"amount_cents"`
 	Method      string    `json:"method"`
 	PaidAt      time.Time `json:"paid_at"`
+	// Allocations split this payment into destination slices (owner_payable,
+	// revenue, commission_payable, ...) per charge item. Empty for payments
+	// recorded before the titularidade econômica dimension existed; Σ
+	// Allocations.AmountCents must equal AmountCents once populated.
+	Allocations []Allocation `json:"allocations,omitempty"`
 }
 
 func New(contractID, tenantPartyID, ownerID, propertyID, tenantID string, chargeType ChargeType, description, referenceMonth string, amount float64, dueDate time.Time) (*Charge, error) {
@@ -220,6 +312,9 @@ func ValidateLineItems(items []LineItem, totalCents int64) error {
 		if it.Description == "" {
 			return fmt.Errorf("line_items[%d]: description is required", i)
 		}
+		if !IsValidSettlementMode(it.SettlementMode) {
+			return fmt.Errorf("line_items[%d]: invalid settlement_mode %q", i, it.SettlementMode)
+		}
 		sum += it.AmountCents
 	}
 	delta := sum - totalCents
@@ -228,6 +323,68 @@ func ValidateLineItems(items []LineItem, totalCents int64) error {
 	}
 	if delta > 1 {
 		return fmt.Errorf("line_items sum (%d) does not match charge amount (%d cents)", sum, totalCents)
+	}
+	return nil
+}
+
+// NewAllocation builds one destination slice of a payment. ID is generated
+// here; the caller supplies the linkage (payment, charge item, beneficiary)
+// and the amount. A non-positive amount is rejected.
+func NewAllocation(paymentID, chargeItemID, beneficiaryPartyID string, allocationType AllocationType, amountCents int64, ruleVersionID string) (*Allocation, error) {
+	if strings.TrimSpace(paymentID) == "" {
+		return nil, errors.New("allocation payment_id is required")
+	}
+	if strings.TrimSpace(chargeItemID) == "" {
+		return nil, errors.New("allocation charge_item_id is required")
+	}
+	if strings.TrimSpace(beneficiaryPartyID) == "" {
+		return nil, errors.New("allocation beneficiary_party_id is required")
+	}
+	if !IsValidAllocationType(allocationType) {
+		return nil, fmt.Errorf("invalid allocation_type %q", allocationType)
+	}
+	if amountCents <= 0 {
+		return nil, errors.New("allocation amount_cents must be > 0")
+	}
+	return &Allocation{
+		ID:                 uuid.New().String(),
+		PaymentID:          paymentID,
+		ChargeItemID:       chargeItemID,
+		AmountCents:        amountCents,
+		AllocationType:     allocationType,
+		BeneficiaryPartyID: beneficiaryPartyID,
+		RuleVersionID:      strings.TrimSpace(ruleVersionID),
+	}, nil
+}
+
+// ValidateAllocations checks that the slices of a payment are individually
+// valid and that their sum matches the payment amount. A payment without
+// allocations is valid (legacy); a populated set must reconcile exactly.
+func ValidateAllocations(allocations []Allocation, paymentCents int64) error {
+	if len(allocations) == 0 {
+		return nil
+	}
+	var sum int64
+	for i, a := range allocations {
+		if a.AmountCents <= 0 {
+			return fmt.Errorf("allocations[%d]: amount_cents must be > 0", i)
+		}
+		if strings.TrimSpace(a.PaymentID) == "" {
+			return fmt.Errorf("allocations[%d]: payment_id is required", i)
+		}
+		if strings.TrimSpace(a.ChargeItemID) == "" {
+			return fmt.Errorf("allocations[%d]: charge_item_id is required", i)
+		}
+		if strings.TrimSpace(a.BeneficiaryPartyID) == "" {
+			return fmt.Errorf("allocations[%d]: beneficiary_party_id is required", i)
+		}
+		if !IsValidAllocationType(a.AllocationType) {
+			return fmt.Errorf("allocations[%d]: invalid allocation_type %q", i, a.AllocationType)
+		}
+		sum += a.AmountCents
+	}
+	if sum != paymentCents {
+		return fmt.Errorf("allocations sum (%d) does not match payment amount (%d cents)", sum, paymentCents)
 	}
 	return nil
 }

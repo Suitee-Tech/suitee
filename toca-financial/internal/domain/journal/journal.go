@@ -89,12 +89,16 @@ type Entry struct {
 	OperationID   string    `json:"operation_id,omitempty"`
 	SourceEventID string    `json:"source_event_id,omitempty"`
 	Date          time.Time `json:"date"`
-	Description   string    `json:"description"`
-	Legs          []Leg     `json:"legs"`
-	Status        Status    `json:"status"`
-	ReversalOf    string    `json:"reversal_of,omitempty"`
-	CreatedAt     time.Time `json:"created_at"`
-	UpdatedAt     time.Time `json:"updated_at"`
+	// ReconciliationDate marca quando o lançamento foi conciliado com uma
+	// fonte externa (extrato/manual). Nulo enquanto não conciliado — ausente
+	// nos fluxos que ainda dependem de conciliação manual (FIN-E2E-35).
+	ReconciliationDate *time.Time `json:"reconciliation_date,omitempty"`
+	Description        string     `json:"description"`
+	Legs               []Leg      `json:"legs"`
+	Status             Status     `json:"status"`
+	ReversalOf         string     `json:"reversal_of,omitempty"`
+	CreatedAt          time.Time  `json:"created_at"`
+	UpdatedAt          time.Time  `json:"updated_at"`
 }
 
 // New monta um Entry balanceado. Retorna erro se o lançamento não fechar em
@@ -206,6 +210,21 @@ func (e *Entry) MarkReversed() error {
 		return fmt.Errorf("%w: only POSTED entries can be reversed (current: %s)", ErrInvalidStatusTransition, e.Status)
 	}
 	e.Status = StatusReversed
+	e.UpdatedAt = time.Now().UTC()
+	return nil
+}
+
+// MarkReconciled registra a data de conciliação do lançamento. Aceita apenas
+// entradas POSTED; chamadas repetidas apenas atualizam a data.
+func (e *Entry) MarkReconciled(reconciledAt time.Time) error {
+	if e.Status != StatusPosted {
+		return fmt.Errorf("%w: only POSTED entries can be reconciled (current: %s)", ErrInvalidStatusTransition, e.Status)
+	}
+	if reconciledAt.IsZero() {
+		reconciledAt = time.Now().UTC()
+	}
+	reconciledAt = reconciledAt.UTC()
+	e.ReconciliationDate = &reconciledAt
 	e.UpdatedAt = time.Now().UTC()
 	return nil
 }
