@@ -27,6 +27,15 @@ func getString(m map[string]interface{}, key string) string {
 	return ""
 }
 
+// newJournalServiceForHandler monta o ledger de dupla entrada quando há banco
+// disponível. Testes que passam pgDB=nil degradam ao comportamento legado.
+func newJournalServiceForHandler(pgDB *database.PostgresDB) *JournalService {
+	if pgDB == nil {
+		return nil
+	}
+	return NewJournalService(repository.NewJournalPostgresRepository(pgDB)).WithDB(pgDB)
+}
+
 // NewContractSignedEventHandler wires the contract.signed pipeline as a
 // thin adapter on top of ChainedContractHandler. The chain composes
 // ChargeIssuanceHandler → OwnerTransferHandler → BrokerCommissionHandler
@@ -51,7 +60,9 @@ func NewContractSignedEventHandler(pgDB *database.PostgresDB, chargeService *Cha
 	chain := NewChainedContractHandler(
 		NewChargeIssuanceHandler(chargeService, rentalConfigService, rentalService, saleBillingPlanService).WithTenantSettings(tenantSettings),
 		NewOwnerTransferHandler(transferService, tenantSettings),
-		NewBrokerCommissionHandler(txService, commissionService, commissionRulesService).WithTenantSettings(tenantSettings),
+		NewBrokerCommissionHandler(txService, commissionService, commissionRulesService).
+			WithTenantSettings(tenantSettings).
+			WithJournalService(newJournalServiceForHandler(pgDB)),
 		NewCrossCompanyHandler(crossRepo, txService, commissionService, partnerRoyaltyService),
 	).WithDB(pgDB)
 	if payoutOrchestration != nil {

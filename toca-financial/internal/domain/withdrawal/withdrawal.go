@@ -39,12 +39,16 @@ type Withdrawal struct {
 	TenantID    string `json:"tenant_id"`
 	AmountCents int64  `json:"amount_cents"`
 	Description string `json:"description,omitempty"`
-	// ExternalID is generated at request time and doubles as the manual
-	// settlement reference an operator can overwrite (e.g. the PIX/TED
-	// end-to-end id) when marking the withdrawal processed.
+	// ExternalID is generated at request time and is the immutable idempotency
+	// key. It must never be overwritten — the operator-supplied settlement
+	// reference (PIX/TED end-to-end id) lives in SettlementRef instead.
 	ExternalID       string `json:"external_id"`
 	Status           Status `json:"status"`
 	PlatformFeeCents int64  `json:"platform_fee_cents,omitempty"`
+	// SettlementRef carries the operator-supplied off-platform transfer
+	// reference (PIX/TED end-to-end id) recorded when the withdrawal is
+	// settled manually. Distinct from ExternalID, which stays immutable.
+	SettlementRef string `json:"settlement_ref,omitempty"`
 	// ReceiptURL holds the operator-supplied proof of the off-platform
 	// transfer (comprovante PIX/TED).
 	ReceiptURL  string         `json:"receipt_url,omitempty"`
@@ -60,11 +64,12 @@ type Withdrawal struct {
 
 // Sentinel errors so the service can branch on cause without string-matching.
 var (
-	ErrAmountTooLow  = errors.New("withdrawal amount must be at least R$ 3.50")
-	ErrNotPending    = errors.New("withdrawal is not pending approval")
-	ErrNotApproved   = errors.New("withdrawal is not approved for settlement")
-	ErrNotCancelable = errors.New("withdrawal can no longer be cancelled")
+	ErrAmountTooLow            = errors.New("withdrawal amount must be at least R$ 3.50")
+	ErrNotPending              = errors.New("withdrawal is not pending approval")
+	ErrNotApproved             = errors.New("withdrawal is not approved for settlement")
+	ErrNotCancelable           = errors.New("withdrawal can no longer be cancelled")
 	ErrWithdrawalAlreadyExists = errors.New("withdrawal already exists")
+	ErrInsufficientBalance     = errors.New("insufficient balance available to withdraw")
 )
 
 // New builds a PENDING withdrawal. Amount is in cents and must meet the
@@ -118,9 +123,9 @@ func (w *Withdrawal) Approve(actor string) error {
 
 // MarkSettledManually moves an APPROVED withdrawal to its terminal COMPLETE
 // state after an operator has moved the money off-platform. externalRef (the
-// PIX/TED reference) overwrites the auto-generated ExternalID when supplied;
-// proofURL records the comprovante. Both are optional. The transition is only
-// valid from APPROVED.
+// PIX/TED reference) is stored in SettlementRef — it never touches the
+// immutable ExternalID idempotency key. proofURL records the comprovante. Both
+// are optional. The transition is only valid from APPROVED.
 func (w *Withdrawal) MarkSettledManually(actor, externalRef, proofURL string) error {
 	if w.Status != StatusApproved {
 		return ErrNotApproved
@@ -128,7 +133,7 @@ func (w *Withdrawal) MarkSettledManually(actor, externalRef, proofURL string) er
 	now := time.Now()
 	w.Status = StatusComplete
 	if externalRef != "" {
-		w.ExternalID = externalRef
+		w.SettlementRef = externalRef
 	}
 	if proofURL != "" {
 		w.ReceiptURL = proofURL

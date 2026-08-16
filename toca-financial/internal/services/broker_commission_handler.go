@@ -4,12 +4,12 @@ import (
 	"context"
 	"fmt"
 	"log"
-	"strings"
 	"time"
 
 	"github.com/oginoino/toca/pkg/audit"
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/toca-financial/internal/domain/commission"
+	"github.com/oginoino/toca/toca-financial/internal/domain/journal"
 	"github.com/oginoino/toca/toca-financial/internal/domain/tenant_financial_settings"
 	"github.com/oginoino/toca/toca-financial/internal/domain/transaction"
 )
@@ -25,15 +25,16 @@ import (
 // ResolveCommissionPlan so the resulting PlanHash matches the preview
 // path exactly.
 //
-// Fail-fast vs best-effort policy:
-//   - Transaction ledger writes are fail-fast. The dinheiro precisa
+// Fail-fast policy:
+//   - Transaction ledger writes are fail-fast. O dinheiro precisa
 //     estar reconciliado para o relatório financeiro fechar.
-//   - Commission entity persistence is best-effort (wrapped
-//     BestEffortError). The ledger row is already in, and the missing
-//     entity can be backfilled via the CLI tool driven by the admin/
-//     payments workflow.
+//   - Commission entity persistence is fail-fast too: it runs inside the
+//     same contract.signed transaction, so a failed entity rollback the
+//     already-created ledger row and the delivery is retried instead of
+//     leaving a repairable-but-orphaned partial graph.
 type BrokerCommissionHandler struct {
 	txService              *TransactionService
+	journalService         *JournalService
 	commissionService      *CommissionService
 	commissionRulesService *CommissionRulesService
 	tenantSettings         *TenantFinancialSettingsService
@@ -62,9 +63,16 @@ func (h *BrokerCommissionHandler) WithTenantSettings(s *TenantFinancialSettingsS
 	return h
 }
 
-// Handle emits per-broker commissions for the deal. Returns the typed
-// BestEffortError when only the Commission-entity persistence failed,
-// so the chained caller can surface it via audit without aborting.
+// WithJournalService injeta o ledger de dupla entrada. Quando nil, o handler
+// degrada ao comportamento legado (apenas o espelho single-entry Transaction).
+func (h *BrokerCommissionHandler) WithJournalService(s *JournalService) *BrokerCommissionHandler {
+	h.journalService = s
+	return h
+}
+
+// Handle emits per-broker commissions for the deal. A Commission-entity
+// persistence failure is fatal: inside the contract.signed transaction it
+// rolls back the ledger rows so the event can be redelivered atomically.
 func (h *BrokerCommissionHandler) Handle(ctx context.Context, in ContractFinancialsInput) error {
 	if h.txService == nil {
 		return fmt.Errorf("broker commission handler requires a TransactionService")
@@ -161,8 +169,8 @@ func (h *BrokerCommissionHandler) Handle(ctx context.Context, in ContractFinanci
 		return err
 	}
 	if h.commissionService != nil {
-		if be := h.persistCommissionEntities(ctx, in, shares, plan.PlanHash); be != nil {
-			return be
+		if err := h.persistCommissionEntities(ctx, in, shares, plan.PlanHash); err != nil {
+			return err
 		}
 	}
 	// FIN-COM-10: Party.SharePct representa participação societária
@@ -284,6 +292,40 @@ func (h *BrokerCommissionHandler) emitLedgerForShares(ctx context.Context, event
 			return fmt.Errorf("failed to create commission tx for broker %s: %v", share.BrokerID, err)
 		}
 	}
+	if err := h.emitJournalForShares(ctx, eventID, contractID, tenantID, shares); err != nil {
+		return err
+	}
+	return nil
+}
+
+// emitJournalForShares materializa a perna de dupla entrada de cada comissão no
+// ledger contábil: débito em commission_expense (a imobiliária incorre a
+// despesa) e crédito em commission_payable (a imobiliária deve ao corretor).
+// Cada lançamento é balanceado, imutável e idempotente por source_event_id.
+func (h *BrokerCommissionHandler) emitJournalForShares(ctx context.Context, eventID, contractID, tenantID string, shares []ResolvedCommissionShare) error {
+	if h.journalService == nil {
+		return nil
+	}
+	for _, share := range shares {
+		if share.AmountCents <= 0 {
+			continue
+		}
+		entry, err := journal.New(tenantID, contractID,
+			fmt.Sprintf("Comissão - %s (%.1f%%)", share.Role, share.Percentage),
+			time.Now().UTC(),
+			[]journal.Leg{
+				{Account: journal.AccountCommissionExpense, Direction: journal.Debit, AmountCents: share.AmountCents},
+				{Account: journal.AccountCommissionPayable, Direction: journal.Credit, AmountCents: share.AmountCents},
+			},
+		)
+		if err != nil {
+			return fmt.Errorf("build commission journal entry for broker %s: %w", share.BrokerID, err)
+		}
+		sourceEventID := events.DeriveNotificationID(eventID, "journal_commission", contractID, share.BrokerID, share.Role)
+		if err := h.journalService.CreateWithSourceEventID(ctx, sourceEventID, entry); err != nil {
+			return fmt.Errorf("failed to create commission journal entry for broker %s: %w", share.BrokerID, err)
+		}
+	}
 	return nil
 }
 
@@ -303,14 +345,13 @@ func (h *BrokerCommissionHandler) emitFallbackLedger(ctx context.Context, eventI
 }
 
 // persistCommissionEntities writes one Commission domain entity per
-// broker share for SALE deals. Best-effort: the Transaction ledger row
-// is already in, so a missing Commission entity is reparable via the
-// CLI backfill. Returns BestEffortError with the first failure to
-// bubble up to audit.
+// broker share for SALE deals. Fail-fast: it runs inside the
+// contract.signed transaction, so the first persistence failure aborts the
+// chain and rolls back the ledger rows written above.
 //
 // planHash links the Commission entity to its resolved plan so the
 // inbox view can reconcile Transaction ↔ Commission rows unambiguously.
-func (h *BrokerCommissionHandler) persistCommissionEntities(ctx context.Context, in ContractFinancialsInput, shares []ResolvedCommissionShare, planHash string) *BestEffortError {
+func (h *BrokerCommissionHandler) persistCommissionEntities(ctx context.Context, in ContractFinancialsInput, shares []ResolvedCommissionShare, planHash string) error {
 	p := in.Payload
 	var firstErr error
 	for _, share := range shares {
@@ -355,78 +396,8 @@ func (h *BrokerCommissionHandler) persistCommissionEntities(ctx context.Context,
 		})
 	}
 	if firstErr != nil {
-		return &BestEffortError{Phase: "commission_entity", Err: firstErr}
+		return fmt.Errorf("failed to persist commission entities: %w", firstErr)
 	}
 	return nil
 }
 
-// persistPartyCommissions creates Commission domain entities for contract
-// parties (buyer, owner, spouse) that carry a SharePct > 0 — i.e., the
-// party is entitled to a slice of the commission beyond what the brokers
-// receive. Uses AccountID as the beneficiary identifier (BrokerID field)
-// since parties don't have a broker_id. Best-effort: ledger is separate,
-// entities can be backfilled by ops.
-func (h *BrokerCommissionHandler) persistPartyCommissions(ctx context.Context, in ContractFinancialsInput, commissionAmount float64, planHash string) *BestEffortError {
-	p := in.Payload
-	if len(p.Parties) == 0 {
-		return nil
-	}
-
-	var firstErr error
-	for _, party := range p.Parties {
-		if party.SharePct <= 0 {
-			continue
-		}
-		// Usa AccountID (ou PartyID como fallback) como identificador
-		// da parte beneficiária.
-		beneficiaryID := party.AccountID
-		if beneficiaryID == "" {
-			beneficiaryID = party.PartyID
-		}
-		if beneficiaryID == "" {
-			log.Printf("[WARN] party commission skipped (empty id) for deal %s role=%s share_pct=%.1f", p.DealID, party.Role, party.SharePct)
-			continue
-		}
-
-		role := strings.ToLower(party.Role)
-		amount := commissionAmount * (party.SharePct / 100)
-
-		sourceEventID := events.DeriveNotificationID(in.EventID, "commission_party", p.ContractID, beneficiaryID, role)
-		c, err := h.commissionService.CreateWithRoleFromEvent(ctx, sourceEventID, p.DealID, beneficiaryID, p.ContractID, role, party.SharePct, amount, p.TenantID, p.OwnerID, p.CustomerID, p.PropertyID, planHash)
-		if err != nil {
-			log.Printf("[WARN] failed to persist party Commission for %s deal %s role=%s share=%.1f%%: %v", beneficiaryID, p.DealID, role, party.SharePct, err)
-			if firstErr == nil {
-				firstErr = err
-			}
-			continue
-		}
-		audit.Record(ctx, audit.Entry{
-			Action:     "commission.created",
-			EntityType: "Commission",
-			EntityID:   c.ID,
-			After: map[string]any{
-				"deal_id":    p.DealID,
-				"party_id":   party.PartyID,
-				"account_id": party.AccountID,
-				"role":       role,
-				"percentage": party.SharePct,
-				"amount":     amount,
-				"status":     string(c.Status),
-			},
-			Metadata: map[string]any{
-				"contract_id":     p.ContractID,
-				"deal_type":       p.Type,
-				"contract_value":  p.Value,
-				"commission_pct":  p.CommissionPct,
-				"source_trigger":  "contract.signed",
-				"commission_type": "party_share",
-				"tenant_id":       p.TenantID,
-			},
-		})
-	}
-
-	if firstErr != nil {
-		return &BestEffortError{Phase: "party_commission_entity", Err: firstErr}
-	}
-	return nil
-}

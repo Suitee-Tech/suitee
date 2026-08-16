@@ -106,7 +106,8 @@ Eventos não listados aqui ainda existem **localmente** no módulo emissor (não
 - **Publicador**: `toca-financial` (`ChargeService`), somente quando o saldo da
   cobrança canônica chega a zero.
 - **Semântica**: quitação integral da `Charge`; não contém `invoice_id`, pois a
-  origem pode ser uma ou mais invoices, conciliação manual ou webhook PSP.
+  origem pode ser uma ou mais invoices ou conciliação manual. (Webhook PSP é
+  fora de escopo — decisão FIN-E2E-35; o fluxo de pagamento é manual.)
 - **Consumidores**:
   - **`toca-financial`** → orquestra os efeitos idempotentes dependentes da
     quitação integral.

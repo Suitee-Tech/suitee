@@ -276,3 +276,56 @@ func TestCommissionDeductionRemovalRetryDoesNotDeleteNextLine(t *testing.T) {
 	assert.Equal(t, "deduction-b", retry.Deductions[0].ID)
 	assert.InDelta(t, 95.0, retry.NetAmount, 0.001)
 }
+
+func TestCommissionDeductionFrozenOnceLifecycleLeavesPending(t *testing.T) {
+	for _, status := range []commission.Status{
+		commission.StatusApproved,
+		commission.StatusPaid,
+		commission.StatusCancelled,
+		commission.StatusReversed,
+	} {
+		t.Run(string(status), func(t *testing.T) {
+			comm := commission.New("deal-frozen", "broker-frozen", 100, "tenant-frozen")
+			comm.Status = status
+			repo := &deductionConsistencyRepo{commission: comm}
+			service := NewCommissionService(repo)
+
+			_, err := service.AddDeduction(context.Background(), comm.TenantID, comm.ID, commission.Deduction{
+				Kind: commission.DeductionIRRF, Amount: 10,
+			})
+
+			require.ErrorIs(t, err, commission.ErrDeductionFrozen)
+			assert.Zero(t, repo.updates)
+			assert.Zero(t, repo.syncUpdates)
+		})
+	}
+}
+
+func TestCommissionDeductionRemovalFrozenAfterApproval(t *testing.T) {
+	comm := commission.New("deal-frozen-remove", "broker-frozen-remove", 100, "tenant-frozen-remove")
+	require.NoError(t, comm.AddDeduction(commission.Deduction{ID: "deduction-frozen", Kind: commission.DeductionIRRF, Amount: 10}))
+	comm.Status = commission.StatusApproved
+	repo := &deductionConsistencyRepo{commission: comm}
+	service := NewCommissionService(repo)
+
+	_, err := service.RemoveDeduction(context.Background(), comm.TenantID, comm.ID, "deduction-frozen")
+
+	require.ErrorIs(t, err, commission.ErrDeductionFrozen)
+	assert.Zero(t, repo.updates)
+	assert.Zero(t, repo.syncUpdates)
+}
+
+func TestCommissionDeductionFrozenAtomicPath(t *testing.T) {
+	comm := commission.New("deal-frozen-atomic", "broker-frozen-atomic", 100, "tenant-frozen-atomic")
+	comm.Status = commission.StatusApproved
+	repo := &serializedDeductionRepo{commission: comm, payoutCents: 10_000}
+	service := NewCommissionService(repo)
+
+	_, err := service.AddDeduction(context.Background(), comm.TenantID, comm.ID, commission.Deduction{
+		ID: "deduction-frozen-atomic", Kind: commission.DeductionINSS, Amount: 5,
+	})
+
+	require.ErrorIs(t, err, commission.ErrDeductionFrozen)
+	require.Empty(t, repo.commission.Deductions)
+	assert.InDelta(t, 100.0, repo.commission.NetAmount, 0.001)
+}

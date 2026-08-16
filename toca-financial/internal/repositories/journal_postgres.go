@@ -1,0 +1,184 @@
+package repositories
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/oginoino/toca/pkg/database"
+	"github.com/oginoino/toca/toca-financial/internal/domain/journal"
+)
+
+type journalPostgresRepository struct {
+	db *database.PostgresDB
+}
+
+// NewJournalPostgresRepository constrói o repositório append-only do journal.
+func NewJournalPostgresRepository(db *database.PostgresDB) journal.Repository {
+	return &journalPostgresRepository{db: db}
+}
+
+func (r *journalPostgresRepository) Create(ctx context.Context, entry *journal.Entry) error {
+	entry.CreatedAt = time.Now()
+	entry.UpdatedAt = entry.CreatedAt
+	metadata, err := json.Marshal(entry)
+	if err != nil {
+		return fmt.Errorf("marshal journal entry: %w", err)
+	}
+	query := `INSERT INTO financial.journal_entries (id, tenant_id, metadata) VALUES ($1, $2, $3)
+	          ON CONFLICT (tenant_id, ((metadata->>'source_event_id')))
+	          WHERE deleted_at IS NULL AND (metadata->>'source_event_id') IS NOT NULL
+	          DO NOTHING
+	          RETURNING created_at`
+	row := r.db.QueryRow(ctx, query, entry.ID, entry.TenantID, string(metadata))
+	if err := row.Scan(&entry.CreatedAt); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return journal.ErrEntryAlreadyExists
+		}
+		return err
+	}
+	return nil
+}
+
+func (r *journalPostgresRepository) GetByID(ctx context.Context, tenantID, id string) (*journal.Entry, error) {
+	var metadata []byte
+	err := r.db.QueryRow(ctx,
+		"SELECT metadata FROM financial.journal_entries WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL",
+		id, tenantID,
+	).Scan(&metadata)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("journal entry lookup: %w", err)
+	}
+	return decodeEntry(metadata)
+}
+
+func (r *journalPostgresRepository) GetBySourceEventID(ctx context.Context, tenantID, sourceEventID string) (*journal.Entry, error) {
+	if sourceEventID == "" || tenantID == "" {
+		return nil, nil
+	}
+	var metadata []byte
+	err := r.db.QueryRow(ctx,
+		"SELECT metadata FROM financial.journal_entries WHERE tenant_id = $1 AND (metadata->>'source_event_id') = $2 AND deleted_at IS NULL LIMIT 1",
+		tenantID, sourceEventID,
+	).Scan(&metadata)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("journal entry lookup by source_event_id failed: %w", err)
+	}
+	return decodeEntry(metadata)
+}
+
+func (r *journalPostgresRepository) UpdateStatus(ctx context.Context, entry *journal.Entry, expected time.Time) (bool, error) {
+	expectedVersion := expected.Format(time.RFC3339Nano)
+	entry.UpdatedAt = time.Now()
+	metadata, err := json.Marshal(entry)
+	if err != nil {
+		return false, fmt.Errorf("marshal journal entry: %w", err)
+	}
+	result, err := r.db.Exec(ctx, `
+		UPDATE financial.journal_entries
+		SET metadata = $1, updated_at = NOW()
+		WHERE id = $2
+		  AND tenant_id = $3
+		  AND deleted_at IS NULL
+		  AND (
+			metadata->>'updated_at' = $4
+			OR ($5 AND NOT (metadata ? 'updated_at'))
+		  )
+	`, string(metadata), entry.ID, entry.TenantID, expectedVersion, expected.IsZero())
+	if err != nil {
+		return false, err
+	}
+	rows, err := result.RowsAffected()
+	if err != nil {
+		return false, err
+	}
+	return rows == 1, nil
+}
+
+func (r *journalPostgresRepository) AccountBalance(ctx context.Context, tenantID string, account journal.Account) (int64, error) {
+	var balance int64
+	err := r.db.QueryRow(ctx, `
+		SELECT COALESCE(SUM(
+			CASE
+				WHEN leg->>'direction' = 'debit' THEN COALESCE((leg->>'amount_cents')::bigint, 0)
+				ELSE -COALESCE((leg->>'amount_cents')::bigint, 0)
+			END
+		), 0)
+		FROM financial.journal_entries,
+		     LATERAL jsonb_array_elements(metadata->'legs') AS leg
+		WHERE tenant_id = $1
+		  AND deleted_at IS NULL
+		  AND (leg->>'account') = $2`,
+		tenantID, string(account),
+	).Scan(&balance)
+	if err != nil {
+		return 0, fmt.Errorf("journal account balance: %w", err)
+	}
+	return balance, nil
+}
+
+func (r *journalPostgresRepository) List(ctx context.Context, tenantID, contractID string, limit, offset int64) ([]*journal.Entry, int64, error) {
+	if limit <= 0 {
+		limit = 10
+	}
+	if offset < 0 {
+		offset = 0
+	}
+	where := []string{"tenant_id = $1", "deleted_at IS NULL"}
+	args := []any{tenantID}
+	argN := 2
+	if contractID != "" {
+		where = append(where, fmt.Sprintf("(metadata->>'contract_id') = $%d", argN))
+		args = append(args, contractID)
+		argN++
+	}
+	whereSQL := "WHERE " + strings.Join(where, " AND ")
+
+	var total int64
+	if err := r.db.QueryRow(ctx, "SELECT COUNT(1) FROM financial.journal_entries "+whereSQL, args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+
+	args = append(args, limit, offset)
+	query := fmt.Sprintf("SELECT metadata FROM financial.journal_entries %s ORDER BY created_at DESC LIMIT $%d OFFSET $%d", whereSQL, argN, argN+1)
+	rows, err := r.db.Query(ctx, query, args...)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+
+	out := make([]*journal.Entry, 0)
+	for rows.Next() {
+		var metadata []byte
+		if err := rows.Scan(&metadata); err != nil {
+			return nil, 0, err
+		}
+		entry, err := decodeEntry(metadata)
+		if err != nil {
+			return nil, 0, err
+		}
+		out = append(out, entry)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, 0, err
+	}
+	return out, total, nil
+}
+
+func decodeEntry(metadata []byte) (*journal.Entry, error) {
+	var entry journal.Entry
+	if err := json.Unmarshal(metadata, &entry); err != nil {
+		return nil, fmt.Errorf("decode journal entry metadata: %w", err)
+	}
+	return &entry, nil
+}

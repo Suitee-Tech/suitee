@@ -132,10 +132,10 @@ func TestBrokerCommissionHandler_NoParticipations_DoesNotDoubleLegacySyntheticLe
 	assert.Len(t, txRepo.created, 1, "redrive must not add a consolidated row over legacy synthetic rows")
 }
 
-// Commission entity persistence failure for SALE bubbles as a typed
-// BestEffortError so observability captures it, but the Transaction
-// ledger row remains intact.
-func TestBrokerCommissionHandler_SALE_CommissionEntityError_IsBestEffort(t *testing.T) {
+// Commission entity persistence failure for SALE is fail-fast: the handler
+// returns the error so the surrounding contract.signed transaction rolls back
+// the ledger rows and the event is redelivered atomically.
+func TestBrokerCommissionHandler_SALE_CommissionEntityError_IsFailFast(t *testing.T) {
 	txRepo := &mockTxRepo{}
 	commRepo := &mockCommissionRepo{err: errors.New("repo down")}
 	txService := service.NewTransactionService(txRepo)
@@ -144,12 +144,9 @@ func TestBrokerCommissionHandler_SALE_CommissionEntityError_IsBestEffort(t *test
 	h := service.NewBrokerCommissionHandler(txService, commService, nil)
 	err := h.Handle(context.Background(), newSALEBrokerInput())
 
-	be, ok := service.AsBestEffort(err)
-	assert.True(t, ok, "Commission entity failure must return BestEffortError")
-	if ok {
-		assert.Equal(t, "commission_entity", be.Phase)
-	}
-	assert.Len(t, txRepo.created, 2, "Transaction ledger rows survive the Commission failure")
+	assert.ErrorContains(t, err, "failed to persist commission entities")
+	assert.ErrorContains(t, err, "repo down")
+	assert.Len(t, txRepo.created, 2, "ledger rows are written before the entity failure, so the transaction must roll them back")
 }
 
 func TestBrokerCommissionHandler_FailsWhenServiceMissing(t *testing.T) {

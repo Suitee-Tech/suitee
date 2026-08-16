@@ -26,6 +26,7 @@ func (r *reconciliationPostgresRepository) Run(ctx context.Context, tenantID str
 		TenantID:    tenantID,
 		GeneratedAt: time.Now().UTC(),
 		DryRun:      true,
+		Findings:    make([]report.ReconciliationFinding, 0),
 	}
 
 	checks := []reconciliationCheck{

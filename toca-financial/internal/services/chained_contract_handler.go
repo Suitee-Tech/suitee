@@ -134,9 +134,9 @@ func mergeFields(fields map[string]interface{}, k string, v interface{}) map[str
 	return merged
 }
 
-// runStep deliberately treats every error as fatal. A typed BestEffortError
-// from an older sub-handler is still an error: swallowing it would commit a
-// partial financial graph and there is no durable repair consumer.
+// runStep treats every error as fatal. There is no best-effort step left in
+// the chain: swallowing a failure would commit a partial financial graph, so
+// the surrounding SQL transaction rolls back and the event is redelivered.
 func (h *ChainedContractHandler) runStep(ctx context.Context, in ContractFinancialsInput, _ string, run func(context.Context, ContractFinancialsInput) error) error {
 	return run(ctx, in)
 }
