@@ -58,6 +58,18 @@ func (s *CollectionService) Create(ctx context.Context, contractID, debtorID, de
 	return c, nil
 }
 
+// CreateIdempotent cria a collection com proteção ON CONFLICT via
+// source_event_id. Usada pelo handler quando o header Idempotency-Key
+// está presente (FIN-COM-12).
+func (s *CollectionService) CreateIdempotent(ctx context.Context, contractID, debtorID, debtorName, tenantID string, totalDebt float64, daysOverdue int, chargeIDs []string, sourceEventID string) (*collection.Collection, error) {
+	c := collection.New(contractID, debtorID, debtorName, tenantID, totalDebt, daysOverdue, chargeIDs)
+	c.SourceEventID = sourceEventID
+	if err := s.repo.CreateIdempotent(ctx, c); err != nil {
+		return nil, err
+	}
+	return c, nil
+}
+
 func (s *CollectionService) GetByID(ctx context.Context, tenantID, id string) (*collection.Collection, error) {
 	c, err := s.repo.GetByID(ctx, tenantID, id)
 	if err != nil {
@@ -69,8 +81,72 @@ func (s *CollectionService) GetByID(ctx context.Context, tenantID, id string) (*
 	return c, nil
 }
 
+func updateCollectionIfCurrent(ctx context.Context, repo collection.RepositoryInterface, c *collection.Collection, expectedUpdatedAt time.Time) error {
+	if versioned, ok := repo.(collection.VersionedRepository); ok {
+		persisted, err := versioned.UpdateIfVersion(ctx, c, expectedUpdatedAt)
+		if err != nil {
+			return err
+		}
+		if !persisted {
+			return collection.ErrConcurrentModification
+		}
+		return nil
+	}
+	return repo.Update(ctx, c)
+}
+
 func (s *CollectionService) Update(ctx context.Context, c *collection.Collection) error {
-	return s.repo.Update(ctx, c)
+	if c == nil {
+		return fmt.Errorf("collection is nil")
+	}
+	current, err := s.repo.GetByID(ctx, c.TenantID, c.ID)
+	if err != nil {
+		return err
+	}
+	if current == nil {
+		return fmt.Errorf("collection not found")
+	}
+	if current.Status != c.Status {
+		return collection.ErrStatusTransitionRequired
+	}
+	if !current.UpdatedAt.Equal(c.UpdatedAt) {
+		return collection.ErrConcurrentModification
+	}
+	return updateCollectionIfCurrent(ctx, s.repo, c, current.UpdatedAt)
+}
+
+// UpdateDetails persists editable fields and an optional lifecycle transition
+// in a single version-checked write. Generic handler updates therefore cannot
+// bypass the state machine or overwrite a concurrent payment resolution.
+func (s *CollectionService) UpdateDetails(ctx context.Context, c *collection.Collection, newStatus collection.Status, actor string) (*collection.Collection, error) {
+	if c == nil {
+		return nil, fmt.Errorf("collection is nil")
+	}
+	current, err := s.repo.GetByID(ctx, c.TenantID, c.ID)
+	if err != nil {
+		return nil, err
+	}
+	if current == nil {
+		return nil, fmt.Errorf("collection not found")
+	}
+	if !c.UpdatedAt.Equal(current.UpdatedAt) {
+		return nil, collection.ErrConcurrentModification
+	}
+	previous := current.Status
+	if newStatus == "" {
+		newStatus = previous
+	}
+	if !current.CanTransitionTo(newStatus) {
+		return nil, fmt.Errorf("%w: %s -> %s", collection.ErrInvalidStatusTransition, previous, newStatus)
+	}
+	c.Status = newStatus
+	if err := updateCollectionIfCurrent(ctx, s.repo, c, current.UpdatedAt); err != nil {
+		return nil, err
+	}
+	if previous != newStatus {
+		s.recordStatusTransition(ctx, c, previous, newStatus, actor)
+	}
+	return c, nil
 }
 
 // UpdateStatus transitions the Collection between buckets and publishes a
@@ -91,12 +167,19 @@ func (s *CollectionService) UpdateStatus(ctx context.Context, tenantID, id strin
 	if previous == newStatus {
 		return c, nil // idempotent — no event
 	}
+	if !c.CanTransitionTo(newStatus) {
+		return nil, fmt.Errorf("%w: %s -> %s", collection.ErrInvalidStatusTransition, previous, newStatus)
+	}
+	expectedUpdatedAt := c.UpdatedAt
 	c.Status = newStatus
-	c.UpdatedAt = time.Now()
-	if err := s.repo.Update(ctx, c); err != nil {
+	if err := updateCollectionIfCurrent(ctx, s.repo, c, expectedUpdatedAt); err != nil {
 		return nil, err
 	}
+	s.recordStatusTransition(ctx, c, previous, newStatus, escalatedBy)
+	return c, nil
+}
 
+func (s *CollectionService) recordStatusTransition(ctx context.Context, c *collection.Collection, previous, newStatus collection.Status, escalatedBy string) {
 	audit.Record(ctx, audit.Entry{
 		Action:     "collection.escalated",
 		EntityType: "Collection",
@@ -112,7 +195,7 @@ func (s *CollectionService) UpdateStatus(ctx context.Context, tenantID, id strin
 
 	if s.eventBus != nil {
 		evt := contracts.CollectionEscalatedEvent{
-			EventIDVal: events.DeriveNotificationID(id, "collection.escalated", string(newStatus)),
+			EventIDVal: events.DeriveNotificationID(c.ID, "collection.escalated", string(newStatus)),
 			Data: contracts.CollectionEscalatedEventPayload{
 				CollectionID:   c.ID,
 				ContractID:     c.ContractID,
@@ -129,7 +212,6 @@ func (s *CollectionService) UpdateStatus(ctx context.Context, tenantID, id strin
 			log.Printf("collection.escalated: failed to publish for collection=%s: %v", c.ID, err)
 		}
 	}
-	return c, nil
 }
 
 func (s *CollectionService) AddAction(ctx context.Context, tenantID, id string, action collection.Action) error {
@@ -161,6 +243,11 @@ func (s *CollectionService) SetJudicialProcess(ctx context.Context, tenantID, id
 	if c == nil {
 		return nil, fmt.Errorf("collection not found")
 	}
+	previousCollectionStatus := c.Status
+	if !c.CanTransitionTo(collection.StatusJudicial) {
+		return nil, fmt.Errorf("%w: %s -> %s", collection.ErrInvalidStatusTransition, c.Status, collection.StatusJudicial)
+	}
+	expectedUpdatedAt := c.UpdatedAt
 
 	if !collection.ValidateCNJ(jp.CaseNumber) {
 		return nil, fmt.Errorf("%w: número CNJ %q malformado", ErrInvalidJudicial, jp.CaseNumber)
@@ -187,8 +274,8 @@ func (s *CollectionService) SetJudicialProcess(ctx context.Context, tenantID, id
 		Description: fmt.Sprintf("Processo judicial %s registrado (%s)", jp.CaseNumber, jp.Status),
 		UserID:      actor,
 	})
-	c.UpdatedAt = now
-	if err := s.repo.Update(ctx, c); err != nil {
+	c.Status = collection.StatusJudicial
+	if err := updateCollectionIfCurrent(ctx, s.repo, c, expectedUpdatedAt); err != nil {
 		return nil, err
 	}
 
@@ -205,10 +292,8 @@ func (s *CollectionService) SetJudicialProcess(ctx context.Context, tenantID, id
 		Metadata: map[string]any{"contract_id": c.ContractID, "actor": actor},
 	})
 
-	// Escala a cobrança para JUDICIAL via UpdateStatus — que publica o
-	// CollectionEscalatedEvent. Idempotente se já estava JUDICIAL.
-	if c.Status != collection.StatusJudicial {
-		return s.UpdateStatus(ctx, tenantID, id, collection.StatusJudicial, actor)
+	if previousCollectionStatus != collection.StatusJudicial {
+		s.recordStatusTransition(ctx, c, previousCollectionStatus, collection.StatusJudicial, actor)
 	}
 	return c, nil
 }
@@ -226,6 +311,11 @@ func (s *CollectionService) ActivateGuarantee(ctx context.Context, tenantID, id 
 	if c == nil {
 		return nil, fmt.Errorf("collection not found")
 	}
+	previousCollectionStatus := c.Status
+	if !c.CanTransitionTo(collection.StatusGuaranteeActivated) {
+		return nil, fmt.Errorf("%w: %s -> %s", collection.ErrInvalidStatusTransition, c.Status, collection.StatusGuaranteeActivated)
+	}
+	expectedUpdatedAt := c.UpdatedAt
 	if !collection.ValidGuaranteeType(gtype) {
 		return nil, fmt.Errorf("%w: tipo de garantia %q desconhecido", ErrInvalidGuarantee, gtype)
 	}
@@ -275,8 +365,8 @@ func (s *CollectionService) ActivateGuarantee(ctx context.Context, tenantID, id 
 		Description: fmt.Sprintf("Garantia %s acionada — valor %.2f (%s)", ga.Type, ga.Amount, ga.Status),
 		UserID:      actor,
 	})
-	c.UpdatedAt = now
-	if err := s.repo.Update(ctx, c); err != nil {
+	c.Status = collection.StatusGuaranteeActivated
+	if err := updateCollectionIfCurrent(ctx, s.repo, c, expectedUpdatedAt); err != nil {
 		return nil, err
 	}
 
@@ -293,8 +383,8 @@ func (s *CollectionService) ActivateGuarantee(ctx context.Context, tenantID, id 
 		Metadata: map[string]any{"contract_id": c.ContractID, "actor": actor},
 	})
 
-	if c.Status != collection.StatusGuaranteeActivated {
-		return s.UpdateStatus(ctx, tenantID, id, collection.StatusGuaranteeActivated, actor)
+	if previousCollectionStatus != collection.StatusGuaranteeActivated {
+		s.recordStatusTransition(ctx, c, previousCollectionStatus, collection.StatusGuaranteeActivated, actor)
 	}
 	return c, nil
 }
@@ -314,11 +404,18 @@ func (s *CollectionService) UpdateGuaranteeStatus(ctx context.Context, tenantID,
 	if c.Guarantee == nil {
 		return nil, fmt.Errorf("%w: cobrança sem acionamento de garantia", ErrInvalidGuarantee)
 	}
+	expectedUpdatedAt := c.UpdatedAt
 	if !collection.ValidGuaranteeActivationStatus(newStatus) {
 		return nil, fmt.Errorf("%w: status %q desconhecido", ErrInvalidGuarantee, newStatus)
 	}
 
 	previousStatus := c.Guarantee.Status
+	if previousStatus == newStatus {
+		return c, nil
+	}
+	if previousStatus.IsTerminal() {
+		return nil, fmt.Errorf("%w: acionamento terminal %s não pode transicionar para %s", ErrInvalidGuarantee, previousStatus, newStatus)
+	}
 
 	now := time.Now()
 	c.Guarantee.Status = newStatus
@@ -335,8 +432,7 @@ func (s *CollectionService) UpdateGuaranteeStatus(ctx context.Context, tenantID,
 		Description: fmt.Sprintf("Acionamento de garantia atualizado para %s", newStatus),
 		UserID:      actor,
 	})
-	c.UpdatedAt = now
-	if err := s.repo.Update(ctx, c); err != nil {
+	if err := updateCollectionIfCurrent(ctx, s.repo, c, expectedUpdatedAt); err != nil {
 		return nil, err
 	}
 

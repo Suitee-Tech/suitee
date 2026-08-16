@@ -75,4 +75,12 @@ E2E_API_URL=http://127.0.0.1:8080/api/v1 \
   e2e/contract-financial.spec.ts
 ```
 
+`contract-financial.spec.ts` é deliberadamente mutável e falha fechado: além das URLs, exige
+`E2E_MUTABLE_FINANCIAL=1` e `E2E_ISOLATED_DATABASE=1`. A jornada cria um tenant exclusivo, assina o
+contrato, gera cobranças, registra dois recebimentos parciais (incluindo retry idempotente), comprova
+que não há repasse antes da quitação, verifica o repasse limitado ao caixa, o ledger, o DRE e a
+reconciliação. Os recursos upstream removíveis são apagados no `afterAll`; o histórico financeiro,
+por ser imutável, é removido descartando o banco efêmero ao final. Nunca habilite essas variáveis
+contra beta, produção ou uma stack local compartilhada.
+
 Esse bloqueio full-stack deve ser fechado antes de promover essas cinco specs ao gate obrigatório.

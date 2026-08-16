@@ -41,12 +41,16 @@ const (
 // tolerance). Mode SINGLE means InstallmentCount=1 and only one of the
 // legs is actually populated; INSTALLMENTS is the general N-parcela case.
 //
-// RecurrenceIntervalDays defaults to 30 — monthly — but is configurable.
+// RecurrenceIntervalDays is retained for API/JSON compatibility. The
+// installment cadence is a calendar month (same day-of-month, clamped for
+// short months) — see SaleBillingPlanService.buildCharges. The field is
+// no longer used to advance due dates.
 type SaleBillingPlan struct {
 	ID                     string    `json:"id"`
 	TenantID               string    `json:"tenant_id"`
 	ContractID             string    `json:"contract_id"`
 	DealID                 string    `json:"deal_id,omitempty"`
+	SourceEventID          string    `json:"source_event_id,omitempty"` // FIN-COM-11: idempotência via source_event_id
 	BuyerPartyID           string    `json:"buyer_party_id,omitempty"`
 	OwnerID                string    `json:"owner_id,omitempty"`
 	PropertyID             string    `json:"property_id,omitempty"`
@@ -81,13 +85,13 @@ type SaleBillingPlan struct {
 // Zero-valued fields mean "leg not used" and are excluded from charges
 // and validation totals. Passed by value to keep call sites readable.
 type CompositeInput struct {
-	DacaoAmountCents int64
-	DacaoDescription string
-	TrocaAmountCents int64
-	TrocaDescription string
-	SaldoAmountCents int64
-	SaldoDueDate     *time.Time
-	SaldoDescription string
+	DacaoAmountCents int64      `json:"dacao_amount_cents,omitempty"`
+	DacaoDescription string     `json:"dacao_description,omitempty"`
+	TrocaAmountCents int64      `json:"troca_amount_cents,omitempty"`
+	TrocaDescription string     `json:"troca_description,omitempty"`
+	SaldoAmountCents int64      `json:"saldo_amount_cents,omitempty"`
+	SaldoDueDate     *time.Time `json:"saldo_due_date,omitempty"`
+	SaldoDescription string     `json:"saldo_description,omitempty"`
 }
 
 // New constructs a plan and validates the composite invariant:

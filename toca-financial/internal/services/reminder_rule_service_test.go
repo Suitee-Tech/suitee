@@ -36,6 +36,9 @@ func (s *stubCollectionRepo) FindByChargeID(_ context.Context, _, chargeID strin
 // reaches them. Kept as stubs (not panics) so future engine additions that
 // brush against them get a deterministic empty result during tests.
 func (s *stubCollectionRepo) Create(_ context.Context, _ *collection.Collection) error { return nil }
+func (s *stubCollectionRepo) CreateIdempotent(_ context.Context, _ *collection.Collection) error {
+	return nil
+}
 func (s *stubCollectionRepo) GetByID(_ context.Context, _, _ string) (*collection.Collection, error) {
 	return nil, nil
 }
@@ -141,6 +144,27 @@ func TestEvaluateAndDispatch_firesMatchingRules(t *testing.T) {
 	}
 	if len(notifier.lastOptions.Channels) != 1 || notifier.lastOptions.Channels[0] != "email" {
 		t.Errorf("expected channels=[email] from rule, got %v", notifier.lastOptions.Channels)
+	}
+}
+
+func TestEvaluateAndDispatch_DoesNotNotifyReversedCharge(t *testing.T) {
+	due := time.Date(2026, 5, 20, 0, 0, 0, 0, time.UTC)
+	chRepo := &mockChargeRepo{
+		charges: []*charge.Charge{makeChargeDue(t, "ch-reversed", due, charge.StatusReversed)},
+		total:   1,
+	}
+	rule, _ := reminder_rule.New("t-1", "no vencimento", reminder_rule.TriggerOnDue, 0, []reminder_rule.Channel{reminder_rule.ChannelEmail}, "msg")
+	rule.Enabled = true
+	svc := NewReminderRuleService(&fakeRuleRepo{rules: []*reminder_rule.ReminderRule{rule}}, chRepo)
+	notifier := &stubNotifier{}
+	svc.SetChargeService(notifier)
+
+	res, err := svc.EvaluateAndDispatch(context.Background(), "t-1", due)
+	if err != nil {
+		t.Fatalf("EvaluateAndDispatch() error = %v", err)
+	}
+	if res.ChargesMatched != 0 || res.NotifiesSent != 0 || len(notifier.calls) != 0 {
+		t.Fatalf("REVERSED charge reached reminder flow: result=%+v calls=%v", res, notifier.calls)
 	}
 }
 

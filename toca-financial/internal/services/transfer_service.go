@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"math"
+	"strings"
 	"time"
 
 	"github.com/oginoino/toca/pkg/audit"
@@ -16,6 +18,27 @@ import (
 type TransferService struct {
 	repo     transfer.RepositoryInterface
 	eventBus events.EventBus
+}
+
+// transferChargeIdentityRepository is implemented by PostgreSQL and by
+// focused fakes. Keeping it optional preserves compatibility with lightweight
+// repositories used outside the automatic charge-payment flow.
+type transferChargeIdentityRepository interface {
+	GetBySourceChargeID(ctx context.Context, tenantID, sourceChargeID string) (*transfer.OwnerTransfer, error)
+	GetLegacyByContractMonth(ctx context.Context, tenantID, contractID, referenceMonth string) (*transfer.OwnerTransfer, error)
+	ClaimLegacyForCharge(ctx context.Context, item *transfer.OwnerTransfer) (bool, error)
+}
+
+type transferDeductionRepository interface {
+	ApplyDeductionIdempotent(
+		ctx context.Context,
+		tenantID, contractID, referenceMonth string,
+		detail transfer.Deduction,
+	) (*transfer.OwnerTransfer, bool, error)
+}
+
+type transferVersionedRepository interface {
+	UpdateIfVersion(ctx context.Context, item *transfer.OwnerTransfer, expected time.Time) (bool, error)
 }
 
 // NewTransferService cria o serviço. Sem event bus, eventos de domínio
@@ -61,16 +84,19 @@ func (e TransferProcessedEvent) Payload() interface{} { return e }
 // Compile-time check de aderência ao contrato events.Event.
 var _ events.Event = TransferProcessedEvent{}
 
-// EnsureMonthlyForChargePaid cria — ou retorna o existente — um
-// OwnerTransfer mensal para a charge paga. Idempotente por
-// (tenant, contract, reference_month) via unique partial index
-// uq_finance_transfers_monthly (migration 20260528120100).
+// EnsureMonthlyForChargePaid cria — ou recalcula o existente — um
+// OwnerTransfer para a charge paga. Transferências automáticas são
+// idempotentes por (tenant, source_charge_id); linhas legadas/manuais sem
+// source_charge_id continuam compatíveis com a identidade mensal anterior.
 //
-// Aplicado para RENT e SALE: cada charge paga gera 1 Transfer
-// mensal proporcional ao valor pago (gross = c.PaidAmount, ou
-// c.TotalAmount como fallback). adminFeePct vem do
+// Aplicado para RENT e SALE: cada charge integralmente paga gera 1 Transfer
+// mensal com gross = c.PaidAmount = c.TotalAmount. adminFeePct vem do
 // tenant_financial_settings.AdminFeePct via TransferChargeHook
 // (FASE D).
+//
+// Se um transfer já existir em status PENDING, recalcula o gross
+// com base no PaidAmount da charge (corrige pro-rata de meses
+// parciais provisionados com o valor cheio do contrato).
 //
 // Race-safe: em colisão (ErrTransferAlreadyExists), re-busca e
 // devolve a row existente — o caller pode tratar como caso
@@ -80,42 +106,182 @@ func (s *TransferService) EnsureMonthlyForChargePaid(ctx context.Context, c *cha
 	if c == nil {
 		return nil, false, fmt.Errorf("charge is nil")
 	}
+	if c.Status != charge.StatusPaid || c.PaidAmount == nil {
+		return nil, false, fmt.Errorf("charge must be fully paid before transfer")
+	}
+	if c.PaidAmount.Cents() != c.TotalAmount.Cents() {
+		return nil, false, fmt.Errorf("paid amount does not match charge total")
+	}
 	if c.OwnerID == "" {
 		return nil, false, fmt.Errorf("charge has empty owner_id; cannot create transfer")
 	}
 	if c.ReferenceMonth == "" {
 		return nil, false, fmt.Errorf("charge has empty reference_month")
 	}
-	existing, err := s.repo.GetByContractMonth(ctx, c.TenantID, c.ContractID, c.ReferenceMonth)
-	if err != nil {
-		return nil, false, err
+	if strings.TrimSpace(c.ID) == "" {
+		return nil, false, fmt.Errorf("charge has empty id")
 	}
-	if existing != nil {
-		return existing, false, nil
-	}
-	gross := c.TotalAmount.Float()
-	if c.PaidAmount != nil {
-		gross = c.PaidAmount.Float()
-	}
+	gross := c.PaidAmount.Float()
 	if gross <= 0 {
 		return nil, false, fmt.Errorf("charge has non-positive paid amount")
 	}
+
+	identityRepo, supportsChargeIdentity := s.repo.(transferChargeIdentityRepository)
+	if supportsChargeIdentity {
+		existing, err := identityRepo.GetBySourceChargeID(ctx, c.TenantID, c.ID)
+		if err != nil {
+			return nil, false, err
+		}
+		if existing != nil {
+			expectedVersion := existing.UpdatedAt
+			changed, err := reconcileTransferForPaidCharge(existing, c, gross, adminFeePct, false)
+			if err != nil {
+				return nil, false, err
+			}
+			if changed {
+				if err := updateTransferIfCurrent(ctx, s.repo, existing, expectedVersion); err != nil {
+					return nil, false, err
+				}
+			}
+			return existing, false, nil
+		}
+
+		// Backward compatibility: claim at most one pre-migration monthly row.
+		// The claim is conditional, so concurrent payments for distinct SALE
+		// installments cannot steal the same legacy transfer from each other.
+		legacy, err := identityRepo.GetLegacyByContractMonth(ctx, c.TenantID, c.ContractID, c.ReferenceMonth)
+		if err != nil {
+			return nil, false, err
+		}
+		if legacy != nil {
+			if _, err := reconcileTransferForPaidCharge(legacy, c, gross, adminFeePct, true); err != nil {
+				return nil, false, err
+			}
+			claimed, err := identityRepo.ClaimLegacyForCharge(ctx, legacy)
+			if err != nil {
+				return nil, false, err
+			}
+			if claimed {
+				return legacy, false, nil
+			}
+			// A concurrent retry may have claimed it for this same charge.
+			existing, err = identityRepo.GetBySourceChargeID(ctx, c.TenantID, c.ID)
+			if err != nil {
+				return nil, false, err
+			}
+			if existing != nil {
+				return existing, false, nil
+			}
+			// A lifecycle CAS may have changed the legacy row while an
+			// out-of-transaction repair was trying to claim it. Do not create a
+			// second transfer until the caller retries from the fresh revision.
+			stillLegacy, err := identityRepo.GetLegacyByContractMonth(ctx, c.TenantID, c.ContractID, c.ReferenceMonth)
+			if err != nil {
+				return nil, false, err
+			}
+			if stillLegacy != nil {
+				return nil, false, transfer.ErrConcurrentModification
+			}
+		}
+	} else {
+		// Compatibility for simple fakes/adapters that predate charge identity.
+		existing, err := s.repo.GetByContractMonth(ctx, c.TenantID, c.ContractID, c.ReferenceMonth)
+		if err != nil {
+			return nil, false, err
+		}
+		if existing != nil {
+			expectedVersion := existing.UpdatedAt
+			changed, err := reconcileTransferForPaidCharge(existing, c, gross, adminFeePct, false)
+			if err != nil {
+				return nil, false, err
+			}
+			if changed {
+				if err := updateTransferIfCurrent(ctx, s.repo, existing, expectedVersion); err != nil {
+					return nil, false, err
+				}
+			}
+			return existing, false, nil
+		}
+	}
+
 	notes := fmt.Sprintf("Repasse automático originado pela charge %s (%s)", c.ID, c.Type)
-	t, err := s.Create(ctx, c.ContractID, c.OwnerID, c.PropertyID, c.TenantID, c.ReferenceMonth, gross, adminFeePct, 0, 0, nil, notes)
+	t := transfer.New(c.ContractID, c.OwnerID, c.PropertyID, c.TenantID, c.ReferenceMonth, gross, adminFeePct, 0, 0, nil, notes)
+	t.SourceChargeID = c.ID
+	err := s.repo.Create(ctx, t)
 	if err != nil {
-		// Race condition: outro caller venceu o INSERT entre o
-		// GetByContractMonth acima e o Create. Re-busca para
-		// devolver a row vencedora — caso idempotente.
 		if errors.Is(err, transfer.ErrTransferAlreadyExists) {
-			again, gerr := s.repo.GetByContractMonth(ctx, c.TenantID, c.ContractID, c.ReferenceMonth)
+			var again *transfer.OwnerTransfer
+			var gerr error
+			if supportsChargeIdentity {
+				again, gerr = identityRepo.GetBySourceChargeID(ctx, c.TenantID, c.ID)
+			} else {
+				again, gerr = s.repo.GetByContractMonth(ctx, c.TenantID, c.ContractID, c.ReferenceMonth)
+			}
 			if gerr != nil {
 				return nil, false, gerr
+			}
+			if again == nil {
+				return nil, false, fmt.Errorf("transfer identity conflicted but canonical row was not found")
+			}
+			expectedVersion := again.UpdatedAt
+			changed, reconcileErr := reconcileTransferForPaidCharge(again, c, gross, adminFeePct, false)
+			if reconcileErr != nil {
+				return nil, false, reconcileErr
+			}
+			if changed {
+				if uerr := updateTransferIfCurrent(ctx, s.repo, again, expectedVersion); uerr != nil {
+					return nil, false, uerr
+				}
 			}
 			return again, false, nil
 		}
 		return nil, false, err
 	}
 	return t, true, nil
+}
+
+func reconcileTransferForPaidCharge(existing *transfer.OwnerTransfer, c *charge.Charge, gross, adminFeePct float64, claimLegacy bool) (bool, error) {
+	if existing == nil || c == nil {
+		return false, fmt.Errorf("transfer and charge are required")
+	}
+	if existing.TenantID != c.TenantID || existing.ContractID != c.ContractID || existing.ReferenceMonth != c.ReferenceMonth {
+		return false, fmt.Errorf("transfer %s does not belong to paid charge %s", existing.ID, c.ID)
+	}
+	if existing.OwnerID != c.OwnerID || existing.PropertyID != c.PropertyID {
+		return false, fmt.Errorf("transfer %s owner/property does not match paid charge %s", existing.ID, c.ID)
+	}
+	if existing.SourceChargeID != "" && existing.SourceChargeID != c.ID {
+		return false, fmt.Errorf("transfer %s belongs to another source charge", existing.ID)
+	}
+	changed := false
+	if claimLegacy && existing.SourceChargeID == "" {
+		existing.SourceChargeID = c.ID
+		changed = true
+	}
+	if existing.GrossRent != gross || existing.AdminFeePercent != adminFeePct {
+		if existing.Status != transfer.StatusPending {
+			return false, fmt.Errorf("existing %s transfer %s has gross %.2f/fee %.2f, expected %.2f/%.2f", existing.Status, existing.ID, existing.GrossRent, existing.AdminFeePercent, gross, adminFeePct)
+		}
+		existing.GrossRent = gross
+		existing.AdminFeePercent = adminFeePct
+		existing.Calculate()
+		changed = true
+	}
+	return changed, nil
+}
+
+func updateTransferIfCurrent(ctx context.Context, repo transfer.RepositoryInterface, item *transfer.OwnerTransfer, expected time.Time) error {
+	if versioned, ok := repo.(transferVersionedRepository); ok {
+		updated, err := versioned.UpdateIfVersion(ctx, item, expected)
+		if err != nil {
+			return err
+		}
+		if !updated {
+			return transfer.ErrConcurrentModification
+		}
+		return nil
+	}
+	return repo.Update(ctx, item)
 }
 
 func (s *TransferService) Create(ctx context.Context, contractID, ownerID, propertyID, tenantID, referenceMonth string, grossRent, adminFeePercent, maintenanceDeductions, otherDeductions float64, deductionDetails []transfer.Deduction, notes string) (*transfer.OwnerTransfer, error) {
@@ -156,6 +322,35 @@ func (s *TransferService) ApplyDeduction(
 	if amount <= 0 {
 		return nil
 	}
+	amountCents := int64(math.Round(amount * 100))
+	if amountCents <= 0 {
+		return fmt.Errorf("deduction amount must be at least one cent")
+	}
+	amount = float64(amountCents) / 100
+	referenceID = strings.TrimSpace(referenceID)
+	if referenceID == "" {
+		return fmt.Errorf("deduction reference_id is required")
+	}
+	detail := transfer.Deduction{
+		Description: description,
+		Amount:      amount,
+		Type:        deductionType,
+		ReferenceID: referenceID,
+	}
+	if atomicRepo, ok := s.repo.(transferDeductionRepository); ok {
+		canonical, _, err := atomicRepo.ApplyDeductionIdempotent(ctx, tenantID, contractID, referenceMonth, detail)
+		if err != nil {
+			return err
+		}
+		if canonical == nil {
+			return fmt.Errorf("pending owner transfer not found for contract %s month %s", contractID, referenceMonth)
+		}
+		return nil
+	}
+
+	// Compatibility for lightweight fakes/adapters. PostgreSQL implements the
+	// atomic path above, which resolves reference_id globally and serializes
+	// deterministic selection when multiple SALE installments share a month.
 	t, err := s.repo.GetByContractMonth(ctx, tenantID, contractID, referenceMonth)
 	if err != nil {
 		return err
@@ -164,23 +359,26 @@ func (s *TransferService) ApplyDeduction(
 		return fmt.Errorf("owner transfer not found for contract %s month %s", contractID, referenceMonth)
 	}
 	for _, detail := range t.DeductionDetails {
-		if referenceID != "" && detail.ReferenceID == referenceID {
+		if detail.ReferenceID == referenceID {
 			return nil
 		}
 	}
-	if deductionType == "MAINTENANCE" {
-		t.MaintenanceDeductions += amount
-	} else {
-		t.OtherDeductions += amount
+	if t.Status != transfer.StatusPending {
+		return fmt.Errorf("owner transfer %s is not pending", t.ID)
 	}
-	t.DeductionDetails = append(t.DeductionDetails, transfer.Deduction{
-		Description: description,
-		Amount:      amount,
-		Type:        deductionType,
-		ReferenceID: referenceID,
-	})
-	t.Calculate()
-	return s.repo.Update(ctx, t)
+	expectedVersion := t.UpdatedAt
+	applyTransferDeduction(t, detail)
+	return updateTransferIfCurrent(ctx, s.repo, t, expectedVersion)
+}
+
+func applyTransferDeduction(item *transfer.OwnerTransfer, detail transfer.Deduction) {
+	if detail.Type == "MAINTENANCE" {
+		item.MaintenanceDeductions += detail.Amount
+	} else {
+		item.OtherDeductions += detail.Amount
+	}
+	item.DeductionDetails = append(item.DeductionDetails, detail)
+	item.Calculate()
 }
 
 func (s *TransferService) GetByID(ctx context.Context, tenantID, id string) (*transfer.OwnerTransfer, error) {
@@ -207,10 +405,11 @@ func (s *TransferService) Approve(ctx context.Context, tenantID, id, actor, acto
 	if t == nil {
 		return fmt.Errorf("transfer not found")
 	}
+	expectedVersion := t.UpdatedAt
 	if err := t.Approve(actor, actorLabel); err != nil {
 		return err
 	}
-	return s.repo.Update(ctx, t)
+	return updateTransferIfCurrent(ctx, s.repo, t, expectedVersion)
 }
 
 // Process marca o repasse como processed (banco confirmou crédito ao
@@ -225,10 +424,11 @@ func (s *TransferService) Process(ctx context.Context, tenantID, id, actor, acto
 		return fmt.Errorf("transfer not found")
 	}
 	beforeStatus := t.Status
+	expectedVersion := t.UpdatedAt
 	if err := t.Process(actor, actorLabel); err != nil {
 		return err
 	}
-	if err := s.repo.Update(ctx, t); err != nil {
+	if err := updateTransferIfCurrent(ctx, s.repo, t, expectedVersion); err != nil {
 		return err
 	}
 

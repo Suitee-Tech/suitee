@@ -23,7 +23,10 @@ func NewChargePostgresRepository(db *database.PostgresDB) charge.RepositoryInter
 
 func (r *chargePostgresRepository) Create(ctx context.Context, c *charge.Charge) error {
 	c.CreatedAt = time.Now()
-	metadata, _ := json.Marshal(c)
+	metadata, err := json.Marshal(c)
+	if err != nil {
+		return fmt.Errorf("encode charge metadata: %w", err)
+	}
 	// When SourceEventID is set, this charge originated from an upstream
 	// broker event — use ON CONFLICT DO NOTHING against the partial unique
 	// index uq_finance_charges_source_event_id so reentries collapse to a
@@ -49,13 +52,33 @@ func (r *chargePostgresRepository) Create(ctx context.Context, c *charge.Charge)
 }
 
 func (r *chargePostgresRepository) GetByID(ctx context.Context, tenantID, id string) (*charge.Charge, error) {
+	return r.getByID(ctx, tenantID, id, false)
+}
+
+// GetByIDForUpdate provides the serialization point used by atomic invoice
+// issuance. It deliberately remains an optional repository capability so
+// lightweight charge.RepositoryInterface fakes do not need SQL locking APIs.
+func (r *chargePostgresRepository) GetByIDForUpdate(ctx context.Context, tenantID, id string) (*charge.Charge, error) {
+	return r.getByID(ctx, tenantID, id, true)
+}
+
+func (r *chargePostgresRepository) getByID(ctx context.Context, tenantID, id string, forUpdate bool) (*charge.Charge, error) {
 	var metadata []byte
-	err := r.db.QueryRow(ctx, "SELECT metadata FROM financial.charges WHERE id = $1 AND tenant_id = $2", id, tenantID).Scan(&metadata)
+	query := "SELECT metadata FROM financial.charges WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL"
+	if forUpdate {
+		query += " FOR UPDATE"
+	}
+	err := r.db.QueryRow(ctx, query, id, tenantID).Scan(&metadata)
 	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, charge.ErrNotFound
+		}
 		return nil, fmt.Errorf("charge not found: %w", err)
 	}
 	var c charge.Charge
-	_ = json.Unmarshal(metadata, &c)
+	if err := json.Unmarshal(metadata, &c); err != nil {
+		return nil, fmt.Errorf("decode charge metadata: %w", err)
+	}
 	return &c, nil
 }
 
@@ -87,9 +110,52 @@ func (r *chargePostgresRepository) GetBySourceEventID(ctx context.Context, tenan
 
 func (r *chargePostgresRepository) Update(ctx context.Context, c *charge.Charge) error {
 	c.UpdatedAt = time.Now()
-	metadata, _ := json.Marshal(c)
-	_, err := r.db.Exec(ctx, "UPDATE financial.charges SET metadata = $1 WHERE id = $2 AND tenant_id = $3", string(metadata), c.ID, c.TenantID)
-	return err
+	metadata, err := json.Marshal(c)
+	if err != nil {
+		return fmt.Errorf("encode charge metadata: %w", err)
+	}
+	result, err := r.db.Exec(ctx, "UPDATE financial.charges SET metadata = $1 WHERE id = $2 AND tenant_id = $3 AND deleted_at IS NULL", string(metadata), c.ID, c.TenantID)
+	if err != nil {
+		return err
+	}
+	rows, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if rows == 0 {
+		return charge.ErrNotFound
+	}
+	return nil
+}
+
+// UpdateIfVersion performs the payment write as an optimistic compare-and-
+// swap over metadata.updated_at. ChargeService retries a zero-row result,
+// re-reading the newly committed payments first, so concurrent receipts are
+// accumulated instead of one JSON document silently replacing the other.
+func (r *chargePostgresRepository) UpdateIfVersion(ctx context.Context, c *charge.Charge, expected time.Time) (bool, error) {
+	expectedVersion := expected.Format(time.RFC3339Nano)
+	c.UpdatedAt = time.Now()
+	metadata, err := json.Marshal(c)
+	if err != nil {
+		return false, fmt.Errorf("encode charge metadata: %w", err)
+	}
+	result, err := r.db.Exec(ctx, `UPDATE financial.charges
+		SET metadata = $1
+		WHERE id = $2
+		  AND tenant_id = $3
+		  AND deleted_at IS NULL
+		  AND (
+			metadata->>'updated_at' = $4
+			OR ($5 AND NOT (metadata ? 'updated_at'))
+		  )`, string(metadata), c.ID, c.TenantID, expectedVersion, expected.IsZero())
+	if err != nil {
+		return false, err
+	}
+	rows, err := result.RowsAffected()
+	if err != nil {
+		return false, err
+	}
+	return rows == 1, nil
 }
 
 func (r *chargePostgresRepository) List(ctx context.Context, tenantID, contractID, status, referenceMonth string, limit, offset int64) ([]*charge.Charge, int64, error) {
@@ -504,7 +570,7 @@ func (r *chargePostgresRepository) ListPendingPastDue(ctx context.Context, tenan
 		FROM financial.charges
 		WHERE tenant_id = $1
 		  AND deleted_at IS NULL
-		  AND (metadata->>'status') = 'PENDING'
+		  AND (metadata->>'status') IN ('PENDING', 'PARTIALLY_PAID')
 		  AND (metadata->>'due_date')::timestamptz < NOW()
 		ORDER BY (metadata->>'due_date')::timestamptz ASC
 	`, tenantID)

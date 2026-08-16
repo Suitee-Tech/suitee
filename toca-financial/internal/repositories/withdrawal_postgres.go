@@ -30,7 +30,7 @@ func (r *withdrawalPostgresRepository) Create(ctx context.Context, w *withdrawal
 		          WHERE deleted_at IS NULL AND (metadata->>'external_id') IS NOT NULL
 		          DO NOTHING
 		          RETURNING created_at`
-		row := r.db.QueryRowContext(ctx, query, w.ID, w.TenantID, string(metadata))
+		row := r.db.QueryRow(ctx, query, w.ID, w.TenantID, string(metadata))
 		if err := row.Scan(&w.CreatedAt); err != nil {
 			if errors.Is(err, sql.ErrNoRows) {
 				return withdrawal.ErrWithdrawalAlreadyExists
@@ -40,12 +40,12 @@ func (r *withdrawalPostgresRepository) Create(ctx context.Context, w *withdrawal
 		return nil
 	}
 	query := `INSERT INTO financial.withdrawals (id, tenant_id, metadata) VALUES ($1, $2, $3) RETURNING created_at`
-	return r.db.QueryRowContext(ctx, query, w.ID, w.TenantID, string(metadata)).Scan(&w.CreatedAt)
+	return r.db.QueryRow(ctx, query, w.ID, w.TenantID, string(metadata)).Scan(&w.CreatedAt)
 }
 
 func (r *withdrawalPostgresRepository) GetByID(ctx context.Context, tenantID, id string) (*withdrawal.Withdrawal, error) {
 	var metadata []byte
-	err := r.db.QueryRowContext(ctx,
+	err := r.db.QueryRow(ctx,
 		"SELECT metadata FROM financial.withdrawals WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL",
 		id, tenantID).Scan(&metadata)
 	if err != nil {
@@ -67,7 +67,7 @@ func (r *withdrawalPostgresRepository) GetByExternalID(ctx context.Context, tena
 		return nil, nil
 	}
 	var metadata []byte
-	err := r.db.QueryRowContext(ctx,
+	err := r.db.QueryRow(ctx,
 		"SELECT metadata FROM financial.withdrawals WHERE tenant_id = $1 AND deleted_at IS NULL AND (metadata->>'external_id') = $2 LIMIT 1",
 		tenantID, externalID).Scan(&metadata)
 	if err != nil {
@@ -86,7 +86,7 @@ func (r *withdrawalPostgresRepository) GetByExternalID(ctx context.Context, tena
 func (r *withdrawalPostgresRepository) Update(ctx context.Context, w *withdrawal.Withdrawal) error {
 	w.UpdatedAt = time.Now()
 	metadata, _ := json.Marshal(w)
-	_, err := r.db.ExecContext(ctx,
+	_, err := r.db.Exec(ctx,
 		"UPDATE financial.withdrawals SET metadata = $1, updated_at = NOW() WHERE id = $2 AND tenant_id = $3",
 		string(metadata), w.ID, w.TenantID)
 	return err
@@ -111,13 +111,13 @@ func (r *withdrawalPostgresRepository) List(ctx context.Context, tenantID, statu
 	whereSQL := "WHERE " + strings.Join(where, " AND ")
 
 	var total int64
-	if err := r.db.QueryRowContext(ctx, "SELECT COUNT(1) FROM financial.withdrawals "+whereSQL, args...).Scan(&total); err != nil {
+	if err := r.db.QueryRow(ctx, "SELECT COUNT(1) FROM financial.withdrawals "+whereSQL, args...).Scan(&total); err != nil {
 		return nil, 0, err
 	}
 
 	args = append(args, limit, offset)
 	query := fmt.Sprintf("SELECT metadata FROM financial.withdrawals %s ORDER BY created_at DESC LIMIT $%d OFFSET $%d", whereSQL, argN, argN+1)
-	rows, err := r.db.QueryContext(ctx, query, args...)
+	rows, err := r.db.Query(ctx, query, args...)
 	if err != nil {
 		return nil, 0, err
 	}

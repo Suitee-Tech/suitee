@@ -77,7 +77,7 @@ func main() {
 
 	// Setup Services (needed for event handler)
 	commRepo := repository.NewCommissionPostgresRepository(pgDB)
-	commService := service.NewCommissionService(commRepo)
+	commService := service.NewCommissionService(commRepo).WithDB(pgDB)
 
 	chargeRepo := repository.NewChargePostgresRepository(pgDB)
 	rentalConfigRepo := repository.NewRentalChargeConfigPostgresRepository(pgDB)
@@ -91,7 +91,7 @@ func main() {
 	// exists, so we only declare the repo here.
 	rentalRepo := repository.NewRentalPostgresRepository(pgDB)
 
-	chargeService := service.NewChargeService(chargeRepo, rentalConfigRepo)
+	chargeService := service.NewChargeService(chargeRepo, rentalConfigRepo).WithDB(pgDB)
 
 	// End-to-end billing feature (sale plans + payout orchestration):
 	//   - SaleBillingPlanService pre-generates the SALE installments at
@@ -99,7 +99,7 @@ func main() {
 	//   - PayoutOrderService is the operator-driven CRUD over manual
 	//     splits/repasses.
 	//   - PayoutOrchestrationService materializes payout_orders when a
-	//     charge transitions to PAID (wired into the invoice.paid handler).
+	//     charge transitions to PAID (wired into the charge.paid handler).
 	saleBillingPlanRepo := repository.NewSaleBillingPlanPostgresRepository(pgDB)
 	saleBillingPlanDraftRepo := repository.NewSaleBillingPlanDraftPostgresRepository(pgDB)
 	saleBillingPlanService := service.NewSaleBillingPlanService(saleBillingPlanRepo, chargeService).
@@ -116,7 +116,9 @@ func main() {
 
 	txRepo := repository.NewTransactionPostgresRepository(pgDB)
 	txService := service.NewTransactionService(txRepo).
-		WithCommissionCleanup(commRepo)
+		WithDB(pgDB).
+		WithManualCommissionService(commService)
+	commService.WithManualTransactionService(txService)
 
 	// Cross-company partnership financials — crossRepo reads core.properties
 	// and core.partnerships cross-schema; partnerRoyaltyService persists
@@ -146,8 +148,8 @@ func main() {
 	// charge. Sem ele, repasse continua manual via Finance modal.
 	chargeService.SetTransferHook(service.NewTransferChargeHook(transferService, tenantSettingsService))
 
-	// Sincroniza Transaction → PAID quando uma Charge é paga (manual
-	// ou via gateway via invoice.paid → InvoicePaidEventHandler).
+	// Sincroniza Transaction → PAID quando uma Charge é paga, independentemente
+	// de a origem ser manual, invoice ou futura integração PSP.
 	chargeService.SetTxService(txService)
 
 	// RabbitMQ & Events
@@ -162,11 +164,9 @@ func main() {
 			logger.Info("Connected to RabbitMQ")
 			eventBus = rb
 
-			// FASE D — fecha o ciclo do MarkPaid: o handler publica
-			// invoice.paid no rb, que o NewInvoicePaidEventHandler
-			// (abaixo) consome para marcar Commission PAID + criar
-			// PayoutOrders, fechando o downstream sem depender do
-			// webhook do gateway.
+			// FASE D — fecha o ciclo do MarkPaid: ChargeService publica
+			// charge.paid somente na quitação integral. InvoiceService publica
+			// invoice.paid separadamente para a invoice real.
 			chargeService.WithEventBus(rb)
 
 			// Register Handlers
@@ -188,7 +188,11 @@ func main() {
 			// step: when a deal closes on a property captured by a partner
 			// company, the commission is split per the partnership model and
 			// (for franchises) a royalty payable is recorded.
-			contractSignedHandler := service.NewContractSignedEventHandler(nil, chargeService, transferService, txService, rentalConfigService, rentalService, commService, crossRepo, partnerRoyaltyService, saleBillingPlanService, commissionRulesService, tenantSettingsService, payoutOrchestration)
+			// Every repository reached by this pipeline honors database.WithTx,
+			// including the rental/outbox subflow, whose nested RunInTx reuses the
+			// transaction carried by the context. Keep all financial obligations
+			// from one delivery atomic (FIN-COM-08).
+			contractSignedHandler := service.NewContractSignedEventHandler(pgDB, chargeService, transferService, txService, rentalConfigService, rentalService, commService, crossRepo, partnerRoyaltyService, saleBillingPlanService, commissionRulesService, tenantSettingsService, payoutOrchestration)
 			// IMPORTANT: the signed event is published as "deal.contract.signed"
 			// (pkg/events/contracts/deal_events.go) — same name crm/comm/ops bind
 			// to. A previous binding to "contract.signed" never matched on the
@@ -201,11 +205,21 @@ func main() {
 				logger.Info("Subscribed to deal.contract.signed")
 			}
 
-			invoicePaidHandler := service.NewInvoicePaidEventHandler(nil, payoutOrchestration)
-			if err := rb.SubscribeWithQueue("toca-financial.invoice.paid", "invoice.paid", invoicePaidHandler); err != nil {
+			chargePaidHandler := service.NewChargePaidEventHandler(payoutOrchestration)
+			if err := rb.SubscribeWithQueue("toca-financial.charge.paid", "charge.paid", chargePaidHandler); err != nil {
+				logger.Error("Failed to subscribe to charge.paid events", "error", err)
+			} else {
+				logger.Info("Subscribed to charge.paid")
+			}
+
+			// Keep the historical queue during rolling deployments. The adapter
+			// accepts only schema_version=0 events once emitted by ChargeService;
+			// schema_version=2 events from InvoiceService never trigger payouts.
+			legacyInvoicePaidHandler := service.NewLegacyInvoicePaidEventHandler(payoutOrchestration)
+			if err := rb.SubscribeWithQueue("toca-financial.invoice.paid", "invoice.paid", legacyInvoicePaidHandler); err != nil {
 				logger.Error("Failed to subscribe to invoice.paid events", "error", err)
 			} else {
-				logger.Info("Subscribed to invoice.paid")
+				logger.Info("Subscribed to legacy invoice.paid compatibility events")
 			}
 
 			// Phase 3.2 — auto-charge for maintenance tickets per tenant
@@ -262,6 +276,7 @@ func main() {
 
 	collectionRepo := repository.NewCollectionPostgresRepository(pgDB)
 	delinquencyService := service.NewDelinquencyService(chargeRepo, collectionRepo, eventBus, service.DefaultDelinquencyConfig())
+	chargeService.SetCollectionResolver(delinquencyService)
 	// Wire the deal client so the engine can read per-contract multa/juros
 	// overrides; falls back to the global config when nothing is set on the
 	// contract. Safe to call even when DEAL_SERVICE_URL isn't configured —
@@ -304,12 +319,12 @@ func main() {
 	}
 	readiness := health.NewReadinessChecker(health.NewPostgresChecker(pgDB.DB.DB))
 	if rb != nil {
-		readiness.Add(health.NewRabbitMQChecker(rb.Channel()))
+		readiness.Add(health.NewDynamicRabbitMQChecker(rb))
 	}
 	health.RegisterGin(r, "toca-financial", readiness)
 	deep := health.NewReadinessChecker(health.NewPostgresDeepChecker(pgDB.DB.DB))
 	if rb != nil {
-		deep.Add(health.NewRabbitMQChecker(rb.Channel()))
+		deep.Add(health.NewDynamicRabbitMQChecker(rb))
 	}
 	health.RegisterDeepGin(r, "toca-financial", deep)
 

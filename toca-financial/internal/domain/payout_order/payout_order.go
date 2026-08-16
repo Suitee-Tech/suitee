@@ -101,6 +101,21 @@ type PayoutOrder struct {
 	UpdatedAt        time.Time        `json:"updated_at"`
 }
 
+// PayoutOrderTotals agrega totais server-side para KPIs da inbox
+// financeira, independente da paginação (FIN-COM-13). A soma de
+// amount_cents e a contagem por status cobrem todos os registros
+// que batem com o filtro, não apenas os primeiros N.
+type StatusBreakdown struct {
+	Count       int64 `json:"count"`
+	AmountCents int64 `json:"amount_cents"`
+}
+
+type PayoutOrderTotals struct {
+	TotalCount       int64                      `json:"total_count"`
+	TotalAmountCents int64                      `json:"total_amount_cents"`
+	ByStatus         map[Status]StatusBreakdown `json:"by_status"`
+}
+
 // Sentinel errors — service layer branches on these instead of string
 // matching.
 var (

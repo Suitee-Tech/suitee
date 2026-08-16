@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
+	"strings"
 	"time"
 
 	"github.com/oginoino/toca/pkg/audit"
@@ -33,6 +35,13 @@ func (s *DealService) AddBrokerParticipation(ctx context.Context, tenantID, deal
 // frontend nunca conseguir gravar um split inconsistente.
 var ErrInvalidSplitSum = errors.New("broker_participations percentages must sum to 100% (±0.01)")
 
+// ErrInvalidCommissionPercentage protects the downstream signed-event
+// pipeline from persisting a deal override it cannot materialize. A nil
+// pointer means "keep the current value"; a supplied override must be finite
+// and greater than zero. Tenant defaults remain the supported way to disable
+// commission with an explicit zero until the event schema carries presence.
+var ErrInvalidCommissionPercentage = errors.New("commission percentage must be greater than 0 and at most 100")
+
 // ErrSplitLockedAfterSigned indica que o contrato relacionado já foi
 // assinado e a distribuição de comissão está congelada. Issue #420 — o
 // frontend mostra a trava como badge, mas o backend é a fonte de verdade
@@ -61,18 +70,28 @@ func (s *DealService) SetBrokerParticipations(ctx context.Context, tenantID, dea
 	if len(participations) == 0 {
 		return nil, fmt.Errorf("%w: at least one participation is required", ErrInvalidSplitSum)
 	}
+	if commissionPct != nil && (math.IsNaN(*commissionPct) || math.IsInf(*commissionPct, 0) || *commissionPct <= 0 || *commissionPct > 100) {
+		return nil, fmt.Errorf("%w: got %.2f", ErrInvalidCommissionPercentage, *commissionPct)
+	}
 	// Sum check com tolerância para arredondamento. 0.01 = 1 centésimo
 	// de percentual — folga suficiente pra somar 33.33 + 33.33 + 33.34
 	// sem disparar erro, mas tight o bastante pra pegar UI bug que envia
 	// 50 + 49 = 99.
 	var sum float64
+	seen := make(map[string]struct{}, len(participations))
 	for _, p := range participations {
-		if p.BrokerID == "" {
+		brokerID := strings.TrimSpace(p.BrokerID)
+		if brokerID == "" && p.Role != deal.BrokerRoleImobiliaria {
 			return nil, fmt.Errorf("%w: broker_id is required for every participation", ErrInvalidSplitSum)
 		}
-		if p.Percentage < 0 || p.Percentage > 100 {
+		if math.IsNaN(p.Percentage) || math.IsInf(p.Percentage, 0) || p.Percentage < 0 || p.Percentage > 100 {
 			return nil, fmt.Errorf("%w: percentage must be between 0 and 100 (got %.2f for broker %s)", ErrInvalidSplitSum, p.Percentage, p.BrokerID)
 		}
+		key := brokerID + "\x1f" + string(p.Role)
+		if _, duplicate := seen[key]; duplicate {
+			return nil, fmt.Errorf("%w: duplicate broker and role (%s, %s)", ErrInvalidSplitSum, brokerID, p.Role)
+		}
+		seen[key] = struct{}{}
 		sum += p.Percentage
 	}
 	if sum < 100-0.01 || sum > 100+0.01 {
@@ -98,7 +117,7 @@ func (s *DealService) SetBrokerParticipations(ctx context.Context, tenantID, dea
 
 	// Atualiza o percentual de comissão do deal se o caller enviou.
 	// UI do CommissionSplitEditor sincroniza comissão total com splits.
-	if commissionPct != nil && *commissionPct > 0 {
+	if commissionPct != nil {
 		prevCommission := d.Commission
 		d.Commission = *commissionPct
 		d.AddHistory(d.Status, actorID, fmt.Sprintf("Commission updated from %.1f%% to %.1f%%", prevCommission, d.Commission))

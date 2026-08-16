@@ -10,14 +10,20 @@ import {
   SheetTitle,
   SheetTrigger,
 } from "../../ui/sheet";
-import { CONTRACT_VARIABLES, slugifyVariableName } from "../../contracts/contractVariables";
+import {
+  CONTRACT_VARIABLE_CATEGORIES,
+  CONTRACT_VARIABLES,
+  slugifyVariableName,
+} from "../../contracts/contractVariables";
 import { ScrollArea } from "../../ui/scroll-area";
 import { Button } from "../../ui/button";
 
-const CATEGORIES = ["Pessoas", "Imóvel", "Negócio", "Data"] as const;
-
 interface TextToVariablePopoverProps {
-  onCreateVariable: (selectedText: string, variableKey: string) => void;
+  onCreateVariable: (
+    selectedText: string,
+    variableKey: string,
+    selectionTarget?: unknown,
+  ) => boolean | Promise<boolean>;
   editorRef: React.RefObject<SuperDocRef | null>;
 }
 
@@ -28,6 +34,7 @@ export function TextToVariablePopover({ onCreateVariable, editorRef }: TextToVar
   const [customKey, setCustomKey] = useState("");
   const [search, setSearch] = useState("");
   const [loading, setLoading] = useState(false);
+  const [selectionTarget, setSelectionTarget] = useState<unknown>();
 
   const searchLower = search.toLowerCase();
 
@@ -42,10 +49,12 @@ export function TextToVariablePopover({ onCreateVariable, editorRef }: TextToVar
       const editor = superdoc?.activeEditor;
 
       let text = "";
+      let target: unknown;
 
       if (editor?.doc?.selection?.current) {
         const sel = await editor.doc.selection.current({ includeText: true });
         text = (sel as any)?.text?.trim() || "";
+        target = (sel as any)?.selectionTarget ?? (sel as any)?.target;
       }
 
       // Fallback: tenta window.getSelection() (funciona em modo view/edit de alguns editores)
@@ -60,6 +69,7 @@ export function TextToVariablePopover({ onCreateVariable, editorRef }: TextToVar
       }
 
       setSelectedText(text);
+      setSelectionTarget(target);
       setCustomKey(slugifyVariableName(text));
       setMode("choose");
       setSearch("");
@@ -72,20 +82,20 @@ export function TextToVariablePopover({ onCreateVariable, editorRef }: TextToVar
     }
   }, [editorRef]);
 
-  const handleSelectExisting = (key: string) => {
-    onCreateVariable(selectedText, key);
+  const handleSelectExisting = async (key: string) => {
+    const replaced = await onCreateVariable(selectedText, key, selectionTarget);
     setOpen(false);
-    toast.success(`Texto substituído por {{${key}}}`);
+    if (replaced) toast.success(`Texto substituído por {{${key}}}`);
   };
 
-  const handleCreateCustom = () => {
+  const handleCreateCustom = async () => {
     if (!customKey.trim()) {
       toast.error("Nome da variável é obrigatório");
       return;
     }
-    onCreateVariable(selectedText, customKey.trim());
+    const replaced = await onCreateVariable(selectedText, customKey.trim(), selectionTarget);
     setOpen(false);
-    toast.success(`Variável {{${customKey.trim()}}} criada`);
+    if (replaced) toast.success(`Variável {{${customKey.trim()}}} criada`);
   };
 
   return (
@@ -200,7 +210,7 @@ export function TextToVariablePopover({ onCreateVariable, editorRef }: TextToVar
             </div>
             <ScrollArea className="flex-1 min-h-0">
               <div className="py-3">
-                {CATEGORIES.map((cat) => {
+                {CONTRACT_VARIABLE_CATEGORIES.map((cat) => {
                   const vars = CONTRACT_VARIABLES.filter((v) => {
                     if (!search) return v.category === cat;
                     return (

@@ -18,7 +18,7 @@ function emptyBucket(): KpiBucket {
   return { count: 0, amount: 0 };
 }
 
-function classify(lancamentos: Lancamento[]) {
+export function classifyLancamentos(lancamentos: Lancamento[]) {
   const aReceber = emptyBucket();
   const aPagar = emptyBucket();
   const vencidos = emptyBucket();
@@ -28,10 +28,10 @@ function classify(lancamentos: Lancamento[]) {
     const openish = l.status === "pendente" || l.status === "aprovado" || l.status === "parcial" || l.status === "vencido";
 
     if (openish) {
-      if (l.kind === "charge" || l.kind === "commission") {
+      if (l.kind === "charge") {
         aReceber.count += 1;
         aReceber.amount += l.amount || 0;
-      } else if (l.kind === "transfer" || l.kind === "royalty") {
+      } else if (l.kind === "commission" || l.kind === "transfer" || l.kind === "royalty") {
         aPagar.count += 1;
         aPagar.amount += l.amount || 0;
       }
@@ -52,7 +52,7 @@ function classify(lancamentos: Lancamento[]) {
 }
 
 export function LancamentosKpis({ lancamentos }: LancamentosKpisProps) {
-  const { aReceber, aPagar, vencidos, divergencias } = useMemo(() => classify(lancamentos), [lancamentos]);
+  const { aReceber, aPagar, vencidos, divergencias } = useMemo(() => classifyLancamentos(lancamentos), [lancamentos]);
 
   return (
     <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
@@ -108,4 +108,3 @@ function KpiCard({ icon: Icon, label, bucket, tone, hint }: KpiCardProps) {
     </div>
   );
 }
-

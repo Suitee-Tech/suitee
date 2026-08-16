@@ -6,12 +6,15 @@ import (
 	"time"
 )
 
-// ErrTransferAlreadyExists é devolvido pelo Create quando uma row já
-// existe para o mesmo (tenant, contract, reference_month) — garantido
-// pelo unique partial index uq_finance_transfers_monthly (migration
-// 20260528120100). O caller pode tratar como caso idempotente e
-// re-buscar via GetByContractMonth.
-var ErrTransferAlreadyExists = errors.New("transfer already exists for the reference month")
+// ErrTransferAlreadyExists is returned when Create collides either with the
+// canonical (tenant, source_charge_id) identity or with the legacy/manual
+// (tenant, contract, reference_month) identity. The caller must re-fetch by
+// the same key it attempted; charge-backed transfers use source_charge_id.
+var ErrTransferAlreadyExists = errors.New("transfer already exists for this financial identity")
+
+// ErrConcurrentModification protects lifecycle transitions from overwriting a
+// deduction or another status change committed after the transfer was read.
+var ErrConcurrentModification = errors.New("transfer was modified concurrently")
 
 //go:generate mockgen -source=repository.go -destination=mocks/repository_mock.go
 
@@ -41,11 +44,9 @@ type PortalListFilter struct {
 type RepositoryInterface interface {
 	Create(ctx context.Context, t *OwnerTransfer) error
 	GetByID(ctx context.Context, tenantID, id string) (*OwnerTransfer, error)
-	// GetByContractMonth devolve a row (caso exista) para o triplo
-	// (tenant, contract, reference_month). Usado pelo
-	// TransferChargeHook.EnsureMonthlyForChargePaid para checar
-	// idempotência antes do Create — quando existir, o hook não
-	// re-emite o repasse. Retorna (nil, nil) quando ausente.
+	// GetByContractMonth returns one row for legacy/manual monthly workflows.
+	// Automatic charge-backed transfers use source_charge_id because SALE may
+	// contain more than one installment in the same reference month.
 	GetByContractMonth(ctx context.Context, tenantID, contractID, referenceMonth string) (*OwnerTransfer, error)
 	Update(ctx context.Context, t *OwnerTransfer) error
 	List(ctx context.Context, tenantID, contractID, ownerID, status, referenceMonth string, limit, offset int64) ([]*OwnerTransfer, int64, error)

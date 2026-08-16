@@ -4,9 +4,11 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -22,9 +24,13 @@ import (
 // PostgresDB wrapper over sqlx DB and pgx pool
 type PostgresDB struct {
 	*sqlx.DB
-	pool        *pgxpool.Pool
-	ServicePool *pgxpool.Pool
+	pool                   *pgxpool.Pool
+	ServicePool            *pgxpool.Pool
+	serviceDB              *sqlx.DB
+	serviceRoleBypassesRLS bool
 }
+
+var ErrServiceRoleRequired = errors.New("database service role with BYPASSRLS is required")
 
 // ConnectPostgres establishes a connection to the PostgreSQL database using pgxpool and sqlx
 func ConnectPostgres(ctx context.Context, cfg config.DatabaseConfig) (*PostgresDB, error) {
@@ -114,6 +120,13 @@ func ConnectPostgres(ctx context.Context, cfg config.DatabaseConfig) (*PostgresD
 		servicePoolConfig.MinConns = poolConfig.MinConns
 		servicePoolConfig.MaxConnLifetime = poolConfig.MaxConnLifetime
 		servicePoolConfig.MaxConnIdleTime = poolConfig.MaxConnIdleTime
+		// The service-role pool intentionally does not apply request.jwt.claims:
+		// its cross-tenant workers are authorized by application-level guards and
+		// must retain BYPASSRLS. It still needs bounded statements/lock waits,
+		// otherwise one blocked event can hold a privileged transaction and its
+		// RabbitMQ delivery forever.
+		//nolint:staticcheck // SA1019: per-acquire request deadline is required
+		servicePoolConfig.BeforeAcquire = applyServiceTimeoutsHook
 
 		servicePool, err = pgxpool.NewWithConfig(ctx, servicePoolConfig)
 		if err != nil {
@@ -141,15 +154,60 @@ func ConnectPostgres(ctx context.Context, cfg config.DatabaseConfig) (*PostgresD
 	stdDB.SetConnMaxIdleTime(poolConfig.MaxConnIdleTime)
 	sqlxDB := sqlx.NewDb(stdDB, "pgx")
 
+	// Repositories are written against sqlx and select the transaction carried
+	// by context. Wrap the service pool as sqlx as well so an internal worker can
+	// execute a whole cross-tenant financial graph in one service-role SQL
+	// transaction instead of mixing non-atomic pool calls.
+	serviceSQLXDB := sqlxDB
+	if servicePool != pool {
+		serviceStdDB := stdlib.OpenDBFromPool(servicePool)
+		serviceStdDB.SetMaxOpenConns(int(poolConfig.MaxConns))
+		serviceStdDB.SetMaxIdleConns(0)
+		serviceStdDB.SetConnMaxLifetime(poolConfig.MaxConnLifetime)
+		serviceStdDB.SetConnMaxIdleTime(poolConfig.MaxConnIdleTime)
+		serviceSQLXDB = sqlx.NewDb(serviceStdDB, "pgx")
+	}
+
+	var serviceRoleBypassesRLS bool
+	capabilityErr := servicePool.QueryRow(ctx, `
+		SELECT COALESCE((
+			SELECT rolbypassrls OR rolsuper
+			FROM pg_roles
+			WHERE rolname = current_user
+		), false)
+	`).Scan(&serviceRoleBypassesRLS)
+	if capabilityErr != nil {
+		if serviceSQLXDB != sqlxDB {
+			_ = serviceSQLXDB.Close()
+		}
+		_ = sqlxDB.Close()
+		if servicePool != pool {
+			servicePool.Close()
+		}
+		pool.Close()
+		return nil, fmt.Errorf("verify database service-role RLS capability: %w", capabilityErr)
+	}
+	if cfg.ServiceURI != "" && cfg.ServiceURI != cfg.URI && !serviceRoleBypassesRLS {
+		if serviceSQLXDB != sqlxDB {
+			_ = serviceSQLXDB.Close()
+		}
+		_ = sqlxDB.Close()
+		servicePool.Close()
+		pool.Close()
+		return nil, ErrServiceRoleRequired
+	}
+
 	logger.Info("Successfully connected to Postgres Database", map[string]interface{}{
 		"max_conns": poolConfig.MaxConns,
 		"min_conns": poolConfig.MinConns,
 	})
 
 	return &PostgresDB{
-		DB:          sqlxDB,
-		pool:        pool,
-		ServicePool: servicePool,
+		DB:                     sqlxDB,
+		pool:                   pool,
+		ServicePool:            servicePool,
+		serviceDB:              serviceSQLXDB,
+		serviceRoleBypassesRLS: serviceRoleBypassesRLS,
 	}, nil
 }
 
@@ -217,11 +275,59 @@ func applyJWTClaimsHook(ctx context.Context, conn *pgx.Conn) bool {
 	return true
 }
 
+const (
+	serviceStatementTimeout = 60 * time.Second
+	serviceLockTimeout      = 10 * time.Second
+	databaseDeadlineMargin  = 1500 * time.Millisecond
+	serviceTimeoutConfigSQL = `
+		SELECT
+			set_config('statement_timeout', $1, false),
+			set_config('lock_timeout', $2, false)
+	`
+)
+
+// applyServiceTimeoutsHook bounds privileged worker queries without seeding
+// tenant/account claims. Service-role connections deliberately bypass RLS; a
+// tenant claim here would be misleading and could leak between cross-tenant
+// jobs even though it does not constrain a BYPASSRLS role.
+func applyServiceTimeoutsHook(ctx context.Context, conn *pgx.Conn) bool {
+	statementTimeout, lockTimeout := serviceTimeoutValues(ctx, time.Now())
+	_, err := conn.Exec(ctx, serviceTimeoutConfigSQL, statementTimeout, lockTimeout)
+	if err != nil {
+		logger.Error("Failed to set service-role database timeouts", map[string]interface{}{"error": err.Error()})
+		return false
+	}
+	return true
+}
+
+func serviceTimeoutValues(ctx context.Context, now time.Time) (statementTimeout, lockTimeout string) {
+	statementBudget := serviceStatementTimeout
+	if deadline, ok := ctx.Deadline(); ok {
+		statementBudget = deadline.Sub(now) - databaseDeadlineMargin
+		if statementBudget < time.Second {
+			statementBudget = time.Second
+		}
+	}
+
+	lockBudget := serviceLockTimeout
+	if lockBudget > statementBudget {
+		lockBudget = statementBudget
+	}
+	return strconv.FormatInt(statementBudget.Milliseconds(), 10), strconv.FormatInt(lockBudget.Milliseconds(), 10)
+}
+
 // Close closes both sqlx and pgxpool connections
 func (p *PostgresDB) Close() error {
 	var err error
+	if p.serviceDB != nil && p.serviceDB != p.DB {
+		if serviceErr := p.serviceDB.Close(); serviceErr != nil {
+			err = serviceErr
+		}
+	}
 	if p.DB != nil {
-		err = p.DB.Close()
+		if dbErr := p.DB.Close(); dbErr != nil && err == nil {
+			err = dbErr
+		}
 	}
 	if p.pool != nil {
 		p.pool.Close()
@@ -287,10 +393,31 @@ func (p *PostgresDB) ExecService(ctx context.Context, query string, args ...inte
 
 // RunInTx executes a function within a SQL transaction using sqlx
 func (p *PostgresDB) RunInTx(ctx context.Context, fn func(tx *sqlx.Tx) error) error {
-	tx, err := p.DB.BeginTxx(ctx, nil)
+	// Compose transactional services without opening an independent nested
+	// transaction. PostgreSQL/database/sql has no implicit nested transaction:
+	// starting a new one here would make the inner writes commit independently
+	// from the transaction already carried by ctx (and can deadlock a one-slot
+	// pool). The outer owner remains responsible for commit/rollback.
+	if tx := TxFromCtx(ctx); tx != nil {
+		return fn(tx)
+	}
+	return runInSQLXTx(ctx, p.DB, fn)
+}
+
+func runInSQLXTx(ctx context.Context, db *sqlx.DB, fn func(tx *sqlx.Tx) error) error {
+	if db == nil {
+		return fmt.Errorf("database connection is nil")
+	}
+	if fn == nil {
+		return fmt.Errorf("transaction callback is nil")
+	}
+	tx, err := db.BeginTxx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("failed to begin transaction: %w", err)
 	}
+	hooks := &afterCommitCallbacks{}
+	afterCommitByTx.Store(tx, hooks)
+	defer afterCommitByTx.Delete(tx)
 
 	defer func() {
 		if p := recover(); p != nil {
@@ -309,8 +436,31 @@ func (p *PostgresDB) RunInTx(ctx context.Context, fn func(tx *sqlx.Tx) error) er
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("failed to commit transaction: %w", err)
 	}
+	hooks.run()
 
 	return nil
+}
+
+// RunInServiceContext executes an internal cross-tenant workflow on the
+// verified BYPASSRLS pool and carries its transaction to every repository via
+// context. A tenant transaction can never be silently reused as a service
+// transaction.
+func (p *PostgresDB) RunInServiceContext(ctx context.Context, fn func(context.Context) error) error {
+	if fn == nil {
+		return fmt.Errorf("service transaction callback is nil")
+	}
+	if tx := TxFromCtx(ctx); tx != nil {
+		if !ServiceTxFromCtx(ctx) {
+			return ErrServiceRoleRequired
+		}
+		return fn(ctx)
+	}
+	if p == nil || p.serviceDB == nil || !p.serviceRoleBypassesRLS {
+		return ErrServiceRoleRequired
+	}
+	return runInSQLXTx(ctx, p.serviceDB, func(tx *sqlx.Tx) error {
+		return fn(withServiceTx(ctx, tx))
+	})
 }
 
 // ── Transaction-aware helpers ──────────────────────────────────────
@@ -320,6 +470,39 @@ func (p *PostgresDB) RunInTx(ctx context.Context, fn func(tx *sqlx.Tx) error) er
 // WithTx. Otherwise they fall back to the default *sqlx.DB connection.
 
 type ctxTxKey struct{}
+type ctxServiceTxKey struct{}
+
+type afterCommitCallbacks struct {
+	mu        sync.Mutex
+	callbacks []func()
+}
+
+func (h *afterCommitCallbacks) add(callback func()) {
+	if callback == nil {
+		return
+	}
+	h.mu.Lock()
+	h.callbacks = append(h.callbacks, callback)
+	h.mu.Unlock()
+}
+
+func (h *afterCommitCallbacks) run() {
+	h.mu.Lock()
+	callbacks := append([]func(){}, h.callbacks...)
+	h.callbacks = nil
+	h.mu.Unlock()
+	for _, callback := range callbacks {
+		// A post-commit observer can no longer roll back the business write.
+		// Keep it from turning a successful transaction into a caller-visible
+		// panic; observers are responsible for their own failure reporting.
+		func() {
+			defer func() { _ = recover() }()
+			callback()
+		}()
+	}
+}
+
+var afterCommitByTx sync.Map // map[*sqlx.Tx]*afterCommitCallbacks
 
 // WithTx stores a *sqlx.Tx in the context so that downstream
 // repository calls participate in the same transaction.
@@ -327,10 +510,43 @@ func WithTx(ctx context.Context, tx *sqlx.Tx) context.Context {
 	return context.WithValue(ctx, ctxTxKey{}, tx)
 }
 
+func withServiceTx(ctx context.Context, tx *sqlx.Tx) context.Context {
+	return context.WithValue(WithTx(ctx, tx), ctxServiceTxKey{}, true)
+}
+
 // TxFromCtx extracts a *sqlx.Tx from the context, or nil.
 func TxFromCtx(ctx context.Context) *sqlx.Tx {
 	tx, _ := ctx.Value(ctxTxKey{}).(*sqlx.Tx)
 	return tx
+}
+
+// ServiceTxFromCtx reports whether the carried transaction was opened against
+// the verified service-role pool.
+func ServiceTxFromCtx(ctx context.Context) bool {
+	serviceTx, _ := ctx.Value(ctxServiceTxKey{}).(bool)
+	return serviceTx
+}
+
+// DeferUntilCommit queues an observer while ctx belongs to a transaction
+// owned by RunInTx. It returns true when queued. Callers should execute the
+// observer immediately when it returns false (no managed transaction).
+// Nested RunInTx calls share the outer queue and callbacks are discarded on
+// rollback or commit failure.
+func DeferUntilCommit(ctx context.Context, callback func()) bool {
+	tx := TxFromCtx(ctx)
+	if tx == nil || callback == nil {
+		return false
+	}
+	value, ok := afterCommitByTx.Load(tx)
+	if !ok {
+		return false
+	}
+	hooks, ok := value.(*afterCommitCallbacks)
+	if !ok || hooks == nil {
+		return false
+	}
+	hooks.add(callback)
+	return true
 }
 
 // Exec runs a statement using the transaction in ctx (if any), falling

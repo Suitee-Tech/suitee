@@ -9,19 +9,32 @@ import {
   SheetTitle,
   SheetDescription,
 } from "../../ui/sheet";
-import { CONTRACT_VARIABLES } from "../../contracts/contractVariables";
+import { CONTRACT_VARIABLE_CATEGORIES, CONTRACT_VARIABLES } from "../../contracts/contractVariables";
 import { ScrollArea } from "../../ui/scroll-area";
 import { Button } from "../../ui/button";
-
-const CATEGORIES = ["Pessoas", "Imóvel", "Negócio", "Data"] as const;
+import type { DocxVariableMarker } from "../../utils/docx";
 
 interface VariableMappingDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   variableKey: string;
   mode: "map" | "remap";
-  mappingTarget?: { key: string; mode: "map" | "remap"; isSingleReplace?: boolean };
-  onSelect: (oldKey: string, newKey: string, isSingleReplace?: boolean) => void;
+  mappingTarget?: {
+    key: string;
+    mode: "map" | "remap";
+    isSingleReplace?: boolean;
+    occurrenceIndex?: number;
+    marker?: DocxVariableMarker;
+    sourceTag?: string;
+  };
+  onSelect: (
+    oldKey: string,
+    newKey: string,
+    isSingleReplace?: boolean,
+    occurrenceIndex?: number,
+    marker?: DocxVariableMarker,
+    sourceTag?: string,
+  ) => void;
 }
 
 export function VariableMappingDialog({
@@ -47,7 +60,14 @@ export function VariableMappingDialog({
   }, [open, variableKey]);
 
   const handleSelect = (newKey: string) => {
-    onSelect(variableKey, newKey, mappingTarget?.isSingleReplace);
+    onSelect(
+      variableKey,
+      newKey,
+      mappingTarget?.isSingleReplace,
+      mappingTarget?.occurrenceIndex,
+      mappingTarget?.marker,
+      mappingTarget?.sourceTag,
+    );
     onOpenChange(false);
     setSearch("");
   };
@@ -57,7 +77,14 @@ export function VariableMappingDialog({
       toast.error("Nome da variável é obrigatório");
       return;
     }
-    onSelect(variableKey, customKey.trim(), mappingTarget?.isSingleReplace);
+    onSelect(
+      variableKey,
+      customKey.trim(),
+      mappingTarget?.isSingleReplace,
+      mappingTarget?.occurrenceIndex,
+      mappingTarget?.marker,
+      mappingTarget?.sourceTag,
+    );
     onOpenChange(false);
   };
 
@@ -171,7 +198,7 @@ export function VariableMappingDialog({
 
             <ScrollArea className="flex-1 min-h-0">
               <div className="py-3">
-                {CATEGORIES.map((cat) => {
+                {CONTRACT_VARIABLE_CATEGORIES.map((cat) => {
                   const vars = CONTRACT_VARIABLES.filter((v) => {
                     if (!search) return v.category === cat;
                     return (
@@ -284,4 +311,3 @@ export function VariableMappingDialog({
     </Sheet>
   );
 }
-

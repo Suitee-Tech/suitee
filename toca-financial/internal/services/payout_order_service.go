@@ -2,9 +2,12 @@ package services
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"time"
 
 	"github.com/google/uuid"
+	"github.com/oginoino/toca/toca-financial/internal/domain/commission"
 	"github.com/oginoino/toca/toca-financial/internal/domain/payout_order"
 )
 
@@ -14,8 +17,9 @@ import (
 // handles the operator-driven verbs (list, approve, group, mark-paid,
 // cancel) and direct creation.
 type PayoutOrderService struct {
-	repo              payout_order.Repository
-	commissionService *CommissionService
+	repo                  payout_order.Repository
+	commissionService     *CommissionService
+	partnerRoyaltyService *PartnerRoyaltyService
 }
 
 func NewPayoutOrderService(repo payout_order.Repository) *PayoutOrderService {
@@ -24,6 +28,10 @@ func NewPayoutOrderService(repo payout_order.Repository) *PayoutOrderService {
 
 func (s *PayoutOrderService) SetCommissionService(service *CommissionService) {
 	s.commissionService = service
+}
+
+func (s *PayoutOrderService) SetPartnerRoyaltyService(service *PartnerRoyaltyService) {
+	s.partnerRoyaltyService = service
 }
 
 func (s *PayoutOrderService) Create(ctx context.Context, order *payout_order.PayoutOrder) error {
@@ -38,6 +46,103 @@ func (s *PayoutOrderService) List(ctx context.Context, tenantID string, filter p
 	return s.repo.List(ctx, tenantID, filter)
 }
 
+// Totals retorna totais agregados server-side para KPIs da inbox,
+// independente da paginação (FIN-COM-13).
+func (s *PayoutOrderService) Totals(ctx context.Context, tenantID string, filter payout_order.ListFilter) (*payout_order.PayoutOrderTotals, error) {
+	return s.repo.Totals(ctx, tenantID, filter)
+}
+
+func (s *PayoutOrderService) persistTransition(ctx context.Context, order *payout_order.PayoutOrder, expected payout_order.Status, expectedUpdatedAt time.Time) error {
+	repo, ok := s.repo.(payout_order.TransitionRepository)
+	if !ok {
+		return payout_order.ErrTransitionCompareAndSetMissing
+	}
+	return repo.UpdateIfStatus(ctx, order, expected, expectedUpdatedAt)
+}
+
+func (s *PayoutOrderService) needsAtomicCommissionCascade(order *payout_order.PayoutOrder) bool {
+	if order == nil {
+		return false
+	}
+	if isRoyaltyPayoutCandidate(order) {
+		return true
+	}
+	if order.RecipientType != payout_order.RecipientBroker {
+		return false
+	}
+	dealID, _ := order.SourceRef["deal_id"].(string)
+	return dealID != ""
+}
+
+func isRoyaltyPayoutCandidate(order *payout_order.PayoutOrder) bool {
+	return order != nil && (order.SourceType == payout_order.SourceRoyaltySettlement || order.RecipientType == payout_order.RecipientRoyaltyPayee)
+}
+
+// persistTransitionAndCascade writes the Commission side first and the payout
+// CAS second inside one transaction. If the CAS loses a race, the Commission
+// write rolls back; if the cascade fails, the payout is never advanced. The
+// commission-first lock order matches deduction synchronization and avoids a
+// payout↔commission deadlock cycle.
+func (s *PayoutOrderService) persistTransitionAndCascade(
+	ctx context.Context,
+	order *payout_order.PayoutOrder,
+	expected payout_order.Status,
+	expectedUpdatedAt time.Time,
+	cascade func(context.Context) error,
+) error {
+	action := func(txCtx context.Context) error {
+		if cascade != nil {
+			if err := cascade(txCtx); err != nil {
+				return err
+			}
+		}
+		return s.persistTransition(txCtx, order, expected, expectedUpdatedAt)
+	}
+	if isRoyaltyPayoutCandidate(order) {
+		runner, ok := s.repo.(payout_order.RoyaltyTransitionTransactionRepository)
+		if !ok {
+			return payout_order.ErrRoyaltyServiceTransactionMissing
+		}
+		return runner.RunRoyaltyTransitionTransaction(ctx, action)
+	}
+	if runner, ok := s.repo.(payout_order.TransitionTransactionRepository); ok {
+		return runner.RunTransitionTransaction(ctx, action)
+	}
+	if s.needsAtomicCommissionCascade(order) {
+		return payout_order.ErrTransitionTransactionMissing
+	}
+	return action(ctx)
+}
+
+func (s *PayoutOrderService) runCommissionCascadeAtomically(ctx context.Context, order *payout_order.PayoutOrder, cascade func(context.Context) error) error {
+	if isRoyaltyPayoutCandidate(order) {
+		runner, ok := s.repo.(payout_order.RoyaltyTransitionTransactionRepository)
+		if !ok {
+			return payout_order.ErrRoyaltyServiceTransactionMissing
+		}
+		return runner.RunRoyaltyTransitionTransaction(ctx, cascade)
+	}
+	if !s.needsAtomicCommissionCascade(order) {
+		return cascade(ctx)
+	}
+	runner, ok := s.repo.(payout_order.TransitionTransactionRepository)
+	if !ok {
+		return payout_order.ErrTransitionTransactionMissing
+	}
+	return runner.RunTransitionTransaction(ctx, cascade)
+}
+
+func (s *PayoutOrderService) reloadAfterConcurrentTransition(ctx context.Context, tenantID, id string) (*payout_order.PayoutOrder, error) {
+	current, err := s.repo.GetByID(ctx, tenantID, id)
+	if err != nil {
+		return nil, err
+	}
+	if current == nil {
+		return nil, payout_order.ErrConcurrentTransition
+	}
+	return current, nil
+}
+
 // Approve drives the PENDING_REVIEW → APPROVED transition. The actor is
 // stamped into the audit history so the team can answer "who approved
 // this" without consulting external logs.
@@ -49,11 +154,15 @@ func (s *PayoutOrderService) Approve(ctx context.Context, tenantID, id, actor st
 	if order == nil {
 		return nil, fmt.Errorf("payout_order not found")
 	}
+	expected := order.Status
+	expectedUpdatedAt := order.UpdatedAt
 	if err := order.Approve(actor); err != nil {
 		return nil, err
 	}
-	if err := s.repo.Update(ctx, order); err != nil {
-		return nil, err
+	if err := s.persistTransitionAndCascade(ctx, order, expected, expectedUpdatedAt, func(txCtx context.Context) error {
+		return s.cascadeCommissionStatus(txCtx, order, commission.StatusApproved, "")
+	}); err != nil {
+		return nil, fmt.Errorf("approve payout and linked commission: %w", err)
 	}
 	return order, nil
 }
@@ -66,36 +175,189 @@ func (s *PayoutOrderService) ApproveIdempotent(ctx context.Context, tenantID, id
 	if order == nil {
 		return nil, fmt.Errorf("payout_order not found")
 	}
-	if order.Status == payout_order.StatusApproved || order.Status == payout_order.StatusPaid {
+	if order.Status == payout_order.StatusApproved {
+		if err := s.runCommissionCascadeAtomically(ctx, order, func(txCtx context.Context) error {
+			return s.cascadeCommissionStatus(txCtx, order, commission.StatusApproved, "")
+		}); err != nil {
+			return nil, fmt.Errorf("commission approval cascade failed: %w", err)
+		}
 		return order, nil
 	}
+	if order.Status == payout_order.StatusPaid {
+		if err := s.runCommissionCascadeAtomically(ctx, order, func(txCtx context.Context) error {
+			return s.markLinkedCommissionPaid(txCtx, order, markPaidInputFromOrder(order))
+		}); err != nil {
+			return nil, fmt.Errorf("commission paid cascade failed: %w", err)
+		}
+		return order, nil
+	}
+	expected := order.Status
+	expectedUpdatedAt := order.UpdatedAt
 	if err := order.Approve(actor); err != nil {
 		return nil, err
 	}
-	if err := s.repo.Update(ctx, order); err != nil {
-		return nil, err
+	if err := s.persistTransitionAndCascade(ctx, order, expected, expectedUpdatedAt, func(txCtx context.Context) error {
+		return s.cascadeCommissionStatus(txCtx, order, commission.StatusApproved, "")
+	}); err != nil {
+		if !errors.Is(err, payout_order.ErrConcurrentTransition) {
+			return nil, err
+		}
+		order, err = s.reloadAfterConcurrentTransition(ctx, tenantID, id)
+		if err != nil {
+			return nil, err
+		}
+		switch order.Status {
+		case payout_order.StatusApproved:
+			if err := s.runCommissionCascadeAtomically(ctx, order, func(txCtx context.Context) error {
+				return s.cascadeCommissionStatus(txCtx, order, commission.StatusApproved, "")
+			}); err != nil {
+				return nil, fmt.Errorf("commission approval cascade failed: %w", err)
+			}
+			return order, nil
+		case payout_order.StatusPaid:
+			if err := s.runCommissionCascadeAtomically(ctx, order, func(txCtx context.Context) error {
+				return s.markLinkedCommissionPaid(txCtx, order, markPaidInputFromOrder(order))
+			}); err != nil {
+				return nil, fmt.Errorf("commission paid cascade failed: %w", err)
+			}
+			return order, nil
+		default:
+			return nil, payout_order.ErrConcurrentTransition
+		}
 	}
 	return order, nil
 }
 
-func (s *PayoutOrderService) markLinkedCommissionPaid(ctx context.Context, order *payout_order.PayoutOrder, in MarkPaidInput) {
-	if s.commissionService == nil || order == nil || order.RecipientType != payout_order.RecipientBroker {
-		return
+func (s *PayoutOrderService) markLinkedCommissionPaid(ctx context.Context, order *payout_order.PayoutOrder, in MarkPaidInput) error {
+	if handled, err := s.cascadePartnerRoyaltyStatus(ctx, order, payout_order.StatusPaid); handled {
+		return err
+	}
+	if order == nil || order.RecipientType != payout_order.RecipientBroker {
+		return nil
 	}
 	dealID, _ := order.SourceRef["deal_id"].(string)
 	if dealID == "" {
-		return
+		return nil
+	}
+	if s.commissionService == nil {
+		return fmt.Errorf("commission service is required for broker payout %s", order.ID)
 	}
 	commissions, err := s.commissionService.ListByDeal(ctx, order.TenantID, dealID)
 	if err != nil {
-		return
+		return fmt.Errorf("list linked commissions: %w", err)
 	}
-	for _, commission := range commissions {
-		if commission.PayoutOrderID != order.ID {
+	matched := false
+	for _, comm := range commissions {
+		if comm.PayoutOrderID != order.ID {
 			continue
 		}
-		_, _ = s.commissionService.MarkPaidWithProof(ctx, order.TenantID, commission.ID, in.ProofURL, in.Note)
+		matched = true
+		if _, err := s.commissionService.MarkPaidFromPayout(ctx, order.TenantID, comm.ID, order.ID, in.ProofURL, in.Note); err != nil {
+			return fmt.Errorf("mark linked commission %s paid: %w", comm.ID, err)
+		}
 	}
+	if !matched {
+		return fmt.Errorf("linked commission not found for broker payout %s", order.ID)
+	}
+	return nil
+}
+
+// cascadeCommissionStatus mirrors PayoutOrder status transitions to linked
+// Commission entities. This keeps the operator's inbox view consistent:
+// approving/cancelling a PayoutOrder automatically approves/cancels the
+// underlying Commission row. MarkPaid is handled separately via
+// markLinkedCommissionPaid because it requires proof_url.
+//
+// FIN-COM-06: lifecycle Commission ↔ PayoutOrder unificado.
+func (s *PayoutOrderService) cascadeCommissionStatus(ctx context.Context, order *payout_order.PayoutOrder, target commission.Status, reason string) error {
+	royaltyTarget := payout_order.Status("")
+	switch target {
+	case commission.StatusApproved:
+		royaltyTarget = payout_order.StatusApproved
+	case commission.StatusCancelled:
+		royaltyTarget = payout_order.StatusCancelled
+	}
+	if handled, err := s.cascadePartnerRoyaltyStatus(ctx, order, royaltyTarget); handled {
+		return err
+	}
+	if order == nil || order.RecipientType != payout_order.RecipientBroker {
+		return nil
+	}
+	dealID, _ := order.SourceRef["deal_id"].(string)
+	if dealID == "" {
+		return nil
+	}
+	if s.commissionService == nil {
+		return fmt.Errorf("commission service is required for broker payout %s", order.ID)
+	}
+	commissions, err := s.commissionService.ListByDeal(ctx, order.TenantID, dealID)
+	if err != nil {
+		return fmt.Errorf("list linked commissions: %w", err)
+	}
+	matched := false
+	for _, comm := range commissions {
+		if comm.PayoutOrderID != order.ID {
+			continue
+		}
+		matched = true
+		switch target {
+		case commission.StatusApproved:
+			if _, err := s.commissionService.ApproveFromPayout(ctx, order.TenantID, comm.ID, order.ID); err != nil {
+				return fmt.Errorf("approve linked commission %s: %w", comm.ID, err)
+			}
+		case commission.StatusCancelled:
+			if _, err := s.commissionService.CancelFromPayout(ctx, order.TenantID, comm.ID, order.ID, reason); err != nil {
+				return fmt.Errorf("cancel linked commission %s: %w", comm.ID, err)
+			}
+		}
+	}
+	if !matched {
+		return fmt.Errorf("linked commission not found for broker payout %s", order.ID)
+	}
+	return nil
+}
+
+func (s *PayoutOrderService) cascadePartnerRoyaltyStatus(ctx context.Context, order *payout_order.PayoutOrder, target payout_order.Status) (bool, error) {
+	if order == nil {
+		return false, nil
+	}
+	royaltyCandidate := isRoyaltyPayoutCandidate(order)
+	if !royaltyCandidate {
+		return false, nil
+	}
+	if order.SourceType != payout_order.SourceRoyaltySettlement || order.RecipientType != payout_order.RecipientRoyaltyPayee {
+		return true, fmt.Errorf("royalty payout %s has inconsistent source/recipient types", order.ID)
+	}
+	royaltyID, _ := order.SourceRef["royalty_id"].(string)
+	if royaltyID == "" || order.SourceID == "" || royaltyID != order.SourceID || order.RecipientID == "" || order.ContractID == "" {
+		return true, fmt.Errorf("royalty payout %s has an invalid royalty identity", order.ID)
+	}
+	if s.partnerRoyaltyService == nil {
+		return true, fmt.Errorf("partner royalty service is required for payout %s", order.ID)
+	}
+	link := RoyaltyPayoutLink{
+		RoyaltyID:     royaltyID,
+		PayoutOrderID: order.ID,
+		PayerTenant:   order.TenantID,
+		PayeeTenant:   order.RecipientID,
+		ContractID:    order.ContractID,
+		AmountCents:   order.AmountCents,
+	}
+	var err error
+	switch target {
+	case payout_order.StatusApproved:
+		_, err = s.partnerRoyaltyService.ApproveFromPayout(ctx, link)
+	case payout_order.StatusPaid:
+		_, err = s.partnerRoyaltyService.MarkPaidFromPayout(ctx, link)
+	case payout_order.StatusCancelled:
+		_, err = s.partnerRoyaltyService.CancelFromPayout(ctx, link)
+	default:
+		err = fmt.Errorf("unsupported royalty payout target status %s", target)
+	}
+	if err != nil {
+		return true, fmt.Errorf("cascade payout %s to royalty %s: %w", order.ID, royaltyID, err)
+	}
+	return true, nil
 }
 
 // MarkPaid records that the operator settled the payout off-platform.
@@ -108,6 +370,17 @@ type MarkPaidInput struct {
 	Note          string
 }
 
+func markPaidInputFromOrder(order *payout_order.PayoutOrder) MarkPaidInput {
+	if order == nil {
+		return MarkPaidInput{}
+	}
+	return MarkPaidInput{
+		Method:        string(order.SettlementMethod),
+		ProofURL:      order.ProofURL,
+		ProofFilename: order.ProofFilename,
+	}
+}
+
 func (s *PayoutOrderService) MarkPaid(ctx context.Context, tenantID, id, actor string, in MarkPaidInput) (*payout_order.PayoutOrder, error) {
 	order, err := s.repo.GetByID(ctx, tenantID, id)
 	if err != nil {
@@ -116,13 +389,16 @@ func (s *PayoutOrderService) MarkPaid(ctx context.Context, tenantID, id, actor s
 	if order == nil {
 		return nil, fmt.Errorf("payout_order not found")
 	}
+	expected := order.Status
+	expectedUpdatedAt := order.UpdatedAt
 	if err := order.MarkPaid(actor, in.Method, in.ProofURL, in.ProofFilename, in.Note); err != nil {
 		return nil, err
 	}
-	if err := s.repo.Update(ctx, order); err != nil {
-		return nil, err
+	if err := s.persistTransitionAndCascade(ctx, order, expected, expectedUpdatedAt, func(txCtx context.Context) error {
+		return s.markLinkedCommissionPaid(txCtx, order, in)
+	}); err != nil {
+		return nil, fmt.Errorf("mark payout and linked commission paid: %w", err)
 	}
-	s.markLinkedCommissionPaid(ctx, order, in)
 	return order, nil
 }
 
@@ -135,16 +411,38 @@ func (s *PayoutOrderService) MarkPaidIdempotent(ctx context.Context, tenantID, i
 		return nil, fmt.Errorf("payout_order not found")
 	}
 	if order.Status == payout_order.StatusPaid {
-		s.markLinkedCommissionPaid(ctx, order, in)
+		if err := s.runCommissionCascadeAtomically(ctx, order, func(txCtx context.Context) error {
+			return s.markLinkedCommissionPaid(txCtx, order, markPaidInputFromOrder(order))
+		}); err != nil {
+			return nil, fmt.Errorf("commission paid cascade failed: %w", err)
+		}
 		return order, nil
 	}
+	expected := order.Status
+	expectedUpdatedAt := order.UpdatedAt
 	if err := order.MarkPaid(actor, in.Method, in.ProofURL, in.ProofFilename, in.Note); err != nil {
 		return nil, err
 	}
-	if err := s.repo.Update(ctx, order); err != nil {
-		return nil, err
+	if err := s.persistTransitionAndCascade(ctx, order, expected, expectedUpdatedAt, func(txCtx context.Context) error {
+		return s.markLinkedCommissionPaid(txCtx, order, in)
+	}); err != nil {
+		if !errors.Is(err, payout_order.ErrConcurrentTransition) {
+			return nil, err
+		}
+		order, err = s.reloadAfterConcurrentTransition(ctx, tenantID, id)
+		if err != nil {
+			return nil, err
+		}
+		if order.Status != payout_order.StatusPaid {
+			return nil, payout_order.ErrConcurrentTransition
+		}
+		if err := s.runCommissionCascadeAtomically(ctx, order, func(txCtx context.Context) error {
+			return s.markLinkedCommissionPaid(txCtx, order, markPaidInputFromOrder(order))
+		}); err != nil {
+			return nil, fmt.Errorf("commission paid cascade failed: %w", err)
+		}
+		return order, nil
 	}
-	s.markLinkedCommissionPaid(ctx, order, in)
 	return order, nil
 }
 
@@ -156,11 +454,15 @@ func (s *PayoutOrderService) Cancel(ctx context.Context, tenantID, id, actor, re
 	if order == nil {
 		return nil, fmt.Errorf("payout_order not found")
 	}
+	expected := order.Status
+	expectedUpdatedAt := order.UpdatedAt
 	if err := order.Cancel(actor, reason); err != nil {
 		return nil, err
 	}
-	if err := s.repo.Update(ctx, order); err != nil {
-		return nil, err
+	if err := s.persistTransitionAndCascade(ctx, order, expected, expectedUpdatedAt, func(txCtx context.Context) error {
+		return s.cascadeCommissionStatus(txCtx, order, commission.StatusCancelled, reason)
+	}); err != nil {
+		return nil, fmt.Errorf("cancel payout and linked commission: %w", err)
 	}
 	return order, nil
 }
@@ -174,13 +476,40 @@ func (s *PayoutOrderService) CancelIdempotent(ctx context.Context, tenantID, id,
 		return nil, fmt.Errorf("payout_order not found")
 	}
 	if order.Status == payout_order.StatusCancelled {
+		if err := s.runCommissionCascadeAtomically(ctx, order, func(txCtx context.Context) error {
+			return s.cascadeCommissionStatus(txCtx, order, commission.StatusCancelled, reason)
+		}); err != nil {
+			return nil, fmt.Errorf("commission cancellation cascade failed: %w", err)
+		}
 		return order, nil
 	}
+	if order.Status == payout_order.StatusFailed {
+		return order, nil
+	}
+	expected := order.Status
+	expectedUpdatedAt := order.UpdatedAt
 	if err := order.Cancel(actor, reason); err != nil {
 		return nil, err
 	}
-	if err := s.repo.Update(ctx, order); err != nil {
-		return nil, err
+	if err := s.persistTransitionAndCascade(ctx, order, expected, expectedUpdatedAt, func(txCtx context.Context) error {
+		return s.cascadeCommissionStatus(txCtx, order, commission.StatusCancelled, reason)
+	}); err != nil {
+		if !errors.Is(err, payout_order.ErrConcurrentTransition) {
+			return nil, err
+		}
+		order, err = s.reloadAfterConcurrentTransition(ctx, tenantID, id)
+		if err != nil {
+			return nil, err
+		}
+		if order.Status != payout_order.StatusCancelled {
+			return nil, payout_order.ErrConcurrentTransition
+		}
+		if err := s.runCommissionCascadeAtomically(ctx, order, func(txCtx context.Context) error {
+			return s.cascadeCommissionStatus(txCtx, order, commission.StatusCancelled, reason)
+		}); err != nil {
+			return nil, fmt.Errorf("commission cancellation cascade failed: %w", err)
+		}
+		return order, nil
 	}
 	return order, nil
 }
@@ -205,19 +534,34 @@ func (s *PayoutOrderService) GroupWithID(ctx context.Context, tenantID string, i
 		return "", nil, fmt.Errorf("group_id is required")
 	}
 	updated := make([]*payout_order.PayoutOrder, 0, len(orders))
-	for _, o := range orders {
-		if err := o.AssignGroup(groupID, actor); err != nil {
-			// Skip orders not in an assignable status; the caller sees the
-			// unchanged copy from a follow-up GET.
-			continue
+	action := func(txCtx context.Context) error {
+		for _, o := range orders {
+			expectedStatus := o.Status
+			expectedUpdatedAt := o.UpdatedAt
+			if err := o.AssignGroup(groupID, actor); err != nil {
+				// Skip orders not in an assignable status; the caller sees the
+				// unchanged copy from a follow-up GET.
+				continue
+			}
+			// Grouping serializes the whole order, so it needs the same revision
+			// CAS as lifecycle transitions. Otherwise a stale group request can
+			// overwrite a concurrent PAID/CANCELLED state or deduction amount.
+			if err := s.persistTransition(txCtx, o, expectedStatus, expectedUpdatedAt); err != nil {
+				return err
+			}
+			updated = append(updated, o)
 		}
-		if err := s.repo.Update(ctx, o); err != nil {
-			return "", updated, err
+		if len(updated) == 0 {
+			return fmt.Errorf("no orders eligible for grouping")
 		}
-		updated = append(updated, o)
+		return nil
 	}
-	if len(updated) == 0 {
-		return "", nil, fmt.Errorf("no orders eligible for grouping")
+	if runner, ok := s.repo.(payout_order.TransitionTransactionRepository); ok {
+		if err := runner.RunTransitionTransaction(ctx, action); err != nil {
+			return "", nil, err
+		}
+	} else if err := action(ctx); err != nil {
+		return "", nil, err
 	}
 	return groupID, updated, nil
 }

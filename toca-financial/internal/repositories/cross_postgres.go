@@ -131,7 +131,7 @@ func NewCrossPostgresRepository(db *database.PostgresDB) CrossTenantRepository {
 }
 
 func (r *crossPostgresRepository) LeadIDsForAccount(ctx context.Context, tenantID, accountID string) ([]string, error) {
-	rows, err := r.db.QueryContext(ctx, `
+	rows, err := r.db.Query(ctx, `
 		SELECT id::text
 		FROM crm.leads
 		WHERE tenant_id = $1
@@ -159,7 +159,7 @@ func (r *crossPostgresRepository) PropertyOwnerTenant(ctx context.Context, prope
 		return "", errors.New("property_id required")
 	}
 	var tenantID string
-	err := r.db.QueryRowContext(ctx, `
+	err := r.db.QueryRow(ctx, `
 		SELECT tenant_id::text
 		FROM core.properties
 		WHERE id = $1 AND deleted_at IS NULL
@@ -176,7 +176,7 @@ func (r *crossPostgresRepository) ActivePartnershipBetween(ctx context.Context, 
 	}
 	var requesterTenant, targetTenant string
 	var metadata []byte
-	err := r.db.QueryRowContext(ctx, `
+	err := r.db.QueryRow(ctx, `
 		SELECT requester_id::text, target_id::text, metadata
 		FROM core.partnerships
 		WHERE status = 'active'

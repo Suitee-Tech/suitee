@@ -43,6 +43,7 @@ func ValidateDeductionKind(k DeductionKind) error {
 // alinhamento com Commission.Amount (float64) — refator para cents seria
 // uma mudança de domain ortogonal a esta entrega.
 type Deduction struct {
+	ID          string        `json:"id,omitempty"`
 	Kind        DeductionKind `json:"kind"`
 	Description string        `json:"description,omitempty"`
 	Amount      float64       `json:"amount"`
@@ -86,13 +87,19 @@ type Commission struct {
 	PropertyID    string      `json:"property_id,omitempty"`
 	PayoutOrderID string      `json:"payout_order_id,omitempty"`
 	SourceEventID string      `json:"source_event_id,omitempty"`
-	ProofURL      string      `json:"proof_url,omitempty"`
-	Note          string      `json:"note,omitempty"`
-	CreatedAt     time.Time   `json:"created_at" bson:"created_at"`
-	UpdatedAt     time.Time   `json:"updated_at" bson:"updated_at"`
-	PaidAt        *time.Time  `json:"paid_at,omitempty" bson:"paid_at,omitempty"`
-	CancelledAt   *time.Time  `json:"cancelled_at,omitempty"`
-	TenantID      string      `json:"tenant_id" bson:"tenant_id"`
+	// LedgerTransactionID is the stable posting created for this obligation by
+	// the manual posting command. It is deliberately the Transaction primary
+	// key: one deterministic identity is enough to make lifecycle synchronization
+	// and reconciliation unambiguous, including when plan_hash is absent.
+	LedgerTransactionID string     `json:"ledger_transaction_id,omitempty"`
+	PlanHash            string     `json:"plan_hash,omitempty"` // FIN-COM-04: links commission to its resolved plan
+	ProofURL            string     `json:"proof_url,omitempty"`
+	Note                string     `json:"note,omitempty"`
+	CreatedAt           time.Time  `json:"created_at" bson:"created_at"`
+	UpdatedAt           time.Time  `json:"updated_at" bson:"updated_at"`
+	PaidAt              *time.Time `json:"paid_at,omitempty" bson:"paid_at,omitempty"`
+	CancelledAt         *time.Time `json:"cancelled_at,omitempty"`
+	TenantID            string     `json:"tenant_id" bson:"tenant_id"`
 }
 
 // New cria uma commission "bruta" com role/percentage vazios — caller
@@ -128,11 +135,26 @@ func NewWithRole(dealID, brokerID, contractID, role string, percentage, amount f
 
 // AddDeduction acrescenta uma dedução e recalcula NetAmount.
 func (c *Commission) AddDeduction(d Deduction) error {
+	if c.Status != StatusPending {
+		return ErrDeductionFrozen
+	}
 	if err := ValidateDeductionKind(d.Kind); err != nil {
 		return err
 	}
 	if d.Amount < 0 {
 		return errors.New("deduction amount cannot be negative")
+	}
+	d.ID = strings.TrimSpace(d.ID)
+	if d.ID != "" {
+		for _, existing := range c.Deductions {
+			if existing.ID != d.ID {
+				continue
+			}
+			if existing.Kind == d.Kind && existing.Description == d.Description && existing.Amount == d.Amount {
+				return nil
+			}
+			return ErrDeductionConflict
+		}
 	}
 	c.Deductions = append(c.Deductions, d)
 	c.RecomputeNet()
@@ -140,9 +162,28 @@ func (c *Commission) AddDeduction(d Deduction) error {
 	return nil
 }
 
+// DeductionByID resolves a stable deduction identity. IDs make a retried POST
+// a no-op without conflating two intentional deductions that happen to have
+// the same kind and amount.
+func (c *Commission) DeductionByID(id string) (Deduction, bool) {
+	id = strings.TrimSpace(id)
+	if id == "" {
+		return Deduction{}, false
+	}
+	for _, d := range c.Deductions {
+		if d.ID == id {
+			return d, true
+		}
+	}
+	return Deduction{}, false
+}
+
 // RemoveDeduction descarta a dedução em `idx` (0-based) e recalcula
 // NetAmount. Out-of-range vira erro — caller deve validar antes.
 func (c *Commission) RemoveDeduction(idx int) error {
+	if c.Status != StatusPending {
+		return ErrDeductionFrozen
+	}
 	if idx < 0 || idx >= len(c.Deductions) {
 		return errors.New("deduction index out of range")
 	}
@@ -150,6 +191,29 @@ func (c *Commission) RemoveDeduction(idx int) error {
 	c.RecomputeNet()
 	c.UpdatedAt = time.Now()
 	return nil
+}
+
+// RemoveDeductionByID removes one deduction by its stable identity. A retry
+// after a successful removal is intentionally a no-op, so it can never remove
+// the line that shifted into a former array position.
+func (c *Commission) RemoveDeductionByID(id string) (bool, error) {
+	id = strings.TrimSpace(id)
+	if id == "" {
+		return false, ErrDeductionIDRequired
+	}
+	if c.Status != StatusPending {
+		return false, ErrDeductionFrozen
+	}
+	for idx, deduction := range c.Deductions {
+		if deduction.ID != id {
+			continue
+		}
+		c.Deductions = append(c.Deductions[:idx], c.Deductions[idx+1:]...)
+		c.RecomputeNet()
+		c.UpdatedAt = time.Now()
+		return true, nil
+	}
+	return false, nil
 }
 
 // SumDeductions devolve o total abatido. Útil para o royalty base

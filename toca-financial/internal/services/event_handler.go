@@ -2,15 +2,16 @@ package services
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"strings"
 	"time"
 
+	pkgctx "github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/events/contracts"
-	"github.com/oginoino/toca/toca-financial/internal/domain/commission"
 	repository "github.com/oginoino/toca/toca-financial/internal/repositories"
 )
 
@@ -24,6 +25,15 @@ func getString(m map[string]interface{}, key string) string {
 		}
 	}
 	return ""
+}
+
+// newJournalServiceForHandler monta o ledger de dupla entrada quando há banco
+// disponível. Testes que passam pgDB=nil degradam ao comportamento legado.
+func newJournalServiceForHandler(pgDB *database.PostgresDB) *JournalService {
+	if pgDB == nil {
+		return nil
+	}
+	return NewJournalService(repository.NewJournalPostgresRepository(pgDB)).WithDB(pgDB)
 }
 
 // NewContractSignedEventHandler wires the contract.signed pipeline as a
@@ -41,8 +51,8 @@ func getString(m map[string]interface{}, key string) string {
 // active partnership, splits the commission per the partnership
 // CommissionModel and records a franchise royalty.
 //
-// `saleBillingPlanService` is optional — when nil the SALE branch falls
-// back to the legacy single "Parcela Inicial / Sinal" charge.
+// `saleBillingPlanService` is optional — when nil the SALE branch does not
+// fabricate a payment plan that was never approved by the operator.
 //
 // `commissionRulesService` is optional — when nil the commission share
 // resolution falls back to commission.DefaultPercentages.
@@ -50,9 +60,14 @@ func NewContractSignedEventHandler(pgDB *database.PostgresDB, chargeService *Cha
 	chain := NewChainedContractHandler(
 		NewChargeIssuanceHandler(chargeService, rentalConfigService, rentalService, saleBillingPlanService).WithTenantSettings(tenantSettings),
 		NewOwnerTransferHandler(transferService, tenantSettings),
-		NewBrokerCommissionHandler(txService, commissionService, commissionRulesService),
+		NewBrokerCommissionHandler(txService, commissionService, commissionRulesService).
+			WithTenantSettings(tenantSettings).
+			WithJournalService(newJournalServiceForHandler(pgDB)),
 		NewCrossCompanyHandler(crossRepo, txService, commissionService, partnerRoyaltyService),
 	).WithDB(pgDB)
+	if payoutOrchestration != nil {
+		chain.WithPayoutProvisioning(NewPayoutProvisioningStep(payoutOrchestration))
+	}
 
 	return func(ctx context.Context, event events.Event) error {
 		in, err := parseContractSignedEvent(event)
@@ -61,24 +76,10 @@ func NewContractSignedEventHandler(pgDB *database.PostgresDB, chargeService *Cha
 		}
 
 		p := in.Payload
-
-		// Aplica defaults do tenant quando commission_pct é 0 ou não foi
-		// definido no evento. O tenantSettings.Get sempre retorna um
-		// Settings populado (com DefaultCommissionPctRent/Sale) mesmo
-		// quando o tenant nunca customizou.
-		if p.CommissionPct == 0 && tenantSettings != nil {
-			if settings, err := tenantSettings.Get(ctx, p.TenantID); err == nil {
-				if isRentalDealType(p.Type) {
-					p.CommissionPct = settings.DefaultCommissionPctRent
-				} else {
-					p.CommissionPct = settings.DefaultCommissionPctSale
-				}
-				log.Printf("[INFO] commission_pct auto-filled from tenant defaults for deal %s: %.1f%%",
-					p.DealID, p.CommissionPct)
-			}
-		}
-
-		// Business Rules Validations - Return Early
+		// Reject malformed business payloads before resolving tenant-scoped
+		// defaults or opening the privileged cross-tenant transaction. Besides
+		// avoiding needless database work, this preserves deterministic validation
+		// errors for producers that submit more than one invalid field.
 		if p.Value <= 0 {
 			return fmt.Errorf("invalid contract value: must be greater than 0")
 		}
@@ -91,22 +92,59 @@ func NewContractSignedEventHandler(pgDB *database.PostgresDB, chargeService *Cha
 		if p.DealID == "" || p.ContractID == "" {
 			return fmt.Errorf("invalid contract payload: deal_id and contract_id are required")
 		}
-
-		log.Printf("[AUDIT] Generating financials for contract %s (type: %s, value: %.2f, commission: %.1f%%, tenant_id: %s)\n",
-			p.ContractID, p.Type, p.Value, p.CommissionPct, p.TenantID)
-
-		if err := chain.Handle(ctx, in); err != nil {
-			return err
+		if p.TenantID == "" {
+			return fmt.Errorf("invalid contract payload: tenant_id is required")
 		}
-		// Provisiona o payout_order de comissão na assinatura (modelo
-		// manual). Best-effort: a falha não aborta o contract.signed —
-		// comissão/repasse já foram provisionados pela chain.
-		if payoutOrchestration != nil {
-			if err := payoutOrchestration.OnContractSigned(ctx, in); err != nil {
-				log.Printf("[WARN] payout provisioning failed for contract %s: %v", p.ContractID, err)
+		// Service-role execution is deliberately limited to authenticated
+		// internal deliveries whose AMQP tenant header exactly matches the
+		// immutable payload tenant. This prevents a forged/misrouted event from
+		// using the BYPASSRLS transaction to write another company's graph.
+		if pgDB != nil {
+			eventTenantID, tenantErr := pkgctx.GetTenantID(ctx)
+			if tenantErr != nil {
+				return fmt.Errorf("contract.signed requires tenant context: %w", tenantErr)
+			}
+			if eventTenantID != p.TenantID {
+				return fmt.Errorf("contract.signed tenant mismatch: header=%s payload=%s", eventTenantID, p.TenantID)
 			}
 		}
-		return nil
+
+		execute := func(execCtx context.Context) error {
+			// Resolve o percentual-base uma vez com a mesma regra pura usada pelo
+			// preview. O plano por beneficiário será preenchido pelo broker step
+			// depois do eventual ajuste cross-company e compartilhado com o payout.
+			if p.CommissionPct == 0 && tenantSettings != nil {
+				settings, settingsErr := tenantSettings.Get(execCtx, p.TenantID)
+				if settingsErr != nil {
+					return fmt.Errorf("load tenant financial settings: %w", settingsErr)
+				}
+				p.CommissionPct = ResolveCommissionPercentage(p.Type, p.CommissionPct, settings)
+				log.Printf("[INFO] commission_pct auto-filled from tenant defaults for deal %s: %.1f%%",
+					p.DealID, p.CommissionPct)
+			}
+			in.CommissionPlan = &ResolvedCommissionPlan{}
+
+			log.Printf("[AUDIT] Generating financials for contract %s (type: %s, value: %.2f, commission: %.1f%%, tenant_id: %s)\n",
+				p.ContractID, p.Type, p.Value, p.CommissionPct, p.TenantID)
+
+			if err := chain.Handle(execCtx, in); err != nil {
+				return err
+			}
+			// Audit: plan hash is now deterministic and shared between preview and
+			// contract.signed. Recording it here lets reconciliation tooling compare
+			// preview-vs-execution hashes per contract.
+			if in.CommissionPlan != nil && in.CommissionPlan.PlanHash != "" {
+				log.Printf("[INFO] commission plan resolved for contract %s: plan_hash=%s total_amount=%.2f shares=%d retained_pct=%.1f%%",
+				p.ContractID, in.CommissionPlan.PlanHash, float64(in.CommissionPlan.TotalAmountCents)/100.0,
+				len(in.CommissionPlan.Shares), in.CommissionPlan.RetainedPercentage)
+			}
+			return nil
+		}
+
+		if pgDB != nil {
+			return pgDB.RunInServiceContext(ctx, execute)
+		}
+		return execute(ctx)
 	}
 }
 
@@ -268,84 +306,6 @@ func royaltyBaseAmount(base string, dealValue, commissionAmount, totalDeductions
 	}
 }
 
-// brokerCommissionShare carries the resolved (Percentage, Amount) tuple
-// per broker so the Transaction-ledger loop and the Commission-entity
-// loop agree on the numbers.
-type brokerCommissionShare struct {
-	BrokerID   string
-	Role       string
-	Percentage float64
-	Amount     float64
-}
-
-// resolveBrokerCommissionShares maps the event payload's
-// BrokerParticipations into a slice of fully-resolved shares. When the
-// payload omits or zeroes the percentage for a role, `rules` (per-tenant
-// overrides) is consulted before the fallback to
-// commission.DefaultPercentages — commission.PercentageFor encapsulates
-// the override → default → 0 chain.
-//
-// Sum validation (issue #420): the resolved percentages must total
-// 100% (±0.02 tolerance for floating-point rounding). If they don't,
-// a log warning is emitted and audit is recorded so operators can
-// identify the affected commission distribution from the admin dashboard.
-// The function still returns the resolved shares — callers (ledger
-// writes, Commission entities) can still commit them, but the audit
-// record surfaces the discrepancy for ops to correct manually.
-func resolveBrokerCommissionShares(bps []contracts.BrokerParticipation, totalCommission float64, rules []commission.Rule) []brokerCommissionShare {
-	out := make([]brokerCommissionShare, 0, len(bps))
-	var sumPct float64
-	for _, bp := range bps {
-		pct := bp.Percentage
-		if pct == 0 {
-			pct = commission.PercentageFor(rules, commission.Role(strings.ToLower(strings.TrimSpace(bp.Role))))
-		}
-		sumPct += pct
-		out = append(out, brokerCommissionShare{
-			BrokerID:   bp.BrokerID,
-			Role:       bp.Role,
-			Percentage: pct,
-			Amount:     totalCommission * (pct / 100),
-		})
-	}
-
-	if len(out) > 0 && (sumPct < 100-0.02 || sumPct > 100+0.02) {
-		log.Printf("[WARN] broker commission shares do not sum to 100%%: got %.2f%% across %d participations. Unallocated commission: %.2f",
-			sumPct, len(out), totalCommission*(1-sumPct/100))
-	}
-
-	return out
-}
-
-// BrokerCommissionShare é a versão exportada de brokerCommissionShare
-// — consumida pelo FinancialPreviewService para projetar comissões
-// sem duplicar a resolução de percentage chain (override → default).
-type BrokerCommissionShare struct {
-	BrokerID   string
-	Role       string
-	Percentage float64
-	Amount     float64
-}
-
-// ResolveBrokerCommissionShares é a versão exportada de
-// resolveBrokerCommissionShares — delega para a função privada e
-// converte o resultado para o tipo público. Mesmo resultado, mesmas
-// regras de override/default; sem efeito colateral. Vide
-// FinancialPreviewService.appendCommissionPreview.
-func ResolveBrokerCommissionShares(bps []contracts.BrokerParticipation, totalCommission float64, rules []commission.Rule) []BrokerCommissionShare {
-	shares := resolveBrokerCommissionShares(bps, totalCommission, rules)
-	out := make([]BrokerCommissionShare, len(shares))
-	for i, s := range shares {
-		out[i] = BrokerCommissionShare{
-			BrokerID:   s.BrokerID,
-			Role:       s.Role,
-			Percentage: s.Percentage,
-			Amount:     s.Amount,
-		}
-	}
-	return out
-}
-
 // isSaleDealType accepts both English ("SALE") and Portuguese ("venda")
 // variants emitted by upstream services.
 func isSaleDealType(t string) bool {
@@ -427,35 +387,86 @@ func NewDealEventHandler(commService *CommissionService) events.EventHandler {
 	}
 }
 
-// NewInvoicePaidEventHandler reacts to a charge.paid / invoice.paid event.
-// Commission settlement is intentionally NOT tied to a customer charge:
-// commissions are obligations created at contract.signed and are settled
-// only through their own payout/commission workflow.
-func NewInvoicePaidEventHandler(commService *CommissionService, payoutOrchestration *PayoutOrchestrationService) events.EventHandler {
+// NewChargePaidEventHandler reacts only to full settlement of the canonical
+// Charge. Invoice payments, including partial allocations, have their own
+// invoice.paid contract and must never release charge-level payout work.
+func NewChargePaidEventHandler(payoutOrchestration *PayoutOrchestrationService) events.EventHandler {
 	return func(ctx context.Context, event events.Event) error {
-		payloadMap, ok := event.Payload().(map[string]interface{})
-		if !ok {
-			return fmt.Errorf("invalid payload type: %T", event.Payload())
+		var tenantID, chargeID string
+		switch payload := event.Payload().(type) {
+		case contracts.ChargePaidEventPayload:
+			tenantID, chargeID = payload.TenantID, payload.ChargeID
+		case *contracts.ChargePaidEventPayload:
+			if payload == nil {
+				return errors.New("invalid nil charge.paid payload")
+			}
+			tenantID, chargeID = payload.TenantID, payload.ChargeID
+		case map[string]interface{}:
+			tenantID = getString(payload, "tenant_id")
+			chargeID = getString(payload, "charge_id")
+		default:
+			return fmt.Errorf("invalid charge.paid payload type: %T", event.Payload())
 		}
-
-		tenantID := getString(payloadMap, "tenant_id")
-		referenceID := getString(payloadMap, "reference_id")
-		chargeID := getString(payloadMap, "charge_id")
-		if chargeID == "" {
-			chargeID = getString(payloadMap, "invoice_id")
+		if tenantID == "" || chargeID == "" {
+			return errors.New("invalid charge.paid payload: tenant_id and charge_id are required")
 		}
-		if tenantID == "" {
+		if payoutOrchestration == nil {
 			return nil
 		}
-
-		_ = commService
-		_ = referenceID
-
-		if payoutOrchestration != nil && chargeID != "" {
-			if err := payoutOrchestration.OnChargePaid(ctx, tenantID, chargeID); err != nil {
-				log.Printf("[WARN] payout orchestration failed for charge %s: %v", chargeID, err)
-			}
+		if err := payoutOrchestration.OnChargePaid(ctx, tenantID, chargeID); err != nil {
+			return fmt.Errorf("orchestrate charge.paid for charge %s: %w", chargeID, err)
 		}
 		return nil
 	}
+}
+
+// NewLegacyInvoicePaidEventHandler is a rolling-deployment compatibility
+// adapter for schema_version=0 messages historically emitted by ChargeService.
+// Modern schema_version=2 invoice events are deliberately ignored here; their
+// corresponding full-settlement signal, when any, arrives as charge.paid.
+func NewLegacyInvoicePaidEventHandler(payoutOrchestration *PayoutOrchestrationService) events.EventHandler {
+	return func(ctx context.Context, event events.Event) error {
+		var tenantID, invoiceID, chargeID string
+		schemaVersion := 0
+		switch payload := event.Payload().(type) {
+		case contracts.InvoicePaidEventPayload:
+			tenantID, invoiceID, chargeID, schemaVersion = payload.TenantID, payload.InvoiceID, payload.ChargeID, payload.SchemaVersion
+		case *contracts.InvoicePaidEventPayload:
+			if payload == nil {
+				return errors.New("invalid nil invoice.paid payload")
+			}
+			tenantID, invoiceID, chargeID, schemaVersion = payload.TenantID, payload.InvoiceID, payload.ChargeID, payload.SchemaVersion
+		case map[string]interface{}:
+			tenantID = getString(payload, "tenant_id")
+			invoiceID = getString(payload, "invoice_id")
+			chargeID = getString(payload, "charge_id")
+			if rawVersion, ok := payload["schema_version"].(float64); ok {
+				schemaVersion = int(rawVersion)
+			}
+		default:
+			return fmt.Errorf("invalid invoice.paid payload type: %T", event.Payload())
+		}
+		if schemaVersion >= 2 {
+			return nil
+		}
+		if chargeID == "" {
+			chargeID = invoiceID
+		}
+		if tenantID == "" || chargeID == "" {
+			return errors.New("invalid legacy invoice.paid payload: tenant_id and charge identity are required")
+		}
+		if payoutOrchestration == nil {
+			return nil
+		}
+		if err := payoutOrchestration.OnChargePaid(ctx, tenantID, chargeID); err != nil {
+			return fmt.Errorf("orchestrate legacy invoice.paid for charge %s: %w", chargeID, err)
+		}
+		return nil
+	}
+}
+
+// NewInvoicePaidEventHandler is kept as a source-compatible alias for older
+// wiring. New code should name the legacy intent explicitly above.
+func NewInvoicePaidEventHandler(_ *CommissionService, payoutOrchestration *PayoutOrchestrationService) events.EventHandler {
+	return NewLegacyInvoicePaidEventHandler(payoutOrchestration)
 }

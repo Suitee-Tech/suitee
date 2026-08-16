@@ -4,9 +4,12 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
+	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/events/contracts"
 	"github.com/oginoino/toca/toca-financial/internal/domain/commission"
+	"github.com/oginoino/toca/toca-financial/internal/domain/transaction"
 	service "github.com/oginoino/toca/toca-financial/internal/services"
 	"github.com/stretchr/testify/assert"
 )
@@ -45,8 +48,12 @@ func TestBrokerCommissionHandler_SALE_writesLedgerAndCommissionEntities(t *testi
 	assert.Len(t, txRepo.created, 2)
 	assert.Equal(t, "Comissão - captador (50.0%)", txRepo.created[0].Description)
 	assert.Equal(t, 100.0, txRepo.created[0].Value)
+	assert.Equal(t, "broker-1", txRepo.created[0].BrokerID)
+	assert.Equal(t, "captador", txRepo.created[0].Role)
 	assert.Equal(t, "Comissão - fechamento (50.0%)", txRepo.created[1].Description)
 	assert.Equal(t, 100.0, txRepo.created[1].Value)
+	assert.Equal(t, "broker-2", txRepo.created[1].BrokerID)
+	assert.Equal(t, "fechamento", txRepo.created[1].Role)
 
 	assert.Len(t, commRepo.created, 2)
 	assert.Equal(t, "broker-1", commRepo.created[0].BrokerID)
@@ -83,24 +90,52 @@ func TestBrokerCommissionHandler_RENT_persistsCommissionEntities(t *testing.T) {
 
 func TestBrokerCommissionHandler_NoParticipations_FallbackTotal(t *testing.T) {
 	txRepo := &mockTxRepo{}
+	commRepo := &mockCommissionRepo{}
 	txService := service.NewTransactionService(txRepo)
+	commService := service.NewCommissionService(commRepo)
 
 	in := newSALEBrokerInput()
 	in.Payload.BrokerParticipations = nil
+	rulesService := service.NewCommissionRulesService(&staticCommissionRulesRepo{rules: []commission.Rule{
+		{TenantID: "tenant-1", Role: commission.RoleCaptador, DefaultPercentage: 30},
+		{TenantID: "tenant-1", Role: commission.RoleFechamento, DefaultPercentage: 70},
+	}})
 
-	h := service.NewBrokerCommissionHandler(txService, nil, nil)
+	h := service.NewBrokerCommissionHandler(txService, commService, rulesService)
+	err := h.Handle(context.Background(), in)
+
+	// FIN-COM-09: sem broker_participations não gera transação sintética.
+	// O contrato foi assinado sem alocação de corretores — estado válido
+	// que será resolvido posteriormente (audit + deferred commission).
+	assert.NoError(t, err)
+	assert.Empty(t, txRepo.created, "FIN-COM-09: no synthetic ledger when no participants")
+	assert.Empty(t, commRepo.created, "FIN-COM-09: no synthetic commission entities")
+	assert.Empty(t, in.Payload.BrokerParticipations, "write-side must not mutate the deal snapshot")
+}
+
+func TestBrokerCommissionHandler_NoParticipations_DoesNotDoubleLegacySyntheticLedger(t *testing.T) {
+	const eventID = "event-before-fin-com-09"
+	in := newSALEBrokerInput()
+	in.EventID = eventID
+	in.Payload.BrokerParticipations = nil
+
+	legacy := transaction.New(in.Payload.ContractID, transaction.TypeComissao, "Comissão - captador (30.0%)", 60, time.Now(), in.Payload.TenantID)
+	legacy.SourceEventID = events.DeriveNotificationID(
+		eventID, "commission_tx", in.Payload.ContractID, "default:captador", "captador",
+	)
+	txRepo := &mockTxRepo{created: []*transaction.Transaction{legacy}}
+	h := service.NewBrokerCommissionHandler(service.NewTransactionService(txRepo), nil, nil)
+
 	err := h.Handle(context.Background(), in)
 
 	assert.NoError(t, err)
-	assert.Len(t, txRepo.created, 1)
-	assert.Equal(t, "Comissão Total (10.0%)", txRepo.created[0].Description)
-	assert.Equal(t, 200.0, txRepo.created[0].Value)
+	assert.Len(t, txRepo.created, 1, "redrive must not add a consolidated row over legacy synthetic rows")
 }
 
-// Commission entity persistence failure for SALE bubbles as a typed
-// BestEffortError so observability captures it, but the Transaction
-// ledger row remains intact.
-func TestBrokerCommissionHandler_SALE_CommissionEntityError_IsBestEffort(t *testing.T) {
+// Commission entity persistence failure for SALE is fail-fast: the handler
+// returns the error so the surrounding contract.signed transaction rolls back
+// the ledger rows and the event is redelivered atomically.
+func TestBrokerCommissionHandler_SALE_CommissionEntityError_IsFailFast(t *testing.T) {
 	txRepo := &mockTxRepo{}
 	commRepo := &mockCommissionRepo{err: errors.New("repo down")}
 	txService := service.NewTransactionService(txRepo)
@@ -109,12 +144,9 @@ func TestBrokerCommissionHandler_SALE_CommissionEntityError_IsBestEffort(t *test
 	h := service.NewBrokerCommissionHandler(txService, commService, nil)
 	err := h.Handle(context.Background(), newSALEBrokerInput())
 
-	be, ok := service.AsBestEffort(err)
-	assert.True(t, ok, "Commission entity failure must return BestEffortError")
-	if ok {
-		assert.Equal(t, "commission_entity", be.Phase)
-	}
-	assert.Len(t, txRepo.created, 2, "Transaction ledger rows survive the Commission failure")
+	assert.ErrorContains(t, err, "failed to persist commission entities")
+	assert.ErrorContains(t, err, "repo down")
+	assert.Len(t, txRepo.created, 2, "ledger rows are written before the entity failure, so the transaction must roll them back")
 }
 
 func TestBrokerCommissionHandler_FailsWhenServiceMissing(t *testing.T) {

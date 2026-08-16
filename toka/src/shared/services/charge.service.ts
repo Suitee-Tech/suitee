@@ -1,5 +1,12 @@
 import api from "./api";
 
+const newIdempotencyKey = () => {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return crypto.randomUUID();
+  }
+  return `charge-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+};
+
 export interface ChargeLineItem {
   description: string;
   amount_cents: number;
@@ -122,7 +129,9 @@ class ChargeService {
     if (hasEvidence) {
       return this.reconcileManual(id, data);
     }
-    const response = await api.post<{ data: Charge }>(`${this.baseUrl}/${id}/pay`, data);
+    const response = await api.post<{ data: Charge }>(`${this.baseUrl}/${id}/pay`, data, {
+      headers: { "Idempotency-Key": newIdempotencyKey() },
+    });
     return response.data;
   }
 
@@ -134,7 +143,9 @@ class ChargeService {
       proof_url: data.proof_url || undefined,
       note: data.note || undefined,
     };
-    const response = await api.post<{ data: Charge }>(`${this.baseUrl}/${id}/reconcile-manual`, body);
+    const response = await api.post<{ data: Charge }>(`${this.baseUrl}/${id}/reconcile-manual`, body, {
+      headers: { "Idempotency-Key": newIdempotencyKey() },
+    });
     return response.data;
   }
 

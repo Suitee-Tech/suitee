@@ -6,6 +6,35 @@ import (
 	"github.com/google/uuid"
 )
 
+// ChargePaidEventPayload represents the full settlement of the canonical
+// receivable. It deliberately has no invoice_id: a Charge may be settled by
+// several invoices, a manual reconciliation, or a future PSP webhook.
+type ChargePaidEventPayload struct {
+	ChargeID   string  `json:"charge_id"`
+	TenantID   string  `json:"tenant_id"`
+	ContractID string  `json:"contract_id"`
+	DealID     string  `json:"deal_id,omitempty"`
+	Type       string  `json:"type"`
+	Amount     float64 `json:"amount"`
+	Currency   string  `json:"currency"`
+	PaidAt     string  `json:"paid_at"`
+}
+
+type ChargePaidEvent struct {
+	EventIDVal string                 `json:"event_id"`
+	Data       ChargePaidEventPayload `json:"payload"`
+}
+
+func (e ChargePaidEvent) EventID() string {
+	if e.EventIDVal == "" {
+		return uuid.New().String()
+	}
+	return e.EventIDVal
+}
+
+func (e ChargePaidEvent) Name() string         { return "charge.paid" }
+func (e ChargePaidEvent) Payload() interface{} { return e.Data }
+
 // ChargeOverdueEventPayload — fires the moment a Charge transitions from
 // PENDING to OVERDUE (the delinquency engine in toca-financial runs this
 // daily). Auditing subscribers in toca-deal and toca-comm use this to

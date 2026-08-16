@@ -5,7 +5,17 @@ export interface Transaction {
   description: string;
   value: number;
   date: string;
-  status: "Pendente" | "Pago" | "Em Atraso";
+  status:
+    | "PENDING"
+    | "PAID"
+    | "OVERDUE"
+    | "REVERSED"
+    | "CANCELLED"
+    | "Pendente"
+    | "Pago"
+    | "Em Atraso"
+    | "Estornado"
+    | "Cancelado";
   dueDate?: string;
   paymentDate?: string | null;
   paymentMethod?: string | null;
@@ -19,5 +29,8 @@ export interface Transaction {
    *  Prefixo "contract.signed:" = gerado pelo pipeline de eventos
    *  UUID aleatório = gerado manualmente via Finance.tsx */
   sourceEventID?: string;
+  /** ID comum às linhas criadas por uma mesma operação manual. */
+  operationID?: string;
+  /** ID persistido e estável desta linha dentro da operação. */
+  postingID?: string;
 }
-
