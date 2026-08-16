@@ -12,4 +12,5 @@ var (
 	ErrLinkedPayoutSyncUnsupported  = errors.New("commission repository cannot synchronize linked payout")
 	ErrLinkedPayoutNotAdjustable    = errors.New("linked payout is not pending and cannot be adjusted")
 	ErrLinkedPayoutAmountNotPayable = errors.New("linked payout net amount must be greater than zero")
+	ErrDeductionFrozen              = errors.New("commission is no longer pending and its deductions cannot be adjusted")
 )

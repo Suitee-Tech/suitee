@@ -135,6 +135,9 @@ func NewWithRole(dealID, brokerID, contractID, role string, percentage, amount f
 
 // AddDeduction acrescenta uma dedução e recalcula NetAmount.
 func (c *Commission) AddDeduction(d Deduction) error {
+	if c.Status != StatusPending {
+		return ErrDeductionFrozen
+	}
 	if err := ValidateDeductionKind(d.Kind); err != nil {
 		return err
 	}
@@ -178,6 +181,9 @@ func (c *Commission) DeductionByID(id string) (Deduction, bool) {
 // RemoveDeduction descarta a dedução em `idx` (0-based) e recalcula
 // NetAmount. Out-of-range vira erro — caller deve validar antes.
 func (c *Commission) RemoveDeduction(idx int) error {
+	if c.Status != StatusPending {
+		return ErrDeductionFrozen
+	}
 	if idx < 0 || idx >= len(c.Deductions) {
 		return errors.New("deduction index out of range")
 	}
@@ -194,6 +200,9 @@ func (c *Commission) RemoveDeductionByID(id string) (bool, error) {
 	id = strings.TrimSpace(id)
 	if id == "" {
 		return false, ErrDeductionIDRequired
+	}
+	if c.Status != StatusPending {
+		return false, ErrDeductionFrozen
 	}
 	for idx, deduction := range c.Deductions {
 		if deduction.ID != id {

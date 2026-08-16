@@ -209,8 +209,6 @@ func TestCrossCompanyHandler_OwnerLookupError_IsFailFast(t *testing.T) {
 	err := h.Handle(context.Background(), newCrossCompanySaleInput())
 
 	require.ErrorIs(t, err, lookupErr)
-	_, bestEffort := service.AsBestEffort(err)
-	assert.False(t, bestEffort)
 }
 
 // Partnership lookup errors are also fail-fast: a missing answer must not be
@@ -223,8 +221,6 @@ func TestCrossCompanyHandler_PartnershipLookupError_IsFailFast(t *testing.T) {
 	err := h.Handle(context.Background(), newCrossCompanySaleInput())
 
 	require.ErrorIs(t, err, lookupErr)
-	_, bestEffort := service.AsBestEffort(err)
-	assert.False(t, bestEffort)
 }
 
 func TestCrossCompanyHandler_RoyaltyFailureLeavesNoOwnerOrSettlementProvisioning(t *testing.T) {
@@ -255,8 +251,6 @@ func TestCrossCompanyHandler_RoyaltyFailureLeavesNoOwnerOrSettlementProvisioning
 	err := h.Handle(context.Background(), in)
 
 	require.ErrorIs(t, err, royaltyErr)
-	_, bestEffort := service.AsBestEffort(err)
-	assert.False(t, bestEffort, "the chain must abort instead of continuing to brokers")
 	assert.Equal(t, 1, royaltyRepo.createCalls)
 	assert.Empty(t, txRepo.created, "owner share must not run after a royalty failure")
 	assert.InDelta(t, 10.0, in.Payload.CommissionPct, 0.001, "broker base must remain untouched on failure")

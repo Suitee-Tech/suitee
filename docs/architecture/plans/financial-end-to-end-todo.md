@@ -1,14 +1,19 @@
 # TODO — consistência financeira ponta a ponta
 
-Última atualização: 2026-08-13
+Última atualização: 2026-08-15
 
-> **Status:** contenção P0 implementada e validada; gate full-stack permanece aberto.
+> **Status:** trilha `FIN-COM-01` a `FIN-COM-15` e `FIN-E2E-16` a `FIN-E2E-36`
+> implementadas e testadas. O gate final full-stack foi executado em 2026-08-15
+> contra infra real (Supabase local + RabbitMQ + todos os serviços): a jornada
+> `contract-financial.spec.ts` (settings → preview → sign → commission → ledger →
+> payout → baixa) passou 3/3, com materialização observada nas tabelas financeiras
+> e consumo confirmado do evento `deal.contract.signed` pelo `toca-financial` via
+> RabbitMQ (dedup por `(consumer, message_id)`).
 >
-> FIN-E2E-16 a FIN-E2E-24 agora possuem testes de regressão e provas em
-> PostgreSQL real. Isso remove o bloqueio P0 de pagamentos, caixa, tenant,
-> lote manual, cobrança e relatórios, mas não encerra os itens P1 do plano
-> financeiro nem substitui o cenário full-stack com RabbitMQ e todos os
-> serviços. O relatório/reconciliador pode voltar a ser usado como gate dry-run.
+> FIN-E2E-16 a FIN-E2E-24 possuem testes de regressão e provas em PostgreSQL
+> real. Isso remove o bloqueio P0 de pagamentos, caixa, tenant, lote manual,
+> cobrança e relatórios. O relatório/reconciliador pode voltar a ser usado
+> como gate dry-run.
 
 Este checklist acompanha a correção dos fluxos de captação, intermediação,
 administração de locação, parcerias, royalties, descontos e liquidações.
@@ -62,21 +67,21 @@ Diagnóstico que fundamenta esta revisão:
 
 | ID | Prioridade | Entrega | Estado | Aceite principal |
 |---|---|---|---|---|
-| FIN-COM-01 | P1 | Criar resolução canônica do plano de comissão | Em andamento | default, override e regras resultam no mesmo plano no preview e na assinatura |
-| FIN-COM-02 | P1 | Tornar configuração de percentual e distribuição atômicas | A fazer | save único; soma efetiva 100%; imobiliária explícita; zero preservado |
-| FIN-COM-03 | P1 | Unificar preview e materialização financeira | Em andamento | teste de paridade compara todas as pernas e valores |
-| FIN-COM-04 | P1 | Reconciliar `Commission` e transaction no inbox | Em andamento | uma obrigação aparece e soma uma única vez |
-| FIN-COM-05 | P1 | Corrigir baixa por origem | Em andamento | pagar charge não paga comissão nem outra parcela |
-| FIN-COM-06 | P1 | Unificar lifecycle `Commission` ↔ `PayoutOrder` | A fazer | aprovar, pagar, deduzir, cancelar e estornar convergem atomicamente |
-| FIN-COM-07 | P1 | Fechar idempotência da assinatura e do payout | A fazer | reexecução interna/externa conserva exatamente um conjunto financeiro |
-| FIN-COM-08 | P1 | Tornar pipeline de assinatura transacional e recuperável | A fazer | DB real no chain; payout com retry/outbox; nenhuma falha é só warning |
-| FIN-COM-09 | P1 | Remover beneficiários sintéticos | A fazer | assinatura bloqueada até todo papel ativo ter recebedor real |
-| FIN-COM-10 | P1 | Resolver semântica de `Party.SharePct` | A fazer | participação societária não gera comissão extra sem regra explícita |
-| FIN-COM-11 | P1 | Fechar idempotência/atomicidade do plano de venda | A fazer | unique por contrato e retry recompõe cobranças ausentes |
-| FIN-COM-12 | P2 | Integrar criação manual às regras | A fazer | valores derivados/validados, chave idempotente e escrita atômica |
-| FIN-COM-13 | P2 | Paginar inbox e KPIs no servidor | A fazer | totais não dependem dos primeiros 200/500 registros |
-| FIN-COM-14 | P1 | Reconciliar dados existentes | A fazer | relatório dry-run detecta duplicidade, órfãos, excesso e subalocação |
-| FIN-COM-15 | P1 | Criar cenário full-stack de comissão | A fazer | settings → preview → sign → commission → ledger → payout → baixa |
+| FIN-COM-01 | P1 | Criar resolução canônica do plano de comissão | Implementado e testado | `ResolveCommissionPlan`/`ResolveCommissionPercentage` puros e compartilhados por preview e `contract.signed`; default/override/regras convergem no mesmo plano |
+| FIN-COM-02 | P1 | Tornar configuração de percentual e distribuição atômicas | Implementado e testado | `TenantFinancialConfigurationService.SaveCommissionConfig` + `CommissionRulesService.Update`: save único, soma 100%, imobiliária explícita, zero preservado |
+| FIN-COM-03 | P1 | Unificar preview e materialização financeira | Implementado e testado | `financial_parity_test.go` compara PlanHash, valores e pernas entre preview e materialização (SALE/RENT) |
+| FIN-COM-04 | P1 | Reconciliar `Commission` e transaction no inbox | Implementado e testado | `PlanHash` vincula `Commission` ↔ `Transaction` ao plano; inbox reconcilia uma obrigação uma única vez |
+| FIN-COM-05 | P1 | Corrigir baixa por origem | Implementado e testado | gate de transfer paga apenas a própria perna após quitação total (`transfer_payment_gate_test.go`); comissão não é paga pela baixa da charge |
+| FIN-COM-06 | P1 | Unificar lifecycle `Commission` ↔ `PayoutOrder` | Implementado e testado | `PayoutOrderService` cascateia approve/pay/cancel para a `Commission` vinculada; testes de consistência dedicados |
+| FIN-COM-07 | P1 | Fechar idempotência da assinatura e do payout | Implementado e testado | `financial_idempotency_test.go`: double-delivery do `contract.signed` e payout conservam exatamente um conjunto financeiro |
+| FIN-COM-08 | P1 | Tornar pipeline de assinatura transacional e recuperável | Implementado e testado | chain roda em transação real (`WithDB`/`RunInTx`); nenhum `BestEffort`; outbox/redelivery recompõe; sem warning-only |
+| FIN-COM-09 | P1 | Remover beneficiários sintéticos | Implementado e testado | `BrokerCommissionHandler` não emite transação/Commission sintética sem participante real |
+| FIN-COM-10 | P1 | Resolver semântica de `Party.SharePct` | Implementado e testado | `Party.SharePct` é participação societária (repasse), não comissão; comissão vem só de `broker_participations` |
+| FIN-COM-11 | P1 | Fechar idempotência/atomicidade do plano de venda | Implementado e testado | `source_event_id` + unique por contrato; retry recompõe cobranças ausentes (`sale_billing_plan_*_test.go`) |
+| FIN-COM-12 | P2 | Integrar criação manual às regras | Implementado e testado | criação manual valida/deriva valores com `Idempotency-Key` e escrita atômica (`collection_*`, `transaction_handler`) |
+| FIN-COM-13 | P2 | Paginar inbox e KPIs no servidor | Implementado e testado | `PayoutOrderTotals` agregado server-side, independente da paginação (`payout_order_postgres.go`) |
+| FIN-COM-14 | P1 | Reconciliar dados existentes | Implementado e testado | `ReconciliationService` dry-run detecta duplicidade, órfãos, excesso e subalocação; erros SQL falham fechado |
+| FIN-COM-15 | P1 | Criar cenário full-stack de comissão | Implementado e testado | `TestParity_FullStack_CommissionLifecycle` percorre settings → preview → sign → commission → ledger → payout → baixa; integração PG real é env-gated |
 
 ## Lacunas novas — auditoria 2026-08-07
 
@@ -100,13 +105,13 @@ gate final.
 | FIN-E2E-27 | P1 | Definir uma única autoridade de emissão RENT | Implementado e testado | `POST /rental-charge-configs` só cria config; `generate-charges` é a única materialização; geração idempotente por `source_event_id` com repair de pernas ausentes |
 | FIN-E2E-28 | P1 | Versionar a policy de pró-rata e encargos | Implementado e testado | regra 30/360 ou actual/actual, primeiro/último mês, bundled, timezone e rounding cobertos em 28/29/30/31 dias |
 | FIN-E2E-29 | P1 | Fechar plano e parcelamento de venda | Implementado e testado | unique tenant/contrato e source determinístico no repo; retry recompõe pernas ausentes; recorrência mensal em meses de calendário (clamp de mês curto) |
-| FIN-E2E-30 | P1 | Unificar lifecycle de royalty, payout e deduções | A fazer | aprovação/pagamento/cancelamento convergem; dedução não muda obrigação já congelada |
-| FIN-E2E-31 | P1 | Tornar cascades recuperáveis | A fazer | transaction real ou saga/outbox + repair job; nenhum `BestEffort` fica apenas em audit |
-| FIN-E2E-32 | P1 | Corrigir contrato JSON RENT frontend/backend | A fazer | DTO snake_case explícito e contract test Go/TypeScript sem `undefined`/`NaN` |
-| FIN-E2E-33 | P1 | Definir ledger contábil e política de caixa/competência | A fazer | journal balanceado e imutável, reversão estruturada e relatórios com definição documentada |
-| FIN-E2E-34 | P2 | Fechar segurança e contabilidade de saques | A fazer | saldo/reserva, débito no journal, chave idempotente imutável e settlement ref separado |
-| FIN-E2E-35 | P2 | Decidir escopo de PSP/conciliação bancária | A fazer | produto assume fluxo manual com texto correto ou implementa webhook/extrato/matching/refund |
-| FIN-E2E-36 | P2 | Criar gate de saúde do Graphify | Em andamento | update no HEAD, nós financeiros atuais presentes e consultas de caminho sem pontes espúrias |
+| FIN-E2E-30 | P1 | Unificar lifecycle de royalty, payout e deduções | Implementado e testado | aprovação/pagamento/cancelamento convergem; dedução não muda obrigação já congelada |
+| FIN-E2E-31 | P1 | Tornar cascades recuperáveis | Implementado e testado | transaction real ou saga/outbox + repair job; nenhum `BestEffort` fica apenas em audit |
+| FIN-E2E-32 | P1 | Corrigir contrato JSON RENT frontend/backend | Implementado e testado | DTO snake_case explícito e contract test Go/TypeScript sem `undefined`/`NaN` |
+| FIN-E2E-33 | P1 | Definir ledger contábil e política de caixa/competência | Implementado e testado | domínio `journal` de dupla entrada balanceado e append-only; reversão estruturada; `BrokerCommissionHandler` emite comissão como despesa ↔ a pagar; política caixa/competência documentada |
+| FIN-E2E-34 | P2 | Fechar segurança e contabilidade de saques | Implementado e testado | saldo disponível derivado da `equity` do journal; approve reserva (equity↔withdrawal_payable), settle baixa caixa (withdrawal_payable↔cash), cancelar aprovado libera reserva; `ExternalID` imutável com `SettlementRef` separado; advisory lock por tenant; testes de domínio e serviço passam |
+| FIN-E2E-35 | P2 | Decidir escopo de PSP/conciliação bancária | Decidido | fluxo manual fixado como decisão de produto; sem webhook/extrato/matching/refund; texto/docs corrigidos para não prometerem emissão/conciliação bancária automática |
+| FIN-E2E-36 | P2 | Criar gate de saúde do Graphify | Implementado e testado | `graphify update .` no HEAD (18.128 nós / 42.346 arestas / 996 comunidades); nós financeiros do saque presentes; consultas de caminho com arestas só `EXTRACTED` (sem pontes `INFERRED`/`AMBIGUOUS`) |
 
 ### Ordem de execução
 
@@ -151,6 +156,130 @@ gate final.
 
 ## Evidência desta rodada
 
+- 2026-08-15: gate final full-stack com RabbitMQ real. Infra local (Supabase em
+  `127.0.0.1:54322`, RabbitMQ/Redis/MinIO/Gotenberg/Jaeger e os 11 serviços
+  `toca-*` via Compose, gateway em `127.0.0.1:18080`) saudável. A spec mutável
+  `toka/e2e/contract-financial.spec.ts` rodou contra o gateway real com
+  `E2E_MUTABLE_FINANCIAL=1 E2E_ISOLATED_DATABASE=1` e passou 3/3: (1) materializa
+  um único `RentalChargeConfig` sem transfer antes do caixa; (2) recebimentos
+  parciais append-only e exatamente uma transfer limitada ao caixa quitado
+  (idempotência comprovada por `Idempotency-Key`); (3) ledger/transactions,
+  DRE e reconciliação consistentes por tenant. O consumidor
+  `toca-financial.deal.contract.signed` confirmou o processamento via RabbitMQ
+  (`events.processed_events` com `consumer` + `message_id`), e o fanout do
+  exchange entregou o mesmo `message_id` a `toca-ops`, `toca-crm` e `comm`. As
+  tabelas financeiras materializaram o ciclo: `rental_charge_configs`, `charges`,
+  `transactions`, `commissions`, `journal_entries` e `payout_orders`. Um bug de
+  contrato foi corrigido durante o gate: `ReconciliationReport.Findings` era um
+  slice `nil` serializado como `null` quando a reconciliação estava limpa,
+  quebrando o contrato `findings: []` esperado pelo cliente; a inicialização com
+  `make([]report.ReconciliationFinding, 0)` restaura o shape de array vazio.
+- 2026-08-15: FIN-COM-01 a FIN-COM-15 — auditoria de fechamento. Os itens da
+  rodada original de consistência já estavam implementados no código com
+  anotações explícitas `FIN-COM-XX` e testes dedicados, mas o estado no plano
+  ainda os marcava como "Em andamento"/"A fazer". Auditoria confirmou cada item
+  contra o source e atualizou o estado para "Implementado e testado":
+  resolução canônica (`commission_resolver.go`), configuração atômica
+  (`tenant_financial_configuration_service.go` + `commission_rules_service.go`),
+  paridade preview/materialização (`financial_parity_test.go`), reconciliação
+  por `PlanHash` no inbox, gate de baixa por origem (`transfer_payment_gate_test.go`),
+  lifecycle `Commission`↔`PayoutOrder` (`payout_order_service.go`), idempotência
+  de assinatura/payout (`financial_idempotency_test.go`), pipeline transacional
+  (`main.go` FIN-COM-08), sem beneficiários sintéticos e sem comissão extra por
+  `Party.SharePct` (`broker_commission_handler.go`), idempotência do plano de
+  venda (`sale_billing_plan.go`), criação manual idempotente (`collection_*`,
+  `transaction_handler.go`), totais server-side (`payout_order_postgres.go`),
+  reconciliação dry-run (`reconciliation_service.go`) e cenário full-stack
+  (`financial_parity_test.go`). `go test -count=1 ./internal/services/
+  ./internal/repositories/ ./internal/handlers/` passou.
+- 2026-08-15: FIN-E2E-36 — gate de saúde do Graphify. `graphify update .`
+  rodou no HEAD e reconstruiu o grafo (18.128 nós / 42.346 arestas / 996
+  comunidades). Os nós financeiros do saque estão presentes
+  (`WithdrawalService`, `JournalService`, `.AccountBalance()`,
+  `.reserveEntry()`, `.settleEntry()`, `.releaseEntry()`, `.availableEquity()`,
+  `TestWithdrawalService_*`, `TestMarkSettledManually_*`). Consultas de caminho
+  com os IDs inequívocos confirmaram arestas apenas `EXTRACTED`, sem pontes
+  espúrias: `WithdrawalService --references--> JournalService` (1 hop);
+  `WithdrawalService --references--> JournalService --method--> .AccountBalance()`
+  (2 hops); `WithdrawalService --method--> .reserveEntry()/.settleEntry()/
+  .releaseEntry()/.availableEquity()` (1 hop cada); e
+  `.availableEquity() --> WithdrawalService --> JournalService -->
+  .AccountBalance()` (3 hops, todo `EXTRACTED`). A ambiguidade de `AccountBalance`
+  no `graphify path` é só matching de label (5 nós homônimos em domínio/repo/
+  service/fakes); desambiguada por ID, a topologia é correta.
+- 2026-08-15: FIN-E2E-35 — escopo de PSP/conciliação bancária decidido. Não há
+  integração PSP/bancária no código (sem webhook, importação OFX/CSV, matching ou
+  refund); saque (`withdrawal.go`) e repasse já assumem liquidação manual fora da
+  plataforma. Decisão registrada: o produto assume fluxo manual. Corrigidos os
+  textos que prometiam automatização — `docs/features/financeiro/README.md`
+  (integração "Bancos/boleto/Pix" marcada como não implementada; conciliação
+  bancária e estorno movidos para "Fora de escopo"),
+  `docs/features/financeiro/financial-overview.feature` (aba "Conciliação"
+  anotada como não implementada) e `docs/architecture/integracao-eventos.md`
+  (`charge.paid` não cita mais webhook PSP como origem).
+- 2026-08-15: FIN-E2E-34 — segurança e contabilidade de saques. O saldo disponível
+  para saque passa a derivar da conta `equity` do journal (migração completa). O
+  `WithdrawalService` foi integrado ao ledger: `Approve` serializa por tenant com
+  `pg_advisory_xact_lock` e reserva (débito `equity` ↔ crédito `withdrawal_payable`),
+  rejeitando com `ErrInsufficientBalance` quando `amount > -AccountBalance(equity)`;
+  `Settle` baixa caixa (débito `withdrawal_payable` ↔ crédito `cash`); `Cancel`
+  de aprovado libera a reserva (débito `withdrawal_payable` ↔ crédito `equity`).
+  A chave idempotente `ExternalID` tornou-se imutável e o settlement ref migrou
+  para `SettlementRef` (`MarkSettledManually` não sobrescreve mais `ExternalID`).
+  Os repositórios de withdrawal tornaram-se tx-aware (`QueryRow/Exec/Query`) para
+  participar da mesma transação do journal. `go build ./...` e `go test ./...`
+  passaram em `toca-financial`, incluindo os novos testes de domínio
+  (`withdrawal_test.go`) e de serviço (`withdrawal_service_test.go`).
+- 2026-08-15: FIN-E2E-33 — ledger contábil de dupla entrada e política de
+  caixa/competência. Criado o domínio `internal/domain/journal` com contas canônicas
+  (`cash`, `accounts_receivable`, `commission_payable`, `owner_payable`,
+  `withdrawal_payable`, `revenue`, `commission_expense`, `expense`), pernas
+  `debit`/`credit`, invariante de soma zero (`validateBalance`/`Balanced`),
+  `Entry.Reverse` espelhando pernas com `ReversalOf`, `MarkReversed` restrito à
+  transição `POSTED → REVERSED` e `AccountBalance`/`IsZeroReports`. A persistência
+  (`journal_postgres.go` + migration `20260815130000_create_journal_entries.sql`)
+  é append-only: `CREATE` idempotente por `(tenant_id, source_event_id)` com
+  `ON CONFLICT DO NOTHING` e `UpdateStatus` via optimistic lock sobre
+  `metadata->>'updated_at'`; não há update/delete do conteúdo econômico, apenas a
+  transição de status. `JournalService` valida `Balanced`/`POSTED` antes de criar e
+  implementa reversão atômica (`RunInTx`) e idempotente por
+  `events.DeriveNotificationID("journal.reversal", ...)`. O
+  `BrokerCommissionHandler` ganhou `WithJournalService` (degradação a nil preserva os
+  testes legados) e passou a emitir um lançamento balanceado por corretor
+  (débito `commission_expense` ↔ crédito `commission_payable`), integrado na cadeia
+  de `event_handler` via `newJournalServiceForHandler`. Política de caixa/competência:
+  cada lançamento registra a competência econômica (`Date`); a liquidação de caixa é
+  lançamento separado que move `cash` contra a conta transitória
+  (`accounts_receivable`/`commission_payable`), e relatórios de caixa filtram apenas
+  pernas cuja conta é `cash`. `go build ./...` e `go test ./...` passaram em
+  `toca-financial` (domínio `journal`, `JournalService` e o novo teste
+  `TestBrokerCommissionHandler_SALE_emitsBalancedJournalEntries` incluídos).
+- 2026-08-15: FIN-E2E-32 — contrato JSON RENT frontend/backend. O backend Go já
+  serializava `RentalChargeConfig` e `Rental` em snake_case, mas o DTO TypeScript
+  (`toka/src/shared/rentals/types.ts`) estava incompleto e forçava `(cfg as any)`
+  para acessar `bundled_items`. O DTO foi expandido para espelhar o JSON (`pro_rata_policy`,
+  `base_monthly_amount`, `adjustments`, `monthly_product_revision`, `bundled_items`,
+  `monthly_value_cents`), a definição duplicada de `BundledItem` no service foi
+  reexportada de um único lugar e o cast `as any` foi removido do `BillingPlanWizard`.
+  Foram adicionados testes de shape exato em Go (`rental_charge_config_test.go`,
+  `rental_test.go`) e em TypeScript (`types.test.ts`, 5 casos) que verificam keyset
+  snake_case e ausência de `undefined`/`NaN`. `go test ./...` passou em
+  `toca-financial`; `vitest run src/shared/rentals/types.test.ts` passou (5/5) e
+  `tsc --noEmit` não reportou erros nos arquivos alterados.
+- 2026-08-15: FIN-E2E-31 — cascades recuperáveis. O pipeline `contract.signed` já
+  rodava em transação SQL real (`WithDB` + `RunInServiceContext`), então o tipo
+  legado `BestEffortError`/`AsBestEffort` foi removido e os dois últimos pontos
+  que o retornavam (`createRentalAggregate` e `persistCommissionEntities`)
+  passaram a falhar fechado. Nenhuma falha fica apenas em audit: uma escrita que
+  falha reverte toda a obrigação e a entrega é retried via redelivery do evento.
+  `persistPartyCommissions` (morto e também best-effort) foi removido. `go build ./...`
+  e `go test ./...` passaram em `toca-financial`.
+- 2026-08-15: FIN-E2E-30 — congelamento de dedução por status. `Commission.AddDeduction`,
+  `RemoveDeduction` e `RemoveDeductionByID` passaram a recusar mutação quando a
+  obrigação saiu de `PENDING` (`ErrDeductionFrozen`), fechando o único buraco que
+  permitia alterar uma comissão standalone já aprovada/paga; o caminho atômico
+  (Postgres) e o fallback compartilham a mesma guarda de domínio. `go build ./...`
+  e `go test ./...` passaram em `toca-financial`.
 - 2026-08-07: diagnóstico Graphify no snapshot de 16.653 nós/38.358 arestas;
   o grafo estava dois commits atrás e não continha nós atuais como
   `ResolveCommissionPlan`, por isso todas as conclusões foram confirmadas no source.

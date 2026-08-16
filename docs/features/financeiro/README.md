@@ -25,7 +25,12 @@ valor pós-fechamento de negócios.
 
 ## Integrações relevantes
 
-- **Bancos / boleto / Pix** — emissão e conciliação de cobranças.
+- **Bancos / boleto / Pix** — **não implementado (decisão FIN-E2E-35).** O
+  produto assume liquidação manual: cobranças são marcadas como pagas via
+  `/pay` ou reconciliação manual; repasses e saques são liquidados fora da
+  plataforma (PIX/TED) com referência + comprovante registrados pelo operador.
+  Não há webhook de pagamento, importação de extrato (OFX/CSV) nem matching
+  automático.
 - **toca-financial** (serviço Go) — outbox de eventos para cobrança e repasse.
 - **Receita / NFS-e** — emissão fiscal por município.
 - **Supabase Storage** — comprovantes (proofs), boletos e recibos.
@@ -38,7 +43,11 @@ valor pós-fechamento de negócios.
 ## Pendências para drill-down (próxima rodada)
 
 - Detalhar `Dado/Quando/Então` por cenário (payloads, mensagens, máscaras).
-- Cenários de conciliação bancária (importação OFX/CSV, matching automático).
 - Cenários de quitação parcial, desconto e juros calculados automaticamente.
-- Cenários de cancelamento de repasse aprovado (estorno).
 - Cenários de fechamento contábil mensal.
+
+## Fora de escopo (decisão FIN-E2E-35 — fluxo manual)
+
+- Conciliação bancária automática (importação OFX/CSV, matching automático).
+- Webhook PSP para confirmar pagamentos em tempo real.
+- Estorno/refund automatizado; cancelamento de repasse aprovado segue manual.

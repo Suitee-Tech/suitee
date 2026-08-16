@@ -94,8 +94,9 @@ func (h *ChargeIssuanceHandler) provisionRentalConfig(ctx context.Context, in Co
 
 // createRentalAggregate persiste a row Rental consolidada para que a UX
 // admin e o portal naveguem sem percorrer contract→deal manualmente.
-// Best-effort: a config já está em base, e o agregado pode ser
-// backfilled via CLI se necessário.
+// Fail-fast: roda dentro da mesma transação do contrato assinado, então uma
+// falha aqui reverte a config já escrita e mantém a entrega recuperável via
+// redelivery do evento.
 func (h *ChargeIssuanceHandler) createRentalAggregate(ctx context.Context, in ContractFinancialsInput) error {
 	if h.rentalService == nil {
 		return nil
@@ -121,7 +122,7 @@ func (h *ChargeIssuanceHandler) createRentalAggregate(ctx context.Context, in Co
 		EndDate:           in.EndDate,
 		MonthlyValueCents: monthlyCents,
 	}); err != nil {
-		return &BestEffortError{Phase: "rental_aggregate", Err: err}
+		return fmt.Errorf("failed to create rental aggregate: %w", err)
 	}
 	return nil
 }
