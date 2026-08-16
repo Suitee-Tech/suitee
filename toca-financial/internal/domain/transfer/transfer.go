@@ -1,6 +1,7 @@
 package transfer
 
 import (
+	"errors"
 	"time"
 
 	"github.com/google/uuid"
@@ -142,4 +143,40 @@ func (t *OwnerTransfer) Calculate() {
 	if t.NetAmount < 0 {
 		t.NetAmount = 0
 	}
+}
+
+// OwnerBalance representa os bolsões do subledger da conta corrente do
+// proprietário (seções 10.1.1 e 10.2 do compêndio): saldo total, reservado
+// para despesas administradas e bloqueado. O disponível para repasse é sempre
+// derivado (Total - Reservado - Bloqueado), nunca persistido separadamente,
+// para evitar que reserva e disponível divirjam.
+type OwnerBalance struct {
+	TotalCents    int64 `json:"total_cents"`
+	ReservedCents int64 `json:"reserved_cents"`
+	BlockedCents  int64 `json:"blocked_cents"`
+}
+
+// AvailableCents devolve o saldo disponível para repasse, nunca negativo.
+func (b OwnerBalance) AvailableCents() int64 {
+	available := b.TotalCents - b.ReservedCents - b.BlockedCents
+	if available < 0 {
+		return 0
+	}
+	return available
+}
+
+// NewOwnerBalance monta o subledger validando que os bolsões não são negativos
+// e que reservado + bloqueado não excedem o saldo total.
+func NewOwnerBalance(totalCents, reservedCents, blockedCents int64) (OwnerBalance, error) {
+	if totalCents < 0 || reservedCents < 0 || blockedCents < 0 {
+		return OwnerBalance{}, errors.New("owner balance buckets cannot be negative")
+	}
+	if reservedCents+blockedCents > totalCents {
+		return OwnerBalance{}, errors.New("reserved + blocked cannot exceed total owner balance")
+	}
+	return OwnerBalance{
+		TotalCents:    totalCents,
+		ReservedCents: reservedCents,
+		BlockedCents:  blockedCents,
+	}, nil
 }

@@ -147,6 +147,32 @@ func TestMarkReversed_OnlyFromPosted(t *testing.T) {
 	}
 }
 
+func TestMarkReconciled_RecordsDateAndBlocksReversed(t *testing.T) {
+	now := time.Date(2026, 8, 10, 0, 0, 0, 0, time.UTC)
+	entry, _ := New("tenant-1", "contract-1", "receita", now, []Leg{
+		{Account: AccountAccountsReceivable, Direction: Debit, AmountCents: 250000},
+		{Account: AccountRevenue, Direction: Credit, AmountCents: 250000},
+	})
+	if entry.ReconciliationDate != nil {
+		t.Fatalf("new entry should start unreconciled, got %v", entry.ReconciliationDate)
+	}
+
+	reconciledAt := time.Date(2026, 8, 12, 10, 0, 0, 0, time.UTC)
+	if err := entry.MarkReconciled(reconciledAt); err != nil {
+		t.Fatalf("mark reconciled: %v", err)
+	}
+	if entry.ReconciliationDate == nil || !entry.ReconciliationDate.Equal(reconciledAt) {
+		t.Fatalf("reconciliation date = %v, want %v", entry.ReconciliationDate, reconciledAt)
+	}
+
+	if err := entry.MarkReversed(); err != nil {
+		t.Fatalf("mark reversed: %v", err)
+	}
+	if err := entry.MarkReconciled(time.Now()); err == nil {
+		t.Fatal("expected error reconciling a reversed entry")
+	}
+}
+
 func TestEntryJSONUsesSnakeCase(t *testing.T) {
 	now := time.Date(2026, 8, 10, 0, 0, 0, 0, time.UTC)
 	entry, err := New("tenant-1", "contract-1", "comissão", now, []Leg{

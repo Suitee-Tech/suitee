@@ -78,3 +78,22 @@ func TestProcess_requiresApproved(t *testing.T) {
 		t.Errorf("expected actor labels stamped, got approved=%q processed=%q", tr.History[1].ActorLabel, tr.History[2].ActorLabel)
 	}
 }
+
+func TestOwnerBalance_AvailableIsDerived(t *testing.T) {
+	b, err := NewOwnerBalance(5000, 1000, 500)
+	if err != nil {
+		t.Fatalf("NewOwnerBalance: %v", err)
+	}
+	if got := b.AvailableCents(); got != 3500 {
+		t.Fatalf("available = %d, want 3500", got)
+	}
+}
+
+func TestOwnerBalance_RejectsExceedingBuckets(t *testing.T) {
+	if _, err := NewOwnerBalance(5000, 4000, 2000); err == nil {
+		t.Fatal("expected error when reserved+blocked exceed total")
+	}
+	if _, err := NewOwnerBalance(-1, 0, 0); err == nil {
+		t.Fatal("expected error for negative total")
+	}
+}

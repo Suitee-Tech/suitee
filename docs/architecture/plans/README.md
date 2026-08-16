@@ -20,3 +20,4 @@ Esta pasta concentra documentos de planejamento e especificação (RFCs, anális
 - [img-optimizer.md](./img-optimizer.md)
 - [rental-charge.md](./rental-charge.md)
 - [rfc-frontend-refactor-toka.md](./rfc-frontend-refactor-toka.md)
+- [compendio-financeiro-gap-analysis.md](./compendio-financeiro-gap-analysis.md)
