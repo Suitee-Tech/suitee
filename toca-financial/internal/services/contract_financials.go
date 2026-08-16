@@ -2,8 +2,6 @@ package services
 
 import (
 	"context"
-	"errors"
-	"fmt"
 	"time"
 
 	"github.com/oginoino/toca/pkg/events/contracts"
@@ -53,40 +51,8 @@ type ContractFinancialsHandler interface {
 	Handle(ctx context.Context, in ContractFinancialsInput) error
 }
 
-// BestEffortError marks an error returned by a sub-handler step that the
-// caller MUST NOT treat as fail-fast. The chained handler unwraps these
-// and routes them to audit/metrics so operators can backfill, instead of
-// silently swallowing log.Warn entries (the failure mode behind #697).
-//
-// Phase identifies the sub-handler step that failed (e.g.
-// "rental_aggregate", "commission_entity", "cross_company") so the
-// downstream alerting can route accordingly.
-type BestEffortError struct {
-	Phase string
-	Err   error
-}
-
-func (e *BestEffortError) Error() string {
-	if e == nil {
-		return ""
-	}
-	return fmt.Sprintf("best-effort failure in %s: %v", e.Phase, e.Err)
-}
-
-func (e *BestEffortError) Unwrap() error {
-	if e == nil {
-		return nil
-	}
-	return e.Err
-}
-
-// AsBestEffort returns the typed BestEffortError if err is or wraps one.
-// Mirrors errors.As ergonomics without forcing callers to declare a
-// temporary variable.
-func AsBestEffort(err error) (*BestEffortError, bool) {
-	var be *BestEffortError
-	if errors.As(err, &be) {
-		return be, true
-	}
-	return nil, false
-}
+// The contract.signed pipeline has no best-effort step: production wraps
+// the whole chain in a single SQL transaction (see ChainedContractHandler
+// and WithDB). A failed write therefore rolls back every obligation and the
+// delivery is retried, instead of leaving a partial graph for operators to
+// backfill by hand. There is no typed "best-effort" error anymore.

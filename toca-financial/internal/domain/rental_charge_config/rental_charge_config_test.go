@@ -10,18 +10,23 @@ func TestRentalChargeConfigJSONUsesSnakeCase(t *testing.T) {
 	t.Parallel()
 	now := time.Date(2026, 8, 10, 0, 0, 0, 0, time.UTC)
 	cfg := RentalChargeConfig{
-		ID:                     "config-1",
-		TenantID:               "tenant-1",
-		PropertyID:             "property-1",
-		ContractID:             "contract-1",
-		TenantPartyID:          "party-1",
-		OwnerID:                "owner-1",
-		StartDate:              now,
-		EndDate:                now.AddDate(1, 0, 0),
-		FirstChargeDate:        now,
-		FirstChargeType:        SameMonthProRata,
-		DefaultDueDay:          10,
-		MonthlyAmount:          250000,
+		ID:                "config-1",
+		TenantID:          "tenant-1",
+		PropertyID:        "property-1",
+		ContractID:        "contract-1",
+		TenantPartyID:     "party-1",
+		OwnerID:           "owner-1",
+		StartDate:         now,
+		EndDate:           now.AddDate(1, 0, 0),
+		FirstChargeDate:   now,
+		FirstChargeType:   SameMonthProRata,
+		ProRataPolicy:     DefaultProRataPolicy,
+		DefaultDueDay:     10,
+		MonthlyAmount:     250000,
+		BaseMonthlyAmount: 225000,
+		Adjustments: []RentAdjustment{{
+			EventID: "adjustment-1", EffectiveFrom: now, MonthlyAmount: 250000, OccurredAt: now,
+		}},
 		FirstChargePaid:        true,
 		MonthlyProductRevision: 2,
 		BundledItems: []BundledItem{{
@@ -39,18 +44,22 @@ func TestRentalChargeConfigJSONUsesSnakeCase(t *testing.T) {
 	if err := json.Unmarshal(payload, &got); err != nil {
 		t.Fatalf("unmarshal config JSON: %v", err)
 	}
-	for _, key := range []string{
-		"id", "tenant_id", "property_id", "contract_id", "tenant_party_id",
-		"owner_id", "start_date", "end_date", "first_charge_date", "first_charge_type",
-		"default_due_day", "monthly_amount", "first_charge_paid",
-		"monthly_product_revision", "bundled_items", "created_at", "updated_at",
-	} {
-		if _, ok := got[key]; !ok {
-			t.Errorf("missing snake_case JSON key %q in %s", key, payload)
-		}
+
+	want := map[string]bool{
+		"id": true, "tenant_id": true, "property_id": true, "contract_id": true,
+		"tenant_party_id": true, "owner_id": true, "start_date": true, "end_date": true,
+		"first_charge_date": true, "first_charge_type": true, "pro_rata_policy": true,
+		"default_due_day": true, "monthly_amount": true, "base_monthly_amount": true,
+		"adjustments": true, "first_charge_paid": true, "monthly_product_revision": true,
+		"bundled_items": true, "created_at": true, "updated_at": true,
 	}
-	if _, ok := got["TenantID"]; ok {
-		t.Fatalf("unexpected Go field name in JSON: %s", payload)
+	if len(got) != len(want) {
+		t.Fatalf("config JSON key count: got=%d want=%d keys=%v payload=%s", len(got), len(want), got, payload)
+	}
+	for key := range got {
+		if !want[key] {
+			t.Fatalf("unexpected config JSON key %q in %s", key, payload)
+		}
 	}
 }
 

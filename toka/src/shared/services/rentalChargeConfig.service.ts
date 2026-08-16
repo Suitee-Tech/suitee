@@ -1,12 +1,7 @@
 import api, { unwrapApiData } from "./api";
-import type { CreateRentalChargeConfigDTO, RentalChargeConfig, UpdateRentalChargeConfigDTO } from "../rentals/types";
+import type { BundledItem, CreateRentalChargeConfigDTO, RentalChargeConfig, UpdateRentalChargeConfigDTO } from "../rentals/types";
 
-export interface BundledItem {
-  key: string;
-  description: string;
-  amount_cents: number;
-  enabled: boolean;
-}
+export type { BundledItem } from "../rentals/types";
 
 export const rentalChargeConfigService = {
   create: async (data: CreateRentalChargeConfigDTO): Promise<{ config: RentalChargeConfig; charges_created: number }> => {

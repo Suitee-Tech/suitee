@@ -73,7 +73,9 @@ func SetupRouter(
 	txHandler := NewTransactionHandler(txService)
 
 	withdrawalRepo := repository.NewWithdrawalPostgresRepository(pgDB)
-	withdrawalService := service.NewWithdrawalService(withdrawalRepo)
+	withdrawalService := service.NewWithdrawalService(withdrawalRepo).
+		WithDB(pgDB).
+		WithJournalService(service.NewJournalService(repository.NewJournalPostgresRepository(pgDB)).WithDB(pgDB))
 	withdrawalHandler := NewWithdrawalHandler(withdrawalService)
 
 	// Consolidated financial reports (read-only aggregates).
