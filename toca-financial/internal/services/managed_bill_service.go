@@ -1,0 +1,546 @@
+package services
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/jmoiron/sqlx"
+	"github.com/oginoino/toca/pkg/database"
+	"github.com/oginoino/toca/pkg/events"
+	"github.com/oginoino/toca/toca-financial/internal/domain/journal"
+	"github.com/oginoino/toca/toca-financial/internal/domain/managed_bill"
+	"github.com/oginoino/toca/toca-financial/internal/domain/transfer"
+)
+
+var (
+	ErrManagedBillReserveOverallocated = errors.New("managed bill reserve exceeds the transfer reserved balance")
+	ErrManagedBillTransferNotPending   = errors.New("managed bill reserve can only be released while transfer is pending")
+	ErrManagedBillIdentityMismatch     = errors.New("managed bill economic identity does not match its owner transfer")
+	ErrManagedBillActorConflict        = errors.New("managed bill approver and payer must be different actors")
+)
+
+type ManagedBillBalanceSnapshot struct {
+	TotalCents     int64 `json:"total_cents"`
+	ReservedCents  int64 `json:"reserved_cents"`
+	BlockedCents   int64 `json:"blocked_cents"`
+	AvailableCents int64 `json:"available_cents"`
+}
+
+type ManagedBillMutationResult struct {
+	Bill             *managed_bill.ManagedBill  `json:"bill"`
+	BalanceBefore    ManagedBillBalanceSnapshot `json:"owner_balance_before"`
+	BalanceAfter     ManagedBillBalanceSnapshot `json:"owner_balance_after"`
+	CoverageComplete bool                       `json:"coverage_complete"`
+}
+
+type ManagedBillService struct {
+	repo           managed_bill.Repository
+	transferRepo   transfer.RepositoryInterface
+	journalService *JournalService
+	db             *database.PostgresDB
+}
+
+func NewManagedBillService(repo managed_bill.Repository, transferRepo transfer.RepositoryInterface) *ManagedBillService {
+	return &ManagedBillService{repo: repo, transferRepo: transferRepo}
+}
+
+func (s *ManagedBillService) WithDB(db *database.PostgresDB) *ManagedBillService {
+	s.db = db
+	return s
+}
+
+func (s *ManagedBillService) WithJournalService(service *JournalService) *ManagedBillService {
+	s.journalService = service
+	return s
+}
+
+func (s *ManagedBillService) GetByID(ctx context.Context, tenantID, id string) (*managed_bill.ManagedBill, error) {
+	bill, err := s.repo.GetByID(ctx, tenantID, id)
+	if err != nil {
+		return nil, err
+	}
+	if bill == nil {
+		return nil, managed_bill.ErrNotFound
+	}
+	return bill, nil
+}
+
+func (s *ManagedBillService) List(ctx context.Context, tenantID string, filter managed_bill.Filter) ([]*managed_bill.ManagedBill, int64, error) {
+	return s.repo.List(ctx, tenantID, filter)
+}
+
+// EnsureReserved materializes exactly one bill per tenant/source key. The
+// reserve itself already exists in OwnerBalance because payment allocations
+// classified direct-liquidation/offset money as reserved; this operation only
+// claims part of that pocket and must never debit/block it a second time.
+func (s *ManagedBillService) EnsureReserved(ctx context.Context, in managed_bill.NewReservedInput) (*ManagedBillMutationResult, error) {
+	candidate, err := managed_bill.NewReserved(in)
+	if err != nil {
+		return nil, err
+	}
+	var result *ManagedBillMutationResult
+	err = s.runManagedBillTx(ctx, func(txCtx context.Context) error {
+		if err := s.lockTransfer(txCtx, candidate.TenantID, candidate.SourceTransferID); err != nil {
+			return err
+		}
+		item, err := s.loadTransfer(txCtx, candidate.TenantID, candidate.SourceTransferID)
+		if err != nil {
+			return err
+		}
+		if err := validateManagedBillTransferIdentity(candidate, item); err != nil {
+			return err
+		}
+		before := managedBillBalanceSnapshot(item)
+
+		existing, err := s.repo.GetBySourceKey(txCtx, candidate.TenantID, candidate.SourceKey)
+		if err != nil {
+			return err
+		}
+		if existing != nil {
+			if !existing.SameEconomicIdentity(candidate) {
+				return fmt.Errorf("managed bill source key reused with different economic data: %w", managed_bill.ErrAlreadyExists)
+			}
+			complete, err := s.coverageComplete(txCtx, item)
+			if err != nil {
+				return err
+			}
+			result = &ManagedBillMutationResult{Bill: existing, BalanceBefore: before, BalanceAfter: before, CoverageComplete: complete}
+			return nil
+		}
+
+		activeReserved, err := s.repo.SumActiveReservedCentsByTransfer(txCtx, candidate.TenantID, candidate.SourceTransferID)
+		if err != nil {
+			return err
+		}
+		if activeReserved < 0 || activeReserved+candidate.AmountCents > item.OwnerBalance.ReservedCents {
+			return ErrManagedBillReserveOverallocated
+		}
+		if err := s.repo.Create(txCtx, candidate); err != nil {
+			if !errors.Is(err, managed_bill.ErrAlreadyExists) {
+				return err
+			}
+			canonical, getErr := s.repo.GetBySourceKey(txCtx, candidate.TenantID, candidate.SourceKey)
+			if getErr != nil {
+				return getErr
+			}
+			if canonical == nil || !canonical.SameEconomicIdentity(candidate) {
+				return managed_bill.ErrAlreadyExists
+			}
+			candidate = canonical
+		}
+		complete, err := s.coverageComplete(txCtx, item)
+		if err != nil {
+			return err
+		}
+		result = &ManagedBillMutationResult{Bill: candidate, BalanceBefore: before, BalanceAfter: before, CoverageComplete: complete}
+		return nil
+	})
+	return result, err
+}
+
+func (s *ManagedBillService) Approve(ctx context.Context, tenantID, id, actor string, expectedVersion int64) (*ManagedBillMutationResult, error) {
+	actor = strings.TrimSpace(actor)
+	if actor == "" {
+		return nil, fmt.Errorf("%w: approval actor is required", managed_bill.ErrInvalidInput)
+	}
+	return s.mutateWithoutBalance(ctx, tenantID, id, func(bill *managed_bill.ManagedBill) (bool, error) {
+		if bill.Status == managed_bill.StatusApproved || bill.Status == managed_bill.StatusPaid || bill.Status == managed_bill.StatusReconciled {
+			return false, nil
+		}
+		if bill.Version != expectedVersion {
+			return false, managed_bill.ErrConcurrentModification
+		}
+		if err := bill.Approve(actor, time.Now().UTC()); err != nil {
+			return false, err
+		}
+		return true, nil
+	})
+}
+
+func (s *ManagedBillService) Pay(ctx context.Context, tenantID, id, actor string, expectedVersion int64, paymentReference, proofURL string, paidAt time.Time) (*ManagedBillMutationResult, error) {
+	actor = strings.TrimSpace(actor)
+	if actor == "" {
+		return nil, fmt.Errorf("%w: payment actor is required", managed_bill.ErrInvalidInput)
+	}
+	paymentReference = strings.TrimSpace(paymentReference)
+	if paymentReference == "" {
+		return nil, fmt.Errorf("%w: payment_reference is required", managed_bill.ErrInvalidInput)
+	}
+	var result *ManagedBillMutationResult
+	err := s.runManagedBillTx(ctx, func(txCtx context.Context) error {
+		bill, item, err := s.loadBillAndTransfer(txCtx, tenantID, id)
+		if err != nil {
+			return err
+		}
+		if err := s.lockTransfer(txCtx, tenantID, item.ID); err != nil {
+			return err
+		}
+		// Re-read after the advisory lock so another managed-bill command cannot
+		// leave this operation with a stale aggregate snapshot.
+		bill, item, err = s.loadBillAndTransfer(txCtx, tenantID, id)
+		if err != nil {
+			return err
+		}
+		before := managedBillBalanceSnapshot(item)
+		if bill.Status == managed_bill.StatusPaid || bill.Status == managed_bill.StatusReconciled {
+			if bill.PaymentReference != paymentReference {
+				return managed_bill.ErrConcurrentModification
+			}
+			complete, err := s.coverageComplete(txCtx, item)
+			if err != nil {
+				return err
+			}
+			result = &ManagedBillMutationResult{Bill: bill, BalanceBefore: before, BalanceAfter: before, CoverageComplete: complete}
+			return nil
+		}
+		if bill.Version != expectedVersion {
+			return managed_bill.ErrConcurrentModification
+		}
+		if actor == strings.TrimSpace(bill.ApprovedBy) {
+			return ErrManagedBillActorConflict
+		}
+		paidAt = normalizedManagedBillTime(paidAt)
+		sourceEventID := events.DeriveNotificationID("managed_bill.payment", tenantID, bill.ID, paymentReference)
+		evidence := managedBillProofEvidence(proofURL, actor, paidAt)
+		// Validate and stage the aggregate transition before any side effect. The
+		// journal and transfer writes still commit atomically in the surrounding
+		// transaction, but invalid actors/timestamps now fail before either call.
+		if err := bill.MarkPaid(actor, paymentReference, sourceEventID, paidAt, evidence...); err != nil {
+			return err
+		}
+		movement := transfer.OwnerBalanceMovement{
+			ID: sourceEventID, ManagedBillID: bill.ID, Type: transfer.OwnerBalanceMovementConsumeReserved,
+			AmountCents: bill.AmountCents, Actor: actor, At: paidAt,
+		}
+		expectedTransferVersion := item.UpdatedAt
+		changed, err := item.ApplyOwnerBalanceMovement(movement)
+		if err != nil {
+			return err
+		}
+		if !changed {
+			return fmt.Errorf("managed bill payment movement already exists before bill payment")
+		}
+		if s.journalService == nil {
+			return errors.New("journal service is required for managed bill payment")
+		}
+		entry, err := newManagedBillPaymentJournalEntry(bill, paymentReference, paidAt)
+		if err != nil {
+			return err
+		}
+		if _, err := s.journalService.CreateCanonicalWithSourceEventID(txCtx, sourceEventID, entry); err != nil {
+			return fmt.Errorf("post managed bill payment journal: %w", err)
+		}
+		if err := s.persistTransfer(txCtx, item, expectedTransferVersion); err != nil {
+			return err
+		}
+		if err := s.persistBill(txCtx, bill, expectedVersion); err != nil {
+			return err
+		}
+		complete, err := s.coverageComplete(txCtx, item)
+		if err != nil {
+			return err
+		}
+		result = &ManagedBillMutationResult{Bill: bill, BalanceBefore: before, BalanceAfter: managedBillBalanceSnapshot(item), CoverageComplete: complete}
+		return nil
+	})
+	return result, err
+}
+
+func (s *ManagedBillService) Reconcile(ctx context.Context, tenantID, id, actor string, expectedVersion int64, reference string, reconciledAt time.Time) (*ManagedBillMutationResult, error) {
+	actor = strings.TrimSpace(actor)
+	if actor == "" {
+		return nil, fmt.Errorf("%w: reconciliation actor is required", managed_bill.ErrInvalidInput)
+	}
+	reference = strings.TrimSpace(reference)
+	if reference == "" {
+		return nil, fmt.Errorf("%w: reconciliation reference is required", managed_bill.ErrInvalidInput)
+	}
+	var result *ManagedBillMutationResult
+	err := s.runManagedBillTx(ctx, func(txCtx context.Context) error {
+		bill, item, err := s.loadBillAndTransfer(txCtx, tenantID, id)
+		if err != nil {
+			return err
+		}
+		if err := s.lockTransfer(txCtx, tenantID, item.ID); err != nil {
+			return err
+		}
+		bill, item, err = s.loadBillAndTransfer(txCtx, tenantID, id)
+		if err != nil {
+			return err
+		}
+		snapshot := managedBillBalanceSnapshot(item)
+		if bill.Status == managed_bill.StatusReconciled {
+			if bill.ReconciliationReference != reference {
+				return managed_bill.ErrConcurrentModification
+			}
+			complete, err := s.coverageComplete(txCtx, item)
+			if err != nil {
+				return err
+			}
+			result = &ManagedBillMutationResult{Bill: bill, BalanceBefore: snapshot, BalanceAfter: snapshot, CoverageComplete: complete}
+			return nil
+		}
+		if bill.Version != expectedVersion {
+			return managed_bill.ErrConcurrentModification
+		}
+		if s.journalService == nil || strings.TrimSpace(bill.PaymentJournalSourceID) == "" {
+			return errors.New("managed bill payment journal is required for reconciliation")
+		}
+		reconciledAt = normalizedManagedBillTime(reconciledAt)
+		if err := bill.Reconcile(actor, reference, reconciledAt); err != nil {
+			return err
+		}
+		if _, err := s.journalService.MarkReconciledBySourceEventID(txCtx, tenantID, bill.PaymentJournalSourceID, reconciledAt); err != nil {
+			return err
+		}
+		if err := s.persistBill(txCtx, bill, expectedVersion); err != nil {
+			return err
+		}
+		complete, err := s.coverageComplete(txCtx, item)
+		if err != nil {
+			return err
+		}
+		result = &ManagedBillMutationResult{Bill: bill, BalanceBefore: snapshot, BalanceAfter: snapshot, CoverageComplete: complete}
+		return nil
+	})
+	return result, err
+}
+
+func (s *ManagedBillService) Cancel(ctx context.Context, tenantID, id, actor string, expectedVersion int64, reason string) (*ManagedBillMutationResult, error) {
+	actor = strings.TrimSpace(actor)
+	if actor == "" {
+		return nil, fmt.Errorf("%w: cancellation actor is required", managed_bill.ErrInvalidInput)
+	}
+	reason = strings.TrimSpace(reason)
+	if reason == "" {
+		return nil, fmt.Errorf("%w: cancellation reason is required", managed_bill.ErrInvalidInput)
+	}
+	var result *ManagedBillMutationResult
+	err := s.runManagedBillTx(ctx, func(txCtx context.Context) error {
+		bill, item, err := s.loadBillAndTransfer(txCtx, tenantID, id)
+		if err != nil {
+			return err
+		}
+		if err := s.lockTransfer(txCtx, tenantID, item.ID); err != nil {
+			return err
+		}
+		bill, item, err = s.loadBillAndTransfer(txCtx, tenantID, id)
+		if err != nil {
+			return err
+		}
+		before := managedBillBalanceSnapshot(item)
+		if bill.Status == managed_bill.StatusCancelled {
+			if bill.CancellationReason != reason {
+				return managed_bill.ErrConcurrentModification
+			}
+			complete, err := s.coverageComplete(txCtx, item)
+			if err != nil {
+				return err
+			}
+			result = &ManagedBillMutationResult{Bill: bill, BalanceBefore: before, BalanceAfter: before, CoverageComplete: complete}
+			return nil
+		}
+		if bill.Version != expectedVersion {
+			return managed_bill.ErrConcurrentModification
+		}
+		if item.Status != transfer.StatusPending {
+			return ErrManagedBillTransferNotPending
+		}
+		cancelledAt := normalizedManagedBillTime(time.Time{})
+		if err := bill.Cancel(actor, reason, cancelledAt); err != nil {
+			return err
+		}
+		movementID := events.DeriveNotificationID("managed_bill.cancel", tenantID, bill.ID, reason)
+		expectedTransferVersion := item.UpdatedAt
+		changed, err := item.ApplyOwnerBalanceMovement(transfer.OwnerBalanceMovement{
+			ID: movementID, ManagedBillID: bill.ID, Type: transfer.OwnerBalanceMovementReleaseReserved,
+			AmountCents: bill.AmountCents, Actor: actor, At: cancelledAt,
+		})
+		if err != nil {
+			return err
+		}
+		if !changed {
+			return fmt.Errorf("managed bill release movement already exists before cancellation")
+		}
+		if err := s.persistTransfer(txCtx, item, expectedTransferVersion); err != nil {
+			return err
+		}
+		if err := s.persistBill(txCtx, bill, expectedVersion); err != nil {
+			return err
+		}
+		complete, err := s.coverageComplete(txCtx, item)
+		if err != nil {
+			return err
+		}
+		result = &ManagedBillMutationResult{Bill: bill, BalanceBefore: before, BalanceAfter: managedBillBalanceSnapshot(item), CoverageComplete: complete}
+		return nil
+	})
+	return result, err
+}
+
+func (s *ManagedBillService) mutateWithoutBalance(ctx context.Context, tenantID, id string, mutate func(*managed_bill.ManagedBill) (bool, error)) (*ManagedBillMutationResult, error) {
+	var result *ManagedBillMutationResult
+	err := s.runManagedBillTx(ctx, func(txCtx context.Context) error {
+		bill, item, err := s.loadBillAndTransfer(txCtx, tenantID, id)
+		if err != nil {
+			return err
+		}
+		if err := s.lockTransfer(txCtx, tenantID, item.ID); err != nil {
+			return err
+		}
+		bill, item, err = s.loadBillAndTransfer(txCtx, tenantID, id)
+		if err != nil {
+			return err
+		}
+		snapshot := managedBillBalanceSnapshot(item)
+		expected := bill.Version
+		changed, err := mutate(bill)
+		if err != nil {
+			return err
+		}
+		if changed {
+			if err := s.persistBill(txCtx, bill, expected); err != nil {
+				return err
+			}
+		}
+		complete, err := s.coverageComplete(txCtx, item)
+		if err != nil {
+			return err
+		}
+		result = &ManagedBillMutationResult{Bill: bill, BalanceBefore: snapshot, BalanceAfter: snapshot, CoverageComplete: complete}
+		return nil
+	})
+	return result, err
+}
+
+func (s *ManagedBillService) runManagedBillTx(ctx context.Context, work func(context.Context) error) error {
+	if s.db != nil && database.TxFromCtx(ctx) == nil {
+		return s.db.RunInTx(ctx, func(tx *sqlx.Tx) error { return work(database.WithTx(ctx, tx)) })
+	}
+	return work(ctx)
+}
+
+func (s *ManagedBillService) lockTransfer(ctx context.Context, tenantID, transferID string) error {
+	if s.db == nil {
+		return nil
+	}
+	key := strings.TrimSpace(tenantID) + ":managed-bill:" + strings.TrimSpace(transferID)
+	if _, err := s.db.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", key); err != nil {
+		return fmt.Errorf("lock managed bill transfer: %w", err)
+	}
+	return nil
+}
+
+func (s *ManagedBillService) loadBillAndTransfer(ctx context.Context, tenantID, id string) (*managed_bill.ManagedBill, *transfer.OwnerTransfer, error) {
+	bill, err := s.repo.GetByID(ctx, tenantID, id)
+	if err != nil {
+		return nil, nil, err
+	}
+	if bill == nil {
+		return nil, nil, managed_bill.ErrNotFound
+	}
+	item, err := s.loadTransfer(ctx, tenantID, bill.SourceTransferID)
+	if err != nil {
+		return nil, nil, err
+	}
+	if err := validateManagedBillTransferIdentity(bill, item); err != nil {
+		return nil, nil, err
+	}
+	return bill, item, nil
+}
+
+func (s *ManagedBillService) loadTransfer(ctx context.Context, tenantID, id string) (*transfer.OwnerTransfer, error) {
+	if s.transferRepo == nil {
+		return nil, errors.New("transfer repository is required")
+	}
+	item, err := s.transferRepo.GetByID(ctx, tenantID, id)
+	if err != nil {
+		return nil, err
+	}
+	if item == nil || item.OwnerBalance == nil {
+		return nil, ErrManagedBillIdentityMismatch
+	}
+	return item, nil
+}
+
+func validateManagedBillTransferIdentity(bill *managed_bill.ManagedBill, item *transfer.OwnerTransfer) error {
+	if bill == nil || item == nil || bill.TenantID != item.TenantID || bill.SourceTransferID != item.ID ||
+		bill.SourceChargeID != item.SourceChargeID || bill.ContractID != item.ContractID ||
+		bill.PropertyID != item.PropertyID || bill.OwnerID != item.OwnerID {
+		return ErrManagedBillIdentityMismatch
+	}
+	return nil
+}
+
+func (s *ManagedBillService) persistBill(ctx context.Context, bill *managed_bill.ManagedBill, expectedVersion int64) error {
+	updated, err := s.repo.UpdateIfVersion(ctx, bill, expectedVersion)
+	if err != nil {
+		return err
+	}
+	if !updated {
+		return managed_bill.ErrConcurrentModification
+	}
+	return nil
+}
+
+func (s *ManagedBillService) persistTransfer(ctx context.Context, item *transfer.OwnerTransfer, expectedVersion time.Time) error {
+	if versioned, ok := s.transferRepo.(transferVersionedRepository); ok {
+		updated, err := versioned.UpdateIfVersion(ctx, item, expectedVersion)
+		if err != nil {
+			return err
+		}
+		if !updated {
+			return transfer.ErrConcurrentModification
+		}
+		return nil
+	}
+	return s.transferRepo.Update(ctx, item)
+}
+
+func (s *ManagedBillService) coverageComplete(ctx context.Context, item *transfer.OwnerTransfer) (bool, error) {
+	active, err := s.repo.SumActiveReservedCentsByTransfer(ctx, item.TenantID, item.ID)
+	if err != nil {
+		return false, err
+	}
+	return item.OwnerBalance != nil && active == item.OwnerBalance.ReservedCents, nil
+}
+
+func managedBillBalanceSnapshot(item *transfer.OwnerTransfer) ManagedBillBalanceSnapshot {
+	if item == nil || item.OwnerBalance == nil {
+		return ManagedBillBalanceSnapshot{}
+	}
+	return ManagedBillBalanceSnapshot{
+		TotalCents: item.OwnerBalance.TotalCents, ReservedCents: item.OwnerBalance.ReservedCents,
+		BlockedCents: item.OwnerBalance.BlockedCents, AvailableCents: item.OwnerBalance.AvailableCents(),
+	}
+}
+
+func newManagedBillPaymentJournalEntry(bill *managed_bill.ManagedBill, paymentReference string, paidAt time.Time) (*journal.Entry, error) {
+	entry, err := journal.New(bill.TenantID, bill.ContractID, "Pagamento de conta administrada: "+bill.Description, paidAt, []journal.Leg{
+		{Account: journal.AccountOwnerPayable, Direction: journal.Debit, AmountCents: bill.AmountCents, ManagedBillID: bill.ID},
+		{Account: journal.AccountCash, Direction: journal.Credit, AmountCents: bill.AmountCents, ManagedBillID: bill.ID},
+	})
+	if err != nil {
+		return nil, err
+	}
+	entry.OperationID = strings.TrimSpace(paymentReference)
+	return entry, nil
+}
+
+func managedBillProofEvidence(proofURL, actor string, at time.Time) []managed_bill.Evidence {
+	proofURL = strings.TrimSpace(proofURL)
+	if proofURL == "" {
+		return nil
+	}
+	return []managed_bill.Evidence{{Kind: "payment_proof", Reference: proofURL, Actor: strings.TrimSpace(actor), At: at}}
+}
+
+func normalizedManagedBillTime(value time.Time) time.Time {
+	if value.IsZero() {
+		value = time.Now()
+	}
+	return value.UTC().Truncate(time.Microsecond)
+}

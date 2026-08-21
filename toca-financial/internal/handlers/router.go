@@ -72,10 +72,11 @@ func SetupRouter(
 	commService.WithManualTransactionService(txService)
 	txHandler := NewTransactionHandler(txService)
 
+	journalService := service.NewJournalService(repository.NewJournalPostgresRepository(pgDB)).WithDB(pgDB)
 	withdrawalRepo := repository.NewWithdrawalPostgresRepository(pgDB)
 	withdrawalService := service.NewWithdrawalService(withdrawalRepo).
 		WithDB(pgDB).
-		WithJournalService(service.NewJournalService(repository.NewJournalPostgresRepository(pgDB)).WithDB(pgDB))
+		WithJournalService(journalService)
 	withdrawalHandler := NewWithdrawalHandler(withdrawalService)
 
 	// Consolidated financial reports (read-only aggregates).
@@ -98,6 +99,7 @@ func SetupRouter(
 		WithDB(pgDB).
 		WithEventBus(eventBus).
 		WithInvoiceReservations(invRepo)
+	chargeService.SetPaymentJournal(journalService)
 	invService := service.NewInvoiceService(invRepo, eventBus).
 		WithPaymentApplication(chargeService).
 		WithDB(pgDB)
@@ -120,6 +122,11 @@ func SetupRouter(
 	rentalHandler := NewRentalHandler(rentalService)
 
 	transferRepo := repository.NewTransferPostgresRepository(pgDB)
+	managedBillRepo := repository.NewManagedBillPostgresRepository(pgDB)
+	managedBillService := service.NewManagedBillService(managedBillRepo, transferRepo).
+		WithDB(pgDB).
+		WithJournalService(journalService)
+	managedBillHandler := NewManagedBillHandler(managedBillService)
 
 	// FiscalService usa o repositório de transfers para reconstruir, a
 	// partir dos repasses, as operações de locação do TXT da DIMOB (#418)
@@ -197,13 +204,15 @@ func SetupRouter(
 	tenantSettingsRepo := repository.NewTenantFinancialSettingsPostgresRepository(pgDB)
 	tenantSettingsService := service.NewTenantFinancialSettingsService(tenantSettingsRepo)
 	tenantSettingsHandler := NewTenantFinancialSettingsHandler(tenantSettingsService)
+	chargeService.SetPaymentAllocationResolver(service.NewEconomicAllocationService(tenantSettingsService))
 
 	// FASE D — TransferChargeHook: cada charge marcada paga dispara
 	// a criação do OwnerTransfer mensal idempotente em
 	// (tenant, contract, reference_month), fechando o ciclo
 	// end-to-end sem depender do webhook do gateway. tenantSettings
 	// é o source-of-truth do AdminFeePct (default 10%).
-	transferChargeHook := service.NewTransferChargeHook(transferService, tenantSettingsService)
+	transferChargeHook := service.NewTransferChargeHook(transferService, tenantSettingsService).
+		WithManagedBillService(managedBillService)
 	chargeService.SetTransferHook(transferChargeHook)
 	chargeService.SetTxService(txService)
 	chargeService.SetCollectionResolver(delinquencyService)
@@ -497,6 +506,20 @@ func SetupRouter(
 		transfers.GET("/:id", auth.RequirePermission(permissionProvider, "finance:read"), transferHandler.GetByID)
 		transfers.POST("/:id/approve", auth.RequirePermission(permissionProvider, "finance:approve_transfer"), transferHandler.Approve)
 		transfers.POST("/:id/process", auth.RequirePermission(permissionProvider, "finance:approve_transfer"), transferHandler.Process)
+	}
+
+	// Managed bills are concrete owner-paid obligations materialized from a
+	// paid charge's reserved allocations. Approval uses the high-trust transfer
+	// permission; payment, reconciliation and cancellation remain audited
+	// finance writes with optimistic-version checks in the service.
+	managedBills := securedFast.Group("/managed-bills")
+	{
+		managedBills.GET("", auth.RequirePermission(permissionProvider, "finance:read"), managedBillHandler.List)
+		managedBills.GET("/:id", auth.RequirePermission(permissionProvider, "finance:read"), managedBillHandler.GetByID)
+		managedBills.POST("/:id/approve", auth.RequirePermission(permissionProvider, "finance:approve_transfer"), managedBillHandler.Approve)
+		managedBills.POST("/:id/pay", auth.RequirePermission(permissionProvider, "finance:write"), managedBillHandler.Pay)
+		managedBills.POST("/:id/reconcile", auth.RequirePermission(permissionProvider, "finance:write"), managedBillHandler.Reconcile)
+		managedBills.POST("/:id/cancel", auth.RequirePermission(permissionProvider, "finance:write"), managedBillHandler.Cancel)
 	}
 
 	transfersReceipt := secured.Group("/transfers")

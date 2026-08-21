@@ -464,9 +464,11 @@ func (h *ChargeHandler) Update(c *gin.Context) {
 		existing.DueDate = *req.DueDate
 	}
 	if req.LineItems != nil {
-		existing.LineItems = append([]charge.LineItem(nil), (*req.LineItems)...)
-	}
-	if err := charge.ValidateLineItems(existing.LineItems, existing.Amount.Cents()); err != nil {
+		if err := existing.SetLineItems(*req.LineItems); err != nil {
+			response.ValidationError(c, err.Error())
+			return
+		}
+	} else if err := charge.ValidateLineItems(existing.LineItems, existing.Amount.Cents()); err != nil {
 		response.ValidationError(c, err.Error())
 		return
 	}

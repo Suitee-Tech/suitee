@@ -2,12 +2,24 @@
 
 ## Intermediação, administração, corretagem, repasses, parcerias, royalties, conciliação e arquitetura financeira
 
-**Versão:** 1.2  
-**Data de referência:** 16 de agosto de 2026  
-**Escopo:** operações imobiliárias no Brasil  
+**Versão:** 1.3
+**Data de referência:** 20 de agosto de 2026
+**Escopo:** operações imobiliárias no Brasil
 **Objetivo:** servir como referência operacional, financeira e de produto para imobiliárias que atuam com intermediação de compra, venda e locação, administração de imóveis, distribuição de corretagem, parcerias, repasses, royalties e serviços relacionados.
 
 > **Nota de escopo:** este material é um compêndio operacional e de arquitetura financeira. Não substitui parecer jurídico, orientação contábil ou planejamento tributário. Regras fiscais, municipais, contratuais e regulatórias devem ser validadas com profissionais responsáveis pela operação.
+
+## Nota de revisão — versão 1.3
+
+Esta revisão preserva a referência conceitual da versão 1.2, corrige pontos em
+que a arquitetura-alvo poderia ser confundida com produto disponível e
+acrescenta uma linha de base verificável de implementação (seção 54). O
+primeiro recorte vertical operacionaliza o caso-guia da seção 53 desde o item
+da cobrança até alocação, ledger de recebimento, saldo do proprietário, cálculo
+do repasse, DRE e rastreabilidade na interface. O segundo materializa e liquida
+as contas administradas reservadas. O restante do roadmap continua
+explicitamente planejado; presença conceitual neste compêndio não significa
+disponibilidade automática no produto.
 
 ## Nota de revisão — versão 1.2
 
@@ -80,6 +92,7 @@ Esta revisão aprofunda a versão 1.1 sem remover conteúdo existente. As princi
 51. Glossário
 52. Referências normativas
 53. Estudo de caso integrado de ponta a ponta
+54. Linha de base de implementação
 
 ---
 
@@ -4121,9 +4134,20 @@ No fechamento, o sistema registra:
 - o contrato de locação `ctr_plm245`, com aluguel de R$ 5.000,00, vencimento no dia 10 e vigência a partir de 01/08/2026;
 - a regra de administração de 8% sobre o aluguel, com vigência para a competência agosto/2026 (regra parametrizada, seção 2.5);
 - a classificação econômica dos encargos: condomínio e IPTU como responsabilidade da proprietária, sob o Modelo A (seção 8.4);
-- as contas administradas (`ManagedBill`) de condomínio (R$ 700,00) e IPTU (R$ 300,00), com vencimento e credor próprios.
+- os itens de condomínio (R$ 700,00) e IPTU (R$ 300,00), com titular econômico
+  e modo de liquidação próprios. Na linha de base atual, o `ManagedBill` usa a
+  descrição do item como credor e o vencimento da cobrança como vencimento da
+  obrigação; credor e vencimento próprios por item ainda são arquitetura-alvo.
+  O `ManagedBill` concreto nasce quando o pagamento integral torna real a
+  reserva; a configuração do contrato não antecipa uma obrigação ainda não
+  arrecadada.
 
-Nenhuma regra é hardcoded: a taxa de 8% e a responsabilidade econômica dos encargos vêm da configuração, não de constantes no código (antipadrão da seção 47).
+Na arquitetura-alvo, taxa e responsabilidade econômica vêm integralmente de
+regras versionadas. Na linha de base atual, a taxa de 8% é configurável, mas o
+gerador de locação ainda usa uma política de compatibilidade que classifica
+condomínio e IPTU como responsabilidade da proprietária e liquidação direta.
+Tornar os modelos A–D configuráveis por contrato permanece no roadmap
+(antipadrão da seção 47).
 
 ## 53.3. Geração da cobrança mensal
 
@@ -4156,12 +4180,15 @@ Cada alocação (`Allocation`, seção 37.4) registra o beneficiário, o tipo (`
 
 ## 53.5. Lançamentos no ledger
 
-Cada evento vira uma entrada imutável no ledger de partidas dobradas (seção 19):
+Na linha de base atual, o recebimento alocado e os pagamentos das contas
+administradas produzem as seguintes entradas imutáveis no ledger de partidas
+dobradas (seção 19):
 
 ```text
 1. Recebimento do locatário
    Débito:  Caixa/Banco                        R$ 6.000,00
-   Crédito: Contas a receber (Pedro)           R$ 6.000,00
+   Crédito: Receita de administração            R$   400,00
+   Crédito: Obrigação da proprietária           R$ 5.600,00
 
 2. Pagamento do condomínio (conta administrada)
    Débito:  Obrigação da proprietária           R$   700,00
@@ -4171,16 +4198,22 @@ Cada evento vira uma entrada imutável no ledger de partidas dobradas (seção 1
    Débito:  Obrigação da proprietária           R$   300,00
    Crédito: Caixa/Banco                        R$   300,00
 
-4. Repasse líquido à proprietária
-   Débito:  Obrigação da proprietária           R$ 4.600,00
-   Crédito: Caixa/Banco                        R$ 4.600,00
 ```
 
-O saldo final da obrigação da proprietária (R$ 5.600,00 reconhecidos menos R$ 1.000,00 de encargos pagos menos R$ 4.600,00 repassados) é zero, e o caixa remanescente da imobiliária é exatamente a receita de administração (R$ 400,00). Qualquer reversão posterior é feita por novo lançamento, nunca por edição do original (seção 23).
+Depois dos dois encargos, o journal ainda carrega obrigação de R$ 4.600,00 e
+caixa líquido de R$ 5.000,00 neste fluxo. O lançamento do repasse líquido —
+`débito owner_payable R$ 4.600,00 ↔ crédito cash R$ 4.600,00` — continua sendo
+arquitetura-alvo: `OwnerTransfer.Process` hoje altera o estado, registra
+auditoria e publica evento, mas não produz essa baixa contábil. Quando esse
+lançamento for implementado, a obrigação final será zero e o caixa remanescente
+será exatamente a receita de administração de R$ 400,00. Qualquer reversão
+posterior deve ocorrer por novo lançamento, nunca por edição do original
+(seção 23).
 
 ## 53.6. Liquidação das contas administradas
 
-As contas de condomínio e IPTU seguem a máquina de estado da seção 38.4:
+Na arquitetura-alvo, as contas de condomínio e IPTU seguem a máquina de estado
+da seção 38.4; a linha de base de 20/08/2026 começa em `reserved`:
 
 ```text
 scheduled → received → validated → reserved → approved → paid → reconciled
@@ -4190,7 +4223,8 @@ A imobiliária arrecada os R$ 1.000,00 junto com o aluguel, os mantém como `own
 
 ## 53.7. Repasse e demonstrativo do proprietário
 
-O demonstrativo da proprietária (`OwnerStatement`, seção 37.4) consolida a competência:
+Na arquitetura-alvo, o demonstrativo da proprietária (`OwnerStatement`, seção
+37.4) consolida a competência com a itemização completa abaixo:
 
 ```text
 Imóvel: Rua das Palmeiras, 245, apto 62
@@ -4207,6 +4241,12 @@ Total destinado à proprietária         R$ 5.600,00
 -----------------------------------------------
 Repasse líquido                        R$ 4.600,00
 ```
+
+Na linha de base atual, o `OwnerStatement` expõe os agregados do repasse e os
+bolsões autoritativos do `OwnerBalance`, enquanto o painel de contas
+administradas mostra cada `ManagedBill`. A incorporação de condomínio/IPTU
+pagos como linhas do demonstrativo consolidado ainda é um recorte futuro; a
+tabela acima não deve ser interpretada como a apresentação já disponível.
 
 O repasse líquido de R$ 4.600,00 reflete o fato de condomínio e IPTU terem sido arrecadados como itens próprios. Caso o contrato os descontasse do aluguel (demonstrativo simplificado da seção 11.3), o repasse líquido seria R$ 3.600,00 — a diferença é apenas de apresentação, não de resultado econômico para a proprietária.
 
@@ -4225,8 +4265,155 @@ Os R$ 5.600,00 destinados à proprietária e os R$ 1.000,00 de encargos não tra
 ## 53.9. Obrigações acessórias e rastreabilidade
 
 - **DIMOB (seção 32):** a operação de locação alimenta a declaração — imóvel, proprietária, locatário e valor mensal de aluguel — sem afetar o resultado financeiro da imobiliária.
-- **Rastreabilidade (seção 19):** do pagamento de R$ 6.000,00 até cada repasse, é possível reconstruir o caminho `Payment → Allocation → LedgerEntry`, cada um apontando para a regra e a competência que o gerou.
-- **Auditoria (seção 35):** todo lançamento registra usuário/sistema originador e versão da regra; nenhum valor é alterado retroativamente.
+- **Rastreabilidade (seção 19):** o recebimento de R$ 6.000,00 pode ser
+  reconstruído por `Payment → Allocation → LedgerEntry`; as mesmas alocações
+  chegam à criação e ao cálculo do `OwnerTransfer`. A baixa contábil do
+  pagamento do repasse ainda não existe e, portanto, não deve ser apresentada
+  como último `LedgerEntry` desse caminho.
+- **Auditoria (seção 35):** no recebimento, as alocações preservam origem e
+  versão da regra; no pagamento de `ManagedBill`, o journal é correlacionado
+  por `managed_bill_id` e o ator permanece no histórico da obrigação. A trilha
+  combinada é append-only e nenhum valor é alterado retroativamente.
+
+---
+
+# 54. Linha de base de implementação
+
+Esta seção distingue a arquitetura-alvo do que está efetivamente materializado
+no produto. O compêndio permanece a referência normativa; a implementação é
+entregue por recortes verticais que precisam conservar centavos e produzir a
+mesma explicação em cobrança, ledger, repasse, demonstrativo e relatórios.
+
+## 54.1. Titularidade econômica implementada em 20/08/2026
+
+O primeiro recorte fecha `ChargeItem → Payment → Allocation → LedgerEntry →
+OwnerBalance → OwnerTransfer → DRE` para cobranças de locação itemizadas:
+
+- todo novo item de aluguel recorrente recebe identidade determinística,
+  `economic_owner_id`, `settlement_mode` e `rule_version_id`;
+- cada pagamento da cobrança itemizada é distribuído por
+  `proportional_v1`, inclusive em pagamentos parciais, com critério de maior
+  resto para conservar exatamente os centavos;
+- a taxa de administração incide somente sobre `rental_base`; condomínio e
+  IPTU não compõem a base, e uma taxa já cobrada como item próprio não é retida
+  novamente;
+- cada alocação registra item, pagamento, beneficiário, tipo econômico e versão
+  de regra, e gera uma perna rastreável no journal imutável;
+- o repasse deriva das alocações: `arrecadacao` e `reembolso` ficam disponíveis,
+  enquanto `liquidacao_direta` e `compensacao` ficam reservados;
+- a DRE soma somente alocações `revenue`; o fluxo de caixa continua mostrando o
+  recebimento bruto;
+- API e interface preservam e exibem titularidade, modo de liquidação, regra,
+  pagamentos, alocações e os bolsões autoritativos do proprietário.
+
+O caso-guia da seção 53 é o teste de aceite do recorte:
+
+| Medida | Valor esperado |
+|---|---:|
+| Caixa recebido | R$ 6.000,00 |
+| Receita de administração | R$ 400,00 |
+| Obrigação total do proprietário | R$ 5.600,00 |
+| Reservado para condomínio e IPTU | R$ 1.000,00 |
+| Disponível e transferível | R$ 4.600,00 |
+
+O pagamento e seus efeitos são persistidos na mesma transação PostgreSQL. O
+`payment_id` e o `source_event_id` do journal tornam o retry idempotente: repetir
+o comando não adiciona caixa, alocação, lançamento ou repasse.
+
+## 54.2. Contas administradas implementadas em 20/08/2026
+
+O segundo recorte vertical materializa cada item de `liquidacao_direta` ou
+`compensacao`, pertencente economicamente ao proprietário, como um
+`ManagedBill` normalizado assim que a cobrança é integralmente paga. A conta
+recorrente configurada (`UtilityAccount`) e a obrigação concreta continuam
+entidades diferentes.
+
+O recorte implementado cobre:
+
+- identidade única por tenant, repasse de origem e item da cobrança, com FKs
+  compostas que impedem vínculos entre tenants;
+- estados `RESERVED → APPROVED → PAID → RECONCILED`, com cancelamento permitido
+  apenas em `RESERVED` ou `APPROVED` e enquanto o repasse de origem permanece
+  `PENDING`;
+- compare-and-swap por `version`, histórico append-only, comprovante opcional
+  no pagamento, referência de conciliação e motivo de cancelamento, RLS por
+  tenant e ausência de operação de exclusão no ciclo normal;
+- segregação mínima: o usuário que aprovou não pode registrar o pagamento;
+- pagamento com referência obrigatória e comprovante opcional, gerando o
+  lançamento `débito owner_payable ↔ crédito cash`, rastreado por
+  `managed_bill_id`;
+- conciliação manual da obrigação e do lançamento exato que registrou seu
+  pagamento; `PAID` não é apresentado como `RECONCILED`;
+- consumo/liberação como movimentos imutáveis no `OwnerTransfer`. Reprocessar o
+  pagamento da cobrança com a mesma base recompõe essa base e reaplica os
+  movimentos, sem ressuscitar uma reserva já paga ou cancelada; se a base
+  econômica divergir depois de um movimento, o processamento falha fechado;
+- API tenant-scoped para listar, consultar, aprovar, pagar, conciliar e cancelar,
+  e painel operacional separado da configuração de contas recorrentes.
+
+No caso-guia, pagar primeiro o condomínio de R$ 700,00 produz:
+
+| Bolsão do proprietário | Antes | Depois |
+|---|---:|---:|
+| Total a pagar | R$ 5.600,00 | R$ 4.900,00 |
+| Reservado | R$ 1.000,00 | R$ 300,00 |
+| Disponível | R$ 4.600,00 | R$ 4.600,00 |
+
+O pagamento do IPTU consome os R$ 300,00 restantes e deixa total/disponível em
+R$ 4.600,00, sem alterar o valor transferível. Cancelar uma obrigação antes do
+pagamento reduz somente o reservado e libera o mesmo valor para o disponível.
+Os snapshots de bolsões só são exibidos quando `coverage_complete=true`; isso
+evita apresentar como autoritativo um subledger parcialmente materializado.
+
+Este recorte começa em `RESERVED`. Os estados normativos anteriores
+`scheduled → received → validated`, a importação/leitura de boletos, a ligação
+automática com `UtilityAccount`, a alçada por faixa de valor e a reversão de uma
+conta já paga permanecem fora dele.
+
+## 54.3. Compatibilidade e falha segura
+
+O recorte usa os documentos JSONB já persistidos para `Charge`, `Payment`,
+`Allocation`, `JournalEntry` e `OwnerTransfer`. O `ManagedBill`, por sua vez, é
+persistido em tabela relacional própria, com constraints, índices e RLS. A
+normalização dos demais subledgers e índices por beneficiário continua no
+roadmap.
+
+- pagamentos legados sem `allocations` permanecem identificados como legados e
+  conservam o comportamento histórico; não recebem classificação retroativa
+  silenciosa;
+- uma cobrança que já possua pagamento legado não mistura esse histórico com
+  uma regra nova sem backfill explícito;
+- uma cobrança itemizada cujo valor pago exceda os itens — por exemplo, multa
+  ou juros sem regra econômica definida — falha explicitamente na alocação, em
+  vez de atribuir o residual a um beneficiário por aproximação;
+- registros legados sem `owner_balance` não entram no resumo de bolsões; a
+  interface informa cobertura parcial em vez de fabricar saldos.
+- cobranças legadas sem item, allocation ou reserva não recebem `ManagedBill`
+  retroativo; o backfill precisa ser explícito e auditável.
+
+## 54.4. Próximos recortes
+
+1. **Regras versionadas completas:** vigência e política para multa, juros,
+   desconto, mínimo/teto da administração, repasse, tributos e royalties.
+2. **Agenda completa de contas administradas:** estados `scheduled`, `received`
+   e `validated`, recorrência, vínculo com `UtilityAccount`, boleto/fatura,
+   credor e vencimento próprios por obrigação, modelos A–D configuráveis,
+   duplicidade, multa/juros, alçadas por valor e reversão pós-pagamento.
+3. **Subledger normalizado do proprietário:** entries por
+   proprietário/contrato/imóvel,
+   backfill auditável e constraints que impeçam cobertura incompleta.
+4. **Ciclo contábil:** lançamento da baixa do `OwnerTransfer` processado
+   (`owner_payable ↔ cash`), competência, fechamento de período, reversões
+   financeiras conectadas e conciliação do journal.
+5. **Integrações externas:** PSP, cobrança Pix/boleto, extrato bancário, matching
+   e conciliação automática após decisão de fornecedor e segurança.
+6. **Governança e fiscal:** alçadas por valor, NFS-e, tributos parametrizados e
+   controles PLD/COAF.
+
+Mesmo com o segundo recorte concluído, `UtilityAccount` não deve ser
+interpretado como `ManagedBill`, o relatório de integridade não deve ser
+chamado de conciliação bancária e `owner_balance` não deve ser apresentado como
+saldo bancário.
 
 ---
 

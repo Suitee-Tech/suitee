@@ -34,6 +34,9 @@ func TestBuildBundledLineItemsSetsEconomicOwnership(t *testing.T) {
 	byDesc := make(map[string]charge.LineItem, len(items))
 	for _, it := range items {
 		byDesc[it.Description] = it
+		if it.RuleVersionID == "" {
+			t.Errorf("item %q lacks rule_version_id", it.Description)
+		}
 	}
 
 	base := byDesc["Aluguel"]
@@ -58,6 +61,28 @@ func TestBuildBundledLineItemsSetsEconomicOwnership(t *testing.T) {
 
 	if _, ok := byDesc["Seguro fiança"]; ok {
 		t.Errorf("disabled bundled item should not be emitted")
+	}
+}
+
+func TestBuildBundledLineItemsEmitsEconomicBaseWithoutExtras(t *testing.T) {
+	cfg := &rental_charge_config.RentalChargeConfig{
+		ID:                     "cfg-base",
+		TenantID:               "imobiliaria-1",
+		OwnerID:                "owner-1",
+		MonthlyAmount:          500000,
+		MonthlyProductRevision: 3,
+	}
+	items := buildBundledLineItems(cfg, 500000, 500000)
+	if len(items) != 1 {
+		t.Fatalf("items = %d, want the typed rental base", len(items))
+	}
+	base := items[0]
+	if base.SourceType != "rental_base" || base.SourceID != cfg.ID || base.AmountCents != 500000 ||
+		base.EconomicOwnerID != cfg.OwnerID || base.SettlementMode != charge.SettlementModeCollection || base.RuleVersionID == "" {
+		t.Fatalf("unexpected base item: %+v", base)
+	}
+	if got := rentalChargeRuleVersionID(cfg); got != base.RuleVersionID {
+		t.Fatalf("rule version = %q, want %q", base.RuleVersionID, got)
 	}
 }
 

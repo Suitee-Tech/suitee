@@ -10,10 +10,10 @@ import (
 )
 
 type fakeJournalRepo struct {
-	byID        map[string]*journal.Entry
-	bySource    map[string]*journal.Entry
-	createErr   error
-	updateOK    bool
+	byID      map[string]*journal.Entry
+	bySource  map[string]*journal.Entry
+	createErr error
+	updateOK  bool
 }
 
 func newFakeJournalRepo() *fakeJournalRepo {
@@ -40,7 +40,7 @@ func (f *fakeJournalRepo) Create(_ context.Context, e *journal.Entry) error {
 
 func (f *fakeJournalRepo) GetByID(_ context.Context, tenantID, id string) (*journal.Entry, error) {
 	e, ok := f.byID[id]
-	if !ok {
+	if !ok || e.TenantID != tenantID {
 		return nil, nil
 	}
 	return e, nil
@@ -48,7 +48,7 @@ func (f *fakeJournalRepo) GetByID(_ context.Context, tenantID, id string) (*jour
 
 func (f *fakeJournalRepo) GetBySourceEventID(_ context.Context, tenantID, sourceEventID string) (*journal.Entry, error) {
 	e, ok := f.bySource[sourceEventID]
-	if !ok {
+	if !ok || e.TenantID != tenantID {
 		return nil, nil
 	}
 	return e, nil
@@ -61,6 +61,7 @@ func (f *fakeJournalRepo) UpdateStatus(_ context.Context, e *journal.Entry, _ ti
 	if existing, ok := f.byID[e.ID]; ok {
 		existing.Status = e.Status
 		existing.UpdatedAt = e.UpdatedAt
+		existing.ReconciliationDate = e.ReconciliationDate
 	}
 	return true, nil
 }
@@ -134,6 +135,65 @@ func TestJournalService_CreateWithSourceEventID_Idempotent(t *testing.T) {
 	}
 	if len(repo.bySource) != 1 {
 		t.Fatalf("expected exactly one source entry, got %d", len(repo.bySource))
+	}
+}
+
+func TestJournalService_CreateCanonicalWithSourceEventIDRejectsDivergentPosting(t *testing.T) {
+	repo := newFakeJournalRepo()
+	svc := NewJournalService(repo)
+	ctx := context.Background()
+	first := commissionEntry("t1")
+	first.Date = time.Date(2026, time.August, 12, 10, 0, 0, 0, time.UTC)
+	canonical, err := svc.CreateCanonicalWithSourceEventID(ctx, "evt-managed-bill-1", first)
+	if err != nil {
+		t.Fatalf("first canonical create: %v", err)
+	}
+
+	retry := *first
+	retry.ID = "retry-entry-id"
+	retry.Legs = append([]journal.Leg(nil), first.Legs...)
+	got, err := svc.CreateCanonicalWithSourceEventID(ctx, "evt-managed-bill-1", &retry)
+	if err != nil || got.ID != canonical.ID || len(repo.byID) != 1 {
+		t.Fatalf("exact retry: got=%+v rows=%d err=%v", got, len(repo.byID), err)
+	}
+
+	divergent := retry
+	divergent.ID = "divergent-entry-id"
+	divergent.Legs = append([]journal.Leg(nil), retry.Legs...)
+	for index := range divergent.Legs {
+		divergent.Legs[index].AmountCents++
+	}
+	if _, err := svc.CreateCanonicalWithSourceEventID(ctx, "evt-managed-bill-1", &divergent); !errors.Is(err, journal.ErrSourceEventConflict) {
+		t.Fatalf("divergent retry: got %v, want ErrSourceEventConflict", err)
+	}
+}
+
+func TestJournalService_MarkReconciledBySourceEventIDIsTenantScopedAndIdempotent(t *testing.T) {
+	repo := newFakeJournalRepo()
+	svc := NewJournalService(repo)
+	ctx := context.Background()
+	entry := commissionEntry("tenant-1")
+	if _, err := svc.CreateCanonicalWithSourceEventID(ctx, "evt-payment-1", entry); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.MarkReconciledBySourceEventID(ctx, "tenant-2", "evt-payment-1", time.Now()); err == nil {
+		t.Fatal("another tenant must not reconcile the entry")
+	}
+	reconciledAt := time.Date(2026, time.August, 13, 14, 0, 0, 0, time.UTC)
+	reconciled, err := svc.MarkReconciledBySourceEventID(ctx, "tenant-1", "evt-payment-1", reconciledAt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if reconciled.ReconciliationDate == nil || !reconciled.ReconciliationDate.Equal(reconciledAt) {
+		t.Fatalf("reconciliation date = %v, want %v", reconciled.ReconciliationDate, reconciledAt)
+	}
+	retryAt := reconciledAt.Add(time.Hour)
+	retry, err := svc.MarkReconciledBySourceEventID(ctx, "tenant-1", "evt-payment-1", retryAt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if retry.ReconciliationDate == nil || !retry.ReconciliationDate.Equal(reconciledAt) {
+		t.Fatalf("retry replaced first reconciliation date: %v", retry.ReconciliationDate)
 	}
 }
 

@@ -123,6 +123,20 @@ func IsValidAllocationType(t AllocationType) bool {
 	}
 }
 
+// AllocationMethod identifies the explicit rule used to distribute a
+// payment across charge items. Versioning the method makes partial-payment
+// allocation reproducible instead of leaving the appropriation order
+// implicit (compendium section 9.1).
+type AllocationMethod string
+
+const (
+	AllocationMethodProportionalV1 AllocationMethod = "proportional_v1"
+)
+
+func IsValidAllocationMethod(method AllocationMethod) bool {
+	return method == AllocationMethodProportionalV1
+}
+
 type Charge struct {
 	ID         string `json:"id"`
 	TenantID   string `json:"tenant_id"`
@@ -186,6 +200,10 @@ type Charge struct {
 // item (e.g. "rental_bundled_item" with the bundled item key, or
 // "utility_account" when an UtilityAccount in BUNDLED mode was inlined).
 type LineItem struct {
+	// ID is the stable identity used by PaymentEntry.Allocations. It is
+	// generated server-side from the charge and item position so retries and
+	// regenerated JSON keep the same relationship.
+	ID          string `json:"id"`
 	Description string `json:"description"`
 	AmountCents int64  `json:"amount_cents"`
 	SourceType  string `json:"source_type,omitempty"`
@@ -197,6 +215,9 @@ type LineItem struct {
 	// SettlementMode classifies how the collected value settles to the
 	// economic owner (arrecadacao, liquidacao_direta, reembolso, compensacao).
 	SettlementMode SettlementMode `json:"settlement_mode,omitempty"`
+	// RuleVersionID freezes the configuration/rule revision that produced
+	// this item. Legacy/manual rows may use the charge-item policy version.
+	RuleVersionID string `json:"rule_version_id"`
 }
 
 // Allocation records how one slice of a payment settles to a charge item and
@@ -243,6 +264,8 @@ type PaymentEntry struct {
 	AmountCents int64     `json:"amount_cents"`
 	Method      string    `json:"method"`
 	PaidAt      time.Time `json:"paid_at"`
+	// AllocationMethod makes the payment-partial appropriation rule explicit.
+	AllocationMethod AllocationMethod `json:"allocation_method,omitempty"`
 	// Allocations split this payment into destination slices (owner_payable,
 	// revenue, commission_payable, ...) per charge item. Empty for payments
 	// recorded before the titularidade econômica dimension existed; Σ
@@ -289,11 +312,50 @@ func NewWithLineItems(contractID, tenantPartyID, ownerID, propertyID, tenantID s
 	if err != nil {
 		return nil, err
 	}
-	if err := ValidateLineItems(items, c.Amount.Cents()); err != nil {
+	if err := c.SetLineItems(items); err != nil {
 		return nil, err
 	}
-	c.LineItems = items
 	return c, nil
+}
+
+// SetLineItems normalizes server-owned identities/defaults and replaces the
+// charge composition atomically. Callers must still enforce lifecycle rules
+// (paid charges cannot be edited) before invoking it.
+func (c *Charge) SetLineItems(items []LineItem) error {
+	normalized := make([]LineItem, len(items))
+	for i, item := range items {
+		item.ID = deterministicLineItemID(c, i, item)
+		if strings.TrimSpace(item.EconomicOwnerID) == "" {
+			item.EconomicOwnerID = c.OwnerID
+		}
+		if item.SettlementMode == "" {
+			item.SettlementMode = SettlementModeCollection
+		}
+		if strings.TrimSpace(item.RuleVersionID) == "" {
+			item.RuleVersionID = deterministicRuleVersionID(c, item)
+		}
+		normalized[i] = item
+	}
+	if err := ValidateLineItems(normalized, c.Amount.Cents()); err != nil {
+		return err
+	}
+	c.LineItems = normalized
+	return nil
+}
+
+func deterministicLineItemID(c *Charge, index int, item LineItem) string {
+	// Contract + competence are stable when a recurring charge is rebuilt in
+	// memory; the aggregate UUID is intentionally not used because a repair
+	// creates a fresh candidate before updating the existing row in place.
+	key := fmt.Sprintf("toca/charge-item/v1|%s|%s|%s|%s|%d|%s|%s",
+		strings.TrimSpace(c.TenantID), strings.TrimSpace(c.ContractID), strings.TrimSpace(c.ReferenceMonth), c.Type,
+		index, strings.TrimSpace(item.SourceType), strings.TrimSpace(item.SourceID))
+	return uuid.NewSHA1(uuid.NameSpaceURL, []byte(key)).String()
+}
+
+func deterministicRuleVersionID(c *Charge, item LineItem) string {
+	key := fmt.Sprintf("toca/charge-item-rule/v1|%s|%s|%s|%s|%s", strings.TrimSpace(c.TenantID), strings.TrimSpace(c.ContractID), strings.TrimSpace(c.ReferenceMonth), strings.TrimSpace(item.SourceType), strings.TrimSpace(item.SourceID))
+	return uuid.NewSHA1(uuid.NameSpaceURL, []byte(key)).String()
 }
 
 // ValidateLineItems checks that the breakdown matches the parent amount.
@@ -306,6 +368,9 @@ func ValidateLineItems(items []LineItem, totalCents int64) error {
 	}
 	var sum int64
 	for i, it := range items {
+		if strings.TrimSpace(it.ID) == "" {
+			return fmt.Errorf("line_items[%d]: id is required", i)
+		}
 		if it.AmountCents <= 0 {
 			return fmt.Errorf("line_items[%d]: amount_cents must be > 0", i)
 		}
@@ -314,6 +379,12 @@ func ValidateLineItems(items []LineItem, totalCents int64) error {
 		}
 		if !IsValidSettlementMode(it.SettlementMode) {
 			return fmt.Errorf("line_items[%d]: invalid settlement_mode %q", i, it.SettlementMode)
+		}
+		if strings.TrimSpace(it.EconomicOwnerID) == "" {
+			return fmt.Errorf("line_items[%d]: economic_owner_id is required", i)
+		}
+		if strings.TrimSpace(it.RuleVersionID) == "" {
+			return fmt.Errorf("line_items[%d]: rule_version_id is required", i)
 		}
 		sum += it.AmountCents
 	}
@@ -346,8 +417,15 @@ func NewAllocation(paymentID, chargeItemID, beneficiaryPartyID string, allocatio
 	if amountCents <= 0 {
 		return nil, errors.New("allocation amount_cents must be > 0")
 	}
+	if strings.TrimSpace(ruleVersionID) == "" {
+		return nil, errors.New("allocation rule_version_id is required")
+	}
+	allocationID := uuid.NewSHA1(uuid.NameSpaceURL, []byte(strings.Join([]string{
+		"toca/payment-allocation/v1", strings.TrimSpace(paymentID), strings.TrimSpace(chargeItemID),
+		string(allocationType), strings.TrimSpace(beneficiaryPartyID), strings.TrimSpace(ruleVersionID),
+	}, "|"))).String()
 	return &Allocation{
-		ID:                 uuid.New().String(),
+		ID:                 allocationID,
 		PaymentID:          paymentID,
 		ChargeItemID:       chargeItemID,
 		AmountCents:        amountCents,
@@ -366,6 +444,9 @@ func ValidateAllocations(allocations []Allocation, paymentCents int64) error {
 	}
 	var sum int64
 	for i, a := range allocations {
+		if strings.TrimSpace(a.ID) == "" {
+			return fmt.Errorf("allocations[%d]: id is required", i)
+		}
 		if a.AmountCents <= 0 {
 			return fmt.Errorf("allocations[%d]: amount_cents must be > 0", i)
 		}
@@ -380,6 +461,9 @@ func ValidateAllocations(allocations []Allocation, paymentCents int64) error {
 		}
 		if !IsValidAllocationType(a.AllocationType) {
 			return fmt.Errorf("allocations[%d]: invalid allocation_type %q", i, a.AllocationType)
+		}
+		if strings.TrimSpace(a.RuleVersionID) == "" {
+			return fmt.Errorf("allocations[%d]: rule_version_id is required", i)
 		}
 		sum += a.AmountCents
 	}
@@ -426,6 +510,13 @@ func (c *Charge) Pay(amount float64, method string) error {
 // reusing the ID with different data is rejected. All comparisons are made
 // in cents so rounding cannot turn a partial payment into an overpayment.
 func (c *Charge) ApplyPayment(paymentID string, amount float64, method string, paidAt time.Time) (bool, error) {
+	return c.ApplyPaymentWithAllocations(paymentID, amount, method, paidAt, "", nil)
+}
+
+// ApplyPaymentWithAllocations appends a payment together with the explicit,
+// cent-conserving appropriation that produced its economic destinations.
+// Empty allocations remain supported for legacy charges without typed items.
+func (c *Charge) ApplyPaymentWithAllocations(paymentID string, amount float64, method string, paidAt time.Time, allocationMethod AllocationMethod, allocations []Allocation) (bool, error) {
 	paymentID = strings.TrimSpace(paymentID)
 	method = strings.TrimSpace(method)
 	if paymentID == "" {
@@ -450,7 +541,8 @@ func (c *Charge) ApplyPayment(paymentID string, amount float64, method string, p
 		// PaidAt is deliberately not compared: automatic payment endpoints
 		// stamp server time, which naturally differs on an HTTP retry. The
 		// first accepted timestamp remains authoritative.
-		if entry.AmountCents != moneyAmount.Cents() || entry.Method != method {
+		if entry.AmountCents != moneyAmount.Cents() || entry.Method != method ||
+			entry.AllocationMethod != allocationMethod || !sameAllocations(entry.Allocations, allocations) {
 			return false, errors.New("payment id was already used with different data")
 		}
 		return false, nil
@@ -477,12 +569,27 @@ func (c *Charge) ApplyPayment(paymentID string, amount float64, method string, p
 	if moneyAmount.Cents() > remainingCents {
 		return false, fmt.Errorf("payment exceeds outstanding balance by %d cents", moneyAmount.Cents()-remainingCents)
 	}
+	if len(allocations) > 0 {
+		if !IsValidAllocationMethod(allocationMethod) {
+			return false, fmt.Errorf("invalid allocation_method %q", allocationMethod)
+		}
+		if err := ValidateAllocations(allocations, moneyAmount.Cents()); err != nil {
+			return false, err
+		}
+		if err := c.validateAllocationCoverage(paymentID, allocations); err != nil {
+			return false, err
+		}
+	} else if allocationMethod != "" {
+		return false, errors.New("allocation_method requires allocations")
+	}
 
 	c.Payments = append(c.Payments, PaymentEntry{
-		ID:          paymentID,
-		AmountCents: moneyAmount.Cents(),
-		Method:      method,
-		PaidAt:      paidAt,
+		ID:               paymentID,
+		AmountCents:      moneyAmount.Cents(),
+		Method:           method,
+		PaidAt:           paidAt,
+		AllocationMethod: allocationMethod,
+		Allocations:      append([]Allocation(nil), allocations...),
 	})
 	accumulated := valueobjects.NewMoney(paidCents + moneyAmount.Cents())
 	c.PaidAmount = &accumulated
@@ -495,6 +602,45 @@ func (c *Charge) ApplyPayment(paymentID string, amount float64, method string, p
 		c.Status = StatusPartiallyPaid
 	}
 	return true, nil
+}
+
+func sameAllocations(left, right []Allocation) bool {
+	if len(left) != len(right) {
+		return false
+	}
+	for i := range left {
+		if left[i] != right[i] {
+			return false
+		}
+	}
+	return true
+}
+
+func (c *Charge) validateAllocationCoverage(paymentID string, allocations []Allocation) error {
+	capacity := make(map[string]int64, len(c.LineItems))
+	for _, item := range c.LineItems {
+		capacity[item.ID] = item.AmountCents
+	}
+	used := make(map[string]int64, len(capacity))
+	for _, payment := range c.Payments {
+		for _, allocation := range payment.Allocations {
+			used[allocation.ChargeItemID] += allocation.AmountCents
+		}
+	}
+	for i, allocation := range allocations {
+		if allocation.PaymentID != paymentID {
+			return fmt.Errorf("allocations[%d]: payment_id does not match payment", i)
+		}
+		limit, ok := capacity[allocation.ChargeItemID]
+		if !ok {
+			return fmt.Errorf("allocations[%d]: unknown charge_item_id %q", i, allocation.ChargeItemID)
+		}
+		used[allocation.ChargeItemID] += allocation.AmountCents
+		if used[allocation.ChargeItemID] > limit {
+			return fmt.Errorf("allocations[%d]: charge item %s exceeds %d cents", i, allocation.ChargeItemID, limit)
+		}
+	}
+	return nil
 }
 
 func (c *Charge) Cancel() error {
