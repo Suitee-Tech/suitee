@@ -91,4 +91,50 @@ describe("NovaCobrancaModal (edit)", () => {
     expect(payload.line_items).toEqual([{ description: "Condomínio", amount_cents: 30000 }]);
     expect(payload.amount).toBe(300);
   });
+
+  it("preserva identidade, titularidade econômica e regra ao editar itens gerados", async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    const onSave = vi.fn().mockResolvedValue(undefined);
+    renderInRouter(
+      <NovaCobrancaModal
+        mode="edit"
+        initial={{
+          ...baseInitial,
+          amount: 6000,
+          line_items: [
+            {
+              id: "item-condominio",
+              description: "Condomínio",
+              amount_cents: 70000,
+              source_type: "rental_bundled_item",
+              source_id: "condominio",
+              economic_owner_id: "owner-marisa",
+              settlement_mode: "liquidacao_direta",
+              rule_version_id: "rule-2026-08",
+            },
+          ],
+        }}
+        contracts={CONTRACTS}
+        properties={PROPERTIES}
+        onClose={vi.fn()}
+        onSave={onSave}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: /salvar alterações/i }));
+
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
+    expect(onSave.mock.calls[0][0].line_items).toEqual([
+      {
+        id: "item-condominio",
+        description: "Condomínio",
+        amount_cents: 70000,
+        source_type: "rental_bundled_item",
+        source_id: "condominio",
+        economic_owner_id: "owner-marisa",
+        settlement_mode: "liquidacao_direta",
+        rule_version_id: "rule-2026-08",
+      },
+    ]);
+  });
 });

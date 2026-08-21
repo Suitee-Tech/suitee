@@ -29,11 +29,14 @@ type Account string
 // Plano de contas mínimo do domínio financeiro.
 const (
 	// Ativos.
-	AccountCash              Account = "cash"               // caixa
+	AccountCash               Account = "cash"                // caixa
 	AccountAccountsReceivable Account = "accounts_receivable" // contas a receber (inquilino/comprador)
 	// Passivos.
 	AccountCommissionPayable Account = "commission_payable" // comissão a pagar ao corretor
 	AccountOwnerPayable      Account = "owner_payable"      // repasse a pagar ao proprietário
+	AccountPartnerPayable    Account = "partner_payable"    // valor devido a empresa parceira
+	AccountRoyaltyPayable    Account = "royalty_payable"    // royalty devido a franqueadora
+	AccountTaxWithheld       Account = "tax_withheld"       // tributo retido a recolher
 	AccountWithdrawalPayable Account = "withdrawal_payable" // saque a pagar
 	// Patrimônio líquido.
 	AccountEquity Account = "equity" // patrimônio líquido da imobiliária (disponível para saque)
@@ -49,6 +52,9 @@ var ValidAccounts = map[Account]bool{
 	AccountAccountsReceivable: true,
 	AccountCommissionPayable:  true,
 	AccountOwnerPayable:       true,
+	AccountPartnerPayable:     true,
+	AccountRoyaltyPayable:     true,
+	AccountTaxWithheld:        true,
 	AccountWithdrawalPayable:  true,
 	AccountEquity:             true,
 	AccountRevenue:            true,
@@ -76,9 +82,14 @@ const (
 // Leg é uma perna de um lançamento: uma conta, uma direção e um valor em
 // centavos estritamente positivo. A direção carrega o sinal econômico.
 type Leg struct {
-	Account     Account   `json:"account"`
-	Direction   Direction `json:"direction"`
-	AmountCents int64     `json:"amount_cents"`
+	Account            Account   `json:"account"`
+	Direction          Direction `json:"direction"`
+	AmountCents        int64     `json:"amount_cents"`
+	AllocationID       string    `json:"allocation_id,omitempty"`
+	ChargeItemID       string    `json:"charge_item_id,omitempty"`
+	ManagedBillID      string    `json:"managed_bill_id,omitempty"`
+	BeneficiaryPartyID string    `json:"beneficiary_party_id,omitempty"`
+	RuleVersionID      string    `json:"rule_version_id,omitempty"`
 }
 
 // Entry é um lançamento contábil imutável de dupla entrada.
@@ -183,10 +194,7 @@ func (e *Entry) Reverse(reason, operatorID string) (*Entry, error) {
 	}
 	legs := make([]Leg, len(e.Legs))
 	for i, leg := range e.Legs {
-		legs[i] = Leg{
-			Account:     leg.Account,
-			AmountCents: leg.AmountCents,
-		}
+		legs[i] = leg
 		switch leg.Direction {
 		case Debit:
 			legs[i].Direction = Credit
@@ -266,4 +274,5 @@ var (
 	ErrInvalidEntry            = errors.New("invalid journal entry")
 	ErrInvalidStatusTransition = errors.New("invalid journal status transition")
 	ErrEntryAlreadyExists      = errors.New("journal entry already exists")
+	ErrSourceEventConflict     = errors.New("journal source event already exists with different posting")
 )

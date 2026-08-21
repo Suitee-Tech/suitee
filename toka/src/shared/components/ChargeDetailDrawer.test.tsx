@@ -1,0 +1,138 @@
+import { render, screen } from "@testing-library/react";
+import { MemoryRouter } from "react-router";
+import { describe, expect, it, vi } from "vitest";
+
+import type { Charge } from "../services/charge.service";
+import { ChargeDetailDrawer } from "./ChargeDetailDrawer";
+
+const caseGuideCharge: Charge = {
+  id: "charge-aug-2026",
+  tenant_id: "imobiliaria-estrela",
+  contract_id: "ctr-plm245",
+  tenant_party_id: "party-pedro",
+  owner_id: "party-marisa",
+  property_id: "property-palmeiras-245",
+  type: "RENT",
+  description: "Aluguel e encargos — agosto/2026",
+  reference_month: "2026-08",
+  amount: 6000,
+  late_fee: 0,
+  interest: 0,
+  discount: 0,
+  total_amount: 6000,
+  due_date: "2026-08-10T12:00:00.000Z",
+  paid_at: "2026-08-10T12:30:00.000Z",
+  paid_amount: 6000,
+  payment_method: "pix",
+  status: "PAID",
+  line_items: [
+    {
+      id: "item-rent",
+      description: "Aluguel",
+      amount_cents: 500000,
+      source_type: "rental_base",
+      source_id: "cfg-palmeiras",
+      economic_owner_id: "party-marisa",
+      settlement_mode: "arrecadacao",
+      rule_version_id: "rule-rent-v1",
+    },
+    {
+      id: "item-condo",
+      description: "Condomínio",
+      amount_cents: 70000,
+      source_type: "rental_bundled_item",
+      source_id: "condominio",
+      economic_owner_id: "party-marisa",
+      settlement_mode: "liquidacao_direta",
+      rule_version_id: "rule-condo-v1",
+    },
+    {
+      id: "item-iptu",
+      description: "IPTU",
+      amount_cents: 30000,
+      source_type: "rental_bundled_item",
+      source_id: "iptu",
+      economic_owner_id: "party-marisa",
+      settlement_mode: "liquidacao_direta",
+      rule_version_id: "rule-iptu-v1",
+    },
+  ],
+  payments: [
+    {
+      id: "payment-pix-1",
+      amount_cents: 600000,
+      method: "pix",
+      paid_at: "2026-08-10T12:30:00.000Z",
+      allocation_method: "proportional_v1",
+      allocations: [
+        {
+          id: "allocation-owner-rent",
+          payment_id: "payment-pix-1",
+          charge_item_id: "item-rent",
+          amount_cents: 460000,
+          allocation_type: "owner_payable",
+          beneficiary_party_id: "party-marisa",
+          rule_version_id: "rule-rent-v1",
+        },
+        {
+          id: "allocation-admin-fee",
+          payment_id: "payment-pix-1",
+          charge_item_id: "item-rent",
+          amount_cents: 40000,
+          allocation_type: "revenue",
+          beneficiary_party_id: "imobiliaria-estrela",
+          rule_version_id: "rule-admin-v1",
+        },
+        {
+          id: "allocation-condo",
+          payment_id: "payment-pix-1",
+          charge_item_id: "item-condo",
+          amount_cents: 70000,
+          allocation_type: "owner_payable",
+          beneficiary_party_id: "party-marisa",
+          rule_version_id: "rule-condo-v1",
+        },
+        {
+          id: "allocation-iptu",
+          payment_id: "payment-pix-1",
+          charge_item_id: "item-iptu",
+          amount_cents: 30000,
+          allocation_type: "owner_payable",
+          beneficiary_party_id: "party-marisa",
+          rule_version_id: "rule-iptu-v1",
+        },
+      ],
+    },
+  ],
+  created_at: "2026-08-01T12:00:00.000Z",
+  updated_at: "2026-08-10T12:30:00.000Z",
+};
+
+describe("ChargeDetailDrawer", () => {
+  it("expõe titularidade, modo de liquidação e composição alocada do caso-guia", () => {
+    render(
+      <MemoryRouter>
+        <ChargeDetailDrawer
+          charge={caseGuideCharge}
+          ownerLabel="Marisa Andrade Ferreira"
+          tenantLabel="Pedro Henrique Lima Costa"
+          propertyLabel="Rua das Palmeiras, 245, apto 62"
+          onClose={vi.fn()}
+          onAction={vi.fn()}
+        />
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByText("Composição econômica")).toBeInTheDocument();
+    expect(screen.getByText("Arrecadação")).toBeInTheDocument();
+    expect(screen.getAllByText("Liquidação direta")).toHaveLength(2);
+    expect(screen.getAllByText(/Titular econômico:/)).toHaveLength(3);
+    expect(screen.getAllByText("Marisa Andrade Ferreira").length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByText("Pagamentos e composição alocada (1)")).toBeInTheDocument();
+    expect(screen.getByText(/proportional_v1/)).toBeInTheDocument();
+    expect(screen.getAllByText(/Repasse ao proprietário/)).toHaveLength(3);
+    expect(screen.getByText(/Receita da imobiliária/)).toBeInTheDocument();
+    expect(screen.getByText("Alocado: R$ 6.000,00 de R$ 6.000,00")).toBeInTheDocument();
+    expect(screen.getAllByText(/Regra rule-/).length).toBeGreaterThanOrEqual(4);
+  });
+});

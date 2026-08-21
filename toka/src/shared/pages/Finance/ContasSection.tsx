@@ -13,6 +13,7 @@ import { clsx } from "clsx";
 
 import { ContractStatus, type Contract } from "../../contracts/types";
 import type { ExportConfig } from "../../components/ExportReportModal";
+import { ManagedBillsPanel } from "../../components/finance/ManagedBillsPanel";
 import { EmptyState } from "../../ui/EmptyState";
 import { Button } from "../../ui/button";
 import type { FilterAction } from "./state";
@@ -132,6 +133,17 @@ export function ContasSection({
     [dynamicContas, contasSearch]
   );
 
+  const propertyLabels = useMemo(
+    () => Object.fromEntries(
+      contracts.flatMap((contract) =>
+        contract.property_id
+          ? [[contract.property_id, contract.property_title || contract.property_id] as const]
+          : [],
+      ),
+    ),
+    [contracts],
+  );
+
  const totalEstimado = dynamicContas.reduce((acc, curr) => acc + curr.valor, 0);
  const countAutomaticas = dynamicContas.filter(c => c.status === 'Automático').length;
  const countManuais = dynamicContas.filter(c => c.status === 'Manual').length;
@@ -139,9 +151,9 @@ export function ContasSection({
 
  const dynamicStatsContas = [
  { label: "Total Estimado", value: formatCurrency(totalEstimado), icon: DollarSign, colorClass: "text-primary-600", bgClass: "bg-primary-50" },
- { label: "Automáticas", value: countAutomaticas.toString(), icon: Zap, colorClass: "text-primary-600", bgClass: "bg-primary-50" },
+ { label: "Débito configurado", value: countAutomaticas.toString(), icon: Zap, colorClass: "text-primary-600", bgClass: "bg-primary-50" },
  { label: "Manuais", value: countManuais.toString(), icon: Hand, colorClass: "text-muted-foreground", bgClass: "bg-muted" },
- { label: "Valor Automático", value: formatCurrency(valorAutomatico), icon: CheckCircle2, colorClass: "text-status-ok", bgClass: "bg-status-ok-soft" },
+ { label: "Estimativa com débito", value: formatCurrency(valorAutomatico), icon: CheckCircle2, colorClass: "text-status-ok", bgClass: "bg-status-ok-soft" },
  ];
 
  return (
@@ -165,7 +177,7 @@ export function ContasSection({
   <h3 className="text-base font-bold text-foreground mb-1">Contas de Consumo</h3>
  <p className="text-sm text-muted-foreground">
  Visualize as despesas vinculadas a imóveis locados (água, luz, IPTU, condomínio).<br/>
- Aqui você acompanha quais contas são pagas automaticamente e quais requerem pagamento manual.
+ Aqui você acompanha configurações de débito; pagamentos e conciliações efetivos ficam nas contas administradas.
  </p>
  </div>
  </div>
@@ -173,6 +185,12 @@ export function ContasSection({
  </motion.div>
  )}
  </AnimatePresence>
+
+ <ManagedBillsPanel
+ contractId={selectedContractId}
+ search={contasSearch}
+ propertyLabels={propertyLabels}
+ />
 
  <AnimatePresence>
  {!focusMode && (
@@ -268,7 +286,7 @@ export function ContasSection({
 
  <div className="flex bg-muted border-b border-border">
  <button className="flex-1 py-3 text-sm font-medium text-muted-foreground hover:text-foreground border-b-2 border-transparent">Todas ({dynamicContas.length})</button>
- <button className="flex-1 py-3 text-sm font-bold text-primary-600 border-b-2 border-primary-600">Automaticas ({countAutomaticas})</button>
+ <button className="flex-1 py-3 text-sm font-bold text-primary-600 border-b-2 border-primary-600">Com débito ({countAutomaticas})</button>
  <button className="flex-1 py-3 text-sm font-medium text-muted-foreground hover:text-foreground border-b-2 border-transparent">Manuais ({countManuais})</button>
  </div>
 
@@ -306,7 +324,7 @@ export function ContasSection({
               {item.autoPay ? (
                 <div className="flex items-center gap-2">
                   <span className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-bold text-primary-900 bg-primary-50 border border-primary-200 rounded-lg">
-                    <Zap className="w-3.5 h-3.5" /> Pagamento Automático
+                    <Zap className="w-3.5 h-3.5" /> Débito configurado
                   </span>
                   <span className="inline-flex items-center px-2 py-1 text-micro font-bold text-white bg-primary-500 rounded-md">
                     Automático

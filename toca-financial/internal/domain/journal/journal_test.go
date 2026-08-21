@@ -109,6 +109,35 @@ func TestReverse_ProducesBalancedMirror(t *testing.T) {
 	}
 }
 
+func TestReverse_PreservesManagedBillAndAllocationTrace(t *testing.T) {
+	now := time.Date(2026, 8, 12, 0, 0, 0, 0, time.UTC)
+	original, err := New("tenant-1", "contract-1", "conta administrada", now, []Leg{
+		{
+			Account: AccountOwnerPayable, Direction: Debit, AmountCents: 70000,
+			AllocationID: "allocation-1", ChargeItemID: "charge-item-1", ManagedBillID: "managed-bill-1",
+			BeneficiaryPartyID: "owner-1", RuleVersionID: "rule-v1",
+		},
+		{
+			Account: AccountCash, Direction: Credit, AmountCents: 70000,
+			AllocationID: "allocation-1", ChargeItemID: "charge-item-1", ManagedBillID: "managed-bill-1",
+			BeneficiaryPartyID: "owner-1", RuleVersionID: "rule-v1",
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	reversed, err := original.Reverse("bank rejection", "operator-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, leg := range reversed.Legs {
+		if leg.ManagedBillID != "managed-bill-1" || leg.AllocationID != "allocation-1" ||
+			leg.ChargeItemID != "charge-item-1" || leg.BeneficiaryPartyID != "owner-1" || leg.RuleVersionID != "rule-v1" {
+			t.Fatalf("reversal leg %d lost economic trace: %+v", i, leg)
+		}
+	}
+}
+
 func TestReverse_And_MarkReversed_NetZero(t *testing.T) {
 	now := time.Now().UTC()
 	original, _ := New("tenant-1", "contract-1", "receita", now, []Leg{

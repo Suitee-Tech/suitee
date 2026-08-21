@@ -2,12 +2,14 @@ package services
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"testing"
 	"time"
 
 	"github.com/oginoino/toca/pkg/domain/valueobjects"
 	"github.com/oginoino/toca/toca-financial/internal/domain/charge"
+	"github.com/oginoino/toca/toca-financial/internal/domain/managed_bill"
 	"github.com/oginoino/toca/toca-financial/internal/domain/transfer"
 )
 
@@ -28,7 +30,12 @@ func cloneOwnerTransfer(item *transfer.OwnerTransfer) *transfer.OwnerTransfer {
 		return nil
 	}
 	clone := *item
+	if item.OwnerBalance != nil {
+		balance := *item.OwnerBalance
+		clone.OwnerBalance = &balance
+	}
 	clone.DeductionDetails = append([]transfer.Deduction(nil), item.DeductionDetails...)
+	clone.OwnerBalanceMovements = append([]transfer.OwnerBalanceMovement(nil), item.OwnerBalanceMovements...)
 	clone.History = append([]transfer.HistoryEntry(nil), item.History...)
 	return &clone
 }
@@ -258,6 +265,60 @@ func newTransferGateCharge(t *testing.T, status charge.Status, paidCents *int64)
 
 func centsPtr(value int64) *int64 { return &value }
 
+func newAllocatedPaidRentCharge(
+	t *testing.T,
+	id string,
+	totalCents int64,
+	items []charge.LineItem,
+	allocations []charge.Allocation,
+) *charge.Charge {
+	t.Helper()
+	c, err := charge.New(
+		"contract-transfer",
+		"payer-transfer",
+		"owner-transfer",
+		"property-transfer",
+		"tenant-transfer",
+		charge.TypeRent,
+		"Aluguel + Encargos",
+		"2026-08",
+		float64(totalCents)/100,
+		time.Date(2026, time.August, 10, 0, 0, 0, 0, time.UTC),
+	)
+	if err != nil {
+		t.Fatalf("create allocated charge fixture: %v", err)
+	}
+	c.ID = id
+	c.LineItems = append([]charge.LineItem(nil), items...)
+	c.Payments = []charge.PaymentEntry{{
+		ID:          "payment-allocated",
+		AmountCents: totalCents,
+		Method:      "PIX",
+		PaidAt:      time.Date(2026, time.August, 10, 12, 0, 0, 0, time.UTC),
+		Allocations: append([]charge.Allocation(nil), allocations...),
+	}}
+	c.Status = charge.StatusPaid
+	paid := valueobjects.NewMoney(totalCents)
+	c.PaidAmount = &paid
+	return c
+}
+
+func allocatedSlice(id, itemID string, amountCents int64, allocationType charge.AllocationType, beneficiary string) charge.Allocation {
+	return allocatedSliceForPayment(id, "payment-allocated", itemID, amountCents, allocationType, beneficiary)
+}
+
+func allocatedSliceForPayment(id, paymentID, itemID string, amountCents int64, allocationType charge.AllocationType, beneficiary string) charge.Allocation {
+	return charge.Allocation{
+		ID:                 id,
+		PaymentID:          paymentID,
+		ChargeItemID:       itemID,
+		AmountCents:        amountCents,
+		AllocationType:     allocationType,
+		BeneficiaryPartyID: beneficiary,
+		RuleVersionID:      "rule-v1",
+	}
+}
+
 func TestTransferServiceRejectsEveryNonFullyPaidCharge(t *testing.T) {
 	tests := []struct {
 		name      string
@@ -321,6 +382,264 @@ func TestTransferChargeHookCreatesExactlyOnceOnlyAfterFullSettlement(t *testing.
 	}
 }
 
+func TestTransferServiceBuildsOwnerBalanceFromAccumulatedAllocations(t *testing.T) {
+	items := []charge.LineItem{
+		{
+			ID: "rent-item", Description: "Aluguel", AmountCents: 500000,
+			SourceType: "rental_base", SourceID: "rent-config", EconomicOwnerID: "owner-transfer",
+			SettlementMode: charge.SettlementModeCollection, RuleVersionID: "rule-v1",
+		},
+		{
+			ID: "condo-item", Description: "Condomínio", AmountCents: 70000,
+			SourceType: "rental_bundled_item", SourceID: "condominio", EconomicOwnerID: "owner-transfer",
+			SettlementMode: charge.SettlementModeDirectLiquidation, RuleVersionID: "rule-v1",
+		},
+		{
+			ID: "iptu-item", Description: "IPTU", AmountCents: 30000,
+			SourceType: "rental_bundled_item", SourceID: "iptu", EconomicOwnerID: "owner-transfer",
+			SettlementMode: charge.SettlementModeDirectLiquidation, RuleVersionID: "rule-v1",
+		},
+	}
+	allocations := []charge.Allocation{
+		allocatedSlice("allocation-owner-rent", "rent-item", 460000, charge.AllocationTypeOwnerPayable, "owner-transfer"),
+		allocatedSlice("allocation-admin-fee", "rent-item", 40000, charge.AllocationTypeRevenue, "tenant-transfer"),
+		allocatedSlice("allocation-owner-condo", "condo-item", 70000, charge.AllocationTypeOwnerPayable, "owner-transfer"),
+		allocatedSlice("allocation-owner-iptu", "iptu-item", 30000, charge.AllocationTypeOwnerPayable, "owner-transfer"),
+	}
+	c := newAllocatedPaidRentCharge(t, "charge-allocated", 600000, items, allocations)
+	// Two partial payments exercise the accumulated-allocation path. Their
+	// economic slices add up to the canonical full settlement.
+	c.Payments = []charge.PaymentEntry{
+		{
+			ID: "payment-partial-1", AmountCents: 300000, Method: "PIX", PaidAt: time.Date(2026, time.August, 5, 12, 0, 0, 0, time.UTC),
+			Allocations: []charge.Allocation{
+				allocatedSliceForPayment("a1-owner-rent", "payment-partial-1", "rent-item", 230000, charge.AllocationTypeOwnerPayable, "owner-transfer"),
+				allocatedSliceForPayment("a1-admin-fee", "payment-partial-1", "rent-item", 20000, charge.AllocationTypeRevenue, "tenant-transfer"),
+				allocatedSliceForPayment("a1-owner-condo", "payment-partial-1", "condo-item", 35000, charge.AllocationTypeOwnerPayable, "owner-transfer"),
+				allocatedSliceForPayment("a1-owner-iptu", "payment-partial-1", "iptu-item", 15000, charge.AllocationTypeOwnerPayable, "owner-transfer"),
+			},
+		},
+		{
+			ID: "payment-partial-2", AmountCents: 300000, Method: "PIX", PaidAt: time.Date(2026, time.August, 10, 12, 0, 0, 0, time.UTC),
+			Allocations: []charge.Allocation{
+				allocatedSliceForPayment("a2-owner-rent", "payment-partial-2", "rent-item", 230000, charge.AllocationTypeOwnerPayable, "owner-transfer"),
+				allocatedSliceForPayment("a2-admin-fee", "payment-partial-2", "rent-item", 20000, charge.AllocationTypeRevenue, "tenant-transfer"),
+				allocatedSliceForPayment("a2-owner-condo", "payment-partial-2", "condo-item", 35000, charge.AllocationTypeOwnerPayable, "owner-transfer"),
+				allocatedSliceForPayment("a2-owner-iptu", "payment-partial-2", "iptu-item", 15000, charge.AllocationTypeOwnerPayable, "owner-transfer"),
+			},
+		},
+	}
+	repo := &paymentGateTransferRepo{}
+	svc := NewTransferService(repo)
+
+	created, wasCreated, err := svc.EnsureMonthlyForChargePaid(context.Background(), c, 8)
+	if err != nil || !wasCreated {
+		t.Fatalf("allocation-aware transfer: transfer=%+v created=%v err=%v", created, wasCreated, err)
+	}
+	if created.GrossRent != 5000 || created.AdminFeePercent != 8 || created.AdminFeeAmount != 400 {
+		t.Fatalf("wrong rental base/admin fee: gross=%.2f pct=%.4f fee=%.2f", created.GrossRent, created.AdminFeePercent, created.AdminFeeAmount)
+	}
+	if created.OwnerBalance == nil {
+		t.Fatal("allocation-aware transfer must persist owner balance")
+	}
+	if created.OwnerBalance.TotalCents != 560000 || created.OwnerBalance.ReservedCents != 100000 || created.OwnerBalance.BlockedCents != 0 {
+		t.Fatalf("wrong owner payable buckets: %+v", created.OwnerBalance)
+	}
+	if created.OwnerBalance.AvailableCents() != 460000 || created.NetAmount != 4600 {
+		t.Fatalf("wrong available transfer: balance=%+v net=%.2f", created.OwnerBalance, created.NetAmount)
+	}
+
+	retry, wasCreated, err := svc.EnsureMonthlyForChargePaid(context.Background(), c, 8)
+	if err != nil || wasCreated || retry.ID != created.ID || repo.createCalls != 1 {
+		t.Fatalf("allocation-aware retry was not idempotent: retry=%+v created=%v calls=%d err=%v", retry, wasCreated, repo.createCalls, err)
+	}
+}
+
+func TestTransferChargeHookEnsuresManagedBillsAndRetryPreservesConsumedReserve(t *testing.T) {
+	items := []charge.LineItem{
+		{
+			ID: "rent-item", Description: "Aluguel", AmountCents: 500000,
+			SourceType: "rental_base", SourceID: "rent-config", EconomicOwnerID: "owner-transfer",
+			SettlementMode: charge.SettlementModeCollection, RuleVersionID: "rule-v1",
+		},
+		{
+			ID: "condo-item", Description: "Condominio", AmountCents: 70000,
+			SourceType: "rental_bundled_item", SourceID: "condominio", EconomicOwnerID: "owner-transfer",
+			SettlementMode: charge.SettlementModeDirectLiquidation, RuleVersionID: "rule-v1",
+		},
+		{
+			ID: "iptu-item", Description: "IPTU", AmountCents: 30000,
+			SourceType: "rental_bundled_item", SourceID: "iptu", EconomicOwnerID: "owner-transfer",
+			SettlementMode: charge.SettlementModeDirectLiquidation, RuleVersionID: "rule-v1",
+		},
+	}
+	allocations := []charge.Allocation{
+		allocatedSlice("allocation-owner-rent", "rent-item", 460000, charge.AllocationTypeOwnerPayable, "owner-transfer"),
+		allocatedSlice("allocation-admin-fee", "rent-item", 40000, charge.AllocationTypeRevenue, "tenant-transfer"),
+		allocatedSlice("allocation-owner-condo", "condo-item", 70000, charge.AllocationTypeOwnerPayable, "owner-transfer"),
+		allocatedSlice("allocation-owner-iptu", "iptu-item", 30000, charge.AllocationTypeOwnerPayable, "owner-transfer"),
+	}
+	c := newAllocatedPaidRentCharge(t, "charge-managed-bills", 600000, items, allocations)
+	transferRepo := &chargeIdentityTransferRepo{}
+	billRepo := newFakeManagedBillRepo()
+	journalRepo := newFakeJournalRepo()
+	billService := NewManagedBillService(billRepo, transferRepo).WithJournalService(NewJournalService(journalRepo))
+	hook := NewTransferChargeHook(NewTransferService(transferRepo), nil).WithManagedBillService(billService)
+	ctx := context.Background()
+
+	if err := hook.EnsureMonthlyForChargePaid(ctx, c); err != nil {
+		t.Fatalf("initial charge hook: %v", err)
+	}
+	ownerTransfer, err := transferRepo.GetBySourceChargeID(ctx, c.TenantID, c.ID)
+	if err != nil || ownerTransfer == nil {
+		t.Fatalf("load transfer: transfer=%+v err=%v", ownerTransfer, err)
+	}
+	if ownerTransfer.OwnerBalance == nil || ownerTransfer.OwnerBalance.TotalCents != 560000 ||
+		ownerTransfer.OwnerBalance.ReservedCents != 100000 || ownerTransfer.OwnerBalance.AvailableCents() != 460000 {
+		t.Fatalf("initial owner balance: %+v", ownerTransfer.OwnerBalance)
+	}
+	if len(billRepo.byID) != 2 {
+		t.Fatalf("hook created %d managed bills, want 2", len(billRepo.byID))
+	}
+	var condoBill *managed_bill.ManagedBill
+	for _, bill := range billRepo.byID {
+		if bill.SourceChargeItemID == "condo-item" {
+			condoBill = cloneManagedBill(bill)
+		}
+	}
+	if condoBill == nil || condoBill.AmountCents != 70000 {
+		t.Fatalf("condo managed bill not derived from allocations: %+v", condoBill)
+	}
+	approved, err := billService.Approve(ctx, c.TenantID, condoBill.ID, "approver-1", condoBill.Version)
+	if err != nil {
+		t.Fatalf("approve condo: %v", err)
+	}
+	if _, err := billService.Pay(ctx, c.TenantID, condoBill.ID, "payer-1", approved.Bill.Version, "pix-condo", "", time.Time{}); err != nil {
+		t.Fatalf("pay condo: %v", err)
+	}
+
+	if err := hook.EnsureMonthlyForChargePaid(ctx, c); err != nil {
+		t.Fatalf("charge hook retry after managed-bill payment: %v", err)
+	}
+	retryTransfer, err := transferRepo.GetBySourceChargeID(ctx, c.TenantID, c.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if retryTransfer.OwnerBalance.TotalCents != 490000 || retryTransfer.OwnerBalance.ReservedCents != 30000 ||
+		retryTransfer.OwnerBalance.AvailableCents() != 460000 || len(retryTransfer.OwnerBalanceMovements) != 1 {
+		t.Fatalf("charge retry restored consumed reserve: transfer=%+v balance=%+v", retryTransfer, retryTransfer.OwnerBalance)
+	}
+	if retryTransfer.OwnerBalanceBaseTotalCents != 560000 || retryTransfer.OwnerBalanceBaseReservedCents != 100000 || len(billRepo.byID) != 2 {
+		t.Fatalf("retry changed economic basis or duplicated bills: transfer=%+v bills=%d", retryTransfer, len(billRepo.byID))
+	}
+}
+
+func TestPaidChargeTransferCompositionRejectsRentOrFeeBaseChangeAfterManagedBillMovement(t *testing.T) {
+	item := transfer.New("contract-1", "owner-1", "property-1", "tenant-1", "2026-08", 5000, 8, 0, 0, nil, "")
+	original := paidChargeTransferComposition{
+		grossRentCents: 500000, adminFeePercent: 8, adminFeeCents: 40000,
+		ownerPayableCents: 560000, ownerReservedCents: 100000, allocationAware: true,
+	}
+	if err := original.applyTo(item); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := item.ApplyOwnerBalanceMovement(transfer.OwnerBalanceMovement{
+		ID: "payment-1", ManagedBillID: "bill-1", Type: transfer.OwnerBalanceMovementConsumeReserved,
+		AmountCents: 70000, At: time.Now().UTC(),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	changedBase := original
+	changedBase.grossRentCents = 510000
+	changedBase.adminFeeCents = 50000
+	changedBase.adminFeePercent = float64(changedBase.adminFeeCents) * 100 / float64(changedBase.grossRentCents)
+	if _, err := changedBase.matches(item); !errors.Is(err, transfer.ErrOwnerBalanceBaseChanged) {
+		t.Fatalf("changed rent/admin base: got %v, want ErrOwnerBalanceBaseChanged", err)
+	}
+}
+
+func TestTransferServiceUsesAllOwnerSettlementBuckets(t *testing.T) {
+	items := []charge.LineItem{
+		{ID: "base", Description: "Aluguel", AmountCents: 10000, SourceType: "rental_base", EconomicOwnerID: "owner-transfer", SettlementMode: charge.SettlementModeCollection, RuleVersionID: "rule-v1"},
+		{ID: "refund", Description: "Reembolso", AmountCents: 1000, SourceType: "rental_bundled_item", EconomicOwnerID: "owner-transfer", SettlementMode: charge.SettlementModeReimbursement, RuleVersionID: "rule-v1"},
+		{ID: "direct", Description: "Liquidação", AmountCents: 1000, SourceType: "rental_bundled_item", EconomicOwnerID: "owner-transfer", SettlementMode: charge.SettlementModeDirectLiquidation, RuleVersionID: "rule-v1"},
+		{ID: "offset", Description: "Compensação", AmountCents: 1000, SourceType: "rental_bundled_item", EconomicOwnerID: "owner-transfer", SettlementMode: charge.SettlementModeOffset, RuleVersionID: "rule-v1"},
+	}
+	allocations := []charge.Allocation{
+		allocatedSlice("a-base", "base", 10000, charge.AllocationTypeOwnerPayable, "owner-transfer"),
+		allocatedSlice("a-refund", "refund", 1000, charge.AllocationTypeOwnerPayable, "owner-transfer"),
+		allocatedSlice("a-direct", "direct", 1000, charge.AllocationTypeOwnerPayable, "owner-transfer"),
+		allocatedSlice("a-offset", "offset", 1000, charge.AllocationTypeOwnerPayable, "owner-transfer"),
+	}
+	c := newAllocatedPaidRentCharge(t, "charge-settlement-modes", 13000, items, allocations)
+
+	created, _, err := NewTransferService(&paymentGateTransferRepo{}).EnsureMonthlyForChargePaid(context.Background(), c, 8)
+	if err != nil {
+		t.Fatalf("settlement-mode transfer: %v", err)
+	}
+	if created.GrossRent != 100 || created.AdminFeeAmount != 0 || created.OwnerBalance == nil {
+		t.Fatalf("unexpected transfer composition: %+v", created)
+	}
+	if created.OwnerBalance.TotalCents != 13000 || created.OwnerBalance.ReservedCents != 2000 || created.OwnerBalance.AvailableCents() != 11000 || created.NetAmount != 110 {
+		t.Fatalf("settlement modes were not bucketed correctly: transfer=%+v balance=%+v", created, created.OwnerBalance)
+	}
+}
+
+func TestTransferServiceExplicitTenantAdminFeeDoesNotDoubleRetain(t *testing.T) {
+	items := []charge.LineItem{
+		{ID: "rent", Description: "Aluguel", AmountCents: 500000, SourceType: "rental_base", EconomicOwnerID: "owner-transfer", SettlementMode: charge.SettlementModeCollection, RuleVersionID: "rule-v1"},
+		{ID: "admin", Description: "Taxa de administração", AmountCents: 40000, SourceType: "rental_bundled_item", SourceID: "admin_fee", EconomicOwnerID: "tenant-transfer", SettlementMode: charge.SettlementModeCollection, RuleVersionID: "rule-v1"},
+	}
+	allocations := []charge.Allocation{
+		allocatedSlice("a-owner", "rent", 500000, charge.AllocationTypeOwnerPayable, "owner-transfer"),
+		allocatedSlice("a-explicit-fee", "admin", 40000, charge.AllocationTypeRevenue, "tenant-transfer"),
+	}
+	c := newAllocatedPaidRentCharge(t, "charge-explicit-admin", 540000, items, allocations)
+
+	created, _, err := NewTransferService(&paymentGateTransferRepo{}).EnsureMonthlyForChargePaid(context.Background(), c, 8)
+	if err != nil {
+		t.Fatalf("explicit admin-fee transfer: %v", err)
+	}
+	if created.GrossRent != 5000 || created.AdminFeePercent != 0 || created.AdminFeeAmount != 0 || created.NetAmount != 5000 {
+		t.Fatalf("explicit admin fee was retained twice: %+v", created)
+	}
+	if created.OwnerBalance == nil || created.OwnerBalance.TotalCents != 500000 || created.OwnerBalance.AvailableCents() != 500000 {
+		t.Fatalf("wrong explicit-fee owner balance: %+v", created.OwnerBalance)
+	}
+}
+
+func TestTransferServiceRejectsPartialAllocationCoverage(t *testing.T) {
+	items := []charge.LineItem{
+		{ID: "rent", Description: "Aluguel", AmountCents: 10000, SourceType: "rental_base", EconomicOwnerID: "owner-transfer", SettlementMode: charge.SettlementModeCollection, RuleVersionID: "rule-v1"},
+	}
+	allocations := []charge.Allocation{
+		allocatedSlice("a-owner", "rent", 9000, charge.AllocationTypeOwnerPayable, "owner-transfer"),
+	}
+	c := newAllocatedPaidRentCharge(t, "charge-partial-allocation", 10000, items, allocations)
+	repo := &paymentGateTransferRepo{}
+
+	created, wasCreated, err := NewTransferService(repo).EnsureMonthlyForChargePaid(context.Background(), c, 8)
+	if err == nil || created != nil || wasCreated {
+		t.Fatalf("partial allocation coverage must fail closed: transfer=%+v created=%v err=%v", created, wasCreated, err)
+	}
+	if repo.lookupCalls != 0 || repo.createCalls != 0 {
+		t.Fatalf("invalid allocations reached repository: lookups=%d creates=%d", repo.lookupCalls, repo.createCalls)
+	}
+}
+
+func TestTransferServicePreservesLegacyRentFallback(t *testing.T) {
+	c := newTransferGateCharge(t, charge.StatusPaid, centsPtr(10000))
+	repo := &paymentGateTransferRepo{}
+
+	created, _, err := NewTransferService(repo).EnsureMonthlyForChargePaid(context.Background(), c, 8)
+	if err != nil {
+		t.Fatalf("legacy fallback: %v", err)
+	}
+	if created.OwnerBalance != nil || created.GrossRent != 100 || created.AdminFeePercent != 8 || created.AdminFeeAmount != 8 || created.NetAmount != 92 {
+		t.Fatalf("legacy transfer semantics changed: %+v", created)
+	}
+}
+
 func newPaidSaleTransferCharge(t *testing.T, id string, amount float64) *charge.Charge {
 	t.Helper()
 	c, err := charge.New(
@@ -377,6 +696,10 @@ func TestTransferServiceKeepsDistinctSameMonthSaleInstallmentsIdempotent(t *test
 	}
 	if first.ReferenceMonth != second.ReferenceMonth || first.GrossRent != 50 || second.GrossRent != 75 {
 		t.Fatalf("installment values/month diverged: first=%+v second=%+v", first, second)
+	}
+	if first.AdminFeePercent != 0 || first.AdminFeeAmount != 0 || first.NetAmount != 50 || first.OwnerBalance != nil ||
+		second.AdminFeePercent != 0 || second.AdminFeeAmount != 0 || second.NetAmount != 75 || second.OwnerBalance != nil {
+		t.Fatalf("SALE installments must not retain the rental admin fee: first=%+v second=%+v", first, second)
 	}
 }
 

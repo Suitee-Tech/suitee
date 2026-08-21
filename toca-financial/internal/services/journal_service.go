@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"reflect"
 	"strings"
+	"time"
 
 	"github.com/jmoiron/sqlx"
 	"github.com/oginoino/toca/pkg/database"
@@ -61,6 +63,86 @@ func (s *JournalService) CreateWithSourceEventID(ctx context.Context, sourceEven
 		return nil
 	}
 	return err
+}
+
+// CreateCanonicalWithSourceEventID is the strict idempotency variant used by
+// money-moving workflows. A duplicate source is accepted only when the
+// canonical posting has the exact same economic payload.
+func (s *JournalService) CreateCanonicalWithSourceEventID(ctx context.Context, sourceEventID string, entry *journal.Entry) (*journal.Entry, error) {
+	sourceEventID = strings.TrimSpace(sourceEventID)
+	if sourceEventID == "" || entry == nil {
+		return nil, fmt.Errorf("source_event_id and journal entry are required")
+	}
+	entry.SourceEventID = sourceEventID
+	if existing, err := s.repo.GetBySourceEventID(ctx, entry.TenantID, sourceEventID); err != nil {
+		return nil, err
+	} else if existing != nil {
+		if !sameJournalPosting(existing, entry) {
+			return nil, journal.ErrSourceEventConflict
+		}
+		return existing, nil
+	}
+	if err := s.Create(ctx, entry); err != nil {
+		if !errors.Is(err, journal.ErrEntryAlreadyExists) {
+			return nil, err
+		}
+		canonical, getErr := s.repo.GetBySourceEventID(ctx, entry.TenantID, sourceEventID)
+		if getErr != nil {
+			return nil, getErr
+		}
+		if canonical == nil || !sameJournalPosting(canonical, entry) {
+			return nil, journal.ErrSourceEventConflict
+		}
+		return canonical, nil
+	}
+	return entry, nil
+}
+
+func sameJournalPosting(left, right *journal.Entry) bool {
+	return left != nil && right != nil && left.TenantID == right.TenantID && left.ContractID == right.ContractID &&
+		left.OperationID == right.OperationID && left.SourceEventID == right.SourceEventID && left.Date.Equal(right.Date) &&
+		left.Description == right.Description && left.Status == right.Status && reflect.DeepEqual(left.Legs, right.Legs)
+}
+
+// MarkReconciledBySourceEventID marks the exact payment posting reconciled.
+// Replays are harmless; optimistic persistence prevents a concurrent reversal
+// or reconciliation from being overwritten.
+func (s *JournalService) MarkReconciledBySourceEventID(ctx context.Context, tenantID, sourceEventID string, reconciledAt time.Time) (*journal.Entry, error) {
+	if s.db != nil && database.TxFromCtx(ctx) == nil {
+		var result *journal.Entry
+		err := s.db.RunInTx(ctx, func(tx *sqlx.Tx) error {
+			var err error
+			result, err = s.markReconciledBySourceEventID(database.WithTx(ctx, tx), tenantID, sourceEventID, reconciledAt)
+			return err
+		})
+		return result, err
+	}
+	return s.markReconciledBySourceEventID(ctx, tenantID, sourceEventID, reconciledAt)
+}
+
+func (s *JournalService) markReconciledBySourceEventID(ctx context.Context, tenantID, sourceEventID string, reconciledAt time.Time) (*journal.Entry, error) {
+	entry, err := s.repo.GetBySourceEventID(ctx, tenantID, strings.TrimSpace(sourceEventID))
+	if err != nil {
+		return nil, err
+	}
+	if entry == nil {
+		return nil, fmt.Errorf("journal entry not found")
+	}
+	if entry.ReconciliationDate != nil {
+		return entry, nil
+	}
+	expected := entry.UpdatedAt
+	if err := entry.MarkReconciled(reconciledAt); err != nil {
+		return nil, err
+	}
+	updated, err := s.repo.UpdateStatus(ctx, entry, expected)
+	if err != nil {
+		return nil, err
+	}
+	if !updated {
+		return nil, fmt.Errorf("journal entry was modified concurrently")
+	}
+	return entry, nil
 }
 
 // Reverse cria um lançamento de reversão balanceado para uma entrada POSTED e

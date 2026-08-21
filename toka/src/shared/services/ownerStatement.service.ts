@@ -1,5 +1,11 @@
 import api from "./api";
 
+export interface OwnerBalanceBuckets {
+  total_cents: number;
+  reserved_cents: number;
+  blocked_cents: number;
+}
+
 export interface MonthlyStatement {
   tenant_id: string;
   owner_lead_id: string;
@@ -11,6 +17,11 @@ export interface MonthlyStatement {
   maintenance_deductions: number;
   other_deductions: number;
   net_amount: number;
+  owner_balance_total?: number;
+  reserved_amount?: number;
+  blocked_amount?: number;
+  available_amount?: number;
+  balance_covered_count?: number;
   transfers: Array<{
     id: string;
     contract_id: string;
@@ -20,6 +31,7 @@ export interface MonthlyStatement {
     admin_fee_amount: number;
     net_amount: number;
     status: string;
+    owner_balance?: OwnerBalanceBuckets;
   }>;
   generated_at: string;
 }

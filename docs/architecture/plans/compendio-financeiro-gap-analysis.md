@@ -1,25 +1,32 @@
 # Gap Analysis: Compêndio Financeiro para Imobiliárias × Implementação Atual
 
-> **Status:** análise + plano de fechamento de gaps. Não é código implementado; confirme o estado canônico em `docs/TODO.md` e no código (`toca-financial`) antes de executar.
+> **Status:** plano executável com os recortes de titularidade econômica e `ManagedBill` implementados em 20/08/2026. Itens futuros continuam marcados como gaps; o código e seus testes são a evidência canônica.
 >
-> **Referência:** [compendio_financeiro_imobiliarias.md](../../product/compendio_financeiro_imobiliarias.md) (v1.2, 16/08/2026).
+> **Referência:** [compendio_financeiro_imobiliarias.md](../../product/compendio_financeiro_imobiliarias.md) (v1.3, 20/08/2026).
 >
-> **Data da análise:** 16 de agosto de 2026.
+> **Última verificação:** 20 de agosto de 2026.
 
 ## 1. Sumário executivo
 
-O compêndio (53 seções) é uma **referência de arquitetura financeira/operacional** de imobiliária, não uma lista de tarefas. O serviço [`toca-financial`](../../../toca-financial) já implementa uma fração substancial do modelo — partidas dobradas imutáveis (`journal`), cobrança por itens com pagamento parcial (`charge`), repasse ao proprietário (`transfer`), ordens de pagamento a terceiros (`payout_order`), comissões versionadas por `PlanHash` (`commission`/`commission_resolver`), parcerias/royalties (`partner_royalty`/`cross_company`), inadimplência (`collection`/`reminder_rule`), DIMOB e demonstrativos (`owner_statement`/`informe`).
+O compêndio (54 seções) é uma **referência de arquitetura financeira/operacional** de imobiliária, não uma lista de tarefas. O serviço [`toca-financial`](../../../toca-financial) já implementa uma fração substancial do modelo — partidas dobradas imutáveis (`journal`), cobrança por itens com pagamento parcial (`charge`), repasse ao proprietário (`transfer`), ordens de pagamento a terceiros (`payout_order`), comissões versionadas por `PlanHash` (`commission`/`commission_resolver`), parcerias/royalties (`partner_royalty`/`cross_company`), inadimplência (`collection`/`reminder_rule`), DIMOB e demonstrativos (`owner_statement`/`informe`).
 
-Os gaps concentram-se em **quatro blocos**:
+Os recortes implementados fecham a titularidade econômica e a liquidação das
+contas administradas do caso-guia: itens tipados, alocações determinísticas,
+journal por pagamento, saldo reservado do proprietário, repasse limitado ao
+disponível, DRE baseada apenas em receita e `ManagedBill` normalizado com
+aprovação, pagamento e conciliação. Os gaps restantes concentram-se em
+**quatro blocos**:
 
-1. **Dimensão de titularidade econômica ausente.** O princípio central (seção 2.2, "todo valor tem um dono econômico") não possui uma entidade/coluna tipada de `economic_owner_id` + `Allocation` (seção 37). Hoje a destinação é implícita entre contas do `journal`, `charge.LineItem` e `transfer.Deduction`.
+1. **Titularidade econômica parcialmente normalizada.** `ManagedBill` possui tabela, constraints e RLS; `economic_owner_id`, `settlement_mode`, `Allocation`, `rule_version_id`, `OwnerBalance` e seus movimentos continuam nos agregados JSONB. Faltam normalização completa, backfill explícito e regras para multa/juros/desconto.
 2. **Camada de pagamento/cobrança externa ausente** (confirmado pelo usuário). Não há emissão de cobrança (boleto/Pix), gateway, webhook, importação de extrato nem conciliação automática — decisão `FIN-E2E-35` (fluxo manual). Isso cobre as seções 9.5 (Pix Automático), 22 (conciliação), 39 (integrações) e 40.
 3. **Motor de regras genérico ausente.** Existe resolução de comissão por `PlanHash`, mas não um motor versionado com vigência/prioridade/versão para `AdministrationFeeRule`, `RepasseRule`, `PenaltyRule`, `TaxRule` e `RoyaltyRule` (seções 2.5 e 48.1).
 4. **Governança/compliance faltantes.** Sem alçada por valor (36.2), período fechado (44.1), módulo COAF/PLD (33), emissão NFS-e (31.3, pendência P1-05) e componente de tributo para *split payment* (31.4).
 
-### Defeito documental detectado
+### Correção documental
 
-- **Seção 53 ausente.** O sumário (linha 82), a nota de revisão v1.2 (linha 18) e a seção 37.4 (linha 3060) referenciam "Estudo de caso integrado de ponta a ponta (seção 53)", mas o corpo do documento vai da seção 52 direto para a "Conclusão". A seção 53 não existe.
+A seção 53 existe e é o caso de aceite. A afirmação anterior de que ela estava
+ausente estava desatualizada e foi removida. A versão 1.3 adiciona a seção 54,
+que separa arquitetura-alvo, recorte implementado e próximos passos.
 
 ## 2. Metodologia
 
@@ -40,15 +47,15 @@ Legenda:
 |---|---|---|---|---|
 | 1 | Visão executiva | ➖ | — | Conceitual. |
 | 2 | Princípios fundamentais | 🟡 | `journal` (append-only, reversão), `charge`/`transaction` (estorno), `events/dedup` (idempotência), `commission.Rule` (regra parametrizada) | Datas: `competence_date`/`reconciliation_date` não são campos de primeira classe em todo lançamento (só `due_date`/`paid_at`/`date`). |
-| 3 | Receita × dinheiro de terceiros | 🟡 | `journal` contas `owner_payable`, `commission_payable`, `revenue` | Sem `economic_owner_id` explícito por alocação. |
+| 3 | Receita × dinheiro de terceiros | 🟡 | `Payment.Allocations`, `journal` e DRE allocation-aware | Cobertura produtiva no recorte de locação; legado sem allocation mantém fallback sinalizado. |
 | 4 | Participantes | 🟡 | `OwnerID`, `TenantPartyID`, `BrokerID`, `PropertyID`, plano `multi-parties.md` | Múltiplos coproprietários e espólio ainda são parciais. |
 | 5 | Estrutura econômica | ➖ | — | Conceitual. |
 | 6 | Intermediação compra/venda | ✅ | `commission`, `commission_resolver` (PlanHash), `sale_billing_plan`, `cross_company` | Exigibilidade fracionada/condições suspensivas coberta por plano versionado, mas não como eventos de distrato tipados. |
 | 7 | Intermediação locação | 🟡 | `rental`, `rental_charge_config`, `transfer` | **7.3 locação por temporada é gap** (não há modelo de "reserva"). |
-| 8 | Administração recorrente | 🟡 | `transfer` (taxa), `utility_account` (contas administradas), `rental_charge_config` | Modelos A–D (responsável econômico × pagador × origem do recurso) não têm representação tipada; a "reserva no subledger do proprietário" (10.1.1) é parcial via `security_deposit_balance`. |
-| 9 | Cobrança mensal | 🟡 | `charge.LineItem`, pagamento parcial, `CalculateLateFees` | **9.5 Pix Automático é gap** (gateway não implementado). |
-| 10 | Conta corrente do proprietário | 🟡 | `transfer`, `owner_statement` (PDF) | Subsaldo "disponível × reservado × bloqueado" (10.1.1) não é um subledger de bolsões. |
-| 11 | Repasses | ✅ | `transfer` (PENDING→APPROVED→PROCESSED + history), `payout_order`, `owner_statement` | **11.4 repasse antecipado (adiantamento)** sem flag própria. |
+| 8 | Administração recorrente | 🟡 | itens econômicos, allocations, `OwnerBalance` e `ManagedBill` | Reserva, aprovação, pagamento, cancelamento e conciliação manual implementados desde `RESERVED`; faltam agenda `scheduled/received/validated`, vínculo automático com `UtilityAccount` e configuração genérica dos modelos A–D. |
+| 9 | Cobrança mensal | 🟡 | `charge.LineItem`, pagamento parcial alocado, `CalculateLateFees` | Cobrança itemizada fechada; Pix Automático e regra econômica de multa/juros são gaps. |
+| 10 | Conta corrente do proprietário | 🟡 | `OwnerBalance`, movimentos imutáveis de `ManagedBill` em transfer + `owner_statement` | Bolsões e consumo/liberação de reserva implementados por repasse; falta subledger normalizado com lançamentos corridos. |
+| 11 | Repasses | 🟡 | transfer allocation-aware, estados/history, owner statement | Repasse respeita disponível, mas `OwnerTransfer.Process` ainda não baixa `owner_payable ↔ cash` no journal; adiantamento continua sem evento próprio. |
 | 12 | Cauções e garantias | 🟡 | `security_deposit_balance.go` | Ciclo completo (rendimento, devolução, compensação) parcial; modalidades não-monetárias (fiança/seguro-fiança) sem modelo. |
 | 13 | Distribuição de corretagem | 🟡 | `commission`, `payout_order`, `commission_resolver` | **13.4 clawback** tem `commission.Reverse`, mas sem "política de recuperação" (desconto em próxima comissão/parcelamento). |
 | 14 | Planos de comissão | 🟡 | `commission.Rule`, `PlanHash` | `PlanHash` é *fingerprint*, não um objeto versionado com vigência/prioridade (v1/v2). |
@@ -56,10 +63,10 @@ Legenda:
 | 16 | Royalties | 🟡 | `partner_royalty`, `cross_company` (royalty base) | **16.4 extrato de royalty é gap**. |
 | 17 | Serviços adicionais | 🟡 | `charge` tipos `OTHER`/`UTILITY`/`MAINTENANCE` | Classificação principal×agente (17) não tipada. |
 | 18 | Waterfall | 🟡 | `commission_resolver` (shares ordenadas), `payout_orchestration`, `partner_royalty` | Motor é específico de comissão; falta motor genérico de passos ordenados com mínimo/teto (18.3). |
-| 19 | Ledger financeiro | ✅ | `journal` (partidas dobradas, imutável, balanceado, reversão) | Subledgers (19.3) não unificados como entidade. |
+| 19 | Ledger financeiro | 🟡 | `journal` append-only; pagamento alocado gera caixa × revenue/payables com IDs de allocation | Falta o lançamento do repasse processado; subledgers ainda não estão normalizados como entidade. |
 | 20 | Contas a receber | 🟡 | `charge` (PENDING/OVERDUE/PARTIALLY_PAID/PAID/CANCELLED/REVERSED) | Faltam `renegotiated`/`written_off` (RENEGOCIADO/BAIXADO). |
-| 21 | Contas a pagar | 🟡 | `payout_order`, `withdrawal`, `transaction` (despesa) | Fluxo "GERADO→VALIDADO→…→CONCILIADO" parcial; `withdrawal`/`payout_order` não têm estágio de conciliação. |
-| 22 | Conciliação bancária | ⚪ | `reconciliation_service` (dry-run, FIN-COM-15) | **Manual apenas** (FIN-E2E-35): sem importação OFX/CSV, matching automático, webhook. |
+| 21 | Contas a pagar | 🟡 | `ManagedBill`, `payout_order`, `withdrawal`, `transaction` (despesa) | `ManagedBill` cobre `RESERVED→APPROVED→PAID→RECONCILED`; faltam estados anteriores e `withdrawal`/`payout_order` não têm estágio de conciliação. |
+| 22 | Conciliação bancária | ⚪ | `ManagedBill` concilia manualmente o lançamento exato; `reconciliation_service` é dry-run | **Sem conciliação bancária** (FIN-E2E-35): não há importação OFX/CSV, matching automático ou webhook. |
 | 23 | Estornos/devoluções/ajustes | 🟡 | `charge.Reverse`, `transaction.Reverse`/`TypeEstorno`, `journal.Reverse` | "Ajuste" e "devolução" como eventos distintos parcial. |
 | 24 | Inadimplência | 🟡 | `collection`, `reminder_rule`, `delinquency_service`, `charge.CalculateLateFees` | **24.1 acordo/renegociação é gap** (não há vínculo dívida→acordo). |
 | 25 | Manutenção/despesas | ✅ | `maintenance_*_handler`, `inspection_deductions`, `utility_account`, `transfer.DeductionDetails` | — |
@@ -67,18 +74,18 @@ Legenda:
 | 27 | Competência × caixa | 🟡 | `journal` (política competência/caixa documentada) | Separação em relatórios parcial. |
 | 28 | Principal versus agente | ⚪ | — | Dados brutos preservados, mas sem atributo explícito de classificação. |
 | 29 | Plano de contas gerencial | 🟡 | `journal.Account` (plano mínimo) | Sem hierarquia `account_code` nem "classe 6" de terceiros tipada. |
-| 30 | DRE/fluxo/posição | 🟡 | `financial_report_service`, `reports`, `payout_order` totals | "Posição de terceiros" (30.3) parcial. |
+| 30 | DRE/fluxo/posição | 🟡 | DRE usa somente allocations `revenue`; caixa usa recebimento bruto | Posição de terceiros completa e fechamento de competência ainda são parciais. |
 | 31 | Fiscal/tributário/Reforma | 🟡 | `fiscal`, `dimob` | **NFS-e (31.3) gap** (P1-05); **split payment/tributo parametrizado (31.2/31.4) gap**. |
 | 32 | DIMOB | ✅ | `dimob.go` + `dimob_test.go` | — |
 | 33 | PLD/COAF | ⚪ | — | Sem módulo dedicado de alertas/comunicação. |
 | 34 | LGPD | 🟡 | `pkg/gdpr/anonymize`, `pkg/pii`, `pkg/auth` | Retenção/segurança de dados financeiros parcial. |
 | 35 | Governança/segregação | ✅ | `pkg/auth` roles + `permission_catalog`, approval gate (P1-06), `audit` | — |
 | 36 | Perfis/alçadas | 🟡 | `pkg/auth` roles, `toca-deal` approval policy | **36.2 alçada por valor** (faixas R$) não implementada no financeiro. |
-| 37 | Modelo de dados | 🟡 | entidades equivalentes (ver seção 4) | Sem `Allocation`/`economic_owner_id`/`settlement_mode` tipados; `Payable`/`Payout`/`Settlement`/`Adjustment` não são entidades próprias. |
-| 38 | Máquinas de estado | 🟡 | estados em `charge`/`commission`/`transfer`/`payout_order` | Estados divergem do compêndio (ex.: comissão sem `estimated/accrued/eligible/scheduled`; recebível sem `renegotiated/written_off`). |
+| 37 | Modelo de dados | 🟡 | `ManagedBill` relacional; `Charge.LineItem`, `PaymentEntry.Allocations`, `OwnerBalance`, `journal.Leg` rastreável | A obrigação administrada foi normalizada; itens/allocations/balance ainda são JSONB e `Settlement`/`Adjustment` seguem ausentes. |
+| 38 | Máquinas de estado | 🟡 | estados em `managed_bill`/`charge`/`commission`/`transfer`/`payout_order` | `ManagedBill` começa em `RESERVED`; estados anteriores da agenda, comissão completa e recebível `renegotiated/written_off` continuam gaps. |
 | 39 | Integrações financeiras | ⚪ | exportação contábil parcial (`financial_report`) | Banco, PSP, NFS-e: não implementados. |
 | 40 | Automação operacional | 🟡 | `charge_issuance_handler`, `reminder_rule`, geração idempotente | Bloqueios automáticos (40.2) parciais. |
-| 41 | Relatórios | 🟡 | `owner_statement`, `informe`, `financial_report`, `reports` | — |
+| 41 | Relatórios | 🟡 | owner statement exibe bolsões; DRE/caixa separam receita e recebimento | Registros legados têm cobertura parcial explicitada. |
 | 42 | Indicadores | 🟡 | `financial_report_service`, `payout_order` totals, `pkg/metrics/business` | Sem fórmula formal para todos os KPIs citados. |
 | 43 | Rotina diária/semanal/mensal | ⚪ | — | Depende de conciliação/importação automática (gap 22). |
 | 44 | Fechamento mensal | ⚪ | — | **Período fechado/congelamento (44.1) não implementado.** |
@@ -87,16 +94,16 @@ Legenda:
 | 47 | Antipadrões | ➖ | — | Referência; majoritariamente respeitada no código (imutabilidade, versionamento, sem royalty hardcoded). |
 | 48 | Arquitetura recomendada | 🟡 | decomposição por domínio existente | Motor de regras genérico (48.1) ausente. |
 | 49–52 | Roadmap/checklist/glossário/referências | ➖ | — | Referência. |
-| 53 | Estudo de caso integrado | ⚪ | **seção ausente no documento** | Defeito documental — precisa ser redigida ou ter referências removidas. |
+| 53–54 | Caso integrado e baseline | 🟡 | caso-guia + contrato de aceite e roadmap incremental | Recebimento e contas administradas estão materializados; baixa contábil do repasse, credor/vencimento por item e agenda anterior a `RESERVED` permanecem no roadmap. |
 
 ## 4. Mapeamento do modelo de dados (seção 37) × entidades atuais
 
 | Entidade do compêndio | Implementação atual | Ação |
 |---|---|---|
 | `Receivable` | `charge.Charge` | Alinhar estados (`renegotiated`/`written_off`). |
-| `ChargeItem` | `charge.LineItem` | Adicionar `economic_owner_id` e `settlement_mode`. |
-| `Allocation` | implícito em `journal.Leg` + `transfer.Deduction` | Criar entidade/coluna tipada com `allocation_type` + `beneficiary_party_id` + `rule_version_id`. |
-| `Payment` | `charge.PaymentEntry` | OK. |
+| `ChargeItem` | `charge.LineItem` com ID, titular, modo e versão de regra | Implementado em JSONB; normalizar/constraint em etapa posterior. |
+| `Allocation` | `PaymentEntry.Allocations`, refletida no `journal.Leg` | Implementado em JSONB com conservação em centavos; normalização pendente. |
+| `Payment` | `charge.PaymentEntry` com `allocation_method` | OK para cobrança itemizada e parcial. |
 | `Payable` / `Payout` | `payout_order.PayoutOrder` + `withdrawal` | Unificar/renomear conceitualmente. |
 | `Commission` / `CommissionPlan` | `commission.Commission` + `commission.Rule` + `PlanHash` | Adicionar versionamento com vigência (v1/v2). |
 | `Partnership` / `RoyaltyRule` | `partner_royalty` + `cross_company` | OK, sem extrato. |
@@ -104,24 +111,29 @@ Legenda:
 | `BankAccount` / `BankTransaction` | ausente | Criar quando gateway/conciliação entrarem. |
 | `Reconciliation` | `reconciliation_service` (sem agregado) | Promover a agregado ao implementar conciliação automática. |
 | `FiscalDocument` | `fiscal` | Adicionar NFS-e. |
-| `OwnerStatement` | `owner_statement` (PDF) | OK. |
+| `OwnerStatement` | `owner_statement` (JSON/PDF) com cobertura de bolsões | OK no recorte; ledger corrido permanece futuro. |
+| `ManagedBill` | `managed_bill.ManagedBill` + tabela `financial.managed_bills` | Implementado desde `RESERVED`, com lifecycle, CAS, RLS, evidência e journal; agenda anterior e reversão pós-pagamento são futuras. |
 | `Settlement` / `Adjustment` | reversão via `Reverse` | Sem entidades próprias. |
 
 ## 5. Plano de fechamento de gaps (priorizado)
 
-### Fase 0 — Correção documental (baixo esforço, alto valor)
+### Fase 0 — Correção documental — concluída
 
-- **F0.1** Redigir a seção 53 ("Estudo de caso integrado de ponta a ponta") usando o caso-guia já definido em 37.4 (Rua das Palmeiras 245; Marisa/Pedro/Rafael; aluguel R$ 5.000; administração 8%; condomínio R$ 700; IPTU R$ 300), do fechamento do negócio ao DRE/DIMOB. Alternativa: remover as referências a ela na nota de revisão, sumário e 37.4.
-- **F0.2** Corrigir referências cruzadas de seção caso a numeração mude.
+- **F0.1 concluída:** seção 53 confirmada e usada como aceite.
+- **F0.2 concluída:** seção 54 registra implementação e próximos recortes.
 
 ### Fase 1 — Dimensão de titularidade econômica (seções 2.2, 8, 9, 10, 37)
 
 Alinhar o modelo existente ao princípio "todo valor tem dono econômico" sem reescrever o `journal`:
 
-- **F1.1** Adicionar `economic_owner_id` e `settlement_mode` (`liquidacao_direta`/`reembolso`/`compensacao`/`arrecadacao`) a `charge.LineItem`.
-- **F1.2** Materializar `Allocation` como coluna/tabela tipada (origem `payment_id` → `charge_item_id`), com `allocation_type` e `beneficiary_party_id`, alimentada a partir do waterfall de comissão/repasse.
-- **F1.3** Adicionar `competence_date`/`reconciliation_date` aos lançamentos que ainda não os têm.
-- **F1.4** Subsaldos da conta do proprietário (disponível × reservado × bloqueado) como subledger de bolsões, no lugar da reserva implícita.
+- **F1.1 implementada:** itens carregam ID, titular, modo e versão de regra; API/UI preservam e exibem os campos.
+- **F1.2 implementada no recorte JSONB:** pagamento parcial gera allocations determinísticas e balanceadas; journal e DRE consomem a mesma composição.
+- **F1.3 parcial:** journal possui `reconciliation_date`; competência uniforme e conexão ao fluxo bancário continuam futuras.
+- **F1.4 implementada por repasse:** `OwnerBalance` separa total/reservado/bloqueado/disponível; normalização em subledger corrido permanece futura.
+- **F1.5 implementada:** `ManagedBill` materializa a reserva por item, exige
+  aprovação segregada, consome/libera o reservado por movimento imutável,
+  contabiliza o pagamento e concilia o lançamento exato. A agenda anterior a
+  `RESERVED` e a reversão pós-pagamento permanecem futuras.
 
 ### Fase 2 — Regras versionadas e waterfall genérico (seções 2.5, 14, 18, 48)
 
@@ -160,8 +172,33 @@ Este bloco **depende de decisão de produto/infraestrutura** (escolha de PSP/gat
 | Consistência financeira ponta a ponta | `TODO.md` **P1-17** (FIN-COM-01…15, já concluído) |
 | Alçadas | `TODO.md` **P1-06** (approval gate, concluído) — falta alçada por valor |
 
-## 7. Fora de escopo desta análise
+## 7. Limites dos recortes implementados
 
-- Implementação de código (este documento é análise + plano).
-- Redigir a seção 53 ausente (listada como F0.1, aguardando decisão de redigir vs. remover referências).
-- Definição de PSP/gateway (Fase 4 exige decisão de produto/infraestrutura).
+- `ManagedBill` começa em `RESERVED`; configuração, recebimento/validação da
+  fatura e vínculo automático com `UtilityAccount` ainda não fazem parte do
+  lifecycle.
+- Pagamento conciliado não possui reversão própria; correções pós-pagamento
+  exigirão lançamento reverso e movimento compensatório em um recorte futuro.
+- `charge_item_id` permanece dentro do JSONB da Charge; o hook valida a
+  identidade na mesma transação, mas ainda não existe FK relacional para o item.
+- `creditor` e `due_date` do `ManagedBill` usam, por enquanto, a descrição do
+  item e o vencimento da Charge; não há vínculo automático com uma fatura de
+  `UtilityAccount`.
+- `OwnerTransfer.Process` não gera a baixa `owner_payable ↔ cash`; o estado e o
+  evento do repasse não equivalem a um lançamento contábil de pagamento.
+- Não houve backfill/classificação silenciosa de pagamentos legados.
+- Multa/juros acima dos itens exigem regra econômica explícita antes da alocação.
+- Definição de PSP/gateway continua dependente de decisão de produto/infraestrutura.
+
+## 8. Aceite dos recortes FIN-E2E-37/38
+
+Para aluguel de R$ 5.000, condomínio de R$ 700, IPTU de R$ 300 e administração
+de 8%, um pagamento de R$ 6.000 deve produzir: receita R$ 400; owner payable
+R$ 5.600; reservado R$ 1.000; disponível/repasse R$ 4.600. Pagamentos 40/60,
+retry e resíduos de centavo devem conservar exatamente a soma. A DRE deve
+mostrar R$ 400 e o fluxo de caixa R$ 6.000. A interface deve preservar os
+metadados numa edição e identificar qualquer pagamento legado sem allocation.
+Ao pagar a conta de condomínio de R$ 700, o saldo deve passar de
+`total/reservado/disponível = 5600/1000/4600` para `4900/300/4600`; retry da
+cobrança não pode restaurar a reserva, e `PAID` só vira `RECONCILED` com uma
+referência explícita aplicada ao lançamento de pagamento correspondente.

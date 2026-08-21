@@ -38,6 +38,11 @@ type MonthlyStatement struct {
 	MaintenanceDeductions float64                   `json:"maintenance_deductions"`
 	OtherDeductions       float64                   `json:"other_deductions"`
 	NetAmount             float64                   `json:"net_amount"`
+	OwnerBalanceTotal     float64                   `json:"owner_balance_total"`
+	ReservedAmount        float64                   `json:"reserved_amount"`
+	BlockedAmount         float64                   `json:"blocked_amount"`
+	AvailableAmount       float64                   `json:"available_amount"`
+	BalanceCoveredCount   int                       `json:"balance_covered_count"`
 	Transfers             []*transfer.OwnerTransfer `json:"transfers"`
 	GeneratedAt           time.Time                 `json:"generated_at"`
 }
@@ -83,6 +88,13 @@ func (s *OwnerStatementService) GenerateMonthly(ctx context.Context, tenantID, o
 		stmt.MaintenanceDeductions += t.MaintenanceDeductions
 		stmt.OtherDeductions += t.OtherDeductions
 		stmt.NetAmount += t.NetAmount
+		if t.OwnerBalance != nil {
+			stmt.OwnerBalanceTotal += float64(t.OwnerBalance.TotalCents) / 100
+			stmt.ReservedAmount += float64(t.OwnerBalance.ReservedCents) / 100
+			stmt.BlockedAmount += float64(t.OwnerBalance.BlockedCents) / 100
+			stmt.AvailableAmount += float64(t.OwnerBalance.AvailableCents()) / 100
+			stmt.BalanceCoveredCount++
+		}
 	}
 	return stmt, nil
 }

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { Download, FileText, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 
@@ -17,6 +17,44 @@ export function OwnerStatementPanel() {
   const [month, setMonth] = useState(now.getMonth() + 1);
   const [loading, setLoading] = useState(false);
   const [statement, setStatement] = useState<MonthlyStatement | null>(null);
+
+  const ownerBalanceSummary = useMemo(() => {
+    if (!statement) return null;
+    const transfers = statement.transfers ?? [];
+    const coveredCount = statement.balance_covered_count ?? 0;
+    if (coveredCount > 0) {
+      return {
+        total: statement.owner_balance_total ?? 0,
+        reserved: statement.reserved_amount ?? 0,
+        blocked: statement.blocked_amount ?? 0,
+        available: statement.available_amount ?? 0,
+        coveredTransfers: coveredCount,
+        totalTransfers: transfers.length,
+      };
+    }
+
+    const balances = transfers.flatMap((transfer) => (transfer.owner_balance ? [transfer.owner_balance] : []));
+    if (balances.length === 0) return null;
+
+    const cents = balances.reduce(
+      (sum, balance) => ({
+        total: sum.total + balance.total_cents,
+        reserved: sum.reserved + balance.reserved_cents,
+        blocked: sum.blocked + balance.blocked_cents,
+        available: sum.available + Math.max(balance.total_cents - balance.reserved_cents - balance.blocked_cents, 0),
+      }),
+      { total: 0, reserved: 0, blocked: 0, available: 0 },
+    );
+
+    return {
+      total: cents.total / 100,
+      reserved: cents.reserved / 100,
+      blocked: cents.blocked / 100,
+      available: cents.available / 100,
+      coveredTransfers: balances.length,
+      totalTransfers: transfers.length,
+    };
+  }, [statement]);
 
   const generate = async () => {
     if (!ownerLeadId.trim()) {
@@ -64,12 +102,13 @@ export function OwnerStatementPanel() {
 
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-4">
         <div className="sm:col-span-2">
-          <label className="mb-1 block text-xs font-bold text-foreground">ID do proprietário (lead)</label>
-          <Input value={ownerLeadId} onChange={(e) => setOwnerLeadId(e.target.value)} placeholder="lead_…" />
+          <label htmlFor="owner-statement-owner-id" className="mb-1 block text-xs font-bold text-foreground">ID do proprietário (lead)</label>
+          <Input id="owner-statement-owner-id" value={ownerLeadId} onChange={(e) => setOwnerLeadId(e.target.value)} placeholder="lead_…" />
         </div>
         <div>
-          <label className="mb-1 block text-xs font-bold text-foreground">Mês</label>
+          <label htmlFor="owner-statement-month" className="mb-1 block text-xs font-bold text-foreground">Mês</label>
           <select
+            id="owner-statement-month"
             value={month}
             onChange={(e) => setMonth(Number(e.target.value))}
             className="h-10 w-full rounded-xl border border-border bg-card px-3 text-sm focus:outline-none focus:ring-2 focus:ring-primary-500/20"
@@ -80,8 +119,8 @@ export function OwnerStatementPanel() {
           </select>
         </div>
         <div>
-          <label className="mb-1 block text-xs font-bold text-foreground">Ano</label>
-          <Input type="number" value={year} onChange={(e) => setYear(Number(e.target.value))} />
+          <label htmlFor="owner-statement-year" className="mb-1 block text-xs font-bold text-foreground">Ano</label>
+          <Input id="owner-statement-year" type="number" value={year} onChange={(e) => setYear(Number(e.target.value))} />
         </div>
       </div>
 
@@ -105,6 +144,28 @@ export function OwnerStatementPanel() {
             <Stat label="Outras deduções" value={statement.other_deductions} negative />
             <Stat label="Líquido" value={statement.net_amount} accent />
           </div>
+
+          {ownerBalanceSummary && (
+            <div className="space-y-2 rounded-xl border border-border bg-muted/20 p-3">
+              <div>
+                <p className="text-sm font-bold text-foreground">Composição econômica dos repasses</p>
+                <p className="text-xs text-muted-foreground">
+                  Bolsões informados pelo motor financeiro para esta competência; não representam saldo bancário.
+                </p>
+              </div>
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                <Stat label="Total do proprietário" value={ownerBalanceSummary.total} />
+                <Stat label="Reservado para encargos" value={ownerBalanceSummary.reserved} />
+                <Stat label="Bloqueado" value={ownerBalanceSummary.blocked} />
+                <Stat label="Disponível para repasse" value={ownerBalanceSummary.available} accent />
+              </div>
+              {ownerBalanceSummary.coveredTransfers < ownerBalanceSummary.totalTransfers && (
+                <p className="text-xs text-status-warning">
+                  Composição disponível em {ownerBalanceSummary.coveredTransfers} de {ownerBalanceSummary.totalTransfers} repasses; registros legados foram omitidos deste resumo.
+                </p>
+              )}
+            </div>
+          )}
 
           {(statement.transfers?.length ?? 0) > 0 && (
             <div className="overflow-hidden rounded-xl border border-border">

@@ -92,6 +92,8 @@ func main() {
 	rentalRepo := repository.NewRentalPostgresRepository(pgDB)
 
 	chargeService := service.NewChargeService(chargeRepo, rentalConfigRepo).WithDB(pgDB)
+	journalService := service.NewJournalService(repository.NewJournalPostgresRepository(pgDB)).WithDB(pgDB)
+	chargeService.SetPaymentJournal(journalService)
 
 	// End-to-end billing feature (sale plans + payout orchestration):
 	//   - SaleBillingPlanService pre-generates the SALE installments at
@@ -113,6 +115,10 @@ func main() {
 
 	transferRepo := repository.NewTransferPostgresRepository(pgDB)
 	transferService := service.NewTransferService(transferRepo)
+	managedBillRepo := repository.NewManagedBillPostgresRepository(pgDB)
+	managedBillService := service.NewManagedBillService(managedBillRepo, transferRepo).
+		WithDB(pgDB).
+		WithJournalService(journalService)
 
 	txRepo := repository.NewTransactionPostgresRepository(pgDB)
 	txService := service.NewTransactionService(txRepo).
@@ -138,6 +144,7 @@ func main() {
 	// para fallback chain contract → tenant → global.
 	tenantSettingsRepo := repository.NewTenantFinancialSettingsPostgresRepository(pgDB)
 	tenantSettingsService := service.NewTenantFinancialSettingsService(tenantSettingsRepo)
+	chargeService.SetPaymentAllocationResolver(service.NewEconomicAllocationService(tenantSettingsService))
 	commissionRulesRepo := repository.NewTenantCommissionRulesPostgresRepository(pgDB)
 	commissionRulesService := service.NewCommissionRulesService(commissionRulesRepo)
 	// owner_statement_service é instanciado pelo router (consome transferRepo
@@ -146,7 +153,10 @@ func main() {
 
 	// FASE D — Hook que cria o OwnerTransfer mensal ao pagar uma
 	// charge. Sem ele, repasse continua manual via Finance modal.
-	chargeService.SetTransferHook(service.NewTransferChargeHook(transferService, tenantSettingsService))
+	chargeService.SetTransferHook(
+		service.NewTransferChargeHook(transferService, tenantSettingsService).
+			WithManagedBillService(managedBillService),
+	)
 
 	// Sincroniza Transaction → PAID quando uma Charge é paga, independentemente
 	// de a origem ser manual, invoice ou futura integração PSP.
