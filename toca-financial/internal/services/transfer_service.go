@@ -84,15 +84,206 @@ func (e TransferProcessedEvent) Payload() interface{} { return e }
 // Compile-time check de aderência ao contrato events.Event.
 var _ events.Event = TransferProcessedEvent{}
 
+type paidChargeTransferComposition struct {
+	grossRentCents     int64
+	adminFeePercent    float64
+	adminFeeCents      int64
+	ownerPayableCents  int64
+	ownerReservedCents int64
+	allocationAware    bool
+}
+
+func (c paidChargeTransferComposition) applyTo(item *transfer.OwnerTransfer) error {
+	if !c.allocationAware {
+		if len(item.OwnerBalanceMovements) > 0 {
+			return transfer.ErrOwnerBalanceBaseChanged
+		}
+		item.GrossRent = float64(c.grossRentCents) / 100
+		item.AdminFeePercent = c.adminFeePercent
+		item.OwnerBalance = nil
+		item.OwnerBalanceBaseTotalCents = 0
+		item.OwnerBalanceBaseReservedCents = 0
+		item.Calculate()
+		return nil
+	}
+
+	balance, err := transfer.NewOwnerBalance(c.ownerPayableCents, c.ownerReservedCents, 0)
+	if err != nil {
+		return fmt.Errorf("build owner balance: %w", err)
+	}
+	if err := item.SetAllocatedOwnerBalance(balance, c.adminFeeCents); err != nil {
+		return fmt.Errorf("apply owner balance: %w", err)
+	}
+	item.GrossRent = float64(c.grossRentCents) / 100
+	item.AdminFeePercent = c.adminFeePercent
+	item.Calculate()
+	return nil
+}
+
+func (c paidChargeTransferComposition) matches(item *transfer.OwnerTransfer) (bool, error) {
+	if item == nil {
+		return false, nil
+	}
+	headerMatches := transferAmountCents(item.GrossRent) == c.grossRentCents &&
+		math.Abs(item.AdminFeePercent-c.adminFeePercent) <= 0.0000001 &&
+		transferAmountCents(item.AdminFeeAmount) == c.adminFeeCents
+	// Keep the whole allocation-derived transfer composition immutable after a
+	// managed-bill movement. Owner balance replay protects total/reserved, while
+	// this guard also catches a changed rent or administration-fee basis.
+	if len(item.OwnerBalanceMovements) > 0 && (!c.allocationAware || item.OwnerBalance == nil || !headerMatches) {
+		return false, transfer.ErrOwnerBalanceBaseChanged
+	}
+	if !headerMatches {
+		return false, nil
+	}
+	if !c.allocationAware {
+		return item.OwnerBalance == nil, nil
+	}
+	if item.OwnerBalance == nil {
+		return false, nil
+	}
+	expected, err := item.ExpectedOwnerBalanceForBase(c.ownerPayableCents, c.ownerReservedCents)
+	if err != nil {
+		return false, err
+	}
+	if item.OwnerBalance.TotalCents != expected.TotalCents || item.OwnerBalance.ReservedCents != expected.ReservedCents {
+		return false, nil
+	}
+	return item.OwnerBalance.BlockedCents == expected.BlockedCents && transferAmountCents(item.NetAmount) == expected.AvailableCents(), nil
+}
+
+func transferAmountCents(amount float64) int64 {
+	return int64(math.Round(amount * 100))
+}
+
+func derivePaidChargeTransferComposition(c *charge.Charge, legacyAdminFeePct float64) (paidChargeTransferComposition, error) {
+	paidCents := c.PaidAmount.Cents()
+	legacy := paidChargeTransferComposition{
+		grossRentCents:  paidCents,
+		adminFeePercent: legacyAdminFeePct,
+		adminFeeCents:   int64(math.Round(float64(paidCents) * legacyAdminFeePct / 100)),
+	}
+
+	// A tenant's rental administration rate is not a sales commission. SALE
+	// keeps the historical full-payment transfer base but never retains this fee.
+	if c.Type == charge.TypeSale {
+		legacy.adminFeePercent = 0
+		legacy.adminFeeCents = 0
+		return legacy, nil
+	}
+
+	var allocationCount int
+	var allocatedCents int64
+	for _, payment := range c.Payments {
+		var paymentAllocatedCents int64
+		for _, allocation := range payment.Allocations {
+			if allocation.AmountCents <= 0 {
+				return paidChargeTransferComposition{}, fmt.Errorf("payment %s has a non-positive allocation", payment.ID)
+			}
+			if allocation.PaymentID != payment.ID {
+				return paidChargeTransferComposition{}, fmt.Errorf("allocation %s does not belong to payment %s", allocation.ID, payment.ID)
+			}
+			allocationCount++
+			paymentAllocatedCents += allocation.AmountCents
+		}
+		if len(payment.Allocations) > 0 && paymentAllocatedCents != payment.AmountCents {
+			return paidChargeTransferComposition{}, fmt.Errorf("payment %s allocations total %d cents, expected %d", payment.ID, paymentAllocatedCents, payment.AmountCents)
+		}
+		allocatedCents += paymentAllocatedCents
+	}
+	if allocationCount == 0 {
+		return legacy, nil
+	}
+	if allocatedCents != paidCents {
+		return paidChargeTransferComposition{}, fmt.Errorf("accumulated allocations total %d cents, expected paid amount %d", allocatedCents, paidCents)
+	}
+
+	lineItems := make(map[string]charge.LineItem, len(c.LineItems))
+	hasExplicitTenantAdminFee := false
+	for _, item := range c.LineItems {
+		itemID := strings.TrimSpace(item.ID)
+		if itemID == "" {
+			continue
+		}
+		if _, duplicated := lineItems[itemID]; duplicated {
+			return paidChargeTransferComposition{}, fmt.Errorf("charge has duplicated line item id %s", itemID)
+		}
+		lineItems[itemID] = item
+		if strings.EqualFold(strings.TrimSpace(item.SourceID), "admin_fee") &&
+			strings.TrimSpace(item.EconomicOwnerID) == strings.TrimSpace(c.TenantID) {
+			hasExplicitTenantAdminFee = true
+		}
+	}
+
+	var baseRentCents int64
+	var baseRevenueCents int64
+	var availableOwnerPayableCents int64
+	var reservedOwnerPayableCents int64
+	for _, payment := range c.Payments {
+		for _, allocation := range payment.Allocations {
+			item, ok := lineItems[strings.TrimSpace(allocation.ChargeItemID)]
+			if !ok {
+				return paidChargeTransferComposition{}, fmt.Errorf("allocation %s references unknown charge item %s", allocation.ID, allocation.ChargeItemID)
+			}
+
+			isRentalBase := strings.EqualFold(strings.TrimSpace(item.SourceType), "rental_base")
+			if isRentalBase {
+				baseRentCents += allocation.AmountCents
+				if allocation.AllocationType == charge.AllocationTypeRevenue {
+					baseRevenueCents += allocation.AmountCents
+				}
+			}
+
+			if allocation.AllocationType != charge.AllocationTypeOwnerPayable ||
+				strings.TrimSpace(allocation.BeneficiaryPartyID) != strings.TrimSpace(c.OwnerID) {
+				continue
+			}
+			switch item.SettlementMode {
+			case "", charge.SettlementModeCollection, charge.SettlementModeReimbursement:
+				availableOwnerPayableCents += allocation.AmountCents
+			case charge.SettlementModeDirectLiquidation, charge.SettlementModeOffset:
+				reservedOwnerPayableCents += allocation.AmountCents
+			default:
+				return paidChargeTransferComposition{}, fmt.Errorf("charge item %s has unsupported settlement mode %q", item.ID, item.SettlementMode)
+			}
+		}
+	}
+
+	if baseRentCents <= 0 {
+		return paidChargeTransferComposition{}, fmt.Errorf("allocation-aware RENT charge has no rental_base allocation")
+	}
+	if hasExplicitTenantAdminFee && baseRevenueCents > 0 {
+		return paidChargeTransferComposition{}, fmt.Errorf("explicit tenant admin-fee item conflicts with a second revenue retention on rental_base")
+	}
+	ownerPayableCents := availableOwnerPayableCents + reservedOwnerPayableCents
+	if ownerPayableCents <= 0 {
+		return paidChargeTransferComposition{}, fmt.Errorf("allocation-aware RENT charge has no owner payable for owner %s", c.OwnerID)
+	}
+
+	adminFeePercent := float64(0)
+	if baseRevenueCents > 0 {
+		adminFeePercent = float64(baseRevenueCents) * 100 / float64(baseRentCents)
+	}
+	return paidChargeTransferComposition{
+		grossRentCents:     baseRentCents,
+		adminFeePercent:    adminFeePercent,
+		adminFeeCents:      baseRevenueCents,
+		ownerPayableCents:  ownerPayableCents,
+		ownerReservedCents: reservedOwnerPayableCents,
+		allocationAware:    true,
+	}, nil
+}
+
 // EnsureMonthlyForChargePaid cria — ou recalcula o existente — um
 // OwnerTransfer para a charge paga. Transferências automáticas são
 // idempotentes por (tenant, source_charge_id); linhas legadas/manuais sem
 // source_charge_id continuam compatíveis com a identidade mensal anterior.
 //
 // Aplicado para RENT e SALE: cada charge integralmente paga gera 1 Transfer
-// mensal com gross = c.PaidAmount = c.TotalAmount. adminFeePct vem do
-// tenant_financial_settings.AdminFeePct via TransferChargeHook
-// (FASE D).
+// mensal. RENT com allocations usa a composição econômica acumulada para
+// separar aluguel, saldo disponível e obrigações reservadas; charges legadas
+// sem allocations mantêm gross = PaidAmount. SALE nunca recebe a taxa de
+// administração locatícia.
 //
 // Se um transfer já existir em status PENDING, recalcula o gross
 // com base no PaidAmount da charge (corrige pro-rata de meses
@@ -121,8 +312,11 @@ func (s *TransferService) EnsureMonthlyForChargePaid(ctx context.Context, c *cha
 	if strings.TrimSpace(c.ID) == "" {
 		return nil, false, fmt.Errorf("charge has empty id")
 	}
-	gross := c.PaidAmount.Float()
-	if gross <= 0 {
+	composition, err := derivePaidChargeTransferComposition(c, adminFeePct)
+	if err != nil {
+		return nil, false, fmt.Errorf("derive paid charge transfer: %w", err)
+	}
+	if composition.grossRentCents <= 0 {
 		return nil, false, fmt.Errorf("charge has non-positive paid amount")
 	}
 
@@ -134,7 +328,7 @@ func (s *TransferService) EnsureMonthlyForChargePaid(ctx context.Context, c *cha
 		}
 		if existing != nil {
 			expectedVersion := existing.UpdatedAt
-			changed, err := reconcileTransferForPaidCharge(existing, c, gross, adminFeePct, false)
+			changed, err := reconcileTransferForPaidCharge(existing, c, composition, false)
 			if err != nil {
 				return nil, false, err
 			}
@@ -154,7 +348,7 @@ func (s *TransferService) EnsureMonthlyForChargePaid(ctx context.Context, c *cha
 			return nil, false, err
 		}
 		if legacy != nil {
-			if _, err := reconcileTransferForPaidCharge(legacy, c, gross, adminFeePct, true); err != nil {
+			if _, err := reconcileTransferForPaidCharge(legacy, c, composition, true); err != nil {
 				return nil, false, err
 			}
 			claimed, err := identityRepo.ClaimLegacyForCharge(ctx, legacy)
@@ -191,7 +385,7 @@ func (s *TransferService) EnsureMonthlyForChargePaid(ctx context.Context, c *cha
 		}
 		if existing != nil {
 			expectedVersion := existing.UpdatedAt
-			changed, err := reconcileTransferForPaidCharge(existing, c, gross, adminFeePct, false)
+			changed, err := reconcileTransferForPaidCharge(existing, c, composition, false)
 			if err != nil {
 				return nil, false, err
 			}
@@ -205,9 +399,24 @@ func (s *TransferService) EnsureMonthlyForChargePaid(ctx context.Context, c *cha
 	}
 
 	notes := fmt.Sprintf("Repasse automático originado pela charge %s (%s)", c.ID, c.Type)
-	t := transfer.New(c.ContractID, c.OwnerID, c.PropertyID, c.TenantID, c.ReferenceMonth, gross, adminFeePct, 0, 0, nil, notes)
+	t := transfer.New(
+		c.ContractID,
+		c.OwnerID,
+		c.PropertyID,
+		c.TenantID,
+		c.ReferenceMonth,
+		float64(composition.grossRentCents)/100,
+		composition.adminFeePercent,
+		0,
+		0,
+		nil,
+		notes,
+	)
+	if err := composition.applyTo(t); err != nil {
+		return nil, false, err
+	}
 	t.SourceChargeID = c.ID
-	err := s.repo.Create(ctx, t)
+	err = s.repo.Create(ctx, t)
 	if err != nil {
 		if errors.Is(err, transfer.ErrTransferAlreadyExists) {
 			var again *transfer.OwnerTransfer
@@ -224,7 +433,7 @@ func (s *TransferService) EnsureMonthlyForChargePaid(ctx context.Context, c *cha
 				return nil, false, fmt.Errorf("transfer identity conflicted but canonical row was not found")
 			}
 			expectedVersion := again.UpdatedAt
-			changed, reconcileErr := reconcileTransferForPaidCharge(again, c, gross, adminFeePct, false)
+			changed, reconcileErr := reconcileTransferForPaidCharge(again, c, composition, false)
 			if reconcileErr != nil {
 				return nil, false, reconcileErr
 			}
@@ -240,7 +449,7 @@ func (s *TransferService) EnsureMonthlyForChargePaid(ctx context.Context, c *cha
 	return t, true, nil
 }
 
-func reconcileTransferForPaidCharge(existing *transfer.OwnerTransfer, c *charge.Charge, gross, adminFeePct float64, claimLegacy bool) (bool, error) {
+func reconcileTransferForPaidCharge(existing *transfer.OwnerTransfer, c *charge.Charge, composition paidChargeTransferComposition, claimLegacy bool) (bool, error) {
 	if existing == nil || c == nil {
 		return false, fmt.Errorf("transfer and charge are required")
 	}
@@ -258,13 +467,25 @@ func reconcileTransferForPaidCharge(existing *transfer.OwnerTransfer, c *charge.
 		existing.SourceChargeID = c.ID
 		changed = true
 	}
-	if existing.GrossRent != gross || existing.AdminFeePercent != adminFeePct {
+	matches, err := composition.matches(existing)
+	if err != nil {
+		return false, fmt.Errorf("rebuild allocation-aware owner balance: %w", err)
+	}
+	if !matches {
 		if existing.Status != transfer.StatusPending {
-			return false, fmt.Errorf("existing %s transfer %s has gross %.2f/fee %.2f, expected %.2f/%.2f", existing.Status, existing.ID, existing.GrossRent, existing.AdminFeePercent, gross, adminFeePct)
+			return false, fmt.Errorf(
+				"existing %s transfer %s has gross %.2f/fee %.2f, expected %.2f/%.2f",
+				existing.Status,
+				existing.ID,
+				existing.GrossRent,
+				existing.AdminFeeAmount,
+				float64(composition.grossRentCents)/100,
+				float64(composition.adminFeeCents)/100,
+			)
 		}
-		existing.GrossRent = gross
-		existing.AdminFeePercent = adminFeePct
-		existing.Calculate()
+		if err := composition.applyTo(existing); err != nil {
+			return false, err
+		}
 		changed = true
 	}
 	return changed, nil

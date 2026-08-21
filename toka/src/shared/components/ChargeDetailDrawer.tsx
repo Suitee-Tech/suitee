@@ -25,7 +25,7 @@ import { toast } from "sonner";
 import { useNavigate } from "react-router";
 
 import { Button } from "../ui/button";
-import { Charge } from "../services/charge.service";
+import type { Charge } from "../services/charge.service";
 import { availableChargeActions, mapChargeStatus, type ChargeAction } from "../utils/charge";
 
 export interface ChargeDetailContractInfo {
@@ -78,6 +78,29 @@ const CHARGE_TYPE_LABEL: Record<string, string> = {
   OTHER: "Outros",
   SALE: "Venda",
   UTILITY: "Concessionária",
+};
+
+const SETTLEMENT_MODE_LABEL: Record<string, string> = {
+  arrecadacao: "Arrecadação",
+  liquidacao_direta: "Liquidação direta",
+  reembolso: "Reembolso",
+  compensacao: "Compensação",
+};
+
+const ALLOCATION_TYPE_LABEL: Record<string, string> = {
+  revenue: "Receita da imobiliária",
+  owner_payable: "Repasse ao proprietário",
+  commission_payable: "Comissão a pagar",
+  partner_payable: "Repasse ao parceiro",
+  royalty_payable: "Royalty a pagar",
+  tax_withheld: "Tributo retido",
+};
+
+const partyLabel = (partyId: string | undefined, charge: Charge, ownerLabel?: string) => {
+  if (!partyId) return "Não informado";
+  if (partyId === charge.owner_id) return ownerLabel || "Proprietário";
+  if (partyId === charge.tenant_id) return "Imobiliária";
+  return partyId;
 };
 
 const StatusPill = ({ status }: { status: string }) => {
@@ -224,17 +247,104 @@ export function ChargeDetailDrawer({ charge, contract, ownerLabel, tenantLabel, 
               </Section>
 
               {charge.line_items && charge.line_items.length > 0 && (
-                <Section title="Composição (Line Items)">
-                  <div className="rounded-xl border border-border overflow-hidden">
+                <Section title="Composição econômica">
+                  <div className="col-span-2 rounded-xl border border-border overflow-hidden">
                     {charge.line_items.map((li, i) => (
                       <div
-                        key={`${li.source_id || i}-${li.description}`}
-                        className={clsx("flex items-center justify-between px-3 py-2 text-sm", i !== 0 && "border-t border-border")}
+                        key={li.id || `${li.source_id || i}-${li.description}`}
+                        className={clsx("px-3 py-3 text-sm", i !== 0 && "border-t border-border")}
                       >
-                        <span className="text-foreground">{li.description}</span>
-                        <span className="font-mono font-bold text-foreground">{formatBRL(li.amount_cents / 100)}</span>
+                        <div className="flex items-start justify-between gap-3">
+                          <span className="font-bold text-foreground">{li.description}</span>
+                          <span className="shrink-0 font-mono font-bold text-foreground">{formatBRL(li.amount_cents / 100)}</span>
+                        </div>
+                        <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
+                          <span className="rounded-full border border-primary-200 bg-primary-50 px-2 py-0.5 font-bold text-primary-700">
+                            {SETTLEMENT_MODE_LABEL[li.settlement_mode || ""] || li.settlement_mode || "Modo não informado"}
+                          </span>
+                          <span className="text-muted-foreground" title={li.economic_owner_id}>
+                            Titular econômico: <strong className="text-foreground">{partyLabel(li.economic_owner_id, charge, ownerLabel)}</strong>
+                          </span>
+                        </div>
+                        {(li.id || li.rule_version_id) && (
+                          <p className="mt-2 truncate font-mono text-[11px] text-muted-foreground" title={[li.id && `Item ${li.id}`, li.rule_version_id && `Regra ${li.rule_version_id}`].filter(Boolean).join(" · ")}>
+                            {li.id && `Item ${li.id}`}
+                            {li.id && li.rule_version_id && " · "}
+                            {li.rule_version_id && `Regra ${li.rule_version_id}`}
+                          </p>
+                        )}
                       </div>
                     ))}
+                  </div>
+                </Section>
+              )}
+
+              {charge.payments && charge.payments.length > 0 && (
+                <Section title={`Pagamentos e composição alocada (${charge.payments.length})`}>
+                  <div className="col-span-2 space-y-3">
+                    {charge.payments.map((payment, paymentIndex) => {
+                      const allocations = payment.allocations ?? [];
+                      const allocatedCents = allocations.reduce((sum, allocation) => sum + allocation.amount_cents, 0);
+                      const allocationMismatch = allocations.length > 0 && allocatedCents !== payment.amount_cents;
+                      return (
+                        <div key={payment.id || `${payment.paid_at}-${paymentIndex}`} className="rounded-xl border border-border p-3">
+                          <div className="flex items-start justify-between gap-3">
+                            <div>
+                              <p className="text-sm font-bold text-foreground">Pagamento {paymentIndex + 1}</p>
+                              <p className="text-xs text-muted-foreground">
+                                {formatDateTime(payment.paid_at)} · {payment.method || "Método não informado"}
+                                {payment.allocation_method && ` · ${payment.allocation_method}`}
+                              </p>
+                            </div>
+                            <span className="shrink-0 font-mono text-sm font-bold text-status-ok">
+                              {formatBRL(payment.amount_cents / 100)}
+                            </span>
+                          </div>
+
+                          {allocations.length > 0 ? (
+                            <div className="mt-3 overflow-hidden rounded-lg border border-border">
+                              {allocations.map((allocation, allocationIndex) => {
+                                const item = charge.line_items?.find((candidate) => candidate.id === allocation.charge_item_id);
+                                return (
+                                  <div
+                                    key={allocation.id || `${allocation.charge_item_id}-${allocationIndex}`}
+                                    className={clsx("flex items-start justify-between gap-3 px-3 py-2", allocationIndex !== 0 && "border-t border-border")}
+                                  >
+                                    <div className="min-w-0">
+                                      <p className="text-xs font-bold text-foreground">
+                                        {item?.description || `Item ${allocation.charge_item_id}`}
+                                      </p>
+                                      <p className="text-xs text-muted-foreground">
+                                        {ALLOCATION_TYPE_LABEL[allocation.allocation_type] || allocation.allocation_type}
+                                        {" · "}Beneficiário: {partyLabel(allocation.beneficiary_party_id, charge, ownerLabel)}
+                                      </p>
+                                      {allocation.rule_version_id && (
+                                        <p className="truncate font-mono text-[11px] text-muted-foreground" title={allocation.rule_version_id}>
+                                          Regra {allocation.rule_version_id}
+                                        </p>
+                                      )}
+                                    </div>
+                                    <span className="shrink-0 font-mono text-xs font-bold text-foreground">
+                                      {formatBRL(allocation.amount_cents / 100)}
+                                    </span>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          ) : (
+                            <p className="mt-3 rounded-lg bg-muted/50 px-3 py-2 text-xs text-muted-foreground">
+                              Pagamento sem composição econômica registrada (legado).
+                            </p>
+                          )}
+
+                          {allocations.length > 0 && (
+                            <p className={clsx("mt-2 text-right text-xs", allocationMismatch ? "font-bold text-status-warning" : "text-muted-foreground")}>
+                              Alocado: {formatBRL(allocatedCents / 100)} de {formatBRL(payment.amount_cents / 100)}
+                            </p>
+                          )}
+                        </div>
+                      );
+                    })}
                   </div>
                 </Section>
               )}
@@ -349,4 +459,3 @@ function Section({ title, children }: { title: string; children: React.ReactNode
     </div>
   );
 }
-

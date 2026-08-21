@@ -124,6 +124,64 @@ func chargeReceiptLateralSQL(alias string) string {
 		) AS receipt`
 }
 
+func paymentAllocationsArraySQL(alias string) string {
+	return fmt.Sprintf(`CASE WHEN jsonb_typeof(%[1]s->'allocations') = 'array'
+		THEN %[1]s->'allocations' ELSE '[]'::jsonb END`, alias)
+}
+
+// paymentRevenueCentsSQL is the DRE boundary between cash received and own
+// revenue. Once a payment has explicit allocations, only slices classified as
+// revenue belong in the result. Missing or empty allocations identify legacy
+// payments and retain the historical gross-receipt fallback.
+func paymentRevenueCentsSQL(alias string) string {
+	allocations := paymentAllocationsArraySQL(alias)
+	return `CASE WHEN jsonb_array_length(` + allocations + `) > 0
+		THEN (SELECT COALESCE(SUM(ABS(COALESCE(NULLIF(allocation->>'amount_cents', '')::bigint, 0))), 0)::bigint
+		      FROM jsonb_array_elements(` + allocations + `) AS allocation
+		      WHERE LOWER(BTRIM(COALESCE(allocation->>'allocation_type', ''))) = 'revenue')
+		ELSE ABS(COALESCE(NULLIF(` + alias + `->>'amount_cents', '')::bigint, 0)) END`
+}
+
+// chargeRevenuePaidAmountCentsSQL returns the revenue portion accumulated by a
+// charge. It is used to emit an allocation-aware counter-entry on reversal.
+func chargeRevenuePaidAmountCentsSQL(alias string) string {
+	payments := chargePaymentsArraySQL(alias)
+	return `CASE WHEN jsonb_array_length(` + payments + `) > 0
+		THEN (SELECT COALESCE(SUM(` + paymentRevenueCentsSQL("revenue_payment") + `), 0)::bigint
+		      FROM jsonb_array_elements(` + payments + `) AS revenue_payment)
+		ELSE ` + chargePaidAmountCentsSQL(alias) + ` END`
+}
+
+// chargeRevenueLateralSQL emits DRE revenue events. Allocation-aware payments
+// contribute only their own-revenue slices, while old payments/charges keep
+// the gross fallback. Cash flow intentionally continues to use
+// chargeReceiptLateralSQL and therefore remains a gross-receipt view.
+func chargeRevenueLateralSQL(alias string) string {
+	payments := chargePaymentsArraySQL(alias)
+	return `
+		CROSS JOIN LATERAL (
+			SELECT payment_revenue.cents,
+			       payment_revenue.paid_at
+			FROM (
+				SELECT ` + paymentRevenueCentsSQL("payment") + ` AS cents,
+				       NULLIF(payment->>'paid_at', '')::timestamptz AS paid_at
+				FROM jsonb_array_elements(` + payments + `) AS payment
+			) AS payment_revenue
+			WHERE payment_revenue.cents > 0
+			UNION ALL
+			SELECT ` + chargePaidAmountCentsSQL(alias) + ` AS cents,
+			       NULLIF(` + alias + `.metadata->>'paid_at', '')::timestamptz AS paid_at
+			WHERE jsonb_array_length(` + payments + `) = 0
+			  AND ` + chargePaidAmountCentsSQL(alias) + ` > 0
+			UNION ALL
+			SELECT -` + chargeRevenuePaidAmountCentsSQL(alias) + ` AS cents,
+			       COALESCE(NULLIF(` + alias + `.metadata->>'updated_at', '')::timestamptz,
+			                ` + alias + `.updated_at, ` + alias + `.created_at) AS paid_at
+			WHERE ` + canonicalFinancialStatusSQL(alias) + ` = 'REVERSED'
+			  AND ` + chargeRevenuePaidAmountCentsSQL(alias) + ` > 0
+		) AS revenue_receipt`
+}
+
 // A receivable Transaction may mirror a Charge through source_event_id.
 // Charge receipts are the source of truth, so both the original transaction
 // and its reversal must be excluded from the manual cash stream.
@@ -237,27 +295,26 @@ func scanStatusBuckets(ctx context.Context, db *database.PostgresDB, query strin
 	return out, rows.Err()
 }
 
-// RevenueByType agrega charges PAID + PARTIALLY_PAID por type
-// (RENT/SALE/CONDOMINIO/IPTU/UTILITY/MAINTENANCE/OTHER). Filtra pelo
-// paid_at do mesmo metadata — queremos receita realizada, não competência.
-// Cada PaymentEntry é contabilizado na própria data; registros legados sem
-// payments usam paid_amount/paid_at como fallback.
+// RevenueByType agrega a receita própria realizada de charges PAID +
+// PARTIALLY_PAID por type. PaymentEntries com allocations consideram apenas
+// allocation_type=revenue; registros sem allocations preservam o recebimento
+// bruto como fallback legado. Cada evento usa sua própria data de pagamento.
 func (r *financialReportPostgresRepository) RevenueByType(ctx context.Context, tenantID string, from, to time.Time) ([]report.CategoryBucket, error) {
-	// Realized charge receipts (including partials and reversal adjustments)
-	// UNION manual revenue postings. A reversed manual posting contributes its
-	// original positive cash event on the original payment date and a negative
-	// event on the reversal date.
+	// Realized own-revenue slices (including partials and allocation-aware
+	// reversal adjustments) UNION manual revenue postings. A reversed manual
+	// posting contributes its original positive event on the original payment
+	// date and a negative event on the reversal date.
 	query := `
 		SELECT type, COUNT(*)::bigint, COALESCE(SUM(cents), 0)::bigint
 		FROM (
 			SELECT COALESCE(c.metadata->>'type', 'OTHER') AS type,
-			       receipt.cents
+			       revenue_receipt.cents
 			FROM financial.charges c
-			` + chargeReceiptLateralSQL("c") + `
+			` + chargeRevenueLateralSQL("c") + `
 			WHERE c.tenant_id = $1
 			  AND c.deleted_at IS NULL
 			  AND ` + canonicalFinancialStatusSQL("c") + ` IN ('PAID', 'PARTIALLY_PAID', 'REVERSED')
-			  AND receipt.paid_at BETWEEN $2 AND $3
+			  AND revenue_receipt.paid_at BETWEEN $2 AND $3
 			UNION ALL
 			SELECT COALESCE(NULLIF(manual_tx.metadata->>'category', ''), 'RECEITA MANUAL') AS type,
 			       ABS(ROUND(COALESCE(NULLIF(manual_tx.metadata->>'value', '')::numeric, 0) * 100))::bigint AS cents

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/oginoino/toca/pkg/clients"
 	"github.com/oginoino/toca/pkg/logger"
 	"github.com/oginoino/toca/toca-financial/internal/domain/charge"
@@ -454,24 +455,27 @@ func (s *RentalChargeConfigService) buildCharges(cfg *rental_charge_config.Renta
 	return out, nil
 }
 
-// buildBundledLineItems splits a charge total into discriminated line items
-// (base rent + each enabled bundled item) for display. Returns nil when
-// BundledItems is empty, which signals charge.NewWithLineItems to leave
-// LineItems unset (legacy behavior). chargeCents is the actual charge total
-// (may differ from monthlyTotal for the pro-rata first charge); we
-// rescale each item proportionally with the rounding residual absorbed
-// by the base item so the sum stays exact.
+// buildBundledLineItems splits a charge total into discriminated economic
+// items (base rent + each enabled bundled item). The base item is emitted even
+// without extras: new RENT charges must carry enough information for payment
+// allocation, DRE and owner balance to derive the same result. chargeCents is
+// the actual charge total (it may differ from monthlyTotal in a pro-rata
+// month); the rounding residual is absorbed by the base item.
 func buildBundledLineItems(cfg *rental_charge_config.RentalChargeConfig, chargeCents, monthlyTotal int64) []charge.LineItem {
 	enabled := cfg.EnabledBundledItems()
-	if len(enabled) == 0 || monthlyTotal == 0 {
+	if monthlyTotal == 0 {
 		return nil
 	}
+	ruleVersionID := rentalChargeRuleVersionID(cfg)
 	items := make([]charge.LineItem, 0, len(enabled)+1)
 	var allocated int64
 	// Each bundled item scales with the charge/monthly ratio so a half-month
 	// pro-rata first charge ends up with half-condomínio and half-rent.
 	for _, it := range enabled {
 		scaled := (it.AmountCents * chargeCents) / monthlyTotal
+		if scaled <= 0 {
+			continue
+		}
 		ownerID, mode := bundledItemSettlement(cfg, it.Key)
 		items = append(items, charge.LineItem{
 			Description:     it.Description,
@@ -480,6 +484,7 @@ func buildBundledLineItems(cfg *rental_charge_config.RentalChargeConfig, chargeC
 			SourceID:        it.Key,
 			EconomicOwnerID: ownerID,
 			SettlementMode:  mode,
+			RuleVersionID:   ruleVersionID,
 		})
 		allocated += scaled
 	}
@@ -495,7 +500,13 @@ func buildBundledLineItems(cfg *rental_charge_config.RentalChargeConfig, chargeC
 		SourceID:        cfg.ID,
 		EconomicOwnerID: cfg.OwnerID,
 		SettlementMode:  charge.SettlementModeCollection,
+		RuleVersionID:   ruleVersionID,
 	}}, items...)
+}
+
+func rentalChargeRuleVersionID(cfg *rental_charge_config.RentalChargeConfig) string {
+	key := fmt.Sprintf("toca/rental-charge-rule/v1|%s|%d", strings.TrimSpace(cfg.ID), cfg.MonthlyProductRevision)
+	return uuid.NewSHA1(uuid.NameSpaceURL, []byte(key)).String()
 }
 
 // bundledItemSettlement maps a well-known bundled-item key to the economic
