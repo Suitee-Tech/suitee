@@ -114,7 +114,9 @@ func main() {
 	payoutOrchestration.SetCommissionService(commService)
 
 	transferRepo := repository.NewTransferPostgresRepository(pgDB)
-	transferService := service.NewTransferService(transferRepo)
+	transferService := service.NewTransferService(transferRepo).
+		WithDB(pgDB).
+		WithJournalService(journalService)
 	managedBillRepo := repository.NewManagedBillPostgresRepository(pgDB)
 	managedBillService := service.NewManagedBillService(managedBillRepo, transferRepo).
 		WithDB(pgDB).

@@ -66,11 +66,14 @@ import { useAuditLogContext } from "../context/AuditLogContext";
 import { useAuth } from "../context/AuthContext";
 import { formatCurrency, mapInvoiceToTransaction, StatusBadge } from "./Finance/presentation";
 import {
-  allocateCentsByPercentage,
+  allocateManualCommissionCents,
+  calculateManualCommissionDistribution,
   clearManualPostingAttempt,
   findManualPostingAttempt,
+  isPayableBrokerCommissionRole,
   localPostingDate,
   manualPostingIntentFingerprint,
+  payableBrokerCommissionEntries,
   persistManualPostingAttempt,
   type ManualPostingAttempt,
 } from "./Finance/manualPosting";
@@ -78,6 +81,14 @@ import { CobrancasSection } from "./Finance/CobrancasSection";
 import { RepassesSection } from "./Finance/RepassesSection";
 import { ContasSection } from "./Finance/ContasSection";
 import { ConciliacaoSection } from "./Finance/ConciliacaoSection";
+
+const COMMISSION_BROKER_ROLE_OPTIONS = [
+  { value: 'captador', label: 'Captador' },
+  { value: 'co_captador', label: 'Co-captador' },
+  { value: 'visitador', label: 'Visitador' },
+  { value: 'atendente', label: 'Atendente' },
+  { value: 'fechamento', label: 'Fechamento' },
+] as const;
 
 export function Finance() {
   const { user } = useAuth();
@@ -259,6 +270,16 @@ export function Finance() {
   const commissionPercent = draft.commissionPercent;
   const distributeCommission = draft.distributeCommission;
   const participants = draft.participants;
+  // A imobiliária é o residual econômico automático da distribuição. Mesmo
+  // que um preview/draft legado traga uma linha explícita, ela nunca deve ser
+  // exibida nem enviada como contraparte de corretor.
+  const commissionBrokerParticipants = payableBrokerCommissionEntries(participants);
+  const commissionDistribution = calculateManualCommissionDistribution(
+    commissionBrokerParticipants.map((participant) => participant.percent),
+  );
+  const payableCommissionParticipants = commissionBrokerParticipants.filter(
+    (participant) => participant.percent > 0,
+  );
   const loadingCommission = draft.loadingCommission || false;
   const commissionDataLoaded = draft.commissionDataLoaded || false;
   const commissionDataError = draft.commissionDataError;
@@ -428,11 +449,14 @@ export function Finance() {
     }
 
     if (lancamentoTipo === 'recebimento' && distributeCommission) {
-      if (participants.length === 0) {
+      if (payableCommissionParticipants.length === 0) {
         errors.distribution = 'Adicione pelo menos um participante para distribuir comissionamento';
       } else {
-        const totalDist = participants.reduce((a: number, p: any) => a + p.percent, 0);
-        if (Math.abs(totalDist - 100) > 0.01) errors.distribution = 'A distribuicao deve fechar 100%';
+        if (commissionDistribution.invalid) {
+          errors.distribution = 'Cada percentual da distribuição deve estar entre 0% e 100%';
+        } else if (commissionDistribution.overallocated) {
+          errors.distribution = 'A soma destinada aos corretores não pode passar de 100%';
+        }
         if (commissionDataError) errors.commissionData = 'Dados de comissionamento nao foram carregados corretamente';
       }
     }
@@ -483,8 +507,9 @@ export function Finance() {
     const bps: Array<{ broker_id?: string; role?: string; percentage?: number }> =
       matchingDeal?.brokerParticipations || [];
     let newParticipants;
-    if (bps.length > 0) {
-      newParticipants = bps.map((bp, idx) => ({
+    const brokerParticipations = payableBrokerCommissionEntries(bps);
+    if (brokerParticipations.length > 0) {
+      newParticipants = brokerParticipations.map((bp, idx) => ({
         id: idx + 1,
         role: bp.role || 'Participante',
         name: pickName(bp.broker_id),
@@ -559,15 +584,16 @@ export function Finance() {
           });
         } else {
           // Mapeia as comissões da API para participantes do formulário
-          const apiParticipants = preview.commissions.map((comm, idx) => ({
-            id: idx + 1,
-            role: comm.role || 'Participante',
-            name: pickName(comm.broker_id),
-            percent: comm.percentage,
-            brokerId: comm.broker_id || undefined,
-            amount: comm.amount_cents / 100,
-            commissionType: comm.role,
-          }));
+          const apiParticipants = payableBrokerCommissionEntries(preview.commissions)
+            .map((comm, idx) => ({
+              id: idx + 1,
+              role: comm.role || 'Participante',
+              name: pickName(comm.broker_id),
+              percent: comm.percentage,
+              brokerId: comm.broker_id || undefined,
+              amount: comm.amount_cents / 100,
+              commissionType: comm.role,
+            }));
 
           // Se houver participantes da API, usa-os; senão mantém os do contexto local
           if (apiParticipants.length > 0) {
@@ -723,10 +749,24 @@ export function Finance() {
     draftDispatch({ type: 'UPDATE_PARTICIPANT_PERCENT', id, percent: val });
   };
 
+  const handleParticipantBrokerChange = (id: number, brokerId: string) => {
+    const broker = brokers.find((candidate) => candidate.id === brokerId);
+    draftDispatch({
+      type: 'UPDATE_PARTICIPANT_BROKER',
+      id,
+      brokerId,
+      name: broker?.name || '',
+    });
+  };
+
+  const handleParticipantRoleChange = (id: number, role: string) => {
+    draftDispatch({ type: 'UPDATE_PARTICIPANT_ROLE', id, role });
+  };
+
   const handleAddParticipant = () => {
     draftDispatch({
       type: 'ADD_PARTICIPANT',
-      participant: { id: Date.now(), role: 'Novo Participante', name: 'Selecione...', percent: 0 },
+      participant: { id: Date.now(), role: 'fechamento', name: '', percent: 0 },
     });
   };
 
@@ -748,7 +788,7 @@ export function Finance() {
 
   const totalCommissionValue = baseValue * (commissionPercent / 100);
 
-  const ParticipantRow = ({ id, role, name, percent, totalVal }: { id: number, role: string, name: string, percent: number, totalVal: number }) => {
+  const ParticipantRow = ({ id, role, name, brokerId, percent, totalVal }: { id: number, role: string, name: string, brokerId?: string, percent: number, totalVal: number }) => {
     const calculatedValue = totalVal * (percent / 100);
     return (
       <div className="flex items-center gap-3 bg-card p-3 rounded-xl border border-border group hover:border-border transition-colors">
@@ -756,11 +796,29 @@ export function Finance() {
           <Users className="w-4 h-4 text-muted-foreground" />
         </div>
         <div className="flex-1 min-w-0">
-          <select className="w-full px-0 py-0 bg-transparent border-none text-sm font-medium text-foreground focus:outline-none focus:ring-0 cursor-pointer">
-            <option>{name}</option>
-            <option>Selecionar outro...</option>
+          <select
+            value={brokerId || ''}
+            onChange={(event) => handleParticipantBrokerChange(id, event.target.value)}
+            className="w-full px-0 py-0 bg-transparent border-none text-sm font-medium text-foreground focus:outline-none focus:ring-0 cursor-pointer"
+          >
+            <option value="">Selecione um corretor...</option>
+            {brokerId && !brokers.some((broker) => broker.id === brokerId) && (
+              <option value={brokerId}>{name || brokerId}</option>
+            )}
+            {brokers.map((broker) => (
+              <option key={broker.id} value={broker.id}>{broker.name}</option>
+            ))}
           </select>
-          <p className="text-micro font-medium text-muted-foreground uppercase tracking-wider mt-0.5">{role}</p>
+          <select
+            value={role}
+            onChange={(event) => handleParticipantRoleChange(id, event.target.value)}
+            aria-label="Papel financeiro"
+            className="mt-0.5 w-full bg-transparent border-none p-0 text-micro font-medium text-muted-foreground uppercase tracking-wider focus:outline-none focus:ring-0 cursor-pointer"
+          >
+            {COMMISSION_BROKER_ROLE_OPTIONS.map((option) => (
+              <option key={option.value} value={option.value}>{option.label}</option>
+            ))}
+          </select>
         </div>
         <div className="flex items-center gap-3 shrink-0">
           <div className="relative w-20">
@@ -823,8 +881,8 @@ export function Finance() {
       { label: "Contratos Ativos", value: String(contracts.length), icon: FileText, iconBg: "bg-muted", iconColor: "text-muted-foreground" },
     ];
 
-    const totalDistribuido = participants.reduce((a: number, p: any) => a + p.percent, 0);
-    const saldoRestante = 100 - totalDistribuido;
+    const totalDistribuido = commissionDistribution.brokerPercentage;
+    const saldoRestante = commissionDistribution.agencyPercentage;
 
     return (
       <div className="space-y-6 animate-in fade-in duration-300">
@@ -1134,13 +1192,13 @@ export function Finance() {
                           )}
 
                           {/* Success banner */}
-                          {commissionDataLoaded && !loadingCommission && !commissionDataError && participants.length > 0 && (
+                          {commissionDataLoaded && !loadingCommission && !commissionDataError && commissionBrokerParticipants.length > 0 && (
                             <div className="flex items-start gap-3 p-4 bg-status-ok-soft border border-status-ok/30 rounded-xl">
                               <Check className="w-5 h-5 text-status-ok shrink-0 mt-0.5" />
                               <div>
                                 <p className="text-sm font-bold text-status-ok">Dados carregados</p>
                                 <p className="text-xs text-status-ok/80 mt-0.5">
-                                  {participants.length} participante(s) com comissionamento carregados automaticamente do contrato.
+                                  {commissionBrokerParticipants.length} participante(s) com comissionamento carregados automaticamente do contrato.
                                 </p>
                               </div>
                             </div>
@@ -1167,10 +1225,10 @@ export function Finance() {
                           </div>
 
                           <div className="space-y-2">
-                            {participants.map((p) => (
-                              <ParticipantRow key={p.id} id={p.id} role={p.role} name={p.name} percent={p.percent} totalVal={totalCommissionValue} />
+                            {commissionBrokerParticipants.map((p) => (
+                              <ParticipantRow key={p.id} id={p.id} role={p.role} name={p.name} brokerId={p.brokerId} percent={p.percent} totalVal={totalCommissionValue} />
                             ))}
-                            {participants.length === 0 && (
+                            {commissionBrokerParticipants.length === 0 && (
                               <div className="flex flex-col items-center justify-center py-6 text-center bg-card rounded-xl border border-dashed border-border">
                                 <Users className="w-8 h-8 text-muted-foreground/60 mb-2" />
                                 <p className="text-sm text-muted-foreground">Selecione um contrato para carregar participantes</p>
@@ -1179,24 +1237,27 @@ export function Finance() {
                             )}
                           </div>
 
-                          {participants.length > 0 && (
+                          {commissionBrokerParticipants.length > 0 && (
                             <div className="bg-card rounded-xl border border-border p-3">
                               <div className="flex items-center justify-between text-xs mb-2">
                                 <span className="font-medium text-muted-foreground">Distribuicao Total</span>
-                                <span className={clsx("font-bold", totalDistribuido === 100 ? "text-status-ok" : totalDistribuido > 100 ? "text-status-critical" : "text-status-warning")}>
-                                  {totalDistribuido}% de 100%
+                                <span className={clsx("font-bold", commissionDistribution.overallocated || commissionDistribution.invalid ? "text-status-critical" : "text-status-ok")}>
+                                  {commissionDistribution.totalPercentage}% de 100%
                                 </span>
                               </div>
                               <div className="w-full h-2 bg-muted rounded-full overflow-hidden">
                                 <div
-                                  className={clsx("h-full rounded-full transition-all", totalDistribuido === 100 ? "bg-status-ok" : totalDistribuido > 100 ? "bg-status-critical" : "bg-primary-500")}
-                                  style={{ width: `${Math.min(totalDistribuido, 100)}%` }}
+                                  className={clsx("h-full rounded-full transition-all", commissionDistribution.overallocated || commissionDistribution.invalid ? "bg-status-critical" : "bg-status-ok")}
+                                  style={{ width: `${Math.min(commissionDistribution.totalPercentage, 100)}%` }}
                                 />
                               </div>
-                              {saldoRestante > 0 && saldoRestante < 100 && (
-                                <p className="text-micro text-status-warning font-medium mt-1.5">{saldoRestante}% restante sem alocacao</p>
+                              {!commissionDistribution.overallocated && !commissionDistribution.invalid && (
+                                <p className="text-micro text-muted-foreground font-medium mt-1.5">
+                                  Corretores: {totalDistribuido}% · Imobiliária: {saldoRestante}%
+                                  {saldoRestante > 0 ? ' (restante automático, sem selecionar participante)' : ''}
+                                </p>
                               )}
-                              {totalDistribuido > 100 && (
+                              {commissionDistribution.overallocated && (
                                 <p className="text-micro text-status-critical font-medium mt-1.5">Excede em {totalDistribuido - 100}% o valor total</p>
                               )}
                             </div>
@@ -1269,8 +1330,8 @@ export function Finance() {
                       <option value="">Selecione o beneficiario</option>
                       {!selectedContractId ? (
                         <option disabled>Selecione um contrato primeiro</option>
-                      ) : participants.length > 0 ? (
-                        participants.map(p => {
+                      ) : commissionBrokerParticipants.length > 0 ? (
+                        commissionBrokerParticipants.map(p => {
                           const brokerName = p.brokerId
                             ? (brokers.find(b => b.id === p.brokerId)?.name || p.name || `(escolher ${p.role})`)
                             : (p.name || `(escolher ${p.role})`);
@@ -1517,13 +1578,13 @@ export function Finance() {
                     </div>
 
                     {/* Commission split preview */}
-                    {lancamentoTipo === 'recebimento' && distributeCommission && participants.length > 0 && (
+                    {lancamentoTipo === 'recebimento' && distributeCommission && payableCommissionParticipants.length > 0 && (
                       <div className="bg-card rounded-xl border border-border overflow-hidden">
                         <div className="px-4 py-3 bg-muted border-b border-border">
-                          <p className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Comissionamentos a Gerar</p>
+                          <p className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Distribuição da Comissão</p>
                         </div>
                         <div className="divide-y divide-border">
-                          {participants.filter(p => p.percent > 0).map(p => {
+                          {payableCommissionParticipants.map(p => {
                             const pValue = totalCommissionValue * (p.percent / 100);
                             return (
                               <div key={p.id} className="flex items-center justify-between px-4 py-2.5">
@@ -1535,11 +1596,24 @@ export function Finance() {
                               </div>
                             );
                           })}
+                          {saldoRestante > 0 && !commissionDistribution.overallocated && !commissionDistribution.invalid && (
+                            <div className="flex items-center justify-between px-4 py-2.5">
+                              <div>
+                                <p className="text-sm font-medium text-foreground">Imobiliária</p>
+                                <p className="text-micro text-muted-foreground uppercase">
+                                  Restante automático · {saldoRestante}% · sem contraparte
+                                </p>
+                              </div>
+                              <span className="text-sm font-bold text-status-ok">
+                                {formatCurrency(totalCommissionValue * (saldoRestante / 100))}
+                              </span>
+                            </div>
+                          )}
                         </div>
                         <div className="px-4 py-3 bg-muted border-t border-border flex items-center justify-between">
-                          <span className="text-xs font-bold text-muted-foreground">Total de Comissões</span>
+                          <span className="text-xs font-bold text-muted-foreground">Total para corretores</span>
                           <span className="text-sm font-bold text-status-critical">
-                            -{formatCurrency(participants.filter(p => p.percent > 0).reduce((a, p) => a + totalCommissionValue * (p.percent / 100), 0))}
+                            -{formatCurrency(payableCommissionParticipants.reduce((a, p) => a + totalCommissionValue * (p.percent / 100), 0))}
                           </span>
                         </div>
                       </div>
@@ -1547,8 +1621,8 @@ export function Finance() {
 
                     <div className="flex items-center justify-between gap-3 pt-1">
                       <p className="text-caption text-muted-foreground">
-                        {lancamentoTipo === 'recebimento' && distributeCommission && participants.filter(p => p.percent > 0).length > 0
-                          ? `Serao gerados ${1 + participants.filter(p => p.percent > 0).length} lancamentos no total`
+                        {lancamentoTipo === 'recebimento' && distributeCommission && payableCommissionParticipants.length > 0
+                          ? `Serao gerados ${1 + payableCommissionParticipants.length} lancamentos no total; o restante da imobiliária é retido automaticamente`
                           : 'Sera gerado 1 lancamento'
                         }
                       </p>
@@ -1587,7 +1661,7 @@ export function Finance() {
 
                           // Valida dados de comissionamento obrigatórios
                           if (lancamentoTipo === 'recebimento' && distributeCommission) {
-                            if (participants.length === 0) {
+                            if (payableCommissionParticipants.length === 0) {
                               toast.error('Adicione pelo menos um participante para distribuir o comissionamento.');
                               return;
                             }
@@ -1597,13 +1671,12 @@ export function Finance() {
                               });
                               return;
                             }
-                            const totalDist = participants.reduce((a: number, p: any) => a + p.percent, 0);
-                            if (participants.some((p) => !Number.isFinite(p.percent) || p.percent < 0 || p.percent > 100)) {
+                            if (commissionDistribution.invalid) {
                               toast.error('Cada percentual da distribuição deve estar entre 0% e 100%.');
                               return;
                             }
-                            if (Math.abs(totalDist - 100) > 0.01) {
-                              toast.error('A distribuição deve fechar exatamente 100%. Ajuste os percentuais.');
+                            if (commissionDistribution.overallocated) {
+                              toast.error('A soma destinada aos corretores não pode passar de 100%.');
                               return;
                             }
                           }
@@ -1627,9 +1700,8 @@ export function Finance() {
                           }];
 
                           const eligibleParticipants = lancamentoTipo === 'recebimento' && distributeCommission
-                            ? participants.filter((p) => p.percent > 0)
+                            ? payableCommissionParticipants
                             : [];
-                          const commissionRoleSet = new Set(['captador', 'co_captador', 'visitador', 'atendente', 'fechamento', 'imobiliaria']);
                           const sourceDealID = foundContract?.deal_id || foundDeal?.id || '';
                           const sourceContractID = foundContract?.id || '';
                           const sourceDeal = foundContract?.deal_id
@@ -1646,7 +1718,7 @@ export function Finance() {
                           }
                           const unresolvedParticipant = eligibleParticipants.find((p) => {
                             const role = String(p.role || '').toLowerCase();
-                            return !p.brokerId || !commissionRoleSet.has(role);
+                            return !p.brokerId || !isPayableBrokerCommissionRole(role);
                           });
                           if (unresolvedParticipant) {
                             toast.error(`Defina um corretor e um papel financeiro válido para ${unresolvedParticipant.name || unresolvedParticipant.role}.`);
@@ -1657,7 +1729,7 @@ export function Finance() {
                             const standaloneRole = String(
                               sourceDeal?.brokerParticipations?.find((participation) => participation.broker_id === selectedBeneficiaryId)?.role || '',
                             ).toLowerCase();
-                            if (!commissionRoleSet.has(standaloneRole)) {
+                            if (!isPayableBrokerCommissionRole(standaloneRole)) {
                               toast.error('O beneficiário selecionado não possui um papel financeiro válido neste negócio.');
                               return;
                             }
@@ -1672,10 +1744,20 @@ export function Finance() {
                             batchItems[0].broker_id = selectedBeneficiaryId;
                             batchItems[0].role = standaloneRole;
                           }
-                          const allocatedCommissionCents = allocateCentsByPercentage(
+                          const commissionAllocation = allocateManualCommissionCents(
                             totalCommissionCents,
                             eligibleParticipants.map((participant) => participant.percent),
                           );
+                          const allocatedCommissionCents = commissionAllocation.brokerCents;
+                          const commissionRetention =
+                            lancamentoTipo === 'recebimento' &&
+                            distributeCommission &&
+                            commissionDistribution.agencyPercentage > 0
+                              ? {
+                                percentage: commissionDistribution.agencyPercentage,
+                                amount: commissionAllocation.agencyCents / 100,
+                              }
+                              : undefined;
                           if (allocatedCommissionCents.some((cents) => cents <= 0)) {
                             toast.error('O valor da comissão é insuficiente para distribuir ao menos R$ 0,01 por participante.');
                             return;
@@ -1706,7 +1788,11 @@ export function Finance() {
                             });
                           });
 
-                          const intentFingerprint = manualPostingIntentFingerprint(batchItems, commissionItems);
+                          const intentFingerprint = manualPostingIntentFingerprint(
+                            batchItems,
+                            commissionItems,
+                            commissionRetention,
+                          );
                           const postingTenantID = activeTenantID;
                           let postingAttempt: ManualPostingAttempt;
                           try {
@@ -1720,6 +1806,7 @@ export function Finance() {
                                 createdAt: Date.now(),
                                 items: batchItems,
                                 commissions: commissionItems,
+                                commissionRetention,
                               };
                             // Persist the exact date and monetary payload before the
                             // request. A lost response, reload, or midnight rollover
@@ -1738,6 +1825,7 @@ export function Finance() {
                               postingAttempt.items,
                               postingAttempt.operationID,
                               postingAttempt.commissions,
+                              postingAttempt.commissionRetention,
                             );
                             try {
                               clearManualPostingAttempt(postingTenantID, postingAttempt.intentFingerprint);

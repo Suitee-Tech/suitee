@@ -129,6 +129,8 @@ export type DraftAction =
   | { type: "ADD_PARTICIPANT"; participant: Participant }
   | { type: "REMOVE_PARTICIPANT"; id: number }
   | { type: "UPDATE_PARTICIPANT_PERCENT"; id: number; percent: number }
+  | { type: "UPDATE_PARTICIPANT_BROKER"; id: number; brokerId: string; name: string }
+  | { type: "UPDATE_PARTICIPANT_ROLE"; id: number; role: string }
   | { type: "CLEAR"; commissionPercent: number }
   | { type: "RESTORE"; draft: LancamentoDraft }
   | { type: "SET_COMMISSION_LOADING"; loading: boolean }
@@ -197,6 +199,22 @@ export function lancamentoDraftReducer(
         ...state,
         participants: state.participants.map((p) =>
           p.id === action.id ? { ...p, percent: action.percent } : p,
+        ),
+      };
+    case "UPDATE_PARTICIPANT_BROKER":
+      return {
+        ...state,
+        participants: state.participants.map((p) =>
+          p.id === action.id
+            ? { ...p, brokerId: action.brokerId || undefined, name: action.name }
+            : p,
+        ),
+      };
+    case "UPDATE_PARTICIPANT_ROLE":
+      return {
+        ...state,
+        participants: state.participants.map((p) =>
+          p.id === action.id ? { ...p, role: action.role } : p,
         ),
       };
     case "CLEAR":

@@ -13,6 +13,7 @@ import (
 	"github.com/oginoino/toca/pkg/context"
 	"github.com/oginoino/toca/pkg/response"
 	"github.com/oginoino/toca/pkg/validation"
+	"github.com/oginoino/toca/toca-financial/internal/domain/journal"
 	"github.com/oginoino/toca/toca-financial/internal/domain/transfer"
 	service "github.com/oginoino/toca/toca-financial/internal/services"
 )
@@ -350,9 +351,15 @@ func (h *TransferHandler) Process(c *gin.Context) {
 	if err := h.service.Process(c.Request.Context(), tenantID, id, actor, actorLabel); err != nil {
 		if err.Error() == "transfer not found" {
 			response.NotFound(c, err.Error())
-		} else if errors.Is(err, transfer.ErrConcurrentModification) {
+		} else if errors.Is(err, transfer.ErrConcurrentModification) ||
+			errors.Is(err, service.ErrTransferSettlementJournalMissing) ||
+			errors.Is(err, service.ErrTransferSettlementCoverageRequired) ||
+			errors.Is(err, service.ErrTransferSettlementAmountMismatch) ||
+			errors.Is(err, journal.ErrSourceEventConflict) {
 			response.Conflict(c, err.Error())
 		} else if err.Error() == "transfer must be in APPROVED status to process" {
+			response.ValidationError(c, err.Error())
+		} else if errors.Is(err, service.ErrTransferSettlementAmountInvalid) {
 			response.ValidationError(c, err.Error())
 		} else {
 			respondInternalError(c, err)
