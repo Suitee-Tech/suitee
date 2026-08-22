@@ -1,10 +1,10 @@
 # Gap Analysis: Compêndio Financeiro para Imobiliárias × Implementação Atual
 
-> **Status:** plano executável com os recortes de titularidade econômica e `ManagedBill` implementados em 20/08/2026. Itens futuros continuam marcados como gaps; o código e seus testes são a evidência canônica.
+> **Status:** plano executável com os recortes de titularidade econômica, `ManagedBill` e baixa contábil do repasse implementados até 22/08/2026. Itens futuros continuam marcados como gaps; o código e seus testes são a evidência canônica.
 >
-> **Referência:** [compendio_financeiro_imobiliarias.md](../../product/compendio_financeiro_imobiliarias.md) (v1.3, 20/08/2026).
+> **Referência:** [compendio_financeiro_imobiliarias.md](../../product/compendio_financeiro_imobiliarias.md) (v1.4, 22/08/2026).
 >
-> **Última verificação:** 20 de agosto de 2026.
+> **Última verificação:** 22 de agosto de 2026.
 
 ## 1. Sumário executivo
 
@@ -26,7 +26,8 @@ aprovação, pagamento e conciliação. Os gaps restantes concentram-se em
 
 A seção 53 existe e é o caso de aceite. A afirmação anterior de que ela estava
 ausente estava desatualizada e foi removida. A versão 1.3 adiciona a seção 54,
-que separa arquitetura-alvo, recorte implementado e próximos passos.
+que separa arquitetura-alvo, recorte implementado e próximos passos; a versão
+1.4 acrescenta a baixa contábil atômica do repasse.
 
 ## 2. Metodologia
 
@@ -55,15 +56,15 @@ Legenda:
 | 8 | Administração recorrente | 🟡 | itens econômicos, allocations, `OwnerBalance` e `ManagedBill` | Reserva, aprovação, pagamento, cancelamento e conciliação manual implementados desde `RESERVED`; faltam agenda `scheduled/received/validated`, vínculo automático com `UtilityAccount` e configuração genérica dos modelos A–D. |
 | 9 | Cobrança mensal | 🟡 | `charge.LineItem`, pagamento parcial alocado, `CalculateLateFees` | Cobrança itemizada fechada; Pix Automático e regra econômica de multa/juros são gaps. |
 | 10 | Conta corrente do proprietário | 🟡 | `OwnerBalance`, movimentos imutáveis de `ManagedBill` em transfer + `owner_statement` | Bolsões e consumo/liberação de reserva implementados por repasse; falta subledger normalizado com lançamentos corridos. |
-| 11 | Repasses | 🟡 | transfer allocation-aware, estados/history, owner statement | Repasse respeita disponível, mas `OwnerTransfer.Process` ainda não baixa `owner_payable ↔ cash` no journal; adiantamento continua sem evento próprio. |
+| 11 | Repasses | 🟡 | transfer allocation-aware, estados/history, baixa journal e owner statement | `OwnerTransfer.Process` baixa exatamente o disponível de `owner_payable` para `cash`, de forma atômica/idempotente; adiantamento e referência/conciliação bancária continuam ausentes. |
 | 12 | Cauções e garantias | 🟡 | `security_deposit_balance.go` | Ciclo completo (rendimento, devolução, compensação) parcial; modalidades não-monetárias (fiança/seguro-fiança) sem modelo. |
-| 13 | Distribuição de corretagem | 🟡 | `commission`, `payout_order`, `commission_resolver` | **13.4 clawback** tem `commission.Reverse`, mas sem "política de recuperação" (desconto em próxima comissão/parcelamento). |
+| 13 | Distribuição de corretagem | 🟡 | `commission`, `payout_order`, `commission_resolver`; lote manual preserva residual explícito da imobiliária sem payable sintético | **13.4 clawback** tem `commission.Reverse`, mas sem "política de recuperação" (desconto em próxima comissão/parcelamento). |
 | 14 | Planos de comissão | 🟡 | `commission.Rule`, `PlanHash` | `PlanHash` é *fingerprint*, não um objeto versionado com vigência/prioridade (v1/v2). |
 | 15 | Parcerias | ✅ | `cross_company_handler`, `partner_royalty`, `payout_order` (`RecipientPartnerTenant`) | — |
 | 16 | Royalties | 🟡 | `partner_royalty`, `cross_company` (royalty base) | **16.4 extrato de royalty é gap**. |
 | 17 | Serviços adicionais | 🟡 | `charge` tipos `OTHER`/`UTILITY`/`MAINTENANCE` | Classificação principal×agente (17) não tipada. |
 | 18 | Waterfall | 🟡 | `commission_resolver` (shares ordenadas), `payout_orchestration`, `partner_royalty` | Motor é específico de comissão; falta motor genérico de passos ordenados com mínimo/teto (18.3). |
-| 19 | Ledger financeiro | 🟡 | `journal` append-only; pagamento alocado gera caixa × revenue/payables com IDs de allocation | Falta o lançamento do repasse processado; subledgers ainda não estão normalizados como entidade. |
+| 19 | Ledger financeiro | 🟡 | `journal` append-only; recebimento alocado, contas administradas e repasse geram entradas rastreáveis | Subledgers ainda não estão normalizados como entidade; a baixa do repasse não possui vínculo com transação bancária/reconciliação. |
 | 20 | Contas a receber | 🟡 | `charge` (PENDING/OVERDUE/PARTIALLY_PAID/PAID/CANCELLED/REVERSED) | Faltam `renegotiated`/`written_off` (RENEGOCIADO/BAIXADO). |
 | 21 | Contas a pagar | 🟡 | `ManagedBill`, `payout_order`, `withdrawal`, `transaction` (despesa) | `ManagedBill` cobre `RESERVED→APPROVED→PAID→RECONCILED`; faltam estados anteriores e `withdrawal`/`payout_order` não têm estágio de conciliação. |
 | 22 | Conciliação bancária | ⚪ | `ManagedBill` concilia manualmente o lançamento exato; `reconciliation_service` é dry-run | **Sem conciliação bancária** (FIN-E2E-35): não há importação OFX/CSV, matching automático ou webhook. |
@@ -94,7 +95,7 @@ Legenda:
 | 47 | Antipadrões | ➖ | — | Referência; majoritariamente respeitada no código (imutabilidade, versionamento, sem royalty hardcoded). |
 | 48 | Arquitetura recomendada | 🟡 | decomposição por domínio existente | Motor de regras genérico (48.1) ausente. |
 | 49–52 | Roadmap/checklist/glossário/referências | ➖ | — | Referência. |
-| 53–54 | Caso integrado e baseline | 🟡 | caso-guia + contrato de aceite e roadmap incremental | Recebimento e contas administradas estão materializados; baixa contábil do repasse, credor/vencimento por item e agenda anterior a `RESERVED` permanecem no roadmap. |
+| 53–54 | Caso integrado e baseline | 🟡 | caso-guia + contrato de aceite e roadmap incremental | Recebimento, contas administradas e baixa contábil do repasse estão materializados; itemização no demonstrativo, credor/vencimento por item, agenda anterior a `RESERVED` e conciliação bancária permanecem no roadmap. |
 
 ## 4. Mapeamento do modelo de dados (seção 37) × entidades atuais
 
@@ -134,6 +135,9 @@ Alinhar o modelo existente ao princípio "todo valor tem dono econômico" sem re
   aprovação segregada, consome/libera o reservado por movimento imutável,
   contabiliza o pagamento e concilia o lançamento exato. A agenda anterior a
   `RESERVED` e a reversão pós-pagamento permanecem futuras.
+- **F1.6 implementada:** processar o repasse baixa exatamente o disponível de
+  `owner_payable` para `cash` na mesma transação do status, com identidade
+  determinística, retry estrito e rastreabilidade por `transfer_id`.
 
 ### Fase 2 — Regras versionadas e waterfall genérico (seções 2.5, 14, 18, 48)
 
@@ -184,13 +188,17 @@ Este bloco **depende de decisão de produto/infraestrutura** (escolha de PSP/gat
 - `creditor` e `due_date` do `ManagedBill` usam, por enquanto, a descrição do
   item e o vencimento da Charge; não há vínculo automático com uma fatura de
   `UtilityAccount`.
-- `OwnerTransfer.Process` não gera a baixa `owner_payable ↔ cash`; o estado e o
-  evento do repasse não equivalem a um lançamento contábil de pagamento.
+- A baixa de `OwnerTransfer.Process` confirma manualmente a saída, mas ainda não
+  carrega referência bancária, comprovante ou conciliação externa; transfers
+  legados já processados sem journal e transfers sem `OwnerBalance`
+  allocation-aware exigem backfill explícito.
+- `OwnerStatement` continua agregando `OwnerTransfer` e não incorpora linhas de
+  `ManagedBill` nem totais derivados diretamente do journal.
 - Não houve backfill/classificação silenciosa de pagamentos legados.
 - Multa/juros acima dos itens exigem regra econômica explícita antes da alocação.
 - Definição de PSP/gateway continua dependente de decisão de produto/infraestrutura.
 
-## 8. Aceite dos recortes FIN-E2E-37/38
+## 8. Aceite dos recortes FIN-E2E-37/38/39
 
 Para aluguel de R$ 5.000, condomínio de R$ 700, IPTU de R$ 300 e administração
 de 8%, um pagamento de R$ 6.000 deve produzir: receita R$ 400; owner payable
@@ -202,3 +210,9 @@ Ao pagar a conta de condomínio de R$ 700, o saldo deve passar de
 `total/reservado/disponível = 5600/1000/4600` para `4900/300/4600`; retry da
 cobrança não pode restaurar a reserva, e `PAID` só vira `RECONCILED` com uma
 referência explícita aplicada ao lançamento de pagamento correspondente.
+Após pagar os R$ 1.000 de contas administradas e processar o repasse de
+R$ 4.600, a obrigação `owner_payable` deve zerar e o caixa líquido do fluxo deve
+ser R$ 400; retry ou concorrência não podem criar uma segunda transição, entrada
+ou publicação. Falha/conflito no journal ou outbox deve manter o repasse
+`APPROVED`; ausência de cobertura allocation-aware ou valor não positivo também
+deve falhar antes da baixa.

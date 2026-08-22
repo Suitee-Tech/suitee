@@ -1,8 +1,8 @@
 # TODO — consistência financeira ponta a ponta
 
-Última atualização: 2026-08-20
+Última atualização: 2026-08-22
 
-> **Status:** trilha `FIN-COM-01` a `FIN-COM-15` e `FIN-E2E-16` a `FIN-E2E-38`
+> **Status:** trilha `FIN-COM-01` a `FIN-COM-15` e `FIN-E2E-16` a `FIN-E2E-39`
 > implementadas e testadas nos níveis declarados abaixo. O gate full-stack de
 > 2026-08-15 cobre a linha de base até `FIN-E2E-36` e foi executado contra
 > Supabase local, RabbitMQ e todos os serviços: a jornada
@@ -22,6 +22,14 @@
 > foi aplicada no Supabase local e o teste PostgreSQL real provou isolamento por
 > tenant, unicidade, CAS, imutabilidade e rollback; a jornada full-stack do novo
 > recorte ainda está pendente.
+>
+> Em 2026-08-22, `FIN-E2E-39` fechou a baixa do repasse: o CAS de
+> `OwnerTransfer.Process` e o journal `owner_payable → cash` compartilham a
+> mesma transação, usam identidade determinística e convergem em retry ou
+> concorrência. O outbox produtivo participa do mesmo commit e transfers sem
+> cobertura allocation-aware falham fechado. O teste PostgreSQL real comprovou
+> o caso-guia, rollback e limpeza exata das fixtures; a jornada full-stack dos
+> recortes novos continua pendente.
 >
 > FIN-E2E-16 a FIN-E2E-24 possuem testes de regressão e provas em PostgreSQL
 > real. Isso remove o bloqueio P0 de pagamentos, caixa, tenant, lote manual,
@@ -105,7 +113,7 @@ Diagnóstico que fundamenta esta revisão:
 Os itens abaixo complementaram os `FIN-COM-*` ao registrar falhas ponta a ponta
 que não estavam explícitas no plano anterior. A tabela preserva o ledger da
 execução e o nível de validação alcançado por cada entrega; o novo gate
-full-stack de `FIN-E2E-37/38` continua separado.
+full-stack de `FIN-E2E-37/38/39` continua separado.
 
 | ID | Prioridade | Entrega | Estado | Aceite principal |
 |---|---|---|---|---|
@@ -115,7 +123,7 @@ full-stack de `FIN-E2E-37/38` continua separado.
 | FIN-E2E-19 | P0 | Derivar repasse somente do caixa recebido e alocado | Implementado e testado | transfer não nasce antes da quitação; allocations separam aluguel disponível, taxa e encargos reservados; legado mantém fallback explícito |
 | FIN-E2E-20 | P0 | Fechar atomicidade do split cross-company | Implementado e testado | split conserva 100%; falha em qualquer perna aborta a transação privilegiada antes do commit |
 | FIN-E2E-21 | P0 | Isolar `Transaction` por tenant | Implementado e validado em PG | get/update/reverse/delete filtram tenant; teste real prova invisibilidade e ausência de mutação cross-tenant |
-| FIN-E2E-22 | P0 | Corrigir lote manual de receita e comissões | Implementado e validado em PG | uma chave identifica o comando completo; postings e commissions são atômicos, correlacionados, quantizados e idempotentes |
+| FIN-E2E-22 | P0 | Corrigir lote manual de receita e comissões | Implementado e validado em PG | uma chave identifica o comando completo; postings e commissions são atômicos, correlacionados, quantizados e idempotentes; residual explícito da imobiliária fecha 100% sem criar payable sintético |
 | FIN-E2E-23 | P0 | Reparar lifecycle de cobrança/collection | Implementado e testado | primeiro caso nasce em `ErrNoRows`; baixa resolve dívida; rescisão preserva vencido/parcial e só cancela futuro PENDING |
 | FIN-E2E-24 | P0 | Congelar e corrigir relatórios/reconciliador | Implementado e validado em PG | status legado/canônico, parciais, sinais, estornos e summary corretos; qualquer erro SQL falha fechado |
 | FIN-E2E-25 | P1 | Canonizar status e migrar legado | Implementado e testado | um enum persistido em backend/frontend/SQL; `PAID` e legado reconciliados por migration |
@@ -132,6 +140,7 @@ full-stack de `FIN-E2E-37/38` continua separado.
 | FIN-E2E-36 | P2 | Criar gate de saúde do Graphify | Implementado e testado | `graphify update .` executado após o recorte financeiro; nós e relações correspondentes presentes, sem fixar contagens voláteis no documento |
 | FIN-E2E-37 | P0 | Aplicar titularidade econômica ao recebimento de locação | Implementado e testado | IDs/regras estáveis; payments parciais conservam centavos; journal e DRE usam allocations; owner balance reserva liquidação direta; caso 5000+700+300/8% libera 4600 |
 | FIN-E2E-38 | P1 | Materializar e liquidar contas administradas do proprietário | Implementado e validado local/PG | `ManagedBill` tenant-safe/CAS/RLS; `RESERVED→APPROVED→PAID→RECONCILED`; four-eyes; pagamento consome total+reservado, cancelamento libera reservado; journal e retry preservam o caso-guia; teste PostgreSQL cobre tenant, unicidade, CAS, imutabilidade e rollback |
+| FIN-E2E-39 | P0 | Contabilizar a liquidação do repasse ao proprietário | Implementado e validado em PG | `OwnerTransfer.Process` faz CAS + `Dr owner_payable / Cr cash` + outbox na mesma tx; exige valor positivo e disponível com cobertura allocation-aware, trace por transfer, source determinístico, retry/concorrência sem duplicação e legado incompleto falha sem backfill |
 
 ### Marcos e gates
 
@@ -141,9 +150,10 @@ full-stack de `FIN-E2E-37/38` continua separado.
 4. **Fundação contábil e operação:** FIN-COM-12 a 14 + FIN-E2E-32 a 35.
 5. **Gate histórico até FIN-E2E-36:** FIN-COM-15 + FIN-E2E-36, com cenário
    full-stack em Postgres/Rabbit reais, executado em 15/08/2026.
-6. **Contas administradas:** FIN-E2E-37 e 38, implementados em 20/08/2026, da
-   alocação econômica ao consumo auditável da reserva.
-7. **Gate pendente dos novos recortes:** executar FIN-E2E-37/38 juntos em uma
+6. **Contas administradas e repasse:** FIN-E2E-37 e 38, implementados em
+   20/08/2026, e FIN-E2E-39, implementado em 22/08/2026, da alocação econômica
+   ao consumo da reserva e à baixa contábil do valor disponível.
+7. **Gate pendente dos novos recortes:** executar FIN-E2E-37/38/39 juntos em uma
    jornada HTTP/RabbitMQ com fixtures isoladas e remoção exata dos IDs criados.
 
 ## Histórico concluído antes da reabertura
@@ -181,6 +191,37 @@ full-stack de `FIN-E2E-37/38` continua separado.
 
 ## Evidência desta rodada
 
+- 2026-08-22: hardening de FIN-E2E-22 — distribuição manual com residual da
+  imobiliária. O formulário remove linhas `retained`/`imobiliaria` da seleção de
+  beneficiários, calcula o pool dos corretores em centavos e envia o restante
+  como `commission_retention` no mesmo comando e na mesma tentativa idempotente.
+  O backend exige, para lotes com receita, que corretores + retenção fechem
+  100%, valida o maior-resto por participante e o contrato comum, inclui a
+  retenção no fingerprint v2 e rejeita agência como `Commission` ou espelho
+  `comissao`. O caso 30% + 50% + 20% e os limites de precisão/zero centavo estão
+  cobertos. `go test -count=1 ./...`, `go vet ./...`, 33 testes Vitest focados e
+  o build Vite de produção passaram; a integração PostgreSQL permanece
+  condicionada a `TOCA_TEST_DATABASE_URI` nesta validação final, e não houve
+  jornada E2E pela interface.
+- 2026-08-22: FIN-E2E-39 — baixa contábil do repasse ao proprietário.
+  `OwnerTransfer.Process` valida que o líquido allocation-aware é exatamente o
+  disponível em centavos, persiste `PROCESSED` e cria o lançamento canônico
+  `débito owner_payable ↔ crédito cash` na mesma transação. As duas pernas
+  carregam `transfer_id` e beneficiário; `operation_id` é o transfer e o
+  `source_event_id` é determinístico por tenant/transfer. Retry exato não
+  repete histórico/auditoria/evento; transfer sem `OwnerBalance` allocation-aware
+  ou legado processado sem journal falha sem backfill. O evento produtivo usa o
+  outbox na mesma transação: uma falha forçada também reverte status e journal,
+  e o retry posterior conclui uma única vez. Testes focados de domínio,
+  services e handlers passaram. No
+  PostgreSQL do Supabase local,
+  `TestOwnerTransferSettlementPostgresAtomicIdempotentAndBalanced` comprovou:
+  R$ 5.600 de obrigação menos R$ 1.000 de contas e R$ 4.600 de repasse = zero;
+  caixa líquido R$ 400; conflito no journal ou no outbox reverte o status;
+  duas chamadas concorrentes geram uma transição/entrada/evento; a limpeza
+  residual terminou em zero. A suíte completa `go test ./...` e `go vet ./...` do
+  `toca-financial` também passaram. Isso ainda não é uma jornada HTTP/RabbitMQ
+  nem conciliação bancária.
 - 2026-08-20: FIN-E2E-38 — contas administradas do proprietário. Itens de
   `liquidacao_direta`/`compensacao` pagos e alocados materializam um
   `ManagedBill` normalizado e idempotente. O lifecycle usa CAS, histórico
@@ -196,7 +237,7 @@ full-stack de `FIN-E2E-37/38` continua separado.
   lifecycle imutáveis, evidência append-only e rollback. A suíte completa Go,
   `go vet`, o checker RLS e 13 testes Vitest dos quatro componentes financeiros
   também passaram. Isso é integração local verificável, não uma jornada
-  full-stack HTTP/RabbitMQ dos recortes 37/38. O checker de fronteiras do
+  full-stack HTTP/RabbitMQ dos recortes 37/38/39. O checker de fronteiras do
   frontend passou; o typecheck global permanece vermelho por erros preexistentes
   fora dos arquivos do recorte, sem erro reportado nos módulos de
   `ManagedBill`.

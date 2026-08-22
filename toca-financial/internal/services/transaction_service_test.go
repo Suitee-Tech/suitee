@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"math"
+	"strings"
 	"testing"
 	"time"
 
@@ -459,7 +460,7 @@ func TestTransactionBatchCreatePosting_BindsTransactionsAndCommissionsToOneComma
 		DealID: " deal-1 ", ContractID: " contract-1 ", BrokerID: " broker-1 ", Role: " FECHAMENTO ", Percentage: 100, Amount: 10,
 	}}
 
-	first, err := svc.BatchCreatePosting(ctx, " tenant-1 ", " posting-key ", items, commissions)
+	first, err := svc.BatchCreatePosting(ctx, " tenant-1 ", " posting-key ", items, commissions, nil)
 	if err != nil {
 		t.Fatalf("first combined posting: %v", err)
 	}
@@ -475,7 +476,7 @@ func TestTransactionBatchCreatePosting_BindsTransactionsAndCommissionsToOneComma
 		}
 	}
 
-	if _, err := svc.BatchCreatePosting(ctx, "tenant-1", "posting-key", items, commissions); err != nil {
+	if _, err := svc.BatchCreatePosting(ctx, "tenant-1", "posting-key", items, commissions, nil); err != nil {
 		t.Fatalf("identical combined retry: %v", err)
 	}
 	if txRepo.batchCalls != 1 || len(txRepo.byID) != 2 || len(commissionRepo.byID) != 1 {
@@ -486,10 +487,10 @@ func TestTransactionBatchCreatePosting_BindsTransactionsAndCommissionsToOneComma
 	changed[0].Amount = 9
 	changedItems := append([]BatchCreateInput(nil), items...)
 	changedItems[1].Value = 9
-	if _, err := svc.BatchCreatePosting(ctx, "tenant-1", "posting-key", changedItems, changed); !errors.Is(err, transaction.ErrBatchIdempotencyConflict) {
+	if _, err := svc.BatchCreatePosting(ctx, "tenant-1", "posting-key", changedItems, changed, nil); !errors.Is(err, transaction.ErrBatchIdempotencyConflict) {
 		t.Fatalf("changed commission under the same key must conflict, got %v", err)
 	}
-	if _, err := svc.BatchCreatePosting(ctx, "tenant-1", "posting-key", items, nil); !errors.Is(err, transaction.ErrBatchValidation) {
+	if _, err := svc.BatchCreatePosting(ctx, "tenant-1", "posting-key", items, nil, nil); !errors.Is(err, transaction.ErrBatchValidation) {
 		t.Fatalf("omitting the aggregate for a commission ledger line must fail validation, got %v", err)
 	}
 	if txRepo.batchCalls != 1 || len(txRepo.byID) != 2 || len(commissionRepo.byID) != 1 {
@@ -527,7 +528,7 @@ func TestTransactionBatchCreatePosting_RequiresBijectiveCommissionMirrors(t *tes
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			_, err := svc.BatchCreatePosting(ctx, "tenant-1", "mirror:"+tc.name, tc.items, tc.commissions)
+			_, err := svc.BatchCreatePosting(ctx, "tenant-1", "mirror:"+tc.name, tc.items, tc.commissions, nil)
 			if !errors.Is(err, transaction.ErrBatchValidation) {
 				t.Fatalf("expected mirror validation error, got %v", err)
 			}
@@ -538,7 +539,73 @@ func TestTransactionBatchCreatePosting_RequiresBijectiveCommissionMirrors(t *tes
 	}
 }
 
-func TestTransactionBatchCreatePosting_ReceiptDistributionMustCloseAtOneHundredPercent(t *testing.T) {
+func TestTransactionBatchCreatePosting_ReceiptDistributionRetainsAgencyRemainder(t *testing.T) {
+	txRepo := newStoringTxRepo()
+	commissionRepo := newStoringManualCommissionRepo()
+	svc := NewTransactionService(txRepo).
+		WithManualCommissionService(NewCommissionService(commissionRepo))
+	ctx := database.WithTx(context.Background(), &sqlx.Tx{})
+	items := []BatchCreateInput{
+		{ContractID: "contract-1", Type: string(transaction.TypeReceita), Description: "Receita", Value: 10_000, DateStr: "2026-08-10"},
+		{ContractID: "contract-1", Type: string(transaction.TypeComissao), Description: "Comissão captador", Value: 300, DateStr: "2026-08-10", BrokerID: "broker-cap", Role: "captador"},
+		{ContractID: "contract-1", Type: string(transaction.TypeComissao), Description: "Comissão fechamento", Value: 500, DateStr: "2026-08-10", BrokerID: "broker-close", Role: "fechamento"},
+	}
+	commissions := []ManualCommissionInput{
+		{DealID: "deal-1", ContractID: "contract-1", BrokerID: "broker-cap", Role: "captador", Percentage: 30, Amount: 300},
+		{DealID: "deal-1", ContractID: "contract-1", BrokerID: "broker-close", Role: "fechamento", Percentage: 50, Amount: 500},
+	}
+	retention := &ManualCommissionRetentionInput{Percentage: 20, Amount: 200}
+	if _, err := svc.BatchCreatePosting(ctx, "tenant-1", "distribution-retained", items, commissions, retention); err != nil {
+		t.Fatalf("partial broker distribution with agency retention: %v", err)
+	}
+	if len(txRepo.byID) != 3 || len(commissionRepo.byID) != 2 {
+		t.Fatalf("posting = %d transactions/%d commissions, want receipt + two broker mirrors and only two payables", len(txRepo.byID), len(commissionRepo.byID))
+	}
+	for _, created := range commissionRepo.byID {
+		if created.Role == "imobiliaria" || created.BrokerID == "" {
+			t.Fatalf("agency remainder became a payable: %+v", created)
+		}
+	}
+
+	if _, err := svc.BatchCreatePosting(ctx, "tenant-1", "distribution-missing-retention", items, commissions, nil); !errors.Is(err, transaction.ErrBatchValidation) {
+		t.Fatalf("partial distribution without explicit retention must fail, got %v", err)
+	}
+	badRetentionPercentage := &ManualCommissionRetentionInput{Percentage: 19, Amount: 200}
+	if _, err := svc.BatchCreatePosting(ctx, "tenant-1", "distribution-wrong-retention-percentage", items, commissions, badRetentionPercentage); !errors.Is(err, transaction.ErrBatchValidation) {
+		t.Fatalf("retention percentage other than the exact remainder must fail, got %v", err)
+	}
+	badRetentionAmount := &ManualCommissionRetentionInput{Percentage: 20, Amount: 201}
+	if _, err := svc.BatchCreatePosting(ctx, "tenant-1", "distribution-wrong-retention-amount", items, commissions, badRetentionAmount); !errors.Is(err, transaction.ErrBatchValidation) {
+		t.Fatalf("retention cents inconsistent with the commission pool must fail, got %v", err)
+	}
+	mismatchedItems := append([]BatchCreateInput(nil), items...)
+	mismatchedItems[1].Value = 350
+	mismatchedItems[2].Value = 450
+	mismatchedCommissions := append([]ManualCommissionInput(nil), commissions...)
+	mismatchedCommissions[0].Amount = 350
+	mismatchedCommissions[1].Amount = 450
+	if _, err := svc.BatchCreatePosting(ctx, "tenant-1", "distribution-wrong-broker-allocation", mismatchedItems, mismatchedCommissions, retention); !errors.Is(err, transaction.ErrBatchValidation) || !strings.Contains(err.Error(), "deterministic broker allocation") {
+		t.Fatalf("individually inconsistent broker amounts must fail, got %v", err)
+	}
+
+	commissions[0].Percentage = 50.02
+	if _, err := svc.BatchCreatePosting(ctx, "tenant-1", "distribution-overallocated", items, commissions, retention); !errors.Is(err, transaction.ErrBatchValidation) {
+		t.Fatalf("distribution above 100%% must fail, got %v", err)
+	}
+	commissions[0].Percentage = 0
+	commissions[1].Percentage = 0
+	if _, err := svc.BatchCreatePosting(ctx, "tenant-1", "distribution-empty", items, commissions, retention); !errors.Is(err, transaction.ErrBatchValidation) || !strings.Contains(err.Error(), "(0, 100]") {
+		t.Fatalf("zero-percentage broker payable must fail explicitly, got %v", err)
+	}
+
+	commissions[0].Percentage = 50
+	commissions[1].Percentage = 50
+	if _, err := svc.BatchCreatePosting(ctx, "tenant-1", "distribution-complete", items, commissions, nil); err != nil {
+		t.Fatalf("complete receipt distribution: %v", err)
+	}
+}
+
+func TestTransactionBatchCreatePosting_RejectsAgencyRetentionAsCommissionPayable(t *testing.T) {
 	txRepo := newStoringTxRepo()
 	commissionRepo := newStoringManualCommissionRepo()
 	svc := NewTransactionService(txRepo).
@@ -546,15 +613,167 @@ func TestTransactionBatchCreatePosting_ReceiptDistributionMustCloseAtOneHundredP
 	ctx := database.WithTx(context.Background(), &sqlx.Tx{})
 	items := []BatchCreateInput{
 		{ContractID: "contract-1", Type: string(transaction.TypeReceita), Description: "Receita", Value: 100, DateStr: "2026-08-10"},
-		{ContractID: "contract-1", Type: string(transaction.TypeComissao), Description: "Comissão", Value: 10, DateStr: "2026-08-10", BrokerID: "broker-1", Role: "fechamento"},
+		{ContractID: "contract-1", Type: string(transaction.TypeComissao), Description: "Retenção imobiliária", Value: 20, DateStr: "2026-08-10", BrokerID: "tenant-1", Role: "imobiliaria"},
 	}
-	commissionInput := ManualCommissionInput{DealID: "deal-1", ContractID: "contract-1", BrokerID: "broker-1", Role: "fechamento", Percentage: 99.98, Amount: 10}
-	if _, err := svc.BatchCreatePosting(ctx, "tenant-1", "distribution-incomplete", items, []ManualCommissionInput{commissionInput}); !errors.Is(err, transaction.ErrBatchValidation) {
-		t.Fatalf("incomplete receipt distribution must fail, got %v", err)
+	commissions := []ManualCommissionInput{{
+		DealID: "deal-1", ContractID: "contract-1", BrokerID: "tenant-1", Role: "imobiliaria", Percentage: 20, Amount: 20,
+	}}
+
+	_, err := svc.BatchCreatePosting(ctx, "tenant-1", "agency-not-payable", items, commissions, nil)
+	if !errors.Is(err, transaction.ErrBatchValidation) || !strings.Contains(err.Error(), "agency retention") {
+		t.Fatalf("agency retention payable must fail explicitly, got %v", err)
 	}
-	commissionInput.Percentage = 100
-	if _, err := svc.BatchCreatePosting(ctx, "tenant-1", "distribution-complete", items, []ManualCommissionInput{commissionInput}); err != nil {
-		t.Fatalf("complete receipt distribution: %v", err)
+	if txRepo.batchCalls != 0 || len(txRepo.byID) != 0 || len(commissionRepo.byID) != 0 {
+		t.Fatalf("invalid agency payable wrote data: calls=%d tx=%d commissions=%d", txRepo.batchCalls, len(txRepo.byID), len(commissionRepo.byID))
+	}
+}
+
+func TestTransactionBatchCreatePosting_CommissionRetentionRoundingBoundaries(t *testing.T) {
+	newService := func() (*TransactionService, context.Context) {
+		return NewTransactionService(newStoringTxRepo()).
+				WithManualCommissionService(NewCommissionService(newStoringManualCommissionRepo())),
+			database.WithTx(context.Background(), &sqlx.Tx{})
+	}
+
+	t.Run("retention within percentage tolerance remains explicit", func(t *testing.T) {
+		svc, ctx := newService()
+		items := []BatchCreateInput{
+			{ContractID: "contract-boundary", Type: string(transaction.TypeReceita), Description: "Receita", Value: 100_000, DateStr: "2026-08-10"},
+			{ContractID: "contract-boundary", Type: string(transaction.TypeComissao), Description: "Comissão", Value: 19_999, DateStr: "2026-08-10", BrokerID: "broker-1", Role: "fechamento"},
+		}
+		commissions := []ManualCommissionInput{{
+			DealID: "deal-boundary", ContractID: "contract-boundary", BrokerID: "broker-1", Role: "fechamento", Percentage: 99.995, Amount: 19_999,
+		}}
+		retention := &ManualCommissionRetentionInput{Percentage: 0.005, Amount: 1}
+
+		if _, err := svc.BatchCreatePosting(ctx, "tenant-1", "retention-percentage-boundary", items, commissions, retention); err != nil {
+			t.Fatalf("99.995%% broker + 0.005%% retention: %v", err)
+		}
+	})
+
+	t.Run("one-cent pool keeps zero-cent retention explicit", func(t *testing.T) {
+		svc, ctx := newService()
+		items := []BatchCreateInput{
+			{ContractID: "contract-cent", Type: string(transaction.TypeReceita), Description: "Receita", Value: 1, DateStr: "2026-08-10"},
+			{ContractID: "contract-cent", Type: string(transaction.TypeComissao), Description: "Comissão", Value: 0.01, DateStr: "2026-08-10", BrokerID: "broker-1", Role: "fechamento"},
+		}
+		commissions := []ManualCommissionInput{{
+			DealID: "deal-cent", ContractID: "contract-cent", BrokerID: "broker-1", Role: "fechamento", Percentage: 80, Amount: 0.01,
+		}}
+		retention := &ManualCommissionRetentionInput{Percentage: 20, Amount: 0}
+
+		if _, err := svc.BatchCreatePosting(ctx, "tenant-1", "retention-cent-boundary", items, commissions, retention); err != nil {
+			t.Fatalf("one-cent 80/20 distribution: %v", err)
+		}
+	})
+
+	t.Run("four-decimal canonical total matches largest-remainder allocation", func(t *testing.T) {
+		svc, ctx := newService()
+		items := []BatchCreateInput{
+			{ContractID: "contract-parity", Type: string(transaction.TypeReceita), Description: "Receita", Value: 100_000, DateStr: "2026-08-10"},
+			{ContractID: "contract-parity", Type: string(transaction.TypeComissao), Description: "Comissão 1", Value: 10_000.01, DateStr: "2026-08-10", BrokerID: "broker-1", Role: "captador"},
+			{ContractID: "contract-parity", Type: string(transaction.TypeComissao), Description: "Comissão 2", Value: 10_000, DateStr: "2026-08-10", BrokerID: "broker-2", Role: "fechamento"},
+		}
+		commissions := []ManualCommissionInput{
+			{DealID: "deal-parity", ContractID: "contract-parity", BrokerID: "broker-1", Role: "captador", Percentage: 33.33336, Amount: 10_000.01},
+			{DealID: "deal-parity", ContractID: "contract-parity", BrokerID: "broker-2", Role: "fechamento", Percentage: 33.33336, Amount: 10_000},
+		}
+		retention := &ManualCommissionRetentionInput{Percentage: 33.3333, Amount: 9_999.99}
+
+		if _, err := svc.BatchCreatePosting(ctx, "tenant-1", "retention-four-decimal-parity", items, commissions, retention); err != nil {
+			t.Fatalf("four-decimal canonical distribution: %v", err)
+		}
+	})
+}
+
+func TestTransactionBatchCreatePosting_RejectsAmbiguousReceiptContractScope(t *testing.T) {
+	tests := []struct {
+		name  string
+		items []BatchCreateInput
+	}{
+		{
+			name: "commission belongs to another contract",
+			items: []BatchCreateInput{
+				{ContractID: "contract-receipt", Type: string(transaction.TypeReceita), Description: "Receita", Value: 100, DateStr: "2026-08-10"},
+				{ContractID: "contract-other", Type: string(transaction.TypeComissao), Description: "Comissão", Value: 80, DateStr: "2026-08-10", BrokerID: "broker-1", Role: "fechamento"},
+			},
+		},
+		{
+			name: "receipts span contracts",
+			items: []BatchCreateInput{
+				{ContractID: "contract-receipt", Type: string(transaction.TypeReceita), Description: "Receita 1", Value: 50, DateStr: "2026-08-10"},
+				{ContractID: "contract-other", Type: string(transaction.TypeReceita), Description: "Receita 2", Value: 50, DateStr: "2026-08-10"},
+				{ContractID: "contract-receipt", Type: string(transaction.TypeComissao), Description: "Comissão", Value: 80, DateStr: "2026-08-10", BrokerID: "broker-1", Role: "fechamento"},
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			txRepo := newStoringTxRepo()
+			commissionRepo := newStoringManualCommissionRepo()
+			svc := NewTransactionService(txRepo).
+				WithManualCommissionService(NewCommissionService(commissionRepo))
+			ctx := database.WithTx(context.Background(), &sqlx.Tx{})
+			commissions := []ManualCommissionInput{{
+				DealID: "deal-1", ContractID: "contract-other", BrokerID: "broker-1", Role: "fechamento", Percentage: 80, Amount: 80,
+			}}
+			if tt.name == "receipts span contracts" {
+				commissions[0].ContractID = "contract-receipt"
+			}
+
+			_, err := svc.BatchCreatePosting(ctx, "tenant-1", "ambiguous-receipt:"+tt.name, tt.items, commissions, &ManualCommissionRetentionInput{Percentage: 20, Amount: 20})
+			if !errors.Is(err, transaction.ErrBatchValidation) {
+				t.Fatalf("ambiguous receipt scope must fail, got %v", err)
+			}
+			if txRepo.batchCalls != 0 || len(txRepo.byID) != 0 || len(commissionRepo.byID) != 0 {
+				t.Fatalf("ambiguous receipt scope wrote data: calls=%d tx=%d commissions=%d", txRepo.batchCalls, len(txRepo.byID), len(commissionRepo.byID))
+			}
+		})
+	}
+}
+
+func TestManualPostingFingerprintIncludesExplicitRetentionWithoutChangingLegacyMode(t *testing.T) {
+	entry := transaction.New("contract-1", transaction.TypeComissao, "Comissão", 80, time.Date(2026, 8, 10, 0, 0, 0, 0, time.UTC), "tenant-1")
+	entry.BrokerID = "broker-1"
+	entry.Role = "fechamento"
+	commissions := []ManualCommissionInput{{
+		DealID: "deal-1", ContractID: "contract-1", BrokerID: "broker-1", Role: "fechamento", Percentage: 80, Amount: 80,
+	}}
+
+	legacy := manualPostingFingerprint([]*transaction.Transaction{entry}, commissions, nil)
+	explicit := manualPostingFingerprint([]*transaction.Transaction{entry}, commissions, &ManualCommissionRetentionInput{Percentage: 20, Amount: 20})
+	changed := manualPostingFingerprint([]*transaction.Transaction{entry}, commissions, &ManualCommissionRetentionInput{Percentage: 20, Amount: 19.99})
+	if legacy == explicit {
+		t.Fatal("explicit retention must upgrade and change the command fingerprint")
+	}
+	if explicit == changed {
+		t.Fatal("retention cents must participate in the command fingerprint")
+	}
+	if legacy != manualPostingFingerprint([]*transaction.Transaction{entry}, commissions, nil) {
+		t.Fatal("legacy v1 fingerprint must remain deterministic when retention is absent")
+	}
+}
+
+func TestTransactionBatchCreatePosting_AllowsLegacyAmountOnlyCommissionWithoutReceipt(t *testing.T) {
+	txRepo := newStoringTxRepo()
+	commissionRepo := newStoringManualCommissionRepo()
+	svc := NewTransactionService(txRepo).
+		WithManualCommissionService(NewCommissionService(commissionRepo))
+	ctx := database.WithTx(context.Background(), &sqlx.Tx{})
+	items := []BatchCreateInput{{
+		ContractID: "contract-1", Type: string(transaction.TypeComissao), Description: "Comissão avulsa", Value: 10,
+		DateStr: "2026-08-10", BrokerID: "broker-1", Role: "fechamento",
+	}}
+	commissions := []ManualCommissionInput{{
+		DealID: "deal-1", ContractID: "contract-1", BrokerID: "broker-1", Role: "fechamento", Amount: 10,
+	}}
+
+	if _, err := svc.BatchCreatePosting(ctx, "tenant-1", "legacy-amount-only", items, commissions, nil); err != nil {
+		t.Fatalf("legacy amount-only commission without receipt: %v", err)
+	}
+	if len(txRepo.byID) != 1 || len(commissionRepo.byID) != 1 {
+		t.Fatalf("posting = %d transactions/%d commissions, want 1/1", len(txRepo.byID), len(commissionRepo.byID))
 	}
 }
 
@@ -567,7 +786,7 @@ func TestTransactionBatchCreatePosting_RejectsNonFiniteAmountsBeforeWrite(t *tes
 
 	_, err := svc.BatchCreatePosting(ctx, "tenant-1", "non-finite", []BatchCreateInput{{
 		Type: string(transaction.TypeReceita), Description: "Inválida", Value: math.NaN(), DateStr: "2026-08-10",
-	}}, []ManualCommissionInput{{DealID: "deal-1", BrokerID: "broker-1", Amount: 1}})
+	}}, []ManualCommissionInput{{DealID: "deal-1", BrokerID: "broker-1", Amount: 1}}, nil)
 	if !errors.Is(err, transaction.ErrBatchValidation) {
 		t.Fatalf("non-finite transaction must be rejected, got %v", err)
 	}
@@ -597,7 +816,7 @@ func TestTransactionBatchCreatePosting_RejectsFractionalCentsBeforeWrite(t *test
 				ContractID: "contract-1", Type: string(transaction.TypeComissao), Description: "Comissão", Value: tc.transactionValue, DateStr: "2026-08-10", BrokerID: "broker-1", Role: "fechamento",
 			}}, []ManualCommissionInput{{
 				DealID: "deal-1", ContractID: "contract-1", BrokerID: "broker-1", Role: "fechamento", Percentage: 10, Amount: tc.commissionAmount,
-			}})
+			}}, nil)
 			if !errors.Is(err, transaction.ErrBatchValidation) {
 				t.Fatalf("fractional cent must fail validation, got %v", err)
 			}

@@ -127,6 +127,42 @@ describe("lancamentoDraftReducer", () => {
     });
   });
 
+  it("permite selecionar o corretor nas linhas automáticas", () => {
+    const state: LancamentoDraft = {
+      ...initialLancamentoDraft(defaultPct),
+      participants: [{ id: 1, role: "captador", name: "", percent: 30 }],
+    };
+
+    const next = lancamentoDraftReducer(state, {
+      type: "UPDATE_PARTICIPANT_BROKER",
+      id: 1,
+      brokerId: "broker-1",
+      name: "João",
+    });
+
+    expect(next.participants[0]).toMatchObject({
+      brokerId: "broker-1",
+      name: "João",
+      role: "captador",
+      percent: 30,
+    });
+  });
+
+  it("permite definir o papel financeiro de uma parte adicionada", () => {
+    const state: LancamentoDraft = {
+      ...initialLancamentoDraft(defaultPct),
+      participants: [{ id: 1, role: "fechamento", name: "", percent: 20 }],
+    };
+
+    const next = lancamentoDraftReducer(state, {
+      type: "UPDATE_PARTICIPANT_ROLE",
+      id: 1,
+      role: "visitador",
+    });
+
+    expect(next.participants[0]?.role).toBe("visitador");
+  });
+
   describe("transições de estado completas", () => {
     it("loading -> data -> sucesso (fluxo feliz)", () => {
       const state = initialLancamentoDraft(defaultPct);

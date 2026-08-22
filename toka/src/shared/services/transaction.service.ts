@@ -115,6 +115,11 @@ export interface ManualCommissionBatchItem {
   amount: number;
 }
 
+export interface ManualCommissionRetention {
+  percentage: number;
+  amount: number;
+}
+
 class TransactionService {
  private readonly baseUrl = '/transactions';
 
@@ -137,10 +142,15 @@ class TransactionService {
   items: CreateTransactionBatchItem[],
   operationId: string,
   commissions: ManualCommissionBatchItem[] = [],
+  commissionRetention?: ManualCommissionRetention,
  ) {
   const response = await api.post<{ data: CreateTransactionBatchResult[] }>(
    `${this.baseUrl}/batch`,
-   { items, ...(commissions.length > 0 ? { commissions } : {}) },
+   {
+    items,
+    ...(commissions.length > 0 ? { commissions } : {}),
+    ...(commissionRetention ? { commission_retention: commissionRetention } : {}),
+   },
    { headers: { "Idempotency-Key": operationId } },
   );
   return response.data;

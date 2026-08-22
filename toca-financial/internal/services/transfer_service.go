@@ -9,16 +9,31 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jmoiron/sqlx"
 	"github.com/oginoino/toca/pkg/audit"
+	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/toca-financial/internal/domain/charge"
+	"github.com/oginoino/toca/toca-financial/internal/domain/journal"
 	"github.com/oginoino/toca/toca-financial/internal/domain/transfer"
 )
 
 type TransferService struct {
-	repo     transfer.RepositoryInterface
-	eventBus events.EventBus
+	repo           transfer.RepositoryInterface
+	eventBus       events.EventBus
+	journalService *JournalService
+	db             *database.PostgresDB
 }
+
+var (
+	ErrTransferSettlementTransactionRequired = errors.New("transfer settlement journal requires a database transaction")
+	ErrTransferSettlementJournalMissing      = errors.New("processed transfer has no canonical settlement journal")
+	ErrTransferSettlementCoverageRequired    = errors.New("owner transfer settlement requires allocation-aware payable coverage")
+	ErrTransferSettlementAmountMismatch      = errors.New("owner transfer settlement amount differs from available balance")
+	ErrTransferSettlementAmountInvalid       = errors.New("owner transfer settlement amount must be positive")
+)
+
+const transferProcessedPublishTimeout = 5 * time.Second
 
 // transferChargeIdentityRepository is implemented by PostgreSQL and by
 // focused fakes. Keeping it optional preserves compatibility with lightweight
@@ -41,6 +56,12 @@ type transferVersionedRepository interface {
 	UpdateIfVersion(ctx context.Context, item *transfer.OwnerTransfer, expected time.Time) (bool, error)
 }
 
+type transferTransactionalEventBus interface {
+	EnqueueOutboxInTx(ctx context.Context, tx *sqlx.Tx, event events.Event) (string, error)
+}
+
+var _ transferTransactionalEventBus = (*events.RabbitMQEventBus)(nil)
+
 // NewTransferService cria o serviço. Sem event bus, eventos de domínio
 // (transfer.processed, transfer.approved) não são publicados — útil
 // para testes que não precisam observar handlers.
@@ -54,6 +75,30 @@ func NewTransferService(repo transfer.RepositoryInterface) *TransferService {
 func (s *TransferService) WithEventBus(bus events.EventBus) *TransferService {
 	s.eventBus = bus
 	return s
+}
+
+// WithDB habilita a fronteira transacional que mantém a mudança de estado do
+// repasse e sua baixa no journal no mesmo commit PostgreSQL.
+func (s *TransferService) WithDB(db *database.PostgresDB) *TransferService {
+	s.db = db
+	return s
+}
+
+// WithJournalService injeta o ledger de dupla entrada. Instâncias legadas sem
+// journal mantêm o comportamento anterior; a composição produtiva deve sempre
+// injetar journal e banco em conjunto.
+func (s *TransferService) WithJournalService(service *JournalService) *TransferService {
+	s.journalService = service
+	return s
+}
+
+func (s *TransferService) runTransferTx(ctx context.Context, work func(context.Context) error) error {
+	if s.db != nil && database.TxFromCtx(ctx) == nil {
+		return s.db.RunInTx(ctx, func(tx *sqlx.Tx) error {
+			return work(database.WithTx(ctx, tx))
+		})
+	}
+	return work(ctx)
 }
 
 // TransferProcessedEvent é emitido quando o repasse é marcado como
@@ -637,70 +682,195 @@ func (s *TransferService) Approve(ctx context.Context, tenantID, id, actor, acto
 // owner). Publica transfer.processed para que toca-comm notifique o
 // owner via portal/email e o frontend atualize Meus Repasses (#461).
 func (s *TransferService) Process(ctx context.Context, tenantID, id, actor, actorLabel string) error {
-	t, err := s.repo.GetByID(ctx, tenantID, id)
+	if s.journalService != nil && s.db == nil && database.TxFromCtx(ctx) == nil {
+		return ErrTransferSettlementTransactionRequired
+	}
+
+	return s.runTransferTx(ctx, func(txCtx context.Context) error {
+		t, err := s.repo.GetByID(txCtx, tenantID, id)
+		if err != nil {
+			return err
+		}
+		if t == nil {
+			return fmt.Errorf("transfer not found")
+		}
+		// A repetição após commit valida o lançamento canônico e retorna sucesso
+		// sem novo histórico, audit ou evento. Registros PROCESSED anteriores ao
+		// recorte não são completados silenciosamente: exigem backfill explícito.
+		if t.Status == transfer.StatusProcessed && s.journalService != nil {
+			return s.validateProcessedTransferSettlement(txCtx, t)
+		}
+		beforeStatus := t.Status
+		expectedVersion := t.UpdatedAt
+		if err := t.Process(actor, actorLabel); err != nil {
+			return err
+		}
+
+		var settlementEntry *journal.Entry
+		if s.journalService != nil {
+			settlementEntry, err = newOwnerTransferSettlementJournalEntry(t)
+			if err != nil {
+				return err
+			}
+			if settlementEntry != nil {
+				t.SettlementJournalSourceID = ownerTransferSettlementSourceEventID(t.TenantID, t.ID)
+			}
+		}
+
+		// O CAS ocorre antes da baixa, mas ambos ainda pertencem à mesma
+		// transação. Um concorrente perde o CAS antes de tentar publicar uma
+		// entrada com outro processed_at; qualquer falha posterior no journal
+		// reverte também o status PROCESSED.
+		if err := updateTransferIfCurrent(txCtx, s.repo, t, expectedVersion); err != nil {
+			if errors.Is(err, transfer.ErrConcurrentModification) && s.journalService != nil {
+				fresh, getErr := s.repo.GetByID(txCtx, tenantID, id)
+				if getErr != nil {
+					return getErr
+				}
+				if fresh != nil && fresh.Status == transfer.StatusProcessed {
+					return s.validateProcessedTransferSettlement(txCtx, fresh)
+				}
+			}
+			return err
+		}
+		if settlementEntry != nil {
+			if _, err := s.journalService.CreateCanonicalWithSourceEventID(txCtx, t.SettlementJournalSourceID, settlementEntry); err != nil {
+				return fmt.Errorf("post owner transfer settlement journal: %w", err)
+			}
+		}
+
+		processedAt := time.Now()
+		if t.ProcessedAt != nil {
+			processedAt = *t.ProcessedAt
+		}
+		// O audit é adiado até o commit; no barramento produtivo, o evento entra
+		// no outbox da própria transação. Nenhum observador anuncia um repasse
+		// revertido.
+		audit.Record(txCtx, audit.Entry{
+			Action:     "transfer.processed",
+			EntityType: "Transfer",
+			EntityID:   t.ID,
+			Before:     map[string]any{"status": string(beforeStatus)},
+			After: map[string]any{
+				"status":                       string(t.Status),
+				"processed_at":                 processedAt,
+				"processed_by":                 actor,
+				"net_amount":                   t.NetAmount,
+				"settlement_journal_source_id": t.SettlementJournalSourceID,
+			},
+			Metadata: map[string]any{
+				"actor_label":     actorLabel,
+				"contract_id":     t.ContractID,
+				"owner_lead_id":   t.OwnerID,
+				"reference_month": t.ReferenceMonth,
+			},
+		})
+
+		if s.eventBus != nil {
+			evt := TransferProcessedEvent{
+				TransferID:     t.ID,
+				TenantID:       t.TenantID,
+				OwnerLeadID:    t.OwnerID,
+				ContractID:     t.ContractID,
+				PropertyID:     t.PropertyID,
+				ReferenceMonth: t.ReferenceMonth,
+				GrossRent:      t.GrossRent,
+				AdminFeeAmount: t.AdminFeeAmount,
+				NetAmount:      t.NetAmount,
+				ProcessedAt:    processedAt,
+				ProcessedBy:    actor,
+			}
+			if tx := database.TxFromCtx(txCtx); tx != nil {
+				if outbox, ok := s.eventBus.(transferTransactionalEventBus); ok {
+					if _, err := outbox.EnqueueOutboxInTx(txCtx, tx, evt); err != nil {
+						return fmt.Errorf("enqueue transfer.processed: %w", err)
+					}
+					return nil
+				}
+			}
+			publish := func() {
+				publishCtx, cancel := context.WithTimeout(context.WithoutCancel(txCtx), transferProcessedPublishTimeout)
+				defer cancel()
+				if pubErr := s.eventBus.PublishReliable(publishCtx, evt); pubErr != nil {
+					log.Printf("WARN: failed to publish transfer.processed for transfer=%s: %v", t.ID, pubErr)
+				}
+			}
+			if !database.DeferUntilCommit(txCtx, publish) {
+				publish()
+			}
+		}
+
+		return nil
+	})
+}
+
+func ownerTransferSettlementSourceEventID(tenantID, transferID string) string {
+	return events.DeriveNotificationID("owner_transfer.settlement", tenantID, transferID)
+}
+
+func (s *TransferService) validateProcessedTransferSettlement(ctx context.Context, item *transfer.OwnerTransfer) error {
+	sourceEventID := ownerTransferSettlementSourceEventID(item.TenantID, item.ID)
+	if strings.TrimSpace(item.SettlementJournalSourceID) == "" {
+		return ErrTransferSettlementJournalMissing
+	}
+	if item.SettlementJournalSourceID != sourceEventID {
+		return journal.ErrSourceEventConflict
+	}
+	expected, err := newOwnerTransferSettlementJournalEntry(item)
 	if err != nil {
 		return err
 	}
-	if t == nil {
-		return fmt.Errorf("transfer not found")
+	if expected == nil {
+		return nil
 	}
-	beforeStatus := t.Status
-	expectedVersion := t.UpdatedAt
-	if err := t.Process(actor, actorLabel); err != nil {
+	existing, err := s.journalService.GetBySourceEventID(ctx, item.TenantID, sourceEventID)
+	if err != nil {
 		return err
 	}
-	if err := updateTransferIfCurrent(ctx, s.repo, t, expectedVersion); err != nil {
-		return err
+	if existing == nil {
+		return ErrTransferSettlementJournalMissing
 	}
+	_, err = s.journalService.CreateCanonicalWithSourceEventID(ctx, sourceEventID, expected)
+	return err
+}
 
-	// Audit (#461 + #471 — antes/depois do status do transfer).
-	processedAt := time.Now()
-	if t.ProcessedAt != nil {
-		processedAt = *t.ProcessedAt
+func newOwnerTransferSettlementJournalEntry(item *transfer.OwnerTransfer) (*journal.Entry, error) {
+	if item == nil {
+		return nil, errors.New("owner transfer is required")
 	}
-	audit.Record(ctx, audit.Entry{
-		Action:     "transfer.processed",
-		EntityType: "Transfer",
-		EntityID:   t.ID,
-		Before:     map[string]any{"status": string(beforeStatus)},
-		After: map[string]any{
-			"status":       string(t.Status),
-			"processed_at": processedAt,
-			"processed_by": actor,
-			"net_amount":   t.NetAmount,
+	// O débito em owner_payable só é seguro quando a composição alocada prova
+	// quanto daquele passivo continua disponível. Repasses manuais ou legados
+	// sem essa cobertura exigem backfill explícito e auditável.
+	if item.OwnerBalance == nil {
+		return nil, ErrTransferSettlementCoverageRequired
+	}
+	amountCents := int64(math.Round(item.NetAmount * 100))
+	if amountCents <= 0 {
+		return nil, ErrTransferSettlementAmountInvalid
+	}
+	availableCents := item.OwnerBalance.AvailableCents()
+	if amountCents != availableCents {
+		return nil, fmt.Errorf("%w: net=%d available=%d", ErrTransferSettlementAmountMismatch, amountCents, availableCents)
+	}
+	processedAt := time.Now().UTC()
+	if item.ProcessedAt != nil {
+		processedAt = item.ProcessedAt.UTC()
+	}
+	entry, err := journal.New(item.TenantID, item.ContractID, "Repasse ao proprietário "+item.ID, processedAt, []journal.Leg{
+		{
+			Account: journal.AccountOwnerPayable, Direction: journal.Debit, AmountCents: amountCents,
+			TransferID: item.ID, BeneficiaryPartyID: item.OwnerID,
 		},
-		Metadata: map[string]any{
-			"actor_label":     actorLabel,
-			"contract_id":     t.ContractID,
-			"owner_lead_id":   t.OwnerID,
-			"reference_month": t.ReferenceMonth,
+		{
+			Account: journal.AccountCash, Direction: journal.Credit, AmountCents: amountCents,
+			TransferID: item.ID, BeneficiaryPartyID: item.OwnerID,
 		},
 	})
-
-	// Domain event — toca-comm subscriber pode emitir notification (in-app
-	// + email) + push WS. Não bloqueia o Process se falhar (handler retorna
-	// sucesso porque o transfer JÁ foi processado no DB — recoverable via
-	// outbox/reconciliação).
-	if s.eventBus != nil {
-		evt := TransferProcessedEvent{
-			TransferID:     t.ID,
-			TenantID:       t.TenantID,
-			OwnerLeadID:    t.OwnerID,
-			ContractID:     t.ContractID,
-			PropertyID:     t.PropertyID,
-			ReferenceMonth: t.ReferenceMonth,
-			GrossRent:      t.GrossRent,
-			AdminFeeAmount: t.AdminFeeAmount,
-			NetAmount:      t.NetAmount,
-			ProcessedAt:    processedAt,
-			ProcessedBy:    actor,
-		}
-		if pubErr := s.eventBus.PublishReliable(ctx, evt); pubErr != nil {
-			log.Printf("WARN: failed to publish transfer.processed for transfer=%s: %v", t.ID, pubErr)
-		}
+	if err != nil {
+		return nil, err
 	}
-
-	return nil
+	entry.OperationID = item.ID
+	return entry, nil
 }
 
 func (s *TransferService) List(ctx context.Context, tenantID, contractID, ownerID, status, referenceMonth string, limit, offset int64) ([]*transfer.OwnerTransfer, int64, error) {

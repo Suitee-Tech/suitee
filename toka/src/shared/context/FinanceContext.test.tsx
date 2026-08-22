@@ -223,7 +223,7 @@ describe("FinanceContext.updateTransaction", () => {
       await batchPromise;
     });
 
-    expect(mocks.transactionCreateBatch).toHaveBeenCalledWith(items, "manual-posting:operation-1", []);
+    expect(mocks.transactionCreateBatch).toHaveBeenCalledWith(items, "manual-posting:operation-1", [], undefined);
     expect(finance.transactions).toHaveLength(2);
     expect(finance.transactions[0]).toMatchObject({
       id: "posting-2",

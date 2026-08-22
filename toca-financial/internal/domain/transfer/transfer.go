@@ -62,6 +62,7 @@ type OwnerTransfer struct {
 	ApprovedAt                    *time.Time             `json:"approved_at,omitempty" bson:"approved_at,omitempty"`
 	ApprovedBy                    string                 `json:"approved_by,omitempty" bson:"approved_by,omitempty"`
 	ProcessedBy                   string                 `json:"processed_by,omitempty" bson:"processed_by,omitempty"`
+	SettlementJournalSourceID     string                 `json:"settlement_journal_source_id,omitempty" bson:"settlement_journal_source_id,omitempty"`
 	BankAccount                   string                 `json:"bank_account,omitempty" bson:"bank_account,omitempty"`
 	Notes                         string                 `json:"notes,omitempty" bson:"notes,omitempty"`
 	// History is the append-only audit trail of state transitions
