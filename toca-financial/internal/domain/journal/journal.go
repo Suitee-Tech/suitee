@@ -88,6 +88,7 @@ type Leg struct {
 	AllocationID       string    `json:"allocation_id,omitempty"`
 	ChargeItemID       string    `json:"charge_item_id,omitempty"`
 	ManagedBillID      string    `json:"managed_bill_id,omitempty"`
+	TransferID         string    `json:"transfer_id,omitempty"`
 	BeneficiaryPartyID string    `json:"beneficiary_party_id,omitempty"`
 	RuleVersionID      string    `json:"rule_version_id,omitempty"`
 }

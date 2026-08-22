@@ -9,7 +9,10 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/jmoiron/sqlx"
 	pkgcontext "github.com/oginoino/toca/pkg/context"
+	"github.com/oginoino/toca/pkg/database"
+	"github.com/oginoino/toca/toca-financial/internal/domain/commission"
 	"github.com/oginoino/toca/toca-financial/internal/domain/transaction"
 	service "github.com/oginoino/toca/toca-financial/internal/services"
 )
@@ -17,6 +20,26 @@ import (
 type transactionHandlerRepo struct {
 	byID       map[string]*transaction.Transaction
 	batchCalls int
+}
+
+type transactionHandlerCommissionRepo struct {
+	service.CommissionRepository
+	bySource map[string]*commission.Commission
+}
+
+func (r *transactionHandlerCommissionRepo) Create(_ context.Context, item *commission.Commission) error {
+	clone := *item
+	r.bySource[item.SourceEventID] = &clone
+	return nil
+}
+
+func (r *transactionHandlerCommissionRepo) GetBySourceEventID(_ context.Context, tenantID, sourceEventID string) (*commission.Commission, error) {
+	item := r.bySource[sourceEventID]
+	if item == nil || item.TenantID != tenantID {
+		return nil, nil
+	}
+	clone := *item
+	return &clone, nil
 }
 
 func newTransactionHandlerRepo() *transactionHandlerRepo {
@@ -107,6 +130,52 @@ func TestTransactionHandler_CreateBatchRequiresIdempotencyKey(t *testing.T) {
 	}
 	if repo.batchCalls != 0 {
 		t.Fatalf("missing operation key must not write, got %d batch calls", repo.batchCalls)
+	}
+}
+
+func TestTransactionHandler_CreateBatchAcceptsExplicitCommissionRetention(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	txRepo := newTransactionHandlerRepo()
+	commissionRepo := &transactionHandlerCommissionRepo{bySource: make(map[string]*commission.Commission)}
+	handler := NewTransactionHandler(service.NewTransactionService(txRepo).
+		WithManualCommissionService(service.NewCommissionService(commissionRepo)))
+	router := gin.New()
+	router.Use(func(c *gin.Context) {
+		ctx := pkgcontext.WithTenantID(c.Request.Context(), "tenant-1")
+		c.Request = c.Request.WithContext(database.WithTx(ctx, &sqlx.Tx{}))
+		c.Next()
+	})
+	router.POST("/transactions/batch", handler.CreateBatch)
+
+	body := []byte(`{
+		"items":[
+			{"contract_id":"contract-1","type":"receita","description":"Receita","value":10000,"date":"2026-08-10"},
+			{"contract_id":"contract-1","type":"comissao","description":"Captador","value":300,"date":"2026-08-10","broker_id":"broker-cap","role":"captador"},
+			{"contract_id":"contract-1","type":"comissao","description":"Fechamento","value":500,"date":"2026-08-10","broker_id":"broker-close","role":"fechamento"}
+		],
+		"commissions":[
+			{"deal_id":"deal-1","contract_id":"contract-1","broker_id":"broker-cap","role":"captador","percentage":30,"amount":300},
+			{"deal_id":"deal-1","contract_id":"contract-1","broker_id":"broker-close","role":"fechamento","percentage":50,"amount":500}
+		],
+		"commission_retention":{"percentage":20,"amount":200}
+	}`)
+	request := httptest.NewRequest(http.MethodPost, "/transactions/batch", bytes.NewReader(body))
+	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set("Idempotency-Key", "handler-explicit-retention")
+	responseRecorder := httptest.NewRecorder()
+
+	router.ServeHTTP(responseRecorder, request)
+
+	if responseRecorder.Code != http.StatusOK {
+		t.Fatalf("status=%d body=%s, want 200", responseRecorder.Code, responseRecorder.Body.String())
+	}
+	if txRepo.batchCalls != 1 || len(txRepo.byID) != 3 || len(commissionRepo.bySource) != 2 {
+		t.Fatalf("posting = calls:%d transactions:%d commissions:%d, want 1/3/2", txRepo.batchCalls, len(txRepo.byID), len(commissionRepo.bySource))
+	}
+	for _, item := range commissionRepo.bySource {
+		if item.Role == "imobiliaria" || item.BrokerID == "" {
+			t.Fatalf("agency retention became a payable: %+v", item)
+		}
 	}
 }
 

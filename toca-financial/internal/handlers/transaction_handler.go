@@ -459,13 +459,14 @@ func valOrZero(v *float64) float64 {
 
 // BatchTransactionRequest wraps a list of transaction line-items for atomic insertion.
 type BatchTransactionRequest struct {
-	Items       []service.BatchCreateInput      `json:"items" binding:"required,min=1"`
-	Commissions []service.ManualCommissionInput `json:"commissions,omitempty"`
+	Items               []service.BatchCreateInput              `json:"items" binding:"required,min=1"`
+	Commissions         []service.ManualCommissionInput         `json:"commissions,omitempty"`
+	CommissionRetention *service.ManualCommissionRetentionInput `json:"commission_retention,omitempty"`
 }
 
 // CreateBatch godoc
 // @Summary      Create transactions in batch
-// @Description  Insere transações e commissions relacionadas em uma única transação, com IDs idempotentes por linha.
+// @Description  Insere transações e commissions relacionadas em uma única transação, com IDs idempotentes por linha. Em recebimentos com distribuição parcial, commission_retention explicita percentual e valor retidos pela imobiliária sem criar uma obrigação pagável.
 // @Tags         transactions
 // @Accept       json
 // @Produce      json
@@ -492,7 +493,7 @@ func (h *TransactionHandler) CreateBatch(c *gin.Context) {
 		return
 	}
 
-	outputs, err := h.service.BatchCreatePosting(ctx, tenantID, idempotencyKey, req.Items, req.Commissions)
+	outputs, err := h.service.BatchCreatePosting(ctx, tenantID, idempotencyKey, req.Items, req.Commissions, req.CommissionRetention)
 	if err != nil {
 		if errors.Is(err, transaction.ErrBatchOperationKeyRequired) || errors.Is(err, transaction.ErrBatchValidation) {
 			response.ValidationError(c, err.Error())

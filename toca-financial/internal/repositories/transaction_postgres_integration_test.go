@@ -153,25 +153,40 @@ func TestTransactionService_BatchCreatePostingCommitsAndRollsBackAtomically(t *t
 	defer func() {
 		cleanupCtx := pkgcontext.WithTenantID(context.Background(), tenantID)
 		for _, id := range append(successTxIDs, conflictTxID) {
-			_, _ = db.Exec(cleanupCtx, "DELETE FROM financial.transactions WHERE tenant_id = $1 AND id = $2", tenantID, id)
+			if _, err := db.Exec(cleanupCtx, "DELETE FROM financial.transactions WHERE tenant_id = $1 AND id = $2", tenantID, id); err != nil {
+				t.Errorf("cleanup transaction %s: %v", id, err)
+			}
 		}
 		for _, id := range commissionIDs {
-			_, _ = db.Exec(cleanupCtx, "DELETE FROM financial.commissions WHERE tenant_id = $1 AND id = $2", tenantID, id)
+			if _, err := db.Exec(cleanupCtx, "DELETE FROM financial.commissions WHERE tenant_id = $1 AND id = $2", tenantID, id); err != nil {
+				t.Errorf("cleanup commission %s: %v", id, err)
+			}
+		}
+		var residual int
+		if err := db.QueryRow(cleanupCtx, `
+			SELECT
+				(SELECT COUNT(*) FROM financial.transactions WHERE tenant_id = $1) +
+				(SELECT COUNT(*) FROM financial.commissions WHERE tenant_id = $1)
+		`, tenantID).Scan(&residual); err != nil {
+			t.Errorf("verify manual posting cleanup: %v", err)
+		} else if residual != 0 {
+			t.Errorf("manual posting cleanup left %d rows for tenant %s", residual, tenantID)
 		}
 	}()
 
 	items := []services.BatchCreateInput{
 		{ContractID: "contract-" + uuid.NewString(), Type: string(transaction.TypeReceita), Description: "Receita conjunta", Value: 100, DateStr: "2026-08-13"},
-		{ContractID: "", Type: string(transaction.TypeComissao), Description: "Comissão conjunta", Value: 12.50, DateStr: "2026-08-13"},
+		{ContractID: "", Type: string(transaction.TypeComissao), Description: "Comissão conjunta", Value: 12, DateStr: "2026-08-13"},
 	}
 	items[1].ContractID = items[0].ContractID
 	items[1].BrokerID = "broker-" + uuid.NewString()
 	items[1].Role = "fechamento"
 	commissions := []services.ManualCommissionInput{{
-		DealID: "deal-" + uuid.NewString(), ContractID: items[0].ContractID, BrokerID: items[1].BrokerID, Role: items[1].Role, Percentage: 100, Amount: 12.50,
+		DealID: "deal-" + uuid.NewString(), ContractID: items[0].ContractID, BrokerID: items[1].BrokerID, Role: items[1].Role, Percentage: 80, Amount: 12,
 	}}
+	retention := &services.ManualCommissionRetentionInput{Percentage: 20, Amount: 3}
 
-	outputs, err := txSvc.BatchCreatePosting(tenantCtx, tenantID, successKey, items, commissions)
+	outputs, err := txSvc.BatchCreatePosting(tenantCtx, tenantID, successKey, items, commissions, retention)
 	if err != nil {
 		t.Fatalf("commit combined posting: %v", err)
 	}
@@ -202,7 +217,7 @@ func TestTransactionService_BatchCreatePostingCommitsAndRollsBackAtomically(t *t
 		t.Fatalf("combined commit is incomplete: transactions=%d commissions=%d", committedTxCount, committedCommissionCount)
 	}
 
-	retry, err := txSvc.BatchCreatePosting(tenantCtx, tenantID, successKey, items, commissions)
+	retry, err := txSvc.BatchCreatePosting(tenantCtx, tenantID, successKey, items, commissions, retention)
 	if err != nil {
 		t.Fatalf("retry combined posting: %v", err)
 	}
@@ -224,7 +239,7 @@ func TestTransactionService_BatchCreatePostingCommitsAndRollsBackAtomically(t *t
 		ContractID: "contract-conflict", Type: string(transaction.TypeComissao), Description: "Must roll back", Value: 12, DateStr: "2026-08-13", BrokerID: "broker-different", Role: "fechamento",
 	}}, []services.ManualCommissionInput{{
 		DealID: "deal-different", ContractID: "contract-conflict", BrokerID: "broker-different", Role: "fechamento", Percentage: 12, Amount: 12,
-	}})
+	}}, nil)
 	if !errors.Is(err, transaction.ErrBatchIdempotencyConflict) {
 		t.Fatalf("expected idempotency conflict, got %v", err)
 	}

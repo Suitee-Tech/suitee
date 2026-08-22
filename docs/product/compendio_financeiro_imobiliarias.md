@@ -2,12 +2,23 @@
 
 ## Intermediação, administração, corretagem, repasses, parcerias, royalties, conciliação e arquitetura financeira
 
-**Versão:** 1.3
-**Data de referência:** 20 de agosto de 2026
+**Versão:** 1.4
+**Data de referência:** 22 de agosto de 2026
 **Escopo:** operações imobiliárias no Brasil
 **Objetivo:** servir como referência operacional, financeira e de produto para imobiliárias que atuam com intermediação de compra, venda e locação, administração de imóveis, distribuição de corretagem, parcerias, repasses, royalties e serviços relacionados.
 
 > **Nota de escopo:** este material é um compêndio operacional e de arquitetura financeira. Não substitui parecer jurídico, orientação contábil ou planejamento tributário. Regras fiscais, municipais, contratuais e regulatórias devem ser validadas com profissionais responsáveis pela operação.
+
+## Nota de revisão — versão 1.4
+
+Esta revisão fecha o terceiro recorte verificável do caso-guia: ao confirmar o
+repasse ao proprietário, `OwnerTransfer.Process` passa a registrar, na mesma
+transação do estado `PROCESSED`, a baixa imutável `owner_payable ↔ cash` pelo
+valor efetivamente disponível. A identidade do lançamento é determinística,
+retries exatos não duplicam estado, histórico, journal ou evento e registros
+processados antes do recorte não recebem backfill silencioso. A entrega não
+equivale a conciliação bancária e não acrescenta, por si só, linhas de
+`ManagedBill` ao `OwnerStatement`.
 
 ## Nota de revisão — versão 1.3
 
@@ -1588,6 +1599,19 @@ Imobiliária: residual
 ```
 
 Assim a imobiliária recebe automaticamente o saldo após os demais participantes.
+
+No lançamento que materializa essa distribuição, o residual da imobiliária não
+deve ser tratado como mais um participante selecionável. Apenas corretores e
+parceiros com beneficiário real geram obrigação de comissão; o sistema calcula
+automaticamente `100% - soma dos participantes`, mostra essa parcela como
+retenção da imobiliária e conserva o total efetivo em 100%.
+
+O comando financeiro deve transportar o residual de forma explícita e
+idempotente (por exemplo, `commission_retention`, com percentual e valor em
+centavos), mas não criar para ele uma `Commission` nem uma linha `comissao`.
+Isso evita tanto bloquear uma divisão válida — como 30% + 50% para corretores e
+20% para a imobiliária — quanto normalizar indevidamente os 80% dos corretores
+para 100% do valor disponível.
 
 ---
 
@@ -4180,9 +4204,9 @@ Cada alocação (`Allocation`, seção 37.4) registra o beneficiário, o tipo (`
 
 ## 53.5. Lançamentos no ledger
 
-Na linha de base atual, o recebimento alocado e os pagamentos das contas
-administradas produzem as seguintes entradas imutáveis no ledger de partidas
-dobradas (seção 19):
+Na linha de base atual, o recebimento alocado, os pagamentos das contas
+administradas e o repasse ao proprietário produzem as seguintes entradas
+imutáveis no ledger de partidas dobradas (seção 19):
 
 ```text
 1. Recebimento do locatário
@@ -4198,17 +4222,25 @@ dobradas (seção 19):
    Débito:  Obrigação da proprietária           R$   300,00
    Crédito: Caixa/Banco                        R$   300,00
 
+4. Repasse líquido à proprietária
+   Débito:  Obrigação da proprietária           R$ 4.600,00
+   Crédito: Caixa/Banco                        R$ 4.600,00
 ```
 
-Depois dos dois encargos, o journal ainda carrega obrigação de R$ 4.600,00 e
-caixa líquido de R$ 5.000,00 neste fluxo. O lançamento do repasse líquido —
-`débito owner_payable R$ 4.600,00 ↔ crédito cash R$ 4.600,00` — continua sendo
-arquitetura-alvo: `OwnerTransfer.Process` hoje altera o estado, registra
-auditoria e publica evento, mas não produz essa baixa contábil. Quando esse
-lançamento for implementado, a obrigação final será zero e o caixa remanescente
-será exatamente a receita de administração de R$ 400,00. Qualquer reversão
-posterior deve ocorrer por novo lançamento, nunca por edição do original
-(seção 23).
+Depois dos dois encargos, o journal carrega obrigação de R$ 4.600,00 e caixa
+líquido de R$ 5.000,00. `OwnerTransfer.Process` liquida exatamente o valor
+disponível — não os R$ 5.600,00 totais originalmente destinados à proprietária
+— e persiste a mudança de estado e o quarto lançamento na mesma transação. O
+resultado final é obrigação `owner_payable` zero e caixa líquido de R$ 400,00,
+igual à receita da imobiliária.
+
+O lançamento do repasse usa `source_event_id` determinístico por tenant e
+transfer, `operation_id` igual ao `transfer_id` e registra `transfer_id` e
+beneficiário em cada perna. Uma repetição exata valida a entrada canônica e não
+publica novo histórico ou evento. Isso ainda representa confirmação manual da
+saída: sem `BankTransaction`, referência externa ou matching, o lançamento não
+é apresentado como conciliado. Qualquer reversão posterior deve ocorrer por
+novo lançamento, nunca por edição do original (seção 23).
 
 ## 53.6. Liquidação das contas administradas
 
@@ -4267,9 +4299,10 @@ Os R$ 5.600,00 destinados à proprietária e os R$ 1.000,00 de encargos não tra
 - **DIMOB (seção 32):** a operação de locação alimenta a declaração — imóvel, proprietária, locatário e valor mensal de aluguel — sem afetar o resultado financeiro da imobiliária.
 - **Rastreabilidade (seção 19):** o recebimento de R$ 6.000,00 pode ser
   reconstruído por `Payment → Allocation → LedgerEntry`; as mesmas alocações
-  chegam à criação e ao cálculo do `OwnerTransfer`. A baixa contábil do
-  pagamento do repasse ainda não existe e, portanto, não deve ser apresentada
-  como último `LedgerEntry` desse caminho.
+  chegam à criação e ao cálculo do `OwnerTransfer`, e o pagamento pode seguir
+  por `OwnerTransfer → LedgerEntry` de liquidação usando `transfer_id`,
+  `operation_id` e `source_event_id`. A ausência de referência bancária ainda
+  impede chamar esse último lançamento de conciliação externa.
 - **Auditoria (seção 35):** no recebimento, as alocações preservam origem e
   versão da regra; no pagamento de `ManagedBill`, o journal é correlacionado
   por `managed_bill_id` e o ator permanece no histórico da obrigação. A trilha
@@ -4370,7 +4403,46 @@ Este recorte começa em `RESERVED`. Os estados normativos anteriores
 automática com `UtilityAccount`, a alçada por faixa de valor e a reversão de uma
 conta já paga permanecem fora dele.
 
-## 54.3. Compatibilidade e falha segura
+## 54.3. Baixa do repasse implementada em 22/08/2026
+
+O terceiro recorte fecha a obrigação remanescente do caso-guia quando um
+repasse aprovado é confirmado como processado:
+
+- para transfers allocation-aware, o valor em centavos precisa coincidir com
+  `OwnerBalance.AvailableCents()`; divergência entre líquido e disponível falha
+  fechado, e um valor nulo ou negativo não pode ser processado;
+- um transfer manual ou legado sem `OwnerBalance` allocation-aware não pode
+  baixar `owner_payable`: exige backfill explícito que prove a cobertura do
+  passivo antes do processamento;
+- o compare-and-swap do `OwnerTransfer` e o lançamento
+  `débito owner_payable ↔ crédito cash` pertencem à mesma transação PostgreSQL;
+  conflito ou falha no journal restaura o estado anterior;
+- o lançamento usa identidade determinística por tenant/transfer, valor em
+  centavos, `ProcessedAt` persistido, `operation_id=transfer_id`, beneficiário e
+  `transfer_id` em ambas as pernas;
+- retry após commit valida a entrada canônica e retorna o mesmo resultado sem
+  duplicar histórico, journal, auditoria ou `transfer.processed`; concorrentes
+  convergem para uma única transição;
+- um transfer legado já `PROCESSED` sem a identidade e a entrada canônica falha
+  explicitamente, em vez de receber uma saída de caixa retroativa;
+- no barramento produtivo, o evento é gravado no outbox dentro da mesma
+  transação; falha do outbox também restaura status e journal. Observadores só
+  recebem o evento depois do commit.
+
+Aplicado ao caso-guia completo:
+
+| Conta | Antes do repasse | Depois do repasse |
+|---|---:|---:|
+| `owner_payable` | R$ 4.600,00 credor | R$ 0,00 |
+| `cash` líquido do fluxo | R$ 5.000,00 devedor | R$ 400,00 devedor |
+| `revenue` | R$ 400,00 credor | R$ 400,00 credor |
+
+O recorte não cria `BankTransaction`, referência PIX/TED, comprovante ou
+conciliação automática. Também não muda a fonte do `OwnerStatement`, que
+continua agregando `OwnerTransfer`; a itemização de contas administradas no
+demonstrativo segue futura.
+
+## 54.4. Compatibilidade e falha segura
 
 O recorte usa os documentos JSONB já persistidos para `Charge`, `Payment`,
 `Allocation`, `JournalEntry` e `OwnerTransfer`. O `ManagedBill`, por sua vez, é
@@ -4387,11 +4459,13 @@ roadmap.
   ou juros sem regra econômica definida — falha explicitamente na alocação, em
   vez de atribuir o residual a um beneficiário por aproximação;
 - registros legados sem `owner_balance` não entram no resumo de bolsões; a
-  interface informa cobertura parcial em vez de fabricar saldos.
+  interface informa cobertura parcial em vez de fabricar saldos, e o repasse
+  não pode ser processado no journal produtivo até um backfill auditável provar
+  o passivo disponível;
 - cobranças legadas sem item, allocation ou reserva não recebem `ManagedBill`
   retroativo; o backfill precisa ser explícito e auditável.
 
-## 54.4. Próximos recortes
+## 54.5. Próximos recortes
 
 1. **Regras versionadas completas:** vigência e política para multa, juros,
    desconto, mínimo/teto da administração, repasse, tributos e royalties.
@@ -4402,15 +4476,14 @@ roadmap.
 3. **Subledger normalizado do proprietário:** entries por
    proprietário/contrato/imóvel,
    backfill auditável e constraints que impeçam cobertura incompleta.
-4. **Ciclo contábil:** lançamento da baixa do `OwnerTransfer` processado
-   (`owner_payable ↔ cash`), competência, fechamento de período, reversões
-   financeiras conectadas e conciliação do journal.
+4. **Ciclo contábil:** competência, fechamento de período, reversão conectada
+   da baixa do repasse e conciliação do journal com a transação bancária.
 5. **Integrações externas:** PSP, cobrança Pix/boleto, extrato bancário, matching
    e conciliação automática após decisão de fornecedor e segurança.
 6. **Governança e fiscal:** alçadas por valor, NFS-e, tributos parametrizados e
    controles PLD/COAF.
 
-Mesmo com o segundo recorte concluído, `UtilityAccount` não deve ser
+Mesmo com o terceiro recorte concluído, `UtilityAccount` não deve ser
 interpretado como `ManagedBill`, o relatório de integridade não deve ser
 chamado de conciliação bancária e `owner_balance` não deve ser apresentado como
 saldo bancário.
