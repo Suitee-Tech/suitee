@@ -109,6 +109,7 @@ type Entry struct {
 	Legs               []Leg      `json:"legs"`
 	Status             Status     `json:"status"`
 	ReversalOf         string     `json:"reversal_of,omitempty"`
+	ReversedBy         string     `json:"reversed_by,omitempty"`
 	CreatedAt          time.Time  `json:"created_at"`
 	UpdatedAt          time.Time  `json:"updated_at"`
 }
@@ -190,8 +191,20 @@ func (e *Entry) Balanced() bool {
 // com as pernas invertidas. O lançamento original permanece intacto; o caller
 // deve persistir o Entry retornado e marcar o original como REVERSED.
 func (e *Entry) Reverse(reason, operatorID string) (*Entry, error) {
+	return e.ReverseAt(reason, operatorID, time.Time{})
+}
+
+// ReverseAt creates the immutable mirror at one caller-supplied effective
+// timestamp. Money-moving workflows use the same timestamp for the journal,
+// aggregate history and balance movement so a reversal cannot straddle two
+// accounting periods at a clock boundary.
+func (e *Entry) ReverseAt(reason, operatorID string, effectiveAt time.Time) (*Entry, error) {
 	if e.Status != StatusPosted {
 		return nil, fmt.Errorf("%w: only POSTED entries can be reversed (current: %s)", ErrInvalidStatusTransition, e.Status)
+	}
+	reason, operatorID = strings.TrimSpace(reason), strings.TrimSpace(operatorID)
+	if reason == "" || operatorID == "" {
+		return nil, fmt.Errorf("%w: reversal reason and operator are required", ErrInvalidEntry)
 	}
 	legs := make([]Leg, len(e.Legs))
 	for i, leg := range e.Legs {
@@ -203,11 +216,16 @@ func (e *Entry) Reverse(reason, operatorID string) (*Entry, error) {
 			legs[i].Direction = Debit
 		}
 	}
-	reversed, err := New(e.TenantID, e.ContractID, "Estorno: "+reason+" (ref: "+e.ID+")", time.Now().UTC(), legs)
+	if effectiveAt.IsZero() {
+		effectiveAt = time.Now()
+	}
+	effectiveAt = effectiveAt.UTC().Truncate(time.Microsecond)
+	reversed, err := New(e.TenantID, e.ContractID, "Estorno: "+reason+" (ref: "+e.ID+")", effectiveAt, legs)
 	if err != nil {
 		return nil, err
 	}
 	reversed.ReversalOf = e.ID
+	reversed.ReversedBy = operatorID
 	reversed.OperationID = e.OperationID
 	return reversed, nil
 }

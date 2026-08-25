@@ -29,6 +29,7 @@ type managedBillService interface {
 	Approve(stdcontext.Context, string, string, string, int64) (*service.ManagedBillMutationResult, error)
 	Pay(stdcontext.Context, string, string, string, int64, string, string, time.Time) (*service.ManagedBillMutationResult, error)
 	Reconcile(stdcontext.Context, string, string, string, int64, string, time.Time) (*service.ManagedBillMutationResult, error)
+	ReversePayment(stdcontext.Context, string, string, string, int64, string, string, string, time.Time) (*service.ManagedBillMutationResult, error)
 	Cancel(stdcontext.Context, string, string, string, int64, string) (*service.ManagedBillMutationResult, error)
 }
 
@@ -53,6 +54,13 @@ type PayManagedBillRequest struct {
 type ReconcileManagedBillRequest struct {
 	ExpectedVersion         int64  `json:"expected_version" binding:"required,gt=0"`
 	ReconciliationReference string `json:"reconciliation_reference" binding:"required"`
+}
+
+type ReverseManagedBillPaymentRequest struct {
+	ExpectedVersion   int64  `json:"expected_version" binding:"required,gt=0"`
+	ReversalReference string `json:"reversal_reference" binding:"required"`
+	Reason            string `json:"reason" binding:"required"`
+	ProofURL          string `json:"proof_url"`
 }
 
 type CancelManagedBillRequest struct {
@@ -153,6 +161,26 @@ func (h *ManagedBillHandler) Reconcile(c *gin.Context) {
 	})
 }
 
+func (h *ManagedBillHandler) ReversePayment(c *gin.Context) {
+	var req ReverseManagedBillPaymentRequest
+	if !validation.BindJSON(c, &req) {
+		return
+	}
+	h.runMutation(c, func(ctx stdcontext.Context, tenantID, id, actor string) (*service.ManagedBillMutationResult, error) {
+		return h.service.ReversePayment(
+			ctx,
+			tenantID,
+			id,
+			actor,
+			req.ExpectedVersion,
+			req.ReversalReference,
+			req.Reason,
+			req.ProofURL,
+			time.Time{},
+		)
+	})
+}
+
 func (h *ManagedBillHandler) Cancel(c *gin.Context) {
 	var req CancelManagedBillRequest
 	if !validation.BindJSON(c, &req) {
@@ -223,7 +251,8 @@ func respondManagedBillError(c *gin.Context, err error) {
 		errors.Is(err, service.ErrManagedBillTransferNotPending),
 		errors.Is(err, service.ErrManagedBillReserveOverallocated),
 		errors.Is(err, service.ErrManagedBillIdentityMismatch),
-		errors.Is(err, service.ErrManagedBillActorConflict):
+		errors.Is(err, service.ErrManagedBillActorConflict),
+		errors.Is(err, service.ErrManagedBillReversalActorConflict):
 		response.Conflict(c, err.Error())
 	case errors.Is(err, managed_bill.ErrInvalidInput):
 		response.ValidationError(c, err.Error())

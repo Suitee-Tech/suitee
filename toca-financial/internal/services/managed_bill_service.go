@@ -16,10 +16,12 @@ import (
 )
 
 var (
-	ErrManagedBillReserveOverallocated = errors.New("managed bill reserve exceeds the transfer reserved balance")
-	ErrManagedBillTransferNotPending   = errors.New("managed bill reserve can only be released while transfer is pending")
-	ErrManagedBillIdentityMismatch     = errors.New("managed bill economic identity does not match its owner transfer")
-	ErrManagedBillActorConflict        = errors.New("managed bill approver and payer must be different actors")
+	ErrManagedBillReserveOverallocated  = errors.New("managed bill reserve exceeds the transfer reserved balance")
+	ErrManagedBillTransferNotPending    = errors.New("managed bill reserve can only be released while transfer is pending")
+	ErrManagedBillIdentityMismatch      = errors.New("managed bill economic identity does not match its owner transfer")
+	ErrManagedBillActorConflict         = errors.New("managed bill approver and payer must be different actors")
+	ErrManagedBillReversalActorConflict = errors.New("managed bill payer and payment reverser must be different actors")
+	ErrManagedBillAtomicUnitOfWork      = errors.New("managed bill payment reversal requires an atomic unit of work")
 )
 
 type ManagedBillBalanceSnapshot struct {
@@ -41,6 +43,10 @@ type ManagedBillService struct {
 	transferRepo   transfer.RepositoryInterface
 	journalService *JournalService
 	db             *database.PostgresDB
+	// atomicTxRunner is intentionally unexported. Production must configure the
+	// real database through WithDB; in-memory tests can inject a synchronous
+	// unit of work without weakening the production fail-closed check.
+	atomicTxRunner func(context.Context, func(context.Context) error) error
 }
 
 func NewManagedBillService(repo managed_bill.Repository, transferRepo transfer.RepositoryInterface) *ManagedBillService {
@@ -212,7 +218,8 @@ func (s *ManagedBillService) Pay(ctx context.Context, tenantID, id, actor string
 			return err
 		}
 		movement := transfer.OwnerBalanceMovement{
-			ID: sourceEventID, ManagedBillID: bill.ID, Type: transfer.OwnerBalanceMovementConsumeReserved,
+			ID: sourceEventID, ManagedBillID: bill.ID, PaymentAttemptID: sourceEventID,
+			Type:        transfer.OwnerBalanceMovementConsumeReserved,
 			AmountCents: bill.AmountCents, Actor: actor, At: paidAt,
 		}
 		expectedTransferVersion := item.UpdatedAt
@@ -304,6 +311,135 @@ func (s *ManagedBillService) Reconcile(ctx context.Context, tenantID, id, actor 
 			return err
 		}
 		result = &ManagedBillMutationResult{Bill: bill, BalanceBefore: snapshot, BalanceAfter: snapshot, CoverageComplete: complete}
+		return nil
+	})
+	return result, err
+}
+
+// ReversePayment compensates one PAID/RECONCILED payment without erasing its
+// audit trail. The exact journal posting is reversed, the owner's funds return
+// to the reserved pocket, and the bill goes back to APPROVED so a new payment
+// attempt can be made. Every write commits in the same SQL transaction.
+func (s *ManagedBillService) ReversePayment(
+	ctx context.Context,
+	tenantID, id, actor string,
+	expectedVersion int64,
+	reversalReference, reason, proofURL string,
+	reversedAt time.Time,
+) (*ManagedBillMutationResult, error) {
+	actor = strings.TrimSpace(actor)
+	if actor == "" {
+		return nil, fmt.Errorf("%w: payment reversal actor is required", managed_bill.ErrInvalidInput)
+	}
+	reversalReference = strings.TrimSpace(reversalReference)
+	if reversalReference == "" {
+		return nil, fmt.Errorf("%w: reversal_reference is required", managed_bill.ErrInvalidInput)
+	}
+	reason = strings.TrimSpace(reason)
+	if reason == "" {
+		return nil, fmt.Errorf("%w: payment reversal reason is required", managed_bill.ErrInvalidInput)
+	}
+	proofURL = strings.TrimSpace(proofURL)
+	if s.db == nil && s.atomicTxRunner == nil {
+		return nil, ErrManagedBillAtomicUnitOfWork
+	}
+
+	var result *ManagedBillMutationResult
+	err := s.runManagedBillTx(ctx, func(txCtx context.Context) error {
+		bill, item, err := s.loadBillAndTransfer(txCtx, tenantID, id)
+		if err != nil {
+			return err
+		}
+		if err := s.lockTransfer(txCtx, tenantID, item.ID); err != nil {
+			return err
+		}
+		bill, item, err = s.loadBillAndTransfer(txCtx, tenantID, id)
+		if err != nil {
+			return err
+		}
+		before := managedBillBalanceSnapshot(item)
+
+		// A retried HTTP command arrives with the pre-reversal version. Accept it
+		// only when it identifies the exact reversal already recorded.
+		if bill.Status == managed_bill.StatusApproved && len(bill.PaymentAttempts) > 0 {
+			last := bill.PaymentAttempts[len(bill.PaymentAttempts)-1]
+			retryTimeMatches := reversedAt.IsZero() || normalizedManagedBillTime(reversedAt).Equal(last.ReversedAt)
+			if last.ReversalReference == reversalReference && last.ReversalReason == reason &&
+				last.ReversalProofReference == proofURL && last.ReversedBy == actor && retryTimeMatches {
+				complete, coverageErr := s.coverageComplete(txCtx, item)
+				if coverageErr != nil {
+					return coverageErr
+				}
+				result = &ManagedBillMutationResult{Bill: bill, BalanceBefore: before, BalanceAfter: before, CoverageComplete: complete}
+				return nil
+			}
+		}
+		if bill.Version != expectedVersion {
+			return managed_bill.ErrConcurrentModification
+		}
+		if actor == strings.TrimSpace(bill.PaidBy) {
+			return ErrManagedBillReversalActorConflict
+		}
+		if s.journalService == nil || strings.TrimSpace(bill.PaymentJournalSourceID) == "" {
+			return errors.New("managed bill payment journal is required for reversal")
+		}
+
+		paymentJournal, err := s.journalService.GetBySourceEventID(txCtx, tenantID, bill.PaymentJournalSourceID)
+		if err != nil {
+			return fmt.Errorf("load managed bill payment journal: %w", err)
+		}
+		if paymentJournal == nil {
+			return errors.New("managed bill payment journal not found")
+		}
+		canonicalPayment, err := sameManagedBillPaymentPosting(bill, paymentJournal)
+		if err != nil {
+			return fmt.Errorf("validate managed bill payment journal: %w", err)
+		}
+		if !canonicalPayment {
+			return journal.ErrSourceEventConflict
+		}
+		reversedAt = normalizedManagedBillTime(reversedAt)
+		reversalJournalSourceID := events.DeriveNotificationID("journal.reversal", tenantID, paymentJournal.ID)
+		paymentAttemptID := strings.TrimSpace(bill.PaymentJournalSourceID)
+		evidence := managedBillReversalProofEvidence(proofURL, actor, reversedAt)
+
+		// Stage every aggregate invariant before the journal or transfer writes.
+		if err := bill.ReversePayment(actor, reversalReference, reversalJournalSourceID, reason, reversedAt, evidence...); err != nil {
+			return err
+		}
+		movement := transfer.OwnerBalanceMovement{
+			ID: reversalJournalSourceID, ManagedBillID: bill.ID, PaymentAttemptID: paymentAttemptID,
+			Type: transfer.OwnerBalanceMovementRestoreReserved, AmountCents: bill.AmountCents,
+			Actor: actor, At: reversedAt,
+		}
+		expectedTransferVersion := item.UpdatedAt
+		changed, err := item.ApplyOwnerBalanceMovement(movement)
+		if err != nil {
+			return err
+		}
+		if !changed {
+			return fmt.Errorf("managed bill payment reversal movement already exists before reversal")
+		}
+
+		reversalEntry, err := s.journalService.ReverseAt(txCtx, paymentJournal.ID, tenantID, reason, actor, reversedAt)
+		if err != nil {
+			return fmt.Errorf("reverse managed bill payment journal: %w", err)
+		}
+		if reversalEntry == nil || reversalEntry.SourceEventID != reversalJournalSourceID ||
+			reversalEntry.ReversedBy != actor || !reversalEntry.Date.Equal(reversedAt) {
+			return journal.ErrSourceEventConflict
+		}
+		if err := s.persistTransfer(txCtx, item, expectedTransferVersion); err != nil {
+			return err
+		}
+		if err := s.persistBill(txCtx, bill, expectedVersion); err != nil {
+			return err
+		}
+		complete, err := s.coverageComplete(txCtx, item)
+		if err != nil {
+			return err
+		}
+		result = &ManagedBillMutationResult{Bill: bill, BalanceBefore: before, BalanceAfter: managedBillBalanceSnapshot(item), CoverageComplete: complete}
 		return nil
 	})
 	return result, err
@@ -420,6 +556,9 @@ func (s *ManagedBillService) runManagedBillTx(ctx context.Context, work func(con
 	if s.db != nil && database.TxFromCtx(ctx) == nil {
 		return s.db.RunInTx(ctx, func(tx *sqlx.Tx) error { return work(database.WithTx(ctx, tx)) })
 	}
+	if s.atomicTxRunner != nil && database.TxFromCtx(ctx) == nil {
+		return s.atomicTxRunner(ctx, work)
+	}
 	return work(ctx)
 }
 
@@ -530,12 +669,42 @@ func newManagedBillPaymentJournalEntry(bill *managed_bill.ManagedBill, paymentRe
 	return entry, nil
 }
 
+func sameManagedBillPaymentPosting(bill *managed_bill.ManagedBill, entry *journal.Entry) (bool, error) {
+	if bill == nil || entry == nil || bill.PaidAt == nil || strings.TrimSpace(entry.ID) == "" {
+		return false, nil
+	}
+	expected, err := newManagedBillPaymentJournalEntry(bill, bill.PaymentReference, *bill.PaidAt)
+	if err != nil {
+		return false, err
+	}
+	expected.SourceEventID = strings.TrimSpace(bill.PaymentJournalSourceID)
+	if !sameJournalPosting(entry, expected) || entry.ReversalOf != "" || entry.ReversedBy != "" {
+		return false, nil
+	}
+	switch bill.Status {
+	case managed_bill.StatusPaid:
+		return entry.ReconciliationDate == nil, nil
+	case managed_bill.StatusReconciled:
+		return bill.ReconciledAt != nil && entry.ReconciliationDate != nil && entry.ReconciliationDate.Equal(*bill.ReconciledAt), nil
+	default:
+		return false, nil
+	}
+}
+
 func managedBillProofEvidence(proofURL, actor string, at time.Time) []managed_bill.Evidence {
 	proofURL = strings.TrimSpace(proofURL)
 	if proofURL == "" {
 		return nil
 	}
 	return []managed_bill.Evidence{{Kind: "payment_proof", Reference: proofURL, Actor: strings.TrimSpace(actor), At: at}}
+}
+
+func managedBillReversalProofEvidence(proofURL, actor string, at time.Time) []managed_bill.Evidence {
+	proofURL = strings.TrimSpace(proofURL)
+	if proofURL == "" {
+		return nil
+	}
+	return []managed_bill.Evidence{{Kind: "payment_reversal_proof", Reference: proofURL, Actor: strings.TrimSpace(actor), At: at}}
 }
 
 func normalizedManagedBillTime(value time.Time) time.Time {
