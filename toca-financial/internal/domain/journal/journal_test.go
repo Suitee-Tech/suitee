@@ -2,6 +2,7 @@ package journal
 
 import (
 	"encoding/json"
+	"errors"
 	"testing"
 	"time"
 )
@@ -90,12 +91,16 @@ func TestReverse_ProducesBalancedMirror(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
-	reversed, err := original.Reverse("correção", "operator-1")
+	effectiveAt := time.Date(2026, 8, 11, 23, 59, 59, 123456000, time.UTC)
+	reversed, err := original.ReverseAt("correção", "operator-1", effectiveAt)
 	if err != nil {
 		t.Fatalf("unexpected error reversing: %v", err)
 	}
 	if reversed.ReversalOf != original.ID {
 		t.Errorf("expected ReversalOf %s, got %s", original.ID, reversed.ReversalOf)
+	}
+	if reversed.ReversedBy != "operator-1" || !reversed.Date.Equal(effectiveAt) {
+		t.Errorf("expected canonical operator/date, got by=%q date=%v", reversed.ReversedBy, reversed.Date)
 	}
 	if !reversed.Balanced() {
 		t.Error("reversal must be balanced")
@@ -106,6 +111,21 @@ func TestReverse_ProducesBalancedMirror(t *testing.T) {
 	}
 	if reversed.Legs[1].Account != AccountCommissionPayable || reversed.Legs[1].Direction != Debit {
 		t.Errorf("expected mirrored credit leg, got %+v", reversed.Legs[1])
+	}
+}
+
+func TestReverse_RequiresAuditIdentity(t *testing.T) {
+	original, err := New("tenant-1", "contract-1", "comissão", time.Now(), []Leg{
+		{Account: AccountCommissionExpense, Direction: Debit, AmountCents: 100},
+		{Account: AccountCommissionPayable, Direction: Credit, AmountCents: 100},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ reason, operator string }{{"", "operator"}, {"reason", ""}} {
+		if _, err := original.Reverse(tc.reason, tc.operator); !errors.Is(err, ErrInvalidEntry) {
+			t.Fatalf("Reverse(%q, %q) = %v, want ErrInvalidEntry", tc.reason, tc.operator, err)
+		}
 	}
 }
 

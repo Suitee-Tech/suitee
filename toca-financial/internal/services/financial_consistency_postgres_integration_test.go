@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -40,6 +41,53 @@ func openFinancialConsistencyPostgres(t *testing.T) *database.PostgresDB {
 	}
 	t.Cleanup(func() { db.Close() })
 	return db
+}
+
+// deleteJournalFixturesInTest resolves exact journal UUIDs, binds them to the
+// current transaction and removes only that whitelist. The txid binding makes
+// a mistakenly session-scoped GUC stale as soon as the transaction commits.
+func deleteJournalFixturesInTest(ctx context.Context, db *database.PostgresDB, targetQuery string, args ...any) (int64, error) {
+	var rows int64
+	err := db.RunInTx(ctx, func(tx *sqlx.Tx) error {
+		txCtx := database.WithTx(ctx, tx)
+		targetRows, err := db.Query(txCtx, targetQuery, args...)
+		if err != nil {
+			return err
+		}
+		ids := make([]string, 0)
+		for targetRows.Next() {
+			var id string
+			if err := targetRows.Scan(&id); err != nil {
+				targetRows.Close()
+				return err
+			}
+			ids = append(ids, id)
+		}
+		if err := targetRows.Err(); err != nil {
+			targetRows.Close()
+			return err
+		}
+		if err := targetRows.Close(); err != nil {
+			return err
+		}
+		if len(ids) == 0 {
+			return nil
+		}
+		whitelist := strings.Join(ids, ",")
+		if _, err := db.Exec(txCtx, `SELECT
+			set_config('toca.journal_fixture_cleanup_txid', pg_current_xact_id()::text, true),
+			set_config('toca.journal_fixture_cleanup_ids', $1, true)`, whitelist); err != nil {
+			return err
+		}
+		result, err := db.Exec(txCtx, `DELETE FROM financial.journal_entries
+			WHERE id::text = ANY(string_to_array($1, ','))`, whitelist)
+		if err != nil {
+			return err
+		}
+		rows, err = result.RowsAffected()
+		return err
+	})
+	return rows, err
 }
 
 func TestRentalChargeConfigPostgresConcurrentCreateHasOneCanonicalRow(t *testing.T) {

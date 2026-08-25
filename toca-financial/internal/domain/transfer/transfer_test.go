@@ -156,6 +156,16 @@ func TestOwnerTransfer_ManagedBillMovementsConsumeAndReleaseWithoutChangingAvail
 	if err != nil || changed || len(tr.OwnerBalanceMovements) != 1 {
 		t.Fatalf("same movement retry: changed=%v movements=%d err=%v", changed, len(tr.OwnerBalanceMovements), err)
 	}
+	divergentActor := consume
+	divergentActor.Actor = "payer-2"
+	if changed, err = tr.ApplyOwnerBalanceMovement(divergentActor); err == nil || changed {
+		t.Fatalf("same movement id with divergent actor must fail: changed=%v err=%v", changed, err)
+	}
+	divergentAt := consume
+	divergentAt.At = consume.At.Add(time.Second)
+	if changed, err = tr.ApplyOwnerBalanceMovement(divergentAt); err == nil || changed {
+		t.Fatalf("same movement id with divergent timestamp must fail: changed=%v err=%v", changed, err)
+	}
 	divergentID := consume
 	divergentID.ID = "managed-bill.payment:condo:second-command"
 	if changed, err = tr.ApplyOwnerBalanceMovement(divergentID); err == nil || changed {
@@ -235,4 +245,181 @@ func TestOwnerTransfer_FirstMovementFreezesLegacyAllocationAwareBasis(t *testing
 		tr.OwnerBalance.TotalCents != 490000 || tr.OwnerBalance.ReservedCents != 30000 {
 		t.Fatalf("legacy basis was not frozen/replayed: %+v", tr)
 	}
+	if len(tr.OwnerBalanceMovements) != 1 || tr.OwnerBalanceMovements[0].PaymentAttemptID != "payment-legacy" {
+		t.Fatalf("legacy consume did not infer payment attempt identity: %+v", tr.OwnerBalanceMovements)
+	}
+	changed, err = tr.ApplyOwnerBalanceMovement(OwnerBalanceMovement{
+		ID: "restore-legacy", ManagedBillID: "bill-legacy", PaymentAttemptID: "payment-legacy",
+		Type: OwnerBalanceMovementRestoreReserved, AmountCents: 70000,
+		At: time.Date(2026, time.August, 13, 0, 0, 0, 0, time.UTC),
+	})
+	if err != nil || !changed || tr.OwnerBalance.TotalCents != 560000 || tr.OwnerBalance.ReservedCents != 100000 {
+		t.Fatalf("restore of inferred legacy attempt: changed=%v err=%v balance=%+v", changed, err, tr.OwnerBalance)
+	}
+}
+
+func TestOwnerTransfer_PaymentAttemptConsumeRestoreRetryAndCancel(t *testing.T) {
+	tr := New("contract-1", "owner-1", "property-1", "tenant-1", "2026-08", 5000, 8, 0, 0, nil, "")
+	balance, err := NewOwnerBalance(560000, 100000, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := tr.SetAllocatedOwnerBalance(balance, 40000); err != nil {
+		t.Fatal(err)
+	}
+	baseAt := time.Date(2026, time.August, 12, 12, 0, 0, 0, time.UTC)
+	consume1 := OwnerBalanceMovement{
+		ID: "consume-1", ManagedBillID: "bill-condo", PaymentAttemptID: "payment-attempt-1",
+		Type: OwnerBalanceMovementConsumeReserved, AmountCents: 70000, Actor: "payer-1", At: baseAt,
+	}
+	restore1 := OwnerBalanceMovement{
+		ID: "restore-1", ManagedBillID: "bill-condo", PaymentAttemptID: "payment-attempt-1",
+		Type: OwnerBalanceMovementRestoreReserved, AmountCents: 70000, Actor: "reverser-1", At: baseAt.Add(time.Hour),
+	}
+	consume2 := OwnerBalanceMovement{
+		ID: "consume-2", ManagedBillID: "bill-condo", PaymentAttemptID: "payment-attempt-2",
+		Type: OwnerBalanceMovementConsumeReserved, AmountCents: 70000, Actor: "payer-2", At: baseAt.Add(2 * time.Hour),
+	}
+	restore2 := OwnerBalanceMovement{
+		ID: "restore-2", ManagedBillID: "bill-condo", PaymentAttemptID: "payment-attempt-2",
+		Type: OwnerBalanceMovementRestoreReserved, AmountCents: 70000, Actor: "reverser-2", At: baseAt.Add(3 * time.Hour),
+	}
+	release := OwnerBalanceMovement{
+		ID: "release-after-reverse", ManagedBillID: "bill-condo",
+		Type: OwnerBalanceMovementReleaseReserved, AmountCents: 70000, Actor: "operator-1", At: baseAt.Add(4 * time.Hour),
+	}
+
+	for _, movement := range []OwnerBalanceMovement{consume1, restore1, consume2, restore2, release} {
+		changed, err := tr.ApplyOwnerBalanceMovement(movement)
+		if err != nil || !changed {
+			t.Fatalf("apply %s/%s: changed=%v err=%v", movement.Type, movement.PaymentAttemptID, changed, err)
+		}
+		switch movement.Type {
+		case OwnerBalanceMovementConsumeReserved:
+			if got := *tr.OwnerBalance; got.TotalCents != 490000 || got.ReservedCents != 30000 || got.AvailableCents() != 460000 {
+				t.Fatalf("consume balance = %+v", got)
+			}
+		case OwnerBalanceMovementRestoreReserved:
+			if got := *tr.OwnerBalance; got.TotalCents != 560000 || got.ReservedCents != 100000 || got.AvailableCents() != 460000 {
+				t.Fatalf("restore balance = %+v", got)
+			}
+		}
+	}
+	if got := *tr.OwnerBalance; got.TotalCents != 560000 || got.ReservedCents != 30000 || got.AvailableCents() != 530000 {
+		t.Fatalf("cancel after reversal balance = %+v, want total=560000 reserved=30000 available=530000", got)
+	}
+	if len(tr.OwnerBalanceMovements) != 5 {
+		t.Fatalf("movements = %d, want 5", len(tr.OwnerBalanceMovements))
+	}
+
+	for _, retry := range []OwnerBalanceMovement{consume1, restore1, release} {
+		changed, err := tr.ApplyOwnerBalanceMovement(retry)
+		if err != nil || changed || len(tr.OwnerBalanceMovements) != 5 {
+			t.Fatalf("retry %s: changed=%v movements=%d err=%v", retry.ID, changed, len(tr.OwnerBalanceMovements), err)
+		}
+	}
+}
+
+func TestOwnerTransfer_PaymentAttemptMovementSequencesFailClosed(t *testing.T) {
+	newTransfer := func(t *testing.T) *OwnerTransfer {
+		t.Helper()
+		tr := New("contract-1", "owner-1", "property-1", "tenant-1", "2026-08", 5000, 8, 0, 0, nil, "")
+		balance, err := NewOwnerBalance(560000, 100000, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := tr.SetAllocatedOwnerBalance(balance, 40000); err != nil {
+			t.Fatal(err)
+		}
+		return tr
+	}
+	consume := func(id, attempt string, amount int64) OwnerBalanceMovement {
+		return OwnerBalanceMovement{
+			ID: id, ManagedBillID: "bill-condo", PaymentAttemptID: attempt,
+			Type: OwnerBalanceMovementConsumeReserved, AmountCents: amount,
+		}
+	}
+	restore := func(id, attempt string, amount int64) OwnerBalanceMovement {
+		return OwnerBalanceMovement{
+			ID: id, ManagedBillID: "bill-condo", PaymentAttemptID: attempt,
+			Type: OwnerBalanceMovementRestoreReserved, AmountCents: amount,
+		}
+	}
+	release := func(id string, amount int64) OwnerBalanceMovement {
+		return OwnerBalanceMovement{
+			ID: id, ManagedBillID: "bill-condo", Type: OwnerBalanceMovementReleaseReserved, AmountCents: amount,
+		}
+	}
+	applyOK := func(t *testing.T, tr *OwnerTransfer, movement OwnerBalanceMovement) {
+		t.Helper()
+		changed, err := tr.ApplyOwnerBalanceMovement(movement)
+		if err != nil || !changed {
+			t.Fatalf("setup movement %s: changed=%v err=%v", movement.ID, changed, err)
+		}
+	}
+	assertRejectedWithoutMutation := func(t *testing.T, tr *OwnerTransfer, movement OwnerBalanceMovement) {
+		t.Helper()
+		beforeLen := len(tr.OwnerBalanceMovements)
+		before := *tr.OwnerBalance
+		changed, err := tr.ApplyOwnerBalanceMovement(movement)
+		if err == nil || changed {
+			t.Fatalf("movement should fail: %+v changed=%v err=%v", movement, changed, err)
+		}
+		if len(tr.OwnerBalanceMovements) != beforeLen || *tr.OwnerBalance != before {
+			t.Fatalf("rejected movement mutated transfer: before=%+v after=%+v movements=%d/%d", before, *tr.OwnerBalance, beforeLen, len(tr.OwnerBalanceMovements))
+		}
+	}
+
+	t.Run("restore requires attempt id", func(t *testing.T) {
+		assertRejectedWithoutMutation(t, newTransfer(t), restore("restore", "", 70000))
+	})
+	t.Run("release cannot reference attempt", func(t *testing.T) {
+		movement := release("release", 70000)
+		movement.PaymentAttemptID = "attempt-1"
+		assertRejectedWithoutMutation(t, newTransfer(t), movement)
+	})
+	t.Run("restore requires matching consume", func(t *testing.T) {
+		assertRejectedWithoutMutation(t, newTransfer(t), restore("restore", "attempt-1", 70000))
+	})
+	t.Run("only one consumed attempt can be active", func(t *testing.T) {
+		tr := newTransfer(t)
+		applyOK(t, tr, consume("consume-1", "attempt-1", 70000))
+		assertRejectedWithoutMutation(t, tr, consume("consume-2", "attempt-2", 70000))
+	})
+	t.Run("restore must target active attempt", func(t *testing.T) {
+		tr := newTransfer(t)
+		applyOK(t, tr, consume("consume-1", "attempt-1", 70000))
+		assertRejectedWithoutMutation(t, tr, restore("restore-2", "attempt-2", 70000))
+	})
+	t.Run("cannot release active consumption", func(t *testing.T) {
+		tr := newTransfer(t)
+		applyOK(t, tr, consume("consume-1", "attempt-1", 70000))
+		assertRejectedWithoutMutation(t, tr, release("release", 70000))
+	})
+	t.Run("attempt cannot be consumed twice", func(t *testing.T) {
+		tr := newTransfer(t)
+		applyOK(t, tr, consume("consume-1", "attempt-1", 70000))
+		applyOK(t, tr, restore("restore-1", "attempt-1", 70000))
+		assertRejectedWithoutMutation(t, tr, consume("consume-duplicate", "attempt-1", 70000))
+	})
+	t.Run("amount is stable between attempts", func(t *testing.T) {
+		tr := newTransfer(t)
+		applyOK(t, tr, consume("consume-1", "attempt-1", 70000))
+		applyOK(t, tr, restore("restore-1", "attempt-1", 70000))
+		assertRejectedWithoutMutation(t, tr, consume("consume-2", "attempt-2", 60000))
+	})
+	t.Run("release is terminal", func(t *testing.T) {
+		tr := newTransfer(t)
+		applyOK(t, tr, release("release", 70000))
+		assertRejectedWithoutMutation(t, tr, consume("consume-1", "attempt-1", 70000))
+		assertRejectedWithoutMutation(t, tr, release("release-2", 70000))
+	})
+	t.Run("movement id cannot diverge", func(t *testing.T) {
+		tr := newTransfer(t)
+		applyOK(t, tr, consume("same-id", "attempt-1", 70000))
+		assertRejectedWithoutMutation(t, tr, OwnerBalanceMovement{
+			ID: "same-id", ManagedBillID: "another-bill", PaymentAttemptID: "another-attempt",
+			Type: OwnerBalanceMovementConsumeReserved, AmountCents: 30000,
+		})
+	})
 }

@@ -207,7 +207,8 @@ func TestJournalService_Reverse_BalancedAndIdempotent(t *testing.T) {
 		t.Fatalf("create original: %v", err)
 	}
 
-	reversed, err := svc.Reverse(ctx, original.ID, "t1", "correção", "op-1")
+	effectiveAt := time.Date(2026, time.August, 14, 23, 59, 59, 654321000, time.UTC)
+	reversed, err := svc.ReverseAt(ctx, original.ID, "t1", "correção", "op-1", effectiveAt)
 	if err != nil {
 		t.Fatalf("reverse: %v", err)
 	}
@@ -217,6 +218,9 @@ func TestJournalService_Reverse_BalancedAndIdempotent(t *testing.T) {
 	if !reversed.Balanced() {
 		t.Fatal("reversal must be balanced")
 	}
+	if reversed.ReversedBy != "op-1" || !reversed.Date.Equal(effectiveAt) {
+		t.Fatalf("reversal audit identity = by=%q date=%v", reversed.ReversedBy, reversed.Date)
+	}
 
 	// Original deve estar REVERSED.
 	stored, _ := repo.GetByID(ctx, "t1", original.ID)
@@ -225,11 +229,40 @@ func TestJournalService_Reverse_BalancedAndIdempotent(t *testing.T) {
 	}
 
 	// Rechamada idempotente retorna o mesmo reversal.
-	again, err := svc.Reverse(ctx, original.ID, "t1", "correção", "op-1")
+	again, err := svc.ReverseAt(ctx, original.ID, "t1", "correção", "op-1", effectiveAt)
 	if err != nil {
 		t.Fatalf("idempotent reverse: %v", err)
 	}
 	if again.ID != reversed.ID {
 		t.Fatalf("expected same reversal id %s, got %s", reversed.ID, again.ID)
+	}
+	if _, err := svc.ReverseAt(ctx, original.ID, "t1", "correção", "op-1", effectiveAt.Add(time.Second)); !errors.Is(err, journal.ErrSourceEventConflict) {
+		t.Fatalf("divergent effective date retry: got %v, want ErrSourceEventConflict", err)
+	}
+}
+
+func TestJournalService_ReverseRejectsDivergentExistingReversal(t *testing.T) {
+	repo := newFakeJournalRepo()
+	svc := NewJournalService(repo)
+	ctx := context.Background()
+
+	original := commissionEntry("t1")
+	if err := svc.Create(ctx, original); err != nil {
+		t.Fatalf("create original: %v", err)
+	}
+	reversed, err := svc.Reverse(ctx, original.ID, "t1", "correção", "op-1")
+	if err != nil {
+		t.Fatalf("reverse: %v", err)
+	}
+	if _, err := svc.Reverse(ctx, original.ID, "t1", "motivo diferente", "op-1"); !errors.Is(err, journal.ErrSourceEventConflict) {
+		t.Fatalf("divergent reason retry: got %v, want ErrSourceEventConflict", err)
+	}
+	if _, err := svc.Reverse(ctx, original.ID, "t1", "correção", "op-2"); !errors.Is(err, journal.ErrSourceEventConflict) {
+		t.Fatalf("divergent operator retry: got %v, want ErrSourceEventConflict", err)
+	}
+	reversed.Description = "Estorno divergente"
+
+	if _, err := svc.Reverse(ctx, original.ID, "t1", "correção", "op-1"); !errors.Is(err, journal.ErrSourceEventConflict) {
+		t.Fatalf("corrupted canonical retry: got %v, want ErrSourceEventConflict", err)
 	}
 }

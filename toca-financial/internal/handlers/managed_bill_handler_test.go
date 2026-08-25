@@ -22,6 +22,7 @@ type managedBillHandlerStub struct {
 	approveFn   func(context.Context, string, string, string, int64) (*service.ManagedBillMutationResult, error)
 	payFn       func(context.Context, string, string, string, int64, string, string, time.Time) (*service.ManagedBillMutationResult, error)
 	reconcileFn func(context.Context, string, string, string, int64, string, time.Time) (*service.ManagedBillMutationResult, error)
+	reverseFn   func(context.Context, string, string, string, int64, string, string, string, time.Time) (*service.ManagedBillMutationResult, error)
 	cancelFn    func(context.Context, string, string, string, int64, string) (*service.ManagedBillMutationResult, error)
 }
 
@@ -46,6 +47,10 @@ func (s *managedBillHandlerStub) Pay(ctx context.Context, tenantID, id, actor st
 
 func (s *managedBillHandlerStub) Reconcile(ctx context.Context, tenantID, id, actor string, expectedVersion int64, reference string, reconciledAt time.Time) (*service.ManagedBillMutationResult, error) {
 	return s.reconcileFn(ctx, tenantID, id, actor, expectedVersion, reference, reconciledAt)
+}
+
+func (s *managedBillHandlerStub) ReversePayment(ctx context.Context, tenantID, id, actor string, expectedVersion int64, reversalReference, reason, proofURL string, reversedAt time.Time) (*service.ManagedBillMutationResult, error) {
+	return s.reverseFn(ctx, tenantID, id, actor, expectedVersion, reversalReference, reason, proofURL, reversedAt)
 }
 
 func (s *managedBillHandlerStub) Cancel(ctx context.Context, tenantID, id, actor string, expectedVersion int64, reason string) (*service.ManagedBillMutationResult, error) {
@@ -166,12 +171,96 @@ func TestManagedBillHandlerRequiresActorAndMapsCASConflict(t *testing.T) {
 	}
 }
 
+func TestManagedBillHandlerReversePaymentPassesVersionedAuditCommand(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	stub := &managedBillHandlerStub{}
+	stub.reverseFn = func(_ context.Context, tenantID, id, actor string, expectedVersion int64, reversalReference, reason, proofURL string, reversedAt time.Time) (*service.ManagedBillMutationResult, error) {
+		if tenantID != "tenant-a" || id != "bill-1" || actor != "approver-9" || expectedVersion != 4 {
+			t.Fatalf("unexpected identity/version: tenant=%q id=%q actor=%q version=%d", tenantID, id, actor, expectedVersion)
+		}
+		if reversalReference != "ESTORNO-PIX-700" || reason != "Pagamento devolvido pelo banco" || proofURL != "https://proof.example/reversal.pdf" || !reversedAt.IsZero() {
+			t.Fatalf("unexpected reversal command: reference=%q reason=%q proof=%q reversedAt=%v", reversalReference, reason, proofURL, reversedAt)
+		}
+		return &service.ManagedBillMutationResult{
+			Bill:             &managed_bill.ManagedBill{ID: id, TenantID: tenantID, Status: managed_bill.StatusApproved, Version: 5},
+			CoverageComplete: true,
+		}, nil
+	}
+
+	router := gin.New()
+	router.POST("/managed-bills/:id/reverse-payment", NewManagedBillHandler(stub).ReversePayment)
+	body := []byte(`{"expected_version":4,"reversal_reference":"ESTORNO-PIX-700","reason":"Pagamento devolvido pelo banco","proof_url":"https://proof.example/reversal.pdf"}`)
+	req := httptest.NewRequest(http.MethodPost, "/managed-bills/bill-1/reverse-payment", bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	ctx := appcontext.WithTenantID(req.Context(), "tenant-a")
+	ctx = appcontext.WithAccountID(ctx, "approver-9")
+	req = req.WithContext(ctx)
+	recorder := httptest.NewRecorder()
+	router.ServeHTTP(recorder, req)
+
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", recorder.Code, recorder.Body.String())
+	}
+}
+
+func TestManagedBillHandlerReversePaymentValidatesPayloadActorAndConflict(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	stub := &managedBillHandlerStub{}
+	stub.reverseFn = func(context.Context, string, string, string, int64, string, string, string, time.Time) (*service.ManagedBillMutationResult, error) {
+		return nil, managed_bill.ErrConcurrentModification
+	}
+	handler := NewManagedBillHandler(stub)
+	router := gin.New()
+	router.POST("/managed-bills/:id/reverse-payment", handler.ReversePayment)
+
+	invalid := httptest.NewRequest(http.MethodPost, "/managed-bills/bill-1/reverse-payment", bytes.NewBufferString(`{"expected_version":4,"reason":"sem referência"}`))
+	invalid.Header.Set("Content-Type", "application/json")
+	invalidCtx := appcontext.WithTenantID(invalid.Context(), "tenant-a")
+	invalidCtx = appcontext.WithAccountID(invalidCtx, "approver-9")
+	invalid = invalid.WithContext(invalidCtx)
+	invalidRecorder := httptest.NewRecorder()
+	router.ServeHTTP(invalidRecorder, invalid)
+	if invalidRecorder.Code != http.StatusBadRequest {
+		t.Fatalf("invalid payload status = %d, body = %s", invalidRecorder.Code, invalidRecorder.Body.String())
+	}
+
+	withoutActor := httptest.NewRequest(http.MethodPost, "/managed-bills/bill-1/reverse-payment", bytes.NewBufferString(`{"expected_version":4,"reversal_reference":"EST-1","reason":"devolvido"}`))
+	withoutActor.Header.Set("Content-Type", "application/json")
+	withoutActor = withoutActor.WithContext(appcontext.WithTenantID(withoutActor.Context(), "tenant-a"))
+	forbidden := httptest.NewRecorder()
+	router.ServeHTTP(forbidden, withoutActor)
+	if forbidden.Code != http.StatusForbidden {
+		t.Fatalf("missing actor status = %d, body = %s", forbidden.Code, forbidden.Body.String())
+	}
+
+	withActor := httptest.NewRequest(http.MethodPost, "/managed-bills/bill-1/reverse-payment", bytes.NewBufferString(`{"expected_version":4,"reversal_reference":"EST-1","reason":"devolvido"}`))
+	withActor.Header.Set("Content-Type", "application/json")
+	conflictCtx := appcontext.WithTenantID(withActor.Context(), "tenant-a")
+	conflictCtx = appcontext.WithAccountID(conflictCtx, "approver-9")
+	withActor = withActor.WithContext(conflictCtx)
+	conflict := httptest.NewRecorder()
+	router.ServeHTTP(conflict, withActor)
+	if conflict.Code != http.StatusConflict {
+		t.Fatalf("conflict status = %d, body = %s", conflict.Code, conflict.Body.String())
+	}
+}
+
 func TestRespondManagedBillErrorDoesNotTurnUnknownFailuresIntoValidation(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	recorder := httptest.NewRecorder()
 	ctx, _ := gin.CreateTestContext(recorder)
 	respondManagedBillError(ctx, errors.New("storage unavailable"))
 	if recorder.Code != http.StatusInternalServerError {
+		t.Fatalf("status = %d, body = %s", recorder.Code, recorder.Body.String())
+	}
+}
+
+func TestRespondManagedBillErrorMapsReversalActorConflictToConflict(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	recorder := httptest.NewRecorder()
+	ctx, _ := gin.CreateTestContext(recorder)
+	respondManagedBillError(ctx, service.ErrManagedBillReversalActorConflict)
+	if recorder.Code != http.StatusConflict {
 		t.Fatalf("status = %d, body = %s", recorder.Code, recorder.Body.String())
 	}
 }

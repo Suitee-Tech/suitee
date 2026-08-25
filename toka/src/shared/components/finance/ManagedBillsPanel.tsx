@@ -9,6 +9,7 @@ import {
   Loader2,
   ReceiptText,
   RefreshCw,
+  RotateCcw,
   Scale,
 } from "lucide-react";
 
@@ -30,7 +31,7 @@ import {
   DialogTitle,
 } from "../../ui/dialog";
 
-export type ManagedBillAction = "approve" | "pay" | "reconcile" | "cancel";
+export type ManagedBillAction = "approve" | "pay" | "reconcile" | "reverse" | "cancel";
 
 export function getManagedBillActions(status: ManagedBillStatus): ManagedBillAction[] {
   switch (status) {
@@ -39,8 +40,9 @@ export function getManagedBillActions(status: ManagedBillStatus): ManagedBillAct
     case "APPROVED":
       return ["pay", "cancel"];
     case "PAID":
-      return ["reconcile"];
+      return ["reconcile", "reverse"];
     case "RECONCILED":
+      return ["reverse"];
     case "CANCELLED":
       return [];
   }
@@ -90,6 +92,12 @@ const ACTION_PRESENTATION: Record<
     title: "Conciliar conta administrada",
     description: "Informe a referência que confirma a baixa junto ao credor ou extrato.",
     submitLabel: "Confirmar conciliação",
+  },
+  reverse: {
+    label: "Estornar pagamento",
+    title: "Estornar pagamento da conta",
+    description: "Esta ação exige permissão elevada, cria lançamentos compensatórios e devolve a conta para APROVADA, permitindo um novo pagamento.",
+    submitLabel: "Confirmar estorno",
   },
   cancel: {
     label: "Cancelar",
@@ -163,6 +171,8 @@ export function ManagedBillsPanel({ contractId, search = "", propertyLabels = {}
   const [paymentReference, setPaymentReference] = useState("");
   const [proofUrl, setProofUrl] = useState("");
   const [reconciliationReference, setReconciliationReference] = useState("");
+  const [reversalReference, setReversalReference] = useState("");
+  const [reversalReason, setReversalReason] = useState("");
   const [cancelReason, setCancelReason] = useState("");
   const [lastMutation, setLastMutation] = useState<ManagedBillMutationResult | null>(null);
   const requestSequence = useRef(0);
@@ -217,7 +227,7 @@ export function ManagedBillsPanel({ contractId, search = "", propertyLabels = {}
   const permittedActions = useCallback(
     (status: ManagedBillStatus) =>
       getManagedBillActions(status).filter((action) =>
-        action === "approve" ? canApprove : canWrite,
+        action === "approve" || action === "reverse" ? canApprove : canWrite,
       ),
     [canApprove, canWrite],
   );
@@ -228,6 +238,8 @@ export function ManagedBillsPanel({ contractId, search = "", propertyLabels = {}
     setPaymentReference("");
     setProofUrl("");
     setReconciliationReference("");
+    setReversalReference("");
+    setReversalReason("");
     setCancelReason("");
   };
 
@@ -245,9 +257,12 @@ export function ManagedBillsPanel({ contractId, search = "", propertyLabels = {}
     const cleanPaymentReference = paymentReference.trim();
     const cleanProofUrl = proofUrl.trim();
     const cleanReconciliationReference = reconciliationReference.trim();
+    const cleanReversalReference = reversalReference.trim();
+    const cleanReversalReason = reversalReason.trim();
     const cleanCancelReason = cancelReason.trim();
 
-    if ((action === "approve" && !canApprove) || (action !== "approve" && !canWrite)) {
+    const requiresHighTrust = action === "approve" || action === "reverse";
+    if ((requiresHighTrust && !canApprove) || (!requiresHighTrust && !canWrite)) {
       setActionError("Você não tem permissão para executar esta ação.");
       return;
     }
@@ -258,6 +273,14 @@ export function ManagedBillsPanel({ contractId, search = "", propertyLabels = {}
     }
     if (action === "reconcile" && !cleanReconciliationReference) {
       setActionError("Informe a referência da conciliação.");
+      return;
+    }
+    if (action === "reverse" && !cleanReversalReference) {
+      setActionError("Informe a referência do estorno.");
+      return;
+    }
+    if (action === "reverse" && !cleanReversalReason) {
+      setActionError("Informe o motivo do estorno.");
       return;
     }
     if (action === "cancel" && !cleanCancelReason) {
@@ -281,6 +304,13 @@ export function ManagedBillsPanel({ contractId, search = "", propertyLabels = {}
         result = await managedBillService.reconcile(bill.id, {
           expected_version: expectedVersion,
           reconciliation_reference: cleanReconciliationReference,
+        });
+      } else if (action === "reverse") {
+        result = await managedBillService.reversePayment(bill.id, {
+          expected_version: expectedVersion,
+          reversal_reference: cleanReversalReference,
+          reason: cleanReversalReason,
+          proof_url: cleanProofUrl || undefined,
         });
       } else {
         result = await managedBillService.cancel(bill.id, {
@@ -388,11 +418,11 @@ export function ManagedBillsPanel({ contractId, search = "", propertyLabels = {}
                         {actions.map((action) => (
                           <Button
                             key={action}
-                            variant={action === "cancel" ? "ghost" : "outline"}
+                            variant={action === "cancel" || action === "reverse" ? "ghost" : "outline"}
                             size="sm"
                             disabled={isPending}
                             onClick={() => beginAction(action, bill)}
-                            className={action === "cancel" ? "text-status-critical hover:bg-status-critical-soft hover:text-status-critical" : undefined}
+                            className={action === "cancel" || action === "reverse" ? "text-status-critical hover:bg-status-critical-soft hover:text-status-critical" : undefined}
                           >
                             {isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : actionIcon(action)}
                             {ACTION_PRESENTATION[action].label}
@@ -452,10 +482,14 @@ export function ManagedBillsPanel({ contractId, search = "", propertyLabels = {}
         paymentReference={paymentReference}
         proofUrl={proofUrl}
         reconciliationReference={reconciliationReference}
+        reversalReference={reversalReference}
+        reversalReason={reversalReason}
         cancelReason={cancelReason}
         onPaymentReferenceChange={setPaymentReference}
         onProofUrlChange={setProofUrl}
         onReconciliationReferenceChange={setReconciliationReference}
+        onReversalReferenceChange={setReversalReference}
+        onReversalReasonChange={setReversalReason}
         onCancelReasonChange={setCancelReason}
         onClose={closeAction}
         onSubmit={submitAction}
@@ -469,18 +503,20 @@ const HISTORY_ACTION_LABELS: Record<string, string> = {
   approved: "Aprovação registrada",
   paid: "Pagamento registrado",
   reconciled: "Conciliação registrada",
+  payment_reversed: "Pagamento estornado",
   cancelled: "Cancelamento registrado",
 };
 
 function ManagedBillAuditDetails({ bill }: { bill: ManagedBill }) {
   const history = bill.history ?? [];
   const evidence = bill.evidence ?? [];
-  if (history.length === 0 && evidence.length === 0) return null;
+  const paymentAttempts = bill.payment_attempts ?? [];
+  if (history.length === 0 && evidence.length === 0 && paymentAttempts.length === 0) return null;
 
   return (
     <details className="mt-3 max-w-sm rounded-lg border border-border bg-muted/20 p-2 text-xs">
       <summary className="cursor-pointer font-bold text-primary-700">
-        Trilha ({history.length}) · evidências ({evidence.length})
+        Trilha ({history.length}) · tentativas ({paymentAttempts.length}) · evidências ({evidence.length})
       </summary>
       <div className="mt-3 space-y-3">
         {history.length > 0 && (
@@ -515,6 +551,28 @@ function ManagedBillAuditDetails({ bill }: { bill: ManagedBill }) {
             </ul>
           </div>
         )}
+
+        {paymentAttempts.length > 0 && (
+          <div>
+            <p className="font-bold text-foreground">Tentativas anteriores de pagamento</p>
+            <ol className="mt-1 space-y-2" aria-label="Tentativas anteriores de pagamento">
+              {paymentAttempts.map((attempt, index) => (
+                <li key={attempt.id || `${attempt.payment_reference}-${index}`} className="rounded-md border border-border bg-card p-2 text-muted-foreground">
+                  <p className="font-medium text-foreground">
+                    {attempt.payment_reference || `Tentativa ${index + 1}`} · estornada
+                  </p>
+                  <p>{attempt.paid_by || "Ator não informado"} · paga em {formatDateTime(attempt.paid_at)}</p>
+                  {attempt.reconciliation_reference && (
+                    <p className="break-all">Conciliação: {attempt.reconciliation_reference}</p>
+                  )}
+                  <p className="break-all">Estorno: {attempt.reversal_reference || "—"}</p>
+                  <p>{attempt.reversed_by || "Ator não informado"} · {formatDateTime(attempt.reversed_at)}</p>
+                  {attempt.reversal_reason && <p className="break-words">Motivo: {attempt.reversal_reason}</p>}
+                </li>
+              ))}
+            </ol>
+          </div>
+        )}
       </div>
     </details>
   );
@@ -524,6 +582,7 @@ function actionIcon(action: ManagedBillAction) {
   if (action === "approve") return <CheckCircle2 className="h-3.5 w-3.5" />;
   if (action === "pay") return <CircleDollarSign className="h-3.5 w-3.5" />;
   if (action === "reconcile") return <FileCheck2 className="h-3.5 w-3.5" />;
+  if (action === "reverse") return <RotateCcw className="h-3.5 w-3.5" />;
   return <Ban className="h-3.5 w-3.5" />;
 }
 
@@ -534,10 +593,14 @@ function ActionDialog({
   paymentReference,
   proofUrl,
   reconciliationReference,
+  reversalReference,
+  reversalReason,
   cancelReason,
   onPaymentReferenceChange,
   onProofUrlChange,
   onReconciliationReferenceChange,
+  onReversalReferenceChange,
+  onReversalReasonChange,
   onCancelReasonChange,
   onClose,
   onSubmit,
@@ -548,10 +611,14 @@ function ActionDialog({
   paymentReference: string;
   proofUrl: string;
   reconciliationReference: string;
+  reversalReference: string;
+  reversalReason: string;
   cancelReason: string;
   onPaymentReferenceChange: (value: string) => void;
   onProofUrlChange: (value: string) => void;
   onReconciliationReferenceChange: (value: string) => void;
+  onReversalReferenceChange: (value: string) => void;
+  onReversalReasonChange: (value: string) => void;
   onCancelReasonChange: (value: string) => void;
   onClose: () => void;
   onSubmit: () => Promise<void>;
@@ -618,6 +685,41 @@ function ActionDialog({
             </Field>
           )}
 
+          {openAction.action === "reverse" && (
+            <>
+              <Field label="Referência do estorno *" htmlFor="managed-bill-reversal-reference">
+                <input
+                  id="managed-bill-reversal-reference"
+                  value={reversalReference}
+                  onChange={(event) => onReversalReferenceChange(event.target.value)}
+                  placeholder="Ex.: devolução bancária, protocolo ou ajuste"
+                  className="h-10 w-full rounded-xl border border-border bg-card px-3 text-sm outline-none focus:border-primary-600 focus:ring-2 focus:ring-primary-600/20"
+                  autoFocus
+                />
+              </Field>
+              <Field label="Motivo do estorno *" htmlFor="managed-bill-reversal-reason">
+                <textarea
+                  id="managed-bill-reversal-reason"
+                  value={reversalReason}
+                  onChange={(event) => onReversalReasonChange(event.target.value)}
+                  rows={3}
+                  placeholder="Explique por que o pagamento precisa ser revertido"
+                  className="w-full rounded-xl border border-border bg-card px-3 py-2 text-sm outline-none focus:border-primary-600 focus:ring-2 focus:ring-primary-600/20"
+                />
+              </Field>
+              <Field label="URL do comprovante do estorno (opcional)" htmlFor="managed-bill-reversal-proof-url">
+                <input
+                  id="managed-bill-reversal-proof-url"
+                  type="url"
+                  value={proofUrl}
+                  onChange={(event) => onProofUrlChange(event.target.value)}
+                  placeholder="https://…"
+                  className="h-10 w-full rounded-xl border border-border bg-card px-3 text-sm outline-none focus:border-primary-600 focus:ring-2 focus:ring-primary-600/20"
+                />
+              </Field>
+            </>
+          )}
+
           {openAction.action === "cancel" && (
             <Field label="Motivo do cancelamento *" htmlFor="managed-bill-cancel-reason">
               <textarea
@@ -642,7 +744,7 @@ function ActionDialog({
             <Button type="button" variant="outline" onClick={onClose} disabled={pending}>Voltar</Button>
             <Button
               type="submit"
-              variant={openAction.action === "cancel" ? "destructive" : "default"}
+              variant={openAction.action === "cancel" || openAction.action === "reverse" ? "destructive" : "default"}
               loading={pending}
               loadingText="Processando…"
             >

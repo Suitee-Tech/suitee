@@ -2,7 +2,7 @@
 
 Última atualização: 2026-08-22
 
-> **Status:** trilha `FIN-COM-01` a `FIN-COM-15` e `FIN-E2E-16` a `FIN-E2E-39`
+> **Status:** trilha `FIN-COM-01` a `FIN-COM-15` e `FIN-E2E-16` a `FIN-E2E-40`
 > implementadas e testadas nos níveis declarados abaixo. O gate full-stack de
 > 2026-08-15 cobre a linha de base até `FIN-E2E-36` e foi executado contra
 > Supabase local, RabbitMQ e todos os serviços: a jornada
@@ -30,6 +30,16 @@
 > cobertura allocation-aware falham fechado. O teste PostgreSQL real comprovou
 > o caso-guia, rollback e limpeza exata das fixtures; a jornada full-stack dos
 > recortes novos continua pendente.
+>
+> Ainda em 2026-08-22, `FIN-E2E-40` fechou o estorno pós-pagamento de
+> `ManagedBill`: a tentativa anterior vira snapshot append-only, o journal
+> exato é revertido e total+reservado do proprietário são recompostos na mesma
+> transação. A conta volta a `APPROVED` para aceitar nova referência, com CAS,
+> retry estrito, segregação pagador/estornador e ação de alta confiança na UI.
+> O código, as migrations e as suítes locais estão verdes nos níveis sem banco;
+> a aplicação local das migrations incrementais `20260822124000`,
+> `20260822125000` e `20260822126000` e a repetição da prova PostgreSQL após o
+> hardening do journal permanecem como gate explícito.
 >
 > FIN-E2E-16 a FIN-E2E-24 possuem testes de regressão e provas em PostgreSQL
 > real. Isso remove o bloqueio P0 de pagamentos, caixa, tenant, lote manual,
@@ -60,6 +70,8 @@ Diagnóstico que fundamenta esta revisão:
 - [ ] Relatório ou reconciliação com consulta incompleta falha fechado, nunca "verde".
 - [ ] Pagar/cancelar uma conta administrada consome/libera exatamente a reserva
       correspondente e retry da cobrança não restaura o valor movimentado.
+- [ ] Estornar um pagamento de conta administrada inverte exatamente seu
+      journal, recompõe total+reservado uma vez e preserva a tentativa anterior.
 
 ## Fluxo canônico desejado
 
@@ -141,6 +153,7 @@ full-stack de `FIN-E2E-37/38/39` continua separado.
 | FIN-E2E-37 | P0 | Aplicar titularidade econômica ao recebimento de locação | Implementado e testado | IDs/regras estáveis; payments parciais conservam centavos; journal e DRE usam allocations; owner balance reserva liquidação direta; caso 5000+700+300/8% libera 4600 |
 | FIN-E2E-38 | P1 | Materializar e liquidar contas administradas do proprietário | Implementado e validado local/PG | `ManagedBill` tenant-safe/CAS/RLS; `RESERVED→APPROVED→PAID→RECONCILED`; four-eyes; pagamento consome total+reservado, cancelamento libera reservado; journal e retry preservam o caso-guia; teste PostgreSQL cobre tenant, unicidade, CAS, imutabilidade e rollback |
 | FIN-E2E-39 | P0 | Contabilizar a liquidação do repasse ao proprietário | Implementado e validado em PG | `OwnerTransfer.Process` faz CAS + `Dr owner_payable / Cr cash` + outbox na mesma tx; exige valor positivo e disponível com cobertura allocation-aware, trace por transfer, source determinístico, retry/concorrência sem duplicação e legado incompleto falha sem backfill |
+| FIN-E2E-40 | P0 | Estornar pagamento de conta administrada sem apagar a tentativa | Implementado; prova PG final pendente | `PAID/RECONCILED→APPROVED`; snapshot append-only; journal espelhado + `restore_reserved` atômicos; nova tentativa usa outra referência; exatamente um espelho por `(tenant, reversal_of)` no commit; CAS, tenant, retry, UoW e segregação pagador/estornador falham fechado; falta aplicar `20260822124000`/`20260822125000`/`20260822126000` localmente e repetir os testes PostgreSQL |
 
 ### Marcos e gates
 
@@ -151,9 +164,10 @@ full-stack de `FIN-E2E-37/38/39` continua separado.
 5. **Gate histórico até FIN-E2E-36:** FIN-COM-15 + FIN-E2E-36, com cenário
    full-stack em Postgres/Rabbit reais, executado em 15/08/2026.
 6. **Contas administradas e repasse:** FIN-E2E-37 e 38, implementados em
-   20/08/2026, e FIN-E2E-39, implementado em 22/08/2026, da alocação econômica
-   ao consumo da reserva e à baixa contábil do valor disponível.
-7. **Gate pendente dos novos recortes:** executar FIN-E2E-37/38/39 juntos em uma
+   20/08/2026, e FIN-E2E-39/40, implementados em 22/08/2026, da alocação
+   econômica ao consumo/reversão da reserva e à baixa contábil do valor
+   disponível.
+7. **Gate pendente dos novos recortes:** executar FIN-E2E-37/38/39/40 juntos em uma
    jornada HTTP/RabbitMQ com fixtures isoladas e remoção exata dos IDs criados.
 
 ## Histórico concluído antes da reabertura
@@ -203,6 +217,37 @@ full-stack de `FIN-E2E-37/38/39` continua separado.
   o build Vite de produção passaram; a integração PostgreSQL permanece
   condicionada a `TOCA_TEST_DATABASE_URI` nesta validação final, e não houve
   jornada E2E pela interface.
+- 2026-08-22: FIN-E2E-40 — estorno pós-pagamento de conta administrada.
+  `PAID` ou `RECONCILED` volta a `APPROVED` sem apagar a tentativa: o agregado
+  arquiva referências, atores, datas e conciliação, o journal original vira
+  `REVERSED`, uma entrada espelhada `POSTED` é criada e o movimento
+  `restore_reserved` recompõe total+reservado na mesma transação. Retry exato
+  não duplica efeitos; referência divergente, ator igual ao pagador, tenant
+  incorreto, journal incoerente e sequência econômica inválida falham fechado.
+  A primeira prova PostgreSQL real do ciclo passou antes do hardening final do
+  journal, incluindo rollback forçado, nova tentativa e limpeza residual zero
+  dos UUIDs exatos. Depois da aplicação local de `20260822123000`, uma execução
+  ampla expôs divergência de timestamp no repositório e a particularidade de o
+  papel `postgres` local possuir `BYPASSRLS` sem ser superusuário. O timestamp
+  foi corrigido e `20260822124000` limita a limpeza de fixtures a
+  superusuário/`BYPASSRLS` com GUC local à transação, mas a autorização para
+  aplicar essa migration foi recusada nesta rodada. A revisão independente
+  também identificou que IDs de comando diferentes poderiam criar dois
+  espelhos para o mesmo original; `20260822125000` fecha o caso com índice
+  único por `(tenant_id, reversal_of)`. Foi adicionado um teste PostgreSQL
+  concorrente que exige exatamente um sucesso e uma rejeição; sua execução faz
+  parte do gate pendente. A revisão seguinte fechou os demais limites em
+  `20260822126000`: constraint diferida de exatamente um espelho no commit,
+  validação de pernas/`int64`, timestamp row/JSON único, witness que não aceita
+  cadeia de reversão como pagamento original e bloqueio de `TRUNCATE`. A
+  limpeza de fixture agora exige papel privilegiado, txid corrente e whitelist
+  de UUIDs exatos. O serviço também falha fechado sem UoW e retry compara
+  autoria e timestamp. A aplicação das três migrations incrementais e a
+  repetição PostgreSQL pós-hardening ainda não são declaradas verdes.
+  `go test ./...`, `go vet ./...`, o checker RLS (78 migrations), 8 testes
+  Vitest do painel e o build Vite de produção passaram. Isso ainda não é uma
+  jornada HTTP/RabbitMQ dos recortes novos nem refund/conciliação bancária
+  automática.
 - 2026-08-22: FIN-E2E-39 — baixa contábil do repasse ao proprietário.
   `OwnerTransfer.Process` valida que o líquido allocation-aware é exatamente o
   disponível em centavos, persiste `PROCESSED` e cria o lançamento canônico
