@@ -129,3 +129,84 @@ func TestMarkOverduePreservesPartiallyPaidStatus(t *testing.T) {
 		t.Fatalf("partially-paid charge should still report lateness by due date, got %d days", got)
 	}
 }
+
+func TestNewAllocationValidatesInputs(t *testing.T) {
+	if _, err := NewAllocation("", "item-1", "owner-1", AllocationTypeOwnerPayable, 100, "rule-1"); err == nil {
+		t.Fatal("expected error for empty payment_id")
+	}
+	if _, err := NewAllocation("pay-1", "", "owner-1", AllocationTypeOwnerPayable, 100, "rule-1"); err == nil {
+		t.Fatal("expected error for empty charge_item_id")
+	}
+	if _, err := NewAllocation("pay-1", "item-1", "", AllocationTypeOwnerPayable, 100, "rule-1"); err == nil {
+		t.Fatal("expected error for empty beneficiary_party_id")
+	}
+	if _, err := NewAllocation("pay-1", "item-1", "owner-1", AllocationType("bogus"), 100, "rule-1"); err == nil {
+		t.Fatal("expected error for unknown allocation_type")
+	}
+	if _, err := NewAllocation("pay-1", "item-1", "owner-1", AllocationTypeOwnerPayable, 0, "rule-1"); err == nil {
+		t.Fatal("expected error for non-positive amount")
+	}
+	if _, err := NewAllocation("pay-1", "item-1", "owner-1", AllocationTypeOwnerPayable, 100, ""); err == nil {
+		t.Fatal("expected error for empty rule_version_id")
+	}
+
+	a, err := NewAllocation("pay-1", "item-1", "owner-1", AllocationTypeOwnerPayable, 100, "rule-1")
+	if err != nil {
+		t.Fatalf("NewAllocation() error = %v", err)
+	}
+	if a.ID == "" || a.PaymentID != "pay-1" || a.ChargeItemID != "item-1" ||
+		a.BeneficiaryPartyID != "owner-1" || a.AllocationType != AllocationTypeOwnerPayable ||
+		a.AmountCents != 100 || a.RuleVersionID != "rule-1" {
+		t.Fatalf("unexpected allocation: %#v", a)
+	}
+}
+
+func TestLineItemIdentitiesAreStableAcrossRecurringChargeRebuilds(t *testing.T) {
+	items := []LineItem{{
+		Description:     "Aluguel",
+		AmountCents:     10000,
+		SourceType:      "rental_base",
+		SourceID:        "cfg-1",
+		EconomicOwnerID: "owner-1",
+		SettlementMode:  SettlementModeCollection,
+	}}
+	first, err := NewWithLineItems("contract-1", "payer-1", "owner-1", "property-1", "tenant-1", TypeRent, "Rent", "2026-08", 100, time.Now(), items)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := NewWithLineItems("contract-1", "payer-1", "owner-1", "property-1", "tenant-1", TypeRent, "Rent", "2026-08", 100, time.Now(), items)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first.ID == second.ID {
+		t.Fatal("test setup expected distinct aggregate IDs")
+	}
+	if first.LineItems[0].ID == "" || first.LineItems[0].ID != second.LineItems[0].ID {
+		t.Fatalf("line item IDs are not stable: %q != %q", first.LineItems[0].ID, second.LineItems[0].ID)
+	}
+	if first.LineItems[0].RuleVersionID == "" || first.LineItems[0].RuleVersionID != second.LineItems[0].RuleVersionID {
+		t.Fatalf("fallback rule versions are not stable: %q != %q", first.LineItems[0].RuleVersionID, second.LineItems[0].RuleVersionID)
+	}
+}
+
+func TestValidateAllocationsReconcilesWithPayment(t *testing.T) {
+	allocations := []Allocation{
+		{ID: "a-1", PaymentID: "pay-1", ChargeItemID: "item-1", AmountCents: 60, AllocationType: AllocationTypeOwnerPayable, BeneficiaryPartyID: "owner-1", RuleVersionID: "rule-1"},
+		{ID: "a-2", PaymentID: "pay-1", ChargeItemID: "item-1", AmountCents: 40, AllocationType: AllocationTypeRevenue, BeneficiaryPartyID: "imob-1", RuleVersionID: "rule-1"},
+	}
+	if err := ValidateAllocations(nil, 100); err != nil {
+		t.Fatalf("empty allocations should be valid: %v", err)
+	}
+	if err := ValidateAllocations(allocations, 100); err != nil {
+		t.Fatalf("balanced allocations should be valid: %v", err)
+	}
+	if err := ValidateAllocations(allocations, 101); err == nil {
+		t.Fatal("expected error when allocations do not reconcile with payment")
+	}
+
+	bad := append([]Allocation(nil), allocations...)
+	bad[0].AllocationType = AllocationType("bogus")
+	if err := ValidateAllocations(bad, 100); err == nil {
+		t.Fatal("expected error for unknown allocation_type in slice")
+	}
+}

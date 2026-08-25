@@ -74,4 +74,59 @@ describe("transactionService.createBatch", () => {
       { headers: { "Idempotency-Key": "manual-posting:operation-2" } },
     );
   });
+
+  it("envia o restante da imobiliária separado das comissões de corretores", async () => {
+    apiPost.mockResolvedValueOnce({ data: { data: [] } });
+    const commissions = [{
+      deal_id: "deal-1",
+      contract_id: "contract-1",
+      broker_id: "broker-1",
+      role: "captador",
+      percentage: 80,
+      amount: 80,
+    }];
+    const retention = { percentage: 20, amount: 20 };
+
+    await transactionService.createBatch(
+      items,
+      "manual-posting:operation-retained",
+      commissions,
+      retention,
+    );
+
+    expect(apiPost).toHaveBeenCalledWith(
+      "/transactions/batch",
+      {
+        items,
+        commissions,
+        commission_retention: retention,
+      },
+      { headers: { "Idempotency-Key": "manual-posting:operation-retained" } },
+    );
+  });
+
+  it("preserva retenção percentual mesmo quando o arredondamento resulta em zero centavo", async () => {
+    apiPost.mockResolvedValueOnce({ data: { data: [] } });
+    const retention = { percentage: 20, amount: 0 };
+
+    await transactionService.createBatch(
+      [items[0]],
+      "manual-posting:operation-minimum-retained",
+      [{
+        deal_id: "deal-1",
+        contract_id: "contract-1",
+        broker_id: "broker-1",
+        role: "captador",
+        percentage: 80,
+        amount: 0.01,
+      }],
+      retention,
+    );
+
+    expect(apiPost).toHaveBeenCalledWith(
+      "/transactions/batch",
+      expect.objectContaining({ commission_retention: retention }),
+      { headers: { "Idempotency-Key": "manual-posting:operation-minimum-retained" } },
+    );
+  });
 });

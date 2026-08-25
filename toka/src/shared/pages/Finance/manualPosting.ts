@@ -1,6 +1,7 @@
 import type {
   CreateTransactionBatchItem,
   ManualCommissionBatchItem,
+  ManualCommissionRetention,
 } from "../../services/transaction.service";
 
 const ATTEMPT_STORAGE_VERSION = 1 as const;
@@ -12,6 +13,7 @@ export type ManualPostingAttempt = {
   createdAt: number;
   items: CreateTransactionBatchItem[];
   commissions: ManualCommissionBatchItem[];
+  commissionRetention?: ManualCommissionRetention;
 };
 
 type ManualPostingAttemptEnvelope = {
@@ -35,10 +37,12 @@ export function localPostingDate(now = new Date()): string {
 export function manualPostingIntentFingerprint(
   items: CreateTransactionBatchItem[],
   commissions: ManualCommissionBatchItem[],
+  commissionRetention?: ManualCommissionRetention,
 ): string {
   return JSON.stringify({
     items: items.map(({ date: _date, ...economicFields }) => economicFields),
     commissions,
+    ...(commissionRetention ? { commissionRetention } : {}),
   });
 }
 
@@ -67,6 +71,140 @@ export function allocateCentsByPercentage(totalCents: number, percentages: numbe
   return allocated;
 }
 
+const COMMISSION_PERCENTAGE_TOLERANCE = 0.01;
+
+const roundCommissionPercentage = (value: number): number =>
+  Math.round(value * 10_000) / 10_000;
+
+const PAYABLE_BROKER_COMMISSION_ROLES = new Set([
+  "captador",
+  "co_captador",
+  "visitador",
+  "atendente",
+  "fechamento",
+]);
+
+const normalizeCommissionRole = (role: unknown): string => {
+  if (typeof role !== "string") return "";
+  return role
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .trim()
+    .toLowerCase();
+};
+
+export type ManualCommissionDistribution = {
+  brokerPercentage: number;
+  agencyPercentage: number;
+  totalPercentage: number;
+  invalid: boolean;
+  overallocated: boolean;
+};
+
+/**
+ * The agency is the economic residual of a commission distribution, not a
+ * broker counterparty. Old previews may still contain an explicit agency row;
+ * callers use this helper to remove that row from broker selection/posting.
+ */
+export function isAgencyCommissionRole(role: unknown): boolean {
+  return normalizeCommissionRole(role) === "imobiliaria";
+}
+
+export function isPayableBrokerCommissionRole(role: unknown): boolean {
+  return PAYABLE_BROKER_COMMISSION_ROLES.has(normalizeCommissionRole(role));
+}
+
+export function payableBrokerCommissionEntries<
+  T extends { role?: unknown; retained?: boolean },
+>(entries: T[]): T[] {
+  return entries.filter(
+    (entry) => !entry.retained && isPayableBrokerCommissionRole(entry.role),
+  );
+}
+
+export function calculateManualCommissionDistribution(
+  brokerPercentages: number[],
+): ManualCommissionDistribution {
+  const invalid = brokerPercentages.some(
+    (percentage) =>
+      !Number.isFinite(percentage) || percentage < 0 || percentage > 100,
+  );
+  const calculatedBrokerPercentage = roundCommissionPercentage(
+    brokerPercentages.reduce(
+      (sum, percentage) => sum + (Number.isFinite(percentage) ? percentage : 0),
+      0,
+    ),
+  );
+  const overallocated =
+    !invalid && calculatedBrokerPercentage - 100 > COMMISSION_PERCENTAGE_TOLERANCE;
+  // Decimal input and API arithmetic may land immediately above 100. Clamp
+  // only that tiny excess; any value below 100 is a real agency remainder and
+  // must stay explicit even when it is within the validation tolerance.
+  const brokerPercentage =
+    !invalid &&
+    !overallocated &&
+    calculatedBrokerPercentage > 100 &&
+    calculatedBrokerPercentage - 100 <= COMMISSION_PERCENTAGE_TOLERANCE
+      ? 100
+      : calculatedBrokerPercentage;
+  const agencyPercentage =
+    invalid || overallocated
+      ? 0
+      : roundCommissionPercentage(Math.max(0, 100 - brokerPercentage));
+
+  return {
+    brokerPercentage,
+    agencyPercentage,
+    totalPercentage:
+      invalid || overallocated
+        ? brokerPercentage
+        : roundCommissionPercentage(brokerPercentage + agencyPercentage),
+    invalid,
+    overallocated,
+  };
+}
+
+/**
+ * Allocates against an implicit 100% agency remainder, then returns only the
+ * broker portions as payable commissions. This avoids normalizing an 80%
+ * broker split into 100% and accidentally paying away the agency's 20%.
+ */
+export function allocateManualCommissionCents(
+  totalCents: number,
+  brokerPercentages: number[],
+): { brokerPoolCents: number; brokerCents: number[]; agencyCents: number } {
+  if (!Number.isSafeInteger(totalCents) || totalCents < 0) {
+    throw new Error("total cents must be a non-negative safe integer");
+  }
+  const distribution = calculateManualCommissionDistribution(brokerPercentages);
+  if (distribution.invalid) {
+    throw new Error("broker percentages must be finite values between 0 and 100");
+  }
+  if (distribution.overallocated) {
+    throw new Error("broker percentages cannot exceed 100");
+  }
+  if (brokerPercentages.some((percentage) => percentage <= 0)) {
+    throw new Error("broker percentages must be positive");
+  }
+  if (brokerPercentages.length === 0) {
+    return { brokerPoolCents: 0, brokerCents: [], agencyCents: totalCents };
+  }
+
+  const brokerPoolCents = Math.min(
+    totalCents,
+    Math.round(totalCents * (distribution.brokerPercentage / 100)),
+  );
+  const brokerCents = allocateCentsByPercentage(
+    brokerPoolCents,
+    brokerPercentages,
+  );
+  return {
+    brokerPoolCents,
+    brokerCents,
+    agencyCents: totalCents - brokerPoolCents,
+  };
+}
+
 function isBatchItem(value: unknown): value is CreateTransactionBatchItem {
   if (!value || typeof value !== "object") return false;
   const item = value as Partial<CreateTransactionBatchItem>;
@@ -85,6 +223,18 @@ function isCommission(value: unknown): value is ManualCommissionBatchItem {
     typeof item.amount === "number" && Number.isFinite(item.amount);
 }
 
+function isCommissionRetention(value: unknown): value is ManualCommissionRetention {
+  if (!value || typeof value !== "object") return false;
+  const retention = value as Partial<ManualCommissionRetention>;
+  return typeof retention.percentage === "number" &&
+    Number.isFinite(retention.percentage) &&
+    retention.percentage > 0 &&
+    retention.percentage <= 100 &&
+    typeof retention.amount === "number" &&
+    Number.isFinite(retention.amount) &&
+    retention.amount >= 0;
+}
+
 function isAttempt(value: unknown): value is ManualPostingAttempt {
   if (!value || typeof value !== "object") return false;
   const attempt = value as Partial<ManualPostingAttempt>;
@@ -92,10 +242,15 @@ function isAttempt(value: unknown): value is ManualPostingAttempt {
       typeof attempt.operationID !== "string" ||
       typeof attempt.createdAt !== "number" ||
       !Array.isArray(attempt.items) || !attempt.items.every(isBatchItem) ||
-      !Array.isArray(attempt.commissions) || !attempt.commissions.every(isCommission)) {
+      !Array.isArray(attempt.commissions) || !attempt.commissions.every(isCommission) ||
+      (attempt.commissionRetention !== undefined && !isCommissionRetention(attempt.commissionRetention))) {
     return false;
   }
-  return manualPostingIntentFingerprint(attempt.items, attempt.commissions) === attempt.intentFingerprint;
+  return manualPostingIntentFingerprint(
+    attempt.items,
+    attempt.commissions,
+    attempt.commissionRetention,
+  ) === attempt.intentFingerprint;
 }
 
 function readEnvelope(tenantID: string, storage: Storage): ManualPostingAttemptEnvelope {

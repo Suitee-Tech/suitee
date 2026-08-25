@@ -2,6 +2,7 @@ package journal
 
 import (
 	"encoding/json"
+	"errors"
 	"testing"
 	"time"
 )
@@ -90,12 +91,16 @@ func TestReverse_ProducesBalancedMirror(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
-	reversed, err := original.Reverse("correção", "operator-1")
+	effectiveAt := time.Date(2026, 8, 11, 23, 59, 59, 123456000, time.UTC)
+	reversed, err := original.ReverseAt("correção", "operator-1", effectiveAt)
 	if err != nil {
 		t.Fatalf("unexpected error reversing: %v", err)
 	}
 	if reversed.ReversalOf != original.ID {
 		t.Errorf("expected ReversalOf %s, got %s", original.ID, reversed.ReversalOf)
+	}
+	if reversed.ReversedBy != "operator-1" || !reversed.Date.Equal(effectiveAt) {
+		t.Errorf("expected canonical operator/date, got by=%q date=%v", reversed.ReversedBy, reversed.Date)
 	}
 	if !reversed.Balanced() {
 		t.Error("reversal must be balanced")
@@ -106,6 +111,51 @@ func TestReverse_ProducesBalancedMirror(t *testing.T) {
 	}
 	if reversed.Legs[1].Account != AccountCommissionPayable || reversed.Legs[1].Direction != Debit {
 		t.Errorf("expected mirrored credit leg, got %+v", reversed.Legs[1])
+	}
+}
+
+func TestReverse_RequiresAuditIdentity(t *testing.T) {
+	original, err := New("tenant-1", "contract-1", "comissão", time.Now(), []Leg{
+		{Account: AccountCommissionExpense, Direction: Debit, AmountCents: 100},
+		{Account: AccountCommissionPayable, Direction: Credit, AmountCents: 100},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ reason, operator string }{{"", "operator"}, {"reason", ""}} {
+		if _, err := original.Reverse(tc.reason, tc.operator); !errors.Is(err, ErrInvalidEntry) {
+			t.Fatalf("Reverse(%q, %q) = %v, want ErrInvalidEntry", tc.reason, tc.operator, err)
+		}
+	}
+}
+
+func TestReverse_PreservesManagedBillAndAllocationTrace(t *testing.T) {
+	now := time.Date(2026, 8, 12, 0, 0, 0, 0, time.UTC)
+	original, err := New("tenant-1", "contract-1", "conta administrada", now, []Leg{
+		{
+			Account: AccountOwnerPayable, Direction: Debit, AmountCents: 70000,
+			AllocationID: "allocation-1", ChargeItemID: "charge-item-1", ManagedBillID: "managed-bill-1", TransferID: "transfer-1",
+			BeneficiaryPartyID: "owner-1", RuleVersionID: "rule-v1",
+		},
+		{
+			Account: AccountCash, Direction: Credit, AmountCents: 70000,
+			AllocationID: "allocation-1", ChargeItemID: "charge-item-1", ManagedBillID: "managed-bill-1", TransferID: "transfer-1",
+			BeneficiaryPartyID: "owner-1", RuleVersionID: "rule-v1",
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	reversed, err := original.Reverse("bank rejection", "operator-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, leg := range reversed.Legs {
+		if leg.ManagedBillID != "managed-bill-1" || leg.AllocationID != "allocation-1" ||
+			leg.ChargeItemID != "charge-item-1" || leg.TransferID != "transfer-1" ||
+			leg.BeneficiaryPartyID != "owner-1" || leg.RuleVersionID != "rule-v1" {
+			t.Fatalf("reversal leg %d lost economic trace: %+v", i, leg)
+		}
 	}
 }
 
@@ -144,6 +194,32 @@ func TestMarkReversed_OnlyFromPosted(t *testing.T) {
 	}
 	if err := entry.MarkReversed(); err == nil {
 		t.Fatal("expected error reversing an already-reversed entry")
+	}
+}
+
+func TestMarkReconciled_RecordsDateAndBlocksReversed(t *testing.T) {
+	now := time.Date(2026, 8, 10, 0, 0, 0, 0, time.UTC)
+	entry, _ := New("tenant-1", "contract-1", "receita", now, []Leg{
+		{Account: AccountAccountsReceivable, Direction: Debit, AmountCents: 250000},
+		{Account: AccountRevenue, Direction: Credit, AmountCents: 250000},
+	})
+	if entry.ReconciliationDate != nil {
+		t.Fatalf("new entry should start unreconciled, got %v", entry.ReconciliationDate)
+	}
+
+	reconciledAt := time.Date(2026, 8, 12, 10, 0, 0, 0, time.UTC)
+	if err := entry.MarkReconciled(reconciledAt); err != nil {
+		t.Fatalf("mark reconciled: %v", err)
+	}
+	if entry.ReconciliationDate == nil || !entry.ReconciliationDate.Equal(reconciledAt) {
+		t.Fatalf("reconciliation date = %v, want %v", entry.ReconciliationDate, reconciledAt)
+	}
+
+	if err := entry.MarkReversed(); err != nil {
+		t.Fatalf("mark reversed: %v", err)
+	}
+	if err := entry.MarkReconciled(time.Now()); err == nil {
+		t.Fatal("expected error reconciling a reversed entry")
 	}
 }
 

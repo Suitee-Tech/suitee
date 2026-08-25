@@ -16,6 +16,7 @@ import (
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/events/contracts"
 	"github.com/oginoino/toca/toca-financial/internal/domain/charge"
+	"github.com/oginoino/toca/toca-financial/internal/domain/journal"
 	"github.com/oginoino/toca/toca-financial/internal/domain/rental_charge_config"
 )
 
@@ -59,6 +60,15 @@ type chargeCollectionResolver interface {
 	ResolveChargePayment(ctx context.Context, tenantID, chargeID string) error
 }
 
+type chargePaymentAllocationResolver interface {
+	BuildPaymentAllocations(
+		ctx context.Context,
+		c *charge.Charge,
+		paymentID string,
+		paymentCents int64,
+	) (charge.AllocationMethod, []charge.Allocation, error)
+}
+
 type chargeTransactionalOutbox interface {
 	EnqueueOutboxInTx(ctx context.Context, tx *sqlx.Tx, event events.Event) (string, error)
 }
@@ -87,6 +97,8 @@ type ChargeService struct {
 	// Transaction de receita ligada à cobrança pelo mesmo source_event_id.
 	txService           *TransactionService
 	collectionResolver  chargeCollectionResolver
+	allocationResolver  chargePaymentAllocationResolver
+	paymentJournal      *JournalService
 	invoiceReservations chargeInvoiceReservationLookup
 	db                  *database.PostgresDB
 	paymentTx           chargePaymentTxRunner
@@ -169,6 +181,20 @@ func (s *ChargeService) SetTxService(ts *TransactionService) { s.txService = ts 
 // charge is fully paid. Retries re-run this idempotent repair path.
 func (s *ChargeService) SetCollectionResolver(r chargeCollectionResolver) {
 	s.collectionResolver = r
+}
+
+// SetPaymentAllocationResolver wires the explicit payment appropriation rule.
+// Production uses EconomicAllocationService; nil keeps legacy charges without
+// typed line items backwards compatible in lightweight tests and tools.
+func (s *ChargeService) SetPaymentAllocationResolver(r chargePaymentAllocationResolver) {
+	s.allocationResolver = r
+}
+
+// SetPaymentJournal wires the append-only double-entry ledger used for typed
+// payments. PostgreSQL payment transactions fail closed when allocations exist
+// but this dependency is absent.
+func (s *ChargeService) SetPaymentJournal(j *JournalService) {
+	s.paymentJournal = j
 }
 
 func (s *ChargeService) Create(ctx context.Context, contractID, tenantPartyID, ownerID, propertyID, tenantID string, chargeType charge.ChargeType, description, referenceMonth string, amount float64, dueDate time.Time) (*charge.Charge, error) {
@@ -646,7 +672,18 @@ func (s *ChargeService) markPaidIdempotent(ctx context.Context, tenantID, id, ex
 		}
 		expectedVersion := current.UpdatedAt
 		beforeStatus = current.Status
-		if !hasChargePayment(current, paymentID) && s.db != nil {
+		existingPayment := chargePaymentByID(current, paymentID)
+		if existingPayment != nil {
+			paymentCents := valueobjects.NewMoneyFromFloat(paidAmount).Cents()
+			if existingPayment.AmountCents != paymentCents || existingPayment.Method != strings.TrimSpace(paymentMethod) {
+				return nil, fmt.Errorf("cannot apply payment: payment id was already used with different data: %w", charge.ErrInvalidState)
+			}
+			c = current
+			changed = false
+			completed = true
+			break
+		}
+		if s.db != nil {
 			if s.invoiceReservations == nil {
 				return nil, ErrChargeInvoiceReservationLookupRequired
 			}
@@ -666,7 +703,17 @@ func (s *ChargeService) markPaidIdempotent(ctx context.Context, tenantID, id, ex
 				)
 			}
 		}
-		applied, err := current.ApplyPayment(paymentID, paidAmount, paymentMethod, paidAt)
+		allocationMethod := charge.AllocationMethod("")
+		var allocations []charge.Allocation
+		if s.allocationResolver != nil {
+			allocationMethod, allocations, err = s.allocationResolver.BuildPaymentAllocations(
+				ctx, current, paymentID, valueobjects.NewMoneyFromFloat(paidAmount).Cents(),
+			)
+			if err != nil {
+				return nil, fmt.Errorf("build payment allocations: %w", err)
+			}
+		}
+		applied, err := current.ApplyPaymentWithAllocations(paymentID, paidAmount, paymentMethod, paidAt, allocationMethod, allocations)
 		if err != nil {
 			return nil, fmt.Errorf("cannot apply payment: %w: %w", err, charge.ErrInvalidState)
 		}
@@ -702,6 +749,18 @@ func (s *ChargeService) markPaidIdempotent(ctx context.Context, tenantID, id, ex
 	// therefore returns immediately and must not enqueue a second event.
 	if !changed && s.db != nil {
 		return c, nil
+	}
+	if changed {
+		payment := chargePaymentByID(c, paymentID)
+		if payment != nil && len(payment.Allocations) > 0 {
+			if s.paymentJournal == nil {
+				if s.db != nil {
+					return nil, errors.New("payment journal is required for an allocated payment")
+				}
+			} else if err := s.postAllocatedPaymentJournal(ctx, c, payment); err != nil {
+				return nil, fmt.Errorf("post allocated payment journal: %w", err)
+			}
+		}
 	}
 
 	if s.rentalConfigRepo != nil && c.Status == charge.StatusPaid {
@@ -801,17 +860,82 @@ func (s *ChargeService) markPaidIdempotent(ctx context.Context, tenantID, id, ex
 	return c, nil
 }
 
+func (s *ChargeService) postAllocatedPaymentJournal(ctx context.Context, c *charge.Charge, payment *charge.PaymentEntry) error {
+	entry, err := newAllocatedPaymentJournalEntry(c, payment)
+	if err != nil {
+		return err
+	}
+	sourceEventID := events.DeriveNotificationID("charge.payment.journal", c.TenantID, c.ID, payment.ID)
+	return s.paymentJournal.CreateWithSourceEventID(ctx, sourceEventID, entry)
+}
+
+func newAllocatedPaymentJournalEntry(c *charge.Charge, payment *charge.PaymentEntry) (*journal.Entry, error) {
+	if c == nil || payment == nil {
+		return nil, errors.New("charge and payment are required")
+	}
+	if err := charge.ValidateAllocations(payment.Allocations, payment.AmountCents); err != nil {
+		return nil, err
+	}
+	legs := make([]journal.Leg, 0, len(payment.Allocations)+1)
+	legs = append(legs, journal.Leg{Account: journal.AccountCash, Direction: journal.Debit, AmountCents: payment.AmountCents})
+	for _, allocation := range payment.Allocations {
+		account, err := journalAccountForAllocation(allocation.AllocationType)
+		if err != nil {
+			return nil, err
+		}
+		legs = append(legs, journal.Leg{
+			Account:            account,
+			Direction:          journal.Credit,
+			AmountCents:        allocation.AmountCents,
+			AllocationID:       allocation.ID,
+			ChargeItemID:       allocation.ChargeItemID,
+			BeneficiaryPartyID: allocation.BeneficiaryPartyID,
+			RuleVersionID:      allocation.RuleVersionID,
+		})
+	}
+	entry, err := journal.New(c.TenantID, c.ContractID, "Recebimento alocado da cobrança "+c.ID, payment.PaidAt, legs)
+	if err != nil {
+		return nil, err
+	}
+	entry.OperationID = payment.ID
+	return entry, nil
+}
+
+func journalAccountForAllocation(allocationType charge.AllocationType) (journal.Account, error) {
+	switch allocationType {
+	case charge.AllocationTypeRevenue:
+		return journal.AccountRevenue, nil
+	case charge.AllocationTypeOwnerPayable:
+		return journal.AccountOwnerPayable, nil
+	case charge.AllocationTypeCommissionPayable:
+		return journal.AccountCommissionPayable, nil
+	case charge.AllocationTypePartnerPayable:
+		return journal.AccountPartnerPayable, nil
+	case charge.AllocationTypeRoyaltyPayable:
+		return journal.AccountRoyaltyPayable, nil
+	case charge.AllocationTypeTaxWithheld:
+		return journal.AccountTaxWithheld, nil
+	default:
+		return "", fmt.Errorf("unsupported allocation type %q", allocationType)
+	}
+}
+
 func hasChargePayment(c *charge.Charge, paymentID string) bool {
+	return chargePaymentByID(c, paymentID) != nil
+}
+
+func chargePaymentByID(c *charge.Charge, paymentID string) *charge.PaymentEntry {
 	if c == nil {
-		return false
+		return nil
 	}
 	paymentID = strings.TrimSpace(paymentID)
-	for _, entry := range c.Payments {
+	for i := range c.Payments {
+		entry := &c.Payments[i]
 		if entry.ID == paymentID {
-			return true
+			return entry
 		}
 	}
-	return false
+	return nil
 }
 
 func (s *ChargeService) recordPaymentAudit(ctx context.Context, c *charge.Charge, paymentMethod string, paidAmount float64, paymentID string, mutation *chargePaymentMutation) {

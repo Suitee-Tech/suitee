@@ -23,19 +23,19 @@ func NewJournalPostgresRepository(db *database.PostgresDB) journal.Repository {
 }
 
 func (r *journalPostgresRepository) Create(ctx context.Context, entry *journal.Entry) error {
-	entry.CreatedAt = time.Now()
+	entry.CreatedAt = time.Now().UTC().Truncate(time.Microsecond)
 	entry.UpdatedAt = entry.CreatedAt
 	metadata, err := json.Marshal(entry)
 	if err != nil {
 		return fmt.Errorf("marshal journal entry: %w", err)
 	}
-	query := `INSERT INTO financial.journal_entries (id, tenant_id, metadata) VALUES ($1, $2, $3)
+	query := `INSERT INTO financial.journal_entries (id, tenant_id, metadata, created_at, updated_at) VALUES ($1, $2, $3, $4, $5)
 	          ON CONFLICT (tenant_id, ((metadata->>'source_event_id')))
 	          WHERE deleted_at IS NULL AND (metadata->>'source_event_id') IS NOT NULL
 	          DO NOTHING
-	          RETURNING created_at`
-	row := r.db.QueryRow(ctx, query, entry.ID, entry.TenantID, string(metadata))
-	if err := row.Scan(&entry.CreatedAt); err != nil {
+	          RETURNING created_at, updated_at`
+	row := r.db.QueryRow(ctx, query, entry.ID, entry.TenantID, string(metadata), entry.CreatedAt, entry.UpdatedAt)
+	if err := row.Scan(&entry.CreatedAt, &entry.UpdatedAt); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return journal.ErrEntryAlreadyExists
 		}
@@ -79,22 +79,22 @@ func (r *journalPostgresRepository) GetBySourceEventID(ctx context.Context, tena
 
 func (r *journalPostgresRepository) UpdateStatus(ctx context.Context, entry *journal.Entry, expected time.Time) (bool, error) {
 	expectedVersion := expected.Format(time.RFC3339Nano)
-	entry.UpdatedAt = time.Now()
+	entry.UpdatedAt = time.Now().UTC().Truncate(time.Microsecond)
 	metadata, err := json.Marshal(entry)
 	if err != nil {
 		return false, fmt.Errorf("marshal journal entry: %w", err)
 	}
 	result, err := r.db.Exec(ctx, `
 		UPDATE financial.journal_entries
-		SET metadata = $1, updated_at = NOW()
-		WHERE id = $2
-		  AND tenant_id = $3
+		SET metadata = $1, updated_at = $2
+		WHERE id = $3
+		  AND tenant_id = $4
 		  AND deleted_at IS NULL
 		  AND (
-			metadata->>'updated_at' = $4
-			OR ($5 AND NOT (metadata ? 'updated_at'))
+			metadata->>'updated_at' = $5
+			OR ($6 AND NOT (metadata ? 'updated_at'))
 		  )
-	`, string(metadata), entry.ID, entry.TenantID, expectedVersion, expected.IsZero())
+	`, string(metadata), entry.UpdatedAt, entry.ID, entry.TenantID, expectedVersion, expected.IsZero())
 	if err != nil {
 		return false, err
 	}

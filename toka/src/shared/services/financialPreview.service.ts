@@ -14,6 +14,8 @@ export interface CommissionPreview {
   role: string;
   percentage: number;
   amount_cents: number;
+  /** Economic remainder retained by the agency; never a broker payable. */
+  retained?: boolean;
 }
 
 export interface TransferPreview {

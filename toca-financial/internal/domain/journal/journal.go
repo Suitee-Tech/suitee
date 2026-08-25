@@ -29,11 +29,14 @@ type Account string
 // Plano de contas mínimo do domínio financeiro.
 const (
 	// Ativos.
-	AccountCash              Account = "cash"               // caixa
+	AccountCash               Account = "cash"                // caixa
 	AccountAccountsReceivable Account = "accounts_receivable" // contas a receber (inquilino/comprador)
 	// Passivos.
 	AccountCommissionPayable Account = "commission_payable" // comissão a pagar ao corretor
 	AccountOwnerPayable      Account = "owner_payable"      // repasse a pagar ao proprietário
+	AccountPartnerPayable    Account = "partner_payable"    // valor devido a empresa parceira
+	AccountRoyaltyPayable    Account = "royalty_payable"    // royalty devido a franqueadora
+	AccountTaxWithheld       Account = "tax_withheld"       // tributo retido a recolher
 	AccountWithdrawalPayable Account = "withdrawal_payable" // saque a pagar
 	// Patrimônio líquido.
 	AccountEquity Account = "equity" // patrimônio líquido da imobiliária (disponível para saque)
@@ -49,6 +52,9 @@ var ValidAccounts = map[Account]bool{
 	AccountAccountsReceivable: true,
 	AccountCommissionPayable:  true,
 	AccountOwnerPayable:       true,
+	AccountPartnerPayable:     true,
+	AccountRoyaltyPayable:     true,
+	AccountTaxWithheld:        true,
 	AccountWithdrawalPayable:  true,
 	AccountEquity:             true,
 	AccountRevenue:            true,
@@ -76,9 +82,15 @@ const (
 // Leg é uma perna de um lançamento: uma conta, uma direção e um valor em
 // centavos estritamente positivo. A direção carrega o sinal econômico.
 type Leg struct {
-	Account     Account   `json:"account"`
-	Direction   Direction `json:"direction"`
-	AmountCents int64     `json:"amount_cents"`
+	Account            Account   `json:"account"`
+	Direction          Direction `json:"direction"`
+	AmountCents        int64     `json:"amount_cents"`
+	AllocationID       string    `json:"allocation_id,omitempty"`
+	ChargeItemID       string    `json:"charge_item_id,omitempty"`
+	ManagedBillID      string    `json:"managed_bill_id,omitempty"`
+	TransferID         string    `json:"transfer_id,omitempty"`
+	BeneficiaryPartyID string    `json:"beneficiary_party_id,omitempty"`
+	RuleVersionID      string    `json:"rule_version_id,omitempty"`
 }
 
 // Entry é um lançamento contábil imutável de dupla entrada.
@@ -89,12 +101,17 @@ type Entry struct {
 	OperationID   string    `json:"operation_id,omitempty"`
 	SourceEventID string    `json:"source_event_id,omitempty"`
 	Date          time.Time `json:"date"`
-	Description   string    `json:"description"`
-	Legs          []Leg     `json:"legs"`
-	Status        Status    `json:"status"`
-	ReversalOf    string    `json:"reversal_of,omitempty"`
-	CreatedAt     time.Time `json:"created_at"`
-	UpdatedAt     time.Time `json:"updated_at"`
+	// ReconciliationDate marca quando o lançamento foi conciliado com uma
+	// fonte externa (extrato/manual). Nulo enquanto não conciliado — ausente
+	// nos fluxos que ainda dependem de conciliação manual (FIN-E2E-35).
+	ReconciliationDate *time.Time `json:"reconciliation_date,omitempty"`
+	Description        string     `json:"description"`
+	Legs               []Leg      `json:"legs"`
+	Status             Status     `json:"status"`
+	ReversalOf         string     `json:"reversal_of,omitempty"`
+	ReversedBy         string     `json:"reversed_by,omitempty"`
+	CreatedAt          time.Time  `json:"created_at"`
+	UpdatedAt          time.Time  `json:"updated_at"`
 }
 
 // New monta um Entry balanceado. Retorna erro se o lançamento não fechar em
@@ -174,15 +191,24 @@ func (e *Entry) Balanced() bool {
 // com as pernas invertidas. O lançamento original permanece intacto; o caller
 // deve persistir o Entry retornado e marcar o original como REVERSED.
 func (e *Entry) Reverse(reason, operatorID string) (*Entry, error) {
+	return e.ReverseAt(reason, operatorID, time.Time{})
+}
+
+// ReverseAt creates the immutable mirror at one caller-supplied effective
+// timestamp. Money-moving workflows use the same timestamp for the journal,
+// aggregate history and balance movement so a reversal cannot straddle two
+// accounting periods at a clock boundary.
+func (e *Entry) ReverseAt(reason, operatorID string, effectiveAt time.Time) (*Entry, error) {
 	if e.Status != StatusPosted {
 		return nil, fmt.Errorf("%w: only POSTED entries can be reversed (current: %s)", ErrInvalidStatusTransition, e.Status)
 	}
+	reason, operatorID = strings.TrimSpace(reason), strings.TrimSpace(operatorID)
+	if reason == "" || operatorID == "" {
+		return nil, fmt.Errorf("%w: reversal reason and operator are required", ErrInvalidEntry)
+	}
 	legs := make([]Leg, len(e.Legs))
 	for i, leg := range e.Legs {
-		legs[i] = Leg{
-			Account:     leg.Account,
-			AmountCents: leg.AmountCents,
-		}
+		legs[i] = leg
 		switch leg.Direction {
 		case Debit:
 			legs[i].Direction = Credit
@@ -190,11 +216,16 @@ func (e *Entry) Reverse(reason, operatorID string) (*Entry, error) {
 			legs[i].Direction = Debit
 		}
 	}
-	reversed, err := New(e.TenantID, e.ContractID, "Estorno: "+reason+" (ref: "+e.ID+")", time.Now().UTC(), legs)
+	if effectiveAt.IsZero() {
+		effectiveAt = time.Now()
+	}
+	effectiveAt = effectiveAt.UTC().Truncate(time.Microsecond)
+	reversed, err := New(e.TenantID, e.ContractID, "Estorno: "+reason+" (ref: "+e.ID+")", effectiveAt, legs)
 	if err != nil {
 		return nil, err
 	}
 	reversed.ReversalOf = e.ID
+	reversed.ReversedBy = operatorID
 	reversed.OperationID = e.OperationID
 	return reversed, nil
 }
@@ -206,6 +237,21 @@ func (e *Entry) MarkReversed() error {
 		return fmt.Errorf("%w: only POSTED entries can be reversed (current: %s)", ErrInvalidStatusTransition, e.Status)
 	}
 	e.Status = StatusReversed
+	e.UpdatedAt = time.Now().UTC()
+	return nil
+}
+
+// MarkReconciled registra a data de conciliação do lançamento. Aceita apenas
+// entradas POSTED; chamadas repetidas apenas atualizam a data.
+func (e *Entry) MarkReconciled(reconciledAt time.Time) error {
+	if e.Status != StatusPosted {
+		return fmt.Errorf("%w: only POSTED entries can be reconciled (current: %s)", ErrInvalidStatusTransition, e.Status)
+	}
+	if reconciledAt.IsZero() {
+		reconciledAt = time.Now().UTC()
+	}
+	reconciledAt = reconciledAt.UTC()
+	e.ReconciliationDate = &reconciledAt
 	e.UpdatedAt = time.Now().UTC()
 	return nil
 }
@@ -247,4 +293,5 @@ var (
 	ErrInvalidEntry            = errors.New("invalid journal entry")
 	ErrInvalidStatusTransition = errors.New("invalid journal status transition")
 	ErrEntryAlreadyExists      = errors.New("journal entry already exists")
+	ErrSourceEventConflict     = errors.New("journal source event already exists with different posting")
 )
