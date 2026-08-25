@@ -30,6 +30,23 @@ export interface ManagedBillHistoryEntry {
   reason?: string;
 }
 
+export interface ManagedBillPaymentAttempt {
+  id: string;
+  payment_reference: string;
+  payment_journal_source_id: string;
+  paid_by: string;
+  paid_at: string;
+  reconciled_by?: string;
+  reconciled_at?: string;
+  reconciliation_reference?: string;
+  reversal_reference: string;
+  reversal_journal_source_id: string;
+  reversal_proof_reference?: string;
+  reversed_by: string;
+  reversed_at: string;
+  reversal_reason: string;
+}
+
 export interface ManagedBill {
   id: string;
   tenant_id: string;
@@ -60,6 +77,7 @@ export interface ManagedBill {
   cancellation_reason?: string;
   evidence?: ManagedBillEvidence[];
   history: ManagedBillHistoryEntry[];
+  payment_attempts?: ManagedBillPaymentAttempt[];
   approved_at?: string;
   paid_at?: string;
   reconciled_at?: string;
@@ -106,6 +124,12 @@ export interface ReconcileManagedBillDTO extends ManagedBillVersionedCommand {
   reconciliation_reference: string;
 }
 
+export interface ReverseManagedBillPaymentDTO extends ManagedBillVersionedCommand {
+  reversal_reference: string;
+  reason: string;
+  proof_url?: string;
+}
+
 export interface CancelManagedBillDTO extends ManagedBillVersionedCommand {
   reason: string;
 }
@@ -143,6 +167,14 @@ class ManagedBillService {
   async reconcile(id: string, data: ReconcileManagedBillDTO): Promise<ManagedBillMutationResult> {
     const response = await api.post<{ data: ManagedBillMutationResult }>(
       `${this.baseUrl}/${id}/reconcile`,
+      data,
+    );
+    return unwrapApiData<ManagedBillMutationResult>(response);
+  }
+
+  async reversePayment(id: string, data: ReverseManagedBillPaymentDTO): Promise<ManagedBillMutationResult> {
+    const response = await api.post<{ data: ManagedBillMutationResult }>(
+      `${this.baseUrl}/${id}/reverse-payment`,
       data,
     );
     return unwrapApiData<ManagedBillMutationResult>(response);

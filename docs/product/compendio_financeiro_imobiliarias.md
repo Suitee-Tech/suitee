@@ -2,12 +2,24 @@
 
 ## Intermediação, administração, corretagem, repasses, parcerias, royalties, conciliação e arquitetura financeira
 
-**Versão:** 1.4
+**Versão:** 1.5
 **Data de referência:** 22 de agosto de 2026
 **Escopo:** operações imobiliárias no Brasil
 **Objetivo:** servir como referência operacional, financeira e de produto para imobiliárias que atuam com intermediação de compra, venda e locação, administração de imóveis, distribuição de corretagem, parcerias, repasses, royalties e serviços relacionados.
 
 > **Nota de escopo:** este material é um compêndio operacional e de arquitetura financeira. Não substitui parecer jurídico, orientação contábil ou planejamento tributário. Regras fiscais, municipais, contratuais e regulatórias devem ser validadas com profissionais responsáveis pela operação.
+
+## Nota de revisão — versão 1.5
+
+Esta revisão fecha a reversão pós-pagamento de contas administradas. Um
+pagamento `PAID` ou `RECONCILED` pode ser estornado por comando de alta
+confiança sem apagar a tentativa anterior: o journal original é compensado, o
+valor retorna simultaneamente aos bolsões total e reservado do proprietário e
+a obrigação volta a `APPROVED` para permitir uma nova tentativa. Referência,
+motivo, atores, conciliação anterior, comprovante e lançamentos permanecem em
+trilha append-only; retry exato não duplica efeitos e a identidade econômica
+do journal exige exatamente um lançamento compensatório por original e tenant
+no mesmo commit.
 
 ## Nota de revisão — versão 1.4
 
@@ -3264,6 +3276,21 @@ reimbursed
 
 Uma conta pode ser marcada como `reimbursed` quando o proprietário suportou temporariamente o custo e o locatário posteriormente reembolsou o valor.
 
+Na linha de base implementada, a reversão de um pagamento não cria um estado
+terminal que impediria nova tentativa. Ela registra o evento auditável
+`payment_reversed` e executa a transição compensatória:
+
+```text
+paid ────────────┐
+                 ├─ payment_reversed → approved → paid
+reconciled ──────┘
+```
+
+O retorno a `approved` preserva a aprovação original, arquiva a tentativa
+anterior e recompõe a reserva. Anular a obrigação é uma decisão diferente:
+depois do estorno, usa-se o cancelamento explícito, que libera a reserva apenas
+enquanto o repasse de origem ainda permite essa correção.
+
 ## 38.5. Conciliação
 
 ```text
@@ -4245,11 +4272,16 @@ novo lançamento, nunca por edição do original (seção 23).
 ## 53.6. Liquidação das contas administradas
 
 Na arquitetura-alvo, as contas de condomínio e IPTU seguem a máquina de estado
-da seção 38.4; a linha de base de 20/08/2026 começa em `reserved`:
+da seção 38.4; a linha de base atual começa em `reserved`:
 
 ```text
 scheduled → received → validated → reserved → approved → paid → reconciled
 ```
+
+Quando o banco ou o credor devolve um pagamento já registrado, a linha de base
+executa `paid|reconciled → payment_reversed → approved`: compensa o journal,
+restaura a reserva e conserva a tentativa anterior antes de aceitar uma nova
+referência de pagamento.
 
 A imobiliária arrecada os R$ 1.000,00 junto com o aluguel, os mantém como `owner_payable` (não como receita), paga o condomínio e o IPTU e registra cada pagamento como `reconciled` apenas após a confirmação junto ao credor. Enquanto não pagos, os valores permanecem **reservados** no subledger da proprietária — nunca como receita da imobiliária (seção 3).
 
@@ -4368,10 +4400,19 @@ O recorte implementado cobre:
 - estados `RESERVED → APPROVED → PAID → RECONCILED`, com cancelamento permitido
   apenas em `RESERVED` ou `APPROVED` e enquanto o repasse de origem permanece
   `PENDING`;
+- reversão de `PAID` ou `RECONCILED` para `APPROVED` por tentativa de pagamento
+  append-only: a tentativa arquiva referências, atores, datas e conciliação;
+  o journal exato recebe lançamento espelhado e o pagamento anterior nunca é
+  reescrito; um índice único por tenant e `reversal_of` impede dois espelhos,
+  ainda que writers privilegiados concorram com IDs de comando diferentes, e
+  uma constraint diferida impede confirmar `REVERSED` sem um único espelho no
+  commit;
 - compare-and-swap por `version`, histórico append-only, comprovante opcional
   no pagamento, referência de conciliação e motivo de cancelamento, RLS por
   tenant e ausência de operação de exclusão no ciclo normal;
-- segregação mínima: o usuário que aprovou não pode registrar o pagamento;
+- segregação mínima: o usuário que aprovou não pode registrar o pagamento e o
+  usuário que pagou não pode estornar a própria tentativa; o estorno exige a
+  permissão de alta confiança usada em aprovações de transferência;
 - pagamento com referência obrigatória e comprovante opcional, gerando o
   lançamento `débito owner_payable ↔ crédito cash`, rastreado por
   `managed_bill_id`;
@@ -4381,8 +4422,15 @@ O recorte implementado cobre:
   pagamento da cobrança com a mesma base recompõe essa base e reaplica os
   movimentos, sem ressuscitar uma reserva já paga ou cancelada; se a base
   econômica divergir depois de um movimento, o processamento falha fechado;
-- API tenant-scoped para listar, consultar, aprovar, pagar, conciliar e cancelar,
-  e painel operacional separado da configuração de contas recorrentes.
+- restauração compensatória pareada à tentativa: o estorno devolve o valor aos
+  bolsões total e reservado; uma nova tentativa o consome novamente, e nenhum
+  par `consume_reserved/restore_reserved` pode ser repetido ou trocado;
+- falha fechada sem unidade transacional, com autoria e timestamp integrantes
+  da identidade de retry; no banco, pernas nulas, valor fora de `int64`,
+  `DELETE` não delimitado e `TRUNCATE` do journal são rejeitados;
+- API tenant-scoped para listar, consultar, aprovar, pagar, conciliar, estornar
+  e cancelar, e painel operacional separado da configuração de contas
+  recorrentes.
 
 No caso-guia, pagar primeiro o condomínio de R$ 700,00 produz:
 
@@ -4400,8 +4448,9 @@ evita apresentar como autoritativo um subledger parcialmente materializado.
 
 Este recorte começa em `RESERVED`. Os estados normativos anteriores
 `scheduled → received → validated`, a importação/leitura de boletos, a ligação
-automática com `UtilityAccount`, a alçada por faixa de valor e a reversão de uma
-conta já paga permanecem fora dele.
+automática com `UtilityAccount` e a alçada por faixa de valor permanecem fora
+dele. A reversão aqui é operacional e manual; não equivale a refund de PSP nem
+a conciliação bancária automática.
 
 ## 54.3. Baixa do repasse implementada em 22/08/2026
 
@@ -4472,7 +4521,7 @@ roadmap.
 2. **Agenda completa de contas administradas:** estados `scheduled`, `received`
    e `validated`, recorrência, vínculo com `UtilityAccount`, boleto/fatura,
    credor e vencimento próprios por obrigação, modelos A–D configuráveis,
-   duplicidade, multa/juros, alçadas por valor e reversão pós-pagamento.
+   duplicidade, multa/juros e alçadas por valor.
 3. **Subledger normalizado do proprietário:** entries por
    proprietário/contrato/imóvel,
    backfill auditável e constraints que impeçam cobertura incompleta.

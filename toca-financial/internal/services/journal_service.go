@@ -101,7 +101,8 @@ func (s *JournalService) CreateCanonicalWithSourceEventID(ctx context.Context, s
 func sameJournalPosting(left, right *journal.Entry) bool {
 	return left != nil && right != nil && left.TenantID == right.TenantID && left.ContractID == right.ContractID &&
 		left.OperationID == right.OperationID && left.SourceEventID == right.SourceEventID && left.Date.Equal(right.Date) &&
-		left.Description == right.Description && left.Status == right.Status && reflect.DeepEqual(left.Legs, right.Legs)
+		left.Description == right.Description && left.Status == right.Status && left.ReversalOf == right.ReversalOf &&
+		left.ReversedBy == right.ReversedBy && reflect.DeepEqual(left.Legs, right.Legs)
 }
 
 // MarkReconciledBySourceEventID marks the exact payment posting reconciled.
@@ -149,19 +150,39 @@ func (s *JournalService) markReconciledBySourceEventID(ctx context.Context, tena
 // marca a original como REVERSED, atomicamente. Rechamadas idempotentes
 // retornam o lançamento de reversão já existente.
 func (s *JournalService) Reverse(ctx context.Context, id, tenantID, reason, operatorID string) (*journal.Entry, error) {
+	return s.ReverseAt(ctx, id, tenantID, reason, operatorID, time.Time{})
+}
+
+// ReverseAt uses one explicit effective timestamp for the mirror entry. This
+// keeps the ledger date aligned with the aggregate/history timestamp in
+// workflows that span multiple persisted projections.
+func (s *JournalService) ReverseAt(ctx context.Context, id, tenantID, reason, operatorID string, effectiveAt time.Time) (*journal.Entry, error) {
+	reason, operatorID = strings.TrimSpace(reason), strings.TrimSpace(operatorID)
+	if reason == "" || operatorID == "" {
+		return nil, fmt.Errorf("%w: reversal reason and operator are required", journal.ErrInvalidEntry)
+	}
+	dateIsCanonical := !effectiveAt.IsZero()
+	if dateIsCanonical {
+		effectiveAt = effectiveAt.UTC().Truncate(time.Microsecond)
+	}
 	if s.db != nil && database.TxFromCtx(ctx) == nil {
 		var reversed *journal.Entry
 		err := s.db.RunInTx(ctx, func(tx *sqlx.Tx) error {
 			var err error
-			reversed, err = s.reverse(database.WithTx(ctx, tx), id, tenantID, reason, operatorID)
+			reversed, err = s.reverse(database.WithTx(ctx, tx), id, tenantID, reason, operatorID, effectiveAt, dateIsCanonical)
 			return err
 		})
 		return reversed, err
 	}
-	return s.reverse(ctx, id, tenantID, reason, operatorID)
+	return s.reverse(ctx, id, tenantID, reason, operatorID, effectiveAt, dateIsCanonical)
 }
 
-func (s *JournalService) reverse(ctx context.Context, id, tenantID, reason, operatorID string) (*journal.Entry, error) {
+func (s *JournalService) reverse(
+	ctx context.Context,
+	id, tenantID, reason, operatorID string,
+	effectiveAt time.Time,
+	dateIsCanonical bool,
+) (*journal.Entry, error) {
 	original, err := s.repo.GetByID(ctx, tenantID, id)
 	if err != nil {
 		return nil, err
@@ -174,10 +195,13 @@ func (s *JournalService) reverse(ctx context.Context, id, tenantID, reason, oper
 	if existing, err := s.repo.GetBySourceEventID(ctx, tenantID, reversalSourceEventID); err != nil {
 		return nil, fmt.Errorf("lookup existing reversal: %w", err)
 	} else if existing != nil {
+		if !sameJournalReversal(original, existing, reversalSourceEventID, reason, operatorID, effectiveAt, dateIsCanonical) {
+			return nil, journal.ErrSourceEventConflict
+		}
 		return existing, nil
 	}
 
-	reversed, err := original.Reverse(reason, operatorID)
+	reversed, err := original.ReverseAt(reason, operatorID, effectiveAt)
 	if err != nil {
 		return nil, err
 	}
@@ -197,13 +221,49 @@ func (s *JournalService) reverse(ctx context.Context, id, tenantID, reason, oper
 
 	if err := s.repo.Create(ctx, reversed); err != nil {
 		if errors.Is(err, journal.ErrEntryAlreadyExists) {
-			if canonical, getErr := s.repo.GetBySourceEventID(ctx, tenantID, reversalSourceEventID); getErr == nil && canonical != nil {
-				return canonical, nil
+			canonical, getErr := s.repo.GetBySourceEventID(ctx, tenantID, reversalSourceEventID)
+			if getErr != nil {
+				return nil, fmt.Errorf("lookup canonical reversal: %w", getErr)
 			}
+			if canonical == nil || !sameJournalReversal(original, canonical, reversalSourceEventID, reason, operatorID, effectiveAt, dateIsCanonical) {
+				return nil, journal.ErrSourceEventConflict
+			}
+			return canonical, nil
 		}
 		return nil, fmt.Errorf("failed to create reversal entry: %w", err)
 	}
 	return reversed, nil
+}
+
+func sameJournalReversal(
+	original, reversal *journal.Entry,
+	sourceEventID, reason, operatorID string,
+	effectiveAt time.Time,
+	dateIsCanonical bool,
+) bool {
+	if original == nil || reversal == nil || original.Status != journal.StatusReversed {
+		return false
+	}
+	expectedLegs := make([]journal.Leg, len(original.Legs))
+	for index, leg := range original.Legs {
+		expectedLegs[index] = leg
+		switch leg.Direction {
+		case journal.Debit:
+			expectedLegs[index].Direction = journal.Credit
+		case journal.Credit:
+			expectedLegs[index].Direction = journal.Debit
+		default:
+			return false
+		}
+	}
+	if dateIsCanonical && !reversal.Date.Equal(effectiveAt) {
+		return false
+	}
+	return reversal.ID != "" && reversal.TenantID == original.TenantID && reversal.ContractID == original.ContractID &&
+		reversal.OperationID == original.OperationID && reversal.SourceEventID == sourceEventID &&
+		reversal.Description == "Estorno: "+reason+" (ref: "+original.ID+")" &&
+		reversal.Status == journal.StatusPosted && reversal.ReversalOf == original.ID && reversal.ReversedBy == operatorID && !reversal.Date.IsZero() &&
+		reversal.ReconciliationDate == nil && reflect.DeepEqual(reversal.Legs, expectedLegs)
 }
 
 // GetByID expõe a leitura por ID com isolamento por tenant.

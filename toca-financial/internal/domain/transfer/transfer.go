@@ -2,6 +2,7 @@ package transfer
 
 import (
 	"errors"
+	"fmt"
 	"math"
 	"strings"
 	"time"
@@ -92,18 +93,22 @@ type OwnerBalanceMovementType string
 const (
 	OwnerBalanceMovementConsumeReserved OwnerBalanceMovementType = "consume_reserved"
 	OwnerBalanceMovementReleaseReserved OwnerBalanceMovementType = "release_reserved"
+	OwnerBalanceMovementRestoreReserved OwnerBalanceMovementType = "restore_reserved"
 )
 
 // OwnerBalanceMovement is immutable economic provenance for one ManagedBill.
 // ID is a deterministic command/source identity. Reusing it with a different
-// bill, type or amount is rejected rather than silently treated as a retry.
+// bill, payment attempt, type or amount is rejected rather than silently
+// treated as a retry. PaymentAttemptID pairs a consume with its compensating
+// restore while allowing a later attempt for the same obligation.
 type OwnerBalanceMovement struct {
-	ID            string                   `json:"id" bson:"id"`
-	ManagedBillID string                   `json:"managed_bill_id" bson:"managed_bill_id"`
-	Type          OwnerBalanceMovementType `json:"type" bson:"type"`
-	AmountCents   int64                    `json:"amount_cents" bson:"amount_cents"`
-	Actor         string                   `json:"actor,omitempty" bson:"actor,omitempty"`
-	At            time.Time                `json:"at" bson:"at"`
+	ID               string                   `json:"id" bson:"id"`
+	ManagedBillID    string                   `json:"managed_bill_id" bson:"managed_bill_id"`
+	PaymentAttemptID string                   `json:"payment_attempt_id,omitempty" bson:"payment_attempt_id,omitempty"`
+	Type             OwnerBalanceMovementType `json:"type" bson:"type"`
+	AmountCents      int64                    `json:"amount_cents" bson:"amount_cents"`
+	Actor            string                   `json:"actor,omitempty" bson:"actor,omitempty"`
+	At               time.Time                `json:"at" bson:"at"`
 }
 
 func New(contractID, ownerID, propertyID, tenantID, referenceMonth string, grossRent, adminFeePercent, maintenanceDeductions, otherDeductions float64, deductionDetails []Deduction, notes string) *OwnerTransfer {
@@ -218,26 +223,30 @@ func (t *OwnerTransfer) SetAllocatedOwnerBalance(balance OwnerBalance, adminFeeC
 	return nil
 }
 
-// ApplyOwnerBalanceMovement appends one reserve consumption/release exactly
-// once and derives the current buckets from the immutable allocation basis.
+// ApplyOwnerBalanceMovement appends one reserve consumption/restoration or
+// release exactly once and derives the current buckets from the immutable
+// allocation basis.
 func (t *OwnerTransfer) ApplyOwnerBalanceMovement(movement OwnerBalanceMovement) (bool, error) {
-	movement.ID = strings.TrimSpace(movement.ID)
-	movement.ManagedBillID = strings.TrimSpace(movement.ManagedBillID)
-	if movement.ID == "" || movement.ManagedBillID == "" || movement.AmountCents <= 0 {
-		return false, errors.New("owner balance movement requires id, managed_bill_id and positive amount")
-	}
-	if movement.Type != OwnerBalanceMovementConsumeReserved && movement.Type != OwnerBalanceMovementReleaseReserved {
-		return false, errors.New("invalid owner balance movement type")
+	var err error
+	movement, err = normalizeOwnerBalanceMovement(movement)
+	if err != nil {
+		return false, err
 	}
 	for _, existing := range t.OwnerBalanceMovements {
+		existing, err = normalizeOwnerBalanceMovement(existing)
+		if err != nil {
+			return false, fmt.Errorf("invalid persisted owner balance movement: %w", err)
+		}
 		if existing.ID == movement.ID {
-			if existing.ManagedBillID != movement.ManagedBillID || existing.Type != movement.Type || existing.AmountCents != movement.AmountCents {
+			// An omitted retry timestamp adopts the already-frozen timestamp;
+			// an explicit divergent timestamp or actor is a provenance conflict.
+			if movement.At.IsZero() {
+				movement.At = existing.At
+			}
+			if !sameOwnerBalanceMovementData(existing, movement) {
 				return false, errors.New("owner balance movement id reused with different data")
 			}
 			return false, nil
-		}
-		if existing.ManagedBillID == movement.ManagedBillID {
-			return false, errors.New("managed bill already has an owner balance movement")
 		}
 	}
 	if movement.At.IsZero() {
@@ -274,6 +283,46 @@ func (t *OwnerTransfer) ApplyOwnerBalanceMovement(movement OwnerBalanceMovement)
 	return true, nil
 }
 
+func normalizeOwnerBalanceMovement(movement OwnerBalanceMovement) (OwnerBalanceMovement, error) {
+	movement.ID = strings.TrimSpace(movement.ID)
+	movement.ManagedBillID = strings.TrimSpace(movement.ManagedBillID)
+	movement.PaymentAttemptID = strings.TrimSpace(movement.PaymentAttemptID)
+	movement.Actor = strings.TrimSpace(movement.Actor)
+	if !movement.At.IsZero() {
+		movement.At = movement.At.UTC()
+	}
+	if movement.ID == "" || movement.ManagedBillID == "" || movement.AmountCents <= 0 {
+		return OwnerBalanceMovement{}, errors.New("owner balance movement requires id, managed_bill_id and positive amount")
+	}
+	switch movement.Type {
+	case OwnerBalanceMovementConsumeReserved:
+		// Rolling-deployment compatibility: pre-attempt consume movements used
+		// the payment journal source as their movement ID. That identity is a
+		// safe, deterministic attempt ID for replay and future reversal.
+		if movement.PaymentAttemptID == "" {
+			movement.PaymentAttemptID = movement.ID
+		}
+	case OwnerBalanceMovementRestoreReserved:
+		if movement.PaymentAttemptID == "" {
+			return OwnerBalanceMovement{}, errors.New("restore_reserved movement requires payment_attempt_id")
+		}
+	case OwnerBalanceMovementReleaseReserved:
+		if movement.PaymentAttemptID != "" {
+			return OwnerBalanceMovement{}, errors.New("release_reserved movement cannot reference a payment attempt")
+		}
+	default:
+		return OwnerBalanceMovement{}, errors.New("invalid owner balance movement type")
+	}
+	return movement, nil
+}
+
+func sameOwnerBalanceMovementData(left, right OwnerBalanceMovement) bool {
+	return left.ManagedBillID == right.ManagedBillID &&
+		left.PaymentAttemptID == right.PaymentAttemptID &&
+		left.Type == right.Type && left.AmountCents == right.AmountCents &&
+		left.Actor == right.Actor && left.At.Equal(right.At)
+}
+
 // ExpectedOwnerBalanceForBase replays lifecycle movements without mutating the
 // transfer. When movements already exist, changing their allocation-derived
 // basis fails closed.
@@ -287,30 +336,71 @@ func (t *OwnerTransfer) ExpectedOwnerBalanceForBase(baseTotalCents, baseReserved
 	}
 	currentTotal, currentReserved := baseTotalCents, baseReservedCents
 	seen := make(map[string]OwnerBalanceMovement, len(t.OwnerBalanceMovements))
-	for _, movement := range t.OwnerBalanceMovements {
+	type managedBillMovementState struct {
+		amountCents   int64
+		activeAttempt string
+		attempts      map[string]bool // false=consumed, true=restored
+		released      bool
+	}
+	bills := make(map[string]*managedBillMovementState)
+	for _, persisted := range t.OwnerBalanceMovements {
+		movement, err := normalizeOwnerBalanceMovement(persisted)
+		if err != nil {
+			return OwnerBalance{}, fmt.Errorf("invalid persisted owner balance movement: %w", err)
+		}
 		if previous, ok := seen[movement.ID]; ok {
-			if previous.ManagedBillID != movement.ManagedBillID || previous.Type != movement.Type || previous.AmountCents != movement.AmountCents {
+			if !sameOwnerBalanceMovementData(previous, movement) {
 				return OwnerBalance{}, errors.New("duplicated owner balance movement has divergent data")
 			}
 			continue
 		}
 		seen[movement.ID] = movement
-		for id, previous := range seen {
-			if id != movement.ID && previous.ManagedBillID == movement.ManagedBillID {
-				return OwnerBalance{}, errors.New("managed bill has more than one owner balance movement")
-			}
+		state := bills[movement.ManagedBillID]
+		if state == nil {
+			state = &managedBillMovementState{amountCents: movement.AmountCents, attempts: make(map[string]bool)}
+			bills[movement.ManagedBillID] = state
+		} else if state.amountCents != movement.AmountCents {
+			return OwnerBalance{}, errors.New("managed bill owner balance movement amount changed between attempts")
 		}
 		switch movement.Type {
 		case OwnerBalanceMovementConsumeReserved:
+			if state.released {
+				return OwnerBalance{}, errors.New("cannot consume reserve after managed bill release")
+			}
+			if state.activeAttempt != "" {
+				return OwnerBalance{}, errors.New("managed bill already has an active consumed payment attempt")
+			}
+			if _, exists := state.attempts[movement.PaymentAttemptID]; exists {
+				return OwnerBalance{}, errors.New("payment attempt reserve was already consumed")
+			}
 			currentTotal -= movement.AmountCents
 			currentReserved -= movement.AmountCents
+			state.activeAttempt = movement.PaymentAttemptID
+			state.attempts[movement.PaymentAttemptID] = false
+		case OwnerBalanceMovementRestoreReserved:
+			restored, exists := state.attempts[movement.PaymentAttemptID]
+			if state.released || !exists || restored || state.activeAttempt != movement.PaymentAttemptID {
+				return OwnerBalance{}, errors.New("restore_reserved requires the matching active consumed payment attempt")
+			}
+			currentTotal += movement.AmountCents
+			currentReserved += movement.AmountCents
+			state.activeAttempt = ""
+			state.attempts[movement.PaymentAttemptID] = true
 		case OwnerBalanceMovementReleaseReserved:
+			if state.released {
+				return OwnerBalance{}, errors.New("managed bill reserve was already released")
+			}
+			if state.activeAttempt != "" {
+				return OwnerBalance{}, errors.New("cannot release reserve while a payment attempt is consumed")
+			}
 			currentReserved -= movement.AmountCents
-		default:
-			return OwnerBalance{}, errors.New("invalid persisted owner balance movement type")
+			state.released = true
 		}
-		if currentTotal < 0 || currentReserved < 0 {
+		if currentTotal < 0 || currentReserved < 0 || currentReserved > currentTotal {
 			return OwnerBalance{}, errors.New("owner balance movements exceed the allocation-derived reserve")
+		}
+		if currentTotal > baseTotalCents || currentReserved > baseReservedCents {
+			return OwnerBalance{}, errors.New("owner balance restoration exceeds the allocation-derived basis")
 		}
 	}
 	blocked := amountToCents(t.MaintenanceDeductions + t.OtherDeductions)

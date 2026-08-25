@@ -27,7 +27,7 @@ func (r *managedBillPostgresRepository) Create(ctx context.Context, bill *manage
 	if bill == nil {
 		return fmt.Errorf("%w: bill is required", managed_bill.ErrInvalidInput)
 	}
-	evidence, history, err := encodeManagedBillDocuments(bill)
+	evidence, history, paymentAttempts, err := encodeManagedBillDocuments(bill)
 	if err != nil {
 		return err
 	}
@@ -44,7 +44,7 @@ func (r *managedBillPostgresRepository) Create(ctx context.Context, bill *manage
 			reconciled_by, cancelled_by, reserved_at, approved_at, paid_at,
 			reconciled_at, cancelled_at, payment_reference,
 			payment_journal_source_id, reconciliation_reference, cancel_reason,
-			history, created_at, updated_at
+			history, payment_attempts, created_at, updated_at
 		) VALUES (
 			$1, $2, $3, $4, $5,
 			$6, $7, $8, $9, $10, $11,
@@ -53,7 +53,7 @@ func (r *managedBillPostgresRepository) Create(ctx context.Context, bill *manage
 			$22, $23, $24, $25, $26,
 			$27, $28, $29,
 			$30, $31, $32,
-			$33, $34, $35
+			$33, $34, $35, $36
 		)
 		ON CONFLICT DO NOTHING
 		RETURNING due_date, created_at, updated_at`
@@ -91,6 +91,7 @@ func (r *managedBillPostgresRepository) Create(ctx context.Context, bill *manage
 		nullIfBlank(bill.ReconciliationReference),
 		nullIfBlank(bill.CancellationReason),
 		string(history),
+		string(paymentAttempts),
 		bill.CreatedAt,
 		bill.UpdatedAt,
 	).Scan(&bill.DueDate, &bill.CreatedAt, &bill.UpdatedAt)
@@ -154,7 +155,7 @@ func (r *managedBillPostgresRepository) UpdateIfVersion(ctx context.Context, bil
 	if expectedVersion <= 0 || bill.Version != expectedVersion+1 {
 		return false, managed_bill.ErrConcurrentModification
 	}
-	evidence, history, err := encodeManagedBillDocuments(bill)
+	evidence, history, paymentAttempts, err := encodeManagedBillDocuments(bill)
 	if err != nil {
 		return false, err
 	}
@@ -178,10 +179,11 @@ func (r *managedBillPostgresRepository) UpdateIfVersion(ctx context.Context, bil
 		    reconciliation_reference = $13,
 		    cancel_reason = $14,
 		    history = $15,
-		    updated_at = $16
-		WHERE tenant_id = $17
-		  AND id = $18
-		  AND version = $19
+		    payment_attempts = $16,
+		    updated_at = $17
+		WHERE tenant_id = $18
+		  AND id = $19
+		  AND version = $20
 		RETURNING version`,
 		bill.Status,
 		string(evidence),
@@ -198,6 +200,7 @@ func (r *managedBillPostgresRepository) UpdateIfVersion(ctx context.Context, bil
 		nullIfBlank(bill.ReconciliationReference),
 		nullIfBlank(bill.CancellationReason),
 		string(history),
+		string(paymentAttempts),
 		bill.UpdatedAt,
 		bill.TenantID,
 		bill.ID,
@@ -340,6 +343,7 @@ const managedBillSelect = `SELECT
 	cancel_reason,
 	evidence,
 	history,
+	payment_attempts,
 	created_at,
 	updated_at
 FROM financial.managed_bills`
@@ -366,6 +370,7 @@ func scanManagedBill(row rowScanner) (*managed_bill.ManagedBill, error) {
 		cancellationReason      sql.NullString
 		evidence                []byte
 		history                 []byte
+		paymentAttempts         []byte
 	)
 	err := row.Scan(
 		&bill.ID,
@@ -401,6 +406,7 @@ func scanManagedBill(row rowScanner) (*managed_bill.ManagedBill, error) {
 		&cancellationReason,
 		&evidence,
 		&history,
+		&paymentAttempts,
 		&bill.CreatedAt,
 		&bill.UpdatedAt,
 	)
@@ -422,10 +428,16 @@ func scanManagedBill(row rowScanner) (*managed_bill.ManagedBill, error) {
 	if err := json.Unmarshal(history, &bill.History); err != nil {
 		return nil, fmt.Errorf("decode managed bill history: %w", err)
 	}
+	if err := json.Unmarshal(paymentAttempts, &bill.PaymentAttempts); err != nil {
+		return nil, fmt.Errorf("decode managed bill payment attempts: %w", err)
+	}
+	if bill.PaymentAttempts == nil {
+		bill.PaymentAttempts = []managed_bill.PaymentAttempt{}
+	}
 	return bill, nil
 }
 
-func encodeManagedBillDocuments(bill *managed_bill.ManagedBill) ([]byte, []byte, error) {
+func encodeManagedBillDocuments(bill *managed_bill.ManagedBill) ([]byte, []byte, []byte, error) {
 	evidence := bill.Evidence
 	if evidence == nil {
 		evidence = []managed_bill.Evidence{}
@@ -434,15 +446,23 @@ func encodeManagedBillDocuments(bill *managed_bill.ManagedBill) ([]byte, []byte,
 	if history == nil {
 		history = []managed_bill.HistoryEntry{}
 	}
+	paymentAttempts := bill.PaymentAttempts
+	if paymentAttempts == nil {
+		paymentAttempts = []managed_bill.PaymentAttempt{}
+	}
 	evidencePayload, err := json.Marshal(evidence)
 	if err != nil {
-		return nil, nil, fmt.Errorf("encode managed bill evidence: %w", err)
+		return nil, nil, nil, fmt.Errorf("encode managed bill evidence: %w", err)
 	}
 	historyPayload, err := json.Marshal(history)
 	if err != nil {
-		return nil, nil, fmt.Errorf("encode managed bill history: %w", err)
+		return nil, nil, nil, fmt.Errorf("encode managed bill history: %w", err)
 	}
-	return evidencePayload, historyPayload, nil
+	paymentAttemptsPayload, err := json.Marshal(paymentAttempts)
+	if err != nil {
+		return nil, nil, nil, fmt.Errorf("encode managed bill payment attempts: %w", err)
+	}
+	return evidencePayload, historyPayload, paymentAttemptsPayload, nil
 }
 
 func dateOnlyUTC(value time.Time) time.Time {

@@ -522,6 +522,7 @@ func SetupRouter(
 		managedBills.POST("/:id/approve", auth.RequirePermission(permissionProvider, "finance:approve_transfer"), managedBillHandler.Approve)
 		managedBills.POST("/:id/pay", auth.RequirePermission(permissionProvider, "finance:write"), managedBillHandler.Pay)
 		managedBills.POST("/:id/reconcile", auth.RequirePermission(permissionProvider, "finance:write"), managedBillHandler.Reconcile)
+		managedBills.POST("/:id/reverse-payment", auth.RequirePermission(permissionProvider, "finance:approve_transfer"), managedBillHandler.ReversePayment)
 		managedBills.POST("/:id/cancel", auth.RequirePermission(permissionProvider, "finance:write"), managedBillHandler.Cancel)
 	}
 

@@ -34,6 +34,7 @@ func cloneManagedBill(bill *managed_bill.ManagedBill) *managed_bill.ManagedBill 
 	clone := *bill
 	clone.Evidence = append([]managed_bill.Evidence(nil), bill.Evidence...)
 	clone.History = append([]managed_bill.HistoryEntry(nil), bill.History...)
+	clone.PaymentAttempts = append([]managed_bill.PaymentAttempt(nil), bill.PaymentAttempts...)
 	return &clone
 }
 
@@ -131,6 +132,9 @@ func newManagedBillFixture(t *testing.T) *managedBillFixture {
 	transfers := &chargeIdentityTransferRepo{items: []*transfer.OwnerTransfer{cloneOwnerTransfer(item)}}
 	journalRepo := newFakeJournalRepo()
 	service := NewManagedBillService(bills, transfers).WithJournalService(NewJournalService(journalRepo))
+	service.atomicTxRunner = func(ctx context.Context, work func(context.Context) error) error {
+		return work(ctx)
+	}
 	return &managedBillFixture{service: service, bills: bills, transfers: transfers, journal: journalRepo, ownerTransfer: item}
 }
 
@@ -208,6 +212,61 @@ func TestManagedBillService_CanonicalReservePayCancelAndReconcile(t *testing.T) 
 		t.Fatalf("payment journal/bill were not reconciled: bill=%+v posting=%+v", reconciled.Bill, posting)
 	}
 
+	reversed, err := fixture.service.ReversePayment(
+		ctx, "tenant-1", condo.Bill.ID, "controller-1", reconciled.Bill.Version,
+		"bank-return-condo-1", "beneficiary account rejected the transfer", "proof://return-condo", time.Time{},
+	)
+	if err != nil {
+		t.Fatalf("reverse reconciled condo payment: %v", err)
+	}
+	assertManagedBillBalance(t, reversed.BalanceBefore, 490000, 30000, 0, 460000)
+	assertManagedBillBalance(t, reversed.BalanceAfter, 560000, 100000, 0, 460000)
+	if reversed.Bill.Status != managed_bill.StatusApproved || len(reversed.Bill.PaymentAttempts) != 1 {
+		t.Fatalf("payment reversal did not reopen the approved bill with one archived attempt: %+v", reversed.Bill)
+	}
+	attempt := reversed.Bill.PaymentAttempts[0]
+	if attempt.PaymentReference != "pix-condo-1" || attempt.ReconciliationReference != "statement-line-1" ||
+		attempt.ReversalReference != "bank-return-condo-1" || attempt.ReversalJournalSourceID == "" ||
+		attempt.ReversalProofReference != "proof://return-condo" {
+		t.Fatalf("payment attempt lost reversal provenance: %+v", attempt)
+	}
+	if posting.Status != journal.StatusReversed {
+		t.Fatalf("original payment journal was not marked reversed: %+v", posting)
+	}
+	reversal := fixture.journal.bySource[attempt.ReversalJournalSourceID]
+	if reversal == nil || reversal.ReversalOf != posting.ID || reversal.ReversedBy != "controller-1" ||
+		!reversal.Date.Equal(attempt.ReversedAt) {
+		t.Fatalf("structured journal reversal not found: %+v", reversal)
+	}
+
+	// Exact reversal replay is a no-op even with the pre-reversal version.
+	reversedRetry, err := fixture.service.ReversePayment(
+		ctx, "tenant-1", condo.Bill.ID, "controller-1", reconciled.Bill.Version,
+		"bank-return-condo-1", "beneficiary account rejected the transfer", "proof://return-condo", time.Time{},
+	)
+	if err != nil {
+		t.Fatalf("payment reversal retry: %v", err)
+	}
+	assertManagedBillBalance(t, reversedRetry.BalanceAfter, 560000, 100000, 0, 460000)
+	storedAfterRetry, _ := fixture.transfers.GetByID(ctx, "tenant-1", "transfer-1")
+	if len(storedAfterRetry.OwnerBalanceMovements) != 2 || len(fixture.journal.bySource) != 2 {
+		t.Fatalf("reversal retry duplicated economic writes: movements=%d journal=%d", len(storedAfterRetry.OwnerBalanceMovements), len(fixture.journal.bySource))
+	}
+
+	repaid, err := fixture.service.Pay(
+		ctx, "tenant-1", condo.Bill.ID, "payer-2", reversed.Bill.Version,
+		"pix-condo-2", "proof://condo-2", time.Time{},
+	)
+	if err != nil {
+		t.Fatalf("pay condo after reversal: %v", err)
+	}
+	assertManagedBillBalance(t, repaid.BalanceBefore, 560000, 100000, 0, 460000)
+	assertManagedBillBalance(t, repaid.BalanceAfter, 490000, 30000, 0, 460000)
+	if repaid.Bill.Status != managed_bill.StatusPaid || len(repaid.Bill.PaymentAttempts) != 1 ||
+		repaid.Bill.PaymentReference != "pix-condo-2" {
+		t.Fatalf("new payment attempt was not activated: %+v", repaid.Bill)
+	}
+
 	approvedIPTU, err := fixture.service.Approve(ctx, "tenant-1", iptu.Bill.ID, "approver-1", 1)
 	if err != nil {
 		t.Fatalf("approve IPTU: %v", err)
@@ -282,6 +341,106 @@ func TestManagedBillService_CancelRequiresPendingTransferAndPayRequiresSegregate
 	stored, _ = fixture.transfers.GetByID(ctx, "tenant-1", "transfer-1")
 	if len(stored.OwnerBalanceMovements) != 0 || stored.OwnerBalance.ReservedCents != 100000 {
 		t.Fatalf("rejected cancellation mutated transfer: %+v", stored)
+	}
+}
+
+func TestManagedBillService_ReversePaymentRequiresSegregatedActorAndExactRetry(t *testing.T) {
+	fixture := newManagedBillFixture(t)
+	ctx := context.Background()
+	reserved, err := fixture.service.EnsureReserved(ctx, managedBillReserveInput("condo", "reserve:condo", "condominio", "Condominio", 70000))
+	if err != nil {
+		t.Fatal(err)
+	}
+	approved, err := fixture.service.Approve(ctx, "tenant-1", reserved.Bill.ID, "approver-1", reserved.Bill.Version)
+	if err != nil {
+		t.Fatal(err)
+	}
+	paid, err := fixture.service.Pay(ctx, "tenant-1", reserved.Bill.ID, "payer-1", approved.Bill.Version, "pix-1", "", time.Time{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	testUnitOfWork := fixture.service.atomicTxRunner
+	fixture.service.atomicTxRunner = nil
+	if _, err := fixture.service.ReversePayment(
+		ctx, "tenant-1", reserved.Bill.ID, "controller-1", paid.Bill.Version,
+		"return-atomic", "bank rejected", "", time.Time{},
+	); !errors.Is(err, ErrManagedBillAtomicUnitOfWork) {
+		t.Fatalf("reversal without atomic unit of work: got %v, want ErrManagedBillAtomicUnitOfWork", err)
+	}
+	fixture.service.atomicTxRunner = testUnitOfWork
+
+	if _, err := fixture.service.ReversePayment(
+		ctx, "tenant-1", reserved.Bill.ID, "payer-1", paid.Bill.Version,
+		"return-1", "bank rejected", "", time.Time{},
+	); !errors.Is(err, ErrManagedBillReversalActorConflict) {
+		t.Fatalf("same payer/reverser: got %v, want ErrManagedBillReversalActorConflict", err)
+	}
+	stored, _ := fixture.transfers.GetByID(ctx, "tenant-1", "transfer-1")
+	if len(stored.OwnerBalanceMovements) != 1 || len(fixture.journal.bySource) != 1 {
+		t.Fatalf("rejected reversal mutated state: movements=%d journal=%d", len(stored.OwnerBalanceMovements), len(fixture.journal.bySource))
+	}
+
+	reversed, err := fixture.service.ReversePayment(
+		ctx, "tenant-1", reserved.Bill.ID, "controller-1", paid.Bill.Version,
+		"return-1", "bank rejected", "proof://return-1", time.Time{},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fixture.service.ReversePayment(
+		ctx, "tenant-1", reserved.Bill.ID, "controller-1", paid.Bill.Version,
+		"return-2", "different command", "", time.Time{},
+	); !errors.Is(err, managed_bill.ErrConcurrentModification) {
+		t.Fatalf("divergent stale reversal: got %v, want ErrConcurrentModification", err)
+	}
+	if _, err := fixture.service.ReversePayment(
+		ctx, "tenant-1", reserved.Bill.ID, "controller-1", paid.Bill.Version,
+		"return-1", "bank rejected", "proof://different", time.Time{},
+	); !errors.Is(err, managed_bill.ErrConcurrentModification) {
+		t.Fatalf("divergent reversal proof: got %v, want ErrConcurrentModification", err)
+	}
+	if _, err := fixture.service.ReversePayment(
+		ctx, "tenant-1", reserved.Bill.ID, "controller-1", paid.Bill.Version,
+		"return-1", "bank rejected", "proof://return-1", reversed.Bill.PaymentAttempts[0].ReversedAt.Add(time.Second),
+	); !errors.Is(err, managed_bill.ErrConcurrentModification) {
+		t.Fatalf("divergent reversal timestamp: got %v, want ErrConcurrentModification", err)
+	}
+	if reversed.Bill.Version != paid.Bill.Version+1 {
+		t.Fatalf("reversal version = %d, want %d", reversed.Bill.Version, paid.Bill.Version+1)
+	}
+}
+
+func TestManagedBillService_ReversePaymentRejectsDivergentPaymentJournal(t *testing.T) {
+	fixture := newManagedBillFixture(t)
+	ctx := context.Background()
+	reserved, err := fixture.service.EnsureReserved(ctx, managedBillReserveInput("condo", "reserve:condo", "condominio", "Condominio", 70000))
+	if err != nil {
+		t.Fatal(err)
+	}
+	approved, err := fixture.service.Approve(ctx, "tenant-1", reserved.Bill.ID, "approver-1", reserved.Bill.Version)
+	if err != nil {
+		t.Fatal(err)
+	}
+	paid, err := fixture.service.Pay(ctx, "tenant-1", reserved.Bill.ID, "payer-1", approved.Bill.Version, "pix-1", "", time.Time{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	posting := fixture.journal.bySource[paid.Bill.PaymentJournalSourceID]
+	posting.Legs[0].ManagedBillID = "another-bill"
+
+	if _, err := fixture.service.ReversePayment(
+		ctx, "tenant-1", reserved.Bill.ID, "controller-1", paid.Bill.Version,
+		"return-1", "bank rejected", "", time.Time{},
+	); !errors.Is(err, journal.ErrSourceEventConflict) {
+		t.Fatalf("divergent payment journal: got %v, want ErrSourceEventConflict", err)
+	}
+	stored, _ := fixture.transfers.GetByID(ctx, "tenant-1", "transfer-1")
+	if len(stored.OwnerBalanceMovements) != 1 || stored.OwnerBalance.TotalCents != 490000 || stored.OwnerBalance.ReservedCents != 30000 || len(fixture.journal.bySource) != 1 {
+		t.Fatalf("rejected journal witness mutated state: transfer=%+v journal=%d", stored, len(fixture.journal.bySource))
+	}
+	storedBill, _ := fixture.bills.GetByID(ctx, "tenant-1", reserved.Bill.ID)
+	if storedBill.Status != managed_bill.StatusPaid || len(storedBill.PaymentAttempts) != 0 {
+		t.Fatalf("rejected journal witness mutated bill: %+v", storedBill)
 	}
 }
 

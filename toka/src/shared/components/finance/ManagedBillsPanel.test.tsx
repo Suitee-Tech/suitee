@@ -81,6 +81,38 @@ const paidBill: ManagedBill = {
   updated_at: "2026-08-08T12:00:00Z",
 };
 
+const reversedBill: ManagedBill = {
+  ...approvedBill,
+  version: 4,
+  payment_attempts: [
+    {
+      id: "attempt-pix-700",
+      payment_reference: "PIX-E2E-700",
+      payment_journal_source_id: "journal-payment-700",
+      paid_by: "financeiro-3",
+      paid_at: "2026-08-08T12:00:00Z",
+      reversal_reference: "ESTORNO-PIX-700",
+      reversal_journal_source_id: "journal-reversal-700",
+      reversal_proof_reference: "https://proof.example/reversal.pdf",
+      reversed_by: "financeiro-4",
+      reversed_at: "2026-08-09T10:30:00Z",
+      reversal_reason: "Pagamento devolvido pelo banco",
+    },
+  ],
+  history: [
+    ...paidBill.history,
+    {
+      action: "payment_reversed",
+      actor: "financeiro-4",
+      at: "2026-08-09T10:30:00Z",
+      version: 4,
+      reference: "ESTORNO-PIX-700",
+      reason: "Pagamento devolvido pelo banco",
+    },
+  ],
+  updated_at: "2026-08-09T10:30:00Z",
+};
+
 const reservedBill: ManagedBill = {
   ...approvedBill,
   id: "managed-bill-iptu",
@@ -135,6 +167,13 @@ const paidResult: ManagedBillMutationResult = {
   coverage_complete: true,
 };
 
+const reversedResult: ManagedBillMutationResult = {
+  bill: reversedBill,
+  owner_balance_before: paidResult.owner_balance_after,
+  owner_balance_after: paidResult.owner_balance_before,
+  coverage_complete: true,
+};
+
 afterEach(() => {
   vi.restoreAllMocks();
 });
@@ -143,8 +182,8 @@ describe("getManagedBillActions", () => {
   it("expõe somente as ações válidas em cada estado", () => {
     expect(getManagedBillActions("RESERVED")).toEqual(["approve", "cancel"]);
     expect(getManagedBillActions("APPROVED")).toEqual(["pay", "cancel"]);
-    expect(getManagedBillActions("PAID")).toEqual(["reconcile"]);
-    expect(getManagedBillActions("RECONCILED")).toEqual([]);
+    expect(getManagedBillActions("PAID")).toEqual(["reconcile", "reverse"]);
+    expect(getManagedBillActions("RECONCILED")).toEqual(["reverse"]);
     expect(getManagedBillActions("CANCELLED")).toEqual([]);
   });
 });
@@ -166,7 +205,7 @@ describe("ManagedBillsPanel", () => {
     );
 
     expect(await screen.findByText("Condomínio Palmeiras")).toBeInTheDocument();
-    await user.click(screen.getByText("Trilha (2) · evidências (1)"));
+    await user.click(screen.getByText("Trilha (2) · tentativas (0) · evidências (1)"));
     const opaqueReference = screen.getByText("Referência: javascript:alert('não abrir')");
     expect(opaqueReference).toBeInTheDocument();
     expect(opaqueReference.closest("a")).toBeNull();
@@ -230,6 +269,63 @@ describe("ManagedBillsPanel", () => {
     rerender(panelWithPermissions({ contractId: "ctr-palmeiras" }, ["finance:write"]));
     expect(screen.queryByRole("button", { name: "Aprovar" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Cancelar" })).toBeInTheDocument();
+  });
+
+  it("reserva o estorno para alta confiança e mantém a conciliação em finance:write", async () => {
+    vi.spyOn(managedBillService, "list").mockResolvedValue({
+      data: [paidBill],
+      meta: { total: 1, limit: 25, page: 1, totalPages: 1 },
+    });
+
+    const { rerender } = render(
+      panelWithPermissions({ contractId: "ctr-palmeiras" }, ["finance:write"]),
+    );
+
+    expect(await screen.findByText("Condomínio Palmeiras")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Conciliar" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Estornar pagamento" })).not.toBeInTheDocument();
+
+    rerender(panelWithPermissions({ contractId: "ctr-palmeiras" }, ["finance:approve_transfer"]));
+    expect(screen.queryByRole("button", { name: "Conciliar" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Estornar pagamento" })).toBeInTheDocument();
+  });
+
+  it("estorna uma conta paga, arquiva a tentativa e permite registrar novo pagamento", async () => {
+    vi.spyOn(managedBillService, "list").mockResolvedValue({
+      data: [paidBill],
+      meta: { total: 1, limit: 25, page: 1, totalPages: 1 },
+    });
+    const reversePayment = vi.spyOn(managedBillService, "reversePayment").mockResolvedValue(reversedResult);
+    const user = userEvent.setup();
+
+    render(panelWithPermissions({ contractId: "ctr-palmeiras" }));
+
+    expect(await screen.findByText("Paga — aguardando conciliação")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Estornar pagamento" }));
+
+    const dialog = screen.getByRole("dialog");
+    await user.type(within(dialog).getByLabelText(/Referência do estorno/i), "ESTORNO-PIX-700");
+    await user.type(within(dialog).getByLabelText(/Motivo do estorno/i), "Pagamento devolvido pelo banco");
+    await user.type(within(dialog).getByLabelText(/comprovante do estorno/i), "https://proof.example/reversal.pdf");
+    await user.click(within(dialog).getByRole("button", { name: "Confirmar estorno" }));
+
+    await waitFor(() => {
+      expect(reversePayment).toHaveBeenCalledWith("managed-bill-condominio", {
+        expected_version: 3,
+        reversal_reference: "ESTORNO-PIX-700",
+        reason: "Pagamento devolvido pelo banco",
+        proof_url: "https://proof.example/reversal.pdf",
+      });
+    });
+
+    expect(await screen.findByText("Aprovada")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Registrar pagamento" })).toBeInTheDocument();
+    await user.click(screen.getByText("Trilha (4) · tentativas (1) · evidências (1)"));
+    expect(screen.getByText(/Pagamento estornado · v4/)).toBeInTheDocument();
+    expect(screen.getByText("Tentativas anteriores de pagamento")).toBeInTheDocument();
+    expect(screen.getByText(/PIX-E2E-700 · estornada/)).toBeInTheDocument();
+    expect(screen.getByText(/Estorno: ESTORNO-PIX-700/)).toBeInTheDocument();
+    expect(screen.getAllByText(/Pagamento devolvido pelo banco/).length).toBeGreaterThan(0);
   });
 
   it("pagina no servidor, mostra o total e volta à primeira página ao trocar escopo ou busca", async () => {
@@ -316,6 +412,12 @@ describe("managedBillService", () => {
       expected_version: 3,
       reconciliation_reference: "bank-transaction-700",
     });
+    await managedBillService.reversePayment(approvedBill.id, {
+      expected_version: 4,
+      reversal_reference: "bank-reversal-700",
+      reason: "Pagamento devolvido",
+      proof_url: "https://files.example/reversal.pdf",
+    });
     await managedBillService.cancel(approvedBill.id, {
       expected_version: 2,
       reason: "Documento emitido em duplicidade",
@@ -325,6 +427,7 @@ describe("managedBillService", () => {
       "/managed-bills/managed-bill-condominio/approve",
       "/managed-bills/managed-bill-condominio/pay",
       "/managed-bills/managed-bill-condominio/reconcile",
+      "/managed-bills/managed-bill-condominio/reverse-payment",
       "/managed-bills/managed-bill-condominio/cancel",
     ]);
     expect(post.mock.calls.map((call) => call[1])).toEqual([
@@ -335,6 +438,12 @@ describe("managedBillService", () => {
         proof_url: "https://files.example/proof.pdf",
       },
       { expected_version: 3, reconciliation_reference: "bank-transaction-700" },
+      {
+        expected_version: 4,
+        reversal_reference: "bank-reversal-700",
+        reason: "Pagamento devolvido",
+        proof_url: "https://files.example/reversal.pdf",
+      },
       { expected_version: 2, reason: "Documento emitido em duplicidade" },
     ]);
 

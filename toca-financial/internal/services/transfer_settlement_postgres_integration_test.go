@@ -35,7 +35,7 @@ func TestOwnerTransferSettlementPostgresAtomicIdempotentAndBalanced(t *testing.T
 	t.Cleanup(func() {
 		cleanupCtx, cleanupCancel := context.WithTimeout(pkgcontext.WithTenantID(context.Background(), tenantID), 10*time.Second)
 		defer cleanupCancel()
-		if _, err := db.Exec(cleanupCtx, `DELETE FROM financial.journal_entries
+		if _, err := deleteJournalFixturesInTest(cleanupCtx, db, `SELECT id::text FROM financial.journal_entries
 			WHERE tenant_id = $1
 			  AND (metadata->>'source_event_id') IN ($2, $3, $4, $5, $6, $7)`,
 			tenantID, receiptSourceID, condoSourceID, iptuSourceID,
@@ -165,14 +165,14 @@ func TestOwnerTransferSettlementPostgresAtomicIdempotentAndBalanced(t *testing.T
 	// The production RabbitMQ bus writes its outbox row inside this same
 	// transaction. If that write fails, neither PROCESSED nor the canonical
 	// journal may escape; a later retry must complete exactly once.
-	result, err := db.Exec(ctx, `DELETE FROM financial.journal_entries
+	rows, err := deleteJournalFixturesInTest(ctx, db, `SELECT id::text FROM financial.journal_entries
 		WHERE tenant_id = $1 AND (metadata->>'source_event_id') = $2`,
 		tenantID, conflictSettlementSourceID)
 	if err != nil {
 		t.Fatalf("delete divergent settlement fixture: %v", err)
 	}
-	if rows, rowsErr := result.RowsAffected(); rowsErr != nil || rows != 1 {
-		t.Fatalf("deleted divergent settlement rows = %d, err=%v", rows, rowsErr)
+	if rows != 1 {
+		t.Fatalf("deleted divergent settlement rows = %d, want 1", rows)
 	}
 	outboxErr := errors.New("forced transfer outbox failure")
 	failingOutbox := &failingTransferOutboxBus{err: outboxErr}
