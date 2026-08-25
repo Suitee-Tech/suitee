@@ -50,9 +50,17 @@ const TYPE_OPTIONS = [
 ];
 
 const lineItemSchema = z.object({
+  id: z.string().optional(),
   description: z.string(),
   amount: z.number().optional(),
+  source_type: z.string().optional(),
+  source_id: z.string().optional(),
+  economic_owner_id: z.string().optional(),
+  settlement_mode: z.enum(["arrecadacao", "liquidacao_direta", "reembolso", "compensacao"]).optional(),
+  rule_version_id: z.string().optional(),
 });
+
+type FormLineItem = z.infer<typeof lineItemSchema>;
 
 type FormValues = {
   contract_id: string;
@@ -62,7 +70,7 @@ type FormValues = {
   due_date: string; // yyyy-mm-dd
   description: string;
   discount?: number;
-  line_items: Array<{ description: string; amount?: number }>;
+  line_items: FormLineItem[];
 };
 
 export function NovaCobrancaModal(props: NovaCobrancaModalProps) {
@@ -121,8 +129,14 @@ export function NovaCobrancaModal(props: NovaCobrancaModalProps) {
     description: initial?.description || "",
     discount: initial?.discount,
     line_items: (initial?.line_items ?? []).map((li) => ({
+      id: li.id,
       description: li.description,
       amount: li.amount_cents / 100,
+      source_type: li.source_type,
+      source_id: li.source_id,
+      economic_owner_id: li.economic_owner_id,
+      settlement_mode: li.settlement_mode,
+      rule_version_id: li.rule_version_id,
     })),
   });
 
@@ -195,9 +209,10 @@ export function NovaCobrancaModal(props: NovaCobrancaModalProps) {
     }
     const lineItemsPayload =
       values.line_items.length > 0
-        ? values.line_items.map((li) => ({
+        ? values.line_items.map(({ amount, ...li }) => ({
+            ...li,
             description: li.description.trim(),
-            amount_cents: Math.round((li.amount ?? 0) * 100),
+            amount_cents: Math.round((amount ?? 0) * 100),
           }))
         : undefined;
     const finalAmount = values.line_items.length > 0 ? lineItemsTotal : values.amount;

@@ -8,10 +8,47 @@ const newIdempotencyKey = () => {
 };
 
 export interface ChargeLineItem {
+  id?: string;
   description: string;
   amount_cents: number;
   source_type?: string;
   source_id?: string;
+  economic_owner_id?: string;
+  settlement_mode?: ChargeSettlementMode;
+  rule_version_id?: string;
+}
+
+export type ChargeSettlementMode =
+  | "arrecadacao"
+  | "liquidacao_direta"
+  | "reembolso"
+  | "compensacao";
+
+export type ChargeAllocationType =
+  | "revenue"
+  | "owner_payable"
+  | "commission_payable"
+  | "partner_payable"
+  | "royalty_payable"
+  | "tax_withheld";
+
+export interface ChargeAllocation {
+  id: string;
+  payment_id: string;
+  charge_item_id: string;
+  amount_cents: number;
+  allocation_type: ChargeAllocationType;
+  beneficiary_party_id: string;
+  rule_version_id: string;
+}
+
+export interface ChargePaymentEntry {
+  id?: string;
+  amount_cents: number;
+  method: string;
+  paid_at: string;
+  allocation_method?: string;
+  allocations?: ChargeAllocation[];
 }
 
 export interface Charge {
@@ -33,6 +70,7 @@ export interface Charge {
   paid_at?: string;
   paid_amount?: number;
   payment_method?: string;
+  payments?: ChargePaymentEntry[];
   status: string;
   line_items?: ChargeLineItem[];
   reminders_sent?: ChargeReminderEntry[];

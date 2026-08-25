@@ -42,6 +42,10 @@ func TestFinancialReportingPostgres_EndToEndConsistency(t *testing.T) {
 	to := now.Add(time.Hour)
 
 	partialChargeID := uuid.NewString()
+	partialPaymentOneID := uuid.NewString()
+	partialPaymentTwoID := uuid.NewString()
+	partialRevenueItemID := uuid.NewString()
+	partialOwnerItemID := uuid.NewString()
 	paidChargeID := uuid.NewString()
 	reversedChargeID := uuid.NewString()
 	pendingChargeID := uuid.NewString()
@@ -117,9 +121,25 @@ func TestFinancialReportingPostgres_EndToEndConsistency(t *testing.T) {
 		"type": "SALE", "description": "Sinal / Entrada", "status": "Parcialmente Pago",
 		"total_amount": 100.00, "paid_amount": 40.00, "due_date": now.Add(-48 * time.Hour),
 		"paid_at": now.Add(-3 * time.Hour), "updated_at": now.Add(-3 * time.Hour),
+		"line_items": []map[string]any{
+			{"id": partialRevenueItemID, "description": "Receita própria", "amount_cents": 2000, "rule_version_id": "test-v1"},
+			{"id": partialOwnerItemID, "description": "Valor de terceiro", "amount_cents": 8000, "rule_version_id": "test-v1"},
+		},
 		"payments": []map[string]any{
-			{"id": uuid.NewString(), "amount_cents": 2500, "method": "PIX", "paid_at": now.Add(-4 * time.Hour)},
-			{"id": uuid.NewString(), "amount_cents": 1500, "method": "PIX", "paid_at": now.Add(-3 * time.Hour)},
+			{
+				"id": partialPaymentOneID, "amount_cents": 2500, "method": "PIX", "paid_at": now.Add(-4 * time.Hour),
+				"allocations": []map[string]any{
+					{"id": uuid.NewString(), "payment_id": partialPaymentOneID, "charge_item_id": partialRevenueItemID, "amount_cents": 500, "allocation_type": "revenue", "beneficiary_party_id": uuid.NewString(), "rule_version_id": "test-v1"},
+					{"id": uuid.NewString(), "payment_id": partialPaymentOneID, "charge_item_id": partialOwnerItemID, "amount_cents": 2000, "allocation_type": "owner_payable", "beneficiary_party_id": uuid.NewString(), "rule_version_id": "test-v1"},
+				},
+			},
+			{
+				"id": partialPaymentTwoID, "amount_cents": 1500, "method": "PIX", "paid_at": now.Add(-3 * time.Hour),
+				"allocations": []map[string]any{
+					{"id": uuid.NewString(), "payment_id": partialPaymentTwoID, "charge_item_id": partialRevenueItemID, "amount_cents": 300, "allocation_type": "revenue", "beneficiary_party_id": uuid.NewString(), "rule_version_id": "test-v1"},
+					{"id": uuid.NewString(), "payment_id": partialPaymentTwoID, "charge_item_id": partialOwnerItemID, "amount_cents": 1200, "allocation_type": "owner_payable", "beneficiary_party_id": uuid.NewString(), "rule_version_id": "test-v1"},
+				},
+			},
 		},
 	}, now.Add(-72*time.Hour), now.Add(-3*time.Hour))
 	insertFinancialFixture(t, ctx, db, "charges", paidChargeID, tenantID, map[string]any{
@@ -127,6 +147,9 @@ func TestFinancialReportingPostgres_EndToEndConsistency(t *testing.T) {
 		"type": "RENT", "description": "Aluguel legado", "status": "Pago",
 		"total_amount": 50.00, "due_date": now.Add(-24 * time.Hour),
 		"paid_at": now.Add(-2 * time.Hour), "updated_at": now.Add(-2 * time.Hour),
+		"payments": []map[string]any{
+			{"id": uuid.NewString(), "amount_cents": 5000, "method": "PIX", "paid_at": now.Add(-2 * time.Hour)},
+		},
 	}, now.Add(-48*time.Hour), now.Add(-2*time.Hour))
 	insertFinancialFixture(t, ctx, db, "charges", reversedChargeID, tenantID, map[string]any{
 		"id": reversedChargeID, "tenant_id": tenantID, "contract_id": uuid.NewString(),
@@ -224,8 +247,8 @@ func TestFinancialReportingPostgres_EndToEndConsistency(t *testing.T) {
 	if err != nil {
 		t.Fatalf("revenue by type: %v", err)
 	}
-	if got := sumCategoryCents(revenue); got != 9000 {
-		t.Fatalf("realized revenue cents = %d, want 9000 (partials + legacy paid, reversals net zero)", got)
+	if got := sumCategoryCents(revenue); got != 5800 {
+		t.Fatalf("realized revenue cents = %d, want 5800 (revenue allocations + legacy paid, reversals net zero)", got)
 	}
 	expense, err := reportRepo.ExpenseByCategory(ctx, tenantID, from, to)
 	if err != nil {

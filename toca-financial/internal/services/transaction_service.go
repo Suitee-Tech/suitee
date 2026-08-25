@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -171,13 +172,21 @@ type ManualCommissionInput struct {
 	Amount     float64 `json:"amount"`
 }
 
+// ManualCommissionRetentionInput records the intentional part of a receipt's
+// commission pool retained as agency revenue. It participates in validation
+// and idempotency, but never materializes a Commission payable or a separate
+// commission Transaction line.
+type ManualCommissionRetentionInput struct {
+	Percentage float64 `json:"percentage"`
+	Amount     float64 `json:"amount"`
+}
+
 var manualCommissionRoles = map[string]struct{}{
 	"captador":    {},
 	"co_captador": {},
 	"visitador":   {},
 	"atendente":   {},
 	"fechamento":  {},
-	"imobiliaria": {},
 }
 
 type manualCommissionMirrorKey struct {
@@ -209,7 +218,7 @@ func manualAggregateMirrorKey(item ManualCommissionInput) manualCommissionMirror
 // linked Commission. The ordinary transaction-only endpoint remains valid,
 // while a request with commissions fails closed if no shared DB transaction is
 // configured.
-func (s *TransactionService) BatchCreatePosting(ctx context.Context, tenantID, operationKey string, items []BatchCreateInput, commissions []ManualCommissionInput) ([]BatchCreateOutput, error) {
+func (s *TransactionService) BatchCreatePosting(ctx context.Context, tenantID, operationKey string, items []BatchCreateInput, commissions []ManualCommissionInput, retention *ManualCommissionRetentionInput) ([]BatchCreateOutput, error) {
 	tenantID = strings.TrimSpace(tenantID)
 	operationKey = strings.TrimSpace(operationKey)
 	if operationKey == "" {
@@ -219,6 +228,9 @@ func (s *TransactionService) BatchCreatePosting(ctx context.Context, tenantID, o
 		return nil, fmt.Errorf("%w: tenant_id is required", transaction.ErrBatchValidation)
 	}
 	if len(commissions) == 0 {
+		if retention != nil {
+			return nil, fmt.Errorf("%w: commission_retention requires broker commissions", transaction.ErrBatchValidation)
+		}
 		if err := validateCommissionMirrors(items, nil); err != nil {
 			return nil, err
 		}
@@ -227,8 +239,13 @@ func (s *TransactionService) BatchCreatePosting(ctx context.Context, tenantID, o
 	if s.manualCommissionService == nil {
 		return nil, fmt.Errorf("manual commission persistence is not configured")
 	}
+	receiptContractID, err := manualCommissionReceiptContract(items)
+	if err != nil {
+		return nil, err
+	}
+	hasReceipt := receiptContractID != ""
 	normalizedCommissions := make([]ManualCommissionInput, len(commissions))
-	var percentageTotal float64
+	var rawPercentageTotal float64
 	for i, item := range commissions {
 		item.DealID = strings.TrimSpace(item.DealID)
 		item.ContractID = strings.TrimSpace(item.ContractID)
@@ -236,6 +253,12 @@ func (s *TransactionService) BatchCreatePosting(ctx context.Context, tenantID, o
 		item.Role = strings.ToLower(strings.TrimSpace(item.Role))
 		if item.DealID == "" || item.BrokerID == "" {
 			return nil, fmt.Errorf("%w: commission %d requires deal_id and broker_id", transaction.ErrBatchValidation, i)
+		}
+		if hasReceipt && item.ContractID != receiptContractID {
+			return nil, fmt.Errorf("%w: commission %d contract_id %q does not match receipt contract_id %q", transaction.ErrBatchValidation, i, item.ContractID, receiptContractID)
+		}
+		if item.Role == "imobiliaria" {
+			return nil, fmt.Errorf("%w: commission %d cannot make agency retention a payable", transaction.ErrBatchValidation, i)
 		}
 		if _, ok := manualCommissionRoles[item.Role]; !ok {
 			return nil, fmt.Errorf("%w: commission %d requires a valid role", transaction.ErrBatchValidation, i)
@@ -249,23 +272,32 @@ func (s *TransactionService) BatchCreatePosting(ctx context.Context, tenantID, o
 		if item.Percentage < 0 || item.Percentage > 100 || math.IsNaN(item.Percentage) || math.IsInf(item.Percentage, 0) {
 			return nil, fmt.Errorf("%w: commission %d percentage must be between 0 and 100", transaction.ErrBatchValidation, i)
 		}
-		percentageTotal += item.Percentage
+		if hasReceipt && item.Percentage <= 0 {
+			return nil, fmt.Errorf("%w: commission %d percentage must be in (0, 100] for a receipt distribution", transaction.ErrBatchValidation, i)
+		}
+		rawPercentageTotal += item.Percentage
 		normalizedCommissions[i] = item
+	}
+	percentageTotal := roundManualCommissionPercentage(rawPercentageTotal)
+	// Manual Commission entities are liabilities payable to brokers. Agency
+	// retention is an explicit command component: it closes the distribution
+	// and the fingerprint without becoming a payable or ledger mirror.
+	if hasReceipt && len(normalizedCommissions) > 0 && percentageTotal <= 0 {
+		return nil, fmt.Errorf("%w: commission percentages must total more than 0%%", transaction.ErrBatchValidation)
 	}
 	if percentageTotal > 100.01 {
 		return nil, fmt.Errorf("%w: commission percentages total %.4f%%, above 100%%", transaction.ErrBatchValidation, percentageTotal)
 	}
-	for _, item := range items {
-		if transaction.Type(strings.TrimSpace(item.Type)) == transaction.TypeReceita && math.Abs(percentageTotal-100) > 0.01 {
-			return nil, fmt.Errorf("%w: a receipt commission distribution must total 100%%, got %.4f%%", transaction.ErrBatchValidation, percentageTotal)
-		}
+	normalizedRetention, err := validateManualCommissionRetention(hasReceipt, percentageTotal, rawPercentageTotal, normalizedCommissions, retention)
+	if err != nil {
+		return nil, err
 	}
 	if err := validateCommissionMirrors(items, normalizedCommissions); err != nil {
 		return nil, err
 	}
 
 	work := func(execCtx context.Context) ([]BatchCreateOutput, error) {
-		outputs, retry, err := s.batchCreate(execCtx, tenantID, operationKey, items, normalizedCommissions)
+		outputs, retry, err := s.batchCreate(execCtx, tenantID, operationKey, items, normalizedCommissions, normalizedRetention)
 		if err != nil {
 			return nil, err
 		}
@@ -299,12 +331,121 @@ func (s *TransactionService) BatchCreatePosting(ctx context.Context, tenantID, o
 		return nil, fmt.Errorf("atomic manual posting requires a database transaction")
 	}
 	var outputs []BatchCreateOutput
-	err := s.db.RunInTx(ctx, func(dbTx *sqlx.Tx) error {
+	err = s.db.RunInTx(ctx, func(dbTx *sqlx.Tx) error {
 		var err error
 		outputs, err = work(database.WithTx(ctx, dbTx))
 		return err
 	})
 	return outputs, err
+}
+
+func manualCommissionReceiptContract(items []BatchCreateInput) (string, error) {
+	receiptContractID := ""
+	for i, item := range items {
+		if transaction.Type(strings.TrimSpace(item.Type)) != transaction.TypeReceita {
+			continue
+		}
+		contractID := strings.TrimSpace(item.ContractID)
+		if contractID == "" {
+			return "", fmt.Errorf("%w: receipt transaction %d requires contract_id when commissions are distributed", transaction.ErrBatchValidation, i)
+		}
+		if receiptContractID == "" {
+			receiptContractID = contractID
+			continue
+		}
+		if receiptContractID != contractID {
+			return "", fmt.Errorf("%w: receipt commission distribution cannot span contracts %q and %q", transaction.ErrBatchValidation, receiptContractID, contractID)
+		}
+	}
+	return receiptContractID, nil
+}
+
+func roundManualCommissionPercentage(value float64) float64 {
+	return math.Round(value*10_000) / 10_000
+}
+
+func validateManualCommissionRetention(hasReceipt bool, brokerPercentageTotal, rawBrokerPercentageTotal float64, commissions []ManualCommissionInput, retention *ManualCommissionRetentionInput) (*ManualCommissionRetentionInput, error) {
+	if !hasReceipt {
+		if retention != nil {
+			return nil, fmt.Errorf("%w: commission_retention requires a receipt", transaction.ErrBatchValidation)
+		}
+		return nil, nil
+	}
+
+	if retention == nil {
+		if brokerPercentageTotal >= 100 && brokerPercentageTotal <= 100.01 {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("%w: commission_retention is required for the remaining %.4f%%", transaction.ErrBatchValidation, 100-brokerPercentageTotal)
+	}
+	if brokerPercentageTotal >= 100 {
+		return nil, fmt.Errorf("%w: commission_retention is not allowed when broker commissions already total 100%%", transaction.ErrBatchValidation)
+	}
+
+	normalized := *retention
+	normalized.Percentage = roundManualCommissionPercentage(normalized.Percentage)
+	if math.IsNaN(normalized.Percentage) || math.IsInf(normalized.Percentage, 0) || normalized.Percentage <= 0 || normalized.Percentage > 100 {
+		return nil, fmt.Errorf("%w: commission_retention percentage must be greater than 0 and at most 100", transaction.ErrBatchValidation)
+	}
+	expectedRetentionPercentage := roundManualCommissionPercentage(100 - brokerPercentageTotal)
+	if math.Abs(normalized.Percentage-expectedRetentionPercentage) > 0.0000001 {
+		return nil, fmt.Errorf("%w: commission_retention percentage is %.4f%%, want the exact %.4f%% remainder", transaction.ErrBatchValidation, normalized.Percentage, expectedRetentionPercentage)
+	}
+	if math.IsNaN(normalized.Amount) || math.IsInf(normalized.Amount, 0) || normalized.Amount < 0 {
+		return nil, fmt.Errorf("%w: commission_retention amount must be non-negative and finite", transaction.ErrBatchValidation)
+	}
+	if !hasCentPrecision(normalized.Amount) {
+		return nil, fmt.Errorf("%w: commission_retention amount must have at most two decimal places", transaction.ErrBatchValidation)
+	}
+
+	var brokerAmountCents int64
+	for _, item := range commissions {
+		brokerAmountCents += int64(math.Round(item.Amount * 100))
+	}
+	retentionAmountCents := int64(math.Round(normalized.Amount * 100))
+	poolCents := brokerAmountCents + retentionAmountCents
+	expectedBrokerCents := int64(math.Round(float64(poolCents) * brokerPercentageTotal / 100))
+	if brokerAmountCents != expectedBrokerCents {
+		return nil, fmt.Errorf("%w: broker commission amount is %d cents, want %d cents for %.4f%% of the %d-cent pool", transaction.ErrBatchValidation, brokerAmountCents, expectedBrokerCents, brokerPercentageTotal, poolCents)
+	}
+	expectedCommissionCents := allocateManualCommissionCents(expectedBrokerCents, commissions, rawBrokerPercentageTotal)
+	for i, item := range commissions {
+		actualCents := int64(math.Round(item.Amount * 100))
+		if actualCents != expectedCommissionCents[i] {
+			return nil, fmt.Errorf("%w: commission %d amount is %d cents, want %d cents from the deterministic broker allocation", transaction.ErrBatchValidation, i, actualCents, expectedCommissionCents[i])
+		}
+	}
+	return &normalized, nil
+}
+
+func allocateManualCommissionCents(brokerPoolCents int64, commissions []ManualCommissionInput, percentageTotal float64) []int64 {
+	allocated := make([]int64, len(commissions))
+	if brokerPoolCents <= 0 || len(commissions) == 0 || percentageTotal <= 0 {
+		return allocated
+	}
+	type remainderRank struct {
+		index    int
+		fraction float64
+	}
+	ranks := make([]remainderRank, len(commissions))
+	var floorTotal int64
+	for i, item := range commissions {
+		exact := float64(brokerPoolCents) * item.Percentage / percentageTotal
+		floorCents := int64(math.Floor(exact))
+		allocated[i] = floorCents
+		floorTotal += floorCents
+		ranks[i] = remainderRank{index: i, fraction: exact - float64(floorCents)}
+	}
+	sort.Slice(ranks, func(i, j int) bool {
+		if ranks[i].fraction == ranks[j].fraction {
+			return ranks[i].index < ranks[j].index
+		}
+		return ranks[i].fraction > ranks[j].fraction
+	})
+	for remainder := brokerPoolCents - floorTotal; remainder > 0; remainder-- {
+		allocated[ranks[(brokerPoolCents-floorTotal-remainder)%int64(len(ranks))].index]++
+	}
+	return allocated
 }
 
 func validateCommissionMirrors(items []BatchCreateInput, commissions []ManualCommissionInput) error {
@@ -317,6 +458,9 @@ func validateCommissionMirrors(items []BatchCreateInput, commissions []ManualCom
 		key := manualTransactionMirrorKey(item)
 		if key.brokerID == "" {
 			return fmt.Errorf("%w: commission transaction %d requires broker_id", transaction.ErrBatchValidation, i)
+		}
+		if key.role == "imobiliaria" {
+			return fmt.Errorf("%w: commission transaction %d cannot make agency retention a payable", transaction.ErrBatchValidation, i)
 		}
 		if _, ok := manualCommissionRoles[key.role]; !ok {
 			return fmt.Errorf("%w: commission transaction %d requires a valid role", transaction.ErrBatchValidation, i)
@@ -416,20 +560,20 @@ func (s *TransactionService) verifyManualCommissionCardinality(ctx context.Conte
 // under those source IDs rather than fresh request-side objects.
 func (s *TransactionService) BatchCreate(ctx context.Context, tenantID string, operationKey string, items []BatchCreateInput) ([]BatchCreateOutput, error) {
 	if database.TxFromCtx(ctx) != nil || s.db == nil {
-		outputs, _, err := s.batchCreate(ctx, tenantID, operationKey, items, nil)
+		outputs, _, err := s.batchCreate(ctx, tenantID, operationKey, items, nil, nil)
 		return outputs, err
 	}
 
 	var outputs []BatchCreateOutput
 	err := s.db.RunInTx(ctx, func(dbTx *sqlx.Tx) error {
 		var err error
-		outputs, _, err = s.batchCreate(database.WithTx(ctx, dbTx), tenantID, operationKey, items, nil)
+		outputs, _, err = s.batchCreate(database.WithTx(ctx, dbTx), tenantID, operationKey, items, nil, nil)
 		return err
 	})
 	return outputs, err
 }
 
-func (s *TransactionService) batchCreate(ctx context.Context, tenantID string, operationKey string, items []BatchCreateInput, commissions []ManualCommissionInput) ([]BatchCreateOutput, bool, error) {
+func (s *TransactionService) batchCreate(ctx context.Context, tenantID string, operationKey string, items []BatchCreateInput, commissions []ManualCommissionInput, retention *ManualCommissionRetentionInput) ([]BatchCreateOutput, bool, error) {
 	tenantID = strings.TrimSpace(tenantID)
 	operationKey = strings.TrimSpace(operationKey)
 	if operationKey == "" {
@@ -501,7 +645,7 @@ func (s *TransactionService) batchCreate(ctx context.Context, tenantID string, o
 		return outputs, false, fmt.Errorf("%w: %s", transaction.ErrBatchValidation, strings.Join(validationErrors, "; "))
 	}
 
-	fingerprint := manualPostingFingerprint(txs, commissions)
+	fingerprint := manualPostingFingerprint(txs, commissions, retention)
 	for _, tx := range txs {
 		tx.BatchFingerprint = fingerprint
 		tx.BatchLineCount = len(txs)
@@ -603,9 +747,13 @@ func sameBatchManifest(canonical, expected *transaction.Transaction) bool {
 		canonical.CommissionCount == expected.CommissionCount
 }
 
-func manualPostingFingerprint(txs []*transaction.Transaction, commissions []ManualCommissionInput) string {
+func manualPostingFingerprint(txs []*transaction.Transaction, commissions []ManualCommissionInput, retention *ManualCommissionRetentionInput) string {
 	h := sha256.New()
-	fmt.Fprintf(h, "manual-posting:v1\nlines=%d\ncommissions=%d\n", len(txs), len(commissions))
+	version := "v1"
+	if retention != nil {
+		version = "v2"
+	}
+	fmt.Fprintf(h, "manual-posting:%s\nlines=%d\ncommissions=%d\n", version, len(txs), len(commissions))
 	for i, tx := range txs {
 		fmt.Fprintf(h, "tx[%d]=contract:%q,type:%q,description:%q,cents:%d,date:%q,category:%q,payment:%q\n",
 			i,
@@ -628,6 +776,12 @@ func manualPostingFingerprint(txs []*transaction.Transaction, commissions []Manu
 			strings.ToLower(strings.TrimSpace(item.Role)),
 			int64(math.Round(item.Percentage*1_000_000)),
 			int64(math.Round(item.Amount*100)),
+		)
+	}
+	if retention != nil {
+		fmt.Fprintf(h, "commission-retention=percentage-1e6:%d,cents:%d\n",
+			int64(math.Round(retention.Percentage*1_000_000)),
+			int64(math.Round(retention.Amount*100)),
 		)
 	}
 	return hex.EncodeToString(h.Sum(nil))

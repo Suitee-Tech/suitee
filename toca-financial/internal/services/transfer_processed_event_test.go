@@ -2,10 +2,14 @@ package services
 
 import (
 	"context"
+	"errors"
 	"sync"
 	"testing"
 
+	"github.com/jmoiron/sqlx"
+	"github.com/oginoino/toca/pkg/database"
 	"github.com/oginoino/toca/pkg/events"
+	"github.com/oginoino/toca/toca-financial/internal/domain/journal"
 	"github.com/oginoino/toca/toca-financial/internal/domain/transfer"
 )
 
@@ -158,5 +162,206 @@ func TestTransferService_Process_NotFound(t *testing.T) {
 	}
 	if len(bus.get()) != 0 {
 		t.Errorf("no event should be published when transfer not found")
+	}
+}
+
+func TestOwnerTransferSettlementJournalEntryUsesAvailableCentsAndTrace(t *testing.T) {
+	owner := transfer.New("contract-1", "owner-1", "property-1", "tenant-1", "2026-08",
+		5000, 8, 0, 0, nil, "")
+	owner.ID = "transfer-1"
+	balance, err := transfer.NewOwnerBalance(560000, 100000, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := owner.SetAllocatedOwnerBalance(balance, 40000); err != nil {
+		t.Fatal(err)
+	}
+	if err := owner.Approve("approver-1", "Ana"); err != nil {
+		t.Fatal(err)
+	}
+	if err := owner.Process("payer-1", "Carlos"); err != nil {
+		t.Fatal(err)
+	}
+
+	entry, err := newOwnerTransferSettlementJournalEntry(owner)
+	if err != nil {
+		t.Fatalf("build settlement journal: %v", err)
+	}
+	if entry == nil || entry.OperationID != owner.ID || entry.ContractID != owner.ContractID {
+		t.Fatalf("settlement identity = %+v", entry)
+	}
+	if owner.ProcessedAt == nil || !entry.Date.Equal(*owner.ProcessedAt) {
+		t.Fatalf("entry date %v differs from processed_at %v", entry.Date, owner.ProcessedAt)
+	}
+	if len(entry.Legs) != 2 {
+		t.Fatalf("settlement legs = %d, want 2", len(entry.Legs))
+	}
+	for i, leg := range entry.Legs {
+		if leg.AmountCents != 460000 || leg.TransferID != owner.ID || leg.BeneficiaryPartyID != owner.OwnerID {
+			t.Fatalf("leg %d lost available amount/trace: %+v", i, leg)
+		}
+	}
+	if entry.Legs[0].Account != journal.AccountOwnerPayable || entry.Legs[0].Direction != journal.Debit ||
+		entry.Legs[1].Account != journal.AccountCash || entry.Legs[1].Direction != journal.Credit {
+		t.Fatalf("unexpected settlement posting: %+v", entry.Legs)
+	}
+	if got := ownerTransferSettlementSourceEventID(owner.TenantID, owner.ID); got == "" || got != ownerTransferSettlementSourceEventID(owner.TenantID, owner.ID) {
+		t.Fatalf("settlement source is not deterministic: %q", got)
+	}
+}
+
+func TestOwnerTransferSettlementJournalEntryRejectsNetBalanceDrift(t *testing.T) {
+	owner := transfer.New("contract-1", "owner-1", "property-1", "tenant-1", "2026-08",
+		5000, 8, 0, 0, nil, "")
+	balance, err := transfer.NewOwnerBalance(560000, 100000, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := owner.SetAllocatedOwnerBalance(balance, 40000); err != nil {
+		t.Fatal(err)
+	}
+	owner.NetAmount = 5600
+	if _, err := newOwnerTransferSettlementJournalEntry(owner); err == nil {
+		t.Fatal("expected allocation-aware net/available mismatch to fail closed")
+	}
+}
+
+func TestOwnerTransferSettlementJournalEntryRequiresAllocationCoverage(t *testing.T) {
+	owner := transfer.New("contract-1", "owner-1", "property-1", "tenant-1", "2026-08",
+		5000, 8, 0, 0, nil, "")
+
+	if _, err := newOwnerTransferSettlementJournalEntry(owner); !errors.Is(err, ErrTransferSettlementCoverageRequired) {
+		t.Fatalf("settlement without allocation coverage error = %v", err)
+	}
+}
+
+func TestOwnerTransferSettlementJournalEntryRejectsZeroAmount(t *testing.T) {
+	owner := transfer.New("contract-1", "owner-1", "property-1", "tenant-1", "2026-08",
+		0, 0, 0, 0, nil, "")
+	balance, err := transfer.NewOwnerBalance(0, 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := owner.SetAllocatedOwnerBalance(balance, 0); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := newOwnerTransferSettlementJournalEntry(owner); !errors.Is(err, ErrTransferSettlementAmountInvalid) {
+		t.Fatalf("zero settlement error = %v", err)
+	}
+}
+
+func TestTransferService_ProcessRequiresTransactionWhenJournalIsWired(t *testing.T) {
+	owner := transfer.New("contract-1", "owner-1", "property-1", "tenant-1", "2026-08",
+		5000, 8, 0, 0, nil, "")
+	if err := owner.Approve("approver-1", "Ana"); err != nil {
+		t.Fatal(err)
+	}
+	repo := newCaptureRepo(owner)
+	journalRepo := newFakeJournalRepo()
+	svc := NewTransferService(repo).WithJournalService(NewJournalService(journalRepo))
+
+	err := svc.Process(context.Background(), owner.TenantID, owner.ID, "payer-1", "Carlos")
+	if !errors.Is(err, ErrTransferSettlementTransactionRequired) {
+		t.Fatalf("transaction guard error = %v", err)
+	}
+	if len(journalRepo.byID) != 0 {
+		t.Fatalf("journal changed without transaction: %+v", journalRepo.byID)
+	}
+	if owner.Status != transfer.StatusApproved {
+		t.Fatalf("transfer changed without transaction: %s", owner.Status)
+	}
+}
+
+func TestTransferService_ProcessSettlementIsTenantScoped(t *testing.T) {
+	owner := transfer.New("contract-1", "owner-1", "property-1", "tenant-A", "2026-08",
+		5000, 8, 0, 0, nil, "")
+	if err := owner.Approve("approver-1", "Ana"); err != nil {
+		t.Fatal(err)
+	}
+	repo := newCaptureRepo(owner)
+	journalRepo := newFakeJournalRepo()
+	svc := NewTransferService(repo).WithJournalService(NewJournalService(journalRepo))
+	ctx := database.WithTx(context.Background(), &sqlx.Tx{})
+
+	err := svc.Process(ctx, "tenant-B", owner.ID, "payer-1", "Carlos")
+	if err == nil || err.Error() != "transfer not found" {
+		t.Fatalf("cross-tenant settlement error = %v", err)
+	}
+	if len(journalRepo.byID) != 0 || owner.Status != transfer.StatusApproved {
+		t.Fatalf("cross-tenant settlement changed state: journal=%d status=%s", len(journalRepo.byID), owner.Status)
+	}
+}
+
+func TestTransferService_ProcessUsesCallerTransactionAndRetryIsExact(t *testing.T) {
+	owner := transfer.New("contract-1", "owner-1", "property-1", "tenant-1", "2026-08",
+		5000, 8, 0, 0, nil, "")
+	owner.ID = "transfer-1"
+	balance, err := transfer.NewOwnerBalance(560000, 100000, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := owner.SetAllocatedOwnerBalance(balance, 40000); err != nil {
+		t.Fatal(err)
+	}
+	if err := owner.Approve("approver-1", "Ana"); err != nil {
+		t.Fatal(err)
+	}
+	repo := newCaptureRepo(owner)
+	journalRepo := newFakeJournalRepo()
+	bus := &captureBus{}
+	svc := NewTransferService(repo).
+		WithJournalService(NewJournalService(journalRepo)).
+		WithEventBus(bus)
+	// Focused repositories do not execute SQL, so a transaction marker is
+	// enough to exercise composition inside a caller-owned transaction. Real
+	// commit/rollback semantics are covered by the PostgreSQL integration test.
+	ctx := database.WithTx(context.Background(), &sqlx.Tx{})
+
+	if err := svc.Process(ctx, owner.TenantID, owner.ID, "payer-1", "Carlos"); err != nil {
+		t.Fatalf("process with caller transaction: %v", err)
+	}
+	sourceID := ownerTransferSettlementSourceEventID(owner.TenantID, owner.ID)
+	entry := journalRepo.bySource[sourceID]
+	if entry == nil {
+		t.Fatalf("canonical settlement %s was not created", sourceID)
+	}
+	if entry.Legs[0].AmountCents != 460000 || entry.Legs[1].AmountCents != 460000 {
+		t.Fatalf("settlement used total instead of available: %+v", entry.Legs)
+	}
+
+	if err := svc.Process(ctx, owner.TenantID, owner.ID, "payer-1", "Carlos"); err != nil {
+		t.Fatalf("exact retry: %v", err)
+	}
+	if len(journalRepo.byID) != 1 || len(bus.get()) != 1 {
+		t.Fatalf("retry duplicated journal/event: journal=%d events=%d", len(journalRepo.byID), len(bus.get()))
+	}
+	stored, err := repo.GetByID(ctx, owner.TenantID, owner.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stored.SettlementJournalSourceID != sourceID || countTransferHistoryAction(stored, "processed") != 1 {
+		t.Fatalf("retry changed settlement identity/history: %+v", stored)
+	}
+}
+
+func TestValidateProcessedTransferSettlementDoesNotBackfillLegacy(t *testing.T) {
+	owner := transfer.New("contract-1", "owner-1", "property-1", "tenant-1", "2026-08",
+		5000, 8, 0, 0, nil, "")
+	owner.ID = "transfer-legacy"
+	if err := owner.Approve("approver-1", "Ana"); err != nil {
+		t.Fatal(err)
+	}
+	if err := owner.Process("payer-1", "Carlos"); err != nil {
+		t.Fatal(err)
+	}
+	journalRepo := newFakeJournalRepo()
+	svc := NewTransferService(newCaptureRepo(owner)).WithJournalService(NewJournalService(journalRepo))
+
+	if err := svc.validateProcessedTransferSettlement(context.Background(), owner); !errors.Is(err, ErrTransferSettlementJournalMissing) {
+		t.Fatalf("legacy processed transfer error = %v, want ErrTransferSettlementJournalMissing", err)
+	}
+	if len(journalRepo.byID) != 0 {
+		t.Fatalf("legacy validation silently backfilled journal: %+v", journalRepo.byID)
 	}
 }

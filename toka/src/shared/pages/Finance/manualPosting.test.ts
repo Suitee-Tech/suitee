@@ -2,11 +2,16 @@ import { beforeEach, describe, expect, it } from "vitest";
 import type { CreateTransactionBatchItem } from "../../services/transaction.service";
 import {
   allocateCentsByPercentage,
+  allocateManualCommissionCents,
+  calculateManualCommissionDistribution,
   clearManualPostingAttempt,
   findManualPostingAttempt,
+  isAgencyCommissionRole,
+  isPayableBrokerCommissionRole,
   localPostingDate,
   manualPostingAttemptStorageKey,
   manualPostingIntentFingerprint,
+  payableBrokerCommissionEntries,
   persistManualPostingAttempt,
   type ManualPostingAttempt,
 } from "./manualPosting";
@@ -28,6 +33,93 @@ describe("manual posting durability", () => {
     expect(allocateCentsByPercentage(10_001, [33.33, 33.33, 33.34]).reduce((a, b) => a + b, 0)).toBe(10_001);
   });
 
+  it("completa abaixo de 100% com o restante implícito da imobiliária", () => {
+    const payablePreviews = payableBrokerCommissionEntries([
+      { role: "captador", broker_id: "broker-1", percentage: 30 },
+      { role: "fechamento", broker_id: "broker-2", percentage: 50 },
+      { role: "imobiliaria", broker_id: "", percentage: 20, retained: true },
+    ]);
+    expect(payablePreviews.map((preview) => preview.role)).toEqual([
+      "captador",
+      "fechamento",
+    ]);
+
+    expect(calculateManualCommissionDistribution(
+      payablePreviews.map((preview) => preview.percentage),
+    )).toEqual({
+      brokerPercentage: 80,
+      agencyPercentage: 20,
+      totalPercentage: 100,
+      invalid: false,
+      overallocated: false,
+    });
+
+    const allocation = allocateManualCommissionCents(10_001, [30, 50]);
+    expect(allocation).toEqual({
+      brokerPoolCents: 8_001,
+      brokerCents: [3_000, 5_001],
+      agencyCents: 2_000,
+    });
+    expect(
+      allocation.brokerCents.reduce((sum, cents) => sum + cents, 0) +
+        allocation.agencyCents,
+    ).toBe(10_001);
+
+    expect(allocateManualCommissionCents(1, [80])).toEqual({
+      brokerPoolCents: 1,
+      brokerCents: [1],
+      agencyCents: 0,
+    });
+
+    // Parity contract shared with the backend: the sum is rounded to four
+    // decimal places before deriving the broker pool, while the internal
+    // largest-remainder split still uses the original percentages.
+    expect(allocateManualCommissionCents(3_000_000, [33.33336, 33.33336])).toEqual({
+      brokerPoolCents: 2_000_001,
+      brokerCents: [1_000_001, 1_000_000],
+      agencyCents: 999_999,
+    });
+  });
+
+  it("não trata a imobiliária como contraparte de corretor", () => {
+    expect(isAgencyCommissionRole("imobiliaria")).toBe(true);
+    expect(isAgencyCommissionRole("Imobiliária")).toBe(true);
+    expect(isAgencyCommissionRole("captador")).toBe(false);
+    expect(isPayableBrokerCommissionRole("captador")).toBe(true);
+    expect(isPayableBrokerCommissionRole("Total 6.0%")).toBe(false);
+    expect(isPayableBrokerCommissionRole("imobiliaria")).toBe(false);
+  });
+
+  it("mantém 100% dos corretores e rejeita sobrealocação", () => {
+    expect(allocateManualCommissionCents(10_001, [50, 50])).toEqual({
+      brokerPoolCents: 10_001,
+      brokerCents: [5_001, 5_000],
+      agencyCents: 0,
+    });
+    expect(calculateManualCommissionDistribution([60, 50])).toMatchObject({
+      brokerPercentage: 110,
+      agencyPercentage: 0,
+      overallocated: true,
+    });
+    expect(() => allocateManualCommissionCents(10_001, [60, 50])).toThrow(
+      "broker percentages cannot exceed 100",
+    );
+    expect(allocateManualCommissionCents(10_001, [50.005, 50])).toMatchObject({
+      brokerPoolCents: 10_001,
+      agencyCents: 0,
+    });
+    expect(calculateManualCommissionDistribution([49.995, 50])).toMatchObject({
+      brokerPercentage: 99.995,
+      agencyPercentage: 0.005,
+      totalPercentage: 100,
+    });
+    expect(allocateManualCommissionCents(10_001, [49.995, 50])).toEqual({
+      brokerPoolCents: 10_000,
+      brokerCents: [5_000, 5_000],
+      agencyCents: 1,
+    });
+  });
+
   it("mantém fingerprint econômico e payload/data exatos através de reload", () => {
     const intentFingerprint = manualPostingIntentFingerprint(items("2026-08-13"), []);
     expect(manualPostingIntentFingerprint(items("2026-08-14"), [])).toBe(intentFingerprint);
@@ -43,6 +135,36 @@ describe("manual posting durability", () => {
     expect(findManualPostingAttempt("tenant-a", intentFingerprint)).toEqual(attempt);
     expect(findManualPostingAttempt("tenant-b", intentFingerprint)).toBeNull();
     expect(localStorage.getItem(manualPostingAttemptStorageKey("tenant-b"))).toBeNull();
+  });
+
+  it("inclui a retenção da imobiliária no fingerprint e no retry persistido", () => {
+    const commissions = [{
+      deal_id: "deal-1",
+      contract_id: "contract-1",
+      broker_id: "broker-1",
+      role: "captador",
+      percentage: 80,
+      amount: 80,
+    }];
+    const retention = { percentage: 20, amount: 0 };
+    const intentFingerprint = manualPostingIntentFingerprint(
+      items("2026-08-13"),
+      commissions,
+      retention,
+    );
+    expect(manualPostingIntentFingerprint(items("2026-08-13"), commissions))
+      .not.toBe(intentFingerprint);
+
+    const attempt: ManualPostingAttempt = {
+      intentFingerprint,
+      operationID: "manual-posting:retained",
+      createdAt: 1,
+      items: items("2026-08-13"),
+      commissions,
+      commissionRetention: retention,
+    };
+    persistManualPostingAttempt("tenant-a", attempt);
+    expect(findManualPostingAttempt("tenant-a", intentFingerprint)).toEqual(attempt);
   });
 
   it("limpa somente a tentativa confirmada e preserva outras pendentes", () => {
