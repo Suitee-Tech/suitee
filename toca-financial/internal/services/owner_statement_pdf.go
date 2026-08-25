@@ -103,6 +103,14 @@ func RenderMonthlyOwnerStatementPDF(ctx OwnerStatementPDFContext) ([]byte, error
 	if st.OtherDeductions > 0 {
 		row("Outras Deduções", st.OtherDeductions, true)
 	}
+	if st.BalanceCoveredCount > 0 {
+		row("Total destinado ao proprietário", st.OwnerBalanceTotal, false)
+		row("Reservado para encargos", st.ReservedAmount, true)
+		if st.BlockedAmount > 0 {
+			row("Bloqueado", st.BlockedAmount, true)
+		}
+		row("Disponível para repasse", st.AvailableAmount, false)
+	}
 
 	pdf.Ln(2)
 	pdf.SetDrawColor(31, 41, 55)
@@ -112,7 +120,7 @@ func RenderMonthlyOwnerStatementPDF(ctx OwnerStatementPDFContext) ([]byte, error
 
 	pdf.SetFont("Arial", "B", 13)
 	pdf.SetTextColor(15, 118, 110)
-	pdf.CellFormat(120, 9, "Total Líquido Repassado", "", 0, "L", false, 0, "")
+	pdf.CellFormat(120, 9, "Total Líquido dos Repasses", "", 0, "L", false, 0, "")
 	pdf.CellFormat(0, 9, formatBRL(st.NetAmount), "", 1, "R", false, 0, "")
 
 	pdf.Ln(8)
@@ -151,7 +159,7 @@ func RenderMonthlyOwnerStatementPDF(ctx OwnerStatementPDFContext) ([]byte, error
 	pdf.SetY(-25)
 	pdf.SetFont("Arial", "I", 8)
 	pdf.SetTextColor(148, 163, 184)
-	pdf.MultiCell(0, 4, "Documento informativo. Os valores aqui consolidados refletem os repasses processados no mês de referência. Para questões fiscais, consulte o Informe de Rendimentos anual.", "", "L", false)
+	pdf.MultiCell(0, 4, "Documento informativo. Os valores aqui consolidados refletem as ordens de repasse do mês de referência; o status individual indica se cada ordem já foi processada. Para questões fiscais, consulte o Informe de Rendimentos anual.", "", "L", false)
 	pdf.CellFormat(0, 4, fmt.Sprintf("Statement ID: %s-%s", st.OwnerLeadID, st.ReferenceMonth), "", 1, "L", false, 0, "")
 
 	var buf bytes.Buffer
