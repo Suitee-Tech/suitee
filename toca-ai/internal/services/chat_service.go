@@ -68,7 +68,11 @@ func (s *ChatService) persistConversation(ctx context.Context, emit SSEEmitter, 
 }
 
 func (s *ChatService) persistMessage(ctx context.Context, emit SSEEmitter, conversationID string, msg *domain.Message) error {
-	if err := s.repo.CreateMessage(ctx, msg); err != nil {
+	// context.WithoutCancel: a persistência deve SEMPRE completar, mesmo se o
+	// cliente fechar a conexão SSE no meio (navegação, aborto do fetch, queda
+	// do proxy). Cliente desconectado não pode deixar o histórico inconsistente
+	// nem transformar a conversa em erro permanente.
+	if err := s.repo.CreateMessage(context.WithoutCancel(ctx), msg); err != nil {
 		tenantID, _ := appCtx.GetTenantID(ctx)
 		accountID, _ := appCtx.GetAccountID(ctx)
 		logger.Error("Failed to persist message", map[string]interface{}{
@@ -257,6 +261,10 @@ func (s *ChatService) HandleChat(ctx context.Context, session *MCPSession, req d
 		// tool_calls / tool messages from any source (trim boundaries, abandoned
 		// confirmations, partial executions). Cheap O(n) scan.
 		messages = sanitizeHistoryForDeepseek(messages)
+		// Budget de histórico: resultados de tools truncados e total limitado
+		// — sem isso payloads gigantes crescem até estourar o context window
+		// do modelo (400) e a conversa fica permanentemente quebrada.
+		messages = budgetHistoryForDeepseek(messages)
 
 		var streamed strings.Builder
 		assistant, usage, err := s.deepseek.ChatStream(ctx, messages, tools, s.maxTokens, func(text string) {
@@ -314,6 +322,7 @@ func (s *ChatService) HandleChat(ctx context.Context, session *MCPSession, req d
 							}
 							start := time.Now()
 							out, hasError, _ := s.mcp.CallTool(ctx, session, decision.ToolName, args)
+							out = truncateToolResult(out)
 							duration := time.Since(start)
 							preview := strings.TrimSpace(out)
 							if len(preview) > 200 {
@@ -341,6 +350,7 @@ func (s *ChatService) HandleChat(ctx context.Context, session *MCPSession, req d
 						}
 						start := time.Now()
 						out, hasError, _ := s.mcp.CallTool(ctx, session, toolName, args)
+						out = truncateToolResult(out)
 						duration := time.Since(start)
 						preview := strings.TrimSpace(out)
 						if len(preview) > 200 {
@@ -485,6 +495,7 @@ func (s *ChatService) HandleChat(ctx context.Context, session *MCPSession, req d
 				callCtx, cancel := context.WithTimeout(ctx, 60*time.Second)
 				start := time.Now()
 				out, hasError, _ := s.mcp.CallTool(callCtx, session, tc.Function.Name, args)
+				out = truncateToolResult(out)
 				cancel()
 				duration := time.Since(start)
 				if errors.Is(callCtx.Err(), context.DeadlineExceeded) && (out == "" || !hasError) {

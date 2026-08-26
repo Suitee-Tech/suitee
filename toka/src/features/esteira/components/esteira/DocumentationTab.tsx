@@ -29,6 +29,7 @@ export function DocumentationTab({ dealDetails, latestContract }: { dealDetails:
   const [newItemName, setNewItemName] = useState("");
   const [newItemCategory, setNewItemCategory] = useState<ChecklistItemCategory>("pessoal");
   const [newItemRequired, setNewItemRequired] = useState(true);
+  const [newItemMode, setNewItemMode] = useState<"upload" | "form">("upload");
   const [selectedPartyId, setSelectedPartyId] = useState<string>("");
   const [rejectingId, setRejectingId] = useState<string | null>(null);
   const [rejectReason, setRejectReason] = useState("");
@@ -38,7 +39,9 @@ export function DocumentationTab({ dealDetails, latestContract }: { dealDetails:
     full_name: { enabled: false, required: true },
     cpf: { enabled: false, required: true },
     birth_date: { enabled: false, required: true },
+    phone: { enabled: false, required: true },
   });
+  const [requestedMode, setRequestedMode] = useState<"upload" | "form">("upload");
   const [requestedCustom, setRequestedCustom] = useState<ChecklistRequestedFieldDTO[]>([]);
   const [showAdvancedKey, setShowAdvancedKey] = useState(false);
   const [openPicker, setOpenPicker] = useState(false);
@@ -78,9 +81,22 @@ export function DocumentationTab({ dealDetails, latestContract }: { dealDetails:
     queryFn: () => dealService.listChecklistTemplates(),
     staleTime: 5 * 60_000,
   });
-  const templates: ChecklistTemplateDTO[] = templatesQuery.data && templatesQuery.data.length > 0
+  const templates: ChecklistTemplateDTO[] = (templatesQuery.data && templatesQuery.data.length > 0
     ? templatesQuery.data
-    : (DEFAULT_CHECKLIST_TEMPLATES as unknown as ChecklistTemplateDTO[]);
+    : (DEFAULT_CHECKLIST_TEMPLATES as unknown as ChecklistTemplateDTO[])).map((t) => ({
+      id: t.id,
+      label: t.label,
+      items: t.items.map((i) => ({
+        name: i.name,
+        category: i.category,
+        required: i.required,
+        description: i.description,
+        // Fallback local usa keys camelCase; normaliza para o shape da API
+        // (snake_case) para que kits e seleção individual sejam idênticos.
+        request_mode: (i as any).request_mode ?? (i as any).requestMode ?? undefined,
+        requested_fields: (i as any).requested_fields ?? (i as any).requestedFields ?? undefined,
+      })),
+    }));
   const roleOptionLabel: Record<string, string> = PARTY_ROLE_LABELS;
   const partyNameById = parties.reduce<Record<string, string>>((acc, p) => {
     acc[p.id] = p.name || p.email || p.lead_id || p.id;
@@ -117,6 +133,7 @@ export function DocumentationTab({ dealDetails, latestContract }: { dealDetails:
       full_name: { enabled: false, required: true },
       cpf: { enabled: false, required: true },
       birth_date: { enabled: false, required: true },
+      phone: { enabled: false, required: true },
     };
     const custom: ChecklistRequestedFieldDTO[] = [];
     for (const f of item.requestedFields ?? []) {
@@ -124,21 +141,28 @@ export function DocumentationTab({ dealDetails, latestContract }: { dealDetails:
       if (k === "full_name") base.full_name = { enabled: true, required: !!f.required };
       else if (k === "cpf") base.cpf = { enabled: true, required: !!f.required };
       else if (k === "birth_date") base.birth_date = { enabled: true, required: !!f.required };
+      else if (k === "phone") base.phone = { enabled: true, required: !!f.required };
       else if (k) custom.push({ key: k, label: (f.label ?? k).trim() || k, type: (f.type ?? "text").trim() || "text", required: !!f.required });
     }
     setRequestedBase(base);
     setRequestedCustom(custom);
+    setRequestedMode(item.requestMode ?? "upload");
     setRequesting({ itemId: item.id, partyId: item.partyId });
   };
 
   const confirmSolicit = async () => {
     if (!dealId || !requesting) return;
+    if (requestedMode === "form" && !requesting.partyId) {
+      toast.error("Solicitações de apenas preenchimento exigem uma parte-alvo do negócio.");
+      return;
+    }
     const slug = (v: string) => v.trim().toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "");
     const fields: ChecklistRequestedFieldDTO[] = [];
     if (requesting.partyId) {
       if (requestedBase.full_name.enabled) fields.push({ key: "full_name", label: "Nome completo", type: "text", required: requestedBase.full_name.required });
       if (requestedBase.cpf.enabled) fields.push({ key: "cpf", label: "CPF", type: "text", required: requestedBase.cpf.required });
       if (requestedBase.birth_date.enabled) fields.push({ key: "birth_date", label: "Data de nascimento", type: "date", required: requestedBase.birth_date.required });
+      if (requestedBase.phone.enabled) fields.push({ key: "phone", label: "Telefone/WhatsApp", type: "text", required: requestedBase.phone.required });
       for (const f of requestedCustom) {
         const label = (f.label ?? "").trim();
         const key = (f.key ?? "").trim() || slug(label);
@@ -146,16 +170,17 @@ export function DocumentationTab({ dealDetails, latestContract }: { dealDetails:
         fields.push({ key, label, type: (f.type ?? "text").trim() || "text", required: !!f.required });
       }
     }
-    await solicitChecklistItem(dealId, requesting.itemId, requesting.partyId || undefined, fields.length ? fields : undefined);
+    await solicitChecklistItem(dealId, requesting.itemId, requesting.partyId || undefined, fields.length ? fields : undefined, requestedMode);
     setRequesting(null);
   };
 
   const handleAddItem = () => {
     if (!newItemName.trim() || !dealId) return;
-    addChecklistItem(dealId, { name: newItemName.trim(), category: newItemCategory, required: newItemRequired, partyId: selectedPartyId || undefined });
+    addChecklistItem(dealId, { name: newItemName.trim(), category: newItemCategory, required: newItemRequired, partyId: selectedPartyId || undefined, requestMode: newItemMode });
     setNewItemName("");
     setNewItemCategory("pessoal");
     setNewItemRequired(true);
+    setNewItemMode("upload");
     setIsAddingItem(false);
   };
 
@@ -204,6 +229,8 @@ export function DocumentationTab({ dealDetails, latestContract }: { dealDetails:
         required: item.required,
         description: item.description,
         partyId: partyKey || undefined,
+        requestMode: item.request_mode ?? undefined,
+        requestedFields: item.requested_fields,
       } as any);
       existingNames.add(key);
       added++;
@@ -242,6 +269,8 @@ export function DocumentationTab({ dealDetails, latestContract }: { dealDetails:
         required: item.required,
         description: item.description,
         partyId: partyKey || undefined,
+        requestMode: item.request_mode ?? undefined,
+        requestedFields: item.requested_fields,
       } as any);
       existing.add(normalize(item.name));
       added++;
@@ -280,6 +309,11 @@ export function DocumentationTab({ dealDetails, latestContract }: { dealDetails:
               </span>
             )}
             {item.ocrValidated && <span className="text-micro bg-primary/10 text-primary px-1.5 py-0.5 rounded font-bold border border-primary/20">OCR</span>}
+            {item.requestMode === "form" && (
+              <span className="text-micro bg-status-info-soft text-status-info px-1.5 py-0.5 rounded font-bold border border-status-info/20">
+                Apenas preenchimento
+              </span>
+            )}
             {item.solicited && <span className="text-micro text-primary font-medium">Solicitado {item.solicitedAt ? new Date(item.solicitedAt).toLocaleDateString("pt-BR") : ""}</span>}
             {item.rejectionReason && <span className="text-micro text-status-critical font-medium">{item.rejectionReason}</span>}
             {item.status === "uploaded" && <span className="text-micro text-status-info font-medium">Enviado pelo cliente</span>}
@@ -646,6 +680,11 @@ export function DocumentationTab({ dealDetails, latestContract }: { dealDetails:
                                     <span className="text-micro bg-muted text-muted-foreground px-1.5 py-0.5 rounded font-medium">
                                       {CHECKLIST_CATEGORY_LABELS[it.category]}
                                     </span>
+                                    {it.request_mode === "form" && (
+                                      <span className="text-micro bg-status-info-soft text-status-info px-1.5 py-0.5 rounded font-bold border border-status-info/20">
+                                        Apenas preenchimento
+                                      </span>
+                                    )}
                                     {it.required && (
                                       <span className="text-micro bg-status-warning-soft text-status-warning px-1.5 py-0.5 rounded font-bold border border-status-warning/20">
                                         Obrigatório
@@ -718,6 +757,15 @@ export function DocumentationTab({ dealDetails, latestContract }: { dealDetails:
                         className="rounded border-border text-primary focus:ring-primary"
                       />
                       Obrigatório
+                    </label>
+                    <label className="flex items-center gap-2 text-sm text-foreground cursor-pointer" title="O cliente preenche os dados no Portal sem anexar arquivo (ex.: CPF, telefone).">
+                      <input
+                        type="checkbox"
+                        checked={newItemMode === "form"}
+                        onChange={(e) => setNewItemMode(e.target.checked ? "form" : "upload")}
+                        className="rounded border-border text-primary focus:ring-primary"
+                      />
+                      Apenas preenchimento (sem anexo)
                     </label>
                   </div>
                   <div className="flex gap-2 pt-1">
@@ -878,6 +926,42 @@ export function DocumentationTab({ dealDetails, latestContract }: { dealDetails:
                     )}
                   </div>
 
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-bold text-foreground">Tipo de solicitação</label>
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setRequestedMode("upload")}
+                        className={clsx(
+                          "rounded-lg border px-3 py-2 text-xs font-bold transition-colors",
+                          requestedMode === "upload"
+                            ? "border-primary bg-primary/10 text-primary"
+                            : "border-border bg-card text-muted-foreground hover:bg-muted",
+                        )}
+                      >
+                        Anexar documento
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setRequestedMode("form")}
+                        className={clsx(
+                          "rounded-lg border px-3 py-2 text-xs font-bold transition-colors",
+                          requestedMode === "form"
+                            ? "border-primary bg-primary/10 text-primary"
+                            : "border-border bg-card text-muted-foreground hover:bg-muted",
+                        )}
+                      >
+                        Apenas preenchimento (formulário)
+                      </button>
+                    </div>
+                    {requestedMode === "form" && (
+                      <p className="text-xs text-status-info font-medium">
+                        O cliente não anexará arquivo — a solicitação é cumprida quando os campos abaixo forem
+                        preenchidos no Portal (ex.: CPF e telefone).
+                      </p>
+                    )}
+                  </div>
+
                   <div className="space-y-2">
                     <div className="flex items-center justify-between gap-3">
                       <p className="text-xs font-bold text-foreground/80">Dados do cliente</p>
@@ -976,6 +1060,32 @@ export function DocumentationTab({ dealDetails, latestContract }: { dealDetails:
                         Obrigatório
                       </label>
                     </div>
+
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <label className="flex items-center gap-2 text-sm font-medium text-foreground cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={requestedBase.phone.enabled}
+                            disabled={!requesting?.partyId}
+                            onChange={(e) => setRequestedBase((p) => ({ ...p, phone: { ...p.phone, enabled: e.target.checked } }))}
+                            className="rounded border-border text-primary focus:ring-primary"
+                          />
+                          Telefone/WhatsApp
+                        </label>
+                        {fieldStatusBadge(!!(solicitParty?.phone ?? "").trim())}
+                      </div>
+                      <label className={clsx("flex items-center gap-2 text-xs font-bold", requestedBase.phone.enabled ? "text-foreground" : "text-muted-foreground")}>
+                        <input
+                          type="checkbox"
+                          disabled={!requesting?.partyId || !requestedBase.phone.enabled}
+                          checked={requestedBase.phone.required}
+                          onChange={(e) => setRequestedBase((p) => ({ ...p, phone: { ...p.phone, required: e.target.checked } }))}
+                          className="rounded border-border text-primary focus:ring-primary"
+                        />
+                        Obrigatório
+                      </label>
+                    </div>
                   </div>
 
                   <div className="pt-4 border-t border-border">
@@ -1068,6 +1178,7 @@ export function DocumentationTab({ dealDetails, latestContract }: { dealDetails:
                         requestedBase.full_name.enabled ? { label: "Nome completo", required: requestedBase.full_name.required } : null,
                         requestedBase.cpf.enabled ? { label: "CPF", required: requestedBase.cpf.required } : null,
                         requestedBase.birth_date.enabled ? { label: "Data de nascimento", required: requestedBase.birth_date.required } : null,
+                        requestedBase.phone.enabled ? { label: "Telefone/WhatsApp", required: requestedBase.phone.required } : null,
                         ...requestedCustom
                           .filter((f) => (f.label ?? "").trim())
                           .map((f) => ({ label: (f.label ?? "").trim(), required: !!f.required })),
@@ -1075,12 +1186,15 @@ export function DocumentationTab({ dealDetails, latestContract }: { dealDetails:
                       if (preview.length === 0) {
                         return (
                           <p className="text-xs text-muted-foreground">
-                            Nenhum campo selecionado — o cliente apenas anexará o documento.
+                            {requestedMode === "form"
+                              ? "Nenhum campo selecionado — selecione os dados que o cliente deve preencher."
+                              : "Nenhum campo selecionado — o cliente apenas anexará o documento."}
                           </p>
                         );
                       }
                       return (
                         <p className="text-xs text-foreground">
+                          {requestedMode === "form" && <span className="font-bold text-status-info">Sem anexo: </span>}
                           {preview.map((f, i) => (
                             <span key={f.label}>
                               {i > 0 ? ", " : ""}
