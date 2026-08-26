@@ -22,6 +22,9 @@ type AddChecklistItemRequest struct {
 	PartyID     string                     `json:"party_id,omitempty"`
 	Required    bool                       `json:"required"`
 	Description string                     `json:"description"`
+	// RequestMode: "upload" (anexo) ou "form" (apenas preenchimento).
+	RequestMode     string                         `json:"request_mode,omitempty"`
+	RequestedFields []deal.ChecklistRequestedField `json:"requested_fields,omitempty"`
 }
 
 type UpdateChecklistItemStatusRequest struct {
@@ -95,7 +98,7 @@ func (h *DealHandler) AddChecklistItem(c *gin.Context) {
 		response.Unauthorized(c, "unauthorized")
 		return
 	}
-	d, err := h.service.AddChecklistItem(c.Request.Context(), tenantID, id, brokerID, req.Name, req.Category, req.Required, req.Description, req.PartyID, userID)
+	d, err := h.service.AddChecklistItem(c.Request.Context(), tenantID, id, brokerID, req.Name, req.Category, req.Required, req.Description, req.PartyID, req.RequestMode, req.RequestedFields, userID)
 	if err != nil {
 		response.InternalServerError(c, err.Error())
 		return
@@ -193,6 +196,7 @@ func (h *DealHandler) SolicitChecklistItem(c *gin.Context) {
 	var req struct {
 		PartyID         string                         `json:"party_id,omitempty"`
 		RequestedFields []deal.ChecklistRequestedField `json:"requested_fields,omitempty"`
+		RequestMode     string                         `json:"request_mode,omitempty"`
 	}
 	if !validation.BindJSONOptional(c, &req) {
 		return
@@ -207,7 +211,7 @@ func (h *DealHandler) SolicitChecklistItem(c *gin.Context) {
 		response.Unauthorized(c, "unauthorized")
 		return
 	}
-	d, err := h.service.SolicitChecklistItem(c.Request.Context(), tenantID, id, brokerID, itemID, req.PartyID, req.RequestedFields, userID)
+	d, err := h.service.SolicitChecklistItem(c.Request.Context(), tenantID, id, brokerID, itemID, req.PartyID, req.RequestedFields, req.RequestMode, userID)
 	if err != nil {
 		response.InternalServerError(c, err.Error())
 		return

@@ -134,7 +134,11 @@ const (
 	EntityInspection EntityType = "inspection"
 	EntityFiscal     EntityType = "fiscal"
 	EntityChecklist  EntityType = "checklist"
-	EntityGeneral    EntityType = "general"
+	// EntityAnalysis liga o documento à Due Diligence de um negócio
+	// (comprovantes que validam a análise agregada: relatório Serasa/SPC,
+	// certidão CND, parecer jurídico assinado etc.).
+	EntityAnalysis EntityType = "analysis"
+	EntityGeneral  EntityType = "general"
 )
 
 // ── Source (which service created the document) ──

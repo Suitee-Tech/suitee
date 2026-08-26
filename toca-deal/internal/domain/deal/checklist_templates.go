@@ -21,6 +21,12 @@ type ChecklistTemplateItem struct {
 	Category    ChecklistItemCategory `json:"category"`
 	Required    bool                  `json:"required"`
 	Description string                `json:"description,omitempty"`
+	// RequestMode (opcional): "form" = apenas preenchimento de formulário
+	// (sem anexo) — ex.: CPF e telefone digitados. Vazio = "upload".
+	RequestMode ChecklistItemRequestMode `json:"request_mode,omitempty"`
+	// RequestedFields (opcional) são os campos solicitados ao cliente
+	// quando RequestMode = "form" (ou complemento do anexo).
+	RequestedFields []ChecklistRequestedField `json:"requested_fields,omitempty"`
 }
 
 // BuiltinChecklistTemplates returns the canonical template set bundled
@@ -37,13 +43,14 @@ func BuiltinChecklistTemplates() []ChecklistTemplate {
 			Label: "PF — Compra com Financiamento",
 			Items: []ChecklistTemplateItem{
 				{Name: "Documento de Identidade (RG/CNH)", Category: CategoryPessoal, Required: true},
-				{Name: "CPF", Category: CategoryPessoal, Required: true},
+				{Name: "CPF", Category: CategoryPessoal, Required: true, RequestMode: RequestModeForm, RequestedFields: []ChecklistRequestedField{{Key: "cpf", Label: "CPF", Type: "text", Required: true}}},
 				{Name: "Certidão de Nascimento ou Casamento", Category: CategoryPessoal, Required: true},
 				{Name: "Comprovante de Residência", Category: CategoryPessoal, Required: true},
 				{Name: "Comprovante de Renda (3 últimos meses)", Category: CategoryFinanceiro, Required: true},
 				{Name: "Declaração de Imposto de Renda Completa", Category: CategoryFinanceiro, Required: true},
 				{Name: "Extrato do FGTS", Category: CategoryFinanceiro, Required: true},
 				{Name: "Carteira de Trabalho (páginas de identificação)", Category: CategoryFinanceiro, Required: false},
+				{Name: "Telefone/WhatsApp", Category: CategoryPessoal, Required: false, RequestMode: RequestModeForm, RequestedFields: []ChecklistRequestedField{{Key: "phone", Label: "Telefone/WhatsApp", Type: "text", Required: true}}},
 			},
 		},
 		{
@@ -51,7 +58,7 @@ func BuiltinChecklistTemplates() []ChecklistTemplate {
 			Label: "PF — Compra à Vista",
 			Items: []ChecklistTemplateItem{
 				{Name: "Documento de Identidade (RG/CNH)", Category: CategoryPessoal, Required: true},
-				{Name: "CPF", Category: CategoryPessoal, Required: true},
+				{Name: "CPF", Category: CategoryPessoal, Required: true, RequestMode: RequestModeForm, RequestedFields: []ChecklistRequestedField{{Key: "cpf", Label: "CPF", Type: "text", Required: true}}},
 				{Name: "Certidão de Nascimento ou Casamento", Category: CategoryPessoal, Required: true},
 				{Name: "Comprovante de Residência", Category: CategoryPessoal, Required: true},
 				{Name: "Comprovante de Renda ou Declaração de IR", Category: CategoryFinanceiro, Required: true},
@@ -74,7 +81,7 @@ func BuiltinChecklistTemplates() []ChecklistTemplate {
 			Label: "PF — Locação",
 			Items: []ChecklistTemplateItem{
 				{Name: "Documento de Identidade (RG/CNH)", Category: CategoryPessoal, Required: true},
-				{Name: "CPF", Category: CategoryPessoal, Required: true},
+				{Name: "CPF", Category: CategoryPessoal, Required: true, RequestMode: RequestModeForm, RequestedFields: []ChecklistRequestedField{{Key: "cpf", Label: "CPF", Type: "text", Required: true}}},
 				{Name: "Comprovante de Residência Atual", Category: CategoryPessoal, Required: true},
 				{Name: "Comprovante de Renda (3 últimos meses)", Category: CategoryFinanceiro, Required: true},
 				{
@@ -83,6 +90,7 @@ func BuiltinChecklistTemplates() []ChecklistTemplate {
 					Required:    false,
 					Description: "Caso a garantia seja fiança",
 				},
+				{Name: "Telefone/WhatsApp", Category: CategoryPessoal, Required: false, RequestMode: RequestModeForm, RequestedFields: []ChecklistRequestedField{{Key: "phone", Label: "Telefone/WhatsApp", Type: "text", Required: true}}},
 			},
 		},
 		{

@@ -938,6 +938,27 @@ const (
 	ChecklistRejected ChecklistItemStatus = "REJECTED"
 )
 
+// ChecklistItemRequestMode define como o cliente cumpre a solicitação:
+//   - "upload" (default): o cliente anexa um arquivo;
+//   - "form": o cliente apenas preenche o formulário (CPF, telefone, etc.)
+//     sem anexo — a solicitação é cumprida com os campos preenchidos.
+type ChecklistItemRequestMode string
+
+const (
+	RequestModeUpload ChecklistItemRequestMode = "upload"
+	RequestModeForm   ChecklistItemRequestMode = "form"
+)
+
+// NormalizeRequestMode retorna o modo canônico: vazio → "upload".
+func NormalizeRequestMode(mode string) ChecklistItemRequestMode {
+	switch ChecklistItemRequestMode(mode) {
+	case RequestModeForm:
+		return RequestModeForm
+	default:
+		return RequestModeUpload
+	}
+}
+
 type ChecklistItemCategory string
 
 const (
@@ -956,6 +977,9 @@ type ChecklistItem struct {
 	Status          ChecklistItemStatus       `json:"status" bson:"status"`
 	Required        bool                      `json:"required" bson:"required"`
 	Description     string                    `json:"description,omitempty" bson:"description,omitempty"`
+	// RequestMode define se o cliente anexa arquivo ("upload") ou apenas
+	// preenche o formulário ("form"). Vazio é normalizado para "upload".
+	RequestMode     ChecklistItemRequestMode  `json:"request_mode,omitempty" bson:"request_mode,omitempty"`
 	RequestedFields []ChecklistRequestedField `json:"requested_fields,omitempty" bson:"requested_fields,omitempty"`
 	RejectionReason string                    `json:"rejection_reason,omitempty" bson:"rejection_reason,omitempty"`
 	FileURL         string                    `json:"file_url,omitempty" bson:"file_url,omitempty"`
@@ -986,20 +1010,29 @@ func (d *Deal) InitChecklist(items []ChecklistItem) {
 		if items[i].Status == "" {
 			items[i].Status = ChecklistPending
 		}
+		items[i].RequestMode = NormalizeRequestMode(string(items[i].RequestMode))
 	}
 	d.Checklist = items
 	d.UpdatedAt = time.Now()
 }
 
-// AddChecklistItem appends a single item to the checklist.
+// AddChecklistItem appends a single item to the checklist (upload mode).
 func (d *Deal) AddChecklistItem(name string, category ChecklistItemCategory, required bool, description string) {
+	d.AddChecklistItemConfigured(name, category, required, description, "", nil)
+}
+
+// AddChecklistItemConfigured appends a single item with solicitation config:
+// requestMode ("upload" | "form") e os campos solicitados ao cliente.
+func (d *Deal) AddChecklistItemConfigured(name string, category ChecklistItemCategory, required bool, description, requestMode string, requestedFields []ChecklistRequestedField) {
 	item := ChecklistItem{
-		ID:          uuid.New().String(),
-		Name:        name,
-		Category:    category,
-		Status:      ChecklistPending,
-		Required:    required,
-		Description: description,
+		ID:              uuid.New().String(),
+		Name:            name,
+		Category:        category,
+		Status:          ChecklistPending,
+		Required:        required,
+		Description:     description,
+		RequestMode:     NormalizeRequestMode(requestMode),
+		RequestedFields: requestedFields,
 	}
 	d.Checklist = append(d.Checklist, item)
 	d.UpdatedAt = time.Now()
@@ -1107,10 +1140,12 @@ func (d *Deal) PopulateChecklistStats() {
 
 // SolicitChecklistItem marks an item as solicited (requested from client).
 func (d *Deal) SolicitChecklistItem(itemID string) {
-	d.SolicitChecklistItemScoped(itemID, "", nil)
+	d.SolicitChecklistItemScoped(itemID, "", nil, "")
 }
 
-func (d *Deal) SolicitChecklistItemScoped(itemID string, partyID string, requestedFields []ChecklistRequestedField) {
+// SolicitChecklistItemScoped marca o item como solicitado e grava a
+// configuração da solicitação: campos a preencher e modo (upload | form).
+func (d *Deal) SolicitChecklistItemScoped(itemID string, partyID string, requestedFields []ChecklistRequestedField, requestMode string) {
 	now := time.Now()
 	for i, item := range d.Checklist {
 		if item.ID == itemID {
@@ -1120,6 +1155,7 @@ func (d *Deal) SolicitChecklistItemScoped(itemID string, partyID string, request
 			if requestedFields != nil {
 				d.Checklist[i].RequestedFields = requestedFields
 			}
+			d.Checklist[i].RequestMode = NormalizeRequestMode(requestMode)
 			d.Checklist[i].Solicited = true
 			d.Checklist[i].SolicitedAt = &now
 			d.UpdatedAt = now
