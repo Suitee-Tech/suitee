@@ -447,11 +447,25 @@ func buildNoToolSuggestions(screenContext any, tools []DeepseekTool, userMessage
 			})
 		}
 	case byDomain("financ"):
-		if available["get_financial_summary"] {
+		if available["get_financial_dashboard"] {
 			items = append(items, suiteeCardItem{
 				Title:        "Resumo financeiro",
 				Subtitle:     "Mostre o resumo financeiro do mês corrente.",
 				ActionPrompt: "Mostre o resumo financeiro do mês corrente.",
+			})
+		}
+		if available["search_charges"] {
+			items = append(items, suiteeCardItem{
+				Title:        "Cobranças em atraso",
+				Subtitle:     "Mostre as cobranças em atraso com valor, cliente e dias de atraso.",
+				ActionPrompt: "Mostre as cobranças em atraso com valor, cliente e dias de atraso.",
+			})
+		}
+		if available["search_transfers"] {
+			items = append(items, suiteeCardItem{
+				Title:        "Repasses pendentes",
+				Subtitle:     "Mostre os repasses pendentes com valor, proprietário e competência.",
+				ActionPrompt: "Mostre os repasses pendentes com valor, proprietário e competência.",
 			})
 		}
 	}

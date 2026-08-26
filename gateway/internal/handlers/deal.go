@@ -26,6 +26,8 @@ func RegisterDeal(r *gin.Engine, cfg gwconfig.Config, pxy *proxy.Service) {
 	r.Any("/api/v1/deal/internal/*path", pxy.ReverseProxy(cfg.DealServiceURL))
 	r.Any("/api/v1/contract-templates", pxy.ReverseProxy(cfg.DealServiceURL))
 	r.Any("/api/v1/contract-templates/*path", pxy.ReverseProxy(cfg.DealServiceURL))
+	r.Any("/api/v1/checklist-templates", pxy.ReverseProxy(cfg.DealServiceURL))
+	r.Any("/api/v1/checklist-templates/*path", pxy.ReverseProxy(cfg.DealServiceURL))
 	r.Any("/api/v1/documents", pxy.ReverseProxy(cfg.DealServiceURL))
 	r.Any("/api/v1/documents/*path", pxy.ReverseProxy(cfg.DealServiceURL))
 	r.Any("/api/v1/portal", pxy.ReverseProxy(cfg.DealServiceURL))

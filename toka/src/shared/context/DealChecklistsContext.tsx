@@ -35,6 +35,8 @@ type DealChecklistsContextValue = {
       required: boolean;
       description?: string;
       partyId?: string;
+      requestMode?: "upload" | "form";
+      requestedFields?: ChecklistRequestedFieldDTO[];
     },
   ) => Promise<void>;
   removeChecklistItem: (dealId: string, itemId: string) => Promise<void>;
@@ -44,6 +46,7 @@ type DealChecklistsContextValue = {
     itemId: string,
     partyId?: string,
     requestedFields?: ChecklistRequestedFieldDTO[],
+    requestMode?: "upload" | "form",
   ) => Promise<void>;
   solicitAllPending: (dealId: string, partyId?: string) => Promise<void>;
 };
@@ -84,6 +87,7 @@ export function DealChecklistsProvider({
     itemId: string,
     partyId?: string,
     requestedFields?: ChecklistRequestedFieldDTO[],
+    requestMode?: "upload" | "form",
   ) => Promise<DealDTO | null | undefined>;
 }) {
   const [dealChecklists, setDealChecklists] = useState<Record<string, DocumentChecklistItem[]>>({});
@@ -97,6 +101,7 @@ export function DealChecklistsProvider({
       status: dto.status.toLowerCase() as ChecklistItemStatus,
       required: dto.required,
       description: dto.description,
+      requestMode: dto.request_mode,
       requestedFields: dto.requested_fields,
       rejectionReason: dto.rejection_reason,
       uploadedAt: dto.uploaded_at,
@@ -131,6 +136,8 @@ export function DealChecklistsProvider({
             category: item.category,
             required: item.required,
             description: item.description,
+            request_mode: item.requestMode,
+            requested_fields: item.requestedFields,
           })),
         });
         if (deal) updateChecklistFromDeal(dealId, deal);
@@ -144,6 +151,8 @@ export function DealChecklistsProvider({
           status: "pending",
           required: item.required,
           description: item.description,
+          requestMode: item.requestMode,
+          requestedFields: item.requestedFields,
         }));
         setDealChecklists((prev) => ({ ...prev, [dealId]: items }));
         toast.success(`Checklist "${template.label}" aplicado localmente (${items.length} documentos).`);
@@ -161,6 +170,8 @@ export function DealChecklistsProvider({
         required: boolean;
         description?: string;
         partyId?: string;
+        requestMode?: "upload" | "form";
+        requestedFields?: ChecklistRequestedFieldDTO[];
       },
     ) => {
       try {
@@ -170,6 +181,8 @@ export function DealChecklistsProvider({
           party_id: item.partyId,
           required: item.required,
           description: item.description,
+          request_mode: item.requestMode,
+          requested_fields: item.requestedFields,
         });
         if (deal) updateChecklistFromDeal(dealId, deal);
         toast.success(`"${item.name}" adicionado ao checklist.`);
@@ -183,6 +196,8 @@ export function DealChecklistsProvider({
           status: "pending",
           required: item.required,
           description: item.description,
+          requestMode: item.requestMode,
+          requestedFields: item.requestedFields,
         };
         setDealChecklists((prev) => ({
           ...prev,
@@ -247,9 +262,15 @@ export function DealChecklistsProvider({
   );
 
   const solicitChecklistItem = useCallback(
-    async (dealId: string, itemId: string, partyId?: string, requestedFields?: ChecklistRequestedFieldDTO[]) => {
+    async (
+      dealId: string,
+      itemId: string,
+      partyId?: string,
+      requestedFields?: ChecklistRequestedFieldDTO[],
+      requestMode?: "upload" | "form",
+    ) => {
       try {
-        const deal = await solicitChecklistItemDTO(dealId, itemId, partyId, requestedFields);
+        const deal = await solicitChecklistItemDTO(dealId, itemId, partyId, requestedFields, requestMode);
         if (deal) updateChecklistFromDeal(dealId, deal);
         toast.success("Solicitação enviada ao cliente via Portal.");
       } catch (error) {
@@ -258,7 +279,14 @@ export function DealChecklistsProvider({
           ...prev,
           [dealId]: (prev[dealId] || []).map((i) =>
             i.id === itemId
-              ? { ...i, partyId: partyId ?? i.partyId, solicited: true, solicitedAt: new Date().toISOString() }
+              ? {
+                  ...i,
+                  partyId: partyId ?? i.partyId,
+                  requestedFields: requestedFields ?? i.requestedFields,
+                  requestMode: requestMode ?? i.requestMode,
+                  solicited: true,
+                  solicitedAt: new Date().toISOString(),
+                }
               : i,
           ),
         }));
@@ -273,6 +301,8 @@ export function DealChecklistsProvider({
       const items = dealChecklists[dealId] || [];
       const pendingItems = items.filter((i) => {
         if (i.status !== "pending" || i.solicited) return false;
+        // Solicitações form-only exigem parte-alvo (backend rejeita sem ela).
+        if (i.requestMode === "form" && !i.partyId) return false;
         if (partyId === undefined) return true;
         if (partyId === "") return !i.partyId;
         return i.partyId === partyId;
@@ -281,7 +311,10 @@ export function DealChecklistsProvider({
       let successCount = 0;
       for (const item of pendingItems) {
         try {
-          await solicitChecklistItemDTO(dealId, item.id, item.partyId);
+          // Consistência kit x individual: a solicitação em lote carrega a
+          // MESMA configuração do item (campos + modo), preservando o que o
+          // operador definiu item a item — inclusive form-only.
+          await solicitChecklistItemDTO(dealId, item.id, item.partyId, item.requestedFields, item.requestMode);
           successCount++;
         } catch {
           //

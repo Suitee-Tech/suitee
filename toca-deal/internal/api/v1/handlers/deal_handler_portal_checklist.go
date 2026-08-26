@@ -365,6 +365,7 @@ type UpdateMyChecklistPartyFieldsRequest struct {
 	Name         string            `json:"name,omitempty"`
 	Document     string            `json:"document,omitempty"`
 	BirthDate    string            `json:"birth_date,omitempty"`
+	Phone        string            `json:"phone,omitempty"`
 	CustomFields map[string]string `json:"custom_fields,omitempty"`
 }
 
@@ -393,6 +394,7 @@ func (h *DealHandler) UpdateMyChecklistPartyFields(c *gin.Context) {
 		req.Name,
 		req.Document,
 		req.BirthDate,
+		req.Phone,
 		req.CustomFields,
 	)
 	if err != nil {
