@@ -555,7 +555,18 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
           if (updates.maintenanceDeductions !== undefined) dto.maintenance_deductions = coerceMoneyBR((updates as any).maintenanceDeductions);
           if (updates.utilityDeductions !== undefined) dto.utility_deductions = coerceMoneyBR((updates as any).utilityDeductions);
 
-          const response = await transactionService.update(id, dto);
+          // Baixa (pagamento) é uma operação de ciclo de vida — usa o endpoint
+          // dedicado /settle (que completa o ciclo de comissão/ledger quando a
+          // transação é source-linked). O PUT genérico recusa esse tipo de
+          // linha (409 "source-linked transactions cannot be edited") e
+          // transições de estado inválidas.
+          const response =
+            updates.status === "Pago"
+              ? await transactionService.settle(id, {
+                  payment_date: (updates as any).paymentDate,
+                  payment_method: (updates as any).paymentMethod,
+                })
+              : await transactionService.update(id, dto);
           if (!isCurrent()) return false;
           const updated = unwrapApiData<TransactionDTO>(response);
           if (updated?.id) {
@@ -600,7 +611,13 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
             setTransactions((prev) => prev.map((t) => (t.id === id ? oldTx : t)));
           }
           await fetchTransactions(runId);
-          toast.error("Erro ao atualizar transação.");
+          if ((error as { response?: { status?: number } })?.response?.status === 409) {
+            toast.warning(
+              "Este lançamento já foi pago/revertido ou foi alterado por outra operação. A lista foi atualizada — confira o status antes de tentar novamente.",
+            );
+          } else {
+            toast.error("Erro ao atualizar transação.");
+          }
           throw error;
         }
       })();
