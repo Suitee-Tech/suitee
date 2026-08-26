@@ -118,7 +118,7 @@ function makeDeal({
   };
 }
 
-describe("ProposalSettingsDrawer requirement toggles", () => {
+describe("ProposalSettingsDrawer requirement toggles (commit-on-confirm)", () => {
   beforeEach(() => {
     mocks.updateParty.mockReset();
     mocks.updateSigner.mockReset();
@@ -126,7 +126,7 @@ describe("ProposalSettingsDrawer requirement toggles", () => {
     mocks.toastSuccess.mockReset();
   });
 
-  it("mantém o aceite otimista enquanto o cache ainda entrega o deal anterior", async () => {
+  it("só muda o aceite quando o valor é confirmado (nunca otimista)", async () => {
     const user = userEvent.setup();
     const pending = deferred<DealDTO | null>();
     mocks.updateParty.mockReturnValueOnce(pending.promise);
@@ -139,9 +139,6 @@ describe("ProposalSettingsDrawer requirement toggles", () => {
     const partyToggle = screen.getByRole("switch", {
       name: "Aceite obrigatório para Fernando Pessoa",
     });
-    const signerToggle = screen.getByRole("switch", {
-      name: "Assinatura obrigatória para Maria do Carmo",
-    });
 
     expect(partyToggle).toHaveAttribute("aria-checked", "false");
     await user.click(partyToggle);
@@ -151,14 +148,15 @@ describe("ProposalSettingsDrawer requirement toggles", () => {
       "party-1",
       { signature_required: true },
     );
-    expect(partyToggle).toHaveAttribute("aria-checked", "true");
+    // Em voo: loading/disabled e O ESTADO DEFINITIVO NÃO MUDA.
+    expect(partyToggle).toHaveAttribute("aria-checked", "false");
     expect(partyToggle).toBeDisabled();
     expect(partyToggle).toHaveAttribute("aria-busy", "true");
     expect(screen.getByText("Salvando")).toBeInTheDocument();
-    expect(signerToggle).not.toBeDisabled();
 
+    // Mesmo com o cache/prop ainda entregando o deal anterior, o valor permanece.
     rerender(<ProposalSettingsDrawer open onClose={vi.fn()} deal={staleDeal} />);
-    expect(partyToggle).toHaveAttribute("aria-checked", "true");
+    expect(partyToggle).toHaveAttribute("aria-checked", "false");
 
     await act(async () => {
       pending.resolve(makeDeal({ partyRequired: true }));
@@ -166,9 +164,9 @@ describe("ProposalSettingsDrawer requirement toggles", () => {
     });
 
     await waitFor(() => expect(partyToggle).not.toBeDisabled());
-    expect(partyToggle).toHaveAttribute("aria-checked", "true");
     expect(mocks.toastSuccess).toHaveBeenCalledWith("Aceite marcado como obrigatório.");
 
+    // Só quando o deal autoritativo carrega o valor persistido o toggle expõe.
     rerender(
       <ProposalSettingsDrawer
         open
@@ -176,18 +174,10 @@ describe("ProposalSettingsDrawer requirement toggles", () => {
         deal={makeDeal({ partyRequired: true })}
       />,
     );
-    await act(async () => undefined);
-    rerender(
-      <ProposalSettingsDrawer
-        open
-        onClose={vi.fn()}
-        deal={makeDeal({ partyRequired: false })}
-      />,
-    );
-    await waitFor(() => expect(partyToggle).toHaveAttribute("aria-checked", "false"));
+    await waitFor(() => expect(partyToggle).toHaveAttribute("aria-checked", "true"));
   });
 
-  it("reverte o aceite e libera o toggle quando a gravação falha", async () => {
+  it("mantém o valor anterior e libera o toggle quando a gravação falha", async () => {
     const user = userEvent.setup();
     const pending = deferred<DealDTO | null>();
     const error = new Error("falha ao salvar");
@@ -199,7 +189,9 @@ describe("ProposalSettingsDrawer requirement toggles", () => {
       name: "Aceite obrigatório para Fernando Pessoa",
     });
     await user.click(partyToggle);
-    expect(partyToggle).toHaveAttribute("aria-checked", "true");
+    // Em voo: ainda no valor anterior, mas em loading.
+    expect(partyToggle).toHaveAttribute("aria-checked", "false");
+    expect(partyToggle).toBeDisabled();
 
     await act(async () => {
       pending.reject(error);
@@ -214,13 +206,15 @@ describe("ProposalSettingsDrawer requirement toggles", () => {
     expect(mocks.toastSuccess).not.toHaveBeenCalled();
   });
 
-  it("mantém a assinatura otimista sem depender do GET disparado pela invalidação", async () => {
+  it("só muda a assinatura quando o valor é confirmado", async () => {
     const user = userEvent.setup();
     const pending = deferred<DealDTO | null>();
     mocks.updateSigner.mockReturnValueOnce(pending.promise);
     const staleDeal = makeDeal({ signerRequired: true });
 
-    render(<ProposalSettingsDrawer open onClose={vi.fn()} deal={staleDeal} />);
+    const { rerender } = render(
+      <ProposalSettingsDrawer open onClose={vi.fn()} deal={staleDeal} />,
+    );
 
     const signerToggle = screen.getByRole("switch", {
       name: "Assinatura obrigatória para Maria do Carmo",
@@ -232,7 +226,8 @@ describe("ProposalSettingsDrawer requirement toggles", () => {
       "signer-1",
       { is_required: false },
     );
-    expect(signerToggle).toHaveAttribute("aria-checked", "false");
+    // Em voo: ainda no valor anterior (obrigatório), loading/disabled.
+    expect(signerToggle).toHaveAttribute("aria-checked", "true");
     expect(signerToggle).toBeDisabled();
 
     await act(async () => {
@@ -241,8 +236,17 @@ describe("ProposalSettingsDrawer requirement toggles", () => {
     });
 
     await waitFor(() => expect(signerToggle).not.toBeDisabled());
-    expect(signerToggle).toHaveAttribute("aria-checked", "false");
+    expect(signerToggle).toHaveAttribute("aria-checked", "true"); // prop ainda antigo
     expect(mocks.toastSuccess).toHaveBeenCalledWith("Assinatura marcada como opcional.");
+
+    rerender(
+      <ProposalSettingsDrawer
+        open
+        onClose={vi.fn()}
+        deal={makeDeal({ signerRequired: false })}
+      />,
+    );
+    await waitFor(() => expect(signerToggle).toHaveAttribute("aria-checked", "false"));
   });
 
   it("reverte a assinatura quando a API rejeita a alteração", async () => {
@@ -263,7 +267,7 @@ describe("ProposalSettingsDrawer requirement toggles", () => {
       name: "Assinatura obrigatória para Maria do Carmo",
     });
     await user.click(signerToggle);
-    expect(signerToggle).toHaveAttribute("aria-checked", "false");
+    expect(signerToggle).toHaveAttribute("aria-checked", "true");
 
     await act(async () => {
       pending.reject(error);
@@ -280,9 +284,7 @@ describe("ProposalSettingsDrawer requirement toggles", () => {
   it("ignora conclusões do negócio anterior após trocar o deal do drawer", async () => {
     const user = userEvent.setup();
     const pendingParty = deferred<DealDTO | null>();
-    const pendingSigner = deferred<DealDTO | null>();
     mocks.updateParty.mockReturnValueOnce(pendingParty.promise);
-    mocks.updateSigner.mockReturnValueOnce(pendingSigner.promise);
 
     const { rerender } = render(
       <ProposalSettingsDrawer
@@ -295,14 +297,9 @@ describe("ProposalSettingsDrawer requirement toggles", () => {
     const partyToggle = screen.getByRole("switch", {
       name: "Aceite obrigatório para Fernando Pessoa",
     });
-    const signerToggle = screen.getByRole("switch", {
-      name: "Assinatura obrigatória para Maria do Carmo",
-    });
 
     await user.click(partyToggle);
-    await user.click(signerToggle);
     expect(partyToggle).toBeDisabled();
-    expect(signerToggle).toBeDisabled();
 
     rerender(
       <ProposalSettingsDrawer
@@ -314,21 +311,17 @@ describe("ProposalSettingsDrawer requirement toggles", () => {
 
     await waitFor(() => {
       expect(partyToggle).not.toBeDisabled();
-      expect(signerToggle).not.toBeDisabled();
     });
     expect(partyToggle).toHaveAttribute("aria-checked", "false");
-    expect(signerToggle).toHaveAttribute("aria-checked", "true");
 
     await act(async () => {
       pendingParty.resolve(
         makeDeal({ dealId: "deal-anterior", partyRequired: true }),
       );
-      pendingSigner.reject(new Error("falha tardia do negócio anterior"));
-      await Promise.allSettled([pendingParty.promise, pendingSigner.promise]);
+      await Promise.allSettled([pendingParty.promise]);
     });
 
     expect(partyToggle).toHaveAttribute("aria-checked", "false");
-    expect(signerToggle).toHaveAttribute("aria-checked", "true");
     expect(mocks.toastSuccess).not.toHaveBeenCalled();
     expect(mocks.notifyApiError).not.toHaveBeenCalled();
   });
