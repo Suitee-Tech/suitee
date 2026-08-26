@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import { dealQueryKey, dealsListQueryKey } from "../../../shared/deals/queries";
 import { useDealsContext } from "../../../shared/context/DealsContext";
 import { useAuth } from "../../../shared/context/AuthContext";
+import { getActiveCompanyId } from "../../../shared/utils/tenant";
 import { useRequestScopeGuard } from "../../../shared/hooks/useRequestScopeGuard";
 import { blockInvalidationResource, unblockInvalidationResource } from "../../../lib/reactQuery";
 import type { DealDTO, DealStatus } from "../../../shared/services/deal.service";
@@ -31,7 +32,7 @@ export function EsteiraDealPipelineProvider({ children }: { children: ReactNode 
   const queryClient = useQueryClient();
   const { updateDealStatus: updateDealStatusDTO, deleteDeal: deleteDealDTO } = useDealsContext();
   const { user } = useAuth();
-  const tenantId = user?.current_company_id;
+  const tenantId = getActiveCompanyId(user);
   const beginScopedRequest = useRequestScopeGuard(tenantId ?? "");
 
   const movingDealIdsRef = useRef<Set<string>>(new Set());
