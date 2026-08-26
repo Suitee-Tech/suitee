@@ -130,6 +130,12 @@ func (h *OwnerStatementHandler) GetMine(c *gin.Context) {
 		first.MaintenanceDeductions += extra.MaintenanceDeductions
 		first.OtherDeductions += extra.OtherDeductions
 		first.NetAmount += extra.NetAmount
+		first.ManagedBillsTotal += extra.ManagedBillsTotal
+		first.ManagedBills = append(first.ManagedBills, extra.ManagedBills...)
+		first.JournalTotals.Revenue += extra.JournalTotals.Revenue
+		first.JournalTotals.OwnerPayable += extra.JournalTotals.OwnerPayable
+		first.JournalTotals.AccountsReceivable += extra.JournalTotals.AccountsReceivable
+		first.JournalTotals.Cash += extra.JournalTotals.Cash
 		first.Transfers = append(first.Transfers, extra.Transfers...)
 	}
 	// OwnerLeadID na resposta agregada vira o do account (não há um
@@ -137,6 +143,37 @@ func (h *OwnerStatementHandler) GetMine(c *gin.Context) {
 	// "Account ID" no header.
 	first.OwnerLeadID = "account:" + accountID
 	h.respondStatement(c, first)
+}
+
+// GetBalance godoc
+// @Summary      Get current owner balance (admin widget)
+// @Tags         owner-statements
+// @Produce      json
+// @Security     BearerAuth
+// @Param        ownerLeadId path string true "Owner lead ID"
+// @Success      200 {object} response.Response{data=service.OwnerBalanceSummary}
+// @Failure      400 {object} response.Response
+// @Failure      403 {object} response.Response
+// @Failure      500 {object} response.Response
+// @Router       /owner-statements/{ownerLeadId}/balance [get]
+func (h *OwnerStatementHandler) GetBalance(c *gin.Context) {
+	ctx := c.Request.Context()
+	tenantID, err := context.GetTenantID(ctx)
+	if err != nil {
+		response.Forbidden(c, "tenant context required")
+		return
+	}
+	ownerLeadID := c.Param("ownerLeadId")
+	if ownerLeadID == "" {
+		response.ValidationError(c, "ownerLeadId is required")
+		return
+	}
+	summary, err := h.service.LatestBalance(ctx, tenantID, ownerLeadID)
+	if err != nil {
+		respondInternalError(c, err)
+		return
+	}
+	response.Success(c, "Owner balance retrieved successfully", summary)
 }
 
 func (h *OwnerStatementHandler) respondStatement(c *gin.Context, stmt *service.MonthlyStatement) {

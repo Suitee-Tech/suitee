@@ -254,13 +254,13 @@ export function ContasSection({
  >
  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6 mb-6">
  {dynamicStatsContas.map((stat, idx) => (
- <div key={idx} className="bg-card p-6 rounded-2xl border border-border shadow-sm flex items-center gap-4 hover:border-primary-200 transition-colors">
- <div className={clsx("w-12 h-12 rounded-xl flex items-center justify-center border border-border", stat.bgClass)}>
+ <div key={idx} className="bg-card p-6 rounded-2xl border border-border shadow-sm flex items-center gap-4 hover:border-primary-200 transition-colors min-w-0">
+ <div className={clsx("w-12 h-12 shrink-0 rounded-xl flex items-center justify-center border border-border", stat.bgClass)}>
  <stat.icon className={clsx("w-6 h-6", stat.colorClass)} />
  </div>
- <div>
- <p className="text-xs font-medium text-muted-foreground mb-1">{stat.label}</p>
- <h3 className="text-2xl font-bold text-foreground">{stat.value}</h3>
+ <div className="min-w-0 flex-1">
+ <p className="text-xs font-medium text-muted-foreground mb-1 truncate">{stat.label}</p>
+ <h3 className="text-2xl font-bold text-foreground leading-tight break-words">{stat.value}</h3>
  </div>
  </div>
  ))}

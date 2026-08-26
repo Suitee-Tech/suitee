@@ -197,8 +197,13 @@ Este bloco **depende de decisão de produto/infraestrutura** (escolha de PSP/gat
   carrega referência bancária, comprovante ou conciliação externa; transfers
   legados já processados sem journal e transfers sem `OwnerBalance`
   allocation-aware exigem backfill explícito.
-- `OwnerStatement` continua agregando `OwnerTransfer` e não incorpora linhas de
-  `ManagedBill` nem totais derivados diretamente do journal.
+- `OwnerStatement` incorpora linhas de `ManagedBill` (componente/credor/valor/
+  vencimento/status + total) e totais derivados do journal (revenue,
+  owner_payable, accounts_receivable, cash — débito positivo, crédito negativo)
+  via `GenerateMonthly`, e expõe o saldo corrente allocation-aware em
+  `GET /owner-statements/:ownerLeadId/balance` (widget de saldo do
+  proprietário). O subledger normalizado com lançamentos corridos e a
+  conciliação externa permanecem futuros.
 - Não houve backfill/classificação silenciosa de pagamentos legados.
 - Multa/juros acima dos itens exigem regra econômica explícita antes da alocação.
 - Definição de PSP/gateway continua dependente de decisão de produto/infraestrutura.

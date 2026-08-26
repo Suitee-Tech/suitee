@@ -32,6 +32,7 @@ const STATUS_OPTIONS: { value: CommissionStatus | "ALL"; label: string }[] = [
   { value: "PENDING", label: "Pendentes" },
   { value: "APPROVED", label: "Aprovadas" },
   { value: "PAID", label: "Pagas" },
+  { value: "REVERSED", label: "Estornadas" },
   { value: "CANCELLED", label: "Canceladas" },
 ];
 
@@ -39,13 +40,16 @@ const ROLE_LABEL: Record<string, string> = {
   captador: "Captador",
   co_captador: "Co-captador",
   visitador: "Visitador",
+  atendente: "Atendente",
   fechamento: "Fechamento",
+  imobiliaria: "Imobiliária",
 };
 
 const STATUS_PILL: Record<CommissionStatus, string> = {
   PENDING: "bg-status-warning-soft text-status-warning border-status-warning/30",
   APPROVED: "bg-status-info-soft text-status-info border-status-info/30",
   PAID: "bg-status-ok-soft text-status-ok border-status-ok/30",
+  REVERSED: "bg-status-critical-soft text-status-critical border-status-critical/30",
   CANCELLED: "bg-muted text-muted-foreground border-border",
 };
 

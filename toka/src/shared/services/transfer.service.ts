@@ -7,6 +7,13 @@ type: string;
 reference_id?: string;
 }
 
+export interface OwnerBalance {
+  total_cents: number;
+  reserved_cents: number;
+  blocked_cents: number;
+  available_cents: number;
+}
+
 export interface OwnerTransfer {
 id: string;
 tenant_id: string;
@@ -31,6 +38,12 @@ bank_account?: string;
 notes?: string;
 created_at: string;
 updated_at: string;
+// Alocação econômica (repasse allocation-aware): total/reservado/bloqueado/
+// disponível do OwnerBalance no momento do repasse (backend populate quando
+// allocation-aware).
+owner_balance?: OwnerBalance;
+owner_balance_base_total_cents?: number;
+owner_balance_base_reserved_cents?: number;
 }
 
 export interface TransferHistoryEntry {
