@@ -1,14 +1,26 @@
 import { useMemo, useState } from "react";
-import { Download, FileText, Loader2 } from "lucide-react";
+import { Download, FileText, Loader2, RefreshCw, Wallet } from "lucide-react";
 import { toast } from "sonner";
 
 import { Card } from "../../ui/card";
 import { Button } from "../../ui/button";
 import { Input } from "../../ui/input";
 import { formatMoneyBR } from "../../utils/format";
-import { ownerStatementService, type MonthlyStatement } from "../../services/ownerStatement.service";
+import {
+  ownerStatementService,
+  type MonthlyStatement,
+  type OwnerBalanceSummary,
+} from "../../services/ownerStatement.service";
 
 const MONTHS = ["Jan", "Fev", "Mar", "Abr", "Mai", "Jun", "Jul", "Ago", "Set", "Out", "Nov", "Dez"];
+
+const MANAGED_BILL_STATUS_LABELS: Record<string, string> = {
+  RESERVED: "Reservada",
+  APPROVED: "Aprovada",
+  PAID: "Paga",
+  RECONCILED: "Conciliada",
+  CANCELLED: "Cancelada",
+};
 
 export function OwnerStatementPanel() {
   const now = new Date();
@@ -17,6 +29,8 @@ export function OwnerStatementPanel() {
   const [month, setMonth] = useState(now.getMonth() + 1);
   const [loading, setLoading] = useState(false);
   const [statement, setStatement] = useState<MonthlyStatement | null>(null);
+  const [balance, setBalance] = useState<OwnerBalanceSummary | null>(null);
+  const [balanceLoading, setBalanceLoading] = useState(false);
 
   const ownerBalanceSummary = useMemo(() => {
     if (!statement) return null;
@@ -56,16 +70,33 @@ export function OwnerStatementPanel() {
     };
   }, [statement]);
 
+  const managedBills = useMemo(() => statement?.managed_bills ?? [], [statement]);
+
+  const loadBalance = async (leadId: string) => {
+    setBalanceLoading(true);
+    try {
+      const b = await ownerStatementService.getBalance(leadId);
+      setBalance(b);
+    } catch (err) {
+      console.error(err);
+      toast.error("Não foi possível carregar o saldo do proprietário.");
+    } finally {
+      setBalanceLoading(false);
+    }
+  };
+
   const generate = async () => {
-    if (!ownerLeadId.trim()) {
+    const leadId = ownerLeadId.trim();
+    if (!leadId) {
       toast.error("Informe o ID do proprietário (lead).");
       return;
     }
     setLoading(true);
     setStatement(null);
     try {
-      const s = await ownerStatementService.getAdmin(ownerLeadId.trim(), year, month);
+      const s = await ownerStatementService.getAdmin(leadId, year, month);
       setStatement(s);
+      void loadBalance(leadId);
       if (!s || (s.transfers?.length ?? 0) === 0) toast.info("Nenhum repasse no período.");
     } catch (err) {
       console.error(err);
@@ -137,6 +168,49 @@ export function OwnerStatementPanel() {
 
       {statement && (
         <div className="space-y-3">
+          {(balanceLoading || balance) && (
+            <div data-testid="owner-balance-widget" className="rounded-xl border border-primary-200 bg-primary-50/40 p-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Wallet className="h-4 w-4 text-primary-600" />
+                  <p className="text-sm font-bold text-foreground">Saldo atual do proprietário</p>
+                  {balance?.has_balance && balance.reference_month && (
+                    <span className="text-xs text-muted-foreground">(competência {balance.reference_month})</span>
+                  )}
+                </div>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => void loadBalance(ownerLeadId.trim())}
+                  disabled={balanceLoading || !ownerLeadId.trim()}
+                >
+                  {balanceLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
+                  Atualizar
+                </Button>
+              </div>
+              {balance?.has_balance ? (
+                <>
+                  <div className="mt-2 grid grid-cols-2 gap-3 sm:grid-cols-4">
+                    <Stat label="Total" value={balance.total_cents / 100} />
+                    <Stat label="Reservado" value={balance.reserved_cents / 100} />
+                    <Stat label="Bloqueado" value={balance.blocked_cents / 100} />
+                    <Stat label="Disponível para repasse" value={balance.available_cents / 100} accent />
+                  </div>
+                  <p className="mt-2 text-xs text-muted-foreground">
+                    Saldo corrente derivado do repasse mais recente com subledger de saldo (base + movimentações de contas
+                    administradas), independente do mês do extrato. Não representa saldo bancário.
+                  </p>
+                </>
+              ) : (
+                <p className="mt-2 text-xs text-status-warning">
+                  {balanceLoading
+                    ? "Carregando saldo…"
+                    : "Nenhuma composição de saldo disponível para este proprietário — repasse legado sem subledger ou sem repasse gerado."}
+                </p>
+              )}
+            </div>
+          )}
+
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
             <Stat label="Aluguel bruto" value={statement.gross_rent} />
             <Stat label="Taxa admin" value={statement.admin_fee_amount} negative />
@@ -164,6 +238,64 @@ export function OwnerStatementPanel() {
                   Composição disponível em {ownerBalanceSummary.coveredTransfers} de {ownerBalanceSummary.totalTransfers} repasses; registros legados foram omitidos deste resumo.
                 </p>
               )}
+            </div>
+          )}
+
+          {managedBills.length > 0 && (
+            <div className="space-y-2 rounded-xl border border-border bg-muted/20 p-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-sm font-bold text-foreground">Contas administradas no período</p>
+                <p className="text-xs font-bold text-foreground">
+                  Total: {formatMoneyBR(statement.managed_bills_total ?? 0, { withSymbol: true })}
+                </p>
+              </div>
+              <p className="text-xs text-muted-foreground">
+                Consumo do reservado do proprietário na competência; o total considera todas as linhas, independentemente do status.
+              </p>
+              <div className="overflow-hidden rounded-xl border border-border">
+                <table className="w-full text-sm">
+                  <thead className="bg-muted/40 text-xs text-muted-foreground">
+                    <tr>
+                      <th className="px-3 py-2 text-left font-bold">Componente</th>
+                      <th className="px-3 py-2 text-left font-bold">Credor</th>
+                      <th className="px-3 py-2 text-left font-bold">Descrição</th>
+                      <th className="px-3 py-2 text-right font-bold">Valor</th>
+                      <th className="px-3 py-2 text-right font-bold">Vencimento</th>
+                      <th className="px-3 py-2 text-left font-bold">Status</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {managedBills.map((bill) => (
+                      <tr key={bill.id} className="border-t border-border">
+                        <td className="px-3 py-2 font-bold capitalize">{bill.component}</td>
+                        <td className="px-3 py-2">{bill.creditor_name || "—"}</td>
+                        <td className="px-3 py-2 text-muted-foreground">{bill.description || "—"}</td>
+                        <td className="px-3 py-2 text-right">{formatMoneyBR(bill.amount, { withSymbol: true })}</td>
+                        <td className="px-3 py-2 text-right">
+                          {bill.due_date ? new Date(bill.due_date).toLocaleDateString("pt-BR") : "—"}
+                        </td>
+                        <td className="px-3 py-2">{MANAGED_BILL_STATUS_LABELS[bill.status] ?? bill.status}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
+          {statement.journal_totals && (
+            <div className="space-y-2 rounded-xl border border-border bg-muted/20 p-3">
+              <p className="text-sm font-bold text-foreground">Conferência contábil (ledger)</p>
+              <p className="text-xs text-muted-foreground">
+                Totais por conta do razão (append-only) dos contratos do período — débito positivo, crédito negativo — para
+                conferir o demonstrativo contra a contabilização real.
+              </p>
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                <Stat label="Receita (revenue)" value={statement.journal_totals.revenue} />
+                <Stat label="A pagar ao proprietário" value={statement.journal_totals.owner_payable} />
+                <Stat label="Contas a receber" value={statement.journal_totals.accounts_receivable} />
+                <Stat label="Caixa (cash)" value={statement.journal_totals.cash} />
+              </div>
             </div>
           )}
 

@@ -6,6 +6,23 @@ export interface OwnerBalanceBuckets {
   blocked_cents: number;
 }
 
+export interface ManagedBillLine {
+  id: string;
+  component: string;
+  creditor_name: string;
+  description: string;
+  amount: number;
+  status: string;
+  due_date?: string | null;
+}
+
+export interface JournalTotals {
+  revenue: number;
+  owner_payable: number;
+  accounts_receivable: number;
+  cash: number;
+}
+
 export interface MonthlyStatement {
   tenant_id: string;
   owner_lead_id: string;
@@ -22,6 +39,9 @@ export interface MonthlyStatement {
   blocked_amount?: number;
   available_amount?: number;
   balance_covered_count?: number;
+  managed_bills?: ManagedBillLine[];
+  managed_bills_total?: number;
+  journal_totals?: JournalTotals;
   transfers: Array<{
     id: string;
     contract_id: string;
@@ -36,11 +56,31 @@ export interface MonthlyStatement {
   generated_at: string;
 }
 
+// OwnerBalanceSummary é o saldo corrente (widget fixo): allocation-aware, com
+// as movimentações de contas administradas reaplicadas sobre o último repasse.
+export interface OwnerBalanceSummary {
+  tenant_id: string;
+  owner_lead_id: string;
+  transfer_id: string;
+  reference_month: string;
+  total_cents: number;
+  reserved_cents: number;
+  blocked_cents: number;
+  available_cents: number;
+  has_balance: boolean;
+  updated_at: string;
+}
+
 class OwnerStatementService {
   async getAdmin(ownerLeadId: string, year: number, month: number): Promise<MonthlyStatement> {
     const res = await api.get<{ data: MonthlyStatement }>(`/owner-statements/${ownerLeadId}`, {
       params: { year, month, format: "json" },
     });
+    return res.data?.data;
+  }
+
+  async getBalance(ownerLeadId: string): Promise<OwnerBalanceSummary> {
+    const res = await api.get<{ data: OwnerBalanceSummary }>(`/owner-statements/${ownerLeadId}/balance`);
     return res.data?.data;
   }
 

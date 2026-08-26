@@ -1,8 +1,12 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { ownerStatementService, type MonthlyStatement } from "../../services/ownerStatement.service";
+import {
+  ownerStatementService,
+  type MonthlyStatement,
+  type OwnerBalanceSummary,
+} from "../../services/ownerStatement.service";
 import { OwnerStatementPanel } from "./OwnerStatementPanel";
 
 const statement: MonthlyStatement = {
@@ -46,8 +50,25 @@ const statement: MonthlyStatement = {
   generated_at: "2026-08-20T12:00:00.000Z",
 };
 
+const emptyBalance: OwnerBalanceSummary = {
+  tenant_id: "imobiliaria-estrela",
+  owner_lead_id: "lead-marisa",
+  transfer_id: "",
+  reference_month: "",
+  total_cents: 0,
+  reserved_cents: 0,
+  blocked_cents: 0,
+  available_cents: 0,
+  has_balance: false,
+  updated_at: "",
+};
+
 afterEach(() => {
   vi.restoreAllMocks();
+});
+
+beforeEach(() => {
+  vi.spyOn(ownerStatementService, "getBalance").mockResolvedValue(emptyBalance);
 });
 
 describe("OwnerStatementPanel", () => {
@@ -103,5 +124,66 @@ describe("OwnerStatementPanel", () => {
     expect(screen.getByText("Total do proprietário").parentElement).toHaveTextContent("R$ 5.600,00");
     expect(screen.getByText("Disponível para repasse").parentElement).toHaveTextContent("R$ 4.600,00");
     expect(screen.getByText(/Composição disponível em 1 de 2 repasses/)).toBeInTheDocument();
+  });
+
+  it("exibe o widget de saldo corrente e as contas administradas + conferência contábil", async () => {
+    vi.spyOn(ownerStatementService, "getAdmin").mockResolvedValue({
+      ...statement,
+      managed_bills: [
+        {
+          id: "mb-1",
+          component: "IPTU",
+          creditor_name: "Prefeitura",
+          description: "IPTU 2026",
+          amount: 250,
+          status: "RESERVED",
+          due_date: "2026-09-10T00:00:00.000Z",
+        },
+        {
+          id: "mb-2",
+          component: "condomínio",
+          creditor_name: "Condomínio Jardins",
+          description: "Condomínio setembro",
+          amount: 150,
+          status: "PAID",
+          due_date: null,
+        },
+      ],
+      managed_bills_total: 400,
+      journal_totals: { revenue: 5000, owner_payable: -3600, accounts_receivable: 2000, cash: 5000 },
+    });
+    vi.spyOn(ownerStatementService, "getBalance").mockResolvedValue({
+      tenant_id: "imobiliaria-estrela",
+      owner_lead_id: "lead-marisa",
+      transfer_id: "transfer-aware",
+      reference_month: "2026-08",
+      total_cents: 560000,
+      reserved_cents: 100000,
+      blocked_cents: 0,
+      available_cents: 460000,
+      has_balance: true,
+      updated_at: "2026-08-20T12:00:00.000Z",
+    });
+    const user = userEvent.setup();
+    render(<OwnerStatementPanel />);
+
+    await user.type(screen.getByLabelText(/ID do proprietário/i), "lead-marisa");
+    await user.click(screen.getByRole("button", { name: /gerar extrato/i }));
+
+    const widget = await screen.findByTestId("owner-balance-widget");
+    expect(within(widget).getByText("Saldo atual do proprietário")).toBeInTheDocument();
+    expect(within(widget).getByText(/competência 2026-08/)).toBeInTheDocument();
+    expect(within(widget).getByText("Total").parentElement).toHaveTextContent("R$ 5.600,00");
+    expect(within(widget).getByText("Disponível para repasse").parentElement).toHaveTextContent("R$ 4.600,00");
+
+    expect(screen.getByText("Contas administradas no período")).toBeInTheDocument();
+    expect(screen.getByText("Prefeitura")).toBeInTheDocument();
+    expect(screen.getByText(/Total: R\$ 400,00/)).toBeInTheDocument();
+    expect(screen.getByText("Reservada")).toBeInTheDocument();
+    expect(screen.getByText("Paga")).toBeInTheDocument();
+
+    expect(screen.getByText("Conferência contábil (ledger)")).toBeInTheDocument();
+    expect(screen.getByText("Receita (revenue)").parentElement).toHaveTextContent("R$ 5.000,00");
+    expect(screen.getByText("A pagar ao proprietário").parentElement).toHaveTextContent(/[-−].*3\.600,00/);
   });
 });

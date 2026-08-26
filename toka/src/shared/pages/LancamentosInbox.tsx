@@ -213,6 +213,30 @@ export function LancamentosInbox() {
     }
   };
 
+  const handleApproveTransfer = async (l: Lancamento) => {
+    try {
+      await transferService.approve(l.id);
+      toast.success("Repasse aprovado.");
+      closeDrawer();
+      refetchAll();
+    } catch (err) {
+      console.error(err);
+      toast.error("Não foi possível aprovar o repasse.");
+    }
+  };
+
+  const handleProcessTransfer = async (l: Lancamento) => {
+    try {
+      await transferService.process(l.id);
+      toast.success("Repasse processado.");
+      closeDrawer();
+      refetchAll();
+    } catch (err) {
+      console.error(err);
+      toast.error("Não foi possível processar o repasse.");
+    }
+  };
+
   const onSelectPagador = (g: PagadorGroup) => {
     if (g.id) {
       setFilters((f) => ({ ...f, counterparty: { id: g.id as string, kind: g.kind as never } }));
@@ -296,7 +320,29 @@ export function LancamentosInbox() {
       return;
     }
     if (action === "cancel") {
-      toast.info("Cancelamento de comissão via Finance.");
+      try {
+        await commissionService.cancel(commission.id);
+        toast.success("Comissão cancelada.");
+        refetchAll();
+        closeDrawer();
+      } catch (err) {
+        console.error(err);
+        toast.error("Não foi possível cancelar a comissão.");
+      }
+      return;
+    }
+    if (action === "reverse") {
+      const reason = window.prompt("Motivo do estorno da comissão:");
+      if (reason === null) return;
+      try {
+        await commissionService.reverse(commission.id, reason);
+        toast.success("Comissão estornada.");
+        refetchAll();
+        closeDrawer();
+      } catch (err) {
+        console.error(err);
+        toast.error("Não foi possível estornar a comissão.");
+      }
       return;
     }
   };
@@ -470,8 +516,8 @@ export function LancamentosInbox() {
             canApprove: drawerOpen === "transfer" && selectedLancamento.status === "pendente" && canApproveTransfer,
             canProcess: drawerOpen === "transfer" && selectedLancamento.status === "aprovado" && canApproveTransfer,
             canSettle: drawerOpen === "transaction" && (selectedLancamento.status === "pendente" || selectedLancamento.status === "vencido") && canWrite,
-            onApprove: () => toast.info("Aprovação via Finance."),
-            onProcess: () => toast.info("Processamento via Finance."),
+            onApprove: () => handleApproveTransfer(selectedLancamento),
+            onProcess: () => handleProcessTransfer(selectedLancamento),
             onSettle: () => handleSettleTransaction(selectedLancamento),
           }}
         />

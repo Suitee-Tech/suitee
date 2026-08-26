@@ -197,11 +197,11 @@ export function ConciliacaoSection({
  >
  <div className="grid grid-cols-1 sm:grid-cols-4 gap-6">
  {dynamicStatsConciliacao.map((stat, idx) => (
- <div key={idx} className="bg-card p-6 rounded-2xl border border-border shadow-sm">
- <p className="text-sm font-medium text-muted-foreground mb-2">{stat.label}</p>
- <div className="flex items-baseline gap-2">
- <h3 className={clsx("text-3xl font-bold", stat.color || "text-foreground")}>{stat.value}</h3>
- {stat.highlight && <span className={clsx("text-sm font-medium", stat.color)}>{stat.highlight}</span>}
+ <div key={idx} className="bg-card p-6 rounded-2xl border border-border shadow-sm min-w-0">
+ <p className="text-sm font-medium text-muted-foreground mb-2 truncate">{stat.label}</p>
+ <div className="flex items-baseline gap-2 min-w-0">
+ <h3 className={clsx("text-3xl font-bold leading-tight break-words", stat.color || "text-foreground")}>{stat.value}</h3>
+ {stat.highlight && <span className={clsx("text-sm font-medium whitespace-nowrap", stat.color)}>{stat.highlight}</span>}
  </div>
  </div>
  ))}
@@ -334,18 +334,28 @@ export function ConciliacaoSection({
  variant: 'default',
  doubleConfirm: false,
  onConfirm: async () => {
- await updateTransaction(item.id, { status: 'Pago' });
- closeConfirm();
- toast.success('Conta conciliada', {
- description: `${item.id} marcado como pago.`,
- action: {
- label: 'Desfazer',
- onClick: () => {
- updateTransaction(item.id, { status: 'Pendente' });
- toast.info('Conciliacao revertida para Pendente');
- },
- },
- });
+  // Conciliação legada com referência ancorada (FIN-E2E-35): exigimos a
+  // referência da movimentação antes de marcar como pago — sem ela o fluxo
+  // não é auditável. O caminho moderno com referência persistida é o
+  // /reconcile das Contas Administradas.
+  const reference = window.prompt("Referência da conciliação (ex.: nº do extrato/ID):");
+  if (reference === null) return;
+  if (!reference || reference.trim().length < 3) {
+   toast.error("Informe uma referência de conciliação (mínimo 3 caracteres).");
+   return;
+  }
+  await updateTransaction(item.id, { status: 'Pago' });
+  closeConfirm();
+  toast.success('Conta conciliada', {
+   description: `${item.id} marcado como pago (ref.: ${reference.trim()}).`,
+   action: {
+    label: 'Desfazer',
+    onClick: () => {
+     updateTransaction(item.id, { status: 'Pendente' });
+     toast.info('Conciliacao revertida para Pendente');
+    },
+   },
+  });
  },
  });
  }}

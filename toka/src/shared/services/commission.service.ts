@@ -1,7 +1,7 @@
 import api from "./api";
 
-export type CommissionStatus = "PENDING" | "APPROVED" | "PAID" | "CANCELLED";
-export type CommissionRole = "captador" | "co_captador" | "visitador" | "fechamento";
+export type CommissionStatus = "PENDING" | "APPROVED" | "PAID" | "REVERSED" | "CANCELLED";
+export type CommissionRole = "captador" | "co_captador" | "visitador" | "atendente" | "fechamento" | "imobiliaria";
 export type DeductionKind = "IRRF" | "INSS" | "ISS" | "OUTROS";
 
 export interface Deduction {
@@ -111,6 +111,11 @@ class CommissionService {
 
   async cancel(id: string, reason?: string): Promise<Commission> {
     const res = await api.post<{ data: Commission }>(`${this.baseUrl}/${id}/cancel`, { reason });
+    return res.data?.data;
+  }
+
+  async reverse(id: string, reason?: string): Promise<Commission> {
+    const res = await api.post<{ data: Commission }>(`${this.baseUrl}/${id}/reverse`, { reason });
     return res.data?.data;
   }
 
