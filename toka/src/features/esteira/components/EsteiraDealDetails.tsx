@@ -7,10 +7,12 @@ import { Building, DollarSign, FileCheck, Loader2, PenTool, ShieldCheck, UploadC
 import { clsx } from "clsx";
 import type { EsteiraDeal } from "../../../shared/deals/types";
 import { useDealChecklistsContext } from "../../../shared/context/DealChecklistsContext";
+import { useDealsContext } from "../../../shared/context/DealsContext";
 import { useAuth } from "../../../shared/context/AuthContext";
 import { ExpandableSidePanel } from "../../../shared/components/ExpandableSidePanel";
 import type { DealDTO } from "../../../shared/services/deal.service";
 import { flags } from "../../../shared/config/flags";
+import { getActiveCompanyId } from "../../../shared/utils/tenant";
 import { PartiesPanel } from "./PartiesPanel";
 import { toast } from "sonner";
 import { getImgproxyUrl } from "../../../shared/imgproxy";
@@ -35,10 +37,11 @@ type TabType = 'proposta' | 'partes' | 'documentacao' | 'analise' | 'contrato' |
 export function EsteiraDealDetails({ contract, onClose }: EsteiraDealDetailsProps) {
   const [activeTab, setActiveTab] = useState<TabType>('proposta');
   const [showSettings, setShowSettings] = useState(false);
-  const { dealChecklists } = useDealChecklistsContext();
+  const { dealChecklists, updateChecklistFromDeal } = useDealChecklistsContext();
+  const { latestDeals } = useDealsContext();
   const queryClient = useQueryClient();
   const { user } = useAuth();
-  const tenantId = user?.current_company_id;
+  const tenantId = getActiveCompanyId(user);
 
   // Mock IDs (created locally via the new-deal wizard before a backend ID is
   // assigned) start with "NEG-" and shouldn't trigger a fetch — the deal does
@@ -50,9 +53,21 @@ export function EsteiraDealDetails({ contract, onClose }: EsteiraDealDetailsProp
     queryFn: () => fetchDeal(contract.id),
     enabled: Boolean(isPersistedDeal && tenantId),
   });
-  const dealDetails = dealQuery.data ?? null;
+  // Authoritative source: the last CONFIRMED mutation response for this deal
+  // (React state, updates reliably regardless of cache keys). Falls back to
+  // the query cache for the initial load and full refreshes.
+  const dealDetails =
+    (contract.id ? latestDeals[contract.id] : undefined) ?? dealQuery.data ?? null;
   const loading = dealQuery.isFetching;
   const fetchError = dealQuery.isError ? (dealQuery.error as Error) : null;
+
+  // Keep the checklist store (Documentos tab labels/badges) in sync with the
+  // authoritative deal whenever it loads or is refetched after a mutation —
+  // the store is local state that is otherwise updated only by checklist
+  // mutations, leaving initial loads and cross-mutation changes stale.
+  useEffect(() => {
+    if (dealDetails) updateChecklistFromDeal(dealDetails.id, dealDetails);
+  }, [dealDetails, updateChecklistFromDeal]);
 
   // Surface a one-shot toast on transitions from success → error so the user
   // notices stale data, without spamming on every retry attempt.

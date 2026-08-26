@@ -104,53 +104,24 @@ export function PartiesPanel({
   const [addingRole, setAddingRole] = useState<{ role: any; title: string; description: string; isPrimary: boolean } | null>(null);
   const [showIncomplete, setShowIncomplete] = useState<Record<string, boolean>>({});
   const [editingParty, setEditingParty] = useState<PartyDTO | null>(null);
-  const [spouseDeclarationOverrides, setSpouseDeclarationOverrides] = useState<Record<string, boolean>>({});
   const [updatingSpousePartyIds, setUpdatingSpousePartyIds] = useState<Set<string>>(() => new Set());
   const spouseDeclarationRequests = useRef<Set<string>>(new Set());
-  const canonicalSpouseDeclarations = useRef<Map<string, boolean>>(new Map());
   const beginSpouseDeclarationRequest = useRequestScopeGuard(deal.id);
 
   const parties = deal.parties ?? [];
-  canonicalSpouseDeclarations.current = new Map(
-    parties.map((party) => [party.id, Boolean(party.no_spouse_declared)]),
-  );
 
   useEffect(() => {
     spouseDeclarationRequests.current.clear();
-    setSpouseDeclarationOverrides({});
     setUpdatingSpousePartyIds(new Set());
   }, [deal.id]);
-
-  useEffect(() => {
-    // The mutation response is applied optimistically below. Keep that local
-    // value until the query snapshot catches up, then yield back to the
-    // canonical deal so later realtime/server changes remain visible.
-    setSpouseDeclarationOverrides((current) => {
-      let changed = false;
-      const next = { ...current };
-      for (const [partyId, value] of Object.entries(current)) {
-        const canonicalParty = parties.find((party) => party.id === partyId);
-        if (!canonicalParty || Boolean(canonicalParty.no_spouse_declared) === value) {
-          delete next[partyId];
-          changed = true;
-        }
-      }
-      return changed ? next : current;
-    });
-  }, [parties]);
 
   const toggleSpouseDeclaration = async (party: PartyDTO) => {
     if (spouseDeclarationRequests.current.has(party.id)) return;
 
     const isCurrentRequest = beginSpouseDeclarationRequest();
-    const hadOverride = Object.prototype.hasOwnProperty.call(spouseDeclarationOverrides, party.id);
-    const previousValue = hadOverride
-      ? spouseDeclarationOverrides[party.id]
-      : Boolean(party.no_spouse_declared);
-    const nextValue = !previousValue;
+    const nextValue = !Boolean(party.no_spouse_declared);
 
     spouseDeclarationRequests.current.add(party.id);
-    setSpouseDeclarationOverrides((current) => ({ ...current, [party.id]: nextValue }));
     setUpdatingSpousePartyIds((current) => {
       const next = new Set(current);
       next.add(party.id);
@@ -158,34 +129,16 @@ export function PartiesPanel({
     });
 
     try {
-      const updatedDeal = await updateParty(deal.id, party.id, {
+      // Commit-on-confirm: never change the chip value optimistically. The
+      // mutation response is already written to the deal cache (upsertDeal),
+      // so the chip re-derives its value from the authoritative deal only
+      // after the value is persisted. While in flight, the card shows
+      // "Atualizando cônjuge...".
+      await updateParty(deal.id, party.id, {
         no_spouse_declared: nextValue,
       });
-      const canonicalParty = updatedDeal?.parties?.find((candidate) => candidate.id === party.id);
-      const canonicalValue = canonicalParty
-        ? Boolean(canonicalParty.no_spouse_declared)
-        : nextValue;
-      if (!isCurrentRequest()) return;
-      setSpouseDeclarationOverrides((current) => {
-        const next = { ...current };
-        if (canonicalSpouseDeclarations.current.get(party.id) === canonicalValue) {
-          delete next[party.id];
-        } else {
-          next[party.id] = canonicalValue;
-        }
-        return next;
-      });
-      // updateParty already writes the mutation response into the deal query
-      // cache and invalidates it. A second refresh here used to create an
-      // avoidable stale window and made the action depend on a subsequent GET.
     } catch (error) {
       if (!isCurrentRequest()) return;
-      setSpouseDeclarationOverrides((current) => {
-        const next = { ...current };
-        if (hadOverride) next[party.id] = previousValue;
-        else delete next[party.id];
-        return next;
-      });
       notifyApiError(error, { context: "Atualizar declaração de cônjuge" });
     } finally {
       if (isCurrentRequest()) {
@@ -478,9 +431,11 @@ export function PartiesPanel({
                         p.representation &&
                         p.representation.representative_party_id &&
                         p.representation.requires_principal_signature === false;
-                      const noSpouseDeclared = Object.prototype.hasOwnProperty.call(spouseDeclarationOverrides, p.id)
-                        ? spouseDeclarationOverrides[p.id]
-                        : Boolean(p.no_spouse_declared);
+                      // Commit-on-confirm: the chip always reflects the
+                      // authoritative deal value (no optimistic change).
+                      // While the request is in flight the card shows
+                      // "Atualizando cônjuge..." and updates once persisted.
+                      const noSpouseDeclared = Boolean(p.no_spouse_declared);
                       const isUpdatingSpouse = updatingSpousePartyIds.has(p.id);
 
                       const ddTone: StatusTone =
