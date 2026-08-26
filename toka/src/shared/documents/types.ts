@@ -33,6 +33,7 @@ export type EntityType =
   | "inspection"
   | "fiscal"
   | "checklist"
+  | "analysis"
   | "general";
 
 export type DocumentSource =

@@ -2,12 +2,87 @@ package services
 
 import (
 	"encoding/json"
+	"fmt"
 	"regexp"
 	"strings"
 
 	"github.com/oginoino/toca/pkg/logger"
 	"github.com/oginoino/toca/toca-ai/internal/domain"
 )
+
+// maxToolResultChars limita o tamanho de resultados de tools persistidos e
+// enviados ao modelo. Ferramentas de abstração (listas completas de leads,
+// documentos, transações) podem devolver centenas de KB; guardar o payload
+// integral no histórico faz a conversa estourar o context window do modelo
+// (DeepSeek 400 "maximum context length") e ficar permanentemente inutilizável
+// — cada retry reenvia o mesmo histórico gigante.
+const maxToolResultChars = 40_000
+
+// truncateToolResult encurta qualquer conteúdo acima do teto, preservando o
+// início (que carrega a estrutura da resposta) e sinalizando o corte.
+func truncateToolResult(s string) string {
+	if len(s) <= maxToolResultChars {
+		return s
+	}
+	return s[:maxToolResultChars] +
+		fmt.Sprintf("\n… (resultado truncado: %d caracteres omitidos)", len(s)-maxToolResultChars)
+}
+
+// maxHistoryChars é o teto do volume total de histórico enviado ao modelo.
+// O context window do DeepSeek é de ~1M tokens (≈4M chars); ficamos bem
+// abaixo para reservar espaço para system + tools + completions.
+const maxHistoryChars = 2_000_000
+
+// budgetHistoryForDeepseek aplica dois limites antes de chamar o modelo:
+//  1. cada mensagem (tool results inclusive) respeita maxToolResultChars;
+//  2. o total do histórico respeita maxHistoryChars — quando estoura, os
+//     registros mais antigos (nunca system) são descartados e a lista é
+//     re-sanitizada para não cortar blocos tool no meio (senão 400).
+func budgetHistoryForDeepseek(messages []DeepseekMessage) []DeepseekMessage {
+	if len(messages) == 0 {
+		return messages
+	}
+	for i := range messages {
+		messages[i].Content = truncateToolResult(messages[i].Content)
+	}
+	total := 0
+	for _, m := range messages {
+		total += len(m.Content)
+	}
+	if total <= maxHistoryChars {
+		return messages
+	}
+	start := 0
+	for start < len(messages) && total > maxHistoryChars {
+		if messages[start].Role != "system" {
+			total -= len(messages[start].Content)
+		}
+		start++
+	}
+	if start >= len(messages) {
+		// Caso extremo (mensagens individuais enormes): fica com a última
+		// mensagem — mesmo sem contexto, não há resposta possível além dela.
+		start = len(messages) - 1
+		if start < 0 {
+			start = 0
+		}
+	}
+	out := append([]DeepseekMessage{}, messages[start:]...)
+	// O corte pode ter quebrado um bloco tool (tool_message sem o assistant
+	// com tool_calls). Recua até o assistant correspondente para não produzir
+	// orphan tool e causar 400.
+	if len(out) > 0 && out[0].Role == "tool" {
+		start2 := start
+		for start2 > 0 && messages[start2-1].Role == "tool" {
+			start2--
+		}
+		if start2 > 0 && messages[start2-1].Role == "assistant" {
+			start2--
+			out = append([]DeepseekMessage{messages[start2]}, out...)
+		}
+	}
+	return sanitizeHistoryForDeepseek(out)
+}
 
 func toDeepseekMessage(m domain.Message) DeepseekMessage {
 	msg := DeepseekMessage{

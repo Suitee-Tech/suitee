@@ -400,6 +400,24 @@ func (h *CommissionHandler) CancelCommission(c *gin.Context) {
 	response.Success(c, "Commission cancelled successfully", updated)
 }
 
+// ReverseCommission estorna uma comissão (APPROVED/PAID → REVERSED) via
+// CommissionService.Reverse — o lifecycle de estorno (clawback) do domínio.
+func (h *CommissionHandler) ReverseCommission(c *gin.Context) {
+	tenantID, err := context.GetTenantID(c.Request.Context())
+	if err != nil {
+		response.Forbidden(c, "tenant context required")
+		return
+	}
+	var req CommissionCancelRequest
+	_ = c.ShouldBindJSON(&req)
+	updated, err := h.service.Reverse(c.Request.Context(), tenantID, c.Param("id"), req.Reason)
+	if err != nil {
+		respondCommissionLifecycleError(c, err)
+		return
+	}
+	response.Success(c, "Commission reversed successfully", updated)
+}
+
 type AddDeductionRequest struct {
 	DeductionID string  `json:"deduction_id"`
 	Kind        string  `json:"kind" binding:"required"`

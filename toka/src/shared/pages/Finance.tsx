@@ -947,14 +947,14 @@ export function Finance() {
             >
               <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
                 {summaryStats.map((stat, i) => (
-                  <div key={i} className="bg-card rounded-2xl border border-border p-4 shadow-sm">
+                  <div key={i} className="bg-card rounded-2xl border border-border p-4 shadow-sm min-w-0">
                     <div className="flex items-center gap-3">
-                      <div className={clsx("w-10 h-10 rounded-xl flex items-center justify-center", stat.iconBg)}>
+                      <div className={clsx("w-10 h-10 shrink-0 rounded-xl flex items-center justify-center", stat.iconBg)}>
                         <stat.icon className={clsx("w-5 h-5", stat.iconColor)} />
                       </div>
-                      <div>
-                        <p className="text-micro font-bold text-muted-foreground uppercase tracking-wider">{stat.label}</p>
-                        <p className="text-xl font-bold text-foreground mt-0.5">{stat.value}</p>
+                      <div className="min-w-0 flex-1">
+                        <p className="text-micro font-bold text-muted-foreground uppercase tracking-wider truncate">{stat.label}</p>
+                        <p className="text-xl font-bold text-foreground mt-0.5 break-words leading-tight">{stat.value}</p>
                       </div>
                     </div>
                   </div>
@@ -2409,6 +2409,9 @@ export function Finance() {
               amount: live.amount,
               due_date: live.due_date,
               discount: live.discount,
+              // Preserva a composição econômica (titular/modo/versão de regra)
+              // na edição — §8/F1.1: a interface deve preservar e exibir os campos.
+              line_items: live.line_items,
             }}
             contracts={contracts}
             properties={properties}

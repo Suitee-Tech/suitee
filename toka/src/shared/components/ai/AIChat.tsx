@@ -13,6 +13,10 @@ import {
   List,
   BarChart3,
   Filter,
+  Wrench,
+  RefreshCw,
+  ChevronDown,
+  ChevronUp,
 } from "lucide-react";
 import { useLocation, useNavigate } from "react-router";
 import { Button } from "../../ui/button";
@@ -30,6 +34,7 @@ import {
   listTools,
   type Conversation,
   type AIMessage,
+  type MCPTool,
   ToolEvent,
 } from "../../services/ai.service";
 import { MessageContent } from "./MessageContent";
@@ -71,6 +76,75 @@ type AIChatUser =
   | null
   | undefined;
 
+// ── Ferramentas do sistema (MCP): rótulo amigável + prompt que dispara a
+// ferramenta no backend (roteamento automático read-only ou chamada do
+// modelo) — mesmo padrão dos cards do chat_service.
+const TOOL_LABELS: Record<string, string> = {
+  search_leads: "Buscar leads",
+  get_lead_by_id: "Detalhar lead",
+  get_lead_by_email: "Lead por e-mail",
+  get_lead_by_phone: "Lead por telefone",
+  get_lead_by_display_id: "Lead por código",
+  create_lead: "Criar lead",
+  add_lead_note: "Adicionar nota ao lead",
+  add_lead_note_from_screen: "Nota ao lead da tela",
+  update_lead: "Atualizar lead",
+  search_properties: "Buscar imóveis",
+  get_property_by_id: "Detalhar imóvel",
+  create_property: "Criar imóvel",
+  search_brokers: "Buscar corretores",
+  get_brokers: "Corretores",
+  search_deals: "Buscar negócios",
+  get_deal_by_id: "Detalhar negócio",
+  get_deals_pipeline: "Pipeline de negócios",
+  create_deal: "Criar negócio",
+  create_deal_from_lead_and_property: "Negócio de lead + imóvel",
+  get_calendar_events: "Compromissos",
+  search_appointments: "Buscar compromissos",
+  create_appointment: "Criar compromisso",
+  search_charges: "Buscar cobranças",
+  search_transactions: "Buscar transações",
+  search_transfers: "Buscar repasses",
+  get_financial_dashboard: "Resumo financeiro",
+  get_financial_transactions: "Transações financeiras",
+  get_financial_charges: "Cobranças financeiras",
+  get_financial_transfers: "Repasses financeiros",
+  get_documents: "Acessar documentos",
+  get_contracts: "Contratos",
+  create_contract: "Criar contrato",
+  get_fiscal_reports: "Relatórios fiscais",
+  get_delinquency_aging: "Inadimplência",
+};
+
+const toolLabel = (name: string): string => TOOL_LABELS[name] ?? name.replace(/_/g, " ");
+
+const toolPrompt = (name: string): string => {
+  switch (name) {
+    case "search_leads":
+      return "Liste os 10 leads mais recentes com nome, telefone, status e corretor.";
+    case "search_properties":
+      return "Liste os imóveis com status, valor, tipo e bairro.";
+    case "get_calendar_events":
+      return "Mostre meus compromissos de hoje e amanhã.";
+    case "get_deals_pipeline":
+      return "Mostre o pipeline completo com quantidade e valor por etapa.";
+    case "get_financial_dashboard":
+      return "Mostre o resumo financeiro do mês corrente.";
+    case "get_lead_by_id":
+      return "Resuma este lead em detalhes, incluindo notas e próxima ação.";
+    case "get_property_by_id":
+      return "Resuma este imóvel em detalhes, incluindo status, valor e condições.";
+    case "get_deal_by_id":
+      return "Resuma este negócio em detalhes, incluindo proposta e checklist.";
+    case "search_charges":
+      return "Mostre as cobranças em atraso com valor, cliente e dias de atraso.";
+    case "search_transfers":
+      return "Mostre os repasses pendentes com valor, proprietário e competência.";
+    default:
+      return `Use a ferramenta ${name} para me ajudar e resuma o resultado.`;
+  }
+};
+
 interface AIChatProps {
   isOpen: boolean;
   onClose: () => void;
@@ -90,7 +164,9 @@ export function AIChat({ isOpen, onClose, mode = "panel", user: userProp }: AICh
   const [activeTools, setActiveTools] = useState<ToolEvent[]>([]);
   const [currentConversationId, setCurrentConversationId] = useState<string | null>(null);
   const [isConnected, setIsConnected] = useState<boolean | null>(null);
-  const [availableToolNames, setAvailableToolNames] = useState<string[] | null>(null);
+  const [availableTools, setAvailableTools] = useState<MCPTool[] | null>(null);
+  const [toolsError, setToolsError] = useState<string | null>(null);
+  const [showAllTools, setShowAllTools] = useState(false);
   const isPage = mode === "page";
   const open = isPage ? true : isOpen;
   const abortRef = useRef<AbortController | null>(null);
@@ -100,6 +176,11 @@ export function AIChat({ isOpen, onClose, mode = "panel", user: userProp }: AICh
   const hydrationSeqRef = useRef(0);
   const messagesLenRef = useRef(0);
   const currentConversationIdRef = useRef<string | null>(null);
+  // Resiliência de streaming: reconexão única em falha silenciosa + watchdog
+  // (se nenhum evento chegar por 45s, aborta e tenta de novo uma vez).
+  const automaticRetryRef = useRef(false);
+  const lastEventAtRef = useRef(0);
+  const watchdogAbortedRef = useRef(false);
   const isTypingRef = useRef(false);
   const sendingRef = useRef(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
@@ -275,10 +356,23 @@ export function AIChat({ isOpen, onClose, mode = "panel", user: userProp }: AICh
     const p = location.pathname || "";
     if (p.startsWith("/leads/")) return "Leads · Detalhes";
     if (p.startsWith("/leads")) return "Leads";
+    if (p.startsWith("/roleta")) return "Roleta de leads";
     if (p.startsWith("/imoveis") || p.startsWith("/properties")) return "Imóveis";
+    if (p.startsWith("/captacoes")) return "Captação de imóveis";
+    if (p.startsWith("/contratos")) return "Contratos";
+    if (p.startsWith("/modelos-contrato")) return "Modelos de contrato";
+    if (p.startsWith("/documentos")) return "Documentos";
     if (p.startsWith("/agenda") || p.startsWith("/calendar")) return "Agenda";
     if (p.startsWith("/mensagens") || p.startsWith("/messages")) return "Mensagens";
     if (p.startsWith("/esteira")) return "Esteira";
+    if (p.startsWith("/financeiro") || p.startsWith("/finance")) return "Financeiro";
+    if (p.startsWith("/fiscal")) return "Fiscal";
+    if (p.startsWith("/inadimplencia")) return "Inadimplência";
+    if (p.startsWith("/relatorios") || p.startsWith("/reports")) return "Relatórios";
+    if (p.startsWith("/locacao")) return "Locação";
+    if (p.startsWith("/manutencao")) return "Manutenção";
+    if (p.startsWith("/chamados")) return "Chamados";
+    if (p.startsWith("/parceiros")) return "Parceiros";
     return "Tela atual";
   }, [location.pathname]);
 
@@ -425,19 +519,58 @@ export function AIChat({ isOpen, onClose, mode = "panel", user: userProp }: AICh
     setShowSuggestions(true);
   }, [open]);
 
+  const reloadTools = useCallback(async () => {
+    try {
+      const res = await listTools();
+      setIsConnected(res.mcp_connected);
+      setAvailableTools(res.tools ?? []);
+      setToolsError(res.error ?? null);
+    } catch {
+      setIsConnected(false);
+      setAvailableTools([]);
+      setToolsError("Não foi possível consultar as ferramentas do sistema.");
+    }
+  }, []);
+
   useEffect(() => {
     if (!open) return;
-    (async () => {
-      try {
-        const res = await listTools();
-        setIsConnected(res.mcp_connected);
-        setAvailableToolNames((res.tools || []).map((t) => t.function?.name).filter(Boolean));
-      } catch {
-        setIsConnected(false);
-        setAvailableToolNames([]);
-      }
-    })();
-  }, [open]);
+    void reloadTools();
+  }, [open, reloadTools]);
+
+  const availableToolNames = useMemo(
+    () => ((availableTools ?? []) as MCPTool[]).map((t) => t.function?.name).filter((n): n is string => Boolean(n)),
+    [availableTools],
+  );
+
+  // Atalhos de ferramentas para a tela atual — consistente com o roteamento
+  // do backend (chat_tool_routing.go): listagens setam o label da tela,
+  // detalhes usam entity do contexto.
+  const screenShortcutTools = useMemo(() => {
+    const has = (...names: string[]) => names.filter((n) => availableToolNames.includes(n));
+    const label = contextLabel.toLowerCase();
+    const ent = screenContext.entity;
+    if (ent === "lead")
+      return has("get_lead_by_id", "add_lead_note_from_screen", "add_lead_note", "update_lead", "get_calendar_events");
+    if (ent === "property")
+      return has("get_property_by_id", "set_property_active_deal", "get_calendar_events", "create_appointment", "search_leads");
+    if (ent === "deal")
+      return has("get_deal_by_id", "get_deals_pipeline", "add_deal_checklist_item", "update_deal_status", "get_documents");
+    if (label.includes("lead"))
+      return has("search_leads", "create_lead", "search_properties", "get_calendar_events", "get_deals_pipeline");
+    if (label.includes("imóve") || label.includes("imove") || label.includes("propriedad"))
+      return has("search_properties", "create_property", "search_leads", "get_calendar_events");
+    if (label.includes("esteira") || label.includes("negóci") || label.includes("negocia") || label.includes("deal"))
+      return has("get_deals_pipeline", "search_deals", "create_deal", "search_leads", "get_documents");
+    if (label.includes("financ"))
+      return has("get_financial_dashboard", "search_charges", "search_transactions", "search_transfers", "get_financial_invoices");
+    if (label.includes("agenda") || label.includes("calend") || label.includes("compromiss"))
+      return has("get_calendar_events", "create_appointment", "search_appointments");
+    if (label.includes("document")) return has("get_documents", "search_leads", "get_contracts");
+    if (label.includes("contrato")) return has("get_contracts", "create_contract", "get_documents", "search_leads");
+    if (label.includes("fiscal")) return has("get_fiscal_reports", "get_documents");
+    if (label.includes("inadimpl")) return has("get_delinquency_aging", "search_charges");
+    return has("search_leads", "search_properties", "get_calendar_events", "get_deals_pipeline", "get_financial_dashboard", "get_documents");
+  }, [availableToolNames, contextLabel, screenContext.entity]);
 
   useEffect(() => {
     if (!open) return;
@@ -488,12 +621,15 @@ export function AIChat({ isOpen, onClose, mode = "panel", user: userProp }: AICh
     })();
   }, [open, lastConversationStorageKey]);
 
-  const sendMessage = async (text: string) => {
+  const sendMessage = async (text: string, opts?: { retry?: boolean }) => {
     if (!text.trim()) return;
     if (sendingRef.current) return;
     sendingRef.current = true;
+    if (!opts?.retry) automaticRetryRef.current = false;
     abortRef.current?.abort();
     gotAssistantMessageRef.current = false;
+    watchdogAbortedRef.current = false;
+    lastEventAtRef.current = Date.now();
     hasUserInteractedRef.current = true;
     setSlashOpen(false);
     setSlashActiveIndex(0);
@@ -513,12 +649,20 @@ export function AIChat({ isOpen, onClose, mode = "panel", user: userProp }: AICh
     const controller = new AbortController();
     abortRef.current = controller;
 
+    let watchdog: number | undefined;
     try {
+      watchdog = window.setInterval(() => {
+        if (Date.now() - lastEventAtRef.current > 45_000) {
+          watchdogAbortedRef.current = true;
+          abortRef.current?.abort();
+        }
+      }, 5_000);
       await chatStream(
         currentConversationId,
         text,
         screenContext,
         (evt) => {
+          lastEventAtRef.current = Date.now();
           // Debug: loga eventos SSE para diagnosticar falhas silenciosas
           if (import.meta.env.DEV) {
             const preview = evt.type === "message_delta"
@@ -651,25 +795,60 @@ export function AIChat({ isOpen, onClose, mode = "panel", user: userProp }: AICh
             isToolingRef.current = false;
             gotAssistantMessageRef.current = true;
             const msg = evt.data.message || "Erro ao gerar resposta";
-            toast.error(msg);
-            setMessages((prev) => [
-              ...prev,
-              {
-                id: Date.now().toString(),
-                role: "assistant",
-                content: msg,
-                timestamp: new Date(),
-                streaming: false,
-              },
-            ]);
+            // Substitui o placeholder/streaming pela mensagem de erro em vez
+            // de empilhar uma bolha nova (evita "Analisando..." preso acima).
+            toast.error(msg === "Erro ao gerar resposta" ? msg : `Não foi possível processar: ${msg}`);
+            setMessages((prev) => {
+              const last = prev[prev.length - 1];
+              if (last && last.role === "assistant" && (last.streaming || !last.content || last.content === "Analisando...")) {
+                return [...prev.slice(0, -1), { ...last, content: msg, streaming: false }];
+              }
+              return [
+                ...prev,
+                {
+                  id: Date.now().toString(),
+                  role: "assistant",
+                  content: msg,
+                  timestamp: new Date(),
+                  streaming: false,
+                },
+              ];
+            });
             setShowSuggestions(true);
           }
         },
         controller.signal,
       );
     } catch (e: any) {
-      if (e?.name !== "AbortError") {
-        toast.error("Erro ao conectar à Suitee Intelligence");
+      if (e?.name === "AbortError" && watchdogAbortedRef.current) {
+        // Watchdog: stream mudo por 45s. Nenhuma bolha — o finally decide
+        // entre reconexão única e mensagem final.
+        gotAssistantMessageRef.current = false;
+      } else if (e?.name === "AbortError") {
+        // Usuário cancelou (ou o painel fechou): remove o placeholder
+        // "Analisando..." e informa a interrupção com clareza.
+        gotAssistantMessageRef.current = true;
+        setMessages((prev) => {
+          const last = prev[prev.length - 1];
+          if (last && last.role === "assistant" && (!last.content || last.content === "Analisando...")) {
+            return [
+              ...prev.slice(0, -1),
+              {
+                id: Date.now().toString(),
+                role: "assistant",
+                content: "Geração interrompida.",
+                timestamp: new Date(),
+                streaming: false,
+              },
+            ];
+          }
+          return prev.map((m, i) => (i === prev.length - 1 ? { ...m, streaming: false } : m));
+        });
+      } else {
+        const detail = typeof e?.message === "string" && e.message ? String(e.message).slice(0, 160) : "";
+        console.error("[Suitee Intelligence] chat stream failed", e);
+        toast.error("Erro ao conectar à Suitee Intelligence" + (detail ? `: ${detail}` : ""));
+        gotAssistantMessageRef.current = true;
         setMessages((prev) => [
           ...prev,
           {
@@ -682,6 +861,7 @@ export function AIChat({ isOpen, onClose, mode = "panel", user: userProp }: AICh
       }
       setIsConnected(false);
     } finally {
+      if (watchdog !== undefined) window.clearInterval(watchdog);
       sendingRef.current = false;
       if (import.meta.env.DEV) {
         console.debug(`[Suitee SSE] stream ended — gotMessage=${gotAssistantMessageRef.current} typing=${isTyping}`);
@@ -697,28 +877,34 @@ export function AIChat({ isOpen, onClose, mode = "panel", user: userProp }: AICh
         }
         return prev;
       });
-      // Garante que sempre há conteúdo renderizável após o stream fechar
-      setMessages((prev) => {
-        const last = prev[prev.length - 1];
-        const isEmpty = last && last.role === "assistant" && !(last.content || "").trim();
-        const isPlaceholder = last && last.role === "assistant" && (last.content === "Analisando..." || !last.content);
-        if (isEmpty || isPlaceholder || !gotAssistantMessageRef.current) {
-          if (last && last.role === "assistant") {
-            return [
-              ...prev.slice(0, -1),
-              {
-                id: Date.now().toString(),
-                role: "assistant",
-                content: "As ferramentas do sistema não estão disponíveis no momento. Tente novamente em alguns instantes.",
-                timestamp: new Date(),
-              },
-            ];
-          }
-        }
-        return prev;
-      });
+      // Stream morreu sem resposta renderizável: reconecta UMA vez (o backend
+      // é resiliente a reconexões; o problema é a queda do stream no meio).
+      // Se a reconexão também falhar, mostra mensagem honesta.
       if (!gotAssistantMessageRef.current) {
-        setShowSuggestions(true);
+        if (!automaticRetryRef.current) {
+          automaticRetryRef.current = true;
+          toast.info("A resposta não chegou. Tentando novamente…");
+          void sendMessage(text, { retry: true });
+        } else {
+          automaticRetryRef.current = false;
+          setMessages((prev) => {
+            const last = prev[prev.length - 1];
+            if (last && last.role === "assistant") {
+              return [
+                ...prev.slice(0, -1),
+                {
+                  id: Date.now().toString(),
+                  role: "assistant",
+                  content: "A resposta não chegou — a conexão pode ter sido interrompida. Tente novamente.",
+                  timestamp: new Date(),
+                  streaming: false,
+                },
+              ];
+            }
+            return prev;
+          });
+          setShowSuggestions(true);
+        }
       }
     }
   };
@@ -832,22 +1018,48 @@ export function AIChat({ isOpen, onClose, mode = "panel", user: userProp }: AICh
             gotAssistantMessageRef.current = true;
             const msg = evt.data.message || "Erro ao executar ação";
             toast.error(msg);
-            setMessages((prev) => [
-              ...prev,
-              { id: Date.now().toString(), role: "assistant", content: msg, timestamp: new Date(), streaming: false },
-            ]);
+            setMessages((prev) => {
+              const last = prev[prev.length - 1];
+              if (last && last.role === "assistant" && (last.streaming || !last.content || last.content === "Analisando...")) {
+                return [...prev.slice(0, -1), { ...last, content: msg, streaming: false }];
+              }
+              return [
+                ...prev,
+                { id: Date.now().toString(), role: "assistant", content: msg, timestamp: new Date(), streaming: false },
+              ];
+            });
           }
         },
         controller.signal,
       );
     } catch (e: any) {
-      if (e?.name !== "AbortError") {
-        toast.error("Erro ao executar ação");
+      if (e?.name === "AbortError") {
+        setMessages((prev) => {
+          const last = prev[prev.length - 1];
+          if (last && last.role === "assistant" && (!last.content || last.content === "Analisando...")) {
+            return [
+              ...prev.slice(0, -1),
+              {
+                id: Date.now().toString(),
+                role: "assistant",
+                content: "Ação cancelada.",
+                timestamp: new Date(),
+                streaming: false,
+              },
+            ];
+          }
+          return prev.map((m, i) => (i === prev.length - 1 ? { ...m, streaming: false } : m));
+        });
+      } else {
+        const detail = typeof e?.message === "string" && e.message ? String(e.message).slice(0, 160) : "";
+        console.error("[Suitee Intelligence] action confirm failed", e);
+        toast.error("Erro ao executar ação" + (detail ? `: ${detail}` : ""));
         setMessages((prev) => [
           ...prev,
           { id: Date.now().toString(), role: "assistant", content: "Não consegui executar essa ação agora. Tente novamente.", timestamp: new Date() },
         ]);
       }
+      gotAssistantMessageRef.current = true;
     } finally {
       sendingRef.current = false;
       setIsTyping(false);
@@ -861,27 +1073,25 @@ export function AIChat({ isOpen, onClose, mode = "panel", user: userProp }: AICh
         }
         return prev;
       });
-      // Garante que sempre há conteúdo renderizável após o stream fechar
-      setMessages((prev) => {
-        const last = prev[prev.length - 1];
-        const isEmpty = last && last.role === "assistant" && !(last.content || "").trim();
-        const isPlaceholder = last && last.role === "assistant" && (last.content === "Analisando..." || !last.content);
-        if (isEmpty || isPlaceholder || !gotAssistantMessageRef.current) {
+      // Fallback honesto só quando NENHUM evento chegou (sem mensagem de erro
+      // sobreposta) — a fórmula anterior reportava "ferramentas indisponíveis"
+      // para qualquer falha, inclusive rede/backend.
+      if (!gotAssistantMessageRef.current) {
+        setMessages((prev) => {
+          const last = prev[prev.length - 1];
           if (last && last.role === "assistant") {
             return [
               ...prev.slice(0, -1),
               {
                 id: Date.now().toString(),
                 role: "assistant",
-                content: "Não foi possível executar esta ação. As ferramentas do sistema podem estar indisponíveis.",
+                content: "A ação não foi processada — a conexão pode ter sido interrompida. Tente novamente.",
                 timestamp: new Date(),
               },
             ];
           }
-        }
-        return prev;
-      });
-      if (!gotAssistantMessageRef.current) {
+          return prev;
+        });
         setShowSuggestions(true);
       }
     }
@@ -986,7 +1196,25 @@ export function AIChat({ isOpen, onClose, mode = "panel", user: userProp }: AICh
                   <span className="motion-safe:animate-ping absolute inline-flex h-full w-full rounded-full bg-primary/70 opacity-75"></span>
                   <span className="relative inline-flex rounded-full h-1.5 w-1.5 bg-primary"></span>
                 </span>
-                <span aria-live="polite">{isConnected === false ? "Desconectado" : "Conectado ao MCP"}</span>
+                <span aria-live="polite">
+                  {isConnected === false
+                    ? "Desconectado"
+                    : isConnected === true
+                      ? `Conectado · ${availableToolNames.length} ferramentas`
+                      : "Conectando…"}
+                </span>
+                {isConnected === false && (
+                  <button
+                    type="button"
+                    onClick={() => void reloadTools()}
+                    title="Tentar conectar novamente"
+                    aria-label="Tentar conectar novamente"
+                    className="inline-flex items-center gap-1 rounded-full border border-status-warning/30 bg-status-warning-soft px-1.5 py-0.5 text-[10px] font-bold text-status-warning hover:bg-status-warning-soft/70"
+                  >
+                    <RefreshCw className="h-2.5 w-2.5" />
+                    Tentar novamente
+                  </button>
+                )}
               </p>
             </div>
           </div>
@@ -1327,6 +1555,65 @@ export function AIChat({ isOpen, onClose, mode = "panel", user: userProp }: AICh
                     </Button>
                   ))}
               </div>
+            </div>
+          )}
+
+          {/* Ferramentas do sistema: visíveis apenas no estado inicial da
+              conversa — durante e após o uso, o histórico tem precedência e a
+              seção não compete com o resultado. */}
+          {messages.length === 0 && isConnected !== null && !isTyping && (
+            <div className="rounded-2xl border border-border/60 bg-background/60 backdrop-blur-sm p-4 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <Wrench className="h-4 w-4 text-primary shrink-0" />
+                  <span className="text-xs font-bold text-foreground uppercase tracking-wide">Ferramentas do sistema</span>
+                  {availableToolNames.length > 0 && (
+                    <span className="text-[11px] text-muted-foreground tabular-nums">{availableToolNames.length}</span>
+                  )}
+                </div>
+                {screenShortcutTools.length > 6 && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className="h-6 gap-0.5 text-[11px] text-muted-foreground"
+                    onClick={() => setShowAllTools((v) => !v)}
+                  >
+                    {showAllTools ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />}
+                    {showAllTools ? "Ver menos" : "Ver todas"}
+                  </Button>
+                )}
+              </div>
+              {isConnected === false ? (
+                <div className="space-y-1">
+                  <p className="text-xs text-status-warning font-medium">
+                    O servidor de ferramentas (MCP) não está acessível agora. O chat funciona, mas ações com dados do
+                    sistema estão indisponíveis.
+                  </p>
+                  {toolsError && <p className="text-[10px] text-muted-foreground break-words">{toolsError}</p>}
+                </div>
+              ) : screenShortcutTools.length === 0 ? (
+                <p className="text-xs text-muted-foreground">
+                  Nenhuma ferramenta para esta tela — peça em linguagem natural que o assistente resolve.
+                </p>
+              ) : (
+                <div className="flex flex-wrap gap-2">
+                  {(showAllTools ? screenShortcutTools : screenShortcutTools.slice(0, 6)).map((name) => (
+                    <Button
+                      key={name}
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      className="rounded-full gap-1.5 h-7 px-2.5 text-xs"
+                      onClick={() => sendMessage(toolPrompt(name))}
+                      title={`Usar ferramenta ${name}`}
+                    >
+                      <Wrench className="h-3 w-3 text-primary" />
+                      <span>{toolLabel(name)}</span>
+                    </Button>
+                  ))}
+                </div>
+              )}
             </div>
           )}
 

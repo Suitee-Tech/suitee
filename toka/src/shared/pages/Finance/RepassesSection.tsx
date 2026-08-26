@@ -47,8 +47,9 @@ type RepassesSectionProps = {
 };
 
  const mapTransferStatus = (status: string): 'Pendente' | 'Concluído' | 'Aprovado' => {
- if (status === 'processed' || status === 'completed') return 'Concluído';
- if (status === 'approved') return 'Aprovado';
+ const s = String(status).toUpperCase();
+ if (s === 'PROCESSED' || s === 'COMPLETED') return 'Concluído';
+ if (s === 'APPROVED') return 'Aprovado';
  return 'Pendente';
  };
 
@@ -91,6 +92,8 @@ export function RepassesSection({
  status: mappedStatus,
  _transferId: tr.id,
  _rawStatus: tr.status,
+ // Allocation-aware (doc §8/§11): reservado vs disponível no momento do repasse.
+ _ownerBalance: tr.owner_balance,
  };
  });
 
@@ -115,6 +118,7 @@ export function RepassesSection({
  sortDate: tx.date,
  status: tx.status === 'Pago' ? 'Concluído' : 'Pendente' as 'Pendente' | 'Concluído' | 'Aprovado',
  _transferId: null as string | null,
+ _ownerBalance: undefined,
  _rawStatus: tx.status,
  };
  });
@@ -215,7 +219,7 @@ export function RepassesSection({
  <Button
  variant="outline"
  onClick={() => {
- const pendingTransfers = transfers.filter((t: OwnerTransfer) => t.status === 'pending');
+ const pendingTransfers = transfers.filter((t: OwnerTransfer) => String(t.status).toUpperCase() === 'PENDING');
  if (pendingTransfers.length === 0) {
  toast.info('Nenhum repasse pendente para processar automaticamente.');
  return;
@@ -230,7 +234,14 @@ export function RepassesSection({
  onConfirm: async () => {
  let ok = 0;
  for (const tr of pendingTransfers) {
- try { await processTransfer(tr.id); ok++; } catch { }
+  try {
+   // O fluxo documentado é PENDING → APPROVED → PROCESSED. O Process do
+   // backend exige APPROVED, então aprovamos primeiro e processamos na
+   // sequência (a mesma dupla ação do botão individual "Aprovar").
+   await approveTransfer(tr.id);
+   await processTransfer(tr.id);
+   ok++;
+  } catch { }
  }
  closeConfirm();
  toast.success(`${ok} repasse(s) processado(s) com sucesso.`);
@@ -301,6 +312,7 @@ export function RepassesSection({
  <th className="px-6 py-4">Valor Base</th>
  <th className="px-6 py-4">Deduções</th>
  <th className="px-6 py-4">Valor Líquido</th>
+ <th className="px-6 py-4">Reservado / Disponível</th>
  <th className="px-6 py-4">Data Repasse</th>
  <th className="px-6 py-4">Status</th>
  <th className="px-6 py-4 text-right">Ações</th>
@@ -308,7 +320,7 @@ export function RepassesSection({
  </thead>
  <tbody className="divide-y divide-border">
  {loadingInvoices && filteredRepasses.length === 0 ? (
- Array.from({ length: 5 }).map((_, i) => <SkeletonRow key={`sk-rep-${i}`} cols={10} />)
+ Array.from({ length: 5 }).map((_, i) => <SkeletonRow key={`sk-rep-${i}`} cols={11} />)
  ) : filteredRepasses.map((item) => (
  <tr key={item.id} className="hover:bg-muted/50 transition-colors">
  <td className="px-6 py-4 text-xs font-bold text-foreground">{item.id}</td>
@@ -318,6 +330,17 @@ export function RepassesSection({
  <td className="px-6 py-4 text-sm font-medium text-foreground">{formatCurrency(item.aluguel)}</td>
  <td className="px-6 py-4 text-sm font-medium text-status-critical">-{formatCurrency(item.taxa)}</td>
  <td className="px-6 py-4 text-sm font-bold text-foreground">{formatCurrency(item.liquido)}</td>
+ <td className="px-6 py-4 text-sm text-muted-foreground">
+ {item._ownerBalance ? (
+  <span className="tabular-nums">
+   R$ {formatCurrency(item._ownerBalance.reserved_cents / 100)} reservado
+   {' • '}
+   R$ {formatCurrency(item._ownerBalance.available_cents / 100)} disponível
+  </span>
+ ) : (
+  '—'
+ )}
+ </td>
  <td className="px-6 py-4 text-sm text-muted-foreground">{item.data}</td>
  <td className="px-6 py-4">
  <span className={clsx(

@@ -56,6 +56,7 @@ export interface PortalPartyFieldsUpdateRequest {
   name?: string;
   document?: string;
   birth_date?: string;
+  phone?: string;
   custom_fields?: Record<string, string>;
 }
 
