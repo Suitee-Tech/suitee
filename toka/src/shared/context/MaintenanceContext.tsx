@@ -118,7 +118,7 @@ export function MaintenanceProvider({ children }: { children: ReactNode }) {
       const previousTicket = tickets.find((ticket) => ticket.id === id);
 
       // Block WS reconciliation before optimistic update
-      let releasePlaceholder: () => void;
+      let releasePlaceholder: () => void = () => {};
       maintenanceMutationRef.current = new Promise<void>((r) => { releasePlaceholder = r; });
 
       setTickets((prev) => prev.map((t) => (t.id === id ? { ...t, ...updates } : t)));

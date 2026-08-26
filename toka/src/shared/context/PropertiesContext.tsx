@@ -210,7 +210,7 @@ export function PropertiesProvider({
       const newProperty: Property = { ...property, id: tempId };
 
       // Block WS reconciliation before optimistic update
-      let releasePlaceholder: () => void;
+      let releasePlaceholder: () => void = () => {};
       propertyMutationRef.current = new Promise<void>((r) => { releasePlaceholder = r; });
 
       setProperties((prev) => [newProperty, ...prev]);
@@ -348,7 +348,7 @@ export function PropertiesProvider({
       const optimisticProperty = { ...oldProp, ...updates };
 
       // Block WS reconciliation before optimistic update
-      let releasePlaceholder: () => void;
+      let releasePlaceholder: () => void = () => {};
       propertyMutationRef.current = new Promise<void>((r) => { releasePlaceholder = r; });
 
       setProperties((prev) => {

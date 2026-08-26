@@ -46,7 +46,12 @@ export function resolveCommissionRoleDefault(
   role: BrokerParticipationRole,
   rolePercentages: CommissionRolePercentages,
 ): number {
-  return rolePercentages[role] ?? FALLBACK_COMMISSION_ROLE_PERCENTAGES[role];
+  if (rolePercentages[role] != null) return rolePercentages[role];
+  // When the caller provided any configuration at all, a role left out of it
+  // is intentionally not part of the split (get 0), rather than inheriting the
+  // generic fallback and silently inflating the sum above 100.
+  const hasAnyConfig = Object.keys(rolePercentages).length > 0;
+  return hasAnyConfig ? 0 : FALLBACK_COMMISSION_ROLE_PERCENTAGES[role];
 }
 
 /**

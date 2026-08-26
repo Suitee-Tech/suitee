@@ -360,3 +360,45 @@ func (h *DealHandler) CompleteMyChecklistItemUpload(c *gin.Context) {
 
 	response.Success(c, "Checklist item upload completed", d)
 }
+
+type UpdateMyChecklistPartyFieldsRequest struct {
+	Name         string            `json:"name,omitempty"`
+	Document     string            `json:"document,omitempty"`
+	BirthDate    string            `json:"birth_date,omitempty"`
+	CustomFields map[string]string `json:"custom_fields,omitempty"`
+}
+
+// @Router       /client-portal/deals/{id}/checklist/{itemId}/party-fields [patch]
+func (h *DealHandler) UpdateMyChecklistPartyFields(c *gin.Context) {
+	id := c.Param("id")
+	itemID := c.Param("itemId")
+	accountID, _ := context.GetAccountID(c.Request.Context())
+	email, _ := context.GetEmail(c.Request.Context())
+	if accountID == "" && email == "" {
+		response.Unauthorized(c, "unauthorized")
+		return
+	}
+
+	var req UpdateMyChecklistPartyFieldsRequest
+	if !validation.BindJSON(c, &req) {
+		return
+	}
+
+	d, err := h.service.UpdateMyChecklistPartyFields(
+		c.Request.Context(),
+		accountID,
+		email,
+		id,
+		itemID,
+		req.Name,
+		req.Document,
+		req.BirthDate,
+		req.CustomFields,
+	)
+	if err != nil {
+		response.InternalServerError(c, err.Error())
+		return
+	}
+
+	response.Success(c, "Checklist party fields updated", d)
+}

@@ -23,7 +23,7 @@ type LeadsContextValue = {
   inviteClient: (id: string) => Promise<void>;
   isRouletteEnabled: boolean;
   isRouletteMutationPending: boolean;
-  setIsRouletteEnabled: (enabled: boolean, options?: { assignUnassignedLeads?: boolean }) => Promise<void>;
+  setIsRouletteEnabled: (enabled: boolean, options?: { assignUnassignedLeads?: boolean }) => Promise<unknown>;
   activeRouletteAgents: string[];
   setActiveRouletteAgents: React.Dispatch<React.SetStateAction<string[]>>;
   togglingAgents: Set<string>;
@@ -535,7 +535,7 @@ export function LeadsProvider({
       const isCurrent = beginScopedRequest();
 
       // Placeholder: block WS reconciliation BEFORE any state changes.
-      let releasePlaceholder: () => void;
+      let releasePlaceholder: () => void = () => {};
       rouletteMutationRef.current = new Promise<void>((r) => { releasePlaceholder = r; });
       ++rouletteVersionRef.current;
 
@@ -605,7 +605,7 @@ export function LeadsProvider({
       // Placeholder: block WS reconciliation BEFORE any state changes.
       // This prevents a race where fetchRouletteConfig fires between
       // the optimistic update and setting rouletteMutationRef.current.
-      let releasePlaceholder: () => void;
+      let releasePlaceholder: () => void = () => {};
       rouletteMutationRef.current = new Promise<void>((r) => { releasePlaceholder = r; });
       ++rouletteVersionRef.current;
 
@@ -738,7 +738,7 @@ export function LeadsProvider({
       const previousLead = leads.find((lead) => lead.id === id);
 
       // Block WS reconciliation before optimistic update
-      let releasePlaceholder: () => void;
+      let releasePlaceholder: () => void = () => {};
       leadMutationRef.current = new Promise<void>((r) => { releasePlaceholder = r; });
 
       setLeads((prev) => prev.map((lead) => (lead.id === id ? { ...lead, ...updates } : lead)));
@@ -835,7 +835,7 @@ export function LeadsProvider({
       setMovingLeadIds((prev) => new Set(prev).add(id));
 
       // Block WS reconciliation before optimistic update
-      let releasePlaceholder: () => void;
+      let releasePlaceholder: () => void = () => {};
       leadMutationRef.current = new Promise<void>((r) => { releasePlaceholder = r; });
 
       setLeads((prev) => prev.map((lead) => (lead.id === id ? { ...lead, status } : lead)));

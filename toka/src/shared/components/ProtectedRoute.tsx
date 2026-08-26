@@ -5,7 +5,7 @@ import { useAuth } from "../context/AuthContext";
 export const ProtectedRoute = () => {
   const { isAuthenticated, isLoading } = useAuth();
   const [shouldRedirect, setShouldRedirect] = useState(false);
-  const redirectTimer = useRef<ReturnType<typeof setTimeout>>();
+  const redirectTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   useEffect(() => {
     if (!isLoading && !isAuthenticated) {

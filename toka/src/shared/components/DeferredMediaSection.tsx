@@ -32,7 +32,7 @@ export function DeferredMediaSection<TFieldValues extends FieldValues>({
   register,
   watch,
   setValue,
-  name = "images",
+  name,
 }: Props<TFieldValues>) {
   const fieldName = name ?? ("images" as FieldArrayPath<TFieldValues>);
   const { fields, append, remove, move } = useFieldArray({
@@ -40,7 +40,7 @@ export function DeferredMediaSection<TFieldValues extends FieldValues>({
     name: fieldName as FieldArrayPath<FieldValues>,
   });
 
-  const images = (watch(fieldName) || []) as DeferredImage[];
+  const images = (watch(fieldName as FieldPath<TFieldValues>) || []) as unknown as DeferredImage[];
   const [externalUrl, setExternalUrl] = useState("");
 
   useEffect(() => {
