@@ -118,11 +118,11 @@ describe("PartiesPanel spouse declaration", () => {
     vi.clearAllMocks();
   });
 
-  it("updates immediately, blocks duplicate actions and keeps the mutation response without a second GET", async () => {
+  it("mostra loading em voo e só concretiza após a confirmação (commit-on-confirm)", async () => {
     const request = deferred<DealDTO>();
     mocks.updateParty.mockReturnValueOnce(request.promise);
     const onRefresh = vi.fn();
-    render(<PartiesPanel deal={dealWithParty()} onRefresh={onRefresh} />);
+    const view = render(<PartiesPanel deal={dealWithParty()} onRefresh={onRefresh} />);
 
     await selectNoSpouseAction();
 
@@ -130,7 +130,9 @@ describe("PartiesPanel spouse declaration", () => {
     expect(mocks.updateParty).toHaveBeenCalledWith("deal-1", "party-1", {
       no_spouse_declared: true,
     });
+    // Em voo: loading/disabled e o estado definitivo NÃO muda.
     expect(screen.getByText("Atualizando cônjuge...")).toBeInTheDocument();
+    expect(screen.queryByText("Sem cônjuge declarado")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Mais ações" })).toBeDisabled();
 
     await act(async () => {
@@ -143,7 +145,21 @@ describe("PartiesPanel spouse declaration", () => {
       );
       await request.promise;
     });
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Mais ações" })).toBeEnabled();
+    });
 
+    // No app real o painel re-renderiza com o deal autoritativo (cache
+    // atualizado pela mutação) — aqui simulamos com o valor persistido.
+    view.rerender(
+      <PartiesPanel
+        deal={dealWithParty({
+          ...baseParty,
+          no_spouse_declared: true,
+        })}
+        onRefresh={onRefresh}
+      />,
+    );
     await waitFor(() => {
       expect(screen.getByText("Sem cônjuge declarado")).toBeInTheDocument();
     });
@@ -174,25 +190,33 @@ describe("PartiesPanel spouse declaration", () => {
     expect(screen.getByRole("button", { name: "Mais ações" })).toBeEnabled();
   });
 
-  it("yields to newer canonical party snapshots after the optimistic response is reconciled", async () => {
-    mocks.updateParty.mockResolvedValueOnce(
-      dealWithParty({
-        ...baseParty,
-        no_spouse_declared: true,
-        updated_at: "2026-07-28T12:01:00.000Z",
-      }),
-    );
+  it("reflete o deal autoritativo quando o cache é atualizado com o valor persistido", async () => {
+    const request = deferred<DealDTO>();
+    mocks.updateParty.mockReturnValueOnce(request.promise);
     const view = render(<PartiesPanel deal={dealWithParty()} onRefresh={vi.fn()} />);
 
     await selectNoSpouseAction();
-    await screen.findByText("Sem cônjuge declarado");
+    // Em voo: loading substitui o valor definitivo (que ainda não mudou).
+    expect(screen.getByText("Atualizando cônjuge...")).toBeInTheDocument();
+    expect(screen.queryByText("Cônjuge pendente")).not.toBeInTheDocument();
 
+    await act(async () => {
+      request.resolve(
+        dealWithParty({
+          ...baseParty,
+          no_spouse_declared: true,
+          updated_at: "2026-07-28T12:01:00.000Z",
+        }),
+      );
+      await request.promise;
+    });
+
+    // Cache atualizado com o valor persistido → o painel re-renderiza com ele.
     view.rerender(
       <PartiesPanel
         deal={dealWithParty({
           ...baseParty,
           no_spouse_declared: true,
-          updated_at: "2026-07-28T12:01:00.000Z",
         })}
         onRefresh={vi.fn()}
       />,
@@ -206,7 +230,6 @@ describe("PartiesPanel spouse declaration", () => {
         deal={dealWithParty({
           ...baseParty,
           no_spouse_declared: false,
-          updated_at: "2026-07-28T12:02:00.000Z",
         })}
         onRefresh={vi.fn()}
       />,
@@ -267,6 +290,20 @@ describe("PartiesPanel spouse declaration", () => {
       await currentDealRequest.promise;
     });
 
+    // Cache atualizado com o valor persistido → re-renderiza com o deal-2.
+    view.rerender(
+      <PartiesPanel
+        deal={dealWithParty(
+          {
+            ...baseParty,
+            no_spouse_declared: true,
+            updated_at: "2026-07-28T12:03:00.000Z",
+          },
+          "deal-2",
+        )}
+        onRefresh={vi.fn()}
+      />,
+    );
     await waitFor(() => {
       expect(screen.getByText("Sem cônjuge declarado")).toBeInTheDocument();
       expect(screen.getByRole("button", { name: "Mais ações" })).toBeEnabled();
