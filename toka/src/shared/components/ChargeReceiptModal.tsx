@@ -22,6 +22,7 @@ const STATUS_LABEL: Record<string, string> = {
   PARTIALLY_PAID: "PARCIALMENTE PAGO",
   OVERDUE: "VENCIDO",
   CANCELLED: "CANCELADO",
+  REVERSED: "REVERSADO",
 };
 
 const STATUS_TONE: Record<string, string> = {
@@ -30,6 +31,7 @@ const STATUS_TONE: Record<string, string> = {
   PARTIALLY_PAID: "text-amber-700 border-amber-400 bg-amber-50",
   OVERDUE: "text-red-700 border-red-400 bg-red-50",
   CANCELLED: "text-muted-foreground border-border bg-muted/40",
+  REVERSED: "text-muted-foreground border-border bg-muted/40",
 };
 
 const PAYMENT_METHOD_LABEL: Record<string, string> = {

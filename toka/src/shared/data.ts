@@ -217,6 +217,7 @@ export interface DocumentChecklistItem {
  status: ChecklistItemStatus;
  required: boolean;
  description?: string;
+ requestMode?: "upload" | "form";
  requestedFields?: Array<{ key: string; label: string; type: string; required: boolean }>;
  rejectionReason?: string;
  uploadedAt?: string;
@@ -229,10 +230,20 @@ export interface DocumentChecklistItem {
 
 export type ChecklistTemplateId = 'pf_compra_financiamento' | 'pf_compra_avista' | 'pj_compra' | 'locacao_pf' | 'locacao_pj';
 
+export interface ChecklistTemplateItem {
+ name: string;
+ category: ChecklistItemCategory;
+ required: boolean;
+ description?: string;
+ /** "form" = apenas preenchimento de formulário (sem anexo), ex. CPF/telefone. */
+ requestMode?: "upload" | "form";
+ requestedFields?: Array<{ key: string; label: string; type: string; required: boolean }>;
+}
+
 export interface ChecklistTemplate {
  id: ChecklistTemplateId;
  label: string;
- items: { name: string; category: ChecklistItemCategory; required: boolean; description?: string }[];
+ items: ChecklistTemplateItem[];
 }
 
 export const DEFAULT_CHECKLIST_TEMPLATES: ChecklistTemplate[] = [
@@ -241,13 +252,14 @@ export const DEFAULT_CHECKLIST_TEMPLATES: ChecklistTemplate[] = [
  label: 'PF — Compra com Financiamento',
  items: [
  { name: 'Documento de Identidade (RG/CNH)', category: 'pessoal', required: true },
- { name: 'CPF', category: 'pessoal', required: true },
+ { name: 'CPF', category: 'pessoal', required: true, requestMode: 'form', requestedFields: [{ key: 'cpf', label: 'CPF', type: 'text', required: true }] },
  { name: 'Certidão de Nascimento ou Casamento', category: 'pessoal', required: true },
  { name: 'Comprovante de Residência', category: 'pessoal', required: true },
  { name: 'Comprovante de Renda (3 últimos meses)', category: 'financeiro', required: true },
  { name: 'Declaração de Imposto de Renda Completa', category: 'financeiro', required: true },
  { name: 'Extrato do FGTS', category: 'financeiro', required: true },
  { name: 'Carteira de Trabalho (páginas de identificação)', category: 'financeiro', required: false },
+   { name: 'Telefone/WhatsApp', category: 'pessoal', required: false, requestMode: 'form', requestedFields: [{ key: 'phone', label: 'Telefone/WhatsApp', type: 'text', required: true }] },
  ],
  },
  {
@@ -255,7 +267,7 @@ export const DEFAULT_CHECKLIST_TEMPLATES: ChecklistTemplate[] = [
  label: 'PF — Compra à Vista',
  items: [
  { name: 'Documento de Identidade (RG/CNH)', category: 'pessoal', required: true },
- { name: 'CPF', category: 'pessoal', required: true },
+ { name: 'CPF', category: 'pessoal', required: true, requestMode: 'form', requestedFields: [{ key: 'cpf', label: 'CPF', type: 'text', required: true }] },
  { name: 'Certidão de Nascimento ou Casamento', category: 'pessoal', required: true },
  { name: 'Comprovante de Residência', category: 'pessoal', required: true },
  { name: 'Comprovante de Renda ou Declaração de IR', category: 'financeiro', required: true },
@@ -278,10 +290,11 @@ export const DEFAULT_CHECKLIST_TEMPLATES: ChecklistTemplate[] = [
  label: 'PF — Locação',
  items: [
  { name: 'Documento de Identidade (RG/CNH)', category: 'pessoal', required: true },
- { name: 'CPF', category: 'pessoal', required: true },
+ { name: 'CPF', category: 'pessoal', required: true, requestMode: 'form', requestedFields: [{ key: 'cpf', label: 'CPF', type: 'text', required: true }] },
  { name: 'Comprovante de Residência Atual', category: 'pessoal', required: true },
  { name: 'Comprovante de Renda (3 últimos meses)', category: 'financeiro', required: true },
  { name: 'Documentos do Fiador (RG, CPF, Renda, Matrícula do Imóvel)', category: 'pessoal', required: false, description: 'Caso a garantia seja fiança' },
+   { name: 'Telefone/WhatsApp', category: 'pessoal', required: false, requestMode: 'form', requestedFields: [{ key: 'phone', label: 'Telefone/WhatsApp', type: 'text', required: true }] },
  ],
  },
  {

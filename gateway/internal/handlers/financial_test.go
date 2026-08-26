@@ -36,6 +36,30 @@ func TestRegisterFinancialProxiesFinancialPreview(t *testing.T) {
 	}
 }
 
+// TestRegisterFinancialProxiesManagedBills guards against the gateway
+// whitelist missing /api/v1/managed-bills, which made "Financeiro > Contas de
+// consumo" fail with 404 (list, approve, pay, reconcile, reverse).
+func TestRegisterFinancialProxiesManagedBills(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	r := gin.New()
+	RegisterFinancial(r, gwconfig.Config{FinancialServiceURL: "http://financial.test"}, proxy.New())
+
+	registered := make(map[string]bool)
+	for _, route := range r.Routes() {
+		registered[route.Path] = true
+	}
+
+	want := []string{
+		"/api/v1/managed-bills",
+		"/api/v1/managed-bills/*path",
+	}
+	for _, path := range want {
+		if !registered[path] {
+			t.Errorf("gateway does not proxy %q to the financial service; managed-bills requests would 404", path)
+		}
+	}
+}
+
 func TestRegisterDealDispatchesSecurityDepositBalanceToFinancial(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 

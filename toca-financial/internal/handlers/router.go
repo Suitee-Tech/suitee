@@ -72,7 +72,8 @@ func SetupRouter(
 	commService.WithManualTransactionService(txService)
 	txHandler := NewTransactionHandler(txService)
 
-	journalService := service.NewJournalService(repository.NewJournalPostgresRepository(pgDB)).WithDB(pgDB)
+	journalRepo := repository.NewJournalPostgresRepository(pgDB)
+	journalService := service.NewJournalService(journalRepo).WithDB(pgDB)
 	withdrawalRepo := repository.NewWithdrawalPostgresRepository(pgDB)
 	withdrawalService := service.NewWithdrawalService(withdrawalRepo).
 		WithDB(pgDB).
@@ -224,7 +225,7 @@ func SetupRouter(
 	commissionRulesService := service.NewCommissionRulesService(commissionRulesRepo)
 	commissionRulesHandler := NewCommissionRulesHandler(commissionRulesService)
 
-	ownerStatementService := service.NewOwnerStatementService(transferRepo)
+	ownerStatementService := service.NewOwnerStatementService(transferRepo, managedBillRepo, journalRepo)
 	ownerStatementHandler := NewOwnerStatementHandler(ownerStatementService, crossRepo)
 
 	// Financial preview engine — read-only, projeta o ciclo financeiro
@@ -341,6 +342,7 @@ func SetupRouter(
 		commissions.POST("/:id/approve", auth.RequirePermission(permissionProvider, "finance:write"), commHandler.ApproveCommission)
 		commissions.POST("/:id/pay", auth.RequirePermission(permissionProvider, "finance:write"), commHandler.MarkPaid)
 		commissions.POST("/:id/cancel", auth.RequirePermission(permissionProvider, "finance:write"), commHandler.CancelCommission)
+		commissions.POST("/:id/reverse", auth.RequirePermission(permissionProvider, "finance:write"), commHandler.ReverseCommission)
 		commissions.POST("/:id/deductions", auth.RequirePermission(permissionProvider, "finance:write"), commHandler.AddDeduction)
 		commissions.DELETE("/:id/deductions/:deductionId", auth.RequirePermission(permissionProvider, "finance:write"), commHandler.RemoveDeduction)
 	}
@@ -375,6 +377,9 @@ func SetupRouter(
 	ownerStatements := securedFast.Group("/owner-statements")
 	{
 		ownerStatements.GET("/:ownerLeadId", auth.RequirePermission(permissionProvider, "finance:read"), ownerStatementHandler.GetAdmin)
+		// Saldo corrente do proprietário (widget fixo) — allocation-aware
+		// com movimentações de contas administradas reaplicadas.
+		ownerStatements.GET("/:ownerLeadId/balance", auth.RequirePermission(permissionProvider, "finance:read"), ownerStatementHandler.GetBalance)
 	}
 
 	reports := secured.Group("/reports")

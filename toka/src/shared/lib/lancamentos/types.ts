@@ -1,6 +1,6 @@
 export type LancamentoKind = "charge" | "commission" | "transfer" | "royalty" | "transaction";
 
-export type LancamentoStatus = "pendente" | "aprovado" | "pago" | "processado" | "cancelado" | "vencido" | "parcial";
+export type LancamentoStatus = "pendente" | "aprovado" | "pago" | "processado" | "cancelado" | "vencido" | "parcial" | "revertido";
 
 export type CounterpartyKind = "tenant" | "owner" | "broker" | "partner" | "external" | "desconhecido";
 

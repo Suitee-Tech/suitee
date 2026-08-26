@@ -811,7 +811,7 @@ func (s *DealService) UploadMyChecklistItem(ctx context.Context, accountID, emai
 	return d, nil
 }
 
-func (s *DealService) UpdateMyChecklistPartyFields(ctx context.Context, accountID, email, dealID, itemID string, name string, document string, birthDate string, customFields map[string]string) (*deal.Deal, error) {
+func (s *DealService) UpdateMyChecklistPartyFields(ctx context.Context, accountID, email, dealID, itemID string, name string, document string, birthDate string, phone string, customFields map[string]string) (*deal.Deal, error) {
 	foundDeal, err := s.findMyDeal(ctx, accountID, email, dealID)
 	if err != nil {
 		return nil, err
@@ -889,6 +889,9 @@ func (s *DealService) UpdateMyChecklistPartyFields(ctx context.Context, accountI
 	if strings.TrimSpace(birthDate) != "" {
 		d.Parties[partyIdx].BirthDate = strings.TrimSpace(birthDate)
 	}
+	if strings.TrimSpace(phone) != "" {
+		d.Parties[partyIdx].Phone = strings.TrimSpace(phone)
+	}
 	if customFields != nil && len(customFields) > 0 {
 		if d.Parties[partyIdx].CustomFields == nil {
 			d.Parties[partyIdx].CustomFields = map[string]string{}
@@ -911,6 +914,8 @@ func (s *DealService) UpdateMyChecklistPartyFields(ctx context.Context, accountI
 			return strings.TrimSpace(d.Parties[partyIdx].Document) != ""
 		case "birth_date":
 			return strings.TrimSpace(d.Parties[partyIdx].BirthDate) != ""
+		case "phone":
+			return strings.TrimSpace(d.Parties[partyIdx].Phone) != ""
 		default:
 			if d.Parties[partyIdx].CustomFields == nil {
 				return false
@@ -922,6 +927,33 @@ func (s *DealService) UpdateMyChecklistPartyFields(ctx context.Context, accountI
 	for _, f := range item.RequestedFields {
 		if f.Required && strings.TrimSpace(f.Key) != "" && !hasField(strings.TrimSpace(f.Key)) {
 			return nil, fmt.Errorf("field '%s' is required", f.Key)
+		}
+	}
+
+	// Solicitações "apenas preenchimento" (request_mode = form) são
+	// cumpridas com os campos preenchidos — sem anexo. Quando todos os
+	// campos obrigatórios existirem na parte, o item vai para UPLOADED
+	// para o operador aprovar/rejeitar como nos demais.
+	if item.RequestMode == deal.RequestModeForm && item.Status == deal.ChecklistPending {
+		allFilled := true
+		for _, f := range item.RequestedFields {
+			key := strings.TrimSpace(f.Key)
+			if key != "" && !hasField(key) {
+				allFilled = false
+			}
+		}
+		if allFilled {
+			now := time.Now()
+			item.Status = deal.ChecklistUploaded
+			uploadedBy := email
+			if accountID != "" {
+				uploadedBy = "account:" + accountID
+			}
+			item.UploadedBy = uploadedBy
+			item.UploadedAt = &now
+			item.FileURL = "" // preenchimento puro — não há arquivo
+			item.StorageKey = ""
+			d.AddHistory(d.Status, uploadedBy, "Checklist item submitted via form: "+item.Name)
 		}
 	}
 

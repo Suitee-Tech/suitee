@@ -11,6 +11,7 @@ import {
   Maximize2,
   Minimize2,
   Pencil,
+  RotateCcw,
   User,
   X,
   XCircle,
@@ -23,7 +24,7 @@ import { Button } from "../ui/button";
 import { CommissionDeductionsEditor } from "./CommissionDeductionsEditor";
 import type { Commission, CommissionStatus } from "../services/commission.service";
 
-export type CommissionDrawerAction = "approve" | "pay" | "cancel";
+export type CommissionDrawerAction = "approve" | "pay" | "cancel" | "reverse";
 
 interface CommissionDetailDrawerProps {
   commission: Commission | null;
@@ -47,6 +48,7 @@ const STATUS_META: Record<CommissionStatus, { label: string; cls: string; icon: 
   PENDING: { label: "Pendente", cls: "bg-status-warning-soft text-status-warning border-status-warning/30", icon: AlertTriangle },
   APPROVED: { label: "Aprovada", cls: "bg-status-info-soft text-status-info border-status-info/30", icon: Pencil },
   PAID: { label: "Paga", cls: "bg-status-ok-soft text-status-ok border-status-ok/30", icon: CheckCircle2 },
+  REVERSED: { label: "Estornada", cls: "bg-status-critical-soft text-status-critical border-status-critical/30", icon: XCircle },
   CANCELLED: { label: "Cancelada", cls: "bg-muted text-muted-foreground border-border", icon: XCircle },
 };
 
@@ -54,7 +56,9 @@ const ROLE_LABEL: Record<string, string> = {
   captador: "Captador",
   co_captador: "Co-captador",
   visitador: "Visitador",
+  atendente: "Atendente",
   fechamento: "Fechamento",
+  imobiliaria: "Imobiliária",
 };
 
 const availableCommissionActions = (status: CommissionStatus): CommissionDrawerAction[] => {
@@ -62,8 +66,10 @@ const availableCommissionActions = (status: CommissionStatus): CommissionDrawerA
     case "PENDING":
       return ["approve", "pay", "cancel"];
     case "APPROVED":
-      return ["pay", "cancel"];
+      return ["pay", "cancel", "reverse"];
     case "PAID":
+      return ["reverse"];
+    case "REVERSED":
     case "CANCELLED":
       return [];
   }
@@ -231,6 +237,13 @@ export function CommissionDetailDrawer({ commission, brokerLabel, contractLabel,
                       return (
                         <Button key={a} variant="default" size="sm" onClick={() => onAction("pay", commission)}>
                           <DollarSign className="w-4 h-4" /> Marcar Paga
+                        </Button>
+                      );
+                    }
+                    if (a === "reverse") {
+                      return (
+                        <Button key={a} variant="outline" size="sm" className="text-status-critical hover:text-status-critical hover:bg-status-critical-soft border-status-critical/20" onClick={() => onAction("reverse", commission)}>
+                          <RotateCcw className="w-4 h-4" /> Estornar
                         </Button>
                       );
                     }

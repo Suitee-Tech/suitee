@@ -162,6 +162,8 @@ export interface ChecklistItemDTO {
   status: ChecklistItemStatusDTO;
   required: boolean;
   description?: string;
+  /** "upload" (anexo) | "form" (apenas preenchimento de formulário, sem anexo). */
+  request_mode?: "upload" | "form";
   requested_fields?: ChecklistRequestedFieldDTO[];
   rejection_reason?: string;
   file_url?: string;
@@ -175,13 +177,17 @@ export interface ChecklistItemDTO {
   solicited_at?: string;
 }
 
+export interface InitChecklistItemDTO {
+  name: string;
+  category: ChecklistItemCategoryDTO;
+  required: boolean;
+  description?: string;
+  request_mode?: "upload" | "form";
+  requested_fields?: ChecklistRequestedFieldDTO[];
+}
+
 export interface InitChecklistDTO {
-  items: Array<{
-    name: string;
-    category: ChecklistItemCategoryDTO;
-    required: boolean;
-    description?: string;
-  }>;
+  items: InitChecklistItemDTO[];
 }
 
 export interface AddChecklistItemDTO {
@@ -190,6 +196,8 @@ export interface AddChecklistItemDTO {
   party_id?: string;
   required: boolean;
   description?: string;
+  request_mode?: "upload" | "form";
+  requested_fields?: ChecklistRequestedFieldDTO[];
 }
 
 export interface UpdateChecklistItemStatusDTO {
@@ -264,6 +272,8 @@ export interface ChecklistTemplateDTO {
     category: ChecklistItemCategoryDTO;
     required: boolean;
     description?: string;
+    request_mode?: "upload" | "form";
+    requested_fields?: ChecklistRequestedFieldDTO[];
   }[];
 }
 
@@ -578,10 +588,17 @@ class DealService {
     return api.patch<{ data: DealDTO }>(`${this.baseUrl}/${id}/checklist/${itemId}`, data);
   }
 
-  async solicitChecklistItem(id: string, itemId: string, partyId?: string, requestedFields?: ChecklistRequestedFieldDTO[]) {
+  async solicitChecklistItem(
+    id: string,
+    itemId: string,
+    partyId?: string,
+    requestedFields?: ChecklistRequestedFieldDTO[],
+    requestMode?: "upload" | "form",
+  ) {
     return api.post<{ data: DealDTO }>(`${this.baseUrl}/${id}/checklist/${itemId}/solicit`, {
       ...(partyId ? { party_id: partyId } : {}),
-      ...(requestedFields ? { requested_fields: requestedFields } : {}),
+      ...(requestedFields && requestedFields.length > 0 ? { requested_fields: requestedFields } : {}),
+      ...(requestMode ? { request_mode: requestMode } : {}),
     });
   }
 
