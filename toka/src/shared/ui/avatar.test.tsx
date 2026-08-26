@@ -19,9 +19,31 @@ beforeEach(() => {
       onload: (() => void) | null = null;
       onerror: (() => void) | null = null;
       referrerPolicy = "";
+      crossOrigin: string | null = null;
+      complete = true;
+      naturalWidth = 100;
+      naturalHeight = 100;
+      private loadHandlers: Array<(e: { currentTarget: unknown }) => void> = [];
+      private errorHandlers: Array<(e: { currentTarget: unknown }) => void> = [];
+
+      addEventListener(type: "load" | "error", handler: (e: { currentTarget: unknown }) => void) {
+        if (type === "load") this.loadHandlers.push(handler);
+        else this.errorHandlers.push(handler);
+      }
+
+      removeEventListener(type: "load" | "error", handler: (e: { currentTarget: unknown }) => void) {
+        if (type === "load") {
+          this.loadHandlers = this.loadHandlers.filter((h) => h !== handler);
+        } else {
+          this.errorHandlers = this.errorHandlers.filter((h) => h !== handler);
+        }
+      }
 
       set src(_value: string) {
-        queueMicrotask(() => this.onload?.());
+        queueMicrotask(() => {
+          this.onload?.();
+          this.loadHandlers.forEach((h) => h({ currentTarget: this }));
+        });
       }
     },
   );

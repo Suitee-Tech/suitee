@@ -2,6 +2,9 @@ FROM python:3.12-slim
 
 ENV PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1 \
+    PIP_DEFAULT_TIMEOUT=300 \
+    PIP_RETRIES=10 \
+    HF_HUB_DOWNLOAD_TIMEOUT=300 \
     DOCLING_ARTIFACTS_PATH=/root/.cache/docling \
     EASYOCR_MODULE_PATH=/root/.cache/easyocr
 
@@ -14,7 +17,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 
 COPY requirements.txt .
-RUN pip install -r requirements.txt
+RUN pip install --timeout 300 --retries 10 -r requirements.txt
 
 # Pré-baixa os modelos do docling no build, evitando cold-start/rede em runtime.
 # Best-effort: tenta o downloader oficial e cai para a construção do conversor.
