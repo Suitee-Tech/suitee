@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/oginoino/toca/toca-financial/internal/domain/journal"
+	"github.com/oginoino/toca/toca-financial/internal/domain/managed_bill"
 	"github.com/oginoino/toca/toca-financial/internal/domain/transfer"
 )
 
@@ -17,11 +19,35 @@ import (
 // não toca em transaction/charge porque o repasse já carrega gross/admin/
 // deductions consolidados (vide transfer_service.calculateTransfer).
 type OwnerStatementService struct {
-	transferRepo transfer.RepositoryInterface
+	transferRepo    transfer.RepositoryInterface
+	managedBillRepo managed_bill.Repository
+	journalRepo     journal.Repository
 }
 
-func NewOwnerStatementService(repo transfer.RepositoryInterface) *OwnerStatementService {
-	return &OwnerStatementService{transferRepo: repo}
+func NewOwnerStatementService(transferRepo transfer.RepositoryInterface, managedBillRepo managed_bill.Repository, journalRepo journal.Repository) *OwnerStatementService {
+	return &OwnerStatementService{transferRepo: transferRepo, managedBillRepo: managedBillRepo, journalRepo: journalRepo}
+}
+
+// ManagedBillLine é a linha de conta administrada incorporada ao
+// demonstrativo — consumo do reservado do proprietário no período.
+type ManagedBillLine struct {
+	ID          string     `json:"id"`
+	Component   string     `json:"component"`
+	Creditor    string     `json:"creditor_name"`
+	Description string     `json:"description"`
+	Amount      float64    `json:"amount"`
+	Status      string     `json:"status"`
+	DueDate     *time.Time `json:"due_date,omitempty"`
+}
+
+// JournalTotals são os totais derivados do ledger (append-only) para o
+// contrato do proprietário no período — permitem conferir o demonstrativo
+// contra a contabilização real.
+type JournalTotals struct {
+	Revenue           float64 `json:"revenue"`
+	OwnerPayable      float64 `json:"owner_payable"`
+	AccountsReceivable float64 `json:"accounts_receivable"`
+	Cash              float64 `json:"cash"`
 }
 
 // MonthlyStatement é o agregado consumido pelo PDF renderer e pela
@@ -43,6 +69,9 @@ type MonthlyStatement struct {
 	BlockedAmount         float64                   `json:"blocked_amount"`
 	AvailableAmount       float64                   `json:"available_amount"`
 	BalanceCoveredCount   int                       `json:"balance_covered_count"`
+	ManagedBills          []ManagedBillLine         `json:"managed_bills"`
+	ManagedBillsTotal     float64                   `json:"managed_bills_total"`
+	JournalTotals         JournalTotals             `json:"journal_totals"`
 	Transfers             []*transfer.OwnerTransfer `json:"transfers"`
 	GeneratedAt           time.Time                 `json:"generated_at"`
 }
@@ -96,5 +125,149 @@ func (s *OwnerStatementService) GenerateMonthly(ctx context.Context, tenantID, o
 			stmt.BalanceCoveredCount++
 		}
 	}
+
+	// Contas administradas do período (consumo do reservado do proprietário,
+	// compêndio §21) e totais derivados do ledger (append-only, §10.1.3).
+	// Ambos são agrupados por contrato: o demonstrativo de um owner cobre os
+	// contratos que geraram repasse no mês.
+	contractIDs := make(map[string]struct{})
+	for _, t := range transfers {
+		if t.ContractID != "" {
+			contractIDs[t.ContractID] = struct{}{}
+		}
+	}
+	stmt.ManagedBills = []ManagedBillLine{}
+	for contractID := range contractIDs {
+		if s.managedBillRepo != nil {
+			bills, _, err := s.managedBillRepo.List(ctx, tenantID, managed_bill.Filter{
+				ContractID:      contractID,
+				CompetenceMonth: refMonth,
+				Limit:           200,
+			})
+			if err != nil {
+				return nil, fmt.Errorf("list managed bills for contract %s: %w", contractID, err)
+			}
+			for _, b := range bills {
+				if b == nil {
+					continue
+				}
+				due := b.DueDate
+				stmt.ManagedBills = append(stmt.ManagedBills, ManagedBillLine{
+					ID:          b.ID,
+					Component:   b.Component,
+					Creditor:    b.Creditor,
+					Description: b.Description,
+					Amount:      float64(b.AmountCents) / 100,
+					Status:      string(b.Status),
+					DueDate:     &due,
+				})
+				stmt.ManagedBillsTotal += float64(b.AmountCents) / 100
+			}
+		}
+		if s.journalRepo != nil {
+			entries, _, err := s.journalRepo.List(ctx, tenantID, contractID, 0, 1000)
+			if err != nil {
+				return nil, fmt.Errorf("list journal entries for contract %s: %w", contractID, err)
+			}
+			for _, e := range entries {
+				if e == nil {
+					continue
+				}
+				for _, leg := range e.Legs {
+					sign := int64(1)
+					if leg.Direction == journal.Credit {
+						sign = -1
+					}
+					switch leg.Account {
+					case journal.AccountRevenue:
+						stmt.JournalTotals.Revenue += float64(leg.AmountCents*sign) / 100
+					case journal.AccountOwnerPayable:
+						stmt.JournalTotals.OwnerPayable += float64(leg.AmountCents*sign) / 100
+					case journal.AccountAccountsReceivable:
+						stmt.JournalTotals.AccountsReceivable += float64(leg.AmountCents*sign) / 100
+					case journal.AccountCash:
+						stmt.JournalTotals.Cash += float64(leg.AmountCents*sign) / 100
+					}
+				}
+			}
+		}
+	}
 	return stmt, nil
+}
+
+// OwnerBalanceSummary é o saldo corrente do proprietário para o widget fixo:
+// total/reservado/bloqueado/disponível derivados do repasse allocation-aware
+// mais recente (ações de conta administrada já reaplicadas), sem precisar
+// agregar o demonstrativo de um mês específico.
+type OwnerBalanceSummary struct {
+	TenantID       string    `json:"tenant_id"`
+	OwnerLeadID    string    `json:"owner_lead_id"`
+	TransferID     string    `json:"transfer_id"`
+	ReferenceMonth string    `json:"reference_month"`
+	TotalCents     int64     `json:"total_cents"`
+	ReservedCents  int64     `json:"reserved_cents"`
+	BlockedCents   int64     `json:"blocked_cents"`
+	AvailableCents int64     `json:"available_cents"`
+	HasBalance     bool      `json:"has_balance"`
+	UpdatedAt      time.Time `json:"updated_at"`
+}
+
+// LatestBalance devolve o OwnerBalance do transfer mais recente do owner
+// (Search ordena por created_at DESC). Rows legadas sem allocation retornam
+// HasBalance=false e zeros — o widget então mostra estado vazio em vez de
+// inventar saldo.
+func (s *OwnerStatementService) LatestBalance(ctx context.Context, tenantID, ownerLeadID string) (*OwnerBalanceSummary, error) {
+	if tenantID == "" {
+		return nil, errors.New("tenant_id is required")
+	}
+	if ownerLeadID == "" {
+		return nil, errors.New("owner_lead_id is required")
+	}
+	// Busca algumas rows: o reorder/filtro pode ter criado um transfer
+	// "mais novo" sem o subledger (ex.: rascunho), então prefere o mais
+	// recente que carregue OwnerBalance/base.
+	transfers, _, err := s.transferRepo.Search(ctx, tenantID, transfer.SearchFilter{
+		OwnerID: ownerLeadID,
+		Limit:   20,
+	})
+	if err != nil {
+		return nil, err
+	}
+	summary := &OwnerBalanceSummary{
+		TenantID:    tenantID,
+		OwnerLeadID: ownerLeadID,
+	}
+	for _, t := range transfers {
+		baseTotal, baseReserved := t.OwnerBalanceBaseTotalCents, t.OwnerBalanceBaseReservedCents
+		if baseTotal <= 0 && baseReserved <= 0 && t.OwnerBalance != nil {
+			// Rolling-deployment compat: rows anteriores ao campo base.
+			baseTotal, baseReserved = t.OwnerBalance.TotalCents, t.OwnerBalance.ReservedCents
+		}
+		if t.OwnerBalance == nil && baseTotal <= 0 && baseReserved <= 0 {
+			continue
+		}
+		balance, err := t.ExpectedOwnerBalanceForBase(baseTotal, baseReserved)
+		if err != nil {
+			// Dados inconsistentes em uma row: parte para a anterior em vez
+			// de derrubar o widget inteiro.
+			continue
+		}
+		summary.TransferID = t.ID
+		summary.ReferenceMonth = t.ReferenceMonth
+		summary.TotalCents = balance.TotalCents
+		summary.ReservedCents = balance.ReservedCents
+		summary.BlockedCents = balance.BlockedCents
+		summary.AvailableCents = balance.AvailableCents()
+		summary.HasBalance = true
+		summary.UpdatedAt = t.UpdatedAt
+		return summary, nil
+	}
+	// Nenhuma row com subledger: usa o transfer mais recente (se houver)
+	// apenas para timestamps e reporta HasBalance=false.
+	if len(transfers) > 0 {
+		summary.TransferID = transfers[0].ID
+		summary.ReferenceMonth = transfers[0].ReferenceMonth
+		summary.UpdatedAt = transfers[0].UpdatedAt
+	}
+	return summary, nil
 }

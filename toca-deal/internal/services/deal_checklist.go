@@ -163,12 +163,12 @@ func (s *DealService) InitDealChecklist(ctx context.Context, tenantID, dealID, b
 	return d, nil
 }
 
-func (s *DealService) AddChecklistItem(ctx context.Context, tenantID, dealID, brokerID, name string, category deal.ChecklistItemCategory, required bool, description, partyID, userID string) (*deal.Deal, error) {
+func (s *DealService) AddChecklistItem(ctx context.Context, tenantID, dealID, brokerID, name string, category deal.ChecklistItemCategory, required bool, description, partyID string, requestMode string, requestedFields []deal.ChecklistRequestedField, userID string) (*deal.Deal, error) {
 	d, err := s.getDealByScope(ctx, tenantID, dealID, brokerID)
 	if err != nil {
 		return nil, err
 	}
-	d.AddChecklistItem(name, category, required, description)
+	d.AddChecklistItemConfigured(name, category, required, description, requestMode, requestedFields)
 	if partyID != "" && len(d.Checklist) > 0 {
 		d.Checklist[len(d.Checklist)-1].PartyID = partyID
 	}
@@ -251,7 +251,7 @@ func (s *DealService) UpdateChecklistItemStatus(ctx context.Context, tenantID, d
 	return d, nil
 }
 
-func (s *DealService) SolicitChecklistItem(ctx context.Context, tenantID, dealID, brokerID, itemID, partyID string, requestedFields []deal.ChecklistRequestedField, userID string) (*deal.Deal, error) {
+func (s *DealService) SolicitChecklistItem(ctx context.Context, tenantID, dealID, brokerID, itemID, partyID string, requestedFields []deal.ChecklistRequestedField, requestMode string, userID string) (*deal.Deal, error) {
 	d, err := s.getDealByScope(ctx, tenantID, dealID, brokerID)
 	if err != nil {
 		return nil, err
@@ -268,7 +268,11 @@ func (s *DealService) SolicitChecklistItem(ctx context.Context, tenantID, dealID
 	if requestedFields != nil && len(requestedFields) > 0 && partyID == "" {
 		return nil, errors.New("party_id is required when requesting fields")
 	}
-	d.SolicitChecklistItemScoped(itemID, partyID, requestedFields)
+	mode := deal.NormalizeRequestMode(requestMode)
+	if mode == deal.RequestModeForm && partyID == "" {
+		return nil, errors.New("party_id is required for form-only requests")
+	}
+	d.SolicitChecklistItemScoped(itemID, partyID, requestedFields, string(mode))
 	d.AddHistory(d.Status, userID, "Checklist item solicited")
 	if err := s.repo.Update(ctx, d); err != nil {
 		return nil, err
@@ -279,9 +283,10 @@ func (s *DealService) SolicitChecklistItem(ctx context.Context, tenantID, dealID
 		EntityType: "ChecklistItem",
 		EntityID:   itemID,
 		Metadata: map[string]any{
-			"deal_id":   d.ID,
-			"party_id":  partyID,
-			"item_name": itemName,
+			"deal_id":      d.ID,
+			"party_id":     partyID,
+			"item_name":    itemName,
+			"request_mode": string(mode),
 		},
 	})
 

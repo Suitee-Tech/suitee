@@ -155,7 +155,9 @@ export function CobrancasSection({
  // Summary: prefer charge data for financial totals. Backend devolve status
  // em UPPER (PENDING/PAID/OVERDUE/PARTIALLY_PAID/CANCELLED) — comparações
  // em lower-case acima da correção zeravam os totais.
- const chargesPending = charges.filter((c: Charge) => c.status === 'PENDING' || c.status === 'OVERDUE' || c.status === 'PARTIALLY_PAID').reduce((acc, c: Charge) => acc + c.total_amount, 0);
+ const chargesPending = charges
+  .filter((c: Charge) => c.status === 'PENDING' || c.status === 'OVERDUE' || c.status === 'PARTIALLY_PAID')
+  .reduce((acc, c: Charge) => acc + (c.status === 'PARTIALLY_PAID' ? Math.max(0, c.total_amount - (c.paid_amount || 0)) : c.total_amount), 0);
  const chargesPaid = charges.filter((c: Charge) => c.status === 'PAID').reduce((acc, c: Charge) => acc + (c.paid_amount || c.total_amount), 0);
  const chargesLate = charges.filter((c: Charge) => c.status === 'OVERDUE').reduce((acc, c: Charge) => acc + c.total_amount, 0);
  const txPending = transactions.filter(t => t.status === 'Pendente').reduce((acc, t) => acc + Math.abs(t.value), 0);
@@ -292,13 +294,13 @@ export function CobrancasSection({
  >
  <div className="grid grid-cols-1 md:grid-cols-4 gap-6">
  {dynamicStats.map((stat, idx) => (
- <div key={idx} className="bg-card p-6 rounded-2xl border border-border shadow-sm flex items-center gap-5 hover:border-primary-200 transition-colors">
- <div className={`w-12 h-12 rounded-xl flex items-center justify-center border border-border ${stat.iconBg}`}>
+ <div key={idx} className="bg-card p-6 rounded-2xl border border-border shadow-sm flex items-center gap-5 hover:border-primary-200 transition-colors min-w-0">
+ <div className={`w-12 h-12 shrink-0 rounded-xl flex items-center justify-center border border-border ${stat.iconBg}`}>
  <stat.icon className={`w-6 h-6 ${stat.iconColor}`} />
  </div>
- <div>
- <p className="text-sm font-medium text-muted-foreground mb-1">{stat.label}</p>
- <h3 className="text-3xl font-bold text-foreground">{stat.value}</h3>
+ <div className="min-w-0 flex-1">
+ <p className="text-sm font-medium text-muted-foreground mb-1 truncate">{stat.label}</p>
+ <h3 className="text-3xl font-bold text-foreground leading-tight break-words">{stat.value}</h3>
  </div>
  </div>
  ))}
@@ -410,7 +412,7 @@ export function CobrancasSection({
  </td>
  <td className="py-4 px-4 text-right">
  <div className="flex items-center justify-end gap-2 relative">
- {tx.status === 'Pendente' && (
+ {tx.status === 'Pendente' || tx.status === 'Parcial' && (
  <Button
  variant="outline"
  size="sm"

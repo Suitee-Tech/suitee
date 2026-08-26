@@ -220,3 +220,6 @@ supabase/*
 !supabase/seed.sql
 !supabase/migrations/
 !supabase/migrations/*.sql
+
+# DeepSeek Harness — checkout local de ferramenta (não faz parte do produto).
+deepseek-harness/

@@ -864,11 +864,13 @@ function ChecklistRow({
   const fullNameField = baseField("full_name");
   const cpfField = baseField("cpf");
   const birthField = baseField("birth_date");
+  const phoneField = baseField("phone");
+  const isFormOnly = item.request_mode === "form";
   const customFields = useMemo(
     () =>
       requestedFields.filter((f) => {
         const k = (f.key ?? "").trim();
-        return k !== "full_name" && k !== "cpf" && k !== "birth_date";
+        return k !== "full_name" && k !== "cpf" && k !== "birth_date" && k !== "phone";
       }),
     [requestedFields],
   );
@@ -876,12 +878,14 @@ function ChecklistRow({
   const [fullName, setFullName] = useState("");
   const [cpf, setCpf] = useState("");
   const [birthDate, setBirthDate] = useState("");
+  const [phone, setPhone] = useState("");
   const [customValues, setCustomValues] = useState<Record<string, string>>({});
 
   useEffect(() => {
     setFullName(myParty?.name ?? "");
     setCpf(parseCpfCnpj(myParty?.document ?? ""));
     setBirthDate(myParty?.birth_date ?? "");
+    setPhone(myParty?.phone ?? "");
     const seed: Record<string, string> = {};
     for (const f of customFields) {
       const key = (f.key ?? "").trim();
@@ -890,7 +894,7 @@ function ChecklistRow({
     }
     setCustomValues(seed);
     setFieldErrors({});
-  }, [myParty?.name, myParty?.document, myParty?.birth_date, myParty?.custom_fields, customFields]);
+  }, [myParty?.name, myParty?.document, myParty?.birth_date, myParty?.phone, myParty?.custom_fields, customFields]);
 
   const requiresField = (f?: { required?: boolean }) => !!f?.required;
   const isFilled = (v: string) => v.trim() !== "";
@@ -903,6 +907,7 @@ function ChecklistRow({
     if (fullNameField && requiresField(fullNameField) && !isFilled(myParty?.name ?? "")) labels.push("Nome completo");
     if (cpfField && requiresField(cpfField) && !isFilled(myParty?.document ?? "")) labels.push(cpfField.label || "CPF");
     if (birthField && requiresField(birthField) && !isFilled(myParty?.birth_date ?? "")) labels.push("Data de nascimento");
+    if (phoneField && requiresField(phoneField) && !isFilled(myParty?.phone ?? "")) labels.push(phoneField.label || "Telefone/WhatsApp");
     for (const f of customFields) {
       const key = (f.key ?? "").trim();
       if (!key) continue;
@@ -920,6 +925,7 @@ function ChecklistRow({
       else if (isFilled(cpf) && !isValidCpfCnpj(cpf)) errs.cpf = "CPF/CNPJ inválido";
     }
     if (birthField && requiresField(birthField) && !isFilled(birthDate)) errs.birth_date = "Campo obrigatório";
+    if (phoneField && requiresField(phoneField) && !isFilled(phone)) errs.phone = "Campo obrigatório";
     for (const f of customFields) {
       const key = (f.key ?? "").trim();
       if (!key) continue;
@@ -951,9 +957,10 @@ function ChecklistRow({
         name: fullName.trim() || undefined,
         document: parseCpfCnpj(cpf) || undefined,
         birth_date: birthDate.trim() || undefined,
+        phone: phone.trim() || undefined,
         custom_fields: customValues,
       });
-      toast.success("Dados atualizados.");
+      toast.success(isFormOnly ? "Dados enviados — não é necessário anexar arquivo." : "Dados atualizados.");
     } catch {
       toast.error("Não foi possível salvar os dados.");
     } finally {
@@ -1006,7 +1013,9 @@ function ChecklistRow({
       {showFields && (
         <div className="space-y-3 rounded-xl border border-border bg-muted/40 p-3">
           <div>
-            <p className="text-xs font-bold text-foreground/80">Preencha os dados antes de enviar</p>
+            <p className="text-xs font-bold text-foreground/80">
+              {isFormOnly ? "Preencha os dados para enviar (sem anexo)" : "Preencha os dados antes de enviar"}
+            </p>
             {hasRequired && (
               <p className="text-[11px] text-muted-foreground mt-0.5">
                 Campos com <span className="text-status-critical">*</span> são obrigatórios.
@@ -1061,6 +1070,22 @@ function ChecklistRow({
               )}
             </div>
           )}
+          {phoneField && (
+            <div className="space-y-1">
+              <label className="text-xs font-bold text-foreground">
+                {phoneField.label || "Telefone/WhatsApp"}<RequiredMark on={requiresField(phoneField)} />
+              </label>
+              <input
+                value={phone}
+                onChange={(e) => setPhone(e.target.value)}
+                className={inputClass(!!fieldErrors.phone)}
+                placeholder="Digite o telefone/WhatsApp"
+              />
+              {fieldErrors.phone && (
+                <p className="text-xs text-status-critical font-medium">{fieldErrors.phone}</p>
+              )}
+            </div>
+          )}
           {customFields.map((f) => {
             const key = (f.key ?? "").trim();
             if (!key) return null;
@@ -1088,28 +1113,36 @@ function ChecklistRow({
           })}
           <div className="flex justify-end">
             <Button type="button" size="sm" onClick={handleSaveFields} disabled={isSavingFields || !item.party_id}>
-              {isSavingFields ? "Salvando..." : "Salvar dados"}
+              {isSavingFields ? "Salvando..." : isFormOnly ? "Enviar dados (sem anexo)" : "Salvar dados"}
             </Button>
           </div>
         </div>
       )}
 
-      {(item.status === "PENDING" || item.status === "REJECTED" || item.status === "UPLOADED") && (
-        <div className="space-y-2">
-          {!canUpload && (
-            <div className="rounded-lg border border-status-warning/30 bg-status-warning-soft px-3 py-2">
-              <p className="text-xs text-status-warning font-medium">
-                Para enviar o arquivo, preencha e salve {missingLabels.length === 1 ? "o campo" : "os campos"}: {missingLabels.join(", ")}.
-              </p>
-            </div>
-          )}
-          <FileDropzone
-            className="mt-1"
-            currentFile={item.status === "UPLOADED" && item.file_url ? { name: item.name, url: toGatewayUrl(item.file_url) } : null}
-            disabled={!canUpload}
-            onUpload={async (file) => onUpload(item.id, file)}
-          />
-        </div>
+      {isFormOnly ? (
+        (item.status === "UPLOADED" && (
+          <p className="text-xs text-status-ok font-medium">
+            ✓ Dados enviados sem anexo — aguardando verificação da imobiliária.
+          </p>
+        ))
+      ) : (
+        (item.status === "PENDING" || item.status === "REJECTED" || item.status === "UPLOADED") && (
+          <div className="space-y-2">
+            {!canUpload && (
+              <div className="rounded-lg border border-status-warning/30 bg-status-warning-soft px-3 py-2">
+                <p className="text-xs text-status-warning font-medium">
+                  Para enviar o arquivo, preencha e salve {missingLabels.length === 1 ? "o campo" : "os campos"}: {missingLabels.join(", ")}.
+                </p>
+              </div>
+            )}
+            <FileDropzone
+              className="mt-1"
+              currentFile={item.status === "UPLOADED" && item.file_url ? { name: item.name, url: toGatewayUrl(item.file_url) } : null}
+              disabled={!canUpload}
+              onUpload={async (file) => onUpload(item.id, file)}
+            />
+          </div>
+        )
       )}
     </div>
   );

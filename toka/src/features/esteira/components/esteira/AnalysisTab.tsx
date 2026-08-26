@@ -1,11 +1,14 @@
 import { useEffect, useRef, useState } from "react";
-import { Briefcase, CheckCircle, CheckCircle2, Clock, ShieldCheck, UserCheck } from "lucide-react";
+import { Briefcase, CheckCircle, CheckCircle2, Clock, FileText, Paperclip, Loader2, ShieldCheck, Trash2, UserCheck } from "lucide-react";
 import { toast } from "sonner";
 import { flags } from "../../../../shared/config/flags";
 import { PartyDueDiligenceCard } from "../../../../shared/components/PartyDueDiligenceCard";
+import { DocumentViewerDialog } from "../../../../shared/components/DocumentViewerDialog";
 import { useDealsContext } from "../../../../shared/context/DealsContext";
 import { useRequestScopeGuard } from "../../../../shared/hooks/useRequestScopeGuard";
 import { notifyApiError } from "../../../../shared/services/errorToast";
+import { documentService, type DocumentDTO } from "../../../../shared/services/document.service";
+import { getCategoryMeta, getStatusMeta, normalizeBackendStatus } from "../../../../shared/lib/documents";
 import type { DealDTO } from "../../../../shared/services/deal.service";
 import { Button } from "../../../../shared/ui/button";
 import { StatusDot, StatusPill, type StatusTone } from "./PanelPrimitives";
@@ -109,6 +112,8 @@ export function AnalysisTab({ dealDetails }: { dealDetails: DealDTO | null }) {
           </header>
           <p className="px-5 py-3 text-caption text-muted-foreground">Status derivado das análises individuais por parte.</p>
         </section>
+
+        <AnalysisAttachments dealId={dealDetails.id} />
 
         <div className="space-y-3">
           {order.map((role) => {
@@ -286,5 +291,168 @@ export function AnalysisTab({ dealDetails }: { dealDetails: DealDTO | null }) {
         <p className="px-5 py-4 text-sm text-foreground/80 leading-relaxed">{dd?.legal_opinion || "Aguardando análise jurídica..."}</p>
       </section>
     </div>
+  );
+}
+
+/**
+ * AnalysisAttachments — comprovantes que validam a Due Diligence agregada.
+ * O operador anexa o relatório que embasa a análise (Serasa/SPC, certidão
+ * CND, parecer jurídico etc.) na Central de Documentos com entity_type
+ * "analysis", vinculado ao negócio — evidência auditável do dia a dia.
+ */
+function AnalysisAttachments({ dealId }: { dealId: string }) {
+  const [docs, setDocs] = useState<DocumentDTO[] | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const [viewer, setViewer] = useState<{ url: string; title?: string } | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const load = async () => {
+    if (!dealId) return;
+    setLoading(true);
+    try {
+      const res = await documentService.getByEntity(dealId, "analysis");
+      setDocs(res?.data ?? []);
+    } catch {
+      setDocs([]);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    void load();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dealId]);
+
+  const handleFile = async (file: File) => {
+    setUploading(true);
+    try {
+      await documentService.upload(file, {
+        name: file.name,
+        category: "comprovante",
+        entity_id: dealId,
+        entity_type: "analysis",
+        source: "toca-deal",
+        notes: "Comprovante da análise de Due Diligence",
+      });
+      toast.success("Comprovante anexado à análise.");
+      await load();
+    } catch (err) {
+      console.error(err);
+      toast.error("Não foi possível anexar o comprovante.");
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  const openDoc = async (doc: DocumentDTO) => {
+    try {
+      const url = await documentService.getPresignedDownloadUrl(doc.id);
+      if (!url) {
+        toast.error("Arquivo ainda não disponível.");
+        return;
+      }
+      setViewer({ url, title: doc.name });
+    } catch {
+      toast.error("Não foi possível abrir o comprovante.");
+    }
+  };
+
+  const removeDoc = async (doc: DocumentDTO) => {
+    try {
+      await documentService.delete(doc.id);
+      toast.success("Comprovante removido.");
+      await load();
+    } catch {
+      toast.error("Não foi possível remover o comprovante.");
+    }
+  };
+
+  const list = docs ?? [];
+
+  return (
+    <section className="bg-card rounded-2xl border border-border shadow-sm overflow-hidden">
+      <header className="px-5 py-3 border-b border-border flex items-center justify-between gap-3">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <Paperclip className="w-4 h-4 text-primary" aria-hidden="true" />
+          <h3 className="text-label font-bold text-foreground uppercase tracking-wide">Comprovantes da análise</h3>
+          <span className="text-caption text-muted-foreground tabular-nums">{list.length}</span>
+        </div>
+        <input
+          ref={fileInputRef}
+          type="file"
+          className="hidden"
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+            e.target.value = "";
+            if (file) void handleFile(file);
+          }}
+        />
+        <Button
+          size="sm"
+          variant="outline"
+          className="h-8 -my-1 -mr-2 gap-1 text-primary hover:bg-primary/10"
+          disabled={uploading}
+          onClick={() => fileInputRef.current?.click()}
+        >
+          {uploading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Paperclip className="w-3.5 h-3.5" />}
+          Anexar comprovante
+        </Button>
+      </header>
+      <p className="px-5 py-3 text-caption text-muted-foreground">
+        Relatórios que embasam e validam a análise (Serasa/SPC, certidões CND, parecer jurídico assinado etc.).
+      </p>
+      <div className="px-5 pb-4">
+        {loading && <p className="text-xs text-muted-foreground">Carregando…</p>}
+        {!loading && list.length === 0 && (
+          <p className="text-xs text-muted-foreground italic">
+            Nenhum comprovante anexado. Clique em "Anexar comprovante" para registrar a evidência da análise.
+          </p>
+        )}
+        {!loading && list.length > 0 && (
+          <ul className="space-y-2">
+            {list.map((d) => {
+              const cat = getCategoryMeta(d.category);
+              const status = getStatusMeta(normalizeBackendStatus(d.status));
+              return (
+                <li key={d.id} className="flex items-center justify-between gap-3 rounded-xl border border-border bg-muted/30 px-3 py-2.5">
+                  <div className="min-w-0 flex items-center gap-2">
+                    <FileText className="w-4 h-4 text-muted-foreground shrink-0" />
+                    <div className="min-w-0">
+                      <div className="text-sm font-semibold text-foreground truncate">{d.name}</div>
+                      <div className="text-xs text-muted-foreground flex items-center gap-2 mt-0.5 flex-wrap">
+                        <span className={`inline-flex items-center gap-1 py-0.5 px-1.5 rounded-full border text-micro font-bold ${cat.badgeClass}`}>
+                          {cat.label}
+                        </span>
+                        <span className={`inline-flex items-center gap-1 py-0.5 px-1.5 rounded-full border text-micro font-bold ${status.badgeClass}`}>
+                          {status.label}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1 shrink-0">
+                    <Button type="button" variant="link" size="sm" onClick={() => void openDoc(d)} className="h-auto p-0 text-xs font-bold text-primary-600 hover:text-primary-700">
+                      Abrir
+                    </Button>
+                    <Button type="button" variant="ghost" size="icon" onClick={() => void removeDoc(d)} className="size-8 text-muted-foreground hover:text-status-critical hover:bg-status-critical-soft" title="Remover comprovante">
+                      <Trash2 className="w-4 h-4" />
+                    </Button>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </div>
+      {viewer && (
+        <DocumentViewerDialog
+          open={!!viewer}
+          onOpenChange={(o) => !o && setViewer(null)}
+          url={viewer.url}
+          title={viewer.title}
+        />
+      )}
+    </section>
   );
 }

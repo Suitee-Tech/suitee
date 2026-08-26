@@ -194,7 +194,7 @@ func (s *ChatService) recordToolInvocation(ctx context.Context, tenantID, accoun
 	if m, ok := args.(map[string]any); ok && m != nil {
 		argsMap = m
 	}
-	if err := s.toolInvRepo.Create(ctx, &domain.ToolInvocation{
+	if err := s.toolInvRepo.Create(context.WithoutCancel(ctx), &domain.ToolInvocation{
 		ID:             uuid.NewString(),
 		ConversationID: conversationID,
 		TenantID:       tenantID,
