@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type FormEvent } from "react";
+import { useMemo, useEffect, useRef, useState, type FormEvent } from "react";
 import { Briefcase, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 
@@ -6,6 +6,7 @@ import { useAgentsContext } from "../../context/AgentsContext";
 import { useContractsContext } from "../../context/ContractsContext";
 import { useEsteiraDeals } from "../../hooks/useEsteiraDeals";
 import { commissionService, type CommissionSplitInput } from "../../services/commission.service";
+import { commissionRulesService } from "../../services/commissionRules.service";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle } from "../../ui/dialog";
 import { Button } from "../../ui/button";
 import { MoneyInput } from "../../ui/money-input";
@@ -26,7 +27,9 @@ const ROLE_OPTIONS: { value: string; label: string }[] = [
   { value: "captador", label: "Captador" },
   { value: "co_captador", label: "Co-captador" },
   { value: "visitador", label: "Visitador" },
+  { value: "atendente", label: "Atendente" },
   { value: "fechamento", label: "Fechamento" },
+  { value: "imobiliaria", label: "Imobiliária" },
 ];
 
 const emptyRow = (): SplitRow => ({ broker_id: "", role: "fechamento", percentage: undefined, amount: undefined });
@@ -47,9 +50,30 @@ export function NovaComissaoModal({ onClose, onCreated }: NovaComissaoModalProps
 
   const [dealId, setDealId] = useState("");
   const [splits, setSplits] = useState<SplitRow[]>(() => [emptyRow()]);
+  const [roleDefaults, setRoleDefaults] = useState<Record<string, number>>({});
   const [saving, setSaving] = useState(false);
   const pendingAttemptRef = useRef<{ fingerprint: string; idempotencyKey: string } | null>(null);
   const requestInFlightRef = useRef(false);
+
+  // Integra as regras configuradas (commissionRulesService) para pré-preencher
+  // o % default por papel — mesma fonte da esteira (§14 do compêndio).
+  useEffect(() => {
+    let cancelled = false;
+    commissionRulesService
+      .get()
+      .catch(() => [])
+      .then((rules) => {
+        if (cancelled) return;
+        const map: Record<string, number> = {};
+        (rules || []).forEach((r) => {
+          map[r.role] = r.default_percentage;
+        });
+        setRoleDefaults(map);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const resolvedContractId = useMemo(() => {
     if (!dealId) return undefined;
@@ -59,9 +83,24 @@ export function NovaComissaoModal({ onClose, onCreated }: NovaComissaoModalProps
 
   const selectedDeal = useMemo(() => deals.find((d) => d.id === dealId), [deals, dealId]);
 
-  const addRow = () => setSplits((prev) => [...prev, emptyRow()]);
+  const addRow = () => setSplits((prev) => [...prev, { ...emptyRow(), percentage: roleDefaults["fechamento"] ?? undefined }]);
   const removeRow = (idx: number) => setSplits((prev) => (prev.length === 1 ? prev : prev.filter((_, i) => i !== idx)));
   const updateRow = (idx: number, patch: Partial<SplitRow>) => setSplits((prev) => prev.map((r, i) => (i === idx ? { ...r, ...patch } : r)));
+  // Ao trocar o papel, pré-preenche o % default configurado se ainda vazio.
+  const updateRowRole = (idx: number, role: string) =>
+    setSplits((prev) =>
+      prev.map((r, i) =>
+        i === idx
+          ? { ...r, role, percentage: typeof r.percentage === "number" ? r.percentage : roleDefaults[role] ?? undefined }
+          : r,
+      ),
+    );
+
+  // Residual explícito da imobiliária: quando a soma dos % dos corretores é
+  // menor que 100, o restante fica retido pela imobiliária (sem beneficiário
+  // sintético) — mesmo contrato do split editor (§13 do compêndio).
+  const brokerSum = splits.reduce((acc, s) => acc + (typeof s.percentage === "number" ? s.percentage : 0), 0);
+  const imobiliariaResidual = brokerSum > 0 && brokerSum < 100 ? 100 - brokerSum : 0;
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -216,7 +255,7 @@ export function NovaComissaoModal({ onClose, onCreated }: NovaComissaoModalProps
                     <label className="block text-xs font-bold text-foreground mb-1">Papel</label>
                     <select
                       value={row.role}
-                      onChange={(e) => updateRow(idx, { role: e.target.value })}
+                      onChange={(e) => updateRowRole(idx, e.target.value)}
                       className="w-full px-3 py-2 rounded-lg border border-border bg-card focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-all outline-none text-sm"
                     >
                       {ROLE_OPTIONS.map((o) => (
@@ -253,6 +292,14 @@ export function NovaComissaoModal({ onClose, onCreated }: NovaComissaoModalProps
                 </div>
               </div>
             ))}
+
+            {imobiliariaResidual > 0 && (
+              <p className="text-xs text-muted-foreground">
+                A soma dos percentuais é {brokerSum.toFixed(1)}% — a imobiliária retém{' '}
+                <strong className="text-foreground">{imobiliariaResidual.toFixed(1)}%</strong> como residual
+                explícito (sem beneficiário sintético).
+              </p>
+            )}
           </div>
 
           <DialogFooter className="pt-4 border-t border-border">

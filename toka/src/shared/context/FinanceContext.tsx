@@ -557,11 +557,13 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
 
           // Baixa (pagamento) é uma operação de ciclo de vida — usa o endpoint
           // dedicado /settle (que completa o ciclo de comissão/ledger quando a
-          // transação é source-linked). O PUT genérico recusa esse tipo de
-          // linha (409 "source-linked transactions cannot be edited") e
-          // transições de estado inválidas.
-          const response =
-            updates.status === "Pago"
+          // transação é source-linked). Só roteamos para /settle quando a
+          // alteração é EXCLUSIVAMENTE a baixa (apenas `status: "Pago"`);
+          // edições de descrição/valor/vencimento/etc. de uma transação já
+          // paga continuam no PUT genérico (senão as edições seriam descartadas
+          // porque /settle só aceita payment_date/payment_method).
+          const isPureBaixa = updates.status === "Pago" && Object.keys(updates).length === 1;
+          const response = isPureBaixa
               ? await transactionService.settle(id, {
                   payment_date: (updates as any).paymentDate,
                   payment_method: (updates as any).paymentMethod,

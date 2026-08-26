@@ -6,12 +6,14 @@ const CHARGE_STATUS: Record<string, LancamentoStatus> = {
   OVERDUE: "vencido",
   CANCELLED: "cancelado",
   PARTIALLY_PAID: "parcial",
+  REVERSED: "revertido",
 };
 
 const COMMISSION_STATUS: Record<string, LancamentoStatus> = {
   PENDING: "pendente",
   APPROVED: "aprovado",
   PAID: "pago",
+  REVERSED: "revertido",
   CANCELLED: "cancelado",
 };
 
@@ -81,6 +83,7 @@ const STATUS_LABELS: Record<LancamentoStatus, string> = {
   cancelado: "Cancelado",
   vencido: "Vencido",
   parcial: "Parcial",
+  revertido: "Reversada",
 };
 
 export function statusLabel(status: LancamentoStatus): string {
@@ -135,6 +138,12 @@ const BADGE_VARIANTS: Record<LancamentoStatus, StatusBadgeVariant> = {
     bg: "bg-muted",
     text: "text-muted-foreground",
     border: "border-border",
+    iconName: "x",
+  },
+  revertido: {
+    bg: "bg-status-critical-soft",
+    text: "text-status-critical",
+    border: "border-status-critical/30",
     iconName: "x",
   },
 };
