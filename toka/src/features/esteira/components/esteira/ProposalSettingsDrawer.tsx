@@ -66,8 +66,6 @@ function withoutRequirement<T extends RequirementOverrides | PendingRequirements
 export function ProposalSettingsDrawer({ open, onClose, deal }: ProposalSettingsDrawerProps) {
  const { updateParty, updateSigner } = useDealsContext();
  const beginScopedRequest = useRequestScopeGuard(deal.id);
- const [partyOverrides, setPartyOverrides] = useState<RequirementOverrides>({});
- const [signerOverrides, setSignerOverrides] = useState<RequirementOverrides>({});
  const [savingPartyIds, setSavingPartyIds] = useState<PendingRequirements>({});
  const [savingSignerIds, setSavingSignerIds] = useState<PendingRequirements>({});
 
@@ -75,79 +73,34 @@ export function ProposalSettingsDrawer({ open, onClose, deal }: ProposalSettings
  const signers = deal.signers ?? [];
 
  useEffect(() => {
-  setPartyOverrides({});
-  setSignerOverrides({});
   setSavingPartyIds({});
   setSavingSignerIds({});
  }, [deal.id]);
 
- // Keep an optimistic override while an invalidation/refetch still exposes the
- // previous aggregate. Once the deal cache confirms the requested value, the
- // override is discarded and the server-backed prop becomes authoritative.
- useEffect(() => {
-  setPartyOverrides((current) => {
-   let next = current;
-   for (const party of parties) {
-    const override = current[party.id];
-    if (
-     override !== undefined
-     && !savingPartyIds[party.id]
-     && isPartyRequired(party) === override
-    ) {
-     next = withoutRequirement(next, party.id);
-    }
-   }
-   return next;
-  });
- }, [parties, savingPartyIds]);
-
- useEffect(() => {
-  setSignerOverrides((current) => {
-   let next = current;
-   for (const signer of signers) {
-    const override = current[signer.id];
-    if (
-     override !== undefined
-     && !savingSignerIds[signer.id]
-     && isSignerRequired(signer) === override
-    ) {
-     next = withoutRequirement(next, signer.id);
-    }
-   }
-   return next;
-  });
- }, [signers, savingSignerIds]);
-
- const partyIsRequired = (party: PartyDTO) =>
-  partyOverrides[party.id] ?? isPartyRequired(party);
- const signerIsRequired = (signer: Signer) =>
-  signerOverrides[signer.id] ?? isSignerRequired(signer);
+ const partyIsRequired = (party: PartyDTO) => isPartyRequired(party);
+ const signerIsRequired = (signer: Signer) => isSignerRequired(signer);
 
  const requiredPartiesCount = useMemo(
   () => parties.filter(partyIsRequired).length,
-  [parties, partyOverrides],
+  [parties],
  );
  const requiredSignersCount = useMemo(
   () => signers.filter(signerIsRequired).length,
-  [signers, signerOverrides],
+  [signers],
  );
 
  const handleTogglePartyRequired = async (party: PartyDTO, next: boolean) => {
  const isCurrent = beginScopedRequest();
- setPartyOverrides((current) => ({ ...current, [party.id]: next }));
+ // Commit-on-confirm: never change the checked state optimistically. Show the
+ // loading flag and only expose the value once the mutation response (already
+ // written to the deal cache via upsertDeal) confirms persistence.
  setSavingPartyIds((current) => ({ ...current, [party.id]: true }));
  try {
- const updatedDeal = await updateParty(deal.id, party.id, { signature_required: next });
+ await updateParty(deal.id, party.id, { signature_required: next });
  if (!isCurrent()) return;
- const updatedParty = updatedDeal?.parties?.find((candidate) => candidate.id === party.id);
- setPartyOverrides((current) => ({
-  ...current,
-  [party.id]: updatedParty ? isPartyRequired(updatedParty) : next,
- }));
  toast.success(next ? "Aceite marcado como obrigatório." : "Aceite marcado como opcional.");
  } catch (err) {
  if (!isCurrent()) return;
- setPartyOverrides((current) => withoutRequirement(current, party.id));
  notifyApiError(err, { context: "Atualizar parte" });
  } finally {
  if (isCurrent()) {
@@ -158,20 +111,14 @@ export function ProposalSettingsDrawer({ open, onClose, deal }: ProposalSettings
 
  const handleToggleSignerRequired = async (signer: Signer, next: boolean) => {
  const isCurrent = beginScopedRequest();
- setSignerOverrides((current) => ({ ...current, [signer.id]: next }));
+ // Commit-on-confirm: never change the checked state optimistically.
  setSavingSignerIds((current) => ({ ...current, [signer.id]: true }));
  try {
- const updatedDeal = await updateSigner(deal.id, signer.id, { is_required: next });
+ await updateSigner(deal.id, signer.id, { is_required: next });
  if (!isCurrent()) return;
- const updatedSigner = updatedDeal?.signers?.find((candidate) => candidate.id === signer.id);
- setSignerOverrides((current) => ({
-  ...current,
-  [signer.id]: updatedSigner ? isSignerRequired(updatedSigner) : next,
- }));
  toast.success(next ? "Assinatura marcada como obrigatória." : "Assinatura marcada como opcional.");
  } catch (err) {
  if (!isCurrent()) return;
- setSignerOverrides((current) => withoutRequirement(current, signer.id));
  notifyApiError(err, { context: "Atualizar assinatura" });
  } finally {
  if (isCurrent()) {

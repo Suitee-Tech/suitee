@@ -137,4 +137,35 @@ describe("commissionSplitEditor", () => {
       canSaveWithoutCommissionChange: false,
     });
   });
+
+  it("carrega participações existentes de captador e atendente sem sobrescrever", () => {
+    const existing: BrokerParticipation[] = [
+      { broker_id: "broker-captador", role: "captador", percentage: 60 },
+      { broker_id: "broker-atendente", role: "atendente", percentage: 40 },
+    ];
+
+    const rows = buildCommissionSplitEditorRows(existing, {});
+
+    expect(rows.filter((row) => row.role === "captador")).toEqual([
+      expect.objectContaining({ brokerId: "broker-captador", percentage: 60 }),
+    ]);
+    expect(rows.filter((row) => row.role === "atendente")).toEqual([
+      expect.objectContaining({ brokerId: "broker-atendente", percentage: 40 }),
+    ]);
+    // Every other role is an empty row, untouched by any default.
+    const others = rows.filter((row) => row.role !== "captador" && row.role !== "atendente");
+    expect(others.every((row) => row.brokerId === "" && row.percentage === 0)).toBe(true);
+  });
+
+  it("não injeta defaults de papéis ausentes quando o deal já tem participações", () => {
+    const existing: BrokerParticipation[] = [
+      { broker_id: "broker-captador", role: "captador", percentage: 100 },
+    ];
+    // Config comum: captador + atendente configurados, mas o deal só tem captador.
+    const rows = buildCommissionSplitEditorRows(existing, { captador: 30, atendente: 20 });
+
+    const atendente = rows.find((row) => row.role === "atendente");
+    expect(atendente?.percentage).toBe(0);
+    expect(atendente?.brokerId).toBe("");
+  });
 });
