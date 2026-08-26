@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactElement, type ReactNode } from "react";
 import { Banknote, BarChart3, Droplet, Eye, FileText, Receipt } from "lucide-react";
 
-export function RC({ height, children }: { height: number; children: ReactElement }) {
+export function RC({ height, children }: { height: number; children: ReactElement<Record<string, unknown>> }) {
  const ref = useRef<HTMLDivElement>(null);
  const [dims, setDims] = useState<{ w: number; h: number } | null>(null);
 

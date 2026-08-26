@@ -16,7 +16,7 @@ import { useLeadsContext } from "../context/LeadsContext";
 import { usePropertiesContext } from "../context/PropertiesContext";
 import { Button } from "../ui/button";
 
-function RC({ height, children }: { height: number; children: ReactElement }) {
+function RC({ height, children }: { height: number; children: ReactElement<Record<string, unknown>> }) {
   const ref = useRef<HTMLDivElement>(null);
   const [dims, setDims] = useState<{ w: number; h: number } | null>(null);
 

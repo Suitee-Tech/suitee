@@ -117,7 +117,7 @@ export function DocumentsProvider({ children }: { children: ReactNode }) {
 
   const addDocument = useCallback(
     async (dto: CreateDocumentDTO) => {
-      let releasePlaceholder: () => void;
+      let releasePlaceholder: () => void = () => {};
       const placeholder = new Promise<void>((r) => { releasePlaceholder = r; });
       docsMutationRef.current = placeholder;
       ++docsVersionRef.current;
@@ -164,7 +164,7 @@ export function DocumentsProvider({ children }: { children: ReactNode }) {
 
   const updateDocument = useCallback(
     async (id: string, updates: UpdateDocumentDTO) => {
-      let releasePlaceholder: () => void;
+      let releasePlaceholder: () => void = () => {};
       const placeholder = new Promise<void>((r) => { releasePlaceholder = r; });
       docsMutationRef.current = placeholder;
       ++docsVersionRef.current;
@@ -221,7 +221,7 @@ export function DocumentsProvider({ children }: { children: ReactNode }) {
 
   const deleteDocument = useCallback(
     async (id: string) => {
-      let releasePlaceholder: () => void;
+      let releasePlaceholder: () => void = () => {};
       const placeholder = new Promise<void>((r) => { releasePlaceholder = r; });
       docsMutationRef.current = placeholder;
       ++docsVersionRef.current;
