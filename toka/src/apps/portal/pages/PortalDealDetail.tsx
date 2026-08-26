@@ -859,7 +859,10 @@ function ChecklistRow({
 
   const partyId = item.party_id;
   const myParty = useMemo(() => (dealParties || []).find((p) => p.id === partyId), [dealParties, partyId]);
-  const requestedFields = item.requested_fields ?? [];
+  // Memoizado: `item.requested_fields ?? []` cria um array NOVO a cada render
+  // e, como `customFields` e o effect de seed dependem dele, o formulário
+  // re-seedava os campos a cada tecla — apagando o que o cliente digitava.
+  const requestedFields = useMemo(() => item.requested_fields ?? [], [item.requested_fields]);
   const baseField = (key: string) => requestedFields.find((f) => (f.key ?? "").trim() === key);
   const fullNameField = baseField("full_name");
   const cpfField = baseField("cpf");
