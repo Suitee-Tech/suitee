@@ -358,7 +358,7 @@ export function RentalDetailView({
  <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
  <XAxis dataKey="month" tick={{ fontSize: 12, fill: '#94a3b8' }} />
  <YAxis tick={{ fontSize: 12, fill: '#94a3b8' }} tickFormatter={(v) => `${(v / 1000).toFixed(0)}k`} />
- <Tooltip formatter={(value: number) => formatCurrency(value)} contentStyle={{ borderRadius: 12, border: '1px solid #e2e8f0', fontSize: 13 }} />
+ <Tooltip formatter={(value) => formatCurrency(Number(value))} contentStyle={{ borderRadius: 12, border: '1px solid #e2e8f0', fontSize: 13 }} />
  <Legend wrapperStyle={{ fontSize: 12 }} />
  <Bar dataKey="receita" name="Receita" fill="#6366f1" radius={[4, 4, 0, 0]} />
  <Bar dataKey="despesa" name="Despesa" fill="#f43f5e" radius={[4, 4, 0, 0]} />

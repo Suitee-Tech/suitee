@@ -50,7 +50,7 @@ export function CashflowChart({ data, loading }: CashflowChartProps) {
                 tickFormatter={(v) => formatMoneyBR(v, { withSymbol: false, fractionDigits: 0 })}
               />
               <Tooltip
-                formatter={(value: number) => formatMoneyBR(value)}
+                formatter={(value) => formatMoneyBR(Number(value))}
                 labelStyle={{ fontWeight: 'bold' }}
                 contentStyle={{ fontSize: '12px' }}
               />

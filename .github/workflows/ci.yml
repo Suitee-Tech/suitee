@@ -36,6 +36,16 @@ jobs:
         run: |
           test ! -d toca-deal/internal/service
           ! grep -R --include='*.go' -E 'toca-deal/internal/service("|/)' toca-deal
+          # The singular `repository` tree was a dead duplicate of `repositories`;
+          # it was removed. Fail if it is ever re-created.
+          test ! -d toca-deal/internal/repository
+          ! grep -R --include='*.go' -E 'toca-deal/internal/repository("|/)' toca-deal
+          # The legacy `handlers` tree + `cmd/toca-deal` entrypoint were retired in
+          # favour of `internal/api/v1` + `cmd/server`. Fail if they reappear.
+          test ! -d toca-deal/internal/handlers
+          test ! -d toca-deal/cmd/toca-deal
+          ! grep -R --include='*.go' -E 'toca-deal/internal/handlers("|/)' toca-deal
+          ! grep -R --include='*.go' -E 'toca-deal/cmd/toca-deal("|/)' toca-deal
 
       - uses: actions/setup-go@v5
         with:
