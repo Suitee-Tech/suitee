@@ -27,7 +27,7 @@ O backend já segue padrão consistente (Postgres + JSONB + ILIKE + dynamic WHER
 
 ### 1.2 toca-deal — Deals
 **Arquivos:**
-- [toca-deal/internal/repository/deal_postgres.go](toca-deal/internal/repository/deal_postgres.go) — refatorar `list()` (linha 56) para aceitar `DealFilter`; reutilizar lógica de `FindBySignerEmail`/`FindByPartyLeadID` (linhas 96, 250) como filtros
+- [toca-deal/internal/repositories/deal_postgres.go](toca-deal/internal/repositories/deal_postgres.go) — refatorar `list()` (linha 56) para aceitar `DealFilter`; reutilizar lógica de `FindBySignerEmail`/`FindByPartyLeadID` (linhas 96, 250) como filtros
 - [toca-deal/internal/api/v1/handlers/deal_handler.go](toca-deal/internal/api/v1/handlers/deal_handler.go) — estender `List` (linha 281) para ler novos query params
 - [toca-deal/internal/services/deal_service.go](toca-deal/internal/services/deal_service.go) — adicionar `Search` (consome filtro)
 
@@ -284,7 +284,7 @@ No MCP (`toolWithMeta`), todas as novas tools entram com `minRole="user"`, `read
 - `toca-crm/internal/api/v1/handlers/lead_handler.go` — handlers para `/by-email/`, `/by-phone/`, `/by-display-id/` + leitura de novos params
 - `toca-crm/internal/domain/lead/repository.go` — `LeadFilter` struct + interface
 - `toca-crm/internal/api/v1/routes/routes.go` — novas rotas `/leads/by-*`
-- `toca-deal/internal/repository/deal_postgres.go` — refatorar `list()` com filtros
+- `toca-deal/internal/repositories/deal_postgres.go` — refatorar `list()` com filtros
 - `toca-deal/internal/api/v1/handlers/deal_handler.go`
 - `toca-deal/internal/services/deal_service.go`
 - `toca-core/internal/repository/property_postgres.go` — estender `GetAll`

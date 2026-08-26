@@ -266,7 +266,7 @@ export function CalendarProvider({
       const isCurrent = beginScopedRequest();
 
       // Block WS reconciliation before optimistic update
-      let releasePlaceholder: () => void;
+      let releasePlaceholder: () => void = () => {};
       calendarMutationRef.current = new Promise<void>((r) => { releasePlaceholder = r; });
       ++calendarVersionRef.current;
 

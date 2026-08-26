@@ -324,7 +324,7 @@ export function LeadRoulette() {
     return agents.map((b) => {
       const details = brokerDetails[b.id];
       const stats = perAgent[b.id] || { active: 0, last: null };
-      const lastAssignedStr = stats.last ? formatISODateBR(stats.last) : "Nunca";
+      const lastAssignedStr = stats.last ? formatISODateBR(new Date(stats.last).toISOString()) : "Nunca";
       const specialties =
         Array.isArray(details?.specialties) && details.specialties.length > 0
           ? (details.specialties as any[]).map((s) => String(s || "").trim()).filter(Boolean)

@@ -50,7 +50,7 @@ export function InspectionsProvider({ children }: { children: ReactNode }) {
 
   const addInspection = useCallback(
     async (data: CreateInspectionDTO) => {
-      let releasePlaceholder: () => void;
+      let releasePlaceholder: () => void = () => {};
       const placeholder = new Promise<void>((r) => { releasePlaceholder = r; });
       inspectionsMutationRef.current = placeholder;
       ++inspectionsVersionRef.current;
@@ -80,7 +80,7 @@ export function InspectionsProvider({ children }: { children: ReactNode }) {
 
   const updateInspection = useCallback(
     async (id: string, data: UpdateInspectionDTO) => {
-      let releasePlaceholder: () => void;
+      let releasePlaceholder: () => void = () => {};
       const placeholder = new Promise<void>((r) => { releasePlaceholder = r; });
       inspectionsMutationRef.current = placeholder;
       ++inspectionsVersionRef.current;
@@ -110,7 +110,7 @@ export function InspectionsProvider({ children }: { children: ReactNode }) {
 
   const deleteInspection = useCallback(
     async (id: string) => {
-      let releasePlaceholder: () => void;
+      let releasePlaceholder: () => void = () => {};
       const placeholder = new Promise<void>((r) => { releasePlaceholder = r; });
       inspectionsMutationRef.current = placeholder;
       ++inspectionsVersionRef.current;
