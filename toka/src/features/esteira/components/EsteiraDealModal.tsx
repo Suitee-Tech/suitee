@@ -9,6 +9,7 @@ import { useLeadsContext } from "../../../shared/context/LeadsContext";
 import { usePropertiesContext } from "../../../shared/context/PropertiesContext";
 import { useCurrentUser } from "../../../shared/context/CurrentUserContext";
 import { useAuth } from "../../../shared/context/AuthContext";
+import { getActiveCompanyId } from "../../../shared/utils/tenant";
 import { useRequestScopeGuard } from "../../../shared/hooks/useRequestScopeGuard";
 import { flags } from "../../../shared/config/flags";
 import { ExpandableSidePanel } from "../../../shared/components/ExpandableSidePanel";
@@ -90,7 +91,7 @@ const ACTIVE_DEAL_STAGES: ReadonlySet<DealStage> = new Set<DealStage>([
 export function EsteiraDealModal({ open, onClose, onSuccess, dealToEdit, initialLeadId, initialPropertyTitle, initialPropertyId }: EsteiraDealModalProps) {
  const { userId } = useCurrentUser();
  const { user } = useAuth();
- const tenantId = user?.current_company_id;
+ const tenantId = getActiveCompanyId(user);
  const beginScopedRequest = useRequestScopeGuard(tenantId ?? "");
  const { createDeal, updateDealStatus } = useDealsContext();
  const queryClient = useQueryClient();

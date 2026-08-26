@@ -10,7 +10,7 @@
  */
 
 import { useEffect, useMemo, useState } from "react";
-import { Percent, Users, AlertTriangle, Info } from "lucide-react";
+import { Percent, Users, AlertTriangle, Info, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 
 import { Button } from "../../../../shared/ui/button";
@@ -157,8 +157,13 @@ export function CommissionSplitCard({ deal, dealValue, locked, onUpdated }: Comm
           )}
         </div>
         {canEdit && (
-          <Button size="sm" variant="outline" onClick={() => setEditing(true)}>
-            Editar
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => setEditing(true)}
+            disabled={!commissionDefaults.loaded}
+          >
+            {commissionDefaults.loaded ? "Editar" : <Loader2 className="w-4 h-4 animate-spin" />}
           </Button>
         )}
       </div>
@@ -297,18 +302,22 @@ function CommissionSplitEditor({
   const [commissionAmount, setCommissionAmount] = useState(dealValue * (initialCommissionPct / 100));
   const [rows, setRows] = useState<CommissionSplitEditorRow[]>([]);
   const [brokers, setBrokers] = useState<BrokerDTO[]>([]);
+  const [brokersLoading, setBrokersLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
 
   // ── Inicialização ──
   useEffect(() => {
     if (!open) return;
+    setBrokersLoading(true);
     // Carrega lista de brokers
     brokerService.getAll().then((res) => {
       const list = (res.data?.data ?? []) as BrokerDTO[];
       setBrokers(list.filter((b) => b.active));
     }).catch(() => {
       toast.error("Não foi possível carregar a lista de corretores.");
+    }).finally(() => {
+      setBrokersLoading(false);
     });
 
     setRows(buildCommissionSplitEditorRows(existingParticipations, rolePercentages));
@@ -456,10 +465,12 @@ function CommissionSplitEditor({
                           <Select
                             value={row.brokerId || "__none__"}
                             onValueChange={(v) => updateRowBroker(i, v === "__none__" ? "" : v)}
-                            disabled={row.percentage === 0}
+                            disabled={row.percentage === 0 || brokersLoading}
                           >
                             <SelectTrigger className="mt-1 w-full h-8 text-xs">
-                              <SelectValue placeholder="Selecionar corretor…" />
+                              <SelectValue
+                                placeholder={brokersLoading ? "Carregando corretores…" : "Selecionar corretor…"}
+                              />
                             </SelectTrigger>
                             <SelectContent>
                               <SelectItem value="__none__" className="text-xs">

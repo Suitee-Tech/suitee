@@ -6,6 +6,7 @@ import { useWsSubscription } from "../../../../shared/ws/useWsSubscription";
 import type { WSEvent } from "../../../../shared/ws/wsManager";
 import { useCurrentUser } from "../../../../shared/context/CurrentUserContext";
 import { useAuth } from "../../../../shared/context/AuthContext";
+import { getActiveCompanyId } from "../../../../shared/utils/tenant";
 import { useRequestScopeGuard } from "../../../../shared/hooks/useRequestScopeGuard";
 import { getStageMeta } from "../../../../shared/deals/dealStages";
 import type { DealStatus } from "../../../../shared/services/deal.service";
@@ -31,7 +32,7 @@ export function useEsteiraRealtimeSync() {
   const queryClient = useQueryClient();
   const { userId: currentUserId } = useCurrentUser();
   const { user } = useAuth();
-  const tenantId = user?.current_company_id;
+  const tenantId = getActiveCompanyId(user);
   const beginScopedRequest = useRequestScopeGuard(tenantId ?? "");
 
   const extractDealId = (payload: unknown): string | undefined => {

@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { unwrapApiData } from "../services/api";
 import { notifyApiError } from "../services/errorToast";
@@ -24,6 +24,8 @@ import { dealQueryKey, dealsListQueryKey, fetchDeal, fetchDealsList } from "../d
 
 type DealsContextValue = {
   dealDTOs: DealDTO[];
+  /** Authoritative per-deal snapshot of the LAST CONFIRMED mutation response. */
+  latestDeals: Record<string, DealDTO>;
   fetchDealById: (id: string) => Promise<DealDTO>;
   createDeal: (dto: CreateDealDTO) => Promise<DealDTO>;
   deleteDeal: (id: string) => Promise<void>;
@@ -73,6 +75,13 @@ export function DealsProvider({
 }) {
   const queryClient = useQueryClient();
 
+  // Authoritative per-deal snapshot, updated on every CONFIRMED mutation.
+  // Consumers (deal side panel, tabs, badges) read this directly — it is
+  // React state, so it updates reliably regardless of cache keys, optimistic
+  // windows or refetch races. Values here are always the last persisted
+  // mutation response.
+  const [latestDeals, setLatestDeals] = useState<Record<string, DealDTO>>({});
+
   const dealsQuery = useQuery({
     queryKey: dealsListQueryKey(100, 0, companyId),
     queryFn: () => fetchDealsList(),
@@ -103,6 +112,7 @@ export function DealsProvider({
     if (prev && companyId && prev !== companyId) {
       queryClient.removeQueries({ queryKey: ["deals"] });
       queryClient.removeQueries({ queryKey: ["deal"] });
+      setLatestDeals({});
     }
     previousCompanyId.current = companyId;
   }, [companyId, queryClient]);
@@ -111,6 +121,7 @@ export function DealsProvider({
     if (isAuthenticated) return;
     queryClient.removeQueries({ queryKey: ["deals"] });
     queryClient.removeQueries({ queryKey: ["deal"] });
+    setLatestDeals({});
   }, [isAuthenticated, queryClient]);
 
   const upsertDeal = useCallback(
@@ -124,6 +135,8 @@ export function DealsProvider({
         copy[idx] = next;
         return copy;
       });
+      // Keep the authoritative snapshot in sync — this is what consumers read.
+      setLatestDeals((prev) => ({ ...prev, [next.id]: next }));
     },
     [companyId, queryClient],
   );
@@ -340,6 +353,7 @@ export function DealsProvider({
   const value = useMemo<DealsContextValue>(
     () => ({
       dealDTOs,
+      latestDeals,
       fetchDealById,
       createDeal,
       deleteDeal,
@@ -374,6 +388,7 @@ export function DealsProvider({
       deleteDeal,
       fetchDealById,
       initChecklist,
+      latestDeals,
       removeChecklistItem,
       removeParty,
       setPartyPrimary,
