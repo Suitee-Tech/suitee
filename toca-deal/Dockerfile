@@ -27,7 +27,7 @@ RUN --mount=type=cache,target=/go/pkg/mod \
     --mount=type=cache,target=/root/.cache/go-build \
     GOWORK=off CGO_ENABLED=0 GOOS=linux go build -mod=readonly \
     -ldflags="-w -s" \
-    -o /server ./cmd/toca-deal
+    -o /server ./cmd/server
 
 # Runtime stage - minimal scratch image
 FROM alpine:3.22@sha256:14358309a308569c32bdc37e2e0e9694be33a9d99e68afb0f5ff33cc1f695dce

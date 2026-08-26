@@ -18,11 +18,24 @@ const CATEGORIES = ["Aluguel", "Condominio", "IPTU", "Energia", "Agua", "Gas", "
 const PAYMENT_METHODS = ["PIX", "Boleto", "Transferencia", "Debito Automatico", "Cartao de Credito", "Dinheiro"];
 const PAYMENT_METHOD_OPTIONS = PAYMENT_METHODS.map((m) => ({ value: m, label: m }));
 
-const STATUS_OPTIONS: { value: Transaction["status"]; label: string; color: string; icon: typeof Clock }[] = [
+const STATUS_OPTIONS: { value: "Pendente" | "Pago" | "Em Atraso"; label: string; color: string; icon: typeof Clock }[] = [
   { value: "Pendente", label: "Pendente", color: "bg-status-warning-soft text-status-warning border-status-warning/30", icon: Clock },
   { value: "Pago", label: "Pago / Concluido", color: "bg-status-ok-soft text-status-ok border-status-ok/30", icon: CheckCircle2 },
   { value: "Em Atraso", label: "Em Atraso", color: "bg-status-critical-soft text-status-critical border-status-critical/30", icon: AlertCircle },
 ];
+
+const normalizeStatus = (s?: Transaction["status"]): "Pendente" | "Pago" | "Em Atraso" => {
+  switch (s) {
+    case "Pago":
+    case "PAID":
+      return "Pago";
+    case "Em Atraso":
+    case "OVERDUE":
+      return "Em Atraso";
+    default:
+      return "Pendente";
+  }
+};
 
 interface TransactionEditModalProps {
   transaction: Transaction | null;
@@ -49,7 +62,7 @@ type FormValues = z.infer<typeof schema>;
 const toDefaults = (t: Transaction | null): FormValues => ({
   description: t?.description || "",
   value: t ? Math.abs(t.value) : 0,
-  status: t?.status ?? "Pendente",
+  status: normalizeStatus(t?.status),
   date: t?.date || "",
   dueDate: t?.dueDate || "",
   paymentMethod: t?.paymentMethod || "",

@@ -112,7 +112,6 @@ export function ProposalTab({ contract, dealDetails, onRefresh, onGoToTab }: Pro
       created_by: "",
     };
     setOptimisticProposal(tempProposal);
-    setIsAdding(false);
     setNotes("");
     setPaymentMethod("À Vista");
 
@@ -128,6 +127,9 @@ export function ProposalTab({ contract, dealDetails, onRefresh, onGoToTab }: Pro
       toast.success("Proposta adicionada com sucesso!");
       // Clear optimistic — cache update from upsertDeal will provide real data
       setOptimisticProposal(null);
+      // Close the form only on success; keep it open (with the saving state
+      // and any error) while the request is in-flight or has failed.
+      setIsAdding(false);
     } catch (error) {
       if (!isCurrent()) return;
       // Rollback: remove optimistic entry

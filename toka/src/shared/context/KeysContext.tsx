@@ -51,7 +51,7 @@ export function KeysProvider({ children }: { children: ReactNode }) {
 
   const addKey = useCallback(
     async (data: CreateKeyDTO) => {
-      let releasePlaceholder: () => void;
+      let releasePlaceholder: () => void = () => {};
       const placeholder = new Promise<void>((r) => { releasePlaceholder = r; });
       keysMutationRef.current = placeholder;
       ++keysVersionRef.current;
@@ -81,7 +81,7 @@ export function KeysProvider({ children }: { children: ReactNode }) {
 
   const deleteKey = useCallback(
     async (id: string) => {
-      let releasePlaceholder: () => void;
+      let releasePlaceholder: () => void = () => {};
       const placeholder = new Promise<void>((r) => { releasePlaceholder = r; });
       keysMutationRef.current = placeholder;
       ++keysVersionRef.current;
@@ -110,7 +110,7 @@ export function KeysProvider({ children }: { children: ReactNode }) {
 
   const checkoutKey = useCallback(
     async (id: string, person: string) => {
-      let releasePlaceholder: () => void;
+      let releasePlaceholder: () => void = () => {};
       const placeholder = new Promise<void>((r) => { releasePlaceholder = r; });
       keysMutationRef.current = placeholder;
       ++keysVersionRef.current;
@@ -140,7 +140,7 @@ export function KeysProvider({ children }: { children: ReactNode }) {
 
   const checkinKey = useCallback(
     async (id: string) => {
-      let releasePlaceholder: () => void;
+      let releasePlaceholder: () => void = () => {};
       const placeholder = new Promise<void>((r) => { releasePlaceholder = r; });
       keysMutationRef.current = placeholder;
       ++keysVersionRef.current;

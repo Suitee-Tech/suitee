@@ -31,6 +31,7 @@ const DEFAULT_SETTINGS: TenantFinancialSettings = {
   default_currency: "BRL",
   payout_proof_required: true,
   admin_fee_pct: 10,
+  updated_at: "",
 };
 
 interface CommissionTabProps {
