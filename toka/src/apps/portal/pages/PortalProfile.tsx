@@ -1,8 +1,9 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import * as z from "zod";
-import { User, Mail, Phone, Shield, MapPin, Bell, Landmark } from "lucide-react";
+import { useLocation } from "react-router";
+import { User, Mail, Phone, Shield, MapPin, Bell, Landmark, KeyRound } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "../../../shared/ui/button";
 import portalApi from "../services/portal-api";
@@ -84,6 +85,52 @@ type ProfileFormValues = z.infer<typeof profileSchema>;
 export function PortalProfile() {
   const { user, refreshUserData } = usePortalAuth();
   const [isEditing, setIsEditing] = useState(false);
+  const location = useLocation();
+  // /portal/perfil?tab=seguranca (menu "Segurança e senha") abre o bloco abaixo.
+  const isSecurityTab = useMemo(() => {
+    try {
+      return new URLSearchParams(location.search).get("tab") === "seguranca";
+    } catch {
+      return false;
+    }
+  }, [location.search]);
+  const [passwordForm, setPasswordForm] = useState({ current: "", next: "", confirm: "" });
+  const [passwordSaving, setPasswordSaving] = useState(false);
+
+  const handleChangePassword = async () => {
+    if (!passwordForm.current || !passwordForm.next) {
+      toast.error("Preencha a senha atual e a nova senha.");
+      return;
+    }
+    if (passwordForm.next.length < 8) {
+      toast.error("A nova senha deve ter pelo menos 8 caracteres.");
+      return;
+    }
+    if (passwordForm.next !== passwordForm.confirm) {
+      toast.error("A confirmação não confere com a nova senha.");
+      return;
+    }
+    setPasswordSaving(true);
+    try {
+      await portalApi.post("/settings/change-password", {
+        current_password: passwordForm.current,
+        new_password: passwordForm.next,
+      });
+      toast.success("Senha alterada com sucesso!");
+      setPasswordForm({ current: "", next: "", confirm: "" });
+    } catch (err) {
+      const msg = (err as { response?: { data?: { message?: string } } })?.response?.data?.message || "";
+      if (/credential not found/i.test(msg)) {
+        toast.error(
+          "Sua conta entrou por código de verificação e ainda não tem senha. Use \"Esqueci minha senha\" no login para definir uma.",
+        );
+      } else {
+        toast.error(msg || "Não foi possível alterar a senha. Confira a senha atual.");
+      }
+    } finally {
+      setPasswordSaving(false);
+    }
+  };
 
   const form = useForm<ProfileFormValues>({
     resolver: zodResolver(profileSchema),
@@ -415,6 +462,58 @@ export function PortalProfile() {
 
           <MarketingConsentCard />
           <LGPDDataExportCard />
+
+          {isSecurityTab && (
+            <div className="bg-card border border-border rounded-3xl p-5 shadow-sm">
+              <div className="flex items-center gap-3 mb-1">
+                <div className="w-10 h-10 rounded-full bg-muted flex items-center justify-center text-muted-foreground">
+                  <KeyRound className="w-5 h-5" />
+                </div>
+                <div>
+                  <p className="text-title font-bold text-foreground">Segurança e senha</p>
+                  <p className="text-label text-muted-foreground">Altere a senha de acesso à sua conta.</p>
+                </div>
+              </div>
+              <div className="mt-4 space-y-3">
+                <div>
+                  <label className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Senha atual</label>
+                  <input
+                    type="password"
+                    value={passwordForm.current}
+                    onChange={(e) => setPasswordForm((p) => ({ ...p, current: e.target.value }))}
+                    autoComplete="current-password"
+                    placeholder="••••••••"
+                    className="mt-1 w-full px-3 py-2.5 bg-[#fafafa] border border-border rounded-xl text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Nova senha</label>
+                  <input
+                    type="password"
+                    value={passwordForm.next}
+                    onChange={(e) => setPasswordForm((p) => ({ ...p, next: e.target.value }))}
+                    autoComplete="new-password"
+                    placeholder="Mínimo 8 caracteres"
+                    className="mt-1 w-full px-3 py-2.5 bg-[#fafafa] border border-border rounded-xl text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Confirmar nova senha</label>
+                  <input
+                    type="password"
+                    value={passwordForm.confirm}
+                    onChange={(e) => setPasswordForm((p) => ({ ...p, confirm: e.target.value }))}
+                    autoComplete="new-password"
+                    placeholder="Repita a nova senha"
+                    className="mt-1 w-full px-3 py-2.5 bg-[#fafafa] border border-border rounded-xl text-sm"
+                  />
+                </div>
+                <Button onClick={handleChangePassword} disabled={passwordSaving} className="w-full h-11 rounded-xl text-sm font-bold">
+                  {passwordSaving ? "Salvando..." : "Alterar senha"}
+                </Button>
+              </div>
+            </div>
+          )}
 
           <Button onClick={() => setIsEditing(true)} className="w-full h-12 rounded-xl text-base font-bold">
             Editar dados

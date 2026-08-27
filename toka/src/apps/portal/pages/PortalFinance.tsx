@@ -1,6 +1,6 @@
 import { useState, useMemo } from "react";
-import { useNavigate } from "react-router";
-import { ArrowLeft, Receipt } from "lucide-react";
+import { useLocation, useNavigate } from "react-router";
+import { ArrowLeft, QrCode, Receipt, Barcode } from "lucide-react";
 import { clsx } from "clsx";
 import type { PortalCharge } from "../services/portal.service";
 import { format, differenceInDays } from "date-fns";
@@ -18,9 +18,22 @@ function formatCurrencyBRL(value: number) {
   return value.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 }
 
+function openPayment(paymentUrl: string) {
+  window.open(paymentUrl, "_blank", "noopener,noreferrer");
+}
+
 export function PortalFinance() {
   const navigate = useNavigate();
-  const [filter, setFilter] = useState<"ALL" | "OPEN" | "PAID">("ALL");
+  const location = useLocation();
+  // /portal/finance?tab=pagos (menu "Extrato de pagamentos") pré-seleciona o filtro.
+  const initialTab = useMemo(() => {
+    try {
+      return new URLSearchParams(location.search).get("tab");
+    } catch {
+      return null;
+    }
+  }, [location.search]);
+  const [filter, setFilter] = useState<"ALL" | "OPEN" | "PAID">(initialTab === "pagos" ? "PAID" : "ALL");
   const { deals, activeDeal, activeDealId, isLoading, error, retry, setActiveDealId } = usePortalDeals();
   const chargesQuery = usePortalDealCharges(activeDeal?.id);
   const charges: PortalCharge[] = useMemo(() => chargesQuery.data ?? [], [chargesQuery.data]);
@@ -112,6 +125,26 @@ export function PortalFinance() {
               Realize o pagamento conforme as instruções enviadas pela sua imobiliária. O recibo fica disponível aqui assim
               que o pagamento for confirmado.
             </p>
+
+            {nextDue.payment_url && (
+              <div className="mt-5 grid grid-cols-2 gap-3">
+                <Button
+                  onClick={() => openPayment(nextDue.payment_url!)}
+                  className="h-11 rounded-xl bg-status-ok hover:bg-status-ok/90 text-white font-semibold text-sm gap-1.5"
+                >
+                  <QrCode className="w-4 h-4" />
+                  Pagar via PIX
+                </Button>
+                <Button
+                  onClick={() => openPayment(nextDue.payment_url!)}
+                  variant="outline"
+                  className="h-11 rounded-xl bg-white/10 hover:bg-white/15 border border-white/20 text-white font-semibold text-sm gap-1.5"
+                >
+                  <Barcode className="w-4 h-4" />
+                  Ver boleto
+                </Button>
+              </div>
+            )}
           </div>
         </section>
       ) : (
@@ -177,9 +210,29 @@ export function PortalFinance() {
             <p className="text-[18px] font-bold text-foreground mb-4">{formatCurrencyBRL(bill.total_amount || bill.amount)}</p>
 
             <div className="flex items-center gap-4 flex-wrap">
-              {(bill.status === "PENDING" || bill.status === "OVERDUE") && (
-                <span className="text-label text-muted-foreground">Pague conforme as instruções da imobiliária.</span>
-              )}
+              {(bill.status === "PENDING" || bill.status === "OVERDUE") &&
+                (bill.payment_url ? (
+                  <>
+                    <Button
+                      onClick={() => openPayment(bill.payment_url!)}
+                      className="h-9 rounded-xl bg-status-ok hover:bg-status-ok/90 text-white font-semibold text-xs gap-1.5"
+                    >
+                      <QrCode className="w-3.5 h-3.5" />
+                      Pagar via PIX
+                    </Button>
+                    <Button
+                      onClick={() => openPayment(bill.payment_url!)}
+                      variant="outline"
+                      size="sm"
+                      className="h-9 rounded-xl gap-1.5 text-xs font-semibold"
+                    >
+                      <Barcode className="w-3.5 h-3.5" />
+                      2ª via
+                    </Button>
+                  </>
+                ) : (
+                  <span className="text-label text-muted-foreground">Pague conforme as instruções da imobiliária.</span>
+                ))}
               {bill.status === "PAID" && (
                 <PDFDownloadButton
                   url={`/client-portal/charges/${bill.id}/receipt`}
