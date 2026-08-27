@@ -30,6 +30,7 @@ import { Switch } from "../ui/switch";
 import { PropertyMediaSection } from "./PropertyMediaSection";
 import { MapPinPicker } from "./MapPinPicker";
 import { propertyService, type PropertyDTO } from "../services/property.service";
+import { stateCodeFromName, stateNameFromCode } from "../utils/uf";
 import { mapPropertyDtoToProperty } from "../lib/properties/mappers";
 import {
   propertiesListQueryKey,
@@ -248,7 +249,15 @@ export function PropertyModal({ isOpen, onClose, property }: PropertyModalProps)
   const captureExclusivity = watch("captureExclusivity");
   const partnershipPortfolio = watch("partnershipPortfolio");
   const exclusivityLocksSharing = captureExclusivity === "exclusive";
-  const postalCodeField = register("address.postalCode", { required: "CEP é obrigatório" });
+  const postalCodeField = register("address.postalCode", {
+    required: "Informe o CEP",
+    validate: (v) => {
+      const digits = String(v || "").replace(/\D/g, "");
+      if (digits.length === 8) return true;
+      if (digits.length === 0) return "CEP inválido — informe um CEP válido (ex.: 01310-100)";
+      return `CEP incompleto (${digits.length}/8 dígitos) — ex.: 01310-100`;
+    },
+  });
   const priceField = register("price", { min: 0 });
   const condominiumFeeField = register("condominiumFee", { min: 0 });
   const propertyTaxField = register("propertyTax", { min: 0 });
@@ -258,6 +267,19 @@ export function PropertyModal({ isOpen, onClose, property }: PropertyModalProps)
   const onSubmit = async (data: PropertyFormData) => {
     const isCurrent = beginScopedRequest();
     try {
+      // O backend exige `state` (nome) E `stateCode` (sigla). O formulário
+      // costuma ter só a sigla digitada — completa o nome (e vice-versa)
+      // antes de enviar, para nunca mandar `state: ""`.
+      const stateName = String(data.address.state || "").trim();
+      const stateCode = String(data.address.stateCode || "").trim().toUpperCase();
+      const resolvedState = stateName || (stateCode ? stateNameFromCode(stateCode) : "");
+      const resolvedCode = stateCode || stateCodeFromName(stateName);
+      data.address = {
+        ...data.address,
+        state: resolvedState || resolvedCode,
+        stateCode: resolvedCode,
+      };
+
       const normalizedImages = (data.images || [])
         .filter((img) => img?.url)
         .map((img, idx) => ({ ...img, order: idx }));
@@ -482,6 +504,9 @@ export function PropertyModal({ isOpen, onClose, property }: PropertyModalProps)
                       className="w-full bg-muted border border-border text-foreground text-sm rounded-xl px-4 py-3 outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-all font-medium"
                       placeholder="Rua / Avenida"
                     />
+                    {errors.address?.street && (
+                      <span className="text-xs text-status-critical mt-1">{errors.address.street.message}</span>
+                    )}
                   </div>
                   <div className="sm:col-span-2">
                     <input
@@ -489,6 +514,9 @@ export function PropertyModal({ isOpen, onClose, property }: PropertyModalProps)
                       className="w-full bg-muted border border-border text-foreground text-sm rounded-xl px-4 py-3 outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-all font-medium"
                       placeholder="Número"
                     />
+                    {errors.address?.number && (
+                      <span className="text-xs text-status-critical mt-1">{errors.address.number.message}</span>
+                    )}
                   </div>
                   <div className="sm:col-span-3">
                     <input
@@ -503,6 +531,9 @@ export function PropertyModal({ isOpen, onClose, property }: PropertyModalProps)
                       className="w-full bg-muted border border-border text-foreground text-sm rounded-xl px-4 py-3 outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-all font-medium"
                       placeholder="Bairro"
                     />
+                    {errors.address?.neighborhood && (
+                      <span className="text-xs text-status-critical mt-1">{errors.address.neighborhood.message}</span>
+                    )}
                   </div>
                   <div className="sm:col-span-3">
                     <input
@@ -510,6 +541,9 @@ export function PropertyModal({ isOpen, onClose, property }: PropertyModalProps)
                       className="w-full bg-muted border border-border text-foreground text-sm rounded-xl px-4 py-3 outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-all font-medium"
                       placeholder="Cidade"
                     />
+                    {errors.address?.city && (
+                      <span className="text-xs text-status-critical mt-1">{errors.address.city.message}</span>
+                    )}
                   </div>
                   <div className="col-span-1">
                     <input
@@ -518,6 +552,9 @@ export function PropertyModal({ isOpen, onClose, property }: PropertyModalProps)
                       placeholder="UF"
                       maxLength={2}
                     />
+                    {errors.address?.stateCode && (
+                      <span className="text-xs text-status-critical mt-1">{errors.address.stateCode.message}</span>
+                    )}
                   </div>
                   <div className="sm:col-span-2">
                     <input
@@ -533,6 +570,9 @@ export function PropertyModal({ isOpen, onClose, property }: PropertyModalProps)
                       className="w-full bg-muted border border-border text-foreground text-sm rounded-xl px-4 py-3 outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-all font-medium"
                       placeholder="CEP"
                     />
+                    {errors.address?.postalCode && (
+                      <span className="text-xs text-status-critical mt-1">{errors.address.postalCode.message}</span>
+                    )}
                   </div>
                 </div>
                 <div className="mt-3">

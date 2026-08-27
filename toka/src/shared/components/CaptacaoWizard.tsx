@@ -45,6 +45,7 @@ import { MoneyInput } from "../ui/money-input";
 import { Form } from "../ui/form";
 import { CepField, PercentField, SelectField, TextareaField, TextField } from "../ui/fields";
 import { formatCep, onlyDigits } from "../utils/masks";
+import { stateNameFromCode } from "../utils/uf";
 
 const ORIGIN = ["novo", "existente"] as const;
 const PROPERTY_TYPES = ["apartment", "house", "land", "commercial"] as const;
@@ -159,8 +160,15 @@ const captacaoSchema = z
     if (!data.value_cents || data.value_cents <= 0) {
       ctx.addIssue({ path: ["value_cents"], code: z.ZodIssueCode.custom, message: "Valor deve ser positivo" });
     }
-    if (!data.address_postal_code || onlyDigits(data.address_postal_code).length !== 8) {
-      ctx.addIssue({ path: ["address_postal_code"], code: z.ZodIssueCode.custom, message: "CEP inválido" });
+    const postalDigits = onlyDigits(data.address_postal_code || "");
+    if (!postalDigits) {
+      ctx.addIssue({ path: ["address_postal_code"], code: z.ZodIssueCode.custom, message: "Informe o CEP do imóvel" });
+    } else if (postalDigits.length !== 8) {
+      ctx.addIssue({
+        path: ["address_postal_code"],
+        code: z.ZodIssueCode.custom,
+        message: `CEP incompleto (${postalDigits.length}/8 dígitos) — ex.: 01310-100`,
+      });
     }
     if (!data.address_street?.trim()) {
       ctx.addIssue({ path: ["address_street"], code: z.ZodIssueCode.custom, message: "Logradouro é obrigatório" });
@@ -428,7 +436,7 @@ export function CaptacaoWizard({ open, onClose, initialOwnerLeadId }: CaptacaoWi
             complement: values.address_complement?.trim() || "",
             neighborhood: values.address_neighborhood!.trim(),
             city: values.address_city!.trim(),
-            state: values.address_state?.trim() || values.address_state_code!.toUpperCase(),
+            state: values.address_state?.trim() || stateNameFromCode(values.address_state_code || ""),
             state_code: values.address_state_code!.toUpperCase(),
             postal_code: formatCep(values.address_postal_code!),
             country: "Brasil",
