@@ -112,7 +112,7 @@ export function PortalMenu() {
         { label: "Dados pessoais", icon: User, onClick: () => navigate("/portal/perfil") },
         { label: "Preferências de busca", icon: Settings, onClick: () => navigate("/portal/buscar") },
         { label: "Notificações", icon: Bell, onClick: () => navigate("/portal/notificacoes") },
-        { label: "Segurança e senha", icon: Lock, disabled: true },
+        { label: "Segurança e senha", icon: Lock, onClick: () => navigate("/portal/perfil?tab=seguranca") },
       ],
     },
     {
@@ -137,7 +137,7 @@ export function PortalMenu() {
       title: "FINANCEIRO",
       items: [
         { label: "Boletos e 2ª via", icon: Wallet, onClick: () => navigate("/portal/finance") },
-        { label: "Extrato de pagamentos", icon: FileSpreadsheet, disabled: true },
+        { label: "Extrato de pagamentos", icon: FileSpreadsheet, onClick: () => navigate("/portal/finance?tab=pagos") },
         { label: "Declaração para IR", icon: FileBarChart, onClick: () => navigate("/portal/informe-rendimentos") },
       ],
     },
