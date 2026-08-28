@@ -126,6 +126,8 @@ export interface PortalCharge {
   status: string;
   paid_at?: string | null;
   reference_month?: string;
+  /** URL de pagamento (PIX/boleto) fornecida pelo PSP quando configurada. */
+  payment_url?: string;
 }
 
 export interface PortalMaintenanceTicket {

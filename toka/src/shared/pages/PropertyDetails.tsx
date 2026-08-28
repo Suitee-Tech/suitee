@@ -273,7 +273,9 @@ export function PropertyDetails() {
     );
   }
 
-  const gallery = property.images?.length ? property.images : property.image ? [{ url: property.image }] : [];
+  const gallery = (property.images?.length ? property.images : property.image ? [{ url: property.image }] : []).filter(
+    (img) => img && typeof img.url === "string" && img.url.trim() !== "",
+  );
   const hasNav = gallery.length > 1;
 
   return (
