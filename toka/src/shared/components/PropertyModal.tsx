@@ -142,6 +142,7 @@ export function PropertyModal({ isOpen, onClose, property }: PropertyModalProps)
     reset,
     watch,
     setValue,
+    getValues,
   } = useForm<PropertyFormData>({
     defaultValues: property
       ? {
@@ -197,13 +198,8 @@ export function PropertyModal({ isOpen, onClose, property }: PropertyModalProps)
         parkingSpaces: 0,
         area: 0,
         image:
-          "https://images.unsplash.com/photo-1564013799919-ab600027ffc6?auto=format&fit=crop&q=80&w=800",
-        images: [
-          {
-            url: "https://images.unsplash.com/photo-1564013799919-ab600027ffc6?auto=format&fit=crop&q=80&w=800",
-            order: 0,
-          },
-        ],
+          "",
+        images: [],
         videos: [],
         description: "",
         condominiumFee: 0,
@@ -786,6 +782,7 @@ export function PropertyModal({ isOpen, onClose, property }: PropertyModalProps)
                   register={register}
                   watch={watch}
                   setValue={setValue}
+                  getValues={getValues}
                   propertyId={property?.id}
                   onAddPendingFile={(pendingId, file) =>
                     pendingFilesRef.current.set(pendingId, file)
