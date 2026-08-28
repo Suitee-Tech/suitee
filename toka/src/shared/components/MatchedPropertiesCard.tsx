@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router";
-import { Sparkles, BedDouble, Maximize2, MapPin, ExternalLink, Loader2, AlertTriangle } from "lucide-react";
+import { Sparkles, BedDouble, Maximize2, MapPin, Loader2, AlertTriangle } from "lucide-react";
 import { clsx } from "clsx";
 import { formatCurrencyBRL0 } from "../utils/format";
 import { leadService, type MatchedProperty } from "../services/lead.service";
@@ -9,9 +9,10 @@ import { MediaImage } from "./MediaImage";
 interface MatchedPropertiesCardProps {
   leadId: string;
   compact?: boolean;
+  refreshKey?: string;
 }
 
-export function MatchedPropertiesCard({ leadId, compact = true }: MatchedPropertiesCardProps) {
+export function MatchedPropertiesCard({ leadId, compact = true, refreshKey }: MatchedPropertiesCardProps) {
   const [data, setData] = useState<MatchedProperty[] | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<{ kind: "no_preferences" | "server" | "other"; detail?: string } | null>(null);
@@ -38,14 +39,14 @@ export function MatchedPropertiesCard({ leadId, compact = true }: MatchedPropert
 
   useEffect(() => {
     void fetchMatches();
-  }, [leadId]);
+  }, [leadId, refreshKey]);
 
   return (
-    <section className="bg-card rounded-2xl border border-border shadow-sm overflow-hidden">
-      <header className="px-5 py-3 border-b border-border flex items-center justify-between gap-3">
+    <section className="w-full min-w-0 bg-card rounded-2xl border border-border shadow-sm overflow-hidden">
+      <header className="px-3 sm:px-5 py-3 border-b border-border flex items-center justify-between gap-3">
         <div className="flex items-center gap-2.5 min-w-0">
           <Sparkles className="w-4 h-4 text-primary" aria-hidden="true" />
-          <h3 className="text-label font-bold text-foreground uppercase tracking-wide truncate">Sugestões para esse cliente</h3>
+          <h3 className="text-label font-bold text-foreground uppercase tracking-wide truncate">Melhores imóveis para esse cliente</h3>
         </div>
         {!loading && data && data.length > 0 && (
           <span className="text-caption text-muted-foreground tabular-nums">
@@ -54,7 +55,7 @@ export function MatchedPropertiesCard({ leadId, compact = true }: MatchedPropert
         )}
       </header>
 
-      <div className="p-5 space-y-3">
+      <div className="min-w-0 p-3 sm:p-5 space-y-3">
         {loading && (
           <div className="flex items-center gap-2 text-sm text-muted-foreground py-2">
             <Loader2 className="w-4 h-4 animate-spin" />
@@ -69,7 +70,7 @@ export function MatchedPropertiesCard({ leadId, compact = true }: MatchedPropert
               <div>
                 <p className="font-bold">Cadastro incompleto</p>
                 <p className="text-caption text-muted-foreground mt-0.5">
-                  Preencha faixa de preço, localização ou dormitórios no <strong>Perfil</strong> do cliente para gerar sugestões.
+                  Preencha faixa de preço, localização ou dormitórios em <strong>Editar</strong> para gerar sugestões.
                 </p>
               </div>
             </div>
@@ -95,12 +96,12 @@ export function MatchedPropertiesCard({ leadId, compact = true }: MatchedPropert
 
         {!loading && !error && data && data.length === 0 && (
           <div className="rounded-xl border border-dashed border-border bg-muted/40 p-4 text-sm text-center text-muted-foreground">
-            Nenhum imóvel no portfólio bate com as preferências desse cliente hoje.
+            Nenhum imóvel disponível bate com as preferências desse cliente hoje.
           </div>
         )}
 
         {!loading && !error && data && data.length > 0 && (
-          <ul className="space-y-2">
+          <ul className="min-w-0 space-y-2">
             {data.map((m) => (
               <MatchCardItem key={m.property.id} match={m} />
             ))}
@@ -121,63 +122,81 @@ function MatchCardItem({ match }: { match: MatchedProperty }) {
         ? "bg-status-warning text-white"
         : "bg-status-critical/60 text-white";
 
-  const breakdown = `Preço ${match.reasons.price.toFixed(0)}/${match.reasons.used_weights.price.toFixed(0)} • Loc ${match.reasons.location.toFixed(0)}/${match.reasons.used_weights.location.toFixed(0)} • Área ${match.reasons.area.toFixed(0)}/${match.reasons.used_weights.area.toFixed(0)} • Quartos ${match.reasons.bedrooms.toFixed(0)}/${match.reasons.used_weights.bedrooms.toFixed(0)}`;
+  const breakdown = `Negócio ${(match.reasons.business ?? 0).toFixed(0)}/${(match.reasons.used_weights.business ?? 0).toFixed(0)} • Preço ${match.reasons.price.toFixed(0)}/${match.reasons.used_weights.price.toFixed(0)} • Loc ${match.reasons.location.toFixed(0)}/${match.reasons.used_weights.location.toFixed(0)} • Área ${match.reasons.area.toFixed(0)}/${match.reasons.used_weights.area.toFixed(0)} • Quartos ${match.reasons.bedrooms.toFixed(0)}/${match.reasons.used_weights.bedrooms.toFixed(0)}`;
+  const quality = match.score >= 80 ? "Excelente combinação" : match.score >= 60 ? "Boa combinação" : "Combinação possível";
+  const reason = strongestMatchReason(match);
 
   return (
     <li>
       <Link
         to={`/imoveis/${p.id}`}
-        className="flex gap-3 p-3 rounded-xl border border-border hover:border-primary/40 hover:bg-muted/40 transition-colors group"
+        className="flex min-w-0 gap-3 sm:gap-4 p-3 sm:p-4 rounded-2xl border border-border hover:border-primary/40 hover:bg-muted/40 transition-colors group overflow-hidden"
         title={breakdown}
       >
         {p.thumbnail_url ? (
           <MediaImage
             src={p.thumbnail_url}
             alt={p.title}
-            className="w-16 h-16 rounded-lg object-cover border border-border shrink-0"
+            className="w-24 max-w-[30%] aspect-[4/3] rounded-xl object-cover border border-border shrink-0"
             loading="lazy"
           />
         ) : (
-          <div className="w-16 h-16 rounded-lg bg-muted border border-border shrink-0 flex items-center justify-center text-muted-foreground">
+          <div className="w-24 max-w-[30%] aspect-[4/3] rounded-xl bg-muted border border-border shrink-0 flex items-center justify-center text-muted-foreground">
             <Sparkles className="w-5 h-5" />
           </div>
         )}
 
         <div className="flex-1 min-w-0">
-          <div className="flex items-start justify-between gap-2">
-            <h4 className="text-sm font-bold text-foreground line-clamp-1 group-hover:text-primary transition-colors">{p.title}</h4>
+          <div className="flex min-w-0 items-start gap-2">
+            <h4 className="min-w-0 flex-1 text-sm sm:text-base font-bold text-foreground line-clamp-2 group-hover:text-primary transition-colors">{p.title}</h4>
             <span
-              className={clsx("shrink-0 text-micro font-bold px-1.5 py-0.5 rounded tabular-nums", scoreColor)}
+              className={clsx("shrink-0 text-micro sm:text-caption font-bold px-1.5 sm:px-2 py-1 rounded-lg tabular-nums whitespace-nowrap", scoreColor)}
               aria-label={`Compatibilidade ${match.score.toFixed(0)}%`}
             >
               {match.score.toFixed(0)}%
             </span>
           </div>
-          <p className="text-caption text-muted-foreground flex items-center gap-1 mt-0.5 line-clamp-1">
+          <p className="min-w-0 text-caption sm:text-sm text-muted-foreground flex items-center gap-1 mt-1 truncate">
             <MapPin className="w-3 h-3" aria-hidden="true" />
-            {[p.neighborhood, p.city].filter(Boolean).join(", ") || "Endereço não informado"}
+            <span className="truncate">{[p.neighborhood, p.city].filter(Boolean).join(", ") || "Endereço não informado"}</span>
           </p>
-          <div className="flex items-center justify-between mt-1.5 gap-2">
-            <span className="text-sm font-bold text-foreground tabular-nums">
-              {price > 0 ? formatCurrencyBRL0(price) : "Preço sob consulta"}
-            </span>
-            <span className="text-micro text-muted-foreground flex items-center gap-2 shrink-0">
-              {typeof p.bedrooms === "number" && p.bedrooms > 0 && (
-                <span className="inline-flex items-center gap-0.5">
-                  <BedDouble className="w-3 h-3" /> {p.bedrooms}
-                </span>
-              )}
-              {typeof p.area_total === "number" && p.area_total > 0 && (
-                <span className="inline-flex items-center gap-0.5">
-                  <Maximize2 className="w-3 h-3" /> {p.area_total}m²
-                </span>
-              )}
-            </span>
+          <p className="min-w-0 text-micro text-status-ok font-semibold mt-1 truncate" title={`${quality}: ${reason}`}>
+            {quality} · {reason}
+          </p>
+          <div className="flex min-w-0 flex-wrap items-end justify-between mt-2 gap-x-3 gap-y-1">
+            <div className="min-w-0">
+              <span className="text-sm sm:text-base font-bold text-foreground tabular-nums block whitespace-nowrap">
+                {price > 0 ? formatCurrencyBRL0(price) : "Preço sob consulta"}
+              </span>
+              <span className="text-micro text-muted-foreground flex items-center gap-2 mt-1">
+                {typeof p.bedrooms === "number" && p.bedrooms > 0 && (
+                  <span className="inline-flex items-center gap-0.5">
+                    <BedDouble className="w-3 h-3" /> {p.bedrooms}
+                  </span>
+                )}
+                {typeof p.area_total === "number" && p.area_total > 0 && (
+                  <span className="inline-flex items-center gap-0.5">
+                    <Maximize2 className="w-3 h-3" /> {p.area_total}m²
+                  </span>
+                )}
+              </span>
+            </div>
           </div>
         </div>
-
-        <ExternalLink className="w-4 h-4 text-muted-foreground opacity-0 group-hover:opacity-60 shrink-0 self-center transition-opacity" />
       </Link>
     </li>
   );
+}
+
+function strongestMatchReason(match: MatchedProperty) {
+  const reasons = [
+    { value: match.reasons.business ?? 0, weight: match.reasons.used_weights.business ?? 0, label: "tipo de negócio" },
+    { value: match.reasons.price, weight: match.reasons.used_weights.price, label: "orçamento" },
+    { value: match.reasons.location, weight: match.reasons.used_weights.location, label: "região" },
+    { value: match.reasons.bedrooms, weight: match.reasons.used_weights.bedrooms, label: "quartos" },
+    { value: match.reasons.area, weight: match.reasons.used_weights.area, label: "área" },
+  ]
+    .filter((item) => item.weight > 0)
+    .sort((a, b) => b.value / b.weight - a.value / a.weight);
+  return reasons[0] ? `Combina com seu ${reasons[0].label}` : "Escolhido pelo seu interesse";
 }

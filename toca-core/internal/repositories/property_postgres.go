@@ -191,8 +191,11 @@ func (r *propertyPostgresRepository) GetAll(ctx context.Context, filter property
 		argPos++
 	}
 	if filter.AvailableFor != "" {
-		where = append(where, "metadata->'available_for' @> $"+fmt.Sprint(argPos)+"::jsonb")
-		args = append(args, fmt.Sprintf(`["%s"]`, string(filter.AvailableFor)))
+		// New properties can advertise more than one modality in
+		// available_for. Legacy records only have listing_type, so keep it as
+		// the fallback instead of dropping those records from a match.
+		where = append(where, "(COALESCE(metadata->'available_for', '[]'::jsonb) ? $"+fmt.Sprint(argPos)+" OR metadata->>'listing_type' = $"+fmt.Sprint(argPos)+")")
+		args = append(args, string(filter.AvailableFor))
 		argPos++
 	}
 	if filter.OwnerID != "" {
@@ -210,13 +213,23 @@ func (r *propertyPostgresRepository) GetAll(ctx context.Context, filter property
 		args = append(args, fmt.Sprintf(`[{"lead_id":"%s"}]`, filter.InterestedLeadID))
 		argPos++
 	}
+	priceExpr := "COALESCE((metadata#>>'{pricing,sale_price,current_amount}')::numeric, (metadata#>>'{pricing,rent_price,current_amount}')::numeric, 0)"
+	priceListingType := filter.ListingType
+	if priceListingType == "" {
+		priceListingType = filter.AvailableFor
+	}
+	if priceListingType == property.ListingTypeRent {
+		priceExpr = "COALESCE((metadata#>>'{pricing,rent_price,current_amount}')::numeric, 0)"
+	} else if priceListingType == property.ListingTypeSale {
+		priceExpr = "COALESCE((metadata#>>'{pricing,sale_price,current_amount}')::numeric, 0)"
+	}
 	if filter.MinPrice != nil {
-		where = append(where, "COALESCE((metadata#>>'{pricing,sale_price,current_amount}')::numeric, (metadata#>>'{pricing,rent_price,current_amount}')::numeric, 0) >= $"+fmt.Sprint(argPos))
+		where = append(where, priceExpr+" >= $"+fmt.Sprint(argPos))
 		args = append(args, *filter.MinPrice)
 		argPos++
 	}
 	if filter.MaxPrice != nil {
-		where = append(where, "COALESCE((metadata#>>'{pricing,sale_price,current_amount}')::numeric, (metadata#>>'{pricing,rent_price,current_amount}')::numeric, 0) <= $"+fmt.Sprint(argPos))
+		where = append(where, priceExpr+" <= $"+fmt.Sprint(argPos))
 		args = append(args, *filter.MaxPrice)
 		argPos++
 	}
