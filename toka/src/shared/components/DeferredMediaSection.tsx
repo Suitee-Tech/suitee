@@ -126,12 +126,15 @@ export function DeferredMediaSection<TFieldValues extends FieldValues>({
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           {fields.map((f, idx) => {
             const item = images[idx] || {};
-            const src = renderUrl(item.url);
+            // Alinha ao campo do fieldArray (f.url) e ignora entradas sem URL
+            // (cards vazios/quebrados em re-renderes com arrays fora de sinc).
+            const src = renderUrl((f as any)?.url || item.url);
             const isPending = Boolean(item.pending_file);
+            if (!src) return null;
             return (
               <div key={f.id} className="border border-border bg-card rounded-xl overflow-hidden">
                 <div className="aspect-[16/10] bg-muted relative">
-                  {src ? <img src={src} alt="" className="w-full h-full object-cover" /> : null}
+                  <img src={src} alt="" className="w-full h-full object-cover" />
                   {isPending && (
                     <span className="absolute top-2 left-2 text-[10px] font-bold uppercase tracking-wider bg-primary-600 text-white px-2 py-0.5 rounded-full">
                       Pendente
