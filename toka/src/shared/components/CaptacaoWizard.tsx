@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import { useFieldArray, useForm, type SubmitHandler } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -227,6 +227,7 @@ export function CaptacaoWizard({ open, onClose, initialOwnerLeadId }: CaptacaoWi
     useFieldArray({ control: form.control, name: "capturing_brokers" });
 
   const origin = form.watch("origin");
+  const existingPropertyId = form.watch("existing_property_id");
   const listingType = form.watch("listing_type");
   const valueCents = form.watch("value_cents") ?? 0;
   const capturingBrokers = form.watch("capturing_brokers");
@@ -236,7 +237,20 @@ export function CaptacaoWizard({ open, onClose, initialOwnerLeadId }: CaptacaoWi
     0,
   );
 
-  const agentOptions = useMemo(() => agents.map((a) => ({ value: a.id, label: a.name })), [agents]);
+  const agentOptions = useMemo(() => {
+    const opts = agents.map((a) => ({ value: a.id, label: a.name }));
+    // Garante opção no seletor para captadores referenciados por imóveis,
+    // mesmo se o cache de agentes não os incluir (senão o campo fica em branco).
+    const known = new Set(agents.map((a) => a.id));
+    for (const p of properties) {
+      for (const b of p.capturingBrokers ?? []) {
+        if (!b.id || known.has(b.id)) continue;
+        known.add(b.id);
+        opts.push({ value: b.id, label: `Corretor (${b.id.slice(0, 8)})` });
+      }
+    }
+    return opts;
+  }, [agents, properties]);
 
   const ownerLeads = useMemo(
     () => leads.filter((l) => l.leadType === "captacao" || l.role === "owner"),
@@ -264,6 +278,36 @@ export function CaptacaoWizard({ open, onClose, initialOwnerLeadId }: CaptacaoWi
       })),
     [properties],
   );
+
+  // Auto-carrega o captador do imóvel selecionado (fluxo "imóvel existente")
+  // na etapa de equipe/comissão: broka_id, tipo captação, % e CRECI.
+  // Aplica uma única vez por seleção — refetch do contexto não sobrescreve
+  // edições do operador.
+  const prefilledPropertyRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (origin !== "existente" || !existingPropertyId) {
+      prefilledPropertyRef.current = null;
+      return;
+    }
+    if (prefilledPropertyRef.current === existingPropertyId) return;
+    prefilledPropertyRef.current = existingPropertyId;
+    const prop = properties.find((p) => p.id === existingPropertyId);
+    const refs = prop?.capturingBrokers ?? [];
+    if (refs.length === 0) {
+      // Imóvel sem captador registrado — mantém a linha padrão para escolha manual.
+      return;
+    }
+    form.setValue(
+      "capturing_brokers",
+      refs.map((b) => ({
+        broker_id: b.id,
+        brokerage_type: "captacao",
+        commission_pct: b.commissionPct ?? 100,
+        creci: b.creci ?? "",
+      })),
+      { shouldValidate: true },
+    );
+  }, [origin, existingPropertyId, properties, form]);
 
   useEffect(() => {
     if (open) {
