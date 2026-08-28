@@ -851,9 +851,10 @@ export function LeadDetails() {
                   )}
                 </Card>
 
-                {apiLead?.id && (apiLead.role === "buyer" || apiLead.role === "tenant") && apiLead.property_interest && (
-                  <MatchedPropertiesCard leadId={apiLead.id} compact />
-                )}
+                {apiLead?.id &&
+                  (apiLead.role === "buyer" || apiLead.role === "tenant" || lead.leadType === "compra_venda" || lead.leadType === "locacao") && (
+                    <MatchedPropertiesCard leadId={apiLead.id} refreshKey={apiLead.updated_at} compact />
+                  )}
               </div>
 
               <div className="lg:col-span-2 space-y-6">

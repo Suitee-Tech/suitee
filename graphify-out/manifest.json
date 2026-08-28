@@ -195,9 +195,9 @@
     "semantic_hash": "d30437dba642d0d7e19cc9483fbe3647"
   },
   "pkg/clients/core_client.go": {
-    "mtime": 1779709251.3094997,
-    "ast_hash": "0f4bfd9f6e99ca92301a31546ff6c4ca",
-    "semantic_hash": "0f4bfd9f6e99ca92301a31546ff6c4ca"
+    "mtime": 1787948153.1744204,
+    "ast_hash": "75d25069a2e22213cdc3da821b567465",
+    "semantic_hash": ""
   },
   "pkg/clients/crm_client.go": {
     "mtime": 1778710594.9567952,
@@ -1880,8 +1880,8 @@
     "semantic_hash": "c9784d008db65810c49a98f2a4309308"
   },
   "toca-core/internal/handlers/property_handler.go": {
-    "mtime": 1785352628.1155732,
-    "ast_hash": "0c6452b8eb79a6749cd83663844e846e",
+    "mtime": 1787948259.2397594,
+    "ast_hash": "799c98b43e833691d15f36e3c847877a",
     "semantic_hash": ""
   },
   "toca-core/internal/handlers/property_media_test.go": {
@@ -1960,9 +1960,9 @@
     "semantic_hash": "af0111c72f78b22efe717ed21891c358"
   },
   "toca-core/internal/repositories/property_postgres.go": {
-    "mtime": 1780053110.868467,
-    "ast_hash": "c8f7bae4fde14c4368532fb492679c58",
-    "semantic_hash": "c8f7bae4fde14c4368532fb492679c58"
+    "mtime": 1787949678.3102336,
+    "ast_hash": "2dc55adff7140dcd949ecc4528b9f243",
+    "semantic_hash": ""
   },
   "toca-core/internal/repositories/settings_postgres.go": {
     "mtime": 1780053110.8678386,
@@ -2305,14 +2305,14 @@
     "semantic_hash": "fa63fab7e495bfb43ecd502a43125b57"
   },
   "toca-crm/internal/service/property_matching.go": {
-    "mtime": 1779709251.335674,
-    "ast_hash": "229bdf3928a20ee833744a7de9ad8550",
-    "semantic_hash": "229bdf3928a20ee833744a7de9ad8550"
+    "mtime": 1787948680.9463112,
+    "ast_hash": "2de2f4be6ae1a6d44b59ff4abd2e92ac",
+    "semantic_hash": ""
   },
   "toca-crm/internal/service/property_matching_test.go": {
-    "mtime": 1779709251.335763,
-    "ast_hash": "a0ab5ad9230dcb8578815f15714783bc",
-    "semantic_hash": "a0ab5ad9230dcb8578815f15714783bc"
+    "mtime": 1787948345.1295652,
+    "ast_hash": "11d8c03eb048a278789f90298a964f27",
+    "semantic_hash": ""
   },
   "toca-crm/migrations/0001_initial_indexes.up.json": {
     "mtime": 1776557561.9489167,
@@ -2355,7 +2355,7 @@
     "semantic_hash": "c39c9c8675f75c10f731ec7c5ac7e67c"
   },
   "toca-deal/internal/api/v1/handlers/deal_handler.go": {
-    "mtime": 1787883866.4908133,
+    "mtime": 1787941838.98613,
     "ast_hash": "0ba1e1339e51e54fb958cb968f2d8efd",
     "semantic_hash": ""
   },
@@ -2510,9 +2510,9 @@
     "semantic_hash": "0824c09370f1fe499ab2c9f7604c5f53"
   },
   "toca-deal/internal/domain/portal/property_summary.go": {
-    "mtime": 1778319618.2046146,
-    "ast_hash": "fb862ec7192aae509caa8fc4b52fbc26",
-    "semantic_hash": "fb862ec7192aae509caa8fc4b52fbc26"
+    "mtime": 1787948153.1743026,
+    "ast_hash": "5564496c501066a9ecc9a979e2609907",
+    "semantic_hash": ""
   },
   "toca-deal/internal/domain/portal/ticket.go": {
     "mtime": 1779709251.3380516,
@@ -2525,9 +2525,9 @@
     "semantic_hash": "febd2ce007926c94228ba239638a6531"
   },
   "toca-deal/internal/repositories/cross_postgres.go": {
-    "mtime": 1780009860.1477592,
-    "ast_hash": "d50421a16146b49f8f0df211b5b502d0",
-    "semantic_hash": "d50421a16146b49f8f0df211b5b502d0"
+    "mtime": 1787949678.400295,
+    "ast_hash": "6bc7e39a7e4729e9858d4bc969fa79ba",
+    "semantic_hash": ""
   },
   "toca-deal/internal/repositories/deal_postgres.go": {
     "mtime": 1780009860.14796,
@@ -2605,7 +2605,7 @@
     "semantic_hash": "91465ac46a5f398746125e0f0ede9983"
   },
   "toca-deal/internal/services/deal_service.go": {
-    "mtime": 1787883866.6019409,
+    "mtime": 1787941839.1690087,
     "ast_hash": "281f7b042b6ee35e6f95533741f026d9",
     "semantic_hash": ""
   },
@@ -2615,7 +2615,7 @@
     "semantic_hash": ""
   },
   "toca-deal/internal/services/deal_status_required_test.go": {
-    "mtime": 1787883866.706799,
+    "mtime": 1787941839.3842456,
     "ast_hash": "73faa426050771f1371cf11d2cf71526",
     "semantic_hash": ""
   },
@@ -6440,8 +6440,8 @@
     "semantic_hash": "b6c88aa57093741a7361484da485ceae"
   },
   "toka/src/apps/admin/LeadDetailsImpl.tsx": {
-    "mtime": 1785266287.591159,
-    "ast_hash": "72ecec0e16e2324a0d6fcd5c7916c348",
+    "mtime": 1787943169.0971324,
+    "ast_hash": "581f105f8e4ac440aa15450fac8f9d53",
     "semantic_hash": ""
   },
   "toka/src/apps/admin/Leads.tsx": {
@@ -6745,9 +6745,9 @@
     "semantic_hash": ""
   },
   "toka/src/apps/portal/pages/PortalDashboard.tsx": {
-    "mtime": 1780367015.5078387,
-    "ast_hash": "187cfcd081241b4ef7470fc1ced09720",
-    "semantic_hash": "187cfcd081241b4ef7470fc1ced09720"
+    "mtime": 1787948744.7588992,
+    "ast_hash": "75842c520a78bf581815aef7195e7af4",
+    "semantic_hash": ""
   },
   "toka/src/apps/portal/pages/PortalDealDetail.tsx": {
     "mtime": 1787784149.6021042,
@@ -6835,8 +6835,8 @@
     "semantic_hash": "87b28eac3ce2ce3081fde7b67843d362"
   },
   "toka/src/apps/portal/services/portal.service.ts": {
-    "mtime": 1787786713.0532315,
-    "ast_hash": "11f1d35c3202ec0253186d29c2afcd75",
+    "mtime": 1787948071.730645,
+    "ast_hash": "c03f737c2487f65f4d7e689a5d0dbfb4",
     "semantic_hash": ""
   },
   "toka/src/apps/portal/shell/PortalBottomNav.tsx": {
@@ -6870,8 +6870,8 @@
     "semantic_hash": ""
   },
   "toka/src/features/esteira/components/esteira/CommissionSplitCard.tsx": {
-    "mtime": 1787748850.3535528,
-    "ast_hash": "9d72a56538c837f0070a3cce61712063",
+    "mtime": 1787938449.0939372,
+    "ast_hash": "b351f9964366faced85c71b81974263a",
     "semantic_hash": ""
   },
   "toka/src/features/esteira/components/esteira/ContractTab.tsx": {
@@ -7185,8 +7185,8 @@
     "semantic_hash": "dbdc1340e6ca8c1150b49535f73f7b79"
   },
   "toka/src/shared/components/MatchedPropertiesCard.tsx": {
-    "mtime": 1785026789.9503875,
-    "ast_hash": "1e36265886181846a748e4421d19012e",
+    "mtime": 1787948744.694656,
+    "ast_hash": "633bf792d500134a95be351d03cfdfbe",
     "semantic_hash": ""
   },
   "toka/src/shared/components/MultiSelectTagPicker.tsx": {
@@ -7640,8 +7640,8 @@
     "semantic_hash": ""
   },
   "toka/src/shared/context/DealsContext.tsx": {
-    "mtime": 1787758980.3355281,
-    "ast_hash": "ea5573ac42391d128a2577648571dffa",
+    "mtime": 1787938421.5851476,
+    "ast_hash": "4bb11c0816e88a10b1bb2b1cfcc9dc77",
     "semantic_hash": ""
   },
   "toka/src/shared/context/DocumentsContext.tsx": {
@@ -8330,9 +8330,9 @@
     "semantic_hash": "3c470b1e77aa3e052792c30b5baed70b"
   },
   "toka/src/shared/services/lead.service.ts": {
-    "mtime": 1780206143.6342897,
-    "ast_hash": "90a3d1c64e08bad221d0ef6903b91b66",
-    "semantic_hash": "90a3d1c64e08bad221d0ef6903b91b66"
+    "mtime": 1787948071.6608331,
+    "ast_hash": "e0e3c33cf52df52f7d0a562499e14892",
+    "semantic_hash": ""
   },
   "toka/src/shared/services/maintenance.service.ts": {
     "mtime": 1780278111.8548615,
@@ -10070,7 +10070,7 @@
     "semantic_hash": ""
   },
   "toca-deal/internal/services/deal_lifecycle.go": {
-    "mtime": 1787883866.5536215,
+    "mtime": 1787941839.094094,
     "ast_hash": "4629123425664971509e10eaa60fd833",
     "semantic_hash": ""
   },
@@ -10825,13 +10825,13 @@
     "semantic_hash": ""
   },
   "toka/src/features/esteira/components/esteira/commissionSplitEditor.test.ts": {
-    "mtime": 1787748344.1181736,
-    "ast_hash": "526c1e982c1bd8c4480dad6a406c3db6",
+    "mtime": 1787938481.9796875,
+    "ast_hash": "83cdbeb24de7241ca219afece86b8589",
     "semantic_hash": ""
   },
   "toka/src/features/esteira/components/esteira/commissionSplitEditor.ts": {
-    "mtime": 1787694698.8078232,
-    "ast_hash": "eb1fb979c89ebd3eb0c8b79ac859909d",
+    "mtime": 1787938449.0072932,
+    "ast_hash": "7799c0171d57d44c6a7867d03bd1c249",
     "semantic_hash": ""
   },
   "toka/src/shared/components/lancamentos/LancamentosKpis.test.ts": {
@@ -11452,6 +11452,36 @@
   "toka/src/shared/utils/uf.ts": {
     "mtime": 1787832754.0572557,
     "ast_hash": "ed844f2973ae297eaab75491d979074e",
+    "semantic_hash": ""
+  },
+  "pkg/propertymatch/matcher.go": {
+    "mtime": 1787948268.4138844,
+    "ast_hash": "7f58389cc28839dd4279a45f6133b707",
+    "semantic_hash": ""
+  },
+  "pkg/propertymatch/matcher_test.go": {
+    "mtime": 1787948178.8513799,
+    "ast_hash": "13b2c6fe8b6e4617fad19894907e1754",
+    "semantic_hash": ""
+  },
+  "toca-deal/internal/repositories/cross_postgres_test.go": {
+    "mtime": 1787948345.1997912,
+    "ast_hash": "10b4c7e135b9edb642f6cbc67c66d8ec",
+    "semantic_hash": ""
+  },
+  "toka/src/features/esteira/components/esteira/CommissionSplitCard.test.tsx": {
+    "mtime": 1787938613.0412726,
+    "ast_hash": "3284491d3b7320b5b2b848c9d15059ec",
+    "semantic_hash": ""
+  },
+  "toka/src/shared/context/DealsContext.commission.test.tsx": {
+    "mtime": 1787938520.6507173,
+    "ast_hash": "9624e4109f93b2087d8543675afa7124",
+    "semantic_hash": ""
+  },
+  "graphify-out/memory/query_20260828_024419_o_formul\u00e1rio_de_cadastrar_um_novo_im\u00f3vel_acaba_lim.md": {
+    "mtime": 1787885059.910259,
+    "ast_hash": "ee086255ed45f4be352879a94a31d26b",
     "semantic_hash": ""
   }
 }
