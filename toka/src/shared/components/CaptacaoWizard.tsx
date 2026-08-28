@@ -223,7 +223,7 @@ export function CaptacaoWizard({ open, onClose, initialOwnerLeadId }: CaptacaoWi
     },
   });
 
-  const { fields: brokerFields, append: appendBroker, remove: removeBroker, replace: replaceBrokers } =
+  const { fields: brokerFields, append: appendBroker, remove: removeBroker } =
     useFieldArray({ control: form.control, name: "capturing_brokers" });
 
   const origin = form.watch("origin");
@@ -317,27 +317,10 @@ export function CaptacaoWizard({ open, onClose, initialOwnerLeadId }: CaptacaoWi
     onClose();
   };
 
-  useEffect(() => {
-    if (!ownerLeadId) return;
-    const lead = ownerOptions.find((l) => l.id === ownerLeadId) ?? leads.find((l) => l.id === ownerLeadId);
-    const servingBrokerId = lead?.agentId;
-    if (!servingBrokerId) return;
-    const current = form.getValues("capturing_brokers") ?? [];
-    const hasAtendimento = current.some((b) => b.brokerage_type === "atendimento" || b.broker_id === servingBrokerId);
-    if (hasAtendimento) return;
-    const captacaoIdx = current.findIndex((b) => b.brokerage_type === "captacao");
-    const next = [...current];
-    if (captacaoIdx >= 0) {
-      next[captacaoIdx] = { ...next[captacaoIdx], commission_pct: 50 };
-    }
-    next.push({
-      broker_id: servingBrokerId,
-      brokerage_type: "atendimento",
-      commission_pct: 50,
-      creci: "",
-    });
-    replaceBrokers(next);
-  }, [ownerLeadId, ownerOptions, leads, form]);
+  // NOTA: não há mais a divisão automática 50/50 captador/atendente. Na
+  // captação para o proprietário o atendente é o próprio captador — a
+  // comissão padrão fica 100% no captador; qualquer rateio é feito
+  // manualmente pelo operador (item a item, via "Adicionar participante").
 
   const goNext = async () => {
     const fieldsByStep: Record<Step, (keyof CaptacaoFormValues)[]> = {
@@ -713,7 +696,7 @@ export function CaptacaoWizard({ open, onClose, initialOwnerLeadId }: CaptacaoWi
               <SectionTitle
                 icon={Users}
                 title="Equipe e comissões"
-                subtitle="Distribua a comissão entre quem participou da captação, atendimento e visita. O total ideal é 100%."
+                subtitle="A comissão padrão fica 100% no captador. Na captação para o proprietário, o atendente é o próprio captador — use “Adicionar participante” apenas se houver rateio com outras pessoas."
               />
               {brokerFields.map((field, idx) => {
                 const tipoAtual = (capturingBrokers?.[idx]?.brokerage_type ?? "captacao") as BrokerageType;
