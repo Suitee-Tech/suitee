@@ -12,6 +12,7 @@ import {
   type CreateDealDTO,
   type CreatePartyDTO,
   type DealDTO,
+  type BrokerParticipation,
   type PartyRole,
   type UpdateChecklistItemStatusDTO,
   type UpdateDealStatusDTO,
@@ -43,6 +44,11 @@ type DealsContextValue = {
   setPartyPrimary: (dealId: string, partyId: string) => Promise<DealDTO | null>;
   updatePartyRole: (dealId: string, partyId: string, role: PartyRole) => Promise<DealDTO | null>;
   updateParty: (dealId: string, partyId: string, dto: UpdatePartyDTO) => Promise<DealDTO | null>;
+  updateBrokerParticipations: (
+    dealId: string,
+    participations: BrokerParticipation[],
+    commissionPct?: number,
+  ) => Promise<DealDTO>;
   initChecklist: (
     dealId: string,
     dto: { items: Array<{ name: string; category: ChecklistItemDTO["category"]; required: boolean; description?: string }> },
@@ -297,6 +303,24 @@ export function DealsProvider({
     [upsertDeal],
   );
 
+  const updateBrokerParticipations = useCallback(
+    async (
+      dealId: string,
+      participations: BrokerParticipation[],
+      commissionPct?: number,
+    ) => {
+      const res = await dealService.updateBrokerParticipations(
+        dealId,
+        participations,
+        commissionPct,
+      );
+      const deal = unwrapApiData<DealDTO>(res);
+      upsertDeal(deal);
+      return deal;
+    },
+    [upsertDeal],
+  );
+
   const initChecklist = useCallback(
     async (
       dealId: string,
@@ -371,6 +395,7 @@ export function DealsProvider({
       setPartyPrimary,
       updatePartyRole,
       updateParty,
+      updateBrokerParticipations,
       initChecklist,
       addChecklistItem,
       removeChecklistItem,
@@ -397,6 +422,7 @@ export function DealsProvider({
       updateDealStatus,
       updateDueDiligence,
       updateParty,
+      updateBrokerParticipations,
       updatePartyDueDiligence,
       updatePartyRole,
       updateSignerStatus,

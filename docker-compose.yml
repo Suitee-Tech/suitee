@@ -207,7 +207,7 @@ services:
       - STORAGE_PROVIDER=supabase
       - INTERNAL_API_KEY=${INTERNAL_API_KEY:?INTERNAL_API_KEY_required}
       - RABBITMQ_URI=${RABBITMQ_URI:?RABBITMQ_URI_required}
-      - FRONTEND_URL=${FRONTEND_URL:-http://localhost:5173}
+      - FRONTEND_URL=${FRONTEND_URL:-http://localhost:${FRONTEND_PORT:-3000}}
       - REDIS_URI=${REDIS_URI}
       # Refresh-token cookie attributes. In prod with frontend on a different
       # subdomain than the API, set REFRESH_COOKIE_SAMESITE=none and
@@ -501,7 +501,7 @@ services:
       - STORAGE_DIR=/uploads
       - RESEND_API_KEY=${EMAIL_API_KEY}
       - EMAIL_FROM=${EMAIL_FROM:-update@suitee.com.br}
-      - FRONTEND_URL=${FRONTEND_URL:-http://localhost:5173}
+      - FRONTEND_URL=${FRONTEND_URL:-http://localhost:${FRONTEND_PORT:-3000}}
       - GATEWAY_URL=${PUBLIC_GATEWAY_URL:-http://localhost:8080}
     depends_on:
       rabbitmq:
@@ -631,7 +631,7 @@ services:
       - OTEL_EXPORTER_OTLP_ENDPOINT=http://jaeger:4317
       - PORT=8080
       - ALLOWED_ORIGINS=${ALLOWED_ORIGINS}
-      - FRONTEND_URL=${FRONTEND_URL:-http://localhost:5173}
+      - FRONTEND_URL=${FRONTEND_URL:-http://localhost:${FRONTEND_PORT:-3000}}
       - INTERNAL_API_KEY=${INTERNAL_API_KEY:?INTERNAL_API_KEY_required}
       - AUTH_SERVICE_URL=http://toca-auth:8081
       - CORE_SERVICE_URL=http://toca-core:8082

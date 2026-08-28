@@ -14,34 +14,57 @@ export interface MoneyInputProps
   withSymbol?: boolean;
 }
 
+const fmtValue = (value: number | undefined, withSymbol: boolean, fractionDigits: 0 | 2): string => {
+  return value == null || !Number.isFinite(value) ? "" : formatMoneyBR(value, { withSymbol, fractionDigits });
+};
+
 /**
  * Input de valor monetário com máscara de centavos (preenchimento da direita p/ esquerda).
  *
- * Controlado e stateless: renderiza puramente a partir de `value`, sem estado interno
- * nem `useEffect`. Cada tecla alimenta um acumulador inteiro (centavos quando
- * `fractionDigits=2`, reais quando `0`); o display é recomputado a partir do número,
- * então o cursor cai naturalmente no fim e nunca "briga" com o usuário — eliminando o
- * bug de perda de foco/cursor da reformatação eager a cada tecla.
+ * Quase-stateless: enquanto o usuário digita, o display usa um rascunho local
+ * (mesmo conteúdo do prop, sem distorção de cursor); o valor é devolvido ao form
+ * a cada tecla. No blur, se o form "perdeu" o valor por algum reset/glitch de
+ * interação (ex.: mudança de tipo no formulário), o valor digitado é
+ * **devolvido automaticamente** — o campo nunca fica limpo sem intenção.
  *
  * Digitar 1·5·0·0·0·0 → "1.500,00". Backspace remove o último dígito. Vazio → `undefined`.
  */
 export const MoneyInput = React.forwardRef<HTMLInputElement, MoneyInputProps>(
-  ({ value, onChange, fractionDigits = 2, withSymbol = false, ...props }, ref) => {
-    const display =
-      value == null || !Number.isFinite(value)
-        ? "" // vazio -> mostra placeholder (distingue "em branco" de zero)
-        : formatMoneyBR(value, { withSymbol, fractionDigits });
+  ({ value, onChange, fractionDigits = 2, withSymbol = false, onBlur, ...props }, ref) => {
+    const [draft, setDraft] = React.useState<string | null>(null);
+    const lastTypedRef = React.useRef<number | undefined>(undefined);
+
+    const display = draft ?? fmtValue(value, withSymbol, fractionDigits);
 
     const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
       // Extrai só os dígitos: descarta "R$", pontos de milhar, vírgula e o NBSP do Intl.
       const digits = e.target.value.replace(/\D/g, "");
       if (digits === "") {
+        lastTypedRef.current = undefined;
+        setDraft("");
         onChange(undefined);
         return;
       }
       // Acumulador inteiro (cap defensivo p/ não estourar Number.MAX_SAFE_INTEGER).
       const intVal = Number.parseInt(digits.slice(0, 15), 10);
-      onChange(fractionDigits === 2 ? intVal / 100 : intVal);
+      const val = fractionDigits === 2 ? intVal / 100 : intVal;
+      lastTypedRef.current = val;
+      setDraft(fmtValue(val, withSymbol, fractionDigits));
+      onChange(val);
+    };
+
+    const handleBlur = (e: React.FocusEvent<HTMLInputElement>) => {
+      const typed = lastTypedRef.current;
+      // O form divergiu do que está visível (reset/glitch) → devolve o valor
+      // digitado; depois volta a exibir o prop.
+      if (typed != null && (value == null || !Number.isFinite(value) || value !== typed)) {
+        lastTypedRef.current = undefined;
+        onChange(typed);
+      } else {
+        lastTypedRef.current = undefined;
+      }
+      setDraft(null);
+      onBlur?.(e);
     };
 
     return (
@@ -51,6 +74,7 @@ export const MoneyInput = React.forwardRef<HTMLInputElement, MoneyInputProps>(
         inputMode="numeric"
         value={display}
         onChange={handleChange}
+        onBlur={handleBlur}
         {...props}
       />
     );

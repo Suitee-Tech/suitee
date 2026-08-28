@@ -67,6 +67,9 @@ export const ProfileTab = forwardRef<TabRef, { onChange: () => void }>(({ onChan
   };
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+  // true depois que o usuário edita qualquer campo: o formulário passa a ser
+  // a fonte da verdade até desmontar (a aba remonta ao navegar e re-semeia).
+  const profileEditedRef = useRef(false);
 
   const handleAvatarChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -198,24 +201,20 @@ export const ProfileTab = forwardRef<TabRef, { onChange: () => void }>(({ onChan
   }, [user?.id]);
 
   useEffect(() => {
-    let active = true;
-    if (user && active) {
-      const newName = user.fullname || (user as any).name || profile.name;
-      const newEmail = user.email || profile.email;
-      if (profile.name !== newName || profile.email !== newEmail) {
-        setTimeout(() => {
-          if (active) {
-            setProfile((prev) => ({ ...prev, name: newName, email: newEmail }));
-          }
-        }, 0);
-      }
-    }
-    return () => {
-      active = false;
-    };
-  }, [user, profile.name, profile.email]);
+    // Semeia o formulário a partir do contexto de auth APENAS até o primeiro
+    // toque de edição. Depois disso o objeto `user` fica stale (ele só muda no
+    // refresh pós-save) e qualquer re-sync sobrescreveria o que o usuário
+    // digitou — era isso que impedia editar o nome completo.
+    if (!user || profileEditedRef.current) return;
+    setProfile((prev) => ({
+      ...prev,
+      name: user.fullname || (user as any).name || prev.name,
+      email: user.email || prev.email,
+    }));
+  }, [user]);
 
   const update = <K extends keyof typeof profile>(key: K, value: (typeof profile)[K]) => {
+    profileEditedRef.current = true;
     setProfile((prev) => ({ ...prev, [key]: value }));
     onChange();
   };

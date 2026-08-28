@@ -211,6 +211,8 @@ appt
 aprova
 architectural
 architecture
+archived
+archives
 are
 area
 areas
@@ -278,6 +280,7 @@ ausente
 autentica
 auth
 authed
+authenticated
 authentication
 author
 authoritative
@@ -455,6 +458,7 @@ buy
 buyer
 bypass
 bypasses
+bypassrls
 bytes
 cabe
 cache
@@ -595,6 +599,7 @@ cio
 cios
 circuit
 citas
+cla
 claim
 claims
 clamp
@@ -624,6 +629,7 @@ clone
 close
 closed
 closer
+closes
 clsx
 cmd
 cmdk
@@ -647,6 +653,7 @@ codebase
 codegen
 codes
 coerce
+coherent
 coletamos
 colis
 collapsible
@@ -702,6 +709,7 @@ completamente
 completar
 complete
 completed
+completion
 completo
 completos
 complexity
@@ -1238,6 +1246,7 @@ endere
 endpoint
 endpoints
 enfor
+enforce
 enforced
 enforces
 engine
@@ -1504,6 +1513,7 @@ fixado
 fixed
 fixo
 fixture
+fixtures
 flag
 flagged
 flags
@@ -1653,6 +1663,7 @@ guard
 guarda
 guardamos
 guardrails
+guards
 guess
 guia
 guide
@@ -1667,6 +1678,7 @@ handles
 happy
 hardcode
 hardcoded
+harden
 hardening
 harness
 has
@@ -2036,6 +2048,7 @@ lio
 liquida
 lise
 list
+listener
 lister
 listing
 listings
@@ -2101,6 +2114,7 @@ make
 mal
 malformed
 managed
+managedbill
 management
 manager
 mandatory
@@ -2565,6 +2579,7 @@ partnerships
 parts
 party
 pascal
+passes
 passivos
 passo
 passos
@@ -2587,6 +2602,7 @@ payable
 payables
 payer
 payload
+paym
 payment
 payments
 payout
@@ -2794,6 +2810,7 @@ privacidade
 privacy
 privado
 private
+privileged
 pro
 probe
 problem
@@ -3036,6 +3053,7 @@ reference
 references
 refinamento
 refinamentos
+refine
 refinements
 reforma
 refresh
@@ -3110,6 +3128,7 @@ rent
 rental
 rentals
 reopen
+reopens
 repair
 repairing
 repairs
@@ -3196,6 +3215,7 @@ restante
 restantes
 restart
 restaura
+restore
 result
 resultado
 results
@@ -3385,6 +3405,7 @@ separators
 seq
 sequ
 sequence
+sequences
 sequential
 sequentially
 ser
@@ -3392,6 +3413,7 @@ serasa
 serializado
 serialize
 serialized
+serializes
 serve
 server
 servi
@@ -3726,6 +3748,7 @@ time
 timeline
 timeout
 timeouts
+times
 timestamp
 tipo
 tipos
@@ -3857,6 +3880,7 @@ unificar
 unify
 uninitialized
 unique
+uniqueness
 unit
 units
 universal
@@ -4045,6 +4069,7 @@ withdrawal
 withdrawals
 within
 without
+witness
 wizard
 word
 words
