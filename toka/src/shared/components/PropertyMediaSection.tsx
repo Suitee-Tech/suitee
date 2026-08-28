@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useFieldArray } from "react-hook-form";
 import { ArrowDown, ArrowUp, Plus, Trash2, UploadCloud } from "lucide-react";
 import { getImgproxyUrl } from "../services/imgproxy";
@@ -10,6 +10,7 @@ type Props = {
   register: any;
   watch: any;
   setValue: any;
+  getValues: any;
   propertyId?: string;
   onAddPendingFile: (pendingId: string, file: File) => void;
   onRemovePendingFile: (pendingId: string) => void;
@@ -29,6 +30,7 @@ export function PropertyMediaSection({
   register,
   watch,
   setValue,
+  getValues,
   propertyId,
   onAddPendingFile,
   onRemovePendingFile,
@@ -56,19 +58,46 @@ export function PropertyMediaSection({
 
   const images = watch("images") || [];
   const videos = watch("videos") || [];
-
   const [externalImageUrl, setExternalImageUrl] = useState("");
 
+  // Ciclo de vida dos blob URLs de preview: criados aqui, revogados apenas
+  // quando o item é removido DE VERDADE (ou no desmonte do form). Um blob
+  // revogado antes do item sair da tela — ou nunca revogado até um reload —
+  // gera ERR_FILE_NOT_FOUND intermitente no <img>.
+  const liveBlobsRef = useRef<Set<string>>(new Set());
+
   useEffect(() => {
-    if (!images || images.length === 0) return;
-    if (images[0]?.url) setValue("image", images[0].url, { shouldDirty: true });
-  }, [images, setValue]);
+    const live = liveBlobsRef.current;
+    return () => {
+      live.forEach((url) => {
+        try {
+          URL.revokeObjectURL(url);
+        } catch {
+          /* noop */
+        }
+      });
+      live.clear();
+    };
+  }, []);
+
+  const firstImageUrl = images[0]?.url;
+
+  useEffect(() => {
+    if (!firstImageUrl) return;
+    if (getValues("image") === firstImageUrl) return;
+    setValue("image", firstImageUrl, { shouldDirty: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [firstImageUrl, setValue]);
 
   const isNew = !propertyId;
 
   const renderUrl = (raw: string) => {
     if (!raw) return raw;
-    if (raw.startsWith("blob:") || raw.startsWith("data:")) return raw;
+    if (raw.startsWith("blob:")) {
+      // Blob revogado/inexistente não pode virar src (ERR_FILE_NOT_FOUND).
+      return liveBlobsRef.current.has(raw) ? raw : "";
+    }
+    if (raw.startsWith("data:")) return raw;
     return getImgproxyUrl(toGatewayUrl(raw), { width: 900, height: 600 });
   };
 
@@ -77,7 +106,9 @@ export function PropertyMediaSection({
     for (const f of Array.from(files)) {
       const pendingId = newPendingId();
       onAddPendingFile(pendingId, f);
-      appendImage({ url: URL.createObjectURL(f), order: images.length, filename: pendingId });
+      const url = URL.createObjectURL(f);
+      liveBlobsRef.current.add(url);
+      appendImage({ url, order: images.length, filename: pendingId });
     }
   };
 
@@ -94,8 +125,17 @@ export function PropertyMediaSection({
       if (current.filename.startsWith("pending:")) onRemovePendingFile(current.filename);
       else onMarkDeleteFilename(current.filename);
     }
-    if (current?.url?.startsWith("blob:")) URL.revokeObjectURL(current.url);
+    // Revoga o blob DEPOIS de remover o campo — o <img> some no mesmo
+    // render, sem janela em que a URL já revogada ainda é referenciada.
     removeImage(idx);
+    if (current?.url?.startsWith("blob:")) {
+      liveBlobsRef.current.delete(current.url);
+      try {
+        URL.revokeObjectURL(current.url);
+      } catch {
+        /* noop */
+      }
+    }
   };
 
   const videoPlatforms = useMemo(() => ["youtube", "vimeo", "other"], []);
