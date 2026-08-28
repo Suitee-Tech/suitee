@@ -20,16 +20,22 @@ import { MoneyInput } from "../../../../shared/ui/money-input";
 import { PercentInput } from "../../../../shared/ui/percent-input";
 import { ConfirmDialog } from "../../../../shared/components/ConfirmDialog";
 import { brokerService, type BrokerDTO } from "../../../../shared/services/broker.service";
-import { dealService, type BrokerParticipation, type BrokerParticipationRole, type DealDTO } from "../../../../shared/services/deal.service";
+import { type BrokerParticipation, type BrokerParticipationRole, type DealDTO } from "../../../../shared/services/deal.service";
 import { commissionRulesService } from "../../../../shared/services/commissionRules.service";
 import { tenantFinancialSettingsService } from "../../../../shared/services/tenantFinancialSettings.service";
+import { leadService } from "../../../../shared/services/lead.service";
+import { propertyService, type PropertyDTO } from "../../../../shared/services/property.service";
+import { unwrapApiData } from "../../../../shared/services/api";
+import { useDealsContext } from "../../../../shared/context/DealsContext";
 import { useCan } from "../../../../shared/permissions/usePermission";
 import { formatCurrencyBRL0 } from "../../../../shared/utils/format";
 import {
   buildCommissionSplitEditorRows,
+  buildCommissionSplitAutofillParticipants,
   evaluateCommissionSplitRows,
   serializeCommissionSplitRows,
   type CommissionRolePercentages,
+  type CommissionSplitAutofillParticipant,
   type CommissionSplitEditorRow,
 } from "./commissionSplitEditor";
 
@@ -61,6 +67,7 @@ interface CommissionSplitCardProps {
 export function CommissionSplitCard({ deal, dealValue, locked, onUpdated }: CommissionSplitCardProps) {
   const can = useCan();
   const canEdit = can("deals:write") && !locked;
+  const { updateBrokerParticipations } = useDealsContext();
 
   // ── Parametrização unificada do backend ──────────────────────────
   // Substitui os percentuais globais de fallback e
@@ -110,6 +117,45 @@ export function CommissionSplitCard({ deal, dealValue, locked, onUpdated }: Comm
     return () => { cancelled = true; };
   }, []);
 
+  const [autofillParticipants, setAutofillParticipants] = useState<{
+    value: CommissionSplitAutofillParticipant[];
+    loaded: boolean;
+  }>({ value: [], loaded: false });
+
+  useEffect(() => {
+    let cancelled = false;
+    setAutofillParticipants({ value: [], loaded: false });
+
+    const primaryCustomerRole = deal.type === "RENT" ? "tenant" : "buyer";
+    const primaryPartyLeadId = deal.parties?.find(
+      (party) => party.role === primaryCustomerRole && party.is_primary,
+    )?.lead_id;
+    const leadId = deal.lead_id || primaryPartyLeadId || deal.customer_id;
+
+    Promise.all([
+      deal.property_id
+        ? propertyService
+            .getById(deal.property_id)
+            .then((response) => unwrapApiData<PropertyDTO>(response))
+            .catch(() => null)
+        : Promise.resolve(null),
+      leadId ? leadService.getById(leadId).catch(() => null) : Promise.resolve(null),
+    ]).then(([property, lead]) => {
+      if (cancelled) return;
+      setAutofillParticipants({
+        value: buildCommissionSplitAutofillParticipants(
+          property?.capturing_brokers ?? [],
+          lead?.assigned_broker_id,
+        ),
+        loaded: true,
+      });
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [deal.customer_id, deal.lead_id, deal.parties, deal.property_id, deal.type]);
+
   const participations = useMemo(
     () => deal.broker_participations ?? [],
     [deal.broker_participations],
@@ -117,8 +163,9 @@ export function CommissionSplitCard({ deal, dealValue, locked, onUpdated }: Comm
 
   // Resolve o percentual de comissão seguindo a hierarquia do backend:
   // 1. deal.commission (explícito) → 2. tenant default por tipo → 3. fallback
-  const commissionPct = deal.commission
-    ?? (deal.type === 'RENT' ? commissionDefaults.rentPct : commissionDefaults.salePct);
+  const commissionPct = deal.commission > 0
+    ? deal.commission
+    : (deal.type === 'RENT' ? commissionDefaults.rentPct : commissionDefaults.salePct);
   const totalCommission = dealValue * (commissionPct / 100);
 
   // Cache de nomes dos brokers para exibição
@@ -161,9 +208,11 @@ export function CommissionSplitCard({ deal, dealValue, locked, onUpdated }: Comm
             size="sm"
             variant="outline"
             onClick={() => setEditing(true)}
-            disabled={!commissionDefaults.loaded}
+            disabled={!commissionDefaults.loaded || !autofillParticipants.loaded}
           >
-            {commissionDefaults.loaded ? "Editar" : <Loader2 className="w-4 h-4 animate-spin" />}
+            {commissionDefaults.loaded && autofillParticipants.loaded
+              ? "Editar"
+              : <Loader2 className="w-4 h-4 animate-spin" />}
           </Button>
         )}
       </div>
@@ -261,8 +310,10 @@ export function CommissionSplitCard({ deal, dealValue, locked, onUpdated }: Comm
           commissionPct={commissionPct}
           existingParticipations={participations}
           rolePercentages={commissionDefaults.rolePercentages}
+          autofillParticipants={autofillParticipants.value}
           open={editing}
           onOpenChange={setEditing}
+          updateBrokerParticipations={updateBrokerParticipations}
           onSaved={() => {
             setEditing(false);
             onUpdated?.();
@@ -282,8 +333,14 @@ interface EditorProps {
   existingParticipations: BrokerParticipation[];
   /** Percentuais por role carregados do backend (commissionRulesService) */
   rolePercentages: CommissionRolePercentages;
+  autofillParticipants: CommissionSplitAutofillParticipant[];
   open: boolean;
   onOpenChange: (v: boolean) => void;
+  updateBrokerParticipations: (
+    dealId: string,
+    participations: BrokerParticipation[],
+    commissionPct?: number,
+  ) => Promise<DealDTO>;
   onSaved: () => void;
 }
 
@@ -293,8 +350,10 @@ function CommissionSplitEditor({
   commissionPct: initialCommissionPct,
   existingParticipations,
   rolePercentages,
+  autofillParticipants,
   open,
   onOpenChange,
+  updateBrokerParticipations,
   onSaved,
 }: EditorProps) {
   // ── Estado ──
@@ -320,8 +379,12 @@ function CommissionSplitEditor({
       setBrokersLoading(false);
     });
 
-    setRows(buildCommissionSplitEditorRows(existingParticipations, rolePercentages));
-  }, [open, existingParticipations, rolePercentages]);
+    setRows(buildCommissionSplitEditorRows(
+      existingParticipations,
+      rolePercentages,
+      autofillParticipants,
+    ));
+  }, [open, existingParticipations, rolePercentages, autofillParticipants]);
 
   // ── Sincronização percentage ↔ amount ──
 
@@ -370,7 +433,7 @@ function CommissionSplitEditor({
     try {
       const participations = serializeCommissionSplitRows(rows);
 
-      await dealService.updateBrokerParticipations(
+      await updateBrokerParticipations(
         deal.id,
         participations,
         commissionPct !== initialCommissionPct ? commissionPct : undefined,
