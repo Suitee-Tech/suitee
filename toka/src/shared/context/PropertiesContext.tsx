@@ -271,7 +271,12 @@ export function PropertiesProvider({
                     .filter((img) => img.url && !img.url.startsWith("blob:"))
                     .map((img, idx) => ({ url: img.url, description: img.description, order: img.order ?? idx })) || [];
                 if (imgs.length > 0) return imgs;
-                if (property.image) return [{ url: property.image, order: 0 }];
+                // Nunca persiste blob:/vazio como capa — isso gravava uma
+                // "imagem vazia" (URL de blob inválida) no imóvel.
+                const cover = property.image || "";
+                if (cover && !cover.startsWith("blob:") && cover.trim() !== "") {
+                  return [{ url: cover, order: 0 }];
+                }
                 return [];
               })(),
               videos: (property.videos || []).filter((v) => v.url),

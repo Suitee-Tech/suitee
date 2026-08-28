@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import { useFieldArray, useForm, type SubmitHandler } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -45,6 +45,7 @@ import { MoneyInput } from "../ui/money-input";
 import { Form } from "../ui/form";
 import { CepField, PercentField, SelectField, TextareaField, TextField } from "../ui/fields";
 import { formatCep, onlyDigits } from "../utils/masks";
+import { stateNameFromCode } from "../utils/uf";
 
 const ORIGIN = ["novo", "existente"] as const;
 const PROPERTY_TYPES = ["apartment", "house", "land", "commercial"] as const;
@@ -159,8 +160,15 @@ const captacaoSchema = z
     if (!data.value_cents || data.value_cents <= 0) {
       ctx.addIssue({ path: ["value_cents"], code: z.ZodIssueCode.custom, message: "Valor deve ser positivo" });
     }
-    if (!data.address_postal_code || onlyDigits(data.address_postal_code).length !== 8) {
-      ctx.addIssue({ path: ["address_postal_code"], code: z.ZodIssueCode.custom, message: "CEP inválido" });
+    const postalDigits = onlyDigits(data.address_postal_code || "");
+    if (!postalDigits) {
+      ctx.addIssue({ path: ["address_postal_code"], code: z.ZodIssueCode.custom, message: "Informe o CEP do imóvel" });
+    } else if (postalDigits.length !== 8) {
+      ctx.addIssue({
+        path: ["address_postal_code"],
+        code: z.ZodIssueCode.custom,
+        message: `CEP incompleto (${postalDigits.length}/8 dígitos) — ex.: 01310-100`,
+      });
     }
     if (!data.address_street?.trim()) {
       ctx.addIssue({ path: ["address_street"], code: z.ZodIssueCode.custom, message: "Logradouro é obrigatório" });
@@ -215,10 +223,11 @@ export function CaptacaoWizard({ open, onClose, initialOwnerLeadId }: CaptacaoWi
     },
   });
 
-  const { fields: brokerFields, append: appendBroker, remove: removeBroker, replace: replaceBrokers } =
+  const { fields: brokerFields, append: appendBroker, remove: removeBroker } =
     useFieldArray({ control: form.control, name: "capturing_brokers" });
 
   const origin = form.watch("origin");
+  const existingPropertyId = form.watch("existing_property_id");
   const listingType = form.watch("listing_type");
   const valueCents = form.watch("value_cents") ?? 0;
   const capturingBrokers = form.watch("capturing_brokers");
@@ -228,7 +237,20 @@ export function CaptacaoWizard({ open, onClose, initialOwnerLeadId }: CaptacaoWi
     0,
   );
 
-  const agentOptions = useMemo(() => agents.map((a) => ({ value: a.id, label: a.name })), [agents]);
+  const agentOptions = useMemo(() => {
+    const opts = agents.map((a) => ({ value: a.id, label: a.name }));
+    // Garante opção no seletor para captadores referenciados por imóveis,
+    // mesmo se o cache de agentes não os incluir (senão o campo fica em branco).
+    const known = new Set(agents.map((a) => a.id));
+    for (const p of properties) {
+      for (const b of p.capturingBrokers ?? []) {
+        if (!b.id || known.has(b.id)) continue;
+        known.add(b.id);
+        opts.push({ value: b.id, label: `Corretor (${b.id.slice(0, 8)})` });
+      }
+    }
+    return opts;
+  }, [agents, properties]);
 
   const ownerLeads = useMemo(
     () => leads.filter((l) => l.leadType === "captacao" || l.role === "owner"),
@@ -256,6 +278,36 @@ export function CaptacaoWizard({ open, onClose, initialOwnerLeadId }: CaptacaoWi
       })),
     [properties],
   );
+
+  // Auto-carrega o captador do imóvel selecionado (fluxo "imóvel existente")
+  // na etapa de equipe/comissão: broka_id, tipo captação, % e CRECI.
+  // Aplica uma única vez por seleção — refetch do contexto não sobrescreve
+  // edições do operador.
+  const prefilledPropertyRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (origin !== "existente" || !existingPropertyId) {
+      prefilledPropertyRef.current = null;
+      return;
+    }
+    if (prefilledPropertyRef.current === existingPropertyId) return;
+    prefilledPropertyRef.current = existingPropertyId;
+    const prop = properties.find((p) => p.id === existingPropertyId);
+    const refs = prop?.capturingBrokers ?? [];
+    if (refs.length === 0) {
+      // Imóvel sem captador registrado — mantém a linha padrão para escolha manual.
+      return;
+    }
+    form.setValue(
+      "capturing_brokers",
+      refs.map((b) => ({
+        broker_id: b.id,
+        brokerage_type: "captacao",
+        commission_pct: b.commissionPct ?? 100,
+        creci: b.creci ?? "",
+      })),
+      { shouldValidate: true },
+    );
+  }, [origin, existingPropertyId, properties, form]);
 
   useEffect(() => {
     if (open) {
@@ -309,27 +361,10 @@ export function CaptacaoWizard({ open, onClose, initialOwnerLeadId }: CaptacaoWi
     onClose();
   };
 
-  useEffect(() => {
-    if (!ownerLeadId) return;
-    const lead = ownerOptions.find((l) => l.id === ownerLeadId) ?? leads.find((l) => l.id === ownerLeadId);
-    const servingBrokerId = lead?.agentId;
-    if (!servingBrokerId) return;
-    const current = form.getValues("capturing_brokers") ?? [];
-    const hasAtendimento = current.some((b) => b.brokerage_type === "atendimento" || b.broker_id === servingBrokerId);
-    if (hasAtendimento) return;
-    const captacaoIdx = current.findIndex((b) => b.brokerage_type === "captacao");
-    const next = [...current];
-    if (captacaoIdx >= 0) {
-      next[captacaoIdx] = { ...next[captacaoIdx], commission_pct: 50 };
-    }
-    next.push({
-      broker_id: servingBrokerId,
-      brokerage_type: "atendimento",
-      commission_pct: 50,
-      creci: "",
-    });
-    replaceBrokers(next);
-  }, [ownerLeadId, ownerOptions, leads, form]);
+  // NOTA: não há mais a divisão automática 50/50 captador/atendente. Na
+  // captação para o proprietário o atendente é o próprio captador — a
+  // comissão padrão fica 100% no captador; qualquer rateio é feito
+  // manualmente pelo operador (item a item, via "Adicionar participante").
 
   const goNext = async () => {
     const fieldsByStep: Record<Step, (keyof CaptacaoFormValues)[]> = {
@@ -428,7 +463,7 @@ export function CaptacaoWizard({ open, onClose, initialOwnerLeadId }: CaptacaoWi
             complement: values.address_complement?.trim() || "",
             neighborhood: values.address_neighborhood!.trim(),
             city: values.address_city!.trim(),
-            state: values.address_state?.trim() || values.address_state_code!.toUpperCase(),
+            state: values.address_state?.trim() || stateNameFromCode(values.address_state_code || ""),
             state_code: values.address_state_code!.toUpperCase(),
             postal_code: formatCep(values.address_postal_code!),
             country: "Brasil",
@@ -705,7 +740,7 @@ export function CaptacaoWizard({ open, onClose, initialOwnerLeadId }: CaptacaoWi
               <SectionTitle
                 icon={Users}
                 title="Equipe e comissões"
-                subtitle="Distribua a comissão entre quem participou da captação, atendimento e visita. O total ideal é 100%."
+                subtitle="A comissão padrão fica 100% no captador. Na captação para o proprietário, o atendente é o próprio captador — use “Adicionar participante” apenas se houver rateio com outras pessoas."
               />
               {brokerFields.map((field, idx) => {
                 const tipoAtual = (capturingBrokers?.[idx]?.brokerage_type ?? "captacao") as BrokerageType;

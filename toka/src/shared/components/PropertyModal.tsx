@@ -1,4 +1,4 @@
-import { useForm, useFieldArray } from "react-hook-form";
+import { Controller, useForm, useFieldArray } from "react-hook-form";
 import {
   Building2,
   MapPin,
@@ -13,6 +13,7 @@ import {
   Trash2,
   ChevronsUpDown,
   Check,
+  Loader2,
 } from "lucide-react";
 import { clsx } from "clsx";
 import { useMemo, useRef, useState } from "react";
@@ -30,6 +31,7 @@ import { Switch } from "../ui/switch";
 import { PropertyMediaSection } from "./PropertyMediaSection";
 import { MapPinPicker } from "./MapPinPicker";
 import { propertyService, type PropertyDTO } from "../services/property.service";
+import { stateCodeFromName, stateNameFromCode } from "../utils/uf";
 import { mapPropertyDtoToProperty } from "../lib/properties/mappers";
 import {
   propertiesListQueryKey,
@@ -141,6 +143,7 @@ export function PropertyModal({ isOpen, onClose, property }: PropertyModalProps)
     reset,
     watch,
     setValue,
+    getValues,
   } = useForm<PropertyFormData>({
     defaultValues: property
       ? {
@@ -196,13 +199,8 @@ export function PropertyModal({ isOpen, onClose, property }: PropertyModalProps)
         parkingSpaces: 0,
         area: 0,
         image:
-          "https://images.unsplash.com/photo-1564013799919-ab600027ffc6?auto=format&fit=crop&q=80&w=800",
-        images: [
-          {
-            url: "https://images.unsplash.com/photo-1564013799919-ab600027ffc6?auto=format&fit=crop&q=80&w=800",
-            order: 0,
-          },
-        ],
+          "",
+        images: [],
         videos: [],
         description: "",
         condominiumFee: 0,
@@ -237,29 +235,57 @@ export function PropertyModal({ isOpen, onClose, property }: PropertyModalProps)
 
   const [openOwnerCombobox, setOpenOwnerCombobox] = useState<Record<string, boolean>>({});
   const [openBrokerCombobox, setOpenBrokerCombobox] = useState<Record<string, boolean>>({});
+  // Enquanto alguma imagem está sendo carregada/validada (ou falhou), a
+  // criação fica bloqueada — garante que nenhum imóvel nasça sem as imagens.
+  const [imagesLoadingCount, setImagesLoadingCount] = useState(0);
+  const [imagesHaveErrors, setImagesHaveErrors] = useState(false);
 
   const postalCode = watch("address.postalCode");
-  const price = watch("price");
-  const condominiumFee = watch("condominiumFee");
-  const propertyTax = watch("propertyTax");
   const addressForGeocode = watch("address");
   const latitude = watch("address.latitude");
   const longitude = watch("address.longitude");
   const captureExclusivity = watch("captureExclusivity");
   const partnershipPortfolio = watch("partnershipPortfolio");
   const exclusivityLocksSharing = captureExclusivity === "exclusive";
-  const postalCodeField = register("address.postalCode", { required: "CEP é obrigatório" });
-  const priceField = register("price", { min: 0 });
-  const condominiumFeeField = register("condominiumFee", { min: 0 });
-  const propertyTaxField = register("propertyTax", { min: 0 });
-
+  const postalCodeField = register("address.postalCode", {
+    required: "Informe o CEP",
+    validate: (v) => {
+      const digits = String(v || "").replace(/\D/g, "");
+      if (digits.length === 8) return true;
+      if (digits.length === 0) return "CEP inválido — informe um CEP válido (ex.: 01310-100)";
+      return `CEP incompleto (${digits.length}/8 dígitos) — ex.: 01310-100`;
+    },
+  });
   if (!isOpen) return null;
 
   const onSubmit = async (data: PropertyFormData) => {
     const isCurrent = beginScopedRequest();
     try {
+      // Bloqueio de persistência: imagem ainda carregando ou com falha não
+      // pode virar imóvel/imagem quebrada.
+      if (imagesLoadingCount > 0) {
+        toast.info("Aguarde as imagens terminarem de carregar para salvar.");
+        return;
+      }
+      if (imagesHaveErrors) {
+        toast.error("Há imagem(ns) com falha de carregamento — remova-as ou tente novamente antes de salvar.");
+        return;
+      }
+      // O backend exige `state` (nome) E `stateCode` (sigla). O formulário
+      // costuma ter só a sigla digitada — completa o nome (e vice-versa)
+      // antes de enviar, para nunca mandar `state: ""`.
+      const stateName = String(data.address.state || "").trim();
+      const stateCode = String(data.address.stateCode || "").trim().toUpperCase();
+      const resolvedState = stateName || (stateCode ? stateNameFromCode(stateCode) : "");
+      const resolvedCode = stateCode || stateCodeFromName(stateName);
+      data.address = {
+        ...data.address,
+        state: resolvedState || resolvedCode,
+        stateCode: resolvedCode,
+      };
+
       const normalizedImages = (data.images || [])
-        .filter((img) => img?.url)
+        .filter((img) => img?.url && String(img.url).trim() !== "")
         .map((img, idx) => ({ ...img, order: idx }));
 
       const normalizedVideos = (data.videos || [])
@@ -400,8 +426,11 @@ export function PropertyModal({ isOpen, onClose, property }: PropertyModalProps)
 
             if (failed > 0 && isCurrent()) {
               toast.error(
-                `${failed} imagem(ns) não foram salvas no imóvel. Tente novamente nos detalhes.`,
+                `${failed} imagem(ns) não puderam ser salvas no imóvel. Repita a tentativa para garantir que as fotos fiquem persistidas.`,
               );
+              // Mantém o formulário aberto com as pendentes — reenviar fará o
+              // re-upload; fechar aqui deixaria o imóvel sem as fotos.
+              return;
             }
           }
 
@@ -482,6 +511,9 @@ export function PropertyModal({ isOpen, onClose, property }: PropertyModalProps)
                       className="w-full bg-muted border border-border text-foreground text-sm rounded-xl px-4 py-3 outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-all font-medium"
                       placeholder="Rua / Avenida"
                     />
+                    {errors.address?.street && (
+                      <span className="text-xs text-status-critical mt-1">{errors.address.street.message}</span>
+                    )}
                   </div>
                   <div className="sm:col-span-2">
                     <input
@@ -489,6 +521,9 @@ export function PropertyModal({ isOpen, onClose, property }: PropertyModalProps)
                       className="w-full bg-muted border border-border text-foreground text-sm rounded-xl px-4 py-3 outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-all font-medium"
                       placeholder="Número"
                     />
+                    {errors.address?.number && (
+                      <span className="text-xs text-status-critical mt-1">{errors.address.number.message}</span>
+                    )}
                   </div>
                   <div className="sm:col-span-3">
                     <input
@@ -503,6 +538,9 @@ export function PropertyModal({ isOpen, onClose, property }: PropertyModalProps)
                       className="w-full bg-muted border border-border text-foreground text-sm rounded-xl px-4 py-3 outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-all font-medium"
                       placeholder="Bairro"
                     />
+                    {errors.address?.neighborhood && (
+                      <span className="text-xs text-status-critical mt-1">{errors.address.neighborhood.message}</span>
+                    )}
                   </div>
                   <div className="sm:col-span-3">
                     <input
@@ -510,6 +548,9 @@ export function PropertyModal({ isOpen, onClose, property }: PropertyModalProps)
                       className="w-full bg-muted border border-border text-foreground text-sm rounded-xl px-4 py-3 outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-all font-medium"
                       placeholder="Cidade"
                     />
+                    {errors.address?.city && (
+                      <span className="text-xs text-status-critical mt-1">{errors.address.city.message}</span>
+                    )}
                   </div>
                   <div className="col-span-1">
                     <input
@@ -518,6 +559,9 @@ export function PropertyModal({ isOpen, onClose, property }: PropertyModalProps)
                       placeholder="UF"
                       maxLength={2}
                     />
+                    {errors.address?.stateCode && (
+                      <span className="text-xs text-status-critical mt-1">{errors.address.stateCode.message}</span>
+                    )}
                   </div>
                   <div className="sm:col-span-2">
                     <input
@@ -533,6 +577,9 @@ export function PropertyModal({ isOpen, onClose, property }: PropertyModalProps)
                       className="w-full bg-muted border border-border text-foreground text-sm rounded-xl px-4 py-3 outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-all font-medium"
                       placeholder="CEP"
                     />
+                    {errors.address?.postalCode && (
+                      <span className="text-xs text-status-critical mt-1">{errors.address.postalCode.message}</span>
+                    )}
                   </div>
                 </div>
                 <div className="mt-3">
@@ -563,20 +610,22 @@ export function PropertyModal({ isOpen, onClose, property }: PropertyModalProps)
                 <label className="flex items-center gap-2 text-sm font-bold text-foreground mb-2">
                   <DollarSign className="w-4 h-4 text-muted-foreground" /> Valor (R$)
                 </label>
-                <MoneyInput
-                  ref={priceField.ref}
-                  name={priceField.name}
-                  onBlur={priceField.onBlur}
-                  fractionDigits={0}
-                  withSymbol
-                  value={typeof price === "number" ? price : undefined}
-                  onChange={(v) =>
-                    setValue("price", (v ?? 0) as any, {
-                      shouldDirty: true,
-                      shouldValidate: true,
-                    })
-                  }
-                  className="w-full bg-muted border border-border text-foreground text-sm rounded-xl px-4 py-3 outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-all font-medium"
+                <Controller
+                  control={control}
+                  name="price"
+                  rules={{ min: 0 }}
+                  render={({ field }) => (
+                    <MoneyInput
+                      ref={field.ref}
+                      name={field.name}
+                      onBlur={field.onBlur}
+                      fractionDigits={0}
+                      withSymbol
+                      value={typeof field.value === "number" ? field.value : undefined}
+                      onChange={(v) => field.onChange(v ?? 0)}
+                      className="w-full bg-muted border border-border text-foreground text-sm rounded-xl px-4 py-3 outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-all font-medium"
+                    />
+                  )}
                 />
               </div>
 
@@ -670,39 +719,42 @@ export function PropertyModal({ isOpen, onClose, property }: PropertyModalProps)
                   <label className="flex items-center gap-2 text-xs font-bold text-foreground mb-2">
                     Condomínio (R$)
                   </label>
-                  <MoneyInput
-                    ref={condominiumFeeField.ref}
-                    name={condominiumFeeField.name}
-                    onBlur={condominiumFeeField.onBlur}
-                    fractionDigits={0}
-                    value={typeof condominiumFee === "number" ? condominiumFee : undefined}
-                    onChange={(v) =>
-                      setValue(
-                        "condominiumFee",
-                        (v ?? 0) as any,
-                        { shouldDirty: true, shouldValidate: true },
-                      )
-                    }
-                    className="w-full bg-muted border border-border text-foreground text-sm rounded-xl px-3 py-2.5 outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-all font-medium"
+                  <Controller
+                    control={control}
+                    name="condominiumFee"
+                    rules={{ min: 0 }}
+                    render={({ field }) => (
+                      <MoneyInput
+                        ref={field.ref}
+                        name={field.name}
+                        onBlur={field.onBlur}
+                        fractionDigits={0}
+                        value={typeof field.value === "number" ? field.value : undefined}
+                        onChange={(v) => field.onChange(v ?? 0)}
+                        className="w-full bg-muted border border-border text-foreground text-sm rounded-xl px-3 py-2.5 outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-all font-medium"
+                      />
+                    )}
                   />
                 </div>
                 <div>
                   <label className="flex items-center gap-2 text-xs font-bold text-foreground mb-2">
                     IPTU (R$)
                   </label>
-                  <MoneyInput
-                    ref={propertyTaxField.ref}
-                    name={propertyTaxField.name}
-                    onBlur={propertyTaxField.onBlur}
-                    fractionDigits={0}
-                    value={typeof propertyTax === "number" ? propertyTax : undefined}
-                    onChange={(v) =>
-                      setValue("propertyTax", (v ?? 0) as any, {
-                        shouldDirty: true,
-                        shouldValidate: true,
-                      })
-                    }
-                    className="w-full bg-muted border border-border text-foreground text-sm rounded-xl px-3 py-2.5 outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-all font-medium"
+                  <Controller
+                    control={control}
+                    name="propertyTax"
+                    rules={{ min: 0 }}
+                    render={({ field }) => (
+                      <MoneyInput
+                        ref={field.ref}
+                        name={field.name}
+                        onBlur={field.onBlur}
+                        fractionDigits={0}
+                        value={typeof field.value === "number" ? field.value : undefined}
+                        onChange={(v) => field.onChange(v ?? 0)}
+                        className="w-full bg-muted border border-border text-foreground text-sm rounded-xl px-3 py-2.5 outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-all font-medium"
+                      />
+                    )}
                   />
                 </div>
               </div>
@@ -746,12 +798,15 @@ export function PropertyModal({ isOpen, onClose, property }: PropertyModalProps)
                   register={register}
                   watch={watch}
                   setValue={setValue}
+                  getValues={getValues}
                   propertyId={property?.id}
                   onAddPendingFile={(pendingId, file) =>
                     pendingFilesRef.current.set(pendingId, file)
                   }
                   onRemovePendingFile={(pendingId) => pendingFilesRef.current.delete(pendingId)}
                   onMarkDeleteFilename={(filename) => pendingDeletesRef.current.push(filename)}
+                  onImagesLoadingChange={setImagesLoadingCount}
+                  onImagesErrorChange={setImagesHaveErrors}
                 />
               </div>
             </div>
@@ -1106,6 +1161,12 @@ export function PropertyModal({ isOpen, onClose, property }: PropertyModalProps)
       </div>
 
       <div className="flex-none px-6 py-4 border-t border-border bg-muted /50 flex items-center justify-end gap-3 shrink-0">
+        {imagesLoadingCount > 0 && (
+          <span className="mr-auto text-xs text-muted-foreground flex items-center gap-1.5">
+            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            Aguardando {imagesLoadingCount} imagem(ns) carregar…
+          </span>
+        )}
         <Button
           type="button"
           onClick={onClose}
@@ -1120,6 +1181,7 @@ export function PropertyModal({ isOpen, onClose, property }: PropertyModalProps)
           form="property-form"
           loading={isSubmitting}
           loadingText={property ? "Salvando…" : "Criando…"}
+          disabled={imagesLoadingCount > 0}
           className="px-5 text-sm font-bold bg-primary-600 hover:bg-primary-700 shadow-sm"
         >
           {property ? "Salvar Alterações" : "Criar Imóvel"}
