@@ -30,6 +30,12 @@ export interface CommissionSplitEditorRow {
   percentage: number;
 }
 
+export interface CommissionSplitAutofillParticipant {
+  brokerId: string;
+  role: BrokerParticipationRole;
+  source: "property" | "lead";
+}
+
 export interface CommissionSplitRowsEvaluation {
   sum: number;
   sumOk: boolean;
@@ -41,6 +47,99 @@ export interface CommissionSplitRowsEvaluation {
 
 const PERCENTAGE_TOLERANCE = 0.005;
 const SUM_TOLERANCE = 0.02;
+
+const PROPERTY_COMMISSION_ROLES = new Set<BrokerParticipationRole>([
+  "captador",
+  "co_captador",
+]);
+
+/**
+ * Resolve as fontes canônicas do editor:
+ * - os participantes registrados na captação do imóvel mantêm seus papéis;
+ * - o atendente atual do lead ocupa o papel de fechamento.
+ *
+ * A deduplicação é por corretor + papel. O mesmo corretor pode participar em
+ * dois papéis diferentes, o que é aceito pelo contrato do backend.
+ */
+export function buildCommissionSplitAutofillParticipants(
+  propertyCapturingBrokers: Array<{ id?: string; role?: string }>,
+  leadAssignedBrokerId?: string,
+): CommissionSplitAutofillParticipant[] {
+  const participants: CommissionSplitAutofillParticipant[] = [];
+  const seen = new Set<string>();
+
+  const append = (participant: CommissionSplitAutofillParticipant) => {
+    const brokerId = participant.brokerId.trim();
+    if (!brokerId) return;
+    const key = `${brokerId}\u001f${participant.role}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    participants.push({ ...participant, brokerId });
+  };
+
+  for (const broker of propertyCapturingBrokers) {
+    const role = broker.role as BrokerParticipationRole | undefined;
+    if (!role || !PROPERTY_COMMISSION_ROLES.has(role)) continue;
+    append({ brokerId: broker.id ?? "", role, source: "property" });
+  }
+
+  append({
+    brokerId: leadAssignedBrokerId ?? "",
+    role: "fechamento",
+    source: "lead",
+  });
+
+  return participants;
+}
+
+/**
+ * Negócios criados pelo fluxo antigo recebiam apenas os participantes da
+ * captação do imóvel, normalizados para 100%. Quando encontramos exatamente
+ * esse formato e já conhecemos o atendente do lead, reconstruímos o plano com
+ * as regras da imobiliária. Um rateio completo/editado nunca é sobrescrito.
+ */
+export function shouldRebuildCommissionSplitFromAutofill(
+  existingParticipations: BrokerParticipation[],
+  autofillParticipants: CommissionSplitAutofillParticipant[],
+): boolean {
+  if (existingParticipations.length === 0) return false;
+
+  const closing = autofillParticipants.find(
+    (participant) => participant.source === "lead" && participant.role === "fechamento",
+  );
+  if (!closing) return false;
+
+  const alreadyHasClosing = existingParticipations.some(
+    (participation) =>
+      participation.role === "fechamento" &&
+      participation.broker_id === closing.brokerId,
+  );
+  if (alreadyHasClosing) return false;
+
+  const propertyKeys = new Set(
+    autofillParticipants
+      .filter((participant) => participant.source === "property")
+      .map((participant) => `${participant.brokerId}\u001f${participant.role}`),
+  );
+  const nonAgencyParticipations = existingParticipations.filter(
+    (participation) => participation.role !== "imobiliaria",
+  );
+
+  return (
+    nonAgencyParticipations.length > 0 &&
+    nonAgencyParticipations.every((participation) =>
+      propertyKeys.has(`${participation.broker_id}\u001f${participation.role}`),
+    )
+  );
+}
+
+function splitRolePercentage(total: number, count: number, index: number): number {
+  if (count <= 1) return total;
+  const equalShare = Math.floor((total / count) * 10_000) / 10_000;
+  return index === count - 1
+    ? Math.round((total - equalShare * (count - 1)) * 10_000) / 10_000
+    : equalShare;
+}
 
 export function resolveCommissionRoleDefault(
   role: BrokerParticipationRole,
@@ -62,14 +161,40 @@ export function resolveCommissionRoleDefault(
 export function buildCommissionSplitEditorRows(
   existingParticipations: BrokerParticipation[],
   rolePercentages: CommissionRolePercentages,
+  autofillParticipants: CommissionSplitAutofillParticipant[] = [],
 ): CommissionSplitEditorRow[] {
-  const editingExistingDistribution = existingParticipations.length > 0;
+  const rebuildFromAutofill = shouldRebuildCommissionSplitFromAutofill(
+    existingParticipations,
+    autofillParticipants,
+  );
+  const effectiveParticipations = rebuildFromAutofill
+    ? []
+    : existingParticipations;
+  const editingExistingDistribution = effectiveParticipations.length > 0;
+
   return COMMISSION_SPLIT_ROLE_ORDER.flatMap((role) => {
-    const roleParticipations = existingParticipations.filter(
+    const roleParticipations = effectiveParticipations.filter(
       (participation) => participation.role === role,
     );
 
     if (roleParticipations.length === 0) {
+      const suggestedParticipants = editingExistingDistribution
+        ? []
+        : autofillParticipants.filter((participant) => participant.role === role);
+      if (suggestedParticipants.length > 0) {
+        const rolePercentage = resolveCommissionRoleDefault(role, rolePercentages);
+        return suggestedParticipants.map((participant, participantIndex) => ({
+          rowKey: `autofill:${role}:${participantIndex}:${participant.brokerId}`,
+          role,
+          brokerId: participant.brokerId,
+          percentage: splitRolePercentage(
+            rolePercentage,
+            suggestedParticipants.length,
+            participantIndex,
+          ),
+        }));
+      }
+
       return [{
         rowKey: `default:${role}`,
         role,
