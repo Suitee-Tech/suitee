@@ -115,6 +115,7 @@ func (h *PropertyHandler) GetByID(c *gin.Context) {
 // @Param        status query string false "Status"
 // @Param        type query string false "Property Type"
 // @Param        listing_type query string false "Listing Type"
+// @Param        available_for query string false "Available business type"
 // @Param        min_price query number false "Min Price"
 // @Param        max_price query number false "Max Price"
 // @Param        min_bedrooms query int false "Min Bedrooms"
@@ -152,6 +153,9 @@ func (h *PropertyHandler) GetAll(c *gin.Context) {
 	}
 	if lType := c.Query("listing_type"); lType != "" {
 		filter.ListingType = property.ListingType(lType)
+	}
+	if availableFor := c.Query("available_for"); availableFor != "" {
+		filter.AvailableFor = property.ListingType(availableFor)
 	}
 
 	if val := c.Query("min_price"); val != "" {

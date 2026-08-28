@@ -59,6 +59,29 @@ function formatCurrencyBRL(value: number) {
   return value.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 }
 
+function matchLabel(score?: number) {
+  if (typeof score !== "number") return "Selecionado para você";
+  if (score >= 80) return "Excelente combinação";
+  if (score >= 60) return "Boa combinação";
+  return "Combinação possível";
+}
+
+function matchReason(property: PortalPropertySummary) {
+  const reasons = property.match_reasons;
+  if (!reasons) return "Escolhido com base no seu interesse";
+  const matches = [
+    { value: reasons.business ?? 0, weight: reasons.used_weights.business ?? 0, label: "tipo de negócio" },
+    { value: reasons.price, weight: reasons.used_weights.price, label: "orçamento" },
+    { value: reasons.location, weight: reasons.used_weights.location, label: "região" },
+    { value: reasons.bedrooms, weight: reasons.used_weights.bedrooms, label: "quartos" },
+    { value: reasons.area, weight: reasons.used_weights.area, label: "área" },
+  ]
+    .filter((item) => item.weight > 0)
+    .sort((a, b) => b.value / b.weight - a.value / a.weight);
+  const best = matches[0];
+  return best ? `Combina com seu ${best.label}` : "Escolhido com base no seu interesse";
+}
+
 function getPrimaryActionLabel(status: DealStatus) {
   switch (status) {
     case "CONTRACT":
@@ -364,8 +387,8 @@ export function PortalDashboard() {
         <section className="px-5 mt-10">
           <div className="flex items-center justify-between mb-4">
             <h2 className="text-title-lg font-bold text-foreground">Selecionados para você</h2>
-            <Button variant="link" className="h-auto p-0 text-sm font-medium text-status-ok hover:text-status-ok">
-              Ver todos
+            <Button asChild variant="link" className="h-auto p-0 text-sm font-medium text-status-ok hover:text-status-ok">
+              <Link to="/portal/buscar">Ver todos</Link>
             </Button>
           </div>
 
@@ -387,8 +410,8 @@ export function PortalDashboard() {
                   ) : (
                     <div className="w-full h-full bg-muted" />
                   )}
-                  <span className="absolute top-2 left-2 bg-card/90 backdrop-blur-sm px-2 py-1 rounded text-micro font-bold text-foreground/80">
-                    Match
+                  <span className="absolute top-2 left-2 bg-card/95 backdrop-blur-sm px-2 py-1 rounded text-micro font-bold text-foreground/80">
+                    {typeof prop.match_score === "number" ? `${Math.round(prop.match_score)}% match` : "Selecionado"}
                   </span>
                   <button className="absolute top-2 right-2 w-7 h-7 bg-card/90 backdrop-blur-sm rounded-full flex items-center justify-center">
                     <Heart className="w-3.5 h-3.5 text-muted-foreground/70" />
@@ -399,6 +422,7 @@ export function PortalDashboard() {
                     {prop.neighborhood} · {prop.city}
                   </p>
                   <h4 className="text-sm font-bold text-foreground mb-1 truncate">{buildPropertyTitle(prop)}</h4>
+                  <p className="text-micro text-status-ok font-semibold mb-2 truncate">{matchLabel(prop.match_score)} · {matchReason(prop)}</p>
                   <p className="text-sm font-bold text-foreground mb-3">
                     {formatCurrencyBRL(prop.price)}{" "}
                     {prop.listing_type === "rent" && <span className="text-micro font-normal text-muted-foreground">/mês</span>}
