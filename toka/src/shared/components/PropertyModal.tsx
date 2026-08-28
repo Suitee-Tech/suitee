@@ -1,4 +1,4 @@
-import { useForm, useFieldArray } from "react-hook-form";
+import { Controller, useForm, useFieldArray } from "react-hook-form";
 import {
   Building2,
   MapPin,
@@ -241,9 +241,6 @@ export function PropertyModal({ isOpen, onClose, property }: PropertyModalProps)
   const [imagesHaveErrors, setImagesHaveErrors] = useState(false);
 
   const postalCode = watch("address.postalCode");
-  const price = watch("price");
-  const condominiumFee = watch("condominiumFee");
-  const propertyTax = watch("propertyTax");
   const addressForGeocode = watch("address");
   const latitude = watch("address.latitude");
   const longitude = watch("address.longitude");
@@ -259,10 +256,6 @@ export function PropertyModal({ isOpen, onClose, property }: PropertyModalProps)
       return `CEP incompleto (${digits.length}/8 dígitos) — ex.: 01310-100`;
     },
   });
-  const priceField = register("price", { min: 0 });
-  const condominiumFeeField = register("condominiumFee", { min: 0 });
-  const propertyTaxField = register("propertyTax", { min: 0 });
-
   if (!isOpen) return null;
 
   const onSubmit = async (data: PropertyFormData) => {
@@ -617,20 +610,22 @@ export function PropertyModal({ isOpen, onClose, property }: PropertyModalProps)
                 <label className="flex items-center gap-2 text-sm font-bold text-foreground mb-2">
                   <DollarSign className="w-4 h-4 text-muted-foreground" /> Valor (R$)
                 </label>
-                <MoneyInput
-                  ref={priceField.ref}
-                  name={priceField.name}
-                  onBlur={priceField.onBlur}
-                  fractionDigits={0}
-                  withSymbol
-                  value={typeof price === "number" ? price : undefined}
-                  onChange={(v) =>
-                    setValue("price", (v ?? 0) as any, {
-                      shouldDirty: true,
-                      shouldValidate: true,
-                    })
-                  }
-                  className="w-full bg-muted border border-border text-foreground text-sm rounded-xl px-4 py-3 outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-all font-medium"
+                <Controller
+                  control={control}
+                  name="price"
+                  rules={{ min: 0 }}
+                  render={({ field }) => (
+                    <MoneyInput
+                      ref={field.ref}
+                      name={field.name}
+                      onBlur={field.onBlur}
+                      fractionDigits={0}
+                      withSymbol
+                      value={typeof field.value === "number" ? field.value : undefined}
+                      onChange={(v) => field.onChange(v ?? 0)}
+                      className="w-full bg-muted border border-border text-foreground text-sm rounded-xl px-4 py-3 outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-all font-medium"
+                    />
+                  )}
                 />
               </div>
 
@@ -724,39 +719,42 @@ export function PropertyModal({ isOpen, onClose, property }: PropertyModalProps)
                   <label className="flex items-center gap-2 text-xs font-bold text-foreground mb-2">
                     Condomínio (R$)
                   </label>
-                  <MoneyInput
-                    ref={condominiumFeeField.ref}
-                    name={condominiumFeeField.name}
-                    onBlur={condominiumFeeField.onBlur}
-                    fractionDigits={0}
-                    value={typeof condominiumFee === "number" ? condominiumFee : undefined}
-                    onChange={(v) =>
-                      setValue(
-                        "condominiumFee",
-                        (v ?? 0) as any,
-                        { shouldDirty: true, shouldValidate: true },
-                      )
-                    }
-                    className="w-full bg-muted border border-border text-foreground text-sm rounded-xl px-3 py-2.5 outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-all font-medium"
+                  <Controller
+                    control={control}
+                    name="condominiumFee"
+                    rules={{ min: 0 }}
+                    render={({ field }) => (
+                      <MoneyInput
+                        ref={field.ref}
+                        name={field.name}
+                        onBlur={field.onBlur}
+                        fractionDigits={0}
+                        value={typeof field.value === "number" ? field.value : undefined}
+                        onChange={(v) => field.onChange(v ?? 0)}
+                        className="w-full bg-muted border border-border text-foreground text-sm rounded-xl px-3 py-2.5 outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-all font-medium"
+                      />
+                    )}
                   />
                 </div>
                 <div>
                   <label className="flex items-center gap-2 text-xs font-bold text-foreground mb-2">
                     IPTU (R$)
                   </label>
-                  <MoneyInput
-                    ref={propertyTaxField.ref}
-                    name={propertyTaxField.name}
-                    onBlur={propertyTaxField.onBlur}
-                    fractionDigits={0}
-                    value={typeof propertyTax === "number" ? propertyTax : undefined}
-                    onChange={(v) =>
-                      setValue("propertyTax", (v ?? 0) as any, {
-                        shouldDirty: true,
-                        shouldValidate: true,
-                      })
-                    }
-                    className="w-full bg-muted border border-border text-foreground text-sm rounded-xl px-3 py-2.5 outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-all font-medium"
+                  <Controller
+                    control={control}
+                    name="propertyTax"
+                    rules={{ min: 0 }}
+                    render={({ field }) => (
+                      <MoneyInput
+                        ref={field.ref}
+                        name={field.name}
+                        onBlur={field.onBlur}
+                        fractionDigits={0}
+                        value={typeof field.value === "number" ? field.value : undefined}
+                        onChange={(v) => field.onChange(v ?? 0)}
+                        className="w-full bg-muted border border-border text-foreground text-sm rounded-xl px-3 py-2.5 outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-all font-medium"
+                      />
+                    )}
                   />
                 </div>
               </div>
