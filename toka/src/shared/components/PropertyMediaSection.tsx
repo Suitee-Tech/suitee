@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useFieldArray } from "react-hook-form";
-import { ArrowDown, ArrowUp, Plus, Trash2, UploadCloud } from "lucide-react";
+import { ArrowDown, ArrowUp, Loader2, Plus, Trash2, UploadCloud, XCircle } from "lucide-react";
 import { getImgproxyUrl } from "../services/imgproxy";
 import { toGatewayUrl } from "../services/api";
 import { detectVideoPlatform } from "../services/video-platform";
@@ -15,7 +15,34 @@ type Props = {
   onAddPendingFile: (pendingId: string, file: File) => void;
   onRemovePendingFile: (pendingId: string) => void;
   onMarkDeleteFilename: (filename: string) => void;
+  /** Notifica o form sobre quantas imagens estão em validação/carregamento. */
+  onImagesLoadingChange?: (count: number) => void;
+  /** Notifica o form sobre imagens que falharam no carregamento (bloqueio de criação). */
+  onImagesErrorChange?: (hasErrors: boolean) => void;
 };
+
+// Valida se o arquivo realmente renderiza como imagem (onload) com timeout.
+// O preview (blob) aparece imediatamente; o card fica "carregando" até o
+// probe terminar. Falha/timeout marca a entrada como inválida.
+const IMAGE_PROBE_TIMEOUT_MS = 20_000;
+
+const probeImage = (url: string, timeoutMs = IMAGE_PROBE_TIMEOUT_MS): Promise<void> =>
+  new Promise((resolve, reject) => {
+    const img = new Image();
+    const timer = window.setTimeout(() => {
+      img.src = "";
+      reject(new Error("timeout"));
+    }, timeoutMs);
+    img.onload = () => {
+      window.clearTimeout(timer);
+      resolve();
+    };
+    img.onerror = () => {
+      window.clearTimeout(timer);
+      reject(new Error("invalid image"));
+    };
+    img.src = url;
+  });
 
 const newPendingId = () => {
   const id =
@@ -35,6 +62,8 @@ export function PropertyMediaSection({
   onAddPendingFile,
   onRemovePendingFile,
   onMarkDeleteFilename,
+  onImagesLoadingChange,
+  onImagesErrorChange,
 }: Props) {
   const {
     fields: imageFields,
@@ -60,6 +89,25 @@ export function PropertyMediaSection({
   const videos = watch("videos") || [];
   const [externalImageUrl, setExternalImageUrl] = useState("");
 
+  // Imagens em validação (spinner) e que falharam na validação.
+  const [processingUrls, setProcessingUrls] = useState<Set<string>>(new Set());
+  const [failedUrls, setFailedUrls] = useState<Set<string>>(new Set());
+
+  useEffect(() => {
+    onImagesLoadingChange?.(processingUrls.size);
+  }, [processingUrls.size, onImagesLoadingChange]);
+
+  useEffect(() => {
+    onImagesErrorChange?.(failedUrls.size > 0);
+  }, [failedUrls.size, onImagesErrorChange]);
+
+  const dropFrom = (set: Set<string>, url: string): Set<string> => {
+    if (!set.has(url)) return set;
+    const next = new Set(set);
+    next.delete(url);
+    return next;
+  };
+
   // Ciclo de vida dos blob URLs de preview: criados aqui, revogados apenas
   // quando o item é removido DE VERDADE (ou no desmonte do form). Um blob
   // revogado antes do item sair da tela — ou nunca revogado até um reload —
@@ -80,14 +128,12 @@ export function PropertyMediaSection({
     };
   }, []);
 
-  const firstImageUrl = images[0]?.url;
-
-  useEffect(() => {
-    if (!firstImageUrl) return;
-    if (getValues("image") === firstImageUrl) return;
-    setValue("image", firstImageUrl, { shouldDirty: true });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [firstImageUrl, setValue]);
+  // Sincroniza a capa ("image") de forma EVENT-DRIVEN (append/remove/move),
+  // nunca via efeito por render — zero risco de escrever outros campos.
+  const syncCoverFromFirst = () => {
+    const first = watch("images")?.[0]?.url ?? "";
+    setValue("image", first, { shouldDirty: true });
+  };
 
   const isNew = !propertyId;
 
@@ -109,6 +155,19 @@ export function PropertyMediaSection({
       const url = URL.createObjectURL(f);
       liveBlobsRef.current.add(url);
       appendImage({ url, order: images.length, filename: pendingId });
+      if (images.length === 0) syncCoverFromFirst();
+      // Validação de render com timeout: enquanto valida, o card mostra
+      // spinner e o form bloqueia a criação; falha/timeout marca como
+      // inválida (nunca vira imagem quebrada no imóvel).
+      setProcessingUrls((prev) => new Set(prev).add(url));
+      probeImage(url)
+        .then(() => {
+          setProcessingUrls((prev) => dropFrom(prev, url));
+        })
+        .catch(() => {
+          setProcessingUrls((prev) => dropFrom(prev, url));
+          setFailedUrls((prev) => new Set(prev).add(url));
+        });
     }
   };
 
@@ -116,11 +175,12 @@ export function PropertyMediaSection({
     const url = externalImageUrl.trim();
     if (!url) return;
     appendImage({ url, order: images.length });
+    if (images.length === 0) syncCoverFromFirst();
     setExternalImageUrl("");
   };
 
   const onRemoveImage = (idx: number) => {
-    const current = images[idx];
+    const current = images[idx] || (imageFields[idx] as any) || {};
     if (current?.filename && typeof current.filename === "string") {
       if (current.filename.startsWith("pending:")) onRemovePendingFile(current.filename);
       else onMarkDeleteFilename(current.filename);
@@ -128,8 +188,11 @@ export function PropertyMediaSection({
     // Revoga o blob DEPOIS de remover o campo — o <img> some no mesmo
     // render, sem janela em que a URL já revogada ainda é referenciada.
     removeImage(idx);
+    syncCoverFromFirst();
     if (current?.url?.startsWith("blob:")) {
       liveBlobsRef.current.delete(current.url);
+      setProcessingUrls((prev) => dropFrom(prev, current.url!));
+      setFailedUrls((prev) => dropFrom(prev, current.url!));
       try {
         URL.revokeObjectURL(current.url);
       } catch {
@@ -186,11 +249,36 @@ export function PropertyMediaSection({
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {imageFields.map((f, idx) => {
               const item = images[idx] || {};
-              const src = renderUrl(item.url);
+              const fieldUrl = (f as any)?.url;
+              // Alinha a renderização ao campo do fieldArray (f.url) — a
+              // dupla fonte (watch vs fields) pode divergir por um render e
+              // criar card vazio/quebrado.
+              const src = renderUrl(fieldUrl || item.url);
+              if (!src) return null;
               return (
                 <div key={f.id} className="border border-border bg-card rounded-2xl overflow-hidden">
-                  <div className="aspect-[16/10] bg-muted">
-                    {src ? <img src={src} className="w-full h-full object-cover" /> : null}
+                  <div className="aspect-[16/10] bg-muted relative">
+                    <img src={src} className="w-full h-full object-cover" />
+                    {(processingUrls.has(src) || failedUrls.has(src)) && (
+                      <div className="absolute inset-0 bg-foreground/60 backdrop-blur-sm flex flex-col items-center justify-center gap-2 text-white">
+                        {processingUrls.has(src) ? (
+                          <>
+                            <Loader2 className="h-6 w-6 animate-spin" />
+                            <span className="text-xs font-bold">Carregando imagem…</span>
+                            <span className="text-[10px] opacity-80">
+                              validando arquivo (timeout {Math.round(IMAGE_PROBE_TIMEOUT_MS / 1000)}s)
+                            </span>
+                          </>
+                        ) : (
+                          <>
+                            <XCircle className="h-6 w-6 text-status-critical" />
+                            <span className="text-xs font-bold max-w-[220px] text-center">
+                              Não foi possível carregar a imagem — remova e tente novamente.
+                            </span>
+                          </>
+                        )}
+                      </div>
+                    )}
                   </div>
                   <div className="p-3 space-y-2">
                     <input
@@ -203,7 +291,7 @@ export function PropertyMediaSection({
                         <button
                           type="button"
                           disabled={idx === 0}
-                          onClick={() => moveImage(idx, idx - 1)}
+                          onClick={() => { moveImage(idx, idx - 1); syncCoverFromFirst(); }}
                           className="p-2 bg-card border border-border text-foreground rounded-lg disabled:opacity-50"
                         >
                           <ArrowUp className="w-4 h-4" />
@@ -211,7 +299,7 @@ export function PropertyMediaSection({
                         <button
                           type="button"
                           disabled={idx === imageFields.length - 1}
-                          onClick={() => moveImage(idx, idx + 1)}
+                          onClick={() => { moveImage(idx, idx + 1); syncCoverFromFirst(); }}
                           className="p-2 bg-card border border-border text-foreground rounded-lg disabled:opacity-50"
                         >
                           <ArrowDown className="w-4 h-4" />

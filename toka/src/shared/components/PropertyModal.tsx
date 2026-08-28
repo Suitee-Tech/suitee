@@ -13,6 +13,7 @@ import {
   Trash2,
   ChevronsUpDown,
   Check,
+  Loader2,
 } from "lucide-react";
 import { clsx } from "clsx";
 import { useMemo, useRef, useState } from "react";
@@ -234,6 +235,10 @@ export function PropertyModal({ isOpen, onClose, property }: PropertyModalProps)
 
   const [openOwnerCombobox, setOpenOwnerCombobox] = useState<Record<string, boolean>>({});
   const [openBrokerCombobox, setOpenBrokerCombobox] = useState<Record<string, boolean>>({});
+  // Enquanto alguma imagem está sendo carregada/validada (ou falhou), a
+  // criação fica bloqueada — garante que nenhum imóvel nasça sem as imagens.
+  const [imagesLoadingCount, setImagesLoadingCount] = useState(0);
+  const [imagesHaveErrors, setImagesHaveErrors] = useState(false);
 
   const postalCode = watch("address.postalCode");
   const price = watch("price");
@@ -263,6 +268,16 @@ export function PropertyModal({ isOpen, onClose, property }: PropertyModalProps)
   const onSubmit = async (data: PropertyFormData) => {
     const isCurrent = beginScopedRequest();
     try {
+      // Bloqueio de persistência: imagem ainda carregando ou com falha não
+      // pode virar imóvel/imagem quebrada.
+      if (imagesLoadingCount > 0) {
+        toast.info("Aguarde as imagens terminarem de carregar para salvar.");
+        return;
+      }
+      if (imagesHaveErrors) {
+        toast.error("Há imagem(ns) com falha de carregamento — remova-as ou tente novamente antes de salvar.");
+        return;
+      }
       // O backend exige `state` (nome) E `stateCode` (sigla). O formulário
       // costuma ter só a sigla digitada — completa o nome (e vice-versa)
       // antes de enviar, para nunca mandar `state: ""`.
@@ -277,7 +292,7 @@ export function PropertyModal({ isOpen, onClose, property }: PropertyModalProps)
       };
 
       const normalizedImages = (data.images || [])
-        .filter((img) => img?.url)
+        .filter((img) => img?.url && String(img.url).trim() !== "")
         .map((img, idx) => ({ ...img, order: idx }));
 
       const normalizedVideos = (data.videos || [])
@@ -418,8 +433,11 @@ export function PropertyModal({ isOpen, onClose, property }: PropertyModalProps)
 
             if (failed > 0 && isCurrent()) {
               toast.error(
-                `${failed} imagem(ns) não foram salvas no imóvel. Tente novamente nos detalhes.`,
+                `${failed} imagem(ns) não puderam ser salvas no imóvel. Repita a tentativa para garantir que as fotos fiquem persistidas.`,
               );
+              // Mantém o formulário aberto com as pendentes — reenviar fará o
+              // re-upload; fechar aqui deixaria o imóvel sem as fotos.
+              return;
             }
           }
 
@@ -789,6 +807,8 @@ export function PropertyModal({ isOpen, onClose, property }: PropertyModalProps)
                   }
                   onRemovePendingFile={(pendingId) => pendingFilesRef.current.delete(pendingId)}
                   onMarkDeleteFilename={(filename) => pendingDeletesRef.current.push(filename)}
+                  onImagesLoadingChange={setImagesLoadingCount}
+                  onImagesErrorChange={setImagesHaveErrors}
                 />
               </div>
             </div>
@@ -1143,6 +1163,12 @@ export function PropertyModal({ isOpen, onClose, property }: PropertyModalProps)
       </div>
 
       <div className="flex-none px-6 py-4 border-t border-border bg-muted /50 flex items-center justify-end gap-3 shrink-0">
+        {imagesLoadingCount > 0 && (
+          <span className="mr-auto text-xs text-muted-foreground flex items-center gap-1.5">
+            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            Aguardando {imagesLoadingCount} imagem(ns) carregar…
+          </span>
+        )}
         <Button
           type="button"
           onClick={onClose}
@@ -1157,6 +1183,7 @@ export function PropertyModal({ isOpen, onClose, property }: PropertyModalProps)
           form="property-form"
           loading={isSubmitting}
           loadingText={property ? "Salvando…" : "Criando…"}
+          disabled={imagesLoadingCount > 0}
           className="px-5 text-sm font-bold bg-primary-600 hover:bg-primary-700 shadow-sm"
         >
           {property ? "Salvar Alterações" : "Criar Imóvel"}
