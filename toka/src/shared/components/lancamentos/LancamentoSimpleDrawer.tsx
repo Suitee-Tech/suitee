@@ -25,12 +25,14 @@ import { Button } from "../../ui/button";
 import { formatCurrencyBRL0 } from "../../utils/format";
 import { statusBadgeVariant, statusLabel } from "../../lib/lancamentos/status";
 import type { Lancamento, RoyaltyLancamento, TransferLancamento } from "../../lib/lancamentos/types";
+import { DivergenceResolutionCard } from "./DivergenceResolutionCard";
 
 export interface LancamentoSimpleDrawerActions {
   canApprove?: boolean;
   canProcess?: boolean;
   canDownloadReceipt?: boolean;
   canSettle?: boolean;
+  settling?: boolean;
   onApprove?: () => void;
   onProcess?: () => void;
   onDownloadReceipt?: () => void;
@@ -41,6 +43,8 @@ interface LancamentoSimpleDrawerProps {
   lancamento: Lancamento | null;
   onClose: () => void;
   onNavigate?: (l: Lancamento) => void;
+  divergenceActionLabel?: string;
+  onResolveDivergence?: (l: Lancamento) => void;
   actions?: LancamentoSimpleDrawerActions;
 }
 
@@ -67,7 +71,7 @@ const KIND_HEADER: Record<Lancamento["kind"], { title: string; icon: typeof File
   transaction: { title: "Detalhes do Lançamento de Caixa", icon: Wallet },
 };
 
-export function LancamentoSimpleDrawer({ lancamento, onClose, onNavigate, actions }: LancamentoSimpleDrawerProps) {
+export function LancamentoSimpleDrawer({ lancamento, onClose, onNavigate, divergenceActionLabel, onResolveDivergence, actions }: LancamentoSimpleDrawerProps) {
   const [isExpanded, setIsExpanded] = useState(false);
 
   const copyId = () => {
@@ -108,6 +112,11 @@ export function LancamentoSimpleDrawer({ lancamento, onClose, onNavigate, action
 
             <div className="flex-1 overflow-y-auto p-6 space-y-6">
               <StatusBlock lancamento={lancamento} />
+              <DivergenceResolutionCard
+                lancamento={lancamento}
+                actionLabel={divergenceActionLabel}
+                onAction={onResolveDivergence ? () => onResolveDivergence(lancamento) : undefined}
+              />
               <FactsBlock lancamento={lancamento} />
               {lancamento.kind === "transfer" && <TransferSection l={lancamento} />}
               {lancamento.kind === "royalty" && <RoyaltySection l={lancamento} />}
@@ -269,7 +278,13 @@ function Footer({
           </Button>
         )}
         {actions?.canSettle && (
-          <Button variant="default" size="sm" onClick={actions.onSettle}>
+          <Button
+            variant="default"
+            size="sm"
+            onClick={actions.onSettle}
+            loading={actions.settling}
+            loadingText="Baixando..."
+          >
             <CheckCircle2 className="w-4 h-4" /> Dar baixa
           </Button>
         )}
@@ -314,4 +329,3 @@ function Section({ title, children }: { title: string; children: React.ReactNode
     </div>
   );
 }
-

@@ -2,8 +2,8 @@ package handlers
 
 import (
 	"fmt"
+	"io"
 	"net/http"
-	"path/filepath"
 	"strings"
 	"time"
 
@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/oginoino/toca/pkg/audit"
 	"github.com/oginoino/toca/pkg/context"
+	"github.com/oginoino/toca/pkg/logger"
 	"github.com/oginoino/toca/pkg/response"
 	"github.com/oginoino/toca/pkg/storage"
 )
@@ -28,7 +29,7 @@ type ProofUploadHandler struct {
 }
 
 const (
-	ProofBucket = "financial-proofs"
+	ProofBucket = storage.FinancialProofsBucket
 	ProofURLTTL = 24 * time.Hour
 )
 
@@ -40,6 +41,12 @@ var validProofKinds = map[string]bool{
 	"payout":     true,
 	"charge":     true,
 	"commission": true,
+}
+
+var proofExtensionByContentType = map[string]string{
+	"application/pdf": ".pdf",
+	"image/jpeg":      ".jpg",
+	"image/png":       ".png",
 }
 
 func NewProofUploadHandler(s storage.Service) *ProofUploadHandler {
@@ -69,7 +76,7 @@ type ProofUploadResponse struct {
 // @Router       /proofs [post]
 func (h *ProofUploadHandler) Upload(c *gin.Context) {
 	if h.storage == nil {
-		response.Error(c, http.StatusServiceUnavailable, "proof upload disabled: storage is not configured")
+		response.Error(c, http.StatusServiceUnavailable, "proof storage is not configured")
 		return
 	}
 
@@ -100,13 +107,23 @@ func (h *ProofUploadHandler) Upload(c *gin.Context) {
 	}
 	defer f.Close()
 
-	contentType := file.Header.Get("Content-Type")
-	if contentType == "" {
-		contentType = "application/octet-stream"
+	// Nao confia no Content-Type informado pelo navegador. Detectar os bytes
+	// impede que um executavel renomeado para .pdf seja persistido no bucket.
+	header := make([]byte, 512)
+	n, readErr := f.Read(header)
+	if readErr != nil && readErr != io.EOF {
+		respondInternalError(c, readErr)
+		return
 	}
-	ext := strings.ToLower(filepath.Ext(file.Filename))
-	if ext == "" {
-		ext = ".bin"
+	if _, err := f.Seek(0, io.SeekStart); err != nil {
+		respondInternalError(c, err)
+		return
+	}
+	contentType := http.DetectContentType(header[:n])
+	ext, allowed := proofExtensionByContentType[contentType]
+	if !allowed {
+		response.ValidationError(c, "file must be PDF, JPG or PNG")
+		return
 	}
 	// Object path layout: <tenant>/<kind>/<yyyy-mm>/<uuid><ext>
 	// Mantém arquivos isolados por tenant + facilita TTL/cleanup por mês.
@@ -115,7 +132,12 @@ func (h *ProofUploadHandler) Upload(c *gin.Context) {
 		tenantID, kind, now.Format("2006-01"), uuid.NewString(), ext)
 
 	if _, err := h.storage.Upload(ctx, h.bucket, objName, contentType, f); err != nil {
-		response.InternalServerError(c, fmt.Sprintf("storage upload failed: %v", err))
+		logger.ErrorContext(ctx, "financial proof upload failed",
+			"bucket", h.bucket,
+			"kind", kind,
+			"error", err.Error(),
+		)
+		response.Error(c, http.StatusServiceUnavailable, "proof storage temporarily unavailable")
 		return
 	}
 
@@ -125,7 +147,19 @@ func (h *ProofUploadHandler) Upload(c *gin.Context) {
 	// path; a UI chama /proofs/sign novamente quando o usuário clica.
 	signed, err := h.storage.GetPresignedURL(ctx, h.bucket, objName, ProofURLTTL)
 	if err != nil {
-		response.InternalServerError(c, fmt.Sprintf("sign url failed: %v", err))
+		logger.ErrorContext(ctx, "financial proof signing failed",
+			"bucket", h.bucket,
+			"kind", kind,
+			"error", err.Error(),
+		)
+		if cleanupErr := h.storage.Delete(ctx, h.bucket, objName); cleanupErr != nil {
+			logger.WarnContext(ctx, "failed to clean up unsigned financial proof",
+				"bucket", h.bucket,
+				"object", objName,
+				"error", cleanupErr.Error(),
+			)
+		}
+		response.Error(c, http.StatusServiceUnavailable, "proof signing temporarily unavailable")
 		return
 	}
 

@@ -2,6 +2,24 @@ package storage
 
 import "testing"
 
+func TestNewFromEnvFailsClosedForInvalidProviderConfiguration(t *testing.T) {
+	t.Run("supabase credentials are required", func(t *testing.T) {
+		t.Setenv("STORAGE_PROVIDER", "supabase")
+		t.Setenv("SUPABASE_URL", "")
+		t.Setenv("SUPABASE_SERVICE_ROLE_KEY", "")
+		if _, err := NewFromEnv(); err == nil {
+			t.Fatal("NewFromEnv() should reject incomplete Supabase configuration")
+		}
+	})
+
+	t.Run("unknown provider is rejected", func(t *testing.T) {
+		t.Setenv("STORAGE_PROVIDER", "unknown")
+		if _, err := NewFromEnv(); err == nil {
+			t.Fatal("NewFromEnv() should reject an unsupported provider")
+		}
+	})
+}
+
 func TestLocalUploadsURLUsesActiveEnvironment(t *testing.T) {
 	tests := []struct {
 		name    string

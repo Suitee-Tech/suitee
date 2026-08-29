@@ -258,6 +258,18 @@ func (c *Commission) Approve() error {
 // fluxos manuais (conciliação) marcam direto como pago.
 func (c *Commission) MarkPaid(proofURL, note string) error {
 	if c.Status == StatusPaid {
+		changed := false
+		if proofURL != "" && proofURL != c.ProofURL {
+			c.ProofURL = proofURL
+			changed = true
+		}
+		if note != "" && note != c.Note {
+			c.Note = note
+			changed = true
+		}
+		if changed {
+			c.UpdatedAt = time.Now()
+		}
 		return nil
 	}
 	if c.Status != StatusPending && c.Status != StatusApproved {

@@ -318,23 +318,36 @@ func (s *CommissionService) markPaidWithProof(ctx context.Context, tenantID, id,
 		return nil, err
 	}
 	prev := c.Status
+	previousProofURL := c.ProofURL
+	previousNote := c.Note
 	expectedUpdatedAt := c.UpdatedAt
 	if err := c.MarkPaid(proofURL, note); err != nil {
 		return nil, err
 	}
-	if c.Status != prev {
+	statusChanged := c.Status != prev
+	evidenceChanged := c.ProofURL != previousProofURL || c.Note != previousNote
+	if statusChanged || evidenceChanged {
 		if err := s.persistLifecycleTransition(ctx, c, prev, expectedUpdatedAt); err != nil {
 			return nil, err
 		}
+		action := "mark_paid"
+		if !statusChanged {
+			action = "attach_payment_evidence"
+		}
 		audit.Record(ctx, audit.Entry{
-			Action:     "mark_paid",
+			Action:     action,
 			EntityType: "Commission",
 			EntityID:   c.ID,
-			Before:     map[string]any{"status": prev},
+			Before: map[string]any{
+				"status":    prev,
+				"proof_url": previousProofURL != "",
+				"note":      previousNote != "",
+			},
 			After: map[string]any{
 				"status":    c.Status,
 				"paid_at":   c.PaidAt,
-				"proof_url": proofURL != "",
+				"proof_url": c.ProofURL != "",
+				"note":      c.Note != "",
 			},
 		})
 	}

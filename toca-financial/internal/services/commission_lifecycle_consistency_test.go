@@ -74,3 +74,48 @@ func TestStandaloneCommissionCASConflictDoesNotOverwriteNewerState(t *testing.T)
 	assert.Equal(t, commission.StatusPending, repo.commission.Status)
 	assert.Zero(t, repo.casWrites)
 }
+
+func TestPaidCommissionCanAttachMissingPaymentEvidence(t *testing.T) {
+	paid := commission.New("deal-proof", "broker-proof", 100, "tenant-proof")
+	paid.Status = commission.StatusPaid
+	paidAt := time.Now().Add(-time.Hour)
+	paid.PaidAt = &paidAt
+	repo := &commissionLifecycleRepo{commission: paid}
+	service := NewCommissionService(repo)
+
+	updated, err := service.MarkPaidWithProof(
+		context.Background(),
+		paid.TenantID,
+		paid.ID,
+		"https://files.example/commission-proof.pdf",
+		"PIX conferido no extrato",
+	)
+
+	require.NoError(t, err)
+	assert.Equal(t, commission.StatusPaid, updated.Status)
+	assert.True(t, updated.PaidAt.Equal(paidAt))
+	assert.Equal(t, "https://files.example/commission-proof.pdf", updated.ProofURL)
+	assert.Equal(t, "PIX conferido no extrato", updated.Note)
+	assert.Equal(t, 1, repo.casWrites)
+}
+
+func TestPaidCommissionEvidenceRetryIsNoOp(t *testing.T) {
+	paid := commission.New("deal-proof-retry", "broker-proof-retry", 100, "tenant-proof-retry")
+	paid.Status = commission.StatusPaid
+	paid.ProofURL = "https://files.example/commission-proof.pdf"
+	paid.Note = "PIX conferido no extrato"
+	repo := &commissionLifecycleRepo{commission: paid}
+	service := NewCommissionService(repo)
+
+	updated, err := service.MarkPaidWithProof(
+		context.Background(),
+		paid.TenantID,
+		paid.ID,
+		paid.ProofURL,
+		paid.Note,
+	)
+
+	require.NoError(t, err)
+	assert.Equal(t, paid.ProofURL, updated.ProofURL)
+	assert.Zero(t, repo.casWrites)
+}

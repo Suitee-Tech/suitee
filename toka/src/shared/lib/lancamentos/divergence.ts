@@ -97,3 +97,17 @@ export function describeDivergence(info: DivergenceInfo): string {
   }
 }
 
+export function divergenceReasonLabel(info: DivergenceInfo): string {
+  switch (info.reason) {
+    case "amount_mismatch": {
+      const delta = info.delta ?? 0;
+      const sign = delta > 0 ? "+" : "−";
+      const formatter = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
+      return `Diferença ${sign}${formatter.format(Math.abs(delta))}`;
+    }
+    case "missing_proof":
+      return "Sem comprovante";
+    case "missing_timestamp":
+      return "Sem data de liquidação";
+  }
+}

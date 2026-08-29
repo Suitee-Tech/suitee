@@ -3,6 +3,7 @@ import { AlertOctagon, ArrowDownCircle, ArrowUpCircle, Clock } from "lucide-reac
 import { clsx } from "clsx";
 
 import { formatCurrencyBRL0 } from "../../utils/format";
+import { computeDivergence } from "../../lib/lancamentos/divergence";
 import type { Lancamento } from "../../lib/lancamentos/types";
 
 interface LancamentosKpisProps {
@@ -17,15 +18,23 @@ interface KpiBucket {
   amount: number;
 }
 
+interface DivergenceBucket extends KpiBucket {
+  differenceAmount: number;
+}
+
 function emptyBucket(): KpiBucket {
   return { count: 0, amount: 0 };
+}
+
+function emptyDivergenceBucket(): DivergenceBucket {
+  return { count: 0, amount: 0, differenceAmount: 0 };
 }
 
 export function classifyLancamentos(lancamentos: Lancamento[]) {
   const aReceber = emptyBucket();
   const aPagar = emptyBucket();
   const vencidos = emptyBucket();
-  const divergencias = emptyBucket();
+  const divergencias = emptyDivergenceBucket();
 
   for (const l of lancamentos) {
     const openish = l.status === "pendente" || l.status === "aprovado" || l.status === "parcial" || l.status === "vencido";
@@ -51,9 +60,13 @@ export function classifyLancamentos(lancamentos: Lancamento[]) {
       vencidos.amount += l.amount || 0;
     }
 
-    if (l.timeline_summary.divergence_flag) {
+    const divergence = computeDivergence(l);
+    if (divergence) {
       divergencias.count += 1;
       divergencias.amount += l.amount || 0;
+      if (divergence.reason === "amount_mismatch") {
+        divergencias.differenceAmount += Math.abs(divergence.delta ?? 0);
+      }
     }
   }
 
@@ -70,10 +83,16 @@ export function LancamentosKpis({ lancamentos, onSelect }: LancamentosKpisProps)
       <KpiCard icon={Clock} label="Vencidos" bucket={vencidos} tone="critical" onClick={() => onSelect?.("vencidos")} />
       <KpiCard
         icon={AlertOctagon}
-        label="Em divergência"
+        label="Valor sob revisão"
         bucket={divergencias}
         tone="warning"
-        hint="Pago sem comprovante, valor divergente ou status terminal sem timestamp."
+        hint="Soma nominal dos lançamentos que precisam de conferência; não é necessariamente o valor da diferença."
+        amountCaption="Soma dos lançamentos sinalizados"
+        detail={
+          divergencias.differenceAmount > 0
+            ? `Diferença calculada: ${formatCurrencyBRL0(divergencias.differenceAmount)}`
+            : "Comprovante ou informação pendente"
+        }
         onClick={() => onSelect?.("divergencias")}
       />
     </div>
@@ -86,10 +105,12 @@ interface KpiCardProps {
   bucket: KpiBucket;
   tone: "ok" | "info" | "warning" | "critical";
   hint?: string;
+  amountCaption?: string;
+  detail?: string;
   onClick?: () => void;
 }
 
-function KpiCard({ icon: Icon, label, bucket, tone, hint, onClick }: KpiCardProps) {
+function KpiCard({ icon: Icon, label, bucket, tone, hint, amountCaption, detail, onClick }: KpiCardProps) {
   const toneClasses = {
     ok: "text-status-ok bg-status-ok-soft border-status-ok/20",
     info: "text-status-info bg-status-info-soft border-status-info/20",
@@ -123,9 +144,11 @@ function KpiCard({ icon: Icon, label, bucket, tone, hint, onClick }: KpiCardProp
       <div className="min-w-0">
         <div className="text-xs font-bold uppercase tracking-wide opacity-80">{label}</div>
         <div className="text-lg font-bold tabular-nums mt-0.5 text-foreground">{formatCurrencyBRL0(bucket.amount)}</div>
+        {amountCaption && <div className="text-[11px] text-muted-foreground">{amountCaption}</div>}
         <div className="text-xs text-muted-foreground mt-0.5">
           {bucket.count} {bucket.count === 1 ? "lançamento" : "lançamentos"}
         </div>
+        {detail && <div className="mt-1 text-[11px] font-semibold text-foreground/75">{detail}</div>}
       </div>
     </button>
   );

@@ -2,7 +2,6 @@ package handlers
 
 import (
 	"net/http"
-	"os"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -242,22 +241,15 @@ func SetupRouter(
 	financialPreviewService.SetCrossCompanyLookup(crossRepo)
 	financialPreviewHandler := NewFinancialPreviewHandler(financialPreviewService)
 
-	// Optional: Supabase storage para proofs. Quando as envs não estão
-	// configuradas, registra o handler com storage=nil e o endpoint
-	// devolve 500 explicativo no upload (feature flag-friendly).
+	// O provedor de comprovantes acompanha STORAGE_PROVIDER em cada ambiente
+	// (Supabase em beta/producao; S3 ou local quando explicitamente configurado).
+	// Em caso de configuracao invalida, o endpoint permanece registrado e
+	// devolve 503 sem derrubar o restante do servico financeiro.
 	proofUploadHandler := NewProofUploadHandler(nil)
-	if supURL, supKey := os.Getenv("SUPABASE_URL"), os.Getenv("SUPABASE_SERVICE_ROLE_KEY"); supURL != "" && supKey != "" {
-		if sup, sErr := storage.NewSupabaseStorage(storage.SupabaseConfig{
-			URL:            supURL,
-			PublicURL:      os.Getenv("SUPABASE_PUBLIC_URL"),
-			ServiceRoleKey: supKey,
-		}); sErr == nil {
-			proofUploadHandler = NewProofUploadHandler(sup)
-		} else {
-			logger.Warn("supabase storage init failed; proofs upload disabled", "error", sErr.Error())
-		}
+	if proofStorage, sErr := storage.NewFromEnv(); sErr == nil {
+		proofUploadHandler = NewProofUploadHandler(proofStorage)
 	} else {
-		logger.Warn("SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY ausentes; /proofs desabilitado")
+		logger.Warn("proof storage init failed; proofs upload disabled", "error", sErr.Error())
 	}
 
 	permissionProvider := auth.NewCorePermissionProvider(clients.NewCoreClient())
