@@ -363,6 +363,7 @@ func SetupRouter(
 	proofs := secured.Group("/proofs")
 	{
 		proofs.POST("", auth.RequirePermission(permissionProvider, "finance:write"), proofUploadHandler.Upload)
+		proofs.GET("/content/:token", auth.RequirePermission(permissionProvider, "finance:read"), proofUploadHandler.View)
 	}
 
 	// Phase 6 — demonstrativo mensal do proprietário (admin scope)

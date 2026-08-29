@@ -26,6 +26,7 @@ import { formatCurrencyBRL0 } from "../../utils/format";
 import { statusBadgeVariant, statusLabel } from "../../lib/lancamentos/status";
 import type { Lancamento, RoyaltyLancamento, TransferLancamento } from "../../lib/lancamentos/types";
 import { DivergenceResolutionCard } from "./DivergenceResolutionCard";
+import { FinancialProofCard } from "./FinancialProofCard";
 
 export interface LancamentoSimpleDrawerActions {
   canApprove?: boolean;
@@ -222,14 +223,9 @@ function RoyaltySection({ l }: { l: RoyaltyLancamento }) {
       {l.kind_data.recipient_label && <Fact icon={User} label="Recebedor" value={l.kind_data.recipient_label} />}
       {l.kind_data.source_deal_id && <Fact icon={FileText} label="Negócio origem" value={l.kind_data.source_deal_id} />}
       {l.kind_data.proof_url && (
-        <a
-          href={l.kind_data.proof_url}
-          target="_blank"
-          rel="noreferrer noopener"
-          className="col-span-2 inline-flex items-center gap-1 text-sm text-primary-600 hover:underline truncate"
-        >
-          <ExternalLink className="w-3.5 h-3.5" /> Comprovante
-        </a>
+        <div className="col-span-2">
+          <FinancialProofCard url={l.kind_data.proof_url} />
+        </div>
       )}
     </Section>
   );

@@ -8,6 +8,7 @@ import {
   DialogTitle,
 } from '../ui/dialog';
 import { Button } from '../ui/button';
+import { FinancialProofCard } from './lancamentos/FinancialProofCard';
 import {
   PayoutOrder,
   PayoutSettlementMethod,
@@ -197,12 +198,7 @@ export function PayoutOrderDetailModal({ order, onClose, onUpdated }: PayoutOrde
           )}
 
           {order.proof_url && (
-            <div className="rounded-md bg-emerald-50 p-3 text-xs">
-              <div className="font-bold text-emerald-700">Comprovante</div>
-              <a href={order.proof_url} target="_blank" rel="noreferrer" className="text-emerald-700 underline break-all">
-                {order.proof_filename || order.proof_url}
-              </a>
-            </div>
+            <FinancialProofCard url={order.proof_url} filename={order.proof_filename} />
           )}
         </div>
 

@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"mime"
+	"path/filepath"
 	"time"
 
 	"github.com/minio/minio-go/v7"
@@ -129,6 +131,27 @@ func (s *S3Storage) GetPresignedURL(ctx context.Context, bucket, filename string
 		return "", fmt.Errorf("failed to generate presigned URL: %w", err)
 	}
 	return url.String(), nil
+}
+
+func (s *S3Storage) Download(ctx context.Context, bucket, filename string) (io.ReadCloser, string, int64, error) {
+	object, err := s.client.GetObject(ctx, bucket, filename, minio.GetObjectOptions{})
+	if err != nil {
+		return nil, "", 0, fmt.Errorf("failed to open object in minio: %w", err)
+	}
+
+	info, err := object.Stat()
+	if err != nil {
+		_ = object.Close()
+		return nil, "", 0, fmt.Errorf("failed to stat object in minio: %w", err)
+	}
+	contentType := info.ContentType
+	if contentType == "" {
+		contentType = mime.TypeByExtension(filepath.Ext(filename))
+	}
+	if contentType == "" {
+		contentType = "application/octet-stream"
+	}
+	return object, contentType, info.Size, nil
 }
 
 func (s *S3Storage) GetPresignedPutURL(ctx context.Context, bucket, filename string, expiry time.Duration) (string, error) {
