@@ -25,6 +25,8 @@ import { toast } from "sonner";
 import { useNavigate } from "react-router";
 
 import { Button } from "../ui/button";
+import { DivergenceResolutionCard } from "./lancamentos/DivergenceResolutionCard";
+import { chargeToLancamento } from "../lib/lancamentos/mappers";
 import type { Charge } from "../services/charge.service";
 import { availableChargeActions, mapChargeStatus, type ChargeAction } from "../utils/charge";
 
@@ -42,6 +44,7 @@ interface ChargeDetailDrawerProps {
   propertyLabel?: string;
   onClose: () => void;
   onAction: (action: ChargeAction, charge: Charge) => void;
+  onResolveDivergence?: () => void;
 }
 
 const formatBRL = (cents: number | undefined) => {
@@ -133,7 +136,7 @@ const ACTION_META: Record<ChargeAction, { label: string; icon: typeof DollarSign
   receipt: { label: "Recibo", icon: Receipt, variant: "outline" },
 };
 
-export function ChargeDetailDrawer({ charge, contract, ownerLabel, tenantLabel, propertyLabel, onClose, onAction }: ChargeDetailDrawerProps) {
+export function ChargeDetailDrawer({ charge, contract, ownerLabel, tenantLabel, propertyLabel, onClose, onAction, onResolveDivergence }: ChargeDetailDrawerProps) {
   const [isExpanded, setIsExpanded] = useState(false);
   const navigate = useNavigate();
 
@@ -143,6 +146,7 @@ export function ChargeDetailDrawer({ charge, contract, ownerLabel, tenantLabel, 
   };
 
   const actions = charge ? availableChargeActions(charge.status) : [];
+  const lancamento = charge ? chargeToLancamento(charge) : null;
 
   return (
     <AnimatePresence>
@@ -207,6 +211,14 @@ export function ChargeDetailDrawer({ charge, contract, ownerLabel, tenantLabel, 
                 </div>
                 <StatusPill status={charge.status} />
               </div>
+
+              {lancamento && (
+                <DivergenceResolutionCard
+                  lancamento={lancamento}
+                  actionLabel={onResolveDivergence ? "Abrir conciliação" : undefined}
+                  onAction={onResolveDivergence}
+                />
+              )}
 
               <div className="grid grid-cols-2 gap-4">
                 <FactCell icon={ListTree} label="Tipo" value={CHARGE_TYPE_LABEL[charge.type] || charge.type} />
