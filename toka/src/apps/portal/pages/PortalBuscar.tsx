@@ -17,6 +17,7 @@ import { usePortalDealFavorites } from "../hooks/useDealResources";
 import { usePortalDeals } from "../context/PortalDealsContext";
 import { portalKeys } from "../hooks/queryKeys";
 import { PortalError } from "../components/PortalState";
+import { useDebouncedValue } from "../../../shared/hooks/useDebouncedValue";
 
 function formatCurrencyBRL(value: number) {
   if (!Number.isFinite(value)) return "—";
@@ -43,7 +44,7 @@ export function PortalBuscar() {
   const [scheduleModalOpen, setScheduleModalOpen] = useState(false);
   const [selectedPropertyId, setSelectedPropertyId] = useState<string | null>(null);
   const dealId = activeDeal?.id;
-  const normalizedQuery = query.trim();
+  const normalizedQuery = useDebouncedValue(query.trim(), 300);
   const searchQuery = useQuery<PortalPropertySummary[]>({
     queryKey: dealId
       ? portalKeys.dealPropertySearch(dealId, listingType, normalizedQuery)
@@ -173,7 +174,7 @@ export function PortalBuscar() {
       </div>
 
       <div className="px-5 mt-5 space-y-4">
-        {searchQuery.isPending &&
+        {(searchQuery.isPending || searchQuery.isFetching) &&
           Array.from({ length: 3 }).map((_, index) => (
             <div key={index} className="bg-card border border-border rounded-3xl shadow-sm overflow-hidden" aria-hidden="true">
               <Skeleton className="h-40 w-full rounded-none" />
@@ -196,7 +197,7 @@ export function PortalBuscar() {
           />
         )}
 
-        {!searchQuery.isPending && !searchQuery.isError && normalizedResults.map((prop) => {
+        {!searchQuery.isPending && !searchQuery.isFetching && !searchQuery.isError && normalizedResults.map((prop) => {
           const cityLine = `${prop.neighborhood || ""}${prop.neighborhood ? " · " : ""}${prop.city || ""}`;
           return (
             <div key={prop.id} className="bg-card border border-border rounded-3xl shadow-sm overflow-hidden">
@@ -251,7 +252,7 @@ export function PortalBuscar() {
           );
         })}
 
-        {!searchQuery.isPending && !searchQuery.isError && normalizedResults.length === 0 && (
+        {!searchQuery.isPending && !searchQuery.isFetching && !searchQuery.isError && normalizedResults.length === 0 && (
           <div className="mt-10">
             <EmptyState icon={SearchIcon} title="Nenhum imóvel" message="Nenhum imóvel encontrado para esta busca." />
           </div>

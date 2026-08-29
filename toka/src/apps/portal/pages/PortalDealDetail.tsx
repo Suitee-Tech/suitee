@@ -335,6 +335,19 @@ export function PortalDealDetail() {
     return STAGES.findIndex((s) => s.key === deal.status);
   }, [deal]);
 
+  const handlePrimaryAction = useCallback(() => {
+    if (currentIdx < 0 || !deal) return;
+    setExpandedStage(currentIdx);
+    if (typeof window !== "undefined") {
+      window.requestAnimationFrame(() => {
+        document.getElementById(`portal-stage-${deal.status.toLowerCase()}`)?.scrollIntoView({
+          behavior: "smooth",
+          block: "center",
+        });
+      });
+    }
+  }, [currentIdx, deal]);
+
   if (loading) {
     return <PortalLoading rows={5} />;
   }
@@ -446,7 +459,7 @@ export function PortalDealDetail() {
             const subtitle = stageTimestamp(stage.key, deal.history, deal.created_at);
 
             return (
-              <div key={stage.key} className="relative flex gap-4">
+              <div id={`portal-stage-${stage.key.toLowerCase()}`} key={stage.key} className="relative flex gap-4">
                 {i < STAGES.length - 1 && (
                   <div
                     className={clsx("absolute left-[11px] top-8 w-[2px] bottom-[-8px]", isCompleted ? "bg-border" : "bg-muted")}
@@ -518,7 +531,13 @@ export function PortalDealDetail() {
           <div className="bg-card border border-border rounded-3xl p-6 shadow-sm">
             <p className="text-title font-bold text-foreground mb-1.5">O que fazer agora</p>
             <p className="text-label text-muted-foreground mb-5 leading-relaxed">{cta.description}</p>
-            <Button className="w-full h-11 rounded-xl text-title font-bold bg-status-ok hover:bg-status-ok/90">{cta.label}</Button>
+            <Button
+              type="button"
+              onClick={handlePrimaryAction}
+              className="w-full h-11 rounded-xl text-title font-bold bg-status-ok hover:bg-status-ok/90"
+            >
+              {cta.label}
+            </Button>
           </div>
         </section>
       )}

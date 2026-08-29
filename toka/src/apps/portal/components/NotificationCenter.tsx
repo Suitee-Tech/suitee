@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Bell, Check, ExternalLink } from "lucide-react";
+import { Bell, Check, ExternalLink, Loader2, RefreshCw } from "lucide-react";
 import { Link } from "react-router";
 import { formatDistanceToNow } from "date-fns";
 import { ptBR } from "date-fns/locale";
@@ -13,14 +13,22 @@ export function NotificationCenter() {
   const [notifications, setNotifications] = useState<PortalNotification[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
   const [isOpen, setIsOpen] = useState(false);
+  const [isLoading, setIsLoading] = useState(true);
+  const [hasError, setHasError] = useState(false);
   const { onNotification } = usePortalWebSocket();
 
   const fetchNotifications = async () => {
+    setIsLoading(true);
+    setHasError(false);
     try {
       const [listRes, count] = await Promise.all([portalNotificationService.getList(10, 0), portalNotificationService.getUnreadCount()]);
       setNotifications(listRes.items || []);
       setUnreadCount(count || 0);
-    } catch {}
+    } catch {
+      setHasError(true);
+    } finally {
+      setIsLoading(false);
+    }
   };
 
   useEffect(() => {
@@ -66,7 +74,11 @@ export function NotificationCenter() {
   return (
     <Popover open={isOpen} onOpenChange={setIsOpen}>
       <PopoverTrigger asChild>
-        <button className="relative w-10 h-10 rounded-full bg-card border border-border flex items-center justify-center text-muted-foreground hover:bg-muted/50 transition-colors">
+        <button
+          type="button"
+          aria-label={unreadCount > 0 ? `Notificações: ${unreadCount} não lidas` : "Notificações"}
+          className="relative w-10 h-10 rounded-full bg-card border border-border flex items-center justify-center text-muted-foreground hover:bg-muted/50 transition-colors"
+        >
           <Bell className="w-5 h-5" />
           {unreadCount > 0 && <span className="absolute top-2 right-2 w-2 h-2 bg-status-critical rounded-full border border-white" />}
         </button>
@@ -82,7 +94,18 @@ export function NotificationCenter() {
         </div>
 
         <div className="max-h-[360px] overflow-y-auto">
-          {notifications.length === 0 ? (
+          {isLoading ? (
+            <div className="p-6 flex items-center justify-center gap-2 text-muted-foreground text-sm">
+              <Loader2 className="w-4 h-4 animate-spin" /> Carregando notificações...
+            </div>
+          ) : hasError ? (
+            <div className="p-6 text-center">
+              <p className="text-sm text-muted-foreground">Não foi possível carregar as notificações.</p>
+              <Button variant="ghost" size="sm" onClick={() => void fetchNotifications()} className="mt-2 text-xs font-semibold">
+                <RefreshCw className="w-3.5 h-3.5 mr-1" /> Tentar novamente
+              </Button>
+            </div>
+          ) : notifications.length === 0 ? (
             <div className="p-6 text-center text-muted-foreground text-sm">Nenhuma notificação encontrada.</div>
           ) : (
             <div className="divide-y divide-border">
@@ -143,4 +166,3 @@ export function NotificationCenter() {
     </Popover>
   );
 }
-

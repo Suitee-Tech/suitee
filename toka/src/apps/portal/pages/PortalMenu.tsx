@@ -2,7 +2,6 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { usePortalAuth } from "../context/PortalAuthContext";
 import { useNavigate } from "react-router";
 import { portalService } from "../services/portal.service";
-import { DealDTO } from "../../../shared/services/deal.service";
 import {
   User,
   Settings,
@@ -23,9 +22,9 @@ import {
   ChevronRight,
 } from "lucide-react";
 import { clsx } from "clsx";
-import { toast } from "sonner";
 import { Badge } from "../../../shared/ui/badge";
 import { Button } from "../../../shared/ui/button";
+import { usePortalDeals } from "../context/PortalDealsContext";
 
 interface MenuItem {
   label: string;
@@ -44,22 +43,9 @@ interface MenuSection {
 export function PortalMenu() {
   const { user, logout } = usePortalAuth();
   const navigate = useNavigate();
-  const [activeDeal, setActiveDeal] = useState<DealDTO | null>(null);
+  const { activeDeal } = usePortalDeals();
   const [openMaintenanceCount, setOpenMaintenanceCount] = useState<number>(0);
   const [openTicketsCount, setOpenTicketsCount] = useState<number>(0);
-
-  useEffect(() => {
-    (async () => {
-      try {
-        const d = await portalService.getDeals();
-        const list = Array.isArray(d) ? d : [];
-        const open = list.find((x) => x.status !== "CONVERTED" && x.status !== "CANCELLED") || list[0] || null;
-        setActiveDeal(open);
-      } catch {
-        toast.error("Erro ao carregar menu.");
-      }
-    })();
-  }, []);
 
   useEffect(() => {
     if (!activeDeal?.id) return;
@@ -152,9 +138,9 @@ export function PortalMenu() {
     },
   ];
 
-  const sections: MenuSection[] = rawSections
-    .map((section) => ({ ...section, items: section.items.filter((item) => !item.disabled) }))
-    .filter((section) => section.items.length > 0);
+  // Ações ainda não disponíveis continuam visíveis para não criar uma
+  // navegação inconsistente nem esconder capacidades previstas do portal.
+  const sections = rawSections;
 
   return (
     <div className="max-w-lg mx-auto bg-[#fafafa] min-h-screen pb-20">
@@ -184,6 +170,7 @@ export function PortalMenu() {
                       key={item.label}
                       onClick={item.onClick}
                       disabled={item.disabled}
+                      aria-disabled={item.disabled}
                       className={clsx(
                         "w-full flex items-center justify-between px-5 py-4 transition-colors",
                         !item.disabled && "hover:bg-muted/50",
