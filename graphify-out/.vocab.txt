@@ -11,6 +11,7 @@ abs
 absent
 absolute
 abuse
+acaba
 accent
 accept
 acceptance
@@ -292,6 +293,7 @@ authorized
 auto
 autoatendimento
 autocomplete
+autofill
 autom
 automa
 automaticamen
@@ -523,6 +525,7 @@ card
 cardinality
 cards
 carousel
+carrego
 carries
 cas
 cascade
@@ -697,6 +700,7 @@ compartilhadas
 compartilhamos
 compatibilidade
 compatibility
+compatible
 compendio
 compensating
 compet
@@ -903,6 +907,8 @@ criando
 criar
 crid
 crit
+criteria
+criterion
 critical
 crlf
 crm
@@ -1154,6 +1160,7 @@ dois
 dom
 domain
 domains
+dominant
 don
 done
 dono
@@ -1475,6 +1482,7 @@ file
 filename
 files
 fill
+filled
 fills
 filter
 filtered
@@ -1761,6 +1769,7 @@ ignore
 ignored
 ignores
 image
+imagem
 imagen
 imagens
 images
@@ -1901,6 +1910,7 @@ invalidation
 invariantes
 invariants
 invent
+inventory
 investidor
 investiga
 investigar
@@ -2025,11 +2035,13 @@ lifespan
 lightbox
 like
 likely
+lim
 limit
 limiter
 limites
 limiting
 limits
+limpando
 limpeza
 line
 linear
@@ -2152,6 +2164,7 @@ masonry
 massa
 match
 matched
+matcher
 matches
 matching
 material
@@ -2195,6 +2208,7 @@ metas
 method
 methods
 metodologia
+metric
 metrics
 metros
 meus
@@ -2284,6 +2298,7 @@ mover
 moves
 mrr
 mudan
+mudo
 mui
 multa
 multas
@@ -2416,6 +2431,7 @@ official
 offs
 offset
 oginoino
+oldest
 omitempty
 omits
 omitted
@@ -2770,6 +2786,7 @@ prerequisites
 present
 presentation
 preservar
+preservation
 preserve
 preserved
 preserves
@@ -2999,6 +3016,7 @@ recomendada
 recomendado
 recomendados
 recomendo
+recommendation
 recommendations
 recompute
 reconcile
@@ -3034,6 +3052,7 @@ rede
 redirect
 redis
 redistribute
+redistributes
 reducer
 reembolsada
 reembolsar
@@ -3582,6 +3601,7 @@ string
 strings
 strip
 strips
+strongest
 struct
 structural
 structure
@@ -3595,6 +3615,7 @@ sua
 sub
 subir
 subject
+subledger
 subledgers
 submit
 subsaldo
@@ -3639,6 +3660,7 @@ suportadas
 suportar
 suporte
 support
+supports
 surface
 surfaces
 survive
@@ -3741,6 +3763,7 @@ ticket
 tickets
 tico
 ticos
+tie
 tier
 tiers
 ties

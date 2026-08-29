@@ -141,6 +141,27 @@ const (
 	EntityGeneral  EntityType = "general"
 )
 
+// AnalysisCriterion identifies the Due Diligence question supported by an
+// analysis document. Keeping this relation in the document metadata avoids
+// encoding party IDs in filenames or user-facing tags while preserving the
+// deal-level entity link used by the Central de Documentos.
+type AnalysisCriterion string
+
+const (
+	AnalysisCriterionScore        AnalysisCriterion = "score"
+	AnalysisCriterionCND          AnalysisCriterion = "cnd"
+	AnalysisCriterionLegalOpinion AnalysisCriterion = "legal_opinion"
+)
+
+func (c AnalysisCriterion) IsValid() bool {
+	switch c {
+	case AnalysisCriterionScore, AnalysisCriterionCND, AnalysisCriterionLegalOpinion:
+		return true
+	default:
+		return false
+	}
+}
+
 // ── Source (which service created the document) ──
 
 type Source string
@@ -247,6 +268,10 @@ type Document struct {
 	// Entity linking: allows linking to any entity across services
 	EntityID   string     `json:"entity_id,omitempty" bson:"entity_id,omitempty"`
 	EntityType EntityType `json:"entity_type,omitempty" bson:"entity_type,omitempty"`
+	// AnalysisPartyID + AnalysisCriterion scope a Due Diligence attachment to
+	// one party and one question. Both remain empty for general evidence.
+	AnalysisPartyID   string            `json:"analysis_party_id,omitempty" bson:"analysis_party_id,omitempty"`
+	AnalysisCriterion AnalysisCriterion `json:"analysis_criterion,omitempty" bson:"analysis_criterion,omitempty"`
 
 	// Legacy/compat: direct contract link (kept for backward compat, prefer entity_id+entity_type)
 	ContractID string `json:"contract_id,omitempty" bson:"contract_id,omitempty"`
