@@ -4,11 +4,13 @@ import { applyFilters, groupByKind } from "../lancamentos";
 import {
   chargeToLancamento,
   commissionToLancamento,
+  transactionToLancamento,
   transferToLancamento,
 } from "../../lib/lancamentos/mappers";
 import type { Charge } from "../../services/charge.service";
 import type { Commission } from "../../services/commission.service";
 import type { OwnerTransfer } from "../../services/transfer.service";
+import type { TransactionDTO } from "../../services/transaction.service";
 
 function makeCharge(over: Partial<Charge> = {}): Charge {
   return {
@@ -67,6 +69,22 @@ function makeTransfer(over: Partial<OwnerTransfer> = {}): OwnerTransfer {
     status: over.status ?? "PENDING",
     created_at: over.created_at ?? "2026-05-01T00:00:00Z",
     updated_at: "2026-05-02T00:00:00Z",
+    ...over,
+  };
+}
+
+function makeTransaction(over: Partial<TransactionDTO> = {}): TransactionDTO {
+  return {
+    id: over.id ?? "tx-1",
+    contract_id: over.contract_id ?? "",
+    type: over.type ?? "receita",
+    description: over.description ?? "Lançamento de caixa",
+    value: over.value ?? 100,
+    date: over.date ?? "2026-05-10",
+    status: over.status ?? "PENDING",
+    tenant_id: "t-1",
+    created_at: over.created_at ?? "2026-05-01T00:00:00Z",
+    updated_at: over.updated_at ?? "2026-05-02T00:00:00Z",
     ...over,
   };
 }
@@ -147,6 +165,30 @@ describe("applyFilters", () => {
       counterparty: { id: "p-1", kind: "owner" },
     });
     expect(out).toEqual([]);
+  });
+
+  it("filters receiving flow across charges and cash inflows", () => {
+    const input = [
+      ...lancamentos,
+      transactionToLancamento(makeTransaction({ id: "in-1", type: "receita" })),
+      transactionToLancamento(makeTransaction({ id: "out-1", type: "despesa" })),
+    ];
+
+    const out = applyFilters(input, { flow: "receber" });
+
+    expect(out.map((item) => item.id).sort()).toEqual(["ch-1", "ch-2", "in-1"]);
+  });
+
+  it("filters payment flow across payables and cash outflows", () => {
+    const input = [
+      ...lancamentos,
+      transactionToLancamento(makeTransaction({ id: "in-1", type: "receita" })),
+      transactionToLancamento(makeTransaction({ id: "out-1", type: "despesa" })),
+    ];
+
+    const out = applyFilters(input, { flow: "pagar" });
+
+    expect(out.map((item) => item.id).sort()).toEqual(["co-1", "out-1", "tr-1"]);
   });
 });
 

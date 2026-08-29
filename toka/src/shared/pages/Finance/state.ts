@@ -12,6 +12,7 @@ import {
 // ---------------------------------------------------------------------------
 
 export type FinanceModule =
+  | "overview"
   | "cobrancas"
   | "repasses"
   | "contas"
@@ -36,7 +37,7 @@ export type FinanceFilters = {
 };
 
 export const initialFinanceFilters: FinanceFilters = {
-  module: "cobrancas",
+  module: "overview",
   cobrancaSubTab: "todas",
   cobranca: { search: "", status: "Todos", statusOpen: false },
   repasse: { search: "", status: "Todos", statusOpen: false },

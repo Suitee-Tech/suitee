@@ -1,11 +1,15 @@
+import { useMemo } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { Hand } from "lucide-react";
+import { toast } from "sonner";
 
-import type { CreateTransferDTO } from "../services/transfer.service";
+import type { CreateTransferDTO, Deduction } from "../services/transfer.service";
+import type { Contract } from "../contracts/types";
+import type { Property } from "../data";
 import { formatMoneyBR } from "../utils/format";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle } from "../ui/dialog";
+import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetTitle } from "../ui/sheet";
 import { Button } from "../ui/button";
 import { Form } from "../ui/form";
 import { MoneyField, SelectField, TextField } from "../ui/fields";
@@ -13,7 +17,8 @@ import { MoneyField, SelectField, TextField } from "../ui/fields";
 interface NovoRepasseModalProps {
   onClose: () => void;
   onSave: (data: Partial<CreateTransferDTO>) => Promise<void>;
-  contracts: any[];
+  contracts: Contract[];
+  properties?: Property[];
 }
 
 const schema = z.object({
@@ -23,11 +28,12 @@ const schema = z.object({
   admin_fee: z.number().optional(),
   irrf: z.number().optional(),
   other_discounts: z.number().optional(),
+  other_discount_type: z.enum(["maintenance", "utility", "other"]),
   description: z.string().optional(),
 });
 type FormValues = z.infer<typeof schema>;
 
-export function NovoRepasseModal({ onClose, onSave, contracts }: NovoRepasseModalProps) {
+export function NovoRepasseModal({ onClose, onSave, contracts, properties = [] }: NovoRepasseModalProps) {
   const form = useForm<FormValues>({
     resolver: zodResolver(schema),
     mode: "onTouched",
@@ -38,6 +44,7 @@ export function NovoRepasseModal({ onClose, onSave, contracts }: NovoRepasseModa
       admin_fee: undefined,
       irrf: undefined,
       other_discounts: undefined,
+      other_discount_type: "other",
       description: "",
     },
   });
@@ -48,19 +55,53 @@ export function NovoRepasseModal({ onClose, onSave, contracts }: NovoRepasseModa
 
   const contractOptions = contracts.map((c) => ({
     value: c.id,
-    label: `${c.property_title} - ${c.client}`,
+    label: `${c.property_title || "Imóvel sem título"} - ${c.client || "Sem cliente"}`,
+    searchText: `${c.property_title || ""} ${c.client || ""} ${c.id}`,
   }));
+  const selectedContract = useMemo(
+    () => contracts.find((contract) => contract.id === w.contract_id),
+    [contracts, w.contract_id],
+  );
+  const selectedProperty = useMemo(
+    () => (selectedContract?.property_id ? properties.find((property) => property.id === selectedContract.property_id) : undefined),
+    [properties, selectedContract?.property_id],
+  );
+  const resolvedOwnerId = selectedProperty?.ownerId || selectedProperty?.owners?.[0]?.id || "";
+  const resolvedPropertyId = selectedContract?.property_id || "";
+  const otherDiscountTypeLabel = {
+    maintenance: "Manutenção / reparo",
+    utility: "Consumo / utilidade",
+    other: "Outra dedução",
+  }[w.other_discount_type];
 
   const onSubmit = async (values: FormValues) => {
+    if (!selectedContract || !resolvedOwnerId || !resolvedPropertyId) {
+      toast.error("Selecione um contrato com imóvel e proprietário vinculados.");
+      return;
+    }
     try {
-      const payload: Partial<CreateTransferDTO> & {
-        admin_fee?: number;
-        irrf?: number;
-        other_discounts?: number;
-        amount?: number;
-        month?: string;
-        description?: string;
-      } = { ...values, amount: netAmount };
+      const adminFeePercent = values.gross_rent && values.gross_rent > 0
+        ? ((values.admin_fee ?? 0) / values.gross_rent) * 100
+        : 0;
+      const extraDeduction = values.other_discounts ?? 0;
+      const maintenanceDeductions = values.other_discount_type === "maintenance" ? extraDeduction : 0;
+      const otherDeductions = (values.irrf ?? 0) + (values.other_discount_type === "maintenance" ? 0 : extraDeduction);
+      const deductionDetails: Deduction[] = [
+        ...(values.irrf && values.irrf > 0 ? [{ description: "IRRF", amount: values.irrf, type: "IRRF" }] : []),
+        ...(extraDeduction > 0 ? [{ description: otherDiscountTypeLabel, amount: extraDeduction, type: values.other_discount_type.toUpperCase() }] : []),
+      ];
+      const payload: Partial<CreateTransferDTO> = {
+        contract_id: values.contract_id,
+        owner_id: resolvedOwnerId,
+        property_id: resolvedPropertyId,
+        reference_month: values.month,
+        gross_rent: values.gross_rent ?? 0,
+        admin_fee_percent: adminFeePercent,
+        maintenance_deductions: maintenanceDeductions,
+        other_deductions: otherDeductions,
+        deduction_details: deductionDetails.length > 0 ? deductionDetails : undefined,
+        notes: values.description?.trim() || undefined,
+      };
       await onSave(payload);
       onClose();
     } catch (err) {
@@ -69,20 +110,25 @@ export function NovoRepasseModal({ onClose, onSave, contracts }: NovoRepasseModa
   };
 
   return (
-    <Dialog
+    <Sheet
       open
       onOpenChange={(next) => {
         if (!next) onClose();
       }}
     >
-      <DialogContent className="flex max-h-[90vh] flex-col gap-0 overflow-hidden p-0 sm:max-w-lg">
+      <SheetContent
+        side="right"
+        expandable
+        expandedWidth="sm:max-w-3xl lg:max-w-5xl"
+        className="flex h-full w-full flex-col gap-0 overflow-hidden p-0 sm:max-w-lg"
+      >
         <div className="flex items-center gap-3 border-b border-border bg-muted/50 px-6 py-4 pr-12">
           <div className="p-2 bg-primary/10 rounded-xl">
             <Hand className="w-5 h-5 text-primary" />
           </div>
           <div>
-            <DialogTitle className="text-lg font-bold text-foreground">Novo Repasse</DialogTitle>
-            <DialogDescription className="text-xs">Agendar um repasse ao proprietário</DialogDescription>
+            <SheetTitle className="text-lg font-bold text-foreground">Novo Repasse</SheetTitle>
+            <SheetDescription className="text-xs">Agendar um repasse ao proprietário</SheetDescription>
           </div>
         </div>
 
@@ -90,9 +136,9 @@ export function NovoRepasseModal({ onClose, onSave, contracts }: NovoRepasseModa
           <form
             onSubmit={form.handleSubmit(onSubmit)}
             data-dirty={form.formState.isDirty ? "1" : "0"}
-            className="flex-1 overflow-y-auto p-6 space-y-6"
+            className="flex min-h-0 flex-1 flex-col"
           >
-            <div className="space-y-4">
+            <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-6">
               <SelectField
                 control={form.control}
                 name="contract_id"
@@ -100,16 +146,51 @@ export function NovoRepasseModal({ onClose, onSave, contracts }: NovoRepasseModa
                 required
                 placeholder="Selecione um contrato..."
                 options={contractOptions}
+                searchable
+                searchPlaceholder="Buscar contrato, cliente ou imóvel..."
+                className="min-h-[76px] items-start"
               />
 
-              <TextField control={form.control} name="month" label="Mês de Referência" type="month" required />
+              {selectedContract && (
+                <div className="rounded-xl border border-border bg-muted/30 p-3 text-xs text-muted-foreground">
+                  <p className="font-bold text-foreground">Relação do repasse</p>
+                  <div className="mt-2 grid grid-cols-1 gap-1 sm:grid-cols-3">
+                    <span>Cliente: <strong className="text-foreground">{selectedContract.client || "—"}</strong></span>
+                    <span>Imóvel: <strong className="text-foreground">{selectedContract.property_title || "—"}</strong></span>
+                    <span>Proprietário: <strong className="text-foreground">{resolvedOwnerId || "não identificado"}</strong></span>
+                  </div>
+                  {!resolvedOwnerId && <p className="mt-2 text-status-critical">O proprietário precisa estar cadastrado no imóvel para gerar o repasse.</p>}
+                </div>
+              )}
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <MoneyField control={form.control} name="gross_rent" label="Valor Bruto (R$)" />
-                <MoneyField control={form.control} name="admin_fee" label="Taxa Admin (R$)" />
-                <MoneyField control={form.control} name="irrf" label="IRRF (R$)" />
-                <MoneyField control={form.control} name="other_discounts" label="Outros Desc. (R$)" />
+              <TextField
+                control={form.control}
+                name="month"
+                label="Mês de Referência"
+                type="month"
+                required
+                className="min-h-[76px] items-start"
+              />
+
+              <div className="grid grid-cols-1 items-start gap-4 sm:grid-cols-2">
+                <MoneyField control={form.control} name="gross_rent" label="Valor Bruto (R$)" className="min-h-[76px] items-start" />
+                <MoneyField control={form.control} name="admin_fee" label="Taxa Admin (R$)" className="min-h-[76px] items-start" />
+                <MoneyField control={form.control} name="irrf" label="IRRF (R$)" className="min-h-[76px] items-start" />
+                <MoneyField control={form.control} name="other_discounts" label="Outros Desc. (R$)" className="min-h-[76px] items-start" />
               </div>
+
+              <SelectField
+                control={form.control}
+                name="other_discount_type"
+                label="Classificação da dedução adicional"
+                options={[
+                  { value: "maintenance", label: "Manutenção / reparo" },
+                  { value: "utility", label: "Consumo / utilidade" },
+                  { value: "other", label: "Outra dedução" },
+                ]}
+                description="A classificação alimenta a composição do repasse e fica registrada para conferência."
+                className="min-h-[76px] items-start"
+              />
 
               <div className="p-4 bg-muted rounded-xl border border-border flex justify-between items-center">
                 <span className="font-bold text-foreground">Repasse Líquido</span>
@@ -123,10 +204,11 @@ export function NovoRepasseModal({ onClose, onSave, contracts }: NovoRepasseModa
                 name="description"
                 label="Descrição"
                 placeholder="Ex: Repasse aluguel e descontos"
+                className="min-h-[76px] items-start"
               />
             </div>
 
-            <DialogFooter className="pt-4 border-t border-border">
+            <SheetFooter className="mt-auto flex-row justify-end gap-2 border-t border-border bg-background px-6 py-4">
               <Button type="button" variant="outline" onClick={onClose}>
                 Cancelar
               </Button>
@@ -138,10 +220,10 @@ export function NovoRepasseModal({ onClose, onSave, contracts }: NovoRepasseModa
               >
                 Agendar Repasse
               </Button>
-            </DialogFooter>
+            </SheetFooter>
           </form>
         </Form>
-      </DialogContent>
-    </Dialog>
+      </SheetContent>
+    </Sheet>
   );
 }

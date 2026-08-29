@@ -18,6 +18,7 @@ import { PhoneInput } from "./phone-input";
 import { CepInput } from "./cep-input";
 import { DocumentInput, type DocumentMode } from "./document-input";
 import { PercentInput } from "./percent-input";
+import { SearchableSelect } from "./searchable-select";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./select";
 
 // Wrappers de campo padronizados: cada um compõe FormField (Controller) +
@@ -364,7 +365,7 @@ export function PercentField<T extends FieldValues>({
   );
 }
 
-export type SelectOption = { value: string; label: React.ReactNode };
+export type SelectOption = { value: string; label: React.ReactNode; searchText?: string };
 
 export function SelectField<T extends FieldValues>({
   control,
@@ -377,11 +378,17 @@ export function SelectField<T extends FieldValues>({
   placeholder = "Selecione…",
   disabled,
   triggerClassName,
+  searchable = false,
+  searchPlaceholder = "Buscar…",
+  emptyMessage = "Nenhuma opção encontrada.",
 }: BaseFieldProps<T> & {
   options: SelectOption[];
   placeholder?: string;
   disabled?: boolean;
   triggerClassName?: string;
+  searchable?: boolean;
+  searchPlaceholder?: string;
+  emptyMessage?: string;
 }) {
   return (
     <FormField
@@ -395,29 +402,47 @@ export function SelectField<T extends FieldValues>({
               {required ? <span className="text-destructive"> *</span> : null}
             </FormLabel>
           )}
-          <Select
-            value={(field.value as string | undefined) || undefined}
-            onValueChange={field.onChange}
-            disabled={disabled ?? field.disabled}
-          >
+          {searchable ? (
             <FormControl>
-              <SelectTrigger
-                className={triggerClassName}
+              <SearchableSelect
+                value={(field.value as string | undefined) ?? ""}
+                onValueChange={field.onChange}
+                options={options}
+                placeholder={placeholder}
+                searchPlaceholder={searchPlaceholder}
+                emptyMessage={emptyMessage}
+                disabled={disabled ?? field.disabled}
                 name={field.name}
                 ref={field.ref}
                 onBlur={field.onBlur}
-              >
-                <SelectValue placeholder={placeholder} />
-              </SelectTrigger>
+                className={triggerClassName}
+              />
             </FormControl>
-            <SelectContent>
-              {options.map((o) => (
-                <SelectItem key={o.value} value={o.value}>
-                  {o.label}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+          ) : (
+            <Select
+              value={(field.value as string | undefined) || undefined}
+              onValueChange={field.onChange}
+              disabled={disabled ?? field.disabled}
+            >
+              <FormControl>
+                <SelectTrigger
+                  className={triggerClassName}
+                  name={field.name}
+                  ref={field.ref}
+                  onBlur={field.onBlur}
+                >
+                  <SelectValue placeholder={placeholder} />
+                </SelectTrigger>
+              </FormControl>
+              <SelectContent>
+                {options.map((o) => (
+                  <SelectItem key={o.value} value={o.value}>
+                    {o.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          )}
           {description != null && description !== "" && (
             <FormDescription>{description}</FormDescription>
           )}
