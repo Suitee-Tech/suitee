@@ -25,6 +25,7 @@ export interface LancamentosFilters {
   search?: string;
   kinds?: LancamentoKind[];
   statuses?: LancamentoStatus[];
+  flow?: "receber" | "pagar";
   from?: string;
   to?: string;
   counterparty?: {
@@ -125,7 +126,7 @@ export function useLancamentosList(filters: LancamentosFilters = {}): UseLancame
 }
 
 export function applyFilters(lancamentos: Lancamento[], filters: LancamentosFilters): Lancamento[] {
-  const { search, kinds, statuses, from, to, counterparty, divergentOnly } = filters;
+  const { search, kinds, statuses, flow, from, to, counterparty, divergentOnly } = filters;
   const needle = search?.trim().toLowerCase();
   const kindSet = kinds && kinds.length > 0 ? new Set(kinds) : null;
   const statusSet = statuses && statuses.length > 0 ? new Set(statuses) : null;
@@ -135,6 +136,15 @@ export function applyFilters(lancamentos: Lancamento[], filters: LancamentosFilt
   return lancamentos.filter((l) => {
     if (kindSet && !kindSet.has(l.kind)) return false;
     if (statusSet && !statusSet.has(l.status)) return false;
+    if (flow) {
+      const matchesFlow =
+        l.kind === "transaction"
+          ? l.kind_data.direction === (flow === "receber" ? "entrada" : "saida")
+          : flow === "receber"
+            ? l.kind === "charge"
+            : l.kind === "commission" || l.kind === "transfer" || l.kind === "royalty";
+      if (!matchesFlow) return false;
+    }
     if (divergentOnly && !l.timeline_summary.divergence_flag) return false;
     if (counterparty?.id) {
       if (l.counterparty.id !== counterparty.id) return false;
@@ -167,4 +177,3 @@ export function groupByKind(lancamentos: Lancamento[]): Record<LancamentoKind, L
   for (const l of lancamentos) out[l.kind].push(l);
   return out;
 }
-

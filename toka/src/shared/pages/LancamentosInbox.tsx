@@ -6,7 +6,7 @@ import { toast } from "sonner";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "../ui/tabs";
 import { Button } from "../ui/button";
 
-import { LancamentosKpis } from "../components/lancamentos/LancamentosKpis";
+import { LancamentosKpis, type LancamentosKpiView } from "../components/lancamentos/LancamentosKpis";
 import { LancamentosFilters } from "../components/lancamentos/LancamentosFilters";
 import { LancamentosTable } from "../components/lancamentos/LancamentosTable";
 import { LancamentoSimpleDrawer } from "../components/lancamentos/LancamentoSimpleDrawer";
@@ -23,8 +23,8 @@ import { MarkPaidModal } from "../components/MarkPaidModal";
 import { MarkPaidCommissionModal } from "../components/MarkPaidCommissionModal";
 import { CancelarCobrancaDialog } from "../components/CancelarCobrancaDialog";
 
-import { groupByKind, useLancamentosList, type LancamentosFilters as FiltersState } from "../queries/lancamentos";
-import type { Lancamento, LancamentoKind } from "../lib/lancamentos/types";
+import { applyFilters, groupByKind, useLancamentosList, type LancamentosFilters as FiltersState } from "../queries/lancamentos";
+import type { Lancamento, LancamentoKind, LancamentoStatus } from "../lib/lancamentos/types";
 
 import { chargeService, type Charge } from "../services/charge.service";
 import { commissionService, type Commission } from "../services/commission.service";
@@ -33,12 +33,32 @@ import { transactionService } from "../services/transaction.service";
 
 import { useContractsContext } from "../context/ContractsContext";
 import { usePropertiesContext } from "../context/PropertiesContext";
+import { useLeadsContext } from "../context/LeadsContext";
+import { useAgentsContext } from "../context/AgentsContext";
 import { usePermissionsContext } from "../context/PermissionsContext";
 
 import { formatCurrencyBRL0 } from "../utils/format";
 import { mapChargeStatus } from "../utils/charge";
 
 type ActiveTab = LancamentoKind | "all" | "pagadores";
+const OPEN_STATUSES = ["pendente", "aprovado", "parcial", "vencido"] as const;
+const FILTER_STATUSES = new Set<LancamentoStatus>([
+  "pendente",
+  "aprovado",
+  "pago",
+  "processado",
+  "vencido",
+  "parcial",
+  "cancelado",
+  "revertido",
+]);
+
+function parseStatuses(value: string | null): LancamentoStatus[] {
+  if (!value) return [];
+  return value
+    .split(",")
+    .filter((status): status is LancamentoStatus => FILTER_STATUSES.has(status as LancamentoStatus));
+}
 
 function parseKindTab(v: string | null): ActiveTab {
   if (!v) return "all";
@@ -79,12 +99,14 @@ export function LancamentosInbox() {
     const counterparty_kind = searchParams.get("counterparty_kind") || undefined;
     const q = searchParams.get("q") || "";
     const divergentOnly = searchParams.get("divergent") === "1";
+    const flow = searchParams.get("flow");
     return {
       search: q,
-      statuses: [],
-      from: undefined,
-      to: undefined,
+      statuses: parseStatuses(searchParams.get("status")),
+      from: searchParams.get("from") || undefined,
+      to: searchParams.get("to") || undefined,
       divergentOnly: divergentOnly || undefined,
+      flow: flow === "receber" || flow === "pagar" ? flow : undefined,
       counterparty: counterparty_id ? { id: counterparty_id, kind: (counterparty_kind as any) || undefined } : undefined,
     };
   });
@@ -95,13 +117,11 @@ export function LancamentosInbox() {
 
   const { contracts } = useContractsContext();
   const { properties } = usePropertiesContext();
+  const { leads } = useLeadsContext();
+  const { agents } = useAgentsContext();
 
-  const queryFilters = useMemo(() => {
-    const kinds = activeTab === "all" || activeTab === "pagadores" ? undefined : [activeTab as LancamentoKind];
-    return { ...filters, kinds };
-  }, [filters, activeTab]);
-
-  const { data: lancamentos, isLoading, partialFailures, refetchAll } = useLancamentosList(queryFilters);
+  const { data: allLancamentos, isLoading, partialFailures, refetchAll } = useLancamentosList();
+  const lancamentos = useMemo(() => applyFilters(allLancamentos, filters), [allLancamentos, filters]);
   const grouped = useMemo(() => groupByKind(lancamentos), [lancamentos]);
   const allCount = lancamentos.length;
 
@@ -141,6 +161,23 @@ export function LancamentosInbox() {
   const onTabChange = (tab: ActiveTab) => {
     setActiveTab(tab);
     updateUrl({ kind: tab === "all" ? null : tab });
+  };
+
+  const handleKpiSelect = (view: LancamentosKpiView) => {
+    const next: FiltersState = {
+      ...filters,
+      statuses: view === "receber" || view === "pagar" ? [...OPEN_STATUSES] : view === "vencidos" ? ["vencido"] : [],
+      flow: view === "receber" || view === "pagar" ? view : undefined,
+      divergentOnly: view === "divergencias" ? true : undefined,
+    };
+    setFilters(next);
+    setActiveTab("all");
+    updateUrl({
+      kind: null,
+      flow: next.flow,
+      divergent: next.divergentOnly ? "1" : null,
+      status: next.statuses?.join(",") || null,
+    });
   };
 
   const handleSelect = (l: Lancamento) => {
@@ -469,13 +506,13 @@ export function LancamentosInbox() {
         <div>
           <h1 className="text-2xl font-bold text-foreground">Lançamentos</h1>
           <p className="text-sm text-muted-foreground">
-            Inbox unificada de cobranças, comissões, repasses, royalties e caixa · {formatCurrencyBRL0(visible.reduce((s, l) => s + (l.amount || 0), 0))} · {visible.length} itens
+            Operação unificada de cobranças, pagamentos, repasses, royalties e caixa · {visible.length} {visible.length === 1 ? "registro" : "registros"}
           </p>
         </div>
         {headerRight}
       </div>
 
-      <LancamentosKpis lancamentos={lancamentos} />
+      <LancamentosKpis lancamentos={allLancamentos} onSelect={handleKpiSelect} />
 
       <Tabs value={activeTab} onValueChange={(v) => onTabChange(parseKindTab(v))} className="space-y-3">
         <div className="flex items-center justify-between gap-3 flex-wrap">
@@ -491,7 +528,7 @@ export function LancamentosInbox() {
           <div className="text-xs text-muted-foreground font-bold">{kindLabel(activeTab)}</div>
         </div>
 
-        <LancamentosFilters value={filters} onChange={(next) => { setFilters(next); updateUrl({ q: next.search || null, divergent: next.divergentOnly ? "1" : null }); }} />
+        <LancamentosFilters value={filters} onChange={(next) => { setFilters(next); updateUrl({ q: next.search || null, divergent: next.divergentOnly ? "1" : null, flow: next.flow, status: next.statuses?.join(",") || null, from: next.from, to: next.to }); }} />
 
         <TabsContent value={activeTab}>
           {activeTab === "pagadores" ? (
@@ -564,6 +601,10 @@ export function LancamentosInbox() {
           direction={novaTransacaoDir}
           onClose={() => setNovaTransacaoDir(null)}
           onCreated={refetchAll}
+          contracts={contracts}
+          properties={properties}
+          leads={leads}
+          agents={agents}
         />
       )}
 
@@ -572,6 +613,7 @@ export function LancamentosInbox() {
           onClose={() => { setNovoRepasseOpen(false); setNovoKind(null); }}
           onSave={handleCreateRepasse}
           contracts={contracts}
+          properties={properties}
         />
       )}
 
