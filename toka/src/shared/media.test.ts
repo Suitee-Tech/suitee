@@ -74,6 +74,28 @@ describe("resolveMediaUrl", () => {
     );
   });
 
+  it("uses the environment API URL when the media URL is unavailable", () => {
+    runtimeGlobal.__TOCA_ENV__ = {
+      VITE_MEDIA_URL: "not-a-url",
+      VITE_API_URL: "https://api-beta.suitee.com.br/api/v1",
+    };
+
+    expect(resolveMediaUrl("/uploads/avatars/avatar.jpg")).toBe(
+      "https://api-beta.suitee.com.br/uploads/avatars/avatar.jpg",
+    );
+  });
+
+  it("falls back to the current frontend origin when API configuration is relative", () => {
+    runtimeGlobal.__TOCA_ENV__ = {
+      VITE_MEDIA_URL: "not-a-url",
+      VITE_API_URL: "/api/v1",
+    };
+
+    expect(resolveMediaUrl("/uploads/avatars/avatar.jpg")).toBe(
+      `${window.location.origin}/uploads/avatars/avatar.jpg`,
+    );
+  });
+
   it.each([
     "javascript:alert(1)",
     "file:///tmp/photo.png",

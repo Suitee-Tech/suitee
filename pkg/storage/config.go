@@ -2,6 +2,7 @@ package storage
 
 import (
 	"os"
+	"strings"
 )
 
 // NewFromEnv initializes a storage Service based on environment variables.
@@ -54,10 +55,7 @@ func NewFromEnv() (Service, error) {
 	}
 
 	// Fallback to local storage
-	publicUploadsURL := os.Getenv("PUBLIC_UPLOADS_URL")
-	if publicUploadsURL == "" {
-		publicUploadsURL = "https://api.suitee.com.br/uploads"
-	}
+	publicUploadsURL := localUploadsURL()
 
 	storageDir := os.Getenv("STORAGE_DIR")
 	if storageDir == "" {
@@ -65,4 +63,23 @@ func NewFromEnv() (Service, error) {
 	}
 
 	return NewLocalStorage(storageDir, publicUploadsURL)
+}
+
+func localUploadsURL() string {
+	for _, envKey := range []string{"PUBLIC_UPLOADS_URL", "PUBLIC_GATEWAY_URL", "PUBLIC_API_URL"} {
+		value := strings.TrimRight(strings.TrimSpace(os.Getenv(envKey)), "/")
+		if value == "" {
+			continue
+		}
+		if strings.HasSuffix(value, "/uploads") {
+			return value
+		}
+		// PUBLIC_API_URL is the host root in beta/prod. Keep this fallback
+		// relative to the active environment instead of embedding production.
+		value = strings.TrimSuffix(value, "/api/v1")
+		return value + "/uploads"
+	}
+
+	// Safe local default for an explicitly local/fallback deployment.
+	return "http://localhost:8080/uploads"
 }

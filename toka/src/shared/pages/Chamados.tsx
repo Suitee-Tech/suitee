@@ -11,6 +11,8 @@ import { Card, CardContent, CardHeader, CardTitle } from "../ui/card";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../ui/table";
 import { useWsSubscription } from "../ws/useWsSubscription";
+import { MediaImage } from "../components/MediaImage";
+import { getMediaUrl } from "../media";
 import {
   badgeVariantForTicketPriority,
   badgeVariantForTicketStatus,
@@ -261,6 +263,19 @@ export default function Chamados() {
                           <div className="text-xs text-muted-foreground">{new Date(c.created_at).toLocaleString("pt-BR")}</div>
                         </div>
                         <div className="mt-2 text-sm text-foreground whitespace-pre-wrap">{c.content}</div>
+                        {c.attachments && c.attachments.length > 0 && (
+                          <div className="mt-3 grid grid-cols-2 gap-2">
+                            {c.attachments.map((attachment, index) => {
+                              const url = getMediaUrl(attachment);
+                              if (!url) return null;
+                              return (
+                                <a key={attachment} href={url} target="_blank" rel="noreferrer" className="overflow-hidden rounded-xl border bg-card">
+                                  <MediaImage src={url} alt={`Arquivo enviado ${index + 1}`} className="h-24 w-full object-cover" fallback={<div className="flex h-24 items-center justify-center text-xs text-muted-foreground">Arquivo indisponível</div>} />
+                                </a>
+                              );
+                            })}
+                          </div>
+                        )}
                       </div>
                     ))}
                     {(selected.comments || []).length === 0 && <div className="text-sm text-muted-foreground">Nenhum comentário.</div>}

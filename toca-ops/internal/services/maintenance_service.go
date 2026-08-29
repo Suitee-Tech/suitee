@@ -4,21 +4,32 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/events/contracts"
+	"github.com/oginoino/toca/pkg/storage"
 	"github.com/oginoino/toca/toca-ops/internal/models/maintenance"
 )
 
 type MaintenanceService struct {
 	repo     maintenance.Repository
 	eventBus events.EventBus
+	storage  storage.Service
 }
 
 func NewMaintenanceService(repo maintenance.Repository, eventBus events.EventBus) *MaintenanceService {
 	return &MaintenanceService{repo: repo, eventBus: eventBus}
+}
+
+// WithStorage enables signed URLs for attachments returned to authenticated
+// operators. Internal property projections remain raw for the client portal,
+// which applies its own requester and visibility checks.
+func (s *MaintenanceService) WithStorage(storageService storage.Service) *MaintenanceService {
+	s.storage = storageService
+	return s
 }
 
 func (s *MaintenanceService) Create(ctx context.Context, ticket *maintenance.MaintenanceTicket) error {
@@ -44,6 +55,16 @@ func (s *MaintenanceService) GetByID(ctx context.Context, id string) (*maintenan
 		return nil, fmt.Errorf("maintenance ticket not found")
 	}
 	return ticket, nil
+}
+
+// GetByIDForOperator returns a non-persisted view with private attachment
+// keys replaced by short-lived URLs.
+func (s *MaintenanceService) GetByIDForOperator(ctx context.Context, id string) (*maintenance.MaintenanceTicket, error) {
+	ticket, err := s.GetByID(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	return s.withPresignedAttachments(ctx, ticket)
 }
 
 func (s *MaintenanceService) Update(ctx context.Context, ticket *maintenance.MaintenanceTicket) error {
@@ -79,6 +100,56 @@ func (s *MaintenanceService) ListByProperty(ctx context.Context, tenantID, prope
 
 func (s *MaintenanceService) List(ctx context.Context, tenantID, status string, requesterLeadID string, rentalID string, limit, offset int64) ([]*maintenance.MaintenanceTicket, int64, error) {
 	return s.repo.List(ctx, tenantID, status, requesterLeadID, rentalID, limit, offset)
+}
+
+// ListForOperator is the operator-facing counterpart of List. It leaves the
+// stored metadata untouched while resolving the private attachment URLs for
+// the browser response.
+func (s *MaintenanceService) ListForOperator(ctx context.Context, tenantID, status string, requesterLeadID string, rentalID string, limit, offset int64) ([]*maintenance.MaintenanceTicket, int64, error) {
+	tickets, total, err := s.List(ctx, tenantID, status, requesterLeadID, rentalID, limit, offset)
+	if err != nil {
+		return nil, 0, err
+	}
+	for i, ticket := range tickets {
+		tickets[i], err = s.withPresignedAttachments(ctx, ticket)
+		if err != nil {
+			return nil, 0, err
+		}
+	}
+	return tickets, total, nil
+}
+
+func (s *MaintenanceService) withPresignedAttachments(ctx context.Context, ticket *maintenance.MaintenanceTicket) (*maintenance.MaintenanceTicket, error) {
+	if ticket == nil || s.storage == nil || len(ticket.Attachments) == 0 {
+		return ticket, nil
+	}
+
+	view := *ticket
+	keys := append([]string(nil), ticket.Attachments...)
+	attachments := make([]string, 0, len(keys))
+	for _, key := range keys {
+		key = strings.TrimSpace(key)
+		if key == "" {
+			continue
+		}
+		// Older records may contain the URL returned by local storage instead
+		// of the object key. Recover the key before signing private documents.
+		if legacyKey, ok := storage.ExtractUploadObjectKey("toca-documents", key); ok {
+			key = legacyKey
+		} else if strings.Contains(key, "://") || strings.HasPrefix(key, "/") {
+			// Keep already resolved/external URLs backward-compatible and avoid
+			// signing an URL a second time after a mixed-version deployment.
+			attachments = append(attachments, key)
+			continue
+		}
+		url, err := s.storage.GetPresignedURL(ctx, "toca-documents", key, 15*time.Minute)
+		if err != nil {
+			return nil, err
+		}
+		attachments = append(attachments, url)
+	}
+	view.Attachments = attachments
+	return &view, nil
 }
 
 var validTransitions = map[string][]string{
