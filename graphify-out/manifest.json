@@ -2355,7 +2355,7 @@
     "semantic_hash": "c39c9c8675f75c10f731ec7c5ac7e67c"
   },
   "toca-deal/internal/api/v1/handlers/deal_handler.go": {
-    "mtime": 1787941838.98613,
+    "mtime": 1787953103.179595,
     "ast_hash": "0ba1e1339e51e54fb958cb968f2d8efd",
     "semantic_hash": ""
   },
@@ -2605,7 +2605,7 @@
     "semantic_hash": "91465ac46a5f398746125e0f0ede9983"
   },
   "toca-deal/internal/services/deal_service.go": {
-    "mtime": 1787941839.1690087,
+    "mtime": 1787953103.3962379,
     "ast_hash": "281f7b042b6ee35e6f95533741f026d9",
     "semantic_hash": ""
   },
@@ -2615,7 +2615,7 @@
     "semantic_hash": ""
   },
   "toca-deal/internal/services/deal_status_required_test.go": {
-    "mtime": 1787941839.3842456,
+    "mtime": 1787953103.913368,
     "ast_hash": "73faa426050771f1371cf11d2cf71526",
     "semantic_hash": ""
   },
@@ -6655,9 +6655,9 @@
     "semantic_hash": "fa2c48b6374b55efc9bb0de469b45047"
   },
   "toka/src/apps/portal/components/NotificationCenter.tsx": {
-    "mtime": 1780361117.9764605,
-    "ast_hash": "6e49117a6611edbce95e72194d7cbaaa",
-    "semantic_hash": "6e49117a6611edbce95e72194d7cbaaa"
+    "mtime": 1787954680.1436892,
+    "ast_hash": "43ba19ca64d01f483c499c8a14a81845",
+    "semantic_hash": ""
   },
   "toka/src/apps/portal/components/PDFDownloadButton.tsx": {
     "mtime": 1780367820.7451239,
@@ -6715,9 +6715,9 @@
     "semantic_hash": "528af37b33e75546621abcd4a0be4165"
   },
   "toka/src/apps/portal/hooks/usePortalChannels.ts": {
-    "mtime": 1785270710.7322526,
-    "ast_hash": "aa0220b2da0d0b422f42ed032fe7e51b",
-    "semantic_hash": "aa0220b2da0d0b422f42ed032fe7e51b"
+    "mtime": 1787954320.0099595,
+    "ast_hash": "86efbec7b99a298fc057450b935cabe9",
+    "semantic_hash": ""
   },
   "toka/src/apps/portal/hooks/usePortalRealtimeSync.ts": {
     "mtime": 1780353799.9616437,
@@ -6735,8 +6735,8 @@
     "semantic_hash": "bcb089da1bb3b6bcf461be62abfe930e"
   },
   "toka/src/apps/portal/pages/PortalBuscar.tsx": {
-    "mtime": 1785266172.0563564,
-    "ast_hash": "e735b0201668d54edb08a4b452c1aff8",
+    "mtime": 1787954386.0673993,
+    "ast_hash": "fe43516fc8993367260e7dd1ce485416",
     "semantic_hash": ""
   },
   "toka/src/apps/portal/pages/PortalChamados.tsx": {
@@ -6745,18 +6745,18 @@
     "semantic_hash": ""
   },
   "toka/src/apps/portal/pages/PortalDashboard.tsx": {
-    "mtime": 1787948744.7588992,
-    "ast_hash": "75842c520a78bf581815aef7195e7af4",
+    "mtime": 1787954895.6912599,
+    "ast_hash": "61f0b1a522be8049accdf61d02b9a1b8",
     "semantic_hash": ""
   },
   "toka/src/apps/portal/pages/PortalDealDetail.tsx": {
-    "mtime": 1787784149.6021042,
-    "ast_hash": "7a05b63135bd906f9b11cc98e95dd45c",
+    "mtime": 1787954293.9333425,
+    "ast_hash": "9b3ff82f7feec62bce23519feff3f4f6",
     "semantic_hash": ""
   },
   "toka/src/apps/portal/pages/PortalFinance.tsx": {
-    "mtime": 1787786746.917922,
-    "ast_hash": "965a312d3cbd13a75b21af8148b11a63",
+    "mtime": 1787954842.8971498,
+    "ast_hash": "ab1b7f51391b9e39b4f652e05fa4163e",
     "semantic_hash": ""
   },
   "toka/src/apps/portal/pages/PortalImoveis.tsx": {
@@ -6780,14 +6780,14 @@
     "semantic_hash": ""
   },
   "toka/src/apps/portal/pages/PortalMenu.tsx": {
-    "mtime": 1787786769.8568838,
-    "ast_hash": "7f4099c5d697d9b6fdd38967f79fb72a",
+    "mtime": 1787954631.5092337,
+    "ast_hash": "59e1947338f472d0f6e7879322dea0a5",
     "semantic_hash": ""
   },
   "toka/src/apps/portal/pages/PortalMessages.tsx": {
-    "mtime": 1780367135.9318178,
-    "ast_hash": "147ab96c11af4d7ebfe318ef5d27e0b4",
-    "semantic_hash": "147ab96c11af4d7ebfe318ef5d27e0b4"
+    "mtime": 1787954631.610749,
+    "ast_hash": "10488a253efa17bce11200cd6ce258ca",
+    "semantic_hash": ""
   },
   "toka/src/apps/portal/pages/PortalNotifications.tsx": {
     "mtime": 1780367107.3758616,
@@ -10070,7 +10070,7 @@
     "semantic_hash": ""
   },
   "toca-deal/internal/services/deal_lifecycle.go": {
-    "mtime": 1787941839.094094,
+    "mtime": 1787953103.2735584,
     "ast_hash": "4629123425664971509e10eaa60fd833",
     "semantic_hash": ""
   },

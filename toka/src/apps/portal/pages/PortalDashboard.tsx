@@ -24,6 +24,9 @@ import { PropertyMediaCarousel } from "../components/PropertyMediaCarousel";
 import { PortalEmpty, PortalError, PortalLoading } from "../components/PortalState";
 import { DealStageStepper } from "../components/DealStageStepper";
 import { Button } from "../../../shared/ui/button";
+import { Skeleton } from "../../../shared/ui/skeleton";
+import { usePortalDealFavorites } from "../hooks/useDealResources";
+import { useToggleDealFavorite } from "../hooks/useDealMutations";
 
 const STAGE_LABELS: Record<DealStatus, string> = {
   NEGOTIATION: "Em Negociação",
@@ -109,7 +112,15 @@ export function PortalDashboard() {
   const [recommendations, setRecommendations] = useState<PortalPropertySummary[]>([]);
   const [checklist, setChecklist] = useState<ChecklistItemDTO[]>([]);
   const [isChecklistLoading, setIsChecklistLoading] = useState(false);
+  const [isPropertyLoading, setIsPropertyLoading] = useState(false);
+  const [isRecommendationsLoading, setIsRecommendationsLoading] = useState(false);
+  const [propertyError, setPropertyError] = useState(false);
+  const [recommendationsError, setRecommendationsError] = useState(false);
+  const [overviewReload, setOverviewReload] = useState(0);
   const checklistHashRef = useRef<Record<string, string>>({});
+  const favoritesQuery = usePortalDealFavorites(activeDeal?.id);
+  const toggleFavoriteMutation = useToggleDealFavorite(activeDeal?.id);
+  const favoriteIds = useMemo(() => new Set(favoritesQuery.data ?? []), [favoritesQuery.data]);
 
   const hashChecklist = (items: ChecklistItemDTO[]) => {
     return (items || [])
@@ -164,20 +175,42 @@ export function PortalDashboard() {
   useEffect(() => {
     if (!activeDeal?.id) return;
     const dealId = activeDeal.id;
+    let cancelled = false;
     setActiveProperty(null);
     setRecommendations([]);
     setChecklist([]);
+    setPropertyError(false);
+    setRecommendationsError(false);
+    setIsPropertyLoading(true);
+    setIsRecommendationsLoading(true);
 
     portalService
       .getDealProperty(dealId)
-      .then(setActiveProperty)
-      .catch(() => toast.error("Erro ao carregar imóvel."));
+      .then((property) => {
+        if (!cancelled) setActiveProperty(property);
+      })
+      .catch(() => {
+        if (!cancelled) setPropertyError(true);
+      })
+      .finally(() => {
+        if (!cancelled) setIsPropertyLoading(false);
+      });
     portalService
       .getDealRecommendations(dealId)
-      .then((r) => setRecommendations(Array.isArray(r) ? r : []))
-      .catch(() => toast.error("Erro ao carregar recomendações."));
+      .then((r) => {
+        if (!cancelled) setRecommendations(Array.isArray(r) ? r : []);
+      })
+      .catch(() => {
+        if (!cancelled) setRecommendationsError(true);
+      })
+      .finally(() => {
+        if (!cancelled) setIsRecommendationsLoading(false);
+      });
     refreshChecklist(dealId, activeDeal.checklist).catch(() => {});
-  }, [activeDeal?.id]);
+    return () => {
+      cancelled = true;
+    };
+  }, [activeDeal?.id, overviewReload, refreshChecklist]);
 
   const firstName = user?.firstname || user?.name?.split(" ")[0] || "";
   const greeting = firstName ? `Olá ${firstName}` : "Olá";
@@ -218,6 +251,19 @@ export function PortalDashboard() {
     ? `${activeProperty.neighborhood || ""}${activeProperty.neighborhood ? ", " : ""}${activeProperty.city || ""}${activeProperty.city ? ", " : ""}${activeProperty.state || ""}`
     : "";
 
+  const retryOverview = () => setOverviewReload((value) => value + 1);
+
+  const toggleFavorite = async (propertyId: string) => {
+    if (!activeDeal?.id || toggleFavoriteMutation.isPending) return;
+    const favorite = !favoriteIds.has(propertyId);
+    try {
+      await toggleFavoriteMutation.mutateAsync({ propertyId, favorite });
+      toast.success(favorite ? "Imóvel salvo nos favoritos." : "Imóvel removido dos favoritos.");
+    } catch {
+      toast.error("Não foi possível atualizar favoritos.");
+    }
+  };
+
   return (
     <div className="max-w-lg mx-auto bg-[#fafafa] min-h-screen pb-20">
       <header className="px-5 pt-8 pb-6 flex items-start justify-between relative">
@@ -246,7 +292,16 @@ export function PortalDashboard() {
       <section className="px-5">
         <div className="bg-card rounded-3xl border border-border overflow-hidden shadow-sm">
           <div className="relative h-48 bg-border">
-            {((activeProperty as any)?.media?.images?.length || activeProperty?.image_url) ? (
+            {isPropertyLoading ? (
+              <Skeleton className="w-full h-full rounded-none" />
+            ) : propertyError ? (
+              <div className="w-full h-full flex flex-col items-center justify-center gap-2 bg-muted px-5 text-center">
+                <p className="text-sm font-semibold text-foreground">Não foi possível carregar o imóvel.</p>
+                <Button type="button" variant="outline" size="sm" onClick={retryOverview}>
+                  Tentar novamente
+                </Button>
+              </div>
+            ) : ((activeProperty as any)?.media?.images?.length || activeProperty?.image_url) ? (
               <PropertyMediaCarousel
                 images={(activeProperty as any)?.media?.images}
                 fallbackUrl={activeProperty?.image_url}
@@ -383,16 +438,32 @@ export function PortalDashboard() {
         </div>
       </section>
 
-      {recommendations.length > 0 && (
+      {(isRecommendationsLoading || recommendationsError || recommendations.length > 0) && (
         <section className="px-5 mt-10">
           <div className="flex items-center justify-between mb-4">
             <h2 className="text-title-lg font-bold text-foreground">Selecionados para você</h2>
-            <Button asChild variant="link" className="h-auto p-0 text-sm font-medium text-status-ok hover:text-status-ok">
-              <Link to="/portal/buscar">Ver todos</Link>
-            </Button>
+            {!recommendationsError && !isRecommendationsLoading && (
+              <Button asChild variant="link" className="h-auto p-0 text-sm font-medium text-status-ok hover:text-status-ok">
+                <Link to="/portal/buscar">Ver todos</Link>
+              </Button>
+            )}
           </div>
 
-          <div className="flex gap-4 overflow-x-auto pb-4 -mx-5 px-5 snap-x">
+          {isRecommendationsLoading ? (
+            <div className="flex gap-4 overflow-hidden -mx-5 px-5" aria-busy="true">
+              {[0, 1].map((index) => (
+                <Skeleton key={index} className="min-w-[240px] h-64 rounded-2xl" />
+              ))}
+            </div>
+          ) : recommendationsError ? (
+            <PortalError
+              title="Não foi possível carregar as recomendações"
+              description="Você ainda pode buscar imóveis manualmente."
+              onRetry={retryOverview}
+              className="py-8"
+            />
+          ) : (
+            <div className="flex gap-4 overflow-x-auto pb-4 -mx-5 px-5 snap-x">
             {recommendations.map((prop) => (
               <div
                 key={prop.id}
@@ -413,8 +484,20 @@ export function PortalDashboard() {
                   <span className="absolute top-2 left-2 bg-card/95 backdrop-blur-sm px-2 py-1 rounded text-micro font-bold text-foreground/80">
                     {typeof prop.match_score === "number" ? `${Math.round(prop.match_score)}% match` : "Selecionado"}
                   </span>
-                  <button className="absolute top-2 right-2 w-7 h-7 bg-card/90 backdrop-blur-sm rounded-full flex items-center justify-center">
-                    <Heart className="w-3.5 h-3.5 text-muted-foreground/70" />
+                  <button
+                    type="button"
+                    aria-label={favoriteIds.has(prop.id) ? "Remover dos favoritos" : "Salvar nos favoritos"}
+                    onClick={() => void toggleFavorite(prop.id)}
+                    disabled={toggleFavoriteMutation.isPending}
+                    className="absolute top-2 right-2 w-7 h-7 bg-card/90 backdrop-blur-sm rounded-full flex items-center justify-center disabled:opacity-60"
+                  >
+                    <Heart
+                      className={
+                        favoriteIds.has(prop.id)
+                          ? "w-3.5 h-3.5 text-status-ok fill-emerald-600"
+                          : "w-3.5 h-3.5 text-muted-foreground/70"
+                      }
+                    />
                   </button>
                 </div>
                 <div className="p-3">
@@ -435,7 +518,8 @@ export function PortalDashboard() {
                 </div>
               </div>
             ))}
-          </div>
+            </div>
+          )}
         </section>
       )}
     </div>
