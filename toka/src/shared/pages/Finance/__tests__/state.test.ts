@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { lancamentoDraftReducer } from "../state";
+import { initialFinanceFilters, lancamentoDraftReducer } from "../state";
 import { initialLancamentoDraft, type LancamentoDraft } from "../schema";
 
 describe("lancamentoDraftReducer", () => {
@@ -219,5 +219,11 @@ describe("lancamentoDraftReducer", () => {
       expect(next.participants).toEqual([]);
       expect(next.baseValue).toBe(0);
     });
+  });
+});
+
+describe("initialFinanceFilters", () => {
+  it("abre o Financeiro pela visão geral", () => {
+    expect(initialFinanceFilters.module).toBe("overview");
   });
 });

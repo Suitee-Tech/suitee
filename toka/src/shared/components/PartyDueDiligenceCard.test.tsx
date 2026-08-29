@@ -59,7 +59,7 @@ describe("PartyDueDiligenceCard async state", () => {
     );
 
     await user.click(screen.getByRole("button", { name: /Editar/i }));
-    await user.click(screen.getByRole("button", { name: "Salvar" }));
+    await user.click(screen.getByRole("button", { name: "Salvar análise" }));
 
     expect(update).toHaveBeenCalledTimes(1);
     expect(screen.getByRole("button", { name: "Salvando…" })).toBeDisabled();
@@ -73,7 +73,7 @@ describe("PartyDueDiligenceCard async state", () => {
     });
 
     await waitFor(() => {
-      expect(screen.queryByRole("button", { name: "Salvar" })).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Salvar análise" })).not.toBeInTheDocument();
     });
   });
 
@@ -90,14 +90,14 @@ describe("PartyDueDiligenceCard async state", () => {
     );
 
     await user.click(screen.getByRole("button", { name: /Editar/i }));
-    await user.click(screen.getByRole("button", { name: "Salvar" }));
+    await user.click(screen.getByRole("button", { name: "Salvar análise" }));
 
     await waitFor(() => {
       expect(mocks.notifyApiError).toHaveBeenCalledWith(error, {
         context: "Atualizar análise da parte",
       });
     });
-    expect(screen.getByRole("button", { name: "Salvar" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Salvar análise" })).toBeEnabled();
     expect(screen.getByRole("button", { name: "Cancelar" })).toBeEnabled();
   });
 
@@ -114,7 +114,7 @@ describe("PartyDueDiligenceCard async state", () => {
     );
 
     await user.click(screen.getByRole("button", { name: /Editar/i }));
-    await user.click(screen.getByRole("button", { name: "Salvar" }));
+    await user.click(screen.getByRole("button", { name: "Salvar análise" }));
 
     view.rerender(
       <PartyDueDiligenceCard
@@ -130,7 +130,51 @@ describe("PartyDueDiligenceCard async state", () => {
       await request.promise;
     });
 
-    expect(screen.getByRole("button", { name: "Salvar" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Salvar análise" })).toBeInTheDocument();
     expect(mocks.notifyApiError).not.toHaveBeenCalled();
+  });
+
+  it("shows independent evidence areas and uploads to the selected criterion", async () => {
+    const user = userEvent.setup();
+    const uploadEvidence = vi.fn().mockResolvedValue(undefined);
+    const { container } = render(
+      <PartyDueDiligenceCard
+        dealId="deal-1"
+        party={makeParty()}
+        onUpdatePartyDueDiligence={vi.fn()}
+        evidenceByCriterion={{
+          score: [
+            {
+              id: "document-score",
+              tenant_id: "tenant-1",
+              name: "consulta-score.pdf",
+              file_type: "application/pdf",
+              file_size: 100,
+              category: "comprovante",
+              status: "pendente",
+              source: "toca-deal",
+              uploaded_by: "broker-1",
+              upload_date: "2026-07-28T12:00:00.000Z",
+              signers: [],
+              version: 1,
+              created_at: "2026-07-28T12:00:00.000Z",
+              updated_at: "2026-07-28T12:00:00.000Z",
+            },
+          ],
+        }}
+        onUploadEvidence={uploadEvidence}
+      />,
+    );
+
+    expect(screen.getByRole("region", { name: "Quesito Score" })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Quesito CND" })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Quesito Parecer" })).toBeInTheDocument();
+    expect(screen.getByText("consulta-score.pdf")).toBeInTheDocument();
+
+    const inputs = container.querySelectorAll<HTMLInputElement>('input[type="file"]');
+    const cndFile = new File(["cnd"], "cnd.pdf", { type: "application/pdf" });
+    await user.upload(inputs[1], cndFile);
+
+    expect(uploadEvidence).toHaveBeenCalledWith("cnd", cndFile);
   });
 });

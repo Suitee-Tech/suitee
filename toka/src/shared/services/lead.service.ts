@@ -138,6 +138,7 @@ export interface MatchedPropertyDTO {
  title: string;
  property_type: string;
  listing_type: string;
+ available_for?: string[];
  status?: string;
  street?: string;
  neighborhood?: string;
@@ -154,11 +155,13 @@ export interface MatchedPropertyDTO {
 }
 
 export interface MatchBreakdown {
+ business: number;
  price: number;
  location: number;
  area: number;
  bedrooms: number;
  used_weights: {
+  business: number;
   price: number;
   location: number;
   area: number;

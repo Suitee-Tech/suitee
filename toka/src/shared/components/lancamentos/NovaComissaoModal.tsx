@@ -7,9 +7,10 @@ import { useContractsContext } from "../../context/ContractsContext";
 import { useEsteiraDeals } from "../../hooks/useEsteiraDeals";
 import { commissionService, type CommissionSplitInput } from "../../services/commission.service";
 import { commissionRulesService } from "../../services/commissionRules.service";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle } from "../../ui/dialog";
+import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetTitle } from "../../ui/sheet";
 import { Button } from "../../ui/button";
 import { MoneyInput } from "../../ui/money-input";
+import { SearchableSelect } from "../../ui/searchable-select";
 
 interface NovaComissaoModalProps {
   onClose: () => void;
@@ -18,6 +19,7 @@ interface NovaComissaoModalProps {
 
 interface SplitRow {
   broker_id: string;
+  broker_mode?: "catalog" | "manual";
   role: string;
   percentage?: number;
   amount?: number;
@@ -32,7 +34,9 @@ const ROLE_OPTIONS: { value: string; label: string }[] = [
   { value: "imobiliaria", label: "Imobiliária" },
 ];
 
-const emptyRow = (): SplitRow => ({ broker_id: "", role: "fechamento", percentage: undefined, amount: undefined });
+const MANUAL_OPTION = "__manual__";
+const NO_SELECTION_OPTION = "__none__";
+const emptyRow = (): SplitRow => ({ broker_id: "", broker_mode: "catalog", role: "fechamento", percentage: undefined, amount: undefined });
 
 const newIdempotencyKey = () => {
   const suffix =
@@ -49,6 +53,7 @@ export function NovaComissaoModal({ onClose, onCreated }: NovaComissaoModalProps
   const hasDeals = deals.length > 0;
 
   const [dealId, setDealId] = useState("");
+  const [contractSelection, setContractSelection] = useState("");
   const [splits, setSplits] = useState<SplitRow[]>(() => [emptyRow()]);
   const [roleDefaults, setRoleDefaults] = useState<Record<string, number>>({});
   const [saving, setSaving] = useState(false);
@@ -82,6 +87,17 @@ export function NovaComissaoModal({ onClose, onCreated }: NovaComissaoModalProps
   }, [dealId, contracts]);
 
   const selectedDeal = useMemo(() => deals.find((d) => d.id === dealId), [deals, dealId]);
+  const linkedContracts = useMemo(
+    () => contracts.filter((contract) => contract.deal_id === dealId || (contract as { dealId?: string }).dealId === dealId),
+    [contracts, dealId],
+  );
+  const effectiveContractId = contractSelection === MANUAL_OPTION
+    ? undefined
+    : contractSelection || resolvedContractId;
+
+  useEffect(() => {
+    setContractSelection("");
+  }, [dealId]);
 
   const addRow = () => setSplits((prev) => [...prev, { ...emptyRow(), percentage: roleDefaults["fechamento"] ?? undefined }]);
   const removeRow = (idx: number) => setSplits((prev) => (prev.length === 1 ? prev : prev.filter((_, i) => i !== idx)));
@@ -123,7 +139,7 @@ export function NovaComissaoModal({ onClose, onCreated }: NovaComissaoModalProps
 
     const payload = {
       deal_id: dealId.trim(),
-      contract_id: resolvedContractId,
+      contract_id: effectiveContractId,
       splits: payloadSplits,
     };
     const fingerprint = JSON.stringify(payload);
@@ -150,35 +166,45 @@ export function NovaComissaoModal({ onClose, onCreated }: NovaComissaoModalProps
   };
 
   return (
-    <Dialog open onOpenChange={(next) => { if (!next) onClose(); }}>
-      <DialogContent className="flex max-h-[90vh] flex-col gap-0 overflow-hidden p-0 sm:max-w-lg">
+    <Sheet open onOpenChange={(next) => { if (!next) onClose(); }}>
+      <SheetContent
+        side="right"
+        expandable
+        expandedWidth="sm:max-w-3xl lg:max-w-5xl"
+        className="flex h-full w-full flex-col gap-0 overflow-hidden p-0 sm:max-w-lg"
+      >
         <div className="flex items-center gap-3 border-b border-border bg-muted/50 px-6 py-4 pr-12">
           <div className="p-2 bg-primary-100 rounded-xl">
             <Briefcase className="w-5 h-5 text-primary-600" />
           </div>
           <div>
-            <DialogTitle className="text-lg font-bold text-foreground">Nova Comissão</DialogTitle>
-            <DialogDescription className="text-xs">Crie um ou mais splits de comissão para um negócio.</DialogDescription>
+            <SheetTitle className="text-lg font-bold text-foreground">Nova Comissão</SheetTitle>
+            <SheetDescription className="text-xs">Crie um ou mais splits de comissão para um negócio.</SheetDescription>
           </div>
         </div>
 
-        <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto p-6 space-y-6">
-          <div>
-            <label className="block text-sm font-bold text-foreground mb-1">Negócio (Deal) *</label>
+        <form onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col">
+          <div className="min-h-0 flex-1 space-y-6 overflow-y-auto p-6">
+          <div className="space-y-1.5">
+            <label className="block text-sm font-bold text-foreground">Negócio (Deal) *</label>
             {hasDeals ? (
-              <select
-                required
-                value={dealId}
-                onChange={(e) => setDealId(e.target.value)}
-                className="w-full px-4 py-2.5 rounded-xl border border-border bg-muted focus:bg-card focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-all outline-none"
-              >
-                <option value="">Selecione um negócio...</option>
-                {deals.map((d) => (
-                  <option key={d.id} value={d.id}>
-                    {(d.client || "Cliente")} — {(d.property || "Imóvel")} ({d.type})
-                  </option>
-                ))}
-              </select>
+              <SearchableSelect
+                value={dealId || NO_SELECTION_OPTION}
+                onValueChange={(next) => setDealId(next === NO_SELECTION_OPTION ? "" : next)}
+                options={[
+                  { value: NO_SELECTION_OPTION, label: "Selecione um negócio..." },
+                  ...deals.map((deal) => ({
+                    value: deal.id,
+                    label: `${deal.client || "Cliente"} — ${deal.property || "Imóvel"} (${deal.type})`,
+                    searchText: `${deal.client || ""} ${deal.property || ""} ${deal.type} ${deal.id}`,
+                  })),
+                ]}
+                placeholder="Selecione um negócio..."
+                searchPlaceholder="Buscar cliente, imóvel ou negócio..."
+                emptyMessage="Nenhum negócio encontrado."
+                aria-label="Negócio (Deal)"
+                aria-required="true"
+              />
             ) : (
               <input
                 type="text"
@@ -190,13 +216,48 @@ export function NovaComissaoModal({ onClose, onCreated }: NovaComissaoModalProps
               />
             )}
             <p className="mt-1 text-xs text-muted-foreground">
-              {resolvedContractId
-                ? "Contrato vinculado detectado — será enviado junto."
+              {effectiveContractId
+                ? "Contrato relacionado ao negócio — a comissão ficará rastreável no financeiro."
                 : selectedDeal
-                  ? "Sem contrato vinculado a este negócio (opcional)."
+                  ? "Sem contrato vinculado — trate como exceção somente se o negócio ainda não tiver contrato."
                   : "Selecione o negócio que originou a comissão."}
             </p>
           </div>
+
+          {selectedDeal && (
+            <div className="rounded-xl border border-border bg-muted/30 p-3 space-y-3">
+              <div>
+                <p className="text-sm font-bold text-foreground">Relação contratual</p>
+                <p className="text-xs text-muted-foreground">A comissão herda cliente, imóvel e contrato do negócio sempre que a relação existir.</p>
+              </div>
+              <div className="space-y-1.5">
+                <label className="block text-xs font-bold text-foreground">Contrato</label>
+                <SearchableSelect
+                  value={contractSelection || (resolvedContractId ? "__auto__" : MANUAL_OPTION)}
+                  onValueChange={(next) => setContractSelection(next === "__auto__" ? "" : next)}
+                  options={[
+                    ...(resolvedContractId
+                      ? [{ value: "__auto__", label: "Usar contrato detectado automaticamente" }]
+                      : []),
+                    ...linkedContracts.map((contract) => ({
+                      value: contract.id,
+                      label: `${contract.property_title || "Imóvel"} — ${contract.client || "Cliente"}`,
+                      searchText: `${contract.property_title || ""} ${contract.client || ""} ${contract.id}`,
+                    })),
+                    { value: MANUAL_OPTION, label: "Sem contrato (exceção coerente)" },
+                  ]}
+                  placeholder="Selecione um contrato..."
+                  searchPlaceholder="Buscar contrato, cliente ou imóvel..."
+                  emptyMessage="Nenhum contrato encontrado."
+                  aria-label="Contrato relacionado"
+                />
+              </div>
+              <div className="grid grid-cols-1 items-start gap-2 text-xs text-muted-foreground sm:grid-cols-2">
+                <span>Cliente: <strong className="text-foreground">{selectedDeal.client || "—"}</strong></span>
+                <span>Imóvel: <strong className="text-foreground">{selectedDeal.property || "—"}</strong></span>
+              </div>
+            </div>
+          )}
 
           <div className="space-y-3">
             <div className="flex items-center justify-between">
@@ -224,34 +285,46 @@ export function NovaComissaoModal({ onClose, onCreated }: NovaComissaoModalProps
                   )}
                 </div>
 
-                <div>
-                  <label className="block text-xs font-bold text-foreground mb-1">Corretor *</label>
-                  {agents.length > 0 ? (
-                    <select
-                      value={row.broker_id}
-                      onChange={(e) => updateRow(idx, { broker_id: e.target.value })}
-                      className="w-full px-3 py-2 rounded-lg border border-border bg-card focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-all outline-none text-sm"
-                    >
-                      <option value="">Selecione um corretor...</option>
-                      {agents.map((a) => (
-                        <option key={a.id} value={a.id}>
-                          {a.name}
-                        </option>
-                      ))}
-                    </select>
-                  ) : (
-                    <input
-                      type="text"
-                      value={row.broker_id}
-                      onChange={(e) => updateRow(idx, { broker_id: e.target.value })}
-                      placeholder="ID do corretor (broker_id)"
-                      className="w-full px-3 py-2 rounded-lg border border-border bg-card focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-all outline-none text-sm"
+                <div className="min-h-[76px] space-y-1.5">
+                  <label className="block text-xs font-bold text-foreground">Corretor *</label>
+                  {agents.length > 0 && row.broker_mode !== "manual" ? (
+                    <SearchableSelect
+                      value={row.broker_id || NO_SELECTION_OPTION}
+                      onValueChange={(next) => updateRow(idx, next === MANUAL_OPTION
+                        ? { broker_id: "", broker_mode: "manual" }
+                        : { broker_id: next === NO_SELECTION_OPTION ? "" : next, broker_mode: "catalog" })}
+                      options={[
+                        { value: NO_SELECTION_OPTION, label: "Selecione um corretor..." },
+                        ...agents.map((agent) => ({
+                          value: agent.id,
+                          label: agent.name,
+                          searchText: `${agent.name} ${agent.id}`,
+                        })),
+                        { value: MANUAL_OPTION, label: "Outro corretor/entidade (exceção)" },
+                      ]}
+                      placeholder="Selecione um corretor..."
+                      searchPlaceholder="Buscar corretor..."
+                      emptyMessage="Nenhum corretor encontrado."
+                      aria-label={`Corretor do split ${idx + 1}`}
                     />
+                  ) : (
+                    <div className="space-y-1">
+                      <input
+                        type="text"
+                        value={row.broker_id}
+                        onChange={(e) => updateRow(idx, { broker_id: e.target.value, broker_mode: "manual" })}
+                        placeholder="ID do corretor (broker_id)"
+                        className="w-full px-3 py-2 rounded-lg border border-border bg-card focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-all outline-none text-sm"
+                      />
+                      <p className="text-[11px] text-muted-foreground">
+                        {agents.length > 0 ? "Exceção: informe um ID que não está no cadastro de corretores." : "Cadastro de corretores indisponível; informe o ID para continuar."}
+                      </p>
+                    </div>
                   )}
                 </div>
 
-                <div className="grid grid-cols-3 gap-2">
-                  <div>
+                <div className="grid grid-cols-1 items-start gap-2 sm:grid-cols-3">
+                  <div className="min-h-[64px]">
                     <label className="block text-xs font-bold text-foreground mb-1">Papel</label>
                     <select
                       value={row.role}
@@ -302,16 +375,17 @@ export function NovaComissaoModal({ onClose, onCreated }: NovaComissaoModalProps
             )}
           </div>
 
-          <DialogFooter className="pt-4 border-t border-border">
+          </div>
+          <SheetFooter className="mt-auto flex-row justify-end gap-2 border-t border-border bg-background px-6 py-4">
             <Button type="button" variant="outline" onClick={onClose}>
               Cancelar
             </Button>
             <Button type="submit" loading={saving} loadingText="Criando...">
               Criar Comissão
             </Button>
-          </DialogFooter>
+          </SheetFooter>
         </form>
-      </DialogContent>
-    </Dialog>
+      </SheetContent>
+    </Sheet>
   );
 }
