@@ -311,7 +311,7 @@ func (s *SupabaseStorage) GetPresignedPutURL(ctx context.Context, bucket, filena
 func (s *SupabaseStorage) IsPrivate(bucket string) bool {
 	// According to the specification in docs/supabase/migration.md
 	switch bucket {
-	case "toca-message-attachments", "toca-documents":
+	case "toca-message-attachments", "toca-documents", FinancialProofsBucket:
 		return true
 	default:
 		// toca-avatars, toca-logos, toca-property-images

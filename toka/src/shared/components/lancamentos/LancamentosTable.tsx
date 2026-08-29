@@ -3,7 +3,7 @@ import { AlertTriangle, Briefcase, ChevronLeft, ChevronRight, Crown, FileText, H
 import { clsx } from "clsx";
 
 import { formatCurrencyBRL0 } from "../../utils/format";
-import { computeDivergence, describeDivergence } from "../../lib/lancamentos/divergence";
+import { computeDivergence, describeDivergence, divergenceReasonLabel } from "../../lib/lancamentos/divergence";
 import { statusBadgeVariant, statusLabel } from "../../lib/lancamentos/status";
 import type { Lancamento, LancamentoKind } from "../../lib/lancamentos/types";
 
@@ -71,7 +71,7 @@ export function LancamentosTable({ lancamentos, onSelect, isLoading, extensionCo
               <Th>Origem</Th>
               <Th className="text-right">Valor</Th>
               <Th>Vencimento</Th>
-              <Th>Status</Th>
+              <Th>Situação</Th>
               {extensionColumn && <Th>{extensionColumn.header}</Th>}
               <Th className="w-8" srOnly>
                 Ações
@@ -222,12 +222,11 @@ function DivergenceBadge({ lancamento }: { lancamento: Lancamento }) {
   const description = describeDivergence(info);
   return (
     <span
-      title={description}
-      onClick={(e) => e.stopPropagation()}
-      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-xs font-bold bg-status-critical-soft text-status-critical border border-status-critical/30"
+      className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-status-warning/30 bg-status-warning-soft px-2 py-0.5 text-xs font-bold text-status-warning"
+      title={`${description}. Abra o lançamento para resolver.`}
     >
       <AlertTriangle className="w-3 h-3" aria-hidden="true" />
-      Divergente
+      {divergenceReasonLabel(info)}
     </span>
   );
 }

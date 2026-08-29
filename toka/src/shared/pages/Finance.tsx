@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from "react";
-import { useNavigate } from "react-router";
+import { useNavigate, useSearchParams } from "react-router";
 import {
   DRAFT_TTL_MS,
   LANCAMENTO_DRAFT_VERSION,
@@ -111,6 +111,21 @@ const PAYABLE_MODULES: Array<{ id: FinanceModule; label: string }> = [
   { id: "split_payouts", label: "Ordens de pagamento" },
 ];
 
+const FINANCE_MODULE_IDS = new Set<FinanceModule>([
+  "overview",
+  "cobrancas",
+  "repasses",
+  "contas",
+  "conciliacao",
+  "lancamentos",
+  "split_payouts",
+  "comissoes",
+]);
+
+function isFinanceModule(value: string | null): value is FinanceModule {
+  return Boolean(value && FINANCE_MODULE_IDS.has(value as FinanceModule));
+}
+
 function primaryModuleFor(module: FinanceModule): FinancePrimaryModule {
   if (module === "lancamentos") return "generation";
   if (module === "cobrancas") return "receivables";
@@ -152,6 +167,7 @@ export function Finance() {
   } = useFinanceContext();
   const { focusMode } = useFocusMode();
   const navigate = useNavigate();
+  const [financeSearchParams] = useSearchParams();
   const { getAuditLog, appendAuditLogEntry } = useAuditLogContext();
   // Phase 6 — real-data sources que substituem o hardcoded em participantes:
   //  - brokers: dropdown de nomes que existem mesmo no CRM
@@ -250,6 +266,14 @@ export function Finance() {
   // bugs de "filtro X não limpa quando filtro Y muda".
   const [filters, filtersDispatch] = useFinanceFilters();
   const activeModule = filters.module;
+  const requestedFinanceModule = financeSearchParams.get("module");
+
+  useEffect(() => {
+    if (isFinanceModule(requestedFinanceModule) && requestedFinanceModule !== activeModule) {
+      filtersDispatch({ type: "SET_MODULE", module: requestedFinanceModule });
+    }
+  }, [activeModule, filtersDispatch, requestedFinanceModule]);
+
   const activePrimaryModule = primaryModuleFor(activeModule);
   const activeTab = filters.cobrancaSubTab;
   const cobrancaSearch = filters.cobranca.search;

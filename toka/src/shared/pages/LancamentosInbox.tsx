@@ -1,4 +1,4 @@
-import { useMemo, useState, useCallback, useEffect } from "react";
+import { useMemo, useState, useCallback, useEffect, useRef } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import { AlertOctagon, Plus } from "lucide-react";
 import { toast } from "sonner";
@@ -20,7 +20,7 @@ import { CommissionDetailDrawer, type CommissionDrawerAction } from "../componen
 import { NovoRepasseModal } from "../components/NovoRepasseModal";
 import { NovaCobrancaModal } from "../components/NovaCobrancaModal";
 import { MarkPaidModal } from "../components/MarkPaidModal";
-import { MarkPaidCommissionModal } from "../components/MarkPaidCommissionModal";
+import { MarkPaidCommissionModal, type MarkPaidCommissionMode } from "../components/MarkPaidCommissionModal";
 import { CancelarCobrancaDialog } from "../components/CancelarCobrancaDialog";
 
 import { applyFilters, groupByKind, useLancamentosList, type LancamentosFilters as FiltersState } from "../queries/lancamentos";
@@ -137,9 +137,13 @@ export function LancamentosInbox() {
 
   const [editingCommission, setEditingCommission] = useState<Commission | null>(null);
   const [markPaidCommission, setMarkPaidCommission] = useState<Commission | null>(null);
+  const [markPaidCommissionMode, setMarkPaidCommissionMode] = useState<MarkPaidCommissionMode>("mark-paid");
+  const [reverseCommission, setReverseCommission] = useState<Commission | null>(null);
 
   const [novoRepasseOpen, setNovoRepasseOpen] = useState(false);
   const [novaTransacaoDir, setNovaTransacaoDir] = useState<NovaTransacaoDirection | null>(null);
+  const [settlingTransactionId, setSettlingTransactionId] = useState<string | null>(null);
+  const settlingTransactionRef = useRef<string | null>(null);
 
   useEffect(() => {
     const next = parseKindTab(searchParams.get("kind"));
@@ -217,19 +221,19 @@ export function LancamentosInbox() {
 
   const navigateToSpecific = (l: Lancamento) => {
     if (l.kind === "charge") {
-      navigate("/finance?tab=cobrancas");
+      navigate("/financeiro?module=cobrancas");
       return;
     }
     if (l.kind === "commission") {
-      navigate("/finance?tab=comissoes");
+      navigate("/financeiro?module=comissoes");
       return;
     }
     if (l.kind === "transfer") {
-      navigate("/finance?tab=repasses");
+      navigate("/financeiro?module=repasses");
       return;
     }
     if (l.kind === "royalty") {
-      navigate("/finance?tab=royalties");
+      navigate("/financeiro/payouts");
       return;
     }
     if (l.kind === "transaction") {
@@ -239,14 +243,37 @@ export function LancamentosInbox() {
   };
 
   const handleSettleTransaction = async (l: Lancamento) => {
+    if (settlingTransactionRef.current === l.id) return;
+
+    settlingTransactionRef.current = l.id;
+    setSettlingTransactionId(l.id);
+
     try {
       await transactionService.settle(l.id);
       toast.success("Lançamento baixado.");
       closeDrawer();
       refetchAll();
     } catch (err) {
-      console.error(err);
-      toast.error("Não foi possível dar baixa no lançamento.");
+      const error = err as {
+        response?: { status?: number; data?: { message?: string } };
+      };
+      const status = error.response?.status;
+
+      if (status === 409) {
+        closeDrawer();
+        refetchAll();
+        toast.warning(
+          "Este lançamento já foi pago, revertido ou alterado por outra operação. A lista foi atualizada; confira o status antes de tentar novamente.",
+        );
+      } else {
+        console.error(err);
+        toast.error(error.response?.data?.message || "Não foi possível dar baixa no lançamento.");
+      }
+    } finally {
+      if (settlingTransactionRef.current === l.id) {
+        settlingTransactionRef.current = null;
+        setSettlingTransactionId(null);
+      }
     }
   };
 
@@ -336,11 +363,20 @@ export function LancamentosInbox() {
   const onCommissionAction = async (action: CommissionDrawerAction, commission: Commission) => {
     if (commission.payout_order_id) {
       toast.info("Esta comissão é gerenciada pela ordem de payout vinculada.");
+      setEditingCommission(null);
       closeDrawer();
       navigate("/financeiro/payouts");
       return;
     }
     if (action === "pay") {
+      setEditingCommission(null);
+      setMarkPaidCommissionMode("mark-paid");
+      setMarkPaidCommission(commission);
+      return;
+    }
+    if (action === "attach-proof") {
+      setEditingCommission(null);
+      setMarkPaidCommissionMode("attach-proof");
       setMarkPaidCommission(commission);
       return;
     }
@@ -369,18 +405,22 @@ export function LancamentosInbox() {
       return;
     }
     if (action === "reverse") {
-      const reason = window.prompt("Motivo do estorno da comissão:");
-      if (reason === null) return;
-      try {
-        await commissionService.reverse(commission.id, reason);
-        toast.success("Comissão estornada.");
-        refetchAll();
-        closeDrawer();
-      } catch (err) {
-        console.error(err);
-        toast.error("Não foi possível estornar a comissão.");
-      }
+      setReverseCommission(commission);
       return;
+    }
+  };
+
+  const handleReverseCommission = async (reason: string) => {
+    if (!reverseCommission) return;
+    try {
+      await commissionService.reverse(reverseCommission.id, reason);
+      toast.success("Comissão estornada. Recrie a composição com os valores corrigidos.");
+      setReverseCommission(null);
+      setEditingCommission(null);
+      refetchAll();
+    } catch (err) {
+      console.error(err);
+      toast.error("Não foi possível estornar a comissão.");
     }
   };
 
@@ -447,12 +487,12 @@ export function LancamentosInbox() {
   const handleMarkPaidCommission = async (commissionId: string, payload: any) => {
     try {
       await commissionService.pay(commissionId, payload);
-      toast.success("Comissão marcada como paga.");
+      toast.success(markPaidCommissionMode === "attach-proof" ? "Comprovante anexado à comissão." : "Comissão marcada como paga.");
       setMarkPaidCommission(null);
       refetchAll();
     } catch (err) {
       console.error(err);
-      toast.error("Não foi possível marcar a comissão como paga.");
+      throw err;
     }
   };
 
@@ -549,10 +589,18 @@ export function LancamentosInbox() {
           lancamento={selectedLancamento}
           onClose={closeDrawer}
           onNavigate={navigateToSpecific}
+          divergenceActionLabel={
+            drawerOpen === "royalty" ? "Abrir payout" : drawerOpen === "transfer" ? "Abrir repasses" : undefined
+          }
+          onResolveDivergence={(lancamento) => {
+            closeDrawer();
+            navigate(lancamento.kind === "royalty" ? "/financeiro/payouts" : "/financeiro?module=repasses");
+          }}
           actions={{
             canApprove: drawerOpen === "transfer" && selectedLancamento.status === "pendente" && canApproveTransfer,
             canProcess: drawerOpen === "transfer" && selectedLancamento.status === "aprovado" && canApproveTransfer,
             canSettle: drawerOpen === "transaction" && (selectedLancamento.status === "pendente" || selectedLancamento.status === "vencido") && canWrite,
+            settling: settlingTransactionId === selectedLancamento.id,
             onApprove: () => handleApproveTransfer(selectedLancamento),
             onProcess: () => handleProcessTransfer(selectedLancamento),
             onSettle: () => handleSettleTransaction(selectedLancamento),
@@ -569,6 +617,10 @@ export function LancamentosInbox() {
           propertyLabel={selectedChargeLabels.propertyLabel}
           onClose={() => setEditingCharge(null)}
           onAction={onChargeAction}
+          onResolveDivergence={() => {
+            setEditingCharge(null);
+            navigate("/financeiro?module=conciliacao");
+          }}
         />
       )}
 
@@ -628,6 +680,7 @@ export function LancamentosInbox() {
 
       {markPaidCommission && (
         <MarkPaidCommissionModal
+          mode={markPaidCommissionMode}
           commissionId={markPaidCommission.id}
           brokerLabel={markPaidCommission.broker_id}
           netAmount={markPaidCommission.net_amount}
@@ -641,6 +694,21 @@ export function LancamentosInbox() {
         contextLine={cancelCharge ? `${cancelCharge.description || "Cobrança"} · ${formatCurrencyBRL0(cancelCharge.total_amount || cancelCharge.amount)} · ${mapChargeStatus(cancelCharge.status)}` : undefined}
         onCancel={() => setCancelCharge(null)}
         onConfirm={handleCancelCharge}
+      />
+
+      <CancelarCobrancaDialog
+        open={!!reverseCommission}
+        title="Estornar comissão"
+        description="O estorno preserva a comissão original no histórico e reverte o lançamento de caixa vinculado. Depois, recrie a comissão com a composição correta."
+        contextLine={
+          reverseCommission
+            ? `${reverseCommission.role || "Comissão"} · ${formatCurrencyBRL0(reverseCommission.net_amount ?? reverseCommission.amount)}`
+            : undefined
+        }
+        confirmLabel="Confirmar estorno"
+        loadingText="Estornando..."
+        onCancel={() => setReverseCommission(null)}
+        onConfirm={handleReverseCommission}
       />
     </div>
   );

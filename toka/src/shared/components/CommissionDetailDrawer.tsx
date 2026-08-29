@@ -22,9 +22,12 @@ import { useNavigate } from "react-router";
 
 import { Button } from "../ui/button";
 import { CommissionDeductionsEditor } from "./CommissionDeductionsEditor";
+import { DivergenceResolutionCard } from "./lancamentos/DivergenceResolutionCard";
+import { commissionToLancamento } from "../lib/lancamentos/mappers";
+import { computeDivergence } from "../lib/lancamentos/divergence";
 import type { Commission, CommissionStatus } from "../services/commission.service";
 
-export type CommissionDrawerAction = "approve" | "pay" | "cancel" | "reverse";
+export type CommissionDrawerAction = "approve" | "pay" | "attach-proof" | "cancel" | "reverse";
 
 interface CommissionDetailDrawerProps {
   commission: Commission | null;
@@ -82,6 +85,17 @@ export function CommissionDetailDrawer({ commission, brokerLabel, contractLabel,
   const statusMeta = status ? STATUS_META[status] : null;
   const managedByPayout = Boolean(commission?.payout_order_id);
   const actions = status && !managedByPayout ? availableCommissionActions(status) : [];
+  const lancamento = commission ? commissionToLancamento(commission) : null;
+  const divergence = lancamento ? computeDivergence(lancamento) : null;
+  const divergenceActionLabel = divergence
+    ? divergence.reason === "missing_proof"
+      ? managedByPayout
+        ? "Abrir payout vinculado"
+        : "Anexar comprovante"
+      : divergence.reason === "amount_mismatch" && (status === "PAID" || status === "APPROVED")
+        ? "Estornar para corrigir"
+        : undefined
+    : undefined;
 
   const copyId = () => {
     if (!commission?.id) return;
@@ -152,6 +166,22 @@ export function CommissionDetailDrawer({ commission, brokerLabel, contractLabel,
                 )}
               </div>
 
+              {lancamento && (
+                <DivergenceResolutionCard
+                  lancamento={lancamento}
+                  actionLabel={divergenceActionLabel}
+                  onAction={
+                    divergenceActionLabel
+                      ? () =>
+                          onAction(
+                            divergence?.reason === "missing_proof" ? "attach-proof" : "reverse",
+                            commission,
+                          )
+                      : undefined
+                  }
+                />
+              )}
+
               <div className="grid grid-cols-2 gap-4">
                 <Fact icon={FileText} label="Contrato" value={contractLabel || commission.contract_id || commission.deal_id} />
                 <Fact icon={DollarSign} label="% Comissão" value={commission.percentage !== undefined ? `${commission.percentage}%` : "—"} />
@@ -179,7 +209,7 @@ export function CommissionDetailDrawer({ commission, brokerLabel, contractLabel,
               <CommissionDeductionsEditor
                 commission={commission}
                 onChange={(updated) => onCommissionChange?.(updated)}
-                readOnly={status === "PAID" || status === "CANCELLED"}
+                readOnly={status !== "PENDING"}
               />
 
               {managedByPayout && (
