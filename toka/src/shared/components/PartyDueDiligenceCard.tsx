@@ -1,35 +1,111 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ComponentType, type SVGProps } from "react";
+import {
+  BadgeCheck,
+  FileCheck2,
+  FileText,
+  Gauge,
+  Loader2,
+  Paperclip,
+  Pencil,
+  Save,
+  Scale,
+  Shield,
+  Trash2,
+  XCircle,
+} from "lucide-react";
 import type { PartyDTO, UpdateDueDiligenceDTO } from "../services/deal.service";
+import type { AnalysisCriterion, DocumentDTO } from "../services/document.service";
 import { useRequestScopeGuard } from "../hooks/useRequestScopeGuard";
 import { notifyApiError } from "../services/errorToast";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
+import { Skeleton } from "../ui/skeleton";
 import { Textarea } from "../ui/textarea";
-import { BadgeCheck, Pencil, Save, Shield, XCircle } from "lucide-react";
 
-const statusStyle = (status?: string) => {
-  const s = (status ?? "").toUpperCase();
-  if (s === "APPROVED") return { icon: BadgeCheck, className: "bg-green-100 text-green-700 border-green-200" };
-  if (s === "REJECTED") return { icon: XCircle, className: "bg-status-critical-soft text-status-critical border-status-critical/30" };
-  return { icon: Shield, className: "bg-yellow-100 text-yellow-700 border-yellow-200" };
+type IconComponent = ComponentType<SVGProps<SVGSVGElement>>;
+
+const STATUS_META = {
+  APPROVED: {
+    label: "Aprovado",
+    icon: BadgeCheck,
+    className: "bg-status-ok-soft text-status-ok border-status-ok/20",
+  },
+  REJECTED: {
+    label: "Reprovado",
+    icon: XCircle,
+    className: "bg-status-critical-soft text-status-critical border-status-critical/20",
+  },
+  PENDING: {
+    label: "Pendente",
+    icon: Shield,
+    className: "bg-status-pending-soft text-status-pending border-status-pending/20",
+  },
+} as const;
+
+export const ANALYSIS_CRITERIA: readonly AnalysisCriterion[] = ["score", "cnd", "legal_opinion"];
+
+const CRITERION_META: Record<
+  AnalysisCriterion,
+  { label: string; description: string; emptyLabel: string; icon: IconComponent }
+> = {
+  score: {
+    label: "Score",
+    description: "Consulta de crédito e risco financeiro",
+    emptyLabel: "Score ainda não informado",
+    icon: Gauge,
+  },
+  cnd: {
+    label: "CND",
+    description: "Certidões e situação de regularidade",
+    emptyLabel: "Situação da CND não informada",
+    icon: FileCheck2,
+  },
+  legal_opinion: {
+    label: "Parecer",
+    description: "Conclusão e respaldo jurídico",
+    emptyLabel: "Parecer ainda não informado",
+    icon: Scale,
+  },
+};
+
+export type AnalysisEvidenceByCriterion = Partial<Record<AnalysisCriterion, DocumentDTO[]>>;
+
+type PartyDueDiligenceCardProps = {
+  dealId: string;
+  party: PartyDTO;
+  onUpdatePartyDueDiligence: (dealId: string, partyId: string, data: UpdateDueDiligenceDTO) => Promise<unknown>;
+  evidenceByCriterion?: AnalysisEvidenceByCriterion;
+  evidenceLoading?: boolean;
+  evidenceUnavailable?: boolean;
+  uploadingCriterion?: AnalysisCriterion | null;
+  deletingDocumentId?: string | null;
+  onUploadEvidence?: (criterion: AnalysisCriterion, file: File) => Promise<void>;
+  onOpenEvidence?: (document: DocumentDTO) => void;
+  onRemoveEvidence?: (document: DocumentDTO) => void;
 };
 
 export function PartyDueDiligenceCard({
   dealId,
   party,
   onUpdatePartyDueDiligence,
-}: {
-  dealId: string;
-  party: PartyDTO;
-  onUpdatePartyDueDiligence: (dealId: string, partyId: string, data: UpdateDueDiligenceDTO) => Promise<unknown>;
-}) {
+  evidenceByCriterion = {},
+  evidenceLoading = false,
+  evidenceUnavailable = false,
+  uploadingCriterion = null,
+  deletingDocumentId = null,
+  onUploadEvidence,
+  onOpenEvidence,
+  onRemoveEvidence,
+}: PartyDueDiligenceCardProps) {
   const [loading, setLoading] = useState(false);
   const [editing, setEditing] = useState(false);
   const saveRequestPending = useRef(false);
   const beginScopedRequest = useRequestScopeGuard(`${dealId}:${party.id}`);
 
   const dd = party.due_diligence;
-  const { icon: Icon, className } = statusStyle(dd?.status);
+  const normalizedStatus = (dd?.status ?? "PENDING").toUpperCase() as keyof typeof STATUS_META;
+  const statusMeta = STATUS_META[normalizedStatus] ?? STATUS_META.PENDING;
+  const StatusIcon = statusMeta.icon;
 
   const [scoreSerasa, setScoreSerasa] = useState<string>(dd?.score_serasa != null ? String(dd.score_serasa) : "");
   const [cndStatus, setCndStatus] = useState<string>(dd?.cnd_status ?? "");
@@ -70,76 +146,107 @@ export function PartyDueDiligenceCard({
     }
   };
 
+  const values: Record<AnalysisCriterion, string | number | undefined> = {
+    score: dd?.score_serasa,
+    cnd: dd?.cnd_status,
+    legal_opinion: dd?.legal_opinion,
+  };
+
   return (
-    <div className="border border-border rounded-2xl bg-card overflow-hidden">
-      <div className="p-4 flex items-start justify-between gap-3">
+    <article className="overflow-hidden rounded-2xl border border-border bg-card shadow-sm">
+      <header className="flex flex-col gap-3 p-4 sm:flex-row sm:items-start sm:justify-between sm:p-5">
         <div className="min-w-0">
-          <div className="text-sm font-bold text-foreground truncate">{party.name || party.email || party.id}</div>
-          <div className="text-xs text-muted-foreground truncate">{party.email}</div>
-          <div className={`inline-flex items-center gap-2 mt-2 px-3 py-1 rounded-full text-xs font-bold border ${className}`}>
-            <Icon className="w-4 h-4" />
-            <span>{(dd?.status ?? "PENDING").toUpperCase()}</span>
+          <div className="flex flex-wrap items-center gap-2">
+            <h5 className="min-w-0 break-words text-base font-bold leading-tight text-foreground">
+              {party.name || party.email || party.id}
+            </h5>
+            {party.is_primary && (
+              <span className="rounded-full border border-border bg-muted px-2 py-0.5 text-micro font-bold text-muted-foreground">
+                Parte principal
+              </span>
+            )}
           </div>
+          {party.email && <p className="mt-1 break-all text-caption text-muted-foreground">{party.email}</p>}
+          <span className={`mt-2 inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-bold ${statusMeta.className}`}>
+            <StatusIcon className="h-3.5 w-3.5" aria-hidden="true" />
+            {statusMeta.label}
+          </span>
         </div>
 
-        <Button size="sm" variant="outline" onClick={() => setEditing((v) => !v)} disabled={loading} className="gap-2">
-          <Pencil className="w-4 h-4" />
-          Editar
+        <Button
+          size="sm"
+          variant="outline"
+          onClick={() => setEditing((value) => !value)}
+          disabled={loading}
+          className="w-full gap-2 sm:w-auto"
+          aria-expanded={editing}
+        >
+          <Pencil className="h-4 w-4" />
+          {editing ? "Fechar edição" : "Editar análise"}
         </Button>
-      </div>
+      </header>
 
-      <div className="px-4 pb-4 grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
-        <div className="px-3 py-2 rounded-xl bg-muted flex items-center justify-between">
-          <span className="text-muted-foreground">Score</span>
-          <span className="font-semibold text-foreground">{dd?.score_serasa ?? "—"}</span>
-        </div>
-        <div className="px-3 py-2 rounded-xl bg-muted flex items-center justify-between">
-          <span className="text-muted-foreground">CND</span>
-          <span className="font-semibold text-foreground">{dd?.cnd_status ?? "—"}</span>
-        </div>
-        <div className="px-3 py-2 rounded-xl bg-muted flex items-center justify-between">
-          <span className="text-muted-foreground">Parecer</span>
-          <span className="font-semibold text-foreground truncate">{dd?.legal_opinion ?? "—"}</span>
-        </div>
+      <div className="grid grid-cols-1 gap-3 border-t border-border bg-muted/20 p-4 sm:p-5 lg:grid-cols-3">
+        {ANALYSIS_CRITERIA.map((criterion) => (
+          <CriterionEvidenceCard
+            key={criterion}
+            criterion={criterion}
+            value={values[criterion]}
+            documents={evidenceByCriterion[criterion] ?? []}
+            loading={evidenceLoading}
+            unavailable={evidenceUnavailable}
+            uploading={uploadingCriterion === criterion}
+            deletingDocumentId={deletingDocumentId}
+            onUpload={onUploadEvidence}
+            onOpen={onOpenEvidence}
+            onRemove={onRemoveEvidence}
+          />
+        ))}
       </div>
 
       {editing && (
-        <div className="px-4 pb-4 space-y-3">
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div className="space-y-1">
-              <div className="text-xs font-semibold text-muted-foreground">Status</div>
+        <section className="space-y-4 border-t border-border p-4 sm:p-5" aria-label="Editar análise da parte">
+          <div>
+            <h6 className="text-sm font-bold text-foreground">Dados da análise</h6>
+            <p className="mt-0.5 text-caption text-muted-foreground">
+              Atualize os resultados. Os comprovantes permanecem vinculados a cada quesito acima.
+            </p>
+          </div>
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3">
+            <label className="space-y-1">
+              <span className="text-xs font-semibold text-muted-foreground">Status geral da parte</span>
               <select
                 value={status}
-                onChange={(e) => setStatus(e.target.value)}
-                className="h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                onChange={(event) => setStatus(event.target.value)}
+                className="h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary"
               >
                 <option value="PENDING">Pendente</option>
                 <option value="APPROVED">Aprovado</option>
                 <option value="REJECTED">Reprovado</option>
               </select>
-            </div>
-            <div className="space-y-1">
-              <div className="text-xs font-semibold text-muted-foreground">Score Serasa</div>
-              <Input value={scoreSerasa} onChange={(e) => setScoreSerasa(e.target.value)} placeholder="Ex: 750" />
-            </div>
+            </label>
+            <label className="space-y-1">
+              <span className="text-xs font-semibold text-muted-foreground">Score Serasa</span>
+              <Input value={scoreSerasa} onChange={(event) => setScoreSerasa(event.target.value)} placeholder="Ex: 750" inputMode="numeric" />
+            </label>
+            <label className="space-y-1">
+              <span className="text-xs font-semibold text-muted-foreground">Situação da CND</span>
+              <Input value={cndStatus} onChange={(event) => setCndStatus(event.target.value)} placeholder="Ex: NEGATIVA" />
+            </label>
+            <label className="space-y-1 md:col-span-2 lg:col-span-3">
+              <span className="text-xs font-semibold text-muted-foreground">Parecer jurídico</span>
+              <Textarea value={legalOpinion} onChange={(event) => setLegalOpinion(event.target.value)} rows={3} placeholder="Descreva o parecer..." />
+            </label>
           </div>
-          <div className="space-y-1">
-            <div className="text-xs font-semibold text-muted-foreground">CND</div>
-            <Input value={cndStatus} onChange={(e) => setCndStatus(e.target.value)} placeholder="Ex: NEGATIVA" />
-          </div>
-          <div className="space-y-1">
-            <div className="text-xs font-semibold text-muted-foreground">Parecer jurídico</div>
-            <Textarea value={legalOpinion} onChange={(e) => setLegalOpinion(e.target.value)} rows={3} placeholder="Descreva o parecer..." />
-          </div>
-          <div className="flex justify-end gap-2">
-            <Button variant="outline" onClick={() => setEditing(false)} disabled={loading}>
+          <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+            <Button variant="outline" onClick={() => setEditing(false)} disabled={loading} className="w-full sm:w-auto">
               Cancelar
             </Button>
             <Button
               onClick={() => {
-                const n = scoreSerasa.trim() ? Number(scoreSerasa.trim()) : undefined;
+                const score = scoreSerasa.trim() ? Number(scoreSerasa.trim()) : undefined;
                 void run({
-                  score_serasa: Number.isFinite(n as any) ? (n as number) : undefined,
+                  score_serasa: Number.isFinite(score) ? score : undefined,
                   cnd_status: cndStatus.trim() || undefined,
                   legal_opinion: legalOpinion.trim() || undefined,
                   status,
@@ -147,14 +254,157 @@ export function PartyDueDiligenceCard({
               }}
               loading={loading}
               loadingText="Salvando…"
-              className="gap-2"
+              className="w-full gap-2 sm:w-auto"
             >
-              <Save className="w-4 h-4" />
-              Salvar
+              <Save className="h-4 w-4" />
+              Salvar análise
             </Button>
           </div>
+        </section>
+      )}
+    </article>
+  );
+}
+
+function CriterionEvidenceCard({
+  criterion,
+  value,
+  documents,
+  loading,
+  unavailable,
+  uploading,
+  deletingDocumentId,
+  onUpload,
+  onOpen,
+  onRemove,
+}: {
+  criterion: AnalysisCriterion;
+  value?: string | number;
+  documents: DocumentDTO[];
+  loading: boolean;
+  unavailable: boolean;
+  uploading: boolean;
+  deletingDocumentId: string | null;
+  onUpload?: (criterion: AnalysisCriterion, file: File) => Promise<void>;
+  onOpen?: (document: DocumentDTO) => void;
+  onRemove?: (document: DocumentDTO) => void;
+}) {
+  const inputRef = useRef<HTMLInputElement>(null);
+  const meta = CRITERION_META[criterion];
+  const CriterionIcon = meta.icon;
+  const hasValue = value !== undefined && value !== null && String(value).trim() !== "";
+
+  return (
+    <section className="flex min-w-0 flex-col rounded-xl border border-border bg-card p-3.5" aria-label={`Quesito ${meta.label}`}>
+      <div className="flex items-start justify-between gap-2">
+        <div className="flex min-w-0 items-start gap-2.5">
+          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+            <CriterionIcon className="h-4 w-4" aria-hidden="true" />
+          </span>
+          <div className="min-w-0">
+            <h6 className="text-sm font-bold text-foreground">{meta.label}</h6>
+            <p className="mt-0.5 text-micro leading-snug text-muted-foreground">{meta.description}</p>
+          </div>
+        </div>
+        <span
+          className={`shrink-0 rounded-full border px-2 py-0.5 text-micro font-bold ${
+            hasValue
+              ? "border-status-ok/20 bg-status-ok-soft text-status-ok"
+              : "border-border bg-muted text-muted-foreground"
+          }`}
+        >
+          {hasValue ? "Preenchido" : "Pendente"}
+        </span>
+      </div>
+
+      <div className="mt-3 min-h-10 rounded-lg bg-muted/60 px-3 py-2">
+        <p className={`break-words text-sm ${hasValue ? "font-semibold text-foreground" : "text-muted-foreground"}`}>
+          {hasValue ? String(value) : meta.emptyLabel}
+        </p>
+      </div>
+
+      <div className="mt-3 flex-1 border-t border-border pt-3">
+        <div className="mb-2 flex items-center justify-between gap-2">
+          <span className="text-xs font-bold text-foreground">Evidências</span>
+          <span className="text-micro tabular-nums text-muted-foreground">
+            {documents.length} {documents.length === 1 ? "arquivo" : "arquivos"}
+          </span>
+        </div>
+
+        {loading ? (
+          <div className="space-y-2" aria-label="Carregando evidências">
+            <Skeleton className="h-8 w-full" />
+            <Skeleton className="h-8 w-4/5" />
+          </div>
+        ) : unavailable ? (
+          <p className="rounded-lg border border-status-critical/20 bg-status-critical-soft px-3 py-2 text-xs text-status-critical">
+            Não foi possível carregar os comprovantes.
+          </p>
+        ) : documents.length === 0 ? (
+          <p className="rounded-lg border border-dashed border-border px-3 py-2 text-xs text-muted-foreground">
+            Nenhum comprovante anexado.
+          </p>
+        ) : (
+          <ul className="space-y-1.5">
+            {documents.map((document) => (
+              <li key={document.id} className="flex min-w-0 items-center gap-2 rounded-lg border border-border bg-muted/30 px-2.5 py-2">
+                <FileText className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+                <button
+                  type="button"
+                  onClick={() => onOpen?.(document)}
+                  disabled={!onOpen}
+                  className="min-w-0 flex-1 truncate text-left text-xs font-semibold text-foreground hover:text-primary disabled:cursor-default disabled:hover:text-foreground"
+                  title={document.name}
+                >
+                  {document.name}
+                </button>
+                {onRemove && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    className="h-7 w-7 text-muted-foreground hover:bg-status-critical-soft hover:text-status-critical"
+                    onClick={() => onRemove(document)}
+                    loading={deletingDocumentId === document.id}
+                    aria-label={`Remover ${document.name} de ${meta.label}`}
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </Button>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+
+      {onUpload && (
+        <div className="mt-3">
+          <input
+            ref={inputRef}
+            type="file"
+            accept=".pdf,.doc,.docx,.jpg,.jpeg,.png"
+            className="hidden"
+            onChange={(event) => {
+              const file = event.target.files?.[0];
+              event.target.value = "";
+              if (file) void onUpload(criterion, file);
+            }}
+          />
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className="w-full gap-2 text-primary hover:bg-primary/10"
+            onClick={() => inputRef.current?.click()}
+            disabled={uploading}
+            aria-label={`${documents.length > 0 ? "Adicionar" : "Anexar"} evidência de ${meta.label}`}
+          >
+            {uploading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Paperclip className="h-3.5 w-3.5" />}
+            {uploading ? "Enviando…" : documents.length > 0 ? "Adicionar evidência" : "Anexar evidência"}
+          </Button>
+          <p className="mt-1.5 text-center text-micro text-muted-foreground">PDF, DOC, DOCX, JPG ou PNG · até 25 MB</p>
         </div>
       )}
-    </div>
+    </section>
   );
 }

@@ -3,6 +3,7 @@ package handlers
 import (
 	"bytes"
 	stdcontext "context"
+	"fmt"
 	"io"
 	"net/http"
 	"os"
@@ -102,30 +103,53 @@ func (h *DocumentHandler) canAccessDeal(c *gin.Context, tenantID, dealID string)
 // ── Request DTOs ──
 
 type CreateDocumentRequest struct {
-	Name       string                    `json:"name" binding:"required"`
-	Category   document.Category         `json:"category" binding:"required"`
-	FileType   string                    `json:"file_type" binding:"required"`
-	FileSize   int64                     `json:"file_size"`
-	ContractID string                    `json:"contract_id,omitempty"`
-	EntityID   string                    `json:"entity_id,omitempty"`
-	EntityType document.EntityType       `json:"entity_type,omitempty"`
-	Source     document.Source           `json:"source,omitempty"`
-	ExpiresAt  *time.Time                `json:"expires_at,omitempty"`
-	Notes      string                    `json:"notes,omitempty"`
-	Tags       []string                  `json:"tags,omitempty"`
-	Signers    []document.DocumentSigner `json:"signers,omitempty"`
+	Name              string                     `json:"name" binding:"required"`
+	Category          document.Category          `json:"category" binding:"required"`
+	FileType          string                     `json:"file_type" binding:"required"`
+	FileSize          int64                      `json:"file_size"`
+	ContractID        string                     `json:"contract_id,omitempty"`
+	EntityID          string                     `json:"entity_id,omitempty"`
+	EntityType        document.EntityType        `json:"entity_type,omitempty"`
+	AnalysisPartyID   string                     `json:"analysis_party_id,omitempty"`
+	AnalysisCriterion document.AnalysisCriterion `json:"analysis_criterion,omitempty"`
+	Source            document.Source            `json:"source,omitempty"`
+	ExpiresAt         *time.Time                 `json:"expires_at,omitempty"`
+	Notes             string                     `json:"notes,omitempty"`
+	Tags              []string                   `json:"tags,omitempty"`
+	Signers           []document.DocumentSigner  `json:"signers,omitempty"`
 }
 
 type UpdateDocumentRequest struct {
-	Name       string                    `json:"name,omitempty"`
-	Category   document.Category         `json:"category,omitempty"`
-	Status     document.DocumentStatus   `json:"status,omitempty"`
-	EntityID   string                    `json:"entity_id,omitempty"`
-	EntityType document.EntityType       `json:"entity_type,omitempty"`
-	ExpiresAt  *time.Time                `json:"expires_at,omitempty"`
-	Notes      string                    `json:"notes,omitempty"`
-	Tags       []string                  `json:"tags,omitempty"`
-	Signers    []document.DocumentSigner `json:"signers,omitempty"`
+	Name              string                     `json:"name,omitempty"`
+	Category          document.Category          `json:"category,omitempty"`
+	Status            document.DocumentStatus    `json:"status,omitempty"`
+	EntityID          string                     `json:"entity_id,omitempty"`
+	EntityType        document.EntityType        `json:"entity_type,omitempty"`
+	AnalysisPartyID   string                     `json:"analysis_party_id,omitempty"`
+	AnalysisCriterion document.AnalysisCriterion `json:"analysis_criterion,omitempty"`
+	ExpiresAt         *time.Time                 `json:"expires_at,omitempty"`
+	Notes             string                     `json:"notes,omitempty"`
+	Tags              []string                   `json:"tags,omitempty"`
+	Signers           []document.DocumentSigner  `json:"signers,omitempty"`
+}
+
+func applyAnalysisReference(d *document.Document, partyID string, criterion document.AnalysisCriterion) error {
+	partyID = strings.TrimSpace(partyID)
+	if partyID == "" && criterion == "" {
+		return nil
+	}
+	if d.EntityType != document.EntityAnalysis || strings.TrimSpace(d.EntityID) == "" {
+		return fmt.Errorf("analysis_party_id and analysis_criterion require an analysis entity link")
+	}
+	if partyID == "" {
+		return fmt.Errorf("analysis_party_id is required when analysis_criterion is set")
+	}
+	if !criterion.IsValid() {
+		return fmt.Errorf("analysis_criterion must be score, cnd, or legal_opinion")
+	}
+	d.AnalysisPartyID = partyID
+	d.AnalysisCriterion = criterion
+	return nil
 }
 
 // ── Create (JSON metadata) ──
@@ -152,6 +176,10 @@ func (h *DocumentHandler) Create(c *gin.Context) {
 	// Legacy contract_id support
 	if req.ContractID != "" {
 		d.LinkToContract(req.ContractID)
+	}
+	if err := applyAnalysisReference(d, req.AnalysisPartyID, req.AnalysisCriterion); err != nil {
+		response.ValidationError(c, err.Error())
+		return
 	}
 	if req.Source != "" {
 		d.Source = req.Source
@@ -216,6 +244,8 @@ func (h *DocumentHandler) Upload(c *gin.Context) {
 	contractID := c.PostForm("contract_id")
 	entityID := c.PostForm("entity_id")
 	entityType := document.EntityType(c.PostForm("entity_type"))
+	analysisPartyID := c.PostForm("analysis_party_id")
+	analysisCriterion := document.AnalysisCriterion(c.PostForm("analysis_criterion"))
 	source := document.Source(c.DefaultPostForm("source", string(document.SourceManual)))
 	notes := c.PostForm("notes")
 
@@ -228,6 +258,10 @@ func (h *DocumentHandler) Upload(c *gin.Context) {
 	}
 	if contractID != "" {
 		d.LinkToContract(contractID)
+	}
+	if err := applyAnalysisReference(d, analysisPartyID, analysisCriterion); err != nil {
+		response.ValidationError(c, err.Error())
+		return
 	}
 
 	// Upload the file to storage
@@ -512,6 +546,12 @@ func (h *DocumentHandler) Update(c *gin.Context) {
 	}
 	if req.EntityID != "" && req.EntityType != "" {
 		existing.LinkToEntity(req.EntityID, req.EntityType)
+	}
+	if req.AnalysisPartyID != "" || req.AnalysisCriterion != "" {
+		if err := applyAnalysisReference(existing, req.AnalysisPartyID, req.AnalysisCriterion); err != nil {
+			response.ValidationError(c, err.Error())
+			return
+		}
 	}
 	if req.ExpiresAt != nil {
 		existing.ExpiresAt = req.ExpiresAt

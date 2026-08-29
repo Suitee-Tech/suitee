@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/oginoino/toca/pkg/database"
+	"github.com/oginoino/toca/pkg/propertymatch"
 	"github.com/oginoino/toca/toca-deal/internal/domain/deal"
 	"github.com/oginoino/toca/toca-deal/internal/domain/portal"
 )
@@ -93,7 +94,7 @@ func (r *propertyPostgresRepository) GetSummaryByID(ctx context.Context, tenantI
 			COALESCE((metadata#>>'{features,bathrooms}')::int, 0),
 			COALESCE((metadata#>>'{features,parking_spaces}')::int, 0),
 			COALESCE((metadata#>>'{areas,total_area_m2}')::numeric, 0),
-			COALESCE(metadata->>'listing_type','')
+			CASE WHEN $3 = 'RENT' THEN 'rent' ELSE 'sale' END
 		FROM core.properties
 		WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL
 	`, id, tenantID, dealTypeStr).Scan(
@@ -127,12 +128,36 @@ func (r *propertyPostgresRepository) ListRecommendations(ctx context.Context, te
 		listingType = "rent"
 	}
 
-	args := []any{tenantID, listingType, limit}
-	where := "WHERE tenant_id = $1 AND deleted_at IS NULL AND (metadata->>'listing_type') = $2"
-	if excludePropertyID != "" {
-		where += " AND id::text <> $4"
-		args = []any{tenantID, listingType, limit, excludePropertyID}
+	args := []any{tenantID, listingType}
+	where := []string{
+		"tenant_id = $1",
+		"deleted_at IS NULL",
+		"((metadata->>'listing_type') = $2 OR COALESCE(metadata->'available_for', '[]'::jsonb) ? $2)",
+		"COALESCE(metadata->>'status','') IN ('', 'published', 'in_portfolio', 'available')",
 	}
+	if excludePropertyID != "" {
+		args = append(args, excludePropertyID)
+		where = append(where, fmt.Sprintf("id::text <> $%d", len(args)))
+	}
+
+	pref, hasPreferences := recommendationPreferences(interest)
+	if hasPreferences {
+		pref.BusinessType = listingType
+		if propertyType := recommendationPropertyType(pref.Type); propertyType != "" {
+			args = append(args, propertyType)
+			where = append(where, fmt.Sprintf("(metadata->>'property_type') = $%d", len(args)))
+		}
+	}
+
+	candidateLimit := limit * 10
+	if candidateLimit < 50 {
+		candidateLimit = 50
+	}
+	if candidateLimit > 200 {
+		candidateLimit = 200
+	}
+	args = append(args, candidateLimit)
+	limitArg := len(args)
 
 	query := fmt.Sprintf(`
 		SELECT
@@ -151,12 +176,13 @@ func (r *propertyPostgresRepository) ListRecommendations(ctx context.Context, te
 			COALESCE((metadata#>>'{features,bathrooms}')::int, 0),
 			COALESCE((metadata#>>'{features,parking_spaces}')::int, 0),
 			COALESCE((metadata#>>'{areas,total_area_m2}')::numeric, 0),
-			COALESCE(metadata->>'listing_type','')
+			$2,
+			COALESCE(metadata->'available_for', '[]'::jsonb)
 		FROM core.properties
-		%s
+		WHERE %s
 		ORDER BY created_at DESC
-		LIMIT $3
-	`, where)
+		LIMIT $%d
+	`, strings.Join(where, " AND "), limitArg)
 
 	rows, err := r.db.QueryContext(ctx, query, args...)
 	if err != nil {
@@ -167,6 +193,7 @@ func (r *propertyPostgresRepository) ListRecommendations(ctx context.Context, te
 	out := make([]*portal.PropertySummary, 0)
 	for rows.Next() {
 		var p portal.PropertySummary
+		var availableForRaw []byte
 		if err := rows.Scan(
 			&p.ID,
 			&p.Title,
@@ -181,15 +208,97 @@ func (r *propertyPostgresRepository) ListRecommendations(ctx context.Context, te
 			&p.ParkingSpaces,
 			&p.TotalAreaM2,
 			&p.ListingType,
+			&availableForRaw,
 		); err != nil {
 			return nil, err
+		}
+		if len(availableForRaw) > 0 {
+			if err := json.Unmarshal(availableForRaw, &p.AvailableFor); err != nil {
+				return nil, fmt.Errorf("decode property available_for: %w", err)
+			}
 		}
 		out = append(out, &p)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	return out, nil
+	if !hasPreferences {
+		if len(out) > int(limit) {
+			out = out[:limit]
+		}
+		return out, nil
+	}
+
+	scores := make([]float64, len(out))
+	prices := make([]float64, len(out))
+	for i, candidate := range out {
+		matched := propertymatch.Score(pref, propertymatch.Property{
+			ListingType:  candidate.ListingType,
+			AvailableFor: candidate.AvailableFor,
+			Neighborhood: candidate.Neighborhood,
+			City:         candidate.City,
+			State:        candidate.State,
+			Street:       candidate.Address,
+			SalePrice:    candidate.Price,
+			RentPrice:    candidate.Price,
+			AreaTotal:    candidate.TotalAreaM2,
+			Bedrooms:     candidate.Bedrooms,
+		}, propertymatch.DefaultWeights)
+		scores[i] = matched.Total()
+		prices[i] = candidate.Price
+		candidate.MatchScore = &scores[i]
+		candidate.MatchReasons = &matched
+	}
+	order := propertymatch.SortScores(scores, prices)
+	ranked := make([]*portal.PropertySummary, 0, len(order))
+	for _, index := range order {
+		// Modality contributes 50 points, but by itself it is not enough to
+		// show a generic recommendation in the portal.
+		if scores[index] < 60 {
+			continue
+		}
+		ranked = append(ranked, out[index])
+		if len(ranked) == int(limit) {
+			break
+		}
+	}
+	return ranked, nil
+}
+
+func recommendationPreferences(interest interface{}) (propertymatch.Preferences, bool) {
+	if interest == nil {
+		return propertymatch.Preferences{}, false
+	}
+	var raw []byte
+	switch value := interest.(type) {
+	case json.RawMessage:
+		raw = value
+	case []byte:
+		raw = value
+	default:
+		encoded, err := json.Marshal(value)
+		if err != nil {
+			return propertymatch.Preferences{}, false
+		}
+		raw = encoded
+	}
+	pref, err := propertymatch.DecodePreferences(raw)
+	return pref, err == nil && propertymatch.HasAnyPreference(pref)
+}
+
+func recommendationPropertyType(value string) string {
+	switch strings.ToLower(strings.TrimSpace(value)) {
+	case "apartment":
+		return "apartment"
+	case "house":
+		return "house"
+	case "land":
+		return "land"
+	case "commercial":
+		return "commercial"
+	default:
+		return ""
+	}
 }
 
 func (r *propertyPostgresRepository) Search(ctx context.Context, tenantID string, dealType deal.Type, params SearchParams) ([]*portal.PropertySummary, error) {

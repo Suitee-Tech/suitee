@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-08-28T17:25:07.382490+00:00",
+  "generated_at": "2026-08-29T11:50:09.385141+00:00",
   "nodes": {
     "deal_party": {
       "code_fingerprint": "eb49f291fafe3cc87151288fc19fd611ca2537292daca77344851601cb0e1d79",
@@ -12,10 +12,62 @@
           "q": "Corrigir atualizações inconsistentes de estado na esteira (sem cônjuge e parâmetros obrigatórios) e no detalhe de imóvel, com loadings e skeletons assíncronos"
         }
       ],
-      "score": 0.489338819,
+      "score": 0.480739138,
       "source_file": "toca-deal/internal/domain/deal/deal.go",
       "status": "tentative",
       "uses": 1
+    },
+    "docs_architecture_services_gateway_readme_gateway_api_gateway": {
+      "code_fingerprint": "ad936d03b6a852833515a0fbc747cac5776cd50b1c8c102792936cfa13b5c3ae",
+      "label": "gateway (API Gateway)",
+      "last": "2026-08-29T10:59:10.449678+00:00",
+      "provenance": [
+        {
+          "date": "2026-08-29T10:59:10.449678+00:00",
+          "outcome": "useful",
+          "q": "Imagem não carrega na plataforma de chamados. Arquivo indisponível em http://localhost:3000/chamados"
+        },
+        {
+          "date": "2026-08-29T02:20:17.076761+00:00",
+          "outcome": "useful",
+          "q": "GET localhost uploads ticket attachment returned 404"
+        },
+        {
+          "date": "2026-08-29T02:04:50.922210+00:00",
+          "outcome": "useful",
+          "q": "GET http://localhost:3000/uploads/... returned 404 for ticket attachment"
+        }
+      ],
+      "score": 2.980733016,
+      "source_file": "docs/architecture/services/gateway/README.md",
+      "status": "preferred",
+      "uses": 3
+    },
+    "docs_supabase_migration_storage": {
+      "code_fingerprint": "e4f9f00c8310459ae08db4953f2f3b6e3e7b543f73474abc69af3c665d1b5d0f",
+      "label": "Storage",
+      "last": "2026-08-29T10:59:10.449678+00:00",
+      "provenance": [
+        {
+          "date": "2026-08-29T10:59:10.449678+00:00",
+          "outcome": "useful",
+          "q": "Imagem não carrega na plataforma de chamados. Arquivo indisponível em http://localhost:3000/chamados"
+        },
+        {
+          "date": "2026-08-29T02:20:17.076761+00:00",
+          "outcome": "useful",
+          "q": "GET localhost uploads ticket attachment returned 404"
+        },
+        {
+          "date": "2026-08-29T02:04:50.922210+00:00",
+          "outcome": "useful",
+          "q": "GET http://localhost:3000/uploads/... returned 404 for ticket attachment"
+        }
+      ],
+      "score": 2.980733016,
+      "source_file": "docs/supabase/migration.md",
+      "status": "preferred",
+      "uses": 3
     },
     "docs_todo": {
       "code_fingerprint": "ca0f2f8b5b7a47a5f5febf0e353a3b416077e06117c14220d13b70568e1c3805",
@@ -28,7 +80,7 @@
           "q": "Continue o TODO"
         }
       ],
-      "score": 0.416132046,
+      "score": 0.408818906,
       "source_file": "docs/TODO.md",
       "status": "tentative",
       "uses": 1
@@ -44,7 +96,7 @@
           "q": "Continue o TODO"
         }
       ],
-      "score": 0.416132046,
+      "score": 0.408818906,
       "source_file": "scripts/deployment/deploy-environment.sh",
       "status": "tentative",
       "uses": 1
@@ -60,7 +112,7 @@
           "q": "Continue o TODO"
         }
       ],
-      "score": 0.416132046,
+      "score": 0.408818906,
       "source_file": "scripts/deployment/deploy-hostinger.sh",
       "status": "tentative",
       "uses": 1
@@ -76,7 +128,7 @@
           "q": "Continue o TODO"
         }
       ],
-      "score": 0.416132046,
+      "score": 0.408818906,
       "source_file": "scripts/deployment/migration-gate.sh",
       "status": "tentative",
       "uses": 1
@@ -98,7 +150,7 @@
           "q": "dependency failed to start: container toca-rabbitmq is unhealthy"
         }
       ],
-      "score": -3.0073e-05,
+      "score": -2.9545e-05,
       "source_file": "scripts/deployment/release.sh",
       "status": "contested",
       "uses": 1,
@@ -115,7 +167,7 @@
           "q": "Auditar estorno pós-pagamento de ManagedBill e clawback de comissão F3.2"
         }
       ],
-      "score": 0.872804661,
+      "score": 0.857465918,
       "source_file": "toca-financial/internal/services/journal_service.go",
       "status": "tentative",
       "uses": 1
@@ -137,7 +189,7 @@
           "q": "Revise o fluxo financeiro de ponta a ponta para consistencia total"
         }
       ],
-      "score": -0.001311755,
+      "score": -0.001288702,
       "source_file": "toca-financial/internal/services/payout_orchestration_service.go",
       "status": "contested",
       "uses": 1,
@@ -154,7 +206,7 @@
           "q": "Auditar estorno pós-pagamento de ManagedBill e clawback de comissão F3.2"
         }
       ],
-      "score": 0.872804661,
+      "score": 0.857465918,
       "source_file": "toca-financial/internal/services/payout_order_service.go",
       "status": "tentative",
       "uses": 1
@@ -176,11 +228,27 @@
           "q": "Revise o fluxo financeiro de ponta a ponta para consistencia total"
         }
       ],
-      "score": -0.001311755,
+      "score": -0.001288702,
       "source_file": "toca-financial/internal/services/rental_charge_config_service.go",
       "status": "contested",
       "uses": 1,
       "verdict": "dead end"
+    },
+    "services_ticketservice": {
+      "code_fingerprint": "69133b105c9c6a3a1dcd1cc63c10a1eb108ab54125f5b1070400ad6347fe35bd",
+      "label": "TicketService",
+      "last": "2026-08-29T10:59:10.449678+00:00",
+      "provenance": [
+        {
+          "date": "2026-08-29T10:59:10.449678+00:00",
+          "outcome": "useful",
+          "q": "Imagem não carrega na plataforma de chamados. Arquivo indisponível em http://localhost:3000/chamados"
+        }
+      ],
+      "score": 0.99918232,
+      "source_file": "toca-ops/internal/services/ticket_service.go",
+      "status": "tentative",
+      "uses": 1
     },
     "services_transferprocessedevent": {
       "code_fingerprint": "d86a545709add648239d098a0a829166f728dff82b7b11cec142b96424885cd3",
@@ -193,7 +261,7 @@
           "q": "Continue: implementar o próximo recorte contábil do compêndio financeiro"
         }
       ],
-      "score": 0.869632695,
+      "score": 0.854349696,
       "source_file": "toca-financial/internal/services/transfer_service.go",
       "status": "tentative",
       "uses": 1
@@ -209,8 +277,40 @@
           "q": "Continue o TODO"
         }
       ],
-      "score": 0.416132046,
+      "score": 0.408818906,
       "source_file": "supabase/migrations/GUIDELINES.md",
+      "status": "tentative",
+      "uses": 1
+    },
+    "toca_deal_internal_api_v1_handlers_document_handler": {
+      "code_fingerprint": "e9dc3dd4137ce62bef8df5dea3dfb25dae8fec6e586a8916af08b5ecca98553c",
+      "label": "document_handler.go",
+      "last": "2026-08-29T00:28:58.643456+00:00",
+      "provenance": [
+        {
+          "date": "2026-08-29T00:28:58.643456+00:00",
+          "outcome": "useful",
+          "q": "Em Análise na esteira digital melhore o layout com agrupamentos entre as partes melhor hierarquia visual consistência de UX e melhores práticas. Permita o upload para cada quesito da análise Score, CND e Parecer de cada parte."
+        }
+      ],
+      "score": 0.989129943,
+      "source_file": "toca-deal/internal/api/v1/handlers/document_handler.go",
+      "status": "tentative",
+      "uses": 1
+    },
+    "toca_deal_internal_domain_document_document": {
+      "code_fingerprint": "bc70bf2f4822cc87e9773ea13670e3617f6fa00ed27f82832d67471126326e81",
+      "label": "document.go",
+      "last": "2026-08-29T00:28:58.643456+00:00",
+      "provenance": [
+        {
+          "date": "2026-08-29T00:28:58.643456+00:00",
+          "outcome": "useful",
+          "q": "Em Análise na esteira digital melhore o layout com agrupamentos entre as partes melhor hierarquia visual consistência de UX e melhores práticas. Permita o upload para cada quesito da análise Score, CND e Parecer de cada parte."
+        }
+      ],
+      "score": 0.989129943,
+      "source_file": "toca-deal/internal/domain/document/document.go",
       "status": "tentative",
       "uses": 1
     },
@@ -225,7 +325,7 @@
           "q": "Corrigir a DRE para reconhecer apenas Payment.Allocations allocation_type=revenue, preservar fluxo de caixa bruto e fallback legado"
         }
       ],
-      "score": 0.835926373,
+      "score": 0.821235733,
       "source_file": "toca-financial/internal/repositories/financial_report_postgres.go",
       "status": "tentative",
       "uses": 1
@@ -241,7 +341,7 @@
           "q": "Corrigir a DRE para reconhecer apenas Payment.Allocations allocation_type=revenue, preservar fluxo de caixa bruto e fallback legado"
         }
       ],
-      "score": 0.835926373,
+      "score": 0.821235733,
       "source_file": "toca-financial/internal/repositories/financial_report_postgres.go",
       "status": "tentative",
       "uses": 1
@@ -257,8 +357,24 @@
           "q": "Avance na melhoria do controle do gerenciamento de estado"
         }
       ],
-      "score": 0.488409841,
+      "score": 0.479826485,
       "source_file": "toka/src/apps/portal/hooks/usePortalWebSocket.ts",
+      "status": "tentative",
+      "uses": 1
+    },
+    "toka_src_features_esteira_components_esteira_multipartyanalysis": {
+      "code_fingerprint": "691a62f0444e7019730f06a13f83580988bf8df4e2adaef288a940be814f04a6",
+      "label": "MultiPartyAnalysis.tsx",
+      "last": "2026-08-29T00:28:58.643456+00:00",
+      "provenance": [
+        {
+          "date": "2026-08-29T00:28:58.643456+00:00",
+          "outcome": "useful",
+          "q": "Em Análise na esteira digital melhore o layout com agrupamentos entre as partes melhor hierarquia visual consistência de UX e melhores práticas. Permita o upload para cada quesito da análise Score, CND e Parecer de cada parte."
+        }
+      ],
+      "score": 0.989129943,
+      "source_file": "toka/src/features/esteira/components/esteira/MultiPartyAnalysis.tsx",
       "status": "tentative",
       "uses": 1
     },
@@ -278,7 +394,7 @@
           "q": "Alguns cenários ainda não respondem consistentemente à atualização do estado: toggles de aceite obrigatório da proposta e assinatura obrigatória"
         }
       ],
-      "score": 0.978082946,
+      "score": 0.960894034,
       "source_file": "toka/src/features/esteira/components/esteira/ProposalSettingsDrawer.tsx",
       "status": "preferred",
       "uses": 2
@@ -294,7 +410,7 @@
           "q": "Corrigir atualizações inconsistentes de estado na esteira (sem cônjuge e parâmetros obrigatórios) e no detalhe de imóvel, com loadings e skeletons assíncronos"
         }
       ],
-      "score": 0.489338819,
+      "score": 0.480739138,
       "source_file": "toka/src/features/esteira/pages/Esteira.tsx",
       "status": "tentative",
       "uses": 1
@@ -315,7 +431,7 @@
           "q": "Avance na melhoria do controle do gerenciamento de estado"
         }
       ],
-      "score": 0.977396772,
+      "score": 0.960219919,
       "source_file": "toka/src/lib/reactQuery.tsx",
       "status": "preferred",
       "uses": 2
@@ -331,7 +447,7 @@
           "q": "O formulário de cadastrar um novo imóvel acaba limpando campos de valor quando carrego uma imagem de imóvel ou mudo se o imóvel está disponível para venda ou locações"
         }
       ],
-      "score": 0.985967033,
+      "score": 0.968639565,
       "source_file": "toka/src/shared/components/PropertyMediaSection.tsx",
       "status": "tentative",
       "uses": 1
@@ -347,7 +463,7 @@
           "q": "O formulário de cadastrar um novo imóvel acaba limpando campos de valor quando carrego uma imagem de imóvel ou mudo se o imóvel está disponível para venda ou locações"
         }
       ],
-      "score": 0.985967033,
+      "score": 0.968639565,
       "source_file": "toka/src/shared/components/PropertyModal.tsx",
       "status": "tentative",
       "uses": 1
@@ -363,13 +479,13 @@
           "q": "Resolução de inconsistências de estado no toggle Retomar/Pausar corretores da roleta e Pausar Distribuição — otimismo, race conditions e replication lag"
         }
       ],
-      "score": 0.540852587,
+      "score": 0.531347598,
       "source_file": "toka/src/shared/context/AgentsContext.tsx",
       "status": "tentative",
       "uses": 1
     },
     "toka_src_shared_context_dealscontext_dealsprovider": {
-      "code_fingerprint": "3c6afcb08044e6bc6640207cdffdf22e3ddd8d14c85e9982e71e017967c6c422",
+      "code_fingerprint": "c40278b72ff59a2e17bf41415593934ec3188ef2e938c344fda6d6b94975db89",
       "label": "DealsProvider()",
       "last": "2026-07-28T18:17:20.960801+00:00",
       "provenance": [
@@ -389,7 +505,7 @@
           "q": "Avance na melhoria do controle do gerenciamento de estado"
         }
       ],
-      "score": 1.466386346,
+      "score": 1.440615949,
       "source_file": "toka/src/shared/context/DealsContext.tsx",
       "status": "preferred",
       "uses": 3
@@ -405,7 +521,7 @@
           "q": "Avance na melhoria do controle do gerenciamento de estado"
         }
       ],
-      "score": 0.488409841,
+      "score": 0.479826485,
       "source_file": "toka/src/shared/context/DocumentsContext.tsx",
       "status": "tentative",
       "uses": 1
@@ -432,7 +548,7 @@
           "q": "Avance na melhoria do controle do gerenciamento de estado"
         }
       ],
-      "score": 0.487098086,
+      "score": 0.478537783,
       "source_file": "toka/src/shared/context/FinanceContext.tsx",
       "status": "contested",
       "uses": 2,
@@ -449,7 +565,7 @@
           "q": "Resolução de inconsistências de estado no toggle Retomar/Pausar corretores da roleta e Pausar Distribuição — otimismo, race conditions e replication lag"
         }
       ],
-      "score": 0.540852587,
+      "score": 0.531347598,
       "source_file": "toka/src/shared/context/LeadsContext.tsx",
       "status": "tentative",
       "uses": 1
@@ -465,7 +581,7 @@
           "q": "Avance na melhoria do controle do gerenciamento de estado"
         }
       ],
-      "score": 0.488409841,
+      "score": 0.479826485,
       "source_file": "toka/src/shared/context/PermissionsContext.tsx",
       "status": "tentative",
       "uses": 1
@@ -481,7 +597,7 @@
           "q": "Alguns cenários ainda não respondem consistentemente à atualização com o estado; na página de detalhes de imóvel ao atualizar o valor o estado não atualiza sem refresh. Considere loadings e skeletons."
         }
       ],
-      "score": 0.489010338,
+      "score": 0.480416429,
       "source_file": "toka/src/shared/context/PropertiesContext.tsx",
       "status": "tentative",
       "uses": 1
@@ -497,7 +613,7 @@
           "q": "Avance na melhoria do controle do gerenciamento de estado"
         }
       ],
-      "score": 0.488409841,
+      "score": 0.479826485,
       "source_file": "toka/src/shared/hooks/useDataChangeRefresh.ts",
       "status": "tentative",
       "uses": 1
@@ -513,7 +629,7 @@
           "q": "Avance na melhoria do controle do gerenciamento de estado"
         }
       ],
-      "score": 0.488409841,
+      "score": 0.479826485,
       "source_file": "toka/src/shared/hooks/useDocumentAutoSave.ts",
       "status": "tentative",
       "uses": 1
@@ -534,7 +650,7 @@
           "q": "Avance na melhoria do controle do gerenciamento de estado"
         }
       ],
-      "score": 0.977505855,
+      "score": 0.960327085,
       "source_file": "toka/src/shared/hooks/useRequestScopeGuard.ts",
       "status": "preferred",
       "uses": 2
@@ -550,7 +666,7 @@
           "q": "No lançamento ao distribuir comissão automaticamente o restante da imobiliária não pode ser selecionado como parte impedindo o lançamento com a distribuição entre os corretores e o restante para a imobiliária pois o total da comissão não pode ser inferior a 100%."
         }
       ],
-      "score": 0.872250914,
+      "score": 0.856921903,
       "source_file": "toka/src/shared/lib/commissionRules.ts",
       "status": "tentative",
       "uses": 1
@@ -558,18 +674,23 @@
     "toka_src_shared_pages_finance_finance": {
       "code_fingerprint": "b18f24abe2d5b39bc25561c5c6ebbf610196b866e78f5eb194b5e6c22be0acab",
       "label": "Finance()",
-      "last": "2026-08-22T19:26:44.147016+00:00",
+      "last": "2026-08-29T11:41:56.497560+00:00",
       "provenance": [
+        {
+          "date": "2026-08-29T11:41:56.497560+00:00",
+          "outcome": "useful",
+          "q": "Eu preciso revisar a experiência de Lançamentos e financeiro para melhor UX, organização visual e consistencia da UX. Melhor hierarquia, densidade de informação e melhor proposta para as funcionalidades sem perder funcionalidade"
+        },
         {
           "date": "2026-08-22T19:26:44.147016+00:00",
           "outcome": "useful",
           "q": "No lançamento ao distribuir comissão automaticamente o restante da imobiliária não pode ser selecionado como parte impedindo o lançamento com a distribuição entre os corretores e o restante para a imobiliária pois o total da comissão não pode ser inferior a 100%."
         }
       ],
-      "score": 0.872250914,
+      "score": 1.856790105,
       "source_file": "toka/src/shared/pages/Finance.tsx",
-      "status": "tentative",
-      "uses": 1
+      "status": "preferred",
+      "uses": 2
     },
     "toka_src_shared_pages_properties_properties": {
       "code_fingerprint": "dbb2e7e4a2cc6ab389da8d8e0ddbab201ea978c675479c675160f654a26647bb",
@@ -582,7 +703,7 @@
           "q": "Alguns cenários ainda não respondem consistentemente à atualização com o estado; na página de detalhes de imóvel ao atualizar o valor o estado não atualiza sem refresh. Considere loadings e skeletons."
         }
       ],
-      "score": 0.489010338,
+      "score": 0.480416429,
       "source_file": "toka/src/shared/pages/Properties.tsx",
       "status": "tentative",
       "uses": 1
@@ -598,7 +719,7 @@
           "q": "O formulário de cadastrar um novo imóvel acaba limpando campos de valor quando carrego uma imagem de imóvel ou mudo se o imóvel está disponível para venda ou locações"
         }
       ],
-      "score": 0.985967033,
+      "score": 0.968639565,
       "source_file": "toka/src/shared/ui/money-input.tsx",
       "status": "tentative",
       "uses": 1
@@ -619,8 +740,29 @@
           "q": "Alguns cenários ainda não respondem consistentemente à atualização com o estado; na página de detalhes de imóvel ao atualizar o valor o estado não atualiza sem refresh. Considere loadings e skeletons."
         }
       ],
-      "score": 0.978349158,
+      "score": 0.961155567,
       "source_file": "toka/src/shared/ui/skeleton.tsx",
+      "status": "preferred",
+      "uses": 2
+    },
+    "vite": {
+      "code_fingerprint": "7d006d8ad66f4f03404ea4ec41bc4f44408c3c5961eca08459636f532d9fc431",
+      "label": "vite",
+      "last": "2026-08-29T02:20:17.076761+00:00",
+      "provenance": [
+        {
+          "date": "2026-08-29T02:20:17.076761+00:00",
+          "outcome": "useful",
+          "q": "GET localhost uploads ticket attachment returned 404"
+        },
+        {
+          "date": "2026-08-29T02:04:50.922210+00:00",
+          "outcome": "useful",
+          "q": "GET http://localhost:3000/uploads/... returned 404 for ticket attachment"
+        }
+      ],
+      "score": 1.981550696,
+      "source_file": "toka/package.json",
       "status": "preferred",
       "uses": 2
     }

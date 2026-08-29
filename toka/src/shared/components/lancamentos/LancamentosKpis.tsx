@@ -7,7 +7,10 @@ import type { Lancamento } from "../../lib/lancamentos/types";
 
 interface LancamentosKpisProps {
   lancamentos: Lancamento[];
+  onSelect?: (view: LancamentosKpiView) => void;
 }
+
+export type LancamentosKpiView = "receber" | "pagar" | "vencidos" | "divergencias";
 
 interface KpiBucket {
   count: number;
@@ -34,6 +37,12 @@ export function classifyLancamentos(lancamentos: Lancamento[]) {
       } else if (l.kind === "commission" || l.kind === "transfer" || l.kind === "royalty") {
         aPagar.count += 1;
         aPagar.amount += l.amount || 0;
+      } else if (l.kind === "transaction" && l.kind_data.direction === "entrada") {
+        aReceber.count += 1;
+        aReceber.amount += l.amount || 0;
+      } else if (l.kind === "transaction" && l.kind_data.direction === "saida") {
+        aPagar.count += 1;
+        aPagar.amount += l.amount || 0;
       }
     }
 
@@ -51,20 +60,21 @@ export function classifyLancamentos(lancamentos: Lancamento[]) {
   return { aReceber, aPagar, vencidos, divergencias };
 }
 
-export function LancamentosKpis({ lancamentos }: LancamentosKpisProps) {
+export function LancamentosKpis({ lancamentos, onSelect }: LancamentosKpisProps) {
   const { aReceber, aPagar, vencidos, divergencias } = useMemo(() => classifyLancamentos(lancamentos), [lancamentos]);
 
   return (
     <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-      <KpiCard icon={ArrowDownCircle} label="A receber" bucket={aReceber} tone="ok" />
-      <KpiCard icon={ArrowUpCircle} label="A pagar" bucket={aPagar} tone="info" />
-      <KpiCard icon={Clock} label="Vencidos" bucket={vencidos} tone="critical" />
+      <KpiCard icon={ArrowDownCircle} label="A receber" bucket={aReceber} tone="ok" onClick={() => onSelect?.("receber")} />
+      <KpiCard icon={ArrowUpCircle} label="A pagar" bucket={aPagar} tone="info" onClick={() => onSelect?.("pagar")} />
+      <KpiCard icon={Clock} label="Vencidos" bucket={vencidos} tone="critical" onClick={() => onSelect?.("vencidos")} />
       <KpiCard
         icon={AlertOctagon}
         label="Em divergência"
         bucket={divergencias}
         tone="warning"
         hint="Pago sem comprovante, valor divergente ou status terminal sem timestamp."
+        onClick={() => onSelect?.("divergencias")}
       />
     </div>
   );
@@ -76,9 +86,10 @@ interface KpiCardProps {
   bucket: KpiBucket;
   tone: "ok" | "info" | "warning" | "critical";
   hint?: string;
+  onClick?: () => void;
 }
 
-function KpiCard({ icon: Icon, label, bucket, tone, hint }: KpiCardProps) {
+function KpiCard({ icon: Icon, label, bucket, tone, hint, onClick }: KpiCardProps) {
   const toneClasses = {
     ok: "text-status-ok bg-status-ok-soft border-status-ok/20",
     info: "text-status-info bg-status-info-soft border-status-info/20",
@@ -94,17 +105,28 @@ function KpiCard({ icon: Icon, label, bucket, tone, hint }: KpiCardProps) {
   } as const;
 
   return (
-    <div className={clsx("rounded-xl border p-4 flex items-start gap-3", toneClasses[tone])} title={hint}>
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={!onClick}
+      className={clsx(
+        "rounded-xl border p-3 flex items-start gap-3 text-left transition-all",
+        toneClasses[tone],
+        onClick && "hover:-translate-y-0.5 hover:shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
+      )}
+      title={hint}
+      aria-label={onClick ? `Filtrar por ${label}` : undefined}
+    >
       <div className={clsx("shrink-0 mt-0.5", iconColor[tone])}>
         <Icon className="w-5 h-5" aria-hidden="true" />
       </div>
       <div className="min-w-0">
         <div className="text-xs font-bold uppercase tracking-wide opacity-80">{label}</div>
-        <div className="text-2xl font-bold tabular-nums mt-0.5 text-foreground">{formatCurrencyBRL0(bucket.amount)}</div>
+        <div className="text-lg font-bold tabular-nums mt-0.5 text-foreground">{formatCurrencyBRL0(bucket.amount)}</div>
         <div className="text-xs text-muted-foreground mt-0.5">
           {bucket.count} {bucket.count === 1 ? "lançamento" : "lançamentos"}
         </div>
       </div>
-    </div>
+    </button>
   );
 }

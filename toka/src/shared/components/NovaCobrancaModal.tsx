@@ -1,15 +1,16 @@
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useForm, useFieldArray } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { DollarSign, AlertCircle, ArrowUpRight, Pencil, Plus, Trash2 } from "lucide-react";
 import { useNavigate } from "react-router";
 import type { CreateChargeDTO, UpdateChargeDTO, Charge } from "../services/charge.service";
+import { utilityAccountService, type UtilityAccount } from "../services/utilityAccount.service";
 import { toast } from "sonner";
 import { formatMoneyBR } from "../utils/format";
 import { buildContractIssues, showContractIssueToasts } from "../utils/contractIssues";
 import { canEditCharge } from "../utils/charge";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle } from "../ui/dialog";
+import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetTitle } from "../ui/sheet";
 import { Button } from "../ui/button";
 import { MoneyInput } from "../ui/money-input";
 import { Form } from "../ui/form";
@@ -19,7 +20,7 @@ interface CommonProps {
   initial?: Partial<CreateChargeDTO> & { id?: string; status?: string };
   onClose: () => void;
   contracts: any[];
-  properties: Array<{ id: string; ownerId?: string; owners?: Array<{ id: string }> }>;
+  properties: Array<{ id: string; title?: string; ownerId?: string; owners?: Array<{ id: string }> }>;
 }
 
 interface CreateProps extends CommonProps {
@@ -48,6 +49,44 @@ const TYPE_OPTIONS = [
   { value: "FEE", label: "Taxa Administrativa" },
   { value: "OTHER", label: "Outros" },
 ];
+
+const LINE_SOURCE_OPTIONS = [
+  { value: "rental_base", label: "Aluguel base / regra do contrato" },
+  { value: "rental_bundled_item", label: "Item incluso na locação" },
+  { value: "utility_account", label: "Conta de consumo cadastrada" },
+  { value: "manual", label: "Origem manual (exceção)" },
+];
+
+const BUNDLED_ITEM_OPTIONS = [
+  { value: "condominio", label: "Condomínio" },
+  { value: "iptu", label: "IPTU" },
+  { value: "admin_fee", label: "Taxa de administração" },
+  { value: "seguro_fianca", label: "Seguro-fiança" },
+  { value: "custom", label: "Outro item configurado" },
+];
+
+const SETTLEMENT_MODE_OPTIONS = [
+  { value: "arrecadacao", label: "Arrecadação pela imobiliária" },
+  { value: "liquidacao_direta", label: "Liquidação direta ao credor" },
+  { value: "reembolso", label: "Reembolso" },
+  { value: "compensacao", label: "Compensação" },
+];
+
+const UTILITY_TYPE_LABELS: Record<string, string> = {
+  AGUA: "Água",
+  ENERGIA: "Energia",
+  GAS: "Gás",
+  CONDOMINIO: "Condomínio",
+  IPTU: "IPTU",
+  INTERNET: "Internet",
+  SEGURO: "Seguro",
+  OUTROS: "Outros",
+};
+
+function withCurrentOption(options: { value: string; label: string; searchText?: string }[], current?: string) {
+  if (!current || options.some((option) => option.value === current)) return options;
+  return [{ value: current, label: `Valor existente: ${current}` }, ...options];
+}
 
 const lineItemSchema = z.object({
   id: z.string().optional(),
@@ -167,6 +206,7 @@ export function NovaCobrancaModal(props: NovaCobrancaModalProps) {
 
   const w = form.watch();
   const contractId = w.contract_id;
+  const [utilityAccounts, setUtilityAccounts] = useState<UtilityAccount[]>([]);
 
   const selectedContract = useMemo(
     () => (contractId ? contracts.find((c) => c.id === contractId) : undefined),
@@ -180,6 +220,26 @@ export function NovaCobrancaModal(props: NovaCobrancaModalProps) {
   const resolvedTenantPartyId = selectedContract?.customer_id ?? "";
   const resolvedPropertyId = selectedContract?.property_id ?? "";
 
+  const hasUtilityLineItem = (w.line_items ?? []).some((item) => item.source_type === "utility_account");
+  useEffect(() => {
+    if (!contractId || !hasUtilityLineItem) {
+      setUtilityAccounts([]);
+      return;
+    }
+    let cancelled = false;
+    utilityAccountService
+      .list(contractId)
+      .then((accounts) => {
+        if (!cancelled) setUtilityAccounts(Array.isArray(accounts) ? accounts : []);
+      })
+      .catch(() => {
+        if (!cancelled) setUtilityAccounts([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [contractId, hasUtilityLineItem]);
+
   const issues = useMemo(
     () => (!isEdit && selectedContract ? buildContractIssues(selectedContract, resolvedProperty, navigate) : []),
     [isEdit, selectedContract, resolvedProperty, navigate],
@@ -192,6 +252,7 @@ export function NovaCobrancaModal(props: NovaCobrancaModalProps) {
   const contractOptions = contracts.map((c) => ({
     value: c.id,
     label: `${c.property_title || "Imóvel sem título"} - ${c.client || "Sem cliente"}`,
+    searchText: `${c.property_title || ""} ${c.client || ""} ${c.id}`,
   }));
 
   const onValid = async (values: FormValues) => {
@@ -210,9 +271,14 @@ export function NovaCobrancaModal(props: NovaCobrancaModalProps) {
     const lineItemsPayload =
       values.line_items.length > 0
         ? values.line_items.map(({ amount, ...li }) => ({
-            ...li,
+            ...(li.id ? { id: li.id } : {}),
             description: li.description.trim(),
             amount_cents: Math.round((amount ?? 0) * 100),
+            ...(li.source_type ? { source_type: li.source_type } : {}),
+            ...(li.source_id ? { source_id: li.source_id } : {}),
+            ...(li.economic_owner_id ? { economic_owner_id: li.economic_owner_id } : {}),
+            ...(li.settlement_mode ? { settlement_mode: li.settlement_mode } : {}),
+            ...(li.rule_version_id ? { rule_version_id: li.rule_version_id } : {}),
           }))
         : undefined;
     const finalAmount = values.line_items.length > 0 ? lineItemsTotal : values.amount;
@@ -260,25 +326,31 @@ export function NovaCobrancaModal(props: NovaCobrancaModalProps) {
   const submitLabel = isEdit ? "Salvar Alterações" : "Criar Cobrança";
 
   return (
-    <Dialog
+    <Sheet
       open
       onOpenChange={(next) => {
         if (!next) onClose();
       }}
     >
-      <DialogContent className="flex max-h-[90vh] flex-col gap-0 overflow-hidden p-0 sm:max-w-lg">
+      <SheetContent
+        side="right"
+        expandable
+        expandedWidth="sm:max-w-3xl lg:max-w-5xl"
+        className="flex h-full w-full flex-col gap-0 overflow-hidden p-0 sm:max-w-lg"
+      >
         <div className="flex items-center gap-3 border-b border-border bg-muted/50 px-6 py-4 pr-12">
           <div className="p-2 bg-primary-100 rounded-xl">
             <Icon className="w-5 h-5 text-primary-600" />
           </div>
           <div>
-            <DialogTitle className="text-lg font-bold text-foreground">{title}</DialogTitle>
-            <DialogDescription className="text-xs">{description}</DialogDescription>
+            <SheetTitle className="text-lg font-bold text-foreground">{title}</SheetTitle>
+            <SheetDescription className="text-xs">{description}</SheetDescription>
           </div>
         </div>
 
         <Form {...form}>
-          <form onSubmit={form.handleSubmit(onValid)} className="flex-1 overflow-y-auto p-6 space-y-6">
+          <form onSubmit={form.handleSubmit(onValid)} className="flex min-h-0 flex-1 flex-col">
+            <div className="min-h-0 flex-1 space-y-6 overflow-y-auto p-6">
             {blockedReason && (
               <div className="p-3 bg-status-critical-soft border border-status-critical/30 rounded-xl text-xs text-status-critical flex gap-2">
                 <AlertCircle className="w-4 h-4 flex-shrink-0 mt-0.5" />
@@ -305,6 +377,8 @@ export function NovaCobrancaModal(props: NovaCobrancaModalProps) {
                     required
                     placeholder="Selecione um contrato..."
                     options={contractOptions}
+                    searchable
+                    searchPlaceholder="Buscar contrato, cliente ou imóvel..."
                   />
                 )}
                 {!isEdit && selectedContract && issues.length > 0 && (
@@ -330,11 +404,24 @@ export function NovaCobrancaModal(props: NovaCobrancaModalProps) {
                     </ul>
                   </div>
                 )}
+                {!isEdit && selectedContract && (
+                  <div className="mt-2 rounded-xl border border-border bg-muted/30 p-3 text-xs text-muted-foreground">
+                    <p className="font-bold text-foreground">Relações que serão gravadas</p>
+                    <div className="mt-2 grid grid-cols-1 gap-1 sm:grid-cols-3">
+                      <span>Cliente: <strong className="text-foreground">{selectedContract.client || "não identificado"}</strong></span>
+                      <span>Imóvel: <strong className="text-foreground">{resolvedProperty?.title || selectedContract.property_title || "não identificado"}</strong></span>
+                      <span>Proprietário: <strong className="text-foreground">{resolvedOwnerId || "não identificado"}</strong></span>
+                    </div>
+                    {!resolvedTenantPartyId || !resolvedOwnerId || !resolvedPropertyId ? (
+                      <p className="mt-2 text-status-critical">Complete cliente, imóvel e proprietário no contrato/imóvel antes de emitir.</p>
+                    ) : null}
+                  </div>
+                )}
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 items-start gap-4 sm:grid-cols-2">
                 {hasLineItems ? (
-                  <div className="grid gap-2">
+                  <div className="grid min-h-[82px] content-start gap-2">
                     <label className="text-sm font-bold text-foreground">Valor (R$) *</label>
                     <MoneyInput
                       withSymbol
@@ -347,9 +434,9 @@ export function NovaCobrancaModal(props: NovaCobrancaModalProps) {
                     <p className="text-xs text-muted-foreground">Calculado pela soma dos itens da composição.</p>
                   </div>
                 ) : (
-                  <MoneyField control={form.control} name="amount" label="Valor (R$)" required />
+                  <MoneyField control={form.control} name="amount" label="Valor (R$)" required className="min-h-[76px] items-start" />
                 )}
-                <DateField control={form.control} name="due_date" label="Vencimento" required />
+                <DateField control={form.control} name="due_date" label="Vencimento" required className="min-h-[76px] items-start" />
               </div>
 
               <MoneyField
@@ -357,6 +444,7 @@ export function NovaCobrancaModal(props: NovaCobrancaModalProps) {
                 name="discount"
                 label="Desconto (R$)"
                 description="Total cobrado = valor − desconto."
+                className="min-h-[76px] items-start"
               />
 
               <div className="rounded-xl border border-border bg-muted/30 p-3 space-y-3">
@@ -378,33 +466,127 @@ export function NovaCobrancaModal(props: NovaCobrancaModalProps) {
                 </div>
                 {itemFields.length > 0 && (
                   <div className="space-y-2">
-                    {itemFields.map((field, idx) => (
-                      <div key={field.id} className="flex items-start gap-2">
-                        <TextField
-                          control={form.control}
-                          name={`line_items.${idx}.description`}
-                          placeholder="Descrição (ex.: Condomínio)"
-                          className="flex-1 min-w-0"
-                        />
-                        <MoneyField
-                          control={form.control}
-                          name={`line_items.${idx}.amount`}
-                          className="w-28 shrink-0"
-                          inputClassName="text-right"
-                          placeholder="0,00"
-                        />
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon"
-                          className="h-9 w-9 shrink-0 text-status-critical"
-                          onClick={() => remove(idx)}
-                          title="Remover item"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </Button>
-                      </div>
-                    ))}
+                    {itemFields.map((field, idx) => {
+                      const item = w.line_items?.[idx];
+                      const sourceType = item?.source_type;
+                      const sourceIdOptions = sourceType === "rental_bundled_item"
+                        ? withCurrentOption(BUNDLED_ITEM_OPTIONS, item?.source_id)
+                        : sourceType === "utility_account"
+                          ? withCurrentOption(
+                              utilityAccounts.map((account) => ({
+                              value: account.id,
+                              label: `${UTILITY_TYPE_LABELS[account.type] || account.type} · ${account.provider}`,
+                              searchText: `${UTILITY_TYPE_LABELS[account.type] || account.type} ${account.provider} ${account.id}`,
+                            })),
+                              item?.source_id,
+                            )
+                          : [];
+                      const economicOwnerOptions = withCurrentOption(
+                        [
+                          ...(resolvedOwnerId ? [{ value: resolvedOwnerId, label: "Proprietário do imóvel" }] : []),
+                          ...(resolvedTenantPartyId ? [{ value: resolvedTenantPartyId, label: "Cliente / inquilino" }] : []),
+                        ],
+                        item?.economic_owner_id,
+                      );
+
+                      return (
+                        <div key={field.id} className="space-y-2 rounded-lg border border-border/70 bg-card/60 p-2">
+                          <div className="grid grid-cols-1 items-start gap-2 sm:grid-cols-[minmax(0,1fr)_8rem_auto]">
+                            <TextField
+                              control={form.control}
+                              name={`line_items.${idx}.description`}
+                              placeholder="Descrição (ex.: Condomínio)"
+                              className="min-h-[72px] min-w-0 items-start"
+                            />
+                            <MoneyField
+                              control={form.control}
+                              name={`line_items.${idx}.amount`}
+                              className="min-h-[72px] min-w-0 items-start"
+                              inputClassName="text-right"
+                              placeholder="0,00"
+                            />
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon"
+                              className="h-9 w-9 shrink-0 text-status-critical"
+                              onClick={() => remove(idx)}
+                              title="Remover item"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </Button>
+                          </div>
+
+                          <div className="grid grid-cols-1 items-start gap-2 sm:grid-cols-2">
+                            <SelectField
+                              control={form.control}
+                              name={`line_items.${idx}.source_type`}
+                              label="Origem"
+                              placeholder="Selecione a origem"
+                              options={withCurrentOption(LINE_SOURCE_OPTIONS, sourceType)}
+                              className="min-h-[76px] items-start"
+                            />
+                            <SelectField
+                              control={form.control}
+                              name={`line_items.${idx}.settlement_mode`}
+                              label="Liquidação econômica"
+                              placeholder="Padrão do contrato"
+                              options={SETTLEMENT_MODE_OPTIONS}
+                              className="min-h-[76px] items-start"
+                            />
+                          </div>
+
+                          {sourceType === "rental_bundled_item" && (
+                            <SelectField
+                              control={form.control}
+                              name={`line_items.${idx}.source_id`}
+                              label="Item configurado"
+                              placeholder="Selecione o item"
+                              options={sourceIdOptions}
+                              className="min-h-[76px] items-start"
+                            />
+                          )}
+                          {sourceType === "utility_account" && (
+                            <SelectField
+                              control={form.control}
+                              name={`line_items.${idx}.source_id`}
+                              label="Conta cadastrada"
+                              placeholder={utilityAccounts.length > 0 ? "Selecione a conta" : "Nenhuma conta cadastrada"}
+                              options={sourceIdOptions}
+                              disabled={utilityAccounts.length === 0}
+                              searchable
+                              searchPlaceholder="Buscar conta cadastrada..."
+                              className="min-h-[76px] items-start"
+                            />
+                          )}
+                          {(sourceType === "manual" || sourceType === "rental_base") && (
+                            <TextField
+                              control={form.control}
+                              name={`line_items.${idx}.source_id`}
+                              label="Identificador da origem"
+                              placeholder={sourceType === "rental_base" ? "ID da regra do contrato" : "ID externo ou referência"}
+                              description="Preencha apenas quando a origem não estiver no cadastro."
+                              className="min-h-[76px] items-start"
+                            />
+                          )}
+
+                          {economicOwnerOptions.length > 0 && (
+                            <SelectField
+                              control={form.control}
+                              name={`line_items.${idx}.economic_owner_id`}
+                              label="Titular econômico"
+                              placeholder="Selecione o titular"
+                              options={economicOwnerOptions}
+                              description="Define quem é o dono econômico deste item no repasse/conciliação."
+                              className="min-h-[76px] items-start"
+                            />
+                          )}
+                          {item?.rule_version_id && (
+                            <p className="text-[11px] text-muted-foreground">Regra preservada: {item.rule_version_id}</p>
+                          )}
+                        </div>
+                      );
+                    })}
                     <div className="flex items-center justify-between pt-1 text-sm border-t border-border">
                       <span className="text-muted-foreground">Soma dos itens</span>
                       <span className="font-bold text-foreground tabular-nums">
@@ -415,19 +597,33 @@ export function NovaCobrancaModal(props: NovaCobrancaModalProps) {
                 )}
               </div>
 
-              <SelectField control={form.control} name="type" label="Tipo de Cobrança" options={TYPE_OPTIONS} />
+              <SelectField
+                control={form.control}
+                name="type"
+                label="Tipo de Cobrança"
+                options={TYPE_OPTIONS}
+                className="min-h-[76px] items-start"
+              />
 
               <TextField
                 control={form.control}
                 name="description"
                 label="Descrição"
                 placeholder="Ex: Reparo hidráulico banheiro"
+                className="min-h-[76px] items-start"
               />
 
-              <TextField control={form.control} name="reference_month" label="Mês de Referência" type="month" />
+              <TextField
+                control={form.control}
+                name="reference_month"
+                label="Mês de Referência"
+                type="month"
+                className="min-h-[76px] items-start"
+              />
             </div>
 
-            <DialogFooter className="pt-4 border-t border-border">
+            </div>
+            <SheetFooter className="mt-auto flex-row justify-end gap-2 border-t border-border bg-background px-6 py-4">
               <Button type="button" variant="outline" onClick={onClose}>
                 Cancelar
               </Button>
@@ -439,10 +635,10 @@ export function NovaCobrancaModal(props: NovaCobrancaModalProps) {
               >
                 {submitLabel}
               </Button>
-            </DialogFooter>
+            </SheetFooter>
           </form>
         </Form>
-      </DialogContent>
-    </Dialog>
+      </SheetContent>
+    </Sheet>
   );
 }

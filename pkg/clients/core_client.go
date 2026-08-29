@@ -106,12 +106,13 @@ func (c *CoreClient) GetMyPermissions(ctx context.Context) (*MyPermissions, erro
 // shape interno é flat (sem aninhar Pricing/Areas/Features) para o
 // caller consumir sem ter que importar o pacote inteiro do toca-core.
 type PropertyDTO struct {
-	ID           string `json:"id"`
-	DisplayID    string `json:"display_id,omitempty"`
-	Title        string `json:"title"`
-	PropertyType string `json:"property_type"`
-	ListingType  string `json:"listing_type"`
-	Status       string `json:"status,omitempty"`
+	ID           string   `json:"id"`
+	DisplayID    string   `json:"display_id,omitempty"`
+	Title        string   `json:"title"`
+	PropertyType string   `json:"property_type"`
+	ListingType  string   `json:"listing_type"`
+	AvailableFor []string `json:"available_for,omitempty"`
+	Status       string   `json:"status,omitempty"`
 
 	// Address — flat para facilitar matching/render.
 	Street       string `json:"street,omitempty"`
@@ -144,12 +145,14 @@ type PropertyDTO struct {
 // campos que o caller (LeadService.MatchProperties em toca-crm) precisa
 // para filtrar candidatos. Limit/Offset paginam o pool.
 type PropertyFilterDTO struct {
-	TenantID    string
-	ListingType string // "sale" | "rent" | ""
-	MinPrice    *float64
-	MaxPrice    *float64
-	Limit       int64
-	Offset      int64
+	TenantID     string
+	ListingType  string // "sale" | "rent" | ""
+	AvailableFor string // "sale" | "rent" | ""; accepts properties available in either primary or additional modality
+	PropertyType string // "apartment" | "house" | "land" | "commercial" | ""
+	MinPrice     *float64
+	MaxPrice     *float64
+	Limit        int64
+	Offset       int64
 }
 
 // SearchProperties chama GET /api/v1/properties com filtros do caller.
@@ -172,6 +175,12 @@ func (c *CoreClient) SearchProperties(ctx context.Context, filter PropertyFilter
 	q := url.Values{}
 	if filter.ListingType != "" {
 		q.Set("listing_type", filter.ListingType)
+	}
+	if filter.AvailableFor != "" {
+		q.Set("available_for", filter.AvailableFor)
+	}
+	if filter.PropertyType != "" {
+		q.Set("type", filter.PropertyType)
 	}
 	if filter.MinPrice != nil {
 		q.Set("min_price", strconv.FormatFloat(*filter.MinPrice, 'f', 2, 64))
@@ -228,12 +237,13 @@ func (c *CoreClient) SearchProperties(ctx context.Context, filter PropertyFilter
 // rawProperty espelha o JSON do core.Property só o suficiente pra
 // extrair o que o DTO precisa. Internal type — não exportado.
 type rawProperty struct {
-	ID           string `json:"id"`
-	DisplayID    string `json:"display_id"`
-	Title        string `json:"title"`
-	Status       string `json:"status"`
-	PropertyType string `json:"property_type"`
-	ListingType  string `json:"listing_type"`
+	ID           string   `json:"id"`
+	DisplayID    string   `json:"display_id"`
+	Title        string   `json:"title"`
+	Status       string   `json:"status"`
+	PropertyType string   `json:"property_type"`
+	ListingType  string   `json:"listing_type"`
+	AvailableFor []string `json:"available_for"`
 	Address      struct {
 		Street       string `json:"street"`
 		Neighborhood string `json:"neighborhood"`
@@ -277,6 +287,7 @@ func (r rawProperty) toDTO() PropertyDTO {
 		Status:       r.Status,
 		PropertyType: r.PropertyType,
 		ListingType:  r.ListingType,
+		AvailableFor: r.AvailableFor,
 		Street:       r.Address.Street,
 		Neighborhood: r.Address.Neighborhood,
 		City:         r.Address.City,

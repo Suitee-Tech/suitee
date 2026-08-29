@@ -10,16 +10,27 @@ import (
 	"github.com/oginoino/toca/pkg/audit"
 	"github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/events/contracts"
+	"github.com/oginoino/toca/pkg/storage"
 	"github.com/oginoino/toca/toca-ops/internal/models/ticket"
 )
 
 type TicketService struct {
 	repo     ticket.Repository
 	eventBus events.EventBus
+	storage  storage.Service
 }
 
 func NewTicketService(repo ticket.Repository, eventBus events.EventBus) *TicketService {
 	return &TicketService{repo: repo, eventBus: eventBus}
+}
+
+// WithStorage enables signed URLs for attachments returned to authenticated
+// operators. Internal callers keep using GetByIDInternal/ListByRequester so
+// they continue receiving storage keys and can apply their own visibility
+// rules before signing URLs for the client portal.
+func (s *TicketService) WithStorage(storageService storage.Service) *TicketService {
+	s.storage = storageService
+	return s
 }
 
 type CreateTicketRequest struct {
@@ -114,6 +125,73 @@ func (s *TicketService) GetByID(ctx context.Context, tenantID, id string) (*tick
 		return nil, fmt.Errorf("ticket not found")
 	}
 	return t, nil
+}
+
+// GetByIDForOperator returns a non-persisted view with private attachment
+// keys replaced by short-lived URLs. Never mutate the repository projection:
+// signed URLs must not be written back into ticket metadata.
+func (s *TicketService) GetByIDForOperator(ctx context.Context, tenantID, id string) (*ticket.Ticket, error) {
+	t, err := s.GetByID(ctx, tenantID, id)
+	if err != nil {
+		return nil, err
+	}
+	return s.withPresignedAttachments(ctx, t)
+}
+
+// ListForOperator is the operator-facing counterpart of List. The internal
+// requester projection intentionally remains raw for the portal service.
+func (s *TicketService) ListForOperator(ctx context.Context, tenantID string, filters ticket.ListFilters) ([]*ticket.Ticket, int64, error) {
+	tickets, total, err := s.List(ctx, tenantID, filters)
+	if err != nil {
+		return nil, 0, err
+	}
+	for i, t := range tickets {
+		tickets[i], err = s.withPresignedAttachments(ctx, t)
+		if err != nil {
+			return nil, 0, err
+		}
+	}
+	return tickets, total, nil
+}
+
+func (s *TicketService) withPresignedAttachments(ctx context.Context, t *ticket.Ticket) (*ticket.Ticket, error) {
+	if t == nil || s.storage == nil || len(t.Comments) == 0 {
+		return t, nil
+	}
+
+	view := *t
+	view.Comments = append([]ticket.Comment(nil), t.Comments...)
+	for i := range view.Comments {
+		keys := view.Comments[i].Attachments
+		if len(keys) == 0 {
+			continue
+		}
+
+		attachments := make([]string, 0, len(keys))
+		for _, key := range keys {
+			key = strings.TrimSpace(key)
+			if key == "" {
+				continue
+			}
+			// Older records may contain the URL returned by local storage instead
+			// of the object key. Recover the key before signing private documents.
+			if legacyKey, ok := storage.ExtractUploadObjectKey("toca-documents", key); ok {
+				key = legacyKey
+			} else if strings.Contains(key, "://") || strings.HasPrefix(key, "/") {
+				// Keep already resolved/external URLs backward-compatible and avoid
+				// signing an URL a second time after a mixed-version deployment.
+				attachments = append(attachments, key)
+				continue
+			}
+			url, err := s.storage.GetPresignedURL(ctx, "toca-documents", key, 15*time.Minute)
+			if err != nil {
+				return nil, err
+			}
+			attachments = append(attachments, url)
+		}
+		view.Comments[i].Attachments = attachments
+	}
+	return &view, nil
 }
 
 func (s *TicketService) GetByIDInternal(ctx context.Context, tenantID, id string) (*ticket.Ticket, error) {

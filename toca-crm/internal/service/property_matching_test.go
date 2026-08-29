@@ -233,20 +233,20 @@ func TestBedroomsScore_PropertyZero(t *testing.T) {
 
 func TestRedistributeWeights_AllActive_KeepsBase(t *testing.T) {
 	got := redistributeWeights(DefaultMatchWeights, true, true, true, true)
-	if got.Price != 40 || got.Location != 30 || got.Area != 15 || got.Bedrooms != 15 {
+	if got.Price != 50 || got.Location != 30 || got.Area != 10 || got.Bedrooms != 10 {
 		t.Errorf("all-active should preserve base weights, got %+v", got)
 	}
 }
 
 func TestRedistributeWeights_OnlyPriceAndLocation(t *testing.T) {
 	got := redistributeWeights(DefaultMatchWeights, true, true, false, false)
-	// 40 + 30 = 70 base → multiplica por 100/70 ≈ 1.4286.
-	// Price = 40 * 100/70 ≈ 57.14; Location = 30 * 100/70 ≈ 42.86.
-	if math.Abs(got.Price-57.14) > 0.1 {
-		t.Errorf("expected Price≈57.14, got %f", got.Price)
+	// 25 + 15 = 40 base → multiplica por 100/40 = 2.5.
+	// Price = 25 * 2.5 = 62.5; Location = 15 * 2.5 = 37.5.
+	if math.Abs(got.Price-62.5) > 0.1 {
+		t.Errorf("expected Price≈62.5, got %f", got.Price)
 	}
-	if math.Abs(got.Location-42.86) > 0.1 {
-		t.Errorf("expected Location≈42.86, got %f", got.Location)
+	if math.Abs(got.Location-37.5) > 0.1 {
+		t.Errorf("expected Location≈37.5, got %f", got.Location)
 	}
 	if got.Area != 0 || got.Bedrooms != 0 {
 		t.Errorf("inactive weights should be 0, got %+v", got)
@@ -278,14 +278,14 @@ func TestScoreProperty_PerfectMatch(t *testing.T) {
 
 func TestScoreProperty_PartialMatch_PriceOff(t *testing.T) {
 	// Lead quer 300-500k, achamos imóvel de 750k (50% acima) — preço cai
-	// pra 0; outros critérios bater perfeito → score ≈ 60 (Location 30 +
-	// Area 15 + Bedrooms 15).
+	// pra 0; outros critérios bater perfeito → score ≈ 50 (Location 30 +
+	// Area 10 + Bedrooms 10 após a redistribuição dos pesos atuais).
 	pref := leadPref(t)
 	prop := propDTO(750_000, 120, 3, "Pinheiros")
 	bk := ScoreProperty(pref, prop, DefaultMatchWeights)
 	total := bk.Total()
-	if total > 65 || total < 55 {
-		t.Errorf("partial match with price 0 should be ~60, got %f (breakdown=%+v)", total, bk)
+	if total > 55 || total < 45 {
+		t.Errorf("partial match with price 0 should be ~50, got %f (breakdown=%+v)", total, bk)
 	}
 }
 
@@ -294,8 +294,8 @@ func TestScoreProperty_LeadWithoutLocation_PriceWeightUp(t *testing.T) {
 	pref.PreferredLocation = "" // remove location preference
 	prop := propDTO(400_000, 120, 3, "QualquerBairro")
 	bk := ScoreProperty(pref, prop, DefaultMatchWeights)
-	// Sem location, peso 30% redistribui pra preço (40 → ~57), area (15
-	// → ~21) e bedrooms (15 → ~21). Match perfeito nos 3 restantes → 100.
+	// Sem location, o peso é redistribuído entre preço, área e quartos.
+	// Match perfeito nos 3 restantes → 100.
 	if total := bk.Total(); math.Abs(total-100) > 0.01 {
 		t.Errorf("perfect match minus location should still be ~100, got %f", total)
 	}
@@ -382,8 +382,61 @@ func TestMatchProperties_AppliesListingTypeFilterByRole(t *testing.T) {
 	if err != nil {
 		t.Fatalf("MatchProperties: %v", err)
 	}
-	if lookup.lastReq.ListingType != "rent" {
-		t.Errorf("tenant lead should filter listing_type=rent, got %q", lookup.lastReq.ListingType)
+	if lookup.lastReq.AvailableFor != "rent" {
+		t.Errorf("tenant lead should filter available_for=rent, got %q", lookup.lastReq.AvailableFor)
+	}
+}
+
+func TestMatchProperties_UsesBusinessWeightForOperation(t *testing.T) {
+	pref := leadPref(t)
+	leadDoc := &lead.Lead{
+		ID:               "lead-1",
+		TenantID:         "tenant-1",
+		Role:             lead.ClientRoleTenant,
+		PropertyInterest: &pref,
+	}
+	rental := propDTO(400_000, 120, 3, "Pinheiros")
+	rental.ListingType = "rent"
+	rental.SalePrice = 0
+	rental.RentPrice = 400_000
+	lookup := &stubPropertyLookup{returned: []clients.PropertyDTO{rental}}
+	svc := &LeadService{repo: &fakeMatchRepo{lead: leadDoc}, propertyClient: lookup}
+
+	res, err := svc.MatchProperties(context.Background(), "tenant-1", "lead-1", 10)
+	if err != nil {
+		t.Fatalf("MatchProperties: %v", err)
+	}
+	if len(res) != 1 || res[0].Reasons.Business != 50 || res[0].Reasons.UsedWeights.Business != 50 {
+		t.Fatalf("rental operation should contribute the dominant fixed weight, got %+v", res)
+	}
+}
+
+func TestMatchProperties_FiltersPropertyTypeAndUnavailableInventory(t *testing.T) {
+	pref := leadPref(t)
+	pref.Type = lead.PropertyTypeApartment
+	leadDoc := &lead.Lead{
+		ID:               "lead-1",
+		TenantID:         "tenant-1",
+		Role:             lead.ClientRoleBuyer,
+		PropertyInterest: &pref,
+	}
+	lookup := &stubPropertyLookup{returned: []clients.PropertyDTO{
+		{ID: "house", PropertyType: "house", ListingType: "sale", Status: "published", SalePrice: 400_000, Neighborhood: "Pinheiros", AreaTotal: 120, Bedrooms: 3},
+		{ID: "rent-only", PropertyType: "apartment", ListingType: "sale", AvailableFor: []string{"rent"}, Status: "published", SalePrice: 400_000, Neighborhood: "Pinheiros", AreaTotal: 120, Bedrooms: 3},
+		{ID: "sold", PropertyType: "apartment", ListingType: "sale", Status: "sold", SalePrice: 400_000, Neighborhood: "Pinheiros", AreaTotal: 120, Bedrooms: 3},
+		{ID: "apartment", PropertyType: "apartment", ListingType: "sale", Status: "published", SalePrice: 400_000, Neighborhood: "Pinheiros", AreaTotal: 120, Bedrooms: 3},
+	}}
+	svc := &LeadService{repo: &fakeMatchRepo{lead: leadDoc}, propertyClient: lookup}
+
+	res, err := svc.MatchProperties(context.Background(), "tenant-1", "lead-1", 10)
+	if err != nil {
+		t.Fatalf("MatchProperties: %v", err)
+	}
+	if lookup.lastReq.PropertyType != "apartment" {
+		t.Fatalf("expected property type filter, got %q", lookup.lastReq.PropertyType)
+	}
+	if len(res) != 1 || res[0].Property.ID != "apartment" {
+		t.Fatalf("expected only available apartment, got %+v", res)
 	}
 }
 
@@ -430,7 +483,8 @@ func TestMatchProperties_CutsOffLowScores(t *testing.T) {
 	}
 	repo := &fakeMatchRepo{lead: leadDoc}
 	// Imóvel com tudo ruim: preço dobrado, localização errada, área 5x,
-	// quartos absurdamente over. Score < 30 → cortado.
+	// quartos absurdamente over. Só a modalidade bate, então score=50 e o
+	// novo mínimo de qualidade para matches com modalidade (<60) corta.
 	bad := clients.PropertyDTO{
 		ID: "bad", Title: "Bad", SalePrice: 5_000_000, AreaTotal: 1000,
 		Bedrooms: 10, Neighborhood: "Outro", ListingType: "sale",

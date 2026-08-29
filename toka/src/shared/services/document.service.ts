@@ -3,6 +3,8 @@ import type { DocumentCategory, DocumentSource, DocumentStatus, EntityType, Sign
 
 export type { DocumentCategory, DocumentSource, DocumentStatus, EntityType, SignerStatus } from "../documents/types";
 
+export type AnalysisCriterion = "score" | "cnd" | "legal_opinion";
+
 export interface DocumentSignerDTO {
   id: string;
   name: string;
@@ -28,6 +30,8 @@ export interface DocumentDTO {
   status: DocumentStatus;
   entity_id?: string;
   entity_type?: EntityType;
+  analysis_party_id?: string;
+  analysis_criterion?: AnalysisCriterion;
   contract_id?: string;
   source: DocumentSource;
   uploaded_by: string;
@@ -93,6 +97,8 @@ export interface CreateDocumentDTO {
   contract_id?: string;
   entity_id?: string;
   entity_type?: EntityType;
+  analysis_party_id?: string;
+  analysis_criterion?: AnalysisCriterion;
   source?: DocumentSource;
   expires_at?: string;
   notes?: string;
@@ -106,6 +112,8 @@ export interface UpdateDocumentDTO {
   status?: DocumentStatus;
   entity_id?: string;
   entity_type?: EntityType;
+  analysis_party_id?: string;
+  analysis_criterion?: AnalysisCriterion;
   expires_at?: string;
   notes?: string;
   tags?: string[];
@@ -181,6 +189,8 @@ class DocumentService {
       contract_id?: string;
       entity_id?: string;
       entity_type?: EntityType;
+      analysis_party_id?: string;
+      analysis_criterion?: AnalysisCriterion;
       source?: DocumentSource;
       notes?: string;
     },
@@ -192,6 +202,8 @@ class DocumentService {
     if (metadata?.contract_id) formData.append("contract_id", metadata.contract_id);
     if (metadata?.entity_id) formData.append("entity_id", metadata.entity_id);
     if (metadata?.entity_type) formData.append("entity_type", metadata.entity_type);
+    if (metadata?.analysis_party_id) formData.append("analysis_party_id", metadata.analysis_party_id);
+    if (metadata?.analysis_criterion) formData.append("analysis_criterion", metadata.analysis_criterion);
     if (metadata?.source) formData.append("source", metadata.source);
     if (metadata?.notes) formData.append("notes", metadata.notes);
 

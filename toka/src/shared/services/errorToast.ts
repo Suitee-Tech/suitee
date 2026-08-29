@@ -19,6 +19,9 @@ const KNOWN_MESSAGES: Array<{ pattern: RegExp; copy: string }> = [
   { pattern: /search required for tenant scope/i, copy: 'Informe um termo de busca para listar leads de toda a empresa.' },
   { pattern: /lead not found/i, copy: 'Lead não encontrado.' },
   { pattern: /atualizado por outra pessoa/i, copy: 'Este lead foi alterado por outra pessoa enquanto você editava. Recarregue e tente novamente.' },
+  { pattern: /invalid signatory role/i, copy: 'Um dos papéis de assinatura não é compatível com este tipo de contrato.' },
+  { pattern: /invalid contract type/i, copy: 'O tipo de contrato informado não é válido.' },
+  { pattern: /end_date must be >= start_date/i, copy: 'A data de término não pode ser anterior à data de início.' },
 ];
 
 function statusFallback(status?: number): string | null {

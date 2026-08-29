@@ -1,4 +1,5 @@
-import { AlertTriangle, Briefcase, ChevronRight, Crown, FileText, Home, Wallet } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { AlertTriangle, Briefcase, ChevronLeft, ChevronRight, Crown, FileText, Home, Wallet } from "lucide-react";
 import { clsx } from "clsx";
 
 import { formatCurrencyBRL0 } from "../../utils/format";
@@ -34,6 +35,18 @@ const formatDate = (iso?: string) => {
 };
 
 export function LancamentosTable({ lancamentos, onSelect, isLoading, extensionColumn }: LancamentosTableProps) {
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(25);
+  const totalPages = Math.max(1, Math.ceil(lancamentos.length / pageSize));
+  const pageItems = useMemo(
+    () => lancamentos.slice((page - 1) * pageSize, page * pageSize),
+    [lancamentos, page, pageSize],
+  );
+
+  useEffect(() => {
+    setPage(1);
+  }, [lancamentos, pageSize]);
+
   if (isLoading && lancamentos.length === 0) {
     return <div className="rounded-xl border border-border bg-card p-8 text-center text-sm text-muted-foreground">Carregando lançamentos…</div>;
   }
@@ -66,7 +79,7 @@ export function LancamentosTable({ lancamentos, onSelect, isLoading, extensionCo
             </tr>
           </thead>
           <tbody>
-            {lancamentos.map((l) => (
+            {pageItems.map((l) => (
               <Row key={`${l.kind}-${l.id}`} l={l} onSelect={onSelect} extension={extensionColumn?.render(l)} />
             ))}
           </tbody>
@@ -74,7 +87,7 @@ export function LancamentosTable({ lancamentos, onSelect, isLoading, extensionCo
       </div>
 
       <ul className="md:hidden divide-y divide-border">
-        {lancamentos.map((l) => {
+        {pageItems.map((l) => {
           const kind = KIND_META[l.kind];
           const variant = statusBadgeVariant(l.status);
           return (
@@ -102,6 +115,49 @@ export function LancamentosTable({ lancamentos, onSelect, isLoading, extensionCo
           );
         })}
       </ul>
+
+      <div className="flex flex-col sm:flex-row items-center justify-between gap-3 border-t border-border bg-muted/20 px-4 py-3 text-xs text-muted-foreground">
+        <span>
+          {((page - 1) * pageSize) + 1}–{Math.min(page * pageSize, lancamentos.length)} de {lancamentos.length} registros
+        </span>
+        <div className="flex items-center gap-3">
+          <label className="flex items-center gap-2">
+            Por página
+            <select
+              value={pageSize}
+              onChange={(event) => setPageSize(Number(event.target.value))}
+              className="h-8 rounded-lg border border-border bg-background px-2 text-xs text-foreground"
+            >
+              <option value={25}>25</option>
+              <option value={50}>50</option>
+              <option value={100}>100</option>
+            </select>
+          </label>
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={() => setPage((current) => Math.max(1, current - 1))}
+              disabled={page === 1}
+              className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-border bg-background text-foreground disabled:opacity-40"
+              aria-label="Página anterior"
+            >
+              <ChevronLeft className="w-4 h-4" />
+            </button>
+            <span className="min-w-16 text-center font-semibold text-foreground">
+              {page} de {totalPages}
+            </span>
+            <button
+              type="button"
+              onClick={() => setPage((current) => Math.min(totalPages, current + 1))}
+              disabled={page === totalPages}
+              className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-border bg-background text-foreground disabled:opacity-40"
+              aria-label="Próxima página"
+            >
+              <ChevronRight className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+      </div>
     </div>
   );
 }
@@ -175,4 +231,3 @@ function DivergenceBadge({ lancamento }: { lancamento: Lancamento }) {
     </span>
   );
 }
-

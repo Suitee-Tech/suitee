@@ -11,6 +11,7 @@ abs
 absent
 absolute
 abuse
+acaba
 accent
 accept
 acceptance
@@ -97,6 +98,7 @@ aggregates
 aging
 agora
 agosto
+agrupamentos
 aguarda
 aguardando
 ainda
@@ -292,6 +294,7 @@ authorized
 auto
 autoatendimento
 autocomplete
+autofill
 autom
 automa
 automaticamen
@@ -523,6 +526,7 @@ card
 cardinality
 cards
 carousel
+carrego
 carries
 cas
 cascade
@@ -635,6 +639,7 @@ cmd
 cmdk
 cna
 cnae
+cnd
 cnica
 cnicas
 cnico
@@ -697,6 +702,7 @@ compartilhadas
 compartilhamos
 compatibilidade
 compatibility
+compatible
 compendio
 compensating
 compet
@@ -903,6 +909,8 @@ criando
 criar
 crid
 crit
+criteria
+criterion
 critical
 crlf
 crm
@@ -1154,6 +1162,7 @@ dois
 dom
 domain
 domains
+dominant
 don
 done
 dono
@@ -1475,6 +1484,7 @@ file
 filename
 files
 fill
+filled
 fills
 filter
 filtered
@@ -1700,6 +1710,7 @@ herdados
 hex
 hidden
 hier
+hierarquia
 high
 highlight
 higiene
@@ -1761,6 +1772,7 @@ ignore
 ignored
 ignores
 image
+imagem
 imagen
 imagens
 images
@@ -1901,6 +1913,7 @@ invalidation
 invariantes
 invariants
 invent
+inventory
 investidor
 investiga
 investigar
@@ -2025,11 +2038,13 @@ lifespan
 lightbox
 like
 likely
+lim
 limit
 limiter
 limites
 limiting
 limits
+limpando
 limpeza
 line
 linear
@@ -2152,6 +2167,7 @@ masonry
 massa
 match
 matched
+matcher
 matches
 matching
 material
@@ -2166,7 +2182,9 @@ mcp
 mean
 media
 mega
+melhor
 melhorar
+melhore
 melhores
 melhoria
 mem
@@ -2195,6 +2213,7 @@ metas
 method
 methods
 metodologia
+metric
 metrics
 metros
 meus
@@ -2284,6 +2303,7 @@ mover
 moves
 mrr
 mudan
+mudo
 mui
 multa
 multas
@@ -2416,6 +2436,7 @@ official
 offs
 offset
 oginoino
+oldest
 omitempty
 omits
 omitted
@@ -2438,6 +2459,7 @@ operador
 operation
 operational
 operations
+operator
 oportun
 oportunidades
 ops
@@ -2552,6 +2574,7 @@ parceria
 parcerias
 parcial
 parcialmente
+parecer
 parens
 parity
 parse
@@ -2637,6 +2660,7 @@ permiss
 permission
 permissions
 permissive
+permita
 perms
 persist
 persisted
@@ -2770,6 +2794,7 @@ prerequisites
 present
 presentation
 preservar
+preservation
 preserve
 preserved
 preserves
@@ -2778,6 +2803,7 @@ preset
 presets
 presign
 presigned
+presigns
 preso
 preven
 prevent
@@ -2914,6 +2940,7 @@ quebra
 quem
 queries
 query
+quesito
 queue
 queued
 queues
@@ -2999,6 +3026,7 @@ recomendada
 recomendado
 recomendados
 recomendo
+recommendation
 recommendations
 recompute
 reconcile
@@ -3034,6 +3062,7 @@ rede
 redirect
 redis
 redistribute
+redistributes
 reducer
 reembolsada
 reembolsar
@@ -3235,6 +3264,7 @@ retrofit
 retry
 retryable
 return
+returned
 returns
 reusar
 reuse
@@ -3582,6 +3612,7 @@ string
 strings
 strip
 strips
+strongest
 struct
 structural
 structure
@@ -3595,6 +3626,7 @@ sua
 sub
 subir
 subject
+subledger
 subledgers
 submit
 subsaldo
@@ -3639,6 +3671,7 @@ suportadas
 suportar
 suporte
 support
+supports
 surface
 surfaces
 survive
@@ -3741,6 +3774,7 @@ ticket
 tickets
 tico
 ticos
+tie
 tier
 tiers
 ties

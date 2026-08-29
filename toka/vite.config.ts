@@ -34,6 +34,13 @@ export default defineConfig({
         changeOrigin: true,
         secure: false,
       },
+      // Keep legacy uploads on the same local path used by nginx.conf:
+      // Vite -> gateway -> toca-comm (/uploads).
+      '/uploads': {
+        target: 'http://localhost:8080',
+        changeOrigin: true,
+        secure: false,
+      },
     },
   },
   resolve: {

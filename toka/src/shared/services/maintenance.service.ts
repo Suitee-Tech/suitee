@@ -18,6 +18,7 @@ export interface MaintenanceTicket {
   status: string;
   priority: string;
   description?: string;
+  attachments?: string[];
   assigned_to?: string;
   estimated_cost?: number;
   actual_cost?: number;
