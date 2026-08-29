@@ -18,13 +18,15 @@ import (
 
 type proofStorageStub struct {
 	uploadErr      error
-	signErr        error
 	deleteErr      error
 	uploadedBucket string
 	uploadedName   string
 	uploadedType   string
 	uploadedBody   []byte
 	deletedName    string
+	downloadErr    error
+	downloadName   string
+	downloadBody   []byte
 }
 
 func (s *proofStorageStub) Upload(_ context.Context, bucket, filename, contentType string, content io.Reader) (string, error) {
@@ -43,10 +45,7 @@ func (s *proofStorageStub) Delete(_ context.Context, _ string, filename string) 
 func (s *proofStorageStub) GetURL(_, _ string) string { return "" }
 
 func (s *proofStorageStub) GetPresignedURL(_ context.Context, _, _ string, _ time.Duration) (string, error) {
-	if s.signErr != nil {
-		return "", s.signErr
-	}
-	return "https://files.example.test/proof?token=signed", nil
+	return "", errors.New("presigned URLs are not used by financial proofs")
 }
 
 func (s *proofStorageStub) GetPresignedPutURL(context.Context, string, string, time.Duration) (string, error) {
@@ -54,6 +53,15 @@ func (s *proofStorageStub) GetPresignedPutURL(context.Context, string, string, t
 }
 
 func (s *proofStorageStub) IsPrivate(bucket string) bool { return bucket == ProofBucket }
+
+func (s *proofStorageStub) Download(_ context.Context, _, filename string) (io.ReadCloser, string, int64, error) {
+	s.downloadName = filename
+	if s.downloadErr != nil {
+		return nil, "", 0, s.downloadErr
+	}
+	body := append([]byte(nil), s.downloadBody...)
+	return io.NopCloser(bytes.NewReader(body)), "application/pdf", int64(len(body)), nil
+}
 
 func proofUploadRequest(t *testing.T, kind, filename string, content []byte) *http.Request {
 	t.Helper()
@@ -110,8 +118,17 @@ func TestProofUploadStoresPrivateTenantScopedObject(t *testing.T) {
 	if !bytes.Equal(storage.uploadedBody, pdf) {
 		t.Error("uploaded body differs from request body")
 	}
-	if !strings.Contains(response.Body.String(), "https://files.example.test/proof?token=signed") {
-		t.Fatalf("response does not contain signed URL: %s", response.Body.String())
+	if !strings.Contains(response.Body.String(), `"object_key":"tenant-a/commission/`) {
+		t.Fatalf("response does not contain the object key: %s", response.Body.String())
+	}
+	if strings.Contains(response.Body.String(), "token=signed") {
+		t.Fatal("upload response must not expose a storage signed URL")
+	}
+	if !strings.Contains(response.Body.String(), ProofContentRoute) {
+		t.Fatalf("response does not contain the authenticated content route: %s", response.Body.String())
+	}
+	if !strings.Contains(response.Body.String(), `"filename":"comprovante.exe"`) {
+		t.Fatalf("response should preserve the original filename: %s", response.Body.String())
 	}
 }
 
@@ -139,14 +156,69 @@ func TestProofUploadHidesStorageFailureAndReturnsServiceUnavailable(t *testing.T
 	}
 }
 
-func TestProofUploadCleansObjectWhenSigningFails(t *testing.T) {
-	storage := &proofStorageStub{signErr: errors.New("signing failed")}
-	response := runProofUpload(t, NewProofUploadHandler(storage), proofUploadRequest(t, "commission", "proof.pdf", []byte("%PDF-1.4\n%%EOF")))
+func proofViewRequest(t *testing.T, tenantID, objectKey string) *http.Request {
+	t.Helper()
+	token := strings.TrimPrefix(proofContentURL(objectKey), ProofContentRoute)
+	req := httptest.NewRequest(http.MethodGet, ProofContentRoute+token, nil)
+	ctx := appcontext.WithTenantID(req.Context(), tenantID)
+	return req.WithContext(ctx)
+}
 
-	if response.Code != http.StatusServiceUnavailable {
-		t.Fatalf("status = %d, body = %s", response.Code, response.Body.String())
+func TestProofViewStreamsOnlyTheCurrentTenantObject(t *testing.T) {
+	storage := &proofStorageStub{downloadBody: []byte("%PDF-1.4\n%%EOF")}
+	handler := NewProofUploadHandler(storage)
+	objectKey := "tenant-a/commission/2026-08/550e8400-e29b-41d4-a716-446655440000.pdf"
+	req := proofViewRequest(t, "tenant-a", objectKey)
+	recorder := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(recorder)
+	c.Request = req
+	c.Params = gin.Params{{Key: "token", Value: strings.TrimPrefix(proofContentURL(objectKey), ProofContentRoute)}}
+	handler.View(c)
+
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", recorder.Code, recorder.Body.String())
 	}
-	if storage.deletedName == "" || storage.deletedName != storage.uploadedName {
-		t.Errorf("deleted object = %q, uploaded = %q", storage.deletedName, storage.uploadedName)
+	if got := recorder.Body.String(); got != string(storage.downloadBody) {
+		t.Errorf("body = %q, want %q", got, storage.downloadBody)
+	}
+	if got := recorder.Header().Get("Cache-Control"); got != "private, no-store" {
+		t.Errorf("Cache-Control = %q", got)
+	}
+	if got := recorder.Header().Get("Content-Type"); !strings.HasPrefix(got, "application/pdf") {
+		t.Errorf("Content-Type = %q", got)
+	}
+	if storage.downloadName != objectKey {
+		t.Errorf("download object = %q, want %q", storage.downloadName, objectKey)
+	}
+}
+
+func TestProofViewDoesNotCrossTenantBoundary(t *testing.T) {
+	storage := &proofStorageStub{downloadBody: []byte("secret")}
+	objectKey := "tenant-a/commission/2026-08/550e8400-e29b-41d4-a716-446655440000.pdf"
+	req := proofViewRequest(t, "tenant-b", objectKey)
+	recorder := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(recorder)
+	c.Request = req
+	c.Params = gin.Params{{Key: "token", Value: strings.TrimPrefix(proofContentURL(objectKey), ProofContentRoute)}}
+	NewProofUploadHandler(storage).View(c)
+
+	if recorder.Code != http.StatusNotFound {
+		t.Fatalf("status = %d, body = %s", recorder.Code, recorder.Body.String())
+	}
+	if storage.downloadName != "" {
+		t.Fatal("cross-tenant proof must not reach storage")
+	}
+}
+
+func TestProofViewRequiresTenantContext(t *testing.T) {
+	storage := &proofStorageStub{}
+	recorder := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(recorder)
+	c.Request = httptest.NewRequest(http.MethodGet, "/api/v1/proofs/content/token", nil)
+	c.Params = gin.Params{{Key: "token", Value: "invalid"}}
+	NewProofUploadHandler(storage).View(c)
+
+	if recorder.Code != http.StatusForbidden {
+		t.Fatalf("status = %d, body = %s", recorder.Code, recorder.Body.String())
 	}
 }
