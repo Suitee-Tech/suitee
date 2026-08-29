@@ -1,5 +1,6 @@
-import { useId } from "react";
-import { AlertOctagon, Search, X } from "lucide-react";
+import { useId, useState } from "react";
+import { AlertOctagon, ChevronDown, Search, SlidersHorizontal, X } from "lucide-react";
+import { clsx } from "clsx";
 
 import { Button } from "../../ui/button";
 import { statusLabel } from "../../lib/lancamentos/status";
@@ -15,129 +16,182 @@ interface LancamentosFiltersProps {
 const DEFAULT_STATUSES: LancamentoStatus[] = ["pendente", "aprovado", "pago", "processado", "vencido", "parcial", "cancelado"];
 
 export function LancamentosFilters({ value, onChange, availableStatuses = DEFAULT_STATUSES }: LancamentosFiltersProps) {
+  const [showAdvanced, setShowAdvanced] = useState(false);
   const searchId = useId();
   const fromId = useId();
   const toId = useId();
   const statusId = useId();
 
-  const hasAny =
-    Boolean(value.search) ||
-    Boolean(value.from) ||
-    Boolean(value.to) ||
-    Boolean(value.divergentOnly) ||
-    (value.statuses && value.statuses.length > 0);
+  const advancedCount =
+    (value.statuses?.length ?? 0) +
+    Number(Boolean(value.from)) +
+    Number(Boolean(value.to)) +
+    Number(Boolean(value.divergentOnly)) +
+    Number(Boolean(value.flow));
+  const hasAny = Boolean(value.search) || advancedCount > 0;
 
   const update = (patch: Partial<FiltersState>) => {
     onChange({ ...value, ...patch });
   };
 
-  const toggleStatus = (s: LancamentoStatus) => {
+  const toggleStatus = (status: LancamentoStatus) => {
     const current = value.statuses ?? [];
-    const next = current.includes(s) ? current.filter((x) => x !== s) : [...current, s];
+    const next = current.includes(status) ? current.filter((item) => item !== status) : [...current, status];
     update({ statuses: next });
   };
 
+  const clearFilters = () => {
+    onChange({
+      search: "",
+      from: undefined,
+      to: undefined,
+      statuses: [],
+      flow: undefined,
+      divergentOnly: undefined,
+      kinds: value.kinds,
+      counterparty: value.counterparty,
+    });
+  };
+
   return (
-    <div className="sticky top-0 z-10 bg-card border border-border rounded-xl p-3 flex flex-col gap-3 shadow-sm">
-      <div className="grid grid-cols-1 md:grid-cols-[1fr_auto_auto] gap-3 items-end">
+    <div className="sticky top-0 z-10 rounded-xl border border-border bg-card p-3 shadow-sm">
+      <div className="grid grid-cols-1 gap-3 md:grid-cols-[minmax(240px,1fr)_auto] md:items-end">
         <div>
-          <label htmlFor={searchId} className="text-xs font-bold uppercase tracking-wide text-muted-foreground">
-            Buscar
-          </label>
-          <div className="relative mt-1">
-            <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none" />
+          <label htmlFor={searchId} className="sr-only">Buscar lançamentos</label>
+          <div className="relative">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
             <input
               id={searchId}
               type="search"
               value={value.search ?? ""}
-              onChange={(e) => update({ search: e.target.value })}
-              placeholder="ID, contraparte, origem…"
-              className="w-full pl-9 pr-3 py-2 text-sm rounded-lg border border-border bg-background focus:outline-none focus:ring-2 focus:ring-primary"
+              onChange={(event) => update({ search: event.target.value })}
+              placeholder="Buscar por ID, contraparte ou origem…"
+              className="h-10 w-full rounded-lg border border-border bg-background py-2 pl-9 pr-3 text-sm focus:outline-none focus:ring-2 focus:ring-primary"
             />
           </div>
         </div>
-        <div>
-          <label htmlFor={fromId} className="text-xs font-bold uppercase tracking-wide text-muted-foreground">
-            De
-          </label>
-          <input
-            id={fromId}
-            type="date"
-            value={value.from ?? ""}
-            onChange={(e) => update({ from: e.target.value || undefined })}
-            className="mt-1 px-3 py-2 text-sm rounded-lg border border-border bg-background focus:outline-none focus:ring-2 focus:ring-primary"
-          />
-        </div>
-        <div>
-          <label htmlFor={toId} className="text-xs font-bold uppercase tracking-wide text-muted-foreground">
-            Até
-          </label>
-          <input
-            id={toId}
-            type="date"
-            value={value.to ?? ""}
-            onChange={(e) => update({ to: e.target.value || undefined })}
-            className="mt-1 px-3 py-2 text-sm rounded-lg border border-border bg-background focus:outline-none focus:ring-2 focus:ring-primary"
-          />
+        <div className="flex items-center gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => setShowAdvanced((current) => !current)}
+            aria-expanded={showAdvanced}
+          >
+            <SlidersHorizontal className="h-4 w-4" />
+            Filtros
+            {advancedCount > 0 && (
+              <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-primary px-1.5 text-[11px] font-bold text-primary-foreground">
+                {advancedCount}
+              </span>
+            )}
+            <ChevronDown className={clsx("h-4 w-4 transition-transform", showAdvanced && "rotate-180")} />
+          </Button>
+          {hasAny && (
+            <Button type="button" variant="ghost" size="sm" onClick={clearFilters}>
+              <X className="h-4 w-4" /> Limpar
+            </Button>
+          )}
         </div>
       </div>
 
-      <div className="flex items-center gap-2 flex-wrap" aria-label="Filtros de status" id={statusId}>
-        <span className="text-xs font-bold uppercase tracking-wide text-muted-foreground mr-1">Status</span>
-        {availableStatuses.map((s) => {
-          const active = value.statuses?.includes(s) ?? false;
-          return (
+      {!showAdvanced && advancedCount > 0 && (
+        <p className="mt-2 text-xs text-muted-foreground">
+          {value.flow === "receber" ? "Fluxo: a receber" : value.flow === "pagar" ? "Fluxo: a pagar" : ""}
+          {value.flow && (value.statuses?.length || value.from || value.to || value.divergentOnly) ? " · " : ""}
+          {value.statuses?.length ? `${value.statuses.length} status` : ""}
+          {value.statuses?.length && (value.from || value.to || value.divergentOnly) ? " · " : ""}
+          {value.from || value.to ? "Período definido" : ""}
+          {(value.from || value.to) && value.divergentOnly ? " · " : ""}
+          {value.divergentOnly ? "Somente divergências" : ""}
+        </p>
+      )}
+
+      {showAdvanced && (
+        <div className="mt-3 space-y-3 border-t border-border pt-3">
+          <div className="grid grid-cols-1 gap-3 lg:grid-cols-[auto_auto_1fr] lg:items-end">
+            <div>
+              <label htmlFor={fromId} className="text-xs font-bold uppercase tracking-wide text-muted-foreground">De</label>
+              <input
+                id={fromId}
+                type="date"
+                value={value.from ?? ""}
+                onChange={(event) => update({ from: event.target.value || undefined })}
+                className="mt-1 block h-9 rounded-lg border border-border bg-background px-3 text-sm focus:outline-none focus:ring-2 focus:ring-primary"
+              />
+            </div>
+            <div>
+              <label htmlFor={toId} className="text-xs font-bold uppercase tracking-wide text-muted-foreground">Até</label>
+              <input
+                id={toId}
+                type="date"
+                value={value.to ?? ""}
+                onChange={(event) => update({ to: event.target.value || undefined })}
+                className="mt-1 block h-9 rounded-lg border border-border bg-background px-3 text-sm focus:outline-none focus:ring-2 focus:ring-primary"
+              />
+            </div>
+            <div>
+              <span className="text-xs font-bold uppercase tracking-wide text-muted-foreground">Fluxo</span>
+              <div className="mt-1 flex items-center gap-2">
+                {([{"id":"receber","label":"A receber"},{"id":"pagar","label":"A pagar"}] as const).map((option) => (
+                  <button
+                    key={option.id}
+                    type="button"
+                    onClick={() => update({ flow: value.flow === option.id ? undefined : option.id })}
+                    aria-pressed={value.flow === option.id}
+                    className={clsx(
+                      "h-9 rounded-lg border px-3 text-xs font-semibold",
+                      value.flow === option.id
+                        ? "border-primary bg-primary text-primary-foreground"
+                        : "border-border bg-background text-foreground hover:border-primary",
+                    )}
+                  >
+                    {option.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2" aria-label="Filtros de status" id={statusId}>
+            <span className="mr-1 text-xs font-bold uppercase tracking-wide text-muted-foreground">Status</span>
+            {availableStatuses.map((status) => {
+              const active = value.statuses?.includes(status) ?? false;
+              return (
+                <button
+                  key={status}
+                  type="button"
+                  onClick={() => toggleStatus(status)}
+                  aria-pressed={active}
+                  className={clsx(
+                    "inline-flex items-center gap-1 rounded-full border px-3 py-1 text-xs font-semibold",
+                    active
+                      ? "border-primary bg-primary text-primary-foreground"
+                      : "border-border bg-background text-foreground hover:border-primary",
+                  )}
+                >
+                  {statusLabel(status)}
+                </button>
+              );
+            })}
+            <span className="mx-1 h-4 w-px bg-border" aria-hidden="true" />
             <button
-              key={s}
               type="button"
-              onClick={() => toggleStatus(s)}
-              aria-pressed={active}
-              className={
-                active
-                  ? "inline-flex items-center gap-1 px-3 py-1 rounded-full text-xs font-semibold border bg-primary text-primary-foreground border-primary"
-                  : "inline-flex items-center gap-1 px-3 py-1 rounded-full text-xs font-semibold border bg-background text-foreground border-border hover:border-primary"
-              }
+              onClick={() => update({ divergentOnly: !value.divergentOnly })}
+              aria-pressed={Boolean(value.divergentOnly)}
+              className={clsx(
+                "inline-flex items-center gap-1 rounded-full border px-3 py-1 text-xs font-semibold",
+                value.divergentOnly
+                  ? "border-status-warning bg-status-warning text-status-warning-foreground"
+                  : "border-status-warning/40 bg-background text-status-warning hover:border-status-warning",
+              )}
+              title="Mostrar apenas lançamentos que precisam de conciliação"
             >
-              {statusLabel(s)}
+              <AlertOctagon className="h-3.5 w-3.5" /> Em divergência
             </button>
-          );
-        })}
-        <span className="mx-1 h-4 w-px bg-border" aria-hidden="true" />
-        <button
-          type="button"
-          onClick={() => update({ divergentOnly: !value.divergentOnly })}
-          aria-pressed={Boolean(value.divergentOnly)}
-          className={
-            value.divergentOnly
-              ? "inline-flex items-center gap-1 px-3 py-1 rounded-full text-xs font-semibold border bg-status-warning text-status-warning-foreground border-status-warning"
-              : "inline-flex items-center gap-1 px-3 py-1 rounded-full text-xs font-semibold border bg-background text-status-warning border-status-warning/40 hover:border-status-warning"
-          }
-          title="Mostrar apenas lançamentos em divergência (precisam de conciliação)"
-        >
-          <AlertOctagon className="w-3.5 h-3.5" /> Em divergência
-        </button>
-        {hasAny && (
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            className="ml-auto"
-            onClick={() =>
-              onChange({
-                search: "",
-                from: undefined,
-                to: undefined,
-                statuses: [],
-                divergentOnly: undefined,
-                kinds: value.kinds,
-              })
-            }
-          >
-            <X className="w-3.5 h-3.5" /> Limpar
-          </Button>
-        )}
-      </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
-

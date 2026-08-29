@@ -34,7 +34,11 @@ function presetRange(preset: PeriodPreset): { from: string; to: string } {
   return { from: '', to };
 }
 
-export default function FinanceDashboard() {
+interface FinanceDashboardProps {
+  embedded?: boolean;
+}
+
+export default function FinanceDashboard({ embedded = false }: FinanceDashboardProps) {
   const [preset, setPreset] = useState<PeriodPreset>('month');
   const [granularity, setGranularity] = useState<CashFlowGranularity>('day');
   const [customFrom, setCustomFrom] = useState('');
@@ -77,13 +81,20 @@ export default function FinanceDashboard() {
   }, [refresh]);
 
   return (
-    <div className="p-6 max-w-7xl mx-auto space-y-6">
+    <div className={embedded ? "space-y-4" : "p-6 max-w-7xl mx-auto space-y-6"}>
       <div className="flex items-start justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold flex items-center gap-2">
-            <BarChart3 className="w-6 h-6 text-primary-600" />
-            Dashboard financeiro
-          </h1>
+          {embedded ? (
+            <h2 className="text-xl font-bold flex items-center gap-2">
+              <BarChart3 className="w-5 h-5 text-primary-600" />
+              Visão geral
+            </h2>
+          ) : (
+            <h1 className="text-2xl font-bold flex items-center gap-2">
+              <BarChart3 className="w-6 h-6 text-primary-600" />
+              Dashboard financeiro
+            </h1>
+          )}
           <p className="text-sm text-muted-foreground mt-1">
             KPIs em tempo real, DRE simplificado e curva de fluxo de caixa por período.
           </p>

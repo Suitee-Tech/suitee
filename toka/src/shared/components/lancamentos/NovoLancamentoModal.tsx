@@ -1,6 +1,6 @@
 import { ArrowDownCircle, ArrowUpCircle, Briefcase, DollarSign, Home } from "lucide-react";
 
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from "../../ui/dialog";
+import { Sheet, SheetContent, SheetDescription, SheetTitle } from "../../ui/sheet";
 
 export type NovoLancamentoKind = "charge" | "commission" | "transfer" | "entrada" | "saida";
 
@@ -19,14 +19,14 @@ const CHOICES: { kind: NovoLancamentoKind; label: string; description: string; i
 
 export function NovoLancamentoModal({ onClose, onSelect }: NovoLancamentoModalProps) {
   return (
-    <Dialog open onOpenChange={(next) => { if (!next) onClose(); }}>
-      <DialogContent className="gap-0 overflow-hidden p-0 sm:max-w-md">
+    <Sheet open onOpenChange={(next) => { if (!next) onClose(); }}>
+      <SheetContent side="right" className="flex h-full w-full flex-col gap-0 overflow-hidden p-0 sm:max-w-md">
         <div className="border-b border-border bg-muted/50 px-6 py-4 pr-12">
-          <DialogTitle className="text-lg font-bold text-foreground">Novo Lançamento</DialogTitle>
-          <DialogDescription className="text-xs">Escolha o tipo de lançamento que deseja criar.</DialogDescription>
+          <SheetTitle className="text-lg font-bold text-foreground">Novo Lançamento</SheetTitle>
+          <SheetDescription className="text-xs">Escolha o tipo de lançamento que deseja criar.</SheetDescription>
         </div>
 
-        <div className="p-4 space-y-2">
+        <div className="flex-1 space-y-2 overflow-y-auto p-4">
           {CHOICES.map((c) => {
             const Icon = c.icon;
             return (
@@ -47,8 +47,7 @@ export function NovoLancamentoModal({ onClose, onSelect }: NovoLancamentoModalPr
             );
           })}
         </div>
-      </DialogContent>
-    </Dialog>
+      </SheetContent>
+    </Sheet>
   );
 }
-

@@ -77,7 +77,7 @@ export const adminNavGroups: AdminNavGroup[] = [
     permission: "module:finance",
     items: [
       { icon: Inbox, label: "Lançamentos", to: "/financeiro/lancamentos", permission: "finance:read" },
-      { icon: Wallet, label: "Financeiro", to: "/financeiro", permission: "finance:read" },
+      { icon: Wallet, label: "Visão financeira", to: "/financeiro", permission: "finance:read" },
       { icon: Receipt, label: "Fiscal", to: "/fiscal", permission: "fiscal:read" },
       { icon: AlertCircle, label: "Recuperação", to: "/inadimplencia", permission: "charges:read" },
     ],

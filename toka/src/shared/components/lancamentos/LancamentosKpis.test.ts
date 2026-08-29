@@ -48,4 +48,30 @@ describe("classifyLancamentos", () => {
     expect(result.aPagar).toEqual({ count: 1, amount: 500 });
     expect(result.aReceber).toEqual({ count: 0, amount: 0 });
   });
+
+  it("includes open cash inflows in A RECEBER and outflows in A PAGAR", () => {
+    const inflow: TransactionDTO = {
+      ...ledgerTransaction,
+      id: "inflow-1",
+      type: "receita",
+      description: "Entrada manual",
+      value: 1200,
+      contract_id: "",
+      source_event_id: undefined,
+    };
+    const outflow: TransactionDTO = {
+      ...ledgerTransaction,
+      id: "outflow-1",
+      type: "despesa",
+      description: "Saída manual",
+      value: 300,
+      contract_id: "",
+      source_event_id: undefined,
+    };
+
+    const result = classifyLancamentos(mapLancamentos({ transactions: [inflow, outflow] }));
+
+    expect(result.aReceber).toEqual({ count: 1, amount: 1200 });
+    expect(result.aPagar).toEqual({ count: 1, amount: 300 });
+  });
 });
