@@ -1,6 +1,7 @@
 package contract_test
 
 import (
+	"errors"
 	"testing"
 	"time"
 
@@ -34,6 +35,18 @@ func TestValidateSignatories(t *testing.T) {
 			wantErr: true,
 		},
 		{
+			name:  "Valid Venda - spouse and representatives",
+			cType: contract.TypeVenda,
+			signatories: []contract.Signatory{
+				{Role: contract.RoleConjuge},
+				{Role: contract.RoleProcurador},
+				{Role: contract.RoleRepresentanteLegal},
+				{Role: contract.RoleTutor},
+				{Role: contract.RoleCurador},
+			},
+			wantErr: false,
+		},
+		{
 			name:  "Valid Locacao",
 			cType: contract.TypeLocacao,
 			signatories: []contract.Signatory{
@@ -52,6 +65,24 @@ func TestValidateSignatories(t *testing.T) {
 			},
 			wantErr: true,
 		},
+		{
+			name:  "Valid Locacao - spouse and representatives",
+			cType: contract.TypeLocacao,
+			signatories: []contract.Signatory{
+				{Role: contract.RoleConjuge},
+				{Role: contract.RoleProcurador},
+				{Role: contract.RoleRepresentanteLegal},
+				{Role: contract.RoleTutor},
+				{Role: contract.RoleCurador},
+			},
+			wantErr: false,
+		},
+		{
+			name:        "Invalid contract type",
+			cType:       contract.ContractType("cessao"),
+			signatories: nil,
+			wantErr:     true,
+		},
 	}
 
 	for _, tt := range tests {
@@ -62,6 +93,31 @@ func TestValidateSignatories(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestContractValidationErrorsAreClassified(t *testing.T) {
+	t.Run("signatory role", func(t *testing.T) {
+		err := contract.ValidateSignatories(contract.TypeVenda, []contract.Signatory{{Role: contract.RoleInquilino}})
+		if !errors.Is(err, contract.ErrInvalidSignatoryRole) || !contract.IsValidationError(err) {
+			t.Fatalf("expected invalid signatory role validation error, got %v", err)
+		}
+	})
+
+	t.Run("contract type", func(t *testing.T) {
+		err := contract.ValidateSignatories(contract.ContractType("cessao"), nil)
+		if !errors.Is(err, contract.ErrInvalidContractType) || !contract.IsValidationError(err) {
+			t.Fatalf("expected invalid contract type validation error, got %v", err)
+		}
+	})
+
+	t.Run("contract period", func(t *testing.T) {
+		start := time.Date(2026, 8, 28, 0, 0, 0, 0, time.UTC)
+		end := start.Add(-24 * time.Hour)
+		_, err := contract.New("deal-1", "content", nil, start, &end, "tenant-1", contract.TypeLocacao)
+		if !errors.Is(err, contract.ErrInvalidContractPeriod) || !contract.IsValidationError(err) {
+			t.Fatalf("expected invalid contract period validation error, got %v", err)
+		}
+	})
 }
 
 func TestNew_Locacao_DefaultEndDate30Months(t *testing.T) {

@@ -9,6 +9,11 @@ const mocks = vi.hoisted(() => ({
   updatePartyDueDiligence: vi.fn(),
   notifyApiError: vi.fn(),
   toastSuccess: vi.fn(),
+  toastError: vi.fn(),
+  getAnalysisDocuments: vi.fn(),
+  uploadAnalysisDocument: vi.fn(),
+  deleteAnalysisDocument: vi.fn(),
+  getPresignedDownloadUrl: vi.fn(),
 }));
 
 vi.mock("../../../../shared/context/DealsContext", () => ({
@@ -27,14 +32,41 @@ vi.mock("../../../../shared/config/flags", () => ({
 }));
 
 vi.mock("../../../../shared/components/PartyDueDiligenceCard", () => ({
-  PartyDueDiligenceCard: ({ party }: { party: { name: string } }) => (
-    <div>Análise individual: {party.name}</div>
+  ANALYSIS_CRITERIA: ["score", "cnd", "legal_opinion"],
+  PartyDueDiligenceCard: ({
+    party,
+    onUploadEvidence,
+    evidenceByCriterion,
+  }: {
+    party: { name: string };
+    onUploadEvidence?: (criterion: "cnd", file: File) => Promise<void>;
+    evidenceByCriterion?: { score?: Array<{ id: string }> };
+  }) => (
+    <div>
+      Análise individual: {party.name}
+      <span>Evidências de Score: {evidenceByCriterion?.score?.length ?? 0}</span>
+      {onUploadEvidence && (
+        <button type="button" onClick={() => void onUploadEvidence("cnd", new File(["cnd"], "cnd.pdf", { type: "application/pdf" }))}>
+          Anexar CND de {party.name}
+        </button>
+      )}
+    </div>
   ),
+}));
+
+vi.mock("../../../../shared/services/document.service", () => ({
+  documentService: {
+    getByEntity: mocks.getAnalysisDocuments,
+    upload: mocks.uploadAnalysisDocument,
+    delete: mocks.deleteAnalysisDocument,
+    getPresignedDownloadUrl: mocks.getPresignedDownloadUrl,
+  },
 }));
 
 vi.mock("sonner", () => ({
   toast: {
     success: mocks.toastSuccess,
+    error: mocks.toastError,
   },
 }));
 
@@ -89,6 +121,8 @@ function makeDeal(withParty = false): DealDTO {
 describe("AnalysisTab async state", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mocks.getAnalysisDocuments.mockResolvedValue({ data: [] });
+    mocks.uploadAnalysisDocument.mockResolvedValue({ id: "document-1", name: "cnd.pdf" });
   });
 
   it("uses the canonical context mutation and keeps the aggregate editor pending", async () => {
@@ -151,5 +185,54 @@ describe("AnalysisTab async state", () => {
 
     expect(screen.getByText("Análise individual: Fernando Pessoa")).toBeInTheDocument();
     expect(screen.getByText("Due Diligence agregada")).toBeInTheDocument();
+  });
+
+  it("links an uploaded criterion document to the deal, party and CND", async () => {
+    const user = userEvent.setup();
+    render(<AnalysisTab dealDetails={makeDeal(true)} />);
+
+    await waitFor(() => {
+      expect(mocks.getAnalysisDocuments).toHaveBeenCalledWith("deal-1", "analysis");
+    });
+    await user.click(screen.getByRole("button", { name: "Anexar CND de Fernando Pessoa" }));
+
+    await waitFor(() => {
+      expect(mocks.uploadAnalysisDocument).toHaveBeenCalledWith(
+        expect.objectContaining({ name: "cnd.pdf" }),
+        expect.objectContaining({
+          category: "fiscal",
+          entity_id: "deal-1",
+          entity_type: "analysis",
+          analysis_party_id: "party-1",
+          analysis_criterion: "cnd",
+        }),
+      );
+    });
+    expect(mocks.toastSuccess).toHaveBeenCalledWith("Evidência de CND anexada.");
+  });
+
+  it("keeps general documents separate from party criterion evidence", async () => {
+    mocks.getAnalysisDocuments.mockResolvedValueOnce({
+      data: [
+        {
+          id: "score-document",
+          name: "score-fernando.pdf",
+          analysis_party_id: "party-1",
+          analysis_criterion: "score",
+        },
+        {
+          id: "general-document",
+          name: "politica-geral.pdf",
+          category: "comprovante",
+          status: "pendente",
+        },
+      ],
+    });
+
+    render(<AnalysisTab dealDetails={makeDeal(true)} />);
+
+    expect(await screen.findByText("Evidências de Score: 1")).toBeInTheDocument();
+    expect(screen.getByText("politica-geral.pdf")).toBeInTheDocument();
+    expect(screen.queryByText("score-fernando.pdf")).not.toBeInTheDocument();
   });
 });
