@@ -50,6 +50,8 @@ export function usePortalChannels() {
   const [messages, setMessages] = useState<UIMessage[]>([]);
   const [isLoadingChannels, setIsLoadingChannels] = useState(false);
   const [isLoadingMessages, setIsLoadingMessages] = useState(false);
+  const [channelsError, setChannelsError] = useState<unknown>(null);
+  const [messagesError, setMessagesError] = useState<unknown>(null);
   const { onMessage } = usePortalWebSocket();
 
   const myAccountId = useMemo(() => {
@@ -62,26 +64,33 @@ export function usePortalChannels() {
   const loadChannels = useCallback(async () => {
     try {
       setIsLoadingChannels(true);
+      setChannelsError(null);
       const res = await portalApi.get('/client-portal/channels');
       const list = unwrapPortalData<Channel[]>(res) || [];
       const normalized = Array.isArray(list) ? list : [];
       setChannels(normalized);
-      if (normalized.length > 0 && !activeChannel) {
-        setActiveChannel(normalized[0]);
-      }
+      setActiveChannel((current) => {
+        if (current && normalized.some((channel) => channel.id === current.id)) return current;
+        return normalized[0] || null;
+      });
+    } catch (error) {
+      setChannelsError(error);
     } finally {
       setIsLoadingChannels(false);
     }
-  }, [activeChannel]);
+  }, []);
 
   const loadMessages = useCallback(async (channelId: string) => {
     try {
       setIsLoadingMessages(true);
+      setMessagesError(null);
+      setMessages([]);
       const res = await portalApi.get(`/channels/${channelId}/messages`);
       const list = unwrapPortalData<Message[]>(res) || [];
       const normalized = (Array.isArray(list) ? list : []).map((m) => ({ ...m, _status: 'sent' as const }));
       setMessages(normalized);
-    } catch {
+    } catch (error) {
+      setMessagesError(error);
       setMessages([]);
     } finally {
       setIsLoadingMessages(false);
@@ -97,6 +106,18 @@ export function usePortalChannels() {
       loadMessages(activeChannel.id);
     }
   }, [activeChannel, loadMessages]);
+
+  const markChannelRead = useCallback(async (channelId: string) => {
+    try {
+      await portalApi.post(`/channels/${channelId}/read`);
+    } catch {
+      // Marcar como lida é auxiliar à leitura e não deve bloquear o canal.
+    }
+  }, []);
+
+  useEffect(() => {
+    if (activeChannel) void markChannelRead(activeChannel.id);
+  }, [activeChannel, markChannelRead]);
 
   useEffect(() => {
     const unsubscribe = onMessage((type: string, payload: any) => {
@@ -165,10 +186,11 @@ export function usePortalChannels() {
     isLoading: isLoadingChannels || isLoadingMessages,
     isLoadingChannels,
     isLoadingMessages,
+    error: channelsError || messagesError,
     sendMessage,
     retryMessage,
     myAccountId,
     refreshChannels: loadChannels,
-    refreshMessages: () => activeChannel && loadMessages(activeChannel.id),
+    refreshMessages: () => (activeChannel ? loadMessages(activeChannel.id) : Promise.resolve()),
   };
 }

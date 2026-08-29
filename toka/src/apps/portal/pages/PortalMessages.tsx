@@ -1,12 +1,27 @@
 import { useState, useRef, useEffect } from "react";
 import { usePortalChannels } from "../hooks/usePortalChannels";
-import { AlertCircle } from "lucide-react";
+import { AlertCircle, MessageSquare } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "../../../shared/ui/button";
+import { PortalEmpty, PortalError } from "../components/PortalState";
 
 export function PortalMessages() {
-  const { channels, activeChannel, setActiveChannel, messages, isLoading, sendMessage, retryMessage, myAccountId } =
-    usePortalChannels();
+  const {
+    channels,
+    activeChannel,
+    setActiveChannel,
+    messages,
+    isLoading,
+    isLoadingChannels,
+    isLoadingMessages,
+    error,
+    refreshChannels,
+    refreshMessages,
+    sendMessage,
+    retryMessage,
+    myAccountId,
+  } = usePortalChannels();
+  const hasError = Boolean(error);
 
   const [input, setInput] = useState("");
   const messagesEndRef = useRef<HTMLDivElement>(null);
@@ -32,18 +47,28 @@ export function PortalMessages() {
     }
   };
 
+  if (hasError && channels.length === 0 && !isLoading) {
+    return (
+      <div className="max-w-lg mx-auto bg-[#fafafa] min-h-screen px-5 pt-8 pb-20">
+        <h1 className="text-section font-bold text-foreground tracking-tight mb-6">Mensagens</h1>
+        <PortalError title="Não foi possível carregar as mensagens" onRetry={() => void refreshChannels()} />
+      </div>
+    );
+  }
+
   return (
-    <div className="max-w-lg mx-auto bg-[#fafafa] min-h-screen pb-20 flex flex-col">
+    <div className="max-w-lg mx-auto bg-[#fafafa] min-h-screen pb-20 flex flex-col overflow-x-hidden">
       <header className="px-5 pt-8 pb-4 border-b bg-card">
         <h1 className="text-section font-bold text-foreground tracking-tight">Mensagens</h1>
         <div className="flex gap-2 mt-2 overflow-x-auto">
-          {isLoading && channels.length === 0 ? (
+          {isLoadingChannels && channels.length === 0 ? (
             <span className="text-xs text-muted-foreground">Carregando...</span>
           ) : channels.length === 0 ? (
             <span className="text-xs text-muted-foreground">Nenhum canal encontrado</span>
           ) : (
             channels.map((c) => (
               <button
+                type="button"
                 key={c.id}
                 onClick={() => setActiveChannel(c)}
                 className={`px-3 py-1 rounded-full text-xs font-bold border whitespace-nowrap ${
@@ -59,8 +84,37 @@ export function PortalMessages() {
         </div>
       </header>
 
-      <div className="flex-1 px-5 py-4 overflow-y-auto space-y-4">
-        {messages.map((m) => {
+      <div className="flex-1 min-h-0 px-5 py-4 overflow-y-auto space-y-4">
+        {isLoadingMessages && <p className="text-center text-xs text-muted-foreground py-4">Carregando mensagens...</p>}
+
+        {hasError && activeChannel && !isLoadingMessages && (
+          <PortalError
+            title="Não foi possível carregar este canal"
+            description="Tente atualizar as mensagens para continuar a conversa."
+            onRetry={() => void refreshMessages()}
+            className="py-8"
+          />
+        )}
+
+        {!isLoadingMessages && !hasError && !activeChannel && (
+          <PortalEmpty
+            icon={MessageSquare}
+            title="Nenhuma conversa disponível"
+            description="Quando houver uma conversa, ela aparecerá aqui."
+            className="mt-4"
+          />
+        )}
+
+        {!isLoadingMessages && !hasError && activeChannel && messages.length === 0 && (
+          <PortalEmpty
+            icon={MessageSquare}
+            title="Comece uma conversa"
+            description="Envie uma mensagem para falar com a equipe responsável."
+            className="mt-4"
+          />
+        )}
+
+        {!hasError && messages.map((m) => {
           const isMe = m.sender_id === myAccountId || m.sender_id === "me";
           const status = (m as any)._status as string | undefined;
 
@@ -71,7 +125,7 @@ export function PortalMessages() {
                   isMe
                     ? "self-end bg-status-ok text-white rounded-tr-sm"
                     : "self-start bg-card border border-border text-foreground rounded-tl-sm"
-                }`}
+                } break-words`}
               >
                 {!isMe && <div className="font-semibold text-micro opacity-70 mb-1">{m.sender_name || m.sender_id}</div>}
                 {m.content}
@@ -106,6 +160,7 @@ export function PortalMessages() {
       <div className="px-5 pb-6">
         <form onSubmit={handleSend} className="flex items-center gap-3">
           <input
+            aria-label="Mensagem"
             value={input}
             onChange={(e) => setInput(e.target.value)}
             placeholder="Digite sua mensagem..."
