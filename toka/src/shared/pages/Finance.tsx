@@ -27,6 +27,7 @@ import {
   DollarSign,
   Check,
   Users,
+  Inbox,
 } from "lucide-react";
 import { motion, AnimatePresence } from "motion/react";
 import { PayoutOrderTable } from "../components/PayoutOrderTable";
@@ -81,6 +82,43 @@ import { CobrancasSection } from "./Finance/CobrancasSection";
 import { RepassesSection } from "./Finance/RepassesSection";
 import { ContasSection } from "./Finance/ContasSection";
 import { ConciliacaoSection } from "./Finance/ConciliacaoSection";
+import FinanceDashboard from "./FinanceDashboard";
+
+type FinancePrimaryModule =
+  | "overview"
+  | "generation"
+  | "receivables"
+  | "payables"
+  | "accounts"
+  | "reconciliation";
+
+const PRIMARY_FINANCE_MODULES: Array<{
+  id: FinancePrimaryModule;
+  label: string;
+  module: FinanceModule;
+}> = [
+  { id: "overview", label: "Visão geral", module: "overview" },
+  { id: "generation", label: "Geração por contrato", module: "lancamentos" },
+  { id: "receivables", label: "Recebimentos", module: "cobrancas" },
+  { id: "payables", label: "Pagamentos", module: "comissoes" },
+  { id: "accounts", label: "Contas", module: "contas" },
+  { id: "reconciliation", label: "Conciliação", module: "conciliacao" },
+];
+
+const PAYABLE_MODULES: Array<{ id: FinanceModule; label: string }> = [
+  { id: "comissoes", label: "Comissões" },
+  { id: "repasses", label: "Repasses" },
+  { id: "split_payouts", label: "Ordens de pagamento" },
+];
+
+function primaryModuleFor(module: FinanceModule): FinancePrimaryModule {
+  if (module === "lancamentos") return "generation";
+  if (module === "cobrancas") return "receivables";
+  if (module === "comissoes" || module === "repasses" || module === "split_payouts") return "payables";
+  if (module === "contas") return "accounts";
+  if (module === "conciliacao") return "reconciliation";
+  return "overview";
+}
 
 const COMMISSION_BROKER_ROLE_OPTIONS = [
   { value: 'captador', label: 'Captador' },
@@ -212,6 +250,7 @@ export function Finance() {
   // bugs de "filtro X não limpa quando filtro Y muda".
   const [filters, filtersDispatch] = useFinanceFilters();
   const activeModule = filters.module;
+  const activePrimaryModule = primaryModuleFor(activeModule);
   const activeTab = filters.cobrancaSubTab;
   const cobrancaSearch = filters.cobranca.search;
   const cobrancaStatusFilter = filters.cobranca.status;
@@ -876,7 +915,7 @@ export function Finance() {
 
     const summaryStats = [
       { label: "Receitas Lancadas", value: formatCurrency(totalReceitas), icon: DollarSign, iconBg: "bg-status-ok-soft", iconColor: "text-status-ok" },
-      { label: "Comissoes Geradas", value: formatCurrency(totalComissoes), icon: TrendingDown, iconBg: "bg-primary-100", iconColor: "text-primary-600" },
+      { label: "Comissões geradas", value: formatCurrency(totalComissoes), icon: TrendingDown, iconBg: "bg-primary-100", iconColor: "text-primary-600" },
       { label: "Pendentes", value: String(totalPendentes), icon: Clock, iconBg: "bg-status-warning-soft", iconColor: "text-status-warning" },
       { label: "Contratos Ativos", value: String(contracts.length), icon: FileText, iconBg: "bg-muted", iconColor: "text-muted-foreground" },
     ];
@@ -901,7 +940,7 @@ export function Finance() {
                     <DollarSign className="w-5 h-5 text-primary-600" />
                   </div>
                   <div>
-                    <h3 className="text-base font-bold text-foreground mb-1">Fluxo de Lançamentos</h3>
+                    <h3 className="text-base font-bold text-foreground mb-1">Fluxo de geração</h3>
                     <p className="text-sm text-muted-foreground">
                       1. Selecione a origem (Venda ou Locação) e o contrato. <br />
                       2. Gere recebimentos ou configure o comissionamento. <br />
@@ -926,8 +965,8 @@ export function Finance() {
               <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-6">
                 <div>
                   <div className="flex items-center gap-3">
-                    <h2 className="text-2xl font-bold text-foreground">Lancamentos e Comissoes</h2>
-                    <span className="px-2.5 py-0.5 bg-muted text-muted-foreground text-xs font-bold rounded-full border border-border">{transactions.length} lancamentos</span>
+                    <h2 className="text-2xl font-bold text-foreground">Geração por contrato</h2>
+                    <span className="px-2.5 py-0.5 bg-muted text-muted-foreground text-xs font-bold rounded-full border border-border">{transactions.length} registros</span>
                   </div>
                   <p className="text-sm text-muted-foreground mt-1">Gere recebimentos de contratos e distribua comissionamentos</p>
                 </div>
@@ -1890,9 +1929,9 @@ export function Finance() {
         <div className="bg-card rounded-2xl border border-border shadow-sm overflow-hidden">
           <div className="px-6 py-4 border-b border-border flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
             <div className="flex items-center gap-3">
-              <h3 className="font-bold text-foreground">Lancamentos Recentes</h3>
+              <h3 className="font-bold text-foreground">Registros gerados</h3>
               <span className="px-2 py-0.5 bg-muted text-muted-foreground text-micro font-bold rounded-full border border-border">{recentLaunches.length}</span>
-              {!hasDateFilter && <span className="text-micro text-muted-foreground">Ultimos 5</span>}
+              {!hasDateFilter && <span className="text-micro text-muted-foreground">Últimos 5</span>}
             </div>
             <div className="flex items-center gap-3 flex-wrap">
               <div className="flex items-center gap-2">
@@ -1986,40 +2025,54 @@ export function Finance() {
 
   return (
     <div className="flex flex-col h-full bg-muted/50 overflow-auto font-sans relative">
-      <div className="flex-none px-6 lg:px-8 py-6 border-b border-border bg-card sticky top-0 z-10">
-        <div className="flex flex-col xl:flex-row justify-between items-start xl:items-center gap-6">
+      <div className="flex-none px-6 lg:px-8 py-4 border-b border-border bg-card sticky top-0 z-10 space-y-4">
+        <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
           <div>
-            <h1 className="text-3xl font-bold text-foreground tracking-tight">Financeiro</h1>
-            <p className="text-sm text-muted-foreground mt-1">Gestão centralizada de recebimentos e pagamentos</p>
+            <h1 className="text-2xl font-bold text-foreground tracking-tight">Visão financeira</h1>
+            <p className="text-sm text-muted-foreground mt-1">Análise, geração e gestão do ciclo financeiro</p>
           </div>
-          <div className="flex bg-muted p-1.5 rounded-xl border border-border overflow-x-auto max-w-full">
-            {[
-              { id: 'lancamentos', label: 'Lançamentos' },
-              { id: 'cobrancas', label: 'Cobranças' },
-              { id: 'comissoes', label: 'Comissões' },
-              { id: 'repasses', label: 'Repasses' },
-              { id: 'split_payouts', label: 'Split de Comissões' },
-              { id: 'contas', label: 'Contas de Consumo' },
-              { id: 'conciliacao', label: 'Conciliação' }
-            ].map(tab => (
+          <Button variant="outline" size="sm" onClick={() => navigate('/financeiro/lancamentos')}>
+            <Inbox className="w-4 h-4" /> Abrir lançamentos
+          </Button>
+        </div>
+        <div className="flex bg-muted p-1 rounded-xl border border-border overflow-x-auto max-w-full w-fit">
+          {PRIMARY_FINANCE_MODULES.map(tab => (
               <button
                 key={tab.id}
-                onClick={() => filtersDispatch({ type: 'SET_MODULE', module: tab.id as FinanceModule })}
+                onClick={() => filtersDispatch({ type: 'SET_MODULE', module: tab.module })}
                 className={clsx(
-                  "px-5 py-2 text-sm font-bold rounded-lg transition-all whitespace-nowrap",
-                  activeModule === tab.id
+                  "px-4 py-2 text-sm font-bold rounded-lg transition-all whitespace-nowrap",
+                  activePrimaryModule === tab.id
                     ? "bg-card text-primary-700 shadow-sm"
                     : "text-muted-foreground hover:text-foreground hover:bg-muted/50"
                 )}
               >
                 {tab.label}
               </button>
-            ))}
-          </div>
+          ))}
         </div>
       </div>
 
-      <div className="flex-1 p-6 lg:p-8 space-y-4">
+      <div className="flex-1 p-5 lg:p-6 space-y-4">
+        {activePrimaryModule === 'payables' && (
+          <div className="inline-flex items-center gap-1 rounded-xl border border-border bg-card p-1" aria-label="Tipos de pagamento">
+            {PAYABLE_MODULES.map(tab => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => filtersDispatch({ type: 'SET_MODULE', module: tab.id })}
+                className={clsx(
+                  "px-3 py-1.5 text-sm font-semibold rounded-lg transition-colors",
+                  activeModule === tab.id
+                    ? "bg-primary text-primary-foreground"
+                    : "text-muted-foreground hover:bg-muted hover:text-foreground",
+                )}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+        )}
         <AnimatePresence mode="wait">
           <motion.div
             key={activeModule}
@@ -2028,6 +2081,7 @@ export function Finance() {
             exit={{ opacity: 0, y: -10 }}
             transition={{ duration: 0.2 }}
           >
+            {activeModule === 'overview' && <FinanceDashboard embedded />}
             {activeModule === 'lancamentos' && renderLancamentos()}
             {activeModule === 'cobrancas' && (
               <CobrancasSection
@@ -2092,7 +2146,7 @@ export function Finance() {
             {activeModule === 'split_payouts' && (
               <div className="space-y-2">
                 <div>
-                  <h2 className="text-xl font-bold text-foreground">Split de Comissões</h2>
+                  <h2 className="text-xl font-bold text-foreground">Ordens de pagamento</h2>
                   <p className="text-sm text-muted-foreground">
                     Ordens de pagamento geradas automaticamente quando uma cobrança é paga. Revise, agrupe e marque como pago após efetuar o PIX/TED.
                   </p>
@@ -2329,6 +2383,7 @@ export function Finance() {
       {showNovoRepasse && (
         <NovoRepasseModal
           contracts={contracts}
+          properties={properties}
           onClose={() => setShowNovoRepasse(false)}
           onSave={async (data) => {
             await addTransfer(data as any);

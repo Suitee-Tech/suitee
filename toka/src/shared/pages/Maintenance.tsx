@@ -42,6 +42,8 @@ import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, Command
 import { PropertyPicker } from "../components/PropertyPicker";
 import { useFocusMode } from "../context/FocusModeContext";
 import { MoneyInput } from "../ui/money-input";
+import { MediaImage } from "../components/MediaImage";
+import { getMediaUrl } from "../media";
 
 type ModalState = 'none' | 'chat' | 'cobranca' | 'agendamento' | 'nova';
 
@@ -845,6 +847,26 @@ export function Maintenance() {
  <Wrench className="w-3 h-3" /> Status alterado para: Em Análise
  </span>
  </div>
+
+ {selectedItem.attachments && selectedItem.attachments.length > 0 && (
+ <div className="rounded-2xl border border-border bg-card p-4">
+ <div className="flex items-center gap-2 text-sm font-bold text-foreground">
+ <Paperclip className="w-4 h-4 text-primary-600" />
+ Arquivos enviados pelo cliente ({selectedItem.attachments.length})
+ </div>
+ <div className="mt-3 grid grid-cols-2 gap-3">
+ {selectedItem.attachments.map((attachment, index) => {
+ const url = getMediaUrl(attachment);
+ if (!url) return null;
+ return (
+ <a key={attachment} href={url} target="_blank" rel="noreferrer" className="overflow-hidden rounded-xl border border-border bg-card">
+ <MediaImage src={url} alt={`Arquivo enviado ${index + 1}`} className="h-32 w-full object-cover" fallback={<div className="flex h-32 items-center justify-center text-xs text-muted-foreground">Arquivo indisponível</div>} />
+ </a>
+ );
+ })}
+ </div>
+ </div>
+ )}
  </div>
  </div>
 

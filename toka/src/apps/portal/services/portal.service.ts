@@ -113,6 +113,22 @@ export interface PortalPropertySummary {
   parking_spaces?: number;
   total_area_m2?: number;
   listing_type?: string;
+  /** Compatibilidade calculada a partir das preferências do lead do negócio. */
+  match_score?: number;
+  match_reasons?: {
+    business: number;
+    price: number;
+    location: number;
+    area: number;
+    bedrooms: number;
+    used_weights: {
+      business: number;
+      price: number;
+      location: number;
+      area: number;
+      bedrooms: number;
+    };
+  };
 }
 
 export type PortalFavoriteIDs = string[];

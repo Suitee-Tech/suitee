@@ -100,6 +100,12 @@ export function TransactionEditModal({ transaction, mode, onClose }: Transaction
   };
 
   const w = form.watch();
+  const categoryOptions = [
+    ...CATEGORIES.map((category) => ({ value: category, label: category })),
+    ...(w.category && !CATEGORIES.includes(w.category)
+      ? [{ value: w.category, label: `Categoria atual: ${w.category}` }]
+      : []),
+  ];
   const grossValue = transaction.grossValue || Math.abs(transaction.value);
   const computedNet =
     mode === "repasse"
@@ -217,27 +223,13 @@ export function TransactionEditModal({ transaction, mode, onClose }: Transaction
 
             {mode === "cobranca" && (
               <>
-                {/* Category (button group) */}
-                <div>
-                  <label className="block text-sm font-bold text-foreground mb-2">Categoria</label>
-                  <div className="flex flex-wrap gap-2">
-                    {CATEGORIES.map((cat) => (
-                      <button
-                        key={cat}
-                        type="button"
-                        onClick={() => form.setValue("category", cat)}
-                        className={clsx(
-                          "px-3 py-1.5 rounded-lg text-xs font-bold border transition-all",
-                          w.category === cat
-                            ? "bg-primary-50 border-primary-300 text-primary-700 ring-2 ring-primary-600/20"
-                            : "bg-card border-border text-muted-foreground hover:border-border",
-                        )}
-                      >
-                        {cat}
-                      </button>
-                    ))}
-                  </div>
-                </div>
+                <SelectField
+                  control={form.control}
+                  name="category"
+                  label="Tipo de conta / categoria"
+                  placeholder="Selecione uma categoria"
+                  options={categoryOptions}
+                />
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <MoneyField control={form.control} name="value" label="Valor (R$)" required />

@@ -26,6 +26,7 @@ import { brokerService, BrokerDTO } from "../../../../shared/services/broker.ser
 import { templateService, ContractTemplate } from "../../../../shared/services/template.service";
 import type { FirstChargeType } from "../../../../shared/rentals/types";
 import { unwrapApiData } from "../../../../shared/services/api";
+import { notifyApiError } from "../../../../shared/services/errorToast";
 import {
   base64ToFile,
   extractDocxTemplateVariables,
@@ -469,8 +470,7 @@ export function ContractTab({
         toast.success("Contrato gerado com sucesso!");
       }
     } catch (error: any) {
-      console.error("Erro ao gerar contrato:", error);
-      toast.error(error?.response?.data?.error || "Erro ao gerar contrato. Verifique os assinantes.");
+      notifyApiError(error, { context: "Gerar contrato" });
     } finally {
       setGenerating(false);
     }

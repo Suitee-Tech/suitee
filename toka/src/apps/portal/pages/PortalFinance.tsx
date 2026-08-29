@@ -1,9 +1,9 @@
-import { useState, useMemo } from "react";
+import { useEffect, useState, useMemo } from "react";
 import { useLocation, useNavigate } from "react-router";
 import { ArrowLeft, QrCode, Receipt, Barcode } from "lucide-react";
 import { clsx } from "clsx";
 import type { PortalCharge } from "../services/portal.service";
-import { format, differenceInDays } from "date-fns";
+import { format, differenceInCalendarDays } from "date-fns";
 import { EmptyState } from "../../../shared/ui/EmptyState";
 import { PortalError, PortalLoading } from "../components/PortalState";
 import { usePortalDeals } from "../context/PortalDealsContext";
@@ -26,14 +26,30 @@ export function PortalFinance() {
   const navigate = useNavigate();
   const location = useLocation();
   // /portal/finance?tab=pagos (menu "Extrato de pagamentos") pré-seleciona o filtro.
-  const initialTab = useMemo(() => {
+  const filterFromUrl = useMemo<"ALL" | "OPEN" | "PAID">(() => {
     try {
-      return new URLSearchParams(location.search).get("tab");
+      const tab = new URLSearchParams(location.search).get("tab");
+      if (tab === "pagos") return "PAID";
+      if (tab === "abertos") return "OPEN";
+      return "ALL";
     } catch {
-      return null;
+      return "ALL";
     }
   }, [location.search]);
-  const [filter, setFilter] = useState<"ALL" | "OPEN" | "PAID">(initialTab === "pagos" ? "PAID" : "ALL");
+  const [filter, setFilter] = useState<"ALL" | "OPEN" | "PAID">(filterFromUrl);
+
+  useEffect(() => {
+    setFilter(filterFromUrl);
+  }, [filterFromUrl]);
+
+  const selectFilter = (next: "ALL" | "OPEN" | "PAID") => {
+    setFilter(next);
+    const params = new URLSearchParams(location.search);
+    if (next === "PAID") params.set("tab", "pagos");
+    else if (next === "OPEN") params.set("tab", "abertos");
+    else params.delete("tab");
+    navigate({ pathname: location.pathname, search: params.toString() ? `?${params.toString()}` : "" }, { replace: true });
+  };
   const { deals, activeDeal, activeDealId, isLoading, error, retry, setActiveDealId } = usePortalDeals();
   const chargesQuery = usePortalDealCharges(activeDeal?.id);
   const charges: PortalCharge[] = useMemo(() => chargesQuery.data ?? [], [chargesQuery.data]);
@@ -60,6 +76,18 @@ export function PortalFinance() {
     if (open.length === 0) return null;
     return open.reduce((prev, curr) => (new Date(prev.due_date) < new Date(curr.due_date) ? prev : curr));
   }, [charges]);
+
+  const nextDueDays = nextDue ? differenceInCalendarDays(new Date(nextDue.due_date), new Date()) : null;
+  const nextDueLabel =
+    nextDueDays === null
+      ? ""
+      : nextDueDays < 0
+        ? `Vencido há ${Math.abs(nextDueDays)} ${Math.abs(nextDueDays) === 1 ? "dia" : "dias"}`
+        : nextDueDays === 0
+          ? "Vence hoje"
+          : nextDueDays === 1
+            ? "Vence amanhã"
+            : `Vence em ${nextDueDays} dias`;
 
   if (isLoading || isChargesLoading) {
     return (
@@ -117,7 +145,7 @@ export function PortalFinance() {
               {formatCurrencyBRL(nextDue.total_amount || nextDue.amount)}
             </h2>
             <p className="text-sm text-muted-foreground/70 mb-4">
-              Vence em {differenceInDays(new Date(nextDue.due_date), new Date())} dias —{" "}
+              {nextDueLabel} —{" "}
               {format(new Date(nextDue.due_date), "dd/MM/yyyy")}
             </p>
 
@@ -157,7 +185,7 @@ export function PortalFinance() {
 
       <div className="flex items-center gap-2 mt-8 px-5">
         <button
-          onClick={() => setFilter("OPEN")}
+          onClick={() => selectFilter("OPEN")}
           className={clsx(
             "px-5 py-2 rounded-full text-sm font-medium transition-colors",
             filter === "OPEN" ? "bg-[#1f232b] text-white" : "bg-card border border-border text-muted-foreground",
@@ -166,7 +194,7 @@ export function PortalFinance() {
           Em aberto
         </button>
         <button
-          onClick={() => setFilter("PAID")}
+          onClick={() => selectFilter("PAID")}
           className={clsx(
             "px-5 py-2 rounded-full text-sm font-medium transition-colors",
             filter === "PAID" ? "bg-[#1f232b] text-white" : "bg-card border border-border text-muted-foreground",
@@ -175,7 +203,7 @@ export function PortalFinance() {
           Pagos
         </button>
         <button
-          onClick={() => setFilter("ALL")}
+          onClick={() => selectFilter("ALL")}
           className={clsx(
             "px-5 py-2 rounded-full text-sm font-medium transition-colors",
             filter === "ALL" ? "bg-[#1f232b] text-white" : "bg-card border border-border text-muted-foreground",

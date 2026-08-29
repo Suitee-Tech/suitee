@@ -151,6 +151,39 @@ func TestCreateContract_Validation(t *testing.T) {
 	}
 }
 
+func TestCreateContract_AcceptsSignersGeneratedFromSaleParties(t *testing.T) {
+	d, err := deal.New(deal.TypeSale, "prop-1", "owner-1", "cust-1", "broker-1", 3950000, "tenant-1")
+	if err != nil {
+		t.Fatalf("setup: deal.New: %v", err)
+	}
+
+	dealRepo := &mockDealRepo{d: d}
+	contractRepo := &mockContractRepo{}
+	svc := service.NewContractService(contractRepo, dealRepo, &mockEventBus{}, nil)
+
+	req := &contract.CreateContractRequest{
+		DealID: d.ID,
+		Type:   contract.TypeVenda,
+		Signatories: []contract.Signatory{
+			{Role: contract.RoleComprador},
+			{Role: contract.RoleVendedor},
+			{Role: contract.RoleConjuge},
+		},
+		StartDate: time.Now(),
+	}
+
+	created, err := svc.CreateContract(context.Background(), "tenant-1", req)
+	if err != nil {
+		t.Fatalf("CreateContract() error = %v", err)
+	}
+	if created == nil || len(created.Signatories) != 3 {
+		t.Fatalf("expected contract with 3 signatories, got %+v", created)
+	}
+	if created.Signatories[2].Role != contract.RoleConjuge {
+		t.Fatalf("spouse role was not preserved: %+v", created.Signatories[2])
+	}
+}
+
 func TestCreateContract_PopulatesCRMFieldsFromDeal(t *testing.T) {
 	d, err := deal.New(deal.TypeRent, "prop-42", "owner-1", "lead-1", "broker-1", 2500, "tenant-1")
 	if err != nil {

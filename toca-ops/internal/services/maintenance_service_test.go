@@ -2,8 +2,10 @@ package services_test
 
 import (
 	"context"
+	"io"
 	"sync"
 	"testing"
+	"time"
 
 	pkgevents "github.com/oginoino/toca/pkg/events"
 	"github.com/oginoino/toca/pkg/events/contracts"
@@ -11,6 +13,22 @@ import (
 	"github.com/oginoino/toca/toca-ops/internal/services"
 	"github.com/stretchr/testify/assert"
 )
+
+type maintenanceAttachmentStorage struct{}
+
+func (maintenanceAttachmentStorage) Upload(context.Context, string, string, string, io.Reader) (string, error) {
+	return "", nil
+}
+
+func (maintenanceAttachmentStorage) Delete(context.Context, string, string) error { return nil }
+func (maintenanceAttachmentStorage) GetURL(string, string) string                 { return "" }
+func (maintenanceAttachmentStorage) GetPresignedURL(_ context.Context, bucket, key string, _ time.Duration) (string, error) {
+	return "https://storage.example/" + bucket + "/" + key + "?signed=1", nil
+}
+func (maintenanceAttachmentStorage) GetPresignedPutURL(context.Context, string, string, time.Duration) (string, error) {
+	return "", nil
+}
+func (maintenanceAttachmentStorage) IsPrivate(string) bool { return true }
 
 type inMemoryMaintenanceRepo struct {
 	mu      sync.Mutex
@@ -124,6 +142,51 @@ func TestMaintenanceService_Create_PublishesRequestedEventWithPayerRole(t *testi
 		assert.Equal(t, "contract-1", payload.ContractID)
 	}
 	assert.Empty(t, bus.byName("maintenance.completed"))
+}
+
+func TestMaintenanceService_GetByIDForOperator_PresignsAttachmentsWithoutPersistingURLs(t *testing.T) {
+	repo := newInMemoryMaintenanceRepo()
+	ticket := maintenance.New("Manutenção", "Infiltração", "property-1", "contract-1", "Imóvel", "Cliente", "Inquilino", "Alta", "Há vazamento", "tenant-1")
+	ticket.Attachments = []string{"tenant-1/maintenance/deal-1/photo.jpg"}
+	if err := repo.Create(context.Background(), ticket); err != nil {
+		t.Fatalf("Create returned error: %v", err)
+	}
+
+	svc := services.NewMaintenanceService(repo, nil).WithStorage(maintenanceAttachmentStorage{})
+	view, err := svc.GetByIDForOperator(context.Background(), ticket.ID)
+	if err != nil {
+		t.Fatalf("GetByIDForOperator returned error: %v", err)
+	}
+	if got := view.Attachments[0]; got != "https://storage.example/toca-documents/tenant-1/maintenance/deal-1/photo.jpg?signed=1" {
+		t.Fatalf("signed attachment = %q", got)
+	}
+
+	raw, err := svc.GetByID(context.Background(), ticket.ID)
+	if err != nil {
+		t.Fatalf("GetByID returned error: %v", err)
+	}
+	if got := raw.Attachments[0]; got != "tenant-1/maintenance/deal-1/photo.jpg" {
+		t.Fatalf("stored attachment was mutated to %q", got)
+	}
+}
+
+func TestMaintenanceService_GetByIDForOperator_RecoversLegacyUploadURL(t *testing.T) {
+	repo := newInMemoryMaintenanceRepo()
+	ticket := maintenance.New("Manutenção", "Infiltração", "property-1", "contract-1", "Imóvel", "Cliente", "Inquilino", "Alta", "Há vazamento", "tenant-1")
+	ticket.Attachments = []string{"http://localhost:3000/uploads/toca-documents/tenant-1/tickets/ticket-1/Fundo.png"}
+	if err := repo.Create(context.Background(), ticket); err != nil {
+		t.Fatalf("Create returned error: %v", err)
+	}
+
+	svc := services.NewMaintenanceService(repo, nil).WithStorage(maintenanceAttachmentStorage{})
+	view, err := svc.GetByIDForOperator(context.Background(), ticket.ID)
+	if err != nil {
+		t.Fatalf("GetByIDForOperator returned error: %v", err)
+	}
+	want := "https://storage.example/toca-documents/tenant-1/tickets/ticket-1/Fundo.png?signed=1"
+	if got := view.Attachments[0]; got != want {
+		t.Fatalf("legacy attachment = %q, want %q", got, want)
+	}
 }
 
 func TestMaintenanceService_Create_QuickChargeTicketAlsoPublishesCompleted(t *testing.T) {
