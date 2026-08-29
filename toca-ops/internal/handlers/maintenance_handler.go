@@ -111,7 +111,7 @@ func (h *MaintenanceHandler) Create(c *gin.Context) {
 
 func (h *MaintenanceHandler) GetByID(c *gin.Context) {
 	id := c.Param("id")
-	ticket, err := h.service.GetByID(c.Request.Context(), id)
+	ticket, err := h.service.GetByIDForOperator(c.Request.Context(), id)
 	if err != nil {
 		response.NotFound(c, err.Error())
 		return
@@ -230,7 +230,7 @@ func (h *MaintenanceHandler) List(c *gin.Context) {
 		tenantID = ""
 	}
 
-	tickets, total, err := h.service.List(c.Request.Context(), tenantID, status, requesterLeadID, rentalID, limit, offset)
+	tickets, total, err := h.service.ListForOperator(c.Request.Context(), tenantID, status, requesterLeadID, rentalID, limit, offset)
 	if err != nil {
 		if isNotImplemented(err) {
 			page := int((offset / limit) + 1)

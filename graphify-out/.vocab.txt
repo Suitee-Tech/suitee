@@ -98,6 +98,7 @@ aggregates
 aging
 agora
 agosto
+agrupamentos
 aguarda
 aguardando
 ainda
@@ -638,6 +639,7 @@ cmd
 cmdk
 cna
 cnae
+cnd
 cnica
 cnicas
 cnico
@@ -1708,6 +1710,7 @@ herdados
 hex
 hidden
 hier
+hierarquia
 high
 highlight
 higiene
@@ -2179,7 +2182,9 @@ mcp
 mean
 media
 mega
+melhor
 melhorar
+melhore
 melhores
 melhoria
 mem
@@ -2454,6 +2459,7 @@ operador
 operation
 operational
 operations
+operator
 oportun
 oportunidades
 ops
@@ -2568,6 +2574,7 @@ parceria
 parcerias
 parcial
 parcialmente
+parecer
 parens
 parity
 parse
@@ -2653,6 +2660,7 @@ permiss
 permission
 permissions
 permissive
+permita
 perms
 persist
 persisted
@@ -2795,6 +2803,7 @@ preset
 presets
 presign
 presigned
+presigns
 preso
 preven
 prevent
@@ -2931,6 +2940,7 @@ quebra
 quem
 queries
 query
+quesito
 queue
 queued
 queues
@@ -3254,6 +3264,7 @@ retrofit
 retry
 retryable
 return
+returned
 returns
 reusar
 reuse

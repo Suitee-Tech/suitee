@@ -3,12 +3,30 @@ package services
 import (
 	"context"
 	"errors"
+	"io"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/oginoino/toca/toca-ops/internal/models/ticket"
 )
+
+type ticketAttachmentStorage struct{}
+
+func (ticketAttachmentStorage) Upload(context.Context, string, string, string, io.Reader) (string, error) {
+	return "", nil
+}
+
+func (ticketAttachmentStorage) Delete(context.Context, string, string) error { return nil }
+func (ticketAttachmentStorage) GetURL(string, string) string                 { return "" }
+func (ticketAttachmentStorage) GetPresignedURL(_ context.Context, bucket, key string, _ time.Duration) (string, error) {
+	return "https://storage.example/" + bucket + "/" + key + "?signed=1", nil
+}
+func (ticketAttachmentStorage) GetPresignedPutURL(context.Context, string, string, time.Duration) (string, error) {
+	return "", nil
+}
+func (ticketAttachmentStorage) IsPrivate(string) bool { return true }
 
 // fakeTicketRepo is an in-memory ticket.Repository for unit-testing TicketService.
 type fakeTicketRepo struct {
@@ -158,6 +176,75 @@ func TestTicketService_Create_TrimsStringFields(t *testing.T) {
 	}
 	if got.RequesterName != "Maria" {
 		t.Errorf("RequesterName not trimmed: %q", got.RequesterName)
+	}
+}
+
+func TestTicketService_GetByIDForOperator_PresignsAttachmentsWithoutPersistingURLs(t *testing.T) {
+	repo := newFakeTicketRepo()
+	svc := NewTicketService(repo, nil).WithStorage(ticketAttachmentStorage{})
+	created, err := svc.Create(context.Background(), CreateTicketRequest{
+		TenantID:           "tenant-1",
+		RequesterAccountID: "account-1",
+		Subject:            "Arquivo do cliente",
+	})
+	if err != nil {
+		t.Fatalf("Create returned error: %v", err)
+	}
+	created.Comments = []ticket.Comment{
+		ticket.NewComment("account-1", "Cliente", "client", "Segue o documento", []string{"tenant-1/tickets/ticket-1/document.png"}),
+	}
+	if err := repo.Update(context.Background(), created); err != nil {
+		t.Fatalf("Update returned error: %v", err)
+	}
+
+	view, err := svc.GetByIDForOperator(context.Background(), "tenant-1", created.ID)
+	if err != nil {
+		t.Fatalf("GetByIDForOperator returned error: %v", err)
+	}
+	if got := view.Comments[0].Attachments[0]; got != "https://storage.example/toca-documents/tenant-1/tickets/ticket-1/document.png?signed=1" {
+		t.Fatalf("signed attachment = %q", got)
+	}
+
+	raw, err := svc.GetByID(context.Background(), "tenant-1", created.ID)
+	if err != nil {
+		t.Fatalf("GetByID returned error: %v", err)
+	}
+	if got := raw.Comments[0].Attachments[0]; got != "tenant-1/tickets/ticket-1/document.png" {
+		t.Fatalf("stored attachment was mutated to %q", got)
+	}
+}
+
+func TestTicketService_GetByIDForOperator_RecoversLegacyUploadURL(t *testing.T) {
+	repo := newFakeTicketRepo()
+	svc := NewTicketService(repo, nil).WithStorage(ticketAttachmentStorage{})
+	created, err := svc.Create(context.Background(), CreateTicketRequest{
+		TenantID:           "tenant-1",
+		RequesterAccountID: "account-1",
+		Subject:            "Arquivo legado do cliente",
+	})
+	if err != nil {
+		t.Fatalf("Create returned error: %v", err)
+	}
+	created.Comments = []ticket.Comment{
+		ticket.NewComment(
+			"account-1",
+			"Cliente",
+			"client",
+			"Segue o documento",
+			[]string{"/uploads/toca-documents/tenant-1/tickets/ticket-1/Fundo.png"},
+		),
+	}
+	if err := repo.Update(context.Background(), created); err != nil {
+		t.Fatalf("Update returned error: %v", err)
+	}
+
+	view, err := svc.GetByIDForOperator(context.Background(), "tenant-1", created.ID)
+	if err != nil {
+		t.Fatalf("GetByIDForOperator returned error: %v", err)
+	}
+	want := "https://storage.example/toca-documents/tenant-1/tickets/ticket-1/Fundo.png?signed=1"
+	if got := view.Comments[0].Attachments[0]; got != want {
+		t.Fatalf("legacy attachment = %q, want %q", got, want)
 	}
 }
 
