@@ -39,6 +39,12 @@ const (
 	TypeLocacao ContractType = "locacao"
 )
 
+var (
+	ErrInvalidSignatoryRole  = errors.New("invalid signatory role")
+	ErrInvalidContractType   = errors.New("invalid contract type")
+	ErrInvalidContractPeriod = errors.New("invalid contract period")
+)
+
 const DefaultLeaseTermMonths = 30
 
 type SignatoryRole string
@@ -54,7 +60,12 @@ const (
 	RoleVendedor  SignatoryRole = "vendedor"
 	RoleAvalista  SignatoryRole = "avalista"
 
-	RoleTestemunha SignatoryRole = "testemunha"
+	RoleTestemunha         SignatoryRole = "testemunha"
+	RoleConjuge            SignatoryRole = "conjuge"
+	RoleProcurador         SignatoryRole = "procurador"
+	RoleRepresentanteLegal SignatoryRole = "representante_legal"
+	RoleTutor              SignatoryRole = "tutor"
+	RoleCurador            SignatoryRole = "curador"
 )
 
 // AdjustmentEntry registra um reajuste aplicado ao contrato (manual ou
@@ -233,25 +244,37 @@ type Signatory struct {
 
 // ValidateSignatories checks if the provided signatories have valid roles for the given contract type.
 func ValidateSignatories(contractType ContractType, signatories []Signatory) error {
+	if contractType != TypeVenda && contractType != TypeLocacao {
+		return fmt.Errorf("%w '%s'", ErrInvalidContractType, contractType)
+	}
+
 	for _, sig := range signatories {
 		switch contractType {
 		case TypeVenda:
 			switch sig.Role {
-			case RoleComprador, RoleVendedor, RoleAvalista, RoleTestemunha, RoleProprietario:
+			case RoleComprador, RoleVendedor, RoleAvalista, RoleTestemunha, RoleProprietario,
+				RoleConjuge, RoleProcurador, RoleRepresentanteLegal, RoleTutor, RoleCurador:
 				// Valid
 			default:
-				return fmt.Errorf("invalid signatory role '%s' for sale contract", sig.Role)
+				return fmt.Errorf("%w '%s' for sale contract", ErrInvalidSignatoryRole, sig.Role)
 			}
 		case TypeLocacao:
 			switch sig.Role {
-			case RoleInquilino, RoleProprietario, RoleFiador, RoleTestemunha, RoleLocador, RoleLocatario:
+			case RoleInquilino, RoleProprietario, RoleFiador, RoleTestemunha, RoleLocador, RoleLocatario,
+				RoleConjuge, RoleProcurador, RoleRepresentanteLegal, RoleTutor, RoleCurador:
 				// Valid
 			default:
-				return fmt.Errorf("invalid signatory role '%s' for rental contract", sig.Role)
+				return fmt.Errorf("%w '%s' for rental contract", ErrInvalidSignatoryRole, sig.Role)
 			}
 		}
 	}
 	return nil
+}
+
+func IsValidationError(err error) bool {
+	return errors.Is(err, ErrInvalidSignatoryRole) ||
+		errors.Is(err, ErrInvalidContractType) ||
+		errors.Is(err, ErrInvalidContractPeriod)
 }
 
 func CalculateDefaultEndDate(startDate time.Time) *time.Time {
@@ -339,7 +362,7 @@ func New(dealID string, content string, signatories []Signatory, startDate time.
 		endDate = CalculateDefaultEndDate(startDate)
 	}
 	if endDate != nil && endDate.Before(startDate) {
-		return nil, errors.New("end_date must be >= start_date")
+		return nil, fmt.Errorf("%w: end_date must be >= start_date", ErrInvalidContractPeriod)
 	}
 
 	return &Contract{

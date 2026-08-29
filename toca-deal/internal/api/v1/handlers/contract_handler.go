@@ -57,17 +57,24 @@ func (h *ContractHandler) Create(c *gin.Context) {
 
 	contract, err := h.service.CreateContract(c.Request.Context(), tenantID, &req)
 	if err != nil {
-		if err.Error() == "unauthorized" {
-			response.Unauthorized(c, err.Error())
-		} else if err.Error() == "deal not found" {
-			response.NotFound(c, err.Error())
-		} else {
-			response.InternalServerError(c, err.Error())
-		}
+		respondContractCreateError(c, err)
 		return
 	}
 
 	response.Created(c, "Contract created successfully", contract)
+}
+
+func respondContractCreateError(c *gin.Context, err error) {
+	switch {
+	case err.Error() == "unauthorized":
+		response.Unauthorized(c, err.Error())
+	case err.Error() == "deal not found":
+		response.NotFound(c, err.Error())
+	case contract.IsValidationError(err):
+		response.ValidationError(c, err.Error())
+	default:
+		response.InternalServerError(c, err.Error())
+	}
 }
 
 // GetByID godoc
