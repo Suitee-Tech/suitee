@@ -401,6 +401,14 @@ func (s *DealService) presignAttachmentKeys(ctx context.Context, bucket string, 
 		if k == "" {
 			continue
 		}
+		if legacyKey, ok := storage.ExtractUploadObjectKey(bucket, k); ok {
+			k = legacyKey
+		} else if strings.Contains(k, "://") || strings.HasPrefix(k, "/") {
+			// Preserve already resolved/external URLs. Only storage keys should
+			// be sent to the provider's signing endpoint.
+			out = append(out, k)
+			continue
+		}
 		url, err := s.storage.GetPresignedURL(ctx, bucket, k, presignedURLTTL)
 		if err != nil {
 			return nil, err

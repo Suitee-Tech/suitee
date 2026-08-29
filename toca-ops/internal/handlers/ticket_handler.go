@@ -110,7 +110,7 @@ func (h *TicketHandler) List(c *gin.Context) {
 		Offset:             offset,
 	}
 
-	tickets, total, err := h.service.List(c.Request.Context(), tenantID, filters)
+	tickets, total, err := h.service.ListForOperator(c.Request.Context(), tenantID, filters)
 	if err != nil {
 		if isNotImplemented(err) {
 			page := int((offset / limit) + 1)
@@ -134,7 +134,7 @@ func (h *TicketHandler) GetByID(c *gin.Context) {
 		response.Forbidden(c, "tenant context required")
 		return
 	}
-	t, err := h.service.GetByID(c.Request.Context(), tenantID, id)
+	t, err := h.service.GetByIDForOperator(c.Request.Context(), tenantID, id)
 	if err != nil {
 		response.NotFound(c, err.Error())
 		return

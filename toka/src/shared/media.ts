@@ -22,6 +22,11 @@ const configuredUrl = (key: string): URL | null => {
   }
 };
 
+const mediaBaseUrl = () =>
+  configuredUrl("VITE_MEDIA_URL") ??
+  configuredUrl("VITE_API_URL") ??
+  new URL(browserOrigin());
+
 const parseMediaUrl = (raw: string): URL | null => {
   try {
     return new URL(raw, browserOrigin());
@@ -125,7 +130,7 @@ export const resolveMediaUrl = (url: string | null | undefined): string | null =
     parsed.hostname.startsWith("toca-");
 
   if (isLegacyUpload || (!isRelative && isLegacyInternalHost)) {
-    const mediaBase = configuredUrl("VITE_MEDIA_URL") ?? new URL("https://api.suitee.com.br");
+    const mediaBase = mediaBaseUrl();
     const target = new URL(mediaBase.toString());
     target.pathname = parsed.pathname;
     target.search = parsed.search;

@@ -72,6 +72,7 @@ func main() {
 	maintenanceService := services.NewMaintenanceService(maintenanceRepo, eventBus)
 	keyService := services.NewKeyService(keyRepo)
 	inspectionService := services.NewInspectionService(inspectionRepo, eventBus)
+	ticketService := services.NewTicketService(ticketRepo, eventBus)
 	// Issue #440 — wire storage for inspection photo uploads. Quando o
 	// ambiente não configurou storage (dev local), o serviço continua
 	// funcionando para tudo exceto upload, que devolve 500 com mensagem
@@ -80,6 +81,8 @@ func main() {
 		log.Printf("WARN: storage not initialized: %v (uploads will fail with 500)", err)
 	} else {
 		inspectionService.WithStorage(storageService)
+		maintenanceService.WithStorage(storageService)
+		ticketService.WithStorage(storageService)
 		log.Println("Storage configured for inspection photo uploads")
 	}
 	// Issue #435 — wire renderer de PDF para gerar laudo de vistoria.
@@ -93,8 +96,6 @@ func main() {
 	} else {
 		log.Println("GOTENBERG_URL not set; laudo PDF generation disabled (manual ReportURL still works)")
 	}
-	ticketService := services.NewTicketService(ticketRepo, eventBus)
-
 	// FASE 2 (integração total) — react to deal.contract.signed by
 	// scheduling an ENTRY inspection on the contract's StartDate. The
 	// inspection id is derived from the contract id so broker reentries
