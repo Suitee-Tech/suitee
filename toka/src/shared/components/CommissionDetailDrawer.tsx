@@ -23,6 +23,7 @@ import { useNavigate } from "react-router";
 import { Button } from "../ui/button";
 import { CommissionDeductionsEditor } from "./CommissionDeductionsEditor";
 import { DivergenceResolutionCard } from "./lancamentos/DivergenceResolutionCard";
+import { FinancialProofCard } from "./lancamentos/FinancialProofCard";
 import { commissionToLancamento } from "../lib/lancamentos/mappers";
 import { computeDivergence } from "../lib/lancamentos/divergence";
 import type { Commission, CommissionStatus } from "../services/commission.service";
@@ -227,17 +228,7 @@ export function CommissionDetailDrawer({ commission, brokerLabel, contractLabel,
               {(commission.proof_url || commission.note) && (
                 <div className="rounded-xl border border-border bg-muted/30 p-4 space-y-2">
                   <p className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Pagamento</p>
-                  {commission.proof_url && (
-                    <a
-                      href={commission.proof_url}
-                      target="_blank"
-                      rel="noreferrer noopener"
-                      className="block text-sm text-primary-600 hover:underline truncate"
-                      title={commission.proof_url}
-                    >
-                      Comprovante: {commission.proof_url}
-                    </a>
-                  )}
+                  {commission.proof_url && <FinancialProofCard url={commission.proof_url} />}
                   {commission.note && <p className="text-sm text-foreground/80 whitespace-pre-wrap">{commission.note}</p>}
                 </div>
               )}

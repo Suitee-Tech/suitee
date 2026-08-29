@@ -62,3 +62,11 @@ type Service interface {
 	// IsPrivate returns whether a given bucket is private
 	IsPrivate(bucket string) bool
 }
+
+// DownloadService is implemented by providers that can stream a private
+// object through an authenticated application endpoint. It is intentionally
+// separate from Service so existing upload-only integrations remain source
+// compatible while private viewers opt in explicitly.
+type DownloadService interface {
+	Download(ctx context.Context, bucket, filename string) (io.ReadCloser, string, int64, error)
+}

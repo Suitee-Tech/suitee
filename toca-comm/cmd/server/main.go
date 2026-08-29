@@ -190,7 +190,7 @@ func main() {
 	if storageDir == "" {
 		storageDir = "./uploads"
 	}
-	r.Static("/uploads", storageDir)
+	r.StaticFS("/uploads", newProtectedUploadFS(storageDir))
 
 	// Start Server
 	srv := &http.Server{
